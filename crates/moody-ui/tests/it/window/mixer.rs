@@ -751,7 +751,7 @@ fn the_mixers_line_chooses_what_it_shows_and_its_cross_and_the_status_lines_butt
     rig.look_at("status", rig.app.layout().status);
     rig.click(button(&rig, "Editor").center(), NONE);
     assert!(!rig.app.mixer_shown() && rig.app.lower_zone().is_some(), "the Editor took the zone");
-    assert!(rig.texts_in(rig.app.lower_zone().unwrap()).iter().any(|t| t.starts_with("Select a MIDI item")));
+    assert!(rig.texts_in(rig.app.lower_zone().unwrap()).iter().any(|t| t.starts_with("Select an item to edit it")));
     rig.look_at("editor-line", rig.app.lower_zone().unwrap());
     rig.click(button(&rig, "Editor").center(), NONE);
     assert!(rig.app.lower_zone().is_none());

@@ -69,15 +69,15 @@ fn command_2_opens_the_editor_on_the_selected_midi_item_and_says_what_it_cannot_
     assert_eq!(e.notes_at.len(), 12, "every note of the chords is in sight, fitted on opening");
     assert!(rig.texts_in(e.zone).contains(&"Keys · piano roll".to_string()), "{:?}", rig.texts_in(e.zone));
     assert!(rig.texts_in(e.keys).contains(&"C4".to_string()), "octaves are named");
-    // An audio item: the editor says what it edits.
+    // An audio item: the Editor shows its waveform (16a).
     let audio = rig.items(0)[0].id;
     rig.app.session_mut().view_mut().selection.items = [audio].into();
     rig.frame(vec![], NONE);
-    assert_eq!(rig.app.editor_item(), None);
-    assert!(rig.texts().iter().any(|(_, t)| t.starts_with("The Editor edits MIDI items")), "it says so");
+    assert_eq!((rig.app.editor_item(), rig.app.editor_audio()), (None, Some(audio)));
+    assert!(rig.editor().audio.is_some());
     rig.app.session_mut().view_mut().selection.items.clear();
     rig.frame(vec![], NONE);
-    assert!(rig.shows("Select a MIDI item to edit its notes, or double-click one"));
+    assert!(rig.shows("Select an item to edit it, or double-click one"));
     rig.key(Key::Num2, CMD);
     assert!(!rig.app.editor_shown(), "⌘2 closes it");
     rig.app.run_menu("view.toggle_editor");
@@ -94,10 +94,11 @@ fn a_double_click_on_a_midi_item_opens_the_editor_on_it() {
     rig.double_click(at);
     assert!(rig.app.editor_shown());
     assert_eq!(rig.app.editor_item(), Some(id));
-    // On an audio item a double click opens nothing.
+    // On an audio item it opens the Editor too, on that item (16a).
     rig.key(Key::Num2, CMD);
     rig.double_click(rig.at(1.0, 0, 0.5));
-    assert!(!rig.app.editor_shown());
+    assert!(rig.app.editor_shown());
+    assert_eq!(rig.app.editor_audio(), Some(rig.items(0)[0].id));
 }
 
 #[test]

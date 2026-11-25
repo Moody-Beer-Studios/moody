@@ -10,7 +10,7 @@ use crate::theme::{Theme, tint};
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 
 /// `text` at `at` (placed by `align`) when it fits wholly inside `room`; else nothing.
-fn text_in(painter: &Painter, room: Rect, at: Pos2, align: Align2, text: &str, font: FontId, ink: Color32) {
+pub(super) fn text_in(painter: &Painter, room: Rect, at: Pos2, align: Align2, text: &str, font: FontId, ink: Color32) {
     let galley = painter.layout_no_wrap(text.to_string(), font, ink);
     let rect = align.anchor_size(at, galley.size());
     if room.contains_rect(rect) {
@@ -46,19 +46,21 @@ impl App {
         panel::draw_ground(painter, t, zone, self.zone.grip.held());
         let inner = panel::inner(zone);
         let head_y = inner.top() + super::HEAD_H * 0.5;
-        let small = FontId::proportional(10.0);
         let body = FontId::proportional(11.0);
         panel::draw_line_ends(painter, t, layout.close, hover, self.out.of(crate::panel::Lower::Editor).is_some());
         let Some(id) = layout.item else {
             let hint = match self.editor_target() {
-                Target::Other => "The Editor edits MIDI items: the selected item is not one (audio items have no editor yet)",
-                _ => "Select a MIDI item to edit its notes, or double-click one",
+                Target::Other => "The Editor edits MIDI and audio items: the selected item is neither",
+                _ => "Select an item to edit it, or double-click one",
             };
             // Nothing to show: the line says what to do.
             let galley = crate::scroll::fitted(painter, hint, body, t.dim, layout.window.left() - 8.0 - inner.left());
             painter.galley(pos2(inner.left(), head_y - galley.size().y * 0.5), galley, t.dim);
             return;
         };
+        if layout.audio.is_some() {
+            return self.draw_wave_editor(painter, layout, hover);
+        }
         let Some(placed) = self.session.project().item(id) else { return };
         let item = placed.item.clone();
         // What it is: the item's name and track, and the drum map when one is missing.
@@ -123,17 +125,7 @@ impl App {
             painter.line_segment([pos2(x, layout.ruler.top()), pos2(x, layout.notes.bottom())], stroke);
             painter.line_segment([pos2(x, layout.velocity.top()), pos2(x, layout.velocity.bottom())], stroke);
         }
-        // What a drag says, by the pointer and inside the notes.
-        if let (Some(label), Some(p)) = (&self.editor.label, hover) {
-            let galley = crate::scroll::fitted(painter, label.clone(), small, t.text, layout.notes.width() - 8.0);
-            let size = galley.size() + vec2(8.0, 4.0);
-            let x = (p.x + 12.0).min(layout.notes.right() - size.x - 2.0).max(layout.notes.left() + 2.0);
-            let y = (p.y - size.y - 6.0).max(layout.notes.top() + 2.0).min(layout.notes.bottom() - size.y - 2.0);
-            let back = Rect::from_min_size(pos2(x, y), size);
-            painter.rect_filled(back, 3.0, t.panel);
-            painter.rect_stroke(back, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
-            painter.galley(back.min + vec2(4.0, 2.0), galley, t.text);
-        }
+        self.draw_drag_label(painter, layout, hover);
         self.draw_key_menu(painter, layout, hover);
         if let EdPress::Band { at, moved: true, .. } = self.editor.press
             && let Some(p) = hover
@@ -142,6 +134,21 @@ impl App {
             painter.rect_filled(band, 0.0, t.accent.gamma_multiply(0.12));
             painter.rect_stroke(band, 0.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
         }
+    }
+
+    /// What a drag says, by the pointer and inside the notes.
+    pub(super) fn draw_drag_label(&self, painter: &Painter, layout: &EditorLayout, hover: Option<Pos2>) {
+        let t = &self.theme;
+        let (Some(label), Some(p)) = (&self.editor.label, hover) else { return };
+        let small = FontId::proportional(10.0);
+        let galley = crate::scroll::fitted(painter, label.clone(), small, t.text, layout.notes.width() - 8.0);
+        let size = galley.size() + vec2(8.0, 4.0);
+        let x = (p.x + 12.0).min(layout.notes.right() - size.x - 2.0).max(layout.notes.left() + 2.0);
+        let y = (p.y - size.y - 6.0).max(layout.notes.top() + 2.0).min(layout.notes.bottom() - size.y - 2.0);
+        let back = Rect::from_min_size(pos2(x, y), size);
+        painter.rect_filled(back, 3.0, t.panel);
+        painter.rect_stroke(back, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+        painter.galley(back.min + vec2(4.0, 2.0), galley, t.text);
     }
 
     /// The key's chooser: what is set is lit.
@@ -161,7 +168,7 @@ impl App {
     }
 
     /// Bars numbered and beats ticked along the ruler, on the project's tempo.
-    fn draw_editor_ruler(&self, painter: &Painter, layout: &EditorLayout) {
+    pub(super) fn draw_editor_ruler(&self, painter: &Painter, layout: &EditorLayout) {
         let t = &self.theme;
         let ruler = layout.ruler;
         painter.rect_filled(ruler, 0.0, t.panel);
@@ -204,7 +211,7 @@ impl App {
 
     /// The item's ends in the ruler, where they are taken to trim it: a line with a tab
     /// that points into the item, lit while the pointer is on it or it is dragged.
-    fn draw_item_ends(&self, painter: &Painter, layout: &EditorLayout, item: &moody_model::Item, hover: Option<Pos2>) {
+    pub(super) fn draw_item_ends(&self, painter: &Painter, layout: &EditorLayout, item: &moody_model::Item, hover: Option<Pos2>) {
         let t = &self.theme;
         let ruler = layout.ruler;
         let clip = painter.with_clip_rect(ruler);

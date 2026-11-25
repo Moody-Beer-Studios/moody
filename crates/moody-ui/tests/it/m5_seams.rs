@@ -75,7 +75,7 @@ fn the_editor_lets_go_of_an_item_that_is_deleted_and_its_keys_then_change_nothin
     run(&mut rig, "item.delete", json!({}));
     assert_eq!(rig.app.editor_item(), None);
     assert!(rig.app.session().view().selection.notes.is_empty(), "no note of an item that is gone stays selected");
-    assert!(rig.shows("Select a MIDI item to edit its notes, or double-click one"));
+    assert!(rig.shows("Select an item to edit it, or double-click one"));
     let before = rig.app.session().project().clone();
     every_editor_key(&mut rig);
     assert!(*rig.app.session().project() == before, "with nothing to edit the editor's keys change nothing");

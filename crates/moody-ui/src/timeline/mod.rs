@@ -12,7 +12,7 @@ mod auto;
 mod camera;
 mod controllers;
 mod draw;
-mod fades;
+pub(crate) mod fades;
 mod foot;
 mod ghost;
 mod header;

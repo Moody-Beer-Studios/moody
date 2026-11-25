@@ -1741,7 +1741,7 @@ impl App {
             let known = |ids: &std::collections::BTreeSet<TrackId>| {
                 ids.iter().copied().filter(|id| project.track(*id).is_some()).collect()
             };
-            let (hidden, folded) = (known(&view.hidden), known(&view.folded));
+            let (hidden, folded, pitch) = (known(&view.hidden), known(&view.folded), known(&view.pitch));
             let arrangement = view.arrangement.filter(|id| project.props.arrangements.iter().any(|a| a.id == *id));
             let shown = self.session.view_mut();
             (shown.hidden, shown.folded, shown.set) = (hidden, folded, view.set);
@@ -1750,6 +1750,7 @@ impl App {
             self.looping = view.looping && view.range.is_some();
             self.mixer.shows = if view.mixer_path { crate::mixer::Shows::Path } else { crate::mixer::Shows::Shown };
             self.inspector.shows = crate::inspector::Left::from_name(&view.left);
+            self.editor.pitch = pitch;
         }
         self.view_seen = Some(self.view());
         self.view_kept = self.view_seen.clone();
@@ -1784,6 +1785,7 @@ impl App {
             looping: self.looping,
             mixer_path: self.mixer.shows == crate::mixer::Shows::Path,
             left: self.inspector.shows.map_or("", crate::inspector::Left::name).to_string(),
+            pitch: self.editor.pitch.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
         }
     }
 
@@ -2369,8 +2371,8 @@ impl App {
                 }
             }
             for (id, args) in run {
-                let args = if context == Context::MidiEditor { self.editor_key_args(&id, args) } else { Some(args) };
-                let Some(args) = args else { continue };
+                let key = if context == Context::MidiEditor { self.editor_key(id, args) } else { Some((id, args)) };
+                let Some((id, args)) = key else { continue };
                 let pitched = args.get("pitch").and_then(Value::as_f64).is_some_and(|by| by != 0.0);
                 match self.range_key_refused(&id) {
                     Some(why) => self.message = why,

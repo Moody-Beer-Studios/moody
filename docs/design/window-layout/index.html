@@ -93,7 +93,7 @@
             <tr><td>Every pointer gesture, by place and modifier</td><td class="k"><a href="#interactions"><code>#interactions</code></a></td><td><span class="tag built">as built, read from the code</span></td></tr>
             <tr><td>What a new install shows</td><td class="k"><a href="#defaults"><code>#defaults</code></a></td><td><span class="tag new">proposal</span></td></tr>
             <tr><td>Pointer shapes</td><td class="k"><a href="#pointers"><code>#pointers</code></a></td><td><span class="tag built">as built</span></td></tr>
-            <tr><td>Audio editor: Waveform and Pitch views, a gain line, the sound faint behind the notes, the start and end of a note</td><td class="k"><a href="#audio"><code>#audio</code></a></td><td><span class="tag new">proposal; nothing of it built but the pitch tools under it</span></td></tr>
+            <tr><td>Audio editor: Waveform and Pitch views, a gain line, the sound faint behind the notes, the start and end of a note</td><td class="k"><a href="#audio"><code>#audio</code></a></td><td><span class="tag built">the gain line and the Waveform view as built</span> <span class="tag new">the Pitch view, fades and warp in the Editor: proposal</span></td></tr>
             <tr><td>Controller lanes in the Editor · one MIDI channel at a time · changing a drum map in the grid</td><td class="k"><a href="#editor"><code>#editor</code></a></td><td><span class="tag new">proposal</span></td></tr>
             <tr><td>Step input</td><td class="k"><a href="#open"><code>#open</code></a></td><td><span class="tag not">not built, not designed</span></td></tr>
             <tr><td>Listen tool</td><td class="k"><a href="#items"><code>#items</code></a></td><td><span class="tag not">listed, not built</span></td></tr>
@@ -698,7 +698,7 @@
         <ul>
           <li><b>The Arrangement is a window.</b> Putting sections in order is something you open, do and close: it is a task, as Render is. It has no button in the main window: a button in the status line sits under the lower zone and promises to fill it, and the Arrangement never does. It opens from the Song menu, the palette and <kbd>⌘4</kbd>. Being a window, it can stand beside the main one, level with the Sections lane it talks about, while the mixer or the Editor stays open below.</li>
           <li><b>Render and Media files are windows.</b> Nothing in them follows the playhead, and neither is wanted while playing or editing. They are real windows, not sheets over the main one: a render can run in its window while work goes on. What they have to say when closed stays in the status line (<i>Rendering 2 of 5</i>, <i>X is offline</i>), and a click there opens the window.</li>
-          <li><b>The click's bars are edited in the Editor.</b> Bars across, levels up: it is a grid like the drum grid. The Editor shows what is selected: a MIDI item's notes or a click region's bars. An audio item has its place there when the audio editor comes (proposed in <a href="#audio">Audio in the Editor</a>; not built).</li>
+          <li><b>The click's bars are edited in the Editor.</b> Bars across, levels up: it is a grid like the drum grid. The Editor shows what is selected: a MIDI item's notes or a click region's bars. An audio item's sound and gain line are there too (<a href="#audio">Audio in the Editor</a>; the Waveform view as built).</li>
         </ul>
 
         <h3>Proposed: the first line of every panel</h3>
@@ -744,7 +744,7 @@
     </section>
 
     <section class="sec" id="editor">
-      <header><span class="eyebrow">16 · Editor</span><h2>A piano roll or a drum grid, over a lane for velocity or a controller</h2><p>It edits one MIDI item. Audio items have no editor yet, and the panel says so; one is proposed in <a href="#audio">Audio in the Editor</a>, and not built.</p><span class="tag built">as built</span> <span class="tag new">controller lanes, channels and drum map editing: proposal</span></header>
+      <header><span class="eyebrow">16 · Editor</span><h2>A piano roll or a drum grid, over a lane for velocity or a controller</h2><p>It edits one MIDI item, as this section says, or one audio item, as <a href="#audio">Audio in the Editor</a> says (its Waveform view as built).</p><span class="tag built">as built</span> <span class="tag new">controller lanes, channels and drum map editing: proposal</span></header>
       <div class="body">
         <p>Try <i>Editor: piano roll</i> and <i>Editor: drum grid</i> above. From top to bottom: the panel's line, a ruler (16), the grid with its keys at the left (46 wide, or 108 for drum names), and the velocity lane (48). Piano rows are 10 points, drum rows 18.</p>
         <ul>
@@ -881,7 +881,7 @@
     </section>
 
     <section class="sec" id="audio">
-      <header><span class="eyebrow">16a · Audio in the Editor</span><h2>Pitch and waveform, over the item's own sound</h2><p>The Editor shows what is selected. Today an audio item gets a line saying there is no editor for it. This is that editor: two views of one audio item, Waveform and Pitch. Nothing in it changes a file.</p><span class="tag new">proposal</span></header>
+      <header><span class="eyebrow">16a · Audio in the Editor</span><h2>Pitch and waveform, over the item's own sound</h2><p>The Editor shows what is selected. This is its editor for an audio item: two views of one item, Waveform and Pitch. Nothing in it changes a file.</p><span class="tag built">the gain line, opening, the Waveform view: as built (steps 1 and 2)</span> <span class="tag new">the Pitch view, fades, the gain handle and warp in the Editor: proposal</span></header>
       <div class="body">
         <h3>Proposed: the panel, opened on an audio item</h3>
         <p>Try <i>Editor: audio waveform</i> and <i>Editor: audio pitch</i> above: the panel's line switches the two views.</p>
@@ -914,6 +914,19 @@
           </tbody>
         </table></div>
         <p><b>Keys</b>, after a press inside: with a stretch selected, <kbd>⌥↑</kbd><kbd>⌥↓</kbd> raise or lower the gain line over it by 1 dB (<kbd>⇧</kbd>: 0.1 dB), making its four points when it has none; <kbd>⌫</kbd> puts the gain line over it back to 0 dB.</p>
+
+        <h3 id="audio-built">As built: steps 1 and 2, and where they differ from the above</h3>
+        <ul>
+          <li><b>The gain line</b> (step 1) is as proposed: points of level in the item's source time, flat at 0 dB until it has one, applied before the item's gain and fades, in the engine and in the waveform as drawn; in the timeline it is drawn thin over the waveform, on the fader's law. Actions: <code>item.set_gain_line</code> (the whole line as text, <i>s:dB</i> or <i>s:dB:bend</i>, comma separated; empty clears it), <code>item.raise_gain_over</code> and <code>item.reset_gain_over</code> (10 ms ramps), <code>item.mute_gain_over</code> (5 ms ramps). A stretch is changed by four points and changed again by the same four; points left saying nothing are tidied away.</li>
+          <li><b>Opening</b> is as proposed: a double click on an audio item, an audio take or a fade corner (which cycles the fade too), <kbd>⌘2</kbd> with one selected, Waveform the first time and then the view last chosen on the track, kept with the view (<code>pitch_view</code> in <code>.moody/view.json</code>). With a MIDI and an audio item both selected, the MIDI one is shown. With nothing to edit the Editor says <i>Select an item to edit it, or double-click one</i>.</li>
+          <li><b>The head</b> has the name, <i>Waveform | Pitch</i>, and <i>Clear gain line</i> as a button, where this section has <i>Gain line ▾</i>; <i>Even out words</i> is not built.</li>
+          <li><b>The scale and waveform</b> are as proposed: a band a channel, the source outside the item faint, transients and warp markers drawn; the scale's labels give way where they would touch (−24 goes first). Past 4 points a sample the samples are joined, past 8 a dot on each; time zooms to 16 points a sample at most. <kbd>⌥⌘</kbd>-wheel (and <kbd>⌥</kbd>-pinch) zooms the height 1 to 64×. <b>Differs:</b> the wheel alone scrolls time, not rows, as there are none.</li>
+          <li><b>The gain line's height</b> was not said here. As built it is 10 points a dB, 0 dB a little above the middle of the view (0.58 of the upper half) and the foot of the view −∞, so a point dragged follows the pointer at 0.1 dB a point. The timeline's thin line keeps the fader's law. With two channels, 0 dB lies near the middle line of the upper band: it reads, but a place of its own may be clearer.</li>
+          <li><b>The tools</b> are as the table says for Select, Draw, Erase, Split and Mute. <b>Differs:</b> <kbd>⇧</kbd> (0.01 dB a point) is read at the press, not while dragging; the stretch is not snapped; Split keeps the Editor on the part pressed in; Stretch, Range, Glue and Listen work as Select (warp markers are moved in the timeline only).</li>
+          <li><b>The keys</b> are as proposed, after a press inside: <kbd>⌥↑</kbd><kbd>⌥↓</kbd> (<kbd>⇧</kbd> finer) and <kbd>⌫</kbd>. They are the keys of the notes' velocity and of deleting a note, taken by the Editor while it shows audio. Without a stretch they say <i>select a stretch of the waveform first</i> and do nothing, so <kbd>⌫</kbd> never deletes the item from there.</li>
+          <li><b>Not built:</b> fades with their handles and the item's gain handle drawn and dragged in the Editor (the fades show only in the waveform's shape); warp markers moved there; the Pitch view, which says it is still to come.</li>
+          <li>The rig asserts (<code>tests/it/audio_editor.rs</code>): a double click opens Waveform, then Pitch once Pitch was chosen on that track, and Waveform on another track; <kbd>⌘2</kbd> shows a selected audio item; a drag on the flat line makes a point with <i>+3.5 dB</i> beside the pointer, one undo step; a point and a segment move by 0.1 dB a point, with <kbd>⇧</kbd> by 0.01; Draw adds a point and draws a line, and the foot is −∞; Erase takes the point pressed and those passed over; a stretch is raised, lowered and put back by the keys; Mute's ramps are 5 ms; Split cuts and the Editor follows; zoom stops at 16 points a sample. The view was looked at: the scale, the sound through its gain line, the lit stretch and the samples with dots.</li>
+        </ul>
 
         <h3 id="audio-pitch">Proposed: the Pitch view</h3>
         <p>Try <i>Editor: audio pitch</i> above.</p>
@@ -980,16 +993,17 @@
         <div class="here"><b>To decide</b><ul>
           <li><b>A formant shift per note</b> (a further value, making a voice bigger or smaller without its pitch). The shifter has room for it (a grain read faster than it is laid). Later; the user likes it ("really cool").</li>
         </ul></div>
-        <div class="here build"><b>To build</b>, each step useful alone<ul>
-          <li>The gain line in the model (points in the item's source time, applied before the item's gain and fades, in the engine and in the waveform as drawn), and actions on it: add, move, remove, clear. The rig asserts: a point at −6 dB halves the rendered level after it; a slipped item keeps its dip on the same words.</li>
-          <li>The Waveform view: scale, waveform, the gain line's gestures, the samples when zoomed in. With it, the Double lines of audio items and takes in the table of gestures (<code>gestures/lanes.rs</code>, <code>gestures/takes.rs</code>) change from nothing to opening the Editor on the item in the view last used on the track, a double click on a fade corner opens it as well, and the open actions of the item's menu and <kbd>⌘2</kbd> take audio too. The rig asserts: a double click on an audio item opens the Editor on it, in Waveform the first time and in Pitch after Pitch was chosen on that track.</li>
+        <div class="here build"><b>To build</b>, each step useful alone; the first two are built (<a href="#audio-built">above</a>)<ul>
+          <li><b>Built:</b> the gain line in the model (points in the item's source time, applied before the item's gain and fades, in the engine and in the waveform as drawn), and actions on it: add, move, remove, clear. The rig asserts: a point at −6 dB halves the rendered level after it; a slipped item keeps its dip on the same words.</li>
+          <li><b>Built:</b> the Waveform view: scale, waveform, the gain line's gestures, the samples when zoomed in. With it, the Double lines of audio items and takes in the table of gestures (<code>gestures/lanes.rs</code>, <code>gestures/takes.rs</code>) change from nothing to opening the Editor on the item in the view last used on the track, a double click on a fade corner opens it as well, and the open actions of the item's menu and <kbd>⌘2</kbd> take audio too. The rig asserts: a double click on an audio item opens the Editor on it, in Waveform the first time and in Pitch after Pitch was chosen on that track.</li>
           <li>The pitch's analysis kept per source (<code>moody-analysis</code> cache), the notes found from it, and the Pitch view drawn, without edits.</li>
           <li>The values per note in the model, the shift curve made from them (Shift, Centre, Vibrato, Drift and the ends' amounts and lengths), and the engine playing an item through the shifter (and then through the stretcher, when warped). The rig asserts: shifting a note +2 renders that stretch 2 semitones higher by the detector, within 3 cents; <i>Vibrato 0%</i> leaves less than 8 cents of swing; <i>In 0%</i> leaves the start of a scooped note within 20 cents of its line after 20 ms, and a length of 300 ms makes the same scoop take three times as long to come within 20 cents; undo puts it back to the bit. <i>Correct</i> sends a note 20 cents from a semitone to it and a note 45 cents sharp of an in-key semitone, the next one up out of the key, to the in-key one.</li>
           <li>Split, Glue (with the cuts drawn and moved, the pieces' centres found again; the rig asserts: a cut at a step lands each piece on its own row, a removed cut gives back the first note's values), Erase, Mute and Stretch in the Pitch view, the head's buttons, the sound faint behind the notes (the <i>Wave</i> chip) and the ends' handles.</li>
           <li>Moving notes in time with the Select tool, and <kbd>⇧</kbd> for one direction: warp markers made at the note's ends and at its neighbours' near ends. The rig asserts: the note's start lands on the grid line it was dragged to, and its neighbours' far ends stay put to the sample; with <kbd>⇧</kbd> held a diagonal drag leaves either the pitch or the time as it was.</li>
         </ul></div>
-        <div class="here build"><b>In the code</b> (to come)<ul>
-          <li><code>crates/moody-ui/src/editor/</code> for the views (beside the piano roll and drum grid); <code>crates/moody-dsp/src/pitch/</code> for detection and the shifter, as built; <code>crates/moody-analysis</code> for the kept analysis; <code>moody-model</code> for the gain line and the note edits on an item.</li>
+        <div class="here build"><b>In the code</b><ul>
+          <li>As built: <code>crates/moody-model/src/gain.rs</code> (<code>GainLine</code>, <code>over</code>, <code>tidy</code>, <code>GAIN_POINT_GAP</code>), <code>crates/moody-core/src/gain.rs</code> (the actions, <code>RAMP</code> 0.01, <code>MUTE_RAMP</code> 0.005), <code>crates/moody-ui/src/editor/wave.rs</code> (<code>AudioView</code>, <code>WaveLayout</code>, <code>PT_PER_DB</code> 10, <code>ZERO_UP</code> 0.58, <code>SAMPLES_FROM</code> 4, <code>DOTS_FROM</code> 8, <code>MOST_PER_SAMPLE</code> 16, <code>WAVE_ZOOM</code>, <code>wave_press</code>, <code>wave_key</code>, <code>draw_wave_editor</code>), <code>editor/mod.rs</code> (<code>Target::Audio</code>, <code>EditorPanel::pitch</code>), <code>gestures/editor.rs</code> (<code>VIEW_BUTTON</code>, <code>CLEAR_GAIN</code>, <code>GAIN_POINT</code>, <code>GAIN_LINE</code>, <code>WAVEFORM</code>), <code>viewfile.rs</code> (<code>pitch_view</code>).</li>
+          <li>To come: <code>crates/moody-ui/src/editor/</code> for the views (beside the piano roll and drum grid); <code>crates/moody-dsp/src/pitch/</code> for detection and the shifter, as built; <code>crates/moody-analysis</code> for the kept analysis; <code>moody-model</code> for the gain line and the note edits on an item.</li>
         </ul></div>
       </div>
     </section>
@@ -1457,10 +1471,10 @@
         <h3 id="interactions-free">What is free</h3>
         <ul>
           <li><b>Right click</b>: the whole Editor (no menu at all), the mixer's detail column and monitor section, the Arrangement and Render panels, the top bar but its tempo, signature and click, the status line, the space below the last header.</li>
-          <li><b>Double click</b>: an audio item's body and edges, empty lane, a header's background, meter and colour bar, the ruler, a strip's name, an automation point, an audio take, a note, a piano key. <a href="#audio">16a</a> proposes that a double click on an audio item or an audio take opens the Editor, which takes two of these.</li>
+          <li><b>Double click</b>: empty lane, a header's background, meter and colour bar, the ruler, a strip's name, an automation point, a note, a piano key. A double click on an audio item or an audio take opens the Editor on it (<a href="#audio">16a</a>, as built).</li>
           <li><b>The wheel</b> over any control: it only ever scrolls or zooms the list the control is in.</li>
           <li><b><kbd>⌃</kbd></b> everywhere but the lanes. <b><kbd>⌥</kbd></b> on headers and on M, S and R. <b><kbd>⇧</kbd></b> in the ruler, on a strip, and as "finer" or "one axis" on anything in the lanes or the Editor. <a href="#audio">16a</a> proposes <kbd>⇧</kbd> while dragging a note in the Pitch view as one direction, up or down or sideways.</li>
-          <li><b>A drag</b> with Split, Glue, Erase or Mute: each acts at the press and does not follow the pointer. A drag across piano keys. A drag of a row in the Media panel (it has no audition and no drag to the timeline).</li>
+          <li><b>A drag</b> with Split, Glue, Erase or Mute: each acts at the press and does not follow the pointer, but in the Editor's Waveform view, where Erase takes the gain points passed over and Mute mutes the stretch dragged over (<a href="#audio">16a</a>). A drag across piano keys. A drag of a row in the Media panel (it has no audition and no drag to the timeline).</li>
           <li><b>Hover</b>: only the top bar's buttons have a tooltip and lift under the pointer, and its position, tempo and signature light, with M, S, R and the freeze button, and a global lane's label shows its eye. Elsewhere, outside a menu's lines, it only changes the pointer's shape.</li>
           <li><b>The playhead</b> cannot be taken hold of, and a drag in the upper ruler does not scrub.</li>
         </ul>
@@ -1543,7 +1557,6 @@
         <ul>
           <li>Does the header's volume want a real fader at large row heights, or is the bar enough?</li>
           <li>Should the selected track's header get a third line with its fx chain spelled out, when there is room?</li>
-          <li><b>An audio editor.</b> The app has none: a double click on an audio item opens the Editor to say so. It is now proposed in <a href="#audio">Audio in the Editor</a>: a Waveform view with a gain line, and a Pitch view over the pitch tools.</li>
           <li><b>Step input in the Editor.</b> Controller lanes have left this list: they are proposed in <a href="#editor">Editor</a>.</li>
           <li><b>The Listen tool</b> has a key and an icon and does nothing yet. Scrub, or play from the pointer while held?</li>
           <li><b>Docks.</b> <a href="#lower">Panels</a> has one dock, below, for the Mixer and the Editor. Where does the notes panel go when it comes: a third tenant below, or a window as the Arrangement is?</li>

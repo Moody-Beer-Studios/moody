@@ -16,7 +16,7 @@ use crate::app::{App, DRAW, ERASE, MUTE, SPLIT, STRETCH};
 use crate::gestures::CMD;
 use crate::gestures::{Kind, editor as places};
 use eframe::egui::{self, CursorIcon, Modifiers, Pos2, Rect};
-use moody_model::{Item, ItemId, Key, Note, Scale};
+use moody_model::{GainLine, Item, ItemId, Key, Note, Scale};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -97,6 +97,44 @@ pub(super) enum EdPress {
         edges: (f64, f64),
         moved: bool,
     },
+    /// Gain points of an audio item dragged up and down (16a): `which` with the level each
+    /// was drawn at when pressed, or `new`, the source second of a point the drag makes on a
+    /// line that had none; `line` as it was at the press; `fine` with `⇧`.
+    GainMove {
+        at: Pos2,
+        item: ItemId,
+        line: GainLine,
+        which: Vec<(usize, f64)>,
+        new: Option<f64>,
+        fine: bool,
+        moved: bool,
+    },
+    /// The gain line drawn by the Draw tool: the line as at the press, and the points drawn
+    /// so far as (source second, dB); `last` where the pointer was when one was last drawn.
+    GainDraw {
+        at: Pos2,
+        item: ItemId,
+        line: GainLine,
+        drawn: Vec<(f64, f64)>,
+        last: Pos2,
+        moved: bool,
+    },
+    /// Gain points erased: the line as at the press, those taken out so far, and where the
+    /// pointer was last, so that a quick drag takes every point on its way.
+    GainErase {
+        item: ItemId,
+        line: GainLine,
+        gone: Vec<usize>,
+        last: Pos2,
+    },
+    /// A stretch of time dragged out over the waveform from `from` (seconds): selected, or
+    /// with `mute` muted on release.
+    Stretch {
+        at: Pos2,
+        from: f64,
+        mute: bool,
+        moved: bool,
+    },
 }
 
 /// How near an end of the item's line a press takes it, points: in the ruler, and in the
@@ -163,6 +201,13 @@ impl App {
     pub(super) fn item_end_at(&self, layout: &EditorLayout, item: &Item, p: Pos2) -> Option<bool> {
         let reach = if layout.ruler.contains(p) {
             END_REACH_RULER
+        } else if layout.audio.is_some() {
+            // The gain line wins over the end it reaches, and the other tools have their own.
+            if !layout.notes.contains(p) || matches!(self.tool, DRAW | ERASE | SPLIT | MUTE) || self.on_gain_line(layout, item, p)
+            {
+                return None;
+            }
+            END_REACH_NOTES
         } else if layout.notes.contains(p) && !matches!(self.tool, DRAW | ERASE | SPLIT | MUTE) {
             if self.editor_hit(layout, item, p).is_some() {
                 return None;
@@ -188,7 +233,7 @@ impl App {
     }
 
     /// The time where a press or drag at `x` lands: on the editor's grid, or exactly with `⌘`.
-    fn editor_place(&self, layout: &EditorLayout, x: f32, snap: bool) -> f64 {
+    pub(super) fn editor_place(&self, layout: &EditorLayout, x: f32, snap: bool) -> f64 {
         self.place_on(layout.time_at(x), snap, self.editor_grid())
     }
 
@@ -257,7 +302,7 @@ impl App {
     }
 
     /// Runs `id` as the drag's state so far; a refusal ends the drag and says why.
-    fn editor_preview(&mut self, id: &str, args: Value) {
+    pub(super) fn editor_preview(&mut self, id: &str, args: Value) {
         let before = self.cursor();
         if !self.session.previewing() {
             self.rest = Some(self.session.project().clone());
@@ -311,7 +356,7 @@ impl App {
                 EdPress::Notes { edge: Edge::Start | Edge::End, .. } | EdPress::ItemEnd { .. } => {
                     Some(CursorIcon::ResizeHorizontal)
                 }
-                EdPress::Velocity { .. } => Some(CursorIcon::ResizeVertical),
+                EdPress::Velocity { .. } | EdPress::GainMove { .. } => Some(CursorIcon::ResizeVertical),
                 EdPress::Notes { moved: true, .. } => Some(CursorIcon::Grabbing),
                 _ => pointer.over.and_then(|p| self.editor_hover_icon(&layout, p)),
             }
@@ -343,6 +388,9 @@ impl App {
         if self.item_end_at(layout, &item, p).is_some() {
             return Some(CursorIcon::ResizeHorizontal);
         }
+        if layout.audio.is_some() {
+            return self.wave_hover_icon(layout, &item, p);
+        }
         let (_, r) = self.editor_hit(layout, &item, p)?;
         match self.tool {
             ERASE | SPLIT | MUTE => None,
@@ -360,6 +408,9 @@ impl App {
             return self.did(places::REST, Kind::Click);
         };
         let track = self.session.project().item(id).map(|p| p.track.id.to_string()).unwrap_or_default();
+        if layout.audio.is_some() && self.wave_head_press(p, layout, &item) {
+            return;
+        }
         // The key's chooser takes the press while it is open; one beside it closes it.
         if let Some(menu) = &layout.key_menu {
             self.editor.key_menu = false;
@@ -442,6 +493,9 @@ impl App {
             self.act("cursor.set", json!({ "seconds": self.editor_place(layout, p.x, snap) }));
             self.editor.press = EdPress::Ruler;
             return;
+        }
+        if layout.audio.is_some() {
+            return self.wave_press(p, layout, &item, mods);
         }
         // A key, or a drum's name: every note of its row.
         if layout.keys.contains(p) {
@@ -705,7 +759,7 @@ impl App {
     }
 
     /// The press has become a drag: said once, with the keys down as it starts.
-    fn editor_drags(&mut self) {
+    pub(super) fn editor_drags(&mut self) {
         if !self.hand.claimed().iter().any(|(kind, _)| *kind == Kind::Drag) {
             self.does_live(Kind::Drag, CMD);
         }
@@ -760,6 +814,9 @@ impl App {
                 }
             }
             EdPress::Velocity { .. } => self.drag_velocity(p, layout),
+            EdPress::GainMove { .. } | EdPress::GainDraw { .. } | EdPress::GainErase { .. } | EdPress::Stretch { .. } => {
+                self.wave_drag(p, layout, moved)
+            }
             EdPress::ItemEnd { at, right, edges, moved } => {
                 let started = !*moved && (p.x - at.x).abs() > 3.0;
                 *moved |= started;
@@ -885,6 +942,7 @@ impl App {
         self.editor.label = None;
         self.editor.anchor = None;
         let Some(id) = layout.item else { return };
+        self.wave_release(&press, layout, mods);
         // Let go where it was pressed: a click of the place.
         match press {
             EdPress::Notes { moved: false, .. } | EdPress::Band { moved: false, .. } | EdPress::ItemEnd { moved: false, .. } => {
@@ -924,6 +982,7 @@ impl App {
                 egui::Event::Zoom(z) => {
                     self.did(places::ANYWHERE, Kind::Pinch);
                     changed |= match mods.alt {
+                        true if layout.audio.is_some() => self.zoom_wave(*z),
                         true => self.zoom_rows(layout, *z, p.y),
                         false => self.zoom_editor_time(layout, *z as f64, p.x),
                     };
@@ -938,11 +997,14 @@ impl App {
                     if modifiers.command {
                         let f = (-(d.x + d.y) / 200.0).exp();
                         changed |= match modifiers.alt {
+                            true if layout.audio.is_some() => self.zoom_wave(f),
                             true => self.zoom_rows(layout, f, p.y),
                             false => self.zoom_editor_time(layout, f as f64, p.x),
                         };
                     } else {
-                        let d = if modifiers.shift && d.x == 0.0 { egui::vec2(d.y, 0.0) } else { d };
+                        // The Waveform view has no rows: up and down is time there, as with ⇧.
+                        let sideways = modifiers.shift || layout.audio.is_some();
+                        let d = if sideways && d.x == 0.0 { egui::vec2(d.y, 0.0) } else { d };
                         self.editor.scroll_t = (self.editor.scroll_t - d.x as f64 / self.editor.pps).max(0.0);
                         self.editor.top -= d.y / layout.row_h;
                         self.editor.scrolled |= d.x != 0.0;
@@ -960,7 +1022,7 @@ impl App {
     fn zoom_editor_time(&mut self, layout: &EditorLayout, factor: f64, x: f32) -> bool {
         let anchor = (x - layout.notes.left() - layout.lead) as f64;
         let t = self.editor.scroll_t + anchor / self.editor.pps;
-        self.editor.pps = (self.editor.pps * factor).clamp(super::MIN_PPS, super::MAX_PPS);
+        self.editor.pps = (self.editor.pps * factor).clamp(super::MIN_PPS, layout.max_pps);
         self.editor.scroll_t = (t - anchor / self.editor.pps).max(0.0);
         self.editor.scrolled = true;
         true

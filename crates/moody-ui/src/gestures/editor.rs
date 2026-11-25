@@ -1,4 +1,5 @@
-//! The Editor: the piano roll, its keys, the velocity lane, the drum grid and its ruler.
+//! The Editor: the piano roll, its keys, the velocity lane, the drum grid and its ruler;
+//! and on an audio item the Waveform view (16a): its gain line, its waveform and its stretch.
 //!
 //! A press takes the first of these that is under it: the key chooser while it is open,
 //! the head's buttons, an end of the item, the ruler, the keys, the velocity lane, the
@@ -39,8 +40,16 @@ pub(crate) const ROLL_EMPTY: Place = Place(Z, "Empty space of the piano roll");
 pub(crate) const ROLL_GHOST: Place = Place(Z, "Ghost note in the piano roll");
 pub(crate) const DRUM_EMPTY: Place = Place(Z, "Empty space of the drum grid");
 pub(crate) const DRUM_GHOST: Place = Place(Z, "Ghost hit in the drum grid");
+pub(crate) const VIEW_BUTTON: Place = Place(Z, "Editor button: Waveform or Pitch");
+pub(crate) const CLEAR_GAIN: Place = Place(Z, "Editor button: Clear gain line");
+pub(crate) const GAIN_POINT: Place = Place(Z, "Gain point in the Waveform view");
+pub(crate) const GAIN_LINE: Place = Place(Z, "Gain line between its points");
+pub(crate) const WAVEFORM: Place = Place(Z, "Waveform off the gain line");
 
-const BUTTONS: &[Place] = &[PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, KEY_BUTTON];
+const BUTTONS: &[Place] = &[PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, KEY_BUTTON, VIEW_BUTTON, CLEAR_GAIN];
+/// The gain line: a point of it is within 6 points of the pointer, the line within 5.
+const GAIN: &[Place] = &[GAIN_POINT, GAIN_LINE];
+const WAVE: &[Place] = &[GAIN_POINT, GAIN_LINE, WAVEFORM];
 const CHOOSER: &[Place] = &[KEY_NONE, KEY_ROOT, KEY_SCALE, KEY_FRAME, KEY_BESIDE];
 const ENDS: &[Place] = &[END_TAB, END_LINE];
 const ROW_NAMES: &[Place] = &[PIANO_KEY, DRUM_ROW];
@@ -79,6 +88,11 @@ const ALL: &[Place] = &[
     ROLL_GHOST,
     DRUM_EMPTY,
     DRUM_GHOST,
+    VIEW_BUTTON,
+    CLEAR_GAIN,
+    GAIN_POINT,
+    GAIN_LINE,
+    WAVEFORM,
 ];
 
 /// The tools that act on a note at the press.
@@ -90,6 +104,9 @@ const TAKING_BUT_STRETCH: Tools = Tools::but(&[ERASE, SPLIT, MUTE, STRETCH]);
 const AS_SELECT: Tools = Tools::but(&[ERASE, SPLIT, MUTE, DRAW]);
 const AS_SELECT_BUT_STRETCH: Tools = Tools::but(&[ERASE, SPLIT, MUTE, DRAW, STRETCH]);
 const DRAWING: Tools = Tools::of(&[DRAW]);
+const ERASING: Tools = Tools::of(&[ERASE]);
+const MUTING: Tools = Tools::of(&[MUTE]);
+const SPLITTING: Tools = Tools::of(&[SPLIT]);
 
 /// `⌘` there only takes the snap away, and the line says so.
 const SNAPPED: Keys = Keys::PLAIN.free(SHIFT | ALT | CTRL);
@@ -111,16 +128,16 @@ const COPY: &str = "Places copies of the selected notes where they are dragged a
 
 pub(crate) const LINES: &[Gesture] = &[
     // Anywhere: the wheel and the pinch, and what is not there.
-    on(&[ANYWHERE], Wheel, Tools::ANY, Keys::PLAIN.free(ALT | CTRL), "Scrolls time sideways and the rows up and down, by points. Scrolling time until the playhead is out of sight stops the view following it.")
+    on(&[ANYWHERE], Wheel, Tools::ANY, Keys::PLAIN.free(ALT | CTRL), "Scrolls time sideways and the rows up and down, by points. Scrolling time until the playhead is out of sight stops the view following it. The Waveform view has no rows: a wheel that turns only up and down scrolls its time.")
         .when("Over the head, the keys, the ruler, the notes and the velocity lane alike"),
     on(&[ANYWHERE], Wheel, Tools::ANY, Keys::held(SHIFT).free(ALT | CTRL), "A wheel that turns only up and down scrolls time sideways, not the rows."),
-    on(&[ANYWHERE], Wheel, Tools::ANY, Keys::held(CMD).free(SHIFT | CTRL), "Zooms time about the pointer, from 4 to 4000 points a second."),
-    on(&[ANYWHERE], Wheel, Tools::ANY, Keys::held(CMD | ALT).free(SHIFT | CTRL), "Zooms the rows' height about the row under the pointer, from 6 to 36 points; the piano roll and the drum grid each keep their own."),
+    on(&[ANYWHERE], Wheel, Tools::ANY, Keys::held(CMD).free(SHIFT | CTRL), "Zooms time about the pointer, from 4 to 4000 points a second; on an audio item to 16 points a sample of its source."),
+    on(&[ANYWHERE], Wheel, Tools::ANY, Keys::held(CMD | ALT).free(SHIFT | CTRL), "Zooms the rows' height about the row under the pointer, from 6 to 36 points; the piano roll and the drum grid each keep their own. In the Waveform view it zooms the waveform's height, 1 to 64 times its level: how it is drawn, never the gain, and the scale's numbers follow."),
     on(&[ANYWHERE], Pinch, Tools::ANY, Keys::PLAIN.free(CMD | SHIFT | CTRL), "Zooms time about the pointer."),
-    on(&[ANYWHERE], Pinch, Tools::ANY, WITH_ALT, "Zooms the rows' height about the row under the pointer."),
+    on(&[ANYWHERE], Pinch, Tools::ANY, WITH_ALT, "Zooms the rows' height about the row under the pointer, or the waveform's height."),
     nothing(ALL, Right, Tools::ANY, Keys::ANY, "the Editor has no right click and no menu"),
     on(&[REST], Click, Tools::ANY, Keys::ANY, "Gives the keys to the Editor, as every press in it does, and nothing else.")
-        .when("The head beside its buttons, the gaps between the parts, a row of keys that is not there, and the whole Editor while it shows no item"),
+        .when("The head beside its buttons, the gaps between the parts, a row of keys that is not there, the Waveform view's level scale, the Pitch view (still to come), and the whole Editor while it shows no item"),
     nothing(&[REST], Drag, Tools::ANY, Keys::ANY, "nothing is there to take"),
     // The head's buttons.
     on(&[PIANO_BUTTON], Click, Tools::ANY, Keys::ANY, "Clears the track's drum map, on the press: the Editor shows the piano roll.")
@@ -133,6 +150,10 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[STRENGTH], Click, Tools::ANY, Keys::ANY, "Chooses the strength Quantize works at (100, 75 or 50); no note is changed."),
     on(&[KEY_BUTTON], Click, Tools::ANY, Keys::ANY, "Opens the key chooser under the button, on the press.")
         .when("Piano roll only"),
+    on(&[VIEW_BUTTON], Click, Tools::ANY, Keys::ANY, "Shows the audio item in that view, on the press, and keeps it for the track: its audio items open in that view from then on. The Pitch view is still to come, and says so.")
+        .when("On an audio item: Waveform | Pitch, after its name"),
+    on(&[CLEAR_GAIN], Click, Tools::ANY, Keys::ANY, "Clears the item's gain line, on the press: back to 0 dB, as one undo step.")
+        .when("In the Waveform view; with no gain line the status line says so"),
     nothing(BUTTONS, Drag, Tools::ANY, Keys::ANY, "a button acts at the press and does not follow the pointer"),
     // The key chooser, which has every press while it is open.
     on(&[KEY_NONE], Click, Tools::ANY, Keys::ANY, "Sets no key from the bar at the playhead on, and closes the chooser."),
@@ -255,7 +276,38 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("⌥ is read at the press only"),
     on(GHOSTS, Double, Tools::ANY, Keys::ANY, "The Editor goes over to the ghost's item, selected alone; the view stays as it is.")
         .when("Second press within 0.5 s on a ghost of the same item, where no note of the edited item is under the pointer; it wins over what the tool would do with that press"),
+    // The Waveform view of an audio item (16a): the gain line and the waveform under it.
+    on(GAIN, Click, AS_SELECT, Keys::ANY, "Gives the keys to the Editor; the line stays as it is.")
+        .when("Within 6 points of a gain point, or 5 of the line, inside the item; the line wins over an end of the item"),
+    on(GAIN, Drag, AS_SELECT, Keys::PLAIN.free(CMD | ALT | CTRL), "Moves the point pressed, or the two points either side of the line pressed (the one at an end of the line), up or down by 0.1 dB a point, as one undo step: the line is drawn 10 points a dB, so it stays under the pointer. A label says the level. On a line with no points it makes one where it was pressed.")
+        .when("Starts after 2 points up or down; a point under the waveform's foot starts from the level drawn there")
+        .cursor("ResizeVertical"),
+    on(GAIN, Drag, AS_SELECT, Keys::held(SHIFT).free(CMD | ALT | CTRL), "As the plain drag, finer: 0.01 dB a point.")
+        .when("⇧ is read at the press only")
+        .cursor("ResizeVertical"),
+    on(GAIN, Hover, AS_SELECT, Keys::ANY, "The pointer shows that the line goes up and down.")
+        .cursor("ResizeVertical"),
+    on(&[WAVEFORM], Click, AS_SELECT, Keys::ANY, "Lets go of the stretch selected and places the playhead at the pointer, on the Editor's grid, on release; ⌘: exactly at the pointer, read on release.")
+        .when("A press let go within 3 points"),
+    on(&[WAVEFORM], Drag, AS_SELECT, Keys::ANY, "Selects a stretch of time inside the item, lit, from the press to the pointer and not snapped: what ⌥↑ and ⌥↓ raise and lower the gain line over and ⌫ puts back to 0 dB. The playhead stays.")
+        .when("Starts after 3 points sideways"),
+    on(WAVE, Click, DRAWING, Keys::ANY, "Adds a gain point at the pointer: there in time, at the level of its height (10 points a dB, the foot silence), on the press, as one undo step. On a point it sets that point's level.")
+        .when("Inside the item"),
+    on(WAVE, Drag, DRAWING, Keys::ANY, "Draws the gain line along the pointer, a point every 4 points across: what was drawn over is replaced, as one undo step. A label says the level."),
+    on(&[GAIN_POINT], Click, ERASING, Keys::ANY, "Removes the gain point, on the press."),
+    on(WAVE, Drag, ERASING, Keys::ANY, "Removes every gain point the pointer passes within 6 points of, as one undo step.")
+        .when("From anywhere in the waveform"),
+    nothing(&[GAIN_LINE, WAVEFORM], Click, ERASING, Keys::ANY, "Erase removes a gain point, and none is under the pointer"),
+    on(WAVE, Click, SPLITTING, Keys::ANY, "Splits the item at the pointer, on the Editor's grid (⌘: exactly there), on the press, as the Split tool does in the timeline. The Editor stays on the part it was pressed in.")
+        .when("Inside the item"),
+    nothing(WAVE, Drag, SPLITTING, Keys::ANY, "the cut is made at the press"),
+    on(WAVE, Drag, MUTING, Keys::ANY, "Mutes the stretch dragged over with the gain line, on release: −∞ between its ends, reached over 5 ms outside them, as one undo step. The stretch stays selected, so ⌫ puts it back.")
+        .when("Starts after 3 points sideways; lit while dragged"),
+    nothing(WAVE, Click, MUTING, Keys::ANY, "Mute works on a stretch dragged over"),
     // Escape while the button is down.
+    on(WAVE, Escape, Tools::but(&[SPLIT]), Keys::ANY, "Takes back what the press and its drag did: a gain line moved, drawn or erased is as it was, and a stretch being selected or muted is let go, none selected. No undo step."),
+    on(WAVE, Escape, SPLITTING, Keys::ANY, AS_NO_BUTTON)
+        .when("The cut is made at the press and stays"),
     on(NOTES, Escape, Tools::but(&[SPLIT, MUTE]), Keys::ANY, "Takes back what the press and its drag did to the notes (moved, copied, resized, stretched, deleted, painted): no undo step. The selection stays as the press left it, and letting go does nothing more."),
     on(NOTES, Escape, Tools::of(&[SPLIT, MUTE]), Keys::ANY, AS_NO_BUTTON)
         .when("The cut or the mute is done at the press and stays"),
@@ -266,5 +318,5 @@ pub(crate) const LINES: &[Gesture] = &[
     on(ENDS, Escape, Tools::ANY, Keys::ANY, "Takes the trim back and ends the drag. Before it started it lets go of the press, and letting go places no playhead."),
     on(&[RULER], Escape, Tools::ANY, Keys::ANY, "Lets go of the playhead, which stays where it got to."),
     on(&[KEY_BUTTON, KEY_ROOT, KEY_SCALE, KEY_FRAME], Escape, Tools::ANY, Keys::ANY, "Closes the key chooser; a key the press set stays."),
-    on(&[REST, PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, KEY_NONE, KEY_BESIDE, PIANO_KEY, DRUM_ROW, VELOCITY_LANE], Escape, Tools::ANY, Keys::ANY, AS_NO_BUTTON),
+    on(&[REST, PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, KEY_NONE, KEY_BESIDE, PIANO_KEY, DRUM_ROW, VELOCITY_LANE, VIEW_BUTTON, CLEAR_GAIN], Escape, Tools::ANY, Keys::ANY, AS_NO_BUTTON),
 ];

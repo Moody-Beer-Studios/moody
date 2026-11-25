@@ -6,7 +6,7 @@ use crate::app::App;
 use eframe::egui::{self, Pos2, Rect, Shape, Stroke, pos2};
 use moody_model::Fade;
 
-pub(super) fn curve(fade: &Fade, x: f64) -> f32 {
+pub(crate) fn curve(fade: &Fade, x: f64) -> f32 {
     fade.gain(x) as f32
 }
 

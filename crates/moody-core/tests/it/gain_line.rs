@@ -114,3 +114,40 @@ fn the_line_is_cleared_on_the_selected_items_and_saved_with_the_project() {
     assert!(item(&k.s, k.a).gain_line.is_empty());
     assert!(k.s.run("item.clear_gain_line", Value::Null).is_err(), "nothing left to clear");
 }
+
+#[test]
+fn a_stretch_is_raised_muted_and_put_back_by_four_points_on_its_words() {
+    let mut k = two(false);
+    let it = item(&k.s, k.a);
+    let id = it.id.to_string();
+    // Timeline 4 to 5 s is source 3.5 to 4.5 s.
+    k.s.run("item.raise_gain_over", json!({"item": id, "from": 4.0, "to": 5.0, "db": -1.0})).unwrap();
+    k.s.run("item.raise_gain_over", json!({"item": id, "from": 4.0, "to": 5.0, "db": -1.0})).unwrap();
+    let line = item(&k.s, k.a).gain_line;
+    let at: Vec<(f64, f64)> = line.points().iter().map(|p| ((p.t * 1e6).round() / 1e6, p.v)).collect();
+    assert_eq!(at, [(3.49, 0.0), (3.5, -2.0), (4.5, -2.0), (4.51, 0.0)], "four points, moved twice");
+
+    k.s.run("item.mute_gain_over", json!({"item": id, "from": 4.2, "to": 4.4})).unwrap();
+    let line = item(&k.s, k.a).gain_line;
+    assert_eq!(line.db_at(3.8), FADER_FLOOR_DB);
+    assert_eq!(line.points().len(), 8);
+
+    // Back to 0 dB over all of it: nothing is left.
+    k.s.run("item.reset_gain_over", json!({"item": id, "from": 3.9, "to": 5.1})).unwrap();
+    assert!(item(&k.s, k.a).gain_line.is_empty(), "{:?}", item(&k.s, k.a).gain_line);
+    assert!(k.s.run("item.reset_gain_over", json!({"item": id, "from": 3.9, "to": 5.1})).is_err(), "nothing to do");
+    assert!(k.s.run("item.raise_gain_over", json!({"item": id, "from": 30.0, "to": 31.0, "db": 1.0})).is_err(), "outside");
+}
+
+#[test]
+fn the_line_is_set_whole_from_its_points_as_text() {
+    let mut k = two(false);
+    let id = item(&k.s, k.a).id.to_string();
+    k.s.run("item.set_gain_line", json!({"item": id, "points": "2:-6, 1:0"})).unwrap();
+    let line = item(&k.s, k.a).gain_line;
+    assert_eq!(line.points().iter().map(|p| (p.t, p.v)).collect::<Vec<_>>(), [(1.0, 0.0), (2.0, -6.0)]);
+    assert!(k.s.run("item.set_gain_line", json!({"item": id, "points": "1:0, 1.0001:3"})).is_err(), "one place");
+    assert!(k.s.run("item.set_gain_line", json!({"item": id, "points": "here"})).is_err());
+    k.s.run("item.set_gain_line", json!({"item": id, "points": ""})).unwrap();
+    assert!(item(&k.s, k.a).gain_line.is_empty());
+}

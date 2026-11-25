@@ -61,8 +61,8 @@ decides and both are mended.
 - **Global tracks** — pinned above the track list: bar ruler, Sections, Signature,
   Tempo, Click. They scroll horizontally with the timeline and never vertically.
 - **Track list and timeline** — headers left, lanes right.
-- **Lower zone** — six panels, one at a time: Mixer (`⌘1`), Editor (`⌘2`, MIDI only: audio
-  has no editor yet), Render (`⌘3`), Arrangement (`⌘4`), and Click and Media from the menus
+- **Lower zone** — six panels, one at a time: Mixer (`⌘1`), Editor (`⌘2`, MIDI and
+  audio), Render (`⌘3`), Arrangement (`⌘4`), and Click and Media from the menus
   and the palette. Resizable. None detaches yet; the page's `#lower` proposes which become
   windows and how a panel leaves for one. The timeline
   gives up the room it takes. Its top edge is dragged to resize it (a double click puts the
@@ -1357,13 +1357,37 @@ All editing is non-destructive: items are windows onto immutable source files.
 **As built (M5, the editors: I-1's piano roll, I-2, I-3).** Settled here:
 - **The Editor** is a panel of the lower zone (`⌘2`, `view.toggle_editor`, the View menu;
   a double click on a MIDI item opens it on that item, fitted to its notes). It edits one
-  MIDI item: the one it was opened on or that was clicked, while it (or one of its notes)
-  stays selected; else the earliest selected MIDI item. Several items at once are not
-  edited together. With nothing suitable selected it says so in words ("Select a MIDI
-  item…", or that the selected item is not MIDI: audio items have no editor yet). Its head
+  item: the one it was opened on or that was clicked, while it (or one of its notes)
+  stays selected; else the earliest selected MIDI item, then the earliest selected audio
+  item (below, *Audio in the Editor*). Several items at once are not edited together.
+  With nothing suitable selected it says so in words ("Select an item to edit it, or
+  double-click one"). On a MIDI item its head
   names the track and the view, and holds *Piano roll* / *Drum grid*, the drum maps (while
   the grid is shown), *Quantize* and its strength (100, 75, 50 %; any other from the
   palette); a button that does not fit the width is left out, not cut.
+- **Audio in the Editor (16a, steps 1 and 2).** An audio item has a *gain line*: points
+  of level in the item's source time (so they stay with the words when the item is slipped
+  or stretched), applied before the item's gain and fades, flat at 0 dB until it has a
+  point; the waveform is drawn through it, and in the timeline an item with one shows it,
+  thin, on the fader's law. A double click on an audio item or take (or on a fade corner)
+  opens the Editor on it in the view last used on its track, Waveform the first time; the
+  view per track is kept in `view.json` (`pitch_view`). The *Waveform* view: a level scale
+  at the left, a band a channel, the source outside the item faint, transients and warp
+  markers; past 4 points a sample the samples joined by a line, past 8 a dot each (zoom
+  goes to 16 points a sample; `⌥⌘` wheel zooms the waveform's height, 1–64×, never the
+  gain; the wheel alone scrolls time). The gain line is drawn large, 10 points a dB with 0
+  dB a little above the middle and the foot as silence, so a point follows the pointer.
+  Select drags a point or a segment, 0.1 dB a point (`⇧` at the press: 0.01), a label by
+  the pointer; on the waveform a click places the playhead and a drag selects a stretch,
+  which `⌥↑`/`⌥↓` raise or lower by 1 dB (`⇧`: 0.1) and `⌫` puts back to 0 dB, with 10 ms
+  ramps (the keys of the velocity and of deleting a note, after a press in the Editor).
+  Draw adds a point or draws the line, Erase removes points pressed or passed over, Mute
+  mutes the stretch dragged over (5 ms ramps), Split cuts the item and the Editor follows
+  the part pressed in; the others work as Select. Each is one undo step, on the item
+  (`item.set_gain_line`, `item.raise_gain_over`, `item.reset_gain_over`,
+  `item.mute_gain_over`). The head has *Waveform* | *Pitch* and *Clear gain line*. Not yet:
+  the Pitch view (it says it is to come), fades and the gain handle drawn and dragged in
+  the Editor, warp markers moved there, *Even out words*, the stretch snapped.
 - **The view.** Time is the timeline's (seconds on screen, the project's bars and beats,
   its snap grid following the editor's own zoom, `⌘` suspending snap) with a zoom and
   scroll of its own, not linked to the timeline's; the wheel and pinch work as there

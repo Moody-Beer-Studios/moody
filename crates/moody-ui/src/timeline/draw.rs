@@ -277,7 +277,7 @@ impl App {
     /// `track`'s colour, its own or else the palette's. The palette's goes by its place in
     /// `flat`, all the tracks, as in the mixer, so that folding or hiding others does not
     /// change it.
-    pub(super) fn track_colour(&self, flat: &[(&Track, usize)], track: &Track) -> [u8; 3] {
+    pub(crate) fn track_colour(&self, flat: &[(&Track, usize)], track: &Track) -> [u8; 3] {
         let n = flat.iter().position(|(t, _)| t.id == track.id).unwrap_or(0);
         track.props.colour.map_or(self.theme.tracks[n % self.theme.tracks.len()], |c| [c.0, c.1, c.2])
     }

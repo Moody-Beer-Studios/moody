@@ -69,7 +69,7 @@ pub use app::{App, Layout, Options, config_dir};
 pub use arrpanel::{ArrangementButton, ArrangementLayout, EntryRow};
 pub use audio::MonitorLayout;
 pub use clickedit::{BarView, ClickLayout};
-pub use editor::{EditorLayout, EditorRow};
+pub use editor::{AudioView, EditorLayout, EditorRow, WaveLayout};
 pub use freeze::FreezeState;
 pub use fxlist::{FxListLayout, FxListRow};
 pub use fxview::loudness_reset;

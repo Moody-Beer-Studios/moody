@@ -51,9 +51,9 @@ pub(crate) const LINES: &[Gesture] = &[
     on(TAKE, Click, SEL, Keys::held(CMD).free(ALT), "Toggles the take in the selection: added at the press, taken out on release when it was in it."),
     on(TAKE, Click, SEL, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Toggles the take in the selection at once, on the press. No drag can follow."),
     nothing(TAKE, Click, BOTH, Keys::held(CTRL), "⌃ alone is a right click: the menu opens on release. With the Select tool the press has selected the take as a plain press does; the Draw tool does not act"),
-    on(&[TAKE_BODY, TAKE_EDGE], Double, SEL, PLAIN.free(CMD | CTRL), "On a MIDI take, opens the Editor on it. On an audio take nothing more than the two clicks.")
+    on(&[TAKE_BODY, TAKE_EDGE], Double, SEL, PLAIN.free(CMD | CTRL), "Opens the Editor on the take: a MIDI take in its piano roll or drum grid, an audio take in the view last used on its track (Waveform the first time).")
         .when("Second click within 0.5 s on the same take"),
-    on(&[TAKE_FADE], Double, SEL, PLAIN.free(CMD | CTRL), "Cycles the fade's shape to the next one, as one undo step, and selects only this take. On a MIDI take it opens the Editor as well.")
+    on(&[TAKE_FADE], Double, SEL, PLAIN.free(CMD | CTRL), "Cycles the fade's shape to the next one, as one undo step, selects only this take and opens the Editor on it as well.")
         .when("The fade has a length"),
     on(&[TAKE_GAIN], Double, SEL, PLAIN.free(CMD | CTRL), "Puts every selected take back to 0 dB; an unselected take is selected alone first."),
     on(TAKE, Double, SEL, Keys::held(ALT).free(CMD | CTRL), "Chooses the take: it plays over its own length, or, playing already, is glued to the pieces beside it that carry on. On a fade corner with a fade it cycles the fade's shape as well.")

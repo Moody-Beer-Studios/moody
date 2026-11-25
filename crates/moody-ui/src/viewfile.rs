@@ -41,6 +41,9 @@ pub(crate) struct ViewState {
     pub mixer_path: bool,
     /// What the left zone shows, by name ("inspector"); empty while it is closed.
     pub left: String,
+    /// The tracks whose audio items the Editor opens in its Pitch view (16a); the others
+    /// open in Waveform.
+    pub pitch: BTreeSet<TrackId>,
 }
 
 /// A panel in a window of its own: which, whether the window is shown, where it is on the
@@ -145,6 +148,8 @@ impl ViewState {
             mixer_path: value.get("mixer_path").and_then(Value::as_bool).unwrap_or(false),
             // Missing in files from before the left zone: closed.
             left: value.get("left").and_then(Value::as_str).unwrap_or_default().to_string(),
+            // Missing in files from before the Editor took audio: every track in Waveform.
+            pitch: ids(&value, "pitch_view"),
         };
         view.in_range().then_some(view)
     }
@@ -167,6 +172,7 @@ impl ViewState {
             "arrangement": self.arrangement.map(|id| id.to_string()),
             "range": self.range.map(|(a, b)| [a, b]), "range_off": self.range_off.map(|(a, b)| [a, b]),
             "looping": self.looping, "mixer_path": self.mixer_path, "windows": windows, "left": self.left,
+            "pitch_view": self.pitch.iter().map(TrackId::to_string).collect::<Vec<_>>(),
         });
         if let Some(dir) = file.parent() {
             let _ = fs::create_dir_all(dir);
@@ -222,6 +228,7 @@ mod tests {
             looping: true,
             mixer_path: true,
             left: "inspector".into(),
+            pitch: [TrackId::new()].into(),
         };
         view.write(&file);
         assert_eq!(ViewState::read(&file), Some(view.clone()));

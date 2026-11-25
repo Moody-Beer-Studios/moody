@@ -16,7 +16,7 @@ fn the_mixer_in_a_window_of_its_own_is_the_same_panel_with_its_own_pointer_and_t
     assert_eq!(rig.windows(), ["Mixer"]);
     assert!(rig.app.mixer_shown() && rig.app.editor_shown());
     let zone = rig.app.lower_zone().expect("the zone stays open");
-    assert!(rig.texts_in(zone).iter().any(|t| t.starts_with("Select a MIDI item")), "{:?}", rig.texts_in(zone));
+    assert!(rig.texts_in(zone).iter().any(|t| t.starts_with("Select an item to edit it")), "{:?}", rig.texts_in(zone));
     rig.look_at("status", rig.app.layout().status);
 
     // In its window it fills the window, has its line and no edge to drag.
@@ -95,7 +95,7 @@ fn the_editor_goes_to_a_window_from_the_palette_and_where_the_windows_are_is_kep
     assert!(rig.app.mixer_shown() && rig.app.editor_shown(), "the mixer keeps the zone");
     rig.enter("Editor");
     assert_eq!(rig.editor().zone.size(), rig.window_size());
-    assert!(rig.texts().iter().any(|(_, t)| t.starts_with("Select a MIDI item")));
+    assert!(rig.texts().iter().any(|(_, t)| t.starts_with("Select an item to edit it")));
     rig.leave();
     // Both out: the zone is empty.
     rig.palette("Panel in a window of its own", &["Mixer"]);

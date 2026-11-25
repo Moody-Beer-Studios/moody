@@ -1,5 +1,6 @@
 //! The Editor (I-1, I-2, I-3), in the lower zone (`⌘2`, DESIGN §3, §10): the notes of one
-//! MIDI item, as a piano roll or, for a track that names a drum map, as a drum grid.
+//! MIDI item, as a piano roll or, for a track that names a drum map, as a drum grid; or an
+//! audio item's sound and gain line, in the Waveform view (16a, `wave.rs`).
 //!
 //! It edits the selected MIDI item; with several selected, the one it was opened on or
 //! clicked last, else the earliest. Time runs as in the timeline (seconds on screen, the
@@ -9,18 +10,22 @@
 //! and one undo step when let go.
 //!
 //! `mod.rs` is what the editor shows and where (`EditorLayout`), `press.rs` the pointer,
-//! `draw.rs` the drawing.
+//! `draw.rs` the drawing; `wave.rs` all three for an audio item.
 
 mod draw;
 mod press;
+mod wave;
+
+pub use wave::{AudioView, WaveLayout};
 
 use crate::app::App;
 use crate::drummap::{DrumMap, DrumMaps, GENERAL_MIDI};
 use crate::panel::{self, DoubleClick, Lower};
 use eframe::egui::{self, Painter, Pos2, Rect, pos2, vec2};
-use moody_model::{Item, ItemId, Key, Midi, Note, Scale};
+use moody_model::{Item, ItemId, Key, Midi, Note, Scale, TrackId};
 use press::EdPress;
 use serde_json::json;
+use std::collections::BTreeSet;
 
 const HEAD_H: f32 = panel::LINE_H;
 const RULER_H: f32 = 16.0;
@@ -92,6 +97,14 @@ pub(crate) struct EditorPanel {
     /// The pitches sounded of late, the latest last: what `hear_note` gave the engine.
     sounded: Vec<u8>,
     pub maps: DrumMaps,
+    /// The tracks whose audio items open in the Pitch view (16a); the others in Waveform.
+    /// Kept with the view.
+    pub pitch: BTreeSet<TrackId>,
+    /// How many times its level the waveform is drawn (D-14's display scale): how it is
+    /// drawn, never what is heard.
+    wave_zoom: f32,
+    /// The stretch of time selected in the Waveform view, on the item it was selected on.
+    stretch: Option<(ItemId, f64, f64)>,
 }
 
 impl Default for EditorPanel {
@@ -122,6 +135,9 @@ impl Default for EditorPanel {
             heard: None,
             sounded: Vec::new(),
             maps: DrumMaps::default(),
+            pitch: BTreeSet::new(),
+            wave_zoom: 1.0,
+            stretch: None,
         }
     }
 }
@@ -180,6 +196,11 @@ pub struct EditorLayout {
     /// The keyboard, or the drums' names.
     pub keys: Rect,
     pub notes: Rect,
+    /// The Waveform view's own parts, when the item is audio: then `keys` is its level
+    /// scale, `notes` its waveform and there are no rows and no velocity lane.
+    pub audio: Option<WaveLayout>,
+    /// How far time zooms in, points a second: far enough for an audio item's samples.
+    pub max_pps: f64,
     /// Its name, left of the velocity lane, and the lane.
     pub velocity_label: Rect,
     pub velocity: Rect,
@@ -267,7 +288,8 @@ impl EditorLayout {
 /// What the selection gives the editor to show.
 pub(crate) enum Target {
     Midi(ItemId),
-    /// An item that is not MIDI is selected (audio or a click region).
+    Audio(ItemId),
+    /// An item that is neither MIDI nor audio is selected (a click region).
     Other,
     Nothing,
 }
@@ -308,10 +330,18 @@ impl App {
         self.shown_zone(Lower::Editor).map(|zone| self.editor_layout_in(zone))
     }
 
-    /// The item the Editor edits, if it edits one.
+    /// The MIDI item the Editor edits, if it edits one.
     pub fn editor_item(&self) -> Option<ItemId> {
         match self.editor_target() {
             Target::Midi(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// The audio item the Editor shows, if it shows one.
+    pub fn editor_audio(&self) -> Option<ItemId> {
+        match self.editor_target() {
+            Target::Audio(id) => Some(id),
             _ => None,
         }
     }
@@ -337,23 +367,29 @@ impl App {
 
     /// What the Editor shows, from the selection: the item it was on while it is still
     /// selected (or has notes selected), else the earliest selected MIDI item, else the
-    /// item of the selected notes.
+    /// item of the selected notes, else the earliest selected audio item.
     pub(crate) fn editor_target(&self) -> Target {
         let project = self.session.project();
         let selection = &self.session.view().selection;
         let is_midi = |id: &ItemId| project.item(*id).is_some_and(|p| p.item.is_midi());
-        let mut midi: Vec<ItemId> = selection.items.iter().copied().filter(is_midi).collect();
-        midi.sort_by(|a, b| {
+        let is_audio = |id: &ItemId| project.item(*id).is_some_and(|p| p.item.source().is_some());
+        let earliest = |of: &dyn Fn(&ItemId) -> bool| {
             let start = |id: &ItemId| project.item(*id).map_or(0.0, |p| p.item.start);
-            start(a).total_cmp(&start(b))
-        });
+            selection.items.iter().copied().filter(|id| of(id)).min_by(|a, b| start(a).total_cmp(&start(b)))
+        };
         let of_notes = selection.notes.iter().map(|(id, _)| *id).find(is_midi);
-        if let Some(id) = self.editor.item.filter(|id| is_midi(id) && (midi.contains(id) || of_notes == Some(*id))) {
-            return Target::Midi(id);
+        if let Some(id) = self.editor.item {
+            if is_midi(&id) && (selection.items.contains(&id) || of_notes == Some(id)) {
+                return Target::Midi(id);
+            }
+            if is_audio(&id) && selection.items.contains(&id) {
+                return Target::Audio(id);
+            }
         }
-        match (midi.first().copied(), of_notes) {
-            (Some(id), _) | (None, Some(id)) => Target::Midi(id),
-            (None, None) if !selection.items.is_empty() => Target::Other,
+        match (earliest(&is_midi), of_notes, earliest(&is_audio)) {
+            (Some(id), _, _) | (None, Some(id), _) => Target::Midi(id),
+            (None, None, Some(id)) => Target::Audio(id),
+            (None, None, None) if !selection.items.is_empty() => Target::Other,
             _ => Target::Nothing,
         }
     }
@@ -382,10 +418,11 @@ impl App {
     }
 
     /// A click on an item in the timeline, released without a drag at `now`: the second of
-    /// a double click on a MIDI item opens the Editor on it. Whether it did.
+    /// a double click on a MIDI or an audio item opens the Editor on it (an audio item in
+    /// the view last used on its track). Whether it did.
     pub(crate) fn clicked_item(&mut self, id: ItemId, now: f64) -> bool {
-        let midi = self.session.project().item(id).is_some_and(|p| p.item.is_midi());
-        if self.editor.item_click.second(id, now) && midi {
+        let editable = self.session.project().item(id).is_some_and(|p| p.item.is_midi() || p.item.source().is_some());
+        if self.editor.item_click.second(id, now) && editable {
             self.open_editor_on(id);
             return true;
         }
@@ -515,6 +552,11 @@ impl App {
     }
 
     pub(crate) fn editor_layout_in(&self, zone: Rect) -> EditorLayout {
+        if let Target::Audio(id) = self.editor_target()
+            && let Some(placed) = self.session.project().item(id)
+        {
+            return self.wave_layout_in(zone, placed.item);
+        }
         let grip = self.grip_of(Lower::Editor, zone);
         let inner = panel::inner(zone);
         let target = match self.editor_target() {
@@ -552,6 +594,8 @@ impl App {
             ruler,
             keys,
             notes,
+            audio: None,
+            max_pps: MAX_PPS,
             velocity_label,
             velocity,
             rows: Vec::new(),
@@ -648,7 +692,7 @@ impl App {
         let layout = self.editor_layout_in(zone);
         let width = layout.notes.width().max(50.0) as f64;
         let len = item.len.max(0.25);
-        self.editor.pps = (width / (len * 1.08)).clamp(MIN_PPS, MAX_PPS);
+        self.editor.pps = (width / (len * 1.08)).clamp(MIN_PPS, layout.max_pps);
         self.editor.scroll_t = (item.start - 0.04 * len).max(0.0);
         self.fit_editor_rows(&layout, item);
         self.editor.fitted = Some(item.id);
@@ -658,6 +702,9 @@ impl App {
     /// row: on opening, and when the view changes from one to the other, since a row means
     /// something else then.
     fn fit_editor_rows(&mut self, layout: &EditorLayout, item: &Item) {
+        if layout.audio.is_some() {
+            return;
+        }
         let shown = layout.rows_in_sight().floor().max(1.0);
         self.editor.top = 0.0;
         self.editor.fitted_drums = layout.drums;
@@ -675,7 +722,7 @@ impl App {
     /// then draws.
     pub(crate) fn editor_panel(&mut self, ui: &mut egui::Ui, painter: &Painter, zone: Rect) {
         let item = match self.editor_target() {
-            Target::Midi(id) => self.session.project().item(id).map(|p| p.item.clone()),
+            Target::Midi(id) | Target::Audio(id) => self.session.project().item(id).map(|p| p.item.clone()),
             _ => None,
         };
         if let Some(item) = &item {
@@ -811,12 +858,25 @@ impl App {
     /// paste while notes were what was copied last; otherwise the key keeps the meaning it
     /// has in the timeline. Every other key of the Editor is always its own.
     pub(crate) fn editor_takes(&self, action: &str) -> bool {
+        // In the Waveform view only ⌥↑ ⌥↓ and ⌫ are its own (`wave_key`).
+        if self.editor_audio().is_some() {
+            return matches!(action, "note.adjust_velocity" | "note.delete");
+        }
         let Some(item) = self.editor_item() else { return !ON_NOTES.contains(&action) && action != "note.paste" };
         match action {
             "note.paste" => self.session.note_clip().is_some(),
             action if ON_NOTES.contains(&action) => self.session.view().selection.notes.iter().any(|(i, _)| *i == item),
             _ => true,
         }
+    }
+
+    /// What a key of the Editor runs, and with what: in the Waveform view its keys work on
+    /// the gain line over the selected stretch. None when it said why it does nothing.
+    pub(crate) fn editor_key(&mut self, id: String, args: serde_json::Value) -> Option<(String, serde_json::Value)> {
+        if self.editor_audio().is_some() {
+            return self.wave_key(&id, &args);
+        }
+        self.editor_key_args(&id, args).map(|args| (id, args))
     }
 
     /// The arguments a key's action runs with in the Editor: a note action is given the
@@ -874,7 +934,12 @@ impl App {
             return true;
         }
         self.editor.anchor = None;
-        !matches!(std::mem::replace(&mut self.editor.press, EdPress::None), EdPress::None)
+        let press = std::mem::replace(&mut self.editor.press, EdPress::None);
+        // A stretch being selected or muted goes with its press; one selected, on its own.
+        if matches!(press, EdPress::Stretch { .. }) {
+            self.editor.stretch = None;
+        }
+        !matches!(press, EdPress::None) || (self.editor_shown() && self.editor.stretch.take().is_some())
     }
 
     /// The name the drum grid's head shows for the map of `item`'s track, and whether the
