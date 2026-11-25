@@ -1416,6 +1416,23 @@ longer than the zone under the wheel).
 Pitch editing (D-15), plugin sandboxing, parallel and anticipative processing, set / show
 mode built on arrangements, several projects open at once.
 
+- Pitch editing (D-15): its tools are built, Moody's own, in `moody-dsp::pitch`
+  (2026-11-25). `detect` reads a monophonic sound into a track, a frequency or unvoiced
+  every few milliseconds with how sure it is: the YIN difference function, candidate
+  periods with their probabilities, and one path through them over time with a voiced and
+  an unvoiced state, as pYIN does (within 3 cents on sines and bright tones at 44.1, 48
+  and 96 kHz, no octave errors with a weak or missing fundamental, silence and noise
+  unvoiced; about 17 ms for a second at 48 kHz). `marks` puts one on every period's peak;
+  `Psola` plans grains from the marks and a curve of semitones over time and plays them
+  statelessly, as the stretcher does: the length and the formants stay, what is unvoiced
+  is played as it is, and unshifted the sound comes back to the bit (±12 semitones within
+  2 cents, a vibrato pulled flat within 3). The listening pack has a sung phrase shifted
+  and pulled to its notes (`listen::a_sung_phrase_*`). Left: the editor (the audio
+  editor's pitch view, notes found from the track and moved), a formant shift of its own
+  (a second curve that stretches each grain as it is laid, so that the envelope moves
+  apart from the pitch), and better large shifts (past an octave PSOLA thins; a phase
+  vocoder with the envelope kept would be the next shifter behind `Shifter`).
+
 - Several projects open at once (asked for 2026-11-20): a window per project, so that one
   can be looked at, copied from or played beside another. Until then a window holds one
   project and *New project*, *Open…* and *Open recent…* take its place (M6); with this,
