@@ -13,19 +13,22 @@
 //! `draw.rs` the drawing; `wave.rs` all three for an audio item.
 
 mod draw;
+mod pitch;
 mod press;
 mod wave;
 
+pub use pitch::{Found, PitchLayout, note_label};
 pub use wave::{AudioView, WaveLayout};
 
 use crate::app::App;
 use crate::drummap::{DrumMap, DrumMaps, GENERAL_MIDI};
 use crate::panel::{self, DoubleClick, Lower};
 use eframe::egui::{self, Painter, Pos2, Rect, pos2, vec2};
-use moody_model::{Item, ItemId, Key, Midi, Note, Scale, TrackId};
+use moody_model::{Item, ItemId, Key, Midi, Note, Scale, SourceId, TrackId};
 use press::EdPress;
 use serde_json::json;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 const HEAD_H: f32 = panel::LINE_H;
 const RULER_H: f32 = 16.0;
@@ -105,6 +108,13 @@ pub(crate) struct EditorPanel {
     wave_zoom: f32,
     /// The stretch of time selected in the Waveform view, on the item it was selected on.
     stretch: Option<(ItemId, f64, f64)>,
+    /// The pitch of each file found so far, and what the Pitch view shows of it (16a).
+    pub(crate) pitches: HashMap<SourceId, Arc<moody_analysis::Pitch>>,
+    pub(crate) found: HashMap<SourceId, Arc<Found>>,
+    /// The notes selected in the Pitch view, on the item they were selected on.
+    pitch_sel: Option<(ItemId, BTreeSet<usize>)>,
+    /// The item whose rows were last fitted to its notes found.
+    pitch_fitted: Option<ItemId>,
 }
 
 impl Default for EditorPanel {
@@ -138,6 +148,10 @@ impl Default for EditorPanel {
             pitch: BTreeSet::new(),
             wave_zoom: 1.0,
             stretch: None,
+            pitches: HashMap::new(),
+            found: HashMap::new(),
+            pitch_sel: None,
+            pitch_fitted: None,
         }
     }
 }
@@ -696,6 +710,7 @@ impl App {
         self.editor.scroll_t = (item.start - 0.04 * len).max(0.0);
         self.fit_editor_rows(&layout, item);
         self.editor.fitted = Some(item.id);
+        self.editor.pitch_fitted = None;
     }
 
     /// Puts the item's pitches in the middle of a piano roll, and a drum grid at its first
@@ -734,6 +749,7 @@ impl App {
             if layout.drums != self.editor.fitted_drums {
                 self.fit_editor_rows(&layout, item);
             }
+            self.fit_pitch_rows(zone, item);
         }
         let pointed = self.editor_pointer(ui, zone);
         self.editor_follow(zone, ui.input(|i| i.time));

@@ -118,7 +118,7 @@ fn prev_power_of_two(n: usize) -> usize {
 }
 
 /// The channels summed and halved into one.
-fn mix(channels: &[Vec<f32>]) -> Vec<f32> {
+pub(crate) fn mix(channels: &[Vec<f32>]) -> Vec<f32> {
     let Some(first) = channels.first() else { return Vec::new() };
     let scale = 1.0 / channels.len() as f32;
     (0..first.len()).map(|i| channels.iter().map(|c| c.get(i).copied().unwrap_or(0.0)).sum::<f32>() * scale).collect()

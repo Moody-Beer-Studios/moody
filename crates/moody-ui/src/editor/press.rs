@@ -982,7 +982,7 @@ impl App {
                 egui::Event::Zoom(z) => {
                     self.did(places::ANYWHERE, Kind::Pinch);
                     changed |= match mods.alt {
-                        true if layout.audio.is_some() => self.zoom_wave(*z),
+                        true if layout.waveform() => self.zoom_wave(*z),
                         true => self.zoom_rows(layout, *z, p.y),
                         false => self.zoom_editor_time(layout, *z as f64, p.x),
                     };
@@ -997,13 +997,13 @@ impl App {
                     if modifiers.command {
                         let f = (-(d.x + d.y) / 200.0).exp();
                         changed |= match modifiers.alt {
-                            true if layout.audio.is_some() => self.zoom_wave(f),
+                            true if layout.waveform() => self.zoom_wave(f),
                             true => self.zoom_rows(layout, f, p.y),
                             false => self.zoom_editor_time(layout, f as f64, p.x),
                         };
                     } else {
                         // The Waveform view has no rows: up and down is time there, as with ⇧.
-                        let sideways = modifiers.shift || layout.audio.is_some();
+                        let sideways = modifiers.shift || layout.waveform();
                         let d = if sideways && d.x == 0.0 { egui::vec2(d.y, 0.0) } else { d };
                         self.editor.scroll_t = (self.editor.scroll_t - d.x as f64 / self.editor.pps).max(0.0);
                         self.editor.top -= d.y / layout.row_h;

@@ -1365,7 +1365,7 @@ All editing is non-destructive: items are windows onto immutable source files.
   names the track and the view, and holds *Piano roll* / *Drum grid*, the drum maps (while
   the grid is shown), *Quantize* and its strength (100, 75, 50 %; any other from the
   palette); a button that does not fit the width is left out, not cut.
-- **Audio in the Editor (16a, steps 1 and 2).** An audio item has a *gain line*: points
+- **Audio in the Editor (16a, steps 1 to 3).** An audio item has a *gain line*: points
   of level in the item's source time (so they stay with the words when the item is slipped
   or stretched), applied before the item's gain and fades, flat at 0 dB until it has a
   point; the waveform is drawn through it, and in the timeline an item with one shows it,
@@ -1385,9 +1385,22 @@ All editing is non-destructive: items are windows onto immutable source files.
   mutes the stretch dragged over (5 ms ramps), Split cuts the item and the Editor follows
   the part pressed in; the others work as Select. Each is one undo step, on the item
   (`item.set_gain_line`, `item.raise_gain_over`, `item.reset_gain_over`,
-  `item.mute_gain_over`). The head has *Waveform* | *Pitch* and *Clear gain line*. Not yet:
-  the Pitch view (it says it is to come), fades and the gain handle drawn and dragged in
-  the Editor, warp markers moved there, *Even out words*, the stretch snapped.
+  `item.mute_gain_over`). The head has *Waveform* | *Pitch* and *Clear gain line*. The
+  *Pitch* view finds the pitch of the item's file the first time it is shown on it, on a
+  thread of its own (Moody's detector, D-15), saying *Finding the pitch… 40%* meanwhile, and
+  keeps it in the cache beside the file's other analysis (`analysis/<hash>.pitch`), so it
+  is found once per file. The notes are cut from it (`moody_analysis::notes`) at every gap,
+  at a transient inside a sung stretch and where the pitch steps and stays; each is a bar
+  on the piano roll's row of its centre (the median of what was sung), 3 to 8 points
+  thick by its level, placed through the item's warp, the pitch as sung drawn through it,
+  what has sound and no pitch a faint stroke between. A click on a note selects it (`⇧`,
+  `⌘` add or take out) and its name, how far its centre is from it and its vibrato are
+  written beside it and beside the note under the pointer (*C4 −45 ct · between B3 and C4 ·
+  ±35 ct · 5.5 Hz*); a click elsewhere places the playhead. Under a third of the item sung,
+  it says *No single pitch here*. The rows scroll and zoom as the piano roll's. Not yet:
+  editing the notes (step 4 on), the sound faint behind them, fades and the gain handle
+  drawn and dragged in the Editor, warp markers moved there, *Even out words*, the stretch
+  snapped.
 - **The view.** Time is the timeline's (seconds on screen, the project's bars and beats,
   its snap grid following the editor's own zoom, `⌘` suspending snap) with a zoom and
   scroll of its own, not linked to the timeline's; the wheel and pinch work as there

@@ -232,7 +232,7 @@ impl App {
 
     /// The keyboard or the drums' names, and the rows' grounds across the notes, with the
     /// grid of bars and of the snap.
-    fn draw_editor_rows(&self, painter: &Painter, layout: &EditorLayout, item: &moody_model::Item) {
+    pub(super) fn draw_editor_rows(&self, painter: &Painter, layout: &EditorLayout, item: &moody_model::Item) {
         let t = &self.theme;
         let notes = layout.notes;
         let label = FontId::proportional(if layout.drums { 10.0 } else { 9.0 });

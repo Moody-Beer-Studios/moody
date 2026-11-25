@@ -4,7 +4,7 @@
 //! length, what is unvoiced and (unshifted) everything where they were.
 
 use moody_dsp::complex::Complex;
-use moody_dsp::pitch::{Input, Psola, Settings, Shifter, Track, detect, marks, semitones, shift};
+use moody_dsp::pitch::{Input, Psola, Settings, Shifter, Track, detect, detect_reporting, marks, semitones, shift};
 use moody_dsp::resample::{Kernel, Quality};
 use moody_dsp::spectrum::Fft;
 use std::f64::consts::TAU;
@@ -184,6 +184,19 @@ fn sines_and_bright_tones_are_found_within_three_cents_at_every_rate() {
         }
     }
     println!("pitch: the worst steady tone is {most:.2} cents off");
+}
+
+#[test]
+fn finding_the_pitch_reports_how_far_it_has_got_in_order_and_finds_the_same() {
+    let vibrato = |t: f64| 220.0 * 2f64.powf(0.35 / 12.0 * (TAU * 5.5 * t).sin());
+    let x = tone(RATE, 2.0, vibrato, &BRIGHT);
+    let mut reports = Vec::new();
+    let track = detect_reporting(&x, RATE, &Settings::default(), &mut |p| reports.push(p));
+    assert_eq!(track, detect(&x, RATE, &Settings::default()), "reporting changes the track");
+    assert!(reports.first().is_some_and(|p| *p < 0.02) && reports.last() == Some(&1.0), "{reports:?}");
+    assert!(reports.windows(2).all(|w| w[0] <= w[1]), "not in order: {reports:?}");
+    // Now and then: never a long wait, and not every frame.
+    assert!(reports.windows(2).all(|w| w[1] - w[0] < 0.15) && (20..=110).contains(&reports.len()), "{reports:?}");
 }
 
 #[test]

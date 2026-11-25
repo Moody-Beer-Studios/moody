@@ -67,6 +67,11 @@ const REPEATS: f64 = 0.3;
 const EDGE: usize = 8;
 /// A voiced stretch shorter than this many frames is none.
 const SHORTEST: usize = 4;
+/// How often `detect_reporting` reports, at most, over a whole run.
+const REPORTS: usize = 100;
+/// The share of the time that the frames' candidates take (the rest is the path and the
+/// edges), so that the progress reported moves evenly.
+const CANDIDATES_SHARE: f64 = 0.9;
 
 /// The pitch over time: a frame every `hop` samples, the first at sample 0.
 #[derive(Clone, Debug, PartialEq)]
@@ -349,6 +354,12 @@ impl Yin {
 
 /// The pitch of mono `x` at `rate` over time.
 pub fn detect(x: &[f32], rate: f64, settings: &Settings) -> Track {
+    detect_reporting(x, rate, settings, &mut |_| {})
+}
+
+/// As `detect`, telling `report` how far it has got, 0 to 1, now and then (at most ~100 times).
+pub fn detect_reporting(x: &[f32], rate: f64, settings: &Settings, report: &mut dyn FnMut(f64)) -> Track {
+    report(0.0);
     let x = &without_highs(x, rate, HIGHS * settings.highest);
     let hop = ((settings.hop * rate).round() as usize).max(1);
     let frames = x.len() / hop + 1;
@@ -364,7 +375,11 @@ pub fn detect(x: &[f32], rate: f64, settings: &Settings) -> Track {
     let mut all: Vec<Candidate> = Vec::new();
     let mut of: Vec<Range<usize>> = Vec::with_capacity(frames);
     let mut found = Vec::new();
+    let every = frames.div_ceil(REPORTS).max(1);
     for f in 0..frames {
+        if f > 0 && f % every == 0 {
+            report(CANDIDATES_SHARE * f as f64 / frames as f64);
+        }
         let from = all.len();
         if power(x, f * hop, hop) >= silence {
             yin.candidates(x, f * hop, &mut found);
@@ -460,6 +475,7 @@ pub fn detect(x: &[f32], rate: f64, settings: &Settings) -> Track {
     }
     let mut track = Track { rate, hop, hz, confidence };
     edges(x, &mut track, silence, (CLOSE * rate) as usize, yin.window);
+    report(1.0);
     track
 }
 

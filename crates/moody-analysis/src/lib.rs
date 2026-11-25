@@ -3,11 +3,15 @@
 mod analysis;
 mod cache;
 mod levels;
+mod notes;
 mod onsets;
 mod peaks;
+mod pitch;
 
 pub use analysis::{Analysis, AnalysisCache};
 pub use cache::{PeakCache, content_hash, default_cache_dir};
 pub use levels::Levels;
+pub use notes::{Note, Vibrato, midi_of, notes, sung_share, unpitched};
 pub use onsets::{DEFAULT_SENSITIVITY, Onset, WEAKEST, detect, threshold};
 pub use peaks::Peaks;
+pub use pitch::{Pitch, PitchCache};

@@ -2,4 +2,7 @@
 
 mod cache;
 mod levels;
+mod notes;
 mod onsets;
+mod pitch;
+mod voice;

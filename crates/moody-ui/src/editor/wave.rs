@@ -10,7 +10,7 @@
 //! stretch dragged over, Split cuts the item. Every change is one of the core's gain line
 //! actions, previewed while dragged and one undo step when let go.
 //!
-//! Pitch is to come (16a's "To build", step 3): it says so where it will be.
+//! Pitch: the notes found in the sound, on the piano roll's rows (`pitch.rs`).
 
 use super::draw::text_in;
 use super::press::EdPress;
@@ -51,6 +51,8 @@ pub struct WaveLayout {
     pub points: Vec<(usize, Pos2)>,
     /// The stretch of time selected, seconds on the timeline.
     pub stretch: Option<(f64, f64)>,
+    /// The Pitch view's parts, when it is shown.
+    pub pitch: Option<super::pitch::PitchLayout>,
 }
 
 /// Points a dB on the gain line: a drag of 0.1 dB a point stays under the pointer.
@@ -95,14 +97,14 @@ pub(super) enum GainHit {
 }
 
 /// Where on the timeline `item` plays its source's second `s`, or would past its ends.
-fn time_of(item: &Item, s: f64) -> f64 {
+pub(super) fn time_of(item: &Item, s: f64) -> f64 {
     let offset = item.offset().unwrap_or(0.0);
     let x = item.warp.position(s);
     if item.reversed { item.end() - (x - offset) } else { item.start + x - offset }
 }
 
 /// The source second `item` plays at `t`, or would past its ends.
-fn source_of(item: &Item, t: f64) -> f64 {
+pub(super) fn source_of(item: &Item, t: f64) -> f64 {
     item.source_at(t).unwrap_or(0.0)
 }
 
@@ -146,6 +148,11 @@ fn without(line: &GainLine, gone: &[usize]) -> GainLine {
 }
 
 impl EditorLayout {
+    /// Whether it is the Waveform view of an audio item: no rows, a waveform's height.
+    pub fn waveform(&self) -> bool {
+        self.audio.as_ref().is_some_and(|w| w.view == AudioView::Waveform)
+    }
+
     /// The height the gain line is drawn at for `db`, held inside the waveform.
     pub fn gain_y(&self, db: f64) -> f32 {
         let zero = self.audio.as_ref().map_or(self.notes.center().y, |a| a.zero_y);
@@ -239,6 +246,7 @@ impl App {
                 rate,
                 points: Vec::new(),
                 stretch,
+                pitch: None,
             }),
             max_pps: (rate * MOST_PER_SAMPLE).max(super::MAX_PPS),
             velocity_label: Rect::NOTHING,
@@ -254,7 +262,9 @@ impl App {
             bars: Vec::new(),
             ghosts: Vec::new(),
         };
-        if view == AudioView::Waveform {
+        if view == AudioView::Pitch {
+            self.pitch_layout(&mut out, item);
+        } else {
             let points: Vec<(usize, Pos2)> = (item.gain_line.points().iter().enumerate())
                 .filter_map(|(i, p)| {
                     let t = time_of(item, p.t);
@@ -335,8 +345,10 @@ impl App {
 
     /// A press in the Waveform view's body, after the head, the ends and the ruler.
     pub(super) fn wave_press(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, mods: Modifiers) {
-        let pitch = layout.audio.as_ref().is_none_or(|w| w.view == AudioView::Pitch);
-        if pitch || !layout.notes.contains(p) {
+        if layout.audio.as_ref().is_some_and(|w| w.view == AudioView::Pitch) {
+            return self.pitch_press(p, layout, item, mods);
+        }
+        if !layout.notes.contains(p) {
             return self.did(places::REST, Kind::Click);
         }
         let hit = self.gain_hit(layout, item, p);
@@ -590,14 +602,12 @@ impl App {
         }
         self.draw_editor_ruler(painter, layout);
         self.draw_item_ends(painter, layout, &item, hover);
-        painter.rect_filled(layout.keys, 0.0, t.panel);
-        painter.rect_filled(layout.notes, 0.0, t.lane);
         let notes = layout.notes;
         if w.view == AudioView::Pitch {
-            let say = "The Pitch view is still to come: the notes of a voice, found in its sound (16a, step 3)";
-            let galley = crate::scroll::fitted(painter, say, FontId::proportional(11.0), t.dim, notes.width() - 16.0);
-            painter.galley(notes.center() - galley.size() * 0.5, galley, t.dim);
+            self.draw_pitch_view(painter, layout, w, &item, hover);
         } else {
+            painter.rect_filled(layout.keys, 0.0, t.panel);
+            painter.rect_filled(layout.notes, 0.0, t.lane);
             let clip = painter.with_clip_rect(notes);
             self.draw_wave_scale(painter, &clip, layout, w);
             if let Some((a, b)) = w.stretch {

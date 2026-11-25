@@ -2571,6 +2571,7 @@ impl App {
         for (id, analysis) in self.analyser.take() {
             self.session.set_analysis(id, analysis);
         }
+        self.tick_pitch();
         if self.analyser.waiting > 0 {
             ctx.request_repaint_after(Duration::from_millis(50));
         }
@@ -3241,7 +3242,8 @@ impl App {
         self.loader.waiting
     }
 
-    /// How many loaded files are still having their transients and levels found.
+    /// How many loaded files are still having their transients and levels found, or the
+    /// pitch the Pitch view asked for.
     pub fn analysing(&self) -> usize {
         self.analyser.waiting
     }

@@ -20,7 +20,7 @@ pub mod detect;
 pub mod marks;
 pub mod psola;
 
-pub use detect::{Settings, Track, detect};
+pub use detect::{Settings, Track, detect, detect_reporting};
 pub use marks::{Voiced, marks};
 pub use psola::{Grain, Grains, Input, Psola, Shifter};
 

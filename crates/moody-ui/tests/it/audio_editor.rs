@@ -4,7 +4,7 @@
 //! stretch and the Split tool cuts the item. Each change is one undo step.
 
 use crate::rig::*;
-use eframe::egui::{self, Key, Pos2, pos2, vec2};
+use eframe::egui::{self, Key, Pos2, Rect, pos2, vec2};
 use moody_model::*;
 use serde_json::json;
 
@@ -53,10 +53,14 @@ fn a_double_click_opens_an_audio_item_in_waveform_then_in_the_view_last_used_on_
     let (mut rig, first) = opened("audio-editor-open");
     assert_eq!(wave(&rig).view, moody_ui::AudioView::Waveform, "Waveform the first time");
     assert!(rig.texts_in(rig.editor().zone).iter().any(|t| t == "Pitch"));
-    // Pitch is chosen on this track: it is still to come, and says so.
+    // Pitch is chosen on this track: its pitch is found, and the view says how far it has got.
     rig.click(wave(&rig).pitch_button.center(), NONE);
     assert_eq!(wave(&rig).view, moody_ui::AudioView::Pitch);
-    assert!(rig.texts().iter().any(|(_, t)| t.starts_with("The Pitch view is still to come")));
+    rig.frame(vec![], NONE);
+    let finding = rig.editor().pitch().and_then(|p| p.finding);
+    assert!(finding.is_none() || rig.texts().iter().any(|(_, t)| t.starts_with("Finding the pitch… ")));
+    rig.analysed();
+    assert_eq!(rig.editor().pitch().unwrap().finding, None, "found");
     // Closed, and opened again on that track's item: in Pitch. The other track's: in Waveform.
     rig.key(Key::Num2, CMD);
     assert!(!rig.app.editor_shown());
@@ -208,4 +212,114 @@ fn wheel(rig: &mut Rig, at: Pos2, delta: egui::Vec2, modifiers: egui::Modifiers)
         source: egui::MouseWheelSource::Wheel,
     };
     rig.frame(vec![egui::Event::PointerMoved(at), event], modifiers);
+}
+
+// ---- The Pitch view (16a, step 3) -------------------------------------------------------
+
+/// A voice on "ah" whose pitch at a time is `hz`: its harmonics up to 5 kHz, as three
+/// formants make them, 30 ms in and out.
+fn sung(secs: f64, hz: impl Fn(f64) -> f64) -> Vec<f32> {
+    let rate = 48_000.0;
+    let formants = [(700.0, 90.0, 1.0), (1200.0, 110.0, 0.6), (2600.0, 160.0, 0.3)];
+    let loud = |f: f64| formants.iter().map(|(at, w, l)| l / (1.0 + ((f - at) / (w * 0.5)).powi(2)).sqrt()).sum::<f64>();
+    let (mut phase, len) = (0.0f64, (secs * rate) as usize);
+    (0..len)
+        .map(|i| {
+            let f = hz(i as f64 / rate);
+            phase += f / rate;
+            let (mut sum, mut k) = (0.0, 1.0);
+            while k * f < 5000.0 {
+                sum += loud(k * f) * (std::f64::consts::TAU * k * phase).sin();
+                k += 1.0;
+            }
+            let edge = (i.min(len - 1 - i) as f64 / (0.03 * rate)).min(1.0);
+            (0.25 * sum * f / 1000.0 * edge) as f32
+        })
+        .collect()
+}
+
+/// Quiet noise, `secs` long: a breath.
+fn breath(secs: f64, level: f32) -> Vec<f32> {
+    let mut x = 0x2545_f491_4f6c_dd1du64;
+    (0..(secs * 48_000.0) as usize)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            ((x >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * level
+        })
+        .collect()
+}
+
+/// A stereo file of `x` in Cargo's temp folder.
+fn file(name: &str, x: &[f32]) -> std::path::PathBuf {
+    let path = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let stereo: Vec<f32> = x.iter().flat_map(|s| [*s, *s]).collect();
+    moody_engine::save_wav(&path, 48_000, &stereo).unwrap();
+    path
+}
+
+/// Three notes sung with vibrato and a breath between them: G3, A3 and a C4 45 cents flat.
+fn phrase() -> Vec<f32> {
+    let vib = |hz: f64| move |t: f64| hz * 2f64.powf(0.35 / 12.0 * (std::f64::consts::TAU * 5.5 * t).sin());
+    let mut x = sung(0.7, vib(196.0));
+    x.extend(breath(0.15, 0.02));
+    x.extend(sung(0.7, vib(220.0)));
+    x.extend(breath(0.15, 0.02));
+    x.extend(sung(0.9, vib(255.0)));
+    x
+}
+
+/// The Editor opened on the only item of `path`, in the Pitch view, once its pitch is found.
+fn in_pitch(test: &str, path: std::path::PathBuf) -> Rig {
+    let mut rig = Rig::open(test, vec![path]);
+    rig.analysed();
+    rig.double_click(rig.at(0.3, 0, 0.5));
+    rig.frame(vec![], NONE);
+    rig.click(wave(&rig).pitch_button.center(), NONE);
+    rig.analysed();
+    rig.frame(vec![], NONE);
+    rig
+}
+
+#[test]
+fn the_pitch_view_finds_the_notes_sung_on_their_rows_and_names_the_one_selected() {
+    let mut rig = in_pitch("audio-editor-pitch", file("audio-editor-pitch.wav", &phrase()));
+    let e = rig.editor();
+    let view = e.pitch().expect("the Pitch view").clone();
+    assert_eq!(view.finding, None);
+    assert!(!view.no_single_pitch);
+    let bars: Vec<Rect> = view.notes.iter().map(|(_, r)| *r).collect();
+    assert_eq!(bars.len(), 3, "{bars:?}");
+    // G3, A3, and the flat C4 on the row of C4, in order, where they are sung.
+    for (bar, (pitch, from)) in bars.iter().zip([(55.0, 0.0), (57.0, 0.85), (60.0, 1.7)]) {
+        assert!((bar.center().y - e.pitch_y(pitch)).abs() < 0.5, "{pitch}: {bar:?}");
+        assert!((e.time_at(bar.left()) - from).abs() < 0.05, "{pitch} starts at {}", e.time_at(bar.left()));
+        assert!((3.0..=8.0).contains(&bar.height()));
+    }
+    // The rows were fitted to them.
+    assert!(e.notes.y_range().contains(e.pitch_y(55.0)) && e.notes.y_range().contains(e.pitch_y(60.0)));
+    // A click selects a note and says what it is; another takes its place; ⇧ adds.
+    rig.click(bars[0].center(), NONE);
+    let said = |rig: &Rig, start: &str| rig.texts_in(rig.editor().notes).into_iter().find(|t| t.starts_with(start));
+    let g3 = said(&rig, "G3 ").expect("G3 is named");
+    assert!(g3.contains(" ct · ±") && g3.ends_with("Hz"), "{g3}");
+    rig.click(bars[2].center(), NONE);
+    let c4 = said(&rig, "C4 −").expect("C4 is named");
+    assert!(c4.contains("between B3 and C4"), "{c4}");
+    assert!(said(&rig, "G3 ").is_none(), "one selected");
+    rig.click(bars[1].center(), SHIFT);
+    assert_eq!(rig.editor().pitch().unwrap().selected.len(), 2);
+    // A click off them lets go of them and places the playhead.
+    let off = pos2(rig.editor().x_of(2.2), rig.editor().pitch_y(72.0));
+    rig.click(off, NONE);
+    assert!(rig.editor().pitch().unwrap().selected.is_empty());
+    assert!((rig.cursor() - 2.2).abs() < 0.3, "{}", rig.cursor());
+}
+
+#[test]
+fn a_sound_with_no_single_pitch_says_so() {
+    let rig = in_pitch("audio-editor-no-pitch", file("audio-editor-no-pitch.wav", &breath(2.0, 0.5)));
+    assert!(rig.editor().pitch().expect("the Pitch view").no_single_pitch);
+    assert!(rig.texts().iter().any(|(_, t)| t.starts_with("No single pitch here")));
 }
