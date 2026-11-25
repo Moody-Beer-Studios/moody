@@ -380,3 +380,38 @@ fn a_sung_phrase_pulled_to_its_notes_loses_its_vibrato_and_the_flat_note() {
     }
     assert!(splatter_db(&y, RATE, 9000.0) < splatter_db(&x, RATE, 9000.0).max(-100.0) + 10.0);
 }
+
+#[test]
+fn a_sung_phrase_loses_its_vibrato_and_keeps_its_pitch_and_the_flat_note() {
+    use moody_dsp::pitch::{Input, Psola, Settings, Shifter, detect, marks, semitones};
+    use moody_dsp::resample::{Kernel, Quality};
+    let x = phrase();
+    let rate = RATE as f64;
+    let settings = Settings::default();
+    let track = detect(&x, rate, &settings);
+    // Where each moment's pitch is heading: the pitch averaged over 185 ms, about a cycle of
+    // the vibrato. Each moment is moved onto it, so the wavering goes and the notes stay
+    // where they were sung, the flat one flat. No note is chosen: correction is not needed.
+    let slow = |t: f64| {
+        let around: Vec<f64> = (-18..=18).filter_map(|k| track.hz_at(t + k as f64 * 0.005)).map(|hz| hz.log2()).collect();
+        (!around.is_empty()).then(|| 2f64.powf(around.iter().sum::<f64>() / around.len() as f64))
+    };
+    let curve = |t: f64| track.hz_at(t).zip(slow(t)).map_or(0.0, |(hz, to)| semitones(hz, to));
+    let voiced = marks(&x, &track);
+    let grains = Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve: &curve });
+    let mut y = vec![0.0; x.len()];
+    grains.play(&x, &Kernel::new(rate, rate, Quality::Offline), 0, &mut y);
+    hear("listen-pitch", "phrase without vibrato", &stereo(&y), RATE);
+    let after = detect(&y, rate, &settings);
+    for (from, to, sung) in [(0.15, 0.55, 196.0), (1.0, 1.35, 220.0), (1.85, 2.35, 255.0)] {
+        let cents: Vec<f64> = (0..after.len())
+            .filter(|n| (from..to).contains(&after.time(*n)))
+            .filter_map(|n| after.hz(n))
+            .map(|hz| semitones(sung, hz) * 100.0)
+            .collect();
+        let (low, high) = cents.iter().fold((f64::MAX, f64::MIN), |(l, h), c| (l.min(*c), h.max(*c)));
+        // Sung, it swung 35 cents each way; now it holds within a few, on the pitch sung.
+        assert!(high - low < 8.0, "the note at {from} s still swings {:.1} cents", high - low);
+        assert!(low.abs() < 6.0 && high.abs() < 6.0, "the note at {from} s moved: {low:.1} to {high:.1} cents");
+    }
+}
