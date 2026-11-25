@@ -136,6 +136,8 @@ pub(super) enum EdPress {
         item: ItemId,
         times: String,
         grabbed: (usize, f64),
+        /// Where the note pressed starts on the timeline, which snaps.
+        start: f64,
         release: Release,
         moved: bool,
     },
@@ -406,9 +408,8 @@ impl App {
                 EdPress::Notes { edge: Edge::Start | Edge::End, .. } | EdPress::ItemEnd { .. } => {
                     Some(CursorIcon::ResizeHorizontal)
                 }
-                EdPress::Velocity { .. } | EdPress::GainMove { .. } | EdPress::PitchMove { moved: true, .. } => {
-                    Some(CursorIcon::ResizeVertical)
-                }
+                EdPress::Velocity { .. } | EdPress::GainMove { .. } => Some(CursorIcon::ResizeVertical),
+                EdPress::PitchMove { moved: true, .. } => Some(CursorIcon::Grabbing),
                 EdPress::PitchCut { moved: true, .. } | EdPress::PitchStretch { moved: true, .. } => {
                     Some(CursorIcon::ResizeHorizontal)
                 }
@@ -869,7 +870,7 @@ impl App {
                 }
             }
             EdPress::Velocity { .. } => self.drag_velocity(p, layout),
-            EdPress::PitchMove { .. } => self.pitch_drag(p, layout, !snap),
+            EdPress::PitchMove { .. } => self.pitch_drag(p, layout, !snap, mods.shift),
             EdPress::PitchBand { .. } => self.pitch_band(p, layout),
             EdPress::PitchEnd { .. } => self.pitch_end_drag(p, mods.shift),
             EdPress::PitchCut { .. } | EdPress::PitchStretch { .. } => self.pitch_cut_drag(p, layout, snap),

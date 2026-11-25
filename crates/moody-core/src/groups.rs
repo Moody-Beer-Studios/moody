@@ -173,8 +173,10 @@ const FREE: &[&str] = &[
     "pitch.split_note",
     "pitch.join_notes",
     "pitch.move_cut",
-    // A note's stretch is made from that item's own notes, which a counterpart need not have.
+    // A note's stretch and move are made from that item's own notes, which a counterpart
+    // need not have.
     "pitch.stretch_note",
+    "pitch.move_notes",
     "item.even_out_levels",
     "item.rename",
     "item.set_transient_sensitivity",

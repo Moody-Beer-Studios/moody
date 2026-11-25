@@ -337,12 +337,12 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("A press let go within 3 points"),
     on(&[PITCH_NOTE], Click, PITCH_SELECTING, SHIFTED, "Adds the note to the selection at the press, or takes a selected one out on release."),
     on(&[PITCH_NOTE], Click, PITCH_SELECTING, COMMAND, "Adds the note to the selection at the press, or takes a selected one out on release."),
-    on(&[PITCH_NOTE], Drag, PITCH_SELECTING, Keys::PLAIN.free(SHIFT | ALT | CTRL), "Shifts the selected notes (the one pressed among them) up or down a semitone a row, as one undo step: every semitone, not the key's. A label says where the note pressed lands and by how much: A3 · +2. Sideways it moves nothing yet, and the status line says so.")
-        .when("Starts after 3 points; ⇧ at the press adds the note to the selection first")
-        .cursor("ResizeVertical"),
-    on(&[PITCH_NOTE], Drag, PITCH_SELECTING, Keys::held(CMD).free(SHIFT | ALT | CTRL), "As the plain drag, to the cent: A3 +12 ct · +1.12.")
+    on(&[PITCH_NOTE], Drag, PITCH_SELECTING, Keys::PLAIN.free(SHIFT | ALT | CTRL), "Moves the selected notes (the one pressed among them) in pitch and in time, as one undo step. Up and down a semitone a row: every semitone, not the key's. Sideways the note pressed starts on the Editor's grid and the sound is stretched: warp markers at the notes' edges move, and at their neighbours' near ends (far ends where they touch) stay, so the notes beside give way and nothing outside them moves. A label says where the note lands and by how much: A3 · +2 · +0.25 s. ⇧ held keeps the direction the pointer has gone further.")
+        .when("Starts after 3 points; ⇧ at the press adds the note to the selection first; ⇧ is read every frame after")
+        .cursor("Grabbing"),
+    on(&[PITCH_NOTE], Drag, PITCH_SELECTING, Keys::held(CMD).free(SHIFT | ALT | CTRL), "As the plain drag, to the cent and not snapped in time: A3 +12 ct · +1.12 · +0.237 s.")
         .when("⌘ is read every frame, as against snapping")
-        .cursor("ResizeVertical"),
+        .cursor("Grabbing"),
     on(&[PITCH_HANDLE], Drag, HANDLING, Keys::ANY, "Sets that end of the selected notes, every one by as much, as one undo step: up and down how far the pitch strays there, 1% a point (up exaggerates, down smooths, 0 to 200%); sideways how long it takes, away from the note longer, 2 ms a point (0 to 300 ms). A label says In 140% · 120 ms. ⇧ while dragging keeps the direction the pointer has gone further.")
         .when("A handle sits on the pitch line at each end of a selected note; a press within 6 points takes it; ⇧ is read every frame"),
     on(&[PITCH_HANDLE], Click, HANDLING, Keys::ANY, "Gives the keys to the Editor; the notes stay as they are."),

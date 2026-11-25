@@ -1416,8 +1416,14 @@ All editing is non-destructive: items are windows onto immutable source files.
   undo step, naming notes by a time inside them; they wait for the notes to be found. In
   the Pitch view a note is drawn on the row it is heard on, with the pitch as heard through
   it and, where it was changed, what was sung faint behind; its label is of what is heard.
-  A drag on a note shifts the selected notes a semitone a row (`⌘`, read every frame: to
-  the cent), a label saying *B3 · +2*; `↑`/`↓` shift them a semitone, `⇧` an octave, `⌥`
+  A drag on a note moves the selected notes in pitch, a semitone a row, and in time,
+  once dragged more than 3 points sideways, the note pressed starting on the Editor's grid
+  (`⌘`, read every frame: to the cent and not snapped; `⇧` held: the direction the pointer
+  has gone further), a label saying *B3 · +2 · +0.25 s* (`pitch.move_notes`, one undo
+  step). In time the sound is stretched: the notes are taken in runs of neighbours, the
+  warp markers at each run's edges and inside it move, and markers at the neighbours' near
+  ends (far ends where they touch) stay, so the breaths or notes beside give way and nothing
+  else moves; `↑`/`↓` shift them a semitone, `⇧` an octave, `⌥`
   5 cents, `⌥⇧` a cent; `⌫` puts them back as sung; `⌘A` selects every note. An item
   with edits says *tuned* after its name in the timeline, and its file's pitch is found
   as the project opens, so that it is heard tuned without the Pitch view shown (until
@@ -1442,9 +1448,9 @@ All editing is non-destructive: items are windows onto immutable source files.
   point), away from the note the length (2 ms a point), `⇧` keeping one direction; a
   double click puts that end back as sung. The actions are `pitch.split_note`,
   `pitch.join_notes`, `pitch.move_cut`, `pitch.adjust_ends` and `pitch.stretch_note`.
-  Not yet: moving notes in time (step 6), fades and the gain handle drawn and dragged in
-  the Editor, warp markers moved there, *Even out words*, the stretch snapped; a stretch in an edit group is
-  not shared with the group's other items.
+  Not yet: fades and the gain handle drawn and dragged in the Editor, warp markers moved
+  there, *Even out words*, the stretch snapped; a stretch or a move of notes in time in an
+  edit group is not shared with the group's other items.
 - **The view.** Time is the timeline's (seconds on screen, the project's bars and beats,
   its snap grid following the editor's own zoom, `⌘` suspending snap) with a zoom and
   scroll of its own, not linked to the timeline's; the wheel and pinch work as there

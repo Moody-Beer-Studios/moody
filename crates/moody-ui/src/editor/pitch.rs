@@ -18,7 +18,7 @@ use super::press::{EdPress, Release};
 use super::wave::{AudioView, WaveLayout, source_of, time_of};
 use super::{EditorLayout, EditorRow, Target, is_black, pitch_name};
 use crate::app::{App, DRAW, ERASE, MUTE, RANGE, SELECT};
-use crate::gestures::{CMD, Kind, LISTEN, editor as places};
+use crate::gestures::{CMD, Kind, LISTEN, SHIFT, editor as places};
 use eframe::egui::{Align2, CornerRadius, FontId, Modifiers, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_analysis::{Curve, Note, Pitch, Vibrato, curve, heard_centre, item_notes, midi_of, sung_share, unpitched};
 use moody_model::{Item, ItemId, NoteValues, PitchEdits, SourceId};
@@ -85,8 +85,6 @@ const NOTE_REACH: f32 = 2.0;
 const HANDLING: [usize; 4] = [SELECT, RANGE, DRAW, LISTEN];
 /// A drag of a note starts past this many points.
 const DRAG_FROM: f32 = 3.0;
-/// A drag this far sideways, and mostly sideways, is told that time is to come.
-const SIDEWAYS: f32 = 12.0;
 /// What the arrow keys shift by, semitones: `⌥`, and `⌥⇧`.
 const KEY_CENTS: f64 = 0.05;
 const KEY_CENT: f64 = 0.01;
@@ -404,41 +402,53 @@ impl App {
         let times = note_times(&found, item, &selected);
         self.editor.pitch_sel = Some((item.id, selected));
         let grabbed = (n, heard_note(&found, item, n).0.centre);
-        self.editor.press = EdPress::PitchMove { at: p, item: item.id, times, grabbed, release, moved: false };
+        let start = time_of(item, found.notes[n].from.max(source_span(item).0));
+        self.editor.press = EdPress::PitchMove { at: p, item: item.id, times, grabbed, start, release, moved: false };
     }
 
     /// The notes pressed in the Pitch view dragged to `p`: up and down a semitone a row,
     /// with `fine` (`⌘`, read every frame) to the cent.
-    pub(super) fn pitch_drag(&mut self, p: Pos2, layout: &EditorLayout, fine: bool) {
-        let EdPress::PitchMove { at, item, times, grabbed, moved, .. } = &mut self.editor.press else { return };
+    /// `fine` (`⌘`) is to the cent and not snapped in time; `one_way` (`⇧`) keeps the
+    /// direction the pointer has gone further. Both are read every frame.
+    pub(super) fn pitch_drag(&mut self, p: Pos2, layout: &EditorLayout, fine: bool, one_way: bool) {
+        let EdPress::PitchMove { at, item, times, grabbed, start, moved, .. } = &mut self.editor.press else { return };
         let started = !*moved && (p - *at).length() > DRAG_FROM;
         *moved |= started;
         if !*moved {
             return;
         }
-        let (at, item, times, (_, from)) = (*at, *item, times.clone(), *grabbed);
+        let (at, item, times, (_, from), start) = (*at, *item, times.clone(), *grabbed, *start);
         if started {
-            self.does_live(Kind::Drag, CMD);
+            self.does_live(Kind::Drag, CMD | SHIFT);
         }
-        let (dx, dy) = (p.x - at.x, at.y - p.y);
-        if dx.abs() > SIDEWAYS && dx.abs() > 2.0 * dy.abs() {
-            self.message = "Moving notes in time comes later: use the Stretch tool".into();
+        let (mut dx, mut dy) = (p.x - at.x, at.y - p.y);
+        if one_way {
+            if dx.abs() > dy.abs() { dy = 0.0 } else { dx = 0.0 }
         }
         let rows = (dy / layout.row_h) as f64;
         let by = if fine { (rows * 100.0).round() / 100.0 } else { rows.round() };
         let to = from + by;
-        self.editor.label = Some(match fine {
+        // The note pressed starts on the grid line it is dragged to, once it is dragged
+        // sideways: a sung note is seldom on the grid, and a drag up or down keeps its time.
+        let later = match dx.abs() > DRAG_FROM {
+            true => self.place_on(start + layout.time_at(at.x + dx) - layout.time_at(at.x), !fine, self.editor_grid()) - start,
+            false => 0.0,
+        };
+        let later = if later.abs() < 1e-9 { 0.0 } else { later };
+        let pitch = match fine {
             true => format!("{} · {}", cents_name(to), signed(by, 2)),
             false => format!("{} · {}", pitch_name(to.round().clamp(0.0, 127.0) as u8), signed(by, 0)),
-        });
-        if by == 0.0 {
-            // Back where it was: nothing to preview, and a shift by nothing is refused.
+        };
+        self.editor.label =
+            Some(if later == 0.0 { pitch } else { format!("{pitch} · {} s", signed(later, if fine { 3 } else { 2 })) });
+        if by == 0.0 && later == 0.0 {
+            // Back where it was: nothing to preview, and a move by nothing is refused.
             if self.session.previewing() {
                 self.session.cancel_preview();
             }
             return;
         }
-        self.editor_preview("pitch.shift_notes", json!({ "item": item.to_string(), "notes": times, "by": by }));
+        self.editor_preview("pitch.move_notes", json!({ "item": item.to_string(), "notes": times, "by": by, "later": later }));
     }
 
     /// A band in the Pitch view dragged to `p`: the notes it touches are selected.

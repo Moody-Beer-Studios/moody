@@ -567,7 +567,7 @@ impl App {
     }
 
     /// The editor's snap grid, beats: as the timeline's, from its own zoom.
-    pub(crate) fn editor_grid(&self) -> f64 {
+    pub fn editor_grid(&self) -> f64 {
         self.grid_at(self.editor.pps, self.editor.scroll_t)
     }
 

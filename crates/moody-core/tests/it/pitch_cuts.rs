@@ -243,6 +243,52 @@ fn a_notes_edge_stretched_leaves_its_neighbours_far_end_and_the_rest_to_the_samp
 }
 
 #[test]
+fn notes_moved_in_time_take_the_breaths_beside_them_and_leave_the_rest_to_the_sample() {
+    let mut k = two(false);
+    phrase(&mut k);
+    let id = id(&k);
+    let plain = item(&k.s, k.a);
+    let source = |it: &Item, t: f64| it.source_at(t).unwrap();
+    // The A3 from 3 s, 0.2 s later and two semitones up at once: its ends are heard 0.2 s
+    // later, the breaths before and after it give way, and the G3's A3 and the C4 stay.
+    let a3 = format!("{}", heard_at(3.5));
+    k.s.run("pitch.move_notes", json!({"item": id, "notes": a3, "by": 2.0, "later": 0.2})).unwrap();
+    let it = item(&k.s, k.a);
+    assert!((source(&it, heard_at(3.0) + 0.2) - 3.0).abs() < 1e-9 && (source(&it, heard_at(4.0) + 0.2) - 4.0).abs() < 1e-9);
+    assert_eq!(it.pitch.values_in(3.0, 4.0).shift, 2.0);
+    let sample = 1.0 / RATE as f64;
+    for t in (0..).map(|n| 1.0 + n as f64 * sample * 97.0).take_while(|t| *t <= 9.0) {
+        if !(heard_at(2.0)..heard_at(4.5)).contains(&t) {
+            assert!((source(&it, t) - source(&plain, t)).abs() < 1e-9, "{t}");
+        }
+    }
+    k.s.run("edit.undo", Value::Null).unwrap();
+    let it = item(&k.s, k.a);
+    assert!(it.warp.is_empty() && it.pitch.values_in(3.0, 4.0).shift == 0.0, "one undo step");
+
+    // Past the C4: refused.
+    let past = k.s.run("pitch.move_notes", json!({"item": id, "notes": a3, "later": 0.6}));
+    assert!(past.unwrap_err().to_string().contains("beside"));
+
+    // The G3 earlier: the A3 it touches gives way to its far end, which stays.
+    let g3 = format!("{}", heard_at(1.5));
+    k.s.run("pitch.move_notes", json!({"item": id, "notes": g3, "later": -0.1})).unwrap();
+    let it = item(&k.s, k.a);
+    assert!((source(&it, heard_at(1.0) - 0.1) - 1.0).abs() < 1e-9 && (source(&it, heard_at(1.752) - 0.1) - 1.752).abs() < 1e-9);
+    assert!((source(&it, heard_at(2.0)) - 2.0).abs() < 1e-9, "the A3's far end stays");
+    k.s.run("edit.undo", Value::Null).unwrap();
+
+    // The two touching notes together: moved as one, the breath after them gives way.
+    let both = format!("{},{}", heard_at(1.5), heard_at(1.9));
+    k.s.run("pitch.move_notes", json!({"item": id, "notes": both, "later": 0.1})).unwrap();
+    let it = item(&k.s, k.a);
+    for s in [1.0, 1.752, 2.0] {
+        assert!((source(&it, heard_at(s) + 0.1) - s).abs() < 1e-9, "{s}");
+    }
+    assert!((source(&it, heard_at(3.0)) - 3.0).abs() < 1e-9);
+}
+
+#[test]
 fn correct_says_what_it_did_and_how_many_the_key_decided() {
     let mut k = two(false);
     phrase(&mut k);

@@ -1,6 +1,7 @@
 //! The sung notes of an audio item as actions (16a, "What a note carries", "Cuts"): their
 //! values set, shifted, put back as sung and corrected, their ends adjusted, the notes cut,
-//! joined and the cut between two moved, and a note's edge stretched in time, each one undo
+//! joined and the cut between two moved, a note's edge stretched in time and notes moved in
+//! pitch and time together, each one undo
 //! step. A note is named by a time on the timeline inside it, and its edit is kept by the
 //! source second in its middle (`moody_model::PitchEdits`), so it stays on the note when the
 //! item moves. The notes are the item's (`moody_analysis::item_notes`): those found, cut and
@@ -30,6 +31,7 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("pitch.move_cut", "move note separation, note boundary, drag the cut between notes, melodyne, variaudio"),
     ("pitch.adjust_ends", "pitch transition, scoop, fall, note start, note end, ends handles, smooth, exaggerate, melodyne"),
     ("pitch.stretch_note", "time stretch a sung note, lengthen note, shorten note, warp note, elastic audio, melodyne"),
+    ("pitch.move_notes", "move a sung note in time, drag a note, timing, nudge, warp notes, elastic audio, melodyne, variaudio"),
 ];
 
 /// Correct names at most this many semitones in the status line.
@@ -89,6 +91,12 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::text("edge", "Which edge of the note moves: start or end", None),
         Param::num("to", "Where on the timeline that edge goes, seconds", None),
     ];
+    const MOVE: &[Param] = &[
+        ITEM,
+        NOTES,
+        Param::num("by", "Semitones up, to the cent; negative is lower", Some(0.0)),
+        Param::num("later", "Seconds later on the timeline; negative is earlier", Some(0.0)),
+    ];
     vec![
         edit("pitch.set_notes", "Set the values of sung notes", TIMELINE, SET, always, |t, a| {
             let set = |was: f64, given: f64, scale: f64| if given.is_nan() { was } else { given * scale };
@@ -121,6 +129,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         edit("pitch.join_notes", "Join sung notes", TIMELINE, JOIN, always, join_notes),
         edit("pitch.move_cut", "Move the cut between sung notes", TIMELINE, MOVE_CUT, always, move_cut),
         edit("pitch.stretch_note", "Stretch a sung note", TIMELINE, STRETCH, always, stretch_note),
+        edit("pitch.move_notes", "Move sung notes", TIMELINE, MOVE, always, move_notes),
     ]
 }
 
@@ -355,6 +364,74 @@ fn stretch_note(t: &mut Txn, a: &Args) -> Result<(), Error> {
     }
     w.0[i].at = goal;
     crate::warp::set_warp(t, item, w)
+}
+
+/// Moves the notes named `by` semitones and `later` seconds, as one undo step (16a, the
+/// Select tool's drag). In time the sound is stretched: the notes are taken in runs of
+/// neighbours, each run's edges (and the markers inside it) carried by as much, and the
+/// neighbours' near ends held, or their far ends where they touch, so the notes beside give
+/// way and nothing outside them moves.
+fn move_notes(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let (by, later) = (a.num("by"), a.num("later"));
+    if !(by.is_finite() && later.is_finite()) {
+        return Err(refused("notes move by a number of semitones and of seconds"));
+    }
+    let (item, _, notes, named) = target(t, a)?;
+    let mut edits = item.pitch.clone();
+    if by != 0.0 {
+        for note in named.iter().map(|n| &notes[*n]) {
+            let v = edits.values_in(note.from, note.to);
+            edits = edits.with(note.from, note.to, NoteValues { shift: v.shift + by, ..v });
+        }
+    }
+    if later == 0.0 {
+        return set(t, item, edits);
+    }
+    if item.reversed {
+        return Err(refused("notes are moved in time on an item that is not reversed"));
+    }
+    let (lo, hi) = crate::warp::edges(&item);
+    let warp = item.warp.pinned(lo, hi);
+    let x = |s: f64| warp.position(s);
+    let mut order = named.clone();
+    order.sort_unstable();
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for n in order {
+        match runs.last_mut() {
+            Some((_, last)) if *last + 1 == n => *last = n,
+            _ => runs.push((n, n)),
+        }
+    }
+    let (mut moving, mut held) = (Vec::new(), Vec::new());
+    for &(first, last) in &runs {
+        let (a, z) = (x(notes[first].from), x(notes[last].to));
+        if a < lo + MARKER_GAP || z > hi - MARKER_GAP {
+            return Err(refused("a note at the item's edge moves with the item: move the item instead"));
+        }
+        moving.push((a, z));
+        if let Some(p) = first.checked_sub(1).map(|p| &notes[p]) {
+            held.push(x(if touching(p, &notes[first]) { p.from } else { p.to }));
+        }
+        if let Some(next) = notes.get(last + 1) {
+            held.push(x(if touching(&notes[last], next) { next.to } else { next.from }));
+        }
+    }
+    // A marker already within the gap of a run's edge stands for it.
+    let carried = |m: f64| moving.iter().any(|(a, z)| m > a - MARKER_GAP && m < z + MARKER_GAP);
+    let mut w = warp.clone();
+    for &(a, z) in &moving {
+        w = w.with_marker(a).with_marker(z);
+    }
+    for h in held.into_iter().map(|h| h.clamp(lo, hi)).filter(|h| !carried(*h)) {
+        w = w.with_marker(h);
+    }
+    for m in w.0.iter_mut().filter(|m| carried(m.at)) {
+        m.at += later;
+    }
+    if w.markers().windows(2).any(|p| p[1].at - p[0].at < MARKER_GAP) {
+        return Err(refused("a note goes no further than the notes beside it"));
+    }
+    crate::warp::set_warp(t, Item { pitch: edits, ..item }, w)
 }
 
 /// `edits` with a cut at source second `s`: the finding's cut put back if it was taken out

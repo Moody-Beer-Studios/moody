@@ -347,7 +347,7 @@ fn a_note_dragged_up_two_rows_is_shifted_two_semitones_heard_there_and_undone_in
     let edits = shifts(&rig);
     assert_eq!(edits.len(), 1, "only the note dragged: {edits:?}");
     assert!((edits[0].0 - 1.2).abs() < 0.1 && edits[0].1 == 2.0, "{edits:?}");
-    assert_eq!(rig.undo_title().as_deref(), Some("Shift sung notes"));
+    assert_eq!(rig.undo_title().as_deref(), Some("Move sung notes"));
     // It is drawn where it is heard, and named so; the timeline says the item is tuned.
     rig.frame(vec![], NONE);
     assert!((bars(&rig)[1].center().y - rig.editor().pitch_y(59.0)).abs() < 0.5, "{:?}", bars(&rig)[1]);
@@ -359,15 +359,67 @@ fn a_note_dragged_up_two_rows_is_shifted_two_semitones_heard_there_and_undone_in
     assert!((bars(&rig)[1].center().y - rig.editor().pitch_y(57.0)).abs() < 0.5);
     assert!(!rig.texts().iter().any(|(_, t)| t.ends_with("· tuned")));
 
-    // ⌘: to the cent. Sideways moves nothing, and says so.
+    // ⌘: to the cent.
     let a3 = bars(&rig)[1];
     rig.drag(a3.center(), a3.center() - vec2(0.0, 1.37 * row), CMD);
     assert!((shifts(&rig)[0].1 - 1.37).abs() < 1e-9, "{:?}", shifts(&rig));
-    rig.key(Key::Z, CMD);
+}
+
+/// The warp markers of the only item that moved, each by how far: (where now, how far).
+fn moved_markers(rig: &Rig) -> Vec<(f64, f64)> {
+    let it = rig.items(0)[0].clone();
+    assert_eq!((it.start, it.offset()), (0.0, Some(0.0)), "the frame is the timeline");
+    it.warp.markers().iter().map(|m| (m.at, m.at - m.src)).filter(|(_, by)| by.abs() > 1e-9).collect()
+}
+
+#[test]
+fn a_note_dragged_sideways_starts_on_the_grid_its_neighbours_give_way_and_shift_keeps_one_direction() {
+    let mut rig = in_pitch("audio-editor-pitch-time", file("audio-editor-pitch-time.wav", &phrase()));
+    let plain = rig.items(0)[0].clone();
     let a3 = bars(&rig)[1];
-    rig.drag(a3.center(), a3.center() + vec2(40.0, 0.0), NONE);
-    assert!(rig.items(0)[0].pitch.is_empty());
-    assert!(rig.app.message().starts_with("Moving notes in time comes later"), "{}", rig.app.message());
+    rig.press(a3.center(), NONE);
+    rig.move_to(a3.center() + vec2(15.0, 0.0), NONE);
+    rig.move_to(a3.center() + vec2(30.0, 0.0), NONE);
+    let said = rig.texts_in(rig.editor().zone);
+    assert!(said.iter().any(|t| t.starts_with("A3 · 0 · +") && t.ends_with(" s")), "{said:?}");
+    rig.release(a3.center() + vec2(30.0, 0.0), NONE);
+    assert_eq!(rig.undo_title().as_deref(), Some("Move sung notes"));
+    // Its two edges moved by as much, its start onto the Editor's grid; the G3 and the C4
+    // are heard where they were.
+    let moved = moved_markers(&rig);
+    assert_eq!(moved.len(), 2, "{moved:?}");
+    let (start, later) = moved[0];
+    assert!(later > 0.0 && (moved[1].1 - later).abs() < 1e-9, "{moved:?}");
+    // The grid is in beats.
+    let beat = 60.0 / rig.app.session().project().props.tempo.bpm_at(0.0);
+    let grid = rig.app.editor_grid() * beat;
+    assert!(((start / grid) - (start / grid).round()).abs() < 1e-6, "{start} is on the grid of {grid} s");
+    let it = rig.items(0)[0].clone();
+    for t in [0.3, 2.2] {
+        assert!((it.source_at(t).unwrap() - plain.source_at(t).unwrap()).abs() < 1e-9, "{t}");
+    }
+    assert!(it.pitch.is_empty(), "in time alone");
+    rig.key(Key::Z, CMD);
+    assert!(rig.items(0)[0].warp.is_empty(), "one undo step");
+
+    // ⇧ held: mostly sideways keeps the pitch, then mostly up keeps the time.
+    let row = rig.editor().row_h;
+    let a3 = bars(&rig)[1];
+    rig.press(a3.center(), NONE);
+    rig.move_to(a3.center() + vec2(30.0, -0.5 * row), SHIFT);
+    assert!(rig.texts_in(rig.editor().zone).iter().any(|t| t.starts_with("A3 · 0 · +")));
+    rig.move_to(a3.center() + vec2(30.0, -5.0 * row), SHIFT);
+    rig.release(a3.center() + vec2(30.0, -5.0 * row), SHIFT);
+    assert!(moved_markers(&rig).is_empty(), "the time kept");
+    assert_eq!(shifts(&rig).iter().map(|(_, by)| *by).collect::<Vec<_>>(), [5.0]);
+    rig.key(Key::Z, CMD);
+
+    // ⌘: not snapped, as far as the pointer went.
+    let a3 = bars(&rig)[1];
+    let want = rig.editor().time_at(a3.center().x + 23.0) - rig.editor().time_at(a3.center().x);
+    rig.drag(a3.center(), a3.center() + vec2(23.0, 0.0), CMD);
+    let moved = moved_markers(&rig);
+    assert!(moved.len() == 2 && (moved[0].1 - want).abs() < 1e-9, "{moved:?} for {want}");
 }
 
 #[test]
