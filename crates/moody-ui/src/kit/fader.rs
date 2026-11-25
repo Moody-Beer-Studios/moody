@@ -53,6 +53,8 @@ const COLUMN_INSET: f32 = 6.0;
 const COLUMN_GAP: f32 = 2.0;
 const HANDLE_H: f32 = 2.0;
 const GRIP: f32 = 5.0;
+/// How much of the strip's colour the light theme's gap round the handle keeps.
+const GAP_ALPHA: f32 = 0.7;
 
 /// A fader's travel: the groove's middle, and the heights of its foot (−∞) and its top.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -168,7 +170,8 @@ impl Fader {
         // edge made it one heavy bar.
         let [r, g, b, _] = t.cap.to_array();
         let light = r as u32 * 299 + g as u32 * 587 + b as u32 * 114 >= 128_000;
-        let gap = if light { Color32::from_black_alpha(170) } else { t.strip };
+        // A little see-through, so the level shows faintly where the gap crosses it.
+        let gap = if light { Color32::from_black_alpha(170) } else { t.strip.gamma_multiply(GAP_ALPHA) };
         painter.rect_filled(line.expand(1.0), 1.0, gap);
         painter.rect_filled(line, 0.0, ink);
         let grip = |tip: f32, back: f32| {
