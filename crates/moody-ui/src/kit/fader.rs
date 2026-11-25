@@ -163,7 +163,13 @@ impl Fader {
         };
         let y = self.y_of(db);
         let line = Rect::from_min_max(pos2(rect.left(), y - HANDLE_H * 0.5), pos2(rect.right(), y + HANDLE_H * 0.5));
-        painter.rect_filled(line.expand(1.0), 1.0, Color32::from_black_alpha(170));
+        // A gap around the line that sets it off the bars: dark round a light handle (the dark
+        // theme), the strip's own colour round a dark one (the light theme), where a dark
+        // edge made it one heavy bar.
+        let [r, g, b, _] = t.cap.to_array();
+        let light = r as u32 * 299 + g as u32 * 587 + b as u32 * 114 >= 128_000;
+        let gap = if light { Color32::from_black_alpha(170) } else { t.strip };
+        painter.rect_filled(line.expand(1.0), 1.0, gap);
         painter.rect_filled(line, 0.0, ink);
         let grip = |tip: f32, back: f32| {
             Shape::convex_polygon(vec![pos2(back, y - GRIP), pos2(tip, y), pos2(back, y + GRIP)], ink, Stroke::NONE)
