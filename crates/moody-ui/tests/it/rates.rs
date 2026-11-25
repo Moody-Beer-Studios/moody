@@ -77,8 +77,8 @@ fn a_take_after_the_input_changed_to_another_rate_is_as_loud_as_its_meter_and_pl
     assert!(from.starts_with("Jam · 44.1 kHz · 1 input · "), "{from}");
     rig.key(Key::Escape, NONE);
     // The status line says the input's rate, as it is not the output's.
-    let status = rig.status();
-    assert!(status.iter().any(|t| t.starts_with("in: Jam 44.1 kHz ")), "{status:?}");
+    let input = rig.app.layout().status_input.expect("the status line says the input");
+    assert_eq!(rig.texts_in(input), ["Jam", "44.1 kHz"]);
     // A pluck begins every half second: the meter is read just after one has.
     for _ in 0..3 {
         rig.wait(0.25);

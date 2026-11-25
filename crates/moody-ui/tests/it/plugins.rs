@@ -321,7 +321,7 @@ fn a_plugin_with_many_parameters_scrolls_and_is_filtered_by_name_or_module() {
     assert_eq!(rig.app.param_filter(), Some("band 12 q"));
     let found = rig.mixer().params.unwrap();
     assert_eq!(found.plugin_rows.len(), 1, "{:?}", rig.texts_in(found.list));
-    assert_eq!(rig.texts_in(found.list), ["EQ / Band 12", "0.70", "Q"], "the value is drawn first, the name up to it");
+    assert_eq!(rig.texts_in(found.list), ["EQ / Band 12", "Q", "0.70"], "the name, then its value at the right");
     rig.key(Key::Escape, NONE);
     assert_eq!(rig.app.param_filter(), None, "Escape leaves the field");
     assert_eq!(rig.app.open_fx(), Some(fx), "and only a second one closes the panel");
@@ -485,7 +485,8 @@ fn a_plugin_that_is_loading_says_so_on_its_strip_its_panel_and_the_status_line()
     assert!(params.editor.is_none() && params.plugin_rows.is_empty(), "no controls while it loads");
     assert_eq!(rig.texts_in(params.rect)[2..], ["Loading Test Gain…", "Its slot passes the sound through until then."]);
     let status = |rig: &Rig| rig.texts().into_iter().map(|(_, t)| t).filter(|t| t.contains("plug-in")).collect::<Vec<_>>();
-    assert_eq!(status(&rig)[0], "Loading plug-ins: 1 of 1", "{:?}", status(&rig));
+    let loading = rig.app.layout().status_piece("plugins").expect("the status line says plug-ins load");
+    assert_eq!(rig.texts_in(loading), ["1 of 1"]);
     // Played meanwhile, the status line says that it is not heard.
     rig.key(Key::Space, NONE);
     assert!(status(&rig).contains(&"1 plug-in still loading — its slot plays dry".to_string()), "{:?}", status(&rig));
@@ -508,7 +509,7 @@ fn a_plugin_that_is_loading_says_so_on_its_strip_its_panel_and_the_status_line()
     assert!(frames.len() >= 2 && frames.iter().all(|f| *f < slow * 2), "{frames:?}");
     assert!(rig.app.plugins().is_running(fx));
     rig.wait(0.01);
-    assert!(status(&rig).iter().all(|t| !t.contains("Loading plug-ins")), "{:?}", status(&rig));
+    assert!(rig.app.layout().status_piece("plugins").is_none(), "{:?}", rig.status());
     let params = rig.mixer().params.unwrap();
     assert!(params.editor.is_some() && !params.plugin_rows.is_empty(), "its controls once it runs");
 }

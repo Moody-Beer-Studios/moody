@@ -7,6 +7,7 @@ use super::button::{self, Chip};
 use super::fader::{self, Fader};
 use super::knob::{self, Knob};
 use super::state::{Look, State};
+use super::status::{self, Part};
 use super::{Icon, icon, menu, meter, value};
 use crate::field::TextField;
 use crate::meter::MeterReading;
@@ -14,7 +15,7 @@ use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 1300.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 1350.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -359,6 +360,38 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let r = small(at.x + 590.0, at.y - 1.0, 110.0, 24.0);
     super::form::primary(p, &t, r, "Render 2 files", true);
     rows.caption(r, "primary");
+
+    // The status line: a message cut to its room, a piece that comes and goes, standing
+    // pieces, one under the pointer.
+    let at = rows.row("status::message, piece", "kit/status.rs", 30.0);
+    let said = [
+        ("no audio input — waiting for it".to_string(), t.armed),
+        ("Pan Guitar Left: L100, and a message long enough to be cut".to_string(), t.text),
+    ];
+    let line = Rect::from_min_size(pos2(at.x, at.y), vec2(SIZE.x - 16.0 - at.x, status::PIECE_H));
+    let pieces: [(Vec<Part>, State, &str); 4] = [
+        (vec![Part::Words { text: "1 dropout".into(), max: f32::INFINITY, ink: Some(t.armed) }], State::Rest, "comes and goes"),
+        (vec![Part::Icon(Icon::Undo), Part::Name { text: "Pan Guitar Left".into(), room: status::NAME_W }], State::Rest, "undo"),
+        (
+            vec![Part::Icon(Icon::Mic), Part::words("MacBook Pro Mic"), Part::Bar { size: status::LEVEL, full: 0.6 }],
+            State::Hover,
+            "hover",
+        ),
+        (
+            vec![Part::Bar { size: status::LOAD, full: 0.21 }, Part::Figures { text: "21%".into(), room: "100%".into() }],
+            State::Rest,
+            "load",
+        ),
+    ];
+    let widths: Vec<f32> = pieces.iter().map(|(parts, ..)| status::width(p, parts)).collect();
+    let mut x = line.right() - widths.iter().sum::<f32>();
+    status::message(p, &t, Rect::from_x_y_ranges(line.left()..=x, line.y_range()), &said);
+    for (n, ((parts, state, caption), w)) in pieces.iter().zip(widths).enumerate() {
+        let r = Rect::from_min_size(pos2(x, line.top()), vec2(w, status::PIECE_H));
+        status::piece(p, &t, r, parts, *state, n > 0);
+        rows.caption(r, caption);
+        x += w;
+    }
 
     // A menu.
     let at = rows.row("menu::frame, line, separator, heading", "kit/menu.rs", 7.0 * menu::LINE_H);

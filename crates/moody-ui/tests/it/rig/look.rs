@@ -49,10 +49,21 @@ impl Rig {
                 collect(&clipped.shape, clipped.clip_rect, &mut found);
             }
         });
-        // Text on one line can differ a point or two in height: lines are 6 points apart.
-        let key = |r: &Rect| ((r.center().y / 6.0).round(), r.left());
-        found.sort_by(|(a, _), (b, _)| key(a).partial_cmp(&key(b)).unwrap());
-        found
+        // Text on one line can differ a point or two in height: a text within 3 points of a
+        // line's first is on it. Not a grid of fixed lines, which a panel moved by a point or
+        // two crosses.
+        found.sort_by(|(a, _), (b, _)| a.center().y.total_cmp(&b.center().y));
+        let mut lines: Vec<Vec<(Rect, String)>> = Vec::new();
+        for text in found {
+            match lines.last_mut() {
+                Some(line) if text.0.center().y - line[0].0.center().y <= 3.0 => line.push(text),
+                _ => lines.push(vec![text]),
+            }
+        }
+        for line in &mut lines {
+            line.sort_by(|(a, _), (b, _)| a.left().total_cmp(&b.left()));
+        }
+        lines.concat()
     }
 
     /// The text the last frame drew inside `rect`, in reading order.

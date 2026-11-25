@@ -28,9 +28,8 @@ fn shift_r_puts_what_was_played_while_stopped_at_the_playhead_as_one_undo_step()
     rig.app.session_mut().view_mut().cursor = 5.0;
     rig.frame(vec![], NONE);
     rig.wait(2.0);
-    let status: Vec<String> = rig.texts().into_iter().map(|(_, t)| t).filter(|t| t.contains("capture")).collect();
-    let held = format!("capture 0:02 ({})", keys("⇧R"));
-    assert!(status.iter().any(|t| t.contains(&held)), "the status line says what is held: {status:?}");
+    let held = rig.app.layout().status_capture.expect("the status line says what is held");
+    assert_eq!(rig.texts_in(held), ["0:02"]);
 
     rig.key(Key::R, SHIFT);
     settle(&mut rig);
@@ -42,7 +41,7 @@ fn shift_r_puts_what_was_played_while_stopped_at_the_playhead_as_one_undo_step()
     assert_eq!(take.start, 5.0, "played while stopped, it lands at the playhead");
     assert!((take.len - 2.0).abs() < 0.05, "{}", take.len);
     assert!(!rig.app.playing() && !rig.app.recording(), "a capture leaves the transport alone");
-    assert!(rig.texts().iter().all(|(_, t)| !t.contains("capture 0:")), "nothing more is held");
+    assert!(rig.app.layout().status_capture.is_none(), "nothing more is held");
 
     rig.key(Key::Z, CMD);
     assert_eq!(rig.items(0).len(), 1, "one undo takes the capture away");

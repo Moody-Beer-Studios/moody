@@ -36,6 +36,7 @@
 //! | labelled value, a value being typed, a filter | `value.rs` | `top`, `hiding` | as built |
 //! | menu: frame, line, lit line, separator, heading | `menu.rs` | `rest` | as built, but see `menu.rs` on the lit line |
 //! | tooltip | `tooltip.rs` | `mouse` | as built |
+//! | the status line's pieces and message | `status.rs` | `status` | as built |
 
 pub(crate) mod button;
 pub(crate) mod fader;
@@ -46,6 +47,7 @@ pub(crate) mod menu;
 pub(crate) mod meter;
 pub mod sheet;
 pub(crate) mod state;
+pub(crate) mod status;
 pub(crate) mod tooltip;
 pub(crate) mod value;
 

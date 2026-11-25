@@ -545,7 +545,13 @@ pub struct App {
     pub(crate) track_list: crate::tracklist::TrackList,
     /// The mixer and the Editor in windows of their own (`panelwindow.rs`).
     pub(crate) out: crate::panelwindow::Outs,
-    status_audio: [Option<egui::Rect>; 2],
+    /// Where the status line's Output, Input and load were drawn, and its capture and dropouts.
+    status_audio: [Option<egui::Rect>; 3],
+    status_capture: Option<egui::Rect>,
+    status_dropouts: Option<egui::Rect>,
+    status_pieces: Vec<(&'static str, egui::Rect)>,
+    /// The dropouts the status line was told to forget: it counts those after.
+    xruns_seen: u32,
     /// Where the status line's buttons of the mixer and the Editor were drawn.
     status_panels: [Option<egui::Rect>; 2],
     /// How far start-up had come, in ms since the process began, at each of its steps.
@@ -724,7 +730,11 @@ impl App {
             startup_ms: None,
             status: egui::Rect::NOTHING,
             properties: Default::default(),
-            status_audio: [None; 2],
+            status_audio: [None; 3],
+            status_capture: None,
+            status_dropouts: None,
+            status_pieces: Vec::new(),
+            xruns_seen: 0,
             status_panels: [None; 2],
             marks: vec![("window", window_ms)],
             // A device stepped by a test has no screen to wait for.
@@ -2782,176 +2792,294 @@ impl App {
         (bars as u64, within)
     }
 
-    /// The status line: what stands in the way and what was just done, then the standing
-    /// state, short. What runs in full is a click away, in the settings window's Audio.
+    /// The status line (the design page, section `status`): the panels' buttons, the message
+    /// with the room that is left, then pieces from the right edge. Those that come and go
+    /// stand beside the message and take their room from it, so the standing ones never
+    /// shift; when there is too little room for the message they give way, the last first.
     fn status_line(&mut self, ui: &mut egui::Ui) {
-        // As the bar: where the line was drawn last.
+        use crate::kit::status::{self as status, Part as Bit};
         let pointer = self.pointer_in(Part::Status, self.status);
-        self.status_audio = [None; 2];
-        let mut open_audio = false;
+        let line = ui.max_rect();
+        let (painter, t) = (ui.painter().clone(), self.theme.clone());
+        let y = line.center().y;
         let mut toggle = None;
-        ui.horizontal(|ui| {
-            // The two panels of the lower zone: that they are there, and which is shown.
-            let panels = [(Lower::Mixer, "Mixer", "view.toggle_mixer"), (Lower::Editor, "Editor", "view.toggle_editor")];
-            for (n, (lower, name, command)) in panels.into_iter().enumerate() {
-                let (rect, button) = ui.allocate_exact_size(egui::vec2(46.0, crate::panel::BUTTON_H), egui::Sense::hover());
-                let shown = self.panel_shown(lower);
-                let state = crate::kit::State::hovered(rect, pointer.over);
-                crate::kit::button::text(ui.painter(), &self.theme, rect, name, state, shown);
-                // A dot: the panel lives in a window of its own.
-                if self.out.of(lower).is_some() {
-                    let ink = if shown { self.theme.accent } else { self.theme.dim };
-                    ui.painter().circle_filled(egui::pos2(rect.right() - 4.5, rect.top() + 4.5), 1.6, ink);
-                }
-                self.status_panels[n] = Some(rect);
-                if pointer.over.is_some_and(|p| rect.contains(p)) {
-                    let key = self.key_label(command).map(|key| format!(" ({key})")).unwrap_or_default();
-                    button.on_hover_text(format!("Show or hide the {}{key}", name.to_lowercase()));
-                }
-                if pointer.press().is_some_and(|p| rect.contains(p)) {
-                    self.did(places::STATUS_PANEL, Kind::Click);
-                    toggle = Some(command);
-                }
+
+        // The two panels of the lower zone: that they are there, and which is shown.
+        let mut x = line.left() + status::EDGE;
+        let panels = [(Lower::Mixer, "Mixer", "view.toggle_mixer"), (Lower::Editor, "Editor", "view.toggle_editor")];
+        for (n, (lower, name, command)) in panels.into_iter().enumerate() {
+            let rect = egui::Rect::from_min_size(
+                egui::pos2(x, y - crate::panel::BUTTON_H / 2.0),
+                egui::vec2(46.0, crate::panel::BUTTON_H),
+            );
+            x = rect.right() + 1.0;
+            let shown = self.panel_shown(lower);
+            crate::kit::button::text(&painter, &t, rect, name, crate::kit::State::hovered(rect, pointer.over), shown);
+            // A dot: the panel lives in a window of its own.
+            if self.out.of(lower).is_some() {
+                let ink = if shown { t.accent } else { t.dim };
+                painter.circle_filled(egui::pos2(rect.right() - 4.5, rect.top() + 4.5), 1.6, ink);
             }
-            ui.separator();
-            let plugins = self.plugins.loading();
-            // What stands in the way of hearing and recording, in the record colour, first.
-            let mut notices = Vec::new();
-            if self.output_missing() {
-                notices.push(WAITING.to_string());
+            self.status_panels[n] = Some(rect);
+            let key = self.key_label(command);
+            let tip = format!("Show or hide the {}", name.to_lowercase());
+            crate::kit::tooltip(ui, &t, &pointer, rect, (&tip, key.as_deref(), command));
+            if pointer.press().is_some_and(|p| rect.contains(p)) {
+                self.did(places::STATUS_PANEL, Kind::Click);
+                toggle = Some(command);
             }
-            if self.audio && self.engine.input_missing() {
-                notices.push("no audio input — waiting for it".to_string());
-            }
-            if self.audio {
-                notices.extend(self.audio_notices());
-            }
-            // What is heard is not the mix yet: said where it cannot be missed.
-            if let Some((n, of)) = plugins.filter(|_| self.playing || self.recording.is_some()) {
-                let left = of + 1 - n;
-                notices.push(match left {
+        }
+        x += 4.0;
+        painter.line_segment(
+            [egui::pos2(x + 0.5, y - status::PIECE_H / 2.0), egui::pos2(x + 0.5, y + status::PIECE_H / 2.0)],
+            egui::Stroke::new(1.0, t.line),
+        );
+        let message_left = x + 2.0;
+
+        // The message: what stands in the way of hearing and recording, in the record colour,
+        // first; then what was just done; then what is wrong with the files.
+        let mut said: Vec<(String, egui::Color32)> = Vec::new();
+        let plugins = self.plugins.loading();
+        if self.output_missing() {
+            said.push((WAITING.to_string(), t.armed));
+        }
+        if self.audio && self.engine.input_missing() {
+            said.push(("no audio input — waiting for it".to_string(), t.armed));
+        }
+        if self.audio {
+            said.extend(self.audio_notices().into_iter().map(|notice| (notice, t.armed)));
+        }
+        // What is heard is not the mix yet: said where it cannot be missed.
+        if let Some((n, of)) = plugins.filter(|_| self.playing || self.recording.is_some()) {
+            said.push((
+                match of + 1 - n {
                     1 => "1 plug-in still loading — its slot plays dry".to_string(),
-                    _ => format!("{left} plug-ins still loading — their slots play dry"),
+                    left => format!("{left} plug-ins still loading — their slots play dry"),
+                },
+                t.armed,
+            ));
+        }
+        // Until they are back, an edit reaches one track of a group (D-7).
+        if self.session.view().groups_suspended {
+            let key = self.key_label("group.toggle_suspended").map(|k| format!(" ({k})")).unwrap_or_default();
+            said.push((format!("edit groups suspended{key}"), t.accent));
+        }
+        if !self.message.is_empty() {
+            said.push((self.message.clone(), t.text));
+        }
+        let problems = self.config_problems();
+        if let Some(first) = problems.first() {
+            let more = match problems.len() - 1 {
+                0 => String::new(),
+                n => format!(" (and {n} more)"),
+            };
+            said.push((format!("{first}{more}"), t.muted));
+        }
+        if let Some(why) = self.read_only() {
+            said.push((why.to_string(), t.text));
+        }
+
+        // The pieces, left to right: those that come and go, then the standing ones.
+        #[derive(Clone, Copy, PartialEq)]
+        enum Act {
+            None,
+            Audio(usize),
+            Capture,
+            Dropouts,
+        }
+        struct Piece {
+            id: &'static str,
+            parts: Vec<Bit>,
+            act: Act,
+            tip: (String, Option<String>, &'static str),
+        }
+        let mut pieces = Vec::new();
+        let load = self.engine.load();
+        let dropouts = load.xruns.saturating_sub(self.xruns_seen);
+        if dropouts > 0 {
+            let text = format!("{dropouts} dropout{}", if dropouts == 1 { "" } else { "s" });
+            pieces.push(Piece {
+                id: "dropouts",
+                parts: vec![Bit::Words { text, max: f32::INFINITY, ink: Some(t.armed) }],
+                act: Act::Dropouts,
+                tip: ("Dropouts — a click sets the count back".into(), None, ""),
+            });
+        }
+        if let Some((n, of)) = plugins {
+            pieces.push(Piece {
+                id: "plugins",
+                parts: vec![Bit::Icon(Icon::Fx), Bit::Figures { text: format!("{n} of {of}"), room: format!("{of} of {of}") }],
+                act: Act::None,
+                tip: ("Plug-ins loading".into(), None, ""),
+            });
+        }
+        if self.loader.waiting > 0 {
+            let n = self.loader.waiting;
+            pieces.push(Piece {
+                id: "files",
+                parts: vec![
+                    Bit::Icon(Icon::Wave),
+                    Bit::words(format!("loading {n} audio file{}", if n == 1 { "" } else { "s" })),
+                ],
+                act: Act::None,
+                tip: ("Audio files loading".into(), None, ""),
+            });
+        }
+        let input = self.engine.input();
+        if input.is_some() {
+            // How much a capture would bring back, while it would bring back any.
+            let held = self.engine.capture_held().max(self.engine.midi_capture_held()).round() as u64;
+            if held > 0 {
+                pieces.push(Piece {
+                    id: "capture",
+                    parts: vec![
+                        Bit::Icon(Icon::Capture),
+                        Bit::Figures { text: format!("{}:{:02}", held / 60, held % 60), room: "00:00".into() },
+                    ],
+                    act: Act::Capture,
+                    tip: ("Capture — keep as a take".into(), self.key_label("transport.capture"), "transport.capture"),
                 });
             }
-            for notice in notices {
-                ui.label(egui::RichText::new(notice).color(self.theme.armed).strong().size(11.0));
-                ui.separator();
+        }
+        if let Some(title) = self.session.undo_title() {
+            pieces.push(Piece {
+                id: "undo",
+                parts: vec![Bit::Icon(Icon::Undo), Bit::Name { text: title.to_string(), room: status::NAME_W }],
+                act: Act::None,
+                tip: (format!("Last undo step: {title}"), self.key_label("edit.undo"), "edit.undo"),
+            });
+        }
+        if let Some((name, rate, _)) = input {
+            let mut parts = vec![Bit::Icon(Icon::Mic), Bit::Words { text: name.to_string(), max: status::DEVICE_W, ink: None }];
+            // Its rate only when it is not the output's: then it is converted.
+            if Some(rate) != self.engine.rate() {
+                parts.push(Bit::Figures { text: format!("{} kHz", rate_text(rate)), room: format!("{} kHz", rate_text(rate)) });
             }
-            // Until they are back, an edit reaches one track of a group (D-7).
-            if self.session.view().groups_suspended {
-                let key = self.key_label("group.toggle_suspended").map(|k| format!(" ({k})")).unwrap_or_default();
-                ui.label(egui::RichText::new(format!("edit groups suspended{key}")).color(self.theme.accent).strong().size(11.0));
-                ui.separator();
-            }
-            // What was just done, and what is wrong with the files, before the standing
-            // state: that gives way at the right edge when the line is full, its last
-            // piece first, so a message is never pushed out of the window.
-            let mut said = Vec::new();
-            if !self.message.is_empty() {
-                said.push(egui::RichText::new(&self.message).color(self.theme.text).size(11.0));
-            }
-            let problems = self.config_problems();
-            if let Some(first) = problems.first() {
-                let more = match problems.len() - 1 {
-                    0 => String::new(),
-                    n => format!(" (and {n} more)"),
-                };
-                said.push(egui::RichText::new(format!("{first}{more}")).color(self.theme.muted).size(11.0));
-            }
-            if let Some(why) = self.read_only() {
-                said.push(egui::RichText::new(why).color(self.theme.text).size(11.0));
-            }
-            for text in said {
-                ui.label(text);
-                ui.separator();
-            }
-
-            // The standing state, a piece each; those of the devices open Audio.
-            let (font, dim) = (egui::FontId::monospace(11.0), self.theme.dim);
-            let plain = |text: String| egui::text::LayoutJob::simple_singleline(text, font.clone(), dim);
-            let mut pieces: Vec<(egui::text::LayoutJob, Option<usize>)> = Vec::new();
-            let files = match self.loader.waiting {
-                0 => None,
-                n => Some(format!("loading {n} audio file{}", if n == 1 { "" } else { "s" })),
+            parts.push(Bit::Bar { size: status::LEVEL, full: crate::kit::meter::part(self.input_db()) });
+            // The latency while it is not measured: that is a thing to do.
+            let latency = match (self.round_trip_now().0, self.key_label("audio.measure_latency")) {
+                (Some(_), _) => String::new(),
+                (None, Some(key)) => format!(" · latency not measured ({key})"),
+                (None, None) => " · latency not measured".into(),
             };
-            let loading = plugins.map(|(n, of)| format!("Loading plug-ins: {n} of {of}")).into_iter().chain(files);
-            pieces.extend(loading.map(|text| (plain(text), None)));
-            let load = self.engine.load();
-            match (self.engine.device(), self.engine.rate()) {
-                (Some(name), Some(rate)) => {
-                    let mut job = plain(format!("{name} {} kHz · {}", rate_text(rate), load_text(load.average)));
-                    // Only when there are any: then they are what to look at.
-                    if load.xruns > 0 {
-                        let xruns = format!("{} xrun{}", load.xruns, if load.xruns == 1 { "" } else { "s" });
-                        job.append(" · ", 0.0, egui::TextFormat::simple(font.clone(), dim));
-                        job.append(&xruns, 0.0, egui::TextFormat::simple(font.clone(), self.theme.armed));
-                    }
-                    pieces.push((job, Some(0)));
+            pieces.push(Piece {
+                id: "input",
+                parts,
+                act: Act::Audio(1),
+                tip: (format!("Input: {name}, {:.0} dB{latency}", self.input_db().max(-100.0)), None, ""),
+            });
+        }
+        match (self.engine.device(), self.engine.rate()) {
+            (Some(name), Some(rate)) => pieces.push(Piece {
+                id: "output",
+                parts: vec![
+                    Bit::Icon(Icon::Speaker),
+                    Bit::Words { text: name.to_string(), max: status::DEVICE_W, ink: None },
+                    Bit::Figures { text: format!("{} kHz", rate_text(rate)), room: format!("{} kHz", rate_text(rate)) },
+                ],
+                act: Act::Audio(0),
+                tip: (format!("Output: {name}"), None, ""),
+            }),
+            // Said in the message, where it cannot be missed.
+            _ if self.output_missing() => {}
+            _ => pieces.push(Piece {
+                id: "output",
+                parts: vec![Bit::Icon(Icon::Speaker), Bit::words("no audio output")],
+                act: Act::Audio(0),
+                tip: ("Output".into(), None, ""),
+            }),
+        }
+        if self.engine.rate().is_some() {
+            pieces.push(Piece {
+                id: "load",
+                parts: vec![
+                    Bit::Bar { size: status::LOAD, full: load.average as f32 },
+                    Bit::Figures { text: load_text(load.average), room: "100%".into() },
+                ],
+                act: Act::Audio(2),
+                tip: ("DSP load".into(), None, ""),
+            });
+        }
+
+        // The message keeps the room of its first words at least; pieces give way for it.
+        let right = line.right() - status::EDGE;
+        let least = status::message_width(&painter, &said).min(MESSAGE_LEAST);
+        let mut widths: Vec<f32> = pieces.iter().map(|piece| status::width(&painter, &piece.parts)).collect();
+        while !widths.is_empty() && right - widths.iter().sum::<f32>() - message_left < least {
+            widths.pop();
+        }
+        pieces.truncate(widths.len());
+
+        self.status_audio = [None; 3];
+        self.status_capture = None;
+        self.status_pieces.clear();
+        self.status_dropouts = None;
+        let (mut act, mut named) = (Act::None, false);
+        let mut x = right - widths.iter().sum::<f32>();
+        let message = egui::Rect::from_x_y_ranges(message_left..=x, line.y_range());
+        for (n, (piece, w)) in pieces.iter().zip(widths).enumerate() {
+            let rect = egui::Rect::from_min_size(egui::pos2(x, y - status::PIECE_H / 2.0), egui::vec2(w, status::PIECE_H));
+            x += w;
+            let state = match piece.act {
+                Act::None => crate::kit::State::Rest,
+                _ => crate::kit::State::at(rect, pointer.over, pointer.down),
+            };
+            status::piece(&painter, &t, rect, &piece.parts, state, n > 0);
+            self.status_pieces.push((piece.id, rect));
+            let (name, key, action) = &piece.tip;
+            crate::kit::tooltip(ui, &t, &pointer, rect, (name, key.as_deref(), action));
+            let place = match piece.act {
+                Act::None => places::STATUS_PIECE,
+                Act::Audio(which) => {
+                    self.status_audio[which] = Some(rect);
+                    places::STATUS_AUDIO
                 }
-                // Said above, where it cannot be missed.
-                _ if self.output_missing() => {}
-                _ => pieces.push((plain("no audio output".into()), Some(0))),
+                Act::Capture => {
+                    self.status_capture = Some(rect);
+                    places::STATUS_CAPTURE
+                }
+                Act::Dropouts => {
+                    self.status_dropouts = Some(rect);
+                    places::STATUS_DROPOUTS
+                }
+            };
+            if piece.act != Act::None && pointer.over.is_some_and(|p| rect.contains(p)) {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            if let Some((name, rate, _)) = self.engine.input() {
-                // Its rate only when it is not the output's: then it is converted.
-                let own = match Some(rate) == self.engine.rate() {
-                    true => String::new(),
-                    false => format!(" {} kHz", rate_text(rate)),
-                };
-                // The latency only while it is not measured: that is a thing to do.
-                let latency = match (self.round_trip_now().0, self.key_label("audio.measure_latency")) {
-                    (Some(_), _) => String::new(),
-                    (None, Some(key)) => format!(" · latency not measured ({key})"),
-                    (None, None) => " · latency not measured".into(),
-                };
-                pieces.push((plain(format!("in: {name}{own} {}{latency}", level_text(self.input_db()))), Some(1)));
-                // How much a capture would bring back, while it would bring back any.
-                let held = self.engine.capture_held().max(self.engine.midi_capture_held()).round() as u64;
-                if held > 0 {
-                    let key = self.key_label("transport.capture").map(|key| format!(" ({key})")).unwrap_or_default();
-                    pieces.push((plain(format!("capture {}:{:02}{key}", held / 60, held % 60)), None));
+            if pointer.press().is_some_and(|p| rect.contains(p)) {
+                if piece.act == Act::None {
+                    self.press_on(place);
+                    named = true;
+                } else {
+                    self.did(place, Kind::Click);
+                    act = piece.act;
                 }
             }
-            if let Some(title) = self.session.undo_title() {
-                pieces.push((plain(format!("undo: {title}")), None));
-            }
-            for (n, (job, audio)) in pieces.into_iter().enumerate() {
-                // No room for more than a stump of it: it and what follows give way.
-                if ui.available_width() < 48.0 {
-                    break;
-                }
-                if n > 0 {
-                    ui.add(egui::Label::new(egui::RichText::new("·").color(dim).monospace().size(11.0)).selectable(false));
-                }
-                let label = egui::Label::new(job).truncate().selectable(false);
-                match audio {
-                    None => {
-                        ui.add(label);
-                    }
-                    Some(which) => {
-                        let piece = ui.add(label.sense(egui::Sense::hover()));
-                        if pointer.over.is_some_and(|p| piece.rect.contains(p)) {
-                            piece
-                                .clone()
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text("Audio devices, and what runs now");
-                        }
-                        self.status_audio[which] = Some(piece.rect);
-                        if pointer.press().is_some_and(|p| piece.rect.contains(p)) {
-                            self.did(places::STATUS_AUDIO, Kind::Click);
-                            open_audio = true;
-                        }
-                    }
-                }
-            }
-        });
+        }
+
+        // The message, whole in a tip when it was cut.
+        if status::message(&painter, &t, message, &said) && pointer.over.is_some_and(|p| message.contains(p)) {
+            let whole = said.iter().map(|(text, _)| text.as_str()).collect::<Vec<_>>().join("  ·  ");
+            let response = ui.interact(message, ui.scope_id().with("status message"), egui::Sense::hover());
+            response.on_hover_ui(|ui| {
+                ui.set_max_width(status::TIP_W);
+                ui.add(egui::Label::new(egui::RichText::new(whole).color(t.text).size(status::FONT)).wrap());
+            });
+        }
+
         if let Some(command) = toggle {
             self.run_command(command, Value::Null);
-        } else if open_audio {
-            self.open_settings_at(crate::settingswindow::Place::Audio);
-        } else if pointer.press().is_some() {
-            self.press_on(places::STATUS_REST);
+        } else {
+            match act {
+                Act::Audio(_) => self.open_settings_at(crate::settingswindow::Place::Audio),
+                Act::Capture => self.run_command("transport.capture", Value::Null),
+                Act::Dropouts => self.xruns_seen = load.xruns,
+                Act::None => {
+                    if pointer.press().is_some() && !named {
+                        self.press_on(places::STATUS_REST);
+                    }
+                }
+            }
         }
     }
 
@@ -3059,6 +3187,20 @@ pub struct Layout {
     pub status_editor: Option<egui::Rect>,
     pub status_output: Option<egui::Rect>,
     pub status_input: Option<egui::Rect>,
+    /// The DSP load, the capture and the dropouts, while they are drawn.
+    pub status_load: Option<egui::Rect>,
+    pub status_capture: Option<egui::Rect>,
+    pub status_dropouts: Option<egui::Rect>,
+    /// Every piece of the status line drawn, by its name ("plugins", "undo", "load", …),
+    /// left to right.
+    pub status_pieces: Vec<(&'static str, egui::Rect)>,
+}
+
+impl Layout {
+    /// Where the status line's piece named `id` is, while it is drawn.
+    pub fn status_piece(&self, id: &str) -> Option<egui::Rect> {
+        self.status_pieces.iter().find(|(piece, _)| *piece == id).map(|(_, rect)| *rect)
+    }
 }
 
 impl App {
@@ -3125,6 +3267,10 @@ impl App {
             status_editor: self.status_panels[1],
             status_output: self.status_audio[0],
             status_input: self.status_audio[1],
+            status_load: self.status_audio[2],
+            status_capture: self.status_capture,
+            status_dropouts: self.status_dropouts,
+            status_pieces: self.status_pieces.clone(),
         }
     }
 
@@ -3226,7 +3372,9 @@ impl App {
             .frame(egui::Frame::new().fill(self.theme.panel))
             .show(ui, |ui| self.top_bar(ui));
         let status = egui::Panel::bottom("status")
-            .frame(egui::Frame::new().fill(self.theme.panel).inner_margin(6.0))
+            .exact_size(crate::kit::status::HEIGHT)
+            .resizable(false)
+            .frame(egui::Frame::new().fill(self.theme.panel))
             .show(ui, |ui| self.status_line(ui));
         self.status = status.response.rect;
         // Only the panel shown has a place this frame.
@@ -3283,16 +3431,13 @@ fn mtime(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|file| file.modified()).ok()
 }
 
-/// The load in the status line, in the room of 100%: text that changes by itself moves
-/// nothing (the font is monospaced, so as many characters are as wide).
+/// The load in the status line; its piece keeps the room of 100%.
 fn load_text(share: f64) -> String {
-    format!("{:>3.0}%", (share * 100.0).clamp(0.0, 999.0))
+    format!("{:.0}%", (share * 100.0).clamp(0.0, 999.0))
 }
 
-/// The input's level in the status line, in the room of its lowest, -100 dB.
-fn level_text(db: f32) -> String {
-    format!("{:>4.0} dB", db.clamp(-100.0, 99.0))
-}
+/// The least room the message keeps before the status line's pieces give way.
+const MESSAGE_LEAST: f32 = 200.0;
 
 #[cfg(test)]
 mod record_mute_tests {
@@ -3319,18 +3464,6 @@ mod record_mute_tests {
         recording.tail = Some((Instant::now(), 9.0));
         assert!(record_mutes(Some(&recording)).is_empty(), "the post-roll is heard");
         assert!(record_mutes(None).is_empty());
-    }
-
-    #[test]
-    fn the_load_and_the_input_level_are_as_wide_whatever_they_say() {
-        assert_eq!(load_text(0.03), "  3%");
-        assert_eq!(load_text(1.0), "100%");
-        assert_eq!(load_text(0.096), " 10%");
-        assert_eq!(level_text(-9.4), "  -9 dB");
-        assert_eq!(level_text(-100.0), "-100 dB");
-        let wide = |text: String| text.chars().count();
-        assert_eq!(wide(load_text(0.03)), wide(load_text(7.5)));
-        assert_eq!(wide(level_text(0.0)), wide(level_text(-250.0)));
     }
 
     #[test]

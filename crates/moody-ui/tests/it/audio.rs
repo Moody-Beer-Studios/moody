@@ -259,42 +259,55 @@ fn steady(piece: &str) -> String {
     out
 }
 
-/// The standing state of the status line: its pieces from the output's on, steadied.
-fn standing(rig: &Rig) -> Vec<String> {
-    let output = rig.app.layout().status_output.expect("the status line says what plays");
-    let pieces: Vec<String> = rig.status().iter().map(|piece| steady(piece)).collect();
-    let said = steady(&rig.texts_in(output)[0]);
-    let from = pieces.iter().position(|piece| *piece == said).expect("the output's piece is on the line");
-    pieces[from..].to_vec()
+/// The status line's pieces by name, left to right.
+fn pieces(rig: &Rig) -> Vec<&'static str> {
+    rig.app.layout().status_pieces.iter().map(|(id, _)| *id).collect()
+}
+
+/// What the status line's piece `id` says, steadied.
+fn piece(rig: &Rig, id: &str) -> Vec<String> {
+    let rect = rig.app.layout().status_piece(id).unwrap_or_else(|| panic!("no {id} on the status line: {:?}", pieces(rig)));
+    rig.texts_in(rect).iter().map(|text| steady(text)).collect()
 }
 
 #[test]
 fn the_status_line_says_what_plays_and_what_is_recorded_from_in_short() {
     let mut rig = rig("audio-status");
     assert_eq!(steady("in: Mic 2 -43 dB · load 12% · 48 kHz"), "in: Mic 2 # dB · load #% · 48 kHz");
-    // Only the output: its name, its rate and the load, and what the last action was.
-    assert_eq!(standing(&rig), ["Speakers 48 kHz · #%", "undo: Import audio"]);
+    // Only the output: its name and rate, the load, and the last undo step before them.
+    assert_eq!(pieces(&rig), ["undo", "output", "load"]);
+    assert_eq!(piece(&rig, "output"), ["Speakers", "48 kHz"]);
+    assert_eq!(piece(&rig, "load"), ["#%"]);
+    assert_eq!(piece(&rig, "undo"), ["Import audio"]);
     assert!(rig.app.layout().status_input.is_none());
 
-    // With an input: its name and level; that the latency is not measured is a thing to do.
+    // With an input: its name, and its level as a bar; nothing of its rate, which is the
+    // output's.
     rig.arm(0, 1);
     rig.wait(0.5);
-    let key = rig.app.shortcut("audio.measure_latency").map(|key| format!(" ({key})")).unwrap_or_default();
-    let status = standing(&rig);
-    // Nothing of its rate or channels: it runs at the output's.
-    assert_eq!(status[..2], ["Speakers 48 kHz · #%".to_string(), format!("in: Speakers # dB · latency not measured{key}")]);
-    assert!(status[2..].iter().all(|piece| piece.starts_with("capture ") || piece.starts_with("undo: ")), "{status:?}");
-    assert_eq!(steady(&rig.texts_in(rig.app.layout().status_input.unwrap())[0]), status[1]);
-    // What a frame costs and how long the start took are not on the line any more.
-    assert!(!status.iter().any(|piece| piece.contains(" ms") || piece.contains("xrun")), "{status:?}");
+    assert!(pieces(&rig).ends_with(&["undo", "input", "output", "load"]), "{:?}", pieces(&rig));
+    assert_eq!(piece(&rig, "input"), ["Speakers"]);
+    assert_eq!(rig.app.layout().status_input, rig.app.layout().status_piece("input"));
+    // What a frame costs and how long the start took are not on the line.
+    assert!(!rig.status().iter().any(|text| text.contains(" ms") || text.contains("dropout")), "{:?}", rig.status());
 
-    // Dropouts are said once there are any.
+    // Dropouts are said once there are any, beside the message; the standing pieces stay.
+    let standing = |rig: &Rig| ["undo", "input", "output", "load"].map(|id| rig.app.layout().status_piece(id).unwrap());
+    let before = standing(&rig);
     rig.app.simulate_xrun();
     rig.frame(vec![], NONE);
-    assert_eq!(standing(&rig)[0], "Speakers 48 kHz · #% · 1 xrun");
+    assert_eq!(piece(&rig, "dropouts"), ["1 dropout"]);
+    assert_eq!(pieces(&rig)[0], "dropouts");
+    assert_eq!(standing(&rig), before, "a piece that comes takes its room from the message");
     rig.app.simulate_xrun();
     rig.frame(vec![], NONE);
-    assert_eq!(standing(&rig)[0], "Speakers 48 kHz · #% · 2 xruns");
+    assert_eq!(piece(&rig, "dropouts"), ["2 dropouts"]);
+    // A click sets the count back; the settings window still counts them all.
+    rig.click(rig.app.layout().status_dropouts.unwrap().center(), NONE);
+    assert!(rig.app.layout().status_dropouts.is_none(), "{:?}", pieces(&rig));
+    rig.app.simulate_xrun();
+    rig.frame(vec![], NONE);
+    assert_eq!(piece(&rig, "dropouts"), ["1 dropout"]);
     // All of it inside the window.
     let status = rig.app.layout().status;
     assert!(rig.texts().iter().all(|(rect, _)| rect.right() <= status.right()));
@@ -305,7 +318,7 @@ fn a_click_on_what_the_status_line_says_of_the_devices_opens_the_settings_window
     let mut rig = rig("audio-status-click");
     rig.arm(0, 1);
     rig.wait(0.5);
-    for piece in [rig.app.layout().status_output, rig.app.layout().status_input] {
+    for piece in [rig.app.layout().status_output, rig.app.layout().status_input, rig.app.layout().status_load] {
         assert!(rig.app.settings_layout().is_none());
         rig.click(piece.expect("the piece is drawn").center(), NONE);
         let layout = rig.app.settings_layout().expect("the settings window opens");
@@ -326,10 +339,11 @@ fn a_click_on_what_the_status_line_says_of_the_devices_opens_the_settings_window
     let load = rig.settings_row("audio.now.load");
     assert_eq!(steady(&load.value), "#% · 1 xrun");
     assert_eq!(rig.texts_in(load.rect), ["Load".to_string(), load.value.clone()]);
-    // A click anywhere else on the line opens nothing.
+    // A click on the message, or the undo step, opens nothing.
     rig.key(Key::Escape, NONE);
-    let status = rig.app.layout().status;
-    rig.click(status.right_center() - eframe::egui::vec2(4.0, 0.0), NONE);
+    rig.click(rig.app.layout().status_editor.unwrap().right_center() + eframe::egui::vec2(16.0, 0.0), NONE);
+    assert!(rig.app.settings_layout().is_none());
+    rig.click(rig.app.layout().status_piece("undo").unwrap().center(), NONE);
     assert!(rig.app.settings_layout().is_none());
 }
 

@@ -31,9 +31,12 @@ pub(crate) const ARRANGEMENT: Place = Place(Zone::TopBar, "Arrangement's chip");
 pub(crate) const SNAP: Place = Place(Zone::TopBar, "Snap and its grid");
 pub(crate) const PALETTE_BUTTON: Place = Place(Zone::TopBar, "Palette button");
 pub(crate) const BAR_REST: Place = Place(Zone::TopBar, "Top bar elsewhere");
-pub(crate) const STATUS_AUDIO: Place = Place(Zone::StatusLine, "What it says of the output or the input device");
+pub(crate) const STATUS_AUDIO: Place = Place(Zone::StatusLine, "Input, Output and DSP load");
+pub(crate) const STATUS_CAPTURE: Place = Place(Zone::StatusLine, "Capture");
+pub(crate) const STATUS_DROPOUTS: Place = Place(Zone::StatusLine, "Dropouts");
 pub(crate) const STATUS_PANEL: Place = Place(Zone::StatusLine, "Mixer and Editor buttons");
-pub(crate) const STATUS_REST: Place = Place(Zone::StatusLine, "Status line elsewhere");
+pub(crate) const STATUS_PIECE: Place = Place(Zone::StatusLine, "Last undo step, plug-ins and files loading");
+pub(crate) const STATUS_REST: Place = Place(Zone::StatusLine, "The message, and the line elsewhere");
 
 // The palette.
 const P: Zone = Zone::Palette;
@@ -132,7 +135,10 @@ const ACTED: &[Place] = &[
     PALETTE_BUTTON,
     BAR_REST,
     STATUS_AUDIO,
+    STATUS_CAPTURE,
+    STATUS_DROPOUTS,
     STATUS_PANEL,
+    STATUS_PIECE,
     STATUS_REST,
     PALETTE_ACTION,
     PALETTE_CHOICE,
@@ -168,7 +174,10 @@ const LEFT_ONLY: &[Place] = &[
     PALETTE_BUTTON,
     BAR_REST,
     STATUS_AUDIO,
+    STATUS_CAPTURE,
+    STATUS_DROPOUTS,
     STATUS_PANEL,
+    STATUS_PIECE,
     STATUS_REST,
     PALETTE_ACTION,
     PALETTE_CHOICE,
@@ -243,11 +252,21 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[STATUS_PANEL], Click, ANY, Keys::ANY, "Shows that panel in the lower zone, in place of the other when that is shown, or hides it when it is the one shown. A panel in a window of its own: shows that window and brings it forward, or hides it. On the press.")
         .when("The button of a panel shown is lit, and has a dot while the panel lives in a window"),
     on(&[STATUS_PANEL], Hover, ANY, Keys::ANY, "A tooltip names the panel and its key."),
-    on(&[STATUS_AUDIO], Click, ANY, Keys::ANY, "Opens the settings window on Audio. On the press.")
-        .when("The piece with the output's device, rate and load (or \"no audio output\"), and the piece \"in: …\" of the input")
+    on(&[STATUS_AUDIO], Click, ANY, Keys::ANY, "Opens the settings window on Audio, which says what runs now and what it costs. On the press.")
+        .when("The Input piece (its device and level), the Output piece (its device and rate, or \"no audio output\") and the DSP load")
         .cursor("PointingHand"),
-    on(&[STATUS_AUDIO], Hover, ANY, Keys::ANY, "A tooltip says \"Audio devices, and what runs now\".").cursor("PointingHand"),
-    nothing(&[STATUS_REST], Click, ANY, Keys::ANY, "the notices, what was just done and the other pieces take no press"),
+    on(&[STATUS_CAPTURE], Click, ANY, Keys::ANY, "Keeps what the capture holds as a take on the armed tracks, as ⇧R does. On the press.")
+        .when("Drawn while the capture holds anything: how much, in minutes and seconds")
+        .cursor("PointingHand"),
+    on(&[STATUS_DROPOUTS], Click, ANY, Keys::ANY, "Sets the count back to none; the settings window's Audio still counts them all. On the press.")
+        .when("Drawn, in the record colour, only while there are dropouts")
+        .cursor("PointingHand"),
+    on(&[STATUS_AUDIO, STATUS_CAPTURE, STATUS_DROPOUTS], Hover, ANY, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
+        .cursor("PointingHand"),
+    on(&[STATUS_PIECE], Hover, ANY, Keys::ANY, "After a rest a tooltip names it and says it whole: the last undo step with ⌘Z."),
+    nothing(&[STATUS_PIECE], Click, ANY, Keys::ANY, "the undo history and the list of what loads are not built yet"),
+    on(&[STATUS_REST], Hover, ANY, Keys::ANY, "A message cut with an ellipsis is shown whole in a tip, wrapped at 560 points."),
+    nothing(&[STATUS_REST], Click, ANY, Keys::ANY, "the message's history is not built yet; the room between the pieces takes no press"),
     // The palette.
     on(&[PALETTE_ACTION], Click, ANY, Keys::ANY, "Runs the action, or goes on to its arguments, as Enter does on that line. On the press."),
     on(&[PALETTE_CHOICE], Click, ANY, Keys::ANY, "Runs the action with that choice as its argument. On the press."),
