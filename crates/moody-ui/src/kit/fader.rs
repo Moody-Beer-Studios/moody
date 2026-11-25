@@ -129,10 +129,15 @@ impl Fader {
             if level > crate::meter::FLOOR {
                 let top = self.foot - (self.foot - self.top) * meter::part(level);
                 let hot = self.foot - (self.foot - self.top) * meter::part(crate::meter::HOT);
-                let lit = Rect::from_min_max(pos2(bar.left(), top.max(hot)), bar.max);
-                painter.rect_filled(lit, 2.0, t.meter);
+                // The bar's own shape cut at the level and at the hot line: its foot keeps the
+                // bar's rounding, and the green and the hot part meet square, with no gap.
+                let lit = |from: f32, to: f32, ink| {
+                    let cut = Rect::from_min_max(pos2(bar.left(), from), pos2(bar.right(), to));
+                    painter.with_clip_rect(cut.intersect(painter.clip_rect())).rect_filled(bar, 2.0, ink);
+                };
+                lit(top.max(hot), bar.bottom(), t.meter);
                 if top < hot {
-                    painter.rect_filled(Rect::from_min_max(pos2(bar.left(), top), pos2(bar.right(), hot)), 0.0, t.meter_hot);
+                    lit(top, hot, t.meter_hot);
                 }
             }
             // The peak held, a line across its bar.
