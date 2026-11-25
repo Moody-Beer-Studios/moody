@@ -9,6 +9,7 @@ theme's ground. One drawing, in units
 of a 1024 canvas, written as SVG and rasterised here so that no SVG renderer is needed:
 
     packaging/moody.svg             Linux's scalable icon, and the source to look at
+    packaging/wordmark.svg          "moody" in the lettering that goes with it
     packaging/icon/moody-<n>.png    16 to 1024 pixels
     packaging/macos/Moody.icns      the app bundle's (iconutil, so macOS only)
     packaging/windows/moody.ico     the installer's and its shortcuts'
@@ -192,6 +193,72 @@ def svg():
 """
 
 
+# --- the wordmark --------------------------------------------------------------------------
+# "moody" drawn, not typeset: one stroke weight, round ends like the icon's bars, circles for
+# bowls. Units are the x-height's hundredths, measured between stroke centres.
+
+WORD_STROKE = 26
+XH, ASCENDER, DESCENDER = 100, 72, 66
+SPACE = {
+    ("stem", "round"): 26,
+    ("round", "round"): 20,
+    ("round", "stem"): 26,
+    ("stem", "stem"): 34,
+}
+
+
+def wordmark_path():
+    def m(x):
+        r = 31
+        return (
+            f"M{x} {XH}V{r}A{r} {r} 0 0 1 {x + 2 * r} {r}V{XH}M{x + 2 * r} {r}A{r} {r} 0 0 1 {x + 4 * r} {r}V{XH}",
+            x + 4 * r,
+        )
+
+    def o(x):
+        return f"M{x} {XH / 2:g}a50 50 0 1 0 100 0a50 50 0 1 0 -100 0", x + 100
+
+    def d(x):
+        bowl, right = o(x)
+        return f"{bowl}M{right} {-ASCENDER}V{XH}", right
+
+    def y(x):
+        r, hook = 46, 40
+        return (
+            f"M{x} 0V{XH - r}A{r} {r} 0 0 0 {x + 2 * r} {XH - r}M{x + 2 * r} 0V{XH + DESCENDER - hook}"
+            f"A{hook} {hook} 0 0 1 {x + 2 * r - hook} {XH + DESCENDER}H{x + 18}",
+            x + 2 * r,
+        )
+
+    # Each letter with the kind of side it shows its neighbours on the left and the right.
+    letters = [
+        (m, "stem", "stem"),
+        (o, "round", "round"),
+        (o, "round", "round"),
+        (d, "round", "stem"),
+        (y, "stem", "stem"),
+    ]
+    x, parts, before = 0, [], None
+    for draw, left, right in letters:
+        if before:
+            x += SPACE[(before, left)] + WORD_STROKE
+        part, x = draw(x)
+        parts.append(part)
+        before = right
+    return "".join(parts), x
+
+
+def wordmark_svg():
+    path, width = wordmark_path()
+    pad = WORD_STROKE / 2
+    top, height = -ASCENDER - pad, ASCENDER + XH + DESCENDER + 2 * pad
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="{-pad:g} {top:g} {width + 2 * pad:g} {height:g}">
+  <!-- Written by tools/icon.py. The stroke takes the colour of the text around it. -->
+  <path d="{path}" fill="none" stroke="currentColor" stroke-width="{WORD_STROKE}" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+"""
+
+
 # --- rasterising ---------------------------------------------------------------------------
 # Each shape is a signed distance in canvas units; its cover of a pixel is the distance
 # measured in pixels, clamped, which anti-aliases every edge by exactly one pixel.
@@ -332,6 +399,7 @@ def write(path, data):
 
 def main():
     write("packaging/moody.svg", svg())
+    write("packaging/wordmark.svg", wordmark_svg())
     sizes = [16, 32, 48, 64, 128, 256, 512, 1024]
     pngs = {n: png(render(n)) for n in sizes}
     for n in sizes:
