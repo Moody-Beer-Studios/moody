@@ -948,7 +948,7 @@ notes*, *Add notes*, *Set the drum map*. Tests: the actions and the track's map 
 both views, the undo steps, opening by `⌘2` and double click, map rows from a file and a
 broken one reported, and the zone kept at its least height with 256 notes.
 
-**Known gaps (editors)**: one item at a time; no audio editor; velocity bars of notes that
+**Known gaps (editors)**: one item at a time; no audio editor (built since, see M7); velocity bars of notes that
 start together stand on one another (the tallest shows, the selected ones over the rest);
 the Editor's view is not linked to the timeline's and is not kept in the view file; its keys
 are not listed with the palette's shortcuts (which show the timeline's); no step input, no
