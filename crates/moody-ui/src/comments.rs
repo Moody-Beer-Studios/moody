@@ -59,6 +59,9 @@ pub(crate) struct Comments {
     at: Option<Pos2>,
     /// How tall its messages were when last drawn.
     measured: Option<f32>,
+    /// How far the messages are scrolled back from the newest, in points: the wheel shows
+    /// the older ones, which a long conversation puts out of sight above.
+    back: f32,
     hover: Option<Pos2>,
     /// Lines written that are not in the file yet: an untitled project's, until it has a
     /// folder.
@@ -558,6 +561,7 @@ impl App {
             self.comments.editing = None;
             let typed = now.flatten().and_then(|id| self.comments.typed.get(&id).cloned()).unwrap_or_default();
             (self.comments.field, self.comments.field_of, self.comments.measured) = (TextField::new(typed), now, None);
+            self.comments.back = 0.0;
             (self.comments.name_chosen, self.comments.names_away) = (0, None);
         }
     }
@@ -575,6 +579,13 @@ impl App {
         self.comments.at = Some(layout.rect.left_top());
         let pointer = self.pointer_in(Part::Conversation, layout.rect);
         self.comments.hover = pointer.over;
+        let d = crate::scroll::wheel(&self.turned(&pointer)).y;
+        let over_messages = |p: Pos2| layout.messages.contains(p) && !layout.names.is_some_and(|r| r.contains(p));
+        if d != 0.0 && pointer.over.is_some_and(over_messages) {
+            self.did(places::CONVERSATION_MESSAGES, Kind::Wheel);
+            // Drawing keeps it within the messages.
+            self.comments.back += d;
+        }
         if let (true, Some(p), Some(c)) = (pointer.secondary, pointer.over, layout.conversation) {
             let on =
                 self.comments.message_rects.iter().find(|(_, r)| r.contains(p) && layout.messages.contains(p)).map(|(m, _)| *m);
@@ -715,7 +726,8 @@ impl App {
             .collect();
         match sent {
             Ok(said) => {
-                self.comments.field = TextField::default();
+                // What was sent shows at the foot.
+                (self.comments.field, self.comments.back) = (TextField::default(), 0.0);
                 self.message = match named.as_slice() {
                     [] => said,
                     names => format!("{said}, naming {}", and_list(names)),
@@ -1025,8 +1037,9 @@ impl App {
         let y = layout.head.bottom();
         painter.hline(layout.rect.x_range(), y, Stroke::new(1.0, t.line));
 
-        // The messages, the newest at the foot; the oldest go out of sight at the top.
-        let clip = painter.with_clip_rect(layout.messages);
+        // The messages, the newest at the foot; the oldest go out of sight at the top, and the
+        // wheel brings them back.
+        let clip = crate::scroll::view(&painter, layout.messages, crate::scroll::Axis::Down);
         let width = layout.messages.width();
         struct Block {
             who: String,
@@ -1137,7 +1150,9 @@ impl App {
             words + if b.buttons.is_empty() { 0.0 } else { buttons_h }
         };
         let total = blocks.iter().map(block_h).sum::<f32>() + GAP * blocks.len().saturating_sub(1) as f32;
-        let mut y = layout.messages.top() - (total - layout.messages.height()).max(0.0);
+        let hidden = (total - layout.messages.height()).max(0.0);
+        self.comments.back = self.comments.back.clamp(0.0, hidden);
+        let mut y = layout.messages.top() - hidden + self.comments.back;
         let mut rects = Vec::new();
         let mut buttons = Vec::new();
         for block in &blocks {

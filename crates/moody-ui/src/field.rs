@@ -3,15 +3,31 @@
 //! selection: all of the text, or none. A field opened on an existing value starts with
 //! it all selected, so typing replaces it and an arrow key keeps it.
 
-use eframe::egui::{Align2, Color32, FontId, Key, Modifiers, Painter, Pos2, Stroke, pos2};
+use std::cell::Cell;
 
-#[derive(Clone, Debug, Default, PartialEq)]
+use eframe::egui::{Align2, Color32, FontId, Key, Modifiers, Painter, Pos2, Stroke, pos2, vec2};
+
+#[derive(Clone, Debug, Default)]
 pub(crate) struct TextField {
     text: String,
     /// A byte offset on a character boundary.
     caret: usize,
     /// All of the text is selected; the caret is then at its end.
     selected: bool,
+    /// How far the text is drawn left of where it starts, so that text longer than the
+    /// box keeps the caret in sight. Kept from frame to frame so that the view moves only
+    /// when the caret leaves it.
+    scroll: Cell<f32>,
+}
+
+/// Room kept right of the caret, so it is not drawn on the box's edge.
+const CARET_ROOM: f32 = 3.0;
+
+impl PartialEq for TextField {
+    /// Where the view is scrolled is not part of what was typed.
+    fn eq(&self, other: &Self) -> bool {
+        (&self.text, self.caret, self.selected) == (&other.text, other.caret, other.selected)
+    }
 }
 
 pub(crate) fn is_word(c: char) -> bool {
@@ -22,7 +38,7 @@ impl TextField {
     /// A field holding `text`, with the caret after it.
     pub fn new(text: impl Into<String>) -> Self {
         let text = text.into();
-        Self { caret: text.len(), text, selected: false }
+        Self { caret: text.len(), text, selected: false, scroll: Cell::new(0.0) }
     }
 
     /// A field holding `text`, all of it selected.
@@ -50,7 +66,12 @@ impl TextField {
     /// The same field with each character a dot, the caret where it was: a key typed in.
     pub fn masked(&self) -> Self {
         let dots = |text: &str| "•".repeat(text.chars().count());
-        Self { text: dots(&self.text), caret: dots(&self.text[..self.caret]).len(), selected: self.selected }
+        Self {
+            text: dots(&self.text),
+            caret: dots(&self.text[..self.caret]).len(),
+            selected: self.selected,
+            scroll: self.scroll.clone(),
+        }
     }
 
     /// Typed or pasted text goes in at the caret. Control characters are left out.
@@ -137,8 +158,10 @@ impl TextField {
     }
 
     /// Draws the text with its left edge middle at `at`, and the caret, or the selection
-    /// in `select` behind the text.
+    /// in `select` behind the text. Text running past the painter's clip is scrolled left
+    /// as far as keeps the caret inside it.
     pub fn paint(&self, painter: &Painter, at: Pos2, font: FontId, text: Color32, caret: Color32, select: Color32) {
+        let at = at - vec2(self.scrolled(painter, at, &font), 0.0);
         if let Some(rect) = self.selection_rect(painter, at, &font) {
             painter.rect_filled(rect, 2.0, select);
         }
@@ -149,6 +172,23 @@ impl TextField {
         let x = at.x + self.caret_offset(painter, &font) + 1.0;
         let half = font.size * 0.6;
         painter.line_segment([pos2(x, at.y - half), pos2(x, at.y + half)], Stroke::new(1.0, caret));
+    }
+
+    /// How far left the text is drawn for the caret to stay between `at` and the right of
+    /// the painter's clip: the view moves only when the caret would leave it, and never
+    /// leaves room after the text's end that the text could fill.
+    fn scrolled(&self, painter: &Painter, at: Pos2, font: &FontId) -> f32 {
+        let room = painter.clip_rect().right() - CARET_ROOM - at.x;
+        if room <= 0.0 || self.text.is_empty() {
+            self.scroll.set(0.0);
+            return 0.0;
+        }
+        let width = painter.layout_no_wrap(self.text.clone(), font.clone(), Color32::WHITE).size().x;
+        let caret = self.caret_offset(painter, font);
+        let mut scroll = self.scroll.get().clamp(caret - room, caret);
+        scroll = scroll.min(width - room).max(0.0);
+        self.scroll.set(scroll);
+        scroll
     }
 
     /// Where the selection is drawn, if there is one: the text and a little around it.
@@ -179,7 +219,7 @@ mod tests {
     const CMD: Modifiers = Modifiers { command: true, mac_cmd: true, ..Modifiers::NONE };
 
     fn at(text: &str, caret: usize) -> TextField {
-        TextField { text: text.into(), caret, selected: false }
+        TextField { text: text.into(), caret, selected: false, ..TextField::default() }
     }
 
     #[test]

@@ -530,3 +530,39 @@ fn an_assistant_outside_answers_through_the_window_and_applies_as_one_undo_step(
     drop(link);
     until(&mut rig, "the client gone", |rig| rig.app.outside_clients().is_empty());
 }
+
+#[test]
+fn moody_is_sent_what_was_asked_before_a_connection_and_its_earlier_proposals_and_a_wordless_proposal_says_its_line() {
+    let mut rig = Rig::new("assistant-history");
+    let rounds =
+        vec![vec![("propose", json!({ "action": "item.set_gain", "args": { "db": -3.0 }, "says": "Lower it by 3 dB" }))]];
+    let (service, _) = serve(&mut rig, calling(rounds, ""));
+    // Asked before there is a connection: nothing is sent, the message stays.
+    let id = comment_on_first_item(&mut rig, "@Moody lower it and add some hi-hats");
+    assert_eq!(rig.app.message(), "Moody has no connection: Settings › Assistant makes one");
+    rig.key(Key::Escape, NONE);
+    connect(&mut rig, "Ollama");
+    rig.app.session_mut().view_mut().conversation = Some(id);
+    rig.frame(vec![], NONE);
+    rig.text("@Moody can you take a look?");
+    rig.key(Key::Enter, NONE);
+    until(&mut rig, "the answer", |rig| messages(rig, id).len() == 3);
+
+    // The first ask went with the second, and it is told to answer all that is open.
+    let posts: Vec<Value> = service.requests().into_iter().filter(|r| r.method == Method::Post).filter_map(|r| r.body).collect();
+    let told = posts[0]["messages"][1]["content"].as_str().unwrap().to_string();
+    assert!(told.contains("add some hi-hats") && told.contains("can you take a look?"), "{told}");
+    assert!(told.contains("Answer what is still open"), "{told}");
+    // An answer of a proposal and no words says the proposal's line.
+    assert_eq!(messages(&rig, id)[2].text, "Lower it by 3 dB");
+
+    click_word(&mut rig, "Apply");
+    assert_eq!(rig.items(0)[0].gain_db, -3.0, "{}", rig.app.message());
+    rig.text("@Moody and the hi-hats?");
+    rig.key(Key::Enter, NONE);
+    until(&mut rig, "the second answer", |rig| messages(rig, id).len() == 5);
+    let posts: Vec<Value> = service.requests().into_iter().filter(|r| r.method == Method::Post).filter_map(|r| r.body).collect();
+    let asked = posts.iter().filter(|b| b["messages"].as_array().unwrap().len() == 2).nth(1).expect("a second ask");
+    let told = asked["messages"][1]["content"].as_str().unwrap();
+    assert!(told.contains("You (Moody): Lower it by 3 dB\n(Proposed: Lower it by 3 dB; applied by Me.)"), "{told}");
+}

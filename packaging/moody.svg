@@ -19,50 +19,38 @@
     <mask id="unlit"><rect width="1024" height="1024" fill="#fff"/><circle cx="650.8235294117646" cy="434.5735294117647" r="268.9705882352941" fill="#000"/></mask>
     <clipPath id="shade"><circle cx="650.8235294117646" cy="434.5735294117647" r="268.9705882352941"/></clipPath>
     <symbol id="bars" viewBox="0 0 1024 1024">
-    <rect x="222.9" y="411.1" width="27.5" height="211.8" rx="13.8"/>
-    <rect x="262.2" y="340.0" width="27.5" height="354.0" rx="13.8"/>
-    <rect x="301.6" y="297.1" width="27.5" height="439.8" rx="13.8"/>
-    <rect x="340.9" y="267.5" width="27.5" height="499.1" rx="13.8"/>
-    <rect x="380.2" y="246.6" width="27.5" height="540.7" rx="13.8"/>
-    <rect x="419.6" y="232.7" width="27.5" height="568.6" rx="13.8"/>
-    <rect x="458.9" y="224.6" width="27.5" height="584.7" rx="13.8"/>
-    <rect x="498.2" y="222.0" width="27.5" height="590.0" rx="13.8"/>
-    <rect x="537.6" y="224.6" width="27.5" height="584.7" rx="13.8"/>
-    <rect x="576.9" y="232.7" width="27.5" height="568.6" rx="13.8"/>
-    <rect x="616.2" y="246.6" width="27.5" height="540.7" rx="13.8"/>
-    <rect x="655.6" y="267.5" width="27.5" height="499.1" rx="13.8"/>
-    <rect x="694.9" y="297.1" width="27.5" height="439.8" rx="13.8"/>
-    <rect x="734.2" y="340.0" width="27.5" height="354.0" rx="13.8"/>
-    <rect x="773.6" y="411.1" width="27.5" height="211.8" rx="13.8"/>
+    <rect x="225.0" y="394.1" width="37.5" height="245.8" rx="18.8"/>
+    <rect x="278.7" y="314.5" width="37.5" height="404.9" rx="18.8"/>
+    <rect x="332.3" y="269.7" width="37.5" height="494.5" rx="18.8"/>
+    <rect x="386.0" y="242.2" width="37.5" height="549.6" rx="18.8"/>
+    <rect x="439.6" y="226.9" width="37.5" height="580.2" rx="18.8"/>
+    <rect x="493.2" y="222.0" width="37.5" height="590.0" rx="18.8"/>
+    <rect x="546.9" y="226.9" width="37.5" height="580.2" rx="18.8"/>
+    <rect x="600.5" y="242.2" width="37.5" height="549.6" rx="18.8"/>
+    <rect x="654.1" y="269.7" width="37.5" height="494.5" rx="18.8"/>
+    <rect x="707.8" y="314.5" width="37.5" height="404.9" rx="18.8"/>
+    <rect x="761.4" y="394.1" width="37.5" height="245.8" rx="18.8"/>
     </symbol>
   </defs>
   <rect x="100.0" y="100.0" width="824.0" height="824.0" rx="185.0" fill="url(#ground)" filter="url(#shadow)"/>
   <rect x="102.0" y="102.0" width="820.0" height="820.0" rx="183.0" fill="none"
         stroke="url(#rim)" stroke-width="4"/>
-  <rect x="222.9" y="411.1" width="27.5" height="211.8" rx="13.8" fill="url(#lit)"/>
-  <rect x="262.2" y="340.0" width="27.5" height="354.0" rx="13.8" fill="url(#lit)"/>
-  <rect x="301.6" y="297.1" width="27.5" height="439.8" rx="13.8" fill="url(#lit)"/>
-  <rect x="340.9" y="267.5" width="27.5" height="499.1" rx="13.8" fill="url(#lit)"/>
-  <rect x="380.2" y="246.6" width="27.5" height="102.1" rx="13.8" fill="url(#lit)"/>
-  <rect x="380.2" y="360.6" width="27.5" height="148.0" rx="13.8" fill="#343849"/>
-  <rect x="380.2" y="520.4" width="27.5" height="267.0" rx="13.8" fill="url(#lit)"/>
-  <rect x="419.6" y="232.7" width="27.5" height="37.7" rx="13.8" fill="url(#lit)"/>
-  <rect x="419.6" y="282.2" width="27.5" height="304.7" rx="13.8" fill="#343849"/>
-  <rect x="419.6" y="598.7" width="27.5" height="202.6" rx="13.8" fill="url(#lit)"/>
-  <rect x="458.9" y="224.6" width="27.5" height="405.5" rx="13.8" fill="#343849"/>
-  <rect x="458.9" y="642.0" width="27.5" height="167.4" rx="13.8" fill="url(#lit)"/>
-  <rect x="498.2" y="222.0" width="27.5" height="437.0" rx="13.8" fill="#343849"/>
-  <rect x="498.2" y="670.8" width="27.5" height="141.2" rx="13.8" fill="url(#lit)"/>
-  <rect x="537.6" y="224.6" width="27.5" height="453.9" rx="13.8" fill="#343849"/>
-  <rect x="537.6" y="690.4" width="27.5" height="119.0" rx="13.8" fill="url(#lit)"/>
-  <rect x="576.9" y="232.7" width="27.5" height="458.1" rx="13.8" fill="#343849"/>
-  <rect x="576.9" y="702.6" width="27.5" height="98.7" rx="13.8" fill="url(#lit)"/>
-  <rect x="616.2" y="246.6" width="27.5" height="450.2" rx="13.8" fill="#343849"/>
-  <rect x="616.2" y="708.6" width="27.5" height="78.7" rx="13.8" fill="url(#lit)"/>
-  <rect x="655.6" y="267.5" width="27.5" height="429.5" rx="13.8" fill="#343849"/>
-  <rect x="655.6" y="708.8" width="27.5" height="57.7" rx="13.8" fill="url(#lit)"/>
-  <rect x="694.9" y="297.1" width="27.5" height="394.2" rx="13.8" fill="#343849"/>
-  <rect x="694.9" y="703.2" width="27.5" height="33.7" rx="13.8" fill="url(#lit)"/>
-  <rect x="734.2" y="340.0" width="27.5" height="354.0" rx="13.8" fill="#343849"/>
-  <rect x="773.6" y="411.1" width="27.5" height="211.8" rx="13.8" fill="#343849"/>
+  <rect x="225.0" y="394.1" width="37.5" height="245.8" rx="18.8" fill="url(#lit)"/>
+  <rect x="278.7" y="314.5" width="37.5" height="404.9" rx="18.8" fill="url(#lit)"/>
+  <rect x="332.3" y="269.7" width="37.5" height="494.5" rx="18.8" fill="url(#lit)"/>
+  <rect x="386.0" y="242.2" width="37.5" height="75.8" rx="18.8" fill="url(#lit)"/>
+  <rect x="386.0" y="334.1" width="37.5" height="201.0" rx="18.8" fill="#343849"/>
+  <rect x="386.0" y="551.2" width="37.5" height="240.6" rx="18.8" fill="url(#lit)"/>
+  <rect x="439.6" y="226.9" width="37.5" height="387.5" rx="18.8" fill="#343849"/>
+  <rect x="439.6" y="630.5" width="37.5" height="176.6" rx="18.8" fill="url(#lit)"/>
+  <rect x="493.2" y="222.0" width="37.5" height="434.9" rx="18.8" fill="#343849"/>
+  <rect x="493.2" y="673.0" width="37.5" height="139.0" rx="18.8" fill="url(#lit)"/>
+  <rect x="546.9" y="226.9" width="37.5" height="454.7" rx="18.8" fill="#343849"/>
+  <rect x="546.9" y="697.7" width="37.5" height="109.3" rx="18.8" fill="url(#lit)"/>
+  <rect x="600.5" y="242.2" width="37.5" height="451.4" rx="18.8" fill="#343849"/>
+  <rect x="600.5" y="709.7" width="37.5" height="82.1" rx="18.8" fill="url(#lit)"/>
+  <rect x="654.1" y="269.7" width="37.5" height="424.8" rx="18.8" fill="#343849"/>
+  <rect x="654.1" y="710.7" width="37.5" height="53.6" rx="18.8" fill="url(#lit)"/>
+  <rect x="707.8" y="314.5" width="37.5" height="404.9" rx="18.8" fill="#343849"/>
+  <rect x="761.4" y="394.1" width="37.5" height="245.8" rx="18.8" fill="#343849"/>
 </svg>

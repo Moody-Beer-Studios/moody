@@ -71,6 +71,9 @@ pub(crate) struct Hand {
     press: Option<Part>,
     right: Option<Part>,
     drop: Option<Part>,
+    /// The part over the window that the pointer is over this frame, which has the wheel
+    /// whole: what it covers does not scroll under it.
+    wheel: Option<Part>,
     /// The part the button went down in, until it is let go.
     held: Option<Part>,
     /// The gestures answered (`gestures`): of this press its click, drag and double click,
@@ -106,6 +109,8 @@ pub(crate) struct Pointer {
     pub delta: Vec2,
     pub mods: Modifiers,
     pub now: f64,
+    /// The wheel and a pinch are the part's: it is over it, and no part over it took them.
+    wheel: bool,
 }
 
 impl Pointer {
@@ -259,6 +264,11 @@ impl App {
             hand.right = Some(part);
         }
         let mine = hand.held == Some(part);
+        let wheel = over.is_some() && hand.wheel.is_none_or(|w| w == part);
+        // A part lying over others (asked for first) keeps the wheel from what it covers.
+        if wheel && part < Part::Bar {
+            hand.wheel = Some(part);
+        }
         Pointer {
             hover,
             over,
@@ -271,12 +281,13 @@ impl App {
             delta: hand.delta,
             mods: hand.mods,
             now: hand.now,
+            wheel,
         }
     }
 
     /// What the wheel and a pinch did this frame, for the part the pointer is over.
     pub(crate) fn turned(&self, pointer: &Pointer) -> Vec<egui::Event> {
-        if pointer.over.is_some() { self.hand.turned.clone() } else { Vec::new() }
+        if pointer.wheel { self.hand.turned.clone() } else { Vec::new() }
     }
 
     /// The files dropped on the window this frame, for the first part that takes them.
