@@ -11,8 +11,10 @@
 //! leaves at once: the player hears the pedal itself, not the mix.
 //!
 //! The thread sleeps until the next message is due, at most a millisecond at a time, at the
-//! user-interactive class: what it adds is the system's wake-up time, expected well under a
-//! millisecond on an idle Mac, then CoreMIDI's and the cable's (a USB MIDI frame is 1 ms).
+//! user-interactive class; while nothing waits, until the audio thread pushes a message
+//! (`Outbox`), rather than looking a thousand times a second. What it adds is the system's
+//! wake-up time, expected well under a millisecond on an idle Mac, then CoreMIDI's and the
+//! cable's (a USB MIDI frame is 1 ms).
 //! Only macOS shares the clock: elsewhere a message leaves when it reaches the thread, up to
 //! a buffer early.
 //!
@@ -20,7 +22,8 @@
 //! (`SentMidi`), on the simulated device's clock, for tests.
 
 use std::collections::HashMap;
-use std::sync::mpsc;
+use std::sync::{Arc, OnceLock, mpsc};
+use std::thread::Thread;
 use std::time::Duration;
 
 /// A message for a port, to leave at `at_ns` on the clock the audio device stamps buffers
@@ -43,6 +46,48 @@ pub struct SentMidi {
 /// Room on the ring from the audio thread: a dense controller lane on every channel of a
 /// port for a buffer is far less.
 pub(crate) const RING: usize = 8192;
+
+/// How long the thread that sends sleeps while nothing waits and nothing wakes it: only to
+/// notice that the engine is gone.
+const IDLE: Duration = Duration::from_secs(1);
+
+/// The audio thread's end of the ring: a message pushed wakes the thread that sends, which
+/// otherwise sleeps while nothing waits.
+pub(crate) struct Outbox {
+    ring: rtrb::Producer<OutMsg>,
+    sender: Arc<OnceLock<Thread>>,
+}
+
+/// The other end: the thread that sends, or the simulated output port.
+pub struct Inbox {
+    ring: rtrb::Consumer<OutMsg>,
+    sender: Arc<OnceLock<Thread>>,
+}
+
+/// A ring from the audio thread to the ports.
+pub(crate) fn ring() -> (Outbox, Inbox) {
+    let (producer, consumer) = rtrb::RingBuffer::new(RING);
+    let sender = Arc::new(OnceLock::new());
+    (Outbox { ring: producer, sender: sender.clone() }, Inbox { ring: consumer, sender })
+}
+
+impl Outbox {
+    /// On the audio thread: no lock, no allocation. Waking the sender is an atomic swap, and
+    /// a futex or a semaphore signalled only while it sleeps. A full ring drops the message.
+    pub(crate) fn push(&mut self, m: OutMsg) {
+        if self.ring.push(m).is_ok()
+            && let Some(sender) = self.sender.get()
+        {
+            sender.unpark();
+        }
+    }
+}
+
+impl Inbox {
+    pub fn pop(&mut self) -> Result<OutMsg, rtrb::PopError> {
+        self.ring.pop()
+    }
+}
 
 /// A port's name as the audio thread knows it: FNV-1a, never 0.
 pub fn port_key(name: &str) -> u64 {
@@ -88,28 +133,32 @@ fn host_ns() -> Option<u64> {
 /// The thread that sends to the real ports, each message at its time.
 pub(crate) struct OutThread {
     ports: mpsc::Sender<Vec<String>>,
+    thread: Thread,
 }
 
 impl OutThread {
-    pub(crate) fn spawn(ring: rtrb::Consumer<OutMsg>) -> Option<Self> {
+    pub(crate) fn spawn(ring: Inbox) -> Option<Self> {
         let (ports, wanted) = mpsc::channel();
-        std::thread::Builder::new().name("moody-midi-out".into()).spawn(move || run(ring, wanted)).ok()?;
-        Some(Self { ports })
+        let spawned = std::thread::Builder::new().name("moody-midi-out".into()).spawn(move || run(ring, wanted)).ok()?;
+        Some(Self { ports, thread: spawned.thread().clone() })
     }
 
     /// Opens these ports by name, and again those already open (one unplugged and plugged
     /// in again is another endpoint); the rest are closed.
     pub(crate) fn open(&self, names: Vec<String>) {
         let _ = self.ports.send(names);
+        self.thread.unpark();
     }
 }
 
-fn run(mut ring: rtrb::Consumer<OutMsg>, wanted: mpsc::Receiver<Vec<String>>) {
+fn run(mut ring: Inbox, wanted: mpsc::Receiver<Vec<String>>) {
     #[cfg(target_os = "macos")]
     // SAFETY: sets this thread's own class.
     unsafe {
         libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
     }
+    // From here a push wakes this thread; what came before is taken below.
+    let _ = ring.sender.set(std::thread::current());
     let mut open: HashMap<u64, midir::MidiOutputConnection> = HashMap::new();
     let mut pending: Vec<OutMsg> = Vec::with_capacity(RING);
     loop {
@@ -135,11 +184,15 @@ fn run(mut ring: rtrb::Consumer<OutMsg>, wanted: mpsc::Receiver<Vec<String>>) {
                 let _ = out.send(&m.bytes[..len_of(m.bytes[0])]);
             }
         }
+        // A push (thru, which leaves at once) or new ports wake it sooner.
         let wait = match (now, pending.first()) {
-            (Some(now), Some(next)) => Duration::from_nanos(next.at_ns.saturating_sub(now)).min(Duration::from_millis(1)),
-            _ => Duration::from_millis(1),
+            (Some(now), Some(next)) => {
+                Duration::from_nanos(next.at_ns.saturating_sub(now)).clamp(Duration::from_micros(50), Duration::from_millis(1))
+            }
+            // Nothing waits; elsewhere nothing ever does, as it all leaves at once.
+            _ => IDLE,
         };
-        std::thread::sleep(wait.max(Duration::from_micros(50)));
+        std::thread::park_timeout(wait);
     }
 }
 
@@ -154,4 +207,24 @@ fn connect(names: &[String]) -> HashMap<u64, midir::MidiOutputConnection> {
         }
     }
     open
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn a_message_pushed_while_the_sender_sleeps_wakes_it_at_once() {
+        let (mut outbox, inbox) = ring();
+        let _thread = OutThread::spawn(inbox).unwrap();
+        // Long enough for it to have found nothing waiting and gone to sleep for `IDLE`.
+        std::thread::sleep(Duration::from_millis(50));
+        let pushed = Instant::now();
+        outbox.push(OutMsg { at_ns: 0, port: 1, bytes: [0x90, 60, 100] });
+        while outbox.ring.slots() < RING {
+            assert!(pushed.elapsed() < IDLE / 4, "the message waited on the ring for the sender's timeout");
+            std::thread::sleep(Duration::from_micros(100));
+        }
+    }
 }

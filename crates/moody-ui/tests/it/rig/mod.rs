@@ -26,7 +26,8 @@ pub fn keys(mac: &str) -> String {
     }
     let key = mac.trim_start_matches(['⌃', '⌥', '⇧', '⌘']);
     let held = &mac[..mac.len() - key.len()];
-    let names = [('⌘', "Ctrl+"), ('⌃', "Ctrl+"), ('⌥', "Alt+"), ('⇧', "Shift+")];
+    // What a Mac has on ⌃ is on Alt+Shift elsewhere (`keymap::CONTROL`).
+    let names = [('⌘', "Ctrl+"), ('⌃', "Alt+Shift+"), ('⌥', "Alt+"), ('⇧', "Shift+")];
     names.iter().filter(|(glyph, _)| held.contains(*glyph)).map(|(_, name)| *name).collect::<String>() + key
 }
 
@@ -47,6 +48,8 @@ pub struct Rig {
     pub window: Option<String>,
     /// The main window's size, 1440 × 900 unless a test makes it narrower.
     pub size: Vec2,
+    /// Another app is the active one: no window of the rig's has the keys (`behind`).
+    pub behind: bool,
 }
 
 /// Points per pixel of the rig's window: a Retina screen, as on the machines Moody is
@@ -89,6 +92,7 @@ impl Rig {
             output: Default::default(),
             window: None,
             size: vec2(1440.0, 900.0),
+            behind: false,
         };
         if Self::starts_with_windows() {
             rig.own_windows();
@@ -209,6 +213,24 @@ impl Rig {
         rig
     }
 
+    /// Another app becomes the active one, and a frame passes: the system tells the window
+    /// it lost the keys.
+    pub fn behind(&mut self) {
+        self.behind = true;
+        self.frame(vec![], NONE);
+    }
+
+    /// Moody becomes the active app again, and a frame passes.
+    pub fn in_front(&mut self) {
+        self.behind = false;
+        self.frame(vec![], NONE);
+    }
+
+    /// How long after the last frame the main window asked to come round again by itself.
+    pub fn redraw_wait(&self) -> std::time::Duration {
+        self.output.viewport_output.get(&egui::ViewportId::ROOT).map_or(std::time::Duration::MAX, |v| v.repaint_delay)
+    }
+
     /// Lets `secs` of window time pass.
     pub fn wait(&mut self, secs: f64) {
         self.app.advance_device(secs);
@@ -246,15 +268,27 @@ impl Rig {
     }
 
     pub fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
+        self.frame_of(events, Some(modifiers));
+    }
+
+    /// A frame with no events at all, as the window has when it comes round by itself: what
+    /// it then asks for (`redraw_wait`) is its own, not egui's answer to an event.
+    pub fn quiet_frame(&mut self) {
+        self.frame_of(vec![], None);
+    }
+
+    fn frame_of(&mut self, events: Vec<Event>, modifiers: Option<Modifiers>) {
         let mut events = events;
         // In a second window they are that window's, and the main one has no keys.
-        self.windows_before(&mut events, modifiers);
-        events.insert(0, Event::ModifiersChanged(modifiers));
+        self.windows_before(&mut events, modifiers.unwrap_or_default());
+        if let Some(modifiers) = modifiers {
+            events.insert(0, Event::ModifiersChanged(modifiers));
+        }
         let mut input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, self.size)),
             time: Some(self.time),
             events,
-            focused: self.window.is_none(),
+            focused: self.window.is_none() && !self.behind,
             ..Default::default()
         };
         input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(PIXELS_PER_POINT);
@@ -350,6 +384,7 @@ impl Rig {
     }
 
     pub fn key(&mut self, key: Key, modifiers: Modifiers) {
+        let modifiers = mac_control(modifiers);
         for pressed in [true, false] {
             self.frame(vec![Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers }], modifiers);
         }
@@ -756,6 +791,15 @@ impl Rig {
 }
 
 pub const CTRL: Modifiers = Modifiers { alt: false, ctrl: true, shift: false, mac_cmd: false, command: false };
+
+/// The keys a test presses as ⌃ with a key, as they are pressed here: ⌃ on a Mac, Alt+Shift
+/// elsewhere, where what a Mac has on ⌃ is (`keymap::CONTROL`). ⌃ with the pointer stays.
+fn mac_control(modifiers: Modifiers) -> Modifiers {
+    match cfg!(target_os = "macos") || !modifiers.ctrl || modifiers.command {
+        true => modifiers,
+        false => Modifiers { ctrl: false, alt: true, shift: true, ..modifiers },
+    }
+}
 
 impl Rig {
     /// The middle of the line of the open context menu that is titled `title`.

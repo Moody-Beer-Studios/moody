@@ -614,6 +614,35 @@ fn not_loaded_here(g: Gain) {
 }
 
 #[test]
+fn a_stopped_transport_wakes_the_helper_only_for_what_waits_and_now_and_then() {
+    let (_dir, bundle) = plugins();
+    let mut gain = hosted(&bundle, "moody.test.gain");
+    let mut fx = gain.take_fx().unwrap();
+    fx.prepare(48000.0, 256);
+    let idles = |gain: &PluginHandle| gain.block_costs().expect("it is in a helper").idles;
+    idles(&gain);
+    // A stopped transport idles every buffer: hundreds a second, and the helper is woken for
+    // one in each 50 ms.
+    let started = Instant::now();
+    for _ in 0..2000 {
+        fx.idle();
+    }
+    let most = 1 + (started.elapsed().as_millis() / 50) as u64;
+    let woken = idles(&gain);
+    assert!((1..=most).contains(&woken), "{woken} of 2000 idle blocks went across, at most {most} were to");
+    // A value set meanwhile goes at once.
+    fx.set_param(PARAM_GAIN, 0.5);
+    fx.idle();
+    assert_eq!(idles(&gain), 1, "what waits is handed on with the next idle block");
+    fx.idle();
+    assert_eq!(idles(&gain), 0);
+    // And what the plug-in asks for itself, now and then.
+    std::thread::sleep(Duration::from_millis(60));
+    fx.idle();
+    assert_eq!(idles(&gain), 1);
+}
+
+#[test]
 fn playing_through_a_helper_allocates_nothing_on_this_side() {
     let (_dir, bundle) = plugins();
     let (mut l, mut r, mut spare) = (vec![0.5; 1000], vec![0.5; 1000], vec![0.0; 1000]);

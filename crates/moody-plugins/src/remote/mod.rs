@@ -327,6 +327,8 @@ pub enum EditorTry {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BlockCosts {
     pub blocks: u64,
+    /// The idle blocks of a stopped transport it was asked for, which have no audio.
+    pub idles: u64,
     /// The mean and the longest of the plug-in's work for a block.
     pub work: Duration,
     pub work_worst: Duration,

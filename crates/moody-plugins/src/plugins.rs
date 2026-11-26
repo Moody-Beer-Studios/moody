@@ -1444,6 +1444,13 @@ impl Plugins {
         self.inner.borrow_mut().front.moody_active = active;
     }
 
+    /// Whether Moody or the helper of one of its plug-ins is the active app, as last told:
+    /// someone is at the window, or at an editor whose meters and playhead are Moody's.
+    pub fn ours_active(&self) -> bool {
+        let inner = self.inner.borrow();
+        inner.front.moody_active || inner.live.values().any(|l| l.handle.helper_active())
+    }
+
     /// Whether the editors of plug-ins in helpers have been sent off the screen, as neither
     /// Moody nor a helper is the active app.
     pub fn editors_away(&self) -> bool {

@@ -452,6 +452,8 @@ pub struct App {
     /// The window time the meters were last fed, and whether any of them is lit.
     pub(crate) meter_at: f64,
     meters_lit: bool,
+    /// Moody or a helper of its plug-ins is the active app (`pace.rs`).
+    pub(crate) in_front: bool,
     /// The waveforms of the recording in progress, a take each in the order of its tracks.
     pub(crate) live: Vec<LiveWave>,
     /// The last position the engine reported and when it changed, to move the playhead
@@ -698,6 +700,7 @@ impl App {
             master_meter: Meter::new(false, 2, 0.0),
             meter_at: 0.0,
             meters_lit: false,
+            in_front: true,
             live: Vec::new(),
             heard: (0.0, Instant::now()),
             hold_until: None,
@@ -1062,7 +1065,7 @@ impl App {
         self.meter_at = now;
         self.meters_lit = self.meters.values().any(|m| m.lit(now)) || self.master_meter.lit(now);
         if self.meters_lit {
-            ctx.request_repaint_after(Duration::from_millis(33));
+            self.repaint_moving_after(ctx, Duration::from_millis(33));
         }
     }
 
@@ -2668,7 +2671,7 @@ impl App {
         if self.engine.input().is_some() {
             // The level falls back slowly enough to read.
             self.input_peak = self.engine.take_input_peak().max(self.input_peak * 0.9);
-            ctx.request_repaint_after(Duration::from_millis(50));
+            self.repaint_moving_after(ctx, Duration::from_millis(50));
         }
         let window_now = ctx.input(|i| i.time);
         self.update_meters(ctx, window_now);
@@ -2690,12 +2693,12 @@ impl App {
             let shown = self.heard.0 + now.duration_since(self.heard.1).as_secs_f64().min(0.05);
             self.session.view_mut().cursor = shown;
             self.follow_route();
-            ctx.request_repaint();
+            self.repaint_moving(ctx);
         } else if self.playing {
-            ctx.request_repaint();
+            self.repaint_moving(ctx);
         } else {
             // Device changes are noticed in `tick`, so keep ticking while idle.
-            ctx.request_repaint_after(Duration::from_millis(250));
+            self.repaint_idle(ctx);
         }
         self.follow_recording(ctx);
         self.arm_the_selected();
