@@ -2587,16 +2587,27 @@ need nothing else running.) Two rules:
   an item (a tempo, a track's fader) is not drawn; its line in the conversation says it.
   `moody mcp PROJECT` serves the same tools over the Model Context Protocol on standard input
   and output (`moody_assistant::mcp`; protocol versions 2024-11-05 to 2025-11-25): `describe`,
-  `analyse` and `propose` naming the conversation they are for, `actions`, and two more,
+  `analyse` and `propose` naming the conversation they are for, `actions`, and three more,
   `conversations` (the open ones, those waiting for Moody first, each with its id, what it is
-  on and its messages) and `reply` (an answer by Moody, via the client's name, with the
-  proposal made there). It reads the song as last saved and the comments as they are,
-  again whenever either file changes, analyses the audio as the window does from the same
-  cache (a pitch only where the window found it), and writes nothing but comment lines. The
-  window reads `comments.jsonl` again within a second of another program adding to it, so
-  the answer shows with its proposal, its ghost, *Audition* and *Apply*, and a failure of the
-  window's own asking in that conversation goes. It neither runs actions nor renders: an
-  assistant's change is a proposal, and `moody render` renders.
+  on, its messages and its proposals' message ids), `reply` (an answer by Moody, via the
+  client's name, with the proposal made there) and `apply` (a proposal, by its message or the
+  newest not applied; only when someone asked for it). While a window has the project open,
+  and its lock, the window listens on 127.0.0.1 and writes the port and a token to
+  `.moody/window.json` (`moody_assistant::relay`); `moody mcp` sends every call there, where
+  it runs on the song as it is, unsaved changes and all, and says it is there every two
+  seconds. `apply` there is what *Apply* does: one undo step, with a line *Applied by Moody
+  via Claude Code*. With no window, `moody mcp` works on the files: the song as last saved
+  and the comments as they are, read again when they change, the audio analysed as the
+  window does from the same cache (a pitch only where the window found it); `apply` takes
+  the project's lock, applies and saves, as no undo is kept. A window that has let go of the
+  project says so and runs nothing, and the call is run on the files; one that stops
+  answering mid-call is said to have, and nothing is run twice. The window reads
+  `comments.jsonl` again within a second of another program adding to it. While a client is
+  connected and the window has no connection of its own, *@Moody* is not a failure: the
+  conversation says *Moody · assistant · through Claude Code*, *It answers when Claude Code
+  reads the comments.*, until the answer comes. MCP is asked, it does not watch: the
+  question waits until the client is told to read the comments. Nothing is rendered through
+  it, and no action is run but a proposal's: an assistant's change is a proposal.
 
 ## 17. Look
 

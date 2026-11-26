@@ -165,6 +165,21 @@ impl Session {
         Ok(())
     }
 
+    /// As `apply_proposal`, by the assistant from outside, through the client `via`.
+    pub fn apply_proposal_via(&mut self, conversation: ConversationId, message: EventId, via: &str) -> Result<(), Error> {
+        let proposal = self.proposal_of(conversation, message)?;
+        self.view_mut().selection.items = proposal.items.iter().copied().collect();
+        self.run(&proposal.action, proposal.args.clone())?;
+        self.mark_applied_via(conversation, message, via);
+        Ok(())
+    }
+
+    /// Says that the assistant applied the proposal of `message`, through the client `via`.
+    pub fn mark_applied_via(&mut self, conversation: ConversationId, message: EventId, via: &str) {
+        let what = What::Applied { message, via: Some(via.to_string()) };
+        self.write_as(ASSISTANT, ASSISTANT_NAME.to_string(), conversation, what);
+    }
+
     /// The song as the proposal of `message` would leave it, worked out on a fork: this
     /// session, its undo and the engine are not touched.
     pub fn proposed(&self, conversation: ConversationId, message: EventId) -> Result<Project, Error> {
@@ -178,7 +193,7 @@ impl Session {
     /// Says that the proposal of `message` was applied, by the one writing: a line. The
     /// window runs the action itself, as it runs every action, and then says so.
     pub fn mark_applied(&mut self, conversation: ConversationId, message: EventId) {
-        self.write(conversation, What::Applied { message });
+        self.write(conversation, What::Applied { message, via: None });
     }
 
     /// The proposal of a message, while it can still be applied.

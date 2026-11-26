@@ -304,6 +304,8 @@ pub struct App {
     /// Our claim on the project's folder, and who else has the project open, if anyone:
     /// then it is read-only and nothing is written to its folder.
     lock: Option<Lock>,
+    /// Assistants outside, through `moody mcp`.
+    pub(crate) outside: crate::outside::Outside,
     other: Option<Held>,
     pub(crate) ideas_dir: PathBuf,
     pub(crate) loader: Loader,
@@ -600,6 +602,7 @@ impl App {
             store: None,
             journal: None,
             lock: None,
+            outside: Default::default(),
             other: None,
             ideas_dir,
             loader: Loader::new(&cache_dir),
@@ -2654,6 +2657,7 @@ impl App {
         self.watch_track_presets(now);
         self.watch_config(now);
         self.watch_comments(ctx, now);
+        self.tick_outside(ctx);
         let drum_maps = self.drum_maps_dir();
         self.editor.maps.watch(&drum_maps, now);
         if self.measuring.as_ref().is_some_and(|m| Instant::now() >= m.until) {
@@ -3301,6 +3305,11 @@ impl App {
     /// The project's folder, once it has been saved for the first time.
     pub fn store(&self) -> Option<&Store> {
         self.store.as_ref()
+    }
+
+    /// Whether this window has the project's lock: it alone changes the project.
+    pub(crate) fn holds_lock(&self) -> bool {
+        self.lock.is_some()
     }
 
     /// Why nothing is saved, while another Moody has the project open.

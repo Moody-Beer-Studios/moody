@@ -21,6 +21,11 @@ impl Song for Held {
         self.written.extend(self.session.take_comment_lines());
         Ok(())
     }
+    fn apply(&mut self, conversation: ConversationId, message: EventId, via: &str) -> Result<String, String> {
+        self.session.apply_proposal_via(conversation, message, via).map_err(|e| e.to_string())?;
+        self.write()?;
+        Ok("Applied.".into())
+    }
 }
 
 fn held() -> (Held, ItemId) {
@@ -77,7 +82,7 @@ fn a_client_is_told_the_version_it_asked_for_and_the_tools_and_a_notification_is
     assert!(answers[0]["result"]["capabilities"]["tools"].is_object());
     let names: Vec<&str> =
         answers[1]["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["describe", "analyse", "actions", "propose", "conversations", "reply"]);
+    assert_eq!(names, ["describe", "analyse", "actions", "propose", "conversations", "reply", "apply"]);
     let propose = &answers[1]["result"]["tools"][3];
     assert_eq!(propose["inputSchema"]["required"], json!(["conversation", "action", "says"]));
     assert_eq!((answers[2]["id"].as_i64(), answers[2]["result"].clone()), (Some(3), json!({})));
@@ -143,8 +148,38 @@ fn conversations_lists_those_waiting_for_moody_first_and_reply_answers_with_the_
     assert!(!text.contains("waiting"), "{text}");
     assert!(
         text.contains("Moody (via Claude Code): A little: try 3 dB less.")
-            && text.contains("proposed: Lower it by 3 dB (not applied yet)")
+            && text.contains(&format!("proposed (message {}): Lower it by 3 dB (not applied yet)", answer.id))
     );
     call(&mut server, &mut song, "reply", json!({ "conversation": short, "text": "Or leave it." }));
     assert_eq!(song.session.comments().conversation(asked).unwrap().messages[2].proposal, None);
+}
+
+#[test]
+fn apply_applies_the_newest_proposal_of_a_conversation_as_moodys_through_the_client() {
+    let (mut song, item) = held();
+    let mut server = Server::default();
+    let init =
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "clientInfo": { "name": "Claude Code" } } });
+    server.handle(&mut song, &init.to_string());
+    let c = song.session.start_conversation(Target::Items { items: vec![item] }, "@Moody lower it please").unwrap();
+    let c = c.to_string();
+    let (text, failed) = call(&mut server, &mut song, "apply", json!({ "conversation": c }));
+    assert!(failed && text.contains("no proposal"), "{text}");
+    call(
+        &mut server,
+        &mut song,
+        "propose",
+        json!({ "conversation": c, "action": "item.set_gain", "args": { "db": -4.0 }, "says": "Lower it" }),
+    );
+    call(&mut server, &mut song, "reply", json!({ "conversation": c, "text": "Lowered by 4 dB." }));
+    let steps = song.session.undo_len();
+    let (text, failed) = call(&mut server, &mut song, "apply", json!({ "conversation": c }));
+    assert!(!failed, "{text}");
+    assert_eq!((song.session.project().item(item).unwrap().item.gain_db, song.session.undo_len()), (-4.0, steps + 1));
+    let answer = song.session.comments().conversations()[0].messages[1].clone();
+    assert_eq!((answer.applied.map(|(by, _)| by), answer.applied_via.as_deref()), (Some(ASSISTANT), Some("Claude Code")));
+    let (text, failed) = call(&mut server, &mut song, "apply", json!({ "conversation": c, "message": answer.id.to_string() }));
+    assert!(failed && text.contains("applied already"), "once: {text}");
+    let (text, _) = call(&mut server, &mut song, "conversations", json!({}));
+    assert!(text.contains(&format!("proposed (message {}): Lower it (applied)", answer.id)), "{text}");
 }

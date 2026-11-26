@@ -147,6 +147,11 @@ impl Store {
         self.dir.join(".moody").join("lock")
     }
 
+    /// Where the window that has the project open says how `moody mcp` reaches it.
+    pub fn door_file(&self) -> PathBuf {
+        self.dir.join(".moody").join("window.json")
+    }
+
     /// The comments (O-1, O-2): beside the document, as they travel with the folder.
     pub fn comments_file(&self) -> PathBuf {
         self.dir.join("comments.jsonl")

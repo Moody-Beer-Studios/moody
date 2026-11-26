@@ -234,12 +234,8 @@ impl App {
             Ok(read) => self.session.merge_comments(&read),
             Err(e) => self.message = format!("comments: {e}"),
         }
-        // Answered from outside (`moody mcp`): a failure of its own here is old news.
-        let comments = self.session.comments();
-        let answered = |id: &ConversationId| {
-            comments.conversation(*id).and_then(|c| c.messages.last()).is_some_and(|m| m.by == moody_model::ASSISTANT)
-        };
-        self.assistant.asks.retain(|id, ask| !(matches!(ask, crate::assistant::Ask::Failed(_)) && answered(id)));
+        // Answered from outside (`moody mcp`): what it said here is old news.
+        self.clear_answered_asks();
     }
 
     /// The conversations that have a pin: the open ones, the resolved ones too while the
@@ -1079,7 +1075,8 @@ impl App {
                         let (line, buttons) = match (m.applied, can) {
                             (Some((by, at)), _) => {
                                 let who = self.session.comments().name(by).unwrap_or("someone");
-                                (format!("Applied by {who} · {}: {}", ago(at.unix_ms(), now), p.says), Vec::new())
+                                let via = m.applied_via.as_deref().map(|v| format!(" via {v}")).unwrap_or_default();
+                                (format!("Applied by {who}{via} · {}: {}", ago(at.unix_ms(), now), p.says), Vec::new())
                             }
                             (None, Ok(_)) => (
                                 format!("Proposes: {}", p.says),
@@ -1124,6 +1121,10 @@ impl App {
                     }
                     Some(Ask::Failed(why)) => {
                         blocks.push(block(String::new(), String::new(), t.dim, words(why.clone(), t.dim), None))
+                    }
+                    Some(Ask::Outside(names)) => {
+                        let text = format!("It answers when {names} reads the comments.");
+                        blocks.push(block(name, format!("assistant · through {names}"), t.text, words(text, t.dim), None));
                     }
                     None => {}
                 }

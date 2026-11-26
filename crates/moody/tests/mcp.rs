@@ -119,7 +119,17 @@ fn an_assistant_outside_reads_the_song_and_answers_in_its_conversation_with_a_pr
     assert_eq!((answer.by, answer.via.as_deref()), (ASSISTANT, Some("Claude Code")));
     assert_eq!(answer.proposal.as_ref().map(|p| (p.action.as_str(), p.items.clone())), Some(("item.set_gain", vec![item])));
     let (_, project) = Store::open(store.dir()).unwrap();
-    assert_eq!(project.item(item).unwrap().item.gain_db, 0.0);
+    assert_eq!(project.item(item).unwrap().item.gain_db, 0.0, "not until it is applied");
+
+    // Applied with no window open: the document is saved with it, and the line says who.
+    let (text, failed) = client.call("apply", json!({ "conversation": c.to_string() }));
+    assert!(!failed && text.starts_with("Applied and saved"), "{text}");
+    let (_, project) = Store::open(store.dir()).unwrap();
+    assert_eq!(project.item(item).unwrap().item.gain_db, -2.0);
+    let read = store.read_comments().unwrap();
+    let answer = &read.conversation(c).unwrap().messages[1];
+    assert_eq!((answer.applied.map(|(by, _)| by), answer.applied_via.as_deref()), (Some(ASSISTANT), Some("Claude Code")));
+    assert!(!store.lock_file().exists(), "the lock is let go");
 
     // Saved again in the window meanwhile: the song as it is now.
     let mut renamed = project.clone();
@@ -128,4 +138,34 @@ fn an_assistant_outside_reads_the_song_and_answers_in_its_conversation_with_a_pr
     store.save(&renamed).unwrap();
     let (text, _) = client.call("describe", json!({}));
     assert!(text.contains("- Kit (audio"), "{text}");
+}
+
+#[test]
+fn with_a_window_open_each_call_goes_to_it_and_it_knows_the_client_is_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _, _) = song(dir.path());
+    // A stand-in for the window: listening where the window would, answering every call itself.
+    let window = moody_assistant::relay::Listener::open(&store.door_file()).unwrap();
+    let mut client = Client::start(&store.dir().join("Clicks.moody"), &dir.path().join("cache"));
+    client.ask("initialize", json!({ "clientInfo": { "name": "Claude Code" } }));
+    let answering = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            assert!(std::time::Instant::now() < deadline, "no call came");
+            if let Some(asked) = window.take().pop() {
+                let said = format!("the window ran {} for {}", asked.name, asked.client);
+                asked.answer(said, false);
+                return window;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    });
+    let (text, failed) = client.call("describe", json!({}));
+    assert_eq!((text.as_str(), failed), ("the window ran describe for Claude Code", false));
+    let window = answering.join().unwrap();
+    assert_eq!(window.clients(), ["Claude Code"], "it says it is there");
+    // Closed, the calls are run on the files again.
+    drop(window);
+    let (text, _) = client.call("describe", json!({}));
+    assert!(text.contains("- Drums (audio"), "{text}");
 }

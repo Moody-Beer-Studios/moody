@@ -13,6 +13,7 @@ pub mod describe;
 mod http;
 mod keys;
 pub mod mcp;
+pub mod relay;
 pub mod tools;
 pub mod wire;
 

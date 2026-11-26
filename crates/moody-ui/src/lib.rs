@@ -44,6 +44,7 @@ mod midifile;
 mod mixer;
 mod monitorfx;
 mod names;
+mod outside;
 mod pace;
 mod palette;
 mod panel;

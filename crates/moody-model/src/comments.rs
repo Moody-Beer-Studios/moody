@@ -97,6 +97,9 @@ pub enum What {
     /// The proposal of the message `message` was applied, by whoever wrote this line.
     Applied {
         message: EventId,
+        /// Applied by the assistant from outside (`moody mcp`): the client it came through.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        via: Option<String>,
     },
     /// A message changed by the one who wrote it.
     Edit {
@@ -129,6 +132,8 @@ pub struct Message {
     pub proposal: Option<Proposal>,
     /// Who applied its proposal, and when (the line's id); the first to do so.
     pub applied: Option<(AuthorId, EventId)>,
+    /// The client the assistant applied it through, when it did.
+    pub applied_via: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -359,6 +364,7 @@ impl Comments {
                         via: None,
                         proposal: None,
                         applied: None,
+                        applied_via: None,
                     };
                     let c = Conversation {
                         id: e.conversation,
@@ -392,6 +398,7 @@ impl Comments {
                         via,
                         proposal,
                         applied: None,
+                        applied_via: None,
                     });
                     c.resolved = None;
                 }
@@ -410,11 +417,12 @@ impl Comments {
                     }
                 }
                 What::Move { on } => c.on = on.clone(),
-                What::Applied { message } => {
+                What::Applied { message, via } => {
                     if let Some(m) =
                         c.messages.iter_mut().find(|m| m.id == *message && m.proposal.is_some() && m.applied.is_none())
                     {
                         m.applied = Some((e.by, e.id));
+                        m.applied_via = via.clone();
                     }
                 }
             }

@@ -457,3 +457,76 @@ fn the_ghost_shows_only_while_its_conversation_is_open_and_not_while_it_is_audit
     assert!(rig.app.session().view().conversation.is_none());
     assert!(!rig.texts().iter().any(|(_, t)| t == "removed"), "closed, it is gone");
 }
+
+/// Runs `calls` on a link to the window from a thread of its own, as `moody mcp` would,
+/// while the window runs frames to answer them.
+fn outside<T: Send + 'static>(
+    rig: &mut Rig,
+    mut link: moody_assistant::relay::Link,
+    calls: impl FnOnce(&mut moody_assistant::relay::Link) -> T + Send + 'static,
+) -> (moody_assistant::relay::Link, T) {
+    let asking = std::thread::spawn(move || {
+        let said = calls(&mut link);
+        (link, said)
+    });
+    until(rig, "the answers", |_| asking.is_finished());
+    asking.join().unwrap()
+}
+
+fn said(link: &mut moody_assistant::relay::Link, name: &str, input: Value) -> (String, bool) {
+    link.call("Claude Code", name, &input).unwrap().expect("the window has the project")
+}
+
+#[test]
+fn an_assistant_outside_answers_through_the_window_and_applies_as_one_undo_step() {
+    let mut rig = Rig::new("assistant-outside");
+    rig.key(Key::S, CMD);
+    rig.frame(vec![], NONE);
+    let door = rig.app.store().expect("saved, it has a folder").door_file();
+    let link = moody_assistant::relay::Link::connect(&door, "Claude Code").expect("the window listens");
+    until(&mut rig, "the client", |rig| rig.app.outside_clients() == ["Claude Code"]);
+
+    // With no connection of its own, the window says who will answer.
+    let id = comment_on_first_item(&mut rig, "@Moody too loud? ");
+    assert_eq!(rig.app.message(), "Asked through Claude Code: it answers when Claude Code reads the comments");
+    assert!(drawn(&rig).iter().any(|t| t == "assistant · through Claude Code"), "{:?}", drawn(&rig));
+
+    // It sees the song as it is in the window, unsaved changes and all.
+    let item = rig.items(0)[0].id;
+    rig.app.session_mut().view_mut().selection.items = [item].into();
+    rig.app.session_mut().run("item.set_gain", json!({ "db": -2.0 })).unwrap();
+    let c = id.to_string();
+    let (link, (analysed, replied)) = outside(&mut rig, link, move |link| {
+        let analysed = said(link, "analyse", json!({ "conversation": c }));
+        said(
+            link,
+            "propose",
+            json!({ "conversation": c, "action": "item.set_gain", "args": { "db": -5.0 }, "says": "Lower it" }),
+        );
+        (analysed, said(link, "reply", json!({ "conversation": c, "text": "A little: lower it." })))
+    });
+    assert!(analysed.0.contains("gain -2.0 dB"), "{}", analysed.0);
+    assert!(!replied.1, "{}", replied.0);
+    let answer = messages(&rig, id)[1].clone();
+    assert_eq!((answer.via.as_deref(), answer.proposal.is_some()), (Some("Claude Code"), true));
+    rig.frame(vec![], NONE);
+    assert!(!drawn(&rig).iter().any(|t| t == "assistant · through Claude Code"), "answered, the line goes: {:?}", drawn(&rig));
+    assert!(drawn(&rig).iter().any(|t| t == "Apply"));
+
+    // Applied from outside: one undo step here, said by Moody through the client.
+    let steps = rig.app.session().undo_len();
+    let c = id.to_string();
+    let (link, applied) = outside(&mut rig, link, move |link| said(link, "apply", json!({ "conversation": c })));
+    assert!(!applied.1, "{}", applied.0);
+    assert_eq!((rig.items(0)[0].gain_db, rig.app.session().undo_len()), (-5.0, steps + 1));
+    assert_eq!(rig.app.message(), "Applied by Moody via Claude Code: Lower it");
+    rig.frame(vec![], NONE);
+    assert!(drawn(&rig).iter().any(|t| t == "Applied by Moody via Claude Code · now: Lower it"), "{:?}", drawn(&rig));
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.items(0)[0].gain_db, -2.0, "one undo takes it back");
+
+    // Gone, it is no longer the one to answer.
+    drop(link);
+    until(&mut rig, "the client gone", |rig| rig.app.outside_clients().is_empty());
+}

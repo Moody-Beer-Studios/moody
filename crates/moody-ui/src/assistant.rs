@@ -88,6 +88,9 @@ pub(crate) enum Ask {
     Working { work: Box<Work>, pending: Pending<Answer>, looking: String },
     /// What went wrong, said in the conversation until it is asked again.
     Failed(String),
+    /// No connection here, but an assistant outside is connected (`moody mcp`): it answers
+    /// when its client reads the comments. Its clients' names.
+    Outside(String),
 }
 
 /// What a request comes back with: the reply, and whether it was asked with tools.
@@ -324,6 +327,13 @@ impl App {
     /// connection not yet agreed to asks first.
     pub(crate) fn ask_assistant(&mut self, conversation: ConversationId) {
         let Some(connection) = self.assistant.connections.used().cloned() else {
+            let outside = self.outside_clients();
+            if !outside.is_empty() {
+                let names = outside.join(" or ");
+                self.message = format!("Asked through {names}: it answers when {names} reads the comments");
+                self.assistant.asks.insert(conversation, Ask::Outside(names));
+                return;
+            }
             let said = "Moody has no connection: Settings › Assistant makes one".to_string();
             self.message = said.clone();
             self.assistant.asks.insert(conversation, Ask::Failed(said));
@@ -399,6 +409,14 @@ impl App {
         self.poll_test();
         self.poll_audition();
         self.poll_ghost();
+    }
+
+    /// What it said in a conversation that has since been answered from outside: old news.
+    pub(crate) fn clear_answered_asks(&mut self) {
+        let comments = self.session.comments();
+        let answered =
+            |id: &ConversationId| comments.conversation(*id).and_then(|c| c.messages.last()).is_some_and(|m| m.by == ASSISTANT);
+        self.assistant.asks.retain(|id, ask| !(matches!(ask, Ask::Failed(_) | Ask::Outside(_)) && answered(id)));
     }
 
     /// The proposal a ghost is drawn of: the newest that can still be applied in the open
@@ -549,7 +567,7 @@ impl App {
         }
     }
 
-    fn stop_audition(&mut self) {
+    pub(crate) fn stop_audition(&mut self) {
         let Some(audition) = self.assistant.audition.take() else { return };
         if self.playing {
             self.run_command("transport.toggle_play", serde_json::Value::Null);

@@ -618,7 +618,7 @@ Night Bus/
 ├─ comments.jsonl        comments, append-only
 ├─ presets/              render presets (presets/render/*.toml), project-local device maps
 ├─ Renders/              rendered files
-└─ .moody/               disposable: journal, autosaves, freeze files, lock
+└─ .moody/               disposable: journal, autosaves, freeze files, lock, window.json
 ```
 
 - **Peaks and analysis never sit next to audio.** They live in the OS cache directory keyed
@@ -702,9 +702,12 @@ struct ActionDef {
   in the palette and can be bound to keys.
 - **MCP** maps tools onto the same API: describe the project, list and run actions, analyse
   transients or loudness, create / inspect / apply a proposal, render. As built (`moody mcp`,
-  `crates/moody/src/mcp.rs` and `moody_assistant::mcp`): the assistant's tools, the song as
-  last saved and its comments, an answer with a proposal written as a comment line; no
-  action is run and nothing rendered through it (DESIGN §16).
+  `crates/moody/src/mcp.rs`, `moody_assistant::mcp` and `relay`): the assistant's tools, an
+  answer with a proposal written as a comment line, and `apply`. The window that has the
+  project open serves the calls on 127.0.0.1 (the port and a token in `.moody/window.json`):
+  the first piece of the local server above, for MCP's calls only. With no window `moody mcp`
+  reads the files, and `apply` takes the lock and saves. No other action is run and nothing
+  rendered through it (DESIGN §16).
 
 ## 12. Configuration
 

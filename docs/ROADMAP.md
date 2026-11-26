@@ -1348,9 +1348,12 @@ Designed on the design page (section *Comments*), built in its steps.
   and a line saying who applied it).
 - Done (2026-11-26): the ghost and `moody mcp` (step 11; DESIGN §16): a proposal is drawn in
   the lanes as it would leave them, worked out on a fork of the session; `moody mcp PROJECT`
-  gives an assistant outside the same tools over MCP, with `conversations` and `reply`, and
-  the window takes in the lines it writes within a second. Not tried with a real client
-  (Claude Code, Claude Desktop): the protocol is tested against the built binary.
+  gives an assistant outside the same tools over MCP, with `conversations`, `reply` and
+  `apply`. While the window has the project open it serves the calls on 127.0.0.1
+  (`.moody/window.json`): the song as it is there, `apply` one undo step, and *@Moody* with no
+  connection of the window's own says it waits for that client; with no window, `moody mcp`
+  works on the files and `apply` saves. Not tried with a real client (Claude Code, Claude
+  Desktop): the protocol is tested against the built binary and the window in the rig.
 
 ### From hands-on use
 

@@ -1,26 +1,33 @@
 //! `moody mcp`: the assistant's tools for an assistant outside (O-5), on standard input and
-//! output; the protocol and the tools are `moody_assistant::mcp`. This opens the project
-//! without a window or an audio device, analyses its audio as the window does (from the same
-//! cache, so what the window worked out is not worked out again), and reads the document and
-//! the comments again whenever they changed on disk: what was saved, and what was commented
-//! in the window a moment ago. It writes nothing but comment lines.
+//! output; the protocol and the tools are `moody_assistant::mcp`. While a window has the
+//! project open, each call goes to it (`relay::Link`) and is run on the song as it is there,
+//! unsaved changes and all; `apply` is then an undo step in it. Without one, this opens the
+//! project itself, with no window or audio device: it analyses the audio as the window does
+//! (from the same cache), reads the document and the comments again whenever they change on
+//! disk, and `apply` takes the project's lock, applies and saves.
 
 use moody_analysis::{AnalysisCache, PitchCache, default_cache_dir};
 use moody_assistant::mcp::{self, Song};
-use moody_core::{Session, Store};
-use moody_model::SourceId;
+use moody_assistant::relay::Link;
+use moody_core::{Lock, Session, Store};
+use moody_model::{ConversationId, EventId, SourceId};
+use serde_json::Value;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::SystemTime;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+/// How often it tells the window it is there, and looks for one that opened the project.
+const HELLO: Duration = Duration::from_secs(2);
 
 pub const USAGE: &str = "\
 usage: moody mcp PROJECT [--cache-dir DIR]
 
 Serves PROJECT (a project folder or its .moody document) to an assistant over the Model
-Context Protocol on standard input and output: the song as last saved, analysed as the window
-analyses it, and its comments. The assistant answers in conversations that name @Moody, with
-a proposal to audition and apply in the window. Nothing here changes the song.
+Context Protocol on standard input and output: the song as it is in Moody's window while one
+has it open (else as last saved), analysed as the window analyses it, and its comments. The
+assistant answers in conversations that name @Moody, with a proposal to audition and apply,
+and applies one when asked: an undo step in the window, or saved when no window has it.
 
 For Claude Code:   claude mcp add moody -- moody mcp /path/to/project
 For a client's JSON configuration:
@@ -48,6 +55,7 @@ pub fn main(args: &[String]) -> i32 {
             return 2;
         }
     };
+    song.keep_in_touch();
     let stdin = std::io::stdin();
     match mcp::serve(&mut song, stdin.lock(), std::io::stdout()) {
         Ok(()) => 0,
@@ -85,6 +93,10 @@ struct Files {
     pitches: PitchCache,
     /// The sources analysed so far, or found unreadable.
     analysed: HashSet<SourceId>,
+    /// The window that has the project open, while one does, and the client's name as the
+    /// last call gave it.
+    window: Arc<Mutex<Option<Link>>>,
+    client: Arc<Mutex<String>>,
 }
 
 impl Files {
@@ -99,9 +111,33 @@ impl Files {
             analyses: AnalysisCache::new(&cache),
             pitches: PitchCache::new(&cache),
             analysed: HashSet::new(),
+            window: Arc::new(Mutex::new(None)),
+            client: Arc::new(Mutex::new("MCP".into())),
         };
         files.read_comments()?;
         Ok(files)
+    }
+
+    /// Says it is there to the window that has the project open, every two seconds, so that
+    /// the window can tell who answers *@Moody*; finds one that opened it since; lets go of one
+    /// that closed it.
+    fn keep_in_touch(&self) {
+        let (window, client, door) = (self.window.clone(), self.client.clone(), self.store.door_file());
+        std::thread::spawn(move || {
+            loop {
+                let name = lock(&client).clone();
+                let mut link = lock(&window);
+                let alive = match link.as_mut() {
+                    Some(l) => l.hello(&name).is_ok(),
+                    None => false,
+                };
+                if !alive {
+                    *link = Link::connect(&door, &name).ok();
+                }
+                drop(link);
+                std::thread::sleep(HELLO);
+            }
+        });
     }
 
     fn read_comments(&mut self) -> Result<(), String> {
@@ -161,6 +197,45 @@ impl Song for Files {
         self.comments = std::fs::metadata(self.store.comments_file()).map(|m| m.len()).ok();
         Ok(())
     }
+
+    /// With no window: the project's lock while it applies and saves, so that no window opens
+    /// it half way.
+    fn apply(&mut self, conversation: ConversationId, message: EventId, via: &str) -> Result<String, String> {
+        let _lock = Lock::acquire(&self.store).map_err(|held| {
+            format!("Moody has the project open (process {} on {}) and does not answer: apply it there", held.pid, held.host)
+        })?;
+        self.session.apply_proposal_via(conversation, message, via).map_err(|e| e.to_string())?;
+        self.store.save(self.session.project()).map_err(|e| e.to_string())?;
+        self.document = modified(&self.store.document());
+        self.write()?;
+        Ok("Applied and saved: no window has the project open, so it is in the document, not an undo step.".into())
+    }
+
+    /// To the window, while one has the project open. A call it took and did not answer is
+    /// not run here as well: it may have been applied there.
+    fn forward(&mut self, client: &str, name: &str, input: &Value) -> Option<(String, bool)> {
+        *lock(&self.client) = client.to_string();
+        let mut link = lock(&self.window);
+        if link.is_none() {
+            *link = Link::connect(&self.store.door_file(), client).ok();
+        }
+        match link.as_mut()?.call(client, name, input) {
+            Ok(Some(said)) => Some(said),
+            // Closed in the window: run here, on the files.
+            Ok(None) => {
+                *link = None;
+                None
+            }
+            Err(e) => {
+                *link = None;
+                Some((format!("Moody's window stopped answering ({e}): ask again"), true))
+            }
+        }
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {
