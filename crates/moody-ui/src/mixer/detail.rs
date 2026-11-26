@@ -4,6 +4,23 @@
 use super::*;
 use crate::gestures::mixer as places;
 use crate::gestures::{Kind, Place};
+use moody_dsp::fx::tuner;
+
+/// A pitch heard less clearly than this is not shown; a note is held this long after the
+/// last heard, full for the first part of it and dimmed for the rest, seconds.
+const TUNER_CLEAR: f32 = 0.8;
+const TUNER_FRESH: f64 = 0.25;
+const TUNER_HOLD: f64 = 1.25;
+
+/// What an open tuner or gate last showed.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Watch {
+    /// The tuner's pitch, smoothed, and when it was last heard.
+    hz: f64,
+    heard_at: f64,
+    /// How much the gate's history had been written.
+    written: u64,
+}
 
 impl App {
     /// How wide the panel of `fx` is: a built-in with a picture of frequencies wants room.
@@ -129,6 +146,7 @@ impl App {
         // Of the fx in the column and of those in windows.
         let open: Vec<FxId> = self.mixer.open_fx.into_iter().chain(self.fx_windows()).collect();
         self.mixer.spectra.retain(|id, _| open.contains(id));
+        self.mixer.watched.retain(|id, _| open.contains(id));
         for fx in open {
             self.read_fx(ctx, fx, now);
         }
@@ -147,9 +165,39 @@ impl App {
         if let Some(average) = average {
             self.mixer.spectra.entry(fx).or_default().update(&readout, average, now);
         }
+        // A tuner and a gate show what comes in while the transport stands too (an input
+        // monitored): they are drawn again while what they measure moves.
+        let watch = self.mixer.watched.entry(fx).or_default();
+        let moving = match builtin_name(&slot) {
+            Some("tuner") => {
+                let hz = readout.get(tuner::HZ) as f64;
+                if hz > 0.0 && readout.get(tuner::CLARITY) >= TUNER_CLEAR {
+                    // Smoothed while it stays on a note, at once when it moves to another.
+                    let near = watch.hz > 0.0 && (1200.0 * (hz / watch.hz).log2()).abs() < 50.0;
+                    watch.hz = if near { watch.hz * (hz / watch.hz).powf(0.35) } else { hz };
+                    watch.heard_at = now;
+                }
+                now - watch.heard_at < TUNER_HOLD + 0.1
+            }
+            Some("gate") => {
+                let written = readout.written();
+                std::mem::replace(&mut watch.written, written) != written
+            }
+            _ => false,
+        };
+        if moving {
+            self.repaint_moving_after(ctx, std::time::Duration::from_millis(33));
+        }
         if self.engine.playing() {
             self.repaint_moving_after(ctx, std::time::Duration::from_millis(33));
         }
+    }
+
+    /// What the open tuner `fx` shows: the note it heard, held dimmed for a while after.
+    pub(crate) fn tuner_heard(&self, fx: FxId, now: f64) -> Option<fxview::Heard> {
+        let watch = self.mixer.watched.get(&fx).filter(|w| w.hz > 0.0)?;
+        let since = now - watch.heard_at;
+        (since < TUNER_HOLD).then_some(fxview::Heard { hz: watch.hz, fresh: since < TUNER_FRESH })
     }
 
     /// Where the handle of band `band` (from 0) of the open EQ is drawn.
@@ -578,6 +626,13 @@ impl App {
             "reverb" => fxview::draw_reverb(painter, t, view, &value),
             "analyser" => fxview::draw_analyser(painter, t, view, self.spectrum_of(fx), rate(analyser::RATE), &value),
             "loudness" => fxview::draw_loudness(painter, t, view, readout.as_deref()),
+            "gate" => fxview::draw_gate(painter, t, view, &value, readout.as_deref()),
+            "delay" => fxview::draw_delay(painter, t, view, &value, readout.as_deref()),
+            "saturator" => fxview::draw_saturator(painter, t, view, &value, readout.as_deref()),
+            "tuner" => {
+                let now = painter.ctx().input(|i| i.time);
+                fxview::draw_tuner(painter, t, view, value(tuner::REFERENCE), self.tuner_heard(fx, now));
+            }
             _ => {}
         }
     }
