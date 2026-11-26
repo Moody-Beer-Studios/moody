@@ -7,7 +7,9 @@
 //! it. Nothing here touches a device or the window: the requests are blocking and run on a
 //! thread of their own (`Pending`).
 
+pub mod ask;
 mod connection;
+pub mod describe;
 mod http;
 mod keys;
 pub mod wire;

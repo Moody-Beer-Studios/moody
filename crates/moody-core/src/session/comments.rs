@@ -8,7 +8,10 @@
 
 use super::{Session, Step};
 use crate::Error;
-use moody_model::{AuthorId, Comments, ConversationId, Event, EventId, ItemId, LaneId, Op, PPQ, Project, Target, TempoMap, What};
+use moody_model::{
+    ASSISTANT, ASSISTANT_NAME, AuthorId, Comments, ConversationId, Event, EventId, ItemId, LaneId, Op, PPQ, Project, Target,
+    TempoMap, What,
+};
 use std::collections::{BTreeSet, HashMap};
 
 /// Two times closer than this are the same.
@@ -98,8 +101,13 @@ impl Session {
     }
 
     fn write(&mut self, conversation: ConversationId, what: What) -> EventId {
+        let (by, name) = (self.author.id, self.author.name.clone());
+        self.write_as(by, name, conversation, what)
+    }
+
+    fn write_as(&mut self, by: AuthorId, name: String, conversation: ConversationId, what: What) -> EventId {
         let id = EventId::new();
-        let event = Event { id, conversation, by: self.author.id, name: self.author.name.clone(), what };
+        let event = Event { id, conversation, by, name, what };
         self.comments.add(event.clone());
         self.comment_lines.push(event);
         id
@@ -128,7 +136,16 @@ impl Session {
     pub fn reply(&mut self, conversation: ConversationId, text: &str) -> Result<EventId, Error> {
         let text = self.marked(text)?;
         self.open_conversation(conversation)?;
-        Ok(self.write(conversation, What::Reply { text }))
+        Ok(self.write(conversation, What::Reply { text, via: None }))
+    }
+
+    /// The assistant's answer in a conversation, by its author, through the connection
+    /// `via`. Written here, on the computer that asked: the others read it as any line.
+    pub fn answer(&mut self, conversation: ConversationId, text: &str, via: &str) -> Result<EventId, Error> {
+        let text = self.marked(text)?;
+        self.open_conversation(conversation)?;
+        let what = What::Reply { text, via: Some(via.to_string()) };
+        Ok(self.write_as(ASSISTANT, ASSISTANT_NAME.into(), conversation, what))
     }
 
     /// Changes a message of one's own.
@@ -218,12 +235,14 @@ impl Session {
 
     /// Who can be named in a message: everyone who has written in the project, under the
     /// name they last wrote under, and the one writing now.
+    /// The assistant is among them whether or not it has written yet.
     pub fn people(&self) -> Vec<(AuthorId, String)> {
         let mut people = self.comments.people();
-        people.retain(|(id, _)| *id != self.author.id);
+        people.retain(|(id, _)| *id != self.author.id && *id != ASSISTANT);
         if !self.author.name.trim().is_empty() {
             people.push((self.author.id, self.author.name.clone()));
         }
+        people.push((ASSISTANT, ASSISTANT_NAME.into()));
         people
     }
 }

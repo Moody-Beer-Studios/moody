@@ -44,6 +44,12 @@ impl Target {
     }
 }
 
+/// The assistant (*@Moody*): one author on every computer, so that a message naming it
+/// names it wherever the file is read.
+pub const ASSISTANT: AuthorId = AuthorId::fixed(0x0193_e000_0000_7000_8000_006d_6f6f_6479);
+/// What it is called, whichever model answers for it.
+pub const ASSISTANT_NAME: &str = "Moody";
+
 /// One line of the file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Event {
@@ -68,6 +74,9 @@ pub enum What {
     /// A message under it. A reply to a resolved conversation opens it again.
     Reply {
         text: String,
+        /// The assistant's: the connection that answered.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        via: Option<String>,
     },
     /// A message changed by the one who wrote it.
     Edit {
@@ -95,6 +104,8 @@ pub struct Message {
     pub by: AuthorId,
     pub text: String,
     pub edited: bool,
+    /// The assistant's answer: the connection it came through.
+    pub via: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -277,8 +288,12 @@ impl Comments {
     }
 
     /// The name an author last wrote under.
+    /// The name `author` last wrote under. The assistant is always called so, written or not.
     pub fn name(&self, author: AuthorId) -> Option<&str> {
-        self.names.get(&author).map(String::as_str)
+        match author {
+            ASSISTANT => Some(ASSISTANT_NAME),
+            _ => self.names.get(&author).map(String::as_str),
+        }
     }
 
     /// Everyone who has written, with the name they last wrote under, by name.
@@ -312,7 +327,7 @@ impl Comments {
             }
             if let What::Start { on, text } = &e.what {
                 conversations.entry(e.conversation).or_insert_with(|| {
-                    let first = Message { id: e.id, by: e.by, text: text.clone(), edited: false };
+                    let first = Message { id: e.id, by: e.by, text: text.clone(), edited: false, via: None };
                     let c = Conversation {
                         id: e.conversation,
                         on: on.clone(),
@@ -335,8 +350,8 @@ impl Comments {
             match &e.what {
                 // A second start under the same id is a fault of whoever wrote it.
                 What::Start { .. } => {}
-                What::Reply { text } => {
-                    c.messages.push(Message { id: e.id, by: e.by, text: text.clone(), edited: false });
+                What::Reply { text, via } => {
+                    c.messages.push(Message { id: e.id, by: e.by, text: text.clone(), edited: false, via: via.clone() });
                     c.resolved = None;
                 }
                 What::Edit { message, text } => {

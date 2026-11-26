@@ -2393,7 +2393,7 @@ conflict. (A note, in Moody, is a MIDI note.)
   is drawn in the accent; the session marks `@Name` so whatever sends the words (the field,
   the actions) agrees (`moody_model::mark_names`). A conversation where somebody else named
   you since it was last open, in a new message or a changed one, is *new*, and its row says
-  *new · names you*. Not yet: the assistant.
+  *new · names you*. The assistant is named the same way (§16).
 
 ## 15. Arrangements
 
@@ -2537,6 +2537,26 @@ need nothing else running.) Two rules:
   its last four), *Test* (*12 models · answered in 0.4 s*, or why not) and *Remove*, which
   takes its key from the keychain too. The `assistant.` commands do each, in the Song menu
   and the palette.
+
+  **As built: asking it (step 9).** *Moody* is first in the `@` list, saying *the
+  assistant: it answers here*, or *no connection: Settings › Assistant*. Its author id is
+  written into Moody (`moody_model::ASSISTANT`), the same on every computer, and is always
+  called *Moody*. A message naming it, sent from the field, asks the connection in use: with
+  the conversation (names as they read) and what it is on described with its analysis
+  (`moody_assistant::describe`: the items with their track, place in bars and beats,
+  length, gain, fades and warps; per audio item its loudness bar by bar, its hits and how
+  far each is from the nearest sixteenth, and the sung notes with their cents where the
+  pitch was found; a MIDI item's notes; on a bar, a stretch or a section, every item
+  playing there; on the song, its tempo, signature, key, sections and tracks), under a
+  system prompt that says what it is (`ask::SYSTEM`). While it works its line in the
+  conversation says what it is looking at, with *Stop*. A hosted connection not agreed to
+  asks first, in the same place: *This sends the conversation and a description of …, as
+  text and no audio, to api.anthropic.com.*, *Send* (agreed for good, kept in
+  `assistant.toml`) or *Not now* (nothing sent). The answer is a reply by Moody with the
+  connection's name in the line (`via`), drawn *assistant · via Claude · now*, written on the
+  computer that asked; a failure (nothing answers, a key refused, an empty answer, a
+  declined one) is said in the conversation and the status line and writes nothing. A
+  reply that does not name it asks nothing.
 
 ## 17. Look
 

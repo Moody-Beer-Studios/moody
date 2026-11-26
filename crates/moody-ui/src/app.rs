@@ -3428,7 +3428,7 @@ impl App {
         self.share_settings();
         self.share_author();
         self.poll_assistant();
-        if self.assistant.testing() {
+        if self.assistant.waiting() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         self.sync(ctx);

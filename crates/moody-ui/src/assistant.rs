@@ -5,7 +5,8 @@
 
 use crate::app::App;
 use crate::palette::Choice;
-use moody_assistant::{Client, Connection, Connections, Failure, Format, Http, KNOWN, Keychain, Pending, shown};
+use moody_assistant::{Chat, Client, Connection, Connections, Failure, Format, Http, KNOWN, Keychain, Pending, Reply, shown};
+use moody_model::{ASSISTANT, ConversationId};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -28,6 +29,30 @@ pub(crate) struct Assistant {
     /// What the last test of each said.
     pub tested: HashMap<String, String>,
     testing: Option<Testing>,
+    /// What the assistant is doing in each conversation it was named in: on this computer
+    /// only, none of it a line of the file.
+    pub asks: HashMap<ConversationId, Ask>,
+}
+
+/// The assistant in a conversation, until it has answered.
+pub(crate) enum Ask {
+    /// A hosted connection not yet agreed to: *Send* or *Not now*.
+    Question { connection: String },
+    /// Asked, and waiting for the answer.
+    Working { connection: Connection, chat: Chat, pending: Pending<Answer>, looking: String },
+    /// What went wrong, said in the conversation until it is asked again.
+    Failed(String),
+}
+
+/// What a request comes back with: the reply, and whether it was asked with tools.
+type Answer = Result<(Reply, bool), Failure>;
+
+/// The buttons the assistant's line in a conversation has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AskButton {
+    Send,
+    NotNow,
+    Stop,
 }
 
 /// A test under way: of which connection, since when, and what it will come back with.
@@ -48,6 +73,7 @@ impl Assistant {
             models: HashMap::new(),
             tested: HashMap::new(),
             testing: None,
+            asks: HashMap::new(),
         }
     }
 
@@ -60,8 +86,9 @@ impl Assistant {
         self.connections.used().is_some_and(|c| c.id == id)
     }
 
-    pub fn testing(&self) -> bool {
-        self.testing.is_some()
+    /// Whether something is on its way back: the window comes round for it.
+    pub fn waiting(&self) -> bool {
+        self.testing.is_some() || self.asks.values().any(|ask| matches!(ask, Ask::Working { .. }))
     }
 
     /// The key as Settings shows it.
@@ -219,8 +246,114 @@ impl App {
         self.assistant.testing = Some((id.into(), Instant::now(), pending));
     }
 
-    /// Each frame: what a test came back with.
+    /// A message naming the assistant was sent in `conversation`: it is asked, or a hosted
+    /// connection not yet agreed to asks first.
+    pub(crate) fn ask_assistant(&mut self, conversation: ConversationId) {
+        let Some(connection) = self.assistant.connections.used().cloned() else {
+            let said = "Moody has no connection: Settings › Assistant makes one".to_string();
+            self.message = said.clone();
+            self.assistant.asks.insert(conversation, Ask::Failed(said));
+            return;
+        };
+        match connection.is_local() || connection.agreed {
+            true => self.start_asking(conversation, connection),
+            false => _ = self.assistant.asks.insert(conversation, Ask::Question { connection: connection.id }),
+        }
+    }
+
+    /// The answer to a hosted connection's question: *Send* agrees to it for good and asks.
+    pub(crate) fn answer_ask(&mut self, conversation: ConversationId, button: AskButton) {
+        match (button, self.assistant.asks.remove(&conversation)) {
+            (AskButton::Send, Some(Ask::Question { connection })) => {
+                change(&mut self.assistant, &connection, |c| c.agreed = true);
+                if let Err(why) = self.assistant.write() {
+                    self.message = why;
+                }
+                if let Some(c) = self.assistant.connections.get(&connection).cloned() {
+                    self.start_asking(conversation, c);
+                }
+            }
+            (AskButton::Stop, Some(Ask::Working { .. })) => self.message = "Moody stopped: nothing was written".into(),
+            (_, Some(_)) => {}
+            (_, None) => {}
+        }
+    }
+
+    /// What the asking sends: the conversation and what it is on, described as text.
+    fn start_asking(&mut self, conversation: ConversationId, connection: Connection) {
+        let Some(c) = self.session.comments().conversation(conversation).cloned() else { return };
+        let comments = self.session.comments();
+        let said: Vec<moody_assistant::ask::Said> = c
+            .messages
+            .iter()
+            .map(|m| moody_assistant::ask::Said {
+                who: comments.name(m.by).unwrap_or("Someone").to_string(),
+                text: comments.plain(&m.text),
+                assistant: m.by == ASSISTANT,
+            })
+            .collect();
+        let described = moody_assistant::describe::on(&self.session, &c.on);
+        let chat = moody_assistant::ask::chat(connection.format, &described, &said);
+        let looking = format!("is looking at {}…", self.target_words(&c.on).0);
+        let (client, sent, with) = (self.assistant.client.clone(), chat.clone(), connection.clone());
+        let pending = Pending::spawn(move || client.send(&with, &sent));
+        self.assistant.asks.insert(conversation, Ask::Working { connection, chat, pending, looking });
+    }
+
+    /// Each frame: what came back, from a test or an asking.
     pub(crate) fn poll_assistant(&mut self) {
+        let done: Vec<(ConversationId, Answer)> = self
+            .assistant
+            .asks
+            .iter()
+            .filter_map(|(id, ask)| match ask {
+                Ask::Working { pending, .. } => pending.poll().map(|outcome| (*id, outcome)),
+                _ => None,
+            })
+            .collect();
+        for (conversation, outcome) in done {
+            let Some(Ask::Working { connection, chat, .. }) = self.assistant.asks.remove(&conversation) else { continue };
+            self.answered(conversation, &connection, &chat, outcome);
+        }
+        self.poll_test();
+    }
+
+    fn answered(&mut self, conversation: ConversationId, connection: &Connection, chat: &Chat, outcome: Answer) {
+        let failed = |why: String| format!("Moody could not answer through {}: {why}", connection.name);
+        let reply = match outcome {
+            Ok((reply, tools)) => {
+                // A service that refused tools is asked without them from now on.
+                if !tools && !chat.tools.is_empty() && !connection.no_tools {
+                    change(&mut self.assistant, &connection.id, |c| c.no_tools = true);
+                    let _ = self.assistant.write();
+                }
+                reply
+            }
+            Err(failure) => {
+                let said = failed(failure.to_string());
+                self.message = said.clone();
+                self.assistant.asks.insert(conversation, Ask::Failed(said));
+                return;
+            }
+        };
+        let text = match (reply.declined, reply.text.trim()) {
+            (true, _) => Err("the service declined to answer".to_string()),
+            (false, "") => Err("it answered with nothing".to_string()),
+            (false, text) if reply.cut => Ok(format!("{text} …")),
+            (false, text) => Ok(text.to_string()),
+        };
+        let written = text.and_then(|text| self.session.answer(conversation, &text, &connection.name).map_err(|e| e.to_string()));
+        match written {
+            Ok(_) => self.message = format!("Moody answered on {}", self.on_words(conversation).0),
+            Err(why) => {
+                let said = failed(why);
+                self.message = said.clone();
+                self.assistant.asks.insert(conversation, Ask::Failed(said));
+            }
+        }
+    }
+
+    fn poll_test(&mut self) {
         let Some((id, started, pending)) = &self.assistant.testing else { return };
         let Some(outcome) = pending.poll() else { return };
         let (id, secs) = (id.clone(), started.elapsed().as_secs_f64());

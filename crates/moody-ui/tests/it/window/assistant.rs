@@ -119,3 +119,138 @@ fn a_test_that_fails_says_why_in_the_settings_window() {
     assert_eq!(rig.app.settings_note(), "Anthropic: The key was refused: invalid x-api-key");
     assert!(line(&rig, "assistant.test").contains(&"The key was refused: invalid x-api-key".to_string()));
 }
+
+/// A connection to a local server, with a model chosen, made from the palette.
+fn connect(rig: &mut Rig, at: &str) {
+    rig.palette("New assistant connection", &[at]);
+    rig.palette("Choose the assistant connection's model", &["m"]);
+}
+
+/// An OpenAI-compatible service that answers `text` to every chat.
+fn answering(text: &'static str) -> impl Fn(&Request) -> Result<Value, Failure> + Send + Sync + 'static {
+    move |request| match request.method {
+        Method::Post if request.url.ends_with("/v1/messages") => {
+            Ok(json!({ "stop_reason": "end_turn", "content": [{ "type": "text", "text": text }] }))
+        }
+        Method::Post => {
+            Ok(json!({ "choices": [{ "finish_reason": "stop", "message": { "role": "assistant", "content": text } }] }))
+        }
+        Method::Get => Ok(json!({ "data": [{ "id": "m" }] })),
+    }
+}
+
+/// Opens a conversation on the first item with `text` sent.
+fn comment_on_first_item(rig: &mut Rig, text: &str) -> moody_model::ConversationId {
+    rig.click(rig.at(1.0, 0, 0.6), NONE);
+    rig.key(Key::C, ALT);
+    rig.text(text);
+    rig.key(Key::Enter, NONE);
+    rig.app.session().view().conversation.expect("it is open")
+}
+
+fn messages(rig: &Rig, id: moody_model::ConversationId) -> Vec<moody_model::Message> {
+    rig.app.session().comments().conversation(id).unwrap().messages.clone()
+}
+
+/// Clicks the drawn word `word` in the open conversation.
+fn click_word(rig: &mut Rig, word: &str) {
+    let rect = rig.app.conversation_layout().unwrap().rect;
+    let found = rig.texts().into_iter().find(|(r, t)| t == word && rect.contains_rect(*r));
+    let (at, _) = found.unwrap_or_else(|| panic!("{word} is not drawn in the conversation"));
+    rig.click(at.center(), NONE);
+}
+
+#[test]
+fn naming_moody_asks_it_about_what_the_conversation_is_on_and_its_answer_is_a_line_by_it() {
+    let mut rig = Rig::new("assistant-ask");
+    // The service holds its answer until the test lets it go, to see Moody at work.
+    let gate = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (held, answer) = (gate.clone(), answering("The second phrase is 3 dB down."));
+    let (service, _) = serve(&mut rig, move |request| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while request.method == Method::Post && !held.load(std::sync::atomic::Ordering::SeqCst) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        answer(request)
+    });
+    connect(&mut rig, "Ollama");
+    let id = comment_on_first_item(&mut rig, "@Moody why does this dip?");
+    let drawn = rig.texts_in(rig.app.conversation_layout().unwrap().messages);
+    assert!(drawn.iter().any(|t| t == "is looking at assistant-ask-one…") && drawn.iter().any(|t| t == "Stop"), "{drawn:?}");
+    gate.store(true, std::sync::atomic::Ordering::SeqCst);
+    until(&mut rig, "the answer", |rig| messages(rig, id).len() == 2);
+    let answer = &messages(&rig, id)[1];
+    assert_eq!(
+        (answer.by, answer.via.as_deref(), answer.text.as_str()),
+        (moody_model::ASSISTANT, Some("Ollama"), "The second phrase is 3 dB down.")
+    );
+    assert_eq!(rig.app.message(), "Moody answered on assistant-ask-one");
+
+    // It was sent the conversation and what it is on, as text.
+    let asked = service.requests().into_iter().filter(|r| r.method == Method::Post).collect::<Vec<_>>();
+    assert_eq!((asked.len(), asked[0].url.as_str()), (1, "http://localhost:11434/v1/chat/completions"));
+    let body = asked[0].body.clone().unwrap();
+    assert!(body["messages"][0]["content"].as_str().unwrap().starts_with("You are Moody"));
+    let told = body["messages"][1]["content"].as_str().unwrap();
+    assert!(told.contains("The conversation is on these items") && told.contains(": @Moody why does this dip?"), "{told}");
+    assert!(told.contains("Loudness by bar"), "the analysis goes with it: {told}");
+    let drawn = rig.texts_in(rig.app.conversation_layout().unwrap().messages);
+    assert!(drawn.iter().any(|t| t == "assistant · via Ollama · now"), "{drawn:?}");
+
+    // A reply that does not name it asks nothing.
+    rig.text("Thanks");
+    rig.key(Key::Enter, NONE);
+    rig.frame(vec![], NONE);
+    assert_eq!(service.requests().iter().filter(|r| r.method == Method::Post).count(), 1);
+    assert_eq!(messages(&rig, id).len(), 3);
+}
+
+#[test]
+fn a_hosted_connection_asks_before_it_is_first_sent_anything() {
+    let test = "assistant-hosted";
+    let mut rig = Rig::new(test);
+    let (service, _) = serve(&mut rig, answering("Fine."));
+    connect(&mut rig, "Anthropic");
+    let id = comment_on_first_item(&mut rig, "@Moody is this in tune?");
+    let drawn = rig.texts_in(rig.app.conversation_layout().unwrap().messages);
+    assert!(
+        drawn.iter().any(|t| t.starts_with("This sends the conversation") && t.ends_with("to api.anthropic.com.")),
+        "{drawn:?}"
+    );
+    click_word(&mut rig, "Not now");
+    rig.frame(vec![], NONE);
+    assert!(service.requests().iter().all(|r| r.method == Method::Get), "nothing was sent");
+    assert_eq!(messages(&rig, id).len(), 1);
+    assert!(!file(test).contains("agreed"));
+
+    // Named again, Send agrees for good and asks.
+    rig.text("@Moody once more ");
+    rig.key(Key::Enter, NONE);
+    click_word(&mut rig, "Send");
+    until(&mut rig, "the answer", |rig| messages(rig, id).len() == 3);
+    assert!(file(test).contains("agreed = true"));
+    let asked = service.requests().into_iter().filter(|r| r.method == Method::Post).collect::<Vec<_>>();
+    assert_eq!(asked[0].url, "https://api.anthropic.com/v1/messages");
+    rig.text("@Moody and now? ");
+    rig.key(Key::Enter, NONE);
+    until(&mut rig, "the second answer", |rig| messages(rig, id).len() == 5);
+}
+
+#[test]
+fn a_failure_is_said_in_the_conversation_and_writes_no_line() {
+    let mut rig = Rig::new("assistant-fails");
+    connect(&mut rig, "Ollama");
+    let id = comment_on_first_item(&mut rig, "@Moody hello");
+    let said = "Moody could not answer through Ollama: Nothing answers at localhost:11434: no service in the tests";
+    until(&mut rig, "the failure", |rig| rig.texts_in(rig.app.conversation_layout().unwrap().messages).iter().any(|t| t == said));
+    assert_eq!(messages(&rig, id).len(), 1);
+    assert_eq!(rig.app.message(), said);
+}
+
+#[test]
+fn naming_moody_with_no_connection_says_where_to_make_one() {
+    let mut rig = Rig::new("assistant-none");
+    let id = comment_on_first_item(&mut rig, "@Moody hello");
+    assert_eq!(rig.app.message(), "Moody has no connection: Settings › Assistant makes one");
+    assert_eq!(messages(&rig, id).len(), 1);
+}

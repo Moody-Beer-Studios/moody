@@ -18,6 +18,11 @@ macro_rules! id {
             pub fn new() -> Self {
                 Self(Uuid::now_v7())
             }
+
+            /// One that is the same everywhere: an id written into Moody itself.
+            pub const fn fixed(id: u128) -> Self {
+                Self(Uuid::from_u128(id))
+            }
         }
 
         impl fmt::Display for $name {

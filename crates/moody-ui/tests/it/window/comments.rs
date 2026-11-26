@@ -497,17 +497,20 @@ fn at_lists_who_has_written_and_enter_takes_the_chosen_name_kept_as_their_id() {
     rig.text("Agreed @");
     let layout = open(&rig).unwrap();
     let names = layout.names.expect("@ lists who can be named");
-    assert_eq!(layout.name_rows.iter().map(|r| r.0).collect::<Vec<_>>(), [joris, mila.id], "by name, the one writing left out");
+    let rows: Vec<_> = layout.name_rows.iter().map(|r| r.0).collect();
+    assert_eq!(rows, [moody_model::ASSISTANT, joris, mila.id], "the assistant first, then by name, the one writing left out");
     let said = rig.texts_in(names);
     assert!(said.iter().any(|t| t == "@Joris") && said.iter().any(|t| t == "sees it as new"), "{said:?}");
+    assert!(said.iter().any(|t| t == "@Moody") && said.iter().any(|t| t == "no connection: Settings › Assistant"), "{said:?}");
     // Typing narrows it; Escape puts it away and leaves the conversation open, typing brings it back.
     rig.text("j");
     assert_eq!(open(&rig).unwrap().name_rows.len(), 1);
     rig.key(Key::Escape, NONE);
     assert!(open(&rig).is_some_and(|l| l.names.is_none() && l.conversation == Some(id)));
     rig.key(Key::Backspace, NONE);
-    assert_eq!(open(&rig).unwrap().name_rows.len(), 2);
+    assert_eq!(open(&rig).unwrap().name_rows.len(), 3);
     // The arrows choose and Enter takes: the name goes in, and Enter then sends.
+    rig.key(Key::ArrowDown, NONE);
     rig.key(Key::ArrowDown, NONE);
     rig.key(Key::Enter, NONE);
     assert_eq!(field_text(&rig), ["Agreed @Mila "]);
@@ -540,7 +543,7 @@ fn a_click_on_a_name_in_the_at_list_puts_it_in_the_field() {
     rig.app.session_mut().view_mut().conversation = Some(id);
     rig.frame(vec![], NONE);
     rig.text("@");
-    let row = open(&rig).unwrap().name_rows[0].1;
+    let row = open(&rig).unwrap().name_rows[1].1;
     rig.click(row.center(), NONE);
     assert_eq!(field_text(&rig), ["@Joris "]);
     assert!(open(&rig).is_some_and(|l| l.names.is_none()), "it stays open, the list put away");

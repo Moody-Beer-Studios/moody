@@ -1338,8 +1338,11 @@ Designed on the design page (section *Comments*), built in its steps.
 - Done (2026-11-26): the assistant's connections (step 8; DESIGN §16): Moody talks to models
   itself, local and hosted, in two formats, over `ureq`, the keys in the system's keychain
   (`keyring`); Settings › Assistant makes, tests and removes them.
-- Next: asking the assistant in a conversation (step 9), its tools and proposals (step 10),
-  then the ghost and `moody mcp` (step 11).
+- Done (2026-11-26): asking it (step 9; DESIGN §16): *@Moody* in a message asks the
+  connection in use about what the conversation is on, sent as text with its analysis; a
+  hosted connection asks first; the answer is a line by Moody, a failure is said and writes
+  nothing.
+- Next: its tools and proposals (step 10), then the ghost and `moody mcp` (step 11).
 
 ### From hands-on use
 

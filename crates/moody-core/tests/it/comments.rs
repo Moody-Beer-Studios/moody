@@ -378,3 +378,26 @@ fn a_name_after_an_at_is_kept_as_the_authors_id_and_reads_as_their_latest_name()
     a.s.reply(c, "Done").unwrap();
     assert_eq!(a.s.comments().plain(&text), "Not me. @Anna, you?");
 }
+
+#[test]
+fn the_assistants_answer_is_a_line_by_it_that_says_which_connection_answered() {
+    let mut a = song();
+    let c = a.s.start_conversation(Target::Song, "@Moody is the chorus loud enough?").unwrap();
+    assert_eq!(named(&a.s.comments().conversation(c).unwrap().messages[0].text), [ASSISTANT], "@Moody is kept as its id");
+    assert_eq!(
+        a.s.comments().plain(&a.s.comments().conversation(c).unwrap().messages[0].text),
+        "@Moody is the chorus loud enough?"
+    );
+    a.s.answer(c, "About 2 dB under the verse, @Ann.", "Claude").unwrap();
+    let answer = a.s.comments().conversation(c).unwrap().messages[1].clone();
+    assert_eq!((answer.by, answer.via.as_deref()), (ASSISTANT, Some("Claude")));
+    assert_eq!(named(&answer.text), [a.s.author().id], "its words name people as anyone's do");
+    // Read on another computer, it is the same answer by the same author.
+    let line = a.s.comments().events().find(|e| e.by == ASSISTANT).map(Comments::line).unwrap();
+    assert!(line.contains("\"via\":\"Claude\"") && line.contains("\"name\":\"Moody\""), "{line}");
+    let b = Comments::read(&lines(&a.s.comments().events().cloned().collect::<Vec<_>>()));
+    assert_eq!(b.conversation(c).unwrap().messages[1].via.as_deref(), Some("Claude"));
+    // A reply of a person's has none.
+    a.s.reply(c, "Thanks").unwrap();
+    assert_eq!(a.s.comments().conversation(c).unwrap().messages[2].via, None);
+}

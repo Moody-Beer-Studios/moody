@@ -19,6 +19,7 @@
 //! alone.
 
 use crate::app::App;
+use crate::assistant::{Ask, AskButton};
 use crate::field::TextField;
 use crate::gestures::{Kind, headers, lanes, overlays as places, ruler};
 use crate::kit::{self, State, comment};
@@ -74,6 +75,8 @@ pub(crate) struct Comments {
     name_chosen: usize,
     /// The field's words when Escape put the `@` list away: it stays away until they change.
     names_away: Option<String>,
+    /// Where the assistant's buttons were drawn last, in the open conversation.
+    ask_buttons: Vec<(AskButton, Rect)>,
 }
 
 impl Comments {
@@ -420,7 +423,8 @@ impl App {
         let me = self.session.author().id;
         let typed = typed.to_lowercase();
         let mut people = self.session.people();
-        people.sort_by_key(|(_, n)| n.to_lowercase());
+        // The assistant first: it is the one most often named.
+        people.sort_by_key(|(id, n)| (*id != moody_model::ASSISTANT, n.to_lowercase()));
         people.into_iter().filter(|(id, n)| *id != me && n.to_lowercase().starts_with(&typed)).take(NAMES_MOST).collect()
     }
 
@@ -442,6 +446,7 @@ impl App {
                 moody_model::Said::Words(w) => job.append(w, 0.0, format(ink)),
                 moody_model::Said::Name(id) => {
                     let name = match self.session.comments().name(id) {
+                        _ if id == moody_model::ASSISTANT => moody_model::ASSISTANT_NAME.to_string(),
                         Some(n) => n.to_string(),
                         None if id == self.session.author().id => self.session.author().name.clone(),
                         None => "someone".to_string(),
@@ -558,7 +563,12 @@ impl App {
             return;
         };
         let id = layout.conversation;
-        if layout.names.is_some_and(|r| r.contains(p)) {
+        let ask = self.comments.ask_buttons.iter().find(|(_, r)| r.contains(p)).map(|(b, _)| *b);
+        if let (Some(button), Some(id)) = (ask, id) {
+            self.press_on(places::CONVERSATION_ASK);
+            self.does(Kind::Click);
+            self.answer_ask(id, button);
+        } else if layout.names.is_some_and(|r| r.contains(p)) {
             self.press_on(places::CONVERSATION_NAME);
             let names = self.name_choices();
             let name = layout.name_rows.iter().find(|(_, r)| r.contains(p)).and_then(|(id, _)| names.iter().find(|n| n.0 == *id));
@@ -668,10 +678,11 @@ impl App {
             (draft, opened, _) => self.send_new(draft, opened, &text),
         };
         let me = self.session.author().id;
-        let named: Vec<String> = moody_model::named(&moody_model::mark_names(&text, &self.session.people()))
-            .into_iter()
-            .filter(|id| *id != me)
-            .filter_map(|id| self.session.comments().name(id).map(str::to_string))
+        let ids = moody_model::named(&moody_model::mark_names(&text, &self.session.people()));
+        let named: Vec<String> = ids
+            .iter()
+            .filter(|id| **id != me && **id != moody_model::ASSISTANT)
+            .filter_map(|id| self.session.comments().name(*id).map(str::to_string))
             .collect();
         match sent {
             Ok(said) => {
@@ -680,6 +691,13 @@ impl App {
                     [] => said,
                     names => format!("{said}, naming {}", and_list(names)),
                 };
+                // Naming the assistant asks it: about this conversation, here.
+                if let Some(Some(id)) = self.opened() {
+                    self.assistant.asks.remove(&id);
+                    if ids.contains(&moody_model::ASSISTANT) {
+                        self.ask_assistant(id);
+                    }
+                }
             }
             Err(e) => self.message = e.to_string(),
         }
@@ -774,7 +792,7 @@ impl App {
     }
 
     /// What a conversation is on and where, in words: the title line's two lines.
-    fn on_words(&self, id: ConversationId) -> (String, String) {
+    pub(crate) fn on_words(&self, id: ConversationId) -> (String, String) {
         match self.session.comments().conversation(id) {
             Some(c) => self.target_words(&c.on),
             None => ("A comment".into(), String::new()),
@@ -981,7 +999,16 @@ impl App {
         // The messages, the newest at the foot; the oldest go out of sight at the top.
         let clip = painter.with_clip_rect(layout.messages);
         let width = layout.messages.width();
-        type Block = (String, String, egui::Color32, std::sync::Arc<egui::Galley>, Option<EventId>);
+        struct Block {
+            who: String,
+            when: String,
+            colour: egui::Color32,
+            galley: std::sync::Arc<egui::Galley>,
+            id: Option<EventId>,
+            /// The assistant's buttons under the words: each, and whether it is the lit one.
+            buttons: Vec<(AskButton, &'static str, bool)>,
+        }
+        let block = |who: String, when: String, colour, galley, id| Block { who, when, colour, galley, id, buttons: Vec::new() };
         let mut blocks: Vec<Block> = Vec::new();
         let me = self.session.author().id;
         let now = now_ms();
@@ -989,7 +1016,7 @@ impl App {
             None => {
                 let hint = "Nothing is kept until the first message is sent.".to_string();
                 let galley = painter.layout(hint, FontId::proportional(NAME_FONT), t.dim, width);
-                blocks.push((String::new(), String::new(), t.dim, galley, None));
+                blocks.push(block(String::new(), String::new(), t.dim, galley, None));
             }
             Some(c) => {
                 for m in &c.messages {
@@ -998,30 +1025,64 @@ impl App {
                     if self.comments.editing == Some(m.id) {
                         when += " · being changed";
                     }
+                    if m.by == moody_model::ASSISTANT {
+                        when = match &m.via {
+                            Some(via) => format!("assistant · via {via} · {when}"),
+                            None => format!("assistant · {when}"),
+                        };
+                    }
                     let colour = if m.by == me { t.accent } else { t.text };
                     let mut job = egui::text::LayoutJob::default();
                     self.said(&mut job, &m.text, TEXT_FONT, t.text, false);
                     job.wrap.max_width = width;
                     let galley = painter.layout_job(job);
-                    blocks.push((who, when, colour, galley, Some(m.id)));
+                    blocks.push(block(who, when, colour, galley, Some(m.id)));
                 }
                 if let Some((by, at)) = c.resolved {
                     let who = self.session.comments().name(by).unwrap_or("someone");
                     let line = format!("Resolved by {who} · {}", ago(at.unix_ms(), now));
                     let galley = painter.layout(line, FontId::proportional(NAME_FONT), t.dim, width);
-                    blocks.push((String::new(), String::new(), t.dim, galley, None));
+                    blocks.push(block(String::new(), String::new(), t.dim, galley, None));
+                }
+                // What the assistant is doing here, on this computer: asking first, at
+                // work, or what went wrong.
+                let name = moody_model::ASSISTANT_NAME.to_string();
+                let words = |text: String, colour| painter.layout(text, FontId::proportional(TEXT_FONT), colour, width);
+                match self.assistant.asks.get(&c.id) {
+                    Some(Ask::Question { connection }) => {
+                        let host = self.assistant.connections.get(connection).map_or_else(String::new, |c| c.host());
+                        let text = format!(
+                            "This sends the conversation and a description of {}, as text and no audio, to {host}.",
+                            self.target_words(&c.on).0
+                        );
+                        let mut b = block(name, "assistant · asks first".into(), t.text, words(text, t.dim), None);
+                        b.buttons = vec![(AskButton::Send, "Send", true), (AskButton::NotNow, "Not now", false)];
+                        blocks.push(b);
+                    }
+                    Some(Ask::Working { looking, .. }) => {
+                        let mut b = block(name, "assistant".into(), t.text, words(looking.clone(), t.dim), None);
+                        b.buttons = vec![(AskButton::Stop, "Stop", false)];
+                        blocks.push(b);
+                    }
+                    Some(Ask::Failed(why)) => {
+                        blocks.push(block(String::new(), String::new(), t.dim, words(why.clone(), t.dim), None))
+                    }
+                    None => {}
                 }
             }
         }
         let name_h = NAME_FONT + 4.0;
+        let buttons_h = BUTTON_H + 6.0;
         let block_h = |b: &Block| {
-            if b.0.is_empty() { b.3.size().y } else { name_h + b.3.size().y }
+            let words = if b.who.is_empty() { b.galley.size().y } else { name_h + b.galley.size().y };
+            words + if b.buttons.is_empty() { 0.0 } else { buttons_h }
         };
         let total = blocks.iter().map(block_h).sum::<f32>() + GAP * blocks.len().saturating_sub(1) as f32;
         let mut y = layout.messages.top() - (total - layout.messages.height()).max(0.0);
         let mut rects = Vec::new();
+        let mut buttons = Vec::new();
         for block in &blocks {
-            let (who, when, colour, galley, id) = block;
+            let Block { who, when, colour, galley, id, .. } = block;
             let mut at = y;
             if let Some(id) = id {
                 let rect = Rect::from_min_size(pos2(left, y), vec2(width, block_h(block)));
@@ -1039,9 +1100,21 @@ impl App {
                 at += name_h;
             }
             clip.galley(pos2(left, at), galley.clone(), t.text);
+            let mut x = left;
+            for (button, word, lit) in &block.buttons {
+                let font = FontId::proportional(kit::button::TEXT_BUTTON_FONT);
+                let w = (painter.layout_no_wrap(word.to_string(), font, t.text).size().x + 20.0).max(RESOLVE_W);
+                let rect = Rect::from_min_size(pos2(x, at + galley.size().y + 6.0), vec2(w, BUTTON_H));
+                kit::button::text(&clip, t, rect, word, State::hovered(rect, hover), *lit);
+                if layout.messages.intersects(rect) {
+                    buttons.push((*button, rect.intersect(layout.messages)));
+                }
+                x = rect.right() + 6.0;
+            }
             y += block_h(block) + GAP;
         }
         self.comments.message_rects = rects;
+        self.comments.ask_buttons = buttons;
         if self.comments.measured.is_none_or(|m| (m - total).abs() > 0.5) {
             self.comments.measured = Some(total);
             ctx.request_repaint();
@@ -1068,15 +1141,20 @@ impl App {
             let choices = self.name_choices();
             let hovered = layout.name_rows.iter().position(|(_, r)| hover.is_some_and(|p| r.contains(p)));
             let chosen = hovered.unwrap_or(self.comments.name_chosen.min(choices.len().saturating_sub(1)));
-            for (n, ((_, row), (_, name))) in layout.name_rows.iter().zip(&choices).enumerate() {
+            for (n, ((id, row), (_, name))) in layout.name_rows.iter().zip(&choices).enumerate() {
                 if n == chosen {
                     kit::menu::lit(&painter, t, *row);
                 }
                 let y = row.center().y;
+                let hint = match *id == moody_model::ASSISTANT {
+                    true if self.assistant.connections.used().is_some() => "the assistant: it answers here",
+                    true => "no connection: Settings › Assistant",
+                    false => "sees it as new",
+                };
                 let hint = painter.text(
                     pos2(row.right() - kit::menu::TEXT_PAD, y),
                     Align2::RIGHT_CENTER,
-                    "sees it as new",
+                    hint,
                     FontId::proportional(kit::menu::KEY_FONT),
                     t.dim,
                 );
