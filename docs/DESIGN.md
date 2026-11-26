@@ -1377,7 +1377,7 @@ All editing is non-destructive: items are windows onto immutable source files.
   goes to 16 points a sample; `⌥⌘` wheel zooms the waveform's height, 1–64×, never the
   gain; the wheel alone scrolls time). The gain line is drawn large, 10 points a dB with 0
   dB a little above the middle and the foot as silence, so a point follows the pointer.
-  Select drags a point or a segment, 0.1 dB a point (`⇧` at the press: 0.01), a label by
+  Select drags a point or a segment, 0.1 dB a point (`⇧` held: 0.01, read while dragging), a label by
   the pointer; on the waveform a click places the playhead and a drag selects a stretch,
   which `⌥↑`/`⌥↓` raise or lower by 1 dB (`⇧`: 0.1) and `⌫` puts back to 0 dB, with 10 ms
   ramps (the keys of the velocity and of deleting a note, after a press in the Editor).
@@ -1425,7 +1425,7 @@ All editing is non-destructive: items are windows onto immutable source files.
   length stay, and what is not voiced is played as it is. The actions are
   `pitch.set_notes` (`formant` among its values), `pitch.shift_formants` (in the Pitch view
   a diamond under a selected note's bar: a drag up or down moves the selected notes'
-  formants 0.05 semitones a point, `⇧` at the press 0.01, a double click puts them back; a
+  formants 0.05 semitones a point, 0.01 while `⇧` is held, a double click puts them back; a
   moved note's diamond stays, faint, when it is not selected), `pitch.shift_notes`,
   `pitch.as_sung` and `pitch.correct` (a note within 30 cents of a semitone goes to it,
   in the key or not; one between two goes to the one in the key in force there), each one
