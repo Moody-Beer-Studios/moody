@@ -610,3 +610,72 @@ fn lines_another_program_adds_to_the_file_are_taken_in_while_the_window_is_open(
     rig.wait(1.0);
     assert_eq!(rig.app.session().comments().conversation(id).unwrap().messages.len(), 2);
 }
+
+#[test]
+fn words_longer_than_the_field_scroll_so_the_caret_stays_in_sight() {
+    let mut rig = Rig::new("comment-long");
+    rig.click(rig.at(1.0, 0, 0.6), NONE);
+    rig.key(Key::C, ALT);
+    let long = "The breath before the second chorus is too loud, and the click at the end of the fill wants a fade";
+    rig.text(long);
+    let field = open(&rig).unwrap().field;
+    let drawn = |rig: &Rig| rig.texts().into_iter().find(|(_, t)| t == long).map(|(r, _)| r).expect("the words are drawn");
+    // The words start 8 points into the field, and are cut a little short of either end.
+    let (start_x, cut_x) = (field.left() + 8.0, field.right() - 6.0);
+    // At the end: the words run out of sight on the left, and their end, where the caret
+    // is, lies inside the field.
+    let end = drawn(&rig);
+    assert!(end.left() < start_x - 1.0 && end.right() < cut_x - 1.0, "{end:?} in {field:?}");
+    rig.look_at("end", field.expand(4.0));
+    // Home brings the start back, the end out of sight on the right.
+    rig.key(Key::Home, NONE);
+    let start = drawn(&rig);
+    assert!(start.left() > start_x - 1.0 && start.right() > cut_x - 1.0, "{start:?} in {field:?}");
+    // The view moves only once the caret leaves it: a step right keeps the start where it is.
+    rig.key(Key::ArrowRight, NONE);
+    assert_eq!(drawn(&rig), start);
+    rig.look_at("home", field.expand(4.0));
+}
+
+#[test]
+fn the_wheel_scrolls_a_long_conversation_back_to_its_first_message() {
+    let mut rig = Rig::new("comment-scroll");
+    comment_on_first_item(&mut rig, "The first: where it started");
+    for n in 2..=12 {
+        rig.text(&format!("Message {n}, one of many in a long conversation"));
+        rig.key(Key::Enter, NONE);
+    }
+    let layout = open(&rig).unwrap();
+    let shown = |rig: &Rig| rig.texts_in(open(rig).unwrap().messages);
+    assert!(shown(&rig).iter().any(|t| t.starts_with("Message 12")), "the newest is at the foot");
+    assert!(!shown(&rig).iter().any(|t| t.starts_with("The first")), "the first is out of sight above");
+    let wheel = |rig: &mut Rig, by: f32| {
+        rig.move_to(layout.messages.center(), NONE);
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, by),
+            modifiers: NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        };
+        rig.frame(vec![wheel], NONE);
+        rig.frame(vec![], NONE);
+    };
+    let view = |rig: &Rig| (rig.app.layout().scroll_t, rig.app.layout().scroll_y);
+    let before = view(&rig);
+    // Up, far past the top: it stops at the first message.
+    wheel(&mut rig, 5000.0);
+    assert_eq!(view(&rig), before, "the lanes under the conversation stay where they are");
+    assert!(shown(&rig).iter().any(|t| t == "The first: where it started"), "{:?}", shown(&rig));
+    assert!(!shown(&rig).iter().any(|t| t.starts_with("Message 12")));
+    rig.look_at("first", open(&rig).unwrap().rect.expand(4.0));
+    // Down, far past the foot: no further than the newest.
+    wheel(&mut rig, -5000.0);
+    assert!(shown(&rig).iter().any(|t| t.starts_with("Message 12")));
+    // Back up a little, then sending one goes back to the foot.
+    wheel(&mut rig, 120.0);
+    assert!(!shown(&rig).iter().any(|t| t.starts_with("Message 12")));
+    rig.text("The last");
+    rig.key(Key::Enter, NONE);
+    assert!(shown(&rig).iter().any(|t| t == "The last"), "{:?}", shown(&rig));
+}
