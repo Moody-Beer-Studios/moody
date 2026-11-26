@@ -110,6 +110,50 @@ fn the_built_ins_draw_their_pictures_while_the_simulated_device_plays() {
 }
 
 #[test]
+fn the_gate_the_delay_the_saturator_and_the_tuner_draw_what_they_do() {
+    let paths = vec![wav("look-more-builtins-one.wav"), wav("look-more-builtins-two.wav")];
+    let mut rig = Rig::simulated("look-more-builtins", paths);
+    for (row, kind) in [(0, "gate"), (0, "delay"), (0, "saturator"), (1, "tuner")] {
+        rig.on_track(row, "fx.add", serde_json::json!({ "kind": kind }));
+    }
+    let set = |rig: &mut Rig, row: usize, n: usize, values: &str| {
+        let args = serde_json::json!({ "fx": rig.tracks()[row].props.fx[n].id.to_string(), "values": values });
+        rig.app.session_mut().run("fx.set_params", args).unwrap();
+    };
+    // The sound falls from full scale to silence over 4 s: the gate opens, then shuts.
+    set(&mut rig, 0, 0, "threshold=-6 hysteresis=3 release=30");
+    set(&mut rig, 0, 1, "mode=1");
+    set(&mut rig, 0, 2, "drive=12");
+    rig.open_mixer();
+    rig.key(Key::Space, Modifiers::NONE);
+    rig.wait(0.5);
+    rig.wait(0.5);
+    for (row, n, name, wants) in [
+        (0, 0, "gate", &["Open", "Hysteresis", "now"][..]),
+        (0, 1, "delay", &["1/8 D · 375 ms", "Ping-pong", "L ↑ R ↓"][..]),
+        (0, 2, "saturator", &["Tape", "+12.0 dB", "Auto gain"][..]),
+        (1, 0, "tuner", &["G", "4", "A = 440", "Reference"][..]),
+    ] {
+        rig.click(rig.strip(row).fx[n].1.center(), Modifiers::NONE);
+        rig.wait(0.1);
+        let params = rig.mixer().params.unwrap();
+        rig.look_at(name, params.rect);
+        let texts = rig.texts_in(params.rect);
+        for want in wants {
+            assert!(texts.iter().any(|t| t.contains(want)), "{name}: {want} in {texts:?}");
+        }
+    }
+    // Two seconds on, the sound is under the gate's threshold: it has shut.
+    rig.wait(1.0);
+    rig.wait(1.0);
+    rig.click(rig.strip(0).fx[0].1.center(), Modifiers::NONE);
+    rig.wait(0.1);
+    let params = rig.mixer().params.unwrap();
+    rig.look_at("gate-shut", params.rect);
+    assert!(rig.texts_in(params.rect).contains(&"Closed".to_string()));
+}
+
+#[test]
 fn item_names_are_drawn_over_the_waveform_and_long_track_names_end_before_the_buttons() {
     let name = "look-names-a-rather-long-name-for-a-track";
     let mut rig = Rig::open("look-names", vec![wav(&format!("{name}.wav"))]);

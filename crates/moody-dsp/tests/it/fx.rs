@@ -2,7 +2,8 @@
 //! checked against the analytic responses and the standards they follow.
 
 use moody_dsp::complex::Complex;
-use moody_dsp::fx::{Fx, analyser, builtin, compressor, eq, limiter, loudness};
+use moody_dsp::fx::{Fx, analyser, builtin, compressor, delay, eq, gate, limiter, loudness, saturator, tuner};
+use moody_dsp::midi::Transport;
 use moody_dsp::spectrum::Spectrum;
 use std::f64::consts::{PI, TAU};
 
@@ -571,7 +572,10 @@ fn the_loudness_meter_passes_its_input_and_reads_minus_23_lufs() {
 #[test]
 fn the_chooser_offers_the_built_ins_in_order() {
     let names: Vec<&str> = moody_dsp::fx::BUILTINS.iter().map(|b| b.name).collect();
-    assert_eq!(names, ["eq", "compressor", "limiter", "reverb", "utility", "analyser", "loudness"]);
+    assert_eq!(
+        names,
+        ["eq", "compressor", "limiter", "gate", "saturator", "reverb", "delay", "utility", "tuner", "analyser", "loudness"]
+    );
     for b in moody_dsp::fx::BUILTINS {
         for p in b.params {
             assert!(p.min <= p.default && p.default <= p.max, "{}.{}", b.name, p.name);
@@ -579,4 +583,272 @@ fn the_chooser_offers_the_built_ins_in_order() {
             assert!((p.value_at(p.position(p.default)) - p.default).abs() < 1e-9, "{}.{}", b.name, p.name);
         }
     }
+}
+
+// ---- Gate --------------------------------------------------------------------------
+
+#[test]
+fn the_gate_silences_what_is_under_its_threshold_and_passes_what_is_over() {
+    let rate = 48_000.0;
+    let mut fx = make("gate", rate, &[("threshold", -40.0), ("release", 20.0)]);
+    // Quiet hiss, then a loud tone, then the hiss again.
+    let hiss = noise(rate as usize, 0.003);
+    let tone = sine(220.0, 0.3, 1.0, rate);
+    let mut l: Vec<f32> = hiss.iter().chain(&tone).chain(&hiss).copied().collect();
+    let mut r = l.clone();
+    let input = l.clone();
+    run(fx.as_mut(), &mut l, &mut r);
+    let n = rate as usize;
+    assert!(rms(&l[n / 2..n]) < 1e-6, "the hiss before is silenced: {}", rms(&l[n / 2..n]));
+    let passed = rms(&l[n + n / 10..2 * n]) / rms(&input[n + n / 10..2 * n]);
+    assert!((passed - 1.0).abs() < 1e-4, "the tone passes whole: {passed}");
+    assert!(rms(&l[2 * n + n / 2..]) < 1e-6, "the hiss after is silenced again");
+    assert_eq!(l, r);
+}
+
+#[test]
+fn the_gate_closes_only_to_its_range_and_holds_before_it_closes() {
+    let rate = 48_000.0;
+    let mut fx = make("gate", rate, &[("threshold", -30.0), ("range", -20.0), ("hold", 100.0), ("release", 5.0)]);
+    let readout = fx.readout().unwrap();
+    let mut l = sine(220.0, 0.5, 0.5, rate);
+    l.extend(sine(220.0, 0.01, 1.0, rate));
+    let mut r = l.clone();
+    let input = l.clone();
+    run(fx.as_mut(), &mut l, &mut r);
+    let n = (0.5 * rate) as usize;
+    // Within the hold the quiet part still passes whole; well after it, 20 dB down.
+    let held = rms(&l[n + 480..n + 2400]) / rms(&input[n + 480..n + 2400]);
+    assert!((held - 1.0).abs() < 1e-3, "held open: {held}");
+    let closed = db(rms(&l[l.len() - 4800..]) / rms(&input[input.len() - 4800..]));
+    assert!((closed + 20.0).abs() < 0.1, "closed to its range: {closed:.2} dB");
+    assert_eq!(readout.get(gate::OPEN), 0.0);
+    assert!((readout.get(gate::GAIN) + 20.0).abs() < 0.1);
+    // Its history: a pair of key level and gain every 25 ms, the latest closed.
+    let mut history = [0.0; 2 * gate::HISTORY];
+    readout.latest(&mut history);
+    let last = &history[history.len() - 2..];
+    assert!(last[0] < -30.0 && (last[1] + 20.0).abs() < 0.2, "{last:?}");
+    assert!(history.chunks(2).any(|pair| pair[1] > -0.01), "it was open earlier");
+}
+
+#[test]
+fn the_gates_key_filter_keeps_it_shut_on_what_it_cuts() {
+    let rate = 48_000.0;
+    // A loud low thump, under a key high-pass at 1 kHz, does not open it.
+    let mut fx = make("gate", rate, &[("threshold", -30.0), ("key_hp", 1000.0)]);
+    let mut l = sine(60.0, 0.5, 0.5, rate);
+    let mut r = l.clone();
+    run(fx.as_mut(), &mut l, &mut r);
+    assert!(rms(&l[12_000..]) < 1e-5);
+}
+
+// ---- Delay -------------------------------------------------------------------------
+
+/// Where `x`'s peaks over `above` are, in frames, and how high.
+fn peaks(x: &[f32], above: f32) -> Vec<(usize, f32)> {
+    (1..x.len() - 1)
+        .filter(|&i| x[i].abs() > above && x[i].abs() >= x[i - 1].abs() && x[i].abs() > x[i + 1].abs())
+        .map(|i| (i, x[i]))
+        .collect()
+}
+
+#[test]
+fn a_delay_repeats_at_its_time_and_falls_by_its_feedback() {
+    let rate = 48_000.0;
+    let mut fx =
+        make("delay", rate, &[("note", 0.0), ("time", 100.0), ("feedback", 50.0), ("mix", 100.0), ("high_cut", 20_000.0)]);
+    let mut l = vec![0.0f32; (0.5 * rate) as usize];
+    l[0] = 1.0;
+    let mut r = l.clone();
+    run(fx.as_mut(), &mut l, &mut r);
+    let found = peaks(&l, 0.05);
+    let at: Vec<usize> = found.iter().map(|p| p.0).collect();
+    assert_eq!(at, [4800, 9600, 14_400, 19_200], "{found:?}");
+    for (k, (_, level)) in found.iter().enumerate() {
+        assert!((level - 0.5f32.powi(k as i32)).abs() < 1e-3, "repeat {k}: {level}");
+    }
+    assert_eq!(l, r, "stereo repeats each side alike");
+}
+
+#[test]
+fn a_synced_delay_follows_the_tempo() {
+    assert_eq!(delay::time_ms(9.0, 0.0, 120.0), 500.0);
+    assert_eq!(delay::time_ms(7.0, 0.0, 120.0), 375.0);
+    assert!((delay::time_ms(5.0, 0.0, 120.0) - 1000.0 / 6.0).abs() < 1e-9);
+    assert_eq!(delay::time_ms(0.0, 123.0, 120.0), 123.0);
+    let rate = 48_000.0;
+    let mut fx = make("delay", rate, &[("note", 9.0), ("feedback", 0.0), ("mix", 100.0), ("high_cut", 20_000.0)]);
+    let readout = fx.readout().unwrap();
+    assert_eq!(readout.get(delay::TIME_MS), 500.0);
+    fx.transport(&Transport { bpm: 150.0, ..Transport::default() });
+    assert_eq!(readout.get(delay::TIME_MS), 400.0);
+    fx.reset();
+    let mut l = vec![0.0f32; rate as usize];
+    l[0] = 1.0;
+    let mut r = l.clone();
+    run(fx.as_mut(), &mut l, &mut r);
+    assert_eq!(peaks(&l, 0.5).iter().map(|p| p.0).collect::<Vec<_>>(), [19_200]);
+}
+
+#[test]
+fn ping_pong_takes_turns_from_left_to_right() {
+    let rate = 48_000.0;
+    let mut fx = make(
+        "delay",
+        rate,
+        &[("note", 0.0), ("time", 50.0), ("feedback", 50.0), ("mix", 100.0), ("mode", 1.0), ("high_cut", 20_000.0)],
+    );
+    let mut l = vec![0.0f32; (0.3 * rate) as usize];
+    l[0] = 1.0;
+    let mut r = l.clone();
+    run(fx.as_mut(), &mut l, &mut r);
+    let left: Vec<usize> = peaks(&l, 0.1).iter().map(|p| p.0).collect();
+    let right: Vec<usize> = peaks(&r, 0.1).iter().map(|p| p.0).collect();
+    assert_eq!(left, [2400, 7200]);
+    assert_eq!(right, [4800, 9600]);
+}
+
+#[test]
+fn a_delay_keeps_the_dry_sound_whole_up_to_half_and_its_time_glides() {
+    assert_eq!(delay::mix_gains(0.25), (1.0, 0.5));
+    assert_eq!(delay::mix_gains(1.0), (0.0, 1.0));
+    let rate = 48_000.0;
+    let mut fx = make("delay", rate, &[("note", 0.0), ("time", 200.0), ("feedback", 60.0), ("mix", 50.0)]);
+    let mut l = sine(220.0, 0.5, 1.0, rate);
+    let mut r = l.clone();
+    run(fx.as_mut(), &mut l, &mut r);
+    // Moving the time while a tone repeats: no jump between two samples, as a cut would make.
+    set(fx.as_mut(), "delay", "time", 330.0);
+    let mut m = sine(220.0, 0.5, 1.0, rate);
+    let mut n = m.clone();
+    run(fx.as_mut(), &mut m, &mut n);
+    let step = m.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+    assert!(step < 0.12, "largest step {step}");
+    assert!(fx.tail() > 1.0);
+}
+
+// ---- Saturator ---------------------------------------------------------------------
+
+/// The level of `freq` in `x`, dB against a full-scale sine, through a Hann window.
+fn tone_db(x: &[f32], freq: f64, rate: f64) -> f64 {
+    let n = x.len();
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, v) in x.iter().enumerate() {
+        let w = 0.5 - 0.5 * (TAU * i as f64 / n as f64).cos();
+        let phase = TAU * freq * i as f64 / rate;
+        re += w * *v as f64 * phase.cos();
+        im += w * *v as f64 * phase.sin();
+    }
+    db(4.0 * (re * re + im * im).sqrt() / n as f64)
+}
+
+#[test]
+fn a_quiet_sound_comes_through_the_saturator_nearly_as_it_was() {
+    let rate = 48_000.0;
+    let mut fx = make("saturator", rate, &[("drive", 0.0), ("auto_gain", 0.0)]);
+    let mut l = sine(440.0, 0.01, 0.5, rate);
+    let mut r = l.clone();
+    let input = l.clone();
+    run(fx.as_mut(), &mut l, &mut r);
+    // Half a sample late, as the mean over a step is: compared with the input so shifted.
+    let late: Vec<f32> = input.windows(2).map(|w| 0.5 * (w[0] + w[1])).collect();
+    let diff: Vec<f32> = l[1..].iter().zip(&late).map(|(a, b)| a - b).collect();
+    assert!(db(rms(&diff) / rms(&input)) < -60.0, "{:.1} dB", db(rms(&diff) / rms(&input)));
+}
+
+#[test]
+fn each_shape_adds_its_own_harmonics_and_auto_gain_keeps_the_level() {
+    let rate = 48_000.0;
+    let f = 500.0;
+    for (shape, even) in [(0.0, false), (1.0, true), (2.0, false)] {
+        let mut fx = make("saturator", rate, &[("drive", 24.0), ("shape", shape)]);
+        let mut l = sine(f, 0.25, 1.0, rate);
+        let mut r = l.clone();
+        run(fx.as_mut(), &mut l, &mut r);
+        let tail = &l[l.len() / 2..];
+        let (first, second, third) = (tone_db(tail, f, rate), tone_db(tail, 2.0 * f, rate), tone_db(tail, 3.0 * f, rate));
+        assert!(first > -14.5 && first < -9.5, "shape {shape}: auto gain keeps −12 dBFS near: {first:.1}");
+        assert!(third - first > -30.0, "shape {shape}: a third harmonic: {:.1}", third - first);
+        if even {
+            assert!(second - first > -30.0, "Tube adds a second: {:.1}", second - first);
+        } else {
+            assert!(second - first < -80.0, "shape {shape} adds no second: {:.1}", second - first);
+        }
+        let mean = tail.iter().map(|v| *v as f64).sum::<f64>() / tail.len() as f64;
+        assert!(mean.abs() < 1e-4, "shape {shape} has no offset: {mean}");
+    }
+}
+
+#[test]
+fn the_saturator_folds_back_far_less_than_a_plain_curve() {
+    let rate = 48_000.0;
+    let (f, drive) = (4_700.0, 10f64.powf(24.0 / 20.0));
+    let mut fx = make("saturator", rate, &[("drive", 24.0), ("shape", 2.0), ("auto_gain", 0.0)]);
+    let input = sine(f, 0.5, 1.0, rate);
+    let (mut l, mut r) = (input.clone(), input.clone());
+    run(fx.as_mut(), &mut l, &mut r);
+    let plain: Vec<f32> = input.iter().map(|x| saturator::shape(2, drive * *x as f64) as f32).collect();
+    // The 11th harmonic (51.7 kHz) folds back to 3.7 kHz, under the tone.
+    let alias = 11.0 * f - rate;
+    let (ours, theirs) = (tone_db(&l[24_000..], alias, rate), tone_db(&plain[24_000..], alias, rate));
+    assert!(ours < theirs - 10.0, "folded back: {ours:.1} dB against a plain curve's {theirs:.1}");
+    assert!((saturator::curve(0, 0.0, false, 0.5) - 0.5f64.tanh()).abs() < 1e-12);
+}
+
+// ---- Tuner -------------------------------------------------------------------------
+
+/// What the tuner hears in `x` at `rate`, once it has heard all of it.
+fn tuned(x: &[f32], rate: f64) -> (f32, f32) {
+    let mut fx = make("tuner", rate, &[]);
+    let readout = fx.readout().unwrap();
+    let (mut l, mut r) = (x.to_vec(), x.to_vec());
+    run(fx.as_mut(), &mut l, &mut r);
+    assert_eq!(l, x, "it passes the sound as it is");
+    (readout.get(tuner::HZ), readout.get(tuner::CLARITY))
+}
+
+#[test]
+fn the_tuner_names_a_low_e_and_a_basss_low_b_within_a_cent() {
+    for rate in [44_100.0, 48_000.0, 96_000.0] {
+        for (hz, name, octave) in [(82.41, "E", 2), (30.87, "B", 0), (440.0, "A", 4), (329.63, "E", 4), (1046.5, "C", 6)] {
+            let (heard, clarity) = tuned(&sine(hz, 0.3, 0.5, rate), rate);
+            let (note, cents) = tuner::note_of(heard as f64, 440.0);
+            assert_eq!(tuner::name_of(note), (name, octave), "{hz} Hz at {rate}: heard {heard}");
+            let off = 1200.0 * (heard as f64 / hz).log2();
+            assert!(off.abs() < 1.0, "{hz} Hz at {rate}: {off:.2} cents off ({cents:.2} from {name})");
+            assert!(clarity > 0.9, "{clarity}");
+        }
+    }
+}
+
+#[test]
+fn the_tuner_hears_a_plucked_string_at_its_fundamental() {
+    // A string's sound: every harmonic, falling, with the second louder than the first.
+    let rate = 48_000.0;
+    let hz = 110.0;
+    let x: Vec<f32> = (0..(0.5 * rate) as usize)
+        .map(|i| {
+            let t = i as f64 / rate;
+            let harmonics: f64 =
+                (1..12).map(|k| [0.6, 1.0, 0.7, 0.5][(k - 1).min(3)] / k as f64 * (TAU * hz * k as f64 * t).sin()).sum();
+            (0.2 * harmonics * (-t * 2.0).exp()) as f32
+        })
+        .collect();
+    let (heard, _) = tuned(&x, rate);
+    assert!((1200.0 * (heard as f64 / hz).log2()).abs() < 2.0, "{heard}");
+}
+
+#[test]
+fn the_tuner_hears_nothing_in_silence_and_mutes_when_asked() {
+    let rate = 48_000.0;
+    assert_eq!(tuned(&vec![0.0; 24_000], rate).0, 0.0);
+    assert_eq!(tuned(&noise(24_000, 0.0001), rate).0, 0.0);
+    let mut fx = make("tuner", rate, &[("mute", 1.0)]);
+    let (mut l, mut r) = (sine(440.0, 0.5, 0.2, rate), sine(440.0, 0.5, 0.2, rate));
+    run(fx.as_mut(), &mut l, &mut r);
+    assert!(l.iter().chain(&r).all(|x| *x == 0.0));
+    assert!((fx.readout().unwrap().get(tuner::HZ) - 440.0).abs() < 0.3, "it still listens while muted");
+    assert!((tuner::hz_of(40, 440.0) - 82.4069).abs() < 1e-3);
+    assert_eq!(tuner::name_of(61), ("C♯", 4));
 }

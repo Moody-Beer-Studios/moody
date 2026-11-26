@@ -118,6 +118,10 @@ pub(crate) struct EditorPanel {
     wave_zoom: f32,
     /// The stretch of time selected in the Waveform view, on the item it was selected on.
     stretch: Option<(ItemId, f64, f64)>,
+    /// The gain points selected in the Waveform view, on the item they were selected on, by
+    /// their source second: a point moves only up and down, so it keeps it, and a point drawn
+    /// over or erased is let go of by itself.
+    gain_sel: Option<(ItemId, Vec<f64>)>,
     /// The pitch of each file found so far, and what the Pitch view shows of it (16a).
     pub(crate) pitches: HashMap<SourceId, Arc<moody_analysis::Pitch>>,
     pub(crate) found: HashMap<SourceId, Arc<Found>>,
@@ -180,6 +184,7 @@ impl Default for EditorPanel {
             pitch: BTreeSet::new(),
             wave_zoom: 1.0,
             stretch: None,
+            gain_sel: None,
             pitches: HashMap::new(),
             found: HashMap::new(),
             pitch_sel: None,
@@ -1016,7 +1021,12 @@ impl App {
         if matches!(press, EdPress::Stretch { .. }) {
             self.editor.stretch = None;
         }
-        !matches!(press, EdPress::None) || (self.editor_shown() && self.editor.stretch.take().is_some())
+        // The points a band took stay selected; with nothing held, Escape lets go of them too.
+        if !matches!(press, EdPress::None) {
+            return true;
+        }
+        let shown = self.editor_shown();
+        shown && (self.editor.stretch.take().is_some() | self.editor.gain_sel.take().is_some())
     }
 
     /// The name the drum grid's head shows for the map of `item`'s track, and whether the

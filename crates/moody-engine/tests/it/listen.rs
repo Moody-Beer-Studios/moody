@@ -530,3 +530,71 @@ fn a_word_dipped_and_a_word_muted_by_the_gain_line_do_not_click() {
     let mute = splatter_db(&x[at(1.5)..at(2.0)], RATE, ABOVE);
     assert!(mute < CLICK - 10.0, "the mute clicks: {mute:.1} dB");
 }
+
+/// Sets parameter `param` of the track's first fx, as a row dragged by hand does.
+fn set_param(doc: &mut Doc, engine: &mut Engine, track: TrackId, param: &str, value: f64) {
+    set(doc, engine, track, |p| {
+        if let FxKind::Builtin { params, .. } = &mut p.fx[0].kind {
+            params.insert(param.into(), value);
+        }
+    });
+}
+
+#[test]
+fn a_gate_cuts_the_tails_of_plucks_and_lets_each_pluck_through() {
+    let mut doc = Doc::of(plucks(2.0));
+    let _track = doc.track(None, true, |p| p.fx = vec![fx("gate", &[("threshold", -30.0), ("release", 20.0)])]);
+    let mut engine = doc.engine();
+    let heard = play(&mut doc, &mut engine, vec![Box::new(|_, _| {}), Box::new(|_, _| {}), Box::new(|_, _| {})]);
+    hear("listen-gate", "plucks-gated", &heard, RATE);
+    let x = mono(&heard);
+    let every = RATE as usize / 2;
+    for pluck in 1..3 {
+        let start = pluck * every;
+        // Each pluck's start passes whole; its last 40 ms are silent.
+        let head = &x[start + 240..start + 2400];
+        assert!(rms_db(head) > -14.0, "pluck {pluck}: {:.1} dB", rms_db(head));
+        assert!(x[start + every - 1920..start + every - 10].iter().all(|s| *s == 0.0), "pluck {pluck}'s tail is cut");
+    }
+}
+
+#[test]
+fn a_delays_time_moved_by_hand_glides_like_tape() {
+    // The same delay with its time moved twice and left alone: the moves add nothing up
+    // there. (The sine's start, repeated, is what both have: about −69 dB.)
+    let mut splatter = Vec::new();
+    for moved in [true, false] {
+        let mut doc = Doc::of(sine(3.0));
+        let track = doc.track(None, true, |p| p.fx = vec![fx("delay", &[("note", 0.0), ("time", 200.0), ("mix", 50.0)])]);
+        let mut engine = doc.engine();
+        let (first, second) = if moved { (330.0, 120.0) } else { (200.0, 200.0) };
+        let heard = play(
+            &mut doc,
+            &mut engine,
+            vec![
+                Box::new(move |d, e| set_param(d, e, track, "time", first)),
+                Box::new(move |d, e| set_param(d, e, track, "time", second)),
+            ],
+        );
+        if moved {
+            hear("listen-delay", "time-moved", &heard, RATE);
+        }
+        splatter.push(splatter_db(&mono(&heard), RATE, ABOVE));
+    }
+    assert!(splatter[0] < splatter[1] + 1.0, "the delay's time clicks: {:.1} dB against {:.1}", splatter[0], splatter[1]);
+}
+
+#[test]
+fn the_saturators_three_shapes_on_a_sine() {
+    for (shape, name) in [(0.0, "tape"), (1.0, "tube"), (2.0, "hard")] {
+        let mut doc = Doc::of(sine(1.0));
+        let _track = doc.track(None, true, |p| p.fx = vec![fx("saturator", &[("drive", 18.0), ("shape", shape)])]);
+        let mut engine = doc.engine();
+        engine.play();
+        let heard = engine.advance_heard(1.0);
+        hear("listen-saturator", name, &heard, RATE);
+        // Auto gain: as loud as the sine was, near enough (a 0.5 sine reads −9 dB RMS).
+        let level = rms_db(&mono(&heard)[RATE as usize / 4..RATE as usize * 3 / 4]);
+        assert!((level + 9.0).abs() < 4.0, "{name}: {level:.1} dB");
+    }
+}

@@ -478,6 +478,8 @@ pub(crate) struct Mixer {
     pub filtering: bool,
     /// The spectra of the open built-ins that show one, kept for their averages and peaks.
     spectra: HashMap<FxId, Spectrum>,
+    /// What the open tuners and gates last showed, to hold a note and to know when to draw.
+    watched: HashMap<FxId, detail::Watch>,
     /// A Q being set by the wheel over an EQ's handle: the band, its Q before, and when
     /// the wheel last moved; it is one step once the wheel rests.
     wheel_q: Option<(FxId, usize, f64, f64)>,
@@ -510,6 +512,7 @@ impl Default for Mixer {
             filter: TextField::default(),
             filtering: false,
             spectra: HashMap::new(),
+            watched: HashMap::new(),
             wheel_q: None,
             finer: Default::default(),
             reveal: false,

@@ -30,6 +30,7 @@
     <button class="chipbtn" data-demo="inspector">Inspector on EZdrummer 3</button>
     <button class="chipbtn" data-demo="plugin">A plug-in from the header</button>
     <button class="chipbtn" data-demo="builtin">The Vocal's EQ</button>
+    <button class="chipbtn" data-demo="newfx">Gate, delay, saturator, tuner</button>
     <button class="chipbtn" data-demo="ledit">Layout: Edit</button>
     <button class="chipbtn" data-demo="lmix">Layout: Mix</button>
     <button class="chipbtn" data-demo="lscreens">Layout: Two screens</button>
@@ -71,6 +72,7 @@
             <tr><td>Left zone: inspector, track list, hiding, global lanes</td><td class="k"><a href="#hiding"><code>#hiding</code></a></td><td><span class="tag new">the left zone, the track list with its filter and the global lanes' hiding as built; the zone in a layout proposed</span></td></tr>
             <tr><td>Mixer: strips, Path, detail column</td><td class="k"><a href="#mixer"><code>#mixer</code></a></td><td><span class="tag built">as built; Path's two buttons proposed</span></td></tr>
             <tr><td>Plug-in and built-in windows</td><td class="k"><a href="#plugins"><code>#plugins</code></a></td><td><span class="tag new">a built-in's window, from the mixer, an fx's menu and V, the header's list, the inspector's chain and the palette's lines, as built</span></td></tr>
+            <tr><td>Gate, delay, saturator, tuner</td><td class="k"><a href="#builtins"><code>#builtins</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Status line</td><td class="k"><a href="#status"><code>#status</code></a></td><td><span class="tag built">as built, but for the layout chip and the histories</span></td></tr>
             <tr><td>Items, their zones, the nine tools</td><td class="k"><a href="#items"><code>#items</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Take lanes and comping</td><td class="k"><a href="#takes"><code>#takes</code></a></td><td><span class="tag built">as built</span></td></tr>
@@ -323,6 +325,41 @@
           <li>The rig asserts: a click on the Vocal's compressor in the mixer opens the detail column and no window; a double click opens a window and leaves the column as it was; <kbd>V</kbd> twice leaves no window open.</li>
           <li><b>In the code</b> (<code>crates/moody-ui/src/mixer/</code>): <code>window.rs</code> (<code>HOST_H</code> 22, <code>MOST_H</code> 420, <code>Part::FxWindows</code> in <code>pointer.rs</code>); the panel is <code>detail.rs</code>'s, its rows <code>kit/param.rs</code>'s, handed the window's rect and scroll; the widths are <code>fxview::panel_width</code>.</li>
           <li>In the mock: the chips <i>A plug-in from the header</i>, <i>The Vocal's EQ</i> and <i>Inspector on EZdrummer 3</i>.</li>
+        </ul></div>
+      </div>
+    </section>
+
+    <section class="sec" id="builtins">
+      <header><span class="eyebrow">6a · Gate, delay, saturator, tuner</span><h2>The rest of the built-ins</h2><p>Four more of Moody's own, drawn like the others: a picture over the rows, the same panel in the mixer's detail column and in a window. Try <i>Gate, delay, saturator, tuner</i> above.</p><span class="tag built">as built</span></header>
+      <div class="body">
+        <div class="grid2">
+          <div class="card"><span class="from">gate · 236 wide</span><h3>Gate</h3><p>Threshold, hysteresis (it closes that far under the threshold, so a note dying on it does not chatter), range (how far it closes, −80 dB by default), attack, hold, release, and a high-pass and a low-pass on what it listens to (the key), off at their ends. <b>The picture</b> is the last 3 seconds scrolling: what the key hears, filled; the threshold as a line in the accent and where it closes dashed under it; the gate's gain as a line over them, and a green band along the foot while it is open. <i>Open</i> or <i>Closed</i> at the top right. It stands still when the sound stops.</p></div>
+          <div class="card"><span class="from">delay · 220 wide</span><h3>Delay</h3><p>Note (<i>Off</i>, or 1/32 to 1/1 with dotted and triplet values, following the tempo), time (used when the note is off), feedback (up to 95 %), mix, mode (<i>Stereo</i>, each side its own repeats; <i>Ping-pong</i>, the sum bouncing left and right; <i>Mono</i>), and a low cut and a high cut inside the repeats, so each one is darker or thinner than the last. A change of time glides like tape, it does not click. <b>The picture</b> is each repeat as a bar where it falls in the first 2 seconds, as loud as it is, the dry sound faint at 0; ping-pong's go up for left and down for right. The time it plays is named at the top right (<i>1/8 D · 281 ms</i>).</p></div>
+          <div class="card"><span class="from">saturator · 220 wide</span><h3>Saturator</h3><p>Drive, shape (<i>Tape</i>: soft and even; <i>Tube</i>: leaning to one side, so it adds even harmonics; <i>Hard</i>: a clip), tone (a tilt around 1 kHz after the curve: under 0 darker), auto gain (on: more drive is not louder), output and mix. <b>The picture</b> is its curve, input against output, with the stretch of it the sound uses drawn brighter and the peak it hears as a dot at its end: a light drive stays on the straight part, a heavy one reaches the bend.</p></div>
+          <div class="card"><span class="from">tuner · 236 wide</span><h3>Tuner</h3><p>Reference (A = 440 Hz by default, 415 to 466) and mute (silence after it, to tune on stage; off by default). <b>The picture</b> is the note large with its octave, a scale of ±50 cents with a needle, green within ±3 cents and in the accent beyond, the cents and the frequency it hears above, and under it what the note should be at the reference. With nothing to hear, the last note stays dimmed for a second, then a dash. It finds 30 Hz (a five-string bass's low B) to 1.5 kHz.</p></div>
+        </div>
+        <ul>
+          <li><b>The chooser</b> offers them where they belong: EQ, Compressor, Limiter, Gate, Saturator, Reverb, Delay, Utility, Tuner, Analyser, Loudness.</li>
+          <li><b>Every value is a row,</b> dragged on its unit's law and typed as the others are. A note value is a choice and steps on with each click; <i>1/8 D</i>, <i>1/8 dotted</i>, <i>1/16 T</i> can be typed.</li>
+          <li>None of the four adds latency, so none moves its track in time.</li>
+        </ul>
+        <div class="here"><b>Decided here</b><ul>
+          <li><b>The gate's picture is a history,</b> not a curve: whether a gate opens on the snare and stays shut on the hi-hat is seen over time, not at one level.</li>
+          <li><b>The saturator does not oversample.</b> Each curve is worked out from its integral (antiderivative anti-aliasing), which keeps most of what folds back under the sound at no latency; it is a colour, not a fuzz.</li>
+          <li><b>The tuner is a built-in like any other,</b> put on a track's chain or on the monitor fx. It keeps listening while the transport is stopped, as long as the track is monitored.</li>
+          <li><b>The delay's time follows the tempo where it is played,</b> so a tempo change in the song moves it (gliding, as a change of time does).</li>
+        </ul></div>
+        <div class="here"><b>Open</b><ul>
+          <li><b>A look-ahead for the gate</b> (a millisecond, which the mix would compensate), so that it opens before a drum's first transient rather than on it. Left out for now.</li>
+          <li><b>A tuner without a chain:</b> in the top bar or the header of an armed track, for the one that is recording. Here it is an fx.</li>
+          <li><b>A sidechain for the gate</b> (another track as its key) waits for sidechains in the mix.</li>
+        </ul></div>
+        <div class="here build"><b>Built</b><ul>
+          <li><b>Built</b> as proposed (approved 2026-11-26). Where it differs: the gate's threshold is named at the left end of its line; the delay's <i>L ↑ R ↓</i> is at the top left; the saturator names its shape and drive beside its square; a change of the delay's time is a critically damped spring of 50 ms, never faster than half again up or down.</li>
+          <li>Each in <code>crates/moody-dsp/src/fx/</code> (<code>gate.rs</code>, <code>delay.rs</code>, <code>saturator.rs</code>, <code>tuner.rs</code>) and in <code>BUILTINS</code>, its picture in <code>crates/moody-ui/src/fxview.rs</code> (<code>draw_gate</code>, <code>draw_delay</code>, <code>draw_saturator</code>, <code>draw_tuner</code>), its widths in <code>panel_width</code> and <code>view_height</code>.</li>
+          <li>The engine's tests: the gate silences what is under the range and passes what is over the threshold; a sine through the delay comes back at its time and falls by the feedback; a synced delay follows the tempo; a quiet sine through the saturator is nearly as it was, a loud one has harmonics and little above the band (<code>splatter_db</code>); the tuner names 82.41 Hz as E2 within a cent, and a bass's 30.9 Hz as B0. Listening pack: the gate on a drum loop, the delay's time moving, the saturator's three shapes.</li>
+          <li>The rig (<code>look::the_gate_the_delay_the_saturator_and_the_tuner_draw_what_they_do</code>): each one's picture and rows in the detail column, the tuner's note from the sound played through it, the gate open and then shut. The tuner's held note is in <code>mixer/detail.rs</code> (<code>Watch</code>, <code>TUNER_HOLD</code> 1.25 s, <code>TUNER_FRESH</code> 0.25 s, <code>TUNER_CLEAR</code> 0.8).</li>
+          <li>In the mock: the chip <i>Gate, delay, saturator, tuner</i>.</li>
         </ul></div>
       </div>
     </section>
