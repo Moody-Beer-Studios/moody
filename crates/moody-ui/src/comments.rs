@@ -17,11 +17,12 @@
 
 use crate::app::App;
 use crate::field::TextField;
-use crate::gestures::{Kind, headers, lanes, overlays as places};
+use crate::gestures::{Kind, headers, lanes, overlays as places, ruler};
 use crate::kit::{self, State, comment};
+use crate::lanes::GlobalLane;
 use crate::pointer::Part;
 use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
-use moody_model::{AuthorId, Conversation, ConversationId, Event, Item, ItemId, Target, TrackId};
+use moody_model::{AuthorId, Conversation, ConversationId, Event, Item, ItemId, SectionId, Target, TrackId};
 use serde_json::json;
 use std::collections::HashMap;
 
@@ -72,7 +73,30 @@ pub struct CommentPin {
     pub conversation: ConversationId,
     /// The room it takes and is pressed in.
     pub rect: Rect,
-    pub header: bool,
+    pub on: PinOn,
+}
+
+/// Where a pin is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PinOn {
+    /// In an item's lower right corner.
+    Item,
+    /// After a track's name.
+    Header,
+    /// In the Comments lane, at its bar or the start of its stretch.
+    Lane,
+    /// In the Sections lane, at a section's end.
+    Section,
+}
+
+/// What pins stand side by side on.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Host {
+    Item(ItemId),
+    Track(TrackId),
+    Section(SectionId),
+    /// Each place in time has its own.
+    Time,
 }
 
 /// Where the parts of the open conversation are.
@@ -206,36 +230,75 @@ impl App {
     }
 
     pub(crate) fn comment_pins_in(&self, lanes: Rect) -> Vec<CommentPin> {
-        let project = self.session.project();
         let mut pins = Vec::new();
-        let mut on_item: HashMap<ItemId, usize> = HashMap::new();
-        let mut on_track: HashMap<TrackId, usize> = HashMap::new();
-        let heads: Vec<_> = self.track_rows().iter().map(|r| self.header_layout(lanes, r)).collect();
+        let mut side: HashMap<Host, usize> = HashMap::new();
         for c in self.pinned() {
-            match &c.on {
-                Target::Items { items } => {
-                    let Some(host) = items.iter().copied().find(|id| project.item(*id).is_some()) else { continue };
-                    let Some(rect) = self.item_box(lanes, host) else { continue };
-                    let n = on_item.entry(host).or_default();
-                    let rect = Self::item_pin(rect, *n);
-                    *n += 1;
-                    if lanes.intersects(rect) {
-                        pins.push(CommentPin { conversation: c.id, rect, header: false });
-                    }
-                }
-                Target::Track { track } => {
-                    let Some(room) = heads.iter().find(|h| h.track == *track).and_then(|h| h.comments) else { continue };
-                    let n = on_track.entry(*track).or_default();
-                    let rect = Rect::from_min_size(pos2(room.left() + *n as f32 * comment::STEP, room.top()), comment::ROOM);
-                    *n += 1;
-                    if rect.bottom() > lanes.top() {
-                        pins.push(CommentPin { conversation: c.id, rect, header: true });
-                    }
-                }
-                _ => {}
+            let Some(host) = self.pin_host(&c.on) else { continue };
+            let n = side.entry(host).or_default();
+            if let Some((rect, on)) = self.pin_rect(lanes, &c.on, *n) {
+                pins.push(CommentPin { conversation: c.id, rect, on });
             }
+            *n += 1;
         }
         pins
+    }
+
+    /// What the pin of a conversation on `on` stands on: none for the song.
+    fn pin_host(&self, on: &Target) -> Option<Host> {
+        match on {
+            Target::Items { items } => {
+                items.iter().copied().find(|id| self.session.project().item(*id).is_some()).map(Host::Item)
+            }
+            Target::Track { track } => Some(Host::Track(*track)),
+            Target::Section { section } => Some(Host::Section(*section)),
+            Target::Bar { .. } | Target::Stretch { .. } => Some(Host::Time),
+            Target::Song => None,
+        }
+    }
+
+    /// Where the `n`th pin on what `on` names is, when that is in sight: on an item, in a
+    /// header, in the Comments lane at its bar or the start of its stretch, in the Sections
+    /// lane at a section's end (beside a marker's flag).
+    fn pin_rect(&self, lanes: Rect, on: &Target, n: usize) -> Option<(Rect, PinOn)> {
+        let step = n as f32 * comment::STEP;
+        match (on, self.pin_host(on)?) {
+            (_, Host::Item(host)) => {
+                let rect = Self::item_pin(self.item_box(lanes, host)?, n);
+                lanes.intersects(rect).then_some((rect, PinOn::Item))
+            }
+            (_, Host::Track(track)) => {
+                let row = self.track_rows().into_iter().find(|r| r.track == track)?;
+                let room = self.header_layout(lanes, &row).comments?;
+                let rect = Rect::from_min_size(pos2(room.left() + step, room.top()), comment::ROOM);
+                (rect.bottom() > lanes.top()).then_some((rect, PinOn::Header))
+            }
+            (_, Host::Section(id)) => {
+                let lane = self.sections_rect(lanes);
+                let (section, block) = self.section_blocks(lane).into_iter().find(|(s, _)| s.id == id)?;
+                let x = match section.is_marker() {
+                    true => block.right() + 1.0 + step,
+                    false => (block.right() - 21.0 - step).max(block.left() + 2.0),
+                };
+                let rect = Rect::from_min_size(pos2(x, block.top() + 1.0), comment::ROOM);
+                (lane.height() > 0.0 && lane.intersects(rect)).then_some((rect, PinOn::Section))
+            }
+            (Target::Bar { at: ticks } | Target::Stretch { start: ticks, .. }, Host::Time) => {
+                let lane = self.comments_rect(lanes);
+                let x = self.x_of(lanes, moody_core::secs_at(&self.session.project().props.tempo, *ticks));
+                let rect = Rect::from_min_size(pos2(x + 1.0, lane.top() + 1.0), comment::ROOM);
+                (lane.height() > 0.0 && lane.intersects(rect)).then_some((rect, PinOn::Lane))
+            }
+            _ => None,
+        }
+    }
+
+    /// The global lane a conversation on `on` has its pin in, if any.
+    fn pin_lane(on: &Target) -> Option<GlobalLane> {
+        match on {
+            Target::Bar { .. } | Target::Stretch { .. } => Some(GlobalLane::Comments),
+            Target::Section { .. } => Some(GlobalLane::Sections),
+            _ => None,
+        }
     }
 
     /// What is open at its pin: a conversation, or a new one (`None`).
@@ -260,14 +323,13 @@ impl App {
             }
             None => self.comments.draft.clone()?,
         };
-        let project = self.session.project();
+        // Where its pin will be: after those already on the same thing.
+        let host = self.pin_host(&on);
+        let n = self.pinned().filter(|c| host.is_some() && self.pin_host(&c.on) == host).count();
+        if let Some((rect, _)) = self.pin_rect(lanes, &on, n) {
+            return Some(under(rect));
+        }
         match &on {
-            Target::Items { items } => {
-                let host = items.iter().copied().find(|id| project.item(*id).is_some())?;
-                let n =
-                    self.pinned().filter(|c| matches!(&c.on, Target::Items { items } if items.first() == Some(&host))).count();
-                self.item_box(lanes, host).map(|b| under(Self::item_pin(b, n)))
-            }
             Target::Track { track } => {
                 let row = self.track_rows().into_iter().find(|r| r.track == *track)?;
                 let head = self.header_layout(lanes, &row);
@@ -311,6 +373,9 @@ impl App {
         match self.session.comment_target(&text("on"), &text("id"), at) {
             Ok(target) => {
                 self.session.view_mut().conversation = None;
+                if let Some(lane) = Self::pin_lane(&target) {
+                    self.show_lane(lane);
+                }
                 self.comments.draft = Some(target);
                 self.comments.at = None;
             }
@@ -354,6 +419,11 @@ impl App {
     fn conversation_field(&mut self) {
         let now = self.opened();
         if now != self.comments.field_of {
+            // A conversation opened (from its pin, a step, the list) brings its lane back.
+            let on = now.flatten().and_then(|id| self.session.comments().conversation(id)).map(|c| c.on.clone());
+            if let Some(lane) = on.as_ref().and_then(Self::pin_lane) {
+                self.show_lane(lane);
+            }
             self.keep_typed();
             let typed = now.flatten().and_then(|id| self.comments.typed.get(&id).cloned()).unwrap_or_default();
             (self.comments.field, self.comments.field_of, self.comments.measured) = (TextField::new(typed), now, None);
@@ -404,8 +474,20 @@ impl App {
         if mods.ctrl && !mods.command {
             return false;
         }
-        let Some(pin) = self.comment_pins_in(lanes).into_iter().rfind(|pin| pin.rect.contains(p)) else { return false };
-        self.press_on(if pin.header { headers::COMMENT_PIN } else { lanes::COMMENT_PIN });
+        let in_timeline = |pin: &CommentPin| matches!(pin.on, PinOn::Item | PinOn::Header) && pin.rect.contains(p);
+        let Some(pin) = self.comment_pins_in(lanes).into_iter().rfind(in_timeline) else { return false };
+        self.press_on(if pin.on == PinOn::Header { headers::COMMENT_PIN } else { lanes::COMMENT_PIN });
+        self.does(Kind::Click);
+        self.open_conversation(pin.conversation);
+        true
+    }
+
+    /// A press on a pin in the global lanes, the Comments lane's or one at a section's end:
+    /// it opens its conversation, with any tool, and picks nothing.
+    pub(crate) fn press_lane_pin(&mut self, lanes: Rect, p: Pos2) -> bool {
+        let in_lanes = |pin: &CommentPin| matches!(pin.on, PinOn::Lane | PinOn::Section) && pin.rect.contains(p);
+        let Some(pin) = self.comment_pins_in(lanes).into_iter().rfind(in_lanes) else { return false };
+        self.press_on(if pin.on == PinOn::Section { ruler::SECTION_PIN } else { ruler::COMMENT_PIN });
         self.does(Kind::Click);
         self.open_conversation(pin.conversation);
         true
@@ -563,10 +645,80 @@ impl App {
             }
         }
         for pin in self.comment_pins_in(lanes) {
-            let Some(c) = self.session.comments().conversation(pin.conversation) else { continue };
-            let shown = comment::Pin { messages: c.messages.len(), resolved: !c.is_open(), lit: open == Some(c.id), new: false };
-            let painter = if pin.header { head_clip } else { lane_clip };
-            comment::pin(painter, t, pin.rect, shown, State::hovered(pin.rect, hover));
+            let painter = match pin.on {
+                PinOn::Item => lane_clip,
+                PinOn::Header => head_clip,
+                PinOn::Lane | PinOn::Section => continue,
+            };
+            self.draw_pin(painter, &pin, hover);
+        }
+    }
+
+    fn draw_pin(&self, painter: &Painter, pin: &CommentPin, hover: Option<Pos2>) {
+        let Some(c) = self.session.comments().conversation(pin.conversation) else { return };
+        let open = self.session.view().conversation == Some(c.id);
+        let shown = comment::Pin { messages: c.messages.len(), resolved: !c.is_open(), lit: open, new: false };
+        comment::pin(painter, &self.theme, pin.rect, shown, State::hovered(pin.rect, hover));
+    }
+
+    /// Draws the Comments lane's conversations, a pole at a bar and a band over a stretch,
+    /// each with its pin and its first words while there is room before the next; and the
+    /// pins at the ends of sections.
+    pub(crate) fn draw_comment_lane(&self, painter: &Painter, lanes: Rect, hover: Option<Pos2>) {
+        let t = &self.theme;
+        let lane = self.comments_rect(lanes);
+        if lane.height() > 0.0 {
+            let clip = painter.with_clip_rect(lane);
+            let tempo = &self.session.project().props.tempo;
+            let x = |ticks: i64| self.x_of(lanes, moody_core::secs_at(tempo, ticks));
+            let open = self.session.view().conversation;
+            let mut marks: Vec<(f32, Option<f32>, &Conversation)> = self
+                .pinned()
+                .filter_map(|c| match c.on {
+                    Target::Bar { at } => Some((x(at), None, c)),
+                    Target::Stretch { start, end } => Some((x(start), Some(x(end)), c)),
+                    _ => None,
+                })
+                .collect();
+            marks.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (n, (x0, x1, c)) in marks.iter().enumerate() {
+                let (x0, resolved, lit) = (*x0, !c.is_open(), open == Some(c.id));
+                match x1 {
+                    Some(x1) => {
+                        let alpha = if resolved {
+                            0.1
+                        } else if lit {
+                            0.42
+                        } else {
+                            0.22
+                        };
+                        let band = Rect::from_min_max(pos2(x0, lane.top() + 3.0), pos2(x1 - 1.0, lane.bottom() - 2.0));
+                        clip.rect_filled(band, 2.0, t.accent.gamma_multiply(alpha));
+                    }
+                    None => {
+                        let pole = Rect::from_min_max(pos2(x0.round(), lane.top() + 1.0), pos2(x0.round() + 1.0, lane.bottom()));
+                        clip.rect_filled(pole, 0.0, t.accent.gamma_multiply(if resolved { 0.4 } else { 1.0 }));
+                    }
+                }
+                // The first words, as far as the stretch or the next mark leaves room.
+                let next = marks.get(n + 1).map_or(f32::INFINITY, |m| m.0);
+                let room = x1.map_or(190.0, |x1| x1 - x0).min(next - x0) - 28.0;
+                if let Some(first) = c.messages.first().filter(|_| room > 30.0) {
+                    let who = self.session.comments().name(first.by).unwrap_or("Someone");
+                    let words = format!("{who}: {}", first.text);
+                    let ink = if resolved { t.dim } else { t.text };
+                    let galley = crate::scroll::fitted(&clip, &words, FontId::proportional(10.0), ink, room);
+                    clip.galley(pos2(x0 + 23.0, lane.center().y - galley.size().y * 0.5), galley, ink);
+                }
+            }
+        }
+        let sections = painter.with_clip_rect(self.sections_rect(lanes));
+        for pin in self.comment_pins_in(lanes) {
+            match pin.on {
+                PinOn::Lane => self.draw_pin(&painter.with_clip_rect(lane), &pin, hover),
+                PinOn::Section => self.draw_pin(&sections, &pin, hover),
+                PinOn::Item | PinOn::Header => {}
+            }
         }
     }
 

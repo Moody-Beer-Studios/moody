@@ -203,7 +203,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     Command {
         id: crate::lanes::TOGGLE_LANE,
         title: "Show or hide a global lane",
-        also: "sections, signature, key, tempo, global lanes, global tracks, ruler lanes, hide lane, show lane, metre, time signature",
+        also: "sections, comments, signature, key, tempo, global lanes, global tracks, ruler lanes, hide lane, show lane, metre, time signature",
         params: LANE_PARAMS,
         listed: true,
     },

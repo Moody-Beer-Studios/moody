@@ -3,6 +3,7 @@
 
 use super::*;
 use moody_model::{ConversationId, Target};
+use moody_ui::{GlobalLane, PinOn};
 use serde_json::json;
 
 /// A new conversation on the item of the first track, sent: its id.
@@ -117,7 +118,7 @@ fn a_comment_on_a_track_has_its_pin_after_the_name_and_the_name_gives_way() {
     let room = head.comments.expect("the header has room for the pin");
     assert!(head.name.right() < name.right() && head.name.right() <= room.left());
     let pins = rig.app.comment_pins();
-    assert!(pins.len() == 1 && pins[0].header && head.rect.contains_rect(pins[0].rect));
+    assert!(pins.len() == 1 && pins[0].on == PinOn::Header && head.rect.contains_rect(pins[0].rect));
     rig.click(pins[0].rect.center(), NONE);
     assert!(open(&rig).is_some_and(|l| l.conversation.is_some()));
     assert!(!rig.selected_track_ids().contains(&track), "it selects no track");
@@ -147,4 +148,110 @@ fn the_name_in_the_settings_is_the_one_a_comment_carries() {
     let by = comments.conversation(id).unwrap().messages[0].by;
     assert_eq!(comments.name(by), Some("Ann"));
     assert!(rig.texts_in(open(&rig).unwrap().messages).contains(&"Ann".to_string()));
+}
+
+/// The conversations of the project, in the order they were started.
+fn all(rig: &Rig) -> Vec<moody_model::Conversation> {
+    rig.app.session().comments().conversations().to_vec()
+}
+
+#[test]
+fn a_comment_on_a_bar_brings_the_comments_lane_with_its_pole_pin_and_first_words() {
+    let mut rig = Rig::new("comment-lane-bar");
+    assert!(!rig.app.shown_lanes().has(GlobalLane::Comments), "hidden until a comment is on time");
+    rig.stand_at(2.0);
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.selected(), 0, "nothing selected: the comment is on the bar at the playhead");
+    rig.key(Key::C, ALT);
+    assert!(rig.app.shown_lanes().has(GlobalLane::Comments), "it opens with the field");
+    rig.text("Drums in a bar early");
+    rig.key(Key::Enter, NONE);
+    rig.key(Key::Escape, NONE);
+    let c = &all(&rig)[0];
+    assert!(matches!(c.on, Target::Bar { .. }));
+    let lane = rig.app.layout().comments;
+    let pins = rig.app.comment_pins();
+    assert!(pins.len() == 1 && pins[0].on == PinOn::Lane && lane.contains_rect(pins[0].rect), "{pins:?} {lane:?}");
+    assert!((pins[0].rect.left() - rig.in_comments(2.0).x).abs() < 2.0, "the pin is at its bar");
+    let words = rig.texts_in(lane).join(" ");
+    assert!(words.contains("Drums in a bar"), "{words}");
+    // A click on its pin opens it, and leaves the playhead where it is.
+    rig.click(rig.in_comments(4.0), NONE);
+    let cursor = rig.cursor();
+    rig.click(pins[0].rect.center(), NONE);
+    assert_eq!(open(&rig).and_then(|l| l.conversation), Some(c.id));
+    assert_eq!(rig.cursor(), cursor);
+}
+
+#[test]
+fn a_double_click_in_the_comments_lane_opens_one_on_that_place_or_on_the_range_it_is_in() {
+    let mut rig = Rig::new("comment-lane-double");
+    rig.palette("Show or hide a global lane", &["comments"]);
+    assert!(rig.app.shown_lanes().has(GlobalLane::Comments));
+    let cursor = rig.cursor();
+    rig.double_click(rig.in_comments(3.0));
+    assert!(open(&rig).is_some_and(|l| l.conversation.is_none()), "a new one, before its first message");
+    assert_eq!(rig.cursor(), cursor, "the playhead goes back to where the first click found it");
+    rig.text("Here");
+    rig.key(Key::Enter, NONE);
+    rig.key(Key::Escape, NONE);
+    let tempo = rig.app.session().project().props.tempo.clone();
+    assert_eq!(all(&rig)[0].on, Target::Bar { at: moody_core::ticks_at(&tempo, 3.0) });
+
+    rig.app.session_mut().run("range.set", json!({ "start": 4.0, "end": 6.0 })).unwrap();
+    rig.double_click(rig.in_comments(5.0));
+    rig.text("This stretch");
+    rig.key(Key::Enter, NONE);
+    rig.key(Key::Escape, NONE);
+    let (start, end) = (moody_core::ticks_at(&tempo, 4.0), moody_core::ticks_at(&tempo, 6.0));
+    assert_eq!(all(&rig)[1].on, Target::Stretch { start, end });
+    assert_eq!(rig.app.comment_pins().iter().filter(|p| p.on == PinOn::Lane).count(), 2);
+    assert!(rig.texts_in(rig.app.layout().comments).join(" ").contains("This stretch"));
+}
+
+#[test]
+fn add_comment_from_the_comments_lanes_menu_is_on_the_place_clicked() {
+    let mut rig = Rig::new("comment-lane-menu");
+    rig.palette("Show or hide a global lane", &["comments"]);
+    rig.right_click(rig.in_comments(5.0), NONE);
+    assert!(rig.menu_ids().contains(&"comment.add"), "{:?}", rig.menu_ids());
+    rig.choose("Add comment");
+    rig.text("From the menu");
+    rig.key(Key::Enter, NONE);
+    let tempo = rig.app.session().project().props.tempo.clone();
+    let at = match all(&rig)[0].on {
+        Target::Bar { at } => moody_core::secs_at(&tempo, at),
+        ref other => panic!("{other:?}"),
+    };
+    assert!((at - 5.0).abs() < 0.3, "{at}");
+}
+
+#[test]
+fn a_comment_on_a_section_has_its_pin_at_the_sections_end() {
+    let mut rig = Rig::new("comment-section");
+    rig.app.session_mut().run("section.add", json!({ "at_bar": 2 })).unwrap();
+    let id = rig.app.session().project().props.sections[0].id;
+    rig.app.session_mut().run("comment.add", json!({ "text": "Too long", "on": "section", "id": id.to_string() })).unwrap();
+    rig.key(Key::Escape, NONE);
+    let pins = rig.app.comment_pins();
+    let block = rig.section_rect(&rig.app.session().project().props.sections[0].name.clone());
+    assert!(pins.len() == 1 && pins[0].on == PinOn::Section, "{pins:?}");
+    assert!(block.expand(1.0).contains_rect(pins[0].rect) && pins[0].rect.center().x > block.center().x, "{pins:?} {block:?}");
+    rig.click(pins[0].rect.center(), NONE);
+    assert!(open(&rig).is_some_and(|l| l.conversation.is_some()));
+    assert!(rig.app.session().view().selection.items.is_empty());
+}
+
+#[test]
+fn next_comment_brings_a_hidden_comments_lane_back() {
+    let mut rig = Rig::new("comment-lane-next");
+    rig.app.session_mut().run("comment.add", json!({ "text": "Late", "on": "bar", "seconds": 6.0 })).unwrap();
+    rig.key(Key::Escape, NONE);
+    assert!(rig.app.shown_lanes().has(GlobalLane::Comments), "opened, its lane came");
+    rig.palette("Show or hide a global lane", &["comments"]);
+    assert!(!rig.app.shown_lanes().has(GlobalLane::Comments));
+    rig.app.session_mut().run("cursor.set", json!({ "seconds": 0.0 })).unwrap();
+    rig.palette("Next comment", &[]);
+    assert!(rig.app.shown_lanes().has(GlobalLane::Comments));
+    assert!(open(&rig).is_some_and(|l| l.conversation.is_some()));
 }

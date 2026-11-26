@@ -467,6 +467,12 @@ impl Rig {
         pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, l.sections.center().y)
     }
 
+    /// The point in the Comments lane at `secs`.
+    pub fn in_comments(&self, secs: f64) -> Pos2 {
+        let l = self.app.layout();
+        pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, l.comments.center().y)
+    }
+
     /// The rows the Sections lane has: one, and more where regions overlap.
     pub fn section_rows(&self) -> usize {
         moody_model::section_rows(&self.sections()).1

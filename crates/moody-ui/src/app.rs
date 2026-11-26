@@ -2158,7 +2158,9 @@ impl App {
             "tempo.tap" => self.tap_tempo(self.window_time),
             // With no words it opens the field where the pin will be; with them it is the
             // core's, as from a script.
-            "comment.add" if args.get("text").is_none() => self.new_comment(&args),
+            "comment.add" if args.get("text").and_then(Value::as_str).is_none_or(|t| t.trim().is_empty()) => {
+                self.new_comment(&args)
+            }
             "click.panel" => self.toggle_click_panel(),
             "arrangement.panel" => self.toggle_lower(crate::panel::Lower::Arrangement),
             "view.zoom_in" => self.zoom_step(1.25, false),
@@ -3167,6 +3169,8 @@ pub struct Layout {
     pub lanes: egui::Rect,
     pub ruler: egui::Rect,
     pub sections: egui::Rect,
+    /// The Comments lane (`comments.rs`).
+    pub comments: egui::Rect,
     pub signatures: egui::Rect,
     pub keys: egui::Rect,
     pub tempo: egui::Rect,
@@ -3275,6 +3279,7 @@ impl App {
             track_list_button: self.top.layout.track_list,
             bar: self.top.layout.clone(),
             sections: self.sections_rect(self.lanes),
+            comments: self.comments_rect(self.lanes),
             signatures: self.signatures_rect(self.lanes),
             keys: self.keys_rect(self.lanes),
             tempo: self.tempo_rect(self.lanes),

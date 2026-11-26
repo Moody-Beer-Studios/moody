@@ -343,3 +343,15 @@ fn applying_an_arrangement_leaves_a_comment_on_a_bar_where_it_is() {
     a.s.run("arrangement.apply", json!(null)).unwrap();
     assert_eq!(on(&a.s, c), Target::Bar { at: 20 * BEAT });
 }
+
+#[test]
+fn add_comment_here_is_on_the_range_when_the_place_is_in_it_and_on_that_bar_when_not() {
+    let mut a = song();
+    a.s.run("range.set", json!({ "start": 4.0, "end": 6.0 })).unwrap();
+    a.s.run("comment.add", json!({ "text": "In it", "on": "here", "seconds": 5.0 })).unwrap();
+    assert_eq!(on(&a.s, a.s.view().conversation.unwrap()), Target::Stretch { start: 8 * BEAT, end: 12 * BEAT });
+    a.s.run("comment.add", json!({ "text": "Beside it", "on": "here", "seconds": 7.0 })).unwrap();
+    assert_eq!(on(&a.s, a.s.view().conversation.unwrap()), Target::Bar { at: 14 * BEAT });
+    // Without words there is nothing to add: the window opens a field for them instead.
+    assert!(a.s.run("comment.add", json!({ "on": "song" })).is_err());
+}

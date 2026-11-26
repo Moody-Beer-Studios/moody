@@ -1,4 +1,4 @@
-//! The Sections, Signature, Key and Tempo lanes between the ruler and the tracks (DESIGN §3, §9):
+//! The Sections, Comments, Signature, Key and Tempo lanes between the ruler and the tracks (DESIGN §3, §9):
 //! drawing, hit-testing and the gestures on them. Like every gesture, each ends up as an
 //! action, and a drag is previewed through the session and is one undo step.
 
@@ -33,10 +33,12 @@ const DOUBLE_CLICK: f64 = 0.5;
 pub(crate) const TOGGLE_LANE: &str = "view.toggle_lane";
 pub(crate) const TOGGLE_ALL: &str = "view.toggle_global_lanes";
 
-/// One of the four global lanes above the tracks, which show and hide each on its own.
+/// One of the five global lanes above the tracks, which show and hide each on its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GlobalLane {
     Sections,
+    /// The comments on a bar and on a stretch (`comments.rs`), under the sections they are in.
+    Comments,
     Signature,
     Key,
     Tempo,
@@ -44,12 +46,14 @@ pub enum GlobalLane {
 
 impl GlobalLane {
     /// Top to bottom.
-    pub const ALL: [GlobalLane; 4] = [GlobalLane::Sections, GlobalLane::Signature, GlobalLane::Key, GlobalLane::Tempo];
+    pub const ALL: [GlobalLane; 5] =
+        [GlobalLane::Sections, GlobalLane::Comments, GlobalLane::Signature, GlobalLane::Key, GlobalLane::Tempo];
 
     /// As the view file and `view.toggle_lane` name it.
     pub fn name(self) -> &'static str {
         match self {
             GlobalLane::Sections => "sections",
+            GlobalLane::Comments => "comments",
             GlobalLane::Signature => "signature",
             GlobalLane::Key => "key",
             GlobalLane::Tempo => "tempo",
@@ -59,6 +63,7 @@ impl GlobalLane {
     pub fn title(self) -> &'static str {
         match self {
             GlobalLane::Sections => "Sections",
+            GlobalLane::Comments => "Comments",
             GlobalLane::Signature => "Signature",
             GlobalLane::Key => "Key",
             GlobalLane::Tempo => "Tempo",
@@ -79,7 +84,8 @@ impl GlobalLane {
 pub struct ShownLanes(u8);
 
 impl Default for ShownLanes {
-    /// Sections, Signature and Tempo; Key is hidden until it is wanted.
+    /// Sections, Signature and Tempo; Key is hidden until it is wanted, and Comments until a
+    /// comment is on a bar or a stretch.
     fn default() -> Self {
         ShownLanes(GlobalLane::Sections.bit() | GlobalLane::Signature.bit() | GlobalLane::Tempo.bit())
     }
@@ -129,10 +135,11 @@ enum Pick {
     Key(u32),
 }
 
-/// The four lanes, top to bottom.
+/// The five lanes, top to bottom.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
     Sections,
+    Comments,
     Signatures,
     Keys,
     Tempo,
@@ -314,7 +321,7 @@ impl App {
         match lane {
             // A row, and one more for every level of regions that overlap.
             GlobalLane::Sections => moody_model::section_rows(&self.session.project().props.sections).1 as f32 * LANE_H,
-            GlobalLane::Signature | GlobalLane::Key => LANE_H,
+            GlobalLane::Comments | GlobalLane::Signature | GlobalLane::Key => LANE_H,
             GlobalLane::Tempo => self.tempo_h,
         }
     }
@@ -335,6 +342,10 @@ impl App {
 
     pub(crate) fn sections_rect(&self, lanes: Rect) -> Rect {
         self.lane_rect(lanes, GlobalLane::Sections)
+    }
+
+    pub(crate) fn comments_rect(&self, lanes: Rect) -> Rect {
+        self.lane_rect(lanes, GlobalLane::Comments)
     }
 
     pub(crate) fn signatures_rect(&self, lanes: Rect) -> Rect {
@@ -365,6 +376,14 @@ impl App {
         self.message = format!("{did} the {} lane", lane.title());
     }
 
+    /// Shows `lane` when it is hidden: what is opened in it is then in sight.
+    pub(crate) fn show_lane(&mut self, lane: GlobalLane) {
+        if !self.shown_lanes.has(lane) {
+            self.shown_lanes.toggle(lane);
+            self.lanes_before = None;
+        }
+    }
+
     /// `⌃G`: hides every lane that is shown, or brings back those it hid (the default
     /// when it hid none).
     pub(crate) fn toggle_global_lanes(&mut self) {
@@ -384,7 +403,7 @@ impl App {
     pub(crate) fn toggle_lane_named(&mut self, name: &str) {
         match GlobalLane::named(name) {
             Some(lane) => self.toggle_lane(lane),
-            None => self.message = format!("\"{name}\" is no lane: sections, signature, key or tempo"),
+            None => self.message = format!("\"{name}\" is no lane: sections, comments, signature, key or tempo"),
         }
     }
 
@@ -483,7 +502,7 @@ impl App {
     /// Every section with the rectangle it is drawn in and picked by. A region is in its
     /// row (`section_rows`); a marker has its flag in the first row and its pole down all
     /// of them, so that it is seen and reached whatever lies under it.
-    fn section_blocks(&self, lane: Rect) -> Vec<(Section, Rect)> {
+    pub(crate) fn section_blocks(&self, lane: Rect) -> Vec<(Section, Rect)> {
         let sections = self.sections();
         let rows = moody_model::section_rows(&sections).0;
         let block = |(s, row): (Section, usize)| {
@@ -667,10 +686,12 @@ impl App {
         now: f64,
     ) {
         let (sections, signatures, tempo) = (self.sections_rect(lanes), self.signatures_rect(lanes), self.tempo_rect(lanes));
-        let keys = self.keys_rect(lanes);
-        let inside = |p: Pos2| within(sections, p) || within(signatures, p) || within(keys, p) || within(tempo, p);
+        let (keys, comments) = (self.keys_rect(lanes), self.comments_rect(lanes));
+        let inside =
+            |p: Pos2| within(sections, p) || within(comments, p) || within(signatures, p) || within(keys, p) || within(tempo, p);
         let kind_at = |p: Pos2| match () {
             _ if within(sections, p) => Kind::Sections,
+            _ if within(comments, p) => Kind::Comments,
             _ if within(signatures, p) => Kind::Signatures,
             _ if within(keys, p) => Kind::Keys,
             _ => Kind::Tempo,
@@ -757,9 +778,10 @@ impl App {
     /// there.
     pub(crate) fn lane_target(&mut self, lanes: Rect, p: Pos2, snap: bool) -> Option<Target> {
         let (sections, signatures, tempo) = (self.sections_rect(lanes), self.signatures_rect(lanes), self.tempo_rect(lanes));
-        let keys = self.keys_rect(lanes);
+        let (keys, comments) = (self.keys_rect(lanes), self.comments_rect(lanes));
         let found = match () {
             _ if within(sections, p) => self.section_at(sections, p).map(|(pick, _)| pick),
+            _ if within(comments, p) => None,
             _ if within(signatures, p) => self.signature_at(signatures, p),
             _ if within(keys, p) => self.key_at(keys, p),
             _ if within(tempo, p) => self.tempo_at(tempo, p),
@@ -778,6 +800,7 @@ impl App {
                 self.act("cursor.set", json!({ "seconds": at }));
                 match () {
                     _ if within(sections, p) => Target::SectionsLane,
+                    _ if within(comments, p) => Target::CommentsLane,
                     _ if within(signatures, p) => Target::SignatureLane,
                     _ if within(keys, p) => Target::KeyLane,
                     _ => Target::TempoLane,
@@ -801,8 +824,14 @@ impl App {
     }
 
     fn press_lane(&mut self, lanes: Rect, p: Pos2, kind: Kind, snap: bool, alt: bool, now: f64) {
+        // A comment's pin, in the Comments lane or at a section's end, opens its conversation.
+        if self.press_lane_pin(lanes, p) {
+            (self.lane.place, self.lane.last, self.lane.picked) = (None, None, None);
+            return;
+        }
         let found = match kind {
             Kind::Sections => self.section_at(self.sections_rect(lanes), p),
+            Kind::Comments => None,
             Kind::Signatures => self.signature_at(self.signatures_rect(lanes), p).map(|pick| (pick, Zone::Body)),
             Kind::Keys => self.key_at(self.keys_rect(lanes), p).map(|pick| (pick, Zone::Body)),
             Kind::Tempo => self.tempo_at(self.tempo_rect(lanes), p).map(|pick| (pick, Zone::Body)),
@@ -816,6 +845,7 @@ impl App {
             (_, Some((Pick::Key(_), _))) => ruler::KEY,
             (_, Some((Pick::Tempo(_), _))) => ruler::TEMPO_POINT,
             (Kind::Sections, None) => ruler::SECTIONS_EMPTY,
+            (Kind::Comments, None) => ruler::COMMENTS_EMPTY,
             (Kind::Signatures, None) => ruler::SIGNATURES_EMPTY,
             (Kind::Keys, None) => ruler::KEYS_EMPTY,
             (Kind::Tempo, None) => ruler::TEMPO_EMPTY,
@@ -920,6 +950,11 @@ impl App {
                 let bar = tempo.bar_at(tempo.beat_at(self.time_of(lanes, p.x).max(0.0))).0;
                 let pick = if kind == Kind::Keys { Pick::Key(bar) } else { Pick::Signature(bar) };
                 self.lane.edit = self.edit_text(pick).map(|text| Edit { pick, text: TextField::selected(text), held: None });
+            }
+            (None, true) if kind == Kind::Comments => {
+                // On the range when the place is in it, else on that place, snapped.
+                let at = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));
+                self.new_comment(&json!({ "on": "here", "seconds": at }));
             }
             (None, true) => self.add_at(lanes, p, kind),
             (None, false) => {}

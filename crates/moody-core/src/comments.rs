@@ -26,10 +26,11 @@ const CONVERSATION: Param = Param::text("conversation", "A conversation's id; em
 
 pub(crate) fn actions() -> Vec<ActionDef> {
     const ADD: &[Param] = &[
-        Param::text("text", "The first message", None),
+        // Empty in the window opens a field for it there; a script gives the words.
+        Param::text("text", "The first message; empty opens a field for it in the window", Some("")),
         Param::text(
             "on",
-            "What it is on: \"items\", \"track\", \"section\", \"range\", \"bar\" or \"song\"; empty is what is selected (the selected items, else the time range, else the bar at the playhead)",
+            "What it is on: \"items\", \"track\", \"section\", \"range\", \"bar\", \"here\" (the range if the playhead is in it, else its bar) or \"song\"; empty is what is selected (the selected items, else the time range, else the bar at the playhead)",
             Some(""),
         ),
         Param::text(
@@ -172,6 +173,13 @@ fn target_of(s: &Session, on: &str, id: &str, at: f64) -> Result<Target, Error> 
         "section" => Target::Section { section: id.parse::<SectionId>().map_err(|_| bad("a section"))? },
         "range" => range().ok_or_else(|| Error::Refused("there is no time range".into()))?,
         "bar" => bar(),
+        "here" => {
+            let t = if at.is_finite() { at } else { s.view().cursor };
+            match s.view().range.filter(|(a, b)| t >= *a && t < *b) {
+                Some(_) => range().expect("checked above"),
+                None => bar(),
+            }
+        }
         other => return Err(Error::Refused(format!("a comment cannot be on “{other}”"))),
     })
 }

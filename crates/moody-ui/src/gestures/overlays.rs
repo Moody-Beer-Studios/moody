@@ -61,6 +61,7 @@ pub(crate) const ON_TEMPO: Place = Place(X, "Tempo point");
 pub(crate) const ON_SIGNATURE: Place = Place(X, "Signature");
 pub(crate) const ON_KEY: Place = Place(X, "Key change");
 pub(crate) const ON_SECTIONS_LANE: Place = Place(X, "Sections lane where it is empty");
+pub(crate) const ON_COMMENTS_LANE: Place = Place(X, "Comments lane where it is empty");
 pub(crate) const ON_SIGNATURE_LANE: Place = Place(X, "Signature lane where it is empty");
 pub(crate) const ON_KEY_LANE: Place = Place(X, "Key lane where it is empty");
 pub(crate) const ON_TEMPO_LANE: Place = Place(X, "Tempo lane where it is empty");
@@ -120,7 +121,7 @@ pub(crate) const MENU_BAR: Place = Place(Zone::Window, "Menu bar of the system")
 pub(crate) const TITLE_BAR: Place = Place(Zone::Window, "Title bar");
 
 /// The lanes above the tracks where they hold nothing.
-const ON_LANES: &[Place] = &[ON_SECTIONS_LANE, ON_SIGNATURE_LANE, ON_KEY_LANE, ON_TEMPO_LANE];
+const ON_LANES: &[Place] = &[ON_SECTIONS_LANE, ON_COMMENTS_LANE, ON_SIGNATURE_LANE, ON_KEY_LANE, ON_TEMPO_LANE];
 /// What such a lane holds.
 const ON_PICKED: &[Place] = &[ON_SECTION, ON_MARKER, ON_TEMPO, ON_SIGNATURE, ON_KEY];
 /// Where a press acts at once, closes what it was on or does nothing: nothing is held
