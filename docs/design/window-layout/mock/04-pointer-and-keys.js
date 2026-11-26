@@ -337,6 +337,7 @@ const DEMOS = {
   inspector: () => { S.sel = new Set(['drums']); S.pathSel = new Set(['drums']); S.left = 'inspector'; S.sheet = null; S.isec = {}; },
   plugin: () => { S.sel = new Set(['gl']); S.sheet = null; S.plugwins = []; openPlug('gl', 0); },
   builtin: () => { S.sel = new Set(['vox']); S.pathSel = new Set(['vox']); S.sheet = null; S.plugwins = []; S.detail = null; openPlug('vox', 0); },
+  newfx: () => { S.sel = new Set(['gr']); S.pathSel = new Set(['gr']); S.sheet = null; S.plugwins = []; S.detail = null; openPlug('gr', 1); openPlug('vox', 2); openPlug('bass', 0); openPlug('gl', 1); S.plugwins.forEach((p, k) => { p.x = 150 + k * 250; p.y = 120 + (k % 2) * 30; }); },
   lrecord: () => applyLayout('record'), ledit: () => applyLayout('edit'), lmix: () => applyLayout('mix'), lscreens: () => applyLayout('screens'),
   tracks: () => { S.left = 'tracks'; S.sheet = null; S.hidden = new Set(['vox']); },
   compact: () => { S.hpreset = 'compact'; S.header = buckets(HPRESET.compact); S.sheet = null; },
