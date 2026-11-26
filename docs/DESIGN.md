@@ -1381,6 +1381,12 @@ All editing is non-destructive: items are windows onto immutable source files.
   the pointer; on the waveform a click places the playhead and a drag selects a stretch,
   which `⌥↑`/`⌥↓` raise or lower by 1 dB (`⇧`: 0.1) and `⌫` puts back to 0 dB, with 10 ms
   ramps (the keys of the velocity and of deleting a note, after a press in the Editor).
+  The stretch selects the gain points inside it too (`⇧` or `⌘` at the press adds them to
+  those selected), and a click selects a point (`⌘` toggles it, `⇧` toggles it at the press
+  with no drag after): a drag on a selected point, or on the line between two, moves every
+  selected point by as much, and with points selected and no stretch `⌥↑`/`⌥↓` move them and
+  `⌫` removes them. A selected point is drawn larger, in the accent; the selection is
+  the view's, not saved nor undone.
   Draw adds a point or draws the line, Erase removes points pressed or passed over, Mute
   mutes the stretch dragged over (5 ms ramps), Split cuts the item and the Editor follows
   the part pressed in; the others work as Select. Each is one undo step, on the item

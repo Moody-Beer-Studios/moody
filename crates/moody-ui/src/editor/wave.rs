@@ -6,7 +6,8 @@
 //! faint outside it, its transients and warp markers, and the gain line over it, 10 points a
 //! dB so that a drag of 0.1 dB a point stays under the pointer. Select drags the line's
 //! points up and down and selects a stretch of time off it, which `⌥↑` `⌥↓` and `⌫` then
-//! change the line over; Draw draws the line, Erase takes its points away, Mute mutes a
+//! change the line over; the stretch selects the points inside it too, and a click selects a
+//! point, so that a drag on one moves them all (`#audio-gainsel`); Draw draws the line, Erase takes its points away, Mute mutes a
 //! stretch dragged over, Split cuts the item. Every change is one of the core's gain line
 //! actions, previewed while dragged and one undo step when let go.
 //!
@@ -52,6 +53,8 @@ pub struct WaveLayout {
     pub points: Vec<(usize, Pos2)>,
     /// The stretch of time selected, seconds on the timeline.
     pub stretch: Option<(f64, f64)>,
+    /// The gain points selected, by their place in the line.
+    pub selected: Vec<usize>,
     /// The item's fades and gain handle (`wave_handles.rs`).
     pub handles: super::Handles,
     /// The Pitch view's parts, when it is shown.
@@ -83,6 +86,8 @@ const WAVE_ZOOM: (f32, f32) = (1.0, 64.0);
 const MIN_BAND_H: f32 = 40.0;
 /// The levels the scale names, when there is room between them.
 const SCALE_DB: [f64; 9] = [0.0, -6.0, -12.0, -18.0, -24.0, -36.0, -48.0, -60.0, -72.0];
+/// A selected gain point's radius, points: an unselected one's is 3.5.
+const SELECTED_R: f32 = 4.5;
 /// Transients closer than this on average are not drawn, as in the timeline.
 const MIN_GAP: f32 = 6.0;
 
@@ -249,6 +254,7 @@ impl App {
                 rate,
                 points: Vec::new(),
                 stretch,
+                selected: Vec::new(),
                 handles: super::Handles::default(),
                 pitch: None,
             }),
@@ -277,8 +283,10 @@ impl App {
                 })
                 .collect();
             let handles = super::wave_handles::handles_of(notes, item, out.pps, |t| out.x_of(t));
+            let selected = self.gain_selected(item);
             if let Some(audio) = &mut out.audio {
                 audio.points = points;
+                audio.selected = selected;
                 audio.handles = handles;
             }
         }
@@ -342,6 +350,7 @@ impl App {
                 self.editor.pitch.remove(&track);
             }
             self.editor_lets_go();
+            self.editor.gain_sel = None;
             return true;
         }
         if self.pitch_head_press(p, layout, item) {
@@ -417,24 +426,96 @@ impl App {
             }
             MUTE => {
                 let from = t.clamp(item.start, item.end());
-                self.editor.press = EdPress::Stretch { at: p, from, mute: true, moved: false };
+                self.editor.press = EdPress::Stretch { at: p, from, mute: true, moved: false, kept: Vec::new() };
             }
             _ => {
                 let base = |i: usize| line.points()[i].v;
+                let selected = self.gain_selected(item);
+                let secs = |list: &[usize]| list.iter().map(|&i| line.points()[i].t).collect::<Vec<f64>>();
+                let all = |list: &[usize]| list.iter().map(|&i| (i, base(i))).collect::<Vec<_>>();
+                let mut then = None;
                 let (which, new) = match hit {
-                    GainHit::Point(i) => (vec![(i, base(i))], None),
+                    GainHit::Point(i) if mods.shift => {
+                        // ⇧ toggles the point at once, as on an automation point; no drag follows.
+                        self.does(Kind::Click);
+                        let mut now = selected.clone();
+                        match now.iter().position(|&j| j == i) {
+                            Some(k) => _ = now.remove(k),
+                            None => now.push(i),
+                        }
+                        self.editor.gain_sel = Some((id, secs(&now)));
+                        return;
+                    }
+                    GainHit::Point(i) => {
+                        let was = selected.contains(&i);
+                        let now = match (was, mods.command) {
+                            (true, _) => selected.clone(),
+                            (false, true) => selected.iter().copied().chain([i]).collect(),
+                            (false, false) => vec![i],
+                        };
+                        // Let go of without moving: ⌘ takes a selected point out, a plain click
+                        // on one of several selects it alone.
+                        then = match (was, mods.command) {
+                            (true, true) => Some(secs(&now.iter().copied().filter(|&j| j != i).collect::<Vec<_>>())),
+                            (true, false) if now.len() > 1 => Some(secs(&[i])),
+                            _ => None,
+                        };
+                        self.editor.gain_sel = Some((id, secs(&now)));
+                        (all(&now), None)
+                    }
                     GainHit::Line { left: None, right: None } => (Vec::new(), Some(source_of(item, t))),
+                    GainHit::Line { left: Some(l), right: Some(r) } if selected.contains(&l) && selected.contains(&r) => {
+                        (all(&selected), None)
+                    }
                     GainHit::Line { left, right } => (left.into_iter().chain(right).map(|i| (i, base(i))).collect(), None),
                     GainHit::Wave => {
                         let from = t.clamp(item.start, item.end());
-                        self.editor.press = EdPress::Stretch { at: p, from, mute: false, moved: false };
+                        // ⇧ or ⌘ at the press: the band adds to the points selected.
+                        let kept = if mods.shift || mods.command { secs(&selected) } else { Vec::new() };
+                        self.editor.press = EdPress::Stretch { at: p, from, mute: false, moved: false, kept };
                         return;
                     }
                 };
                 let finer = Finer::new(p.round(), mods.shift);
-                self.editor.press = EdPress::GainMove { at: p, item: id, line, which, new, finer, moved: false };
+                self.editor.press = EdPress::GainMove { at: p, item: id, line, which, new, finer, moved: false, then };
             }
         }
+    }
+
+    /// The gain points of `item` selected, by their place in its line.
+    pub(super) fn gain_selected(&self, item: &Item) -> Vec<usize> {
+        let Some((_, secs)) = self.editor.gain_sel.as_ref().filter(|(id, _)| *id == item.id) else { return Vec::new() };
+        (item.gain_line.points().iter().enumerate()).filter(|(_, p)| secs.contains(&p.t)).map(|(i, _)| i).collect()
+    }
+
+    /// `⌥↑` `⌥↓` and `⌫` with gain points selected and no stretch: raise or lower them by
+    /// 1 dB (`⇧` 0.1), or remove them, as one step. None when none is selected.
+    fn gain_selected_key(&mut self, id: ItemId, key: &str, args: &Value) -> Option<(String, Value)> {
+        let item = self.session.project().item(id)?.item.clone();
+        let selected = self.gain_selected(&item);
+        if selected.is_empty() {
+            return None;
+        }
+        let line = match key {
+            "note.adjust_velocity" => {
+                let by = args.get("by").and_then(Value::as_f64).unwrap_or(0.0);
+                let db = by.signum() * if by.abs() >= 10.0 { 0.1 } else { 1.0 };
+                let mut out = item.gain_line.clone();
+                for &i in &selected {
+                    // Silence stays silence: a raise from −∞ has nothing to start from.
+                    if out.0[i].v > FADER_FLOOR_DB {
+                        let v = ((out.0[i].v + db) * 100.0).round() / 100.0;
+                        out.0[i].v = v.clamp(GAIN_LINE_RANGE.0, GAIN_LINE_RANGE.1);
+                    }
+                }
+                out
+            }
+            _ => {
+                self.editor.gain_sel = None;
+                without(&item.gain_line, &selected)
+            }
+        };
+        Some(("item.set_gain_line".into(), json!({ "item": id.to_string(), "points": points_text(&line) })))
     }
 
     /// Previews `line` as the gain line of `item`.
@@ -447,7 +528,7 @@ impl App {
     pub(super) fn wave_drag(&mut self, p: Pos2, layout: &EditorLayout, moved_now: bool, fine: bool) {
         let Some(item) = layout.item.and_then(|id| self.session.project().item(id)).map(|f| f.item.clone()) else { return };
         match &mut self.editor.press {
-            EdPress::GainMove { at, item: id, line, which, new, finer, moved } => {
+            EdPress::GainMove { at, item: id, line, which, new, finer, moved, .. } => {
                 let dy = at.y - p.y;
                 if !*moved && dy.abs() <= 2.0 {
                     return;
@@ -469,10 +550,11 @@ impl App {
                     lead = Some(v);
                 }
                 let id = *id;
+                let many = if which.len() > 1 { format!(" · {} points", which.len()) } else { String::new() };
                 if first {
                     self.does_live(Kind::Drag, SHIFT);
                 }
-                self.editor.label = lead.map(|db| db_label(db, fine));
+                self.editor.label = lead.map(|db| db_label(db, fine) + &many);
                 self.preview_line(id, out);
             }
             EdPress::GainDraw { at, item: id, line, drawn, last, moved } => {
@@ -528,7 +610,7 @@ impl App {
                 self.editor_drags();
                 self.preview_line(id, next);
             }
-            EdPress::Stretch { at, from, moved, .. } => {
+            EdPress::Stretch { at, from, mute, moved, kept } => {
                 if !*moved && (p.x - at.x).abs() <= 3.0 {
                     return;
                 }
@@ -536,11 +618,27 @@ impl App {
                 *moved = true;
                 let to = layout.time_at(p.x).clamp(item.start, item.end());
                 let (a, b) = (from.min(to), from.max(to));
+                let (mute, mut chosen, kept) = (*mute, kept.clone(), kept.clone());
                 if first {
-                    self.editor_drags();
+                    // Selecting reads ⇧ and ⌘ at the press; Mute reads nothing.
+                    if mute { self.editor_drags() } else { self.does(Kind::Drag) }
                 }
                 self.editor.stretch = Some((item.id, a, b));
-                self.editor.label = Some(format!("{:.3} s", b - a));
+                let label = format!("{:.3} s", b - a);
+                if mute {
+                    self.editor.label = Some(label);
+                    return;
+                }
+                let inside: Vec<f64> =
+                    item.gain_line.points().iter().map(|q| q.t).filter(|&s| (a..=b).contains(&time_of(&item, s))).collect();
+                let n = inside.len();
+                chosen.extend(inside.into_iter().filter(|s| !kept.contains(s)));
+                self.editor.gain_sel = Some((item.id, chosen));
+                self.editor.label = Some(match n {
+                    0 => format!("{label} · no points"),
+                    1 => format!("{label} · 1 point"),
+                    n => format!("{label} · {n} points"),
+                });
             }
             _ => {}
         }
@@ -550,6 +648,9 @@ impl App {
     /// muted. What a drag previewed is committed after.
     pub(super) fn wave_release(&mut self, press: &EdPress, layout: &EditorLayout, mods: Modifiers) {
         self.wave_handle_release(press);
+        if let EdPress::GainMove { moved: false, item, then: Some(then), .. } = press {
+            self.editor.gain_sel = Some((*item, then.clone()));
+        }
         match *press {
             EdPress::GainMove { moved: false, .. } => self.does(Kind::Click),
             EdPress::PitchMove { .. } => self.pitch_release(press),
@@ -563,6 +664,7 @@ impl App {
             EdPress::Stretch { moved: false, mute: false, at, .. } => {
                 self.does(Kind::Click);
                 self.editor.stretch = None;
+                self.editor.gain_sel = None;
                 self.act("cursor.set", json!({ "seconds": self.editor_place(layout, at.x, !mods.command) }));
             }
             EdPress::Stretch { moved: true, mute: true, .. } => {
@@ -590,6 +692,9 @@ impl App {
             return Some((id.to_string(), args.clone()));
         }
         let Some((_, from, to)) = self.editor.stretch.filter(|(i, ..)| *i == item) else {
+            if let Some(next) = self.gain_selected_key(item, id, args) {
+                return Some(next);
+            }
             self.message =
                 "select a stretch of the waveform first: ⌥↑ and ⌥↓ raise and lower the gain line over it, ⌫ puts it back to 0 dB"
                     .into();
@@ -828,8 +933,13 @@ impl App {
             last = next;
         }
         painter.add(Shape::mesh(mesh));
-        for (_, at) in &w.points {
-            painter.circle(*at, 3.5, t.cap, Stroke::new(1.0, t.lane));
+        // A selected point is larger and in the accent, as an automation point lit is,
+        // ringed in the lane's colour so that it reads over the waveform.
+        for (i, at) in &w.points {
+            match w.selected.contains(i) {
+                true => painter.circle(*at, SELECTED_R, t.accent, Stroke::new(1.5, t.lane)),
+                false => painter.circle(*at, 3.5, t.cap, Stroke::new(1.0, t.lane)),
+            };
         }
         if item.gain_line.is_empty() {
             let at = pos2(x0 + 6.0, layout.gain_y(0.0) - 3.0);
