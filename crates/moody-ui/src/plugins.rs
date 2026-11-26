@@ -81,8 +81,10 @@ impl App {
         // The editors of plug-ins in helper processes float above every app's windows, so the
         // host takes them off the screen while Moody (and every helper) is in the background.
         // The app's own word where there is one: the window is not focused under a dialog.
-        let active = moody_plugins::app_is_active().unwrap_or_else(|| ctx.input(|i| i.focused));
+        // Elsewhere, a window of Moody's has the keys: the main one, or a panel's last frame.
+        let active = moody_plugins::app_is_active().unwrap_or_else(|| ctx.input(|i| i.focused) || self.out.focused);
         self.plugins.set_app_active(active);
+        self.in_front = self.plugins.ours_active();
         self.plugins.set_render_settle(Duration::from_secs_f64(self.settings.num("plugin_settle")));
         let messages = self.plugins.tick(&mut self.session, &mut self.engine);
         if let Some(last) = messages.into_iter().last() {
