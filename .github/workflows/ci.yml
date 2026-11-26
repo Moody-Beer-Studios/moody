@@ -1,6 +1,7 @@
 # What tools/check.sh runs before every commit (rustfmt, the tests, clippy), on Linux and
-# Windows for every push. macOS runs only when asked: its minutes cost ten times Linux's, and
-# every commit is checked on a Mac before it is made.
+# Windows for every push to master, and when run by hand (from any branch). Other branches and
+# pull requests get no run: the minutes are limited, and every commit is checked on a Mac before
+# it is made. macOS runs only when asked: its minutes cost ten times Linux's.
 #
 # A push that only changes docs/ runs nothing (the design page's exports); a manual run still can.
 #
@@ -11,6 +12,7 @@ name: CI
 
 on:
   push:
+    branches: [master]
     # The design page's exports and the other docs change no code.
     paths-ignore:
       - 'docs/**'
