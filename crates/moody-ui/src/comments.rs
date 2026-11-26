@@ -73,6 +73,9 @@ pub(crate) struct Comments {
     message_rects: Vec<(EventId, Rect)>,
     /// The line of the `@` list chosen with the arrows.
     name_chosen: usize,
+    /// How long the file was when last read, and when that was looked at.
+    file_len: Option<u64>,
+    file_checked: f64,
     /// The field's words when Escape put the `@` list away: it stays away until they change.
     names_away: Option<String>,
     /// Where the assistant's buttons were drawn last, in the open conversation.
@@ -207,6 +210,36 @@ impl App {
             Ok(()) => self.comments.unwritten.clear(),
             Err(e) => self.message = format!("comments not written: {e}"),
         }
+    }
+
+    /// Lines another program added to the file (`moody mcp`, a synced folder) are taken in
+    /// within a second, whether or not anything else happens in the window.
+    pub(crate) fn watch_comments(&mut self, ctx: &egui::Context, now: f64) {
+        if self.store().is_none() {
+            return;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        if (now - self.comments.file_checked).abs() < 0.5 {
+            return;
+        }
+        self.comments.file_checked = now;
+        let Some(file) = self.store().map(|s| s.comments_file()) else { return };
+        let len = std::fs::metadata(file).map(|m| m.len()).ok();
+        if len == self.comments.file_len {
+            return;
+        }
+        self.comments.file_len = len;
+        let Some(store) = self.store() else { return };
+        match store.read_comments() {
+            Ok(read) => self.session.merge_comments(&read),
+            Err(e) => self.message = format!("comments: {e}"),
+        }
+        // Answered from outside (`moody mcp`): a failure of its own here is old news.
+        let comments = self.session.comments();
+        let answered = |id: &ConversationId| {
+            comments.conversation(*id).and_then(|c| c.messages.last()).is_some_and(|m| m.by == moody_model::ASSISTANT)
+        };
+        self.assistant.asks.retain(|id, ask| !(matches!(ask, crate::assistant::Ask::Failed(_)) && answered(id)));
     }
 
     /// The conversations that have a pin: the open ones, the resolved ones too while the
@@ -1040,8 +1073,10 @@ impl App {
                     // Its proposal: what it would do, with Audition and Apply while it can
                     // still be applied.
                     if let Some(p) = &m.proposal {
-                        let auditioning = self.assistant.audition.is_some();
-                        let (line, buttons) = match (m.applied, self.session.proposal_of(c.id, m.id)) {
+                        // While it is auditioned the lanes have it: an item it removes is gone meanwhile.
+                        let auditioning = self.assistant.audition.as_ref().is_some_and(|a| a.message == m.id);
+                        let can = if auditioning { Ok(p.clone()) } else { self.session.proposal_of(c.id, m.id) };
+                        let (line, buttons) = match (m.applied, can) {
                             (Some((by, at)), _) => {
                                 let who = self.session.comments().name(by).unwrap_or("someone");
                                 (format!("Applied by {who} · {}: {}", ago(at.unix_ms(), now), p.says), Vec::new())

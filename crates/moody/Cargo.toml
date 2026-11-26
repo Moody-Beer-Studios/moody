@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 moody-analysis = { path = "../moody-analysis" }
+moody-assistant = { path = "../moody-assistant" }
 moody-core = { path = "../moody-core" }
 moody-engine = { path = "../moody-engine" }
 moody-model.workspace = true
@@ -17,4 +18,5 @@ assert_no_alloc = "1.1.2"
 
 [dev-dependencies]
 hound = "3.5.1"
+serde_json.workspace = true
 tempfile = "3.27.0"

@@ -685,7 +685,9 @@ struct ActionDef {
   never throws you across the project. Undo does bring back the selection the step
   started from.
 - A **proposal** is a transaction applied to a fork of the document. The UI renders the
-  diff as a ghost; accept merges it, discard drops it.
+  diff as a ghost; accept merges it, discard drops it. As built: an action and its arguments
+  kept in a comment line; `Session::proposed` runs it on `Session::fork` for the ghost, and
+  *Apply* runs it on the session as any action is run.
 
 ## 11. API, CLI, scripting, MCP
 
@@ -699,7 +701,10 @@ struct ActionDef {
 - **Lua** scripts live in the user's config folder and register as actions, so they appear
   in the palette and can be bound to keys.
 - **MCP** maps tools onto the same API: describe the project, list and run actions, analyse
-  transients or loudness, create / inspect / apply a proposal, render.
+  transients or loudness, create / inspect / apply a proposal, render. As built (`moody mcp`,
+  `crates/moody/src/mcp.rs` and `moody_assistant::mcp`): the assistant's tools, the song as
+  last saved and its comments, an answer with a proposal written as a comment line; no
+  action is run and nothing rendered through it (DESIGN §16).
 
 ## 12. Configuration
 

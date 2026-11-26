@@ -21,6 +21,7 @@ mod items;
 pub(crate) use items::fade_bend;
 pub(crate) mod notes;
 mod overview;
+mod proposal;
 mod range;
 mod snap;
 mod stretch;

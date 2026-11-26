@@ -2653,6 +2653,7 @@ impl App {
         self.watch_device_maps(now);
         self.watch_track_presets(now);
         self.watch_config(now);
+        self.watch_comments(ctx, now);
         let drum_maps = self.drum_maps_dir();
         self.editor.maps.watch(&drum_maps, now);
         if self.measuring.as_ref().is_some_and(|m| Instant::now() >= m.until) {

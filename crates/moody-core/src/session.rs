@@ -425,6 +425,28 @@ impl Session {
         &self.project
     }
 
+    /// A session of its own on a copy of the song, with what the frontend told this one
+    /// (the analyses, the plug-ins, the keys) and no undo: what an action would do is run
+    /// there and looked at, and this one is left as it is (a proposal's ghost).
+    pub fn fork(&self) -> Session {
+        let mut fork = Session::new(self.project.clone());
+        fork.view = self.view.clone();
+        fork.revision = self.revision;
+        fork.saved = self.saved;
+        fork.actions = self.actions.clone();
+        fork.installed = self.installed.clone();
+        fork.plugin_params = self.plugin_params.clone();
+        fork.device_maps = self.device_maps.clone();
+        fork.keys = self.keys.clone();
+        fork.track_presets = self.track_presets.clone();
+        fork.analysis = self.analysis.clone();
+        fork.pitch = self.pitch.clone();
+        fork.sung = self.sung.clone();
+        fork.comments = self.comments.clone();
+        fork.author = self.author.clone();
+        fork
+    }
+
     /// Takes in what the frontend worked out about a source, in the background: its
     /// transients and levels. Not an edit: nothing is compiled again for it.
     pub fn set_analysis(&mut self, source: SourceId, analysis: Arc<Analysis>) {

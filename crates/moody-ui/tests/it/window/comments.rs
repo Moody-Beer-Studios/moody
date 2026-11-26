@@ -582,3 +582,31 @@ fn a_message_that_names_you_is_new_and_says_so_in_its_row_until_it_is_opened() {
     assert_eq!(rig.app.new_comments(), 0, "opened, it is read");
     rig.look_at("conversation", open(&rig).unwrap().rect.expand(4.0));
 }
+
+#[test]
+fn lines_another_program_adds_to_the_file_are_taken_in_while_the_window_is_open() {
+    let mut rig = Rig::new("comment-outside");
+    let id = comment_on_first_item(&mut rig, "@Moody what about the end?");
+    let failed = |rig: &Rig| rig.texts().iter().any(|(_, t)| t.contains("Settings › Assistant makes one"));
+    assert!(failed(&rig), "with no connection of its own, the window says so");
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::S, CMD);
+    let store = rig.app.store().expect("saved, it has a folder").clone();
+    rig.wait(1.0);
+    // As `moody mcp` answers: another session on the same files.
+    let mut outside = moody_core::Session::new(rig.app.session().project().clone());
+    outside.set_comments(store.read_comments().unwrap());
+    outside.answer(id, "Let it ring out.", "Claude Code", None).unwrap();
+    store.append_comments(&outside.take_comment_lines()).unwrap();
+    rig.wait(1.0);
+    let messages = &rig.app.session().comments().conversation(id).unwrap().messages;
+    assert_eq!(messages.len(), 2, "the answer is in");
+    assert_eq!((messages[1].text.as_str(), messages[1].via.as_deref()), ("Let it ring out.", Some("Claude Code")));
+    assert!(rig.redraw_wait() <= std::time::Duration::from_secs(1), "the window looks again within a second");
+    rig.app.session_mut().view_mut().conversation = Some(id);
+    rig.frame(vec![], NONE);
+    assert!(!failed(&rig), "answered from outside, the failure is old news");
+    // Read again, nothing is doubled.
+    rig.wait(1.0);
+    assert_eq!(rig.app.session().comments().conversation(id).unwrap().messages.len(), 2);
+}

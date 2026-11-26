@@ -165,6 +165,16 @@ impl Session {
         Ok(())
     }
 
+    /// The song as the proposal of `message` would leave it, worked out on a fork: this
+    /// session, its undo and the engine are not touched.
+    pub fn proposed(&self, conversation: ConversationId, message: EventId) -> Result<Project, Error> {
+        let proposal = self.proposal_of(conversation, message)?;
+        let mut fork = self.fork();
+        fork.view_mut().selection.items = proposal.items.iter().copied().collect();
+        fork.run(&proposal.action, proposal.args)?;
+        Ok(fork.project)
+    }
+
     /// Says that the proposal of `message` was applied, by the one writing: a line. The
     /// window runs the action itself, as it runs every action, and then says so.
     pub fn mark_applied(&mut self, conversation: ConversationId, message: EventId) {

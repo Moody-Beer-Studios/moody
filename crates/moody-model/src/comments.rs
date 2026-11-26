@@ -283,7 +283,8 @@ impl Comments {
         for (id, event) in &other.events {
             self.events.entry(*id).or_insert_with(|| event.clone());
         }
-        self.skipped += other.skipped;
+        // The same file read again: its broken lines are the ones counted before, and more.
+        self.skipped = self.skipped.max(other.skipped);
         self.fold();
     }
 

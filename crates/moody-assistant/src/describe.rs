@@ -87,6 +87,41 @@ pub fn song(session: &Session) -> String {
     out
 }
 
+/// What `on` is, in a few words: "the track \"Gtr\"", "bars 3–6", "the item \"Vox 1\" (id …) on \"Vox\"".
+pub fn what(session: &Session, on: &Target) -> String {
+    let project = session.project();
+    let tempo = &project.props.tempo;
+    match on {
+        Target::Song => "the song as a whole".into(),
+        Target::Track { track } => {
+            project.track(*track).map_or("a track that was deleted".into(), |t| format!("the track \"{}\"", t.props.name))
+        }
+        Target::Section { section } => match project.props.sections.iter().find(|s| s.id == *section) {
+            Some(s) => format!("the section \"{}\" ({})", s.name, bars(tempo, s.start, s.end())),
+            None => "a section that was removed".into(),
+        },
+        Target::Bar { at } => bar_beat(tempo, moody_core::secs_at(tempo, *at)),
+        Target::Stretch { start, end } => bars(tempo, moody_core::secs_at(tempo, *start), moody_core::secs_at(tempo, *end)),
+        Target::Items { items } => {
+            let named: Vec<String> = items
+                .iter()
+                .map(|id| match project.item(*id) {
+                    Some(f) => {
+                        let name = f.item.name.clone().unwrap_or_else(|| f.track.props.name.clone());
+                        format!(
+                            "the item \"{name}\" (id {id}) on \"{}\", {}",
+                            f.track.props.name,
+                            bars(tempo, f.item.start, f.item.end())
+                        )
+                    }
+                    None => "an item that was deleted".into(),
+                })
+                .collect();
+            named.join("; ")
+        }
+    }
+}
+
 /// What `on` is, with an analysis of what is there.
 pub fn on(session: &Session, on: &Target) -> String {
     let project = session.project();

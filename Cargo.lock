@@ -2438,11 +2438,13 @@ dependencies = [
  "assert_no_alloc",
  "hound",
  "moody-analysis",
+ "moody-assistant",
  "moody-core",
  "moody-engine",
  "moody-model",
  "moody-plugins",
  "moody-ui",
+ "serde_json",
  "tempfile",
 ]
 

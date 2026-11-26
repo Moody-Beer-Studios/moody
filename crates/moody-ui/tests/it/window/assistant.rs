@@ -2,6 +2,7 @@
 //! service and keys kept in memory. No test reaches the network or the keychain.
 
 use super::*;
+use eframe::egui::Rect;
 use moody_assistant::{Client, Failure, Keys, MemoryKeys, Method, Request, StandIn};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -400,4 +401,59 @@ fn audition_plays_the_proposal_and_takes_it_back_when_playback_stops() {
     assert_eq!(rig.app.session().redo_title(), None, "there is nothing to redo");
     assert!(messages(&rig, id)[1].applied.is_none());
     assert!(drawn(&rig).iter().any(|t| t == "Apply"));
+}
+
+/// The words drawn in `rect` of the lanes.
+fn in_lanes(rig: &Rig, rect: Rect) -> Vec<String> {
+    rig.texts_in(rect.intersect(rig.app.layout().lanes))
+}
+
+#[test]
+fn a_proposal_is_drawn_in_the_lanes_as_it_would_leave_them_and_changes_nothing() {
+    let mut rig = Rig::new("assistant-ghost");
+    let rounds =
+        vec![vec![("propose", json!({ "action": "item.move_by", "args": { "seconds": 2.0 }, "says": "Move it later" }))]];
+    serve(&mut rig, calling(rounds, "Move it 2 s later."));
+    connect(&mut rig, "Ollama");
+    let id = comment_on_first_item(&mut rig, "@Moody late? ");
+    until(&mut rig, "the answer", |rig| messages(rig, id).len() == 2);
+    rig.frame(vec![], NONE);
+    let item = rig.items(0)[0].clone();
+    let (undo, revision) = (rig.undo_title(), rig.app.session().revision());
+    // Where it would be: 2 s later, tagged; where it is, nothing said.
+    let later = Rect::from_min_max(rig.at(item.start + 2.0, 0, 0.0), rig.at(item.start + 2.0 + item.len, 0, 1.0));
+    assert!(in_lanes(&rig, later).iter().any(|t| t == "proposed"), "{:?}", in_lanes(&rig, later));
+    let now = Rect::from_min_max(rig.at(item.start, 0, 0.0), rig.at(item.start + 1.9, 0, 1.0));
+    assert!(!in_lanes(&rig, now).iter().any(|t| t == "proposed"));
+    rig.look_at("ghost", rig.row_rect(0));
+    assert_eq!((rig.items(0)[0].start, rig.undo_title(), rig.app.session().revision()), (item.start, undo, revision));
+
+    // Applied, it is in the lanes for real and the ghost is gone.
+    click_word(&mut rig, "Apply");
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.items(0)[0].start, item.start + 2.0);
+    assert!(!rig.texts().iter().any(|(_, t)| t == "proposed"), "no ghost once applied");
+}
+
+#[test]
+fn the_ghost_shows_only_while_its_conversation_is_open_and_not_while_it_is_auditioned() {
+    let mut rig = Rig::new("assistant-ghost-open");
+    let rounds = vec![vec![("propose", json!({ "action": "item.delete", "says": "Remove it" }))]];
+    serve(&mut rig, calling(rounds, "Remove it."));
+    connect(&mut rig, "Ollama");
+    let id = comment_on_first_item(&mut rig, "@Moody needed? ");
+    until(&mut rig, "the answer", |rig| messages(rig, id).len() == 2);
+    rig.frame(vec![], NONE);
+    let ghost = rig.item_rect(0, 0);
+    assert!(in_lanes(&rig, ghost).iter().any(|t| t == "removed"), "{:?}", in_lanes(&rig, ghost));
+    click_word(&mut rig, "Audition");
+    rig.frame(vec![], NONE);
+    assert!(!rig.texts().iter().any(|(_, t)| t == "removed"), "the lanes have it for real meanwhile");
+    click_word(&mut rig, "Stop");
+    rig.frame(vec![], NONE);
+    assert!(rig.texts().iter().any(|(_, t)| t == "removed"));
+    rig.key(Key::Escape, NONE);
+    rig.frame(vec![], NONE);
+    assert!(rig.app.session().view().conversation.is_none());
+    assert!(!rig.texts().iter().any(|(_, t)| t == "removed"), "closed, it is gone");
 }

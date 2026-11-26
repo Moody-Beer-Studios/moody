@@ -1346,8 +1346,11 @@ Designed on the design page (section *Comments*), built in its steps.
   `actions`, `propose`; a proposal is an action with its arguments, checked, shown under the
   answer with *Audition* (applied while it plays, then taken back) and *Apply* (one undo step,
   and a line saying who applied it).
-- Next: the ghost of a proposal in the lanes (O-6) and `moody mcp` with the same tools
-  (O-5) (step 11).
+- Done (2026-11-26): the ghost and `moody mcp` (step 11; DESIGN §16): a proposal is drawn in
+  the lanes as it would leave them, worked out on a fork of the session; `moody mcp PROJECT`
+  gives an assistant outside the same tools over MCP, with `conversations` and `reply`, and
+  the window takes in the lines it writes within a second. Not tried with a real client
+  (Claude Code, Claude Desktop): the protocol is tested against the built binary.
 
 ### From hands-on use
 

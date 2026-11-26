@@ -19,7 +19,7 @@ pub(super) struct Paint<'a> {
     ruler_clip: egui::Painter,
     pub(super) head_clip: egui::Painter,
     /// The tracks' rows, as `App::track_rows` has them.
-    geometry: Vec<Row>,
+    pub(super) geometry: Vec<Row>,
     tempo: TempoMap,
     pps: f64,
     scroll_t: f64,
@@ -120,6 +120,7 @@ impl App {
         self.draw_range(painter, &d.lane_clip, rect, lanes);
         self.draw_drop_hint(&d);
         self.draw_import_ghosts(painter, f);
+        self.draw_proposal_ghost(&d);
         self.draw_hot_zone(&d, later.hot.as_ref());
         self.draw_band(&d);
         self.draw_stretch_ratio(&d);

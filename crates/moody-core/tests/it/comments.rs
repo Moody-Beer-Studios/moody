@@ -421,3 +421,25 @@ fn a_proposal_is_applied_once_as_one_undo_step_with_its_items_selected() {
     a.s.undo();
     assert_eq!(gain(&a.s, a.item), 0.0);
 }
+
+#[test]
+fn a_proposal_is_worked_out_on_a_fork_and_leaves_the_session_as_it_was() {
+    let mut a = song();
+    let c = a.s.start_conversation(Target::Items { items: vec![a.item] }, "@Moody too loud?").unwrap();
+    let proposal =
+        Proposal { action: "item.set_gain".into(), args: json!({ "db": -3.0 }), items: vec![a.item], says: "Lower it".into() };
+    let m = a.s.answer(c, "Lower it by 3 dB.", "Claude", Some(proposal)).unwrap();
+    select(&mut a.s, &[a.other]);
+    let (before, steps, revision) = (a.s.project().clone(), a.s.undo_len(), a.s.revision());
+    let _ = a.s.take_changes();
+    let proposed = a.s.proposed(c, m).unwrap();
+    assert_eq!(proposed.item(a.item).unwrap().item.gain_db, -3.0, "the copy has it");
+    assert_eq!(proposed.item(a.other).unwrap().item.gain_db, 0.0);
+    assert_eq!(a.s.project(), &before, "the song has not");
+    assert_eq!((a.s.undo_len(), a.s.revision()), (steps, revision));
+    assert!(a.s.take_changes().is_empty(), "nothing for the engine");
+    assert_eq!(a.s.view().selection.items.iter().copied().collect::<Vec<_>>(), [a.other], "the selection is kept");
+    // Once applied there is nothing to work out.
+    a.s.apply_proposal(c, m).unwrap();
+    assert!(a.s.proposed(c, m).is_err());
+}

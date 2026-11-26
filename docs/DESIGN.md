@@ -2559,7 +2559,7 @@ need nothing else running.) Two rules:
   reply that does not name it asks nothing.
 
   **As built: its tools and proposals (step 10).** It is given four tools
-  (`moody_assistant::tools`, which `moody mcp` will give too): `describe` (the song),
+  (`moody_assistant::tools`, which `moody mcp` gives too): `describe` (the song),
   `analyse` (an item by id or name, a track from one bar to another, or what the
   conversation is on), `actions` (the actions a proposal can name, found by words, with
   their arguments: those that are an undo step, not the comments') and `propose` (an action
@@ -2575,6 +2575,28 @@ need nothing else running.) Two rules:
   to redo (`Session::take_back`). One whose item is gone or whose action is not there says
   why and cannot be applied. A service that refuses tools is asked without them from then
   on and answers without proposals.
+
+  **As built: the ghost and `moody mcp` (step 11).** While a conversation is open whose
+  newest proposal can still be applied, the lanes show it as it would leave them: it is run
+  on a fork of the session (`Session::fork`, `Session::proposed`: a copy of the song with the
+  analyses, no undo, nothing told to the engine), worked out again when the song changes, and
+  the items it changes, moves or adds are drawn where they would be, washed and outlined in
+  the accent with a dashed line, their waveform or notes as they would be, tagged *proposed*;
+  one it removes is hatched where it is, tagged *removed*. Nothing takes the pointer. Not
+  while it is auditioned, when the lanes have it for real, and not once applied. What is not
+  an item (a tempo, a track's fader) is not drawn; its line in the conversation says it.
+  `moody mcp PROJECT` serves the same tools over the Model Context Protocol on standard input
+  and output (`moody_assistant::mcp`; protocol versions 2024-11-05 to 2025-11-25): `describe`,
+  `analyse` and `propose` naming the conversation they are for, `actions`, and two more,
+  `conversations` (the open ones, those waiting for Moody first, each with its id, what it is
+  on and its messages) and `reply` (an answer by Moody, via the client's name, with the
+  proposal made there). It reads the song as last saved and the comments as they are,
+  again whenever either file changes, analyses the audio as the window does from the same
+  cache (a pitch only where the window found it), and writes nothing but comment lines. The
+  window reads `comments.jsonl` again within a second of another program adding to it, so
+  the answer shows with its proposal, its ghost, *Audition* and *Apply*, and a failure of the
+  window's own asking in that conversation goes. It neither runs actions nor renders: an
+  assistant's change is a proposal, and `moody render` renders.
 
 ## 17. Look
 

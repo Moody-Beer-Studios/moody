@@ -6,7 +6,7 @@
 use crate::app::App;
 use crate::palette::Choice;
 use moody_assistant::{Chat, Client, Connection, Connections, Failure, Format, Http, KNOWN, Keychain, Pending, Reply, shown};
-use moody_model::{ASSISTANT, ConversationId, EventId, Proposal, Target};
+use moody_model::{ASSISTANT, ConversationId, EventId, Item, ItemId, LaneId, Project, Proposal, Target, TrackId};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -34,6 +34,50 @@ pub(crate) struct Assistant {
     pub asks: HashMap<ConversationId, Ask>,
     /// A proposal being auditioned.
     pub audition: Option<Audition>,
+    /// The proposal of the open conversation as it would leave the lanes.
+    pub ghost: Option<Ghost>,
+}
+
+/// A proposal drawn over the lanes as it would leave them (O-6): worked out on a fork of
+/// the session (`Session::proposed`) once for each revision of the song.
+pub(crate) struct Ghost {
+    /// Which proposal, and the revision it was worked out on.
+    key: (ConversationId, EventId, u64),
+    /// Each item it would change, move or add, as it would be, and each it would remove.
+    pub items: Vec<GhostItem>,
+}
+
+/// An item of a ghost, with the track and the lane it would be on.
+#[derive(Clone, Debug)]
+pub(crate) struct GhostItem {
+    pub item: Item,
+    pub track: TrackId,
+    pub lane: LaneId,
+    /// It would be removed: drawn where it is now.
+    pub gone: bool,
+}
+
+/// What `proposed` changes of the items of `now`: those it changes, moves or adds as they
+/// would be, then those it removes as they are.
+pub(crate) fn ghost_items(now: &Project, proposed: &Project) -> Vec<GhostItem> {
+    let places = |project: &Project| -> HashMap<ItemId, GhostItem> {
+        let mut places = HashMap::new();
+        for track in project.all_tracks() {
+            for lane in &track.lanes {
+                for item in &lane.items {
+                    places.insert(item.id, GhostItem { item: item.clone(), track: track.id, lane: lane.id, gone: false });
+                }
+            }
+        }
+        places
+    };
+    let (before, after) = (places(now), places(proposed));
+    let same = |a: &GhostItem, b: &GhostItem| a.item == b.item && a.track == b.track && a.lane == b.lane;
+    let mut items: Vec<GhostItem> =
+        after.values().filter(|a| before.get(&a.item.id).is_none_or(|b| !same(a, b))).cloned().collect();
+    items.extend(before.values().filter(|b| !after.contains_key(&b.item.id)).map(|b| GhostItem { gone: true, ..b.clone() }));
+    items.sort_by(|a, b| (a.gone, a.item.start).partial_cmp(&(b.gone, b.item.start)).unwrap_or(std::cmp::Ordering::Equal));
+    items
 }
 
 /// The assistant in a conversation, until it has answered.
@@ -79,6 +123,8 @@ pub(crate) struct Audition {
     /// still the newest.
     steps: usize,
     cursor: f64,
+    /// The message whose proposal it is.
+    pub message: EventId,
 }
 
 /// A test under way: of which connection, since when, and what it will come back with.
@@ -101,6 +147,7 @@ impl Assistant {
             testing: None,
             asks: HashMap::new(),
             audition: None,
+            ghost: None,
         }
     }
 
@@ -351,6 +398,36 @@ impl App {
         }
         self.poll_test();
         self.poll_audition();
+        self.poll_ghost();
+    }
+
+    /// The proposal a ghost is drawn of: the newest that can still be applied in the open
+    /// conversation. None while one is auditioned, as the lanes then have it for real.
+    pub(crate) fn ghost_of(&self) -> Option<(ConversationId, EventId)> {
+        if self.assistant.audition.is_some() {
+            return None;
+        }
+        let id = self.session.view().conversation?;
+        let c = self.session.comments().conversation(id)?;
+        let m = c.messages.iter().rev().find(|m| m.proposal.is_some() && m.applied.is_none())?;
+        self.session.proposal_of(id, m.id).ok().map(|_| (id, m.id))
+    }
+
+    /// Works the ghost out again when the proposal or the song has changed since.
+    fn poll_ghost(&mut self) {
+        let Some((conversation, message)) = self.ghost_of() else {
+            self.assistant.ghost = None;
+            return;
+        };
+        let key = (conversation, message, self.session.revision());
+        if self.assistant.ghost.as_ref().is_some_and(|g| g.key == key) {
+            return;
+        }
+        let items = match self.session.proposed(conversation, message) {
+            Ok(proposed) => ghost_items(self.session.project(), &proposed),
+            Err(_) => Vec::new(),
+        };
+        self.assistant.ghost = Some(Ghost { key, items });
     }
 
     fn answered(&mut self, conversation: ConversationId, mut work: Work, outcome: Answer) {
@@ -454,7 +531,7 @@ impl App {
                 let on = self.session.comments().conversation(conversation).map(|c| c.on.clone());
                 let from = on.and_then(|on| self.session.comment_secs(&on)).unwrap_or(cursor);
                 self.session.view_mut().cursor = from;
-                self.assistant.audition = Some(Audition { steps: self.session.undo_len(), cursor });
+                self.assistant.audition = Some(Audition { steps: self.session.undo_len(), cursor, message });
                 if !self.playing() {
                     self.run_command("transport.toggle_play", serde_json::Value::Null);
                 }
