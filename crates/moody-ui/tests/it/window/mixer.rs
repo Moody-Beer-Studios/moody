@@ -95,6 +95,40 @@ fn a_fader_drag_sets_the_gain_as_one_undo_step_and_a_double_click_resets_it() {
 }
 
 #[test]
+fn shift_pressed_and_let_go_while_dragging_a_fader_or_a_pan_makes_it_finer_from_there_without_a_jump() {
+    let mut rig = Rig::new("mixer-shift-mid-drag");
+    rig.open_mixer();
+    let strip = rig.strip(1);
+    // Up 10 plain, 20 with ⇧ (as 2), 10 plain: as 22 plain all the way.
+    let cap = rig.fader_cap(&strip, 0.0);
+    rig.press(cap, NONE);
+    rig.move_to(cap - vec2(0.0, 10.0), NONE);
+    rig.move_to(cap - vec2(0.0, 10.0), SHIFT);
+    let before = rig.gain(1);
+    rig.move_to(cap - vec2(0.0, 30.0), SHIFT);
+    rig.move_to(cap - vec2(0.0, 30.0), NONE);
+    rig.move_to(cap - vec2(0.0, 40.0), NONE);
+    rig.release(cap - vec2(0.0, 40.0), NONE);
+    let want = moody_ui::fader_db(moody_ui::fader_pos(0.0) + 22.0 / travel(&strip) as f64);
+    assert!((rig.gain(1) - want).abs() < 0.01, "{} {want}", rig.gain(1));
+    assert!(before > 0.5, "the plain part counted in full: {before}");
+    assert_eq!(rig.undo_title(), Some("Set track gain".into()));
+
+    // The strip's pan: right 13 plain, 13 with ⇧, back 13 plain.
+    let pan = rig.strip(1).pan.unwrap().center();
+    rig.press(pan, NONE);
+    rig.move_to(pan + vec2(13.0, 0.0), NONE);
+    let plain = rig.tracks()[1].props.pan;
+    rig.move_to(pan + vec2(13.0, 0.0), SHIFT);
+    rig.move_to(pan + vec2(26.0, 0.0), SHIFT);
+    rig.move_to(pan + vec2(26.0, 0.0), NONE);
+    rig.move_to(pan + vec2(13.0, 0.0), NONE);
+    rig.release(pan + vec2(13.0, 0.0), NONE);
+    let got = rig.tracks()[1].props.pan;
+    assert!((got - plain * 0.1).abs() < 1e-3 && plain > 0.1, "{got} for a tenth of {plain}");
+}
+
+#[test]
 fn the_strip_follows_a_level_set_anywhere_else() {
     let mut rig = Rig::new("mixer-same");
     rig.open_mixer();

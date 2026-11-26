@@ -642,21 +642,22 @@ impl App {
         }
     }
 
-    /// Follows a drag of a header's pan: one undo step, finer with ⇧, written to its lane
-    /// in a pass or kept where its automation has it (X-7).
+    /// Follows a drag of a header's pan: one undo step, finer while ⇧ is held, written to
+    /// its lane in a pass or kept where its automation has it (X-7).
     pub(super) fn drag_pan(&mut self, p: Pos2, fine: bool) {
         let Press::Pan { track, at, orig } = self.press else { return };
+        let d = self.finer.moved(p, fine, crate::finer::FINE);
         if (p - at).length() > 2.0 {
             // A press that has become a drag is not the first of a double click.
             self.pan_click.forget();
         }
         // Back where it was pressed is no edit: a click leaves no undo step.
-        if p == at && !self.session.previewing() {
+        if d == eframe::egui::Vec2::ZERO && !self.session.previewing() {
             return;
         }
         self.does_live(Kind::Drag, SHIFT);
         // Up or right turns it right, as a knob does in Logic and Cubase.
-        let pan = kit::knob::dragged(orig, p - at, fine);
+        let pan = kit::knob::dragged(orig, d);
         self.pan_only(track);
         if !self.automate(AutoOwner::Track(track), &AutoTarget::Pan, pan) {
             self.preview("track.set_pan", json!({ "pan": pan }));

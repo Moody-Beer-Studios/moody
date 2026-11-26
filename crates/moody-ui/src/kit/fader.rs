@@ -71,10 +71,10 @@ impl Fader {
     }
 
     /// The gain a drag has come to that began at `orig` on a travel `span` high and has
-    /// gone `up` points, `scale` as far (a tenth with ⇧). Back where it began is `orig`
+    /// gone `up` points (what ⇧ made of them, `crate::finer`). Back where it began is `orig`
     /// itself: a click is no edit, and the law's round trip does not creep.
-    pub(crate) fn dragged(orig: f64, up: f32, span: f32, scale: f32) -> f64 {
-        if up == 0.0 { orig } else { crate::mixer::fader_db(fader_pos(orig) + (up / span * scale) as f64) }
+    pub(crate) fn dragged(orig: f64, up: f32, span: f32) -> f64 {
+        if up == 0.0 { orig } else { crate::mixer::fader_db(fader_pos(orig) + (up / span) as f64) }
     }
 
     /// The scale at the groove's left, from `marks`.

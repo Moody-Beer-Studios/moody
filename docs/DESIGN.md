@@ -1860,7 +1860,8 @@ A strip, top to bottom:
 - **Fader** with its dB scale and the meter beside it, drawn on the fader's scale so a level
   is read off the same numbers. The law gives most of its travel to −24…+6 dB, runs to +12
   at the top and to silence (−∞) at the foot. Dragged up and down (finer with `⇧`), a double
-  click puts it at 0 dB. An action takes only finite numbers, so −∞ is stored as −150 dB.
+  click puts it at 0 dB. `⇧` on any value dragged is read while dragging: what was dragged
+  before it went down or up stays, so the value never jumps (`moody-ui/src/finer.rs`). An action takes only finite numbers, so −∞ is stored as −150 dB.
 - **Level** as text; a click edits it in place (all of it selected, so typing replaces it):
   a number of dB or `-inf`, set with Enter or a click elsewhere, Escape leaves it.
 - **Name** at the foot, in the track's colour over a band of it. A click on it, or anywhere

@@ -40,11 +40,11 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("Grab"),
     on(&[POINT], Click, SEL, Keys::held(CMD).free(ALT), "Toggles the point in the selection: added at the press, taken out on release when it was in it."),
     on(&[POINT], Click, SEL, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Toggles the point in the selection at once, on the press. No drag can follow."),
-    on(&[POINT], Drag, SEL, Keys::ANY, "Moves the point in time, snapped to the grid, and in value, which is written beside it; with several selected all of them, those of other lanes too, by the same time and the same part of their travel. One undo step; the moved points stay selected. ⌘: not snapped. ⇧: the value moves a tenth as far.")
+    on(&[POINT], Drag, SEL, Keys::ANY, "Moves the point in time, snapped to the grid, and in value, which is written beside it; with several selected all of them, those of other lanes too, by the same time and the same part of their travel. One undo step; the moved points stay selected. ⌘: not snapped. ⇧: the value moves a tenth as far, from where it is when ⇧ goes down, and on at the full rate from where it is when ⇧ is let go.")
         .when("Starts after 3 points. ⌘ and ⇧ are read every frame; ⇧ at the press toggles instead and no drag follows")
         .cursor("Grabbing"),
     // The curve, with `⌥`.
-    on(&[SEGMENT], Drag, SEL, Keys::held(ALT).free(CMD | SHIFT | CTRL), "Bends the curve between the two points, the curve following the hand: 80 points for the whole way. ⇧: a tenth as fast.")
+    on(&[SEGMENT], Drag, SEL, Keys::held(ALT).free(CMD | SHIFT | CTRL), "Bends the curve between the two points, the curve following the hand: 80 points for the whole way. ⇧: a tenth as fast, from where it is when ⇧ goes down or up.")
         .when("⌥ at the press, within 6 points of the curve and of no point; not on a stepped lane or one drawn as blocks, a level stretch or a jump")
         .cursor("ResizeVertical"),
     on(&[SEGMENT], Double, SEL, Keys::held(ALT).free(CMD | SHIFT | CTRL), "Straightens the curve between the two points.")

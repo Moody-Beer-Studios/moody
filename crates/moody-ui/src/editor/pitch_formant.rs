@@ -5,8 +5,9 @@
 //! formants are moved shows its diamond faint while it is not selected.
 
 use super::EditorLayout;
-use super::press::{EdPress, Finer};
+use super::press::EdPress;
 use crate::app::App;
+use crate::finer::Finer;
 use crate::gestures::{Kind, SHIFT, editor as places};
 use eframe::egui::{Painter, Pos2, Shape, Stroke, pos2, vec2};
 use moody_model::{Item, ItemId};
@@ -99,7 +100,7 @@ impl App {
             self.act("pitch.set_notes", json!({ "item": item.id.to_string(), "notes": times, "formant": 0.0 }));
             return true;
         }
-        let finer = Finer::new(p.y, fine);
+        let finer = Finer::new(p, fine);
         self.editor.press = EdPress::PitchFormant { at: p, item: item.id, times, base: handle.formant, finer, moved: false };
         true
     }
@@ -112,7 +113,8 @@ impl App {
         if !*moved {
             return;
         }
-        let by = (finer.by(p.y, fine, PER_PT, FINE_PER_PT) * 100.0).round() / 100.0;
+        let up = -finer.moved(p, fine, (FINE_PER_PT / PER_PT) as f32).y as f64;
+        let by = (up * PER_PT * 100.0).round() / 100.0;
         let (item, times, base): (ItemId, String, f64) = (*item, times.clone(), *base);
         if started {
             self.does_live(Kind::Drag, SHIFT);

@@ -507,6 +507,8 @@ pub struct App {
     /// The key that is holding a tool, and since when.
     tool_down: Option<(Key, Instant)>,
     pub(crate) press: Press,
+    /// What `⇧` has made of the timeline's drag of a value since its press.
+    pub(crate) finer: crate::finer::Finer,
     /// Automation's points selected and passes being written (X-7).
     pub(crate) autos: crate::automation::Autos,
     /// The project as it was when the drag being previewed began. What a drag snaps to is
@@ -714,6 +716,7 @@ impl App {
             prev_tool: SELECT,
             tool_down: None,
             press: Press::None,
+            finer: Default::default(),
             autos: Default::default(),
             rest: None,
             follow: true,

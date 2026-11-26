@@ -46,6 +46,7 @@ const PRESS_ORDER: [PressZone; 16] = [
 impl App {
     /// A press at `p`, given to the first zone that takes it.
     pub(super) fn press(&mut self, f: &Frame, p: Pos2) {
+        self.finer = crate::finer::Finer::new(p, f.mods.shift);
         PRESS_ORDER.iter().any(|zone| zone(self, f, p));
     }
 

@@ -2,6 +2,7 @@
 //! context menu.
 
 use super::*;
+use crate::finer::{FINE, Finer};
 use crate::gestures::mixer as places;
 use crate::gestures::{ALT, SHIFT};
 use crate::gestures::{Kind, Place};
@@ -38,6 +39,7 @@ impl App {
         }
         if let Some(p) = over.filter(|_| pressed) {
             self.mixer_press(p, &layout, mods, now);
+            self.mixer.finer = Finer::new(p, mods.shift);
         }
         self.follow_zone_grip(pointer);
         if let (true, Some(p)) = (down, hover) {
@@ -382,8 +384,9 @@ impl App {
 
     /// `layout` is the mixer's, where the press is one of its; a window's press has none.
     pub(super) fn mixer_drag(&mut self, p: Pos2, layout: Option<&MixerLayout>, mods: egui::Modifiers) {
-        // ⇧ makes a drag finer, as it does everywhere a value is dragged.
-        let scale = if mods.shift { 0.1 } else { 1.0 };
+        // ⇧ makes a drag finer, as it does everywhere a value is dragged: read every frame,
+        // and what was dragged before it changed stays. `d` is the way dragged from the press.
+        let d = self.mixer.finer.moved(p, mods.shift, FINE);
         // A press that has become a drag is not the first of a double click.
         let far = match self.mixer.press {
             MixPress::Fader { at, .. } | MixPress::Monitor { at, .. } => (p.y - at).abs() > 2.0,
@@ -401,57 +404,56 @@ impl App {
             MixPress::None | MixPress::Plus { .. } => {}
             // Where the pointer is back where it was pressed, the value is what it was:
             // a click is not an edit, and the law's round trip does not creep.
-            MixPress::Monitor { at, orig, span } => {
-                if p.y != at {
+            MixPress::Monitor { orig, span, .. } => {
+                if d.y != 0.0 {
                     self.does_live(Kind::Drag, SHIFT);
                 }
-                let db = Fader::dragged(orig, at - p.y, span, scale);
+                let db = Fader::dragged(orig, -d.y, span);
                 self.set_monitor(|m| m.level_db = db, false);
             }
-            MixPress::Fader { track, at, orig, span } => {
-                let db = Fader::dragged(orig, at - p.y, span, scale);
-                if p.y != at || self.session.previewing() {
+            MixPress::Fader { track, orig, span, .. } => {
+                let db = Fader::dragged(orig, -d.y, span);
+                if d.y != 0.0 || self.session.previewing() {
                     self.does_live(Kind::Drag, SHIFT);
                     self.set_level(track, db, true);
                 }
             }
-            MixPress::Pan { track, at, orig } => {
-                if p == at && !self.session.previewing() {
+            MixPress::Pan { track, orig, .. } => {
+                if d == egui::Vec2::ZERO && !self.session.previewing() {
                     return;
                 }
                 self.does_live(Kind::Drag, SHIFT);
                 // Up or right turns it right, as a knob does in Logic and Cubase.
-                let pan = crate::kit::knob::dragged(orig, p - at, mods.shift);
+                let pan = crate::kit::knob::dragged(orig, d);
                 self.select_only(track);
                 if !self.automate(AutoOwner::Track(track), &AutoTarget::Pan, pan) {
                     self.preview("track.set_pan", json!({ "pan": pan }));
                 }
             }
-            MixPress::Send { send, at, orig, span } => {
-                if p.x == at && !self.session.previewing() {
+            MixPress::Send { send, orig, span, .. } => {
+                if d.x == 0.0 && !self.session.previewing() {
                     return;
                 }
                 self.does_live(Kind::Drag, SHIFT);
-                let db = if p.x == at { orig } else { fader_db(fader_pos(orig) + ((p.x - at) / span * scale) as f64) };
+                let db = if d.x == 0.0 { orig } else { fader_db(fader_pos(orig) + (d.x / span) as f64) };
                 if !self.automate(self.send_owner(send), &AutoTarget::Send { send }, db) {
                     self.preview("send.set_level", json!({ "send": send.to_string(), "db": db }));
                 }
             }
-            MixPress::Param { fx, desc, at, orig, span, .. } => {
-                if p.x == at && !self.session.previewing() {
+            MixPress::Param { fx, desc, orig, span, .. } => {
+                if d.x == 0.0 && !self.session.previewing() {
                     return;
                 }
                 self.does_live(Kind::Drag, SHIFT);
                 // Along the unit's law: a frequency moves by octaves, a time by doublings.
-                let value =
-                    if p.x == at { orig } else { desc.value_at(desc.position(orig) + ((p.x - at) / span * scale) as f64) };
+                let value = if d.x == 0.0 { orig } else { desc.value_at(desc.position(orig) + (d.x / span) as f64) };
                 let target = AutoTarget::Param { fx, param: desc.name.to_string() };
                 if !self.automate(self.fx_owner(fx), &target, value) {
                     self.preview("fx.set_param", json!({ "fx": fx.to_string(), "param": desc.name, "value": value }));
                 }
             }
-            MixPress::EqBand { fx, band, at, orig: (freq, gain, q), plot } => {
-                if p == at && !self.session.previewing() {
+            MixPress::EqBand { fx, band, orig: (freq, gain, q), plot, .. } => {
+                if d == egui::Vec2::ZERO && !self.session.previewing() {
                     return;
                 }
                 self.does_live(Kind::Drag, SHIFT | ALT);
@@ -459,11 +461,11 @@ impl App {
                 let values = if mods.alt {
                     // ⌥: up and down is the Q, narrower upwards.
                     let desc = eq::PARAMS[band * eq::PER_BAND as usize + eq::Q as usize];
-                    let q = desc.value_at(desc.position(q) + ((at.y - p.y) / 150.0 * scale) as f64);
+                    let q = desc.value_at(desc.position(q) + (-d.y / 150.0) as f64);
                     format!("q_{n}={q}")
                 } else {
-                    let x = plot.x(freq) + (p.x - at.x) * scale;
-                    let y = plot.y(gain) + (p.y - at.y) * scale;
+                    let x = plot.x(freq) + d.x;
+                    let y = plot.y(gain) + d.y;
                     let freq = plot.freq(x).clamp(20.0, 20_000.0);
                     let Some(bands) = self.find_fx(fx).and_then(|(_, slot)| eq_bands(&slot)) else { return };
                     let kind = bands[band].kind;
@@ -473,12 +475,12 @@ impl App {
                 };
                 self.preview("fx.set_params", json!({ "fx": fx.to_string(), "values": values }));
             }
-            MixPress::PluginParam { fx, id, at, orig, value, range: (min, max), stepped, span } => {
-                let mut next = (orig + ((p.x - at) / span * scale) as f64 * (max - min)).clamp(min, max);
+            MixPress::PluginParam { fx, id, orig, value, range: (min, max), stepped, span, .. } => {
+                let mut next = (orig + (d.x / span) as f64 * (max - min)).clamp(min, max);
                 if stepped {
                     next = next.round();
                 }
-                if p.x == at {
+                if d.x == 0.0 {
                     next = orig;
                 }
                 if next != value {

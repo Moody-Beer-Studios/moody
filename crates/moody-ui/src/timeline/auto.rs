@@ -331,12 +331,14 @@ impl App {
         // As it was when the gesture began: a preview changes it.
         let Some(lane) = self.rest_lane(id) else { return };
         self.does_live(Kind::Drag, CMD | SHIFT);
-        let fine = if mods.shift { 0.1 } else { 1.0 };
+        // Up and down, ⇧ held makes it finer, read every frame: what was dragged before it
+        // changed stays. Time goes with the pointer.
+        let rise = -self.finer.moved(p, mods.shift, crate::finer::FINE).y as f64;
         let drawn = AutoPoint::new(self.time_of(row.rect, p.x).max(0.0), lane.value(row.pos_at(p.y)));
         match &mut self.press {
             Press::AutoPoints { orig, grabbed, which, others, .. } => {
                 let (orig, grabbed, which, others) = (orig.clone(), *grabbed, which.clone(), others.clone());
-                let by = (at.y - p.y) as f64 / row.plot.height().max(1.0) as f64 * fine;
+                let by = rise / row.plot.height().max(1.0) as f64;
                 let grabbed_at = orig[grabbed];
                 let t = self.place_near(grabbed_at.t + (p.x - at.x) as f64 / self.pps, snap, &self.snap_points(false, false));
                 let args = match which.as_slice() {
@@ -360,7 +362,7 @@ impl App {
                 self.preview(action, args);
             }
             Press::AutoBend { point, orig, up, .. } => {
-                let by = (at.y - p.y) as f64 / super::items::BEND_POINTS as f64 * fine;
+                let by = rise / super::items::BEND_POINTS as f64;
                 let bend = (*orig + *up * by).clamp(-1.0, 1.0);
                 let args = json!({ "lane": id.to_string(), "point": *point, "bend": bend });
                 self.preview("automation.set_bend", args);

@@ -120,12 +120,11 @@ pub(crate) fn pan(painter: &Painter, t: &Theme, rect: Rect, knob: Knob, pan: f32
     painter.text(pos2(x, rect.center().y), Align2::LEFT_CENTER, pan_text(pan), FontId::monospace(TEXT_FONT), ink);
 }
 
-/// Where a drag that began at `orig` has turned the knob, `moved` from its press: up or
-/// right turns it right, ⇧ (`fine`) a tenth as far.
-pub(crate) fn dragged(orig: f64, moved: Vec2, fine: bool) -> f64 {
+/// Where a drag that began at `orig` has turned the knob, `moved` from its press (what ⇧
+/// made of it, `crate::finer`): up or right turns it right.
+pub(crate) fn dragged(orig: f64, moved: Vec2) -> f64 {
     let along = moved.x - moved.y;
-    let scale = if fine { 0.1 } else { 1.0 };
-    (orig + (along / TRAVEL * 2.0 * scale) as f64).clamp(-1.0, 1.0)
+    (orig + (along / TRAVEL * 2.0) as f64).clamp(-1.0, 1.0)
 }
 
 #[cfg(test)]
@@ -133,12 +132,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_drag_up_or_right_turns_the_knob_right_and_shift_turns_it_a_tenth_as_far() {
-        assert_eq!(dragged(0.0, vec2(TRAVEL * 0.5, 0.0), false), 1.0);
-        assert_eq!(dragged(0.0, vec2(0.0, -TRAVEL * 0.5), false), 1.0);
-        assert_eq!(dragged(0.0, vec2(-TRAVEL * 0.25, 0.0), false), -0.5);
-        assert!((dragged(0.0, vec2(TRAVEL * 0.5, 0.0), true) - 0.1).abs() < 1e-6);
-        assert_eq!(dragged(0.9, vec2(TRAVEL, 0.0), false), 1.0);
+    fn a_drag_up_or_right_turns_the_knob_right() {
+        assert_eq!(dragged(0.0, vec2(TRAVEL * 0.5, 0.0)), 1.0);
+        assert_eq!(dragged(0.0, vec2(0.0, -TRAVEL * 0.5)), 1.0);
+        assert_eq!(dragged(0.0, vec2(-TRAVEL * 0.25, 0.0)), -0.5);
+        assert_eq!(dragged(0.9, vec2(TRAVEL, 0.0)), 1.0);
     }
 
     #[test]

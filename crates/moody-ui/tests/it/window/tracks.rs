@@ -89,6 +89,19 @@ fn shift_makes_the_drag_of_a_headers_pan_ten_times_finer() {
 }
 
 #[test]
+fn shift_pressed_while_dragging_a_headers_pan_makes_the_rest_finer_and_keeps_what_was_dragged() {
+    let mut rig = Rig::with_tracks("header-pan-shift-mid-drag", &["a"]);
+    let pan = rig.head(0).pan.unwrap().center();
+    rig.press(pan, NONE);
+    rig.move_to(pan + vec2(13.0, 0.0), NONE);
+    rig.move_to(pan + vec2(13.0, 0.0), SHIFT);
+    assert!((pan_of(&rig, 0) - 0.5).abs() < 0.001, "no jump when ⇧ goes down: {}", pan_of(&rig, 0));
+    rig.move_to(pan + vec2(26.0, 0.0), SHIFT);
+    rig.release(pan + vec2(26.0, 0.0), SHIFT);
+    assert!((pan_of(&rig, 0) - 0.55).abs() < 0.001, "{}", pan_of(&rig, 0));
+}
+
+#[test]
 fn a_double_click_on_a_headers_pan_centres_it_and_a_single_click_changes_nothing() {
     let mut rig = Rig::with_tracks("header-pan-centre", &["a"]);
     rig.on_track(0, "track.set_pan", serde_json::json!({ "pan": 0.7 }));

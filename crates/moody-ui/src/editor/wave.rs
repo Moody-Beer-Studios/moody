@@ -13,9 +13,10 @@
 //! Pitch: the notes found in the sound, on the piano roll's rows (`pitch.rs`).
 
 use super::draw::text_in;
-use super::press::{EdPress, Finer};
+use super::press::EdPress;
 use super::{EditorLayout, GAP, HEAD_H, KEYS_W, RULER_H};
 use crate::app::{App, DRAW, ERASE, MUTE, SPLIT, STRETCH};
+use crate::finer::Finer;
 use crate::gestures::{Kind, SHIFT, editor as places};
 use crate::kit::State;
 use crate::panel::{self, Lower};
@@ -430,7 +431,7 @@ impl App {
                         return;
                     }
                 };
-                let finer = Finer::new(p.y, mods.shift);
+                let finer = Finer::new(p.round(), mods.shift);
                 self.editor.press = EdPress::GainMove { at: p, item: id, line, which, new, finer, moved: false };
             }
         }
@@ -453,7 +454,9 @@ impl App {
                 }
                 let first = !*moved;
                 *moved = true;
-                let delta = (finer.by(p.y, fine, 0.1, 0.01) * 100.0).round() / 100.0;
+                // Whole points, so that a plain drag goes by tenths of a dB and a fine one by hundredths.
+                let up = -finer.moved(p.round(), fine, 0.1).y as f64;
+                let delta = (up * 10.0).round() / 100.0;
                 let mut out = line.clone();
                 let mut lead = None;
                 for (i, base) in which.iter() {
