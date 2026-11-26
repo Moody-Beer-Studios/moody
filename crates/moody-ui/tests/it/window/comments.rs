@@ -610,3 +610,29 @@ fn lines_another_program_adds_to_the_file_are_taken_in_while_the_window_is_open(
     rig.wait(1.0);
     assert_eq!(rig.app.session().comments().conversation(id).unwrap().messages.len(), 2);
 }
+
+#[test]
+fn words_longer_than_the_field_scroll_so_the_caret_stays_in_sight() {
+    let mut rig = Rig::new("comment-long");
+    rig.click(rig.at(1.0, 0, 0.6), NONE);
+    rig.key(Key::C, ALT);
+    let long = "The breath before the second chorus is too loud, and the click at the end of the fill wants a fade";
+    rig.text(long);
+    let field = open(&rig).unwrap().field;
+    let drawn = |rig: &Rig| rig.texts().into_iter().find(|(_, t)| t == long).map(|(r, _)| r).expect("the words are drawn");
+    // The words start 8 points into the field, and are cut a little short of either end.
+    let (start_x, cut_x) = (field.left() + 8.0, field.right() - 6.0);
+    // At the end: the words run out of sight on the left, and their end, where the caret
+    // is, lies inside the field.
+    let end = drawn(&rig);
+    assert!(end.left() < start_x - 1.0 && end.right() < cut_x - 1.0, "{end:?} in {field:?}");
+    rig.look_at("end", field.expand(4.0));
+    // Home brings the start back, the end out of sight on the right.
+    rig.key(Key::Home, NONE);
+    let start = drawn(&rig);
+    assert!(start.left() > start_x - 1.0 && start.right() > cut_x - 1.0, "{start:?} in {field:?}");
+    // The view moves only once the caret leaves it: a step right keeps the start where it is.
+    rig.key(Key::ArrowRight, NONE);
+    assert_eq!(drawn(&rig), start);
+    rig.look_at("home", field.expand(4.0));
+}
