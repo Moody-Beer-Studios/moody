@@ -275,9 +275,10 @@ impl App {
             (_, Host::Section(id)) => {
                 let lane = self.sections_rect(lanes);
                 let (section, block) = self.section_blocks(lane).into_iter().find(|(s, _)| s.id == id)?;
+                // Inside the last points of a region, which resize it.
                 let x = match section.is_marker() {
                     true => block.right() + 1.0 + step,
-                    false => (block.right() - 21.0 - step).max(block.left() + 2.0),
+                    false => (block.right() - 28.0 - step).max(block.left() + 2.0),
                 };
                 let rect = Rect::from_min_size(pos2(x, block.top() + 1.0), comment::ROOM);
                 (lane.height() > 0.0 && lane.intersects(rect)).then_some((rect, PinOn::Section))

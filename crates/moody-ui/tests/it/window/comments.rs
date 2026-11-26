@@ -237,6 +237,7 @@ fn a_comment_on_a_section_has_its_pin_at_the_sections_end() {
     let block = rig.section_rect(&rig.app.session().project().props.sections[0].name.clone());
     assert!(pins.len() == 1 && pins[0].on == PinOn::Section, "{pins:?}");
     assert!(block.expand(1.0).contains_rect(pins[0].rect) && pins[0].rect.center().x > block.center().x, "{pins:?} {block:?}");
+    assert!(pins[0].rect.right() <= block.right() - 6.0, "the last points still resize the section");
     rig.click(pins[0].rect.center(), NONE);
     assert!(open(&rig).is_some_and(|l| l.conversation.is_some()));
     assert!(rig.app.session().view().selection.items.is_empty());

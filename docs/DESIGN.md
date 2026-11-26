@@ -2360,9 +2360,16 @@ conflict. (A note, in Moody, is a MIDI note.)
   (`comment_name`, the account's when empty) under an id kept on this computer
   (`comment_author`). The window appends the lines to `comments.jsonl` in the frame they are
   written, an untitled project once it has a folder, and reads them when a project opens.
-  Not yet: the Comments lane, the list in a window of its own, the piece in the status line,
-  showing and hiding comments, a message's menu, what was read and the red dot, names in
-  messages and the assistant.
+- **As built: the Comments lane (step 4).** A fifth global lane under Sections, shown and
+  hidden as the others are, hidden until a comment on time is added or opened. A comment on a
+  bar is a pole there, one on a stretch a band over it, each with its pin and its first words
+  while there is room; a section's has its pin at its end in the Sections lane. A click on a
+  pin opens its conversation; a click on the empty lane places the playhead; a double click
+  opens a new comment there, on the range when the place is in it, else on that place
+  (`comment.add` with `on` `"here"`, which the lane's menu runs too). `comment.add`'s words
+  are optional: without them the window opens the field. Not yet: the list in a window of
+  its own, the piece in the status line, showing and hiding comments, a message's menu, what
+  was read and the red dot, names in messages and the assistant.
 
 ## 15. Arrangements
 
