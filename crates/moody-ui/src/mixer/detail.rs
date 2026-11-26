@@ -148,7 +148,7 @@ impl App {
             self.mixer.spectra.entry(fx).or_default().update(&readout, average, now);
         }
         if self.engine.playing() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(33));
+            self.repaint_moving_after(ctx, std::time::Duration::from_millis(33));
         }
     }
 

@@ -1086,7 +1086,7 @@ fn the_eye_on_a_lanes_label_the_right_click_on_the_labels_and_the_corner_show_an
         .collect();
     let line = |title: &str, key: Option<&str>| (title.to_string(), key.map(str::to_string));
     let ticked = ["✓ Sections", "Comments", "✓ Signature", "Key", "Tempo"].map(|title| line(title, None));
-    assert_eq!(lines, [ticked.as_slice(), &[line("Hide all global lanes", Some("⌃G"))]].concat());
+    assert_eq!(lines, [ticked.as_slice(), &[line("Hide all global lanes", Some(crate::rig::keys("⌃G").as_str()))]].concat());
     rig.choose("Key");
     assert_eq!(shown_lanes(&rig), ["Sections", "Signature", "Key"]);
     assert!(rig.app.context_menu().is_none());

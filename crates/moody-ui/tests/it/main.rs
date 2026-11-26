@@ -25,6 +25,7 @@ mod macros;
 mod media;
 mod midi;
 mod midifile;
+mod pace;
 mod plugins;
 mod rates;
 mod render;

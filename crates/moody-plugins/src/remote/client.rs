@@ -63,6 +63,11 @@ const SPIN_NS: u64 = 200_000;
 /// The longest the audio thread sleeps before it looks whether the helper is gone: with a
 /// long patience a dead helper is still found at once.
 const SLICE_NS: u64 = 2_000_000;
+/// How often an idle audio thread calls on the helper when it has nothing to hand on: often
+/// enough for what the plug-in asks for itself (a flush after a change in its editor) and
+/// for its tail, and not on every buffer of a stopped transport, which woke every helper a
+/// few hundred times a second for nothing.
+const IDLE_EVERY_NS: u64 = 50_000_000;
 
 /// What the halves and the threads share without a lock.
 struct Shared {
@@ -89,6 +94,7 @@ struct Shared {
     /// and the most of the plug-in's work and of the hop, in nanoseconds. Stored by the
     /// audio thread after every block.
     blocks: AtomicU64,
+    idles: AtomicU64,
     work: AtomicU64,
     work_most: AtomicU64,
     hop: AtomicU64,
@@ -530,6 +536,7 @@ impl RemoteLoad {
             asked_at: AtomicU64::new(0),
             stall: helper.stall,
             blocks: AtomicU64::new(0),
+            idles: AtomicU64::new(0),
             work: AtomicU64::new(0),
             work_most: AtomicU64::new(0),
             hop: AtomicU64::new(0),
@@ -633,6 +640,7 @@ impl RemoteLoad {
             notes_given: false,
             late: Vec::with_capacity(MAX_NOTES),
             place: None,
+            idled: 0,
         };
         let group = 0;
         Ok(Box::new(RemoteBackend { info, remote, shared, region, fx: Some(fx), alive, title: None, away: false, group }))
@@ -951,11 +959,11 @@ impl Backend for RemoteBackend {
 
     fn block_costs(&self) -> Option<BlockCosts> {
         let shared = &self.shared;
-        let blocks = shared.blocks.swap(0, Relaxed);
+        let (blocks, idles) = (shared.blocks.swap(0, Relaxed), shared.idles.swap(0, Relaxed));
         let ns = |sum: &AtomicU64| Duration::from_nanos(sum.swap(0, Relaxed));
         let (work, work_worst, hop, hop_worst) = (ns(&shared.work), ns(&shared.work_most), ns(&shared.hop), ns(&shared.hop_most));
         let mean = |sum: Duration| sum.checked_div(blocks as u32).unwrap_or_default();
-        Some(BlockCosts { blocks, work: mean(work), work_worst, hop: mean(hop), hop_worst })
+        Some(BlockCosts { blocks, idles, work: mean(work), work_worst, hop: mean(hop), hop_worst })
     }
 
     fn helper_active(&self) -> bool {
@@ -1046,6 +1054,8 @@ pub(crate) struct RemoteFx {
     late: Vec<MidiEvent>,
     /// The transport, when it was told since the last ask.
     place: Option<Place>,
+    /// When the helper was last asked to idle (`shm::now`).
+    idled: u64,
 }
 
 impl RemoteFx {
@@ -1101,8 +1111,9 @@ impl RemoteFx {
         };
         let deadline = asked.saturating_add(patience);
         self.futex.post(&block.req, self.seq, &block.helper_parked);
-        // A quick helper has answered before a sleep would be over: looked for first.
-        let spin = asked + SPIN_NS.min(patience / 4);
+        // A quick helper has answered before a sleep would be over: looked for first. An
+        // idle block has no audio waiting for it, so it sleeps at once.
+        let spin = if kind == IDLE { asked } else { asked + SPIN_NS.min(patience / 4) };
         while block.done.load(SeqCst) == before && now() < spin {
             std::hint::spin_loop();
         }
@@ -1228,9 +1239,16 @@ impl Fx for RemoteFx {
     /// A call across with no audio: what was set from the window reaches the plug-in
     /// through its audio thread, here as in process.
     fn idle(&mut self) {
-        if self.active {
-            self.ask(IDLE, &mut [], None, 0);
+        if !self.active {
+            return;
         }
+        let at = now();
+        if self.ops.is_empty() && self.place.is_none() && at.saturating_sub(self.idled) < IDLE_EVERY_NS {
+            return;
+        }
+        self.idled = at;
+        self.shared.idles.fetch_add(1, Relaxed);
+        self.ask(IDLE, &mut [], None, 0);
     }
 
     fn set_channels(&mut self, channels: usize) -> bool {

@@ -36,7 +36,7 @@ pub use latency::{Probe, probe, round_trip};
 pub use media::{Audio, Media, save_wav};
 pub use midi::{Heard, LiveIn, RawMidi};
 pub use midi_io::{MidiPorts, MidiTake, SIM_INPUT, SIM_OUTPUT};
-pub use midi_out::{OutMsg, SentMidi, port_key};
+pub use midi_out::{Inbox, OutMsg, SentMidi, port_key};
 pub use monitor::{Hear, Monitor, MonitorIn};
 pub use moody_dsp::fx::{BUILTINS, Builtin, Fx, ParamDesc, Readout, Unit, builtin};
 pub use moody_dsp::resample::Quality;

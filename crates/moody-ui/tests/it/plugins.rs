@@ -182,6 +182,18 @@ fn a_plugins_parameters_are_dragged_on_the_plugin_without_an_undo_step() {
     assert_eq!(value(&rig, fx, "Peak"), 0.0);
 }
 
+#[test]
+fn shift_pressed_and_let_go_while_dragging_a_plugins_parameter_makes_it_finer_from_there_without_a_jump() {
+    let mut rig = window("mixer-plugin-shift-mid-drag");
+    rig.open_mixer();
+    let fx = add_from_strip(&mut rig, "test gain");
+    let gain = param_row(&rig, "Gain");
+    // A tenth of the row plain, a fifth with ⇧, a tenth plain: as 0.22 of 0…4 from 1.
+    rig.drag_shift_mid_way(gain.center(), vec2(gain.width() * 0.1, 0.0), |_| ());
+    rig.wait(0.05);
+    assert!((value(&rig, fx, "Gain") - 1.88).abs() < 0.02, "{}", value(&rig, fx, "Gain"));
+}
+
 /// Drags the open plug-in's Gain a quarter of its range up, then ⌥-drags its row to `to`,
 /// and waits for the copy to load. The row is found again, as the open panel moves strips.
 fn set_gain_and_copy(rig: &mut Rig, fx: FxId, to: impl Fn(&Rig) -> egui::Pos2) {

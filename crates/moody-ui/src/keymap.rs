@@ -31,6 +31,12 @@ pub(crate) const HEADER: &str = "\
 # when = \"timeline\"           # optional
 ";
 
+/// What the Control key of a Mac is in a built-in binding. Elsewhere Ctrl is the command
+/// key, where ⌃T and ⌘T would be one key, so what a Mac has on ⌃ is on Alt+Shift, which no
+/// other built-in binding of those keys holds. Not Ctrl+Alt: that opens a terminal on
+/// Ubuntu (Ctrl+Alt+T), and on Windows it is AltGr, which types characters.
+pub(crate) const CONTROL: &str = if cfg!(target_os = "macos") { "ctrl" } else { "alt+shift" };
+
 /// A key with the modifiers held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Chord {
@@ -155,6 +161,12 @@ pub(crate) struct Keymap {
 /// Turns a key off in the file.
 const NONE: &str = "none";
 
+/// A built-in binding as written for a Mac, with its ⌃ where it is on this system
+/// (`CONTROL`).
+fn on_this_system(spec: &str) -> String {
+    spec.split('+').map(|part| if part == "ctrl" { CONTROL } else { part }).collect::<Vec<_>>().join("+")
+}
+
 fn builtin() -> Vec<Bind> {
     let tools = ["select", "range", "split", "glue", "erase", "mute", "draw", "stretch", "listen"];
     let mut binds: Vec<(String, String, Value)> =
@@ -241,7 +253,7 @@ fn builtin() -> Vec<Bind> {
     let mut binds: Vec<Bind> = binds
         .into_iter()
         .map(|(key, action, args)| Bind {
-            chord: Chord::parse(&key).expect("the built-in keys are well formed"),
+            chord: Chord::parse(&on_this_system(&key)).expect("the built-in keys are well formed"),
             when: None,
             action,
             args,
@@ -283,7 +295,7 @@ fn builtin() -> Vec<Bind> {
         ("m", "note.toggle_mute", Value::Null),
     ];
     binds.extend(editor.into_iter().map(|(key, action, args)| Bind {
-        chord: Chord::parse(key).expect("the built-in keys are well formed"),
+        chord: Chord::parse(&on_this_system(key)).expect("the built-in keys are well formed"),
         when: Some(Context::MidiEditor),
         action: action.to_string(),
         args,
@@ -542,10 +554,7 @@ mod tests {
                 }
             }
         }
-        // Where Ctrl is the command key, ⌃1…9 are ⌘1…9, and the mixer and the Render panel
-        // keep ⌘1 and ⌘3 (a known gap until M6).
-        let known = |c: &String| !cfg!(target_os = "macos") && c.contains("set.recall");
-        assert!(clashes.iter().all(known), "{clashes:?}");
+        assert!(clashes.is_empty(), "{clashes:?}");
     }
 
     #[test]

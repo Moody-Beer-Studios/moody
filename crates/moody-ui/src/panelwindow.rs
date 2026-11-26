@@ -82,7 +82,7 @@ pub(crate) struct Outs {
     /// Whether the system gives windows; a panel's window has the keys; the palette or the
     /// settings were open last frame.
     pub(crate) windows: bool,
-    focused: bool,
+    pub(crate) focused: bool,
     was_over: bool,
 }
 
