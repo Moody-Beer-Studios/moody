@@ -627,9 +627,9 @@ impl App {
         };
         let map = target.as_ref().and_then(|item| self.drum_map_of(item.id));
         let drums = map.is_some();
-        let head = Rect::from_min_size(inner.min, vec2(inner.width(), HEAD_H));
+        let head = panel::line(zone);
         let keys_w = if drums { NAMES_W } else { KEYS_W };
-        let body_top = head.bottom() + GAP;
+        let body_top = panel::bar_bottom(head) + GAP;
         let left = inner.left() + keys_w;
         let ruler = Rect::from_min_max(pos2(left, body_top), pos2(inner.right(), body_top + RULER_H));
         let velocity = Rect::from_min_max(pos2(left, inner.bottom() - VELOCITY_H), inner.max);

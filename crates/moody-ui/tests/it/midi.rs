@@ -75,6 +75,22 @@ fn a_track_that_takes_midi_with_no_instrument_says_it_is_silent() {
 }
 
 #[test]
+fn a_track_with_no_instrument_that_is_sent_to_and_has_no_midi_is_a_bus_and_says_nothing() {
+    let mut rig = Rig::with_plugins("midi-no-instrument-bus", true, None);
+    rig.palette("Add instrument track", &["No instrument"]);
+    let silent = |rig: &Rig| rig.texts().into_iter().any(|(_, t)| t.contains("has no instrument"));
+    assert!(silent(&rig), "not yet sent to");
+    let ids = rig.track_ids();
+    rig.on_track(0, "send.add", serde_json::json!({ "to": ids[1].to_string() }));
+    assert!(!silent(&rig), "a return the audio track sends to: {:?}", rig.texts());
+    // MIDI of its own on it, and it is an instrument track again that cannot be heard.
+    rig.key(Key::Num7, NONE);
+    rig.click(rig.at(2.0, 1, 0.5), NONE);
+    assert!(rig.items(1)[0].is_midi());
+    assert!(silent(&rig), "its MIDI is silent");
+}
+
+#[test]
 fn the_draw_tool_makes_an_empty_midi_item_on_an_instrument_track_and_not_on_an_audio_one() {
     let mut rig = instrument("midi-draw");
     rig.key(Key::Num7, NONE);

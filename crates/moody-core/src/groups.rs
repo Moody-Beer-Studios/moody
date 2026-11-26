@@ -890,6 +890,8 @@ mod tests {
                     "project.",
                     // Arrangements are orders of sections: the range operations, across every track.
                     "arrangement.",
+                    // Comments are not edits: a line of their own file, never on a counterpart.
+                    "comment.",
                 ])
                 .any(|prefix| id.starts_with(prefix))
         };

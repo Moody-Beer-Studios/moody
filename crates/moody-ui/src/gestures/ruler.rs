@@ -13,6 +13,9 @@ pub(crate) const SECTION: Place = Place(Z, "Sections lane: section body");
 pub(crate) const SECTION_EDGE: Place = Place(Z, "Sections lane: section edge");
 pub(crate) const MARKER: Place = Place(Z, "Sections lane: marker");
 pub(crate) const SECTIONS_EMPTY: Place = Place(Z, "Sections lane: empty");
+pub(crate) const SECTION_PIN: Place = Place(Z, "Sections lane: comment's pin at a section's end");
+pub(crate) const COMMENT_PIN: Place = Place(Z, "Comments lane: comment's pin on a bar or a stretch");
+pub(crate) const COMMENTS_EMPTY: Place = Place(Z, "Comments lane: empty");
 pub(crate) const SIGNATURE: Place = Place(Z, "Signature lane: signature");
 pub(crate) const SIGNATURES_EMPTY: Place = Place(Z, "Signature lane: empty");
 pub(crate) const KEY: Place = Place(Z, "Key lane: key change");
@@ -29,8 +32,8 @@ pub(crate) const HIDDEN_LANES: Place = Place(Z, "Corner saying how many global l
 /// Where a press beside the band and the flags draws the range with the Range tool.
 const BESIDE: &[Place] = &[UPPER, LOWER];
 /// Empty lane space where every tool does the same.
-const EMPTY: &[Place] = &[SECTIONS_EMPTY, SIGNATURES_EMPTY, KEYS_EMPTY];
-const EMPTIES: &[Place] = &[SECTIONS_EMPTY, SIGNATURES_EMPTY, KEYS_EMPTY, TEMPO_EMPTY];
+const EMPTY: &[Place] = &[SECTIONS_EMPTY, COMMENTS_EMPTY, SIGNATURES_EMPTY, KEYS_EMPTY];
+const EMPTIES: &[Place] = &[SECTIONS_EMPTY, COMMENTS_EMPTY, SIGNATURES_EMPTY, KEYS_EMPTY, TEMPO_EMPTY];
 
 const ANY: Tools = Tools::ANY;
 const RANGING: Tools = Tools::of(&[RANGE]);
@@ -112,6 +115,10 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[TEMPO_EMPTY], Click, DRAWING, NO_ALT, "Adds a tempo point at the bar nearest the pointer, at the tempo of the pointer's height, at the press; the playhead stays. A bar that has a point: that point is only picked."),
     on(&[TEMPO_EMPTY], Click, DRAWING, WITH_ALT, "As with another tool: places the playhead when let go."),
     on(&[SIGNATURES_EMPTY, KEYS_EMPTY], Double, ANY, Keys::ANY, "Opens a field at the bar under the pointer to type a new signature or key change."),
+    on(&[COMMENTS_EMPTY], Double, ANY, Keys::ANY, "Opens a new comment there: on the range when the place is in it, else on that place, snapped as the playhead is (⌘ at the press: not snapped). The playhead goes back to where the first click found it. Nothing is kept until the first message is sent."),
+    // A comment's pin in the global lanes (`comments.rs`).
+    on(&[COMMENT_PIN, SECTION_PIN], Click, ANY, Keys::ANY, "Opens its conversation under the pin, with any tool, at the press: it picks nothing and leaves the playhead where it is."),
+    nothing(&[COMMENT_PIN, SECTION_PIN], Drag, ANY, Keys::ANY, "the press is the pin's: a drag from it moves no section and draws nothing"),
     on(&[TEMPO_EMPTY], Double, Tools::but(&[DRAW]), Keys::ANY, "Adds a tempo point at the bar under the pointer with the tempo in force there, and picks it."),
     on(&[TEMPO_EMPTY], Double, DRAWING, WITH_ALT, "As with another tool: adds a tempo point with the tempo in force there."),
     nothing(EMPTIES, Drag, ANY, Keys::ANY, "nothing is there to take hold of: the press stays a click"),

@@ -1022,8 +1022,8 @@ fn each_global_lane_hides_on_its_own_and_control_g_hides_them_all_and_brings_bac
     assert_eq!(shown_lanes(&rig), ["Sections", "Signature", "Tempo"]);
     assert_eq!(lane_labels(&rig), ["Sections", "Signature", "Tempo"]);
     assert_eq!(rig.app.layout().keys.height(), 0.0, "a hidden lane has no height");
-    let corner = rig.app.layout().hidden_lanes.expect("the corner says a lane is hidden");
-    assert_eq!(rig.texts_in(corner), ["1 global lane hidden ▾"]);
+    let corner = rig.app.layout().hidden_lanes.expect("the corner says lanes are hidden");
+    assert_eq!(rig.texts_in(corner), ["2 global lanes hidden ▾"], "Key and Comments");
 
     // ⌃G hides them all: the tracks start under the ruler, their headers with them.
     let undo = rig.undo_title();
@@ -1033,7 +1033,7 @@ fn each_global_lane_hides_on_its_own_and_control_g_hides_them_all_and_brings_bac
     assert_eq!(l.lanes.top(), l.ruler.bottom());
     assert_eq!(rig.head(0).rect.top(), rig.at(0.0, 0, 0.0).y, "the header lines up with its lane");
     assert!(lane_labels(&rig).is_empty());
-    assert_eq!(rig.texts_in(l.hidden_lanes.unwrap()), ["4 global lanes hidden ▾"]);
+    assert_eq!(rig.texts_in(l.hidden_lanes.unwrap()), ["5 global lanes hidden ▾"]);
     assert_eq!(rig.undo_title(), undo, "a change of the view, no undo step");
     // ⌃G again brings back those it hid.
     rig.key(Key::G, CTRL);
@@ -1074,10 +1074,10 @@ fn the_eye_on_a_lanes_label_the_right_click_on_the_labels_and_the_corner_show_an
     assert_eq!(shown_lanes(&rig), ["Sections", "Signature"]);
     assert!(eye(&rig, GlobalLane::Tempo).is_none());
 
-    // A right click on the labels lists the four with ticks, and ⌃G.
+    // A right click on the labels lists the five with ticks, and ⌃G.
     let sections = rig.app.layout().sections;
     rig.right_click(pos2(sections.left() - 100.0, sections.center().y), NONE);
-    assert_eq!(rig.menu_ids(), ["view.toggle_lane"; 4].into_iter().chain(["view.toggle_global_lanes"]).collect::<Vec<_>>());
+    assert_eq!(rig.menu_ids(), ["view.toggle_lane"; 5].into_iter().chain(["view.toggle_global_lanes"]).collect::<Vec<_>>());
     let lines: Vec<_> = (rig.app.context_menu().unwrap().into_iter())
         .filter_map(|line| match line {
             moody_ui::MenuItem::Action { title, shortcut, .. } => Some((title, shortcut)),
@@ -1085,25 +1085,28 @@ fn the_eye_on_a_lanes_label_the_right_click_on_the_labels_and_the_corner_show_an
         })
         .collect();
     let line = |title: &str, key: Option<&str>| (title.to_string(), key.map(str::to_string));
-    let ticked = ["✓ Sections", "✓ Signature", "Key", "Tempo"].map(|title| line(title, None));
+    let ticked = ["✓ Sections", "Comments", "✓ Signature", "Key", "Tempo"].map(|title| line(title, None));
     assert_eq!(lines, [ticked.as_slice(), &[line("Hide all global lanes", Some(crate::rig::keys("⌃G").as_str()))]].concat());
     rig.choose("Key");
     assert_eq!(shown_lanes(&rig), ["Sections", "Signature", "Key"]);
     assert!(rig.app.context_menu().is_none());
 
     // The corner above the headers says how many are hidden; a click there lists them too.
-    let corner = rig.app.layout().hidden_lanes.expect("a lane is hidden");
-    assert_eq!(rig.texts_in(corner), ["1 global lane hidden ▾"]);
+    let corner = rig.app.layout().hidden_lanes.expect("lanes are hidden");
+    assert_eq!(rig.texts_in(corner), ["2 global lanes hidden ▾"], "Comments and Tempo");
     rig.click(corner.center(), NONE);
     assert!(rig.app.context_menu_rect().unwrap().top() >= corner.bottom(), "the list hangs under the corner");
     rig.choose("Tempo");
     assert_eq!(shown_lanes(&rig), ["Sections", "Signature", "Key", "Tempo"]);
+    rig.click(rig.app.layout().hidden_lanes.unwrap().center(), NONE);
+    rig.choose("Comments");
+    assert_eq!(shown_lanes(&rig), ["Sections", "Comments", "Signature", "Key", "Tempo"]);
     assert!(rig.app.layout().hidden_lanes.is_none(), "nothing hidden, nothing said");
     // ⌃G hides all; the list then offers to show them.
     rig.key(Key::G, CTRL);
     rig.click(rig.app.layout().hidden_lanes.unwrap().center(), NONE);
     rig.choose("Show the global lanes");
-    assert_eq!(shown_lanes(&rig), ["Sections", "Signature", "Key", "Tempo"]);
+    assert_eq!(shown_lanes(&rig), ["Sections", "Comments", "Signature", "Key", "Tempo"]);
 }
 
 #[test]

@@ -90,7 +90,7 @@ impl App {
             .iter()
             .map(|(start, end, out)| {
                 let rect = Rect::from_min_max(
-                    pos2(strips[*start].rect.left() - out, line.bottom() + 2.0),
+                    pos2(strips[*start].rect.left() - out, crate::panel::bar_bottom(line) + 2.0),
                     pos2(strips[*end].rect.right() + out, zone.bottom() - 6.0),
                 );
                 (flat[*start].0.id, rect)

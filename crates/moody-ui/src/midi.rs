@@ -118,6 +118,7 @@ impl App {
 impl App {
     /// The tracks that take MIDI and have no instrument that plays (none in the chain, or
     /// one that is missing or bypassed): what the status line says, as they are silent.
+    /// One used as a bus is left out.
     pub(crate) fn silent_midi_notices(&self) -> Vec<String> {
         let installed = self.session.installed();
         let plays = |slot: &moody_model::FxSlot| match &slot.kind {
@@ -129,9 +130,16 @@ impl App {
             moody_model::FxKind::Builtin { .. } => false,
         };
         let tracks = self.session.project().all_tracks();
+        // A track that other tracks send to, or that holds tracks, and has no MIDI of its
+        // own is used as a bus (a return with a reverb): its silence is meant.
+        let bus = |t: &moody_model::Track| {
+            let fed = !t.children.is_empty() || tracks.iter().any(|o| o.props.sends.iter().any(|s| s.to == t.id));
+            fed && !t.items().any(|i| i.is_midi())
+        };
         let silent: Vec<&str> = tracks
             .iter()
             .filter(|t| t.takes_midi() && t.props.midi_out.is_none() && t.props.freeze.is_none() && !t.props.fx.iter().any(plays))
+            .filter(|t| !bus(t))
             .map(|t| t.props.name.as_str())
             .collect();
         // One notice for each kind, however many tracks: the status line has to keep room

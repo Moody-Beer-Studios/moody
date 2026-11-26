@@ -315,7 +315,7 @@ impl App {
     /// The place of the table of gestures under `p`, by the order `mixer_press` goes by: what
     /// a press, a right click and the wheel there are on. The zone's top edge is not asked for.
     fn mixer_place(&self, layout: &MixerLayout, p: Pos2) -> Place {
-        if p.y < layout.line.bottom() {
+        if p.y < crate::panel::bar_bottom(layout.line) {
             return if layout.shows.iter().any(|r| r.contains(p)) { places::SHOWS } else { places::LINE };
         }
         if let Some(params) = layout.params.as_ref().filter(|ps| ps.rect.contains(p)) {

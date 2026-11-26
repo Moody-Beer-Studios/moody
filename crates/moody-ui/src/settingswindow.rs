@@ -52,6 +52,8 @@ const TOLD_NAME_W: f32 = 150.0;
 pub enum Place {
     /// A section of the settings, by its name.
     Section(&'static str),
+    /// The connections to models (`assistant.rs`).
+    Assistant,
     Audio,
     Keys,
     Project,
@@ -60,12 +62,17 @@ pub enum Place {
 impl Place {
     /// All of them, in the order of the column.
     pub fn all() -> Vec<Place> {
-        SECTIONS.iter().map(|section| Place::Section(section)).chain([Place::Audio, Place::Keys, Place::Project]).collect()
+        SECTIONS
+            .iter()
+            .map(|section| Place::Section(section))
+            .chain([Place::Assistant, Place::Audio, Place::Keys, Place::Project])
+            .collect()
     }
 
     pub fn name(self) -> &'static str {
         match self {
             Place::Section(name) => name,
+            Place::Assistant => "Assistant",
             Place::Audio => "Audio",
             Place::Keys => "Keys",
             Place::Project => "Project",
@@ -76,6 +83,7 @@ impl Place {
     fn kept(self) -> &'static str {
         match self {
             Place::Section(_) => "Yours, in every project: kept in settings.toml",
+            Place::Assistant => "Yours, on this computer: kept in assistant.toml, the keys in the system's keychain",
             Place::Audio => "This machine's, in every project: kept in settings.json, apart from your settings",
             Place::Keys => "Yours, in every project: kept in keymap.toml",
             Place::Project => "The open project's: saved with it, and every change is an undo step",
@@ -206,6 +214,13 @@ enum Kind {
         param: &'static str,
         reset: &'static str,
         with: Option<(&'static str, &'static str)>,
+    },
+    /// A value typed in a field and given to `command` as `param`; a `secret` one is
+    /// shown as dots and starts empty.
+    Typed {
+        command: &'static str,
+        param: &'static str,
+        secret: bool,
     },
     /// A button that runs a command; `hint` is what the foot says Enter does.
     Run {
@@ -602,6 +617,150 @@ impl App {
         ]
     }
 
+    /// The assistant's connections: which one is shown and which is in use, a new one, and
+    /// the one shown, each of its values a line.
+    fn assistant_lines(&self) -> Vec<Line> {
+        let assistant = &self.assistant;
+        let line = |group, id, tag, title, doc: String, value: String, kind| Line {
+            group,
+            ..Line::of(Place::Assistant, id, tag, title, doc, value, kind)
+        };
+        let pick = |command, param| Kind::Pick { command, param, reset: "", with: None };
+        let typed = |command, param, secret| Kind::Typed { command, param, secret };
+        let new = line(
+            "Connections",
+            "assistant.new",
+            "assistant.new",
+            "New connection",
+            "From a place Moody knows, with its address filled in, or from an address of your own".into(),
+            "Choose where it is".into(),
+            pick("assistant.new", "at"),
+        );
+        let Some(c) = assistant.shown() else {
+            let none =
+                "None yet. @Moody needs one: a model on this computer (Ollama, LM Studio, llama.cpp, vLLM) or a hosted one";
+            return vec![line("Connections", "assistant.none", "", "Connections", none.into(), String::new(), Kind::Told), new];
+        };
+        let in_use = if assistant.is_used(&c.id) { " · in use" } else { "" };
+        let shown = line(
+            "Connections",
+            "assistant.connection",
+            "assistant.show",
+            "Connection",
+            "The one in use is the one @Moody asks".into(),
+            format!("{}{in_use}", c.name),
+            pick("assistant.show", "connection"),
+        )
+        .picked(c.id.clone(), "", false);
+        const SHOWN: &str = "The connection shown";
+        let used = match assistant.is_used(&c.id) {
+            true => line(SHOWN, "assistant.used", "assistant.use", "In use", String::new(), "@Moody asks it".into(), Kind::Told),
+            false => line(
+                SHOWN,
+                "assistant.used",
+                "assistant.use",
+                "In use",
+                String::new(),
+                "Not in use".into(),
+                Kind::Run { command: "assistant.use", label: "Use it", hint: "Enter makes it the one @Moody asks" },
+            ),
+        };
+        let name = line(
+            SHOWN,
+            "assistant.name",
+            "assistant.rename",
+            "Name",
+            String::new(),
+            c.name.clone(),
+            typed("assistant.rename", "name", false),
+        )
+        .picked(c.name.clone(), "", false);
+        let format = line(
+            SHOWN,
+            "assistant.format",
+            "assistant.set_format",
+            "Format",
+            match c.format {
+                moody_assistant::Format::OpenAi => "Chat completions: the local servers and most hosted ones",
+                moody_assistant::Format::Anthropic => "The Messages API, for Claude",
+            }
+            .into(),
+            c.format.label().into(),
+            pick("assistant.set_format", "format"),
+        )
+        .picked(c.format.key(), "", false);
+        let reach = match (c.address.is_empty(), c.is_local()) {
+            (true, _) => "Where the service answers".to_string(),
+            (false, true) => "On this computer or network: nothing asked of it leaves".to_string(),
+            (false, false) => {
+                format!("Hosted at {}: it asks before it is first sent anything, and then sends only text", c.host())
+            }
+        };
+        let path = match c.format {
+            moody_assistant::Format::OpenAi => "Up to where /chat/completions is added",
+            moody_assistant::Format::Anthropic => "The host: /v1/messages is added to it",
+        };
+        let address = line(
+            SHOWN,
+            "assistant.address",
+            "assistant.set_address",
+            "Address",
+            format!("{reach}. {path}"),
+            if c.address.is_empty() { "None".into() } else { c.address.clone() },
+            typed("assistant.set_address", "address", false),
+        )
+        .picked(c.address.clone(), "", false);
+        let listed = assistant.models.get(&c.id).filter(|models| !models.is_empty());
+        let model_doc = match (c.no_tools, listed) {
+            (true, _) => "It refused tools: it answers from what it is sent, without proposals".to_string(),
+            (false, Some(models)) => format!("One of the {} it lists", models.len()),
+            (false, None) => "As the service lists it: Test asks for the list".into(),
+        };
+        let model_kind = match listed {
+            Some(_) => pick("assistant.set_model", "model"),
+            None => typed("assistant.set_model", "model", false),
+        };
+        let model = line(
+            SHOWN,
+            "assistant.model",
+            "assistant.set_model",
+            "Model",
+            model_doc,
+            if c.model.is_empty() { "None chosen".into() } else { c.model.clone() },
+            model_kind,
+        )
+        .picked(c.model.clone(), "", false);
+        let key = line(
+            SHOWN,
+            "assistant.key",
+            "",
+            "Key",
+            "Kept in the system's keychain, never in a file. A local server needs none".into(),
+            assistant.key_shown(&c.id),
+            typed("assistant.set_key", "key", true),
+        );
+        let tested = assistant.tested.get(&c.id).cloned().unwrap_or_default();
+        let test = line(
+            SHOWN,
+            "assistant.test",
+            "assistant.test",
+            "Test",
+            "Asks the service for the models it has".into(),
+            tested,
+            Kind::Run { command: "assistant.test", label: "Test", hint: "Enter asks the service for its models" },
+        );
+        let remove = line(
+            SHOWN,
+            "assistant.remove",
+            "assistant.remove",
+            "Remove",
+            "Takes it away, and its key from the keychain".into(),
+            String::new(),
+            Kind::Run { command: "assistant.remove", label: "Remove", hint: "Enter removes it" },
+        );
+        vec![shown, new, used, name, format, address, model, key, test, remove]
+    }
+
     /// The lines of `place` that `query` finds by name, by what is written beside it, in
     /// their explanation or by the name of the place, best first (`strict`); all of them
     /// in their own order when nothing is typed.
@@ -609,6 +768,7 @@ impl App {
         let lines = match place {
             Place::Keys => return self.key_lines(query),
             Place::Section(section) => self.section_lines(section),
+            Place::Assistant => self.assistant_lines(),
             Place::Audio => self.audio_lines(),
             Place::Project => self.project_lines(),
         };
@@ -668,9 +828,15 @@ impl App {
                     }
                 }
             }
+            Kind::Typed { secret, .. } => {
+                window.note.clear();
+                let current = if secret { String::new() } else { line.raw.clone() };
+                window.mode = Mode::Edit { key: line.id, field: TextField::selected(current) };
+            }
             Kind::Pick { command, param, .. } => {
                 // The list the palette gives for the same command.
-                let choices = self.audio_choices(command, param).unwrap_or_default();
+                let choices =
+                    self.audio_choices(command, param).or_else(|| self.assistant_choices(command, param)).unwrap_or_default();
                 let current = choices.iter().position(|choice| choice.value == line.raw);
                 window.note.clear();
                 window.mode = Mode::Pick {
@@ -691,6 +857,19 @@ impl App {
                 }
             }
             Kind::Told => {}
+        }
+    }
+
+    /// What was typed in the field of the line `id`: a setting written, or the command of a
+    /// typed line run. Returns whether the field can close.
+    fn settings_typed(&mut self, window: &mut SettingsWindow, id: &str, typed: &str) -> bool {
+        let kind = self.settings_lines(window).into_iter().find(|line| line.id == id).map(|line| line.kind);
+        match kind {
+            Some(Kind::Typed { command, param, .. }) => {
+                self.settings_run(window, command, json!({ param: typed }));
+                true
+            }
+            _ => self.settings_set(window, id, &json!(typed)),
         }
     }
 
@@ -885,8 +1064,8 @@ impl App {
                 match key {
                     Key::Escape => window.mode = Mode::Browse,
                     Key::Enter => {
-                        let (setting, typed) = (*setting, json!(field.text()));
-                        if self.settings_set(window, setting, &typed) {
+                        let (setting, typed) = (*setting, field.text().to_string());
+                        if self.settings_typed(window, setting, &typed) {
                             window.mode = Mode::Browse;
                         }
                     }
@@ -978,7 +1157,7 @@ impl App {
                     window.mode = Mode::Edit { key, field };
                     return;
                 }
-                self.settings_set(window, key, &json!(field.text()));
+                self.settings_typed(window, key, field.text());
             }
             Mode::Bind { .. } => window.note.clear(),
             Mode::Browse | Mode::Pick { .. } => {}
@@ -996,7 +1175,7 @@ impl App {
             _ if row.remove.is_some_and(|remove| remove.contains(p)) => places::SET_REMOVE,
             _ if !row.control.contains(p) => places::SET_ROW,
             _ if !row.choices.is_empty() => places::SET_CHOICES,
-            Some(Kind::Setting) => places::SET_TYPED,
+            Some(Kind::Setting | Kind::Typed { .. }) => places::SET_TYPED,
             Some(Kind::Key) => places::SET_KEY,
             Some(Kind::Pick { .. }) => places::SET_LISTED,
             Some(Kind::Run { .. } | Kind::Reveal) => places::SET_RUN,
@@ -1226,15 +1405,25 @@ impl App {
                         painter.text(control.center(), Align2::CENTER_CENTER, label, small.clone(), ink);
                         control
                     }
-                    Kind::Setting => {
-                        let control = Rect::from_min_max(
-                            pos2(edge - if line.wide { 170.0 } else { 110.0 }, mid - 12.0),
-                            pos2(edge, mid + 12.0),
-                        );
+                    Kind::Setting | Kind::Typed { .. } => {
+                        let width = match line.kind {
+                            Kind::Typed { .. } => 230.0,
+                            _ if line.wide => 170.0,
+                            _ => 110.0,
+                        };
+                        let control = Rect::from_min_max(pos2(edge - width, mid - 12.0), pos2(edge, mid + 12.0));
                         let at = pos2(control.left() + 9.0, mid);
                         match &window.mode {
                             Mode::Edit { key, field } if *key == line.id => {
                                 boxed(control, true);
+                                let masked;
+                                let field = match line.kind {
+                                    Kind::Typed { secret: true, .. } => {
+                                        masked = field.masked();
+                                        &masked
+                                    }
+                                    _ => field,
+                                };
                                 field.paint(
                                     &painter.with_clip_rect(control.shrink(2.0)),
                                     at,
@@ -1455,7 +1644,7 @@ impl App {
             Mode::Browse => {
                 let kind = lines.get(window.selected).map(|line| line.kind);
                 let enter = match kind {
-                    Some(Kind::Setting) => "Enter changes",
+                    Some(Kind::Setting | Kind::Typed { .. }) => "Enter changes",
                     Some(Kind::Key) => "Enter binds a key",
                     Some(Kind::Pick { .. }) => "Enter opens the list",
                     Some(Kind::Run { hint, .. }) => hint,

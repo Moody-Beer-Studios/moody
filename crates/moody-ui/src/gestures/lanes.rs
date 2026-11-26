@@ -22,6 +22,7 @@ pub(crate) const RANGED: Place = Place(Z, "Anywhere in the lanes, with the Range
 pub(crate) const RANGE_EDGE: Place = Place(Z, "Range edge in the lanes");
 pub(crate) const LANE_ROW: Place = Place(Z, "Lane row of a track");
 pub(crate) const OUTSIDE: Place = Place(Z, "Timeline outside the lanes");
+pub(crate) const COMMENT_PIN: Place = Place(Z, "Comment's pin on an item");
 
 const XFADE: &[Place] = &[XFADE_BODY, XFADE_EDGE];
 /// Every zone of an item.
@@ -152,4 +153,9 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[OUTSIDE], Drop, Tools::ANY, Keys::ANY, "Imports the files at the playhead on new tracks.")
         .when("The pointer is in the timeline but not in the lanes, or is not known"),
     on(&[LANE_ROW], Hover, Tools::ANY, Keys::ANY, "While files are held over the window: a ghost of each where the drop would put it, and a ghost row for each new track."),
+    // A comment's pin, in the item's lower right corner (`comments.rs`).
+    on(&[COMMENT_PIN], Click, Tools::ANY, Keys::PLAIN.free(CMD | SHIFT | ALT), "Opens its conversation under the pin, with any tool: it selects nothing and moves nothing. On the press. A press on another pin opens that one instead.")
+        .when("A ⌃-press there is the item's, which opens its menu")
+        .cursor("Stays an arrow"),
+    nothing(&[COMMENT_PIN], Drag, Tools::ANY, Keys::ANY, "the press is the pin's: a drag from it moves nothing"),
 ];

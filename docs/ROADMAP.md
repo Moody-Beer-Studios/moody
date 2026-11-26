@@ -1311,6 +1311,50 @@ sine across one, `listen-arrangement/jump.wav`, beside the same cut with no fade
 reverb's tail over a jump, whether "2·3" on a block is read at a glance, and the panel's drags (their feel, a list
 longer than the zone under the wheel).
 
+### Comments (O-1, O-2)
+
+Designed on the design page (section *Comments*), built in its steps.
+
+- Done (2026-11-26): the file and the model, and the actions (steps 1 and 2; DESIGN §14).
+  `comments.jsonl` beside the document, a line for each thing that happened, read in the
+  order of the lines' ids so that two files merge in either order; conversations on items,
+  a track, a section, a bar or a stretch (ticks) or the song, following splits, glues and
+  the range operations as lines of their own that undo writes back; `comment.add`,
+  `.reply`, `.edit`, `.resolve`, `.reopen`, `.delete`, `.next`, `.previous`.
+- Done (2026-11-26): pins on items and headers and the conversation at a pin (step 3; DESIGN
+  §14): `⌥C` opens the field on what is selected, Enter sends, a click on a pin opens it with
+  any tool, Resolve takes the pin away; your name in Settings; the lines appended as written.
+- Done (2026-11-26): the Comments lane (step 4; DESIGN §14), a fifth global lane for the
+  comments on a bar and on a stretch, with a section's pin at its end; a double click there
+  opens a new one.
+- Done (2026-11-26): the list (step 5; DESIGN §14), the Comments window (`⌘5`) with its
+  filters, in the order of the song, a row going there; *Show or hide comments*; what was read
+  kept in `.moody/`, the red dot on a pin and *N new* in the status line.
+- Done (2026-11-26): a message's menu (edit, delete, and the conversation's delete) and the
+  top bar's *Show or hide comments* (step 6; DESIGN §14).
+- Done (2026-11-26): names in messages (step 7; DESIGN §14): `@` in the field lists who has
+  written, a name is kept as its author's id, and a conversation that names you is new and
+  says so in its row.
+- Done (2026-11-26): the assistant's connections (step 8; DESIGN §16): Moody talks to models
+  itself, local and hosted, in two formats, over `ureq`, the keys in the system's keychain
+  (`keyring`); Settings › Assistant makes, tests and removes them.
+- Done (2026-11-26): asking it (step 9; DESIGN §16): *@Moody* in a message asks the
+  connection in use about what the conversation is on, sent as text with its analysis; a
+  hosted connection asks first; the answer is a line by Moody, a failure is said and writes
+  nothing.
+- Done (2026-11-26): its tools and proposals (step 10; DESIGN §16): `describe`, `analyse`,
+  `actions`, `propose`; a proposal is an action with its arguments, checked, shown under the
+  answer with *Audition* (applied while it plays, then taken back) and *Apply* (one undo step,
+  and a line saying who applied it).
+- Done (2026-11-26): the ghost and `moody mcp` (step 11; DESIGN §16): a proposal is drawn in
+  the lanes as it would leave them, worked out on a fork of the session; `moody mcp PROJECT`
+  gives an assistant outside the same tools over MCP, with `conversations`, `reply` and
+  `apply`. While the window has the project open it serves the calls on 127.0.0.1
+  (`.moody/window.json`): the song as it is there, `apply` one undo step, and *@Moody* with no
+  connection of the window's own says it waits for that client; with no window, `moody mcp`
+  works on the files and `apply` saves. Not tried with a real client (Claude Code, Claude
+  Desktop): the protocol is tested against the built binary and the window in the rig.
+
 ### From hands-on use
 
 - Done: a settings window (A-13) at `⌘,`, over the main window as the palette is: the
@@ -1612,6 +1656,28 @@ Not planned and not in the SPEC: worth a look once the rest is in, and only then
   `docs/design/pointer-gestures.html`). 218 of the 758 lines a handler answers are run by
   none and are held by the code alone. A rig test for each, zone by zone, and then a check
   that fails when a line is added without one.
+- LFOs on plug-in parameters (asked for 2026-11-26): "support for LFOs to modulate
+  parameters of plugins". Not for now, but on the list.
+- A sampler, slicer and drum machine (asked for 2026-11-26): a (simple) instrument of
+  Moody's own, with "a special editor for that just like Fruity Loops has for creating
+  beats", a step grid.
+- Tablature and drum notation (asked for 2026-11-26): "(guitar) tablature and drum
+  notation right inside Moody (plus printing that to PDF). Then it would be able to
+  completely replace our GP + Reaper setup."
+- Other DAWs' projects in, open formats out (asked for 2026-11-26): import Cubase and
+  Reaper projects, "and export to certain open formats".
+- A laptop's mic with its speakers on (asked for 2026-11-26): record with the laptop's mic
+  while listening through its speakers, and have the recording automatically filter out
+  what the laptop played back (echo cancellation).
+- A punch-in that finds its first note (asked for 2026-11-26): after a punch-in, Moody
+  finds the transient of the first note played near the punch-in point and moves the start
+  of the item to it, "so that I don't have to go in later and manually do that myself". An
+  option. The transient detector of D-9 is there to build on.
+- Tracks aligned to a reference track (asked for 2026-11-26): "align timing of different
+  tracks toward a reference track (such as the drums) and provide some settings for how
+  much to conform to the reference track". Much of it is in M5 (quantize transients toward
+  a reference track's hits with a strength and a maximum shift, D-9; align to track, O-7):
+  first try those on real takes and see what is missing.
 
 ---
 
