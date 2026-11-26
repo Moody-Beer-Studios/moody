@@ -132,9 +132,13 @@ fn add(s: &mut Session, a: &Args) -> Result<(), Error> {
 
 /// What `comment.add` is about: what it names, or what is selected.
 fn target(s: &Session, a: &Args) -> Result<Target, Error> {
-    let (id, tempo) = (a.text("id"), &s.project().props.tempo);
+    s.comment_target(a.text("on"), a.text("id"), a.num("seconds"))
+}
+
+/// What a comment `on` (as `comment.add` takes it) with `id` and a time `at` is on.
+fn target_of(s: &Session, on: &str, id: &str, at: f64) -> Result<Target, Error> {
+    let tempo = &s.project().props.tempo;
     let bad = |what: &str| Error::Refused(format!("“{id}” is not {what}'s id"));
-    let at = a.num("seconds");
     let bar = || Target::Bar { at: ticks_at(tempo, if at.is_finite() { at } else { s.view().cursor }) };
     let range = || s.view().range.map(|(a, b)| Target::Stretch { start: ticks_at(tempo, a), end: ticks_at(tempo, b) });
     let selected: Vec<ItemId> = {
@@ -144,7 +148,7 @@ fn target(s: &Session, a: &Args) -> Result<Target, Error> {
         items.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         items.into_iter().map(|(_, id)| id).collect()
     };
-    Ok(match a.text("on") {
+    Ok(match on {
         "" if !selected.is_empty() => Target::Items { items: selected },
         "" => range().unwrap_or_else(bar),
         "song" => Target::Song,
@@ -206,6 +210,13 @@ fn step(s: &mut Session, later: bool) -> Result<(), Error> {
 }
 
 impl Session {
+    /// What a comment would be on: `on` as `comment.add` takes it ("items", "track",
+    /// "section", "range", "bar", "song"; empty is what is selected), with an `id` for what
+    /// it names and a time `seconds` for a bar (NaN: the playhead).
+    pub fn comment_target(&self, on: &str, id: &str, seconds: f64) -> Result<Target, Error> {
+        target_of(self, on, id, seconds)
+    }
+
     /// Where a conversation is in time, seconds: an item's start, a section's, a bar's. None
     /// for the song, a track, and what was deleted.
     pub fn comment_secs(&self, on: &Target) -> Option<f64> {

@@ -52,6 +52,8 @@ pub(crate) struct Machine {
     pub monitor_fx: Vec<FxSlot>,
     /// Project folders, the last opened first (S-12).
     recent: Vec<PathBuf>,
+    /// Who writes comments on this computer (O-1): made once, so that a name can change.
+    author: Option<String>,
 }
 
 /// How many projects the recent list keeps.
@@ -108,7 +110,20 @@ impl Machine {
             monitor,
             monitor_fx,
             recent,
+            author: text(&read, "comment_author"),
         }
+    }
+
+    /// The id comments written here carry; made and written down the first time.
+    pub fn author(&mut self) -> moody_model::AuthorId {
+        if let Some(id) = self.author.as_deref().and_then(|a| a.parse().ok()) {
+            return id;
+        }
+        let id = moody_model::AuthorId::new();
+        self.author = Some(id.to_string());
+        // Unwritten, it lasts this run, and the comments of this run keep one author.
+        let _ = self.save();
+        id
     }
 
     pub fn round_trip(&self, pair: &str) -> Option<f64> {
@@ -178,6 +193,7 @@ impl Machine {
             "monitor": { "level_db": m.level_db, "dim": m.dim, "mono": m.mono, "swap": m.swap, "mute": m.mute },
             "monitor_fx": self.monitor_fx,
             "recent_projects": self.recent,
+            "comment_author": self.author,
         });
         let text = serde_json::to_string_pretty(&whole).unwrap_or_default();
         std::fs::write(&self.path, text + "\n").map_err(fail)

@@ -32,6 +32,7 @@ pub(crate) use auto::AUTO_GESTURES;
 pub use auto::AutoRowLayout;
 pub(crate) use camera::{DragView, PAGE_AFTER_DRAG};
 pub use header::HeaderLayout;
+pub(crate) use overview::own_drop;
 pub(crate) use zones::{XZone, Zone, zone_at, zone_rect};
 
 use crate::app::App;

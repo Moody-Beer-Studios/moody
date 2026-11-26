@@ -81,6 +81,9 @@ pub struct HeaderLayout {
     pub automation: Option<Rect>,
     /// The control that shows and hides a track's take lanes, when it has takes.
     pub takes: Option<Rect>,
+    /// After the name, the pins of the conversations on the track (`comments.rs`), when
+    /// it has any: the name gives way to them.
+    pub comments: Option<Rect>,
 }
 
 impl HeaderLayout {
@@ -181,6 +184,7 @@ fn header_layout(
         format: None,
         automation: None,
         takes: None,
+        comments: None,
     };
     if !two_lines {
         return layout;
@@ -269,7 +273,18 @@ impl App {
         let folder = track.is_some_and(|t| !t.children.is_empty());
         let autos = track.is_some_and(|t| !t.automation.lanes.is_empty());
         let instrument = self.instrument_of(row.track).is_some();
-        header_layout(row.track, lanes.left() - 1.0, y0, row.h, row.depth, folder, takes, records, autos, instrument)
+        let mut layout =
+            header_layout(row.track, lanes.left() - 1.0, y0, row.h, row.depth, folder, takes, records, autos, instrument);
+        let pins = self.header_pins(row.track);
+        if pins > 0 {
+            let room = pins as f32 * kit::comment::STEP + 1.0;
+            let name = layout.name;
+            let left = (name.right() - room).max(name.left());
+            layout.name = Rect::from_min_max(name.min, pos2(left - 2.0, name.bottom()));
+            let top = name.center().y - kit::comment::ROOM.y * 0.5;
+            layout.comments = Some(Rect::from_min_size(pos2(left, top), egui::vec2(room, kit::comment::ROOM.y)));
+        }
+        layout
     }
 
     /// As `header_layout`, for the row at `row` in the track list.

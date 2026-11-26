@@ -109,6 +109,12 @@ pub(crate) const FXLIST_NAME: Place = Place(Zone::FxList, "Line of an fx or of t
 pub(crate) const FXLIST_ADD: Place = Place(Zone::FxList, "The line Add fx");
 pub(crate) const FXLIST_REST: Place = Place(Zone::FxList, "Fx list elsewhere");
 
+// A conversation open at its pin (`comments.rs`).
+const C: Zone = Zone::Conversation;
+pub(crate) const CONVERSATION_RESOLVE: Place = Place(C, "Resolve, or Reopen on a resolved one");
+pub(crate) const CONVERSATION_CLOSE: Place = Place(C, "Close button");
+pub(crate) const CONVERSATION_REST: Place = Place(C, "Conversation elsewhere: its title, messages and field");
+
 // The window.
 pub(crate) const MENU_BAR: Place = Place(Zone::Window, "Menu bar of the system");
 pub(crate) const TITLE_BAR: Place = Place(Zone::Window, "Title bar");
@@ -162,6 +168,9 @@ const ACTED: &[Place] = &[
     FXLIST_NAME,
     FXLIST_ADD,
     FXLIST_REST,
+    CONVERSATION_RESOLVE,
+    CONVERSATION_CLOSE,
+    CONVERSATION_REST,
 ];
 /// The left button only is read there.
 const LEFT_ONLY: &[Place] = &[
@@ -216,6 +225,9 @@ const LEFT_ONLY: &[Place] = &[
     FXLIST_NAME,
     FXLIST_ADD,
     FXLIST_REST,
+    CONVERSATION_RESOLVE,
+    CONVERSATION_CLOSE,
+    CONVERSATION_REST,
 ];
 
 pub(crate) const LINES: &[Gesture] = &[
@@ -346,6 +358,10 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[FXLIST_NAME], Click, ANY, Keys::ANY, "Opens that fx's window, a built-in's inside the main window and a plug-in's own editor, and closes the list. On the press."),
     on(&[FXLIST_ADD], Click, ANY, Keys::ANY, "Asks for an fx in the palette, which is added at the end of the track's chain, and closes the list. On the press."),
     nothing(&[FXLIST_REST], Click, ANY, Keys::ANY, "the heading and the margins only say; the press stays the list's. A press beside the list closes it and goes to what it lands on"),
+    // A conversation open at its pin.
+    on(&[CONVERSATION_RESOLVE], Click, ANY, Keys::ANY, "Resolve: the conversation is dealt with, it closes and its pin goes; it stays in the list. On a resolved one, Reopen opens it again. On the press."),
+    on(&[CONVERSATION_CLOSE], Click, ANY, Keys::ANY, "Closes the conversation, as Escape does; what was typed and not sent is kept for it until the project closes. On the press."),
+    nothing(&[CONVERSATION_REST], Click, ANY, Keys::ANY, "the field has the keys while the conversation is open, Enter sends and Escape closes; a press beside it closes it and goes on to what it lands on"),
     // The Properties window.
     on(&[PROPS_USED], Click, ANY, Keys::ANY, "Selects the items that play the file and puts the playhead on the first. On the press."),
     nothing(&[PROPS_REST], Click, ANY, Keys::ANY, "the lines only say; the press stays the window's, so nothing under it reacts, and its title moves it and its cross closes it as any window's do"),

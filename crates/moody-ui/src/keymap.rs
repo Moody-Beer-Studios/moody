@@ -211,6 +211,7 @@ fn builtin() -> Vec<Bind> {
         ("alt+[", "cursor.previous_section", Value::Null),
         ("alt+]", "cursor.next_section", Value::Null),
         ("alt+m", "marker.add", Value::Null),
+        ("alt+c", "comment.add", Value::Null),
         ("tab", "cursor.next_transient", Value::Null),
         ("shift+tab", "cursor.previous_transient", Value::Null),
         ("alt+t", "transients.toggle", Value::Null),

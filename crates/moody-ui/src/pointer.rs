@@ -28,6 +28,8 @@ pub(crate) enum Part {
     /// The menu of a track's inputs. It is drawn and pressed in the timeline, so it lies
     /// over every part but that.
     InputMenu,
+    /// A conversation open at its pin (`comments.rs`): it covers a part of the window.
+    Conversation,
     /// The list of a track's fx that its header's chip opens: it covers a part of the window.
     FxList,
     /// The Properties window while it is drawn inside the main one: it covers a part of it.

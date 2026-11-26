@@ -123,6 +123,7 @@ impl App {
         self.draw_hot_zone(&d, later.hot.as_ref());
         self.draw_band(&d);
         self.draw_stretch_ratio(&d);
+        self.draw_comment_pins(&d.lane_clip, &d.head_clip, lanes, f.hover);
         self.draw_lanes(painter, rect, lanes, f.over);
         self.draw_header_drop(painter, lanes, &f.rows);
         self.draw_playhead(&d);

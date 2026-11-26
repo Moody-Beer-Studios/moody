@@ -16,7 +16,7 @@ const PITCH: f32 = 5.0;
 
 /// How far below the top of its row a folder's own items begin, points: the strip of the
 /// overview that stays in sight and in reach above them. None on a track with nothing inside.
-pub(super) fn own_drop(track: &Track) -> f32 {
+pub(crate) fn own_drop(track: &Track) -> f32 {
     if track.children.is_empty() { 0.0 } else { 10.0 }
 }
 

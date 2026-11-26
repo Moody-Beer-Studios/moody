@@ -542,6 +542,8 @@ pub struct App {
     pub(crate) properties: crate::properties::Properties,
     /// The list of a track's fx that its header's chip opens (`fxlist.rs`).
     pub(crate) fx_list: crate::fxlist::FxList,
+    /// The comments' pins and the conversation open at one (`comments.rs`).
+    pub(crate) comments: crate::comments::Comments,
     /// The left zone's inspector (`inspector.rs`).
     pub(crate) inspector: crate::inspector::Inspector,
     pub(crate) track_list: crate::tracklist::TrackList,
@@ -634,6 +636,7 @@ impl App {
             lower_h: LOWER_H,
             out: Default::default(),
             fx_list: Default::default(),
+            comments: Default::default(),
             inspector: Default::default(),
             track_list: Default::default(),
             zone: Default::default(),
@@ -1655,6 +1658,7 @@ impl App {
         self.input_menu = None;
         self.rename = None;
         self.context = None;
+        self.comments.forget();
         self.flatten = None;
         self.track_anchor = None;
         self.play_origin = None;
@@ -1756,6 +1760,10 @@ impl App {
         }
         self.view_seen = Some(self.view());
         self.view_kept = self.view_seen.clone();
+        match store.read_comments() {
+            Ok(comments) => self.session.set_comments(comments),
+            Err(e) => self.message = format!("comments: {e}"),
+        }
         self.store = Some(store);
     }
 
@@ -2148,6 +2156,9 @@ impl App {
             "item.render_in_place" | "inplace.cancel" => self.in_place_command(id, &[]),
             "item.flatten" => self.start_flatten(),
             "tempo.tap" => self.tap_tempo(self.window_time),
+            // With no words it opens the field where the pin will be; with them it is the
+            // core's, as from a script.
+            "comment.add" if args.get("text").is_none() => self.new_comment(&args),
             "click.panel" => self.toggle_click_panel(),
             "arrangement.panel" => self.toggle_lower(crate::panel::Lower::Arrangement),
             "view.zoom_in" => self.zoom_step(1.25, false),
@@ -2298,6 +2309,10 @@ impl App {
             self.held.clear();
             self.tool_down = None;
             self.context_input(&events);
+        } else if self.conversation_typing() {
+            self.held.clear();
+            self.tool_down = None;
+            self.conversation_input(&events);
         } else if self.track_list.filtering {
             self.held.clear();
             self.tool_down = None;
@@ -3356,6 +3371,7 @@ impl App {
         }
         self.first_frames();
         self.share_settings();
+        self.share_author();
         self.sync(ctx);
         // Nothing here is worked by keyboard focus, and Tab must not hand it to a label
         // of the tool bar, where Space and Enter would then press it.
@@ -3368,6 +3384,7 @@ impl App {
         self.keys(ctx);
         self.panel_windows_after_keys(ctx);
         self.fx_list_pointer();
+        self.conversation_pointer();
         self.properties_pointer();
         self.fx_windows_pointer(ctx);
         if self.shuttle != 0.0 || self.frames < 3 {
@@ -3418,6 +3435,7 @@ impl App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| self.timeline(ui));
         self.fx_windows_ui(ctx);
         self.fx_list_ui(ctx);
+        self.conversation_ui(ctx);
         self.palette_ui(ctx);
         self.settings_ui(ctx);
         self.about_ui(ctx);
@@ -3431,6 +3449,7 @@ impl App {
         // An edit made this frame should be heard without waiting for the next one.
         self.sync(ctx);
         self.journal_changes();
+        self.write_comments();
 
         // The frame that opened the project is built; what follows until "shown" is its
         // painting and the wait for the screen.
