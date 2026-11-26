@@ -23,7 +23,7 @@
 //! microphone does. Every event also goes out (`Heard`) with the transport position its
 //! player heard when playing it, for recording and capture.
 
-use crate::midi_out::OutMsg;
+use crate::midi_out::{Inbox, OutMsg, Outbox};
 use crate::plan::PlanFx;
 use moody_dsp::midi::{MidiEvent, Transport};
 use moody_model::{ControlKind, LaneId, MidiIn, TempoMap, Track};
@@ -260,21 +260,21 @@ pub(crate) struct MidiRt {
     jump: bool,
     run: u64,
     /// To the hardware ports (`midi_out.rs`).
-    out: rtrb::Producer<OutMsg>,
+    out: Outbox,
     /// For the block being mixed: now, and when its first frame is heard, on the device's
     /// clock. None offline and before a device stamps a buffer: nothing goes to a port.
     clock: Option<(u64, u64)>,
 }
 
 /// A port's message at the time it is to leave.
-fn send(out: &mut rtrb::Producer<OutMsg>, at_ns: u64, port: u64, bytes: [u8; 3]) {
-    let _ = out.push(OutMsg { at_ns, port, bytes });
+fn send(out: &mut Outbox, at_ns: u64, port: u64, bytes: [u8; 3]) {
+    out.push(OutMsg { at_ns, port, bytes });
 }
 
 impl MidiRt {
-    pub(crate) fn new() -> (Self, rtrb::Consumer<Heard>, rtrb::Consumer<OutMsg>) {
+    pub(crate) fn new() -> (Self, rtrb::Consumer<Heard>, Inbox) {
         let (heard, taken) = rtrb::RingBuffer::new(8192);
-        let (out, sent) = rtrb::RingBuffer::new(crate::midi_out::RING);
+        let (out, sent) = crate::midi_out::ring();
         let rt = Self {
             input: None,
             heard,

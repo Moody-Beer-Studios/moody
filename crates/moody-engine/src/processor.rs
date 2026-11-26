@@ -238,7 +238,7 @@ pub struct Control {
     /// The live MIDI as it was heard, for recording and capture.
     pub heard: Option<rtrb::Consumer<crate::midi::Heard>>,
     /// What goes to the hardware MIDI ports, each message with its time (`midi_out.rs`).
-    pub midi_out: Option<rtrb::Consumer<crate::midi_out::OutMsg>>,
+    pub midi_out: Option<crate::midi_out::Inbox>,
 }
 
 impl Control {

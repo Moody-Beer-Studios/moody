@@ -13,7 +13,7 @@
 //! output; tests play them with timed messages on the simulated device's clock.
 
 use crate::midi::{Heard, LiveIn, RawMidi};
-use crate::midi_out::{OutMsg, OutThread, SentMidi, port_key};
+use crate::midi_out::{Inbox, OutThread, SentMidi, port_key};
 use moody_model::{Control, ControlKind, MidiIn, Note, TrackId};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -47,7 +47,7 @@ pub(crate) struct SimMidi {
     /// The device's clock, frames.
     clock: AtomicU64,
     /// What the audio thread sends to the ports, and what reached the simulated output.
-    out: Mutex<Option<rtrb::Consumer<OutMsg>>>,
+    out: Mutex<Option<Inbox>>,
     sent: Mutex<Vec<SentMidi>>,
 }
 
@@ -154,7 +154,7 @@ pub(crate) struct MidiIo {
     last: Option<(u64, u64)>,
     stand: Option<(u64, f64)>,
     /// The ring of what goes to the ports, until the thread that sends it is started.
-    out_ring: Option<rtrb::Consumer<OutMsg>>,
+    out_ring: Option<Inbox>,
     out_thread: Option<OutThread>,
     /// The output ports the project's tracks play to, and the outputs there were when they
     /// were last opened.
@@ -191,7 +191,7 @@ impl MidiIo {
 
     /// Where what the audio thread sends to the ports comes out: the simulated output
     /// takes it at once; for real ports it waits for the thread that sends it.
-    pub(crate) fn set_out(&mut self, ring: Option<rtrb::Consumer<OutMsg>>) {
+    pub(crate) fn set_out(&mut self, ring: Option<Inbox>) {
         match &self.sim {
             Some(sim) => *lock(&sim.out) = ring,
             None => self.out_ring = ring,
