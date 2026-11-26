@@ -1,7 +1,7 @@
 //! The view of a project, kept in `.moody/view.json` so that it opens as it was left. It
 //! is not part of the document and not undoable; losing the file loses nothing else.
 
-use moody_model::{SetId, TrackId};
+use moody_model::{ConversationId, EventId, SetId, TrackId};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -46,6 +46,11 @@ pub(crate) struct ViewState {
     pub pitch: BTreeSet<TrackId>,
     /// The Pitch view does not draw the item's sound behind its notes (its Wave chip off).
     pub no_wave: bool,
+    /// The comments: which the list shows ("open"), whether the pins are hidden, and for
+    /// each conversation the newest line about it when it was last open (what was read).
+    pub comment_filter: String,
+    pub comments_hidden: bool,
+    pub comments_read: BTreeMap<ConversationId, EventId>,
 }
 
 /// A panel in a window of its own: which, whether the window is shown, where it is on the
@@ -153,6 +158,17 @@ impl ViewState {
             // Missing in files from before the Editor took audio: every track in Waveform.
             pitch: ids(&value, "pitch_view"),
             no_wave: value.get("no_wave").and_then(Value::as_bool).unwrap_or(false),
+            // Missing in files from before the list of comments: open ones, shown, none read.
+            comment_filter: value.get("comment_filter").and_then(Value::as_str).unwrap_or_default().to_string(),
+            comments_hidden: value.get("comments_hidden").and_then(Value::as_bool).unwrap_or(false),
+            comments_read: value
+                .get("comments_read")
+                .and_then(Value::as_object)
+                .map(|map| {
+                    let entry = |(id, v): (&String, &Value)| Some((id.parse().ok()?, v.as_str()?.parse().ok()?));
+                    map.iter().filter_map(entry).collect()
+                })
+                .unwrap_or_default(),
         };
         view.in_range().then_some(view)
     }
@@ -177,6 +193,8 @@ impl ViewState {
             "looping": self.looping, "mixer_path": self.mixer_path, "windows": windows, "left": self.left,
             "pitch_view": self.pitch.iter().map(TrackId::to_string).collect::<Vec<_>>(),
             "no_wave": self.no_wave,
+            "comment_filter": self.comment_filter, "comments_hidden": self.comments_hidden,
+            "comments_read": self.comments_read.iter().map(|(c, e)| (c.to_string(), e.to_string())).collect::<BTreeMap<_, _>>(),
         });
         if let Some(dir) = file.parent() {
             let _ = fs::create_dir_all(dir);
@@ -234,6 +252,9 @@ mod tests {
             left: "inspector".into(),
             pitch: [TrackId::new()].into(),
             no_wave: true,
+            comment_filter: "all".into(),
+            comments_hidden: true,
+            comments_read: [(ConversationId::new(), EventId::new())].into(),
         };
         view.write(&file);
         assert_eq!(ViewState::read(&file), Some(view.clone()));

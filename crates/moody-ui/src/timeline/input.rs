@@ -14,7 +14,7 @@ type PressZone = fn(&mut App, &Frame, Pos2) -> bool;
 
 /// Where a press goes: to the first of these that takes it, so that where zones overlap
 /// the earlier one wins. A new kind of press goes in here, in its place.
-const PRESS_ORDER: [PressZone; 15] = [
+const PRESS_ORDER: [PressZone; 16] = [
     // The foot of the track list, over the headers it is drawn over.
     App::press_foot,
     // The ruler: the range's markers and band, the playhead.
@@ -22,6 +22,8 @@ const PRESS_ORDER: [PressZone; 15] = [
     // The lower edges of the Tempo lane's header and of the tracks' headers.
     App::press_tempo_grip_zone,
     App::press_track_grip,
+    // A comment's pin, over the item or the header it is on, with any tool (`comments.rs`).
+    |app: &mut App, f: &Frame, p: Pos2| app.press_comment_pin(p, f.lanes, f.mods),
     App::press_folder,
     // Automation rows, header and lane (`auto.rs`).
     App::press_automation,

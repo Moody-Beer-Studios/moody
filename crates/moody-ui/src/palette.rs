@@ -165,6 +165,7 @@ impl App {
                 .choices(entry.id, param.name)
                 .or_else(|| self.render_choices(entry.id, param.name))
                 .or_else(|| self.audio_choices(entry.id, param.name))
+                .or_else(|| self.assistant_choices(entry.id, param.name))
                 .or_else(|| self.visibility_choices(entry.id, param.name))
                 .or_else(|| self.arrangement_choices(entry.id, param.name))
                 .or_else(|| self.monitor_fx_choices(entry.id, param.name))

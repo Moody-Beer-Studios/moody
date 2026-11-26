@@ -294,6 +294,9 @@ fn apply(t: &mut Txn, which: &Arrangement) -> Result<(), Error> {
     ];
     let end = ends.into_iter().fold(0.0, f64::max);
     let end = tempo.bar_start_secs(tempo.bar_at_secs(end).floor() as u32 + 1);
+    // Comments on bars stay on the bars they are on: emptying the song and pasting it back
+    // would put every one at the start. Whether they should follow their section is open.
+    t.carrying = true;
     splice(t, 0.0, end, None)?;
 
     // The stretches, one after another. A section keeps its id where it first comes back.

@@ -216,6 +216,21 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             ],
             &["section.move_to", "section.move_earlier", "section.move_later", "section.duplicate", "section.delete_time"],
             &["cursor.next_section", "cursor.previous_section"],
+            // Conversations on the song's things and its time (O-1).
+            &["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.reopen", "comment.delete"],
+            &["comment.next", "comment.previous"],
+            &[
+                "assistant.panel",
+                "assistant.new",
+                "assistant.show",
+                "assistant.use",
+                "assistant.rename",
+                "assistant.set_format",
+                "assistant.set_address",
+                "assistant.set_model",
+                "assistant.test",
+                "assistant.remove",
+            ],
             // Other orders to play the sections in (O-3); the arrangements follow, each by name.
             &["arrangement.panel"],
             &["arrangement.choose", "arrangement.new", "arrangement.duplicate", "arrangement.rename", "arrangement.delete"],
@@ -257,6 +272,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &[crate::inspector::COMMAND, crate::tracklist::COMMAND],
             &[crate::lanes::TOGGLE_LANE, crate::lanes::TOGGLE_ALL],
             &[crate::panelwindow::UNDOCK, crate::panelwindow::DOCK],
+            &[crate::commentlist::WINDOW, crate::commentlist::TOGGLE],
             &["view.zoom_in", "view.zoom_out", "view.zoom_tracks_in", "view.zoom_tracks_out"],
             &[
                 "tool.select",

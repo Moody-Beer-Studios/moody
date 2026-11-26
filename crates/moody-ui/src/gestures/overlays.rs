@@ -30,10 +30,12 @@ pub(crate) const CLICK: Place = Place(Zone::TopBar, "Click button");
 pub(crate) const ARRANGEMENT: Place = Place(Zone::TopBar, "Arrangement's chip");
 pub(crate) const SNAP: Place = Place(Zone::TopBar, "Snap and its grid");
 pub(crate) const PALETTE_BUTTON: Place = Place(Zone::TopBar, "Palette button");
+pub(crate) const COMMENTS_BUTTON_TOP: Place = Place(Zone::TopBar, "Comments button");
 pub(crate) const BAR_REST: Place = Place(Zone::TopBar, "Top bar elsewhere");
 pub(crate) const STATUS_AUDIO: Place = Place(Zone::StatusLine, "Input, Output and DSP load");
 pub(crate) const STATUS_CAPTURE: Place = Place(Zone::StatusLine, "Capture");
 pub(crate) const STATUS_DROPOUTS: Place = Place(Zone::StatusLine, "Dropouts");
+pub(crate) const STATUS_COMMENTS: Place = Place(Zone::StatusLine, "New comments");
 pub(crate) const STATUS_PANEL: Place = Place(Zone::StatusLine, "Mixer and Editor buttons");
 pub(crate) const STATUS_PIECE: Place = Place(Zone::StatusLine, "Last undo step, plug-ins and files loading");
 pub(crate) const STATUS_REST: Place = Place(Zone::StatusLine, "The message, and the line elsewhere");
@@ -61,6 +63,7 @@ pub(crate) const ON_TEMPO: Place = Place(X, "Tempo point");
 pub(crate) const ON_SIGNATURE: Place = Place(X, "Signature");
 pub(crate) const ON_KEY: Place = Place(X, "Key change");
 pub(crate) const ON_SECTIONS_LANE: Place = Place(X, "Sections lane where it is empty");
+pub(crate) const ON_COMMENTS_LANE: Place = Place(X, "Comments lane where it is empty");
 pub(crate) const ON_SIGNATURE_LANE: Place = Place(X, "Signature lane where it is empty");
 pub(crate) const ON_KEY_LANE: Place = Place(X, "Key lane where it is empty");
 pub(crate) const ON_TEMPO_LANE: Place = Place(X, "Tempo lane where it is empty");
@@ -109,12 +112,29 @@ pub(crate) const FXLIST_NAME: Place = Place(Zone::FxList, "Line of an fx or of t
 pub(crate) const FXLIST_ADD: Place = Place(Zone::FxList, "The line Add fx");
 pub(crate) const FXLIST_REST: Place = Place(Zone::FxList, "Fx list elsewhere");
 
+// A conversation open at its pin (`comments.rs`).
+const C: Zone = Zone::Conversation;
+pub(crate) const CONVERSATION_RESOLVE: Place = Place(C, "Resolve, or Reopen on a resolved one");
+pub(crate) const CONVERSATION_CLOSE: Place = Place(C, "Close button");
+pub(crate) const CONVERSATION_MESSAGE: Place = Place(C, "A message");
+pub(crate) const CONVERSATION_NAME: Place = Place(C, "A name in the @ list over the field");
+pub(crate) const CONVERSATION_ASK: Place = Place(C, "A button of the assistant's lines: Send, Not now, Stop, Audition, Apply");
+pub(crate) const CONVERSATION_REST: Place = Place(C, "Conversation elsewhere: its title, messages and field");
+
+// The Comments window (`commentlist.rs`).
+const L: Zone = Zone::CommentsWindow;
+pub(crate) const COMMENTS_FILTER: Place = Place(L, "Filter Open, Resolved or All");
+pub(crate) const COMMENTS_ROW: Place = Place(L, "Row of a conversation");
+pub(crate) const COMMENTS_BUTTON: Place = Place(L, "Add comment, On the song or Pins");
+pub(crate) const COMMENTS_LIST: Place = Place(L, "Anywhere over the list");
+pub(crate) const COMMENTS_REST: Place = Place(L, "Comments window elsewhere");
+
 // The window.
 pub(crate) const MENU_BAR: Place = Place(Zone::Window, "Menu bar of the system");
 pub(crate) const TITLE_BAR: Place = Place(Zone::Window, "Title bar");
 
 /// The lanes above the tracks where they hold nothing.
-const ON_LANES: &[Place] = &[ON_SECTIONS_LANE, ON_SIGNATURE_LANE, ON_KEY_LANE, ON_TEMPO_LANE];
+const ON_LANES: &[Place] = &[ON_SECTIONS_LANE, ON_COMMENTS_LANE, ON_SIGNATURE_LANE, ON_KEY_LANE, ON_TEMPO_LANE];
 /// What such a lane holds.
 const ON_PICKED: &[Place] = &[ON_SECTION, ON_MARKER, ON_TEMPO, ON_SIGNATURE, ON_KEY];
 /// Where a press acts at once, closes what it was on or does nothing: nothing is held
@@ -140,10 +160,12 @@ const ACTED: &[Place] = &[
     ARRANGEMENT,
     SNAP,
     PALETTE_BUTTON,
+    COMMENTS_BUTTON_TOP,
     BAR_REST,
     STATUS_AUDIO,
     STATUS_CAPTURE,
     STATUS_DROPOUTS,
+    STATUS_COMMENTS,
     STATUS_PANEL,
     STATUS_PIECE,
     STATUS_REST,
@@ -162,6 +184,15 @@ const ACTED: &[Place] = &[
     FXLIST_NAME,
     FXLIST_ADD,
     FXLIST_REST,
+    CONVERSATION_RESOLVE,
+    CONVERSATION_CLOSE,
+    CONVERSATION_NAME,
+    CONVERSATION_ASK,
+    CONVERSATION_REST,
+    COMMENTS_FILTER,
+    COMMENTS_ROW,
+    COMMENTS_BUTTON,
+    COMMENTS_REST,
 ];
 /// The left button only is read there.
 const LEFT_ONLY: &[Place] = &[
@@ -182,10 +213,12 @@ const LEFT_ONLY: &[Place] = &[
     ARRANGEMENT,
     SNAP,
     PALETTE_BUTTON,
+    COMMENTS_BUTTON_TOP,
     BAR_REST,
     STATUS_AUDIO,
     STATUS_CAPTURE,
     STATUS_DROPOUTS,
+    STATUS_COMMENTS,
     STATUS_PANEL,
     STATUS_PIECE,
     STATUS_REST,
@@ -216,6 +249,15 @@ const LEFT_ONLY: &[Place] = &[
     FXLIST_NAME,
     FXLIST_ADD,
     FXLIST_REST,
+    CONVERSATION_RESOLVE,
+    CONVERSATION_CLOSE,
+    CONVERSATION_NAME,
+    CONVERSATION_ASK,
+    CONVERSATION_REST,
+    COMMENTS_FILTER,
+    COMMENTS_ROW,
+    COMMENTS_BUTTON,
+    COMMENTS_REST,
 ];
 
 pub(crate) const LINES: &[Gesture] = &[
@@ -258,7 +300,9 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Drawn while an arrangement is chosen: its name, and while it plays which of its entries; lit while it is what plays"),
     nothing(&[SNAP], Click, ANY, Keys::ANY, "snap is always on, to the grid it names, which follows the zoom: ⌘ held suspends it in a drag. There is no switch yet"),
     on(&[PALETTE_BUTTON], Click, ANY, Keys::ANY, "Opens the palette, as ⌘K does. On the press."),
-    on(&[TOOL_MENU, SECTION_BUTTON, STOP, PLAY, RECORD, LOOP, PRE_ROLL, CLICK, ARRANGEMENT, SNAP, PALETTE_BUTTON], Hover, ANY, Keys::ANY, "The button lifts at once; after a rest a tooltip gives its name, its key and its action."),
+    on(&[COMMENTS_BUTTON_TOP], Click, ANY, Keys::ANY, "Shows or hides every pin of a comment and the Comments lane, as Pins in the Comments window does; the conversation open closes. It does not open the list: ⌘5 does. On the press.")
+        .when("Lit while they are shown; a red dot while somebody else wrote in an open one since it was last open, shown or not"),
+    on(&[TOOL_MENU, SECTION_BUTTON, STOP, PLAY, RECORD, LOOP, PRE_ROLL, CLICK, ARRANGEMENT, SNAP, COMMENTS_BUTTON_TOP, PALETTE_BUTTON], Hover, ANY, Keys::ANY, "The button lifts at once; after a rest a tooltip gives its name, its key and its action."),
     on(&[POSITION, TEMPO, SIGNATURE], Hover, ANY, Keys::ANY, "The value lights; after a rest a tooltip says what a press does.").cursor("PointingHand on the tempo"),
     nothing(&[BAR_REST], Click, ANY, Keys::ANY, "the room between the groups takes no press"),
     // The status line.
@@ -274,7 +318,10 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[STATUS_DROPOUTS], Click, ANY, Keys::ANY, "Sets the count back to none; the settings window's Audio still counts them all. On the press.")
         .when("Drawn, in the record colour, only while there are dropouts")
         .cursor("PointingHand"),
-    on(&[STATUS_AUDIO, STATUS_CAPTURE, STATUS_DROPOUTS], Hover, ANY, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
+    on(&[STATUS_COMMENTS], Click, ANY, Keys::ANY, "Opens the Comments window and brings it forward, as ⌘5 does. On the press.")
+        .when("Somebody else wrote in an open conversation since it was last open, and the comments are shown")
+        .cursor("PointingHand"),
+    on(&[STATUS_AUDIO, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS], Hover, ANY, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
         .cursor("PointingHand"),
     on(&[STATUS_PIECE], Hover, ANY, Keys::ANY, "After a rest a tooltip names it and says it whole: the last undo step with ⌘Z."),
     nothing(&[STATUS_PIECE], Click, ANY, Keys::ANY, "the undo history and the list of what loads are not built yet"),
@@ -346,6 +393,23 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[FXLIST_NAME], Click, ANY, Keys::ANY, "Opens that fx's window, a built-in's inside the main window and a plug-in's own editor, and closes the list. On the press."),
     on(&[FXLIST_ADD], Click, ANY, Keys::ANY, "Asks for an fx in the palette, which is added at the end of the track's chain, and closes the list. On the press."),
     nothing(&[FXLIST_REST], Click, ANY, Keys::ANY, "the heading and the margins only say; the press stays the list's. A press beside the list closes it and goes to what it lands on"),
+    // A conversation open at its pin.
+    on(&[CONVERSATION_RESOLVE], Click, ANY, Keys::ANY, "Resolve: the conversation is dealt with, it closes and its pin goes; it stays in the list. On a resolved one, Reopen opens it again. On the press."),
+    on(&[CONVERSATION_CLOSE], Click, ANY, Keys::ANY, "Closes the conversation, as Escape does; what was typed and not sent is kept for it until the project closes. On the press."),
+    on(&[CONVERSATION_MESSAGE], Right, ANY, Keys::ANY, "Opens the message's menu: Edit message and Delete message on one's own, Delete conversation for whoever started it. Edit message puts its words in the field: Enter keeps the change, which the message then says, and Escape leaves it as it was.")
+        .when("A message of somebody else's, in a conversation somebody else started, has no menu"),
+    on(&[CONVERSATION_NAME], Click, ANY, Keys::ANY, "Puts @ and the name in the field in place of what was typed after the @, as Enter or Tab does with the line chosen; the one named sees the conversation as new. On the press."),
+    on(&[CONVERSATION_ASK], Click, ANY, Keys::ANY, "Send agrees to the hosted connection for good and asks it; Not now asks nothing; Stop lets go of the answer on its way, and nothing is written. Under a proposal: Audition applies it and plays from the conversation's place, taken back when playback stops (Stop ends it); Apply applies it as one undo step and says who did. On the press."),
+    nothing(&[CONVERSATION_REST], Click, ANY, Keys::ANY, "the field has the keys while the conversation is open, Enter sends and Escape closes; a press beside it closes it and goes on to what it lands on"),
+    // The Comments window.
+    on(&[COMMENTS_FILTER], Click, ANY, Keys::ANY, "Shows those conversations in the list: the open ones, the resolved ones or all. The timeline then pins the resolved ones too, pale, unless it is Open. On the press.")
+        .cursor("PointingHand"),
+    on(&[COMMENTS_ROW], Click, ANY, Keys::ANY, "Goes there: the playhead to it, what it is on selected and brought into view, the comments and its lane shown, and the conversation opens at its pin. One on something deleted only opens. On the press.")
+        .cursor("PointingHand"),
+    on(&[COMMENTS_BUTTON], Click, ANY, Keys::ANY, "Add comment opens one on what is selected, as ⌥C does; On the song one on the song; Pins shows or hides every pin and the Comments lane. On the press.")
+        .cursor("PointingHand"),
+    on(&[COMMENTS_LIST], Wheel, ANY, Keys::ANY, "Scrolls the rows, no further than the last."),
+    nothing(&[COMMENTS_REST], Click, ANY, Keys::ANY, "the hint and the room round the rows take no press; in a window of its own, its title moves it and its cross closes it as any window's do"),
     // The Properties window.
     on(&[PROPS_USED], Click, ANY, Keys::ANY, "Selects the items that play the file and puts the playhead on the first. On the press."),
     nothing(&[PROPS_REST], Click, ANY, Keys::ANY, "the lines only say; the press stays the window's, so nothing under it reacts, and its title moves it and its cross closes it as any window's do"),

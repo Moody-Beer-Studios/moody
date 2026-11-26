@@ -49,7 +49,7 @@ pub enum GaveWay {
     SnapGrid,
     /// The arrangement's chip says only which entry plays, or nothing but its icon.
     ArrangementName,
-    /// The palette's button goes; ⌘K stays.
+    /// The palette's and the comments' buttons go; ⌘K and the list's Pins stay.
     Palette,
     /// The nine tools become the one held, with a menu of the nine.
     Tools,
@@ -93,6 +93,8 @@ pub struct BarLayout {
     pub click: Rect,
     pub arrangement: Option<Rect>,
     pub snap: Rect,
+    /// Show or hide comments: lit while they are shown.
+    pub comments: Option<Rect>,
     pub palette: Option<Rect>,
     /// The centre: from the first transport button to the end of the arrangement's chip.
     pub centre: Rect,
@@ -123,6 +125,7 @@ impl Default for BarLayout {
             click: none,
             arrangement: None,
             snap: none,
+            comments: None,
             palette: None,
             centre: none,
             gave_way: GaveWay::Nothing,
@@ -198,11 +201,12 @@ fn layout_with(rect: Rect, w: &Widths, gave: GaveWay) -> (BarLayout, bool) {
     l.click = button(x);
     x += ICON_BUTTON + gap;
     l.arrangement = chip.map(|chip| wide(x, chip, ICON_BUTTON));
-    // The right, from the edge in: the palette, then snap.
+    // The right, from the edge in: the palette, the comments' switch, then snap.
     let mut x = rect.right() - PAD;
     if gave < GaveWay::Palette {
         l.palette = Some(button(x - ICON_BUTTON));
-        x -= ICON_BUTTON + gap;
+        l.comments = Some(button(x - 2.0 * ICON_BUTTON - GAP));
+        x -= 2.0 * ICON_BUTTON + GAP + gap;
     }
     let snap = with_text(if gave >= GaveWay::SnapGrid { 0.0 } else { w.snap });
     l.snap = wide(x - snap, snap, ICON_BUTTON);
@@ -516,6 +520,27 @@ impl App {
         tip(self, r, &format!("Snap to {snap}: the grid follows the zoom; ⌘ suspends it while dragging"), "");
         if hit(r) {
             self.press_on(places::SNAP);
+        }
+        // Show or hide comments: lit while they are shown, a red dot while somebody else
+        // wrote since it was last open, shown or not.
+        if let Some(r) = l.comments {
+            let shown = self.comments_shown();
+            kit::button::icon(&painter, r, Icon::Comment, t.icon_button(state(r), shown.then_some(t.accent)));
+            let new = self.new_comments_anyway();
+            if new > 0 {
+                painter.circle(pos2(r.right() - 5.5, r.top() + 5.5), 2.5, t.armed, egui::Stroke::new(1.0, t.panel));
+            }
+            let said = match (shown, new) {
+                (true, 0) => "Hide comments — every pin and the Comments lane".to_string(),
+                (false, 0) => "Show comments — every pin and the Comments lane".to_string(),
+                (true, n) => format!("Hide comments — every pin and the Comments lane; {n} new"),
+                (false, n) => format!("Show comments — every pin and the Comments lane; {n} new"),
+            };
+            tip(self, r, &said, crate::commentlist::TOGGLE);
+            if hit(r) {
+                self.did(places::COMMENTS_BUTTON_TOP, Kind::Click);
+                self.toggle_comments_shown();
+            }
         }
         if let Some(r) = l.palette {
             kit::button::icon(&painter, r, Icon::Search, t.icon_button(state(r), None));

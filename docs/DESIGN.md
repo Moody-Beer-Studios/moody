@@ -2339,9 +2339,81 @@ background while you keep working.
 ## 14. Comments
 
 A comment can be attached to a point in time, a range, an item or a track. Comments are threaded,
-carry an author and timestamp, show as pins in the timeline and as a list in the side panel,
-and can be resolved. They are stored append-only next to the project so two band members
-adding comments through a synced folder do not conflict. (A note, in Moody, is a MIDI note.)
+carry an author and timestamp, show as pins in the timeline and as a list in a window of its
+own (the design page's section *Comments*), and can be resolved. They are stored append-only
+next to the project so two band members adding comments through a synced folder do not
+conflict. (A note, in Moody, is a MIDI note.)
+
+- **As built: the file, the model and the actions (steps 1 and 2).** `comments.jsonl`
+  beside the document holds a line for each thing that happened: a conversation started on
+  something with its first message, a reply, an edit, a resolve, a reopen, a delete, and a
+  move. Each line has an id of its own (UUIDv7) and names its conversation and its author
+  (an id, and the name written under); the conversations are worked out from all the lines
+  in the order of their ids, never of the file, so two files' lines merge to the same
+  conversations in either order, a line read twice counts once, and one that cannot be read
+  is skipped and counted (`moody_model::Comments`). A conversation is on items (the pin on
+  the first), a track, a section or marker, a bar or a stretch in ticks of the timeline (on
+  the beat, so a tempo change leaves it in place), or the song. It follows what it is on: a
+  split adds the second piece, a glue the item glued onto, and *Insert silence*, *Delete
+  time*, *Cut* and *Paste time* move a comment on time as they move a marker (a stretch
+  whose time all went is a bar), *Moving a section* takes the comments on its bars along;
+  each as a `move` line after the edit, which the undo step remembers so that undo and redo
+  write the old place back. Applying an arrangement leaves them on their bars. A comment is
+  never an undo step; a deleted item's conversation stays, and undo gives it its item back.
+  Only the author edits or deletes a message, only the starter a conversation. The actions
+  are `comment.add` (on the selected items, else the time range, else the bar at the
+  playhead, or what it names), `comment.reply`, `comment.edit`, `comment.resolve`,
+  `comment.reopen`, `comment.delete`, `comment.next` and `comment.previous` (the open ones
+  with a place in time; the playhead to it, and it opens), working on the open conversation
+  (`View::conversation`) when none is named. The session hands out the lines written
+  (`take_comment_lines`) for the frontend to append at once (`Store::append_comments`).
+- **As built: pins and the conversation (step 3).** A pin, the kit's bubble (`kit/comment.rs`),
+  sits in an item's lower right corner and on a track after its name, the name giving way;
+  one for each conversation open, and for the one open. A click on it opens the conversation
+  with any tool and selects and moves nothing; a `⌃`-press is still the item's menu. The
+  conversation lies over the window under its pin, 300 points wide: what it is on and where,
+  *Resolve* (or *Reopen*) and the cross; the messages, who and how long ago, the newest at the
+  foot; a field that has the keys, Enter sending and Escape closing. A press beside it closes
+  it and goes on; what was typed in an existing one is kept until the project closes. While
+  it is open its items have a dashed edge, a bar a line down the lanes, a stretch a wash.
+  `⌥C` and *Add comment…* open the field on what is selected where the pin will be, and
+  nothing exists until the first message is sent. Who writes is *Your name* in Settings
+  (`comment_name`, the account's when empty) under an id kept on this computer
+  (`comment_author`). The window appends the lines to `comments.jsonl` in the frame they are
+  written, an untitled project once it has a folder, and reads them when a project opens.
+- **As built: the Comments lane (step 4).** A fifth global lane under Sections, shown and
+  hidden as the others are, hidden until a comment on time is added or opened. A comment on a
+  bar is a pole there, one on a stretch a band over it, each with its pin and its first words
+  while there is room; a section's has its pin at its end in the Sections lane. A click on a
+  pin opens its conversation; a click on the empty lane places the playhead; a double click
+  opens a new comment there, on the range when the place is in it, else on that place
+  (`comment.add` with `on` `"here"`, which the lane's menu runs too). `comment.add`'s words
+  are optional: without them the window opens the field.
+- **As built: the list (step 5).** *Comments* is a window of its own (`comment.window`, `⌘5`,
+  the View menu), drawn inside the main one where the system gives no second window. Filters
+  *Open*, *Resolved* and *All* with their counts decide what it lists and which pins the
+  timeline draws (the resolved ones pale). The rows lie in the order of the song (the song's,
+  the tracks', then by time, what is on something deleted last); a click on one moves the
+  playhead there, selects what it is on, brings it into view and opens the conversation at its
+  pin in the main window. At the foot *Add comment*, *On the song* and *Pins*, which is *Show
+  or hide comments* (`view.toggle_comments`): every pin and the Comments lane go. What was
+  read is kept with the view (`.moody/view.json`): per conversation the newest line when it
+  was last open. One somebody else wrote in since is *new*: its pin has the red dot, its row
+  says so, and the status line has a piece, *2 new*, that opens the list.
+- **As built: a message's menu and the top bar's switch (step 6).** A right click on a message
+  in the open conversation: *Edit message* and *Delete message* on one's own, *Delete
+  conversation* for whoever started it. *Edit message* puts the words in the field
+  (`comment.edit` with no words), Enter keeps the change and Escape not. The top bar has *Show
+  or hide comments* left of the palette's button, lit while they are shown, with a red dot
+  while somebody else wrote.
+- **As built: names in messages (step 7).** `@` in the field lists who can be named: whoever
+  has written in the project but the one writing, narrowed by what is typed after it; Enter or
+  Tab takes the line chosen, the arrows choose, Escape puts the list away. A name is kept in
+  the words as its author's id (`@{id}`), so it reads as the name they last wrote under and
+  is drawn in the accent; the session marks `@Name` so whatever sends the words (the field,
+  the actions) agrees (`moody_model::mark_names`). A conversation where somebody else named
+  you since it was last open, in a new message or a changed one, is *new*, and its row says
+  *new · names you*. The assistant is named the same way (§16).
 
 ## 15. Arrangements
 
@@ -2438,8 +2510,11 @@ entry as "3×2". Applying makes each time round a section of its own.
 
 ## 16. Assistant
 
-Moody does not embed a model. It exposes itself as an MCP server, so any assistant can read
-the project, run analyses and call actions. Two rules:
+Moody talks to models itself, on this computer or hosted, and exposes itself as an MCP server
+with the same tools, so an assistant outside reads the project, runs analyses and calls
+actions as the one inside does. (Until 2026-11-26 Moody embedded none and left it to MCP: but
+hosted models are often the more capable ones, and naming the assistant in a comment should
+need nothing else running.) Two rules:
 
 - An assistant's edits arrive as a **proposal**: a ghost overlay in the timeline that you
   audition, then accept or discard. Accepting is one undo step.
@@ -2455,6 +2530,104 @@ the project, run analyses and call actions. Two rules:
   undo step; an item is not aligned to its own track; in an edit group the members move and
   warp together. It reads hits only, so a DI and a mic line up by their attacks, not by
   cross-correlating the waveforms.
+
+- **Where it is, what it is sent** (the design page's section *Comments*, "The assistant").
+  It is *@Moody* in a comment, whichever model answers. A connection is a name, a format, an
+  address, a model and a key. Two formats cover the services: *OpenAI-compatible* (chat
+  completions with tools as functions: Ollama, LM Studio, llama.cpp, vLLM, and OpenAI,
+  OpenRouter, Mistral, Groq, Gemini's compatible address) and *Anthropic* (the Messages
+  API). It is sent text, never audio: what the conversation is on, described, and an
+  analysis of it; more through tools. A hosted connection asks before it is first used.
+
+  **As built: the connections (step 8).** `moody-assistant` holds them: `Connection`,
+  `Connections` (kept in `assistant.toml` beside the settings: name, format, address,
+  model, and whether a hosted one was agreed to or refused tools), the requests and
+  replies of both formats (`wire`: a chat keeps its messages in its connection's format,
+  the model's turns as they came, so a thinking block or a call's id goes back unchanged),
+  sending over `ureq` with the platform's certificates, a local address straight and a
+  hosted one through the environment's proxy, on a thread of its own (`Pending`), and the
+  keys through `keyring` in the system's keychain under *Moody* and the connection's id
+  (`Keys`; in the tests a store in memory, and a stand-in service, so no test reaches the
+  network or the keychain). A service that refuses tools is asked again without them.
+  Local is told from the address: loopback, a name ending `.local`, a private IPv4.
+  Settings › Assistant shows one connection at a time: which (the one in use is the one
+  *@Moody* asks), *New connection* from a known place with its address filled in or an
+  address of one's own, then its name, format, address, model (typed, or one of the list
+  *Test* fetched; with none chosen *Test* takes the first), key (typed as dots, shown as
+  its last four), *Test* (*12 models · answered in 0.4 s*, or why not) and *Remove*, which
+  takes its key from the keychain too. The `assistant.` commands do each, in the Song menu
+  and the palette.
+
+  **As built: asking it (step 9).** *Moody* is first in the `@` list, saying *the
+  assistant: it answers here*, or *no connection: Settings › Assistant*. Its author id is
+  written into Moody (`moody_model::ASSISTANT`), the same on every computer, and is always
+  called *Moody*. A message naming it, sent from the field, asks the connection in use: with
+  the conversation (names as they read) and what it is on described with its analysis
+  (`moody_assistant::describe`: the items with their track, place in bars and beats,
+  length, gain, fades and warps; per audio item its loudness bar by bar, its hits and how
+  far each is from the nearest sixteenth, and the sung notes with their cents where the
+  pitch was found; a MIDI item's notes; on a bar, a stretch or a section, every item
+  playing there; on the song, its tempo, signature, key, sections and tracks), under a
+  system prompt that says what it is (`ask::SYSTEM`). While it works its line in the
+  conversation says what it is looking at, with *Stop*. A hosted connection not agreed to
+  asks first, in the same place: *This sends the conversation and a description of …, as
+  text and no audio, to api.anthropic.com.*, *Send* (agreed for good, kept in
+  `assistant.toml`) or *Not now* (nothing sent). The answer is a reply by Moody with the
+  connection's name in the line (`via`), drawn *assistant · via Claude · now*, written on the
+  computer that asked; a failure (nothing answers, a key refused, an empty answer, a
+  declined one) is said in the conversation and the status line and writes nothing. A
+  reply that does not name it asks nothing.
+
+  **As built: its tools and proposals (step 10).** It is given four tools
+  (`moody_assistant::tools`, which `moody mcp` gives too): `describe` (the song),
+  `analyse` (an item by id or name, a track from one bar to another, or what the
+  conversation is on), `actions` (the actions a proposal can name, found by words, with
+  their arguments: those that are an undo step, not the comments') and `propose` (an action
+  by id, its arguments, the items it acts on, by default the conversation's, and a line
+  saying what it does). The tools run in the window on the song as it is, between one
+  request and the next, at most eight rounds; while they run its line says which (*is
+  analysing Gtr 1…*). A proposal is checked against its action's parameters before it is
+  kept, and goes in the answer's line (`Proposal`). Under the answer: *Proposes: Lower the
+  item by 3 dB*, *Audition* and *Apply*. *Apply* selects its items and runs the action as
+  every action runs: one undo step, and an `applied` line by whoever applied it (*Applied by
+  Ann · now: …*); once only. *Audition* applies it and plays from the conversation's place,
+  and when playback stops (its button is *Stop* meanwhile) takes it back with nothing left
+  to redo (`Session::take_back`). One whose item is gone or whose action is not there says
+  why and cannot be applied. A service that refuses tools is asked without them from then
+  on and answers without proposals.
+
+  **As built: the ghost and `moody mcp` (step 11).** While a conversation is open whose
+  newest proposal can still be applied, the lanes show it as it would leave them: it is run
+  on a fork of the session (`Session::fork`, `Session::proposed`: a copy of the song with the
+  analyses, no undo, nothing told to the engine), worked out again when the song changes, and
+  the items it changes, moves or adds are drawn where they would be, washed and outlined in
+  the accent with a dashed line, their waveform or notes as they would be, tagged *proposed*;
+  one it removes is hatched where it is, tagged *removed*. Nothing takes the pointer. Not
+  while it is auditioned, when the lanes have it for real, and not once applied. What is not
+  an item (a tempo, a track's fader) is not drawn; its line in the conversation says it.
+  `moody mcp PROJECT` serves the same tools over the Model Context Protocol on standard input
+  and output (`moody_assistant::mcp`; protocol versions 2024-11-05 to 2025-11-25): `describe`,
+  `analyse` and `propose` naming the conversation they are for, `actions`, and three more,
+  `conversations` (the open ones, those waiting for Moody first, each with its id, what it is
+  on, its messages and its proposals' message ids), `reply` (an answer by Moody, via the
+  client's name, with the proposal made there) and `apply` (a proposal, by its message or the
+  newest not applied; only when someone asked for it). While a window has the project open,
+  and its lock, the window listens on 127.0.0.1 and writes the port and a token to
+  `.moody/window.json` (`moody_assistant::relay`); `moody mcp` sends every call there, where
+  it runs on the song as it is, unsaved changes and all, and says it is there every two
+  seconds. `apply` there is what *Apply* does: one undo step, with a line *Applied by Moody
+  via Claude Code*. With no window, `moody mcp` works on the files: the song as last saved
+  and the comments as they are, read again when they change, the audio analysed as the
+  window does from the same cache (a pitch only where the window found it); `apply` takes
+  the project's lock, applies and saves, as no undo is kept. A window that has let go of the
+  project says so and runs nothing, and the call is run on the files; one that stops
+  answering mid-call is said to have, and nothing is run twice. The window reads
+  `comments.jsonl` again within a second of another program adding to it. While a client is
+  connected and the window has no connection of its own, *@Moody* is not a failure: the
+  conversation says *Moody · assistant · through Claude Code*, *It answers when Claude Code
+  reads the comments.*, until the answer comes. MCP is asked, it does not watch: the
+  question waits until the client is told to read the comments. Nothing is rendered through
+  it, and no action is run but a proposal's: an assistant's change is a proposal.
 
 ## 17. Look
 

@@ -410,6 +410,7 @@ fn open_song(test: &str) -> Rig {
             plugin_dirs: vec![home.join("CLAP")],
             finder: false,
             title_bar: false,
+            assistant: Some(crate::rig::stand_in()),
         };
         let mut app = App::new(options);
         app.simulate_devices(vec![SimSpec::new("MacBook Speakers", 2, 1), SimSpec::new("Studio Interface", 8, 8)]);
