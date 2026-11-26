@@ -237,5 +237,11 @@ fn propose(session: &Session, on: &Target, input: &Value) -> Ran {
     };
     let says = input["says"].as_str().unwrap_or(def.title).trim().to_string();
     let proposal = Proposal { action: def.id.to_string(), args, items, says: says.clone() };
-    Ran::Proposed(proposal, format!("Proposed: {says}. It is shown under your answer with Audition and Apply."))
+    Ran::Proposed(
+        proposal,
+        format!(
+            "Proposed: {says}. It is shown under your answer with Audition and Apply. Now answer in words: what it \
+             does, and what was asked that it leaves out, to do next."
+        ),
+    )
 }
