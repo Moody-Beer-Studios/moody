@@ -369,6 +369,17 @@ pub(crate) fn draw_ground(painter: &Painter, t: &Theme, zone: Rect, lit: bool) {
     );
 }
 
+/// The ground of a panel's first line, `line`: a bar the zone's width in the panel's colour,
+/// ruled off from what is under it (the mock's `.mxbar` and `.lhead`). Drawn after
+/// `draw_ground`, before the line's buttons.
+pub(crate) fn draw_line_ground(painter: &Painter, t: &Theme, zone: Rect, line: Rect) {
+    // Under the zone's top edge, which the grip lights; 2 points below the line's buttons,
+    // inside the gap before what the panel shows.
+    let bar = Rect::from_min_max(pos2(zone.left(), zone.top() + 1.0), pos2(zone.right(), line.bottom() + 2.0));
+    painter.rect_filled(bar, 0.0, t.panel);
+    painter.line_segment([pos2(bar.left(), bar.bottom() - 0.5), pos2(bar.right(), bar.bottom() - 0.5)], Stroke::new(1.0, t.line));
+}
+
 /// The buttons area of a settings row at `y` in `panel`, right of its label.
 pub(crate) fn setting_row(panel: Rect, y: f32) -> Rect {
     Rect::from_min_max(pos2(panel.left() + LABEL_W, y), pos2(panel.right() - 6.0, y + BUTTON_H))

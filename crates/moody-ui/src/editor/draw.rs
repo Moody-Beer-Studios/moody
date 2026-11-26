@@ -45,7 +45,9 @@ impl App {
         let zone = layout.zone;
         panel::draw_ground(painter, t, zone, self.zone.grip.held());
         let inner = panel::inner(zone);
-        let head_y = inner.top() + super::HEAD_H * 0.5;
+        let head = Rect::from_min_size(inner.min, vec2(inner.width(), super::HEAD_H));
+        panel::draw_line_ground(painter, t, zone, head);
+        let head_y = head.center().y;
         let body = FontId::proportional(11.0);
         panel::draw_line_ends(painter, t, layout.close, hover, self.out.of(crate::panel::Lower::Editor).is_some());
         let Some(id) = layout.item else {
