@@ -191,8 +191,8 @@ impl App {
     pub(super) fn wave_layout_in(&self, zone: Rect, item: &Item) -> EditorLayout {
         let grip = self.grip_of(Lower::Editor, zone);
         let inner = panel::inner(zone);
-        let head = Rect::from_min_size(inner.min, vec2(inner.width(), HEAD_H));
-        let body_top = head.bottom() + GAP;
+        let head = panel::line(zone);
+        let body_top = panel::bar_bottom(head) + GAP;
         let left = inner.left() + KEYS_W;
         let ruler = Rect::from_min_max(pos2(left, body_top), pos2(inner.right(), body_top + RULER_H));
         let notes = Rect::from_min_max(pos2(left, ruler.bottom()), inner.max);
@@ -614,7 +614,7 @@ impl App {
         let Some(placed) = self.session.project().item(id) else { return };
         let item = placed.item.clone();
         let inner = panel::inner(layout.zone);
-        let head_y = inner.top() + HEAD_H * 0.5;
+        let head_y = panel::line(layout.zone).center().y;
         // What it is: the item's name, or its track's.
         let mut what = item.name.clone().unwrap_or_else(|| placed.track.props.name.clone());
         if item.mute {
