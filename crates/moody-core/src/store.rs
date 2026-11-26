@@ -147,6 +147,38 @@ impl Store {
         self.dir.join(".moody").join("lock")
     }
 
+    /// The comments (O-1, O-2): beside the document, as they travel with the folder.
+    pub fn comments_file(&self) -> PathBuf {
+        self.dir.join("comments.jsonl")
+    }
+
+    /// Reads the comments; a project without the file has none.
+    pub fn read_comments(&self) -> Result<moody_model::Comments, StoreError> {
+        let path = self.comments_file();
+        match fs::read_to_string(&path) {
+            Ok(text) => Ok(moody_model::Comments::read(&text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(moody_model::Comments::default()),
+            Err(e) => Err(io(&path)(e)),
+        }
+    }
+
+    /// Adds lines to the comments' file, made if it is not there. Each line goes in one
+    /// write in append mode, so lines that another computer adds through a synced folder
+    /// at the same time are not torn apart on this one.
+    pub fn append_comments(&self, events: &[moody_model::Event]) -> Result<(), StoreError> {
+        use std::io::Write;
+        if events.is_empty() {
+            return Ok(());
+        }
+        let path = self.comments_file();
+        let mut file = fs::OpenOptions::new().create(true).append(true).open(&path).map_err(io(&path))?;
+        for event in events {
+            let line = format!("{}\n", moody_model::Comments::line(event));
+            file.write_all(line.as_bytes()).map_err(io(&path))?;
+        }
+        file.sync_data().map_err(io(&path))
+    }
+
     /// Writes the document. The old one is replaced in a single step, so a crash while
     /// saving leaves either the old or the new document, never half of one.
     pub fn save(&self, project: &Project) -> Result<(), StoreError> {

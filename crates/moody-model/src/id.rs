@@ -52,3 +52,25 @@ id!(AutoId);
 id!(SetId);
 id!(GroupId);
 id!(ArrangementId);
+id!(
+    /// A conversation in the comments (O-1): it stays the same while what it is on changes.
+    ConversationId
+);
+id!(
+    /// One line of the comments' file: what it says happened, in the order of these ids.
+    EventId
+);
+id!(
+    /// Who wrote a comment: kept on their computer, so that a name can change.
+    AuthorId
+);
+
+impl EventId {
+    /// When it was made, milliseconds since 1970 by the clock of the computer that made it.
+    pub fn unix_ms(&self) -> u64 {
+        self.0.get_timestamp().map_or(0, |t| {
+            let (secs, nanos) = t.to_unix();
+            secs * 1000 + nanos as u64 / 1_000_000
+        })
+    }
+}

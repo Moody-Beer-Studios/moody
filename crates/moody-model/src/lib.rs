@@ -4,6 +4,7 @@
 mod arrangement;
 pub mod automation;
 mod click;
+pub mod comments;
 pub mod devicemap;
 mod gain;
 mod groups;
@@ -31,10 +32,14 @@ pub use automation::{
     AutoLane, AutoMode, AutoOwner, AutoPoint, AutoTarget, Automation, FADER_FLOOR_DB, FADER_TOP_DB, Law, fader_db, fader_pos,
 };
 pub use click::{BarClick, CLICK_LEVELS, Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
+pub use comments::{Comments, Conversation, Event, Message, Target, What};
 pub use devicemap::{Controller, ControllerKind, DeviceMap, ProgramName};
 pub use gain::{GAIN_LINE_RANGE, GAIN_POINT_GAP, GainLine};
 pub use groups::{EditGroup, Grouped};
-pub use id::{ArrangementId, AutoId, FxId, GroupId, ItemId, LaneId, SectionId, SendId, SetId, SourceId, TrackId};
+pub use id::{
+    ArrangementId, AuthorId, AutoId, ConversationId, EventId, FxId, GroupId, ItemId, LaneId, SectionId, SendId, SetId, SourceId,
+    TrackId,
+};
 pub use key::{Key, KeyChange, Scale, key_at_bar, set_key};
 pub use lanes::{Crossfade, OVERLAP_MIN, PUNCH_FADE, Piece};
 pub use midi::{Clip, Control, ControlKind, Midi, MidiIn, MidiOut, Note, PPQ};

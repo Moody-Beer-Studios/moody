@@ -27,6 +27,7 @@ impl Session {
             };
             if let Err(e) = result {
                 for step in self.undo.split_off(depth).into_iter().rev() {
+                    self.move_comments(step.comments);
                     for op in step.ops {
                         op.apply(&mut self.project).expect("an inverse always applies to the state it was recorded on");
                     }
@@ -44,9 +45,15 @@ impl Session {
         if steps.is_empty() {
             self.redo = redo;
         } else {
-            // Taken back last step first.
+            // Taken back last step first, and a conversation goes back to where the first
+            // step that moved it found it.
+            let mut comments: Vec<(moody_model::ConversationId, moody_model::Target)> = Vec::new();
+            for (id, on) in steps.iter().rev().flat_map(|step| step.comments.iter().cloned()) {
+                comments.retain(|(c, _)| *c != id);
+                comments.push((id, on));
+            }
             let ops = steps.into_iter().rev().flat_map(|step| step.ops).collect();
-            self.undo.push(Step { title: title.into(), ops, selection: view.selection });
+            self.undo.push(Step { title: title.into(), ops, selection: view.selection, comments });
             let forwards = self.changes.split_off(changes).into_iter().flat_map(|change| change.ops).collect();
             self.changes.push(Change { title: title.into(), ops: forwards });
         }

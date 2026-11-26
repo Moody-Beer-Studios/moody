@@ -215,6 +215,9 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             ],
             &["section.move_to", "section.move_earlier", "section.move_later", "section.duplicate", "section.delete_time"],
             &["cursor.next_section", "cursor.previous_section"],
+            // Conversations on the song's things and its time (O-1).
+            &["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.reopen", "comment.delete"],
+            &["comment.next", "comment.previous"],
             // Other orders to play the sections in (O-3); the arrangements follow, each by name.
             &["arrangement.panel"],
             &["arrangement.choose", "arrangement.new", "arrangement.duplicate", "arrangement.rename", "arrangement.delete"],

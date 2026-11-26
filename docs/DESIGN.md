@@ -2302,9 +2302,36 @@ background while you keep working.
 ## 14. Comments
 
 A comment can be attached to a point in time, a range, an item or a track. Comments are threaded,
-carry an author and timestamp, show as pins in the timeline and as a list in the side panel,
-and can be resolved. They are stored append-only next to the project so two band members
-adding comments through a synced folder do not conflict. (A note, in Moody, is a MIDI note.)
+carry an author and timestamp, show as pins in the timeline and as a list in a window of its
+own (the design page's section *Comments*), and can be resolved. They are stored append-only
+next to the project so two band members adding comments through a synced folder do not
+conflict. (A note, in Moody, is a MIDI note.)
+
+- **As built: the file, the model and the actions (steps 1 and 2).** `comments.jsonl`
+  beside the document holds a line for each thing that happened: a conversation started on
+  something with its first message, a reply, an edit, a resolve, a reopen, a delete, and a
+  move. Each line has an id of its own (UUIDv7) and names its conversation and its author
+  (an id, and the name written under); the conversations are worked out from all the lines
+  in the order of their ids, never of the file, so two files' lines merge to the same
+  conversations in either order, a line read twice counts once, and one that cannot be read
+  is skipped and counted (`moody_model::Comments`). A conversation is on items (the pin on
+  the first), a track, a section or marker, a bar or a stretch in ticks of the timeline (on
+  the beat, so a tempo change leaves it in place), or the song. It follows what it is on: a
+  split adds the second piece, a glue the item glued onto, and *Insert silence*, *Delete
+  time*, *Cut* and *Paste time* move a comment on time as they move a marker (a stretch
+  whose time all went is a bar), *Moving a section* takes the comments on its bars along;
+  each as a `move` line after the edit, which the undo step remembers so that undo and redo
+  write the old place back. Applying an arrangement leaves them on their bars. A comment is
+  never an undo step; a deleted item's conversation stays, and undo gives it its item back.
+  Only the author edits or deletes a message, only the starter a conversation. The actions
+  are `comment.add` (on the selected items, else the time range, else the bar at the
+  playhead, or what it names), `comment.reply`, `comment.edit`, `comment.resolve`,
+  `comment.reopen`, `comment.delete`, `comment.next` and `comment.previous` (the open ones
+  with a place in time; the playhead to it, and it opens), working on the open conversation
+  (`View::conversation`) when none is named. The session hands out the lines written
+  (`take_comment_lines`) for the frontend to append at once (`Store::append_comments`). Not
+  yet: everything in the window (pins, the conversation, the lane, the list, names, the
+  assistant).
 
 ## 15. Arrangements
 

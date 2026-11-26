@@ -1311,6 +1311,21 @@ sine across one, `listen-arrangement/jump.wav`, beside the same cut with no fade
 reverb's tail over a jump, whether "2·3" on a block is read at a glance, and the panel's drags (their feel, a list
 longer than the zone under the wheel).
 
+### Comments (O-1, O-2)
+
+Designed on the design page (section *Comments*), built in its steps.
+
+- Done (2026-11-26): the file and the model, and the actions (steps 1 and 2; DESIGN §14).
+  `comments.jsonl` beside the document, a line for each thing that happened, read in the
+  order of the lines' ids so that two files merge in either order; conversations on items,
+  a track, a section, a bar or a stretch (ticks) or the song, following splits, glues and
+  the range operations as lines of their own that undo writes back; `comment.add`,
+  `.reply`, `.edit`, `.resolve`, `.reopen`, `.delete`, `.next`, `.previous`.
+- Next: pins on items and headers and the conversation at a pin, with the author's name in
+  Settings and the window appending the lines (step 3); then the Comments lane, the window
+  with its list, and the piece in the status line; then names in messages and the
+  assistant (O-5, O-6).
+
 ### From hands-on use
 
 - Done: a settings window (A-13) at `⌘,`, over the main window as the palette is: the
