@@ -33,7 +33,8 @@ pub use automation::{
 };
 pub use click::{BarClick, CLICK_LEVELS, Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
 pub use comments::{
-    ASSISTANT, ASSISTANT_NAME, Comments, Conversation, Event, Message, Said, Target, What, mark_names, name_mark, named, pieces,
+    ASSISTANT, ASSISTANT_NAME, Comments, Conversation, Event, Message, Proposal, Said, Target, What, mark_names, name_mark,
+    named, pieces,
 };
 pub use devicemap::{Controller, ControllerKind, DeviceMap, ProgramName};
 pub use gain::{GAIN_LINE_RANGE, GAIN_POINT_GAP, GainLine};

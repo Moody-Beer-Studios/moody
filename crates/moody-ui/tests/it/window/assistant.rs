@@ -154,6 +154,8 @@ fn messages(rig: &Rig, id: moody_model::ConversationId) -> Vec<moody_model::Mess
 
 /// Clicks the drawn word `word` in the open conversation.
 fn click_word(rig: &mut Rig, word: &str) {
+    // A conversation that just grew is laid out for its new height in the next frame.
+    rig.frame(vec![], NONE);
     let rect = rig.app.conversation_layout().unwrap().rect;
     let found = rig.texts().into_iter().find(|(r, t)| t == word && rect.contains_rect(*r));
     let (at, _) = found.unwrap_or_else(|| panic!("{word} is not drawn in the conversation"));
@@ -253,4 +255,149 @@ fn naming_moody_with_no_connection_says_where_to_make_one() {
     let id = comment_on_first_item(&mut rig, "@Moody hello");
     assert_eq!(rig.app.message(), "Moody has no connection: Settings › Assistant makes one");
     assert_eq!(messages(&rig, id).len(), 1);
+}
+
+/// An OpenAI-compatible service that, chat by chat, calls the tools `rounds` names and then
+/// answers `text`. A round is the calls' names and their arguments.
+fn calling(
+    rounds: Vec<Vec<(&'static str, Value)>>,
+    text: &'static str,
+) -> impl Fn(&Request) -> Result<Value, Failure> + Send + Sync {
+    move |request| {
+        let body = request.body.clone().unwrap_or_default();
+        // How many rounds of results it has been given so far.
+        let done = body["messages"].as_array().map_or(0, |m| m.iter().filter(|m| m["role"] == "assistant").count());
+        let message = match rounds.get(done) {
+            Some(calls) => {
+                let calls: Vec<Value> = calls
+                    .iter()
+                    .enumerate()
+                    .map(|(n, (name, args))| {
+                        json!({ "id": format!("call_{done}_{n}"), "type": "function",
+                            "function": { "name": name, "arguments": args.to_string() } })
+                    })
+                    .collect();
+                json!({ "role": "assistant", "content": null, "tool_calls": calls })
+            }
+            None => json!({ "role": "assistant", "content": text }),
+        };
+        Ok(json!({ "choices": [{ "finish_reason": "stop", "message": message }] }))
+    }
+}
+
+/// The words drawn in the open conversation.
+fn drawn(rig: &Rig) -> Vec<String> {
+    rig.texts_in(rig.app.conversation_layout().unwrap().messages)
+}
+
+#[test]
+fn moody_calls_its_tools_and_its_proposal_is_applied_as_one_undo_step() {
+    let mut rig = Rig::new("assistant-propose");
+    let rounds = vec![
+        vec![("analyse", json!({})), ("actions", json!({ "find": "item gain" }))],
+        vec![("propose", json!({ "action": "item.set_gain", "args": { "db": -3.0 }, "says": "Lower it by 3 dB" }))],
+    ];
+    let (service, _) = serve(&mut rig, calling(rounds, "It is a little hot: lower it by 3 dB."));
+    connect(&mut rig, "Ollama");
+    let item = rig.items(0)[0].id;
+    let id = comment_on_first_item(&mut rig, "@Moody too loud? ");
+    until(&mut rig, "the answer", |rig| messages(rig, id).len() == 2);
+    let answer = &messages(&rig, id)[1];
+    assert_eq!(answer.text, "It is a little hot: lower it by 3 dB.");
+    let proposal = answer.proposal.clone().expect("it proposes");
+    assert_eq!((proposal.action.as_str(), proposal.items.as_slice()), ("item.set_gain", &[item][..]));
+
+    // Each round was sent the results of the last: the analysis, the actions, the proposal.
+    let posts: Vec<Value> = service.requests().into_iter().filter(|r| r.method == Method::Post).filter_map(|r| r.body).collect();
+    assert_eq!(posts.len(), 3);
+    let results = |body: &Value| -> Vec<String> {
+        body["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "tool").map(|m| m["content"].to_string()).collect()
+    };
+    let first = results(&posts[1]);
+    assert!(first[0].contains("Loudness by bar") && first[1].contains("item.set_gain"), "{first:?}");
+    assert!(results(&posts[2])[2].contains("Proposed: Lower it by 3 dB"));
+    assert!(posts[0]["tools"].as_array().unwrap().iter().any(|t| t["function"]["name"] == "propose"));
+
+    // Its line under the answer; Apply is one undo step and says who applied it.
+    assert!(drawn(&rig).iter().any(|t| t == "Proposes: Lower it by 3 dB"), "{:?}", drawn(&rig));
+    let undo = rig.undo_title();
+    click_word(&mut rig, "Apply");
+    assert_eq!(rig.items(0)[0].gain_db, -3.0, "{}", rig.app.message());
+    assert_ne!(rig.undo_title(), undo);
+    assert_eq!(rig.app.message(), "Applied: Lower it by 3 dB");
+    assert!(drawn(&rig).iter().any(|t| t == "Applied by Me · now: Lower it by 3 dB"), "{:?}", drawn(&rig));
+    assert!(!drawn(&rig).iter().any(|t| t == "Apply"), "it is applied once");
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.items(0)[0].gain_db, 0.0, "one undo takes it back");
+}
+
+#[test]
+fn a_proposal_on_an_item_that_is_gone_cannot_be_applied() {
+    let mut rig = Rig::new("assistant-gone");
+    let rounds = vec![vec![("propose", json!({ "action": "item.set_gain", "args": { "db": 2.0 }, "says": "Raise it" }))]];
+    serve(&mut rig, calling(rounds, "Raise it."));
+    connect(&mut rig, "Ollama");
+    let id = comment_on_first_item(&mut rig, "@Moody louder? ");
+    until(&mut rig, "the answer", |rig| messages(rig, id).len() == 2);
+    rig.key(Key::Escape, NONE);
+    rig.click(rig.at(1.0, 0, 0.6), NONE);
+    rig.key(Key::Delete, NONE);
+    rig.app.session_mut().view_mut().conversation = Some(id);
+    rig.frame(vec![], NONE);
+    let said = "Proposed Raise it: it cannot be applied, an item it is on is gone";
+    assert!(drawn(&rig).iter().any(|t| t == said), "{:?}", drawn(&rig));
+    assert!(!drawn(&rig).iter().any(|t| t == "Apply"));
+}
+
+#[test]
+fn a_model_that_refuses_tools_answers_without_them_and_is_asked_so_from_then_on() {
+    let test = "assistant-no-tools";
+    let mut rig = Rig::new(test);
+    let (service, _) = serve(&mut rig, |request| {
+        let body = request.body.clone().unwrap_or_default();
+        match request.method {
+            Method::Post if body.get("tools").is_some() => {
+                Err(Failure::Refused { status: 400, said: "registry.ollama.ai/library/m does not support tools".into() })
+            }
+            Method::Post => answering("Sounds fine to me.")(request),
+            Method::Get => Ok(json!({ "data": [] })),
+        }
+    });
+    connect(&mut rig, "Ollama");
+    let id = comment_on_first_item(&mut rig, "@Moody ok? ");
+    until(&mut rig, "the answer", |rig| messages(rig, id).len() == 2);
+    assert_eq!(messages(&rig, id)[1].proposal, None);
+    assert!(file(test).contains("no_tools = true"));
+    rig.text("@Moody and now? ");
+    rig.key(Key::Enter, NONE);
+    until(&mut rig, "the second answer", |rig| messages(rig, id).len() == 4);
+    let posts: Vec<Value> = service.requests().into_iter().filter(|r| r.method == Method::Post).filter_map(|r| r.body).collect();
+    assert_eq!(posts.len(), 3, "the second asking goes without tools at once");
+    assert!(posts[2].get("tools").is_none());
+}
+
+#[test]
+fn audition_plays_the_proposal_and_takes_it_back_when_playback_stops() {
+    let mut rig = Rig::new("assistant-audition");
+    let rounds = vec![vec![("propose", json!({ "action": "item.set_gain", "args": { "db": -6.0 }, "says": "Lower it" }))]];
+    serve(&mut rig, calling(rounds, "Lower it."));
+    connect(&mut rig, "Ollama");
+    let id = comment_on_first_item(&mut rig, "@Moody hm ");
+    until(&mut rig, "the answer", |rig| messages(rig, id).len() == 2);
+    let undo = rig.undo_title();
+    click_word(&mut rig, "Audition");
+    rig.frame(vec![], NONE);
+    assert!(rig.app.playing(), "it plays from the conversation's place");
+    assert_eq!(rig.items(0)[0].gain_db, -6.0, "with the change");
+    assert!(drawn(&rig).iter().any(|t| t == "Stop"), "{:?}", drawn(&rig));
+    // Stopping playback takes it back: nothing was changed, nothing applied.
+    click_word(&mut rig, "Stop");
+    rig.frame(vec![], NONE);
+    assert!(!rig.app.playing());
+    assert_eq!((rig.items(0)[0].gain_db, rig.undo_title()), (0.0, undo));
+    assert_eq!(rig.app.message(), "The audition is over: nothing was changed");
+    assert_eq!(rig.app.session().redo_title(), None, "there is nothing to redo");
+    assert!(messages(&rig, id)[1].applied.is_none());
+    assert!(drawn(&rig).iter().any(|t| t == "Apply"));
 }

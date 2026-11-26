@@ -2558,6 +2558,24 @@ need nothing else running.) Two rules:
   declined one) is said in the conversation and the status line and writes nothing. A
   reply that does not name it asks nothing.
 
+  **As built: its tools and proposals (step 10).** It is given four tools
+  (`moody_assistant::tools`, which `moody mcp` will give too): `describe` (the song),
+  `analyse` (an item by id or name, a track from one bar to another, or what the
+  conversation is on), `actions` (the actions a proposal can name, found by words, with
+  their arguments: those that are an undo step, not the comments') and `propose` (an action
+  by id, its arguments, the items it acts on, by default the conversation's, and a line
+  saying what it does). The tools run in the window on the song as it is, between one
+  request and the next, at most eight rounds; while they run its line says which (*is
+  analysing Gtr 1…*). A proposal is checked against its action's parameters before it is
+  kept, and goes in the answer's line (`Proposal`). Under the answer: *Proposes: Lower the
+  item by 3 dB*, *Audition* and *Apply*. *Apply* selects its items and runs the action as
+  every action runs: one undo step, and an `applied` line by whoever applied it (*Applied by
+  Ann · now: …*); once only. *Audition* applies it and plays from the conversation's place,
+  and when playback stops (its button is *Stop* meanwhile) takes it back with nothing left
+  to redo (`Session::take_back`). One whose item is gone or whose action is not there says
+  why and cannot be applied. A service that refuses tools is asked without them from then
+  on and answers without proposals.
+
 ## 17. Look
 
 - Flat, quiet chrome; colour belongs to the content. One accent (amber) for playhead,

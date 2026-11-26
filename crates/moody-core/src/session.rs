@@ -782,6 +782,11 @@ impl Session {
         }
     }
 
+    /// How many steps undo can take back: a change of it says a step was made.
+    pub fn undo_len(&self) -> usize {
+        self.undo.len()
+    }
+
     /// The title of the step `undo` would take back.
     pub fn undo_title(&self) -> Option<&str> {
         self.undo.last().map(|s| s.title.as_str())
@@ -789,6 +794,16 @@ impl Session {
 
     pub fn redo_title(&self) -> Option<&str> {
         self.redo.last().map(|s| s.title.as_str())
+    }
+
+    /// Takes back the last step and forgets it, so that there is nothing to redo: a change
+    /// that was only to be heard (an audition). Returns false when there is none.
+    pub fn take_back(&mut self) -> bool {
+        let done = self.undo();
+        if done {
+            self.redo.pop();
+        }
+        done
     }
 
     /// Takes back the last step. Returns false when there is none.

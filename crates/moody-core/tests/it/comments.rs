@@ -388,7 +388,7 @@ fn the_assistants_answer_is_a_line_by_it_that_says_which_connection_answered() {
         a.s.comments().plain(&a.s.comments().conversation(c).unwrap().messages[0].text),
         "@Moody is the chorus loud enough?"
     );
-    a.s.answer(c, "About 2 dB under the verse, @Ann.", "Claude").unwrap();
+    a.s.answer(c, "About 2 dB under the verse, @Ann.", "Claude", None).unwrap();
     let answer = a.s.comments().conversation(c).unwrap().messages[1].clone();
     assert_eq!((answer.by, answer.via.as_deref()), (ASSISTANT, Some("Claude")));
     assert_eq!(named(&answer.text), [a.s.author().id], "its words name people as anyone's do");
@@ -400,4 +400,24 @@ fn the_assistants_answer_is_a_line_by_it_that_says_which_connection_answered() {
     // A reply of a person's has none.
     a.s.reply(c, "Thanks").unwrap();
     assert_eq!(a.s.comments().conversation(c).unwrap().messages[2].via, None);
+}
+
+#[test]
+fn a_proposal_is_applied_once_as_one_undo_step_with_its_items_selected() {
+    let mut a = song();
+    let c = a.s.start_conversation(Target::Items { items: vec![a.item] }, "@Moody too loud?").unwrap();
+    let proposal =
+        Proposal { action: "item.set_gain".into(), args: json!({ "db": -3.0 }), items: vec![a.item], says: "Lower it".into() };
+    let m = a.s.answer(c, "Lower it by 3 dB.", "Claude", Some(proposal)).unwrap();
+    select(&mut a.s, &[a.other]);
+    let steps = a.s.undo_len();
+    a.s.apply_proposal(c, m).unwrap();
+    assert_eq!(a.s.undo_len(), steps + 1);
+    let gain = |s: &Session, id| s.project().item(id).unwrap().item.gain_db;
+    assert_eq!((gain(&a.s, a.item), gain(&a.s, a.other)), (-3.0, 0.0), "on its items, not on what was selected");
+    let applied = a.s.comments().conversation(c).unwrap().messages[1].applied;
+    assert_eq!(applied.map(|(by, _)| by), Some(a.s.author().id));
+    assert!(a.s.apply_proposal(c, m).is_err(), "once");
+    a.s.undo();
+    assert_eq!(gain(&a.s, a.item), 0.0);
 }

@@ -6,7 +6,7 @@
 use crate::app::App;
 use crate::palette::Choice;
 use moody_assistant::{Chat, Client, Connection, Connections, Failure, Format, Http, KNOWN, Keychain, Pending, Reply, shown};
-use moody_model::{ASSISTANT, ConversationId};
+use moody_model::{ASSISTANT, ConversationId, EventId, Proposal, Target};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -32,14 +32,16 @@ pub(crate) struct Assistant {
     /// What the assistant is doing in each conversation it was named in: on this computer
     /// only, none of it a line of the file.
     pub asks: HashMap<ConversationId, Ask>,
+    /// A proposal being auditioned.
+    pub audition: Option<Audition>,
 }
 
 /// The assistant in a conversation, until it has answered.
 pub(crate) enum Ask {
     /// A hosted connection not yet agreed to: *Send* or *Not now*.
     Question { connection: String },
-    /// Asked, and waiting for the answer.
-    Working { connection: Connection, chat: Chat, pending: Pending<Answer>, looking: String },
+    /// Asked, and waiting for the answer: `looking` is what its line says it does.
+    Working { work: Box<Work>, pending: Pending<Answer>, looking: String },
     /// What went wrong, said in the conversation until it is asked again.
     Failed(String),
 }
@@ -47,12 +49,36 @@ pub(crate) enum Ask {
 /// What a request comes back with: the reply, and whether it was asked with tools.
 type Answer = Result<(Reply, bool), Failure>;
 
-/// The buttons the assistant's line in a conversation has.
+/// An asking from one round to the next: the chat so far, what the conversation is on, and
+/// the proposal made, if one was.
+pub(crate) struct Work {
+    connection: Connection,
+    chat: Chat,
+    on: Target,
+    proposal: Option<Proposal>,
+    rounds: usize,
+}
+
+/// How many times it may call tools before it must answer.
+const ROUNDS: usize = 8;
+
+/// The buttons the assistant's lines in a conversation have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AskButton {
     Send,
     NotNow,
     Stop,
+    /// Of the proposal of a message of the assistant's.
+    Audition(EventId),
+    Apply(EventId),
+}
+
+/// A proposal being heard: applied for as long as the transport plays, then taken back.
+pub(crate) struct Audition {
+    /// The undo steps there were once it was applied: it is taken back only while that is
+    /// still the newest.
+    steps: usize,
+    cursor: f64,
 }
 
 /// A test under way: of which connection, since when, and what it will come back with.
@@ -74,6 +100,7 @@ impl Assistant {
             tested: HashMap::new(),
             testing: None,
             asks: HashMap::new(),
+            audition: None,
         }
     }
 
@@ -279,7 +306,8 @@ impl App {
         }
     }
 
-    /// What the asking sends: the conversation and what it is on, described as text.
+    /// What the asking sends: the conversation and what it is on, described as text, and
+    /// the tools it may call for more.
     fn start_asking(&mut self, conversation: ConversationId, connection: Connection) {
         let Some(c) = self.session.comments().conversation(conversation).cloned() else { return };
         let comments = self.session.comments();
@@ -293,11 +321,17 @@ impl App {
             })
             .collect();
         let described = moody_assistant::describe::on(&self.session, &c.on);
-        let chat = moody_assistant::ask::chat(connection.format, &described, &said);
+        let mut chat = moody_assistant::ask::chat(connection.format, &described, &said);
+        chat.tools = moody_assistant::tools::tools();
         let looking = format!("is looking at {}…", self.target_words(&c.on).0);
-        let (client, sent, with) = (self.assistant.client.clone(), chat.clone(), connection.clone());
-        let pending = Pending::spawn(move || client.send(&with, &sent));
-        self.assistant.asks.insert(conversation, Ask::Working { connection, chat, pending, looking });
+        let work = Work { connection, chat, on: c.on.clone(), proposal: None, rounds: 0 };
+        self.send_work(conversation, work, looking);
+    }
+
+    fn send_work(&mut self, conversation: ConversationId, work: Work, looking: String) {
+        let (client, chat, connection) = (self.assistant.client.clone(), work.chat.clone(), work.connection.clone());
+        let pending = Pending::spawn(move || client.send(&connection, &chat));
+        self.assistant.asks.insert(conversation, Ask::Working { work: Box::new(work), pending, looking });
     }
 
     /// Each frame: what came back, from a test or an asking.
@@ -312,20 +346,23 @@ impl App {
             })
             .collect();
         for (conversation, outcome) in done {
-            let Some(Ask::Working { connection, chat, .. }) = self.assistant.asks.remove(&conversation) else { continue };
-            self.answered(conversation, &connection, &chat, outcome);
+            let Some(Ask::Working { work, .. }) = self.assistant.asks.remove(&conversation) else { continue };
+            self.answered(conversation, *work, outcome);
         }
         self.poll_test();
+        self.poll_audition();
     }
 
-    fn answered(&mut self, conversation: ConversationId, connection: &Connection, chat: &Chat, outcome: Answer) {
-        let failed = |why: String| format!("Moody could not answer through {}: {why}", connection.name);
+    fn answered(&mut self, conversation: ConversationId, mut work: Work, outcome: Answer) {
+        let name = work.connection.name.clone();
+        let failed = |why: String| format!("Moody could not answer through {name}: {why}");
         let reply = match outcome {
             Ok((reply, tools)) => {
                 // A service that refused tools is asked without them from now on.
-                if !tools && !chat.tools.is_empty() && !connection.no_tools {
-                    change(&mut self.assistant, &connection.id, |c| c.no_tools = true);
+                if !tools && !work.chat.tools.is_empty() && !work.connection.no_tools {
+                    change(&mut self.assistant, &work.connection.id, |c| c.no_tools = true);
                     let _ = self.assistant.write();
+                    work.connection.no_tools = true;
                 }
                 reply
             }
@@ -336,13 +373,33 @@ impl App {
                 return;
             }
         };
+        // It called tools: they run here, on the song as it is, and it is asked again.
+        if !reply.calls.is_empty() && work.rounds < ROUNDS {
+            let looking = reply.calls.first().map(|call| moody_assistant::tools::doing(&self.session, call)).unwrap_or_default();
+            let mut results = Vec::new();
+            for call in &reply.calls {
+                let ran = moody_assistant::tools::run(&self.session, &work.on, call);
+                if let moody_assistant::tools::Ran::Proposed(proposal, _) = &ran {
+                    work.proposal = Some(proposal.clone());
+                }
+                let (text, failed) = ran.result();
+                results.push((call.id.clone(), text, failed));
+            }
+            work.chat.heard(&reply);
+            work.chat.results(&results);
+            work.rounds += 1;
+            return self.send_work(conversation, work, looking);
+        }
         let text = match (reply.declined, reply.text.trim()) {
             (true, _) => Err("the service declined to answer".to_string()),
+            (false, "") if work.proposal.is_some() => Ok("A proposal:".to_string()),
             (false, "") => Err("it answered with nothing".to_string()),
             (false, text) if reply.cut => Ok(format!("{text} …")),
             (false, text) => Ok(text.to_string()),
         };
-        let written = text.and_then(|text| self.session.answer(conversation, &text, &connection.name).map_err(|e| e.to_string()));
+        let written = text.and_then(|text| {
+            self.session.answer(conversation, &text, &work.connection.name, work.proposal.clone()).map_err(|e| e.to_string())
+        });
         match written {
             Ok(_) => self.message = format!("Moody answered on {}", self.on_words(conversation).0),
             Err(why) => {
@@ -351,6 +408,80 @@ impl App {
                 self.assistant.asks.insert(conversation, Ask::Failed(said));
             }
         }
+    }
+
+    /// *Apply* on a proposal: its items selected and its action run as every action is, one
+    /// undo step, and a line saying who applied it.
+    pub(crate) fn apply_proposal(&mut self, conversation: ConversationId, message: EventId) -> bool {
+        let proposal = match self.session.proposal_of(conversation, message) {
+            Ok(proposal) => proposal,
+            Err(e) => {
+                self.message = format!("The proposal cannot be applied: {e}");
+                return false;
+            }
+        };
+        let steps = self.session.undo_len();
+        self.session.view_mut().selection.items = proposal.items.iter().copied().collect();
+        self.act(&proposal.action, proposal.args.clone());
+        if self.session.undo_len() == steps {
+            if self.message.is_empty() {
+                self.message = format!("The proposal changed nothing: {}", proposal.says);
+            }
+            return false;
+        }
+        true
+    }
+
+    /// The buttons under a proposal.
+    pub(crate) fn proposal_button(&mut self, conversation: ConversationId, button: AskButton) {
+        match button {
+            AskButton::Apply(message) => {
+                self.stop_audition();
+                let says = self.session.proposal_of(conversation, message).map(|p| p.says).unwrap_or_default();
+                if self.apply_proposal(conversation, message) {
+                    self.session.mark_applied(conversation, message);
+                    self.message = format!("Applied: {says}");
+                }
+            }
+            AskButton::Audition(message) => {
+                if self.assistant.audition.is_some() {
+                    return self.stop_audition();
+                }
+                let cursor = self.cursor();
+                if !self.apply_proposal(conversation, message) {
+                    return;
+                }
+                let on = self.session.comments().conversation(conversation).map(|c| c.on.clone());
+                let from = on.and_then(|on| self.session.comment_secs(&on)).unwrap_or(cursor);
+                self.session.view_mut().cursor = from;
+                self.assistant.audition = Some(Audition { steps: self.session.undo_len(), cursor });
+                if !self.playing() {
+                    self.run_command("transport.toggle_play", serde_json::Value::Null);
+                }
+                self.message = "Auditioning the proposal: it is taken back when playback stops".into();
+            }
+            _ => self.answer_ask(conversation, button),
+        }
+    }
+
+    /// Each frame: an audition ends when playback does (at once when there is no device to
+    /// play on), and its change is taken back.
+    fn poll_audition(&mut self) {
+        if self.assistant.audition.is_some() && !self.playing {
+            self.stop_audition();
+        }
+    }
+
+    fn stop_audition(&mut self) {
+        let Some(audition) = self.assistant.audition.take() else { return };
+        if self.playing {
+            self.run_command("transport.toggle_play", serde_json::Value::Null);
+        }
+        if self.session.undo_len() == audition.steps {
+            self.session.take_back();
+        }
+        self.session.view_mut().cursor = audition.cursor;
+        self.message = "The audition is over: nothing was changed".into();
     }
 
     fn poll_test(&mut self) {

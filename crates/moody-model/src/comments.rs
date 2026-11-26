@@ -44,6 +44,19 @@ impl Target {
     }
 }
 
+/// A change the assistant proposes: an action of the registry with its arguments, run with
+/// `items` selected. Applying it is one undo step (O-6).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Proposal {
+    pub action: String,
+    #[serde(default)]
+    pub args: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<ItemId>,
+    /// What it does, in a line: "Raise bar 2 by 4 dB".
+    pub says: String,
+}
+
 /// The assistant (*@Moody*): one author on every computer, so that a message naming it
 /// names it wherever the file is read.
 pub const ASSISTANT: AuthorId = AuthorId::fixed(0x0193_e000_0000_7000_8000_006d_6f6f_6479);
@@ -77,6 +90,13 @@ pub enum What {
         /// The assistant's: the connection that answered.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         via: Option<String>,
+        /// The assistant's: a change it proposes, applied only when somebody applies it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        proposal: Option<Proposal>,
+    },
+    /// The proposal of the message `message` was applied, by whoever wrote this line.
+    Applied {
+        message: EventId,
     },
     /// A message changed by the one who wrote it.
     Edit {
@@ -106,6 +126,9 @@ pub struct Message {
     pub edited: bool,
     /// The assistant's answer: the connection it came through.
     pub via: Option<String>,
+    pub proposal: Option<Proposal>,
+    /// Who applied its proposal, and when (the line's id); the first to do so.
+    pub applied: Option<(AuthorId, EventId)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -327,7 +350,15 @@ impl Comments {
             }
             if let What::Start { on, text } = &e.what {
                 conversations.entry(e.conversation).or_insert_with(|| {
-                    let first = Message { id: e.id, by: e.by, text: text.clone(), edited: false, via: None };
+                    let first = Message {
+                        id: e.id,
+                        by: e.by,
+                        text: text.clone(),
+                        edited: false,
+                        via: None,
+                        proposal: None,
+                        applied: None,
+                    };
                     let c = Conversation {
                         id: e.conversation,
                         on: on.clone(),
@@ -350,8 +381,17 @@ impl Comments {
             match &e.what {
                 // A second start under the same id is a fault of whoever wrote it.
                 What::Start { .. } => {}
-                What::Reply { text, via } => {
-                    c.messages.push(Message { id: e.id, by: e.by, text: text.clone(), edited: false, via: via.clone() });
+                What::Reply { text, via, proposal } => {
+                    let (via, proposal) = (via.clone(), proposal.clone());
+                    c.messages.push(Message {
+                        id: e.id,
+                        by: e.by,
+                        text: text.clone(),
+                        edited: false,
+                        via,
+                        proposal,
+                        applied: None,
+                    });
                     c.resolved = None;
                 }
                 What::Edit { message, text } => {
@@ -369,6 +409,13 @@ impl Comments {
                     }
                 }
                 What::Move { on } => c.on = on.clone(),
+                What::Applied { message } => {
+                    if let Some(m) =
+                        c.messages.iter_mut().find(|m| m.id == *message && m.proposal.is_some() && m.applied.is_none())
+                    {
+                        m.applied = Some((e.by, e.id));
+                    }
+                }
             }
         }
         let mut list: Vec<(EventId, Conversation)> = conversations

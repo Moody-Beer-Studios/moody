@@ -2,4 +2,5 @@
 
 mod connections;
 mod http;
+mod tools;
 mod wire;

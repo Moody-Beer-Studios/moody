@@ -9,8 +9,8 @@
 use super::{Session, Step};
 use crate::Error;
 use moody_model::{
-    ASSISTANT, ASSISTANT_NAME, AuthorId, Comments, ConversationId, Event, EventId, ItemId, LaneId, Op, PPQ, Project, Target,
-    TempoMap, What,
+    ASSISTANT, ASSISTANT_NAME, AuthorId, Comments, ConversationId, Event, EventId, ItemId, LaneId, Op, PPQ, Project, Proposal,
+    Target, TempoMap, What,
 };
 use std::collections::{BTreeSet, HashMap};
 
@@ -136,16 +136,56 @@ impl Session {
     pub fn reply(&mut self, conversation: ConversationId, text: &str) -> Result<EventId, Error> {
         let text = self.marked(text)?;
         self.open_conversation(conversation)?;
-        Ok(self.write(conversation, What::Reply { text, via: None }))
+        Ok(self.write(conversation, What::Reply { text, via: None, proposal: None }))
     }
 
     /// The assistant's answer in a conversation, by its author, through the connection
     /// `via`. Written here, on the computer that asked: the others read it as any line.
-    pub fn answer(&mut self, conversation: ConversationId, text: &str, via: &str) -> Result<EventId, Error> {
+    pub fn answer(
+        &mut self,
+        conversation: ConversationId,
+        text: &str,
+        via: &str,
+        proposal: Option<Proposal>,
+    ) -> Result<EventId, Error> {
         let text = self.marked(text)?;
         self.open_conversation(conversation)?;
-        let what = What::Reply { text, via: Some(via.to_string()) };
+        let what = What::Reply { text, via: Some(via.to_string()), proposal };
         Ok(self.write_as(ASSISTANT, ASSISTANT_NAME.into(), conversation, what))
+    }
+
+    /// Applies the proposal of the assistant's message `message`, with its items selected:
+    /// one undo step, and a line saying who applied it. Refused when it was applied, when
+    /// an item it is on is gone, or when the action refuses.
+    pub fn apply_proposal(&mut self, conversation: ConversationId, message: EventId) -> Result<(), Error> {
+        let proposal = self.proposal_of(conversation, message)?;
+        self.view_mut().selection.items = proposal.items.iter().copied().collect();
+        self.run(&proposal.action, proposal.args.clone())?;
+        self.mark_applied(conversation, message);
+        Ok(())
+    }
+
+    /// Says that the proposal of `message` was applied, by the one writing: a line. The
+    /// window runs the action itself, as it runs every action, and then says so.
+    pub fn mark_applied(&mut self, conversation: ConversationId, message: EventId) {
+        self.write(conversation, What::Applied { message });
+    }
+
+    /// The proposal of a message, while it can still be applied.
+    pub fn proposal_of(&self, conversation: ConversationId, message: EventId) -> Result<Proposal, Error> {
+        let c = self.open_conversation(conversation)?;
+        let m = c.messages.iter().find(|m| m.id == message).ok_or_else(|| Error::Refused("there is no such message".into()))?;
+        let proposal = m.proposal.clone().ok_or_else(|| Error::Refused("the message proposes nothing".into()))?;
+        if m.applied.is_some() {
+            return Err(Error::Refused("it was applied already".into()));
+        }
+        if proposal.items.iter().any(|id| self.project.item(*id).is_none()) {
+            return Err(Error::Refused("an item it is on is gone".into()));
+        }
+        if self.action(&proposal.action).is_none() {
+            return Err(Error::Refused(format!("Moody has no action \"{}\"", proposal.action)));
+        }
+        Ok(proposal)
     }
 
     /// Changes a message of one's own.

@@ -1342,7 +1342,12 @@ Designed on the design page (section *Comments*), built in its steps.
   connection in use about what the conversation is on, sent as text with its analysis; a
   hosted connection asks first; the answer is a line by Moody, a failure is said and writes
   nothing.
-- Next: its tools and proposals (step 10), then the ghost and `moody mcp` (step 11).
+- Done (2026-11-26): its tools and proposals (step 10; DESIGN §16): `describe`, `analyse`,
+  `actions`, `propose`; a proposal is an action with its arguments, checked, shown under the
+  answer with *Audition* (applied while it plays, then taken back) and *Apply* (one undo step,
+  and a line saying who applied it).
+- Next: the ghost of a proposal in the lanes (O-6) and `moody mcp` with the same tools
+  (O-5) (step 11).
 
 ### From hands-on use
 

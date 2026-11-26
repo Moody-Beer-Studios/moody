@@ -567,7 +567,7 @@ impl App {
         if let (Some(button), Some(id)) = (ask, id) {
             self.press_on(places::CONVERSATION_ASK);
             self.does(Kind::Click);
-            self.answer_ask(id, button);
+            self.proposal_button(id, button);
         } else if layout.names.is_some_and(|r| r.contains(p)) {
             self.press_on(places::CONVERSATION_NAME);
             let names = self.name_choices();
@@ -1037,6 +1037,29 @@ impl App {
                     job.wrap.max_width = width;
                     let galley = painter.layout_job(job);
                     blocks.push(block(who, when, colour, galley, Some(m.id)));
+                    // Its proposal: what it would do, with Audition and Apply while it can
+                    // still be applied.
+                    if let Some(p) = &m.proposal {
+                        let auditioning = self.assistant.audition.is_some();
+                        let (line, buttons) = match (m.applied, self.session.proposal_of(c.id, m.id)) {
+                            (Some((by, at)), _) => {
+                                let who = self.session.comments().name(by).unwrap_or("someone");
+                                (format!("Applied by {who} · {}: {}", ago(at.unix_ms(), now), p.says), Vec::new())
+                            }
+                            (None, Ok(_)) => (
+                                format!("Proposes: {}", p.says),
+                                vec![
+                                    (AskButton::Audition(m.id), if auditioning { "Stop" } else { "Audition" }, false),
+                                    (AskButton::Apply(m.id), "Apply", true),
+                                ],
+                            ),
+                            (None, Err(e)) => (format!("Proposed {}: it cannot be applied, {e}", p.says), Vec::new()),
+                        };
+                        let galley = painter.layout(line, FontId::proportional(NAME_FONT), t.dim, width);
+                        let mut b = block(String::new(), String::new(), t.dim, galley, None);
+                        b.buttons = buttons;
+                        blocks.push(b);
+                    }
                 }
                 if let Some((by, at)) = c.resolved {
                     let who = self.session.comments().name(by).unwrap_or("someone");

@@ -12,6 +12,7 @@ mod connection;
 pub mod describe;
 mod http;
 mod keys;
+pub mod tools;
 pub mod wire;
 
 pub use connection::{Connection, Connections, Format, KNOWN, Known, host_of, is_local};
