@@ -1365,7 +1365,7 @@ All editing is non-destructive: items are windows onto immutable source files.
   names the track and the view, and holds *Piano roll* / *Drum grid*, the drum maps (while
   the grid is shown), *Quantize* and its strength (100, 75, 50 %; any other from the
   palette); a button that does not fit the width is left out, not cut.
-- **Audio in the Editor (16a, steps 1 to 4).** An audio item has a *gain line*: points
+- **Audio in the Editor (16a, steps 1 to 6).** An audio item has a *gain line*: points
   of level in the item's source time (so they stay with the words when the item is slipped
   or stretched), applied before the item's gain and fades, flat at 0 dB until it has a
   point; the waveform is drawn through it, and in the timeline an item with one shows it,
@@ -1385,7 +1385,15 @@ All editing is non-destructive: items are windows onto immutable source files.
   mutes the stretch dragged over (5 ms ramps), Split cuts the item and the Editor follows
   the part pressed in; the others work as Select. Each is one undo step, on the item
   (`item.set_gain_line`, `item.raise_gain_over`, `item.reset_gain_over`,
-  `item.mute_gain_over`). The head has *Waveform* | *Pitch* and *Clear gain line*. The
+  `item.mute_gain_over`). The item's own handles are on the waveform, larger than the
+  timeline's: a fade's corner (18 × 16 at the top of an end) or the dot where it ends sets
+  its length, not snapped, and bends it past 6 points up or down, a double click its next
+  shape, its curve drawn across the height; the item's gain is a tab at the top in the
+  middle with its level in it, 0.1 dB a point, a double click 0 dB. These answer Select,
+  Range, Glue and Listen and win over the gain line and the ends. With Stretch a click adds
+  a warp marker (on a transient within reach), a drag moves one with its sound or adds one
+  and drags it, on the Editor's grid (`⌘` not), and `⌥`-click removes one; each the
+  timeline's action, one undo step. The head has *Waveform* | *Pitch* and *Clear gain line*. The
   *Pitch* view finds the pitch of the item's file the first time it is shown on it, on a
   thread of its own (Moody's detector, D-15), saying *Finding the pitch… 40%* meanwhile, and
   keeps it in the cache beside the file's other analysis (`analysis/<hash>.pitch`), so it

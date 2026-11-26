@@ -19,7 +19,7 @@ const BEND_AFTER: f32 = 6.0;
 /// The bend a fade handle dragged `dy` points down (up is negative) stands for, from the
 /// `orig` bend it started with; `None` while the drag has not yet gone far enough up or
 /// down. Once it has, it stays on, even if the pointer comes back.
-fn fade_bend(bent: &mut bool, dy: f32, orig: f64) -> Option<f64> {
+pub(crate) fn fade_bend(bent: &mut bool, dy: f32, orig: f64) -> Option<f64> {
     *bent |= dy.abs() > BEND_AFTER;
     // Counted from where the threshold was passed, so the curve does not jump there.
     let past = dy.signum() * (dy.abs() - BEND_AFTER).max(0.0);

@@ -15,7 +15,7 @@
 use super::draw::text_in;
 use super::press::EdPress;
 use super::{EditorLayout, GAP, HEAD_H, KEYS_W, RULER_H};
-use crate::app::{App, DRAW, ERASE, MUTE, SPLIT};
+use crate::app::{App, DRAW, ERASE, MUTE, SPLIT, STRETCH};
 use crate::gestures::{Kind, editor as places};
 use crate::kit::State;
 use crate::panel::{self, Lower};
@@ -51,6 +51,8 @@ pub struct WaveLayout {
     pub points: Vec<(usize, Pos2)>,
     /// The stretch of time selected, seconds on the timeline.
     pub stretch: Option<(f64, f64)>,
+    /// The item's fades and gain handle (`wave_handles.rs`).
+    pub handles: super::Handles,
     /// The Pitch view's parts, when it is shown.
     pub pitch: Option<super::pitch::PitchLayout>,
 }
@@ -246,6 +248,7 @@ impl App {
                 rate,
                 points: Vec::new(),
                 stretch,
+                handles: super::Handles::default(),
                 pitch: None,
             }),
             max_pps: (rate * MOST_PER_SAMPLE).max(super::MAX_PPS),
@@ -272,8 +275,10 @@ impl App {
                     (t >= item.start - 1e-9 && t <= item.end() + 1e-9 && notes.x_range().contains(at.x)).then_some((i, at))
                 })
                 .collect();
+            let handles = super::wave_handles::handles_of(notes, item, out.pps, |t| out.x_of(t));
             if let Some(audio) = &mut out.audio {
                 audio.points = points;
+                audio.handles = handles;
             }
         }
         out
@@ -314,9 +319,12 @@ impl App {
         if layout.audio.as_ref().is_none_or(|w| w.view != AudioView::Waveform) || !layout.notes.contains(p) {
             return None;
         }
+        if let Some(icon) = self.wave_handle_icon(layout, item, p) {
+            return Some(icon);
+        }
         match (self.tool, self.gain_hit(layout, item, p)) {
             (DRAW, _) => Some(CursorIcon::Crosshair),
-            (ERASE | SPLIT | MUTE, _) | (_, GainHit::Wave) => None,
+            (ERASE | SPLIT | MUTE | STRETCH, _) | (_, GainHit::Wave) => None,
             _ => Some(CursorIcon::ResizeVertical),
         }
     }
@@ -356,6 +364,12 @@ impl App {
         }
         if !layout.notes.contains(p) {
             return self.did(places::REST, Kind::Click);
+        }
+        if self.wave_handle_press(p, layout, item, now) {
+            return;
+        }
+        if self.tool == STRETCH {
+            return self.wave_warp_press(p, layout, item, mods);
         }
         let hit = self.gain_hit(layout, item, p);
         self.press_on(match hit {
@@ -530,6 +544,7 @@ impl App {
     /// Letting go of a press of the Waveform view: a click of the place, or the stretch
     /// muted. What a drag previewed is committed after.
     pub(super) fn wave_release(&mut self, press: &EdPress, layout: &EditorLayout, mods: Modifiers) {
+        self.wave_handle_release(press);
         match *press {
             EdPress::GainMove { moved: false, .. } => self.does(Kind::Click),
             EdPress::PitchMove { .. } => self.pitch_release(press),
@@ -640,6 +655,7 @@ impl App {
                 clip.line_segment([pos2(x, notes.top()), pos2(x, notes.bottom())], Stroke::new(1.0, t.dim));
             }
             self.draw_gain_line_big(&clip, layout, w, &item);
+            self.draw_wave_handles(&clip, layout, w, &item, hover);
         }
         // The playhead, through the ruler and the waveform.
         let x = layout.x_of(self.cursor()).round();

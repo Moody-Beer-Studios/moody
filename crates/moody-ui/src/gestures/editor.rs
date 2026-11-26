@@ -47,6 +47,9 @@ pub(crate) const CLEAR_GAIN: Place = Place(Z, "Editor button: Clear gain line");
 pub(crate) const GAIN_POINT: Place = Place(Z, "Gain point in the Waveform view");
 pub(crate) const GAIN_LINE: Place = Place(Z, "Gain line between its points");
 pub(crate) const WAVEFORM: Place = Place(Z, "Waveform off the gain line");
+pub(crate) const WAVE_FADE: Place = Place(Z, "Fade corner or end in the Waveform view");
+pub(crate) const WAVE_GAIN: Place = Place(Z, "Item gain handle in the Waveform view");
+pub(crate) const WAVE_MARKER: Place = Place(Z, "Warp marker in the Waveform view");
 pub(crate) const PITCH_NOTE: Place = Place(Z, "Note found in the Pitch view");
 pub(crate) const PITCH_GROUND: Place = Place(Z, "Pitch view off the notes");
 pub(crate) const PITCH_CUT: Place = Place(Z, "Cut between two notes in the Pitch view");
@@ -115,6 +118,9 @@ const ALL: &[Place] = &[
     GAIN_POINT,
     GAIN_LINE,
     WAVEFORM,
+    WAVE_FADE,
+    WAVE_GAIN,
+    WAVE_MARKER,
     PITCH_NOTE,
     PITCH_GROUND,
     PITCH_CUT,
@@ -318,20 +324,49 @@ pub(crate) const LINES: &[Gesture] = &[
     on(GHOSTS, Double, Tools::ANY, Keys::ANY, "The Editor goes over to the ghost's item, selected alone; the view stays as it is.")
         .when("Second press within 0.5 s on a ghost of the same item, where no note of the edited item is under the pointer; it wins over what the tool would do with that press"),
     // The Waveform view of an audio item (16a): the gain line and the waveform under it.
-    on(GAIN, Click, AS_SELECT, Keys::ANY, "Gives the keys to the Editor; the line stays as it is.")
+    on(GAIN, Click, AS_SELECT_BUT_STRETCH, Keys::ANY, "Gives the keys to the Editor; the line stays as it is.")
         .when("Within 6 points of a gain point, or 5 of the line, inside the item; the line wins over an end of the item"),
-    on(GAIN, Drag, AS_SELECT, Keys::PLAIN.free(CMD | ALT | CTRL), "Moves the point pressed, or the two points either side of the line pressed (the one at an end of the line), up or down by 0.1 dB a point, as one undo step: the line is drawn 10 points a dB, so it stays under the pointer. A label says the level. On a line with no points it makes one where it was pressed.")
+    on(GAIN, Drag, AS_SELECT_BUT_STRETCH, Keys::PLAIN.free(CMD | ALT | CTRL), "Moves the point pressed, or the two points either side of the line pressed (the one at an end of the line), up or down by 0.1 dB a point, as one undo step: the line is drawn 10 points a dB, so it stays under the pointer. A label says the level. On a line with no points it makes one where it was pressed.")
         .when("Starts after 2 points up or down; a point under the waveform's foot starts from the level drawn there")
         .cursor("ResizeVertical"),
-    on(GAIN, Drag, AS_SELECT, Keys::held(SHIFT).free(CMD | ALT | CTRL), "As the plain drag, finer: 0.01 dB a point.")
+    on(GAIN, Drag, AS_SELECT_BUT_STRETCH, Keys::held(SHIFT).free(CMD | ALT | CTRL), "As the plain drag, finer: 0.01 dB a point.")
         .when("⇧ is read at the press only")
         .cursor("ResizeVertical"),
-    on(GAIN, Hover, AS_SELECT, Keys::ANY, "The pointer shows that the line goes up and down.")
+    on(GAIN, Hover, AS_SELECT_BUT_STRETCH, Keys::ANY, "The pointer shows that the line goes up and down.")
         .cursor("ResizeVertical"),
-    on(&[WAVEFORM], Click, AS_SELECT, Keys::ANY, "Lets go of the stretch selected and places the playhead at the pointer, on the Editor's grid, on release; ⌘: exactly at the pointer, read on release.")
+    on(&[WAVEFORM], Click, AS_SELECT_BUT_STRETCH, Keys::ANY, "Lets go of the stretch selected and places the playhead at the pointer, on the Editor's grid, on release; ⌘: exactly at the pointer, read on release.")
         .when("A press let go within 3 points"),
-    on(&[WAVEFORM], Drag, AS_SELECT, Keys::ANY, "Selects a stretch of time inside the item, lit, from the press to the pointer and not snapped: what ⌥↑ and ⌥↓ raise and lower the gain line over and ⌫ puts back to 0 dB. The playhead stays.")
+    on(&[WAVEFORM], Drag, AS_SELECT_BUT_STRETCH, Keys::ANY, "Selects a stretch of time inside the item, lit, from the press to the pointer and not snapped: what ⌥↑ and ⌥↓ raise and lower the gain line over and ⌫ puts back to 0 dB. The playhead stays.")
         .when("Starts after 3 points sideways"),
+    // The item's own handles in the Waveform view (16a): its fades, its gain and, with Stretch, its warp markers.
+    on(&[WAVE_FADE, WAVE_GAIN], Click, AS_SELECT_BUT_STRETCH, Keys::ANY, "Selects the item alone in the timeline, at the press, and gives the keys to the Editor; nothing changes.")
+        .when("The fade's corner, 18 × 16 points at the top of an end of the item, or within 6 points of the dot where the fade ends; the gain tab, 64 × 16 at the top in the middle of the item in sight. The handles win over the gain line and the item's ends"),
+    on(&[WAVE_FADE], Double, AS_SELECT_BUT_STRETCH, Keys::ANY, "Cycles the fade's shape to the next one (logarithmic, equal power, linear, S-curve), as one undo step.")
+        .when("Second press within 0.5 s on the same fade, which has a length; without one the status line says to drag it"),
+    on(&[WAVE_GAIN], Double, AS_SELECT_BUT_STRETCH, Keys::ANY, "Puts the item's gain back to 0 dB, as one undo step.")
+        .when("Second press within 0.5 s on the gain tab"),
+    on(&[WAVE_FADE], Drag, AS_SELECT_BUT_STRETCH, Keys::ANY, "Sets the fade's length, at the Editor's zoom; up or down past 6 points bends it, in the same undo step. Not snapped. A label says the length: Fade in · 0.250 s.")
+        .when("Starts after 3 points")
+        .cursor("Crosshair"),
+    on(&[WAVE_GAIN], Drag, AS_SELECT_BUT_STRETCH, Keys::ANY, "Changes the item's gain by 0.1 dB a point, up louder, as one undo step; the tab, lit, says the level as it goes (+1.5 dB), with no label beside the pointer to cover it.")
+        .when("Starts after 3 points")
+        .cursor("ResizeVertical"),
+    on(&[WAVE_FADE], Hover, AS_SELECT_BUT_STRETCH, Keys::ANY, "The corner lights up, and the fade's curve and dot are drawn brighter.")
+        .cursor("Crosshair"),
+    on(&[WAVE_GAIN], Hover, AS_SELECT_BUT_STRETCH, Keys::ANY, "The gain tab lights up.")
+        .cursor("ResizeVertical"),
+    on(&[WAVEFORM], Click, Tools::of(&[STRETCH]), Keys::ANY, "Adds a warp marker at the pointer, on a transient when one is within the snap distance, on release, as one undo step, and selects the item alone.")
+        .when("Inside the item, no marker within 4 points; the gain line counts as waveform. Outside the item the status line says markers go inside it"),
+    on(&[WAVEFORM], Drag, Tools::of(&[STRETCH]), Keys::ANY, "Adds a warp marker where pressed and drags it, as one undo step: onto an edge of another item or the playhead within the snap distance, else onto the Editor's grid; ⌘, read every frame: not snapped. A label says where: Marker · 2.1.1.")
+        .when("Starts after 3 points")
+        .cursor("ResizeHorizontal"),
+    on(&[WAVE_MARKER], Click, Tools::of(&[STRETCH]), Keys::held(ALT).free(CMD | SHIFT | CTRL), "Removes the marker, on the press, as one undo step.")
+        .when("Within 4 points of a marker, anywhere down the waveform"),
+    nothing(&[WAVE_MARKER], Click, Tools::of(&[STRETCH]), Keys::ANY, "a marker is only taken hold of"),
+    on(&[WAVE_MARKER], Drag, Tools::of(&[STRETCH]), Keys::ANY.free(ALT), "Moves the marker and the sound under it, the markers beside it staying, as one undo step: snapped as a marker added is; ⌘, read every frame: not. A label says where.")
+        .cursor("ResizeHorizontal"),
+    on(&[WAVE_MARKER], Hover, Tools::of(&[STRETCH]), Keys::ANY, "The pointer shows that the marker moves sideways.")
+        .cursor("ResizeHorizontal"),
     // The Pitch view (16a, steps 3 to 5): the notes found are selected, shifted, and changed by the tools.
     on(&[PITCH_NOTE], Click, PITCH_SELECTING, PLAIN, "Selects the note alone, on release: its name, how far its centre is from it and its vibrato, as heard, are written beside it.")
         .when("A press let go within 3 points"),
@@ -402,6 +437,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(EMPTY, Escape, DRAWING, Keys::ANY, "Takes back the note or the hits being drawn, and those cleared."),
     on(EMPTY, Escape, ACTING, Keys::ANY, AS_NO_BUTTON),
     on(&[VELOCITY_BAR], Escape, Tools::ANY, Keys::ANY, "Takes the velocities back to what they were before the press."),
+    on(&[WAVE_FADE, WAVE_GAIN, WAVE_MARKER], Escape, Tools::ANY, Keys::ANY, "Takes the drag back: the fade, the gain or the marker is as it was, and there is no undo step."),
     on(ENDS, Escape, Tools::ANY, Keys::ANY, "Takes the trim back and ends the drag. Before it started it lets go of the press, and letting go places no playhead."),
     on(&[RULER], Escape, Tools::ANY, Keys::ANY, "Lets go of the playhead, which stays where it got to."),
     on(&[KEY_BUTTON, KEY_ROOT, KEY_SCALE, KEY_FRAME], Escape, Tools::ANY, Keys::ANY, "Closes the key chooser; a key the press set stays."),
