@@ -60,6 +60,8 @@ pub struct PitchLayout {
     pub head: Vec<(super::PitchButton, Rect)>,
     /// The ends' handles of the notes selected: the note, its end, where.
     pub handles: Vec<(usize, super::NoteEnd, Pos2)>,
+    /// The formant handles of the notes selected, and of those whose formants are moved.
+    pub formants: Vec<super::FormantHandle>,
     /// The cuts between notes that touch, in sight.
     pub cuts: Vec<super::PitchCut>,
 }
@@ -82,7 +84,7 @@ const WAVE_INK: f32 = 0.1;
 /// A press this near a note's bar, up or down, takes it: a thin one is hard to hit.
 const NOTE_REACH: f32 = 2.0;
 /// The tools that take an ends' handle: those that select, but Stretch, which takes the note's ends.
-const HANDLING: [usize; 4] = [SELECT, RANGE, DRAW, LISTEN];
+pub(super) const HANDLING: [usize; 4] = [SELECT, RANGE, DRAW, LISTEN];
 /// A drag of a note starts past this many points.
 const DRAG_FROM: f32 = 3.0;
 /// What the arrow keys shift by, semitones: `⌥`, and `⌥⇧`.
@@ -319,8 +321,9 @@ impl App {
         }
         if let Some(found) = self.pitch_found(item) {
             let (handles, cuts) = (self.pitch_handles(out, item, &found), self.pitch_cuts(out, item, &found));
+            let formants = self.pitch_formants(out, item);
             if let Some(view) = out.audio.as_mut().and_then(|w| w.pitch.as_mut()) {
-                (view.handles, view.cuts) = (handles, cuts);
+                (view.handles, view.cuts, view.formants) = (handles, cuts, formants);
             }
         }
     }
@@ -354,7 +357,9 @@ impl App {
         let Some(view) = layout.pitch().filter(|_| layout.notes.contains(p)) else {
             return self.did(places::REST, Kind::Click);
         };
-        if HANDLING.contains(&self.tool) && self.pitch_end_press(p, layout, item, now) {
+        if HANDLING.contains(&self.tool)
+            && (self.pitch_end_press(p, layout, item, now) || self.pitch_formant_press(p, layout, item, mods.shift, now))
+        {
             return;
         }
         let hit = view.notes.iter().rev().find(|(_, r)| r.expand2(vec2(0.0, NOTE_REACH)).contains(p)).map(|(n, _)| *n);
@@ -610,13 +615,18 @@ impl App {
         }
         self.draw_pitch_cuts(&clip, layout, hover);
         self.draw_pitch_handles(&clip, layout);
+        self.draw_pitch_formants(&clip, layout);
         // Beside the note under the pointer and those selected: what it is.
         let hovered = hover
             .filter(|p| notes.contains(*p))
             .and_then(|p| view.notes.iter().rev().find(|(_, r)| r.expand2(vec2(0.0, NOTE_REACH)).contains(p)).map(|(n, _)| *n));
         for &(n, bar) in view.notes.iter().filter(|(n, _)| view.selected.contains(n) || Some(*n) == hovered) {
             let at = pos2(bar.left(), bar.top() - 3.0);
-            let label = note_label(&heard_note(&found, item, n).0);
+            let (note, v) = heard_note(&found, item, n);
+            let mut label = note_label(&note);
+            if v.formant != 0.0 {
+                label += &format!(" · formant {} st", super::pitch_formant::signed(v.formant, 1));
+            }
             text_in(&clip, notes, at, Align2::LEFT_BOTTOM, &label, FontId::proportional(10.0), t.text);
         }
         if let EdPress::PitchBand { at, moved: true, .. } = self.editor.press

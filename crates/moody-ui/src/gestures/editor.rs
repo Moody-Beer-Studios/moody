@@ -55,6 +55,7 @@ pub(crate) const PITCH_GROUND: Place = Place(Z, "Pitch view off the notes");
 pub(crate) const PITCH_CUT: Place = Place(Z, "Cut between two notes in the Pitch view");
 pub(crate) const PITCH_NOTE_END: Place = Place(Z, "End of a note in the Pitch view");
 pub(crate) const PITCH_HANDLE: Place = Place(Z, "Ends' handle of a selected note in the Pitch view");
+pub(crate) const PITCH_FORMANT: Place = Place(Z, "Formant handle of a selected note in the Pitch view");
 pub(crate) const PITCH_WAVE: Place = Place(Z, "Editor button: Wave");
 pub(crate) const PITCH_DO: Place = Place(Z, "Editor button: Correct, Vibrato, Ends or As sung");
 pub(crate) const PITCH_AMOUNT: Place = Place(Z, "Editor button: an amount of Correct, Vibrato or Ends");
@@ -126,6 +127,7 @@ const ALL: &[Place] = &[
     PITCH_CUT,
     PITCH_NOTE_END,
     PITCH_HANDLE,
+    PITCH_FORMANT,
     PITCH_WAVE,
     PITCH_DO,
     PITCH_AMOUNT,
@@ -382,6 +384,16 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("A handle sits on the pitch line at each end of a selected note; a press within 6 points takes it; ⇧ is read every frame"),
     on(&[PITCH_HANDLE], Click, HANDLING, Keys::ANY, "Gives the keys to the Editor; the notes stay as they are."),
     on(&[PITCH_HANDLE], Double, HANDLING, Keys::ANY, "Puts both values of that end of the selected notes back as sung, as one undo step."),
+    on(&[PITCH_FORMANT], Drag, HANDLING, Keys::PLAIN.free(CMD | ALT | CTRL), "Moves the formants of the selected notes, every one by as much, as one undo step: up 0.05 semitones a point (a smaller voice), down a bigger one, ±12 at most; the pitch stays. A label says Formant +1.50 st · smaller.")
+        .when("A diamond sits 8 points under the middle of a selected note's bar; a press within 6 points takes it")
+        .cursor("ResizeVertical"),
+    on(&[PITCH_FORMANT], Drag, HANDLING, Keys::held(SHIFT).free(CMD | ALT | CTRL), "As the plain drag, finer: 0.01 semitones a point.")
+        .when("⇧ at the press")
+        .cursor("ResizeVertical"),
+    on(&[PITCH_FORMANT], Click, HANDLING, Keys::ANY, "Gives the keys to the Editor; the notes stay as they are."),
+    on(&[PITCH_FORMANT], Double, HANDLING, Keys::ANY, "Puts the formants of the selected notes back as sung, as one undo step."),
+    on(&[PITCH_FORMANT], Hover, HANDLING, Keys::ANY, "The pointer shows that the formants go up and down.")
+        .cursor("ResizeVertical"),
     on(&[PITCH_NOTE], Click, ERASING, Keys::ANY, "Puts the note back as sung, on the press, as one undo step."),
     on(&[PITCH_NOTE], Click, MUTING, Keys::ANY, "Silences the note, on the press, as one undo step: the gain line dips under it with 5 ms ramps, seen in the Waveform view."),
     on(&[PITCH_NOTE], Click, SPLITTING, Keys::ANY, "Cuts the note at the pointer, on the press, at the point within 20 ms where the sound is lowest: not snapped (⌘ changes nothing). Each piece keeps the note's values and finds its own centre, so a note that was two sung pitches puts each piece on its own row. A piece under 40 ms is refused.")
@@ -437,6 +449,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(EMPTY, Escape, DRAWING, Keys::ANY, "Takes back the note or the hits being drawn, and those cleared."),
     on(EMPTY, Escape, ACTING, Keys::ANY, AS_NO_BUTTON),
     on(&[VELOCITY_BAR], Escape, Tools::ANY, Keys::ANY, "Takes the velocities back to what they were before the press."),
+    on(&[PITCH_HANDLE, PITCH_FORMANT], Escape, Tools::ANY, Keys::ANY, "Takes the drag back: the notes' ends or formants are as they were, and there is no undo step."),
     on(&[WAVE_FADE, WAVE_GAIN, WAVE_MARKER], Escape, Tools::ANY, Keys::ANY, "Takes the drag back: the fade, the gain or the marker is as it was, and there is no undo step."),
     on(ENDS, Escape, Tools::ANY, Keys::ANY, "Takes the trim back and ends the drag. Before it started it lets go of the press, and letting go places no playhead."),
     on(&[RULER], Escape, Tools::ANY, Keys::ANY, "Lets go of the playhead, which stays where it got to."),

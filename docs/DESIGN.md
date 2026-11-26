@@ -1423,7 +1423,10 @@ All editing is non-destructive: items are windows onto immutable source files.
   legato notes as the first), makes the shifter read each grain faster or slower than it
   is laid (`Grain::speed`): its ringing comes out higher or lower while the pitch and the
   length stay, and what is not voiced is played as it is. The actions are
-  `pitch.set_notes` (`formant` among its values), `pitch.shift_formants`, `pitch.shift_notes`,
+  `pitch.set_notes` (`formant` among its values), `pitch.shift_formants` (in the Pitch view
+  a diamond under a selected note's bar: a drag up or down moves the selected notes'
+  formants 0.05 semitones a point, `⇧` at the press 0.01, a double click puts them back; a
+  moved note's diamond stays, faint, when it is not selected), `pitch.shift_notes`,
   `pitch.as_sung` and `pitch.correct` (a note within 30 cents of a semitone goes to it,
   in the key or not; one between two goes to the one in the key in force there), each one
   undo step, naming notes by a time inside them; they wait for the notes to be found. In

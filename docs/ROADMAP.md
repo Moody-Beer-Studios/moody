@@ -1434,8 +1434,8 @@ mode built on arrangements, several projects open at once.
   formant shift per note*): a seventh value of a note, ±12 semitones, a second curve that
   reads each grain faster or slower than it is laid, so that the envelope moves apart from
   the pitch (`pitch.set_notes`'s `formant`, `pitch.shift_formants`; the listening pack's
-  `listen::a_sung_phrase_with_its_formants_moved`). Left: its handle in the Pitch view, and
-  better large shifts (past an octave PSOLA thins; a phase vocoder with the envelope kept
+  `listen::a_sung_phrase_with_its_formants_moved`), set by a diamond under a selected note in
+  the Pitch view. Left: better large shifts (past an octave PSOLA thins; a phase vocoder with the envelope kept
   would be the next shifter behind `Shifter`).
 
 - Several projects open at once (asked for 2026-11-20): a window per project, so that one

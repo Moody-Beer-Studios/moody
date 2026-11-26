@@ -44,7 +44,7 @@ function auGeo() {
 // the handles for a note's In and Out: round, on the pitch line a hair inside the note's ends
 const auEnds = (G, n) => [['in', n.t0 + .012], ['out', n.t1 - .012]].map(([k, t]) => [G.xt(t), G.py(auHeard(n, t)), k]);
 const auEndHit = (G, mx, my) => { for (const n of S.ed.au.notes) if (n.sel) for (const [hx, hy, k] of auEnds(G, n)) if (Math.hypot(hx - mx, hy - my) <= 6) return { n, k }; return null; };
-// the formant handle of a selected note (a proposal): a small diamond under the middle of its bar; faint on a note whose formants are moved and that is not selected
+// the formant handle of a selected note: a small diamond under the middle of its bar; faint on a note whose formants are moved and that is not selected
 const auFmt = (G, n) => [G.xt((n.t0 + n.t1) / 2), G.py(Math.round(auCentre(n))) + (3 + 5 * n.lvl) / 2 + 8];
 const auFmtHit = (G, mx, my) => { for (const n of S.ed.au.notes) if (n.sel) { const [hx, hy] = auFmt(G, n); if (Math.hypot(hx - mx, hy - my) <= 6) return n; } return null; };
 const auFmtText = f => `Formant ${auSigned(f, 2)} st${f > 0 ? ' · smaller' : f < 0 ? ' · bigger' : ''}`;
@@ -117,7 +117,7 @@ function auDraw(G) {
     A.notes.forEach((n, i) => { const m = A.notes[i + 1]; if (!m || Math.abs(n.t1 - m.t0) > 1e-4) return; const ya = py(Math.max(auCentre(n), auCentre(m), auHeard(n, n.t1 - .01), auHeard(m, m.t0 + .01))) - 16, yb = py(Math.min(auCentre(n), auCentre(m), auHeard(n, n.t1 - .01), auHeard(m, m.t0 + .01))) + 16;
       x.fillStyle = text; x.globalAlpha = .3; x.fillRect(Math.round(xt(n.t1)), ya, 1, yb - ya); x.globalAlpha = 1; }); // a cut between two notes that touch
     A.notes.forEach(n => { if (n.sel) auEnds(G, n).forEach(([hx, hy]) => { x.beginPath(); x.arc(hx, hy, 3, 0, 7); x.fillStyle = text; x.fill(); x.strokeStyle = bg; x.lineWidth = 1; x.stroke(); }); }); // the ends' handles
-    A.notes.forEach(n => { const f = n.fmt || 0; if (!n.sel && !f) return; const [hx, hy] = auFmt(G, n); x.globalAlpha = n.sel ? 1 : .35; x.beginPath(); x.moveTo(hx, hy - 4); x.lineTo(hx + 4, hy); x.lineTo(hx, hy + 4); x.lineTo(hx - 4, hy); x.closePath(); x.fillStyle = f ? acc : text; x.fill(); x.strokeStyle = bg; x.lineWidth = 1; x.stroke(); x.globalAlpha = 1; }); // the formant handle (a proposal)
+    A.notes.forEach(n => { const f = n.fmt || 0; if (!n.sel && !f) return; const [hx, hy] = auFmt(G, n); x.globalAlpha = n.sel ? 1 : .35; x.beginPath(); x.moveTo(hx, hy - 4); x.lineTo(hx + 4, hy); x.lineTo(hx, hy + 4); x.lineTo(hx - 4, hy); x.closePath(); x.fillStyle = f ? acc : text; x.fill(); x.strokeStyle = bg; x.lineWidth = 1; x.stroke(); x.globalAlpha = 1; }); // the formant handle
     A.notes.forEach((n, i) => { if (!(i === A.hot || (n.sel && A.notes.filter(q => q.sel).length <= 3))) return; const [l1, l2] = auLabel(n), yc = py(Math.round(auCentre(n))); x.font = '500 10px "JetBrains Mono", monospace'; const tw = Math.max(x.measureText(l1).width, x.measureText(l2).width) + 10, lx = clamp(xt(n.t0), KW + 2, W - tw - 4); let ly = yc - 38; if (ly < gy + 2) ly = yc + 14;
       x.fillStyle = c('panel'); x.fillRect(lx, ly, tw, 28); x.strokeStyle = c('line'); x.lineWidth = 1; x.strokeRect(lx + .5, ly + .5, tw - 1, 27); x.fillStyle = text; x.fillText(l1, lx + 5, ly + 11); x.fillStyle = dim; x.fillText(l2, lx + 5, ly + 23); });
   } else {
@@ -217,7 +217,7 @@ function auHover(e, cv) {
 const auSel = () => { const A = S.ed.au, s = A.notes.filter(n => n.sel); return s; };
 const AU_MSG = {
   wave: 'Waveform: drag the gain line; Draw adds a point. Split, Stretch, Mute and zooming to samples are told here, not acted out',
-  pitch: 'Pitch: select notes, drag them up or down in pitch and sideways in time (⇧ keeps one direction), drag the round handles for In and Out (up and down the amount, sideways the length) and the diamond under a note for its formants (a proposal), Correct, Vibrato, Ends, As sung; with the Split tool a click cuts a note and a drag or double click on a cut moves or removes it, with Glue a click joins it to the next. Stretch, Mute and the wait while the pitch is found are told here, not acted out' };
+  pitch: 'Pitch: select notes, drag them up or down in pitch and sideways in time (⇧ keeps one direction), drag the round handles for In and Out (up and down the amount, sideways the length) and the diamond under a note for its formants, Correct, Vibrato, Ends, As sung; with the Split tool a click cuts a note and a drag or double click on a cut moves or removes it, with Glue a click joins it to the next. Stretch, Mute and the wait while the pitch is found are told here, not acted out' };
 Object.assign(ACT2, {
   auview: v => { S.ed.au.view = v; (S.auViews = S.auViews || {})[S.ed.tid] = v; S.msg = AU_MSG[v]; render(); },
   aucs: v => { S.ed.au.q = +v; render(); },

@@ -70,7 +70,7 @@ pub use arrpanel::{ArrangementButton, ArrangementLayout, EntryRow};
 pub use audio::MonitorLayout;
 pub use clickedit::{BarView, ClickLayout};
 pub use editor::{
-    AudioView, EditorLayout, EditorRow, Found, NoteEnd, PitchButton, PitchCut, PitchLayout, WaveLayout, note_label,
+    AudioView, EditorLayout, EditorRow, FormantHandle, Found, NoteEnd, PitchButton, PitchCut, PitchLayout, WaveLayout, note_label,
 };
 pub use freeze::FreezeState;
 pub use fxlist::{FxListLayout, FxListRow};

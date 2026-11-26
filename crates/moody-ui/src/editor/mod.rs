@@ -16,6 +16,7 @@ mod draw;
 mod pitch;
 mod pitch_cuts;
 mod pitch_ends;
+mod pitch_formant;
 mod pitch_head;
 mod press;
 mod wave;
@@ -24,6 +25,7 @@ mod wave_handles;
 pub use pitch::{Found, PitchLayout, note_label};
 pub use pitch_cuts::PitchCut;
 pub use pitch_ends::NoteEnd;
+pub use pitch_formant::FormantHandle;
 pub use pitch_head::PitchButton;
 pub use wave::{AudioView, WaveLayout};
 pub use wave_handles::{Handles, WaveHandle};
@@ -127,6 +129,8 @@ pub(crate) struct EditorPanel {
     cut_click: DoubleClick<pitch_cuts::CutClick>,
     /// The last press on an ends' handle, for a double click.
     end_click: DoubleClick<(ItemId, usize, NoteEnd)>,
+    /// The last press on a formant handle, for a double click.
+    formant_click: DoubleClick<(ItemId, usize)>,
     /// The last press on a handle of the Waveform view, for a double click.
     handle_click: DoubleClick<(ItemId, WaveHandle)>,
     /// The Pitch view draws the item's sound behind the notes (its Wave chip); kept with the view.
@@ -181,6 +185,7 @@ impl Default for EditorPanel {
             pitch_sel: None,
             pitch_fitted: None,
             end_click: DoubleClick::default(),
+            formant_click: DoubleClick::default(),
             handle_click: DoubleClick::default(),
             cut_click: DoubleClick::default(),
             wave: true,

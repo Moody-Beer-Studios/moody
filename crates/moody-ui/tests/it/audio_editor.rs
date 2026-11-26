@@ -653,6 +653,83 @@ fn an_ends_handle_dragged_sets_that_end_of_the_notes_selected_and_a_double_click
     }
 }
 
+/// The diamond of note `n` in the Pitch view.
+fn formant_of(rig: &Rig, n: usize) -> moody_ui::FormantHandle {
+    *rig.editor().pitch().unwrap().formants.iter().find(|h| h.note == n).expect("the note's diamond")
+}
+
+#[test]
+fn a_formant_handle_dragged_moves_the_formants_of_the_notes_selected_and_a_double_click_puts_them_back() {
+    let mut rig = in_pitch("audio-editor-pitch-formant", file("audio-editor-pitch-formant.wav", &phrase()));
+    let b = bars(&rig);
+    assert!(rig.editor().pitch().unwrap().formants.is_empty(), "no note is selected or moved");
+    rig.click(b[0].center(), NONE);
+    rig.click(b[1].center(), SHIFT);
+    let view = rig.editor().pitch().unwrap().clone();
+    let (g3, a3) = (view.notes[0].0, view.notes[1].0);
+    assert_eq!(view.formants.len(), 2, "{:?}", view.formants);
+    let at = formant_of(&rig, g3).at;
+    assert!(at.y > b[0].bottom() && (at.x - b[0].center().x).abs() < 1.0, "under the middle of the bar: {at:?}, {:?}", b[0]);
+    // Up 30 points: 1.5 semitones on both notes, the pitch untouched.
+    rig.press(at, NONE);
+    rig.move_to(at - vec2(0.0, 15.0), NONE);
+    rig.move_to(at - vec2(0.0, 30.0), NONE);
+    let said = rig.texts_in(rig.editor().zone);
+    assert!(said.iter().any(|t| t == "Formant +1.50 st · smaller"), "{said:?}");
+    rig.release(at - vec2(0.0, 30.0), NONE);
+    for s in [0.35, 1.2] {
+        let v = values_near(&rig, s).unwrap();
+        assert_eq!((v.formant, v.shift), (1.5, 0.0), "{v:?}");
+    }
+    assert!(rig.texts_in(rig.editor().zone).iter().any(|t| t.ends_with(" · formant +1.5 st")), "the note's label says so");
+    // ⇧ at the press is finer: down 30 points is 0.3.
+    let at = formant_of(&rig, g3).at;
+    rig.press(at, SHIFT);
+    rig.move_to(at + vec2(0.0, 15.0), SHIFT);
+    rig.move_to(at + vec2(0.0, 30.0), SHIFT);
+    rig.release(at + vec2(0.0, 30.0), SHIFT);
+    assert_eq!(values_near(&rig, 1.2).unwrap().formant, 1.2);
+    // Escape takes a drag back.
+    let at = formant_of(&rig, g3).at;
+    rig.press(at, NONE);
+    rig.move_to(at - vec2(0.0, 20.0), NONE);
+    rig.key(Key::Escape, NONE);
+    rig.release(at - vec2(0.0, 20.0), NONE);
+    assert_eq!(values_near(&rig, 1.2).unwrap().formant, 1.2);
+    // A note moved and not selected shows its diamond, faint and not taken.
+    rig.click(b[2].center(), NONE);
+    let faint = formant_of(&rig, a3);
+    assert!(!faint.selected && faint.formant == 1.2, "{faint:?}");
+    rig.click(b[0].center(), NONE);
+    rig.click(b[1].center(), SHIFT);
+    // A double click puts both back as sung.
+    rig.double_click(formant_of(&rig, g3).at);
+    for s in [0.35, 1.2] {
+        assert_eq!(values_near(&rig, s).unwrap_or_default().formant, 0.0);
+    }
+    // Erase puts a note's formants back with the rest.
+    let id = rig.items(0)[0].id.to_string();
+    rig.app.session_mut().run("pitch.shift_formants", json!({ "item": id, "by": -2.0 })).unwrap();
+    assert_eq!(values_near(&rig, 0.35).unwrap().formant, -2.0);
+    rig.key(Key::Num5, NONE);
+    rig.click(bars(&rig)[0].center(), NONE);
+    assert!(values_near(&rig, 0.35).is_none());
+}
+
+#[test]
+fn escape_takes_back_the_drag_of_an_ends_handle() {
+    use moody_ui::NoteEnd;
+    let mut rig = in_pitch("audio-editor-pitch-ends-escape", file("audio-editor-pitch-ends-escape.wav", &phrase()));
+    rig.click(bars(&rig)[0].center(), NONE);
+    let at = rig.editor().pitch().unwrap().handles.iter().find(|(_, e, _)| *e == NoteEnd::In).unwrap().2;
+    rig.press(at, NONE);
+    rig.move_to(at - vec2(0.0, 20.0), NONE);
+    rig.move_to(at - vec2(0.0, 40.0), NONE);
+    rig.key(Key::Escape, NONE);
+    rig.release(at - vec2(0.0, 40.0), NONE);
+    assert!(values_near(&rig, 0.35).is_none(), "{:?}", values_near(&rig, 0.35));
+}
+
 /// G3 gliding up to A3 over 30 ms at 0.7 s, legato, with vibrato: two notes that touch.
 fn stepped() -> Vec<f32> {
     let vib = |t: f64| 2f64.powf(0.35 / 12.0 * (std::f64::consts::TAU * 5.5 * t).sin());

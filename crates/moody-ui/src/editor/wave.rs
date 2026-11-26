@@ -548,7 +548,7 @@ impl App {
         match *press {
             EdPress::GainMove { moved: false, .. } => self.does(Kind::Click),
             EdPress::PitchMove { .. } => self.pitch_release(press),
-            EdPress::PitchEnd { moved: false, .. } => self.does(Kind::Click),
+            EdPress::PitchEnd { moved: false, .. } | EdPress::PitchFormant { moved: false, .. } => self.does(Kind::Click),
             EdPress::PitchCut { .. } | EdPress::PitchStretch { .. } => self.pitch_cut_release(press),
             EdPress::PitchBand { moved: false, at, .. } => {
                 self.does(Kind::Click);
