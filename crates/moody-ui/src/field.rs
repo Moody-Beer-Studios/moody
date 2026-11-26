@@ -14,7 +14,7 @@ pub(crate) struct TextField {
     selected: bool,
 }
 
-fn is_word(c: char) -> bool {
+pub(crate) fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
@@ -56,6 +56,13 @@ impl TextField {
         self.selected = false;
         self.text.insert_str(self.caret, &text);
         self.caret += text.len();
+    }
+
+    /// What lies between `from` and the caret becomes `with`, the caret after it.
+    pub fn replace_before(&mut self, from: usize, with: &str) {
+        self.text.replace_range(from..self.caret, with);
+        self.caret = from + with.len();
+        self.selected = false;
     }
 
     fn before(&self) -> usize {

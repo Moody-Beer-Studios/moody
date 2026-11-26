@@ -2385,7 +2385,15 @@ conflict. (A note, in Moody, is a MIDI note.)
   conversation* for whoever started it. *Edit message* puts the words in the field
   (`comment.edit` with no words), Enter keeps the change and Escape not. The top bar has *Show
   or hide comments* left of the palette's button, lit while they are shown, with a red dot
-  while somebody else wrote. Not yet: names in messages and the assistant.
+  while somebody else wrote.
+- **As built: names in messages (step 7).** `@` in the field lists who can be named: whoever
+  has written in the project but the one writing, narrowed by what is typed after it; Enter or
+  Tab takes the line chosen, the arrows choose, Escape puts the list away. A name is kept in
+  the words as its author's id (`@{id}`), so it reads as the name they last wrote under and
+  is drawn in the accent; the session marks `@Name` so whatever sends the words (the field,
+  the actions) agrees (`moody_model::mark_names`). A conversation where somebody else named
+  you since it was last open, in a new message or a changed one, is *new*, and its row says
+  *new · names you*. Not yet: the assistant.
 
 ## 15. Arrangements
 

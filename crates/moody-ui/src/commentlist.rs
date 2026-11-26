@@ -194,7 +194,16 @@ impl App {
     pub(crate) fn is_new(&self, c: &Conversation) -> bool {
         let me = self.session.author().id;
         let read = self.comment_list.read.get(&c.id);
-        c.messages.iter().any(|m| m.by != me && read.is_none_or(|r| m.id > *r))
+        c.messages.iter().any(|m| m.by != me && read.is_none_or(|r| m.id > *r)) || self.names_me(c)
+    }
+
+    /// Whether somebody else named the one writing here since it was last open: in a message
+    /// written since, or in one changed since (an edit's line is newer than what was read).
+    pub(crate) fn names_me(&self, c: &Conversation) -> bool {
+        let me = self.session.author().id;
+        let read = self.comment_list.read.get(&c.id);
+        let since = |m: &moody_model::Message| read.is_none_or(|r| m.id > *r || (m.edited && c.last > *r));
+        c.messages.iter().any(|m| m.by != me && since(m) && moody_model::named(&m.text).contains(&me))
     }
 
     /// How many open conversations somebody else wrote in since they were last open: the
@@ -517,7 +526,7 @@ impl App {
             Some(m) => {
                 let who = self.session.comments().name(m.by).unwrap_or("Someone");
                 job.append(&format!("{who}  "), 0.0, format(11.5, t.dim));
-                job.append(&m.text.replace('\n', " "), 0.0, format(11.5, text_ink));
+                self.said(&mut job, &m.text, 11.5, text_ink, true);
             }
             None => job.append("Every message was deleted", 0.0, format(11.5, t.dim)),
         }
@@ -541,6 +550,7 @@ impl App {
         };
         let state_word = match (resolved, self.is_new(c)) {
             (true, _) => Some(("resolved", t.dim)),
+            (false, true) if self.names_me(c) => Some(("new · names you", t.armed)),
             (false, true) => Some(("new", t.armed)),
             _ => None,
         };

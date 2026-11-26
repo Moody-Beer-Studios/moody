@@ -469,3 +469,113 @@ fn the_top_bars_comments_button_shows_and_hides_them_and_has_a_dot_for_what_is_n
     assert!(rig.app.comments_shown() && rig.app.comment_pins().len() == 1);
     assert!(rig.app.comment_list_layout().is_none(), "it does not open the list");
 }
+
+/// Writes a reply as somebody else, under `name` and the id they have.
+fn reply_as(rig: &mut Rig, who: &moody_core::Author, conversation: ConversationId, text: &str) {
+    let me = rig.app.session().author().clone();
+    rig.app.session_mut().set_author(who.clone());
+    rig.app.session_mut().reply(conversation, text).unwrap();
+    rig.app.session_mut().set_author(me);
+    rig.frame(vec![], NONE);
+}
+
+fn field_text(rig: &Rig) -> Vec<String> {
+    rig.texts_in(open(rig).unwrap().field)
+}
+
+#[test]
+fn at_lists_who_has_written_and_enter_takes_the_chosen_name_kept_as_their_id() {
+    let mut rig = Rig::new("comment-at");
+    let id = by_someone_else(&mut rig, json!({ "text": "The fill: one bar or two?", "on": "song" }));
+    let mila = moody_core::Author { id: moody_model::AuthorId::new(), name: "Mila".into() };
+    reply_as(&mut rig, &mila, id, "Two");
+    let joris = rig.app.session().comments().conversation(id).unwrap().by;
+    rig.app.session_mut().view_mut().conversation = Some(id);
+    rig.frame(vec![], NONE);
+    assert!(open(&rig).unwrap().names.is_none(), "no list before an @");
+
+    rig.text("Agreed @");
+    let layout = open(&rig).unwrap();
+    let names = layout.names.expect("@ lists who can be named");
+    assert_eq!(layout.name_rows.iter().map(|r| r.0).collect::<Vec<_>>(), [joris, mila.id], "by name, the one writing left out");
+    let said = rig.texts_in(names);
+    assert!(said.iter().any(|t| t == "@Joris") && said.iter().any(|t| t == "sees it as new"), "{said:?}");
+    // Typing narrows it; Escape puts it away and leaves the conversation open, typing brings it back.
+    rig.text("j");
+    assert_eq!(open(&rig).unwrap().name_rows.len(), 1);
+    rig.key(Key::Escape, NONE);
+    assert!(open(&rig).is_some_and(|l| l.names.is_none() && l.conversation == Some(id)));
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(open(&rig).unwrap().name_rows.len(), 2);
+    // The arrows choose and Enter takes: the name goes in, and Enter then sends.
+    rig.key(Key::ArrowDown, NONE);
+    rig.key(Key::Enter, NONE);
+    assert_eq!(field_text(&rig), ["Agreed @Mila "]);
+    assert!(open(&rig).unwrap().names.is_none(), "a space after the name puts the list away");
+    rig.text("and @Jo");
+    rig.key(Key::Tab, NONE);
+    rig.text("too");
+    rig.key(Key::Enter, NONE);
+
+    let c = rig.app.session().comments().conversation(id).unwrap().clone();
+    let sent = &c.messages.last().unwrap().text;
+    assert_eq!(moody_model::named(sent), [mila.id, joris], "{sent}");
+    assert_eq!(rig.app.message(), "Replied on The song, naming Mila and Joris");
+    let drawn = rig.texts_in(open(&rig).unwrap().messages);
+    assert!(drawn.iter().any(|t| t == "Agreed @Mila and @Joris too"), "{drawn:?}");
+
+    // Changing it puts the names back as they read, and keeps them as ids.
+    let n = rig.app.conversation_messages().len() - 1;
+    rig.right_click(message(&rig, n).center(), NONE);
+    rig.choose("Edit message");
+    assert_eq!(field_text(&rig), ["Agreed @Mila and @Joris too"]);
+    rig.key(Key::Enter, NONE);
+    assert!(!rig.app.session().comments().conversation(id).unwrap().messages.last().unwrap().edited, "nothing changed");
+}
+
+#[test]
+fn a_click_on_a_name_in_the_at_list_puts_it_in_the_field() {
+    let mut rig = Rig::new("comment-at-click");
+    let id = by_someone_else(&mut rig, json!({ "text": "Too much delay", "on": "song" }));
+    rig.app.session_mut().view_mut().conversation = Some(id);
+    rig.frame(vec![], NONE);
+    rig.text("@");
+    let row = open(&rig).unwrap().name_rows[0].1;
+    rig.click(row.center(), NONE);
+    assert_eq!(field_text(&rig), ["@Joris "]);
+    assert!(open(&rig).is_some_and(|l| l.names.is_none()), "it stays open, the list put away");
+}
+
+#[test]
+fn a_message_that_names_you_is_new_and_says_so_in_its_row_until_it_is_opened() {
+    let mut rig = Rig::new("comment-named");
+    let id = by_someone_else(&mut rig, json!({ "text": "Who plays the fill?", "on": "song" }));
+    let joris = rig.app.session().comments().conversation(id).unwrap().by;
+    let joris = moody_core::Author { id: joris, name: "Joris".into() };
+    // Read once, so that only what comes after is new.
+    rig.app.session_mut().view_mut().conversation = Some(id);
+    rig.frame(vec![], NONE);
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.app.new_comments(), 0);
+
+    // He changes his first message to name me: a change, not a new message, and still new.
+    let me = rig.app.session().author().clone();
+    let first = rig.app.session().comments().conversation(id).unwrap().messages[0].id;
+    rig.app.session_mut().set_author(joris.clone());
+    let text = format!("Who plays the fill? {}?", moody_model::name_mark(me.id));
+    rig.app.session_mut().edit_message(id, first, &text).unwrap();
+    rig.app.session_mut().set_author(me.clone());
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.new_comments(), 1);
+    let list = show_list(&mut rig);
+    let row = list.rows.iter().find(|r| r.0 == id).unwrap().1;
+    let said = rig.texts_in(row);
+    assert!(said.iter().any(|t| t == "new · names you"), "{said:?}");
+    assert!(said.iter().any(|t| t.ends_with(&format!("  Who plays the fill? @{}?", me.name))), "{said:?}");
+    rig.look_at("row", row.expand(4.0));
+
+    rig.click(row.center(), NONE);
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.new_comments(), 0, "opened, it is read");
+    rig.look_at("conversation", open(&rig).unwrap().rect.expand(4.0));
+}

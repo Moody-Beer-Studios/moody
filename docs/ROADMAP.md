@@ -1332,8 +1332,10 @@ Designed on the design page (section *Comments*), built in its steps.
   kept in `.moody/`, the red dot on a pin and *N new* in the status line.
 - Done (2026-11-26): a message's menu (edit, delete, and the conversation's delete) and the
   top bar's *Show or hide comments* (step 6; DESIGN §14).
-- Next: names in messages (the `@` list, *new* for the one named); then the assistant (O-5,
-  O-6).
+- Done (2026-11-26): names in messages (step 7; DESIGN §14): `@` in the field lists who has
+  written, a name is kept as its author's id, and a conversation that names you is new and
+  says so in its row.
+- Next: the assistant (O-5, O-6), named in a message as a person is.
 
 ### From hands-on use
 

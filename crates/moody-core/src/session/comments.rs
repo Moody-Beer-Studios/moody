@@ -111,7 +111,7 @@ impl Session {
 
     /// Starts a conversation on `on` with its first message.
     pub fn start_conversation(&mut self, on: Target, text: &str) -> Result<ConversationId, Error> {
-        let text = message_text(text)?;
+        let text = self.marked(text)?;
         match &on {
             Target::Items { items } if items.is_empty() => return Err(Error::Refused("a comment needs an item to be on".into())),
             Target::Stretch { start, end } if end <= start => {
@@ -126,14 +126,14 @@ impl Session {
     }
 
     pub fn reply(&mut self, conversation: ConversationId, text: &str) -> Result<EventId, Error> {
-        let text = message_text(text)?;
+        let text = self.marked(text)?;
         self.open_conversation(conversation)?;
         Ok(self.write(conversation, What::Reply { text }))
     }
 
     /// Changes a message of one's own.
     pub fn edit_message(&mut self, conversation: ConversationId, message: EventId, text: &str) -> Result<(), Error> {
-        let text = message_text(text)?;
+        let text = self.marked(text)?;
         let m = self.own_message(conversation, message)?;
         if m.text != text {
             self.write(conversation, What::Edit { message, text });
@@ -205,6 +205,26 @@ fn message_text(text: &str) -> Result<String, Error> {
     match text.is_empty() {
         true => Err(Error::Refused("a message needs some words".into())),
         false => Ok(text.to_string()),
+    }
+}
+
+impl Session {
+    /// The words of a message to be written: `@` and the name of someone who has written
+    /// here, or of the one writing, kept as their id.
+    fn marked(&self, text: &str) -> Result<String, Error> {
+        let text = message_text(text)?;
+        Ok(moody_model::mark_names(&text, &self.people()))
+    }
+
+    /// Who can be named in a message: everyone who has written in the project, under the
+    /// name they last wrote under, and the one writing now.
+    pub fn people(&self) -> Vec<(AuthorId, String)> {
+        let mut people = self.comments.people();
+        people.retain(|(id, _)| *id != self.author.id);
+        if !self.author.name.trim().is_empty() {
+            people.push((self.author.id, self.author.name.clone()));
+        }
+        people
     }
 }
 

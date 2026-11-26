@@ -10,6 +10,9 @@
 //! - Escape, the cross or a press beside it close it. What was typed in an existing
 //!   conversation and not sent is kept for it until the project closes.
 //! - *Resolve* closes it and takes its pin away; *Reopen* or a reply opens it again.
+//! - `@` in the field lists who can be named: whoever has written here. Typing narrows it,
+//!   Enter or Tab takes the line chosen, the arrows choose, Escape puts the list away. A
+//!   name is kept as its author's id (`moody_model::mark_names`) and drawn in the accent.
 //!
 //! The conversation open is the session's `View::conversation`, so that *Next comment* and
 //! *Previous comment* open theirs too. A new one before its first message is the window's
@@ -38,6 +41,8 @@ const NAME_FONT: f32 = 10.5;
 const TEXT_FONT: f32 = 12.0;
 const RESOLVE_W: f32 = 58.0;
 const BUTTON_H: f32 = 22.0;
+/// How many names the `@` list shows at most.
+const NAMES_MOST: usize = 5;
 
 /// What the window keeps of the comments.
 #[derive(Default)]
@@ -65,6 +70,10 @@ pub(crate) struct Comments {
     editing: Option<EventId>,
     /// Where each message was drawn last, in the open conversation.
     message_rects: Vec<(EventId, Rect)>,
+    /// The line of the `@` list chosen with the arrows.
+    name_chosen: usize,
+    /// The field's words when Escape put the `@` list away: it stays away until they change.
+    names_away: Option<String>,
 }
 
 impl Comments {
@@ -118,6 +127,19 @@ pub struct ConversationLayout {
     pub close: Rect,
     pub messages: Rect,
     pub field: Rect,
+    /// The `@` list over the field while a name is typed, and where each of its names is.
+    pub names: Option<Rect>,
+    pub name_rows: Vec<(AuthorId, Rect)>,
+}
+
+/// The `@` before the caret that a name is being typed after, and what follows it: none
+/// once a space or a mark follows it, or when the `@` is inside a word (an address).
+fn name_typed(field: &TextField) -> Option<(usize, &str)> {
+    let head = &field.text()[..field.caret()];
+    let at = head.rfind('@')?;
+    let typed = &head[at + 1..];
+    let inside = head[..at].chars().next_back().is_some_and(crate::field::is_word);
+    (!inside && typed.chars().all(crate::field::is_word)).then_some((at, typed))
 }
 
 /// The name of who writes on this computer when the settings name none: the account's.
@@ -372,7 +394,62 @@ impl App {
         });
         let messages = Rect::from_min_size(pos2(rect.left() + PAD, head.bottom() + PAD), vec2(WIDTH - 2.0 * PAD, messages_h));
         let field = Rect::from_min_size(pos2(rect.left() + 8.0, messages.bottom() + PAD), vec2(WIDTH - 16.0, FIELD_H));
-        Some(ConversationLayout { conversation, rect, head, resolve, close, messages, field })
+        // The `@` list stands on the field, over the newest messages.
+        let choices = self.name_choices();
+        let names = (!choices.is_empty()).then(|| {
+            let h = choices.len() as f32 * kit::menu::LINE_H + 2.0 * kit::menu::PAD;
+            Rect::from_min_max(pos2(field.left(), field.top() - 3.0 - h), pos2(field.right(), field.top() - 3.0))
+        });
+        let name_rows = names.map_or(Vec::new(), |names| {
+            let row = |n: usize| {
+                let top = names.top() + kit::menu::PAD + n as f32 * kit::menu::LINE_H;
+                Rect::from_min_size(pos2(names.left(), top), vec2(names.width(), kit::menu::LINE_H))
+            };
+            choices.iter().enumerate().map(|(n, (id, _))| (*id, row(n))).collect()
+        });
+        Some(ConversationLayout { conversation, rect, head, resolve, close, messages, field, names, name_rows })
+    }
+
+    /// Who the `@` list offers for what is typed after the `@`: whoever has written here
+    /// but the one writing, by name, whose name starts with it.
+    pub(crate) fn name_choices(&self) -> Vec<(AuthorId, String)> {
+        let Some((_, typed)) = self.opened().and_then(|_| name_typed(&self.comments.field)) else { return Vec::new() };
+        if self.comments.names_away.as_deref() == Some(self.comments.field.text()) {
+            return Vec::new();
+        }
+        let me = self.session.author().id;
+        let typed = typed.to_lowercase();
+        let mut people = self.session.people();
+        people.sort_by_key(|(_, n)| n.to_lowercase());
+        people.into_iter().filter(|(id, n)| *id != me && n.to_lowercase().starts_with(&typed)).take(NAMES_MOST).collect()
+    }
+
+    /// The name chosen goes into the field in place of what was typed after the `@`.
+    fn take_name(&mut self, name: &str) {
+        if let Some((at, _)) = name_typed(&self.comments.field) {
+            self.comments.field.replace_before(at, &format!("@{name} "));
+        }
+        self.comments.name_chosen = 0;
+    }
+
+    /// The words of a message as they are drawn: a name in the accent colour, under the name
+    /// its author last wrote under. `one_line` puts the line breaks out.
+    pub(crate) fn said(&self, job: &mut egui::text::LayoutJob, text: &str, size: f32, ink: egui::Color32, one_line: bool) {
+        let format = |colour| egui::TextFormat { font_id: FontId::proportional(size), color: colour, ..Default::default() };
+        for piece in moody_model::pieces(text) {
+            match piece {
+                moody_model::Said::Words(w) if one_line => job.append(&w.replace('\n', " "), 0.0, format(ink)),
+                moody_model::Said::Words(w) => job.append(w, 0.0, format(ink)),
+                moody_model::Said::Name(id) => {
+                    let name = match self.session.comments().name(id) {
+                        Some(n) => n.to_string(),
+                        None if id == self.session.author().id => self.session.author().name.clone(),
+                        None => "someone".to_string(),
+                    };
+                    job.append(&format!("@{name}"), 0.0, format(self.theme.accent));
+                }
+            }
+        }
     }
 
     /// Opens a new conversation on what is selected (`comment.add` with no words): the
@@ -447,6 +524,7 @@ impl App {
             self.comments.editing = None;
             let typed = now.flatten().and_then(|id| self.comments.typed.get(&id).cloned()).unwrap_or_default();
             (self.comments.field, self.comments.field_of, self.comments.measured) = (TextField::new(typed), now, None);
+            (self.comments.name_chosen, self.comments.names_away) = (0, None);
         }
     }
 
@@ -480,7 +558,15 @@ impl App {
             return;
         };
         let id = layout.conversation;
-        if let Some((resolve, id)) = layout.resolve.zip(id).filter(|(r, _)| r.contains(p)) {
+        if layout.names.is_some_and(|r| r.contains(p)) {
+            self.press_on(places::CONVERSATION_NAME);
+            let names = self.name_choices();
+            let name = layout.name_rows.iter().find(|(_, r)| r.contains(p)).and_then(|(id, _)| names.iter().find(|n| n.0 == *id));
+            if let Some((_, name)) = name {
+                self.does(Kind::Click);
+                self.take_name(&name.clone());
+            }
+        } else if let Some((resolve, id)) = layout.resolve.zip(id).filter(|(r, _)| r.contains(p)) {
             let _ = resolve;
             self.press_on(places::CONVERSATION_RESOLVE);
             self.does(Kind::Click);
@@ -530,9 +616,23 @@ impl App {
     pub(crate) fn conversation_input(&mut self, events: &[egui::Event]) {
         self.conversation_field();
         for event in events {
+            let choices = self.name_choices();
+            let chosen = self.comments.name_chosen.min(choices.len().saturating_sub(1));
             match event {
-                egui::Event::Text(text) | egui::Event::Paste(text) => self.comments.field.insert(text),
+                egui::Event::Text(text) | egui::Event::Paste(text) => {
+                    self.comments.field.insert(text);
+                    self.comments.name_chosen = 0;
+                }
                 egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
+                    // While the `@` list is up, Enter and Tab take a name and the arrows choose one.
+                    egui::Key::Enter | egui::Key::Tab if !choices.is_empty() => self.take_name(&choices[chosen].1),
+                    egui::Key::ArrowDown if !choices.is_empty() => {
+                        self.comments.name_chosen = (chosen + 1).min(choices.len() - 1)
+                    }
+                    egui::Key::ArrowUp if !choices.is_empty() => self.comments.name_chosen = chosen.saturating_sub(1),
+                    egui::Key::Escape if !choices.is_empty() => {
+                        self.comments.names_away = Some(self.comments.field.text().to_string());
+                    }
                     egui::Key::Enter => self.send_comment(),
                     egui::Key::Escape if self.comments.editing.is_some() => {
                         // The message stays as it was; the field is for a reply again.
@@ -546,6 +646,7 @@ impl App {
                     }
                     key => {
                         self.comments.field.key(key, *modifiers);
+                        self.comments.name_chosen = 0;
                     }
                 },
                 _ => {}
@@ -566,10 +667,19 @@ impl App {
             }),
             (draft, opened, _) => self.send_new(draft, opened, &text),
         };
+        let me = self.session.author().id;
+        let named: Vec<String> = moody_model::named(&moody_model::mark_names(&text, &self.session.people()))
+            .into_iter()
+            .filter(|id| *id != me)
+            .filter_map(|id| self.session.comments().name(id).map(str::to_string))
+            .collect();
         match sent {
             Ok(said) => {
                 self.comments.field = TextField::default();
-                self.message = said;
+                self.message = match named.as_slice() {
+                    [] => said,
+                    names => format!("{said}, naming {}", and_list(names)),
+                };
             }
             Err(e) => self.message = e.to_string(),
         }
@@ -623,7 +733,8 @@ impl App {
                 // The field follows what is open before it takes the words.
                 self.conversation_field();
                 self.comments.editing = Some(m);
-                self.comments.field = TextField::new(words);
+                // A name goes back into the field as it is read, and is kept as an id again.
+                self.comments.field = TextField::new(self.session.comments().plain(&words));
             }
         }
     }
@@ -820,7 +931,7 @@ impl App {
                 let room = x1.map_or(190.0, |x1| x1 - x0).min(next - x0) - 28.0;
                 if let Some(first) = c.messages.first().filter(|_| room > 30.0) {
                     let who = self.session.comments().name(first.by).unwrap_or("Someone");
-                    let words = format!("{who}: {}", first.text);
+                    let words = format!("{who}: {}", self.session.comments().plain(&first.text));
                     let ink = if resolved { t.dim } else { t.text };
                     let galley = crate::scroll::fitted(&clip, &words, FontId::proportional(10.0), ink, room);
                     clip.galley(pos2(x0 + 23.0, lane.center().y - galley.size().y * 0.5), galley, ink);
@@ -888,7 +999,10 @@ impl App {
                         when += " · being changed";
                     }
                     let colour = if m.by == me { t.accent } else { t.text };
-                    let galley = painter.layout(m.text.clone(), FontId::proportional(TEXT_FONT), t.text, width);
+                    let mut job = egui::text::LayoutJob::default();
+                    self.said(&mut job, &m.text, TEXT_FONT, t.text, false);
+                    job.wrap.max_width = width;
+                    let galley = painter.layout_job(job);
                     blocks.push((who, when, colour, galley, Some(m.id)));
                 }
                 if let Some((by, at)) = c.resolved {
@@ -938,15 +1052,48 @@ impl App {
         let at = pos2(field.left() + 8.0, field.center().y);
         let placeholder = match conversation {
             _ if self.comments.editing.is_some() => "The message's words, then Enter",
-            None => "Comment, then Enter",
+            None => "Comment, then Enter · @ names someone",
             Some(c) if !c.is_open() => "Reply, and it is open again",
-            Some(_) => "Reply, then Enter",
+            Some(_) => "Reply, then Enter · @ names someone",
         };
         let font = FontId::proportional(TEXT_FONT);
         kit::value::filter(&painter, t, field, 5.0, (&self.comments.field, true), placeholder, (at, font.clone()));
         if self.comments.field.is_empty() {
             painter.text(at + vec2(2.0, 0.0), Align2::LEFT_CENTER, placeholder, font, t.faint);
         }
+
+        // The `@` list: each name in the accent, and what naming them does.
+        if let Some(names) = layout.names {
+            kit::menu::frame(&painter, t, names);
+            let choices = self.name_choices();
+            let hovered = layout.name_rows.iter().position(|(_, r)| hover.is_some_and(|p| r.contains(p)));
+            let chosen = hovered.unwrap_or(self.comments.name_chosen.min(choices.len().saturating_sub(1)));
+            for (n, ((_, row), (_, name))) in layout.name_rows.iter().zip(&choices).enumerate() {
+                if n == chosen {
+                    kit::menu::lit(&painter, t, *row);
+                }
+                let y = row.center().y;
+                let hint = painter.text(
+                    pos2(row.right() - kit::menu::TEXT_PAD, y),
+                    Align2::RIGHT_CENTER,
+                    "sees it as new",
+                    FontId::proportional(kit::menu::KEY_FONT),
+                    t.dim,
+                );
+                let room = hint.left() - 8.0 - (row.left() + kit::menu::TEXT_PAD);
+                let galley = crate::scroll::fitted(&painter, format!("@{name}"), FontId::proportional(TEXT_FONT), t.accent, room);
+                painter.galley(pos2(row.left() + kit::menu::TEXT_PAD, y - galley.size().y * 0.5), galley, t.accent);
+            }
+        }
+    }
+}
+
+/// "Mila", "Mila and Joris", "Mila, Joris and Ann".
+fn and_list(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
 }
 

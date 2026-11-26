@@ -355,3 +355,26 @@ fn add_comment_here_is_on_the_range_when_the_place_is_in_it_and_on_that_bar_when
     // Without words there is nothing to add: the window opens a field for them instead.
     assert!(a.s.run("comment.add", json!({ "on": "song" })).is_err());
 }
+
+#[test]
+fn a_name_after_an_at_is_kept_as_the_authors_id_and_reads_as_their_latest_name() {
+    let mut a = song();
+    let ann = a.s.author().clone();
+    let c = a.s.start_conversation(Target::Song, "Who plays the fill?").unwrap();
+    let bo = Author { id: AuthorId::new(), name: "Bo Mila".into() };
+    a.s.set_author(bo.clone());
+    a.s.reply(c, "Not me. @ann, you?").unwrap();
+    let text = a.s.comments().conversation(c).unwrap().messages[1].text.clone();
+    assert_eq!(text, format!("Not me. {}, you?", moody_model::name_mark(ann.id)));
+    assert_eq!(moody_model::named(&text), vec![ann.id]);
+    // The longest name first; a name running on into a word, and an address, are words.
+    a.s.set_author(ann.clone());
+    let reply = a.s.reply(c, "@Bo Mila yes, ann@home.nl. @Bob?").unwrap();
+    let m = a.s.comments().conversation(c).unwrap().messages.iter().find(|m| m.id == reply).unwrap().text.clone();
+    assert_eq!(moody_model::named(&m), vec![bo.id]);
+    assert_eq!(a.s.comments().plain(&m), "@Bo Mila yes, ann@home.nl. @Bob?");
+    // Ann writes under another name since: the message names her by it.
+    a.s.set_author(Author { name: "Anna".into(), ..ann });
+    a.s.reply(c, "Done").unwrap();
+    assert_eq!(a.s.comments().plain(&text), "Not me. @Anna, you?");
+}

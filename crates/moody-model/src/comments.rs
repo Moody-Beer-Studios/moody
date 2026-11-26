@@ -117,6 +117,91 @@ impl Conversation {
     }
 }
 
+/// A part of a message's words: words as written, or somebody named in them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Said<'a> {
+    Words(&'a str),
+    Name(AuthorId),
+}
+
+/// How a name is kept in a message's words: the author's id, so that it still names them
+/// once they write under another name.
+pub fn name_mark(author: AuthorId) -> String {
+    format!("@{{{author}}}")
+}
+
+/// The words of a message in pieces: what was written, and who it names.
+pub fn pieces(text: &str) -> Vec<Said<'_>> {
+    let mut out = Vec::new();
+    let (mut words, mut i) = (0, 0);
+    while let Some(at) = text[i..].find("@{").map(|a| a + i) {
+        let tail = &text[at + 2..];
+        match tail.find('}').and_then(|end| Some((tail[..end].parse::<AuthorId>().ok()?, end))) {
+            Some((id, end)) => {
+                if at > words {
+                    out.push(Said::Words(&text[words..at]));
+                }
+                out.push(Said::Name(id));
+                i = at + 2 + end + 1;
+                words = i;
+            }
+            // Not a name: the `@{` is words like the rest.
+            None => i = at + 2,
+        }
+    }
+    if words < text.len() {
+        out.push(Said::Words(&text[words..]));
+    }
+    out
+}
+
+/// Who the words name, each once, in the order they are named.
+pub fn named(text: &str) -> Vec<AuthorId> {
+    let mut out = Vec::new();
+    for piece in pieces(text) {
+        if let Said::Name(id) = piece
+            && !out.contains(&id)
+        {
+            out.push(id);
+        }
+    }
+    out
+}
+
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// The words with each `@` and a name of `people` that follows it kept as that person's
+/// id: the longest name first, so that "@Ann Marie" is not "@Ann" and " Marie". An `@`
+/// inside a word (an address) and a name that runs on into a longer word are left as they
+/// are, and so is the case: "@mila" names Mila too.
+pub fn mark_names(text: &str, people: &[(AuthorId, String)]) -> String {
+    let mut people: Vec<&(AuthorId, String)> = people.iter().filter(|(_, n)| !n.trim().is_empty()).collect();
+    people.sort_by_key(|(_, n)| std::cmp::Reverse(n.chars().count()));
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        let c = text[i..].chars().next().expect("i is on a character boundary");
+        let after_word = text[..i].chars().next_back().is_some_and(is_word);
+        if c == '@' && !after_word {
+            let tail = &text[i + 1..];
+            let found = people.iter().find(|(_, name)| {
+                tail.get(..name.len()).is_some_and(|head| head.to_lowercase() == name.to_lowercase())
+                    && !tail[name.len()..].chars().next().is_some_and(is_word)
+            });
+            if let Some((id, name)) = found {
+                out.push_str(&name_mark(*id));
+                i += 1 + name.len();
+                continue;
+            }
+        }
+        out.push(c);
+        i += c.len_utf8();
+    }
+    out
+}
+
 /// Every conversation of a project, worked out from the lines of its file.
 #[derive(Clone, Debug, Default)]
 pub struct Comments {
@@ -194,6 +279,25 @@ impl Comments {
     /// The name an author last wrote under.
     pub fn name(&self, author: AuthorId) -> Option<&str> {
         self.names.get(&author).map(String::as_str)
+    }
+
+    /// Everyone who has written, with the name they last wrote under, by name.
+    pub fn people(&self) -> Vec<(AuthorId, String)> {
+        let mut people: Vec<(AuthorId, String)> = self.names.iter().map(|(id, n)| (*id, n.clone())).collect();
+        people.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()).then(a.0.cmp(&b.0)));
+        people
+    }
+
+    /// The words as they are read: each name kept as an id is `@` and the name its author
+    /// last wrote under.
+    pub fn plain(&self, text: &str) -> String {
+        pieces(text)
+            .into_iter()
+            .map(|p| match p {
+                Said::Words(w) => w.to_string(),
+                Said::Name(id) => format!("@{}", self.name(id).unwrap_or("someone")),
+            })
+            .collect()
     }
 
     /// Works the conversations out again from every line: the starts first, so that a line

@@ -32,7 +32,7 @@ pub use automation::{
     AutoLane, AutoMode, AutoOwner, AutoPoint, AutoTarget, Automation, FADER_FLOOR_DB, FADER_TOP_DB, Law, fader_db, fader_pos,
 };
 pub use click::{BarClick, CLICK_LEVELS, Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
-pub use comments::{Comments, Conversation, Event, Message, Target, What};
+pub use comments::{Comments, Conversation, Event, Message, Said, Target, What, mark_names, name_mark, named, pieces};
 pub use devicemap::{Controller, ControllerKind, DeviceMap, ProgramName};
 pub use gain::{GAIN_LINE_RANGE, GAIN_POINT_GAP, GainLine};
 pub use groups::{EditGroup, Grouped};

@@ -117,6 +117,7 @@ const C: Zone = Zone::Conversation;
 pub(crate) const CONVERSATION_RESOLVE: Place = Place(C, "Resolve, or Reopen on a resolved one");
 pub(crate) const CONVERSATION_CLOSE: Place = Place(C, "Close button");
 pub(crate) const CONVERSATION_MESSAGE: Place = Place(C, "A message");
+pub(crate) const CONVERSATION_NAME: Place = Place(C, "A name in the @ list over the field");
 pub(crate) const CONVERSATION_REST: Place = Place(C, "Conversation elsewhere: its title, messages and field");
 
 // The Comments window (`commentlist.rs`).
@@ -184,6 +185,7 @@ const ACTED: &[Place] = &[
     FXLIST_REST,
     CONVERSATION_RESOLVE,
     CONVERSATION_CLOSE,
+    CONVERSATION_NAME,
     CONVERSATION_REST,
     COMMENTS_FILTER,
     COMMENTS_ROW,
@@ -247,6 +249,7 @@ const LEFT_ONLY: &[Place] = &[
     FXLIST_REST,
     CONVERSATION_RESOLVE,
     CONVERSATION_CLOSE,
+    CONVERSATION_NAME,
     CONVERSATION_REST,
     COMMENTS_FILTER,
     COMMENTS_ROW,
@@ -392,6 +395,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[CONVERSATION_CLOSE], Click, ANY, Keys::ANY, "Closes the conversation, as Escape does; what was typed and not sent is kept for it until the project closes. On the press."),
     on(&[CONVERSATION_MESSAGE], Right, ANY, Keys::ANY, "Opens the message's menu: Edit message and Delete message on one's own, Delete conversation for whoever started it. Edit message puts its words in the field: Enter keeps the change, which the message then says, and Escape leaves it as it was.")
         .when("A message of somebody else's, in a conversation somebody else started, has no menu"),
+    on(&[CONVERSATION_NAME], Click, ANY, Keys::ANY, "Puts @ and the name in the field in place of what was typed after the @, as Enter or Tab does with the line chosen; the one named sees the conversation as new. On the press."),
     nothing(&[CONVERSATION_REST], Click, ANY, Keys::ANY, "the field has the keys while the conversation is open, Enter sends and Escape closes; a press beside it closes it and goes on to what it lands on"),
     // The Comments window.
     on(&[COMMENTS_FILTER], Click, ANY, Keys::ANY, "Shows those conversations in the list: the open ones, the resolved ones or all. The timeline then pins the resolved ones too, pale, unless it is Open. On the press.")
