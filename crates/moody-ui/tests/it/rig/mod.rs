@@ -26,7 +26,8 @@ pub fn keys(mac: &str) -> String {
     }
     let key = mac.trim_start_matches(['⌃', '⌥', '⇧', '⌘']);
     let held = &mac[..mac.len() - key.len()];
-    let names = [('⌘', "Ctrl+"), ('⌃', "Ctrl+"), ('⌥', "Alt+"), ('⇧', "Shift+")];
+    // What a Mac has on ⌃ is on Alt+Shift elsewhere (`keymap::CONTROL`).
+    let names = [('⌘', "Ctrl+"), ('⌃', "Alt+Shift+"), ('⌥', "Alt+"), ('⇧', "Shift+")];
     names.iter().filter(|(glyph, _)| held.contains(*glyph)).map(|(_, name)| *name).collect::<String>() + key
 }
 
@@ -364,6 +365,7 @@ impl Rig {
     }
 
     pub fn key(&mut self, key: Key, modifiers: Modifiers) {
+        let modifiers = mac_control(modifiers);
         for pressed in [true, false] {
             self.frame(vec![Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers }], modifiers);
         }
@@ -770,6 +772,15 @@ impl Rig {
 }
 
 pub const CTRL: Modifiers = Modifiers { alt: false, ctrl: true, shift: false, mac_cmd: false, command: false };
+
+/// The keys a test presses as ⌃ with a key, as they are pressed here: ⌃ on a Mac, Alt+Shift
+/// elsewhere, where what a Mac has on ⌃ is (`keymap::CONTROL`). ⌃ with the pointer stays.
+fn mac_control(modifiers: Modifiers) -> Modifiers {
+    match cfg!(target_os = "macos") || !modifiers.ctrl || modifiers.command {
+        true => modifiers,
+        false => Modifiers { ctrl: false, alt: true, shift: true, ..modifiers },
+    }
+}
 
 impl Rig {
     /// The middle of the line of the open context menu that is titled `title`.
