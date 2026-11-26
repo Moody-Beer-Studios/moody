@@ -254,6 +254,9 @@ pub struct Options {
     /// Whether the window draws its own title bar, the system's made see-through over it
     /// (macOS): set by `run`, so the rig lays the window out without one unless asked.
     pub title_bar: bool,
+    /// What the assistant sends with and keeps keys in. None is HTTP and the system's
+    /// keychain; the rig gives a stand-in, so that no test touches either.
+    pub assistant: Option<moody_assistant::Client>,
 }
 
 impl Options {
@@ -277,6 +280,7 @@ impl Options {
             plugin_dirs: moody_plugins::default_dirs(),
             finder: true,
             title_bar: cfg!(target_os = "macos"),
+            assistant: None,
         }
     }
 }
@@ -300,6 +304,8 @@ pub struct App {
     /// Our claim on the project's folder, and who else has the project open, if anyone:
     /// then it is read-only and nothing is written to its folder.
     lock: Option<Lock>,
+    /// Assistants outside, through `moody mcp`.
+    pub(crate) outside: crate::outside::Outside,
     other: Option<Held>,
     pub(crate) ideas_dir: PathBuf,
     pub(crate) loader: Loader,
@@ -400,6 +406,8 @@ pub struct App {
     pub(crate) machine: Machine,
     pub(crate) settings: Settings,
     settings_path: PathBuf,
+    /// The connections to models, and what is being asked of them.
+    pub(crate) assistant: crate::assistant::Assistant,
     /// The settings file's and the theme file's modification times as of the last look.
     settings_seen: Option<SystemTime>,
     theme_seen: Option<SystemTime>,
@@ -456,6 +464,8 @@ pub struct App {
     pub(crate) in_front: bool,
     /// The waveforms of the recording in progress, a take each in the order of its tracks.
     pub(crate) live: Vec<LiveWave>,
+    /// What the MIDI recording has heard so far, a take per track, drawn as it comes in.
+    pub(crate) live_midi: Vec<moody_engine::MidiTake>,
     /// The last position the engine reported and when it changed, to move the playhead
     /// smoothly between audio callbacks.
     heard: (f64, Instant),
@@ -546,6 +556,9 @@ pub struct App {
     pub(crate) properties: crate::properties::Properties,
     /// The list of a track's fx that its header's chip opens (`fxlist.rs`).
     pub(crate) fx_list: crate::fxlist::FxList,
+    /// The comments' pins and the conversation open at one (`comments.rs`).
+    pub(crate) comments: crate::comments::Comments,
+    pub(crate) comment_list: crate::commentlist::CommentList,
     /// The left zone's inspector (`inspector.rs`).
     pub(crate) inspector: crate::inspector::Inspector,
     pub(crate) track_list: crate::tracklist::TrackList,
@@ -585,11 +598,13 @@ impl App {
             plugin_dirs,
             finder,
             title_bar,
+            assistant,
         } = options;
         let mut app = Self {
             store: None,
             journal: None,
             lock: None,
+            outside: Default::default(),
             other: None,
             ideas_dir,
             loader: Loader::new(&cache_dir),
@@ -638,6 +653,8 @@ impl App {
             lower_h: LOWER_H,
             out: Default::default(),
             fx_list: Default::default(),
+            comments: Default::default(),
+            comment_list: Default::default(),
             inspector: Default::default(),
             track_list: Default::default(),
             zone: Default::default(),
@@ -667,6 +684,10 @@ impl App {
             arm_selected: Default::default(),
             machine: Machine::load(&machine_path),
             settings: Settings::defaults(),
+            assistant: crate::assistant::Assistant::new(
+                settings_path.parent().map_or_else(config_dir, Path::to_path_buf).join("assistant.toml"),
+                assistant,
+            ),
             settings_path,
             settings_seen: None,
             theme_seen: None,
@@ -702,6 +723,7 @@ impl App {
             meters_lit: false,
             in_front: true,
             live: Vec::new(),
+            live_midi: Vec::new(),
             heard: (0.0, Instant::now()),
             hold_until: None,
             play_origin: None,
@@ -977,10 +999,25 @@ impl App {
     /// The stretch of the timeline the recording on `track` has taken so far, if one is
     /// running: from the punch-in point, growing with the playhead up to the punch-out.
     pub fn recording_span(&self, track: TrackId) -> Option<(f64, f64)> {
-        let r = self.recording.as_ref().filter(|r| r.tracks.contains(&track))?;
+        let r = self.recording.as_ref().filter(|r| r.tracks.contains(&track) || r.midi.contains(&track))?;
         // Round a loop: the pass that is being played.
         let from = r.looped.filter(|_| r.wrapped).map_or(r.punch.from, |(start, _)| start);
         Some((from, r.tail.map_or_else(|| r.punch.end_at(self.cursor()), |(_, until)| until)))
+    }
+
+    /// The notes a recording from a MIDI keyboard on `track` has heard so far: (on, off,
+    /// the note), seconds on the timeline. Empty when it is not being recorded.
+    pub fn live_notes(&self, track: TrackId) -> Vec<(f64, f64, moody_model::Note)> {
+        self.live_midi.iter().filter(|m| m.track == track).flat_map(|m| m.notes.iter().copied()).collect()
+    }
+
+    /// Each frame of a recording: what the armed tracks that take MIDI have heard so far,
+    /// from the punch-in (or the pass of the loop being played) to the playhead.
+    pub(crate) fn read_live_midi(&mut self) {
+        let Some(recording) = self.recording.as_ref().filter(|r| !r.midi.is_empty()) else { return };
+        let Some(track) = recording.midi.first() else { return };
+        let Some((from, until)) = self.recording_span(*track) else { return };
+        self.live_midi = self.engine.live_midi(from, until);
     }
 
     /// Fetches the bins the recording has written since the last frame.
@@ -1341,6 +1378,7 @@ impl App {
         // What came in since the last frame belongs to the waveform too.
         self.read_live();
         let mut waves = std::mem::take(&mut self.live);
+        self.live_midi.clear();
         let Some(recording) = self.recording.take() else { return };
         let done = self.engine.finish();
         let mut notes = Vec::new();
@@ -1661,6 +1699,8 @@ impl App {
         self.input_menu = None;
         self.rename = None;
         self.context = None;
+        self.comments.forget();
+        self.comment_list.forget();
         self.flatten = None;
         self.track_anchor = None;
         self.play_origin = None;
@@ -1759,9 +1799,16 @@ impl App {
             self.inspector.shows = crate::inspector::Left::from_name(&view.left);
             self.editor.pitch = pitch;
             self.editor.wave = !view.no_wave;
+            let list = &mut self.comment_list;
+            list.filter = crate::commentlist::Filter::named(&view.comment_filter).unwrap_or_default();
+            (list.hidden, list.read) = (view.comments_hidden, view.comments_read);
         }
         self.view_seen = Some(self.view());
         self.view_kept = self.view_seen.clone();
+        match store.read_comments() {
+            Ok(comments) => self.session.set_comments(comments),
+            Err(e) => self.message = format!("comments: {e}"),
+        }
         self.store = Some(store);
     }
 
@@ -1795,6 +1842,9 @@ impl App {
             left: self.inspector.shows.map_or("", crate::inspector::Left::name).to_string(),
             pitch: self.editor.pitch.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
             no_wave: !self.editor.wave,
+            comment_filter: self.comment_list.filter.name().to_string(),
+            comments_hidden: self.comment_list.hidden,
+            comments_read: self.comment_list.read.clone(),
         }
     }
 
@@ -2030,7 +2080,8 @@ impl App {
         let maps = self.device_maps.problems.iter().cloned();
         let presets = self.track_presets.problems.iter().cloned();
         let keymap = self.keymap.problems.iter().map(|p| format!("keymap.toml: {p}"));
-        keymap.chain(macros).chain(drums).chain(maps).chain(presets).chain(settings).chain(themes).collect()
+        let assistant = self.assistant.problems.iter().cloned();
+        keymap.chain(assistant).chain(macros).chain(drums).chain(maps).chain(presets).chain(settings).chain(themes).collect()
     }
 
     /// Writes a setting to the settings file and applies it, and says so in the status line.
@@ -2149,11 +2200,23 @@ impl App {
             id if id.starts_with("render.") => self.render_command(id, &args),
             "monitor.add_fx" | "monitor.remove_fx" | "monitor.toggle_fx_bypass" => self.monitor_fx_command(id, &args),
             id if id.starts_with("audio.") || id.starts_with("monitor.") => self.audio_command(id, &args),
+            id if id.starts_with("assistant.") => self.assistant_command(id, &args),
             id if id.starts_with("media.") => self.media_command(id, &args),
             "track.freeze" | "track.toggle_freeze" | "freeze.cancel" => self.freeze_command(id, &args),
             "item.render_in_place" | "inplace.cancel" => self.in_place_command(id, &[]),
             "item.flatten" => self.start_flatten(),
             "tempo.tap" => self.tap_tempo(self.window_time),
+            // With no words it opens the field where the pin will be; with them it is the
+            // core's, as from a script.
+            "comment.add" if args.get("text").and_then(Value::as_str).is_none_or(|t| t.trim().is_empty()) => {
+                self.new_comment(&args)
+            }
+            // With no words it puts the message in the field to be changed there.
+            "comment.edit" if args.get("text").and_then(Value::as_str).is_none_or(|t| t.trim().is_empty()) => {
+                self.edit_in_field(&args)
+            }
+            crate::commentlist::WINDOW => self.toggle_comment_window(),
+            crate::commentlist::TOGGLE => self.toggle_comments_shown(),
             "click.panel" => self.toggle_click_panel(),
             "arrangement.panel" => self.toggle_lower(crate::panel::Lower::Arrangement),
             "view.zoom_in" => self.zoom_step(1.25, false),
@@ -2304,6 +2367,10 @@ impl App {
             self.held.clear();
             self.tool_down = None;
             self.context_input(&events);
+        } else if self.conversation_typing() {
+            self.held.clear();
+            self.tool_down = None;
+            self.conversation_input(&events);
         } else if self.track_list.filtering {
             self.held.clear();
             self.tool_down = None;
@@ -2608,6 +2675,8 @@ impl App {
         self.watch_device_maps(now);
         self.watch_track_presets(now);
         self.watch_config(now);
+        self.watch_comments(ctx, now);
+        self.tick_outside(ctx);
         let drum_maps = self.drum_maps_dir();
         self.editor.maps.watch(&drum_maps, now);
         if self.measuring.as_ref().is_some_and(|m| Instant::now() >= m.until) {
@@ -2678,6 +2747,7 @@ impl App {
         self.tick_automation();
         if self.recording.is_some() {
             self.read_live();
+            self.read_live_midi();
         }
         let (peaks, waiting) = (&self.peaks, self.loader.waiting);
         self.live.retain(|w| w.ended.is_none_or(|(source, ..)| waiting > 0 && !peaks.contains_key(&source)));
@@ -2906,6 +2976,7 @@ impl App {
             Audio(usize),
             Capture,
             Dropouts,
+            Comments,
         }
         struct Piece {
             id: &'static str,
@@ -2923,6 +2994,19 @@ impl App {
                 parts: vec![Bit::Words { text, max: f32::INFINITY, ink: Some(t.armed) }],
                 act: Act::Dropouts,
                 tip: ("Dropouts — a click sets the count back".into(), None, ""),
+            });
+        }
+        let new = self.new_comments();
+        if new > 0 {
+            pieces.push(Piece {
+                id: "comments",
+                parts: vec![Bit::Icon(Icon::Comment), Bit::words(format!("{new} new"))],
+                act: Act::Comments,
+                tip: (
+                    "Comments written by others since you last looked".into(),
+                    self.key_label(crate::commentlist::WINDOW),
+                    crate::commentlist::WINDOW,
+                ),
             });
         }
         if let Some((n, of)) = plugins {
@@ -3062,6 +3146,7 @@ impl App {
                     self.status_dropouts = Some(rect);
                     places::STATUS_DROPOUTS
                 }
+                Act::Comments => places::STATUS_COMMENTS,
             };
             if piece.act != Act::None && pointer.over.is_some_and(|p| rect.contains(p)) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -3094,6 +3179,7 @@ impl App {
                 Act::Audio(_) => self.open_settings_at(crate::settingswindow::Place::Audio),
                 Act::Capture => self.run_command("transport.capture", Value::Null),
                 Act::Dropouts => self.xruns_seen = load.xruns,
+                Act::Comments => self.open_comment_window(),
                 Act::None => {
                     if pointer.press().is_some() && !named {
                         self.press_on(places::STATUS_REST);
@@ -3158,6 +3244,8 @@ pub struct Layout {
     pub lanes: egui::Rect,
     pub ruler: egui::Rect,
     pub sections: egui::Rect,
+    /// The Comments lane (`comments.rs`).
+    pub comments: egui::Rect,
     pub signatures: egui::Rect,
     pub keys: egui::Rect,
     pub tempo: egui::Rect,
@@ -3239,6 +3327,11 @@ impl App {
         self.store.as_ref()
     }
 
+    /// Whether this window has the project's lock: it alone changes the project.
+    pub(crate) fn holds_lock(&self) -> bool {
+        self.lock.is_some()
+    }
+
     /// Why nothing is saved, while another Moody has the project open.
     pub fn read_only(&self) -> Option<String> {
         let held = self.other.as_ref()?;
@@ -3266,6 +3359,7 @@ impl App {
             track_list_button: self.top.layout.track_list,
             bar: self.top.layout.clone(),
             sections: self.sections_rect(self.lanes),
+            comments: self.comments_rect(self.lanes),
             signatures: self.signatures_rect(self.lanes),
             keys: self.keys_rect(self.lanes),
             tempo: self.tempo_rect(self.lanes),
@@ -3362,6 +3456,11 @@ impl App {
         }
         self.first_frames();
         self.share_settings();
+        self.share_author();
+        self.poll_assistant();
+        if self.assistant.waiting() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
         self.sync(ctx);
         // Nothing here is worked by keyboard focus, and Tab must not hand it to a label
         // of the tool bar, where Space and Enter would then press it.
@@ -3374,6 +3473,8 @@ impl App {
         self.keys(ctx);
         self.panel_windows_after_keys(ctx);
         self.fx_list_pointer();
+        self.conversation_pointer();
+        self.comment_list_pointer();
         self.properties_pointer();
         self.fx_windows_pointer(ctx);
         if self.shuttle != 0.0 || self.frames < 3 {
@@ -3424,6 +3525,8 @@ impl App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| self.timeline(ui));
         self.fx_windows_ui(ctx);
         self.fx_list_ui(ctx);
+        self.comment_list_ui(ctx);
+        self.conversation_ui(ctx);
         self.palette_ui(ctx);
         self.settings_ui(ctx);
         self.about_ui(ctx);
@@ -3437,6 +3540,7 @@ impl App {
         // An edit made this frame should be heard without waiting for the next one.
         self.sync(ctx);
         self.journal_changes();
+        self.write_comments();
 
         // The frame that opened the project is built; what follows until "shown" is its
         // painting and the wait for the screen.

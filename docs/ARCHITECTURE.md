@@ -60,7 +60,8 @@ Revisit only if the M0 spikes fail.
 | `moody-dsp` | Built-in processors, resampler, stretch, meters, click generator | — |
 | `moody-plugins` | Scan (out of process), CLAP / VST3 / AU hosting, state, editor windows | dsp, model, engine, core |
 | `moody-analysis` | Peaks, transients, loudness, pitch; cached by content hash | — |
-| `moody-api` | JSON-RPC server over a local socket; MCP server on top of it | core |
+| `moody-assistant` | Connections to local and hosted models in two formats (OpenAI-compatible, Anthropic) over `ureq`, keys in the system's keychain, the assistant's descriptions and tools, shared with MCP | core, analysis |
+| `moody-api` | JSON-RPC server over a local socket; MCP server on top of it | core, assistant |
 | `moody-script` | Lua runtime bound to the action registry | core |
 | `moody-ui` | Windows, timeline, mixer, editors, palette, theming | core |
 | `moody` | The binary: `moody` (GUI), `moody render`, `moody run`, `moody mcp` | all |
@@ -617,7 +618,7 @@ Night Bus/
 ├─ comments.jsonl        comments, append-only
 ├─ presets/              render presets (presets/render/*.toml), project-local device maps
 ├─ Renders/              rendered files
-└─ .moody/               disposable: journal, autosaves, freeze files, lock
+└─ .moody/               disposable: journal, autosaves, freeze files, lock, window.json
 ```
 
 - **Peaks and analysis never sit next to audio.** They live in the OS cache directory keyed
@@ -684,7 +685,9 @@ struct ActionDef {
   never throws you across the project. Undo does bring back the selection the step
   started from.
 - A **proposal** is a transaction applied to a fork of the document. The UI renders the
-  diff as a ghost; accept merges it, discard drops it.
+  diff as a ghost; accept merges it, discard drops it. As built: an action and its arguments
+  kept in a comment line; `Session::proposed` runs it on `Session::fork` for the ghost, and
+  *Apply* runs it on the session as any action is run.
 
 ## 11. API, CLI, scripting, MCP
 
@@ -698,7 +701,13 @@ struct ActionDef {
 - **Lua** scripts live in the user's config folder and register as actions, so they appear
   in the palette and can be bound to keys.
 - **MCP** maps tools onto the same API: describe the project, list and run actions, analyse
-  transients or loudness, create / inspect / apply a proposal, render.
+  transients or loudness, create / inspect / apply a proposal, render. As built (`moody mcp`,
+  `crates/moody/src/mcp.rs`, `moody_assistant::mcp` and `relay`): the assistant's tools, an
+  answer with a proposal written as a comment line, and `apply`. The window that has the
+  project open serves the calls on 127.0.0.1 (the port and a token in `.moody/window.json`):
+  the first piece of the local server above, for MCP's calls only. With no window `moody mcp`
+  reads the files, and `apply` takes the lock and saves. No other action is run and nothing
+  rendered through it (DESIGN §16).
 
 ## 12. Configuration
 

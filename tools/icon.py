@@ -23,7 +23,6 @@ import os
 import shutil
 import struct
 import subprocess
-import sys
 import tempfile
 import zlib
 
@@ -45,8 +44,9 @@ LIT_TOP, LIT_FOOT = "#f7c25a", "#f0876a"  # the accent, then the first track col
 DARK = "#343849"
 
 # Fewer, wider bars where the pixels are few, so that they stay bars and not a grey:
-# (up to this many pixels, this many bars). At 16 a solid disc: bars there are mush.
-BARS = [(16, 0), (32, 9), (64, 11), (None, 15)]
+# (up to this many pixels, this many bars). At 16 a solid disc: bars there are mush. From
+# 33 up the logo's eleven: fifteen read as too fine a pattern for an icon.
+BARS = [(16, 0), (32, 9), (None, 11)]
 BAR_FILL = 0.70  # of the pitch
 LEAST_BAR = 0.16  # of the radius: the edge bars stay dots, not slivers
 # False: each bar runs whole through the shadow's edge, which colours it pixel by pixel.
@@ -450,6 +450,16 @@ def ico(pngs):
     return head + entries + data
 
 
+def icns(pngs):
+    """An .icns of PNG images, for where there is no iconutil."""
+    kinds = [
+        (b"icp4", 16), (b"icp5", 32), (b"ic11", 32), (b"ic12", 64), (b"ic07", 128),
+        (b"ic13", 256), (b"ic08", 256), (b"ic14", 512), (b"ic09", 512), (b"ic10", 1024),
+    ]  # fmt: skip
+    body = b"".join(kind + struct.pack(">I", 8 + len(pngs[n])) + pngs[n] for kind, n in kinds)
+    return b"icns" + struct.pack(">I", 8 + len(body)) + body
+
+
 def write(path, data):
     path = os.path.join(ROOT, path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -475,7 +485,8 @@ def main():
     )
 
     if shutil.which("iconutil") is None:
-        print("no iconutil (not macOS): Moody.icns left as it was", file=sys.stderr)
+        # Off macOS the PNG-only form, which macOS reads from 10.7 on; iconutil adds ARGB at 16 and 32.
+        write("packaging/macos/Moody.icns", icns(pngs))
         return
     with tempfile.TemporaryDirectory() as tmp:
         iconset = os.path.join(tmp, "Moody.iconset")

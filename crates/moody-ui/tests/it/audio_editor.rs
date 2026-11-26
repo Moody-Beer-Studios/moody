@@ -103,8 +103,9 @@ fn a_drag_on_the_gain_line_moves_it_a_tenth_of_a_db_a_point_as_one_step() {
     let mid = on_line(&rig, 2.0, line(&rig).db_at(2.0));
     rig.drag(mid, mid + vec2(0.0, 10.0), NONE);
     assert_eq!(levels(&rig), [(1.0, -1.0), (3.0, -9.0)]);
-    // ⇧ finer: 0.01 dB a point.
-    rig.drag(on_line(&rig, 1.0, -1.0), on_line(&rig, 1.0, -1.0) - vec2(0.0, 50.0), SHIFT);
+    // ⇧ finer: 0.01 dB a point. (On a point ⇧ at the press selects it instead: on the line
+    // before it, which moves it.)
+    rig.drag(on_line(&rig, 0.5, -1.0), on_line(&rig, 0.5, -1.0) - vec2(0.0, 50.0), SHIFT);
     assert_eq!(levels(&rig), [(1.0, -0.5), (3.0, -9.0)]);
     // ⇧ is read while dragging: up 10 points plain, 40 with ⇧, 10 plain again, and the level
     // never jumps back to what the whole drag would be at one rate.
@@ -180,6 +181,60 @@ fn a_stretch_selected_off_the_line_is_raised_and_lowered_by_the_keys_and_put_bac
     rig.click(off_line(&rig, 3.0), NONE);
     assert_eq!(wave(&rig).stretch, None);
     assert!((rig.cursor() - 3.0).abs() < 0.3, "{}", rig.cursor());
+}
+
+#[test]
+fn a_stretch_selects_the_gain_points_inside_it_and_a_drag_on_one_moves_them_all() {
+    let (mut rig, id) = opened("audio-editor-gain-select");
+    set_line(&mut rig, id, "1:-6, 1.5:-6, 2.5:0, 3:-3");
+    let selected = |rig: &Rig| wave(rig).selected;
+    // A stretch over the first two takes them, and says so.
+    rig.press(off_line(&rig, 0.8), NONE);
+    rig.move_to(off_line(&rig, 1.2), NONE);
+    rig.move_to(off_line(&rig, 1.7), NONE);
+    assert!(rig.texts_in(rig.editor().zone).iter().any(|t| t.ends_with("s · 2 points")), "{:?}", rig.texts_in(rig.editor().zone));
+    rig.release(off_line(&rig, 1.7), NONE);
+    assert_eq!(selected(&rig), [0, 1]);
+    assert!(wave(&rig).stretch.is_some());
+    // A drag on one of them 20 points up raises both by 2 dB, the others stay: one step.
+    let from = on_line(&rig, 1.0, -6.0);
+    rig.press(from, NONE);
+    rig.move_to(from - vec2(0.0, 10.0), NONE);
+    rig.move_to(from - vec2(0.0, 20.0), NONE);
+    assert!(rig.texts_in(rig.editor().zone).iter().any(|t| t == "−4.0 dB · 2 points"), "{:?}", rig.texts_in(rig.editor().zone));
+    rig.release(from - vec2(0.0, 20.0), NONE);
+    assert_eq!(levels(&rig), [(1.0, -4.0), (1.5, -4.0), (2.5, 0.0), (3.0, -3.0)]);
+    rig.key(Key::Z, CMD);
+    assert_eq!(levels(&rig), [(1.0, -6.0), (1.5, -6.0), (2.5, 0.0), (3.0, -3.0)], "one undo step");
+    // ⇧ at the press adds what a stretch takes; ⌘-click takes one out.
+    rig.drag(off_line(&rig, 2.2), off_line(&rig, 2.7), SHIFT);
+    assert_eq!(selected(&rig), [0, 1, 2]);
+    rig.click(on_line(&rig, 1.5, -6.0), CMD);
+    assert_eq!(selected(&rig), [0, 2]);
+    // A click on the waveform lets go of them all.
+    rig.click(off_line(&rig, 3.5), NONE);
+    assert_eq!((selected(&rig), wave(&rig).stretch), (vec![], None));
+    // Clicked, with no stretch: a click selects a point alone, ⇧ adds; ⌥↑ raises them, ⌫ removes them.
+    rig.click(on_line(&rig, 1.0, -6.0), NONE);
+    rig.click(on_line(&rig, 3.0, -3.0), SHIFT);
+    assert_eq!(selected(&rig), [0, 3]);
+    rig.key(Key::ArrowUp, ALT);
+    assert_eq!(levels(&rig), [(1.0, -5.0), (1.5, -6.0), (2.5, 0.0), (3.0, -2.0)]);
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(levels(&rig), [(1.5, -6.0), (2.5, 0.0)]);
+    assert_eq!(rig.items(0).len(), 1, "the item stays");
+    // A plain click on one of several selects it alone, on release.
+    rig.drag(off_line(&rig, 1.2), off_line(&rig, 2.8), NONE);
+    assert_eq!(selected(&rig), [0, 1]);
+    rig.click(on_line(&rig, 2.5, 0.0), NONE);
+    assert_eq!(selected(&rig), [1]);
+    // Escape during a stretch lets go of it; the points it took stay selected.
+    rig.press(off_line(&rig, 1.2), NONE);
+    rig.move_to(off_line(&rig, 1.4), NONE);
+    rig.move_to(off_line(&rig, 1.7), NONE);
+    rig.key(Key::Escape, NONE);
+    rig.release(off_line(&rig, 1.7), NONE);
+    assert_eq!((selected(&rig), wave(&rig).stretch), (vec![0], None));
 }
 
 #[test]

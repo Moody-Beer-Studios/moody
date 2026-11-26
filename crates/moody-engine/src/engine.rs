@@ -1391,6 +1391,12 @@ impl Engine {
         self.midi.recording()
     }
 
+    /// What the MIDI recording has heard so far, a take per track of the pass being
+    /// played, placed as `finish_midi` places them; notes still held end at `until`.
+    pub fn live_midi(&mut self, from: f64, until: f64) -> Vec<crate::midi_io::MidiTake> {
+        self.midi.live(from, until)
+    }
+
     /// Ends the MIDI recording: each track's notes and events in seconds on the timeline,
     /// placed where their players heard the song (the output latency taken off), notes
     /// still held ended at `until`.

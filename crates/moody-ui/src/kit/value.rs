@@ -61,7 +61,10 @@ pub(crate) fn filter(
         painter.text(at, Align2::LEFT_CENTER, placeholder, font, t.faint);
     } else {
         let caret = if typing { t.accent } else { eframe::egui::Color32::TRANSPARENT };
-        field.paint(&painter.with_clip_rect(rect.shrink(1.0)), at, font, t.text, caret, t.selection());
+        // Text longer than the box scrolls inside the same margin at both ends.
+        let margin = (at.x - rect.left() - 2.0).max(1.0);
+        let inside = rect.shrink2(eframe::egui::vec2(margin, 1.0));
+        field.paint(&painter.with_clip_rect(inside), at, font, t.text, caret, t.selection());
     }
 }
 

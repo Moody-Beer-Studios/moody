@@ -72,6 +72,8 @@ pub(crate) enum Zone {
     About,
     Properties,
     FxList,
+    Conversation,
+    CommentsWindow,
     Projects,
     Window,
 }
@@ -107,6 +109,8 @@ impl Zone {
             Zone::About => "About window",
             Zone::Properties => "Properties window",
             Zone::FxList => "Header's fx list",
+            Zone::Conversation => "Conversation",
+            Zone::CommentsWindow => "Comments window",
             Zone::Projects => "Projects",
             Zone::Window => "Window",
         }

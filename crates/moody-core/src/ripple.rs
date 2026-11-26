@@ -285,9 +285,17 @@ fn move_section(t: &mut Txn, section: &Section, to: f64, copy: bool, hold: &[Sec
         return Ok(());
     }
     let cursor = t.view.cursor;
-    splice(t, start, len, None)?;
+    // What is in the section goes with it, comments on its bars too: one carry, where its
+    // two splices would leave them at the place it was cut from.
+    let carrying = std::mem::replace(&mut t.carrying, true);
+    let result = splice(t, start, len, None);
     let to = map_time(to, start, len, 0.0);
-    splice_holding(t, to, 0.0, Some(&clip), hold)?;
+    let result = result.and_then(|()| splice_holding(t, to, 0.0, Some(&clip), hold));
+    t.carrying = carrying;
+    result?;
+    if !carrying {
+        t.time.moves.push(crate::session::TimeMove::Carry { start, len, to });
+    }
     // A playhead in the section goes with it; elsewhere it keeps to what it was over.
     t.view.cursor = match cursor >= start - NEAR && cursor < end {
         true => to + (cursor - start),
@@ -412,6 +420,13 @@ fn splice_holding(t: &mut Txn, at: f64, cut: f64, clip: Option<&RangeClip>, hold
     let len = clip.map_or(0.0, |c| c.len);
     if cut <= NEAR && len <= NEAR {
         return Ok(());
+    }
+    // The comments on bars go along with the time (`session::comments`).
+    if t.time.tempo.is_none() {
+        t.time.tempo = Some(t.project().props.tempo.clone());
+    }
+    if !t.carrying {
+        t.time.moves.push(crate::session::TimeMove::Splice { at, cut, len });
     }
     let project = t.project().clone();
     let tempo = &project.props.tempo;

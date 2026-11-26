@@ -4,12 +4,16 @@
 
 pub mod analyser;
 pub mod compressor;
+pub mod delay;
 pub mod eq;
+pub mod gate;
 pub mod limiter;
 pub mod loudness;
 mod readout;
 pub mod reverb;
+pub mod saturator;
 pub mod svf;
+pub mod tuner;
 pub mod utility;
 
 pub use readout::Readout;
@@ -193,8 +197,17 @@ pub const BUILTINS: &[Builtin] = &[
         make: || Box::new(compressor::Compressor::default()),
     },
     Builtin { name: "limiter", title: "Limiter", params: limiter::PARAMS, make: || Box::new(limiter::Limiter::default()) },
+    Builtin { name: "gate", title: "Gate", params: gate::PARAMS, make: || Box::new(gate::Gate::default()) },
+    Builtin {
+        name: "saturator",
+        title: "Saturator",
+        params: saturator::PARAMS,
+        make: || Box::new(saturator::Saturator::default()),
+    },
     Builtin { name: "reverb", title: "Reverb", params: reverb::PARAMS, make: || Box::new(reverb::Reverb::default()) },
+    Builtin { name: "delay", title: "Delay", params: delay::PARAMS, make: || Box::new(delay::Delay::default()) },
     Builtin { name: "utility", title: "Utility", params: utility::PARAMS, make: || Box::new(utility::Utility::default()) },
+    Builtin { name: "tuner", title: "Tuner", params: tuner::PARAMS, make: || Box::new(tuner::Tuner::default()) },
     Builtin { name: "analyser", title: "Analyser", params: analyser::PARAMS, make: || Box::new(analyser::Analyser::default()) },
     Builtin {
         name: "loudness",
