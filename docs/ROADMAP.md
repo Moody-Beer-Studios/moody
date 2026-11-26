@@ -1321,10 +1321,12 @@ Designed on the design page (section *Comments*), built in its steps.
   a track, a section, a bar or a stretch (ticks) or the song, following splits, glues and
   the range operations as lines of their own that undo writes back; `comment.add`,
   `.reply`, `.edit`, `.resolve`, `.reopen`, `.delete`, `.next`, `.previous`.
-- Next: pins on items and headers and the conversation at a pin, with the author's name in
-  Settings and the window appending the lines (step 3); then the Comments lane, the window
-  with its list, and the piece in the status line; then names in messages and the
-  assistant (O-5, O-6).
+- Done (2026-11-26): pins on items and headers and the conversation at a pin (step 3; DESIGN
+  §14): `⌥C` opens the field on what is selected, Enter sends, a click on a pin opens it with
+  any tool, Resolve takes the pin away; your name in Settings; the lines appended as written.
+- Next: the Comments lane, then the window with its list and filters (`⌘5`), then the piece in
+  the status line, with what was read kept in `.moody/` and *Show or hide comments*; then
+  names in messages and the assistant (O-5, O-6).
 
 ### From hands-on use
 

@@ -2345,9 +2345,24 @@ conflict. (A note, in Moody, is a MIDI note.)
   `comment.reopen`, `comment.delete`, `comment.next` and `comment.previous` (the open ones
   with a place in time; the playhead to it, and it opens), working on the open conversation
   (`View::conversation`) when none is named. The session hands out the lines written
-  (`take_comment_lines`) for the frontend to append at once (`Store::append_comments`). Not
-  yet: everything in the window (pins, the conversation, the lane, the list, names, the
-  assistant).
+  (`take_comment_lines`) for the frontend to append at once (`Store::append_comments`).
+- **As built: pins and the conversation (step 3).** A pin, the kit's bubble (`kit/comment.rs`),
+  sits in an item's lower right corner and on a track after its name, the name giving way;
+  one for each conversation open, and for the one open. A click on it opens the conversation
+  with any tool and selects and moves nothing; a `⌃`-press is still the item's menu. The
+  conversation lies over the window under its pin, 300 points wide: what it is on and where,
+  *Resolve* (or *Reopen*) and the cross; the messages, who and how long ago, the newest at the
+  foot; a field that has the keys, Enter sending and Escape closing. A press beside it closes
+  it and goes on; what was typed in an existing one is kept until the project closes. While
+  it is open its items have a dashed edge, a bar a line down the lanes, a stretch a wash.
+  `⌥C` and *Add comment…* open the field on what is selected where the pin will be, and
+  nothing exists until the first message is sent. Who writes is *Your name* in Settings
+  (`comment_name`, the account's when empty) under an id kept on this computer
+  (`comment_author`). The window appends the lines to `comments.jsonl` in the frame they are
+  written, an untitled project once it has a folder, and reads them when a project opens.
+  Not yet: the Comments lane, the list in a window of its own, the piece in the status line,
+  showing and hiding comments, a message's menu, what was read and the red dot, names in
+  messages and the assistant.
 
 ## 15. Arrangements
 
