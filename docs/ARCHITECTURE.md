@@ -468,8 +468,11 @@ hangs, and the device's workgroup.
   calls made since the last one in their order: parameter values and resets, the notes of
   the block with their frames, the transport. Two words in it are futexes
   (`os_sync_wait_on_address`): Moody's audio thread counts one up and wakes the helper's,
-  which plays the block and sets the other. `idle` is a call across with no audio. Neither
-  side allocates or locks in this.
+  which plays the block and sets the other. `idle` is a call across with no audio, made
+  at once when values, resets or the transport wait, and otherwise once in 50 ms (for what
+  the plug-in asks for itself, and its tail): a stopped transport idles every buffer, which
+  woke every helper hundreds of times a second for nothing. Neither side allocates or locks
+  in this.
 - **The deadline.** `Fx::process` is given none, so the audio thread waits as long as its
   patience (`Patience`), which `Plugins::tick` keeps at what the engine's device asks:
   three quarters of the device's block on a real device (a helper that took the whole block
@@ -554,7 +557,8 @@ hangs, and the device's workgroup.
   and elsewhere nothing happens.
 - Moody's audio thread looks for the helper's answer without sleeping for up to 200 µs
   (never more than a quarter of its patience) before it sleeps on the futex: a quick helper
-  has answered by then, and waking from a sleep cost the spike 5 to 10 µs.
+  has answered by then, and waking from a sleep cost the spike 5 to 10 µs. An idle call,
+  which no audio waits for, sleeps at once.
 - **What it costs** is counted for every block: the helper's audio thread stamps when it
   had the ask and when it was done, and Moody's audio thread adds up the plug-in's work
   and the hop (the rest of what it waited), a few stores a block. With `MOODY_HOST_LOG`
