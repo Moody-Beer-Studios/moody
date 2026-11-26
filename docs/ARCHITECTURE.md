@@ -60,7 +60,8 @@ Revisit only if the M0 spikes fail.
 | `moody-dsp` | Built-in processors, resampler, stretch, meters, click generator | — |
 | `moody-plugins` | Scan (out of process), CLAP / VST3 / AU hosting, state, editor windows | dsp, model, engine, core |
 | `moody-analysis` | Peaks, transients, loudness, pitch; cached by content hash | — |
-| `moody-api` | JSON-RPC server over a local socket; MCP server on top of it | core |
+| `moody-assistant` | Connections to local and hosted models in two formats (OpenAI-compatible, Anthropic) over `ureq`, keys in the system's keychain, the assistant's descriptions and tools, shared with MCP | core, analysis |
+| `moody-api` | JSON-RPC server over a local socket; MCP server on top of it | core, assistant |
 | `moody-script` | Lua runtime bound to the action registry | core |
 | `moody-ui` | Windows, timeline, mixer, editors, palette, theming | core |
 | `moody` | The binary: `moody` (GUI), `moody render`, `moody run`, `moody mcp` | all |

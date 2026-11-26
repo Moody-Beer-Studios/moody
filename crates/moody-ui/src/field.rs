@@ -47,6 +47,12 @@ impl TextField {
         self.caret
     }
 
+    /// The same field with each character a dot, the caret where it was: a key typed in.
+    pub fn masked(&self) -> Self {
+        let dots = |text: &str| "•".repeat(text.chars().count());
+        Self { text: dots(&self.text), caret: dots(&self.text[..self.caret]).len(), selected: self.selected }
+    }
+
     /// Typed or pasted text goes in at the caret. Control characters are left out.
     pub fn insert(&mut self, text: &str) {
         let text: String = text.chars().filter(|c| !c.is_control()).collect();

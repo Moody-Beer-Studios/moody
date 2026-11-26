@@ -6,6 +6,7 @@ mod analyser;
 mod app;
 mod arrangements;
 mod arrpanel;
+mod assistant;
 mod audio;
 mod automation;
 mod clickedit;

@@ -91,7 +91,7 @@ fn command_comma_opens_the_settings_window_on_every_setting_and_escape_closes_it
         rig.key(Key::Tab, NONE);
     }
     assert!(listed.len() >= 11 && listed.iter().all(|key| rig.app.setting(key).is_some()), "{listed:?}");
-    assert_eq!(place(&rig), "Audio");
+    assert_eq!(place(&rig), "Assistant");
     show(&mut rig, "Timeline");
     // Its name, its key, its explanation, its value and what the default would be.
     let explanation = "How near in points an item edge or the playhead must be to pull a drag onto it";
@@ -425,7 +425,19 @@ fn the_places_are_listed_at_the_left_and_a_click_or_tab_shows_one_under_its_head
     let names: Vec<&str> = layout.places.iter().map(|tab| tab.place.name()).collect();
     assert_eq!(
         names,
-        ["Appearance", "Timeline", "Playback", "Recording", "Plug-ins", "Files", "Comments", "Audio", "Keys", "Project"]
+        [
+            "Appearance",
+            "Timeline",
+            "Playback",
+            "Recording",
+            "Plug-ins",
+            "Files",
+            "Comments",
+            "Assistant",
+            "Audio",
+            "Keys",
+            "Project"
+        ]
     );
     // Each is drawn where it is clicked, one under the other, left of the list.
     for (tab, name) in layout.places.iter().zip(&names) {
@@ -476,9 +488,9 @@ fn a_search_shows_what_it_finds_in_every_place_under_their_headings() {
     // The column says where the matches are, and how many.
     let counts: Vec<(&str, usize)> = layout.places.iter().map(|tab| (tab.place.name(), tab.found.unwrap())).collect();
     let none = |name| (name, 0);
-    let before = ["Appearance", "Timeline", "Playback", "Recording", "Plug-ins", "Files", "Comments"].map(none);
-    assert_eq!(counts[..8], [&before[..], &[("Audio", 1)]].concat());
-    assert_eq!(counts[9], ("Project", 1));
+    let before = ["Appearance", "Timeline", "Playback", "Recording", "Plug-ins", "Files", "Comments", "Assistant"].map(none);
+    assert_eq!(counts[..9], [&before[..], &[("Audio", 1)]].concat());
+    assert_eq!(counts[10], ("Project", 1));
     assert_eq!(rig.texts_in(layout.place_rect("Audio").unwrap()), ["Audio", "1"]);
     assert_eq!(rig.texts_in(layout.place_rect("Files").unwrap()), ["Files"]);
     // A click on a place, or Tab, moves the highlight to what was found there; the

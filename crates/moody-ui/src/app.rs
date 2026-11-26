@@ -254,6 +254,9 @@ pub struct Options {
     /// Whether the window draws its own title bar, the system's made see-through over it
     /// (macOS): set by `run`, so the rig lays the window out without one unless asked.
     pub title_bar: bool,
+    /// What the assistant sends with and keeps keys in. None is HTTP and the system's
+    /// keychain; the rig gives a stand-in, so that no test touches either.
+    pub assistant: Option<moody_assistant::Client>,
 }
 
 impl Options {
@@ -277,6 +280,7 @@ impl Options {
             plugin_dirs: moody_plugins::default_dirs(),
             finder: true,
             title_bar: cfg!(target_os = "macos"),
+            assistant: None,
         }
     }
 }
@@ -400,6 +404,8 @@ pub struct App {
     pub(crate) machine: Machine,
     pub(crate) settings: Settings,
     settings_path: PathBuf,
+    /// The connections to models, and what is being asked of them.
+    pub(crate) assistant: crate::assistant::Assistant,
     /// The settings file's and the theme file's modification times as of the last look.
     settings_seen: Option<SystemTime>,
     theme_seen: Option<SystemTime>,
@@ -588,6 +594,7 @@ impl App {
             plugin_dirs,
             finder,
             title_bar,
+            assistant,
         } = options;
         let mut app = Self {
             store: None,
@@ -672,6 +679,10 @@ impl App {
             arm_selected: Default::default(),
             machine: Machine::load(&machine_path),
             settings: Settings::defaults(),
+            assistant: crate::assistant::Assistant::new(
+                settings_path.parent().map_or_else(config_dir, Path::to_path_buf).join("assistant.toml"),
+                assistant,
+            ),
             settings_path,
             settings_seen: None,
             theme_seen: None,
@@ -2047,7 +2058,8 @@ impl App {
         let maps = self.device_maps.problems.iter().cloned();
         let presets = self.track_presets.problems.iter().cloned();
         let keymap = self.keymap.problems.iter().map(|p| format!("keymap.toml: {p}"));
-        keymap.chain(macros).chain(drums).chain(maps).chain(presets).chain(settings).chain(themes).collect()
+        let assistant = self.assistant.problems.iter().cloned();
+        keymap.chain(assistant).chain(macros).chain(drums).chain(maps).chain(presets).chain(settings).chain(themes).collect()
     }
 
     /// Writes a setting to the settings file and applies it, and says so in the status line.
@@ -2166,6 +2178,7 @@ impl App {
             id if id.starts_with("render.") => self.render_command(id, &args),
             "monitor.add_fx" | "monitor.remove_fx" | "monitor.toggle_fx_bypass" => self.monitor_fx_command(id, &args),
             id if id.starts_with("audio.") || id.starts_with("monitor.") => self.audio_command(id, &args),
+            id if id.starts_with("assistant.") => self.assistant_command(id, &args),
             id if id.starts_with("media.") => self.media_command(id, &args),
             "track.freeze" | "track.toggle_freeze" | "freeze.cancel" => self.freeze_command(id, &args),
             "item.render_in_place" | "inplace.cancel" => self.in_place_command(id, &[]),
@@ -3414,6 +3427,10 @@ impl App {
         self.first_frames();
         self.share_settings();
         self.share_author();
+        self.poll_assistant();
+        if self.assistant.testing() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
         self.sync(ctx);
         // Nothing here is worked by keyboard focus, and Tab must not hand it to a label
         // of the tool bar, where Space and Enter would then press it.

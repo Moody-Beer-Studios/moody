@@ -2490,8 +2490,11 @@ entry as "3×2". Applying makes each time round a section of its own.
 
 ## 16. Assistant
 
-Moody does not embed a model. It exposes itself as an MCP server, so any assistant can read
-the project, run analyses and call actions. Two rules:
+Moody talks to models itself, on this computer or hosted, and exposes itself as an MCP server
+with the same tools, so an assistant outside reads the project, runs analyses and calls
+actions as the one inside does. (Until 2026-11-26 Moody embedded none and left it to MCP: but
+hosted models are often the more capable ones, and naming the assistant in a comment should
+need nothing else running.) Two rules:
 
 - An assistant's edits arrive as a **proposal**: a ghost overlay in the timeline that you
   audition, then accept or discard. Accepting is one undo step.
@@ -2507,6 +2510,33 @@ the project, run analyses and call actions. Two rules:
   undo step; an item is not aligned to its own track; in an edit group the members move and
   warp together. It reads hits only, so a DI and a mic line up by their attacks, not by
   cross-correlating the waveforms.
+
+- **Where it is, what it is sent** (the design page's section *Comments*, "The assistant").
+  It is *@Moody* in a comment, whichever model answers. A connection is a name, a format, an
+  address, a model and a key. Two formats cover the services: *OpenAI-compatible* (chat
+  completions with tools as functions: Ollama, LM Studio, llama.cpp, vLLM, and OpenAI,
+  OpenRouter, Mistral, Groq, Gemini's compatible address) and *Anthropic* (the Messages
+  API). It is sent text, never audio: what the conversation is on, described, and an
+  analysis of it; more through tools. A hosted connection asks before it is first used.
+
+  **As built: the connections (step 8).** `moody-assistant` holds them: `Connection`,
+  `Connections` (kept in `assistant.toml` beside the settings: name, format, address,
+  model, and whether a hosted one was agreed to or refused tools), the requests and
+  replies of both formats (`wire`: a chat keeps its messages in its connection's format,
+  the model's turns as they came, so a thinking block or a call's id goes back unchanged),
+  sending over `ureq` with the platform's certificates, a local address straight and a
+  hosted one through the environment's proxy, on a thread of its own (`Pending`), and the
+  keys through `keyring` in the system's keychain under *Moody* and the connection's id
+  (`Keys`; in the tests a store in memory, and a stand-in service, so no test reaches the
+  network or the keychain). A service that refuses tools is asked again without them.
+  Local is told from the address: loopback, a name ending `.local`, a private IPv4.
+  Settings › Assistant shows one connection at a time: which (the one in use is the one
+  *@Moody* asks), *New connection* from a known place with its address filled in or an
+  address of one's own, then its name, format, address, model (typed, or one of the list
+  *Test* fetched; with none chosen *Test* takes the first), key (typed as dots, shown as
+  its last four), *Test* (*12 models · answered in 0.4 s*, or why not) and *Remove*, which
+  takes its key from the keychain too. The `assistant.` commands do each, in the Song menu
+  and the palette.
 
 ## 17. Look
 

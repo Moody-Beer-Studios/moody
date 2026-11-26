@@ -219,6 +219,18 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             // Conversations on the song's things and its time (O-1).
             &["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.reopen", "comment.delete"],
             &["comment.next", "comment.previous"],
+            &[
+                "assistant.panel",
+                "assistant.new",
+                "assistant.show",
+                "assistant.use",
+                "assistant.rename",
+                "assistant.set_format",
+                "assistant.set_address",
+                "assistant.set_model",
+                "assistant.test",
+                "assistant.remove",
+            ],
             // Other orders to play the sections in (O-3); the arrangements follow, each by name.
             &["arrangement.panel"],
             &["arrangement.choose", "arrangement.new", "arrangement.duplicate", "arrangement.rename", "arrangement.delete"],

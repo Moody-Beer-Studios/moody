@@ -88,6 +88,17 @@ const REVEAL_PARAMS: &[Param] = &[Param::text("path", "The rendered file", None)
 const DEVICE_PARAMS: &[Param] = &[Param::text("device", "A device by its name, or \"default\" for the system's", None)];
 const RATE_PARAMS: &[Param] = &[Param::text("rate", "Hz, such as 48000, or \"own\" for the device's own", None)];
 const BUFFER_PARAMS: &[Param] = &[Param::text("frames", "Frames, such as 256, or \"own\" for the device's own", None)];
+/// The assistant's connections: those that change one change the one Settings shows, or
+/// the one named.
+const ONE: Param = Param::text("connection", "A connection by its name, or none for the one Settings shows", Some(""));
+const NEW_PARAMS: &[Param] = &[Param::text("at", "A known place (Ollama, LM Studio, Anthropic, OpenRouter…), or \"own\"", None)];
+const CONNECTION_PARAMS: &[Param] = &[Param::text("connection", "A connection by its name", None)];
+const RENAME_PARAMS: &[Param] = &[Param::text("name", "Its new name", None), ONE];
+const FORMAT_PARAMS: &[Param] = &[Param::text("format", "openai (OpenAI-compatible) or anthropic", None), ONE];
+const ADDRESS_PARAMS: &[Param] =
+    &[Param::text("address", "Where /chat/completions follows (OpenAI-compatible), or the host (Anthropic)", None), ONE];
+const MODEL_PARAMS: &[Param] = &[Param::text("model", "The model, as the service lists it", None), ONE];
+const KEY_PARAMS: &[Param] = &[Param::text("key", "The key, kept in the system's keychain; empty takes it away", None), ONE];
 const MONITOR_LEVEL_PARAMS: &[Param] = &[Param::num("db", "The monitor level in decibels, apart from the master's fader", None)];
 
 const fn with(id: &'static str, title: &'static str, also: &'static str, params: &'static [Param]) -> Command {
@@ -381,6 +392,27 @@ pub(crate) const COMMANDS: &[Command] = &[
     with("audio.choose_input", "Choose the input device", "interface, microphone, recording, sound card", DEVICE_PARAMS),
     with("audio.set_rate", "Set the sample rate", "sample rate, khz, 44.1, 48, 96, audio settings", RATE_PARAMS),
     with("audio.set_buffer", "Set the buffer size", "latency, buffer, frames, audio settings, dropouts", BUFFER_PARAMS),
+    command(
+        "assistant.panel",
+        "Assistant connections…",
+        "model, ai, llm, ollama, lm studio, anthropic, claude, openai, openrouter, key, settings",
+    ),
+    with("assistant.new", "New assistant connection", "model, ai, llm, ollama, anthropic, claude, openai, server", NEW_PARAMS),
+    with("assistant.show", "Show an assistant connection", "model, ai, settings", CONNECTION_PARAMS),
+    with("assistant.use", "Use an assistant connection", "model, ai, @moody, which model", CONNECTION_PARAMS),
+    with("assistant.rename", "Rename the assistant connection", "model, ai, name", RENAME_PARAMS),
+    with("assistant.set_format", "Set the assistant connection's format", "openai, anthropic, api", FORMAT_PARAMS),
+    with("assistant.set_address", "Set the assistant connection's address", "url, host, server, endpoint", ADDRESS_PARAMS),
+    with("assistant.set_model", "Choose the assistant connection's model", "model, ai, llm", MODEL_PARAMS),
+    Command {
+        id: "assistant.set_key",
+        title: "Set the assistant connection's key",
+        also: "api key, token",
+        params: KEY_PARAMS,
+        listed: false,
+    },
+    command("assistant.test", "Test the assistant connection", "model, ai, models, check, reach"),
+    command("assistant.remove", "Remove the assistant connection", "model, ai, delete"),
     command("monitor.toggle_dim", "Dim the monitors or bring them back", "monitor section, quieter, talkback, dim"),
     command("monitor.toggle_mono", "Listen in mono or stereo", "monitor section, mono check, sum, phase check"),
     command("monitor.toggle_swap", "Swap left and right in the monitors", "monitor section, reverse stereo, flip channels"),
