@@ -1406,11 +1406,12 @@ All editing is non-destructive: items are windows onto immutable source files.
   written beside it and beside the note under the pointer (*C4 −45 ct · between B3 and C4 ·
   ±35 ct · 5.5 Hz*); a click elsewhere places the playhead. Under a third of the item sung,
   it says *No single pitch here*. The rows scroll and zoom as the piano roll's. A sung note
-  carries six values, kept on the item by the source second in its middle (`PitchEdits`,
+  carries seven values, kept on the item by the source second in its middle (`PitchEdits`,
   so they stay on the note when the item moves, and only edited notes are written): Shift
   (±24 semitones), Centre (0–100%, pulls the shifted centre onto its semitone), Vibrato
-  (0–200%), Drift (0–100%), and In and Out, each an amount (0–200%) and a length (0–300 ms,
-  or as sung). From them a curve of semitones per pitch frame is made
+  (0–200%), Drift (0–100%), In and Out, each an amount (0–200%) and a length (0–300 ms,
+  or as sung), and Formant (±12 semitones, the formants moved and not the pitch: up a
+  smaller voice). From them a curve of semitones per pitch frame is made
   (`moody_analysis::tune::curve`): each edited note moved from its sung pitch to the pitch
   heard, eased over 20 ms at least between two notes sung legato, so it never steps;
   inside a note, where an end meets the body at other values (In 0% beside a vibrato
@@ -1418,7 +1419,14 @@ All editing is non-destructive: items are windows onto immutable source files.
   it was sung holds the body's vibrato off until it is done. The
   engine plays a tuned item's source through a TD-PSOLA shifter over that curve, then
   through the stretcher when the item is warped; where the curve is 0 the sound is the
-  source to the bit. The actions are `pitch.set_notes`, `pitch.shift_notes`,
+  source to the bit. A second curve, of each note's formant (`formant_curve`, eased between
+  legato notes as the first), makes the shifter read each grain faster or slower than it
+  is laid (`Grain::speed`): its ringing comes out higher or lower while the pitch and the
+  length stay, and what is not voiced is played as it is. The actions are
+  `pitch.set_notes` (`formant` among its values), `pitch.shift_formants` (in the Pitch view
+  a diamond under a selected note's bar: a drag up or down moves the selected notes'
+  formants 0.05 semitones a point, `⇧` at the press 0.01, a double click puts them back; a
+  moved note's diamond stays, faint, when it is not selected), `pitch.shift_notes`,
   `pitch.as_sung` and `pitch.correct` (a note within 30 cents of a semitone goes to it,
   in the key or not; one between two goes to the one in the key in force there), each one
   undo step, naming notes by a time inside them; they wait for the notes to be found. In

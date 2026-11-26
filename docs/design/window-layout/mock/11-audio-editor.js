@@ -15,7 +15,7 @@ function auHump(u) { const q = auSrcAt(u); if (u < q.t0 || u >= q.t1) return 0; 
 const auU = (n, t) => t - n.t0 + n.c0;
 function auMedian(n) { const v = []; for (let t = n.t0 + .0025; t < n.t1; t += .005) v.push(auBody(auU(n, t))); v.sort((p, q) => p - q); return v[v.length >> 1]; } // the middle of the pitches sung in it
 const auFresh = view => ({ view, q: 100, vq: 50, eq: 50, hot: -1, wave: S.ed.auWave !== false,
-  notes: AU_SRC.map((q, i) => { const n = { t0: q.t0, t1: q.t1, c0: q.t0, v0: q.t0, pc: 0, scoop: [0, 0, 1.5][i], fall: [0, 1.2, 0][i], lvl: q.lvl, shift: 0, centre: 0, vib: 1, ein: 1, eout: 1, lin: AU.ms, lout: AU.ms, sel: false }; n.pc = auMedian(n); return n; }),
+  notes: AU_SRC.map((q, i) => { const n = { t0: q.t0, t1: q.t1, c0: q.t0, v0: q.t0, pc: 0, scoop: [0, 0, 1.5][i], fall: [0, 1.2, 0][i], lvl: q.lvl, shift: 0, centre: 0, vib: 1, ein: 1, eout: 1, lin: AU.ms, lout: AU.ms, fmt: 0, sel: false }; n.pc = auMedian(n); return n; }),
   gain: [{ t: .8, db: 0 }, { t: .87, db: -2 }, { t: 1.53, db: -2 }, { t: 1.6, db: 0 }] });
 const auOn = () => !!S.ed.au;
 // the slow line: the note's own, with the scoop into it and the fall off it; In and Out each have an amount (how deep) and a length (how long, ms)
@@ -44,6 +44,10 @@ function auGeo() {
 // the handles for a note's In and Out: round, on the pitch line a hair inside the note's ends
 const auEnds = (G, n) => [['in', n.t0 + .012], ['out', n.t1 - .012]].map(([k, t]) => [G.xt(t), G.py(auHeard(n, t)), k]);
 const auEndHit = (G, mx, my) => { for (const n of S.ed.au.notes) if (n.sel) for (const [hx, hy, k] of auEnds(G, n)) if (Math.hypot(hx - mx, hy - my) <= 6) return { n, k }; return null; };
+// the formant handle of a selected note: a small diamond under the middle of its bar; faint on a note whose formants are moved and that is not selected
+const auFmt = (G, n) => [G.xt((n.t0 + n.t1) / 2), G.py(Math.round(auCentre(n))) + (3 + 5 * n.lvl) / 2 + 8];
+const auFmtHit = (G, mx, my) => { for (const n of S.ed.au.notes) if (n.sel) { const [hx, hy] = auFmt(G, n); if (Math.hypot(hx - mx, hy - my) <= 6) return n; } return null; };
+const auFmtText = f => `Formant ${auSigned(f, 2)} st${f > 0 ? ' · smaller' : f < 0 ? ' · bigger' : ''}`;
 const auCutHit = (G, mx, my) => { const N = S.ed.au.notes; return N.findIndex((n, i) => N[i + 1] && Math.abs(n.t1 - N[i + 1].t0) < 1e-4 && Math.abs(mx - G.xt(n.t1)) <= 4 && my > G.gy); };
 // Split: a click cuts at the lowest point of the sound within 20 ms of the pointer (where the pointer is not at one, exactly there); each piece keeps the note's values and finds its centre again
 function auSplit(G, ni, mx) { const A = S.ed.au, n = A.notes[ni]; if (n.t1 - n.t0 < .25) return setMsg('That note is too short to cut'); let t = G.tx(mx), best = t, lo = Infinity;
@@ -61,7 +65,7 @@ function auGainHit(G, mx, my) { const A = S.ed.au, P = A.gain, t = G.tx(mx), pi 
   if (mx < G.xt(0) || mx > G.xt(AU.len) || Math.abs(G.dbY(auGain(A, t)) - my) > 6) return null;
   if (!P.length) return { none: true }; if (t <= P[0].t) return { pts: [0] }; if (t >= P[P.length - 1].t) return { pts: [P.length - 1] };
   const i = P.findIndex(p => p.t > t); return { pts: [i - 1, i] }; }
-function auLabel(n) { const c = auCentre(n), off = (c - Math.round(c)) * 100, lo = Math.floor(c), between = Math.abs(off) > 30; return [`${pname(clamp(Math.round(c), 0, 127))} ${auSigned(off, 0)} ct${between ? ` · between ${pname(lo)} and ${pname(lo + 1)}` : ''}`, n.vib === 0 ? 'no vibrato' : `±${Math.round(AU.vib * 100 * n.vib)} ct · ${AU.hz} Hz`]; }
+function auLabel(n) { const c = auCentre(n), off = (c - Math.round(c)) * 100, lo = Math.floor(c), between = Math.abs(off) > 30; return [`${pname(clamp(Math.round(c), 0, 127))} ${auSigned(off, 0)} ct${between ? ` · between ${pname(lo)} and ${pname(lo + 1)}` : ''}`, (n.vib === 0 ? 'no vibrato' : `±${Math.round(AU.vib * 100 * n.vib)} ct · ${AU.hz} Hz`) + (n.fmt ? ` · formant ${auSigned(n.fmt, 1)} st` : '')]; }
 function renderAuEd() {
   const A = S.ed.au, it = edItem(), p = A.view === 'pitch', seg = (list, cur, act) => `<div class="grp seg">${list.map(q => sbt(q + '%', cur === q, act, q, tip('An amount from 0 to ' + Math.max(...list) + '%'))).join('')}</div>`;
   const head = `<span class="sub">${esc(it.label || byId(S.ed.tid).name)} · ${p ? 'pitch' : 'waveform'}</span><span style="flex:1"></span>
@@ -113,6 +117,7 @@ function auDraw(G) {
     A.notes.forEach((n, i) => { const m = A.notes[i + 1]; if (!m || Math.abs(n.t1 - m.t0) > 1e-4) return; const ya = py(Math.max(auCentre(n), auCentre(m), auHeard(n, n.t1 - .01), auHeard(m, m.t0 + .01))) - 16, yb = py(Math.min(auCentre(n), auCentre(m), auHeard(n, n.t1 - .01), auHeard(m, m.t0 + .01))) + 16;
       x.fillStyle = text; x.globalAlpha = .3; x.fillRect(Math.round(xt(n.t1)), ya, 1, yb - ya); x.globalAlpha = 1; }); // a cut between two notes that touch
     A.notes.forEach(n => { if (n.sel) auEnds(G, n).forEach(([hx, hy]) => { x.beginPath(); x.arc(hx, hy, 3, 0, 7); x.fillStyle = text; x.fill(); x.strokeStyle = bg; x.lineWidth = 1; x.stroke(); }); }); // the ends' handles
+    A.notes.forEach(n => { const f = n.fmt || 0; if (!n.sel && !f) return; const [hx, hy] = auFmt(G, n); x.globalAlpha = n.sel ? 1 : .35; x.beginPath(); x.moveTo(hx, hy - 4); x.lineTo(hx + 4, hy); x.lineTo(hx, hy + 4); x.lineTo(hx - 4, hy); x.closePath(); x.fillStyle = f ? acc : text; x.fill(); x.strokeStyle = bg; x.lineWidth = 1; x.stroke(); x.globalAlpha = 1; }); // the formant handle
     A.notes.forEach((n, i) => { if (!(i === A.hot || (n.sel && A.notes.filter(q => q.sel).length <= 3))) return; const [l1, l2] = auLabel(n), yc = py(Math.round(auCentre(n))); x.font = '500 10px "JetBrains Mono", monospace'; const tw = Math.max(x.measureText(l1).width, x.measureText(l2).width) + 10, lx = clamp(xt(n.t0), KW + 2, W - tw - 4); let ly = yc - 38; if (ly < gy + 2) ly = yc + 14;
       x.fillStyle = c('panel'); x.fillRect(lx, ly, tw, 28); x.strokeStyle = c('line'); x.lineWidth = 1; x.strokeRect(lx + .5, ly + .5, tw - 1, 27); x.fillStyle = text; x.fillText(l1, lx + 5, ly + 11); x.fillStyle = dim; x.fillText(l2, lx + 5, ly + 23); });
   } else {
@@ -158,6 +163,10 @@ function auPress(mx, my, e) {
     const h = auGainHit(G, mx, my);
     if (h && h.pts) { drag = { kind: 'augain', G, au: true, y: e.clientY, o: h.pts.map(i => [A.gain[i], A.gain[i].db]), lead: A.gain[h.pts[0]], lx: mx, ly: my }; return drawEditor(); }
     setMsg(h && h.none ? 'The gain line is flat at 0 dB: Draw adds a point' : 'A click places the playhead and a drag selects a stretch of time: not acted out here'); return drawEditor(); }
+  const fh = auFmtHit(G, mx, my);
+  if (fh) { const sel = A.notes.filter(q => q.sel);
+    if (e.detail >= 2) { sel.forEach(q => q.fmt = 0); setMsg(`Formants back as sung on ${sel.length} note${sel.length > 1 ? 's' : ''}`); return drawEditor(); }
+    drag = { kind: 'aufmt', G, au: true, n: fh, y: e.clientY, o: sel.map(q => [q, q.fmt || 0]), lx: mx, ly: my }; return drawEditor(); }
   const eh = auEndHit(G, mx, my);
   if (eh) { const inn = eh.k === 'in', key = inn ? 'ein' : 'eout', len = inn ? 'lin' : 'lout', nm = inn ? 'In' : 'Out', sel = A.notes.filter(q => q.sel);
     if (e.detail >= 2) { sel.forEach(q => { q[key] = 1; q[len] = AU.ms; }); setMsg(`${nm} back as sung (100%, ${AU.ms} ms) on ${sel.length} note${sel.length > 1 ? 's' : ''}`); return drawEditor(); }
@@ -176,6 +185,8 @@ function auDrag(d, e) {
       for (let s = a; s <= b + 1e-6; s += .05) { const i = A.gain.findIndex(p => Math.abs(p.t - s) < .025); if (i >= 0) A.gain[i].db = db; else A.gain.push({ t: +s.toFixed(3), db }); }
       A.gain.sort((p, q) => p.t - q.t); d.last = st; d.label = `${auSigned(db)} dB`; }
     else { const dd = (d.y - e.clientY) / 10 * (e.shiftKey ? .2 : 1); d.o.forEach(([p, db]) => p.db = clamp(Math.round((db + dd) * 10) / 10, -12, 6)); d.label = `${auSigned(d.lead.db)} dB`; } }
+  if (d.kind === 'aufmt') { const dd = (d.y - e.clientY) * (e.shiftKey ? .01 : .05); // up: formants up, a smaller voice; ⇧ finer
+    d.o.forEach(([q, f]) => q.fmt = clamp(Math.round((f + dd) * 100) / 100, -12, 12)); d.label = auFmtText(d.n.fmt); }
   if (d.kind === 'auend') { let dy = d.y - e.clientY, dx = (e.clientX - d.x) * (d.inn ? -1 : 1); // up: a bigger amount; away from the note: a longer length
     if (e.shiftKey) { if (Math.abs(dy) >= Math.abs(dx)) dx = 0; else dy = 0; } // ⇧ read every frame, as for a note: one direction
     d.o.forEach(([q, v, l]) => { q[d.key] = clamp(Math.round(v * 100 + dy), 0, 200) / 100; q[d.len] = clamp(Math.round(l + dx * 2), 0, 300); });
@@ -200,13 +211,13 @@ function auDrag(d, e) {
 }
 function auHover(e, cv) {
   const G = auGeo(); if (!G) return; const A = S.ed.au, r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top; let cur = 'default', hot = -1;
-  if (mx > G.KW && my > G.gy) { if (A.view === 'pitch') { hot = auNoteAt(G, mx, my); cur = S.tool === 'split' ? (auCutHit(G, mx, my) >= 0 ? 'ew-resize' : 'crosshair') : auEndHit(G, mx, my) ? 'ns-resize' : hot >= 0 ? 'grab' : 'default'; } else { const h = auGainHit(G, mx, my); cur = S.tool === 'draw' ? 'crosshair' : h && h.pts ? 'ns-resize' : 'default'; } }
+  if (mx > G.KW && my > G.gy) { if (A.view === 'pitch') { hot = auNoteAt(G, mx, my); cur = S.tool === 'split' ? (auCutHit(G, mx, my) >= 0 ? 'ew-resize' : 'crosshair') : auEndHit(G, mx, my) || auFmtHit(G, mx, my) ? 'ns-resize' : hot >= 0 ? 'grab' : 'default'; } else { const h = auGainHit(G, mx, my); cur = S.tool === 'draw' ? 'crosshair' : h && h.pts ? 'ns-resize' : 'default'; } }
   cv.style.cursor = cur; if (hot !== A.hot) { A.hot = hot; drawEditor(); }
 }
 const auSel = () => { const A = S.ed.au, s = A.notes.filter(n => n.sel); return s; };
 const AU_MSG = {
   wave: 'Waveform: drag the gain line; Draw adds a point. Split, Stretch, Mute and zooming to samples are told here, not acted out',
-  pitch: 'Pitch: select notes, drag them up or down in pitch and sideways in time (⇧ keeps one direction), drag the round handles for In and Out (up and down the amount, sideways the length), Correct, Vibrato, Ends, As sung; with the Split tool a click cuts a note and a drag or double click on a cut moves or removes it, with Glue a click joins it to the next. Stretch, Mute and the wait while the pitch is found are told here, not acted out' };
+  pitch: 'Pitch: select notes, drag them up or down in pitch and sideways in time (⇧ keeps one direction), drag the round handles for In and Out (up and down the amount, sideways the length) and the diamond under a note for its formants, Correct, Vibrato, Ends, As sung; with the Split tool a click cuts a note and a drag or double click on a cut moves or removes it, with Glue a click joins it to the next. Stretch, Mute and the wait while the pitch is found are told here, not acted out' };
 Object.assign(ACT2, {
   auview: v => { S.ed.au.view = v; (S.auViews = S.auViews || {})[S.ed.tid] = v; S.msg = AU_MSG[v]; render(); },
   aucs: v => { S.ed.au.q = +v; render(); },
@@ -218,7 +229,7 @@ Object.assign(ACT2, {
   auends: () => { const A = S.ed.au, s = auSel(), L = s.length ? s : A.notes; L.forEach(n => { n.ein = A.eq / 100; n.eout = A.eq / 100; }); setMsg(`Ends ${A.eq}% (the amounts) on ${L.length} note${L.length > 1 ? 's' : ''}: ${L.filter(n => n.scoop || n.fall).length ? 'the scoop and the fall follow' : 'nothing strays at their ends, so nothing changes'}`); drawEditor(); },
   aues: v => { S.ed.au.eq = +v; render(); },
   auwave: () => { const A = S.ed.au; A.wave = !A.wave; S.ed.auWave = A.wave; setMsg(A.wave ? 'Wave shows the sound behind the notes' : 'Wave is off: the notes alone'); render(); },
-  ausung: () => { const s = auSel(), L = s.length ? s : S.ed.au.notes; L.forEach(n => { n.shift = 0; n.centre = 0; n.vib = 1; n.ein = 1; n.eout = 1; n.lin = AU.ms; n.lout = AU.ms; }); setMsg(`${L.length} note${L.length > 1 ? 's' : ''} back as sung`); drawEditor(); },
+  ausung: () => { const s = auSel(), L = s.length ? s : S.ed.au.notes; L.forEach(n => { n.shift = 0; n.centre = 0; n.vib = 1; n.ein = 1; n.eout = 1; n.lin = AU.ms; n.lout = AU.ms; n.fmt = 0; }); setMsg(`${L.length} note${L.length > 1 ? 's' : ''} back as sung`); drawEditor(); },
   augainmenu: () => setMsg('Gain line ▾: Clear the gain line · Even out words (a proposal): the menu is not acted out'),
 });
 const auOpen = view => { S.ed.tid = 'vox'; S.ed.i = 0; S.ed.au = auFresh(view); S.ed.auItem = null; S.edWhy = null; S.panel = 'editor'; S.focus = 'editor'; desel(); ITEMS.vox[0].sel = true; S.sel = new Set(['vox']); S.tool = 'select'; S.msg = AU_MSG[view]; };

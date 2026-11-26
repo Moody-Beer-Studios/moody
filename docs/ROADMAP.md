@@ -1445,10 +1445,13 @@ mode built on arrangements, several projects open at once.
   and pulled to its notes (`listen::a_sung_phrase_*`). The editor is built too
   (2026-11-25, DESIGN *Audio in the Editor*, design page section 16a): the Editor's Pitch
   view, the notes found from the track, tuned, cut, joined, stretched and moved in pitch and
-  time. Left: a formant shift of its own
-  (a second curve that stretches each grain as it is laid, so that the envelope moves
-  apart from the pitch), and better large shifts (past an octave PSOLA thins; a phase
-  vocoder with the envelope kept would be the next shifter behind `Shifter`).
+  time. A formant shift of its own is heard (2026-11-26, design page section 16a, *A
+  formant shift per note*): a seventh value of a note, ±12 semitones, a second curve that
+  reads each grain faster or slower than it is laid, so that the envelope moves apart from
+  the pitch (`pitch.set_notes`'s `formant`, `pitch.shift_formants`; the listening pack's
+  `listen::a_sung_phrase_with_its_formants_moved`), set by a diamond under a selected note in
+  the Pitch view. Left: better large shifts (past an octave PSOLA thins; a phase vocoder with the envelope kept
+  would be the next shifter behind `Shifter`).
 
 - Several projects open at once (asked for 2026-11-20): a window per project, so that one
   can be looked at, copied from or played beside another. Until then a window holds one

@@ -183,6 +183,9 @@ impl App {
         let over_end = view.notes.iter().any(|(_, r)| {
             r.width() >= END_FROM && r.y_range().contains(p.y) && (p.x - r.left()).abs().min((p.x - r.right()).abs()) <= END_REACH
         });
+        if Self::formant_at(layout, p).is_some() && super::pitch::HANDLING.contains(&self.tool) {
+            return Some(CursorIcon::ResizeVertical);
+        }
         match self.tool {
             SPLIT if over_cut => Some(CursorIcon::ResizeHorizontal),
             STRETCH if over_end => Some(CursorIcon::ResizeHorizontal),

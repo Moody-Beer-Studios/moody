@@ -340,6 +340,32 @@ pub fn curve(sung: &Sung, edits: &PitchEdits) -> Curve {
         }
         spans.push((shape.frames, edited));
     }
+    ease_joins(&mut values, &spans, hop);
+    Curve { hop, values }
+}
+
+/// The curve that moves the formants of `sung` with `edits`: each note of the item at its
+/// formant all through it, and between two notes sung legato, where either is moved, eased
+/// from one to the other as the shift's curve is.
+pub fn formant_curve(sung: &Sung, edits: &PitchEdits) -> Curve {
+    let pitch = &sung.pitch;
+    let hop = pitch.hop_secs();
+    let mut values = vec![0.0; pitch.track.len()];
+    let notes = item_notes(sung, edits);
+    let mut spans: Vec<(Range<usize>, bool)> = Vec::with_capacity(notes.len());
+    for note in &notes {
+        let formant = edits.values_in(note.from, note.to).formant;
+        let frames = Shape::new(pitch, note).frames;
+        values[frames.clone()].fill(formant);
+        spans.push((frames, formant != 0.0));
+    }
+    ease_joins(&mut values, &spans, hop);
+    Curve { hop, values }
+}
+
+/// Between two touching spans of `values`, either `edited`, each side's own value held past
+/// the join and eased from the one to the other over `LEGATO` at least.
+fn ease_joins(values: &mut [f64], spans: &[(Range<usize>, bool)], hop: f64) {
     let h = ((0.5 * LEGATO / hop).ceil() as usize).max(1);
     for pair in spans.windows(2) {
         let ((a, edited_a), (b, edited_b)) = (&pair[0], &pair[1]);
@@ -357,7 +383,6 @@ pub fn curve(sung: &Sung, edits: &PitchEdits) -> Curve {
             *value = (1.0 - r) * left + r * right;
         }
     }
-    Curve { hop, values }
 }
 
 /// Where Correct sends a note whose centre (as shifted) is `centre`, MIDI with cents: the
@@ -564,6 +589,23 @@ mod tests {
     /// A G3 from 0.1 s that steps up to A3 for its last 0.25 s, to 1.1 s.
     fn stepping() -> Sung {
         sung(1.2, |t| (0.1..1.1).contains(&t).then_some(if t < 0.852 { 55.0 } else { 57.0 }))
+    }
+
+    #[test]
+    fn a_note_s_formants_are_moved_all_through_it_and_eased_into_a_legato_neighbour() {
+        let s = sung(1.2, |t| (0.1..1.1).contains(&t).then(|| 60.0 + 2.0 * ((t - 0.6) / 0.03).clamp(0.0, 1.0)));
+        assert_eq!(s.notes.len(), 2);
+        let v = NoteValues { formant: 3.0, ..NoteValues::AS_SUNG };
+        let edits = edit(&s, 1, v);
+        assert!(curve(&s, &edits).is_flat(), "the pitch is not moved");
+        let f = formant_curve(&s, &edits);
+        let second = &s.notes[1];
+        assert_eq!((f.at(0.3), f.at(0.5 * (second.from + second.to)), f.at(1.15)), (0.0, 3.0, 0.0));
+        // Across the join, no frame (4 ms) moves a third of the way; at the voice's ends
+        // nothing is heard to step.
+        let inside = (0.2 / f.hop()) as usize..(1.0 / f.hop()) as usize;
+        let most = f.values()[inside].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+        assert!(most < 1.0, "a step of {most} semitones in a frame");
     }
 
     #[test]

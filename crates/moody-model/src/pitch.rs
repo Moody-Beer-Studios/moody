@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 
 /// The most a note is shifted each way, semitones.
 pub const SHIFT_RANGE: f64 = 24.0;
+/// The most a note's formants are moved each way, semitones.
+pub const FORMANT_RANGE: f64 = 12.0;
 /// The longest an end of a note is made to take, seconds.
 pub const END_LONGEST: f64 = 0.3;
 /// The most a vibrato, or how far an end strays, is scaled: twice as sung.
@@ -63,6 +65,9 @@ pub struct NoteValues {
     pub into: End,
     #[serde(default, skip_serializing_if = "End::is_as_sung")]
     pub out: End,
+    /// Moves the formants and not the pitch, semitones (to the cent): up a smaller voice.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub formant: f64,
 }
 
 impl End {
@@ -84,7 +89,7 @@ impl End {
 
 impl NoteValues {
     pub const AS_SUNG: NoteValues =
-        NoteValues { shift: 0.0, centre: 0.0, vibrato: 1.0, drift: 1.0, into: End::AS_SUNG, out: End::AS_SUNG };
+        NoteValues { shift: 0.0, centre: 0.0, vibrato: 1.0, drift: 1.0, into: End::AS_SUNG, out: End::AS_SUNG, formant: 0.0 };
 
     pub fn is_as_sung(&self) -> bool {
         *self == NoteValues::AS_SUNG
@@ -100,6 +105,7 @@ impl NoteValues {
             drift: share(self.drift, 1.0, 1.0),
             into: self.into.clamped(),
             out: self.out.clamped(),
+            formant: if self.formant.is_nan() { 0.0 } else { self.formant.clamp(-FORMANT_RANGE, FORMANT_RANGE) },
         }
     }
 
@@ -110,6 +116,7 @@ impl NoteValues {
             && (0.0..=1.0).contains(&self.drift)
             && self.into.is_valid()
             && self.out.is_valid()
+            && (-FORMANT_RANGE..=FORMANT_RANGE).contains(&self.formant)
     }
 }
 
@@ -257,9 +264,10 @@ mod tests {
             drift: -1.0,
             into: End { amount: 5.0, len: Some(2.0) },
             out: End { amount: 0.5, len: Some(-1.0) },
+            formant: -20.0,
         };
         let held = wild.clamped();
-        assert_eq!((held.shift, held.centre, held.vibrato, held.drift), (24.0, 1.0, 1.0, 0.0));
+        assert_eq!((held.shift, held.centre, held.vibrato, held.drift, held.formant), (24.0, 1.0, 1.0, 0.0, -12.0));
         assert_eq!((held.into, held.out), (End { amount: 2.0, len: Some(0.3) }, End { amount: 0.5, len: Some(0.0) }));
         assert!(held.is_valid() && !wild.is_valid());
     }

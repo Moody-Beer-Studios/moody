@@ -339,6 +339,39 @@ fn a_sung_phrase_shifted_by_moodys_own_psola_keeps_its_vowel_and_does_not_click(
 }
 
 #[test]
+fn a_sung_phrase_with_its_formants_moved_keeps_its_pitch_and_does_not_click() {
+    use moody_dsp::pitch::{Input, Psola, Settings, Shifter, detect, marks, semitones};
+    use moody_dsp::resample::{Kernel, Quality};
+    let x = phrase();
+    let rate = RATE as f64;
+    let settings = Settings::default();
+    let track = detect(&x, rate, &settings);
+    let voiced = marks(&x, &track);
+    let before = splatter_db(&x, RATE, 9000.0);
+    // To the ends of the range, for the ears to say how far is of use.
+    for by in [-12.0, -7.0, -3.0, 3.0, 7.0, 12.0] {
+        let formant = |_: f64| by;
+        let input = Input { track: &track, voiced: &voiced, len: x.len(), curve: &|_| 0.0, formant: Some(&formant) };
+        let mut y = vec![0.0; x.len()];
+        Psola.plan(&input).play(&x, &Kernel::new(rate, rate, Quality::Offline), 0, &mut y);
+        let name = format!("phrase formants {}{by}", if by > 0.0 { "+" } else { "" });
+        hear("listen-pitch", &name, &stereo(&y), RATE);
+        // Each note is where it was sung, frame by frame through its vibrato.
+        let after = detect(&y, rate, &settings);
+        let worst = (0..after.len())
+            .filter(|n| [(0.15, 0.55), (1.0, 1.35), (1.85, 2.35)].iter().any(|(a, b)| (*a..*b).contains(&after.time(*n))))
+            .filter_map(|n| after.hz(n).zip(track.hz(n)))
+            .map(|(now, was)| semitones(was, now).abs() * 100.0)
+            .fold(0.0, f64::max);
+        assert!(worst < 8.0, "formants {by}: the pitch moves {worst:.1} cents");
+        let splatter = splatter_db(&y, RATE, 9000.0);
+        assert!(splatter < before.max(-100.0) + 10.0, "formants {by}: {splatter:.1} dB above 9 kHz (was {before:.1})");
+        let level = rms_db(&y) - rms_db(&x);
+        assert!(level.abs() < 3.0, "formants {by}: the level changes by {level:.1} dB");
+    }
+}
+
+#[test]
 fn a_sung_phrase_pulled_to_its_notes_loses_its_vibrato_and_the_flat_note() {
     use moody_dsp::pitch::{Input, Psola, Settings, Shifter, detect, marks, semitones};
     use moody_dsp::resample::{Kernel, Quality};
@@ -364,7 +397,7 @@ fn a_sung_phrase_pulled_to_its_notes_loses_its_vibrato_and_the_flat_note() {
         track.hz_at(t).zip(note).map_or(0.0, |(hz, note)| semitones(hz, note))
     };
     let voiced = marks(&x, &track);
-    let grains = Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve: &curve });
+    let grains = Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve: &curve, formant: None });
     let mut y = vec![0.0; x.len()];
     grains.play(&x, &Kernel::new(rate, rate, Quality::Offline), 0, &mut y);
     hear("listen-pitch", "phrase corrected", &stereo(&y), RATE);
@@ -398,7 +431,7 @@ fn a_sung_phrase_loses_its_vibrato_and_keeps_its_pitch_and_the_flat_note() {
     };
     let curve = |t: f64| track.hz_at(t).zip(slow(t)).map_or(0.0, |(hz, to)| semitones(hz, to));
     let voiced = marks(&x, &track);
-    let grains = Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve: &curve });
+    let grains = Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve: &curve, formant: None });
     let mut y = vec![0.0; x.len()];
     grains.play(&x, &Kernel::new(rate, rate, Quality::Offline), 0, &mut y);
     hear("listen-pitch", "phrase without vibrato", &stereo(&y), RATE);

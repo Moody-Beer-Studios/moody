@@ -169,6 +169,17 @@ pub(super) enum EdPress {
         base: (f64, f64),
         moved: bool,
     },
+    /// A formant handle of a selected note dragged in the Pitch view: the formants of the
+    /// notes `times` names, from `base`, the formant of the note pressed; `fine` is `⇧` at
+    /// the press.
+    PitchFormant {
+        at: Pos2,
+        item: ItemId,
+        times: String,
+        base: f64,
+        fine: bool,
+        moved: bool,
+    },
     /// A band dragged out from `at` in the Pitch view, over empty space: the notes it touches
     /// are selected, with `base` (those selected at the press) when `add`. Let go unmoved it
     /// is a click: the notes are let go of and the playhead placed.
@@ -429,7 +440,9 @@ impl App {
                 EdPress::Notes { edge: Edge::Start | Edge::End, .. } | EdPress::ItemEnd { .. } => {
                     Some(CursorIcon::ResizeHorizontal)
                 }
-                EdPress::Velocity { .. } | EdPress::GainMove { .. } => Some(CursorIcon::ResizeVertical),
+                EdPress::Velocity { .. } | EdPress::GainMove { .. } | EdPress::PitchFormant { .. } => {
+                    Some(CursorIcon::ResizeVertical)
+                }
                 EdPress::WaveHandle { handle: super::WaveHandle::Gain, .. } => Some(CursorIcon::ResizeVertical),
                 EdPress::WaveHandle { .. } => Some(CursorIcon::Crosshair),
                 EdPress::Warp { moved: true, .. } => Some(CursorIcon::ResizeHorizontal),
@@ -897,6 +910,7 @@ impl App {
             EdPress::PitchMove { .. } => self.pitch_drag(p, layout, !snap, mods.shift),
             EdPress::PitchBand { .. } => self.pitch_band(p, layout),
             EdPress::PitchEnd { .. } => self.pitch_end_drag(p, mods.shift),
+            EdPress::PitchFormant { .. } => self.pitch_formant_drag(p),
             EdPress::PitchCut { .. } | EdPress::PitchStretch { .. } => self.pitch_cut_drag(p, layout, snap),
             EdPress::WaveHandle { .. } => self.wave_handle_drag(p, layout),
             EdPress::Warp { .. } => self.wave_warp_drag(p, layout, snap),
