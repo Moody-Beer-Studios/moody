@@ -1432,7 +1432,8 @@ mode built on arrangements, several projects open at once.
   view, the notes found from the track, tuned, cut, joined, stretched and moved in pitch and
   time. Left: a formant shift of its own
   (a second curve that stretches each grain as it is laid, so that the envelope moves
-  apart from the pitch), and better large shifts (past an octave PSOLA thins; a phase
+  apart from the pitch; planned 2026-11-26 as a seventh value of a note with a handle in the
+  Pitch view, design page section 16a, *A formant shift per note*), and better large shifts (past an octave PSOLA thins; a phase
   vocoder with the envelope kept would be the next shifter behind `Shifter`).
 
 - Several projects open at once (asked for 2026-11-20): a window per project, so that one
