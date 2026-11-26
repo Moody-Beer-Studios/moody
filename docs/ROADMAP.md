@@ -1664,6 +1664,17 @@ Not planned and not in the SPEC: worth a look once the rest is in, and only then
 - Tablature and drum notation (asked for 2026-11-26): "(guitar) tablature and drum
   notation right inside Moody (plus printing that to PDF). Then it would be able to
   completely replace our GP + Reaper setup."
+- A guitar recording made into tab (thought of 2026-11-26): not only the notes but the
+  string and fret of each, and the techniques. Notes first (single lines: the detector,
+  onsets and notes of `moody-analysis`; chords: a model such as Basic Pitch, Apache-2.0,
+  or TabCNN, licence unknown, through ONNX), best from the DI the Helix records beside the
+  amp. Then the string: what the sound says (the inharmonicity of each string, fitted to
+  the user's guitar from a few notes played on each; where the string was plucked, from
+  the harmonics it lacks) weighed against what a hand can play (the cheapest path through
+  the possible frets, as a Viterbi over position shifts, stretches and one note a string).
+  Bends, slides, hammer-ons, vibrato and harmonics read from the pitch curve and the
+  onsets. GuitarSet (a string and fret for every note) to measure against. Builds on the
+  tablature above and on Audio to MIDI; single DI lines first.
 - Other DAWs' projects in, open formats out (asked for 2026-11-26): import Cubase and
   Reaper projects, "and export to certain open formats".
 - A laptop's mic with its speakers on (asked for 2026-11-26): record with the laptop's mic
