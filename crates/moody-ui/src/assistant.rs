@@ -375,6 +375,10 @@ impl App {
                 who: comments.name(m.by).unwrap_or("Someone").to_string(),
                 text: comments.plain(&m.text),
                 assistant: m.by == ASSISTANT,
+                proposal: m.proposal.as_ref().map(|p| {
+                    let by = m.applied.map(|(by, _)| comments.name(by).unwrap_or("someone").to_string());
+                    (p.says.clone(), by)
+                }),
             })
             .collect();
         let described = moody_assistant::describe::on(&self.session, &c.on);
@@ -487,7 +491,8 @@ impl App {
         }
         let text = match (reply.declined, reply.text.trim()) {
             (true, _) => Err("the service declined to answer".to_string()),
-            (false, "") if work.proposal.is_some() => Ok("A proposal:".to_string()),
+            // A proposal and no words: its line says what it does.
+            (false, "") if work.proposal.is_some() => Ok(work.proposal.as_ref().map(|p| p.says.clone()).unwrap_or_default()),
             (false, "") => Err("it answered with nothing".to_string()),
             (false, text) if reply.cut => Ok(format!("{text} …")),
             (false, text) => Ok(text.to_string()),

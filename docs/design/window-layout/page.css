@@ -685,3 +685,13 @@ td.k { white-space: nowrap; }
 .izm { width: auto; }
 .izm td, .izm th { padding-right: 28px; }
 .izm td { vertical-align: top; }
+/* a conversation read in the Comments window (a proposal): it takes the list's place, whole */
+.cmp .cslot { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.cpop.cread { position: static; width: auto; flex: 1; min-height: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+.cpop.cread .ch { padding-left: 2px; }
+.cpop.cread .cms { max-height: none; flex: 1; min-height: 0; }
+.cpop.cread .cin { margin: 8px 0 0; }
+.cpop .cback svg { transform: scaleX(-1); }
+.cprop.whole { flex-wrap: wrap; }
+.cprop.whole span { flex: 1 0 100%; white-space: normal; overflow: visible; line-height: 1.35; padding: 2px 0 3px; }
+.cm .capplied { margin-top: 3px; font-size: 10.5px; color: var(--dim); }
