@@ -326,17 +326,29 @@ pub(crate) const LINES: &[Gesture] = &[
     on(GHOSTS, Double, Tools::ANY, Keys::ANY, "The Editor goes over to the ghost's item, selected alone; the view stays as it is.")
         .when("Second press within 0.5 s on a ghost of the same item, where no note of the edited item is under the pointer; it wins over what the tool would do with that press"),
     // The Waveform view of an audio item (16a): the gain line and the waveform under it.
-    on(GAIN, Click, AS_SELECT_BUT_STRETCH, Keys::ANY, "Gives the keys to the Editor; the line stays as it is.")
-        .when("Within 6 points of a gain point, or 5 of the line, inside the item; the line wins over an end of the item"),
-    on(GAIN, Drag, AS_SELECT_BUT_STRETCH, Keys::PLAIN.free(SHIFT | CMD | ALT | CTRL), "Moves the point pressed, or the two points either side of the line pressed (the one at an end of the line), up or down by 0.1 dB a point, as one undo step: the line is drawn 10 points a dB, so it stays under the pointer. While ⇧ is held it goes finer, 0.01 dB a point. A label says the level. On a line with no points it makes one where it was pressed.")
+    on(&[GAIN_LINE], Click, AS_SELECT_BUT_STRETCH, Keys::ANY, "Gives the keys to the Editor; the line and the points selected stay as they are.")
+        .when("Within 5 points of the line, inside the item, off its points; the line wins over an end of the item"),
+    on(&[GAIN_POINT], Click, AS_SELECT_BUT_STRETCH, Keys::PLAIN.free(ALT | CTRL), "Selects the point alone and gives the keys to the Editor: at the press when it was not selected, on release when it was one of several. The line stays as it is.")
+        .when("Within 6 points of a gain point; a press let go within 2 points up or down"),
+    on(&[GAIN_POINT], Click, AS_SELECT_BUT_STRETCH, Keys::held(CMD).free(ALT | CTRL), "Toggles the point in the selection: added at the press, taken out on release when it was in it."),
+    on(&[GAIN_POINT], Click, AS_SELECT_BUT_STRETCH, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Toggles the point in the selection at once, on the press, as on an automation point. No drag follows.")
+        .when("⇧ wins over ⌘"),
+    nothing(&[GAIN_POINT], Drag, AS_SELECT_BUT_STRETCH, Keys::held(SHIFT).free(CMD | ALT | CTRL), "⇧ at the press toggles the point; ⇧ pressed after it makes the drag finer"),
+    on(&[GAIN_POINT], Drag, AS_SELECT_BUT_STRETCH, Keys::PLAIN.free(CMD | ALT | CTRL), "Moves every gain point selected (the one pressed is selected first; ⌘ adds it to them) up or down by as much, 0.1 dB a point, as one undo step: the line is drawn 10 points a dB, so the point pressed stays under the pointer. While ⇧ is held it goes finer, 0.01 dB a point. A label says the level, and how many points move: +2.0 dB · 3 points.")
         .when("Starts after 2 points up or down; a point under the waveform's foot starts from the level drawn there; ⇧ is read every frame, and what was dragged before it changed stays")
+        .cursor("ResizeVertical"),
+    on(&[GAIN_LINE], Drag, AS_SELECT_BUT_STRETCH, Keys::PLAIN.free(SHIFT | CMD | ALT | CTRL), "Moves the two points either side of the line pressed (the one at an end of the line), or every point selected when those two are, up or down by 0.1 dB a point, as one undo step. While ⇧ is held it goes finer, 0.01 dB a point. A label says the level. On a line with no points it makes one where it was pressed.")
+        .when("Starts after 2 points up or down; ⇧ is read every frame, and what was dragged before it changed stays")
         .cursor("ResizeVertical"),
     on(GAIN, Hover, AS_SELECT_BUT_STRETCH, Keys::ANY, "The pointer shows that the line goes up and down.")
         .cursor("ResizeVertical"),
-    on(&[WAVEFORM], Click, AS_SELECT_BUT_STRETCH, Keys::ANY, "Lets go of the stretch selected and places the playhead at the pointer, on the Editor's grid, on release; ⌘: exactly at the pointer, read on release.")
+    on(&[WAVEFORM], Click, AS_SELECT_BUT_STRETCH, Keys::ANY, "Lets go of the stretch and the gain points selected and places the playhead at the pointer, on the Editor's grid, on release; ⌘: exactly at the pointer, read on release.")
         .when("A press let go within 3 points"),
-    on(&[WAVEFORM], Drag, AS_SELECT_BUT_STRETCH, Keys::ANY, "Selects a stretch of time inside the item, lit, from the press to the pointer and not snapped: what ⌥↑ and ⌥↓ raise and lower the gain line over and ⌫ puts back to 0 dB. The playhead stays.")
+    on(&[WAVEFORM], Drag, AS_SELECT_BUT_STRETCH, Keys::PLAIN.free(ALT | CTRL), "Selects a stretch of time inside the item, lit, from the press to the pointer and not snapped: what ⌥↑ and ⌥↓ raise and lower the gain line over and ⌫ puts back to 0 dB. The gain points inside it are selected, in place of those selected: a drag on one moves them all. A label says 0.900 s · 4 points. The playhead stays.")
         .when("Starts after 3 points sideways"),
+    on(&[WAVEFORM], Drag, AS_SELECT_BUT_STRETCH, Keys::held(SHIFT).free(CMD | ALT | CTRL), "As the plain drag, the points inside added to those selected at the press; the stretch is the new one.")
+        .when("⇧ or ⌘ is read at the press only"),
+    on(&[WAVEFORM], Drag, AS_SELECT_BUT_STRETCH, Keys::held(CMD).free(ALT | CTRL), "As with ⇧: ⌘ adds."),
     // The item's own handles in the Waveform view (16a): its fades, its gain and, with Stretch, its warp markers.
     on(&[WAVE_FADE, WAVE_GAIN], Click, AS_SELECT_BUT_STRETCH, Keys::ANY, "Selects the item alone in the timeline, at the press, and gives the keys to the Editor; nothing changes.")
         .when("The fade's corner, 18 × 16 points at the top of an end of the item, or within 6 points of the dot where the fade ends; the gain tab, 64 × 16 at the top in the middle of the item in sight. The handles win over the gain line and the item's ends"),
@@ -433,7 +445,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Starts after 3 points sideways; lit while dragged"),
     nothing(WAVE, Click, MUTING, Keys::ANY, "Mute works on a stretch dragged over"),
     // Escape while the button is down.
-    on(WAVE, Escape, Tools::but(&[SPLIT]), Keys::ANY, "Takes back what the press and its drag did: a gain line moved, drawn or erased is as it was, and a stretch being selected or muted is let go, none selected. No undo step."),
+    on(WAVE, Escape, Tools::but(&[SPLIT]), Keys::ANY, "Takes back what the press and its drag did: a gain line moved, drawn or erased is as it was, and a stretch being selected or muted is let go, none selected; the gain points a stretch took stay selected. No undo step."),
     on(WAVE, Escape, SPLITTING, Keys::ANY, AS_NO_BUTTON)
         .when("The cut is made at the press and stays"),
     on(NOTES, Escape, Tools::but(&[SPLIT, MUTE]), Keys::ANY, "Takes back what the press and its drag did to the notes (moved, copied, resized, stretched, deleted, painted): no undo step. The selection stays as the press left it, and letting go does nothing more."),

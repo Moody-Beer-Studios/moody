@@ -99,7 +99,8 @@ pub(super) enum EdPress {
     },
     /// Gain points of an audio item dragged up and down (16a): `which` with the level each
     /// was drawn at when pressed, or `new`, the source second of a point the drag makes on a
-    /// line that had none; `line` as it was at the press; `finer` what `⇧` made of the drag.
+    /// line that had none; `line` as it was at the press; `finer` what `⇧` made of the drag;
+    /// `then` the points selected (source seconds) if it is let go without moving.
     GainMove {
         at: Pos2,
         item: ItemId,
@@ -108,6 +109,7 @@ pub(super) enum EdPress {
         new: Option<f64>,
         finer: crate::finer::Finer,
         moved: bool,
+        then: Option<Vec<f64>>,
     },
     /// The gain line drawn by the Draw tool: the line as at the press, and the points drawn
     /// so far as (source second, dB); `last` where the pointer was when one was last drawn.
@@ -208,13 +210,15 @@ pub(super) enum EdPress {
         marker: bool,
         moved: bool,
     },
-    /// A stretch of time dragged out over the waveform from `from` (seconds): selected, or
-    /// with `mute` muted on release.
+    /// A stretch of time dragged out over the waveform from `from` (seconds): selected, with
+    /// the gain points inside it added to `kept` (source seconds), or with `mute` muted on
+    /// release.
     Stretch {
         at: Pos2,
         from: f64,
         mute: bool,
         moved: bool,
+        kept: Vec<f64>,
     },
 }
 
