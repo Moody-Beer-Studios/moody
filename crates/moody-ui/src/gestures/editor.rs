@@ -328,11 +328,8 @@ pub(crate) const LINES: &[Gesture] = &[
     // The Waveform view of an audio item (16a): the gain line and the waveform under it.
     on(GAIN, Click, AS_SELECT_BUT_STRETCH, Keys::ANY, "Gives the keys to the Editor; the line stays as it is.")
         .when("Within 6 points of a gain point, or 5 of the line, inside the item; the line wins over an end of the item"),
-    on(GAIN, Drag, AS_SELECT_BUT_STRETCH, Keys::PLAIN.free(CMD | ALT | CTRL), "Moves the point pressed, or the two points either side of the line pressed (the one at an end of the line), up or down by 0.1 dB a point, as one undo step: the line is drawn 10 points a dB, so it stays under the pointer. A label says the level. On a line with no points it makes one where it was pressed.")
-        .when("Starts after 2 points up or down; a point under the waveform's foot starts from the level drawn there")
-        .cursor("ResizeVertical"),
-    on(GAIN, Drag, AS_SELECT_BUT_STRETCH, Keys::held(SHIFT).free(CMD | ALT | CTRL), "As the plain drag, finer: 0.01 dB a point.")
-        .when("⇧ is read at the press only")
+    on(GAIN, Drag, AS_SELECT_BUT_STRETCH, Keys::PLAIN.free(SHIFT | CMD | ALT | CTRL), "Moves the point pressed, or the two points either side of the line pressed (the one at an end of the line), up or down by 0.1 dB a point, as one undo step: the line is drawn 10 points a dB, so it stays under the pointer. While ⇧ is held it goes finer, 0.01 dB a point. A label says the level. On a line with no points it makes one where it was pressed.")
+        .when("Starts after 2 points up or down; a point under the waveform's foot starts from the level drawn there; ⇧ is read every frame, and what was dragged before it changed stays")
         .cursor("ResizeVertical"),
     on(GAIN, Hover, AS_SELECT_BUT_STRETCH, Keys::ANY, "The pointer shows that the line goes up and down.")
         .cursor("ResizeVertical"),
@@ -384,11 +381,8 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("A handle sits on the pitch line at each end of a selected note; a press within 6 points takes it; ⇧ is read every frame"),
     on(&[PITCH_HANDLE], Click, HANDLING, Keys::ANY, "Gives the keys to the Editor; the notes stay as they are."),
     on(&[PITCH_HANDLE], Double, HANDLING, Keys::ANY, "Puts both values of that end of the selected notes back as sung, as one undo step."),
-    on(&[PITCH_FORMANT], Drag, HANDLING, Keys::PLAIN.free(CMD | ALT | CTRL), "Moves the formants of the selected notes, every one by as much, as one undo step: up 0.05 semitones a point (a smaller voice), down a bigger one, ±12 at most; the pitch stays. A label says Formant +1.50 st · smaller.")
-        .when("A diamond sits 8 points under the middle of a selected note's bar; a press within 6 points takes it")
-        .cursor("ResizeVertical"),
-    on(&[PITCH_FORMANT], Drag, HANDLING, Keys::held(SHIFT).free(CMD | ALT | CTRL), "As the plain drag, finer: 0.01 semitones a point.")
-        .when("⇧ at the press")
+    on(&[PITCH_FORMANT], Drag, HANDLING, Keys::PLAIN.free(SHIFT | CMD | ALT | CTRL), "Moves the formants of the selected notes, every one by as much, as one undo step: up 0.05 semitones a point (a smaller voice), down a bigger one, ±12 at most; the pitch stays. While ⇧ is held it goes finer, 0.01 semitones a point. A label says Formant +1.50 st · smaller.")
+        .when("A diamond sits 8 points under the middle of a selected note's bar; a press within 6 points takes it; ⇧ is read every frame, and what was dragged before it changed stays")
         .cursor("ResizeVertical"),
     on(&[PITCH_FORMANT], Click, HANDLING, Keys::ANY, "Gives the keys to the Editor; the notes stay as they are."),
     on(&[PITCH_FORMANT], Double, HANDLING, Keys::ANY, "Puts the formants of the selected notes back as sung, as one undo step."),

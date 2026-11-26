@@ -161,12 +161,12 @@ function auPress(mx, my, e) {
   if (!pitch) {
     if (tool === 'draw') { drag = { kind: 'augain', draw: true, G, au: true, last: null, lx: mx, ly: my }; return auDrag(drag, e); }
     const h = auGainHit(G, mx, my);
-    if (h && h.pts) { drag = { kind: 'augain', G, au: true, y: e.clientY, o: h.pts.map(i => [A.gain[i], A.gain[i].db]), lead: A.gain[h.pts[0]], lx: mx, ly: my }; return drawEditor(); }
+    if (h && h.pts) { drag = { kind: 'augain', G, au: true, y: e.clientY, fine: e.shiftKey, o: h.pts.map(i => [A.gain[i], A.gain[i].db]), lead: A.gain[h.pts[0]], lx: mx, ly: my }; return drawEditor(); }
     setMsg(h && h.none ? 'The gain line is flat at 0 dB: Draw adds a point' : 'A click places the playhead and a drag selects a stretch of time: not acted out here'); return drawEditor(); }
   const fh = auFmtHit(G, mx, my);
   if (fh) { const sel = A.notes.filter(q => q.sel);
     if (e.detail >= 2) { sel.forEach(q => q.fmt = 0); setMsg(`Formants back as sung on ${sel.length} note${sel.length > 1 ? 's' : ''}`); return drawEditor(); }
-    drag = { kind: 'aufmt', G, au: true, n: fh, y: e.clientY, o: sel.map(q => [q, q.fmt || 0]), lx: mx, ly: my }; return drawEditor(); }
+    drag = { kind: 'aufmt', G, au: true, n: fh, y: e.clientY, fine: e.shiftKey, o: sel.map(q => [q, q.fmt || 0]), lx: mx, ly: my }; return drawEditor(); }
   const eh = auEndHit(G, mx, my);
   if (eh) { const inn = eh.k === 'in', key = inn ? 'ein' : 'eout', len = inn ? 'lin' : 'lout', nm = inn ? 'In' : 'Out', sel = A.notes.filter(q => q.sel);
     if (e.detail >= 2) { sel.forEach(q => { q[key] = 1; q[len] = AU.ms; }); setMsg(`${nm} back as sung (100%, ${AU.ms} ms) on ${sel.length} note${sel.length > 1 ? 's' : ''}`); return drawEditor(); }
@@ -178,14 +178,19 @@ function auPress(mx, my, e) {
   if (!e.shiftKey && !e.metaKey) clear();
   drag = { kind: 'auband', G, au: true, x0: mx, y0: my, x1: mx, y1: my, was: A.notes.map(q => q.sel), lx: mx, ly: my }; drawEditor();
 }
+// ⇧, read every frame, makes a value's drag finer; what was dragged before it changed stays, so nothing jumps
+function auFiner(d, e, per, fine) {
+  if (!!e.shiftKey !== d.fine) { d.kept = (d.kept || 0) + (d.y - e.clientY) * (d.fine ? fine : per); d.y = e.clientY; d.fine = !!e.shiftKey; }
+  return (d.kept || 0) + (d.y - e.clientY) * (d.fine ? fine : per);
+}
 function auDrag(d, e) {
   const G = d.G, A = S.ed.au, r = G.cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top; d.lx = mx; d.ly = my;
   if (d.kind === 'augain') {
     if (d.draw) { const st = clamp(Math.round(G.tx(mx) / .05) * .05, 0, AU.len), db = G.yDb(my), a = d.last == null ? st : Math.min(d.last, st), b = d.last == null ? st : Math.max(d.last, st);
       for (let s = a; s <= b + 1e-6; s += .05) { const i = A.gain.findIndex(p => Math.abs(p.t - s) < .025); if (i >= 0) A.gain[i].db = db; else A.gain.push({ t: +s.toFixed(3), db }); }
       A.gain.sort((p, q) => p.t - q.t); d.last = st; d.label = `${auSigned(db)} dB`; }
-    else { const dd = (d.y - e.clientY) / 10 * (e.shiftKey ? .2 : 1); d.o.forEach(([p, db]) => p.db = clamp(Math.round((db + dd) * 10) / 10, -12, 6)); d.label = `${auSigned(d.lead.db)} dB`; } }
-  if (d.kind === 'aufmt') { const dd = (d.y - e.clientY) * (e.shiftKey ? .01 : .05); // up: formants up, a smaller voice; ⇧ finer
+    else { const dd = auFiner(d, e, .1, .02); d.o.forEach(([p, db]) => p.db = clamp(Math.round((db + dd) * 10) / 10, -12, 6)); d.label = `${auSigned(d.lead.db)} dB`; } }
+  if (d.kind === 'aufmt') { const dd = auFiner(d, e, .05, .01); // up: formants up, a smaller voice; ⇧ finer
     d.o.forEach(([q, f]) => q.fmt = clamp(Math.round((f + dd) * 100) / 100, -12, 12)); d.label = auFmtText(d.n.fmt); }
   if (d.kind === 'auend') { let dy = d.y - e.clientY, dx = (e.clientX - d.x) * (d.inn ? -1 : 1); // up: a bigger amount; away from the note: a longer length
     if (e.shiftKey) { if (Math.abs(dy) >= Math.abs(dx)) dx = 0; else dy = 0; } // ⇧ read every frame, as for a note: one direction

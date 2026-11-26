@@ -40,6 +40,36 @@ pub(super) enum Release {
     Remove,
 }
 
+/// An up-and-down drag of a value that `⇧`, read every frame, makes finer. When `⇧` is
+/// pressed or let go mid-drag, what was dragged so far is kept and only what follows counts
+/// at the new rate, so the value goes on from where it is instead of jumping.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Finer {
+    /// Where the pointer was, up and down, when the rate last changed.
+    from: f32,
+    /// What was dragged before then, in the value.
+    kept: f64,
+    fine: bool,
+}
+
+impl Finer {
+    pub(super) fn new(y: f32, fine: bool) -> Self {
+        Finer { from: y, kept: 0.0, fine }
+    }
+
+    /// How far the value is dragged up with the pointer at `y`, in whole points: `per` a
+    /// point, `fine_per` while `fine` (`⇧` now).
+    pub(super) fn by(&mut self, y: f32, fine: bool, per: f64, fine_per: f64) -> f64 {
+        let rate = |fine: bool| if fine { fine_per } else { per };
+        let up = |from: f32| (from - y).round() as f64;
+        if fine != self.fine {
+            self.kept += up(self.from) * rate(self.fine);
+            (self.from, self.fine) = (y, fine);
+        }
+        self.kept + up(self.from) * rate(fine)
+    }
+}
+
 pub(super) enum EdPress {
     None,
     /// Notes moved, copied, resized or stretched: `which` are their places as at the press,
@@ -99,14 +129,14 @@ pub(super) enum EdPress {
     },
     /// Gain points of an audio item dragged up and down (16a): `which` with the level each
     /// was drawn at when pressed, or `new`, the source second of a point the drag makes on a
-    /// line that had none; `line` as it was at the press; `fine` with `⇧`.
+    /// line that had none; `line` as it was at the press; `finer` what `⇧` made of the drag.
     GainMove {
         at: Pos2,
         item: ItemId,
         line: GainLine,
         which: Vec<(usize, f64)>,
         new: Option<f64>,
-        fine: bool,
+        finer: Finer,
         moved: bool,
     },
     /// The gain line drawn by the Draw tool: the line as at the press, and the points drawn
@@ -170,14 +200,14 @@ pub(super) enum EdPress {
         moved: bool,
     },
     /// A formant handle of a selected note dragged in the Pitch view: the formants of the
-    /// notes `times` names, from `base`, the formant of the note pressed; `fine` is `⇧` at
-    /// the press.
+    /// notes `times` names, from `base`, the formant of the note pressed; `finer` what `⇧`
+    /// made of the drag.
     PitchFormant {
         at: Pos2,
         item: ItemId,
         times: String,
         base: f64,
-        fine: bool,
+        finer: Finer,
         moved: bool,
     },
     /// A band dragged out from `at` in the Pitch view, over empty space: the notes it touches
@@ -910,12 +940,12 @@ impl App {
             EdPress::PitchMove { .. } => self.pitch_drag(p, layout, !snap, mods.shift),
             EdPress::PitchBand { .. } => self.pitch_band(p, layout),
             EdPress::PitchEnd { .. } => self.pitch_end_drag(p, mods.shift),
-            EdPress::PitchFormant { .. } => self.pitch_formant_drag(p),
+            EdPress::PitchFormant { .. } => self.pitch_formant_drag(p, mods.shift),
             EdPress::PitchCut { .. } | EdPress::PitchStretch { .. } => self.pitch_cut_drag(p, layout, snap),
             EdPress::WaveHandle { .. } => self.wave_handle_drag(p, layout),
             EdPress::Warp { .. } => self.wave_warp_drag(p, layout, snap),
             EdPress::GainMove { .. } | EdPress::GainDraw { .. } | EdPress::GainErase { .. } | EdPress::Stretch { .. } => {
-                self.wave_drag(p, layout, moved)
+                self.wave_drag(p, layout, moved, mods.shift)
             }
             EdPress::ItemEnd { at, right, edges, moved } => {
                 let started = !*moved && (p.x - at.x).abs() > 3.0;

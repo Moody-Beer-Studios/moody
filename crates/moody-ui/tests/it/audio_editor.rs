@@ -106,6 +106,19 @@ fn a_drag_on_the_gain_line_moves_it_a_tenth_of_a_db_a_point_as_one_step() {
     // ⇧ finer: 0.01 dB a point.
     rig.drag(on_line(&rig, 1.0, -1.0), on_line(&rig, 1.0, -1.0) - vec2(0.0, 50.0), SHIFT);
     assert_eq!(levels(&rig), [(1.0, -0.5), (3.0, -9.0)]);
+    // ⇧ is read while dragging: up 10 points plain, 40 with ⇧, 10 plain again, and the level
+    // never jumps back to what the whole drag would be at one rate.
+    let from = on_line(&rig, 1.0, -0.5);
+    rig.press(from, NONE);
+    rig.move_to(from - vec2(0.0, 5.0), NONE);
+    rig.move_to(from - vec2(0.0, 10.0), NONE);
+    rig.move_to(from - vec2(0.0, 10.0), SHIFT);
+    rig.move_to(from - vec2(0.0, 50.0), SHIFT);
+    assert!(rig.texts_in(rig.editor().zone).iter().any(|t| t == "+0.90 dB"), "{:?}", rig.texts_in(rig.editor().zone));
+    rig.move_to(from - vec2(0.0, 50.0), NONE);
+    rig.move_to(from - vec2(0.0, 60.0), NONE);
+    rig.release(from - vec2(0.0, 60.0), NONE);
+    assert_eq!(levels(&rig), [(1.0, 1.9), (3.0, -9.0)]);
 }
 
 #[test]
@@ -689,6 +702,22 @@ fn a_formant_handle_dragged_moves_the_formants_of_the_notes_selected_and_a_doubl
     rig.move_to(at + vec2(0.0, 30.0), SHIFT);
     rig.release(at + vec2(0.0, 30.0), SHIFT);
     assert_eq!(values_near(&rig, 1.2).unwrap().formant, 1.2);
+    // ⇧ is read while dragging, and what was dragged before it changed stays: down 10 plain
+    // (−0.5), 20 with ⇧ (−0.2), up 20 plain (+1.0).
+    let at = formant_of(&rig, g3).at;
+    rig.press(at, NONE);
+    rig.move_to(at + vec2(0.0, 5.0), NONE);
+    rig.move_to(at + vec2(0.0, 10.0), NONE);
+    rig.move_to(at + vec2(0.0, 10.0), SHIFT);
+    rig.move_to(at + vec2(0.0, 30.0), SHIFT);
+    let said = rig.texts_in(rig.editor().zone);
+    assert!(said.iter().any(|t| t == "Formant +0.50 st · smaller"), "{said:?}");
+    rig.move_to(at + vec2(0.0, 30.0), NONE);
+    rig.move_to(at + vec2(0.0, 10.0), NONE);
+    rig.release(at + vec2(0.0, 10.0), NONE);
+    assert_eq!(values_near(&rig, 1.2).unwrap().formant, 1.5);
+    rig.key(Key::Z, CMD);
+    assert_eq!(values_near(&rig, 1.2).unwrap().formant, 1.2, "one undo step");
     // Escape takes a drag back.
     let at = formant_of(&rig, g3).at;
     rig.press(at, NONE);

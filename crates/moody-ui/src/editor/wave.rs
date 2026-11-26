@@ -13,10 +13,10 @@
 //! Pitch: the notes found in the sound, on the piano roll's rows (`pitch.rs`).
 
 use super::draw::text_in;
-use super::press::EdPress;
+use super::press::{EdPress, Finer};
 use super::{EditorLayout, GAP, HEAD_H, KEYS_W, RULER_H};
 use crate::app::{App, DRAW, ERASE, MUTE, SPLIT, STRETCH};
-use crate::gestures::{Kind, editor as places};
+use crate::gestures::{Kind, SHIFT, editor as places};
 use crate::kit::State;
 use crate::panel::{self, Lower};
 use eframe::egui::{Align2, Color32, CursorIcon, FontId, Mesh, Modifiers, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
@@ -430,7 +430,8 @@ impl App {
                         return;
                     }
                 };
-                self.editor.press = EdPress::GainMove { at: p, item: id, line, which, new, fine: mods.shift, moved: false };
+                let finer = Finer::new(p.y, mods.shift);
+                self.editor.press = EdPress::GainMove { at: p, item: id, line, which, new, finer, moved: false };
             }
         }
     }
@@ -441,17 +442,18 @@ impl App {
     }
 
     /// The pointer held down at `p` in the Waveform view.
-    pub(super) fn wave_drag(&mut self, p: Pos2, layout: &EditorLayout, moved_now: bool) {
+    /// `fine`: `⇧` now, which makes a drag of the gain line finer.
+    pub(super) fn wave_drag(&mut self, p: Pos2, layout: &EditorLayout, moved_now: bool, fine: bool) {
         let Some(item) = layout.item.and_then(|id| self.session.project().item(id)).map(|f| f.item.clone()) else { return };
         match &mut self.editor.press {
-            EdPress::GainMove { at, item: id, line, which, new, fine, moved } => {
+            EdPress::GainMove { at, item: id, line, which, new, finer, moved } => {
                 let dy = at.y - p.y;
                 if !*moved && dy.abs() <= 2.0 {
                     return;
                 }
                 let first = !*moved;
                 *moved = true;
-                let delta = dy.round() as f64 * if *fine { 0.01 } else { 0.1 };
+                let delta = (finer.by(p.y, fine, 0.1, 0.01) * 100.0).round() / 100.0;
                 let mut out = line.clone();
                 let mut lead = None;
                 for (i, base) in which.iter() {
@@ -463,9 +465,9 @@ impl App {
                     out = out.with_point(s, v).unwrap_or(out);
                     lead = Some(v);
                 }
-                let (id, fine) = (*id, *fine);
+                let id = *id;
                 if first {
-                    self.editor_drags();
+                    self.does_live(Kind::Drag, SHIFT);
                 }
                 self.editor.label = lead.map(|db| db_label(db, fine));
                 self.preview_line(id, out);

@@ -1,13 +1,13 @@
 //! The formant handle of the notes selected in the Pitch view (16a, "A formant shift per
 //! note"): a small diamond under the middle of a selected note's bar. A drag up or down
-//! moves the formants of every note selected by as much, 0.05 semitones a point, `⇧` at the
-//! press 0.01 (`pitch.shift_formants`); a double click puts them back as sung. A note whose
+//! moves the formants of every note selected by as much, 0.05 semitones a point, 0.01 while
+//! `⇧` is held (`pitch.shift_formants`); a double click puts them back as sung. A note whose
 //! formants are moved shows its diamond faint while it is not selected.
 
 use super::EditorLayout;
-use super::press::EdPress;
+use super::press::{EdPress, Finer};
 use crate::app::App;
-use crate::gestures::{Kind, editor as places};
+use crate::gestures::{Kind, SHIFT, editor as places};
 use eframe::egui::{Painter, Pos2, Shape, Stroke, pos2, vec2};
 use moody_model::{Item, ItemId};
 use serde_json::json;
@@ -99,25 +99,25 @@ impl App {
             self.act("pitch.set_notes", json!({ "item": item.id.to_string(), "notes": times, "formant": 0.0 }));
             return true;
         }
-        self.editor.press = EdPress::PitchFormant { at: p, item: item.id, times, base: handle.formant, fine, moved: false };
+        let finer = Finer::new(p.y, fine);
+        self.editor.press = EdPress::PitchFormant { at: p, item: item.id, times, base: handle.formant, finer, moved: false };
         true
     }
 
-    /// A formant handle dragged to `p`.
-    pub(super) fn pitch_formant_drag(&mut self, p: Pos2) {
-        let EdPress::PitchFormant { at, item, times, base, fine, moved } = &mut self.editor.press else { return };
+    /// A formant handle dragged to `p`; `fine` is `⇧` now, which makes the drag finer.
+    pub(super) fn pitch_formant_drag(&mut self, p: Pos2, fine: bool) {
+        let EdPress::PitchFormant { at, item, times, base, finer, moved } = &mut self.editor.press else { return };
         let started = !*moved && (p - *at).length() > DRAG_FROM;
         *moved |= started;
         if !*moved {
             return;
         }
-        let (at, item, times, base, fine): (Pos2, ItemId, String, f64, bool) = (*at, *item, times.clone(), *base, *fine);
+        let by = (finer.by(p.y, fine, PER_PT, FINE_PER_PT) * 100.0).round() / 100.0;
+        let (item, times, base): (ItemId, String, f64) = (*item, times.clone(), *base);
         if started {
-            self.does(Kind::Drag);
+            self.does_live(Kind::Drag, SHIFT);
             self.editor.formant_click.forget();
         }
-        let per = if fine { FINE_PER_PT } else { PER_PT };
-        let by = ((at.y - p.y) as f64 * per * 100.0).round() / 100.0;
         self.editor.label = Some(formant_text((base + by).clamp(-MOST, MOST)));
         if by == 0.0 {
             if self.session.previewing() {
