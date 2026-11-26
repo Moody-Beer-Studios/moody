@@ -13,6 +13,7 @@ impl App {
         let t = &self.theme;
         let zone = layout.zone;
         crate::panel::draw_ground(painter, t, zone, self.zone.grip.held());
+        crate::panel::draw_line_ground(painter, t, zone, layout.line);
         crate::kit::button::group(painter, t, layout.shows[0], layout.shows[1]);
         for (r, (shows, text)) in layout.shows.iter().zip([(Shows::Shown, "Shown"), (Shows::Path, "Path")]) {
             let state = State::hovered(*r, self.mixer.pointed.map(|(p, _)| p));
@@ -61,7 +62,7 @@ impl App {
                     // What scrolls ends at a line; the column and the master stand past it.
                     let edge = layout.area.right() + GAP * 1.5;
                     painter.line_segment(
-                        [pos2(edge, zone.top() + GRIP_H + 4.0), pos2(edge, zone.bottom() - 6.0)],
+                        [pos2(edge, crate::panel::bar_bottom(layout.line)), pos2(edge, zone.bottom() - 6.0)],
                         Stroke::new(1.0, t.line),
                     );
                     let accent = [t.text.r(), t.text.g(), t.text.b()];
@@ -113,9 +114,6 @@ impl App {
         let selected = track.is_some_and(|tr| self.session.view().selection.tracks.contains(&tr.id));
         // Marked by an outline: the header's fill would hide the buttons, drawn in `line`.
         painter.rect_filled(strip.rect, 4.0, t.strip);
-        if selected {
-            painter.rect_stroke(strip.rect, 4.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
-        }
         // The thumbnail of its first EQ, outlined while that EQ is open.
         let first_eq = chain_of(self, strip.track).iter().find(|s| builtin_name(s) == Some("eq"));
         let bands = first_eq.and_then(|s| eq_bands(s).map(|b| (b, s.bypass)));
@@ -324,6 +322,10 @@ impl App {
                 tint([t.accent.r(), t.accent.g(), t.accent.b()], 0.2, t.strip),
             );
             painter.galley(pos2(tag.left() + 4.0, tag.center().y - galley.size().y * 0.5), galley, t.accent);
+        }
+        // Last, so the name's line in the track's colour does not cover it.
+        if selected {
+            painter.rect_stroke(strip.rect, 4.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
         }
     }
 
