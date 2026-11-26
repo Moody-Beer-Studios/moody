@@ -72,7 +72,7 @@
             <tr><td>Left zone: inspector, track list, hiding, global lanes</td><td class="k"><a href="#hiding"><code>#hiding</code></a></td><td><span class="tag new">the left zone, the track list with its filter and the global lanes' hiding as built; the zone in a layout proposed</span></td></tr>
             <tr><td>Mixer: strips, Path, detail column</td><td class="k"><a href="#mixer"><code>#mixer</code></a></td><td><span class="tag built">as built; Path's two buttons proposed</span></td></tr>
             <tr><td>Plug-in and built-in windows</td><td class="k"><a href="#plugins"><code>#plugins</code></a></td><td><span class="tag new">a built-in's window, from the mixer, an fx's menu and V, the header's list, the inspector's chain and the palette's lines, as built</span></td></tr>
-            <tr><td>Gate, delay, saturator, tuner</td><td class="k"><a href="#builtins"><code>#builtins</code></a></td><td><span class="tag new">proposal</span></td></tr>
+            <tr><td>Gate, delay, saturator, tuner</td><td class="k"><a href="#builtins"><code>#builtins</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Status line</td><td class="k"><a href="#status"><code>#status</code></a></td><td><span class="tag built">as built, but for the layout chip and the histories</span></td></tr>
             <tr><td>Items, their zones, the nine tools</td><td class="k"><a href="#items"><code>#items</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Take lanes and comping</td><td class="k"><a href="#takes"><code>#takes</code></a></td><td><span class="tag built">as built</span></td></tr>
@@ -330,7 +330,7 @@
     </section>
 
     <section class="sec" id="builtins">
-      <header><span class="eyebrow">6a · Gate, delay, saturator, tuner</span><h2>The rest of the built-ins</h2><p>Four more of Moody's own, drawn like the others: a picture over the rows, the same panel in the mixer's detail column and in a window. Try <i>Gate, delay, saturator, tuner</i> above.</p><span class="tag new">proposal</span></header>
+      <header><span class="eyebrow">6a · Gate, delay, saturator, tuner</span><h2>The rest of the built-ins</h2><p>Four more of Moody's own, drawn like the others: a picture over the rows, the same panel in the mixer's detail column and in a window. Try <i>Gate, delay, saturator, tuner</i> above.</p><span class="tag built">as built</span></header>
       <div class="body">
         <div class="grid2">
           <div class="card"><span class="from">gate · 236 wide</span><h3>Gate</h3><p>Threshold, hysteresis (it closes that far under the threshold, so a note dying on it does not chatter), range (how far it closes, −80 dB by default), attack, hold, release, and a high-pass and a low-pass on what it listens to (the key), off at their ends. <b>The picture</b> is the last 3 seconds scrolling: what the key hears, filled; the threshold as a line in the accent and where it closes dashed under it; the gate's gain as a line over them, and a green band along the foot while it is open. <i>Open</i> or <i>Closed</i> at the top right. It stands still when the sound stops.</p></div>
@@ -354,10 +354,11 @@
           <li><b>A tuner without a chain:</b> in the top bar or the header of an armed track, for the one that is recording. Here it is an fx.</li>
           <li><b>A sidechain for the gate</b> (another track as its key) waits for sidechains in the mix.</li>
         </ul></div>
-        <div class="here build"><b>To build</b><ul>
+        <div class="here build"><b>Built</b><ul>
+          <li><b>Built</b> as proposed (approved 2026-11-26). Where it differs: the gate's threshold is named at the left end of its line; the delay's <i>L ↑ R ↓</i> is at the top left; the saturator names its shape and drive beside its square; a change of the delay's time is a critically damped spring of 50 ms, never faster than half again up or down.</li>
           <li>Each in <code>crates/moody-dsp/src/fx/</code> (<code>gate.rs</code>, <code>delay.rs</code>, <code>saturator.rs</code>, <code>tuner.rs</code>) and in <code>BUILTINS</code>, its picture in <code>crates/moody-ui/src/fxview.rs</code> (<code>draw_gate</code>, <code>draw_delay</code>, <code>draw_saturator</code>, <code>draw_tuner</code>), its widths in <code>panel_width</code> and <code>view_height</code>.</li>
           <li>The engine's tests: the gate silences what is under the range and passes what is over the threshold; a sine through the delay comes back at its time and falls by the feedback; a synced delay follows the tempo; a quiet sine through the saturator is nearly as it was, a loud one has harmonics and little above the band (<code>splatter_db</code>); the tuner names 82.41 Hz as E2 within a cent, and a bass's 30.9 Hz as B0. Listening pack: the gate on a drum loop, the delay's time moving, the saturator's three shapes.</li>
-          <li>The rig: each one's picture and rows in the detail column (<code>look_at</code>), the tuner's note from a sine played through it.</li>
+          <li>The rig (<code>look::the_gate_the_delay_the_saturator_and_the_tuner_draw_what_they_do</code>): each one's picture and rows in the detail column, the tuner's note from the sound played through it, the gate open and then shut. The tuner's held note is in <code>mixer/detail.rs</code> (<code>Watch</code>, <code>TUNER_HOLD</code> 1.25 s, <code>TUNER_FRESH</code> 0.25 s, <code>TUNER_CLEAR</code> 0.8).</li>
           <li>In the mock: the chip <i>Gate, delay, saturator, tuner</i>.</li>
         </ul></div>
       </div>
