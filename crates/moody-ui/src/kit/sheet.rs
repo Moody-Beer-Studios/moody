@@ -8,14 +8,14 @@ use super::fader::{self, Fader};
 use super::knob::{self, Knob};
 use super::state::{Look, State};
 use super::status::{self, Part};
-use super::{Icon, icon, menu, meter, param, value};
+use super::{Icon, comment, icon, menu, meter, param, value};
 use crate::field::TextField;
 use crate::meter::MeterReading;
 use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 1650.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 1700.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -480,5 +480,23 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
             (None, heading) => menu::heading(p, &t, row, heading.trim_start_matches("heading:")),
         }
         y += h;
+    }
+
+    // A comment's pin, on a lane's ground as on an item.
+    let at = rows.row("comment::pin", "kit/comment.rs", 24.0);
+    let ground = Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(7.0 * STEP, 28.0));
+    p.rect_filled(ground, 0.0, t.lane);
+    let pins = [
+        (comment::Pin { messages: 1, resolved: false, lit: false, new: false }, State::Rest, "one message"),
+        (comment::Pin { messages: 3, resolved: false, lit: false, new: false }, State::Rest, "three"),
+        (comment::Pin { messages: 3, resolved: false, lit: false, new: false }, State::Hover, "hover"),
+        (comment::Pin { messages: 3, resolved: false, lit: false, new: true }, State::Rest, "new"),
+        (comment::Pin { messages: 3, resolved: false, lit: true, new: false }, State::Rest, "open"),
+        (comment::Pin { messages: 2, resolved: true, lit: true, new: false }, State::Rest, "resolved, open"),
+    ];
+    for (n, (pin, state, caption)) in pins.into_iter().enumerate() {
+        let r = Rect::from_min_size(pos2(at.x + n as f32 * STEP, at.y), comment::ROOM);
+        comment::pin(p, &t, r, pin, state);
+        rows.caption(r, caption);
     }
 }

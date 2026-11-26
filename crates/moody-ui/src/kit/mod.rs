@@ -36,10 +36,12 @@
 //! | labelled value, a value being typed, a filter | `value.rs` | `top`, `hiding` | as built |
 //! | menu: frame, line, lit line, separator, heading | `menu.rs` | `rest` | as built, but see `menu.rs` on the lit line |
 //! | tooltip | `tooltip.rs` | `mouse` | as built |
+//! | a comment's pin | `comment.rs` | `comments` | as built |
 //! | the status line's pieces and message | `status.rs` | `status` | as built |
 //! | a parameter's row (a built-in's, a plug-in's), a switch's or a choice's | `param.rs` | `plugins`, `mixer` | as built |
 
 pub(crate) mod button;
+pub(crate) mod comment;
 pub(crate) mod fader;
 pub(crate) mod form;
 pub(crate) mod icon;

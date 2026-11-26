@@ -14,7 +14,7 @@ pub(crate) struct TextField {
     selected: bool,
 }
 
-fn is_word(c: char) -> bool {
+pub(crate) fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
@@ -47,6 +47,12 @@ impl TextField {
         self.caret
     }
 
+    /// The same field with each character a dot, the caret where it was: a key typed in.
+    pub fn masked(&self) -> Self {
+        let dots = |text: &str| "•".repeat(text.chars().count());
+        Self { text: dots(&self.text), caret: dots(&self.text[..self.caret]).len(), selected: self.selected }
+    }
+
     /// Typed or pasted text goes in at the caret. Control characters are left out.
     pub fn insert(&mut self, text: &str) {
         let text: String = text.chars().filter(|c| !c.is_control()).collect();
@@ -56,6 +62,13 @@ impl TextField {
         self.selected = false;
         self.text.insert_str(self.caret, &text);
         self.caret += text.len();
+    }
+
+    /// What lies between `from` and the caret becomes `with`, the caret after it.
+    pub fn replace_before(&mut self, from: usize, with: &str) {
+        self.text.replace_range(from..self.caret, with);
+        self.caret = from + with.len();
+        self.selected = false;
     }
 
     fn before(&self) -> usize {

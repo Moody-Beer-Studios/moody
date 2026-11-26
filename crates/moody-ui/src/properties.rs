@@ -190,7 +190,7 @@ impl App {
     }
 
     /// The name an item goes by: its own, else its file's, as the timeline labels it.
-    fn item_name(&self, item: &Item) -> String {
+    pub(crate) fn item_name(&self, item: &Item) -> String {
         let source = item.source().and_then(|id| self.session.project().source(id));
         let stem = || source.and_then(|s| Path::new(&s.path).file_stem().map(|n| n.to_string_lossy().to_string()));
         item.name.clone().or_else(stem).unwrap_or_else(|| if item.is_midi() { "MIDI" } else { "Click" }.to_string())

@@ -30,7 +30,7 @@ pub(crate) enum Shape {
 
 /// The sections the settings window lists the settings under, in its order. The file is
 /// flat and knows nothing of them.
-pub(crate) const SECTIONS: &[&str] = &["Appearance", "Timeline", "Playback", "Recording", "Plug-ins", "Files"];
+pub(crate) const SECTIONS: &[&str] = &["Appearance", "Timeline", "Playback", "Recording", "Plug-ins", "Files", "Comments"];
 
 pub(crate) struct SettingDef {
     /// One of `SECTIONS`.
@@ -195,6 +195,13 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         "Seconds a plug-in loaded for a render or a freeze must hold its memory still before the render starts, so that a sampler has its samples in; 0 starts at once",
         number 0.0 to 10.0, 0.25
     ),
+    setting!(
+        "Comments",
+        "comment_name",
+        "Your name",
+        "The name your comments carry, on this computer; empty is the account's name",
+        text ""
+    ),
 ];
 
 /// How long a render's own plug-in holds its memory still before the render starts, as the
@@ -248,7 +255,10 @@ impl SettingDef {
             (Shape::Number { min, max }, Value::Num(n)) if !(*min..=*max).contains(&n) => {
                 Err(format!("{} is out of range ({} to {})", Value::Num(n).show(), min, max))
             }
-            (Shape::Text, Value::Text(t)) if t.trim().is_empty() => Err("it needs a value".into()),
+            // One whose default is empty is empty for "none of its own": your name in comments.
+            (Shape::Text, Value::Text(t)) if t.trim().is_empty() && !matches!(self.default, Lit::Text("")) => {
+                Err("it needs a value".into())
+            }
             (Shape::Choice(choices), Value::Text(t)) if !choices.contains(&t.as_str()) => {
                 Err(format!("it must be one of {}", choices.join(", ")))
             }

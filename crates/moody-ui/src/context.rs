@@ -40,6 +40,8 @@ pub(crate) enum Target {
     Key(u32),
     /// The part of the Sections, Signature or Tempo lane that holds nothing.
     SectionsLane,
+    /// The Comments lane where it is empty.
+    CommentsLane,
     SignatureLane,
     KeyLane,
     TempoLane,
@@ -64,6 +66,8 @@ pub(crate) enum Target {
     Tools,
     /// The top bar's click button.
     Click,
+    /// A message in the open conversation: its menu is made for it (`App::message_lines`).
+    Message(moody_model::ConversationId, moody_model::EventId),
 }
 
 const ITEM: &[&str] = &[
@@ -191,6 +195,8 @@ const TEMPO: &[&str] = &["tempo.set", "tempo.move_point", "tempo.remove_point", 
 const SIGNATURE: &[&str] = &["tempo.set_signature", "tempo.move_signature", "tempo.remove_signature"];
 const SECTIONS_LANE: &[&str] =
     &["section.add", "marker.add", "-", "cursor.previous_section", "cursor.next_section", "-", "range.from_selection"];
+/// Add comment here: on the range when the playhead, put there, is in it, else on that place.
+const COMMENTS_LANE: &[&str] = &["comment.add", "-", "comment.previous", "comment.next"];
 const SIGNATURE_LANE: &[&str] = &["tempo.set_signature"];
 const KEY: &[&str] = &["key.set", "key.move", "key.remove"];
 const KEY_LANE: &[&str] = &["key.set"];
@@ -280,6 +286,7 @@ pub(crate) const LISTS: &[&[&str]] = &[
     TEMPO,
     SIGNATURE,
     SECTIONS_LANE,
+    COMMENTS_LANE,
     SIGNATURE_LANE,
     KEY,
     KEY_LANE,
@@ -309,6 +316,7 @@ impl Target {
             Target::Tempo(_) => TEMPO,
             Target::Signature(_) => SIGNATURE,
             Target::SectionsLane => SECTIONS_LANE,
+            Target::CommentsLane => COMMENTS_LANE,
             Target::SignatureLane => SIGNATURE_LANE,
             Target::Key(_) => KEY,
             Target::KeyLane => KEY_LANE,
@@ -322,7 +330,7 @@ impl Target {
             Target::Automation(_) => AUTOMATION,
             Target::Foot => FOOT,
             Target::GlobalLanes => GLOBAL_LANES,
-            Target::Tools => &[],
+            Target::Tools | Target::Message(..) => &[],
             Target::Click => CLICK,
         }
     }
@@ -336,6 +344,7 @@ impl Target {
             Target::Section(id) => json!({ "id": id.to_string(), "section": id.to_string() }),
             Target::Marker(id) => json!({ "id": id.to_string() }),
             Target::Tempo(bar) | Target::Signature(bar) | Target::Key(bar) => json!({ "at_bar": bar, "from_bar": bar }),
+            Target::CommentsLane => json!({ "on": "here" }),
             Target::Master => json!({ "track": "master" }),
             Target::Fx(id) | Target::Plugin(id) => json!({ "fx": id.to_string() }),
             Target::Send(id) => json!({ "send": id.to_string() }),
@@ -368,6 +377,9 @@ impl App {
         }
         if menu.target == Target::Tools {
             lines = self.tool_lines();
+        }
+        if let Target::Message(conversation, message) = menu.target {
+            lines = self.message_lines(conversation, message);
         }
         for id in menu.target.list() {
             if *id == "-" {
@@ -500,6 +512,7 @@ impl App {
                 Target::Signature(_) => places::ON_SIGNATURE,
                 Target::Key(_) => places::ON_KEY,
                 Target::SectionsLane => places::ON_SECTIONS_LANE,
+                Target::CommentsLane => places::ON_COMMENTS_LANE,
                 Target::SignatureLane => places::ON_SIGNATURE_LANE,
                 Target::KeyLane => places::ON_KEY_LANE,
                 _ => places::ON_TEMPO_LANE,

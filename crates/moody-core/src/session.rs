@@ -11,6 +11,10 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 mod batch;
+mod comments;
+
+pub use comments::{Author, secs_at, ticks_at};
+pub(crate) use comments::{TimeMove, TimeMoves};
 
 /// State that belongs to the window, not the document. It is not saved with the project
 /// and, apart from the selection, undo leaves it alone.
@@ -52,6 +56,9 @@ pub struct View {
     /// Edit groups let their tracks be edited one at a time (D-7). Not saved, so a project
     /// always opens with its groups at work.
     pub groups_suspended: bool,
+    /// The conversation open at its pin (O-1), which the comment actions work on when none
+    /// is named. Not saved.
+    pub conversation: Option<moody_model::ConversationId>,
 }
 
 impl View {
@@ -115,6 +122,8 @@ struct Step {
     ops: Vec<Op>,
     /// The selection on the other side.
     selection: Selection,
+    /// Where conversations go on the other side: what the step moved them from.
+    comments: Vec<(moody_model::ConversationId, moody_model::Target)>,
 }
 
 /// One finished change to the document, as the edits that made it: replaying `ops` in
@@ -168,6 +177,13 @@ pub struct Session {
     /// once its analysis is there too, as the Pitch view finds them.
     pitch: HashMap<SourceId, Arc<Pitch>>,
     sung: HashMap<SourceId, Arc<Sung>>,
+    /// The project's conversations (O-1), and who writes in this session.
+    comments: moody_model::Comments,
+    author: Author,
+    /// Lines written that `take_comment_lines` has not handed out yet.
+    comment_lines: Vec<moody_model::Event>,
+    /// Where the drag in progress would move conversations, written once it is kept.
+    held_comments: Vec<(moody_model::ConversationId, moody_model::Target)>,
 }
 
 /// A drag in progress: the action it will end up as has been run with the values so far,
@@ -212,6 +228,10 @@ pub struct Txn<'a> {
     /// While an action locked to edit groups runs: the counterparts of the selection,
     /// which the selection's accessors hand out with it (`groups.rs`).
     pub(crate) reach: Option<crate::groups::Reach>,
+    /// How the edit moved time, for the comments on bars.
+    pub(crate) time: TimeMoves,
+    /// While a section is moved: its splices are said as one carry, not each on its own.
+    pub(crate) carrying: bool,
 }
 
 impl Txn<'_> {
@@ -371,6 +391,7 @@ impl Session {
                 arrangement: None,
                 transients_shown: false,
                 groups_suspended: false,
+                conversation: None,
             },
             undo: Vec::new(),
             redo: Vec::new(),
@@ -393,11 +414,37 @@ impl Session {
             analysis: HashMap::new(),
             pitch: HashMap::new(),
             sung: HashMap::new(),
+            comments: moody_model::Comments::default(),
+            author: Author { id: moody_model::AuthorId::new(), name: String::new() },
+            comment_lines: Vec::new(),
+            held_comments: Vec::new(),
         }
     }
 
     pub fn project(&self) -> &Project {
         &self.project
+    }
+
+    /// A session of its own on a copy of the song, with what the frontend told this one
+    /// (the analyses, the plug-ins, the keys) and no undo: what an action would do is run
+    /// there and looked at, and this one is left as it is (a proposal's ghost).
+    pub fn fork(&self) -> Session {
+        let mut fork = Session::new(self.project.clone());
+        fork.view = self.view.clone();
+        fork.revision = self.revision;
+        fork.saved = self.saved;
+        fork.actions = self.actions.clone();
+        fork.installed = self.installed.clone();
+        fork.plugin_params = self.plugin_params.clone();
+        fork.device_maps = self.device_maps.clone();
+        fork.keys = self.keys.clone();
+        fork.track_presets = self.track_presets.clone();
+        fork.analysis = self.analysis.clone();
+        fork.pitch = self.pitch.clone();
+        fork.sung = self.sung.clone();
+        fork.comments = self.comments.clone();
+        fork.author = self.author.clone();
+        fork
     }
 
     /// Takes in what the frontend worked out about a source, in the background: its
@@ -647,6 +694,11 @@ impl Session {
         if let Some(preview) = self.preview.take() {
             if preview.has_step {
                 self.changes.extend(preview.change);
+                let held = std::mem::take(&mut self.held_comments);
+                let back = self.move_comments(held);
+                if let Some(step) = self.undo.last_mut() {
+                    step.comments = back;
+                }
                 let project = &self.project;
                 let with_lanes = preview.shown.into_iter().filter(|id| project.track(*id).is_some_and(Track::has_takes));
                 self.view.takes_shown.extend(with_lanes);
@@ -704,18 +756,29 @@ impl Session {
             inverses: Vec::new(),
             forwards: Vec::new(),
             reach: None,
+            time: TimeMoves::default(),
+            carrying: false,
         };
         let result = f(&mut txn).and_then(|value| txn.fit_lanes(&takes).map(|()| value));
         let result = result.and_then(|value| txn.fit_midi().map(|()| value));
         let result = result.and_then(|value| crate::groups::let_go(&mut txn).map(|()| value));
         let result = result.and_then(|value| crate::arrangements::forget_gone(&mut txn).map(|()| value));
         let result = result.and_then(|value| frozen.as_ref().map_or(Ok(()), |f| f.check(&txn.forwards)).map(|()| value));
-        let (mut inverses, forwards) = (txn.inverses, txn.forwards);
+        let (mut inverses, forwards, time) = (txn.inverses, txn.forwards, txn.time);
         inverses.reverse();
         match result {
             Ok(value) => {
                 if !inverses.is_empty() {
+                    let moves = comments::follow(&self.project, &self.comments, &forwards, &inverses, &time);
                     let change = Change { title: title.into(), ops: forwards };
+                    // A drag's are written once it is kept, so that its every move writes none.
+                    let back = match self.holding {
+                        true => {
+                            self.held_comments = moves;
+                            Vec::new()
+                        }
+                        false => self.move_comments(moves),
+                    };
                     if self.holding {
                         self.held = Some(change);
                         // The lanes a preview would show wait for the drag to be kept.
@@ -724,7 +787,7 @@ impl Session {
                     } else {
                         self.changes.push(change);
                     }
-                    self.undo.push(Step { title: title.into(), ops: inverses, selection: before.selection });
+                    self.undo.push(Step { title: title.into(), ops: inverses, selection: before.selection, comments: back });
                     self.redo.clear();
                     self.revision += 1;
                 }
@@ -741,6 +804,11 @@ impl Session {
         }
     }
 
+    /// How many steps undo can take back: a change of it says a step was made.
+    pub fn undo_len(&self) -> usize {
+        self.undo.len()
+    }
+
     /// The title of the step `undo` would take back.
     pub fn undo_title(&self) -> Option<&str> {
         self.undo.last().map(|s| s.title.as_str())
@@ -748,6 +816,16 @@ impl Session {
 
     pub fn redo_title(&self) -> Option<&str> {
         self.redo.last().map(|s| s.title.as_str())
+    }
+
+    /// Takes back the last step and forgets it, so that there is nothing to redo: a change
+    /// that was only to be heard (an audition). Returns false when there is none.
+    pub fn take_back(&mut self) -> bool {
+        let done = self.undo();
+        if done {
+            self.redo.pop();
+        }
+        done
     }
 
     /// Takes back the last step. Returns false when there is none.
@@ -772,7 +850,8 @@ impl Session {
     }
 
     /// Applies a step and returns the step that goes back again.
-    fn cross(&mut self, step: Step) -> Step {
+    fn cross(&mut self, mut step: Step) -> Step {
+        let comments = self.cross_comments(&mut step);
         let mut ops = Vec::with_capacity(step.ops.len());
         for op in step.ops {
             ops.push(op.apply(&mut self.project).expect("history always applies to the state it was recorded on"));
@@ -781,7 +860,7 @@ impl Session {
         let selection = std::mem::replace(&mut self.view.selection, step.selection);
         self.prune_selection();
         self.revision += 1;
-        Step { title: step.title, ops, selection }
+        Step { title: step.title, ops, selection, comments }
     }
 
     /// Drops selected ids that no longer exist.

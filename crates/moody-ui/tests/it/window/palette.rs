@@ -220,9 +220,11 @@ fn every_argument_row_can_be_read_whole() {
         if !rig.app.palette_rows().is_empty() {
             assert_palette_legible(&rig, id);
         }
-        if setting {
+        let value = setting.then(|| rig.app.setting(&id["setting.".len()..]).unwrap());
+        // An empty value (your name in comments, before you give one) has nothing to show.
+        if let Some(value) = value.filter(|value| !value.is_empty()) {
             // The value stays beside the name, on the first line of the row.
-            let (row, value) = (rig.app.palette_rows()[0], rig.app.setting(&id["setting.".len()..]).unwrap());
+            let row = rig.app.palette_rows()[0];
             let texts = rig.texts();
             let at = |said: &str| texts.iter().find(|(r, text)| text == said && row.contains_rect(*r)).map(|(r, _)| *r);
             let (name, shown) = (at("value").expect(id), at(&value).expect(id));

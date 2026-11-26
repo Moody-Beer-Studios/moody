@@ -4,6 +4,7 @@ mod actions;
 mod align;
 mod arrangements;
 mod automation;
+mod comments;
 mod controllers;
 mod crossfades;
 mod document;

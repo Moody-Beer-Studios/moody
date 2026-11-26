@@ -20,6 +20,22 @@ pub const NONE: Modifiers = Modifiers::NONE;
 
 /// A shortcut as this platform shows it, from how a Mac does (`⇧⌘D`): `Ctrl+Shift+D` where
 /// Ctrl is the command key, in the order the keymap writes them.
+/// What the assistant sends with in a test: a service that is never there, and keys kept
+/// in memory, so that no test reaches the network or the keychain. A test that wants
+/// answers gives its own (`App::use_assistant`).
+pub fn stand_in() -> moody_assistant::Client {
+    let nothing = |request: &moody_assistant::Request| {
+        Err(moody_assistant::Failure::Unreachable {
+            host: moody_assistant::host_of(&request.url),
+            why: "no service in the tests".into(),
+        })
+    };
+    moody_assistant::Client::new(
+        std::sync::Arc::new(moody_assistant::StandIn::new(nothing)),
+        std::sync::Arc::new(moody_assistant::MemoryKeys::default()),
+    )
+}
+
 pub fn keys(mac: &str) -> String {
     if cfg!(target_os = "macos") {
         return mac.to_string();
@@ -163,6 +179,7 @@ impl Rig {
         // What an earlier run chose for the machine (devices, monitor section) is not kept.
         let _ = std::fs::remove_file(dirs.join("settings.json"));
         let _ = std::fs::remove_dir_all(dirs.join("themes"));
+        let _ = std::fs::remove_file(dirs.join("assistant.toml"));
         if let Some(settings) = settings {
             std::fs::write(dirs.join("settings.toml"), settings).unwrap();
         }
@@ -183,6 +200,7 @@ impl Rig {
             plugin_dirs: Vec::new(),
             finder: false,
             title_bar: false,
+            assistant: Some(stand_in()),
         };
         let mut app = App::new(options);
         if let Some(devices) = devices {
@@ -519,6 +537,12 @@ impl Rig {
     pub fn in_sections(&self, secs: f64) -> Pos2 {
         let l = self.app.layout();
         pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, l.sections.center().y)
+    }
+
+    /// The point in the Comments lane at `secs`.
+    pub fn in_comments(&self, secs: f64) -> Pos2 {
+        let l = self.app.layout();
+        pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, l.comments.center().y)
     }
 
     /// The rows the Sections lane has: one, and more where regions overlap.
@@ -974,6 +998,7 @@ impl Rig {
             plugin_dirs: Vec::new(),
             finder: false,
             title_bar: false,
+            assistant: Some(stand_in()),
         };
         let mut rig = Self::with_app(test, App::new(options));
         for _ in 0..3 {
@@ -1237,6 +1262,7 @@ impl Rig {
             plugin_dirs: vec![home.join("CLAP")],
             finder: false,
             title_bar: false,
+            assistant: Some(stand_in()),
         };
         let mut rig = Rig::with_app(test, App::new(options));
         let deadline = Instant::now() + HUNG;

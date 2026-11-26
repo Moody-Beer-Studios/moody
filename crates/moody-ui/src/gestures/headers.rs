@@ -26,6 +26,7 @@ pub(crate) const BELOW: Place = Place(Z, "Empty space below the last header");
 pub(crate) const FOOT: Place = Place(Z, "Foot of the track list");
 pub(crate) const INPUT_ROW: Place = Place(Z, "Input menu row");
 pub(crate) const INPUT_BESIDE: Place = Place(Z, "Beside the open input menu");
+pub(crate) const COMMENT_PIN: Place = Place(Z, "Comment's pin after the name");
 
 /// What a drag moves the track by.
 const BODY: &[Place] = &[BACKGROUND, NAME];
@@ -110,4 +111,8 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("A bar pinned under the headers while tracks are hidden or a visibility set is shown; it takes every press on it, and with no track hidden the press does nothing"),
     on(&[FOOT], Hover, ANY, Keys::ANY, "The foot lights up, and 'Show all' with it.")
         .when("While tracks are hidden"),
+    // A comment's pin on the track, after its name (`comments.rs`).
+    on(&[COMMENT_PIN], Click, ANY, Keys::PLAIN.free(CMD | SHIFT | ALT), "Opens its conversation under the pin, with any tool: it selects nothing and moves nothing. On the press. A press on another pin opens that one instead.")
+        .cursor("Stays an arrow"),
+    nothing(&[COMMENT_PIN], Drag, ANY, Keys::ANY, "the press is the pin's: a drag from it moves no track"),
 ];
