@@ -636,3 +636,46 @@ fn words_longer_than_the_field_scroll_so_the_caret_stays_in_sight() {
     assert_eq!(drawn(&rig), start);
     rig.look_at("home", field.expand(4.0));
 }
+
+#[test]
+fn the_wheel_scrolls_a_long_conversation_back_to_its_first_message() {
+    let mut rig = Rig::new("comment-scroll");
+    comment_on_first_item(&mut rig, "The first: where it started");
+    for n in 2..=12 {
+        rig.text(&format!("Message {n}, one of many in a long conversation"));
+        rig.key(Key::Enter, NONE);
+    }
+    let layout = open(&rig).unwrap();
+    let shown = |rig: &Rig| rig.texts_in(open(rig).unwrap().messages);
+    assert!(shown(&rig).iter().any(|t| t.starts_with("Message 12")), "the newest is at the foot");
+    assert!(!shown(&rig).iter().any(|t| t.starts_with("The first")), "the first is out of sight above");
+    let wheel = |rig: &mut Rig, by: f32| {
+        rig.move_to(layout.messages.center(), NONE);
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, by),
+            modifiers: NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        };
+        rig.frame(vec![wheel], NONE);
+        rig.frame(vec![], NONE);
+    };
+    let view = |rig: &Rig| (rig.app.layout().scroll_t, rig.app.layout().scroll_y);
+    let before = view(&rig);
+    // Up, far past the top: it stops at the first message.
+    wheel(&mut rig, 5000.0);
+    assert_eq!(view(&rig), before, "the lanes under the conversation stay where they are");
+    assert!(shown(&rig).iter().any(|t| t == "The first: where it started"), "{:?}", shown(&rig));
+    assert!(!shown(&rig).iter().any(|t| t.starts_with("Message 12")));
+    rig.look_at("first", open(&rig).unwrap().rect.expand(4.0));
+    // Down, far past the foot: no further than the newest.
+    wheel(&mut rig, -5000.0);
+    assert!(shown(&rig).iter().any(|t| t.starts_with("Message 12")));
+    // Back up a little, then sending one goes back to the foot.
+    wheel(&mut rig, 120.0);
+    assert!(!shown(&rig).iter().any(|t| t.starts_with("Message 12")));
+    rig.text("The last");
+    rig.key(Key::Enter, NONE);
+    assert!(shown(&rig).iter().any(|t| t == "The last"), "{:?}", shown(&rig));
+}
