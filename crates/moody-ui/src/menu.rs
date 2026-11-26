@@ -103,6 +103,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &[
                 "pitch.set_notes",
                 "pitch.shift_notes",
+                "pitch.shift_formants",
                 "pitch.move_notes",
                 "pitch.adjust_ends",
                 "pitch.as_sung",

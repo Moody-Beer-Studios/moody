@@ -11,7 +11,7 @@
 //! it did.
 
 use crate::media::{Audio, Media};
-use moody_analysis::{Sung, curve};
+use moody_analysis::{Sung, curve, formant_curve};
 use moody_dsp::pitch::{Grains, Input, Psola, Shifter, Taps, Voiced};
 use moody_dsp::resample::{Kernel, Quality};
 use moody_model::{Item, SourceId};
@@ -72,7 +72,7 @@ pub(crate) struct TuneCache {
 }
 
 /// How `item` (with `audio`) is tuned; none when it has no pitch edits, the source's pitch
-/// is not found yet, or the edits move nothing.
+/// is not found yet, or the edits move neither the pitch nor the formants.
 pub(crate) fn plan(cache: &mut TuneCache, media: &Media, item: &Item, audio: &Arc<Audio>) -> Option<Arc<Tune>> {
     if item.pitch.is_empty() {
         return None;
@@ -94,7 +94,18 @@ pub(crate) fn plan(cache: &mut TuneCache, media: &Media, item: &Item, audio: &Ar
     for e in &item.pitch.notes {
         let v = &e.values;
         let len = |l: Option<f64>| l.unwrap_or(-1.0);
-        let numbers = [e.at, v.shift, v.centre, v.vibrato, v.drift, v.into.amount, len(v.into.len), v.out.amount, len(v.out.len)];
+        let numbers = [
+            e.at,
+            v.shift,
+            v.centre,
+            v.vibrato,
+            v.drift,
+            v.into.amount,
+            len(v.into.len),
+            v.out.amount,
+            len(v.out.len),
+            v.formant,
+        ];
         key.extend(numbers.map(f64::to_bits));
     }
     // The cuts change which notes the values land on.
@@ -106,11 +117,15 @@ pub(crate) fn plan(cache: &mut TuneCache, media: &Media, item: &Item, audio: &Ar
         return tune.clone();
     }
     let shift = curve(sung, &item.pitch);
-    let tune = (!shift.is_flat()).then(|| {
+    let formant = formant_curve(sung, &item.pitch);
+    let tune = !(shift.is_flat() && formant.is_flat());
+    let tune = tune.then(|| {
         let rate = audio.rate;
         let kernel = cache.kernels.entry(rate).or_insert_with(|| Arc::new(Kernel::new(rate as f64, rate as f64, READS)));
         let at = |secs: f64| shift.at(secs);
-        let input = Input { track: &sung.pitch.track, voiced: &marks.voiced, len: audio.frames(), curve: &at };
+        let formant_at = |secs: f64| formant.at(secs);
+        let formant = (!formant.is_flat()).then_some(&formant_at as &dyn Fn(f64) -> f64);
+        let input = Input { track: &sung.pitch.track, voiced: &marks.voiced, len: audio.frames(), curve: &at, formant };
         Arc::new(Tune { grains: Psola.plan(&input), kernel: kernel.clone(), key: key.clone() })
     });
     if cache.plans.len() > 256 {

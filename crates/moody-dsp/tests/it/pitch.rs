@@ -1,7 +1,8 @@
 //! Pitch (D-15): the detector finds what was put in, to a few cents, with no octave
 //! errors and nothing in silence or noise; the marks stand a period apart on the peaks;
 //! the shifter moves the pitch to where the curve says and leaves the formants, the
-//! length, what is unvoiced and (unshifted) everything where they were.
+//! length, what is unvoiced and (unshifted) everything where they were; the formant curve
+//! moves the formants and leaves the pitch.
 
 use moody_dsp::complex::Complex;
 use moody_dsp::pitch::{Input, Psola, Settings, Shifter, Track, detect, detect_reporting, marks, semitones, shift};
@@ -55,6 +56,11 @@ fn mouth(hz: f64) -> Complex {
 /// A voice on "ah" whose pitch at a time is `hz`: pulses through the formants, built of
 /// its harmonics so that it has nothing above `VOWEL_TOP`.
 fn vowel(rate: f64, secs: f64, hz: impl Fn(f64) -> f64) -> Vec<f32> {
+    vowel_of(rate, secs, hz, 1.0)
+}
+
+/// `vowel` from a mouth whose formants are all `scale` times as high: a smaller one above 1.
+fn vowel_of(rate: f64, secs: f64, hz: impl Fn(f64) -> f64, scale: f64) -> Vec<f32> {
     let mut phase = 0.0f64;
     (0..(rate * secs) as usize)
         .map(|i| {
@@ -63,7 +69,7 @@ fn vowel(rate: f64, secs: f64, hz: impl Fn(f64) -> f64) -> Vec<f32> {
             let mut sum = 0.0;
             let mut k = 1.0;
             while k * f < VOWEL_TOP {
-                let m = mouth(k * f);
+                let m = mouth(k * f / scale);
                 sum += m.norm() * (TAU * k * phase + m.im.atan2(m.re)).cos();
                 k += 1.0;
             }
@@ -313,7 +319,7 @@ fn how_long_a_second_of_sound_takes_is_printed() {
         let voiced = marks(&x, &track);
         let marked = start.elapsed().as_secs_f64() / 4.0;
         let start = std::time::Instant::now();
-        let grains = Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve: &|_| 3.0 });
+        let grains = Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve: &|_| 3.0, formant: None });
         let planned = start.elapsed().as_secs_f64() / 4.0;
         let mut out = vec![0.0; x.len()];
         let kernel = Kernel::new(rate, rate, Quality::Realtime);
@@ -389,6 +395,62 @@ fn a_shifted_vowel_has_the_new_pitch_its_old_formants_its_length_and_no_clicks()
     }
 }
 
+/// `x` with its pitch moved by `by` and its formants by `formant` at a time, semitones.
+fn shifted(x: &[f32], by: &dyn Fn(f64) -> f64, formant: &dyn Fn(f64) -> f64) -> Vec<f32> {
+    let track = detect(x, RATE, &Settings::default());
+    let voiced = marks(x, &track);
+    let grains = Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve: by, formant: Some(formant) });
+    let mut out = vec![0.0; x.len()];
+    grains.play(x, &Kernel::new(RATE, RATE, Quality::Offline), 0, &mut out);
+    out
+}
+
+#[test]
+fn a_vowel_with_its_formants_moved_keeps_its_pitch_its_length_and_its_level() {
+    let settings = Settings::default();
+    let x = faded(vowel(RATE, 1.0, |_| 140.0), RATE, 0.02);
+    let middle = (0.2 * RATE) as usize..(0.8 * RATE) as usize;
+    let level = |x: &[f32]| (x.iter().map(|s| (*s as f64).powi(2)).sum::<f64>() / x.len() as f64).sqrt();
+    for (by, formant) in [(0.0, -7.0), (0.0, -3.0), (0.0, 3.0), (0.0, 7.0), (5.0, -3.0), (-5.0, 3.0)] {
+        let y = shifted(&x, &|_| by, &|_| formant);
+        assert_eq!(y.len(), x.len());
+        let want = 140.0 * 2f64.powf(by / 12.0);
+        let off = worst(&detect(&y, RATE, &settings), 0.1, 0.9, |_| want);
+        assert!(off < 3.0, "{by}, formants {formant}: {off:.2} cents off");
+
+        // The formants are where a mouth that much smaller or bigger has them, sung at the
+        // pitch heard: the lowest peaks, as many as were put in under 3.5 kHz (the measure
+        // sees to 4 kHz, and a lower mouth shows more peaks there).
+        let scale = 2f64.powf(formant / 12.0);
+        let now = formants(&y[middle.clone()], RATE);
+        let sung = formants(&vowel_of(RATE, 1.0, |_| want, scale)[middle.clone()], RATE);
+        let seen = FORMANTS.iter().filter(|(at, ..)| at * scale < 3500.0).count();
+        assert!(now.len() >= seen && sung.len() >= seen, "{by}, formants {formant}: {now:?}, sung {sung:?}");
+        for i in 0..seen {
+            assert!((now[i] / sung[i] - 1.0).abs() < 0.1, "{by}, formants {formant}: {now:?}, sung {sung:?}");
+        }
+
+        let splatter = splatter_db(&y, RATE, 9000.0);
+        assert!(splatter < -100.0, "{by}, formants {formant}: {splatter:.1} dB above 9 kHz");
+        let change = 20.0 * (level(&y[middle.clone()]) / level(&x[middle.clone()])).log10();
+        // The worst, −7, reads 1.6 dB down.
+        assert!(change.abs() < 2.0, "{by}, formants {formant}: the level changes by {change:.1} dB");
+    }
+}
+
+#[test]
+fn formants_moved_on_one_note_leave_the_next_to_the_bit() {
+    let mut x = faded(vowel(RATE, 0.6, |_| 180.0), RATE, 0.03);
+    x.extend(noise((0.2 * RATE) as usize, 5).iter().map(|s| s * 0.2));
+    x.extend(faded(vowel(RATE, 0.5, |_| 240.0), RATE, 0.01));
+    let y = shifted(&x, &|_| 0.0, &|t| if t < 0.7 { 4.0 } else { 0.0 });
+    let first = (0.1 * RATE) as usize..(0.5 * RATE) as usize;
+    assert!(x[first.clone()] != y[first], "the first note is as it was");
+    let after = (0.75 * RATE) as usize;
+    let differ = x[after..].iter().zip(&y[after..]).filter(|(a, b)| a.to_bits() != b.to_bits()).count();
+    assert_eq!(differ, 0, "{differ} samples of what follows differ");
+}
+
 #[test]
 fn unshifted_a_sound_comes_back_to_the_bit() {
     // A note with vibrato, a breath, a second note, silence.
@@ -447,7 +509,7 @@ fn a_vibrato_pulled_to_its_note_is_flat() {
     // The nearest semitone to where it is sung is A3; every moment is moved onto it.
     let curve = |t: f64| track.hz_at(t).map_or(0.0, |hz| semitones(hz, 220.0));
     let voiced = marks(&x, &track);
-    let grains = Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve: &curve });
+    let grains = Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve: &curve, formant: None });
     let mut y = vec![0.0; x.len()];
     grains.play(&x, &Kernel::new(RATE, RATE, Quality::Offline), 0, &mut y);
     let off = worst(&detect(&y, RATE, &settings), 0.1, 1.4, |_| 220.0);
@@ -466,7 +528,7 @@ fn the_same_frames_are_heard_however_they_are_asked_for() {
     let track = detect(&x, RATE, &Settings::default());
     let voiced = marks(&x, &track);
     let curve = |t: f64| 5.0 * (TAU * 2.0 * t).sin();
-    let plan = || Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve: &curve });
+    let plan = || Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve: &curve, formant: None });
     let grains = plan();
     assert_eq!(grains, plan(), "the same input gives the same plan");
     let kernel = Kernel::new(RATE, RATE, Quality::Realtime);
@@ -505,7 +567,7 @@ fn a_frame_read_on_its_own_is_the_frame_played() {
     let voiced = marks(&x, &track);
     // Shifted in the middle only, so that the source as it is is read too.
     let curve = |t: f64| if (0.2..0.35).contains(&t) { 3.0 } else { 0.0 };
-    let grains = Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve: &curve });
+    let grains = Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve: &curve, formant: None });
     let kernel = Kernel::new(RATE, RATE, Quality::Offline);
     let mut played = vec![0.0; x.len()];
     grains.play(&x, &kernel, 0, &mut played);

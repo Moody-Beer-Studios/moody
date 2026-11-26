@@ -19,9 +19,13 @@
 //! voiced stretch that is not shifted, come out to the bit, and the seams between are
 //! the same fades as everywhere.
 //!
-//! Left for later: a shift of the formants on their own (a grain read faster or slower
-//! than it is heard: a `speed` beside `shift`, and a second curve), and the quality of
-//! large shifts (down, grains come apart and a breathy voice buzzes; up, they pile up).
+//! The formants move on their own when a grain is read faster or slower than it is heard
+//! (its `speed`, from a second curve): read faster, the ringing in it comes out higher and
+//! the grain shorter, while where it is laid, and so the pitch and the length, stays. Read
+//! fast enough that grains are shorter than the space between them, a voice buzzes.
+//!
+//! Left for later: the quality of large shifts (down, grains come apart and a breathy voice
+//! buzzes; up, they pile up).
 
 use super::detect::Track;
 use super::marks::Voiced;
@@ -32,6 +36,8 @@ use std::f64::consts::FRAC_PI_2;
 const PASS: f64 = 0.005;
 /// The most a curve shifts, semitones each way.
 pub const MOST: f64 = 36.0;
+/// The most the formant curve moves the formants, semitones each way.
+pub const FORMANT_MOST: f64 = 12.0;
 /// Unshifted, a grain this close to a mark (in periods) is laid on it: from there on the
 /// source is played as it is.
 const SNAP: f64 = 0.02;
@@ -40,8 +46,8 @@ const WHOLE: f32 = 1e-5;
 /// Frames worked on at a time when playing.
 const CHUNK: usize = 256;
 /// The most grains heard at one frame that `Grains::taps` takes in: a shift of 36 semitones
-/// up lays 8 a period, each two periods long.
-pub const OVERLAP: usize = 32;
+/// up lays 8 a period, each two periods long, and four with the formants an octave down.
+pub const OVERLAP: usize = 40;
 
 /// What a shifter plans from.
 pub struct Input<'a> {
@@ -52,18 +58,31 @@ pub struct Input<'a> {
     pub len: usize,
     /// The shift at a time, seconds to semitones. Read where voiced only.
     pub curve: &'a dyn Fn(f64) -> f64,
+    /// How far the formants move at a time, seconds to semitones; none moves them nowhere.
+    /// Read where voiced only.
+    pub formant: Option<&'a dyn Fn(f64) -> f64>,
 }
 
 /// A grain: where its centre is heard (frames), how many source frames ahead of where it
-/// is heard it reads, how long it fades in before the centre and out after it (frames),
-/// and its level.
+/// is heard it reads at its centre, how many source frames it reads a frame heard (1 as it
+/// was, more with its formants higher), how long it fades in before the centre and out after
+/// it (frames), and its level.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Grain {
     pub x: f64,
     pub shift: f64,
+    pub speed: f64,
     pub before: f64,
     pub after: f64,
     pub gain: f32,
+}
+
+impl Grain {
+    /// How many source frames ahead it reads `u` frames from its centre.
+    #[inline]
+    pub fn reads(&self, u: f64) -> f64 {
+        if self.speed == 1.0 { self.shift } else { self.shift + (self.speed - 1.0) * u }
+    }
 }
 
 /// A plan: the grains in order of `x`.
@@ -98,9 +117,9 @@ struct Chain {
 }
 
 impl Chain {
-    fn push(&mut self, x: f64, shift: f64, (before, after): (f64, f64), gain: f32, of: Option<usize>) {
+    fn push(&mut self, x: f64, shift: f64, speed: f64, (before, after): (f64, f64), gain: f32, of: Option<usize>) {
         if self.grains.last().is_none_or(|last| x > last.x) {
-            self.grains.push(Grain { x, shift, before, after, gain });
+            self.grains.push(Grain { x, shift, speed, before, after, gain });
             self.of.push(of);
         }
     }
@@ -115,20 +134,20 @@ impl Chain {
                 if seam >= to && !always {
                     return;
                 }
-                self.push(seam, 0.0, (1.0, 1.0), 1.0, None);
+                self.push(seam, 0.0, 1.0, (1.0, 1.0), 1.0, None);
                 seam
             }
             (Some(last), _) => last.x,
             _ => {
                 let start = to.min(0.0);
-                self.push(start, 0.0, (1.0, 1.0), 1.0, None);
+                self.push(start, 0.0, 1.0, (1.0, 1.0), 1.0, None);
                 start
             }
         };
         if to - from >= 1.0 {
             let count = ((to - from) / every).round().max(1.0);
             for i in 1..=count as usize {
-                self.push(from + (to - from) * i as f64 / count, 0.0, (1.0, 1.0), 1.0, None);
+                self.push(from + (to - from) * i as f64 / count, 0.0, 1.0, (1.0, 1.0), 1.0, None);
             }
         }
     }
@@ -155,8 +174,12 @@ fn plan(input: &Input) -> Grains {
             let fades = (m[j.max(1)] - m[j.max(1) - 1], m[j.min(last - 1) + 1] - m[j.min(last - 1)]);
             let semitones = (input.curve)(x / rate).clamp(-MOST, MOST);
             let ratio = 2f64.powf(semitones / 12.0);
-            // Grains closer together add up to more: the power is kept, not the peaks.
-            chain.push(x, m[j] - x, fades, (1.0 / ratio).sqrt() as f32, Some(n));
+            let formant = input.formant.map_or(0.0, |f| f(x / rate).clamp(-FORMANT_MOST, FORMANT_MOST));
+            // Read faster, a grain is heard for less of its source.
+            let speed = 2f64.powf(formant / 12.0);
+            // Grains closer together add up to more, and a grain heard for less of its source
+            // to less: the power is kept, not the peaks.
+            chain.push(x, m[j] - x, speed, (fades.0 / speed, fades.1 / speed), (speed / ratio).sqrt() as f32, Some(n));
             let period = track.period_in(&run.frames, x);
             x = if semitones == 0.0 && x == m[j] && j < last {
                 m[j + 1]
@@ -244,11 +267,12 @@ impl Grains {
             }
             let fade = if u < 0.0 { -u / grain.before } else { u / grain.after };
             let w = ((fade * FRAC_PI_2).cos().powi(2)) as f32 * grain.gain;
-            taps.shift[taps.n] = grain.shift;
+            let shift = grain.reads(u);
+            taps.shift[taps.n] = shift;
             taps.weight[taps.n] = w;
             taps.n += 1;
             weight += w;
-            (least, most) = (least.min(grain.shift), most.max(grain.shift));
+            (least, most) = (least.min(shift), most.max(shift));
         }
         if least == most && least.fract() == 0.0 && (weight - 1.0).abs() < WHOLE {
             taps.same = Some(least);
@@ -275,17 +299,18 @@ impl Grains {
                 }
                 let n0 = (((g.x - g.before).floor() as i64) + 1).max(a);
                 let n1 = (((g.x + g.after).ceil() as i64) - 1).min(b - 1);
-                let whole = g.shift.fract() == 0.0;
                 for n in n0..=n1 {
                     let u = n as f64 - g.x;
                     let fade = if u < 0.0 { -u / g.before } else { u / g.after };
                     let w = ((fade * FRAC_PI_2).cos().powi(2)) as f32 * g.gain;
-                    let value = if whole { read(n + g.shift as i64) } else { kernel.sample(source, n as f64 + g.shift) };
+                    let shift = g.reads(u);
+                    let value =
+                        if shift.fract() == 0.0 { read(n + shift as i64) } else { kernel.sample(source, n as f64 + shift) };
                     let i = (n - a) as usize;
                     sum[i] += w * value;
                     weight[i] += w;
-                    least[i] = least[i].min(g.shift);
-                    most[i] = most[i].max(g.shift);
+                    least[i] = least[i].min(shift);
+                    most[i] = most[i].max(shift);
                 }
             }
             for (i, o) in out.iter_mut().enumerate() {

@@ -167,6 +167,7 @@ const FREE: &[&str] = &[
     // So are the pitch edits of its sung notes: a shift of one mic is not shared (16a).
     "pitch.set_notes",
     "pitch.shift_notes",
+    "pitch.shift_formants",
     "pitch.as_sung",
     "pitch.correct",
     "pitch.adjust_ends",

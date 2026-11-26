@@ -1,15 +1,19 @@
 //! Tuned items as they are heard (16a, step 4): a note shifted is rendered that far higher by
 //! the detector and the rest of the item to the bit; Vibrato 0% holds a note level; In 0%
 //! starts a scooped note on its line, and a long In makes the scoop take its time; a tuned
-//! item that is warped too is shifted and then stretched; playback in blocks of any size
+//! item that is warped too is shifted and then stretched; a note's formants moved keep its
+//! pitch, brighten it and leave the rest to the bit; playback in blocks of any size
 //! plays what a render does; and undo gives back the item as sung to the bit. The edits are
 //! made with the core's actions, on the notes the core finds. Renders run the processor,
 //! which aborts on any allocation (B-5).
 
+use crate::hear::rms_db;
 use crate::listen::sung;
 use moody_analysis::{Analysis, Note, Pitch, midi_of};
 use moody_core::Session;
+use moody_dsp::complex::Complex;
 use moody_dsp::pitch::{Settings, detect};
+use moody_dsp::spectrum::Fft;
 use moody_engine::{Audio, Cmd, KernelCache, Media, Processor, Quality, compile, render};
 use moody_model::*;
 use serde_json::{Value, json};
@@ -128,6 +132,25 @@ pub(crate) fn pitches(t: &Pitched, from: f64, to: f64) -> Vec<(f64, f64)> {
     (0..t.len()).filter(|i| (from..to).contains(&t.time(*i))).filter_map(|i| t.hz(i).map(|h| (t.time(i), midi_of(h)))).collect()
 }
 
+/// Where the power of `x` is on average, Hz: its spectral centroid over windows of 2048.
+fn centroid(x: &[f32]) -> f64 {
+    const N: usize = 2048;
+    let fft = Fft::new(N);
+    let (mut weighed, mut power) = (0.0, 0.0);
+    for at in (0..x.len().saturating_sub(N - 1)).step_by(N / 2) {
+        let mut buf = [Complex::default(); N];
+        for (i, c) in buf.iter_mut().enumerate() {
+            c.re = (0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / N as f64).cos()) * x[at + i] as f64;
+        }
+        fft.run(&mut buf);
+        for (k, c) in buf[..N / 2].iter().enumerate() {
+            weighed += k as f64 * RATE as f64 / N as f64 * c.norm_sqr();
+            power += c.norm_sqr();
+        }
+    }
+    weighed / power
+}
+
 fn frame(t: f64) -> usize {
     (t * RATE as f64).round() as usize * 2
 }
@@ -158,6 +181,31 @@ fn a_note_shifted_two_semitones_up_is_rendered_two_semitones_higher_and_the_rest
     // The note between and the breaths are the source's own samples.
     let (a, b) = (frame(notes[0].to + 0.03), frame(notes[2].from - 0.03));
     assert!(plain[a..b] == shifted[a..b], "between the notes shifted, the item plays as sung");
+}
+
+#[test]
+fn a_note_s_formants_moved_up_keep_its_pitch_brighten_it_and_leave_the_rest_to_the_bit() {
+    let mut song = Song::new(line());
+    let notes = song.notes();
+    let plain = song.render();
+    song.run("pitch.shift_formants", 2, json!({"by": 3.0}));
+    assert_eq!(song.item().pitch.values_in(notes[2].from, notes[2].to).formant, 3.0);
+    let moved = song.render();
+    let (from, to) = (notes[2].from + 0.08, notes[2].to - 0.08);
+    let (was, now) = (pitches(&track(&left(&plain)), from, to), pitches(&track(&left(&moved)), from, to));
+    assert_eq!(was.len(), now.len(), "the note is voiced where it was");
+    let worst = was.iter().zip(&now).map(|((_, a), (_, b))| (b - a).abs() * 100.0).fold(0.0, f64::max);
+    assert!(worst < 3.0, "the pitch moves by {worst:.2} cents");
+    // Up 3 semitones, the formants are 19% higher, and so is where the sound's power is.
+    let middle = |x: &[f32]| left(x)[frame(from) / 2..frame(to) / 2].to_vec();
+    let (dull, bright) = (middle(&plain), middle(&moved));
+    let higher = centroid(&bright) / centroid(&dull);
+    let level = rms_db(&bright) - rms_db(&dull);
+    println!("tune: formants +3 put the centroid {higher:.3} times as high, the level {level:+.1} dB");
+    assert!((higher / 2f64.powf(3.0 / 12.0) - 1.0).abs() < 0.08, "the centroid is {higher:.3} times as high");
+    assert!(level.abs() < 2.0, "the level changes by {level:.1} dB");
+    let before = frame(notes[2].from - 0.03);
+    assert!(plain[..before] == moved[..before], "before the note, the item plays as sung");
 }
 
 #[test]

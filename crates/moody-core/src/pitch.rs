@@ -1,5 +1,5 @@
 //! The sung notes of an audio item as actions (16a, "What a note carries", "Cuts"): their
-//! values set, shifted, put back as sung and corrected, their ends adjusted, the notes cut,
+//! values set, shifted, their formants moved, put back as sung and corrected, their ends adjusted, the notes cut,
 //! joined and the cut between two moved, a note's edge stretched in time and notes moved in
 //! pitch and time together, each one undo
 //! step. A note is named by a time on the timeline inside it, and its edit is kept by the
@@ -24,6 +24,10 @@ use std::sync::Arc;
 pub(crate) const ALSO: &[(&str, &str)] = &[
     ("pitch.set_notes", "vibrato, drift, scoop, pitch transition, note values, melodyne, variaudio"),
     ("pitch.shift_notes", "transpose a sung note, move pitch, pitch shift, melodyne, variaudio"),
+    (
+        "pitch.shift_formants",
+        "formant, formant shift, throat, voice character, gender, bigger voice, smaller voice, melodyne, variaudio",
+    ),
     ("pitch.as_sung", "reset pitch, undo tuning, original pitch"),
     ("pitch.correct", "auto-tune, autotune, tune vocals, pitch correction, quantize pitch, in tune, melodyne, variaudio"),
     ("pitch.split_note", "cut a sung note, separate notes, note separation, split tool, melodyne, variaudio"),
@@ -60,7 +64,14 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("in_length", "How long its start takes, ms, 0 to 300; negative is as sung; absent keeps it", Some(f64::NAN)),
         Param::num("out_amount", "How far its end strays, percent of as sung, 0 to 200; absent keeps it", Some(f64::NAN)),
         Param::num("out_length", "How long its end takes, ms, 0 to 300; negative is as sung; absent keeps it", Some(f64::NAN)),
+        Param::num(
+            "formant",
+            "Semitones its formants move and not its pitch, -12 to 12, to the cent (up a smaller voice); absent keeps it",
+            Some(f64::NAN),
+        ),
     ];
+    const FORMANTS: &[Param] =
+        &[Param::num("by", "Semitones the formants move, every note's by as much; up a smaller voice", None), ITEM, NOTES];
     const SHIFT: &[Param] = &[Param::num("by", "Semitones; negative is lower, 0.05 five cents", None), ITEM, NOTES];
     const WHICH: &[Param] = &[ITEM, NOTES];
     const CORRECT: &[Param] = &[
@@ -111,6 +122,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
                 drift: set(v.drift, a.num("drift"), 0.01),
                 into: end(v.into, a.num("in_amount"), a.num("in_length")),
                 out: end(v.out, a.num("out_amount"), a.num("out_length")),
+                formant: set(v.formant, a.num("formant"), 1.0),
             })
         }),
         edit("pitch.shift_notes", "Shift sung notes", TIMELINE, SHIFT, always, |t, a| {
@@ -119,6 +131,13 @@ pub(crate) fn actions() -> Vec<ActionDef> {
                 return Err(refused("a shift is a number of semitones"));
             }
             change(t, a, |_, v| NoteValues { shift: v.shift + by, ..v })
+        }),
+        edit("pitch.shift_formants", "Move the formants of sung notes", TIMELINE, FORMANTS, always, |t, a| {
+            let by = a.num("by");
+            if !by.is_finite() {
+                return Err(refused("the formants move by a number of semitones"));
+            }
+            change(t, a, |_, v| NoteValues { formant: v.formant + by, ..v })
         }),
         edit("pitch.as_sung", "Put sung notes back as sung", TIMELINE, WHICH, always, |t, a| {
             change(t, a, |_, _| NoteValues::AS_SUNG)

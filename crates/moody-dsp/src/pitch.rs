@@ -36,7 +36,7 @@ pub fn semitones(from: f64, to: f64) -> f64 {
 pub fn shift(x: &[f32], rate: f64, settings: &Settings, curve: &dyn Fn(f64) -> f64) -> Vec<f32> {
     let track = detect(x, rate, settings);
     let voiced = marks(x, &track);
-    let grains = Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve });
+    let grains = Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve, formant: None });
     let mut out = vec![0.0; x.len()];
     grains.play(x, &Kernel::new(rate, rate, Quality::Offline), 0, &mut out);
     out
