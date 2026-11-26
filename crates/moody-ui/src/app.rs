@@ -546,6 +546,7 @@ pub struct App {
     pub(crate) fx_list: crate::fxlist::FxList,
     /// The comments' pins and the conversation open at one (`comments.rs`).
     pub(crate) comments: crate::comments::Comments,
+    pub(crate) comment_list: crate::commentlist::CommentList,
     /// The left zone's inspector (`inspector.rs`).
     pub(crate) inspector: crate::inspector::Inspector,
     pub(crate) track_list: crate::tracklist::TrackList,
@@ -639,6 +640,7 @@ impl App {
             out: Default::default(),
             fx_list: Default::default(),
             comments: Default::default(),
+            comment_list: Default::default(),
             inspector: Default::default(),
             track_list: Default::default(),
             zone: Default::default(),
@@ -1662,6 +1664,7 @@ impl App {
         self.rename = None;
         self.context = None;
         self.comments.forget();
+        self.comment_list.forget();
         self.flatten = None;
         self.track_anchor = None;
         self.play_origin = None;
@@ -1760,6 +1763,9 @@ impl App {
             self.inspector.shows = crate::inspector::Left::from_name(&view.left);
             self.editor.pitch = pitch;
             self.editor.wave = !view.no_wave;
+            let list = &mut self.comment_list;
+            list.filter = crate::commentlist::Filter::named(&view.comment_filter).unwrap_or_default();
+            (list.hidden, list.read) = (view.comments_hidden, view.comments_read);
         }
         self.view_seen = Some(self.view());
         self.view_kept = self.view_seen.clone();
@@ -1800,6 +1806,9 @@ impl App {
             left: self.inspector.shows.map_or("", crate::inspector::Left::name).to_string(),
             pitch: self.editor.pitch.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
             no_wave: !self.editor.wave,
+            comment_filter: self.comment_list.filter.name().to_string(),
+            comments_hidden: self.comment_list.hidden,
+            comments_read: self.comment_list.read.clone(),
         }
     }
 
@@ -2164,6 +2173,8 @@ impl App {
             "comment.add" if args.get("text").and_then(Value::as_str).is_none_or(|t| t.trim().is_empty()) => {
                 self.new_comment(&args)
             }
+            crate::commentlist::WINDOW => self.toggle_comment_window(),
+            crate::commentlist::TOGGLE => self.toggle_comments_shown(),
             "click.panel" => self.toggle_click_panel(),
             "arrangement.panel" => self.toggle_lower(crate::panel::Lower::Arrangement),
             "view.zoom_in" => self.zoom_step(1.25, false),
@@ -2920,6 +2931,7 @@ impl App {
             Audio(usize),
             Capture,
             Dropouts,
+            Comments,
         }
         struct Piece {
             id: &'static str,
@@ -2937,6 +2949,19 @@ impl App {
                 parts: vec![Bit::Words { text, max: f32::INFINITY, ink: Some(t.armed) }],
                 act: Act::Dropouts,
                 tip: ("Dropouts — a click sets the count back".into(), None, ""),
+            });
+        }
+        let new = self.new_comments();
+        if new > 0 {
+            pieces.push(Piece {
+                id: "comments",
+                parts: vec![Bit::Icon(Icon::Comment), Bit::words(format!("{new} new"))],
+                act: Act::Comments,
+                tip: (
+                    "Comments written by others since you last looked".into(),
+                    self.key_label(crate::commentlist::WINDOW),
+                    crate::commentlist::WINDOW,
+                ),
             });
         }
         if let Some((n, of)) = plugins {
@@ -3076,6 +3101,7 @@ impl App {
                     self.status_dropouts = Some(rect);
                     places::STATUS_DROPOUTS
                 }
+                Act::Comments => places::STATUS_COMMENTS,
             };
             if piece.act != Act::None && pointer.over.is_some_and(|p| rect.contains(p)) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -3108,6 +3134,7 @@ impl App {
                 Act::Audio(_) => self.open_settings_at(crate::settingswindow::Place::Audio),
                 Act::Capture => self.run_command("transport.capture", Value::Null),
                 Act::Dropouts => self.xruns_seen = load.xruns,
+                Act::Comments => self.open_comment_window(),
                 Act::None => {
                     if pointer.press().is_some() && !named {
                         self.press_on(places::STATUS_REST);
@@ -3393,6 +3420,7 @@ impl App {
         self.panel_windows_after_keys(ctx);
         self.fx_list_pointer();
         self.conversation_pointer();
+        self.comment_list_pointer();
         self.properties_pointer();
         self.fx_windows_pointer(ctx);
         if self.shuttle != 0.0 || self.frames < 3 {
@@ -3443,6 +3471,7 @@ impl App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| self.timeline(ui));
         self.fx_windows_ui(ctx);
         self.fx_list_ui(ctx);
+        self.comment_list_ui(ctx);
         self.conversation_ui(ctx);
         self.palette_ui(ctx);
         self.settings_ui(ctx);

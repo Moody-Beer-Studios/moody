@@ -34,6 +34,7 @@ pub(crate) const BAR_REST: Place = Place(Zone::TopBar, "Top bar elsewhere");
 pub(crate) const STATUS_AUDIO: Place = Place(Zone::StatusLine, "Input, Output and DSP load");
 pub(crate) const STATUS_CAPTURE: Place = Place(Zone::StatusLine, "Capture");
 pub(crate) const STATUS_DROPOUTS: Place = Place(Zone::StatusLine, "Dropouts");
+pub(crate) const STATUS_COMMENTS: Place = Place(Zone::StatusLine, "New comments");
 pub(crate) const STATUS_PANEL: Place = Place(Zone::StatusLine, "Mixer and Editor buttons");
 pub(crate) const STATUS_PIECE: Place = Place(Zone::StatusLine, "Last undo step, plug-ins and files loading");
 pub(crate) const STATUS_REST: Place = Place(Zone::StatusLine, "The message, and the line elsewhere");
@@ -116,6 +117,14 @@ pub(crate) const CONVERSATION_RESOLVE: Place = Place(C, "Resolve, or Reopen on a
 pub(crate) const CONVERSATION_CLOSE: Place = Place(C, "Close button");
 pub(crate) const CONVERSATION_REST: Place = Place(C, "Conversation elsewhere: its title, messages and field");
 
+// The Comments window (`commentlist.rs`).
+const L: Zone = Zone::CommentsWindow;
+pub(crate) const COMMENTS_FILTER: Place = Place(L, "Filter Open, Resolved or All");
+pub(crate) const COMMENTS_ROW: Place = Place(L, "Row of a conversation");
+pub(crate) const COMMENTS_BUTTON: Place = Place(L, "Add comment, On the song or Pins");
+pub(crate) const COMMENTS_LIST: Place = Place(L, "Anywhere over the list");
+pub(crate) const COMMENTS_REST: Place = Place(L, "Comments window elsewhere");
+
 // The window.
 pub(crate) const MENU_BAR: Place = Place(Zone::Window, "Menu bar of the system");
 pub(crate) const TITLE_BAR: Place = Place(Zone::Window, "Title bar");
@@ -151,6 +160,7 @@ const ACTED: &[Place] = &[
     STATUS_AUDIO,
     STATUS_CAPTURE,
     STATUS_DROPOUTS,
+    STATUS_COMMENTS,
     STATUS_PANEL,
     STATUS_PIECE,
     STATUS_REST,
@@ -172,6 +182,10 @@ const ACTED: &[Place] = &[
     CONVERSATION_RESOLVE,
     CONVERSATION_CLOSE,
     CONVERSATION_REST,
+    COMMENTS_FILTER,
+    COMMENTS_ROW,
+    COMMENTS_BUTTON,
+    COMMENTS_REST,
 ];
 /// The left button only is read there.
 const LEFT_ONLY: &[Place] = &[
@@ -196,6 +210,7 @@ const LEFT_ONLY: &[Place] = &[
     STATUS_AUDIO,
     STATUS_CAPTURE,
     STATUS_DROPOUTS,
+    STATUS_COMMENTS,
     STATUS_PANEL,
     STATUS_PIECE,
     STATUS_REST,
@@ -229,6 +244,10 @@ const LEFT_ONLY: &[Place] = &[
     CONVERSATION_RESOLVE,
     CONVERSATION_CLOSE,
     CONVERSATION_REST,
+    COMMENTS_FILTER,
+    COMMENTS_ROW,
+    COMMENTS_BUTTON,
+    COMMENTS_REST,
 ];
 
 pub(crate) const LINES: &[Gesture] = &[
@@ -287,7 +306,10 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[STATUS_DROPOUTS], Click, ANY, Keys::ANY, "Sets the count back to none; the settings window's Audio still counts them all. On the press.")
         .when("Drawn, in the record colour, only while there are dropouts")
         .cursor("PointingHand"),
-    on(&[STATUS_AUDIO, STATUS_CAPTURE, STATUS_DROPOUTS], Hover, ANY, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
+    on(&[STATUS_COMMENTS], Click, ANY, Keys::ANY, "Opens the Comments window and brings it forward, as ⌘5 does. On the press.")
+        .when("Somebody else wrote in an open conversation since it was last open, and the comments are shown")
+        .cursor("PointingHand"),
+    on(&[STATUS_AUDIO, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS], Hover, ANY, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
         .cursor("PointingHand"),
     on(&[STATUS_PIECE], Hover, ANY, Keys::ANY, "After a rest a tooltip names it and says it whole: the last undo step with ⌘Z."),
     nothing(&[STATUS_PIECE], Click, ANY, Keys::ANY, "the undo history and the list of what loads are not built yet"),
@@ -363,6 +385,15 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[CONVERSATION_RESOLVE], Click, ANY, Keys::ANY, "Resolve: the conversation is dealt with, it closes and its pin goes; it stays in the list. On a resolved one, Reopen opens it again. On the press."),
     on(&[CONVERSATION_CLOSE], Click, ANY, Keys::ANY, "Closes the conversation, as Escape does; what was typed and not sent is kept for it until the project closes. On the press."),
     nothing(&[CONVERSATION_REST], Click, ANY, Keys::ANY, "the field has the keys while the conversation is open, Enter sends and Escape closes; a press beside it closes it and goes on to what it lands on"),
+    // The Comments window.
+    on(&[COMMENTS_FILTER], Click, ANY, Keys::ANY, "Shows those conversations in the list: the open ones, the resolved ones or all. The timeline then pins the resolved ones too, pale, unless it is Open. On the press.")
+        .cursor("PointingHand"),
+    on(&[COMMENTS_ROW], Click, ANY, Keys::ANY, "Goes there: the playhead to it, what it is on selected and brought into view, the comments and its lane shown, and the conversation opens at its pin. One on something deleted only opens. On the press.")
+        .cursor("PointingHand"),
+    on(&[COMMENTS_BUTTON], Click, ANY, Keys::ANY, "Add comment opens one on what is selected, as ⌥C does; On the song one on the song; Pins shows or hides every pin and the Comments lane. On the press.")
+        .cursor("PointingHand"),
+    on(&[COMMENTS_LIST], Wheel, ANY, Keys::ANY, "Scrolls the rows, no further than the last."),
+    nothing(&[COMMENTS_REST], Click, ANY, Keys::ANY, "the hint and the room round the rows take no press; in a window of its own, its title moves it and its cross closes it as any window's do"),
     // The Properties window.
     on(&[PROPS_USED], Click, ANY, Keys::ANY, "Selects the items that play the file and puts the playhead on the first. On the press."),
     nothing(&[PROPS_REST], Click, ANY, Keys::ANY, "the lines only say; the press stays the window's, so nothing under it reacts, and its title moves it and its cross closes it as any window's do"),

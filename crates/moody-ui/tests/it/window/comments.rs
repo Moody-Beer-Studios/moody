@@ -256,3 +256,138 @@ fn next_comment_brings_a_hidden_comments_lane_back() {
     assert!(rig.app.shown_lanes().has(GlobalLane::Comments));
     assert!(open(&rig).is_some_and(|l| l.conversation.is_some()));
 }
+
+// The list (step 5): the Comments window, its filters and what was read.
+
+/// Opens the Comments window, inside the main one where the rig gives no windows.
+fn show_list(rig: &mut Rig) -> moody_ui::CommentListLayout {
+    rig.palette("Show or hide the comments", &[]);
+    rig.app.comment_list_layout().expect("the list is shown")
+}
+
+/// A conversation started by somebody else, as a synced file brings it.
+fn by_someone_else(rig: &mut Rig, args: serde_json::Value) -> ConversationId {
+    let me = rig.app.session().author().clone();
+    rig.app.session_mut().set_author(moody_core::Author { id: moody_model::AuthorId::new(), name: "Joris".into() });
+    rig.app.session_mut().run("comment.add", args).unwrap();
+    let id = rig.app.session().view().conversation.unwrap();
+    rig.app.session_mut().view_mut().conversation = None;
+    rig.app.session_mut().set_author(me);
+    rig.frame(vec![], NONE);
+    id
+}
+
+#[test]
+fn the_list_lies_in_the_order_of_the_song_and_a_click_on_a_row_goes_there() {
+    let mut rig = Rig::new("comment-list-order");
+    let (track, item) = (rig.track_ids()[0], rig.items(1)[0].clone());
+    let run = |rig: &mut Rig, args: serde_json::Value| {
+        rig.app.session_mut().run("comment.add", args).unwrap();
+        rig.app.session().view().conversation.unwrap()
+    };
+    let late = run(&mut rig, json!({ "text": "Late", "on": "bar", "seconds": 6.0 }));
+    let on_item = run(&mut rig, json!({ "text": "The breath", "on": "items", "id": item.id.to_string() }));
+    let on_track = run(&mut rig, json!({ "text": "Retune", "on": "track", "id": track.to_string() }));
+    let song = run(&mut rig, json!({ "text": "Fade or cold?", "on": "song" }));
+    rig.key(Key::Escape, NONE);
+    let list = show_list(&mut rig);
+    let rows: Vec<ConversationId> = list.rows.iter().map(|(id, _)| *id).collect();
+    assert_eq!(rows, [song, on_track, on_item, late], "the song's, the tracks', then by time");
+    let texts = rig.texts_in(list.rows[0].1);
+    assert!(texts.contains(&"The song".to_string()) && texts.contains(&"as a whole".to_string()), "{texts:?}");
+    assert!(rig.texts_in(list.filters[0].1).contains(&"Open 4".to_string()));
+
+    // A row goes to its item: the playhead to its start, the item selected, it opens.
+    rig.playhead_to(0.0);
+    let row = list.rows[2].1;
+    rig.click(row.center(), NONE);
+    assert_eq!(open(&rig).and_then(|l| l.conversation), Some(on_item));
+    assert_eq!(rig.selected_items(), [item.id].into());
+    assert!((rig.cursor() - item.start).abs() < 1e-6, "{}", rig.cursor());
+    assert!(rig.app.comment_list_layout().is_some(), "the list stays open");
+}
+
+#[test]
+fn the_filter_shows_the_resolved_ones_and_their_pins_pale() {
+    let mut rig = Rig::new("comment-list-filter");
+    let id = comment_on_first_item(&mut rig, "Fixed?");
+    rig.click(open(&rig).unwrap().resolve.unwrap().center(), NONE);
+    assert!(rig.app.comment_pins().is_empty());
+    let list = show_list(&mut rig);
+    assert!(list.rows.is_empty(), "Open lists none");
+    assert!(rig.texts_in(list.list).iter().any(|t| t.starts_with("No comments")));
+    let resolved = list.filters.iter().find(|(f, _)| *f == moody_ui::CommentFilter::Resolved).unwrap().1;
+    rig.click(resolved.center(), NONE);
+    let list = rig.app.comment_list_layout().unwrap();
+    assert_eq!(list.rows.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [id]);
+    assert!(rig.texts_in(list.rows[0].1).contains(&"resolved".to_string()));
+    assert_eq!(rig.app.comment_pins().len(), 1, "the timeline pins it too, pale");
+}
+
+#[test]
+fn pins_hides_every_pin_and_the_lane_and_a_comment_opened_brings_them_back() {
+    let mut rig = Rig::new("comment-list-pins");
+    rig.app.session_mut().run("comment.add", json!({ "text": "Late", "on": "bar", "seconds": 6.0 })).unwrap();
+    rig.key(Key::Escape, NONE);
+    assert!(rig.app.shown_lanes().has(GlobalLane::Comments));
+    let list = show_list(&mut rig);
+    rig.click(list.pins.center(), NONE);
+    assert!(!rig.app.comments_shown());
+    assert!(rig.app.comment_pins().is_empty() && !rig.app.shown_lanes().has(GlobalLane::Comments));
+    assert_eq!(rig.app.message(), "Hid the comments: their pins and their lane");
+    rig.app.session_mut().run("cursor.set", json!({ "seconds": 0.0 })).unwrap();
+    rig.palette("Next comment", &[]);
+    assert!(rig.app.comments_shown() && rig.app.shown_lanes().has(GlobalLane::Comments));
+    assert_eq!(rig.app.comment_pins().len(), 1);
+}
+
+#[test]
+fn what_somebody_else_wrote_is_new_until_it_is_opened_and_the_status_line_says_so() {
+    let mut rig = Rig::new("comment-list-new");
+    let id = by_someone_else(&mut rig, json!({ "text": "Riffage drags", "on": "bar", "seconds": 4.0 }));
+    comment_on_first_item(&mut rig, "Mine is never new");
+    rig.key(Key::Escape, NONE);
+    assert!(rig.status().contains(&"1 new".to_string()), "{:?}", rig.status());
+    let piece = rig.app.layout().status_piece("comments").expect("the piece is drawn");
+    rig.click(piece.center(), NONE);
+    let list = rig.app.comment_list_layout().expect("a click on it opens the list");
+    let row = list.rows.iter().find(|(c, _)| *c == id).unwrap().1;
+    assert!(rig.texts_in(row).contains(&"new".to_string()));
+    rig.click(row.center(), NONE);
+    rig.key(Key::Escape, NONE);
+    assert!(rig.app.layout().status_piece("comments").is_none(), "read once opened");
+    let row = rig.app.comment_list_layout().unwrap().rows.iter().find(|(c, _)| *c == id).unwrap().1;
+    assert!(!rig.texts_in(row).contains(&"new".to_string()));
+
+    // What was read is kept with the view.
+    rig.key(Key::S, CMD);
+    rig.app.write();
+    rig.wait(0.5);
+    rig.wait(1.5);
+    let store = rig.app.store().unwrap().clone();
+    let reopened = Rig::open("comment-list-new-reopened", vec![store.dir().to_path_buf()]);
+    assert_eq!(reopened.app.session().comments().conversations().len(), 2);
+    assert!(reopened.app.layout().status_piece("comments").is_none(), "still read");
+}
+
+#[test]
+fn in_a_window_of_its_own_a_click_on_a_row_opens_the_conversation_in_the_main_window() {
+    let mut rig = Rig::new("comment-list-window");
+    rig.own_windows();
+    let id = comment_on_first_item(&mut rig, "Over there");
+    rig.key(Key::Escape, NONE);
+    rig.palette("Show or hide the comments", &[]);
+    assert!(rig.windows().contains(&"Comments".to_string()), "{:?}", rig.windows());
+    rig.enter("Comments");
+    let list = rig.app.comment_list_layout().expect("drawn in its window");
+    let texts = rig.texts_in(list.rows[0].1);
+    assert!(texts.iter().any(|t| t.ends_with("  Over there")), "who wrote it, then the words: {texts:?}");
+    rig.click(list.rows[0].1.center(), NONE);
+    rig.leave();
+    rig.frame(vec![], NONE);
+    assert_eq!(open(&rig).and_then(|l| l.conversation), Some(id), "the press there does not close it here");
+    // The field has the keys while it is open: Escape closes it, then ⌘5 is the window's.
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::Num5, CMD);
+    assert!(!rig.windows().contains(&"Comments".to_string()), "⌘5 hides it again");
+}

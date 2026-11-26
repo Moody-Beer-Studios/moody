@@ -260,6 +260,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &[crate::inspector::COMMAND, crate::tracklist::COMMAND],
             &[crate::lanes::TOGGLE_LANE, crate::lanes::TOGGLE_ALL],
             &[crate::panelwindow::UNDOCK, crate::panelwindow::DOCK],
+            &[crate::commentlist::WINDOW, crate::commentlist::TOGGLE],
             &["view.zoom_in", "view.zoom_out", "view.zoom_tracks_in", "view.zoom_tracks_out"],
             &[
                 "tool.select",

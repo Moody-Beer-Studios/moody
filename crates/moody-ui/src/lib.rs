@@ -10,6 +10,7 @@ mod audio;
 mod automation;
 mod clickedit;
 mod commands;
+mod commentlist;
 mod comments;
 mod context;
 mod controllers;
@@ -71,6 +72,7 @@ pub use app::{App, Layout, Options, config_dir};
 pub use arrpanel::{ArrangementButton, ArrangementLayout, EntryRow};
 pub use audio::MonitorLayout;
 pub use clickedit::{BarView, ClickLayout};
+pub use commentlist::{CommentListLayout, Filter as CommentFilter};
 pub use comments::{CommentPin, ConversationLayout, PinOn};
 pub use editor::{
     AudioView, EditorLayout, EditorRow, FormantHandle, Found, NoteEnd, PitchButton, PitchCut, PitchLayout, WaveLayout, note_label,

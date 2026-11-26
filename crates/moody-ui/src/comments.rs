@@ -58,6 +58,9 @@ pub(crate) struct Comments {
     /// folder.
     unwritten: Vec<Event>,
     author: Option<AuthorId>,
+    /// The list opened it with a press in its own window, which the main window hears of
+    /// next as a press beside the conversation: that one does not close it.
+    pub(crate) keep_open: bool,
 }
 
 impl Comments {
@@ -145,7 +148,7 @@ pub(crate) fn ago(then_ms: u64, now_ms: u64) -> String {
     }
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
@@ -177,10 +180,12 @@ impl App {
         }
     }
 
-    /// The conversations that have a pin: the open ones, and the one open at its pin.
+    /// The conversations that have a pin: the open ones, the resolved ones too while the
+    /// list shows them, and the one open at its pin; none while the comments are hidden.
     fn pinned(&self) -> impl Iterator<Item = &Conversation> {
         let open = self.session.view().conversation;
-        self.session.comments().conversations().iter().filter(move |c| c.is_open() || open == Some(c.id))
+        let (shown, filter) = (self.comments_shown(), self.comment_filter());
+        self.session.comments().conversations().iter().filter(move |c| shown && (filter.pins(c) || open == Some(c.id)))
     }
 
     /// The conversations with a pin after the name of `track`.
@@ -374,6 +379,7 @@ impl App {
         match self.session.comment_target(&text("on"), &text("id"), at) {
             Ok(target) => {
                 self.session.view_mut().conversation = None;
+                self.show_comments();
                 if let Some(lane) = Self::pin_lane(&target) {
                     self.show_lane(lane);
                 }
@@ -385,7 +391,7 @@ impl App {
     }
 
     /// Opens `id` at its pin.
-    fn open_conversation(&mut self, id: ConversationId) {
+    pub(crate) fn open_conversation(&mut self, id: ConversationId) {
         self.comments.draft = None;
         self.comments.at = None;
         self.session.view_mut().conversation = Some(id);
@@ -420,7 +426,11 @@ impl App {
     fn conversation_field(&mut self) {
         let now = self.opened();
         if now != self.comments.field_of {
-            // A conversation opened (from its pin, a step, the list) brings its lane back.
+            // A conversation opened (from its pin, a step, the list) brings the comments and
+            // its lane back.
+            if now.is_some() {
+                self.show_comments();
+            }
             let on = now.flatten().and_then(|id| self.session.comments().conversation(id)).map(|c| c.on.clone());
             if let Some(lane) = on.as_ref().and_then(Self::pin_lane) {
                 self.show_lane(lane);
@@ -435,6 +445,8 @@ impl App {
     /// act; a press beside it closes it and goes on to what it lands on.
     pub(crate) fn conversation_pointer(&mut self) {
         self.conversation_field();
+        self.mark_read();
+        let keep = std::mem::take(&mut self.comments.keep_open);
         let Some(layout) = self.conversation_layout() else {
             self.comments.hover = None;
             return;
@@ -443,7 +455,7 @@ impl App {
         let pointer = self.pointer_in(Part::Conversation, layout.rect);
         self.comments.hover = pointer.over;
         let Some(p) = pointer.press() else {
-            if pointer.pressed {
+            if pointer.pressed && !keep {
                 self.close_conversation();
             }
             return;
@@ -556,7 +568,7 @@ impl App {
         }
     }
 
-    fn target_words(&self, on: &Target) -> (String, String) {
+    pub(crate) fn target_words(&self, on: &Target) -> (String, String) {
         let project = self.session.project();
         let tempo = &project.props.tempo;
         let bar = |secs: f64| tempo.bar_at_secs(secs).floor() as u32 + 1;
@@ -658,7 +670,7 @@ impl App {
     fn draw_pin(&self, painter: &Painter, pin: &CommentPin, hover: Option<Pos2>) {
         let Some(c) = self.session.comments().conversation(pin.conversation) else { return };
         let open = self.session.view().conversation == Some(c.id);
-        let shown = comment::Pin { messages: c.messages.len(), resolved: !c.is_open(), lit: open, new: false };
+        let shown = comment::Pin { messages: c.messages.len(), resolved: !c.is_open(), lit: open, new: self.is_new(c) };
         comment::pin(painter, &self.theme, pin.rect, shown, State::hovered(pin.rect, hover));
     }
 

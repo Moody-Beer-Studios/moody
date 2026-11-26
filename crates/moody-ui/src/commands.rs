@@ -212,6 +212,16 @@ pub(crate) const COMMANDS: &[Command] = &[
         "Hide or show the global lanes",
         "all global lanes, global tracks, sections, signature, key, tempo, ruler lanes, more room",
     ),
+    command(
+        crate::commentlist::WINDOW,
+        "Show or hide the comments",
+        "comments window, list of comments, notes, remarks, feedback, review, conversations, open comments, resolved",
+    ),
+    command(
+        crate::commentlist::TOGGLE,
+        "Show or hide the pins of comments",
+        "hide comments, show comments, pins, comments lane, clean view, presentation, recording",
+    ),
     command("view.toggle_editor", "Show or hide the editor", "piano roll, drum grid, midi editor, notes, edit notes, lower zone"),
     Command {
         id: crate::panelwindow::UNDOCK,

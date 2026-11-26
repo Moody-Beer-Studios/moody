@@ -10,6 +10,8 @@
 //!   answers them as its own: Space, undo and the tools work whichever window is in front.
 //! - A press in one window is told to the others, so that what ends on a press elsewhere
 //!   (a field being typed in, a menu, the Editor's hold on the keys) ends.
+//! - The Comments window (`commentlist.rs`) is a third window of its own, run the same way.
+//!   It is never docked: where the system gives no windows it is drawn inside the main one.
 
 use crate::app::App;
 use crate::mixer::MIN_LOWER_H;
@@ -32,6 +34,26 @@ pub(crate) struct Out {
     pub size: Vec2,
 }
 
+/// A window of the app's besides the main one: a panel's, or the Comments window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Second {
+    Panel(Lower),
+    Comments,
+}
+
+impl Second {
+    /// Its hand and what it was told: the two panels', then the comments'.
+    fn slot(self) -> usize {
+        match self {
+            Second::Panel(lower) => lower.slot().unwrap_or_default(),
+            Second::Comments => 2,
+        }
+    }
+}
+
+/// The Comments window's size the first time it opens.
+pub(crate) const COMMENTS_SIZE: Vec2 = vec2(340.0, 560.0);
+
 /// The keys typed in a panel's window, for the main window's next frame.
 pub(crate) struct Away {
     pub events: Vec<egui::Event>,
@@ -41,18 +63,22 @@ pub(crate) struct Away {
 #[derive(Default)]
 pub(crate) struct Outs {
     panels: [Option<Out>; 2],
-    hands: [Hand; 2],
+    /// The Comments window, once it was opened.
+    pub(crate) comments: Option<Out>,
+    /// It is to come to the front.
+    pub(crate) raise_comments: bool,
+    hands: [Hand; 3],
     /// Where and how big each window was asked to be when it was opened: the system moves
     /// it from there, and is not asked again while it is shown.
-    built: [Option<(Option<Pos2>, Vec2)>; 2],
+    built: [Option<(Option<Pos2>, Vec2)>; 3],
     pub(crate) keys: Option<Away>,
     /// The window a menu was opened in, which draws it: none is the main window.
-    pub(crate) menu_in: Option<Lower>,
+    pub(crate) menu_in: Option<Second>,
     /// The presses so far, the window of the last (none is the main one), and how many
-    /// each window has been told of: the main one, then the two panels'.
+    /// each window has been told of: the main one, then the two panels', the comments'.
     presses: u64,
-    press_in: Option<Lower>,
-    told: [u64; 3],
+    press_in: Option<Second>,
+    told: [u64; 4],
     /// Whether the system gives windows; a panel's window has the keys; the palette or the
     /// settings were open last frame.
     pub(crate) windows: bool,
@@ -78,18 +104,29 @@ impl Outs {
     /// it is and how big.
     pub(crate) fn kept(&self) -> Vec<crate::viewfile::PanelWindow> {
         let panels = [Lower::Mixer, Lower::Editor].into_iter();
-        panels.filter_map(|lower| self.of(lower).map(|out| (lower.name().to_string(), *out).into())).collect()
+        let panels = panels.filter_map(|lower| self.of(lower).map(|out| (lower.name().to_string(), *out).into()));
+        panels.chain(self.comments.map(|out| (COMMENTS.to_string(), out).into())).collect()
     }
 
     pub(crate) fn restore(&mut self, kept: &[crate::viewfile::PanelWindow]) {
-        self.panels = [None; 2];
+        (self.panels, self.comments) = ([None; 2], None);
         for window in kept {
-            if let Some(slot) = Lower::named(&window.panel).and_then(Lower::slot) {
+            if window.panel == COMMENTS {
+                self.comments = Some(window.out());
+            } else if let Some(slot) = Lower::named(&window.panel).and_then(Lower::slot) {
                 self.panels[slot] = Some(window.out());
             }
         }
     }
+
+    /// Whether the Comments window is shown: a window of its own, or inside the main one.
+    pub(crate) fn comments_open(&self) -> bool {
+        self.comments.is_some_and(|out| out.open)
+    }
 }
+
+/// The Comments window as the view file names it.
+const COMMENTS: &str = "comments";
 
 fn title(lower: Lower) -> &'static str {
     if lower == Lower::Mixer { "Mixer" } else { "Editor" }
@@ -194,8 +231,8 @@ impl App {
 
     /// The hand just read is that of `window` (none: the main one): its own press is told
     /// to the others, and one of another window since it last looked is a press elsewhere.
-    fn told_of_presses(&mut self, window: Option<Lower>) {
-        let me = window.and_then(Lower::slot).map_or(0, |slot| slot + 1);
+    fn told_of_presses(&mut self, window: Option<Second>) {
+        let me = window.map_or(0, |window| window.slot() + 1);
         if self.hand.went_down() {
             self.out.presses += 1;
             self.out.press_in = window;
@@ -228,15 +265,36 @@ impl App {
                 builder = builder.with_position(pos);
             }
             let id = egui::ViewportId::from_hash_of(("panel", lower.name()));
-            ctx.show_viewport_immediate(id, builder, |ui, _| self.panel_window(ui, lower, slot));
+            ctx.show_viewport_immediate(id, builder, |ui, _| self.second_window(ui, Second::Panel(lower)));
+        }
+        let slot = Second::Comments.slot();
+        match self.out.comments.filter(|out| out.open && self.out.windows) {
+            None => self.out.built[slot] = None,
+            Some(out) => {
+                let (pos, size) = *self.out.built[slot].get_or_insert((out.pos, out.size));
+                let mut builder = egui::ViewportBuilder::default()
+                    .with_title("Comments")
+                    .with_inner_size(size)
+                    .with_min_inner_size([crate::commentlist::MIN_W, crate::commentlist::MIN_H]);
+                if let Some(pos) = pos {
+                    builder = builder.with_position(pos);
+                }
+                let id = egui::ViewportId::from_hash_of("comments");
+                if std::mem::take(&mut self.out.raise_comments) {
+                    ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
+                }
+                ctx.show_viewport_immediate(id, builder, |ui, _| self.second_window(ui, Second::Comments));
+            }
         }
     }
 
-    fn panel_window(&mut self, ui: &mut egui::Ui, lower: Lower, slot: usize) {
+    /// The frame of a window of its own: a panel's, or the Comments window.
+    fn second_window(&mut self, ui: &mut egui::Ui, window: Second) {
+        let slot = window.slot();
         let ctx = ui.ctx().clone();
         std::mem::swap(&mut self.hand, &mut self.out.hands[slot]);
         self.hand.read(&ctx);
-        self.told_of_presses(Some(lower));
+        self.told_of_presses(Some(window));
         let typed = |event: &&egui::Event| {
             use egui::Event::*;
             matches!(event, Key { .. } | Text(_) | Paste(_) | Copy | Cut | PasteImage(_))
@@ -259,16 +317,23 @@ impl App {
             }
         }
         let had_menu = self.context.is_some();
-        self.lower_panel(ui, lower);
-        if self.context.is_some() && !had_menu {
-            self.out.menu_in = Some(lower);
+        match window {
+            Second::Panel(lower) => self.lower_panel(ui, lower),
+            Second::Comments => self.comment_window(ui),
         }
-        if self.out.menu_in == Some(lower) {
+        if self.context.is_some() && !had_menu {
+            self.out.menu_in = Some(window);
+        }
+        if self.out.menu_in == Some(window) {
             self.context_ui(&ctx);
         }
         self.press_is_placed();
         std::mem::swap(&mut self.hand, &mut self.out.hands[slot]);
-        if let Some(out) = &mut self.out.panels[slot] {
+        let out = match window {
+            Second::Panel(_) => &mut self.out.panels[slot],
+            Second::Comments => &mut self.out.comments,
+        };
+        if let Some(out) = out {
             out.pos = place.0.or(out.pos);
             out.size = place.1.unwrap_or(out.size);
             // The window's own close button hides the panel: it stays a window.

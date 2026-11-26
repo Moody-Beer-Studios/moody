@@ -376,6 +376,11 @@ impl App {
         self.message = format!("{did} the {} lane", lane.title());
     }
 
+    /// Picks a section, as a click on it does: the list of comments goes to one on it.
+    pub(crate) fn pick_section(&mut self, id: SectionId) {
+        self.lane.picked = Some(Pick::Section(id));
+    }
+
     /// Shows `lane` when it is hidden: what is opened in it is then in sight.
     pub(crate) fn show_lane(&mut self, lane: GlobalLane) {
         if !self.shown_lanes.has(lane) {

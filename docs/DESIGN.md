@@ -2368,9 +2368,19 @@ conflict. (A note, in Moody, is a MIDI note.)
   pin opens its conversation; a click on the empty lane places the playhead; a double click
   opens a new comment there, on the range when the place is in it, else on that place
   (`comment.add` with `on` `"here"`, which the lane's menu runs too). `comment.add`'s words
-  are optional: without them the window opens the field. Not yet: the list in a window of
-  its own, the piece in the status line, showing and hiding comments, a message's menu, what
-  was read and the red dot, names in messages and the assistant.
+  are optional: without them the window opens the field.
+- **As built: the list (step 5).** *Comments* is a window of its own (`comment.window`, `⌘5`,
+  the View menu), drawn inside the main one where the system gives no second window. Filters
+  *Open*, *Resolved* and *All* with their counts decide what it lists and which pins the
+  timeline draws (the resolved ones pale). The rows lie in the order of the song (the song's,
+  the tracks', then by time, what is on something deleted last); a click on one moves the
+  playhead there, selects what it is on, brings it into view and opens the conversation at its
+  pin in the main window. At the foot *Add comment*, *On the song* and *Pins*, which is *Show
+  or hide comments* (`view.toggle_comments`): every pin and the Comments lane go. What was
+  read is kept with the view (`.moody/view.json`): per conversation the newest line when it
+  was last open. One somebody else wrote in since is *new*: its pin has the red dot, its row
+  says so, and the status line has a piece, *2 new*, that opens the list. Not yet: the top
+  bar's button, a message's menu, names in messages and the assistant.
 
 ## 15. Arrangements
 
