@@ -16,7 +16,7 @@ const auU = (n, t) => t - n.t0 + n.c0;
 function auMedian(n) { const v = []; for (let t = n.t0 + .0025; t < n.t1; t += .005) v.push(auBody(auU(n, t))); v.sort((p, q) => p - q); return v[v.length >> 1]; } // the middle of the pitches sung in it
 const auFresh = view => ({ view, q: 100, vq: 50, eq: 50, hot: -1, wave: S.ed.auWave !== false,
   notes: AU_SRC.map((q, i) => { const n = { t0: q.t0, t1: q.t1, c0: q.t0, v0: q.t0, pc: 0, scoop: [0, 0, 1.5][i], fall: [0, 1.2, 0][i], lvl: q.lvl, shift: 0, centre: 0, vib: 1, ein: 1, eout: 1, lin: AU.ms, lout: AU.ms, fmt: 0, sel: false }; n.pc = auMedian(n); return n; }),
-  gain: [{ t: .8, db: 0 }, { t: .87, db: -2 }, { t: 1.53, db: -2 }, { t: 1.6, db: 0 }] });
+  gain: [{ t: .8, db: 0 }, { t: .87, db: -2 }, { t: 1.53, db: -2 }, { t: 1.6, db: 0 }, { t: 1.75, db: 0 }, { t: 1.85, db: 1.5 }, { t: 2.2, db: 2.5 }, { t: 2.5, db: 1 }, { t: 2.6, db: 0 }].map(q => ({ ...q, sel: false })), span: null });
 const auOn = () => !!S.ed.au;
 // the slow line: the note's own, with the scoop into it and the fall off it; In and Out each have an amount (how deep) and a length (how long, ms)
 const auSlow = (n, t, sung) => { const a = sung ? 1 : n.ein, b = sung ? 1 : n.eout, ti = Math.max(.004, (sung ? AU.ms : n.lin) / 1000), to = Math.max(.004, (sung ? AU.ms : n.lout) / 1000);
@@ -122,8 +122,9 @@ function auDraw(G) {
       x.fillStyle = c('panel'); x.fillRect(lx, ly, tw, 28); x.strokeStyle = c('line'); x.lineWidth = 1; x.strokeRect(lx + .5, ly + .5, tw - 1, 27); x.fillStyle = text; x.fillText(l1, lx + 5, ly + 11); x.fillStyle = dim; x.fillText(l2, lx + 5, ly + 23); });
   } else {
     const P = A.gain, pts = [[0, auGain(A, 0)], ...P.map(p => [p.t, p.db]), [AU.len, auGain(A, AU.len)]];
+    if (A.span) { const [a, b] = A.span; x.fillStyle = acc; x.globalAlpha = .13; x.fillRect(xt(a), gy, xt(b) - xt(a), gh); x.globalAlpha = .7; x.fillRect(Math.round(xt(a)), gy, 1, gh); x.fillRect(Math.round(xt(b)), gy, 1, gh); x.globalAlpha = 1; } // the stretch selected
     x.strokeStyle = cap; x.lineWidth = 1.5; x.beginPath(); pts.forEach(([t, db], i) => i ? x.lineTo(xt(t), G.dbY(db)) : x.moveTo(xt(t), G.dbY(db))); x.stroke();
-    P.forEach(p => { x.beginPath(); x.arc(xt(p.t), G.dbY(p.db), 3.5, 0, 7); x.fillStyle = cap; x.fill(); x.strokeStyle = bg; x.lineWidth = 1; x.stroke(); });
+    P.forEach(p => { x.beginPath(); x.arc(xt(p.t), G.dbY(p.db), p.sel ? 4.5 : 3.5, 0, 7); x.fillStyle = p.sel ? text : cap; x.fill(); x.strokeStyle = p.sel ? cap : bg; x.lineWidth = p.sel ? 2 : 1; x.stroke(); }); // a selected point: larger, in the text colour, ringed in the line's
     x.font = '500 9.5px "JetBrains Mono", monospace'; x.fillStyle = cap; x.fillText('gain line', x0 + 6, G.dbY(0) - 5);
   }
   if (drag && drag.au && drag.label) { x.font = '500 10px "JetBrains Mono", monospace'; const tw = x.measureText(drag.label).width + 10, lx = clamp(drag.lx + 12, KW, W - tw - 4), ly = clamp(drag.ly - 22, gy, gy + gh - 16); x.fillStyle = c('panel'); x.fillRect(lx, ly, tw, 16); x.strokeStyle = acc; x.lineWidth = 1; x.strokeRect(lx + .5, ly + .5, tw - 1, 15); x.fillStyle = text; x.fillText(drag.label, lx + 5, ly + 11.5); }
@@ -160,9 +161,15 @@ function auPress(mx, my, e) {
   if (tool !== 'select' && !(tool === 'draw' && !pitch)) return setMsg(told[tool] || `${tool[0].toUpperCase() + tool.slice(1)} has no line in this view`), drawEditor();
   if (!pitch) {
     if (tool === 'draw') { drag = { kind: 'augain', draw: true, G, au: true, last: null, lx: mx, ly: my }; return auDrag(drag, e); }
-    const h = auGainHit(G, mx, my);
-    if (h && h.pts) { drag = { kind: 'augain', G, au: true, y: e.clientY, fine: e.shiftKey, o: h.pts.map(i => [A.gain[i], A.gain[i].db]), lead: A.gain[h.pts[0]], lx: mx, ly: my }; return drawEditor(); }
-    setMsg(h && h.none ? 'The gain line is flat at 0 dB: Draw adds a point' : 'A click places the playhead and a drag selects a stretch of time: not acted out here'); return drawEditor(); }
+    const h = auGainHit(G, mx, my), P = A.gain;
+    if (h && h.pts) { const one = h.pts.length === 1 ? P[h.pts[0]] : null, was = one && one.sel, many = P.filter(p => p.sel).length > 1;
+      if (one) { if (e.shiftKey) { one.sel = !one.sel; setMsg(`${P.filter(p => p.sel).length} gain points selected`); return drawEditor(); } // ⇧ toggles at once; no drag follows
+        if (!one.sel) { if (!e.metaKey) P.forEach(p => p.sel = false); one.sel = true; } }
+      const all = one ? one.sel : h.pts.every(i => P[i].sel), moving = all ? P.filter(p => p.sel) : h.pts.map(i => P[i]);
+      drag = { kind: 'augain', G, au: true, y: e.clientY, fine: e.shiftKey, o: moving.map(p => [p, p.db]), lead: one || P[h.pts[0]], lx: mx, ly: my, pt: one, out: e.metaKey && was, alone: !e.metaKey && was && many, moved: false };
+      setMsg(moving.length > 1 ? `${moving.length} gain points: a drag moves them all` : `Gain point ${auSigned(moving[0].db)} dB`); return drawEditor(); }
+    if (h && h.none) { setMsg('The gain line is flat at 0 dB: Draw adds a point, a drag on it makes one'); return drawEditor(); }
+    drag = { kind: 'austretch', G, au: true, x0: mx, lx: mx, ly: my, add: e.shiftKey || e.metaKey, was: P.map(p => p.sel), moved: false }; return drawEditor(); }
   const fh = auFmtHit(G, mx, my);
   if (fh) { const sel = A.notes.filter(q => q.sel);
     if (e.detail >= 2) { sel.forEach(q => q.fmt = 0); setMsg(`Formants back as sung on ${sel.length} note${sel.length > 1 ? 's' : ''}`); return drawEditor(); }
@@ -189,7 +196,11 @@ function auDrag(d, e) {
     if (d.draw) { const st = clamp(Math.round(G.tx(mx) / .05) * .05, 0, AU.len), db = G.yDb(my), a = d.last == null ? st : Math.min(d.last, st), b = d.last == null ? st : Math.max(d.last, st);
       for (let s = a; s <= b + 1e-6; s += .05) { const i = A.gain.findIndex(p => Math.abs(p.t - s) < .025); if (i >= 0) A.gain[i].db = db; else A.gain.push({ t: +s.toFixed(3), db }); }
       A.gain.sort((p, q) => p.t - q.t); d.last = st; d.label = `${auSigned(db)} dB`; }
-    else { const dd = auFiner(d, e, .1, .02); d.o.forEach(([p, db]) => p.db = clamp(Math.round((db + dd) * 10) / 10, -12, 6)); d.label = `${auSigned(d.lead.db)} dB`; } }
+    else { const dd = auFiner(d, e, .1, .02); if (Math.abs(dd) > 1e-9) d.moved = true; d.o.forEach(([p, db]) => p.db = clamp(Math.round((db + dd) * 100) / 100, -12, 6)); d.label = `${auSigned(d.lead.db, d.fine ? 2 : 1)} dB${d.o.length > 1 ? ` · ${d.o.length} points` : ''}`; } }
+  if (d.kind === 'austretch') { if (!d.moved && Math.abs(mx - d.x0) < 3) return drawEditor(); d.moved = true;
+    const r2 = v => Math.round(v * 100) / 100, a = r2(clamp(G.tx(Math.min(d.x0, mx)), 0, AU.len)), b = r2(clamp(G.tx(Math.max(d.x0, mx)), 0, AU.len)); A.span = [a, b];
+    A.gain.forEach((p, i) => p.sel = (d.add && d.was[i]) || (p.t >= a && p.t <= b)); const n = A.gain.filter(p => p.t >= a && p.t <= b).length;
+    d.label = `${(b - a).toFixed(2)} s · ${n ? n + ' point' + (n > 1 ? 's' : '') : 'no points'}`; }
   if (d.kind === 'aufmt') { const dd = auFiner(d, e, .05, .01); // up: formants up, a smaller voice; ⇧ finer
     d.o.forEach(([q, f]) => q.fmt = clamp(Math.round((f + dd) * 100) / 100, -12, 12)); d.label = auFmtText(d.n.fmt); }
   if (d.kind === 'auend') { let dy = d.y - e.clientY, dx = (e.clientX - d.x) * (d.inn ? -1 : 1); // up: a bigger amount; away from the note: a longer length
@@ -219,9 +230,33 @@ function auHover(e, cv) {
   if (mx > G.KW && my > G.gy) { if (A.view === 'pitch') { hot = auNoteAt(G, mx, my); cur = S.tool === 'split' ? (auCutHit(G, mx, my) >= 0 ? 'ew-resize' : 'crosshair') : auEndHit(G, mx, my) || auFmtHit(G, mx, my) ? 'ns-resize' : hot >= 0 ? 'grab' : 'default'; } else { const h = auGainHit(G, mx, my); cur = S.tool === 'draw' ? 'crosshair' : h && h.pts ? 'ns-resize' : 'default'; } }
   cv.style.cursor = cur; if (hot !== A.hot) { A.hot = hot; drawEditor(); }
 }
+// The release, before the window's own handler lets go of the drag (capture): a click on a point or on the waveform
+window.addEventListener('pointerup', () => { const d = drag; if (!d || !d.au || !S.ed.au) return; const A = S.ed.au, P = A.gain;
+  if (d.kind === 'augain' && !d.draw && d.pt && !d.moved) { if (d.out) d.pt.sel = false; else if (d.alone) P.forEach(p => p.sel = p === d.pt); }
+  if (d.kind === 'augain' && !d.draw && d.moved) setTimeout(() => setMsg(`Moved ${d.o.length > 1 ? d.o.length + ' gain points' : 'the gain point'} to ${auSigned(d.lead.db, 1)} dB: one undo step`));
+  if (d.kind === 'austretch') { if (!d.moved) { A.span = null; P.forEach(p => p.sel = false); setPos(Math.max(0, d.G.it.a + d.G.tx(d.x0) / (d.G.spb * 4))); setMsg('Let go of the stretch and its points; the playhead is here'); }
+    else { const n = P.filter(p => p.sel).length; setTimeout(() => setMsg(`Stretch of ${(A.span[1] - A.span[0]).toFixed(2)} s, ${n} gain point${n === 1 ? '' : 's'} selected: drag one to move them all, ⌥↑ ⌥↓ raise or lower, ⌫ back to 0 dB`)); } }
+  setTimeout(drawEditor); }, true);
+// The gain line's keys, after a press in the Waveform view: over the stretch when there is one, else on the points selected
+function auGainKey(e) {
+  const A = S.ed.au, sp = A.span, up = e.key === 'ArrowUp', del = e.key === 'Backspace' || e.key === 'Delete';
+  if (!sp && !A.gain.some(p => p.sel)) return false;
+  const inside = p => p.t >= sp[0] - 1e-6 && p.t <= sp[1] + 1e-6, tidy = () => A.gain.sort((p, q) => p.t - q.t);
+  const edges = () => { [[sp[0], -.01], [sp[1], .01]].forEach(([t, o]) => { if (A.gain.some(p => Math.abs(p.t - t) < .015)) return; const db = auGain(A, t); A.gain.push({ t: t + o, db, sel: false }, { t, db, sel: true }); }); tidy(); };
+  if ((up || e.key === 'ArrowDown') && e.altKey) { const dd = (up ? 1 : -1) * (e.shiftKey ? .1 : 1);
+    if (sp) edges(); const L = sp ? A.gain.filter(inside) : A.gain.filter(p => p.sel); L.forEach(p => p.db = clamp(Math.round((p.db + dd) * 10) / 10, -12, 6));
+    setMsg(`${up ? 'Raised' : 'Lowered'} ${sp ? 'the gain line over the stretch' : L.length + ' gain point' + (L.length > 1 ? 's' : '')} by ${Math.abs(dd)} dB`); drawEditor(); return true; }
+  if (del) { if (sp) { const before = auGain(A, sp[0] - .01), after = auGain(A, sp[1] + .01); A.gain = A.gain.filter(p => !(p.t >= sp[0] - .011 && p.t <= sp[1] + .011));
+      if (before || after) A.gain.push({ t: sp[0] - .01, db: before, sel: false }, { t: sp[0], db: 0, sel: false }, { t: sp[1], db: 0, sel: false }, { t: sp[1] + .01, db: after, sel: false }); tidy(); setMsg('The gain line over the stretch is back to 0 dB'); }
+    else { const n = A.gain.filter(p => p.sel).length; A.gain = A.gain.filter(p => !p.sel); setMsg(`Removed ${n} gain point${n > 1 ? 's' : ''}`); }
+    drawEditor(); return true; }
+  return false;
+}
+const edKeyBuilt = edKey;
+edKey = (e, k) => (auOn() && S.ed.au.view !== 'pitch' && auGainKey(e)) || edKeyBuilt(e, k);
 const auSel = () => { const A = S.ed.au, s = A.notes.filter(n => n.sel); return s; };
 const AU_MSG = {
-  wave: 'Waveform: drag the gain line; Draw adds a point. Split, Stretch, Mute and zooming to samples are told here, not acted out',
+  wave: 'Waveform: drag the gain line; drag a stretch on the waveform and its gain points are selected with it (a proposal): drag one to move them all, ⇧ or ⌘ to add, ⌥↑ ⌥↓ and ⌫. Draw adds a point. Split, Stretch, Mute and zooming to samples are told here, not acted out',
   pitch: 'Pitch: select notes, drag them up or down in pitch and sideways in time (⇧ keeps one direction), drag the round handles for In and Out (up and down the amount, sideways the length) and the diamond under a note for its formants, Correct, Vibrato, Ends, As sung; with the Split tool a click cuts a note and a drag or double click on a cut moves or removes it, with Glue a click joins it to the next. Stretch, Mute and the wait while the pitch is found are told here, not acted out' };
 Object.assign(ACT2, {
   auview: v => { S.ed.au.view = v; (S.auViews = S.auViews || {})[S.ed.tid] = v; S.msg = AU_MSG[v]; render(); },
