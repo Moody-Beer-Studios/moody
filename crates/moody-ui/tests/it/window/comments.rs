@@ -391,3 +391,81 @@ fn in_a_window_of_its_own_a_click_on_a_row_opens_the_conversation_in_the_main_wi
     rig.key(Key::Num5, CMD);
     assert!(!rig.windows().contains(&"Comments".to_string()), "⌘5 hides it again");
 }
+
+// A message's menu, and the top bar's switch (step 6).
+
+/// The rect of the `n`th message of the open conversation.
+fn message(rig: &Rig, n: usize) -> eframe::egui::Rect {
+    rig.app.conversation_messages()[n].1
+}
+
+#[test]
+fn edit_message_puts_its_words_in_the_field_and_enter_keeps_the_change() {
+    let mut rig = Rig::new("comment-edit");
+    let id = comment_on_first_item(&mut rig, "Breath at the end");
+    rig.right_click(message(&rig, 0).center(), NONE);
+    let lines: Vec<String> = (rig.app.context_menu().unwrap().into_iter())
+        .filter_map(|item| match item {
+            moody_ui::MenuItem::Action { title, .. } => Some(title),
+            moody_ui::MenuItem::Separator => None,
+        })
+        .collect();
+    assert_eq!(lines, ["Edit message", "Delete message", "Delete conversation"]);
+    rig.choose("Edit message");
+    assert_eq!(open(&rig).and_then(|l| l.conversation), Some(id), "choosing in the menu leaves it open");
+    assert!(rig.texts_in(open(&rig).unwrap().field).iter().any(|t| t == "Breath at the end"), "its words are in the field");
+    rig.key(Key::End, NONE);
+    rig.text("s");
+    rig.key(Key::Enter, NONE);
+    let c = rig.app.session().comments().conversation(id).unwrap().clone();
+    assert_eq!((c.messages.len(), c.messages[0].text.as_str(), c.messages[0].edited), (1, "Breath at the ends", true));
+    assert!(rig.texts_in(open(&rig).unwrap().messages).iter().any(|t| t.contains("edited")));
+
+    // Escape while changing it leaves it as it was, and the conversation open.
+    rig.right_click(message(&rig, 0).center(), NONE);
+    rig.choose("Edit message");
+    rig.text("!!");
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.app.session().comments().conversation(id).unwrap().messages[0].text, "Breath at the ends");
+    assert!(open(&rig).is_some(), "Escape only stopped the change");
+}
+
+#[test]
+fn delete_message_and_delete_conversation_are_for_whoever_wrote_them() {
+    let mut rig = Rig::new("comment-delete");
+    let theirs = by_someone_else(&mut rig, json!({ "text": "Riffage drags", "on": "bar", "seconds": 4.0 }));
+    rig.app.session_mut().run("comment.reply", json!({ "conversation": theirs.to_string(), "text": "Agreed" })).unwrap();
+    rig.frame(vec![], NONE);
+    // Theirs has no menu; my reply has Edit and Delete but not the whole conversation.
+    rig.right_click(message(&rig, 0).center(), NONE);
+    assert!(rig.app.context_menu().is_none(), "somebody else's message in somebody else's conversation");
+    rig.right_click(message(&rig, 1).center(), NONE);
+    let ids = rig.menu_ids();
+    assert_eq!(ids, ["comment.edit", "comment.delete"]);
+    rig.choose("Delete message");
+    assert_eq!(rig.app.session().comments().conversation(theirs).unwrap().messages.len(), 1);
+
+    let mine = comment_on_first_item(&mut rig, "Mine");
+    rig.right_click(message(&rig, 0).center(), NONE);
+    rig.choose("Delete conversation");
+    assert!(rig.app.session().comments().conversation(mine).is_none());
+    assert!(open(&rig).is_none(), "the deleted one closes");
+    assert!(rig.app.session().comments().conversation(theirs).is_some());
+}
+
+#[test]
+fn the_top_bars_comments_button_shows_and_hides_them_and_has_a_dot_for_what_is_new() {
+    let mut rig = Rig::new("comment-top-bar");
+    let item = rig.items(0)[0].id.to_string();
+    by_someone_else(&mut rig, json!({ "text": "Too loud", "on": "items", "id": item }));
+    let button = rig.app.layout().bar.comments.expect("the bar has room for it");
+    let pins = rig.app.comment_pins().len();
+    assert_eq!(pins, 1);
+    rig.click(button.center(), NONE);
+    assert!(!rig.app.comments_shown() && rig.app.comment_pins().is_empty());
+    assert!(rig.app.layout().status_piece("comments").is_none(), "hidden, the status line says nothing");
+    rig.look_at("top-bar-hidden", button.expand(6.0));
+    rig.click(button.center(), NONE);
+    assert!(rig.app.comments_shown() && rig.app.comment_pins().len() == 1);
+    assert!(rig.app.comment_list_layout().is_none(), "it does not open the list");
+}

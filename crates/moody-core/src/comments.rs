@@ -41,8 +41,12 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("seconds", "For a bar, a time in it; absent is the playhead", Some(f64::NAN)),
     ];
     const REPLY: &[Param] = &[CONVERSATION, Param::text("text", "The message", None)];
-    const EDIT: &[Param] =
-        &[CONVERSATION, Param::text("message", "The message's id", None), Param::text("text", "Its new words", None)];
+    const EDIT: &[Param] = &[
+        CONVERSATION,
+        Param::text("message", "The message's id", None),
+        // Empty in the window puts the message in the field to be changed there.
+        Param::text("text", "Its new words; empty puts the message in the field in the window", Some("")),
+    ];
     const ONE: &[Param] = &[CONVERSATION];
     const DELETE: &[Param] =
         &[CONVERSATION, Param::text("message", "A message of one's own; empty is the whole conversation", Some(""))];

@@ -22,7 +22,7 @@ use crate::kit::{self, State, comment};
 use crate::lanes::GlobalLane;
 use crate::pointer::Part;
 use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
-use moody_model::{AuthorId, Conversation, ConversationId, Event, Item, ItemId, SectionId, Target, TrackId};
+use moody_model::{AuthorId, Conversation, ConversationId, Event, EventId, Item, ItemId, SectionId, Target, TrackId};
 use serde_json::json;
 use std::collections::HashMap;
 
@@ -61,6 +61,10 @@ pub(crate) struct Comments {
     /// The list opened it with a press in its own window, which the main window hears of
     /// next as a press beside the conversation: that one does not close it.
     pub(crate) keep_open: bool,
+    /// A message of one's own whose words are in the field to be changed.
+    editing: Option<EventId>,
+    /// Where each message was drawn last, in the open conversation.
+    message_rects: Vec<(EventId, Rect)>,
 }
 
 impl Comments {
@@ -408,6 +412,10 @@ impl App {
     }
 
     fn keep_typed(&mut self) {
+        // What was being changed is not a reply to keep.
+        if self.comments.editing.take().is_some() {
+            return;
+        }
         if let Some(Some(id)) = self.comments.field_of {
             let typed = self.comments.field.text().to_string();
             match typed.is_empty() {
@@ -436,6 +444,7 @@ impl App {
                 self.show_lane(lane);
             }
             self.keep_typed();
+            self.comments.editing = None;
             let typed = now.flatten().and_then(|id| self.comments.typed.get(&id).cloned()).unwrap_or_default();
             (self.comments.field, self.comments.field_of, self.comments.measured) = (TextField::new(typed), now, None);
         }
@@ -454,6 +463,16 @@ impl App {
         self.comments.at = Some(layout.rect.left_top());
         let pointer = self.pointer_in(Part::Conversation, layout.rect);
         self.comments.hover = pointer.over;
+        if let (true, Some(p), Some(c)) = (pointer.secondary, pointer.over, layout.conversation) {
+            let on =
+                self.comments.message_rects.iter().find(|(_, r)| r.contains(p) && layout.messages.contains(p)).map(|(m, _)| *m);
+            if let Some(m) = on {
+                self.did(places::CONVERSATION_MESSAGE, Kind::Right);
+                if !self.message_lines(c, m).is_empty() {
+                    self.open_context_on(p, crate::context::Target::Message(c, m));
+                }
+            }
+        }
         let Some(p) = pointer.press() else {
             if pointer.pressed && !keep {
                 self.close_conversation();
@@ -515,6 +534,12 @@ impl App {
                 egui::Event::Text(text) | egui::Event::Paste(text) => self.comments.field.insert(text),
                 egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
                     egui::Key::Enter => self.send_comment(),
+                    egui::Key::Escape if self.comments.editing.is_some() => {
+                        // The message stays as it was; the field is for a reply again.
+                        self.comments.editing = None;
+                        self.comments.field = TextField::default();
+                        self.message = "The message stays as it was".into();
+                    }
                     egui::Key::Escape => {
                         self.close_conversation();
                         return;
@@ -534,7 +559,31 @@ impl App {
         if text.is_empty() {
             return;
         }
-        let sent = match (self.comments.draft.clone(), self.opened()) {
+        let sent = match (self.comments.draft.clone(), self.opened(), self.comments.editing) {
+            (None, Some(Some(id)), Some(message)) => self.session.edit_message(id, message, &text).map(|_| {
+                self.comments.editing = None;
+                format!("Changed a message on {}", self.on_words(id).0)
+            }),
+            (draft, opened, _) => self.send_new(draft, opened, &text),
+        };
+        match sent {
+            Ok(said) => {
+                self.comments.field = TextField::default();
+                self.message = said;
+            }
+            Err(e) => self.message = e.to_string(),
+        }
+    }
+
+    /// The first message of a new conversation, or a reply: what the status line says of it.
+    fn send_new(
+        &mut self,
+        draft: Option<Target>,
+        opened: Option<Option<ConversationId>>,
+        text: &str,
+    ) -> Result<String, moody_core::Error> {
+        let text = text.to_string();
+        match (draft, opened) {
             (Some(on), _) => self.session.start_conversation(on, &text).map(|id| {
                 self.comments.draft = None;
                 // The field is the conversation's now, and empty.
@@ -549,15 +598,68 @@ impl App {
                     false => format!("Replied on {}: it is open again", self.on_words(id).0),
                 })
             }
-            _ => return,
-        };
-        match sent {
-            Ok(said) => {
-                self.comments.field = TextField::default();
-                self.message = said;
-            }
-            Err(e) => self.message = e.to_string(),
+            _ => Err(moody_core::Error::Refused("nothing is open to write in".into())),
         }
+    }
+
+    /// `comment.edit` with no words: the message's words go into the field of its
+    /// conversation, opened, to be changed there; Enter keeps the change, Escape not.
+    pub(crate) fn edit_in_field(&mut self, args: &serde_json::Value) {
+        let text = |key: &str| args.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+        let conversation = match text("conversation").as_str() {
+            "" => self.session.view().conversation,
+            id => id.parse().ok(),
+        };
+        let me = self.session.author().id;
+        let found = conversation.and_then(|c| self.session.comments().conversation(c)).and_then(|c| {
+            let m = text("message").parse::<EventId>().ok()?;
+            c.messages.iter().find(|x| x.id == m).map(|m| (c.id, m.id, m.by, m.text.clone()))
+        });
+        match found {
+            None => self.message = "there is no such message".into(),
+            Some((_, _, by, _)) if by != me => self.message = "only the one who wrote a message can change it".into(),
+            Some((c, m, _, words)) => {
+                self.open_conversation(c);
+                // The field follows what is open before it takes the words.
+                self.conversation_field();
+                self.comments.editing = Some(m);
+                self.comments.field = TextField::new(words);
+            }
+        }
+    }
+
+    /// Where each message of the open conversation was drawn.
+    pub fn conversation_messages(&self) -> Vec<(EventId, Rect)> {
+        match self.opened() {
+            Some(Some(_)) => self.comments.message_rects.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The menu of a message: changing and deleting one's own, and deleting the whole
+    /// conversation for whoever started it.
+    pub(crate) fn message_lines(
+        &self,
+        conversation: ConversationId,
+        message: EventId,
+    ) -> Vec<(crate::menu::MenuItem, serde_json::Value)> {
+        use crate::menu::MenuItem;
+        let Some(c) = self.session.comments().conversation(conversation) else { return Vec::new() };
+        let me = self.session.author().id;
+        let line = |id: &'static str, title: &str| MenuItem::Action { id, title: title.into(), shortcut: None, enabled: true };
+        let (c_id, m_id) = (conversation.to_string(), message.to_string());
+        let mut lines = Vec::new();
+        if c.messages.iter().any(|m| m.id == message && m.by == me) {
+            lines.push((line("comment.edit", "Edit message"), json!({ "conversation": c_id, "message": m_id })));
+            lines.push((line("comment.delete", "Delete message"), json!({ "conversation": c_id, "message": m_id })));
+        }
+        if c.by == me {
+            if !lines.is_empty() {
+                lines.push((MenuItem::Separator, serde_json::Value::Null));
+            }
+            lines.push((line("comment.delete", "Delete conversation"), json!({ "conversation": c_id })));
+        }
+        lines
     }
 
     /// What a conversation is on and where, in words: the title line's two lines.
@@ -768,40 +870,55 @@ impl App {
         // The messages, the newest at the foot; the oldest go out of sight at the top.
         let clip = painter.with_clip_rect(layout.messages);
         let width = layout.messages.width();
-        let mut blocks: Vec<(String, String, egui::Color32, std::sync::Arc<egui::Galley>)> = Vec::new();
+        type Block = (String, String, egui::Color32, std::sync::Arc<egui::Galley>, Option<EventId>);
+        let mut blocks: Vec<Block> = Vec::new();
         let me = self.session.author().id;
         let now = now_ms();
         match conversation {
             None => {
                 let hint = "Nothing is kept until the first message is sent.".to_string();
                 let galley = painter.layout(hint, FontId::proportional(NAME_FONT), t.dim, width);
-                blocks.push((String::new(), String::new(), t.dim, galley));
+                blocks.push((String::new(), String::new(), t.dim, galley, None));
             }
             Some(c) => {
                 for m in &c.messages {
                     let who = self.session.comments().name(m.by).unwrap_or("Someone").to_string();
-                    let when = ago(m.id.unix_ms(), now) + if m.edited { " · edited" } else { "" };
+                    let mut when = ago(m.id.unix_ms(), now) + if m.edited { " · edited" } else { "" };
+                    if self.comments.editing == Some(m.id) {
+                        when += " · being changed";
+                    }
                     let colour = if m.by == me { t.accent } else { t.text };
                     let galley = painter.layout(m.text.clone(), FontId::proportional(TEXT_FONT), t.text, width);
-                    blocks.push((who, when, colour, galley));
+                    blocks.push((who, when, colour, galley, Some(m.id)));
                 }
                 if let Some((by, at)) = c.resolved {
                     let who = self.session.comments().name(by).unwrap_or("someone");
                     let line = format!("Resolved by {who} · {}", ago(at.unix_ms(), now));
                     let galley = painter.layout(line, FontId::proportional(NAME_FONT), t.dim, width);
-                    blocks.push((String::new(), String::new(), t.dim, galley));
+                    blocks.push((String::new(), String::new(), t.dim, galley, None));
                 }
             }
         }
         let name_h = NAME_FONT + 4.0;
-        let block_h = |b: &(String, String, egui::Color32, std::sync::Arc<egui::Galley>)| {
+        let block_h = |b: &Block| {
             if b.0.is_empty() { b.3.size().y } else { name_h + b.3.size().y }
         };
         let total = blocks.iter().map(block_h).sum::<f32>() + GAP * blocks.len().saturating_sub(1) as f32;
         let mut y = layout.messages.top() - (total - layout.messages.height()).max(0.0);
+        let mut rects = Vec::new();
         for block in &blocks {
-            let (who, when, colour, galley) = block;
+            let (who, when, colour, galley, id) = block;
             let mut at = y;
+            if let Some(id) = id {
+                let rect = Rect::from_min_size(pos2(left, y), vec2(width, block_h(block)));
+                rects.push((*id, rect.intersect(layout.messages)));
+                // The message being changed has the accent at its left.
+                if self.comments.editing == Some(*id) {
+                    let bar = Rect::from_min_size(pos2(left - 6.0, y), vec2(2.0, block_h(block)));
+                    let margin = painter.with_clip_rect(layout.messages.expand2(vec2(PAD, 0.0)));
+                    margin.rect_filled(bar, 1.0, t.accent);
+                }
+            }
             if !who.is_empty() {
                 let name = clip.text(pos2(left, at), Align2::LEFT_TOP, who, FontId::proportional(NAME_FONT), *colour);
                 clip.text(pos2(name.right() + 6.0, at), Align2::LEFT_TOP, when, FontId::proportional(NAME_FONT), t.dim);
@@ -810,6 +927,7 @@ impl App {
             clip.galley(pos2(left, at), galley.clone(), t.text);
             y += block_h(block) + GAP;
         }
+        self.comments.message_rects = rects;
         if self.comments.measured.is_none_or(|m| (m - total).abs() > 0.5) {
             self.comments.measured = Some(total);
             ctx.request_repaint();
@@ -819,6 +937,7 @@ impl App {
         let field = layout.field;
         let at = pos2(field.left() + 8.0, field.center().y);
         let placeholder = match conversation {
+            _ if self.comments.editing.is_some() => "The message's words, then Enter",
             None => "Comment, then Enter",
             Some(c) if !c.is_open() => "Reply, and it is open again",
             Some(_) => "Reply, then Enter",

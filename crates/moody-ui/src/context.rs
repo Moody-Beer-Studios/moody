@@ -66,6 +66,8 @@ pub(crate) enum Target {
     Tools,
     /// The top bar's click button.
     Click,
+    /// A message in the open conversation: its menu is made for it (`App::message_lines`).
+    Message(moody_model::ConversationId, moody_model::EventId),
 }
 
 const ITEM: &[&str] = &[
@@ -328,7 +330,7 @@ impl Target {
             Target::Automation(_) => AUTOMATION,
             Target::Foot => FOOT,
             Target::GlobalLanes => GLOBAL_LANES,
-            Target::Tools => &[],
+            Target::Tools | Target::Message(..) => &[],
             Target::Click => CLICK,
         }
     }
@@ -375,6 +377,9 @@ impl App {
         }
         if menu.target == Target::Tools {
             lines = self.tool_lines();
+        }
+        if let Target::Message(conversation, message) = menu.target {
+            lines = self.message_lines(conversation, message);
         }
         for id in menu.target.list() {
             if *id == "-" {

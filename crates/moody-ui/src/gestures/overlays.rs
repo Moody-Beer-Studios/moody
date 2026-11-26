@@ -30,6 +30,7 @@ pub(crate) const CLICK: Place = Place(Zone::TopBar, "Click button");
 pub(crate) const ARRANGEMENT: Place = Place(Zone::TopBar, "Arrangement's chip");
 pub(crate) const SNAP: Place = Place(Zone::TopBar, "Snap and its grid");
 pub(crate) const PALETTE_BUTTON: Place = Place(Zone::TopBar, "Palette button");
+pub(crate) const COMMENTS_BUTTON_TOP: Place = Place(Zone::TopBar, "Comments button");
 pub(crate) const BAR_REST: Place = Place(Zone::TopBar, "Top bar elsewhere");
 pub(crate) const STATUS_AUDIO: Place = Place(Zone::StatusLine, "Input, Output and DSP load");
 pub(crate) const STATUS_CAPTURE: Place = Place(Zone::StatusLine, "Capture");
@@ -115,6 +116,7 @@ pub(crate) const FXLIST_REST: Place = Place(Zone::FxList, "Fx list elsewhere");
 const C: Zone = Zone::Conversation;
 pub(crate) const CONVERSATION_RESOLVE: Place = Place(C, "Resolve, or Reopen on a resolved one");
 pub(crate) const CONVERSATION_CLOSE: Place = Place(C, "Close button");
+pub(crate) const CONVERSATION_MESSAGE: Place = Place(C, "A message");
 pub(crate) const CONVERSATION_REST: Place = Place(C, "Conversation elsewhere: its title, messages and field");
 
 // The Comments window (`commentlist.rs`).
@@ -156,6 +158,7 @@ const ACTED: &[Place] = &[
     ARRANGEMENT,
     SNAP,
     PALETTE_BUTTON,
+    COMMENTS_BUTTON_TOP,
     BAR_REST,
     STATUS_AUDIO,
     STATUS_CAPTURE,
@@ -206,6 +209,7 @@ const LEFT_ONLY: &[Place] = &[
     ARRANGEMENT,
     SNAP,
     PALETTE_BUTTON,
+    COMMENTS_BUTTON_TOP,
     BAR_REST,
     STATUS_AUDIO,
     STATUS_CAPTURE,
@@ -290,7 +294,9 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Drawn while an arrangement is chosen: its name, and while it plays which of its entries; lit while it is what plays"),
     nothing(&[SNAP], Click, ANY, Keys::ANY, "snap is always on, to the grid it names, which follows the zoom: ⌘ held suspends it in a drag. There is no switch yet"),
     on(&[PALETTE_BUTTON], Click, ANY, Keys::ANY, "Opens the palette, as ⌘K does. On the press."),
-    on(&[TOOL_MENU, SECTION_BUTTON, STOP, PLAY, RECORD, LOOP, PRE_ROLL, CLICK, ARRANGEMENT, SNAP, PALETTE_BUTTON], Hover, ANY, Keys::ANY, "The button lifts at once; after a rest a tooltip gives its name, its key and its action."),
+    on(&[COMMENTS_BUTTON_TOP], Click, ANY, Keys::ANY, "Shows or hides every pin of a comment and the Comments lane, as Pins in the Comments window does; the conversation open closes. It does not open the list: ⌘5 does. On the press.")
+        .when("Lit while they are shown; a red dot while somebody else wrote in an open one since it was last open, shown or not"),
+    on(&[TOOL_MENU, SECTION_BUTTON, STOP, PLAY, RECORD, LOOP, PRE_ROLL, CLICK, ARRANGEMENT, SNAP, COMMENTS_BUTTON_TOP, PALETTE_BUTTON], Hover, ANY, Keys::ANY, "The button lifts at once; after a rest a tooltip gives its name, its key and its action."),
     on(&[POSITION, TEMPO, SIGNATURE], Hover, ANY, Keys::ANY, "The value lights; after a rest a tooltip says what a press does.").cursor("PointingHand on the tempo"),
     nothing(&[BAR_REST], Click, ANY, Keys::ANY, "the room between the groups takes no press"),
     // The status line.
@@ -384,6 +390,8 @@ pub(crate) const LINES: &[Gesture] = &[
     // A conversation open at its pin.
     on(&[CONVERSATION_RESOLVE], Click, ANY, Keys::ANY, "Resolve: the conversation is dealt with, it closes and its pin goes; it stays in the list. On a resolved one, Reopen opens it again. On the press."),
     on(&[CONVERSATION_CLOSE], Click, ANY, Keys::ANY, "Closes the conversation, as Escape does; what was typed and not sent is kept for it until the project closes. On the press."),
+    on(&[CONVERSATION_MESSAGE], Right, ANY, Keys::ANY, "Opens the message's menu: Edit message and Delete message on one's own, Delete conversation for whoever started it. Edit message puts its words in the field: Enter keeps the change, which the message then says, and Escape leaves it as it was.")
+        .when("A message of somebody else's, in a conversation somebody else started, has no menu"),
     nothing(&[CONVERSATION_REST], Click, ANY, Keys::ANY, "the field has the keys while the conversation is open, Enter sends and Escape closes; a press beside it closes it and goes on to what it lands on"),
     // The Comments window.
     on(&[COMMENTS_FILTER], Click, ANY, Keys::ANY, "Shows those conversations in the list: the open ones, the resolved ones or all. The timeline then pins the resolved ones too, pale, unless it is Open. On the press.")

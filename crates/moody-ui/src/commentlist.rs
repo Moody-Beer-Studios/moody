@@ -202,8 +202,14 @@ impl App {
     pub fn new_comments(&self) -> usize {
         match self.comment_list.hidden {
             true => 0,
-            false => self.session.comments().conversations().iter().filter(|c| c.is_open() && self.is_new(c)).count(),
+            false => self.new_comments_anyway(),
         }
+    }
+
+    /// How many open conversations somebody else wrote in since they were last open, while
+    /// the comments are hidden too: the top bar's dot.
+    pub(crate) fn new_comments_anyway(&self) -> usize {
+        self.session.comments().conversations().iter().filter(|c| c.is_open() && self.is_new(c)).count()
     }
 
     /// The conversation open is read up to its newest line.

@@ -1330,8 +1330,10 @@ Designed on the design page (section *Comments*), built in its steps.
 - Done (2026-11-26): the list (step 5; DESIGN §14), the Comments window (`⌘5`) with its
   filters, in the order of the song, a row going there; *Show or hide comments*; what was read
   kept in `.moody/`, the red dot on a pin and *N new* in the status line.
-- Next: a message's menu (edit, delete) and the top bar's button; then names in messages and
-  the assistant (O-5, O-6).
+- Done (2026-11-26): a message's menu (edit, delete, and the conversation's delete) and the
+  top bar's *Show or hide comments* (step 6; DESIGN §14).
+- Next: names in messages (the `@` list, *new* for the one named); then the assistant (O-5,
+  O-6).
 
 ### From hands-on use
 

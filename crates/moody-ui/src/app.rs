@@ -2176,6 +2176,10 @@ impl App {
             "comment.add" if args.get("text").and_then(Value::as_str).is_none_or(|t| t.trim().is_empty()) => {
                 self.new_comment(&args)
             }
+            // With no words it puts the message in the field to be changed there.
+            "comment.edit" if args.get("text").and_then(Value::as_str).is_none_or(|t| t.trim().is_empty()) => {
+                self.edit_in_field(&args)
+            }
             crate::commentlist::WINDOW => self.toggle_comment_window(),
             crate::commentlist::TOGGLE => self.toggle_comments_shown(),
             "click.panel" => self.toggle_click_panel(),

@@ -2379,8 +2379,13 @@ conflict. (A note, in Moody, is a MIDI note.)
   or hide comments* (`view.toggle_comments`): every pin and the Comments lane go. What was
   read is kept with the view (`.moody/view.json`): per conversation the newest line when it
   was last open. One somebody else wrote in since is *new*: its pin has the red dot, its row
-  says so, and the status line has a piece, *2 new*, that opens the list. Not yet: the top
-  bar's button, a message's menu, names in messages and the assistant.
+  says so, and the status line has a piece, *2 new*, that opens the list.
+- **As built: a message's menu and the top bar's switch (step 6).** A right click on a message
+  in the open conversation: *Edit message* and *Delete message* on one's own, *Delete
+  conversation* for whoever started it. *Edit message* puts the words in the field
+  (`comment.edit` with no words), Enter keeps the change and Escape not. The top bar has *Show
+  or hide comments* left of the palette's button, lit while they are shown, with a red dot
+  while somebody else wrote. Not yet: names in messages and the assistant.
 
 ## 15. Arrangements
 
