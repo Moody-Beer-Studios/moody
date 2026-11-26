@@ -77,6 +77,17 @@ const edItem = () => (S.ed.au && S.ed.auItem) || (ITEMS[S.ed.tid] || [])[S.ed.i]
 const pname = p => NOTE[p % 12] + (Math.floor(p / 12) - 1);
 const inKey = p => !S.ed.key || SCALES[S.ed.key.scale].includes((p - S.ed.key.root + 120) % 12);
 const beatText = bt => `${Math.floor(bt / 4) + 1}.${Math.floor(bt % 4) + 1}.${Math.floor((bt % 1) * 4 + 1e-6) + 1}`;
+// the Editor's grid: a note value chosen by hand, or the finest the zoom leaves 12 points for; each step straight, dotted or a tuplet
+const GRID_VALUES = [4, 2, 1, .5, .25, .125, .0625]; // 1/1 to 1/64, in quarter-note beats
+const TUPLETS = { 3: 'triplets', 5: 'quintuplets', 6: 'sextuplets', 7: 'septuplets', 9: 'nonuplets' };
+const edG = () => S.ed.grid || (S.ed.grid = { v: 'auto', n: 1, m: 1 }); // n in the time of m: 1:1 straight, 3:2 triplets, 5:4 quintuplets, 2:3 dotted
+const tupletIn = n => { let m = 1; while (m * 2 < n) m *= 2; return m; }; // 5 in the time of 4, 3 of 2, 7 of 4, 9 of 8
+function edGridBase(ppb) { const g = edG(); if (g.v !== 'auto') return g.v; let b = .0625; while (b * ppb * g.m / g.n < 12 && b < 4) b *= 2; return b; }
+const edGrid = G => edGridBase(G ? G.ppb : 60) * edG().m / edG().n;
+const valueText = b => b >= 4 ? '1/1' : '1/' + Math.round(4 / b);
+function divText(short) { const { n, m } = edG(); if (n === 1) return ''; if (n === 2 && m === 3) return ' dotted';
+  return m === tupletIn(n) && TUPLETS[n] ? ' ' + (short ? n + 's' : TUPLETS[n]) : ` · ${n}:${m}`; }
+const gridText = G => { const g = edG(); return (g.v === 'auto' ? 'auto, ' : '') + valueText(edGridBase(G ? G.ppb : 60)) + divText(false); };
 function renderEditor() {
   if (S.edClick) return renderClick();
   if (auOn() && !S.edWhy) return renderAuEd();
@@ -85,6 +96,7 @@ function renderEditor() {
       <div class="grp seg">${sbt('Piano roll', !drum, 'edmode', '0', tip('Rows are pitches', '', 'track.set_drum_map'))}${sbt('Drum grid', drum, 'edmode', '1', tip('Rows are the drums of a map; hits have no length', '', 'track.set_drum_map'))}</div>
       ${drum ? sbt(esc(edMap()) + ' ▾', true, 'edmap', '', tip('The drum map of this track: choose one, make one, or change its rows in the grid', '', 'track.set_drum_map')) : sbt(k ? `Key: ${NOTE[k.root]} ${k.scale}` : 'Key: none', !!k, 'edkey', '', tip('The key in force at the playhead: its rows are lit, notes outside it are red', '', 'key.set'))}
       ${sbt((edCh() ? 'Channel ' + edCh() : 'All channels') + ' ▾', !!edCh(), 'edch', '', tip('The MIDI channel shown and edited: the others are faint and cannot be taken', '', 'editor.channel'))}
+      ${sbt('Grid: ' + gridText(edGeo()) + ' ▾', edG().v !== 'auto' || edG().n !== 1, 'edgrid', '', tip('The grid notes are drawn, moved, nudged and quantized to: by hand, or following the zoom', '', 'editor.grid'))}
       ${sbt('Quantize', false, 'edq', '', tip('Quantize the selected notes, or all', 'Q', 'note.quantize'))}<div class="grp seg">${[100, 75, 50].map(q => sbt(q + '%', S.ed.q === q, 'edqs', q, tip('How far a quantize moves a note towards the grid'))).join('')}</div>`
     : `<span class="hint">${esc(S.edWhy || 'Select a MIDI item to edit its notes, or double-click one')}</span>`;
   return `<div class="lower" data-zone="editor"><div class="lhead"><h5>Editor</h5>${head}</div><div class="lbody">${it ? `<canvas id="edcv" data-act="edcv"></canvas>` : ''}</div></div>`;
@@ -111,7 +123,9 @@ function drawEditor() {
     if (k && inKey(p)) { x.fillStyle = lane; x.fillRect(KW, y, W, rh); x.fillStyle = text; x.globalAlpha = .07; x.fillRect(KW, y, W, rh); x.globalAlpha = 1; }
     if (k && p % 12 === k.root) { x.fillStyle = acc; x.globalAlpha = .13; x.fillRect(KW, y, W, rh); x.globalAlpha = 1; }
     if (p % 12 === 0) { x.fillStyle = c('barline'); x.fillRect(KW, y + rh - 1, W, 1); } }
-  for (let bt = Math.floor(G.from); bxb(bt) < W; bt += .25) { x.fillStyle = bt % 4 === 0 ? c('barline') : c('beatline'); if (bt % 1 === 0 || G.ppb > 40) x.fillRect(Math.round(bxb(bt)), gy, 1, gh); }
+  { const g = edGrid(G); // bar lines, beat lines, and the grid's steps between them, fainter, where they are 4 points apart; the grid starts again at every bar
+    for (let bar = Math.floor(G.from / 4); bxb(bar * 4) < W; bar++) for (let k = 0, i = 0; k < 4 - 1e-6; k = ++i * g) { const bt = bar * 4 + k, beat = Math.abs(k - Math.round(k)) < 1e-6;
+      if (!beat && g * G.ppb < 4) continue; x.fillStyle = k === 0 ? c('barline') : c('beatline'); x.globalAlpha = beat ? 1 : .7; x.fillRect(Math.round(bxb(bt)), gy, 1, gh); x.globalAlpha = 1; } }
   x.fillStyle = bg; x.globalAlpha = .6; x.fillRect(KW, gy, bxb(s0) - KW, gh); x.fillRect(bxb(s0 + G.beats), gy, W, gh); x.globalAlpha = 1; // outside the item
   x.fillStyle = dim; x.fillRect(Math.round(bxb(s0)), gy, 1, gh); x.fillRect(Math.round(bxb(s0 + G.beats)), gy, 1, gh);
   const list = ITEMS[S.ed.tid], nb = [list[S.ed.i - 1], list[S.ed.i + 1]]; // ghosts: the neighbours' notes
@@ -164,7 +178,7 @@ function edHover(e, cv) { if (auOn()) return auHover(e, cv); const G = edGeo(); 
   cv.style.cursor = cur; }
 function edPress(mx, my, e) {
   if (auOn()) return auPress(mx, my, e);
-  S.focus = 'editor'; const G = edGeo(); if (!G) return; const N = G.N, bt = G.xb(mx), grid = .25, tool = S.tool;
+  S.focus = 'editor'; const G = edGeo(); if (!G) return; const N = G.N, bt = G.xb(mx), grid = edGrid(G), tool = S.tool;
   const clear = () => N.forEach(n => n.sel = false);
   if (mx < G.KW && my >= G.vy) { const wr = win.getBoundingClientRect(), r = G.cv.getBoundingClientRect(), li = G.laneAt(my), cur = G.LK[li], keys = laneKeys(G.it).filter(k => k === cur || !G.LK.includes(k)), tk = '<span style="width:13px;display:inline-block"></span>';
     if (e.detail >= 2 && cur !== 'vel') { closeFloats(); return setMsg(`Type a name for ${EDL[cur][1] || EDL[cur][0]} on this track: Enter keeps it, an empty name gives the usual one back`); }
@@ -198,7 +212,7 @@ function edPress(mx, my, e) {
 }
 function edDrag(d, e) {
   if (d.au) return auDrag(d, e);
-  const G = d.G, grid = .25, sn = v => e.metaKey ? v : Math.round(v / grid) * grid, r = G.cv.getBoundingClientRect(); d.lx = e.clientX - r.left; d.ly = e.clientY - r.top;
+  const G = d.G, grid = edGrid(G), sn = v => e.metaKey ? v : Math.round(v / grid) * grid, r = G.cv.getBoundingClientRect(); d.lx = e.clientX - r.left; d.ly = e.clientY - r.top;
   if (d.kind === 'vel') { const dv = Math.round((d.y - e.clientY) * 127 / (ED.VEL - 8)); d.o.forEach(([q, v], i) => q.v = clamp(v + (d.alt ? Math.round(dv * (i / Math.max(1, d.o.length - 1) * 2 - 1)) : dv), 1, 127)); d.label = d.alt ? `Tilt ${dv >= 0 ? '+' : ''}${dv}` : `Velocity ${d.o[0][0].v}`; d.ly = G.gy + G.gh - 4; }
   if (d.kind === 'drow') { const to = clamp(Math.floor((d.ly - G.gy) / G.rh), 0, GM.length - 1); if (to !== d.row) { ownMap(); GM.splice(to, 0, GM.splice(d.row, 1)[0]); d.row = to; d.moved = true; } if (d.moved) { d.label = `${GM[d.row][1]} · row ${d.row + 1} of ${GM.length}`; d.lx = G.KW; G.cv.style.cursor = 'grabbing'; } }
   if (d.kind === 'ctl') { const mxv = EDL[d.lk][2], ds = sn((e.clientX - d.x) / G.ppb), dv = Math.round((d.y - e.clientY) / (ED.VEL - 8) * mxv * (e.shiftKey ? .2 : 1)); d.o.forEach(([ev, s, v]) => { ev.s = clamp(s + ds, 0, G.beats); ev.v = clamp(v + dv, 0, mxv); }); d.E.sort((p, q) => p.s - q.s); d.label = `${EDL[d.lk][0]} ${d.lk === 'bend' ? d.ev.v - 8192 : d.ev.v} · ${beatText(G.s0 + d.ev.s)}`; d.ly = G.gy + G.gh - 4; }
@@ -216,10 +230,10 @@ function edKey(e, k) { // the Editor's own keys, after a press inside it
   const big = e.shiftKey;
   if (e.metaKey && k === 'a') N.forEach(n => n.sel = edOn(n));
   else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { const d = e.key === 'ArrowUp' ? 1 : -1; if (e.altKey) sel.forEach(n => n.v = clamp(n.v + d * (big ? 10 : 1), 1, 127)); else sel.forEach(n => n.p = clamp(n.p + d * (big ? 12 : 1), 0, 127)); setMsg(e.altKey ? `Velocity ${sel[0].v}` : `Pitch: ${pname(sel[0].p)}`); }
-  else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const d = (e.key === 'ArrowRight' ? 1 : -1) * (big ? 4 : e.metaKey ? 1 / 32 : .25); sel.forEach(n => n.s = Math.max(0, n.s + d)); }
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const d = (e.key === 'ArrowRight' ? 1 : -1) * (big ? 4 : e.metaKey ? 1 / 32 : edGrid(edGeo())); sel.forEach(n => n.s = Math.max(0, n.s + d)); }
   else if (e.key === 'Backspace' || e.key === 'Delete') { sel.forEach(n => N.splice(N.indexOf(n), 1)); setMsg(`Deleted ${sel.length} note${sel.length > 1 ? 's' : ''}`); }
   else if (k === 'm') sel.forEach(n => n.mute = !n.mute);
-  else if (k === 'q') { (sel.length ? sel : N).forEach(n => { const g = Math.round(n.s / .25) * .25; n.s += (g - n.s) * S.ed.q / 100; }); setMsg(`Quantized ${sel.length || N.length} notes by ${S.ed.q}%`); }
+  else if (k === 'q') { (sel.length ? sel : N).forEach(n => { const q = edGrid(edGeo()), g = Math.round(n.s / q) * q; n.s += (g - n.s) * S.ed.q / 100; }); setMsg(`Quantized ${sel.length || N.length} notes to ${gridText(edGeo())} by ${S.ed.q}%`); }
   else return false;
   drawEditor(); drawLanes(); return true;
 }

@@ -71,8 +71,8 @@ const tip = (name, key = '', id = '') => `data-tip="${esc(name)}|${esc(key)}|${e
 const T = [
   { id: 'click', name: 'Click', c: 0, kind: 'click', parent: null, vol: 0, pan: 0, fmt: 'mono', fx: [], sends: [], out: 'master' },
   { id: 'gtr', name: 'Guitars', c: 1, kind: 'folder', parent: null, open: true, group: true, vol: 0, pan: 0, fmt: 'stereo', input: 'in 1', fx: [{ n: 'Compressor', on: true }], sends: [], out: 'master' },
-  { id: 'gl', name: 'Guitar Left', c: 2, kind: 'audio', parent: 'gtr', input: 'in 1', vol: 0, pan: -100, fmt: 'mono', fx: [{ n: 'Helix Native', on: true, plug: true }], sends: [{ to: 'fx', lvl: -14 }], out: 'gtr', arm: true },
-  { id: 'gr', name: 'Guitar Right', c: 3, kind: 'audio', parent: 'gtr', input: 'in 1', vol: 0, pan: 100, fmt: 'mono', fx: [{ n: 'Helix Native', on: true, plug: true }], sends: [{ to: 'fx', lvl: -14 }], out: 'gtr', arm: true, takes: 2 },
+  { id: 'gl', name: 'Guitar Left', c: 2, kind: 'audio', parent: 'gtr', input: 'in 1', vol: 0, pan: -100, fmt: 'mono', fx: [{ n: 'Helix Native', on: true, plug: true }, { n: 'Tuner', on: true }], sends: [{ to: 'fx', lvl: -14 }], out: 'gtr', arm: true },
+  { id: 'gr', name: 'Guitar Right', c: 3, kind: 'audio', parent: 'gtr', input: 'in 1', vol: 0, pan: 100, fmt: 'mono', fx: [{ n: 'Helix Native', on: true, plug: true }, { n: 'Gate', on: true }], sends: [{ to: 'fx', lvl: -14 }], out: 'gtr', arm: true, takes: 2 },
   { id: 'drums', name: 'EZdrummer 3', c: 4, kind: 'midi', parent: null, input: 'MIDI', inst: 'EZdrummer 3', vol: 0, pan: 0, fmt: 'stereo', fx: [{ n: 'EQ', on: true }], sends: [{ to: 'fx', lvl: -20 }], out: 'master' },
   { id: 'vox', name: 'Vocal', c: 0, kind: 'audio', parent: null, input: 'in 2', vol: -2.5, pan: 0, fmt: 'mono', fx: [{ n: 'EQ', on: true }, { n: 'Compressor', on: true }, { n: 'Delay', on: false }], sends: [{ to: 'fx', lvl: -9 }], out: 'master', auto: 'read' },
   { id: 'fx', name: 'FX', c: 5, kind: 'audio', parent: null, input: null, vol: -12, pan: 0, fmt: 'stereo', fx: [{ n: 'Reverb', on: true }], sends: [], out: 'master', frozen: false },
@@ -89,8 +89,52 @@ const BUILTIN_PARAMS = {
   Compressor: [['Threshold', '-18.0 dB', .55], ['Ratio', '4.0 : 1', .4], ['Attack', '10 ms', .3], ['Release', '120 ms', .45], ['Makeup', '+3.0 dB', .6]],
   Reverb: [['Size', '62 %', .62], ['Decay', '2.4 s', .5], ['Pre-delay', '18 ms', .2], ['Damping', '40 %', .4], ['Mix', '100 %', 1]],
   EQ: [['Low cut', '80 Hz', .2], ['Low', '+1.5 dB', .55], ['Mid', '-2.0 dB', .44], ['High', '+2.0 dB', .58]],
-  Delay: [['Time', '1/8 dotted', .4], ['Feedback', '30 %', .3], ['Mix', '22 %', .22]],
+  Delay: [['Note', '1/8 D', .5], ['Time', '281 ms', .45], ['Feedback', '35 %', .35], ['Mix', '25 %', .25], ['Mode', 'Ping-pong', .5], ['Low cut', 'Off', 0], ['High cut', '6.00 kHz', .78]],
+  Gate: [['Threshold', '−42.0 dB', .48], ['Hysteresis', '4.0 dB', .33], ['Range', '−80 dB', 0], ['Attack', '0.5 ms', .2], ['Hold', '30 ms', .45], ['Release', '120 ms', .4], ['Key high-pass', '120 Hz', .3], ['Key low-pass', 'Off', 1]],
+  Saturator: [['Drive', '+12.0 dB', .33], ['Shape', 'Tape', 0], ['Tone', '−1.5 dB', .44], ['Auto gain', 'On', 1], ['Output', '0.0 dB', .67], ['Mix', '100 %', 1]],
+  Tuner: [['Reference', '440.0 Hz', .5], ['Mute', 'Off', 0]],
 };
+// the four built-ins proposed in #builtins: their pictures, 224 × 110 as the others
+function gatePicture(W, H) { // the last 3 s: what the key hears, the threshold and where it closes, the gate's gain over it
+  const r = rng(7), lvl = [], gain = [], thr = -42, close = thr - 4, y = db => H - 14 - (db + 80) / 80 * (H - 20);
+  let g = 0, held = 0, env = -80;
+  for (let k = 0; k < 120; k++) { if (k % 40 === 3 || k % 40 === 23 || k % 40 === 31) env = -10 - r() * 8; env = Math.max(-68 - r() * 6, env - (k % 40 > 30 ? 8 : 3.2)); lvl.push(env + r() * 2);
+    if (env > thr) { g = 1; held = 1; } else if (env < close && --held < 0) g = Math.max(0, g - .3); gain.push(g); }
+  const x = k => k / 119 * W;
+  const fill = `M0 ${H - 14} ` + lvl.map((d, k) => `L${x(k).toFixed(1)} ${y(d).toFixed(1)}`).join(' ') + ` L${W} ${H - 14} Z`;
+  const open = gain.map((g, k) => g > 0 ? `<rect x="${x(k).toFixed(1)}" y="${H - 12}" width="${(W / 119 + .6).toFixed(1)}" height="5" fill="var(--meter)" opacity="${(.3 + .7 * g).toFixed(2)}"/>` : '').join('');
+  const gl = 'M' + gain.map((g, k) => `${x(k).toFixed(1)} ${(6 + (1 - g) * (H - 26)).toFixed(1)}`).join(' L');
+  return `<svg class="bipic" viewBox="0 0 ${W} ${H}"><path d="${fill}" fill="color-mix(in srgb, var(--faint) 45%, transparent)" stroke="var(--faint)"/>
+    <line x1="0" x2="${W}" y1="${y(thr)}" y2="${y(thr)}" stroke="var(--accent)"/><line x1="0" x2="${W}" y1="${y(close)}" y2="${y(close)}" stroke="var(--accent)" stroke-dasharray="2 3" opacity=".7"/>
+    <path d="${gl}" fill="none" stroke="var(--text)" stroke-width="1.4"/>${open}
+    <text class="gt" x="${W - 4}" y="${y(thr) - 3}" text-anchor="end">−42</text><text class="gt" x="${W - 4}" y="${y(close) + 9}" text-anchor="end">−46</text><text class="gt" x="${W - 4}" y="12" text-anchor="end" style="fill:var(--meter)">Open</text></svg>`;
+}
+function delayPicture(W, H) { // each repeat where it falls in time, as loud as it is; ping-pong takes turns left (up) and right (down)
+  const mid = H / 2 - 4, ms = 281, fb = .35, span = 2000, x = t => 8 + t / span * (W - 16);
+  const taps = [0, 1, 2, 3, 4, 5, 6].map(k => { const t = ms * (k + 1), a = .25 * fb ** k, h = Math.max(1.5, (mid - 8) * Math.sqrt(a / .25)), up = k % 2 === 0;
+    return t > span ? '' : `<rect x="${(x(t) - 2).toFixed(1)}" y="${(up ? mid - h : mid).toFixed(1)}" width="4" height="${h.toFixed(1)}" rx="1" fill="var(--accent)" opacity="${(1 - k * .1).toFixed(2)}"/>`; }).join('');
+  const ticks = [0, 500, 1000, 1500, 2000].map(t => `<line class="gl" x1="${x(t)}" x2="${x(t)}" y1="4" y2="${H - 16}" stroke-dasharray="${t ? '2 3' : ''}"/><text class="gt" x="${x(t)}" y="${H - 4}" text-anchor="middle">${t ? t / 1000 + ' s' : '0'}</text>`).join('');
+  return `<svg class="bipic" viewBox="0 0 ${W} ${H}">${ticks}<line class="gl" x1="0" x2="${W}" y1="${mid}" y2="${mid}"/><rect x="${x(0) - 2}" y="${mid - (mid - 8)}" width="4" height="${(mid - 8) * 2}" rx="1" fill="var(--text)" opacity=".5"/>${taps}
+    <text class="gt" x="${W - 4}" y="12" text-anchor="end">1/8 D · 281 ms</text><text class="gt" x="${W - 4}" y="${mid + 12}" text-anchor="end">L ↑ R ↓</text></svg>`;
+}
+function saturatorPicture(W, H) { // its curve, in against out, the part the sound uses brighter, with the level it hears
+  const S2 = H - 16, ox = (W - S2) / 2, d = 10 ** (12 / 20), comp = .25 / Math.tanh(d * .25), f = v => Math.max(-1, Math.min(1, Math.tanh(d * v) * comp));
+  const px = v => ox + (v + 1) / 2 * S2, py = v => 4 + (1 - (v + 1) / 2) * S2, peak = .45;
+  const path = (a, b) => { let s = ''; for (let i = 0; i <= 60; i++) { const v = a + (b - a) * i / 60; s += (s ? 'L' : 'M') + px(v).toFixed(1) + ' ' + py(f(v)).toFixed(1); } return s; };
+  return `<svg class="bipic" viewBox="0 0 ${W} ${H}"><rect x="${ox}" y="4" width="${S2}" height="${S2}" fill="none" stroke="var(--line)"/><line class="gl" x1="${ox}" y1="${4 + S2}" x2="${ox + S2}" y2="4" stroke-dasharray="2 3"/>
+    <line class="gl" x1="${px(0)}" x2="${px(0)}" y1="4" y2="${4 + S2}"/><line class="gl" x1="${ox}" x2="${ox + S2}" y1="${py(0)}" y2="${py(0)}"/>
+    <path d="${path(-1, 1)}" fill="none" stroke="var(--dim)" stroke-width="1.4"/><path d="${path(-peak, peak)}" fill="none" stroke="var(--text)" stroke-width="2"/>
+    <circle cx="${px(peak)}" cy="${py(f(peak))}" r="3.5" fill="var(--accent)"/><text class="gt" x="${ox}" y="${H - 2}">in</text><text class="gt" x="${W - 4}" y="12" text-anchor="end">Tape</text><text class="gt" x="4" y="12">+12 dB</text></svg>`;
+}
+function tunerPicture(W, H) { // the note, how far off in cents, and the frequency; in tune within ±3 cents
+  const c = 4, cx = W / 2, x = ct => 10 + (ct + 50) / 100 * (W - 20), ok = Math.abs(c) <= 3, yb = 66;
+  const ticks = [-50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50].map(ct => `<line x1="${x(ct)}" x2="${x(ct)}" y1="${yb - (ct % 50 ? (ct ? 4 : 8) : 8)}" y2="${yb}" stroke="var(--faint)"/>`).join('') +
+    [-50, -25, 0, 25, 50].map(ct => `<text class="gt" x="${x(ct)}" y="${yb + 12}" text-anchor="middle">${ct > 0 ? '+' + ct : ct < 0 ? '−' + -ct : '0'}</text>`).join('');
+  return `<svg class="bipic" viewBox="0 0 ${W} ${H}"><rect x="${x(-3)}" y="${yb - 10}" width="${x(3) - x(-3)}" height="10" fill="var(--meter)" opacity=".25"/>${ticks}
+    <line x1="10" x2="${W - 10}" y1="${yb}" y2="${yb}" stroke="var(--line)"/><path d="M${x(c)} ${yb - 14} L${x(c) - 4} ${yb - 22} L${x(c) + 4} ${yb - 22} Z" fill="${ok ? 'var(--meter)' : 'var(--accent)'}"/><line x1="${x(c)}" x2="${x(c)}" y1="${yb - 14}" y2="${yb}" stroke="${ok ? 'var(--meter)' : 'var(--accent)'}" stroke-width="2"/>
+    <text x="${cx}" y="36" text-anchor="middle" style="font:600 28px var(--f-ui);fill:var(--text)">E<tspan style="font-size:13px" dy="2">2</tspan></text>
+    <text class="gt" x="10" y="14">+4 ct</text><text class="gt" x="${W - 10}" y="14" text-anchor="end">82.6 Hz</text><text class="gt" x="${cx}" y="${H - 6}" text-anchor="middle">E2 is 82.41 Hz at A = 440</text></svg>`;
+}
 
 // ---------- a built-in's panel: its picture over its rows, the same in a window and in the mixer ----------
 const BAND_TYPES = { cut: 'Low cut', bell: 'Bell', shelf: 'High shelf' };
@@ -119,13 +163,14 @@ function builtinInner(t, i) {
     pic = `<svg class="bipic" viewBox="0 0 ${W} ${H}"><line class="gl" x1="0" y1="${H}" x2="${W}" y2="0" stroke-dasharray="2 3"/><path d="M0 ${H} L${sx(thr)} ${sy(thr)} L${W} ${sy(thr + -thr / ratio)}" fill="none" stroke="var(--accent)" stroke-width="1.6"/><circle cx="${sx(-12)}" cy="${sy(thr + 6 / ratio)}" r="3.5" fill="var(--text)"/><text class="gt" x="4" y="12">GR −4.5 dB</text></svg>`;
   } else if (f.n === 'Reverb') { // how lows and highs die away after the pre-delay
     pic = `<svg class="bipic" viewBox="0 0 ${W} ${H}"><path d="M14 ${H} L14 18 C70 30 140 70 ${W} ${H - 6}" fill="color-mix(in srgb, var(--accent) 22%, transparent)" stroke="var(--accent)"/><path d="M14 30 C50 50 90 90 150 ${H - 4}" fill="none" stroke="var(--dim)" stroke-dasharray="3 3"/><text class="gt" x="${W - 60}" y="12">lows · highs</text></svg>`;
-  } else if (f.n === 'Delay') {
-    pic = `<svg class="bipic" viewBox="0 0 ${W} ${H}">${[0, 1, 2, 3, 4].map(k => `<rect x="${12 + k * 44}" y="${H - (H - 16) * .7 ** k}" width="6" height="${(H - 16) * .7 ** k}" fill="var(--accent)" opacity="${1 - k * .15}"/>`).join('')}</svg>`;
-  }
+  } else if (f.n === 'Delay') pic = delayPicture(W, H);
+  else if (f.n === 'Gate') pic = gatePicture(W, H);
+  else if (f.n === 'Saturator') pic = saturatorPicture(W, H);
+  else if (f.n === 'Tuner') pic = tunerPicture(W, H);
   const rows = (BUILTIN_PARAMS[f.n] || []).map(([n, v, p]) => `<div class="param"><span>${n}</span><span class="v">${v}</span><div class="g" data-drag="param"><i style="width:${p * 100}%"></i></div></div>`).join('');
   return pic + rows;
 }
-const builtinWidth = f => f.n === 'EQ' ? 360 : 196;
+const builtinWidth = f => f.n === 'EQ' ? 360 : f.n === 'Gate' || f.n === 'Tuner' ? 236 : ['Delay', 'Saturator'].includes(f.n) ? 220 : 196;
 function refreshBuiltin(tid, i) { win.querySelectorAll(`[data-bi="${tid}:${i}"]`).forEach(el => { el.innerHTML = builtinInner(byId(tid), i); }); }
 
 // ---------- pieces ----------

@@ -105,6 +105,16 @@ const ACT2 = {
   edlaneother: v => { const it = edItem(), has = k => ctlOf(it, k).length ? 'in this item' : '', all = [...Array(128).keys()].map(n => 'cc' + n).sort((p, q) => (has(q) ? 1 : 0) - (has(p) ? 1 : 0)), label = k => (EDL[k][1] ? EDL[k][1] + ' · ' : '') + EDL[k][0];
     S.pal = { mode: 'choose', q: '', hi: 0, cmd: { n: 'Controller for this lane', choose: () => all.map(k => [label(k), has(k)]), pick: c => { const k = all.find(q => label(q) === c); edLanes()[+v] = k; S.msg = `The lane shows the item’s ${EDL[k][0].toLowerCase()}`; render(); } } }; closeFloats(); hideTip(); drawPal(); },
   edmode: v => { if (v === '0' && !byId(S.ed.tid).drum) return; byId(S.ed.tid).drum = v === '1'; S.msg = v === '1' ? 'Drum grid: General MIDI' : 'Piano roll'; render(); },
+  edgrid: (v, t, el) => { closeFloats(); const wr = win.getBoundingClientRect(), r = el.getBoundingClientRect(), g = edG(), G = edGeo(), tk = '<span style="width:13px;display:inline-block"></span>', ck = on => on ? '✓ ' : tk;
+    const div = (n, m, name, k) => ({ n: ck(g.n === n && g.m === m) + name, k, act: 'edgriddiv', v: n + ':' + m });
+    menu(r.left - wr.left, r.top - wr.top - 34 - 24 * 17, [{ h: 'The Editor’s grid' }, { n: ck(g.v === 'auto') + 'Follows the zoom', k: 'now ' + valueText(edGridBase(G ? G.ppb : 60)), act: 'edgridset', v: 'auto' },
+      ...GRID_VALUES.map(b => ({ n: ck(g.v === b) + valueText(b), act: 'edgridset', v: b })), '-', { h: 'Each step' },
+      div(1, 1, 'Straight'), div(2, 3, 'Dotted', '2 in the time of 3'), div(3, 2, 'Triplets', '3 in the time of 2'), div(5, 4, 'Quintuplets', '5 in the time of 4'), div(7, 4, 'Septuplets', '7 in the time of 4'),
+      { n: ck(![1, 2, 3, 5, 7].includes(g.n) || (g.n === 2 && g.m !== 3)) + 'Other tuplet…', k: ![1, 2, 3, 5, 7].includes(g.n) ? g.n + ':' + g.m : '', act: 'edgridother' }]); },
+  edgridset: v => { edG().v = v === 'auto' ? 'auto' : +v; S.msg = `Grid: ${gridText(edGeo())}${v === 'auto' ? ': the finest the zoom leaves room for' : ''}`; closeFloats(); render(); },
+  edgriddiv: v => { const [n, m] = v.split(':').map(Number); Object.assign(edG(), { n, m }); S.msg = `Grid: ${gridText(edGeo())}`; closeFloats(); render(); },
+  edgridother: () => { closeFloats(); const list = []; for (let n = 2; n <= 16; n++) if (n & (n - 1)) list.push([`${n} in the time of ${tupletIn(n)}`, TUPLETS[n] || '']); list.push(['4 in the time of 3', 'duplets of a dotted beat'], ['6 in the time of 4', ''], ['7 in the time of 8', '']);
+    S.pal = { mode: 'choose', q: '', hi: 0, cmd: { n: 'Tuplet: n in the time of m (type 5, 7:8, 11)', choose: () => list, pick: c => { const [n, , , , m] = c.split(' ').map(Number); Object.assign(edG(), { n, m }); S.msg = `Grid: ${gridText(edGeo())}`; render(); } } }; hideTip(); drawPal(); },
   edqs: v => { S.ed.q = +v; render(); },
   edq: () => edKey({ key: 'q' }, 'q'),
   edkey: (v, t, el) => { closeFloats(); const wr = win.getBoundingClientRect(), r = el.getBoundingClientRect(), k = S.ed.key, p = document.createElement('div'); p.className = 'pop';

@@ -33,8 +33,15 @@ const CM = [
   { id: 'c5', tgt: { k: 'track', tid: 'drums' }, msgs: [['Joris', 'Sun 17:02', 'The kick is loud against the bass since the new kit.'], ['You', 'Sun 17:40', 'Pulled the kick down 2 dB in the plug-in.']], done: ['You', 'Sun 17:40'] },
   { id: 'c6', tgt: { k: 'section', s: 'intro' }, msgs: [['Mila', 'Sat 11:05', 'Twice as long when we play it live?']] },
   { id: 'c7', tgt: { k: 'track', tid: 'vox' }, msgs: [['Joris', 'today 09:20', 'Too much delay on the voice for my taste.']], unread: true },
+  { id: 'c8', tgt: { k: 'items', its: [ITEMS.drums[2]] }, msgs: [ // a long talk with the assistant, read whole in the window (a proposal)
+    ['You', 'today 21:40', 'Can you add some hi-hats and improve the timing a bit @Moody'],
+    ['You', 'today 21:44', '@Moody can you take a look?'],
+    ['Moody', 'today 21:44', 'The kick and snare drift up to 40 ms from the sixteenths, mostly late on the snare in bars 5 and 6. Quantizing all 49 notes at full strength tightens them; I left the hi-hats for the next step, as one proposal does one thing.', { prop: 'Quantize all 49 notes in the MIDI item onto the sixteenth-note grid', applied: ['You', '21:45'] }],
+    ['You', 'today 21:46', '@Moody now the hi-hats please'],
+    ['Moody', 'today 21:46', 'Closed hi-hats on every eighth, a little softer on the off-beats so the snare stays in front. Audition it against the kick first: the open hat at the end of bar 6 stays as you played it.', { prop: 'Add closed hi-hat eighth notes (pitch 42, vel 76 on the beat, 62 between) on every eighth from bar 5 beat 1 to bar 6 beat 4.5 of the MIDI item' }],
+  ] },
 ];
-let cmSeq = 8;
+let cmSeq = 9;
 S.cshow = false; // the mock keeps comments out of sight until its Comments state, the window or a new comment asks for them
 const cmAll = () => S.draft ? [...CM, S.draft] : CM;
 const cmById = id => id === 'draft' ? S.draft : CM.find(c => c.id === id);
@@ -98,14 +105,19 @@ function drawThread() {
   const th = S.thread, c = th && cmById(th.id); if (!c) { win.querySelectorAll('.cpop').forEach(e => e.remove()); S.thread = null; return; }
   const old = win.querySelector('.cpop'), keep = old && old.dataset.id === c.id ? old.querySelector('.cin').value : '';
   const I = cmInfo(c), p = document.createElement('div'); p.className = 'cpop'; p.dataset.id = c.id;
-  p.innerHTML = `<div class="ch"><span class="ct"><b>${esc(I.what)}</b><span>${esc(I.sub)}</span></span>${c === S.draft ? '' : `<button class="sbt" data-act="${c.done ? 'creopen' : 'cresolve'}" data-v="${c.id}" ${tip(c.done ? 'Open it again' : 'It is dealt with: the pin goes, the conversation stays in the list', '', c.done ? 'comment.reopen' : 'comment.resolve')}>${c.done ? 'Reopen' : 'Resolve'}</button>`}<button class="b" data-act="cclose" ${tip('Close', 'Esc')}>${ic('close', 's12')}</button></div>
-    <div class="cms">${c.msgs.map(([who, when, text, x]) => `<div class="cm ${who === 'You' ? 'me' : who === CM_AI ? 'ai' : ''}"><div class="cw"><b>${esc(who)}</b>${who === CM_AI ? '<i>assistant</i>' : ''}<span>${esc(when)}</span></div><div class="cx ${x && x.wait ? 'wait' : ''}">${cmText(text)}</div>${x && x.prop ? `<div class="cprop"><span>${esc(x.prop)}</span><button class="sbt" data-act="toast" data-v="Plays it with the change, and changes nothing" ${tip('Hear it with the change; nothing is changed yet', '', 'proposal.audition')}>Audition</button><button class="sbt on" data-act="toast" data-v="Applies it as one undo step" ${tip('Make the change, as one undo step', '', 'proposal.apply')}>Apply</button></div>` : ''}</div>`).join('') || '<div class="ahint">Nothing is kept until the first message is sent.</div>'}${c.done ? `<div class="cdone">Resolved by ${esc(c.done[0])} · ${esc(c.done[1])}</div>` : ''}</div>
+  const inwin = cmInWin(th);
+  p.innerHTML = `<div class="ch">${inwin ? `<button class="b cback" data-act="cback" ${tip('Back to the list', 'Esc', 'comment.back')}>${ic('right', 's12')}</button>` : ''}<span class="ct"><b>${esc(I.what)}</b><span>${esc(I.sub)}</span></span>${c === S.draft ? '' : `<button class="sbt" data-act="${c.done ? 'creopen' : 'cresolve'}" data-v="${c.id}" ${tip(c.done ? 'Open it again' : 'It is dealt with: the pin goes, the conversation stays in the list', '', c.done ? 'comment.reopen' : 'comment.resolve')}>${c.done ? 'Reopen' : 'Resolve'}</button>`}${inwin ? '' : `${c === S.draft ? '' : `<button class="b" data-act="cinwin" data-v="${c.id}" ${tip('Open in the window: the whole conversation, beside the lanes', '', 'comment.open_in_window')}>${ic('open', 's12')}</button>`}<button class="b" data-act="cclose" ${tip('Close', 'Esc')}>${ic('close', 's12')}</button>`}</div>
+    <div class="cms">${c.msgs.map(([who, when, text, x]) => `<div class="cm ${who === 'You' ? 'me' : who === CM_AI ? 'ai' : ''}"><div class="cw"><b>${esc(who)}</b>${who === CM_AI ? '<i>assistant</i>' : ''}<span>${esc(when)}</span></div><div class="cx ${x && x.wait ? 'wait' : ''}">${cmText(text)}</div>${x && x.prop ? `<div class="cprop ${inwin ? 'whole' : ''}"><span>${esc(x.prop)}</span>${x.applied ? '' : `<button class="sbt" data-act="toast" data-v="Plays it with the change, and changes nothing" ${tip('Hear it with the change; nothing is changed yet', '', 'proposal.audition')}>Audition</button><button class="sbt on" data-act="toast" data-v="Applies it as one undo step" ${tip('Make the change, as one undo step', '', 'proposal.apply')}>Apply</button>`}</div>` : ''}${x && x.applied ? `<div class="capplied">Applied by ${esc(x.applied[0])} · ${esc(x.applied[1])}</div>` : ''}</div>`).join('') || '<div class="ahint">Nothing is kept until the first message is sent.</div>'}${c.done ? `<div class="cdone">Resolved by ${esc(c.done[0])} · ${esc(c.done[1])}</div>` : ''}</div>
     <input class="cin" placeholder="${c === S.draft ? 'Comment, then Enter · @ names someone' : c.done ? 'Reply, and it is open again' : 'Reply, then Enter · @ names someone'}" autocomplete="off">`;
   if (old) old.remove(); win.querySelectorAll('.cpop').forEach(e => e.remove());
-  const [ax, ay] = cmAnchor(c.id); placeFloat(p, ax, ay); if (th.text) p.querySelector('.cin').value = th.text;
+  const slot = inwin && win.querySelector('.owin[data-ow="comments"] .cslot');
+  if (slot) { p.classList.add('cread'); slot.appendChild(p); } else { const [ax, ay] = cmAnchor(c.id); placeFloat(p, ax, ay); }
+  if (th.text) p.querySelector('.cin').value = th.text;
   const ms = p.querySelector('.cms'); ms.scrollTop = ms.scrollHeight;
   if (th.focus) { try { p.querySelector('.cin').focus({ preventScroll: true }); } catch (e) {} }
 }
+// read in the Comments window (a proposal): the conversation takes the list's place there, not a panel at its pin
+const cmInWin = th => !!(th && th.win && S.task.comments);
 function cmClose() { S.thread = null; S.draft = null; win.querySelectorAll('.cpop').forEach(e => e.remove()); }
 function cmTarget(v, tid) {
   const sel = allItems().filter(i => i.sel), R = S.range;
@@ -149,6 +161,7 @@ function cmComplete(inp, n) { const at = inp.selectionStart ?? inp.value.length;
 win.addEventListener('input', e => { if (e.target.classList && e.target.classList.contains('cin')) { if (S.thread) S.thread.text = e.target.value; cmSuggest(e.target); } }, true);
 win.addEventListener('pointerdown', e => { const a = e.target.closest && e.target.closest('.csug [data-at]'); if (!a) return; e.preventDefault(); e.stopPropagation(); cmComplete(a.closest('.cpop').querySelector('.cin'), a.dataset.at); }, true);
 function renderComments() {
+  if (cmInWin(S.thread) && cmById(S.thread.id)) return `<div class="lower cmp" data-zone="cmpanel"><div class="lbody"><div class="cslot"></div></div></div>`;
   const f = S.cfilter || 'open', n = { open: CM.filter(c => !c.done).length, resolved: CM.filter(c => c.done).length, all: CM.length };
   const tabs = [['open', 'Open'], ['resolved', 'Resolved'], ['all', 'All']].map(([k, t]) => sbt(`${t} <span class="mono">${n[k]}</span>`, f === k, 'cfilter', k, tip(k === 'open' ? 'The conversations still open' : k === 'resolved' ? 'The resolved ones, and their pins in the timeline, pale' : 'Every conversation, and every pin'))).join('');
   const list = CM.filter(c => f === 'all' || (f === 'resolved') === !!c.done).map(c => [c, cmInfo(c)]).sort((p, q) => p[1].b - q[1].b);
@@ -178,7 +191,10 @@ const CMACT = {
     if (!I.gone) { if (I.b >= 0) { S.pos = I.b; if (I.b < S.viewStart || I.b > S.viewStart + 24) S.viewStart = Math.max(0, Math.floor(I.b) - 2); }
       if (g.k === 'items') { desel(); g.its.forEach(i => i.sel = true); } if (g.k === 'track') { S.sel = new Set([g.tid]); S.pathSel = new Set([g.tid]); } if (g.k === 'section') S.pick = { s: g.s };
       if (g.k === 'point' || g.k === 'range') S.glanes.comments = true; if (g.k === 'section') S.glanes.sections = true; }
-    S.thread = { id: v }; closeFloats(); render(); },
+    S.thread = { id: v, win: !!S.task.comments }; closeFloats(); render(); },
+  cinwin: v => { const keep = S.thread && S.thread.id === v ? (win.querySelector('.cpop .cin') || {}).value || S.thread.text : '';
+    if (!S.task.comments) S.task.comments = TASK0('comments'); S.thread = { id: v, win: true, text: keep, focus: true }; S.msg = `Reading the conversation on ${cmInfo(cmById(v)).what} in the Comments window`; closeFloats(); render(); },
+  cback: () => { cmClose(); render(); },
   cnext: () => cmStep(1), cprev: () => cmStep(-1),
 };
 win.addEventListener('keydown', e => { // the field of a conversation: Enter sends, Esc closes
@@ -187,10 +203,11 @@ win.addEventListener('keydown', e => { // the field of a conversation: Enter sen
   if (sug && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); return cmComplete(e.target, sug.dataset.at); }
   if (sug && e.key === 'Escape') { e.preventDefault(); return sug.parentElement.remove(); }
   if (e.key === 'Enter') { e.preventDefault(); cmSend(e.target.value); }
+  if (e.key === 'Escape' && cmInWin(S.thread) && e.target.value) { e.preventDefault(); e.target.value = ''; S.thread.text = ''; return; }
   if (e.key === 'Escape') { e.preventDefault(); cmClose(); render(); focusWin(); }
 }, true);
 win.addEventListener('pointerdown', e => { // a press anywhere else closes the conversation
-  if (!S.thread || e.button || !e.target.closest || e.target.closest('.cpop, .cpin, .crow, .menu')) return;
+  if (!S.thread || cmInWin(S.thread) || e.button || !e.target.closest || e.target.closest('.cpop, .cpin, .crow, .menu')) return;
   const cv = e.target.closest('canvas'); if (cv) { const r = cv.getBoundingClientRect(); if (cmPinAt(cv.id === 'lanes' ? S._pins : cv.id === 'globals' ? S._gpins : [], e.clientX - r.left, e.clientY - r.top)) return; }
   cmClose(); drawLanes();
 }, true);
