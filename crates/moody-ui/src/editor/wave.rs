@@ -234,6 +234,7 @@ impl App {
             piano: None,
             grid: None,
             maps: Vec::new(),
+            grid_choice: None,
             quantize: None,
             strengths: Vec::new(),
             key: None,

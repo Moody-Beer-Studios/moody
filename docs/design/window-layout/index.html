@@ -36,6 +36,7 @@
     <button class="chipbtn" data-demo="lscreens">Layout: Two screens</button>
     <button class="chipbtn" data-demo="tracks">Track list</button>
     <button class="chipbtn" data-demo="compact">Compact headers</button>
+    <button class="chipbtn" data-demo="quint">Editor: a quintuplet grid</button>
     <button class="chipbtn" data-demo="comments">Comments</button>
     <button class="chipbtn" data-demo="commentsread">Comments: read in the window</button>
     <button class="chipbtn" data-demo="info">Properties of an item</button>
@@ -83,7 +84,7 @@
             <tr><td>Zoom, scroll, following, the playhead by keys</td><td class="k"><a href="#navigation"><code>#navigation</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Recording, pre-roll, capture</td><td class="k"><a href="#recording"><code>#recording</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Panels, docks and windows</td><td class="k"><a href="#lower"><code>#lower</code></a></td><td><span class="tag new">six panels, the first line of the mixer and the Editor and the status line's two buttons as built; docks and windows proposed</span></td></tr>
-            <tr><td>Editor: piano roll, drum grid, velocity</td><td class="k"><a href="#editor"><code>#editor</code></a></td><td><span class="tag built">as built</span></td></tr>
+            <tr><td>Editor: piano roll, drum grid, velocity, a grid chosen by hand, tuplets too</td><td class="k"><a href="#editor"><code>#editor</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Arrangements</td><td class="k"><a href="#arrangements"><code>#arrangements</code></a></td><td><span class="tag built">as built; window and chip proposed</span></td></tr>
             <tr><td>Comments: conversations on items, tracks, sections and bars</td><td class="k"><a href="#comments"><code>#comments</code></a></td><td><span class="tag new">the file, the model, the actions, the pins, the conversation, the Comments lane, the list, a message's menu, the top bar's switch and names as built; the assistant: its connections to local and hosted models, asking it, its tools and proposals, the ghost and moody mcp as built; reading a conversation in the window, and what the assistant is sent of it, proposed</span></td></tr>
             <tr><td>Render, the click and its regions, Media files</td><td class="k"><a href="#panels"><code>#panels</code></a></td><td><span class="tag built">as built; where they live proposed</span></td></tr>
@@ -782,7 +783,7 @@
     </section>
 
     <section class="sec" id="editor">
-      <header><span class="eyebrow">16 · Editor</span><h2>A piano roll or a drum grid, over a lane for velocity or a controller</h2><p>It edits one MIDI item, as this section says, or one audio item, as <a href="#audio">Audio in the Editor</a> says (its Waveform view as built).</p><span class="tag built">as built</span> <span class="tag new">controller lanes, channels and drum map editing: proposal</span></header>
+      <header><span class="eyebrow">16 · Editor</span><h2>A piano roll or a drum grid, over a lane for velocity or a controller</h2><p>It edits one MIDI item, as this section says, or one audio item, as <a href="#audio">Audio in the Editor</a> says (its Waveform view as built).</p><span class="tag built">as built</span> <span class="tag built">a grid chosen by hand: as built</span> <span class="tag new">controller lanes, channels and drum map editing: proposal</span></header>
       <div class="body">
         <p>Try <i>Editor: piano roll</i> and <i>Editor: drum grid</i> above. From top to bottom: the panel's line, a ruler (16), the grid with its keys at the left (46 wide, or 108 for drum names), and the velocity lane (48). Piano rows are 10 points, drum rows 18.</p>
         <ul>
@@ -810,11 +811,41 @@
           <li>Notes sound when clicked, drawn or moved (a setting). The view follows the playhead by pages, as the timeline does. The wheel scrolls both ways; <kbd>⌘</kbd>-wheel and a pinch zoom time about the pointer; <kbd>⌥⌘</kbd>-wheel zooms the rows, from 6 to 36 points. A drag near the edge scrolls in time.</li>
           <li><b>Opening an item fits it:</b> its length across, its notes in the middle. That is the only fit; there is no key for it, and no key zooms the Editor.</li>
           <li><b>A note is drawn inside the item only.</b> Outside it the status line says <i>notes are drawn inside the item: trim it to make room</i>. A new note is one grid step long at velocity 100. A note's end can be taken hold of (4 points) once the note is 12 wide.</li>
-          <li><b>The grid</b> is the Editor's own, from its own zoom, not the timeline's.</li>
+          <li><b>The grid</b> is the Editor's own, from its own zoom, not the timeline's. It can be chosen by hand, tuplets too: <a href="#editor-grid">the grid chosen by hand</a>.</li>
         </ul>
         <div class="here"><b>Decided here</b><ul>
           <li>The panel's buttons are right-aligned in its line, the two views as one segmented control. In the app they start 240 points in and drop out where they do not fit.</li>
           <li>Not built, so not drawn here: step input (see <a href="#open">Next</a>), and any editor for audio (proposed in <a href="#audio">Audio in the Editor</a>).</li>
+        </ul></div>
+
+        <h3 id="editor-grid">The grid chosen by hand, tuplets too</h3>
+        <p><span class="tag built">as built</span> (2026-11-26).</p>
+        <p>Try <i>Editor: a quintuplet grid</i> above and press <i>Grid: 1/16 quintuplets ▾</i> in the panel's line. Before, the Editor's grid was always the finest power of two of the beat (down to a 64th) whose lines are 12 points apart at its zoom: zooming changed where a note landed, and nothing gave a triplet or a quintuplet. Now the grid is chosen: a note value, and how each step of it is divided.</p>
+        <ul>
+          <li><b>A <i>Grid</i> button in the panel's line,</b> just before <i>Quantize</i>, which uses it: <i>Grid: auto, 1/16</i> while it follows the zoom (not lit), <i>Grid: 1/16</i> or <i>Grid: 1/8 triplets</i> once chosen (lit). The app's button has no ▾, as the Key button has none. The piano roll and the drum grid have the same button and the same grid.</li>
+          <li><b>Its menu</b> has two parts, a line between them (the app's menus have no headings; the mock's are only here). <i>The Editor's grid</i>: <i>Follows the zoom</i> (as built, with the value it is at now), then 1/1, 1/2, 1/4, 1/8, 1/16, 1/32 and 1/64. <i>Each step</i>: <i>Straight</i>, <i>Dotted</i> (2 in the time of 3), <i>Triplets</i> (3 in the time of 2), <i>Quintuplets</i> (5 in the time of 4), <i>Septuplets</i> (7 in the time of 4), and <i>Other tuplet…</i>.</li>
+          <li><b>Any tuplet:</b> <i>Other tuplet…</i> asks in the palette. Type <i>n</i> for <i>n</i> in the time of the power of two below it (<i>6</i> is 6 in the time of 4, <i>11</i> is 11 in the time of 8), or <i>n:m</i> for any other (<i>7:8</i>, <i>4:3</i>). The button then says <i>Grid: 1/8 · 7:8</i>.</li>
+          <li><b>The division goes with either half.</b> <i>Follows the zoom</i> and <i>Quintuplets</i> divides whatever value the zoom gives by five in the time of four; the zoom then leaves 12 points for a fifth of it.</li>
+          <li><b>Everything that uses the grid follows it:</b> a note drawn is one step long and starts on a step; moving, resizing and trimming land on steps; <kbd>←</kbd><kbd>→</kbd> nudge by a step; <i>Quantize</i> and <kbd>Q</kbd> pull to the nearest step; a click in the ruler puts the playhead on one. <kbd>⌘</kbd> suspends it as it suspends snap today.</li>
+          <li><b>The grid starts again at every bar line,</b> as built. A tuplet whose group is longer than what is left of the bar (1/8 quintuplets, five in a half note, in a bar of 3/4) is cut short at the bar line, and the next bar starts a whole group.</li>
+          <li><b>The lines:</b> bar lines and beat lines as built; the steps between beats are drawn fainter, so a quintuplet grid reads as five between two beats. A chosen grid finer than the zoom shows is still the grid: its lines are left out under 4 points apart, and notes still land on its steps.</li>
+          <li><b>A shuffle</b> is a tuplet grid with notes on some of its steps: with quintuplets, notes on the first and fourth of every five are a 3:2 swing; with triplets, the first and third are the usual 2:1. The demo's hats do the first, and its fill takes all five steps of the last beat.</li>
+          <li><b>It is kept with the view</b> (<code>view.json</code>), one grid for the Editor: the next item opens on the same grid. A project opened anew comes back to the grid it was left on.</li>
+          <li><b>No keys of its own.</b> Three actions are in the palette, to be bound by whoever wants one on a key: <i>Editor grid</i> (<code>editor.grid</code>, a value or <i>auto</i>), <i>Editor grid: straight, dotted or a tuplet</i> (<code>editor.grid_division</code>) and <i>Editor grid: other tuplet…</i> (<code>editor.grid_tuplet</code>, typed).</li>
+        </ul>
+        <div class="here"><b>Decided here</b><ul>
+          <li><b>A value and a division, not a list of every combination.</b> Seven values by five divisions would be thirty-five lines; two short lists say the same, and <i>Other tuplet…</i> covers the rest.</li>
+          <li><b>Quantize counts from the item's start</b>, as built, while the grid starts again at every bar: for an item that starts on a bar line they are the same.</li>
+          <li><b>Notes stay in ticks</b> of 960 a beat, as built. Triplets and quintuplets of every value down to a 64th fall on whole ticks; a septuplet step does not, and each note is put on the tick nearest its step, at most half a tick (1/1920 of a beat) away. Every step is counted from the bar line, so that never adds up along a bar.</li>
+          <li><b>The timeline keeps its own grid,</b> following its zoom, as built. <b>To decide:</b> whether the top bar's snap gets the same menu for the timeline.</li>
+          <li><b>To decide: one grid for the Editor, or one per track.</b> Proposed is one: the grid is how you are working now. Per track would let the drums keep quintuplets while the bass is straight.</li>
+          <li><b>To decide: swing as an amount.</b> A straight grid whose off-steps are pushed late by a percentage (the 54% or 62% of a drum machine) is not here; a tuplet gives the exact 2:1 and 3:2, and a swing amount can be a later step on the same menu.</li>
+          <li>In the mock: the button, the menu and <i>Other tuplet…</i> work, and drawing, moving, resizing, <kbd>←</kbd><kbd>→</kbd> and <kbd>Q</kbd> follow the grid. The palette's lines and keeping it in the view are not acted out; in the app they are.</li>
+        </ul></div>
+        <div class="here build"><b>In the code</b><ul>
+          <li><code>crates/moody-ui/src/editor/grid.rs</code>: <code>Grid</code> (a value or none, <code>n</code> in the time of <code>m</code>), <code>VALUES</code>, <code>DIVISIONS</code>, <code>parse_division</code>, <code>App::editor_grid</code>, the menu's lines (<code>grid_lines</code>, a context menu, <code>Target::EditorGrid</code>) and the three actions. Kept in <code>view.json</code> as <code>editor_grid</code>.</li>
+          <li><code>editor/draw.rs</code>: <code>STEP_INK</code> 0.55 of a beat line's strength, <code>MIN_APART</code> 4 points. The place in the table of gestures: <i>Editor button: Grid</i>.</li>
+          <li>The rig: <code>tests/it/editor.rs</code>, <code>a_grid_chosen_by_hand_holds_at_any_zoom_…</code> and <code>quantize_pulls_to_a_tuplet_grid_…</code>.</li>
         </ul></div>
 
         <h3 id="ctl-lanes">Proposed: the lane shows velocity or a controller</h3>

@@ -13,6 +13,7 @@
 //! `draw.rs` the drawing; `wave.rs` all three for an audio item.
 
 mod draw;
+mod grid;
 mod pitch;
 mod pitch_cuts;
 mod pitch_ends;
@@ -22,6 +23,7 @@ mod press;
 mod wave;
 mod wave_handles;
 
+pub(crate) use grid::{DIVISION, GRID, Grid, TUPLET};
 pub use pitch::{Found, PitchLayout, note_label};
 pub use pitch_cuts::PitchCut;
 pub use pitch_ends::NoteEnd;
@@ -88,6 +90,8 @@ pub(crate) struct EditorPanel {
     pub item_click: DoubleClick<ItemId>,
     /// How strongly the head's Quantize moves notes, percent.
     strength: u32,
+    /// The grid chosen by hand, or following the zoom (`grid.rs`). Kept with the view.
+    pub grid: Grid,
     /// The playhead's time, whether it played and `App::sought` last frame: what tells a
     /// playhead the user moved from one that plays on.
     last: Option<(f64, bool, u64)>,
@@ -170,6 +174,7 @@ impl Default for EditorPanel {
             ghost_click: DoubleClick::default(),
             item_click: DoubleClick::default(),
             strength: 100,
+            grid: Grid::default(),
             last: None,
             follow: true,
             scrolled: false,
@@ -245,6 +250,8 @@ pub struct EditorLayout {
     pub piano: Option<Rect>,
     pub grid: Option<Rect>,
     pub maps: Vec<(String, Rect)>,
+    /// The Grid button, which opens the grid's menu (`grid.rs`).
+    pub grid_choice: Option<Rect>,
     pub quantize: Option<Rect>,
     pub strengths: Vec<(u32, Rect)>,
     /// The key in force at the playhead, which the keyboard shows and the chooser changes
@@ -581,11 +588,6 @@ impl App {
             .collect()
     }
 
-    /// The editor's snap grid, beats: as the timeline's, from its own zoom.
-    pub fn editor_grid(&self) -> f64 {
-        self.grid_at(self.editor.pps, self.editor.scroll_t)
-    }
-
     /// The head's buttons from the right edge leftwards, each placed only where it fits
     /// after `from`: (what it is, its rect).
     fn head_buttons(&self, head: Rect, from: f32, drums: bool) -> Vec<(String, Rect)> {
@@ -596,6 +598,9 @@ impl App {
         if !drums {
             wanted.push(("key".into(), 118.0));
         }
+        // As wide as what it says: the font's average letter is a little over half its size.
+        let says = format!("Grid: {}", self.editor_grid_text()).chars().count() as f32;
+        wanted.push(("snap".into(), (says * crate::kit::button::TEXT_BUTTON_FONT * 0.58 + 16.0).ceil()));
         wanted.push(("quantize".into(), 62.0));
         wanted.extend(STRENGTHS.iter().map(|s| (format!("strength:{s}"), 36.0)));
         let mut out = Vec::new();
@@ -647,6 +652,7 @@ impl App {
             piano: None,
             grid: None,
             maps: Vec::new(),
+            grid_choice: None,
             quantize: None,
             strengths: Vec::new(),
             key: None,
@@ -678,6 +684,7 @@ impl App {
                 "piano" => out.piano = Some(r),
                 "grid" => out.grid = Some(r),
                 "quantize" => out.quantize = Some(r),
+                "snap" => out.grid_choice = Some(r),
                 "key" => out.key_button = Some(r),
                 w if w.starts_with("map:") => out.maps.push((w[4..].to_string(), r)),
                 w => out.strengths.extend(w.strip_prefix("strength:").and_then(|s| s.parse().ok()).map(|s| (s, r))),
@@ -868,6 +875,9 @@ impl App {
 
     /// The window's commands that are the Editor's: they need its grid or its item.
     pub(crate) fn editor_command(&mut self, id: &str, args: &serde_json::Value) {
+        if matches!(id, grid::GRID | grid::DIVISION | grid::TUPLET) {
+            return self.grid_command(id, args);
+        }
         if self.editor_pitch_view()
             && let Some(item) = self.editor_audio().and_then(|id| self.session.project().item(id)).map(|p| p.item.clone())
         {
