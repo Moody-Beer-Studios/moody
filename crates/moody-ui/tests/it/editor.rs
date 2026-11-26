@@ -297,6 +297,22 @@ fn the_playhead_moves_in_the_editor_while_playing() {
 }
 
 #[test]
+fn the_piano_roll_and_drum_grid_buttons_switch_when_the_item_s_track_is_not_selected() {
+    let clip = Clip::new(vec![Note::new(0, PPQ / 4, 36, 100), Note::new(PPQ, PPQ / 4, 38, 100)], vec![]);
+    let (mut rig, id) = keys("editor-switch-unselected", clip);
+    // Selecting the item in the timeline, as after a recording, leaves no track selected.
+    rig.app.session_mut().view_mut().selection.tracks.clear();
+    rig.frame(vec![], NONE);
+    rig.click(rig.editor().grid.unwrap().center(), NONE);
+    assert_eq!(rig.tracks()[1].props.drum_map.as_deref(), Some("General MIDI"), "{}", rig.app.message());
+    assert!(rig.editor().drums);
+    rig.click(rig.editor().piano.unwrap().center(), NONE);
+    assert_eq!(rig.tracks()[1].props.drum_map, None, "{}", rig.app.message());
+    assert!(!rig.editor().drums);
+    assert_eq!(rig.app.session().view().selection.items, [id].into(), "the item stays the one edited");
+}
+
+#[test]
 fn the_arrows_move_a_hit_along_the_rows_of_the_drum_grid_and_not_by_semitones() {
     let clip = Clip::new(vec![Note::new(0, PPQ / 4, 38, 100), Note::new(PPQ, PPQ / 4, 42, 100)], vec![]);
     let (mut rig, id) = keys("editor-drum-arrows", clip);

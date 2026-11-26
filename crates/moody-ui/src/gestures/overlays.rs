@@ -117,6 +117,7 @@ const C: Zone = Zone::Conversation;
 pub(crate) const CONVERSATION_RESOLVE: Place = Place(C, "Resolve, or Reopen on a resolved one");
 pub(crate) const CONVERSATION_CLOSE: Place = Place(C, "Close button");
 pub(crate) const CONVERSATION_MESSAGE: Place = Place(C, "A message");
+pub(crate) const CONVERSATION_MESSAGES: Place = Place(C, "Anywhere over the messages");
 pub(crate) const CONVERSATION_NAME: Place = Place(C, "A name in the @ list over the field");
 pub(crate) const CONVERSATION_ASK: Place = Place(C, "A button of the assistant's lines: Send, Not now, Stop, Audition, Apply");
 pub(crate) const CONVERSATION_REST: Place = Place(C, "Conversation elsewhere: its title, messages and field");
@@ -400,6 +401,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("A message of somebody else's, in a conversation somebody else started, has no menu"),
     on(&[CONVERSATION_NAME], Click, ANY, Keys::ANY, "Puts @ and the name in the field in place of what was typed after the @, as Enter or Tab does with the line chosen; the one named sees the conversation as new. On the press."),
     on(&[CONVERSATION_ASK], Click, ANY, Keys::ANY, "Send agrees to the hosted connection for good and asks it; Not now asks nothing; Stop lets go of the answer on its way, and nothing is written. Under a proposal: Audition applies it and plays from the conversation's place, taken back when playback stops (Stop ends it); Apply applies it as one undo step and says who did. On the press."),
+    on(&[CONVERSATION_MESSAGES], Wheel, ANY, Keys::ANY, "Scrolls the messages back to the older ones a long conversation puts out of sight above, and forward no further than the newest. Sending one goes back to the newest."),
     nothing(&[CONVERSATION_REST], Click, ANY, Keys::ANY, "the field has the keys while the conversation is open, Enter sends and Escape closes; a press beside it closes it and goes on to what it lands on"),
     // The Comments window.
     on(&[COMMENTS_FILTER], Click, ANY, Keys::ANY, "Shows those conversations in the list: the open ones, the resolved ones or all. The timeline then pins the resolved ones too, pale, unless it is Open. On the press.")

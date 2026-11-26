@@ -464,6 +464,8 @@ pub struct App {
     pub(crate) in_front: bool,
     /// The waveforms of the recording in progress, a take each in the order of its tracks.
     pub(crate) live: Vec<LiveWave>,
+    /// What the MIDI recording has heard so far, a take per track, drawn as it comes in.
+    pub(crate) live_midi: Vec<moody_engine::MidiTake>,
     /// The last position the engine reported and when it changed, to move the playhead
     /// smoothly between audio callbacks.
     heard: (f64, Instant),
@@ -721,6 +723,7 @@ impl App {
             meters_lit: false,
             in_front: true,
             live: Vec::new(),
+            live_midi: Vec::new(),
             heard: (0.0, Instant::now()),
             hold_until: None,
             play_origin: None,
@@ -996,10 +999,25 @@ impl App {
     /// The stretch of the timeline the recording on `track` has taken so far, if one is
     /// running: from the punch-in point, growing with the playhead up to the punch-out.
     pub fn recording_span(&self, track: TrackId) -> Option<(f64, f64)> {
-        let r = self.recording.as_ref().filter(|r| r.tracks.contains(&track))?;
+        let r = self.recording.as_ref().filter(|r| r.tracks.contains(&track) || r.midi.contains(&track))?;
         // Round a loop: the pass that is being played.
         let from = r.looped.filter(|_| r.wrapped).map_or(r.punch.from, |(start, _)| start);
         Some((from, r.tail.map_or_else(|| r.punch.end_at(self.cursor()), |(_, until)| until)))
+    }
+
+    /// The notes a recording from a MIDI keyboard on `track` has heard so far: (on, off,
+    /// the note), seconds on the timeline. Empty when it is not being recorded.
+    pub fn live_notes(&self, track: TrackId) -> Vec<(f64, f64, moody_model::Note)> {
+        self.live_midi.iter().filter(|m| m.track == track).flat_map(|m| m.notes.iter().copied()).collect()
+    }
+
+    /// Each frame of a recording: what the armed tracks that take MIDI have heard so far,
+    /// from the punch-in (or the pass of the loop being played) to the playhead.
+    pub(crate) fn read_live_midi(&mut self) {
+        let Some(recording) = self.recording.as_ref().filter(|r| !r.midi.is_empty()) else { return };
+        let Some(track) = recording.midi.first() else { return };
+        let Some((from, until)) = self.recording_span(*track) else { return };
+        self.live_midi = self.engine.live_midi(from, until);
     }
 
     /// Fetches the bins the recording has written since the last frame.
@@ -1360,6 +1378,7 @@ impl App {
         // What came in since the last frame belongs to the waveform too.
         self.read_live();
         let mut waves = std::mem::take(&mut self.live);
+        self.live_midi.clear();
         let Some(recording) = self.recording.take() else { return };
         let done = self.engine.finish();
         let mut notes = Vec::new();
@@ -2728,6 +2747,7 @@ impl App {
         self.tick_automation();
         if self.recording.is_some() {
             self.read_live();
+            self.read_live_midi();
         }
         let (peaks, waiting) = (&self.peaks, self.loader.waiting);
         self.live.retain(|w| w.ended.is_none_or(|(source, ..)| waiting > 0 && !peaks.contains_key(&source)));
