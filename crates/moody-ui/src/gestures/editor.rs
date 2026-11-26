@@ -23,6 +23,7 @@ pub(crate) const MAP_BUTTON: Place = Place(Z, "Editor button: a drum map's name"
 pub(crate) const QUANTIZE: Place = Place(Z, "Editor button: Quantize");
 pub(crate) const STRENGTH: Place = Place(Z, "Editor button: a Quantize strength");
 pub(crate) const KEY_BUTTON: Place = Place(Z, "Editor button: Key");
+pub(crate) const GRID_CHOICE: Place = Place(Z, "Editor button: Grid");
 pub(crate) const KEY_NONE: Place = Place(Z, "Key chooser: No key");
 pub(crate) const KEY_ROOT: Place = Place(Z, "Key chooser: a root");
 pub(crate) const KEY_SCALE: Place = Place(Z, "Key chooser: a scale");
@@ -67,6 +68,7 @@ const BUTTONS: &[Place] = &[
     QUANTIZE,
     STRENGTH,
     KEY_BUTTON,
+    GRID_CHOICE,
     VIEW_BUTTON,
     CLEAR_GAIN,
     PITCH_WAVE,
@@ -95,6 +97,7 @@ const ALL: &[Place] = &[
     QUANTIZE,
     STRENGTH,
     KEY_BUTTON,
+    GRID_CHOICE,
     KEY_NONE,
     KEY_ROOT,
     KEY_SCALE,
@@ -194,6 +197,8 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[STRENGTH], Click, Tools::ANY, Keys::ANY, "Chooses the strength Quantize works at (100, 75 or 50); no note is changed."),
     on(&[KEY_BUTTON], Click, Tools::ANY, Keys::ANY, "Opens the key chooser under the button, on the press.")
         .when("Piano roll only"),
+    on(&[GRID_CHOICE], Click, Tools::ANY, Keys::ANY, "Opens the grid's menu under the button, on the press: Follows the zoom or a note value from 1/1 to 1/64, then Straight, Dotted, Triplets, Quintuplets, Septuplets or Other tuplet…, which asks in the palette.")
+        .when("On a MIDI item, where it fits"),
     on(&[VIEW_BUTTON], Click, Tools::ANY, Keys::ANY, "Shows the audio item in that view, on the press, and keeps it for the track: its audio items open in that view from then on. The Pitch view finds the item's pitch the first time it is shown on a file, and says how far it has got meanwhile.")
         .when("On an audio item: Waveform | Pitch, after its name"),
     on(&[CLEAR_GAIN], Click, Tools::ANY, Keys::ANY, "Clears the item's gain line, on the press: back to 0 dB, as one undo step.")
@@ -460,5 +465,5 @@ pub(crate) const LINES: &[Gesture] = &[
     on(ENDS, Escape, Tools::ANY, Keys::ANY, "Takes the trim back and ends the drag. Before it started it lets go of the press, and letting go places no playhead."),
     on(&[RULER], Escape, Tools::ANY, Keys::ANY, "Lets go of the playhead, which stays where it got to."),
     on(&[KEY_BUTTON, KEY_ROOT, KEY_SCALE, KEY_FRAME], Escape, Tools::ANY, Keys::ANY, "Closes the key chooser; a key the press set stays."),
-    on(&[REST, PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, KEY_NONE, KEY_BESIDE, PIANO_KEY, DRUM_ROW, VELOCITY_LANE, VIEW_BUTTON, CLEAR_GAIN, PITCH_NOTE, PITCH_GROUND], Escape, Tools::ANY, Keys::ANY, AS_NO_BUTTON),
+    on(&[REST, PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, GRID_CHOICE, KEY_NONE, KEY_BESIDE, PIANO_KEY, DRUM_ROW, VELOCITY_LANE, VIEW_BUTTON, CLEAR_GAIN, PITCH_NOTE, PITCH_GROUND], Escape, Tools::ANY, Keys::ANY, AS_NO_BUTTON),
 ];

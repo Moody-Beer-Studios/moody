@@ -1799,6 +1799,7 @@ impl App {
             self.inspector.shows = crate::inspector::Left::from_name(&view.left);
             self.editor.pitch = pitch;
             self.editor.wave = !view.no_wave;
+            self.editor.grid = view.editor_grid;
             let list = &mut self.comment_list;
             list.filter = crate::commentlist::Filter::named(&view.comment_filter).unwrap_or_default();
             (list.hidden, list.read) = (view.comments_hidden, view.comments_read);
@@ -1842,6 +1843,7 @@ impl App {
             left: self.inspector.shows.map_or("", crate::inspector::Left::name).to_string(),
             pitch: self.editor.pitch.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
             no_wave: !self.editor.wave,
+            editor_grid: self.editor.grid,
             comment_filter: self.comment_list.filter.name().to_string(),
             comments_hidden: self.comment_list.hidden,
             comments_read: self.comment_list.read.clone(),

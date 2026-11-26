@@ -1420,3 +1420,77 @@ fn shift_click_on_a_selected_note_keeps_the_others_and_the_piano_roll_button_doe
     assert_eq!(rig.undo_title(), undo, "the piano roll is what is shown");
     assert!(!rig.editor().drums);
 }
+
+/// The Grid button's text, as drawn in the head.
+fn grid_says(rig: &Rig) -> String {
+    let r = rig.editor().grid_choice.expect("the Grid button fits");
+    rig.texts_in(r).join(" ")
+}
+
+/// Opens the Grid button's menu and chooses `title` in it.
+fn choose_grid(rig: &mut Rig, title: &str) {
+    rig.click(rig.editor().grid_choice.unwrap().center(), NONE);
+    rig.choose(title);
+}
+
+#[test]
+fn a_grid_chosen_by_hand_holds_at_any_zoom_and_quintuplets_put_notes_on_fifths_of_a_beat() {
+    let (mut rig, id) = keys("editor-grid", Clip::default());
+    assert!(grid_says(&rig).starts_with("Grid: auto, 1/"), "it follows the zoom until chosen: {}", grid_says(&rig));
+    rig.click(rig.editor().grid_choice.unwrap().center(), NONE);
+    let ids = rig.menu_ids();
+    assert_eq!(ids.len(), 14, "Follows the zoom, seven values, five divisions and Other tuplet: {ids:?}");
+    rig.choose("1/8");
+    assert_eq!((rig.app.editor_grid(), grid_says(&rig).as_str()), (0.5, "Grid: 1/8"));
+    // Drawn on it.
+    rig.key(Key::Num7, NONE);
+    rig.click(rig.in_editor(1.0 + 0.01, 65), NONE);
+    assert_eq!(rig.notes_of(id), [(2 * PPQ, PPQ / 2, 65, 100)], "an eighth long, from the eighth it was drawn in");
+    // 1/16 quintuplets: five steps to a beat, each 192 ticks.
+    choose_grid(&mut rig, "1/16");
+    choose_grid(&mut rig, "Quintuplets");
+    assert_eq!(grid_says(&rig), "Grid: 1/16 quintuplets");
+    assert!((rig.app.editor_grid() - 0.2).abs() < 1e-12);
+    assert_eq!(rig.app.message(), "Grid: 1/16 quintuplets");
+    rig.key(Key::Z, CMD);
+    rig.click(rig.in_editor(2.0 + 0.16, 60), NONE);
+    assert_eq!(rig.notes_of(id), [(4 * PPQ + 192, 192, 60, 100)], "on the second fifth of beat 5, a fifth long");
+    // Moved, it lands on a fifth of a beat.
+    rig.key(Key::Num1, NONE);
+    let note = rig.on_note(0);
+    rig.drag(note, note + vec2(rig.editor().x_of(0.33) - rig.editor().x_of(0.0), 0.0), NONE);
+    assert_eq!(rig.notes_of(id)[0].0, 4 * PPQ + 4 * 192, "0.66 of a beat later is nearest three fifths later");
+    // Nudged by a step.
+    rig.key(Key::ArrowRight, NONE);
+    assert_eq!(rig.notes_of(id)[0].0, 5 * PPQ, "a fifth later is the next beat");
+    // Zooming leaves a chosen grid as it is.
+    let middle = rig.editor().notes.center();
+    wheel(&mut rig, middle, vec2(0.0, -200.0), CMD);
+    assert!((rig.app.editor_grid() - 0.2).abs() < 1e-12);
+}
+
+#[test]
+fn quantize_pulls_to_a_tuplet_grid_and_any_tuplet_is_typed_in_the_palette() {
+    let (mut rig, id) = keys("editor-grid-tuplets", Clip::new(vec![Note::new(100, 240, 60, 100)], Vec::new()));
+    rig.palette("Editor grid", &["1/16"]);
+    rig.palette("Editor grid: straight, dotted or a tuplet", &["Quintuplets"]);
+    assert_eq!(grid_says(&rig), "Grid: 1/16 quintuplets", "both lines of the palette");
+    rig.click(rig.on_note(0), NONE);
+    rig.key(Key::Q, NONE);
+    assert_eq!(rig.notes_of(id)[0].0, 192, "100 ticks is nearer the first fifth of the beat than the start");
+    // Other tuplet… asks in the palette: 7 in the time of 8 sixteenths.
+    choose_grid(&mut rig, "Other tuplet…");
+    rig.text("7:8");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(grid_says(&rig), "Grid: 1/16 · 7:8");
+    assert!((rig.app.editor_grid() - 0.25 * 8.0 / 7.0).abs() < 1e-12);
+    // What is not a tuplet is said, and the grid stays.
+    rig.palette("Editor grid: other tuplet…", &["4"]);
+    assert_eq!(rig.app.message(), "4 alone is no tuplet: type n:m, such as 4:3");
+    assert_eq!(grid_says(&rig), "Grid: 1/16 · 7:8");
+    // Back to following the zoom, the division kept.
+    choose_grid(&mut rig, "Follows the zoom");
+    assert!(grid_says(&rig).starts_with("Grid: auto, 1/") && grid_says(&rig).ends_with("· 7:8"), "{}", grid_says(&rig));
+    choose_grid(&mut rig, "Straight");
+    assert!(!grid_says(&rig).contains('·'));
+}

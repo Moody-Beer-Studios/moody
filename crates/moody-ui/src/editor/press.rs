@@ -543,6 +543,11 @@ impl App {
             self.editor.key_menu = true;
             return;
         }
+        if let Some(r) = layout.grid_choice.filter(|r| r.contains(p)) {
+            self.did(places::GRID_CHOICE, Kind::Click);
+            self.open_grid_menu(r);
+            return;
+        }
         let snap = !mods.command;
         // The head.
         if layout.piano.is_some_and(|r| r.contains(p)) {
