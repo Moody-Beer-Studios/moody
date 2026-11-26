@@ -145,6 +145,74 @@ fn a_recording_from_the_keyboard_lands_the_notes_and_is_one_undo_step() {
 }
 
 #[test]
+fn a_recording_from_the_keyboard_shows_its_notes_while_it_is_made() {
+    let mut rig = instrument("midi-record-live");
+    let track = rig.tracks()[1].id;
+    rig.app.session_mut().view_mut().selection.tracks = [track].into();
+    rig.app.session_mut().view_mut().cursor = 5.0;
+    rig.frame(vec![], NONE);
+    rig.key(Key::R, NONE);
+    rig.wait(4.0);
+    assert!(rig.app.recording());
+    rig.wait(0.1);
+    assert!(rig.app.recording_span(track).is_some(), "the recording's area grows on a MIDI track too");
+    for (after, bytes) in [(0.25, [0x90, 60, 100]), (0.75, [0x80, 60, 0]), (0.5, [0x90, 67, 40])] {
+        assert!(rig.app.simulate_midi(KEYS, after, bytes));
+    }
+    rig.wait(1.0);
+    let live = rig.app.live_notes(track);
+    assert_eq!(live.iter().map(|n| n.2.pitch).collect::<Vec<_>>(), [60, 67], "both, before the recording is stopped");
+    let (_, until) = rig.app.recording_span(track).unwrap();
+    assert!(
+        (live[1].1 - until).abs() < 0.05,
+        "the note still held reaches the playhead, as of the last frame: {:?} {until}",
+        live[1]
+    );
+    // A frame drawn from what the last one read: the rig's wait jumps the clock.
+    rig.frame(vec![], NONE);
+    rig.look_at("live", rig.row_rect(1));
+    rig.wait(0.5);
+    assert!(rig.app.live_notes(track)[1].1 > live[1].1, "and grows with it");
+    assert!(rig.app.simulate_midi(KEYS, 0.0, [0x80, 67, 0]));
+    rig.key(Key::R, NONE);
+    rig.wait(0.1);
+    rig.key(Key::R, NONE);
+    assert!(!rig.app.recording());
+    assert!(rig.app.live_notes(track).is_empty(), "the item has them now");
+    assert!(rig.items(1).iter().any(|i| i.is_midi()));
+}
+
+#[test]
+fn a_drum_track_s_midi_is_drawn_as_the_drum_grid_s_hits_while_recorded_and_after() {
+    let mut rig = instrument("midi-record-drums");
+    let track = rig.tracks()[1].id;
+    rig.app.session_mut().view_mut().selection.tracks = [track].into();
+    rig.app.session_mut().run("track.set_drum_map", serde_json::json!({ "map": "General MIDI" })).unwrap();
+    rig.app.session_mut().view_mut().cursor = 5.0;
+    rig.frame(vec![], NONE);
+    rig.key(Key::R, NONE);
+    rig.wait(4.1);
+    // Kick and hats on the beats, a snare on two and four.
+    for beat in 0..4 {
+        let at = 0.1 + beat as f64 * 0.25;
+        let hits: &[u8] = if beat % 2 == 0 { &[36, 42] } else { &[38, 42] };
+        for &pitch in hits {
+            assert!(rig.app.simulate_midi(KEYS, at, [0x90, pitch, 100 - 20 * (beat % 2) as u8]));
+            assert!(rig.app.simulate_midi(KEYS, at + 0.05, [0x80, pitch, 0]));
+        }
+    }
+    rig.wait(1.2);
+    assert_eq!(rig.app.live_notes(track).len(), 8);
+    rig.look_at("live", rig.row_rect(1));
+    rig.key(Key::R, NONE);
+    rig.wait(0.1);
+    rig.key(Key::R, NONE);
+    let item = rig.items(1).into_iter().find(|i| i.is_midi()).expect("the take");
+    assert_eq!(item.midi().unwrap().clip.notes.len(), 8);
+    rig.look_at("item", rig.row_rect(1));
+}
+
+#[test]
 fn a_recording_round_a_loop_from_the_keyboard_keeps_a_take_for_each_pass_played() {
     let mut rig = instrument("midi-loop-record");
     rig.app.session_mut().view_mut().selection.tracks = [rig.tracks()[1].id].into();

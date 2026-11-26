@@ -410,6 +410,18 @@ impl MidiIo {
         self.recording.is_some()
     }
 
+    /// What the recording has heard so far, a take per track of the pass being played,
+    /// from `from`: the notes still held end at `until`. The recording goes on.
+    pub(crate) fn live(&mut self, from: f64, until: f64) -> Vec<MidiTake> {
+        self.pump();
+        let Some(takes) = &self.recording else { return Vec::new() };
+        let pass = |t: &Taking| {
+            let last = t.events.iter().rposition(|e| e.bytes == crate::midi::PASS_END).map_or(0, |i| i + 1);
+            take(t.track, &t.events[last..], from, until, true)
+        };
+        takes.iter().map(pass).collect()
+    }
+
     /// Ends the recording: each track's notes and events, the notes still held ended at
     /// `until`, between `from` and `until`. Round a loop (R-6) a track has a take for each
     /// pass, in order: a note held across the loop point ends with its pass.

@@ -383,7 +383,8 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             })
         }),
         edit("note.add_many", "Add notes", TIMELINE, ADD_MANY, always, add_notes),
-        edit("track.set_drum_map", "Set the drum map", GLOBAL, DRUM_MAP, crate::actions::has_tracks, set_drum_map),
+        // Always: the Editor names the track of the item it shows, selected or not.
+        edit("track.set_drum_map", "Set the drum map", GLOBAL, DRUM_MAP, always, set_drum_map),
         edit("key.set", "Set the key", GLOBAL, KEY, always, set_key),
         edit("key.remove", "Remove key change", GLOBAL, KEY_AT, has_keys, |t, a| {
             let bar = crate::actions::bar_arg(t, a)?;
@@ -915,6 +916,9 @@ fn set_drum_map(t: &mut Txn, a: &Args) -> Result<(), Error> {
             None => return Err(Error::Refused(format!("there is no track \"{text}\""))),
         },
     };
+    if tracks.is_empty() {
+        return Err(Error::Refused("select a track to set its drum map".into()));
+    }
     for id in tracks {
         let Some(track) = t.project().track(id) else { continue };
         if track.is_click() {
