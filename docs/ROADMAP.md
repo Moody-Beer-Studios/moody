@@ -1656,6 +1656,28 @@ Not planned and not in the SPEC: worth a look once the rest is in, and only then
   `docs/design/pointer-gestures.html`). 218 of the 758 lines a handler answers are run by
   none and are held by the code alone. A rig test for each, zone by zone, and then a check
   that fails when a line is added without one.
+- LFOs on plug-in parameters (asked for 2026-11-26): "support for LFOs to modulate
+  parameters of plugins". Not for now, but on the list.
+- A sampler, slicer and drum machine (asked for 2026-11-26): a (simple) instrument of
+  Moody's own, with "a special editor for that just like Fruity Loops has for creating
+  beats", a step grid.
+- Tablature and drum notation (asked for 2026-11-26): "(guitar) tablature and drum
+  notation right inside Moody (plus printing that to PDF). Then it would be able to
+  completely replace our GP + Reaper setup."
+- Other DAWs' projects in, open formats out (asked for 2026-11-26): import Cubase and
+  Reaper projects, "and export to certain open formats".
+- A laptop's mic with its speakers on (asked for 2026-11-26): record with the laptop's mic
+  while listening through its speakers, and have the recording automatically filter out
+  what the laptop played back (echo cancellation).
+- A punch-in that finds its first note (asked for 2026-11-26): after a punch-in, Moody
+  finds the transient of the first note played near the punch-in point and moves the start
+  of the item to it, "so that I don't have to go in later and manually do that myself". An
+  option. The transient detector of D-9 is there to build on.
+- Tracks aligned to a reference track (asked for 2026-11-26): "align timing of different
+  tracks toward a reference track (such as the drums) and provide some settings for how
+  much to conform to the reference track". Much of it is in M5 (quantize transients toward
+  a reference track's hits with a strength and a maximum shift, D-9; align to track, O-7):
+  first try those on real takes and see what is missing.
 
 ---
 
