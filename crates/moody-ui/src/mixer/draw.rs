@@ -62,7 +62,7 @@ impl App {
                     // What scrolls ends at a line; the column and the master stand past it.
                     let edge = layout.area.right() + GAP * 1.5;
                     painter.line_segment(
-                        [pos2(edge, zone.top() + GRIP_H + 4.0), pos2(edge, zone.bottom() - 6.0)],
+                        [pos2(edge, crate::panel::bar_bottom(layout.line)), pos2(edge, zone.bottom() - 6.0)],
                         Stroke::new(1.0, t.line),
                     );
                     let accent = [t.text.r(), t.text.g(), t.text.b()];

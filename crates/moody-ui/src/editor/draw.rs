@@ -45,7 +45,7 @@ impl App {
         let zone = layout.zone;
         panel::draw_ground(painter, t, zone, self.zone.grip.held());
         let inner = panel::inner(zone);
-        let head = Rect::from_min_size(inner.min, vec2(inner.width(), super::HEAD_H));
+        let head = panel::line(zone);
         panel::draw_line_ground(painter, t, zone, head);
         let head_y = head.center().y;
         let body = FontId::proportional(11.0);

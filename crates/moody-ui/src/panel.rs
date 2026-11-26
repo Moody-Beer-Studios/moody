@@ -89,10 +89,19 @@ pub(crate) const BUTTON_H: f32 = 18.0;
 /// closes it.
 pub(crate) const LINE_H: f32 = 20.0;
 
-/// A panel's first line, at the top of its content.
+/// Above and below a panel's first line, inside its bar: the bar is 30 high, as the mock's.
+const BAR_PAD: f32 = 5.0;
+
+/// A panel's first line, in the middle of its bar at the top of the zone, as wide as its
+/// content. What is under it starts below `bar_bottom`, where it did when the line had no bar.
 pub(crate) fn line(zone: Rect) -> Rect {
     let inner = inner(zone);
-    Rect::from_min_size(inner.min, vec2(inner.width(), LINE_H))
+    Rect::from_min_size(pos2(inner.left(), zone.top() + 1.0 + BAR_PAD), vec2(inner.width(), LINE_H))
+}
+
+/// The foot of the bar a panel's first line `line` stands in: its rule.
+pub(crate) fn bar_bottom(line: Rect) -> f32 {
+    line.bottom() + BAR_PAD
 }
 
 /// The cross at the end of a panel's line.
@@ -373,9 +382,8 @@ pub(crate) fn draw_ground(painter: &Painter, t: &Theme, zone: Rect, lit: bool) {
 /// ruled off from what is under it (the mock's `.mxbar` and `.lhead`). Drawn after
 /// `draw_ground`, before the line's buttons.
 pub(crate) fn draw_line_ground(painter: &Painter, t: &Theme, zone: Rect, line: Rect) {
-    // Under the zone's top edge, which the grip lights; 2 points below the line's buttons,
-    // inside the gap before what the panel shows.
-    let bar = Rect::from_min_max(pos2(zone.left(), zone.top() + 1.0), pos2(zone.right(), line.bottom() + 2.0));
+    // Under the zone's top edge, which the grip lights.
+    let bar = Rect::from_min_max(pos2(zone.left(), zone.top() + 1.0), pos2(zone.right(), bar_bottom(line)));
     painter.rect_filled(bar, 0.0, t.panel);
     painter.line_segment([pos2(bar.left(), bar.bottom() - 0.5), pos2(bar.right(), bar.bottom() - 0.5)], Stroke::new(1.0, t.line));
 }
