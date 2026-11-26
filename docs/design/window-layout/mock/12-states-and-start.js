@@ -11,6 +11,7 @@ Object.assign(DEMOS, {
   editor: () => { calm(); S.ed.tid = 'bass'; S.ed.i = 0; byId('bass').drum = false; S.edWhy = null; S.panel = 'editor'; S.focus = 'editor'; S.sel = new Set(['bass']); },
   drums: () => { calm(); S.ed.tid = 'drums'; S.ed.i = 3; byId('drums').drum = true; S.edWhy = null; S.panel = 'editor'; S.focus = 'editor'; S.sel = new Set(['drums']); },
   comments: () => { calm(); S.lower = false; S.cshow = true; S.glanes.comments = true; S.task.comments = TASK0('comments'); S.loop = false; S.pos = 8; S.viewStart = 0; desel(); S.thread = { id: 'c1' }; S.msg = 'A click on a pin opens its conversation; ⌥C adds a comment on what is selected'; },
+  commentsread: () => { DEMOS.comments(); S.pos = 4; S.task.comments = { x: 880, y: 96 }; S.thread = { id: 'c8', win: true }; S.msg = 'A click on a row opens its conversation here, whole; ‹ or Esc goes back to the list'; },
   arrangement: () => { calm(); S.task.arrangement = TASK0('arrangement'); S.arr = 'live'; S.loop = false; S.playing = false; S.pos = 0; S.viewStart = 0; },
   render: () => { calm(); S.task.render = { x: 80, y: 150 }; },
   clickp: () => { calm(); S.panel = 'editor'; S.edClick = true; S.sel = new Set(['click']); },
