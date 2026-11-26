@@ -1,7 +1,8 @@
 //! The Editor on an audio item (16a): a double click opens it in the view last used on the
 //! item's track; in the Waveform view the gain line is dragged, drawn and erased, a stretch
 //! selected off it is raised, lowered and put back by the keys, the Mute tool mutes a
-//! stretch and the Split tool cuts the item. Each change is one undo step.
+//! stretch and the Split tool cuts the item; the item's fades and gain have handles there,
+//! and Stretch adds, moves and removes warp markers. Each change is one undo step.
 
 use crate::rig::*;
 use eframe::egui::{self, Key, Pos2, Rect, pos2, vec2};
@@ -200,6 +201,82 @@ fn command_wheel_zooms_in_to_the_samples_and_command_option_wheel_the_waveform_s
     let before = wave(&rig).zoom;
     wheel(&mut rig, at, vec2(0.0, -100.0), CMD | ALT);
     assert!(wave(&rig).zoom > before, "taller");
+}
+
+#[test]
+fn a_fade_s_corner_sets_and_bends_it_a_double_click_cycles_its_shape_and_the_gain_tab_sets_the_item_s_gain() {
+    let (mut rig, _) = opened("audio-editor-handles");
+    let pps = rig.editor().pps as f32;
+    // The fade in's corner, half a second in: not snapped, one undo step.
+    let corner = wave(&rig).handles.corners[0].expect("the fade in's corner").center();
+    rig.press(corner, NONE);
+    rig.move_to(corner + vec2(0.25 * pps, 0.0), NONE);
+    rig.move_to(corner + vec2(0.5 * pps, 0.0), NONE);
+    assert!(rig.texts_in(rig.editor().zone).iter().any(|t| t == "Fade in · 0.500 s"), "{:?}", rig.texts_in(rig.editor().zone));
+    rig.release(corner + vec2(0.5 * pps, 0.0), NONE);
+    let fade = rig.items(0)[0].fade_in;
+    assert!((fade.len - 0.5).abs() < 1e-3, "{}", fade.len);
+    assert_eq!(rig.undo_title().as_deref(), Some("Set fade in"));
+    // Its dot, pulled down: bent, the length kept.
+    let dot = wave(&rig).handles.dots[0].expect("the dot where the fade ends");
+    rig.drag(dot, dot + vec2(0.0, 30.0), NONE);
+    let bent = rig.items(0)[0].fade_in;
+    assert!(bent.bend != fade.bend && (bent.len - fade.len).abs() < 1e-9, "{bent:?}");
+    // Escape takes a drag back.
+    rig.press(dot, NONE);
+    rig.move_to(dot + vec2(0.3 * pps, 0.0), NONE);
+    rig.key(Key::Escape, NONE);
+    rig.release(dot + vec2(0.3 * pps, 0.0), NONE);
+    assert_eq!(rig.items(0)[0].fade_in, bent);
+    // A double click on it: the next shape.
+    rig.wait(1.0);
+    rig.double_click(wave(&rig).handles.dots[0].unwrap());
+    assert_eq!(rig.items(0)[0].fade_in.shape, bent.shape.next());
+    // The fade out's corner, from the other end.
+    let corner = wave(&rig).handles.corners[1].expect("the fade out's corner").center();
+    rig.drag(corner, corner - vec2(0.25 * pps, 0.0), NONE);
+    assert!((rig.items(0)[0].fade_out.len - 0.25).abs() < 1e-3, "{}", rig.items(0)[0].fade_out.len);
+
+    // The gain tab: 0.1 dB a point, up louder; a double click puts it back.
+    let tab = wave(&rig).handles.gain.expect("the gain tab");
+    assert!(rig.texts_in(tab).iter().any(|t| t == "0.0 dB"), "{:?}", rig.texts_in(tab));
+    rig.drag(tab.center(), tab.center() - vec2(0.0, 25.0), NONE);
+    assert!((rig.items(0)[0].gain_db - 2.5).abs() < 1e-9, "{}", rig.items(0)[0].gain_db);
+    assert!(rig.texts_in(tab).iter().any(|t| t == "+2.5 dB"), "{:?}", rig.texts_in(tab));
+    assert_eq!(line(&rig), GainLine::default(), "the item's gain, not the gain line");
+    rig.wait(1.0);
+    rig.double_click(tab.center());
+    assert_eq!(rig.items(0)[0].gain_db, 0.0);
+}
+
+fn markers(rig: &Rig) -> Vec<(f64, f64)> {
+    let round = |x: f64| (x * 1e3).round() / 1e3;
+    moody_core::warp::markers(&rig.items(0)[0]).into_iter().map(|(t, m)| (round(t), round(m.src))).collect()
+}
+
+#[test]
+fn with_stretch_a_click_adds_a_warp_marker_a_drag_moves_it_and_the_sound_and_option_click_removes_it() {
+    let (mut rig, _) = opened("audio-editor-warp");
+    rig.key(Key::Num8, NONE);
+    let pps = rig.editor().pps as f32;
+    // ⌘ keeps a transient from taking the click: exactly there.
+    rig.click(off_line(&rig, 1.0), CMD);
+    assert_eq!(markers(&rig).len(), 1, "{:?}", markers(&rig));
+    let (at, src) = markers(&rig)[0];
+    // Dragged half a second later, not snapped: the sound under it goes with it.
+    let x = rig.editor().x_of(at);
+    rig.drag(pos2(x, off_line(&rig, at).y), pos2(x + 0.5 * pps, off_line(&rig, at).y), CMD);
+    assert_eq!(markers(&rig), [(((at + 0.5) * 1e3).round() / 1e3, src)]);
+    assert_eq!(rig.undo_title().as_deref(), Some("Move warp marker"));
+    // A drag where there is none adds one there and drags it.
+    let under = rig.items(0)[0].source_at(3.0).unwrap();
+    rig.drag(off_line(&rig, 3.0), off_line(&rig, 3.0) + vec2(0.1 * pps, 0.0), CMD);
+    assert_eq!(markers(&rig).len(), 2, "{:?}", markers(&rig));
+    assert_eq!(markers(&rig)[1], (3.1, (under * 1e3).round() / 1e3), "the sound that was under the pointer");
+    // ⌥-click removes the first.
+    let x = rig.editor().x_of(markers(&rig)[0].0);
+    rig.click(pos2(x, off_line(&rig, 1.0).y), ALT);
+    assert_eq!(markers(&rig).len(), 1, "{:?}", markers(&rig));
 }
 
 fn wheel(rig: &mut Rig, at: Pos2, delta: egui::Vec2, modifiers: egui::Modifiers) {

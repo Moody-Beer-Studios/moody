@@ -19,12 +19,14 @@ mod pitch_ends;
 mod pitch_head;
 mod press;
 mod wave;
+mod wave_handles;
 
 pub use pitch::{Found, PitchLayout, note_label};
 pub use pitch_cuts::PitchCut;
 pub use pitch_ends::NoteEnd;
 pub use pitch_head::PitchButton;
 pub use wave::{AudioView, WaveLayout};
+pub use wave_handles::{Handles, WaveHandle};
 
 use crate::app::App;
 use crate::drummap::{DrumMap, DrumMaps, GENERAL_MIDI};
@@ -125,6 +127,8 @@ pub(crate) struct EditorPanel {
     cut_click: DoubleClick<pitch_cuts::CutClick>,
     /// The last press on an ends' handle, for a double click.
     end_click: DoubleClick<(ItemId, usize, NoteEnd)>,
+    /// The last press on a handle of the Waveform view, for a double click.
+    handle_click: DoubleClick<(ItemId, WaveHandle)>,
     /// The Pitch view draws the item's sound behind the notes (its Wave chip); kept with the view.
     pub(crate) wave: bool,
     /// The amounts the Pitch view's head acts at, percent: Correct's strength, Vibrato's
@@ -177,6 +181,7 @@ impl Default for EditorPanel {
             pitch_sel: None,
             pitch_fitted: None,
             end_click: DoubleClick::default(),
+            handle_click: DoubleClick::default(),
             cut_click: DoubleClick::default(),
             wave: true,
             correct_q: 100,

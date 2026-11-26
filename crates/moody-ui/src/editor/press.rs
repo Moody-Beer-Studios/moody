@@ -179,6 +179,24 @@ pub(super) enum EdPress {
         add: bool,
         moved: bool,
     },
+    /// A fade or the gain handle of the item dragged in the Waveform view: its fades and
+    /// gain as at the press; `bent` once pulled far enough up or down to bend the fade.
+    WaveHandle {
+        at: Pos2,
+        handle: super::WaveHandle,
+        orig: (moody_model::Fade, moody_model::Fade, f64),
+        bent: bool,
+        moved: bool,
+    },
+    /// A warp marker taken hold of with Stretch in the Waveform view, at `from` (seconds),
+    /// or one to be added there when `marker` is false.
+    Warp {
+        at: Pos2,
+        item: ItemId,
+        from: f64,
+        marker: bool,
+        moved: bool,
+    },
     /// A stretch of time dragged out over the waveform from `from` (seconds): selected, or
     /// with `mute` muted on release.
     Stretch {
@@ -255,7 +273,10 @@ impl App {
             END_REACH_RULER
         } else if layout.audio.is_some() {
             // The gain line wins over the end it reaches, and the other tools have their own.
-            if !layout.notes.contains(p) || matches!(self.tool, DRAW | ERASE | SPLIT | MUTE) || self.on_gain_line(layout, item, p)
+            if !layout.notes.contains(p)
+                || matches!(self.tool, DRAW | ERASE | SPLIT | MUTE)
+                || self.on_gain_line(layout, item, p)
+                || self.wave_handle_at(layout, p).is_some()
             {
                 return None;
             }
@@ -274,7 +295,7 @@ impl App {
 
     /// Where a dragged end of the item lands: on an edge of another item or the playhead
     /// when one is within reach, as in the timeline, else on the editor's grid; exactly with `⌘`.
-    fn editor_place_end(&self, layout: &EditorLayout, t: f64, snap: bool) -> f64 {
+    pub(super) fn editor_place_end(&self, layout: &EditorLayout, t: f64, snap: bool) -> f64 {
         let reach = self.settings.num("snap_distance");
         let points = self.snap_points(true, true);
         let near = points.into_iter().filter(|q| (q - t).abs() * layout.pps <= reach);
@@ -409,6 +430,9 @@ impl App {
                     Some(CursorIcon::ResizeHorizontal)
                 }
                 EdPress::Velocity { .. } | EdPress::GainMove { .. } => Some(CursorIcon::ResizeVertical),
+                EdPress::WaveHandle { handle: super::WaveHandle::Gain, .. } => Some(CursorIcon::ResizeVertical),
+                EdPress::WaveHandle { .. } => Some(CursorIcon::Crosshair),
+                EdPress::Warp { moved: true, .. } => Some(CursorIcon::ResizeHorizontal),
                 EdPress::PitchMove { moved: true, .. } => Some(CursorIcon::Grabbing),
                 EdPress::PitchCut { moved: true, .. } | EdPress::PitchStretch { moved: true, .. } => {
                     Some(CursorIcon::ResizeHorizontal)
@@ -874,6 +898,8 @@ impl App {
             EdPress::PitchBand { .. } => self.pitch_band(p, layout),
             EdPress::PitchEnd { .. } => self.pitch_end_drag(p, mods.shift),
             EdPress::PitchCut { .. } | EdPress::PitchStretch { .. } => self.pitch_cut_drag(p, layout, snap),
+            EdPress::WaveHandle { .. } => self.wave_handle_drag(p, layout),
+            EdPress::Warp { .. } => self.wave_warp_drag(p, layout, snap),
             EdPress::GainMove { .. } | EdPress::GainDraw { .. } | EdPress::GainErase { .. } | EdPress::Stretch { .. } => {
                 self.wave_drag(p, layout, moved)
             }

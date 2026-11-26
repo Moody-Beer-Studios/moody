@@ -1442,8 +1442,10 @@ mode built on arrangements, several projects open at once.
   statelessly, as the stretcher does: the length and the formants stay, what is unvoiced
   is played as it is, and unshifted the sound comes back to the bit (±12 semitones within
   2 cents, a vibrato pulled flat within 3). The listening pack has a sung phrase shifted
-  and pulled to its notes (`listen::a_sung_phrase_*`). Left: the editor (the audio
-  editor's pitch view, notes found from the track and moved), a formant shift of its own
+  and pulled to its notes (`listen::a_sung_phrase_*`). The editor is built too
+  (2026-11-25, DESIGN *Audio in the Editor*, design page section 16a): the Editor's Pitch
+  view, the notes found from the track, tuned, cut, joined, stretched and moved in pitch and
+  time. Left: a formant shift of its own
   (a second curve that stretches each grain as it is laid, so that the envelope moves
   apart from the pitch), and better large shifts (past an octave PSOLA thins; a phase
   vocoder with the envelope kept would be the next shifter behind `Shifter`).
