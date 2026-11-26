@@ -569,6 +569,14 @@ impl App {
                 tint([self.theme.armed.r(), self.theme.armed.g(), self.theme.armed.b()], 0.5, self.theme.lane),
             );
         }
+        // Its notes so far, from a MIDI keyboard, as the item they make will draw them.
+        if let (Some((from, until)), Some(take)) = (self.recording_span(id), self.live_midi.iter().find(|m| m.track == id)) {
+            let x0 = d.to_x(from);
+            let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(d.to_x(until).max(x0 + 1.0), y1 - 3.0));
+            let ink = self.theme.wave(tint(t.colour, 1.0, self.theme.lane));
+            let span = (x0.max(lanes.left()).floor(), r.right().min(lanes.right()));
+            self.draw_live_notes(mesh, t.track, r, from, span, ink, &take.notes);
+        }
         // Its waveform so far, in the style of an item's; kept over the new item's place
         // until the item has peaks of its own.
         for wave in self.live.iter().filter(|w| w.track == id) {
