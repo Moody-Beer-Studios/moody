@@ -200,6 +200,28 @@ fn the_select_tool_moves_points_with_their_value_as_text_and_delete_removes_them
 }
 
 #[test]
+fn shift_pressed_while_dragging_a_point_makes_the_rest_finer_and_keeps_what_was_dragged() {
+    let mut rig = Rig::new("auto-shift-mid-drag");
+    let gain = rig.automate(0, "gain");
+    add_point(&mut rig, gain, 2.0, -6.0);
+    let from = rig.on_auto(gain, 2.0, moody_ui::fader_pos(-6.0));
+    let height = rig.on_auto(gain, 2.0, 0.0).y - rig.on_auto(gain, 2.0, 1.0).y;
+    // Up 4 plain, 10 with ⇧ (as 1), 4 plain: as 9 plain all the way.
+    rig.press(from, NONE);
+    rig.move_to(from - vec2(0.0, 4.0), NONE);
+    rig.move_to(from - vec2(0.0, 4.0), SHIFT);
+    rig.move_to(from - vec2(0.0, 14.0), SHIFT);
+    rig.move_to(from - vec2(0.0, 14.0), NONE);
+    rig.move_to(from - vec2(0.0, 18.0), NONE);
+    rig.release(from - vec2(0.0, 18.0), NONE);
+    let points = points_of(&rig, gain);
+    let want = moody_ui::fader_pos(-6.0) + 9.0 / height as f64;
+    assert!(want < 1.0, "{want}: the row has room for it");
+    assert!((moody_ui::fader_pos(points[0].1) - want).abs() < 1e-3, "{points:?} for {want}");
+    assert_eq!(points[0].0, 2.0);
+}
+
+#[test]
 fn option_dragging_a_segment_bends_it_the_way_the_hand_goes_and_a_double_click_straightens_it() {
     let mut rig = Rig::new("auto-bend");
     let pan = rig.automate(0, "pan");

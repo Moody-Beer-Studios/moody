@@ -82,7 +82,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[PAN], Drag, ANY, Keys::PLAIN.free(CMD | ALT | CTRL), "Turns the pan knob of that track alone, which becomes the selection, as one undo step: up or right turns it right, 52 points from hard left to hard right, measured from the press; written to its automation lane when that is being written.")
         .when("Line 2. ⌘ and ⇧ do not select here")
         .cursor("ResizeVertical"),
-    on(&[PAN], Drag, ANY, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Pans ten times finer. ⇧ is read every frame and scales the whole distance from the press, so pressing it on the way makes the value jump."),
+    on(&[PAN], Drag, ANY, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Pans ten times finer. ⇧ is read every frame: what was dragged before it went down or up stays, and only what follows goes at the new rate, so the value never jumps."),
     on(&[PAN], Double, ANY, Keys::ANY, "Centres the pan of that track, which becomes the selection, at the second press.")
         .when("Two presses within 0.5 s; one that moved more than 2 points is not the first of two"),
     nothing(&[PAN], Click, ANY, Keys::ANY, "a single click changes nothing, not even the selection"),

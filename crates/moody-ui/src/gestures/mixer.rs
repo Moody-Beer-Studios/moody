@@ -214,7 +214,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[FADER], Drag, T, COARSE, "Sets the gain of the track, or of the master, along the fader's law, and selects a track alone: a preview, one undo step when let go. Written as automation where the gain has a lane that plays.")
         .when("The fader's scale and its column, whose travel the meter fills: a press anywhere there takes the handle")
         .cursor("ResizeVertical"),
-    on(DRAGGED, Drag, T, FINE, "As the drag without ⇧, ten times finer. ⇧ is read every frame."),
+    on(DRAGGED, Drag, T, FINE, "As the drag without ⇧, ten times finer. ⇧ is read every frame: what was dragged before it went down or up stays, so the value never jumps."),
     on(&[LEVEL], Click, T, ANY, "On the press: the level is typed in place, its text selected. Enter sets it, Escape leaves it, a press anywhere else sets it.")
         .when("A track's or the master's"),
     on(&[NAME], Click, T, Keys::PLAIN.free(SHIFT | ALT | CTRL), "Selects its track alone, on the press, as its header does.")

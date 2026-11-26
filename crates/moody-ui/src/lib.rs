@@ -16,6 +16,7 @@ mod devicemaps;
 mod drummap;
 mod editor;
 mod field;
+mod finer;
 mod flatten;
 mod freeze;
 mod fxlist;

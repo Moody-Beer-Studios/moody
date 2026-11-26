@@ -40,36 +40,6 @@ pub(super) enum Release {
     Remove,
 }
 
-/// An up-and-down drag of a value that `⇧`, read every frame, makes finer. When `⇧` is
-/// pressed or let go mid-drag, what was dragged so far is kept and only what follows counts
-/// at the new rate, so the value goes on from where it is instead of jumping.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Finer {
-    /// Where the pointer was, up and down, when the rate last changed.
-    from: f32,
-    /// What was dragged before then, in the value.
-    kept: f64,
-    fine: bool,
-}
-
-impl Finer {
-    pub(super) fn new(y: f32, fine: bool) -> Self {
-        Finer { from: y, kept: 0.0, fine }
-    }
-
-    /// How far the value is dragged up with the pointer at `y`, in whole points: `per` a
-    /// point, `fine_per` while `fine` (`⇧` now).
-    pub(super) fn by(&mut self, y: f32, fine: bool, per: f64, fine_per: f64) -> f64 {
-        let rate = |fine: bool| if fine { fine_per } else { per };
-        let up = |from: f32| (from - y).round() as f64;
-        if fine != self.fine {
-            self.kept += up(self.from) * rate(self.fine);
-            (self.from, self.fine) = (y, fine);
-        }
-        self.kept + up(self.from) * rate(fine)
-    }
-}
-
 pub(super) enum EdPress {
     None,
     /// Notes moved, copied, resized or stretched: `which` are their places as at the press,
@@ -136,7 +106,7 @@ pub(super) enum EdPress {
         line: GainLine,
         which: Vec<(usize, f64)>,
         new: Option<f64>,
-        finer: Finer,
+        finer: crate::finer::Finer,
         moved: bool,
     },
     /// The gain line drawn by the Draw tool: the line as at the press, and the points drawn
@@ -207,7 +177,7 @@ pub(super) enum EdPress {
         item: ItemId,
         times: String,
         base: f64,
-        finer: Finer,
+        finer: crate::finer::Finer,
         moved: bool,
     },
     /// A band dragged out from `at` in the Pitch view, over empty space: the notes it touches

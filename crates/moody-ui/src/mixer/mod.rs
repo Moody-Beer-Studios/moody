@@ -481,6 +481,8 @@ pub(crate) struct Mixer {
     /// A Q being set by the wheel over an EQ's handle: the band, its Q before, and when
     /// the wheel last moved; it is one step once the wheel rests.
     wheel_q: Option<(FxId, usize, f64, f64)>,
+    /// What `⇧` has made of the drag of a value since its press.
+    pub(super) finer: crate::finer::Finer,
     /// An fx just opened in the detail column: its strip is scrolled into sight, as the
     /// column takes width from the strips.
     reveal: bool,
@@ -509,6 +511,7 @@ impl Default for Mixer {
             filtering: false,
             spectra: HashMap::new(),
             wheel_q: None,
+            finer: Default::default(),
             reveal: false,
             monitor_scroll: 0.0,
         }

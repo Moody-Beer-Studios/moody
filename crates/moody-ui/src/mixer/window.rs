@@ -198,6 +198,7 @@ impl App {
         }
         if let Some((n, p, layout)) = press {
             self.fx_window_press(n, p, &layout, pointer.now);
+            self.mixer.finer = crate::finer::Finer::new(p, pointer.mods.shift);
         }
         if let (true, Some(p)) = (pointer.down, pointer.hover) {
             match self.mixer.windows.held {
