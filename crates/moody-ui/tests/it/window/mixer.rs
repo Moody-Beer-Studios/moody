@@ -248,7 +248,10 @@ fn the_plus_row_adds_utility_through_the_palette() {
     let mut rig = Rig::new("mixer-add-fx");
     rig.open_mixer();
     rig.click(rig.strip(1).fx_add.center(), NONE);
-    let built_ins = ["EQ", "Compressor", "Limiter", "Reverb", "Utility", "Analyser", "Loudness"].map(String::from).to_vec();
+    let built_ins =
+        ["EQ", "Compressor", "Limiter", "Gate", "Saturator", "Reverb", "Delay", "Utility", "Tuner", "Analyser", "Loudness"]
+            .map(String::from)
+            .to_vec();
     assert_eq!(rig.app.palette_choices(), Some(built_ins.clone()), "Moody's own, what a strip needs most first");
     rig.text("util");
     rig.key(Key::Enter, NONE);

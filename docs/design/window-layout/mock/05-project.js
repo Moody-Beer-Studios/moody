@@ -15,7 +15,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function setMsg(m) { S.msg = m; const el = win.querySelector('#msg'); if (el) el.textContent = m; }
 
 // ---------- more of the project ----------
-T.splice(T.findIndex(t => t.id === 'vox'), 0, { id: 'bass', name: 'Bass', c: 1, kind: 'midi', parent: null, input: 'MIDI', inst: 'Surge XT', vol: -3, pan: 0, fmt: 'stereo', fx: [], sends: [], out: 'master' });
+T.splice(T.findIndex(t => t.id === 'vox'), 0, { id: 'bass', name: 'Bass', c: 1, kind: 'midi', parent: null, input: 'MIDI', inst: 'Surge XT', vol: -3, pan: 0, fmt: 'stereo', fx: [{ n: 'Saturator', on: true }], sends: [], out: 'master' });
 levels.bass = { l: 0, r: 0, tl: 0 };
 byId('gl').auto = 'read'; byId('drums').drum = true;
 // a track with more than one lane: its lanes, and what plays (start, end, lane, crossfade at its start)

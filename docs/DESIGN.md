@@ -1941,8 +1941,8 @@ Built in, drawn in Moody's own UI and usable inline on the strip:
 **EQ, compressor, gate, limiter, saturator, reverb, delay, utility (gain / phase / width /
 mono), tuner, spectrum analyser, loudness meter.**
 
-**As built (X-6, first set).** The chooser offers EQ, Compressor, Limiter, Reverb, Utility,
-Analyser and Loudness, in that order, before the plug-ins. A built-in's panel has its own
+**As built (X-6).** The chooser offers EQ, Compressor, Limiter, Gate, Saturator, Reverb,
+Delay, Utility, Tuner, Analyser and Loudness, in that order, before the plug-ins. A built-in's panel has its own
 picture under its title and its rows below it, the rows being the whole truth: every value
 is there, grouped under headings where it has groups ("Band 2"), scrolled by the wheel when
 they do not all fit. A number is dragged on its unit's law (a frequency by octaves, a time
@@ -1975,6 +1975,26 @@ click. A panel with a picture of frequencies is wider (360 points).
 - **Loudness** (EBU R 128): integrated loudness large, momentary and short-term as bars
   with −23 LUFS marked, loudness range and true peak; Reset starts it again, and so does
   every start of the transport and every seek, so it measures what was played since.
+- **Gate**: threshold, hysteresis (it closes that far under the threshold), range (how far
+  it closes; at its least it is silence), attack, hold, release, and a high-pass and a
+  low-pass on its key (what it listens to), off at their ends. The picture is the last 3 s:
+  the key's level, the threshold and where it closes, its gain over them, and a green band
+  along the foot while it was open; *Open* or *Closed*.
+- **Delay**: a note value at the tempo where it plays (1/32 to 1/1, dotted and triplet) or
+  *Off* for its time in milliseconds, feedback (to 95 %), mix (the dry whole up to 50 %,
+  repeats only at 100 %), stereo, ping-pong or mono, and a low cut and a high cut inside the
+  repeats. A change of time glides as tape would, never faster than half again. The picture
+  is each repeat where it falls, as loud as it is, ping-pong's up for left and down for right,
+  with the time it plays named.
+- **Saturator**: drive, shape (Tape: tanh; Tube: tanh leaning to one side, for even
+  harmonics; Hard: a clip), tone (a tilt around 1 kHz), auto gain, output, mix. Each curve
+  is applied by its antiderivative, which keeps most of what folds back away without
+  oversampling or latency. The picture is the curve, the part the sound uses brighter,
+  with its peak as a dot.
+- **Tuner**: reference (A = 415 to 466 Hz) and mute. YIN on the audio thread every 30 ms at
+  about 12 kHz finds 30 Hz to 1.5 kHz; the picture is the note with its octave, a needle on
+  ±50 cents (green within ±3), the cents and the frequency, and what the note should be. A
+  note is held dimmed for a second after the sound goes.
 
 What a built-in measures moves while the sound runs and stands still when it stops: a gain
 reduction goes to 0, a spectrum holds, the loudness keeps its readings.

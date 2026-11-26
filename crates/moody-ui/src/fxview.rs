@@ -9,7 +9,9 @@
 use crate::mixer::db_text;
 use crate::theme::Theme;
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
-use moody_dsp::fx::{ParamDesc, Readout, Unit, analyser, compressor, eq, limiter, loudness, reverb};
+use moody_dsp::fx::{
+    ParamDesc, Readout, Unit, analyser, compressor, delay, eq, gate, limiter, loudness, reverb, saturator, tuner,
+};
 use moody_dsp::spectrum::Spectrum;
 
 /// How tall an EQ's thumbnail is on a strip.
@@ -18,8 +20,8 @@ pub(crate) const THUMB_H: f32 = 24.0;
 pub(crate) fn panel_width(name: &str) -> f32 {
     match name {
         "eq" | "analyser" => 360.0,
-        "compressor" | "loudness" => 236.0,
-        "limiter" | "reverb" => 220.0,
+        "compressor" | "loudness" | "gate" | "tuner" => 236.0,
+        "limiter" | "reverb" | "delay" | "saturator" => 220.0,
         _ => 196.0,
     }
 }
@@ -32,6 +34,10 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "compressor" => (height - 100.0).clamp(80.0, 128.0),
         "limiter" => 64.0,
         "reverb" => 72.0,
+        "gate" => (height - 100.0).clamp(80.0, 110.0),
+        "delay" => 80.0,
+        "saturator" => (height - 100.0).clamp(80.0, 120.0),
+        "tuner" => 112.0,
         // The analyser's spectrum takes what its three rows leave; the loudness meter has
         // no rows.
         "analyser" => (height - 3.0 * 34.0 - 16.0).max(120.0),
@@ -44,8 +50,8 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
 pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String {
     // Filters that are out of the way at the end of their range say so.
     let off = match (builtin, desc.name) {
-        ("compressor", "sidechain_hp") | ("reverb", "low_cut") => value <= desc.min + 0.5,
-        ("reverb", "high_cut") => value >= desc.max - 0.5,
+        ("compressor", "sidechain_hp") | ("reverb" | "delay", "low_cut") | ("gate", "key_hp") => value <= desc.min + 0.5,
+        ("reverb" | "delay", "high_cut") | ("gate", "key_lp") => value >= desc.max - 0.5,
         _ => false,
     };
     if off {
@@ -53,7 +59,9 @@ pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String 
     }
     match desc.unit {
         // A knee is a width, not a gain: it has no sign.
-        Unit::Db if desc.name == "knee" => format!("{value:.1} dB"),
+        Unit::Db if desc.name == "knee" || desc.name == "hysteresis" => format!("{value:.1} dB"),
+        // A gate closed all the way is silent.
+        Unit::Db if builtin == "gate" && desc.name == "range" && value <= desc.min + 0.05 => "−∞ dB".into(),
         Unit::Db => format!("{} dB", db_text(value)),
         Unit::Percent => format!("{value:.0} %"),
         Unit::Toggle => if value >= 0.5 { "On" } else { "Off" }.into(),
@@ -95,7 +103,14 @@ pub(crate) fn parse_value(desc: &ParamDesc, text: &str) -> Option<f64> {
             };
         }
         Unit::Choice(names) => {
-            if let Some(n) = names.iter().position(|name| name.to_lowercase().starts_with(&text) && !text.is_empty()) {
+            // A note value may be said in words ("1/8 dotted", "1/16 triplet") and without
+            // its space; one said whole is taken before one it starts ("1/8" is not "1/8 T").
+            let plain = |name: &str| name.to_lowercase().replace("dotted", "d").replace("triplet", "t").replace(' ', "");
+            let typed = plain(&text);
+            if let Some(n) = names.iter().position(|name| plain(name) == typed) {
+                return Some(n as f64);
+            }
+            if let Some(n) = names.iter().position(|name| plain(name).starts_with(&typed) && !typed.is_empty()) {
                 return Some(n as f64);
             }
             let n: f64 = text.parse().ok()?;
@@ -499,6 +514,254 @@ pub(crate) fn draw_analyser(
     painter.rect_stroke(plot.rect, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
 }
 
+/// A small label in the faint ink.
+fn small(painter: &Painter, t: &Theme, at: Pos2, align: Align2, text: impl ToString) {
+    painter.text(at, align, text.to_string(), FontId::proportional(8.0), t.faint);
+}
+
+/// The gate: the last 3 s of what its key heard, its threshold and where it closes, and its
+/// gain over them, with a band along the foot while it was open.
+pub(crate) fn draw_gate(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64, readout: Option<&Readout>) {
+    let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 13.0));
+    painter.rect_filled(area, 3.0, t.bg);
+    let plot = Rect::from_min_max(area.min + vec2(0.0, 4.0), area.max - vec2(0.0, 9.0));
+    let y = |db: f32| plot.bottom() - plot.height() * ((db + 80.0) / 80.0).clamp(0.0, 1.0);
+    let (threshold, hysteresis, range) =
+        (value(gate::THRESHOLD) as f32, value(gate::HYSTERESIS) as f32, value(gate::RANGE) as f32);
+    // The pairs of the last 3 s that have been measured, oldest first.
+    let shown = (3.0 / gate::HISTORY_SECS) as usize;
+    let mut pairs = vec![0.0f32; 2 * gate::HISTORY];
+    let measured = readout.map_or(0, |r| {
+        r.latest(&mut pairs);
+        (r.written() / 2) as usize
+    });
+    let pairs: Vec<(f32, f32)> = pairs.chunks(2).map(|p| (p[0], p[1])).collect();
+    let pairs = &pairs[pairs.len() - shown.min(measured)..];
+    let step = plot.width() / (shown - 1) as f32;
+    let x = |k: usize| plot.right() - (pairs.len() - 1 - k) as f32 * step;
+    let clip = painter.with_clip_rect(area.intersect(painter.clip_rect()));
+    let fill = t.faint.gamma_multiply(0.45);
+    for k in 1..pairs.len() {
+        let (a, b) = (pos2(x(k - 1), y(pairs[k - 1].0)), pos2(x(k), y(pairs[k].0)));
+        let quad = vec![a, b, pos2(b.x, plot.bottom()), pos2(a.x, plot.bottom())];
+        clip.add(Shape::convex_polygon(quad, fill, Stroke::NONE));
+    }
+    let levels: Vec<Pos2> = (0..pairs.len()).map(|k| pos2(x(k), y(pairs[k].0))).collect();
+    clip.add(Shape::line(levels, Stroke::new(1.0, t.faint)));
+    let ty = y(threshold);
+    clip.line_segment([pos2(plot.left(), ty), pos2(plot.right(), ty)], Stroke::new(1.0, t.accent));
+    if hysteresis > 0.05 {
+        let cy = y(threshold - hysteresis);
+        let dashes = Shape::dashed_line(
+            &[pos2(plot.left(), cy), pos2(plot.right(), cy)],
+            Stroke::new(1.0, t.accent.gamma_multiply(0.7)),
+            2.0,
+            3.0,
+        );
+        clip.extend(dashes);
+    }
+    let gains: Vec<Pos2> = (0..pairs.len()).map(|k| pos2(x(k), y(pairs[k].1))).collect();
+    clip.add(Shape::line(gains, Stroke::new(1.4, t.text)));
+    // Along the foot, green where it was open, the fuller the more.
+    let foot = Rect::from_min_max(pos2(plot.left(), plot.bottom() + 3.0), pos2(plot.right(), area.bottom() - 1.0));
+    for (k, (_, gain)) in pairs.iter().enumerate() {
+        if *gain > range + 0.5 {
+            let open = if range < -0.5 { (1.0 - gain / range).clamp(0.0, 1.0) } else { 1.0 };
+            let cell = Rect::from_min_max(pos2(x(k) - step, foot.top()), pos2(x(k), foot.bottom()));
+            clip.rect_filled(cell, 0.0, t.meter.gamma_multiply(0.3 + 0.7 * open));
+        }
+    }
+    painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    let open = readout.is_some_and(|r| r.get(gate::OPEN) >= 0.5);
+    let (word, ink) = if open { ("Open", t.meter) } else { ("Closed", t.faint) };
+    painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, word, FontId::proportional(9.0), ink);
+    small(painter, t, pos2(area.left() + 3.0, ty - 1.0), Align2::LEFT_BOTTOM, db_text(threshold as f64).replace(".0", ""));
+    small(painter, t, pos2(area.left(), area.bottom() + 2.0), Align2::LEFT_TOP, "−3 s");
+    small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, "now");
+}
+
+/// The delay: each repeat as a bar where it falls in time, as loud as it is on a scale of
+/// 48 dB, the dry sound faint at 0; ping-pong's go up for left and down for right.
+pub(crate) fn draw_delay(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64, readout: Option<&Readout>) {
+    let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 13.0));
+    painter.rect_filled(area, 3.0, t.bg);
+    let ms =
+        readout.map_or_else(|| delay::time_ms(value(delay::NOTE), value(delay::TIME), 120.0), |r| r.get(delay::TIME_MS) as f64);
+    let (feedback, mix, mode) = (value(delay::FEEDBACK) / 100.0, value(delay::MIX) / 100.0, value(delay::MODE).round() as usize);
+    let span = if ms * 3.0 <= 2000.0 { 2000.0 } else { 4000.0f64.max(ms * 1.2) };
+    let plot = area.shrink2(vec2(8.0, 6.0));
+    let x = |ms: f64| plot.left() + plot.width() * (ms / span) as f32;
+    let mid = plot.center().y;
+    let reach = plot.height() * 0.5;
+    let height = |gain: f64| reach * ((1.0 + 20.0 * gain.max(1e-6).log10() / 48.0) as f32).clamp(0.0, 1.0);
+    let mut secs = 0.0;
+    while secs * 1000.0 <= span + 1.0 {
+        let gx = x(secs * 1000.0);
+        let ink = if secs == 0.0 { t.line } else { t.line.gamma_multiply(0.5) };
+        painter.line_segment([pos2(gx, area.top()), pos2(gx, area.bottom())], Stroke::new(1.0, ink));
+        let label = if secs == 0.0 { "0".to_string() } else { format!("{secs} s") };
+        small(painter, t, pos2(gx, area.bottom() + 2.0), Align2::CENTER_TOP, label);
+        secs += if span > 2000.0 { 1.0 } else { 0.5 };
+    }
+    painter.line_segment([pos2(area.left(), mid), pos2(area.right(), mid)], Stroke::new(1.0, t.line));
+    let (dry, wet) = delay::mix_gains(mix);
+    let bar = |top: f32, bottom: f32, at: f32, ink: Color32| {
+        painter.rect_filled(Rect::from_min_max(pos2(at - 2.0, top), pos2(at + 2.0, bottom)), 1.0, ink);
+    };
+    if dry > 0.0 {
+        let h = height(dry as f64);
+        bar(mid - h, mid + h, x(0.0), t.text.gamma_multiply(0.4));
+    }
+    for k in 0..64 {
+        let at = ms * (k + 1) as f64;
+        let gain = wet as f64 * feedback.powi(k);
+        if at > span || height(gain) < 0.5 {
+            break;
+        }
+        let h = height(gain);
+        let ink = t.accent.gamma_multiply(1.0 - 0.08 * k.min(8) as f32);
+        let (top, bottom) = match mode {
+            1 if k % 2 == 0 => (mid - h, mid),
+            1 => (mid, mid + h),
+            _ => (mid - h, mid + h),
+        };
+        bar(top, bottom, x(at), ink);
+    }
+    painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    let note = value(delay::NOTE).round() as usize;
+    let time = if ms >= 1000.0 { format!("{:.2} s", ms / 1000.0) } else { format!("{ms:.0} ms") };
+    let said = match delay::NOTES.get(note).filter(|_| note > 0) {
+        Some(name) => format!("{name} · {time}"),
+        None => time,
+    };
+    painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, said, FontId::monospace(9.0), t.dim);
+    if mode == 1 {
+        small(painter, t, pos2(area.left() + 12.0, area.top() + 3.0), Align2::LEFT_TOP, "L ↑ R ↓");
+    }
+}
+
+/// The saturator: its curve, input against output over full scale, with the stretch the
+/// sound uses drawn brighter and the peak it hears as a dot at its end.
+pub(crate) fn draw_saturator(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64, readout: Option<&Readout>) {
+    let side = (view.height() - 6.0).min(view.width() - 80.0);
+    let square = Rect::from_center_size(pos2(view.center().x, view.top() + 3.0 + side * 0.5), vec2(side, side));
+    painter.rect_filled(square, 3.0, t.bg);
+    let at = |x: f64, y: f64| pos2(square.center().x + 0.5 * side * x as f32, square.center().y - 0.5 * side * y as f32);
+    let faint = Stroke::new(1.0, t.line.gamma_multiply(0.5));
+    painter.line_segment([at(0.0, -1.0), at(0.0, 1.0)], faint);
+    painter.line_segment([at(-1.0, 0.0), at(1.0, 0.0)], faint);
+    painter.extend(Shape::dashed_line(&[at(-1.0, -1.0), at(1.0, 1.0)], Stroke::new(1.0, t.line), 2.0, 3.0));
+    let (kind, drive, auto) =
+        (value(saturator::SHAPE).round() as usize, value(saturator::DRIVE), value(saturator::AUTO_GAIN) >= 0.5);
+    let f = |x: f64| saturator::curve(kind, drive, auto, x);
+    let line = |from: f64, to: f64| -> Vec<Pos2> {
+        (0..=80).map(|i| from + (to - from) * i as f64 / 80.0).map(|x| at(x, f(x))).collect()
+    };
+    let clip = painter.with_clip_rect(square.intersect(painter.clip_rect()));
+    clip.add(Shape::line(line(-1.0, 1.0), Stroke::new(1.4, t.dim)));
+    let peak = readout.map_or(0.0, |r| r.get(saturator::PEAK) as f64).min(1.0);
+    if peak > 0.001 {
+        clip.add(Shape::line(line(-peak, peak), Stroke::new(2.0, t.text)));
+        clip.circle_filled(at(peak, f(peak)), 3.5, t.accent);
+    }
+    painter.rect_stroke(square, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    let left = view.left() + 4.0;
+    painter.text(
+        pos2(left, square.top() + 2.0),
+        Align2::LEFT_TOP,
+        saturator::SHAPES[kind.min(2)],
+        FontId::proportional(10.0),
+        t.dim,
+    );
+    painter.text(
+        pos2(left, square.top() + 16.0),
+        Align2::LEFT_TOP,
+        format!("{} dB", db_text(drive)),
+        FontId::monospace(9.0),
+        t.faint,
+    );
+    small(painter, t, pos2(square.right() + 3.0, square.bottom()), Align2::LEFT_BOTTOM, "in");
+    small(painter, t, pos2(square.left() - 3.0, square.top()), Align2::RIGHT_TOP, "out");
+}
+
+/// What a tuner shows: the pitch it heard last, and whether that is fresh or held.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Heard {
+    pub hz: f64,
+    pub fresh: bool,
+}
+
+/// How far off within which a note is in tune, cents.
+const IN_TUNE: f64 = 3.0;
+
+/// The tuner: the note large with its octave, a scale of ±50 cents with a needle, the cents
+/// and the frequency heard, and what the note should be at the reference.
+pub(crate) fn draw_tuner(painter: &Painter, t: &Theme, view: Rect, reference: f64, heard: Option<Heard>) {
+    let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 2.0));
+    painter.rect_filled(area, 3.0, t.bg);
+    let scale = Rect::from_min_max(pos2(area.left() + 12.0, area.top() + 52.0), pos2(area.right() - 12.0, area.top() + 70.0));
+    let x = |cents: f64| scale.left() + scale.width() * ((cents + 50.0) / 100.0).clamp(0.0, 1.0) as f32;
+    let foot = scale.bottom();
+    let band = Rect::from_min_max(pos2(x(-IN_TUNE), foot - 10.0), pos2(x(IN_TUNE), foot));
+    painter.rect_filled(band, 1.0, t.meter.gamma_multiply(0.25));
+    for cents in (-50..=50).step_by(10) {
+        let tall = if cents % 50 == 0 { 8.0 } else { 4.0 };
+        painter.line_segment([pos2(x(cents as f64), foot - tall), pos2(x(cents as f64), foot)], Stroke::new(1.0, t.faint));
+    }
+    painter.line_segment([pos2(scale.left(), foot), pos2(scale.right(), foot)], Stroke::new(1.0, t.line));
+    for cents in [-50, -25, 0, 25, 50] {
+        let label = match cents {
+            0 => "0".to_string(),
+            c if c > 0 => format!("+{c}"),
+            c => format!("−{}", -c),
+        };
+        small(painter, t, pos2(x(cents as f64), foot + 2.0), Align2::CENTER_TOP, label);
+    }
+    let centre = area.center().x;
+    match heard {
+        Some(Heard { hz, fresh }) => {
+            let (note, cents) = tuner::note_of(hz, reference);
+            let (name, octave) = tuner::name_of(note);
+            let ink = |c: Color32| if fresh { c } else { c.gamma_multiply(0.45) };
+            let needle = ink(if cents.abs() <= IN_TUNE { t.meter } else { t.accent });
+            let big = painter.text(
+                pos2(centre - 4.0, area.top() + 24.0),
+                Align2::CENTER_CENTER,
+                name,
+                FontId::proportional(28.0),
+                ink(t.text),
+            );
+            painter.text(
+                pos2(big.right() + 1.0, big.bottom() - 6.0),
+                Align2::LEFT_BOTTOM,
+                octave.to_string(),
+                FontId::proportional(13.0),
+                ink(t.text),
+            );
+            let nx = x(cents);
+            painter.line_segment([pos2(nx, foot - 14.0), pos2(nx, foot)], Stroke::new(2.0, needle));
+            let tip = vec![pos2(nx, foot - 13.0), pos2(nx - 4.0, foot - 21.0), pos2(nx + 4.0, foot - 21.0)];
+            painter.add(Shape::convex_polygon(tip, needle, Stroke::NONE));
+            let off = format!("{:+.0} ct", cents).replace('-', "−").replace("+0 ct", "0 ct").replace("−0 ct", "0 ct");
+            painter.text(pos2(area.left() + 6.0, area.top() + 6.0), Align2::LEFT_TOP, off, FontId::monospace(9.0), ink(t.dim));
+            painter.text(
+                pos2(area.right() - 6.0, area.top() + 6.0),
+                Align2::RIGHT_TOP,
+                format!("{hz:.1} Hz"),
+                FontId::monospace(9.0),
+                ink(t.dim),
+            );
+            let should = format!("{name}{octave} is {:.2} Hz at A = {reference:.0}", tuner::hz_of(note, reference));
+            small(painter, t, pos2(centre, area.bottom() - 4.0), Align2::CENTER_BOTTOM, should);
+        }
+        None => {
+            painter.text(pos2(centre, area.top() + 24.0), Align2::CENTER_CENTER, "—", FontId::proportional(28.0), t.faint);
+            small(painter, t, pos2(centre, area.bottom() - 4.0), Align2::CENTER_BOTTOM, format!("A = {reference:.0} Hz"));
+        }
+    }
+    painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+}
+
 /// Where a loudness meter's Reset is.
 pub fn loudness_reset(view: Rect) -> Rect {
     Rect::from_min_size(pos2(view.right() - 58.0, view.top() + 4.0), vec2(54.0, 18.0))
@@ -601,6 +864,16 @@ mod tests {
         assert_eq!(param_text("compressor", comp.param("sidechain_hp").unwrap(), 20.0), "Off");
         assert_eq!(parse_value(comp.param("threshold").unwrap(), "−12 dB"), Some(-12.0));
         assert_eq!(parse_value(comp.param("auto_makeup").unwrap(), "on"), Some(1.0));
+        let delay = moody_dsp::fx::builtin("delay").unwrap();
+        let note = delay.param("note").unwrap();
+        assert_eq!(parse_value(note, "1/8"), Some(6.0), "whole before a start");
+        assert_eq!(parse_value(note, "1/8 dotted"), Some(7.0));
+        assert_eq!(parse_value(note, "1/16t"), Some(2.0));
+        assert_eq!(param_text("delay", delay.param("low_cut").unwrap(), 20.0), "Off");
+        let gate = moody_dsp::fx::builtin("gate").unwrap();
+        assert_eq!(param_text("gate", gate.param("range").unwrap(), -80.0), "−∞ dB");
+        assert_eq!(param_text("gate", gate.param("hysteresis").unwrap(), 4.0), "4.0 dB");
+        assert_eq!(param_text("gate", gate.param("key_lp").unwrap(), 20_000.0), "Off");
     }
 
     #[test]

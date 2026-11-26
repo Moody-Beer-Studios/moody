@@ -408,8 +408,8 @@ Requirements: E-5, E-6, E-8, T-3…T-5, T-7, X-1…X-3, X-5, X-6 (first set), X-
   factories without making instances; a plug-in installed in both formats is offered twice,
   with its format beside its vendor. The scan of this machine's VST3 folder lists Element
   FX, Helix Native, Surge XT Effects and the rest; no real VST3 plug-in has been loaded yet.
-- The first built-ins (X-6): utility, EQ, compressor, limiter, reverb, analyser and
-  loudness meter, each drawn in the mixer's panel with a live readout; an EQ thumbnail on
+- The built-ins (X-6): utility, EQ, compressor, gate, limiter, saturator, reverb, delay,
+  tuner, analyser and loudness meter, each drawn in the mixer's panel with a live readout; an EQ thumbnail on
   every strip; values typed in rows; several parameters set as one step (`fx.set_params`).
 - Render of the master and stems to files (N-1, N-2, E-5), from the Render panel in the
   lower zone (`⌘3`) and headless (`moody render`): a matrix of sources over the song, the
@@ -467,8 +467,7 @@ by ear on headphones.
 
 **Next**: tracks wider than stereo (the rest of E-8: buses of any width, outputs beyond
 pairs, multi-channel plug-in layouts); hosted plug-ins on the monitor chain; MP3 renders, once there is an encoder to trust; the rest of
-X-6 (gate, delay, saturator, tuner, presets, true peak in the limiter, a loudness reading
-for renders).
+X-6 (presets, true peak in the limiter, a loudness reading for renders).
 
 **Known gaps in what is done**: a plug-in's tweaks are not undo steps; editor window places
 are not saved; copy and paste in a plug-in's text fields probably does not work. VST3:

@@ -116,7 +116,7 @@ const CMDS = [
   { n: 'Set tempo', id: 'tempo.set', k: '', args: [['bpm', '127', 'beats a minute at the playhead'], ['kind', 'step', 'step, ramp per second or ramp per beat']] },
   { n: 'Set time signature', id: 'tempo.set_signature', k: '', args: [['signature', '4/4', 'as “6/8”, from the playhead’s bar']] },
   { n: 'Set the key', id: 'key.set', k: '', choose: () => ['No key', ...NOTE.flatMap(r => ['Major', 'Minor'].map(s => `${r} ${s}`))].map(c => [c, '']) },
-  { n: 'Add fx', id: 'fx.add', k: '', choose: () => [['EQ', 'built-in'], ['Compressor', 'built-in'], ['Limiter', 'built-in'], ['Reverb', 'built-in'], ['Analyser', 'built-in'], ['Loudness', 'built-in'], ['Helix Native', 'Line 6'], ['EZdrummer 3', 'Toontrack'], ['Surge XT', 'Surge Synth Team']] },
+  { n: 'Add fx', id: 'fx.add', k: '', choose: () => [['EQ', 'built-in'], ['Compressor', 'built-in'], ['Limiter', 'built-in'], ['Gate', 'built-in'], ['Saturator', 'built-in'], ['Reverb', 'built-in'], ['Delay', 'built-in'], ['Tuner', 'built-in'], ['Analyser', 'built-in'], ['Loudness', 'built-in'], ['Helix Native', 'Line 6'], ['EZdrummer 3', 'Toontrack'], ['Surge XT', 'Surge Synth Team']] },
   { n: 'Add track', id: 'track.add', k: '⌘T' },
   { n: 'Add marker', id: 'marker.add', k: '⌥M', f: () => run('addmarker') },
   { n: 'Properties', id: 'item.properties', k: '⌘I', alias: 'info, file, details', f: () => run('info') },
