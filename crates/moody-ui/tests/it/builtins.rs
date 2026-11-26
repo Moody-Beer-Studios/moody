@@ -116,6 +116,20 @@ fn dragging_an_eq_handle_sets_frequency_and_gain_as_one_undo_step() {
 }
 
 #[test]
+fn shift_pressed_and_let_go_while_dragging_an_eq_handle_makes_it_finer_from_there_without_a_jump() {
+    let mut rig = with("builtins-eq-shift-mid-drag", &["eq"]);
+    open(&mut rig, 0, 0);
+    let handle = rig.app.eq_handle(1).expect("band 2 has a handle");
+    // 10 right and 5 up plain, twice that with ⇧, and again plain: as 22 and 11 plain.
+    let at = |rig: &Rig| rig.app.eq_handle(1).unwrap();
+    let [down_was, down_is, up_was, up_is] = rig.drag_shift_mid_way(handle, vec2(10.0, -5.0), at);
+    assert!((down_was - down_is).length() < 0.1 && (up_was - up_is).length() < 0.1, "⇧ pressed or let go moves nothing");
+    assert!((down_was - (handle + vec2(10.0, -5.0))).length() < 1.0, "the plain part counted in full: {down_was:?}");
+    assert!((at(&rig) - (handle + vec2(22.0, -11.0))).length() < 1.0, "{:?} from {handle:?}", at(&rig));
+    assert_eq!(rig.undo_title(), Some("Set fx parameters".into()));
+}
+
+#[test]
 fn a_band_types_row_steps_through_its_types_and_a_cut_moves_only_sideways() {
     let mut rig = with("builtins-eq-type", &["eq"]);
     open(&mut rig, 0, 0);

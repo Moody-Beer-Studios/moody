@@ -330,6 +330,25 @@ impl Rig {
         self.release(to, modifiers);
     }
 
+    /// A drag from `from` by `step`, then ⇧ pressed and twice `step` more, then ⇧ let go and
+    /// `step` again: as far as 2.2 × `step` at the plain rate wherever ⇧ goes ten times finer
+    /// and changing it mid-drag never jumps. Gives the value read just before each change of ⇧
+    /// and just after it, through `read`.
+    pub fn drag_shift_mid_way<T>(&mut self, from: Pos2, step: Vec2, read: impl Fn(&Rig) -> T) -> [T; 4] {
+        self.press(from, NONE);
+        self.move_to(from + step, NONE);
+        let before_down = read(self);
+        self.move_to(from + step, SHIFT);
+        let after_down = read(self);
+        self.move_to(from + step * 3.0, SHIFT);
+        let before_up = read(self);
+        self.move_to(from + step * 3.0, NONE);
+        let after_up = read(self);
+        self.move_to(from + step * 4.0, NONE);
+        self.release(from + step * 4.0, NONE);
+        [before_down, after_down, before_up, after_up]
+    }
+
     pub fn key(&mut self, key: Key, modifiers: Modifiers) {
         for pressed in [true, false] {
             self.frame(vec![Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers }], modifiers);

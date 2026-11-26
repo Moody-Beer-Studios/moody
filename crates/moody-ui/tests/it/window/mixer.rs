@@ -129,6 +129,34 @@ fn shift_pressed_and_let_go_while_dragging_a_fader_or_a_pan_makes_it_finer_from_
 }
 
 #[test]
+fn shift_pressed_and_let_go_while_dragging_a_send_or_a_parameter_makes_it_finer_from_there_without_a_jump() {
+    let (mut rig, a, _) = two_utilities("mixer-shift-mid-drag-rows");
+    let ids = rig.track_ids();
+    rig.on_track(0, "send.add", serde_json::json!({ "to": ids[1].to_string() }));
+    let send = |rig: &Rig| rig.tracks()[0].props.sends[0].gain_db;
+
+    // A send: left 10 plain, 20 with ⇧, 10 plain, as 22 plain all the way.
+    let row = rig.strip(0).sends[0].1;
+    let [down_was, down_is, up_was, up_is] = rig.drag_shift_mid_way(row.center(), vec2(-10.0, 0.0), send);
+    assert_eq!((down_was, up_was), (down_is, up_is), "⇧ pressed or let go moves nothing");
+    assert!(down_was < -0.5 && up_was < down_was, "{down_was} then {up_was}");
+    let want = moody_ui::fader_db(moody_ui::fader_pos(0.0) - 22.0 / row.width() as f64);
+    assert!((send(&rig) - want).abs() < 0.01, "{} {want}", send(&rig));
+    assert_eq!(rig.undo_title(), Some("Set send level".into()));
+
+    // A built-in's parameter: right 10 plain, 20 with ⇧, 10 plain.
+    rig.click(rig.strip(0).fx[0].1.center(), NONE);
+    assert_eq!(rig.app.open_fx(), Some(a));
+    let gain = rig.mixer().params.unwrap().rows[0].1;
+    let value = |rig: &Rig| param(rig, "gain").unwrap_or(0.0);
+    let [down_was, down_is, up_was, up_is] = rig.drag_shift_mid_way(gain.center(), vec2(10.0, 0.0), value);
+    assert_eq!((down_was, up_was), (down_is, up_is), "⇧ pressed or let go moves nothing");
+    let want = 22.0 / gain.width() as f64 * 84.0;
+    assert!((value(&rig) - want).abs() < 0.01, "{} {want}", value(&rig));
+    assert_eq!(rig.undo_title(), Some("Set fx parameter".into()));
+}
+
+#[test]
 fn the_strip_follows_a_level_set_anywhere_else() {
     let mut rig = Rig::new("mixer-same");
     rig.open_mixer();
