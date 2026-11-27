@@ -15,6 +15,7 @@ mod frozen;
 pub mod gain;
 mod groups;
 mod inplace;
+mod item_controls;
 mod journal;
 mod levels;
 mod lock;

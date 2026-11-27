@@ -14,6 +14,7 @@
 
 mod draw;
 mod grid;
+mod lane;
 mod pitch;
 mod pitch_cuts;
 mod pitch_ends;
@@ -24,6 +25,8 @@ mod wave;
 mod wave_handles;
 
 pub(crate) use grid::{DIVISION, GRID, Grid, TUPLET};
+pub(crate) use lane::LANE;
+pub use lane::{ControlLane, LaneShows};
 pub use pitch::{Found, PitchLayout, note_label};
 pub use pitch_cuts::PitchCut;
 pub use pitch_ends::NoteEnd;
@@ -114,6 +117,8 @@ pub(crate) struct EditorPanel {
     /// The pitches sounded of late, the latest last: what `hear_note` gave the engine.
     sounded: Vec<u8>,
     pub maps: DrumMaps,
+    /// What the lane under the notes shows, per track: velocity until chosen (`lane.rs`).
+    pub lanes: HashMap<TrackId, LaneShows>,
     /// The tracks whose audio items open in the Pitch view (16a); the others in Waveform.
     /// Kept with the view.
     pub pitch: BTreeSet<TrackId>,
@@ -186,6 +191,7 @@ impl Default for EditorPanel {
             heard: None,
             sounded: Vec::new(),
             maps: DrumMaps::default(),
+            lanes: HashMap::new(),
             pitch: BTreeSet::new(),
             wave_zoom: 1.0,
             stretch: None,
@@ -270,9 +276,12 @@ pub struct EditorLayout {
     pub audio: Option<WaveLayout>,
     /// How far time zooms in, points a second: far enough for an audio item's samples.
     pub max_pps: f64,
-    /// Its name, left of the velocity lane, and the lane.
+    /// The lane's name, left of it (a menu of what it shows), and the lane under the notes:
+    /// velocity, or a controller's events (`control`).
     pub velocity_label: Rect,
     pub velocity: Rect,
+    /// The lane's controller and its events, while it shows one.
+    pub control: ControlLane,
     /// The rows in sight, top to bottom, those at the edges cut by them.
     pub rows: Vec<EditorRow>,
     /// How many rows there are in all, and how many are scrolled above the top: a fraction
@@ -666,6 +675,7 @@ impl App {
             max_pps: MAX_PPS,
             velocity_label,
             velocity,
+            control: ControlLane::default(),
             rows: Vec::new(),
             total_rows: 0,
             top: 0.0,
@@ -713,13 +723,15 @@ impl App {
                 lane: Rect::from_min_max(pos2(notes.left(), y), pos2(notes.right(), y + row_h)),
             });
         }
+        out.control = self.control_lane(&out, &item);
+        let bars = out.control.kind.is_none();
         for p in self.placed_notes(&item).into_iter().filter(|p| p.heard) {
             let Some(rect) = note_rect(&out, &p) else { continue };
             if rect.intersects(notes) {
                 out.notes_at.push((p.index, rect));
             }
             let x = out.x_of(p.on);
-            if x >= velocity.left() - 1.0 && x <= velocity.right() {
+            if bars && x >= velocity.left() - 1.0 && x <= velocity.right() {
                 let top = out.velocity_y(p.note.vel);
                 out.bars.push((p.index, Rect::from_min_max(pos2(x - 1.5, top), pos2(x + 2.5, velocity.bottom()))));
             }
@@ -878,6 +890,9 @@ impl App {
         if matches!(id, grid::GRID | grid::DIVISION | grid::TUPLET) {
             return self.grid_command(id, args);
         }
+        if id == LANE {
+            return self.lane_command(args);
+        }
         if self.editor_pitch_view()
             && let Some(item) = self.editor_audio().and_then(|id| self.session.project().item(id)).map(|p| p.item.clone())
         {
@@ -967,6 +982,9 @@ impl App {
         }
         if self.editor_audio().is_some() {
             return self.wave_key(&id, &args);
+        }
+        if let Some(key) = self.control_key(&id, &args) {
+            return Some(key);
         }
         self.editor_key_args(&id, args).map(|args| (id, args))
     }

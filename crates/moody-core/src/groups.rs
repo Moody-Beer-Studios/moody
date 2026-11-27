@@ -886,6 +886,8 @@ mod tests {
                     "transport.",
                     "view.",
                     "note.",
+                    // An item's own controller events, as its notes.
+                    "control.",
                     "key.",
                     "project.",
                     // Arrangements are orders of sections: the range operations, across every track.

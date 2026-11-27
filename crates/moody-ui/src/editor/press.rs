@@ -87,6 +87,34 @@ pub(super) enum EdPress {
         which: Vec<usize>,
         tilt: bool,
     },
+    /// Controller events dragged in the lane (`lane.rs`): `which` as at the press, `grabbed`
+    /// the one pressed with its time and value; `only` selects it alone when let go unmoved.
+    ControlMove {
+        at: Pos2,
+        grabbed: (usize, f64, u16),
+        which: Vec<usize>,
+        finer: crate::finer::Finer,
+        moved: bool,
+        only: bool,
+    },
+    /// A band dragged out over the lane from `at`, as over the notes.
+    ControlBand {
+        at: Pos2,
+        base: BTreeSet<usize>,
+        add: bool,
+        moved: bool,
+    },
+    /// Events drawn: the value at each grid step passed (by its number), and the last step
+    /// and value the pointer was at.
+    ControlDraw {
+        drawn: std::collections::BTreeMap<i64, u16>,
+        last: Option<(i64, u16)>,
+    },
+    /// The events Erase has passed.
+    ControlErase {
+        which: Vec<usize>,
+        last: Option<Pos2>,
+    },
     /// The playhead dragged along the ruler.
     Ruler,
     /// An end of the item dragged (`right`: its end), from where its edges were: the
@@ -267,7 +295,7 @@ fn lean_of(item: &Item, which: &[usize], n: usize) -> Option<f64> {
 impl App {
     /// The item as it was before the drag being previewed began, else as it is: where a
     /// drag finds the notes it goes on to touch, by their places then.
-    fn editor_rest_item(&self, id: ItemId) -> Option<Item> {
+    pub(super) fn editor_rest_item(&self, id: ItemId) -> Option<Item> {
         let project = self.rest.as_ref().filter(|_| self.session.previewing()).unwrap_or(self.session.project());
         project.item(id).map(|p| p.item.clone())
     }
@@ -386,7 +414,9 @@ impl App {
     }
 
     fn select_notes(&mut self, item: ItemId, notes: impl IntoIterator<Item = usize>) {
-        self.session.view_mut().selection.notes = notes.into_iter().map(|n| (item, n)).collect();
+        let selection = &mut self.session.view_mut().selection;
+        selection.notes = notes.into_iter().map(|n| (item, n)).collect();
+        selection.controls.clear();
     }
 
     /// Runs `id` as the drag's state so far; a refusal ends the drag and says why.
@@ -444,6 +474,8 @@ impl App {
                 EdPress::Notes { edge: Edge::Start | Edge::End, .. } | EdPress::ItemEnd { .. } => {
                     Some(CursorIcon::ResizeHorizontal)
                 }
+                EdPress::ControlMove { moved: true, .. } => Some(CursorIcon::Grabbing),
+                EdPress::ControlDraw { .. } => Some(CursorIcon::Crosshair),
                 EdPress::Velocity { .. } | EdPress::GainMove { .. } | EdPress::PitchFormant { .. } => {
                     Some(CursorIcon::ResizeVertical)
                 }
@@ -609,6 +641,12 @@ impl App {
             notes.extend(row);
             self.hear_note(id, pitch, 100, 0, 0.3);
             return self.select_notes(id, notes);
+        }
+        if layout.velocity_label.contains(p) {
+            return self.press_lane_name(layout);
+        }
+        if layout.velocity.contains(p) && layout.control.kind.is_some() {
+            return self.press_control(p, layout, &item, mods);
         }
         if layout.velocity.contains(p) {
             return self.press_velocity(p, layout, &item, mods);
@@ -916,6 +954,10 @@ impl App {
                 }
             }
             EdPress::Velocity { .. } => self.drag_velocity(p, layout),
+            EdPress::ControlMove { .. }
+            | EdPress::ControlBand { .. }
+            | EdPress::ControlDraw { .. }
+            | EdPress::ControlErase { .. } => self.drag_control(p, layout, mods),
             EdPress::PitchMove { .. } => self.pitch_drag(p, layout, !snap, mods.shift),
             EdPress::PitchBand { .. } => self.pitch_band(p, layout),
             EdPress::PitchEnd { .. } => self.pitch_end_drag(p, mods.shift),
@@ -1052,6 +1094,7 @@ impl App {
         self.editor.anchor = None;
         let Some(id) = layout.item else { return };
         self.wave_release(&press, layout, mods);
+        self.release_control(&press, id);
         // Let go where it was pressed: a click of the place.
         match press {
             EdPress::Notes { moved: false, .. } | EdPress::Band { moved: false, .. } | EdPress::ItemEnd { moved: false, .. } => {

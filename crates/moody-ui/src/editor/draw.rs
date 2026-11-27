@@ -412,15 +412,49 @@ impl App {
         }
     }
 
+    /// The lane's name, a menu: what it shows, the controller's number under it, and the
+    /// menu's mark.
+    fn draw_lane_name(&self, painter: &Painter, layout: &EditorLayout) {
+        let t = &self.theme;
+        let label = layout.velocity_label;
+        let font = FontId::proportional(10.0);
+        let (name, number) = match layout.control.kind {
+            Some(_) => (layout.control.name.as_str(), layout.control.number.as_str()),
+            None => ("Velocity", ""),
+        };
+        // The keys leave 42 points: a name such as Mod wheel takes two lines, and one that
+        // would take more is cut.
+        let width = label.width() - 4.0;
+        let wrapped = painter.layout(name.to_string(), font.clone(), t.dim, width);
+        // Wrapped at words only: a word wider than the room is cut instead of broken.
+        let words_fit = name.split(' ').all(|w| painter.layout_no_wrap(w.to_string(), font.clone(), t.dim).size().x <= width);
+        let galley = match wrapped.rows.len() <= 2 && words_fit {
+            true => wrapped,
+            false => crate::scroll::fitted(painter, name, font.clone(), t.dim, width),
+        };
+        let (name_h, line) = (galley.size().y, galley.rows.first().map_or(12.0, |r| r.height()));
+        if name_h + line + 4.0 > label.height() {
+            return;
+        }
+        painter.galley(pos2(label.left() + 2.0, label.top() + 2.0), galley, t.dim);
+        let mark = painter.layout_no_wrap("▾".into(), font.clone(), t.dim);
+        let mark_x = label.right() - mark.size().x - 2.0;
+        let below = label.top() + 4.0 + name_h;
+        painter.galley(pos2(mark_x, below), mark, t.dim);
+        if !number.is_empty() {
+            let galley = crate::scroll::fitted(painter, number, font, t.faint, mark_x - label.left() - 4.0);
+            painter.galley(pos2(label.left() + 2.0, below), galley, t.faint);
+        }
+    }
+
     /// The velocity lane: a bar a note, as tall as it is played hard.
     fn draw_editor_velocity(&self, painter: &Painter, layout: &EditorLayout, item: &moody_model::Item) {
         let t = &self.theme;
         let lane = layout.velocity;
         painter.rect_filled(lane, 2.0, t.groove);
-        let label = layout.velocity_label;
-        let galley = crate::scroll::fitted(painter, "Velocity", FontId::proportional(10.0), t.dim, label.width() - 4.0);
-        if galley.size().y <= label.height() {
-            painter.galley(pos2(label.right() - galley.size().x - 2.0, label.top() + 2.0), galley, t.dim);
+        self.draw_lane_name(painter, layout);
+        if layout.control.kind.is_some() {
+            return self.draw_control_lane(painter, layout, item);
         }
         let clip = painter.with_clip_rect(lane);
         let selection = &self.session.view().selection.notes;

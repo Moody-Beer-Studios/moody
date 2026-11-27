@@ -291,6 +291,7 @@ pub(crate) fn deselect_hidden(project: &Project, view: &mut View) {
             selection.items.remove(&item.id);
             // Its notes too: the Editor would go on editing an item of a hidden track.
             selection.notes.retain(|(id, _)| *id != item.id);
+            selection.controls.retain(|(id, _)| *id != item.id);
         }
     }
 }

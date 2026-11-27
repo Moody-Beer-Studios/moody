@@ -106,6 +106,8 @@ const DIVISION_PARAMS: &[Param] =
     &[Param::text("division", "straight, dotted, triplets, quintuplets, septuplets, or n:m (n in the time of m)", None)];
 const TUPLET_PARAMS: &[Param] =
     &[Param::text("tuplet", "n for n in the time of the power of two below it (5, 7, 11), or n:m (7:8)", None)];
+const EDITOR_LANE_PARAMS: &[Param] =
+    &[Param::text("shows", "velocity, cc0 to cc127 (or a controller's name: Mod wheel), bend or pressure", None)];
 const MONITOR_LEVEL_PARAMS: &[Param] = &[Param::num("db", "The monitor level in decibels, apart from the master's fader", None)];
 
 const fn with(id: &'static str, title: &'static str, also: &'static str, params: &'static [Param]) -> Command {
@@ -278,6 +280,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         "Editor grid: other tuplet…",
         "tuplet, n in the time of m, 7:8, quintuplets, septuplets, odd grid, midi",
         TUPLET_PARAMS,
+    ),
+    with(
+        crate::editor::LANE,
+        "Editor lane: velocity, a CC, the bend or the pressure",
+        "controller lane, cc, mod wheel, sustain, pedal, pitch bend, aftertouch, pressure, expression, velocity lane, midi",
+        EDITOR_LANE_PARAMS,
     ),
     command(
         "editor.vibrato",

@@ -87,6 +87,10 @@ pub struct Selection {
     /// Notes by their item and their place among its notes (`midi.rs`): what the note
     /// actions work on when they are not named.
     pub notes: BTreeSet<(ItemId, usize)>,
+    /// Controller events by their item and their place among its events (`Clip::controls`,
+    /// `item_controls.rs`): what the Editor's controller lane edits. Selecting either these
+    /// or notes lets go of the other, so that a key works on what was selected last.
+    pub controls: BTreeSet<(ItemId, usize)>,
 }
 
 /// A plug-in that a frontend's scan found and `fx.add` can put in a chain. The core does
@@ -875,6 +879,10 @@ impl Session {
         if !selection.notes.is_empty() {
             let count = |id: &ItemId| project.item(*id).and_then(|p| p.item.midi().map(|m| m.clip.notes.len())).unwrap_or(0);
             selection.notes.retain(|(id, n)| *n < count(id));
+        }
+        if !selection.controls.is_empty() {
+            let count = |id: &ItemId| project.item(*id).and_then(|p| p.item.midi().map(|m| m.clip.controls.len())).unwrap_or(0);
+            selection.controls.retain(|(id, n)| *n < count(id));
         }
         // Nothing out of sight stays selected, so that no action works on what cannot be seen.
         crate::visibility::deselect_hidden(&self.project, &mut self.view);

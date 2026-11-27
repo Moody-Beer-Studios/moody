@@ -13,6 +13,7 @@ mod freeze;
 mod gain_line;
 mod groups;
 mod inplace;
+mod item_controls;
 mod items;
 mod journal;
 mod landing;

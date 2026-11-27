@@ -68,6 +68,8 @@ pub(crate) enum Target {
     Click,
     /// The Editor's Grid button: its values and divisions, ticked (`App::grid_lines`).
     EditorGrid,
+    /// The name of the Editor's lane under the notes: what it shows (`App::editor_lane_lines`).
+    EditorLane,
     /// A message in the open conversation: its menu is made for it (`App::message_lines`).
     Message(moody_model::ConversationId, moody_model::EventId),
 }
@@ -332,7 +334,7 @@ impl Target {
             Target::Automation(_) => AUTOMATION,
             Target::Foot => FOOT,
             Target::GlobalLanes => GLOBAL_LANES,
-            Target::Tools | Target::Message(..) | Target::EditorGrid => &[],
+            Target::Tools | Target::Message(..) | Target::EditorGrid | Target::EditorLane => &[],
             Target::Click => CLICK,
         }
     }
@@ -382,6 +384,9 @@ impl App {
         }
         if menu.target == Target::EditorGrid {
             lines = self.grid_lines();
+        }
+        if menu.target == Target::EditorLane {
+            lines = self.editor_lane_lines();
         }
         if let Target::Message(conversation, message) = menu.target {
             lines = self.message_lines(conversation, message);
