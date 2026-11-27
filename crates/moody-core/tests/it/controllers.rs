@@ -236,5 +236,5 @@ fn a_controller_named_on_the_track_names_its_row_over_the_map_and_an_empty_name_
     assert!(!props(&s, id).control_names.contains_key("cc11"));
     assert_eq!(lanes(&s, id)[0].name, "CC 11 · Expression", "the map's name back");
     let why = refused(&mut s, "track.name_controller", json!({ "control": "cc200", "name": "x" }));
-    assert_eq!(why, "“cc200” is no controller: cc0 to cc127, bend or pressure");
+    assert_eq!(why, "“cc200” is no controller: cc0 to cc127, bend, pressure or program");
 }

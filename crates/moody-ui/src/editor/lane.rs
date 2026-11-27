@@ -76,6 +76,7 @@ impl LaneShows {
             "velocity" => LaneShows::Velocity,
             "bend" | "pitch bend" => LaneShows::Control(ControlKind::PitchBend),
             "pressure" | "aftertouch" => LaneShows::Control(ControlKind::Pressure),
+            "program" | "program change" => LaneShows::Control(ControlKind::Program { bank: None }),
             _ => match number.parse::<u8>() {
                 Ok(n) if n <= 127 => LaneShows::Control(ControlKind::Cc(n)),
                 _ => {
@@ -219,6 +220,8 @@ pub struct ControlLane {
     pub events: Vec<(usize, Pos2, u16)>,
     /// Where the item ends: the last value holds to there.
     pub end_x: f32,
+    /// The track's automation row for the controller has points too: both are sent.
+    pub also: bool,
 }
 
 impl EditorLayout {
@@ -277,13 +280,16 @@ impl App {
     pub(super) fn control_lane(&self, layout: &EditorLayout, lane: &EditorLane, item: &Item) -> ControlLane {
         let LaneShows::Control(kind) = lane.shows else { return ControlLane::default() };
         let (name, number) = self.control_names(item.id, kind);
-        let mut out = ControlLane { kind: Some(kind), name, number, events: Vec::new(), end_x: layout.x_of(item.end()) };
+        let placed = self.session.project().item(item.id);
+        let target = moody_model::AutoTarget::of_control(kind);
+        let also = placed.and_then(|p| p.track.automation.of(&target)).is_some_and(|row| !row.points.is_empty());
+        let mut out = ControlLane { kind: Some(kind), name, number, events: Vec::new(), end_x: layout.x_of(item.end()), also };
         let Some(midi) = item.midi() else { return out };
         let tempo = self.tempo();
         let window = midi.window(item.start, item.end(), &tempo);
         let most = Control::max(kind);
         for (n, c) in midi.clip.controls.iter().enumerate() {
-            if c.kind == kind && moody_model::Midi::starts_in(c.at, window) {
+            if moody_core::of_kind(c.kind, kind) && moody_model::Midi::starts_in(c.at, window) {
                 let x = layout.x_of(midi.secs_of(item.start, c.at as f64, &tempo));
                 out.events.push((n, pos2(x, lane.y_of(c.value, most)), c.value));
             }
@@ -577,12 +583,14 @@ impl App {
     fn kinds_in(item: &Item) -> Vec<(ControlKind, usize)> {
         let mut kinds: Vec<(ControlKind, usize)> = Vec::new();
         for c in item.midi().map(|m| m.clip.controls.as_slice()).unwrap_or_default() {
-            if matches!(c.kind, ControlKind::Program { .. }) {
-                continue;
-            }
-            match kinds.iter_mut().find(|(k, _)| *k == c.kind) {
+            // A program of any bank is shown in the one program lane.
+            let kind = match c.kind {
+                ControlKind::Program { .. } => ControlKind::Program { bank: None },
+                kind => kind,
+            };
+            match kinds.iter_mut().find(|(k, _)| *k == kind) {
                 Some((_, n)) => *n += 1,
-                None => kinds.push((c.kind, 1)),
+                None => kinds.push((kind, 1)),
             }
         }
         kinds.sort_by_key(|(k, _)| *k);
@@ -607,7 +615,7 @@ impl App {
                 kinds.push((c.control, 0));
             }
         }
-        for kind in [ControlKind::PitchBend, ControlKind::Pressure] {
+        for kind in [ControlKind::PitchBend, ControlKind::Pressure, ControlKind::Program { bank: None }] {
             if kinds.iter().all(|(k, _)| *k != kind) {
                 kinds.push((kind, 0));
             }
@@ -643,6 +651,11 @@ impl App {
         lines.push((MenuItem::Separator, Value::Null));
         lines.push(line(LANE, "Other controller…".into(), None, true, json!({ "lane": lane })));
         lines.push((MenuItem::Separator, Value::Null));
+        if let LaneShows::Control(kind) = shown {
+            let args = json!({ "item": item.id.to_string(), "kind": shown.arg() });
+            let has = item.midi().is_some_and(|m| m.clip.controls.iter().any(|c| moody_core::of_kind(c.kind, kind)));
+            lines.push(line("control.to_automation", "Controller to track automation".into(), None, has, args));
+        }
         lines.push(line(ADD_LANE, "Add a lane below".into(), None, true, json!({ "lane": lane })));
         let named = shown != LaneShows::Velocity;
         lines.push(line(RENAME_LANE, "Rename…".into(), None, named, json!({ "lane": lane })));
@@ -693,7 +706,8 @@ impl App {
             _ => match LaneShows::read(text) {
                 Some(shows) => Some(shows),
                 None => {
-                    self.message = format!("“{text}” is not something a lane shows: velocity, cc0 to cc127, bend or pressure");
+                    self.message =
+                        format!("“{text}” is not something a lane shows: velocity, cc0 to cc127, bend, pressure or program");
                     return;
                 }
             },
@@ -868,7 +882,7 @@ impl App {
             .and_then(|p| p.item.midi().map(|m| m.clip.controls.iter().map(|c| c.kind).collect()))
             .unwrap_or_default();
         let mut kinds: Vec<ControlKind> = (0..=127).map(ControlKind::Cc).collect();
-        kinds.extend([ControlKind::PitchBend, ControlKind::Pressure]);
+        kinds.extend([ControlKind::PitchBend, ControlKind::Pressure, ControlKind::Program { bank: None }]);
         kinds.sort_by_key(|k| !has.contains(k));
         let mut out = vec![Choice::new("Velocity", "velocity")];
         for kind in kinds {
@@ -908,6 +922,41 @@ impl App {
         }
     }
 
+    /// What program event `n` of `item` changes to: as the track's device map names it,
+    /// else as the timeline's program rows do ("12 (bank 1)").
+    fn program_name(&self, item: &Item, n: usize) -> String {
+        let Some(c) = item.midi().and_then(|m| m.clip.controls.get(n)) else { return String::new() };
+        let ControlKind::Program { bank } = c.kind else { return String::new() };
+        let v = moody_model::midi::program_value(bank, c.value as u8);
+        let track = self.session.project().item(item.id).map(|p| p.track.id);
+        let map = track.and_then(|t| self.device_map_of(t));
+        map.and_then(|m| m.label(&moody_model::AutoTarget::Program, v)).unwrap_or_else(|| moody_model::devicemap::program_text(v))
+    }
+
+    /// The program lane: a block from each change to the next, with the program's name in
+    /// it; its dot, at the program's number, is what the tools take.
+    fn draw_program_blocks(&self, clip: &eframe::egui::Painter, laid: &EditorLane, item: &Item) {
+        let t = &self.theme;
+        let lane = laid.rect;
+        let control = &laid.control;
+        let font = eframe::egui::FontId::proportional(10.0);
+        for (i, (n, at, _)) in control.events.iter().enumerate() {
+            let next = control.events.get(i + 1).map_or(control.end_x, |(_, p, _)| p.x);
+            let block = Rect::from_min_max(pos2(at.x, lane.top() + 2.0), pos2(next.max(at.x + 1.0), lane.bottom() - 1.0));
+            clip.rect_filled(block, 2.0, t.accent.gamma_multiply(0.16 + 0.12 * (i % 2) as f32));
+            clip.line_segment([pos2(at.x, block.top()), pos2(at.x, block.bottom())], Stroke::new(1.5, t.accent));
+            let room = block.shrink2(vec2(4.0, 0.0));
+            if room.width() > 8.0 {
+                let galley = crate::scroll::fitted(clip, self.program_name(item, *n), font.clone(), t.text, room.width() - 6.0);
+                clip.with_clip_rect(room.intersect(clip.clip_rect())).galley(
+                    pos2(room.left() + 6.0, block.top() + 3.0),
+                    galley,
+                    t.text,
+                );
+            }
+        }
+    }
+
     /// A lane while it shows a controller: a dot an event, its value held as a step to the
     /// next, filled to the foot (to the centre line for the bend).
     pub(super) fn draw_control_lane(&self, painter: &eframe::egui::Painter, laid: &EditorLane, item: &Item) {
@@ -925,7 +974,10 @@ impl App {
             clip.line_segment([pos2(lane.left(), base), pos2(lane.right(), base)], Stroke::new(1.0, t.faint.gamma_multiply(0.5)));
         }
         let selected = self.selected_events(item.id);
-        for (i, (_, at, _)) in control.events.iter().enumerate() {
+        if let ControlKind::Program { .. } = kind {
+            self.draw_program_blocks(&clip, laid, item);
+        }
+        for (i, (_, at, _)) in control.events.iter().enumerate().filter(|_| !matches!(kind, ControlKind::Program { .. })) {
             let next = control.events.get(i + 1).map_or(control.end_x, |(_, p, _)| p.x);
             let w = (next - at.x).max(1.0);
             let fill = Rect::from_min_max(pos2(at.x, at.y.min(base)), pos2(at.x + w, at.y.max(base)));
@@ -937,6 +989,11 @@ impl App {
                 true => clip.circle_filled(*at, 3.5, t.text),
                 false => clip.circle_filled(*at, 2.5, t.accent),
             };
+        }
+        if control.also {
+            let font = eframe::egui::FontId::proportional(9.0);
+            let at = pos2(lane.right() - 6.0, lane.top() + 2.0);
+            clip.text(at, eframe::egui::Align2::RIGHT_TOP, "also automated on the track", font, t.dim);
         }
         if control.events.is_empty() {
             let says = format!("No {} in this item: the Draw tool or an ⌥-drag draws it", control.name.to_lowercase());

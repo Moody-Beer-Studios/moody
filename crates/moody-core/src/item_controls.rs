@@ -58,7 +58,12 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         ITEM,
         Param::num("beat", "Where the first event goes, beats from the item's start; absent is the cursor", Some(f64::NAN)),
     ];
+    const CONVERT: &[Param] = &[ITEM, KIND];
+    const TO_ITEMS: &[Param] =
+        &[Param::text("lane", "A controller row's id: its points in the selected items of its track", None)];
     vec![
+        edit("control.to_automation", "Controller to track automation", TIMELINE, CONVERT, always, to_automation),
+        edit("automation.to_items", "Automation to items", TIMELINE, TO_ITEMS, has_items, to_items),
         edit("control.cut", "Cut controller events", TIMELINE, WHICH, has_events, |t, a| {
             let mut taken = Vec::new();
             change(t, a, |clip, chosen, _| {
@@ -140,6 +145,8 @@ pub(crate) fn actions() -> Vec<ActionDef> {
 }
 
 pub(crate) const ALSO: &[(&str, &str)] = &[
+    ("control.to_automation", "convert controller, cc to automation, move events to the track, midi"),
+    ("automation.to_items", "convert automation, automation to cc, write into the items, midi"),
     ("control.cut", "clipboard, remove controller events, cc, midi"),
     ("control.copy", "clipboard, cc, controller, midi"),
     ("control.paste", "clipboard, insert controller events, cc, midi"),
@@ -153,6 +160,144 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
 
 fn always(_: &Session) -> bool {
     true
+}
+
+fn has_items(s: &Session) -> bool {
+    !s.view().selection.items.is_empty()
+}
+
+/// Whether an event of kind `event` is one a lane of `kind` shows: a program of any bank
+/// is a program.
+pub fn of_kind(event: ControlKind, kind: ControlKind) -> bool {
+    match (event, kind) {
+        (ControlKind::Program { .. }, ControlKind::Program { .. }) => true,
+        _ => event == kind,
+    }
+}
+
+/// What a lane's point is for an event: a program with its bank as the program row has it.
+fn point_value(c: &Control) -> f64 {
+    match c.kind {
+        ControlKind::Program { bank } => moody_model::midi::program_value(bank, c.value as u8),
+        _ => c.value as f64,
+    }
+}
+
+/// `control.to_automation`: the item's events of a kind become the points of its track's
+/// row for that controller over the item's time, and leave the item. Each value holds to
+/// the next, as it did: a continuous row jumps at each event.
+fn to_automation(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let kind = kind_of(a.text("kind"))?;
+    let (id, _) = target(t, a)?;
+    let tempo = t.project().props.tempo.clone();
+    let placed = t.project().item(id).expect("the target exists");
+    let track = placed.track.id;
+    let mut item = placed.item.clone();
+    let (start, end) = (item.start, item.end());
+    let Content::Midi(midi) = &mut item.content else { unreachable!("the target is MIDI") };
+    let window = midi.window(start, end, &tempo);
+    let shown = |c: &Control| of_kind(c.kind, kind) && Midi::starts_in(c.at, window);
+    let events: Vec<Control> = midi.clip.controls.iter().copied().filter(|c| shown(c)).collect();
+    if events.is_empty() {
+        return Err(Error::Refused("the item has no events of that controller to move to the track".into()));
+    }
+    let target = moody_model::AutoTarget::of_control(kind);
+    let owner = moody_model::AutoOwner::Track(track);
+    let mut automation = crate::automation::automation_of(t, owner);
+    if automation.of(&target).is_none() {
+        automation.lanes.push(crate::controllers::lane(t, track, &target));
+    }
+    let lane = automation.lanes.iter_mut().find(|l| l.target == target).expect("added");
+    let mut points: Vec<moody_model::AutoPoint> = Vec::new();
+    for c in &events {
+        let (at, v) = (midi.secs_of(start, c.at as f64, &tempo).max(start), lane.clamp(point_value(c)));
+        if let Some(last) = points.last().map(|p| p.v).filter(|_| !lane.stepped()) {
+            points.push(moody_model::AutoPoint::new(at, last));
+        }
+        points.push(moody_model::AutoPoint::new(at, v));
+    }
+    if let Some(last) = points.last().map(|p| p.v).filter(|_| !lane.stepped()) {
+        points.push(moody_model::AutoPoint::new(end, last));
+    }
+    lane.points = lane.written(start, end, &points);
+    midi.clip_mut().controls.retain(|c| !shown(c));
+    t.apply(Op::SetItem(item))?;
+    crate::automation::set(t, owner, automation)?;
+    t.view.selection.controls.clear();
+    Ok(())
+}
+
+/// `automation.to_items`: a controller row's points over the selected MIDI items of its
+/// track become events in them, in place of their events of that kind, and leave the row.
+/// The value at an item's start is an event there; a ramp is written a sixteenth at a time.
+fn to_items(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let (owner, mut automation, at) = crate::automation::lane_arg(t, a.text("lane"))?;
+    let moody_model::AutoOwner::Track(track) = owner else {
+        return Err(Error::Refused("the master has no items: a controller row of a track".into()));
+    };
+    let lane = automation.lanes[at].clone();
+    let Some(kind) = lane.target.control() else {
+        return Err(Error::Refused(format!("“{}” sends no MIDI: a controller row", lane.name)));
+    };
+    let tempo = t.project().props.tempo.clone();
+    let items: Vec<moody_model::Item> = t
+        .view
+        .selection
+        .items
+        .iter()
+        .filter_map(|id| t.project().item(*id))
+        .filter(|p| p.track.id == track && p.item.midi().is_some())
+        .map(|p| p.item.clone())
+        .collect();
+    if items.is_empty() {
+        return Err(Error::Refused("select the MIDI items of the row's track to write it into".into()));
+    }
+    let most = Control::max(kind) as f64;
+    let event = |at: i64, v: f64| match kind {
+        ControlKind::Program { .. } => {
+            let (bank, program) = moody_model::midi::program_of(v);
+            Control { at, ch: 0, kind: ControlKind::Program { bank }, value: program as u16 }
+        }
+        _ => Control { at, ch: 0, kind, value: v.round().clamp(0.0, most) as u16 },
+    };
+    for mut item in items {
+        let (start, end) = (item.start, item.end());
+        let Content::Midi(midi) = &mut item.content else { continue };
+        let window = midi.window(start, end, &tempo);
+        let tick = |secs: f64| midi.tick_at(start, secs, &tempo).round() as i64;
+        let mut added: Vec<Control> = Vec::new();
+        let mut put = |c: Control| {
+            added.retain(|e| e.at != c.at);
+            added.push(c);
+        };
+        if let Some(v) = lane.value_at(start) {
+            put(event(tick(start), v));
+        }
+        let inside: Vec<moody_model::AutoPoint> = lane.points.iter().copied().filter(|p| p.t >= start && p.t < end).collect();
+        let step = PPQ / 4;
+        for (i, p) in inside.iter().enumerate() {
+            put(event(tick(p.t), p.v));
+            // A ramp to the next point, or to the item's end, a sixteenth at a time.
+            let next = lane.points.iter().find(|q| q.t > p.t).copied();
+            let Some(q) = next.filter(|q| !lane.stepped() && q.v != p.v) else { continue };
+            let till = tick(q.t.min(end));
+            let mut k = tick(p.t) + step;
+            while k < till && inside.get(i + 1).is_none_or(|n| tick(n.t) > k) {
+                if let Some(v) = lane.value_at(midi.secs_of(start, k as f64, &tempo)) {
+                    put(event(k, v));
+                }
+                k += step;
+            }
+        }
+        added.retain(|c| Midi::starts_in(c.at, window));
+        let clip = midi.clip_mut();
+        clip.controls.retain(|c| !of_kind(c.kind, kind) || !Midi::starts_in(c.at, window));
+        clip.controls.extend(added);
+        clip.sort();
+        automation.lanes[at].points.retain(|p| p.t < start || p.t > end);
+        t.apply(Op::SetItem(item))?;
+    }
+    crate::automation::set(t, owner, automation)
 }
 
 fn has_control_clip(s: &Session) -> bool {
@@ -212,10 +357,11 @@ pub fn kind_of(text: &str) -> Result<ControlKind, Error> {
     let number = text.strip_prefix("cc").unwrap_or(&text).trim();
     Ok(match text.as_str() {
         "bend" | "pitch bend" | "pitchbend" => ControlKind::PitchBend,
+        "program" | "pc" | "program change" => ControlKind::Program { bank: None },
         "pressure" | "aftertouch" | "channel pressure" => ControlKind::Pressure,
         _ => match number.parse::<u8>() {
             Ok(n) if n <= 127 => ControlKind::Cc(n),
-            _ => return Err(Error::Refused(format!("“{text}” is no controller: cc0 to cc127, bend or pressure"))),
+            _ => return Err(Error::Refused(format!("“{text}” is no controller: cc0 to cc127, bend, pressure or program"))),
         },
     })
 }
