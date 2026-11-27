@@ -223,13 +223,15 @@ fn the_panels_of_the_lower_zone_take_turns_and_the_editor_has_the_keys_only_whil
     assert_eq!(rig.selected_notes(id).len(), 4);
     rig.key(Key::Num1, CMD);
     assert!(rig.app.mixer_shown() && !rig.app.editor_shown());
+    // Render is a window of its own: it opens beside the mixer, which stays in the zone.
     rig.key(Key::Num3, CMD);
-    assert!(rig.app.render_shown() && !rig.app.editor_shown() && !rig.app.mixer_shown());
+    assert!(rig.app.render_shown() && !rig.app.editor_shown() && rig.app.mixer_shown());
     // With another panel in the zone, ⌘A is the timeline's.
     rig.key(Key::A, CMD);
     assert!(rig.selected() >= 2, "every item is selected: {}", rig.selected());
+    rig.key(Key::Num3, CMD);
     rig.key(Key::Num2, CMD);
-    assert!(rig.app.editor_shown() && !rig.app.render_shown());
+    assert!(rig.app.editor_shown() && !rig.app.render_shown() && !rig.app.mixer_shown());
     assert!(rig.app.editor_item().is_some());
     // Back in the editor the arrow keys are its own again.
     select(&mut rig, &[id]);

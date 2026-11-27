@@ -433,9 +433,9 @@ impl App {
         self.shown_zone(Lower::Render).map(|zone| self.render_layout_in(zone))
     }
 
-    /// Whether the lower zone shows the Render panel.
+    /// Whether the Render window is shown.
     pub fn render_shown(&self) -> bool {
-        self.lower == Some(Lower::Render)
+        self.panel_shown(Lower::Render)
     }
 
     /// What is ticked in the matrix.
@@ -451,6 +451,13 @@ impl App {
     /// Whether a render is running.
     pub fn rendering(&self) -> bool {
         self.render.jobs.iter().any(|j| !j.task.is_done())
+    }
+
+    /// The file the oldest running job is at, and how many it writes: the status line's piece
+    /// while the Render window is closed.
+    pub(crate) fn render_progress(&self) -> Option<(usize, usize)> {
+        let job = self.render.jobs.iter().find(|j| !j.task.is_done())?;
+        Some(((job.task.file().unwrap_or(0) + job.early.len() + 1).min(job.files()), job.files()))
     }
 
     /// Whether a render runs, or waits to run, the instances that play, or the engine has not
@@ -918,9 +925,7 @@ impl App {
                 None => break,
             }
         }
-        if self.lower != Some(Lower::Render) {
-            self.toggle_lower(Lower::Render);
-        }
+        self.open_task(Lower::Render);
     }
 
     /// Each frame: moves the jobs on, a plug-in phase only in a frame the playing plug-ins
@@ -1010,7 +1015,7 @@ impl App {
 
     fn render_layout_in(&self, zone: Rect) -> RenderLayout {
         let mut out = RenderLayout::empty(zone);
-        out.grip = panel::grip_rect(zone);
+        out.grip = self.grip_of(Lower::Render, zone);
         let inner = panel::inner(zone);
         let output = Rect::from_min_max(pos2(inner.right() - OUTPUT_W, inner.top()), inner.max);
         let settings =
@@ -1139,7 +1144,7 @@ impl App {
     }
 
     fn render_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
-        let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
+        let pointer = self.pointer_in(self.part_of(Lower::Render), zone);
         let (hover, over, pressed, released) = (pointer.hover, pointer.over, pointer.pressed, pointer.released);
         let events = self.turned(&pointer);
         let layout = self.render_layout_in(zone);

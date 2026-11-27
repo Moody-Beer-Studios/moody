@@ -1282,12 +1282,55 @@ impl Rig {
     /// is drawn in cuts. Empty when every panel kept to its room.
     pub fn texts_cut_in_lower_zone(&self) -> Vec<String> {
         let zone = self.app.lower_zone().expect("the lower zone is not shown");
+        self.texts_cut_in(zone)
+    }
+
+    /// The text the last frame drew in `rect` that is not whole inside it, as
+    /// `texts_cut_in_lower_zone` has it.
+    pub fn texts_cut_in(&self, rect: egui::Rect) -> Vec<String> {
         let views = moody_ui::scrolled_views(&self.ctx);
         let mut cut = Vec::new();
         for clipped in &self.output.shapes {
-            cut_texts(&clipped.shape, clipped.clip_rect, zone, &views, &mut cut);
+            cut_texts(&clipped.shape, clipped.clip_rect, rect, &views, &mut cut);
         }
         cut
+    }
+
+    /// The text the last frame drew in the task's window titled `title`, inside the main
+    /// window, that is not whole inside it: only what the window drew, not what it covers.
+    pub fn texts_cut_in_task(&self, title: &str) -> Vec<String> {
+        let rect = self.task_window(title);
+        let views = moody_ui::scrolled_views(&self.ctx);
+        let mut cut = Vec::new();
+        for clipped in self.output.shapes.iter().filter(|c| rect.expand(1.0).contains_rect(c.clip_rect)) {
+            cut_texts(&clipped.shape, clipped.clip_rect, rect, &views, &mut cut);
+        }
+        cut
+    }
+
+    /// Where the task's window titled `title` (Render, Media files, Arrangement) was drawn
+    /// inside the main window, title line and all.
+    pub fn task_window(&self, title: &str) -> egui::Rect {
+        let windows = self.app.task_windows();
+        let found = windows.iter().find(|(shown, _)| *shown == title);
+        found.and_then(|(_, rect)| *rect).unwrap_or_else(|| panic!("no window \"{title}\" inside the main one: {windows:?}"))
+    }
+
+    /// Fails when the task's window titled `title`, as it opens and at its least, draws text
+    /// cut by an edge. It has its size back after.
+    pub fn task_keeps_to_its_room(&mut self, title: &str, what: &str) {
+        self.frame(vec![], NONE);
+        let rect = self.task_window(title);
+        let cut = self.texts_cut_in_task(title);
+        assert!(cut.is_empty(), "{what}, at {:?}: {cut:#?}", rect.size());
+        let size = self.app.size_task_window(title, None);
+        self.frame(vec![], NONE);
+        let least = self.task_window(title);
+        assert!(least.area() < rect.area(), "{what}: the window did not get smaller");
+        let cut = self.texts_cut_in_task(title);
+        assert!(cut.is_empty(), "{what}, at its least ({:?}): {cut:#?}", least.size());
+        self.app.size_task_window(title, size);
+        self.frame(vec![], NONE);
     }
 
     /// Drags the lower zone's top edge as far down as it goes: the zone at its least.

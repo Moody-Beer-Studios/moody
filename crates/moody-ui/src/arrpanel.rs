@@ -1,6 +1,6 @@
-//! The Arrangement panel (O-3; DESIGN §15), in the lower zone: the arrangement that plays
-//! as a list of its entries beside the list of the project's sections, as Cubase's
-//! arranger has its chain beside its events. A section is added by a double click or by
+//! The Arrangement window (O-3; DESIGN §15; the design page's `lower`, a task's window of
+//! its own): the arrangement that plays as a list of its entries over the list of the
+//! project's sections, as Cubase's arranger has its chain beside its events. A section is added by a double click or by
 //! dragging it into the list, an entry is dragged to another place, plays as many times
 //! as its count says and goes with its cross. The row on top chooses which arrangement
 //! plays, or the timeline as it lies, and makes, copies, names, deletes and applies one.
@@ -144,9 +144,9 @@ fn place_at(list: Rect, scroll: f32, count: usize, y: f32) -> usize {
 }
 
 impl App {
-    /// Whether the lower zone shows the Arrangement panel.
+    /// Whether the Arrangement window is shown.
     pub fn arrangement_shown(&self) -> bool {
-        self.lower == Some(Lower::Arrangement)
+        self.panel_shown(Lower::Arrangement)
     }
 
     /// Where the Arrangement panel is, while it is shown.
@@ -159,9 +159,9 @@ impl App {
         let project = self.session.project();
         let chosen = self.session.view().arrangement;
 
-        // The top row: what can play from the left, what to do with it from the right.
+        // The top row: what can play. The buttons that act on it are at the foot.
         let mut tabs = Vec::new();
-        let mut x = inner.left() + 88.0;
+        let mut x = inner.left();
         let names =
             std::iter::once((None, "Timeline")).chain(project.props.arrangements.iter().map(|a| (Some(a.id), a.name.as_str())));
         for (id, name) in names {
@@ -169,18 +169,22 @@ impl App {
             tabs.push((id, Rect::from_min_size(pos2(x, inner.top()), vec2(w, TOP_H))));
             x += w + 3.0;
         }
-        let count = ArrangementButton::ALL.len() as f32;
-        let first = (inner.right() - count * (BUTTON_W + 3.0) + 3.0).max(x + 12.0);
-        let buttons = ArrangementButton::ALL.iter().enumerate();
-        let buttons = buttons.map(|(n, b)| {
-            (*b, Rect::from_min_size(pos2(first + n as f32 * (BUTTON_W + 3.0), inner.top()), vec2(BUTTON_W, TOP_H)))
+        let count = ArrangementButton::ALL.len();
+        let foot = Rect::from_min_max(pos2(inner.left(), inner.bottom() - TOP_H), inner.right_bottom());
+        // The foot's buttons share its width, but grow no wider than twice their least.
+        let w = ((foot.width() - 3.0 * (count as f32 - 1.0)) / count as f32).min(BUTTON_W * 2.0);
+        let buttons = ArrangementButton::ALL.into_iter().enumerate().map(|(n, button)| {
+            (button, Rect::from_min_size(pos2(foot.left() + n as f32 * (w + 3.0), foot.top()), vec2(w, TOP_H)))
         });
 
-        // Two lists side by side: the entries, and the sections to take from.
+        // Two lists, one over the other: the entries, and the sections to take from, which
+        // has the room its sections need, up to two fifths of the window.
         let top = inner.top() + TOP_H + 8.0 + HEAD_H;
-        let split = inner.left() + (inner.width() * 0.58).clamp(260.0, 620.0);
-        let entries = Rect::from_min_max(pos2(inner.left(), top), pos2(split - 8.0, inner.bottom()));
-        let sections = Rect::from_min_max(pos2(split + 8.0, top), pos2((split + 8.0 + 360.0).min(inner.right()), inner.bottom()));
+        let bottom = foot.top() - 8.0;
+        let regions = project.props.sections.iter().filter(|s| !s.is_marker()).count().max(2) as f32;
+        let sections_h = (regions * ROW_H).min(((bottom - top) * 0.4).max(2.0 * ROW_H));
+        let sections = Rect::from_min_max(pos2(inner.left(), bottom - sections_h), pos2(inner.right(), bottom));
+        let entries = Rect::from_min_max(pos2(inner.left(), top), pos2(inner.right(), sections.top() - 8.0 - HEAD_H));
         let in_sight = |list: Rect, r: Rect| r.bottom() > list.top() && r.top() < list.bottom();
 
         let mut rows = Vec::new();
@@ -205,7 +209,9 @@ impl App {
                 available.push((section.id, rect));
             }
         }
-        let over = hover.filter(|p| p.x >= entries.left() && p.x <= entries.right() && p.y >= entries.top() - HEAD_H);
+        let over = hover.filter(|p| {
+            p.x >= entries.left() && p.x <= entries.right() && p.y >= entries.top() - HEAD_H && p.y <= entries.bottom()
+        });
         let drop = match (self.arrangement_panel.drag.filter(|d| d.moved), over, listed) {
             (Some(_), Some(p), Some(_)) => {
                 let place = place_at(entries, self.arrangement_panel.entries_scroll, total, p.y);
@@ -215,7 +221,7 @@ impl App {
         };
         ArrangementLayout {
             zone,
-            grip: panel::grip_rect(zone),
+            grip: self.grip_of(Lower::Arrangement, zone),
             tabs,
             buttons: buttons.collect(),
             entries,
@@ -235,7 +241,7 @@ impl App {
     }
 
     fn arrangement_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
-        let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
+        let pointer = self.pointer_in(self.part_of(Lower::Arrangement), zone);
         let events = self.turned(&pointer);
         self.arrangement_panel.hover = pointer.hover;
         let layout = self.arrangement_layout_in(zone, pointer.hover);
@@ -403,9 +409,6 @@ impl App {
         panel::draw_ground(painter, t, layout.zone, self.zone.grip.held());
         let small = FontId::proportional(10.0);
         let body = FontId::proportional(11.0);
-        let inner = panel::inner(layout.zone);
-        let top = inner.top() + TOP_H * 0.5;
-        painter.text(pos2(inner.left(), top), Align2::LEFT_CENTER, "Arrangement", FontId::proportional(13.0), t.text);
 
         let project = self.session.project();
         let sections = &project.props.sections;
@@ -426,7 +429,7 @@ impl App {
         }
 
         // The heads of the two lists.
-        let head = layout.entries.top() - HEAD_H * 0.5;
+        let head = |list: Rect| list.top() - HEAD_H * 0.5;
         let says = match listed {
             Some(a) => {
                 let played = a.played(sections).len();
@@ -434,8 +437,9 @@ impl App {
             }
             None => "Plays".to_string(),
         };
-        painter.text(pos2(layout.entries.left() + 4.0, head), Align2::LEFT_CENTER, says, small.clone(), t.dim);
-        painter.text(pos2(layout.sections.left() + 4.0, head), Align2::LEFT_CENTER, "Sections", small.clone(), t.dim);
+        painter.text(pos2(layout.entries.left() + 4.0, head(layout.entries)), Align2::LEFT_CENTER, says, small.clone(), t.dim);
+        let sections_head = pos2(layout.sections.left() + 4.0, head(layout.sections));
+        painter.text(sections_head, Align2::LEFT_CENTER, "Sections", small.clone(), t.dim);
         for list in [layout.entries, layout.sections] {
             let y = list.top() - 2.5;
             painter.line_segment([pos2(list.left(), y), pos2(list.right(), y)], Stroke::new(1.0, t.line));
@@ -461,7 +465,7 @@ impl App {
         match listed {
             Some(a) if a.entries.is_empty() => {
                 let hint = "Nothing plays yet: double-click a section, or drag it here";
-                clip.text(layout.entries.left_top() + vec2(4.0, 12.0), Align2::LEFT_CENTER, hint, body.clone(), t.dim);
+                hint_at(&clip, layout.entries, hint, &body, t.dim);
             }
             Some(a) => {
                 for r in &layout.rows {
@@ -487,7 +491,7 @@ impl App {
                     true => "The timeline plays as it lies. New makes an arrangement of the sections as they lie",
                     false => "The timeline plays as it lies. Choose an arrangement above to play and change it",
                 };
-                clip.text(layout.entries.left_top() + vec2(4.0, 12.0), Align2::LEFT_CENTER, hint, body.clone(), t.dim);
+                hint_at(&clip, layout.entries, hint, &body, t.dim);
             }
         }
         if let Some((_, y)) = layout.drop {
@@ -498,7 +502,7 @@ impl App {
         let clip = painter.with_clip_rect(layout.sections);
         if layout.available.is_empty() {
             let hint = "There are no sections yet: double-click in the Sections lane";
-            clip.text(layout.sections.left_top() + vec2(4.0, 12.0), Align2::LEFT_CENTER, hint, body.clone(), t.dim);
+            hint_at(&clip, layout.sections, hint, &body, t.dim);
         }
         for (id, r) in &layout.available {
             row(&clip, *r, *id, false, r.right());
@@ -519,4 +523,10 @@ impl App {
             }
         }
     }
+}
+
+/// A hint at the top of `list`, wrapped to its width.
+fn hint_at(painter: &Painter, list: Rect, hint: &str, font: &FontId, ink: egui::Color32) {
+    let galley = painter.layout(hint.to_string(), font.clone(), ink, list.width() - 8.0);
+    painter.galley(list.left_top() + vec2(4.0, 5.0), galley, ink);
 }

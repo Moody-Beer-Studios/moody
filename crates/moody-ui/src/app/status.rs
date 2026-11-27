@@ -130,6 +130,7 @@ impl App {
             Capture,
             Dropouts,
             Comments,
+            Task(Lower),
         }
         struct Piece {
             id: &'static str,
@@ -160,6 +161,24 @@ impl App {
                     self.key_label(crate::commentlist::WINDOW),
                     crate::commentlist::WINDOW,
                 ),
+            });
+        }
+        // What a task's window has to say while it is closed; a click opens it.
+        if let Some((n, of)) = self.render_progress().filter(|_| !self.panel_shown(Lower::Render)) {
+            pieces.push(Piece {
+                id: "render",
+                parts: vec![Bit::Icon(Icon::Render), Bit::words(format!("Rendering {n} of {of}"))],
+                act: Act::Task(Lower::Render),
+                tip: ("Render — a click opens its window".into(), self.key_label("render.panel"), "render.panel"),
+            });
+        }
+        let offline = self.offline().len();
+        if offline > 0 && !self.panel_shown(Lower::Media) {
+            pieces.push(Piece {
+                id: "offline",
+                parts: vec![Bit::Words { text: format!("{offline} offline"), max: f32::INFINITY, ink: Some(t.armed) }],
+                act: Act::Task(Lower::Media),
+                tip: ("Audio files offline — a click opens Media files, which relinks them".into(), None, "media.panel"),
             });
         }
         if let Some((n, of)) = plugins {
@@ -300,6 +319,7 @@ impl App {
                     places::STATUS_DROPOUTS
                 }
                 Act::Comments => places::STATUS_COMMENTS,
+                Act::Task(_) => places::STATUS_TASK,
             };
             if piece.act != Act::None && pointer.over.is_some_and(|p| rect.contains(p)) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -332,6 +352,7 @@ impl App {
                 Act::Capture => self.run_command("transport.capture", Value::Null),
                 Act::Dropouts => self.xruns_seen = load.xruns,
                 Act::Comments => self.open_comment_window(),
+                Act::Task(lower) => self.open_task(lower),
                 Act::None => {
                     if pointer.press().is_some() && !named {
                         self.press_on(places::STATUS_REST);

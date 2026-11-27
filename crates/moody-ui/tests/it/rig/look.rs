@@ -54,13 +54,32 @@ impl Rig {
     }
 
     fn drawn_texts(&self) -> Vec<(Rect, String)> {
-        let mut found = Vec::new();
+        // Each text with the clip it was drawn in.
+        let mut found: Vec<(Rect, String, Rect)> = Vec::new();
         self.drawn(|output| {
             for clipped in &output.shapes {
-                collect(&clipped.shape, clipped.clip_rect, &mut found);
+                let mut texts = Vec::new();
+                collect(&clipped.shape, clipped.clip_rect, &mut texts);
+                found.extend(texts.into_iter().map(|(rect, text)| (rect, text, clipped.clip_rect)));
             }
         });
-        found
+        if self.window.is_none() {
+            // What a task's window drawn inside the main one covers is not read: text under
+            // it drawn before its title, the first text the window draws.
+            for (title, rect) in self.app.task_windows() {
+                let Some(window) = rect else { continue };
+                let title_line = window.with_max_y(window.top() + 24.0);
+                let Some(at) = found.iter().position(|(r, text, _)| text == title && title_line.contains_rect(*r)) else {
+                    continue;
+                };
+                let mut n = 0;
+                found.retain(|(r, _, _)| {
+                    n += 1;
+                    n > at || !window.intersects(*r)
+                });
+            }
+        }
+        found.into_iter().map(|(rect, text, _)| (rect, text)).collect()
     }
 
     /// Where item `n` of track `row` is drawn, with a margin of a few points: a rect to

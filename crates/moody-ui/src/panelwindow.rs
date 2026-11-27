@@ -10,8 +10,10 @@
 //!   answers them as its own: Space, undo and the tools work whichever window is in front.
 //! - A press in one window is told to the others, so that what ends on a press elsewhere
 //!   (a field being typed in, a menu, the Editor's hold on the keys) ends.
-//! - The Comments window (`commentlist.rs`) is a third window of its own, run the same way.
-//!   It is never docked: where the system gives no windows it is drawn inside the main one.
+//! - The three tasks, Render, Media files and the Arrangement, and the Comments window
+//!   (`commentlist.rs`) are windows of their own too, run the same way. They are never
+//!   docked: where the system gives no windows each is drawn inside the main one, over the
+//!   timeline, with a title line and a cross (`tasks_inside`).
 
 use crate::app::App;
 use crate::mixer::MIN_LOWER_H;
@@ -24,6 +26,34 @@ pub(crate) const DOCK: &str = "view.dock_panel";
 
 /// The narrowest a panel's window gets.
 const MIN_W: f32 = 480.0;
+
+/// The windows that hold a panel: the mixer's, the Editor's, then the three tasks'.
+pub(crate) const SLOTS: usize = 5;
+/// Those and the Comments window.
+const WINDOWS: usize = SLOTS + 1;
+/// The panels that can live in a window, in the order of their slots.
+const PANELS: [Lower; SLOTS] = [Lower::Mixer, Lower::Editor, Lower::Render, Lower::Media, Lower::Arrangement];
+
+/// The size a panel's window has the first time it opens.
+fn first_size(lower: Lower) -> Vec2 {
+    match lower {
+        Lower::Mixer => vec2(1100.0, 600.0),
+        Lower::Render => vec2(1300.0, 440.0),
+        Lower::Media => vec2(820.0, 440.0),
+        Lower::Arrangement => vec2(380.0, 520.0),
+        _ => vec2(1000.0, 520.0),
+    }
+}
+
+/// The smallest a panel's window gets.
+fn least_size(lower: Lower) -> Vec2 {
+    match lower {
+        Lower::Arrangement => vec2(320.0, 360.0),
+        Lower::Media => vec2(560.0, 300.0),
+        Lower::Render => vec2(900.0, MIN_LOWER_H),
+        _ => vec2(MIN_W, MIN_LOWER_H),
+    }
+}
 
 /// A panel that lives in a window of its own: whether the window is shown, and where it
 /// was and how big, for the next time.
@@ -46,7 +76,7 @@ impl Second {
     fn slot(self) -> usize {
         match self {
             Second::Panel(lower) => lower.slot().unwrap_or_default(),
-            Second::Comments => 2,
+            Second::Comments => SLOTS,
         }
     }
 }
@@ -62,23 +92,25 @@ pub(crate) struct Away {
 
 #[derive(Default)]
 pub(crate) struct Outs {
-    panels: [Option<Out>; 2],
+    panels: [Option<Out>; SLOTS],
     /// The Comments window, once it was opened.
     pub(crate) comments: Option<Out>,
     /// It is to come to the front.
     pub(crate) raise_comments: bool,
-    hands: [Hand; 3],
+    /// The panel whose window is to come to the front.
+    pub(crate) raise: Option<Lower>,
+    hands: [Hand; WINDOWS],
     /// Where and how big each window was asked to be when it was opened: the system moves
     /// it from there, and is not asked again while it is shown.
-    built: [Option<(Option<Pos2>, Vec2)>; 3],
+    built: [Option<(Option<Pos2>, Vec2)>; WINDOWS],
     pub(crate) keys: Option<Away>,
     /// The window a menu was opened in, which draws it: none is the main window.
     pub(crate) menu_in: Option<Second>,
     /// The presses so far, the window of the last (none is the main one), and how many
-    /// each window has been told of: the main one, then the two panels', the comments'.
+    /// each window has been told of: the main one, then the panels', the comments'.
     presses: u64,
     press_in: Option<Second>,
-    told: [u64; 4],
+    told: [u64; WINDOWS + 1],
     /// Whether the system gives windows; a panel's window has the keys; the palette or the
     /// settings were open last frame.
     pub(crate) windows: bool,
@@ -95,6 +127,13 @@ impl Outs {
         self.panels[lower.slot()?].as_mut()
     }
 
+    /// The task `lower` has a window, shown or not, from the first time it is asked for.
+    pub(crate) fn task(&mut self, lower: Lower) {
+        if let Some(slot) = lower.slot().filter(|_| lower.task()) {
+            self.panels[slot].get_or_insert(Out { open: false, pos: None, size: first_size(lower) });
+        }
+    }
+
     /// Gestures that are not in the table fail in the panels' windows too: the tests'.
     pub(crate) fn strict(&mut self) {
         self.hands.iter_mut().for_each(|hand| hand.strict = true);
@@ -103,13 +142,13 @@ impl Outs {
     /// As the view file keeps them: the panel's name, whether its window is shown, where
     /// it is and how big.
     pub(crate) fn kept(&self) -> Vec<crate::viewfile::PanelWindow> {
-        let panels = [Lower::Mixer, Lower::Editor].into_iter();
+        let panels = PANELS.into_iter();
         let panels = panels.filter_map(|lower| self.of(lower).map(|out| (lower.name().to_string(), *out).into()));
         panels.chain(self.comments.map(|out| (COMMENTS.to_string(), out).into())).collect()
     }
 
     pub(crate) fn restore(&mut self, kept: &[crate::viewfile::PanelWindow]) {
-        (self.panels, self.comments) = ([None; 2], None);
+        (self.panels, self.comments) = ([None; SLOTS], None);
         for window in kept {
             if window.panel == COMMENTS {
                 self.comments = Some(window.out());
@@ -129,13 +168,13 @@ impl Outs {
 const COMMENTS: &str = "comments";
 
 fn title(lower: Lower) -> &'static str {
-    if lower == Lower::Mixer { "Mixer" } else { "Editor" }
+    lower.title()
 }
 
 fn named(args: &serde_json::Value) -> Result<Lower, String> {
     let name = args["panel"].as_str().unwrap_or_default();
     Lower::named(name)
-        .filter(|lower| lower.slot().is_some())
+        .filter(|lower| lower.slot().is_some() && !lower.task())
         .ok_or(format!("the panels are \"mixer\" and \"editor\", not \"{name}\""))
 }
 
@@ -152,8 +191,7 @@ impl App {
             out.open = true;
             return;
         }
-        let size = if lower == Lower::Mixer { vec2(1100.0, 600.0) } else { vec2(1000.0, 520.0) };
-        self.out.panels[slot] = Some(Out { open: true, pos: None, size });
+        self.out.panels[slot] = Some(Out { open: true, pos: None, size: first_size(lower) });
         if self.lower == Some(lower) {
             self.lower = lower.other().filter(|other| self.out.of(*other).is_none());
         }
@@ -164,7 +202,7 @@ impl App {
     /// `view.dock_panel`: the panel is shown in the lower zone again, in place of what was
     /// there, and its window is gone.
     pub(crate) fn dock_panel(&mut self, lower: Lower) {
-        let Some(slot) = lower.slot() else { return };
+        let Some(slot) = lower.slot().filter(|_| !lower.task()) else { return };
         if self.out.panels[slot].take().is_none() {
             return;
         }
@@ -178,10 +216,10 @@ impl App {
         self.finish_level_edit(true);
         self.mixer.filtering = false;
         self.zone.grip = crate::panel::Grip::default();
-        if lower == Lower::Mixer {
-            self.mixer.press = crate::mixer::MixPress::None;
-        } else {
-            self.editor_lets_go();
+        match lower {
+            Lower::Mixer => self.mixer.press = crate::mixer::MixPress::None,
+            Lower::Editor => self.editor_lets_go(),
+            _ => {}
         }
         if let Some(slot) = lower.slot() {
             self.out.hands[slot] = Hand::default();
@@ -204,6 +242,7 @@ impl App {
         self.out.windows = !ctx.embed_viewports();
         if !self.out.windows {
             // Kept from where there were windows: back into the main one.
+            // A task stays out: it is drawn inside the main window (`tasks_inside`).
             for lower in [Lower::Mixer, Lower::Editor] {
                 if let Some(out) = self.out.of(lower).copied() {
                     self.out.panels[lower.slot().unwrap_or_default()] = None;
@@ -250,21 +289,29 @@ impl App {
     /// parts: each runs the panel's frame with its own pointer.
     pub(crate) fn panel_windows_ui(&mut self, ctx: &egui::Context) {
         self.out.focused = false;
-        for lower in [Lower::Mixer, Lower::Editor] {
+        for lower in PANELS {
             let Some(slot) = lower.slot() else { continue };
             let Some(out) = self.out.panels[slot].filter(|out| out.open && self.out.windows) else {
-                (self.zone.out[slot], self.out.built[slot]) = (None, None);
+                // A task drawn inside the main window keeps the place it was given there.
+                if !(lower.task() && !self.out.windows && self.out.panels[slot].is_some_and(|out| out.open)) {
+                    self.zone.out[slot] = None;
+                }
+                self.out.built[slot] = None;
                 continue;
             };
             let (pos, size) = *self.out.built[slot].get_or_insert((out.pos, out.size));
             let mut builder = egui::ViewportBuilder::default()
                 .with_title(title(lower))
                 .with_inner_size(size)
-                .with_min_inner_size([MIN_W, MIN_LOWER_H]);
+                .with_min_inner_size(least_size(lower));
             if let Some(pos) = pos {
                 builder = builder.with_position(pos);
             }
             let id = egui::ViewportId::from_hash_of(("panel", lower.name()));
+            if self.out.raise == Some(lower) {
+                self.out.raise = None;
+                ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
+            }
             ctx.show_viewport_immediate(id, builder, |ui, _| self.second_window(ui, Second::Panel(lower)));
         }
         let slot = Second::Comments.slot();
@@ -341,5 +388,126 @@ impl App {
                 out.open = false;
             }
         }
+    }
+}
+
+/// The title line of a task's window drawn inside the main one.
+const TITLE_H: f32 = 24.0;
+/// Below the top bar, and from the window's edges, where a task's window inside the main
+/// one stands; each further one a step down and to the right of the one before.
+const INSIDE_TOP: f32 = 84.0;
+const INSIDE_EDGE: f32 = 16.0;
+const INSIDE_STEP: f32 = 24.0;
+
+impl App {
+    /// The part a panel takes the pointer as: a task's window drawn inside the main one is
+    /// a part of its own, over the rest; anywhere else the panel is the lower zone's, or
+    /// has a window and its pointer to itself.
+    pub(crate) fn part_of(&self, lower: Lower) -> crate::pointer::Part {
+        match lower.slot().filter(|_| lower.task() && !self.out.windows) {
+            Some(slot) => crate::pointer::Part::Task(slot),
+            None => crate::pointer::Part::Lower,
+        }
+    }
+
+    /// Where the task `lower`'s window stands inside the main window `content`, as the
+    /// `nth` of those shown: as big as it was asked to be, as far as the window has room.
+    fn inside_rect(&self, lower: Lower, nth: usize, content: egui::Rect) -> Option<egui::Rect> {
+        let out = self.out.of(lower).filter(|out| out.open)?;
+        let step = INSIDE_STEP * nth as f32;
+        let room = egui::Rect::from_min_max(
+            egui::pos2(content.left() + INSIDE_EDGE, content.top() + INSIDE_TOP),
+            egui::pos2(content.right() - INSIDE_EDGE, content.bottom() - INSIDE_EDGE - crate::kit::status::HEIGHT),
+        );
+        let size = vec2(out.size.x.min(room.width() - step), (out.size.y + TITLE_H).min(room.height() - step));
+        let left = (room.center().x - size.x / 2.0 + step).min(room.right() - size.x).max(room.left());
+        Some(egui::Rect::from_min_size(egui::pos2(left, room.top() + step), size))
+    }
+
+    /// Where the system gives no windows, the tasks' windows that are shown are drawn inside
+    /// the main one, over the timeline: a title line with a cross, and the panel under it.
+    /// Before the main window's parts, so that a press on one is its own.
+    pub(crate) fn tasks_inside(&mut self, ctx: &egui::Context) {
+        if self.out.windows {
+            return;
+        }
+        let content = ctx.content_rect();
+        let shown: Vec<Lower> = PANELS.into_iter().filter(|lower| lower.task() && self.panel_shown(*lower)).collect();
+        // The last one shown is on top: it takes the pointer first, and is drawn last.
+        let placed: Vec<(Lower, egui::Rect)> =
+            shown.iter().enumerate().filter_map(|(n, lower)| Some((*lower, self.inside_rect(*lower, n, content)?))).collect();
+        let mut close = None;
+        for (lower, rect) in placed.iter().rev() {
+            let zone = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.top() + TITLE_H), rect.max);
+            let title = egui::Rect::from_min_max(rect.min, egui::pos2(rect.right(), zone.top()));
+            let cross = egui::Rect::from_center_size(
+                egui::pos2(title.right() - crate::panel::BUTTON_H / 2.0 - 4.0, title.center().y),
+                vec2(crate::panel::BUTTON_H, crate::panel::BUTTON_H),
+            );
+            let id = egui::Id::unique(("task inside", lower.name()));
+            let theme = self.theme.clone();
+            // A layer of its own over the main window's parts, with no window of egui's: it
+            // neither fades in nor waits a frame to know its size.
+            let layer = egui::LayerId::new(egui::Order::Foreground, id);
+            let mut ui = egui::Ui::new(ctx.clone(), id, egui::UiBuilder::new().layer_id(layer).max_rect(*rect));
+            let painter = ui.painter().clone();
+            crate::kit::menu::frame(&painter, &theme, *rect);
+            painter.text(
+                title.center(),
+                egui::Align2::CENTER_CENTER,
+                lower.title(),
+                egui::FontId::proportional(12.0),
+                theme.text,
+            );
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(zone));
+            child.set_clip_rect(zone);
+            self.lower_panel(&mut child, *lower);
+            // The title line: after the panel, which takes no press there.
+            let pointer = self.pointer_in(self.part_of(*lower), *rect);
+            crate::kit::button::close(&painter, &theme, cross, crate::kit::State::hovered(cross, pointer.over));
+            if let Some(p) = pointer.press() {
+                if cross.contains(p) {
+                    self.did(crate::gestures::panels::TASK_CLOSE, crate::gestures::Kind::Click);
+                    close = Some(*lower);
+                } else {
+                    self.press_on(crate::gestures::panels::TASK_TITLE);
+                }
+            }
+        }
+        if let Some(lower) = close {
+            self.toggle_lower(lower);
+        }
+    }
+
+    /// Where the task `lower`'s window was drawn inside the main one last frame, title line
+    /// and all: none while it is not, or is a window of the system's.
+    pub(crate) fn task_inside(&self, lower: Lower) -> Option<egui::Rect> {
+        if self.out.windows || !self.panel_shown(lower) {
+            return None;
+        }
+        let zone = self.zone.of(lower);
+        zone.is_positive().then(|| egui::Rect::from_min_max(egui::pos2(zone.left(), zone.top() - TITLE_H), zone.max))
+    }
+}
+
+impl App {
+    /// The titles of the tasks' windows shown, `Render`, `Media files` or `Arrangement`, and
+    /// where each was drawn inside the main window, when it was: for the tests.
+    pub fn task_windows(&self) -> Vec<(&'static str, Option<egui::Rect>)> {
+        PANELS
+            .into_iter()
+            .filter(|lower| lower.task() && self.panel_shown(*lower))
+            .map(|lower| (lower.title(), self.task_inside(lower)))
+            .collect()
+    }
+}
+
+impl App {
+    /// The task's window titled `title` is given `size`, or its least when none, as the user
+    /// would drag it; the size it had. For the tests, where it is drawn inside the main one.
+    pub fn size_task_window(&mut self, title: &str, size: Option<Vec2>) -> Option<Vec2> {
+        let lower = PANELS.into_iter().find(|lower| lower.task() && lower.title() == title)?;
+        let out = self.out.of_mut(lower)?;
+        Some(std::mem::replace(&mut out.size, size.unwrap_or(least_size(lower))))
     }
 }

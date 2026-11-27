@@ -38,6 +38,7 @@ mod seams;
 mod settings;
 mod stretch;
 mod takes;
+mod tasks;
 mod topbar;
 mod tracklist;
 mod tracks;

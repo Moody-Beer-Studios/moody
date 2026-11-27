@@ -147,7 +147,8 @@ impl App {
             self.tempo_h = view.tempo_h as f32;
             (self.shown_lanes, self.lanes_before) = (view.lanes, None);
             self.out.restore(&view.windows);
-            self.lower = Lower::named(&view.lower).filter(|lower| self.out.of(*lower).is_none());
+            // A task kept as the lower zone's by an older view is a window now, and not opened.
+            self.lower = Lower::named(&view.lower).filter(|lower| !lower.task() && self.out.of(*lower).is_none());
             self.lower_h = view.lower_h as f32;
             self.session.view_mut().cursor = view.cursor;
             let project = self.session.project();

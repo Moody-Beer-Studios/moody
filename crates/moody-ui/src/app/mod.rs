@@ -1408,6 +1408,7 @@ impl App {
         self.comment_list_pointer();
         self.properties_pointer();
         self.fx_windows_pointer(ctx);
+        self.tasks_inside(ctx);
         if self.shuttle != 0.0 || self.frames < 3 {
             ctx.request_repaint();
         }

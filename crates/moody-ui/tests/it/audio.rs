@@ -185,8 +185,11 @@ fn monitor_fx_are_heard_on_the_monitors_alone_kept_for_the_machine_and_never_ren
     let rendered = moody_engine::Audio::load_wav(&path).unwrap();
     let peak = rendered.channels[0].iter().fold(0f32, |m, x| m.max(x.abs()));
     assert!(near(peak, full), "rendered without the monitor fx: {peak} of {full}");
-    // The switch bypasses it; removed, it is gone from the machine too.
-    rig.open_mixer();
+    // The switch bypasses it; removed, it is gone from the machine too. The render opened
+    // its window beside the mixer, which stays: it is closed.
+    assert!(rig.app.render_shown() && rig.app.mixer_shown());
+    rig.app.run_menu("render.panel");
+    rig.frame(vec![], NONE);
     let row = rig.mixer().monitor.fx[0].1;
     rig.click(moody_ui::bypass_switch(row).center(), NONE);
     assert!(rig.app.monitor_fx()[0].bypass);
