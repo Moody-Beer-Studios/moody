@@ -134,7 +134,8 @@ fn a_rubber_band_keeps_its_anchor_in_time_while_the_view_scrolls() {
     let edge = pos2(rig.app.layout().lanes.left() + 4.0, rig.at(0.0, 0, 0.5).y);
     rig.move_to(anchor + vec2(-100.0, -20.0), NONE);
     rig.move_to(edge, NONE);
-    rig.hold(3.0, NONE);
+    // However wide the lanes are, the view has time to get back.
+    rig.hold(4.0, NONE);
     assert_eq!(rig.app.layout().scroll_t, 0.0, "scrolled back to the start");
     assert_eq!(
         rig.selected_items(),

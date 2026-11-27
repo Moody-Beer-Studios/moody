@@ -146,6 +146,8 @@ fn dragging_a_section_edge_resizes_it_as_one_undo_step_and_its_body_within_itsel
     assert_eq!(rig.app.session().undo_title(), Some("Add section"), "the drag was a single step");
 
     rig.wait(1.0);
+    // Its end is just past the lanes' right edge.
+    rig.scroll_by(2.0);
     let end = rig.in_sections(20.0) - vec2(2.0, 0.0);
     rig.drag(end, end - vec2(240.0, 0.0), NONE);
     assert_eq!((rig.sections()[0].start, rig.sections()[0].len), (4.0, 12.0));

@@ -252,8 +252,14 @@ fn a_playhead_leaving_the_view_to_the_left_pages_back_to_the_right_edge() {
     // Content far to the right, so that the view may go there.
     rig.click(rig.at(2.0, 0, 0.6), NONE);
     rig.app.session_mut().run("item.move_by", serde_json::json!({ "seconds": 100.0 })).unwrap();
-    for _ in 0..30 {
+    // Right a bar at a time, to just after the view has paged twice: where the pages fall
+    // depends on how wide the lanes are.
+    let mut pages = 0;
+    while pages < 2 {
+        let before = rig.app.layout().scroll_t;
         rig.key(Key::CloseBracket, NONE);
+        pages += (rig.app.layout().scroll_t != before) as usize;
+        assert!(rig.app.session().view().cursor < 90.0, "the view never paged");
     }
     let (view, share) = (rig.app.layout().lanes.width() / rig.app.layout().pps as f32, |rig: &Rig| {
         let l = rig.app.layout();

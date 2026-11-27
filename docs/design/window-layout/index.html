@@ -462,13 +462,13 @@
         </table></div>
         <p>A right click on an item gives the app's menu, word for word; so do a take, a lane, a crossfade, the ruler, a section and an automation lane. They are in the mock.</p>
         <div class="here"><b>Decided here</b><ul>
-          <li>The header is 248 points wide in this design and 200 in the app. Nothing in the lanes depends on it.</li>
+          <li>The header is 248 points wide, in this design and in the app (as built 2026-11-27, decided over 200 so that the second line's pieces have room).</li>
           <li>The mock moves items in time only. Moving across tracks, slipping and copying are as built and not acted out here.</li>
         </ul></div>
         <div class="here build"><b>In the code</b> (<code>crates/moody-ui/src/timeline/</code>)<ul>
           <li><code>zones.rs</code>: <code>zone_at</code>, <code>zone_with_fades</code> and <code>zone_rect</code> go by named sizes: <code>TRIM_W</code> 6, <code>CORNER_W</code> 14, <code>CORNER_H</code> 12, <code>GAIN_H</code> 9, <code>GAIN_MIN_W</code> 60, <code>ZONES_MIN_W</code> 24, <code>FADES_MIN_H</code> 24, <code>FADES_MIN_W</code> 48, <code>FULL_H</code> 40, <code>SCALE_MIN</code> 0.6; <code>HANDLE_R</code> 6, <code>CUT_R</code> 5.</li>
           <li><code>items.rs</code>: <code>BEND_AFTER</code> 6, and the gain drag (0.1 dB a point, −60 to +24).</li>
-          <li><code>draw.rs</code>: the fills (0.24, 0.42 selected, 0.4 muted), the name's rule (wider than 48, row taller than 30), the frost outline. <code>wave.rs</code>: <code>MIN_BAND_H</code> 12. <code>mod.rs</code>: <code>HEADER_W</code> 200. <code>theme.rs</code>: <code>lit</code>.</li>
+          <li><code>draw.rs</code>: the fills (0.24, 0.42 selected, 0.4 muted), the name's rule (wider than 48, row taller than 30), the frost outline. <code>wave.rs</code>: <code>MIN_BAND_H</code> 12. <code>mod.rs</code>: <code>HEADER_W</code> 248. <code>theme.rs</code>: <code>lit</code>.</li>
         </ul></div>
         <div class="here build"><b>Narrow items</b> (built)<ul>
           <li>An item under 48 points wide has no fade corners and no fade dot: its ends trim over their whole height (<code>has_fades</code> in <code>zones.rs</code>).</li>
@@ -1796,7 +1796,6 @@
           <li><b>Docks.</b> <a href="#lower">Panels</a> has one dock, below, for the Mixer and the Editor. Where does the notes panel go when it comes: a third tenant below, or a window as the Arrangement is?</li>
           <li><b>Loop recording</b> shows nothing of the earlier passes until it stops. Should each pass appear as a lane as it ends?</li>
           <li><b>A lane has no mute of its own</b>, only <i>hear alone</i>. Is muting pieces enough?</li>
-          <li><b>The header is 248 points here and 200 in the app.</b> The second line's pieces need the room; decide before building <a href="#headers">Track headers</a>.</li>
           <li><b>A notes panel</b> on the right is planned and not drawn anywhere yet.</li>
           <li><b>Should a layout hold which tracks are shown?</b> Here it does not: visibility sets do that, and a layout is yours across projects while tracks are a project's.</li>
           <li><b>Is one of the three sets of headers missing a control you reach for?</b> Say which, and the set changes here.</li>

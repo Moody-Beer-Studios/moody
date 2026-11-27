@@ -533,6 +533,20 @@ pub fn near(range: Option<(f64, f64)>, want: Option<(f64, f64)>) -> bool {
 }
 
 impl Rig {
+    /// Scrolls the lanes `secs` later with the wheel, over their middle.
+    pub fn scroll_by(&mut self, secs: f64) {
+        let l = self.app.layout();
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(-(secs * l.pps) as f32, 0.0),
+            modifiers: NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        };
+        self.frame(vec![Event::PointerMoved(l.lanes.center()), wheel], NONE);
+        self.wait(0.1);
+    }
+
     /// The point in the Sections lane at `secs`.
     pub fn in_sections(&self, secs: f64) -> Pos2 {
         let l = self.app.layout();

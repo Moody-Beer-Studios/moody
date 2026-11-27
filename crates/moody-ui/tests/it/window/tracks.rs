@@ -165,8 +165,8 @@ fn a_folder_and_a_track_with_takes_and_automation_keep_the_pan_on_their_second_l
     // A plain track has all of it, the pan before the format.
     let plain = rig.head(1);
     assert!(plain.pan.unwrap().right() < plain.format.unwrap().left());
-    // A folder pans what plays through it. Inside it there is a step less room: beside the
-    // takes control the mode, which says when a lane is written, stays and the pan goes.
+    // A folder pans what plays through it. Inside it there is a step less room, and at 248
+    // points still enough for the pan beside the mode and the takes control.
     let ids = rig.track_ids();
     rig.press(rig.header(0, 0.5), NONE);
     rig.move_to(rig.header(0, 0.9), NONE);
@@ -176,7 +176,7 @@ fn a_folder_and_a_track_with_takes_and_automation_keep_the_pan_on_their_second_l
     let (folder, inside) = (rig.head(0), rig.head(1));
     assert_eq!((folder.track, inside.track), (ids[1], ids[0]));
     assert!(folder.as_one.is_some() && folder.pan.is_some());
-    assert!(inside.pan.is_none() && inside.automation.is_some(), "{inside:?}");
+    assert!(inside.pan.is_some() && inside.automation.is_some() && inside.format.is_none(), "{inside:?}");
     let pan = folder.pan.unwrap().center();
     rig.drag(pan, pan + vec2(26.0, 0.0), NONE);
     let folder = rig.app.session().project().track(ids[1]).unwrap().props.pan;
