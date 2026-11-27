@@ -126,6 +126,9 @@ pub struct Body {
     pub notes_given: u32,
     /// `Fx::transport` was called since the last ask.
     pub place_given: u32,
+    /// From the helper: it played the ask. Not when its audio half was busy on its main
+    /// thread or gone; Moody then counts the block as missed and sends what it carried again.
+    pub played: u32,
     pub place: Place,
     /// From the helper: the plug-in's tail now, seconds as bits.
     pub tail: u64,

@@ -7,8 +7,8 @@
 //! asks for the rest; before it asks for an editor it yields being the active app to the
 //! helper, which a background app needs to bring its window up with the keyboard.
 //!
-//! Two threads listen for each helper: one reads what it tells, one waits for its process
-//! to end. The main thread takes in what was told whenever it looks (`Remote::pump`), which
+//! Three threads serve each helper: one reads what it tells, one writes what Moody asks,
+//! one waits for its process to end. The main thread takes in what was told whenever it looks (`Remote::pump`), which
 //! `tick` does every frame; what the window reads is answered from what was taken in.
 
 use std::collections::{HashMap, HashSet};
@@ -90,6 +90,8 @@ struct Shared {
     asked_at: AtomicU64,
     /// How long a helper that lives may give nothing before it counts as not responding.
     stall: Duration,
+    /// When the write to its stdin that is under way began (`shm::now`); 0 while none is.
+    writing_since: AtomicU64,
     /// What the blocks cost since they were last read (`BlockCosts`): how many, and the sum
     /// and the most of the plug-in's work and of the hop, in nanoseconds. Stored by the
     /// audio thread after every block.
@@ -144,8 +146,8 @@ pub fn crashed() -> u64 {
 
 /// What the listening thread hands the main thread.
 enum Up {
-    /// The helper's stdin, once the process runs and has been asked to load.
-    Started(ChildStdin),
+    /// Where asks go to the helper's stdin, once the process runs and has been asked to load.
+    Started(Sender<Vec<u8>>),
     Told(Tell),
 }
 
@@ -181,10 +183,19 @@ fn listen(program: PathBuf, args: Vec<OsString>, load: String, tx: Sender<Up>, s
         shared.kill();
         return shared.end("no thread to wait for its helper on".into());
     }
-    let (Some(mut stdin), Some(stdout)) = (stdin, stdout) else { return };
-    let _ = stdin.write_all(load.as_bytes());
-    if tx.send(Up::Started(stdin)).is_err() {
-        // The load was given up: the stdin just dropped closes, and the helper ends.
+    let (Some(stdin), Some(stdout)) = (stdin, stdout) else { return };
+    let (asks, queue) = mpsc::channel();
+    let _ = asks.send(load.into_bytes());
+    let writing = std::thread::Builder::new().name("moody-host-write".into()).spawn({
+        let shared = shared.clone();
+        move || write(stdin, queue, shared)
+    });
+    if writing.is_err() {
+        shared.kill();
+        return shared.end("no thread to write to its helper on".into());
+    }
+    if tx.send(Up::Started(asks)).is_err() {
+        // The load was given up: once it is written the stdin closes, and the helper ends.
         return;
     }
     for line in BufReader::new(stdout).lines() {
@@ -204,6 +215,27 @@ fn listen(program: PathBuf, args: Vec<OsString>, load: String, tx: Sender<Up>, s
             Err(e) => eprintln!("a plug-in's helper said what cannot be read: {e}"),
         }
     }
+}
+
+/// Writes what Moody asks down the helper's stdin, in order, on a thread of its own: a
+/// helper that stops reading must not hold the window, and a state may be megabytes.
+fn write(mut stdin: ChildStdin, queue: Receiver<Vec<u8>>, shared: Arc<Shared>) {
+    for bytes in queue {
+        shared.writing_since.store(now().max(1), SeqCst);
+        let written = stdin.write_all(&bytes);
+        shared.writing_since.store(0, SeqCst);
+        if let Err(e) = written {
+            // A helper that ended closed its end: how it ended says more than the pipe does.
+            let until = Instant::now() + LAST_WORDS;
+            while !shared.reaped.load(SeqCst) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            shared.end(format!("Moody could not write to its helper: {e}"));
+            shared.kill();
+            return;
+        }
+    }
+    // Every sender has let go: the stdin closes here, and a helper that is still there ends.
 }
 
 fn describe_exit(status: ExitStatus) -> String {
@@ -248,7 +280,8 @@ impl Fault {
 /// dropped). When the last half lets go the helper is told to quit.
 struct Remote {
     rx: Receiver<Up>,
-    stdin: Option<ChildStdin>,
+    /// To the writing thread; none until the helper runs.
+    stdin: Option<Sender<Vec<u8>>>,
     shared: Arc<Shared>,
     /// The last ask's number.
     next: u64,
@@ -390,10 +423,10 @@ impl Remote {
         if self.stdin.is_none() {
             self.pump();
         }
-        let stdin = self.stdin.as_mut()?;
+        let stdin = self.stdin.as_ref()?;
         let mut line = serde_json::to_string(&Request { id: self.next + 1, ask }).ok()?;
         line.push('\n');
-        stdin.write_all(line.as_bytes()).ok()?;
+        stdin.send(line.into_bytes()).ok()?;
         self.next += 1;
         Some(self.next)
     }
@@ -457,7 +490,8 @@ impl Remote {
 
 impl Drop for Remote {
     /// The helper is told to quit, and killed if it has not by a while later. A helper
-    /// that was never told (its process is still starting) ends when its stdin closes.
+    /// that was never told (its process is still starting) ends when its stdin closes,
+    /// which the writing thread does once it has written what was asked before.
     fn drop(&mut self) {
         let _ = self.send(Ask::Quit);
         self.stdin = None;
@@ -535,6 +569,7 @@ impl RemoteLoad {
             rendering: AtomicBool::new(false),
             asked_at: AtomicU64::new(0),
             stall: helper.stall,
+            writing_since: AtomicU64::new(0),
             blocks: AtomicU64::new(0),
             idles: AtomicU64::new(0),
             work: AtomicU64::new(0),
@@ -687,6 +722,12 @@ impl RemoteBackend {
         let mut remote = self.remote.lock().unwrap_or_else(|e| e.into_inner());
         remote.pump();
         remote
+    }
+
+    /// How long the write to its stdin under way has taken, while one is.
+    fn writing_for(&self) -> Option<Duration> {
+        let since = self.shared.writing_since.load(SeqCst);
+        (since != 0).then(|| Duration::from_nanos(now().saturating_sub(since)))
     }
 }
 
@@ -904,12 +945,15 @@ impl Backend for RemoteBackend {
         None
     }
 
-    /// Alive, and for `stall` either its main run loop has not turned or its audio thread
-    /// has not done the block it was asked for.
+    /// Alive, and for `stall` it has not read what was written to it, its main run loop has
+    /// not turned, or its audio thread has not done the block it was asked for.
     fn stalled(&self) -> Option<String> {
         let remote = self.remote();
         if remote.shared.gone() {
             return None;
+        }
+        if self.writing_for().is_some_and(|writing| writing >= self.shared.stall) {
+            return Some("its helper stopped reading what Moody asks".into());
         }
         if remote.unanswered() {
             return Some("its helper does not answer".into());
@@ -921,8 +965,13 @@ impl Backend for RemoteBackend {
 
     fn stall_due(&self) -> Option<Duration> {
         let remote = self.remote();
-        let (_, since) = remote.ping.filter(|_| !remote.shared.gone())?;
-        Some((since + remote.shared.stall).saturating_duration_since(Instant::now())).filter(|left| !left.is_zero())
+        if remote.shared.gone() {
+            return None;
+        }
+        let stall = remote.shared.stall;
+        let ping = remote.ping.map(|(_, since)| (since + stall).saturating_duration_since(Instant::now()));
+        let write = self.writing_for().map(|writing| stall.saturating_sub(writing));
+        [ping, write].into_iter().flatten().filter(|left| !left.is_zero()).min()
     }
 
     /// Asked for and not waited for: `fetched_state` has it once the helper answered.
@@ -1128,6 +1177,18 @@ impl RemoteFx {
         let heard = now();
         // SAFETY: the helper said it is done: the body is Moody's again.
         let body = unsafe { block.body() };
+        if body.played == 0 {
+            // Its audio half was busy: what this ask carried goes with the next, as for a
+            // block it was not asked for. Both were emptied above, and have the room.
+            self.ops.extend_from_slice(&body.op[..(body.ops as usize).min(MAX_OPS)]);
+            let notes = body.note[..(body.notes as usize).min(MAX_NOTES)].iter();
+            self.late.extend(notes.map(|n| MidiEvent { frame: 0, ..n.event() }));
+            if body.place_given != 0 && self.place.is_none() {
+                self.place = Some(body.place);
+            }
+            self.missed(kind);
+            return false;
+        }
         if kind != IDLE {
             // What it cost, for whoever asks (`BlockCosts`): a few stores.
             let work = body.done_at.saturating_sub(body.seen_at);

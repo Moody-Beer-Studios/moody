@@ -840,6 +840,33 @@ fn a_note_of_a_block_the_helper_was_not_asked_for_is_played_with_the_next() {
     behaved(&there, &bundle);
 }
 
+#[test]
+fn a_helper_that_stops_reading_holds_nothing_up_and_is_not_responding_until_it_reads_again() {
+    let (_dir, bundle) = plugins();
+    let stall = Duration::from_millis(300);
+    let mut there = hosted_with(&bundle, "moody.test.gain", &HelperConfig { stall, ..config() }, None);
+    let pid = there.helper_pid().unwrap();
+    let _resume = Resume(pid);
+    signal(pid, libc::SIGSTOP);
+    // Far more than a pipe holds, as a state of megabytes would be: none of it waits for
+    // the helper to read.
+    let started = Instant::now();
+    for n in 0..20_000 {
+        there.editors_away(n % 2 == 0);
+    }
+    assert!(started.elapsed() < Duration::from_secs(2), "the asks waited {:?}", started.elapsed());
+    until("it is not responding", || there.stalled().is_some());
+    assert_eq!(there.stalled().as_deref(), Some("its helper stopped reading what Moody asks"));
+    assert_eq!(there.failure(), None, "stopped is not gone");
+    signal(pid, libc::SIGCONT);
+    until("it reads again", || {
+        there.tick();
+        there.stalled().is_none()
+    });
+    assert_eq!(there.failure(), None);
+    behaved(&there, &bundle);
+}
+
 /// The host of the test below: loads a plug-in in a helper, says which process that is and
 /// dies as a crash does, without a word to the helper.
 #[test]
