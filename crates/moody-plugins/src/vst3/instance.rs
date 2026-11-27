@@ -32,8 +32,9 @@ use moody_dsp::fx::Fx;
 
 /// Parameter values one block can carry from the host; more wait for the next block.
 const EVENT_CAPACITY: usize = 512;
-/// Note events one block can carry.
-const NOTE_CAPACITY: usize = 4096;
+/// MIDI one block can carry: all the engine sends (`pending`), and of it the notes
+/// (`events`).
+const NOTE_CAPACITY: usize = moody_dsp::midi::MOST_EVENTS;
 /// A channel's controllers in VST3's numbering: 0–127, aftertouch (128), pitch bend (129).
 const MIDI_SLOTS: usize = 130;
 /// Parameters the processor can report in one block.
@@ -1100,8 +1101,7 @@ impl Fx for Vst3Fx {
 
     fn notes(&mut self, events: &[moody_dsp::midi::MidiEvent], from: u32) {
         self.pending.clear();
-        let room = self.pending.capacity();
-        self.pending.extend(events.iter().take(room));
+        moody_dsp::midi::keep_ends(events, self.pending.capacity(), &mut self.pending);
         self.from = from;
     }
 

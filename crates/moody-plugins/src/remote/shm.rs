@@ -24,7 +24,7 @@ pub const MAX_FRAMES: usize = 8192;
 pub const MAX_OPS: usize = 1024;
 pub const PARAM_ROOM: usize = 1000;
 /// As much MIDI as a block takes in process.
-pub const MAX_NOTES: usize = 8192;
+pub const MAX_NOTES: usize = moody_dsp::midi::MOST_EVENTS;
 
 /// What an ask is for.
 pub const STEREO: u32 = 0;

@@ -359,7 +359,7 @@ impl NoteIn {
 }
 
 /// How much MIDI a block takes at most.
-const NOTE_CAPACITY: usize = 8192;
+const NOTE_CAPACITY: usize = moody_dsp::midi::MOST_EVENTS;
 
 /// The event lists handed to the plug-in: values in (all at frame 0, then the notes in
 /// order of their frames), changes out. Preallocated.
@@ -1095,8 +1095,7 @@ impl Fx for ClapFx {
 
     fn notes(&mut self, events: &[moody_dsp::midi::MidiEvent], from: u32) {
         self.pending.clear();
-        let room = self.pending.capacity();
-        self.pending.extend(events.iter().take(room));
+        moody_dsp::midi::keep_ends(events, self.pending.capacity(), &mut self.pending);
         self.from = from;
     }
 

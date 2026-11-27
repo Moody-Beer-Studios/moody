@@ -240,8 +240,10 @@ struct Tried {
 const TRIED: usize = 16;
 /// Instruments whose notes are followed; more are played but not followed.
 const MOST: usize = 128;
-/// Messages to an instrument in one block, at most.
+/// Messages to an instrument in one block, at most, besides the ends of tried notes.
 const EVENTS: usize = 8192;
+// What a host of an instrument keeps room for.
+const _: () = assert!(EVENTS + TRIED == moody_dsp::midi::MOST_EVENTS);
 /// Live messages taken in one callback, at most.
 const LIVE: usize = 1024;
 /// The chase's slots per channel: 128 controllers, pitch bend, pressure, program.
