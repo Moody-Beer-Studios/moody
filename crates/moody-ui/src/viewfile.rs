@@ -46,6 +46,8 @@ pub(crate) struct ViewState {
     pub pitch: BTreeSet<TrackId>,
     /// The Pitch view does not draw the item's sound behind its notes (its Wave chip off).
     pub no_wave: bool,
+    /// The Editor's grid, chosen by hand or following the zoom.
+    pub editor_grid: crate::editor::Grid,
     /// The comments: which the list shows ("open"), whether the pins are hidden, and for
     /// each conversation the newest line about it when it was last open (what was read).
     pub comment_filter: String,
@@ -158,6 +160,8 @@ impl ViewState {
             // Missing in files from before the Editor took audio: every track in Waveform.
             pitch: ids(&value, "pitch_view"),
             no_wave: value.get("no_wave").and_then(Value::as_bool).unwrap_or(false),
+            // Missing in files from before the grid was chosen: it follows the zoom.
+            editor_grid: value.get("editor_grid").map(crate::editor::Grid::read).unwrap_or_default(),
             // Missing in files from before the list of comments: open ones, shown, none read.
             comment_filter: value.get("comment_filter").and_then(Value::as_str).unwrap_or_default().to_string(),
             comments_hidden: value.get("comments_hidden").and_then(Value::as_bool).unwrap_or(false),
@@ -192,7 +196,7 @@ impl ViewState {
             "range": self.range.map(|(a, b)| [a, b]), "range_off": self.range_off.map(|(a, b)| [a, b]),
             "looping": self.looping, "mixer_path": self.mixer_path, "windows": windows, "left": self.left,
             "pitch_view": self.pitch.iter().map(TrackId::to_string).collect::<Vec<_>>(),
-            "no_wave": self.no_wave,
+            "no_wave": self.no_wave, "editor_grid": self.editor_grid.to_json(),
             "comment_filter": self.comment_filter, "comments_hidden": self.comments_hidden,
             "comments_read": self.comments_read.iter().map(|(c, e)| (c.to_string(), e.to_string())).collect::<BTreeMap<_, _>>(),
         });
@@ -252,6 +256,7 @@ mod tests {
             left: "inspector".into(),
             pitch: [TrackId::new()].into(),
             no_wave: true,
+            editor_grid: crate::editor::Grid { value: Some(0.5), n: 3, m: 2 },
             comment_filter: "all".into(),
             comments_hidden: true,
             comments_read: [(ConversationId::new(), EventId::new())].into(),

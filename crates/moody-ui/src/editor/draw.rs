@@ -9,6 +9,11 @@ use crate::panel;
 use crate::theme::{Theme, tint};
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 
+/// How strong a line of a grid step between beats is, of a beat line's; and how far apart
+/// lines must be to be drawn, points.
+const STEP_INK: f32 = 0.55;
+const MIN_APART: f64 = 4.0;
+
 /// `text` at `at` (placed by `align`) when it fits wholly inside `room`; else nothing.
 pub(super) fn text_in(painter: &Painter, room: Rect, at: Pos2, align: Align2, text: &str, font: FontId, ink: Color32) {
     let galley = painter.layout_no_wrap(text.to_string(), font, ink);
@@ -100,6 +105,9 @@ impl App {
         if let Some(r) = layout.key_button {
             let label = layout.key.map_or("Key: none".to_string(), |k| format!("Key: {}", k.name()));
             button(r, &label, layout.key.is_some());
+        }
+        if let Some(r) = layout.grid_choice {
+            button(r, &format!("Grid: {}", self.editor_grid_text()), self.editor.grid.chosen());
         }
         if let Some(r) = layout.quantize {
             button(r, "Quantize", false);
@@ -242,10 +250,7 @@ impl App {
         let keys = crate::scroll::view(painter, layout.keys, crate::scroll::Axis::Down);
         let lanes = crate::scroll::view(painter, notes, crate::scroll::Axis::Down);
         lanes.rect_filled(notes, 0.0, t.bg);
-        let (white, black) = match t.is_light() {
-            true => (Color32::from_gray(250), Color32::from_gray(60)),
-            false => (Color32::from_gray(205), Color32::from_gray(38)),
-        };
+        let (white, black) = (t.piano_white, t.piano_black);
         // The stretches of the notes' width by the key in force: none before the first.
         let mut spans: Vec<(f32, f32, Option<moody_model::Key>)> = vec![(notes.left(), notes.right(), None)];
         for (from, key) in &layout.key_changes {
@@ -308,29 +313,46 @@ impl App {
             let named = row.pitch % 12 == 0 || (root && !row.black);
             if named && row.key.height() >= 7.0 {
                 let at = pos2(row.key.right() - 3.0, row.key.center().y);
-                let ink = Color32::from_gray(if root { 20 } else { 70 });
+                let ink = if root { t.piano_root } else { t.piano_ink };
                 text_in(&keys, layout.keys, at, Align2::RIGHT_CENTER, &row.name, label.clone(), ink);
             } else if layout.key.is_some_and(|key| key.has(row.pitch)) {
                 let r = (row.key.height() * 0.22).clamp(1.2, 2.5);
                 keys.circle_filled(pos2(row.key.right() - 6.0, row.key.center().y), r, t.accent);
             }
         }
-        // The grid: bar lines, and the snap grid between them when it is fine enough.
+        // The grid: bar lines, beat lines, and the grid's steps between them fainter, so that
+        // a quintuplet grid reads as five between two beats. Steps under 4 points apart are
+        // left out, beats too; the grid starts again at every bar line.
         let tempo = self.tempo();
         let (from, to) = (layout.time_at(notes.left()).max(0.0), layout.time_at(notes.right()));
         let grid = self.editor_grid();
         let mut bar = tempo.bar_at_secs(from).floor().max(0.0) as u32;
         let bottom = layout.rows.last().map_or(notes.bottom(), |r| r.lane.bottom()).min(notes.bottom());
+        let step_ink = t.beat_line.gamma_multiply(STEP_INK);
         while tempo.bar_start_secs(bar) < to {
-            let (start, len) = (tempo.beat_of_bar(bar), tempo.signature_at_bar(bar).bar_beats());
-            let mut k = 0.0;
-            while k < len - 1e-9 {
+            let signature = tempo.signature_at_bar(bar);
+            let (start, len, beat) = (tempo.beat_of_bar(bar), signature.bar_beats(), 4.0 / signature.beat_unit as f64);
+            let apart = |beats: f64| (layout.x_of(tempo.secs_at(start + beats)) - layout.x_of(tempo.secs_at(start))) as f64;
+            let step = [grid, beat].into_iter().find(|s| *s < len && apart(*s) >= MIN_APART).unwrap_or(len);
+            let mut n = 0u32;
+            loop {
+                let k = n as f64 * step;
+                if k >= len - 1e-9 {
+                    break;
+                }
+                let on_beat = ((k / beat) - (k / beat).round()).abs() < 1e-6;
+                let ink = if n == 0 {
+                    t.bar_line
+                } else if on_beat {
+                    t.beat_line
+                } else {
+                    step_ink
+                };
                 let x = layout.x_of(tempo.secs_at(start + k)).round();
-                let ink = if k == 0.0 { t.bar_line } else { t.beat_line };
                 if x >= notes.left() {
                     lanes.line_segment([pos2(x, notes.top()), pos2(x, bottom)], Stroke::new(1.0, ink));
                 }
-                k += grid;
+                n += 1;
             }
             bar += 1;
         }

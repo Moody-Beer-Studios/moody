@@ -230,20 +230,10 @@ impl App {
     /// it; Enter or Escape leaves it, keeping what was typed.
     pub(crate) fn filter_input(&mut self, events: &[egui::Event]) {
         for event in events {
-            match event {
-                egui::Event::Text(text) | egui::Event::Paste(text) => {
-                    self.mixer.filter.insert(text);
-                    self.mixer.param_scroll = 0.0;
-                }
-                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
-                    egui::Key::Enter | egui::Key::Escape => self.mixer.filtering = false,
-                    key => {
-                        if self.mixer.filter.key(key, *modifiers) {
-                            self.mixer.param_scroll = 0.0;
-                        }
-                    }
-                },
-                _ => {}
+            match self.mixer.filter.feed(event) {
+                Typed::Edited => self.mixer.param_scroll = 0.0,
+                Typed::Enter | Typed::Escape => self.mixer.filtering = false,
+                Typed::Nothing => {}
             }
         }
     }

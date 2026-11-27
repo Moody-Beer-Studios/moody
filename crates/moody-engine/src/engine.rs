@@ -45,6 +45,8 @@ pub enum Event {
     InputOpened { device: String, rate: u32, channels: u16 },
     /// A real input could not be opened; the engine keeps trying once a second.
     InputFailed(String),
+    /// The audio callback panicked and has played silence since; said once.
+    Broken,
 }
 
 /// What the device thread has said and is doing, for real devices.
@@ -125,6 +127,8 @@ pub struct Engine {
     /// The monitor section (X-8).
     listen: Listen,
     last_poll: Instant,
+    /// `Event::Broken` has been said.
+    told_broken: bool,
     retry_at: Option<Instant>,
     /// Whether a stream is wanted: set by `open`, cleared by `close`.
     wanted: bool,
@@ -228,6 +232,7 @@ impl Engine {
             input_fallback: None,
             listen: Listen::default(),
             last_poll: Instant::now(),
+            told_broken: false,
             retry_at: None,
             wanted: false,
             recorder: None,
@@ -825,6 +830,9 @@ impl Engine {
             self.last_poll = Instant::now();
             real.ask_list();
         }
+        if self.failed() && !std::mem::replace(&mut self.told_broken, true) {
+            events.push(Event::Broken);
+        }
         if self.input_lost() {
             self.drop_input();
             self.input_retry_at = Some(Instant::now() + self.retry_delay());
@@ -1009,6 +1017,11 @@ impl Engine {
 
     pub fn playing(&self) -> bool {
         self.control.shared.playing()
+    }
+
+    /// Whether the audio callback panicked; the output has been silent since.
+    pub fn failed(&self) -> bool {
+        self.control.shared.failed()
     }
 
     /// Left and right output peak since the last call: the master's meter.

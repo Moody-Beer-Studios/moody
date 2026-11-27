@@ -57,6 +57,11 @@ pub(crate) struct Theme {
     pub button: Color32,
     pub button_hover: Color32,
     pub button_press: Color32,
+    /// The editor's piano keys, and the names on the white ones: a C, and a root of the key.
+    pub piano_white: Color32,
+    pub piano_black: Color32,
+    pub piano_ink: Color32,
+    pub piano_root: Color32,
     /// How much of `text` is mixed into waveforms: bright track colours need some on a
     /// pale lane.
     pub wave_ink: f32,
@@ -66,7 +71,7 @@ pub(crate) struct Theme {
 
 /// The tokens that are colours, in the order of the built-in files.
 #[cfg(test)]
-const COLOURS: [&str; 28] = [
+const COLOURS: [&str; 32] = [
     "bg",
     "panel",
     "lane",
@@ -95,9 +100,23 @@ const COLOURS: [&str; 28] = [
     "button",
     "button_hover",
     "button_press",
+    "piano_white",
+    "piano_black",
+    "piano_ink",
+    "piano_root",
 ];
 
 impl Theme {
+    /// The `n`th colour of the track palette, round it again past its end.
+    pub fn palette(&self, n: usize) -> [u8; 3] {
+        self.tracks[n % self.tracks.len()]
+    }
+
+    /// `own`, a track's or a section's colour, or else the palette's `n`th.
+    pub fn own_or_palette(&self, own: Option<moody_model::Colour>, n: usize) -> [u8; 3] {
+        own.map_or(self.palette(n), |c| [c.0, c.1, c.2])
+    }
+
     fn colour_mut(&mut self, token: &str) -> Option<&mut Color32> {
         Some(match token {
             "bg" => &mut self.bg,
@@ -128,6 +147,10 @@ impl Theme {
             "button" => &mut self.button,
             "button_hover" => &mut self.button_hover,
             "button_press" => &mut self.button_press,
+            "piano_white" => &mut self.piano_white,
+            "piano_black" => &mut self.piano_black,
+            "piano_ink" => &mut self.piano_ink,
+            "piano_root" => &mut self.piano_root,
             _ => return None,
         })
     }
@@ -284,6 +307,10 @@ pub(crate) fn builtin(name: &str) -> Option<Theme> {
         button: Color32::TRANSPARENT,
         button_hover: Color32::TRANSPARENT,
         button_press: Color32::TRANSPARENT,
+        piano_white: Color32::TRANSPARENT,
+        piano_black: Color32::TRANSPARENT,
+        piano_ink: Color32::TRANSPARENT,
+        piano_root: Color32::TRANSPARENT,
         wave_ink: 0.0,
         tracks: Vec::new(),
     };
@@ -478,5 +505,22 @@ mod tests {
         let colour = Color32::from_rgb(200, 100, 50);
         assert_eq!(dark.wave(colour), colour);
         assert!(light.wave(colour).r() < colour.r());
+    }
+
+    #[test]
+    fn a_colour_of_its_own_wins_and_the_palette_goes_round_again_past_its_end() {
+        let dark = builtin("dark").unwrap();
+        let n = dark.tracks.len();
+        assert_eq!(dark.palette(n + 1), dark.tracks[1]);
+        assert_eq!(dark.own_or_palette(None, n), dark.tracks[0]);
+        assert_eq!(dark.own_or_palette(Some(moody_model::Colour(1, 2, 3)), 4), [1, 2, 3]);
+    }
+
+    #[test]
+    fn the_piano_keys_are_the_theme_s_to_colour() {
+        let (theme, problems) = parse("piano_white = \"#fff8e0\"\npiano_root = \"#800000\"\n", builtin("dark").unwrap());
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!((theme.piano_white, theme.piano_root), (Color32::from_rgb(0xff, 0xf8, 0xe0), Color32::from_rgb(0x80, 0, 0)));
+        assert_eq!(theme.piano_black, builtin("dark").unwrap().piano_black);
     }
 }

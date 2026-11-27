@@ -149,7 +149,8 @@ impl Output {
     ) -> Result<Self, (Option<Processor>, Error)> {
         let (home_tx, home) = mpsc::channel();
         let mut owned = Returner { processor: Some(processor), home: home_tx };
-        let channels = config.channels as usize;
+        // A device that says it has no channels must not divide the callback by zero.
+        let channels = (config.channels as usize).max(1);
         let cb_stats = stats.clone();
         let rate = config.sample_rate;
         let data = move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {

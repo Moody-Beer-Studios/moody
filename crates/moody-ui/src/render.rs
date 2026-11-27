@@ -11,7 +11,7 @@
 //! reach it too.
 
 use crate::app::App;
-use crate::field::TextField;
+use crate::field::{TextField, Typed};
 use crate::gestures::Kind;
 use crate::gestures::panels as places;
 use crate::palette::Choice;
@@ -973,16 +973,10 @@ impl App {
     pub(crate) fn render_input(&mut self, events: &[egui::Event]) {
         for event in events {
             let Some((_, text)) = &mut self.render.editing else { return };
-            match event {
-                egui::Event::Text(t) | egui::Event::Paste(t) => text.insert(t),
-                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
-                    egui::Key::Enter => self.finish_render_edit(true),
-                    egui::Key::Escape => self.finish_render_edit(false),
-                    key => {
-                        text.key(key, *modifiers);
-                    }
-                },
-                _ => {}
+            match text.feed(event) {
+                Typed::Enter => self.finish_render_edit(true),
+                Typed::Escape => self.finish_render_edit(false),
+                Typed::Edited | Typed::Nothing => {}
             }
         }
     }
@@ -1342,7 +1336,7 @@ impl App {
         let flat = project.tracks_flat();
         let colour_of = |id: TrackId| {
             let n = flat.iter().position(|(tr, _)| tr.id == id).unwrap_or(0);
-            flat.get(n).and_then(|(tr, _)| tr.props.colour).map_or(t.tracks[n % t.tracks.len()], |c| [c.0, c.1, c.2])
+            t.own_or_palette(flat.get(n).and_then(|(tr, _)| tr.props.colour), n)
         };
         let heads = scroll::view(
             painter,

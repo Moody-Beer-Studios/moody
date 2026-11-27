@@ -3,7 +3,7 @@
 
 use std::ffi::{CStr, CString, c_char};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::Mutex;
 
 use clap_sys::entry::clap_plugin_entry;
 use clap_sys::factory::plugin_factory::*;
@@ -11,6 +11,7 @@ use clap_sys::plugin::clap_plugin_descriptor;
 use clap_sys::version::clap_version_is_compatible;
 
 use crate::PluginError;
+use crate::loaded::{Cache, Loaded};
 
 /// A loaded bundle. Instances hold it, so the library outlives every plug-in made from it.
 pub(crate) struct Bundle {
@@ -27,18 +28,11 @@ unsafe impl Sync for Bundle {}
 
 /// Bundles loaded in this process. CLAP wants `init` and `deinit` called once per load, so a
 /// second plug-in from the same bundle shares the first one's.
-static LOADED: Mutex<Vec<(PathBuf, Weak<Bundle>)>> = Mutex::new(Vec::new());
+static LOADED: Cache<Bundle> = Mutex::new(Vec::new());
 
 impl Bundle {
-    pub fn open(path: &Path) -> Result<Arc<Bundle>, PluginError> {
-        let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
-        loaded.retain(|(_, b)| b.strong_count() > 0);
-        if let Some(bundle) = loaded.iter().find(|(p, _)| p == path).and_then(|(_, b)| b.upgrade()) {
-            return Ok(bundle);
-        }
-        let bundle = Arc::new(Self::load(path)?);
-        loaded.push((path.to_owned(), Arc::downgrade(&bundle)));
-        Ok(bundle)
+    pub fn open(path: &Path) -> Result<Loaded<Bundle>, PluginError> {
+        Loaded::open(&LOADED, path, Self::load)
     }
 
     fn load(path: &Path) -> Result<Bundle, PluginError> {

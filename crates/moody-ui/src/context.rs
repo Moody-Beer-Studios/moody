@@ -66,6 +66,8 @@ pub(crate) enum Target {
     Tools,
     /// The top bar's click button.
     Click,
+    /// The Editor's Grid button: its values and divisions, ticked (`App::grid_lines`).
+    EditorGrid,
     /// A message in the open conversation: its menu is made for it (`App::message_lines`).
     Message(moody_model::ConversationId, moody_model::EventId),
 }
@@ -330,7 +332,7 @@ impl Target {
             Target::Automation(_) => AUTOMATION,
             Target::Foot => FOOT,
             Target::GlobalLanes => GLOBAL_LANES,
-            Target::Tools | Target::Message(..) => &[],
+            Target::Tools | Target::Message(..) | Target::EditorGrid => &[],
             Target::Click => CLICK,
         }
     }
@@ -377,6 +379,9 @@ impl App {
         }
         if menu.target == Target::Tools {
             lines = self.tool_lines();
+        }
+        if menu.target == Target::EditorGrid {
+            lines = self.grid_lines();
         }
         if let Target::Message(conversation, message) = menu.target {
             lines = self.message_lines(conversation, message);

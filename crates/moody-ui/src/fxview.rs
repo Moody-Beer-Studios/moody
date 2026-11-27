@@ -209,7 +209,7 @@ pub(crate) fn band_dot(painter: &Painter, t: &Theme, at: Pos2, band: usize, on: 
 
 /// A band's colour: the track palette's, in order.
 pub(crate) fn band_colour(t: &Theme, band: usize) -> Color32 {
-    let [r, g, b] = t.tracks[band % t.tracks.len()];
+    let [r, g, b] = t.palette(band);
     Color32::from_rgb(r, g, b)
 }
 

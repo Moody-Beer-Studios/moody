@@ -4,7 +4,7 @@
 
 use crate::app::{App, DRAW};
 use crate::context::Target;
-use crate::field::TextField;
+use crate::field::{TextField, Typed};
 use crate::gestures::{Kind as Gesture, ruler};
 use crate::theme::tint;
 use crate::timeline::RULER_H;
@@ -501,7 +501,7 @@ impl App {
 
     /// The colour a section is drawn in: its own, or the next of the track palette.
     pub(crate) fn section_colour(&self, index: usize, section: &Section) -> [u8; 3] {
-        section.colour.map_or(self.theme.tracks[index % self.theme.tracks.len()], |c| [c.0, c.1, c.2])
+        self.theme.own_or_palette(section.colour, index)
     }
 
     /// Every section with the rectangle it is drawn in and picked by. A region is in its
@@ -974,7 +974,7 @@ impl App {
         if kind == Kind::Sections {
             let before: Vec<SectionId> = self.sections().iter().map(|s| s.id).collect();
             let regions = self.sections().iter().filter(|s| !s.is_marker()).count();
-            let colour = hex(self.theme.tracks[regions % self.theme.tracks.len()]);
+            let colour = hex(self.theme.palette(regions));
             self.act("section.add", json!({ "at_bar": bar + 1, "colour": colour }));
             let added = self.sections().into_iter().find(|s| !before.contains(&s.id));
             self.lane.picked = added.map(|s| Pick::Section(s.id));
@@ -1282,21 +1282,12 @@ impl App {
 
     /// While a value is being typed, all typing goes to it and no key binding runs.
     pub(crate) fn lane_edit_input(&mut self, events: &[egui::Event]) {
-        use egui::Key;
         for event in events {
             let Some(edit) = &mut self.lane.edit else { return };
-            match event {
-                egui::Event::Text(text) | egui::Event::Paste(text) => {
-                    edit.text.insert(text);
-                }
-                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
-                    Key::Enter => self.finish_lane_edit(true),
-                    Key::Escape => self.finish_lane_edit(false),
-                    key => {
-                        edit.text.key(key, *modifiers);
-                    }
-                },
-                _ => {}
+            match edit.text.feed(event) {
+                Typed::Enter => self.finish_lane_edit(true),
+                Typed::Escape => self.finish_lane_edit(false),
+                Typed::Edited | Typed::Nothing => {}
             }
         }
     }

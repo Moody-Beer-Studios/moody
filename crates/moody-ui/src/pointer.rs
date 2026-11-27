@@ -57,6 +57,8 @@ pub(crate) struct Hand {
     /// The keys down when the button went down: what a press's gesture is looked up with.
     at_press: Modifiers,
     now: f64,
+    /// Seconds since the pointer last moved, was pressed or turned the wheel.
+    still: f64,
     pressed: bool,
     down: bool,
     released: bool,
@@ -109,6 +111,8 @@ pub(crate) struct Pointer {
     pub delta: Vec2,
     pub mods: Modifiers,
     pub now: f64,
+    /// Seconds the pointer has rested: since it last moved, was pressed or turned the wheel.
+    pub still: f64,
     /// The wheel and a pinch are the part's: it is over it, and no part over it took them.
     wheel: bool,
 }
@@ -136,6 +140,8 @@ impl Hand {
             pos: i.pointer.hover_pos(),
             mods: i.modifiers,
             now: i.time,
+            still: i.pointer.time_since_last_movement().min(i.pointer.time_since_last_click()).min(i.time_since_last_scroll())
+                as f64,
             pressed: i.pointer.primary_pressed(),
             down: i.pointer.primary_down(),
             released: i.pointer.primary_released(),
@@ -281,6 +287,7 @@ impl App {
             delta: hand.delta,
             mods: hand.mods,
             now: hand.now,
+            still: hand.still,
             wheel,
         }
     }
@@ -308,7 +315,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     /// What only this file may write: each is a way to ask the window about the pointer.
-    const ASKS: [&str; 8] = [
+    const ASKS: [&str; 10] = [
         "i.pointer",
         ".pointer.",
         "i.events.clone()",
@@ -317,6 +324,8 @@ mod tests {
         ".clicked()",
         ".dragged()",
         ".secondary_clicked()",
+        "interact(",
+        "on_hover_",
     ];
 
     fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

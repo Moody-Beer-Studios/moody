@@ -6,7 +6,7 @@
 //! show it in place of the inspector, or close the zone.
 
 use crate::app::App;
-use crate::field::TextField;
+use crate::field::{TextField, Typed};
 use crate::gestures::Kind;
 use crate::gestures::tracklist as places;
 use crate::kit::Icon;
@@ -290,24 +290,14 @@ impl App {
     /// Return leaves it keeping the text, Escape empties it and leaves it.
     pub(crate) fn track_list_filter_input(&mut self, events: &[egui::Event]) {
         for event in events {
-            match event {
-                egui::Event::Text(text) | egui::Event::Paste(text) => {
-                    self.track_list.filter.insert(text);
-                    self.track_list.scroll = 0.0;
+            match self.track_list.filter.feed(event) {
+                Typed::Edited => self.track_list.scroll = 0.0,
+                Typed::Enter => self.track_list.filtering = false,
+                Typed::Escape => {
+                    self.track_list.filter = TextField::default();
+                    self.track_list.filtering = false;
                 }
-                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
-                    egui::Key::Enter => self.track_list.filtering = false,
-                    egui::Key::Escape => {
-                        self.track_list.filter = TextField::default();
-                        self.track_list.filtering = false;
-                    }
-                    key => {
-                        if self.track_list.filter.key(key, *modifiers) {
-                            self.track_list.scroll = 0.0;
-                        }
-                    }
-                },
-                _ => {}
+                Typed::Nothing => {}
             }
         }
     }
@@ -388,7 +378,7 @@ impl App {
             } else if over(row.rect) {
                 painter.rect_filled(row.rect, 0.0, t.button);
             }
-            let colour = track.props.colour.map_or(t.tracks[n % t.tracks.len()], |c| [c.0, c.1, c.2]);
+            let colour = t.own_or_palette(track.props.colour, n);
             let x = row.rect.left() + 10.0 + INDENT * row.depth as f32;
             let bar = Rect::from_center_size(pos2(x + 2.0, row.rect.center().y), vec2(4.0, 14.0));
             let colour = egui::Color32::from_rgb(colour[0], colour[1], colour[2]);

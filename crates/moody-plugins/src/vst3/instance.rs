@@ -27,13 +27,15 @@ use super::{AUDIO_MODULE, Module, iid, parse_id, string16};
 use crate::editor::Place;
 use crate::handle::{AudioHalf, Backend, PluginFx, from_port, to_port};
 use crate::host::{Requests, Waker, as_audio, thread_tag};
+use crate::loaded::Loaded;
 use crate::{ParamChange, ParamInfo, PluginError, PluginInfo, PortInfo, Tick};
 use moody_dsp::fx::Fx;
 
 /// Parameter values one block can carry from the host; more wait for the next block.
 const EVENT_CAPACITY: usize = 512;
-/// Note events one block can carry.
-const NOTE_CAPACITY: usize = 4096;
+/// MIDI one block can carry: all the engine sends (`pending`), and of it the notes
+/// (`events`).
+const NOTE_CAPACITY: usize = moody_dsp::midi::MOST_EVENTS;
 /// A channel's controllers in VST3's numbering: 0–127, aftertouch (128), pitch bend (129).
 const MIDI_SLOTS: usize = 130;
 /// Parameters the processor can report in one block.
@@ -102,7 +104,7 @@ pub(crate) struct Instance {
     /// audio half takes at `prepare`.
     scales: Mutex<Vec<(u32, f64)>>,
     /// Last, so that the module goes after everything made from it.
-    _module: Arc<Module>,
+    _module: Loaded<Module>,
 }
 
 // SAFETY: VST3 plug-ins are made to be called from a UI thread and an audio thread; this crate
@@ -131,7 +133,7 @@ fn create<I: vst3::Interface>(module: &Module, cid: &TUID) -> Option<ComPtr<I>> 
 /// initialised, then its controller made and connected. Creating and initialising are
 /// UI-thread calls, and a plug-in may take long over each.
 pub(crate) struct Vst3Build {
-    module: Arc<Module>,
+    module: Loaded<Module>,
     id: String,
     name: String,
     host: Option<ComWrapper<HostApp>>,
@@ -141,7 +143,7 @@ pub(crate) struct Vst3Build {
 }
 
 impl Vst3Build {
-    pub fn new(module: Arc<Module>, id: &str) -> Vst3Build {
+    pub fn new(module: Loaded<Module>, id: &str) -> Vst3Build {
         Vst3Build {
             module,
             id: id.to_owned(),
@@ -201,7 +203,7 @@ impl Instance {
     /// The instance around a component made and initialised on this thread: its controller
     /// made, the two connected, and what it is read.
     fn finish(
-        module: Arc<Module>,
+        module: Loaded<Module>,
         id: &str,
         name: &str,
         host: ComWrapper<HostApp>,
@@ -470,7 +472,7 @@ pub(crate) struct Vst3Handle {
 impl Vst3Handle {
     /// The handle around a component made and initialised on this thread.
     fn wrap(
-        module: Arc<Module>,
+        module: Loaded<Module>,
         id: &str,
         name: &str,
         host: ComWrapper<HostApp>,
@@ -1100,8 +1102,7 @@ impl Fx for Vst3Fx {
 
     fn notes(&mut self, events: &[moody_dsp::midi::MidiEvent], from: u32) {
         self.pending.clear();
-        let room = self.pending.capacity();
-        self.pending.extend(events.iter().take(room));
+        moody_dsp::midi::keep_ends(events, self.pending.capacity(), &mut self.pending);
         self.from = from;
     }
 

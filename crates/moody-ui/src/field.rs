@@ -23,6 +23,17 @@ pub(crate) struct TextField {
 /// Room kept right of the caret, so it is not drawn on the box's edge.
 const CARET_ROOM: f32 = 3.0;
 
+/// What an event did to a field with the keys (`TextField::feed`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Typed {
+    /// Text went in, or the caret or the selection moved.
+    Edited,
+    Enter,
+    Escape,
+    /// Not the field's: another key, or not a key.
+    Nothing,
+}
+
 impl PartialEq for TextField {
     /// Where the view is scrolled is not part of what was typed.
     fn eq(&self, other: &Self) -> bool {
@@ -157,6 +168,25 @@ impl TextField {
         true
     }
 
+    /// Takes a frame's event while the field has the keys: text and the editing keys go
+    /// into it, and Enter and Escape are said back for the field's owner to end it.
+    pub fn feed(&mut self, event: &eframe::egui::Event) -> Typed {
+        use eframe::egui::Event;
+        match event {
+            Event::Text(text) | Event::Paste(text) => {
+                self.insert(text);
+                Typed::Edited
+            }
+            Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
+                Key::Enter => Typed::Enter,
+                Key::Escape => Typed::Escape,
+                key if self.key(key, *modifiers) => Typed::Edited,
+                _ => Typed::Nothing,
+            },
+            _ => Typed::Nothing,
+        }
+    }
+
     /// Draws the text with its left edge middle at `at`, and the caret, or the selection
     /// in `select` behind the text. Text running past the painter's clip is scrolled left
     /// as far as keeps the caret inside it.
@@ -217,6 +247,26 @@ mod tests {
     const NONE: Modifiers = Modifiers::NONE;
     const ALT: Modifiers = Modifiers { alt: true, ..Modifiers::NONE };
     const CMD: Modifiers = Modifiers { command: true, mac_cmd: true, ..Modifiers::NONE };
+
+    fn press(key: Key) -> eframe::egui::Event {
+        eframe::egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: NONE }
+    }
+
+    #[test]
+    fn a_field_fed_events_takes_text_and_editing_keys_and_says_enter_and_escape_back() {
+        let mut field = TextField::new("ab");
+        assert_eq!(field.feed(&eframe::egui::Event::Text("c".into())), Typed::Edited);
+        assert_eq!(field.feed(&eframe::egui::Event::Paste("d".into())), Typed::Edited);
+        assert_eq!(field.feed(&press(Key::Backspace)), Typed::Edited);
+        assert_eq!(field.text(), "abc");
+        assert_eq!(field.feed(&press(Key::Enter)), Typed::Enter);
+        assert_eq!(field.feed(&press(Key::Escape)), Typed::Escape);
+        assert_eq!(field.feed(&press(Key::F1)), Typed::Nothing);
+        let released =
+            eframe::egui::Event::Key { key: Key::Enter, physical_key: None, pressed: false, repeat: false, modifiers: NONE };
+        assert_eq!(field.feed(&released), Typed::Nothing);
+        assert_eq!(field.text(), "abc");
+    }
 
     fn at(text: &str, caret: usize) -> TextField {
         TextField { text: text.into(), caret, selected: false, ..TextField::default() }

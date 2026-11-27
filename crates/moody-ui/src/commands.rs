@@ -99,6 +99,13 @@ const ADDRESS_PARAMS: &[Param] =
     &[Param::text("address", "Where /chat/completions follows (OpenAI-compatible), or the host (Anthropic)", None), ONE];
 const MODEL_PARAMS: &[Param] = &[Param::text("model", "The model, as the service lists it", None), ONE];
 const KEY_PARAMS: &[Param] = &[Param::text("key", "The key, kept in the system's keychain; empty takes it away", None), ONE];
+/// The Editor's grid (`editor/grid.rs`): a value, and how each step is divided.
+const GRID_PARAMS: &[Param] =
+    &[Param::text("value", "\"auto\" to follow the zoom, or 1/1, 1/2, 1/4, 1/8, 1/16, 1/32, 1/64", None)];
+const DIVISION_PARAMS: &[Param] =
+    &[Param::text("division", "straight, dotted, triplets, quintuplets, septuplets, or n:m (n in the time of m)", None)];
+const TUPLET_PARAMS: &[Param] =
+    &[Param::text("tuplet", "n for n in the time of the power of two below it (5, 7, 11), or n:m (7:8)", None)];
 const MONITOR_LEVEL_PARAMS: &[Param] = &[Param::num("db", "The monitor level in decibels, apart from the master's fader", None)];
 
 const fn with(id: &'static str, title: &'static str, also: &'static str, params: &'static [Param]) -> Command {
@@ -254,6 +261,24 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("editor.select_previous", "Select the previous note", "note before, step through notes, midi"),
     with("editor.nudge", "Nudge notes by the editor's grid", "move notes, arrow keys, shift notes, midi", NUDGE_PARAMS),
     command("editor.quantize", "Quantize to the editor's grid", "snap notes, timing, quantise, midi"),
+    with(
+        crate::editor::GRID,
+        "Editor grid",
+        "snap, note value, follows the zoom, auto, quantize grid, midi, piano roll, drum grid",
+        GRID_PARAMS,
+    ),
+    with(
+        crate::editor::DIVISION,
+        "Editor grid: straight, dotted or a tuplet",
+        "triplets, quintuplets, septuplets, dotted, straight, swing, shuffle, midi",
+        DIVISION_PARAMS,
+    ),
+    with(
+        crate::editor::TUPLET,
+        "Editor grid: other tuplet…",
+        "tuplet, n in the time of m, 7:8, quintuplets, septuplets, odd grid, midi",
+        TUPLET_PARAMS,
+    ),
     command(
         "editor.vibrato",
         "Set the vibrato of sung notes to the Editor's amount",
