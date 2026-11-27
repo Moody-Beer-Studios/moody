@@ -25,8 +25,8 @@ mod wave;
 mod wave_handles;
 
 pub(crate) use grid::{DIVISION, GRID, Grid, TUPLET};
-pub(crate) use lane::LANE;
-pub use lane::{ControlLane, LaneShows};
+pub(crate) use lane::{ADD_LANE, LANE, REMOVE_LANE, lanes_for_view, lanes_from_view};
+pub use lane::{ControlLane, EditorLane, Lane, LaneShows};
 pub use pitch::{Found, PitchLayout, note_label};
 pub use pitch_cuts::PitchCut;
 pub use pitch_ends::NoteEnd;
@@ -47,7 +47,6 @@ use std::sync::Arc;
 
 const HEAD_H: f32 = panel::LINE_H;
 const RULER_H: f32 = 16.0;
-const VELOCITY_H: f32 = 48.0;
 const GAP: f32 = 4.0;
 /// The keyboard's width, and the drum names'.
 const KEYS_W: f32 = 46.0;
@@ -117,8 +116,9 @@ pub(crate) struct EditorPanel {
     /// The pitches sounded of late, the latest last: what `hear_note` gave the engine.
     sounded: Vec<u8>,
     pub maps: DrumMaps,
-    /// What the lane under the notes shows, per track: velocity until chosen (`lane.rs`).
-    pub lanes: HashMap<TrackId, LaneShows>,
+    /// The lanes under the notes, per track: velocity alone until chosen (`lane.rs`).
+    /// Kept with the view.
+    pub lanes: HashMap<TrackId, Vec<Lane>>,
     /// The tracks whose audio items open in the Pitch view (16a); the others in Waveform.
     /// Kept with the view.
     pub pitch: BTreeSet<TrackId>,
@@ -276,12 +276,10 @@ pub struct EditorLayout {
     pub audio: Option<WaveLayout>,
     /// How far time zooms in, points a second: far enough for an audio item's samples.
     pub max_pps: f64,
-    /// The lane's name, left of it (a menu of what it shows), and the lane under the notes:
-    /// velocity, or a controller's events (`control`).
-    pub velocity_label: Rect,
+    /// The lanes under the notes, top to bottom: velocity or a controller each (`lane.rs`).
+    pub lanes: Vec<EditorLane>,
+    /// The lane that shows velocity, `Rect::NOTHING` while none does.
     pub velocity: Rect,
-    /// The lane's controller and its events, while it shows one.
-    pub control: ControlLane,
     /// The rows in sight, top to bottom, those at the edges cut by them.
     pub rows: Vec<EditorRow>,
     /// How many rows there are in all, and how many are scrolled above the top: a fraction
@@ -646,11 +644,26 @@ impl App {
         let body_top = panel::bar_bottom(head) + GAP;
         let left = inner.left() + keys_w;
         let ruler = Rect::from_min_max(pos2(left, body_top), pos2(inner.right(), body_top + RULER_H));
-        let velocity = Rect::from_min_max(pos2(left, inner.bottom() - VELOCITY_H), inner.max);
-        let velocity_label = Rect::from_min_max(pos2(inner.left(), velocity.top()), pos2(left - 4.0, velocity.bottom()));
-        let notes = Rect::from_min_max(pos2(left, ruler.bottom()), pos2(inner.right(), velocity.top() - GAP));
-        let keys = Rect::from_min_max(pos2(inner.left(), notes.top()), pos2(left - 1.0, notes.bottom()));
         let row_h = if drums { self.editor.drum_row } else { self.editor.piano_row };
+        // The lanes from the foot up, each with a gap over it. Lanes that would leave the grid
+        // fewer than six rows are drawn lower, in proportion.
+        let wanted = target.as_ref().map_or_else(|| vec![Lane::default()], |item| self.editor_lanes(item.id));
+        let room = inner.bottom() - ruler.bottom() - lane::KEPT_ROWS * row_h - GAP * wanted.len() as f32;
+        let sum: f32 = wanted.iter().map(|l| l.h).sum();
+        let scale = if sum > room { (room / sum).max(0.0) } else { 1.0 };
+        let mut lanes = Vec::new();
+        let mut bottom = inner.bottom();
+        for lane in wanted.iter().rev() {
+            let h = (lane.h * scale).max(16.0).round();
+            let rect = Rect::from_min_max(pos2(left, bottom - h), pos2(inner.right(), bottom));
+            let label = Rect::from_min_max(pos2(inner.left(), rect.top()), pos2(left - 4.0, rect.bottom()));
+            let border = Rect::from_min_max(pos2(inner.left(), rect.top() - GAP), pos2(inner.right(), rect.top() + 1.0));
+            lanes.insert(0, EditorLane { shows: lane.shows, label, rect, border, control: ControlLane::default() });
+            bottom = rect.top() - GAP;
+        }
+        let velocity = lanes.iter().find(|l| l.shows == LaneShows::Velocity).map_or(Rect::NOTHING, |l| l.rect);
+        let notes = Rect::from_min_max(pos2(left, ruler.bottom()), pos2(inner.right(), bottom));
+        let keys = Rect::from_min_max(pos2(inner.left(), notes.top()), pos2(left - 1.0, notes.bottom()));
         let mut out = EditorLayout {
             zone,
             grip,
@@ -673,9 +686,8 @@ impl App {
             notes,
             audio: None,
             max_pps: MAX_PPS,
-            velocity_label,
+            lanes,
             velocity,
-            control: ControlLane::default(),
             rows: Vec::new(),
             total_rows: 0,
             top: 0.0,
@@ -723,8 +735,10 @@ impl App {
                 lane: Rect::from_min_max(pos2(notes.left(), y), pos2(notes.right(), y + row_h)),
             });
         }
-        out.control = self.control_lane(&out, &item);
-        let bars = out.control.kind.is_none();
+        for n in 0..out.lanes.len() {
+            out.lanes[n].control = self.control_lane(&out, &out.lanes[n], &item);
+        }
+        let bars = velocity.width() > 0.0;
         for p in self.placed_notes(&item).into_iter().filter(|p| p.heard) {
             let Some(rect) = note_rect(&out, &p) else { continue };
             if rect.intersects(notes) {
@@ -890,8 +904,8 @@ impl App {
         if matches!(id, grid::GRID | grid::DIVISION | grid::TUPLET) {
             return self.grid_command(id, args);
         }
-        if id == LANE {
-            return self.lane_command(args);
+        if matches!(id, LANE | ADD_LANE | REMOVE_LANE) {
+            return self.lane_command(id, args);
         }
         if self.editor_pitch_view()
             && let Some(item) = self.editor_audio().and_then(|id| self.session.project().item(id)).map(|p| p.item.clone())
@@ -1045,6 +1059,7 @@ impl App {
         }
         self.editor.anchor = None;
         let press = std::mem::replace(&mut self.editor.press, EdPress::None);
+        self.lane_border_back(&press);
         // A stretch being selected or muted goes with its press; one selected, on its own.
         if matches!(press, EdPress::Stretch { .. }) {
             self.editor.stretch = None;

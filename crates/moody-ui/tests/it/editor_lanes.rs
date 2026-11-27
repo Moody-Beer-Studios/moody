@@ -3,8 +3,9 @@
 //! erased with the tools, one undo step each.
 
 use crate::rig::*;
-use eframe::egui::{Key, Pos2};
+use eframe::egui::{Key, Pos2, Vec2};
 use moody_model::*;
+use moody_ui::LaneShows;
 use serde_json::json;
 
 /// 120 bpm: a beat is half a second.
@@ -38,40 +39,52 @@ fn events(rig: &Rig, id: ItemId, kind: ControlKind) -> Vec<(i64, u16)> {
 /// The point in the lane at `secs` and the height of `value`.
 fn in_lane(rig: &Rig, secs: f64, value: u16) -> Pos2 {
     let e = rig.editor();
-    Pos2::new(e.x_of(secs), e.control_y(value, 127))
+    Pos2::new(e.x_of(secs), e.lanes[0].y_of(value, 127))
+}
+
+/// The titles of the open menu's lines.
+fn titles(rig: &Rig) -> Vec<String> {
+    let lines = rig.app.context_menu().expect("a menu");
+    lines
+        .into_iter()
+        .filter_map(|line| match line {
+            moody_ui::MenuItem::Action { title, .. } => Some(title),
+            moody_ui::MenuItem::Separator => None,
+        })
+        .collect()
 }
 
 /// Shows the mod wheel in the lane, from the menu of its name.
 fn show_wheel(rig: &mut Rig) {
-    rig.click(rig.editor().velocity_label.center(), NONE);
+    rig.click(rig.editor().lanes[0].label.center(), NONE);
     rig.choose("Mod wheel");
 }
 
 #[test]
 fn the_lane_s_name_lists_the_item_s_controllers_and_shows_the_one_chosen() {
     let (mut rig, _) = keys("lanes-menu");
-    assert!(rig.texts_in(rig.editor().velocity_label).iter().any(|t| t == "Velocity"));
-    rig.click(rig.editor().velocity_label.center(), NONE);
+    assert!(rig.texts_in(rig.editor().lanes[0].label).iter().any(|t| t == "Velocity"));
+    rig.click(rig.editor().lanes[0].label.center(), NONE);
     let menu = rig.texts_in(rig.app.context_menu_rect().unwrap());
-    rig.look_at("menu", rig.app.context_menu_rect().unwrap().union(rig.editor().velocity_label).expand(8.0));
+    rig.look_at("menu", rig.app.context_menu_rect().unwrap().union(rig.editor().lanes[0].label).expand(8.0));
     for line in ["✓ Velocity", "Mod wheel", "CC 1 ● 1", "Pitch bend", "Pressure", "Other controller…"] {
         assert!(menu.iter().any(|t| t == line), "{line:?} in {menu:?}");
     }
     rig.choose("Mod wheel");
     let e = rig.editor();
-    assert_eq!(e.control.kind, Some(WHEEL));
-    assert_eq!(e.control.events.len(), 1, "the wheel's one event is a dot");
+    assert_eq!(e.lanes[0].control.kind, Some(WHEEL));
+    assert_eq!(e.lanes[0].control.events.len(), 1, "the wheel's one event is a dot");
     assert!(e.bars.is_empty(), "no velocity bars while it shows a controller");
-    let name = rig.texts_in(e.velocity_label);
+    let name = rig.texts_in(e.lanes[0].label);
     assert!(name.iter().any(|t| t == "Mod wheel") && name.iter().any(|t| t == "CC 1"), "{name:?}");
     // Any controller from the palette, by its name.
     rig.palette("Editor lane: velocity, a CC, the bend or the pressure", &["Brightness"]);
-    assert_eq!(rig.editor().control.kind, Some(ControlKind::Cc(74)));
+    assert_eq!(rig.editor().lanes[0].control.kind, Some(ControlKind::Cc(74)));
     assert!(rig.shows("No brightness in this item: the Draw tool or an ⌥-drag draws it"));
-    rig.look_at("empty", rig.editor().velocity.union(rig.editor().velocity_label).expand(4.0));
-    rig.click(rig.editor().velocity_label.center(), NONE);
+    rig.look_at("empty", rig.editor().lanes[0].rect.union(rig.editor().lanes[0].label).expand(4.0));
+    rig.click(rig.editor().lanes[0].label.center(), NONE);
     rig.choose("Velocity");
-    assert_eq!(rig.editor().control.kind, None);
+    assert_eq!(rig.editor().lanes[0].control.kind, None);
     assert!(!rig.editor().bars.is_empty());
 }
 
@@ -89,7 +102,7 @@ fn a_draw_drag_writes_an_event_a_grid_step_and_leaves_the_notes() {
     for i in 1..=10 {
         rig.move_to(from + (to - from) * (i as f32 / 10.0), NONE);
     }
-    rig.look_at("drawing", rig.editor().velocity.union(rig.editor().velocity_label).expand(4.0));
+    rig.look_at("drawing", rig.editor().lanes[0].rect.union(rig.editor().lanes[0].label).expand(4.0));
     rig.release(to, NONE);
     let drawn = events(&rig, id, WHEEL);
     assert_eq!(drawn.len(), 9, "the one at the start and eight drawn: {drawn:?}");
@@ -98,7 +111,7 @@ fn a_draw_drag_writes_an_event_a_grid_step_and_leaves_the_notes() {
     assert!(drawn[1..].windows(2).all(|w| w[0].1 <= w[1].1), "they rise with the stroke: {drawn:?}");
     assert_eq!(rig.notes_of(id), notes, "no note changed");
     assert_eq!(rig.undo_title().as_deref(), Some("Draw controller events"));
-    rig.look_at("drawn", rig.editor().velocity.union(rig.editor().velocity_label).expand(4.0));
+    rig.look_at("drawn", rig.editor().lanes[0].rect.union(rig.editor().lanes[0].label).expand(4.0));
     rig.key(Key::Z, CMD);
     assert_eq!(events(&rig, id, WHEEL), [(0, 30)], "one undo step");
 }
@@ -110,14 +123,14 @@ fn select_moves_an_event_in_time_and_value_and_backspace_deletes_it() {
     rig.app.session_mut().run("control.add", json!({ "kind": "cc1", "beat": 2.0, "value": 64 })).unwrap();
     rig.frame(vec![], NONE);
     rig.key(Key::Num1, NONE);
-    let n = rig.editor().control.events.iter().find(|(_, _, v)| *v == 64).unwrap().0;
-    let dot = rig.editor().event(n).unwrap();
+    let n = rig.editor().lanes[0].control.events.iter().find(|(_, _, v)| *v == 64).unwrap().0;
+    let dot = rig.editor().lanes[0].event(n).unwrap();
     // A beat later and 20 higher.
     rig.press(dot, NONE);
     let to = in_lane(&rig, 3.0 * BEAT, 84);
     rig.move_to(dot + (to - dot) * 0.5, NONE);
     rig.move_to(to, NONE);
-    assert!(rig.shows("Mod wheel 84 · 1.4.1"), "the label says the value and where: {:?}", rig.texts_in(rig.editor().velocity));
+    assert!(rig.shows("Mod wheel 84 · 1.4.1"), "the label says the value and where: {:?}", rig.texts_in(rig.editor().notes));
     rig.release(to, NONE);
     assert_eq!(events(&rig, id, WHEEL), [(0, 30), (3 * PPQ, 84)]);
     assert_eq!(rig.undo_title().as_deref(), Some("Move controller events"));
@@ -148,4 +161,105 @@ fn erase_takes_every_event_it_passes_as_one_step() {
     rig.release(to, NONE);
     assert_eq!(events(&rig, id, WHEEL), [(0, 30), (PPQ, 10), (5 * PPQ, 50)]);
     assert_eq!(rig.undo_title().as_deref(), Some("Delete controller events"));
+}
+
+#[test]
+fn a_lane_added_below_shows_another_controller_and_removing_it_leaves_its_events() {
+    let (mut rig, id) = keys("lanes-add");
+    let rows = rig.editor().notes.height();
+    rig.click(rig.editor().lanes[0].label.center(), NONE);
+    rig.choose("Add a lane below");
+    let e = rig.editor();
+    assert_eq!(e.lanes.iter().map(|l| l.shows).collect::<Vec<_>>(), [LaneShows::Velocity, LaneShows::Control(WHEEL)]);
+    assert!(rig.shows("Added a lane for the mod wheel"), "the item's own controller first");
+    assert_eq!(e.lanes[1].control.events.len(), 1);
+    assert!(!e.bars.is_empty(), "the velocity lane still has its bars");
+    assert_eq!(e.notes.height(), rows - 48.0 - 4.0, "the grid gives the lane its height");
+    assert!(e.lanes[1].rect.top() > e.lanes[0].rect.bottom(), "below the first");
+    rig.look_at("two", e.lanes[0].label.union(e.lanes[1].rect).expand(4.0));
+    // Each lane's menu leaves out what the other shows.
+    rig.click(rig.editor().lanes[1].label.center(), NONE);
+    let menu = titles(&rig);
+    assert!(menu.iter().all(|t| !t.ends_with("Velocity")) && menu.iter().any(|t| t == "✓ Mod wheel"), "{menu:?}");
+    rig.choose("Pitch bend");
+    assert_eq!(rig.editor().lanes[1].shows, LaneShows::Control(ControlKind::PitchBend));
+    // A lane for a kind another lane shows is refused, in words.
+    rig.palette("Editor lane: velocity, a CC, the bend or the pressure", &["bend"]);
+    assert_eq!(rig.app.message(), "lane 2 shows the pitch bend already");
+    assert_eq!(rig.editor().lanes[0].shows, LaneShows::Velocity);
+    // Removed: the events stay in the item.
+    rig.click(rig.editor().lanes[0].label.center(), NONE);
+    rig.choose("Mod wheel");
+    rig.click(rig.editor().lanes[0].label.center(), NONE);
+    rig.choose("Remove lane");
+    assert_eq!(rig.editor().lanes.len(), 1);
+    assert_eq!(rig.editor().lanes[0].shows, LaneShows::Control(ControlKind::PitchBend));
+    assert!(rig.shows("Removed the lane for the mod wheel: its events stay in the item"));
+    assert_eq!(events(&rig, id, WHEEL), [(0, 30)]);
+    // The last lane stays.
+    rig.click(rig.editor().lanes[0].label.center(), NONE);
+    let remove = rig.app.context_menu().unwrap().into_iter().find_map(|line| match line {
+        moody_ui::MenuItem::Action { title, enabled, .. } if title == "Remove lane" => Some(enabled),
+        _ => None,
+    });
+    assert_eq!(remove, Some(false), "not the last");
+    rig.key(Key::Escape, NONE);
+    rig.palette("Editor: remove a lane", &[]);
+    assert!(rig.shows("The last lane stays: choose what it shows"));
+    assert_eq!(rig.undo_title().as_deref(), Some("Add"), "none of it is an edit");
+}
+
+#[test]
+fn a_lane_is_not_added_where_the_grid_would_keep_fewer_than_six_rows() {
+    let (mut rig, _) = keys("lanes-room");
+    let mut added = 0;
+    while added < 20 && !rig.shows("No room for another lane: the grid keeps six rows. Make the Editor taller") {
+        rig.palette("Editor: add a lane below", &[]);
+        added += 1;
+    }
+    let e = rig.editor();
+    assert!(added < 20, "the room ran out");
+    assert!(e.notes.height() >= 6.0 * e.row_h, "the grid keeps six rows: {} for rows of {}", e.notes.height(), e.row_h);
+    assert!(e.lanes.len() > 2 && e.lanes.iter().all(|l| l.rect.height() == 48.0), "{:?}", e.lanes.len());
+}
+
+#[test]
+fn the_border_over_a_lane_drags_its_height_and_the_view_keeps_the_lanes() {
+    let test = "lanes-height";
+    let (mut rig, id) = keys(test);
+    // Saved first, as a project opened from its folder is: the view is kept beside it.
+    rig.app.write();
+    rig.palette("Editor: add a lane below", &[]);
+    let border = rig.editor().lanes[1].border.center();
+    let foot = rig.editor().lanes[1].rect.bottom();
+    // 40 points up: 88 high. Escape takes a drag back.
+    rig.press(border, NONE);
+    rig.move_to(border - Vec2::new(0.0, 20.0), NONE);
+    rig.move_to(border - Vec2::new(0.0, 40.0), NONE);
+    assert_eq!(rig.editor().lanes[1].rect.height(), 88.0);
+    rig.look_at("taller", rig.editor().lanes[0].label.union(rig.editor().lanes[1].rect).expand(4.0));
+    rig.key(Key::Escape, NONE);
+    rig.release(border - Vec2::new(0.0, 40.0), NONE);
+    assert_eq!(rig.editor().lanes[1].rect.height(), 48.0, "Escape gave its height back");
+    rig.drag(border, border - Vec2::new(0.0, 40.0), NONE);
+    let e = rig.editor();
+    assert_eq!(e.lanes[1].rect.height(), 88.0);
+    assert_eq!(e.lanes[1].rect.bottom(), foot, "the lane grows upwards");
+    assert_eq!(e.lanes[0].rect.height(), 48.0, "the other lane keeps its height");
+    // Never past 160.
+    rig.drag(rig.editor().lanes[1].border.center(), rig.editor().lanes[1].border.center() - Vec2::new(0.0, 200.0), NONE);
+    assert_eq!(rig.editor().lanes[1].rect.height(), 160.0);
+    // Kept with the view, for the track.
+    rig.wait(2.0);
+    let document = rig.app.store().unwrap().document();
+    drop(rig);
+    let mut rig = Rig::reopen(&format!("{test}-again"), &document);
+    rig.app.session_mut().view_mut().selection.items = [id].into();
+    rig.frame(vec![], NONE);
+    if !rig.app.editor_shown() {
+        rig.key(Key::Num2, CMD);
+    }
+    let e = rig.editor();
+    let lanes: Vec<_> = e.lanes.iter().map(|l| (l.shows, l.rect.height())).collect();
+    assert_eq!(lanes, [(LaneShows::Velocity, 48.0), (LaneShows::Control(WHEEL), 160.0)]);
 }

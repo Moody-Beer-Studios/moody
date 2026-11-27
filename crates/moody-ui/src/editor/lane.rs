@@ -1,13 +1,15 @@
-//! The lane under the notes shows velocity or one of the item's controllers (the design
-//! page's `editor`, "the lane shows velocity or a controller", steps 1 and 2): a recording
-//! keeps the mod wheel, the pedal and the bend that were played, a .mid brings its own, and
-//! here they are seen and changed. An event is a dot whose value holds until the next, so
-//! the lane fills under each held value: a pedal reads as blocks, a wheel as a staircase.
-//! The pitch bend is drawn from its centre line.
+//! The lanes under the notes show velocity or one of the item's controllers each (the
+//! design page's `editor`, "the lane shows velocity or a controller", steps 1 to 3): a
+//! recording keeps the mod wheel, the pedal and the bend that were played, a .mid brings its
+//! own, and here they are seen and changed. An event is a dot whose value holds until the
+//! next, so the lane fills under each held value: a pedal reads as blocks, a wheel as a
+//! staircase. The pitch bend is drawn from its centre line.
 //!
-//! The lane's name is a menu (`editor.lane`): Velocity, the controllers the item has events
+//! A lane's name is a menu (`editor.lane`): Velocity, the controllers the item has events
 //! of, those the track's device map names, Pitch bend and Pressure, and Other controller…,
-//! which asks in the palette. What it shows is kept per track while the app runs.
+//! which asks in the palette; a kind another lane shows is left out. Add a lane below and
+//! Remove lane are in it too, and the border over a lane drags its height. Which lanes a
+//! track shows, and how high, is kept with the view.
 //!
 //! Select takes an event (`⇧` or `⌘` adds it or takes it out) and drags the selected in time
 //! and value (`⇧` finer in value, `⌘` off the grid); a band from empty space selects; `⌥`
@@ -24,12 +26,21 @@ use crate::gestures::{CMD, Kind, editor as places};
 use crate::menu::MenuItem;
 use crate::palette::Choice;
 use eframe::egui::{Modifiers, Pos2, Rect, Stroke, pos2, vec2};
-use moody_model::{Control, ControlKind, Item, ItemId, PPQ};
+use moody_model::{Control, ControlKind, Item, ItemId, PPQ, Project, TrackId};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-/// The action that chooses what the lane shows.
+/// The actions that choose what a lane shows, add one and remove one.
 pub(crate) const LANE: &str = "editor.lane";
+pub(crate) const ADD_LANE: &str = "editor.add_lane";
+pub(crate) const REMOVE_LANE: &str = "editor.remove_lane";
+
+/// A lane's height, as velocity's has always been, and how far its border drags it.
+pub(super) const LANE_H: f32 = 48.0;
+pub(super) const LANE_MIN: f32 = 32.0;
+pub(super) const LANE_MAX: f32 = 160.0;
+/// The rows of the grid that lanes leave, however many there are.
+pub(super) const KEPT_ROWS: f32 = 6.0;
 
 /// How far a dot takes a press, points.
 const REACH: f32 = 6.0;
@@ -96,6 +107,23 @@ const CC_NAMES: [(u8, &str); 17] = [
     (91, "Reverb send"),
 ];
 
+/// A lane under the notes as a track keeps it: what it shows and how high it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lane {
+    pub shows: LaneShows,
+    pub h: f32,
+}
+
+impl Default for Lane {
+    fn default() -> Self {
+        Lane { shows: LaneShows::Velocity, h: LANE_H }
+    }
+}
+
+/// The kinds a lane added shows first, when the item has no events it does not show.
+const ADDED: [ControlKind; 5] =
+    [ControlKind::Cc(1), ControlKind::Cc(11), ControlKind::Cc(64), ControlKind::PitchBend, ControlKind::Pressure];
+
 /// What a controller is called where it has no name of its own, and its number under it
 /// when the name is not the number: ("Mod wheel", "CC 1"), ("CC 20", "").
 fn kind_names(kind: ControlKind) -> (String, String) {
@@ -110,8 +138,52 @@ fn kind_names(kind: ControlKind) -> (String, String) {
     }
 }
 
-/// The lane's parts as laid out: what it shows and its events, for drawing, the pointer
-/// and tests.
+/// The lanes as the view keeps them: per track, what each shows and how high. A track
+/// that is gone, or a lane that cannot be read, is left out.
+pub(crate) fn lanes_from_view(kept: &BTreeMap<TrackId, Vec<(String, f64)>>, project: &Project) -> HashMap<TrackId, Vec<Lane>> {
+    let lane =
+        |(shows, h): &(String, f64)| Some(Lane { shows: LaneShows::read(shows)?, h: (*h as f32).clamp(LANE_MIN, LANE_MAX) });
+    let lanes = |list: &Vec<(String, f64)>| Some(list.iter().filter_map(lane).collect::<Vec<_>>()).filter(|l| !l.is_empty());
+    kept.iter().filter(|(id, _)| project.track(**id).is_some()).filter_map(|(id, list)| Some((*id, lanes(list)?))).collect()
+}
+
+pub(crate) fn lanes_for_view(lanes: &HashMap<TrackId, Vec<Lane>>, project: &Project) -> BTreeMap<TrackId, Vec<(String, f64)>> {
+    let kept = |list: &Vec<Lane>| list.iter().map(|l| (l.shows.arg(), l.h as f64)).collect();
+    lanes.iter().filter(|(id, _)| project.track(**id).is_some()).map(|(id, list)| (*id, kept(list))).collect()
+}
+
+/// A lane under the notes as laid out, top to bottom: what it shows, its name left of it
+/// (a menu), where it is, the border over it that drags its height, and its controller.
+#[derive(Clone, Debug)]
+pub struct EditorLane {
+    pub shows: LaneShows,
+    pub label: Rect,
+    pub rect: Rect,
+    pub border: Rect,
+    pub control: ControlLane,
+}
+
+impl EditorLane {
+    /// The height in the lane of `value` of a controller whose values go to `most`.
+    pub fn y_of(&self, value: u16, most: u16) -> f32 {
+        let lane = self.rect;
+        lane.bottom() - (lane.height() - TOP_ROOM) * value as f32 / most.max(1) as f32
+    }
+
+    /// The value of a controller whose values go to `most` at height `y`.
+    fn value_at(&self, y: f32, most: u16) -> u16 {
+        let lane = self.rect;
+        let v = (lane.bottom() - y) / (lane.height() - TOP_ROOM) * most as f32;
+        v.round().clamp(0.0, most as f32) as u16
+    }
+
+    /// The dot of event `n` of the item, when the lane shows its kind.
+    pub fn event(&self, n: usize) -> Option<Pos2> {
+        self.control.events.iter().find(|(i, ..)| *i == n).map(|(_, p, _)| *p)
+    }
+}
+
+/// A lane's controller as laid out: its name and its events.
 #[derive(Clone, Debug, Default)]
 pub struct ControlLane {
     pub kind: Option<ControlKind>,
@@ -126,22 +198,15 @@ pub struct ControlLane {
 }
 
 impl EditorLayout {
-    /// The height in the lane of `value` of a controller whose values go to `most`.
-    pub fn control_y(&self, value: u16, most: u16) -> f32 {
-        let lane = self.velocity;
-        lane.bottom() - (lane.height() - TOP_ROOM) * value as f32 / most.max(1) as f32
-    }
-
-    /// The dot of event `n` of the item, when the lane shows its kind.
-    pub fn event(&self, n: usize) -> Option<Pos2> {
-        self.control.events.iter().find(|(i, ..)| *i == n).map(|(_, p, _)| *p)
+    /// The lane that shows `kind`, when one does.
+    pub fn lane_of(&self, kind: ControlKind) -> Option<&EditorLane> {
+        self.lanes.iter().find(|l| l.shows == LaneShows::Control(kind))
     }
 }
 
-fn value_at(layout: &EditorLayout, y: f32, most: u16) -> u16 {
-    let lane = layout.velocity;
-    let v = (lane.bottom() - y) / (lane.height() - TOP_ROOM) * most as f32;
-    v.round().clamp(0.0, most as f32) as u16
+/// The events whose dots lie in `band`.
+fn events_in(events: &[(usize, Pos2, u16)], band: Rect) -> impl Iterator<Item = usize> + '_ {
+    events.iter().filter(move |(_, at, _)| band.contains(*at)).map(|(n, ..)| *n)
 }
 
 fn csv<T: ToString>(values: impl IntoIterator<Item = T>) -> String {
@@ -149,10 +214,19 @@ fn csv<T: ToString>(values: impl IntoIterator<Item = T>) -> String {
 }
 
 impl App {
-    /// What the lane under the notes shows for the track of `item`.
-    pub(crate) fn lane_shows(&self, item: ItemId) -> LaneShows {
+    /// The lanes under the notes for the track of `item`: velocity alone until chosen.
+    pub(crate) fn editor_lanes(&self, item: ItemId) -> Vec<Lane> {
         let track = self.session.project().item(item).map(|p| p.track.id);
-        track.and_then(|t| self.editor.lanes.get(&t).copied()).unwrap_or_default()
+        track.and_then(|t| self.editor.lanes.get(&t).cloned()).filter(|l| !l.is_empty()).unwrap_or_else(|| vec![Lane::default()])
+    }
+
+    /// Keeps `lanes` for the track of `item`; velocity alone is what every track has.
+    fn set_editor_lanes(&mut self, item: ItemId, lanes: Vec<Lane>) {
+        let Some(track) = self.session.project().item(item).map(|p| p.track.id) else { return };
+        match lanes[..] {
+            [Lane { shows: LaneShows::Velocity, h }] if h == LANE_H => _ = self.editor.lanes.remove(&track),
+            _ => _ = self.editor.lanes.insert(track, lanes),
+        }
     }
 
     /// What the lane is called: the track's device map's name for the controller, else
@@ -171,9 +245,10 @@ impl App {
         }
     }
 
-    /// The lane's parts for `item`, as it lies (before a drag, when `rest`).
-    pub(super) fn control_lane(&self, layout: &EditorLayout, item: &Item) -> ControlLane {
-        let LaneShows::Control(kind) = self.lane_shows(item.id) else { return ControlLane::default() };
+    /// The controller of `lane` and its events in `item` as it lies (before a drag, when
+    /// `item` is the one at rest).
+    pub(super) fn control_lane(&self, layout: &EditorLayout, lane: &EditorLane, item: &Item) -> ControlLane {
+        let LaneShows::Control(kind) = lane.shows else { return ControlLane::default() };
         let (name, number) = self.control_names(item.id, kind);
         let mut out = ControlLane { kind: Some(kind), name, number, events: Vec::new(), end_x: layout.x_of(item.end()) };
         let Some(midi) = item.midi() else { return out };
@@ -183,7 +258,7 @@ impl App {
         for (n, c) in midi.clip.controls.iter().enumerate() {
             if c.kind == kind && moody_model::Midi::starts_in(c.at, window) {
                 let x = layout.x_of(midi.secs_of(item.start, c.at as f64, &tempo));
-                out.events.push((n, pos2(x, layout.control_y(c.value, most)), c.value));
+                out.events.push((n, pos2(x, lane.y_of(c.value, most)), c.value));
             }
         }
         out
@@ -207,30 +282,73 @@ impl App {
         selection.notes.clear();
     }
 
-    /// The press on the lane's name: its menu, on the press.
-    pub(super) fn press_lane_name(&mut self, layout: &EditorLayout) {
+    /// The press on a lane's name: its menu, on the press.
+    pub(super) fn press_lane_name(&mut self, layout: &EditorLayout, n: usize) {
         self.did(places::LANE_NAME, Kind::Click);
-        let r = layout.velocity_label;
-        self.open_context_on(pos2(r.left(), r.top() + 18.0), Target::EditorLane);
+        let r = layout.lanes[n].label;
+        self.open_context_on(pos2(r.left(), r.top() + 18.0), Target::EditorLane(n));
     }
 
-    /// A press in the lane while it shows a controller.
-    pub(super) fn press_control(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, mods: Modifiers) {
-        let lane = &layout.control;
+    /// A press on the border over lane `n`: a drag of its height.
+    pub(super) fn press_lane_border(&mut self, p: Pos2, layout: &EditorLayout, n: usize) {
+        self.press_on(places::LANE_BORDER);
+        let Some(item) = layout.item else { return };
+        let was = self.editor_lanes(item).get(n).map_or(LANE_H, |l| l.h);
+        let from = layout.lanes[n].rect.height();
+        // The grid keeps its rows: the lane takes no more than they leave.
+        let most = from + layout.notes.height() - KEPT_ROWS * layout.row_h;
+        self.editor.press = EdPress::LaneHeight { lane: n, at: p.y, from, was, most, moved: false };
+    }
+
+    /// The drag of a lane's border: the lane is as high as the pointer is above its foot.
+    pub(super) fn drag_lane_border(&mut self, p: Pos2, layout: &EditorLayout) {
+        let EdPress::LaneHeight { lane, at, from, most, moved, .. } = &mut self.editor.press else { return };
+        let started = !*moved && (p.y - *at).abs() > 2.0;
+        *moved |= started;
+        if !*moved {
+            return;
+        }
+        let (n, h) = (*lane, (*from + *at - p.y).clamp(LANE_MIN, most.clamp(LANE_MIN, LANE_MAX)).round());
+        if started {
+            self.does(Kind::Drag);
+        }
+        let Some(item) = layout.item else { return };
+        let mut lanes = self.editor_lanes(item);
+        if let Some(lane) = lanes.get_mut(n) {
+            lane.h = h;
+        }
+        self.set_editor_lanes(item, lanes);
+        self.editor.label = Some(format!("{h:.0} points"));
+    }
+
+    /// Escape while a lane's border is held: the height it had.
+    pub(super) fn lane_border_back(&mut self, press: &EdPress) {
+        let (EdPress::LaneHeight { lane, was, .. }, Some(item)) = (press, self.editor_item()) else { return };
+        let mut lanes = self.editor_lanes(item);
+        if let Some(l) = lanes.get_mut(*lane) {
+            l.h = *was;
+        }
+        self.set_editor_lanes(item, lanes);
+    }
+
+    /// A press in lane `n` while it shows a controller.
+    pub(super) fn press_control(&mut self, p: Pos2, layout: &EditorLayout, ln: usize, item: &Item, mods: Modifiers) {
+        let lane = &layout.lanes[ln];
+        let (rect, lane) = (lane.rect, &lane.control);
         let Some(kind) = lane.kind else { return };
-        let near = lane.events.iter().filter(|(_, at, _)| (*at - p).length() <= REACH && layout.velocity.contains(*at));
+        let near = lane.events.iter().filter(|(_, at, _)| (*at - p).length() <= REACH && rect.contains(*at));
         let hit = near.min_by(|a, b| (a.1 - p).length().total_cmp(&(b.1 - p).length())).copied();
         let place = if hit.is_some() { places::CONTROL_EVENT } else { places::CONTROL_LANE };
         let id = item.id;
         if self.tool == ERASE {
             self.did(place, Kind::Click);
-            self.editor.press = EdPress::ControlErase { which: Vec::new(), last: None };
+            self.editor.press = EdPress::ControlErase { lane: ln, which: Vec::new(), last: None };
             return self.drag_control_erase(p, layout);
         }
         if self.tool == DRAW || (mods.alt && hit.is_none()) {
             self.did(place, Kind::Click);
             self.select_events(id, []);
-            self.editor.press = EdPress::ControlDraw { drawn: BTreeMap::new(), last: None };
+            self.editor.press = EdPress::ControlDraw { lane: ln, drawn: BTreeMap::new(), last: None };
             return self.drag_control_draw(p, layout, item, kind);
         }
         self.press_on(place);
@@ -238,7 +356,7 @@ impl App {
         let Some((n, at, value)) = hit else {
             let add = mods.shift || mods.command;
             self.editor.press =
-                EdPress::ControlBand { at: p, base: if add { selected } else { BTreeSet::new() }, add, moved: false };
+                EdPress::ControlBand { lane: ln, at: p, base: if add { selected } else { BTreeSet::new() }, add, moved: false };
             return;
         };
         if mods.shift || mods.command {
@@ -256,6 +374,7 @@ impl App {
         let which: Vec<usize> = if only { selected.into_iter().collect() } else { vec![n] };
         let secs = layout.time_at(at.x);
         self.editor.press = EdPress::ControlMove {
+            lane: ln,
             at: p,
             grabbed: (n, secs, value),
             which,
@@ -269,11 +388,13 @@ impl App {
     pub(super) fn drag_control(&mut self, p: Pos2, layout: &EditorLayout, mods: Modifiers) {
         let Some(id) = layout.item else { return };
         let Some(item) = self.editor_rest_item(id) else { return };
-        let Some(kind) = layout.control.kind else { return };
+        let Some(lane) = self.editor.press.lane().and_then(|n| layout.lanes.get(n)) else { return };
+        let Some(kind) = lane.control.kind else { return };
+        let (rect, dots) = (lane.rect, lane.control.events.clone());
         match &mut self.editor.press {
             EdPress::ControlDraw { .. } => self.drag_control_draw(p, layout, &item, kind),
             EdPress::ControlErase { .. } => self.drag_control_erase(p, layout),
-            EdPress::ControlBand { at, base, add, moved } => {
+            EdPress::ControlBand { at, base, add, moved, .. } => {
                 let started = !*moved && (p - *at).length() > 3.0;
                 *moved |= started;
                 if !*moved {
@@ -281,7 +402,7 @@ impl App {
                 }
                 let band = Rect::from_two_pos(*at, p);
                 let mut events: BTreeSet<usize> = if *add { base.clone() } else { BTreeSet::new() };
-                events.extend(layout.control.events.iter().filter(|(_, at, _)| band.contains(*at)).map(|(n, ..)| *n));
+                events.extend(events_in(&dots, band));
                 if started {
                     self.does(Kind::Drag);
                 }
@@ -302,7 +423,7 @@ impl App {
                 let to = self.editor_place(layout, layout.x_of(secs) + p.x - at.x, !mods.command);
                 let to = to.clamp(item.start, item.end() - 1e-6);
                 let beats = self.beat_in(&item, to) - self.beat_in(&item, secs);
-                let by = (-dy / (layout.velocity.height() - TOP_ROOM) * most as f32).round() as i64;
+                let by = (-dy / (rect.height() - TOP_ROOM) * most as f32).round() as i64;
                 let now = (value as i64 + by).clamp(0, most as i64);
                 let (name, _) = self.control_names(id, kind);
                 self.editor.label = Some(format!("{name} {now} · {}", self.editor_position(to)));
@@ -317,12 +438,13 @@ impl App {
     fn drag_control_draw(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, kind: ControlKind) {
         let tempo = self.tempo();
         let step = self.editor_grid();
-        let EdPress::ControlDraw { drawn, last } = &mut self.editor.press else { return };
+        let EdPress::ControlDraw { lane, drawn, last } = &mut self.editor.press else { return };
+        let Some(lane) = layout.lanes.get(*lane) else { return };
         let most = Control::max(kind);
-        let x = p.x.clamp(layout.velocity.left(), layout.velocity.right());
+        let x = p.x.clamp(lane.rect.left(), lane.rect.right());
         let beat = tempo.beat_at(layout.time_at(x));
         let k = (beat / step + 1e-9).floor() as i64;
-        let value = value_at(layout, p.y, most);
+        let value = lane.value_at(p.y, most);
         // A quick stroke skips steps: those between take the heights in between.
         let (from_k, from_v) = last.unwrap_or((k, value));
         let (lo, hi) = (from_k.min(k), from_k.max(k));
@@ -360,8 +482,9 @@ impl App {
         let Some(id) = layout.item else { return };
         // The events as before the press: their places are what the action names.
         let Some(item) = self.editor_rest_item(id) else { return };
-        let lane = self.control_lane(layout, &item);
-        let EdPress::ControlErase { which, last } = &mut self.editor.press else { return };
+        let Some(laid) = self.editor.press.lane().and_then(|n| layout.lanes.get(n)) else { return };
+        let lane = self.control_lane(layout, laid, &item);
+        let EdPress::ControlErase { which, last, .. } = &mut self.editor.press else { return };
         // Along the way from where the pointer was last: a quick stroke passes dots between.
         let from = last.replace(p).unwrap_or(p);
         let off = |at: Pos2| {
@@ -407,13 +530,8 @@ impl App {
         }
     }
 
-    /// The lines of the lane's menu, the one shown ticked, those the item has events of
-    /// marked with a dot and how many.
-    pub(crate) fn editor_lane_lines(&self) -> Vec<(MenuItem, Value)> {
-        let Some(item) = self.editor_item().and_then(|id| self.session.project().item(id)).map(|p| p.item.clone()) else {
-            return Vec::new();
-        };
-        let shown = self.lane_shows(item.id);
+    /// The kinds of controller the item has events of, with how many, in order.
+    fn kinds_in(item: &Item) -> Vec<(ControlKind, usize)> {
         let mut kinds: Vec<(ControlKind, usize)> = Vec::new();
         for c in item.midi().map(|m| m.clip.controls.as_slice()).unwrap_or_default() {
             if matches!(c.kind, ControlKind::Program { .. }) {
@@ -425,6 +543,20 @@ impl App {
             }
         }
         kinds.sort_by_key(|(k, _)| *k);
+        kinds
+    }
+
+    /// The lines of lane `n`'s menu: the one it shows ticked, those the item has events of
+    /// marked with a dot and how many, none that another lane shows; then adding a lane
+    /// below and removing this one.
+    pub(crate) fn editor_lane_lines(&self, n: usize) -> Vec<(MenuItem, Value)> {
+        let Some(item) = self.editor_item().and_then(|id| self.session.project().item(id)).map(|p| p.item.clone()) else {
+            return Vec::new();
+        };
+        let lanes = self.editor_lanes(item.id);
+        let Some(shown) = lanes.get(n).map(|l| l.shows) else { return Vec::new() };
+        let elsewhere = |shows: LaneShows| lanes.iter().enumerate().any(|(i, l)| i != n && l.shows == shows);
+        let mut kinds = Self::kinds_in(&item);
         let map = self.session.project().item(item.id).and_then(|p| p.track.props.device_map.clone());
         let named = map.and_then(|id| self.device_maps.list.iter().find(|m| m.id == id).cloned());
         for c in named.iter().flat_map(|m| m.controllers.iter()) {
@@ -442,42 +574,128 @@ impl App {
         {
             kinds.insert(0, (kind, 0));
         }
+        let lane = n + 1;
         let tick = |on: bool, title: &str| if on { format!("✓ {title}") } else { title.to_string() };
-        let line = |title: String, shortcut: Option<String>, args: Value| {
-            (MenuItem::Action { id: LANE, title, shortcut, enabled: true }, args)
+        let line = |id: &'static str, title: String, shortcut: Option<String>, enabled: bool, args: Value| {
+            (MenuItem::Action { id, title, shortcut, enabled }, args)
         };
-        let mut lines = vec![line(tick(shown == LaneShows::Velocity, "Velocity"), None, json!({ "shows": "velocity" }))];
+        let mut lines = Vec::new();
+        if !elsewhere(LaneShows::Velocity) {
+            let on = shown == LaneShows::Velocity;
+            lines.push(line(LANE, tick(on, "Velocity"), None, true, json!({ "shows": "velocity", "lane": lane })));
+        }
         for (kind, count) in kinds {
+            let shows = LaneShows::Control(kind);
+            if elsewhere(shows) {
+                continue;
+            }
             let (name, number) = self.control_names(item.id, kind);
             let says = match count {
                 0 => number,
                 n => format!("{number} ● {n}").trim().to_string(),
             };
-            let shows = LaneShows::Control(kind);
-            lines.push(line(tick(shown == shows, &name), Some(says).filter(|s| !s.is_empty()), json!({ "shows": shows.arg() })));
+            let args = json!({ "shows": shows.arg(), "lane": lane });
+            lines.push(line(LANE, tick(shown == shows, &name), Some(says).filter(|s| !s.is_empty()), true, args));
         }
         lines.push((MenuItem::Separator, Value::Null));
-        lines.push(line("Other controller…".into(), None, Value::Null));
+        lines.push(line(LANE, "Other controller…".into(), None, true, json!({ "lane": lane })));
+        lines.push((MenuItem::Separator, Value::Null));
+        lines.push(line(ADD_LANE, "Add a lane below".into(), None, true, json!({ "lane": lane })));
+        lines.push(line(REMOVE_LANE, "Remove lane".into(), None, lanes.len() > 1, json!({ "lane": lane })));
         lines
     }
 
-    /// `editor.lane`: what the lane shows for the Editor's track.
-    pub(crate) fn lane_command(&mut self, args: &Value) {
+    /// The lane an action names, counted from 1 at the top; 0 is the last, and none the
+    /// `first` or the last. None, with a message, when there is no such lane.
+    fn lane_named(&mut self, args: &Value, lanes: &[Lane], first: bool) -> Option<usize> {
+        let n = args.get("lane").and_then(Value::as_f64).unwrap_or(if first { 1.0 } else { 0.0 });
+        if n == 0.0 {
+            return Some(lanes.len() - 1);
+        }
+        match n.fract() == 0.0 && n >= 1.0 && n as usize <= lanes.len() {
+            true => Some(n as usize - 1),
+            false => {
+                self.message = format!("there is no lane {n}: the Editor has {}", lanes.len());
+                None
+            }
+        }
+    }
+
+    /// What `shows` is called in a message: "velocity", "the mod wheel".
+    fn shows_said(&self, item: ItemId, shows: LaneShows) -> String {
+        match shows {
+            LaneShows::Velocity => "velocity".into(),
+            LaneShows::Control(kind) => format!("the {}", self.control_names(item, kind).0.to_lowercase()),
+        }
+    }
+
+    /// `editor.lane`, `editor.add_lane` and `editor.remove_lane`: the Editor's lanes for
+    /// its track.
+    pub(crate) fn lane_command(&mut self, id: &str, args: &Value) {
         let Some(item) = self.editor_item() else {
             self.message = "the Editor has no MIDI item to show a lane of".into();
             return;
         };
+        let mut lanes = self.editor_lanes(item);
+        let Some(n) = self.lane_named(args, &lanes, id == LANE) else { return };
         let text = args.get("shows").and_then(Value::as_str).unwrap_or_default();
-        let Some(shows) = LaneShows::read(text) else {
-            self.message = format!("“{text}” is not something the lane shows: velocity, cc0 to cc127, bend or pressure");
+        let asked = match text {
+            "" if id == ADD_LANE => None,
+            _ if id == REMOVE_LANE => None,
+            _ => match LaneShows::read(text) {
+                Some(shows) => Some(shows),
+                None => {
+                    self.message = format!("“{text}” is not something a lane shows: velocity, cc0 to cc127, bend or pressure");
+                    return;
+                }
+            },
+        };
+        if let Some(shows) = asked
+            && let Some(other) = lanes.iter().enumerate().position(|(i, l)| l.shows == shows && (i != n || id == ADD_LANE))
+        {
+            self.message = format!("lane {} shows {} already", other + 1, self.shows_said(item, shows));
             return;
-        };
-        let Some(track) = self.session.project().item(item).map(|p| p.track.id) else { return };
-        self.editor.lanes.insert(track, shows);
-        self.message = match shows {
-            LaneShows::Velocity => "The lane shows velocity".into(),
-            LaneShows::Control(kind) => format!("The lane shows {}", self.control_names(item, kind).0),
-        };
+        }
+        match id {
+            ADD_LANE => {
+                let layout = self.editor_layout();
+                // A lane takes its height from the grid, which keeps six rows.
+                if layout.is_some_and(|l| l.notes.height() - LANE_H - super::GAP < KEPT_ROWS * l.row_h) {
+                    self.message = "No room for another lane: the grid keeps six rows. Make the Editor taller".into();
+                    return;
+                }
+                let shows = asked.unwrap_or_else(|| self.lane_to_add(item, &lanes));
+                lanes.insert(n + 1, Lane { shows, h: LANE_H });
+                self.message = format!("Added a lane for {}", self.shows_said(item, shows));
+            }
+            REMOVE_LANE => {
+                if lanes.len() < 2 {
+                    self.message = "The last lane stays: choose what it shows".into();
+                    return;
+                }
+                let gone = lanes.remove(n);
+                let said = self.shows_said(item, gone.shows);
+                self.message = match gone.shows {
+                    LaneShows::Velocity => format!("Removed the lane for {said}"),
+                    LaneShows::Control(_) => format!("Removed the lane for {said}: its events stay in the item"),
+                };
+            }
+            _ => {
+                let Some(shows) = asked else { return };
+                lanes[n].shows = shows;
+                self.message = format!("The lane shows {}", self.shows_said(item, shows));
+            }
+        }
+        self.set_editor_lanes(item, lanes);
+    }
+
+    /// What a lane added shows: a controller the item has events of that no lane shows,
+    /// else the first of the usual ones, else the first controller not shown.
+    fn lane_to_add(&self, item: ItemId, lanes: &[Lane]) -> LaneShows {
+        let shown = |kind: ControlKind| lanes.iter().any(|l| l.shows == LaneShows::Control(kind));
+        let has = self.session.project().item(item).map(|p| Self::kinds_in(p.item)).unwrap_or_default();
+        let kinds = has.into_iter().map(|(k, _)| k).chain(ADDED).chain((0..=127).map(ControlKind::Cc));
+        kinds.into_iter().find(|k| !shown(*k)).map_or(LaneShows::Velocity, LaneShows::Control)
     }
 
     /// What the palette offers for `editor.lane`: velocity, the controllers the item has
@@ -525,17 +743,17 @@ impl App {
         }
     }
 
-    /// The lane while it shows a controller: a dot an event, its value held as a step to the
+    /// A lane while it shows a controller: a dot an event, its value held as a step to the
     /// next, filled to the foot (to the centre line for the bend).
-    pub(super) fn draw_control_lane(&self, painter: &eframe::egui::Painter, layout: &EditorLayout, item: &Item) {
+    pub(super) fn draw_control_lane(&self, painter: &eframe::egui::Painter, laid: &EditorLane, item: &Item) {
         let t = &self.theme;
-        let lane = layout.velocity;
-        let control = &layout.control;
+        let lane = laid.rect;
+        let control = &laid.control;
         let Some(kind) = control.kind else { return };
         let most = Control::max(kind);
         let clip = painter.with_clip_rect(lane);
         let base = match kind {
-            ControlKind::PitchBend => layout.control_y(8192, most),
+            ControlKind::PitchBend => laid.y_of(8192, most),
             _ => lane.bottom(),
         };
         if kind == ControlKind::PitchBend {

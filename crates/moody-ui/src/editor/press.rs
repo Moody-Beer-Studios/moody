@@ -90,6 +90,7 @@ pub(super) enum EdPress {
     /// Controller events dragged in the lane (`lane.rs`): `which` as at the press, `grabbed`
     /// the one pressed with its time and value; `only` selects it alone when let go unmoved.
     ControlMove {
+        lane: usize,
         at: Pos2,
         grabbed: (usize, f64, u16),
         which: Vec<usize>,
@@ -99,6 +100,7 @@ pub(super) enum EdPress {
     },
     /// A band dragged out over the lane from `at`, as over the notes.
     ControlBand {
+        lane: usize,
         at: Pos2,
         base: BTreeSet<usize>,
         add: bool,
@@ -107,13 +109,25 @@ pub(super) enum EdPress {
     /// Events drawn: the value at each grid step passed (by its number), and the last step
     /// and value the pointer was at.
     ControlDraw {
+        lane: usize,
         drawn: std::collections::BTreeMap<i64, u16>,
         last: Option<(i64, u16)>,
     },
     /// The events Erase has passed.
     ControlErase {
+        lane: usize,
         which: Vec<usize>,
         last: Option<Pos2>,
+    },
+    /// The border over `lane` dragged from height `at`: the lane was `from` high as laid out
+    /// and `was` as kept, and the grid's rows leave it `most`.
+    LaneHeight {
+        lane: usize,
+        at: f32,
+        from: f32,
+        was: f32,
+        most: f32,
+        moved: bool,
     },
     /// The playhead dragged along the ruler.
     Ruler,
@@ -248,6 +262,20 @@ pub(super) enum EdPress {
         moved: bool,
         kept: Vec<f64>,
     },
+}
+
+impl EdPress {
+    /// The lane under the notes a press in one is in.
+    pub(super) fn lane(&self) -> Option<usize> {
+        match self {
+            EdPress::ControlMove { lane, .. }
+            | EdPress::ControlBand { lane, .. }
+            | EdPress::ControlDraw { lane, .. }
+            | EdPress::ControlErase { lane, .. }
+            | EdPress::LaneHeight { lane, .. } => Some(*lane),
+            _ => None,
+        }
+    }
 }
 
 /// How near an end of the item's line a press takes it, points: in the ruler, and in the
@@ -476,9 +504,10 @@ impl App {
                 }
                 EdPress::ControlMove { moved: true, .. } => Some(CursorIcon::Grabbing),
                 EdPress::ControlDraw { .. } => Some(CursorIcon::Crosshair),
-                EdPress::Velocity { .. } | EdPress::GainMove { .. } | EdPress::PitchFormant { .. } => {
-                    Some(CursorIcon::ResizeVertical)
-                }
+                EdPress::Velocity { .. }
+                | EdPress::GainMove { .. }
+                | EdPress::PitchFormant { .. }
+                | EdPress::LaneHeight { .. } => Some(CursorIcon::ResizeVertical),
                 EdPress::WaveHandle { handle: super::WaveHandle::Gain, .. } => Some(CursorIcon::ResizeVertical),
                 EdPress::WaveHandle { .. } => Some(CursorIcon::Crosshair),
                 EdPress::Warp { moved: true, .. } => Some(CursorIcon::ResizeHorizontal),
@@ -514,6 +543,9 @@ impl App {
 
     fn editor_hover_icon(&self, layout: &EditorLayout, p: Pos2) -> Option<CursorIcon> {
         let item = self.session.project().item(layout.item?)?.item.clone();
+        if layout.lanes.iter().any(|l| l.border.contains(p)) {
+            return Some(CursorIcon::ResizeVertical);
+        }
         if self.item_end_at(layout, &item, p).is_some() {
             return Some(CursorIcon::ResizeHorizontal);
         }
@@ -642,14 +674,18 @@ impl App {
             self.hear_note(id, pitch, 100, 0, 0.3);
             return self.select_notes(id, notes);
         }
-        if layout.velocity_label.contains(p) {
-            return self.press_lane_name(layout);
+        // The lanes under the notes: a border drags a lane's height, a name is its menu.
+        if let Some(n) = layout.lanes.iter().position(|l| l.border.contains(p)) {
+            return self.press_lane_border(p, layout, n);
         }
-        if layout.velocity.contains(p) && layout.control.kind.is_some() {
-            return self.press_control(p, layout, &item, mods);
+        if let Some(n) = layout.lanes.iter().position(|l| l.label.contains(p)) {
+            return self.press_lane_name(layout, n);
         }
-        if layout.velocity.contains(p) {
-            return self.press_velocity(p, layout, &item, mods);
+        if let Some(n) = layout.lanes.iter().position(|l| l.rect.contains(p)) {
+            return match layout.lanes[n].shows {
+                super::LaneShows::Velocity => self.press_velocity(p, layout, &item, mods),
+                super::LaneShows::Control(_) => self.press_control(p, layout, n, &item, mods),
+            };
         }
         if !layout.notes.contains(p) {
             return self.did(places::REST, Kind::Click);
@@ -958,6 +994,7 @@ impl App {
             | EdPress::ControlBand { .. }
             | EdPress::ControlDraw { .. }
             | EdPress::ControlErase { .. } => self.drag_control(p, layout, mods),
+            EdPress::LaneHeight { .. } => self.drag_lane_border(p, layout),
             EdPress::PitchMove { .. } => self.pitch_drag(p, layout, !snap, mods.shift),
             EdPress::PitchBand { .. } => self.pitch_band(p, layout),
             EdPress::PitchEnd { .. } => self.pitch_end_drag(p, mods.shift),

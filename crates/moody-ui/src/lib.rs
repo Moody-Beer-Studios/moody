@@ -78,7 +78,8 @@ pub use clickedit::{BarView, ClickLayout};
 pub use commentlist::{CommentListLayout, Filter as CommentFilter};
 pub use comments::{CommentPin, ConversationLayout, PinOn};
 pub use editor::{
-    AudioView, EditorLayout, EditorRow, FormantHandle, Found, NoteEnd, PitchButton, PitchCut, PitchLayout, WaveLayout, note_label,
+    AudioView, EditorLane, EditorLayout, EditorRow, FormantHandle, Found, LaneShows, NoteEnd, PitchButton, PitchCut, PitchLayout,
+    WaveLayout, note_label,
 };
 pub use freeze::FreezeState;
 pub use fxlist::{FxListLayout, FxListRow};

@@ -127,13 +127,17 @@ impl App {
         if let Some(x) = self.editor.anchor.map(|at| layout.x_of(at).round()).filter(|x| layout.notes.x_range().contains(*x)) {
             painter.line_segment([pos2(x, layout.notes.top()), pos2(x, layout.notes.bottom())], Stroke::new(1.0, t.text));
         }
-        self.draw_editor_velocity(painter, layout, &item);
+        for lane in &layout.lanes {
+            self.draw_editor_lane(painter, layout, lane, &item);
+        }
         // The playhead, through the ruler, the notes and the velocity lane.
         let x = layout.x_of(self.cursor()).round();
         if x >= layout.notes.left() && x <= layout.notes.right() {
             let stroke = Stroke::new(1.0, t.accent);
             painter.line_segment([pos2(x, layout.ruler.top()), pos2(x, layout.notes.bottom())], stroke);
-            painter.line_segment([pos2(x, layout.velocity.top()), pos2(x, layout.velocity.bottom())], stroke);
+            for lane in &layout.lanes {
+                painter.line_segment([pos2(x, lane.rect.top()), pos2(x, lane.rect.bottom())], stroke);
+            }
         }
         self.draw_drag_label(painter, layout, hover);
         self.draw_key_menu(painter, layout, hover);
@@ -414,12 +418,12 @@ impl App {
 
     /// The lane's name, a menu: what it shows, the controller's number under it, and the
     /// menu's mark.
-    fn draw_lane_name(&self, painter: &Painter, layout: &EditorLayout) {
+    fn draw_lane_name(&self, painter: &Painter, lane: &super::EditorLane) {
         let t = &self.theme;
-        let label = layout.velocity_label;
+        let label = lane.label;
         let font = FontId::proportional(10.0);
-        let (name, number) = match layout.control.kind {
-            Some(_) => (layout.control.name.as_str(), layout.control.number.as_str()),
+        let (name, number) = match lane.control.kind {
+            Some(_) => (lane.control.name.as_str(), lane.control.number.as_str()),
             None => ("Velocity", ""),
         };
         // The keys leave 42 points: a name such as Mod wheel takes two lines, and one that
@@ -447,14 +451,15 @@ impl App {
         }
     }
 
-    /// The velocity lane: a bar a note, as tall as it is played hard.
-    fn draw_editor_velocity(&self, painter: &Painter, layout: &EditorLayout, item: &moody_model::Item) {
+    /// A lane under the notes: its name, and a controller's events or the velocity's bars,
+    /// a bar a note, as tall as it is played hard.
+    fn draw_editor_lane(&self, painter: &Painter, layout: &EditorLayout, laid: &super::EditorLane, item: &moody_model::Item) {
         let t = &self.theme;
-        let lane = layout.velocity;
+        let lane = laid.rect;
         painter.rect_filled(lane, 2.0, t.groove);
-        self.draw_lane_name(painter, layout);
-        if layout.control.kind.is_some() {
-            return self.draw_control_lane(painter, layout, item);
+        self.draw_lane_name(painter, laid);
+        if laid.control.kind.is_some() {
+            return self.draw_control_lane(painter, laid, item);
         }
         let clip = painter.with_clip_rect(lane);
         let selection = &self.session.view().selection.notes;

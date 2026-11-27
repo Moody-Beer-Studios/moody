@@ -149,6 +149,8 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 crate::editor::DIVISION,
                 crate::editor::TUPLET,
                 crate::editor::LANE,
+                crate::editor::ADD_LANE,
+                crate::editor::REMOVE_LANE,
             ],
             // The item's own controller events, as the Editor's lane edits them.
             &["control.add", "control.draw", "control.select", "control.delete", "control.move", "control.set_value"],
