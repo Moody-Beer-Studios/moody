@@ -283,8 +283,12 @@ impl App {
             match self.takes.click.take() {
                 Some((last, at)) if last == lane && now - at < 0.5 => {
                     self.does(Kind::Double);
-                    self.rename =
-                        Some(Rename { track: row.track, text: crate::field::TextField::selected(name), lane: Some(lane) });
+                    self.rename = Some(Rename {
+                        track: row.track,
+                        text: crate::field::TextField::selected(name),
+                        lane: Some(lane),
+                        control: None,
+                    });
                 }
                 _ => self.takes.click = Some((lane, now)),
             }

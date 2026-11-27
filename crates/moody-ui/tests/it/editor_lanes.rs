@@ -263,3 +263,65 @@ fn the_border_over_a_lane_drags_its_height_and_the_view_keeps_the_lanes() {
     let lanes: Vec<_> = e.lanes.iter().map(|l| (l.shows, l.rect.height())).collect();
     assert_eq!(lanes, [(LaneShows::Velocity, 48.0), (LaneShows::Control(WHEEL), 160.0)]);
 }
+
+#[test]
+fn a_controller_lane_renamed_names_the_controller_on_the_track_and_an_empty_name_gives_its_own_back() {
+    let (mut rig, _) = keys("lanes-rename");
+    show_wheel(&mut rig);
+    rig.click(rig.editor().lanes[0].label.center(), NONE);
+    rig.choose("Rename…");
+    rig.look_at("typing", rig.editor().lanes[0].label.union(rig.editor().lanes[0].rect).expand(4.0));
+    rig.text("Vibrato");
+    rig.key(Key::Enter, NONE);
+    let keys = rig.tracks()[1].clone();
+    assert_eq!(keys.props.control_names.get("cc1").map(String::as_str), Some("Vibrato"));
+    assert_eq!(rig.undo_title().as_deref(), Some("Name a controller of the tracks"));
+    assert_eq!(rig.editor().lanes[0].control.name, "Vibrato");
+    assert!(rig.texts_in(rig.editor().lanes[0].label).iter().any(|t| t == "Vibrato"));
+    rig.look_at("renamed", rig.editor().lanes[0].label.union(rig.editor().lanes[0].rect).expand(4.0));
+    // The menu goes by it too; an empty name gives Mod wheel back.
+    rig.click(rig.editor().lanes[0].label.center(), NONE);
+    assert!(titles(&rig).iter().any(|t| t == "✓ Vibrato"), "{:?}", titles(&rig));
+    rig.choose("Rename…");
+    rig.key(Key::Backspace, NONE);
+    rig.key(Key::Enter, NONE);
+    assert!(rig.tracks()[1].props.control_names.is_empty());
+    assert_eq!(rig.editor().lanes[0].control.name, "Mod wheel");
+    // Velocity has no other name.
+    rig.click(rig.editor().lanes[0].label.center(), NONE);
+    rig.choose("Velocity");
+    rig.click(rig.editor().lanes[0].label.center(), NONE);
+    let rename = rig.app.context_menu().unwrap().into_iter().find_map(|line| match line {
+        moody_ui::MenuItem::Action { title, enabled, .. } if title == "Rename…" => Some(enabled),
+        _ => None,
+    });
+    assert_eq!(rename, Some(false));
+}
+
+#[test]
+fn a_double_click_on_an_event_types_its_value_and_one_off_the_events_adds_the_value_held_there() {
+    let (mut rig, id) = keys("lanes-double");
+    show_wheel(&mut rig);
+    rig.key(Key::Num1, NONE);
+    let dot = rig.editor().lanes[0].event(0).unwrap();
+    rig.double_click(dot);
+    rig.look_at("typing", rig.editor().lanes[0].rect.expand(4.0));
+    rig.text("99");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(events(&rig, id, WHEEL), [(0, 99)]);
+    assert_eq!(rig.undo_title().as_deref(), Some("Set controller values"));
+    // Escape leaves it as it was; a value out of range is refused in words.
+    rig.double_click(rig.editor().lanes[0].event(0).unwrap());
+    rig.text("5");
+    rig.key(Key::Escape, NONE);
+    assert_eq!(events(&rig, id, WHEEL), [(0, 99)]);
+    rig.double_click(rig.editor().lanes[0].event(0).unwrap());
+    rig.text("300");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.message(), "“300” is not a value: a whole number from 0 to 127");
+    assert_eq!(events(&rig, id, WHEEL), [(0, 99)]);
+    // Off the events, at beat 2 low in the lane: the 99 held there.
+    rig.double_click(in_lane(&rig, 2.0 * BEAT, 10));
+    assert_eq!(events(&rig, id, WHEEL), [(0, 99), (2 * PPQ, 99)]);
+    assert_eq!(rig.undo_title().as_deref(), Some("Add a controller event"));
+}

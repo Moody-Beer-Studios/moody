@@ -470,6 +470,7 @@ impl App {
         // A press elsewhere gives the keys back to the timeline.
         if pointer.pressed && pointer.over.is_none() {
             self.editor.focused = false;
+            self.finish_value_typing(true);
         }
         let layout = self.editor_layout_in(zone);
         if let Some(p) = pointer.press() {
@@ -569,6 +570,9 @@ impl App {
             return self.did(places::REST, Kind::Click);
         };
         let track = self.session.project().item(id).map(|p| p.track.id.to_string()).unwrap_or_default();
+        if self.press_lane_rename(p, layout) || self.press_value_typing(p, layout) {
+            return;
+        }
         if layout.audio.is_some() && self.wave_head_press(p, layout, &item) {
             return;
         }
@@ -684,7 +688,7 @@ impl App {
         if let Some(n) = layout.lanes.iter().position(|l| l.rect.contains(p)) {
             return match layout.lanes[n].shows {
                 super::LaneShows::Velocity => self.press_velocity(p, layout, &item, mods),
-                super::LaneShows::Control(_) => self.press_control(p, layout, n, &item, mods),
+                super::LaneShows::Control(_) => self.press_control(p, layout, n, &item, mods, now),
             };
         }
         if !layout.notes.contains(p) {

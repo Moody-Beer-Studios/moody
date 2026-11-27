@@ -218,3 +218,23 @@ fn the_document_keeps_the_port_the_map_and_the_controller_lanes() {
     let text = with_track.to_json();
     assert!(!text.contains("midi_out") && !text.contains("device_map"));
 }
+
+#[test]
+fn a_controller_named_on_the_track_names_its_row_over_the_map_and_an_empty_name_gives_the_map_s_back() {
+    let (mut s, id) = session();
+    s.run("track.set_device_map", json!({ "map": "pedal" })).unwrap();
+    s.run("automation.add", json!({ "target": "cc:11" })).unwrap();
+    step(&mut s, "track.name_controller", json!({ "control": "cc11", "name": "Wah" }));
+    assert_eq!(s.undo_title(), Some("Name a controller of the tracks"));
+    assert_eq!(props(&s, id).control_names.get("cc11").map(String::as_str), Some("Wah"));
+    assert_eq!(lanes(&s, id)[0].name, "CC 11 · Wah", "the row takes the name");
+    // A row added afterwards is named so too.
+    step(&mut s, "track.name_controller", json!({ "control": "bend", "name": "Whammy" }));
+    s.run("automation.add", json!({ "target": "bend" })).unwrap();
+    assert_eq!(lanes(&s, id)[1].name, "Pitch bend · Whammy");
+    step(&mut s, "track.name_controller", json!({ "control": "cc11" }));
+    assert!(!props(&s, id).control_names.contains_key("cc11"));
+    assert_eq!(lanes(&s, id)[0].name, "CC 11 · Expression", "the map's name back");
+    let why = refused(&mut s, "track.name_controller", json!({ "control": "cc200", "name": "x" }));
+    assert_eq!(why, "“cc200” is no controller: cc0 to cc127, bend or pressure");
+}

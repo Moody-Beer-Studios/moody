@@ -140,6 +140,8 @@ impl App {
             }
         }
         self.draw_drag_label(painter, layout, hover);
+        self.draw_value_typing(painter, layout);
+        self.draw_name_typing(painter, layout);
         self.draw_key_menu(painter, layout, hover);
         if let EdPress::Band { at, moved: true, .. } = self.editor.press
             && let Some(p) = hover
@@ -416,12 +418,25 @@ impl App {
         }
     }
 
+    /// The field a lane's name is typed in, over the lanes and the playhead.
+    fn draw_name_typing(&self, painter: &Painter, layout: &EditorLayout) {
+        let Some(rename) = self.rename.as_ref() else { return };
+        let Some(lane) = rename.control.and_then(|kind| layout.lane_of(kind)) else { return };
+        let field = lane.name_field();
+        let at = pos2(field.left() + 3.0, field.center().y);
+        crate::kit::value::typing(painter, &self.theme, field, &rename.text, at, FontId::proportional(10.0));
+    }
+
     /// The lane's name, a menu: what it shows, the controller's number under it, and the
     /// menu's mark.
     fn draw_lane_name(&self, painter: &Painter, lane: &super::EditorLane) {
         let t = &self.theme;
         let label = lane.label;
         let font = FontId::proportional(10.0);
+        // Its name being typed: the field is drawn over the lanes (`draw_name_typing`).
+        if lane.control.kind.is_some() && self.rename.as_ref().is_some_and(|r| r.control == lane.control.kind) {
+            return;
+        }
         let (name, number) = match lane.control.kind {
             Some(_) => (lane.control.name.as_str(), lane.control.number.as_str()),
             None => ("Velocity", ""),

@@ -34,6 +34,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub(crate) const LANE: &str = "editor.lane";
 pub(crate) const ADD_LANE: &str = "editor.add_lane";
 pub(crate) const REMOVE_LANE: &str = "editor.remove_lane";
+pub(crate) const RENAME_LANE: &str = "editor.rename_lane";
 
 /// A lane's height, as velocity's has always been, and how far its border drags it.
 pub(super) const LANE_H: f32 = 48.0;
@@ -107,6 +108,23 @@ const CC_NAMES: [(u8, &str); 17] = [
     (91, "Reverb send"),
 ];
 
+/// A controller event's value being typed beside its dot: the item, the event's kind and
+/// its place among the item's events.
+pub(crate) struct ValueTyping {
+    pub item: ItemId,
+    pub kind: ControlKind,
+    pub event: usize,
+    pub text: crate::field::TextField,
+}
+
+/// The box a value is typed in beside the dot at `at`, inside `lane`.
+fn typing_rect(lane: Rect, at: Pos2) -> Rect {
+    let size = vec2(48.0, 18.0);
+    let x = (at.x + 8.0).min(lane.right() - size.x - 2.0).max(lane.left() + 2.0);
+    let y = (at.y - size.y / 2.0).clamp(lane.top() + 1.0, (lane.bottom() - size.y - 1.0).max(lane.top() + 1.0));
+    Rect::from_min_size(pos2(x, y), size)
+}
+
 /// A lane under the notes as a track keeps it: what it shows and how high it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lane {
@@ -177,6 +195,12 @@ impl EditorLane {
         v.round().clamp(0.0, most as f32) as u16
     }
 
+    /// The box its name is typed in: wider than the name's place, over the lane, so that a
+    /// name is seen whole.
+    pub fn name_field(&self) -> Rect {
+        Rect::from_min_size(self.label.min, vec2(self.label.width() + 110.0, 18.0))
+    }
+
     /// The dot of event `n` of the item, when the lane shows its kind.
     pub fn event(&self, n: usize) -> Option<Pos2> {
         self.control.events.iter().find(|(i, ..)| *i == n).map(|(_, p, _)| *p)
@@ -229,15 +253,18 @@ impl App {
         }
     }
 
-    /// What the lane is called: the track's device map's name for the controller, else
-    /// its usual one; and the number under it.
+    /// What the lane is called: the name typed for the controller on the track, else the
+    /// track's device map's, else its usual one; and the number under it.
     fn control_names(&self, item: ItemId, kind: ControlKind) -> (String, String) {
         let (name, number) = kind_names(kind);
-        let map = self.session.project().item(item).and_then(|p| p.track.props.device_map.clone());
-        let named = map
-            .and_then(|id| self.device_maps.list.iter().find(|m| m.id == id))
-            .and_then(|m| m.controllers.iter().find(|c| c.control == kind))
-            .map(|c| c.name.clone());
+        let placed = self.session.project().item(item);
+        let own = placed.and_then(|p| p.track.props.control_names.get(&LaneShows::Control(kind).arg()).cloned());
+        let map = placed.and_then(|p| p.track.props.device_map.clone());
+        let named = own.or_else(|| {
+            map.and_then(|id| self.device_maps.list.iter().find(|m| m.id == id))
+                .and_then(|m| m.controllers.iter().find(|c| c.control == kind))
+                .map(|c| c.name.clone())
+        });
         match named {
             Some(named) if number.is_empty() => (named, name),
             Some(named) => (named, number),
@@ -332,7 +359,7 @@ impl App {
     }
 
     /// A press in lane `n` while it shows a controller.
-    pub(super) fn press_control(&mut self, p: Pos2, layout: &EditorLayout, ln: usize, item: &Item, mods: Modifiers) {
+    pub(super) fn press_control(&mut self, p: Pos2, layout: &EditorLayout, ln: usize, item: &Item, mods: Modifiers, now: f64) {
         let lane = &layout.lanes[ln];
         let (rect, lane) = (lane.rect, &lane.control);
         let Some(kind) = lane.kind else { return };
@@ -353,6 +380,20 @@ impl App {
         }
         self.press_on(place);
         let selected = self.selected_events(id);
+        let plain = !(mods.shift || mods.command || mods.alt || mods.ctrl);
+        match hit {
+            Some((n, ..)) if plain && self.editor.control_click.second((id, n), now) => {
+                self.does(Kind::Double);
+                self.select_events(id, [n]);
+                return self.start_value_typing(id, kind, n);
+            }
+            Some(_) => self.editor.lane_click.forget(),
+            None if plain && self.editor.lane_click.second((id, ln), now) => {
+                self.does(Kind::Double);
+                return self.add_held_event(p, layout, &layout.lanes[ln], item, kind, !mods.command);
+            }
+            None => self.editor.control_click.forget(),
+        }
         let Some((n, at, value)) = hit else {
             let add = mods.shift || mods.command;
             self.editor.press =
@@ -405,6 +446,7 @@ impl App {
                 events.extend(events_in(&dots, band));
                 if started {
                     self.does(Kind::Drag);
+                    self.editor.lane_click.forget();
                 }
                 self.select_events(id, events);
             }
@@ -418,6 +460,7 @@ impl App {
                 let dy = finer.moved(p, mods.shift, FINE).y;
                 if started {
                     self.does_live(Kind::Drag, CMD);
+                    self.editor.control_click.forget();
                 }
                 let most = Control::max(kind);
                 let to = self.editor_place(layout, layout.x_of(secs) + p.x - at.x, !mods.command);
@@ -601,6 +644,8 @@ impl App {
         lines.push(line(LANE, "Other controller…".into(), None, true, json!({ "lane": lane })));
         lines.push((MenuItem::Separator, Value::Null));
         lines.push(line(ADD_LANE, "Add a lane below".into(), None, true, json!({ "lane": lane })));
+        let named = shown != LaneShows::Velocity;
+        lines.push(line(RENAME_LANE, "Rename…".into(), None, named, json!({ "lane": lane })));
         lines.push(line(REMOVE_LANE, "Remove lane".into(), None, lanes.len() > 1, json!({ "lane": lane })));
         lines
     }
@@ -637,7 +682,10 @@ impl App {
             return;
         };
         let mut lanes = self.editor_lanes(item);
-        let Some(n) = self.lane_named(args, &lanes, id == LANE) else { return };
+        let Some(n) = self.lane_named(args, &lanes, id == LANE || id == RENAME_LANE) else { return };
+        if id == RENAME_LANE {
+            return self.rename_lane(item, lanes[n].shows);
+        }
         let text = args.get("shows").and_then(Value::as_str).unwrap_or_default();
         let asked = match text {
             "" if id == ADD_LANE => None,
@@ -687,6 +735,116 @@ impl App {
             }
         }
         self.set_editor_lanes(item, lanes);
+    }
+
+    /// Starts typing a name for the controller lane `shows` on the Editor's track, in place.
+    fn rename_lane(&mut self, item: ItemId, shows: LaneShows) {
+        let LaneShows::Control(kind) = shows else {
+            self.message = "Velocity has no other name".into();
+            return;
+        };
+        let Some(track) = self.session.project().item(item).map(|p| p.track.id) else { return };
+        let (name, _) = self.control_names(item, kind);
+        let text = crate::field::TextField::selected(name);
+        self.rename = Some(crate::app::Rename { track, text, lane: None, control: Some(kind) });
+        self.message =
+            "Type a name for this controller on the track: Enter keeps it, an empty name gives the usual one back".into();
+    }
+
+    /// A press in the Editor while a lane's name is typed: in the name it is the text's,
+    /// anywhere else it keeps the name and goes on. Whether the press was the name's.
+    pub(super) fn press_lane_rename(&mut self, p: Pos2, layout: &EditorLayout) -> bool {
+        let Some(rename) = &self.rename else { return false };
+        let Some(kind) = rename.control else { return false };
+        if layout.lane_of(kind).is_some_and(|l| l.name_field().contains(p)) {
+            self.press_on(places::LANE_FIELD);
+            return true;
+        }
+        self.finish_rename(true);
+        false
+    }
+
+    /// Starts typing the value of event `n` of `item`.
+    fn start_value_typing(&mut self, item: ItemId, kind: ControlKind, n: usize) {
+        let value = self.session.project().item(item).and_then(|p| p.item.midi()?.clip.controls.get(n).map(|c| c.value));
+        let Some(value) = value else { return };
+        let text = crate::field::TextField::selected(value.to_string());
+        self.editor.typing = Some(ValueTyping { item, kind, event: n, text });
+    }
+
+    /// Where the value being typed is, as laid out.
+    fn value_typing_rect(&self, layout: &EditorLayout) -> Option<Rect> {
+        let typing = self.editor.typing.as_ref()?;
+        let lane = layout.lane_of(typing.kind).filter(|_| layout.item == Some(typing.item))?;
+        Some(typing_rect(lane.rect, lane.event(typing.event)?))
+    }
+
+    /// A press in the Editor while a value is typed: in its box it is the text's, anywhere
+    /// else it sets the value and goes on. Whether the press was the box's.
+    pub(super) fn press_value_typing(&mut self, p: Pos2, layout: &EditorLayout) -> bool {
+        if self.editor.typing.is_none() {
+            return false;
+        }
+        if self.value_typing_rect(layout).is_some_and(|r| r.contains(p)) {
+            self.press_on(places::LANE_FIELD);
+            return true;
+        }
+        self.finish_value_typing(true);
+        false
+    }
+
+    /// While a value is typed, all typing goes to it.
+    pub(crate) fn control_value_input(&mut self, events: &[eframe::egui::Event]) {
+        for event in events {
+            let Some(typing) = &mut self.editor.typing else { return };
+            match typing.text.feed(event) {
+                crate::field::Typed::Enter => self.finish_value_typing(true),
+                crate::field::Typed::Escape => self.finish_value_typing(false),
+                _ => {}
+            }
+        }
+    }
+
+    /// Ends the typing of a value, setting it when `keep` and it changed.
+    pub(super) fn finish_value_typing(&mut self, keep: bool) {
+        let Some(typing) = self.editor.typing.take() else { return };
+        if !keep {
+            return;
+        }
+        let most = Control::max(typing.kind);
+        let text = typing.text.text().trim();
+        let Some(value) = text.parse::<f64>().ok().filter(|v| v.fract() == 0.0 && (0.0..=most as f64).contains(v)) else {
+            self.message = format!("“{text}” is not a value: a whole number from 0 to {most}");
+            return;
+        };
+        let now = self
+            .session
+            .project()
+            .item(typing.item)
+            .and_then(|p| p.item.midi()?.clip.controls.get(typing.event).map(|c| c.value));
+        if now.is_some_and(|now| now as f64 != value) {
+            let args = json!({ "item": typing.item.to_string(), "events": typing.event.to_string(), "value": value });
+            self.act("control.set_value", args);
+        }
+    }
+
+    /// The double click off the events: an event at the grid step under the pointer, at
+    /// the value held there.
+    fn add_held_event(&mut self, p: Pos2, layout: &EditorLayout, lane: &EditorLane, item: &Item, kind: ControlKind, snap: bool) {
+        let secs = self.editor_place(layout, p.x, snap).clamp(item.start, item.end() - 1e-6);
+        let x = layout.x_of(secs);
+        let events = &lane.control.events;
+        let held = events.iter().rev().find(|(_, at, _)| at.x <= x + 0.01).or(events.first()).map(|(_, _, v)| *v);
+        let value = held.unwrap_or_else(|| lane.value_at(p.y, Control::max(kind)));
+        let args = json!({ "item": item.id.to_string(), "kind": LaneShows::Control(kind).arg(), "beat": self.beat_in(item, secs), "value": value });
+        self.act("control.add", args);
+    }
+
+    /// The box of the value being typed, over the lane.
+    pub(super) fn draw_value_typing(&self, painter: &eframe::egui::Painter, layout: &EditorLayout) {
+        let (Some(typing), Some(r)) = (&self.editor.typing, self.value_typing_rect(layout)) else { return };
+        let at = pos2(r.left() + 4.0, r.center().y);
+        crate::kit::value::typing(painter, &self.theme, r, &typing.text, at, eframe::egui::FontId::proportional(10.0));
     }
 
     /// What a lane added shows: a controller the item has events of that no lane shows,

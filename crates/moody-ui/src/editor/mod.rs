@@ -25,7 +25,7 @@ mod wave;
 mod wave_handles;
 
 pub(crate) use grid::{DIVISION, GRID, Grid, TUPLET};
-pub(crate) use lane::{ADD_LANE, LANE, REMOVE_LANE, lanes_for_view, lanes_from_view};
+pub(crate) use lane::{ADD_LANE, LANE, REMOVE_LANE, RENAME_LANE, lanes_for_view, lanes_from_view};
 pub use lane::{ControlLane, EditorLane, Lane, LaneShows};
 pub use pitch::{Found, PitchLayout, note_label};
 pub use pitch_cuts::PitchCut;
@@ -86,6 +86,11 @@ pub(crate) struct EditorPanel {
     press: EdPress,
     /// The note last pressed, for `⇧` double-click (I-3).
     note_click: DoubleClick<(ItemId, usize)>,
+    /// The last press on a controller event, and on a lane off its events, for a double click.
+    control_click: DoubleClick<(ItemId, usize)>,
+    lane_click: DoubleClick<(ItemId, usize)>,
+    /// A controller event's value being typed beside its dot (`lane.rs`).
+    pub(crate) typing: Option<lane::ValueTyping>,
     /// The neighbouring item whose ghost was last pressed, for a double click that edits it.
     ghost_click: DoubleClick<ItemId>,
     /// The item last clicked in the timeline, for a double click that opens it here.
@@ -176,6 +181,9 @@ impl Default for EditorPanel {
             focused: false,
             press: EdPress::None,
             note_click: DoubleClick::default(),
+            control_click: DoubleClick::default(),
+            lane_click: DoubleClick::default(),
+            typing: None,
             ghost_click: DoubleClick::default(),
             item_click: DoubleClick::default(),
             strength: 100,
@@ -904,7 +912,7 @@ impl App {
         if matches!(id, grid::GRID | grid::DIVISION | grid::TUPLET) {
             return self.grid_command(id, args);
         }
-        if matches!(id, LANE | ADD_LANE | REMOVE_LANE) {
+        if matches!(id, LANE | ADD_LANE | REMOVE_LANE | RENAME_LANE) {
             return self.lane_command(id, args);
         }
         if self.editor_pitch_view()

@@ -136,6 +136,10 @@ pub struct TrackProps {
     /// Means nothing on a track with no tracks inside. Written only when on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edit_as_one: bool,
+    /// Names typed for its MIDI controllers ("cc74": "Cutoff"), over the device map's:
+    /// the Editor's lanes and the automation rows go by them. Written only when there are.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub control_names: std::collections::BTreeMap<String, String>,
 }
 
 /// A frozen track: its items through its polarity and fx, rendered once to a file, which
@@ -692,6 +696,7 @@ impl Track {
                 drum_map: None,
                 device_map: None,
                 edit_as_one: false,
+                control_names: Default::default(),
             },
             lanes: vec![Lane::new("Take 1")],
             automation: Automation::default(),

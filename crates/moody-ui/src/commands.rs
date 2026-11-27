@@ -302,6 +302,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         EDITOR_ADD_LANE_PARAMS,
     ),
     with(
+        crate::editor::RENAME_LANE,
+        "Editor: rename a controller lane",
+        "controller name, cc name, name lane, cutoff, midi",
+        EDITOR_REMOVE_LANE_PARAMS,
+    ),
+    with(
         crate::editor::REMOVE_LANE,
         "Editor: remove a lane",
         "controller lane, close lane, hide lane, fewer lanes, midi",
