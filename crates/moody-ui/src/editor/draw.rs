@@ -143,10 +143,14 @@ impl App {
         self.draw_value_typing(painter, layout);
         self.draw_name_typing(painter, layout);
         self.draw_key_menu(painter, layout, hover);
-        if let EdPress::Band { at, moved: true, .. } = self.editor.press
-            && let Some(p) = hover
-        {
-            let band = Rect::from_two_pos(at, p).intersect(layout.notes);
+        // A band over the notes, or over the controller lane it started in, held to that place.
+        let within = match self.editor.press {
+            EdPress::Band { at, moved: true, .. } => Some((at, layout.notes)),
+            EdPress::ControlBand { lane, at, moved: true, .. } => layout.lanes.get(lane).map(|l| (at, l.rect)),
+            _ => None,
+        };
+        if let (Some((at, room)), Some(p)) = (within, hover) {
+            let band = Rect::from_two_pos(at, p).intersect(room);
             painter.rect_filled(band, 0.0, t.accent.gamma_multiply(0.12));
             painter.rect_stroke(band, 0.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
         }
