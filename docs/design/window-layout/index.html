@@ -88,7 +88,7 @@
             <tr><td>Arrangements</td><td class="k"><a href="#arrangements"><code>#arrangements</code></a></td><td><span class="tag built">as built, in a window of its own; the chip proposed</span></td></tr>
             <tr><td>Comments: conversations on items, tracks, sections and bars</td><td class="k"><a href="#comments"><code>#comments</code></a></td><td><span class="tag new">the file, the model, the actions, the pins, the conversation, the Comments lane, the list, a message's menu, the top bar's switch and names as built; the assistant: its connections to local and hosted models, asking it, its tools and proposals, the ghost and moody mcp as built; reading a conversation in the window, and what the assistant is sent of it, proposed</span></td></tr>
             <tr><td>Render, the click and its regions, Media files</td><td class="k"><a href="#panels"><code>#panels</code></a></td><td><span class="tag built">MP3, and Render and Media files in windows of their own, as built; the click's bars in the Editor proposed</span></td></tr>
-            <tr><td>Properties of an item and its file; finding missing files</td><td class="k"><a href="#info"><code>#info</code></a></td><td><span class="tag new">relinking and the Properties window's Item and File blocks as built, read only; editing in it, the block under Media files and finding proposed</span></td></tr>
+            <tr><td>Properties of an item and its file; finding missing files</td><td class="k"><a href="#info"><code>#info</code></a></td><td><span class="tag new">relinking, finding missing files and the Properties window's Item and File blocks as built, read only; editing in it, the block under Media files and Find… from an item proposed</span></td></tr>
             <tr><td>Palette</td><td class="k"><a href="#palette"><code>#palette</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Menu bar</td><td class="k"><a href="#menus"><code>#menus</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Settings window, file drops, notices, freeze</td><td class="k"><a href="#rest"><code>#rest</code></a></td><td><span class="tag built">as built</span></td></tr>
@@ -98,7 +98,7 @@
             <tr><td>What a new install shows</td><td class="k"><a href="#defaults"><code>#defaults</code></a></td><td><span class="tag new">proposal</span></td></tr>
             <tr><td>Pointer shapes</td><td class="k"><a href="#pointers"><code>#pointers</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Audio editor: Waveform and Pitch views, a gain line, the sound faint behind the notes, the start and end of a note</td><td class="k"><a href="#audio"><code>#audio</code></a></td><td><span class="tag built">the gain line, the Waveform view and the Pitch view without edits as built</span> <span class="tag built">editing notes, fades, the gain handle and warp markers in the Editor as built</span> <span class="tag built">a formant shift per note: as built</span> <span class="tag built">selecting gain points with the stretch: as built</span></td></tr>
-            <tr><td>Controller lanes in the Editor · one MIDI channel at a time · changing a drum map in the grid</td><td class="k"><a href="#editor"><code>#editor</code></a></td><td><span class="tag built">controller lanes: all of the proposal: as built</span> <span class="tag new">channels and drum maps: proposal</span></td></tr>
+            <tr><td>Controller lanes in the Editor · one MIDI channel at a time · changing a drum map in the grid</td><td class="k"><a href="#editor"><code>#editor</code></a></td><td><span class="tag built">controller lanes: all of the proposal: as built</span> <span class="tag built">one channel at a time: as built, but <i>As written</i> on a hardware output</span> <span class="tag built">changing a drum map in the grid: as built, but the pitch by pad</span></td></tr>
             <tr><td>Step input</td><td class="k"><a href="#open"><code>#open</code></a></td><td><span class="tag not">not built, not designed</span></td></tr>
             <tr><td>Listen tool</td><td class="k"><a href="#items"><code>#items</code></a></td><td><span class="tag not">listed, not built</span></td></tr>
             <tr><td>Notes panel on the right, a browser</td><td class="k"><a href="#open"><code>#open</code></a></td><td><span class="tag not">planned, not designed</span></td></tr>
@@ -901,7 +901,7 @@
         </ul></div>
 
 
-        <h3 id="channels">Proposed: one MIDI channel at a time</h3>
+        <h3 id="channels">One MIDI channel at a time <span class="tag built">as built 2026-11-27</span></h3>
         <p>Try <i>Editor: piano roll</i> above and press <i>All channels ▾</i> in the panel's line: the bass riff has an upper voice on channel 2. Every note and every controller event of an item has a channel, 1 to 16, in the model and in the project file. The Editor shows and edits them as one, and nothing sets a note's channel. A part for an instrument that plays a sound a channel needs them apart.</p>
         <ul>
           <li><b>A channel button in the panel's line,</b> after the key: <i>All channels</i>, or <i>Channel 2</i>, lit while one is chosen. Its menu has <i>All channels</i>, then the channels this item uses with what each holds (<i>12 notes · 4 events</i>), then <i>Other channel…</i>, which asks in the palette.</li>
@@ -926,7 +926,13 @@
           <li>The lanes following the channel.</li>
           <li><i>As written</i> on a hardware output.</li>
         </ul></div>
-        <h3 id="drum-maps">Proposed: the drum map is changed in the grid</h3>
+        <div class="here"><b>As built</b> (2026-11-27)<ul>
+          <li>The button, its menu, the ghosts, <kbd>⌥</kbd>-click on a ghost, <i>Set channel of the selection…</i> (<code>note.set_channel</code>, also in a note's place in the MIDI menu and the palette), <i>Other channel…</i>, <i>Show the other channels faintly</i>, <code>editor.channel</code>, <i>Next channel</i> and <i>Previous channel</i> (round the channels the item uses, All at either end), and the lanes following the channel, as above. The channel shown is kept per item in the view file.</li>
+          <li><b>Differs:</b> the ghosts are the dim ink at a third, drawn under the neighbouring items' ghosts' ink. Choosing a channel lets go of the selected notes and events of the others. A note's right click menu does not have <i>Set channel…</i>: the Editor's notes have no right click menu yet.</li>
+          <li><b>Not built:</b> <i>As written</i> on a hardware output (to decide, above).</li>
+          <li><b>In the code</b> (<code>crates/moody-ui/src/</code>): <code>editor/channel.rs</code> (<code>editor.channel</code>, the menu, <code>editable</code>, <code>writing_channel</code>), <code>editor/mod.rs</code> (<code>EditorLayout::others</code>, <code>channel_button</code>), <code>editor/lane.rs</code> (<code>ControlLane::others</code>), <code>gestures/editor.rs</code> (<code>CHANNEL_BUTTON</code>, <code>CHANNEL_NOTE</code>); the core: <code>midi.rs</code> (<code>note.set_channel</code>). The rig: <code>tests/it/editor_channels.rs</code>.</li>
+        </ul></div>
+        <h3 id="drum-maps">The drum map is changed in the grid <span class="tag built">as built 2026-11-27</span></h3>
         <p>Try <i>Editor: drum grid</i> above: drag a drum's name up or down, right click one, and press the map's name in the panel's line. A drum map is a name and its rows, each a pitch and what it plays. Today a map of your own is a text file, and <i>Edit drum maps</i> opens the folder. The rows are already on screen in the grid, so that is where they are changed.</p>
         <div class="tbl"><table>
           <thead><tr><th>On a drum's name</th><th>Does</th></tr></thead>
@@ -957,6 +963,13 @@
           <li>The gestures on the names, and the menu on the map's name. The rig asserts: a drag of a name two rows down leaves the file's rows in that order and no note changed; a double click and typed text renames the row in the file; the first change to General MIDI leaves the track on a map of its own and General MIDI as it was.</li>
           <li>The rows for notes that have no row.</li>
           <li>The pitch by pad, from the track's MIDI input.</li>
+        </ul></div>
+        <div class="here"><b>As built</b> (2026-11-27)<ul>
+          <li>All of the above but the pitch by pad: <i>Change pitch…</i> asks for a number or a note in the palette (C4 is 60, as the keys are named). Undo was decided: a change to a map is a step of the history (<code>Session::record_outside</code>), and undoing it writes the file back, or takes away a file the step made. The first change to General MIDI is two steps: the copy made, then the track put on it.</li>
+          <li>The map's name in the line is one button, <i>Studio kit ▾</i>, in place of a button for each map. The file is written with <code>toml_edit</code> over what it was, so the comments at its top and a row's own stay. <i>Rename map…</i> puts this project's tracks that used the old name on the new one, a step each.</li>
+          <li><b>Differs:</b> a row for a pitch the map leaves out is named <i>D2 · 38</i> (middle C is C4), and its right click has <i>Add to the map</i> only. A drag of a name selects that row's hits at the press, as a click does.</li>
+          <li><b>Still open:</b> the pitch by pad; a project carrying the maps its tracks use.</li>
+          <li><b>In the code</b> (<code>crates/moody-ui/src/</code>): <code>editor/maps.rs</code> (the <code>drum_map.*</code> actions, the menus, <code>MapStep</code>, renaming in place), <code>drummap.rs</code> (<code>write</code>, <code>new_file</code>), <code>editor/press.rs</code> (<code>EdPress::DrumRow</code>), <code>gestures/editor.rs</code> (<code>DRUM_ROW</code>, <code>MAP_BUTTON</code>); the core: <code>session.rs</code> (<code>record_outside</code>, <code>take_outside</code>). The rig: <code>tests/it/drum_maps.rs</code>.</li>
         </ul></div>
         <div class="here build"><b>In the code</b> (<code>crates/moody-ui/src/editor/</code>)<ul>
           <li><code>mod.rs</code>: <code>HEAD_H</code> 20, <code>RULER_H</code> 16, <code>VELOCITY_H</code> 48, <code>KEYS_W</code> 46, <code>NAMES_W</code> 108, <code>PIANO_ROW</code> 10, <code>DRUM_ROW</code> 18, <code>STRENGTHS</code>. <code>draw.rs</code>: <code>GHOST</code> 0.2.</li>
@@ -1378,7 +1391,7 @@
           <li><b>Render's third column</b> shows the names exactly as they will be written, and says in red why a tick cannot be rendered. Under them are the jobs, newest first: a bar, <i>2 of 5</i>, then each file with its loudness (red over 0 dBTP) and <i>Reveal</i>.</li>
           <li><b>In the click's bars</b> a bar with a pattern of its own has an accent outline and number, the bar under the playhead is lifted, and each bar has 1 to 4 clicks a beat. A drag sets levels and snaps to the four kinds; <kbd>⌘</kbd> gives any level.</li>
           <li><b>In Media files</b> <i>Relink…</i> looks for missing files in a folder and <i>Collect into project</i> copies in what lies outside. A file or folder dropped on the panel relinks; dropped on the lanes it is imported.</li>
-          <li>An offline file never stops the project opening. Its items are hatched, the status line says <i>X is offline: File › Media files relinks it</i> and, while Media files is closed, <i>2 offline</i>, which opens it on a click. This window is where it is mended; it does not open by itself. <a href="#info">Info and missing files</a> proposes looking for it.</li>
+          <li>An offline file never stops the project opening. Its items are hatched, the status line says <i>X is offline: File › Media files relinks it</i> and, while Media files is closed, <i>2 offline</i>, which opens it on a click. This window is where it is mended; it does not open by itself. Opening, Moody looks near the project for it and offers what it finds (<a href="#info">Info and missing files</a>).</li>
         </ul>
         <h3>MP3 <span class="tag built">as built</span></h3>
         <ul>
@@ -1419,7 +1432,7 @@
     </section>
 
     <section class="sec" id="info">
-      <header><span class="eyebrow">20 · Info and missing files</span><h2>What an item is made of, and where its file went</h2><p>A Properties window tells about the selected item and the file it plays. A file that is missing is looked for, near the project first.</p><span class="tag built">Media files and relinking by folder: as built</span> <span class="tag built">Properties, the Item and File blocks read only: as built</span> <span class="tag new">editing in it, the File block under Media files and finding: proposal</span></header>
+      <header><span class="eyebrow">20 · Info and missing files</span><h2>What an item is made of, and where its file went</h2><p>A Properties window tells about the selected item and the file it plays. A file that is missing is looked for, near the project first.</p><span class="tag built">Media files and relinking by folder: as built</span> <span class="tag built">finding missing files, near the project, in a folder and everywhere: as built</span> <span class="tag built">Properties, the Item and File blocks read only: as built</span> <span class="tag new">editing in it, the File block under Media files, Find… from an item: proposal</span></header>
       <div class="body">
         <p>Try <i>Properties of an item</i> and <i>Media files</i> above; in Media files, press <i>Find missing files</i>.</p>
 
@@ -1432,6 +1445,18 @@
           <li><b>Properties</b> (<kbd>⌘I</kbd>, <i>Properties…</i> in an item's and a take's menu) tells about the selected item: its name, track, start, end and length in bars and in time, the name of its file and the part of it that plays, as two times and as a bar, its gain and fades, its take lane, and what was done to it. A MIDI item says its notes and channels; several items say how many, from where to where, their length together and their files. It follows the selection, and nothing in it can be changed yet.</li>
           <li><b>Under an audio item's block stands its file's:</b> the name; where it is (in the project, outside it, or offline and why); its folder, shortened from the front, or where it was when it is offline; its kind, rate and channels, and the rate it is converted to when the device runs at another; its length; its size while it can be read; and <i>Used by</i>, a link that selects the items playing the file and puts the playhead on the first. The palette's <i>Select the items that play a file</i> does the same for a file chosen by name.</li>
           <li>Not there yet: the bits and the dates, the button that shows the folder in the Finder, <i>Find…</i> for an offline file, and the block under Media files. Inside the main window a press on the Properties window stays the window's.</li>
+        </ul>
+
+        <h3>As built: finding files that are missing</h3>
+        <ul>
+          <li><b>A find changes nothing; it offers.</b> Each file that fits a missing one becomes a line under it in Media files: where it is (the home folder as <code>~</code>), how it fits (<i>same file</i>, <i>renamed, same content</i>, <i>same name and length, other bytes</i>) and its own <i>Relink</i>. Of the same content, files found by name come before renamed ones; a file of the same name and length with other bytes is offered only when none of the same content is found.</li>
+          <li><b>On opening a project with offline files, Moody looks near it by itself,</b> for at most 4 seconds, beside the window: through the project's folder (12 deep), the folders the project's other files are in (not below them), and where each missing file would be had a folder above the project moved with it (a tail of its old path, under each folder above the project). Media files does not open. What it finds is said once in the message, and the status line says <i>Found 2 of 3: Relink</i> beside <i>3 offline</i>: a click there relinks them, in one undo step. Until then the project is as it was opened. When it finds nothing, nothing is said beyond <i>2 offline</i>.</li>
+          <li><b><i>Find missing files</i></b> is a button in Media files while any are missing, lit until a find has offered something, and a line in the palette and the File menu (<code>media.find</code>, with <code>where</code>: empty for near the project, <code>everywhere</code>, or a folder). It looks near the project, and opens the window when it was closed.</li>
+          <li><b>After a find, its line says what it found</b> (<i>Found 2 of 3 near the project</i>) and offers, from the right: <i>Relink all</i> while it offered anything, <i>A folder…</i> (the system's chooser, then the same find in that folder, <code>media.choose_find</code>) and <i>Everywhere</i>, while files are still offline.</li>
+          <li><b><i>Everywhere</i></b> asks Spotlight (<code>mdfind -name</code>) for files of the missing names and checks each as above, so a renamed file is not found that way. Where there is no Spotlight it walks the home folder, within the limits of a search.</li>
+          <li><b><i>Relink all</i></b> takes, for each missing file, the first file found when all its files have its content (or there is only one). A missing file for which two files that differ were found waits: the message says so, and one is chosen with its own <i>Relink</i>. The palette's <i>Relink the missing files found</i> (<code>media.relink_found</code>) does the same, or, given a source and a file, takes that one.</li>
+          <li><b>After relinking to files outside the project</b> the message ends with <i>2 outside the project: Collect into project copies them in</i>; so does a relink from <i>Relink…</i>.</li>
+          <li><b><i>Relink…</i>, a dropped folder and a file chosen for a line still relink at once:</b> the place is the person's own choice. Only what Moody looks through by itself is offered first.</li>
         </ul>
 
         <h3>Proposed: an item's properties, in a window</h3>
@@ -1457,32 +1482,29 @@
           <li><b>An offline file</b> says where it was and what the project still remembers of it: its length, rate and channels. Its block ends with <i>Find…</i>.</li>
         </ul>
 
-        <h3>Proposed: finding files that are missing</h3>
+        <h3>Proposed: finding one file</h3>
         <ul>
-          <li><b>On opening a project with offline files, Moody looks by itself,</b> for a few seconds, beside the window: in the project folder, in the folders the project's other files are in, and where the old path would be now if the project folder was moved with its files.</li>
-          <li><b>What it finds is offered, not done.</b> The status line says <i>Found 2 of 3 missing files: Relink</i>, and a click relinks them as one undo step. Relinking changes the project, and a project should not change by being opened.</li>
-          <li><b><i>Find missing files</i></b> is a button in Media files while any are missing, a line in the palette, <i>Find this file…</i> in an offline item's menu and <i>Find…</i> in its File block, in Properties and in Media files. It looks near the project first, then asks where: <i>A folder…</i>, or <i>Everywhere</i>.</li>
-          <li><b><i>Everywhere</i></b> asks the system's own index for files of that name and checks each as above. It cannot find a file that was renamed; it says so, and a folder search can. Where the system has no index it walks the home folder, within today's limits.</li>
-          <li><b>The results are lines under the missing file,</b> each with where it was found and how: <i>same file</i>, <i>renamed, same content</i>, <i>same name and length, other bytes</i>. One result is relinked with <i>Relink</i>, or all of them with <i>Relink all</i>. Where two files fit one missing file, both are shown and one is chosen.</li>
+          <li><b><i>Find this file…</i> in an offline item's menu, and <i>Find…</i> in its File block,</b> in Properties and in Media files, look for that file alone, near the project first, with <i>A folder…</i> and <i>Everywhere</i> after, as the button does for all of them.</li>
           <li><b>A file that is not found stays offline</b> and keeps its line. Its items stay hatched and silent, and the project opens, plays and renders around them as today.</li>
-          <li><b>After relinking to a file outside the project</b> the message says that <i>Collect</i> copies it in.</li>
         </ul>
 
         <div class="here"><b>Decided here</b><ul>
           <li><b>A window, not a part of the inspector.</b> Version 40 of this page put the item above its track in the inspector. A window is opened where the item is, by its menu, and does not take the left zone or push the track's routing down.</li>
           <li><b>One window that follows the selection,</b> not a window for each item. Comparing two items side by side is given up for never having to close a stack of them.</li>
           <li><b>One File block, shown in two places,</b> so that an item leads to its file and a file to its items.</li>
-          <li><b>Finding is a step before relinking,</b> with the results in sight. Today a search relinks what it finds at once; with a search that looks wider, a wrong file of the same name and length is more likely.</li>
+          <li><b>Finding is a step before relinking,</b> with the results in sight: with a search that looks wider, a wrong file of the same name and length is more likely. A project does not change by being opened. <i>Relink…</i> on a place chosen by hand still relinks at once.</li>
+          <li><b>Of two files that differ, Moody does not choose.</b> <i>Relink all</i> takes a file only where all that were found have the missing one's content.</li>
         </ul></div>
         <div class="here"><b>Open</b><ul>
           <li><b>Levels in the File block:</b> the file's peak, and its loudness. Neither is kept today; the peak could come with the waveform's peaks, the loudness costs a pass over the file.</li>
           <li><b>The bits and the dates</b> are not in the project: an offline file cannot say them. Either they are kept from now on, or the block leaves them out for a missing file, as the mock does for size and date.</li>
           <li><b>A file nothing uses:</b> whether Media files offers to remove it from the project, and to delete it from <code>audio/</code>.</li>
           <li><b>Replacing a file that is not missing</b> by another of the same length, from its File block.</li>
-          <li><b>Whether the first search on opening should be a setting,</b> for projects on slow or networked disks.</li>
+          <li><b>Whether the first search on opening should be a setting,</b> for projects on slow or networked disks. Today it stops after 4 seconds.</li>
+          <li><b>Formats other than WAV.</b> A search looks only at <code>.wav</code> files, as relinking always has.</li>
         </ul></div>
         <div class="here build"><b>In the code</b> (<code>crates/moody-ui/src/</code>)<ul>
-          <li><code>relink.rs</code>: the rules for taking a file (<code>How</code>: <code>Same</code>, <code>Length</code>, <code>Renamed</code>, <code>Chosen</code>), <code>MAX_FILES</code> 200 000, <code>MAX_DEPTH</code> 12, <code>search</code> and <code>collect</code> as tasks on a thread. <code>mediapanel.rs</code>: the list, <code>media.relink</code>, the notice in the status line.</li>
+          <li><code>relink.rs</code>: the rules for taking a file (<code>How</code>: <code>Same</code>, <code>Length</code>, <code>Renamed</code>, <code>Chosen</code>), <code>MAX_FILES</code> 200 000, <code>MAX_DEPTH</code> 12, <code>search</code> and <code>collect</code> as tasks on a thread. <code>look</code> and <code>Scope</code> (<code>Near</code>, <code>Folder</code>, <code>Everywhere</code>): a find, which ends in <code>Outcome::Offered</code> with every file that fits; <code>candidates</code> are the rules both share; <code>moved_with</code> the tails of an old path under the folders above the project. <code>mediapanel.rs</code>: the list and the lines found under it (<code>OfferLine</code>), <code>media.find</code>, <code>media.choose_find</code>, <code>media.relink_found</code>, <code>media.relink</code>, <code>LOOK_ON_OPEN</code> 4 s, the notice in the status line; <code>app/status.rs</code>: the piece <i>Found 2 of 3: Relink</i> (<code>STATUS_FOUND</code>).</li>
           <li><code>moody-model/src/project.rs</code>: a <code>Source</code> keeps <code>path</code>, <code>hash</code>, <code>rate</code>, <code>channels</code> and <code>frames</code>. Not the bits, not a date.</li>
           <li>SPEC S-7 (missing media in one list, relink by folder) and S-8 (collect) are built.</li>
           <li><code>properties.rs</code>: the window and its lines; <code>item.properties</code> is on <kbd>⌘I</kbd> in <code>keymap.rs</code>. It is a window of the system's where egui can open a second one, else a window inside the main one, as in the rig; there a press on it is the window's (<code>Part::Properties</code> in <code>pointer.rs</code>), and what lies under it does not react. <code>media.select_items</code> is in <code>properties.rs</code> too; the two places of the window are lines of <code>gestures/overlays.rs</code>.</li>
@@ -1490,8 +1512,8 @@
         <div class="here build"><b>To build</b>, each step useful alone<ul>
           <li><b>Built</b> (<code>window::properties</code>), but for the window of its own, which no test reaches and nobody has looked at yet. The Properties window with the Item block, read only: <code>item.properties</code>, <i>Properties…</i> in the item's menu, <kbd>⌘I</kbd>. It is a viewport of its own, as the Arrangement will be. The rig asserts with <code>texts_in</code> on the window: after <kbd>⌘I</kbd> on a selected item it holds the item's name, its start and the name of its file; after selecting another item it holds that one's; a second <kbd>⌘I</kbd> closes it.</li>
           <li><b>Built in Properties</b> (<code>window::properties::the_file_block…</code>): the File block and <i>Used by</i> as <code>media.select_items</code>, which the palette and the File menu run on a file by name. The rig asserts: the items selected are those of that source, and the playhead is on the first. <b>Still to build:</b> the block as the foot of Media files; the button that shows the folder in the Finder; the bits and the dates (see Open); <i>Find…</i> at the end of an offline file's block.</li>
-          <li>Finding apart from relinking: <code>media.find</code> gives results and changes nothing; <code>media.relink</code> takes a result. The rig asserts: a find leaves no undo step; two files that fit one source are both listed.</li>
-          <li>The search near the project on opening, and its line in the status line. Then <i>Everywhere</i>, by platform.</li>
+          <li><b>Built</b> (<code>media::</code>): finding apart from relinking, <code>media.find</code> and <code>media.relink_found</code>; the search near the project on opening and its piece in the status line; <i>A folder…</i> and <i>Everywhere</i>. The rig asserts: a find leaves no undo step; two files that fit one source are both listed, and <i>Relink all</i> leaves that one to be chosen; a renamed file in the project's folder is offered on opening, and the status line's click relinks it as one undo step; a file is found where the folders above the project moved with it. <i>Everywhere</i> is not reached by a test: the rig would walk the home folder.</li>
+          <li><b>Still to build:</b> <i>Find this file…</i> in an offline item's menu and <i>Find…</i> at the end of its File block.</li>
           <li>The mock's states: <i>Properties of an item</i> and <i>Media files</i> above. In the mock the file's format, size and date are made up, values cannot be typed, there is one missing file, and the search always finds it, renamed, after a second.</li>
         </ul></div>
       </div>
@@ -1707,7 +1729,7 @@
 
         <h3 id="interactions-free">What is free</h3>
         <ul>
-          <li><b>Right click</b>: the whole Editor (no menu at all), the mixer's detail column and monitor section, the Arrangement and Render windows, the top bar but its tempo, signature and click, the status line, the space below the last header.</li>
+          <li><b>Right click</b>: the whole Editor but a drum's name (its row's menu), the mixer's detail column and monitor section, the Arrangement and Render windows, the top bar but its tempo, signature and click, the status line, the space below the last header.</li>
           <li><b>Double click</b>: empty lane, a header's background, meter and colour bar, the ruler, a strip's name, an automation point, a note, a piano key. A double click on an audio item or an audio take opens the Editor on it (<a href="#audio">16a</a>, as built).</li>
           <li><b>The wheel</b> over any control: it only ever scrolls or zooms the list the control is in.</li>
           <li><b><kbd>⌃</kbd></b> everywhere but the lanes. <b><kbd>⌥</kbd></b> on headers and on M, S and R. <b><kbd>⇧</kbd></b> in the ruler, on a strip, and as "finer" or "one axis" on anything in the lanes or the Editor. In <a href="#audio">16a</a> <kbd>⇧</kbd> held while dragging a note in the Pitch view, or an ends' handle, keeps one direction, up or down or sideways (as built); on the formant handle, which goes only up and down, <kbd>⇧</kbd> held is finer, as on a value, read while dragging as on the gain line.</li>

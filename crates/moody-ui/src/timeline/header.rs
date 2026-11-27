@@ -608,7 +608,7 @@ impl App {
     /// Whether `p` is in the name being edited; none when no name is.
     fn in_rename(&self, f: &Frame, p: Pos2) -> Option<bool> {
         let rename = self.rename.as_ref()?;
-        if rename.control.is_some() {
+        if rename.control.is_some() || rename.drum.is_some() {
             return Some(false);
         }
         if let Some(lane) = rename.lane {
@@ -881,7 +881,8 @@ impl App {
             Some((last, at)) if name && last == track && now - at < 0.5 => {
                 self.does(Kind::Double);
                 let text = self.session.project().track(track).map(|t| t.props.name.clone());
-                self.rename = text.map(|text| Rename { track, text: TextField::selected(text), lane: None, control: None });
+                self.rename =
+                    text.map(|text| Rename { track, text: TextField::selected(text), lane: None, control: None, drum: None });
             }
             _ if name => self.header_click = Some((track, now)),
             _ => {}
@@ -1074,7 +1075,11 @@ impl App {
     /// The track's name in `name`, or the field it is being edited in.
     fn draw_header_name(&self, head_clip: &egui::Painter, t: &TrackRow, name: Rect) {
         let props = &t.track.props;
-        match self.rename.as_ref().filter(|r| r.track == t.track.id && r.lane.is_none() && r.control.is_none()) {
+        match self
+            .rename
+            .as_ref()
+            .filter(|r| r.track == t.track.id && r.lane.is_none() && r.control.is_none() && r.drum.is_none())
+        {
             Some(rename) => {
                 let field = Rect::from_center_size(name.center(), egui::vec2(name.width(), (name.height() - 8.0).min(18.0)));
                 let at = pos2(field.left() + 4.0, field.center().y);

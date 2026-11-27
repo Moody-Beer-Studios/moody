@@ -218,6 +218,9 @@ pub struct ControlLane {
     /// The events of that kind heard in the item, by their place among its events, where
     /// each dot is and its value, in time order; some may be out of sight.
     pub events: Vec<(usize, Pos2, u16)>,
+    /// While one channel is shown, the other channels' events of the kind, each a line of
+    /// its own drawn thin and grey behind: the dots of one channel, in time order.
+    pub others: Vec<Vec<Pos2>>,
     /// Where the item ends: the last value holds to there.
     pub end_x: f32,
     /// The track's automation row for the controller has points too: both are sent.
@@ -283,16 +286,26 @@ impl App {
         let placed = self.session.project().item(item.id);
         let target = moody_model::AutoTarget::of_control(kind);
         let also = placed.and_then(|p| p.track.automation.of(&target)).is_some_and(|row| !row.points.is_empty());
-        let mut out = ControlLane { kind: Some(kind), name, number, events: Vec::new(), end_x: layout.x_of(item.end()), also };
+        let end_x = layout.x_of(item.end());
+        let mut out = ControlLane { kind: Some(kind), name, number, events: Vec::new(), others: Vec::new(), end_x, also };
         let Some(midi) = item.midi() else { return out };
         let tempo = self.tempo();
         let window = midi.window(item.start, item.end(), &tempo);
         let most = Control::max(kind);
+        let shown = self.editor_channel(item.id);
+        let mut others: BTreeMap<u8, Vec<Pos2>> = BTreeMap::new();
         for (n, c) in midi.clip.controls.iter().enumerate() {
             if moody_core::of_kind(c.kind, kind) && moody_model::Midi::starts_in(c.at, window) {
                 let x = layout.x_of(midi.secs_of(item.start, c.at as f64, &tempo));
-                out.events.push((n, pos2(x, lane.y_of(c.value, most)), c.value));
+                let at = pos2(x, lane.y_of(c.value, most));
+                match shown {
+                    Some(ch) if c.ch != ch => others.entry(c.ch).or_default().push(at),
+                    _ => out.events.push((n, at, c.value)),
+                }
             }
+        }
+        if self.editor.channel_ghosts {
+            out.others = others.into_values().collect();
         }
         out
     }
@@ -522,6 +535,7 @@ impl App {
             "kind": LaneShows::Control(kind).arg(),
             "beats": csv(inside.iter().map(|(b, _)| format!("{b}"))),
             "values": csv(inside.iter().map(|(_, v)| *v)),
+            "channel": self.writing_channel(item.id),
         });
         self.editor_preview("control.draw", args);
     }
@@ -760,7 +774,7 @@ impl App {
         let Some(track) = self.session.project().item(item).map(|p| p.track.id) else { return };
         let (name, _) = self.control_names(item, kind);
         let text = crate::field::TextField::selected(name);
-        self.rename = Some(crate::app::Rename { track, text, lane: None, control: Some(kind) });
+        self.rename = Some(crate::app::Rename { track, text, lane: None, control: Some(kind), drum: None });
         self.message =
             "Type a name for this controller on the track: Enter keeps it, an empty name gives the usual one back".into();
     }
@@ -850,7 +864,10 @@ impl App {
         let events = &lane.control.events;
         let held = events.iter().rev().find(|(_, at, _)| at.x <= x + 0.01).or(events.first()).map(|(_, _, v)| *v);
         let value = held.unwrap_or_else(|| lane.value_at(p.y, Control::max(kind)));
-        let args = json!({ "item": item.id.to_string(), "kind": LaneShows::Control(kind).arg(), "beat": self.beat_in(item, secs), "value": value });
+        let args = json!({
+            "item": item.id.to_string(), "kind": LaneShows::Control(kind).arg(), "beat": self.beat_in(item, secs), "value": value,
+            "channel": self.writing_channel(item.id),
+        });
         self.act("control.add", args);
     }
 
@@ -974,6 +991,17 @@ impl App {
             clip.line_segment([pos2(lane.left(), base), pos2(lane.right(), base)], Stroke::new(1.0, t.faint.gamma_multiply(0.5)));
         }
         let selected = self.selected_events(item.id);
+        // The other channels' events: a thin grey step line each, behind.
+        for line in &control.others {
+            for (i, at) in line.iter().enumerate() {
+                let next = line.get(i + 1).map_or(control.end_x, |p| p.x);
+                let grey = Stroke::new(1.0, t.faint.gamma_multiply(0.7));
+                clip.line_segment([*at, pos2(next, at.y)], grey);
+                if let Some(to) = line.get(i + 1) {
+                    clip.line_segment([pos2(next, at.y), *to], grey);
+                }
+            }
+        }
         if let ControlKind::Program { .. } = kind {
             self.draw_program_blocks(&clip, laid, item);
         }

@@ -1,7 +1,7 @@
 //! The view of a project, kept in `.moody/view.json` so that it opens as it was left. It
 //! is not part of the document and not undoable; losing the file loses nothing else.
 
-use moody_model::{ConversationId, EventId, SetId, TrackId};
+use moody_model::{ConversationId, EventId, ItemId, SetId, TrackId};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -53,6 +53,10 @@ pub(crate) struct ViewState {
     /// The Editor's lanes under the notes, for the tracks that show more than velocity
     /// alone: what each shows (as `editor.lane` takes it) and how high, top to bottom.
     pub editor_lanes: BTreeMap<TrackId, Vec<(String, f64)>>,
+    /// The channel the Editor shows of each item that shows one, counted from 0, and
+    /// whether the other channels' notes are drawn faintly behind.
+    pub editor_channels: BTreeMap<ItemId, u8>,
+    pub no_channel_ghosts: bool,
     /// The comments: which the list shows ("open"), whether the pins are hidden, and for
     /// each conversation the newest line about it when it was last open (what was read).
     pub comment_filter: String,
@@ -186,6 +190,16 @@ impl ViewState {
                     map.iter().filter_map(entry).collect()
                 })
                 .unwrap_or_default(),
+            // Missing in files from before a channel could be shown alone: all of them.
+            editor_channels: value
+                .get("editor_channels")
+                .and_then(Value::as_object)
+                .map(|map| {
+                    let entry = |(id, v): (&String, &Value)| Some((id.parse().ok()?, u8::try_from(v.as_u64()?).ok()?));
+                    map.iter().filter_map(entry).filter(|(_, ch)| *ch < 16).collect()
+                })
+                .unwrap_or_default(),
+            no_channel_ghosts: value.get("no_channel_ghosts").and_then(Value::as_bool).unwrap_or(false),
             // Missing in files from before the list of comments: open ones, shown, none read.
             comment_filter: value.get("comment_filter").and_then(Value::as_str).unwrap_or_default().to_string(),
             comments_hidden: value.get("comments_hidden").and_then(Value::as_bool).unwrap_or(false),
@@ -224,6 +238,8 @@ impl ViewState {
             "editor_lanes": self.editor_lanes.iter().map(|(id, lanes)| {
                 (id.to_string(), lanes.iter().map(|(shows, h)| json!([shows, h])).collect::<Vec<_>>())
             }).collect::<BTreeMap<_, _>>(),
+            "editor_channels": self.editor_channels.iter().map(|(id, ch)| (id.to_string(), *ch)).collect::<BTreeMap<_, _>>(),
+            "no_channel_ghosts": self.no_channel_ghosts,
             "comment_filter": self.comment_filter, "comments_hidden": self.comments_hidden,
             "comments_read": self.comments_read.iter().map(|(c, e)| (c.to_string(), e.to_string())).collect::<BTreeMap<_, _>>(),
         });
@@ -286,6 +302,8 @@ mod tests {
             no_wave: true,
             editor_grid: crate::editor::Grid { value: Some(0.5), n: 3, m: 2 },
             editor_lanes: [(TrackId::new(), vec![("velocity".to_string(), 48.0), ("cc1".to_string(), 90.0)])].into(),
+            editor_channels: [(ItemId::new(), 9)].into(),
+            no_channel_ghosts: true,
             comment_filter: "all".into(),
             comments_hidden: true,
             comments_read: [(ConversationId::new(), EventId::new())].into(),

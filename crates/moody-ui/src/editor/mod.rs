@@ -12,9 +12,11 @@
 //! `mod.rs` is what the editor shows and where (`EditorLayout`), `press.rs` the pointer,
 //! `draw.rs` the drawing; `wave.rs` all three for an audio item.
 
+mod channel;
 mod draw;
 mod grid;
 mod lane;
+mod maps;
 mod pitch;
 mod pitch_cuts;
 mod pitch_ends;
@@ -24,9 +26,14 @@ mod press;
 mod wave;
 mod wave_handles;
 
+pub(crate) use channel::{CHANNEL, FAINT, NEXT as NEXT_CHANNEL, PREVIOUS as PREVIOUS_CHANNEL};
 pub(crate) use grid::{DIVISION, GRID, Grid, TUPLET};
 pub(crate) use lane::{ADD_LANE, LANE, REMOVE_LANE, RENAME_LANE, lanes_for_view, lanes_from_view};
 pub use lane::{ControlLane, EditorLane, Lane, LaneShows};
+pub(crate) use maps::{
+    ADD_ROW, COPY as MAP_COPY, DELETE as MAP_DELETE, FROM_NOTES as MAP_FROM_NOTES, MOVE_ROW, REMOVE_ROW, RENAME as MAP_RENAME,
+    RENAME_ROW, SET_PITCH,
+};
 pub use pitch::{Found, PitchLayout, note_label};
 pub use pitch_cuts::PitchCut;
 pub use pitch_ends::NoteEnd;
@@ -121,6 +128,15 @@ pub(crate) struct EditorPanel {
     /// The pitches sounded of late, the latest last: what `hear_note` gave the engine.
     sounded: Vec<u8>,
     pub maps: DrumMaps,
+    /// The changes to drum maps' files in the history, by the number the session gave each.
+    pub(crate) map_steps: HashMap<u64, maps::MapStep>,
+    /// The last press on a drum's name, for a double click.
+    row_click: DoubleClick<u8>,
+    /// The channel shown of each item that shows one, counted from 0 (`channel.rs`); the
+    /// others show all. Kept with the view.
+    pub channels: HashMap<ItemId, u8>,
+    /// The notes of the other channels are drawn faintly behind. Kept with the view.
+    pub channel_ghosts: bool,
     /// The lanes under the notes, per track: velocity alone until chosen (`lane.rs`).
     /// Kept with the view.
     pub lanes: HashMap<TrackId, Vec<Lane>>,
@@ -199,6 +215,10 @@ impl Default for EditorPanel {
             heard: None,
             sounded: Vec::new(),
             maps: DrumMaps::default(),
+            map_steps: HashMap::new(),
+            row_click: DoubleClick::default(),
+            channels: HashMap::new(),
+            channel_ghosts: true,
             lanes: HashMap::new(),
             pitch: BTreeSet::new(),
             wave_zoom: 1.0,
@@ -263,9 +283,13 @@ pub struct EditorLayout {
     /// the drum grid is shown), Quantize and its strengths.
     pub piano: Option<Rect>,
     pub grid: Option<Rect>,
-    pub maps: Vec<(String, Rect)>,
+    /// The drum map's name, a menu (in the drum grid only).
+    pub map_button: Option<Rect>,
     /// The Grid button, which opens the grid's menu (`grid.rs`).
     pub grid_choice: Option<Rect>,
+    /// The channel button, and the channel it shows (counted from 0; None for all).
+    pub channel_button: Option<Rect>,
+    pub channel: Option<u8>,
     pub quantize: Option<Rect>,
     pub strengths: Vec<(u32, Rect)>,
     /// The key in force at the playhead, which the keyboard shows and the chooser changes
@@ -309,6 +333,9 @@ pub struct EditorLayout {
     /// lane, each with its item, where it is drawn and its velocity. Shown only: no tool,
     /// band or key works on them; a double click edits their item.
     pub ghosts: Vec<(ItemId, Rect, u8)>,
+    /// The item's notes of the channels not shown, while one is: by their place in its
+    /// notes, where each is drawn and its channel. Grey and faint; only `⌥`-click takes one.
+    pub others: Vec<(usize, Rect, u8)>,
 }
 
 impl EditorLayout {
@@ -614,11 +641,12 @@ impl App {
     fn head_buttons(&self, head: Rect, from: f32, drums: bool) -> Vec<(String, Rect)> {
         let mut wanted: Vec<(String, f32)> = vec![("piano".into(), 70.0), ("grid".into(), 66.0)];
         if drums {
-            wanted.extend(self.editor.maps.list.iter().map(|m| (format!("map:{}", m.name), 92.0)));
+            wanted.push(("map".into(), 116.0));
         }
         if !drums {
             wanted.push(("key".into(), 118.0));
         }
+        wanted.push(("channel".into(), 92.0));
         // As wide as what it says: the font's average letter is a little over half its size.
         let says = format!("Grid: {}", self.editor_grid_text()).chars().count() as f32;
         wanted.push(("snap".into(), (says * crate::kit::button::TEXT_BUTTON_FONT * 0.58 + 16.0).ceil()));
@@ -687,8 +715,10 @@ impl App {
             drums,
             piano: None,
             grid: None,
-            maps: Vec::new(),
+            map_button: None,
             grid_choice: None,
+            channel_button: None,
+            channel: target.as_ref().and_then(|i| self.editor_channel(i.id)),
             quantize: None,
             strengths: Vec::new(),
             key: None,
@@ -712,6 +742,7 @@ impl App {
             notes_at: Vec::new(),
             bars: Vec::new(),
             ghosts: Vec::new(),
+            others: Vec::new(),
         };
         let Some(item) = target else { return out };
         // The head: its title and the item's name take the left, the buttons what is left.
@@ -721,8 +752,9 @@ impl App {
                 "grid" => out.grid = Some(r),
                 "quantize" => out.quantize = Some(r),
                 "snap" => out.grid_choice = Some(r),
+                "channel" => out.channel_button = Some(r),
                 "key" => out.key_button = Some(r),
-                w if w.starts_with("map:") => out.maps.push((w[4..].to_string(), r)),
+                "map" => out.map_button = Some(r),
                 w => out.strengths.extend(w.strip_prefix("strength:").and_then(|s| s.parse().ok()).map(|s| (s, r))),
             }
         }
@@ -755,6 +787,12 @@ impl App {
         let bars = velocity.width() > 0.0;
         for p in self.placed_notes(&item).into_iter().filter(|p| p.heard) {
             let Some(rect) = note_rect(&out, &p) else { continue };
+            if !self.editable(item.id, &p) {
+                if self.editor.channel_ghosts && rect.intersects(notes) {
+                    out.others.push((p.index, rect, p.note.ch));
+                }
+                continue;
+            }
             if rect.intersects(notes) {
                 out.notes_at.push((p.index, rect));
             }
@@ -921,6 +959,12 @@ impl App {
         if matches!(id, LANE | ADD_LANE | REMOVE_LANE | RENAME_LANE) {
             return self.lane_command(id, args);
         }
+        if maps::ACTIONS.contains(&id) {
+            return self.map_command(id, args);
+        }
+        if matches!(id, channel::CHANNEL | channel::NEXT | channel::PREVIOUS | channel::FAINT) {
+            return self.channel_command(id, args);
+        }
         if self.editor_pitch_view()
             && let Some(item) = self.editor_audio().and_then(|id| self.session.project().item(id)).map(|p| p.item.clone())
         {
@@ -937,7 +981,14 @@ impl App {
         let item_arg = item.to_string();
         let selected = self.session.view().selection.notes.iter().any(|(i, _)| *i == item);
         match id {
-            "editor.select_all" => self.act("note.select", json!({ "item": item_arg, "notes": "all" })),
+            "editor.select_all" => {
+                let Some(placed) = self.session.project().item(item).map(|p| p.item.clone()) else { return };
+                match self.channel_notes(&placed) {
+                    Some(notes) if notes.is_empty() => self.session.view_mut().selection.notes.retain(|(i, _)| *i != item),
+                    Some(notes) => self.act("note.select", json!({ "item": item_arg, "notes": csv(&notes) })),
+                    None => self.act("note.select", json!({ "item": item_arg, "notes": "all" })),
+                }
+            }
             "editor.nudge" => {
                 let steps = args.get("steps").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
                 let bars = args.get("bars").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
@@ -951,8 +1002,9 @@ impl App {
             "editor.select_next" | "editor.select_previous" => {
                 let Some(placed) = self.session.project().item(item) else { return };
                 // In the order they are read: by time, the lower of a chord first.
-                let mut order: Vec<(f64, u8, usize)> =
-                    self.placed_notes(placed.item).iter().map(|p| (p.on, p.note.pitch, p.index)).collect();
+                let notes = self.placed_notes(placed.item);
+                let mine = notes.iter().filter(|p| self.editable(item, p));
+                let mut order: Vec<(f64, u8, usize)> = mine.map(|p| (p.on, p.note.pitch, p.index)).collect();
                 order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
                 let chosen = &self.session.view().selection.notes;
                 let mut held = order.iter().enumerate().filter(|(_, n)| chosen.contains(&(item, n.2))).map(|(at, _)| at);
@@ -971,7 +1023,12 @@ impl App {
                 self.editor_reveal_selected();
             }
             "editor.quantize" => {
-                let notes = if selected { "" } else { "all" };
+                let placed = self.session.project().item(item).map(|p| p.item.clone());
+                let notes = match (selected, placed.and_then(|p| self.channel_notes(&p))) {
+                    (true, _) => String::new(),
+                    (false, Some(notes)) => csv(&notes),
+                    (false, None) => "all".into(),
+                };
                 let (grid, strength) = (self.editor_grid(), self.editor.strength);
                 self.act("note.quantize", json!({ "item": item_arg, "notes": notes, "grid": grid, "strength": strength }));
             }
@@ -1129,6 +1186,10 @@ const HEAR_LEAST: f64 = 0.12;
 /// What a fine nudge moves notes by, beats: a 128th note, a few milliseconds.
 const FINE_NUDGE: f64 = 1.0 / 32.0;
 const HEAR_MOST: f64 = 0.8;
+
+fn csv(notes: &[usize]) -> String {
+    notes.iter().map(usize::to_string).collect::<Vec<_>>().join(",")
+}
 
 fn hit_width(row_h: f32) -> f32 {
     (row_h * 0.8).clamp(7.0, 14.0)

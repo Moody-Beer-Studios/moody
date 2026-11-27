@@ -171,6 +171,10 @@ impl App {
             self.editor.wave = !view.no_wave;
             self.editor.grid = view.editor_grid;
             self.editor.lanes = crate::editor::lanes_from_view(&view.editor_lanes, self.session.project());
+            let project = self.session.project();
+            self.editor.channels =
+                view.editor_channels.iter().filter(|(id, _)| project.item(**id).is_some()).map(|(id, ch)| (*id, *ch)).collect();
+            self.editor.channel_ghosts = !view.no_channel_ghosts;
             let list = &mut self.comment_list;
             list.filter = crate::commentlist::Filter::named(&view.comment_filter).unwrap_or_default();
             (list.hidden, list.read) = (view.comments_hidden, view.comments_read);
@@ -217,6 +221,14 @@ impl App {
             no_wave: !self.editor.wave,
             editor_grid: self.editor.grid,
             editor_lanes: crate::editor::lanes_for_view(&self.editor.lanes, project),
+            editor_channels: self
+                .editor
+                .channels
+                .iter()
+                .filter(|(id, _)| project.item(**id).is_some())
+                .map(|(id, ch)| (*id, *ch))
+                .collect(),
+            no_channel_ghosts: !self.editor.channel_ghosts,
             comment_filter: self.comment_list.filter.name().to_string(),
             comments_hidden: self.comment_list.hidden,
             comments_read: self.comment_list.read.clone(),

@@ -79,6 +79,16 @@ pub(super) enum EdPress {
     Erase {
         which: Vec<usize>,
     },
+    /// A drum's name dragged up or down: its row moves in the map, where the line shows, on
+    /// release (`to`: its place then).
+    DrumRow {
+        pitch: u8,
+        at: Pos2,
+        moved: bool,
+        to: Option<usize>,
+        /// The second press of a double click: the name is typed once it is let go.
+        double: bool,
+    },
     /// A velocity bar dragged: `grabbed`'s velocity follows the pointer, the others of
     /// `which` change by as much; with `tilt` they tilt about the middle of their time (I-9).
     Velocity {
@@ -330,7 +340,7 @@ impl App {
 
     /// The heard note at `p`, of the item as before the drag; the latest drawn wins.
     fn editor_hit(&self, layout: &EditorLayout, item: &Item, p: Pos2) -> Option<(Placed, Rect)> {
-        let placed = self.placed_notes(item).into_iter().filter(|n| n.heard);
+        let placed = self.placed_notes(item).into_iter().filter(|n| self.editable(item.id, n));
         let hits = placed.filter_map(|n| super::note_rect(layout, &n).map(|r| (n, r)));
         hits.filter(|(_, r)| r.contains(p) && layout.notes.contains(p)).collect::<Vec<_>>().pop()
     }
@@ -481,6 +491,15 @@ impl App {
                 self.editor_press(p, &layout, mods, pointer.now);
             }
         }
+        // A right click on a drum's name is its row's menu; the Editor has no other.
+        if let (true, Some(p)) = (pointer.secondary, pointer.over)
+            && layout.drums
+            && layout.keys.contains(p)
+            && let Some(pitch) = layout.row_at(p.y).map(|r| r.pitch)
+        {
+            self.did(places::DRUM_ROW, Kind::Right);
+            self.open_context_on(p, crate::context::Target::DrumRow(pitch));
+        }
         self.follow_zone_grip(pointer);
         // From the press on: the press is taken above.
         let held = !matches!(self.editor.press, EdPress::None);
@@ -570,7 +589,7 @@ impl App {
             return self.did(places::REST, Kind::Click);
         };
         let track = self.session.project().item(id).map(|p| p.track.id.to_string()).unwrap_or_default();
-        if self.press_lane_rename(p, layout) || self.press_value_typing(p, layout) {
+        if self.press_lane_rename(p, layout) || self.press_row_rename(p, layout) || self.press_value_typing(p, layout) {
             return;
         }
         if layout.audio.is_some() && self.wave_head_press(p, layout, &item) {
@@ -611,6 +630,11 @@ impl App {
             self.editor.key_menu = true;
             return;
         }
+        if let Some(r) = layout.channel_button.filter(|r| r.contains(p)) {
+            self.did(places::CHANNEL_BUTTON, Kind::Click);
+            self.open_channel_menu(r);
+            return;
+        }
         if let Some(r) = layout.grid_choice.filter(|r| r.contains(p)) {
             self.did(places::GRID_CHOICE, Kind::Click);
             self.open_grid_menu(r);
@@ -636,9 +660,9 @@ impl App {
             }
             return;
         }
-        if let Some((name, _)) = layout.maps.iter().find(|(_, r)| r.contains(p)) {
+        if let Some(r) = layout.map_button.filter(|r| r.contains(p)) {
             self.did(places::MAP_BUTTON, Kind::Click);
-            return self.act("track.set_drum_map", json!({ "track": track, "map": name }));
+            return self.open_map_menu(r);
         }
         if layout.quantize.is_some_and(|r| r.contains(p)) {
             self.did(places::QUANTIZE, Kind::Click);
@@ -670,12 +694,25 @@ impl App {
         // A key, or a drum's name: every note of its row.
         if layout.keys.contains(p) {
             let Some(pitch) = layout.row_at(p.y).map(|r| r.pitch) else { return self.did(places::REST, Kind::Click) };
-            self.did(if layout.drums { places::DRUM_ROW } else { places::PIANO_KEY }, Kind::Click);
-            let row = self.placed_notes(&item).into_iter().filter(|n| n.heard && n.note.pitch == pitch).map(|n| n.index);
+            if layout.drums {
+                // A drum's name is the map's row: a second press renames it, a drag moves it.
+                self.press_on(places::DRUM_ROW);
+                // The name is typed from the release: the press would end it at once.
+                if self.editor.row_click.second(pitch, now) {
+                    self.does(Kind::Double);
+                    self.editor.press = EdPress::DrumRow { pitch, at: p, moved: false, to: None, double: true };
+                    return;
+                }
+                self.editor.press = EdPress::DrumRow { pitch, at: p, moved: false, to: None, double: false };
+            } else {
+                self.did(places::PIANO_KEY, Kind::Click);
+            }
+            let row = self.placed_notes(&item).into_iter().filter(|n| self.editable(id, n) && n.note.pitch == pitch);
+            let row: Vec<usize> = row.map(|n| n.index).collect();
             let mut notes: BTreeSet<usize> =
                 if mods.shift || mods.command { self.selected_notes(id).into_iter().collect() } else { BTreeSet::new() };
             notes.extend(row);
-            self.hear_note(id, pitch, 100, 0, 0.3);
+            self.hear_note(id, pitch, 100, self.writing_channel(id) - 1, 0.3);
             return self.select_notes(id, notes);
         }
         // The lanes under the notes: a border drags a lane's height, a name is its menu.
@@ -698,6 +735,13 @@ impl App {
         // A ghost is empty space to every tool; the second press of a double click on one
         // edits its item.
         let ghost = layout.ghosts.iter().rev().find(|(_, r, _)| r.contains(p)).filter(|_| hit.is_none());
+        // ⌥ on a note of a channel not shown goes to its channel.
+        let other = layout.others.iter().rev().find(|(_, r, _)| r.contains(p)).filter(|_| hit.is_none() && mods.alt);
+        if let Some(&(_, _, ch)) = other {
+            self.press_on(places::CHANNEL_NOTE);
+            self.does(Kind::Click);
+            return self.show_channel(id, Some(ch));
+        }
         self.press_on(match (&hit, layout.drums, ghost.is_some()) {
             (Some(_), true, _) => places::HIT,
             (Some((_, r)), false, _) if edge_at(layout, *r, p) == Edge::Body => places::NOTE_BODY,
@@ -760,7 +804,7 @@ impl App {
         if self.editor.note_click.second((id, n.index), now) && mods.shift {
             let item = self.session.project().item(id).map(|p| p.item.clone());
             let row = item.map(|item| self.placed_notes(&item)).unwrap_or_default();
-            let from = row.into_iter().filter(|m| m.heard && m.note.pitch == n.note.pitch && m.note.at >= n.note.at);
+            let from = row.into_iter().filter(|m| self.editable(id, m) && m.note.pitch == n.note.pitch && m.note.at >= n.note.at);
             let notes: Vec<usize> = from.map(|m| m.index).collect();
             self.does(Kind::Double);
             self.select_notes(id, notes);
@@ -811,7 +855,7 @@ impl App {
         }
         self.does(Kind::Click);
         self.editor.press = EdPress::Draw { pitch, start };
-        self.hear_note(item.id, pitch, 100, 0, 0.3);
+        self.hear_note(item.id, pitch, 100, self.writing_channel(item.id) - 1, 0.3);
         self.drag_draw(p, layout, item, snap);
     }
 
@@ -824,7 +868,10 @@ impl App {
         self.editor.label = Some(format!("{} · {}", self.row_name(layout, pitch), self.editor_position(start)));
         self.editor_preview(
             "note.add",
-            json!({ "item": item.id.to_string(), "beat": beat, "pitch": pitch, "beats": beats, "velocity": 100 }),
+            json!({
+                "item": item.id.to_string(), "beat": beat, "pitch": pitch, "beats": beats, "velocity": 100,
+                "channel": self.writing_channel(item.id),
+            }),
         );
     }
 
@@ -836,7 +883,7 @@ impl App {
         self.does(Kind::Click);
         self.editor.press = EdPress::Paint { pitch, erase, beats: Vec::new(), which: Vec::new() };
         if !erase {
-            self.hear_note(item.id, pitch, 100, 0, 0.0);
+            self.hear_note(item.id, pitch, 100, self.writing_channel(item.id) - 1, 0.0);
         }
         self.drag_paint(p, layout, snap);
     }
@@ -852,7 +899,7 @@ impl App {
         } else {
             (line - 4.0 / layout.pps, line + 4.0 / layout.pps)
         };
-        let row = self.placed_notes(item).into_iter().filter(|n| n.heard && n.note.pitch == pitch);
+        let row = self.placed_notes(item).into_iter().filter(|n| self.editable(item.id, n) && n.note.pitch == pitch);
         row.filter(|n| n.on >= from - 1e-6 && n.on < to - 1e-6).map(|n| n.index).collect()
     }
 
@@ -888,7 +935,10 @@ impl App {
             }
             false if !beats.is_empty() => self.editor_preview(
                 "note.add_many",
-                json!({ "item": id.to_string(), "beats": beats_csv(&beats), "pitch": pitch, "len": grid, "velocity": 100 }),
+                json!({
+                    "item": id.to_string(), "beats": beats_csv(&beats), "pitch": pitch, "len": grid, "velocity": 100,
+                    "channel": self.writing_channel(id),
+                }),
             ),
             _ => {}
         }
@@ -994,6 +1044,7 @@ impl App {
                 }
             }
             EdPress::Velocity { .. } => self.drag_velocity(p, layout),
+            EdPress::DrumRow { .. } => self.drag_drum_row(p, layout),
             EdPress::ControlMove { .. }
             | EdPress::ControlBand { .. }
             | EdPress::ControlDraw { .. }
@@ -1138,8 +1189,16 @@ impl App {
         self.release_control(&press, id);
         // Let go where it was pressed: a click of the place.
         match press {
-            EdPress::Notes { moved: false, .. } | EdPress::Band { moved: false, .. } | EdPress::ItemEnd { moved: false, .. } => {
-                self.does(Kind::Click)
+            EdPress::Notes { moved: false, .. }
+            | EdPress::Band { moved: false, .. }
+            | EdPress::ItemEnd { moved: false, .. }
+            | EdPress::DrumRow { moved: false, double: false, .. } => self.does(Kind::Click),
+            EdPress::DrumRow { pitch, double: true, .. } => self.drum_row_double(pitch),
+            EdPress::DrumRow { pitch, to: Some(to), .. } => {
+                let from = self.drum_map_of(id).and_then(|m| m.notes.iter().position(|(p, _)| *p == pitch));
+                if from.is_some_and(|from| from != to) {
+                    self.editor_command(super::MOVE_ROW, &json!({ "row": pitch.to_string(), "to": to }));
+                }
             }
             _ => {}
         }
@@ -1233,5 +1292,38 @@ impl App {
         }
         self.editor.top = (row - down / h).max(0.0);
         true
+    }
+
+    /// A drag of a drum's name: once past 3 points, the place in the map it would go to.
+    fn drag_drum_row(&mut self, p: Pos2, layout: &EditorLayout) {
+        let EdPress::DrumRow { pitch, at, moved, double: false, .. } = self.editor.press else { return };
+        let started = !moved && (p.y - at.y).abs() > 3.0;
+        if !moved && !started {
+            return;
+        }
+        let Some(id) = layout.item else { return };
+        let rows = self.drum_map_of(id).map_or(0, |m| m.notes.len());
+        let mapped = self.drum_map_of(id).is_some_and(|m| m.name_of(pitch).is_some());
+        if started {
+            self.does(Kind::Drag);
+            if !mapped {
+                self.message = "a pitch the map leaves out has no row to move: double-click its name to add it".into();
+            }
+        }
+        let place = ((p.y - layout.notes.top()) / layout.row_h + layout.top).floor().max(0.0) as usize;
+        let to = (mapped && rows > 0).then(|| place.min(rows - 1));
+        self.editor.press = EdPress::DrumRow { pitch, at, moved: true, to, double: false };
+        self.editor.label = to.map(|to| format!("{} · row {}", self.row_name(layout, pitch), to + 1));
+    }
+
+    /// A double click on a drum's name: renames its row in place, or adds a pitch the map
+    /// leaves out to it and asks for its name.
+    fn drum_row_double(&mut self, pitch: u8) {
+        self.editor.press = EdPress::None;
+        let Some(id) = self.editor_item() else { return };
+        match self.drum_map_of(id).is_some_and(|m| m.name_of(pitch).is_some()) {
+            true => self.start_row_rename(pitch),
+            false => self.editor_command(super::ADD_ROW, &json!({ "pitch": pitch.to_string(), "name": "" })),
+        }
     }
 }

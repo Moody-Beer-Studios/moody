@@ -19,11 +19,13 @@ pub(crate) const ANYWHERE: Place = Place(Z, "Anywhere in the Editor");
 pub(crate) const REST: Place = Place(Z, "Editor head and the space between its parts");
 pub(crate) const PIANO_BUTTON: Place = Place(Z, "Editor button: Piano roll");
 pub(crate) const GRID_BUTTON: Place = Place(Z, "Editor button: Drum grid");
-pub(crate) const MAP_BUTTON: Place = Place(Z, "Editor button: a drum map's name");
+pub(crate) const MAP_BUTTON: Place = Place(Z, "Editor button: the drum map's name");
 pub(crate) const QUANTIZE: Place = Place(Z, "Editor button: Quantize");
 pub(crate) const STRENGTH: Place = Place(Z, "Editor button: a Quantize strength");
 pub(crate) const KEY_BUTTON: Place = Place(Z, "Editor button: Key");
 pub(crate) const GRID_CHOICE: Place = Place(Z, "Editor button: Grid");
+pub(crate) const CHANNEL_BUTTON: Place = Place(Z, "Editor button: the channel shown");
+pub(crate) const CHANNEL_NOTE: Place = Place(Z, "Note of a channel not shown");
 pub(crate) const KEY_NONE: Place = Place(Z, "Key chooser: No key");
 pub(crate) const KEY_ROOT: Place = Place(Z, "Key chooser: a root");
 pub(crate) const KEY_SCALE: Place = Place(Z, "Key chooser: a scale");
@@ -74,6 +76,7 @@ const BUTTONS: &[Place] = &[
     STRENGTH,
     KEY_BUTTON,
     GRID_CHOICE,
+    CHANNEL_BUTTON,
     VIEW_BUTTON,
     CLEAR_GAIN,
     PITCH_WAVE,
@@ -94,6 +97,7 @@ const IN_ROLL: &[Place] = &[ROLL_EMPTY, ROLL_GHOST];
 const IN_DRUMS: &[Place] = &[DRUM_EMPTY, DRUM_GHOST];
 const EMPTY: &[Place] = &[ROLL_EMPTY, ROLL_GHOST, DRUM_EMPTY, DRUM_GHOST];
 const GHOSTS: &[Place] = &[ROLL_GHOST, DRUM_GHOST];
+/// Every place but a drum's name, which has its row's menu.
 const ALL: &[Place] = &[
     REST,
     PIANO_BUTTON,
@@ -103,6 +107,8 @@ const ALL: &[Place] = &[
     STRENGTH,
     KEY_BUTTON,
     GRID_CHOICE,
+    CHANNEL_BUTTON,
+    CHANNEL_NOTE,
     KEY_NONE,
     KEY_ROOT,
     KEY_SCALE,
@@ -112,7 +118,6 @@ const ALL: &[Place] = &[
     END_TAB,
     END_LINE,
     PIANO_KEY,
-    DRUM_ROW,
     VELOCITY_BAR,
     VELOCITY_LANE,
     LANE_NAME,
@@ -197,7 +202,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[ANYWHERE], Wheel, Tools::ANY, Keys::held(CMD | ALT).free(SHIFT | CTRL), "Zooms the rows' height about the row under the pointer, from 6 to 36 points; the piano roll and the drum grid each keep their own, and the Pitch view has the piano roll's. In the Waveform view it zooms the waveform's height, 1 to 64 times its level: how it is drawn, never the gain, and the scale's numbers follow."),
     on(&[ANYWHERE], Pinch, Tools::ANY, Keys::PLAIN.free(CMD | SHIFT | CTRL), "Zooms time about the pointer."),
     on(&[ANYWHERE], Pinch, Tools::ANY, WITH_ALT, "Zooms the rows' height about the row under the pointer, or the waveform's height."),
-    nothing(ALL, Right, Tools::ANY, Keys::ANY, "the Editor has no right click and no menu"),
+    nothing(ALL, Right, Tools::ANY, Keys::ANY, "the Editor has no right click and no menu there"),
     on(&[REST], Click, Tools::ANY, Keys::ANY, "Gives the keys to the Editor, as every press in it does, and nothing else.")
         .when("The head beside its buttons, the gaps between the parts, a row of keys that is not there, the Waveform view's level scale, the Pitch view's keys, and the whole Editor while it shows no item"),
     nothing(&[REST], Drag, Tools::ANY, Keys::ANY, "nothing is there to take"),
@@ -206,14 +211,19 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("While the drum grid is shown; on the piano roll the button does nothing"),
     on(&[GRID_BUTTON], Click, Tools::ANY, Keys::ANY, "Sets the track's drum map to General MIDI, on the press, and shows the drum grid from its first row.")
         .when("Not while the drum grid is shown: the press then does nothing"),
-    on(&[MAP_BUTTON], Click, Tools::ANY, Keys::ANY, "Sets the track's drum map to that map, on the press.")
-        .when("A button for each map, in the drum grid only and only where it fits"),
+    on(&[MAP_BUTTON], Click, Tools::ANY, Keys::ANY, "Opens the drum maps' menu under the button, on the press: the maps, the one in use ticked and General MIDI marked built in (a line puts the track on that map); New map from this one… and New map from the notes in this item…, which ask for a name in the palette and put the track on the new map; Rename map…, Delete map and Show the file, for a map of your own. Each change is written to the map's file at once and is a step of the undo history.")
+        .when("In the drum grid only, where it fits"),
     on(&[QUANTIZE], Click, Tools::ANY, Keys::ANY, "Quantises the selected notes, or all of them when none is selected, to the Editor's grid at the strength chosen, on the press."),
     on(&[STRENGTH], Click, Tools::ANY, Keys::ANY, "Chooses the strength Quantize works at (100, 75 or 50); no note is changed."),
     on(&[KEY_BUTTON], Click, Tools::ANY, Keys::ANY, "Opens the key chooser under the button, on the press.")
         .when("Piano roll only"),
     on(&[GRID_CHOICE], Click, Tools::ANY, Keys::ANY, "Opens the grid's menu under the button, on the press: Follows the zoom or a note value from 1/1 to 1/64, then Straight, Dotted, Triplets, Quintuplets, Septuplets or Other tuplet…, which asks in the palette.")
         .when("On a MIDI item, where it fits"),
+    on(&[CHANNEL_BUTTON], Click, Tools::ANY, Keys::ANY, "Opens the channel menu under the button, on the press: All channels, then each channel the item uses with how many notes and events it has, then Other channel…, which asks in the palette; then Set channel of the selection…, which asks for the channel the selected notes move to, and Show the other channels faintly. With one channel shown its notes are edited as always and the others are grey ghosts behind; new notes and events are written on it. Kept per item with the view.")
+        .when("On a MIDI item, piano roll and drum grid alike, where it fits"),
+    on(&[CHANNEL_NOTE], Click, Tools::ANY, Keys::held(ALT).free(SHIFT | CMD | CTRL), "Shows that note's channel, on the press: its notes become the ones edited, and the notes selected of other channels are let go of.")
+        .when("While one channel is shown and its ghosts are drawn; without ⌥ the press passes through, as on empty space"),
+    nothing(&[CHANNEL_NOTE], Drag, Tools::ANY, Keys::ANY, "the channel is changed at the press"),
     on(&[VIEW_BUTTON], Click, Tools::ANY, Keys::ANY, "Shows the audio item in that view, on the press, and keeps it for the track: its audio items open in that view from then on. The Pitch view finds the item's pitch the first time it is shown on a file, and says how far it has got meanwhile.")
         .when("On an audio item: Waveform | Pitch, after its name"),
     on(&[CLEAR_GAIN], Click, Tools::ANY, Keys::ANY, "Clears the item's gain line, on the press: back to 0 dB, as one undo step.")
@@ -257,7 +267,12 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("The keyboard left of the piano roll, the names left of the drum grid"),
     on(ROW_NAMES, Click, Tools::ANY, SHIFTED, "Adds every note of that row to the selection and sounds its pitch; none is taken out."),
     on(ROW_NAMES, Click, Tools::ANY, COMMAND, "As with ⇧: adds the row's notes to the selection and never takes them out."),
-    nothing(ROW_NAMES, Drag, Tools::ANY, Keys::ANY, "a key acts at the press: dragging over the keys selects and plays no more"),
+    nothing(&[PIANO_KEY], Drag, Tools::ANY, Keys::ANY, "a key acts at the press: dragging over the keys selects and plays no more"),
+    on(&[DRUM_ROW], Drag, Tools::ANY, Keys::ANY, "Moves the drum's row up or down the map, where a line shows, on release: written to the map's file as one undo step, the hits staying on their pitch and so moving with their row. General MIDI is copied to General MIDI copy first and the track put on it. A pitch the map leaves out has no row to move, and the status line says so.")
+        .when("Starts after 3 points up or down; the row's hits are selected at the press, as by a click"),
+    on(&[DRUM_ROW], Double, Tools::ANY, Keys::ANY, "Types the row's name in place: Enter keeps it, Tab keeps it and goes on to the next row, Escape leaves it, a press elsewhere keeps it. On a pitch the map leaves out, adds it to the map, named by its note, and types its name.")
+        .when("The second press on the same name within 0.5 s"),
+    on(&[DRUM_ROW], Right, Tools::ANY, Keys::ANY, "Opens the row's menu: Rename row (in place), Change pitch… (asks in the palette: a number or a note such as C1; the hits stay where they are), Add row below… (asks for its pitch, then types its name) and Remove row (the map keeps at least one); on a pitch the map leaves out, Add to the map."),
     // The velocity lane.
     on(&[VELOCITY_BAR], Click, Tools::ANY, DRAGGED, "Sets the note's velocity to the pointer's height (1 to 127), on the press, and selects the note alone. On one of several selected notes all change by as much and stay selected.")
         .when("The bar whose middle is within 4 points of the pointer sideways, anywhere in the lane's height; the nearest wins, a selected note's first"),

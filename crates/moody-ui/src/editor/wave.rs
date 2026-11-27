@@ -233,8 +233,10 @@ impl App {
             drums: false,
             piano: None,
             grid: None,
-            maps: Vec::new(),
+            map_button: None,
             grid_choice: None,
+            channel_button: None,
+            channel: None,
             quantize: None,
             strengths: Vec::new(),
             key: None,
@@ -272,6 +274,7 @@ impl App {
             notes_at: Vec::new(),
             bars: Vec::new(),
             ghosts: Vec::new(),
+            others: Vec::new(),
         };
         if view == AudioView::Pitch {
             self.pitch_layout(&mut out, item);

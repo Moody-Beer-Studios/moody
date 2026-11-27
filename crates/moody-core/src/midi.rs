@@ -105,6 +105,8 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::flag("ends", "Their ends too, keeping at least one grid step", Some(false)),
     ];
     const TRANSPOSE: &[Param] = &[ITEM, NOTES, Param::num("semitones", "Negative is lower", None)];
+    // What the palette asks comes first.
+    const CHANNEL: &[Param] = &[Param::num("channel", "1 to 16", None), ITEM, NOTES];
     const COPY: &[Param] = &[
         ITEM,
         NOTES,
@@ -349,6 +351,13 @@ pub(crate) fn actions() -> Vec<ActionDef> {
                 })
             })
         }),
+        edit("note.set_channel", "Set the channel of notes", TIMELINE, CHANNEL, has_notes, |t, a| {
+            let ch = whole(a.num("channel"), "channel")?;
+            if !(1..=16).contains(&ch) {
+                return Err(Error::Refused("a channel is 1 to 16".into()));
+            }
+            change(t, a, |_, clip, chosen| edit_notes(clip, chosen, |n| Ok(Note { ch: (ch - 1) as u8, ..n })))
+        }),
         edit("note.duplicate_to", "Duplicate notes", TIMELINE, COPY, has_notes, |t, a| {
             let (by, up) = (ticks(a.num("beats")), whole(a.num("pitch"), "pitch")?);
             change(t, a, |_, clip, chosen| {
@@ -434,6 +443,7 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("note.stretch", "scale notes, double time, half time, lengthen, shorten, compress, expand, midi"),
     ("note.quantize", "snap notes, timing, fix timing, groove, grid, midi"),
     ("note.transpose", "pitch, octave, key, semitone, midi"),
+    ("note.set_channel", "midi channel, move to channel, voice, part, midi"),
     ("note.select", "pick notes, midi"),
     ("note.duplicate_to", "copy notes to, clone notes, alt drag, midi"),
     ("note.split", "slice notes, cut notes in two, midi"),

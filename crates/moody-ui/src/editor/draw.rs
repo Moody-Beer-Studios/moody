@@ -43,6 +43,8 @@ const MUTED: f32 = 0.35;
 const UNSELECTED: f32 = 0.45;
 /// How much of its ink a ghost keeps, a note of a neighbouring item: less than a muted note.
 const GHOST: f32 = 0.2;
+/// How much of the dim ink a note of a channel not shown keeps.
+const CHANNEL_GHOST: f32 = 0.35;
 
 impl App {
     pub(super) fn draw_editor(&self, painter: &Painter, layout: &EditorLayout, hover: Option<Pos2>) {
@@ -99,12 +101,15 @@ impl App {
             grouped(piano, "Piano roll", !layout.drums);
             grouped(grid, "Drum grid", layout.drums);
         }
-        for (map, r) in &layout.maps {
-            button(*r, map, current.as_deref() == Some(map.as_str()));
+        if let (Some(r), Some(map)) = (layout.map_button, &current) {
+            button(r, &format!("{map} ▾"), false);
         }
         if let Some(r) = layout.key_button {
             let label = layout.key.map_or("Key: none".to_string(), |k| format!("Key: {}", k.name()));
             button(r, &label, layout.key.is_some());
+        }
+        if let Some(r) = layout.channel_button {
+            button(r, &self.channel_text(id), layout.channel.is_some());
         }
         if let Some(r) = layout.grid_choice {
             button(r, &format!("Grid: {}", self.editor_grid_text()), self.editor.grid.chosen());
@@ -123,6 +128,16 @@ impl App {
         self.draw_item_ends(painter, layout, &item, hover);
         self.draw_editor_rows(painter, layout, &item);
         self.draw_editor_notes(painter, layout, &item);
+        // Where a dragged drum's row will go: a line between the names and across the grid.
+        if let EdPress::DrumRow { pitch, moved: true, to: Some(to), .. } = self.editor.press {
+            let from = layout.rows.iter().position(|r| r.pitch == pitch).map(|n| n as f32 + layout.top.floor());
+            let below = from.is_some_and(|from| to as f32 > from);
+            let y = layout.notes.top() + (to as f32 + if below { 1.0 } else { 0.0 } - layout.top) * layout.row_h;
+            if (layout.notes.top()..=layout.notes.bottom()).contains(&y) {
+                let line = [pos2(layout.keys.left(), y), pos2(layout.notes.right(), y)];
+                painter.line_segment(line, Stroke::new(2.0, t.accent));
+            }
+        }
         // A stretch's anchor: the end of the selection that stays.
         if let Some(x) = self.editor.anchor.map(|at| layout.x_of(at).round()).filter(|x| layout.notes.x_range().contains(*x)) {
             painter.line_segment([pos2(x, layout.notes.top()), pos2(x, layout.notes.bottom())], Stroke::new(1.0, t.text));
@@ -398,7 +413,16 @@ impl App {
                 false => _ = clip.rect_filled(*r, 2.0, ink),
             }
         }
-        for p in self.placed_notes(item) {
+        // The other channels' notes, grey and fainter still: nothing takes them but ⌥.
+        for (_, r, _) in &layout.others {
+            let ink = t.dim.gamma_multiply(CHANNEL_GHOST);
+            match layout.drums {
+                true => _ = clip.add(Shape::convex_polygon(hit_points(*r, 100), ink, Stroke::NONE)),
+                false => _ = clip.rect_filled(*r, 2.0, ink),
+            }
+        }
+        let shown = layout.channel;
+        for p in self.placed_notes(item).into_iter().filter(|p| shown.is_none_or(|ch| p.note.ch == ch)) {
             let Some(r) = super::note_rect(layout, &p) else { continue };
             if !r.intersects(layout.notes) {
                 continue;
@@ -425,6 +449,10 @@ impl App {
     /// The field a lane's name is typed in, over the lanes and the playhead.
     fn draw_name_typing(&self, painter: &Painter, layout: &EditorLayout) {
         let Some(rename) = self.rename.as_ref() else { return };
+        if let Some(field) = self.row_field(layout) {
+            let at = pos2(field.left() + 3.0, field.center().y);
+            return crate::kit::value::typing(painter, &self.theme, field, &rename.text, at, FontId::proportional(10.0));
+        }
         let Some(lane) = rename.control.and_then(|kind| layout.lane_of(kind)) else { return };
         let field = lane.name_field();
         let at = pos2(field.left() + 3.0, field.center().y);

@@ -111,6 +111,18 @@ const DIVISION_PARAMS: &[Param] =
     &[Param::text("division", "straight, dotted, triplets, quintuplets, septuplets, or n:m (n in the time of m)", None)];
 const TUPLET_PARAMS: &[Param] =
     &[Param::text("tuplet", "n for n in the time of the power of two below it (5, 7, 11), or n:m (7:8)", None)];
+const CHANNEL_PARAMS: &[Param] = &[Param::text("channel", "\"all\", or a channel 1 to 16", None)];
+const ROW: Param = Param::text("row", "The row by its pitch: 36, or a note such as C1", None);
+const MOVE_ROW_PARAMS: &[Param] = &[ROW, Param::num("to", "Its place from the top, counted from 0", None)];
+const RENAME_ROW_PARAMS: &[Param] = &[ROW, Param::text("name", "What it plays; empty types it in place", Some(""))];
+const SET_PITCH_PARAMS: &[Param] = &[Param::text("pitch", "The pitch it is now: 36, or a note such as C1", None), ROW];
+const ADD_ROW_PARAMS: &[Param] = &[
+    Param::text("pitch", "Its pitch: 36, or a note such as C1", None),
+    Param::text("name", "What it plays; empty names it by its note and types it in place", Some("")),
+    Param::text("below", "The row it goes under, by its pitch; empty is the end", Some("")),
+];
+const ROW_PARAMS: &[Param] = &[ROW];
+const MAP_NAME_PARAMS: &[Param] = &[Param::text("name", "The map's name", None)];
 const EDITOR_LANE_PARAMS: &[Param] = &[
     Param::text("shows", "velocity, cc0 to cc127 (or a controller's name: Mod wheel), bend, pressure or program", None),
     Param::num("lane", "The lane, counted from 1 at the top; 0 is the last", Some(1.0)),
@@ -327,6 +339,33 @@ pub(crate) const COMMANDS: &[Command] = &[
         "Editor grid: other tuplet…",
         "tuplet, n in the time of m, 7:8, quintuplets, septuplets, odd grid, midi",
         TUPLET_PARAMS,
+    ),
+    with(
+        crate::editor::CHANNEL,
+        "Editor: show one MIDI channel, or all",
+        "midi channel, channel filter, voice, part, multitimbral, ghost notes, midi",
+        CHANNEL_PARAMS,
+    ),
+    with(crate::editor::MOVE_ROW, "Drum map: move a row", "reorder drums, drum order, kit, rows, drum grid", MOVE_ROW_PARAMS),
+    with(crate::editor::RENAME_ROW, "Drum map: rename a row", "drum name, kit piece, label drum, drum grid", RENAME_ROW_PARAMS),
+    with(crate::editor::SET_PITCH, "Drum map: change a row's pitch", "note number, remap drum, kit, drum grid", SET_PITCH_PARAMS),
+    with(crate::editor::ADD_ROW, "Drum map: add a row", "new drum, kit piece, drum grid", ADD_ROW_PARAMS),
+    with(crate::editor::REMOVE_ROW, "Drum map: remove a row", "delete drum, drum grid, kit", ROW_PARAMS),
+    with(crate::editor::MAP_COPY, "Drum map: new map from this one", "copy drum map, duplicate kit, drum grid", MAP_NAME_PARAMS),
+    with(
+        crate::editor::MAP_FROM_NOTES,
+        "Drum map: new map from the notes in this item",
+        "kit from notes, drum map from pitches, drum grid",
+        MAP_NAME_PARAMS,
+    ),
+    with(crate::editor::MAP_RENAME, "Drum map: rename", "name drum map, kit name, drum grid", MAP_NAME_PARAMS),
+    command(crate::editor::MAP_DELETE, "Drum map: delete", "remove drum map, kit, drum grid"),
+    command(crate::editor::NEXT_CHANNEL, "Editor: next channel", "midi channel, following channel, midi"),
+    command(crate::editor::PREVIOUS_CHANNEL, "Editor: previous channel", "midi channel, channel before, midi"),
+    command(
+        crate::editor::FAINT,
+        "Editor: show the other channels faintly, or not",
+        "ghost notes, other channels, hide channels, midi",
     ),
     with(
         crate::editor::LANE,
