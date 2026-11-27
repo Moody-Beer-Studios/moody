@@ -35,6 +35,7 @@ use crate::bundle::{self, Bundle};
 use crate::editor::{Editor, Place};
 use crate::handle::{AudioHalf, Backend, PluginFx, from_port, to_port};
 use crate::host::{Host, Requests, Waker, as_audio};
+use crate::loaded::Loaded;
 use crate::{ParamInfo, PluginError, PluginInfo, PortInfo};
 use moody_dsp::fx::Fx;
 use moody_model::PluginFormat;
@@ -116,7 +117,7 @@ pub(crate) struct Instance {
     /// Seconds as f64 bits.
     tail: AtomicU64,
     rate_bits: AtomicU64,
-    _bundle: Arc<Bundle>,
+    _bundle: Loaded<Bundle>,
 }
 
 // SAFETY: CLAP plug-ins are made to be called from a main thread and an audio thread; this
@@ -134,7 +135,7 @@ struct Created {
 }
 
 impl Instance {
-    fn new(bundle: Arc<Bundle>, id: &str) -> Result<Instance, PluginError> {
+    fn new(bundle: Loaded<Bundle>, id: &str) -> Result<Instance, PluginError> {
         let created = Self::create(&bundle, id)?;
         Self::init(bundle, created)
     }
@@ -168,7 +169,7 @@ impl Instance {
     }
 
     /// Initialises a created plug-in (`init` is a main-thread call) and reads what it is.
-    fn init(bundle: Arc<Bundle>, created: Created) -> Result<Instance, PluginError> {
+    fn init(bundle: Loaded<Bundle>, created: Created) -> Result<Instance, PluginError> {
         let Created { plugin, host, desc } = created;
         // SAFETY: a plug-in just created by its factory, on this (its main) thread.
         unsafe {
@@ -359,7 +360,7 @@ impl NoteIn {
 }
 
 /// How much MIDI a block takes at most.
-const NOTE_CAPACITY: usize = 8192;
+const NOTE_CAPACITY: usize = moody_dsp::midi::MOST_EVENTS;
 
 /// The event lists handed to the plug-in: values in (all at frame 0, then the notes in
 /// order of their frames), changes out. Preallocated.
@@ -1095,8 +1096,7 @@ impl Fx for ClapFx {
 
     fn notes(&mut self, events: &[moody_dsp::midi::MidiEvent], from: u32) {
         self.pending.clear();
-        let room = self.pending.capacity();
-        self.pending.extend(events.iter().take(room));
+        moody_dsp::midi::keep_ends(events, self.pending.capacity(), &mut self.pending);
         self.from = from;
     }
 
@@ -1233,14 +1233,14 @@ fn clap_transport(t: &moody_dsp::midi::Transport) -> clap_event_transport {
 /// another thread: the entry may be), one phase a `step` so that the window can draw in
 /// between: created by the factory, then initialised.
 pub(crate) struct ClapBuild {
-    bundle: Arc<Bundle>,
+    bundle: Loaded<Bundle>,
     id: String,
     created: Option<Created>,
     _main_thread: PhantomData<*const ()>,
 }
 
 impl ClapBuild {
-    pub fn new(bundle: Arc<Bundle>, id: &str) -> ClapBuild {
+    pub fn new(bundle: Loaded<Bundle>, id: &str) -> ClapBuild {
         ClapBuild { bundle, id: id.to_owned(), created: None, _main_thread: PhantomData }
     }
 

@@ -1,0 +1,380 @@
+//! Tracks: adding, naming, moving into and out of folders, mixing, arming.
+
+use super::*;
+
+pub(super) fn actions() -> Vec<ActionDef> {
+    vec![
+        edit("track.add", "Add track", GLOBAL, TRACK_NAME, always, add_track),
+        edit("track.delete", "Delete tracks", GLOBAL, &[], has_tracks, |t, _| {
+            for id in t.view.selection.tracks.clone() {
+                // A selected child goes with its selected parent.
+                if t.project().track(id).is_some() {
+                    t.apply(Op::RemoveTrack(id))?;
+                }
+            }
+            // A send to a track that is gone goes with it; undo brings both back.
+            let tracks: Vec<Track> = t.project().tracks_flat().into_iter().map(|(track, _)| track.clone()).collect();
+            for track in tracks {
+                let sends: Vec<_> = track.props.sends.iter().filter(|s| t.project().track(s.to).is_some()).cloned().collect();
+                if sends != track.props.sends {
+                    t.apply(Op::SetTrack { id: track.id, props: TrackProps { sends, ..track.props } })?;
+                }
+            }
+            // So do they from the visibility sets.
+            crate::visibility::forget_gone(t)
+        }),
+        edit("track.rename", "Rename tracks", GLOBAL, NAME, has_tracks, |t, a| {
+            let name = a.text("name").trim().to_string();
+            if name.is_empty() {
+                return Err(Error::Refused("a track needs a name".into()));
+            }
+            each_track(t, |props| props.name = name.clone())
+        }),
+        edit("track.set_colour", "Set track colour", GLOBAL, COLOUR, has_tracks, |t, a| {
+            let colour = match a.text("colour").trim() {
+                "none" => None,
+                text => Some(parse_colour(text).ok_or_else(|| Error::Refused(format!("not a colour: \"{text}\"")))?),
+            };
+            each_track(t, |props| props.colour = colour)
+        }),
+        edit("track.duplicate", "Duplicate tracks", GLOBAL, &[], has_tracks, |t, _| duplicate_tracks(t, true)),
+        edit("track.duplicate_empty", "Duplicate track without content", GLOBAL, &[], has_tracks, |t, _| {
+            duplicate_tracks(t, false)
+        }),
+        edit("track.move", "Move tracks", GLOBAL, PLACES, has_tracks, move_tracks),
+        edit("track.move_into", "Move tracks into a folder", GLOBAL, PARENT, has_tracks, |t, a| move_to(t, a.text("parent"), -1)),
+        edit("track.move_out", "Move tracks out of their folder", GLOBAL, &[], has_tracks, move_out),
+        edit("track.move_to", "Move tracks to a place", GLOBAL, MOVE_TO, has_tracks, |t, a| {
+            move_to(t, a.text("parent"), a.num("index").round() as i64)
+        }),
+        edit("track.toggle_folded", "Fold or unfold a folder", GLOBAL, TRACK_OPT, always, toggle_folded),
+        edit("track.set_gain", "Set track gain", GLOBAL, DB, has_tracks, |t, a| {
+            let db = a.num("db");
+            each_track(t, |props| props.gain_db = db)
+        }),
+        edit("track.set_pan", "Set track pan", GLOBAL, PAN, has_tracks, |t, a| {
+            let pan = a.num("pan").clamp(-1.0, 1.0);
+            each_track(t, |props| props.pan = pan)
+        }),
+        edit("track.toggle_mute", "Mute or unmute tracks", GLOBAL, &[], has_tracks, |t, _| toggle_tracks(t, |p| &mut p.mute)),
+        edit("track.toggle_solo", "Solo or unsolo tracks", GLOBAL, &[], has_tracks, |t, _| toggle_tracks(t, |p| &mut p.solo)),
+        edit("track.set_input", "Set the input tracks record from", GLOBAL, INPUT, has_tracks, |t, a| {
+            let (first, count) = (a.num("first"), a.num("count"));
+            if first < 1.0 || count < 1.0 || first + count > 1024.0 || first.fract() != 0.0 || count.fract() != 0.0 {
+                return Err(Error::Refused("inputs are counted in whole numbers from 1".into()));
+            }
+            let input = Input { first: first as u16, count: count as u16 };
+            let tracks = recording_tracks(t)?;
+            each_of(t, &tracks, |props| props.input = Some(input))
+        }),
+        edit("track.toggle_arm", "Arm or disarm tracks", GLOBAL, ARM, always, |t, a| {
+            // A named track alone, selected or not: its button does not select it.
+            let tracks = match a.text("track") {
+                "" => recording_tracks(t)?,
+                text => {
+                    let id = text.parse::<TrackId>().map_err(|_| Error::Refused(format!("not a track id: \"{text}\"")))?;
+                    match t.project().track(id) {
+                        Some(track) if track.is_click() => {
+                            return Err(Error::Refused(format!(
+                                "“{}” is a click track: it has nothing to record",
+                                track.props.name
+                            )));
+                        }
+                        Some(_) => vec![id],
+                        None => return Err(Error::Refused(format!("there is no track {id} here"))),
+                    }
+                }
+            };
+            let all_on = tracks.iter().filter_map(|id| t.project().track(*id)).all(|track| track.props.armed);
+            let tracks = crate::groups::armed_with(t, tracks);
+            each_of(t, &tracks, |props| props.armed = !all_on)
+        }),
+    ]
+}
+
+pub(crate) fn each_track(t: &mut Txn, change: impl Fn(&mut TrackProps)) -> Result<(), Error> {
+    let tracks: Vec<TrackId> = t.view.selection.tracks.iter().copied().collect();
+    each_of(t, &tracks, change)
+}
+
+/// The selected tracks that can record. A click track has nothing to record: it is passed
+/// over, and refused when it is all there is.
+/// Selects the track under the lowest selected one, or over the highest: of the tracks
+/// shown, and it stops at the last and the first. With none selected, the first or the last.
+pub(super) fn step_track(t: &mut Txn, down: bool) -> Result<(), Error> {
+    let shown: Vec<TrackId> = t.view.visible_tracks(t.project()).iter().map(|(track, _)| track.id).collect();
+    let Some(last) = shown.len().checked_sub(1) else { return Ok(()) };
+    let mut selected = shown.iter().enumerate().filter(|(_, id)| t.view.selection.tracks.contains(id)).map(|(n, _)| n);
+    let to = match down {
+        true => selected.next_back().map_or(0, |n| (n + 1).min(last)),
+        false => selected.next().map_or(last, |n| n.saturating_sub(1)),
+    };
+    t.view.selection.tracks = [shown[to]].into();
+    Ok(())
+}
+
+pub(super) fn recording_tracks(t: &Txn) -> Result<Vec<TrackId>, Error> {
+    let selected: Vec<&Track> = t.view.selection.tracks.iter().filter_map(|id| t.project().track(*id)).collect();
+    let tracks: Vec<TrackId> = selected.iter().filter(|track| !track.is_click()).map(|track| track.id).collect();
+    match selected.iter().find(|track| track.is_click()) {
+        Some(click) if tracks.is_empty() => {
+            Err(Error::Refused(format!("“{}” is a click track: it has nothing to record", click.props.name)))
+        }
+        _ => Ok(tracks),
+    }
+}
+
+pub(super) fn each_of(t: &mut Txn, tracks: &[TrackId], change: impl Fn(&mut TrackProps)) -> Result<(), Error> {
+    for &id in tracks {
+        let Some(track) = t.project().track(id) else { continue };
+        let mut props = track.props.clone();
+        change(&mut props);
+        if props != track.props {
+            t.apply(Op::SetTrack { id, props })?;
+        }
+    }
+    Ok(())
+}
+
+/// Turns a switch on for all selected tracks, or off when it is already on for all.
+pub(crate) fn toggle_tracks(t: &mut Txn, field: fn(&mut TrackProps) -> &mut bool) -> Result<(), Error> {
+    let selected = t.view.selection.tracks.clone();
+    let all_on = selected.iter().filter_map(|id| t.project().track(*id)).all(|track| *field(&mut track.props.clone()));
+    each_track(t, |props| *field(props) = !all_on)
+}
+
+/// Where a new track goes: below the last selected one, or at the bottom.
+pub(crate) fn new_track_slot(t: &Txn) -> TrackSlot {
+    let flat = t.project().tracks_flat();
+    let below = flat.iter().rev().map(|(track, _)| track.id).find(|id| t.view.selection.tracks.contains(id));
+    match below.and_then(|id| t.project().slot_of(id)) {
+        Some(slot) => TrackSlot { index: slot.index + 1, ..slot },
+        None => TrackSlot { parent: Parent::Root, index: t.project().tracks.len() },
+    }
+}
+
+/// Adds a track below the last selected one, or at the bottom, and selects it.
+pub(super) fn add_track(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let flat = t.project().tracks_flat();
+    let name = match args.text("name").trim() {
+        "" => format!("Track {}", flat.len() + 1),
+        name => name.to_string(),
+    };
+    let slot = new_track_slot(t);
+    let track = Track::new(name);
+    t.view.selection.tracks = [track.id].into();
+    t.apply(Op::InsertTrack { slot, track })
+}
+
+/// `#rrggbb`.
+pub(super) fn parse_colour(text: &str) -> Option<Colour> {
+    let hex = text.strip_prefix('#').filter(|h| h.len() == 6 && h.is_ascii())?;
+    let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    Some(Colour(byte(0)?, byte(2)?, byte(4)?))
+}
+
+/// The selected tracks that no selected track contains: a child goes with its parent.
+pub(super) fn top_selected(t: &Txn) -> Vec<TrackId> {
+    let selected = &t.view.selection.tracks;
+    let inside_selected = |id: TrackId| {
+        let mut at = t.project().slot_of(id);
+        while let Some(TrackSlot { parent: Parent::Track(up), .. }) = at {
+            if selected.contains(&up) {
+                return true;
+            }
+            at = t.project().slot_of(up);
+        }
+        false
+    };
+    let order = t.project().tracks_flat();
+    order.into_iter().map(|(track, _)| track.id).filter(|id| selected.contains(id) && !inside_selected(*id)).collect()
+}
+
+/// A copy of `track` with new ids all through; `content` keeps the items.
+pub(super) fn copy_track(track: &Track, content: bool) -> Track {
+    let mut copy = track.clone();
+    copy.id = TrackId::new();
+    // Each fx gets an instance of its own.
+    for slot in &mut copy.props.fx {
+        slot.id = moody_model::FxId::new();
+    }
+    for send in &mut copy.props.sends {
+        send.id = moody_model::SendId::new();
+    }
+    // Its lanes move its own fx and sends.
+    for lane in &mut copy.automation.lanes {
+        lane.id = moody_model::AutoId::new();
+        match &mut lane.target {
+            moody_model::AutoTarget::Param { fx, .. } => {
+                let at = track.props.fx.iter().position(|s| s.id == *fx);
+                if let Some(at) = at {
+                    *fx = copy.props.fx[at].id;
+                }
+            }
+            moody_model::AutoTarget::Send { send } => {
+                let at = track.props.sends.iter().position(|s| s.id == *send);
+                if let Some(at) = at {
+                    *send = copy.props.sends[at].id;
+                }
+            }
+            _ => {}
+        }
+        if !content {
+            lane.points.clear();
+        }
+    }
+    for lane in &mut copy.lanes {
+        lane.id = moody_model::LaneId::new();
+        if !content {
+            lane.items.clear();
+        }
+        for item in &mut lane.items {
+            item.id = ItemId::new();
+        }
+    }
+    copy.children = track.children.iter().map(|child| copy_track(child, content)).collect();
+    copy
+}
+
+/// Puts a copy of each selected track directly below it and selects the copies. Without
+/// `content` the copies keep the settings, the lanes and the children, but no items, and
+/// are not armed: they would otherwise record the same input twice.
+pub(super) fn duplicate_tracks(t: &mut Txn, content: bool) -> Result<(), Error> {
+    let mut copies = Vec::new();
+    for id in top_selected(t) {
+        let (Some(track), Some(slot)) = (t.project().track(id), t.project().slot_of(id)) else { continue };
+        let mut copy = copy_track(track, content);
+        if !content {
+            copy.props.armed = false;
+        }
+        copies.push(copy.id);
+        t.apply(Op::InsertTrack { slot: TrackSlot { index: slot.index + 1, ..slot }, track: copy })?;
+    }
+    t.view.selection.tracks = copies.into_iter().collect();
+    t.view.selection.items.clear();
+    Ok(())
+}
+
+/// Moves the selected tracks `by` places among their siblings, each group of siblings as
+/// one block: it stops when the outermost track reaches the first or last place.
+pub(super) fn move_tracks(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let by = args.num("by").round() as i64;
+    let mut groups: Vec<(Parent, Vec<(usize, TrackId)>)> = Vec::new();
+    for id in t.view.selection.tracks.clone() {
+        let Some(slot) = t.project().slot_of(id) else { continue };
+        match groups.iter_mut().find(|(parent, _)| *parent == slot.parent) {
+            Some((_, moving)) => moving.push((slot.index, id)),
+            None => groups.push((slot.parent, vec![(slot.index, id)])),
+        }
+    }
+    for (parent, mut moving) in groups {
+        moving.sort_by_key(|(index, _)| *index);
+        let count = match parent {
+            Parent::Root => t.project().tracks.len(),
+            Parent::Track(id) => t.project().track(id).map_or(0, |track| track.children.len()),
+        } as i64;
+        let first = moving[0].0 as i64;
+        let last = moving[moving.len() - 1].0 as i64;
+        let by = by.clamp(-first, count - 1 - last);
+        if by == 0 {
+            continue;
+        }
+        // Take them all out, then put each back at its new place, top down: the places
+        // are final because everything above them is already in.
+        // A track is read when its turn comes: an earlier group may have changed a child.
+        let mut taken = Vec::new();
+        for (index, id) in moving.iter().rev() {
+            taken.push((*index, t.project().track(*id).expect("selected tracks exist").clone()));
+            t.apply(Op::RemoveTrack(*id))?;
+        }
+        for (index, track) in taken.into_iter().rev() {
+            t.apply(Op::InsertTrack { slot: TrackSlot { parent, index: (index as i64 + by) as usize }, track })?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether `id` is `of` or lies inside it.
+pub(super) fn within(t: &Txn, id: TrackId, of: TrackId) -> bool {
+    let mut at = Some(id);
+    while let Some(id) = at {
+        if id == of {
+            return true;
+        }
+        at = match t.project().slot_of(id) {
+            Some(TrackSlot { parent: Parent::Track(up), .. }) => Some(up),
+            _ => None,
+        };
+    }
+    false
+}
+
+/// Takes the selected tracks (a child goes with its parent) out and puts them under
+/// `parent` (empty is the top level), in display order, starting at `index` among the
+/// tracks that stay; negative is after them all. A track cannot go into itself or into
+/// anything inside it.
+pub(super) fn move_to(t: &mut Txn, parent: &str, index: i64) -> Result<(), Error> {
+    let moving = top_selected(t);
+    let parent = match parent.trim() {
+        "" => Parent::Root,
+        text => {
+            let id: TrackId = text.parse().map_err(|_| Error::Refused(format!("not a track id: \"{text}\"")))?;
+            if t.project().track(id).is_none() {
+                return Err(Error::Refused(format!("there is no track {id}")));
+            }
+            if moving.iter().any(|m| within(t, id, *m)) {
+                return Err(Error::Refused("a track cannot go into itself".into()));
+            }
+            Parent::Track(id)
+        }
+    };
+    let mut taken = Vec::new();
+    for id in moving.iter().rev() {
+        taken.push(t.project().track(*id).expect("selected tracks exist").clone());
+        t.apply(Op::RemoveTrack(*id))?;
+    }
+    let count = match parent {
+        Parent::Root => t.project().tracks.len(),
+        Parent::Track(id) => t.project().track(id).map_or(0, |track| track.children.len()),
+    };
+    let first = if index < 0 { count } else { (index as usize).min(count) };
+    for (n, track) in taken.into_iter().rev().enumerate() {
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent, index: first + n }, track })?;
+    }
+    Ok(())
+}
+
+/// Moves each selected track out of its folder, to the place directly after the folder.
+pub(super) fn move_out(t: &mut Txn, _: &Args) -> Result<(), Error> {
+    let mut placed: Vec<(TrackId, usize)> = Vec::new();
+    for id in top_selected(t) {
+        let Some(TrackSlot { parent: Parent::Track(folder), .. }) = t.project().slot_of(id) else { continue };
+        let track = t.project().track(id).expect("selected tracks exist").clone();
+        t.apply(Op::RemoveTrack(id))?;
+        let slot = t.project().slot_of(folder).expect("a folder outlives its child's removal");
+        let n = match placed.iter().position(|(f, _)| *f == folder) {
+            Some(n) => n,
+            None => {
+                placed.push((folder, 0));
+                placed.len() - 1
+            }
+        };
+        t.apply(Op::InsertTrack { slot: TrackSlot { index: slot.index + 1 + placed[n].1, ..slot }, track })?;
+        placed[n].1 += 1;
+    }
+    Ok(())
+}
+
+/// Folds an open folder and opens a folded one: the given track, or each selected one.
+pub(super) fn toggle_folded(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let ids = match args.text("track").trim() {
+        "" => t.view.selection.tracks.iter().copied().collect(),
+        text => vec![text.parse::<TrackId>().map_err(|_| Error::Refused(format!("not a track id: \"{text}\"")))?],
+    };
+    for id in ids {
+        if t.project().track(id).is_some_and(|track| !track.children.is_empty()) && !t.view.folded.remove(&id) {
+            t.view.folded.insert(id);
+        }
+    }
+    Ok(())
+}

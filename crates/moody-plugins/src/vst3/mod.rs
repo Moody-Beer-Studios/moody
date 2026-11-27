@@ -11,9 +11,10 @@ mod com;
 mod instance;
 mod view;
 
+use crate::loaded::{Cache, Loaded};
 use std::ffi::{c_char, c_void};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::Mutex;
 
 use moody_model::PluginFormat;
 use vst3::Steinberg::Vst::IHostApplication;
@@ -45,7 +46,7 @@ unsafe impl Sync for Module {}
 
 /// Modules loaded in this process. VST3 wants the entry called once per load, so a second
 /// plug-in from the same module shares the first one's.
-static LOADED: Mutex<Vec<(PathBuf, Weak<Module>)>> = Mutex::new(Vec::new());
+static LOADED: Cache<Module> = Mutex::new(Vec::new());
 
 /// What a class info says about one class.
 #[derive(Debug, Clone)]
@@ -60,15 +61,8 @@ pub(crate) struct ClassInfo {
 }
 
 impl Module {
-    pub fn open(path: &Path) -> Result<Arc<Module>, PluginError> {
-        let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
-        loaded.retain(|(_, m)| m.strong_count() > 0);
-        if let Some(module) = loaded.iter().find(|(p, _)| p == path).and_then(|(_, m)| m.upgrade()) {
-            return Ok(module);
-        }
-        let module = Arc::new(Self::load(path)?);
-        loaded.push((path.to_owned(), Arc::downgrade(&module)));
-        Ok(module)
+    pub fn open(path: &Path) -> Result<Loaded<Module>, PluginError> {
+        Loaded::open(&LOADED, path, Self::load)
     }
 
     fn load(path: &Path) -> Result<Module, PluginError> {

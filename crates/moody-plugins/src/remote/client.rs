@@ -1274,8 +1274,7 @@ impl Fx for RemoteFx {
 
     fn notes(&mut self, events: &[MidiEvent], from: u32) {
         self.pending.clear();
-        let room = self.pending.capacity();
-        self.pending.extend(events.iter().take(room));
+        moody_dsp::midi::keep_ends(events, self.pending.capacity(), &mut self.pending);
         self.from = from;
         self.notes_given = true;
     }

@@ -6,7 +6,7 @@
 
 use crate::app::App;
 use crate::context::Target;
-use crate::field::TextField;
+use crate::field::{TextField, Typed};
 use crate::fxview;
 use crate::kit::State;
 use crate::palette::Choice;
@@ -827,16 +827,10 @@ impl App {
     pub(crate) fn level_input(&mut self, events: &[egui::Event]) {
         for event in events {
             let Some(edit) = &mut self.mixer.edit else { return };
-            match event {
-                egui::Event::Text(text) | egui::Event::Paste(text) => edit.text.insert(text),
-                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
-                    egui::Key::Enter => self.finish_level_edit(true),
-                    egui::Key::Escape => self.finish_level_edit(false),
-                    key => {
-                        edit.text.key(key, *modifiers);
-                    }
-                },
-                _ => {}
+            match edit.text.feed(event) {
+                Typed::Enter => self.finish_level_edit(true),
+                Typed::Escape => self.finish_level_edit(false),
+                Typed::Edited | Typed::Nothing => {}
             }
         }
     }

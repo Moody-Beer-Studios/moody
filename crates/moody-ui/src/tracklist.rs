@@ -6,7 +6,7 @@
 //! show it in place of the inspector, or close the zone.
 
 use crate::app::App;
-use crate::field::TextField;
+use crate::field::{TextField, Typed};
 use crate::gestures::Kind;
 use crate::gestures::tracklist as places;
 use crate::kit::Icon;
@@ -290,24 +290,14 @@ impl App {
     /// Return leaves it keeping the text, Escape empties it and leaves it.
     pub(crate) fn track_list_filter_input(&mut self, events: &[egui::Event]) {
         for event in events {
-            match event {
-                egui::Event::Text(text) | egui::Event::Paste(text) => {
-                    self.track_list.filter.insert(text);
-                    self.track_list.scroll = 0.0;
+            match self.track_list.filter.feed(event) {
+                Typed::Edited => self.track_list.scroll = 0.0,
+                Typed::Enter => self.track_list.filtering = false,
+                Typed::Escape => {
+                    self.track_list.filter = TextField::default();
+                    self.track_list.filtering = false;
                 }
-                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
-                    egui::Key::Enter => self.track_list.filtering = false,
-                    egui::Key::Escape => {
-                        self.track_list.filter = TextField::default();
-                        self.track_list.filtering = false;
-                    }
-                    key => {
-                        if self.track_list.filter.key(key, *modifiers) {
-                            self.track_list.scroll = 0.0;
-                        }
-                    }
-                },
-                _ => {}
+                Typed::Nothing => {}
             }
         }
     }
