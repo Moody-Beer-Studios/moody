@@ -15,7 +15,9 @@ pub(crate) const SEND_ADD: Place = Place(M, "+ of a strip's sends");
 pub(crate) const OUTPUT: Place = Place(M, "Output row");
 pub(crate) const FORMAT: Place = Place(M, "Format button");
 pub(crate) const PAN: Place = Place(M, "Pan");
-pub(crate) const BUTTONS: Place = Place(M, "ø, M and S buttons");
+pub(crate) const PHASE: Place = Place(M, "ø button");
+pub(crate) const MUTE: Place = Place(M, "M button");
+pub(crate) const SOLO: Place = Place(M, "S button");
 pub(crate) const ARM: Place = Place(M, "R button");
 pub(crate) const FADER: Place = Place(M, "Fader");
 pub(crate) const LEVEL: Place = Place(M, "Level under a fader");
@@ -61,9 +63,10 @@ pub(crate) const OUTSIDE_FIELD: Place = Place(V, "Anywhere outside a text field 
 const FX_ROWS: &[Place] = &[FX_SWITCH, FX_NAME, FX_ADD];
 const MONITOR_FX: &[Place] = &[MONITOR_FX_SWITCH, MONITOR_FX_NAME, MONITOR_FX_ADD];
 /// What is on a strip, a track's or the master's, but its fx rows and its sends.
-const ON_A_STRIP: &[Place] = &[EQ_THUMB, FX_ADD, SEND_ADD, OUTPUT, FORMAT, PAN, BUTTONS, ARM, FADER, LEVEL, NAME];
+const ON_A_STRIP: &[Place] = &[EQ_THUMB, FX_ADD, SEND_ADD, OUTPUT, FORMAT, PAN, PHASE, MUTE, SOLO, ARM, FADER, LEVEL, NAME];
 /// Where the wheel only moves the strips.
-const STRIPS: &[Place] = &[EQ_THUMB, SEND, SEND_ADD, OUTPUT, FORMAT, PAN, BUTTONS, ARM, FADER, LEVEL, NAME, AROUND, SHOWS, LINE];
+const STRIPS: &[Place] =
+    &[EQ_THUMB, SEND, SEND_ADD, OUTPUT, FORMAT, PAN, PHASE, MUTE, SOLO, ARM, FADER, LEVEL, NAME, AROUND, SHOWS, LINE];
 /// The rows that open a chooser when let go.
 const CHOOSERS: &[Place] = &[FX_ADD, SEND_ADD, OUTPUT, MONITOR_FX_ADD];
 /// Values dragged as previews: one undo step when let go.
@@ -77,7 +80,9 @@ const AT_ONCE: &[Place] = &[
     WINDOW_CLOSE,
     FX_SWITCH,
     FORMAT,
-    BUTTONS,
+    PHASE,
+    MUTE,
+    SOLO,
     ARM,
     NAME,
     MONITOR_BUTTON,
@@ -128,8 +133,7 @@ const OVER: &[Place] = &[
     EQ_THUMB,
     FX_SWITCH,
     FORMAT,
-    BUTTONS,
-    ARM,
+    PHASE,
     NAME,
     MASTER_REST,
     AROUND,
@@ -156,6 +160,8 @@ const COARSE: Keys = Keys::PLAIN.free(CMD | ALT | CTRL);
 const FINE: Keys = Keys::held(SHIFT).free(CMD | ALT | CTRL);
 /// ⌥ is the only key read.
 const NO_ALT: Keys = Keys::PLAIN.free(CMD | SHIFT | CTRL);
+/// `⌘` up: on S it solos alone.
+const NO_CMD: Keys = Keys::PLAIN.free(SHIFT | ALT | CTRL);
 const WITH_ALT: Keys = Keys::held(ALT).free(CMD | SHIFT | CTRL);
 
 pub(crate) const LINES: &[Gesture] = &[
@@ -201,10 +207,16 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[PAN], Drag, T, COARSE, "Turns the pan knob and selects the track alone: up or right turns it right, 52 points from hard left to hard right; a preview, one undo step when let go. Written as automation where the pan has a lane that plays.")
         .cursor("ResizeVertical"),
     on(&[PAN], Hover, T, ANY, "The knob lifts and its ring and position come up to the text's colour, while no press is held in the mixer."),
-    on(&[BUTTONS], Click, T, ANY, "Toggles polarity, mute or solo, on the press: on all selected tracks when its track is one of them, else its track is selected alone first."),
-    on(&[ARM], Click, T, ANY, "Toggles the arm of its track alone, on the press, and selects nothing.")
+    on(&[PHASE], Click, T, ANY, "Toggles polarity, on the press: on all selected tracks when its track is one of them, else its track is selected alone first."),
+    on(&[MUTE], Click, T, ANY, "Toggles mute, on the press so that a swipe can carry on: on all selected tracks when its track is one of them, else its track is selected alone first. Every key is a plain press here."),
+    on(&[SOLO], Click, T, NO_CMD, "Toggles solo, on the press so that a swipe can carry on: on all selected tracks when its track is one of them, else its track is selected alone first."),
+    on(&[SOLO], Click, T, Keys::held(CMD).free(SHIFT | ALT | CTRL), "Solos this track alone: every other track's solo goes off, as one undo step. The selection stays as it is."),
+    on(&[ARM], Click, T, ANY, "Toggles the arm of its track alone, on the press so that a swipe can carry on, and selects nothing.")
         .when("A click track has none: its place is strip background"),
-    on(&[BUTTONS, ARM], Hover, T, ANY, "The button under the pointer lifts, while no press is held in the mixer."),
+    on(&[MUTE, SOLO, ARM], Drag, T, ANY, "Swipes: the same button of each strip the pointer passes over takes the state the press gave, as one undo step with the press. A press on a selected track's M or S set all the selected; the swipe adds what it passes.")
+        .when("Back over a strip already passed changes nothing; not on a click track's R"),
+    nothing(&[PHASE], Drag, T, ANY, "polarity is switched one strip at a time"),
+    on(&[PHASE, MUTE, SOLO, ARM], Hover, T, ANY, "The button under the pointer lifts, while no press is held in the mixer."),
     on(&[FADER], Hover, T, ANY, "The handle lights in the text's colour, while no press is held in the mixer."),
     on(&[PARAM_ROW, PARAM_VALUE, PLUGIN_ROW], Hover, T, ANY, "The row lifts and its name comes up to the text's colour, while no press is held in the mixer.")
         .when("Not a parameter the plug-in only reports"),
@@ -282,6 +294,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Anywhere in the picture"),
     on(&[LOUDNESS_RESET], Click, T, ANY, "Starts the loudness meter's reading anew, on the press."),
     // Escape while the button is down.
+    on(&[MUTE, SOLO, ARM], Escape, T, ANY, "Takes the press and its swipe back: every switch is as it was and there is no undo step."),
     on(PREVIEWED, Escape, T, ANY, "Takes the drag back: the value is what it was and there is no undo step. The button may stay down without the drag starting again."),
     on(&[PLUGIN_ROW], Escape, T, ANY, "Puts the parameter back to its value at the press, and ends the drag."),
     on(&[FX_NAME], Escape, T, ANY, "Ends the drag: the fx stays where it is, and letting go opens nothing."),

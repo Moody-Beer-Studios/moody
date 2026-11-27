@@ -249,7 +249,12 @@ impl App {
             // In the ruler, which does not scroll down.
             Press::Range { at, .. } => at.x = x(at.x),
             // Of the headers and the grips, which do not move with time.
-            Press::None | Press::Header { .. } | Press::Pan { .. } | Press::Grip { .. } | Press::TempoGrip { .. } => {}
+            Press::None
+            | Press::Header { .. }
+            | Press::Pan { .. }
+            | Press::Switch(_)
+            | Press::Grip { .. }
+            | Press::TempoGrip { .. } => {}
         }
         self.remap_lane_drags(x);
     }

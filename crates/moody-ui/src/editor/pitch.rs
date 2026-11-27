@@ -436,7 +436,10 @@ impl App {
         // The note pressed starts on the grid line it is dragged to, once it is dragged
         // sideways: a sung note is seldom on the grid, and a drag up or down keeps its time.
         let later = match dx.abs() > DRAG_FROM {
-            true => self.place_on(start + layout.time_at(at.x + dx) - layout.time_at(at.x), !fine, self.editor_grid()) - start,
+            true => {
+                self.place_on(start + layout.time_at(at.x + dx) - layout.time_at(at.x), self.snaps(fine), self.editor_grid())
+                    - start
+            }
             false => 0.0,
         };
         let later = if later.abs() < 1e-9 { 0.0 } else { later };

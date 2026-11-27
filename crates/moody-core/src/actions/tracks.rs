@@ -58,6 +58,55 @@ pub(super) fn actions() -> Vec<ActionDef> {
         }),
         edit("track.toggle_mute", "Mute or unmute tracks", GLOBAL, &[], has_tracks, |t, _| toggle_tracks(t, |p| &mut p.mute)),
         edit("track.toggle_solo", "Solo or unsolo tracks", GLOBAL, &[], has_tracks, |t, _| toggle_tracks(t, |p| &mut p.solo)),
+        edit("track.set_mute", "Mute or unmute tracks", GLOBAL, SET_SWITCH, always, |t, a| {
+            let tracks = named_tracks(t, a)?;
+            let on = a.flag("on");
+            each_of(t, &tracks, |p| p.mute = on)
+        }),
+        edit("track.set_solo", "Solo or unsolo tracks", GLOBAL, SET_SWITCH, always, |t, a| {
+            let tracks = named_tracks(t, a)?;
+            let on = a.flag("on");
+            each_of(t, &tracks, |p| p.solo = on)
+        }),
+        edit("track.set_arm", "Arm or disarm tracks", GLOBAL, SET_SWITCH, always, |t, a| {
+            let tracks = named_tracks(t, a)?;
+            let tracks: Vec<TrackId> =
+                tracks.into_iter().filter(|id| t.project().track(*id).is_some_and(|track| !track.is_click())).collect();
+            let tracks = crate::groups::armed_with(t, tracks);
+            let on = a.flag("on");
+            each_of(t, &tracks, |p| p.armed = on)
+        }),
+        edit("track.solo_alone", "Solo tracks alone", GLOBAL, TRACK_OPT, always, |t, a| {
+            let alone = match a.text("track").trim() {
+                "" => t.view.selection.tracks.iter().copied().collect(),
+                text => vec![parse_track(t, text)?],
+            };
+            let all: Vec<TrackId> = t.project().tracks_flat().iter().map(|(track, _)| track.id).collect();
+            each_of(t, &all, |p| p.solo = false)?;
+            each_of(t, &alone, |p| p.solo = true)
+        }),
+        edit(
+            "track.unmute_all",
+            "Unmute all tracks",
+            GLOBAL,
+            &[],
+            |s| any_track(s, |t| t.props.mute),
+            |t, _| {
+                let all: Vec<TrackId> = t.project().tracks_flat().iter().map(|(track, _)| track.id).collect();
+                each_of(t, &all, |p| p.mute = false)
+            },
+        ),
+        edit(
+            "track.unsolo_all",
+            "Unsolo all tracks",
+            GLOBAL,
+            &[],
+            |s| any_track(s, |t| t.props.solo),
+            |t, _| {
+                let all: Vec<TrackId> = t.project().tracks_flat().iter().map(|(track, _)| track.id).collect();
+                each_of(t, &all, |p| p.solo = false)
+            },
+        ),
         edit("track.set_input", "Set the input tracks record from", GLOBAL, INPUT, has_tracks, |t, a| {
             let (first, count) = (a.num("first"), a.num("count"));
             if first < 1.0 || count < 1.0 || first + count > 1024.0 || first.fract() != 0.0 || count.fract() != 0.0 {
@@ -90,6 +139,30 @@ pub(super) fn actions() -> Vec<ActionDef> {
             each_of(t, &tracks, |props| props.armed = !all_on)
         }),
     ]
+}
+
+/// What `track.set_mute` and its kind take: the state, and the tracks it goes to.
+const SET_SWITCH: &[Param] = &[
+    Param::flag("on", "On or off", None),
+    Param::text("tracks", "Track ids separated by spaces; empty is the selected tracks", Some("")),
+];
+
+/// The tracks named by `tracks`, or the selected ones when it is empty.
+fn named_tracks(t: &Txn, a: &Args) -> Result<Vec<TrackId>, Error> {
+    match a.text("tracks").trim() {
+        "" => Ok(t.view.selection.tracks.iter().copied().collect()),
+        text => text.split_whitespace().map(|id| parse_track(t, id)).collect(),
+    }
+}
+
+fn parse_track(t: &Txn, text: &str) -> Result<TrackId, Error> {
+    let id = text.parse::<TrackId>().map_err(|_| Error::Refused(format!("not a track id: \"{text}\"")))?;
+    t.project().track(id).map(|_| id).ok_or_else(|| Error::Refused(format!("there is no track {id} here")))
+}
+
+/// Whether any track of the project, in a folder or not, has `on`.
+fn any_track(s: &Session, on: fn(&Track) -> bool) -> bool {
+    s.project().tracks_flat().iter().any(|(track, _)| on(track))
 }
 
 pub(crate) fn each_track(t: &mut Txn, change: impl Fn(&mut TrackProps)) -> Result<(), Error> {

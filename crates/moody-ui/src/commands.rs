@@ -531,6 +531,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("drum_maps.open_file", "Edit drum maps", "drum map, drum grid, kit, note names, rows, drums"),
     command("settings.open_file", "Edit settings", "preferences, options, configuration, settings file"),
     command("theme.toggle", "Switch between dark and light theme", "dark mode, light mode, appearance, colours"),
+    command("snap.toggle", "Turn snap on or off", "grid, magnet, snapping, quantise drags"),
     command("plugins.rescan", "Rescan plug-ins", "clap, plugins, effects, scan, refresh, install"),
     command("fx.close_editors", "Close plug-in windows", "editors, plug-in windows, fx windows, built-ins, gui, hide"),
     command(SIM[0], "Simulate: unplug the device", "lost device, disconnect, pull the plug, test"),

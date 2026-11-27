@@ -15,7 +15,7 @@ mod draw;
 pub(crate) mod fades;
 mod foot;
 mod ghost;
-mod header;
+pub(crate) mod header;
 mod input;
 mod items;
 pub(crate) use items::fade_bend;
@@ -63,6 +63,8 @@ pub(crate) enum Release {
 
 pub(crate) enum Press {
     None,
+    /// A press on a header's M, S or R, swiped over others of its kind.
+    Switch(header::Swipe),
     /// A press on a crossfade with the Select tool: `x` is the crossfade as it was.
     Crossfade {
         x: Crossfade,
@@ -435,7 +437,7 @@ impl App {
             secondary,
             ctrl_click,
             now,
-            snap: !mods.command,
+            snap: self.snaps(mods.command),
             turned,
             middle: pointer.middle,
             delta: pointer.delta,

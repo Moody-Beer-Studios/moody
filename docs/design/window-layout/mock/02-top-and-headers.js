@@ -48,7 +48,7 @@ function topPiece(id) {
     case 'key': return `<div class="field" ${tip('Key', '', 'key.set')}><span class="lbl">key</span><span class="v">E min</span></div>`;
     case 'click': return `<button class="b ${S.click ? 'on' : ''}" data-act="click" ${tip('Click — right click for its bars', 'C', 'click.toggle')}>${ic('click')}</button>`;
     case 'marker': return `<button class="b" data-act="toast" data-v="Marker added at bar ${Math.floor(S.pos) + 1}" ${tip('Add marker', '⌥M', 'marker.add')}>${ic('marker')}</button>`;
-    case 'snap': return `<button class="b ${S.snapOn ? 'on' : ''}" data-act="snap" ${tip('Snap — the grid follows the zoom; ⌘ does the opposite while dragging', '', '')}>${ic('snap')}<span style="font:500 11px var(--f-mono)">${S.snap}</span></button>`;
+    case 'snap': return `<button class="b ${S.snapOn ? 'on' : ''}" data-act="snap" ${tip('Snap — the grid follows the zoom; ⌘ does the opposite while dragging', 'N', 'snap.toggle')}>${ic('snap')}<span style="font:500 11px var(--f-mono)">${S.snap}</span></button>`;
     case 'load': return `<div class="grp" ${tip('DSP load', '', '')}><span class="loadbar"><i id="loadbar" style="width:21%"></i></span></div>`;
     case 'left_zone': return `<div class="grp" data-piece="left_zone">
       <button class="b ${S.left === 'inspector' ? 'on' : ''}" data-act="left" data-v="inspector" ${tip('Inspector', 'I', 'view.toggle_inspector')}>${ic('inspector')}</button>
@@ -71,8 +71,8 @@ function hdrPiece(t, id) {
     case 'number': return `<span class="num">${T.indexOf(t) + 1}</span>`;
     case 'kind': return `<span class="kicon" ${tip(t.kind === 'folder' ? 'Folder' : t.kind === 'midi' ? 'MIDI' : 'Audio')}>${ic(t.kind === 'folder' ? 'folder' : t.kind === 'midi' ? 'midi' : t.kind === 'click' ? 'click' : 'wave', 's12')}</span>`;
     case 'as_one': return t.kind === 'folder' ? `<button class="tb tgrp ${t.group ? 'on' : ''}" style="--gc:${tcol(t)}" data-tg="group" data-t="${t.id}" ${tip('Edit the folder’s tracks as one', '', 'track.toggle_edit_as_one')}>${ic('group', 's12')}</button>` : '';
-    case 'mute': return `<button class="tb m ${t.mute ? 'on' : ''}" data-tg="mute" data-t="${t.id}" ${tip('Mute — swipe for more, ⌥ for all', '', 'track.toggle_mute')}>M</button>`;
-    case 'solo': return `<button class="tb s ${t.solo ? 'on' : ''}" data-tg="solo" data-t="${t.id}" ${tip('Solo — ⌥-click solos this one alone', '', 'track.toggle_solo')}>S</button>`;
+    case 'mute': return `<button class="tb m ${t.mute ? 'on' : ''}" data-tg="mute" data-t="${t.id}" ${tip('Mute — swipe for more', '', 'track.toggle_mute')}>M</button>`;
+    case 'solo': return `<button class="tb s ${t.solo ? 'on' : ''}" data-tg="solo" data-t="${t.id}" ${tip('Solo — swipe for more, ⌘-click solos this one alone', '', 'track.toggle_solo')}>S</button>`;
     case 'arm': return t.kind === 'click' ? empty : `<button class="tb r ${t.arm ? 'on' : ''}" data-tg="arm" data-t="${t.id}" ${tip('Arm for recording', '', 'track.toggle_arm')}>R</button>`;
     case 'monitor': return t.kind === 'click' ? empty : `<button class="tb mon ${t.mon ? 'on' : ''}" data-tg="mon" data-t="${t.id}" ${tip('Input monitoring', '', 'track.toggle_monitoring')}>${ic('monitor', 's12')}</button>`;
     case 'input': return t.kind === 'click' || t.kind === 'folder' || !t.input ? `<span class="chip" style="visibility:hidden">in 1</span>` : `<button class="chip ${t.arm ? '' : 'q'}" data-act="toast" data-v="Chooses the input of ${esc(t.name)}" ${tip('Input', '', 'track.set_input')}>${esc(t.input)}</button>`;

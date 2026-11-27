@@ -895,3 +895,65 @@ fn dragging_a_pan_knob_up_turns_it_right_on_a_header_and_on_a_strip() {
     assert!((pan_of(&rig, 1) - 1.0).abs() < 0.01, "{}", pan_of(&rig, 1));
     assert!(rig.texts_in(knob).contains(&"R100".to_string()), "{:?}", rig.texts_in(knob));
 }
+
+#[test]
+fn a_swipe_over_m_s_or_r_sets_every_track_passed_as_one_undo_step() {
+    let mut rig = Rig::with_tracks("swipe", &["a", "b", "c", "d"]);
+    let mute = |rig: &Rig, row: usize| rig.head(row).buttons.unwrap()[0].center();
+    let muted = |rig: &Rig| rig.tracks().iter().map(|t| t.props.mute).collect::<Vec<_>>();
+    // Mute switches at the press; the swipe gives the tracks passed the same state.
+    rig.press(mute(&rig, 0), NONE);
+    assert_eq!(muted(&rig), [true, false, false, false]);
+    rig.move_to(mute(&rig, 1), NONE);
+    rig.move_to(mute(&rig, 2), NONE);
+    rig.release(mute(&rig, 2), NONE);
+    assert_eq!(muted(&rig), [true, true, true, false]);
+    rig.key(Key::Z, CMD);
+    assert_eq!(muted(&rig), [false; 4], "one undo step");
+    // From a muted track the swipe unmutes, over muted and unmuted alike.
+    rig.click(mute(&rig, 3), NONE);
+    rig.click(mute(&rig, 1), NONE);
+    rig.drag(mute(&rig, 1), mute(&rig, 3), NONE);
+    assert_eq!(muted(&rig), [false; 4]);
+    // Arming swipes too, and selects nothing; Escape takes a swipe back.
+    let arm = |rig: &Rig, row: usize| rig.head(row).arm.unwrap().center();
+    // A selected track arms by being selected: with none selected, R alone arms.
+    rig.select_no_tracks();
+    let selected = rig.app.session().view().selection.tracks.clone();
+    rig.drag(arm(&rig, 0), arm(&rig, 3), NONE);
+    let armed: Vec<bool> = rig.tracks().iter().map(|t| t.props.armed).collect();
+    assert!(armed.iter().all(|a| *a), "{armed:?} {:?} {}", rig.app.gesture_said(), rig.app.message());
+    assert_eq!(rig.app.session().view().selection.tracks, selected);
+    rig.press(arm(&rig, 0), NONE);
+    rig.move_to(arm(&rig, 2), NONE);
+    rig.key(Key::Escape, NONE);
+    rig.release(arm(&rig, 2), NONE);
+    assert!(rig.tracks().iter().all(|t| t.props.armed));
+}
+
+#[test]
+fn cmd_click_on_s_solos_one_track_and_unsolo_and_unmute_all_clear_every_track() {
+    let mut rig = Rig::with_tracks("solo-alone", &["a", "b", "c"]);
+    let solo = |rig: &Rig, row: usize| rig.head(row).buttons.unwrap()[1].center();
+    let soloed = |rig: &Rig| rig.tracks().iter().map(|t| t.props.solo).collect::<Vec<_>>();
+    rig.drag(solo(&rig, 0), solo(&rig, 1), NONE);
+    assert_eq!(soloed(&rig), [true, true, false]);
+    let selected = rig.app.session().view().selection.tracks.clone();
+    rig.click(solo(&rig, 2), CMD);
+    assert_eq!(soloed(&rig), [false, false, true]);
+    assert_eq!(rig.app.session().view().selection.tracks, selected, "⌘ on S selects nothing");
+    assert_eq!(rig.app.session().undo_title(), Some("Solo tracks alone"));
+    // ⌘ on M is a plain press.
+    rig.click(rig.head(0).buttons.unwrap()[0].center(), CMD);
+    assert!(rig.tracks()[0].props.mute);
+    for title in ["Unsolo all", "Unmute all"] {
+        rig.key(Key::K, CMD);
+        rig.text(title);
+        rig.key(Key::Enter, NONE);
+    }
+    assert!(rig.tracks().iter().all(|t| !t.props.solo && !t.props.mute));
+    assert!(
+        rig.app.menus().iter().any(|m| m.title == "Track"
+            && m.items.iter().any(|i| matches!(i, moody_ui::MenuItem::Action { id: "track.unmute_all", .. })))
+    );
+}

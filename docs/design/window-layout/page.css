@@ -695,3 +695,6 @@ td.k { white-space: nowrap; }
 .cprop.whole { flex-wrap: wrap; }
 .cprop.whole span { flex: 1 0 100%; white-space: normal; overflow: visible; line-height: 1.35; padding: 2px 0 3px; }
 .cm .capplied { margin-top: 3px; font-size: 10.5px; color: var(--dim); }
+.mfind { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 8px 0; font-size: 11px; }
+.mrow.moffer { cursor: default; } .mrow.moffer > span:first-child { padding-left: 10px; color: var(--text); }
+.mrow.moffer .st { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
