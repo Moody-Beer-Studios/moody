@@ -142,6 +142,29 @@ fn select_moves_an_event_in_time_and_value_and_backspace_deletes_it() {
 }
 
 #[test]
+fn a_band_from_empty_lane_space_is_drawn_while_dragged_and_selects_the_events_it_holds() {
+    let (mut rig, id) = keys("lanes-band");
+    show_wheel(&mut rig);
+    for (beat, value) in [(2.0, 64), (3.0, 80), (5.0, 100)] {
+        rig.app.session_mut().run("control.add", json!({ "kind": "cc1", "beat": beat, "value": value })).unwrap();
+    }
+    rig.frame(vec![], NONE);
+    rig.key(Key::Num1, NONE);
+    let from = in_lane(&rig, 1.5 * BEAT, 120);
+    let to = in_lane(&rig, 3.5 * BEAT, 40);
+    rig.press(from, NONE);
+    rig.move_to(from + (to - from) * 0.5, NONE);
+    rig.move_to(to, NONE);
+    rig.look_at("band", rig.editor().lanes[0].rect.expand(4.0));
+    rig.release(to, NONE);
+    let wheel: Vec<usize> =
+        rig.editor().lanes[0].control.events.iter().filter(|(_, _, v)| [64, 80].contains(v)).map(|e| e.0).collect();
+    let selected: Vec<usize> =
+        rig.app.session().view().selection.controls.iter().filter(|(i, _)| *i == id).map(|(_, n)| *n).collect();
+    assert_eq!(selected, wheel, "the two events inside the band");
+}
+
+#[test]
 fn erase_takes_every_event_it_passes_as_one_step() {
     let (mut rig, id) = keys("lanes-erase");
     show_wheel(&mut rig);
