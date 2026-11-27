@@ -282,7 +282,7 @@ impl App {
     /// change it.
     pub(crate) fn track_colour(&self, flat: &[(&Track, usize)], track: &Track) -> [u8; 3] {
         let n = flat.iter().position(|(t, _)| t.id == track.id).unwrap_or(0);
-        track.props.colour.map_or(self.theme.tracks[n % self.theme.tracks.len()], |c| [c.0, c.1, c.2])
+        self.theme.own_or_palette(track.props.colour, n)
     }
 
     /// What is in a track's own row, over it, and in its take rows.

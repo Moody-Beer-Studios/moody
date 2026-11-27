@@ -1262,7 +1262,7 @@ impl App {
             let result = self.session.edit("Add armed track", |t| {
                 let index = t.project().tracks.len();
                 let mut track = Track::new(format!("Audio {}", t.project().tracks_flat().len() + 1));
-                let [r, g, b] = self.theme.tracks[index % self.theme.tracks.len()];
+                let [r, g, b] = self.theme.palette(index);
                 track.props.colour = Some(Colour(r, g, b));
                 track.props.armed = true;
                 t.view.selection.tracks = [track.id].into();
@@ -2001,7 +2001,7 @@ impl App {
                 Onto::New { name, .. } => {
                     let index = t.project().tracks.len();
                     let mut track = Track::new(name);
-                    let [r, g, b] = self.theme.tracks[index % self.theme.tracks.len()];
+                    let [r, g, b] = self.theme.palette(index);
                     track.props.colour = Some(Colour(r, g, b));
                     let lane = track.lanes[0].id;
                     t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index }, track })?;
@@ -2598,6 +2598,7 @@ impl App {
                 None => "the audio input went away".into(),
             },
             Event::InputOpened { device, rate, channels } => format!("input: {device}, {rate} Hz, {channels} ch"),
+            Event::Broken => "the audio stopped after an internal error; save and restart Moody".into(),
         };
     }
 
@@ -3167,8 +3168,7 @@ impl App {
         // The message, whole in a tip when it was cut.
         if status::message(&painter, &t, message, &said) && pointer.over.is_some_and(|p| message.contains(p)) {
             let whole = said.iter().map(|(text, _)| text.as_str()).collect::<Vec<_>>().join("  ·  ");
-            let response = ui.interact(message, ui.scope_id().with("status message"), egui::Sense::hover());
-            response.on_hover_ui(|ui| {
+            crate::kit::tooltip::show(ui, &pointer, message, ui.scope_id().with("status message"), |ui| {
                 ui.set_max_width(status::TIP_W);
                 ui.add(egui::Label::new(egui::RichText::new(whole).color(t.text).size(status::FONT)).wrap());
             });

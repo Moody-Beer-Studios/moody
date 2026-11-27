@@ -250,10 +250,7 @@ impl App {
         let keys = crate::scroll::view(painter, layout.keys, crate::scroll::Axis::Down);
         let lanes = crate::scroll::view(painter, notes, crate::scroll::Axis::Down);
         lanes.rect_filled(notes, 0.0, t.bg);
-        let (white, black) = match t.is_light() {
-            true => (Color32::from_gray(250), Color32::from_gray(60)),
-            false => (Color32::from_gray(205), Color32::from_gray(38)),
-        };
+        let (white, black) = (t.piano_white, t.piano_black);
         // The stretches of the notes' width by the key in force: none before the first.
         let mut spans: Vec<(f32, f32, Option<moody_model::Key>)> = vec![(notes.left(), notes.right(), None)];
         for (from, key) in &layout.key_changes {
@@ -316,7 +313,7 @@ impl App {
             let named = row.pitch % 12 == 0 || (root && !row.black);
             if named && row.key.height() >= 7.0 {
                 let at = pos2(row.key.right() - 3.0, row.key.center().y);
-                let ink = Color32::from_gray(if root { 20 } else { 70 });
+                let ink = if root { t.piano_root } else { t.piano_ink };
                 text_in(&keys, layout.keys, at, Align2::RIGHT_CENTER, &row.name, label.clone(), ink);
             } else if layout.key.is_some_and(|key| key.has(row.pitch)) {
                 let r = (row.key.height() * 0.22).clamp(1.2, 2.5);

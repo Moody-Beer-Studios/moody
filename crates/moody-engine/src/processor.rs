@@ -205,6 +205,9 @@ pub struct Shared {
     peak: [AtomicU32; 2],
     /// The stretch of the route the transport is in, counted from 1; 0 for none.
     leg: AtomicU64,
+    /// A callback panicked: the processor's state may be torn, so it plays silence from
+    /// then on and the window says so.
+    failed: AtomicBool,
 }
 
 impl Shared {
@@ -225,6 +228,11 @@ impl Shared {
     /// Left and right output peak since the last call.
     pub fn take_peak(&self) -> [f32; 2] {
         [f32::from_bits(self.peak[0].swap(0, Relaxed)), f32::from_bits(self.peak[1].swap(0, Relaxed))]
+    }
+
+    /// Whether a callback panicked, after which the output is silent.
+    pub fn failed(&self) -> bool {
+        self.failed.load(Relaxed)
     }
 }
 
@@ -725,7 +733,26 @@ impl Processor {
 
     /// Fills an interleaved buffer. Real-time safe.
     pub fn process(&mut self, out: &mut [f32], channels: usize) {
-        assert_no_alloc(|| self.process_inner(out, channels))
+        if channels == 0 {
+            return;
+        }
+        self.guarded(out, |p, out| assert_no_alloc(|| p.process_inner(out, channels)));
+    }
+
+    /// Runs `block`, and keeps a panic in it from unwinding into the device's callback,
+    /// which would abort the app with the project unsaved. The block is silenced, and so
+    /// is every one after. (A debug build still aborts: the panic allocates under
+    /// `assert_no_alloc`.)
+    fn guarded(&mut self, out: &mut [f32], block: impl FnOnce(&mut Self, &mut [f32])) {
+        if self.shared.failed() {
+            out.fill(0.0);
+            return;
+        }
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| block(self, &mut *out)));
+        if done.is_err() {
+            out.fill(0.0);
+            self.shared.failed.store(true, Relaxed);
+        }
     }
 
     fn drain_commands(&mut self) {
@@ -1777,4 +1804,34 @@ pub fn render(plan: Arc<Plan>, from: f64, to: f64) -> Vec<f32> {
     }
     out.drain(..latency * 2);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_in_a_block_silences_it_and_every_one_after_instead_of_unwinding_into_the_device() {
+        let (mut processor, control) = Processor::new(Arc::new(Plan::empty(48_000.0)));
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let mut out = [0.5f32; 8];
+        processor.guarded(&mut out, |_, out| {
+            out[0] = 1.0;
+            panic!("a bug in an fx");
+        });
+        std::panic::set_hook(hook);
+        assert_eq!(out, [0.0; 8]);
+        assert!(control.shared.failed());
+        let mut out = [0.5f32; 8];
+        processor.guarded(&mut out, |_, out| out.fill(1.0));
+        assert_eq!(out, [0.0; 8], "a torn processor plays nothing more");
+    }
+
+    #[test]
+    fn a_device_with_no_channels_is_not_a_division_by_zero() {
+        let (mut processor, control) = Processor::new(Arc::new(Plan::empty(48_000.0)));
+        processor.process(&mut [], 0);
+        assert!(!control.shared.failed());
+    }
 }

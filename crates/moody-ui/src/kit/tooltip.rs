@@ -18,11 +18,22 @@ pub(crate) fn tooltip(
     rect: Rect,
     (name, key, action): (&str, Option<&str>, &str),
 ) {
-    if pointer.over.is_none() {
+    let id = ui.scope_id().with(("tooltip", name));
+    show(ui, pointer, rect, id, |ui| body(ui, theme, (name, key, action)));
+}
+
+/// `contents` in a tip under `rect` once the pointer has rested on it as long as the style's
+/// delay, from the zone's `pointer`: egui is not asked whether it hovers.
+pub(crate) fn show(ui: &egui::Ui, pointer: &Pointer, rect: Rect, id: egui::Id, contents: impl FnOnce(&mut egui::Ui)) {
+    if pointer.over.is_none_or(|p| !rect.contains(p)) {
         return;
     }
-    let response = ui.interact(rect, ui.scope_id().with(("tooltip", name)), egui::Sense::hover());
-    response.on_hover_ui(|ui| body(ui, theme, (name, key, action)));
+    let wait = ui.style().interaction.tooltip_delay as f64 - pointer.still;
+    if wait > 0.0 {
+        ui.ctx().request_repaint_after_secs(wait as f32);
+        return;
+    }
+    egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), id, egui::PopupAnchor::ParentRect(rect)).show(contents);
 }
 
 /// What a tooltip holds, laid out in `ui`: for a tip shown by other means.

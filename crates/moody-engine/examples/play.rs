@@ -164,6 +164,7 @@ fn report(event: &Event) {
         Event::InputLost => println!("the input device went away"),
         Event::InputOpened { device, rate, channels } => println!("input: \"{device}\" at {rate} Hz, {channels} ch"),
         Event::InputFailed(why) => println!("no input yet ({why}); retrying"),
+        Event::Broken => println!("the audio stopped after an internal error"),
     }
 }
 

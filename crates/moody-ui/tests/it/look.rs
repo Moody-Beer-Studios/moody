@@ -473,3 +473,19 @@ fn an_item_with_a_gain_line_draws_it_thin_over_its_waveform_drawn_through_it() {
     rig.frame(Vec::new(), NONE);
     rig.look_at("item", rig.item_rect(0, 0));
 }
+
+#[test]
+fn a_tooltip_waits_for_the_pointer_to_rest_and_goes_when_it_leaves() {
+    let mut rig = Rig::new("look-tip-rest");
+    let tools = rig.app.layout().tools;
+    let tip = |rig: &Rig| rig.texts().into_iter().any(|(_, text)| text == "tool.range");
+    rig.move_to(tools[1].center(), NONE);
+    rig.frame(vec![], NONE);
+    assert!(!tip(&rig), "not before the pointer has rested");
+    rig.wait(1.0);
+    rig.frame(vec![], NONE);
+    assert!(tip(&rig));
+    rig.move_to(rig.app.layout().lanes.center(), NONE);
+    rig.frame(vec![], NONE);
+    assert!(!tip(&rig), "gone once the pointer has left");
+}
