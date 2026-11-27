@@ -20,8 +20,8 @@ use crate::scroll::{self, Spans};
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use moody_engine::render::{
-    Channels, Depth, FileResult, Format, Instances, MidiFiles, Outcome, Place, Preset, RATES, RangeSpec, Reading, Scope,
-    Settings, SourceSpec, TOKENS, file_names, global_presets_dir, output_dir, prepare, presets_in, project_presets_dir,
+    BITRATES, Channels, Depth, FileResult, Format, Instances, MidiFiles, Outcome, Place, Preset, RATES, RangeSpec, Reading,
+    Scope, Settings, SourceSpec, TOKENS, file_names, global_presets_dir, output_dir, prepare, presets_in, project_presets_dir,
     project_rate, today, unknown_tokens,
 };
 pub use moody_engine::render::{Range, Source};
@@ -51,6 +51,8 @@ const KEEP_JOBS: usize = 4;
 pub enum Control {
     Format(Format),
     Bits(Depth),
+    /// An MP3's bitrate, kbps: in place of Bits while MP3 is chosen.
+    Bitrate(u32),
     Rate(Option<u32>),
     Dither(Option<bool>),
     TailAuto,
@@ -243,17 +245,23 @@ impl RenderLayout {
     }
 }
 
-/// The rows of the settings: a label and its buttons.
-fn setting_rows(settings: &Settings) -> Vec<(&'static str, Vec<(Control, String)>)> {
+/// The rows of the settings: a label and its buttons. MP3 has a Bitrate row in place of
+/// Bits, no Dither (it takes the float mix) and no rate above 48k; `project` is the rate
+/// the project renders at, which an MP3 may only hold halved.
+fn setting_rows(settings: &Settings, project: u32) -> Vec<(&'static str, Vec<(Control, String)>)> {
+    let mp3 = settings.format == Format::Mp3;
     let format = Format::ALL.into_iter().map(|f| (Control::Format(f), f.title().to_string())).collect();
     let bits = Depth::ALL
         .into_iter()
         .filter(|d| settings.format.depths().contains(d))
         .map(|d| (Control::Bits(d), if d == Depth::Float32 { "32 float".into() } else { d.bits().to_string() }))
         .collect();
+    let bitrates = BITRATES.into_iter().map(|b| (Control::Bitrate(b), b.to_string())).collect();
     let rate_text = |r: u32| if r.is_multiple_of(1000) { format!("{}k", r / 1000) } else { format!("{}k", r as f64 / 1000.0) };
-    let rate = std::iter::once((Control::Rate(None), "Project".to_string()))
-        .chain(RATES.into_iter().map(|r| (Control::Rate(Some(r)), rate_text(r))))
+    let held = settings.format.rate_for(project);
+    let own = if held == project { "Project".to_string() } else { format!("Project ({})", rate_text(held)) };
+    let rate = std::iter::once((Control::Rate(None), own))
+        .chain(RATES.into_iter().filter(|&r| settings.format.rate_for(r) == r).map(|r| (Control::Rate(Some(r)), rate_text(r))))
         .collect();
     let dither = [(None, "Auto"), (Some(true), "On"), (Some(false), "Off")]
         .into_iter()
@@ -271,16 +279,12 @@ fn setting_rows(settings: &Settings) -> Vec<(&'static str, Vec<(Control, String)
         (Control::Plugins(Instances::Playing), "Reuse playing".into()),
         (Control::Plugins(Instances::Own), "Own copies".into()),
     ];
-    vec![
-        ("Format", format),
-        ("Bits", bits),
-        ("Rate", rate),
-        ("Dither", dither),
-        ("Stems", stems),
-        ("Channels", channels),
-        ("MIDI", midi),
-        ("Plug-ins", plugins),
-    ]
+    let mut rows = vec![("Format", format), if mp3 { ("Bitrate", bitrates) } else { ("Bits", bits) }, ("Rate", rate)];
+    if !mp3 {
+        rows.push(("Dither", dither));
+    }
+    rows.extend([("Stems", stems), ("Channels", channels), ("MIDI", midi), ("Plug-ins", plugins)]);
+    rows
 }
 
 /// Whether `control` is what the settings hold.
@@ -288,7 +292,9 @@ fn chosen(settings: &Settings, control: Control) -> bool {
     match control {
         Control::Format(f) => settings.format == f,
         Control::Bits(d) => settings.depth_for_format() == d,
-        Control::Rate(r) => settings.rate == r,
+        Control::Bitrate(b) => settings.bitrate == b,
+        // A rate an MP3 cannot hold is rendered halved: that one is lit.
+        Control::Rate(r) => settings.rate.map(|x| settings.format.rate_for(x)) == r,
         Control::Dither(d) => settings.dither == d,
         Control::TailAuto => settings.tail.is_none(),
         Control::Through(t) => settings.through_master == t,
@@ -1039,7 +1045,7 @@ impl App {
         // The settings: a row each, the buttons sharing its width; they scroll when the
         // zone is too short for them all.
         let list = settings_list(settings);
-        let rows = setting_rows(&self.render.settings);
+        let rows = setting_rows(&self.render.settings, project_rate(self.session.project()));
         let lines = Spans::stacked(std::iter::repeat_n(BUTTON_H, rows.len() + 3), 0.0, 6.0);
         let places = lines.place(list.height(), self.render.settings_scroll);
         let row = |n: usize| places[n].map(|at| panel::setting_row(settings, list.top() + at));
@@ -1256,6 +1262,7 @@ impl App {
                     s.depth = s.depth_for_format();
                 }
                 Control::Bits(d) => s.depth = d,
+                Control::Bitrate(b) => s.bitrate = b,
                 Control::Rate(r) => s.rate = r,
                 Control::Dither(d) => s.dither = d,
                 Control::TailAuto => s.tail = None,
@@ -1461,7 +1468,7 @@ impl App {
         let s = &self.render.settings;
         let label = |y: f32, text: &str| panel::setting_label(painter, t, layout.settings, y, text);
         let button = |r: Rect, text: &str, on: bool| crate::kit::button::text(painter, t, r, text, crate::kit::State::Rest, on);
-        for (title, buttons) in &setting_rows(s) {
+        for (title, buttons) in &setting_rows(s, project_rate(self.session.project())) {
             if let Some(first) = buttons.first().and_then(|(c, _)| layout.button(*c)) {
                 label(first.center().y, title);
             }
@@ -1630,8 +1637,10 @@ impl App {
                     let mut right = reveal.map_or(line.right(), |r| r.left() - 4.0);
                     // How loud it came out, before Reveal.
                     if let Some(reading) = result.reading {
-                        // Over 0 dBTP it clips: said in the record colour.
-                        let ink = if reading.true_peak >= 0.05 { t.armed } else { t.dim };
+                        // Over 0 dBTP it clips: said in the record colour. An MP3 is read as it
+                        // decodes, and a player's own decoder may land a little higher: over -1.
+                        let limit = if result.name.ends_with(".mp3") { -1.0 } else { 0.0 };
+                        let ink = if reading.true_peak >= limit + 0.05 { t.armed } else { t.dim };
                         let galley = painter.layout_no_wrap(reading_text(reading), small.clone(), ink);
                         right -= galley.size().x;
                         painter.galley(pos2(right, centre - galley.size().y * 0.5), galley, ink);

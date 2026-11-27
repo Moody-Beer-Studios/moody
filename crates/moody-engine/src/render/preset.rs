@@ -6,7 +6,9 @@
 //! are built in, "Master", "Stems" and "Click"; a file of the same name shadows them, and a
 //! project's file shadows a global one.
 
-use super::{Channels, DEFAULT_FOLDER, DEFAULT_PATTERN, Depth, Format, Instances, MidiFiles, Range, Scope, Settings, Source};
+use super::{
+    Channels, DEFAULT_FOLDER, DEFAULT_PATTERN, Depth, Format, Instances, MP3_BITRATES, MidiFiles, Range, Scope, Settings, Source,
+};
 use moody_model::{SectionId, TrackId};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -223,6 +225,7 @@ struct PresetFile {
     folder: Option<String>,
     midi: Option<String>,
     plugins: Option<String>,
+    bitrate: Option<u32>,
 }
 
 /// The top of a preset file Moody writes.
@@ -235,6 +238,7 @@ const HEADER: &str = "\
 # Tokens in pattern: {project} {source} {range} {date} {rate} {bits} {format} {n}
 # midi: no, also (a .mid beside each MIDI track's audio) or only (.mid files alone)
 # plugins: playing (lent by playback, which waits) or own (made again, in memory twice)
+# format: wav, flac or mp3; bitrate: an MP3's, kbps (320 when left out)
 ";
 
 impl Preset {
@@ -270,12 +274,12 @@ impl Preset {
         let file: PresetFile = toml::from_str(text).map_err(|e| e.message().to_string())?;
         let mut settings = Settings::default();
         if let Some(format) = &file.format {
-            settings.format = Format::parse(format).ok_or(format!("not a format: \"{format}\" (wav or flac)"))?;
+            settings.format = Format::parse(format).ok_or(format!("not a format: \"{format}\" (wav, flac or mp3)"))?;
         }
         if let Some(bits) = file.bits {
             settings.depth = Depth::from_bits(bits).ok_or(format!("bits must be 16, 24 or 32, not {bits}"))?;
         }
-        if !settings.format.depths().contains(&settings.depth) {
+        if !settings.format.holds(settings.depth) {
             return Err(format!("{} cannot hold {}", settings.format.title(), settings.depth.title()));
         }
         if let Some(rate) = file.rate {
@@ -285,6 +289,12 @@ impl Preset {
             settings.rate = Some(rate);
         }
         settings.dither = file.dither;
+        if let Some(bitrate) = file.bitrate {
+            if !MP3_BITRATES.contains(&bitrate) {
+                return Err(format!("{bitrate} kbps is not an MP3 bitrate (128, 192, 256, 320…)"));
+            }
+            settings.bitrate = bitrate;
+        }
         if let Some(tail) = file.tail {
             if !(tail.is_finite() && (0.0..=600.0).contains(&tail)) {
                 return Err(format!("a tail of {tail} s is not one"));
@@ -354,6 +364,9 @@ impl Preset {
         }
         if s.plugins != Instances::Playing {
             out += &format!("plugins = {}\n", quote(s.plugins.name()));
+        }
+        if s.format == Format::Mp3 || s.bitrate != Settings::default().bitrate {
+            out += &format!("bitrate = {}\n", s.bitrate);
         }
         out
     }

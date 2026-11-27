@@ -4,7 +4,7 @@
 //! Plug-ins load as in the window, from the scan's cache; a slot whose plug-in is missing
 //! renders dry and is reported, unless `--strict`.
 
-use moody_engine::render::{Depth, Format, MidiFiles, Outcome, RangeSpec, SourceSpec};
+use moody_engine::render::{Depth, Format, MP3_BITRATES, MidiFiles, Outcome, RangeSpec, SourceSpec};
 use moody_plugins::Headless;
 use std::path::PathBuf;
 
@@ -18,9 +18,11 @@ every range, each a file. Without a preset or sources, the master over the whole
   --source SOURCE        master, all-stems, click or track:<name>; again for more
   --range RANGE          song (or all), sections, section:<name>, arrangements or
                          arrangement:<name>; again for more
-  --format FORMAT        wav or flac
+  --format FORMAT        wav, flac or mp3
   --bits BITS            16, 24 or 32 (float, WAV only)
-  --rate RATE            44100, 48000, 88200, 96000 or project
+  --bitrate KBPS         an MP3's: 128, 192, 256 or 320 (the default), or another of MP3's
+  --rate RATE            44100, 48000, 88200, 96000 or project (an MP3 is at most 48000:
+                         88200 and 96000 are halved)
   --dither on|off        on by default for 16-bit
   --tail SECONDS         rendered past each range; auto takes it from the fx
   --through-master       stems go through the master's fx and fader
@@ -45,6 +47,7 @@ struct Args {
     ranges: Vec<RangeSpec>,
     format: Option<Format>,
     bits: Option<Depth>,
+    bitrate: Option<u32>,
     rate: Option<Option<u32>>,
     dither: Option<bool>,
     tail: Option<Option<f64>>,
@@ -78,11 +81,16 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--format" => {
                 let v = value()?;
-                out.format = Some(Format::parse(&v).ok_or(format!("not a format: {v} (wav or flac; MP3 is not there yet)"))?);
+                out.format = Some(Format::parse(&v).ok_or(format!("not a format: {v} (wav, flac or mp3)"))?);
             }
             "--bits" => {
                 let v = value()?;
                 out.bits = Some(v.parse().ok().and_then(Depth::from_bits).ok_or(format!("bits are 16, 24 or 32, not {v}"))?);
+            }
+            "--bitrate" => {
+                let v = value()?;
+                let ok = |b: &u32| MP3_BITRATES.contains(b);
+                out.bitrate = Some(v.trim_end_matches('k').parse().ok().filter(ok).ok_or(format!("not an MP3 bitrate: {v}"))?);
             }
             "--rate" => {
                 let v = value()?;
@@ -170,6 +178,7 @@ fn render(args: Args) -> Result<i32, String> {
         ranges: args.ranges,
         format: args.format,
         bits: args.bits,
+        bitrate: args.bitrate,
         rate: args.rate,
         dither: args.dither,
         tail: args.tail,
