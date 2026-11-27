@@ -154,7 +154,17 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 crate::editor::RENAME_LANE,
             ],
             // The item's own controller events, as the Editor's lane edits them.
-            &["control.add", "control.draw", "control.select", "control.delete", "control.move", "control.set_value"],
+            &[
+                "control.add",
+                "control.draw",
+                "control.select",
+                "control.delete",
+                "control.move",
+                "control.set_value",
+                "control.cut",
+                "control.copy",
+                "control.paste",
+            ],
             &["item.delete"],
         ],
     ),

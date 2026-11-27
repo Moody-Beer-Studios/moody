@@ -714,6 +714,7 @@ fn keep(t: &mut Txn, mut notes: Vec<Note>) {
     notes.iter_mut().for_each(|n| n.at -= first);
     *t.note_clip = Some(notes);
     *t.clipboard = None;
+    *t.control_clip = None;
 }
 
 /// Puts the notes copied into an item, the first at a beat or at the cursor (where the

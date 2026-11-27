@@ -990,7 +990,9 @@ impl App {
         }
         let Some(item) = self.editor_item() else { return !ON_NOTES.contains(&action) && action != "note.paste" };
         match action {
-            "note.paste" => self.session.note_clip().is_some(),
+            "note.paste" => self.session.note_clip().is_some() || self.session.control_clip().is_some(),
+            // Cut and copy take the events when they were selected last.
+            "note.cut" | "note.copy" if self.session.view().selection.controls.iter().any(|(i, _)| *i == item) => true,
             action if ON_NOTES.contains(&action) => self.session.view().selection.notes.iter().any(|(i, _)| *i == item),
             _ => true,
         }

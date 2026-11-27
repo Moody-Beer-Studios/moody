@@ -325,3 +325,22 @@ fn a_double_click_on_an_event_types_its_value_and_one_off_the_events_adds_the_va
     assert_eq!(events(&rig, id, WHEEL), [(0, 99), (2 * PPQ, 99)]);
     assert_eq!(rig.undo_title().as_deref(), Some("Add a controller event"));
 }
+
+#[test]
+fn command_c_and_command_v_copy_and_paste_events_when_events_were_selected_last() {
+    let (mut rig, id) = keys("lanes-paste");
+    show_wheel(&mut rig);
+    rig.key(Key::Num1, NONE);
+    rig.click(rig.editor().lanes[0].event(0).unwrap(), NONE);
+    rig.key(Key::C, CMD);
+    assert_eq!(rig.app.session().control_clip().map(|c| c.len()), Some(1), "the event, not the notes");
+    rig.app.session_mut().view_mut().cursor = 4.0 * BEAT;
+    rig.key(Key::V, CMD);
+    assert_eq!(events(&rig, id, WHEEL), [(0, 30), (4 * PPQ, 30)]);
+    assert_eq!(rig.undo_title().as_deref(), Some("Paste controller events"));
+    assert_eq!(rig.notes_of(id).len(), 2);
+    // ⌘X takes the selected (the pasted) out.
+    rig.key(Key::X, CMD);
+    assert_eq!(events(&rig, id, WHEEL), [(0, 30)]);
+    assert_eq!(rig.undo_title().as_deref(), Some("Cut controller events"));
+}

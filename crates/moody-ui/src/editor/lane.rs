@@ -882,10 +882,15 @@ impl App {
         Some(out)
     }
 
-    /// A key of the Editor while events, not notes, are selected: `⌫` deletes them and
-    /// `⌥↑` `⌥↓` change their values. None when the key is the notes'.
+    /// A key of the Editor while events, not notes, are selected: `⌫` deletes them, `⌘X`
+    /// `⌘C` cut and copy them, and `⌥↑` `⌥↓` change their values; `⌘V` pastes events when
+    /// they were copied last. None when the key is the notes'.
     pub(crate) fn control_key(&self, id: &str, args: &Value) -> Option<(String, Value)> {
         let item = self.editor_item()?;
+        // What was copied last is pasted: events, when they were.
+        if id == "note.paste" && self.session.control_clip().is_some() {
+            return Some(("control.paste".into(), json!({ "item": item.to_string() })));
+        }
         let view = self.session.view();
         if view.selection.controls.iter().all(|(i, _)| *i != item) || view.selection.notes.iter().any(|(i, _)| *i == item) {
             return None;
@@ -893,6 +898,8 @@ impl App {
         let item = item.to_string();
         match id {
             "note.delete" => Some(("control.delete".into(), json!({ "item": item }))),
+            "note.cut" => Some(("control.cut".into(), json!({ "item": item }))),
+            "note.copy" => Some(("control.copy".into(), json!({ "item": item }))),
             "note.adjust_velocity" => {
                 let by = args.get("by").and_then(Value::as_f64).unwrap_or(0.0);
                 Some(("control.set_value".into(), json!({ "item": item, "by": by })))

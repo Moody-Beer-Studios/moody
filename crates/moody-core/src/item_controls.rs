@@ -54,7 +54,36 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("value", "What each is set to; -1 keeps each one's own and only adds `by`", Some(-1.0)),
         Param::num("by", "Added to each value", Some(0.0)),
     ];
+    const PASTE: &[Param] = &[
+        ITEM,
+        Param::num("beat", "Where the first event goes, beats from the item's start; absent is the cursor", Some(f64::NAN)),
+    ];
     vec![
+        edit("control.cut", "Cut controller events", TIMELINE, WHICH, has_events, |t, a| {
+            let mut taken = Vec::new();
+            change(t, a, |clip, chosen, _| {
+                taken = chosen.iter().filter_map(|n| clip.controls.get(*n).copied()).collect();
+                let mut at = 0;
+                clip.controls.retain(|_| {
+                    at += 1;
+                    !chosen.contains(&(at - 1))
+                });
+                Ok(Some(Vec::new()))
+            })?;
+            keep(t, taken);
+            Ok(())
+        }),
+        edit("control.copy", "Copy controller events", TIMELINE, WHICH, has_events, |t, a| {
+            let (id, chosen) = target(t, a)?;
+            let midi = t.project().item(id).and_then(|p| p.item.midi().cloned()).expect("the target is MIDI");
+            let taken: Vec<Control> = chosen.iter().filter_map(|n| midi.clip.controls.get(*n).copied()).collect();
+            if taken.is_empty() {
+                return Err(Error::Refused("no controller events are selected".into()));
+            }
+            keep(t, taken);
+            Ok(())
+        }),
+        edit("control.paste", "Paste controller events", TIMELINE, PASTE, has_control_clip, paste),
         edit("control.add", "Add a controller event", TIMELINE, ADD, always, |t, a| {
             let beat = a.num("beat");
             draw(t, a, &[beat], &[a.num("value")])
@@ -111,6 +140,9 @@ pub(crate) fn actions() -> Vec<ActionDef> {
 }
 
 pub(crate) const ALSO: &[(&str, &str)] = &[
+    ("control.cut", "clipboard, remove controller events, cc, midi"),
+    ("control.copy", "clipboard, cc, controller, midi"),
+    ("control.paste", "clipboard, insert controller events, cc, midi"),
     ("control.add", "cc, controller, mod wheel, pedal, pitch bend, aftertouch, midi"),
     ("control.draw", "cc, controller, draw controller, mod wheel, pedal, pitch bend, midi"),
     ("control.select", "pick controller events, cc, midi"),
@@ -121,6 +153,53 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
 
 fn always(_: &Session) -> bool {
     true
+}
+
+fn has_control_clip(s: &Session) -> bool {
+    s.control_clip().is_some()
+}
+
+/// Puts `events` on the clipboard, counted from the first one's tick, in place of what
+/// was there: notes or time that were copied too.
+fn keep(t: &mut Txn, mut events: Vec<Control>) {
+    let first = events.iter().map(|c| c.at).min().unwrap_or(0);
+    events.iter_mut().for_each(|c| c.at -= first);
+    *t.control_clip = Some(events);
+    *t.note_clip = None;
+    *t.clipboard = None;
+}
+
+/// Puts the events copied into an item, the first at a beat or at the cursor, over the
+/// events of their kinds and channels between the first and the last, and selects them.
+/// Those that would fall past the item's end are left out.
+fn paste(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let Some(events) = t.control_clip.clone() else {
+        return Err(Error::Refused("there are no controller events copied to paste".into()));
+    };
+    let (id, _) = target(t, a)?;
+    let tempo = t.project().props.tempo.clone();
+    let mut item = t.project().item(id).expect("the target exists").item.clone();
+    let (start, end, cursor, beat) = (item.start, item.end(), t.view.cursor, a.num("beat"));
+    let Content::Midi(midi) = &mut item.content else { unreachable!("the target is MIDI") };
+    let window = midi.window(start, end, &tempo);
+    let at = match beat.is_nan() {
+        true => midi.tick_at(start, cursor, &tempo).round() as i64,
+        false => midi.tick_at(start, start, &tempo).round() as i64 + ticks(beat),
+    };
+    if !Midi::starts_in(at, window) {
+        return Err(Error::Refused("controller events are pasted inside the item: put the cursor there".into()));
+    }
+    let added: Vec<Control> =
+        events.iter().map(|c| Control { at: at + c.at, ..*c }).filter(|c| Midi::starts_in(c.at, window)).collect();
+    let to = added.iter().map(|c| c.at).max().unwrap_or(at);
+    let clip = midi.clip_mut();
+    clip.controls.retain(|c| !added.iter().any(|e| e.kind == c.kind && e.ch == c.ch) || c.at < at || c.at > to);
+    clip.controls.extend(added.iter().copied());
+    clip.sort();
+    let places = places_of(clip, &added);
+    t.apply(Op::SetItem(item))?;
+    select(t, id, places);
+    Ok(())
 }
 
 fn has_events(s: &Session) -> bool {
