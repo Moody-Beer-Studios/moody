@@ -68,7 +68,14 @@ fn moved_files_open_offline_drawn_and_listed_so_and_a_folder_dropped_on_the_list
     let mut rig = Rig::reopen(&format!("{test}-reopened"), &document);
     assert_eq!(rig.app.offline().len(), 2);
     assert!(rig.app.message().starts_with("2 audio files are offline"), "{}", rig.app.message());
-    assert!(rig.app.media_shown(), "the list shows itself when files are offline");
+    // Media files is a window: it does not open by itself. The status line says how many
+    // are offline, and a click there opens it.
+    assert!(!rig.app.media_shown());
+    let piece = rig.app.layout().status_piece("offline").expect("the status line says files are offline");
+    assert_eq!(rig.texts_in(piece), ["2 offline"]);
+    rig.click(piece.center(), NONE);
+    assert!(rig.app.media_shown());
+    assert_eq!(rig.app.layout().status_piece("offline"), None, "said in the window while it is open");
     // The items say so, and are not drawn as silence.
     assert!(rig.texts_in(rig.item_rect(0, 0)).iter().any(|t| t == "kick · offline"), "{:?}", rig.texts_in(rig.item_rect(0, 0)));
     let list = rig.texts_in(rig.media().list);
@@ -129,6 +136,8 @@ fn a_file_chosen_for_a_missing_line_relinks_it_and_one_of_another_length_is_refu
     let short = tone(&elsewhere, "short.wav", 330.0, 1.5);
     let mut rig = Rig::reopen(&format!("{test}-reopened"), &document);
     let ids: Vec<_> = rig.app.session().project().sources.iter().map(|s| s.id).collect();
+    rig.app.run_menu("media.panel");
+    rig.frame(vec![], NONE);
 
     // "Relink…" asks the system's chooser, which a test never opens.
     rig.click(rig.media().relink.center(), NONE);

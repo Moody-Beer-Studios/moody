@@ -402,10 +402,12 @@ fn a_menu_near_the_bottom_right_corner_stays_inside_the_window() {
     for (rect, text) in rig.texts().into_iter().filter(|(r, _)| menu.intersects(*r)) {
         assert!(menu.contains_rect(rect.shrink(0.5)), "{text:?} sticks out of the menu: {rect:?}");
     }
-    // And near the top left it hangs down and to the right of the pointer.
+    // And near the top left it hangs down and to the right of the pointer: the ruler's,
+    // which is shorter than the window under it (a header's is not).
     rig.key(Key::Escape, NONE);
     rig.wait(1.0);
-    let at = rig.header(0, 0.5);
+    let ruler = rig.app.layout().ruler;
+    let at = pos2(ruler.left() + 40.0, ruler.center().y);
     rig.right_click(at, NONE);
     let menu = rig.app.context_menu_rect().unwrap();
     assert!(menu.left() >= at.x - 0.5 && menu.top() >= at.y - 0.5 && window.contains_rect(menu));

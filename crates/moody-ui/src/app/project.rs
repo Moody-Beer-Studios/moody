@@ -147,7 +147,8 @@ impl App {
             self.tempo_h = view.tempo_h as f32;
             (self.shown_lanes, self.lanes_before) = (view.lanes, None);
             self.out.restore(&view.windows);
-            self.lower = Lower::named(&view.lower).filter(|lower| self.out.of(*lower).is_none());
+            // A task kept as the lower zone's by an older view is a window now, and not opened.
+            self.lower = Lower::named(&view.lower).filter(|lower| !lower.task() && self.out.of(*lower).is_none());
             self.lower_h = view.lower_h as f32;
             self.session.view_mut().cursor = view.cursor;
             let project = self.session.project();
@@ -165,6 +166,7 @@ impl App {
             self.looping = view.looping && view.range.is_some();
             self.mixer.shows = if view.mixer_path { crate::mixer::Shows::Path } else { crate::mixer::Shows::Shown };
             self.inspector.shows = crate::inspector::Left::from_name(&view.left);
+            self.layouts.in_use = Some(view.layout).filter(|name| !name.is_empty());
             self.editor.pitch = pitch;
             self.editor.wave = !view.no_wave;
             self.editor.grid = view.editor_grid;
@@ -210,6 +212,7 @@ impl App {
             looping: self.looping,
             mixer_path: self.mixer.shows == crate::mixer::Shows::Path,
             left: self.inspector.shows.map_or("", crate::inspector::Left::name).to_string(),
+            layout: self.layouts.in_use.clone().unwrap_or_default(),
             pitch: self.editor.pitch.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
             no_wave: !self.editor.wave,
             editor_grid: self.editor.grid,

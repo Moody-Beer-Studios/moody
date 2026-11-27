@@ -106,7 +106,8 @@ fn every_panel_of_the_lower_zone_keeps_its_text_inside_the_zone_at_any_height() 
     let results = &rig.app.render_results()[0];
     assert_eq!(results.len(), ticks.len());
     assert!(results.iter().all(|r| r.outcome == moody_engine::render::Outcome::Wrote), "{results:?}");
-    keeps_to_its_room(&mut rig, "the Render panel with a render done");
+    rig.task_keeps_to_its_room("Render", "the Render window with a render done");
+    rig.app.run_menu("render.panel");
 
     rig.app.run_menu("click.toggle");
     rig.app.run_menu("click.panel");
@@ -115,7 +116,7 @@ fn every_panel_of_the_lower_zone_keeps_its_text_inside_the_zone_at_any_height() 
 
     rig.app.run_menu("media.panel");
     assert!(rig.app.media_shown());
-    keeps_to_its_room(&mut rig, "the Media panel");
+    rig.task_keeps_to_its_room("Media files", "the Media files window");
 }
 
 #[test]
@@ -151,7 +152,7 @@ fn the_render_panel_with_many_sections_a_long_pattern_and_loud_files_keeps_to_it
         // The device runs, as a real one does: a render lent the plug-ins waits for it.
         rig.wait(0.005);
     }
-    keeps_to_its_room(&mut rig, "the Render panel with many sections");
+    rig.task_keeps_to_its_room("Render", "the Render window with many sections");
     // Markers are points, not stretches: no column of their own.
     let panel = rig.app.render_layout().unwrap();
     let heads: Vec<String> = panel.columns.iter().flat_map(|(_, r)| rig.texts_in(*r)).collect();
@@ -176,11 +177,11 @@ fn the_render_panel_with_many_sections_a_long_pattern_and_loud_files_keeps_to_it
     for (_, head) in &panel.columns {
         assert!(head.right() > panel.matrix.left() && head.left() < panel.matrix.right(), "{head:?} in {:?}", panel.matrix);
     }
-    keeps_to_its_room(&mut rig, "the Render panel scrolled across");
+    rig.task_keeps_to_its_room("Render", "the Render window scrolled across");
     // While the pattern is typed, the tokens are listed over the names.
     let field = rig.app.render_layout().unwrap().field(moody_ui::Field::Pattern).unwrap();
     rig.click(field.center(), NONE);
-    keeps_to_its_room(&mut rig, "the Render panel while its pattern is typed");
+    rig.task_keeps_to_its_room("Render", "the Render window while its pattern is typed");
 }
 
 #[test]
@@ -251,12 +252,7 @@ fn zone_edge(rig: &Rig) -> eframe::egui::Pos2 {
 #[test]
 fn escape_puts_back_the_height_of_whichever_panel_is_being_resized() {
     let mut rig = Rig::new("zone-escape-grip");
-    for (what, command) in [
-        ("the mixer", "view.toggle_mixer"),
-        ("the Render panel", "render.panel"),
-        ("the Click panel", "click.panel"),
-        ("the Media panel", "media.panel"),
-    ] {
+    for (what, command) in [("the mixer", "view.toggle_mixer"), ("the Click panel", "click.panel")] {
         rig.app.run_menu(command);
         rig.frame(vec![], NONE);
         let tall = rig.app.lower_zone().unwrap().height();
@@ -281,7 +277,7 @@ fn escape_puts_back_the_height_of_whichever_panel_is_being_resized() {
 #[test]
 fn a_panel_hidden_or_switched_while_its_edge_is_held_lets_go_of_it() {
     let mut rig = Rig::new("zone-hide-grip");
-    let panels = ["view.toggle_mixer", "render.panel", "click.panel", "media.panel"];
+    let panels = ["view.toggle_mixer", "click.panel"];
     for (n, command) in panels.into_iter().enumerate() {
         // Hidden, then shown again with the button still down.
         rig.app.run_menu(command);
@@ -361,10 +357,11 @@ fn the_render_panel_with_midi_tracks_and_mid_names_keeps_to_its_room() {
     rig.click(panel.cell(pedal, Range::Song).unwrap().center(), NONE);
     rig.click(panel.button(moody_ui::Control::Midi(moody_engine::render::MidiFiles::Also)).unwrap().center(), NONE);
     assert_eq!(rig.app.render_preview().len(), 5);
-    keeps_to_its_room(&mut rig, "the Render panel with .mid names");
-    // The last rows of the settings and a MIDI track's tag are there at the least height too,
+    rig.task_keeps_to_its_room("Render", "the Render window with .mid names");
+    // The last rows of the settings and a MIDI track's tag are there at the least size too,
     // the settings scrolled to their end.
-    rig.shortest_lower_zone();
+    rig.app.size_task_window("Render", None);
+    rig.frame(vec![], NONE);
     let panel = rig.app.render_layout().unwrap();
     let row = rig.texts_in(panel.row(keys).unwrap());
     assert_eq!(row.last().map(String::as_str), Some("MIDI"), "{row:?}");
@@ -392,5 +389,5 @@ fn the_render_panel_with_midi_tracks_and_mid_names_keeps_to_its_room() {
     assert!(panel.button(moody_ui::Control::Plugins(moody_engine::render::Instances::Own)).is_some());
     assert!(rig.texts_in(panel.settings).iter().any(|t| t == "Own copies"));
     rig.look_at("least-settings", panel.settings);
-    assert!(rig.texts_cut_in_lower_zone().is_empty(), "{:?}", rig.texts_cut_in_lower_zone());
+    assert!(rig.texts_cut_in_task("Render").is_empty(), "{:?}", rig.texts_cut_in_task("Render"));
 }

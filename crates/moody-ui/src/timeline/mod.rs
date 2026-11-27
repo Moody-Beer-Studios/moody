@@ -32,7 +32,7 @@ mod zones;
 pub(crate) use auto::AUTO_GESTURES;
 pub use auto::AutoRowLayout;
 pub(crate) use camera::{DragView, PAGE_AFTER_DRAG};
-pub use header::HeaderLayout;
+pub use header::{HeaderLayout, HeaderSet};
 pub(crate) use overview::own_drop;
 pub(crate) use zones::{XZone, Zone, zone_at, zone_rect};
 
@@ -44,7 +44,7 @@ use moody_model::{AutoId, AutoPoint, Crossfade, Cut, Item, ItemId, LaneId, Tempo
 use std::collections::{BTreeMap, BTreeSet};
 use zones::Hit;
 
-pub(crate) const HEADER_W: f32 = 200.0;
+pub(crate) const HEADER_W: f32 = 248.0;
 /// How far up from the foot of a track's header its grip for the height reaches.
 const GRIP: f32 = 4.0;
 pub(crate) const RULER_H: f32 = 28.0;

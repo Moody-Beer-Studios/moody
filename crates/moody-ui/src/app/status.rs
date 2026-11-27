@@ -72,6 +72,31 @@ impl App {
                 toggle = Some(command);
             }
         }
+        // The layout in use, and whether the window has changed from it; a click lists them.
+        let (name, changed) = self.layout_chip();
+        let mut parts = vec![Bit::Icon(Icon::Layout), Bit::Words { text: name, max: status::NAME_W, ink: None }];
+        if changed {
+            parts.push(Bit::Words { text: "· changed".into(), max: f32::INFINITY, ink: Some(t.dim) });
+        }
+        let w = status::width(&painter, &parts);
+        let chip = egui::Rect::from_min_size(egui::pos2(x + 4.0, y - status::PIECE_H / 2.0), egui::vec2(w, status::PIECE_H));
+        status::piece(&painter, &t, chip, &parts, crate::kit::State::at(chip, pointer.over, pointer.down), false);
+        let tip = "Layout — what is open, where, and which headers";
+        crate::kit::tooltip(
+            ui,
+            &t,
+            &pointer,
+            chip,
+            (tip, self.key_label(crate::layouts::CHOOSE).as_deref(), crate::layouts::CHOOSE),
+        );
+        if pointer.over.is_some_and(|p| chip.contains(p)) {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let layouts = pointer.press().filter(|p| chip.contains(*p));
+        if layouts.is_some() {
+            self.did(places::STATUS_LAYOUT, Kind::Click);
+        }
+        x = chip.right();
         x += 4.0;
         painter.line_segment(
             [egui::pos2(x + 0.5, y - status::PIECE_H / 2.0), egui::pos2(x + 0.5, y + status::PIECE_H / 2.0)],
@@ -130,6 +155,7 @@ impl App {
             Capture,
             Dropouts,
             Comments,
+            Task(Lower),
         }
         struct Piece {
             id: &'static str,
@@ -160,6 +186,24 @@ impl App {
                     self.key_label(crate::commentlist::WINDOW),
                     crate::commentlist::WINDOW,
                 ),
+            });
+        }
+        // What a task's window has to say while it is closed; a click opens it.
+        if let Some((n, of)) = self.render_progress().filter(|_| !self.panel_shown(Lower::Render)) {
+            pieces.push(Piece {
+                id: "render",
+                parts: vec![Bit::Icon(Icon::Render), Bit::words(format!("Rendering {n} of {of}"))],
+                act: Act::Task(Lower::Render),
+                tip: ("Render — a click opens its window".into(), self.key_label("render.panel"), "render.panel"),
+            });
+        }
+        let offline = self.offline().len();
+        if offline > 0 && !self.panel_shown(Lower::Media) {
+            pieces.push(Piece {
+                id: "offline",
+                parts: vec![Bit::Words { text: format!("{offline} offline"), max: f32::INFINITY, ink: Some(t.armed) }],
+                act: Act::Task(Lower::Media),
+                tip: ("Audio files offline — a click opens Media files, which relinks them".into(), None, "media.panel"),
             });
         }
         if let Some((n, of)) = plugins {
@@ -270,6 +314,7 @@ impl App {
         self.status_audio = [None; 3];
         self.status_capture = None;
         self.status_pieces.clear();
+        self.status_pieces.push(("layout", chip));
         self.status_dropouts = None;
         let (mut act, mut named) = (Act::None, false);
         let mut x = right - widths.iter().sum::<f32>();
@@ -300,6 +345,7 @@ impl App {
                     places::STATUS_DROPOUTS
                 }
                 Act::Comments => places::STATUS_COMMENTS,
+                Act::Task(_) => places::STATUS_TASK,
             };
             if piece.act != Act::None && pointer.over.is_some_and(|p| rect.contains(p)) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -326,12 +372,15 @@ impl App {
 
         if let Some(command) = toggle {
             self.run_command(command, Value::Null);
+        } else if layouts.is_some() {
+            self.open_context_on(chip.left_top(), crate::context::Target::Layouts);
         } else {
             match act {
                 Act::Audio(_) => self.open_settings_at(crate::settingswindow::Place::Audio),
                 Act::Capture => self.run_command("transport.capture", Value::Null),
                 Act::Dropouts => self.xruns_seen = load.xruns,
                 Act::Comments => self.open_comment_window(),
+                Act::Task(lower) => self.open_task(lower),
                 Act::None => {
                     if pointer.press().is_some() && !named {
                         self.press_on(places::STATUS_REST);

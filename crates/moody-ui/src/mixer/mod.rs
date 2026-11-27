@@ -748,14 +748,19 @@ impl App {
     pub(crate) fn mixer_shows(&mut self, what: &str) {
         match Shows::named(what) {
             Some(shows) => {
-                (self.mixer.shows, self.mixer.own, self.mixer.scroll_x) = (shows, None, 0.0);
-                self.follow_selection();
+                self.set_mixer_shows(shows);
                 if !self.mixer_shown() {
                     self.toggle_lower(Lower::Mixer);
                 }
             }
             None => self.message = format!("the mixer shows \"shown\" or \"path\", not \"{what}\""),
         }
+    }
+
+    /// The mixer shows `shows` from its start, whether it is open or not.
+    pub(crate) fn set_mixer_shows(&mut self, shows: Shows) {
+        (self.mixer.shows, self.mixer.own, self.mixer.scroll_x) = (shows, None, 0.0);
+        self.follow_selection();
     }
 
     fn select_only(&mut self, track: TrackId) {

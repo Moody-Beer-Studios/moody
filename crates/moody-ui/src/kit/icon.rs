@@ -68,9 +68,11 @@ pub(crate) enum Icon {
     Tick,
     Path,
     Arrangement,
+    /// What is open and where: the status line's layout chip.
+    Layout,
 }
 
-pub(crate) const ALL: [Icon; 60] = [
+pub(crate) const ALL: [Icon; 61] = [
     Icon::Select,
     Icon::Comment,
     Icon::Range,
@@ -131,6 +133,7 @@ pub(crate) const ALL: [Icon; 60] = [
     Icon::Tick,
     Icon::Path,
     Icon::Arrangement,
+    Icon::Layout,
 ];
 
 impl Icon {
@@ -241,6 +244,7 @@ impl Icon {
             Icon::Arrangement => {
                 r#"<rect x="2" y="2.5" width="8" height="3" rx=".8"/><rect x="2" y="6.5" width="12" height="3" rx=".8"/><rect x="2" y="10.5" width="5" height="3" rx=".8"/>"#
             }
+            Icon::Layout => r#"<rect x="2" y="2.5" width="12" height="11" rx="1.2"/><path d="M2 9.5h12M6 2.5v7"/>"#,
         }
     }
 }

@@ -50,12 +50,34 @@ impl Lower {
         Self::ALL.into_iter().find(|lower| lower.name() == name)
     }
 
-    /// The two panels that can live in a window of their own (`panelwindow.rs`), and which.
+    /// The panels that can live in a window of their own (`panelwindow.rs`), and which: the
+    /// mixer and the Editor, then the three tasks.
     pub fn slot(self) -> Option<usize> {
         match self {
             Lower::Mixer => Some(0),
             Lower::Editor => Some(1),
-            _ => None,
+            Lower::Render => Some(2),
+            Lower::Media => Some(3),
+            Lower::Arrangement => Some(4),
+            Lower::Click => None,
+        }
+    }
+
+    /// A task (the design page's `lower`): opened, used and closed, always in a window of its
+    /// own, never in the lower zone. Nothing in it follows the playhead.
+    pub fn task(self) -> bool {
+        matches!(self, Lower::Render | Lower::Media | Lower::Arrangement)
+    }
+
+    /// Its window's title.
+    pub fn title(self) -> &'static str {
+        match self {
+            Lower::Mixer => "Mixer",
+            Lower::Editor => "Editor",
+            Lower::Render => "Render",
+            Lower::Media => "Media files",
+            Lower::Arrangement => "Arrangement",
+            Lower::Click => "Click",
         }
     }
 
@@ -142,14 +164,14 @@ pub(crate) fn inner(zone: Rect) -> Rect {
 /// hiding the panel let go of it whichever panel holds it.
 pub(crate) struct Zone {
     shown: Option<(Lower, Rect)>,
-    pub(crate) out: [Option<Rect>; 2],
+    pub(crate) out: [Option<Rect>; crate::panelwindow::SLOTS],
     pub window_h: f32,
     pub grip: Grip,
 }
 
 impl Default for Zone {
     fn default() -> Self {
-        Zone { shown: None, out: [None; 2], window_h: 900.0, grip: Grip::default() }
+        Zone { shown: None, out: [None; crate::panelwindow::SLOTS], window_h: 900.0, grip: Grip::default() }
     }
 }
 
@@ -257,9 +279,15 @@ impl App {
     /// Shows `lower` in the lower zone, or closes the zone when it shows it already. A
     /// panel that lives in a window of its own is shown and hidden there.
     pub(crate) fn toggle_lower(&mut self, lower: Lower) {
+        if lower.task() {
+            self.out.task(lower);
+        }
         match self.out.of_mut(lower) {
             Some(out) => out.open = !out.open,
             None => self.lower = if self.lower == Some(lower) { None } else { Some(lower) },
+        }
+        if self.out.of(lower).is_some_and(|out| out.open) {
+            self.out.raise = Some(lower);
         }
         self.finish_level_edit(true);
         self.finish_render_edit(true);
@@ -308,6 +336,15 @@ impl App {
     /// The top edge of `zone`, by which `lower` is resized: none in a window of its own.
     pub(crate) fn grip_of(&self, lower: Lower, zone: Rect) -> Rect {
         if self.out.of(lower).is_some() { Rect::NOTHING } else { grip_rect(zone) }
+    }
+
+    /// Shows the task `lower`'s window and brings it to the front: what a job started from
+    /// elsewhere, or the status line's piece, does.
+    pub(crate) fn open_task(&mut self, lower: Lower) {
+        if !self.panel_shown(lower) {
+            self.toggle_lower(lower);
+        }
+        self.out.raise = Some(lower);
     }
 
     /// Whether `lower` is shown: in the lower zone, or in its window.

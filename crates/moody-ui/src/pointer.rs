@@ -39,6 +39,9 @@ pub(crate) enum Part {
     Properties,
     /// The built-ins' windows, drawn inside the main one.
     FxWindows,
+    /// A task's window (Render, Media files, the Arrangement) drawn inside the main one, by
+    /// its slot (`panelwindow.rs`); in a window of its own it is that window's.
+    Task(usize),
     Bar,
     /// The title bar the window draws under the system's lights (macOS).
     Title,

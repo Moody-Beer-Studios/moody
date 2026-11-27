@@ -131,6 +131,44 @@ const TAKES_W: f32 = 30.0;
 /// Room for "touch" and "latch", in the 10-point type they are drawn in.
 const AUTO_W: f32 = 30.0;
 
+/// The pieces a header shows (the design page, section `headers`): one of three sets, the
+/// setting `headers`, which a layout holds too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HeaderSet {
+    /// What a track is connected to: the input, freeze, the instrument, fx, pan, format.
+    #[default]
+    Record,
+    /// How it sounds: the instrument, fx and pan, without the input, freeze or format.
+    Mix,
+    /// One line, M, S and R alone, for many low rows.
+    Compact,
+}
+
+impl HeaderSet {
+    pub const ALL: [HeaderSet; 3] = [HeaderSet::Record, HeaderSet::Mix, HeaderSet::Compact];
+
+    /// As the setting and the layouts file write it.
+    pub fn name(self) -> &'static str {
+        match self {
+            HeaderSet::Record => "record",
+            HeaderSet::Mix => "mix",
+            HeaderSet::Compact => "compact",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            HeaderSet::Record => "Record",
+            HeaderSet::Mix => "Mix",
+            HeaderSet::Compact => "Compact",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|set| set.name() == name)
+    }
+}
+
 /// The layout of the header of a row spanning `y0..y0 + h` whose header ends at `right`,
 /// at `depth` in the tree. `folder` says whether it has tracks inside, `takes` whether the
 /// track has takes, `records` whether it can record (it is not a click track), `autos`
@@ -148,10 +186,12 @@ fn header_layout(
     records: bool,
     autos: bool,
     instrument: bool,
+    set: HeaderSet,
 ) -> HeaderLayout {
     let left = right + 1.0 - HEADER_W;
     let y1 = y0 + h - 1.0;
-    let two_lines = h >= TWO_LINES;
+    // Compact keeps to one line however tall the row is: a set never changes a height.
+    let two_lines = h >= TWO_LINES && set != HeaderSet::Compact;
     // The two lines sit together in the middle of the row above the grip.
     let middle = y0 + (h - GRIP) * 0.5;
     let cy = if two_lines { middle - 10.0 } else { (y0 + y1) * 0.5 };
@@ -160,7 +200,7 @@ fn header_layout(
     let at = |x: f32, cy: f32| Rect::from_center_size(pos2(right - METER_ROOM - 18.0 - x, cy), BUTTON);
     let buttons = (h >= 20.0).then(|| [at(44.0, cy), at(22.0, cy)]);
     let arm = buttons.filter(|_| records).map(|_| at(0.0, cy));
-    let as_one = buttons.filter(|_| folder).map(|_| at(66.0, cy));
+    let as_one = buttons.filter(|_| folder && set != HeaderSet::Compact).map(|_| at(66.0, cy));
     let name_left = indent + 18.0;
     let name_right = as_one.or(buttons.map(|b| b[0])).map_or(right - 7.0, |b| b.left() - 4.0);
     let (top, bottom) = if two_lines { (cy - 11.0, cy + 11.0) } else { (y0, y1) };
@@ -205,8 +245,12 @@ fn header_layout(
         (r.right() <= end).then_some(r)
     };
     // A click track keeps the input's room empty, so that F and the pan line up.
-    layout.input = place(INPUT_W).filter(|_| records);
-    layout.freeze = place(BUTTON.x);
+    // Mix leaves out what a track is connected to; it starts with what it sounds through.
+    let record = set == HeaderSet::Record;
+    if record {
+        layout.input = place(INPUT_W).filter(|_| records);
+        layout.freeze = place(BUTTON.x);
+    }
     if instrument {
         layout.instrument = place(BUTTON.x);
     }
@@ -224,7 +268,7 @@ fn header_layout(
         layout.fx = place(FX_W).filter(|_| records);
     }
     let pan_w = [PAN_W, PAN_RING_W].into_iter().find(|w| all(&[*w]));
-    let format = pan_w == Some(PAN_W) && all(&[PAN_W, FORMAT_W]);
+    let format = record && pan_w == Some(PAN_W) && all(&[PAN_W, FORMAT_W]);
     layout.pan = pan_w.and_then(&place);
     layout.format = format.then(|| place(FORMAT_W)).flatten();
     layout.automation = autos.then(|| place(AUTO_W)).flatten();
@@ -273,8 +317,19 @@ impl App {
         let folder = track.is_some_and(|t| !t.children.is_empty());
         let autos = track.is_some_and(|t| !t.automation.lanes.is_empty());
         let instrument = self.instrument_of(row.track).is_some();
-        let mut layout =
-            header_layout(row.track, lanes.left() - 1.0, y0, row.h, row.depth, folder, takes, records, autos, instrument);
+        let mut layout = header_layout(
+            row.track,
+            lanes.left() - 1.0,
+            y0,
+            row.h,
+            row.depth,
+            folder,
+            takes,
+            records,
+            autos,
+            instrument,
+            self.header_set(),
+        );
         let pins = self.header_pins(row.track);
         if pins > 0 {
             let room = pins as f32 * kit::comment::STEP + 1.0;
@@ -285,6 +340,11 @@ impl App {
             layout.comments = Some(Rect::from_min_size(pos2(left, top), egui::vec2(room, kit::comment::ROOM.y)));
         }
         layout
+    }
+
+    /// The set of pieces the headers show: the setting `headers`.
+    pub fn header_set(&self) -> HeaderSet {
+        HeaderSet::named(self.settings.text("headers")).unwrap_or_default()
     }
 
     /// As `header_layout`, for the row at `row` in the track list.

@@ -132,9 +132,9 @@ fn expand(path: &str) -> PathBuf {
 }
 
 impl App {
-    /// Whether the lower zone shows the Media panel.
+    /// Whether the Media files window is shown.
     pub fn media_shown(&self) -> bool {
-        self.lower == Some(Lower::Media)
+        self.panel_shown(Lower::Media)
     }
 
     /// Where the Media panel is, while it is shown.
@@ -253,10 +253,6 @@ impl App {
                     [first, ..] => format!("{offline} audio files are offline ({first}, …): File > Media files relinks them"),
                     [] => format!("{offline} audio files are offline"),
                 };
-                // The list is the place to see them, so it shows itself when the zone is free.
-                if self.lower.is_none() {
-                    self.lower = Some(Lower::Media);
-                }
             }
             self.files.told = offline;
         }
@@ -322,9 +318,7 @@ impl App {
         };
         self.files.found.clear();
         self.files.task = Some(relink::search(place, wanted, chosen));
-        if !self.media_shown() {
-            self.toggle_lower(Lower::Media);
-        }
+        self.open_task(Lower::Media);
     }
 
     fn start_collect(&mut self) {
@@ -348,9 +342,7 @@ impl App {
             return;
         }
         self.files.task = Some(relink::collect(store.audio_dir(), files));
-        if !self.media_shown() {
-            self.toggle_lower(Lower::Media);
-        }
+        self.open_task(Lower::Media);
     }
 
     /// Why no job may start now, if none may.
@@ -427,7 +419,7 @@ impl App {
     }
 
     fn media_layout_in(&self, zone: Rect) -> MediaLayout {
-        let grip = panel::grip_rect(zone);
+        let grip = self.grip_of(Lower::Media, zone);
         let inner = panel::inner(zone);
         let collect = Rect::from_min_size(pos2(inner.right() - 150.0, inner.top() + 2.0), vec2(150.0, BUTTON_H));
         let relink = Rect::from_min_size(pos2(collect.left() - 96.0, inner.top() + 2.0), vec2(90.0, BUTTON_H));
@@ -468,7 +460,7 @@ impl App {
     }
 
     fn media_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
-        let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
+        let pointer = self.pointer_in(self.part_of(Lower::Media), zone);
         let over = pointer.over;
         let events = self.turned(&pointer);
         let layout = self.media_layout_in(zone);

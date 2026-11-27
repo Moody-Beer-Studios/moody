@@ -1,7 +1,7 @@
 //! The chip in a track's header and the list of its fx (the design page's `plugins`).
 
 use crate::rig::*;
-use eframe::egui::Key;
+use eframe::egui::{Key, vec2};
 use serde_json::json;
 
 #[test]
@@ -56,7 +56,7 @@ fn the_headers_chip_counts_the_fx_and_its_list_bypasses_them_opens_their_windows
     assert!(rig.app.fx_list_layout().is_none());
     assert_eq!(rig.selected_track_ids(), [ids[0]], "Escape closed the list and nothing more");
     rig.click(chip(&rig, 0).center(), NONE);
-    let beside = rig.head(1).name.center();
+    let beside = rig.head(1).name.left_center() + vec2(6.0, 0.0);
     assert!(!rig.app.fx_list_layout().unwrap().rect.contains(beside));
     rig.click(beside, NONE);
     assert!(rig.app.fx_list_layout().is_none());

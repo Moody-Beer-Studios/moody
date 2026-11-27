@@ -486,6 +486,12 @@ impl App {
     /// `view.toggle_editor`: shows the Editor on the selected MIDI item, or closes the zone.
     pub(crate) fn toggle_editor(&mut self) {
         self.toggle_lower(Lower::Editor);
+        self.editor_fresh();
+    }
+
+    /// The Editor as it is when it is shown anew: fitted again, held by nothing, and
+    /// focused while it is shown.
+    pub(crate) fn editor_fresh(&mut self) {
         self.editor.fitted = None;
         self.editor.press = EdPress::None;
         self.editor.focused = self.editor_shown();

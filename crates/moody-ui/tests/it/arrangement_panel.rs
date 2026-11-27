@@ -132,8 +132,10 @@ fn an_entrys_count_is_set_by_its_buttons_and_its_cross_takes_it_out() {
     assert_eq!(rig.undo_title().as_deref(), Some("Set how many times an entry plays"));
     assert!(rig.texts_in(row.rect).contains(&"×3".to_string()));
     assert!(rig.shows("Plays · 5 sections · 0:10"));
-    // Its block in the Sections lane says so too.
+    // Its block in the Sections lane says so too, under the window while it is open.
+    rig.key(Key::Num4, CMD);
     assert!(rig.texts_in(rig.section_rect("Chorus")).contains(&"3×3".to_string()));
+    rig.key(Key::Num4, CMD);
     rig.click(row.less.center(), NONE);
     assert_eq!(rig.entries()[2].1, 2);
     // At one, fewer does nothing.

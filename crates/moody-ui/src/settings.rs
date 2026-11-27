@@ -90,6 +90,13 @@ macro_rules! setting {
 pub(crate) const SETTINGS: &[SettingDef] = &[
     setting!("Appearance", "theme", "Theme", "The colours of the window: dark, light, or the name of a file in the themes folder", text "dark"),
     setting!(
+        "Appearance",
+        "headers",
+        "Track headers",
+        "Which pieces a track's header shows: record (the input first), mix (the sound first) or compact (M, S and R alone)",
+        one of &["record", "mix", "compact"], "record"
+    ),
+    setting!(
         "Timeline",
         "snap_distance",
         "Snap distance",
