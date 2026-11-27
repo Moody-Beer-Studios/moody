@@ -388,7 +388,7 @@ impl App {
             } else if over(row.rect) {
                 painter.rect_filled(row.rect, 0.0, t.button);
             }
-            let colour = track.props.colour.map_or(t.tracks[n % t.tracks.len()], |c| [c.0, c.1, c.2]);
+            let colour = t.own_or_palette(track.props.colour, n);
             let x = row.rect.left() + 10.0 + INDENT * row.depth as f32;
             let bar = Rect::from_center_size(pos2(x + 2.0, row.rect.center().y), vec2(4.0, 14.0));
             let colour = egui::Color32::from_rgb(colour[0], colour[1], colour[2]);

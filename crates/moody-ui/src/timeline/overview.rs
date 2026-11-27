@@ -249,7 +249,7 @@ impl App {
         // As a track's own row has it: by its place among all tracks.
         let colour_of = |track: &Track| {
             let n = flat.iter().position(|(other, _)| other.id == track.id).unwrap_or(0);
-            track.props.colour.map_or(self.theme.tracks[n % self.theme.tracks.len()], |c| [c.0, c.1, c.2])
+            self.theme.own_or_palette(track.props.colour, n)
         };
         let content: Vec<Vec<(f64, f64)>> = tracks.iter().map(|track| self.content_of(track)).collect();
         let (top, foot) = (t.y0 + 2.0, t.y1 - 3.0);

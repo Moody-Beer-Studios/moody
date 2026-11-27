@@ -190,7 +190,7 @@ impl App {
         // The title: the track's colour, its name and what kind of track it is.
         let flat = self.session.project().tracks_flat();
         let n = flat.iter().position(|(tr, _)| tr.id == track.id).unwrap_or(0);
-        let colour = track.props.colour.map_or(t.tracks[n % t.tracks.len()], |c| [c.0, c.1, c.2]);
+        let colour = t.own_or_palette(track.props.colour, n);
         let mid = layout.title.center().y;
         let swatch = Rect::from_center_size(pos2(rect.left() + 16.0, mid), vec2(12.0, 12.0));
         painter.rect_filled(swatch, 3.0, egui::Color32::from_rgb(colour[0], colour[1], colour[2]));

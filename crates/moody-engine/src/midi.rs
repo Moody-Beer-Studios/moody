@@ -281,7 +281,9 @@ impl MidiRt {
             live: Vec::with_capacity(LIVE),
             sounding: Vec::with_capacity(MOST),
             tried: Vec::with_capacity(TRIED),
-            buf: Vec::with_capacity(EVENTS),
+            // Room past `EVENTS` for the ends of the notes tried from the window, which are
+            // never dropped: a lost note-off would hang.
+            buf: Vec::with_capacity(EVENTS + TRIED),
             chase: Box::new([u16::MAX; 16 * CHASE]),
             jump: true,
             run: 0,
@@ -527,6 +529,7 @@ impl MidiRt {
         let thru = thru_from..buf.len();
         // What the window sounds, at the block's start: the ends first, so that a pitch
         // sounded again is played again.
+        // Every other push stops at `EVENTS`, so these fit in the room kept past it.
         for t in tried.iter().filter(|t| t.track == midi.track && t.on && t.left == 0) {
             buf.push(MidiEvent::note_off(0, to.map_or(t.ch, |p| p.channel), t.pitch, 0));
         }

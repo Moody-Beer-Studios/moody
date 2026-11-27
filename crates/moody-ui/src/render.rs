@@ -1342,7 +1342,7 @@ impl App {
         let flat = project.tracks_flat();
         let colour_of = |id: TrackId| {
             let n = flat.iter().position(|(tr, _)| tr.id == id).unwrap_or(0);
-            flat.get(n).and_then(|(tr, _)| tr.props.colour).map_or(t.tracks[n % t.tracks.len()], |c| [c.0, c.1, c.2])
+            t.own_or_palette(flat.get(n).and_then(|(tr, _)| tr.props.colour), n)
         };
         let heads = scroll::view(
             painter,

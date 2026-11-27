@@ -8,7 +8,8 @@
 use crate::store::Store;
 use serde_json::{Value, json};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DAY: u64 = 86_400;
@@ -32,18 +33,55 @@ impl Lock {
     /// the lock only guards against a second opener, it is not what keeps data safe.
     pub fn acquire(store: &Store) -> Result<Lock, Held> {
         let path = store.lock_file();
-        let held = fs::read_to_string(&path).ok().and_then(|text| parse(&text)).filter(live);
-        if let Some((held, _)) = held
-            && (held.pid != std::process::id() || held.host != host())
-        {
-            return Err(held);
-        }
         if let Some(dir) = path.parent() {
             let _ = fs::create_dir_all(dir);
         }
-        let line = json!({ "pid": std::process::id(), "host": host(), "time": now() });
-        let _ = fs::write(&path, format!("{line}\n"));
-        Ok(Lock { path })
+        let line = format!("{}\n", json!({ "pid": std::process::id(), "host": host(), "time": now() }));
+        // A lock found stale, or our own, is set aside and claimed afresh; another opener
+        // may claim it in between, so a few tries.
+        for _ in 0..3 {
+            match claim(&path, &line) {
+                Ok(true) => return Ok(Lock { path }),
+                Ok(false) => match holder(&path) {
+                    Some(held) => return Err(held),
+                    None => {
+                        let _ = fs::remove_file(&path);
+                    }
+                },
+                // No way to claim it whole here (no hard links): written as it is.
+                Err(_) => {
+                    let _ = fs::write(&path, &line);
+                    return Ok(Lock { path });
+                }
+            }
+        }
+        match holder(&path) {
+            Some(held) => Err(held),
+            None => Ok(Lock { path }),
+        }
+    }
+}
+
+/// Who holds the lock at `path`, if it is live and not this process's.
+fn holder(path: &Path) -> Option<Held> {
+    let (held, _) = fs::read_to_string(path).ok().and_then(|text| parse(&text)).filter(live)?;
+    (held.pid != std::process::id() || held.host != host()).then_some(held)
+}
+
+/// Puts `line` at `path` if nothing is there, in one step: written beside it, then linked
+/// to it, which fails if another opener got there first. Two openers that both read the
+/// lock as free cannot both win, and no opener reads a half-written one.
+fn claim(path: &Path, line: &str) -> std::io::Result<bool> {
+    static CLAIMS: AtomicUsize = AtomicUsize::new(0);
+    let n = CLAIMS.fetch_add(1, Relaxed);
+    let beside = path.with_file_name(format!("lock.{}.{n}", std::process::id()));
+    fs::write(&beside, line)?;
+    let linked = fs::hard_link(&beside, path);
+    let _ = fs::remove_file(&beside);
+    match linked {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e),
     }
 }
 
@@ -132,4 +170,22 @@ pub fn host_name() -> String {
 
 fn host() -> String {
     host_name()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_claim_never_writes_over_a_lock_that_is_there() {
+        let dir = std::env::temp_dir().join(format!("moody-lock-claim-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("lock");
+        assert!(claim(&path, "first\n").unwrap());
+        assert!(!claim(&path, "second\n").unwrap(), "the second opener loses");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "first\n");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "nothing is left beside it");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
