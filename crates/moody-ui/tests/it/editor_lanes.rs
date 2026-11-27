@@ -344,3 +344,33 @@ fn command_c_and_command_v_copy_and_paste_events_when_events_were_selected_last(
     assert_eq!(events(&rig, id, WHEEL), [(0, 30)]);
     assert_eq!(rig.undo_title().as_deref(), Some("Cut controller events"));
 }
+
+#[test]
+fn a_controller_moved_to_the_track_s_row_says_so_in_the_lane_and_the_row_says_when_items_have_it_too() {
+    let (mut rig, id) = keys("lanes-convert");
+    show_wheel(&mut rig);
+    rig.app.session_mut().run("control.add", json!({ "kind": "cc1", "beat": 4.0, "value": 90 })).unwrap();
+    rig.frame(vec![], NONE);
+    rig.click(rig.editor().lanes[0].label.center(), NONE);
+    rig.choose("Controller to track automation");
+    assert!(events(&rig, id, WHEEL).is_empty());
+    assert_eq!(rig.undo_title().as_deref(), Some("Controller to track automation"));
+    let row = rig.tracks()[1].automation.of(&AutoTarget::Cc { number: 1 }).expect("a row for the wheel").id;
+    assert_eq!(rig.auto_points(row).first(), Some(&(0.0, 30.0)));
+    assert!(rig.texts_in(rig.editor().lanes[0].rect).iter().any(|t| t == "also automated on the track"));
+    // Drawn into the item again: the row says the items have it too.
+    rig.app.session_mut().run("control.add", json!({ "item": id.to_string(), "kind": "cc1", "beat": 2.0, "value": 64 })).unwrap();
+    rig.frame(vec![], NONE);
+    rig.on_track(1, "automation.toggle", json!({}));
+    let head = rig.auto_row(row).head;
+    assert!(rig.texts_in(head).iter().any(|t| t == "also in items"), "{:?}", rig.texts_in(head));
+    rig.look_at("row", head.expand(4.0));
+    rig.look_at("lane", rig.editor().lanes[0].rect.union(rig.editor().lanes[0].label).expand(4.0));
+    // And back, from the row's menu, for the selected item.
+    rig.app.session_mut().view_mut().selection.items = [id].into();
+    rig.right_click(head.center(), NONE);
+    rig.choose("Automation to items");
+    assert_eq!(rig.undo_title().as_deref(), Some("Automation to items"));
+    assert!(rig.auto_points(row).is_empty());
+    assert_eq!(events(&rig, id, WHEEL)[0], (0, 30));
+}

@@ -219,6 +219,8 @@ pub struct ControlLane {
     pub events: Vec<(usize, Pos2, u16)>,
     /// Where the item ends: the last value holds to there.
     pub end_x: f32,
+    /// The track's automation row for the controller has points too: both are sent.
+    pub also: bool,
 }
 
 impl EditorLayout {
@@ -277,13 +279,16 @@ impl App {
     pub(super) fn control_lane(&self, layout: &EditorLayout, lane: &EditorLane, item: &Item) -> ControlLane {
         let LaneShows::Control(kind) = lane.shows else { return ControlLane::default() };
         let (name, number) = self.control_names(item.id, kind);
-        let mut out = ControlLane { kind: Some(kind), name, number, events: Vec::new(), end_x: layout.x_of(item.end()) };
+        let placed = self.session.project().item(item.id);
+        let target = moody_model::AutoTarget::of_control(kind);
+        let also = placed.and_then(|p| p.track.automation.of(&target)).is_some_and(|row| !row.points.is_empty());
+        let mut out = ControlLane { kind: Some(kind), name, number, events: Vec::new(), end_x: layout.x_of(item.end()), also };
         let Some(midi) = item.midi() else { return out };
         let tempo = self.tempo();
         let window = midi.window(item.start, item.end(), &tempo);
         let most = Control::max(kind);
         for (n, c) in midi.clip.controls.iter().enumerate() {
-            if c.kind == kind && moody_model::Midi::starts_in(c.at, window) {
+            if moody_core::of_kind(c.kind, kind) && moody_model::Midi::starts_in(c.at, window) {
                 let x = layout.x_of(midi.secs_of(item.start, c.at as f64, &tempo));
                 out.events.push((n, pos2(x, lane.y_of(c.value, most)), c.value));
             }
@@ -643,6 +648,11 @@ impl App {
         lines.push((MenuItem::Separator, Value::Null));
         lines.push(line(LANE, "Other controller…".into(), None, true, json!({ "lane": lane })));
         lines.push((MenuItem::Separator, Value::Null));
+        if let LaneShows::Control(kind) = shown {
+            let args = json!({ "item": item.id.to_string(), "kind": shown.arg() });
+            let has = item.midi().is_some_and(|m| m.clip.controls.iter().any(|c| moody_core::of_kind(c.kind, kind)));
+            lines.push(line("control.to_automation", "Controller to track automation".into(), None, has, args));
+        }
         lines.push(line(ADD_LANE, "Add a lane below".into(), None, true, json!({ "lane": lane })));
         let named = shown != LaneShows::Velocity;
         lines.push(line(RENAME_LANE, "Rename…".into(), None, named, json!({ "lane": lane })));
@@ -937,6 +947,11 @@ impl App {
                 true => clip.circle_filled(*at, 3.5, t.text),
                 false => clip.circle_filled(*at, 2.5, t.accent),
             };
+        }
+        if control.also {
+            let font = eframe::egui::FontId::proportional(9.0);
+            let at = pos2(lane.right() - 6.0, lane.top() + 2.0);
+            clip.text(at, eframe::egui::Align2::RIGHT_TOP, "also automated on the track", font, t.dim);
         }
         if control.events.is_empty() {
             let says = format!("No {} in this item: the Draw tool or an ⌥-drag draws it", control.name.to_lowercase());

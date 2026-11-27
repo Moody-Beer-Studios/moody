@@ -498,19 +498,38 @@ impl App {
         }
     }
 
+    /// Whether a MIDI item of `track` has events of controller `kind`.
+    fn items_have(&self, track: moody_model::TrackId, kind: moody_model::ControlKind) -> bool {
+        let Some(track) = self.session.project().track(track) else { return false };
+        let mut items = track.items().filter_map(|i| i.midi());
+        items.any(|m| m.clip.controls.iter().any(|c| moody_core::of_kind(c.kind, kind)))
+    }
+
     fn draw_auto_head(&self, d: &Paint, row: &AutoRowLayout, lane: &AutoLane, mode: AutoMode) {
         let head = &d.head_clip;
         head.rect_filled(row.head, 0.0, self.theme.panel);
         head.line_segment([row.head.left_top(), row.head.right_top()], Stroke::new(1.0, self.theme.line));
         let font = FontId::proportional(11.0);
         let ink = if mode.reads() { self.theme.dim } else { self.theme.faint };
-        head.with_clip_rect(row.name).text(
+        let named = head.with_clip_rect(row.name).text(
             pos2(row.name.left(), row.name.center().y),
             Align2::LEFT_CENTER,
             &lane.name,
             font,
             ink,
         );
+        // A controller the track's items have events of too: both are sent.
+        if let Some(kind) = lane.target.control()
+            && self.items_have(row.track, kind)
+        {
+            head.with_clip_rect(row.name).text(
+                pos2(named.right() + 6.0, row.name.center().y),
+                Align2::LEFT_CENTER,
+                "also in items",
+                FontId::proportional(10.0),
+                self.theme.faint,
+            );
+        }
         let owner = moody_model::AutoOwner::Track(row.track);
         let value = self.shown_value(owner, &lane.target);
         if let Some(v) = value {

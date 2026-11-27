@@ -151,3 +151,32 @@ fn events_copied_or_cut_paste_at_the_cursor_over_those_of_their_kind_and_copying
     s.run("note.copy", json!({ "item": id.to_string(), "notes": "0" })).unwrap();
     assert!(s.control_clip().is_none() && s.note_clip().is_some());
 }
+
+#[test]
+fn an_item_s_events_move_to_the_track_s_row_and_back_into_the_selected_items() {
+    let (mut s, id) = song();
+    let wheel = ControlKind::Cc(1);
+    s.run("control.draw", json!({ "kind": "cc1", "beats": "0,1,2", "values": "10,60,30" })).unwrap();
+    s.run("control.add", json!({ "kind": "cc64", "beat": 1.0, "value": 127 })).unwrap();
+    s.run("control.to_automation", json!({ "kind": "cc1" })).unwrap();
+    assert_eq!(s.undo_title(), Some("Controller to track automation"));
+    assert!(events(&s, id, wheel).is_empty(), "the item's are removed");
+    assert_eq!(events(&s, id, ControlKind::Cc(64)).len(), 1, "another controller stays");
+    let track = s.project().item(id).unwrap().track.clone();
+    let row = track.automation.of(&AutoTarget::Cc { number: 1 }).expect("a row for the wheel").clone();
+    // Each value holds to the next: the row jumps at each event.
+    assert_eq!(row.value_at(0.5 * BEAT), Some(10.0));
+    assert_eq!(row.value_at(1.5 * BEAT), Some(60.0));
+    assert_eq!(row.value_at(3.0 * BEAT), Some(30.0));
+    // Back: the row's points over the selected item become events, and leave the row.
+    s.view_mut().selection.items = [id].into();
+    s.run("automation.to_items", json!({ "lane": row.id.to_string() })).unwrap();
+    assert_eq!(s.undo_title(), Some("Automation to items"));
+    let back = events(&s, id, wheel);
+    assert_eq!(back.first(), Some(&(0, 10)));
+    assert!(back.contains(&(PPQ, 60)) && back.contains(&(2 * PPQ, 30)), "{back:?}");
+    assert!(back.iter().all(|(_, v)| [10, 60, 30].contains(v)), "held values, no ramp: {back:?}");
+    let row = s.project().item(id).unwrap().track.automation.of(&AutoTarget::Cc { number: 1 }).unwrap().clone();
+    assert!(row.points.is_empty(), "{:?}", row.points);
+    assert!(s.run("control.to_automation", json!({ "kind": "cc7" })).is_err(), "no volume events to move");
+}

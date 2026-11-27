@@ -164,6 +164,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "control.cut",
                 "control.copy",
                 "control.paste",
+                "control.to_automation",
             ],
             &["item.delete"],
         ],
@@ -339,6 +340,7 @@ pub const IN_PLACE: &[&str] = &[
     // its context menu and the palette.
     "automation.remove",
     "automation.rename",
+    "automation.to_items",
     "automation.add_point",
     "automation.set_point",
     "automation.move_points",
