@@ -18,7 +18,7 @@ use std::io::{BufRead, Write};
 use std::os::fd::FromRawFd;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -601,12 +601,18 @@ fn play(region: &Region, futex: Futex, fx: &Mutex<Option<PluginFx>>, period: &At
             // left the one it is in before it joins another, or ends.
             let want = wanted.serial.load(SeqCst);
             let quit = region.quit.load(SeqCst) != 0;
-            if want != member.0 || (quit && member.1.is_some()) {
+            let change = want != member.0 || (quit && member.1.is_some());
+            // The main thread sets the group: it is never waited for, and tried again next turn.
+            let group = match (change, quit) {
+                (false, _) => None,
+                (true, true) => Some(None),
+                (true, false) => untaken(&wanted.group).map(|group| group.clone()),
+            };
+            if let Some(group) = group {
                 if let Some(old) = member.1.take() {
                     old.leave();
                 }
-                let group = wanted.group.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                member = (want, group.filter(|_| !quit).and_then(Membership::join));
+                member = (want, group.and_then(Membership::join));
                 region.workgroup.store(if member.1.is_some() { want } else { 0 }, SeqCst);
             }
             let req = region.req.load(SeqCst);
@@ -630,14 +636,28 @@ fn play(region: &Region, futex: Futex, fx: &Mutex<Option<PluginFx>>, period: &At
         let seen_at = now();
         // SAFETY: Moody leaves the body alone from asking until it is told it is done.
         let body = unsafe { region.body() };
-        // Never held by the main thread now: Moody asks for no block while it has the
-        // plug-in prepared.
-        if let Some(fx) = fx.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-            run(fx, body, &mut spare, &mut notes);
+        // Held by the main thread while it prepares, lays out or drops the audio half: the
+        // block is then not played rather than waited for.
+        {
+            let mut fx = untaken(fx);
+            let fx = fx.as_mut().and_then(|fx| fx.as_mut());
+            body.played = fx.is_some() as u32;
+            if let Some(fx) = fx {
+                run(fx, body, &mut spare, &mut notes);
+            }
         }
         (body.seen_at, body.done_at) = (seen_at, now());
         seen = req;
         futex.post(&region.done, req, &region.host_parked);
+    }
+}
+
+/// The lock when it is free (whatever panicked while holding it), none while it is held.
+fn untaken<T>(lock: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
+    match lock.try_lock() {
+        Ok(guard) => Some(guard),
+        Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
     }
 }
 
