@@ -141,7 +141,10 @@ impl App {
             Press::Header { moved: true, drop: None, .. } => self.header_click = None,
             Press::Header { drop: Some(drop), .. } => self.drop_headers(drop),
             // A lane the pan wrote in touch goes back to its curve.
-            Press::Pan { track, .. } => self.let_go(AutoOwner::Track(track), &AutoTarget::Pan),
+            Press::Pan { track, gain, .. } => {
+                let target = if gain { AutoTarget::Gain } else { AutoTarget::Pan };
+                self.let_go(AutoOwner::Track(track), &target)
+            }
             // A click with the Draw tool on a piece makes it play over its own length (C-2);
             // beside one it places the playhead, as on empty space.
             Press::Swipe { moved: false, from, at, .. } => {
@@ -291,8 +294,10 @@ impl App {
         let grip = matches!(self.press, Press::Grip { .. } | Press::TempoGrip { .. })
             || (matches!(self.press, Press::None)
                 && over.is_some_and(|p| self.grip_at(lanes, p).is_some() || self.tempo_grip_at(lanes, p)));
-        let pan = matches!(self.press, Press::Pan { .. })
+        let pan = matches!(self.press, Press::Pan { gain: false, .. })
             || (matches!(self.press, Press::None) && over.is_some_and(|p| self.pan_at(f, p).is_some()));
+        let volume = matches!(self.press, Press::Pan { gain: true, .. })
+            || (matches!(self.press, Press::None) && over.is_some_and(|p| self.volume_at(f, p)));
         // On an automation lane: a point to grab, or where the Draw tool draws.
         let auto = over.filter(|p| lanes.contains(*p) && matches!(self.press, Press::None)).and_then(|p| {
             let row = self.auto_row_at(lanes, p)?;
@@ -313,6 +318,9 @@ impl App {
         } else if grip || pan {
             // The pan is a knob, which turns up as well as right.
             ctx.set_cursor_icon(CursorIcon::ResizeVertical);
+        } else if volume {
+            // The Mix headers' volume is a fader on its side.
+            ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if let Some(zone) = z.x_zone {
             ctx.set_cursor_icon(if zone == XZone::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });
         } else if z.cut.is_some() {

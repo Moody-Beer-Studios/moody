@@ -3,7 +3,7 @@
 //! one of three sets of pieces.
 
 use crate::rig::*;
-use eframe::egui::Key;
+use eframe::egui::{Key, vec2};
 
 impl Rig {
     /// The words of the status line's layout chip.
@@ -118,4 +118,79 @@ fn the_headers_show_one_of_three_sets_chosen_from_a_headers_menu() {
     rig.text("record");
     rig.key(Key::Enter, NONE);
     assert!(rig.head(1).input.is_some());
+}
+
+#[test]
+fn the_mix_headers_have_volume_pan_sends_and_output_and_the_volume_is_dragged_as_one_undo_step() {
+    let mut rig = Rig::with_tracks("mix-header-volume", &["bass", "keys"]);
+    rig.palette("Headers show", &["mix"]);
+    let head = rig.head(1);
+    let [fx, volume, pan, sends, output] = [head.fx, head.volume, head.pan, head.sends, head.output].map(Option::unwrap);
+    assert!(fx.right() <= volume.left() && volume.right() <= pan.left(), "{head:?}");
+    assert!(pan.right() <= sends.left() && sends.right() <= output.left(), "{head:?}");
+    assert!(output.right() <= head.rect.right(), "{head:?}");
+    assert_eq!(rig.texts_in(volume), ["0.0"]);
+    assert_eq!(rig.texts_in(output), ["→ Master"]);
+    rig.look_at("mix", rig.head(0).rect.union(rig.head(1).rect));
+
+    // Right is louder, as far as the drag goes; one step undoes it.
+    rig.press(volume.center(), NONE);
+    rig.move_to(volume.center() + vec2(6.0, 0.0), NONE);
+    rig.move_to(volume.center() + vec2(12.0, 0.0), NONE);
+    rig.look_at("held", rig.head(1).rect);
+    rig.release(volume.center() + vec2(12.0, 0.0), NONE);
+    let louder = rig.gain(1);
+    assert!(louder > 0.0 && louder < 12.0, "{louder}");
+    assert_eq!(rig.gain(0), 0.0);
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.gain(1), 0.0, "the drag was one step");
+
+    // ⇧ is finer; a double click puts it back at 0 dB, a single click does nothing.
+    rig.drag(volume.center(), volume.center() + vec2(12.0, 0.0), SHIFT);
+    let fine = rig.gain(1);
+    assert!(fine > 0.0 && fine < louder, "{fine} against {louder}");
+    rig.click(volume.center(), NONE);
+    assert_eq!(rig.gain(1), fine);
+    rig.double_click(volume.center());
+    assert_eq!(rig.gain(1), 0.0);
+}
+
+#[test]
+fn the_sends_chip_shows_the_tracks_path_and_the_output_asks_where_it_goes() {
+    let mut rig = Rig::with_tracks("mix-header-sends", &["bass", "keys"]);
+    let ids = rig.track_ids();
+    rig.palette("Headers show", &["mix"]);
+    rig.click(rig.head(1).sends.unwrap().center(), NONE);
+    assert!(rig.app.mixer_shown(), "the mixer opens");
+    let strips: Vec<_> = rig.mixer().strips.iter().map(|s| s.track).collect();
+    assert_eq!(strips, [Some(ids[1]), None], "the path of keys: itself and the master");
+
+    rig.click(rig.head(0).output.unwrap().center(), NONE);
+    assert_eq!(rig.selected_track_ids(), [ids[0]]);
+    let asks = rig.app.palette_rect().expect("the palette asks");
+    assert!(rig.texts_in(asks).iter().any(|t| t.contains("Master")), "{:?}", rig.texts_in(asks));
+}
+
+#[test]
+fn putting_back_the_built_in_layouts_brings_back_a_deleted_one_and_keeps_ones_own() {
+    let mut rig = Rig::with_tracks("layouts-restore", &["bass"]);
+    rig.choose_layout("Mix");
+    rig.click(rig.app.layout().status_piece("layout").unwrap().center(), NONE);
+    rig.choose("Delete “Mix”");
+    rig.choose_layout("Edit");
+    rig.open_mixer();
+    rig.palette("Update the layout", &[]);
+    rig.palette("Save layout as", &["Mine"]);
+
+    rig.click(rig.app.layout().status_piece("layout").unwrap().center(), NONE);
+    rig.look_at("menu", rig.app.context_menu_rect().unwrap().expand(12.0));
+    rig.choose("Put back Record, Edit and Mix");
+    assert_eq!(rig.app.message(), "Put back the layouts Record, Edit and Mix");
+    let file = std::fs::read_to_string(rig.app.layouts_path()).unwrap();
+    assert!(file.contains("name = \"Mix\"") && file.contains("name = \"Mine\""), "{file}");
+
+    rig.choose_layout("Edit");
+    assert!(!rig.app.mixer_shown(), "Edit is as it came again");
+    rig.choose_layout("Mix");
+    assert!(rig.app.mixer_shown());
 }

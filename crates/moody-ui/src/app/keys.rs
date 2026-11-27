@@ -68,6 +68,7 @@ impl App {
             | crate::layouts::SAVE
             | crate::layouts::UPDATE
             | crate::layouts::DELETE
+            | crate::layouts::RESTORE
             | crate::layouts::HEADERS => self.layout_command(id, &args),
             crate::panelwindow::UNDOCK | crate::panelwindow::DOCK => self.panel_command(id, &args),
             "view.toggle_full_screen" => self.full_screen_asked = true,

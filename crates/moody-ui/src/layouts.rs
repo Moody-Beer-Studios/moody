@@ -22,6 +22,8 @@ pub(crate) const CHOOSE: &str = "view.layout";
 pub(crate) const SAVE: &str = "view.save_layout";
 pub(crate) const UPDATE: &str = "view.update_layout";
 pub(crate) const DELETE: &str = "view.delete_layout";
+/// Puts Record, Edit and Mix back as they came, beside the layouts of one's own.
+pub(crate) const RESTORE: &str = "view.restore_layouts";
 /// The headers' set, which a layout holds too: the setting `headers`.
 pub(crate) const HEADERS: &str = "view.header_preset";
 
@@ -339,6 +341,20 @@ impl App {
         }
     }
 
+    /// `view.restore_layouts`: the three built in come back as they came, missing or
+    /// changed; layouts of other names are kept.
+    pub(crate) fn restore_layouts(&mut self) {
+        for layout in built_in() {
+            match self.layouts.list.iter_mut().find(|l| l.name == layout.name) {
+                Some(kept) => *kept = layout,
+                None => self.layouts.list.push(layout),
+            }
+        }
+        if self.write_layouts() {
+            self.message = "Put back the layouts Record, Edit and Mix".into();
+        }
+    }
+
     pub(crate) fn layout_command(&mut self, id: &str, args: &Value) {
         let given = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
         match id {
@@ -346,6 +362,7 @@ impl App {
             SAVE => self.save_layout(&given("name")),
             UPDATE => self.update_layout(),
             DELETE => self.delete_layout(&given("layout")),
+            RESTORE => self.restore_layouts(),
             HEADERS => self.change_setting("headers", &Value::from(given("headers"))),
             _ => {}
         }
@@ -374,7 +391,7 @@ impl App {
     }
 
     /// The layout chip's menu: a line per layout, ticked while it is in use, then Update,
-    /// Save layout as… and Delete.
+    /// Save layout as…, Delete and the putting back of the three built in.
     pub(crate) fn layout_lines(&self) -> Vec<(crate::menu::MenuItem, Value)> {
         use crate::menu::MenuItem;
         let in_use = self.layouts.in_use.as_deref();
@@ -395,6 +412,8 @@ impl App {
             json!({ "layout": in_use.unwrap_or_default() }),
         );
         lines.push(delete);
+        lines.push((MenuItem::Separator, Value::Null));
+        lines.push(named(RESTORE, "Put back Record, Edit and Mix".into(), true));
         lines
     }
 }

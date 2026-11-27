@@ -20,6 +20,9 @@ pub(crate) const INSTRUMENT: Place = Place(Z, "Instrument button");
 pub(crate) const FX_CHIP: Place = Place(Z, "Fx chip");
 pub(crate) const PAN: Place = Place(Z, "Pan bar");
 pub(crate) const FORMAT: Place = Place(Z, "Channel format sign");
+pub(crate) const VOLUME: Place = Place(Z, "Volume (Mix headers)");
+pub(crate) const SENDS: Place = Place(Z, "Sends chip (Mix headers)");
+pub(crate) const OUTPUT: Place = Place(Z, "Output (Mix headers)");
 pub(crate) const AUTO_MODE: Place = Place(Z, "Automation mode");
 pub(crate) const GRIP: Place = Place(Z, "Header lower edge");
 pub(crate) const BELOW: Place = Place(Z, "Empty space below the last header");
@@ -31,9 +34,10 @@ pub(crate) const COMMENT_PIN: Place = Place(Z, "Comment's pin after the name");
 /// What a drag moves the track by.
 const BODY: &[Place] = &[BACKGROUND, NAME];
 /// What acts at the press and is not dragged.
-const BUTTONS: &[Place] = &[AS_ONE, MUTE, SOLO, ARM, INPUT, FREEZE, INSTRUMENT, FX_CHIP, FORMAT, AUTO_MODE];
+const BUTTONS: &[Place] = &[AS_ONE, MUTE, SOLO, ARM, INPUT, FREEZE, INSTRUMENT, FX_CHIP, FORMAT, AUTO_MODE, SENDS, OUTPUT];
 /// Where `⌘` and `⇧` work on the selection of tracks. A `⌃`-press alone reaches no header (`overlays::CTRL_PRESS`).
-const SELECTS: &[Place] = &[BACKGROUND, NAME, AS_ONE, MUTE, SOLO, ARM, INPUT, FREEZE, INSTRUMENT, FX_CHIP, FORMAT, AUTO_MODE];
+const SELECTS: &[Place] =
+    &[BACKGROUND, NAME, AS_ONE, MUTE, SOLO, ARM, INPUT, FREEZE, INSTRUMENT, FX_CHIP, FORMAT, AUTO_MODE, SENDS, OUTPUT];
 
 const ANY: Tools = Tools::ANY;
 /// No `⌘` and no `⇧`.
@@ -70,6 +74,10 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Line 2; left out first where the line is too short"),
     on(&[AUTO_MODE], Click, ANY, PLAIN, "Steps the automation mode of the selected tracks on to the one after this track's: off, read, touch, latch; an unselected track becomes the selection first.")
         .when("Line 2, on a track with automation lanes"),
+    on(&[SENDS], Click, ANY, PLAIN, "Shows the path of the selected tracks in the mixer, what they send to with them, and opens the mixer; an unselected track becomes the selection first.")
+        .when("Line 2 of the Mix headers; not on a click track. It counts the sends, and says + while there are none"),
+    on(&[OUTPUT], Click, ANY, PLAIN, "Asks in the palette where the selected tracks go: the master, or outputs of their own; an unselected track becomes the selection first.")
+        .when("Line 2 of the Mix headers, on a track at the top of the tree; left out first after the sends where the line is short"),
     on(&[INPUT], Click, ANY, PLAIN, "Selects just that track and opens the menu of its inputs under the label.")
         .when("Line 2; not on a click track"),
     on(BUTTONS, Escape, ANY, Keys::ANY, "On a button held: what Escape does with no button down (deselects all, or clears the range when nothing is selected)."),
@@ -90,6 +98,17 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[PAN], Escape, ANY, Keys::ANY, "Puts the pan back where it was and ends the drag."),
     on(&[PAN], Hover, ANY, Keys::ANY, "The knob lifts and its ring and position (C, L30, R100) come up to the text's colour; also while it is dragged.")
         .cursor("ResizeVertical"),
+    // The volume of the Mix headers, as the pan.
+    on(&[VOLUME], Drag, ANY, Keys::PLAIN.free(CMD | ALT | CTRL), "Sets the volume of that track alone, which becomes the selection, as one undo step: right is louder, on the fader's law, 120 points from silence to +12 dB, measured from the press; written to its automation lane when that is being written.")
+        .when("Line 2 of the Mix headers. ⌘ and ⇧ do not select here")
+        .cursor("ResizeHorizontal"),
+    on(&[VOLUME], Drag, ANY, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Ten times finer. ⇧ is read every frame: what was dragged before it went down or up stays."),
+    on(&[VOLUME], Double, ANY, Keys::ANY, "Puts the volume of that track, which becomes the selection, back to 0 dB, at the second press.")
+        .when("Two presses within 0.5 s; one that moved more than 2 points is not the first of two"),
+    nothing(&[VOLUME], Click, ANY, Keys::ANY, "a single click changes nothing, not even the selection"),
+    on(&[VOLUME], Escape, ANY, Keys::ANY, "Puts the volume back where it was and ends the drag."),
+    on(&[VOLUME], Hover, ANY, Keys::ANY, "It lifts and its value comes up to the text's colour; also while it is dragged.")
+        .cursor("ResizeHorizontal"),
     // A folder's triangle.
     on(&[TRIANGLE], Click, ANY, Keys::ANY, "Folds or unfolds the folder, at the press; the selection stays.")
         .when("On a track with tracks inside it; it wins over the name and the header's drag, and loses to the lower edge"),
