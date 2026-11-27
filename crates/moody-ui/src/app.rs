@@ -3,7 +3,7 @@
 
 use crate::audio::rate_text;
 use crate::commands::{GLIDE, repeats, tool_index};
-use crate::field::TextField;
+use crate::field::{TextField, Typed};
 use crate::gestures::Kind;
 use crate::gestures::overlays as places;
 use crate::import::Onto;
@@ -2263,18 +2263,10 @@ impl App {
     fn rename_input(&mut self, events: &[egui::Event]) {
         for event in events {
             let Some(rename) = &mut self.rename else { return };
-            match event {
-                egui::Event::Text(text) | egui::Event::Paste(text) => {
-                    rename.text.insert(text);
-                }
-                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
-                    Key::Enter => self.finish_rename(true),
-                    Key::Escape => self.finish_rename(false),
-                    key => {
-                        rename.text.key(key, *modifiers);
-                    }
-                },
-                _ => {}
+            match rename.text.feed(event) {
+                Typed::Enter => self.finish_rename(true),
+                Typed::Escape => self.finish_rename(false),
+                Typed::Edited | Typed::Nothing => {}
             }
         }
     }

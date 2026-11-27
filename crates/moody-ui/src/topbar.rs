@@ -6,7 +6,7 @@
 
 use crate::app::{App, TOOL_ICONS, TOOL_READY, TOOLS};
 use crate::context::Target;
-use crate::field::TextField;
+use crate::field::{TextField, Typed};
 use crate::gestures::Kind;
 use crate::gestures::overlays as places;
 use crate::kit::button::ICON_BUTTON;
@@ -652,14 +652,10 @@ impl App {
     pub(crate) fn position_input(&mut self, events: &[egui::Event]) {
         for event in events {
             let Some(edit) = self.top.edit.as_mut() else { return };
-            match event {
-                egui::Event::Text(text) | egui::Event::Paste(text) => edit.text.insert(text),
-                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
-                    egui::Key::Enter => self.finish_position(true),
-                    egui::Key::Escape => self.finish_position(false),
-                    key => _ = edit.text.key(key, *modifiers),
-                },
-                _ => {}
+            match edit.text.feed(event) {
+                Typed::Enter => self.finish_position(true),
+                Typed::Escape => self.finish_position(false),
+                Typed::Edited | Typed::Nothing => {}
             }
         }
     }

@@ -4,7 +4,7 @@
 
 use crate::app::{App, DRAW};
 use crate::context::Target;
-use crate::field::TextField;
+use crate::field::{TextField, Typed};
 use crate::gestures::{Kind as Gesture, ruler};
 use crate::theme::tint;
 use crate::timeline::RULER_H;
@@ -1282,21 +1282,12 @@ impl App {
 
     /// While a value is being typed, all typing goes to it and no key binding runs.
     pub(crate) fn lane_edit_input(&mut self, events: &[egui::Event]) {
-        use egui::Key;
         for event in events {
             let Some(edit) = &mut self.lane.edit else { return };
-            match event {
-                egui::Event::Text(text) | egui::Event::Paste(text) => {
-                    edit.text.insert(text);
-                }
-                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
-                    Key::Enter => self.finish_lane_edit(true),
-                    Key::Escape => self.finish_lane_edit(false),
-                    key => {
-                        edit.text.key(key, *modifiers);
-                    }
-                },
-                _ => {}
+            match edit.text.feed(event) {
+                Typed::Enter => self.finish_lane_edit(true),
+                Typed::Escape => self.finish_lane_edit(false),
+                Typed::Edited | Typed::Nothing => {}
             }
         }
     }
