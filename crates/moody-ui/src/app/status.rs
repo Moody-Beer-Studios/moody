@@ -1,0 +1,353 @@
+//! The status line and the readouts it shows.
+
+use super::*;
+
+impl App {
+    /// `t` as the top bar shows the playhead: bar.beat, then minutes:seconds.
+    pub(super) fn position_text(&self, t: f64) -> String {
+        let tempo = self.tempo();
+        let (bar, within) = tempo.bar_at(tempo.beat_at(t));
+        let signature = tempo.signature_at_bar(bar);
+        format!(
+            "{}.{}   {}:{:06.3}",
+            bar + 1,
+            (within * signature.beat_unit as f64 / 4.0) as u64 + 1,
+            (t / 60.0) as u64,
+            t % 60.0
+        )
+    }
+
+    /// `t` as the ruler labels the edges of the range: bar.beat.
+    pub(crate) fn ruler_position(&self, t: f64) -> String {
+        let tempo = self.tempo();
+        let (bar, within) = tempo.bar_at(tempo.beat_at(t));
+        let signature = tempo.signature_at_bar(bar);
+        format!("{}.{}", bar + 1, (within * signature.beat_unit as f64 / 4.0 + 1e-9) as u64 + 1)
+    }
+
+    /// How long the range from `start` to `end` is, in whole bars and beats (from 0).
+    pub(crate) fn range_len(&self, start: f64, end: f64) -> (u64, u64) {
+        let tempo = self.tempo();
+        let signature = tempo.signature_at_bar(tempo.bar_at(tempo.beat_at(start)).0);
+        let beats = tempo.beat_at(end) - tempo.beat_at(start);
+        let bars = (beats / signature.bar_beats() + 1e-9).floor();
+        let within = ((beats - bars * signature.bar_beats()).max(0.0) * signature.beat_unit as f64 / 4.0 + 1e-9) as u64;
+        (bars as u64, within)
+    }
+
+    /// The status line (the design page, section `status`): the panels' buttons, the message
+    /// with the room that is left, then pieces from the right edge. Those that come and go
+    /// stand beside the message and take their room from it, so the standing ones never
+    /// shift; when there is too little room for the message they give way, the last first.
+    pub(super) fn status_line(&mut self, ui: &mut egui::Ui) {
+        use crate::kit::status::{self as status, Part as Bit};
+        let pointer = self.pointer_in(Part::Status, self.status);
+        let line = ui.max_rect();
+        let (painter, t) = (ui.painter().clone(), self.theme.clone());
+        let y = line.center().y;
+        let mut toggle = None;
+
+        // The two panels of the lower zone: that they are there, and which is shown.
+        let mut x = line.left() + status::EDGE;
+        let panels = [(Lower::Mixer, "Mixer", "view.toggle_mixer"), (Lower::Editor, "Editor", "view.toggle_editor")];
+        for (n, (lower, name, command)) in panels.into_iter().enumerate() {
+            let rect = egui::Rect::from_min_size(
+                egui::pos2(x, y - crate::panel::BUTTON_H / 2.0),
+                egui::vec2(46.0, crate::panel::BUTTON_H),
+            );
+            x = rect.right() + 1.0;
+            let shown = self.panel_shown(lower);
+            crate::kit::button::text(&painter, &t, rect, name, crate::kit::State::hovered(rect, pointer.over), shown);
+            // A dot: the panel lives in a window of its own.
+            if self.out.of(lower).is_some() {
+                let ink = if shown { t.accent } else { t.dim };
+                painter.circle_filled(egui::pos2(rect.right() - 4.5, rect.top() + 4.5), 1.6, ink);
+            }
+            self.status_panels[n] = Some(rect);
+            let key = self.key_label(command);
+            let tip = format!("Show or hide the {}", name.to_lowercase());
+            crate::kit::tooltip(ui, &t, &pointer, rect, (&tip, key.as_deref(), command));
+            if pointer.press().is_some_and(|p| rect.contains(p)) {
+                self.did(places::STATUS_PANEL, Kind::Click);
+                toggle = Some(command);
+            }
+        }
+        x += 4.0;
+        painter.line_segment(
+            [egui::pos2(x + 0.5, y - status::PIECE_H / 2.0), egui::pos2(x + 0.5, y + status::PIECE_H / 2.0)],
+            egui::Stroke::new(1.0, t.line),
+        );
+        let message_left = x + 2.0;
+
+        // The message: what stands in the way of hearing and recording, in the record colour,
+        // first; then what was just done; then what is wrong with the files.
+        let mut said: Vec<(String, egui::Color32)> = Vec::new();
+        let plugins = self.plugins.loading();
+        if self.output_missing() {
+            said.push((WAITING.to_string(), t.armed));
+        }
+        if self.audio && self.engine.input_missing() {
+            said.push(("no audio input — waiting for it".to_string(), t.armed));
+        }
+        if self.audio {
+            said.extend(self.audio_notices().into_iter().map(|notice| (notice, t.armed)));
+        }
+        // What is heard is not the mix yet: said where it cannot be missed.
+        if let Some((n, of)) = plugins.filter(|_| self.playing || self.recording.is_some()) {
+            said.push((
+                match of + 1 - n {
+                    1 => "1 plug-in still loading — its slot plays dry".to_string(),
+                    left => format!("{left} plug-ins still loading — their slots play dry"),
+                },
+                t.armed,
+            ));
+        }
+        // Until they are back, an edit reaches one track of a group (D-7).
+        if self.session.view().groups_suspended {
+            let key = self.key_label("group.toggle_suspended").map(|k| format!(" ({k})")).unwrap_or_default();
+            said.push((format!("edit groups suspended{key}"), t.accent));
+        }
+        if !self.message.is_empty() {
+            said.push((self.message.clone(), t.text));
+        }
+        let problems = self.config_problems();
+        if let Some(first) = problems.first() {
+            let more = match problems.len() - 1 {
+                0 => String::new(),
+                n => format!(" (and {n} more)"),
+            };
+            said.push((format!("{first}{more}"), t.muted));
+        }
+        if let Some(why) = self.read_only() {
+            said.push((why.to_string(), t.text));
+        }
+
+        // The pieces, left to right: those that come and go, then the standing ones.
+        #[derive(Clone, Copy, PartialEq)]
+        enum Act {
+            None,
+            Audio(usize),
+            Capture,
+            Dropouts,
+            Comments,
+        }
+        struct Piece {
+            id: &'static str,
+            parts: Vec<Bit>,
+            act: Act,
+            tip: (String, Option<String>, &'static str),
+        }
+        let mut pieces = Vec::new();
+        let load = self.engine.load();
+        let dropouts = load.xruns.saturating_sub(self.xruns_seen);
+        if dropouts > 0 {
+            let text = format!("{dropouts} dropout{}", if dropouts == 1 { "" } else { "s" });
+            pieces.push(Piece {
+                id: "dropouts",
+                parts: vec![Bit::Words { text, max: f32::INFINITY, ink: Some(t.armed) }],
+                act: Act::Dropouts,
+                tip: ("Dropouts — a click sets the count back".into(), None, ""),
+            });
+        }
+        let new = self.new_comments();
+        if new > 0 {
+            pieces.push(Piece {
+                id: "comments",
+                parts: vec![Bit::Icon(Icon::Comment), Bit::words(format!("{new} new"))],
+                act: Act::Comments,
+                tip: (
+                    "Comments written by others since you last looked".into(),
+                    self.key_label(crate::commentlist::WINDOW),
+                    crate::commentlist::WINDOW,
+                ),
+            });
+        }
+        if let Some((n, of)) = plugins {
+            pieces.push(Piece {
+                id: "plugins",
+                parts: vec![Bit::Icon(Icon::Fx), Bit::Figures { text: format!("{n} of {of}"), room: format!("{of} of {of}") }],
+                act: Act::None,
+                tip: ("Plug-ins loading".into(), None, ""),
+            });
+        }
+        if self.loader.waiting > 0 {
+            let n = self.loader.waiting;
+            pieces.push(Piece {
+                id: "files",
+                parts: vec![
+                    Bit::Icon(Icon::Wave),
+                    Bit::words(format!("loading {n} audio file{}", if n == 1 { "" } else { "s" })),
+                ],
+                act: Act::None,
+                tip: ("Audio files loading".into(), None, ""),
+            });
+        }
+        let input = self.engine.input();
+        if input.is_some() {
+            // How much a capture would bring back, while it would bring back any.
+            let held = self.engine.capture_held().max(self.engine.midi_capture_held()).round() as u64;
+            if held > 0 {
+                pieces.push(Piece {
+                    id: "capture",
+                    parts: vec![
+                        Bit::Icon(Icon::Capture),
+                        Bit::Figures { text: format!("{}:{:02}", held / 60, held % 60), room: "00:00".into() },
+                    ],
+                    act: Act::Capture,
+                    tip: ("Capture — keep as a take".into(), self.key_label("transport.capture"), "transport.capture"),
+                });
+            }
+        }
+        if let Some(title) = self.session.undo_title() {
+            pieces.push(Piece {
+                id: "undo",
+                parts: vec![Bit::Icon(Icon::Undo), Bit::Name { text: title.to_string(), room: status::NAME_W }],
+                act: Act::None,
+                tip: (format!("Last undo step: {title}"), self.key_label("edit.undo"), "edit.undo"),
+            });
+        }
+        if let Some((name, rate, _)) = input {
+            let mut parts = vec![Bit::Icon(Icon::Mic), Bit::Words { text: name.to_string(), max: status::DEVICE_W, ink: None }];
+            // Its rate only when it is not the output's: then it is converted.
+            if Some(rate) != self.engine.rate() {
+                parts.push(Bit::Figures { text: format!("{} kHz", rate_text(rate)), room: format!("{} kHz", rate_text(rate)) });
+            }
+            parts.push(Bit::Bar { size: status::LEVEL, full: crate::kit::meter::part(self.input_db()) });
+            // The latency while it is not measured: that is a thing to do.
+            let latency = match (self.round_trip_now().0, self.key_label("audio.measure_latency")) {
+                (Some(_), _) => String::new(),
+                (None, Some(key)) => format!(" · latency not measured ({key})"),
+                (None, None) => " · latency not measured".into(),
+            };
+            pieces.push(Piece {
+                id: "input",
+                parts,
+                act: Act::Audio(1),
+                tip: (format!("Input: {name}, {:.0} dB{latency}", self.input_db().max(-100.0)), None, ""),
+            });
+        }
+        match (self.engine.device(), self.engine.rate()) {
+            (Some(name), Some(rate)) => pieces.push(Piece {
+                id: "output",
+                parts: vec![
+                    Bit::Icon(Icon::Speaker),
+                    Bit::Words { text: name.to_string(), max: status::DEVICE_W, ink: None },
+                    Bit::Figures { text: format!("{} kHz", rate_text(rate)), room: format!("{} kHz", rate_text(rate)) },
+                ],
+                act: Act::Audio(0),
+                tip: (format!("Output: {name}"), None, ""),
+            }),
+            // Said in the message, where it cannot be missed.
+            _ if self.output_missing() => {}
+            _ => pieces.push(Piece {
+                id: "output",
+                parts: vec![Bit::Icon(Icon::Speaker), Bit::words("no audio output")],
+                act: Act::Audio(0),
+                tip: ("Output".into(), None, ""),
+            }),
+        }
+        if self.engine.rate().is_some() {
+            pieces.push(Piece {
+                id: "load",
+                parts: vec![
+                    Bit::Bar { size: status::LOAD, full: load.average as f32 },
+                    Bit::Figures { text: load_text(load.average), room: "100%".into() },
+                ],
+                act: Act::Audio(2),
+                tip: ("DSP load".into(), None, ""),
+            });
+        }
+
+        // The message keeps the room of its first words at least; pieces give way for it.
+        let right = line.right() - status::EDGE;
+        let least = status::message_width(&painter, &said).min(MESSAGE_LEAST);
+        let mut widths: Vec<f32> = pieces.iter().map(|piece| status::width(&painter, &piece.parts)).collect();
+        while !widths.is_empty() && right - widths.iter().sum::<f32>() - message_left < least {
+            widths.pop();
+        }
+        pieces.truncate(widths.len());
+
+        self.status_audio = [None; 3];
+        self.status_capture = None;
+        self.status_pieces.clear();
+        self.status_dropouts = None;
+        let (mut act, mut named) = (Act::None, false);
+        let mut x = right - widths.iter().sum::<f32>();
+        let message = egui::Rect::from_x_y_ranges(message_left..=x, line.y_range());
+        for (n, (piece, w)) in pieces.iter().zip(widths).enumerate() {
+            let rect = egui::Rect::from_min_size(egui::pos2(x, y - status::PIECE_H / 2.0), egui::vec2(w, status::PIECE_H));
+            x += w;
+            let state = match piece.act {
+                Act::None => crate::kit::State::Rest,
+                _ => crate::kit::State::at(rect, pointer.over, pointer.down),
+            };
+            status::piece(&painter, &t, rect, &piece.parts, state, n > 0);
+            self.status_pieces.push((piece.id, rect));
+            let (name, key, action) = &piece.tip;
+            crate::kit::tooltip(ui, &t, &pointer, rect, (name, key.as_deref(), action));
+            let place = match piece.act {
+                Act::None => places::STATUS_PIECE,
+                Act::Audio(which) => {
+                    self.status_audio[which] = Some(rect);
+                    places::STATUS_AUDIO
+                }
+                Act::Capture => {
+                    self.status_capture = Some(rect);
+                    places::STATUS_CAPTURE
+                }
+                Act::Dropouts => {
+                    self.status_dropouts = Some(rect);
+                    places::STATUS_DROPOUTS
+                }
+                Act::Comments => places::STATUS_COMMENTS,
+            };
+            if piece.act != Act::None && pointer.over.is_some_and(|p| rect.contains(p)) {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if pointer.press().is_some_and(|p| rect.contains(p)) {
+                if piece.act == Act::None {
+                    self.press_on(place);
+                    named = true;
+                } else {
+                    self.did(place, Kind::Click);
+                    act = piece.act;
+                }
+            }
+        }
+
+        // The message, whole in a tip when it was cut.
+        if status::message(&painter, &t, message, &said) && pointer.over.is_some_and(|p| message.contains(p)) {
+            let whole = said.iter().map(|(text, _)| text.as_str()).collect::<Vec<_>>().join("  ·  ");
+            crate::kit::tooltip::show(ui, &pointer, message, ui.scope_id().with("status message"), |ui| {
+                ui.set_max_width(status::TIP_W);
+                ui.add(egui::Label::new(egui::RichText::new(whole).color(t.text).size(status::FONT)).wrap());
+            });
+        }
+
+        if let Some(command) = toggle {
+            self.run_command(command, Value::Null);
+        } else {
+            match act {
+                Act::Audio(_) => self.open_settings_at(crate::settingswindow::Place::Audio),
+                Act::Capture => self.run_command("transport.capture", Value::Null),
+                Act::Dropouts => self.xruns_seen = load.xruns,
+                Act::Comments => self.open_comment_window(),
+                Act::None => {
+                    if pointer.press().is_some() && !named {
+                        self.press_on(places::STATUS_REST);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The input's level as the status line and the settings window say it, in dB.
+    pub(crate) fn input_db(&self) -> f32 {
+        20.0 * self.input_peak.max(1e-5).log10()
+    }
+
+    /// What a frame costs and how long the start took, in ms: said in the settings window.
+    pub(crate) fn diagnostics(&self) -> (f32, f32) {
+        (self.cpu_ms, self.startup_ms.unwrap_or(0.0))
+    }
+}
