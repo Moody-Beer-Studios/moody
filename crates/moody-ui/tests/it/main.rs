@@ -13,6 +13,7 @@ mod capture;
 mod click;
 mod controllers;
 mod editor;
+mod editor_lanes;
 mod formats;
 mod freeze;
 mod ghost;

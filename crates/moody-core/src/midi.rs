@@ -753,6 +753,7 @@ fn paste(t: &mut Txn, a: &Args) -> Result<(), Error> {
 /// Selects `notes` of `id`, and nothing else among the notes.
 fn select(t: &mut Txn, id: ItemId, notes: impl IntoIterator<Item = usize>) {
     t.view.selection.notes = notes.into_iter().map(|n| (id, n)).collect();
+    t.view.selection.controls.clear();
 }
 
 /// Changes the notes chosen by the arguments of the item they name, in one step, and

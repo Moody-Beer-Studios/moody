@@ -36,6 +36,9 @@ pub(crate) const PIANO_KEY: Place = Place(Z, "Piano key");
 pub(crate) const DRUM_ROW: Place = Place(Z, "Drum row's name");
 pub(crate) const VELOCITY_BAR: Place = Place(Z, "Velocity bar");
 pub(crate) const VELOCITY_LANE: Place = Place(Z, "Velocity lane beside the bars");
+pub(crate) const LANE_NAME: Place = Place(Z, "Name of the lane under the notes");
+pub(crate) const CONTROL_EVENT: Place = Place(Z, "Controller event in the lane");
+pub(crate) const CONTROL_LANE: Place = Place(Z, "Controller lane off its events");
 pub(crate) const NOTE_BODY: Place = Place(Z, "Note body");
 pub(crate) const NOTE_END: Place = Place(Z, "Note end");
 pub(crate) const HIT: Place = Place(Z, "Hit of the drum grid");
@@ -110,6 +113,9 @@ const ALL: &[Place] = &[
     DRUM_ROW,
     VELOCITY_BAR,
     VELOCITY_LANE,
+    LANE_NAME,
+    CONTROL_EVENT,
+    CONTROL_LANE,
     NOTE_BODY,
     NOTE_END,
     HIT,
@@ -135,6 +141,11 @@ const ALL: &[Place] = &[
     PITCH_DO,
     PITCH_AMOUNT,
 ];
+
+/// The controller lane: an event is within 6 points of its dot.
+const CONTROL: &[Place] = &[CONTROL_EVENT, CONTROL_LANE];
+/// The tools that work there as Select does.
+const CONTROL_SELECTING: Tools = Tools::but(&[DRAW, ERASE]);
 
 /// The tools that act on a note at the press.
 const ACTING: Tools = Tools::of(&[ERASE, SPLIT, MUTE]);
@@ -254,6 +265,33 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("ResizeVertical"),
     nothing(&[VELOCITY_LANE], Click, Tools::ANY, Keys::ANY, "no bar is within 4 points of the pointer"),
     nothing(&[VELOCITY_LANE], Drag, Tools::ANY, Keys::ANY, "no bar was taken at the press"),
+    // The lane's name and the controller lane (`editor/lane.rs`).
+    on(&[LANE_NAME], Click, Tools::ANY, Keys::ANY, "Opens the lane's menu on the press: Velocity, the controllers the item has events of (a dot and how many), those the track's device map names, Pitch bend and Pressure, then Other controller…, which asks in the palette with all 128. What the lane shows is kept per track while the app runs.")
+        .when("Left of the lane, under the keys or the drums' names"),
+    nothing(&[LANE_NAME], Drag, Tools::ANY, Keys::ANY, "the menu opens at the press"),
+    on(&[CONTROL_EVENT], Click, CONTROL_SELECTING, PLAIN, "Selects the event alone, and no notes: at the press when it was not selected, on release when it was one of several.")
+        .when("The dot nearest the pointer within 6 points, while the lane shows a controller; other tools work as Select"),
+    on(&[CONTROL_EVENT], Click, CONTROL_SELECTING, SHIFTED, "Adds the event to the selection, or takes it out, at the press."),
+    on(&[CONTROL_EVENT], Click, CONTROL_SELECTING, COMMAND, "As with ⇧: toggles the event in the selection at the press."),
+    on(&[CONTROL_EVENT], Drag, CONTROL_SELECTING, PLAIN, "Moves the selected events in time, on the Editor's grid, and in value, as one undo step; a label says the controller, the value and the position. ⇧ is finer in value, read every frame; ⌘: not snapped, read every frame. An event stays inside the item.")
+        .when("Starts after 3 points; ⇧ or ⌘ at the press toggles instead and no drag follows")
+        .cursor("Grabbing"),
+    on(&[CONTROL_LANE], Click, CONTROL_SELECTING, Keys::PLAIN.free(CTRL), "Lets go of the events, on release.")
+        .when("Off the dots, while the lane shows a controller"),
+    on(&[CONTROL_LANE], Click, CONTROL_SELECTING, Keys::held(SHIFT).free(CMD | CTRL), "Keeps the events selected: a drag from here adds those it takes."),
+    on(&[CONTROL_LANE], Click, CONTROL_SELECTING, Keys::held(CMD).free(CTRL), "As with ⇧: the events selected stay."),
+    on(&[CONTROL_LANE], Drag, CONTROL_SELECTING, Keys::PLAIN.free(CTRL), "A rubber band: selects the events whose dots it takes, in place of those selected.")
+        .when("Starts after 3 points"),
+    on(&[CONTROL_LANE], Drag, CONTROL_SELECTING, Keys::held(SHIFT).free(CMD | CTRL), "A rubber band that adds the events it takes to those selected."),
+    on(&[CONTROL_LANE], Drag, CONTROL_SELECTING, Keys::held(CMD).free(CTRL), "As with ⇧: the band adds to the selection."),
+    on(&[CONTROL_LANE], Click, CONTROL_SELECTING, Keys::held(ALT).free(SHIFT | CMD | CTRL), "Draws, as the Draw tool does: an event at the grid step under the pointer, at its height."),
+    on(&[CONTROL_LANE], Drag, CONTROL_SELECTING, Keys::held(ALT).free(SHIFT | CMD | CTRL), "Draws, as the Draw tool does: an event at every grid step passed."),
+    on(CONTROL, Click, DRAWING, Keys::ANY, "Writes an event at the start of the Editor's grid step under the pointer, at the pointer's height, over one there, on the press, and selects it."),
+    on(CONTROL, Drag, DRAWING, Keys::ANY, "Writes an event at every grid step the pointer passes, at its height there, over what was there, as one undo step; a quick stroke fills the steps it skipped between the heights it passed. A label says the value. Steps outside the item are left out.")
+        .cursor("Crosshair"),
+    on(&[CONTROL_EVENT], Click, ERASING, Keys::ANY, "Deletes the event, on the press."),
+    on(&[CONTROL_LANE], Click, ERASING, Keys::ANY, "Deletes an event whose dot is within 2 points sideways, on the press; else nothing until a drag."),
+    on(CONTROL, Drag, ERASING, Keys::ANY, "Deletes every event the pointer passes within 6 points of, or within 2 points sideways, as one undo step."),
     // Notes, taken as the Select tool takes them.
     on(NOTE, Click, TAKING, PLAIN, SELECT_ONE)
         .when("The latest drawn of the notes under the pointer; a note outside the item's window is not there. Draw works as Select on a note of the piano roll"),
@@ -460,10 +498,11 @@ pub(crate) const LINES: &[Gesture] = &[
     on(EMPTY, Escape, DRAWING, Keys::ANY, "Takes back the note or the hits being drawn, and those cleared."),
     on(EMPTY, Escape, ACTING, Keys::ANY, AS_NO_BUTTON),
     on(&[VELOCITY_BAR], Escape, Tools::ANY, Keys::ANY, "Takes the velocities back to what they were before the press."),
+    on(CONTROL, Escape, Tools::ANY, Keys::ANY, "Takes back what the press and its drag did to the events (moved, drawn, deleted): no undo step. The events a band took stay selected."),
     on(&[PITCH_HANDLE, PITCH_FORMANT], Escape, Tools::ANY, Keys::ANY, "Takes the drag back: the notes' ends or formants are as they were, and there is no undo step."),
     on(&[WAVE_FADE, WAVE_GAIN, WAVE_MARKER], Escape, Tools::ANY, Keys::ANY, "Takes the drag back: the fade, the gain or the marker is as it was, and there is no undo step."),
     on(ENDS, Escape, Tools::ANY, Keys::ANY, "Takes the trim back and ends the drag. Before it started it lets go of the press, and letting go places no playhead."),
     on(&[RULER], Escape, Tools::ANY, Keys::ANY, "Lets go of the playhead, which stays where it got to."),
     on(&[KEY_BUTTON, KEY_ROOT, KEY_SCALE, KEY_FRAME], Escape, Tools::ANY, Keys::ANY, "Closes the key chooser; a key the press set stays."),
-    on(&[REST, PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, GRID_CHOICE, KEY_NONE, KEY_BESIDE, PIANO_KEY, DRUM_ROW, VELOCITY_LANE, VIEW_BUTTON, CLEAR_GAIN, PITCH_NOTE, PITCH_GROUND], Escape, Tools::ANY, Keys::ANY, AS_NO_BUTTON),
+    on(&[REST, PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, GRID_CHOICE, KEY_NONE, KEY_BESIDE, PIANO_KEY, DRUM_ROW, VELOCITY_LANE, LANE_NAME, VIEW_BUTTON, CLEAR_GAIN, PITCH_NOTE, PITCH_GROUND], Escape, Tools::ANY, Keys::ANY, AS_NO_BUTTON),
 ];

@@ -261,6 +261,7 @@ impl App {
             }),
             max_pps: (rate * MOST_PER_SAMPLE).max(super::MAX_PPS),
             velocity_label: Rect::NOTHING,
+            control: super::ControlLane::default(),
             velocity: Rect::NOTHING,
             rows: Vec::new(),
             total_rows: 0,

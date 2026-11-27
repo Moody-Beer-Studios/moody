@@ -164,6 +164,7 @@ impl App {
             && let Some(choices) = self
                 .choices(entry.id, param.name)
                 .or_else(|| self.grid_choices(entry.id, param.name))
+                .or_else(|| self.lane_choices(entry.id, param.name))
                 .or_else(|| self.render_choices(entry.id, param.name))
                 .or_else(|| self.audio_choices(entry.id, param.name))
                 .or_else(|| self.assistant_choices(entry.id, param.name))
