@@ -183,7 +183,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "track.set_drum_map",
                 "track.toggle_phase",
             ],
-            &["track.set_output", "track.set_format", "track.set_midi_output", "track.set_device_map"],
+            &["track.set_output", "track.set_format", "track.set_midi_output", "track.set_device_map", "track.name_controller"],
             &["track.freeze", "track.unfreeze", "track.toggle_freeze", "freeze.cancel"],
             &["track.duplicate", "track.duplicate_empty"],
             &["track.save_preset", "track.apply_preset", "track.remove_preset"],
