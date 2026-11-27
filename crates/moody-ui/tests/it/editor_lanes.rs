@@ -374,3 +374,33 @@ fn a_controller_moved_to_the_track_s_row_says_so_in_the_lane_and_the_row_says_wh
     assert!(rig.auto_points(row).is_empty());
     assert_eq!(events(&rig, id, WHEEL)[0], (0, 30));
 }
+
+#[test]
+fn the_program_lane_shows_each_program_as_a_block_with_its_name() {
+    let (mut rig, id) = keys("lanes-program");
+    let program = |bank, value, at| Control { at, ch: 0, kind: ControlKind::Program { bank }, value };
+    let mut clip = rig.app.session().project().item(id).unwrap().item.midi().unwrap().clip.as_ref().clone();
+    clip.controls.extend([program(None, 4, 0), program(Some(1), 12, 4 * PPQ)]);
+    clip.sort();
+    let mut item = rig.app.session().project().item(id).unwrap().item.clone();
+    if let Content::Midi(m) = &mut item.content {
+        *m.clip_mut() = clip;
+    }
+    rig.app.session_mut().edit("Programs", |t| t.apply(Op::SetItem(item))).unwrap();
+    rig.frame(vec![], NONE);
+    rig.click(rig.editor().lanes[0].label.center(), NONE);
+    assert!(titles(&rig).iter().any(|t| t == "Program"), "{:?}", titles(&rig));
+    rig.choose("Program");
+    let e = rig.editor();
+    assert_eq!(e.lanes[0].control.events.len(), 2, "both banks in the one lane");
+    let texts = rig.texts_in(e.lanes[0].rect);
+    assert!(
+        texts.iter().any(|t| t == "4") && texts.iter().any(|t| t == "12 (bank 1)"),
+        "named as the timeline names them: {texts:?}"
+    );
+    rig.look_at("program", e.lanes[0].rect.union(e.lanes[0].label).expand(4.0));
+    // Draw writes a program; moving one up changes its number.
+    rig.app.session_mut().run("control.add", json!({ "kind": "program", "beat": 2.0, "value": 7 })).unwrap();
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.editor().lanes[0].control.events.len(), 3);
+}

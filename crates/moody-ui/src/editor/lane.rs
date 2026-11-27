@@ -76,6 +76,7 @@ impl LaneShows {
             "velocity" => LaneShows::Velocity,
             "bend" | "pitch bend" => LaneShows::Control(ControlKind::PitchBend),
             "pressure" | "aftertouch" => LaneShows::Control(ControlKind::Pressure),
+            "program" | "program change" => LaneShows::Control(ControlKind::Program { bank: None }),
             _ => match number.parse::<u8>() {
                 Ok(n) if n <= 127 => LaneShows::Control(ControlKind::Cc(n)),
                 _ => {
@@ -582,12 +583,14 @@ impl App {
     fn kinds_in(item: &Item) -> Vec<(ControlKind, usize)> {
         let mut kinds: Vec<(ControlKind, usize)> = Vec::new();
         for c in item.midi().map(|m| m.clip.controls.as_slice()).unwrap_or_default() {
-            if matches!(c.kind, ControlKind::Program { .. }) {
-                continue;
-            }
-            match kinds.iter_mut().find(|(k, _)| *k == c.kind) {
+            // A program of any bank is shown in the one program lane.
+            let kind = match c.kind {
+                ControlKind::Program { .. } => ControlKind::Program { bank: None },
+                kind => kind,
+            };
+            match kinds.iter_mut().find(|(k, _)| *k == kind) {
                 Some((_, n)) => *n += 1,
-                None => kinds.push((c.kind, 1)),
+                None => kinds.push((kind, 1)),
             }
         }
         kinds.sort_by_key(|(k, _)| *k);
@@ -612,7 +615,7 @@ impl App {
                 kinds.push((c.control, 0));
             }
         }
-        for kind in [ControlKind::PitchBend, ControlKind::Pressure] {
+        for kind in [ControlKind::PitchBend, ControlKind::Pressure, ControlKind::Program { bank: None }] {
             if kinds.iter().all(|(k, _)| *k != kind) {
                 kinds.push((kind, 0));
             }
@@ -703,7 +706,8 @@ impl App {
             _ => match LaneShows::read(text) {
                 Some(shows) => Some(shows),
                 None => {
-                    self.message = format!("“{text}” is not something a lane shows: velocity, cc0 to cc127, bend or pressure");
+                    self.message =
+                        format!("“{text}” is not something a lane shows: velocity, cc0 to cc127, bend, pressure or program");
                     return;
                 }
             },
@@ -878,7 +882,7 @@ impl App {
             .and_then(|p| p.item.midi().map(|m| m.clip.controls.iter().map(|c| c.kind).collect()))
             .unwrap_or_default();
         let mut kinds: Vec<ControlKind> = (0..=127).map(ControlKind::Cc).collect();
-        kinds.extend([ControlKind::PitchBend, ControlKind::Pressure]);
+        kinds.extend([ControlKind::PitchBend, ControlKind::Pressure, ControlKind::Program { bank: None }]);
         kinds.sort_by_key(|k| !has.contains(k));
         let mut out = vec![Choice::new("Velocity", "velocity")];
         for kind in kinds {
@@ -918,6 +922,41 @@ impl App {
         }
     }
 
+    /// What program event `n` of `item` changes to: as the track's device map names it,
+    /// else as the timeline's program rows do ("12 (bank 1)").
+    fn program_name(&self, item: &Item, n: usize) -> String {
+        let Some(c) = item.midi().and_then(|m| m.clip.controls.get(n)) else { return String::new() };
+        let ControlKind::Program { bank } = c.kind else { return String::new() };
+        let v = moody_model::midi::program_value(bank, c.value as u8);
+        let track = self.session.project().item(item.id).map(|p| p.track.id);
+        let map = track.and_then(|t| self.device_map_of(t));
+        map.and_then(|m| m.label(&moody_model::AutoTarget::Program, v)).unwrap_or_else(|| moody_model::devicemap::program_text(v))
+    }
+
+    /// The program lane: a block from each change to the next, with the program's name in
+    /// it; its dot, at the program's number, is what the tools take.
+    fn draw_program_blocks(&self, clip: &eframe::egui::Painter, laid: &EditorLane, item: &Item) {
+        let t = &self.theme;
+        let lane = laid.rect;
+        let control = &laid.control;
+        let font = eframe::egui::FontId::proportional(10.0);
+        for (i, (n, at, _)) in control.events.iter().enumerate() {
+            let next = control.events.get(i + 1).map_or(control.end_x, |(_, p, _)| p.x);
+            let block = Rect::from_min_max(pos2(at.x, lane.top() + 2.0), pos2(next.max(at.x + 1.0), lane.bottom() - 1.0));
+            clip.rect_filled(block, 2.0, t.accent.gamma_multiply(0.16 + 0.12 * (i % 2) as f32));
+            clip.line_segment([pos2(at.x, block.top()), pos2(at.x, block.bottom())], Stroke::new(1.5, t.accent));
+            let room = block.shrink2(vec2(4.0, 0.0));
+            if room.width() > 8.0 {
+                let galley = crate::scroll::fitted(clip, self.program_name(item, *n), font.clone(), t.text, room.width() - 6.0);
+                clip.with_clip_rect(room.intersect(clip.clip_rect())).galley(
+                    pos2(room.left() + 6.0, block.top() + 3.0),
+                    galley,
+                    t.text,
+                );
+            }
+        }
+    }
+
     /// A lane while it shows a controller: a dot an event, its value held as a step to the
     /// next, filled to the foot (to the centre line for the bend).
     pub(super) fn draw_control_lane(&self, painter: &eframe::egui::Painter, laid: &EditorLane, item: &Item) {
@@ -935,7 +974,10 @@ impl App {
             clip.line_segment([pos2(lane.left(), base), pos2(lane.right(), base)], Stroke::new(1.0, t.faint.gamma_multiply(0.5)));
         }
         let selected = self.selected_events(item.id);
-        for (i, (_, at, _)) in control.events.iter().enumerate() {
+        if let ControlKind::Program { .. } = kind {
+            self.draw_program_blocks(&clip, laid, item);
+        }
+        for (i, (_, at, _)) in control.events.iter().enumerate().filter(|_| !matches!(kind, ControlKind::Program { .. })) {
             let next = control.events.get(i + 1).map_or(control.end_x, |(_, p, _)| p.x);
             let w = (next - at.x).max(1.0);
             let fill = Rect::from_min_max(pos2(at.x, at.y.min(base)), pos2(at.x + w, at.y.max(base)));

@@ -441,9 +441,9 @@ impl App {
             Some(_) => (lane.control.name.as_str(), lane.control.number.as_str()),
             None => ("Velocity", ""),
         };
-        // The keys leave 42 points: a name such as Mod wheel takes two lines, and one that
-        // would take more is cut.
-        let width = label.width() - 4.0;
+        // The keys leave 42 points, the name all but 2 of them up to the lane's gap: a name
+        // such as Mod wheel takes two lines, and one that would take more is cut.
+        let width = label.width() - 2.0;
         let wrapped = painter.layout(name.to_string(), font.clone(), t.dim, width);
         // Wrapped at words only: a word wider than the room is cut instead of broken.
         let words_fit = name.split(' ').all(|w| painter.layout_no_wrap(w.to_string(), font.clone(), t.dim).size().x <= width);

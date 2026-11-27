@@ -107,7 +107,7 @@ const DIVISION_PARAMS: &[Param] =
 const TUPLET_PARAMS: &[Param] =
     &[Param::text("tuplet", "n for n in the time of the power of two below it (5, 7, 11), or n:m (7:8)", None)];
 const EDITOR_LANE_PARAMS: &[Param] = &[
-    Param::text("shows", "velocity, cc0 to cc127 (or a controller's name: Mod wheel), bend or pressure", None),
+    Param::text("shows", "velocity, cc0 to cc127 (or a controller's name: Mod wheel), bend, pressure or program", None),
     Param::num("lane", "The lane, counted from 1 at the top; 0 is the last", Some(1.0)),
 ];
 const EDITOR_ADD_LANE_PARAMS: &[Param] = &[
