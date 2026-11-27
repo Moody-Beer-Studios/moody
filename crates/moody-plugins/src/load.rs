@@ -28,7 +28,6 @@
 
 use std::marker::PhantomData;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use moody_model::PluginFormat;
@@ -36,14 +35,15 @@ use moody_model::PluginFormat;
 use crate::bundle::Bundle;
 use crate::handle::Backend;
 use crate::host::Waker;
+use crate::loaded::Loaded;
 use crate::plugin::ClapBuild;
 use crate::vst3::{Module, Vst3Build};
 use crate::{HelperConfig, PluginError, PluginHandle, PluginInfo};
 
 /// A plug-in library, opened: its entry run and its factory found.
 pub(crate) enum Library {
-    Clap(Arc<Bundle>),
-    Vst3(Arc<Module>),
+    Clap(Loaded<Bundle>),
+    Vst3(Loaded<Module>),
 }
 
 impl Library {

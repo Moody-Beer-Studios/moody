@@ -13,6 +13,7 @@ mod handle;
 mod host;
 mod info;
 mod load;
+mod loaded;
 mod plugin;
 mod plugins;
 mod remote;
