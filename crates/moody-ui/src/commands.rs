@@ -278,6 +278,11 @@ pub(crate) const COMMANDS: &[Command] = &[
         params: LAYOUT_PARAMS,
         listed: true,
     },
+    command(
+        crate::layouts::RESTORE,
+        "Put back the built-in layouts",
+        "restore layouts, reset layouts, record, edit, mix, workspace, screenset, defaults",
+    ),
     Command {
         id: crate::layouts::HEADERS,
         title: "Headers show",

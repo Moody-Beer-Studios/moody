@@ -276,6 +276,23 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         knob::pan(p, &t, r, Knob::Strip, pan, state, false);
     }
 
+    // A header's volume, on a header's ground.
+    let at = rows.row("fader::header", "kit/fader.rs", 34.0);
+    p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(500.0, 26.0)), 0.0, t.panel);
+    let volumes = [
+        (0.0, State::Rest, true, "0 dB, quiet"),
+        (-6.0, State::Rest, true, "−6"),
+        (4.5, State::Rest, false, "+4.5, row lit"),
+        (-12.0, State::Hover, true, "hover"),
+        (-3.0, State::Press, true, "held"),
+        (crate::mixer::FLOOR_DB, State::Rest, true, "−∞"),
+    ];
+    for (n, (db, state, quiet, caption)) in volumes.into_iter().enumerate() {
+        let r = small(at.x + n as f32 * 76.0, at.y, fader::HEADER_W, 16.0);
+        fader::header(p, &t, r, db, state, quiet);
+        rows.caption(r, caption);
+    }
+
     // Faders: as built, at rest and held; proposed, one column with its meter.
     let at = rows.row("fader::Fader", "kit/fader.rs", 170.0);
     let ground = Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(640.0, 178.0));

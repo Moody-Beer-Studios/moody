@@ -294,6 +294,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 crate::layouts::UPDATE,
                 crate::layouts::SAVE,
                 crate::layouts::DELETE,
+                crate::layouts::RESTORE,
                 crate::layouts::HEADERS,
             ],
             &[crate::inspector::COMMAND, crate::tracklist::COMMAND],

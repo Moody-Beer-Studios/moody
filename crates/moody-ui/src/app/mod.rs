@@ -384,7 +384,8 @@ pub struct App {
     /// after puts its height back.
     pub(crate) grip_click: Option<(TrackId, f64)>,
     /// The header's pan last pressed, for the double click that centres it.
-    pub(crate) pan_click: crate::panel::DoubleClick<TrackId>,
+    /// The last press on a header's pan (false) or volume (true), for a double click.
+    pub(crate) pan_click: crate::panel::DoubleClick<(TrackId, bool)>,
     /// When the grip of the Tempo lane was last pressed, to tell a double click.
     pub(crate) tempo_grip_click: Option<f64>,
     /// The crossfade last clicked (by its earlier item) and when: a second click soon
