@@ -15,7 +15,7 @@ use crate::gestures::Kind;
 use crate::gestures::panels as places;
 use crate::loader::Loaded;
 use crate::panel::{self, Lower, PAD};
-use crate::relink::{self, How, Outcome, Task, ToCollect};
+use crate::relink::{self, Found, How, Outcome, Scope, Task, ToCollect};
 use crate::scroll::Spans;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
 use moody_model::{Content, Op, Source, SourceId};
@@ -32,6 +32,8 @@ const BUTTON_H: f32 = panel::BUTTON_H;
 const JOB_H: f32 = 30.0;
 /// The foot of the list, saying how to relink, while files are offline.
 const HINT_H: f32 = 22.0;
+/// How long the look on opening may take: a project on a slow disk opens all the same.
+const LOOK_ON_OPEN: Duration = Duration::from_secs(4);
 
 /// Where a source's file stands.
 #[derive(Clone, Debug, PartialEq)]
@@ -59,6 +61,14 @@ pub(crate) struct MediaPanel {
     /// How the last search found each file it found.
     found: HashMap<SourceId, How>,
     pub task: Option<Task>,
+    /// Whether the task is the look on opening, which any other job replaces.
+    auto: bool,
+    /// Whether the look on opening has been made for this project.
+    looked: bool,
+    /// What finds offered and is not yet relinked: every file that fits, best first.
+    offers: Vec<Found>,
+    /// What the system's chooser is asked for: a folder to find in, or to relink from.
+    choosing_find: bool,
     /// The line chosen: the missing file a chosen file is for.
     pub chosen: Option<SourceId>,
     scroll: f32,
@@ -78,6 +88,10 @@ impl Default for MediaPanel {
             offline: BTreeMap::new(),
             found: HashMap::new(),
             task: None,
+            auto: false,
+            looked: false,
+            offers: Vec::new(),
+            choosing_find: false,
             chosen: None,
             scroll: 0.0,
             told: 0,
@@ -94,6 +108,9 @@ impl MediaPanel {
         self.offline.clear();
         self.found.clear();
         self.task = None;
+        self.auto = false;
+        self.looked = false;
+        self.offers.clear();
         self.chosen = None;
         self.told = 0;
     }
@@ -104,8 +121,15 @@ impl MediaPanel {
 pub struct MediaLayout {
     pub zone: Rect,
     pub grip: Rect,
+    /// "Find missing files", while any are.
+    pub find: Option<Rect>,
     pub relink: Rect,
     pub collect: Rect,
+    /// After a find: "Relink all" while it offers any, "A folder…" and "Everywhere" while
+    /// files are still offline.
+    pub relink_all: Option<Rect>,
+    pub look_folder: Option<Rect>,
+    pub look_everywhere: Option<Rect>,
     /// The job's line with its bar, and its cancel while it runs.
     pub job: Option<(Rect, Option<Rect>)>,
     pub list: Rect,
@@ -114,11 +138,28 @@ pub struct MediaLayout {
     pub rows: Vec<(SourceId, Rect)>,
     pub rows_area: Rect,
     pub rows_h: f32,
+    /// A line per file found, in sight, under the missing one it is for.
+    pub offers: Vec<OfferLine>,
+}
+
+/// A file a find offers for a missing one: its line and its "Relink".
+#[derive(Clone, Debug)]
+pub struct OfferLine {
+    pub source: SourceId,
+    pub file: PathBuf,
+    pub how: How,
+    pub rect: Rect,
+    pub relink: Rect,
 }
 
 impl MediaLayout {
     pub fn row(&self, id: SourceId) -> Option<Rect> {
         self.rows.iter().find(|(s, _)| *s == id).map(|(_, r)| *r)
+    }
+
+    /// The lines of the files found for `id`.
+    pub fn offers_of(&self, id: SourceId) -> Vec<&OfferLine> {
+        self.offers.iter().filter(|o| o.source == id).collect()
     }
 }
 
@@ -150,6 +191,35 @@ impl App {
     /// Whether a relink or collect is running.
     pub fn media_busy(&self) -> bool {
         self.files.task.as_ref().is_some_and(|t| !t.is_done())
+    }
+
+    /// Whether a job other than the look on opening runs.
+    fn media_working(&self) -> bool {
+        self.media_busy() && !self.files.auto
+    }
+
+    /// What finds offered and is not relinked yet: for each file found, the missing source,
+    /// where it is and how it fits.
+    pub fn media_offers(&self) -> Vec<(SourceId, PathBuf, How)> {
+        self.files.offers.iter().map(|f| (f.source, f.file.clone(), f.how)).collect()
+    }
+
+    /// What the look on opening found, while none of it is relinked: how many of how many.
+    pub(crate) fn found_on_open(&self) -> Option<(usize, usize)> {
+        let done = self.files.auto && self.files.task.as_ref().is_some_and(Task::is_done);
+        let n = self.offered_sources().len();
+        (done && n > 0).then_some((n, self.files.offline.len()))
+    }
+
+    /// The missing sources a find offered files for, in the order of the document.
+    fn offered_sources(&self) -> Vec<SourceId> {
+        let mut ids: Vec<SourceId> = Vec::new();
+        for f in &self.files.offers {
+            if !ids.contains(&f.source) {
+                ids.push(f.source);
+            }
+        }
+        ids
     }
 
     /// How often "Relink…" asked for the system's chooser.
@@ -232,8 +302,12 @@ impl App {
         }
         let picked = self.files.picked.borrow_mut().take();
         if let Some(path) = picked {
-            let chosen = self.files.chosen.map_or(String::new(), |c| c.to_string());
-            self.run_command("media.relink", json!({ "path": path.to_string_lossy(), "source": chosen }));
+            if std::mem::take(&mut self.files.choosing_find) {
+                self.run_command("media.find", json!({ "where": path.to_string_lossy() }));
+            } else {
+                let chosen = self.files.chosen.map_or(String::new(), |c| c.to_string());
+                self.run_command("media.relink", json!({ "path": path.to_string_lossy(), "source": chosen }));
+            }
         }
         let outcome = self.files.task.as_mut().and_then(Task::poll);
         if let Some(outcome) = outcome {
@@ -255,6 +329,12 @@ impl App {
                 };
             }
             self.files.told = offline;
+            // A project that opens with files missing is looked through near it, by
+            // itself: what is found is offered, since opening should not change it.
+            if offline > 0 && !std::mem::replace(&mut self.files.looked, true) && self.files.task.is_none() {
+                self.start_find(None, Some(LOOK_ON_OPEN));
+                self.files.auto = self.files.task.is_some();
+            }
         }
     }
 
@@ -262,7 +342,25 @@ impl App {
     pub(crate) fn media_command(&mut self, id: &str, args: &Value) {
         match id {
             "media.panel" => self.toggle_lower(Lower::Media),
-            "media.choose" => self.choose_media(),
+            "media.choose" => self.choose_media(false),
+            "media.choose_find" => self.choose_media(true),
+            "media.find" => {
+                let place = args["where"].as_str().unwrap_or_default().trim();
+                let scope = match place {
+                    "" | "near" => None,
+                    "everywhere" => Some(Scope::Everywhere),
+                    path => match moody_core::canonical(&expand(path)) {
+                        Ok(dir) if dir.is_dir() => Some(Scope::Folder(dir)),
+                        _ => return self.message = format!("{path} is not a folder"),
+                    },
+                };
+                self.start_find(scope, None);
+            }
+            "media.relink_found" => {
+                let source = args["source"].as_str().and_then(|s| s.parse().ok());
+                let file = args["file"].as_str().filter(|f| !f.is_empty()).map(expand);
+                self.relink_found(source, file);
+            }
             "media.relink" => {
                 let path = args["path"].as_str().unwrap_or_default();
                 let chosen = args["source"].as_str().and_then(|s| s.parse().ok());
@@ -279,16 +377,18 @@ impl App {
     }
 
     /// "Relink…": the system's chooser, for a file or a folder. Tests never open it.
-    fn choose_media(&mut self) {
+    fn choose_media(&mut self, find: bool) {
         if self.files.offline.is_empty() {
             self.message = "no audio file is offline".into();
             return;
         }
         self.files.asked += 1;
+        self.files.choosing_find = find;
         if !self.finder {
             return;
         }
         let what = match self.files.chosen.and_then(|c| self.session.project().source(c)) {
+            _ if find => "Choose a folder to look for the missing files in".to_string(),
             Some(source) => format!("Where is {}? Choose it, or a folder to look in", relink::file_name(&source.path)),
             None => "Choose a missing file, or a folder to look for the missing files in".to_string(),
         };
@@ -317,8 +417,134 @@ impl App {
             return;
         };
         self.files.found.clear();
+        self.files.offers.clear();
+        self.files.auto = false;
         self.files.task = Some(relink::search(place, wanted, chosen));
         self.open_task(Lower::Media);
+    }
+
+    /// Starts a find: near the project when `scope` is none. It changes nothing; what it
+    /// finds is offered.
+    fn start_find(&mut self, scope: Option<Scope>, limit: Option<Duration>) {
+        if let Some(why) = self.media_refused() {
+            self.message = why;
+            return;
+        }
+        let project = self.session.project();
+        let wanted: Vec<Source> = self.files.offline.keys().filter_map(|id| project.source(*id)).cloned().collect();
+        if wanted.is_empty() {
+            self.message = "no audio file is offline".into();
+            return;
+        }
+        let scope = scope.unwrap_or_else(|| {
+            let store = self.store();
+            let dir = store.map(|s| s.dir().to_path_buf());
+            // The folders of the files that are there, each once, the project's own left out.
+            let mut others: Vec<PathBuf> = Vec::new();
+            for s in project.sources.iter().filter(|s| !self.files.offline.contains_key(&s.id)) {
+                let file = store.map_or_else(|| PathBuf::from(&s.path), |st| st.resolve(&s.path));
+                if let Some(folder) = file.parent().map(Path::to_path_buf)
+                    && !others.contains(&folder)
+                    && dir.as_ref().is_none_or(|d| !folder.starts_with(d))
+                {
+                    others.push(folder);
+                }
+            }
+            Scope::Near { project: dir.unwrap_or_default(), others }
+        });
+        let near = matches!(scope, Scope::Near { .. });
+        self.files.offers.clear();
+        self.files.auto = false;
+        self.files.task = Some(relink::look(scope, wanted, limit));
+        if limit.is_none() || !near {
+            self.open_task(Lower::Media);
+        }
+    }
+
+    /// Relinks what finds offered: for `source`, the file `file` or the first found; with no
+    /// source, each missing file whose files found are all of its content (or only one).
+    fn relink_found(&mut self, source: Option<SourceId>, file: Option<PathBuf>) {
+        if let Some(why) = self.read_only() {
+            self.message = why;
+            return;
+        }
+        let offers = &self.files.offers;
+        let mut taken: Vec<Found> = Vec::new();
+        let mut waiting = Vec::new();
+        match source {
+            Some(id) => {
+                let pick = offers.iter().find(|f| f.source == id && file.as_ref().is_none_or(|p| *p == f.file));
+                match pick {
+                    Some(f) => taken.push(f.clone()),
+                    None => return self.message = "nothing found for that file: Find missing files looks for it".into(),
+                }
+            }
+            None => {
+                for id in self.offered_sources() {
+                    let of: Vec<&Found> = offers.iter().filter(|f| f.source == id).collect();
+                    let one_content = of.iter().all(|f| f.how != How::Length);
+                    if of.len() == 1 || one_content {
+                        taken.push(of[0].clone());
+                    } else {
+                        waiting.push(id);
+                    }
+                }
+            }
+        }
+        if taken.is_empty() {
+            self.message = match waiting.len() {
+                0 => "nothing was found to relink: Find missing files looks for them".into(),
+                n => format!(
+                    "{n} missing file{} two files that differ: choose one with its Relink",
+                    if n == 1 { " has" } else { "s have" }
+                ),
+            };
+            return;
+        }
+        let wanted = self.files.offline.len();
+        if self.relink_to(&taken, wanted) && !waiting.is_empty() {
+            let n = waiting.len();
+            self.message += &format!(" · {n} {} two files that differ: choose one", if n == 1 { "has" } else { "have" });
+        }
+    }
+
+    /// Points the sources of `found` at their files in one undo step, and says so; whether
+    /// it did.
+    fn relink_to(&mut self, found: &[Found], wanted: usize) -> bool {
+        let store = self.store().cloned();
+        let path_of = |file: &Path| store.as_ref().map_or_else(|| file.to_string_lossy().into_owned(), |s| s.source_path(file));
+        let project = self.session.project();
+        let sources: Vec<Source> = found
+            .iter()
+            .filter_map(|f| {
+                let old = project.source(f.source)?;
+                Some(Source { path: path_of(&f.file), hash: f.hash.clone(), ..old.clone() })
+            })
+            .collect();
+        let outside = sources.iter().filter(|s| Path::new(&s.path).is_absolute()).count();
+        let result = self.session.edit("Relink media", |t| sources.into_iter().try_for_each(|s| t.apply(Op::SetSource(s))));
+        if let Err(e) = result {
+            self.message = e.to_string();
+            return false;
+        }
+        for f in found {
+            self.files.found.insert(f.source, f.how);
+            self.files.offers.retain(|o| o.source != f.source);
+            self.loader.load(f.source, f.file.clone(), f.hash.clone());
+        }
+        let left = wanted - found.len().min(wanted);
+        let mut text = match left {
+            0 => format!("Relinked {} file{}", found.len(), if found.len() == 1 { "" } else { "s" }),
+            _ => format!("Relinked {} of {wanted} missing files; {left} still offline", found.len()),
+        };
+        // A file outside the project goes when that folder does: Collect copies it in.
+        if outside > 0 {
+            let them = if outside == 1 { "it" } else { "them" };
+            text += &format!(" · {outside} outside the project: Collect into project copies {them} in");
+        }
+        self.message = text;
+        self.files.chosen = None;
+        true
     }
 
     fn start_collect(&mut self) {
@@ -347,7 +573,7 @@ impl App {
 
     /// Why no job may start now, if none may.
     fn media_refused(&self) -> Option<String> {
-        if self.media_busy() {
+        if self.media_working() {
             return Some("a relink or collect is running: wait for it, or cancel it".into());
         }
         self.read_only()
@@ -367,30 +593,46 @@ impl App {
                     self.message = format!("{label}: none of the {wanted} missing files is there");
                     return;
                 }
-                let project = self.session.project();
-                let sources: Vec<Source> = found
-                    .iter()
-                    .filter_map(|f| {
-                        let old = project.source(f.source)?;
-                        Some(Source { path: path_of(&f.file), hash: f.hash.clone(), ..old.clone() })
-                    })
-                    .collect();
-                let result =
-                    self.session.edit("Relink media", |t| sources.into_iter().try_for_each(|s| t.apply(Op::SetSource(s))));
-                if let Err(e) = result {
-                    self.message = e.to_string();
+                self.relink_to(&found, wanted);
+            }
+            Outcome::Offered(found) => {
+                let auto = self.files.auto;
+                let wanted = self.files.offline.len();
+                self.files.offers = found.into_iter().filter(|f| self.files.offline.contains_key(&f.source)).collect();
+                let ids = self.offered_sources();
+                if ids.is_empty() {
+                    if auto {
+                        // Nothing near: the window and the message stay as they were.
+                        self.files.task = None;
+                        self.files.auto = false;
+                    } else {
+                        let further =
+                            if label.ends_with("everywhere") { "" } else { ": A folder… or Everywhere looks further" };
+                        self.message = format!("{label}: none of the {wanted} missing files is there{further}");
+                    }
                     return;
                 }
-                for f in &found {
-                    self.files.found.insert(f.source, f.how);
-                    self.loader.load(f.source, f.file.clone(), f.hash.clone());
-                }
-                let left = wanted - found.len().min(wanted);
-                self.message = match left {
-                    0 => format!("Relinked {} file{}", found.len(), if found.len() == 1 { "" } else { "s" }),
-                    _ => format!("Relinked {} of {wanted} missing files; {left} still offline", found.len()),
+                let project = self.session.project();
+                let named = |id: SourceId| project.source(id).map(|s| relink::file_name(&s.path)).unwrap_or_default();
+                let twice: Vec<SourceId> = ids
+                    .iter()
+                    .copied()
+                    .filter(|id| {
+                        let of: Vec<&Found> = self.files.offers.iter().filter(|f| f.source == *id).collect();
+                        of.len() > 1 && of.iter().any(|f| f.how == How::Length)
+                    })
+                    .collect();
+                let mut text = match (ids.len(), wanted) {
+                    (1, 1) => format!("Found {}", named(ids[0])),
+                    (n, of) if n == of => format!("Found the {n} missing files"),
+                    (n, of) => format!("Found {n} of {of} missing files"),
                 };
-                self.files.chosen = None;
+                text += &format!(" {}", label.trim_start_matches("Looking "));
+                text += if auto { ": Relink in the status line takes them" } else { ": Relink takes one, Relink all every one" };
+                if let Some(id) = twice.first() {
+                    text += &format!(" · two files that differ fit {}: choose one", named(*id));
+                }
+                self.message = text;
             }
             Outcome::Collected { copies, reused } => {
                 let project = self.session.project();
@@ -421,13 +663,32 @@ impl App {
     fn media_layout_in(&self, zone: Rect) -> MediaLayout {
         let grip = self.grip_of(Lower::Media, zone);
         let inner = panel::inner(zone);
+        let offline = !self.files.offline.is_empty();
         let collect = Rect::from_min_size(pos2(inner.right() - 150.0, inner.top() + 2.0), vec2(150.0, BUTTON_H));
         let relink = Rect::from_min_size(pos2(collect.left() - 96.0, inner.top() + 2.0), vec2(90.0, BUTTON_H));
+        let find = offline.then(|| Rect::from_min_size(pos2(relink.left() - 136.0, inner.top() + 2.0), vec2(130.0, BUTTON_H)));
         let mut top = inner.top() + TOP_H + 4.0;
+        let (mut relink_all, mut look_folder, mut look_everywhere) = (None, None, None);
         let job = self.files.task.as_ref().map(|task| {
             let r = Rect::from_min_size(pos2(inner.left(), top), vec2(inner.width(), JOB_H - 6.0));
             let cancel =
                 (!task.is_done()).then(|| Rect::from_center_size(pos2(r.right() - 8.0, r.top() + 8.0), vec2(14.0, 14.0)));
+            // A find that is done offers what to do next, on its line, from the right.
+            if matches!(task.outcome, Some(Outcome::Offered(_))) {
+                let mut right = r.right();
+                let mut place = |w: f32| {
+                    let b = Rect::from_min_size(pos2(right - w, r.top() + 1.0), vec2(w, BUTTON_H));
+                    right -= w + 6.0;
+                    b
+                };
+                if offline {
+                    look_everywhere = Some(place(90.0));
+                    look_folder = Some(place(80.0));
+                }
+                if !self.files.offers.is_empty() {
+                    relink_all = Some(place(80.0));
+                }
+            }
             (r, cancel)
         });
         if job.is_some() {
@@ -435,19 +696,45 @@ impl App {
         }
         let list = Rect::from_min_max(pos2(inner.left(), top), inner.max);
         // While files are offline, the foot of the list says how to relink them.
-        let foot = if self.files.offline.is_empty() { 0.0 } else { HINT_H };
+        let foot = if offline { HINT_H } else { 0.0 };
         let room = Rect::from_min_max(list.min, pos2(list.right(), list.bottom() - foot));
+        // A line per file, and under a missing one a line per file found for it.
         let sources = self.media_rows();
-        let spans = Spans::stacked(std::iter::repeat_n(ROW_H, sources.len()), 4.0, 0.0);
-        let rows = sources
-            .iter()
-            .zip(spans.place(room.height(), self.files.scroll))
-            .filter_map(|(row, at)| {
-                let at = at?;
-                Some((row.source.id, Rect::from_min_size(pos2(list.left(), room.top() + at), vec2(list.width(), ROW_H))))
-            })
-            .collect();
-        MediaLayout { zone, grip, relink, collect, job, list, rows, rows_area: room, rows_h: spans.total }
+        let mut lines: Vec<(SourceId, Option<&Found>)> = Vec::new();
+        for row in &sources {
+            lines.push((row.source.id, None));
+            lines.extend(self.files.offers.iter().filter(|f| f.source == row.source.id).map(|f| (row.source.id, Some(f))));
+        }
+        let spans = Spans::stacked(std::iter::repeat_n(ROW_H, lines.len()), 4.0, 0.0);
+        let mut rows = Vec::new();
+        let mut offers = Vec::new();
+        for ((id, offer), at) in lines.into_iter().zip(spans.place(room.height(), self.files.scroll)) {
+            let Some(at) = at else { continue };
+            let rect = Rect::from_min_size(pos2(list.left(), room.top() + at), vec2(list.width(), ROW_H));
+            match offer {
+                None => rows.push((id, rect)),
+                Some(f) => {
+                    let relink = Rect::from_min_size(pos2(rect.right() - 76.0, rect.top() + 1.0), vec2(64.0, ROW_H - 2.0));
+                    offers.push(OfferLine { source: id, file: f.file.clone(), how: f.how, rect, relink });
+                }
+            }
+        }
+        MediaLayout {
+            zone,
+            grip,
+            find,
+            relink,
+            collect,
+            relink_all,
+            look_folder,
+            look_everywhere,
+            job,
+            list,
+            rows,
+            rows_area: room,
+            rows_h: spans.total,
+            offers,
+        }
     }
 
     /// The lower zone, when it shows the Media panel: takes the pointer and what is
@@ -485,10 +772,17 @@ impl App {
             self.files.scroll -= turned;
         }
         self.files.scroll = self.files.scroll.clamp(0.0, (layout.rows_h - layout.rows_area.height()).max(0.0));
-        let busy = self.media_busy();
+        let busy = self.media_working();
         let can = |r: Rect, ok: bool| ok && over.is_some_and(|p| r.contains(p));
+        let can_at = |r: Option<Rect>, ok: bool| r.is_some_and(|r| can(r, ok));
+        let in_list = |r: Rect| r.intersect(layout.rows_area);
         let pointing = can(layout.relink, !self.files.offline.is_empty() && !busy)
             || can(layout.collect, !busy)
+            || can_at(layout.find, !busy)
+            || can_at(layout.relink_all, true)
+            || can_at(layout.look_folder, !busy)
+            || can_at(layout.look_everywhere, !busy)
+            || layout.offers.iter().any(|o| can(in_list(o.relink), true))
             || layout.job.and_then(|(_, c)| c).is_some_and(|c| can(c, true));
         if self.zone.grip.held() || over.is_some_and(|p| layout.grip.contains(p)) {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
@@ -498,6 +792,30 @@ impl App {
     }
 
     fn media_press(&mut self, p: Pos2, layout: &MediaLayout) {
+        let hit = |r: Option<Rect>| r.is_some_and(|r| r.contains(p));
+        if hit(layout.find) {
+            self.did(places::MEDIA_FIND, Kind::Click);
+            return self.run_command("media.find", Value::Null);
+        }
+        if hit(layout.relink_all) {
+            self.did(places::MEDIA_RELINK_ALL, Kind::Click);
+            return self.run_command("media.relink_found", Value::Null);
+        }
+        if hit(layout.look_folder) {
+            self.did(places::MEDIA_LOOK_FOLDER, Kind::Click);
+            return self.run_command("media.choose_find", Value::Null);
+        }
+        if hit(layout.look_everywhere) {
+            self.did(places::MEDIA_LOOK_EVERYWHERE, Kind::Click);
+            return self.run_command("media.find", json!({ "where": "everywhere" }));
+        }
+        if layout.list.contains(p)
+            && let Some(offer) = layout.offers.iter().find(|o| o.relink.intersect(layout.rows_area).contains(p))
+        {
+            self.did(places::MEDIA_FOUND, Kind::Click);
+            let args = json!({ "source": offer.source.to_string(), "file": offer.file.to_string_lossy() });
+            return self.run_command("media.relink_found", args);
+        }
         if layout.relink.contains(p) {
             self.did(places::MEDIA_RELINK, Kind::Click);
             return self.run_command("media.choose", Value::Null);
@@ -546,16 +864,43 @@ impl App {
         }
         let summary = crate::scroll::fitted(painter, summary, body.clone(), t.dim, layout.relink.left() - 8.0 - (left + 50.0));
         painter.galley(pos2(left + 50.0, y - summary.size().y * 0.5), summary, t.dim);
-        let busy = self.media_busy();
+        let busy = self.media_working();
         // The one worth doing now is lit; one that cannot be done now is at a third.
         let button = |r: Rect, text: &str, strong: bool, can: bool| {
             let state = if can { crate::kit::State::Rest } else { crate::kit::State::NotNow };
             crate::kit::button::text(painter, t, r, text, state, strong && can);
         };
-        button(layout.relink, "Relink…", offline > 0, offline > 0 && !busy);
+        if let Some(r) = layout.find {
+            button(r, "Find missing files", self.files.offers.is_empty(), !busy);
+        }
+        button(layout.relink, "Relink…", false, offline > 0 && !busy);
         button(layout.collect, "Collect into project", offline == 0 && outside > 0, outside > 0 && !busy);
 
-        if let (Some((r, cancel)), Some(task)) = (layout.job, &self.files.task) {
+        if let (Some((r, _)), Some(Task { outcome: Some(Outcome::Offered(_)), label, .. })) = (layout.job, &self.files.task) {
+            // A find that is done: what it found, and where to look next.
+            let n = self.offered_sources().len();
+            let scope = label.trim_start_matches("Looking ");
+            let said = match n {
+                0 => format!("Nothing left to relink of what was found {scope}"),
+                n => format!("Found {n} of {offline} {scope}"),
+            };
+            let room = [layout.relink_all, layout.look_folder, layout.look_everywhere]
+                .iter()
+                .flatten()
+                .map(|b| b.left())
+                .fold(r.right(), f32::min);
+            let galley = crate::scroll::fitted(painter, said, body.clone(), t.text, room - r.left() - 8.0);
+            painter.galley(pos2(r.left(), r.top() + 1.0 + BUTTON_H * 0.5 - galley.size().y * 0.5), galley, t.text);
+            if let Some(b) = layout.relink_all {
+                button(b, "Relink all", true, true);
+            }
+            if let Some(b) = layout.look_folder {
+                button(b, "A folder…", false, !busy);
+            }
+            if let Some(b) = layout.look_everywhere {
+                button(b, "Everywhere", false, !busy);
+            }
+        } else if let (Some((r, cancel)), Some(task)) = (layout.job, &self.files.task) {
             let state = match &task.outcome {
                 None => format!("{:.0}%", task.progress().fraction() * 100.0),
                 Some(Outcome::Cancelled) => "cancelled".into(),
@@ -627,6 +972,23 @@ impl App {
             let length = format!("{:.1} s", row.source.secs());
             text(r.right() - state_w, state_w - 8.0, &format!("{length} · {state}"), &small, state_ink);
         }
+        // The files found for a missing one, under it: where, how, and its Relink.
+        for offer in &layout.offers {
+            let r = offer.rect;
+            let cy = r.center().y;
+            let text = |x: f32, w: f32, s: &str, font: &FontId, ink: Color32| {
+                let galley = crate::scroll::fitted(&clip, s, font.clone(), ink, w);
+                clip.galley(pos2(x, cy - galley.size().y * 0.5), galley, ink);
+            };
+            clip.line_segment([pos2(r.left() + 12.0, r.top()), pos2(r.left() + 12.0, cy)], Stroke::new(1.0, t.faint));
+            clip.line_segment([pos2(r.left() + 12.0, cy), pos2(r.left() + 20.0, cy)], Stroke::new(1.0, t.faint));
+            let shown = home_short(&offer.file);
+            let how_w = 200.0;
+            text(r.left() + 24.0, r.width() - how_w - 110.0, &shown, &small, t.text);
+            text(offer.relink.left() - how_w - 8.0, how_w, offer.how.text(), &small, t.dim);
+            let clipped = clip.with_clip_rect(clip.clip_rect().intersect(layout.rows_area));
+            crate::kit::button::text(&clipped, t, offer.relink, "Relink", crate::kit::State::Rest, false);
+        }
         if offline > 0 {
             let hint = match self.files.chosen {
                 Some(_) => "Drop the file for the chosen line here, or a folder to look in",
@@ -636,6 +998,15 @@ impl App {
             let y = layout.rows_area.bottom() + HINT_H * 0.5;
             hint_clip.galley(pos2(list.left() + 12.0, y - hint.size().y * 0.5), hint, t.faint);
         }
+    }
+}
+
+/// A path with the home folder as `~`, as it is said in the list.
+fn home_short(file: &Path) -> String {
+    let shown = file.to_string_lossy().into_owned();
+    match std::env::var("HOME") {
+        Ok(home) if !home.is_empty() && shown.starts_with(&format!("{home}/")) => format!("~{}", &shown[home.len()..]),
+        _ => shown,
     }
 }
 

@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 115 on 2026-11-27 (published from here: Mix headers' volume, sends and output, and putting back the built-in layouts, as built).
+Pulled from Version 116 on 2026-11-27 (published from here: finding missing files, as built).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
