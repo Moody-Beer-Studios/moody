@@ -35,7 +35,7 @@ const ARRS = [{ id: 'live', name: 'Live', entries: [{ s: 'intro', n: 1 }, { s: '
 Object.assign(S, { panel: 'mixer', lanesOpen: new Set(), autoShown: false, transients: false, range: { a: 18, b: 26, on: true }, hot: null, focus: 'timeline',
   arr: null, arrAt: null, pal: null, recent: [], settings: null, ghost: null, pick: null, lowerH: 360, out: { mixer: null, editor: null }, wopen: {}, task: { render: null, media: null, arrangement: null }, edClick: false,
   ed: { tid: 'bass', i: 0, key: { root: 4, scale: 'Minor' }, q: 100 }, edWhy: null,
-  rtick: new Set(['master:song', 'master:arr:live', 'gtr:song', 'drums:song']), rset: { Format: 0, Bits: 1, Rate: 0, Dither: 0, Stems: 0, Channels: 0, MIDI: 0, 'Plug-ins': 0 },
+  rtick: new Set(['master:song', 'master:arr:live', 'gtr:song', 'drums:song']), rset: { Format: 0, Bits: 1, Bitrate: 3, Rate: 0, Dither: 0, Stems: 0, Channels: 0, MIDI: 0, 'Plug-ins': 0 },
   jobs: [{ id: 1, p: 1, files: [['Idea - Master - Song.wav', '−14.2 LUFS · −1.0 dBTP']] }] });
 TP.arrangement = { name: 'Arrangement that plays', icon: 'arr' }; TPRESET.centre.push('arrangement'); S.top = buckets(TPRESET);
 const secById = id => SECTIONS.find(s => s.id === id), curArr = () => ARRS.find(a => a.id === S.arr) || null;

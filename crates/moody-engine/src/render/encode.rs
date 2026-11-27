@@ -1,7 +1,9 @@
 //! Writing what a render makes to a file as it comes: WAV through hound (what recordings
 //! are written with), FLAC through flacenc a frame at a time, so that a long render never
-//! sits in memory whole. Samples are cut down to integers here, with TPDF dither when asked,
-//! and what is written is measured as it goes (BS.1770 loudness and true peak).
+//! sits in memory whole, MP3 through rusty_mp3 a packet at a time. Samples are cut down to
+//! integers here, with TPDF dither when asked, and what is written is measured as it goes
+//! (BS.1770 loudness and true peak); an MP3 is measured as it decodes again, since encoding
+//! moves its peaks.
 
 use super::run::Reading;
 use super::{Channels, Depth, Format};
@@ -30,6 +32,8 @@ pub(crate) struct Spec {
     pub dither: bool,
     /// Where the dither's noise starts (`Planned::seed`).
     pub seed: u64,
+    /// An MP3's bitrate, kbps.
+    pub bitrate: u32,
 }
 
 /// A float sample to an integer of `bits`, with triangular dither of one step each way when
@@ -77,6 +81,7 @@ pub(crate) fn write(path: &Path, spec: Spec, feed: &mut Feed) -> Result<Option<R
     match spec.format {
         Format::Wav => wav(path, spec, feed).map_err(|e| fail(&e)),
         Format::Flac => flac(path, spec, feed).map_err(|e| fail(&e)),
+        Format::Mp3 => mp3(path, spec, feed).map_err(|e| fail(&e)),
     }
 }
 
@@ -179,6 +184,96 @@ fn flac(path: &Path, spec: Spec, feed: &mut Feed) -> Result<Option<Reading>, Str
     file.write_all(&flac_header(&info)?).map_err(|e| e.to_string())?;
     file.sync_all().ok();
     Ok(Some(reading))
+}
+
+/// Frames of an MP3, constant bitrate, the float mix as it comes: no rounding, so no dither.
+/// The stream's first frame is its Info tag, which says how long the file is (gapless); it
+/// is known only at the end, so it is written over the placeholder then, as with LAME.
+/// Without it a player takes the file for one frame long (Preview will not play it).
+fn mp3(path: &Path, spec: Spec, feed: &mut Feed) -> Result<Option<Reading>, String> {
+    let config = rusty_mp3::Mp3EncoderConfig { bitrate_kbps: spec.bitrate, vbr_quality: None };
+    let mut encoder = rusty_mp3::Mp3Encoder::new(config);
+    let mut file = BufWriter::new(File::create(path).map_err(|e| e.to_string())?);
+    let channels = spec.channels.count() as u16;
+    let mut frames = 0;
+    let drain = |encoder: &mut rusty_mp3::Mp3Encoder, file: &mut BufWriter<File>| -> Result<(), String> {
+        while let Ok(packet) = encoder.next_packet() {
+            file.write_all(&packet).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    };
+    let done = pump(spec, feed, |samples| {
+        encoder.push_pcm_f32(samples, channels, spec.rate).map_err(|e| format!("{e:?}"))?;
+        frames += samples.len() / channels as usize;
+        drain(&mut encoder, &mut file)
+    })?;
+    if done.is_none() {
+        return Ok(None);
+    }
+    encoder.finish();
+    drain(&mut encoder, &mut file)?;
+    let tag = encoder.lame_tag_frame().ok_or("the encoder made no Info tag")?.to_vec();
+    let mut file = file.into_inner().map_err(|e| e.to_string())?;
+    file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+    file.write_all(&tag).map_err(|e| e.to_string())?;
+    file.sync_all().ok();
+    drop(file);
+    // A gapless player leaves out the tag's frame and the two codecs' delays: the encoder's,
+    // as the tag gives it after "LAME" (12 bits), and the decoder's 529.
+    let lame = tag.windows(4).position(|w| w == b"LAME").ok_or("the Info tag has no LAME extension")?;
+    let delay = ((tag[lame + 21] as usize) << 4) | (tag[lame + 22] as usize >> 4);
+    measure_mp3(path, spec, 1152 + delay + 529, frames).map(Some)
+}
+
+/// The loudness and true peak of an MP3 as a player hears it: decoded again, a chunk at a
+/// time, the `skip` frames before its first left out and only `len` frames taken.
+fn measure_mp3(path: &Path, spec: Spec, mut skip: usize, mut len: usize) -> Result<Reading, String> {
+    use std::io::Read;
+    let mut file = File::open(path).map_err(|e| e.to_string())?;
+    let mut decoder = rusty_mp3::Mp3Decoder::new();
+    let mut meter = Loudness::new(spec.rate as f64);
+    let (mut l, mut r) = (Vec::new(), Vec::new());
+    let mut chunk = vec![0u8; 1 << 16];
+    let mut eof = false;
+    loop {
+        if !eof {
+            let n = file.read(&mut chunk).map_err(|e| e.to_string())?;
+            if n == 0 {
+                decoder.flush();
+                eof = true;
+            } else {
+                decoder.push(&chunk[..n]);
+            }
+        }
+        loop {
+            match decoder.next_frame() {
+                Ok(frame) => {
+                    let ch = frame.channels.max(1) as usize;
+                    l.clear();
+                    r.clear();
+                    let all = frame.samples.len() / ch;
+                    let from = skip.min(all);
+                    let to = all.min(from + len);
+                    (skip, len) = (skip - from, len - (to - from));
+                    for f in frame.samples[from * ch..to * ch].chunks_exact(ch) {
+                        l.push(f[0]);
+                        // A mono file is measured as one channel, as `pump` measures it.
+                        r.push(if ch > 1 { f[1] } else { 0.0 });
+                    }
+                    meter.add(&l, &r);
+                }
+                Err(rusty_mp3::Error::Again) => break,
+                Err(rusty_mp3::Error::Eof) => {
+                    return Ok(Reading { integrated: meter.integrated(), true_peak: meter.true_peak() });
+                }
+                Err(e) => return Err(format!("the MP3 does not decode: {e:?}")),
+            }
+        }
+        if eof {
+            // Drained after the flush with no Eof: nothing more will come.
+            return Ok(Reading { integrated: meter.integrated(), true_peak: meter.true_peak() });
+        }
+    }
 }
 
 #[cfg(test)]

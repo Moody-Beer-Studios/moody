@@ -417,7 +417,9 @@ Requirements: E-5, E-6, E-8, T-3…T-5, T-7, X-1…X-3, X-5, X-6 (first set), X-
   that rate with the long resampler; dither for 16-bit; a tail from the fx; names from a
   pattern, never over a file; presets as TOML files; in the background, cancellable, its
   plug-ins its own instances, rendered offline. The click renders as a stem (M-6 in part).
-  MP3 is not there (no encoder to trust under a licence Moody can take).
+  MP3 at 128 to 320 kbps (constant), through rusty_mp3 (pure Rust, Apache-2.0): no rate
+  above 48 kHz (88.2 and 96 halved), no dither, gapless, its loudness and peak read as it
+  decodes again. A blind test against LAME at 192 and 320 kbps told them apart by nothing.
 - Outputs per track (T-5): a top-level track, or the master, to device outputs of its own
   (pairs or single), from the strip's output row; outputs the device lacks play through
   the master and the window says so; renders are of the buses (a routed track is out of
@@ -466,7 +468,7 @@ settings back on unfreeze); whether the `F` button reads well beside `M S R`; a 
 by ear on headphones.
 
 **Next**: tracks wider than stereo (the rest of E-8: buses of any width, outputs beyond
-pairs, multi-channel plug-in layouts); hosted plug-ins on the monitor chain; MP3 renders, once there is an encoder to trust; the rest of
+pairs, multi-channel plug-in layouts); hosted plug-ins on the monitor chain; the rest of
 X-6 (presets, true peak in the limiter, a loudness reading for renders).
 
 **Known gaps in what is done**: a plug-in's tweaks are not undo steps; editor window places
@@ -581,7 +583,8 @@ master. A click track has no arm button or input and is never recorded onto.
 **Known gaps (render)**: no ramp where a range cuts an item (a section is cut exactly, as
 DESIGN says; a ramp would belong in the processor); the time selection cannot be rendered
 headless; the preset last loaded is not kept with the panel's state; hidden `.part` files
-of a killed render are not cleaned up; MP3 and MIDI (N-6) are not there.
+of a killed render are not cleaned up; MIDI (N-6) is not there; an MP3 has no tags (title,
+artist, artwork) and no variable bitrate.
 
 **Needs trying by hand (render)**: a long render while editing and playing a heavy
 session (does the window stay smooth); quitting with ⌘Q during a render (the app menu's

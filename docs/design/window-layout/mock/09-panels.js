@@ -57,7 +57,11 @@ const FIACT = {
   firelink: () => { const m = MEDIA.find(r => r[3] === 'off'); if (!m) return; fiItemsOf(m).forEach(i => { i.offline = false; i.file = m; }); m[0] = 'Vocal 12 Nov.wav'; m[2] = 'outside the project: ~/Music/Old sessions/Idea'; m[3] = 'out'; S.find = null; S.msg = 'Relinked Vocal.wav to Vocal 12 Nov.wav: Collect copies it into the project'; render(); },
 };
 // ---------- the Render panel: what × which stretch, the settings, the files ----------
-const RSET = [['Format', ['WAV', 'FLAC']], ['Bits', ['16', '24', '32 float']], ['Rate', ['Project', '44.1k', '48k', '88.2k', '96k']], ['Dither', ['Auto', 'On', 'Off']], ['Stems', ['Before master', 'Through master']], ['Channels', ['Stereo', 'Mono']], ['MIDI', ['No .mid', 'Also .mid', 'Only .mid']], ['Plug-ins', ['Reuse playing', 'Own copies']]];
+const RSET0 = [['Format', ['WAV', 'FLAC', 'MP3']], ['Bits', ['16', '24', '32 float']], ['Rate', ['Project', '44.1k', '48k', '88.2k', '96k']], ['Dither', ['Auto', 'On', 'Off']], ['Stems', ['Before master', 'Through master']], ['Channels', ['Stereo', 'Mono']], ['MIDI', ['No .mid', 'Also .mid', 'Only .mid']], ['Plug-ins', ['Reuse playing', 'Own copies']]];
+// MP3 (proposed): Bits becomes Bitrate, Rate stops at 48k, Dither goes; the other rows stay as they are
+const isMp3 = () => S.rset.Format === 2;
+const rsetRows = () => isMp3() ? RSET0.filter(([n]) => n !== 'Dither').map(([n, o]) => n === 'Bits' ? ['Bitrate', ['128', '192', '256', '320']] : n === 'Rate' ? [n, o.slice(0, 3)] : [n, o]) : RSET0;
+const RSET = RSET0;
 function renderNames() {
   const ext = RSET[0][1][S.rset.Format].toLowerCase();
   return [...S.rtick].map(k => { const [r, ...cc] = k.split(':'), c = cc.join(':'), src = r === 'master' ? 'Master' : (byId(r) || {}).name, rg = c === 'song' ? 'Song' : c === 'sel' ? 'Selection' : c.startsWith('sec:') ? (secById(c.slice(4)) || {}).n : (ARRS.find(a => a.id === c.slice(4)) || {}).name;
@@ -69,7 +73,7 @@ function renderRender() {
   const cell = (r, c) => { const on = S.rtick.has(r + ':' + c); return `<td><button class="rtick ${on ? 'on' : ''}" data-act="rtick" data-v="${r}:${c}" ${tip(on ? 'One file' : 'Tick for a file')}>${on ? ic('sel', 's12') : ''}</button></td>`; };
   const names = renderNames(), ok = names.filter(n => !n.why).length;
   const matrix = `<table><thead><tr><th>Source</th>${colsR.map(([, n, c]) => `<th ${c != null ? `style="--sc:var(--t${c})"` : ''}>${esc(n)}<i></i></th>`).join('')}</tr></thead><tbody>${rowsR.map(([id, n, t]) => `<tr><td style="padding-left:${t && t.parent ? 18 : 6}px;${t && t.kind === 'folder' ? `background:color-mix(in srgb, var(--t${t.c}) 12%, transparent)` : ''}">${esc(n)}${t && t.kind === 'midi' ? '<small>MIDI</small>' : ''}</td>${colsR.map(([c]) => cell(id, c)).join('')}</tr>`).join('')}</tbody></table>`;
-  const sets = RSET.map(([n, opts]) => `<div class="rrow"><span>${n}</span><div>${opts.map((o, i) => sbt(o, S.rset[n] === i, 'rset', n + ':' + i)).join('')}</div></div>`).join('') +
+  const sets = rsetRows().map(([n, opts]) => `<div class="rrow"><span>${n}</span><div>${opts.map((o, i) => sbt(o, Math.min(S.rset[n] ?? 0, opts.length - 1) === i, 'rset', n + ':' + i)).join('')}</div></div>`).join('') +
     `<div class="rrow"><span>Tail</span><div>${sbt('Auto', true, 'lit')}<span class="rfield" style="flex:none;width:44px">2.0 s</span><span style="color:var(--faint)">from the fx</span></div></div>
      <div class="rrow"><span>Name</span><div><span class="rfield" ${tip('Tokens: {project} {source} {range} {date} {rate} {bits} {format} {n}')}>{project} - {source} - {range}</span></div></div>
      <div class="rrow"><span>Preset</span><div>${sbt('Load…', false, 'toast', 'Loads a render preset')}${sbt('Save as…', false, 'toast', 'Saves these settings as a preset')}</div></div>

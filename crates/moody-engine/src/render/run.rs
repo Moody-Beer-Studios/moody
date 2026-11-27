@@ -222,6 +222,7 @@ pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, watch: &[Watch], mu
         rate: job.rate,
         dither: job.settings.dithers(),
         seed: 0,
+        bitrate: job.settings.bitrate,
     };
     let through = job.settings.through_master;
     let mut done = vec![false; job.files.len()];

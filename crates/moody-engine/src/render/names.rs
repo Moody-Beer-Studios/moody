@@ -2,7 +2,7 @@
 //! file system, and kept apart from each other and from what is in the folder already. A
 //! render never writes over a file: a name that is taken gets a number ("Bass 2.wav").
 
-use super::{Depth, FileKind, MidiFiles, Planned, Range, Refused, Scope, Settings, Source};
+use super::{Depth, FileKind, Format, MidiFiles, Planned, Range, Refused, Scope, Settings, Source};
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -13,8 +13,8 @@ pub const TOKENS: [(&str, &str); 8] = [
     ("range", "Song, Selection or the section's name"),
     ("date", "the day of the render, 2026-11-13"),
     ("rate", "the sample rate, 48k"),
-    ("bits", "16, 24 or 32f"),
-    ("format", "wav, flac, or mid for a .mid"),
+    ("bits", "16, 24 or 32f; 320k for an MP3"),
+    ("format", "wav, flac, mp3, or mid for a .mid"),
     ("n", "the file's number in the render, 01"),
 ];
 
@@ -91,7 +91,10 @@ fn bits_text(depth: Depth) -> &'static str {
 /// alone, which says why. The `.mid` is named as the audio is, `{format}` reading "mid".
 pub fn file_names(scope: &Scope, settings: &Settings, cells: &[(Source, Range)], folder: &Path) -> Vec<Result<Planned, Refused>> {
     let rate = scope.rate_of(settings);
-    let depth = settings.depth_for_format();
+    let bits = match settings.format {
+        Format::Mp3 => format!("{}k", settings.bitrate),
+        _ => bits_text(settings.depth_for_format()).to_string(),
+    };
     let width = cells.len().to_string().len().max(2);
     let mut taken: HashSet<String> = HashSet::new();
     let mut out = Vec::new();
@@ -121,7 +124,7 @@ pub fn file_names(scope: &Scope, settings: &Settings, cells: &[(Source, Range)],
                         "range" => range_name.clone(),
                         "date" => scope.date.to_string(),
                         "rate" => rate_text(rate),
-                        "bits" => bits_text(depth).to_string(),
+                        "bits" => bits.clone(),
                         "format" => ext.to_string(),
                         "n" => format!("{:0width$}", n + 1),
                         _ => return None,

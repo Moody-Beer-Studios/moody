@@ -75,22 +75,31 @@ pub const TAIL_CAP: f64 = 10.0;
 pub const DEFAULT_PATTERN: &str = "{project} - {source} - {range}";
 pub const DEFAULT_FOLDER: &str = "Renders";
 
-/// The kind of file. MP3 is not here: no encoder that is pure Rust with a licence Moody can
-/// take (GPLv3) was good enough to trust; it would be one more of these.
+/// The kind of file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Format {
     Wav,
     Flac,
+    /// Constant bitrate, from rusty_mp3 (pure Rust, Apache-2.0). Takes the float mix: no
+    /// depth, no dither, and no rate above 48 kHz.
+    Mp3,
 }
 
+/// The bitrates the Render panel offers, kbps. A preset may name any of `MP3_BITRATES`.
+pub const BITRATES: [u32; 4] = [128, 192, 256, 320];
+
+/// Every bitrate of MPEG-1 Layer III, kbps.
+pub const MP3_BITRATES: [u32; 14] = [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+
 impl Format {
-    pub const ALL: [Format; 2] = [Format::Wav, Format::Flac];
+    pub const ALL: [Format; 3] = [Format::Wav, Format::Flac, Format::Mp3];
 
     /// As presets and the command line write it, and the file's extension.
     pub fn name(self) -> &'static str {
         match self {
             Format::Wav => "wav",
             Format::Flac => "flac",
+            Format::Mp3 => "mp3",
         }
     }
 
@@ -98,6 +107,7 @@ impl Format {
         match self {
             Format::Wav => "WAV",
             Format::Flac => "FLAC",
+            Format::Mp3 => "MP3",
         }
     }
 
@@ -105,11 +115,35 @@ impl Format {
         Format::ALL.into_iter().find(|f| f.name().eq_ignore_ascii_case(text.trim()))
     }
 
-    /// The sample formats it can hold.
+    /// The sample formats it can hold; none for MP3, which has no depth.
     pub fn depths(self) -> &'static [Depth] {
         match self {
             Format::Wav => &[Depth::Int16, Depth::Int24, Depth::Float32],
             Format::Flac => &[Depth::Int16, Depth::Int24],
+            Format::Mp3 => &[],
+        }
+    }
+
+    /// Whether settings of `depth` can be written in it: MP3 ignores the depth.
+    pub fn holds(self, depth: Depth) -> bool {
+        self == Format::Mp3 || self.depths().contains(&depth)
+    }
+
+    /// The rate a file of this format is written at for a render at `rate`: MP3 holds 32,
+    /// 44.1 and 48 kHz, so 88.2 and 96 are halved, and any other rate goes to 48 or 44.1,
+    /// whichever it is a multiple of.
+    pub fn rate_for(self, rate: u32) -> u32 {
+        if self != Format::Mp3 {
+            return rate;
+        }
+        let mut r = rate;
+        while r > 48_000 {
+            r /= 2;
+        }
+        match r {
+            32_000 | 44_100 | 48_000 => r,
+            _ if rate.is_multiple_of(11_025) => 44_100,
+            _ => 48_000,
         }
     }
 }
@@ -261,6 +295,8 @@ pub struct Settings {
     pub midi: MidiFiles,
     /// Which plug-in instances it runs.
     pub plugins: Instances,
+    /// An MP3's bitrate, kbps (`MP3_BITRATES`); nothing else reads it.
+    pub bitrate: u32,
 }
 
 impl Default for Settings {
@@ -277,6 +313,7 @@ impl Default for Settings {
             folder: DEFAULT_FOLDER.into(),
             midi: MidiFiles::No,
             plugins: Instances::Playing,
+            bitrate: 320,
         }
     }
 }
@@ -284,7 +321,7 @@ impl Default for Settings {
 impl Settings {
     /// Whether the samples are dithered as they are cut down to integers.
     pub fn dithers(&self) -> bool {
-        self.depth != Depth::Float32 && self.dither.unwrap_or(self.depth == Depth::Int16)
+        self.format != Format::Mp3 && self.depth != Depth::Float32 && self.dither.unwrap_or(self.depth == Depth::Int16)
     }
 
     /// The depth this format can hold nearest to the one asked for: FLAC has no float.
@@ -401,9 +438,10 @@ impl Scope<'_> {
         Ok((from, to))
     }
 
-    /// The rate `settings` render at.
+    /// The rate `settings` render at: the one asked for, or the project's, as the format
+    /// can hold it.
     pub fn rate_of(&self, settings: &Settings) -> u32 {
-        settings.rate.unwrap_or(self.rate)
+        settings.format.rate_for(settings.rate.unwrap_or(self.rate))
     }
 
     /// The tracks a source's `.mid` holds: every track with MIDI for the master, the track

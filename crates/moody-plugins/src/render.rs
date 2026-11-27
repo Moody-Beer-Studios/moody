@@ -624,6 +624,8 @@ pub struct Headless {
     pub ranges: Vec<RangeSpec>,
     pub format: Option<Format>,
     pub bits: Option<Depth>,
+    /// An MP3's bitrate, kbps.
+    pub bitrate: Option<u32>,
     /// `Some(None)`: the project's rate.
     pub rate: Option<Option<u32>>,
     pub dither: Option<bool>,
@@ -698,7 +700,10 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
     if let Some(bits) = ask.bits {
         settings.depth = bits;
     }
-    if !settings.format.depths().contains(&settings.depth) {
+    if let Some(bitrate) = ask.bitrate {
+        settings.bitrate = bitrate;
+    }
+    if !settings.format.holds(settings.depth) {
         return Err(format!("{} cannot hold {}", settings.format.title(), settings.depth.title()));
     }
     if let Some(rate) = ask.rate {
@@ -783,7 +788,10 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
         "rendering {count} file{} with {}: {} {} at {} Hz into {}",
         plural(count),
         preset.name,
-        s.depth_for_format().title(),
+        match s.format {
+            Format::Mp3 => format!("{} kbps", s.bitrate),
+            _ => s.depth_for_format().title().to_string(),
+        },
         s.format.title(),
         job.rate,
         folder.display()

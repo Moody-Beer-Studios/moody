@@ -23,6 +23,9 @@ serde_json.workspace = true
 toml = "1"
 # FLAC renders: a pure Rust encoder, Apache-2.0. Single-threaded, so renders repeat exactly.
 flacenc = { version = "0.5.1", default-features = false }
+# MP3 renders: a pure Rust encoder (and the decoder that measures what it wrote), Apache-2.0,
+# no dependencies. The same bytes on every machine, so `moody render` matches the window.
+rusty_mp3 = "1.2.2"
 
 # A render runs at a lower priority than the audio and the window.
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -87,7 +87,7 @@
             <tr><td>Editor: piano roll, drum grid, velocity, a grid chosen by hand, tuplets too</td><td class="k"><a href="#editor"><code>#editor</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Arrangements</td><td class="k"><a href="#arrangements"><code>#arrangements</code></a></td><td><span class="tag built">as built; window and chip proposed</span></td></tr>
             <tr><td>Comments: conversations on items, tracks, sections and bars</td><td class="k"><a href="#comments"><code>#comments</code></a></td><td><span class="tag new">the file, the model, the actions, the pins, the conversation, the Comments lane, the list, a message's menu, the top bar's switch and names as built; the assistant: its connections to local and hosted models, asking it, its tools and proposals, the ghost and moody mcp as built; reading a conversation in the window, and what the assistant is sent of it, proposed</span></td></tr>
-            <tr><td>Render, the click and its regions, Media files</td><td class="k"><a href="#panels"><code>#panels</code></a></td><td><span class="tag built">as built; where they live proposed</span></td></tr>
+            <tr><td>Render, the click and its regions, Media files</td><td class="k"><a href="#panels"><code>#panels</code></a></td><td><span class="tag built">MP3 as built; where they live proposed</span></td></tr>
             <tr><td>Properties of an item and its file; finding missing files</td><td class="k"><a href="#info"><code>#info</code></a></td><td><span class="tag new">relinking and the Properties window's Item and File blocks as built, read only; editing in it, the block under Media files and finding proposed</span></td></tr>
             <tr><td>Palette</td><td class="k"><a href="#palette"><code>#palette</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Menu bar</td><td class="k"><a href="#menus"><code>#menus</code></a></td><td><span class="tag built">as built</span></td></tr>
@@ -1365,6 +1365,21 @@
           <li><b>In Media files</b> <i>Relink…</i> looks for missing files in a folder and <i>Collect into project</i> copies in what lies outside. A file or folder dropped on the panel relinks; dropped on the lanes it is imported.</li>
           <li>An offline file never stops the project opening. Its items are hatched, the status line says <i>X is offline: File › Media files relinks it</i>, and this window is where it is mended. <a href="#info">Info and missing files</a> proposes looking for it.</li>
         </ul>
+        <h3>MP3 <span class="tag built">as built</span></h3>
+        <ul>
+          <li><b>MP3 is a third button in the Format row:</b> <i>WAV · FLAC · MP3</i>. Choosing it changes only the rows that mean something else for MP3, so the panel keeps its shape and nothing moves but those rows.</li>
+          <li><b>Bits becomes Bitrate:</b> <i>128 · 192 · 256 · 320</i>, in kbps, 320 lit by default. Constant bitrate only at first: every player seeks in it, and its size is known before the render.</li>
+          <li><b>Rate offers Project, 44.1k and 48k.</b> MP3 holds no more than 48 kHz, so in a project recorded at 88.2 or 96 kHz <i>Project</i> reads <i>Project (48k)</i> (44.1k for 88.2) and the render is at that rate.</li>
+          <li><b>Dither goes away</b> while MP3 is chosen: the encoder takes the float mix, nothing is rounded to integers. The row comes back with WAV or FLAC, with what it held.</li>
+          <li><b>Each file's line under the job</b> gives the loudness and true peak of the MP3 decoded again, not of the mix before it: encoding can raise the peak by a dB or more. Over −1 dBTP the peak is red, as over 0 dBTP for WAV and FLAC.</li>
+          <li><b>Names and presets:</b> <code>{format}</code> gives <i>mp3</i> and <code>{bits}</code> gives <i>320k</i>. A preset writes <code>format = "mp3"</code> and <code>bitrate = 320</code>; <code>moody render --format mp3 --bitrate 320</code> takes the same.</li>
+          <li><b>Not in the first step:</b> variable bitrate, and tags (title, artist, artwork). Either is a row added later without moving these.</li>
+        </ul>
+        <div class="here build"><b>In the code</b><ul>
+          <li><code>moody-engine/src/render/encode.rs</code>: <code>mp3</code> writes the frames through <code>rusty_mp3</code> (Apache-2.0, pure Rust) and the Info tag over its placeholder at the end; <code>measure_mp3</code> reads it decoded again, the codecs' delays left out. <code>render/mod.rs</code>: <code>Format::Mp3</code>, <code>BITRATES</code>, <code>MP3_BITRATES</code>, <code>Format::rate_for</code>, <code>Settings::bitrate</code>.</li>
+          <li><code>moody-ui/src/render.rs</code>: <code>setting_rows</code> (Bitrate for Bits, no Dither, rates the format holds, <i>Project (48k)</i>); a file's peak is red over −1 dBTP when it is an MP3. <code>moody render --format mp3 --bitrate 192</code>.</li>
+          <li>The rig asserts it in <code>tests/it/render.rs</code> (<code>mp3_swaps_bits_for_bitrate…</code>); the engine's tests that every bitrate decodes to its length to the sample, its pitch and level, the same bytes twice; the listening pack has <i>listen-mp3</i>.</li>
+        </ul></div>
         <h3>The click and its regions <span class="tag built">as built</span></h3>
         <ul>
           <li><b>The click is a track</b> whose items are click regions. <kbd>C</kbd> with no click track adds one at the top, with one region from the start to the song's end and at least 64 bars; after that <kbd>C</kbd> mutes and unmutes it.</li>
@@ -1383,7 +1398,7 @@
         </table></div>
         <div class="here build"><b>In the code</b><ul>
           <li><code>crates/moody-ui/src/clickedit.rs</code>: <code>TOP_H</code> 22, <code>BUTTON_H</code> 16, <code>MIN_BAR_W</code> 76, <code>BAR_GAP</code> 6, <code>BEAT_GAP</code> 4, <code>SPLITS</code>, <code>CLICK_LEVELS</code>. <code>moody-model/src/click.rs</code>: the pattern, <code>MAX_SUBDIVISION</code> 16.</li>
-          <li><code>render.rs</code> and <code>panel.rs</code> (<code>SETTING_H</code> 18): Render. <code>moody-model/src/arrangement.rs</code>: <code>MAX_REPEATS</code> 99.</li>
+          <li><code>render.rs</code> and <code>panel.rs</code> (<code>SETTING_H</code> 18): Render; <code>setting_rows</code> builds its rows, <code>Format::depths</code> narrows Bits. <code>moody-engine/src/render/encode.rs</code>: the encoders, <code>render/mod.rs</code>: <code>Format</code>, <code>RATES</code>. <code>moody-model/src/arrangement.rs</code>: <code>MAX_REPEATS</code> 99.</li>
         </ul></div>
       </div>
     </section>

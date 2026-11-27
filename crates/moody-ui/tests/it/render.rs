@@ -171,6 +171,55 @@ fn the_settings_and_the_name_pattern_change_what_will_be_written() {
 }
 
 #[test]
+fn mp3_swaps_bits_for_bitrate_drops_dither_and_stops_the_rate_at_48k() {
+    let mut rig = Rig::for_render("render-mp3");
+    let button = |rig: &Rig, c: Control| rig.panel().button(c);
+    rig.click(button(&rig, Control::Bits(Depth::Int16)).unwrap().center(), NONE);
+    rig.click(button(&rig, Control::Format(Format::Mp3)).unwrap().center(), NONE);
+    assert_eq!(rig.app.render_settings().format, Format::Mp3);
+    // Bitrate where Bits was, 320 lit; no Dither; Project, 44.1k and 48k.
+    let settings = names(&rig, rig.panel().settings);
+    assert!(settings.contains(&"Bitrate".to_string()) && !settings.contains(&"Bits".to_string()), "{settings:?}");
+    assert!(!settings.contains(&"Dither".to_string()), "{settings:?}");
+    for b in [128, 192, 256, 320] {
+        assert!(button(&rig, Control::Bitrate(b)).is_some(), "{b} kbps");
+    }
+    assert!(button(&rig, Control::Bits(Depth::Int16)).is_none() && button(&rig, Control::Dither(None)).is_none());
+    assert!(button(&rig, Control::Rate(Some(96_000))).is_none() && button(&rig, Control::Rate(Some(88_200))).is_none());
+    assert!(button(&rig, Control::Rate(Some(48_000))).is_some());
+    assert_eq!(rig.app.render_settings().bitrate, 320);
+    rig.click(button(&rig, Control::Bitrate(192)).unwrap().center(), NONE);
+    assert_eq!(rig.app.render_settings().bitrate, 192);
+    rig.click(rig.panel().field(Field::Pattern).unwrap().center(), NONE);
+    rig.text("{source} {rate} {bits}");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(names(&rig, rig.panel().preview)[1], "Master 48k 192k.mp3");
+    // A project at 96 kHz is written at 48: the Project button says so.
+    rig.app.session_mut().run("project.set_rate", json!({ "rate": "96000" })).unwrap();
+    rig.frame(vec![], NONE);
+    assert!(names(&rig, rig.panel().settings).contains(&"Project (48k)".to_string()));
+    assert_eq!(names(&rig, rig.panel().preview)[1], "Master 48k 192k.mp3");
+    // WAV again: Bits and Dither as they were.
+    rig.click(button(&rig, Control::Format(Format::Wav)).unwrap().center(), NONE);
+    let s = rig.app.render_settings().clone();
+    assert_eq!((s.format, s.depth), (Format::Wav, Depth::Int16));
+    assert!(button(&rig, Control::Dither(None)).is_some() && button(&rig, Control::Rate(Some(96_000))).is_some());
+    assert!(names(&rig, rig.panel().settings).contains(&"Project".to_string()));
+    // Rendered as MP3 from the panel: a file that starts with a frame, measured as it decodes.
+    rig.click(button(&rig, Control::Format(Format::Mp3)).unwrap().center(), NONE);
+    rig.click(rig.panel().render.center(), NONE);
+    rig.rendered();
+    let results = rig.app.render_results();
+    let mp3 = &results[0];
+    assert!(!mp3.is_empty() && mp3.iter().all(|r| r.outcome == Outcome::Wrote && r.name.ends_with(".mp3")), "{mp3:?}");
+    for result in mp3 {
+        let bytes = std::fs::read(&result.path).unwrap();
+        assert_eq!((bytes[0], bytes[1] & 0xe0), (0xff, 0xe0), "{} starts with a frame", result.name);
+        assert!(result.reading.is_some_and(|r| r.true_peak.is_finite()), "{result:?}");
+    }
+}
+
+#[test]
 fn rendering_from_the_panel_writes_what_it_named_and_lists_each_file_to_reveal() {
     let mut rig = Rig::for_render("render-run");
     let bass = rig.id_of("Bass");

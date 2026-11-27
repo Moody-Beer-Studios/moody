@@ -117,7 +117,7 @@ fn fx(name: &str, params: &[(&str, f64)]) -> FxSlot {
 }
 
 /// Seconds of something that never repeats.
-fn noise(secs: f64, seed: u32) -> Vec<f32> {
+pub(crate) fn noise(secs: f64, seed: u32) -> Vec<f32> {
     let mut x = 0x2545_f491_u32 ^ seed;
     (0..(secs * RATE as f64) as usize)
         .map(|_| {
@@ -135,17 +135,17 @@ fn sine(secs: f64, rate: u32, hz: f64, amp: f64) -> Vec<f32> {
         .collect()
 }
 
-struct Song {
+pub(crate) struct Song {
     project: Project,
     media: Media,
 }
 
 impl Song {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Song { project: Project::new(), media: Media::new() }
     }
 
-    fn source(&mut self, rate: u32, channels: Vec<Vec<f32>>) -> SourceId {
+    pub(crate) fn source(&mut self, rate: u32, channels: Vec<Vec<f32>>) -> SourceId {
         let id = SourceId::new();
         let (frames, count) = (channels[0].len() as u64, channels.len() as u16);
         let source = Source { id, path: String::new(), hash: String::new(), rate, channels: count, frames };
@@ -155,7 +155,7 @@ impl Song {
     }
 
     /// A track under `parent` or at the top, playing `source` from 0 for `len` seconds.
-    fn track(
+    pub(crate) fn track(
         &mut self,
         name: &str,
         parent: Option<TrackId>,
@@ -204,7 +204,7 @@ impl Song {
     }
 
     /// A job of `cells` with `settings`, into `folder`.
-    fn job(&self, settings: &Settings, cells: &[(From, Range)], folder: &Path, selection: Option<(f64, f64)>) -> Job {
+    pub(crate) fn job(&self, settings: &Settings, cells: &[(From, Range)], folder: &Path, selection: Option<(f64, f64)>) -> Job {
         let scope = self.scope(selection);
         let files = file_names(&scope, settings, cells, folder).into_iter().map(|f| f.unwrap()).collect();
         Job {
@@ -217,7 +217,7 @@ impl Song {
     }
 
     /// Renders the job here, with the test fx, and says how each file ended.
-    fn render(&self, job: &Job) -> Vec<FileResult> {
+    pub(crate) fn render(&self, job: &Job) -> Vec<FileResult> {
         let plan = Arc::new(job.compile(&mut Rack::new(factory())));
         let mut out = Vec::new();
         run(job, &plan, &Progress::default(), &[], |_, r| out.push(r));
@@ -237,8 +237,35 @@ impl Song {
 }
 
 /// A file as written: left, right (the left again for mono), rate.
-fn read(path: &Path) -> (Vec<f32>, Vec<f32>, u32) {
+/// An MP3 decoded as a gapless player decodes it: the Info frame, the encoder's delay and
+/// the decoder's (529) left out at the start, the padding at the end, as its LAME tag says.
+fn read_mp3(path: &Path) -> (Vec<f32>, usize, u32) {
+    let bytes = std::fs::read(path).unwrap();
+    let mut decoder = rusty_mp3::Mp3Decoder::new();
+    decoder.push(&bytes);
+    decoder.flush();
+    let (mut samples, mut channels, mut rate, mut frames) = (Vec::new(), 1, 0, 0);
+    while let Ok(frame) = decoder.next_frame() {
+        (channels, rate) = (frame.channels as usize, frame.sample_rate);
+        samples.extend_from_slice(&frame.samples);
+        frames += 1;
+    }
+    let info = bytes.windows(4).position(|w| w == b"Info").expect("an Info tag in the first frame");
+    let count = u32::from_be_bytes(bytes[info + 8..info + 12].try_into().unwrap());
+    assert_eq!(count as usize, frames - 1, "the tag counts the frames after it");
+    // The LAME extension follows the counts, the table of contents and the quality.
+    let lame = info + 120;
+    assert_eq!(&bytes[lame..lame + 4], b"LAME");
+    let (b0, b1, b2) = (bytes[lame + 21] as usize, bytes[lame + 22] as usize, bytes[lame + 23] as usize);
+    let (delay, padding) = ((b0 << 4) | (b1 >> 4), ((b1 & 15) << 8) | b2);
+    let start = (1152 + delay + 529) * channels;
+    let end = samples.len() - (padding - 529) * channels;
+    (samples[start..end].to_vec(), channels, rate)
+}
+
+pub(crate) fn read(path: &Path) -> (Vec<f32>, Vec<f32>, u32) {
     let (samples, channels, rate) = match path.extension().and_then(|e| e.to_str()) {
+        Some("mp3") => read_mp3(path),
         Some("flac") => {
             let mut reader = claxon::FlacReader::open(path).unwrap();
             let info = reader.streaminfo();
@@ -518,6 +545,83 @@ fn every_format_reads_back_with_its_rate_channels_and_length() {
 }
 
 #[test]
+fn an_mp3_decodes_to_its_length_with_its_pitch_and_level_at_every_bitrate() {
+    let mut song = Song::new();
+    let (l, r) = (sine(1.0, RATE, 997.0, 0.5), sine(1.0, RATE, 1499.0, 0.25));
+    let tone = song.source(RATE, vec![l, r]);
+    song.track("Tone", None, Some((tone, 1.0)), |_| {});
+    for bitrate in moody_engine::render::BITRATES {
+        for rate in [44_100, 48_000] {
+            for channels in [Channels::Stereo, Channels::Mono] {
+                let settings = Settings {
+                    format: Format::Mp3,
+                    bitrate,
+                    rate: Some(rate),
+                    channels,
+                    tail: Some(0.25),
+                    ..Settings::default()
+                };
+                let what = format!("{bitrate} kbps {rate} {channels:?}");
+                let dir = tempfile::tempdir().unwrap();
+                let results = song.render(&song.job(&settings, &[(From::Master, Range::Song)], dir.path(), None));
+                assert_eq!(results[0].outcome, Outcome::Wrote, "{what}");
+                let (got_l, got_r, got_rate) = read(&results[0].path);
+                assert_eq!(got_rate, rate, "{what}");
+                assert_eq!(got_l.len(), (1.25 * rate as f64) as usize, "{what}: to the sample");
+                let middle = rate as usize / 10..rate as usize * 9 / 10;
+                let (hz, rms) = pitch_and_level(&got_l[middle.clone()], rate);
+                let want = match channels {
+                    Channels::Stereo => 0.5,
+                    // Halved and added: the 997 Hz sine at half its level, with the other.
+                    Channels::Mono => 0.25,
+                };
+                let level = goertzel(&got_l[middle.clone()], rate, 997.0);
+                assert!((20.0 * (level / want).log10()).abs() < 0.5, "{what}: 997 Hz at {level}");
+                if channels == Channels::Stereo {
+                    assert!((hz - 997.0).abs() < 0.05, "{what}: {hz} Hz");
+                    assert!((20.0 * (rms / (0.5 / 2f64.sqrt())).log10()).abs() < 0.5, "{what}: rms {rms}");
+                    let right = goertzel(&got_r[middle], rate, 1499.0);
+                    assert!((20.0 * (right / 0.25).log10()).abs() < 0.5, "{what}: 1499 Hz at {right}");
+                }
+                // The reading is of the file as it decodes: as the mix's, within what encoding moves.
+                let reading = results[0].reading.unwrap();
+                let wav = Settings { format: Format::Wav, depth: Depth::Float32, ..settings.clone() };
+                let mix = song.render(&song.job(&wav, &[(From::Master, Range::Song)], dir.path(), None))[0].reading.unwrap();
+                assert!((reading.true_peak - mix.true_peak).abs() < 0.5, "{what}: {reading:?} against {mix:?}");
+                assert!((reading.integrated - mix.integrated).abs() < 0.05, "{what}: {reading:?} against {mix:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_mp3_holds_no_rate_above_48k_and_names_its_bitrate() {
+    let mut song = Song::new();
+    let tone = song.source(RATE, vec![sine(0.5, RATE, 440.0, 0.5)]);
+    song.track("Tone", None, Some((tone, 0.5)), |_| {});
+    for (asked, written) in [(Some(96_000), 48_000), (Some(88_200), 44_100), (Some(44_100), 44_100), (None, 48_000)] {
+        let settings = Settings {
+            format: Format::Mp3,
+            rate: asked,
+            tail: Some(0.0),
+            pattern: "{rate} {bits} {format}".into(),
+            ..Settings::default()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let job = song.job(&settings, &[(From::Master, Range::Song)], dir.path(), None);
+        assert_eq!(job.rate, written, "{asked:?}");
+        let name = format!("{}k 320k mp3.mp3", written as f64 / 1000.0);
+        assert_eq!(job.files[0].name, name);
+        let results = song.render(&job);
+        assert_eq!(read(&results[0].path).2, written);
+    }
+    // Dither and depth mean nothing to it.
+    let settings = Settings { format: Format::Mp3, depth: Depth::Int16, dither: Some(true), ..Settings::default() };
+    assert!(!settings.dithers());
+    assert!(Format::Mp3.holds(Depth::Float32) && !Format::Flac.holds(Depth::Float32));
+}
+
+#[test]
 fn names_come_from_the_pattern_and_a_taken_name_gets_a_number() {
     let mut song = Song::new();
     let dc = song.source(RATE, vec![vec![0.5; RATE as usize]]);
@@ -590,6 +694,7 @@ fn a_preset_survives_its_file_and_a_project_preset_shadows_a_global_one() {
             folder: "/tmp/out".into(),
             midi: MidiFiles::Also,
             plugins: Instances::Own,
+            bitrate: 192,
         },
         sources: vec![SourceSpec::AllStems, SourceSpec::track("Lead Vox")],
         ranges: vec![RangeSpec::Song, RangeSpec::Sections],
@@ -620,8 +725,14 @@ fn a_preset_survives_its_file_and_a_project_preset_shadows_a_global_one() {
     assert_eq!(presets[3].settings, Settings::default());
     assert_eq!(problems.len(), 1);
     assert!(problems[0].contains("not a source: \"everything\""), "{}", problems[0]);
+    let mp3 =
+        Preset::parse("x", Place::Global, "format = \"mp3\"\nbitrate = 192\nbits = 32\nsources=[\"master\"]\nranges=[\"song\"]");
+    let mp3 = mp3.expect("an MP3 takes any bits, which it ignores");
+    assert_eq!((mp3.settings.format, mp3.settings.bitrate), (Format::Mp3, 192));
+    assert_eq!(Preset::load(&mp3.save(global.path()).unwrap(), Place::Global).unwrap().settings, mp3.settings);
     for bad in [
-        "format = \"mp3\"\nsources=[\"master\"]\nranges=[\"song\"]",
+        "format = \"ogg\"\nsources=[\"master\"]\nranges=[\"song\"]",
+        "format = \"mp3\"\nbitrate = 300\nsources=[\"master\"]\nranges=[\"song\"]",
         "bits = 32\nformat=\"flac\"\nsources=[\"master\"]\nranges=[\"song\"]",
         "colour = 1",
         "sources = [\"master\"]",
@@ -808,6 +919,7 @@ fn the_same_render_twice_writes_the_same_bytes() {
         Settings { format: Format::Flac, depth: Depth::Int16, ..Settings::default() },
         Settings { format: Format::Wav, depth: Depth::Int16, rate: Some(44_100), ..Settings::default() },
         Settings { format: Format::Wav, depth: Depth::Float32, through_master: true, ..Settings::default() },
+        Settings { format: Format::Mp3, bitrate: 192, ..Settings::default() },
     ] {
         let cells = [(From::Master, Range::Song), (From::Track(top[0]), Range::Song)];
         let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

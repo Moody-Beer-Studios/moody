@@ -598,3 +598,44 @@ fn the_saturators_three_shapes_on_a_sine() {
         assert!((level + 9.0).abs() < 4.0, "{name}: {level:.1} dB");
     }
 }
+
+#[test]
+fn a_render_as_mp3_at_192_and_320_kbps_sounds_as_its_flac() {
+    use crate::render::{Song, noise, read};
+    use moody_engine::render::{Format, Range, Settings, Source};
+    // Plucks over a hiss with a burst of noise each second: what MP3 smears first is an
+    // attack after silence (pre-echo) and a cymbal's top. The files are beside the pictures.
+    let rate = RATE;
+    let mut song = Song::new();
+    let hiss: Vec<f32> = noise(3.0, 9).iter().map(|x| 0.05 * x).collect();
+    let bursts: Vec<f32> = noise(3.0, 10)
+        .iter()
+        .enumerate()
+        .map(|(i, x)| x * 0.4 * (-((i % rate as usize) as f32) / (0.03 * rate as f32)).exp())
+        .collect();
+    let mix: Vec<f32> = plucks(3.0).iter().zip(&hiss).zip(&bursts).map(|((a, b), c)| a + b + c).collect();
+    let source = song.source(rate, vec![mix.clone(), mix]);
+    song.track("Mix", None, Some((source, 3.0)), |_| {});
+    // The files themselves go beside the pictures, overwritten each run.
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("listen").join("listen-mp3");
+    std::fs::create_dir_all(&dir).unwrap();
+    let render = |name: &str, settings: Settings| {
+        std::fs::remove_file(dir.join(format!("{name}.{}", settings.format.name()))).ok();
+        let settings = Settings { pattern: name.into(), tail: Some(0.0), ..settings };
+        let results = song.render(&song.job(&settings, &[(Source::Master, Range::Song)], &dir, None));
+        let (l, r, at) = read(&results[0].path);
+        let interleaved: Vec<f32> = l.iter().zip(&r).flat_map(|(a, b)| [*a, *b]).collect();
+        hear("listen-mp3", &format!("{name} decoded"), &interleaved, at);
+        interleaved
+    };
+    let flac = render("flac", Settings { format: Format::Flac, ..Settings::default() });
+    for bitrate in [192, 320] {
+        let name = format!("mp3 {bitrate}");
+        let mp3 = render(&name, Settings { format: Format::Mp3, bitrate, ..Settings::default() });
+        // Lined up to the sample, so what is left of the difference is what the codec took.
+        assert_eq!(mp3.len(), flac.len());
+        let lost = rms_db(&mp3.iter().zip(&flac).map(|(a, b)| a - b).collect::<Vec<_>>()) - rms_db(&flac);
+        assert!(lost < -12.0, "{bitrate} kbps: the difference is {lost:.1} dB under the music");
+        assert!((rms_db(&mp3) - rms_db(&flac)).abs() < 0.2, "{bitrate} kbps: as loud");
+    }
+}
