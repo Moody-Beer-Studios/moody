@@ -264,7 +264,8 @@ fn steady(piece: &str) -> String {
 
 /// The status line's pieces by name, left to right.
 fn pieces(rig: &Rig) -> Vec<&'static str> {
-    rig.app.layout().status_pieces.iter().map(|(id, _)| *id).collect()
+    // The layout chip stands at the left, beside the panels' buttons.
+    rig.app.layout().status_pieces.iter().map(|(id, _)| *id).filter(|id| *id != "layout").collect()
 }
 
 /// What the status line's piece `id` says, steadied.

@@ -37,6 +37,7 @@ pub(crate) const STATUS_CAPTURE: Place = Place(Zone::StatusLine, "Capture");
 pub(crate) const STATUS_DROPOUTS: Place = Place(Zone::StatusLine, "Dropouts");
 pub(crate) const STATUS_COMMENTS: Place = Place(Zone::StatusLine, "New comments");
 pub(crate) const STATUS_TASK: Place = Place(Zone::StatusLine, "Rendering and offline files");
+pub(crate) const STATUS_LAYOUT: Place = Place(Zone::StatusLine, "Layout chip");
 pub(crate) const STATUS_PANEL: Place = Place(Zone::StatusLine, "Mixer and Editor buttons");
 pub(crate) const STATUS_PIECE: Place = Place(Zone::StatusLine, "Last undo step, plug-ins and files loading");
 pub(crate) const STATUS_REST: Place = Place(Zone::StatusLine, "The message, and the line elsewhere");
@@ -169,6 +170,7 @@ const ACTED: &[Place] = &[
     STATUS_DROPOUTS,
     STATUS_COMMENTS,
     STATUS_TASK,
+    STATUS_LAYOUT,
     STATUS_PANEL,
     STATUS_PIECE,
     STATUS_REST,
@@ -223,6 +225,7 @@ const LEFT_ONLY: &[Place] = &[
     STATUS_DROPOUTS,
     STATUS_COMMENTS,
     STATUS_TASK,
+    STATUS_LAYOUT,
     STATUS_PANEL,
     STATUS_PIECE,
     STATUS_REST,
@@ -328,7 +331,9 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[STATUS_TASK], Click, ANY, Keys::ANY, "Opens the Render window, or Media files, and brings it forward: a render running says which file it is at, and offline files how many there are. On the press.")
         .when("Drawn while a render runs and its window is closed, or while files are offline and Media files is closed")
         .cursor("PointingHand"),
-    on(&[STATUS_AUDIO, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS, STATUS_TASK], Hover, ANY, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
+    on(&[STATUS_LAYOUT], Click, ANY, Keys::ANY, "Lists the layouts, the one in use ticked, then Update, Save layout as… and Delete: choosing one puts everything where it says at once. On the press.")
+        .cursor("PointingHand"),
+    on(&[STATUS_AUDIO, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS, STATUS_TASK, STATUS_LAYOUT], Hover, ANY, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
         .cursor("PointingHand"),
     on(&[STATUS_PIECE], Hover, ANY, Keys::ANY, "After a rest a tooltip names it and says it whole: the last undo step with ⌘Z."),
     nothing(&[STATUS_PIECE], Click, ANY, Keys::ANY, "the undo history and the list of what loads are not built yet"),

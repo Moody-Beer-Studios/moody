@@ -71,6 +71,9 @@ pub(crate) enum Target {
     /// The name of one of the Editor's lanes under the notes, by its place from the top:
     /// what it shows, adding and removing one (`App::editor_lane_lines`).
     EditorLane(usize),
+    /// The status line's layout chip: the layouts, Update, Save as and Delete
+    /// (`App::layout_lines`).
+    Layouts,
     /// A message in the open conversation: its menu is made for it (`App::message_lines`).
     Message(moody_model::ConversationId, moody_model::EventId),
 }
@@ -145,6 +148,7 @@ const TRACK_HEADER: &[&str] = &[
     "lanes.clean_up",
     "automation.add",
     "automation.set_mode",
+    crate::layouts::HEADERS,
     "-",
     "track.hide",
     "track.show_only",
@@ -336,7 +340,7 @@ impl Target {
             Target::Automation(_) => AUTOMATION,
             Target::Foot => FOOT,
             Target::GlobalLanes => GLOBAL_LANES,
-            Target::Tools | Target::Message(..) | Target::EditorGrid | Target::EditorLane(_) => &[],
+            Target::Tools | Target::Message(..) | Target::EditorGrid | Target::EditorLane(_) | Target::Layouts => &[],
             Target::Click => CLICK,
         }
     }
@@ -392,6 +396,9 @@ impl App {
         }
         if let Target::Message(conversation, message) = menu.target {
             lines = self.message_lines(conversation, message);
+        }
+        if menu.target == Target::Layouts {
+            lines = self.layout_lines();
         }
         for id in menu.target.list() {
             if *id == "-" {
@@ -698,8 +705,10 @@ impl App {
             match item {
                 MenuItem::Separator => kit::menu::separator(&painter, &t, *row),
                 MenuItem::Action { id, title, shortcut, enabled } => {
-                    // The lines of the lanes keep a column for the tick, ticked or not.
-                    let (title, tick) = match (*id == crate::lanes::TOGGLE_LANE, title.strip_prefix(TICK)) {
+                    // The lines of the lanes and the layouts keep a column for the tick,
+                    // ticked or not.
+                    let column = matches!(*id, crate::lanes::TOGGLE_LANE | crate::layouts::CHOOSE);
+                    let (title, tick) = match (column, title.strip_prefix(TICK)) {
                         (true, ticked) => (ticked.unwrap_or(title), Some(ticked.is_some())),
                         (false, _) => (title.as_str(), None),
                     };

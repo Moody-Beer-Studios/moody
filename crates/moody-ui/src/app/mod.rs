@@ -439,6 +439,8 @@ pub struct App {
     keymap_checked: f64,
     /// The macros of `macros.toml` (A-4).
     pub(crate) macros: crate::macros::MacroFile,
+    /// The layouts of `layouts.toml`, and the one chosen last.
+    pub(crate) layouts: crate::layouts::Layouts,
     pub(crate) device_maps: crate::devicemaps::DeviceMapFiles,
     pub(crate) track_presets: crate::presets::TrackPresetFiles,
     /// When the files were last looked at, for all that are watched.
@@ -714,6 +716,7 @@ impl App {
             keymap_seen: None,
             keymap_checked: 0.0,
             macros: Default::default(),
+            layouts: Default::default(),
             device_maps: Default::default(),
             track_presets: Default::default(),
             watch_checked: 0.0,
@@ -785,6 +788,7 @@ impl App {
         };
         app.load_settings();
         app.load_macros();
+        app.load_layouts();
         app.load_device_maps();
         app.load_track_presets();
         app.load_keymap();

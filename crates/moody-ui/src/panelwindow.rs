@@ -227,6 +227,27 @@ impl App {
         }
     }
 
+    /// A layout puts the Mixer or the Editor in a window of its own, shown where `place`
+    /// says, or takes its window away (`None`): then it is the lower zone's again. Where
+    /// the system gives no second windows it stays in the main one.
+    pub(crate) fn put_panel(&mut self, lower: Lower, place: Option<(Option<Pos2>, Vec2)>) {
+        let Some(slot) = lower.slot().filter(|_| !lower.task()) else { return };
+        let was = self.out.panels[slot];
+        let now = place.filter(|_| self.out.windows).map(|(pos, size)| Out { open: true, pos, size });
+        if was == now {
+            return;
+        }
+        self.out.panels[slot] = now;
+        // Asked again where and how big, rather than left where the system has it.
+        (self.zone.out[slot], self.out.built[slot]) = (None, None);
+        if now.is_some() && self.lower == Some(lower) {
+            self.lower = None;
+        }
+        if was.is_none() != now.is_none() {
+            self.left_the_dock(lower);
+        }
+    }
+
     pub(crate) fn panel_command(&mut self, id: &str, args: &serde_json::Value) {
         match (named(args), id) {
             (Ok(lower), UNDOCK) => self.undock_panel(lower),

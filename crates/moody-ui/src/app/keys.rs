@@ -64,6 +64,11 @@ impl App {
             crate::commands::SHOW_PATH => self.mixer_shows("path"),
             crate::commands::MIXER_SHOWS => self.mixer_shows(args["what"].as_str().unwrap_or_default()),
             "view.toggle_editor" => self.toggle_editor(),
+            crate::layouts::CHOOSE
+            | crate::layouts::SAVE
+            | crate::layouts::UPDATE
+            | crate::layouts::DELETE
+            | crate::layouts::HEADERS => self.layout_command(id, &args),
             crate::panelwindow::UNDOCK | crate::panelwindow::DOCK => self.panel_command(id, &args),
             "view.toggle_full_screen" => self.full_screen_asked = true,
             id if id.starts_with("editor.") => self.editor_command(id, &args),

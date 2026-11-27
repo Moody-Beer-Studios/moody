@@ -22,6 +22,7 @@ mod groups;
 mod inspector;
 mod items;
 mod lanes;
+mod layouts;
 mod menus;
 pub mod midi_takes;
 mod mixer;

@@ -41,6 +41,8 @@ pub(crate) struct ViewState {
     pub mixer_path: bool,
     /// What the left zone shows, by name ("inspector"); empty while it is closed.
     pub left: String,
+    /// The layout chosen last, by name; empty before one was.
+    pub layout: String,
     /// The tracks whose audio items the Editor opens in its Pitch view (16a); the others
     /// open in Waveform.
     pub pitch: BTreeSet<TrackId>,
@@ -160,6 +162,7 @@ impl ViewState {
             mixer_path: value.get("mixer_path").and_then(Value::as_bool).unwrap_or(false),
             // Missing in files from before the left zone: closed.
             left: value.get("left").and_then(Value::as_str).unwrap_or_default().to_string(),
+            layout: value.get("layout").and_then(Value::as_str).unwrap_or_default().to_string(),
             // Missing in files from before the Editor took audio: every track in Waveform.
             pitch: ids(&value, "pitch_view"),
             no_wave: value.get("no_wave").and_then(Value::as_bool).unwrap_or(false),
@@ -215,7 +218,7 @@ impl ViewState {
             "set": self.set.map(|id| id.to_string()),
             "arrangement": self.arrangement.map(|id| id.to_string()),
             "range": self.range.map(|(a, b)| [a, b]), "range_off": self.range_off.map(|(a, b)| [a, b]),
-            "looping": self.looping, "mixer_path": self.mixer_path, "windows": windows, "left": self.left,
+            "looping": self.looping, "mixer_path": self.mixer_path, "windows": windows, "left": self.left, "layout": self.layout,
             "pitch_view": self.pitch.iter().map(TrackId::to_string).collect::<Vec<_>>(),
             "no_wave": self.no_wave, "editor_grid": self.editor_grid.to_json(),
             "editor_lanes": self.editor_lanes.iter().map(|(id, lanes)| {
@@ -278,6 +281,7 @@ mod tests {
             looping: true,
             mixer_path: true,
             left: "inspector".into(),
+            layout: "Edit".into(),
             pitch: [TrackId::new()].into(),
             no_wave: true,
             editor_grid: crate::editor::Grid { value: Some(0.5), n: 3, m: 2 },

@@ -68,14 +68,14 @@
         <div class="tbl"><table>
           <thead><tr><th>Part</th><th>Section, by id</th><th>Status</th></tr></thead>
           <tbody>
-            <tr><td>Layouts, and the three sets of headers</td><td class="k"><a href="#model"><code>#model</code></a></td><td><span class="tag new">proposal</span></td></tr>
+            <tr><td>Layouts, and the three sets of headers</td><td class="k"><a href="#model"><code>#model</code></a></td><td><span class="tag built">as built</span>, putting back the three a <span class="tag new">proposal</span></td></tr>
             <tr><td>Top bar: tools, transport, position, tempo, click, snap</td><td class="k"><a href="#top"><code>#top</code></a></td><td><span class="tag new">as built; a snap switch, the comments' button and typing the signature proposed</span></td></tr>
-            <tr><td>Track headers and their pieces</td><td class="k"><a href="#headers"><code>#headers</code></a></td><td><span class="tag new">proposal</span></td></tr>
+            <tr><td>Track headers and their pieces</td><td class="k"><a href="#headers"><code>#headers</code></a></td><td><span class="tag built">as built</span>, Mix's volume, sends and output a <span class="tag new">proposal</span></td></tr>
             <tr><td>Left zone: inspector, track list, hiding, global lanes</td><td class="k"><a href="#hiding"><code>#hiding</code></a></td><td><span class="tag new">the left zone, the track list with its filter and the global lanes' hiding as built; the zone in a layout proposed</span></td></tr>
             <tr><td>Mixer: strips, Path, detail column</td><td class="k"><a href="#mixer"><code>#mixer</code></a></td><td><span class="tag built">as built; Path's two buttons proposed</span></td></tr>
             <tr><td>Plug-in and built-in windows</td><td class="k"><a href="#plugins"><code>#plugins</code></a></td><td><span class="tag new">a built-in's window, from the mixer, an fx's menu and V, the header's list, the inspector's chain and the palette's lines, as built</span></td></tr>
             <tr><td>Gate, delay, saturator, tuner</td><td class="k"><a href="#builtins"><code>#builtins</code></a></td><td><span class="tag built">as built</span></td></tr>
-            <tr><td>Status line</td><td class="k"><a href="#status"><code>#status</code></a></td><td><span class="tag built">as built, but for the layout chip and the histories</span></td></tr>
+            <tr><td>Status line</td><td class="k"><a href="#status"><code>#status</code></a></td><td><span class="tag built">as built, but for the histories</span></td></tr>
             <tr><td>Items, their zones, the nine tools</td><td class="k"><a href="#items"><code>#items</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Take lanes and comping</td><td class="k"><a href="#takes"><code>#takes</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Automation rows: adding, gestures, modes</td><td class="k"><a href="#automation"><code>#automation</code></a></td><td><span class="tag built">as built</span></td></tr>
@@ -161,6 +161,8 @@
           <li>Actions: <code>view.layout</code> (a choice), <code>view.save_layout</code>, <code>view.update_layout</code>, <code>view.header_preset</code>.</li>
           <li>The rig asserts: choosing <i>Edit</i> leaves the Editor in the lower dock and the Inspector at the left; opening the mixer afterwards makes the chip's text end in <i>changed</i> (<code>texts_in</code> the status line); <i>Update</i> then choosing another layout and coming back restores the mixer.</li>
           <li>In the mock: the chips <i>Layout: Edit</i>, <i>Layout: Mix</i>, <i>Layout: Two screens</i>, and the chip in the status line.</li>
+          <li><b>Built 2026-11-27</b> (<code>window::layouts</code>): the actions above and <code>view.delete_layout</code>, in the palette and the View menu; the chip after the panels' buttons, with the layout icon, the name and <i>· changed</i>, whose click lists the layouts (the one in use ticked), <i>Update “…”</i>, <i>Save layout as…</i> and <i>Delete “…”</i>; <code>layouts.toml</code>, written by Moody, with Record, Edit and Mix built in while there is no file. The project's view keeps the name of the one chosen last; before one is chosen the chip says <i>Layout</i>. The rig asserts the three points above, a mixer in a window of its own saved as <i>Two screens</i> and brought back after <i>Record</i>, and Delete. <b>Differs:</b> the headers' set is one line of a header's menu, <i>Headers show…</i>, which asks in the palette; three lines made that menu taller than the window. Where the system gives no second windows a layout's window is drawn below instead. Putting back the three built in is not built.</li>
+          <li><b>In the code:</b> <code>layouts.rs</code> (<code>Layout</code>, <code>built_in</code>, <code>holds</code>, <code>choose_layout</code>), <code>app/status.rs</code> (the chip), <code>panelwindow.rs</code> (<code>put_panel</code>), <code>context.rs</code> (<code>Target::Layouts</code>).</li>
         </ul></div>
       </div>
     </section>
@@ -235,6 +237,7 @@
           <li><b>Volume</b> is the strip's fader in small, the same value, dragged sideways. It is off in Record, on in Mix.</li>
           <li><b>The colour bar</b> <span class="tag built">as built</span> is 4 points wide and square, and runs the row's full height at the header's left edge; a track inside a folder has it 10 points further in for each level. What marks a group beside it is in <a href="#groups">Folders, groups and presets</a>. <b>In the code:</b> <code>timeline/header.rs</code> (<code>BAR_W</code> 4, <code>BAR_STEP</code> 10, <code>bar_x</code>).</li>
           <li><b>Quiet at rest.</b> Line-two controls at their defaults (pan centred, no fx) are drawn in the faint colour; hovering the row or selecting it brings them up to dim. A row says what is unusual about it without shouting what is normal.</li>
+          <li><b>The three sets</b> <span class="tag built">as built</span> (2026-11-27): the setting <code>headers</code> in <i>Settings › Appearance</i>, <code>view.header_preset</code> in the palette and as <i>Headers show…</i> in a header's menu, and every layout. Record is the header as it was. Mix leaves out the input, freeze and the format, so the instrument, the fx chip, the pan and the mode start under the name. Compact is one line whatever the row's height: no second line, no Edit as one, no takes control. <b>Not built:</b> Mix's volume, sends and output. The rig asserts it (<code>window::layouts</code>). <b>In the code:</b> <code>timeline/header.rs</code> (<code>HeaderSet</code>, <code>header_layout</code>), <code>settings.rs</code>.</li>
         </ul>
       </div>
     </section>
@@ -367,7 +370,7 @@
     </section>
 
     <section class="sec" id="status">
-      <header><span class="eyebrow">7 · Status line</span><h2>The panels' buttons, a message, then pieces</h2><p>The line starts with a button for each panel of the lower zone, mixer and editor, lit while the panel is shown, wherever it lives (<a href="#lower">Panels</a>), and, still to build, the layout in use. Then comes the message, then short pieces on the right, each with a small icon and a click that leads somewhere.</p><span class="tag built">as built, but for the layout chip and the histories</span></header>
+      <header><span class="eyebrow">7 · Status line</span><h2>The panels' buttons, a message, then pieces</h2><p>The line starts with a button for each panel of the lower zone, mixer and editor, lit while the panel is shown, wherever it lives (<a href="#lower">Panels</a>), and the layout in use (<a href="#model">The model</a>). Then comes the message, then short pieces on the right, each with a small icon and a click that leads somewhere.</p><span class="tag built">as built, but for the histories</span></header>
       <div class="body">
         <div class="tbl"><table>
           <thead><tr><th>Piece, left to right</th><th>Shows</th><th>A click</th></tr></thead>

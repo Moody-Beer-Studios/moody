@@ -66,12 +66,22 @@ impl App {
         let settings = self.settings.problems.iter().map(|p| format!("settings.toml: {p}"));
         let themes = self.theme_problems.iter().map(|p| format!("theme {}: {p}", self.settings.text("theme")));
         let macros = self.macros.problems.iter().map(|p| format!("macros.toml: {p}"));
+        let layouts = self.layouts.problems.iter().map(|p| format!("layouts.toml: {p}"));
         let drums = self.drum_map_problems().iter().cloned();
         let maps = self.device_maps.problems.iter().cloned();
         let presets = self.track_presets.problems.iter().cloned();
         let keymap = self.keymap.problems.iter().map(|p| format!("keymap.toml: {p}"));
         let assistant = self.assistant.problems.iter().cloned();
-        keymap.chain(assistant).chain(macros).chain(drums).chain(maps).chain(presets).chain(settings).chain(themes).collect()
+        keymap
+            .chain(assistant)
+            .chain(macros)
+            .chain(layouts)
+            .chain(drums)
+            .chain(maps)
+            .chain(presets)
+            .chain(settings)
+            .chain(themes)
+            .collect()
     }
 
     /// Writes a setting to the settings file and applies it, and says so in the status line.

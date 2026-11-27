@@ -31,6 +31,7 @@ mod inspector;
 mod keymap;
 mod kit;
 mod lanes;
+mod layouts;
 mod loader;
 mod machine;
 mod macros;
@@ -99,7 +100,7 @@ pub use render::{Control, Field, Named, RenderLayout};
 pub use scroll::{Axis, scrolled_views};
 pub use settings::render_settle;
 pub use settingswindow::{Place, PlaceTab, SettingsLayout, SettingsRow};
-pub use timeline::{AutoRowLayout, HeaderLayout};
+pub use timeline::{AutoRowLayout, HeaderLayout, HeaderSet};
 pub use topbar::{BarLayout, GaveWay};
 pub use tracklist::{TrackListChip, TrackListLayout, TrackListRow};
 
