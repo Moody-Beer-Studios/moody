@@ -113,6 +113,16 @@ impl App {
     pub(crate) fn finish_rename(&mut self, keep: bool) {
         let Some(rename) = self.rename.take() else { return };
         let name = rename.text.text().trim();
+        if let Some(kind) = rename.control {
+            // An empty name gives the usual one back.
+            let key = crate::editor::LaneShows::Control(kind).arg();
+            let current = self.session.project().track(rename.track).map(|t| t.props.control_names.get(&key).cloned());
+            if keep && current.is_some_and(|current| current.as_deref().unwrap_or_default() != name) {
+                self.session.view_mut().selection.tracks = [rename.track].into();
+                self.act("track.name_controller", json!({ "control": key, "name": name }));
+            }
+            return;
+        }
         if let Some(lane) = rename.lane {
             let current = self.session.project().lane(lane).map(|(_, l)| l.name.clone());
             if keep && !name.is_empty() && current.is_some_and(|current| current != name) {
@@ -213,6 +223,10 @@ impl App {
             self.held.clear();
             self.tool_down = None;
             self.rename_input(&events);
+        } else if self.editor.typing.is_some() {
+            self.held.clear();
+            self.tool_down = None;
+            self.control_value_input(&events);
         } else if self.palette.is_some() {
             self.held.clear();
             self.tool_down = None;

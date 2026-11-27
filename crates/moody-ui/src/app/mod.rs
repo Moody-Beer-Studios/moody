@@ -212,11 +212,13 @@ pub(crate) enum InputChoice {
 pub(crate) const MIN_TRACK_H: f32 = 24.0;
 pub(crate) const MAX_TRACK_H: f32 = 520.0;
 
-/// A track name being edited in its header, or with `lane` the name of one of its takes.
+/// A track name being edited in its header, with `lane` the name of one of its takes, or
+/// with `control` the track's name for that controller, in the Editor's lane of it.
 pub(crate) struct Rename {
     pub track: TrackId,
     pub text: TextField,
     pub lane: Option<LaneId>,
+    pub control: Option<moody_model::ControlKind>,
 }
 
 /// A latency measurement in progress: the engine is playing the probe and recording it.

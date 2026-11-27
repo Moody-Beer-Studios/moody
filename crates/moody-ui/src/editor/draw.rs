@@ -127,15 +127,21 @@ impl App {
         if let Some(x) = self.editor.anchor.map(|at| layout.x_of(at).round()).filter(|x| layout.notes.x_range().contains(*x)) {
             painter.line_segment([pos2(x, layout.notes.top()), pos2(x, layout.notes.bottom())], Stroke::new(1.0, t.text));
         }
-        self.draw_editor_velocity(painter, layout, &item);
+        for lane in &layout.lanes {
+            self.draw_editor_lane(painter, layout, lane, &item);
+        }
         // The playhead, through the ruler, the notes and the velocity lane.
         let x = layout.x_of(self.cursor()).round();
         if x >= layout.notes.left() && x <= layout.notes.right() {
             let stroke = Stroke::new(1.0, t.accent);
             painter.line_segment([pos2(x, layout.ruler.top()), pos2(x, layout.notes.bottom())], stroke);
-            painter.line_segment([pos2(x, layout.velocity.top()), pos2(x, layout.velocity.bottom())], stroke);
+            for lane in &layout.lanes {
+                painter.line_segment([pos2(x, lane.rect.top()), pos2(x, lane.rect.bottom())], stroke);
+            }
         }
         self.draw_drag_label(painter, layout, hover);
+        self.draw_value_typing(painter, layout);
+        self.draw_name_typing(painter, layout);
         self.draw_key_menu(painter, layout, hover);
         if let EdPress::Band { at, moved: true, .. } = self.editor.press
             && let Some(p) = hover
@@ -412,14 +418,27 @@ impl App {
         }
     }
 
+    /// The field a lane's name is typed in, over the lanes and the playhead.
+    fn draw_name_typing(&self, painter: &Painter, layout: &EditorLayout) {
+        let Some(rename) = self.rename.as_ref() else { return };
+        let Some(lane) = rename.control.and_then(|kind| layout.lane_of(kind)) else { return };
+        let field = lane.name_field();
+        let at = pos2(field.left() + 3.0, field.center().y);
+        crate::kit::value::typing(painter, &self.theme, field, &rename.text, at, FontId::proportional(10.0));
+    }
+
     /// The lane's name, a menu: what it shows, the controller's number under it, and the
     /// menu's mark.
-    fn draw_lane_name(&self, painter: &Painter, layout: &EditorLayout) {
+    fn draw_lane_name(&self, painter: &Painter, lane: &super::EditorLane) {
         let t = &self.theme;
-        let label = layout.velocity_label;
+        let label = lane.label;
         let font = FontId::proportional(10.0);
-        let (name, number) = match layout.control.kind {
-            Some(_) => (layout.control.name.as_str(), layout.control.number.as_str()),
+        // Its name being typed: the field is drawn over the lanes (`draw_name_typing`).
+        if lane.control.kind.is_some() && self.rename.as_ref().is_some_and(|r| r.control == lane.control.kind) {
+            return;
+        }
+        let (name, number) = match lane.control.kind {
+            Some(_) => (lane.control.name.as_str(), lane.control.number.as_str()),
             None => ("Velocity", ""),
         };
         // The keys leave 42 points: a name such as Mod wheel takes two lines, and one that
@@ -447,14 +466,15 @@ impl App {
         }
     }
 
-    /// The velocity lane: a bar a note, as tall as it is played hard.
-    fn draw_editor_velocity(&self, painter: &Painter, layout: &EditorLayout, item: &moody_model::Item) {
+    /// A lane under the notes: its name, and a controller's events or the velocity's bars,
+    /// a bar a note, as tall as it is played hard.
+    fn draw_editor_lane(&self, painter: &Painter, layout: &EditorLayout, laid: &super::EditorLane, item: &moody_model::Item) {
         let t = &self.theme;
-        let lane = layout.velocity;
+        let lane = laid.rect;
         painter.rect_filled(lane, 2.0, t.groove);
-        self.draw_lane_name(painter, layout);
-        if layout.control.kind.is_some() {
-            return self.draw_control_lane(painter, layout, item);
+        self.draw_lane_name(painter, laid);
+        if laid.control.kind.is_some() {
+            return self.draw_control_lane(painter, laid, item);
         }
         let clip = painter.with_clip_rect(lane);
         let selection = &self.session.view().selection.notes;

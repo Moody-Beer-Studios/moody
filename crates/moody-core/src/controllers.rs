@@ -12,7 +12,7 @@ use crate::actions::{ActionDef, GLOBAL, edit, has_tracks};
 use crate::args::{Args, Param};
 use crate::session::Txn;
 use moody_model::midi::program_value;
-use moody_model::{AutoLane, AutoOwner, AutoTarget, DeviceMap, MidiOut, Op, TrackId};
+use moody_model::{AutoLane, AutoOwner, AutoTarget, ControlKind, DeviceMap, MidiOut, Op, TrackId, TrackProps};
 
 pub(crate) fn actions() -> Vec<ActionDef> {
     const OUTPUT: &[Param] = &[
@@ -24,7 +24,12 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::text("lane", "An automation lane's id", None),
         Param::text("name", "What it is called; empty names it after what it moves again", Some("")),
     ];
+    const NAME: &[Param] = &[
+        Param::text("control", "The controller: cc0 to cc127, bend or pressure", None),
+        Param::text("name", "What it is called on the tracks; empty gives the device map's, or the usual one, back", Some("")),
+    ];
     vec![
+        edit("track.name_controller", "Name a controller of the tracks", GLOBAL, NAME, has_tracks, name_controller),
         edit("track.set_midi_output", "Set where the tracks' MIDI goes", GLOBAL, OUTPUT, has_tracks, set_output),
         edit("track.set_device_map", "Set the tracks' device map", GLOBAL, MAP, has_tracks, set_map),
         edit("automation.rename", "Rename automation lane", GLOBAL, RENAME, crate::actions::always, rename),
@@ -35,6 +40,7 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("track.set_midi_output", "midi out, hardware, port, channel, pedal, synth, external, helix"),
     ("track.set_device_map", "device map, controller names, instrument definition, patch names, pedal"),
     ("automation.rename", "name lane, controller name, cc name"),
+    ("track.name_controller", "controller name, cc name, rename controller, cutoff, editor lane"),
 ];
 
 /// The map `id` names, of those there are.
@@ -52,16 +58,68 @@ pub(crate) fn lane(t: &Txn, track: TrackId, target: &AutoTarget) -> AutoLane {
         let most = device.and_then(|m| m.programs.iter().map(|p| program_value(p.bank, p.number)).reduce(f64::max));
         return AutoLane::controller(target.clone(), generic, true, 0.0, most.unwrap_or(127.0).max(127.0));
     }
+    let called = t.project().track(track).map_or_else(|| named(device, target), |tr| called(device, &tr.props, target));
     match device.and_then(|m| m.controller(target)) {
         Some(c) => {
             let (lo, hi) = c.range();
-            AutoLane::controller(target.clone(), format!("{generic} · {}", c.name), c.stepped(), lo as f64, hi.max(lo + 1) as f64)
+            AutoLane::controller(target.clone(), called, c.stepped(), lo as f64, hi.max(lo + 1) as f64)
         }
         None => {
             let most = if *target == AutoTarget::Bend { 16383.0 } else { 127.0 };
-            AutoLane::controller(target.clone(), generic, false, 0.0, most)
+            AutoLane::controller(target.clone(), called, false, 0.0, most)
         }
     }
+}
+
+/// How `control_names` names `kind`: "cc74", "bend", "pressure", "program".
+pub fn control_key(kind: ControlKind) -> String {
+    match kind {
+        ControlKind::Cc(n) => format!("cc{n}"),
+        ControlKind::PitchBend => "bend".into(),
+        ControlKind::Pressure => "pressure".into(),
+        ControlKind::Program { .. } => "program".into(),
+    }
+}
+
+/// What a controller row of `target` on a track with `props` is called: the name typed for
+/// it on the track, else the device map's, else what it sends.
+fn called(map: Option<&DeviceMap>, props: &TrackProps, target: &AutoTarget) -> String {
+    let own = target.control().and_then(|k| props.control_names.get(&control_key(k)));
+    match own {
+        Some(name) => format!("{} · {name}", target.midi_name().unwrap_or_default()),
+        None => named(map, target),
+    }
+}
+
+/// `track.name_controller`: a name of the tracks' own for a controller, which their
+/// automation row for it takes too; an empty one gives the map's back.
+fn name_controller(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let kind = crate::item_controls::kind_of(a.text("control"))?;
+    let (key, name) = (control_key(kind), a.text("name").trim().to_string());
+    let target = AutoTarget::of_control(kind);
+    let tracks: Vec<TrackId> = t.view.selection.tracks.iter().copied().collect();
+    for id in tracks {
+        let Some(track) = t.project().track(id).cloned() else { continue };
+        let mut props = track.props.clone();
+        match name.is_empty() {
+            true => _ = props.control_names.remove(&key),
+            false => _ = props.control_names.insert(key.clone(), name.clone()),
+        }
+        if props == track.props {
+            continue;
+        }
+        t.apply(Op::SetTrack { id, props: props.clone() })?;
+        let device = map(t.device_maps, props.device_map.as_deref()).cloned();
+        let mut automation = crate::automation::automation_of(t, AutoOwner::Track(id));
+        let before = automation.clone();
+        for l in automation.lanes.iter_mut().filter(|l| l.target == target) {
+            l.name = called(device.as_ref(), &props, &target);
+        }
+        if automation != before {
+            crate::automation::set(t, AutoOwner::Track(id), automation)?;
+        }
+    }
+    Ok(())
 }
 
 fn set_output(t: &mut Txn, a: &Args) -> Result<(), Error> {

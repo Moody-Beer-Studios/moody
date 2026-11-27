@@ -36,7 +36,9 @@ pub(crate) const PIANO_KEY: Place = Place(Z, "Piano key");
 pub(crate) const DRUM_ROW: Place = Place(Z, "Drum row's name");
 pub(crate) const VELOCITY_BAR: Place = Place(Z, "Velocity bar");
 pub(crate) const VELOCITY_LANE: Place = Place(Z, "Velocity lane beside the bars");
-pub(crate) const LANE_NAME: Place = Place(Z, "Name of the lane under the notes");
+pub(crate) const LANE_NAME: Place = Place(Z, "Name of a lane under the notes");
+pub(crate) const LANE_FIELD: Place = Place(Z, "Name or value being typed in a lane");
+pub(crate) const LANE_BORDER: Place = Place(Z, "Border over a lane under the notes");
 pub(crate) const CONTROL_EVENT: Place = Place(Z, "Controller event in the lane");
 pub(crate) const CONTROL_LANE: Place = Place(Z, "Controller lane off its events");
 pub(crate) const NOTE_BODY: Place = Place(Z, "Note body");
@@ -114,6 +116,8 @@ const ALL: &[Place] = &[
     VELOCITY_BAR,
     VELOCITY_LANE,
     LANE_NAME,
+    LANE_FIELD,
+    LANE_BORDER,
     CONTROL_EVENT,
     CONTROL_LANE,
     NOTE_BODY,
@@ -266,9 +270,15 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(&[VELOCITY_LANE], Click, Tools::ANY, Keys::ANY, "no bar is within 4 points of the pointer"),
     nothing(&[VELOCITY_LANE], Drag, Tools::ANY, Keys::ANY, "no bar was taken at the press"),
     // The lane's name and the controller lane (`editor/lane.rs`).
-    on(&[LANE_NAME], Click, Tools::ANY, Keys::ANY, "Opens the lane's menu on the press: Velocity, the controllers the item has events of (a dot and how many), those the track's device map names, Pitch bend and Pressure, then Other controller…, which asks in the palette with all 128. What the lane shows is kept per track while the app runs.")
+    on(&[LANE_NAME], Click, Tools::ANY, Keys::ANY, "Opens the lane's menu on the press: Velocity, the controllers the item has events of (a dot and how many), those the track's device map names, Pitch bend and Pressure, then Other controller…, which asks in the palette with all 128; a kind another lane shows is left out. Then Add a lane below and Remove lane (not the last). Which lanes a track shows is kept with the view.")
         .when("Left of the lane, under the keys or the drums' names"),
     nothing(&[LANE_NAME], Drag, Tools::ANY, Keys::ANY, "the menu opens at the press"),
+    on(&[LANE_BORDER], Drag, Tools::ANY, Keys::ANY, "Drags the lane's height, from 32 to 160 points, as far as the grid keeps six rows; a label says the height. Kept per track with the view.")
+        .when("The gap over the lane, from its name to the Editor's right edge; starts after 2 points")
+        .cursor("ResizeVertical"),
+    nothing(&[LANE_BORDER], Click, Tools::ANY, Keys::ANY, "the border only drags"),
+    nothing(&[LANE_FIELD], Click, Tools::ANY, Keys::ANY, "a press in the name or the value being typed is left to the text; one anywhere else keeps what was typed"),
+    on(&[LANE_BORDER], Escape, Tools::ANY, Keys::ANY, "Gives the lane back the height it had at the press."),
     on(&[CONTROL_EVENT], Click, CONTROL_SELECTING, PLAIN, "Selects the event alone, and no notes: at the press when it was not selected, on release when it was one of several.")
         .when("The dot nearest the pointer within 6 points, while the lane shows a controller; other tools work as Select"),
     on(&[CONTROL_EVENT], Click, CONTROL_SELECTING, SHIFTED, "Adds the event to the selection, or takes it out, at the press."),
@@ -276,6 +286,10 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[CONTROL_EVENT], Drag, CONTROL_SELECTING, PLAIN, "Moves the selected events in time, on the Editor's grid, and in value, as one undo step; a label says the controller, the value and the position. ⇧ is finer in value, read every frame; ⌘: not snapped, read every frame. An event stays inside the item.")
         .when("Starts after 3 points; ⇧ or ⌘ at the press toggles instead and no drag follows")
         .cursor("Grabbing"),
+    on(&[CONTROL_EVENT], Double, CONTROL_SELECTING, PLAIN, "Types the event's value in a box beside its dot: Enter sets it, as one undo step, Escape leaves it; a press elsewhere sets it too.")
+        .when("The second press on the same event"),
+    on(&[CONTROL_LANE], Double, CONTROL_SELECTING, Keys::PLAIN.free(CTRL), "Adds an event at the Editor's grid step under the pointer, at the value held there (that of the event before it, else the one after, else the pointer's height), and selects it.")
+        .when("The second press off the events in the same lane; ⌘ at the press: not snapped"),
     on(&[CONTROL_LANE], Click, CONTROL_SELECTING, Keys::PLAIN.free(CTRL), "Lets go of the events, on release.")
         .when("Off the dots, while the lane shows a controller"),
     on(&[CONTROL_LANE], Click, CONTROL_SELECTING, Keys::held(SHIFT).free(CMD | CTRL), "Keeps the events selected: a drag from here adds those it takes."),

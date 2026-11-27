@@ -74,12 +74,14 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             after_removal(t, a, b);
             *t.clipboard = Some(clip);
             *t.note_clip = None;
+            *t.control_clip = None;
             Ok(())
         }),
         edit("range.copy", "Copy time", TIMELINE, &[], has_range, |t, _| {
             let (a, b) = range(t)?;
             *t.clipboard = Some(take(t, a, b));
             *t.note_clip = None;
+            *t.control_clip = None;
             Ok(())
         }),
         edit("range.paste", "Paste time", TIMELINE, &[], has_clip, |t, _| {

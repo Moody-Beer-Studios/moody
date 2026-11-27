@@ -123,3 +123,31 @@ fn a_split_leaves_each_half_the_events_inside_it() {
     assert_eq!(inside(&halves[0]), [1, 2]);
     assert_eq!(inside(&halves[1]), [3, 4]);
 }
+
+#[test]
+fn events_copied_or_cut_paste_at_the_cursor_over_those_of_their_kind_and_copying_notes_forgets_them() {
+    let (mut s, id) = song();
+    let wheel = ControlKind::Cc(1);
+    s.run("control.draw", json!({ "kind": "cc1", "beats": "0,0.5", "values": "10,20" })).unwrap();
+    s.run("control.add", json!({ "kind": "cc1", "beat": 2.5, "value": 99 })).unwrap();
+    s.run("control.select", json!({ "events": "0,1" })).unwrap();
+    s.run("control.copy", json!({})).unwrap();
+    assert_eq!(s.control_clip().map(|c| c.len()), Some(2));
+    // At beat 2: the 99 between the two pasted is drawn over.
+    s.view_mut().cursor = 2.0 * BEAT;
+    s.run("control.paste", json!({ "item": id.to_string() })).unwrap();
+    assert_eq!(events(&s, id, wheel), [(0, 10), (PPQ / 2, 20), (2 * PPQ, 10), (5 * PPQ / 2, 20)]);
+    assert_eq!(selected(&s), [2, 3], "the pasted are selected");
+    assert_eq!(s.undo_title(), Some("Paste controller events"));
+    // Past the item's end the rest is left out; outside it, refused.
+    s.run("control.paste", json!({ "item": id.to_string(), "beat": 3.75 })).unwrap();
+    assert_eq!(events(&s, id, wheel).last(), Some(&(15 * PPQ / 4, 10)));
+    assert!(s.run("control.paste", json!({ "item": id.to_string(), "beat": 5.0 })).is_err());
+    // Cut takes them out; notes copied empty the events' clipboard.
+    s.run("control.select", json!({ "events": "0" })).unwrap();
+    s.run("control.cut", json!({})).unwrap();
+    assert_eq!(events(&s, id, wheel)[0], (PPQ / 2, 20));
+    assert_eq!(s.control_clip().map(|c| c.len()), Some(1));
+    s.run("note.copy", json!({ "item": id.to_string(), "notes": "0" })).unwrap();
+    assert!(s.control_clip().is_none() && s.note_clip().is_some());
+}

@@ -175,6 +175,9 @@ pub struct Session {
     /// The notes `note.copy` or `note.cut` took, for `note.paste`, counted from the first
     /// one's start. There is one clipboard: a copy of time empties this, and the reverse.
     note_clip: Option<Vec<moody_model::Note>>,
+    /// The controller events `control.copy` or `control.cut` took, for `control.paste`,
+    /// counted from the first one's tick; copying notes or time empties it, and the reverse.
+    control_clip: Option<Vec<moody_model::Control>>,
     /// What the frontend has worked out about the sources so far (D-8, D-11).
     analysis: HashMap<SourceId, Arc<Analysis>>,
     /// The pitch the frontend found of each source so far (16a), and the notes found in it
@@ -222,6 +225,8 @@ pub struct Txn<'a> {
     pub clipboard: &'a mut Option<crate::ripple::RangeClip>,
     /// The notes copied, which the note actions read and write.
     pub note_clip: &'a mut Option<Vec<moody_model::Note>>,
+    /// The controller events copied, which the control actions read and write.
+    pub control_clip: &'a mut Option<Vec<moody_model::Control>>,
     /// The sources analysed so far.
     pub analysis: &'a HashMap<SourceId, Arc<Analysis>>,
     /// The sources whose notes are found so far, which the pitch actions read.
@@ -415,6 +420,7 @@ impl Session {
             touched: false,
             clipboard: None,
             note_clip: None,
+            control_clip: None,
             analysis: HashMap::new(),
             pitch: HashMap::new(),
             sung: HashMap::new(),
@@ -594,6 +600,12 @@ impl Session {
         self.note_clip.as_deref()
     }
 
+    /// The controller events last copied or cut, which `control.paste` puts in; none when
+    /// notes or time were copied since.
+    pub fn control_clip(&self) -> Option<&[moody_model::Control]> {
+        self.control_clip.as_deref()
+    }
+
     /// Tells `automation.add` what the plug-in in slot `fx` says of its parameters.
     pub fn set_plugin_params(&mut self, fx: FxId, params: Vec<PluginParam>) {
         self.plugin_params.insert(fx, params);
@@ -755,6 +767,7 @@ impl Session {
             track_presets: &self.track_presets,
             clipboard: &mut self.clipboard,
             note_clip: &mut self.note_clip,
+            control_clip: &mut self.control_clip,
             analysis: &self.analysis,
             sung: &self.sung,
             inverses: Vec::new(),

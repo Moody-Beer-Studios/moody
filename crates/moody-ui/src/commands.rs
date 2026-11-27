@@ -106,8 +106,16 @@ const DIVISION_PARAMS: &[Param] =
     &[Param::text("division", "straight, dotted, triplets, quintuplets, septuplets, or n:m (n in the time of m)", None)];
 const TUPLET_PARAMS: &[Param] =
     &[Param::text("tuplet", "n for n in the time of the power of two below it (5, 7, 11), or n:m (7:8)", None)];
-const EDITOR_LANE_PARAMS: &[Param] =
-    &[Param::text("shows", "velocity, cc0 to cc127 (or a controller's name: Mod wheel), bend or pressure", None)];
+const EDITOR_LANE_PARAMS: &[Param] = &[
+    Param::text("shows", "velocity, cc0 to cc127 (or a controller's name: Mod wheel), bend or pressure", None),
+    Param::num("lane", "The lane, counted from 1 at the top; 0 is the last", Some(1.0)),
+];
+const EDITOR_ADD_LANE_PARAMS: &[Param] = &[
+    Param::text("shows", "What it shows; empty is a controller of the item's that no lane shows, else the mod wheel", Some("")),
+    Param::num("lane", "The lane it goes below, counted from 1 at the top; 0 is the last", Some(0.0)),
+];
+const EDITOR_REMOVE_LANE_PARAMS: &[Param] =
+    &[Param::num("lane", "The lane, counted from 1 at the top; 0 is the last", Some(0.0))];
 const MONITOR_LEVEL_PARAMS: &[Param] = &[Param::num("db", "The monitor level in decibels, apart from the master's fader", None)];
 
 const fn with(id: &'static str, title: &'static str, also: &'static str, params: &'static [Param]) -> Command {
@@ -286,6 +294,24 @@ pub(crate) const COMMANDS: &[Command] = &[
         "Editor lane: velocity, a CC, the bend or the pressure",
         "controller lane, cc, mod wheel, sustain, pedal, pitch bend, aftertouch, pressure, expression, velocity lane, midi",
         EDITOR_LANE_PARAMS,
+    ),
+    with(
+        crate::editor::ADD_LANE,
+        "Editor: add a lane below",
+        "controller lane, another lane, cc lane, more lanes, midi",
+        EDITOR_ADD_LANE_PARAMS,
+    ),
+    with(
+        crate::editor::RENAME_LANE,
+        "Editor: rename a controller lane",
+        "controller name, cc name, name lane, cutoff, midi",
+        EDITOR_REMOVE_LANE_PARAMS,
+    ),
+    with(
+        crate::editor::REMOVE_LANE,
+        "Editor: remove a lane",
+        "controller lane, close lane, hide lane, fewer lanes, midi",
+        EDITOR_REMOVE_LANE_PARAMS,
     ),
     command(
         "editor.vibrato",

@@ -48,6 +48,9 @@ pub(crate) struct ViewState {
     pub no_wave: bool,
     /// The Editor's grid, chosen by hand or following the zoom.
     pub editor_grid: crate::editor::Grid,
+    /// The Editor's lanes under the notes, for the tracks that show more than velocity
+    /// alone: what each shows (as `editor.lane` takes it) and how high, top to bottom.
+    pub editor_lanes: BTreeMap<TrackId, Vec<(String, f64)>>,
     /// The comments: which the list shows ("open"), whether the pins are hidden, and for
     /// each conversation the newest line about it when it was last open (what was read).
     pub comment_filter: String,
@@ -162,6 +165,24 @@ impl ViewState {
             no_wave: value.get("no_wave").and_then(Value::as_bool).unwrap_or(false),
             // Missing in files from before the grid was chosen: it follows the zoom.
             editor_grid: value.get("editor_grid").map(crate::editor::Grid::read).unwrap_or_default(),
+            // Missing in files from before there were lanes to choose: velocity alone. A lane
+            // that cannot be read is left out; a track left with none has velocity.
+            editor_lanes: value
+                .get("editor_lanes")
+                .and_then(Value::as_object)
+                .map(|map| {
+                    let lane = |v: &Value| {
+                        let pair = v.as_array()?;
+                        let h = pair.get(1)?.as_f64().filter(|h| (16.0..=400.0).contains(h))?;
+                        Some((pair.first()?.as_str()?.to_string(), h))
+                    };
+                    let entry = |(id, v): (&String, &Value)| {
+                        let lanes: Vec<_> = v.as_array()?.iter().filter_map(lane).collect();
+                        Some((id.parse().ok()?, lanes)).filter(|(_, l): &(TrackId, Vec<_>)| !l.is_empty())
+                    };
+                    map.iter().filter_map(entry).collect()
+                })
+                .unwrap_or_default(),
             // Missing in files from before the list of comments: open ones, shown, none read.
             comment_filter: value.get("comment_filter").and_then(Value::as_str).unwrap_or_default().to_string(),
             comments_hidden: value.get("comments_hidden").and_then(Value::as_bool).unwrap_or(false),
@@ -197,6 +218,9 @@ impl ViewState {
             "looping": self.looping, "mixer_path": self.mixer_path, "windows": windows, "left": self.left,
             "pitch_view": self.pitch.iter().map(TrackId::to_string).collect::<Vec<_>>(),
             "no_wave": self.no_wave, "editor_grid": self.editor_grid.to_json(),
+            "editor_lanes": self.editor_lanes.iter().map(|(id, lanes)| {
+                (id.to_string(), lanes.iter().map(|(shows, h)| json!([shows, h])).collect::<Vec<_>>())
+            }).collect::<BTreeMap<_, _>>(),
             "comment_filter": self.comment_filter, "comments_hidden": self.comments_hidden,
             "comments_read": self.comments_read.iter().map(|(c, e)| (c.to_string(), e.to_string())).collect::<BTreeMap<_, _>>(),
         });
@@ -257,6 +281,7 @@ mod tests {
             pitch: [TrackId::new()].into(),
             no_wave: true,
             editor_grid: crate::editor::Grid { value: Some(0.5), n: 3, m: 2 },
+            editor_lanes: [(TrackId::new(), vec![("velocity".to_string(), 48.0), ("cc1".to_string(), 90.0)])].into(),
             comment_filter: "all".into(),
             comments_hidden: true,
             comments_read: [(ConversationId::new(), EventId::new())].into(),
