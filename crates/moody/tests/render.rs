@@ -217,6 +217,19 @@ fn moody_render_runs_a_preset_of_the_project_and_writes_what_the_window_would() 
 }
 
 #[test]
+fn moody_render_writes_an_mp3_at_the_bitrate_asked_for() {
+    let song = song();
+    let out = song.render(&["--format", "mp3", "--bitrate", "192k"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let files = written(&out);
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].extension().unwrap(), "mp3");
+    let bytes = std::fs::read(&files[0]).unwrap();
+    // The first frame's header: MPEG-1 Layer III, 192 kbps (index 11), 48 kHz (index 1).
+    assert_eq!((bytes[0], bytes[1] & 0xfe, bytes[2] >> 4, (bytes[2] >> 2) & 3), (0xff, 0xfa, 11, 1));
+}
+
+#[test]
 fn moody_render_fails_for_what_is_not_there_and_says_why() {
     let song = song();
     let out = song.render(&["--range", "section:Bridge"]);
@@ -224,9 +237,12 @@ fn moody_render_fails_for_what_is_not_there_and_says_why() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("there is no section \"Bridge\""));
     let out = song.render(&["--preset", "Nope"]);
     assert_eq!(out.status.code(), Some(2));
-    let out = song.render(&["--format", "mp3"]);
+    let out = song.render(&["--format", "ogg"]);
     assert_eq!(out.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("not a format: mp3"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not a format: ogg"));
+    let out = song.render(&["--format", "mp3", "--bitrate", "300"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not an MP3 bitrate: 300"));
     // The selection is the window's: there is none here, so that file is not written.
     let out = song.render(&["--range", "selection,song"]);
     assert_eq!(out.status.code(), Some(1));
