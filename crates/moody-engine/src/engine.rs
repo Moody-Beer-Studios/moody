@@ -1003,6 +1003,12 @@ impl Engine {
         self.control.shared.leg()
     }
 
+    /// Says the transport is in the `leg`th stretch of the route, where the stretches
+    /// that hold it are more than one (a route changed while it plays).
+    pub fn set_leg(&mut self, leg: usize) {
+        self.control.send(Cmd::Leg(leg));
+    }
+
     /// Moves the transport to `secs` in the `leg`th stretch of the route.
     pub fn seek_leg(&mut self, leg: usize, secs: f64) {
         self.control.send(Cmd::Seek(secs));

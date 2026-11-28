@@ -197,8 +197,8 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("PointingHand"),
     nothing(&[ARR_BUTTON], Drag, ANY, Keys::ANY, "the button waits for its release and follows nothing"),
     on(&[ARR_BUTTON], Escape, ANY, Keys::ANY, "Lets go of the button: its release does nothing."),
-    on(&[ARR_ENTRY], Click, ANY, Keys::ANY, "Puts the playhead at the start of the entry's section, on release.")
-        .when("Let go within 4 points of the press; not while playing"),
+    on(&[ARR_ENTRY], Click, ANY, Keys::ANY, "Puts the playhead at the start of the entry's section, on release; while the arrangement shown plays, queues the entry, outlined, to play from the next bar line.")
+        .when("Let go within 4 points of the press"),
     on(&[ARR_ENTRY], Drag, ANY, Keys::ANY, "Moves the entry to the place the line shows when it is let go over the list. Let go on its own place or beside the list it stays.")
         .when("Starts after 4 points")
         .cursor("Grabbing"),

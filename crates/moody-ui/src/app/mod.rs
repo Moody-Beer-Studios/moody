@@ -379,6 +379,8 @@ pub struct App {
     engine_played: bool,
     /// The entry of the arrangement being played, counted from 0.
     pub(crate) entry_now: Option<usize>,
+    /// A step to another entry by hand, waiting for the next bar line (`arrangements.rs`).
+    pub(crate) stepped: Option<crate::arrangements::Stepped>,
     pub(crate) input_menu: Option<InputMenu>,
     pub(crate) rename: Option<Rename>,
     /// The Sections and Tempo lanes: what is picked, dragged or being typed into.
@@ -667,6 +669,7 @@ impl App {
             route_sent: None,
             engine_played: false,
             entry_now: None,
+            stepped: None,
             input_menu: None,
             rename: None,
             lane: Lanes::default(),
