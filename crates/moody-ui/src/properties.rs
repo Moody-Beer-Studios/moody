@@ -31,6 +31,8 @@ pub(crate) struct Properties {
     frame: Option<Rect>,
     /// Where the line that leads to a file's items was drawn, and the file.
     link: Option<(Rect, SourceId)>,
+    /// Where "Find…" of an offline file was drawn, and the file.
+    find: Option<(Rect, SourceId)>,
     /// The size of the file last asked about, by its path: asked once, not every frame.
     size: Option<(PathBuf, Option<u64>)>,
 }
@@ -45,6 +47,8 @@ pub(crate) enum Line {
     Link(&'static str, String, SourceId),
     /// The part of its file an item plays, as shares of the file's length.
     Part(f32, f32),
+    /// "Find…", that looks for a missing file.
+    Find(SourceId),
     /// Said alone: that nothing is selected.
     Note(String),
 }
@@ -96,6 +100,11 @@ impl App {
     /// Where the line that leads to the file's items is, while the window is inside the main one.
     pub fn properties_link(&self) -> Option<Rect> {
         self.properties.link.filter(|_| self.properties.open).map(|(rect, _)| rect)
+    }
+
+    /// Where "Find…" of an offline file is, while the window is inside the main one.
+    pub fn properties_find(&self) -> Option<Rect> {
+        self.properties.find.filter(|_| self.properties.open).map(|(rect, _)| rect)
     }
 
     /// The items that play a file, in the order of time.
@@ -163,6 +172,9 @@ impl App {
             lines.push(Line::Value("Size", size_text(size)));
         }
         lines.push(Line::Link("Used by", count(self.items_playing(source.id).len(), "item"), source.id));
+        if offline {
+            lines.push(Line::Find(source.id));
+        }
     }
 
     /// The file of the one item selected, when it plays one.
@@ -293,6 +305,10 @@ impl App {
     }
 
     fn properties_press(&mut self, p: egui::Pos2) {
+        if let Some((_, source)) = self.properties.find.filter(|(rect, _)| rect.contains(p)) {
+            self.did(places::PROPS_FIND, Kind::Click);
+            return self.run_command(crate::mediapanel::FIND_FILE, serde_json::json!({ "source": source.to_string() }));
+        }
         match self.properties.link.filter(|(rect, _)| rect.contains(p)) {
             Some((_, source)) => {
                 self.did(places::PROPS_USED, Kind::Click);
@@ -306,7 +322,7 @@ impl App {
     /// else one inside the main window.
     pub(crate) fn properties_ui(&mut self, ctx: &egui::Context) {
         if !self.properties.open {
-            (self.properties.rect, self.properties.frame, self.properties.link) = (None, None, None);
+            (self.properties.rect, self.properties.frame, self.properties.link, self.properties.find) = (None, None, None, None);
             return;
         }
         let file = self.properties_file();
@@ -320,14 +336,15 @@ impl App {
         let height = 2.0 * PAD + lines.len() as f32 * ROW_H;
         let theme = self.theme.clone();
         let embedded = ctx.embed_viewports();
-        let draw = |ui: &mut egui::Ui| -> (Rect, Option<(Rect, SourceId)>) {
+        type Pressed = Option<(Rect, SourceId)>;
+        let draw = |ui: &mut egui::Ui| -> (Rect, Pressed, Pressed) {
             let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, height), egui::Sense::hover());
             let painter = ui.painter();
             if !embedded {
                 painter.rect_filled(ui.ctx().content_rect(), 0.0, theme.panel);
             }
             let (body, small) = (FontId::proportional(11.5), FontId::proportional(10.0));
-            let mut link = None;
+            let (mut link, mut find) = (None, None);
             let mut y = rect.top() + PAD;
             for line in &lines {
                 let mid = y + ROW_H * 0.5;
@@ -374,13 +391,21 @@ impl App {
                             Rect::from_min_max(pos2(x(*from), whole.top()), pos2(x(*to).max(x(*from) + 2.0), whole.bottom()));
                         painter.rect_filled(part, 2.0, theme.accent);
                     }
+                    Line::Find(source) => {
+                        let at = pos2(left + VALUE_X, mid);
+                        let drawn = painter.text(at, Align2::LEFT_CENTER, "Find…", body.clone(), theme.accent);
+                        painter.hline(drawn.x_range(), drawn.bottom() - 1.0, egui::Stroke::new(1.0, theme.line));
+                        let after = pos2(drawn.right() + 8.0, mid);
+                        painter.text(after, Align2::LEFT_CENTER, "near the project first", small.clone(), theme.dim);
+                        find = Some((drawn.expand2(vec2(4.0, 3.0)), *source));
+                    }
                     Line::Note(words) => {
                         painter.text(pos2(left, mid), Align2::LEFT_CENTER, words, body.clone(), theme.dim);
                     }
                 }
                 y += ROW_H;
             }
-            (rect, link)
+            (rect, link, find)
         };
         let mut close = false;
         if embedded {
@@ -396,23 +421,27 @@ impl App {
             let shown = window.show(ctx, draw);
             self.properties.frame = shown.as_ref().map(|shown| shown.response.rect);
             let drawn = shown.and_then(|shown| shown.inner);
-            (self.properties.rect, self.properties.link) = (drawn.map(|(rect, _)| rect), drawn.and_then(|(_, link)| link));
+            self.properties.rect = drawn.map(|(rect, _, _)| rect);
+            (self.properties.link, self.properties.find) = (drawn.and_then(|d| d.1), drawn.and_then(|d| d.2));
             close = !open;
         } else {
             let builder = egui::ViewportBuilder::default()
                 .with_title("Properties")
                 .with_inner_size([WIDTH, height.max(120.0)])
                 .with_resizable(false);
-            let (mut draw, mut link, mut press) = (Some(draw), None, None);
+            let (mut draw, mut link, mut find, mut press) = (Some(draw), None, None, None);
             ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("properties"), builder, |ui, _| {
-                link = draw.take().and_then(|draw| draw(ui).1);
+                if let Some(draw) = draw.take() {
+                    (_, link, find) = draw(ui);
+                }
                 press = crate::pointer::press_in(ui);
                 // Its own close button, and the key that opened it while it has the keys.
                 close = ui.input(|i| i.viewport().close_requested() || (i.modifiers.command && i.key_pressed(egui::Key::I)));
             });
             // The main window's pointer does not reach a window of its own: its press is read there.
-            (self.properties.rect, self.properties.frame, self.properties.link) = (None, None, link);
-            if let Some(p) = press.filter(|p| link.is_some_and(|(rect, _)| rect.contains(*p))) {
+            (self.properties.rect, self.properties.frame, self.properties.link, self.properties.find) = (None, None, link, find);
+            let pressed = |p: &egui::Pos2| [link, find].iter().flatten().any(|(rect, _)| rect.contains(*p));
+            if let Some(p) = press.filter(pressed) {
                 self.properties_press(p);
             }
         }

@@ -32,6 +32,8 @@ const BUTTON_H: f32 = panel::BUTTON_H;
 const JOB_H: f32 = 30.0;
 /// The foot of the list, saying how to relink, while files are offline.
 const HINT_H: f32 = 22.0;
+/// The command that looks for one missing file: an offline item's menu and the File block.
+pub(crate) const FIND_FILE: &str = "media.find_file";
 /// How long the look on opening may take: a project on a slow disk opens all the same.
 const LOOK_ON_OPEN: Duration = Duration::from_secs(4);
 
@@ -67,6 +69,8 @@ pub(crate) struct MediaPanel {
     looked: bool,
     /// What finds offered and is not yet relinked: every file that fits, best first.
     offers: Vec<Found>,
+    /// The missing files the last find looked for.
+    looked_for: Vec<SourceId>,
     /// What the system's chooser is asked for: a folder to find in, or to relink from.
     choosing_find: bool,
     /// The line chosen: the missing file a chosen file is for.
@@ -91,6 +95,7 @@ impl Default for MediaPanel {
             auto: false,
             looked: false,
             offers: Vec::new(),
+            looked_for: Vec::new(),
             choosing_find: false,
             chosen: None,
             scroll: 0.0,
@@ -356,6 +361,14 @@ impl App {
                 };
                 self.start_find(scope, None);
             }
+            FIND_FILE => {
+                let named = args["source"].as_str().and_then(|s| s.parse().ok());
+                match named.or_else(|| self.selected_offline()) {
+                    Some(id) if self.files.offline.contains_key(&id) => self.start_find_of(None, None, Some(id)),
+                    Some(_) => self.message = "that file is not missing".into(),
+                    None => self.message = "select an item whose file is offline".into(),
+                }
+            }
             "media.relink_found" => {
                 let source = args["source"].as_str().and_then(|s| s.parse().ok());
                 let file = args["file"].as_str().filter(|f| !f.is_empty()).map(expand);
@@ -426,12 +439,31 @@ impl App {
     /// Starts a find: near the project when `scope` is none. It changes nothing; what it
     /// finds is offered.
     fn start_find(&mut self, scope: Option<Scope>, limit: Option<Duration>) {
+        self.start_find_of(scope, limit, None);
+    }
+
+    /// The file of the first selected item, when it is offline.
+    pub(crate) fn selected_offline(&self) -> Option<SourceId> {
+        let project = self.session.project();
+        let items = self.session.view().selection.items.iter().filter_map(|id| project.item(*id));
+        items.filter_map(|i| i.item.source()).find(|id| self.files.offline.contains_key(id))
+    }
+
+    /// As `start_find`, for `only` that missing file when one is named.
+    fn start_find_of(&mut self, scope: Option<Scope>, limit: Option<Duration>, only: Option<SourceId>) {
         if let Some(why) = self.media_refused() {
             self.message = why;
             return;
         }
         let project = self.session.project();
-        let wanted: Vec<Source> = self.files.offline.keys().filter_map(|id| project.source(*id)).cloned().collect();
+        let wanted: Vec<Source> = self
+            .files
+            .offline
+            .keys()
+            .filter(|id| only.is_none_or(|o| o == **id))
+            .filter_map(|id| project.source(*id))
+            .cloned()
+            .collect();
         if wanted.is_empty() {
             self.message = "no audio file is offline".into();
             return;
@@ -455,6 +487,7 @@ impl App {
         let near = matches!(scope, Scope::Near { .. });
         self.files.offers.clear();
         self.files.auto = false;
+        self.files.looked_for = wanted.iter().map(|s| s.id).collect();
         self.files.task = Some(relink::look(scope, wanted, limit));
         if limit.is_none() || !near {
             self.open_task(Lower::Media);
@@ -608,7 +641,15 @@ impl App {
                     } else {
                         let further =
                             if label.ends_with("everywhere") { "" } else { ": A folder… or Everywhere looks further" };
-                        self.message = format!("{label}: none of the {wanted} missing files is there{further}");
+                        let project = self.session.project();
+                        let none = match &self.files.looked_for[..] {
+                            [one] => format!(
+                                "{} is not there",
+                                project.source(*one).map(|s| relink::file_name(&s.path)).unwrap_or_default()
+                            ),
+                            _ => format!("none of the {wanted} missing files is there"),
+                        };
+                        self.message = format!("{label}: {none}{further}");
                     }
                     return;
                 }

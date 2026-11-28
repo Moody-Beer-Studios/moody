@@ -316,3 +316,51 @@ fn a_find_in_a_folder_lists_both_files_that_fit_one_missing_file_and_relink_all_
     assert!(rig.media().offers.is_empty());
     assert!(rig.media().find.is_none(), "nothing is missing: no Find missing files");
 }
+
+#[test]
+fn an_offline_item_s_menu_and_its_file_block_look_for_that_file_alone() {
+    let test = "media-one";
+    let (rig, document) = Rig::outside(test);
+    drop(rig);
+    let outside = scratch_keep(test).join("outside");
+    let elsewhere = scratch_keep(test).join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::rename(outside.join("kick.wav"), elsewhere.join("kick.wav")).unwrap();
+    std::fs::rename(outside.join("snare.wav"), elsewhere.join("snare.wav")).unwrap();
+    let mut rig = Rig::reopen(&format!("{test}-reopened"), &document);
+    rig.media_done();
+    let ids: Vec<_> = rig.app.session().project().sources.iter().map(|s| s.id).collect();
+    assert!(rig.app.media_offers().is_empty(), "nothing near the project");
+    // Both turn up in the project's folder: a find for the kick alone finds it, not the snare.
+    let project = document.parent().unwrap().to_path_buf();
+    std::fs::rename(elsewhere.join("kick.wav"), project.join("kick.wav")).unwrap();
+    std::fs::rename(elsewhere.join("snare.wav"), project.join("snare.wav")).unwrap();
+
+    rig.right_click(rig.item_rect(0, 0).center(), NONE);
+    assert!(rig.menu_ids().contains(&"media.find_file"), "{:?}", rig.menu_ids());
+    rig.choose("Find this file…");
+    rig.media_done();
+    assert!(rig.app.media_shown());
+    assert_eq!(rig.undo_title(), None, "a find changes nothing");
+    let offers = rig.app.media_offers();
+    assert_eq!(offers.iter().map(|(id, _, how)| (*id, *how)).collect::<Vec<_>>(), [(ids[0], How::Same)]);
+    let found = rig.media().offers_of(ids[0])[0].relink;
+    rig.click(found.center(), NONE);
+    rig.settle();
+    assert_eq!(rig.app.offline(), [ids[1]]);
+
+    // An item whose file is there is offered no find.
+    rig.key(eframe::egui::Key::Escape, NONE);
+    rig.right_click(rig.item_rect(0, 0).center(), NONE);
+    assert!(!rig.menu_ids().contains(&"media.find_file"), "{:?}", rig.menu_ids());
+    rig.key(eframe::egui::Key::Escape, NONE);
+
+    // The snare's File block, in Properties, ends with Find….
+    rig.click(rig.item_rect(1, 0).center(), NONE);
+    rig.key(eframe::egui::Key::I, CMD);
+    let find = rig.app.properties_find().expect("an offline file's block ends with Find…");
+    assert_eq!(rig.texts_in(find), ["Find…"]);
+    rig.click(find.center(), NONE);
+    rig.media_done();
+    assert_eq!(rig.app.media_offers().iter().map(|(id, _, _)| *id).collect::<Vec<_>>(), [ids[1]]);
+}

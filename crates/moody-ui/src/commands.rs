@@ -150,6 +150,8 @@ const FIND_PARAMS: &[Param] = &[Param::text(
     "Empty or \"near\" looks near the project, \"everywhere\" in the system's index of files, or a folder to look in",
     Some(""),
 )];
+const FIND_FILE_PARAMS: &[Param] =
+    &[Param::text("source", "The missing source to look for; empty is the selected item's", Some(""))];
 const RELINK_FOUND_PARAMS: &[Param] = &[
     Param::text("source", "The missing source to relink; empty relinks every one that was found", Some("")),
     Param::text("file", "Which of the files found for it; empty takes the first", Some("")),
@@ -468,6 +470,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         FIND_PARAMS,
     ),
     command("media.choose_find", "Find missing files in a folder…", "missing, offline, moved, look for, search, browse, folder"),
+    with(
+        crate::mediapanel::FIND_FILE,
+        "Find this file…",
+        "missing, offline, moved, look for, search, locate, this item's file",
+        FIND_FILE_PARAMS,
+    ),
     with(
         "media.relink_found",
         "Relink the missing files found",

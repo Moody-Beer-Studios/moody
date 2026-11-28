@@ -353,6 +353,8 @@ const MENUS: &[(&str, &[&[&str]])] = &[
 /// palette. A line of the menu bar has no such target, so they are not in it; they count
 /// as placed, so that "More" stays for what has no home.
 pub const IN_PLACE: &[&str] = &[
+    // An offline item's file: its menu and its File block.
+    crate::mediapanel::FIND_FILE,
     "fx.remove",
     "fx.move",
     "fx.copy",
