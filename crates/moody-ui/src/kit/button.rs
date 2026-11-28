@@ -138,6 +138,21 @@ pub(crate) fn chip(painter: &Painter, rect: Rect, kind: Chip, text: &str, ink: C
     painter.galley(rect.center() - galley.size() * 0.5, galley, ink);
 }
 
+/// How large the icon of an `icon_chip` is drawn.
+const CHIP_ICON: f32 = 11.0;
+
+/// A filled chip with an icon before its text, as the sends' path and a count: `text` in
+/// `ink` on `ground`, as `chip`.
+pub(crate) fn icon_chip(painter: &Painter, rect: Rect, icon: Icon, text: &str, ink: Color32, ground: Color32) {
+    painter.rect_filled(rect, CHIP_R, ground);
+    let font = FontId::proportional(CHIP_FONT);
+    let galley = painter.layout_no_wrap(text.to_string(), font, ink);
+    let w = CHIP_ICON + 1.0 + galley.size().x;
+    let left = rect.center().x - w * 0.5;
+    icon.draw(painter, pos2(left + CHIP_ICON * 0.5, rect.center().y), CHIP_ICON, ink);
+    painter.galley(pos2(left + CHIP_ICON + 1.0, rect.center().y - galley.size().y * 0.5), galley, ink);
+}
+
 /// The ground of a group of buttons, the nine tools or Shown and Path: one rounded field
 /// a little larger than the buttons in `first`..`last`.
 pub(crate) fn group(painter: &Painter, t: &Theme, first: Rect, last: Rect) {

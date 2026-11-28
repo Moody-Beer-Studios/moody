@@ -160,6 +160,11 @@ fn the_sends_chip_shows_the_tracks_path_and_the_output_asks_where_it_goes() {
     let mut rig = Rig::with_tracks("mix-header-sends", &["bass", "keys"]);
     let ids = rig.track_ids();
     rig.palette("Headers show", &["mix"]);
+    // The path icon and a count: "+" while there are none.
+    assert_eq!(rig.texts_in(rig.head(1).sends.unwrap()), ["+"]);
+    rig.on_track(0, "send.add", serde_json::json!({ "to": ids[1].to_string() }));
+    assert_eq!(rig.texts_in(rig.head(0).sends.unwrap()), ["1"]);
+    rig.look_at("sends", rig.head(0).sends.unwrap().union(rig.head(1).sends.unwrap()).expand(6.0));
     rig.click(rig.head(1).sends.unwrap().center(), NONE);
     assert!(rig.app.mixer_shown(), "the mixer opens");
     let strips: Vec<_> = rig.mixer().strips.iter().map(|s| s.track).collect();
