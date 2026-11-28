@@ -156,6 +156,7 @@ impl App {
             Dropouts,
             Comments,
             Task(Lower),
+            Found,
         }
         struct Piece {
             id: &'static str,
@@ -204,6 +205,18 @@ impl App {
                 parts: vec![Bit::Words { text: format!("{offline} offline"), max: f32::INFINITY, ink: Some(t.armed) }],
                 act: Act::Task(Lower::Media),
                 tip: ("Audio files offline — a click opens Media files, which relinks them".into(), None, "media.panel"),
+            });
+        }
+        if let Some((n, of)) = self.found_on_open().filter(|_| !self.panel_shown(Lower::Media)) {
+            pieces.push(Piece {
+                id: "found",
+                parts: vec![Bit::words(format!("Found {n} of {of}: Relink"))],
+                act: Act::Found,
+                tip: (
+                    "Missing files found near the project — a click relinks them, in one undo step".into(),
+                    None,
+                    "media.relink_found",
+                ),
             });
         }
         if let Some((n, of)) = plugins {
@@ -346,6 +359,7 @@ impl App {
                 }
                 Act::Comments => places::STATUS_COMMENTS,
                 Act::Task(_) => places::STATUS_TASK,
+                Act::Found => places::STATUS_FOUND,
             };
             if piece.act != Act::None && pointer.over.is_some_and(|p| rect.contains(p)) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -381,6 +395,7 @@ impl App {
                 Act::Dropouts => self.xruns_seen = load.xruns,
                 Act::Comments => self.open_comment_window(),
                 Act::Task(lower) => self.open_task(lower),
+                Act::Found => self.run_command("media.relink_found", Value::Null),
                 Act::None => {
                     if pointer.press().is_some() && !named {
                         self.press_on(places::STATUS_REST);
