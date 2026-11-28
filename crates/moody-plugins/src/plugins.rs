@@ -71,7 +71,8 @@ use moody_core::{InstalledPlugin, Session};
 use moody_dsp::fx::{BUILTINS, Fx};
 use moody_engine::render::Watch;
 use moody_engine::{
-    Engine, FxFactory, KernelCache, Layout, Lend, Media, Quality, Rack, Workgroup, compile_in, make_builtin, make_builtin_slot, render,
+    Engine, FxFactory, KernelCache, Layout, Lend, Media, Quality, Rack, Workgroup, compile_in, make_builtin, make_builtin_slot,
+    render,
 };
 use moody_model::{FxId, FxKind, FxSlot, PluginFormat, Project, base64};
 use std::cell::RefCell;

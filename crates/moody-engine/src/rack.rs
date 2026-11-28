@@ -400,7 +400,9 @@ impl Rack {
         if !twice && (self.held.contains(&slot.id) || self.lent.contains_key(&slot.id)) {
             return None;
         }
-        if !twice && let Some(instance) = self.fx.get_mut(&slot.id).filter(|i| i.kind.same_processor(&slot.kind) && i.file == slot.file) {
+        if !twice
+            && let Some(instance) = self.fx.get_mut(&slot.id).filter(|i| i.kind.same_processor(&slot.kind) && i.file == slot.file)
+        {
             let want = layout(channels, instance.can);
             if want != instance.channels {
                 instance.relayout = Some(want);
@@ -433,7 +435,8 @@ impl Rack {
         if !twice {
             let (kind, cell, wet) = (slot.kind.clone(), cell.clone(), wet.clone());
             let file = slot.file.clone();
-            let instance = Instance { kind, file, cell, wet, latency, readout, notes, meter, channels: runs, can, relayout: None };
+            let instance =
+                Instance { kind, file, cell, wet, latency, readout, notes, meter, channels: runs, can, relayout: None };
             self.fx.insert(slot.id, instance);
         }
         Some(Made { cell, wet, latency, params, notes, meter })

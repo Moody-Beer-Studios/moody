@@ -117,7 +117,11 @@ impl TrackPreset {
                 None => lost_sends.push(LostSend { to: s.to.clone(), here: !named.is_empty() }),
             }
         }
-        let fx = self.fx.iter().map(|f| FxSlot { id: FxId::new(), kind: f.kind.clone(), bypass: f.bypass, file: f.file.clone() }).collect();
+        let fx = self
+            .fx
+            .iter()
+            .map(|f| FxSlot { id: FxId::new(), kind: f.kind.clone(), bypass: f.bypass, file: f.file.clone() })
+            .collect();
         let props = TrackProps {
             colour: self.colour,
             input: self.input,

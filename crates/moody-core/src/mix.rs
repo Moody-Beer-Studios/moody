@@ -41,10 +41,8 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::text("fx", "An fx's id", None),
         Param::text("values", "Parameters and values as name=value, apart by spaces, such as \"freq_2=1000 gain_2=3\"", None),
     ];
-    const FILE: &[Param] = &[
-        Param::text("fx", "An fx's id", None),
-        Param::text("path", "A WAV file's path; empty takes the file away", None),
-    ];
+    const FILE: &[Param] =
+        &[Param::text("fx", "An fx's id", None), Param::text("path", "A WAV file's path; empty takes the file away", None)];
     const SEND_ADD: &[Param] = &[
         Param::text("to", "The id of the track that receives it", None),
         Param::num("db", "Level in decibels", Some(0.0)),

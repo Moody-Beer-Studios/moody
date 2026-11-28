@@ -86,7 +86,7 @@ pub use moody_model::{fader_db, fader_pos};
 /// The actions the mixer runs from a gesture rather than from a menu line: with
 /// `menu::IN_PLACE`, how it is known that nothing is out of reach.
 #[cfg(test)]
-pub(crate) const GESTURES: &[&str] = &["fx.move", "fx.copy", "fx.set_param", "fx.set_params", "send.set_level"];
+pub(crate) const GESTURES: &[&str] = &["fx.move", "fx.copy", "fx.set_param", "fx.set_params", "fx.set_file", "send.set_level"];
 
 /// A level as the strips show it.
 pub(crate) fn db_text(db: f64) -> String {

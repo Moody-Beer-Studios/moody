@@ -1056,9 +1056,8 @@ fn the_wheel_scrolls_a_built_in_windows_rows_and_not_only_its_bar() {
     let window = rig.app.fx_window(fx).unwrap();
     let params = &window.params;
     assert!(params.list_h > params.list.height(), "more rows than fit: {} in {}", params.list_h, params.list.height());
-    let top = |rig: &Rig, name: &str| {
-        rig.app.fx_window(fx).unwrap().params.rows.iter().find(|(n, _)| *n == name).map(|(_, r)| r.top())
-    };
+    let top =
+        |rig: &Rig, name: &str| rig.app.fx_window(fx).unwrap().params.rows.iter().find(|(n, _)| *n == name).map(|(_, r)| r.top());
     let at = top(&rig, "modulation").unwrap();
     let wheel = Event::MouseWheel {
         unit: egui::MouseWheelUnit::Point,
