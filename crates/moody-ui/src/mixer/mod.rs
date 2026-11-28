@@ -288,6 +288,9 @@ pub struct ParamsLayout {
     pub list_h: f32,
     pub editor: Option<Rect>,
     pub filter: Option<Rect>,
+    /// The detail column's: at the end of its head, into a window and close, as a panel's.
+    pub to_window: Option<Rect>,
+    pub close: Option<Rect>,
 }
 
 /// Where everything in the mixer is.

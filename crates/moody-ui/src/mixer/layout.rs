@@ -31,7 +31,15 @@ impl App {
         let column = open.map(|fx| {
             Rect::from_min_max(pos2(master_rect.left() - GAP - self.panel_w(fx), top), pos2(master_rect.left() - GAP, bottom))
         });
-        let params = open.zip(column).map(|(fx, rect)| self.params_layout(fx, rect));
+        let params = open.zip(column).map(|(fx, rect)| {
+            let mut params = self.params_layout(fx, rect);
+            let button = |n: f32| {
+                let centre = pos2(rect.right() - 16.0 - n * 22.0, rect.top() + PARAMS_HEAD * 0.5 + 2.0);
+                Rect::from_center_size(centre, vec2(20.0, 20.0))
+            };
+            (params.close, params.to_window) = (Some(button(0.0)), Some(button(1.0)));
+            params
+        });
         // What scrolls stands apart from what does not, past a line.
         let apart = 3.0 * GAP;
         let area_right = column.map_or(master_rect.left(), |c| c.left()) - apart;

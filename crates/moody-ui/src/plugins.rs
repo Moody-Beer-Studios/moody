@@ -87,6 +87,7 @@ impl App {
         self.in_front = self.plugins.ours_active();
         self.plugins.set_render_settle(Duration::from_secs_f64(self.settings.num("plugin_settle")));
         let messages = self.plugins.tick(&mut self.session, &mut self.engine);
+        self.reopen_editors();
         if let Some(last) = messages.into_iter().last() {
             self.message = last;
         }

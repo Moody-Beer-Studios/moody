@@ -934,3 +934,57 @@ fn a_double_click_on_a_strips_name_renames_its_track_and_a_press_elsewhere_keeps
     rig.key(Key::Escape, NONE);
     assert_eq!(rig.tracks()[1].props.name, "mixer-rename-keys");
 }
+
+#[test]
+fn the_detail_columns_head_ends_with_into_a_window_and_close() {
+    let mut rig = Rig::with_tracks("fx-column-ends", &["vocal"]);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "compressor" }));
+    let comp = rig.tracks()[0].props.fx[0].id;
+    rig.open_mixer();
+    let column = |rig: &Rig| rig.mixer().params;
+    rig.click(rig.strip(0).fx[0].1.center(), NONE);
+    let params = column(&rig).expect("the column is open");
+    let (to_window, close) = (params.to_window.unwrap(), params.close.unwrap());
+    assert!(params.rect.contains(to_window.center()) && params.rect.contains(close.center()));
+    assert!(to_window.right() <= close.left(), "into a window, then the cross");
+    rig.move_to(to_window.center(), NONE);
+    rig.look_at("head", eframe::egui::Rect::from_min_size(params.rect.min, vec2(params.rect.width(), 40.0)).expand(4.0));
+
+    // Into a window: the same panel, and the column closes.
+    rig.click(to_window.center(), NONE);
+    assert_eq!(rig.app.fx_windows(), [comp]);
+    assert!(column(&rig).is_none());
+    // The cross closes the column, and the fx stays.
+    rig.wait(0.6);
+    rig.click(rig.strip(0).fx[0].1.center(), NONE);
+    rig.click(column(&rig).unwrap().close.unwrap().center(), NONE);
+    assert!(column(&rig).is_none());
+    assert_eq!(rig.tracks()[0].props.fx.len(), 1);
+    // A window has no such buttons: its bar has its own cross.
+    assert!(rig.app.fx_window(comp).unwrap().params.close.is_none());
+}
+
+#[test]
+fn a_built_ins_window_is_open_where_it_was_when_the_project_opens_again() {
+    let mut rig = Rig::with_tracks("fx-window-kept", &["vocal"]);
+    rig.wait(1.5);
+    let store = rig.app.store().expect("the project is kept").clone();
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "eq" }));
+    let eq = rig.tracks()[0].props.fx[0].id;
+    rig.open_mixer();
+    rig.wait(0.6);
+    rig.double_click(rig.strip(0).fx[0].1.center());
+    let window = rig.app.fx_window(eq).expect("its window is open");
+    // Moved by its bar, somewhere of its own.
+    let from = window.bar.center() - vec2(40.0, 0.0);
+    rig.drag(from, from + vec2(-60.0, 50.0), NONE);
+    let moved = rig.app.fx_window(eq).unwrap().rect;
+    assert_ne!(moved.min, window.rect.min);
+    rig.key(Key::S, CMD);
+    rig.wait(1.5);
+    drop(rig);
+
+    let reopened = Rig::open("fx-window-kept", vec![store.dir().to_path_buf()]);
+    assert_eq!(reopened.app.fx_windows(), [eq]);
+    assert_eq!(reopened.app.fx_window(eq).unwrap().rect.min, moved.min);
+}

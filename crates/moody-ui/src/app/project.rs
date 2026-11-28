@@ -178,6 +178,7 @@ impl App {
             let list = &mut self.comment_list;
             list.filter = crate::commentlist::Filter::named(&view.comment_filter).unwrap_or_default();
             (list.hidden, list.read) = (view.comments_hidden, view.comments_read);
+            self.restore_fx_windows(&view.fx_windows, &view.editors);
         }
         self.view_seen = Some(self.view());
         self.view_kept = self.view_seen.clone();
@@ -232,6 +233,8 @@ impl App {
             comment_filter: self.comment_list.filter.name().to_string(),
             comments_hidden: self.comment_list.hidden,
             comments_read: self.comment_list.read.clone(),
+            fx_windows: self.kept_fx_windows(),
+            editors: self.plugins.open_editors().into_iter().map(|(fx, pos)| crate::viewfile::FxPlace { fx, pos }).collect(),
         }
     }
 

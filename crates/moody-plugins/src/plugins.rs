@@ -1398,6 +1398,20 @@ impl Plugins {
         self.with_handle(fx, |h| h.editor_is_open()).unwrap_or(false)
     }
 
+    /// The slots whose editor is open, and where each window is, for keeping over a restart.
+    pub fn open_editors(&self) -> Vec<(FxId, Option<Place>)> {
+        let inner = self.inner.borrow();
+        let open = inner.live.iter().filter(|(_, l)| l.handle.editor_is_open());
+        let mut list: Vec<_> = open.map(|(id, l)| (*id, l.handle.editor_place())).collect();
+        list.sort_by_key(|(id, _)| *id);
+        list
+    }
+
+    /// Where the editor of slot `fx` opens next: where it was when the project was last open.
+    pub fn set_editor_place(&mut self, fx: FxId, place: Place) {
+        self.inner.borrow_mut().places.insert(fx, place);
+    }
+
     pub fn editors_open(&self) -> usize {
         self.inner.borrow().live.values().filter(|l| l.handle.editor_is_open()).count()
     }

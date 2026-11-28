@@ -44,6 +44,8 @@ impl App {
             list_h: 0.0,
             editor: None,
             filter: None,
+            to_window: None,
+            close: None,
         };
         if slot.as_ref().is_some_and(is_plugin) && self.plugins.is_running(fx) {
             self.plugin_layout(&mut layout);
@@ -246,6 +248,12 @@ impl App {
     /// The place of the table of gestures under `p` in the detail column, by the order
     /// `press_param` goes by.
     pub(super) fn detail_place(&self, params: &ParamsLayout, p: Pos2) -> Place {
+        if params.to_window.is_some_and(|r| r.contains(p)) {
+            return places::COLUMN_WINDOW;
+        }
+        if params.close.is_some_and(|r| r.contains(p)) {
+            return places::COLUMN_CLOSE;
+        }
         let Some((_, slot)) = self.find_fx(params.fx) else { return places::PANEL_HEAD };
         let in_list = params.list.contains(p);
         if is_plugin(&slot) {
@@ -287,6 +295,15 @@ impl App {
     }
 
     pub(super) fn press_param(&mut self, p: Pos2, params: &ParamsLayout, now: f64) {
+        if params.to_window.is_some_and(|r| r.contains(p)) {
+            self.does(Kind::Click);
+            self.open_params(None);
+            return self.open_fx_window(params.fx);
+        }
+        if params.close.is_some_and(|r| r.contains(p)) {
+            self.does(Kind::Click);
+            return self.open_params(None);
+        }
         let Some((_, slot)) = self.find_fx(params.fx) else { return };
         if is_plugin(&slot) {
             return self.press_plugin_param(p, params, now);
@@ -484,8 +501,15 @@ impl App {
             None if self.monitor_slot(params.fx).is_some() => "Monitor".into(),
             None => "Master".into(),
         };
+        // The column's two buttons at the end of its head, as a panel's line has.
+        let pointer = self.mixer.pointed.map(|(p, _)| p);
+        if let (Some(to_window), Some(close)) = (params.to_window, params.close) {
+            let state = |r: Rect| crate::kit::State::hovered(r, pointer);
+            crate::kit::button::window(painter, t, to_window, false, state(to_window));
+            crate::kit::button::close(painter, t, close, state(close));
+        }
         // The fx's name first; "bypassed" and whose it is after it, in what room is left.
-        let right = params.rect.right() - 10.0;
+        let right = params.to_window.map_or(params.rect.right(), |r| r.left() - 4.0) - 10.0;
         let small = FontId::proportional(10.0);
         let mut words = Vec::new();
         if slot.bypass {

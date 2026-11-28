@@ -38,6 +38,8 @@ pub(crate) const PANEL_HEAD: Place = Place(D, "Head and frame of the panel");
 pub(crate) const WINDOW_BAR: Place = Place(D, "Bar of a built-in's window");
 pub(crate) const WINDOW_BYPASS: Place = Place(D, "Bypass switch in a window's bar");
 pub(crate) const WINDOW_CLOSE: Place = Place(D, "Cross in a window's bar");
+pub(crate) const COLUMN_WINDOW: Place = Place(D, "Into a window, at the end of the column's head");
+pub(crate) const COLUMN_CLOSE: Place = Place(D, "Cross at the end of the column's head");
 pub(crate) const PARAM_ROW: Place = Place(D, "Row of a built-in's parameter");
 pub(crate) const PARAM_VALUE: Place = Place(D, "Value in a built-in's row");
 pub(crate) const TOGGLE_ROW: Place = Place(D, "Row of a switch");
@@ -129,6 +131,8 @@ const NO_MENU: &[Place] = &[
 const OVER: &[Place] = &[
     WINDOW_BYPASS,
     WINDOW_CLOSE,
+    COLUMN_WINDOW,
+    COLUMN_CLOSE,
     EQ_THUMB,
     FX_SWITCH,
     FORMAT,
@@ -184,6 +188,8 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[WINDOW_BAR], Escape, T, ANY, "Leaves the window where it is: Escape does what it does with no button down."),
     on(&[WINDOW_BYPASS], Click, T, ANY, "Toggles the bypass of the window's fx, on the press."),
     on(&[WINDOW_CLOSE], Click, T, ANY, "Closes the window, on the press. The fx stays."),
+    on(&[COLUMN_WINDOW], Click, T, ANY, "Opens the fx's window and closes the column, on the press: the same panel, kept open while you go elsewhere."),
+    on(&[COLUMN_CLOSE], Click, T, ANY, "Closes the column, on the press, as Escape does. The fx stays."),
     on(&[FX_NAME], Drag, T, NO_ALT, "Picks the fx up and moves it to where it is let go: the row marked in the fx list of the strip under the pointer, a track's or the master's, or last in that chain when let go elsewhere on the strip. Let go off every strip or where it was, nothing moves; over the monitor section it is refused and the status line says why.")
         .when("Starts after 4 points")
         .cursor("Grabbing"),

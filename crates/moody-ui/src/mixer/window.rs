@@ -117,6 +117,46 @@ impl App {
         }
     }
 
+    /// The built-ins' windows open, bottom first, and where: for the view file.
+    pub(crate) fn kept_fx_windows(&self) -> Vec<crate::viewfile::FxPlace> {
+        let place = |w: &FxWindow| crate::viewfile::FxPlace { fx: w.fx, pos: Some((w.pos.x as f64, w.pos.y as f64)) };
+        self.mixer.windows.open.iter().map(place).collect()
+    }
+
+    /// The fx windows the view kept, as a project opens: the built-ins' where they were,
+    /// the plug-ins' editors once their plug-in has loaded.
+    pub(crate) fn restore_fx_windows(&mut self, built_ins: &[crate::viewfile::FxPlace], editors: &[crate::viewfile::FxPlace]) {
+        self.mixer.windows.open.clear();
+        for kept in built_ins {
+            if self.find_fx(kept.fx).is_some_and(|(_, slot)| !is_plugin(&slot)) {
+                let pos = kept.pos.map_or(pos2(200.0, 160.0), |(x, y)| pos2(x as f32, y as f32));
+                self.mixer.windows.open.push(FxWindow { fx: kept.fx, pos, scroll: 0.0 });
+            }
+        }
+        self.editors_due = editors.iter().map(|kept| (kept.fx, kept.pos)).collect();
+    }
+
+    /// The editors kept open over the last close, opened as their plug-ins come to run.
+    /// One whose fx is gone, or whose plug-in has no editor, is let go.
+    pub(crate) fn reopen_editors(&mut self) {
+        if self.editors_due.is_empty() {
+            return;
+        }
+        for (fx, pos) in std::mem::take(&mut self.editors_due) {
+            if self.find_fx(fx).is_none() {
+                continue;
+            }
+            if !self.plugins.is_running(fx) || self.plugins.is_loading(fx) {
+                self.editors_due.push((fx, pos));
+                continue;
+            }
+            if let Some(pos) = pos {
+                self.plugins.set_editor_place(fx, pos);
+            }
+            self.open_plugin_editor(fx);
+        }
+    }
+
     pub(crate) fn close_fx_windows(&mut self) {
         self.mixer.windows.open.clear();
         self.mixer.windows.held = None;
