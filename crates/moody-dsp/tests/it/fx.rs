@@ -585,6 +585,7 @@ fn the_chooser_offers_the_built_ins_in_order() {
             "plate",
             "gated",
             "reverse",
+            "convolution",
             "delay",
             "utility",
             "tuner",

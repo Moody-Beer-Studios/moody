@@ -376,3 +376,101 @@ fn a_reverse_swells_note_follows_the_tempo() {
         assert!(before > after + 30.0, "{bpm} bpm: swells until {ends} s ({before:.1} dB), then stops ({after:.1} dB)");
     }
 }
+
+// ---- Convolution --------------------------------------------------------------------
+
+fn convolution(params: &[(&'static str, f64)]) -> Box<dyn Fx> {
+    let mut all = vec![("mix", 100.0), ("low_cut", 20.0), ("high_cut", 20_000.0), ("width", 100.0)];
+    all.extend_from_slice(params);
+    make("convolution", &all)
+}
+
+/// The response the convolution plays, by a click through it: left and right.
+fn response(fx: &mut dyn Fx, secs: f64) -> (Vec<f32>, Vec<f32>) {
+    let n = (secs * RATE) as usize;
+    let mut l = vec![0.0; n];
+    l[0] = 1.0;
+    let mut r = l.clone();
+    for (a, b) in l.chunks_mut(512).zip(r.chunks_mut(512)) {
+        fx.process(a, b);
+    }
+    (l, r)
+}
+
+#[test]
+fn a_convolution_is_the_sum_of_its_response_delayed_by_what_came_in() {
+    // Linear and in time, across all three parts (the head, the short and the long blocks):
+    // two clicks give the response twice, the second where the second click was.
+    let mut fx = convolution(&[("response", 1.0)]);
+    let (one, _) = response(fx.as_mut(), 1.0);
+    fx.reset();
+    let n = RATE as usize;
+    let at = 3000;
+    let mut l = vec![0.0f32; n];
+    (l[0], l[at]) = (1.0, 0.5);
+    let mut r = l.clone();
+    for (a, b) in l.chunks_mut(512).zip(r.chunks_mut(512)) {
+        fx.process(a, b);
+    }
+    let worst = (0..n).map(|i| (l[i] - one[i] - if i >= at { 0.5 * one[i - at] } else { 0.0 }).abs()).fold(0.0f32, f32::max);
+    let loudest = one.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!(worst < loudest * 1e-3, "{worst} off, the response peaking at {loudest}");
+    // The parts meet without a gap or a doubling: the hall's response has no stretch of a
+    // block's length that is silent, nor a jump in level where a part takes over.
+    let level = |from: usize| one[from..from + 128].iter().map(|v| v * v).sum::<f32>().sqrt();
+    for from in (128..RATE as usize / 2).step_by(128) {
+        assert!(level(from) > 0.0, "silent at sample {from}");
+    }
+    for edge in [128, 2048, 4096] {
+        let (before, after) = (level(edge - 128), level(edge));
+        assert!((after / before).abs().log10().abs() < 0.5, "at sample {edge}: {before} then {after}");
+    }
+}
+
+#[test]
+fn each_response_dies_within_its_length_and_its_tail() {
+    for (n, name) in ["Room", "Hall", "Church", "Plate", "Cabinet"].into_iter().enumerate() {
+        let mut fx = convolution(&[("response", n as f64)]);
+        let tail = fx.tail();
+        let (l, r) = response(fx.as_mut(), tail + 0.5);
+        let sound = rms_db(&l, 0.0, tail.min(0.05));
+        let after = rms_db(&l, tail, tail + 0.5).max(rms_db(&r, tail, tail + 0.5));
+        assert!(sound > -60.0, "{name}: it sounds, {sound:.1} dB");
+        assert!(after < -200.0, "{name}: silent after its tail of {tail:.2} s, {after:.1} dB");
+    }
+}
+
+#[test]
+fn a_convolutions_length_and_stretch_set_how_long_it_rings() {
+    let ringing = |params: &[(&'static str, f64)]| {
+        let mut fx = convolution(params);
+        let (l, _) = response(fx.as_mut(), 6.0);
+        // Where it last rises over −80 dB of its start.
+        let start = rms_db(&l, 0.0, 0.05);
+        (0..120).rev().map(|k| k as f64 * 0.05).find(|t| rms_db(&l, *t, t + 0.05) > start - 80.0).unwrap_or(0.0)
+    };
+    let whole = ringing(&[("response", 1.0)]);
+    let half = ringing(&[("response", 1.0), ("length", 50.0)]);
+    let stretched = ringing(&[("response", 1.0), ("stretch", 150.0)]);
+    assert!((half - whole / 2.0).abs() < 0.3, "half the length rings {half:.2} s of {whole:.2} s");
+    assert!(stretched > whole * 1.3, "stretched it rings {stretched:.2} s of {whole:.2} s");
+}
+
+#[test]
+fn a_new_response_takes_over_without_a_click_or_a_gap_of_more_than_a_moment() {
+    // A low tone through a dark room: its steps sample to sample are small, and a click
+    // would be a step far larger.
+    let mut fx = convolution(&[("response", 0.0), ("high_cut", 1000.0)]);
+    let tone = sine(110.0, 0.5, 3.0);
+    let mut out = play(fx.as_mut(), &tone[..RATE as usize], 1.0);
+    set(fx.as_mut(), "convolution", "response", 2.0);
+    out.extend(play(fx.as_mut(), &tone[RATE as usize..], 2.0));
+    let step = |from: f64, to: f64| {
+        out[(from * RATE) as usize..(to * RATE) as usize].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max)
+    };
+    let (steady, change) = (step(0.5, 1.0), step(1.0, 1.5));
+    assert!(change < 2.0 * steady, "a step of {change} where the tone steps {steady}");
+    // It fades out and back within 0.3 s of the change, then plays the church.
+    let back = rms_db(&out, 1.3, 1.5);
+    assert!(back > rms_db(&out, 0.5, 1.0) - 10.0, "it plays again: {back:.1} dB");
+}

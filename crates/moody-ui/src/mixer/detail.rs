@@ -642,6 +642,7 @@ impl App {
             "plate" => fxview::draw_plate(painter, t, view, &value),
             "gated" => fxview::draw_gated(painter, t, view, &value, readout.as_deref()),
             "reverse" => fxview::draw_reverse(painter, t, view, &value, readout.as_deref()),
+            "convolution" => fxview::draw_convolution(painter, t, view, &value, readout.as_deref()),
             "analyser" => fxview::draw_analyser(painter, t, view, self.spectrum_of(fx), rate(analyser::RATE), &value),
             "loudness" => fxview::draw_loudness(painter, t, view, readout.as_deref()),
             "gate" => fxview::draw_gate(painter, t, view, &value, readout.as_deref()),
