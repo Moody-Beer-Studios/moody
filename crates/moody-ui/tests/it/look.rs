@@ -456,9 +456,8 @@ fn the_top_bar_draws_the_tools_as_icons_each_with_its_name_key_and_action_in_a_t
     rig.look_at("tools", bar.expand(8.0));
     rig.click(tools[2].center(), NONE);
     assert_eq!(rig.app.tool(), 2, "a click on the third takes up Split");
-    // The Listen tool is not built: a click on it changes nothing.
     rig.click(tools[8].center(), NONE);
-    assert_eq!(rig.app.tool(), 2);
+    assert_eq!(rig.app.tool(), 8, "and on the ninth, Listen");
 }
 
 #[test]

@@ -18,6 +18,7 @@ mod ghost;
 pub(crate) mod header;
 mod input;
 mod items;
+pub(crate) mod listen;
 pub(crate) use items::fade_bend;
 pub(crate) mod notes;
 mod overview;

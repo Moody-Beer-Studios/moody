@@ -665,3 +665,32 @@ fn cmd_click_on_the_level_handle_takes_a_selected_item_out_as_on_its_body() {
     assert_eq!(rig.selected(), 2);
     assert_eq!(rig.items(0)[0].gain_db, 0.0, "no level was changed");
 }
+
+#[test]
+fn the_listen_tool_held_plays_from_the_pointer_that_track_alone_and_puts_the_transport_back() {
+    let mut rig = Rig::new("listen-tool");
+    rig.playhead_to(0.5);
+    rig.key(Key::Num9, NONE);
+    let second = rig.track_ids()[1];
+    let at = rig.at(2.0, 1, 0.5);
+    rig.press(at, NONE);
+    assert!(rig.app.playing(), "it plays while held");
+    assert_eq!(rig.app.listening(), Some(Some(second)), "the track under the pointer alone");
+    assert!((rig.app.session().view().cursor - 2.0).abs() < 0.3, "from the pointer");
+    // Sideways, it starts again from the pointer.
+    rig.move_to(rig.at(3.0, 1, 0.5), NONE);
+    assert!((rig.app.session().view().cursor - 3.0).abs() < 0.3, "{}", rig.app.session().view().cursor);
+    rig.release(rig.at(3.0, 1, 0.5), NONE);
+    assert!(!rig.app.playing() && rig.app.listening().is_none());
+    assert!((rig.app.session().view().cursor - 0.5).abs() < 1e-6, "the playhead is where it was");
+    assert!(!rig.tracks()[1].props.solo, "the solo buttons are not touched");
+    // With ⇧ it is the whole mix.
+    rig.press(at, SHIFT);
+    assert_eq!(rig.app.listening(), Some(None));
+    rig.release(at, SHIFT);
+    // Playing, it keeps playing once let go.
+    rig.key(Key::Space, NONE);
+    rig.press(at, NONE);
+    rig.release(at, NONE);
+    assert!(rig.app.playing());
+}
