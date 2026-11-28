@@ -755,3 +755,25 @@ fn a_convolution_through_moodys_hall_and_cabinet() {
     let x = mono(&heard);
     assert!(splatter_db(&x, RATE, 8000.0) < rms_db(&x) - 30.0, "the cabinet takes the top off");
 }
+
+#[test]
+fn a_spring_drips_on_hits_and_plucks() {
+    // Two hits, then the plucks: each hit should drip, the plucks sit in the amp's tank.
+    let hits: Vec<f32> = plucks(4.0)
+        .iter()
+        .enumerate()
+        .map(|(i, x)| {
+            let (second, hit) = (RATE as usize, RATE as usize / 50);
+            if i >= 2 * second || i % second < hit { *x } else { 0.0 }
+        })
+        .collect();
+    let mut doc = Doc::of(hits);
+    doc.track(None, true, |p| p.fx = vec![fx("spring", &[("mix", 45.0)])]);
+    let mut engine = doc.engine();
+    engine.play();
+    let heard = engine.advance_heard(7.0);
+    hear("listen-reverbs", "spring", &heard, RATE);
+    let x = mono(&heard);
+    assert!(rms_db(&x[RATE as usize / 2..RATE as usize * 3 / 4]) > -55.0, "the spring rings after a hit");
+    assert!(rms_db(&x[RATE as usize * 13 / 2..]) < -60.0, "it has died away");
+}

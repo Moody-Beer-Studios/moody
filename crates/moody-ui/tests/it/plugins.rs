@@ -116,6 +116,7 @@ const BUILT_INS: &[&str] = &[
     "Reverb",
     "Shimmer",
     "Plate",
+    "Spring",
     "Gated reverb",
     "Reverse reverb",
     "Convolution",

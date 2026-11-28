@@ -474,3 +474,73 @@ fn a_new_response_takes_over_without_a_click_or_a_gap_of_more_than_a_moment() {
     let back = rms_db(&out, 1.3, 1.5);
     assert!(back > rms_db(&out, 0.5, 1.0) - 10.0, "it plays again: {back:.1} dB");
 }
+
+// ---- Spring -------------------------------------------------------------------------
+
+fn spring(params: &[(&'static str, f64)]) -> Box<dyn Fx> {
+    let mut all = vec![("mix", 100.0), ("low_cut", 20.0), ("high_cut", 20_000.0)];
+    all.extend_from_slice(params);
+    make("spring", &all)
+}
+
+/// When the energy of `x` falls between `from` and `to` seconds, on average: its centroid.
+fn centroid(x: &[f32], from: f64, to: f64) -> f64 {
+    let part = &x[(from * RATE) as usize..(to * RATE) as usize];
+    let (mut sum, mut weighted) = (0.0, 0.0);
+    for (i, v) in part.iter().enumerate() {
+        sum += (*v as f64).powi(2);
+        weighted += (*v as f64).powi(2) * i as f64;
+    }
+    from + weighted / sum.max(1e-30) / RATE
+}
+
+fn filtered(x: &[f32], kind: moody_dsp::fx::svf::FilterKind, hz: f64) -> Vec<f32> {
+    use moody_dsp::fx::svf::{Coefs, Svf};
+    let c = Coefs::new(kind, hz, 0.7, 0.0, RATE);
+    let (mut a, mut b) = (Svf::default(), Svf::default());
+    x.iter().map(|v| b.tick(&c, a.tick(&c, *v))).collect()
+}
+
+#[test]
+fn each_repeat_of_a_spring_is_a_chirp_its_highs_after_its_lows() {
+    use moody_dsp::fx::svf::FilterKind;
+    let mut fx = spring(&[("springs", 0.0), ("tension", 50.0), ("drip", 80.0)]);
+    let out = play(fx.as_mut(), &[0.8], 0.3);
+    // A trip at tension 50 % is 45 ms; the first repeat's dispersion follows it.
+    let (lows, highs) = (filtered(&out, FilterKind::Lowpass, 400.0), filtered(&out, FilterKind::Highpass, 2500.0));
+    let (low, high) = (centroid(&lows, 0.03, 0.085), centroid(&highs, 0.03, 0.085));
+    assert!(high > low + 0.008, "the lows arrive at {:.1} ms, the highs at {:.1} ms", low * 1000.0, high * 1000.0);
+    // With no drip the chirp is far shorter.
+    let mut fx = spring(&[("springs", 0.0), ("tension", 50.0), ("drip", 0.0)]);
+    let out = play(fx.as_mut(), &[0.8], 0.3);
+    let (lows, highs) = (filtered(&out, FilterKind::Lowpass, 400.0), filtered(&out, FilterKind::Highpass, 2500.0));
+    let spread = centroid(&highs, 0.03, 0.085) - centroid(&lows, 0.03, 0.085);
+    assert!(spread < high - low, "no drip spreads {:.1} ms, full drip {:.1} ms", spread * 1000.0, (high - low) * 1000.0);
+}
+
+#[test]
+fn a_tauter_spring_repeats_sooner() {
+    let first = |tension: f64| {
+        let mut fx = spring(&[("springs", 0.0), ("tension", tension)]);
+        let out = play(fx.as_mut(), &[0.8], 0.3);
+        let loudest = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        out.iter().position(|v| v.abs() > loudest * 0.05).unwrap() as f64 / RATE
+    };
+    let (slack, taut) = (first(0.0), first(100.0));
+    assert!((slack - 0.07).abs() < 0.01 && (taut - 0.02).abs() < 0.01, "slack at {slack:.3} s, taut at {taut:.3} s");
+}
+
+#[test]
+fn a_spring_dies_at_its_decay_and_never_runs_away() {
+    let mut fx = spring(&[("decay", 2.0)]);
+    let tail = fx.tail();
+    let out = play(fx.as_mut(), &noise(0.3, 0.5), 0.3 + tail + 0.5);
+    let (early, middle) = (rms_db(&out, 0.3, 0.5), rms_db(&out, 1.3, 1.5));
+    assert!((early - middle - 30.0).abs() < 10.0, "over a second it falls {:.1} dB", early - middle);
+    assert!(rms_db(&out, 0.3 + tail, 0.3 + tail + 0.5) < early - 70.0, "it has died after its tail");
+    let mut fx = spring(&[("decay", 6.0), ("drip", 100.0), ("springs", 2.0), ("tension", 100.0)]);
+    let out = play(fx.as_mut(), &noise(1.0, 0.9), 8.0);
+    let loudest = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!(loudest < 4.0, "it reached {loudest}");
+    assert!(rms_db(&out, 6.0, 8.0) < rms_db(&out, 1.0, 2.0), "it grows");
+}

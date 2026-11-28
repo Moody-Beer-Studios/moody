@@ -640,6 +640,7 @@ impl App {
             "reverb" => fxview::draw_reverb(painter, t, view, &value),
             "shimmer" => fxview::draw_shimmer(painter, t, view, &value),
             "plate" => fxview::draw_plate(painter, t, view, &value),
+            "spring" => fxview::draw_spring(painter, t, view, &value),
             "gated" => fxview::draw_gated(painter, t, view, &value, readout.as_deref()),
             "reverse" => fxview::draw_reverse(painter, t, view, &value, readout.as_deref()),
             "convolution" => fxview::draw_convolution(painter, t, view, &value, readout.as_deref()),
