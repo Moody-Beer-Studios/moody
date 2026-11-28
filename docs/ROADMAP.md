@@ -409,7 +409,7 @@ Requirements: E-5, E-6, E-8, T-3…T-5, T-7, X-1…X-3, X-5, X-6 (first set), X-
   with its format beside its vendor. The scan of this machine's VST3 folder lists Element
   FX, Helix Native, Surge XT Effects and the rest; no real VST3 plug-in has been loaded yet.
 - The built-ins (X-6): utility, EQ, compressor, gate, limiter, saturator, reverb (with
-  modulation and freeze), shimmer, gated reverb, delay, tuner, analyser and loudness meter, each drawn in the mixer's panel with a live readout; an EQ thumbnail on
+  modulation and freeze), shimmer, plate, gated reverb, delay, tuner, analyser and loudness meter, each drawn in the mixer's panel with a live readout; an EQ thumbnail on
   every strip; values typed in rows; several parameters set as one step (`fx.set_params`).
 - Render of the master and stems to files (N-1, N-2, E-5), from the Render panel in the
   lower zone (`⌘3`) and headless (`moody render`): a matrix of sources over the song, the

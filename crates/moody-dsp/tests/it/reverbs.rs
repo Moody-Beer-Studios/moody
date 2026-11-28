@@ -254,3 +254,81 @@ fn a_gated_reverbs_note_follows_the_tempo() {
         assert!(rms_db(&out, open + 0.01, open + 0.1) < -200.0, "{bpm} bpm: shut after {open} s");
     }
 }
+
+// ---- Plate --------------------------------------------------------------------------
+
+fn plate(params: &[(&'static str, f64)]) -> Box<dyn Fx> {
+    let mut all = vec![("mix", 100.0), ("low_cut", 20.0), ("predelay", 0.0)];
+    all.extend_from_slice(params);
+    make("plate", &all)
+}
+
+fn impulse() -> Vec<f32> {
+    vec![0.8]
+}
+
+#[test]
+fn a_plates_tail_dies_at_its_decay() {
+    for decay in [1.0, 4.0] {
+        let mut fx = plate(&[("decay", decay), ("damping", 0.0), ("modulation", 0.0)]);
+        let out = play(fx.as_mut(), &impulse(), 0.2 + decay * 0.5 + 0.1);
+        // Over half the decay it falls 30 dB.
+        let (a, b) = (rms_db(&out, 0.2, 0.3), rms_db(&out, 0.2 + decay * 0.5, 0.3 + decay * 0.5));
+        let fall = a - b;
+        assert!((fall - 30.0).abs() < 6.0, "decay {decay} s: fell {fall:.1} dB over {} s", decay * 0.5);
+    }
+}
+
+#[test]
+fn a_plate_is_dense_from_the_first_moment() {
+    let mut fx = plate(&[]);
+    let out = play(fx.as_mut(), &impulse(), 0.2);
+    // Within 30 ms the echoes are many: in every millisecond from 30 ms on, something sounds.
+    for ms in 30..150 {
+        let level = rms_db(&out, ms as f64 / 1000.0, (ms + 1) as f64 / 1000.0);
+        assert!(level > -70.0, "a gap at {ms} ms: {level:.1} dB");
+    }
+}
+
+#[test]
+fn a_plate_is_wide() {
+    let mut fx = plate(&[]);
+    let n = RATE as usize;
+    let mut l: Vec<f32> = noise(1.0, 0.5);
+    let mut r = l.clone();
+    for (a, b) in l.chunks_mut(512).zip(r.chunks_mut(512)) {
+        fx.process(a, b);
+    }
+    let (from, to) = (n / 4, n);
+    let dot = |a: &[f32], b: &[f32]| a[from..to].iter().zip(&b[from..to]).map(|(x, y)| (*x as f64) * (*y as f64)).sum::<f64>();
+    let correlation = dot(&l, &r) / (dot(&l, &l) * dot(&r, &r)).sqrt();
+    assert!(correlation.abs() < 0.5, "left and right correlate {correlation:.2}");
+}
+
+#[test]
+fn a_frozen_plate_holds_and_lets_go() {
+    let mut fx = plate(&[("decay", 1.0)]);
+    let mut out = play(fx.as_mut(), &noise(0.5, 0.5), 0.5);
+    set(fx.as_mut(), "plate", "freeze", 1.0);
+    out.extend(play(fx.as_mut(), &noise(4.0, 0.5), 4.0));
+    let (early, late) = (rms_db(&out, 1.0, 1.5), rms_db(&out, 4.0, 4.5));
+    assert!(early > -40.0, "frozen at {early:.1} dB");
+    assert!((early - late).abs() < 1.5, "held from {early:.1} dB to {late:.1} dB, with noise played into it");
+    set(fx.as_mut(), "plate", "freeze", 0.0);
+    let after = play(fx.as_mut(), &[], 2.0);
+    let gone = rms_db(&after, 1.5, 2.0);
+    assert!(gone < late - 50.0, "thawed, still at {gone:.1} dB from {late:.1} dB");
+}
+
+#[test]
+fn a_long_plate_never_runs_away_and_dies_within_its_tail() {
+    let mut fx = plate(&[("decay", 20.0), ("size", 100.0), ("damping", 0.0), ("modulation", 100.0)]);
+    let out = play(fx.as_mut(), &noise(1.0, 0.9), 10.0);
+    let loudest = out.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    assert!(loudest < 4.0, "it reached {loudest}");
+    let mut fx = plate(&[("decay", 2.0)]);
+    let tail = fx.tail();
+    let out = play(fx.as_mut(), &noise(0.5, 0.9), 0.5 + tail + 0.5);
+    let end = rms_db(&out, 0.5 + tail, 0.5 + tail + 0.5);
+    assert!(end < -100.0, "{end:.1} dB after its tail of {tail:.1} s");
+}

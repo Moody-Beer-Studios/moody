@@ -687,3 +687,26 @@ fn a_gated_reverb_on_hits() {
     let gap = &x[RATE as usize * 3 / 10..RATE as usize * 45 / 100];
     assert!(rms_db(gap) < -90.0, "it shuts between hits: {:.1} dB", rms_db(gap));
 }
+
+#[test]
+fn a_plate_on_hits_and_plucks() {
+    // A hit every second, then the plucks: dense and bright from the first moment, smooth after.
+    let hits: Vec<f32> = plucks(4.0)
+        .iter()
+        .enumerate()
+        .map(|(i, x)| {
+            let (second, hit) = (RATE as usize, RATE as usize / 50);
+            if i >= 2 * second || i % second < hit { *x } else { 0.0 }
+        })
+        .collect();
+    let mut doc = Doc::of(hits);
+    doc.track(None, true, |p| p.fx = vec![fx("plate", &[("mix", 40.0)])]);
+    let mut engine = doc.engine();
+    engine.play();
+    let heard = engine.advance_heard(7.0);
+    hear("listen-reverbs", "plate", &heard, RATE);
+    let x = mono(&heard);
+    // Between the hits the plate rings on its own, and after the plucks it dies away.
+    assert!(rms_db(&x[RATE as usize / 2..RATE as usize * 3 / 4]) > -50.0, "the plate rings after a hit");
+    assert!(rms_db(&x[RATE as usize * 13 / 2..]) < -60.0, "it has died away");
+}

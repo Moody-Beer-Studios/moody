@@ -256,6 +256,7 @@ fn the_plus_row_adds_utility_through_the_palette() {
         "Saturator",
         "Reverb",
         "Shimmer",
+        "Plate",
         "Gated reverb",
         "Delay",
         "Utility",

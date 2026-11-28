@@ -10,6 +10,7 @@ pub mod gate;
 pub mod gated;
 pub mod limiter;
 pub mod loudness;
+pub mod plate;
 mod readout;
 pub mod reverb;
 pub mod saturator;
@@ -208,6 +209,7 @@ pub const BUILTINS: &[Builtin] = &[
     },
     Builtin { name: "reverb", title: "Reverb", params: reverb::PARAMS, make: || Box::new(reverb::Reverb::default()) },
     Builtin { name: "shimmer", title: "Shimmer", params: shimmer::PARAMS, make: || Box::new(shimmer::Shimmer::default()) },
+    Builtin { name: "plate", title: "Plate", params: plate::PARAMS, make: || Box::new(plate::Plate::default()) },
     Builtin { name: "gated", title: "Gated reverb", params: gated::PARAMS, make: || Box::new(gated::Gated::default()) },
     Builtin { name: "delay", title: "Delay", params: delay::PARAMS, make: || Box::new(delay::Delay::default()) },
     Builtin { name: "utility", title: "Utility", params: utility::PARAMS, make: || Box::new(utility::Utility::default()) },
