@@ -14,7 +14,7 @@ type PressZone = fn(&mut App, &Frame, Pos2) -> bool;
 
 /// Where a press goes: to the first of these that takes it, so that where zones overlap
 /// the earlier one wins. A new kind of press goes in here, in its place.
-const PRESS_ORDER: [PressZone; 16] = [
+const PRESS_ORDER: [PressZone; 17] = [
     // The foot of the track list, over the headers it is drawn over.
     App::press_foot,
     // The ruler: the range's markers and band, the playhead.
@@ -30,6 +30,8 @@ const PRESS_ORDER: [PressZone; 16] = [
     // A take row's header, else a track's.
     App::press_headers,
     App::press_range_tool,
+    // The Listen tool, anywhere in the lanes but the automation rows (`listen.rs`).
+    App::press_listen,
     // Lane rows (`takes.rs`).
     App::press_take_zone,
     // The cut between two pieces in the row of a track with takes, before their edges.
@@ -80,6 +82,7 @@ impl App {
         self.drag_band(p, lanes, mods.shift || mods.command);
         self.drag_automation(p, lanes, snap, mods);
         self.drag_stretch(p, snap);
+        self.drag_listen(f, p);
     }
 
     /// Lets go of the press: a click that never became a drag does what a click does, and
@@ -87,6 +90,7 @@ impl App {
     pub(super) fn release(&mut self, f: &Frame) {
         let now = f.now;
         let cycle = self.fade_cycle(now);
+        self.release_listen();
         let press = std::mem::replace(&mut self.press, Press::None);
         self.release_automation(&press, f);
         self.release_stretch(&press);
