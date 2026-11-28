@@ -612,3 +612,27 @@ fn the_plate_draws_its_decay_and_holds_it_frozen() {
         }
     }
 }
+
+#[test]
+fn the_reverse_reverb_draws_its_swells_and_their_length() {
+    let mut rig = Rig::simulated("look-reverse", vec![wav("look-reverse-one.wav")]);
+    for _ in 0..2 {
+        rig.on_track(0, "fx.add", serde_json::json!({ "kind": "reverse" }));
+    }
+    let id = |rig: &Rig, n: usize| rig.tracks()[0].props.fx[n].id.to_string();
+    let args = serde_json::json!({ "fx": id(&rig, 1), "values": "note=9 curve=1" });
+    rig.app.session_mut().run("fx.set_params", args).unwrap();
+    rig.open_mixer();
+    for (n, name, wants) in
+        [(0, "reverse", &["500 ms", "2.0 s", "Swell"][..]), (1, "reverse-even-quarter", &["1/4 · 500 ms", "Even"][..])]
+    {
+        rig.click(rig.strip(0).fx[n].1.center(), Modifiers::NONE);
+        rig.wait(0.1);
+        let params = rig.mixer().params.unwrap();
+        rig.look_at(name, params.rect);
+        let texts = rig.texts_in(params.rect);
+        for want in wants {
+            assert!(texts.iter().any(|t| t.contains(want)), "{name}: {want} in {texts:?}");
+        }
+    }
+}

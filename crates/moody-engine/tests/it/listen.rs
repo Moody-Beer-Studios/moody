@@ -710,3 +710,24 @@ fn a_plate_on_hits_and_plucks() {
     assert!(rms_db(&x[RATE as usize / 2..RATE as usize * 3 / 4]) > -50.0, "the plate rings after a hit");
     assert!(rms_db(&x[RATE as usize * 13 / 2..]) < -60.0, "it has died away");
 }
+
+#[test]
+fn a_reverse_reverb_swells_into_each_beat() {
+    // A hit on every beat at 120 bpm: each swells up behind it and stops dead on the next.
+    let hits: Vec<f32> = plucks(3.0)
+        .iter()
+        .enumerate()
+        .map(|(i, x)| if i % (RATE as usize / 2) < RATE as usize / 50 { *x } else { 0.0 })
+        .collect();
+    let mut doc = Doc::of(hits);
+    doc.track(None, true, |p| p.fx = vec![fx("reverse", &[("note", 9.0), ("mix", 60.0)])]);
+    let mut engine = doc.engine();
+    engine.play();
+    let heard = engine.advance_heard(4.0);
+    hear("listen-reverbs", "reverse", &heard, RATE);
+    let x = mono(&heard);
+    let at = |from: f64, to: f64| rms_db(&x[(from * RATE as f64) as usize..(to * RATE as f64) as usize]);
+    // Behind the last hit, at 2.5 s, it rises; after its swell it is quiet.
+    assert!(at(2.9, 2.98) > at(2.55, 2.65) + 6.0, "it swells: {:.1} then {:.1} dB", at(2.55, 2.65), at(2.9, 2.98));
+    assert!(at(3.3, 4.0) < -60.0, "it stops: {:.1} dB", at(3.3, 4.0));
+}

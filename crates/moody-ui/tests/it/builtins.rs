@@ -62,6 +62,7 @@ fn each_built_in_is_added_from_the_plus_row_and_opens_its_own_panel() {
         ("Shimmer", "shimmer", "Pitch"),
         ("Plate", "plate", "Bandwidth"),
         ("Gated reverb", "gated", "Threshold"),
+        ("Reverse reverb", "reverse", "Curve"),
     ];
     for (n, (title, kind, shown)) in kinds.into_iter().enumerate() {
         rig.click(rig.strip(1).fx_add.center(), NONE);

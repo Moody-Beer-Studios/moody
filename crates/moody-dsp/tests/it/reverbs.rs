@@ -332,3 +332,47 @@ fn a_long_plate_never_runs_away_and_dies_within_its_tail() {
     let end = rms_db(&out, 0.5 + tail, 0.5 + tail + 0.5);
     assert!(end < -100.0, "{end:.1} dB after its tail of {tail:.1} s");
 }
+
+// ---- Reverse reverb -----------------------------------------------------------------
+
+fn reverse(params: &[(&'static str, f64)]) -> Box<dyn Fx> {
+    let mut all = vec![("mix", 100.0), ("low_cut", 20.0), ("high_cut", 20_000.0)];
+    all.extend_from_slice(params);
+    make("reverse", &all)
+}
+
+#[test]
+fn a_reverse_swell_rises_to_its_length_and_stops_dead() {
+    for curve in [0.0, 1.0] {
+        let mut fx = reverse(&[("length", 500.0), ("curve", curve)]);
+        let out = play(fx.as_mut(), &[0.8], 1.0);
+        let (early, late) = (rms_db(&out, 0.05, 0.15), rms_db(&out, 0.4, 0.5));
+        assert!(late > early + 6.0, "curve {curve}: it swells, {early:.1} dB early, {late:.1} dB late");
+        let after = rms_db(&out, 0.6, 1.0);
+        assert!(after < late - 40.0, "curve {curve}: after its length it has stopped, {after:.1} dB from {late:.1} dB");
+    }
+}
+
+#[test]
+fn a_reverse_swell_is_as_loud_whatever_its_length() {
+    let energy = |ms: f64| {
+        let mut fx = reverse(&[("length", ms)]);
+        let out = play(fx.as_mut(), &noise(0.05, 0.5), 2.5);
+        rms_db(&out, 0.0, 2.5)
+    };
+    let (short, long) = (energy(200.0), energy(1500.0));
+    assert!((short - long).abs() < 3.0, "200 ms: {short:.1} dB, 1.5 s: {long:.1} dB over the same time");
+}
+
+#[test]
+fn a_reverse_swells_note_follows_the_tempo() {
+    use moody_dsp::midi::Transport;
+    // A quarter at 120 bpm is 500 ms; at 60 bpm, 1 s.
+    for (bpm, ends) in [(120.0, 0.5), (60.0, 1.0)] {
+        let mut fx = reverse(&[("note", 9.0)]);
+        fx.transport(&Transport { bpm, ..Default::default() });
+        let out = play(fx.as_mut(), &[0.8], 1.5);
+        let (before, after) = (rms_db(&out, ends - 0.05, ends), rms_db(&out, ends + 0.1, ends + 0.2));
+        assert!(before > after + 30.0, "{bpm} bpm: swells until {ends} s ({before:.1} dB), then stops ({after:.1} dB)");
+    }
+}
