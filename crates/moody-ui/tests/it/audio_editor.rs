@@ -896,3 +896,41 @@ fn with_stretch_an_end_of_a_note_is_dragged_in_time_and_a_click_there_selects_th
     assert!((after[1].right() - (a3.right() + 20.0)).abs() < 2.0, "{:?} for {}", after[1], a3.right() + 20.0);
     assert!((after[1].left() - a3.left()).abs() < 1.0, "its start stays: {:?}", after[1]);
 }
+
+/// Four spoken-like bursts of noise, each a quarter of a second, at 0.8, 0.2, 0.8 and 0.4.
+fn words() -> Vec<f32> {
+    let mut x = vec![0.0f32; 48_000 * 5];
+    let mut seed = 0x2545_f491_u32;
+    for (n, level) in [0.8f32, 0.2, 0.8, 0.4].into_iter().enumerate() {
+        let start = 24_000 + n * 48_000;
+        for (i, s) in x[start..start + 12_000].iter_mut().enumerate() {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            *s = level * ((seed as f32 / u32::MAX as f32) * 2.0 - 1.0) * (-(i as f32) / 4800.0).exp();
+        }
+    }
+    x
+}
+
+#[test]
+fn gain_line_s_menu_clears_the_line_and_evens_out_the_words_as_one_step_each() {
+    let mut rig = Rig::open("audio-editor-words", vec![file("audio-editor-words.wav", &words())]);
+    rig.analysed();
+    rig.double_click(rig.at(0.2, 0, 0.5));
+    rig.frame(vec![], NONE);
+    let button = wave(&rig).gain_menu.expect("the Waveform view has Gain line ▾");
+    assert_eq!(rig.texts_in(button), ["Gain line ▾"]);
+    rig.click(button.center(), NONE);
+    assert_eq!(rig.menu_ids(), ["item.clear_gain_line", "item.even_out_words"]);
+    rig.look("menu");
+    rig.choose("Even out words");
+    assert_eq!(rig.undo_title().as_deref(), Some("Even out words"));
+    // The quiet word is raised, the loud ones lowered.
+    let evened = line(&rig);
+    assert!(evened.db_at(1.6) > 6.0 && evened.db_at(0.6) < -1.0, "{evened:?}");
+    rig.look_at("evened", rig.editor().notes);
+    rig.click(button.center(), NONE);
+    rig.choose("Clear the gain line");
+    assert!(line(&rig).is_empty());
+}

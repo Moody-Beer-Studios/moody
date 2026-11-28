@@ -179,6 +179,7 @@ const FREE: &[&str] = &[
     "pitch.stretch_note",
     "pitch.move_notes",
     "item.even_out_levels",
+    "item.even_out_words",
     "item.rename",
     "item.set_transient_sensitivity",
     "lane.rename",

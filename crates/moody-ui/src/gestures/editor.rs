@@ -51,7 +51,7 @@ pub(crate) const ROLL_GHOST: Place = Place(Z, "Ghost note in the piano roll");
 pub(crate) const DRUM_EMPTY: Place = Place(Z, "Empty space of the drum grid");
 pub(crate) const DRUM_GHOST: Place = Place(Z, "Ghost hit in the drum grid");
 pub(crate) const VIEW_BUTTON: Place = Place(Z, "Editor button: Waveform or Pitch");
-pub(crate) const CLEAR_GAIN: Place = Place(Z, "Editor button: Clear gain line");
+pub(crate) const GAIN_MENU: Place = Place(Z, "Editor button: Gain line ▾");
 pub(crate) const GAIN_POINT: Place = Place(Z, "Gain point in the Waveform view");
 pub(crate) const GAIN_LINE: Place = Place(Z, "Gain line between its points");
 pub(crate) const WAVEFORM: Place = Place(Z, "Waveform off the gain line");
@@ -78,7 +78,7 @@ const BUTTONS: &[Place] = &[
     GRID_CHOICE,
     CHANNEL_BUTTON,
     VIEW_BUTTON,
-    CLEAR_GAIN,
+    GAIN_MENU,
     PITCH_WAVE,
     PITCH_DO,
     PITCH_AMOUNT,
@@ -126,7 +126,7 @@ const NO_MENU: &[Place] = &[
     LANE_BORDER,
     CONTROL_LANE,
     VIEW_BUTTON,
-    CLEAR_GAIN,
+    GAIN_MENU,
     GAIN_POINT,
     GAIN_LINE,
     WAVEFORM,
@@ -222,8 +222,8 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(&[CHANNEL_NOTE], Drag, Tools::ANY, Keys::ANY, "the channel is changed at the press"),
     on(&[VIEW_BUTTON], Click, Tools::ANY, Keys::ANY, "Shows the audio item in that view, on the press, and keeps it for the track: its audio items open in that view from then on. The Pitch view finds the item's pitch the first time it is shown on a file, and says how far it has got meanwhile.")
         .when("On an audio item: Waveform | Pitch, after its name"),
-    on(&[CLEAR_GAIN], Click, Tools::ANY, Keys::ANY, "Clears the item's gain line, on the press: back to 0 dB, as one undo step.")
-        .when("In the Waveform view; with no gain line the status line says so"),
+    on(&[GAIN_MENU], Click, Tools::ANY, Keys::ANY, "Opens the gain line's menu under it, on the press: Clear the gain line (back to 0 dB) and Even out words (the words between the item's transients moved towards their median level), each one undo step. The item shown becomes the selection.")
+        .when("In the Waveform view"),
     on(&[PITCH_WAVE], Click, Tools::ANY, Keys::ANY, "Shows or hides the item's sound behind the notes, faint, on the press; kept with the view.")
         .when("In the Pitch view"),
     on(&[PITCH_DO], Click, Tools::ANY, Keys::ANY, "Correct centres the selected notes (all when none) at the strength chosen and sends each to a semitone; Vibrato and Ends set their vibrato, or the amounts of their In and Out, to the amount chosen; As sung puts them back. On the press, one undo step.")
@@ -529,5 +529,5 @@ pub(crate) const LINES: &[Gesture] = &[
     on(ENDS, Escape, Tools::ANY, Keys::ANY, "Takes the trim back and ends the drag. Before it started it lets go of the press, and letting go places no playhead."),
     on(&[RULER], Escape, Tools::ANY, Keys::ANY, "Lets go of the playhead, which stays where it got to."),
     on(&[KEY_BUTTON, KEY_ROOT, KEY_SCALE, KEY_FRAME], Escape, Tools::ANY, Keys::ANY, "Closes the key chooser; a key the press set stays."),
-    on(&[REST, PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, GRID_CHOICE, KEY_NONE, KEY_BESIDE, PIANO_KEY, DRUM_ROW, VELOCITY_LANE, LANE_NAME, VIEW_BUTTON, CLEAR_GAIN, PITCH_NOTE, PITCH_GROUND], Escape, Tools::ANY, Keys::ANY, AS_NO_BUTTON),
+    on(&[REST, PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, GRID_CHOICE, KEY_NONE, KEY_BESIDE, PIANO_KEY, DRUM_ROW, VELOCITY_LANE, LANE_NAME, VIEW_BUTTON, GAIN_MENU, PITCH_NOTE, PITCH_GROUND], Escape, Tools::ANY, Keys::ANY, AS_NO_BUTTON),
 ];

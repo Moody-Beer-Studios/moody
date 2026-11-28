@@ -161,16 +161,17 @@ function builtinInner(t, i) {
   if (f.n === 'Compressor') { // input against output, with the knee at the threshold
     const thr = -18, ratio = 4, sx = db => (db + 60) / 60 * W, sy = db => H - (db + 60) / 60 * H;
     pic = `<svg class="bipic" viewBox="0 0 ${W} ${H}"><line class="gl" x1="0" y1="${H}" x2="${W}" y2="0" stroke-dasharray="2 3"/><path d="M0 ${H} L${sx(thr)} ${sy(thr)} L${W} ${sy(thr + -thr / ratio)}" fill="none" stroke="var(--accent)" stroke-width="1.6"/><circle cx="${sx(-12)}" cy="${sy(thr + 6 / ratio)}" r="3.5" fill="var(--text)"/><text class="gt" x="4" y="12">GR −4.5 dB</text></svg>`;
-  } else if (f.n === 'Reverb') { // how lows and highs die away after the pre-delay
+  } else if (typeof REVERB_PICS !== 'undefined' && REVERB_PICS[f.n]) pic = REVERB_PICS[f.n](W, H, f); // the reverbs of #reverbs, in part 14
+  else if (f.n === 'Reverb') { // how lows and highs die away after the pre-delay
     pic = `<svg class="bipic" viewBox="0 0 ${W} ${H}"><path d="M14 ${H} L14 18 C70 30 140 70 ${W} ${H - 6}" fill="color-mix(in srgb, var(--accent) 22%, transparent)" stroke="var(--accent)"/><path d="M14 30 C50 50 90 90 150 ${H - 4}" fill="none" stroke="var(--dim)" stroke-dasharray="3 3"/><text class="gt" x="${W - 60}" y="12">lows · highs</text></svg>`;
   } else if (f.n === 'Delay') pic = delayPicture(W, H);
   else if (f.n === 'Gate') pic = gatePicture(W, H);
   else if (f.n === 'Saturator') pic = saturatorPicture(W, H);
   else if (f.n === 'Tuner') pic = tunerPicture(W, H);
-  const rows = (BUILTIN_PARAMS[f.n] || []).map(([n, v, p]) => `<div class="param"><span>${n}</span><span class="v">${v}</span><div class="g" data-drag="param"><i style="width:${p * 100}%"></i></div></div>`).join('');
+  const rows = typeof REVERB_ROWS !== 'undefined' && REVERB_ROWS[f.n] ? reverbRows(f) : (BUILTIN_PARAMS[f.n] || []).map(([n, v, p]) => `<div class="param"><span>${n}</span><span class="v">${v}</span><div class="g" data-drag="param"><i style="width:${p * 100}%"></i></div></div>`).join('');
   return pic + rows;
 }
-const builtinWidth = f => f.n === 'EQ' ? 360 : f.n === 'Gate' || f.n === 'Tuner' ? 236 : ['Delay', 'Saturator'].includes(f.n) ? 220 : 196;
+const builtinWidth = f => f.n === 'EQ' ? 360 : f.n === 'Gate' || f.n === 'Tuner' ? 236 : ['Delay', 'Saturator'].includes(f.n) || (typeof REVERBS !== 'undefined' && REVERBS.includes(f.n)) ? 220 : 196;
 function refreshBuiltin(tid, i) { win.querySelectorAll(`[data-bi="${tid}:${i}"]`).forEach(el => { el.innerHTML = builtinInner(byId(tid), i); }); }
 
 // ---------- pieces ----------
