@@ -407,7 +407,7 @@ fn edit_message_puts_its_words_in_the_field_and_enter_keeps_the_change() {
     let lines: Vec<String> = (rig.app.context_menu().unwrap().into_iter())
         .filter_map(|item| match item {
             moody_ui::MenuItem::Action { title, .. } => Some(title),
-            moody_ui::MenuItem::Separator => None,
+            _ => None,
         })
         .collect();
     assert_eq!(lines, ["Edit message", "Delete message", "Delete conversation"]);

@@ -611,11 +611,11 @@ fn the_simulated_device_has_commands_to_unplug_it_only_when_it_is_simulated() {
     let menus = rig.app.menus();
     let transport = menus.iter().find(|m| m.title == "Transport").unwrap();
     let ids: Vec<&str> = transport
-        .items
-        .iter()
+        .lines()
+        .into_iter()
         .filter_map(|i| match i {
             moody_ui::MenuItem::Action { id, .. } => Some(*id),
-            moody_ui::MenuItem::Separator => None,
+            _ => None,
         })
         .collect();
     assert!(ids.ends_with(&["sim.unplug", "sim.unplug_input", "sim.plug"]), "{ids:?}");

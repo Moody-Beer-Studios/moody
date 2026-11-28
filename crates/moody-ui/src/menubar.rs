@@ -85,9 +85,10 @@ impl Bar {
             return;
         }
         if same_lines(&menus, &self.shown) {
-            let enabled = menus.iter().flat_map(|menu| &menu.items).filter_map(|item| match item {
+            // `build` made the lines in this order, a submenu's where its line is.
+            let enabled = menus.iter().flat_map(|menu| menu.lines()).filter_map(|item| match item {
                 MenuItem::Action { enabled, .. } => Some(*enabled),
-                MenuItem::Separator => None,
+                _ => None,
             });
             for ((item, _), enabled) in self.lines.iter().zip(enabled) {
                 item.setEnabled(enabled);
@@ -113,17 +114,7 @@ impl Bar {
         let none = NSString::new();
         for menu in menus {
             let title = NSString::from_str(menu.title);
-            let sub = NSMenu::initWithTitle(self.mtm.alloc(), &title);
-            sub.setAutoenablesItems(false);
-            for item in &menu.items {
-                match item {
-                    MenuItem::Action { id, title, shortcut, enabled } => {
-                        let line = self.line(id, title, shortcut.as_deref(), *enabled);
-                        sub.addItem(&line);
-                    }
-                    MenuItem::Separator => sub.addItem(&NSMenuItem::separatorItem(self.mtm)),
-                }
-            }
+            let sub = self.menu(menu.title, &menu.items);
             // Settings… and what else is the application's go under About, where the
             // system has them (A-14).
             if let (APP, Some(own)) = (menu.title, &own) {
@@ -162,6 +153,36 @@ impl Bar {
             }
             self.tops.push(top);
         }
+    }
+
+    /// A menu of `items`, with a menu of its own hung on each submenu's line.
+    fn menu(&mut self, title: &str, items: &[MenuItem]) -> Retained<NSMenu> {
+        let menu = NSMenu::initWithTitle(self.mtm.alloc(), &NSString::from_str(title));
+        menu.setAutoenablesItems(false);
+        for item in items {
+            match item {
+                MenuItem::Action { id, title, shortcut, enabled } => {
+                    let line = self.line(id, title, shortcut.as_deref(), *enabled);
+                    menu.addItem(&line);
+                }
+                MenuItem::Sub { title, items } => {
+                    let inner = self.menu(title, items);
+                    // SAFETY: an item without an action, which only opens its menu.
+                    let line = unsafe {
+                        NSMenuItem::initWithTitle_action_keyEquivalent(
+                            self.mtm.alloc(),
+                            &NSString::from_str(title),
+                            None,
+                            &NSString::new(),
+                        )
+                    };
+                    menu.addItem(&line);
+                    menu.setSubmenu_forItem(Some(&inner), &line);
+                }
+                MenuItem::Separator => menu.addItem(&NSMenuItem::separatorItem(self.mtm)),
+            }
+        }
+        menu
     }
 
     /// A line that reports `id` when it is chosen. It shows `shortcut` and no more: see

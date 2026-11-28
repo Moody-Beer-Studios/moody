@@ -1083,7 +1083,7 @@ fn the_eye_on_a_lanes_label_the_right_click_on_the_labels_and_the_corner_show_an
     let lines: Vec<_> = (rig.app.context_menu().unwrap().into_iter())
         .filter_map(|line| match line {
             moody_ui::MenuItem::Action { title, shortcut, .. } => Some((title, shortcut)),
-            moody_ui::MenuItem::Separator => None,
+            _ => None,
         })
         .collect();
     let line = |title: &str, key: Option<&str>| (title.to_string(), key.map(str::to_string));

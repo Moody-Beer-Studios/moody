@@ -19,7 +19,7 @@ fn cmd_1_shows_the_mixer_under_the_timeline_which_gives_up_the_space() {
     assert_eq!(rig.app.layout().lanes, before);
     // It is in the View menu, with its key.
     let view = rig.app.menus().into_iter().find(|m| m.title == "View").unwrap();
-    assert!(view.items.iter().any(|i| matches!(i, moody_ui::MenuItem::Action { id: "view.toggle_mixer", .. })));
+    assert!(view.lines().into_iter().any(|i| matches!(i, moody_ui::MenuItem::Action { id: "view.toggle_mixer", .. })));
     assert_eq!(rig.app.shortcut("view.toggle_mixer"), Some(keys("⌘1")));
     assert_eq!(rig.undo_title(), Some("Import audio".into()), "showing it is no edit");
 }

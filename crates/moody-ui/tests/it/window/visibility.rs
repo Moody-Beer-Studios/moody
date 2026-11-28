@@ -135,8 +135,8 @@ fn sets_are_listed_in_the_palette_and_the_view_menu_by_name_with_their_keys() {
 
     let view = rig.app.menus().into_iter().find(|m| m.title == "View").unwrap();
     let lines: Vec<(String, Option<String>)> = view
-        .items
-        .iter()
+        .lines()
+        .into_iter()
         .filter_map(|i| match i {
             moody_ui::MenuItem::Action { title, shortcut, .. } if title.starts_with("Show set") => {
                 Some((title.clone(), shortcut.clone()))

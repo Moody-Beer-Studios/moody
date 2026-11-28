@@ -43,11 +43,11 @@ fn a_macro_in_the_file_is_found_in_the_palette_and_runs_as_one_undo_step() {
     let menus = rig.app.menus();
     let menu = menus.iter().find(|m| m.title == "Macros").expect("a Macros menu");
     let ids: Vec<&str> = menu
-        .items
-        .iter()
+        .lines()
+        .into_iter()
         .filter_map(|item| match item {
             moody_ui::MenuItem::Action { id, .. } => Some(*id),
-            moody_ui::MenuItem::Separator => None,
+            _ => None,
         })
         .collect();
     assert_eq!(ids, ["macros.open_file", "macro.short_fades"]);

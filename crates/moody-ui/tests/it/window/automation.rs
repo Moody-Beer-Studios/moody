@@ -36,7 +36,7 @@ fn a_shows_and_hides_the_automation_lanes_under_each_track_that_has_them() {
     assert_eq!(rig.auto_row(gain).lane, gain);
     assert_eq!(rig.app.shortcut("automation.toggle"), Some("A".into()));
     let automation = rig.app.menus().into_iter().find(|m| m.title == "Automation").unwrap();
-    assert!(automation.items.iter().any(|i| matches!(i, moody_ui::MenuItem::Action { id: "automation.add", .. })));
+    assert!(automation.lines().into_iter().any(|i| matches!(i, moody_ui::MenuItem::Action { id: "automation.add", .. })));
 }
 
 #[test]

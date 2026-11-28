@@ -106,11 +106,11 @@ fn render_in_place_is_in_the_item_menu_and_the_items_context_menu() {
     rig.key(Key::Escape, NONE);
     let item = rig.app.menus().into_iter().find(|m| m.title == "Item").unwrap();
     let ids: Vec<&str> = item
-        .items
-        .iter()
+        .lines()
+        .into_iter()
         .filter_map(|line| match line {
             moody_ui::MenuItem::Action { id, .. } => Some(*id),
-            moody_ui::MenuItem::Separator => None,
+            _ => None,
         })
         .collect();
     assert!(ids.contains(&"item.render_in_place") && ids.contains(&"inplace.cancel"), "{ids:?}");

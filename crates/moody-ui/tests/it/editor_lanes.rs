@@ -49,7 +49,7 @@ fn titles(rig: &Rig) -> Vec<String> {
         .into_iter()
         .filter_map(|line| match line {
             moody_ui::MenuItem::Action { title, .. } => Some(title),
-            moody_ui::MenuItem::Separator => None,
+            _ => None,
         })
         .collect()
 }

@@ -2,7 +2,7 @@
 //! keyboard, no window and no audio device. Shared by every test file that drives the
 //! window; each uses what it needs.
 
-use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
+use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
 use moody_model::{Item, ItemId, Parent, Track, TrackId};
 use moody_ui::{App, Options};
 use std::path::{Path, PathBuf};
@@ -842,26 +842,49 @@ fn mac_control(modifiers: Modifiers) -> Modifiers {
 
 impl Rig {
     /// The middle of the line of the open context menu that is titled `title`.
+    /// In the menu or in its open submenu.
     pub fn menu_row(&self, title: &str) -> Pos2 {
         let menu = self.app.context_menu_rect().expect("no context menu is open");
-        let found = self.texts().into_iter().find(|(r, text)| text == title && menu.contains_rect(*r));
+        let sub = self.app.context_submenu_rect().unwrap_or(Rect::NOTHING);
+        let found = self.texts().into_iter().find(|(r, text)| text == title && (menu.contains_rect(*r) || sub.contains_rect(*r)));
         found.unwrap_or_else(|| panic!("no line {title:?} in {:?}", self.texts_in(menu))).0.center()
     }
 
-    /// Clicks the line of the open context menu titled `title`.
+    /// Clicks the line of the open context menu titled `title`, first opening the submenu
+    /// it is in when it is in one.
     pub fn choose(&mut self, title: &str) {
+        let lines = self.app.context_menu().expect("no context menu is open");
+        let holder = lines.iter().find_map(|line| match line {
+            moody_ui::MenuItem::Sub { title: sub, items }
+                if items.iter().any(|i| matches!(i, moody_ui::MenuItem::Action { title: t, .. } if t == title)) =>
+            {
+                Some(*sub)
+            }
+            _ => None,
+        });
+        if let Some(sub) = holder.filter(|_| !self.submenu_holds(title)) {
+            let at = self.menu_row(sub);
+            self.click(at, NONE);
+        }
         let at = self.menu_row(title);
         self.click(at, NONE);
     }
 
+    /// Whether a submenu is open that holds `title`.
+    fn submenu_holds(&self, title: &str) -> bool {
+        let lines = self.app.context_submenu().unwrap_or_default();
+        lines.iter().any(|i| matches!(i, moody_ui::MenuItem::Action { title: t, .. } if t == title))
+    }
+
     /// The ids of the lines of the open context menu, separators left out.
     pub fn menu_ids(&self) -> Vec<&'static str> {
+        // With the lines of its submenus.
         let lines = self.app.context_menu().expect("no context menu is open");
-        lines
+        moody_ui::MenuItem::flat(&lines)
             .into_iter()
             .filter_map(|line| match line {
-                moody_ui::MenuItem::Action { id, .. } => Some(id),
-                moody_ui::MenuItem::Separator => None,
+                moody_ui::MenuItem::Action { id, .. } => Some(*id),
+                _ => None,
             })
             .collect()
     }

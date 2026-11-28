@@ -952,8 +952,6 @@ fn cmd_click_on_s_solos_one_track_and_unsolo_and_unmute_all_clear_every_track() 
         rig.key(Key::Enter, NONE);
     }
     assert!(rig.tracks().iter().all(|t| !t.props.solo && !t.props.mute));
-    assert!(
-        rig.app.menus().iter().any(|m| m.title == "Track"
-            && m.items.iter().any(|i| matches!(i, moody_ui::MenuItem::Action { id: "track.unmute_all", .. })))
-    );
+    assert!(rig.app.menus().iter().any(|m| m.title == "Track"
+        && m.lines().into_iter().any(|i| matches!(i, moody_ui::MenuItem::Action { id: "track.unmute_all", .. }))));
 }

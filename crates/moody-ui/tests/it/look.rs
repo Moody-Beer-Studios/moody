@@ -489,3 +489,19 @@ fn a_tooltip_waits_for_the_pointer_to_rest_and_goes_when_it_leaves() {
     rig.frame(vec![], NONE);
     assert!(!tip(&rig), "gone once the pointer has left");
 }
+
+/// An item's menu with its Transients submenu open beside it, once in each theme.
+#[test]
+fn an_items_menu_opens_a_submenu_beside_it() {
+    for (test, settings) in [("look-submenu", None), ("look-submenu-light", Some("theme = \"light\"\n"))] {
+        let paths = vec![wav(&format!("{test}.wav"))];
+        let mut rig = Rig::open_with_files(test, paths, None, settings);
+        rig.wait(1.0);
+        rig.right_click(rig.at(1.0, 0, 0.6), Modifiers::NONE);
+        rig.move_to(rig.menu_row("Transients"), Modifiers::NONE);
+        rig.wait(0.2);
+        let (menu, sub) = (rig.app.context_menu_rect().unwrap(), rig.app.context_submenu_rect().expect("it opened"));
+        assert!(rig.texts_in(sub).contains(&"Split items at transients".to_string()));
+        rig.look_at("menu", menu.union(sub).expand(12.0));
+    }
+}

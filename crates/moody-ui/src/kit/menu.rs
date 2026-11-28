@@ -72,6 +72,15 @@ pub(crate) fn line(painter: &Painter, t: &Theme, row: Rect, line: Line, lit: boo
     }
 }
 
+/// What a line that opens a submenu ends with, where a key would be.
+pub(crate) const MORE: &str = "›";
+
+/// The sign at the end of a line that opens a submenu.
+pub(crate) fn more(painter: &Painter, t: &Theme, row: Rect) {
+    let at = pos2(row.right() - TEXT_PAD, row.center().y);
+    painter.text(at, Align2::RIGHT_CENTER, MORE, FontId::proportional(TITLE_FONT), t.dim);
+}
+
 /// A separator across `row`.
 pub(crate) fn separator(painter: &Painter, t: &Theme, row: Rect) {
     let y = row.center().y;

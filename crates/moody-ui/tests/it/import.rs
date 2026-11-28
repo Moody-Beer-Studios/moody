@@ -122,17 +122,17 @@ fn import_is_in_the_file_menu_and_the_palette_and_without_files_opens_no_chooser
     let mut rig = Rig::new("import-menu");
     let file = rig.app.menus().into_iter().find(|m| m.title == "File").unwrap();
     let ids: Vec<&str> = file
-        .items
-        .iter()
+        .lines()
+        .into_iter()
         .filter_map(|item| match item {
             moody_ui::MenuItem::Action { id, .. } => Some(*id),
-            moody_ui::MenuItem::Separator => None,
+            _ => None,
         })
         .collect();
     let at = ids.iter().position(|id| *id == "project.import").expect("Import… in the File menu");
     // After Save (and "Open a copy", which only a locked project offers), before the renders.
     assert_eq!((ids[at - 1], ids[at + 1]), ("project.save", "render.panel"), "{ids:?}");
-    let title = file.items.iter().find_map(|item| match item {
+    let title = file.lines().into_iter().find_map(|item| match item {
         moody_ui::MenuItem::Action { id: "project.import", title, .. } => Some(title.clone()),
         _ => None,
     });

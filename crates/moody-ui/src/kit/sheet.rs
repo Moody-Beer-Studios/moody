@@ -15,7 +15,7 @@ use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 1700.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 1870.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -497,6 +497,27 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
             (None, heading) => menu::heading(p, &t, row, heading.trim_start_matches("heading:")),
         }
         y += h;
+    }
+
+    // A line that opens a submenu, lit while it is open, and the submenu beside it.
+    let at = rows.row("menu::more, a submenu beside its line", "kit/menu.rs", 3.0 * menu::LINE_H + 2.0 * menu::PAD);
+    let size = vec2(menu::width(120.0, 10.0), 2.0 * menu::LINE_H + 2.0 * menu::PAD);
+    let frame = Rect::from_min_size(at, size);
+    menu::frame(p, &t, frame);
+    for (n, title) in ["Gain and fades", "Transients"].into_iter().enumerate() {
+        let row = Rect::from_min_size(
+            pos2(frame.left(), frame.top() + menu::PAD + n as f32 * menu::LINE_H),
+            vec2(size.x, menu::LINE_H),
+        );
+        menu::line(p, &t, row, menu::Line { title, key: None, enabled: true, tick: None }, n == 1);
+        menu::more(p, &t, row);
+    }
+    let sub = Rect::from_min_size(pos2(frame.right() - menu::PAD, frame.top() + menu::LINE_H), size);
+    menu::frame(p, &t, sub);
+    for (n, title) in ["Split at transients", "Quantize transients"].into_iter().enumerate() {
+        let row =
+            Rect::from_min_size(pos2(sub.left(), sub.top() + menu::PAD + n as f32 * menu::LINE_H), vec2(size.x, menu::LINE_H));
+        menu::line(p, &t, row, menu::Line { title, key: None, enabled: true, tick: None }, false);
     }
 
     // A comment's pin, on a lane's ground as on an item.
