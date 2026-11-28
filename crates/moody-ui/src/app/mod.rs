@@ -326,6 +326,8 @@ pub struct App {
     view_seen: Option<ViewState>,
     /// Plug-in editors the view kept open, to open once their plug-ins run, and where.
     pub(crate) editors_due: Vec<(moody_model::FxId, Option<(f64, f64)>)>,
+    /// What the status line said last, oldest first: its message's click lists them.
+    pub(crate) messages: Vec<String>,
     view_changed: f64,
     view_kept: Option<ViewState>,
     /// Since when (in egui time) the document has had unsaved changes.
@@ -629,6 +631,7 @@ impl App {
             analyser: crate::analyser::Analyser::new(&cache_dir),
             view_seen: None,
             editors_due: Vec::new(),
+            messages: Vec::new(),
             view_changed: 0.0,
             view_kept: None,
             dirty_since: None,

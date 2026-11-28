@@ -14,6 +14,19 @@ pub(super) fn actions() -> Vec<ActionDef> {
             run: Run::Direct(|s, _| s.undo().then_some(()).ok_or(Error::Disabled("edit.undo"))),
         },
         ActionDef {
+            id: "edit.undo_steps",
+            title: "Undo several steps",
+            also: "",
+            contexts: GLOBAL,
+            params: STEPS,
+            enabled: |s| s.undo_title().is_some(),
+            run: Run::Direct(|s, a| {
+                let steps = a.num("steps").max(1.0) as usize;
+                let done = (0..steps).take_while(|_| s.undo()).count();
+                (done > 0).then_some(()).ok_or(Error::Disabled("edit.undo_steps"))
+            }),
+        },
+        ActionDef {
             id: "edit.redo",
             title: "Redo",
             also: "",

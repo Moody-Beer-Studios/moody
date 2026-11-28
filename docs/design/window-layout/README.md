@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 129 on 2026-11-28 (published from here: the detail column's two buttons and fx windows kept with the view, in `#plugins`).
+Pulled from Version 130 on 2026-11-28 (published from here: the status line's clicks, in `#status`).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
