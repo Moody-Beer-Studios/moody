@@ -354,7 +354,7 @@ fn mix_line(
 }
 
 /// A MIDI input as the header has room for it: "MIDI", "MIDI 2" for a channel, or the port.
-fn midi_label(midi: &moody_model::MidiIn) -> String {
+pub(crate) fn midi_label(midi: &moody_model::MidiIn) -> String {
     match (&midi.port, midi.channel) {
         (None, None) => "MIDI".into(),
         (None, Some(c)) => format!("MIDI {}", c + 1),
@@ -363,7 +363,7 @@ fn midi_label(midi: &moody_model::MidiIn) -> String {
     }
 }
 
-fn input_name(input: Input) -> String {
+pub(crate) fn input_name(input: Input) -> String {
     match input.count {
         1 => format!("in {}", input.first),
         n => format!("in {}–{}", input.first, input.first + n - 1),

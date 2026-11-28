@@ -2,6 +2,7 @@
 //! `plugins`): a way to an fx without the mixer. It stays a list: for each fx of the
 //! chain a dot that bypasses it and its name, which opens its window, and "Add fx" at the
 //! end. The cross at the end of a line, shown while the pointer is on it, removes the fx.
+//! Under the chain, while the track has any, are its sends, as the inspector's.
 //! It lies over the window under the chip until a line is chosen, the chip is
 //! pressed again, Escape, or a press beside it.
 
@@ -13,7 +14,7 @@ use crate::plugins::keep;
 use crate::pointer::{Part, Pointer};
 use crate::theme::Theme;
 use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, pos2, vec2};
-use moody_model::{FxId, FxKind, FxSlot, TrackId};
+use moody_model::{AutoOwner, AutoTarget, FxId, FxKind, FxSlot, Send, SendId, TrackId};
 use serde_json::json;
 
 /// The id of the palette line that opens an fx's window: this, then the fx's id.
@@ -135,14 +136,41 @@ pub struct FxListLayout {
     pub heading: Rect,
     pub rows: Vec<FxListRow>,
     pub add: Rect,
+    /// The heading of the sends and their lines, while the track has any.
+    pub sends_heading: Option<Rect>,
+    pub sends: Vec<SendRow>,
+}
+
+/// A line of a track's sends: where to and how loud, and the cross at its end that
+/// removes it, drawn while the pointer is on the line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SendRow {
+    pub send: SendId,
+    pub rect: Rect,
+    pub remove: Rect,
+}
+
+impl SendRow {
+    pub(crate) fn new(send: SendId, rect: Rect) -> Self {
+        let remove = Rect::from_center_size(pos2(rect.right() - CROSS_INSET - CROSS * 0.5, rect.center().y), vec2(CROSS, CROSS));
+        SendRow { send, rect, remove }
+    }
+}
+
+/// The places of a send's line, in the zone it is drawn in.
+pub(crate) struct SendLinePlaces {
+    pub line: Place,
+    pub remove: Place,
 }
 
 impl App {
     /// Where the open list's parts are; none while none is open.
     pub fn fx_list_layout(&self) -> Option<FxListLayout> {
         let (track, at) = self.fx_list.open?;
-        let chain = &self.session.project().track(track)?.props.fx;
-        let height = 2.0 * PAD + (chain.len() + 2) as f32 * ROW_H;
+        let props = &self.session.project().track(track)?.props;
+        let (chain, sends) = (&props.fx, &props.sends);
+        let below = if sends.is_empty() { 0 } else { sends.len() + 1 };
+        let height = 2.0 * PAD + (chain.len() + 2 + below) as f32 * ROW_H;
         // Under the chip; where it would run out of the window, as far in as it fits.
         let window = self.window;
         let x = at.x.min(window.right() - 6.0 - WIDTH).max(window.left() + 6.0);
@@ -150,7 +178,17 @@ impl App {
         let rect = Rect::from_min_size(pos2(x, y), vec2(WIDTH, height));
         let row = |n: usize| Rect::from_min_size(pos2(rect.left(), rect.top() + PAD + n as f32 * ROW_H), vec2(WIDTH, ROW_H));
         let rows = chain.iter().enumerate().map(|(n, slot)| FxListRow::new(slot.id, row(n + 1), 24.0));
-        Some(FxListLayout { track, rect, heading: row(0), rows: rows.collect(), add: row(chain.len() + 1) })
+        let first = chain.len() + 3;
+        let send_rows = sends.iter().enumerate().map(|(n, send)| SendRow::new(send.id, row(first + n)));
+        Some(FxListLayout {
+            track,
+            rect,
+            heading: row(0),
+            rows: rows.collect(),
+            add: row(chain.len() + 1),
+            sends_heading: (!sends.is_empty()).then(|| row(chain.len() + 2)),
+            sends: send_rows.collect(),
+        })
     }
 
     /// The chip of `track`, pressed: its list opens under it, or stays closed when it was
@@ -199,11 +237,15 @@ impl App {
             remove: places::FXLIST_REMOVE,
             add: places::FXLIST_ADD,
         };
+        const SEND: SendLinePlaces = SendLinePlaces { line: places::FXLIST_SEND, remove: places::FXLIST_SEND_REMOVE };
         if let Some(p) = pointer.over.filter(|_| pointer.secondary) {
             // The menu's lines need no list under them: it goes.
             if let Some(row) = layout.rows.iter().find(|row| row.rect.contains(p)) {
                 self.fx_list.open = None;
                 self.right_on_fx_line(&LINE, row, p);
+            } else if let Some(row) = layout.sends.iter().find(|row| row.rect.contains(p)) {
+                self.fx_list.open = None;
+                self.right_on_send_line(&SEND, row, p);
             }
             return;
         }
@@ -219,6 +261,12 @@ impl App {
         } else if layout.add.contains(p) {
             self.fx_list.open = None;
             self.press_add_fx(&LINE, layout.track);
+        } else if let Some(row) = layout.sends.iter().find(|row| row.rect.contains(p)) {
+            // Its cross leaves the list; its level is asked in the palette, over it.
+            if !row.remove.contains(p) {
+                self.fx_list.open = None;
+            }
+            self.press_send_line(&SEND, row, p);
         } else {
             self.press_on(places::FXLIST_REST);
         }
@@ -253,6 +301,14 @@ impl App {
         draw_gap(&painter, t, &self.movable_lines(layout.track, &layout.rows).0, self.fx_list.held);
         lift(layout.add);
         draw_add_fx(&painter, t, layout.add, left, tag_end(layout.add));
+        if let Some(heading) = layout.sends_heading {
+            painter.text(pos2(left, heading.center().y), Align2::LEFT_CENTER, "Sends", FontId::proportional(10.0), t.dim);
+        }
+        for row in &layout.sends {
+            let Some(send) = track.props.sends.iter().find(|s| s.id == row.send) else { continue };
+            lift(row.rect);
+            self.draw_send_line(&painter, row, left, track.id, send, self.fx_list.hover);
+        }
     }
 
     /// A press on a line of a chain, in the header's list or the inspector: on its dot it
@@ -356,6 +412,56 @@ impl App {
     pub(crate) fn press_add_fx(&mut self, places: &FxLinePlaces, track: TrackId) {
         self.did(places.add, Kind::Click);
         self.run_menu_with("fx.add", json!({ "track": track.to_string() }));
+    }
+
+    /// A press on a line of a track's sends, in the header's list or the inspector: its
+    /// cross removes the send, the rest of it asks for its level in the palette.
+    pub(crate) fn press_send_line(&mut self, places: &SendLinePlaces, row: &SendRow, p: Pos2) {
+        let send = json!({ "send": row.send.to_string() });
+        if row.remove.contains(p) {
+            self.did(places.remove, Kind::Click);
+            self.act("send.remove", send);
+        } else {
+            self.did(places.line, Kind::Click);
+            self.run_menu_with("send.set_level", send);
+        }
+    }
+
+    /// A right press on a line of a track's sends: the send's menu, as on a mixer strip.
+    pub(crate) fn right_on_send_line(&mut self, places: &SendLinePlaces, row: &SendRow, p: Pos2) {
+        self.did(if row.remove.contains(p) { places.remove } else { places.line }, Kind::Right);
+        self.open_context_on(p, crate::context::Target::Send(row.send));
+    }
+
+    /// A line of `track`'s sends: an arrow, where it goes, and its level, laid out as the
+    /// lines of the chain. A muted send is dim; one taken before the fader says so.
+    pub(crate) fn draw_send_line(
+        &self,
+        painter: &Painter,
+        row: &SendRow,
+        left: f32,
+        track: TrackId,
+        send: &Send,
+        hover: Option<Pos2>,
+    ) {
+        let t = &self.theme;
+        let (line, end) = (row.rect, tag_end(row.rect));
+        if hover.is_some_and(|p| line.contains(p)) {
+            crate::kit::button::close(painter, t, row.remove, crate::kit::State::hovered(row.remove, hover));
+        }
+        let (body, small) = (FontId::proportional(12.0), FontId::proportional(10.0));
+        let mid = line.center().y;
+        let ink = if send.mute { t.dim } else { t.text };
+        painter.text(pos2(left + 4.0, mid), Align2::CENTER_CENTER, "→", body.clone(), t.dim);
+        let automated = self.automated_value(AutoOwner::Track(track), &AutoTarget::Send { send: send.id });
+        let db = crate::mixer::db_text(automated.unwrap_or(send.gain_db));
+        let level = if send.pre { format!("pre {db} dB") } else { format!("{db} dB") };
+        let level_ink = if send.pre && !send.mute { t.accent } else { t.faint };
+        let tagged = painter.text(pos2(end, mid), Align2::RIGHT_CENTER, level, small, level_ink);
+        let to = self.session.project().track(send.to).map_or("?", |to| to.props.name.as_str());
+        let room = tagged.left() - 8.0 - (left + 14.0);
+        let name = crate::scroll::fitted(painter, to, body, ink, room);
+        painter.galley(pos2(left + 14.0, mid - name.size().y * 0.5), name, ink);
     }
 }
 

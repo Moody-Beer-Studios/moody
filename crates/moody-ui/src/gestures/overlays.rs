@@ -116,6 +116,8 @@ pub(crate) const FXLIST_DOT: Place = Place(Zone::FxList, "Dot before an fx");
 pub(crate) const FXLIST_NAME: Place = Place(Zone::FxList, "Line of an fx or of the instrument");
 pub(crate) const FXLIST_REMOVE: Place = Place(Zone::FxList, "Cross at the end of an fx's line");
 pub(crate) const FXLIST_ADD: Place = Place(Zone::FxList, "The line Add fx");
+pub(crate) const FXLIST_SEND: Place = Place(Zone::FxList, "Line of a send");
+pub(crate) const FXLIST_SEND_REMOVE: Place = Place(Zone::FxList, "Cross at the end of a send's line");
 pub(crate) const FXLIST_REST: Place = Place(Zone::FxList, "Fx list elsewhere");
 
 // A conversation open at its pin (`comments.rs`).
@@ -195,6 +197,8 @@ const ACTED: &[Place] = &[
     FXLIST_DOT,
     FXLIST_REMOVE,
     FXLIST_ADD,
+    FXLIST_SEND,
+    FXLIST_SEND_REMOVE,
     FXLIST_REST,
     CONVERSATION_RESOLVE,
     CONVERSATION_CLOSE,
@@ -424,7 +428,12 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Drawn while the pointer is on the line"),
     on(&[FXLIST_DOT, FXLIST_NAME, FXLIST_REMOVE], Right, ANY, Keys::ANY, "Opens the menu of that fx, as on a mixer strip: the Fx menu, or the Plug-in menu for a plug-in. The list closes; the track is not selected."),
     on(&[FXLIST_ADD], Click, ANY, Keys::ANY, "Asks for an fx in the palette, which is added at the end of the track's chain, and closes the list. On the press."),
-    nothing(&[FXLIST_REST], Click, ANY, Keys::ANY, "the heading and the margins only say; the press stays the list's. A press beside the list closes it and goes to what it lands on"),
+    on(&[FXLIST_SEND], Click, ANY, Keys::ANY, "Asks for the send's level in the palette, and closes the list. On the press.")
+        .when("Under the chain, while the track has sends"),
+    on(&[FXLIST_SEND_REMOVE], Click, ANY, Keys::ANY, "Removes that send, and its automation with it, as one undo step. On the press; the list stays open.")
+        .when("Drawn while the pointer is on the line"),
+    on(&[FXLIST_SEND, FXLIST_SEND_REMOVE], Right, ANY, Keys::ANY, "Opens the menu of that send, as on a mixer strip: before or after the fader, mute, remove. The list closes."),
+    nothing(&[FXLIST_REST], Click, ANY, Keys::ANY, "the headings and the margins only say; the press stays the list's. A press beside the list closes it and goes to what it lands on"),
     // A conversation open at its pin.
     on(&[CONVERSATION_RESOLVE], Click, ANY, Keys::ANY, "Resolve: the conversation is dealt with, it closes and its pin goes; it stays in the list. On a resolved one, Reopen opens it again. On the press."),
     on(&[CONVERSATION_CLOSE], Click, ANY, Keys::ANY, "Closes the conversation, as Escape does; what was typed and not sent is kept for it until the project closes. On the press."),
