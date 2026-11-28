@@ -201,10 +201,10 @@ fn with_sets_every_line_is_still_in_one_menu_and_the_sets_are_a_group_of_their_o
     assert!(menus.iter().all(|menu| menu.title != "More"), "{:?}", menus.last());
     let mut ids: Vec<&str> = menus
         .iter()
-        .flat_map(|m| &m.items)
+        .flat_map(|m| m.lines())
         .filter_map(|i| match i {
             moody_ui::MenuItem::Action { id, .. } => Some(*id),
-            moody_ui::MenuItem::Separator => None,
+            _ => None,
         })
         .collect();
     let all = ids.len();
@@ -213,11 +213,11 @@ fn with_sets_every_line_is_still_in_one_menu_and_the_sets_are_a_group_of_their_o
     assert_eq!(ids.len(), all, "an id is in two menus");
     let view = menus.iter().find(|m| m.title == "View").unwrap();
     let first = view
-        .items
-        .iter()
+        .lines()
+        .into_iter()
         .position(|i| matches!(i, moody_ui::MenuItem::Action { title, .. } if title.starts_with("Show set")))
         .unwrap();
-    assert_eq!(view.items[first - 1], moody_ui::MenuItem::Separator, "the sets are a group of their own");
+    assert_eq!(*view.lines()[first - 1], moody_ui::MenuItem::Separator, "the sets are a group of their own");
     for menu in &menus {
         assert!(menu.items.first() != Some(&moody_ui::MenuItem::Separator), "{}", menu.title);
         assert!(menu.items.last() != Some(&moody_ui::MenuItem::Separator), "{}", menu.title);

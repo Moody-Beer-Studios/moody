@@ -85,6 +85,7 @@ pub(crate) enum Target {
     Message(moody_model::ConversationId, moody_model::EventId),
 }
 
+/// `›Title` opens a submenu and `‹` ends it, as in the menu bar's `MENUS`.
 const ITEM: &[&str] = &[
     "item.split_at_cursor",
     "item.glue",
@@ -92,22 +93,30 @@ const ITEM: &[&str] = &[
     "-",
     "item.toggle_mute",
     "item.toggle_reverse",
-    "item.render_in_place",
-    "item.flatten",
+    "-",
+    "›Gain and fades",
     "item.set_gain",
     "item.even_out_levels",
+    "-",
     "item.set_fade_in",
     "item.set_fade_out",
+    "‹",
+    "›Transients",
+    "transients.toggle",
+    "item.set_transient_sensitivity",
     "-",
     "item.split_at_transients",
     "item.quantize_transients",
     "item.align_to_track",
-    "item.set_transient_sensitivity",
-    "transients.toggle",
-    "-",
+    "‹",
+    "›Stretch",
     "item.set_stretch",
     "item.toggle_varispeed",
     "item.clear_warp",
+    "‹",
+    "-",
+    "item.render_in_place",
+    "item.flatten",
     "-",
     "item.rename",
     crate::mediapanel::FIND_FILE,
@@ -143,30 +152,34 @@ const TRACK_HEADER: &[&str] = &[
     "track.toggle_arm",
     "-",
     "track.open_instrument",
-    "track.freeze",
-    "track.unfreeze",
+    "track.toggle_freeze",
     "-",
     "track.add",
     "track.duplicate",
     "track.duplicate_empty",
     "-",
-    "track.save_preset",
-    "track.apply_preset",
-    "-",
+    "›Lanes and automation",
     "lanes.toggle",
     "lanes.clean_up",
+    "-",
     "automation.add",
     "automation.set_mode",
+    "‹",
+    "›Presets",
+    "track.save_preset",
+    "track.apply_preset",
+    "‹",
+    "›Edit groups",
+    "track.toggle_edit_as_one",
+    "group.toggle",
+    "group.toggle_suspended",
+    "‹",
     crate::layouts::HEADERS,
     "-",
     "track.hide",
     "track.show_only",
     "set.save",
     crate::commands::SHOW_PATH,
-    "-",
-    "track.toggle_edit_as_one",
-    "group.toggle",
-    "group.toggle_suspended",
     "-",
     "track.delete",
 ];
@@ -390,6 +403,22 @@ pub(crate) struct ContextMenu {
     fresh: bool,
     /// Where it was drawn last frame.
     frame: Rect,
+    /// The line whose submenu is open, the highlighted line in it, and where it was drawn.
+    open: Option<usize>,
+    sub_selected: Option<usize>,
+    sub_frame: Rect,
+    /// The line the pointer rests on, and since when: resting `REST` opens its submenu.
+    rest: Option<(usize, f64)>,
+}
+
+/// How long the pointer rests on a line before its submenu opens, or another closes.
+const REST: f64 = 0.15;
+
+impl ContextMenu {
+    fn new(at: Pos2, target: Target) -> Self {
+        let (open, sub_selected, rest) = (None, None, None);
+        Self { at, target, selected: None, fresh: true, frame: Rect::NOTHING, open, sub_selected, sub_frame: Rect::NOTHING, rest }
+    }
 }
 
 impl App {
@@ -425,32 +454,21 @@ impl App {
         if menu.target == Target::Layouts {
             lines = self.layout_lines();
         }
-        for id in menu.target.list() {
-            if *id == "-" {
-                // Never first, and never two in a row.
-                if lines.last().is_some_and(|(item, _)| *item != MenuItem::Separator) {
-                    lines.push((MenuItem::Separator, Value::Null));
-                }
-                continue;
-            }
+        let made = crate::menu::tree(menu.target.list(), &mut |id| {
             // Finding a file is offered only on an item whose file is missing.
-            if *id == crate::mediapanel::FIND_FILE && self.selected_offline().is_none() {
-                continue;
+            if id == crate::mediapanel::FIND_FILE && self.selected_offline().is_none() {
+                return Vec::new();
             }
             // A command only menus reach is found too: the plug-in's editor.
-            let Some(entry) = entries.iter().copied().find(|e| e.id == *id).or_else(|| self.entry_of(id)) else { continue };
-            // Only the arguments the action has: the others are not for it.
-            let own: serde_json::Map<String, Value> = match &given {
-                Value::Object(map) => map
-                    .iter()
-                    .filter(|(k, _)| entry.params.iter().any(|p| p.name == k.as_str()))
-                    .map(|(k, v)| (k.clone(), v.clone()))
-                    .collect(),
-                _ => Default::default(),
+            let Some(entry) = entries.iter().copied().find(|e| e.id == id).or_else(|| self.entry_of(id)) else {
+                return Vec::new();
             };
-            let args = if own.is_empty() { Value::Null } else { Value::Object(own) };
-            lines.push((self.menu_item(&entry, &args), args));
-        }
+            vec![self.menu_item(&entry, &self.context_args(&given, &entry))]
+        });
+        lines.extend(made.into_iter().map(|item| {
+            let args = self.line_args(&entries, &given, &item);
+            (item, args)
+        }));
         while lines.last().is_some_and(|(item, _)| *item == MenuItem::Separator) {
             lines.pop();
         }
@@ -462,6 +480,33 @@ impl App {
             }
         }
         lines
+    }
+
+    /// Of the arguments the target gives, those `entry` has: the others are not for it.
+    fn context_args(&self, given: &Value, entry: &crate::commands::Entry) -> Value {
+        let own: serde_json::Map<String, Value> = match given {
+            Value::Object(map) => map
+                .iter()
+                .filter(|(k, _)| entry.params.iter().any(|p| p.name == k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+            _ => Default::default(),
+        };
+        if own.is_empty() { Value::Null } else { Value::Object(own) }
+    }
+
+    /// What a line of a list is run with.
+    fn line_args(&self, entries: &[crate::commands::Entry], given: &Value, item: &MenuItem) -> Value {
+        let MenuItem::Action { id, .. } = item else { return Value::Null };
+        let entry = entries.iter().copied().find(|e| e.id == *id).or_else(|| self.entry_of(id));
+        entry.map_or(Value::Null, |entry| self.context_args(given, &entry))
+    }
+
+    /// The lines of the submenu of `line`, with what each is run with.
+    fn sub_lines(&self, menu: &ContextMenu, line: &(MenuItem, Value)) -> Vec<(MenuItem, Value)> {
+        let MenuItem::Sub { items, .. } = &line.0 else { return Vec::new() };
+        let (given, entries) = (menu.target.given(), self.entries());
+        items.iter().map(|item| (item.clone(), self.line_args(&entries, &given, item))).collect()
     }
 
     /// A line per global lane, ticked while it is shown, that shows or hides it; then the
@@ -512,7 +557,7 @@ impl App {
         let Some(target) = self.target_at(p, snap) else { return };
         self.press = crate::timeline::Press::None;
         self.input_menu = None;
-        self.context = Some(ContextMenu { at: p, target, selected: None, fresh: true, frame: Rect::NOTHING });
+        self.context = Some(ContextMenu::new(p, target));
     }
 
     /// Opens the menu of `target` at `p`, which the caller has already made the target.
@@ -521,7 +566,7 @@ impl App {
         self.finish_lane_edit(true);
         self.press = crate::timeline::Press::None;
         self.input_menu = None;
-        self.context = Some(ContextMenu { at: p, target, selected: None, fresh: true, frame: Rect::NOTHING });
+        self.context = Some(ContextMenu::new(p, target));
     }
 
     fn target_at(&mut self, p: Pos2, snap: bool) -> Option<Target> {
@@ -617,31 +662,47 @@ impl App {
         Some(Target::EmptyLane)
     }
 
-    /// Keys while the menu is open: they move in it, and nothing else reacts.
+    /// Keys while the menu is open: they move in it, and nothing else reacts. With a
+    /// submenu open they move in that, and `←` or Escape close it.
     pub(crate) fn context_input(&mut self, events: &[egui::Event]) {
         for event in events {
             let egui::Event::Key { key, physical_key, pressed: true, .. } = event else { continue };
             let Some(menu) = &self.context else { return };
             let lines = self.context_lines(menu);
-            let usable = |n: usize| matches!(&lines[n].0, MenuItem::Action { enabled: true, .. });
-            let current = menu.selected;
+            let sub = menu.open.and_then(|n| lines.get(n)).map(|line| self.sub_lines(menu, line));
+            let shown = sub.as_ref().unwrap_or(&lines);
+            let current = if sub.is_some() { menu.sub_selected } else { menu.selected };
             let step = |forward: bool| {
-                let order: Vec<usize> = (0..lines.len()).collect();
+                let order: Vec<usize> = (0..shown.len()).collect();
                 let order: Vec<usize> = match (forward, current) {
                     (true, Some(at)) => order.into_iter().filter(|n| *n > at).collect(),
                     (true, None) => order,
                     (false, Some(at)) => order.into_iter().filter(|n| *n < at).rev().collect(),
                     (false, None) => order.into_iter().rev().collect(),
                 };
-                order.into_iter().find(|n| usable(*n)).or(current)
+                order.into_iter().find(|n| usable(shown, *n)).or(current)
             };
-            match physical_key.unwrap_or(*key) {
-                Key::Escape => self.context = None,
-                Key::ArrowDown => self.context.as_mut().unwrap().selected = step(true),
-                Key::ArrowUp => self.context.as_mut().unwrap().selected = step(false),
-                Key::Enter => {
-                    if let Some(n) = current.filter(|n| usable(*n)) {
-                        self.choose_context(&lines[n]);
+            let opens = |n: usize| matches!(lines[n].0, MenuItem::Sub { .. });
+            // The first line that can be chosen in the submenu of the highlighted line.
+            let first = current.filter(|n| sub.is_none() && opens(*n)).map(|n| {
+                let inner = self.sub_lines(menu, &lines[n]);
+                (0..inner.len()).find(|k| usable(&inner, *k))
+            });
+            let menu = self.context.as_mut().unwrap();
+            match (physical_key.unwrap_or(*key), sub.is_some()) {
+                (Key::Escape | Key::ArrowLeft, true) => (menu.open, menu.sub_selected) = (None, None),
+                (Key::Escape, false) => self.context = None,
+                (Key::ArrowDown, true) => menu.sub_selected = step(true),
+                (Key::ArrowUp, true) => menu.sub_selected = step(false),
+                (Key::ArrowDown, false) => menu.selected = step(true),
+                (Key::ArrowUp, false) => menu.selected = step(false),
+                (Key::ArrowRight | Key::Enter, false) if first.is_some() => {
+                    (menu.open, menu.sub_selected) = (current, first.flatten())
+                }
+                (Key::Enter, _) => {
+                    if let Some(n) = current.filter(|n| usable(shown, *n)) {
+                        let line = shown[n].clone();
+                        self.choose_context(&line);
                         return;
                     }
                 }
@@ -657,29 +718,32 @@ impl App {
         }
     }
 
+    /// The lines of the open submenu, if one is.
+    pub fn context_submenu(&self) -> Option<Vec<MenuItem>> {
+        let menu = self.context.as_ref()?;
+        let lines = self.context_lines(menu);
+        let line = lines.get(menu.open?)?;
+        Some(self.sub_lines(menu, line).into_iter().map(|(item, _)| item).collect())
+    }
+
+    /// Where the open submenu was drawn.
+    pub fn context_submenu_rect(&self) -> Option<Rect> {
+        self.context.as_ref().filter(|menu| menu.open.is_some()).map(|menu| menu.sub_frame)
+    }
+
     /// Draws the open menu over the window and takes the clicks on it. A click anywhere
     /// else closes it, and goes no further.
     pub(crate) fn context_ui(&mut self, ctx: &egui::Context) {
         let Some(mut menu) = self.context.take() else { return };
         let t = self.theme.clone();
         let screen = ctx.content_rect();
+        let now = ctx.input(|i| i.time);
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("context")));
         let lines = self.context_lines(&menu);
-        let (body, small) = (FontId::proportional(kit::menu::TITLE_FONT), FontId::proportional(kit::menu::KEY_FONT));
-        let width_of =
-            |text: &str, font: &FontId| painter.layout_no_wrap(text.to_string(), font.clone(), Color32::WHITE).size().x;
-        let (mut title_w, mut key_w) = (0.0f32, 0.0f32);
-        for (item, _) in &lines {
-            if let MenuItem::Action { title, shortcut, .. } = item {
-                title_w = title_w.max(width_of(title, &body));
-                key_w = key_w.max(shortcut.as_deref().map_or(0.0, |key| width_of(key, &small)));
-            }
-        }
-        let width = kit::menu::width(title_w, key_w);
-        let height =
-            2.0 * PAD + lines.iter().map(|(item, _)| if *item == MenuItem::Separator { SEPARATOR_H } else { ROW_H }).sum::<f32>();
+        let width_of = |text: &str, font: FontId| painter.layout_no_wrap(text.to_string(), font, Color32::WHITE).size().x;
         // Hanging from the pointer; where it would run out of the window it goes to the
         // other side of the pointer, and then no further than the window's edge.
+        let (width, height) = size_of(&lines, &width_of);
         let (mut x, mut y) = (menu.at.x, menu.at.y);
         if x + width > screen.right() - MARGIN {
             x = menu.at.x - width;
@@ -687,66 +751,180 @@ impl App {
         if y + height > screen.bottom() - MARGIN {
             y = menu.at.y - height;
         }
-        x = x.min(screen.right() - MARGIN - width).max(screen.left() + MARGIN);
-        y = y.min(screen.bottom() - MARGIN - height).max(screen.top() + MARGIN);
-        let frame = Rect::from_min_size(pos2(x, y), vec2(width, height));
+        let frame = place(screen, pos2(x, y), vec2(width, height));
         menu.frame = frame;
-        let mut top = frame.top() + PAD;
-        let rows: Vec<Rect> = lines
-            .iter()
-            .map(|(item, _)| {
-                let h = if *item == MenuItem::Separator { SEPARATOR_H } else { ROW_H };
-                top += h;
-                Rect::from_min_size(pos2(frame.left(), top - h), vec2(width, h))
-            })
-            .collect();
-        let usable = |n: usize| matches!(&lines[n].0, MenuItem::Action { enabled: true, .. });
+        let rows = rows_of(&lines, frame);
+        if menu.open.is_some_and(|n| !matches!(lines.get(n), Some((MenuItem::Sub { .. }, _)))) {
+            menu.open = None;
+        }
+        // The submenu stands beside its line, at its top, on the left where the window ends.
+        let submenu = |app: &App, menu: &mut ContextMenu| {
+            let sub = menu.open.map(|n| app.sub_lines(menu, &lines[n]));
+            let sub_rows = sub.as_ref().map(|sub| {
+                let (w, h) = size_of(sub, &width_of);
+                let line = menu.open.map_or(frame.top(), |n| rows[n].top());
+                menu.sub_frame = beside(screen, frame, line, vec2(w, h));
+                rows_of(sub, menu.sub_frame)
+            });
+            (sub, sub_rows)
+        };
+        let (sub, sub_rows) = submenu(self, &mut menu);
 
         // A press of either button chooses a line, or closes the menu from beside it.
         let pointer = self.pointer_in(crate::pointer::Part::Menu, screen);
         let (hover, moved) = (pointer.hover, pointer.delta != vec2(0.0, 0.0));
         let pressed = pointer.press().is_some() || pointer.secondary;
-        let over = hover.and_then(|p| rows.iter().position(|row| row.contains(p)));
+        let in_sub = |p: Pos2| sub.is_some() && menu.sub_frame.contains(p);
+        let over = hover.filter(|p| !in_sub(*p)).and_then(|p| rows.iter().position(|row| row.contains(p)));
+        let over_sub = hover.filter(|p| in_sub(*p)).and_then(|p| sub_rows.as_ref()?.iter().position(|row| row.contains(p)));
         if moved {
-            menu.selected = over.filter(|n| usable(*n));
+            if let (Some(sub), Some(_)) = (&sub, hover.filter(|p| in_sub(*p))) {
+                menu.sub_selected = over_sub.filter(|n| usable(sub, *n));
+            } else if hover.is_some_and(|p| frame.contains(p)) {
+                menu.selected = over.filter(|n| usable(&lines, *n));
+            }
+            if over != menu.rest.map(|(n, _)| n) {
+                menu.rest = over.map(|n| (n, now));
+            }
+        }
+        // Resting on a line opens its submenu, or closes the one that is open.
+        if let Some((n, since)) = menu.rest.filter(|(n, _)| over == Some(*n) && menu.open != Some(*n)) {
+            let opens = matches!(lines[n].0, MenuItem::Sub { .. });
+            if opens || menu.open.is_some() {
+                if now - since >= REST {
+                    (menu.open, menu.sub_selected) = (opens.then_some(n), None);
+                    ctx.request_repaint();
+                } else {
+                    ctx.request_repaint_after(std::time::Duration::from_secs_f64(REST - (now - since)));
+                }
+            }
         }
         if std::mem::take(&mut menu.fresh) {
             // The press that opened it is over.
         } else if pressed && let Some(p) = hover {
             // Either button: the left one is a press of the menu's, the right one is not.
             let kind = if pointer.press().is_some() { Kind::Click } else { Kind::Right };
-            if !frame.contains(p) {
+            if in_sub(p) {
+                if let (Some(sub), Some(n)) = (&sub, over_sub.filter(|n| sub.as_ref().is_some_and(|s| usable(s, *n)))) {
+                    self.did(places::MENU_LINE, kind);
+                    self.choose_context(&sub[n]);
+                    return;
+                }
+                if kind == Kind::Click {
+                    self.press_on(places::MENU_REST);
+                }
+            } else if !frame.contains(p) {
                 self.did(places::MENU_BESIDE, kind);
                 return;
-            }
-            if let Some(n) = over.filter(|n| usable(*n)) {
+            } else if let Some(n) = over.filter(|n| matches!(lines[*n].0, MenuItem::Sub { .. })) {
+                self.did(places::MENU_SUB, kind);
+                (menu.open, menu.sub_selected, menu.selected) = (Some(n), None, Some(n));
+            } else if let Some(n) = over.filter(|n| usable(&lines, *n)) {
                 self.did(places::MENU_LINE, kind);
                 self.choose_context(&lines[n]);
                 return;
-            }
-            if kind == Kind::Click {
+            } else if kind == Kind::Click {
                 self.press_on(places::MENU_REST);
             }
         }
 
+        // What was pressed or rested on may have opened or closed it.
+        let (sub, sub_rows) = submenu(self, &mut menu);
         kit::menu::frame(&painter, &t, frame);
-        for (n, ((item, _), row)) in lines.iter().zip(&rows).enumerate() {
-            match item {
-                MenuItem::Separator => kit::menu::separator(&painter, &t, *row),
-                MenuItem::Action { id, title, shortcut, enabled } => {
-                    // The lines of the lanes and the layouts keep a column for the tick,
-                    // ticked or not.
-                    let column = matches!(*id, crate::lanes::TOGGLE_LANE | crate::layouts::CHOOSE);
-                    let (title, tick) = match (column, title.strip_prefix(TICK)) {
-                        (true, ticked) => (ticked.unwrap_or(title), Some(ticked.is_some())),
-                        (false, _) => (title.as_str(), None),
-                    };
-                    let line = kit::menu::Line { title, key: shortcut.as_deref(), enabled: *enabled, tick };
-                    kit::menu::line(&painter, &t, *row, line, menu.selected == Some(n));
-                }
-            }
+        draw_lines(&painter, &t, &lines, &rows, menu.selected, menu.open);
+        if let (Some(sub), Some(sub_rows)) = (&sub, &sub_rows) {
+            kit::menu::frame(&painter, &t, menu.sub_frame);
+            draw_lines(&painter, &t, sub, sub_rows, menu.sub_selected, None);
         }
         self.context = Some(menu);
+    }
+}
+
+/// Whether line `n` can be chosen: an action that applies, or a submenu.
+fn usable(lines: &[(MenuItem, Value)], n: usize) -> bool {
+    matches!(&lines[n].0, MenuItem::Action { enabled: true, .. } | MenuItem::Sub { .. })
+}
+
+/// How wide and high a frame of `lines` is.
+fn size_of(lines: &[(MenuItem, Value)], width_of: &dyn Fn(&str, FontId) -> f32) -> (f32, f32) {
+    let (body, small) = (FontId::proportional(kit::menu::TITLE_FONT), FontId::proportional(kit::menu::KEY_FONT));
+    let (mut title_w, mut key_w) = (0.0f32, 0.0f32);
+    for (item, _) in lines {
+        match item {
+            MenuItem::Action { title, shortcut, .. } => {
+                title_w = title_w.max(width_of(title, body.clone()));
+                key_w = key_w.max(shortcut.as_deref().map_or(0.0, |key| width_of(key, small.clone())));
+            }
+            MenuItem::Sub { title, .. } => {
+                title_w = title_w.max(width_of(title, body.clone()));
+                key_w = key_w.max(width_of(kit::menu::MORE, body.clone()));
+            }
+            MenuItem::Separator => {}
+        }
+    }
+    let height =
+        2.0 * PAD + lines.iter().map(|(item, _)| if *item == MenuItem::Separator { SEPARATOR_H } else { ROW_H }).sum::<f32>();
+    (kit::menu::width(title_w, key_w), height)
+}
+
+/// A frame of `size` at `at`, moved no further than the window's edge.
+fn place(screen: Rect, at: Pos2, size: egui::Vec2) -> Rect {
+    let x = at.x.min(screen.right() - MARGIN - size.x).max(screen.left() + MARGIN);
+    let y = at.y.min(screen.bottom() - MARGIN - size.y).max(screen.top() + MARGIN);
+    Rect::from_min_size(pos2(x, y), size)
+}
+
+/// Where a submenu of `size` stands: beside `frame`, its first line level with the line
+/// at `line`; on the left where the window ends on the right; up where it ends below.
+fn beside(screen: Rect, frame: Rect, line: f32, size: egui::Vec2) -> Rect {
+    let x =
+        if frame.right() - PAD + size.x > screen.right() - MARGIN { frame.left() + PAD - size.x } else { frame.right() - PAD };
+    place(screen, pos2(x, line - PAD), size)
+}
+
+/// The rect of each line in `frame`.
+fn rows_of(lines: &[(MenuItem, Value)], frame: Rect) -> Vec<Rect> {
+    let mut top = frame.top() + PAD;
+    lines
+        .iter()
+        .map(|(item, _)| {
+            let h = if *item == MenuItem::Separator { SEPARATOR_H } else { ROW_H };
+            top += h;
+            Rect::from_min_size(pos2(frame.left(), top - h), vec2(frame.width(), h))
+        })
+        .collect()
+}
+
+/// The lines in their rows; `selected` is lit, and so is `open`, whose submenu shows.
+fn draw_lines(
+    painter: &egui::Painter,
+    t: &crate::theme::Theme,
+    lines: &[(MenuItem, Value)],
+    rows: &[Rect],
+    selected: Option<usize>,
+    open: Option<usize>,
+) {
+    for (n, ((item, _), row)) in lines.iter().zip(rows).enumerate() {
+        let lit = selected == Some(n) || open == Some(n);
+        match item {
+            MenuItem::Separator => kit::menu::separator(painter, t, *row),
+            MenuItem::Sub { title, .. } => {
+                let line = kit::menu::Line { title, key: None, enabled: true, tick: None };
+                kit::menu::line(painter, t, *row, line, lit);
+                kit::menu::more(painter, t, *row);
+            }
+            MenuItem::Action { id, title, shortcut, enabled } => {
+                // The lines of the lanes and the layouts keep a column for the tick,
+                // ticked or not.
+                let column = matches!(*id, crate::lanes::TOGGLE_LANE | crate::layouts::CHOOSE);
+                let (title, tick) = match (column, title.strip_prefix(TICK)) {
+                    (true, ticked) => (ticked.unwrap_or(title), Some(ticked.is_some())),
+                    (false, _) => (title.as_str(), None),
+                };
+                let line = kit::menu::Line { title, key: shortcut.as_deref(), enabled: *enabled, tick };
+                kit::menu::line(painter, t, *row, line, lit);
+            }
+        }
     }
 }
 
@@ -758,10 +936,27 @@ mod tests {
     use moody_model::Project;
 
     #[test]
+    fn a_submenu_stands_beside_its_line_and_inside_the_window() {
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1440.0, 900.0));
+        let size = vec2(220.0, 150.0);
+        // Room on the right: there, its first line level with the line that opens it.
+        let frame = Rect::from_min_size(pos2(400.0, 300.0), vec2(240.0, 400.0));
+        let sub = beside(screen, frame, 340.0, size);
+        assert_eq!((sub.left(), sub.top() + PAD), (frame.right() - PAD, 340.0));
+        // None: on the left of the menu.
+        let frame = Rect::from_min_size(pos2(1200.0, 300.0), vec2(236.0, 400.0));
+        let sub = beside(screen, frame, 340.0, size);
+        assert_eq!(sub.right(), frame.left() + PAD);
+        // A line near the bottom: it moves up to stay inside.
+        let sub = beside(screen, frame, 880.0, size);
+        assert_eq!(sub.bottom(), screen.bottom() - MARGIN);
+    }
+
+    #[test]
     fn every_id_in_the_lists_of_the_context_menus_exists() {
         let session = Session::new(Project::new());
         for list in LISTS {
-            for id in list.iter().filter(|id| **id != "-") {
+            for id in list.iter().filter(|id| **id != "-" && **id != crate::menu::END && !id.starts_with(crate::menu::SUB)) {
                 assert!(session.action(id).is_some() || COMMANDS.iter().any(|c| c.id == *id), "{id} is no action or command");
             }
             assert!(list.first() != Some(&"-") && list.last() != Some(&"-"), "{list:?}");

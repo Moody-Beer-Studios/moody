@@ -267,8 +267,8 @@ fn render_commands_reach_the_master_the_selected_tracks_and_a_preset_from_the_me
     let mut rig = Rig::for_render("render-commands");
     let file = rig.app.menus().into_iter().find(|m| m.title == "File").unwrap();
     let titles: Vec<String> = file
-        .items
-        .iter()
+        .lines()
+        .into_iter()
         .filter_map(|i| match i {
             moody_ui::MenuItem::Action { title, .. } => Some(title.clone()),
             _ => None,

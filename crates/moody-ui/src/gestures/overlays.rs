@@ -76,6 +76,7 @@ pub(crate) const ON_FOOT: Place = Place(X, "Foot of the track list");
 pub(crate) const ON_LANE_HEADS: Place = Place(X, "Labels of the global lanes and the corner above the headers");
 pub(crate) const ON_NOTHING: Place = Place(X, "Timeline where nothing has a menu");
 pub(crate) const MENU_LINE: Place = Place(X, "Line of the open menu");
+pub(crate) const MENU_SUB: Place = Place(X, "Line of the open menu that opens a submenu");
 pub(crate) const CTRL_PRESS: Place = Place(X, "A ⌃-press in the timeline, outside items, takes and empty lane");
 pub(crate) const MENU_REST: Place = Place(X, "Greyed line, separator or rim of the open menu");
 pub(crate) const MENU_BESIDE: Place = Place(X, "Beside the open menu");
@@ -181,6 +182,7 @@ const ACTED: &[Place] = &[
     PALETTE_CHOICE,
     PALETTE_BESIDE,
     MENU_LINE,
+    MENU_SUB,
     MENU_BESIDE,
     SET_BESIDE,
     ABOUT_ROW,
@@ -376,7 +378,11 @@ pub(crate) const LINES: &[Gesture] = &[
     // The open menu.
     on(&[MENU_LINE], Click, ANY, Keys::ANY, "Runs the line's action on what the menu was opened on and closes the menu. On the press."),
     on(&[MENU_LINE], Right, ANY, Keys::ANY, "As a click: runs the line and closes the menu."),
-    on(&[MENU_LINE], Hover, ANY, Keys::ANY, "The line under the pointer lights when the pointer moves."),
+    on(&[MENU_LINE], Hover, ANY, Keys::ANY, "The line under the pointer lights when the pointer moves.")
+        .when("In the menu and in an open submenu"),
+    on(&[MENU_SUB], Click, ANY, Keys::ANY, "Opens its submenu beside it, at its top: on the left where the window ends. The menu stays open."),
+    on(&[MENU_SUB], Right, ANY, Keys::ANY, "As a click: opens its submenu."),
+    on(&[MENU_SUB], Hover, ANY, Keys::ANY, "Resting on it for 150 ms opens its submenu; resting on another line of the menu as long closes it. → and Return open it, ← and Escape close it."),
     nothing(&[CTRL_PRESS], Click, ANY, Keys::held(CTRL), "⌃ alone is a right click: the menu of what is under the pointer opens on release, and until then no button runs, no grip takes hold and no tool acts. Only an item, a take and empty lane space take a ⌃-press themselves, with the Select tool, since a ⌃-drag slips or draws a band there"),
     nothing(&[MENU_REST], Click, ANY, Keys::ANY, "a line that cannot be used now does nothing, and the menu stays open"),
     nothing(&[MENU_REST], Right, ANY, Keys::ANY, "as with the left button"),

@@ -25,7 +25,83 @@ pub enum MenuItem {
         shortcut: Option<String>,
         enabled: bool,
     },
+    /// A line that opens more lines beside it. One level deep: its lines hold no submenu.
+    Sub {
+        title: &'static str,
+        items: Vec<MenuItem>,
+    },
     Separator,
+}
+
+impl MenuItem {
+    /// The lines of `items`, those of a submenu in place of the line that opens it.
+    pub fn flat(items: &[MenuItem]) -> Vec<&MenuItem> {
+        items
+            .iter()
+            .flat_map(|item| match item {
+                MenuItem::Sub { items, .. } => Self::flat(items),
+                item => vec![item],
+            })
+            .collect()
+    }
+}
+
+impl Menu {
+    /// Its lines and those of its submenus, in the order they read.
+    pub fn lines(&self) -> Vec<&MenuItem> {
+        MenuItem::flat(&self.items)
+    }
+}
+
+/// The lines of `ids`, a list with `-` for a separator and `›Title … ‹` for a submenu, made
+/// by `line` (none for an id that is not offered). A submenu with no line is left out, and
+/// separators are never first, last or doubled. In a submenu a title loses the prefix its
+/// submenu says ("Drum map: rename" is "Rename" under Drum map).
+pub(crate) fn tree(ids: &[&'static str], line: &mut dyn FnMut(&'static str) -> Vec<MenuItem>) -> Vec<MenuItem> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < ids.len() {
+        let id = ids[at];
+        at += 1;
+        if id == "-" {
+            out.push(MenuItem::Separator);
+        } else if let Some(title) = id.strip_prefix(SUB) {
+            let end = ids[at..].iter().position(|id| *id == END).map_or(ids.len(), |n| at + n);
+            let mut items = tree(&ids[at..end], line);
+            for item in &mut items {
+                if let MenuItem::Action { title, .. } = item
+                    && let Some((_, rest)) = title.split_once(": ")
+                {
+                    let mut chars = rest.chars();
+                    *title = chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default();
+                }
+            }
+            if items.iter().any(|item| matches!(item, MenuItem::Action { .. })) {
+                out.push(MenuItem::Sub { title, items });
+            }
+            at = end + 1;
+        } else {
+            out.extend(line(id));
+        }
+    }
+    tidy(&mut out);
+    out
+}
+
+/// No separator first, last or after another.
+fn tidy(items: &mut Vec<MenuItem>) {
+    let mut kept: Vec<MenuItem> = Vec::with_capacity(items.len());
+    for item in items.drain(..) {
+        let sep = item == MenuItem::Separator;
+        if sep && kept.last().is_none_or(|last| *last == MenuItem::Separator) {
+            continue;
+        }
+        kept.push(item);
+    }
+    while kept.last() == Some(&MenuItem::Separator) {
+        kept.pop();
+    }
+    *items = kept;
 }
 
 /// The menu whose lines belong to the application itself.
@@ -36,6 +112,9 @@ pub const HELP: &str = "Help";
 /// The menus, and in each the groups of ids between separators, in the order they read.
 /// Everything the palette lists but a setting must be here once (a test checks it); what
 /// is not ends up in a menu of its own at the end, so it is never out of reach.
+///
+/// `"›Title"` opens a submenu of that title, one level deep, and `"‹"` ends it; inside one,
+/// `"-"` is a separator. `SETS` and `ARRANGEMENTS` stand for the lines by name.
 const MENUS: &[(&str, &[&[&str]])] = &[
     (
         "File",
@@ -43,13 +122,38 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["project.new", "project.open", "project.open_recent"],
             &["project.save", "project.open_copy"],
             &["project.import"],
-            &["render.panel", "render.master", "render.selected_stems", "render.preset", "render.start", "render.cancel"],
-            &["render.load_preset", "render.save_preset"],
-            &["render.midi_selected", "render.midi_project"],
+            &[
+                "render.panel",
+                "›Render",
+                "render.master",
+                "render.selected_stems",
+                "render.preset",
+                "render.start",
+                "render.cancel",
+                "-",
+                "render.load_preset",
+                "render.save_preset",
+                "‹",
+                "›Export MIDI",
+                "render.midi_selected",
+                "render.midi_project",
+                "‹",
+            ],
+            &[
+                "media.panel",
+                "›Missing files",
+                "media.find",
+                "media.choose_find",
+                "media.relink_found",
+                "-",
+                "media.choose",
+                "media.relink",
+                "media.cancel",
+                "‹",
+                "media.collect",
+                crate::properties::SELECT_ITEMS,
+            ],
             &["project.set_rate"],
-            &["media.panel", "media.find", "media.choose_find", "media.relink_found"],
-            &["media.choose", "media.relink", "media.collect", "media.cancel"],
-            &[crate::properties::SELECT_ITEMS],
             &["drum_maps.open_file"],
         ],
     ),
@@ -63,46 +167,161 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["range.cut", "range.copy", "range.paste", "range.delete_time", "range.insert_silence", "range.duplicate"],
         ],
     ),
+    // Whole items, as the timeline shows them; what is inside one is the Editor's menu.
     (
         "Item",
         &[
             &["item.split_at_cursor", "item.split_at", "item.glue"],
             &["item.duplicate", "item.duplicate_to"],
-            &["item.move_by", "item.trim_by", "item.trim_start_to_cursor", "item.trim_end_to_cursor", "item.slip_by"],
-            &["item.set_gain", "item.adjust_gain", "item.even_out_levels", "item.set_fade_in", "item.set_fade_out"],
             &[
+                "›Move and trim",
+                "item.move_by",
+                "item.trim_by",
+                "item.trim_start_to_cursor",
+                "item.trim_end_to_cursor",
+                "item.slip_by",
+                "‹",
+                "›Gain and fades",
+                "item.set_gain",
+                "item.adjust_gain",
+                "item.even_out_levels",
+                "-",
+                "item.set_fade_in",
+                "item.set_fade_out",
+                "‹",
+                "›Crossfades",
+                "item.crossfade",
+                "crossfade.set_length",
+                "crossfade.set_shape",
+                "crossfade.set",
+                "‹",
+                "›Transients",
                 "transients.toggle",
                 "item.set_transient_sensitivity",
+                "-",
                 "item.split_at_transients",
                 "item.quantize_transients",
                 "item.align_to_track",
+                "-",
                 "cursor.next_transient",
                 "cursor.previous_transient",
-            ],
-            &["item.crossfade", "crossfade.set_length", "crossfade.set_shape", "crossfade.set"],
-            &["item.toggle_mute", "item.toggle_reverse", "item.rename", "item.set_timebase", crate::properties::PROPERTIES],
-            &[
+                "‹",
+                "›Stretch and warp",
                 "item.set_stretch",
                 "item.toggle_varispeed",
                 "item.stretch_to",
+                "-",
                 "item.add_warp_marker",
                 "item.move_warp_marker",
                 "item.remove_warp_marker",
                 "item.clear_warp",
+                "‹",
             ],
-            // The gain line (16a), edited in the Editor's Waveform view.
+            &["item.toggle_mute", "item.toggle_reverse", "item.rename", "item.set_timebase", crate::properties::PROPERTIES],
+            &["item.render_in_place", "inplace.cancel"],
+            &["item.add_midi"],
+            &["item.delete"],
+        ],
+    ),
+    // What is inside the item the Editor shows: MIDI (M5) and its controllers, and in an
+    // audio item the gain line and the sung notes (16a).
+    (
+        "Editor",
+        &[
+            &["editor.select_all", "editor.select_next", "editor.select_previous"],
+            &["editor.nudge", "editor.quantize"],
             &[
+                "›Notes",
+                "note.add",
+                "note.add_many",
+                "note.select",
+                "-",
+                "note.cut",
+                "note.copy",
+                "note.paste",
+                "note.duplicate",
+                "note.duplicate_to",
+                "note.delete",
+                "‹",
+                "›Change notes",
+                "note.move",
+                "note.resize",
+                "note.stretch",
+                "note.quantize",
+                "note.transpose",
+                "-",
+                "note.split",
+                "note.glue",
+                "note.toggle_mute",
+                "-",
+                "note.set_channel",
+                "‹",
+                "›Velocity",
+                "note.set_velocity",
+                "note.adjust_velocity",
+                "note.level_velocity",
+                "note.tilt_velocity",
+                "‹",
+                "›Controller events",
+                "control.add",
+                "control.draw",
+                "control.select",
+                "control.delete",
+                "control.move",
+                "control.set_value",
+                "-",
+                "control.cut",
+                "control.copy",
+                "control.paste",
+                "-",
+                "control.to_automation",
+                "‹",
+            ],
+            &[
+                "›Grid",
+                crate::editor::GRID,
+                crate::editor::DIVISION,
+                crate::editor::TUPLET,
+                "‹",
+                "›Channel",
+                crate::editor::CHANNEL,
+                crate::editor::NEXT_CHANNEL,
+                crate::editor::PREVIOUS_CHANNEL,
+                "-",
+                crate::editor::FAINT,
+                "‹",
+                "›Lanes",
+                crate::editor::LANE,
+                crate::editor::ADD_LANE,
+                crate::editor::REMOVE_LANE,
+                crate::editor::RENAME_LANE,
+                "‹",
+                "›Drum map",
+                crate::editor::MOVE_ROW,
+                crate::editor::RENAME_ROW,
+                crate::editor::SET_PITCH,
+                crate::editor::ADD_ROW,
+                crate::editor::REMOVE_ROW,
+                "-",
+                crate::editor::MAP_COPY,
+                crate::editor::MAP_FROM_NOTES,
+                crate::editor::MAP_RENAME,
+                crate::editor::MAP_DELETE,
+                "‹",
+            ],
+            &[
+                "›Gain line",
                 "item.add_gain_point",
                 "item.move_gain_point",
                 "item.remove_gain_point",
-                "item.clear_gain_line",
                 "item.set_gain_line",
+                "item.clear_gain_line",
+                "-",
                 "item.raise_gain_over",
                 "item.reset_gain_over",
                 "item.mute_gain_over",
-            ],
-            // The sung notes (16a), edited in the Editor's Pitch view.
-            &[
+                "‹",
+                "›Sung notes",
                 "pitch.set_notes",
                 "pitch.shift_notes",
                 "pitch.shift_formants",
@@ -110,79 +329,16 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "pitch.adjust_ends",
                 "pitch.as_sung",
                 "pitch.correct",
+                "-",
                 "pitch.split_note",
                 "pitch.join_notes",
                 "pitch.move_cut",
                 "pitch.stretch_note",
+                "-",
                 "editor.vibrato",
                 "editor.ends",
+                "‹",
             ],
-            &["item.render_in_place", "inplace.cancel"],
-            // MIDI (M5): the notes of the selected MIDI item, as the Editor edits them.
-            &[
-                "item.add_midi",
-                "note.add",
-                "note.add_many",
-                "note.select",
-                "note.delete",
-                "note.move",
-                "note.resize",
-                "note.set_velocity",
-                "note.adjust_velocity",
-                "note.level_velocity",
-                "note.tilt_velocity",
-                "note.stretch",
-                "note.quantize",
-                "note.transpose",
-                "note.set_channel",
-                "note.duplicate_to",
-                "note.split",
-                "note.cut",
-                "note.copy",
-                "note.paste",
-                "note.duplicate",
-                "note.glue",
-                "note.toggle_mute",
-                "editor.select_all",
-                "editor.select_next",
-                "editor.select_previous",
-                "editor.nudge",
-                "editor.quantize",
-                crate::editor::GRID,
-                crate::editor::DIVISION,
-                crate::editor::TUPLET,
-                crate::editor::CHANNEL,
-                crate::editor::MOVE_ROW,
-                crate::editor::RENAME_ROW,
-                crate::editor::SET_PITCH,
-                crate::editor::ADD_ROW,
-                crate::editor::REMOVE_ROW,
-                crate::editor::MAP_COPY,
-                crate::editor::MAP_FROM_NOTES,
-                crate::editor::MAP_RENAME,
-                crate::editor::MAP_DELETE,
-                crate::editor::NEXT_CHANNEL,
-                crate::editor::PREVIOUS_CHANNEL,
-                crate::editor::FAINT,
-                crate::editor::LANE,
-                crate::editor::ADD_LANE,
-                crate::editor::REMOVE_LANE,
-                crate::editor::RENAME_LANE,
-            ],
-            // The item's own controller events, as the Editor's lane edits them.
-            &[
-                "control.add",
-                "control.draw",
-                "control.select",
-                "control.delete",
-                "control.move",
-                "control.set_value",
-                "control.cut",
-                "control.copy",
-                "control.paste",
-                "control.to_automation",
-            ],
-            &["item.delete"],
         ],
     ),
     (
@@ -195,29 +351,62 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "track.toggle_mute",
                 "track.toggle_solo",
                 "track.solo_alone",
+                "track.toggle_arm",
+                "track.toggle_phase",
                 "track.unmute_all",
                 "track.unsolo_all",
-                "track.toggle_arm",
+            ],
+            &[
+                "›Inputs and outputs",
                 "track.set_input",
                 "track.set_midi_input",
                 "track.set_drum_map",
-                "track.toggle_phase",
-            ],
-            &["track.set_output", "track.set_format", "track.set_midi_output", "track.set_device_map", "track.name_controller"],
-            &["track.freeze", "track.unfreeze", "track.toggle_freeze", "freeze.cancel"],
-            &["track.duplicate", "track.duplicate_empty"],
-            &["track.save_preset", "track.apply_preset", "track.remove_preset"],
-            &["track.move", "track.move_into", "track.move_out", "track.move_to", "track.toggle_folded"],
-            &["track.toggle_edit_as_one", "group.toggle", "group.remove_tracks", "group.rename", "group.toggle_suspended"],
-            &[
+                "-",
+                "track.set_output",
+                "track.set_format",
+                "track.set_midi_output",
+                "track.set_device_map",
+                "track.name_controller",
+                "‹",
+                "›Fx and plug-ins",
                 "fx.add",
                 "send.add",
                 "master.set_gain",
-                "plugins.rescan",
+                "-",
                 "track.open_instrument",
                 crate::mixer::TOGGLE_WINDOWS,
                 "fx.close_editors",
+                "-",
+                "plugins.rescan",
+                "‹",
+                "›Freeze",
+                "track.freeze",
+                "track.unfreeze",
+                "track.toggle_freeze",
+                "freeze.cancel",
+                "‹",
+                "›Presets",
+                "track.save_preset",
+                "track.apply_preset",
+                "track.remove_preset",
+                "‹",
+                "›Folders",
+                "track.move",
+                "track.move_into",
+                "track.move_out",
+                "track.move_to",
+                "-",
+                "track.toggle_folded",
+                "track.toggle_edit_as_one",
+                "‹",
+                "›Edit groups",
+                "group.toggle",
+                "group.remove_tracks",
+                "group.rename",
+                "group.toggle_suspended",
+                "‹",
             ],
+            &["track.duplicate", "track.duplicate_empty"],
             &["track.delete"],
         ],
     ),
@@ -241,25 +430,91 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     (
         "Song",
         &[
-            &["tempo.set", "tempo.tap", "tempo.move_point", "tempo.remove_point"],
-            &["tempo.set_signature", "tempo.move_signature", "tempo.remove_signature"],
-            &["key.set", "key.move", "key.remove"],
+            &[
+                "›Tempo",
+                "tempo.set",
+                "tempo.tap",
+                "tempo.move_point",
+                "tempo.remove_point",
+                "‹",
+                "›Time signature",
+                "tempo.set_signature",
+                "tempo.move_signature",
+                "tempo.remove_signature",
+                "‹",
+                "›Key",
+                "key.set",
+                "key.move",
+                "key.remove",
+                "‹",
+            ],
             &[
                 "section.add",
                 "marker.add",
+                "cursor.next_section",
+                "cursor.previous_section",
+                "›Section",
                 "section.rename",
                 "section.set_colour",
                 "section.move",
                 "section.resize",
                 "section.remove",
+                "-",
+                "section.move_to",
+                "section.move_earlier",
+                "section.move_later",
+                "section.duplicate",
+                "section.delete_time",
+                "‹",
             ],
-            &["section.move_to", "section.move_earlier", "section.move_later", "section.duplicate", "section.delete_time"],
-            &["cursor.next_section", "cursor.previous_section"],
-            // Conversations on the song's things and its time (O-1).
-            &["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.reopen", "comment.delete"],
-            &["comment.next", "comment.previous"],
+            // Other orders to play the sections in (O-3); the arrangements follow, each by name.
             &[
+                "arrangement.panel",
+                "›Arrangement",
+                "arrangement.choose",
+                "arrangement.new",
+                "arrangement.duplicate",
+                "arrangement.rename",
+                "arrangement.delete",
+                "-",
+                "arrangement.add_entry",
+                "arrangement.remove_entry",
+                "arrangement.move_entry",
+                "arrangement.set_repeats",
+                "arrangement.apply",
+                "-",
+                ARRANGEMENTS,
+                "‹",
+            ],
+            &[
+                "click.toggle",
+                "›Click",
+                "click.add_region",
+                "click.set_pattern",
+                "-",
+                "click.panel",
+                "click.set_bar",
+                "click.reset_bar",
+                "‹",
+            ],
+            // Conversations on the song's things and its time (O-1).
+            &[
+                "comment.add",
+                "›Comments",
+                "comment.reply",
+                "comment.edit",
+                "comment.resolve",
+                "comment.reopen",
+                "comment.delete",
+                "-",
+                "comment.next",
+                "comment.previous",
+                "‹",
+            ],
+            &[
+                "›Assistant",
                 "assistant.panel",
+                "-",
                 "assistant.new",
                 "assistant.show",
                 "assistant.use",
@@ -269,19 +524,8 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "assistant.set_model",
                 "assistant.test",
                 "assistant.remove",
+                "‹",
             ],
-            // Other orders to play the sections in (O-3); the arrangements follow, each by name.
-            &["arrangement.panel"],
-            &["arrangement.choose", "arrangement.new", "arrangement.duplicate", "arrangement.rename", "arrangement.delete"],
-            &[
-                "arrangement.add_entry",
-                "arrangement.remove_entry",
-                "arrangement.move_entry",
-                "arrangement.set_repeats",
-                "arrangement.apply",
-            ],
-            &["click.toggle", "click.add_region", "click.set_pattern"],
-            &["click.panel", "click.set_bar", "click.reset_bar"],
         ],
     ),
     (
@@ -295,33 +539,69 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 crate::topbar::PRE_ROLL,
             ],
             &["transport.capture"],
-            &["cursor.set", "cursor.to_bar", "cursor.move_by", "cursor.move_by_bars", "cursor.to_range_start"],
-            &["audio.panel", "audio.choose_output", "audio.choose_input", "audio.set_rate", "audio.set_buffer"],
-            &["monitor.toggle_dim", "monitor.toggle_mono", "monitor.toggle_swap", "monitor.toggle_mute", "monitor.set_level"],
-            &["monitor.add_fx", "monitor.remove_fx", "monitor.toggle_fx_bypass"],
-            &["audio.measure_latency"],
+            &[
+                "›Move cursor",
+                "cursor.set",
+                "cursor.to_bar",
+                "cursor.move_by",
+                "cursor.move_by_bars",
+                "cursor.to_range_start",
+                "‹",
+            ],
+            &[
+                "audio.panel",
+                "›Audio device",
+                "audio.choose_output",
+                "audio.choose_input",
+                "audio.set_rate",
+                "audio.set_buffer",
+                "-",
+                "audio.measure_latency",
+                "‹",
+                "›Monitors",
+                "monitor.toggle_dim",
+                "monitor.toggle_mono",
+                "monitor.toggle_swap",
+                "monitor.toggle_mute",
+                "monitor.set_level",
+                "-",
+                "monitor.add_fx",
+                "monitor.remove_fx",
+                "monitor.toggle_fx_bypass",
+                "‹",
+            ],
             // Only on the simulated device.
-            &["sim.unplug", "sim.unplug_input", "sim.plug"],
+            &["›Simulated device", "sim.unplug", "sim.unplug_input", "sim.plug", "‹"],
         ],
     ),
     (
         "View",
         &[
             &["view.toggle_mixer", "view.toggle_editor", crate::commands::MIXER_SHOWS, crate::commands::SHOW_PATH],
+            &[crate::inspector::COMMAND, crate::tracklist::COMMAND, crate::commentlist::WINDOW],
             &[
+                "›Layout",
                 crate::layouts::CHOOSE,
                 crate::layouts::UPDATE,
                 crate::layouts::SAVE,
                 crate::layouts::DELETE,
                 crate::layouts::RESTORE,
+                "-",
                 crate::layouts::HEADERS,
+                "‹",
+                "›Panels",
+                crate::panelwindow::UNDOCK,
+                crate::panelwindow::DOCK,
+                "‹",
+                "›Global lanes",
+                crate::lanes::TOGGLE_LANE,
+                crate::lanes::TOGGLE_ALL,
+                "‹",
+                crate::commentlist::TOGGLE,
             ],
-            &[crate::inspector::COMMAND, crate::tracklist::COMMAND],
-            &[crate::lanes::TOGGLE_LANE, crate::lanes::TOGGLE_ALL],
-            &[crate::panelwindow::UNDOCK, crate::panelwindow::DOCK],
-            &[crate::commentlist::WINDOW, crate::commentlist::TOGGLE],
             &["view.zoom_in", "view.zoom_out", "view.zoom_tracks_in", "view.zoom_tracks_out"],
             &[
+                "›Tools",
                 "tool.select",
                 "tool.range",
                 "tool.split",
@@ -331,12 +611,28 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "tool.draw",
                 "tool.stretch",
                 "tool.listen",
+                "‹",
             ],
-            &["theme.toggle"],
-            &["view.toggle_full_screen"],
             // Which tracks are shown (T-10, T-8); the sets follow, each by name.
-            &["track.hide", "track.show", "track.show_only", "track.show_all", "track.toggle_hidden"],
-            &["set.save", "set.recall", "set.update", "set.rename", "set.delete"],
+            &[
+                "›Tracks shown",
+                "track.hide",
+                "track.show",
+                "track.show_only",
+                "track.show_all",
+                "track.toggle_hidden",
+                "‹",
+                "›Visibility sets",
+                "set.save",
+                "set.recall",
+                "set.update",
+                "set.rename",
+                "set.delete",
+                "-",
+                SETS,
+                "‹",
+            ],
+            &["theme.toggle", "view.toggle_full_screen"],
         ],
     ),
     // The macros of the user's file follow the line that opens it.
@@ -347,6 +643,13 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     // The system puts its search of all menus at the top of this one (A-14).
     (HELP, &[&["palette.open"], &["settings.open_file", "keymap.open_file"]]),
 ];
+
+/// Where the visibility sets and the arrangements go in `MENUS`, each by name.
+const SETS: &str = "@sets";
+const ARRANGEMENTS: &str = "@arrangements";
+/// What opens and ends a submenu in `MENUS` and in the context menus' lists.
+pub(crate) const SUB: char = '›';
+pub(crate) const END: &str = "‹";
 
 /// Actions that work on one fx or send, named by its id: they are reached from the thing
 /// itself, a mixer strip and its context menu (A-11), which give the id, and from the
@@ -384,7 +687,13 @@ pub const IN_PLACE: &[&str] = &[
 ];
 
 /// Titles that would read the same as another line of the menus.
-const RETITLED: &[(&str, &str)] = &[("item.duplicate_to", "Duplicate items to a place")];
+const RETITLED: &[(&str, &str)] = &[
+    ("item.duplicate_to", "Duplicate items to a place"),
+    ("note.duplicate_to", "Duplicate notes to a place"),
+    // Under Editor › Grid and Editor › Lanes.
+    (crate::editor::GRID, "Grid"),
+    (crate::editor::LANE, "What a lane shows: velocity, a CC, the bend or the pressure"),
+];
 
 impl App {
     /// The line of the palette for `id`, or the command that only keys and menus reach.
@@ -403,7 +712,8 @@ impl App {
         let title = RETITLED.iter().find(|(id, _)| *id == entry.id).map_or(entry.title, |(_, title)| title);
         MenuItem::Action {
             id: entry.id,
-            title: if asks { format!("{title}…") } else { title.to_string() },
+            // A title that already ends in "…" says so itself.
+            title: if asks && !title.ends_with('…') { format!("{title}…") } else { title.to_string() },
             shortcut: self.key_label(entry.id),
             enabled: entry.enabled,
         }
@@ -414,13 +724,19 @@ impl App {
     pub fn menus(&self) -> Vec<Menu> {
         let entries = self.entries();
         let find = |id: &str| entries.iter().copied().find(|e| e.id == id).or_else(|| self.entry_of(id));
+        let (sets, arrangements) = (self.set_entries(), self.arrangement_entries());
         let mut placed: Vec<&str> = Vec::new();
+        placed.extend(sets.iter().chain(&arrangements).map(|entry| entry.id));
         let mut menus = Vec::new();
         for (title, groups) in MENUS {
             let mut items = Vec::new();
             for group in *groups {
-                let lines: Vec<MenuItem> =
-                    group.iter().filter_map(|id| find(id)).map(|entry| self.menu_item(&entry, &Value::Null)).collect();
+                let by_name = |list: &[Entry]| list.iter().map(|entry| self.menu_item(entry, &Value::Null)).collect();
+                let lines = tree(group, &mut |id| match id {
+                    SETS => by_name(&sets),
+                    ARRANGEMENTS => by_name(&arrangements),
+                    id => find(id).map(|entry| self.menu_item(&entry, &Value::Null)).into_iter().collect(),
+                });
                 placed.extend(group.iter());
                 if !lines.is_empty() {
                     if !items.is_empty() {
@@ -428,23 +744,6 @@ impl App {
                     }
                     items.extend(lines);
                 }
-            }
-            if *title == "View" {
-                let sets = self.set_entries();
-                // Set apart from the actions on sets, as the macros are in theirs.
-                if !sets.is_empty() {
-                    items.push(MenuItem::Separator);
-                }
-                items.extend(sets.iter().map(|entry| self.menu_item(entry, &Value::Null)));
-                placed.extend(sets.iter().map(|entry| entry.id));
-            }
-            if *title == "Song" {
-                let arrangements = self.arrangement_entries();
-                if !arrangements.is_empty() {
-                    items.push(MenuItem::Separator);
-                }
-                items.extend(arrangements.iter().map(|entry| self.menu_item(entry, &Value::Null)));
-                placed.extend(arrangements.iter().map(|entry| entry.id));
             }
             if *title == "Macros" {
                 let macros = self.macro_entries();

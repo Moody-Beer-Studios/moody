@@ -11,10 +11,10 @@ fn every_action_and_command_is_in_exactly_one_menu() {
     assert!(menus.iter().all(|menu| menu.title != "More"), "something is in no menu: {:?}", menus.last());
     let in_menus: Vec<&str> = menus
         .iter()
-        .flat_map(|menu| &menu.items)
+        .flat_map(|menu| menu.lines())
         .filter_map(|item| match item {
             moody_ui::MenuItem::Action { id, .. } => Some(*id),
-            moody_ui::MenuItem::Separator => None,
+            _ => None,
         })
         .collect();
     let mut once = in_menus.clone();
@@ -45,7 +45,7 @@ fn every_action_and_command_is_in_exactly_one_menu() {
 fn a_menu_line_says_its_key_whether_it_applies_and_whether_it_asks_for_arguments() {
     let rig = Rig::new("menus-lines");
     let find = |id: &str| {
-        rig.app.menus().into_iter().flat_map(|m| m.items).find_map(|item| match item {
+        rig.app.menus().into_iter().flat_map(|m| m.lines().into_iter().cloned().collect::<Vec<_>>()).find_map(|item| match item {
             moody_ui::MenuItem::Action { id: found, title, shortcut, enabled } if found == id => Some((title, shortcut, enabled)),
             _ => None,
         })
@@ -88,7 +88,7 @@ fn choosing_a_menu_line_does_what_its_key_does() {
 fn full_screen_is_in_the_view_menu_with_the_system_s_key_and_asks_the_window_to_enter_and_leave() {
     let mut rig = Rig::new("menus-full-screen");
     let view = rig.app.menus().into_iter().find(|m| m.title == "View").unwrap();
-    assert!(view.items.iter().any(|i| matches!(i, moody_ui::MenuItem::Action { id: "view.toggle_full_screen", .. })));
+    assert!(view.lines().into_iter().any(|i| matches!(i, moody_ui::MenuItem::Action { id: "view.toggle_full_screen", .. })));
     assert_eq!(rig.app.shortcut("view.toggle_full_screen"), Some(if cfg!(target_os = "macos") { "⌃⌘F" } else { "F11" }.into()));
     let asked = |rig: &Rig| -> Vec<bool> {
         let commands = rig.output.viewport_output.values().flat_map(|v| v.commands.iter());
@@ -111,9 +111,9 @@ fn settings_is_in_the_application_s_own_menu_and_help_comes_last_with_the_palett
     let menus = rig.app.menus();
     let lines = |title: &str| -> Vec<(&str, Option<String>)> {
         let menu = menus.iter().find(|menu| menu.title == title).unwrap_or_else(|| panic!("there is no {title} menu"));
-        let lines = menu.items.iter().filter_map(|item| match item {
+        let lines = menu.lines().into_iter().filter_map(|item| match item {
             moody_ui::MenuItem::Action { id, shortcut, .. } => Some((*id, shortcut.clone())),
-            moody_ui::MenuItem::Separator => None,
+            _ => None,
         });
         lines.collect()
     };
@@ -146,7 +146,8 @@ fn a_right_click_on_an_unselected_item_selects_it_and_opens_the_item_menu() {
     // Titles on the left, keys on the right, and "…" where an argument is wanted.
     let menu = rig.app.context_menu_rect().unwrap();
     let texts = rig.texts_in(menu);
-    assert!(texts.contains(&"Delete items".to_string()) && texts.contains(&"Set fade in…".to_string()), "{texts:?}");
+    assert!(texts.contains(&"Delete items".to_string()) && texts.contains(&"Gain and fades".to_string()), "{texts:?}");
+    assert!(!texts.contains(&"Set fade in…".to_string()), "a submenu's lines show only when it opens: {texts:?}");
     assert_eq!(rig.undo_title(), Some("Import audio".into()), "opening a menu is no edit");
 }
 
@@ -426,6 +427,115 @@ fn the_arrow_keys_and_return_work_the_menu() {
     assert!(rig.app.context_menu().is_none());
     assert_eq!(rig.items(1).len(), 0);
     assert_eq!(rig.undo_title(), Some("Delete items".into()));
+}
+
+#[test]
+fn no_menu_is_longer_than_a_screen_and_its_submenus_are_one_level_deep() {
+    let rig = Rig::new("menus-lengths");
+    let count = |items: &[moody_ui::MenuItem]| items.iter().filter(|i| **i != moody_ui::MenuItem::Separator).count();
+    let titles = |items: &[moody_ui::MenuItem]| -> Vec<String> {
+        items
+            .iter()
+            .filter_map(|i| match i {
+                moody_ui::MenuItem::Action { title, .. } => Some(title.clone()),
+                moody_ui::MenuItem::Sub { title, .. } => Some(title.to_string()),
+                _ => None,
+            })
+            .collect()
+    };
+    let menus = rig.app.menus();
+    for menu in &menus {
+        assert!(count(&menu.items) <= 25, "{} has {} lines", menu.title, count(&menu.items));
+        let mut seen = titles(&menu.items);
+        for item in &menu.items {
+            let moody_ui::MenuItem::Sub { title, items } = item else { continue };
+            assert!((1..=13).contains(&count(items)), "{} › {title} has {} lines", menu.title, count(items));
+            assert!(
+                items.iter().all(|i| !matches!(i, moody_ui::MenuItem::Sub { .. })),
+                "{} › {title} holds a submenu",
+                menu.title
+            );
+            assert!(
+                items.first() != Some(&moody_ui::MenuItem::Separator) && items.last() != Some(&moody_ui::MenuItem::Separator)
+            );
+            seen.extend(titles(items).into_iter().map(|t| format!("{title} › {t}")));
+        }
+        let all = seen.len();
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), all, "two lines of {} read the same", menu.title);
+        assert!(seen.iter().all(|t| !t.ends_with("……")), "{seen:?}");
+    }
+    // What is inside the item the Editor shows is the Editor's, not Item's.
+    let ids = |title: &str| -> Vec<&str> {
+        let menu = menus.iter().find(|m| m.title == title).unwrap();
+        menu.lines()
+            .into_iter()
+            .filter_map(|i| if let moody_ui::MenuItem::Action { id, .. } = i { Some(*id) } else { None })
+            .collect()
+    };
+    assert!(ids("Editor").contains(&"note.transpose") && ids("Editor").contains(&"pitch.correct"));
+    assert!(!ids("Item").contains(&"note.transpose") && ids("Item").contains(&"item.split_at_cursor"));
+    // Inside a submenu a line loses the prefix the submenu says.
+    let editor = menus.iter().find(|m| m.title == "Editor").unwrap();
+    let drum_map = editor.items.iter().find_map(|i| match i {
+        moody_ui::MenuItem::Sub { title: "Drum map", items } => Some(titles(items)),
+        _ => None,
+    });
+    assert!(drum_map.unwrap().contains(&"Rename…".to_string()));
+}
+
+#[test]
+fn resting_on_a_line_with_a_submenu_opens_it_beside_the_menu_and_its_line_runs() {
+    let mut rig = Rig::new("context-sub-rest");
+    rig.right_click(rig.at(2.0, 1, 0.6), NONE);
+    assert!(rig.app.context_submenu().is_none());
+    let line = rig.menu_row("Transients");
+    rig.move_to(line, NONE);
+    rig.wait(0.05);
+    assert!(rig.app.context_submenu().is_none(), "not before the pointer has rested");
+    rig.wait(0.2);
+    let sub = rig.app.context_submenu_rect().expect("the submenu opens after resting");
+    let menu = rig.app.context_menu_rect().unwrap();
+    assert!(sub.left() > menu.center().x && (sub.top() - (line.y - 12.0 - 4.0)).abs() < 1.0, "{sub:?} beside {menu:?}");
+    let texts = rig.texts_in(sub);
+    assert!(texts.contains(&"Split items at transients".to_string()), "{texts:?}");
+    // Resting on another line closes it.
+    rig.move_to(rig.menu_row("Mute or unmute items"), NONE);
+    rig.wait(0.2);
+    assert!(rig.app.context_submenu().is_none());
+    // Choosing a line of it runs it on the item, and closes the menu.
+    rig.choose("Show or hide transients");
+    assert!(rig.app.context_menu().is_none());
+    assert_eq!(rig.texts().iter().filter(|(_, t)| t == "Split items at transients").count(), 0);
+}
+
+#[test]
+fn the_arrow_keys_open_and_close_a_submenu_and_escape_closes_it_before_the_menu() {
+    let mut rig = Rig::new("context-sub-keys");
+    rig.right_click(rig.at(2.0, 1, 0.6), NONE);
+    // The pointer lights the line, without resting there long enough to open it.
+    rig.move_to(rig.menu_row("Gain and fades"), NONE);
+    assert!(rig.app.context_submenu().is_none());
+    rig.key(Key::ArrowRight, NONE);
+    let sub = rig.app.context_submenu().expect("→ opens the submenu");
+    assert!(sub.iter().any(|i| matches!(i, moody_ui::MenuItem::Action { id: "item.set_fade_in", .. })));
+    rig.key(Key::ArrowLeft, NONE);
+    assert!(rig.app.context_submenu().is_none() && rig.app.context_menu().is_some(), "← closes the submenu alone");
+    rig.key(Key::Enter, NONE);
+    assert!(rig.app.context_submenu().is_some(), "Return opens it too");
+    rig.key(Key::Escape, NONE);
+    assert!(rig.app.context_submenu().is_none() && rig.app.context_menu().is_some(), "Escape closes the submenu first");
+    // Stretch's: → lights its first line, Down the second, Varispeed, and Return runs it.
+    rig.move_to(rig.menu_row("Stretch"), NONE);
+    rig.key(Key::ArrowRight, NONE);
+    rig.key(Key::ArrowDown, NONE);
+    rig.key(Key::Enter, NONE);
+    assert!(rig.app.context_menu().is_none());
+    assert_ne!(rig.undo_title(), Some("Import audio".into()), "Varispeed ran");
+    rig.right_click(rig.at(2.0, 1, 0.6), NONE);
+    rig.key(Key::Escape, NONE);
+    assert!(rig.app.context_menu().is_none(), "with no submenu open Escape closes the menu");
 }
 
 #[test]

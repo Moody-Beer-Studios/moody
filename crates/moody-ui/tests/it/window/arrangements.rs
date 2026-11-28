@@ -110,11 +110,11 @@ fn the_song_menu_and_the_palette_play_an_arrangement_by_name_and_a_section_adds_
     let song = |rig: &Rig| -> Vec<String> {
         let menus = rig.app.menus();
         let song = menus.iter().find(|m| m.title == "Song").unwrap();
-        song.items
-            .iter()
+        song.lines()
+            .into_iter()
             .filter_map(|item| match item {
                 moody_ui::MenuItem::Action { title, .. } => Some(title.clone()),
-                moody_ui::MenuItem::Separator => None,
+                _ => None,
             })
             .collect()
     };
