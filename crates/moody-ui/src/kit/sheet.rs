@@ -222,7 +222,7 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     }
 
     // Chips and the channel format, on a row and on a selected row.
-    let at = rows.row("button::chip, format", "kit/button.rs", 2.0 * 34.0);
+    let at = rows.row("button::chip, icon_chip, format", "kit/button.rs", 2.0 * 34.0);
     for (line, selected) in [(0.0, false), (34.0, true)] {
         let y = at.y + line;
         let ground = t.quiet_on(selected);
@@ -249,6 +249,13 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         for (n, mono) in [true, false].into_iter().enumerate() {
             let r = small(at.x + 8.0 * STEP * 0.9 + n as f32 * 30.0, y, 16.0, 16.0);
             button::format(p, &t, r, mono);
+        }
+        for (n, (text, ink, caption)) in [("+", t.faint, "no sends"), ("2", t.dim, "sends")].into_iter().enumerate() {
+            let r = small(at.x + 8.0 * STEP * 0.9 + 70.0 + n as f32 * 40.0, y, 24.0, 16.0);
+            button::icon_chip(p, r, Icon::Path, text, ink, ground);
+            if !selected {
+                rows.caption(r, caption);
+            }
         }
     }
 

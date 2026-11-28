@@ -26,7 +26,7 @@
 //! | `Icon` | `icon.rs` | `icons` | as built |
 //! | `State`, `Look` | `state.rs` | `mouse` | as built |
 //! | icon button, letter button (M S R ø F), icon with a label, a group's ground | `button.rs` | `mouse`, `top`, `headers` | as built |
-//! | chip (fx2, the input, the automation mode) | `button.rs` | `headers` | as built |
+//! | chip (fx2, the input, the automation mode), icon_chip (the sends) | `button.rs` | `headers` | as built |
 //! | eye, fold triangle, count, close, window, cancel, bypass switch | `button.rs` | `hiding`, `takes`, `lower`, `plugins` | as built |
 //! | word on a panel's line (Render's settings, the Editor's keys); in a group (Shown and Path, the click's sounds); a count (the click's splits) | `button.rs` | `lower`, `panels` | as built |
 //! | form: a box, choices, push buttons, a panel's primary button | `form.rs` | `rest`, `panels` | as built |

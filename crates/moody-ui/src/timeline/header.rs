@@ -141,8 +141,8 @@ const FORMAT_W: f32 = 16.0;
 const TAKES_W: f32 = 30.0;
 /// Room for "touch" and "latch", in the 10-point type they are drawn in.
 const AUTO_W: f32 = 30.0;
-/// Mix's sends chip, as the fx chip: "→2", or "→+" while there are none.
-const SENDS_W: f32 = 20.0;
+/// Mix's sends chip, as the fx chip: the path icon and "2", or "+" while there are none.
+const SENDS_W: f32 = 24.0;
 /// Mix's output: "→ Master", or the outputs of its own.
 const OUTPUT_W: f32 = 44.0;
 /// How much wider the output grows where the line has room.
@@ -1068,8 +1068,8 @@ impl App {
         if let Some(chip) = layout.sends {
             let n = props.sends.len();
             let ink = if n == 0 { self.theme.faint } else { self.theme.dim };
-            let text = if n == 0 { "→+".to_string() } else { format!("→{n}") };
-            kit::button::chip(head_clip, chip, Chip::Filled, &text, ink, quiet);
+            let text = if n == 0 { "+".to_string() } else { n.to_string() };
+            kit::button::icon_chip(head_clip, chip, kit::Icon::Path, &text, ink, quiet);
         }
         if let Some(chip) = layout.output {
             let (text, ink) = match props.output {
