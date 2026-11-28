@@ -76,7 +76,7 @@ impl App {
             | crate::layouts::HEADERS => self.layout_command(id, &args),
             crate::panelwindow::UNDOCK | crate::panelwindow::DOCK => self.panel_command(id, &args),
             "view.toggle_full_screen" => self.full_screen_asked = true,
-            id if id.starts_with("editor.") => self.editor_command(id, &args),
+            id if id.starts_with("editor.") || id.starts_with("drum_map.") => self.editor_command(id, &args),
             id if id.starts_with("render.") => self.render_command(id, &args),
             "monitor.add_fx" | "monitor.remove_fx" | "monitor.toggle_fx_bypass" => self.monitor_fx_command(id, &args),
             id if id.starts_with("audio.") || id.starts_with("monitor.") => self.audio_command(id, &args),
@@ -123,6 +123,13 @@ impl App {
     pub(crate) fn finish_rename(&mut self, keep: bool) {
         let Some(rename) = self.rename.take() else { return };
         let name = rename.text.text().trim();
+        if let Some(pitch) = rename.drum {
+            let current = self.editor_item().and_then(|id| self.drum_map_of(id)?.name_of(pitch).map(str::to_string));
+            if keep && !name.is_empty() && current.is_some_and(|current| current != name) {
+                self.editor_command(crate::editor::RENAME_ROW, &json!({ "row": pitch.to_string(), "name": name }));
+            }
+            return;
+        }
         if let Some(kind) = rename.control {
             // An empty name gives the usual one back.
             let key = crate::editor::LaneShows::Control(kind).arg();
@@ -151,6 +158,15 @@ impl App {
     pub(super) fn rename_input(&mut self, events: &[egui::Event]) {
         for event in events {
             let Some(rename) = &mut self.rename else { return };
+            // Tab goes on to the next row of a drum map.
+            if let (Some(pitch), egui::Event::Key { key: egui::Key::Tab, pressed: true, .. }) = (rename.drum, event) {
+                let next = self.row_after(pitch);
+                self.finish_rename(true);
+                if let Some(next) = next {
+                    self.start_row_rename(next);
+                }
+                continue;
+            }
             match rename.text.feed(event) {
                 Typed::Enter => self.finish_rename(true),
                 Typed::Escape => self.finish_rename(false),

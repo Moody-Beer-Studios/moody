@@ -128,6 +128,9 @@ struct Step {
     selection: Selection,
     /// Where conversations go on the other side: what the step moved them from.
     comments: Vec<(moody_model::ConversationId, moody_model::Target)>,
+    /// A change to something outside the document that the window keeps under this number
+    /// (a drum map's file): crossing the step hands it out (`take_outside`).
+    outside: Option<u64>,
 }
 
 /// One finished change to the document, as the edits that made it: replaying `ops` in
@@ -144,6 +147,10 @@ pub struct Session {
     view: View,
     undo: Vec<Step>,
     redo: Vec<Step>,
+    /// The steps outside the document undone (false) or redone (true) and not yet handed
+    /// out, by their numbers; and the number the next one gets.
+    crossed: Vec<(u64, bool)>,
+    next_outside: u64,
     revision: u64,
     /// The revision that was last written to disk.
     saved: u64,
@@ -404,6 +411,8 @@ impl Session {
             },
             undo: Vec::new(),
             redo: Vec::new(),
+            crossed: Vec::new(),
+            next_outside: 0,
             revision: 0,
             saved: 0,
             actions: actions::standard(),
@@ -804,7 +813,13 @@ impl Session {
                     } else {
                         self.changes.push(change);
                     }
-                    self.undo.push(Step { title: title.into(), ops: inverses, selection: before.selection, comments: back });
+                    self.undo.push(Step {
+                        title: title.into(),
+                        ops: inverses,
+                        selection: before.selection,
+                        comments: back,
+                        outside: None,
+                    });
                     self.redo.clear();
                     self.revision += 1;
                 }
@@ -819,6 +834,31 @@ impl Session {
                 Err(e)
             }
         }
+    }
+
+    /// Records a change the window made outside the document (a drum map's file) as a
+    /// step of the history, titled `title`: undoing and redoing it hand its number out
+    /// (`take_outside`) for the window to do. The document is not changed, so it is not
+    /// marked as changed.
+    pub fn record_outside(&mut self, title: &str) -> u64 {
+        self.commit_preview();
+        let n = self.next_outside;
+        self.next_outside += 1;
+        let step = Step {
+            title: title.into(),
+            ops: Vec::new(),
+            selection: self.view.selection.clone(),
+            comments: Vec::new(),
+            outside: Some(n),
+        };
+        self.undo.push(step);
+        self.redo.clear();
+        n
+    }
+
+    /// The steps outside the document undone (false) or redone (true) since last asked.
+    pub fn take_outside(&mut self) -> Vec<(u64, bool)> {
+        std::mem::take(&mut self.crossed)
     }
 
     /// How many steps undo can take back: a change of it says a step was made.
@@ -849,6 +889,11 @@ impl Session {
     pub fn undo(&mut self) -> bool {
         self.commit_preview();
         let Some(step) = self.undo.pop() else { return false };
+        if let Some(n) = step.outside {
+            self.crossed.push((n, false));
+            self.redo.push(step);
+            return true;
+        }
         let change = Change { title: format!("Undo {}", step.title), ops: step.ops.clone() };
         let back = self.cross(step);
         self.changes.push(change);
@@ -859,6 +904,11 @@ impl Session {
     pub fn redo(&mut self) -> bool {
         self.commit_preview();
         let Some(step) = self.redo.pop() else { return false };
+        if let Some(n) = step.outside {
+            self.crossed.push((n, true));
+            self.undo.push(step);
+            return true;
+        }
         let change = Change { title: format!("Redo {}", step.title), ops: step.ops.clone() };
         let back = self.cross(step);
         self.changes.push(change);
@@ -877,7 +927,7 @@ impl Session {
         let selection = std::mem::replace(&mut self.view.selection, step.selection);
         self.prune_selection();
         self.revision += 1;
-        Step { title: step.title, ops, selection, comments }
+        Step { title: step.title, ops, selection, comments, outside: step.outside }
     }
 
     /// Drops selected ids that no longer exist.

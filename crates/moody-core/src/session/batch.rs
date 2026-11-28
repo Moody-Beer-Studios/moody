@@ -53,7 +53,7 @@ impl Session {
                 comments.push((id, on));
             }
             let ops = steps.into_iter().rev().flat_map(|step| step.ops).collect();
-            self.undo.push(Step { title: title.into(), ops, selection: view.selection, comments });
+            self.undo.push(Step { title: title.into(), ops, selection: view.selection, comments, outside: None });
             let forwards = self.changes.split_off(changes).into_iter().flat_map(|change| change.ops).collect();
             self.changes.push(Change { title: title.into(), ops: forwards });
         }

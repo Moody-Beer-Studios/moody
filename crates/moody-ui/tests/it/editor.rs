@@ -642,8 +642,8 @@ fn a_drum_map_file_names_the_rows_and_one_with_mistakes_is_reported() {
     rig.write_config(test, "drum-maps/broken.toml", "[[note]]\npitch = 300\nname = \"Huge\"\n");
     assert_eq!(rig.app.drum_maps(), ["General MIDI", "Studio kit"]);
     rig.click(rig.editor().grid.unwrap().center(), NONE);
-    let studio = rig.editor().maps.iter().find(|(n, _)| n == "Studio kit").unwrap().1;
-    rig.click(studio.center(), NONE);
+    rig.click(rig.editor().map_button.unwrap().center(), NONE);
+    rig.choose("Studio kit");
     assert_eq!(rig.tracks()[1].props.drum_map.as_deref(), Some("Studio kit"));
     let names: Vec<String> = rig.editor().rows.iter().map(|r| r.name.clone()).collect();
     assert_eq!(names, ["Big kick", "Snare"]);

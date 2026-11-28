@@ -288,6 +288,7 @@ impl App {
                         text: crate::field::TextField::selected(name),
                         lane: Some(lane),
                         control: None,
+                        drum: None,
                     });
                 }
                 _ => self.takes.click = Some((lane, now)),

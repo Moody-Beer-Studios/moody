@@ -219,6 +219,8 @@ pub(crate) struct Rename {
     pub text: TextField,
     pub lane: Option<LaneId>,
     pub control: Option<moody_model::ControlKind>,
+    /// The drum map's row of this pitch, its name typed over the drum grid's names.
+    pub drum: Option<u8>,
 }
 
 /// A latency measurement in progress: the engine is playing the probe and recording it.
@@ -838,6 +840,8 @@ impl App {
         }
         let result = self.session.run(id, args);
         self.settle(result, before);
+        // An undo may have crossed a drum map's change: its file is written back now.
+        self.cross_map_steps();
     }
 
     /// Tells the session the settings it reads itself: how long an overlap is still a

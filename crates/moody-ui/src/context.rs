@@ -68,6 +68,13 @@ pub(crate) enum Target {
     Click,
     /// The Editor's Grid button: its values and divisions, ticked (`App::grid_lines`).
     EditorGrid,
+    /// The Editor's channel button: All channels, those the item uses, moving notes to
+    /// another (`App::channel_lines`).
+    EditorChannel,
+    /// The drum map's name in the Editor's line: the maps, making and deleting them
+    /// (`App::map_lines`); and the right click on a drum's name, by its pitch (`App::row_lines`).
+    DrumMaps,
+    DrumRow(u8),
     /// The name of one of the Editor's lanes under the notes, by its place from the top:
     /// what it shows, adding and removing one (`App::editor_lane_lines`).
     EditorLane(usize),
@@ -340,7 +347,14 @@ impl Target {
             Target::Automation(_) => AUTOMATION,
             Target::Foot => FOOT,
             Target::GlobalLanes => GLOBAL_LANES,
-            Target::Tools | Target::Message(..) | Target::EditorGrid | Target::EditorLane(_) | Target::Layouts => &[],
+            Target::Tools
+            | Target::Message(..)
+            | Target::EditorGrid
+            | Target::EditorChannel
+            | Target::DrumMaps
+            | Target::DrumRow(_)
+            | Target::EditorLane(_)
+            | Target::Layouts => &[],
             Target::Click => CLICK,
         }
     }
@@ -390,6 +404,15 @@ impl App {
         }
         if menu.target == Target::EditorGrid {
             lines = self.grid_lines();
+        }
+        if menu.target == Target::EditorChannel {
+            lines = self.channel_lines();
+        }
+        if menu.target == Target::DrumMaps {
+            lines = self.map_lines();
+        }
+        if let Target::DrumRow(pitch) = menu.target {
+            lines = self.row_lines(pitch);
         }
         if let Target::EditorLane(n) = menu.target {
             lines = self.editor_lane_lines(n);

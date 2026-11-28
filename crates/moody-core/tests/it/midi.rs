@@ -297,6 +297,19 @@ fn note_actions_edit_select_and_undo_in_one_step_each() {
 }
 
 #[test]
+fn set_channel_moves_the_chosen_notes_to_a_channel_in_one_step() {
+    let mut g = Song::new();
+    let id = g.item(Clip::new(vec![Note::new(0, PPQ, 60, 100), Note::new(PPQ, PPQ, 62, 100)], vec![]), 0.0, 2.0);
+    g.s.run("note.set_channel", json!({ "item": id.to_string(), "notes": "1", "channel": 2 })).unwrap();
+    let chs: Vec<u8> = g.get(id).midi().unwrap().clip.notes.iter().map(|n| n.ch).collect();
+    assert_eq!(chs, [0, 1], "channel 2 is 1 counted from 0");
+    assert_eq!(g.s.undo_title(), Some("Set the channel of notes"));
+    assert!(g.refused("note.set_channel", json!({ "notes": "all", "channel": 17 })).contains("1 to 16"));
+    g.s.undo();
+    assert!(g.get(id).midi().unwrap().clip.notes.iter().all(|n| n.ch == 0));
+}
+
+#[test]
 fn quantize_moves_notes_toward_the_grid_by_its_strength() {
     let mut g = Song::new();
     // Played late by a 16th and early by a 32nd against an eighth grid.

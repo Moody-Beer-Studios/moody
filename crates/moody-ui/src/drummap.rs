@@ -22,7 +22,7 @@
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
-use toml_edit::{Document, Item};
+use toml_edit::{ArrayOfTables, Document, DocumentMut, Item, Table, value};
 
 /// The built-in map's name, as a track names it.
 pub(crate) const GENERAL_MIDI: &str = "General MIDI";
@@ -47,6 +47,8 @@ pub(crate) struct DrumMap {
     pub name: String,
     /// The rows, top to bottom: a pitch and what it plays.
     pub notes: Vec<(u8, String)>,
+    /// The file it was read from; None for the built-in General MIDI.
+    pub file: Option<PathBuf>,
 }
 
 impl DrumMap {
@@ -106,7 +108,7 @@ pub(crate) fn general_midi() -> DrumMap {
         (80, "Mute triangle"),
         (81, "Open triangle"),
     ];
-    DrumMap { name: GENERAL_MIDI.into(), notes: ROWS.iter().map(|(p, n)| (*p, n.to_string())).collect() }
+    DrumMap { name: GENERAL_MIDI.into(), notes: ROWS.iter().map(|(p, n)| (*p, n.to_string())).collect(), file: None }
 }
 
 /// The line of the first thing written at or after the byte `at` of `text`: a table's span
@@ -175,7 +177,49 @@ pub(crate) fn parse(stem: &str, text: &str) -> (Option<DrumMap>, Vec<String>) {
         problems.push("it names no notes, so it is left out".into());
         return (None, problems);
     }
-    (Some(DrumMap { name, notes }), problems)
+    (Some(DrumMap { name, notes, file: None }), problems)
+}
+
+/// The text of `map`'s file, written over `old` (the file as it was) so that its comments
+/// stay: those at the top, and a row's own where its pitch is still in the map.
+pub(crate) fn write(map: &DrumMap, old: Option<&str>) -> String {
+    let mut doc: DocumentMut = old.and_then(|t| t.parse().ok()).unwrap_or_default();
+    if doc.get("name").and_then(Item::as_str) != Some(map.name.as_str()) {
+        doc["name"] = value(map.name.clone());
+    }
+    let was: Vec<Table> =
+        doc.get("note").and_then(Item::as_array_of_tables).map(|a| a.iter().cloned().collect()).unwrap_or_default();
+    let mut notes = ArrayOfTables::new();
+    for (pitch, name) in &map.notes {
+        let kept = was.iter().find(|t| t.get("pitch").and_then(Item::as_integer) == Some(*pitch as i64)).cloned();
+        let mut table = kept.unwrap_or_else(|| {
+            let mut t = Table::new();
+            t["pitch"] = value(*pitch as i64);
+            t
+        });
+        if table.get("name").and_then(Item::as_str) != Some(name.as_str()) {
+            table["name"] = value(name.clone());
+        }
+        notes.push(table);
+    }
+    doc["note"] = Item::ArrayOfTables(notes);
+    doc.to_string()
+}
+
+/// The file a new map called `name` goes in, in `dir`: its name in small letters and
+/// dashes, numbered when that is taken.
+pub(crate) fn new_file(dir: &Path, name: &str) -> PathBuf {
+    let slug: String = name.to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { '-' }).collect();
+    let slug = slug.split('-').filter(|s| !s.is_empty()).collect::<Vec<_>>().join("-");
+    let slug = if slug.is_empty() { "kit".to_string() } else { slug };
+    let mut n = 1;
+    loop {
+        let file = dir.join(if n == 1 { format!("{slug}.toml") } else { format!("{slug}-{n}.toml") });
+        if !file.exists() {
+            return file;
+        }
+        n += 1;
+    }
 }
 
 /// The maps there are: the files', then General MIDI unless a file takes its name; what
@@ -231,7 +275,8 @@ impl DrumMaps {
             };
             let (map, found) = parse(&stem, &text);
             problems.extend(found.into_iter().map(|p| format!("drum-maps/{file}: {p}")));
-            if let Some(map) = map {
+            if let Some(mut map) = map {
+                map.file = Some(path.clone());
                 if list.iter().any(|m: &DrumMap| m.name == map.name) {
                     problems.push(format!("drum-maps/{file}: another map is called \"{}\"; it is left out", map.name));
                 } else {
