@@ -382,6 +382,7 @@ const ALSO: &[(&str, &str)] = &[
     ("cursor.next_transient", "tab, next hit, next onset, jump"),
     ("cursor.previous_transient", "shift tab, previous hit, previous onset, jump"),
     ("item.even_out_levels", "level match, normalize, normalise, loudness, balance, gain match, vocals"),
+    ("item.even_out_words", "level the words, vocal rider, clip gain, even out syllables, consistent level, dialogue"),
     ("item.toggle_reverse", "reverse, backwards, flip, reversed reverb, swell"),
 ];
 

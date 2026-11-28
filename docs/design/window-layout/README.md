@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 134 on 2026-11-28 (published from here: the File block at the foot of Media files, in `#info`).
+Pulled from Version 136 on 2026-11-28 (published from here: Even out words, in `#audio`; with the reverbs proposal another thread published, `#reverbs` and `mock/14-reverbs.js`).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

@@ -92,6 +92,8 @@ pub(crate) enum Target {
     UndoHistory,
     /// The status line's plug-ins loading: each, loaded or not (`App::loading_lines`).
     Loading,
+    /// The Editor's Gain line ▾ on an audio item.
+    GainLine,
     /// A message in the open conversation: its menu is made for it (`App::message_lines`).
     Message(moody_model::ConversationId, moody_model::EventId),
 }
@@ -301,6 +303,7 @@ const STRIP: &[&str] = &[
 const FOOT: &[&str] = &["track.show_all", "track.show", "-", "set.recall", "set.update", "set.save"];
 /// After a line per lane, which `context_lines` puts first.
 const GLOBAL_LANES: &[&str] = &[crate::lanes::TOGGLE_ALL];
+const GAIN_LINE: &[&str] = &["item.clear_gain_line", "item.even_out_words"];
 const MASTER: &[&str] = &["master.set_gain", "fx.add", "track.set_output"];
 const FX: &[&str] = &[crate::mixer::OPEN_WINDOW, "-", "fx.toggle_bypass", "-", "fx.remove"];
 const PLUGIN: &[&str] = &[crate::commands::OPEN_EDITOR, "-", "fx.toggle_bypass", "-", "fx.remove"];
@@ -406,6 +409,7 @@ impl Target {
             Target::NotesEmpty => NOTES_EMPTY,
             Target::ControlEvents => CONTROL_EVENTS,
             Target::GlobalLanes => GLOBAL_LANES,
+            Target::GainLine => GAIN_LINE,
             Target::Tools
             | Target::Message(..)
             | Target::EditorGrid

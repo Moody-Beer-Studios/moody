@@ -268,6 +268,37 @@ fn even_out_moves_each_items_gain_towards_the_median_loudness() {
 }
 
 #[test]
+fn even_out_words_moves_the_gain_line_of_each_word_towards_the_items_median() {
+    let mut song = Song::new(1);
+    // Four words of one shape, at 0.8, 0.2, 0.8 and 0.4: −1.9, −14, −1.9 and −8 dB of one
+    // another, so the median is half way between the 0.4 and the 0.8.
+    let source = song.source(hits(5.0, &[(0.5, 0.8), (1.5, 0.2), (2.5, 0.8), (3.5, 0.4)]));
+    let id = song.item(0, Item::new(source, 0.0, 5.0, 0.0));
+    song.select(&[id]);
+    song.s.run("item.even_out_words", Value::Null).unwrap();
+    assert_eq!(song.s.undo_title(), Some("Even out words"));
+    let at = |song: &Song, s: f64| song.get(id).gain_line.db_at(s);
+    let half = 20.0 * (0.8f64 / 0.4).log10() / 2.0;
+    let want = [-half, 20.0 * 4f64.log10() - half, -half, half];
+    for (n, want) in want.iter().enumerate() {
+        let got = at(&song, 0.7 + n as f64);
+        assert!((got - want).abs() < 0.5, "word {n}: {got} dB, not {want}");
+    }
+    // Each glides to its level in the moment before its attack, which it keeps.
+    assert!((at(&song, 1.5) - want[1]).abs() < 0.5, "{}", at(&song, 1.5));
+    assert!((at(&song, 1.5 - 0.02) - want[0]).abs() < 0.5, "{}", at(&song, 1.48));
+    // At half strength, half as far.
+    song.s.undo();
+    assert!(song.get(id).gain_line.is_empty());
+    song.s.run("item.even_out_words", json!({ "strength": 50 })).unwrap();
+    assert!((at(&song, 1.7) - want[1] / 2.0).abs() < 0.5, "{}", at(&song, 1.7));
+    // Twice is nothing more to do.
+    song.s.run("item.even_out_words", Value::Null).ok();
+    let again = song.s.run("item.even_out_words", Value::Null);
+    assert!(matches!(&again, Err(Error::Refused(why)) if why.contains("as even")), "{again:?}");
+}
+
+#[test]
 fn even_out_hears_fades_and_waits_for_measuring() {
     let mut song = Song::new(2);
     let loud = song.source(sine(2.0, 0.1));
