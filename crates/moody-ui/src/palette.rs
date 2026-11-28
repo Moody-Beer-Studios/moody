@@ -57,6 +57,9 @@ pub(crate) struct Palette {
     /// Where the lines were drawn last frame, and the whole palette.
     rows: Vec<Rect>,
     frame: Rect,
+    /// Where the pointer was last frame: a move over a line highlights it.
+    /// `None` until the first frame.
+    seen: Option<Option<egui::Pos2>>,
 }
 
 enum Mode {
@@ -141,6 +144,7 @@ impl App {
             note: String::new(),
             rows: Vec::new(),
             frame: Rect::NOTHING,
+            seen: None,
         });
     }
 
@@ -569,6 +573,15 @@ impl App {
             .filter(|row| row.intersects(list))
             .collect();
         palette.frame = frame;
+        // The pointer moved onto a line wholly in sight: the highlight follows it, as the
+        // arrows move it. Where it rests as the palette opens highlights nothing.
+        let moved = palette.seen.is_some_and(|seen| seen != pointer.over);
+        palette.seen = Some(pointer.over);
+        if let Some(p) = pointer.over.filter(|_| moved && scrolled)
+            && let Some(row) = palette.rows.iter().position(|r| list.contains_rect(*r) && r.contains(p))
+        {
+            palette.selected = (top_n + row).min(count.saturating_sub(1));
+        }
 
         if let Some(p) = pointer.press() {
             if !frame.contains(p) {
@@ -773,6 +786,11 @@ impl App {
     /// action being given its arguments.
     pub fn palette_rows(&self) -> Vec<Rect> {
         self.palette.as_ref().map(|palette| palette.rows.clone()).unwrap_or_default()
+    }
+
+    /// The highlighted line of the open palette's list, counted from the first match.
+    pub fn palette_selected(&self) -> Option<usize> {
+        self.palette.as_ref().map(|palette| palette.selected)
     }
 
     /// Where the open palette was drawn.

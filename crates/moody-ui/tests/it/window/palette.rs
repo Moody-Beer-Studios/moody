@@ -526,3 +526,33 @@ fn the_palette_has_a_line_per_fx_that_opens_its_window() {
     rig.key(Key::Enter, NONE);
     assert_eq!(rig.app.fx_windows(), [fx(&rig, 1, 0).id]);
 }
+
+#[test]
+fn the_highlight_follows_the_pointer_over_the_lines_as_it_does_the_arrows() {
+    let mut rig = Rig::with_plugins("palette-hover", true, None);
+    rig.key(Key::K, CMD);
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.palette_selected(), Some(0));
+    let rows = rig.app.palette_rows();
+    rig.move_to(rows[2].center(), NONE);
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.palette_selected(), Some(2), "the line under the pointer");
+    rig.key(Key::ArrowDown, NONE);
+    assert_eq!(rig.app.palette_selected(), Some(3), "the arrows go on from there");
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.palette_selected(), Some(3), "a pointer that has not moved leaves the highlight");
+    // A list of choices, as adding an fx or an instrument opens: Enter takes the line pointed at.
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::K, CMD);
+    rig.text("Add instrument track");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette_choices().unwrap(), ["Test Synth", "No instrument"]);
+    let rows = rig.app.palette_rows();
+    rig.move_to(rows[1].center() + vec2(0.0, 1.0), NONE);
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.palette_selected(), Some(1));
+    rig.key(Key::Enter, NONE);
+    let tracks = rig.tracks();
+    let last = tracks.last().unwrap();
+    assert!(last.takes_midi() && last.props.fx.is_empty(), "the track with no instrument: {:?}", last.props.name);
+}
