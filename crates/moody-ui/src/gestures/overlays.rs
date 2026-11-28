@@ -26,6 +26,7 @@ pub(crate) const POSITION: Place = Place(Zone::TopBar, "Position: the bar or the
 pub(crate) const POSITION_FIELD: Place = Place(Zone::TopBar, "The position's value being typed");
 pub(crate) const TEMPO: Place = Place(Zone::TopBar, "Tempo");
 pub(crate) const SIGNATURE: Place = Place(Zone::TopBar, "Signature");
+pub(crate) const SIGNATURE_FIELD: Place = Place(Zone::TopBar, "Signature being typed");
 pub(crate) const CLICK: Place = Place(Zone::TopBar, "Click button");
 pub(crate) const ARRANGEMENT: Place = Place(Zone::TopBar, "Arrangement's chip");
 pub(crate) const SNAP: Place = Place(Zone::TopBar, "Snap and its grid");
@@ -167,6 +168,7 @@ const ACTED: &[Place] = &[
     PRE_ROLL,
     POSITION,
     POSITION_FIELD,
+    SIGNATURE_FIELD,
     TEMPO,
     SIGNATURE,
     CLICK,
@@ -234,6 +236,7 @@ const LEFT_ONLY: &[Place] = &[
     PRE_ROLL,
     POSITION,
     POSITION_FIELD,
+    SIGNATURE_FIELD,
     ARRANGEMENT,
     SNAP,
     PALETTE_BUTTON,
@@ -322,7 +325,9 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("A run ends after 2 s without a tap; the last 8 taps count")
         .cursor("PointingHand"),
     on(&[TEMPO, SIGNATURE], Right, ANY, Keys::ANY, "Lists the four global lanes, a tick by each that is shown, and ⌃G: a line shows or hides its lane."),
-    nothing(&[SIGNATURE], Click, ANY, Keys::ANY, "the signature at the playhead is only said here; it is typed in the Signature lane"),
+    on(&[SIGNATURE], Click, ANY, Keys::ANY, "Nothing on its own: a second click soon after types it."),
+    on(&[SIGNATURE], Double, ANY, Keys::ANY, "Types the signature in place, as 7/8 or 7 8; Return sets it from the playhead's bar on (a change starting at that bar changes, else one is added there), Escape or the same value leaves it."),
+    nothing(&[SIGNATURE_FIELD], Click, ANY, Keys::ANY, "a press in the signature being typed keeps the typing; a press anywhere else sets it, as Return"),
     on(&[CLICK], Click, ANY, Keys::ANY, "Turns the click on or off, as C does: the click track is made the first time. On the press.")
         .when("Lit while the click track is there and not muted"),
     on(&[CLICK], Right, ANY, Keys::ANY, "Opens the click's menu: Edit the click per bar."),

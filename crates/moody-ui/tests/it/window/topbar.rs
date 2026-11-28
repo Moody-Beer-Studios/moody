@@ -215,3 +215,52 @@ fn the_snap_button_turns_snap_off_for_every_project_and_cmd_then_snaps() {
     rig.drag(from, from + by, NONE);
     assert_eq!(rig.items(0)[0].start, 1.25);
 }
+
+#[test]
+fn a_double_click_on_the_signature_types_it_from_the_playheads_bar_on() {
+    let mut rig = Rig::new("bar-signature");
+    let signatures = |rig: &Rig| -> Vec<(u32, u32, u32)> {
+        let tempo = &rig.app.session().project().props.tempo;
+        tempo.signatures().iter().map(|s| (s.bar + 1, s.beats_per_bar, s.beat_unit)).collect()
+    };
+    assert_eq!(signatures(&rig), [(1, 4, 4)]);
+    // At bar 1 it is the song's only signature that changes.
+    rig.double_click(bar(&rig).signature.center());
+    rig.text("3/4");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(signatures(&rig), [(1, 3, 4)]);
+    assert_eq!(rig.undo_title().as_deref(), Some("Set time signature"));
+    rig.key(eframe::egui::Key::Z, CMD);
+    assert_eq!(signatures(&rig), [(1, 4, 4)]);
+    // At bar 9 one is added there and bar 1 keeps 4/4 (8 bars of 4/4 at 120 is 16 s).
+    rig.playhead_to(16.0);
+    rig.wait(1.0);
+    rig.double_click(bar(&rig).signature.center());
+    rig.look_at("typing", bar(&rig).signature.expand2(vec2(20.0, 4.0)));
+    rig.text("7 8");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(signatures(&rig), [(1, 4, 4), (9, 7, 8)]);
+    assert!(rig.texts_in(bar(&rig).signature).contains(&"7/8".to_string()), "{:?}", rig.texts_in(bar(&rig).signature));
+    // Again at bar 9, 6/8 changes that one; the value in force does nothing; Escape leaves it.
+    rig.wait(1.0);
+    rig.double_click(bar(&rig).signature.center());
+    rig.text("6/8");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(signatures(&rig), [(1, 4, 4), (9, 6, 8)]);
+    let steps = rig.undo_title();
+    rig.wait(1.0);
+    rig.double_click(bar(&rig).signature.center());
+    rig.text("6/8");
+    rig.key(Key::Enter, NONE);
+    rig.wait(1.0);
+    rig.double_click(bar(&rig).signature.center());
+    rig.text("5/4");
+    rig.key(Key::Escape, NONE);
+    assert_eq!((signatures(&rig), rig.undo_title()), (vec![(1, 4, 4), (9, 6, 8)], steps));
+    // What is not a signature is said; a press elsewhere ends the typing as Return does.
+    rig.wait(1.0);
+    rig.double_click(bar(&rig).signature.center());
+    rig.text("soon");
+    rig.playhead_to(1.0);
+    assert_eq!(rig.app.message(), "“soon” is not a signature: write it as 6/8");
+}
