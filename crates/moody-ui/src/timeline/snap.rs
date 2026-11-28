@@ -4,6 +4,12 @@ use crate::app::App;
 use moody_model::{Item, ItemId};
 
 impl App {
+    /// Whether a drag snaps with `cmd` held: `⌘` does the opposite of the top bar's switch,
+    /// suspending snap while it is on and snapping while it is off.
+    pub(crate) fn snaps(&self, cmd: bool) -> bool {
+        (self.settings.text("snap") == "off") == cmd
+    }
+
     /// Snap grid follows zoom: the finest power-of-two division of the beat (down to a
     /// sixteenth of it) whose lines are still at least 12 points apart, at the tempo where
     /// the view starts. In quarter-note beats.

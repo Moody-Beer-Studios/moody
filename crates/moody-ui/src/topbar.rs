@@ -512,14 +512,21 @@ impl App {
             }
         }
 
-        // Snap, always on: its icon and the grid it snaps to, which follows the zoom.
+        // Snap: lit while on, with the grid it snaps to, which follows the zoom. Off, the grid
+        // stays: it is what ⌘ snaps to.
         let r = l.snap;
-        let look = t.icon_button(state(r), Some(t.accent));
+        let on = self.settings.text("snap") != "off";
+        let look = t.icon_button(state(r), on.then_some(t.accent));
         let grid = if l.gave_way < GaveWay::SnapGrid { snap.as_str() } else { "" };
         kit::button::icon_label(&painter, r, Icon::Snap, grid, FontId::monospace(SNAP_FONT), look);
-        tip(self, r, &format!("Snap to {snap}: the grid follows the zoom; ⌘ suspends it while dragging"), "");
+        let said = match on {
+            true => format!("Snap to {snap}, on: the grid follows the zoom; ⌘ suspends it while dragging"),
+            false => format!("Snap, off: ⌘ snaps to {snap} while dragging"),
+        };
+        tip(self, r, &said, "snap.toggle");
         if hit(r) {
-            self.press_on(places::SNAP);
+            self.did(places::SNAP, Kind::Click);
+            self.run_command("snap.toggle", Value::Null);
         }
         // Show or hide comments: lit while they are shown, a red dot while somebody else
         // wrote since it was last open, shown or not.

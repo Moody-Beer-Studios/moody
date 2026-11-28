@@ -396,7 +396,7 @@ impl App {
             Some(_) => self.editor.lane_click.forget(),
             None if plain && self.editor.lane_click.second((id, ln), now) => {
                 self.does(Kind::Double);
-                return self.add_held_event(p, layout, &layout.lanes[ln], item, kind, !mods.command);
+                return self.add_held_event(p, layout, &layout.lanes[ln], item, kind, self.snaps(mods.command));
             }
             None => self.editor.control_click.forget(),
         }
@@ -469,7 +469,7 @@ impl App {
                     self.editor.control_click.forget();
                 }
                 let most = Control::max(kind);
-                let to = self.editor_place(layout, layout.x_of(secs) + p.x - at.x, !mods.command);
+                let to = self.editor_place(layout, layout.x_of(secs) + p.x - at.x, self.snaps(mods.command));
                 let to = to.clamp(item.start, item.end() - 1e-6);
                 let beats = self.beat_in(&item, to) - self.beat_in(&item, secs);
                 let by = (-dy / (rect.height() - TOP_ROOM) * most as f32).round() as i64;

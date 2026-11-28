@@ -204,7 +204,7 @@ fn a_setting_is_changed_in_place_written_to_the_file_and_applied_at_once() {
     let test = "settings-window-change";
     let mut rig = Rig::open_with_files(test, vec![], None, Some("# my notes\nsnap_distance = 4 # tight\n"));
     rig.key(Key::Comma, CMD);
-    rig.text("snap");
+    rig.text("snap dist");
     assert_eq!(found(&rig).first(), Some(&"snap_distance"));
     // The field opens on the value, all of it selected: what is typed replaces it.
     rig.key(Key::Enter, NONE);
@@ -218,7 +218,7 @@ fn a_setting_is_changed_in_place_written_to_the_file_and_applied_at_once() {
     rig.key(Key::Enter, NONE);
     assert_eq!(rig.app.setting("snap_distance").as_deref(), Some("12"));
     assert_eq!(file(test, "settings.toml"), "# my notes\nsnap_distance = 12 # tight\n");
-    assert_eq!((row(&rig, "snap_distance").value.as_str(), rig.app.settings_field()), ("12", Some(("snap", false))));
+    assert_eq!((row(&rig, "snap_distance").value.as_str(), rig.app.settings_field()), ("12", Some(("snap dist", false))));
 
     // A setting of a few values is a click on the one wanted; Enter takes the next.
     rig.key(Key::Backspace, CMD);

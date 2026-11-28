@@ -415,7 +415,7 @@ impl App {
             SPLIT if !inside => self.message = "Split cuts inside the item".into(),
             SPLIT => {
                 self.does(Kind::Click);
-                let at = self.editor_place(layout, p.x, !mods.command);
+                let at = self.editor_place(layout, p.x, self.snaps(mods.command));
                 self.session.view_mut().selection.items = [id].into();
                 self.act("item.split_at", json!({ "seconds": at }));
                 // The part pressed in is the one edited on, the view left where it is.
@@ -660,13 +660,13 @@ impl App {
             EdPress::PitchBand { moved: false, at, .. } => {
                 self.does(Kind::Click);
                 self.editor.pitch_sel = None;
-                self.act("cursor.set", json!({ "seconds": self.editor_place(layout, at.x, !mods.command) }));
+                self.act("cursor.set", json!({ "seconds": self.editor_place(layout, at.x, self.snaps(mods.command)) }));
             }
             EdPress::Stretch { moved: false, mute: false, at, .. } => {
                 self.does(Kind::Click);
                 self.editor.stretch = None;
                 self.editor.gain_sel = None;
-                self.act("cursor.set", json!({ "seconds": self.editor_place(layout, at.x, !mods.command) }));
+                self.act("cursor.set", json!({ "seconds": self.editor_place(layout, at.x, self.snaps(mods.command)) }));
             }
             EdPress::Stretch { moved: true, mute: true, .. } => {
                 if let Some((id, a, b)) = self.editor.stretch {

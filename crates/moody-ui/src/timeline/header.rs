@@ -681,14 +681,22 @@ impl App {
         if head.volume.is_some_and(|r| r.contains(p)) {
             return self.press_pan(track, p, f.now, true);
         }
-        // Arming is its track's alone and leaves the selection be: the selected tracks arm
-        // as they are selected, and this is for the others.
-        if head.arm.is_some_and(|r| r.contains(p)) && !mods.command && !mods.shift {
+        // M, S and R switch at the press, and a swipe carries the state over others of their
+        // kind. ⌘ on S solos the track alone; on M and R it is a plain press (⇧ selects).
+        let [mute, solo] = head.buttons.map_or([None; 2], |b| b.map(Some));
+        let on = |r: Option<Rect>| r.is_some_and(|r| r.contains(p));
+        if on(solo) && mods.command && !mods.shift {
             self.does(Kind::Click);
-            return self.act("track.toggle_arm", json!({ "track": track.to_string() }));
+            return self.act("track.solo_alone", json!({ "track": track.to_string() }));
+        }
+        if !mods.shift {
+            let switch = [mute, solo, head.arm].into_iter().zip(SWITCHES.iter().copied());
+            if let Some((_, action)) = switch.into_iter().find(|(r, _)| on(*r)) {
+                self.does(Kind::Click);
+                return self.press_switch(track, action, p);
+            }
         }
         // The buttons, by the action each runs.
-        let [mute, solo] = head.buttons.map_or([None; 2], |b| b.map(Some));
         let buttons = [
             (head.freeze, "track.toggle_freeze"),
             (head.instrument, "track.open_instrument"),
@@ -759,6 +767,70 @@ impl App {
             let name = plain && button.is_none() && head.name.contains(p);
             self.press = Press::Header { track, at: p, moved: false, drop: None, name };
         }
+    }
+
+    /// A press on M, S or R of `track`: M and S work on the selected tracks when it is one
+    /// of them (else it is selected alone first), R on its own track and selects nothing.
+    /// All of them get the opposite of what they all have, as a toggle does.
+    fn press_switch(&mut self, track: TrackId, action: &'static str, at: Pos2) {
+        let swipe = self.switch_pressed(track, action, at);
+        self.preview_swipe(&swipe);
+        self.press = Press::Switch(swipe);
+    }
+
+    /// What a press on M, S or R of `track` (by the action that sets it) switches, and to
+    /// what; a header's and a strip's alike.
+    pub(crate) fn switch_pressed(&mut self, track: TrackId, action: &'static str, at: Pos2) -> Swipe {
+        let selection = &self.session.view().selection.tracks;
+        let tracks: Vec<TrackId> = match action {
+            "track.set_arm" => vec![track],
+            _ if selection.contains(&track) => selection.iter().copied().collect(),
+            _ => {
+                self.session.view_mut().selection.tracks = [track].into();
+                self.track_anchor = Some(track);
+                vec![track]
+            }
+        };
+        let all_on = tracks.iter().filter_map(|id| self.session.project().track(*id)).all(|t| switch_of(t, action));
+        Swipe { action, on: !all_on, tracks, last: at }
+    }
+
+    /// The swipe as it stands, as a preview: one undo step when let go.
+    pub(crate) fn preview_swipe(&mut self, swipe: &Swipe) {
+        let ids: Vec<String> = swipe.tracks.iter().map(TrackId::to_string).collect();
+        self.preview(swipe.action, json!({ "on": swipe.on, "tracks": ids.join(" ") }));
+    }
+
+    /// A swipe from M, S or R over the same button of other headers: each it passes takes
+    /// the state of the first.
+    pub(super) fn drag_switch(&mut self, f: &Frame, p: Pos2) {
+        let Press::Switch(swipe) = &mut self.press else { return };
+        let (action, path) = (swipe.action, swipe.path_to(p));
+        // Every point of the way since the last frame: a quick swipe skips no row.
+        let passed: Vec<TrackId> = path.into_iter().filter_map(|p| self.switch_at(f, p, action)).collect();
+        let Press::Switch(swipe) = &mut self.press else { return };
+        if passed.into_iter().fold(false, |new, track| swipe.passes(track) | new) {
+            let swipe = swipe.clone();
+            self.does(Kind::Drag);
+            self.preview_swipe(&swipe);
+        }
+    }
+
+    /// The track whose button for `action` is under `p`; a click track has no R.
+    fn switch_at(&self, f: &Frame, p: Pos2, action: &str) -> Option<TrackId> {
+        if p.x >= f.lanes.left() || p.y < f.lanes.top() {
+            return None;
+        }
+        let row = f.track_at(self, p).and_then(|track| f.rows.iter().position(|r| r.0 == track))?;
+        let head = self.header_at(f.lanes, row)?;
+        let [mute, solo] = head.buttons.map_or([None; 2], |b| b.map(Some));
+        let button = match action {
+            "track.set_mute" => mute,
+            "track.set_solo" => solo,
+            _ => head.arm,
+        };
+        let click = self.session.project().track(head.track).is_some_and(|t| t.is_click());
+        (button.is_some_and(|r| r.contains(p)) && !(action == "track.set_arm" && click)).then_some(head.track)
     }
 
     /// The track whose header's pan is under `p`.
@@ -1112,5 +1184,47 @@ impl App {
                 painter.line_segment([pos2(from, y), pos2(lanes.left() - 1.0, y)], Stroke::new(2.0, self.theme.accent));
             }
         }
+    }
+}
+
+/// Whether `track` has the switch that `action` sets.
+fn switch_of(track: &moody_model::Track, action: &str) -> bool {
+    match action {
+        "track.set_mute" => track.props.mute,
+        "track.set_solo" => track.props.solo,
+        _ => track.props.armed,
+    }
+}
+
+/// What a press and a swipe over M, S and R run, on a header and a strip.
+pub(crate) const SWITCHES: &[&str] = &["track.set_mute", "track.set_solo", "track.set_arm"];
+
+/// A press on M, S or R and the swipe from it: `action` sets the switch, `on` is the state
+/// every track passed gets, `tracks` what has it so far.
+#[derive(Clone, Debug)]
+pub(crate) struct Swipe {
+    pub action: &'static str,
+    pub on: bool,
+    pub tracks: Vec<TrackId>,
+    /// Where the pointer was in the frame before.
+    pub last: Pos2,
+}
+
+impl Swipe {
+    /// The way from the pointer's last place to `to`, a point every 2 points, and `to`
+    /// made the last place.
+    pub(crate) fn path_to(&mut self, to: Pos2) -> Vec<Pos2> {
+        let from = std::mem::replace(&mut self.last, to);
+        let steps = ((to - from).length() / 2.0).ceil().max(1.0) as usize;
+        (1..=steps).map(|n| from + (to - from) * (n as f32 / steps as f32)).collect()
+    }
+
+    /// The swipe reaches `track`: whether that is news.
+    pub(crate) fn passes(&mut self, track: TrackId) -> bool {
+        let new = !self.tracks.contains(&track);
+        if new {
+            self.tracks.push(track);
+        }
+        new
     }
 }

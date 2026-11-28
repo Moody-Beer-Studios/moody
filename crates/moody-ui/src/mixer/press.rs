@@ -272,16 +272,23 @@ impl App {
             && !(n == 3 && self.session.project().track(id).is_some_and(|t| t.is_click()))
         {
             self.does(Kind::Click);
-            // As on a header: arming is its track's alone and selects nothing.
-            if n == 3 {
-                return self.act("track.toggle_arm", json!({ "track": id.to_string() }));
+            // ⌘ on S solos its track alone.
+            if n == 2 && mods.command {
+                return self.act("track.solo_alone", json!({ "track": id.to_string() }));
+            }
+            // M, S and R as on a header: at the press, and a swipe carries the state on.
+            if n > 0 {
+                let action = crate::timeline::header::SWITCHES[n - 1];
+                let swipe = self.switch_pressed(id, action, p);
+                self.preview_swipe(&swipe);
+                self.mixer.press = MixPress::Switch { n, swipe };
+                return;
             }
             // A button works on all the selected tracks when its track is one.
             if !self.session.view().selection.tracks.contains(&id) {
                 self.select_only(id);
             }
-            let actions = ["track.toggle_phase", "track.toggle_mute", "track.toggle_solo", "track.toggle_arm"];
-            self.act(actions[n], Value::Null);
+            self.act("track.toggle_phase", Value::Null);
         } else if strip.fader.contains(p) {
             if self.double(Clicked::Fader(track), now) {
                 self.does(Kind::Double);
@@ -358,7 +365,7 @@ impl App {
             && let Some(n) = buttons.iter().position(|b| b.contains(p))
             && !(n == 3 && track.is_some_and(|t| t.is_click()))
         {
-            if n == 3 { places::ARM } else { places::BUTTONS }
+            [places::PHASE, places::MUTE, places::SOLO, places::ARM][n]
         } else if strip.fader.contains(p) {
             places::FADER
         } else if strip.level.contains(p) {
@@ -382,6 +389,26 @@ impl App {
         project.tracks_flat().into_iter().find_map(|(t, _)| t.props.sends.iter().find(|s| s.id == send).cloned())
     }
 
+    /// A swipe from a strip's M, S or R over the same button of other strips.
+    fn mixer_swipe(&mut self, p: Pos2, layout: Option<&MixerLayout>, n: usize) {
+        let Some(layout) = layout else { return };
+        let MixPress::Switch { swipe, .. } = &mut self.mixer.press else { return };
+        let on = |p: Pos2| {
+            let strip = layout.strip_at(p)?;
+            let track = strip.track.filter(|_| strip.buttons.is_some_and(|b| b[n].contains(p)))?;
+            let click = self.session.project().track(track).is_some_and(|t| t.is_click());
+            (!(n == 3 && click)).then_some(track)
+        };
+        // Every point of the way since the last frame: a quick swipe skips no strip.
+        let passed: Vec<TrackId> = swipe.path_to(p).into_iter().filter_map(on).collect();
+        let MixPress::Switch { swipe, .. } = &mut self.mixer.press else { return };
+        if passed.into_iter().fold(false, |new, track| swipe.passes(track) | new) {
+            let swipe = swipe.clone();
+            self.does(Kind::Drag);
+            self.preview_swipe(&swipe);
+        }
+    }
+
     /// `layout` is the mixer's, where the press is one of its; a window's press has none.
     pub(super) fn mixer_drag(&mut self, p: Pos2, layout: Option<&MixerLayout>, mods: egui::Modifiers) {
         // ⇧ makes a drag finer, as it does everywhere a value is dragged: read every frame,
@@ -402,6 +429,7 @@ impl App {
         }
         match self.mixer.press {
             MixPress::None | MixPress::Plus { .. } => {}
+            MixPress::Switch { n, .. } => self.mixer_swipe(p, layout, n),
             // Where the pointer is back where it was pressed, the value is what it was:
             // a click is not an edit, and the law's round trip does not creep.
             MixPress::Monitor { orig, span, .. } => {

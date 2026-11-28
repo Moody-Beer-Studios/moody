@@ -98,6 +98,13 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
     ),
     setting!(
         "Timeline",
+        "snap",
+        "Snap",
+        "Whether drags snap to the grid and to what is near (the top bar's switch, N); ⌘ held does the opposite",
+        one of &["on", "off"], "on"
+    ),
+    setting!(
+        "Timeline",
         "snap_distance",
         "Snap distance",
         "How near in points an item edge or the playhead must be to pull a drag onto it",

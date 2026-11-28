@@ -228,6 +228,7 @@ fn builtin() -> Vec<Bind> {
         ("tab", "cursor.next_transient", Value::Null),
         ("shift+tab", "cursor.previous_transient", Value::Null),
         ("alt+t", "transients.toggle", Value::Null),
+        ("n", "snap.toggle", Value::Null),
         ("alt+r", "item.toggle_reverse", Value::Null),
         ("cmd+[", "cursor.glide", json!({ "speed": -0.3 })),
         ("cmd+]", "cursor.glide", json!({ "speed": 0.3 })),

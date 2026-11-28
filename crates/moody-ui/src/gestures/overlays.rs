@@ -308,7 +308,8 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[CLICK], Right, ANY, Keys::ANY, "Opens the click's menu: Edit the click per bar."),
     on(&[ARRANGEMENT], Click, ANY, Keys::ANY, "Shows the Arrangement panel in the lower zone, or hides it, as ⌘4 does. On the press.")
         .when("Drawn while an arrangement is chosen: its name, and while it plays which of its entries; lit while it is what plays"),
-    nothing(&[SNAP], Click, ANY, Keys::ANY, "snap is always on, to the grid it names, which follows the zoom: ⌘ held suspends it in a drag. There is no switch yet"),
+    on(&[SNAP], Click, ANY, Keys::ANY, "Turns snap on or off, as N does. On the press. While it is off, ⌘ held in a drag snaps, to the grid and to whatever snap catches; while it is on, ⌘ suspends it.")
+        .when("Lit while on, with the grid it snaps to, which follows the zoom; kept as the setting snap, the same in every project"),
     on(&[PALETTE_BUTTON], Click, ANY, Keys::ANY, "Opens the palette, as ⌘K does. On the press."),
     on(&[COMMENTS_BUTTON_TOP], Click, ANY, Keys::ANY, "Shows or hides every pin of a comment and the Comments lane, as Pins in the Comments window does; the conversation open closes. It does not open the list: ⌘5 does. On the press.")
         .when("Lit while they are shown; a red dot while somebody else wrote in an open one since it was last open, shown or not"),
