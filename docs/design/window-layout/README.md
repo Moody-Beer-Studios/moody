@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 127 on 2026-11-28 (published from here: the inspector's Routing and Sends, folding its parts, and the header's fx list showing sends, in `#plugins`).
+Pulled from Version 128 on 2026-11-28 (published from here: the pointer's shape over what lies over the window, in `#pointers`).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
