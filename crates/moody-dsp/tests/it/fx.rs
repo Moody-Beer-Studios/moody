@@ -587,6 +587,7 @@ fn the_chooser_offers_the_built_ins_in_order() {
             "gated",
             "reverse",
             "convolution",
+            "cloud",
             "delay",
             "utility",
             "tuner",
