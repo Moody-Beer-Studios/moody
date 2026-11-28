@@ -324,6 +324,8 @@ pub struct App {
     pub(crate) loader: Loader,
     /// The view as last seen, when it last changed (egui time), and as last written or read.
     view_seen: Option<ViewState>,
+    /// Plug-in editors the view kept open, to open once their plug-ins run, and where.
+    pub(crate) editors_due: Vec<(moody_model::FxId, Option<(f64, f64)>)>,
     view_changed: f64,
     view_kept: Option<ViewState>,
     /// Since when (in egui time) the document has had unsaved changes.
@@ -626,6 +628,7 @@ impl App {
             loader: Loader::new(&cache_dir),
             analyser: crate::analyser::Analyser::new(&cache_dir),
             view_seen: None,
+            editors_due: Vec::new(),
             view_changed: 0.0,
             view_kept: None,
             dirty_since: None,

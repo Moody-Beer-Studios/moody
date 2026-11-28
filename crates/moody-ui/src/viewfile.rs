@@ -1,7 +1,7 @@
 //! The view of a project, kept in `.moody/view.json` so that it opens as it was left. It
 //! is not part of the document and not undoable; losing the file loses nothing else.
 
-use moody_model::{ConversationId, EventId, ItemId, SetId, TrackId};
+use moody_model::{ConversationId, EventId, FxId, ItemId, SetId, TrackId};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -62,6 +62,33 @@ pub(crate) struct ViewState {
     pub comment_filter: String,
     pub comments_hidden: bool,
     pub comments_read: BTreeMap<ConversationId, EventId>,
+    /// The built-ins' windows open inside the main window, bottom first, and where; and the
+    /// plug-ins' editors open, and where on the screen.
+    pub fx_windows: Vec<FxPlace>,
+    pub editors: Vec<FxPlace>,
+}
+
+/// An fx's window that was open, and where.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct FxPlace {
+    pub fx: FxId,
+    pub pos: Option<(f64, f64)>,
+}
+
+impl FxPlace {
+    fn read(value: &Value) -> Option<FxPlace> {
+        let fx = value.get("fx")?.as_str()?.parse().ok()?;
+        let pos = value.get("pos").and_then(Value::as_array).and_then(|p| Some((p.first()?.as_f64()?, p.get(1)?.as_f64()?)));
+        Some(FxPlace { fx, pos: pos.filter(|(x, y)| x.abs() <= 1e6 && y.abs() <= 1e6) })
+    }
+
+    fn json(&self) -> Value {
+        json!({ "fx": self.fx.to_string(), "pos": self.pos.map(|(x, y)| [x, y]) })
+    }
+}
+
+fn places(value: &Value, key: &str) -> Vec<FxPlace> {
+    value.get(key).and_then(Value::as_array).map(|list| list.iter().filter_map(FxPlace::read).collect()).unwrap_or_default()
 }
 
 /// A panel in a window of its own: which, whether the window is shown, where it is on the
@@ -211,6 +238,9 @@ impl ViewState {
                     map.iter().filter_map(entry).collect()
                 })
                 .unwrap_or_default(),
+            // Missing in files from before fx windows were kept: none open.
+            fx_windows: places(&value, "fx_windows"),
+            editors: places(&value, "editors"),
         };
         view.in_range().then_some(view)
     }
@@ -242,6 +272,8 @@ impl ViewState {
             "no_channel_ghosts": self.no_channel_ghosts,
             "comment_filter": self.comment_filter, "comments_hidden": self.comments_hidden,
             "comments_read": self.comments_read.iter().map(|(c, e)| (c.to_string(), e.to_string())).collect::<BTreeMap<_, _>>(),
+            "fx_windows": self.fx_windows.iter().map(FxPlace::json).collect::<Vec<_>>(),
+            "editors": self.editors.iter().map(FxPlace::json).collect::<Vec<_>>(),
         });
         if let Some(dir) = file.parent() {
             let _ = fs::create_dir_all(dir);
@@ -307,6 +339,8 @@ mod tests {
             comment_filter: "all".into(),
             comments_hidden: true,
             comments_read: [(ConversationId::new(), EventId::new())].into(),
+            fx_windows: vec![FxPlace { fx: FxId::new(), pos: Some((40.0, 60.0)) }],
+            editors: vec![FxPlace { fx: FxId::new(), pos: Some((-300.0, 200.0)) }, FxPlace { fx: FxId::new(), pos: None }],
         };
         view.write(&file);
         assert_eq!(ViewState::read(&file), Some(view.clone()));

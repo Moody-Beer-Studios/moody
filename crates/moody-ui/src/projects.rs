@@ -70,11 +70,12 @@ impl App {
             return false;
         }
         self.stop(false);
+        // The view keeps which editors were open: before they close.
+        self.keep_view(0.0, true);
         self.plugins.close_editors();
         if self.session.dirty() {
             self.write();
         }
-        self.keep_view(0.0, true);
         true
     }
 
