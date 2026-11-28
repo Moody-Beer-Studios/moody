@@ -102,3 +102,57 @@ fn the_cross_at_the_end_of_a_line_in_the_headers_list_removes_that_fx_and_the_li
     rig.key(Key::Z, CMD);
     assert_eq!(chain(&rig), before);
 }
+
+#[test]
+fn a_right_click_on_a_line_of_the_headers_list_opens_that_fxs_menu_as_in_the_mixer() {
+    let mut rig = Rig::with_tracks("fx-list-menu", &["vocal"]);
+    rig.on_track(0, "fx.add", json!({ "kind": "compressor" }));
+    rig.on_track(0, "fx.add", json!({ "kind": "eq" }));
+    let second = rig.tracks()[0].props.fx[1].id;
+    rig.click(rig.head(0).fx.unwrap().center(), NONE);
+    let row = rig.app.fx_list_layout().unwrap().rows[1].rect;
+    rig.right_click(row.center(), NONE);
+    assert_eq!(rig.menu_ids(), ["fx.open_window", "fx.toggle_bypass", "fx.remove"]);
+    assert!(rig.app.fx_list_layout().is_none(), "the list makes way for the menu");
+    rig.look_at("menu", rig.app.context_menu_rect().unwrap().union(rig.head(0).rect).expand(6.0));
+    rig.choose("Bypass fx or turn it back on");
+    assert!(rig.tracks()[0].props.fx[1].bypass);
+    rig.click(rig.head(0).fx.unwrap().center(), NONE);
+    rig.right_click(row.center(), NONE);
+    rig.choose("Remove fx");
+    assert_eq!(rig.tracks()[0].props.fx.iter().map(|s| s.id).filter(|id| *id == second).count(), 0);
+}
+
+#[test]
+fn a_line_of_the_headers_list_is_dragged_to_another_place_in_the_chain() {
+    let mut rig = Rig::with_tracks("fx-list-drag", &["vocal"]);
+    for kind in ["compressor", "eq", "reverb"] {
+        rig.on_track(0, "fx.add", json!({ "kind": kind }));
+    }
+    let chain = |rig: &Rig| rig.tracks()[0].props.fx.iter().map(|slot| slot.id).collect::<Vec<_>>();
+    let [a, b, c] = chain(&rig)[..] else { panic!() };
+    rig.click(rig.head(0).fx.unwrap().center(), NONE);
+    let rows = rig.app.fx_list_layout().unwrap().rows;
+    // Held over the gap after the last line, the gap is marked; let go, the first goes last.
+    rig.press(rows[0].rect.center(), NONE);
+    rig.move_to(rows[1].rect.center(), NONE);
+    rig.move_to(rows[2].rect.center() + vec2(0.0, 8.0), NONE);
+    rig.look_at("held", rig.app.fx_list_layout().unwrap().rect.expand(6.0));
+    rig.release(rows[2].rect.center() + vec2(0.0, 8.0), NONE);
+    assert_eq!(chain(&rig), [b, c, a]);
+    assert!(rig.app.fx_list_layout().is_some(), "the list stays open");
+    assert!(rig.app.fx_windows().is_empty(), "a drag opens no window");
+    rig.key(Key::Z, CMD);
+    assert_eq!(chain(&rig), [a, b, c]);
+    // Let go in its own gap, nothing moves and nothing is added to undo.
+    let undo = rig.undo_title();
+    rig.drag(rows[1].rect.center(), rows[1].rect.center() + vec2(30.0, 2.0), NONE);
+    assert_eq!((chain(&rig), rig.undo_title()), (vec![a, b, c], undo));
+    // Escape while dragging closes the list and moves nothing.
+    rig.press(rows[2].rect.center(), NONE);
+    rig.move_to(rows[0].rect.center(), NONE);
+    rig.key(Key::Escape, NONE);
+    rig.release(rows[0].rect.center(), NONE);
+    assert_eq!(chain(&rig), [a, b, c]);
+    assert!(rig.app.fx_list_layout().is_none());
+}

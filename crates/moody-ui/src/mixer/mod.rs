@@ -131,7 +131,7 @@ pub(crate) fn fx_title(app: &App, fx: FxId) -> Option<String> {
     app.find_fx(fx).map(|(_, slot)| slot_title(&slot))
 }
 
-fn is_plugin(slot: &FxSlot) -> bool {
+pub(crate) fn is_plugin(slot: &FxSlot) -> bool {
     matches!(slot.kind, FxKind::Plugin { .. })
 }
 

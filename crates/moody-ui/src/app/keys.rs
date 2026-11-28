@@ -180,7 +180,11 @@ impl App {
         if self.hand.holding() {
             self.does(crate::gestures::Kind::Escape);
         }
-        if self.close_fx_list() || self.input_menu.take().is_some() || self.cancel_section_drag() {
+        if self.close_fx_list()
+            || self.inspector.held.take().is_some()
+            || self.input_menu.take().is_some()
+            || self.cancel_section_drag()
+        {
         } else if self.session.previewing() {
             // The range a drag of automation moved goes back with it.
             if let Press::AutoRange { from, .. } = self.press {
