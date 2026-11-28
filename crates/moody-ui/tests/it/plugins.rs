@@ -115,6 +115,7 @@ const BUILT_INS: &[&str] = &[
     "Saturator",
     "Reverb",
     "Shimmer",
+    "Plate",
     "Gated reverb",
     "Delay",
     "Utility",

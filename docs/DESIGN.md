@@ -1938,12 +1938,12 @@ missing slot, with why. Some plug-ins take seconds over a step that must run on 
 window's thread (Helix Native, about 1.8 s to initialise); that one frame still waits.
 
 Built in, drawn in Moody's own UI and usable inline on the strip:
-**EQ, compressor, gate, limiter, saturator, reverb, shimmer, gated reverb, delay, utility (gain / phase /
-width / mono), tuner, spectrum analyser, loudness meter.** More reverbs are planned (plate,
-spring, reverse, convolution, a granular cloud; the design page's `#reverbs`).
+**EQ, compressor, gate, limiter, saturator, reverb, shimmer, plate, gated reverb, delay, utility (gain / phase /
+width / mono), tuner, spectrum analyser, loudness meter.** More reverbs are planned (spring,
+reverse, convolution, a granular cloud; the design page's `#reverbs`).
 
 **As built (X-6).** The chooser offers EQ, Compressor, Limiter, Gate, Saturator, Reverb,
-Shimmer, Gated reverb, Delay, Utility, Tuner, Analyser and Loudness, in that order, before the plug-ins. A built-in's panel has its own
+Shimmer, Plate, Gated reverb, Delay, Utility, Tuner, Analyser and Loudness, in that order, before the plug-ins. A built-in's panel has its own
 picture under its title and its rows below it, the rows being the whole truth: every value
 is there, grouped under headings where it has groups ("Band 2"), scrolled by the wheel when
 they do not all fit. A number is dragged on its unit's law (a frequency by octaves, a time
@@ -1984,6 +1984,10 @@ click. A panel with a picture of frequencies is wider (360 points).
   so the loop never gains, high-passed at 60 Hz (a shift leaves DC where it is) and soft
   clipped. The picture is the tail over time and pitch: the sound, then each step up later
   and fainter, *+12 st · 45 %* at the top right.
+- **Plate**: Dattorro's figure-of-eight tank (1997): dense from the first moment, bright and
+  smooth. Decay, pre-delay, size, damping, bandwidth (a low-pass before the plate),
+  modulation (the tank's two allpasses swing), low cut, width, mix, freeze. Driven in mono,
+  its taps make it wide. The picture is the Reverb's.
 - **Gated reverb**: a big room cut off hard: size, decay, note (Off, or a note value on the
   tempo), length (when the note is off; 250 ms), release, threshold, low cut, high cut,
   width, mix. A hit over the threshold, in what comes in, opens the gate in 1 ms and starts

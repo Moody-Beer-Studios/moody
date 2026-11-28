@@ -10,7 +10,8 @@ use crate::mixer::db_text;
 use crate::theme::Theme;
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{
-    ParamDesc, Readout, Unit, analyser, compressor, delay, eq, gate, gated, limiter, loudness, reverb, saturator, shimmer, tuner,
+    ParamDesc, Readout, Unit, analyser, compressor, delay, eq, gate, gated, limiter, loudness, plate, reverb, saturator, shimmer,
+    tuner,
 };
 use moody_dsp::spectrum::Spectrum;
 
@@ -21,7 +22,7 @@ pub(crate) fn panel_width(name: &str) -> f32 {
     match name {
         "eq" | "analyser" => 360.0,
         "compressor" | "loudness" | "gate" | "tuner" => 236.0,
-        "limiter" | "reverb" | "shimmer" | "gated" | "delay" | "saturator" => 220.0,
+        "limiter" | "reverb" | "shimmer" | "plate" | "gated" | "delay" | "saturator" => 220.0,
         _ => 196.0,
     }
 }
@@ -33,7 +34,7 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "eq" => (height - 100.0).clamp(96.0, 156.0),
         "compressor" => (height - 100.0).clamp(80.0, 128.0),
         "limiter" => 64.0,
-        "reverb" => 72.0,
+        "reverb" | "plate" => 72.0,
         "shimmer" => 96.0,
         "gated" => 80.0,
         "gate" => (height - 100.0).clamp(80.0, 110.0),
@@ -52,7 +53,7 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
 pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String {
     // Filters that are out of the way at the end of their range say so.
     let off = match (builtin, desc.name) {
-        ("compressor", "sidechain_hp") | ("reverb" | "shimmer" | "gated" | "delay", "low_cut") | ("gate", "key_hp") => {
+        ("compressor", "sidechain_hp") | ("reverb" | "shimmer" | "plate" | "gated" | "delay", "low_cut") | ("gate", "key_hp") => {
             value <= desc.min + 0.5
         }
         ("reverb" | "shimmer" | "gated" | "delay", "high_cut") | ("gate", "key_lp") => value >= desc.max - 0.5,
@@ -463,10 +464,20 @@ pub(crate) fn draw_limiter(painter: &Painter, t: &Theme, view: Rect, readout: Op
 /// the pre-delay, on a dB scale where an exponential decay is a straight line. Frozen, both
 /// fall a little way and then hold.
 pub(crate) fn draw_reverb(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64) {
+    let ids = [reverb::DECAY, reverb::PREDELAY, reverb::DAMPING, reverb::FREEZE];
+    draw_tail(painter, t, view, ids.map(value));
+}
+
+/// The plate's decay, drawn as the reverb's.
+pub(crate) fn draw_plate(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64) {
+    draw_tail(painter, t, view, [plate::DECAY, plate::PREDELAY, plate::DAMPING, plate::FREEZE].map(value));
+}
+
+fn draw_tail(painter: &Painter, t: &Theme, view: Rect, [decay, predelay, damping, freeze]: [f64; 4]) {
     let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 14.0));
     painter.rect_filled(area, 3.0, t.bg);
-    let (decay, predelay, damping) = (value(reverb::DECAY), value(reverb::PREDELAY) / 1000.0, value(reverb::DAMPING));
-    let frozen = value(reverb::FREEZE) >= 0.5;
+    let predelay = predelay / 1000.0;
+    let frozen = freeze >= 0.5;
     // Twice the longest decay there is room for: long ones run off the end, as they do.
     let span = (predelay + decay * 1.2).clamp(0.5, 24.0);
     let x = |secs: f64| area.left() + area.width() * (secs / span).min(1.0) as f32;
