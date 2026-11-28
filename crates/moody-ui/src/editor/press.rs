@@ -640,7 +640,7 @@ impl App {
             self.open_grid_menu(r);
             return;
         }
-        let snap = !mods.command;
+        let snap = self.snaps(mods.command);
         // The head.
         if layout.piano.is_some_and(|r| r.contains(p)) {
             self.press_on(places::PIANO_BUTTON);
@@ -997,7 +997,7 @@ impl App {
 
     /// `moved`: the pointer moved this frame, after the press.
     fn editor_drag(&mut self, p: Pos2, layout: &EditorLayout, mods: Modifiers, moved: bool) {
-        let snap = !mods.command;
+        let snap = self.snaps(mods.command);
         let Some(id) = layout.item else { return };
         if moved && matches!(self.editor.press, EdPress::Draw { .. } | EdPress::Paint { .. } | EdPress::Velocity { .. }) {
             self.editor_drags();
@@ -1050,7 +1050,7 @@ impl App {
             | EdPress::ControlDraw { .. }
             | EdPress::ControlErase { .. } => self.drag_control(p, layout, mods),
             EdPress::LaneHeight { .. } => self.drag_lane_border(p, layout),
-            EdPress::PitchMove { .. } => self.pitch_drag(p, layout, !snap, mods.shift),
+            EdPress::PitchMove { .. } => self.pitch_drag(p, layout, mods.command, mods.shift),
             EdPress::PitchBand { .. } => self.pitch_band(p, layout),
             EdPress::PitchEnd { .. } => self.pitch_end_drag(p, mods.shift),
             EdPress::PitchFormant { .. } => self.pitch_formant_drag(p, mods.shift),
@@ -1211,11 +1211,11 @@ impl App {
             // A click on empty space lets go of the notes and places the playhead there.
             EdPress::Band { moved: false, at, .. } => {
                 self.session.view_mut().selection.notes.retain(|(i, _)| *i != id);
-                self.act("cursor.set", json!({ "seconds": self.editor_place(layout, at.x, !mods.command) }));
+                self.act("cursor.set", json!({ "seconds": self.editor_place(layout, at.x, self.snaps(mods.command)) }));
             }
             // A click on an end in the ruler is still a click on the ruler.
             EdPress::ItemEnd { moved: false, at, .. } if layout.ruler.contains(at) => {
-                self.act("cursor.set", json!({ "seconds": self.editor_place(layout, at.x, !mods.command) }));
+                self.act("cursor.set", json!({ "seconds": self.editor_place(layout, at.x, self.snaps(mods.command)) }));
             }
             _ => {}
         }

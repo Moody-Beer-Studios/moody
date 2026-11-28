@@ -74,6 +74,7 @@ impl App {
         self.drag_header(p, lanes, &f.rows);
         self.drag_grip(p);
         self.drag_pan(p, mods.shift);
+        self.drag_switch(f, p);
         self.drag_tempo_grip(p);
         self.drag_takes(p, lanes, snap, mods.ctrl);
         self.drag_band(p, lanes, mods.shift || mods.command);

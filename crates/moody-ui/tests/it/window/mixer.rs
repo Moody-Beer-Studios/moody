@@ -897,3 +897,19 @@ fn a_double_click_on_a_built_in_opens_its_window_which_is_the_columns_panel_and_
     rig.key(Key::V, NONE);
     assert!(rig.app.fx_windows().is_empty(), "V twice leaves no window open");
 }
+
+#[test]
+fn a_swipe_over_the_strips_m_mutes_them_and_cmd_on_s_solos_one_alone() {
+    let mut rig = Rig::with_tracks("mixer-swipe", &["a", "b", "c"]);
+    rig.open_mixer();
+    let button = |rig: &Rig, row: usize, n: usize| rig.strip(row).buttons.unwrap()[n].center();
+    rig.drag(button(&rig, 0, 1), button(&rig, 2, 1), NONE);
+    assert!(rig.tracks().iter().all(|t| t.props.mute), "the strip between is passed too");
+    assert_eq!(rig.undo_title(), Some("Mute or unmute tracks".into()));
+    rig.key(Key::Z, CMD);
+    assert!(rig.tracks().iter().all(|t| !t.props.mute), "one undo step");
+    rig.drag(button(&rig, 0, 2), button(&rig, 1, 2), NONE);
+    rig.click(button(&rig, 2, 2), CMD);
+    let soloed: Vec<bool> = rig.tracks().iter().map(|t| t.props.solo).collect();
+    assert_eq!(soloed, [false, false, true]);
+}

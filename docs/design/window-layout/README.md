@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 117 on 2026-11-27 (published from here: one MIDI channel at a time and changing a drum map in the grid, as built; finding missing files, published meanwhile by another thread, pulled in with it).
+Pulled from Version 118 on 2026-11-27 (published from here: the snap switch as a setting, swiping across M, S and R, ⌘-click on S to solo one track, Unmute all and Unsolo all, as built).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

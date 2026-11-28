@@ -51,6 +51,10 @@ impl App {
                 let to = if self.theme.is_light() { "dark" } else { "light" };
                 self.change_setting("theme", &Value::from(to));
             }
+            "snap.toggle" => {
+                let to = if self.settings.text("snap") == "off" { "on" } else { "off" };
+                self.change_setting("snap", &Value::from(to));
+            }
             _ if settings::by_id(id).is_some() => {
                 let key = id.trim_start_matches("setting.");
                 self.change_setting(key, &args["value"]);

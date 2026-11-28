@@ -766,7 +766,9 @@ mod tests {
     fn what_is_not_in_the_menu_bar_is_reached_from_a_context_menu_or_a_gesture_of_the_mixer() {
         for id in crate::menu::IN_PLACE {
             let listed = LISTS.iter().any(|list| list.contains(id));
-            let gesture = crate::mixer::GESTURES.contains(id) || crate::timeline::AUTO_GESTURES.contains(id);
+            let gesture = crate::mixer::GESTURES.contains(id)
+                || crate::timeline::AUTO_GESTURES.contains(id)
+                || crate::timeline::header::SWITCHES.contains(id);
             assert!(listed || gesture, "{id} cannot be reached from where it works");
         }
     }

@@ -354,6 +354,11 @@ enum Clicked {
 /// A press in the mixer, followed until it is let go.
 pub(crate) enum MixPress {
     None,
+    /// M, S or R of a strip (`n` among its buttons), swiped over others of its kind.
+    Switch {
+        n: usize,
+        swipe: crate::timeline::header::Swipe,
+    },
     Fader {
         track: Option<TrackId>,
         at: f32,

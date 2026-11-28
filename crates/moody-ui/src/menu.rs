@@ -58,6 +58,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         &[
             &["edit.undo", "edit.redo"],
             &["select.all_items", "select.none"],
+            &["snap.toggle"],
             &["range.set", "range.clear", "range.toggle", "range.from_selection", "range.from_section"],
             &["range.cut", "range.copy", "range.paste", "range.delete_time", "range.insert_silence", "range.duplicate"],
         ],
@@ -193,6 +194,9 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &[
                 "track.toggle_mute",
                 "track.toggle_solo",
+                "track.solo_alone",
+                "track.unmute_all",
+                "track.unsolo_all",
                 "track.toggle_arm",
                 "track.set_input",
                 "track.set_midi_input",
@@ -370,6 +374,11 @@ pub const IN_PLACE: &[&str] = &[
     "automation.set_bend",
     "automation.delete_points",
     "automation.write",
+    // What a press and a swipe over M, S and R set, named by their tracks: reached from
+    // the buttons and the palette; the menus have the toggles.
+    "track.set_mute",
+    "track.set_solo",
+    "track.set_arm",
 ];
 
 /// Titles that would read the same as another line of the menus.

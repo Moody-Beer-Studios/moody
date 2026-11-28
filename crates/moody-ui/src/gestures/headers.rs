@@ -34,33 +34,40 @@ pub(crate) const COMMENT_PIN: Place = Place(Z, "Comment's pin after the name");
 /// What a drag moves the track by.
 const BODY: &[Place] = &[BACKGROUND, NAME];
 /// What acts at the press and is not dragged.
-const BUTTONS: &[Place] = &[AS_ONE, MUTE, SOLO, ARM, INPUT, FREEZE, INSTRUMENT, FX_CHIP, FORMAT, AUTO_MODE, SENDS, OUTPUT];
-/// Where `⌘` and `⇧` work on the selection of tracks. A `⌃`-press alone reaches no header (`overlays::CTRL_PRESS`).
+const NOT_SWIPED: &[Place] = &[AS_ONE, INPUT, FREEZE, INSTRUMENT, FX_CHIP, FORMAT, AUTO_MODE, SENDS, OUTPUT];
+/// Where `⇧` works on the selection of tracks. A `⌃`-press alone reaches no header (`overlays::CTRL_PRESS`).
 const SELECTS: &[Place] =
     &[BACKGROUND, NAME, AS_ONE, MUTE, SOLO, ARM, INPUT, FREEZE, INSTRUMENT, FX_CHIP, FORMAT, AUTO_MODE, SENDS, OUTPUT];
+/// Where `⌘` does: M, S and R have a meaning of their own for it.
+const CMD_SELECTS: &[Place] = &[BACKGROUND, NAME, AS_ONE, INPUT, FREEZE, INSTRUMENT, FX_CHIP, FORMAT, AUTO_MODE, SENDS, OUTPUT];
 
 const ANY: Tools = Tools::ANY;
 /// No `⌘` and no `⇧`.
 const PLAIN: Keys = Keys::PLAIN.free(ALT | CTRL);
+/// No `⇧`: on M and R `⌘` presses the button as a plain press does, as in Cubase.
+const SWITCHED: Keys = Keys::PLAIN.free(CMD | ALT | CTRL);
 
 pub(crate) const LINES: &[Gesture] = &[
     // The selection of tracks, from anywhere on a header but the pan, the triangle and the lower edge.
     on(BODY, Click, ANY, PLAIN, "Selects just that track and makes it the anchor for ⇧-click: an unselected track at the press, one of several selected when it is let go.")
         .when("Anything in the header that is not a control: the colour bar, the indent, the meter, the empty room, the name"),
-    on(SELECTS, Click, ANY, Keys::held(CMD).free(SHIFT | ALT), "Toggles that track in the selection of tracks, at the press, and makes it the anchor. A button under the pointer does not run, and no drag follows."),
+    on(CMD_SELECTS, Click, ANY, Keys::held(CMD).free(SHIFT | ALT), "Toggles that track in the selection of tracks, at the press, and makes it the anchor. A button under the pointer does not run, and no drag follows."),
     on(SELECTS, Click, ANY, Keys::held(SHIFT).free(ALT | CTRL), "Adds the rows from the anchor (the track last clicked plain or with ⌘) to this one to the selection, at the press. A button under the pointer does not run, and no drag follows."),
     on(&[NAME], Double, ANY, Keys::ANY, "Opens the name for editing in place, all of it selected.")
         .when("Two clicks on the name of one track within 0.5 s, both pressed plain and let go without a drag; they are counted when let go. A press anywhere outside the name being edited keeps what was typed, and then does what it does anyway"),
     nothing(&[NAME_FIELD], Click, ANY, Keys::ANY, "a press in the name being edited, a track's or a take's, is left to the text and does nothing"),
     on(BODY, Drag, ANY, Keys::ANY, "Moves the track, or all selected tracks with the tracks inside them when it is one of them, to where it is let go, as one undo step: onto the middle half of a row as the last track inside it, on its upper or lower quarter before or after it (as the first inside an open folder), below the last row to the end of the list. A line or a lit header shows where.")
         .when("Starts after 4 points, from a press without ⌘ or ⇧. No drop on itself or inside itself. The view does not scroll at the edges"),
-    nothing(BUTTONS, Drag, ANY, Keys::ANY, "a button acts at the press and is not dragged"),
+    nothing(NOT_SWIPED, Drag, ANY, Keys::ANY, "a button acts at the press and is not dragged"),
+    on(&[MUTE, SOLO, ARM], Drag, ANY, SWITCHED, "Swipes: each header's same button the pointer passes over takes the state the press gave, as one undo step with the press. A press on a selected track's M or S set all the selected; the swipe adds what it passes. R arms its own track and those passed.")
+        .when("Over the same button of other headers, in any order; back over one already passed changes nothing. Not on a click track's R"),
     on(BODY, Escape, ANY, Keys::ANY, "Ends the drag: no track moves, and the click that would select does not happen either."),
     // The buttons, at the press.
-    on(&[MUTE], Click, ANY, PLAIN, "Toggles mute on the track, or on all selected tracks when it is one of them; an unselected track becomes the selection first.")
+    on(&[MUTE], Click, ANY, SWITCHED, "Toggles mute on the track, or on all selected tracks when it is one of them; an unselected track becomes the selection first. On the press, so a swipe can carry on; ⌘ is a plain press here.")
         .when("In a row at least 20 points high"),
-    on(&[SOLO], Click, ANY, PLAIN, "Toggles solo on the track, or on all selected tracks when it is one of them; an unselected track becomes the selection first."),
-    on(&[ARM], Click, ANY, PLAIN, "Toggles record-arm on that track alone and leaves the selection of tracks as it is.")
+    on(&[SOLO], Click, ANY, PLAIN, "Toggles solo on the track, or on all selected tracks when it is one of them; an unselected track becomes the selection first. On the press, so a swipe can carry on."),
+    on(&[SOLO], Click, ANY, Keys::held(CMD).free(ALT | CTRL), "Solos this track alone: every other track's solo goes off, as one undo step. The selection stays as it is."),
+    on(&[ARM], Click, ANY, SWITCHED, "Toggles record-arm on that track alone and leaves the selection of tracks as it is. On the press, so a swipe can carry on; ⌘ is a plain press here.")
         .when("Not on a click track"),
     on(&[AS_ONE], Click, ANY, PLAIN, "Toggles whether the tracks inside the folder are edited as one, on all selected tracks when it is one of them; an unselected folder becomes the selection first.")
         .when("On a folder, left of mute"),
@@ -80,7 +87,8 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Line 2 of the Mix headers, on a track at the top of the tree; left out first after the sends where the line is short"),
     on(&[INPUT], Click, ANY, PLAIN, "Selects just that track and opens the menu of its inputs under the label.")
         .when("Line 2; not on a click track"),
-    on(BUTTONS, Escape, ANY, Keys::ANY, "On a button held: what Escape does with no button down (deselects all, or clears the range when nothing is selected)."),
+    on(&[MUTE, SOLO, ARM], Escape, ANY, Keys::ANY, "Takes the press and its swipe back: every switch is as it was and there is no undo step."),
+    on(NOT_SWIPED, Escape, ANY, Keys::ANY, "On a button held: what Escape does with no button down (deselects all, or clears the range when nothing is selected)."),
     // The menu of inputs, which has every press while it is open.
     on(&[INPUT_ROW], Click, ANY, Keys::ANY, "Gives the track that input (an audio input, or a MIDI port, channel or device map), selects the track alone and closes the menu. A MIDI output's port shows its channels in the same place instead.")
         .when("While the menu of inputs is open"),

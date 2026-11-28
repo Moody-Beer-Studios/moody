@@ -191,3 +191,27 @@ fn the_title_bar_names_the_window_and_a_press_on_it_leaves_the_next_press_to_the
     rig.double_click(title.center());
     assert_eq!(rig.app.tool(), 2);
 }
+
+#[test]
+fn the_snap_button_turns_snap_off_for_every_project_and_cmd_then_snaps() {
+    let mut rig = Rig::new("bar-snap");
+    let snap = bar(&rig).snap.center();
+    rig.click(snap, NONE);
+    assert_eq!(rig.app.setting("snap").as_deref(), Some("off"));
+    assert!(rig.texts_in(bar(&rig).snap)[0].starts_with("1/"), "off, it still names what ⌘ snaps to");
+    // 120 bpm at 60 points per second: the grid is 0.25 s. Off, a drag of 1.15 s is 1.15 s.
+    let (from, by) = (rig.at(2.0, 0, 0.6), vec2(69.0, 0.0));
+    rig.drag(from, from + by, NONE);
+    assert!((rig.items(0)[0].start - 1.15).abs() < 1e-6, "{}", rig.items(0)[0].start);
+    // ⌘ does the opposite of the switch: it snaps, to the grid and to what is near.
+    rig.key(Key::Z, CMD);
+    rig.drag(from, from + by, CMD);
+    assert_eq!(rig.items(0)[0].start, 1.25);
+    assert!(rig.app.gesture_said().is_some_and(|does| does.starts_with("As the plain drag, not snapped")));
+    // N turns it back on, and the drag snaps again.
+    rig.key(Key::Z, CMD);
+    rig.key(Key::N, NONE);
+    assert_eq!(rig.app.setting("snap").as_deref(), Some("on"));
+    rig.drag(from, from + by, NONE);
+    assert_eq!(rig.items(0)[0].start, 1.25);
+}
