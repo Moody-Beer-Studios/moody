@@ -216,3 +216,41 @@ fn a_shimmers_tail_dies_within_what_it_says() {
     let end = rms_db(&out, 0.5 + tail, 0.5 + tail + 0.5);
     assert!(end < -100.0, "{end:.1} dB after its tail of {tail:.1} s");
 }
+
+// ---- Gated reverb -------------------------------------------------------------------
+
+/// A hit: 20 ms of noise, then silence, every `every` seconds for `secs`.
+fn hits(every: f64, secs: f64) -> Vec<f32> {
+    let burst = noise(0.02, 0.8);
+    (0..(secs * RATE) as usize).map(|i| burst.get(i % (every * RATE) as usize).copied().unwrap_or(0.0)).collect()
+}
+
+#[test]
+fn a_gated_reverb_rings_for_its_length_after_each_hit_and_is_silent_after() {
+    let mut fx = make("gated", &wet(&[("length", 250.0), ("release", 10.0), ("threshold", -30.0)]));
+    let out = play(fx.as_mut(), &hits(0.5, 2.0), 2.0);
+    for hit in [0.0, 0.5, 1.0, 1.5] {
+        let ringing = rms_db(&out, hit + 0.05, hit + 0.24);
+        let shut = rms_db(&out, hit + 0.27, hit + 0.49);
+        assert!(ringing > -40.0, "after the hit at {hit} s it rings: {ringing:.1} dB");
+        assert!(shut < -200.0, "after its length it is silent: {shut:.1} dB");
+    }
+    // Under the threshold nothing opens it.
+    let mut fx = make("gated", &wet(&[("threshold", -6.0)]));
+    let quiet: Vec<f32> = hits(0.5, 1.0).iter().map(|x| x * 0.1).collect();
+    let out = play(fx.as_mut(), &quiet, 1.0);
+    assert!(out.iter().all(|x| *x == 0.0), "a quiet hit leaves it shut");
+}
+
+#[test]
+fn a_gated_reverbs_note_follows_the_tempo() {
+    use moody_dsp::midi::Transport;
+    // An eighth at 120 bpm is 250 ms; at 60 bpm, 500 ms.
+    for (bpm, open) in [(120.0, 0.25), (60.0, 0.5)] {
+        let mut fx = make("gated", &wet(&[("note", 6.0), ("release", 5.0)]));
+        fx.transport(&Transport { bpm, ..Default::default() });
+        let out = play(fx.as_mut(), &hits(2.0, 1.0), 1.0);
+        assert!(rms_db(&out, open - 0.05, open - 0.01) > -50.0, "{bpm} bpm: open until {open} s");
+        assert!(rms_db(&out, open + 0.01, open + 0.1) < -200.0, "{bpm} bpm: shut after {open} s");
+    }
+}

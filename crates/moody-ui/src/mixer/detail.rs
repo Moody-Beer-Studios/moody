@@ -639,6 +639,7 @@ impl App {
             "limiter" => fxview::draw_limiter(painter, t, view, readout.as_deref()),
             "reverb" => fxview::draw_reverb(painter, t, view, &value),
             "shimmer" => fxview::draw_shimmer(painter, t, view, &value),
+            "gated" => fxview::draw_gated(painter, t, view, &value, readout.as_deref()),
             "analyser" => fxview::draw_analyser(painter, t, view, self.spectrum_of(fx), rate(analyser::RATE), &value),
             "loudness" => fxview::draw_loudness(painter, t, view, readout.as_deref()),
             "gate" => fxview::draw_gate(painter, t, view, &value, readout.as_deref()),

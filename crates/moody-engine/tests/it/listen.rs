@@ -669,3 +669,21 @@ fn a_shimmer_climbs_and_a_frozen_reverb_holds() {
     assert!((held - later).abs() < 2.0, "frozen, it holds: {held:.1} dB, then {later:.1} dB");
     assert!(rms_db(&x[RATE as usize * 6..]) < later - 30.0, "thawed, it dies away");
 }
+
+#[test]
+fn a_gated_reverb_on_hits() {
+    // A hit every half second: each gets a big room for an eighth, then silence.
+    let every = RATE as usize / 2;
+    let hits: Vec<f32> =
+        plucks(3.0).iter().enumerate().map(|(i, x)| if i % every < RATE as usize / 50 { *x } else { 0.0 }).collect();
+    let mut doc = Doc::of(hits);
+    doc.track(None, true, |p| p.fx = vec![fx("gated", &[("note", 6.0), ("mix", 60.0), ("threshold", -40.0)])]);
+    let mut engine = doc.engine();
+    engine.play();
+    let heard = engine.advance_heard(3.0);
+    hear("listen-reverbs", "gated", &heard, RATE);
+    // Between the end of one eighth (with its release) and the next hit, silence.
+    let x = mono(&heard);
+    let gap = &x[RATE as usize * 3 / 10..RATE as usize * 45 / 100];
+    assert!(rms_db(gap) < -90.0, "it shuts between hits: {:.1} dB", rms_db(gap));
+}

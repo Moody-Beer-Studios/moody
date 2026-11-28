@@ -535,3 +535,24 @@ fn the_shimmer_and_a_frozen_reverb_draw_what_they_do() {
         }
     }
 }
+
+#[test]
+fn the_gated_reverb_draws_the_length_its_note_gives() {
+    let mut rig = Rig::simulated("look-gated", vec![wav("look-gated-one.wav")]);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "gated" }));
+    let args =
+        serde_json::json!({ "fx": rig.tracks()[0].props.fx[0].id.to_string(), "values": "note=6 threshold=-40 length=600" });
+    rig.app.session_mut().run("fx.set_params", args).unwrap();
+    rig.open_mixer();
+    rig.key(Key::Space, Modifiers::NONE);
+    rig.wait(0.3);
+    rig.click(rig.strip(0).fx[0].1.center(), Modifiers::NONE);
+    rig.wait(0.1);
+    let params = rig.mixer().params.unwrap();
+    rig.look_at("gated", params.rect);
+    let texts = rig.texts_in(params.rect);
+    // Whether it is open at this frame depends on when the hit fell, so only the length is asserted.
+    for want in ["1/8 · 250 ms", "Threshold", "Length", "600 ms"] {
+        assert!(texts.iter().any(|t| t.contains(want)), "{want} in {texts:?}");
+    }
+}
