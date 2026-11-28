@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 154 on 2026-11-28 (published from here: recording off while an arrangement plays, in `#arrangements`; with the reverbs thread's convolution from a WAV of Version 153).
+Pulled from Version 155 on 2026-11-28 (published from here: a tab shows and a ▶ plays, in `#arrangements`).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

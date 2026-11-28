@@ -51,6 +51,10 @@ pub struct View {
     /// The arrangement chosen to play (O-4); none is the timeline as it lies. Not undoable,
     /// as the playhead is not.
     pub arrangement: Option<moody_model::ArrangementId>,
+    /// What the Arrangement window shows when it is not what plays: `Some(None)` the
+    /// timeline, `Some(Some(id))` that arrangement; `None` follows what plays. The entry
+    /// actions work on what it shows. Not undoable.
+    pub arrangement_shown: Option<Option<moody_model::ArrangementId>>,
     /// Whether items show their transients (D-8).
     pub transients_shown: bool,
     /// Edit groups let their tracks be edited one at a time (D-7). Not saved, so a project
@@ -405,6 +409,7 @@ impl Session {
                 hidden: BTreeSet::new(),
                 set: None,
                 arrangement: None,
+                arrangement_shown: None,
                 transients_shown: false,
                 groups_suspended: false,
                 conversation: None,
@@ -957,6 +962,12 @@ impl Session {
         // The timeline plays as it lies once the arrangement chosen is gone.
         if self.view.arrangement.is_some_and(|id| project.props.arrangements.iter().all(|a| a.id != id)) {
             self.view.arrangement = None;
+        }
+        if self.view.arrangement_shown.flatten().is_some_and(|id| project.props.arrangements.iter().all(|a| a.id != id)) {
+            self.view.arrangement_shown = None;
+        }
+        if self.view.arrangement_shown == Some(self.view.arrangement) {
+            self.view.arrangement_shown = None;
         }
         // An audition stops with its lane.
         if self.view.audition.is_some_and(|lane| project.lane(lane).is_none()) {
