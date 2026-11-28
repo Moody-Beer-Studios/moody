@@ -133,6 +133,16 @@ const RELINK_PARAMS: &[Param] = &[
     Param::text("source", "The missing source a chosen file is for; empty goes by its name", Some("")),
 ];
 
+const FIND_PARAMS: &[Param] = &[Param::text(
+    "where",
+    "Empty or \"near\" looks near the project, \"everywhere\" in the system's index of files, or a folder to look in",
+    Some(""),
+)];
+const RELINK_FOUND_PARAMS: &[Param] = &[
+    Param::text("source", "The missing source to relink; empty relinks every one that was found", Some("")),
+    Param::text("file", "Which of the files found for it; empty takes the first", Some("")),
+];
+
 /// The monitor fx (X-8): Moody's own, by name, and one of the chain by its id.
 const MONITOR_ADD_PARAMS: &[Param] = &[Param::text("kind", "One of Moody's own fx, such as \"eq\"", None)];
 const MONITOR_FX_PARAMS: &[Param] = &[Param::text("fx", "A monitor fx's id", None)];
@@ -412,6 +422,19 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("click.panel", "Edit the click per bar", "metronome, click pattern, accents, silent beats, per bar, lower zone"),
     command("arrangement.panel", "Arrangements", "song structure, setlist, arranger, chain, order of sections, lower zone"),
     command("media.panel", "Media files", "missing, offline, moved, audio files, relink, collect, sources, lower zone"),
+    with(
+        "media.find",
+        "Find missing files",
+        "missing, offline, moved, look for, search, locate, near the project, everywhere, spotlight",
+        FIND_PARAMS,
+    ),
+    command("media.choose_find", "Find missing files in a folder…", "missing, offline, moved, look for, search, browse, folder"),
+    with(
+        "media.relink_found",
+        "Relink the missing files found",
+        "missing, offline, found, use, relink all, accept",
+        RELINK_FOUND_PARAMS,
+    ),
     command("media.choose", "Relink missing files…", "missing, offline, moved, find, locate, browse, folder"),
     Command {
         id: "media.relink",

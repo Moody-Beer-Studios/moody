@@ -91,7 +91,7 @@ pub use inspector::InspectorLayout;
 /// The kit's sheet of components, for `tests/it/kit.rs` to render.
 pub use kit::sheet::{SIZE as KIT_SHEET_SIZE, sheet as kit_sheet};
 pub use lanes::{GlobalLane, ShownLanes};
-pub use mediapanel::{MediaLayout, MediaRow, State as MediaState};
+pub use mediapanel::{MediaLayout, MediaRow, OfferLine as MediaOffer, State as MediaState};
 pub use menu::{APP, HELP, IN_PLACE, Menu, MenuItem};
 pub use meter::MeterReading;
 pub use mixer::{FxWindowLayout, MixerLayout, ParamsLayout, StripLayout, bypass_switch, fader_db, fader_pos, value_rect};

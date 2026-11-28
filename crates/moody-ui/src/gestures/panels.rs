@@ -32,6 +32,11 @@ const M: Zone = Zone::MediaPanel;
 pub(crate) const MEDIA_RELINK: Place = Place(M, "Relink… button");
 pub(crate) const MEDIA_COLLECT: Place = Place(M, "Collect into project button");
 pub(crate) const MEDIA_CANCEL: Place = Place(M, "Cross of the job's bar");
+pub(crate) const MEDIA_FIND: Place = Place(M, "Find missing files button");
+pub(crate) const MEDIA_FOUND: Place = Place(M, "Relink button of a file found");
+pub(crate) const MEDIA_RELINK_ALL: Place = Place(M, "Relink all button");
+pub(crate) const MEDIA_LOOK_FOLDER: Place = Place(M, "A folder… button of a find");
+pub(crate) const MEDIA_LOOK_EVERYWHERE: Place = Place(M, "Everywhere button of a find");
 pub(crate) const MEDIA_OFFLINE: Place = Place(M, "Line of an offline file");
 pub(crate) const MEDIA_FILE: Place = Place(M, "Line of a file that is there");
 pub(crate) const MEDIA_LIST: Place = Place(M, "Anywhere over the list of files");
@@ -79,6 +84,11 @@ const ACTED: &[Place] = &[
     MEDIA_RELINK,
     MEDIA_COLLECT,
     MEDIA_CANCEL,
+    MEDIA_FIND,
+    MEDIA_FOUND,
+    MEDIA_RELINK_ALL,
+    MEDIA_LOOK_FOLDER,
+    MEDIA_LOOK_EVERYWHERE,
     MEDIA_OFFLINE,
     MEDIA_FILE,
     MEDIA_REST,
@@ -114,6 +124,11 @@ const PRESSED: &[Place] = &[
     MEDIA_RELINK,
     MEDIA_COLLECT,
     MEDIA_CANCEL,
+    MEDIA_FIND,
+    MEDIA_FOUND,
+    MEDIA_RELINK_ALL,
+    MEDIA_LOOK_FOLDER,
+    MEDIA_LOOK_EVERYWHERE,
     MEDIA_OFFLINE,
     MEDIA_FILE,
     MEDIA_REST,
@@ -201,13 +216,27 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[MEDIA_CANCEL], Click, ANY, Keys::ANY, "Cancels the relink or collect that runs. On the press.")
         .when("While a job runs")
         .cursor("PointingHand"),
+    on(&[MEDIA_FIND], Click, ANY, Keys::ANY, "Looks for the missing files near the project: its folder, the folders its other files are in, and where each would be had the folders above the project moved with it. What it finds is offered under each missing line; nothing is relinked. On the press.")
+        .when("While files are offline; it is not drawn otherwise")
+        .cursor("PointingHand"),
+    on(&[MEDIA_FOUND], Click, ANY, Keys::ANY, "Relinks the missing file above to this file found for it, in one undo step. On the press.")
+        .cursor("PointingHand"),
+    on(&[MEDIA_RELINK_ALL], Click, ANY, Keys::ANY, "Relinks every missing file to what was found for it, in one undo step; one for which two different files were found waits for a choice. On the press.")
+        .when("While a find has offered files")
+        .cursor("PointingHand"),
+    on(&[MEDIA_LOOK_FOLDER], Click, ANY, Keys::ANY, "Asks for a folder, in the system's chooser, and looks through it for the missing files; what it finds is offered. On the press.")
+        .when("After a find, while files are still offline")
+        .cursor("PointingHand"),
+    on(&[MEDIA_LOOK_EVERYWHERE], Click, ANY, Keys::ANY, "Looks for files of the missing files' names in the system's index (Spotlight), or under the home folder where it has none; what it finds is offered. A renamed file is not found so. On the press.")
+        .when("After a find, while files are still offline")
+        .cursor("PointingHand"),
     on(&[MEDIA_OFFLINE], Click, ANY, Keys::ANY, "Chooses the line: a file chosen or dropped next is for this one. A click on the chosen line lets go of it. On the press."),
     on(&[MEDIA_FILE], Click, ANY, Keys::ANY, "Lets go of the offline line that was chosen. Nothing else: the file is not played, shown or selected."),
     on(&[MEDIA_LIST], Wheel, ANY, Keys::ANY, "Scrolls the list of files."),
     on(&[MEDIA_PANEL], Drop, ANY, Keys::ANY, "Relinks the missing files from the file or folder dropped, or the chosen line from it when one is chosen. It is not imported as a track.")
         .when("The pointer is over the panel; of several things dropped only the first counts"),
     on(&[MEDIA_PANEL], Hover, ANY, Keys::ANY, "While files are held over the window and some are offline, the list is framed in the accent colour, wherever the pointer is."),
-    nothing(&[MEDIA_REST], Click, ANY, Keys::ANY, "the name, the summary, the job's bar and the room around the lines take no press"),
+    nothing(&[MEDIA_REST], Click, ANY, Keys::ANY, "the name, the summary, the job's bar, a file found away from its button and the room around the lines take no press"),
     // The Click panel.
     on(&[CLICK_SOUND], Click, ANY, Keys::ANY, "Sets the sound of the click region. On the press."),
     on(&[CLICK_SPLIT], Click, ANY, Keys::ANY, "Sets how the region's beats are split. Its accents are cleared when the split changes. On the press."),

@@ -87,7 +87,7 @@ fn moved_files_open_offline_drawn_and_listed_so_and_a_folder_dropped_on_the_list
     let want: Vec<String> = ["kick.wav", "snare.wav"].iter().map(|n| deeper.join(n).to_string_lossy().into_owned()).collect();
     assert_eq!(rig.paths(), want);
     assert_eq!(rig.undo_title().as_deref(), Some("Relink media"));
-    assert_eq!(rig.app.message(), "Relinked 2 files");
+    assert_eq!(rig.app.message(), "Relinked 2 files · 2 outside the project: Collect into project copies them in");
     assert_eq!(rig.tracks().len(), 2, "the folder was not imported as a track");
     let list = rig.texts_in(rig.media().list);
     assert!(list.iter().any(|t| t.contains("relinked: same file")), "{list:?}");
@@ -157,7 +157,10 @@ fn a_file_chosen_for_a_missing_line_relinks_it_and_one_of_another_length_is_refu
     assert_eq!(rig.app.offline(), [ids[1]]);
     assert_eq!(rig.app.media_rows()[0].found, Some(How::Same), "its content is the recorded one");
     assert!(matches!(rig.app.media_rows()[1].state, MediaState::Offline(_)));
-    assert_eq!(rig.app.message(), "Relinked 1 of 2 missing files; 1 still offline");
+    assert_eq!(
+        rig.app.message(),
+        "Relinked 1 of 2 missing files; 1 still offline · 1 outside the project: Collect into project copies it in"
+    );
 }
 
 #[test]
@@ -204,4 +207,112 @@ fn collect_copies_the_files_from_outside_into_audio_as_one_undo_step_and_keeps_t
     rig.app.run_menu("media.collect");
     assert_eq!(rig.app.message(), "every file the project uses is in its folder already");
     let _ = Rect::NOTHING;
+}
+
+#[test]
+fn a_project_opened_with_files_missing_looks_near_itself_and_offers_what_it_finds_until_a_click_relinks_it() {
+    let test = "media-near";
+    let (rig, document) = Rig::outside(test);
+    drop(rig);
+    // The files went into the project's own folder, under another name for the kick.
+    let project = document.parent().unwrap().to_path_buf();
+    let bounces = project.join("Bounces");
+    std::fs::create_dir_all(&bounces).unwrap();
+    let outside = scratch_keep(test).join("outside");
+    std::fs::rename(outside.join("kick.wav"), bounces.join("Kick final.wav")).unwrap();
+    std::fs::rename(outside.join("snare.wav"), bounces.join("snare.wav")).unwrap();
+    let mut rig = Rig::reopen(&format!("{test}-reopened"), &document);
+    rig.media_done();
+    // Found, and offered: the project is as it was opened, offline, with no undo step.
+    assert_eq!(rig.app.offline().len(), 2);
+    assert_eq!(rig.undo_title(), None, "a find changes nothing");
+    let mut offers = rig.app.media_offers();
+    offers.sort_by_key(|(_, file, _)| file.clone());
+    let files: Vec<_> = offers.iter().map(|(_, f, how)| (f.file_name().unwrap().to_string_lossy().into_owned(), *how)).collect();
+    assert_eq!(files, [("Kick final.wav".to_string(), How::Renamed), ("snare.wav".to_string(), How::Same)]);
+    assert!(rig.app.message().starts_with("Found the 2 missing files near the project"), "{}", rig.app.message());
+    assert!(!rig.app.media_shown(), "Media files does not open by itself");
+    let piece = rig.app.layout().status_piece("found").expect("the status line offers what was found");
+    assert_eq!(rig.texts_in(piece), ["Found 2 of 2: Relink"]);
+
+    rig.click(piece.center(), NONE);
+    rig.settle();
+    assert!(rig.app.offline().is_empty(), "{}", rig.app.message());
+    assert_eq!(rig.paths(), ["Bounces/Kick final.wav", "Bounces/snare.wav"]);
+    assert_eq!(rig.undo_title().as_deref(), Some("Relink media"));
+    assert_eq!(rig.app.message(), "Relinked 2 files");
+    assert_eq!(rig.app.layout().status_piece("found"), None);
+    rig.app.session_mut().undo();
+    assert!(rig.paths()[0].contains("outside"), "one undo step points the project back");
+}
+
+#[test]
+fn a_file_is_found_where_it_would_be_had_the_folders_above_the_project_moved_with_it() {
+    let test = "media-tree";
+    let (rig, document) = Rig::outside(test);
+    drop(rig);
+    // The project's folder and the folder of its files both move to a new place, keeping
+    // the tail of the files' path: <new>/media-tree/outside/kick.wav.
+    let new = scratch(&format!("{test}-new"));
+    let project = document.parent().unwrap();
+    std::fs::rename(project, new.join("Idea")).unwrap();
+    std::fs::create_dir_all(new.join(test)).unwrap();
+    std::fs::rename(scratch_keep(test).join("outside"), new.join(test).join("outside")).unwrap();
+    let moved = new.join("Idea").join(document.file_name().unwrap());
+    let mut rig = Rig::reopen(&format!("{test}-reopened"), &moved);
+    rig.media_done();
+    assert_eq!(rig.app.offline().len(), 2);
+    let offers = rig.app.media_offers();
+    assert_eq!(offers.len(), 2, "{offers:?}");
+    assert!(offers.iter().all(|(_, file, how)| file.starts_with(new.join(test)) && *how == How::Same), "{offers:?}");
+}
+
+#[test]
+fn a_find_in_a_folder_lists_both_files_that_fit_one_missing_file_and_relink_all_leaves_that_one_to_be_chosen() {
+    let test = "media-two";
+    let (rig, document) = Rig::outside(test);
+    drop(rig);
+    let place = scratch_keep(test).join("place");
+    let outside = scratch_keep(test).join("outside");
+    std::fs::create_dir_all(place.join("a")).unwrap();
+    std::fs::rename(outside.join("snare.wav"), place.join("snare.wav")).unwrap();
+    std::fs::remove_file(outside.join("kick.wav")).unwrap();
+    // Two kicks of the recorded length, neither of its bytes: which one is not for Moody to say.
+    tone(&place.join("a"), "kick.wav", 225.0, 2.0);
+    tone(&place.join("b"), "kick.wav", 230.0, 2.0);
+    let mut rig = Rig::reopen(&format!("{test}-reopened"), &document);
+    rig.media_done();
+    let ids: Vec<_> = rig.app.session().project().sources.iter().map(|s| s.id).collect();
+    assert!(rig.app.media_offers().is_empty(), "nothing near the project");
+    assert_eq!(rig.app.message(), "2 audio files are offline (kick.wav, …): File > Media files relinks them");
+
+    // As the palette and A folder… do: a folder to look in.
+    rig.app.run_menu_with("media.find", serde_json::json!({ "where": place.to_string_lossy() }));
+    rig.media_done();
+    assert!(rig.app.media_shown());
+    assert_eq!(rig.undo_title(), None, "a find changes nothing");
+    let media = rig.media();
+    let kicks = media.offers_of(ids[0]);
+    assert_eq!(kicks.len(), 2, "both are listed under the kick: {:?}", media.offers);
+    assert!(kicks.iter().all(|o| o.how == How::Length));
+    let list = rig.texts_in(media.list);
+    assert_eq!(list.iter().filter(|t| *t == "same name and length, other bytes").count(), 2, "{list:?}");
+    assert_eq!(list.iter().filter(|t| *t == "Relink").count(), 3, "{list:?}");
+    assert!(rig.app.message().contains("two files that differ fit kick.wav"), "{}", rig.app.message());
+
+    // Relink all takes the snare and leaves the kick to be chosen.
+    rig.click(media.relink_all.expect("Relink all is offered").center(), NONE);
+    rig.settle();
+    assert_eq!(rig.app.offline(), [ids[0]]);
+    assert_eq!(rig.undo_title().as_deref(), Some("Relink media"));
+    assert!(rig.app.message().contains("1 has two files that differ: choose one"), "{}", rig.app.message());
+    // The second kick, by its own Relink.
+    let second = rig.media().offers_of(ids[0])[1].clone();
+    assert!(second.file.starts_with(place.join("b")));
+    rig.click(second.relink.center(), NONE);
+    rig.settle();
+    assert!(rig.app.offline().is_empty(), "{}", rig.app.message());
+    assert_eq!(rig.paths()[0], place.join("b").join("kick.wav").to_string_lossy());
+    assert!(rig.media().offers.is_empty());
+    assert!(rig.media().find.is_none(), "nothing is missing: no Find missing files");
 }
