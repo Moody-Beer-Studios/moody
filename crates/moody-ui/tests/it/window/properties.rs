@@ -82,3 +82,21 @@ fn the_file_block_says_what_the_file_is_and_used_by_selects_the_items_that_play_
     rig.palette("Select the items that play a file", &["properties-file-bass.wav"]);
     assert_eq!(rig.selected_items(), both);
 }
+
+#[test]
+fn the_folders_button_shows_the_file_in_the_finder_and_the_palette_does_too_by_name() {
+    let mut rig = Rig::with_tracks("properties-reveal", &["bass", "keys"]);
+    rig.click(rig.at(1.0, 0, 0.5), NONE);
+    rig.key(Key::I, CMD);
+    rig.frame(vec![], NONE);
+    let button = rig.app.properties_reveal().expect("the folder has its button");
+    rig.look_at("folder", rig.app.properties_rect().unwrap().expand(8.0));
+    rig.click(button.center(), NONE);
+    let file = |rig: &Rig| rig.app.revealed().last().and_then(|f| f.file_name()).map(|n| n.to_string_lossy().to_string());
+    assert_eq!(file(&rig).as_deref(), Some("properties-reveal-bass.wav"));
+    assert!(rig.app.properties_rect().is_some(), "the window stays");
+    // The keys' file, by name.
+    rig.palette("Show a file in the Finder", &["properties-reveal-keys.wav"]);
+    assert_eq!(file(&rig).as_deref(), Some("properties-reveal-keys.wav"));
+    assert_eq!(rig.app.revealed().len(), 2);
+}

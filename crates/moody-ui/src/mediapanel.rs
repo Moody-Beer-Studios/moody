@@ -380,6 +380,7 @@ impl App {
                 self.start_relink(expand(path), chosen);
             }
             crate::properties::SELECT_ITEMS => self.select_items_of(args["source"].as_str().and_then(|s| s.parse().ok())),
+            crate::properties::REVEAL => self.reveal_file(args["source"].as_str().and_then(|s| s.parse().ok())),
             "media.collect" => self.start_collect(),
             "media.cancel" => match &self.files.task {
                 Some(task) if !task.is_done() => task.cancel(),

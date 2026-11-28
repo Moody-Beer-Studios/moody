@@ -152,6 +152,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "‹",
                 "media.collect",
                 crate::properties::SELECT_ITEMS,
+                crate::properties::REVEAL,
             ],
             &["project.set_rate"],
             &["drum_maps.open_file"],

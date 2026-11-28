@@ -496,6 +496,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         "used by, where is it used, same file, same source, items of a file, media",
         SELECT_ITEMS_PARAMS,
     ),
+    with(
+        crate::properties::REVEAL,
+        "Show a file in the Finder",
+        "reveal, finder, folder, where is the file, open the folder, media",
+        SELECT_ITEMS_PARAMS,
+    ),
     command("media.collect", "Collect media into the project", "consolidate, copy, gather, share, external, audio files"),
     command("media.cancel", "Cancel the relink or collect", "stop, abort, media"),
     with(
