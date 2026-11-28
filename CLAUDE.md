@@ -11,7 +11,7 @@ the window. It is the source of truth and the place to iterate: the user comment
 Claude Desktop, and the reply fixes it there. `docs/design/window-layout/` is a copy of its
 files, pulled for agents that build from a file and for editing:
 
-- `index.html`, the written sections; `page.css`; `mock/01-base.js` to `mock/12-…`, the mock's
+- `index.html`, the written sections; `page.css`; `mock/01-base.js` to `mock/13-…`, the mock's
   script in parts of 10 to 40 KB, loaded in order and sharing one scope (each starts with
   what it holds). A change to one part of the mock reads and publishes that file alone.
 - **Pull before editing**: read the artifact with the Artifact tool (`paths`: every file),

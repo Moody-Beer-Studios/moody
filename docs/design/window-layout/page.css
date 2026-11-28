@@ -698,3 +698,25 @@ td.k { white-space: nowrap; }
 .mfind { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 8px 0; font-size: 11px; }
 .mrow.moffer { cursor: default; } .mrow.moffer > span:first-child { padding-left: 10px; color: var(--text); }
 .mrow.moffer .st { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* Submenus (#menus, proposal): a line ending in › opens its lines beside it. */
+.menu .mi.sub { position: relative; }
+.menu .mi.sub > .k { font: 13px var(--f-ui); }
+.menu .subm { display: none; position: absolute; left: calc(100% + 2px); top: -5px; z-index: 31; }
+.menu .subm.left { left: auto; right: calc(100% + 2px); }
+.menu .mi.sub:hover { background: var(--line); }
+.menu .mi.sub:hover > .subm { display: block; }
+/* The plan of the menus on the page: now and proposed, side by side. */
+.mplan { background: var(--bg); color: var(--text); border-radius: 10px; padding: 14px; font-family: var(--f-ui); }
+.mptabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.mptabs .chipbtn.on { border-color: var(--pg-accent); color: var(--pg-accent); }
+.mpcols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.mph { font-size: 11px; color: var(--dim); margin: 0 0 6px 2px; }
+.mpbox { max-height: 640px; overflow: auto; }
+.mpbox.open { overflow: visible; max-height: none; }
+.mplan .menu { position: relative; display: inline-block; min-width: 260px; max-width: 100%; }
+.mplan .menu .subm { position: absolute; display: none; min-width: 240px; }
+.mplan .menu .mi.sub:hover > .subm { display: block; }
+.mpnone { font-size: 12px; color: var(--dim); }
+@media (max-width: 760px) { .mpcols { grid-template-columns: 1fr; } }
+.menu .subm .mi, .mplan .menu .mi { white-space: nowrap; }
