@@ -135,6 +135,16 @@ pub struct MidiTake {
     pub ended: Option<f64>,
 }
 
+/// A note struck for step input: when (nanoseconds on the device's clock), its channel
+/// from 0, its pitch and its velocity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StepNote {
+    pub at_ns: u64,
+    pub ch: u8,
+    pub pitch: u8,
+    pub vel: u8,
+}
+
 pub(crate) struct MidiIo {
     pub(crate) sim: Option<Arc<SimMidi>>,
     real: Option<Real>,
@@ -146,6 +156,9 @@ pub(crate) struct MidiIo {
     recording: Option<Vec<Taking>>,
     capture_secs: f64,
     held: Vec<Held>,
+    /// While the Editor's step input is on: what it hears, and the notes struck since it
+    /// last asked.
+    step: Option<(MidiIn, Vec<StepNote>)>,
     /// Where the window's playhead stands, which MIDI played while stopped lands at, and a
     /// count of its moves while stopped (each begins another stretch).
     playhead: f64,
@@ -178,6 +191,7 @@ impl MidiIo {
             recording: None,
             capture_secs: crate::CAPTURE_SECS,
             held: Vec::new(),
+            step: None,
             playhead: 0.0,
             moves: 0,
             last: None,
@@ -334,6 +348,13 @@ impl MidiIo {
                 Heard { pos: at + (e.at_ns.saturating_sub(first)) as f64 / 1e9, ..e }
             };
             self.last = Some(key);
+            if let Some((input, struck)) = &mut self.step
+                && input.hears(port, ch)
+                && e.bytes[0] & 0xf0 == 0x90
+                && e.bytes[2] > 0
+            {
+                struck.push(StepNote { at_ns: e.at_ns, ch, pitch: e.bytes[1], vel: e.bytes[2] });
+            }
             let mut taken: Vec<TrackId> = Vec::new();
             if let Some(takes) = &mut self.recording {
                 for take in takes.iter_mut().filter(|t| t.input.hears(port, ch)) {
@@ -399,6 +420,21 @@ impl MidiIo {
         // the last take, which lands last and so plays.
         out.sort_by_key(|(at_ns, _)| *at_ns);
         out.into_iter().map(|(_, take)| take).collect()
+    }
+
+    /// Starts or stops keeping the notes struck on `input`, for step input.
+    pub(crate) fn set_step(&mut self, input: Option<MidiIn>) {
+        self.pump();
+        match (input, &mut self.step) {
+            (Some(input), Some((was, _))) => *was = input,
+            (input, step) => *step = input.map(|i| (i, Vec::new())),
+        }
+    }
+
+    /// The notes struck for step input since the last call, oldest first.
+    pub(crate) fn step_notes(&mut self) -> Vec<StepNote> {
+        self.pump();
+        self.step.as_mut().map(|(_, struck)| std::mem::take(struck)).unwrap_or_default()
     }
 
     /// Starts keeping what these tracks hear, from now.

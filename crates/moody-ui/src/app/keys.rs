@@ -179,6 +179,8 @@ impl App {
         // While the button is down it is a gesture of the place the press is on.
         if self.hand.holding() {
             self.does(crate::gestures::Kind::Escape);
+        } else if self.stepping() {
+            return self.toggle_step();
         }
         if self.close_fx_list()
             || self.inspector.held.take().is_some()
@@ -315,6 +317,9 @@ impl App {
                         }
                         self.tool_down = None;
                     }
+                    continue;
+                }
+                if self.step_key(key, modifiers.is_none()) {
                     continue;
                 }
                 if key == Key::Escape {

@@ -334,6 +334,11 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("editor.select_previous", "Select the previous note", "note before, step through notes, midi"),
     with("editor.nudge", "Nudge notes by the editor's grid", "move notes, arrow keys, shift notes, midi", NUDGE_PARAMS),
     command("editor.quantize", "Quantize to the editor's grid", "snap notes, timing, quantise, midi"),
+    command(
+        crate::editor::TOGGLE_STEP,
+        "Step input on or off",
+        "step entry, step record, write notes one at a time, midi keyboard, chord, rest, tie",
+    ),
     with(
         crate::editor::GRID,
         "Editor grid",

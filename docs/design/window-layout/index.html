@@ -103,7 +103,7 @@
             <tr><td>Pointer shapes</td><td class="k"><a href="#pointers"><code>#pointers</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Audio editor: Waveform and Pitch views, a gain line, the sound faint behind the notes, the start and end of a note</td><td class="k"><a href="#audio"><code>#audio</code></a></td><td><span class="tag built">the gain line, the Waveform view and the Pitch view without edits as built</span> <span class="tag built">editing notes, fades, the gain handle and warp markers in the Editor as built</span> <span class="tag built">a formant shift per note: as built</span> <span class="tag built">selecting gain points with the stretch: as built</span></td></tr>
             <tr><td>Controller lanes in the Editor · one MIDI channel at a time · changing a drum map in the grid</td><td class="k"><a href="#editor"><code>#editor</code></a></td><td><span class="tag built">controller lanes: all of the proposal: as built</span> <span class="tag built">one channel at a time: as built, but <i>As written</i> on a hardware output</span> <span class="tag built">changing a drum map in the grid: as built, but the pitch by pad</span></td></tr>
-            <tr><td>Step input</td><td class="k"><a href="#editor"><code>#editor</code></a></td><td><span class="tag new">proposal</span></td></tr>
+            <tr><td>Step input</td><td class="k"><a href="#editor"><code>#editor</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Listen tool</td><td class="k"><a href="#items"><code>#items</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Notes panel on the right, a browser</td><td class="k"><a href="#open"><code>#open</code></a></td><td><span class="tag not">planned, not designed</span></td></tr>
           </tbody>
@@ -1015,20 +1015,20 @@
         </ul>
         <div class="here"><b>Decided here</b><ul>
           <li>The panel's buttons are right-aligned in its line, the two views as one segmented control. In the app they start 240 points in and drop out where they do not fit.</li>
-          <li>Not built, so not drawn here: step input (proposed below), and any editor for audio (proposed in <a href="#audio">Audio in the Editor</a>).</li>
+          <li>Not built, so not drawn here: any editor for audio (proposed in <a href="#audio">Audio in the Editor</a>).</li>
         </ul></div>
-        <div class="here"><b>Proposal: step input</b> (2026-11-28)<ul>
-          <li><b>A button <i>Step</i> in the Editor's line</b>, after Quantize, lit while on (<code>editor.toggle_step</code>, in the Editor menu and the palette, no key by default). On, the Editor's playhead is the step cursor, a line in the accent colour at the grid line at or after it.</li>
+        <div class="here"><b>Step input</b> (proposed and built 2026-11-28; Beer chose the grid for the length)<ul>
+          <li><b>A button <i>Step</i> in the Editor's line</b>, after Quantize's strengths, lit while on (<code>editor.toggle_step</code>, in the Editor menu and the palette, no key by default). On, the Editor's playhead is the step cursor, a line in the accent colour at the grid line at or after it.</li>
           <li><b>A note played</b> on the track's MIDI input is written at the cursor, as long as the grid's step, at the velocity it was played with, and the cursor moves on one step. Notes that start within 50 ms of each other are a chord: one step. Holding a note while another is played ties nothing; each is its own note.</li>
           <li><b>Keys while it is on:</b> <kbd>→</kbd> moves on a step with no note (a rest), <kbd>←</kbd> back one, <kbd>⌫</kbd> takes back the last step written and moves back to it, <kbd>⇥</kbd> lengthens the last step's notes by a step (a tie). <kbd>Esc</kbd> or the button turns it off. Every step written is one undo step.</li>
           <li><b>The length is the grid's</b> (<a href="#editor-grid">the grid chosen by hand</a>, tuplets too): one control fewer, and the grid already says what a step is. Dotted and triplet steps come from the grid's own choices.</li>
           <li><b>The item grows</b> to take a note written past its end, as Draw does. With no MIDI item selected the button is greyed.</li>
           <li><b>Not</b> the computer keyboard as a piano: the keys above stay the timeline's. That is a separate proposal if it is wanted.</li>
         </ul></div>
-        <div class="here build"><b>To build</b><ul>
-          <li>An action <code>note.step</code> (the item, a pitch list, a start, a length, a velocity), one undo step; the MIDI input read in the window while step is on (<code>midi.rs</code> has the track's input).</li>
-          <li>The rig asserts: with Step on and the grid at 1/8, three notes played (through <code>rig.midi_in</code>, to add) write three eighths one after another; a chord of three is one step; <kbd>→</kbd> leaves a rest; <kbd>⌫</kbd> removes the last chord and the cursor is back on it; <kbd>⇥</kbd> makes the last a quarter.</li>
-          <li>The mock: a state <i>Step input</i> with the button lit, the cursor and two steps written.</li>
+        <div class="here"><b>Built</b><ul>
+          <li><code>note.step</code> (the item, a start and a length in beats, the pitches and their velocities by commas, a channel; or <code>tie</code>, beats to lengthen the notes named) is one undo step, <i>Write a step</i>, and grows the item to hold what it writes. <code>editor.toggle_step</code> is in the Editor menu and the palette.</li>
+          <li>The engine keeps the notes struck on the track's MIDI input while step input is on (<code>Engine::set_step_midi</code>, <code>step_notes</code>); the window gathers a chord for 50 ms and writes it. The keys are taken with no modifier held, wherever the last press was.</li>
+          <li>In the code: <code>crates/moody-ui/src/editor/step.rs</code>; <code>moody-core/src/midi.rs</code> <code>step</code>. Test <code>editor::step_input_writes_what_is_played_a_grid_step_each_with_rests_a_chord_taken_back_and_a_tie</code>.</li>
         </ul></div>
 
         <h3 id="editor-grid">The grid chosen by hand, tuplets too</h3>
@@ -2058,7 +2058,7 @@
         <ul>
           <li>Does the header's volume want a real fader at large row heights, or is the bar enough?</li>
           <li>Should the selected track's header get a third line with its fx chain spelled out, when there is room?</li>
-          <li><b>Step input in the Editor</b>: proposed in <a href="#editor">Editor</a>, the grid giving the length.</li>
+          <li><b>Step input in the Editor</b>: built, in <a href="#editor">Editor</a>.</li>
           <li><b>The Listen tool</b>: built, in <a href="#items">Items</a>.</li>
           <li><b>Docks.</b> <a href="#lower">Panels</a> has one dock, below, for the Mixer and the Editor. Where does the notes panel go when it comes: a third tenant below, or a window as the Arrangement is?</li>
           <li><b>Loop recording</b> shows nothing of the earlier passes until it stops. Should each pass appear as a lane as it ends?</li>
