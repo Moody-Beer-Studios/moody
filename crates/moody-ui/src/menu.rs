@@ -476,6 +476,8 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "›Arrangement",
                 "arrangement.choose",
                 "arrangement.show",
+                crate::arrangements::NEXT,
+                crate::arrangements::PREVIOUS,
                 "arrangement.new",
                 "arrangement.duplicate",
                 "arrangement.rename",

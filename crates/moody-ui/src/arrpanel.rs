@@ -426,6 +426,16 @@ impl App {
                 if let Some(start) = start.filter(|_| !self.playing) {
                     self.does(Kind::Click);
                     self.act("cursor.set", json!({ "seconds": start }));
+                } else if self.playing && self.arrangement_on_show() == self.session.view().arrangement {
+                    // While it plays, the entry is queued: played from the next bar line.
+                    let sections = &self.session.project().props.sections;
+                    let first = self
+                        .arrangement()
+                        .and_then(|a| (0..a.played(sections).len()).find(|n| a.entry_of(sections, *n) == Some(index)));
+                    if let (Some(to), Some(now)) = (first, self.entry_now) {
+                        self.does(Kind::Click);
+                        self.queue_entry(now, to);
+                    }
                 }
             }
             _ => {}
@@ -496,6 +506,7 @@ impl App {
         };
 
         let clip = painter.with_clip_rect(layout.entries);
+        let waiting = self.entry_waiting().filter(|_| shown == chosen);
         // The entry that plays now is lit.
         let playing =
             self.entry_now.filter(|_| self.playing && shown == chosen).zip(listed).and_then(|(n, a)| a.entry_of(sections, n));
@@ -520,6 +531,10 @@ impl App {
                     crate::kit::button::cancel(&clip, t, r.remove);
                     if dragged {
                         clip.rect_filled(r.rect, 3.0, t.bg.gamma_multiply(0.55));
+                    }
+                    // The entry a step waits to play, outlined until the bar line.
+                    if waiting == Some(r.index) {
+                        clip.rect_stroke(r.rect, 3.0, Stroke::new(1.5, t.accent), StrokeKind::Inside);
                     }
                 }
             }

@@ -166,3 +166,44 @@ fn recording_is_off_while_an_arrangement_is_chosen_and_says_so() {
     rig.key(Key::R, NONE);
     assert!(rig.app.recording());
 }
+
+#[test]
+fn next_and_previous_entry_step_at_the_bar_line_while_playing_and_move_the_playhead_when_stopped() {
+    let test = "arrangement-step";
+    let mut rig = Rig::simulated(test, vec![wav(&format!("{test}-one.wav")), wav(&format!("{test}-two.wav"))]);
+    let session = rig.app.session_mut();
+    // 120 bpm, a bar 2 s: A 0 to 4 s, B 4 to 8 s, C 8 to 12 s; "Live" plays A, C, B.
+    for (n, name) in ["A", "B", "C"].iter().enumerate() {
+        session.run("section.add", json!({ "name": name, "at_bar": 2 * n + 1, "bars": 2 })).unwrap();
+    }
+    session.run("arrangement.new", json!({ "name": "Live" })).unwrap();
+    session.run("arrangement.move_entry", json!({ "entry": 3, "to": 2 })).unwrap();
+    rig.frame(vec![], NONE);
+    // Stopped, it moves the playhead to the next entry's section: C.
+    rig.playhead_to(1.0);
+    rig.app.run_menu("arrangement.next_entry");
+    assert!((rig.cursor() - 8.0).abs() < 1e-6, "{}", rig.cursor());
+    rig.app.run_menu("arrangement.previous_entry");
+    assert!(rig.cursor().abs() < 1e-6, "{}", rig.cursor());
+    // Playing bar 1 of A, Next waits for bar 2's line and plays C from there.
+    rig.key(Key::Space, NONE);
+    rig.wait(1.0);
+    rig.app.run_menu("arrangement.next_entry");
+    rig.wait(0.5);
+    assert!((rig.cursor() - 1.5).abs() < 0.1, "still in A until the bar line: {}", rig.cursor());
+    assert!(says(&rig, "Live · 1 of 3"), "{:?}", top(&rig));
+    rig.wait(1.0);
+    rig.wait(0.1);
+    assert!((rig.cursor() - 8.6).abs() < 0.15, "C from the bar line: {}", rig.cursor());
+    assert!(says(&rig, "Live · 2 of 3"), "{:?}", top(&rig));
+    // Previous from C: at C's next bar line (10 s), back to A.
+    rig.app.run_menu("arrangement.previous_entry");
+    rig.wait(1.0);
+    rig.wait(0.5);
+    assert!((rig.cursor() - 0.2).abs() < 0.15, "A again: {}", rig.cursor());
+    assert!(says(&rig, "Live · 1 of 3"), "{:?}", top(&rig));
+    // After A, C follows as the arrangement has it.
+    rig.wait(2.0);
+    rig.wait(2.0);
+    assert!(rig.cursor() > 8.0 && rig.cursor() < 12.0, "C after A: {}", rig.cursor());
+}

@@ -45,7 +45,7 @@ impl App {
 
     /// Gives the engine the stretches of the arrangement chosen, or none: while a take is
     /// made and round a loop the timeline plays as it lies.
-    pub(super) fn sync_route(&mut self) {
+    pub(crate) fn sync_route(&mut self) {
         let legs: Vec<(f64, f64)> = self.legs().iter().map(|l| (l.start, l.end)).collect();
         let wanted = Some(legs).filter(|l| !l.is_empty() && self.recording.is_none() && !self.loop_on());
         if wanted != self.route_sent {
@@ -102,6 +102,7 @@ impl App {
             self.engine.stop();
             self.playing = false;
         }
+        self.stepped = None;
         // The engine is not sought: it is when playback starts, and a seek would clear what
         // the meters measured, which is read once the music has stopped.
         if let Some(origin) = self.play_origin.take().filter(|_| back) {

@@ -7,8 +7,21 @@ use crate::app::App;
 use crate::commands::Entry;
 use crate::palette::Choice;
 use crate::plugins::keep;
-use moody_model::{Arrangement, Leg};
+use moody_model::{Arrangement, ArrangementId, Leg};
 use serde_json::json;
+
+/// Next and previous entry of the arrangement that plays, by hand.
+pub(crate) const NEXT: &str = "arrangement.next_entry";
+pub(crate) const PREVIOUS: &str = "arrangement.previous_entry";
+
+/// A step to another entry, by hand: the arrangement, the played section it goes to, and
+/// the stretches the engine plays meanwhile (the one being played cut at the bar line,
+/// then the rest from there).
+pub(crate) struct Stepped {
+    pub arrangement: ArrangementId,
+    pub to: usize,
+    pub legs: Vec<Leg>,
+}
 
 /// The id of the palette line that plays an arrangement: this, then the arrangement's id.
 pub(crate) const ARRANGEMENT_LINE: &str = "arrangement:";
@@ -47,7 +60,81 @@ impl App {
 
     /// The stretches the arrangement chosen plays; none without one, or with nothing in it.
     pub(crate) fn legs(&self) -> Vec<Leg> {
-        self.arrangement().map(|a| a.legs(&self.session.project().props.sections)).unwrap_or_default()
+        let Some(a) = self.arrangement() else { return Vec::new() };
+        match &self.stepped {
+            Some(stepped) if stepped.arrangement == a.id => stepped.legs.clone(),
+            _ => a.legs(&self.session.project().props.sections),
+        }
+    }
+
+    /// Next or previous entry (`by` 1 or -1), each time an entry is repeated counting once.
+    /// While it plays, the step is made at the next bar line (at the section's end, when
+    /// that comes first) with the engine's short fade of a jump; stopped, the playhead goes
+    /// to that entry's section.
+    pub(crate) fn step_entry(&mut self, by: i64) {
+        let Some(a) = self.arrangement() else {
+            return self.message = "no arrangement plays: choose one to step through".into();
+        };
+        let sections = &self.session.project().props.sections;
+        let played: Vec<(f64, f64)> = a.played(sections).iter().map(|s| (s.start, s.end())).collect();
+        let Some(last) = played.len().checked_sub(1) else { return };
+        let cursor = self.cursor();
+        let now = match self.playing {
+            true => self.entry_now,
+            false => played.iter().position(|(start, end)| cursor >= start - 1e-9 && cursor < *end),
+        };
+        let to = match now {
+            Some(n) => (n as i64 + by).clamp(0, last as i64) as usize,
+            None if by > 0 => 0,
+            None => last,
+        };
+        if now == Some(to) {
+            return self.message = format!("“{}” has no entry {} this one", a.name, if by > 0 { "after" } else { "before" });
+        }
+        match (self.playing, now) {
+            (true, Some(now)) => self.queue_entry(now, to),
+            (true, None) => {}
+            (false, _) => self.act("cursor.set", json!({ "seconds": played[to].0 })),
+        }
+    }
+
+    /// While the arrangement plays in its played section `now`: goes on to its played
+    /// section `to` at the next bar line, or at `now`'s end when that comes first.
+    pub(crate) fn queue_entry(&mut self, now: usize, to: usize) {
+        let Some(a) = self.arrangement() else { return };
+        let id = a.id;
+        let sections = &self.session.project().props.sections;
+        let played: Vec<(f64, f64)> = a.played(sections).iter().map(|s| (s.start, s.end())).collect();
+        let (Some(&(start, end)), true) = (played.get(now), to < played.len()) else { return };
+        let tempo = self.tempo();
+        let bar = tempo.bar_at(tempo.beat_at(self.cursor() + 1e-6)).0;
+        let line = tempo.secs_at(tempo.beat_of_bar(bar + 1));
+        // The stretch being played ends at the line; from there on, the entries from `to`.
+        let mut legs = vec![Leg { start, end: line.min(end), entry: now }];
+        let mut rest: Vec<Leg> = Vec::new();
+        for (entry, (start, end)) in played.iter().enumerate().skip(to) {
+            match rest.last_mut() {
+                Some(l) if (l.end - start).abs() <= 1e-6 => l.end = *end,
+                _ => rest.push(Leg { start: *start, end: *end, entry }),
+            }
+        }
+        legs.extend(rest);
+        self.stepped = Some(Stepped { arrangement: id, to, legs });
+        self.sync_route();
+        self.engine.set_leg(0);
+    }
+
+    /// The entry a step waits to play, for tests.
+    pub fn entry_waiting_now(&self) -> Option<usize> {
+        self.entry_waiting()
+    }
+
+    /// The entry a step waits to play, counted among the arrangement's entries (not their
+    /// repeats), until it plays.
+    pub(crate) fn entry_waiting(&self) -> Option<usize> {
+        let stepped = self.stepped.as_ref().filter(|s| self.playing && self.entry_now != Some(s.to))?;
+        let a = self.arrangement().filter(|a| a.id == stepped.arrangement)?;
+        a.entry_of(&self.session.project().props.sections, stepped.to)
     }
 
     /// Where playback starts from `cursor` with an arrangement chosen: there, when a

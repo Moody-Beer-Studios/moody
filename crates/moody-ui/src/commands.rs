@@ -467,6 +467,16 @@ pub(crate) const COMMANDS: &[Command] = &[
     with("track.remove_preset", "Remove track preset", "delete track preset, track template", TRACK_PRESET_PARAMS),
     command("click.panel", "Edit the click per bar", "metronome, click pattern, accents, silent beats, per bar, lower zone"),
     command("arrangement.panel", "Arrangements", "song structure, setlist, arranger, chain, order of sections, lower zone"),
+    command(
+        crate::arrangements::NEXT,
+        "Next entry of the arrangement, at the bar line",
+        "skip, step, jump ahead, next section, live, setlist",
+    ),
+    command(
+        crate::arrangements::PREVIOUS,
+        "Previous entry of the arrangement, at the bar line",
+        "back, step, jump back, previous section, again, live, setlist",
+    ),
     command("media.panel", "Media files", "missing, offline, moved, audio files, relink, collect, sources, lower zone"),
     with(
         "media.find",

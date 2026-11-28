@@ -236,3 +236,19 @@ fn an_arrangement_shown_is_changed_while_another_plays_on_unchanged() {
     assert!(rig.app.playing());
     assert!(rig.texts_in(rig.arranger().zone).iter().any(|t| t.starts_with("Not playing · 4 sections")));
 }
+
+#[test]
+fn a_click_on_an_entry_while_playing_queues_it_outlined_from_the_next_bar_line() {
+    let mut rig = Rig::for_arranging("arranger-queue");
+    rig.playhead_to(0.0);
+    rig.key(Key::Space, NONE);
+    rig.wait(0.5);
+    let chorus = rig.arranger().rows[2].rect;
+    rig.click(chorus.left_center() + vec2(60.0, 0.0), NONE);
+    assert_eq!(rig.app.entry_waiting_now(), Some(2), "the Chorus waits");
+    // Intro is a bar: at its end (2 s) the Chorus (4 to 6 s) plays, and nothing waits.
+    rig.wait(1.0);
+    rig.wait(1.0);
+    assert!((rig.cursor() - 4.5).abs() < 0.15, "the Chorus: {}", rig.cursor());
+    assert_eq!(rig.app.entry_waiting_now(), None);
+}
