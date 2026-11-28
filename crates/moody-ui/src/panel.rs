@@ -333,6 +333,18 @@ impl App {
         close.contains(p) || window.contains(p)
     }
 
+    /// The tooltips of the cross and the window button at the end of `lower`'s line.
+    pub(crate) fn line_end_tips(&self, pointer: &crate::pointer::Pointer, lower: Lower, close: Rect) {
+        let (name, toggle) = match lower {
+            Lower::Editor => ("Close the editor", "view.toggle_editor"),
+            _ => ("Close the mixer", "view.toggle_mixer"),
+        };
+        self.tip(pointer, close, name, toggle);
+        let out = self.out.of(lower).is_some();
+        let window = close.translate(vec2(-BUTTON_H - 2.0, 0.0));
+        self.tip_of(pointer, window, if out { crate::panelwindow::DOCK } else { crate::panelwindow::UNDOCK });
+    }
+
     /// The top edge of `zone`, by which `lower` is resized: none in a window of its own.
     pub(crate) fn grip_of(&self, lower: Lower, zone: Rect) -> Rect {
         if self.out.of(lower).is_some() { Rect::NOTHING } else { grip_rect(zone) }
@@ -403,6 +415,7 @@ impl App {
             Lower::Editor => self.editor_panel(ui, &painter, zone),
             Lower::Arrangement => self.arrangement_panel(ui, &painter, zone),
         }
+        self.show_tip(ui);
     }
 }
 

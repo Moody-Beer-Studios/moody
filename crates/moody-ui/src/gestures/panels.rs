@@ -175,6 +175,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("After a double click with the button still down nothing is held, and Escape does what it does with no button down"),
     on(&[GRIP], Hover, ANY, Keys::ANY, "The pointer says the edge can be dragged. The edge itself lights only while it is held.")
         .cursor("ResizeVertical"),
+    on(&[CLOSE, TO_WINDOW], Hover, ANY, Keys::ANY, "The button lifts. After a rest a tooltip gives its name, its key and its action."),
     on(&[CLOSE], Click, ANY, Keys::ANY, "Hides the panel, as its key does: a panel in a window of its own stays there, and its key opens that window again. On the press.")
         .when("The mixer and the Editor: the other four panels have no line of this kind"),
     on(&[TO_WINDOW], Click, ANY, Keys::ANY, "Puts the panel in a window of its own, and the lower zone shows the other of the two. In that window: puts it back into the main window, in place of the other. On the press.")

@@ -65,6 +65,7 @@ mod settingswindow;
 mod takes;
 mod theme;
 mod timeline;
+mod tips;
 mod titlebar;
 mod topbar;
 mod tracklist;

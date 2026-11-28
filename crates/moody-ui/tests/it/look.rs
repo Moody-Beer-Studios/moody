@@ -490,6 +490,40 @@ fn a_tooltip_waits_for_the_pointer_to_rest_and_goes_when_it_leaves() {
     assert!(!tip(&rig), "gone once the pointer has left");
 }
 
+#[test]
+fn the_headers_the_strips_and_the_panels_buttons_name_themselves_in_a_tooltip() {
+    let mut rig = Rig::new("look-tips");
+    let tip = |rig: &mut Rig, at: eframe::egui::Pos2| {
+        rig.move_to(at, NONE);
+        rig.wait(1.0);
+        rig.frame(vec![], NONE);
+        rig.frame(vec![], NONE);
+        rig.texts().into_iter().map(|(_, text)| text).collect::<Vec<String>>()
+    };
+    let says = |texts: &[String], parts: &[&str]| {
+        for part in parts {
+            assert!(texts.iter().any(|t| t == part), "{part:?} is not in the tooltip: {texts:?}");
+        }
+    };
+    let mute = rig.head(0).buttons.expect("the header has buttons")[0];
+    says(&tip(&mut rig, mute.center()), &["Mute or unmute tracks", "track.toggle_mute"]);
+    rig.wait(0.5);
+    rig.look_at("header", mute.expand2(vec2(40.0, 10.0)).with_max_y(mute.bottom() + 60.0).with_max_x(mute.right() + 200.0));
+    rig.open_mixer();
+    let phase = rig.strip(0).buttons.expect("the strip has buttons")[0];
+    says(&tip(&mut rig, phase.center()), &["Invert or restore track polarity", "track.toggle_phase"]);
+    rig.wait(0.5);
+    rig.look_at("strip", phase.expand2(vec2(40.0, 10.0)).with_max_y(phase.bottom() + 60.0).with_max_x(phase.right() + 260.0));
+    let close = rig.mixer().close;
+    says(&tip(&mut rig, close.center()), &["Close the mixer", "view.toggle_mixer"]);
+    let window = rig.mixer().window;
+    says(&tip(&mut rig, window.center()), &["Panel in a window of its own", "view.undock_panel"]);
+    // Gone once the pointer has left.
+    rig.move_to(rig.app.layout().lanes.center(), NONE);
+    rig.frame(vec![], NONE);
+    assert!(!rig.texts().iter().any(|(_, t)| t == "view.undock_panel"));
+}
+
 /// An item's menu with its Transients submenu open beside it, once in each theme.
 #[test]
 fn an_items_menu_opens_a_submenu_beside_it() {

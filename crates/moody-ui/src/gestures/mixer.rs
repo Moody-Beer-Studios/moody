@@ -221,7 +221,8 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[MUTE, SOLO, ARM], Drag, T, ANY, "Swipes: the same button of each strip the pointer passes over takes the state the press gave, as one undo step with the press. A press on a selected track's M or S set all the selected; the swipe adds what it passes.")
         .when("Back over a strip already passed changes nothing; not on a click track's R"),
     nothing(&[PHASE], Drag, T, ANY, "polarity is switched one strip at a time"),
-    on(&[PHASE, MUTE, SOLO, ARM], Hover, T, ANY, "The button under the pointer lifts, while no press is held in the mixer."),
+    on(&[PHASE, MUTE, SOLO, ARM], Hover, T, ANY, "The button under the pointer lifts, while no press is held in the mixer; after a rest a tooltip gives its name, its key and its action."),
+    on(&[FX_ADD, SEND_ADD, OUTPUT, FORMAT], Hover, T, ANY, "After a rest a tooltip gives its name, its key and its action, while no press is held in the mixer."),
     on(&[FADER], Hover, T, ANY, "The handle lights in the text's colour, while no press is held in the mixer."),
     on(&[PARAM_ROW, PARAM_VALUE, PLUGIN_ROW], Hover, T, ANY, "The row lifts and its name comes up to the text's colour, while no press is held in the mixer.")
         .when("Not a parameter the plug-in only reports"),

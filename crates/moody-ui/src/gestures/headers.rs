@@ -95,6 +95,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[INPUT_BESIDE], Click, ANY, Keys::ANY, "Closes the menu and selects its track alone; the press goes no further.")
         .when("Anywhere in the window but on a row of the menu"),
     on(&[INPUT_ROW], Hover, ANY, Keys::ANY, "The row under the pointer lights up."),
+    on(&[MUTE, SOLO, ARM, AS_ONE, FREEZE, INSTRUMENT, FX_CHIP, FORMAT, AUTO_MODE, SENDS, OUTPUT], Hover, ANY, Keys::ANY, "M, S, R and the freeze button lift. After a rest a tooltip gives its name, its key and its action."),
     // The pan.
     on(&[PAN], Drag, ANY, Keys::PLAIN.free(CMD | ALT | CTRL), "Turns the pan knob of that track alone, which becomes the selection, as one undo step: up or right turns it right, 52 points from hard left to hard right, measured from the press; written to its automation lane when that is being written.")
         .when("Line 2. ⌘ and ⇧ do not select here")
