@@ -10,7 +10,7 @@ use crate::mixer::db_text;
 use crate::theme::Theme;
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{
-    ParamDesc, Readout, Unit, analyser, compressor, delay, eq, gate, limiter, loudness, reverb, saturator, tuner,
+    ParamDesc, Readout, Unit, analyser, compressor, delay, eq, gate, limiter, loudness, reverb, saturator, shimmer, tuner,
 };
 use moody_dsp::spectrum::Spectrum;
 
@@ -21,7 +21,7 @@ pub(crate) fn panel_width(name: &str) -> f32 {
     match name {
         "eq" | "analyser" => 360.0,
         "compressor" | "loudness" | "gate" | "tuner" => 236.0,
-        "limiter" | "reverb" | "delay" | "saturator" => 220.0,
+        "limiter" | "reverb" | "shimmer" | "delay" | "saturator" => 220.0,
         _ => 196.0,
     }
 }
@@ -34,6 +34,7 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "compressor" => (height - 100.0).clamp(80.0, 128.0),
         "limiter" => 64.0,
         "reverb" => 72.0,
+        "shimmer" => 96.0,
         "gate" => (height - 100.0).clamp(80.0, 110.0),
         "delay" => 80.0,
         "saturator" => (height - 100.0).clamp(80.0, 120.0),
@@ -50,8 +51,10 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
 pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String {
     // Filters that are out of the way at the end of their range say so.
     let off = match (builtin, desc.name) {
-        ("compressor", "sidechain_hp") | ("reverb" | "delay", "low_cut") | ("gate", "key_hp") => value <= desc.min + 0.5,
-        ("reverb" | "delay", "high_cut") | ("gate", "key_lp") => value >= desc.max - 0.5,
+        ("compressor", "sidechain_hp") | ("reverb" | "shimmer" | "delay", "low_cut") | ("gate", "key_hp") => {
+            value <= desc.min + 0.5
+        }
+        ("reverb" | "shimmer" | "delay", "high_cut") | ("gate", "key_lp") => value >= desc.max - 0.5,
         _ => false,
     };
     if off {
@@ -456,31 +459,121 @@ pub(crate) fn draw_limiter(painter: &Painter, t: &Theme, view: Rect, readout: Op
 }
 
 /// The reverb's decay as a sketch: the level of lows and of highs falling over time, after
-/// the pre-delay, on a dB scale where an exponential decay is a straight line.
+/// the pre-delay, on a dB scale where an exponential decay is a straight line. Frozen, both
+/// fall a little way and then hold.
 pub(crate) fn draw_reverb(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64) {
     let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 14.0));
     painter.rect_filled(area, 3.0, t.bg);
     let (decay, predelay, damping) = (value(reverb::DECAY), value(reverb::PREDELAY) / 1000.0, value(reverb::DAMPING));
+    let frozen = value(reverb::FREEZE) >= 0.5;
     // Twice the longest decay there is room for: long ones run off the end, as they do.
     let span = (predelay + decay * 1.2).clamp(0.5, 24.0);
     let x = |secs: f64| area.left() + area.width() * (secs / span).min(1.0) as f32;
     let y = |db: f64| area.top() + area.height() * (-db / 60.0).clamp(0.0, 1.0) as f32;
     let highs = decay * (1.0 - 0.85 * damping / 100.0);
+    // Frozen a third of the way along: what rang then holds.
+    let held = predelay + (span - predelay) / 3.0;
     for (rt, ink) in [(decay, t.text), (highs, t.dim)] {
-        let points = vec![
-            pos2(area.left(), y(-60.0)),
-            pos2(x(predelay), y(-60.0)),
-            pos2(x(predelay), y(0.0)),
-            pos2(x(predelay + rt), y(-60.0)),
-        ];
+        let mut points = vec![pos2(area.left(), y(-60.0)), pos2(x(predelay), y(-60.0)), pos2(x(predelay), y(0.0))];
+        if frozen {
+            let level = -60.0 * (held - predelay) / rt.max(0.05);
+            points.extend([pos2(x(held), y(level)), pos2(area.right(), y(level))]);
+            // Named over its own line where it holds.
+            let name = if rt == decay { "lows" } else { "highs" };
+            painter.text(pos2(area.right() - 4.0, y(level) - 1.0), Align2::RIGHT_BOTTOM, name, FontId::proportional(8.0), ink);
+        } else {
+            points.push(pos2(x(predelay + rt), y(-60.0)));
+        }
         painter.with_clip_rect(area).add(Shape::line(points, Stroke::new(1.4, ink)));
+    }
+    if frozen {
+        dashed_line(painter, x(held), area.top() + 2.0, area.bottom() - 2.0, t.accent);
     }
     painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
     let small = FontId::proportional(8.0);
     painter.text(pos2(area.left(), area.bottom() + 2.0), Align2::LEFT_TOP, "0", small.clone(), t.faint);
     painter.text(pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, format!("{span:.1} s"), small.clone(), t.faint);
-    painter.text(pos2(area.right() - 4.0, area.top() + 4.0), Align2::RIGHT_TOP, "lows", small.clone(), t.text);
-    painter.text(pos2(area.right() - 4.0, area.top() + 14.0), Align2::RIGHT_TOP, "highs", small, t.dim);
+    if frozen {
+        painter.text(
+            pos2(area.left() + 6.0, area.bottom() - 3.0),
+            Align2::LEFT_BOTTOM,
+            "Frozen",
+            FontId::monospace(9.0),
+            t.accent,
+        );
+    } else {
+        painter.text(pos2(area.right() - 4.0, area.top() + 4.0), Align2::RIGHT_TOP, "lows", small.clone(), t.text);
+        painter.text(pos2(area.right() - 4.0, area.top() + 14.0), Align2::RIGHT_TOP, "highs", small, t.dim);
+    }
+}
+
+/// A vertical line in dashes, where a tail was frozen.
+fn dashed_line(painter: &Painter, x: f32, top: f32, bottom: f32, ink: Color32) {
+    let mut at = top;
+    while at < bottom {
+        painter.line_segment([pos2(x, at), pos2(x, (at + 2.0).min(bottom))], Stroke::new(1.0, ink));
+        at += 5.0;
+    }
+}
+
+/// The shimmer's tail over time and pitch: the sound itself on its own row, then each step
+/// it climbs on the next, later and fainter by how much comes back. Frozen, every row holds.
+pub(crate) fn draw_shimmer(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64) {
+    let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 14.0));
+    painter.rect_filled(area, 3.0, t.bg);
+    let decay = value(shimmer::DECAY);
+    let amount = (value(shimmer::SHIMMER) / 100.0).clamp(0.0, 1.0);
+    let pitch = value(shimmer::PITCH).round().clamp(0.0, (shimmer::STEPS.len() - 1) as f64) as usize;
+    let step = shimmer::STEPS[pitch];
+    let frozen = value(shimmer::FREEZE) >= 0.5;
+    let span = (decay * 1.5).clamp(1.0, 40.0);
+    let plot = Rect::from_min_max(pos2(area.left() + 26.0, area.top() + 24.0), pos2(area.right() - 6.0, area.bottom() - 8.0));
+    let x = |secs: f64| plot.left() + plot.width() * (secs / span).clamp(0.0, 1.0) as f32;
+    // The sound's row at the foot when it climbs, at the top when it falls.
+    let rows = 3;
+    let row_y = |k: usize| {
+        let k = if step > 0.0 { k } else { rows - 1 - k };
+        plot.bottom() - plot.height() * k as f32 / (rows - 1) as f32
+    };
+    let held = span / 3.0;
+    for k in 0..rows {
+        let y = row_y(k);
+        let semis = step * k as f64;
+        let name = if k == 0 { "0".to_string() } else { format!("{}{}", if semis > 0.0 { "+" } else { "−" }, semis.abs()) };
+        painter.line_segment([pos2(plot.left(), y), pos2(plot.right(), y)], Stroke::new(1.0, t.line.gamma_multiply(0.5)));
+        small(painter, t, pos2(area.left() + 4.0, y), Align2::LEFT_CENTER, name);
+        // Each step up starts later, is quieter, and lasts a little longer.
+        let level = if k == 0 { 1.0 } else { (amount * 0.9).powi(k as i32) };
+        if level < 0.02 {
+            continue;
+        }
+        let start = decay * 0.12 * k as f64;
+        let length = decay * (1.0 + 0.3 * k as f64);
+        let thick = 7.0 * level.sqrt() as f32;
+        let ink = t.accent.gamma_multiply((0.35 + 0.65 * level) as f32);
+        let mut secs = start;
+        while secs < span {
+            let into = secs - start;
+            let rise = (into / (decay * 0.08).max(0.02)).min(1.0);
+            let shown = if frozen && secs > held { held - start } else { into };
+            let fall = (1.0 - shown / length).max(0.0);
+            let h = thick * (rise * fall) as f32;
+            if h > 0.3 {
+                let at = x(secs);
+                painter.rect_filled(Rect::from_min_max(pos2(at, y - h), pos2(at + 2.0, y + h)), 0.0, ink);
+            }
+            secs += span / plot.width() as f64 * 2.0;
+        }
+    }
+    if frozen {
+        dashed_line(painter, x(held), plot.top() - 8.0, area.bottom() - 2.0, t.accent);
+    }
+    painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    small(painter, t, pos2(plot.left(), area.bottom() + 2.0), Align2::LEFT_TOP, "0");
+    small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, format!("{span:.1} s"));
+    let said = format!("{}{} st · {:.0} %", if step > 0.0 { "+" } else { "−" }, step.abs(), amount * 100.0);
+    let (said, ink) = if frozen { (format!("Frozen · {said}"), t.accent) } else { (said, t.dim) };
+    painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, said, FontId::monospace(9.0), ink);
 }
 
 /// The analyser: its spectrum across the panel, on octaves, with its peaks held.

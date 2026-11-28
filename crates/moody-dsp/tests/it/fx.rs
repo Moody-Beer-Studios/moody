@@ -574,7 +574,20 @@ fn the_chooser_offers_the_built_ins_in_order() {
     let names: Vec<&str> = moody_dsp::fx::BUILTINS.iter().map(|b| b.name).collect();
     assert_eq!(
         names,
-        ["eq", "compressor", "limiter", "gate", "saturator", "reverb", "delay", "utility", "tuner", "analyser", "loudness"]
+        [
+            "eq",
+            "compressor",
+            "limiter",
+            "gate",
+            "saturator",
+            "reverb",
+            "shimmer",
+            "delay",
+            "utility",
+            "tuner",
+            "analyser",
+            "loudness"
+        ]
     );
     for b in moody_dsp::fx::BUILTINS {
         for p in b.params {

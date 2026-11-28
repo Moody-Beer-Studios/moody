@@ -1938,11 +1938,12 @@ missing slot, with why. Some plug-ins take seconds over a step that must run on 
 window's thread (Helix Native, about 1.8 s to initialise); that one frame still waits.
 
 Built in, drawn in Moody's own UI and usable inline on the strip:
-**EQ, compressor, gate, limiter, saturator, reverb, delay, utility (gain / phase / width /
-mono), tuner, spectrum analyser, loudness meter.**
+**EQ, compressor, gate, limiter, saturator, reverb, shimmer, delay, utility (gain / phase /
+width / mono), tuner, spectrum analyser, loudness meter.** More reverbs are planned (plate,
+spring, gated, reverse, convolution, a granular cloud; the design page's `#reverbs`).
 
 **As built (X-6).** The chooser offers EQ, Compressor, Limiter, Gate, Saturator, Reverb,
-Delay, Utility, Tuner, Analyser and Loudness, in that order, before the plug-ins. A built-in's panel has its own
+Shimmer, Delay, Utility, Tuner, Analyser and Loudness, in that order, before the plug-ins. A built-in's panel has its own
 picture under its title and its rows below it, the rows being the whole truth: every value
 is there, grouped under headings where it has groups ("Band 2"), scrolled by the wheel when
 they do not all fit. A number is dragged on its unit's law (a frequency by octaves, a time
@@ -1968,8 +1969,21 @@ click. A panel with a picture of frequencies is wider (360 points).
   reduction as a bar and a number.
 - **Limiter**: input gain, ceiling, release; the gain reduction as a bar and a number. It
   looks ahead 1.5 ms, which the mix compensates.
-- **Reverb**: size, decay, pre-delay, damping, low cut, high cut, width, mix; the picture
+- **Reverb**: size, decay, pre-delay, damping, modulation, low cut, high cut, width, mix,
+  freeze; the picture
   sketches how lows and highs die away after the pre-delay.
+  Modulation swings each line's length slowly (up to 1.2 ms, each at its own rate under
+  1.1 Hz), so a long tail does not ring on its lines' pitches; at 0, the default, the
+  reverb is as it was. Freeze makes the network lossless and shuts its input over 20 ms:
+  the tail holds, what is played goes past it dry, and thawed it dies at its decay again.
+  Frozen, the picture's lines hold flat and it says *Frozen*.
+- **Shimmer**: the reverb's network with its wet sound fed back into it through a pitch
+  shifter (two taps sweeping a 60 ms line, after Dattorro), so the tail climbs: size, decay,
+  damping, pitch (−12, +5, +7, +12, +19, +24 st), shimmer (how much comes back), modulation,
+  low cut, high cut, width, mix, freeze. The feedback is scaled by what the network keeps
+  so the loop never gains, high-passed at 60 Hz (a shift leaves DC where it is) and soft
+  clipped. The picture is the tail over time and pitch: the sound, then each step up later
+  and fainter, *+12 st · 45 %* at the top right.
 - **Analyser**: the spectrum across the panel on octaves, with slope (dB/oct around
   1 kHz), averaging and peak hold; a click on it lets go of the held peaks.
 - **Loudness** (EBU R 128): integrated loudness large, momentary and short-term as bars
