@@ -165,6 +165,11 @@ impl App {
         if self.other.is_some() {
             return self.message = "cannot record: the project is read-only".into();
         }
+        // An arrangement plays sections out of the timeline's order: a take would not land
+        // where it was played. Beer: recording is off while one is chosen.
+        if let Some(arrangement) = self.arrangement() {
+            return self.message = format!("cannot record while “{}” plays: choose Timeline to record", arrangement.name);
+        }
         if self.output_missing() {
             return self.message = WAITING.into();
         }
