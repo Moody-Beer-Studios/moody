@@ -10,7 +10,7 @@ use crate::commands::Entry;
 use crate::gestures::overlays as places;
 use crate::gestures::{Kind, Place};
 use crate::plugins::keep;
-use crate::pointer::Part;
+use crate::pointer::{Part, Pointer};
 use crate::theme::Theme;
 use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, pos2, vec2};
 use moody_model::{FxId, FxKind, FxSlot, TrackId};
@@ -30,6 +30,70 @@ pub(crate) struct FxList {
     hover: Option<Pos2>,
     /// The track whose list a press closed this frame: its chip, pressed, leaves it closed.
     closed: Option<TrackId>,
+    /// The name of a line, held since its press.
+    held: Option<Held>,
+}
+
+/// The name of a chain's line, held since its press: let go where it was it opens the
+/// fx's window, dragged it moves the fx up or down the chain.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Held {
+    fx: FxId,
+    at: Pos2,
+    /// Where the pointer is, once it has gone `DRAG_START` from the press.
+    moved: Option<Pos2>,
+}
+
+impl Held {
+    /// The fx, once the line is dragged.
+    pub(crate) fn moving(&self) -> Option<FxId> {
+        self.moved.map(|_| self.fx)
+    }
+}
+
+/// How far a held name goes before it is a drag.
+const DRAG_START: f32 = 4.0;
+
+/// What a held name came to this frame.
+pub(crate) enum Let {
+    Holding(Held),
+    Clicked(FxId),
+    Done,
+}
+
+/// The gap a dragged line would land in, among `movable`: before the line at that place,
+/// or after the last.
+fn gap(movable: &[FxListRow], y: f32) -> usize {
+    movable.iter().position(|row| y < row.rect.center().y).unwrap_or(movable.len())
+}
+
+/// Where `fx` goes in `chain` when let go in the gap `at` among `movable`; none where it is.
+fn chain_index(chain: &[FxId], movable: &[FxListRow], fx: FxId, at: usize) -> Option<usize> {
+    let rest: Vec<FxId> = chain.iter().copied().filter(|id| *id != fx).collect();
+    let after = movable[..at].iter().rev().map(|row| row.fx).find(|id| *id != fx);
+    let before = movable[at..].iter().map(|row| row.fx).find(|id| *id != fx);
+    let index = match (before, after) {
+        (Some(before), _) => rest.iter().position(|id| *id == before)?,
+        (None, Some(after)) => rest.iter().position(|id| *id == after)? + 1,
+        (None, None) => return None,
+    };
+    (chain.iter().position(|id| *id == fx) != Some(index)).then_some(index)
+}
+
+/// Draws where a dragged line would land: a line in the accent across the gap.
+pub(crate) fn draw_gap(painter: &Painter, t: &Theme, movable: &[FxListRow], held: Option<Held>) {
+    let Some((held, p)) = held.and_then(|held| held.moved.map(|p| (held, p))) else { return };
+    if !movable.iter().any(|row| row.fx == held.fx) {
+        return;
+    }
+    let at = gap(movable, p.y);
+    let y = match (movable.get(at), movable.last()) {
+        (Some(row), _) => row.rect.top() - 1.0,
+        (None, Some(last)) => last.rect.bottom() + 1.0,
+        (None, None) => return,
+    };
+    let x = movable[0].rect.x_range();
+    painter.hline(x, y, egui::Stroke::new(2.0, t.accent));
 }
 
 /// A line of the list: an fx of the chain.
@@ -101,8 +165,9 @@ impl App {
         self.fx_list.open.map(|(track, _)| track)
     }
 
-    /// Closes the list; whether one was open.
+    /// Closes the list, and lets go of a line held in it; whether one was open.
     pub(crate) fn close_fx_list(&mut self) -> bool {
+        self.fx_list.held = None;
         self.fx_list.open.take().is_some()
     }
 
@@ -116,24 +181,41 @@ impl App {
         };
         let pointer = self.pointer_in(Part::FxList, layout.rect);
         self.fx_list.hover = pointer.over;
-        let Some(p) = pointer.press() else {
-            if pointer.pressed {
-                (self.fx_list.open, self.fx_list.closed) = (None, Some(layout.track));
+        if let Some(held) = self.fx_list.held.take() {
+            let (movable, chain) = self.movable_lines(layout.track, &layout.rows);
+            match self.hold_fx_line(held, &pointer, &movable, &chain) {
+                Let::Holding(held) => self.fx_list.held = Some(held),
+                Let::Clicked(fx) => {
+                    self.fx_list.open = None;
+                    self.open_fx_window(fx);
+                }
+                Let::Done => {}
             }
             return;
-        };
+        }
         const LINE: FxLinePlaces = FxLinePlaces {
             dot: places::FXLIST_DOT,
             name: places::FXLIST_NAME,
             remove: places::FXLIST_REMOVE,
             add: places::FXLIST_ADD,
         };
-        if let Some(row) = layout.rows.iter().find(|row| row.rect.contains(p)) {
-            // The list goes once a window is opened; a bypass or a removal leaves it.
-            if !row.dot.contains(p) && !row.remove.contains(p) {
+        if let Some(p) = pointer.over.filter(|_| pointer.secondary) {
+            // The menu's lines need no list under them: it goes.
+            if let Some(row) = layout.rows.iter().find(|row| row.rect.contains(p)) {
                 self.fx_list.open = None;
+                self.right_on_fx_line(&LINE, row, p);
             }
-            self.press_fx_line(&LINE, row, p);
+            return;
+        }
+        let Some(p) = pointer.press() else {
+            if pointer.pressed {
+                (self.fx_list.open, self.fx_list.closed) = (None, Some(layout.track));
+            }
+            return;
+        };
+        if let Some(row) = layout.rows.iter().find(|row| row.rect.contains(p)) {
+            // The list goes once a window is opened, when the name is let go.
+            self.fx_list.held = self.press_fx_line(&LINE, row, p);
         } else if layout.add.contains(p) {
             self.fx_list.open = None;
             self.press_add_fx(&LINE, layout.track);
@@ -160,17 +242,23 @@ impl App {
         let galley = crate::scroll::fitted(&painter, &heading, small, t.dim, WIDTH - 20.0);
         painter.galley(pos2(left, layout.heading.center().y - galley.size().y * 0.5), galley, t.dim);
         let instrument = self.instrument_of(layout.track);
+        let held = self.fx_list.held.and_then(|held| held.moving());
         for (row, slot) in layout.rows.iter().zip(&track.props.fx) {
             lift(row.rect);
-            draw_fx_line(&painter, t, row, left, slot, fx_tag(slot, instrument), self.fx_list.hover);
+            if held == Some(row.fx) {
+                crate::kit::menu::lit(&painter, t, row.rect);
+            }
+            draw_fx_line(&painter, t, row, left, slot, fx_tag(slot, instrument), self.fx_list.hover.filter(|_| held.is_none()));
         }
+        draw_gap(&painter, t, &self.movable_lines(layout.track, &layout.rows).0, self.fx_list.held);
         lift(layout.add);
         draw_add_fx(&painter, t, layout.add, left, tag_end(layout.add));
     }
 
     /// A press on a line of a chain, in the header's list or the inspector: on its dot it
-    /// bypasses the fx, on its cross it removes it, elsewhere it opens the fx's window.
-    pub(crate) fn press_fx_line(&mut self, places: &FxLinePlaces, row: &FxListRow, p: Pos2) {
+    /// bypasses the fx, on its cross it removes it; on its name it holds the line, which
+    /// `hold_fx_line` follows until it is let go.
+    pub(crate) fn press_fx_line(&mut self, places: &FxLinePlaces, row: &FxListRow, p: Pos2) -> Option<Held> {
         if row.dot.contains(p) {
             self.did(places.dot, Kind::Click);
             self.act("fx.toggle_bypass", json!({ "fx": row.fx.to_string() }));
@@ -178,9 +266,53 @@ impl App {
             self.did(places.remove, Kind::Click);
             self.act("fx.remove", json!({ "fx": row.fx.to_string() }));
         } else {
-            self.did(places.name, Kind::Click);
-            self.open_fx_window(row.fx);
+            self.press_on(places.name);
+            return Some(Held { fx: row.fx, at: p, moved: None });
         }
+        None
+    }
+
+    /// The lines of `track`'s chain that may move, all but the instrument's, and the chain.
+    pub(crate) fn movable_lines(&self, track: TrackId, rows: &[FxListRow]) -> (Vec<FxListRow>, Vec<FxId>) {
+        let instrument = self.instrument_of(track);
+        let movable = rows.iter().filter(|row| Some(row.fx) != instrument).cloned().collect();
+        let chain = self.session.project().track(track).map(|t| t.props.fx.iter().map(|slot| slot.id).collect());
+        (movable, chain.unwrap_or_default())
+    }
+
+    /// A held name, each frame until it is let go: where it was, it opens the fx's window
+    /// (the caller's); dragged, the fx goes to the gap it is let go in, as one undo step.
+    pub(crate) fn hold_fx_line(&mut self, mut held: Held, pointer: &Pointer, movable: &[FxListRow], chain: &[FxId]) -> Let {
+        let p = pointer.hover.unwrap_or(held.at);
+        if held.moved.is_some() || (p - held.at).length() > DRAG_START {
+            held.moved = Some(p);
+        }
+        if !pointer.released {
+            return if pointer.down { Let::Holding(held) } else { Let::Done };
+        }
+        let Some(p) = held.moved else {
+            self.does(Kind::Click);
+            return Let::Clicked(held.fx);
+        };
+        self.does(Kind::Drag);
+        let index = chain_index(chain, movable, held.fx, gap(movable, p.y));
+        if let Some(index) = index.filter(|_| movable.iter().any(|row| row.fx == held.fx)) {
+            self.act("fx.move", json!({ "fx": held.fx.to_string(), "index": index }));
+        }
+        Let::Done
+    }
+
+    /// A right press on a line of a chain: the fx's menu, as on a mixer strip.
+    pub(crate) fn right_on_fx_line(&mut self, places: &FxLinePlaces, row: &FxListRow, p: Pos2) {
+        let place = match () {
+            _ if row.dot.contains(p) => places.dot,
+            _ if row.remove.contains(p) => places.remove,
+            _ => places.name,
+        };
+        self.did(place, Kind::Right);
+        let plugin = self.find_fx(row.fx).is_some_and(|(_, slot)| crate::mixer::is_plugin(&slot));
+        let target = if plugin { crate::context::Target::Plugin(row.fx) } else { crate::context::Target::Fx(row.fx) };
+        self.open_context_on(p, target);
     }
 
     /// A palette line per fx of the project, in the order of the tracks and their chains:

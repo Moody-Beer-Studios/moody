@@ -5,7 +5,7 @@
 //! the tracks and follows the selection; `I` and the top bar's button open and close it.
 
 use crate::app::App;
-use crate::fxlist::{FxLinePlaces, FxListRow, draw_add_fx, draw_fx_line, fx_tag, tag_end};
+use crate::fxlist::{FxLinePlaces, FxListRow, Let, draw_add_fx, draw_fx_line, draw_gap, fx_tag, tag_end};
 use crate::gestures::Kind;
 use crate::gestures::inspector as places;
 use crate::pointer::Part;
@@ -23,6 +23,9 @@ const GAP: f32 = 3.0;
 const PAD: f32 = 8.0;
 /// The dot's room at the start of a line: a press there bypasses.
 const DOT_W: f32 = 24.0;
+
+/// The places of the inspector's lines.
+const LINE: FxLinePlaces = FxLinePlaces { dot: places::DOT, name: places::NAME, remove: places::REMOVE, add: places::ADD };
 
 pub(crate) const COMMAND: &str = "view.toggle_inspector";
 
@@ -55,11 +58,13 @@ pub(crate) struct Inspector {
     pub(crate) rect: Rect,
     scroll: f32,
     pub(crate) hover: Option<Pos2>,
+    /// The name of a line, held since its press.
+    pub(crate) held: Option<crate::fxlist::Held>,
 }
 
 impl Default for Inspector {
     fn default() -> Self {
-        Inspector { shows: None, rect: Rect::NOTHING, scroll: 0.0, hover: None }
+        Inspector { shows: None, rect: Rect::NOTHING, scroll: 0.0, hover: None, held: None }
     }
 }
 
@@ -154,7 +159,24 @@ impl App {
         // What it shows may have shrunk under the scroll: a shorter chain, another track.
         let most = self.inspector_layout().map_or(0.0, |l| (l.height - rect.height()).max(0.0));
         self.inspector.scroll = self.inspector.scroll.min(most);
-        let Some(layout) = self.inspector_layout() else { return };
+        let Some(layout) = self.inspector_layout() else {
+            self.inspector.held = None;
+            return;
+        };
+        if let (Some(held), Some(track)) = (self.inspector.held.take(), layout.track) {
+            let (movable, chain) = self.movable_lines(track, &layout.fx);
+            match self.hold_fx_line(held, &pointer, &movable, &chain) {
+                Let::Holding(held) => self.inspector.held = Some(held),
+                Let::Clicked(fx) => self.open_fx_window(fx),
+                Let::Done => {}
+            }
+        }
+        let right = pointer.over.filter(|_| pointer.secondary);
+        if let Some((p, row)) = right
+            .and_then(|p| layout.instrument.iter().chain(&layout.fx).find(|row| row.rect.contains(p)).map(|r| (p, r.clone())))
+        {
+            self.right_on_fx_line(&LINE, &row, p);
+        }
         if let Some(p) = pointer.press() {
             self.inspector_press(&layout, p);
         }
@@ -162,10 +184,8 @@ impl App {
     }
 
     fn inspector_press(&mut self, layout: &InspectorLayout, p: Pos2) {
-        const LINE: FxLinePlaces =
-            FxLinePlaces { dot: places::DOT, name: places::NAME, remove: places::REMOVE, add: places::ADD };
         if let Some(row) = layout.instrument.iter().chain(&layout.fx).find(|row| row.rect.contains(p)) {
-            self.press_fx_line(&LINE, row, p);
+            self.inspector.held = self.press_fx_line(&LINE, row, p);
         } else if let (Some(track), Some(_)) = (layout.track, layout.add.filter(|add| add.contains(p))) {
             self.press_add_fx(&LINE, track);
         } else {
@@ -212,12 +232,23 @@ impl App {
         }
         let over = |r: Rect| self.inspector.hover.is_some_and(|p| r.contains(p));
         let ground = |r: Rect| if over(r) { t.button_hover } else { t.button };
+        let held = self.inspector.held.and_then(|held| held.moving());
         for row in layout.instrument.iter().chain(&layout.fx) {
             let Some(slot) = track.props.fx.iter().find(|slot| slot.id == row.fx) else { continue };
-            painter.rect_filled(row.rect, 4.0, ground(row.rect));
+            let ground = if held == Some(row.fx) { t.button_hover } else { ground(row.rect) };
+            painter.rect_filled(row.rect, 4.0, ground);
             // The instrument has a part of its own, so it needs no tag.
-            draw_fx_line(&painter, t, row, row.rect.left() + 6.0, slot, fx_tag(slot, None), self.inspector.hover);
+            draw_fx_line(
+                &painter,
+                t,
+                row,
+                row.rect.left() + 6.0,
+                slot,
+                fx_tag(slot, None),
+                self.inspector.hover.filter(|_| held.is_none()),
+            );
         }
+        draw_gap(&painter, t, &self.movable_lines(track.id, &layout.fx).0, self.inspector.held);
         if let Some(add) = layout.add {
             if over(add) {
                 painter.rect_filled(add, 4.0, t.button);

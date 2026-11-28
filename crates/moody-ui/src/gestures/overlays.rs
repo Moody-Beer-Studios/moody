@@ -193,7 +193,6 @@ const ACTED: &[Place] = &[
     PROPS_FIND,
     PROPS_REST,
     FXLIST_DOT,
-    FXLIST_NAME,
     FXLIST_REMOVE,
     FXLIST_ADD,
     FXLIST_REST,
@@ -262,9 +261,6 @@ const LEFT_ONLY: &[Place] = &[
     PROPS_USED,
     PROPS_FIND,
     PROPS_REST,
-    FXLIST_DOT,
-    FXLIST_NAME,
-    FXLIST_REMOVE,
     FXLIST_ADD,
     FXLIST_REST,
     CONVERSATION_RESOLVE,
@@ -420,9 +416,13 @@ pub(crate) const LINES: &[Gesture] = &[
     // The header's fx list.
     on(&[FXLIST_DOT], Click, ANY, Keys::ANY, "Bypasses that fx, or has it work again. On the press; the list stays open.")
         .when("Full while the fx works, a ring while it is bypassed. The instrument's dot is the same"),
-    on(&[FXLIST_NAME], Click, ANY, Keys::ANY, "Opens that fx's window, a built-in's inside the main window and a plug-in's own editor, and closes the list. On the press."),
+    on(&[FXLIST_NAME], Click, ANY, Keys::ANY, "Opens that fx's window, a built-in's inside the main window and a plug-in's own editor, and closes the list. On release, when it was not dragged."),
+    on(&[FXLIST_NAME], Drag, ANY, Keys::ANY, "Moves the fx up or down the chain to the gap it is let go in, marked by a line in the accent, as one undo step; the list stays open. The instrument stays first.")
+        .when("Past 4 points from the press"),
+    on(&[FXLIST_NAME], Escape, ANY, Keys::ANY, "Closes the list: a drag of the fx that was going on ends and nothing moves."),
     on(&[FXLIST_REMOVE], Click, ANY, Keys::ANY, "Removes that fx from the chain, its window and its automation with it, as one undo step. On the press; the list stays open.")
         .when("Drawn while the pointer is on the line"),
+    on(&[FXLIST_DOT, FXLIST_NAME, FXLIST_REMOVE], Right, ANY, Keys::ANY, "Opens the menu of that fx, as on a mixer strip: the Fx menu, or the Plug-in menu for a plug-in. The list closes; the track is not selected."),
     on(&[FXLIST_ADD], Click, ANY, Keys::ANY, "Asks for an fx in the palette, which is added at the end of the track's chain, and closes the list. On the press."),
     nothing(&[FXLIST_REST], Click, ANY, Keys::ANY, "the heading and the margins only say; the press stays the list's. A press beside the list closes it and goes to what it lands on"),
     // A conversation open at its pin.

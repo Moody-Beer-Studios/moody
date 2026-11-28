@@ -2,7 +2,7 @@
 //! and `hiding`).
 
 use crate::rig::*;
-use eframe::egui::{self, Key};
+use eframe::egui::{self, Key, vec2};
 use serde_json::json;
 
 fn layout(rig: &Rig) -> moody_ui::InspectorLayout {
@@ -164,4 +164,40 @@ fn the_cross_at_the_end_of_an_inspectors_line_removes_that_fx_as_one_undo_step()
     assert!(rig.app.fx_windows().is_empty(), "no window opened");
     rig.key(Key::Z, CMD);
     assert_eq!(chain(&rig), before);
+}
+
+#[test]
+fn a_right_click_on_an_inspectors_line_opens_that_fxs_menu_and_the_inspector_stays() {
+    let mut rig = Rig::with_tracks("inspector-menu", &["vocal"]);
+    rig.on_track(0, "fx.add", json!({ "kind": "compressor" }));
+    rig.key(Key::I, NONE);
+    let lines = layout(&rig);
+    rig.right_click(lines.fx[0].rect.center(), NONE);
+    assert_eq!(rig.menu_ids(), ["fx.open_window", "fx.toggle_bypass", "fx.remove"]);
+    rig.choose("Open its window");
+    assert_eq!(rig.app.fx_windows(), [rig.tracks()[0].props.fx[0].id]);
+    assert!(rig.app.inspector_layout().is_some());
+    // The line Add fx has no menu.
+    rig.right_click(lines.add.unwrap().center(), NONE);
+    assert!(rig.app.context_menu().is_none());
+}
+
+#[test]
+fn an_inspectors_line_is_dragged_up_the_chain_and_a_click_still_opens_its_window() {
+    let mut rig = Rig::with_tracks("inspector-drag", &["vocal"]);
+    for kind in ["compressor", "eq", "reverb"] {
+        rig.on_track(0, "fx.add", json!({ "kind": kind }));
+    }
+    rig.key(Key::I, NONE);
+    let chain = |rig: &Rig| rig.tracks()[0].props.fx.iter().map(|slot| slot.id).collect::<Vec<_>>();
+    let [a, b, c] = chain(&rig)[..] else { panic!() };
+    let lines = layout(&rig);
+    rig.press(lines.fx[2].rect.center(), NONE);
+    rig.move_to(lines.fx[0].rect.center() - vec2(0.0, 6.0), NONE);
+    rig.look_at("held", lines.fx[0].rect.union(lines.add.unwrap()).expand(8.0));
+    rig.release(lines.fx[0].rect.center() - vec2(0.0, 6.0), NONE);
+    assert_eq!(chain(&rig), [c, a, b]);
+    assert!(rig.app.fx_windows().is_empty());
+    rig.click(layout(&rig).fx[0].rect.center(), NONE);
+    assert_eq!(rig.app.fx_windows(), [c]);
 }
