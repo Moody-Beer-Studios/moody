@@ -107,8 +107,20 @@ fn param_row(rig: &Rig, name: &str) -> Rect {
 }
 
 /// What the chooser offers of Moody's own, first and in this order.
-const BUILT_INS: &[&str] =
-    &["EQ", "Compressor", "Limiter", "Gate", "Saturator", "Reverb", "Delay", "Utility", "Tuner", "Analyser", "Loudness"];
+const BUILT_INS: &[&str] = &[
+    "EQ",
+    "Compressor",
+    "Limiter",
+    "Gate",
+    "Saturator",
+    "Reverb",
+    "Shimmer",
+    "Delay",
+    "Utility",
+    "Tuner",
+    "Analyser",
+    "Loudness",
+];
 
 fn value(rig: &Rig, fx: FxId, name: &str) -> f64 {
     let id = rig.app.plugins().params(fx).into_iter().find(|p| p.name == name).unwrap().id;
@@ -127,7 +139,7 @@ fn the_plus_row_offers_moodys_own_then_every_plugin_with_its_vendor() {
     );
     assert_eq!(
         rig.app.palette_notes().unwrap(),
-        [[""; 11].as_slice(), &["Moody · CLAP"; 3], &["instrument · Moody · CLAP"]].concat()
+        [[""; BUILT_INS.len()].as_slice(), &["Moody · CLAP"; 3], &["instrument · Moody · CLAP"]].concat()
     );
     // Found by its vendor too, and drawn with it (the built-ins fill the rows in sight).
     rig.text("mood");

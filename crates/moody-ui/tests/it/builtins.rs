@@ -59,6 +59,7 @@ fn each_built_in_is_added_from_the_plus_row_and_opens_its_own_panel() {
         ("Saturator", "saturator", "Drive"),
         ("Delay", "delay", "Feedback"),
         ("Tuner", "tuner", "Reference"),
+        ("Shimmer", "shimmer", "Pitch"),
     ];
     for (n, (title, kind, shown)) in kinds.into_iter().enumerate() {
         rig.click(rig.strip(1).fx_add.center(), NONE);

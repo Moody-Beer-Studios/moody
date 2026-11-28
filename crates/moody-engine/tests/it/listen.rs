@@ -639,3 +639,33 @@ fn a_render_as_mp3_at_192_and_320_kbps_sounds_as_its_flac() {
         assert!((rms_db(&mp3) - rms_db(&flac)).abs() < 0.2, "{bitrate} kbps: as loud");
     }
 }
+
+#[test]
+fn a_shimmer_climbs_and_a_frozen_reverb_holds() {
+    // Plucks into a shimmer, then its tail alone: it should climb an octave and glow.
+    let mut doc = Doc::of(plucks(2.0));
+    doc.track(None, true, |p| p.fx = vec![fx("shimmer", &[("decay", 5.0), ("mix", 50.0)])]);
+    let mut engine = doc.engine();
+    engine.play();
+    let heard = engine.advance_heard(6.0);
+    hear("listen-reverbs", "shimmer", &heard, RATE);
+    let x = mono(&heard);
+    assert!(rms_db(&x[RATE as usize * 4..RATE as usize * 5]) > -50.0, "the shimmer's tail is heard");
+
+    // Plucks for 1.5 s, frozen as they stop: the tail holds for 2.5 s, then dies away.
+    let mut doc = Doc::of(plucks(1.5));
+    let track = doc.track(None, true, |p| p.fx = vec![fx("reverb", &[("decay", 3.0), ("mix", 50.0), ("modulation", 40.0)])]);
+    let mut engine = doc.engine();
+    engine.play();
+    let mut heard = engine.advance_heard(1.5);
+    set_param(&mut doc, &mut engine, track, "freeze", 1.0);
+    heard.extend(engine.advance_heard(2.5));
+    set_param(&mut doc, &mut engine, track, "freeze", 0.0);
+    heard.extend(engine.advance_heard(3.0));
+    hear("listen-reverbs", "reverb-frozen-then-thawed", &heard, RATE);
+    let x = mono(&heard);
+    let (held, later) =
+        (rms_db(&x[RATE as usize * 2..RATE as usize * 5 / 2]), rms_db(&x[RATE as usize * 7 / 2..RATE as usize * 4]));
+    assert!((held - later).abs() < 2.0, "frozen, it holds: {held:.1} dB, then {later:.1} dB");
+    assert!(rms_db(&x[RATE as usize * 6..]) < later - 30.0, "thawed, it dies away");
+}
