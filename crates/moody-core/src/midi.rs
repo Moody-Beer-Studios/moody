@@ -127,6 +127,16 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("velocity", "1 to 127", Some(100.0)),
         Param::num("channel", "1 to 16", Some(1.0)),
     ];
+    const STEP: &[Param] = &[
+        ITEM,
+        NOTES,
+        Param::num("beat", "Where the step starts, beats from the item's start", Some(0.0)),
+        Param::num("beats", "How long the step is, beats", Some(0.25)),
+        Param::text("pitches", "The notes of the step, 0 to 127 by commas: one, or a chord", Some("")),
+        Param::text("velocities", "Their velocities, 1 to 127 by commas, in the same order; one more is the last's", Some("100")),
+        Param::num("channel", "1 to 16", Some(1.0)),
+        Param::num("tie", "Instead of notes: beats to lengthen the selected notes by (the last step's, tied)", Some(0.0)),
+    ];
     const DRUM_MAP: &[Param] = &[
         Param::text(
             "map",
@@ -392,6 +402,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             })
         }),
         edit("note.add_many", "Add notes", TIMELINE, ADD_MANY, always, add_notes),
+        edit("note.step", "Write a step", TIMELINE, STEP, always, step),
         // Always: the Editor names the track of the item it shows, selected or not.
         edit("track.set_drum_map", "Set the drum map", GLOBAL, DRUM_MAP, always, set_drum_map),
         edit("key.set", "Set the key", GLOBAL, KEY, always, set_key),
@@ -454,6 +465,7 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("note.glue", "join notes, merge notes, tie, legato, midi"),
     ("note.toggle_mute", "silence notes, disable notes, ghost notes, midi"),
     ("note.add_many", "draw notes, paint hits, drum pattern, step, midi"),
+    ("note.step", "step input, step entry, step record, write notes one at a time, chord, tie, rest, midi"),
     ("track.set_drum_map", "drum grid, drum editor, kit, piano roll, note names, gm drums, midi"),
     ("key.set", "scale, mode, tonality, key signature, key change, modulation, minor, major, lydian, dorian, piano roll, midi"),
     ("key.remove", "delete key change, scale, modulation"),
@@ -909,6 +921,80 @@ fn add_notes(t: &mut Txn, a: &Args) -> Result<(), Error> {
     clip.sort();
     let mut places = Vec::new();
     for note in &added {
+        if let Some(at) = clip.notes.iter().enumerate().position(|(i, n)| n == note && !places.contains(&i)) {
+            places.push(at);
+        }
+    }
+    t.apply(Op::SetItem(item))?;
+    select(t, id, places);
+    Ok(())
+}
+
+/// A step of step input: a note or a chord at one place, one length, selected; or, with
+/// `tie`, the selected notes lengthened. The item grows to hold what is written past its end.
+fn step(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let tie = ticks(a.num("tie"));
+    let (id, chosen) = target(t, a)?;
+    let placed = t.project().item(id).expect("the target exists");
+    let tempo = t.project().props.tempo.clone();
+    let mut item = placed.item.clone();
+    let Content::Midi(midi) = &mut item.content else { unreachable!("the target is MIDI") };
+    let first = midi.tick_at(item.start, item.start, &tempo).round() as i64;
+    let written: Vec<Note> = if tie > 0 {
+        let clip = midi.clip_mut();
+        let mut tied = Vec::new();
+        for &n in &chosen {
+            let Some(note) = clip.notes.get_mut(n) else { continue };
+            note.len += tie;
+            tied.push(*note);
+        }
+        if tied.is_empty() {
+            return Err(Error::Refused("no step to tie: write one first".into()));
+        }
+        tied
+    } else {
+        let len = ticks(a.num("beats"));
+        if len < 1 {
+            return Err(Error::Refused("a step is longer than nothing".into()));
+        }
+        let ch = whole(a.num("channel"), "channel")?;
+        let mut pitches = Vec::new();
+        for word in a.text("pitches").split(',').map(str::trim).filter(|w| !w.is_empty()) {
+            match word.parse::<u8>() {
+                Ok(p) if p <= 127 && !pitches.contains(&p) => pitches.push(p),
+                Ok(p) if p <= 127 => {}
+                _ => return Err(Error::Refused(format!("not a pitch of 0 to 127: \"{word}\""))),
+            }
+        }
+        let mut velocities = Vec::new();
+        for word in a.text("velocities").split(',').map(str::trim).filter(|w| !w.is_empty()) {
+            match word.parse::<u8>() {
+                Ok(v) if (1..=127).contains(&v) => velocities.push(v),
+                _ => return Err(Error::Refused(format!("not a velocity of 1 to 127: \"{word}\""))),
+            }
+        }
+        if pitches.is_empty() {
+            return Err(Error::Refused("say the step's notes, pitches by commas".into()));
+        }
+        if !(1..=16).contains(&ch) {
+            return Err(Error::Refused("a note has a channel of 1 to 16".into()));
+        }
+        let at = first + ticks(a.num("beat"));
+        let vel = |n: usize| velocities.get(n).or(velocities.last()).copied().unwrap_or(100);
+        let notes: Vec<Note> =
+            pitches.iter().enumerate().map(|(n, p)| Note { ch: (ch - 1) as u8, ..Note::new(at, len, *p, vel(n)) }).collect();
+        midi.clip_mut().notes.extend(notes.iter().copied());
+        notes
+    };
+    let clip = midi.clip_mut();
+    clip.sort();
+    // The item grows to the end of what was written.
+    let last = written.iter().map(Note::end).max().unwrap_or(first) as f64;
+    let end = midi.secs_of(item.start, last, &tempo);
+    item.len = item.len.max(end - item.start);
+    let clip = midi.clip_mut();
+    let mut places = Vec::new();
+    for note in &written {
         if let Some(at) = clip.notes.iter().enumerate().position(|(i, n)| n == note && !places.contains(&i)) {
             places.push(at);
         }

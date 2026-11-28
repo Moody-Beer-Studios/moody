@@ -239,6 +239,7 @@ impl App {
             channel: None,
             quantize: None,
             strengths: Vec::new(),
+            step: None,
             key: None,
             key_changes: Vec::new(),
             key_button: None,

@@ -123,6 +123,9 @@ impl App {
         for (s, r) in &layout.strengths {
             grouped(*r, &format!("{s}%"), self.editor.strength == *s);
         }
+        if let Some(r) = layout.step {
+            button(r, "Step", self.stepping());
+        }
 
         self.draw_editor_ruler(painter, layout);
         self.draw_item_ends(painter, layout, &item, hover);

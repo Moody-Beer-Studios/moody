@@ -1519,3 +1519,59 @@ fn a_right_click_on_a_note_selects_it_and_opens_the_notes_menu() {
     assert_eq!(rig.menu_ids(), ["note.paste", "editor.select_all", "note.add"]);
     assert_eq!(rig.selected_notes(id).len(), 1);
 }
+
+/// Strikes `pitches` on the simulated keyboard together, at `vel`, and lets them go.
+fn strike(rig: &mut Rig, pitches: &[u8], vel: u8) {
+    for (n, pitch) in pitches.iter().enumerate() {
+        assert!(rig.app.simulate_midi(moody_engine::SIM_INPUT, 0.01 * n as f64, [0x90, *pitch, vel]), "the port is open");
+        assert!(rig.app.simulate_midi(moody_engine::SIM_INPUT, 0.2, [0x80, *pitch, 0]));
+    }
+    rig.wait(0.1);
+    rig.wait(0.1);
+}
+
+#[test]
+fn step_input_writes_what_is_played_a_grid_step_each_with_rests_a_chord_taken_back_and_a_tie() {
+    let rig = Rig::simulated("editor-step", vec![wav("editor-step.wav")]);
+    let (mut rig, id) = keys_on(rig, Clip::default(), BAR);
+    choose_grid(&mut rig, "1/8");
+    let button = rig.editor().step.expect("the Step button");
+    assert_eq!(rig.texts_in(button), ["Step"]);
+    rig.click(button.center(), NONE);
+    assert!(rig.app.stepping());
+    let eighth = PPQ / 2;
+    strike(&mut rig, &[60], 100);
+    strike(&mut rig, &[62], 80);
+    assert_eq!(rig.notes_of(id), [(0, eighth, 60, 100), (eighth, eighth, 62, 80)], "an eighth each, as played");
+    assert!((rig.app.session().view().cursor - 0.5).abs() < 1e-9, "the playhead a step on");
+    // A chord is one step, one undo step.
+    strike(&mut rig, &[64, 67, 71], 90);
+    assert_eq!(rig.notes_of(id).len(), 5);
+    assert!(rig.notes_of(id)[2..].iter().all(|n| n.0 == 2 * eighth && n.1 == eighth), "{:?}", rig.notes_of(id));
+    assert_eq!(rig.undo_title().as_deref(), Some("Write a step"));
+    // → leaves a rest; ⌫ takes the chord back and the playhead goes back to it.
+    rig.key(Key::ArrowRight, NONE);
+    assert!((rig.app.session().view().cursor - 1.0).abs() < 1e-9);
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(rig.notes_of(id).len(), 2, "the chord is gone");
+    assert!((rig.app.session().view().cursor - 0.5).abs() < 1e-9);
+    // ⇥ ties the last step on by a step.
+    strike(&mut rig, &[65], 70);
+    rig.key(Key::Tab, NONE);
+    assert_eq!(rig.notes_of(id)[2], (2 * eighth, 2 * eighth, 65, 70), "a quarter now");
+    assert!((rig.app.session().view().cursor - 1.0).abs() < 1e-9);
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.notes_of(id)[2].1, eighth, "the tie was its own undo step");
+    // Past the item's end the item grows to hold it.
+    rig.app.session_mut().view_mut().cursor = 2.0;
+    rig.frame(vec![], NONE);
+    rig.key(Key::ArrowRight, NONE);
+    rig.key(Key::ArrowLeft, NONE);
+    strike(&mut rig, &[72], 100);
+    let item = rig.items(1).into_iter().find(|i| i.id == id).unwrap();
+    assert!((item.len - 2.25).abs() < 1e-9, "grown to the step's end: {}", item.len);
+    rig.look_at("step", rig.editor().zone);
+    // Escape ends it.
+    rig.key(Key::Escape, NONE);
+    assert!(!rig.app.stepping());
+}

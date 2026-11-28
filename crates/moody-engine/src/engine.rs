@@ -1394,6 +1394,16 @@ impl Engine {
         self.midi.capture()
     }
 
+    /// Starts keeping the notes struck on `input` for the Editor's step input, or stops.
+    pub fn set_step_midi(&mut self, input: Option<moody_model::MidiIn>) {
+        self.midi.set_step(input);
+    }
+
+    /// The notes struck for step input since the last call, oldest first.
+    pub fn step_notes(&mut self) -> Vec<crate::midi_io::StepNote> {
+        self.midi.step_notes()
+    }
+
     /// Starts keeping what these tracks hear of MIDI, from now: their recording.
     pub fn record_midi(&mut self, tracks: Vec<(TrackId, moody_model::MidiIn)>) {
         self.midi.pump();

@@ -23,6 +23,7 @@ mod pitch_ends;
 mod pitch_formant;
 mod pitch_head;
 mod press;
+mod step;
 mod wave;
 mod wave_handles;
 
@@ -39,6 +40,7 @@ pub use pitch_cuts::PitchCut;
 pub use pitch_ends::NoteEnd;
 pub use pitch_formant::FormantHandle;
 pub use pitch_head::PitchButton;
+pub(crate) use step::TOGGLE as TOGGLE_STEP;
 pub use wave::{AudioView, WaveLayout};
 pub use wave_handles::{Handles, WaveHandle};
 
@@ -181,6 +183,8 @@ pub(crate) struct EditorPanel {
     /// those whose pitch is still to be asked for: they are heard as sung until it is in.
     tuned_rev: Option<u64>,
     tuned: BTreeSet<SourceId>,
+    /// Step input while it is on (`step.rs`).
+    pub(crate) step: Option<step::StepInput>,
 }
 
 impl Default for EditorPanel {
@@ -239,6 +243,7 @@ impl Default for EditorPanel {
             shown: None,
             tuned_rev: None,
             tuned: BTreeSet::new(),
+            step: None,
         }
     }
 }
@@ -292,6 +297,8 @@ pub struct EditorLayout {
     pub channel: Option<u8>,
     pub quantize: Option<Rect>,
     pub strengths: Vec<(u32, Rect)>,
+    /// Step input's button, lit while it is on.
+    pub step: Option<Rect>,
     /// The key in force at the playhead, which the keyboard shows and the chooser changes
     /// (a drum grid has none); the changes of key by when they start, which the rows and
     /// notes are marked by; the key's button in the head, and its chooser while it is open.
@@ -652,6 +659,7 @@ impl App {
         wanted.push(("snap".into(), (says * crate::kit::button::TEXT_BUTTON_FONT * 0.58 + 16.0).ceil()));
         wanted.push(("quantize".into(), 62.0));
         wanted.extend(STRENGTHS.iter().map(|s| (format!("strength:{s}"), 36.0)));
+        wanted.push(("step".into(), 44.0));
         let mut out = Vec::new();
         let mut x = from;
         for (what, w) in wanted {
@@ -721,6 +729,7 @@ impl App {
             channel: target.as_ref().and_then(|i| self.editor_channel(i.id)),
             quantize: None,
             strengths: Vec::new(),
+            step: None,
             key: None,
             key_changes: Vec::new(),
             key_button: None,
@@ -751,6 +760,7 @@ impl App {
                 "piano" => out.piano = Some(r),
                 "grid" => out.grid = Some(r),
                 "quantize" => out.quantize = Some(r),
+                "step" => out.step = Some(r),
                 "snap" => out.grid_choice = Some(r),
                 "channel" => out.channel_button = Some(r),
                 "key" => out.key_button = Some(r),
@@ -869,6 +879,7 @@ impl App {
     /// The lower zone, when it shows the Editor: finds what it edits, takes the pointer,
     /// then draws.
     pub(crate) fn editor_panel(&mut self, ui: &mut egui::Ui, painter: &Painter, zone: Rect) {
+        self.step_frame(ui.input(|i| i.time));
         let item = match self.editor_target() {
             Target::Midi(id) | Target::Audio(id) => self.session.project().item(id).map(|p| p.item.clone()),
             _ => None,
@@ -972,6 +983,9 @@ impl App {
             && let Some(item) = self.editor_audio().and_then(|id| self.session.project().item(id)).map(|p| p.item.clone())
         {
             return self.pitch_command(id, &item);
+        }
+        if id == step::TOGGLE {
+            return self.toggle_step();
         }
         if matches!(id, "editor.vibrato" | "editor.ends") {
             self.message = "these are for sung notes: show an audio item in the Editor's Pitch view".into();
