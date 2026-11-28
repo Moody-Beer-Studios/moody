@@ -32,6 +32,12 @@ impl App {
     }
 
     pub(super) fn params_layout(&self, fx: FxId, rect: Rect) -> ParamsLayout {
+        self.params_layout_at(fx, rect, self.mixer.param_scroll)
+    }
+
+    /// The panel of `fx` in `rect`, its rows scrolled by `scroll`: a window's own, not the
+    /// column's.
+    pub(super) fn params_layout_at(&self, fx: FxId, rect: Rect, scroll: f32) -> ParamsLayout {
         let slot = self.find_fx(fx).map(|(_, slot)| slot);
         let mut layout = ParamsLayout {
             fx,
@@ -48,16 +54,16 @@ impl App {
             close: None,
         };
         if slot.as_ref().is_some_and(is_plugin) && self.plugins.is_running(fx) {
-            self.plugin_layout(&mut layout);
+            self.plugin_layout(&mut layout, scroll);
         } else if let Some(slot) = &slot {
-            self.builtin_layout(&mut layout, slot);
+            self.builtin_layout(&mut layout, slot, scroll);
         }
         layout
     }
 
     /// A built-in's picture under the head, and its rows below it, with a heading where
     /// a group of them starts; the rows scroll under the wheel when they do not all fit.
-    fn builtin_layout(&self, layout: &mut ParamsLayout, slot: &FxSlot) {
+    fn builtin_layout(&self, layout: &mut ParamsLayout, slot: &FxSlot, scroll: f32) {
         let Some((descs, _)) = slot_params(slot) else { return };
         let rect = layout.rect;
         let mut top = rect.top() + PARAMS_HEAD;
@@ -79,7 +85,7 @@ impl App {
         }
         let spans = crate::scroll::Spans::stacked(lines.iter().map(|l| l.2), 2.0, 0.0);
         layout.list_h = spans.total;
-        for ((name, heading, h), at) in lines.iter().zip(spans.place(list.height(), self.mixer.param_scroll)) {
+        for ((name, heading, h), at) in lines.iter().zip(spans.place(list.height(), scroll)) {
             let Some(at) = at else { continue };
             let row = Rect::from_min_max(pos2(rect.left() + 8.0, list.top() + at), pos2(rect.right() - 8.0, list.top() + at + h));
             match name {
@@ -91,7 +97,7 @@ impl App {
     }
 
     /// The tools and the rows of a running plug-in's panel.
-    fn plugin_layout(&self, layout: &mut ParamsLayout) {
+    fn plugin_layout(&self, layout: &mut ParamsLayout, scroll: f32) {
         let rect = layout.rect;
         let top = rect.top() + PARAMS_HEAD;
         let editor = Rect::from_min_size(pos2(rect.left() + 8.0, top + 2.0), vec2(74.0, 18.0));
@@ -105,7 +111,7 @@ impl App {
         let lines = if filter.is_empty() { all } else { panel_lines(shown().filter(|p| param_matches(p, filter))) };
         let spans = crate::scroll::Spans::stacked(lines.iter().map(PanelLine::height), 2.0, 0.0);
         layout.list_h = spans.total;
-        for (line, at) in lines.iter().zip(spans.place(list.height(), self.mixer.param_scroll)) {
+        for (line, at) in lines.iter().zip(spans.place(list.height(), scroll)) {
             let Some(at) = at else { continue };
             let y = list.top() + at;
             let row = Rect::from_min_max(pos2(rect.left() + 8.0, y), pos2(rect.right() - 8.0, y + line.height()));
@@ -278,6 +284,7 @@ impl App {
                 },
                 Some("loudness") if fxview::loudness_reset(view).contains(p) => places::LOUDNESS_RESET,
                 Some("analyser") => places::ANALYSER,
+                Some("convolution") => places::CONVOLUTION,
                 _ => places::PICTURE,
             };
         }
@@ -643,7 +650,7 @@ impl App {
             "spring" => fxview::draw_spring(painter, t, view, &value),
             "gated" => fxview::draw_gated(painter, t, view, &value, readout.as_deref()),
             "reverse" => fxview::draw_reverse(painter, t, view, &value, readout.as_deref()),
-            "convolution" => fxview::draw_convolution(painter, t, view, &value, readout.as_deref()),
+            "convolution" => fxview::draw_convolution(painter, t, view, &value, readout.as_deref(), slot.file.as_deref()),
             "cloud" => fxview::draw_cloud(painter, t, view, &value, readout.as_deref()),
             "analyser" => fxview::draw_analyser(painter, t, view, self.spectrum_of(fx), rate(analyser::RATE), &value),
             "loudness" => fxview::draw_loudness(painter, t, view, readout.as_deref()),

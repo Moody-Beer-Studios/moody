@@ -2,7 +2,7 @@
 //! The tools of the top bar make no difference here. `App::mixer_place` (mixer/press.rs)
 //! says which place a point is on.
 
-use super::Kind::{Click, Double, Drag, Escape, Hover, Right, Wheel};
+use super::Kind::{Click, Double, Drag, Drop, Escape, Hover, Right, Wheel};
 use super::{ALT, CMD, CTRL, Gesture, Keys, Place, SHIFT, Tools, Zone, nothing, on};
 
 const M: Zone = Zone::Mixer;
@@ -54,6 +54,7 @@ pub(crate) const EQ_POINT: Place = Place(P, "EQ band point");
 pub(crate) const ANALYSER: Place = Place(P, "Analyser's picture");
 pub(crate) const LOUDNESS_RESET: Place = Place(P, "Reset of the loudness meter");
 pub(crate) const PICTURE: Place = Place(P, "A built-in's picture elsewhere");
+pub(crate) const CONVOLUTION: Place = Place(P, "A convolution's picture");
 
 pub(crate) const PICKER: Place = Place(Zone::PluginPicker, "Fx chooser");
 
@@ -96,7 +97,7 @@ const AT_ONCE: &[Place] = &[
     LOUDNESS_RESET,
 ];
 /// Where a press does nothing at all.
-const DEAD: &[Place] = &[MASTER_REST, AROUND, LINE, MONITOR_REST, PANEL_HEAD, LIST_REST, PICTURE];
+const DEAD: &[Place] = &[MASTER_REST, AROUND, LINE, MONITOR_REST, PANEL_HEAD, LIST_REST, PICTURE, CONVOLUTION];
 /// The rows of the detail column's list.
 const LIST: &[Place] = &[PARAM_ROW, PARAM_VALUE, TOGGLE_ROW, CHOICE_ROW, LIST_REST, PLUGIN_ROW];
 const NO_MENU: &[Place] = &[
@@ -125,6 +126,7 @@ const NO_MENU: &[Place] = &[
     ANALYSER,
     LOUDNESS_RESET,
     PICTURE,
+    CONVOLUTION,
 ];
 
 /// Where the press is over once it has acted, or never was one.
@@ -154,6 +156,7 @@ const OVER: &[Place] = &[
     ANALYSER,
     LOUDNESS_RESET,
     PICTURE,
+    CONVOLUTION,
 ];
 
 const T: Tools = Tools::ANY;
@@ -301,6 +304,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[ANALYSER], Click, T, ANY, "Lets go the peaks the analyser holds, on the press.")
         .when("Anywhere in the picture"),
     on(&[LOUDNESS_RESET], Click, T, ANY, "Starts the loudness meter's reading anew, on the press."),
+    on(&[CONVOLUTION], Drop, T, ANY, "Takes the first WAV file dropped as the convolution's response (Response: File), an undo step. Another kind of file is refused with a message, and is not imported as a track."),
     // Escape while the button is down.
     on(&[MUTE, SOLO, ARM], Escape, T, ANY, "Takes the press and its swipe back: every switch is as it was and there is no undo step."),
     on(PREVIEWED, Escape, T, ANY, "Takes the drag back: the value is what it was and there is no undo step. The button may stay down without the drag starting again."),

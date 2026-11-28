@@ -66,11 +66,12 @@ impl App {
         let (fx, pos) = (window.fx, window.pos);
         let w = self.panel_w(fx);
         let panel = |h: f32| Rect::from_min_size(pos + vec2(0.0, HOST_H), vec2(w, h));
-        // As tall as its picture and rows are, up to the most.
-        let whole = self.params_layout(fx, panel(MOST_H - HOST_H));
+        // As tall as its picture and rows are, up to the most; its rows scrolled by its own
+        // scroll, not the column's.
+        let whole = self.params_layout_at(fx, panel(MOST_H - HOST_H), window.scroll);
         let above = whole.view.map_or(PARAMS_HEAD, |view| view.bottom() + 4.0 - whole.rect.top());
         let h = (above + whole.list_h + 4.0).min(MOST_H - HOST_H);
-        let params = if h < MOST_H - HOST_H { self.params_layout(fx, panel(h)) } else { whole };
+        let params = if h < MOST_H - HOST_H { self.params_layout_at(fx, panel(h), window.scroll) } else { whole };
         let rect = Rect::from_min_max(pos, params.rect.max);
         let bar = Rect::from_min_size(pos, vec2(w, HOST_H));
         let bypass = Rect::from_min_size(pos + vec2(4.0, 2.0), vec2(18.0, 18.0));

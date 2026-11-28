@@ -271,6 +271,18 @@ fn the_plus_row_adds_utility_through_the_palette() {
     .map(String::from)
     .to_vec();
     assert_eq!(rig.app.palette_choices(), Some(built_ins.clone()), "Moody's own, what a strip needs most first");
+    // A search for a sort of effect finds each of that sort, by the note that names it.
+    rig.text("reverb");
+    let reverbs = ["Reverb", "Shimmer", "Plate", "Spring", "Gated reverb", "Reverse reverb", "Convolution", "Cloud"];
+    let found = rig.app.palette_choices().unwrap();
+    for reverb in reverbs {
+        assert!(found.iter().any(|f| f == reverb), "{reverb} in {found:?}");
+    }
+    assert!(!found.iter().any(|f| f == "Delay" || f == "EQ"), "{found:?}");
+    rig.look_at("reverbs", rig.app.palette_rect().unwrap());
+    for _ in 0.."reverb".len() {
+        rig.key(Key::Backspace, NONE);
+    }
     rig.text("util");
     rig.key(Key::Enter, NONE);
     assert!(rig.app.palette().is_none());
@@ -1031,4 +1043,31 @@ fn a_built_ins_window_is_open_where_it_was_when_the_project_opens_again() {
     let reopened = Rig::open("fx-window-kept", vec![store.dir().to_path_buf()]);
     assert_eq!(reopened.app.fx_windows(), [eq]);
     assert_eq!(reopened.app.fx_window(eq).unwrap().rect.min, moved.min);
+}
+
+#[test]
+fn the_wheel_scrolls_a_built_in_windows_rows_and_not_only_its_bar() {
+    let mut rig = Rig::new("mixer-window-scroll");
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "shimmer" }));
+    rig.open_mixer();
+    rig.click(rig.strip(0).fx[0].1.center(), NONE);
+    rig.click(rig.mixer().params.unwrap().to_window.unwrap().center(), NONE);
+    let fx = rig.tracks()[0].props.fx[0].id;
+    let window = rig.app.fx_window(fx).unwrap();
+    let params = &window.params;
+    assert!(params.list_h > params.list.height(), "more rows than fit: {} in {}", params.list_h, params.list.height());
+    let top =
+        |rig: &Rig, name: &str| rig.app.fx_window(fx).unwrap().params.rows.iter().find(|(n, _)| *n == name).map(|(_, r)| r.top());
+    let at = top(&rig, "modulation").unwrap();
+    let wheel = Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -40.0),
+        modifiers: NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    };
+    rig.move_to(params.list.center(), NONE);
+    rig.frame(vec![wheel], NONE);
+    rig.frame(vec![], NONE);
+    assert_eq!(top(&rig, "modulation").map(|t| at - t), Some(40.0), "the rows moved with the wheel");
 }
