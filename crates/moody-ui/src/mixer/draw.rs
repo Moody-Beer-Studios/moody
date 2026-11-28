@@ -50,6 +50,10 @@ impl App {
             area.rect_filled(*rect, 6.0, tint(colour, 0.12, t.bg));
             area.rect_stroke(*rect, 6.0, Stroke::new(1.0, tint(colour, 0.35, t.bg)), StrokeKind::Inside);
         }
+        // What scrolls ends at a line; the column, the master and the monitor stand past it.
+        let edge = layout.area.right() + GAP * 1.5;
+        let ends = [pos2(edge, crate::panel::bar_bottom(layout.line)), pos2(edge, zone.bottom() - 6.0)];
+        painter.line_segment(ends, Stroke::new(1.0, t.line));
         for strip in &layout.strips {
             match strip.track {
                 // A strip at an edge is cut by it.
@@ -59,18 +63,12 @@ impl App {
                     self.draw_strip(&area, strip, Some(flat[n].0), colour_of(n, flat[n].0));
                 }
                 None => {
-                    // What scrolls ends at a line; the column and the master stand past it.
-                    let edge = layout.area.right() + GAP * 1.5;
-                    painter.line_segment(
-                        [pos2(edge, crate::panel::bar_bottom(layout.line)), pos2(edge, zone.bottom() - 6.0)],
-                        Stroke::new(1.0, t.line),
-                    );
                     let accent = [t.text.r(), t.text.g(), t.text.b()];
                     self.draw_strip(painter, strip, None, accent);
                 }
             }
         }
-        if self.mixer.shows == Shows::Path && layout.strips.len() == 1 {
+        if self.mixer.shows == Shows::Path && layout.strips.is_empty() {
             let words = "Path shows the strips a selected track goes through. Select a track.";
             area.text(layout.area.center(), Align2::CENTER_CENTER, words, FontId::proportional(11.0), t.dim);
         }

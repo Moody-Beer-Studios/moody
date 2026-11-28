@@ -800,6 +800,32 @@ fn path_shows_the_selected_track_and_what_its_sound_goes_through_and_stays_under
 }
 
 #[test]
+fn in_path_the_master_is_a_strip_only_when_something_on_the_path_goes_to_it() {
+    let mut rig = Rig::with_tracks("mixer-path-master", &["bass", "keys", "cue"]);
+    let ids = rig.track_ids();
+    rig.on_track(2, "track.set_output", serde_json::json!({ "to": "3-4" }));
+    rig.palette("Mixer shows", &["Path"]);
+    let strips = |rig: &Rig| rig.mixer().strips.iter().map(|s| s.track).collect::<Vec<_>>();
+    // Cue goes to outputs of its own: its path ends with it.
+    rig.app.session_mut().view_mut().selection.tracks = [ids[2]].into();
+    rig.frame(vec![], NONE);
+    assert_eq!(strips(&rig), [Some(ids[2])]);
+    let mixer = rig.mixer();
+    assert!(mixer.area.right() > mixer.monitor.rect.left() - 20.0, "the strips have the master's room");
+    rig.look_at("no-master", mixer.zone);
+    // Bass with it goes to the master, so the master is there again.
+    rig.app.session_mut().view_mut().selection.tracks = [ids[0], ids[2]].into();
+    rig.frame(vec![], NONE);
+    assert_eq!(strips(&rig), [Some(ids[0]), Some(ids[2]), None]);
+    // Nothing selected: no strips, and no master.
+    rig.select_no_tracks();
+    assert!(strips(&rig).is_empty());
+    // Shown always has the master.
+    rig.palette("Mixer shows", &["Shown"]);
+    assert_eq!(strips(&rig).last(), Some(&None));
+}
+
+#[test]
 fn the_mixers_line_chooses_what_it_shows_and_its_cross_and_the_status_lines_buttons_hide_and_show_the_panels() {
     let mut rig = Rig::with_tracks("mixer-line", &["bass", "keys"]);
     let ids = rig.track_ids();

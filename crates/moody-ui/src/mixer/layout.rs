@@ -25,12 +25,18 @@ impl App {
             Rect::from_min_max(pos2(zone.right() - GAP - crate::audio::MONITOR_W, top), pos2(zone.right() - GAP, bottom));
         let master_right = monitor_rect.left() - GAP;
         let master_rect = Rect::from_min_max(pos2(master_right - STRIP_W, top), pos2(master_right, bottom));
+        // In Path the master is a strip of the path only when some of it goes there: a
+        // track at the top with no outputs of its own.
+        let master_shown = match self.mixer.shows {
+            Shows::Shown => true,
+            Shows::Path => flat.iter().any(|(t, depth)| *depth == 0 && t.props.output.is_none()),
+        };
+        let before_master = if master_shown { master_rect.left() } else { master_right + GAP };
         // The detail column stands between the strips and the master: whatever is open in
         // it, the master and the monitor stay beside it, and the strips give up the width.
         let open = self.mixer.open_fx.filter(|fx| self.find_fx(*fx).is_some());
-        let column = open.map(|fx| {
-            Rect::from_min_max(pos2(master_rect.left() - GAP - self.panel_w(fx), top), pos2(master_rect.left() - GAP, bottom))
-        });
+        let column = open
+            .map(|fx| Rect::from_min_max(pos2(before_master - GAP - self.panel_w(fx), top), pos2(before_master - GAP, bottom)));
         let params = open.zip(column).map(|(fx, rect)| {
             let mut params = self.params_layout(fx, rect);
             let button = |n: f32| {
@@ -42,7 +48,7 @@ impl App {
         });
         // What scrolls stands apart from what does not, past a line.
         let apart = 3.0 * GAP;
-        let area_right = column.map_or(master_rect.left(), |c| c.left()) - apart;
+        let area_right = column.map_or(before_master, |c| c.left()) - apart;
         let area = Rect::from_min_max(zone.min, pos2(area_right, zone.bottom()));
 
         // A folder's group runs from its strip over all of its tracks', and reaches out
@@ -104,8 +110,12 @@ impl App {
                 (flat[*start].0.id, rect)
             })
             .collect();
-        strips.push(self.strip_layout(master_rect, None, budget, true));
-        let master_fader = strips.last().map_or(monitor_rect, |m| m.fader);
+        // The monitor lines its fader up with the master's, drawn or not.
+        let master = self.strip_layout(master_rect, None, budget, true);
+        let master_fader = master.fader;
+        if master_shown {
+            strips.push(master);
+        }
         let monitor_fx: Vec<FxId> = self.monitor_fx().iter().map(|s| s.id).collect();
         let monitor = crate::audio::MonitorLayout::new(
             monitor_rect,
