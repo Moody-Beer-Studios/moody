@@ -583,6 +583,7 @@ fn the_chooser_offers_the_built_ins_in_order() {
             "reverb",
             "shimmer",
             "plate",
+            "spring",
             "gated",
             "reverse",
             "convolution",

@@ -663,3 +663,27 @@ fn the_convolution_draws_its_response_and_how_long_it_plays() {
         }
     }
 }
+
+#[test]
+fn the_spring_draws_its_repeats_as_chirps() {
+    let mut rig = Rig::simulated("look-spring", vec![wav("look-spring-one.wav")]);
+    for _ in 0..2 {
+        rig.on_track(0, "fx.add", serde_json::json!({ "kind": "spring" }));
+    }
+    let id = |rig: &Rig, n: usize| rig.tracks()[0].props.fx[n].id.to_string();
+    let args = serde_json::json!({ "fx": id(&rig, 1), "values": "springs=0 tension=100 drip=100" });
+    rig.app.session_mut().run("fx.set_params", args).unwrap();
+    rig.open_mixer();
+    for (n, name, wants) in
+        [(0, "spring", &["3 springs · ", "Drip", "Tension"][..]), (1, "spring-one-taut", &["1 spring · "][..])]
+    {
+        rig.click(rig.strip(0).fx[n].1.center(), Modifiers::NONE);
+        rig.wait(0.1);
+        let params = rig.mixer().params.unwrap();
+        rig.look_at(name, params.rect);
+        let texts = rig.texts_in(params.rect);
+        for want in wants {
+            assert!(texts.iter().any(|t| t.contains(want)), "{name}: {want} in {texts:?}");
+        }
+    }
+}

@@ -257,6 +257,7 @@ fn the_plus_row_adds_utility_through_the_palette() {
         "Reverb",
         "Shimmer",
         "Plate",
+        "Spring",
         "Gated reverb",
         "Reverse reverb",
         "Convolution",

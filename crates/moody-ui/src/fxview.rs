@@ -11,7 +11,7 @@ use crate::theme::Theme;
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{
     ParamDesc, Readout, Unit, analyser, compressor, convolution, delay, eq, gate, gated, limiter, loudness, plate, reverb,
-    reverse, saturator, shimmer, tuner,
+    reverse, saturator, shimmer, spring, tuner,
 };
 use moody_dsp::spectrum::Spectrum;
 
@@ -22,7 +22,9 @@ pub(crate) fn panel_width(name: &str) -> f32 {
     match name {
         "eq" | "analyser" => 360.0,
         "compressor" | "loudness" | "gate" | "tuner" => 236.0,
-        "limiter" | "reverb" | "shimmer" | "plate" | "gated" | "reverse" | "convolution" | "delay" | "saturator" => 220.0,
+        "limiter" | "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "delay" | "saturator" => {
+            220.0
+        }
         _ => 196.0,
     }
 }
@@ -36,7 +38,7 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "limiter" => 64.0,
         "reverb" | "plate" => 72.0,
         "shimmer" => 96.0,
-        "gated" | "reverse" | "convolution" => 80.0,
+        "spring" | "gated" | "reverse" | "convolution" => 80.0,
         "gate" => (height - 100.0).clamp(80.0, 110.0),
         "delay" => 80.0,
         "saturator" => (height - 100.0).clamp(80.0, 120.0),
@@ -54,9 +56,9 @@ pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String 
     // Filters that are out of the way at the end of their range say so.
     let off = match (builtin, desc.name) {
         ("compressor", "sidechain_hp")
-        | ("reverb" | "shimmer" | "plate" | "gated" | "reverse" | "convolution" | "delay", "low_cut")
+        | ("reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "delay", "low_cut")
         | ("gate", "key_hp") => value <= desc.min + 0.5,
-        ("reverb" | "shimmer" | "gated" | "reverse" | "convolution" | "delay", "high_cut") | ("gate", "key_lp") => {
+        ("reverb" | "shimmer" | "spring" | "gated" | "reverse" | "convolution" | "delay", "high_cut") | ("gate", "key_lp") => {
             value >= desc.max - 0.5
         }
         _ => false,
@@ -713,6 +715,37 @@ pub(crate) fn draw_convolution(painter: &Painter, t: &Theme, view: Rect, value: 
     painter.text(pos2(area.left() + 6.0, area.top() + 3.0), Align2::LEFT_TOP, name, FontId::proportional(10.0), t.text);
     let time = if secs >= 1.0 { format!("{secs:.2} s") } else { format!("{:.0} ms", secs * 1000.0) };
     painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, time, FontId::monospace(9.0), t.dim);
+}
+
+/// The spring's repeats over its first 0.6 s, each a chirp: across, when each pitch of it
+/// arrives; up, the pitch, to the top of what a spring carries; fainter as they die. How
+/// many springs and how long a trip takes at the top right.
+pub(crate) fn draw_spring(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64) {
+    let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 14.0));
+    painter.rect_filled(area, 3.0, t.bg);
+    let plot = Rect::from_min_max(area.min + vec2(6.0, 16.0), area.max - vec2(6.0, 4.0));
+    let (decay, tension, drip) = (value(spring::DECAY), value(spring::TENSION), value(spring::DRIP));
+    const SPAN: f64 = 0.6;
+    let x = |secs: f64| plot.left() + plot.width() * (secs / SPAN) as f32;
+    let y = |hz: f64| plot.bottom() - plot.height() * (hz / spring::TOP_HZ) as f32;
+    for n in 1.. {
+        if spring::arrival(tension, drip, 0.0, n) > SPAN {
+            break;
+        }
+        let level = ((spring::repeat_db(decay, tension, drip, n) + 48.0) / 48.0).clamp(0.0, 1.0) as f32;
+        let points: Vec<Pos2> = (0..=24)
+            .map(|k| spring::TOP_HZ * k as f64 / 24.0)
+            .map(|hz| pos2(x(spring::arrival(tension, drip, hz, n)), y(hz)))
+            .collect();
+        painter.with_clip_rect(plot).add(Shape::line(points, Stroke::new(1.4, t.accent.gamma_multiply(0.15 + 0.85 * level))));
+    }
+    painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    small(painter, t, pos2(area.left(), area.bottom() + 2.0), Align2::LEFT_TOP, "0");
+    small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, "600 ms");
+    let springs = value(spring::SPRINGS).round() as usize + 1;
+    let trip = spring::arrival(tension, drip, 0.0, 1) * 1000.0;
+    let said = format!("{springs} spring{} · {trip:.0} ms", if springs == 1 { "" } else { "s" });
+    painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, said, FontId::monospace(9.0), t.dim);
 }
 
 /// The analyser: its spectrum across the panel, on octaves, with its peaks held.

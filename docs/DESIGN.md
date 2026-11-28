@@ -1938,12 +1938,12 @@ missing slot, with why. Some plug-ins take seconds over a step that must run on 
 window's thread (Helix Native, about 1.8 s to initialise); that one frame still waits.
 
 Built in, drawn in Moody's own UI and usable inline on the strip:
-**EQ, compressor, gate, limiter, saturator, reverb, shimmer, plate, gated reverb, reverse reverb, convolution, delay, utility (gain / phase /
-width / mono), tuner, spectrum analyser, loudness meter.** More reverbs are planned (spring, a
-granular cloud, convolution from a file; the design page's `#reverbs`).
+**EQ, compressor, gate, limiter, saturator, reverb, shimmer, plate, spring, gated reverb, reverse reverb, convolution, delay, utility (gain / phase /
+width / mono), tuner, spectrum analyser, loudness meter.** More reverbs are planned (a granular
+cloud, convolution from a file; the design page's `#reverbs`).
 
 **As built (X-6).** The chooser offers EQ, Compressor, Limiter, Gate, Saturator, Reverb,
-Shimmer, Plate, Gated reverb, Reverse reverb, Convolution, Delay, Utility, Tuner, Analyser and Loudness, in that order, before the plug-ins. A built-in's panel has its own
+Shimmer, Plate, Spring, Gated reverb, Reverse reverb, Convolution, Delay, Utility, Tuner, Analyser and Loudness, in that order, before the plug-ins. A built-in's panel has its own
 picture under its title and its rows below it, the rows being the whole truth: every value
 is there, grouped under headings where it has groups ("Band 2"), scrolled by the wheel when
 they do not all fit. A number is dragged on its unit's law (a frequency by octaves, a time
@@ -1988,6 +1988,11 @@ click. A panel with a picture of frequencies is wider (360 points).
   smooth. Decay, pre-delay, size, damping, bandwidth (a low-pass before the plate),
   modulation (the tank's two allpasses swing), low cut, width, mix, freeze. Driven in mono,
   its taps make it wide. The picture is the Reverb's.
+- **Spring**: the amp's tank, after Välimäki, Parker and Abel (2010): each spring a loop of
+  stretched allpasses (its highs come back after its lows, so each repeat is a chirp), a
+  low-pass at 4.5 kHz and a trip. Decay, springs (1 to 3, each its own length and side),
+  tension (a trip from 70 ms to 20 ms), drip (how long each chirp is), low cut, high cut,
+  mix. Mono in, stereo out. The picture is the repeats as chirps over the first 0.6 s.
 - **Gated reverb**: a big room cut off hard: size, decay, note (Off, or a note value on the
   tempo), length (when the note is off; 250 ms), release, threshold, low cut, high cut,
   width, mix. A hit over the threshold, in what comes in, opens the gate in 1 ms and starts
