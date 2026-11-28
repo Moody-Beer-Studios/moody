@@ -555,3 +555,36 @@ fn a_ctrl_press_let_go_under_the_palette_opens_no_menu_at_the_next_click_there()
     assert!(rig.app.palette().is_none());
     assert!(rig.app.context_menu().is_none(), "a plain click opened {:?}", rig.app.context_menu());
 }
+
+/// The top lines of the open context menu: an action's id, or a submenu's title.
+fn top_lines(rig: &Rig) -> Vec<String> {
+    let lines = rig.app.context_menu().expect("a menu is open");
+    let top = |line: &moody_ui::MenuItem| match line {
+        moody_ui::MenuItem::Action { id, .. } => Some(id.to_string()),
+        moody_ui::MenuItem::Sub { title, .. } => Some(format!("›{title}")),
+        _ => None,
+    };
+    lines.iter().filter_map(top).collect()
+}
+
+#[test]
+fn a_strips_and_a_takes_menus_have_the_submenus_of_the_headers_and_the_items() {
+    let mut rig = Rig::new("context-strip-take");
+    rig.open_mixer();
+    rig.right_click(rig.strip(1).name.center(), NONE);
+    let strip = top_lines(&rig);
+    // As the header's: the name first, freeze one line, the presets a submenu.
+    assert_eq!(strip[..2], ["track.rename", "track.set_colour"]);
+    assert!(strip.contains(&"track.toggle_freeze".into()) && strip.contains(&"›Presets".into()), "{strip:?}");
+    assert!(!rig.menu_ids().contains(&"track.freeze") && !rig.menu_ids().contains(&"track.unfreeze"));
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::Num1, CMD);
+
+    rig.record(0, 1.0, 3.0);
+    rig.wait(1.0);
+    rig.right_click(rig.on_lane(2.0, 0, 0.5), NONE);
+    let take = top_lines(&rig);
+    assert!(take.contains(&"›Gain and fades".into()) && !take.contains(&"item.set_fade_in".into()), "{take:?}");
+    rig.choose("Set fade in…");
+    assert!(rig.app.context_menu().is_none());
+}
