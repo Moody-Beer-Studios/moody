@@ -299,6 +299,9 @@ td.k { white-space: nowrap; }
 .irow .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .irow .k { color: var(--faint); font-size: 10.5px; }
 .irow .open { color: var(--faint); } .irow:hover .open { color: var(--dim); }
+/* the cross that removes an fx: its room always kept, so the tags stay in one column; drawn while the pointer is on the line */
+.irow .rm { width: 18px; height: 18px; flex: none; display: grid; place-items: center; border: 0; padding: 0; border-radius: 4px; background: none; color: var(--dim); visibility: hidden; cursor: default; }
+.irow:hover .rm { visibility: visible; } .irow .rm:hover { background: var(--line); color: var(--text); }
 .irow.add { background: none; color: var(--faint); } .irow.add:hover { color: var(--text); background: var(--btn); }
 .ititle { display: flex; align-items: center; gap: 8px; padding: 10px; font-size: 14px; font-weight: 600; }
 .ititle i { width: 12px; height: 12px; border-radius: 3px; }
