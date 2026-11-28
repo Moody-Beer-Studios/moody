@@ -156,3 +156,38 @@ fn a_line_of_the_headers_list_is_dragged_to_another_place_in_the_chain() {
     assert_eq!(chain(&rig), [a, b, c]);
     assert!(rig.app.fx_list_layout().is_none());
 }
+
+#[test]
+fn the_headers_list_shows_the_tracks_sends_under_the_chain_and_their_cross_removes_one() {
+    let mut rig = Rig::with_tracks("fx-list-sends", &["vocal", "verb"]);
+    let ids = rig.track_ids();
+    let chip = |rig: &Rig| rig.head(0).fx.expect("the header has no fx chip");
+    rig.click(chip(&rig).center(), NONE);
+    let list = rig.app.fx_list_layout().unwrap();
+    assert!(list.sends_heading.is_none() && list.sends.is_empty(), "no sends, no part for them");
+    rig.key(Key::Escape, NONE);
+
+    rig.on_track(0, "send.add", json!({ "to": ids[1].to_string() }));
+    rig.click(chip(&rig).center(), NONE);
+    let list = rig.app.fx_list_layout().unwrap();
+    assert_eq!(list.sends.len(), 1);
+    let texts = rig.texts_in(list.rect);
+    for line in ["Sends", "fx-list-sends-verb", "0.0 dB"] {
+        assert!(texts.iter().any(|t| t == line), "{line}: {texts:?}");
+    }
+    rig.move_to(list.sends[0].rect.center(), NONE);
+    rig.look_at("sends", list.rect.expand(4.0));
+
+    // A right click opens the send's menu, and the list goes.
+    rig.right_click(list.sends[0].rect.center(), NONE);
+    assert_eq!(rig.menu_ids(), ["send.toggle_pre", "send.toggle_mute", "send.remove"]);
+    rig.key(Key::Escape, NONE);
+
+    // The cross removes it, and the list stays.
+    rig.click(chip(&rig).center(), NONE);
+    let list = rig.app.fx_list_layout().unwrap();
+    rig.move_to(list.sends[0].rect.center(), NONE);
+    rig.click(list.sends[0].remove.center(), NONE);
+    assert!(rig.tracks()[0].props.sends.is_empty());
+    assert!(rig.app.fx_list_layout().is_some_and(|l| l.sends.is_empty()));
+}

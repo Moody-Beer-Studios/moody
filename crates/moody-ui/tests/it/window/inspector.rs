@@ -25,7 +25,7 @@ fn the_inspector_shows_the_selected_tracks_chain_and_follows_the_selection() {
     rig.key(Key::I, NONE);
     let open = layout(&rig);
     assert_eq!(open.track, None);
-    assert_eq!(rig.texts_in(open.rect), ["Select a track to see its instrument and fx here."]);
+    assert_eq!(rig.texts_in(open.rect), ["Select a track to see its routing, instrument, fx and sends here."]);
     assert!(rig.head(0).rect.left() >= open.rect.right(), "the headers lie right of it");
     assert_eq!(rig.head(0).rect.width(), header_w);
     assert!(rig.app.layout().lanes.width() < lanes.width());
@@ -99,9 +99,8 @@ fn the_inspectors_dot_bypasses_its_name_opens_the_window_and_add_fx_adds_to_its_
     assert_eq!(rig.tracks()[1].props.fx.len(), 0);
     assert_eq!(layout(&rig).fx.len(), 3);
 
-    // A press on the title or a heading does nothing, and selects nothing.
+    // A press on the title does nothing, and selects nothing.
     rig.click(layout(&rig).title.center(), NONE);
-    rig.click(layout(&rig).headings[0].center(), NONE);
     assert_eq!(rig.selected_track_ids(), [ids[0]]);
 }
 
@@ -200,4 +199,89 @@ fn an_inspectors_line_is_dragged_up_the_chain_and_a_click_still_opens_its_window
     assert!(rig.app.fx_windows().is_empty());
     rig.click(layout(&rig).fx[0].rect.center(), NONE);
     assert_eq!(rig.app.fx_windows(), [c]);
+}
+
+#[test]
+fn the_inspector_shows_routing_and_sends_and_their_lines_ask_remove_and_add() {
+    let mut rig = Rig::with_tracks("inspector-sends", &["vocal", "verb", "delay"]);
+    let ids = rig.track_ids();
+    rig.on_track(0, "send.add", json!({ "to": ids[1].to_string() }));
+    rig.key(Key::I, NONE);
+    let shown = layout(&rig);
+    let sections: Vec<_> = shown.headings.iter().map(|(s, _)| *s).collect();
+    use moody_ui::Section::*;
+    assert_eq!(sections, [Routing, Fx, Sends], "no instrument, no part for it");
+    let texts = rig.texts_in(shown.rect);
+    for line in ["ROUTING", "In", "in 1", "Out", "Master", "SENDS", "inspector-sends-verb", "0.0 dB", "Add send"] {
+        assert!(texts.iter().any(|t| t == line), "{line}: {texts:?}");
+    }
+    assert_eq!(shown.sends.len(), 1);
+
+    // The send's line asks for its level in the palette.
+    rig.click(shown.sends[0].rect.center(), NONE);
+    rig.text("-6");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.tracks()[0].props.sends[0].gain_db, -6.0);
+    assert!(
+        rig.texts_in(layout(&rig).rect).iter().any(|t| t == "-6.0 dB" || t == "−6.0 dB"),
+        "{:?}",
+        rig.texts_in(layout(&rig).rect)
+    );
+
+    // A right click opens the send's menu, as on a strip.
+    rig.right_click(layout(&rig).sends[0].rect.center(), NONE);
+    assert_eq!(rig.menu_ids(), ["send.toggle_pre", "send.toggle_mute", "send.remove"]);
+    rig.choose("Take send before or after the fader");
+    assert!(rig.tracks()[0].props.sends[0].pre);
+
+    // Add send asks where to, from the track shown.
+    rig.click(layout(&rig).add_send.unwrap().center(), NONE);
+    let choices = rig.app.palette_choices().expect("the palette asks where to");
+    assert!(!choices.iter().any(|c| c == "inspector-sends-vocal"), "not to itself: {choices:?}");
+    rig.text("delay");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.tracks()[0].props.sends.len(), 2);
+    assert_eq!(layout(&rig).sends.len(), 2);
+
+    // The cross removes that send alone, as one undo step.
+    let first = layout(&rig).sends[0].clone();
+    rig.move_to(first.rect.center(), NONE);
+    rig.click(first.remove.center(), NONE);
+    assert_eq!(rig.tracks()[0].props.sends.iter().map(|s| s.to).collect::<Vec<_>>(), [ids[2]]);
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.tracks()[0].props.sends.len(), 2);
+
+    // Out asks where the track goes, of that track.
+    rig.click(layout(&rig).output.unwrap().center(), NONE);
+    assert!(rig.app.palette_choices().is_some(), "the palette asks where it goes");
+    rig.key(Key::Escape, NONE);
+    // In opens the menu of inputs beside the line.
+    let input = layout(&rig).input.unwrap();
+    rig.click(input.center(), NONE);
+    let menu = rig.app.input_menu();
+    assert!(!menu.is_empty(), "the input menu is open");
+    assert!(menu[0].left() >= layout(&rig).rect.right(), "beside the inspector: {:?}", menu[0]);
+    rig.look("input-menu");
+    rig.click(menu[1].center(), NONE);
+    assert_eq!(rig.tracks()[0].props.input.map(|i| i.first), Some(2));
+}
+
+#[test]
+fn a_heading_folds_its_part_for_every_track() {
+    let mut rig = Rig::with_tracks("inspector-fold", &["vocal", "keys"]);
+    rig.on_track(0, "fx.add", json!({ "kind": "eq" }));
+    rig.key(Key::I, NONE);
+    let fx = |l: &moody_ui::InspectorLayout| l.headings.iter().find(|(s, _)| *s == moody_ui::Section::Fx).unwrap().1;
+    let open = layout(&rig);
+    assert_eq!(open.fx.len(), 1);
+    rig.click(fx(&open).center(), NONE);
+    let folded = layout(&rig);
+    assert!(folded.fx.is_empty() && folded.add.is_none() && folded.height < open.height);
+    assert!(!rig.texts_in(folded.rect).iter().any(|t| t == "EQ"));
+    assert!(folded.add_send.is_some(), "the other parts stay open");
+    // Another track's Fx is folded too.
+    rig.click(rig.head(1).name.center(), NONE);
+    assert!(layout(&rig).add.is_none());
+    rig.click(fx(&layout(&rig)).center(), NONE);
+    assert!(layout(&rig).add.is_some());
 }

@@ -87,7 +87,7 @@ pub use fxlist::{FxListLayout, FxListRow};
 pub use fxview::loudness_reset;
 pub use gestures::{Listed, listed};
 pub use import::Ghost;
-pub use inspector::InspectorLayout;
+pub use inspector::{InspectorLayout, Section};
 /// The kit's sheet of components, for `tests/it/kit.rs` to render.
 pub use kit::sheet::{SIZE as KIT_SHEET_SIZE, sheet as kit_sheet};
 pub use lanes::{GlobalLane, ShownLanes};

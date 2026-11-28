@@ -1,17 +1,21 @@
 //! The inspector in the left zone (the design page's `hiding` and `plugins`): the selected
-//! track's instrument and fx chain, the second way to a track's fx besides the header's
-//! list and the mixer. Its lines are the header list's: a dot that bypasses, a name that
-//! opens the fx's window, and "Add fx". It shows the first selected track in the order of
-//! the tracks and follows the selection; `I` and the top bar's button open and close it.
+//! track's routing, instrument, fx chain and sends, the second way to a track's fx besides
+//! the header's list and the mixer. Its fx lines are the header list's: a dot that
+//! bypasses, a name that opens the fx's window, and "Add fx". It shows the first selected
+//! track in the order of the tracks and follows the selection; `I` and the top bar's
+//! button open and close it. A click on a part's heading folds the part.
 
 use crate::app::App;
-use crate::fxlist::{FxLinePlaces, FxListRow, Let, draw_add_fx, draw_fx_line, draw_gap, fx_tag, tag_end};
+use crate::fxlist::{
+    FxLinePlaces, FxListRow, Let, SendLinePlaces, SendRow, draw_add_fx, draw_fx_line, draw_gap, fx_tag, tag_end,
+};
 use crate::gestures::Kind;
 use crate::gestures::inspector as places;
 use crate::pointer::Part;
 use crate::scroll::Axis;
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Stroke, pos2, vec2};
 use moody_model::TrackId;
+use serde_json::{Value, json};
 
 /// The zone's width, as the design page's mock has it.
 pub(crate) const WIDTH: f32 = 240.0;
@@ -26,6 +30,28 @@ const DOT_W: f32 = 24.0;
 
 /// The places of the inspector's lines.
 const LINE: FxLinePlaces = FxLinePlaces { dot: places::DOT, name: places::NAME, remove: places::REMOVE, add: places::ADD };
+const SEND: SendLinePlaces = SendLinePlaces { line: places::SEND, remove: places::SEND_REMOVE };
+
+/// The parts of the inspector, in the order it shows them, as the design page's mock has
+/// them; each folds under its heading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    Routing,
+    Instrument,
+    Fx,
+    Sends,
+}
+
+impl Section {
+    fn title(self) -> &'static str {
+        match self {
+            Section::Routing => "ROUTING",
+            Section::Instrument => "INSTRUMENT",
+            Section::Fx => "FX",
+            Section::Sends => "SENDS",
+        }
+    }
+}
 
 pub(crate) const COMMAND: &str = "view.toggle_inspector";
 
@@ -60,11 +86,13 @@ pub(crate) struct Inspector {
     pub(crate) hover: Option<Pos2>,
     /// The name of a line, held since its press.
     pub(crate) held: Option<crate::fxlist::Held>,
+    /// The parts folded under their headings, by `Section`; for every track alike.
+    folded: [bool; 4],
 }
 
 impl Default for Inspector {
     fn default() -> Self {
-        Inspector { shows: None, rect: Rect::NOTHING, scroll: 0.0, hover: None, held: None }
+        Inspector { shows: None, rect: Rect::NOTHING, scroll: 0.0, hover: None, held: None, folded: [false; 4] }
     }
 }
 
@@ -77,12 +105,19 @@ pub struct InspectorLayout {
     pub track: Option<TrackId>,
     /// The track's colour, name and kind; with no track, the line that asks for one.
     pub title: Rect,
-    /// The headings of the parts, Instrument (while the track has one) and Fx.
-    pub headings: Vec<Rect>,
+    /// The headings of the parts: Routing, Instrument (while the track has one), Fx, Sends.
+    pub headings: Vec<(Section, Rect)>,
+    /// Routing's lines: the input the track records from (none for the click) and where
+    /// it goes.
+    pub input: Option<Rect>,
+    pub output: Option<Rect>,
     pub instrument: Option<FxListRow>,
     /// A line for each fx of the chain but the instrument, in the chain's order.
     pub fx: Vec<FxListRow>,
     pub add: Option<Rect>,
+    /// A line for each send, and "Add send".
+    pub sends: Vec<SendRow>,
+    pub add_send: Option<Rect>,
     /// Where what it shows ends, unscrolled: more than the zone's height when it scrolls.
     pub height: f32,
 }
@@ -107,31 +142,59 @@ impl App {
             track: None,
             title,
             headings: Vec::new(),
+            input: None,
+            output: None,
             instrument: None,
             fx: Vec::new(),
             add: None,
+            sends: Vec::new(),
+            add_send: None,
             height: TITLE_H,
         };
-        let Some(track) = self.inspected() else { return Some(layout) };
-        let Some(chain) = self.session.project().track(track).map(|t| &t.props.fx) else { return Some(layout) };
-        layout.track = Some(track);
+        let Some(track) = self.inspected().and_then(|id| self.session.project().track(id)) else { return Some(layout) };
+        layout.track = Some(track.id);
+        let folded = self.inspector.folded;
         let mut y = title.bottom();
+        // A part's heading; whether the part is open under it.
+        let part = |layout: &mut InspectorLayout, section: Section, y: &mut f32| {
+            layout.headings.push((section, Rect::from_min_size(pos2(rect.left(), *y), vec2(rect.width(), HEAD_H))));
+            *y += HEAD_H;
+            !folded[section as usize]
+        };
         let line = |y: f32| Rect::from_min_max(pos2(rect.left() + PAD, y), pos2(rect.right() - PAD, y + ROW_H));
+        if part(&mut layout, Section::Routing, &mut y) {
+            if !track.is_click() {
+                layout.input = Some(line(y));
+                y += ROW_H + GAP;
+            }
+            layout.output = Some(line(y));
+            y += ROW_H + PAD;
+        }
         let row = |fx, y: f32| FxListRow::new(fx, line(y), DOT_W);
-        let instrument = self.instrument_of(track);
-        if let Some(fx) = instrument {
-            layout.headings.push(Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), HEAD_H)));
-            layout.instrument = Some(row(fx, y + HEAD_H));
-            y += HEAD_H + ROW_H + PAD;
+        let instrument = self.instrument_of(track.id);
+        if let Some(fx) = instrument
+            && part(&mut layout, Section::Instrument, &mut y)
+        {
+            layout.instrument = Some(row(fx, y));
+            y += ROW_H + PAD;
         }
-        layout.headings.push(Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), HEAD_H)));
-        y += HEAD_H;
-        for slot in chain.iter().filter(|slot| Some(slot.id) != instrument) {
-            layout.fx.push(row(slot.id, y));
-            y += ROW_H + GAP;
+        if part(&mut layout, Section::Fx, &mut y) {
+            for slot in track.props.fx.iter().filter(|slot| Some(slot.id) != instrument) {
+                layout.fx.push(row(slot.id, y));
+                y += ROW_H + GAP;
+            }
+            layout.add = Some(line(y));
+            y += ROW_H + PAD;
         }
-        layout.add = Some(line(y));
-        layout.height = y + ROW_H + PAD - top;
+        if part(&mut layout, Section::Sends, &mut y) {
+            for send in &track.props.sends {
+                layout.sends.push(SendRow::new(send.id, line(y)));
+                y += ROW_H + GAP;
+            }
+            layout.add_send = Some(line(y));
+            y += ROW_H + PAD;
+        }
+        layout.height = y - top;
         Some(layout)
     }
 
@@ -171,11 +234,12 @@ impl App {
                 Let::Done => {}
             }
         }
-        let right = pointer.over.filter(|_| pointer.secondary);
-        if let Some((p, row)) = right
-            .and_then(|p| layout.instrument.iter().chain(&layout.fx).find(|row| row.rect.contains(p)).map(|r| (p, r.clone())))
-        {
-            self.right_on_fx_line(&LINE, &row, p);
+        if let Some(p) = pointer.over.filter(|_| pointer.secondary) {
+            if let Some(row) = layout.instrument.iter().chain(&layout.fx).find(|row| row.rect.contains(p)) {
+                self.right_on_fx_line(&LINE, row, p);
+            } else if let Some(row) = layout.sends.iter().find(|row| row.rect.contains(p)) {
+                self.right_on_send_line(&SEND, row, p);
+            }
         }
         if let Some(p) = pointer.press() {
             self.inspector_press(&layout, p);
@@ -184,12 +248,49 @@ impl App {
     }
 
     fn inspector_press(&mut self, layout: &InspectorLayout, p: Pos2) {
+        let on = |r: Option<Rect>| r.is_some_and(|r| r.contains(p));
+        let Some(track) = layout.track else { return self.press_on(places::REST) };
         if let Some(row) = layout.instrument.iter().chain(&layout.fx).find(|row| row.rect.contains(p)) {
             self.inspector.held = self.press_fx_line(&LINE, row, p);
-        } else if let (Some(track), Some(_)) = (layout.track, layout.add.filter(|add| add.contains(p))) {
+        } else if on(layout.add) {
             self.press_add_fx(&LINE, track);
+        } else if let Some(row) = layout.sends.iter().find(|row| row.rect.contains(p)) {
+            self.press_send_line(&SEND, row, p);
+        } else if on(layout.add_send) {
+            self.did(places::ADD_SEND, Kind::Click);
+            // What it sends from is the selection: the track shown, alone.
+            self.session.view_mut().selection.tracks = [track].into();
+            self.track_anchor = Some(track);
+            self.run_menu_with("send.add", Value::Null);
+        } else if let Some(input) = layout.input.filter(|r| r.contains(p)) {
+            self.did(places::INPUT, Kind::Click);
+            // Beside the line: the menu is the timeline's, drawn over it.
+            self.open_input_menu(track, pos2(layout.rect.right() + 4.0, input.top()));
+        } else if on(layout.output) {
+            self.did(places::OUTPUT, Kind::Click);
+            self.press_inspector_output(track);
+        } else if let Some((section, _)) = layout.headings.iter().find(|(_, r)| r.contains(p)) {
+            self.did(places::HEADING, Kind::Click);
+            let folded = &mut self.inspector.folded[*section as usize];
+            *folded = !*folded;
         } else {
             self.press_on(places::REST);
+        }
+    }
+
+    /// Routing's Out, pressed: asks where the track goes, as its strip's output does. A
+    /// track in a folder plays through it, and there is nothing to choose.
+    fn press_inspector_output(&mut self, track: TrackId) {
+        let project = self.session.project();
+        if project.slot_of(track).is_some_and(|s| matches!(s.parent, moody_model::Parent::Track(_))) {
+            return;
+        }
+        if project.track(track).is_some_and(|t| t.props.midi_out.is_some()) {
+            // Its MIDI goes to a port (I-5): the port and channel are what it chooses.
+            self.session.view_mut().selection.tracks = [track].into();
+            self.run_menu_with("track.set_midi_output", json!({}));
+        } else {
+            self.run_menu_with("track.set_output", json!({ "track": track.to_string() }));
         }
     }
 
@@ -200,7 +301,7 @@ impl App {
         ui.painter().vline(rect.right() - 0.5, rect.y_range(), Stroke::new(1.0, t.line));
         let painter = crate::scroll::view(ui.painter(), rect.with_max_x(rect.right() - 1.0), Axis::Down);
         let Some(track) = layout.track.and_then(|id| self.session.project().track(id)) else {
-            let ask = "Select a track to see its instrument and fx here.";
+            let ask = "Select a track to see its routing, instrument, fx and sends here.";
             let galley = painter.layout(ask.into(), FontId::proportional(12.0), t.faint, rect.width() - 32.0);
             painter.galley(pos2(rect.left() + 16.0, rect.top() + 16.0), galley, t.faint);
             return;
@@ -223,15 +324,44 @@ impl App {
         let room = said.left() - 8.0 - (swatch.right() + 8.0);
         let name = crate::scroll::fitted(&painter, &track.props.name, FontId::proportional(14.0), t.text, room);
         painter.galley(pos2(swatch.right() + 8.0, mid - name.size().y * 0.5), name, t.text);
-        // The parts: a heading, then their lines.
+        // The parts: a heading that folds it, then its lines.
         let heading = FontId::proportional(10.5);
-        let titles = if layout.instrument.is_some() { ["INSTRUMENT", "FX"].as_slice() } else { ["FX"].as_slice() };
-        for (head, title) in layout.headings.iter().zip(titles) {
-            painter.hline(head.x_range(), head.top(), Stroke::new(1.0, t.line));
-            painter.text(pos2(head.left() + 10.0, head.center().y), Align2::LEFT_CENTER, *title, heading.clone(), t.dim);
-        }
         let over = |r: Rect| self.inspector.hover.is_some_and(|p| r.contains(p));
+        for (section, head) in &layout.headings {
+            painter.hline(head.x_range(), head.top(), Stroke::new(1.0, t.line));
+            let ink = if over(*head) { t.text } else { t.dim };
+            let open = !self.inspector.folded[*section as usize];
+            crate::kit::button::disclosure(&painter, pos2(head.left() + 14.0, head.center().y), open, ink);
+            painter.text(pos2(head.left() + 24.0, head.center().y), Align2::LEFT_CENTER, section.title(), heading.clone(), ink);
+        }
         let ground = |r: Rect| if over(r) { t.button_hover } else { t.button };
+        // Routing: what it records from and where it goes, each a menu's button.
+        let (to, missing) = self.output_label(Some(track));
+        let in_folder =
+            self.session.project().slot_of(track.id).is_some_and(|s| matches!(s.parent, moody_model::Parent::Track(_)));
+        let input = match &track.props.midi_in {
+            Some(midi) => crate::timeline::header::midi_label(midi),
+            None => crate::timeline::header::input_name(track.props.input.unwrap_or(crate::app::DEFAULT_INPUT)),
+        };
+        let to = to.trim_start_matches("→ ").to_string();
+        let lines = [(layout.input, "In", input, true, false), (layout.output, "Out", to, !in_folder, missing)];
+        for (rect, key, value, chooses, missing) in lines {
+            let Some(rect) = rect else { continue };
+            if chooses {
+                painter.rect_filled(rect, 4.0, ground(rect));
+                crate::kit::button::menu_mark(&painter, rect, t.dim);
+            }
+            let mid = rect.center().y;
+            painter.text(pos2(rect.left() + 6.0, mid), Align2::LEFT_CENTER, key, FontId::proportional(10.0), t.faint);
+            let ink = match () {
+                _ if missing => t.armed,
+                _ if chooses => t.text,
+                _ => t.dim,
+            };
+            let room = rect.right() - 18.0 - (rect.left() + 34.0);
+            let galley = crate::scroll::fitted(&painter, &value, FontId::proportional(12.0), ink, room);
+            painter.galley(pos2(rect.left() + 34.0, mid - galley.size().y * 0.5), galley, ink);
+        }
         let held = self.inspector.held.and_then(|held| held.moving());
         for row in layout.instrument.iter().chain(&layout.fx) {
             let Some(slot) = track.props.fx.iter().find(|slot| slot.id == row.fx) else { continue };
@@ -254,6 +384,20 @@ impl App {
                 painter.rect_filled(add, 4.0, t.button);
             }
             draw_add_fx(&painter, t, add, add.left() + 6.0, tag_end(add));
+        }
+        for row in &layout.sends {
+            let Some(send) = track.props.sends.iter().find(|s| s.id == row.send) else { continue };
+            painter.rect_filled(row.rect, 4.0, ground(row.rect));
+            self.draw_send_line(&painter, row, row.rect.left() + 6.0, track.id, send, self.inspector.hover);
+        }
+        if let Some(add) = layout.add_send {
+            if over(add) {
+                painter.rect_filled(add, 4.0, t.button);
+            }
+            let (body, mid) = (FontId::proportional(12.0), add.center().y);
+            painter.text(pos2(add.left() + 10.0, mid), Align2::CENTER_CENTER, "+", body.clone(), t.dim);
+            painter.text(pos2(add.left() + 20.0, mid), Align2::LEFT_CENTER, "Add send", body, t.dim);
+            painter.text(pos2(tag_end(add), mid), Align2::RIGHT_CENTER, "palette", FontId::proportional(10.0), t.faint);
         }
         let bottom = layout.title.top() + layout.height;
         painter.hline(rect.x_range(), bottom, Stroke::new(1.0, t.line));
