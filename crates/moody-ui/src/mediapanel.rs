@@ -75,6 +75,10 @@ pub(crate) struct MediaPanel {
     choosing_find: bool,
     /// The line chosen: the missing file a chosen file is for.
     pub chosen: Option<SourceId>,
+    /// The file whose File block stands at the foot of the list.
+    pub shown: Option<SourceId>,
+    /// Where that block's lines can be pressed, as last drawn.
+    foot: std::cell::Cell<crate::properties::Hits>,
     scroll: f32,
     /// How many offline files the status line has told of.
     told: usize,
@@ -98,6 +102,8 @@ impl Default for MediaPanel {
             looked_for: Vec::new(),
             choosing_find: false,
             chosen: None,
+            shown: None,
+            foot: Default::default(),
             scroll: 0.0,
             told: 0,
             asked: 0,
@@ -117,6 +123,7 @@ impl MediaPanel {
         self.looked = false;
         self.offers.clear();
         self.chosen = None;
+        self.shown = None;
         self.told = 0;
     }
 }
@@ -145,6 +152,8 @@ pub struct MediaLayout {
     pub rows_h: f32,
     /// A line per file found, in sight, under the missing one it is for.
     pub offers: Vec<OfferLine>,
+    /// The File block of the file a click on its line showed, at the foot of the list.
+    pub foot: Option<Rect>,
 }
 
 /// A file a find offers for a missing one: its line and its "Relink".
@@ -194,6 +203,13 @@ impl App {
     }
 
     /// Whether a relink or collect is running.
+    /// Where the File block at the foot was drawn to be pressed: Used by, Find… and the
+    /// folder's button, each while it is there.
+    pub fn media_foot_hits(&self) -> [Option<Rect>; 3] {
+        let hits = self.files.foot.get();
+        [hits.link, hits.find, hits.reveal].map(|hit| hit.map(|(r, _)| r))
+    }
+
     pub fn media_busy(&self) -> bool {
         self.files.task.as_ref().is_some_and(|t| !t.is_done())
     }
@@ -737,9 +753,16 @@ impl App {
             top += JOB_H;
         }
         let list = Rect::from_min_max(pos2(inner.left(), top), inner.max);
-        // While files are offline, the foot of the list says how to relink them.
-        let foot = if offline { HINT_H } else { 0.0 };
-        let room = Rect::from_min_max(list.min, pos2(list.right(), list.bottom() - foot));
+        // While files are offline, the foot of the list says how to relink them; above
+        // that stands the File block of the file shown, as tall as it is, while the list
+        // keeps half the room.
+        let hint = if offline { HINT_H } else { 0.0 };
+        let shown = self.files.shown.filter(|id| self.session.project().source(*id).is_some());
+        let block = shown.map(|id| crate::properties::lines_height(self.file_lines(id).len()));
+        let block = block.map(|h| h.min((list.height() - hint) * 0.5));
+        let foot = block
+            .map(|h| Rect::from_min_max(pos2(list.left(), list.bottom() - hint - h), pos2(list.right(), list.bottom() - hint)));
+        let room = Rect::from_min_max(list.min, pos2(list.right(), foot.map_or(list.bottom() - hint, |f| f.top())));
         // A line per file, and under a missing one a line per file found for it.
         let sources = self.media_rows();
         let mut lines: Vec<(SourceId, Option<&Found>)> = Vec::new();
@@ -776,6 +799,7 @@ impl App {
             rows_area: room,
             rows_h: spans.total,
             offers,
+            foot,
         }
     }
 
@@ -872,13 +896,32 @@ impl App {
             self.did(places::MEDIA_CANCEL, Kind::Click);
             return self.run_command("media.cancel", Value::Null);
         }
+        // The File block at the foot, as last drawn.
+        if layout.foot.is_some_and(|f| f.contains(p)) {
+            let hits = self.files.foot.get();
+            let at = |hit: Option<(Rect, SourceId)>| hit.filter(|(r, _)| r.contains(p)).map(|(_, id)| id.to_string());
+            if let Some(source) = at(hits.link) {
+                self.did(places::MEDIA_USED, Kind::Click);
+                return self.run_command(crate::properties::SELECT_ITEMS, json!({ "source": source }));
+            }
+            if let Some(source) = at(hits.find) {
+                self.did(places::MEDIA_FIND_ONE, Kind::Click);
+                return self.run_command(FIND_FILE, json!({ "source": source }));
+            }
+            if let Some(source) = at(hits.reveal) {
+                self.did(places::MEDIA_REVEAL, Kind::Click);
+                return self.run_command(crate::properties::REVEAL, json!({ "source": source }));
+            }
+        }
         if layout.list.contains(p)
             && let Some((id, _)) = layout.rows.iter().find(|(_, r)| r.intersect(layout.rows_area).contains(p))
         {
-            // An offline line is chosen: a file chosen next is for it.
+            // An offline line is chosen: a file chosen next is for it. Any line shows its
+            // File block at the foot, until it is clicked again.
             let offline = self.files.offline.contains_key(id);
             self.did(if offline { places::MEDIA_OFFLINE } else { places::MEDIA_FILE }, Kind::Click);
             self.files.chosen = (offline && self.files.chosen != Some(*id)).then_some(*id);
+            self.files.shown = (self.files.shown != Some(*id)).then_some(*id);
             return;
         }
         self.press_on(places::MEDIA_REST);
@@ -983,7 +1026,7 @@ impl App {
         let clip = crate::scroll::view(&hint_clip, a.intersect(list.shrink(1.0)), crate::scroll::Axis::Down);
         for (id, r) in &layout.rows {
             let Some(row) = rows.iter().find(|row| row.source.id == *id) else { continue };
-            if self.files.chosen == Some(row.source.id) {
+            if self.files.chosen == Some(row.source.id) || self.files.shown == Some(row.source.id) {
                 clip.rect_filled(r.shrink2(vec2(3.0, 1.0)), 3.0, t.line);
             }
             let cy = r.center().y;
@@ -1030,6 +1073,16 @@ impl App {
             text(offer.relink.left() - how_w - 8.0, how_w, offer.how.text(), &small, t.dim);
             let clipped = clip.with_clip_rect(clip.clip_rect().intersect(layout.rows_area));
             crate::kit::button::text(&clipped, t, offer.relink, "Relink", crate::kit::State::Rest, false);
+        }
+        // The File block of the file shown, past a line, as Properties draws it.
+        self.files.foot.set(Default::default());
+        if let (Some(foot), Some(id)) = (layout.foot, self.files.shown) {
+            let block = hint_clip.with_clip_rect(foot.intersect(hint_clip.clip_rect()));
+            block.hline(foot.left() + 12.0..=foot.right() - 12.0, foot.top() + 0.5, Stroke::new(1.0, t.line));
+            let lines = self.file_lines(id);
+            let width = foot.width().min(crate::properties::WIDTH + 120.0);
+            let at = Rect::from_min_size(foot.min, vec2(width, foot.height()));
+            self.files.foot.set(crate::properties::draw_lines(&block, t, at, &lines));
         }
         if offline > 0 {
             let hint = match self.files.chosen {

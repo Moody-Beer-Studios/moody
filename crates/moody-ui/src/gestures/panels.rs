@@ -39,6 +39,9 @@ pub(crate) const MEDIA_LOOK_FOLDER: Place = Place(M, "A folder… button of a fi
 pub(crate) const MEDIA_LOOK_EVERYWHERE: Place = Place(M, "Everywhere button of a find");
 pub(crate) const MEDIA_OFFLINE: Place = Place(M, "Line of an offline file");
 pub(crate) const MEDIA_FILE: Place = Place(M, "Line of a file that is there");
+pub(crate) const MEDIA_USED: Place = Place(M, "Used by in the File block at the foot");
+pub(crate) const MEDIA_FIND_ONE: Place = Place(M, "Find… in the File block at the foot");
+pub(crate) const MEDIA_REVEAL: Place = Place(M, "The folder's button in the File block at the foot");
 pub(crate) const MEDIA_LIST: Place = Place(M, "Anywhere over the list of files");
 pub(crate) const MEDIA_PANEL: Place = Place(M, "Anywhere over the Media panel");
 pub(crate) const MEDIA_REST: Place = Place(M, "Media panel elsewhere");
@@ -91,6 +94,9 @@ const ACTED: &[Place] = &[
     MEDIA_LOOK_EVERYWHERE,
     MEDIA_OFFLINE,
     MEDIA_FILE,
+    MEDIA_USED,
+    MEDIA_FIND_ONE,
+    MEDIA_REVEAL,
     MEDIA_REST,
     CLICK_SOUND,
     CLICK_SPLIT,
@@ -131,6 +137,9 @@ const PRESSED: &[Place] = &[
     MEDIA_LOOK_EVERYWHERE,
     MEDIA_OFFLINE,
     MEDIA_FILE,
+    MEDIA_USED,
+    MEDIA_FIND_ONE,
+    MEDIA_REVEAL,
     MEDIA_REST,
     CLICK_SOUND,
     CLICK_SPLIT,
@@ -230,8 +239,15 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[MEDIA_LOOK_EVERYWHERE], Click, ANY, Keys::ANY, "Looks for files of the missing files' names in the system's index (Spotlight), or under the home folder where it has none; what it finds is offered. A renamed file is not found so. On the press.")
         .when("After a find, while files are still offline")
         .cursor("PointingHand"),
-    on(&[MEDIA_OFFLINE], Click, ANY, Keys::ANY, "Chooses the line: a file chosen or dropped next is for this one. A click on the chosen line lets go of it. On the press."),
-    on(&[MEDIA_FILE], Click, ANY, Keys::ANY, "Lets go of the offline line that was chosen. Nothing else: the file is not played, shown or selected."),
+    on(&[MEDIA_OFFLINE], Click, ANY, Keys::ANY, "Chooses the line: a file chosen or dropped next is for this one, and its File block shows at the foot. A click on the chosen line lets go of it. On the press."),
+    on(&[MEDIA_FILE], Click, ANY, Keys::ANY, "Shows the file's File block at the foot of the list, as Properties has it; a second click hides it. Lets go of an offline line that was chosen. On the press."),
+    on(&[MEDIA_USED], Click, ANY, Keys::ANY, "Selects the items that play the file and puts the playhead on the first (media.select_items). On the press."),
+    on(&[MEDIA_FIND_ONE], Click, ANY, Keys::ANY, "Looks for that missing file near the project; what is found is offered under its line (media.find_file). On the press.")
+        .when("The file is offline")
+        .cursor("PointingHand"),
+    on(&[MEDIA_REVEAL], Click, ANY, Keys::ANY, "Shows the file in the Finder (media.reveal). On the press.")
+        .when("The file is there")
+        .cursor("PointingHand"),
     on(&[MEDIA_LIST], Wheel, ANY, Keys::ANY, "Scrolls the list of files."),
     on(&[MEDIA_PANEL], Drop, ANY, Keys::ANY, "Relinks the missing files from the file or folder dropped, or the chosen line from it when one is chosen. It is not imported as a track.")
         .when("The pointer is over the panel; of several things dropped only the first counts"),
