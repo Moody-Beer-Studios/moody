@@ -364,3 +364,30 @@ fn an_offline_item_s_menu_and_its_file_block_look_for_that_file_alone() {
     rig.media_done();
     assert_eq!(rig.app.media_offers().iter().map(|(id, _, _)| *id).collect::<Vec<_>>(), [ids[1]]);
 }
+
+#[test]
+fn a_click_on_a_line_shows_the_files_block_at_the_foot_whose_lines_lead_on() {
+    let (mut rig, _) = Rig::outside("media-foot");
+    let ids: Vec<_> = rig.app.session().project().sources.iter().map(|s| s.id).collect();
+    rig.app.run_menu("media.panel");
+    rig.frame(vec![], NONE);
+    assert!(rig.media().foot.is_none(), "no block until a line is clicked");
+    let snare = rig.media().row(ids[1]).unwrap();
+    rig.click(snare.center(), NONE);
+    let foot = rig.media().foot.expect("the snare's block");
+    let said = rig.texts_in(foot);
+    assert!(["FILE", "snare.wav", "outside the project", "1 item"].iter().all(|t| said.contains(&t.to_string())), "{said:?}");
+    assert!(rig.media().rows_area.bottom() <= foot.top(), "the list gives it room");
+    rig.look_at("foot", rig.media().list.expand(4.0));
+
+    // Its lines lead where Properties' do.
+    let [used, find, reveal] = rig.app.media_foot_hits();
+    assert!(find.is_none(), "the file is there");
+    rig.click(reveal.expect("the folder's button").center(), NONE);
+    assert_eq!(rig.app.revealed().last().and_then(|f| f.file_name()).unwrap(), "snare.wav");
+    rig.click(used.expect("Used by").center(), NONE);
+    let snares: std::collections::BTreeSet<_> = rig.items(1).iter().map(|i| i.id).collect();
+    assert_eq!(rig.selected_items(), snares);
+    rig.click(rig.media().row(ids[1]).unwrap().center(), NONE);
+    assert!(rig.media().foot.is_none(), "a second click hides it");
+}
