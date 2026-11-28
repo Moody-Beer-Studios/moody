@@ -913,3 +913,24 @@ fn a_swipe_over_the_strips_m_mutes_them_and_cmd_on_s_solos_one_alone() {
     let soloed: Vec<bool> = rig.tracks().iter().map(|t| t.props.solo).collect();
     assert_eq!(soloed, [false, false, true]);
 }
+
+#[test]
+fn a_double_click_on_a_strips_name_renames_its_track_and_a_press_elsewhere_keeps_it() {
+    let mut rig = Rig::with_tracks("mixer-rename", &["vocal", "keys"]);
+    rig.key(Key::Num1, CMD);
+    let name = rig.strip(0).name;
+    rig.click(name.center(), NONE);
+    rig.click(name.center(), NONE);
+    rig.text("Lead");
+    rig.look_at("typing", rig.strip(0).rect.expand(4.0));
+    assert!(rig.texts_in(name).iter().any(|t| t == "Lead"), "{:?}", rig.texts_in(name));
+    // A press on the other strip keeps what was typed, as a press beside a header's name does.
+    rig.click(rig.strip(1).name.center(), NONE);
+    assert_eq!(rig.tracks()[0].props.name, "Lead");
+    // Escape leaves it as it was.
+    let name = rig.strip(1).name;
+    rig.click(name.center(), NONE);
+    rig.text("Nope");
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.tracks()[1].props.name, "mixer-rename-keys");
+}

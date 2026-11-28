@@ -304,6 +304,12 @@ impl App {
                 text: TextField::selected(db_text(self.level_of(track)).replace('−', "-")),
                 param: None,
             });
+        } else if let Some(id) =
+            track.filter(|id| strip.name.contains(p) && !mods.command && self.double(Clicked::Name(*id), now))
+        {
+            // Started at the release, so that this press does not end it at once.
+            self.does(Kind::Double);
+            self.mixer.press = MixPress::Rename(id);
         } else if let Some(id) = track {
             // The name, or anywhere else on the strip: the track is selected as by its header.
             self.does(Kind::Click);
@@ -428,7 +434,7 @@ impl App {
             self.mixer.clicked.forget();
         }
         match self.mixer.press {
-            MixPress::None | MixPress::Plus { .. } => {}
+            MixPress::None | MixPress::Plus { .. } | MixPress::Rename(_) => {}
             MixPress::Switch { n, .. } => self.mixer_swipe(p, layout, n),
             // Where the pointer is back where it was pressed, the value is what it was:
             // a click is not an edit, and the law's round trip does not creep.
@@ -584,6 +590,16 @@ impl App {
                     self.does(Kind::Click);
                     self.run_menu_with(action, given);
                 }
+            }
+            MixPress::Rename(track) => {
+                let text = self.session.project().track(track).map(|t| t.props.name.clone());
+                self.rename = text.map(|text| crate::app::Rename {
+                    track,
+                    text: TextField::selected(text),
+                    lane: None,
+                    control: None,
+                    drum: None,
+                });
             }
             MixPress::Fx { fx, moved: false, .. } => {
                 // A click on the name opens its parameters, or closes them.
