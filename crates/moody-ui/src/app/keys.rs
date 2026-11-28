@@ -182,6 +182,7 @@ impl App {
         }
         if self.close_fx_list()
             || self.inspector.held.take().is_some()
+            || self.track_list.held.take().is_some()
             || self.input_menu.take().is_some()
             || self.cancel_section_drag()
         {

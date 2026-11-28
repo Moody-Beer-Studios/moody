@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 123 on 2026-11-28 (published from here: what the mixer does to an fx, the header's fx list and the inspector do too: remove, right-click menu, drag in the chain, in `#plugins`).
+Pulled from Version 124 on 2026-11-28 (published from here: a track list row does what its header does, right click, double click, drag, in `#hiding`; the left zone in a layout marked built).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

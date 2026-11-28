@@ -373,13 +373,13 @@ fn input_name(input: Input) -> String {
 /// Where a dragged track header would land.
 pub(crate) struct HeaderDrop {
     /// The folder it goes into; none is the top level.
-    pub(super) parent: Option<TrackId>,
+    pub(crate) parent: Option<TrackId>,
     /// Its place among the tracks of the folder that stay.
-    pub(super) index: usize,
-    shown: DropShown,
+    pub(crate) index: usize,
+    pub(crate) shown: DropShown,
 }
 
-enum DropShown {
+pub(crate) enum DropShown {
     /// Into the folder: its header is lit.
     Onto(TrackId),
     /// Between rows: a line at the top or bottom edge of `row`, indented to `depth`.
@@ -506,7 +506,7 @@ impl App {
 
     /// The tracks a drag of the header of `track` moves: all the selected ones when it is
     /// one of them, each with the tracks inside it, and only it otherwise. In display order.
-    fn dragged_tracks(&self, track: TrackId) -> Vec<TrackId> {
+    pub(crate) fn dragged_tracks(&self, track: TrackId) -> Vec<TrackId> {
         let project = self.session.project();
         let selected = &self.session.view().selection.tracks;
         if !selected.contains(&track) {
@@ -530,6 +530,25 @@ impl App {
     /// under the middle of `p`, or between rows near their edges. None where they would
     /// not move, or would put a track inside itself.
     fn header_drop(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)], dragged: &[TrackId]) -> Option<HeaderDrop> {
+        let row = self.row_at_y(lanes, p.y);
+        let at = rows.get(row).map(|_| {
+            let (y0, y1) = self.row_span(lanes, row);
+            (row, (p.y - y0) / (y1 - y0))
+        });
+        let open = |id: TrackId| !self.session.view().folded.contains(&id);
+        self.track_drop(rows, at, dragged, &open)
+    }
+
+    /// Where `dragged` would go when let go `at` a row of `rows` (the row and how far down it,
+    /// 0 to 1), or after the last row: onto the middle half of a row, into that folder;
+    /// above or below it, beside it. `open` says whether a folder's tracks follow its row.
+    pub(crate) fn track_drop(
+        &self,
+        rows: &[(TrackId, usize)],
+        at: Option<(usize, f32)>,
+        dragged: &[TrackId],
+        open: &dyn Fn(TrackId) -> bool,
+    ) -> Option<HeaderDrop> {
         let project = self.session.project();
         let within = |id: TrackId| {
             let mut at = Some(id);
@@ -566,16 +585,13 @@ impl App {
             Some(HeaderDrop { parent, index, shown })
         };
         let root = Parent::Root;
-        let row = self.row_at_y(lanes, p.y);
-        let Some(&(target, depth)) = rows.get(row) else {
+        let Some((row, part, (target, depth))) = at.and_then(|(row, part)| rows.get(row).map(|r| (row, part, *r))) else {
             let last = rows.len().checked_sub(1)?;
             return place(root, project.tracks.len(), DropShown::Line { row: last, below: true, depth: 0 });
         };
         if within(target) {
             return None;
         }
-        let (y0, y1) = self.row_span(lanes, row);
-        let part = (p.y - y0) / (y1 - y0);
         let slot = project.slot_of(target)?;
         if (0.25..=0.75).contains(&part) {
             return place(Parent::Track(target), siblings(Parent::Track(target)).len(), DropShown::Onto(target));
@@ -584,8 +600,7 @@ impl App {
             return place(slot.parent, slot.index, DropShown::Line { row, below: false, depth });
         }
         // Under an open folder is where its first child would go.
-        let open = !self.session.view().folded.contains(&target) && !siblings(Parent::Track(target)).is_empty();
-        match open {
+        match open(target) && !siblings(Parent::Track(target)).is_empty() {
             true => place(Parent::Track(target), 0, DropShown::Line { row, below: true, depth: depth + 1 }),
             false => place(slot.parent, slot.index + 1, DropShown::Line { row, below: true, depth }),
         }

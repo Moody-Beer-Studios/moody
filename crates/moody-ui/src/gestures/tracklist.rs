@@ -3,7 +3,7 @@
 //! the inspector it is a zone, not a list over the window: nothing closes it but its button
 //! and `⌃T`.
 
-use super::Kind::{Click, Escape, Right, Wheel};
+use super::Kind::{Click, Double, Drag, Escape, Right, Wheel};
 use super::{ALT, CMD, Gesture, Keys, Place, SHIFT, Tools, Zone, nothing, on};
 
 const ANY: Tools = Tools::ANY;
@@ -19,8 +19,6 @@ pub(crate) const LANE_EYE: Place = Place(L, "Eye of a global lane's row");
 pub(crate) const FILTER: Place = Place(L, "Filter field");
 pub(crate) const REST: Place = Place(L, "Track list elsewhere");
 pub(crate) const ANYWHERE: Place = Place(L, "Anywhere in the track list");
-
-const PLACES: &[Place] = &[EYE, ROW, HIDDEN_ROW, LANE_EYE, FILTER, ALL, SET, SAVE, REST];
 
 pub(crate) const LINES: &[Gesture] = &[
     on(
@@ -48,6 +46,11 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Anywhere on the row but its eye. The row of a selected track is lit as its header is"),
     on(&[ROW], Click, ANY, Keys::held(CMD).free(SHIFT | ALT), "Toggles that track in the selection of tracks, at the press, and makes it the anchor."),
     on(&[ROW], Click, ANY, Keys::held(SHIFT).free(ALT), "Adds the shown tracks from the anchor (the track last clicked plain or with ⌘, here or on a header) to this one, in the order of the list, to the selection, at the press."),
+    on(&[ROW], Double, ANY, Keys::PLAIN, "Opens the track's name for editing, all of it selected, in the row and in its header at once, as a double click on the header's name does. Return keeps it, Escape leaves it as it was, a press elsewhere keeps it.")
+        .when("A second plain press on the same row within 0.5 s"),
+    on(&[ROW], Drag, ANY, Keys::ANY, "Moves the track, or all selected tracks with the tracks inside them when it is one of them, to where it is let go, as one undo step, as a drag of its header does: onto the middle half of a row, into that folder (outlined); above or below it, beside it (a line set in to its depth). Let go where they are, nothing moves.")
+        .when("Past 4 points from the press. A folder's tracks are listed under it whether or not it is folded"),
+    on(&[ROW], Right, ANY, Keys::ANY, "Opens the track's menu, as a right click on its header does. A track that was not selected is selected alone first."),
     nothing(&[HIDDEN_ROW], Click, ANY, Keys::ANY, "a track out of sight cannot be selected, as nothing out of sight can: its eye brings it back"),
     on(&[FILTER], Click, ANY, Keys::ANY, "On the press: the window's keys go to the filter, which narrows the rows to the tracks whose name has what is typed, and the folders above them. No key binding runs meanwhile: letters, digits and space type. Return leaves it keeping the text, Escape empties it and leaves it, and a press anywhere else leaves it keeping the text.")
         .when("The text stays while the list is open, and is not kept with the view"),
@@ -56,12 +59,13 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(&[REST], Click, ANY, Keys::ANY, "the title, the headings and a global lane's name only say"),
     on(&[ANYWHERE], Wheel, ANY, Keys::ANY, "Scrolls the list by points, when it is taller than the zone.")
         .when("Not while the palette, the settings window or a menu is open"),
+    on(&[ROW], Escape, ANY, Keys::ANY, "Ends a drag of the row that was going on: nothing moves."),
     on(
-        PLACES,
+        &[EYE, HIDDEN_ROW, LANE_EYE, FILTER, ALL, SET, SAVE, REST],
         Escape,
         ANY,
         Keys::ANY,
         "Takes nothing back, as the press has acted or does nothing: Escape goes to what is open now, or does what it does with no button down.",
     ),
-    nothing(PLACES, Right, ANY, Keys::ANY, "the right button is not read there"),
+    nothing(&[EYE, HIDDEN_ROW, LANE_EYE, FILTER, ALL, SET, SAVE, REST], Right, ANY, Keys::ANY, "the right button is not read there"),
 ];
