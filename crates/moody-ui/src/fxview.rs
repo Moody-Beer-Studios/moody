@@ -10,7 +10,7 @@ use crate::mixer::db_text;
 use crate::theme::Theme;
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{
-    ParamDesc, Readout, Unit, analyser, compressor, delay, eq, gate, limiter, loudness, reverb, saturator, shimmer, tuner,
+    ParamDesc, Readout, Unit, analyser, compressor, delay, eq, gate, gated, limiter, loudness, reverb, saturator, shimmer, tuner,
 };
 use moody_dsp::spectrum::Spectrum;
 
@@ -21,7 +21,7 @@ pub(crate) fn panel_width(name: &str) -> f32 {
     match name {
         "eq" | "analyser" => 360.0,
         "compressor" | "loudness" | "gate" | "tuner" => 236.0,
-        "limiter" | "reverb" | "shimmer" | "delay" | "saturator" => 220.0,
+        "limiter" | "reverb" | "shimmer" | "gated" | "delay" | "saturator" => 220.0,
         _ => 196.0,
     }
 }
@@ -35,6 +35,7 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "limiter" => 64.0,
         "reverb" => 72.0,
         "shimmer" => 96.0,
+        "gated" => 80.0,
         "gate" => (height - 100.0).clamp(80.0, 110.0),
         "delay" => 80.0,
         "saturator" => (height - 100.0).clamp(80.0, 120.0),
@@ -51,10 +52,10 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
 pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String {
     // Filters that are out of the way at the end of their range say so.
     let off = match (builtin, desc.name) {
-        ("compressor", "sidechain_hp") | ("reverb" | "shimmer" | "delay", "low_cut") | ("gate", "key_hp") => {
+        ("compressor", "sidechain_hp") | ("reverb" | "shimmer" | "gated" | "delay", "low_cut") | ("gate", "key_hp") => {
             value <= desc.min + 0.5
         }
-        ("reverb" | "shimmer" | "delay", "high_cut") | ("gate", "key_lp") => value >= desc.max - 0.5,
+        ("reverb" | "shimmer" | "gated" | "delay", "high_cut") | ("gate", "key_lp") => value >= desc.max - 0.5,
         _ => false,
     };
     if off {
@@ -574,6 +575,56 @@ pub(crate) fn draw_shimmer(painter: &Painter, t: &Theme, view: Rect, value: &dyn
     let said = format!("{}{} st · {:.0} %", if step > 0.0 { "+" } else { "−" }, step.abs(), amount * 100.0);
     let (said, ink) = if frozen { (format!("Frozen · {said}"), t.accent) } else { (said, t.dim) };
     painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, said, FontId::monospace(9.0), ink);
+}
+
+/// The gated reverb: the room's level as it would die away, filled while the gate holds it
+/// open after a hit and cut over the release, the rest of the room dashed; the length it
+/// holds for at the top right, and *Open* while it is.
+pub(crate) fn draw_gated(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64, readout: Option<&Readout>) {
+    let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 14.0));
+    painter.rect_filled(area, 3.0, t.bg);
+    let ms = readout
+        .map(|r| r.get(gated::LENGTH_MS) as f64)
+        .filter(|ms| *ms > 0.0)
+        .unwrap_or_else(|| delay::time_ms(value(gated::NOTE), value(gated::LENGTH), 120.0));
+    let (release, decay) = (value(gated::RELEASE), value(gated::DECAY) * 1000.0);
+    let span = (ms * 2.0 + release).max(600.0);
+    let plot = area.shrink2(vec2(6.0, 6.0));
+    let x = |at: f64| plot.left() + plot.width() * (at / span).clamp(0.0, 1.0) as f32;
+    // The room's level on a dB scale: a straight fall of 60 dB over its decay.
+    let room = |at: f64| -60.0 * at / decay.max(1.0);
+    let y = |db: f64| plot.top() + plot.height() * (-db / 60.0).clamp(0.0, 1.0) as f32;
+    let mut held = vec![pos2(x(0.0), plot.bottom())];
+    let steps = 48;
+    for k in 0..=steps {
+        let at = ms * k as f64 / steps as f64;
+        held.push(pos2(x(at), y(room(at))));
+    }
+    held.push(pos2(x(ms + release), plot.bottom()));
+    painter.add(Shape::convex_polygon(held.clone(), t.accent.gamma_multiply(0.22), Stroke::NONE));
+    painter.add(Shape::line(held, Stroke::new(1.4, t.accent)));
+    // What the gate cut off.
+    let mut at = ms;
+    while at < span {
+        let next = (at + span / 60.0).min(span);
+        painter.line_segment([pos2(x(at), y(room(at))), pos2(x(next), y(room(next)))], Stroke::new(1.0, t.dim));
+        at = next + span / 60.0;
+    }
+    dashed_line(painter, x(ms), plot.top(), plot.bottom(), t.line);
+    painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    small(painter, t, pos2(area.left(), area.bottom() + 2.0), Align2::LEFT_TOP, "0");
+    let span_text = if span >= 1000.0 { format!("{:.1} s", span / 1000.0) } else { format!("{span:.0} ms") };
+    small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, span_text);
+    let note = value(gated::NOTE).round() as usize;
+    let time = format!("{ms:.0} ms");
+    let said = match delay::NOTES.get(note).filter(|_| note > 0) {
+        Some(name) => format!("{name} · {time}"),
+        None => time,
+    };
+    painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, said, FontId::monospace(9.0), t.dim);
+    if readout.is_some_and(|r| r.get(gated::OPEN) > 0.5) {
+        painter.text(pos2(area.left() + 6.0, area.top() + 3.0), Align2::LEFT_TOP, "Open", FontId::monospace(9.0), t.meter);
+    }
 }
 
 /// The analyser: its spectrum across the panel, on octaves, with its peaks held.
