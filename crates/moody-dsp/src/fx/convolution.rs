@@ -32,10 +32,12 @@ pub const HIGH_CUT: u32 = 5;
 pub const WIDTH: u32 = 6;
 pub const MIX: u32 = 7;
 
-pub const RESPONSES: &[&str] = &["Room", "Hall", "Church", "Plate", "Cabinet"];
+pub const RESPONSES: &[&str] = &["Room", "Hall", "Church", "Plate", "Cabinet", "File"];
+/// The response that is the slot's file.
+pub const FILE: usize = 5;
 
 pub const PARAMS: &[ParamDesc] = &[
-    ParamDesc::new(RESPONSE, "response", "Response", 0.0, 4.0, 1.0, Unit::Choice(RESPONSES)),
+    ParamDesc::new(RESPONSE, "response", "Response", 0.0, 5.0, 1.0, Unit::Choice(RESPONSES)),
     ParamDesc::new(LENGTH, "length", "Length", 10.0, 100.0, 100.0, Unit::Percent),
     ParamDesc::new(STRETCH, "stretch", "Stretch", 50.0, 150.0, 100.0, Unit::Percent),
     ParamDesc::new(PREDELAY, "predelay", "Pre-delay", 0.0, 250.0, 0.0, Unit::Ms),
@@ -64,6 +66,8 @@ const EARLY: usize = 10;
 /// Each response's energy, a side: white noise through it comes out about this far under.
 const ENERGY: f64 = 0.3;
 const MOST_STRETCH: f64 = 1.5;
+/// A file's response is cut to this, faded over its last tenth.
+const MOST_FILE_SECS: f64 = 10.0;
 const MOST_PREDELAY_SECS: f64 = 0.25;
 /// The direct part, then the two partitioned ones: (block, where it starts).
 const HEAD: usize = 128;
@@ -162,15 +166,36 @@ fn cabinet(rate: f64, presence_hz: f64) -> Vec<f32> {
         .collect()
 }
 
-/// Moody's responses at `rate`, each scaled to the same energy.
-fn responses(rate: f64) -> Vec<[Vec<f32>; 2]> {
+/// A file's response at `rate`: its first two channels (one for both sides), resampled,
+/// cut to `MOST_FILE_SECS` and faded there.
+fn file_response(channels: &[Vec<f32>], from: f64, rate: f64) -> [Vec<f32>; 2] {
+    let Some(first) = channels.first() else { return [Vec::new(), Vec::new()] };
+    let second = channels.get(1).unwrap_or(first);
+    let ratio = from / rate;
+    let whole = (first.len() as f64 / ratio) as usize;
+    let n = whole.min((MOST_FILE_SECS * rate) as usize);
+    let side = |c: &[f32]| -> Vec<f32> {
+        (0..n)
+            .map(|i| {
+                let end = if n < whole { ((n - i) as f32 / (0.1 * n as f32)).min(1.0) } else { 1.0 };
+                at(c, i as f64 * ratio) * end
+            })
+            .collect()
+    };
+    [side(first), side(second)]
+}
+
+/// Moody's responses at `rate`, then the file's (empty without one), each scaled to the
+/// same energy.
+fn responses(rate: f64, file: Option<&(Vec<Vec<f32>>, f64)>) -> Vec<[Vec<f32>; 2]> {
     let mut all: Vec<[Vec<f32>; 2]> =
         ROOMS.iter().map(|shape| [room(rate, *shape, 0x2545_f491), room(rate, *shape, 0x9e37_79b9)]).collect();
     all.push(plate_response(rate));
     all.push([cabinet(rate, 2000.0), cabinet(rate, 2400.0)]);
+    all.push(file.map_or_else(|| [Vec::new(), Vec::new()], |(channels, from)| file_response(channels, *from, rate)));
     for [l, r] in &mut all {
         let energy: f64 = l.iter().chain(r.iter()).map(|v| (*v as f64).powi(2)).sum::<f64>() / 2.0;
-        let scale = (ENERGY / energy.max(1e-12)).sqrt() as f32;
+        let scale = if energy > 1e-12 { (ENERGY / energy).sqrt() as f32 } else { 0.0 };
         l.iter_mut().chain(r.iter_mut()).for_each(|v| *v *= scale);
     }
     all
@@ -304,6 +329,8 @@ enum Making {
 
 pub struct Convolution {
     rate: f64,
+    /// The slot's file, as it came: its channels and their rate.
+    file: Option<(Vec<Vec<f32>>, f64)>,
     bases: Vec<[Vec<f32>; 2]>,
     response: usize,
     stretch: f64,
@@ -333,6 +360,7 @@ impl Default for Convolution {
         let value = |id: u32| default_of(PARAMS, id);
         let mut fx = Self {
             rate: 48_000.0,
+            file: None,
             bases: Vec::new(),
             response: value(RESPONSE) as usize,
             stretch: value(STRETCH) / 100.0,
@@ -500,7 +528,7 @@ impl Convolution {
 impl Fx for Convolution {
     fn prepare(&mut self, rate: f64, _max_block: usize) {
         self.rate = rate;
-        self.bases = responses(rate);
+        self.bases = responses(rate, self.file.as_ref());
         let longest = self.bases.iter().map(|[l, _]| l.len()).max().unwrap_or(0);
         let most = (longest as f64 * MOST_STRETCH) as usize + 1;
         self.stages = STAGES
@@ -525,6 +553,10 @@ impl Fx for Convolution {
 
     fn tail(&self) -> f64 {
         self.predelay_ms / 1000.0 + self.cut() as f64 / self.rate
+    }
+
+    fn take_file(&mut self, channels: Vec<Vec<f32>>, rate: f64) {
+        self.file = Some((channels, rate));
     }
 
     fn process(&mut self, l: &mut [f32], r: &mut [f32]) {

@@ -23,7 +23,20 @@ pub type FxFactory = Rc<dyn Fn(&FxSlot) -> Option<Box<dyn Fx>>>;
 
 /// The factory of Moody's own processors.
 pub fn builtins() -> FxFactory {
-    Rc::new(|slot: &FxSlot| make_builtin(&slot.kind))
+    Rc::new(|slot: &FxSlot| make_builtin_slot(slot))
+}
+
+/// A built-in processor for `slot`, given the sound file it names (read here, off the
+/// audio thread). A file that cannot be read leaves it without one: a convolution then
+/// says so in its picture.
+pub fn make_builtin_slot(slot: &FxSlot) -> Option<Box<dyn Fx>> {
+    let mut fx = make_builtin(&slot.kind)?;
+    if let Some(path) = &slot.file
+        && let Ok(audio) = crate::Audio::load_wav(std::path::Path::new(path))
+    {
+        fx.take_file(audio.channels, audio.rate as f64);
+    }
+    Some(fx)
 }
 
 /// A built-in processor, or `None` for a plug-in or a built-in this build does not have.
@@ -139,6 +152,8 @@ pub(crate) enum Edge {
 
 struct Instance {
     kind: FxKind,
+    /// The file it was made with: another is another instance.
+    file: Option<String>,
     cell: FxCell,
     /// How far it is switched in (`PlanFx::wet`).
     wet: Arc<Reached<1>>,
@@ -385,7 +400,9 @@ impl Rack {
         if !twice && (self.held.contains(&slot.id) || self.lent.contains_key(&slot.id)) {
             return None;
         }
-        if !twice && let Some(instance) = self.fx.get_mut(&slot.id).filter(|i| i.kind.same_processor(&slot.kind)) {
+        if !twice
+            && let Some(instance) = self.fx.get_mut(&slot.id).filter(|i| i.kind.same_processor(&slot.kind) && i.file == slot.file)
+        {
             let want = layout(channels, instance.can);
             if want != instance.channels {
                 instance.relayout = Some(want);
@@ -417,7 +434,9 @@ impl Rack {
         let (cell, wet) = (Arc::new(Rt::new(fx)), Arc::new(Reached::default()));
         if !twice {
             let (kind, cell, wet) = (slot.kind.clone(), cell.clone(), wet.clone());
-            let instance = Instance { kind, cell, wet, latency, readout, notes, meter, channels: runs, can, relayout: None };
+            let file = slot.file.clone();
+            let instance =
+                Instance { kind, file, cell, wet, latency, readout, notes, meter, channels: runs, can, relayout: None };
             self.fx.insert(slot.id, instance);
         }
         Some(Made { cell, wet, latency, params, notes, meter })

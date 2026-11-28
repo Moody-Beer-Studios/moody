@@ -33,7 +33,7 @@ use moody_engine::render::{
     Channels, Depth, FileResult, Format, Instances, Job, MidiFiles, Outcome, Place, Preset, RangeSpec, Running, Scope,
     SourceSpec, Watch, global_presets_dir, output_dir, prepare, presets_in, project_presets_dir, project_rate, today,
 };
-use moody_engine::{Audio, FxFactory, Layout, Media, Rack, make_builtin};
+use moody_engine::{Audio, FxFactory, Layout, Media, Rack, make_builtin_slot};
 use moody_model::{FxId, FxKind, FxSlot, Project};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -400,7 +400,7 @@ impl RenderPlugins {
     pub fn factory(&mut self) -> FxFactory {
         let made = self.made.clone();
         Rc::new(move |slot| match &slot.kind {
-            FxKind::Builtin { .. } => make_builtin(&slot.kind),
+            FxKind::Builtin { .. } => make_builtin_slot(slot),
             FxKind::Plugin { .. } => made.borrow_mut().remove(&slot.id),
         })
     }

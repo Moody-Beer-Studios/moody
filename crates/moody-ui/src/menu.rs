@@ -667,6 +667,7 @@ pub const IN_PLACE: &[&str] = &[
     "fx.toggle_bypass",
     "fx.set_param",
     "fx.set_params",
+    "fx.set_file",
     "send.remove",
     "send.set_level",
     "send.toggle_pre",

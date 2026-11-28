@@ -687,8 +687,15 @@ pub(crate) fn draw_reverse(painter: &Painter, t: &Theme, view: Rect, value: &dyn
 
 /// The convolution's response as a waveform, mirrored, from the peaks it gives; what its
 /// length no longer reaches dimmed; its name at the top left and how long it plays at the
-/// top right.
-pub(crate) fn draw_convolution(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64, readout: Option<&Readout>) {
+/// top right. With Response: File, the file's name, or where to drop one while there is none.
+pub(crate) fn draw_convolution(
+    painter: &Painter,
+    t: &Theme,
+    view: Rect,
+    value: &dyn Fn(u32) -> f64,
+    readout: Option<&Readout>,
+    file: Option<&str>,
+) {
     let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 14.0));
     painter.rect_filled(area, 3.0, t.bg);
     let plot = Rect::from_min_max(area.min + vec2(6.0, 16.0), area.max - vec2(6.0, 4.0));
@@ -711,10 +718,29 @@ pub(crate) fn draw_convolution(painter: &Painter, t: &Theme, view: Rect, value: 
     if full > 0.0 {
         small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, format!("{full:.1} s"));
     }
-    let name = convolution::RESPONSES.get(value(convolution::RESPONSE).round() as usize).copied().unwrap_or("");
-    painter.text(pos2(area.left() + 6.0, area.top() + 3.0), Align2::LEFT_TOP, name, FontId::proportional(10.0), t.text);
+    let response = value(convolution::RESPONSE).round() as usize;
+    let from_file = response == convolution::FILE;
+    let file_name = file.map(|f| std::path::Path::new(f).file_name().map_or(f.to_string(), |n| n.to_string_lossy().into_owned()));
+    let name = match (from_file, file_name) {
+        (true, Some(name)) => name,
+        _ => convolution::RESPONSES.get(response).copied().unwrap_or("").to_string(),
+    };
+    if from_file && full <= 0.0 {
+        let hint = if file.is_some() { "The file could not be read" } else { "Drop a WAV file here" };
+        painter.text(plot.center(), Align2::CENTER_CENTER, hint, FontId::proportional(11.0), t.dim);
+    }
+    let name_clip = Rect::from_min_max(area.min, pos2(area.right() - 56.0, area.max.y));
+    painter.with_clip_rect(name_clip).text(
+        pos2(area.left() + 6.0, area.top() + 3.0),
+        Align2::LEFT_TOP,
+        name,
+        FontId::proportional(10.0),
+        t.text,
+    );
     let time = if secs >= 1.0 { format!("{secs:.2} s") } else { format!("{:.0} ms", secs * 1000.0) };
-    painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, time, FontId::monospace(9.0), t.dim);
+    if full > 0.0 {
+        painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, time, FontId::monospace(9.0), t.dim);
+    }
 }
 
 /// The spring's repeats over its first 0.6 s, each a chirp: across, when each pitch of it

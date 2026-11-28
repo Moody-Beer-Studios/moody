@@ -145,7 +145,15 @@ fn the_plus_row_offers_moodys_own_then_every_plugin_with_its_vendor() {
     );
     assert_eq!(
         rig.app.palette_notes().unwrap(),
-        [[""; BUILT_INS.len()].as_slice(), &["Moody · CLAP"; 3], &["instrument · Moody · CLAP"]].concat()
+        [
+            &["Equaliser", "Dynamics", "Dynamics", "Dynamics", "Distortion"][..],
+            &["Reverb"; 8],
+            &["Delay", "Utility", "Meter", "Meter", "Meter"],
+            &["Moody · CLAP"; 3],
+            &["instrument · Moody · CLAP"]
+        ]
+        .concat(),
+        "a built-in's sort, a plug-in's vendor and format"
     );
     // Found by its vendor too, and drawn with it (the built-ins fill the rows in sight).
     rig.text("mood");

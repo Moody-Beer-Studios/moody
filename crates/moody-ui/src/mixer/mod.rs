@@ -86,7 +86,7 @@ pub use moody_model::{fader_db, fader_pos};
 /// The actions the mixer runs from a gesture rather than from a menu line: with
 /// `menu::IN_PLACE`, how it is known that nothing is out of reach.
 #[cfg(test)]
-pub(crate) const GESTURES: &[&str] = &["fx.move", "fx.copy", "fx.set_param", "fx.set_params", "send.set_level"];
+pub(crate) const GESTURES: &[&str] = &["fx.move", "fx.copy", "fx.set_param", "fx.set_params", "fx.set_file", "send.set_level"];
 
 /// A level as the strips show it.
 pub(crate) fn db_text(db: f64) -> String {
@@ -637,9 +637,13 @@ fn chain_arg(track: Option<TrackId>) -> String {
 }
 
 /// A line of the fx chooser for an effect. The same plug-in is often installed in two
-/// formats: the note tells them apart.
+/// formats: the note tells them apart. A built-in's note is its sort, so that a search for "reverb" finds every reverb.
 fn effect_choice(e: moody_plugins::Effect) -> Choice {
-    Choice { title: e.name, note: e.format.map_or(String::new(), |f| format!("{} · {}", e.vendor, f.title())), value: e.key }
+    let note = match e.format {
+        Some(f) => format!("{} · {}", e.vendor, f.title()),
+        None => builtin(&e.key).map_or(String::new(), |b| b.sort().to_string()),
+    };
+    Choice { title: e.name, note, value: e.key }
 }
 
 /// A line for an instrument, its note led by `lead`.
@@ -652,6 +656,14 @@ impl App {
     /// Where the mixer is, while it is shown.
     pub fn mixer_layout(&self) -> Option<MixerLayout> {
         self.shown_zone(Lower::Mixer).map(|zone| self.mixer_layout_in(zone))
+    }
+
+    /// The convolution whose picture in the detail column is at `p`: a file dropped there is
+    /// its response, not a track.
+    pub(crate) fn convolution_at(&self, p: Pos2) -> Option<FxId> {
+        let params = self.mixer_layout()?.params?;
+        let (_, slot) = self.find_fx(params.fx)?;
+        (params.view.is_some_and(|v| v.contains(p)) && builtin_name(&slot) == Some("convolution")).then_some(params.fx)
     }
 
     /// Whether the lower zone shows the mixer.

@@ -1939,8 +1939,8 @@ window's thread (Helix Native, about 1.8 s to initialise); that one frame still 
 
 Built in, drawn in Moody's own UI and usable inline on the strip:
 **EQ, compressor, gate, limiter, saturator, reverb, shimmer, plate, spring, gated reverb, reverse reverb, convolution, cloud, delay, utility (gain / phase /
-width / mono), tuner, spectrum analyser, loudness meter.** Convolution from a file of one's own is still
-to come (the design page's `#reverbs`).
+width / mono), tuner, spectrum analyser, loudness meter.** The chooser shows each built-in's sort beside
+its name (Reverb, Dynamics, Delay…) and finds it by that too: "reverb" finds all eight.
 
 **As built (X-6).** The chooser offers EQ, Compressor, Limiter, Gate, Saturator, Reverb,
 Shimmer, Plate, Spring, Gated reverb, Reverse reverb, Convolution, Cloud, Delay, Utility, Tuner, Analyser and Loudness, in that order, before the plug-ins. A built-in's panel has its own
@@ -2011,8 +2011,10 @@ click. A panel with a picture of frequencies is wider (360 points).
   much of it, faded at its end), stretch (50 to 150 %), pre-delay, low cut, high cut, width,
   mix. Without latency: a direct head, then partitions of 128 and 2048 in the frequency
   domain. A new response fades out the old tail and in the new over a few blocks. The
-  picture is the response's peaks, its name and how long it plays. A file of one's own is
-  still to come.
+  picture is the response's peaks, its name and how long it plays. A WAV of one's own,
+  dropped on the picture, is its response (Response: File, `fx.set_file`, an undo step):
+  the slot keeps its path, saved with the project; another rate is resampled, more than 10 s
+  cut. The file is not yet copied into the project nor relinked with the Media panel.
 - **Cloud**: a granular space: grains taken at random from the last seconds of what comes
   in, each windowed, moved by a random step of the pitch chosen and panned, into a small
   room; some go back into what is kept, so a note turns to a haze of itself. Grain,
