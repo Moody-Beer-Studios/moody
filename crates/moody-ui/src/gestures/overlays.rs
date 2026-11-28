@@ -107,6 +107,7 @@ pub(crate) const ABOUT_OPEN: Place = Place(A, "Anywhere while the About window i
 
 // The Properties window.
 pub(crate) const PROPS_USED: Place = Place(Zone::Properties, "The line Used by of a file");
+pub(crate) const PROPS_FIND: Place = Place(Zone::Properties, "Find… of an offline file");
 pub(crate) const PROPS_REST: Place = Place(Zone::Properties, "Properties window elsewhere");
 
 // The list of a track's fx that its header's chip opens.
@@ -186,6 +187,7 @@ const ACTED: &[Place] = &[
     ABOUT_REST,
     ABOUT_BESIDE,
     PROPS_USED,
+    PROPS_FIND,
     PROPS_REST,
     FXLIST_DOT,
     FXLIST_NAME,
@@ -254,6 +256,7 @@ const LEFT_ONLY: &[Place] = &[
     ABOUT_REST,
     ABOUT_BESIDE,
     PROPS_USED,
+    PROPS_FIND,
     PROPS_REST,
     FXLIST_DOT,
     FXLIST_NAME,
@@ -431,6 +434,9 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(&[COMMENTS_REST], Click, ANY, Keys::ANY, "the hint and the room round the rows take no press; in a window of its own, its title moves it and its cross closes it as any window's do"),
     // The Properties window.
     on(&[PROPS_USED], Click, ANY, Keys::ANY, "Selects the items that play the file and puts the playhead on the first. On the press."),
+    on(&[PROPS_FIND], Click, ANY, Keys::ANY, "Looks for that missing file near the project and opens Media files, where what is found is offered under its line; nothing is relinked. On the press.")
+        .when("The file is offline")
+        .cursor("PointingHand"),
     nothing(&[PROPS_REST], Click, ANY, Keys::ANY, "the lines only say; the press stays the window's, so nothing under it reacts, and its title moves it and its cross closes it as any window's do"),
     // The window.
     on(&[MENU_BAR], Click, ANY, Keys::ANY, "Runs the entry's action in the next frame. No key held changes an entry: the keys beside the entries are the keymap's.")
