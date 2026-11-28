@@ -96,8 +96,16 @@ const MEDIA = [['Guitar Left 2026-11-17 21.19.08.wav', '0:30', 'in the project']
 function renderMedia() {
   const off = MEDIA.filter(m => m[3] === 'off').length, out = MEDIA.filter(m => m[3] === 'out').length, m = S.mfile != null && MEDIA[S.mfile];
   return `<div class="lower" data-zone="mediapanel"><div class="lhead"><h5>Media</h5>${off ? `<button class="sbt on" data-act="fifind" ${tip('Look for the missing files: near the project first', '', 'media.find')}>Find missing files</button>` : ''}${sbt('Relink…', false, 'toast', 'Chooses a folder to look for the missing files in')}${sbt('Collect into project', false, 'toast', 'Copies the files that lie outside into the project folder')}<span class="sub">${MEDIA.length} files${off ? ` · ${off} offline` : ''}${out ? ` · ${out} outside the project` : ''}</span><span style="flex:1"></span><span class="hint">Click a line for the file's details · drop a file or a folder here to relink</span></div>
-    <div class="lbody"><div class="med">${MEDIA.map(([n, l, st, cls], i) => `<div class="mrow ${cls || ''} ${S.mfile === i ? 'pick' : ''}" data-act="fipick" data-v="${i}"><span>${esc(n)}</span><span class="len">${l}</span><span class="st">${esc(st)}</span></div>`).join('')}</div>${m ? `<div class="mfoot">${fiFileBlock(m, true)}</div>` : ''}</div></div>`;
+    <div class="lbody">${mFindLine(off)}<div class="med">${MEDIA.map(([n, l, st, cls], i) => `<div class="mrow ${cls || ''} ${S.mfile === i ? 'pick' : ''}" data-act="fipick" data-v="${i}"><span>${esc(n)}</span><span class="len">${l}</span><span class="st">${esc(st)}</span></div>${mOffers(cls)}`).join('')}</div>${m ? `<div class="mfoot">${fiFileBlock(m, true)}</div>` : ''}</div></div>`;
 }
+
+// As built: a find's line above the list, and what it found as lines under the missing file, each with its Relink
+function mFindLine(off) {
+  const F = S.find; if (!F) return '';
+  if (F.state === 'run') return `<div class="mfind"><span class="dim">Looking near the project… ${F.n} files</span><span style="flex:1"></span><button class="sbt" data-act="ficancel">Cancel</button></div>`;
+  return `<div class="mfind"><span>Found 1 of ${off} near the project</span><span style="flex:1"></span><button class="sbt on" data-act="firelink" ${tip('Relinks every missing file to what was found for it: one undo step', '', 'media.relink_found')}>Relink all</button>${sbt('A folder…', false, 'toast', 'Chooses a folder and looks through it: what it finds is offered')}${sbt('Everywhere', false, 'toast', 'Asks Spotlight for files of the missing names: what it finds is offered')}</div>`;
+}
+const mOffers = cls => cls === 'off' && S.find && S.find.state === 'found' ? `<div class="mrow moffer"><span>└ ${esc(S.find.where)}</span><span class="len"></span><span class="st">${esc(S.find.how)}<button class="sbt" data-act="firelink" ${tip('Use this file: one undo step', '', 'media.relink_found')}>Relink</button></span></div>` : '';
 
 // ---------- the palette: search, options, a choice, binding a key ----------
 const run = (a, v = '', t = '') => act(a, { dataset: { v, t }, closest: () => null });

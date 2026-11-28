@@ -21,6 +21,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 /// The most files a search looks at: a search started on `/` ends instead of taking hours.
 const MAX_FILES: usize = 200_000;
@@ -67,6 +68,8 @@ pub struct Found {
 pub enum Outcome {
     /// What a search found; the rest it did not.
     Found(Vec<Found>),
+    /// What a find found, every file that fits each missing one, to be chosen from.
+    Offered(Vec<Found>),
     /// Where each collected source's copy is now, and how many were already there.
     Collected {
         copies: Vec<(SourceId, PathBuf)>,
@@ -212,12 +215,36 @@ fn find(place: &Path, wanted: &[Source], chosen: Option<SourceId>, progress: &Pr
         place.parent().map(Path::to_path_buf).unwrap_or_default()
     };
 
-    // Every WAV file under the folder, by name.
-    let mut files: Vec<PathBuf> = Vec::new();
-    let mut stack = vec![(folder, 0)];
-    while let Some((dir, depth)) = stack.pop() {
+    let mut files = Vec::new();
+    if walk(&folder, MAX_DEPTH, progress, None, &mut files) {
+        return Outcome::Cancelled;
+    }
+    files.sort();
+    progress.done.store(1, Relaxed);
+    let Some(all) = candidates(&files, wanted, progress, None) else { return Outcome::Cancelled };
+    // The best of each, a file taken once: of two missing files of one name, one is found.
+    for source in wanted {
+        if found.iter().any(|f| f.source == source.id) {
+            continue;
+        }
+        let pick = all.iter().find(|f| f.source == source.id && !found.iter().any(|g| g.file == f.file));
+        if let Some(f) = pick {
+            found.push(f.clone());
+        }
+    }
+    Outcome::Found(found)
+}
+
+/// Adds every WAV file under `folder`, `depth` folders deep, to `files`; whether it was
+/// cancelled. It stops at `MAX_FILES`, or at `until`.
+fn walk(folder: &Path, depth: usize, progress: &Progress, until: Option<Instant>, files: &mut Vec<PathBuf>) -> bool {
+    let mut stack = vec![(folder.to_path_buf(), 0)];
+    while let Some((dir, level)) = stack.pop() {
         if progress.cancelled() {
-            return Outcome::Cancelled;
+            return true;
+        }
+        if files.len() > MAX_FILES || until.is_some_and(|u| Instant::now() > u) {
+            break;
         }
         let Ok(entries) = fs::read_dir(&dir) else { continue };
         for entry in entries.flatten() {
@@ -227,79 +254,199 @@ fn find(place: &Path, wanted: &[Source], chosen: Option<SourceId>, progress: &Pr
             if name.starts_with('.') || kind.is_symlink() {
                 continue;
             }
-            if kind.is_dir() && depth < MAX_DEPTH {
-                stack.push((entry.path(), depth + 1));
-            } else if kind.is_file() && Path::new(&name).extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")) {
+            if kind.is_dir() && level < depth {
+                stack.push((entry.path(), level + 1));
+            } else if kind.is_file() && is_wav(&name) {
                 files.push(entry.path());
             }
         }
-        if files.len() > MAX_FILES {
-            break;
-        }
     }
-    files.sort();
+    false
+}
+
+fn is_wav(name: &str) -> bool {
+    Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+}
+
+/// Every file of `files` that could stand for each of `wanted`, best first: of the same
+/// content (by name, then under another), or, when none is, of the same name and length.
+/// None when cancelled; at `until` it ends with what it has.
+fn candidates(files: &[PathBuf], wanted: &[Source], progress: &Progress, until: Option<Instant>) -> Option<Vec<Found>> {
+    let header = |file: &Path| Audio::probe_wav(file).ok();
+    let fits = |s: &Source, h: Option<(u32, u16, u64)>| h == Some((s.rate, s.channels, s.frames));
     let mut by_name: HashMap<String, Vec<&PathBuf>> = HashMap::new();
-    for file in &files {
+    for file in files {
         let name = file.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
         by_name.entry(name).or_default().push(file);
     }
-    progress.done.store(1, Relaxed);
-
-    // By name first; then, for those still missing, by content under any name.
+    let mut hashes: HashMap<PathBuf, Option<String>> = HashMap::new();
+    let mut hash_of = |file: &PathBuf| hashes.entry(file.clone()).or_insert_with(|| content_hash(file).ok()).clone();
     let mut headers: Option<ByHeader> = None;
+    let mut all = Vec::new();
     for source in wanted {
         if progress.cancelled() {
-            return Outcome::Cancelled;
+            return None;
+        }
+        if until.is_some_and(|u| Instant::now() > u) {
+            break;
         }
         progress.done.fetch_add(1, Relaxed);
-        if found.iter().any(|f| f.source == source.id) {
-            continue;
-        }
-        let taken = |file: &Path| found.iter().any(|f| f.file == file);
         let named = by_name.get(&file_name(&source.path).to_lowercase()).cloned().unwrap_or_default();
-        let mut by_length = None;
-        let mut hit = None;
-        for file in named.into_iter().filter(|f| !taken(f)) {
+        let (mut same, mut other) = (Vec::new(), Vec::new());
+        for file in named {
             if !fits(source, header(file)) {
                 continue;
             }
-            match content_hash(file) {
-                Ok(hash) if hash == source.hash => {
-                    hit = Some(Found { source: source.id, file: file.clone(), hash, how: How::Same });
-                    break;
+            match hash_of(file) {
+                Some(hash) if hash == source.hash => {
+                    same.push(Found { source: source.id, file: file.clone(), hash, how: How::Same })
                 }
-                Ok(hash) => {
-                    by_length.get_or_insert(Found { source: source.id, file: file.clone(), hash, how: How::Length });
-                }
-                Err(_) => {}
+                Some(hash) => other.push(Found { source: source.id, file: file.clone(), hash, how: How::Length }),
+                None => {}
             }
         }
-        if hit.is_none() && by_length.is_none() {
+        if same.is_empty() {
             let index = headers.get_or_insert_with(|| {
                 let mut index: ByHeader = HashMap::new();
-                for file in &files {
+                for file in files {
                     if let Some(h) = header(file) {
                         index.entry(h).or_default().push(file);
                     }
                 }
                 index
             });
+            let name = file_name(&source.path).to_lowercase();
             let same_length = index.get(&(source.rate, source.channels, source.frames)).cloned().unwrap_or_default();
-            for file in same_length.into_iter().filter(|f| !taken(f)) {
+            for file in same_length {
                 if progress.cancelled() {
-                    return Outcome::Cancelled;
+                    return None;
                 }
-                if content_hash(file).is_ok_and(|hash| hash == source.hash) {
-                    hit = Some(Found { source: source.id, file: file.clone(), hash: source.hash.clone(), how: How::Renamed });
-                    break;
+                let renamed = file.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase() != name);
+                if renamed && hash_of(file).is_some_and(|hash| hash == source.hash) {
+                    same.push(Found { source: source.id, file: file.clone(), hash: source.hash.clone(), how: How::Renamed });
                 }
             }
         }
-        if let Some(f) = hit.or(by_length) {
-            found.push(f);
+        all.extend(if same.is_empty() { other } else { same });
+    }
+    Some(all)
+}
+
+/// Where a find looks.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Scope {
+    /// The project's folder, the folders its other files are in, and where each missing
+    /// file would be had the folders above the project moved with it.
+    Near { project: PathBuf, others: Vec<PathBuf> },
+    /// A folder chosen, and what is under it.
+    Folder(PathBuf),
+    /// The system's index of files by name, or the home folder where there is none.
+    Everywhere,
+}
+
+impl Scope {
+    pub fn text(&self) -> String {
+        match self {
+            Scope::Near { .. } => "near the project".into(),
+            Scope::Folder(dir) => {
+                format!("in {}", dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().into_owned()))
+            }
+            Scope::Everywhere => "everywhere".into(),
         }
     }
-    Outcome::Found(found)
+}
+
+/// Starts looking for `wanted` in `scope`, for at most `limit`: what it finds is offered
+/// (`Outcome::Offered`), every file that fits, and nothing is taken.
+pub fn look(scope: Scope, wanted: Vec<Source>, limit: Option<Duration>) -> Task {
+    let label = format!("Looking {}", scope.text());
+    Task::spawn(label, move |progress| {
+        let until = limit.map(|l| Instant::now() + l);
+        progress.total.store(wanted.len() as u64 + 1, Relaxed);
+        let mut files = Vec::new();
+        let cancelled = match &scope {
+            Scope::Near { project, others } => {
+                let mut cancelled = walk(project, MAX_DEPTH, progress, until, &mut files);
+                for dir in others {
+                    cancelled = cancelled || walk(dir, 0, progress, until, &mut files);
+                }
+                files.extend(moved_with(project, &wanted));
+                cancelled
+            }
+            Scope::Folder(dir) => walk(dir, MAX_DEPTH, progress, until, &mut files),
+            Scope::Everywhere => everywhere(&wanted, progress, until, &mut files),
+        };
+        if cancelled {
+            return Outcome::Cancelled;
+        }
+        // Each file once, in the order found: the project's own first.
+        let mut seen = std::collections::HashSet::new();
+        files.retain(|f| seen.insert(f.clone()));
+        progress.done.store(1, Relaxed);
+        match candidates(&files, &wanted, progress, until) {
+            Some(found) => Outcome::Offered(found),
+            None => Outcome::Cancelled,
+        }
+    })
+}
+
+/// Where each of `wanted` would be now had a folder above it moved with the project:
+/// a tail of its old path under each folder above the project.
+fn moved_with(project: &Path, wanted: &[Source]) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for source in wanted {
+        let old = Path::new(&source.path);
+        if !old.is_absolute() {
+            continue;
+        }
+        let parts: Vec<_> = old.components().skip(1).collect();
+        for above in project.ancestors() {
+            for from in 0..parts.len() {
+                let file = parts[from..].iter().fold(above.to_path_buf(), |p, c| p.join(c));
+                if file != old && file.is_file() {
+                    files.push(file);
+                }
+            }
+        }
+    }
+    files
+}
+
+/// The files named as one of `wanted` that the system's index knows (Spotlight's on the
+/// Mac); where it has none, those under the home folder. Whether it was cancelled.
+fn everywhere(wanted: &[Source], progress: &Progress, until: Option<Instant>, files: &mut Vec<PathBuf>) -> bool {
+    let names: std::collections::BTreeSet<String> = wanted.iter().map(|s| file_name(&s.path)).collect();
+    #[cfg(target_os = "macos")]
+    {
+        let mut asked = true;
+        for name in &names {
+            if progress.cancelled() {
+                return true;
+            }
+            match std::process::Command::new("/usr/bin/mdfind").arg("-name").arg(name).output() {
+                Ok(out) if out.status.success() => {
+                    let lower = name.to_lowercase();
+                    for line in String::from_utf8_lossy(&out.stdout).lines() {
+                        let file = PathBuf::from(line);
+                        if file.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase() == lower) && file.is_file() {
+                            files.push(file);
+                        }
+                    }
+                }
+                _ => asked = false,
+            }
+        }
+        if asked {
+            return false;
+        }
+    }
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return false };
+    let mut under = Vec::new();
+    let cancelled = walk(&home, MAX_DEPTH, progress, until, &mut under);
+    let names: std::collections::HashSet<String> = names.iter().map(|n| n.to_lowercase()).collect();
+    files
+        .extend(under.into_iter().filter(|f| f.file_name().is_some_and(|n| names.contains(&n.to_string_lossy().to_lowercase()))));
+    cancelled
 }
 
 /// One file to collect: its source, where it is, and its content hash.
