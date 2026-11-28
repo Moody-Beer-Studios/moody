@@ -295,7 +295,6 @@ pub(crate) const fn on(on: &'static [Place], kind: Kind, tools: Tools, keys: Key
     Gesture { on, kind, tools, keys, does, when: "", cursor: "" }
 }
 
-#[allow(dead_code)]
 pub(crate) const LISTEN: usize = 8;
 
 /// A line for a gesture that was looked at and does nothing: `why` it is free.

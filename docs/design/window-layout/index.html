@@ -75,9 +75,10 @@
             <tr><td>Track headers and their pieces</td><td class="k"><a href="#headers"><code>#headers</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Left zone: inspector, track list, hiding, global lanes</td><td class="k"><a href="#hiding"><code>#hiding</code></a></td><td><span class="tag new">the left zone, the track list with its filter and the global lanes' hiding as built; the zone in a layout as built</span></td></tr>
             <tr><td>Mixer: strips, Path, detail column</td><td class="k"><a href="#mixer"><code>#mixer</code></a></td><td><span class="tag built">as built, with Path's two buttons and the master only when the path reaches it</span></td></tr>
+            <tr><td>Headers in place of the mixer: the strip lying down, the edge, the peek</td><td class="k"><a href="#strips"><code>#strips</code></a></td><td><span class="tag new">proposal, with a mock of its own</span></td></tr>
             <tr><td>Plug-in and built-in windows</td><td class="k"><a href="#plugins"><code>#plugins</code></a></td><td><span class="tag new">a built-in's window, from the mixer, an fx's menu and V, the header's list, the inspector's chain and the palette's lines, as built</span></td></tr>
             <tr><td>Gate, delay, saturator, tuner</td><td class="k"><a href="#builtins"><code>#builtins</code></a></td><td><span class="tag built">as built</span></td></tr>
-            <tr><td>Reverbs: shimmer, plate, spring, gated, reverse, convolution, cloud; freeze</td><td class="k"><a href="#reverbs"><code>#reverbs</code></a></td><td><span class="tag new">Shimmer, freeze, gated, plate and reverse as built; the rest proposed</span></td></tr>
+            <tr><td>Reverbs: shimmer, plate, spring, gated, reverse, convolution, cloud; freeze</td><td class="k"><a href="#reverbs"><code>#reverbs</code></a></td><td><span class="tag new">Shimmer, freeze, gated, plate, reverse and convolution (without files) as built; the rest proposed</span></td></tr>
             <tr><td>Status line</td><td class="k"><a href="#status"><code>#status</code></a></td><td><span class="tag built">as built, but for what each track costs</span></td></tr>
             <tr><td>Items, their zones, the nine tools</td><td class="k"><a href="#items"><code>#items</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Take lanes and comping</td><td class="k"><a href="#takes"><code>#takes</code></a></td><td><span class="tag built">as built</span></td></tr>
@@ -103,7 +104,7 @@
             <tr><td>Audio editor: Waveform and Pitch views, a gain line, the sound faint behind the notes, the start and end of a note</td><td class="k"><a href="#audio"><code>#audio</code></a></td><td><span class="tag built">the gain line, the Waveform view and the Pitch view without edits as built</span> <span class="tag built">editing notes, fades, the gain handle and warp markers in the Editor as built</span> <span class="tag built">a formant shift per note: as built</span> <span class="tag built">selecting gain points with the stretch: as built</span></td></tr>
             <tr><td>Controller lanes in the Editor · one MIDI channel at a time · changing a drum map in the grid</td><td class="k"><a href="#editor"><code>#editor</code></a></td><td><span class="tag built">controller lanes: all of the proposal: as built</span> <span class="tag built">one channel at a time: as built, but <i>As written</i> on a hardware output</span> <span class="tag built">changing a drum map in the grid: as built, but the pitch by pad</span></td></tr>
             <tr><td>Step input</td><td class="k"><a href="#editor"><code>#editor</code></a></td><td><span class="tag new">proposal</span></td></tr>
-            <tr><td>Listen tool</td><td class="k"><a href="#items"><code>#items</code></a></td><td><span class="tag new">proposal</span></td></tr>
+            <tr><td>Listen tool</td><td class="k"><a href="#items"><code>#items</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Notes panel on the right, a browser</td><td class="k"><a href="#open"><code>#open</code></a></td><td><span class="tag not">planned, not designed</span></td></tr>
           </tbody>
         </table></div>
@@ -304,6 +305,133 @@
       </div>
     </section>
 
+    <section class="sec" id="strips">
+      <header><span class="eyebrow">5b · Headers in place of the mixer</span><h2>The header is the strip, lying down</h2><p>A mixer is a second list of the same tracks, turned a quarter and put somewhere else. What it adds is small: levels side by side on one scale, long faders, and the chains next to each other so an fx can go from one to the next. A row can do all three, and it is already where the name and the sound are.</p><span class="tag new">proposal: nothing of this is built</span></header>
+      <div class="sxwrap">
+        <div class="stagebar"><span>The edge:</span>
+          <button class="chipbtn" data-sxw="Arrange">Arranging width</button><button class="chipbtn" data-sxw="Long faders">Long faders</button><button class="chipbtn" data-sxw="chain">Through the chain</button><button class="chipbtn" data-sxw="sends">Mix width</button><button class="chipbtn" data-sxw="out">Everything</button><output id="sxWidthOut"></output>
+          <span>or drag it, between the headers and the lanes.</span></div>
+        <div class="stagebar"><span>Row height:</span><input type="range" id="sxHeight" min="24" max="120" value="46" aria-label="Row height"><output id="sxHeightOut"></output>
+          <button class="chipbtn" data-sxh="24">24</button><button class="chipbtn" data-sxh="34">34</button><button class="chipbtn" data-sxh="46">46</button><button class="chipbtn" data-sxh="68">68</button><button class="chipbtn" data-sxh="112">112</button>
+          <button class="chipbtn" data-sxa="tall">Only the Vocal tall</button><button class="chipbtn" data-sxa="peek">Peek at the Vocal</button><button class="chipbtn" data-sxa="arm">Arm the Vocal</button></div>
+        <div class="sxstage"><div class="sx" id="sx" tabindex="0" aria-label="Interactive mock of headers that are mixer strips"><div class="sxtop"></div><div class="sxmon" hidden></div><div class="sxhead"></div><div class="sxrows"><div class="sxin"></div></div><div class="sxmaster"></div><div class="sxedge"></div></div></div>
+        <div class="try"><span>Try</span><span>drag a fader: a line runs down the column</span><span>drag an fx onto another track (<kbd>⌥</kbd> copies): the headers open by themselves</span><span>the tab on the edge, on a row</span><span>a slot's dot</span><span>M and S while it plays</span><span>double-click the edge</span><span>the speaker, top right</span></div>
+      </div>
+      <header></header>
+      <div class="body">
+        <p>Each track has one strip, and it is its header. Read from the left it is in the order of how often a thing is touched: the name, <code>M · S · R</code>, the fader with the level in it, the pan, the instrument and fx, the sends, where it goes. The lanes lie over the right end of it. <b>Width uncovers blocks, height adds lines</b>, and nothing else decides what a header shows: no sets to choose, no second place to look.</p>
+        <div class="grid2">
+          <div class="card"><span class="from">width</span><h3>The edge is a door</h3><p>The line between headers and lanes can be dragged, and <kbd>⌘1</kbd>, the key that opened the mixer, glides it between the arranging width and the mix width. First the faders grow long, then the blocks come out one by one. What was in sight stays where it was: <code>M · S · R</code> and the fader never move.</p></div>
+          <div class="card"><span class="from">height</span><h3>A taller row has more lines</h3><p>What the lanes cover comes back on the lines under the name, in the same order, as far as the row's height has lines: 22 points each. A row at its lowest is the name, the three buttons and the fader, and that is the view a mixer is opened for.</p></div>
+          <div class="card"><span class="from">one row</span><h3>The peek</h3><p>A tab on the edge, drawn while the pointer is on a row, slides the rest of that row's strip out over the lanes: every fx by name, the sends, where it goes. It does not move the lanes. <kbd>Esc</kbd> or a press elsewhere puts it back.</p></div>
+          <div class="card"><span class="from">what you are doing</span><h3>The headers open when they are needed</h3><p>Drag an fx and the headers glide open to the chains, so every track's chain is there to aim at, and close again when it is let go. Arm a track and its input comes in at the start of its second line. Nothing has to be opened first.</p></div>
+        </div>
+        <h3>How often a thing is used decides where it is</h3>
+        <div class="tbl"><table>
+          <thead><tr><th>How often</th><th>What</th><th>Where</th></tr></thead>
+          <tbody>
+            <tr><td>All the time, while it plays</td><td>The name, Mute, Solo, Arm, the level</td><td>The first line, at every height and width. Never covered, never moved.</td></tr>
+            <tr><td>Often, while mixing</td><td>Volume</td><td>The fader the level is drawn in: the first line too.</td></tr>
+            <tr><td>Often</td><td>Pan; an fx's bypass and its window; a send's level</td><td>The second line at the arranging width, a column of their own once uncovered.</td></tr>
+            <tr><td>Now and then</td><td>Adding, moving and copying an fx; a new send; where the track goes; the automation mode; the takes</td><td>The chain's <i>+</i> and a drag of a slot; the last two blocks; the mode and the takes stay at the edge of the second line, beside the lanes they are about (as built).</td></tr>
+            <tr><td>Only while recording</td><td>The input</td><td>On an armed track alone, at the start of its second line. Otherwise the inspector's <i>Routing</i>.</td></tr>
+            <tr><td>Seldom</td><td>Freeze, mono or stereo, phase, colour</td><td>The track's menu and the inspector. A header shows them only as a state: a frozen track has the snowflake after its name and its slots in the frozen colour; a mono track has one bar in its meter, a stereo track two.</td></tr>
+            <tr><td>Seldom, and this machine's</td><td>The monitor: its level, Dim, Mono, Swap, Mute, its fx</td><td>A piece at the right end of the top bar, which opens a small panel.</td></tr>
+          </tbody>
+        </table></div>
+        <h3>What a row shows at which height</h3>
+        <div class="tbl"><table>
+          <thead><tr><th>Height</th><th>Lines</th><th>At the arranging width (264)</th><th>At the mix width</th></tr></thead>
+          <tbody>
+            <tr><td class="k">24 to 45</td><td>1</td><td>Name, <code>M · S · R</code>, the fader with the level. Thirty tracks in 720 points, their levels in one column: the balance at a glance.</td><td>The whole strip on one line: the console.</td></tr>
+            <tr><td class="k">46 to 67</td><td>2</td><td>And the pan, the first fx of the chain with <i>+3</i> for the rest, a count of the sends; the input while armed; the automation mode and the takes at the edge.</td><td>And the automation mode and the takes. A chain of more than three takes a second line of its column.</td></tr>
+            <tr><td class="k">68 to 89</td><td>3</td><td>And each send with its level, and where the track goes.</td><td rowspan="2">The chain has as many lines of three as the row has lines.</td></tr>
+            <tr><td class="k">90 and up</td><td>4 and more</td><td>The chain takes the lines in between: every fx by name. A selected track made tall is its own inspector.</td></tr>
+          </tbody>
+        </table></div>
+        <ul>
+          <li>Lines are set from the top of the row, so the first line never jumps when a second appears. A line fades in over the last 10 points of the height it needs: it is tied to the height, not to a clock, so a pinch scrubs it back and forth.</li>
+          <li>The same holds sideways: a block on its way out from under the lanes is drawn fainter until it is whole, while its short form on the second line fades by as much.</li>
+          <li>Blocks that do not apply leave their place empty, as now: a folder has no R, the master no S, R, pan or sends.</li>
+        </ul>
+        <h3>The fader and the level are one row</h3>
+        <ul>
+          <li>It is the mixer's column (<a href="#mixer">as built</a>) turned on its side: the level fills the travel from the left, a bar a channel, green and the hot colour above −6 dB, the peak held as a line; the handle is a line across it with a grip above and below. Where the handle stands is the gain, where the bars end is the level.</li>
+          <li><b>One scale for all of them,</b> in the corner above the headers, where a mixer repeats it on every strip. A faint rule at 0 dB runs down the column through every row.</li>
+          <li><b>While a fader is held</b> the rule lifts and a second line, in the accent, runs down the column where the handle stands: another track's level is matched by eye, which a mixer cannot do across twenty strips.</li>
+          <li>68 points long at the arranging width, 164 once the edge has moved 96 points. The drag is the same in both: 164 points from silence to +12 dB, so the hand learns one distance (the handle of a short fader moves slower than the pointer, as the header's volume bar does now with its 120). <kbd>⇧</kbd> finer, a double click gives 0 dB, a single click does nothing, one undo step or automation written, as built.</li>
+          <li>The value is written in the long fader's right end, and in a short one while the pointer is on it or it is held.</li>
+          <li>It replaces two things the header has now: the meter at its right edge and the volume bar of the Mix set.</li>
+        </ul>
+        <h3>The chain: slots that say what they do</h3>
+        <ul>
+          <li>A slot is 78 by 17: the switch that bypasses (a full dot working, a ring bypassed), then the name, which opens the window. The instrument is the first slot, with its icon in place of the switch. A right click opens the fx's menu, as on a strip now.</li>
+          <li><b>A drag moves it,</b> in its chain or to any other track's, and <kbd>⌥</kbd> copies: <code>fx.move</code> and <code>fx.copy</code>, the mixer's gestures. A whole row is the target, which is larger than a strip's list: dropped on the chain it lands in the gap marked in the accent, dropped anywhere else on the row at the chain's end.</li>
+          <li><b>The headers open for it.</b> When the drag starts and the chains are covered, the edge glides to just past them; 420 ms after the drop it glides back. <kbd>Esc</kbd> ends the drag and nothing moves.</li>
+          <li><b>A slot is a small meter of its fx,</b> which a strip's thumbnail was for the EQ alone: an EQ's slot has its curve faint behind its name, a compressor's and a gate's a line along the bottom as long as the gain they take away. To try in the mock; it is the part to drop first if it is too busy.</li>
+          <li>Three slots to a line, then <i>+1</i> for what is left, which opens the peek. In the peek a slot is 100 wide, for the names a mixer needed <i>Wide strips</i> for.</li>
+        </ul>
+        <h3>What moves, and how</h3>
+        <div class="tbl"><table>
+          <thead><tr><th>What</th><th>When</th><th>How</th></tr></thead>
+          <tbody>
+            <tr><td>The edge</td><td><kbd>⌘1</kbd>, a double click on it, a layout</td><td>190 ms, easing out. Dragged, it follows the hand and settles on the nearest rest in 150 ms. The rests are the arranging width, the long faders, and the end of each block, so no block is ever left half covered.</td></tr>
+            <tr><td>The lanes under it</td><td>with the edge</td><td>They slide, as a door: the timeline keeps its zoom and the bars at the left go under the header. Nothing in the lanes is drawn anew, which is why it can be smooth.</td></tr>
+            <tr><td>The faders</td><td>the first 96 points of the edge</td><td>They lengthen from their left end; the scale in the corner with them.</td></tr>
+            <tr><td>A block, a line</td><td>with the edge, with the height</td><td>Fades with what uncovers it, not with time.</td></tr>
+            <tr><td>The peek</td><td>the tab, <i>+1</i></td><td>170 ms out, 130 back, over the lanes.</td></tr>
+            <tr><td>The edge, by itself</td><td>an fx is dragged</td><td>200 ms open, 220 back.</td></tr>
+          </tbody>
+        </table></div>
+        <ul>
+          <li>Nothing waits for an animation: a press during a glide lands on what is under it then. The system's <i>Reduce motion</i>, or a setting of the same name, makes every one of them a jump.</li>
+          <li>How it feels is the one thing the mock and the rig cannot settle. The mock runs in a browser; the app must be tried by hand.</li>
+        </ul>
+        <h3>Everything the mixer has, and where it goes</h3>
+        <div class="tbl"><table>
+          <thead><tr><th>In the mixer</th><th>In the headers</th></tr></thead>
+          <tbody>
+            <tr><td>Faders and levels side by side, a scale on each</td><td>The fader column, one scale in the corner, the rule at 0 dB.</td></tr>
+            <tr><td>Pan, <code>M · S · R</code>, the name</td><td>The same pieces, as built.</td></tr>
+            <tr><td>A strip's fx: bypass, window, menu, add, remove, move, copy to another strip</td><td>The chain's slots. Nothing is the mixer's alone any more.</td></tr>
+            <tr><td>The EQ thumbnail</td><td>The EQ's slot.</td></tr>
+            <tr><td>Sends and their levels, <i>+</i></td><td>The sends block: a bar a send, dragged sideways.</td></tr>
+            <tr><td>Output, format, phase</td><td>The out block; format and phase in the inspector's <i>Routing</i> and the track's menu.</td></tr>
+            <tr><td>The typed level under a fader</td><td>A line <i>Volume</i> in the inspector's <i>Routing</i>, typed there; <code>track.set_gain</code> in the palette.</td></tr>
+            <tr><td>The master's strip</td><td>A row of its own, pinned under the tracks and above the foot: it does not scroll, so the sum is always beside what makes it.</td></tr>
+            <tr><td>The monitor section</td><td>The top bar's piece and its panel.</td></tr>
+            <tr><td>The detail column</td><td>A built-in's window (<a href="#plugins">as built</a>): the same panel.</td></tr>
+            <tr><td>Path</td><td><i>Show its path</i> shows only the rows of the path, as a visibility set does, and the foot says <i>Path of Guitar Left</i> with a cross to go back. The master is always there.</td></tr>
+            <tr><td>The mixer in a window of its own</td><td>Not there. See below.</td></tr>
+          </tbody>
+        </table></div>
+        <div class="here"><b>What is lost</b><ul>
+          <li><b>A second screen of faders.</b> The headers cannot leave the window. A second screen gets the Editor and plug-in windows.</li>
+          <li><b>Very long faders.</b> A strip's fader is as long as the lower zone is high; a row's is 164 points. <kbd>⇧</kbd> is the fine control.</li>
+          <li><b>Every long chain at once.</b> Three slots to a line: a chain of seven needs a tall row or the peek.</li>
+          <li><b>Width.</b> The mix width is about 750 points, half of a 1440 window. The mixer took the same share of it from below, and the tracks out of sight with it.</li>
+        </ul></div>
+        <div class="here"><b>To decide</b><ul>
+          <li><b>The three sets go</b> (Record, Mix, Compact, built on 2026-11-27). Width, height and the arm button do what they did: Compact is a low row, Mix is the edge further right, Record's input is there while a track is armed. A layout keeps the edge's place where it kept the set. Freeze and the format leave the header's second line for the menu and the inspector.</li>
+          <li><b>The header's fx list goes too</b> (the list under the fx chip, built). The slots and the peek are the same lines laid in a row. The inspector keeps its lists.</li>
+          <li><b>The arranging width is 264,</b> not 248: the fader needs 68 points and takes the place of a 22-point meter.</li>
+          <li><b>The mixer goes last.</b> The steps below leave it in place until the headers have been mixed with. Then the lower dock is the Editor's alone, the layouts <i>Record</i> and <i>Mix</i> differ only in the edge, and <a href="#mixer">The mixer</a> leaves this page.</li>
+          <li><b>The master below, the monitor above.</b> The master could be pinned at the top, under the ruler, instead.</li>
+        </ul></div>
+        <div class="here build"><b>To build</b><ul>
+          <li><b>1 · The fader row.</b> <code>kit/fader.rs</code> gets <code>Fader::draw_row</code> beside <code>draw_column</code> and a row on the sheet; <code>timeline/header.rs</code> puts it on the first line (<code>FADER_X</code> 190, <code>FADER_W</code> 68 to 164, <code>FADER_SPAN</code> 164) in place of the meter and <code>draw_volume</code>; <code>HEADER_W</code> becomes 264. The corner's scale and the rule. The place in the table of gestures is the header's volume, moved.</li>
+          <li><b>2 · The edge.</b> The header's width becomes view state (<code>"headers"</code> in <code>.moody/view.json</code>, and in a layout). <code>view.toggle_mix_width</code> on <kbd>⌘1</kbd>, <code>view.header_width</code> in the palette. A place <i>Edge between headers and lanes</i> in <code>gestures/headers.rs</code>: drag, double click. The blocks in columns, the lines under the name, the rests. <code>header_layout</code> takes the width and the height and gives the blocks' rects; the sets leave.</li>
+          <li><b>3 · The slots.</b> <code>kit/slot.rs</code>, with a row on the sheet. Places <i>Switch of a slot</i> and <i>Name of a slot</i>: click, right click, drag, <kbd>⌥</kbd>-drag, with the mixer's actions. The edge opening while one is dragged.</li>
+          <li><b>4 · The peek.</b> <code>track.peek_strip</code>; a place <i>Tab on the edge</i>. It takes the pointer as a menu does (<code>pointer.rs</code>: what lies over the window has it whole). The fx list leaves.</li>
+          <li><b>5 · The master's row and the monitor's piece.</b> The row under the tracks; the top bar's piece and its panel (<a href="#top">Top bar</a>).</li>
+          <li><b>6 · The mixer leaves:</b> <code>mixer/</code> but for <code>window.rs</code> and <code>detail.rs</code>, which draw a built-in's window; <code>gestures/mixer.rs</code>'s strips; <code>view.mixer_shows</code>; the lower dock's first button.</li>
+          <li><b>The rig asserts:</b> at 264 by 24 a row's texts are its name and <code>M S R</code> and nothing else; at 46 the Vocal's second line has <i>C</i>, <i>EQ</i>, <i>+3</i>, the count of its sends and <i>read</i>; <kbd>⌘1</kbd> leaves the edge at the mix width and every row's <i>EQ</i> in one column (the same x); a drag of the edge let go between two rests ends on the nearer; a fader dragged 60 points right ends at the same level at either width; a slot dragged from the Vocal to the Bass is in the Bass's chain, gone from the Vocal's, and <kbd>⌘Z</kbd> puts it back; with <kbd>⌥</kbd> it is in both; the edge is back where it was after the drop; the master's row is in sight with the tracks scrolled to the end.</li>
+          <li><b>To look at</b> (<code>look_at</code>): a row at 24, 46, 68 and 112 at both widths, dark and light; the corner's scale over a short and a long fader; a held fader's line; a peek over an item.</li>
+          <li><b>In the mock:</b> the one in this section. The chips above it set the edge and the height; the window at the top of the page is as built.</li>
+        </ul></div>
+      </div>
+    </section>
+
     <section class="sec" id="plugins">
       <header><span class="eyebrow">6 · Plug-ins and built-ins</span><h2>Four ways to an fx without the mixer</h2><p>From the place you already are, in one click. A plug-in and a built-in open the same way: each in a window of its own.</p><span class="tag built">the detail column, a built-in's window and V: as built</span> <span class="tag built">the header's list, the inspector's chain, the palette's lines: as built</span></header>
       <div class="body">
@@ -410,6 +538,7 @@
           <li><b>Gated reverb</b> (2026-11-28), as proposed, with these differences: the note is <i>Off</i> by default, so the length (250 ms) holds; with a note set, the length follows the tempo and the picture says <i>1/8 · 250 ms</i> at the top right, and <i>Open</i> while the gate is. It has no pre-delay row (none, so the cut lands on the beat) and its damping is fixed. The gate listens to what comes in, not to the reverb: a hit over the threshold opens it in 1 ms and starts the length anew, and it opens again only once the sound has fallen 6 dB below the threshold. The panel is 220 wide, its picture 80 high. In <code>gated.rs</code>; picture <code>draw_gated</code>. Tests: <code>reverbs::a_gated_reverb_rings_for_its_length…</code> (silent once the length and release are over), <code>reverbs::a_gated_reverbs_note_follows_the_tempo</code>, <code>listen::a_gated_reverb_on_hits</code>, <code>look::the_gated_reverb_draws_the_length_its_note_gives</code>.</li>
           <li><b>Plate</b> (2026-11-28), as proposed: Dattorro's figure-of-eight tank (1997, after Griesinger), its lengths scaled from the paper's 29 761 Hz to the rate and by size. Driven in mono, its seven taps a side make it wide. Its picture is the Reverb's. Where it differs: no high cut row (the bandwidth is the low-pass before the plate; damping darkens the tail). Once the size rests the tank's lengths are whole samples, so a frozen plate loses nothing between samples. In <code>plate.rs</code>; picture <code>draw_plate</code>. Tests: <code>reverbs::a_plates_tail_dies_at_its_decay</code>, <code>…_is_dense_from_the_first_moment</code> (no millisecond silent from 30 ms on), <code>…_is_wide</code>, <code>a_frozen_plate_holds_and_lets_go</code>, <code>a_long_plate_never_runs_away…</code>; <code>listen::a_plate_on_hits_and_plucks</code>; <code>look::the_plate_draws_its_decay_and_holds_it_frozen</code>.</li>
           <li><b>Reverse reverb</b> (2026-11-28), as proposed: a tail backwards is noise rising to its end, so it is that, convolved. 384 taps a side spread over the length with a jitter, each with a random sign and the curve's gain there (<i>Swell</i>: a room of the decay, backwards; <i>Even</i>: a straight rise), scaled so a swell carries the same energy whatever its length; then three short allpasses whose lengths the size sets. Where it differs: the note is <i>Off</i> by default (500 ms, up to 2 s), and the picture draws four hits a length apart, each swell stopping on the next, with <i>1/4 · 500 ms</i> at the top right. In <code>reverse.rs</code>; picture <code>draw_reverse</code>. Tests: <code>reverbs::a_reverse_swell_rises_to_its_length_and_stops_dead</code>, <code>…_is_as_loud_whatever_its_length</code>, <code>a_reverse_swells_note_follows_the_tempo</code>; <code>listen::a_reverse_reverb_swells_into_each_beat</code>; <code>look::the_reverse_reverb_draws_its_swells_and_their_length</code>.</li>
+          <li><b>Convolution</b> (2026-11-28), in part: Moody's own responses, not yet a file. <b>Response</b> is a choice of five Moody makes when it is prepared: <i>Room</i> (1 s), <i>Hall</i> (3.2 s), <i>Church</i> (5.5 s), noise dying away in three bands (lows longest) with early reflections and a build-up; <i>Plate</i>, the Plate's own response; <i>Cabinet</i>, a guitar cabinet from a chain of filters. Left and right are responses of their own. Length (10 to 100 % of it, faded over its last 30 %), stretch (50 to 150 %: the response played as if made at a lower or higher rate, so larger and darker or smaller and brighter), pre-delay, low cut, high cut, width, mix. No latency: the first 128 samples are convolved directly, then partitions of 128 and of 2048 in the frequency domain. A new response or stretch fades the wet sound out, is made over a few blocks and fades in, the old tail gone. The picture is the response's peaks on 48 dB, what the length no longer reaches dimmed, its name at the top left and how long it plays at the top right. <b>Still to build:</b> a file of one's own, dropped on the picture or chosen with a click on it (the model keeps a path beside the parameters, saved with the project). In <code>convolution.rs</code>; picture <code>draw_convolution</code>. Tests: <code>reverbs::a_convolution_is_the_sum_of_its_response…</code> (and its parts meet without a gap), <code>each_response_dies_within_its_length_and_its_tail</code>, <code>…_length_and_stretch_set_how_long_it_rings</code>, <code>a_new_response_takes_over_without_a_click…</code>; <code>listen::a_convolution_through_moodys_hall_and_cabinet</code>; <code>look::the_convolution_draws_its_response_and_how_long_it_plays</code>.</li>
           <li>The Shimmer's loop is high-passed at 60 Hz: a shift leaves DC where it is, and the network kept it for its whole decay, so a full shimmer on a long decay ran away without it.</li>
           <li>In <code>crates/moody-dsp/src/fx/</code>: <code>reverb.rs</code> (<code>Space</code>, the network both share: <code>MOST_SWING_SECS</code> 1.2 ms, <code>SWING_HZ</code>, freeze gliding over 20 ms), <code>shimmer.rs</code> (<code>WINDOW_SECS</code> 60 ms, <code>SPACE_GAIN</code>, <code>MOST_LOOP</code> 0.85, <code>LOOP_LOW_CUT</code>); pictures in <code>crates/moody-ui/src/fxview.rs</code> (<code>draw_reverb</code>, <code>draw_shimmer</code>).</li>
           <li>Tests: <code>moody-dsp</code> <code>reverbs::</code> (a frozen tail holds within 1.5 dB for six seconds and dies when thawed; what is played into it frozen is not heard; freezing has no corner; a modulated 2 s decay measures 2 s; a project without the new rows sounds the same to the sample; a shimmer's tail has 20 dB more at the octave; a full shimmer on 30 s never runs away; its tail dies within <code>tail()</code>). The listening pack: <code>listen::a_shimmer_climbs_and_a_frozen_reverb_holds</code>. The rig: <code>look::the_shimmer_and_a_frozen_reverb_draw_what_they_do</code>.</li>
@@ -515,7 +644,7 @@
             <tr><td class="k"><kbd>6</kbd></td><td>Mute</td><td>Mutes or unmutes it.</td><td>—</td></tr>
             <tr><td class="k"><kbd>7</kbd></td><td>Draw</td><td>In a take lane: swipes a comp (<a href="#takes">Takes</a>).</td><td>On a MIDI track: a new empty item one bar long. On automation: points and strokes. In the Tempo lane: a point.</td></tr>
             <tr><td class="k"><kbd>8</kbd></td><td>Stretch</td><td>Audio only. Either edge stretches the whole item, with <i>×1.50</i> beside the pointer. A click adds a warp marker, on a transient if one is near. <kbd>⌥</kbd>-click removes one.</td><td>—</td></tr>
-            <tr><td class="k"><kbd>9</kbd></td><td>Listen</td><td colspan="2">Proposal (below): press and hold plays from the pointer, that track alone. Its button is drawn at a third until it is built.</td></tr>
+            <tr><td class="k"><kbd>9</kbd></td><td>Listen</td><td colspan="2">Press and hold plays from the pointer, that track alone; with <kbd>⇧</kbd> the whole mix (below, as built).</td></tr>
           </tbody>
         </table></div>
         <p>A right click on an item gives the app's menu, word for word; so do a take, a lane, a crossfade, the ruler, a section and an automation lane. They are in the mock.</p>
@@ -523,16 +652,16 @@
           <li>The header is 248 points wide, in this design and in the app (as built 2026-11-27, decided over 200 so that the second line's pieces have room).</li>
           <li>The mock moves items in time only. Moving across tracks, slipping and copying are as built and not acted out here.</li>
         </ul></div>
-        <div class="here"><b>Proposal: the Listen tool</b> (2026-11-28)<ul>
+        <div class="here"><b>The Listen tool</b> (proposed and built 2026-11-28)<ul>
           <li><b>Press and hold plays from the pointer,</b> the track under it alone, until the button is let go; then the transport is where it was, stopped or playing, and the playhead has not moved. The press is on an item or empty lane space; on a take lane it plays that take. It is Logic's Solo tool, and it answers "what is this bit?" without touching the solo buttons or the playhead.</li>
           <li><b>Dragging sideways while held</b> moves where it plays from: it starts again from the pointer each time the pointer has moved 4 points, snapped as the playhead is, so a drag along an item hops through it. It is not a scrub: nothing plays at the pointer's speed. <kbd>⇧</kbd> held plays the whole mix from there, not the track alone.</li>
           <li><b>While it plays</b>, a line in the accent colour stands at the pointer's place and runs on as it plays, over the lanes only; the track's header is lit as a soloed one is, faintly. Nothing is an undo step.</li>
           <li><b>Not</b> a scrub of the audio under the pointer (a separate gesture, if ever), and not on the ruler, where a click already places the playhead.</li>
         </ul></div>
-        <div class="here build"><b>To build</b><ul>
-          <li>The engine: an audition from a time on one track, or the mix, that leaves the transport's own state as it was (<code>Session::audition_from(track, secs)</code>, <code>stop_audition</code>); the lane audition (<code>view.audition</code>) is the nearest thing there is.</li>
-          <li>The table of gestures: lines for <code>LISTEN</code> on an item, a take and empty lane space (Click held, Drag), and <kbd>⇧</kbd>; the tool's button then drawn whole.</li>
-          <li>The rig asserts: a press with the Listen tool makes the session audition that track from the press's time; letting go stops it and the playhead is where it was; a drag of 20 points starts it again further on; with <kbd>⇧</kbd> nothing is soloed.</li>
+        <div class="here build"><b>Built</b> (<code>window::items::the_listen_tool_held_plays_from_the_pointer…</code>)<ul>
+          <li>As proposed, but for the line at the pointer: the playhead itself jumps to the press and runs, which shows the same thing. The track heard alone is soloed in what the engine is given only (<code>heard_alone</code>), so the solo buttons and the project are not touched and nothing is an undo step.</li>
+          <li>In the code: <code>crates/moody-ui/src/timeline/listen.rs</code> (<code>press_listen</code>, <code>RESTART_AFTER</code> 4 points), the place <code>LISTENED</code> in <code>gestures/lanes.rs</code>, <code>TOOL_READY</code> in <code>app/mod.rs</code>, the solo in <code>App::sync</code>.</li>
+          <li>The rig asserts: a press on the second track plays from under the pointer with that track alone; 30 points on, it plays from there; let go, it stops and the playhead is back; the solo buttons are as they were; with <kbd>⇧</kbd> it is the whole mix; playing, it keeps playing once let go. Not heard here: nothing plays in a test.</li>
         </ul></div>
         <div class="here build"><b>In the code</b> (<code>crates/moody-ui/src/timeline/</code>)<ul>
           <li><code>zones.rs</code>: <code>zone_at</code>, <code>zone_with_fades</code> and <code>zone_rect</code> go by named sizes: <code>TRIM_W</code> 6, <code>CORNER_W</code> 14, <code>CORNER_H</code> 12, <code>GAIN_H</code> 9, <code>GAIN_MIN_W</code> 60, <code>ZONES_MIN_W</code> 24, <code>FADES_MIN_H</code> 24, <code>FADES_MIN_W</code> 48, <code>FULL_H</code> 40, <code>SCALE_MIN</code> 0.6; <code>HANDLE_R</code> 6, <code>CUT_R</code> 5.</li>
@@ -1928,7 +2057,7 @@
           <li>Does the header's volume want a real fader at large row heights, or is the bar enough?</li>
           <li>Should the selected track's header get a third line with its fx chain spelled out, when there is room?</li>
           <li><b>Step input in the Editor</b>: proposed in <a href="#editor">Editor</a>, the grid giving the length.</li>
-          <li><b>The Listen tool</b>: proposed in <a href="#items">Items</a>, press and hold plays from the pointer.</li>
+          <li><b>The Listen tool</b>: built, in <a href="#items">Items</a>.</li>
           <li><b>Docks.</b> <a href="#lower">Panels</a> has one dock, below, for the Mixer and the Editor. Where does the notes panel go when it comes: a third tenant below, or a window as the Arrangement is?</li>
           <li><b>Loop recording</b> shows nothing of the earlier passes until it stops. Should each pass appear as a lane as it ends?</li>
           <li><b>A lane has no mute of its own</b>, only <i>hear alone</i>. Is muting pieces enough?</li>
@@ -2000,3 +2129,4 @@
 <script src="mock/12-states-and-start.js"></script>
 <script src="mock/13-menu-plan.js"></script>
 <script src="mock/14-reverbs.js"></script>
+<script src="mock/15-strips.js"></script>

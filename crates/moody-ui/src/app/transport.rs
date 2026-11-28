@@ -3,14 +3,14 @@
 use super::*;
 
 impl App {
-    pub(super) fn seek(&mut self, secs: f64) {
+    pub(crate) fn seek(&mut self, secs: f64) {
         self.engine.seek(secs);
         self.heard = (secs, Instant::now());
         // A device's next callback may still report where it was; a stepped one cannot.
         self.hold_until = (!self.engine.stepped()).then(|| Instant::now() + Duration::from_millis(80));
     }
 
-    pub(super) fn toggle_play(&mut self) {
+    pub(crate) fn toggle_play(&mut self) {
         if self.measuring.is_some() {
             return;
         }

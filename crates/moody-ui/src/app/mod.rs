@@ -47,7 +47,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 pub(crate) const TOOLS: [&str; 9] = ["Select", "Range", "Split", "Glue", "Erase", "Mute", "Draw", "Stretch", "Listen"];
 /// The tools that do something so far.
-pub(crate) const TOOL_READY: [bool; 9] = [true, true, true, true, true, true, true, true, false];
+pub(crate) const TOOL_READY: [bool; 9] = [true; 9];
 /// Their icons in the top bar.
 pub(crate) const TOOL_ICONS: [Icon; 9] =
     [Icon::Select, Icon::Range, Icon::Split, Icon::Glue, Icon::Erase, Icon::MuteTool, Icon::Draw, Icon::Stretch, Icon::Listen];
@@ -537,6 +537,10 @@ pub struct App {
     pub(crate) scroll_y: f32,
     pub(crate) wave_zoom: f32,
     pub(crate) tool: usize,
+    /// A press of the Listen tool, held (`timeline/listen.rs`), and the track the engine
+    /// was last given alone for it.
+    pub(crate) listen: Option<crate::timeline::listen::Listen>,
+    listen_sent: Option<TrackId>,
     prev_tool: usize,
     /// The key that is holding a tool, and since when.
     tool_down: Option<(Key, Instant)>,
@@ -761,6 +765,8 @@ impl App {
             scroll_y: 0.0,
             wave_zoom: 1.0,
             tool: SELECT,
+            listen: None,
+            listen_sent: None,
             prev_tool: SELECT,
             tool_down: None,
             press: Press::None,
@@ -1192,11 +1198,20 @@ impl App {
             self.engine.set_audition(audition);
             self.takes.audition_sent = audition;
         }
-        if self.synced != Some(self.session.revision()) {
-            match self.heard_project() {
-                Some(heard) => self.engine.set_project(&heard, &self.media),
-                None => self.engine.set_project(self.session.project(), &self.media),
+        let alone = self.listen.as_ref().and_then(|l| l.track);
+        if self.synced != Some(self.session.revision()) || alone != self.listen_sent {
+            let heard = self.heard_project();
+            match alone {
+                Some(track) => {
+                    let project = heard.unwrap_or_else(|| self.session.project().clone());
+                    self.engine.set_project(&crate::timeline::listen::heard_alone(project, track), &self.media)
+                }
+                None => match heard {
+                    Some(heard) => self.engine.set_project(&heard, &self.media),
+                    None => self.engine.set_project(self.session.project(), &self.media),
+                },
             }
+            self.listen_sent = alone;
             self.synced = Some(self.session.revision());
             // The input is open while a track is armed, so that `R` records at once.
             let armed = !self.armed().is_empty();

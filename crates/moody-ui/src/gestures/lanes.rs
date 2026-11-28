@@ -3,7 +3,7 @@
 //! Select as one of a track's own row does, so those lines hold for it too.
 
 use super::Kind::{Click, Double, Drag, Drop, Escape, Hover};
-use super::{ALT, CMD, CTRL, Gesture, Keys, Place, SHIFT, Tools, Zone, nothing, on};
+use super::{ALT, CMD, CTRL, Gesture, Keys, LISTEN, Place, SHIFT, Tools, Zone, nothing, on};
 use crate::app::{DRAW, ERASE, GLUE, MUTE, RANGE, SELECT, SPLIT, STRETCH};
 
 const Z: Zone = Zone::Lanes;
@@ -19,6 +19,7 @@ pub(crate) const BLOCK_BODY: Place = Place(Z, "Folder block");
 pub(crate) const BLOCK_EDGE: Place = Place(Z, "Folder block edge");
 pub(crate) const BLOCK_GAIN: Place = Place(Z, "Folder block gain handle");
 pub(crate) const RANGED: Place = Place(Z, "Anywhere in the lanes, with the Range tool");
+pub(crate) const LISTENED: Place = Place(Z, "Anywhere in the lanes, with the Listen tool");
 pub(crate) const RANGE_EDGE: Place = Place(Z, "Range edge in the lanes");
 pub(crate) const LANE_ROW: Place = Place(Z, "Lane row of a track");
 pub(crate) const OUTSIDE: Place = Place(Z, "Timeline outside the lanes");
@@ -144,6 +145,10 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Within 5 points of the range's start or end, anywhere down the lanes")
         .cursor("ResizeHorizontal"),
     nothing(&[RANGE_EDGE], Click, Tools::of(&[RANGE]), Keys::ANY, "a press on an edge that is let go where it was leaves the range"),
+    // The Listen tool.
+    on(&[LISTENED], Click, Tools::of(&[LISTEN]), Keys::ANY, "Held, plays from the pointer (snapped as the playhead is), the track under it alone; with ⇧ the whole mix. Let go, the transport is as it was, stopped or playing, and the playhead where it was.")
+        .when("Anywhere in the lanes but an automation row: on items, takes and empty space; with ⇧ below the last track too"),
+    on(&[LISTENED], Drag, Tools::of(&[LISTEN]), Keys::ANY, "Starts again from the pointer each time it has gone 4 points sideways; let go, as a click."),
     // Escape while the button is down.
     on(&[XFADE_BODY, XFADE_EDGE, ITEM_BODY, ITEM_EDGE, FADE, GAIN, WARP_MARKER, BLOCK_BODY, BLOCK_EDGE, BLOCK_GAIN], Escape, Tools::ANY, Keys::ANY, "Takes the drag back: nothing is changed and there is no undo step. The button may stay down without the drag starting again."),
     on(&[RANGED, RANGE_EDGE], Escape, Tools::ANY, Keys::ANY, "Puts the range back as it was before the drag, and ends the drag."),
