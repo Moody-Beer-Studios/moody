@@ -686,3 +686,22 @@ fn the_spring_draws_its_repeats_as_chirps() {
         }
     }
 }
+
+#[test]
+fn the_cloud_draws_its_grains_as_they_sound() {
+    let mut rig = Rig::simulated("look-cloud", vec![wav("look-cloud-one.wav")]);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "cloud" }));
+    let args = serde_json::json!({ "fx": rig.tracks()[0].props.fx[0].id.to_string(), "values": "pitch=4 density=60" });
+    rig.app.session_mut().run("fx.set_params", args).unwrap();
+    rig.open_mixer();
+    rig.key(Key::Space, Modifiers::NONE);
+    rig.wait(0.5);
+    rig.click(rig.strip(0).fx[0].1.center(), Modifiers::NONE);
+    rig.wait(0.1);
+    let params = rig.mixer().params.unwrap();
+    rig.look_at("cloud", params.rect);
+    let texts = rig.texts_in(params.rect);
+    for want in ["120 ms · 60/s", "now", "1.5 s ago", "Density", "Octaves"] {
+        assert!(texts.iter().any(|t| t.contains(want)), "{want} in {texts:?}");
+    }
+}

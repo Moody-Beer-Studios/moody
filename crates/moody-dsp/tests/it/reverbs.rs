@@ -544,3 +544,58 @@ fn a_spring_dies_at_its_decay_and_never_runs_away() {
     assert!(loudest < 4.0, "it reached {loudest}");
     assert!(rms_db(&out, 6.0, 8.0) < rms_db(&out, 1.0, 2.0), "it grows");
 }
+
+// ---- Cloud --------------------------------------------------------------------------
+
+fn cloud(params: &[(&'static str, f64)]) -> Box<dyn Fx> {
+    let mut all = vec![("mix", 100.0)];
+    all.extend_from_slice(params);
+    make("cloud", &all)
+}
+
+#[test]
+fn a_note_in_a_cloud_turns_to_a_haze_of_itself_and_its_steps() {
+    // Half a second of A, then silence: a second on, the cloud still sounds it.
+    let mut fx = cloud(&[("pitch", 0.0), ("feedback", 50.0)]);
+    let out = play(fx.as_mut(), &sine(440.0, 0.5, 0.5), 2.5);
+    let later = &out[(1.5 * RATE) as usize..(2.5 * RATE) as usize];
+    let (a, fifth) = (band_power(later, 440.0), band_power(later, 659.3));
+    assert!(rms_db(&out, 1.5, 2.5) > -40.0, "it sounds on: {:.1} dB", rms_db(&out, 1.5, 2.5));
+    assert!(a > 100.0 * fifth, "the haze is of the note itself");
+    // Moved by octaves, the octave above is there too.
+    let mut fx = cloud(&[("pitch", 4.0), ("feedback", 50.0)]);
+    let out = play(fx.as_mut(), &sine(440.0, 0.5, 0.5), 2.5);
+    let later = &out[(1.5 * RATE) as usize..(2.5 * RATE) as usize];
+    let up = band_power(later, 880.0) / band_power(later, 440.0);
+    assert!(up > 0.05, "the octave above has {up:.3} of the note's power");
+}
+
+#[test]
+fn a_frozen_cloud_keeps_its_sound_and_lets_nothing_in() {
+    let tail = |burst: bool| {
+        let mut fx = cloud(&[("decay", 1.0)]);
+        let mut out = play(fx.as_mut(), &noise(1.0, 0.5), 1.0);
+        set(fx.as_mut(), "cloud", "freeze", 1.0);
+        out.extend(play(fx.as_mut(), &if burst { noise(1.0, 1.0) } else { vec![] }, 4.0));
+        out
+    };
+    let held = tail(false);
+    let (early, late) = (rms_db(&held, 2.0, 3.0), rms_db(&held, 4.0, 5.0));
+    assert!(early > -40.0 && (early - late).abs() < 3.0, "frozen it holds: {early:.1} dB, then {late:.1} dB");
+    // What is played while frozen goes past it: only the room's tail of what the grains
+    // already were differs, and nothing of it.
+    assert_eq!(tail(true), held);
+}
+
+#[test]
+fn a_cloud_on_full_feedback_never_runs_away_and_dies_within_its_tail() {
+    let mut fx = cloud(&[("feedback", 100.0), ("density", 100.0), ("grain", 500.0), ("spread", 50.0), ("decay", 20.0)]);
+    let out = play(fx.as_mut(), &noise(1.0, 0.9), 10.0);
+    let loudest = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!(loudest < 4.0, "it reached {loudest}");
+    let mut fx = cloud(&[("feedback", 30.0), ("spread", 500.0), ("decay", 1.0)]);
+    let tail = fx.tail();
+    let out = play(fx.as_mut(), &noise(0.5, 0.5), 0.5 + tail + 0.5);
+    let end = rms_db(&out, 0.5 + tail, 0.5 + tail + 0.5);
+    assert!(end < -80.0, "{end:.1} dB after its tail of {tail:.1} s");
+}

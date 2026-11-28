@@ -10,7 +10,7 @@ use crate::mixer::db_text;
 use crate::theme::Theme;
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{
-    ParamDesc, Readout, Unit, analyser, compressor, convolution, delay, eq, gate, gated, limiter, loudness, plate, reverb,
+    ParamDesc, Readout, Unit, analyser, cloud, compressor, convolution, delay, eq, gate, gated, limiter, loudness, plate, reverb,
     reverse, saturator, shimmer, spring, tuner,
 };
 use moody_dsp::spectrum::Spectrum;
@@ -37,7 +37,7 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "compressor" => (height - 100.0).clamp(80.0, 128.0),
         "limiter" => 64.0,
         "reverb" | "plate" => 72.0,
-        "shimmer" => 96.0,
+        "shimmer" | "cloud" => 96.0,
         "spring" | "gated" | "reverse" | "convolution" => 80.0,
         "gate" => (height - 100.0).clamp(80.0, 110.0),
         "delay" => 80.0,
@@ -746,6 +746,39 @@ pub(crate) fn draw_spring(painter: &Painter, t: &Theme, view: Rect, value: &dyn 
     let trip = spring::arrival(tension, drip, 0.0, 1) * 1000.0;
     let said = format!("{springs} spring{} · {trip:.0} ms", if springs == 1 { "" } else { "s" });
     painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, said, FontId::monospace(9.0), t.dim);
+}
+
+/// The cloud's grains that sound now, as dots: across, how long ago each was taken (now
+/// at the right, the spread at the left); up, how far it was moved, −12 to +24 st; each as
+/// bright as its window is open. The grain and the density at the top right.
+pub(crate) fn draw_cloud(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64, readout: Option<&Readout>) {
+    let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 14.0));
+    painter.rect_filled(area, 3.0, t.bg);
+    let plot = Rect::from_min_max(area.min + vec2(8.0, 18.0), area.max - vec2(8.0, 6.0));
+    let y = |semis: f32| plot.bottom() - plot.height() * ((semis + 12.0) / 36.0).clamp(0.0, 1.0);
+    for semis in [-12.0, 0.0, 12.0, 24.0] {
+        let ink = if semis == 0.0 { t.line } else { t.line.gamma_multiply(0.5) };
+        painter.line_segment([pos2(plot.left(), y(semis)), pos2(plot.right(), y(semis))], Stroke::new(1.0, ink));
+    }
+    if let Some(r) = readout {
+        let count = (r.get(cloud::COUNT) as usize).min(cloud::SHOWN);
+        for g in 0..count {
+            let at = cloud::GRAINS_AT + 3 * g;
+            let (back, semis, open) = (r.get(at), r.get(at + 1), r.get(at + 2));
+            let centre = pos2(plot.right() - plot.width() * back.clamp(0.0, 1.0), y(semis));
+            painter.circle_filled(centre, 2.0 + 2.0 * open, t.accent.gamma_multiply(0.25 + 0.75 * open));
+        }
+    }
+    painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    let spread = value(cloud::SPREAD);
+    let spread_text = if spread >= 1000.0 { format!("{:.1} s ago", spread / 1000.0) } else { format!("{spread:.0} ms ago") };
+    small(painter, t, pos2(area.left(), area.bottom() + 2.0), Align2::LEFT_TOP, spread_text);
+    small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, "now");
+    let said = format!("{:.0} ms · {:.0}/s", value(cloud::GRAIN), value(cloud::DENSITY));
+    let frozen = value(cloud::FREEZE) >= 0.5;
+    let said = if frozen { format!("Frozen · {said}") } else { said };
+    let ink = if frozen { t.accent } else { t.dim };
+    painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, said, FontId::monospace(9.0), ink);
 }
 
 /// The analyser: its spectrum across the panel, on octaves, with its peaks held.

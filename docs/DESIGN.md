@@ -1938,12 +1938,12 @@ missing slot, with why. Some plug-ins take seconds over a step that must run on 
 window's thread (Helix Native, about 1.8 s to initialise); that one frame still waits.
 
 Built in, drawn in Moody's own UI and usable inline on the strip:
-**EQ, compressor, gate, limiter, saturator, reverb, shimmer, plate, spring, gated reverb, reverse reverb, convolution, delay, utility (gain / phase /
-width / mono), tuner, spectrum analyser, loudness meter.** More reverbs are planned (a granular
-cloud, convolution from a file; the design page's `#reverbs`).
+**EQ, compressor, gate, limiter, saturator, reverb, shimmer, plate, spring, gated reverb, reverse reverb, convolution, cloud, delay, utility (gain / phase /
+width / mono), tuner, spectrum analyser, loudness meter.** Convolution from a file of one's own is still
+to come (the design page's `#reverbs`).
 
 **As built (X-6).** The chooser offers EQ, Compressor, Limiter, Gate, Saturator, Reverb,
-Shimmer, Plate, Spring, Gated reverb, Reverse reverb, Convolution, Delay, Utility, Tuner, Analyser and Loudness, in that order, before the plug-ins. A built-in's panel has its own
+Shimmer, Plate, Spring, Gated reverb, Reverse reverb, Convolution, Cloud, Delay, Utility, Tuner, Analyser and Loudness, in that order, before the plug-ins. A built-in's panel has its own
 picture under its title and its rows below it, the rows being the whole truth: every value
 is there, grouped under headings where it has groups ("Band 2"), scrolled by the wheel when
 they do not all fit. A number is dragged on its unit's law (a frequency by octaves, a time
@@ -2013,6 +2013,11 @@ click. A panel with a picture of frequencies is wider (360 points).
   domain. A new response fades out the old tail and in the new over a few blocks. The
   picture is the response's peaks, its name and how long it plays. A file of one's own is
   still to come.
+- **Cloud**: a granular space: grains taken at random from the last seconds of what comes
+  in, each windowed, moved by a random step of the pitch chosen and panned, into a small
+  room; some go back into what is kept, so a note turns to a haze of itself. Grain,
+  density, spread (how far back), pitch (0, ±5, ±7, ±12, octaves), feedback, decay,
+  damping, width, mix, freeze. The picture is the grains that sound now as dots.
 - **Analyser**: the spectrum across the panel on octaves, with slope (dB/oct around
   1 kHz), averaging and peak hold; a click on it lets go of the held peaks.
 - **Loudness** (EBU R 128): integrated loudness large, momentary and short-term as bars

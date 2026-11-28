@@ -120,6 +120,7 @@ const BUILT_INS: &[&str] = &[
     "Gated reverb",
     "Reverse reverb",
     "Convolution",
+    "Cloud",
     "Delay",
     "Utility",
     "Tuner",
