@@ -1867,7 +1867,7 @@
         <div class="tbl"><table>
           <thead><tr><th>Shape</th><th>macOS (<code>NSCursor</code>)</th><th>Windows (<code>IDC_*</code>)</th><th>Linux (cursor theme)</th><th>Moody today</th></tr></thead>
           <tbody>
-            <tr><td><span class="cursw" style="cursor:default">default</span></td><td><code>arrow</code></td><td><code>IDC_ARROW</code></td><td><code>default</code></td><td>Everywhere else</td></tr>
+            <tr><td><span class="cursw" style="cursor:default">default</span></td><td><code>arrow</code></td><td><code>IDC_ARROW</code></td><td><code>default</code></td><td>Everywhere else, and over anything that lies over the window (a menu, the palette, the header's fx list, a built-in's window, a conversation, Properties, a task's window inside the main one) unless it gives a shape of its own: what lies under it gives none, and lights up nothing (<code>pointer.rs</code>, <code>window::fxlist::over_the_headers_list_the_pointer…</code>)</td></tr>
             <tr><td><span class="cursw" style="cursor:pointer">pointer</span></td><td><code>pointingHand</code></td><td><code>IDC_HAND</code></td><td><code>pointer</code></td><td>A click that acts at once: tapping the tempo, the Erase tool over an item, a file or job in Render</td></tr>
             <tr><td><span class="cursw" style="cursor:text">text</span></td><td><code>IBeam</code></td><td><code>IDC_IBEAM</code></td><td><code>text</code></td><td>Text fields: Render’s fields, the parameter filter in the mixer</td></tr>
             <tr><td><span class="cursw" style="cursor:vertical-text">vertical-text</span></td><td><code>IBeamCursorForVerticalLayout</code></td><td class="na">None</td><td><code>vertical-text</code></td><td>The Split tool over an item, as a blade</td></tr>

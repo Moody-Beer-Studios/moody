@@ -191,3 +191,25 @@ fn the_headers_list_shows_the_tracks_sends_under_the_chain_and_their_cross_remov
     assert!(rig.tracks()[0].props.sends.is_empty());
     assert!(rig.app.fx_list_layout().is_some_and(|l| l.sends.is_empty()));
 }
+
+#[test]
+fn over_the_headers_list_the_pointer_has_its_own_shape_not_that_of_what_is_under_it() {
+    let mut rig = Rig::with_tracks("fx-list-shape", &["vocal", "keys", "bass"]);
+    rig.on_track(0, "fx.add", json!({ "kind": "eq" }));
+    rig.on_track(0, "fx.add", json!({ "kind": "compressor" }));
+    // The edge between two headers: the shape that drags a track's height.
+    let edge = eframe::egui::pos2(rig.head(0).rect.center().x, rig.head(0).rect.bottom());
+    rig.move_to(edge, NONE);
+    let under = rig.pointer_shape();
+    assert_ne!(under, eframe::egui::CursorIcon::Default, "the edge has a shape of its own");
+
+    rig.click(rig.head(0).fx.unwrap().center(), NONE);
+    let list = rig.app.fx_list_layout().unwrap();
+    assert!(list.rect.contains(edge), "the list lies over the edge: {:?} {edge:?}", list.rect);
+    rig.move_to(edge, NONE);
+    assert_eq!(rig.pointer_shape(), eframe::egui::CursorIcon::Default);
+    // Closed again, the edge has its shape back.
+    rig.key(Key::Escape, NONE);
+    rig.move_to(edge + vec2(1.0, 0.0), NONE);
+    assert_eq!(rig.pointer_shape(), under);
+}

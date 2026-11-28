@@ -286,6 +286,11 @@ impl Rig {
         self.texts().iter().any(|(_, t)| t == text)
     }
 
+    /// The pointer's shape the last frame asked for.
+    pub fn pointer_shape(&self) -> egui::CursorIcon {
+        self.output.platform_output.cursor_icon
+    }
+
     pub fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
         self.frame_of(events, Some(modifiers));
     }

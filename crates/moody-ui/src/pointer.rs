@@ -77,7 +77,8 @@ pub(crate) struct Hand {
     right: Option<Part>,
     drop: Option<Part>,
     /// The part over the window that the pointer is over this frame, which has the wheel
-    /// whole: what it covers does not scroll under it.
+    /// whole: what it covers does not scroll under it, light up under it or set the
+    /// pointer's shape for it.
     wheel: Option<Part>,
     /// The part the button went down in, until it is let go.
     held: Option<Part>,
@@ -261,7 +262,10 @@ impl App {
     pub(crate) fn pointer_in(&mut self, part: Part, rect: Rect) -> Pointer {
         let free = self.above(part).is_none();
         let hand = &mut self.hand;
-        let hover = hand.pos.filter(|_| free);
+        // Under a part that lies over it (the fx list, a built-in's window, a conversation)
+        // a part has no pointer, so its shape and its lit buttons are not the one on top's.
+        let covered = hand.wheel.is_some_and(|w| w < part) && hand.held != Some(part);
+        let hover = hand.pos.filter(|_| free && !covered);
         let over = hover.filter(|p| rect.contains(*p) && hand.held.is_none_or(|held| held == part));
         let took = hand.pressed && over.is_some() && hand.press.is_none();
         if took {
