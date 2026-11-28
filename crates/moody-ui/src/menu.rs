@@ -230,11 +230,12 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         "Editor",
         &[
             &["editor.select_all", "editor.select_next", "editor.select_previous"],
-            &["editor.nudge", "editor.quantize"],
+            &["editor.nudge", "editor.quantize", crate::editor::TOGGLE_STEP],
             &[
                 "›Notes",
                 "note.add",
                 "note.add_many",
+                "note.step",
                 "note.select",
                 "-",
                 "note.cut",

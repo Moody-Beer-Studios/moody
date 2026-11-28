@@ -433,7 +433,7 @@ impl App {
     }
 
     /// The start of the grid step `t` is in.
-    fn editor_cell(&self, t: f64, snap: bool) -> f64 {
+    pub(super) fn editor_cell(&self, t: f64, snap: bool) -> f64 {
         if !snap {
             return t.max(0.0);
         }
@@ -465,7 +465,7 @@ impl App {
     }
 
     /// Beats from `item`'s start to `secs`, as the note actions count.
-    fn beats_in(&self, item: &Item, secs: f64) -> f64 {
+    pub(super) fn beats_in(&self, item: &Item, secs: f64) -> f64 {
         let tempo = self.tempo();
         tempo.beat_at(secs) - tempo.beat_at(item.start)
     }
@@ -712,6 +712,10 @@ impl App {
         if layout.quantize.is_some_and(|r| r.contains(p)) {
             self.did(places::QUANTIZE, Kind::Click);
             return self.editor_command("editor.quantize", &Value::Null);
+        }
+        if layout.step.is_some_and(|r| r.contains(p)) {
+            self.did(places::STEP, Kind::Click);
+            return self.toggle_step();
         }
         if let Some((strength, _)) = layout.strengths.iter().find(|(_, r)| r.contains(p)) {
             self.did(places::STRENGTH, Kind::Click);

@@ -22,6 +22,7 @@ pub(crate) const GRID_BUTTON: Place = Place(Z, "Editor button: Drum grid");
 pub(crate) const MAP_BUTTON: Place = Place(Z, "Editor button: the drum map's name");
 pub(crate) const QUANTIZE: Place = Place(Z, "Editor button: Quantize");
 pub(crate) const STRENGTH: Place = Place(Z, "Editor button: a Quantize strength");
+pub(crate) const STEP: Place = Place(Z, "Editor button: Step");
 pub(crate) const KEY_BUTTON: Place = Place(Z, "Editor button: Key");
 pub(crate) const GRID_CHOICE: Place = Place(Z, "Editor button: Grid");
 pub(crate) const CHANNEL_BUTTON: Place = Place(Z, "Editor button: the channel shown");
@@ -74,6 +75,7 @@ const BUTTONS: &[Place] = &[
     MAP_BUTTON,
     QUANTIZE,
     STRENGTH,
+    STEP,
     KEY_BUTTON,
     GRID_CHOICE,
     CHANNEL_BUTTON,
@@ -106,6 +108,7 @@ const NO_MENU: &[Place] = &[
     MAP_BUTTON,
     QUANTIZE,
     STRENGTH,
+    STEP,
     KEY_BUTTON,
     GRID_CHOICE,
     CHANNEL_BUTTON,
@@ -211,6 +214,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("In the drum grid only, where it fits"),
     on(&[QUANTIZE], Click, Tools::ANY, Keys::ANY, "Quantises the selected notes, or all of them when none is selected, to the Editor's grid at the strength chosen, on the press."),
     on(&[STRENGTH], Click, Tools::ANY, Keys::ANY, "Chooses the strength Quantize works at (100, 75 or 50); no note is changed."),
+    on(&[STEP], Click, Tools::ANY, Keys::ANY, "Turns step input on or off, on the press: notes played on the track's MIDI input are written at the playhead, a grid step each."),
     on(&[KEY_BUTTON], Click, Tools::ANY, Keys::ANY, "Opens the key chooser under the button, on the press.")
         .when("Piano roll only"),
     on(&[GRID_CHOICE], Click, Tools::ANY, Keys::ANY, "Opens the grid's menu under the button, on the press: Follows the zoom or a note value from 1/1 to 1/64, then Straight, Dotted, Triplets, Quintuplets, Septuplets or Other tuplet…, which asks in the palette.")
@@ -529,5 +533,5 @@ pub(crate) const LINES: &[Gesture] = &[
     on(ENDS, Escape, Tools::ANY, Keys::ANY, "Takes the trim back and ends the drag. Before it started it lets go of the press, and letting go places no playhead."),
     on(&[RULER], Escape, Tools::ANY, Keys::ANY, "Lets go of the playhead, which stays where it got to."),
     on(&[KEY_BUTTON, KEY_ROOT, KEY_SCALE, KEY_FRAME], Escape, Tools::ANY, Keys::ANY, "Closes the key chooser; a key the press set stays."),
-    on(&[REST, PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, GRID_CHOICE, KEY_NONE, KEY_BESIDE, PIANO_KEY, DRUM_ROW, VELOCITY_LANE, LANE_NAME, VIEW_BUTTON, GAIN_MENU, PITCH_NOTE, PITCH_GROUND], Escape, Tools::ANY, Keys::ANY, AS_NO_BUTTON),
+    on(&[REST, PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, STEP, GRID_CHOICE, KEY_NONE, KEY_BESIDE, PIANO_KEY, DRUM_ROW, VELOCITY_LANE, LANE_NAME, VIEW_BUTTON, GAIN_MENU, PITCH_NOTE, PITCH_GROUND], Escape, Tools::ANY, Keys::ANY, AS_NO_BUTTON),
 ];
