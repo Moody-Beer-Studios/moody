@@ -150,3 +150,19 @@ fn a_section_says_where_it_plays_in_the_arrangement_chosen() {
     rig.frame(vec![], NONE);
     assert_eq!(block(&rig, "B"), ["B"]);
 }
+
+#[test]
+fn recording_is_off_while_an_arrangement_is_chosen_and_says_so() {
+    let mut rig = live("arrangement-no-record");
+    assert_eq!(chosen(&rig).as_deref(), Some("Live"));
+    let tracks = rig.tracks().len();
+    rig.key(Key::R, NONE);
+    assert!(!rig.app.recording());
+    assert_eq!(rig.app.message(), "cannot record while “Live” plays: choose Timeline to record");
+    assert_eq!(rig.tracks().len(), tracks, "no armed track is made for it");
+    // With the timeline chosen it records again.
+    rig.app.session_mut().view_mut().arrangement = None;
+    rig.frame(vec![], NONE);
+    rig.key(Key::R, NONE);
+    assert!(rig.app.recording());
+}
