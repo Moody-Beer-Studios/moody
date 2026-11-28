@@ -10,6 +10,7 @@ use crate::gestures::overlays as places;
 use crate::mediapanel::State;
 use crate::mixer::db_text;
 use crate::pointer::Part;
+use crate::theme::Theme;
 use eframe::egui::{self, Align2, FontId, Rect, pos2, vec2};
 use moody_model::{Fade, Item, ItemRef, Source, SourceId};
 use std::path::{Path, PathBuf};
@@ -17,7 +18,7 @@ use std::path::{Path, PathBuf};
 pub(crate) const PROPERTIES: &str = "item.properties";
 pub(crate) const SELECT_ITEMS: &str = "media.select_items";
 pub(crate) const REVEAL: &str = "media.reveal";
-const WIDTH: f32 = 300.0;
+pub(crate) const WIDTH: f32 = 300.0;
 const ROW_H: f32 = 20.0;
 const PAD: f32 = 12.0;
 /// Where a line's value starts, past its label.
@@ -205,6 +206,15 @@ impl App {
         }
     }
 
+    /// The File block of a file, as the foot of Media files has it.
+    pub(crate) fn file_lines(&self, source: SourceId) -> Vec<Line> {
+        let mut lines = Vec::new();
+        if let Some(source) = self.session.project().source(source) {
+            self.file_block(source, &mut lines);
+        }
+        lines
+    }
+
     /// The file of the one item selected, when it plays one.
     fn properties_file(&self) -> Option<PathBuf> {
         let project = self.session.project();
@@ -366,7 +376,7 @@ impl App {
             });
         }
         let lines = self.properties_lines();
-        let height = 2.0 * PAD + lines.len() as f32 * ROW_H;
+        let height = lines_height(lines.len());
         let theme = self.theme.clone();
         let embedded = ctx.embed_viewports();
         type Pressed = Option<(Rect, SourceId)>;
@@ -376,85 +386,8 @@ impl App {
             if !embedded {
                 painter.rect_filled(ui.ctx().content_rect(), 0.0, theme.panel);
             }
-            let (body, small) = (FontId::proportional(11.5), FontId::proportional(10.0));
-            let (mut link, mut find, mut reveal) = (None, None, None);
-            let mut y = rect.top() + PAD;
-            for line in &lines {
-                let mid = y + ROW_H * 0.5;
-                let left = rect.left() + PAD;
-                let room = rect.right() - PAD - (left + VALUE_X);
-                match line {
-                    Line::Heading(name) => {
-                        // A block after the first stands apart from the one above it.
-                        if y > rect.top() + PAD {
-                            painter.hline(left..=rect.right() - PAD, y + 1.0, egui::Stroke::new(1.0, theme.line));
-                        }
-                        painter.text(pos2(left, mid + 1.0), Align2::LEFT_CENTER, name.to_uppercase(), small.clone(), theme.dim);
-                    }
-                    Line::Value(..) | Line::Folder(..) => {
-                        let (label, value) = match line {
-                            Line::Value(label, value) => (*label, value),
-                            Line::Folder(value, _) => ("Folder", value),
-                            _ => unreachable!(),
-                        };
-                        // The folder ends in its button, which the value keeps clear of.
-                        let room = match line {
-                            Line::Folder(_, source) => {
-                                let button = Rect::from_center_size(pos2(rect.right() - PAD - 9.0, mid), vec2(18.0, 18.0));
-                                let look = theme.icon_button(crate::kit::State::Rest, None);
-                                crate::kit::button::icon(painter, button, crate::kit::Icon::Open, look);
-                                reveal = Some((button, *source));
-                                room - 24.0
-                            }
-                            _ => room,
-                        };
-                        painter.text(pos2(left, mid), Align2::LEFT_CENTER, label, body.clone(), theme.dim);
-                        // One too long ends in an ellipsis; a folder keeps its end, where it differs.
-                        let mut job = egui::text::LayoutJob::simple_singleline(value.clone(), body.clone(), theme.text);
-                        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
-                        let mut galley = painter.layout_job(job);
-                        if galley.elided && value.contains('/') {
-                            let mut from: Vec<char> = value.chars().collect();
-                            while from.len() > 1 && galley.elided {
-                                from.remove(0);
-                                let text = format!("…{}", from.iter().collect::<String>());
-                                let mut job = egui::text::LayoutJob::simple_singleline(text, body.clone(), theme.text);
-                                job.wrap = egui::text::TextWrapping::truncate_at_width(room);
-                                galley = painter.layout_job(job);
-                            }
-                        }
-                        painter.galley(pos2(left + VALUE_X, mid - galley.size().y * 0.5), galley, theme.text);
-                    }
-                    Line::Link(label, value, source) => {
-                        painter.text(pos2(left, mid), Align2::LEFT_CENTER, *label, body.clone(), theme.dim);
-                        let at = pos2(left + VALUE_X, mid);
-                        let drawn = painter.text(at, Align2::LEFT_CENTER, value, body.clone(), theme.accent);
-                        painter.hline(drawn.x_range(), drawn.bottom() - 1.0, egui::Stroke::new(1.0, theme.accent));
-                        link = Some((drawn.expand2(vec2(4.0, 3.0)), *source));
-                    }
-                    Line::Part(from, to) => {
-                        let whole = Rect::from_min_max(pos2(left + VALUE_X, mid - 3.0), pos2(rect.right() - PAD, mid + 3.0));
-                        painter.rect_filled(whole, 2.0, theme.line);
-                        let x = |share: f32| whole.left() + whole.width() * share;
-                        let part =
-                            Rect::from_min_max(pos2(x(*from), whole.top()), pos2(x(*to).max(x(*from) + 2.0), whole.bottom()));
-                        painter.rect_filled(part, 2.0, theme.accent);
-                    }
-                    Line::Find(source) => {
-                        let at = pos2(left + VALUE_X, mid);
-                        let drawn = painter.text(at, Align2::LEFT_CENTER, "Find…", body.clone(), theme.accent);
-                        painter.hline(drawn.x_range(), drawn.bottom() - 1.0, egui::Stroke::new(1.0, theme.line));
-                        let after = pos2(drawn.right() + 8.0, mid);
-                        painter.text(after, Align2::LEFT_CENTER, "near the project first", small.clone(), theme.dim);
-                        find = Some((drawn.expand2(vec2(4.0, 3.0)), *source));
-                    }
-                    Line::Note(words) => {
-                        painter.text(pos2(left, mid), Align2::LEFT_CENTER, words, body.clone(), theme.dim);
-                    }
-                }
-                y += ROW_H;
-            }
-            (rect, link, find, reveal)
+            let hits = draw_lines(painter, &theme, rect, &lines);
+            (rect, hits.link, hits.find, hits.reveal)
         };
         let mut close = false;
         if embedded {
@@ -500,4 +433,101 @@ impl App {
             self.properties.open = false;
         }
     }
+}
+
+/// Where a block's lines can be pressed, as they were drawn: the line that leads to a
+/// file's items, "Find…" of a missing one, and the button that shows it in the Finder.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Hits {
+    pub(crate) link: Option<(Rect, SourceId)>,
+    pub(crate) find: Option<(Rect, SourceId)>,
+    pub(crate) reveal: Option<(Rect, SourceId)>,
+}
+
+/// Draws `lines` in `rect`, from `PAD` under its top: the Properties window, and the File
+/// block at the foot of Media files.
+pub(crate) fn draw_lines(painter: &egui::Painter, theme: &Theme, rect: Rect, lines: &[Line]) -> Hits {
+    let (body, small) = (FontId::proportional(11.5), FontId::proportional(10.0));
+    let (mut link, mut find, mut reveal) = (None, None, None);
+    let mut y = rect.top() + PAD;
+    for line in lines {
+        let mid = y + ROW_H * 0.5;
+        let left = rect.left() + PAD;
+        let room = rect.right() - PAD - (left + VALUE_X);
+        match line {
+            Line::Heading(name) => {
+                // A block after the first stands apart from the one above it.
+                if y > rect.top() + PAD {
+                    painter.hline(left..=rect.right() - PAD, y + 1.0, egui::Stroke::new(1.0, theme.line));
+                }
+                painter.text(pos2(left, mid + 1.0), Align2::LEFT_CENTER, name.to_uppercase(), small.clone(), theme.dim);
+            }
+            Line::Value(..) | Line::Folder(..) => {
+                let (label, value) = match line {
+                    Line::Value(label, value) => (*label, value),
+                    Line::Folder(value, _) => ("Folder", value),
+                    _ => unreachable!(),
+                };
+                // The folder ends in its button, which the value keeps clear of.
+                let room = match line {
+                    Line::Folder(_, source) => {
+                        let button = Rect::from_center_size(pos2(rect.right() - PAD - 9.0, mid), vec2(18.0, 18.0));
+                        let look = theme.icon_button(crate::kit::State::Rest, None);
+                        crate::kit::button::icon(painter, button, crate::kit::Icon::Open, look);
+                        reveal = Some((button, *source));
+                        room - 24.0
+                    }
+                    _ => room,
+                };
+                painter.text(pos2(left, mid), Align2::LEFT_CENTER, label, body.clone(), theme.dim);
+                // One too long ends in an ellipsis; a folder keeps its end, where it differs.
+                let mut job = egui::text::LayoutJob::simple_singleline(value.clone(), body.clone(), theme.text);
+                job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+                let mut galley = painter.layout_job(job);
+                if galley.elided && value.contains('/') {
+                    let mut from: Vec<char> = value.chars().collect();
+                    while from.len() > 1 && galley.elided {
+                        from.remove(0);
+                        let text = format!("…{}", from.iter().collect::<String>());
+                        let mut job = egui::text::LayoutJob::simple_singleline(text, body.clone(), theme.text);
+                        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+                        galley = painter.layout_job(job);
+                    }
+                }
+                painter.galley(pos2(left + VALUE_X, mid - galley.size().y * 0.5), galley, theme.text);
+            }
+            Line::Link(label, value, source) => {
+                painter.text(pos2(left, mid), Align2::LEFT_CENTER, *label, body.clone(), theme.dim);
+                let at = pos2(left + VALUE_X, mid);
+                let drawn = painter.text(at, Align2::LEFT_CENTER, value, body.clone(), theme.accent);
+                painter.hline(drawn.x_range(), drawn.bottom() - 1.0, egui::Stroke::new(1.0, theme.accent));
+                link = Some((drawn.expand2(vec2(4.0, 3.0)), *source));
+            }
+            Line::Part(from, to) => {
+                let whole = Rect::from_min_max(pos2(left + VALUE_X, mid - 3.0), pos2(rect.right() - PAD, mid + 3.0));
+                painter.rect_filled(whole, 2.0, theme.line);
+                let x = |share: f32| whole.left() + whole.width() * share;
+                let part = Rect::from_min_max(pos2(x(*from), whole.top()), pos2(x(*to).max(x(*from) + 2.0), whole.bottom()));
+                painter.rect_filled(part, 2.0, theme.accent);
+            }
+            Line::Find(source) => {
+                let at = pos2(left + VALUE_X, mid);
+                let drawn = painter.text(at, Align2::LEFT_CENTER, "Find…", body.clone(), theme.accent);
+                painter.hline(drawn.x_range(), drawn.bottom() - 1.0, egui::Stroke::new(1.0, theme.line));
+                let after = pos2(drawn.right() + 8.0, mid);
+                painter.text(after, Align2::LEFT_CENTER, "near the project first", small.clone(), theme.dim);
+                find = Some((drawn.expand2(vec2(4.0, 3.0)), *source));
+            }
+            Line::Note(words) => {
+                painter.text(pos2(left, mid), Align2::LEFT_CENTER, words, body.clone(), theme.dim);
+            }
+        }
+        y += ROW_H;
+    }
+    Hits { link, find, reveal }
+}
+
+/// How tall `draw_lines` draws `n` lines.
+pub(crate) fn lines_height(n: usize) -> f32 {
+    2.0 * PAD + n as f32 * ROW_H
 }

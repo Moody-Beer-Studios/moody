@@ -37,10 +37,10 @@ pub enum AudioView {
 #[derive(Clone, Debug)]
 pub struct WaveLayout {
     pub view: AudioView,
-    /// The head's buttons: Waveform | Pitch, and Clear gain line in the Waveform view.
+    /// The head's buttons: Waveform | Pitch, and Gain line ▾ in the Waveform view.
     pub waveform_button: Rect,
     pub pitch_button: Rect,
-    pub clear: Option<Rect>,
+    pub gain_menu: Option<Rect>,
     /// The bands of the waveform, a channel each, top to bottom.
     pub bands: Vec<Rect>,
     /// The height of 0 dB on the gain line.
@@ -209,9 +209,9 @@ impl App {
         let (top, h) = (head.top() + 1.0, HEAD_H - 2.0);
         let waveform_button = Rect::from_min_size(pos2(head.left() + 200.0, top), vec2(76.0, h));
         let pitch_button = Rect::from_min_size(pos2(waveform_button.right() + 3.0, top), vec2(52.0, h));
-        let clear = Rect::from_min_size(pos2(pitch_button.right() + 10.0, top), vec2(104.0, h));
+        let gain_menu = Rect::from_min_size(pos2(pitch_button.right() + 10.0, top), vec2(84.0, h));
         let room = head.right() - panel::BUTTON_H - 8.0;
-        let clear = (view == AudioView::Waveform && clear.right() <= room).then_some(clear);
+        let gain_menu = (view == AudioView::Waveform && gain_menu.right() <= room).then_some(gain_menu);
         let source = item.source().and_then(|id| project.source(id));
         let (rate, channels) = match item.source().and_then(|id| self.media.get(id)) {
             Some(audio) => (audio.rate as f64, audio.channels.len()),
@@ -250,7 +250,7 @@ impl App {
                 view,
                 waveform_button,
                 pitch_button,
-                clear,
+                gain_menu,
                 bands,
                 zero_y: notes.center().y - half * ZERO_UP,
                 zoom: self.editor.wave_zoom,
@@ -360,12 +360,12 @@ impl App {
         if self.pitch_head_press(p, layout, item) {
             return true;
         }
-        if w.clear.is_some_and(|r| r.contains(p)) {
-            self.did(places::CLEAR_GAIN, Kind::Click);
-            match item.gain_line.is_empty() {
-                true => self.message = "the item has no gain line to clear".into(),
-                false => self.act("item.set_gain_line", json!({ "item": item.id.to_string(), "points": "" })),
-            }
+        if let Some(r) = w.gain_menu.filter(|r| r.contains(p)) {
+            self.did(places::GAIN_MENU, Kind::Click);
+            // Its lines act on the selection: the item shown is made it.
+            let view = self.session.view_mut();
+            view.selection.items = [item.id].into();
+            self.open_context_on(r.left_bottom() + eframe::egui::vec2(0.0, 2.0), crate::context::Target::GainLine);
             return true;
         }
         false
@@ -740,8 +740,8 @@ impl App {
         crate::kit::button::group(painter, t, w.waveform_button, w.pitch_button);
         grouped(w.waveform_button, "Waveform", w.view == AudioView::Waveform);
         grouped(w.pitch_button, "Pitch", w.view == AudioView::Pitch);
-        if let Some(r) = w.clear {
-            crate::kit::button::text(painter, t, r, "Clear gain line", State::hovered(r, hover), false);
+        if let Some(r) = w.gain_menu {
+            crate::kit::button::text(painter, t, r, "Gain line ▾", State::hovered(r, hover), false);
         }
         self.draw_pitch_head(painter, layout, hover);
         self.draw_editor_ruler(painter, layout);

@@ -679,3 +679,57 @@ fn the_wheel_scrolls_a_long_conversation_back_to_its_first_message() {
     rig.key(Key::Enter, NONE);
     assert!(shown(&rig).iter().any(|t| t == "The last"), "{:?}", shown(&rig));
 }
+
+#[test]
+fn add_comment_is_in_the_items_headers_sections_rulers_and_empty_lanes_menus_on_what_was_clicked() {
+    let mut rig = Rig::with_tracks("comment-menus", &["bass", "keys"]);
+    rig.app.session_mut().run("section.add", json!({ "at_bar": 2 })).unwrap();
+    rig.frame(vec![], NONE);
+    let tempo = rig.app.session().project().props.tempo.clone();
+    let add = |rig: &mut Rig, at: eframe::egui::Pos2, words: &str| {
+        rig.key(Key::Escape, NONE);
+        rig.right_click(at, NONE);
+        assert!(rig.menu_ids().contains(&"comment.add"), "{:?}", rig.menu_ids());
+        rig.choose("Add comment");
+        rig.text(words);
+        rig.key(Key::Enter, NONE);
+        rig.key(Key::Escape, NONE);
+        all(rig).into_iter().find(|c| c.messages.first().is_some_and(|m| m.text == words)).expect("it was added").on
+    };
+    let item = rig.items(1)[0].id;
+    assert_eq!(
+        {
+            let at = rig.item_rect(1, 0).center();
+            add(&mut rig, at, "On the item")
+        },
+        Target::Items { items: vec![item] }
+    );
+    let track = rig.track_ids()[0];
+    assert_eq!(
+        {
+            let at = rig.head(0).name.center();
+            add(&mut rig, at, "On the track")
+        },
+        Target::Track { track }
+    );
+    let section = rig.sections().iter().find(|s| !s.is_marker()).unwrap().id;
+    let name = rig.sections().iter().find(|s| s.id == section).unwrap().name.clone();
+    assert_eq!(
+        {
+            let at = rig.section_rect(&name).center();
+            add(&mut rig, at, "On the section")
+        },
+        Target::Section { section }
+    );
+    let bar = |on: Target| match on {
+        Target::Bar { at } => moody_core::secs_at(&tempo, at),
+        other => panic!("{other:?}"),
+    };
+    let at = rig.on_ruler(7.0, 0.25);
+    let on = add(&mut rig, at, "On the ruler");
+    assert!((bar(on) - 7.0).abs() < 2.0);
+    let empty = rig.empty_lanes();
+    let secs = rig.app.layout().scroll_t + ((empty.x - rig.app.layout().lanes.left()) as f64 / rig.app.layout().pps);
+    let on = add(&mut rig, empty, "On empty lanes");
+    assert!((bar(on) - secs).abs() < 2.0);
+}

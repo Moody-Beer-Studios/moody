@@ -317,6 +317,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "item.remove_gain_point",
                 "item.set_gain_line",
                 "item.clear_gain_line",
+                "item.even_out_words",
                 "-",
                 "item.raise_gain_over",
                 "item.reset_gain_over",

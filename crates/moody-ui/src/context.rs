@@ -92,6 +92,8 @@ pub(crate) enum Target {
     UndoHistory,
     /// The status line's plug-ins loading: each, loaded or not (`App::loading_lines`).
     Loading,
+    /// The Editor's Gain line ▾ on an audio item.
+    GainLine,
     /// A message in the open conversation: its menu is made for it (`App::message_lines`).
     Message(moody_model::ConversationId, moody_model::EventId),
 }
@@ -132,6 +134,7 @@ const ITEM: &[&str] = &[
     "item.render_in_place",
     "item.flatten",
     "-",
+    "comment.add",
     "item.rename",
     crate::mediapanel::FIND_FILE,
     crate::properties::PROPERTIES,
@@ -142,13 +145,21 @@ const CROSSFADE: &[&str] =
     &["crossfade.set_length", "crossfade.set_shape", "-", "item.split_at_cursor", "item.toggle_mute", "-", "item.delete"];
 const TAKE_ITEM: &[&str] = &[
     "item.split_at_cursor",
+    "-",
     "item.toggle_mute",
     "item.toggle_reverse",
-    "item.render_in_place",
-    "item.flatten",
+    "-",
+    "›Gain and fades",
+    "item.set_gain",
+    "-",
     "item.set_fade_in",
     "item.set_fade_out",
+    "‹",
     "-",
+    "item.render_in_place",
+    "item.flatten",
+    "-",
+    "comment.add",
     "item.rename",
     crate::mediapanel::FIND_FILE,
     crate::properties::PROPERTIES,
@@ -195,6 +206,8 @@ const TRACK_HEADER: &[&str] = &[
     "set.save",
     crate::commands::SHOW_PATH,
     "-",
+    "comment.add",
+    "-",
     "track.delete",
 ];
 const RULER: &[&str] = &[
@@ -214,6 +227,7 @@ const RULER: &[&str] = &[
     "-",
     "marker.add",
     "section.add",
+    "comment.add",
     "-",
     "tempo.set",
     "tempo.set_signature",
@@ -224,6 +238,7 @@ const SECTION: &[&str] = &[
     "-",
     "range.from_section",
     "arrangement.add_entry",
+    "comment.add",
     "-",
     "section.move_earlier",
     "section.move_later",
@@ -261,6 +276,7 @@ const EMPTY_LANE: &[&str] = &[
     "-",
     "marker.add",
     "section.add",
+    "comment.add",
     "-",
     "track.add",
     "track.add_from_preset",
@@ -271,25 +287,26 @@ const EMPTY_LANE: &[&str] = &[
     "view.zoom_out",
 ];
 const STRIP: &[&str] = &[
+    "track.rename",
+    "track.set_colour",
+    "-",
     "track.toggle_mute",
     "track.toggle_solo",
     "track.toggle_arm",
     "track.toggle_phase",
     "-",
     "track.open_instrument",
-    "track.freeze",
-    "track.unfreeze",
+    "track.toggle_freeze",
     "-",
     "fx.add",
     "send.add",
     "track.set_output",
     "track.set_format",
     "-",
+    "›Presets",
     "track.save_preset",
     "track.apply_preset",
-    "-",
-    "track.rename",
-    "track.set_colour",
+    "‹",
     "-",
     "track.hide",
     "track.show_only",
@@ -301,6 +318,7 @@ const STRIP: &[&str] = &[
 const FOOT: &[&str] = &["track.show_all", "track.show", "-", "set.recall", "set.update", "set.save"];
 /// After a line per lane, which `context_lines` puts first.
 const GLOBAL_LANES: &[&str] = &[crate::lanes::TOGGLE_ALL];
+const GAIN_LINE: &[&str] = &["item.clear_gain_line", "item.even_out_words"];
 const MASTER: &[&str] = &["master.set_gain", "fx.add", "track.set_output"];
 const FX: &[&str] = &[crate::mixer::OPEN_WINDOW, "-", "fx.toggle_bypass", "-", "fx.remove"];
 const PLUGIN: &[&str] = &[crate::commands::OPEN_EDITOR, "-", "fx.toggle_bypass", "-", "fx.remove"];
@@ -406,6 +424,7 @@ impl Target {
             Target::NotesEmpty => NOTES_EMPTY,
             Target::ControlEvents => CONTROL_EVENTS,
             Target::GlobalLanes => GLOBAL_LANES,
+            Target::GainLine => GAIN_LINE,
             Target::Tools
             | Target::Message(..)
             | Target::EditorGrid
@@ -425,9 +444,12 @@ impl Target {
     /// of these arguments that it has, and then needs no asking for them.
     fn given(self) -> Value {
         match self {
-            Target::Item | Target::TakeItem => json!({ "open": true }),
+            // Add comment is on what the menu was opened on.
+            Target::Item | Target::TakeItem => json!({ "open": true, "on": "items" }),
+            Target::TrackHeader => json!({ "on": "track" }),
+            Target::Ruler | Target::EmptyLane => json!({ "on": "here" }),
             Target::TakeLane(id) => json!({ "lane": id.to_string() }),
-            Target::Section(id) => json!({ "id": id.to_string(), "section": id.to_string() }),
+            Target::Section(id) => json!({ "id": id.to_string(), "section": id.to_string(), "on": "section" }),
             Target::Marker(id) => json!({ "id": id.to_string() }),
             Target::Tempo(bar) | Target::Signature(bar) | Target::Key(bar) => json!({ "at_bar": bar, "from_bar": bar }),
             Target::CommentsLane => json!({ "on": "here" }),
