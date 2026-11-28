@@ -59,7 +59,8 @@ impl App {
         ui.ctx().request_repaint_after(Duration::from_millis(30));
         let pointer = self.drag_pointer(ui.ctx(), f);
         // Over the Media panel a file relinks: it imports nothing.
-        if pointer.is_some_and(|p| self.zone.of(Lower::Media).contains(p)) {
+        // Over a convolution's picture it is the response.
+        if pointer.is_some_and(|p| self.zone.of(Lower::Media).contains(p) || self.convolution_at(p).is_some()) {
             return;
         }
         let (at, track) = self.drop_place(f, pointer.filter(|p| f.rect.contains(*p)));

@@ -13,6 +13,9 @@ pub struct FxSlot {
     pub kind: FxKind,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bypass: bool,
+    /// A sound file the processor plays from, by its path: a convolution's response.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
 }
 
 /// What a slot runs. Externally tagged, so that a plug-in is another kind and the files
@@ -113,7 +116,7 @@ impl FxKind {
 
 impl FxSlot {
     pub fn new(kind: FxKind) -> Self {
-        Self { id: FxId::new(), kind, bypass: false }
+        Self { id: FxId::new(), kind, bypass: false, file: None }
     }
 }
 

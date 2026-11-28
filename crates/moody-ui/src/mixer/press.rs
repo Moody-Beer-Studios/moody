@@ -17,6 +17,16 @@ impl App {
         let events = self.turned(&pointer);
 
         let layout = self.mixer_layout_in(zone);
+        // A file dropped on a convolution's picture is its response, and imports nothing.
+        if let Some(fx) = over.and_then(|p| self.convolution_at(p))
+            && self.files_dropped()
+        {
+            let dropped = self.take_dropped(Part::Lower);
+            if let Some(path) = dropped.first().map(|f| f.path().to_path_buf()) {
+                self.did(places::CONVOLUTION, Kind::Drop);
+                self.run_command("fx.set_file", json!({ "fx": fx.to_string(), "path": path.to_string_lossy() }));
+            }
+        }
         // A press anywhere but in the level being typed sets it.
         if pressed && let Some(edit) = &self.mixer.edit {
             let field = match edit.param {

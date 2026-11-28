@@ -278,6 +278,7 @@ impl App {
                 },
                 Some("loudness") if fxview::loudness_reset(view).contains(p) => places::LOUDNESS_RESET,
                 Some("analyser") => places::ANALYSER,
+                Some("convolution") => places::CONVOLUTION,
                 _ => places::PICTURE,
             };
         }
@@ -643,7 +644,7 @@ impl App {
             "spring" => fxview::draw_spring(painter, t, view, &value),
             "gated" => fxview::draw_gated(painter, t, view, &value, readout.as_deref()),
             "reverse" => fxview::draw_reverse(painter, t, view, &value, readout.as_deref()),
-            "convolution" => fxview::draw_convolution(painter, t, view, &value, readout.as_deref()),
+            "convolution" => fxview::draw_convolution(painter, t, view, &value, readout.as_deref(), slot.file.as_deref()),
             "cloud" => fxview::draw_cloud(painter, t, view, &value, readout.as_deref()),
             "analyser" => fxview::draw_analyser(painter, t, view, self.spectrum_of(fx), rate(analyser::RATE), &value),
             "loudness" => fxview::draw_loudness(painter, t, view, readout.as_deref()),

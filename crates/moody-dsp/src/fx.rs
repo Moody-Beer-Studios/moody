@@ -48,6 +48,9 @@ pub trait Fx: Send {
     /// On the audio thread in place of `process` while the graph does not run, so that a
     /// hosted plug-in still takes in parameters set from its window or a strip.
     fn idle(&mut self) {}
+    /// Off the audio thread and before `prepare`: the sound file the slot names, one vector
+    /// per channel at its own rate (a convolution's response). Most take none.
+    fn take_file(&mut self, _channels: Vec<Vec<f32>>, _rate: f64) {}
     /// Off the audio thread and before `prepare`: asks it to take and give `channels` (1
     /// or 2) from its next `prepare` on. Whether it will. A built-in is a stereo pair
     /// whatever the track; a plug-in may offer a mono layout (E-8).

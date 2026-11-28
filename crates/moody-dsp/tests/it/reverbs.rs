@@ -599,3 +599,34 @@ fn a_cloud_on_full_feedback_never_runs_away_and_dies_within_its_tail() {
     let end = rms_db(&out, 0.5 + tail, 0.5 + tail + 0.5);
     assert!(end < -80.0, "{end:.1} dB after its tail of {tail:.1} s");
 }
+
+#[test]
+fn a_convolution_plays_the_response_of_a_file_given_it_at_its_own_rate() {
+    // A file at half the rate, a click on the left at 0.1 s and on the right at 0.2 s: the
+    // convolution plays each where it was, on its own side.
+    let b = builtin("convolution").unwrap();
+    let mut fx = b.make();
+    let from = RATE / 2.0;
+    let mut left = vec![0.0f32; (0.5 * from) as usize];
+    let mut right = left.clone();
+    left[(0.1 * from) as usize] = 1.0;
+    right[(0.2 * from) as usize] = 1.0;
+    fx.take_file(vec![left, right], from);
+    fx.prepare(RATE, 512);
+    for (param, value) in [("mix", 100.0), ("low_cut", 20.0), ("high_cut", 20_000.0), ("width", 100.0), ("response", 5.0)] {
+        fx.set_param(b.param(param).unwrap().id, value);
+    }
+    fx.reset();
+    let (l, r) = response(fx.as_mut(), 0.5);
+    let loudest = |x: &[f32]| (0..x.len()).max_by(|a, b| x[*a].abs().total_cmp(&x[*b].abs())).unwrap() as f64 / RATE;
+    assert!((loudest(&l) - 0.1).abs() < 0.002, "the left at {:.3} s", loudest(&l));
+    assert!((loudest(&r) - 0.2).abs() < 0.002, "the right at {:.3} s", loudest(&r));
+    assert!(rms_db(&l, 0.15, 0.5) < -100.0, "the left is silent after its click");
+}
+
+#[test]
+fn a_convolution_with_no_file_given_plays_nothing_from_the_file() {
+    let mut fx = convolution(&[("response", 5.0)]);
+    let (l, r) = response(fx.as_mut(), 0.5);
+    assert!(rms_db(&l, 0.0, 0.5).max(rms_db(&r, 0.0, 0.5)) < -200.0);
+}

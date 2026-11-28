@@ -705,3 +705,33 @@ fn the_cloud_draws_its_grains_as_they_sound() {
         assert!(texts.iter().any(|t| t.contains(want)), "{want} in {texts:?}");
     }
 }
+
+#[test]
+fn a_wav_dropped_on_the_convolutions_picture_is_its_response() {
+    let mut rig = Rig::simulated("look-convolution-file", vec![wav("look-convolution-file-one.wav")]);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "convolution" }));
+    let args = serde_json::json!({ "fx": rig.tracks()[0].props.fx[0].id.to_string(), "values": "response=5" });
+    rig.app.session_mut().run("fx.set_params", args).unwrap();
+    rig.open_mixer();
+    rig.key(Key::Space, Modifiers::NONE);
+    rig.click(rig.strip(0).fx[0].1.center(), Modifiers::NONE);
+    rig.wait(0.5);
+    let params = rig.mixer().params.unwrap();
+    rig.look_at("convolution-no-file", params.rect);
+    assert!(rig.texts_in(params.rect).iter().any(|t| t == "Drop a WAV file here"), "{:?}", rig.texts_in(params.rect));
+    let file = wav("Cathedral.wav");
+    rig.drop_file(&file, params.view.unwrap().center());
+    assert_eq!(rig.tracks().len(), 1, "the file is not a track");
+    assert_eq!(rig.tracks()[0].props.fx[0].file.as_deref(), Some(file.to_string_lossy().as_ref()));
+    rig.wait(0.5);
+    let params = rig.mixer().params.unwrap();
+    rig.look_at("convolution-file", params.rect);
+    let texts = rig.texts_in(params.rect);
+    for want in ["Cathedral.wav", "4.0 s", "File"] {
+        assert!(texts.iter().any(|t| t.contains(want)), "{want} in {texts:?}");
+    }
+    assert!(!texts.iter().any(|t| t == "Drop a WAV file here"), "{texts:?}");
+    // Undo gives the picture back its hint.
+    rig.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(rig.tracks()[0].props.fx[0].file, None);
+}

@@ -42,7 +42,7 @@ pub use moody_dsp::fx::{BUILTINS, Builtin, Fx, ParamDesc, Readout, Unit, builtin
 pub use moody_dsp::resample::Quality;
 pub use plan::{KernelCache, Plan, RecordMute, compile, compile_auditioning, compile_in, compile_with, has_output};
 pub use processor::{Cmd, Control, Listen, MAX_BLOCK, Processor, Route, Scratch, Shared, render};
-pub use rack::{FxFactory, Layout, Lend, Rack, builtins, make_builtin};
+pub use rack::{FxFactory, Layout, Lend, Rack, builtins, make_builtin, make_builtin_slot};
 pub use recorder::{Feed, LIVE_BINS_PER_SECOND, LiveTake, Recorder, Sync, Take, TakeSpec};
 pub use sim::{Drive, SimSpec};
 pub use workgroup::Workgroup;

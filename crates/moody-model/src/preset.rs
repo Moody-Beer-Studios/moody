@@ -46,6 +46,8 @@ pub struct PresetFx {
     pub kind: FxKind,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bypass: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
 }
 
 /// A send of a preset, to a track by its name: ids are a project's own.
@@ -89,7 +91,7 @@ impl TrackPreset {
             input: p.input,
             phase: p.phase,
             format: p.format,
-            fx: p.fx.iter().map(|s| PresetFx { kind: s.kind.clone(), bypass: s.bypass }).collect(),
+            fx: p.fx.iter().map(|s| PresetFx { kind: s.kind.clone(), bypass: s.bypass, file: s.file.clone() }).collect(),
             sends: sends.collect(),
             output: p.output,
             midi_in: p.midi_in.clone(),
@@ -115,7 +117,7 @@ impl TrackPreset {
                 None => lost_sends.push(LostSend { to: s.to.clone(), here: !named.is_empty() }),
             }
         }
-        let fx = self.fx.iter().map(|f| FxSlot { id: FxId::new(), kind: f.kind.clone(), bypass: f.bypass }).collect();
+        let fx = self.fx.iter().map(|f| FxSlot { id: FxId::new(), kind: f.kind.clone(), bypass: f.bypass, file: f.file.clone() }).collect();
         let props = TrackProps {
             colour: self.colour,
             input: self.input,

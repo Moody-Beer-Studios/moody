@@ -276,3 +276,33 @@ fn the_project_s_sample_rate_is_set_and_left_to_the_files_again() {
     step(&mut s, "project.set_rate", json!({ "rate": "files" }));
     assert_eq!(s.project().record_rate, None);
 }
+
+#[test]
+fn a_convolution_takes_a_wav_file_as_its_response_and_gives_it_back() {
+    let (mut s, [a, ..]) = session();
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("a-convolution-takes-a-wav-file");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (file, text) = (dir.join("Hall.wav"), dir.join("notes.txt"));
+    std::fs::write(&file, b"only its name is read here").unwrap();
+    std::fs::write(&text, b"").unwrap();
+    step(&mut s, "fx.add", json!({ "kind": "convolution" }));
+    step(&mut s, "fx.add", json!({ "kind": "utility" }));
+    let fx = |s: &Session, n: usize| props(s, a).fx[n].clone();
+    let id = fx(&s, 0).id.to_string();
+    let path = file.to_string_lossy().into_owned();
+    step(&mut s, "fx.set_file", json!({ "fx": id, "path": path }));
+    let FxKind::Builtin { params, .. } = &fx(&s, 0).kind else { panic!() };
+    assert_eq!((params.get("response"), fx(&s, 0).file.as_deref()), (Some(&5.0), Some(path.as_str())));
+    for (args, why) in [
+        (json!({ "fx": id, "path": text.to_string_lossy() }), "WAV"),
+        (json!({ "fx": id, "path": dir.join("gone.wav").to_string_lossy() }), "no file"),
+        (json!({ "fx": fx(&s, 1).id.to_string(), "path": path }), "only a convolution"),
+    ] {
+        let said = refused(&mut s, "fx.set_file", args);
+        assert!(said.contains(why), "{said}");
+    }
+    // An empty path takes the file away, and the response it was.
+    step(&mut s, "fx.set_file", json!({ "fx": id, "path": "" }));
+    let FxKind::Builtin { params, .. } = &fx(&s, 0).kind else { panic!() };
+    assert_eq!((params.get("response"), fx(&s, 0).file.as_deref()), (None, None));
+}

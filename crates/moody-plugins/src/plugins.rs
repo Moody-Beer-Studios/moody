@@ -71,7 +71,7 @@ use moody_core::{InstalledPlugin, Session};
 use moody_dsp::fx::{BUILTINS, Fx};
 use moody_engine::render::Watch;
 use moody_engine::{
-    Engine, FxFactory, KernelCache, Layout, Lend, Media, Quality, Rack, Workgroup, compile_in, make_builtin, render,
+    Engine, FxFactory, KernelCache, Layout, Lend, Media, Quality, Rack, Workgroup, compile_in, make_builtin, make_builtin_slot, render,
 };
 use moody_model::{FxId, FxKind, FxSlot, PluginFormat, Project, base64};
 use std::cell::RefCell;
@@ -332,7 +332,7 @@ impl Inner {
     /// one that went, else the document's.
     fn make(&mut self, slot: &FxSlot) -> Option<Box<dyn Fx>> {
         let FxKind::Plugin { format, id, name, state: stored } = &slot.kind else {
-            return make_builtin(&slot.kind);
+            return make_builtin_slot(slot);
         };
         if self.missing.contains_key(&slot.id) {
             return None;
@@ -802,7 +802,7 @@ impl Plugins {
     pub fn factory(&self) -> FxFactory {
         let inner = Rc::downgrade(&self.inner);
         Rc::new(move |slot: &FxSlot| match &slot.kind {
-            FxKind::Builtin { .. } => make_builtin(&slot.kind),
+            FxKind::Builtin { .. } => make_builtin_slot(slot),
             FxKind::Plugin { .. } => inner.upgrade()?.borrow_mut().make(slot),
         })
     }
@@ -859,7 +859,7 @@ impl Plugins {
         let report = self.report();
         let states = self.render_states();
         Rc::new(move |slot: &FxSlot| {
-            let FxKind::Plugin { format, id, .. } = &slot.kind else { return make_builtin(&slot.kind) };
+            let FxKind::Plugin { format, id, .. } = &slot.kind else { return make_builtin_slot(slot) };
             let mut handle = PluginHandle::open(report.get(*format, id).filter(|i| i.is_effect())?).ok()?;
             if !handle.info().is_effect() {
                 return None;

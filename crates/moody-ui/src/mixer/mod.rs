@@ -654,6 +654,14 @@ impl App {
         self.shown_zone(Lower::Mixer).map(|zone| self.mixer_layout_in(zone))
     }
 
+    /// The convolution whose picture in the detail column is at `p`: a file dropped there is
+    /// its response, not a track.
+    pub(crate) fn convolution_at(&self, p: Pos2) -> Option<FxId> {
+        let params = self.mixer_layout()?.params?;
+        let (_, slot) = self.find_fx(params.fx)?;
+        (params.view.is_some_and(|v| v.contains(p)) && builtin_name(&slot) == Some("convolution")).then_some(params.fx)
+    }
+
     /// Whether the lower zone shows the mixer.
     pub fn mixer_shown(&self) -> bool {
         self.panel_shown(Lower::Mixer)
