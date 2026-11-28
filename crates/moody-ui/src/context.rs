@@ -134,6 +134,7 @@ const ITEM: &[&str] = &[
     "item.render_in_place",
     "item.flatten",
     "-",
+    "comment.add",
     "item.rename",
     crate::mediapanel::FIND_FILE,
     crate::properties::PROPERTIES,
@@ -151,6 +152,7 @@ const TAKE_ITEM: &[&str] = &[
     "item.set_fade_in",
     "item.set_fade_out",
     "-",
+    "comment.add",
     "item.rename",
     crate::mediapanel::FIND_FILE,
     crate::properties::PROPERTIES,
@@ -197,6 +199,8 @@ const TRACK_HEADER: &[&str] = &[
     "set.save",
     crate::commands::SHOW_PATH,
     "-",
+    "comment.add",
+    "-",
     "track.delete",
 ];
 const RULER: &[&str] = &[
@@ -216,6 +220,7 @@ const RULER: &[&str] = &[
     "-",
     "marker.add",
     "section.add",
+    "comment.add",
     "-",
     "tempo.set",
     "tempo.set_signature",
@@ -226,6 +231,7 @@ const SECTION: &[&str] = &[
     "-",
     "range.from_section",
     "arrangement.add_entry",
+    "comment.add",
     "-",
     "section.move_earlier",
     "section.move_later",
@@ -263,6 +269,7 @@ const EMPTY_LANE: &[&str] = &[
     "-",
     "marker.add",
     "section.add",
+    "comment.add",
     "-",
     "track.add",
     "track.add_from_preset",
@@ -429,9 +436,12 @@ impl Target {
     /// of these arguments that it has, and then needs no asking for them.
     fn given(self) -> Value {
         match self {
-            Target::Item | Target::TakeItem => json!({ "open": true }),
+            // Add comment is on what the menu was opened on.
+            Target::Item | Target::TakeItem => json!({ "open": true, "on": "items" }),
+            Target::TrackHeader => json!({ "on": "track" }),
+            Target::Ruler | Target::EmptyLane => json!({ "on": "here" }),
             Target::TakeLane(id) => json!({ "lane": id.to_string() }),
-            Target::Section(id) => json!({ "id": id.to_string(), "section": id.to_string() }),
+            Target::Section(id) => json!({ "id": id.to_string(), "section": id.to_string(), "on": "section" }),
             Target::Marker(id) => json!({ "id": id.to_string() }),
             Target::Tempo(bar) | Target::Signature(bar) | Target::Key(bar) => json!({ "at_bar": bar, "from_bar": bar }),
             Target::CommentsLane => json!({ "on": "here" }),
