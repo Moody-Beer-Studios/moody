@@ -240,6 +240,10 @@ impl App {
             self.held.clear();
             self.tool_down = None;
             self.position_input(&events);
+        } else if self.top.signature.is_some() {
+            self.held.clear();
+            self.tool_down = None;
+            self.signature_input(&events);
         } else if self.mixer.edit.is_some() {
             self.held.clear();
             self.tool_down = None;
