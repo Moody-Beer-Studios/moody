@@ -11,6 +11,7 @@ use crate::gestures::{Kind, Place, headers};
 use crate::kit::button::Chip;
 use crate::kit::{self, State};
 use crate::takes::Row;
+use crate::pointer::Pointer;
 use crate::theme::tint;
 use eframe::egui::{self, FontId, Pos2, Rect, Stroke, pos2};
 use moody_model::{AutoMode, AutoOwner, AutoTarget, ChannelFormat, Input, Parent, TrackId, TrackSlot};
@@ -1091,6 +1092,44 @@ impl App {
                 AutoMode::Touch | AutoMode::Latch => self.theme.accent,
             };
             kit::button::chip(head_clip, mode, Chip::Edged, now.name(), ink, quiet);
+        }
+        if matches!(self.press, Press::None) {
+            self.header_tips(&d.f.pointer, track, layout);
+        }
+    }
+
+    /// Every button of the header names itself after a rest, with its key and action.
+    fn header_tips(&self, pointer: &Pointer, track: &moody_model::Track, layout: &HeaderLayout) {
+        let [mute, solo] = layout.buttons.map_or([None; 2], |b| b.map(Some));
+        let named = [
+            (mute, "track.toggle_mute"),
+            (solo, "track.toggle_solo"),
+            (layout.arm, "track.toggle_arm"),
+            (layout.as_one, "track.toggle_edit_as_one"),
+            (layout.freeze, "track.toggle_freeze"),
+            (layout.sends, crate::commands::SHOW_PATH),
+            (layout.output, "track.set_output"),
+            (layout.takes, "lanes.toggle"),
+        ];
+        for (rect, action) in named {
+            if let Some(rect) = rect {
+                self.tip_of(pointer, rect, action);
+            }
+        }
+        if let Some(rect) = layout.instrument {
+            let name = self.instrument_of(track.id).and_then(|fx| crate::mixer::fx_title(self, fx));
+            self.tip(pointer, rect, name.unwrap_or_else(|| "Instrument".into()), "track.open_instrument");
+        }
+        if let Some(rect) = layout.fx {
+            self.tip(pointer, rect, "Fx: open the chain", "");
+        }
+        if let Some(rect) = layout.format {
+            let mono = track.props.format == ChannelFormat::Mono;
+            self.tip(pointer, rect, if mono { "Mono: make it stereo" } else { "Stereo: make it mono" }, "track.set_format");
+        }
+        if let Some(rect) = layout.automation {
+            let next = track.automation.mode.next().name();
+            self.tip(pointer, rect, format!("Automation {}: next {next}", track.automation.mode.name()), "automation.set_mode");
         }
     }
 

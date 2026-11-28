@@ -77,6 +77,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[TAKE_GAIN], Drag, SEL, Keys::ANY, "Changes the level of every selected take by 0.1 dB a point, up louder.")
         .when("The middle 40% of the top of a take wider than 60 points")
         .cursor("ResizeVertical"),
+    on(&[DISCLOSURE], Hover, Tools::ANY, Keys::ANY, "After a rest a tooltip gives its name, its key and its action."),
     on(&[TAKE_BODY], Hover, SEL, Keys::ANY, "The pointing hand says that a drag along the row would choose the take for the comp; with ⌥ or ⌃ the open hand, for a copy or a slip.")
         .cursor("PointingHand; Grab with ⌥ or ⌃"),
     on(&[TAKE_EDGE, TAKE_FADE, TAKE_GAIN], Hover, SEL, Keys::ANY, "The zone under the pointer lights up before the press.")

@@ -288,6 +288,8 @@ struct Frame {
     rows: Vec<(TrackId, usize)>,
     /// What is under the pointer, found before the press.
     hits: Hits,
+    /// The timeline's pointer, for the tooltips.
+    pointer: Pointer,
 }
 
 impl Frame {
@@ -443,6 +445,7 @@ impl App {
             delta: pointer.delta,
             rows,
             hits: Hits::default(),
+            pointer,
         }
     }
 }

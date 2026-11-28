@@ -13,6 +13,7 @@ impl App {
         let pointer = self.pointer_in(Part::Lower, zone);
         let Pointer { hover, over, pressed, down, released, secondary, mods, now, .. } = pointer;
         self.mixer.pointed = over.map(|p| (p, down));
+        self.mixer.seen = Some(pointer);
         let events = self.turned(&pointer);
 
         let layout = self.mixer_layout_in(zone);
