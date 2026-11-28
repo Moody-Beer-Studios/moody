@@ -1494,3 +1494,28 @@ fn quantize_pulls_to_a_tuplet_grid_and_any_tuplet_is_typed_in_the_palette() {
     choose_grid(&mut rig, "Straight");
     assert!(!grid_says(&rig).contains('·'));
 }
+
+#[test]
+fn a_right_click_on_a_note_selects_it_and_opens_the_notes_menu() {
+    let (mut rig, id) = keys("editor-note-menu", chords());
+    rig.click(rig.on_note(0), NONE);
+    rig.click(rig.on_note(1), SHIFT);
+    // On one of the selected: the selection stays.
+    rig.right_click(rig.on_note(1), NONE);
+    assert_eq!(rig.selected_notes(id), [0, 1]);
+    let ids = rig.menu_ids();
+    for line in ["note.cut", "note.transpose", "note.set_channel", "note.set_velocity", "note.delete"] {
+        assert!(ids.contains(&line), "{line}: {ids:?}");
+    }
+    rig.look_at("menu", rig.app.context_menu_rect().unwrap().expand(6.0));
+    rig.choose("Delete notes");
+    assert_eq!(rig.app.session().project().item(id).unwrap().item.midi().unwrap().clip.notes.len(), 10);
+    // On one not selected: that one alone.
+    rig.right_click(rig.on_note(4), NONE);
+    assert_eq!(rig.selected_notes(id).len(), 1);
+    rig.key(Key::Escape, NONE);
+    // On empty space: paste, select all and add, and the selection stays.
+    rig.right_click(rig.in_editor(3.0 * BAR + 0.2, 70), NONE);
+    assert_eq!(rig.menu_ids(), ["note.paste", "editor.select_all", "note.add"]);
+    assert_eq!(rig.selected_notes(id).len(), 1);
+}

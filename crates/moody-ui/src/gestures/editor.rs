@@ -98,7 +98,8 @@ const IN_DRUMS: &[Place] = &[DRUM_EMPTY, DRUM_GHOST];
 const EMPTY: &[Place] = &[ROLL_EMPTY, ROLL_GHOST, DRUM_EMPTY, DRUM_GHOST];
 const GHOSTS: &[Place] = &[ROLL_GHOST, DRUM_GHOST];
 /// Every place but a drum's name, which has its row's menu.
-const ALL: &[Place] = &[
+/// Where a right click opens no menu (a drum row's name has its own line).
+const NO_MENU: &[Place] = &[
     REST,
     PIANO_BUTTON,
     GRID_BUTTON,
@@ -123,15 +124,7 @@ const ALL: &[Place] = &[
     LANE_NAME,
     LANE_FIELD,
     LANE_BORDER,
-    CONTROL_EVENT,
     CONTROL_LANE,
-    NOTE_BODY,
-    NOTE_END,
-    HIT,
-    ROLL_EMPTY,
-    ROLL_GHOST,
-    DRUM_EMPTY,
-    DRUM_GHOST,
     VIEW_BUTTON,
     CLEAR_GAIN,
     GAIN_POINT,
@@ -202,7 +195,10 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[ANYWHERE], Wheel, Tools::ANY, Keys::held(CMD | ALT).free(SHIFT | CTRL), "Zooms the rows' height about the row under the pointer, from 6 to 36 points; the piano roll and the drum grid each keep their own, and the Pitch view has the piano roll's. In the Waveform view it zooms the waveform's height, 1 to 64 times its level: how it is drawn, never the gain, and the scale's numbers follow."),
     on(&[ANYWHERE], Pinch, Tools::ANY, Keys::PLAIN.free(CMD | SHIFT | CTRL), "Zooms time about the pointer."),
     on(&[ANYWHERE], Pinch, Tools::ANY, WITH_ALT, "Zooms the rows' height about the row under the pointer, or the waveform's height."),
-    nothing(ALL, Right, Tools::ANY, Keys::ANY, "the Editor has no right click and no menu there"),
+    on(&[NOTE_BODY, NOTE_END, HIT], Right, Tools::ANY, Keys::ANY, "Opens the notes' menu: cut, copy, paste, duplicate, quantize, transpose, mute, channel, a Velocity submenu and delete, for the selected notes. A note that was not selected is selected alone first; one of several selected keeps the selection, as an item does."),
+    on(&[ROLL_EMPTY, ROLL_GHOST, DRUM_EMPTY, DRUM_GHOST], Right, Tools::ANY, Keys::ANY, "Opens the menu of the notes' empty space: Paste notes, Select all, Add a note. The selection stays."),
+    on(&[CONTROL_EVENT], Right, Tools::ANY, Keys::ANY, "Opens the events' menu: cut, copy, paste, set the value, to automation, delete, for the selected events. An event that was not selected is selected alone first."),
+    nothing(NO_MENU, Right, Tools::ANY, Keys::ANY, "the Editor has no menu there"),
     on(&[REST], Click, Tools::ANY, Keys::ANY, "Gives the keys to the Editor, as every press in it does, and nothing else.")
         .when("The head beside its buttons, the gaps between the parts, a row of keys that is not there, the Waveform view's level scale, the Pitch view's keys, and the whole Editor while it shows no item"),
     nothing(&[REST], Drag, Tools::ANY, Keys::ANY, "nothing is there to take"),

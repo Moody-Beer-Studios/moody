@@ -339,6 +339,47 @@ impl App {
     }
 
     /// The heard note at `p`, of the item as before the drag; the latest drawn wins.
+    /// A right press in the notes or a controller lane: a note or a hit is selected alone
+    /// when it was not, as an item is, and its menu opens; empty space has its own.
+    fn editor_right(&mut self, p: Pos2, layout: &EditorLayout) {
+        use crate::context::Target;
+        let Some(id) = layout.item.filter(|_| layout.audio.is_none()) else { return };
+        let Some(item) = self.session.project().item(id).map(|p| p.item.clone()) else { return };
+        if let Some(n) = layout.lanes.iter().position(|l| l.rect.contains(p)) {
+            return self.right_on_control(p, layout, n, id);
+        }
+        if !layout.notes.contains(p) {
+            return;
+        }
+        match self.editor_hit(layout, &item, p) {
+            Some((n, r)) => {
+                let place = match () {
+                    _ if layout.drums => places::HIT,
+                    _ if edge_at(layout, r, p) == Edge::Body => places::NOTE_BODY,
+                    _ => places::NOTE_END,
+                };
+                self.did(place, Kind::Right);
+                if !self.session.view().selection.notes.contains(&(id, n.index)) {
+                    self.select_notes(id, [n.index]);
+                }
+                self.open_context_on(p, Target::Notes);
+            }
+            None => {
+                let ghost = layout.ghosts.iter().any(|(_, r, _)| r.contains(p));
+                self.did(
+                    match (layout.drums, ghost) {
+                        (false, false) => places::ROLL_EMPTY,
+                        (false, true) => places::ROLL_GHOST,
+                        (true, false) => places::DRUM_EMPTY,
+                        (true, true) => places::DRUM_GHOST,
+                    },
+                    Kind::Right,
+                );
+                self.open_context_on(p, Target::NotesEmpty);
+            }
+        }
+    }
+
     fn editor_hit(&self, layout: &EditorLayout, item: &Item, p: Pos2) -> Option<(Placed, Rect)> {
         let placed = self.placed_notes(item).into_iter().filter(|n| self.editable(item.id, n));
         let hits = placed.filter_map(|n| super::note_rect(layout, &n).map(|r| (n, r)));
@@ -491,14 +532,18 @@ impl App {
                 self.editor_press(p, &layout, mods, pointer.now);
             }
         }
-        // A right click on a drum's name is its row's menu; the Editor has no other.
-        if let (true, Some(p)) = (pointer.secondary, pointer.over)
-            && layout.drums
-            && layout.keys.contains(p)
-            && let Some(pitch) = layout.row_at(p.y).map(|r| r.pitch)
-        {
-            self.did(places::DRUM_ROW, Kind::Right);
-            self.open_context_on(p, crate::context::Target::DrumRow(pitch));
+        // A right click on a drum's name is its row's menu; on a note, a hit, the notes'
+        // empty space or a controller event, theirs.
+        if let (true, Some(p)) = (pointer.secondary, pointer.over) {
+            if layout.drums
+                && layout.keys.contains(p)
+                && let Some(pitch) = layout.row_at(p.y).map(|r| r.pitch)
+            {
+                self.did(places::DRUM_ROW, Kind::Right);
+                self.open_context_on(p, crate::context::Target::DrumRow(pitch));
+            } else {
+                self.editor_right(p, &layout);
+            }
         }
         self.follow_zone_grip(pointer);
         // From the press on: the press is taken above.
