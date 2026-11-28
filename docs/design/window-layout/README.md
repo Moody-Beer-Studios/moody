@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 140 on 2026-11-28 (published from here: tooltips on the header's, the strips' and the panels' buttons, in `#interactions`; with the reverbs thread's Version 139 merged in).
+Pulled from Version 142 on 2026-11-28 (published from here: stale and contradicting parts brought up to date in `#map`, `#model`, `#headers`, `#top`, `#mixer`, `#plugins`, `#lower`, `#menus`, `#mouse` and `#open`; with the reverbs thread's Version 141).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
