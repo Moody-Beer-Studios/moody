@@ -379,6 +379,7 @@ pub(crate) const LINES: &[Gesture] = &[
     // The palette.
     on(&[PALETTE_ACTION], Click, ANY, Keys::ANY, "Runs the action, or goes on to its arguments, as Enter does on that line. On the press."),
     on(&[PALETTE_CHOICE], Click, ANY, Keys::ANY, "Runs the action with that choice as its argument. On the press."),
+    on(&[PALETTE_ACTION, PALETTE_CHOICE], Hover, ANY, Keys::ANY, "A move onto a line wholly in sight highlights it, as the arrows do; where the pointer rests as the palette opens highlights nothing."),
     on(&[PALETTE_ARGUMENT], Click, ANY, Keys::ANY, "Puts the caret in that argument's field. Nothing runs."),
     nothing(&[PALETTE_REST], Click, ANY, Keys::ANY, "the field typed in, the hint at the foot and the rim take no press, and the palette stays open"),
     on(&[PALETTE_BESIDE], Click, ANY, Keys::ANY, "Closes the palette. The press goes no further: nothing under it reacts."),
