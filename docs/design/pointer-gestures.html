@@ -3,7 +3,7 @@
   Moody Pointer Gestures: an export. Do not edit by hand.
   Written from the table of gestures in crates/moody-ui/src/gestures by tools/gestures.sh,
   published to https://claude.ai/artifact/4Dz4LKhwtcPTJpy73EbfaQ and exported here.
-  Exported from Version 68 on 2026-11-28.
+  Exported from Version 69 on 2026-11-28.
   A change goes to the table, then the page is written anew (see CLAUDE.md).
   The list behind the section "interactions" of the design page (window-layout/index.html).
 -->
@@ -126,7 +126,7 @@ h2 { margin-top: 20px; }
   <section class="intro">
     <span class="eyebrow">Moody · as built</span>
     <h1>Every pointer gesture, by place</h1>
-    <p class="lede">1239 gestures on 368 things that can be pointed at, in 31 zones: what a click, a double click, a drag, a right click, the wheel and a drop do, with each tool and each modifier. 388 more are gestures that were looked at and do nothing, so they are free.</p>
+    <p class="lede">1241 gestures on 368 things that can be pointed at, in 31 zones: what a click, a double click, a drag, a right click, the wheel and a drop do, with each tool and each modifier. 388 more are gestures that were looked at and do nothing, so they are free.</p>
     <p class="lede">This page is written from the table the window itself goes by (<code>crates/moody-ui/src/gestures</code>): a handler names the place a press landed on and what the press turned out to be, the line for the tool held and the keys down at the press is looked up (a key the handler reads later, such as <kbd>⌘</kbd> against snapping, counts as it is then), and a gesture with no line fails the tests. So a line here cannot say something the code does not do with that place, tool and keys, and no two lines can answer the same gesture. What a line <i>says</i> it does is written by hand; the last column says whether a test ran it (<i>test</i>), only the code answers it (<i>code</i>), or it is said by the table alone, as a free gesture or what a hover shows (<i>table</i>): 787 of the 1137 lines that a handler answers were run by the window tests, the others are held by the code only. What the keys mean, where meanings meet and what is free is summed up in the design page, <a href="https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x">Moody Window Layout</a>, in its section <code>#interactions</code>.</p>
   </section>
   <section class="sec" id="grid">
@@ -1545,6 +1545,8 @@ h2 { margin-top: 20px; }
 <tr class="dead" data-g="click" data-m="none"><td>Status line</td><td class="k">The line elsewhere</td><td class="g">click</td><td>Any</td><td>Nothing: the room between the pieces takes no press. <span class="when">Keys: not read</span></td><td class=kn><i class=r>table</i> not claimed</td></tr>
 <tr data-g="click" data-m="none"><td>Palette</td><td class="k">Line of the list of actions</td><td class="g">click</td><td>Any</td><td>Runs the action, or goes on to its arguments, as Enter does on that line. On the press. <span class="when">Keys: not read</span></td><td class=kn><i class=t>test</i> run</td></tr>
 <tr data-g="click" data-m="none"><td>Palette</td><td class="k">Line of a list of choices</td><td class="g">click</td><td>Any</td><td>Runs the action with that choice as its argument. On the press. <span class="when">Keys: not read</span></td><td class=kn><i class=r>code</i> no test</td></tr>
+<tr data-g="hover" data-m="none"><td>Palette</td><td class="k">Line of the list of actions</td><td class="g">hover</td><td>Any</td><td>A move onto a line wholly in sight highlights it, as the arrows do; where the pointer rests as the palette opens highlights nothing. <span class="when">Keys: not read</span></td><td class=kn><i class=r>table</i> not claimed</td></tr>
+<tr data-g="hover" data-m="none"><td>Palette</td><td class="k">Line of a list of choices</td><td class="g">hover</td><td>Any</td><td>A move onto a line wholly in sight highlights it, as the arrows do; where the pointer rests as the palette opens highlights nothing. <span class="when">Keys: not read</span></td><td class=kn><i class=r>table</i> not claimed</td></tr>
 <tr data-g="click" data-m="none"><td>Palette</td><td class="k">Row of an argument</td><td class="g">click</td><td>Any</td><td>Puts the caret in that argument's field. Nothing runs. <span class="when">Keys: not read</span></td><td class=kn><i class=r>code</i> no test</td></tr>
 <tr class="dead" data-g="click" data-m="none"><td>Palette</td><td class="k">Palette elsewhere</td><td class="g">click</td><td>Any</td><td>Nothing: the field typed in, the hint at the foot and the rim take no press, and the palette stays open. <span class="when">Keys: not read</span></td><td class=kn><i class=r>table</i> not claimed</td></tr>
 <tr data-g="click" data-m="none"><td>Palette</td><td class="k">Beside the palette</td><td class="g">click</td><td>Any</td><td>Closes the palette. The press goes no further: nothing under it reacts. <span class="when">Keys: not read</span></td><td class=kn><i class=t>test</i> run</td></tr>
