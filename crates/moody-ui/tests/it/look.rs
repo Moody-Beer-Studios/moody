@@ -539,3 +539,33 @@ fn an_items_menu_opens_a_submenu_beside_it() {
         rig.look_at("menu", menu.union(sub).expand(12.0));
     }
 }
+
+#[test]
+fn the_shimmer_and_a_frozen_reverb_draw_what_they_do() {
+    let paths = vec![wav("look-reverbs-one.wav")];
+    let mut rig = Rig::simulated("look-reverbs", paths);
+    for kind in ["shimmer", "reverb", "shimmer"] {
+        rig.on_track(0, "fx.add", serde_json::json!({ "kind": kind }));
+    }
+    let set = |rig: &mut Rig, n: usize, values: &str| {
+        let args = serde_json::json!({ "fx": rig.tracks()[0].props.fx[n].id.to_string(), "values": values });
+        rig.app.session_mut().run("fx.set_params", args).unwrap();
+    };
+    set(&mut rig, 1, "freeze=1 modulation=30");
+    set(&mut rig, 2, "freeze=1 pitch=0 shimmer=70");
+    rig.open_mixer();
+    for (n, name, wants) in [
+        (0, "shimmer", &["+12 st · 45 %", "+12", "+24", "Pitch", "+12 st"][..]),
+        (1, "reverb-frozen", &["Frozen", "Modulation", "30 %"][..]),
+        (2, "shimmer-down-frozen", &["Frozen", "−12 st · 70 %", "−24"][..]),
+    ] {
+        rig.click(rig.strip(0).fx[n].1.center(), Modifiers::NONE);
+        rig.wait(0.1);
+        let params = rig.mixer().params.unwrap();
+        rig.look_at(name, params.rect);
+        let texts = rig.texts_in(params.rect);
+        for want in wants {
+            assert!(texts.iter().any(|t| t.contains(want)), "{name}: {want} in {texts:?}");
+        }
+    }
+}

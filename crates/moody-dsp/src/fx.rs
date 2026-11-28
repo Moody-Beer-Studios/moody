@@ -12,6 +12,7 @@ pub mod loudness;
 mod readout;
 pub mod reverb;
 pub mod saturator;
+pub mod shimmer;
 pub mod svf;
 pub mod tuner;
 pub mod utility;
@@ -205,6 +206,7 @@ pub const BUILTINS: &[Builtin] = &[
         make: || Box::new(saturator::Saturator::default()),
     },
     Builtin { name: "reverb", title: "Reverb", params: reverb::PARAMS, make: || Box::new(reverb::Reverb::default()) },
+    Builtin { name: "shimmer", title: "Shimmer", params: shimmer::PARAMS, make: || Box::new(shimmer::Shimmer::default()) },
     Builtin { name: "delay", title: "Delay", params: delay::PARAMS, make: || Box::new(delay::Delay::default()) },
     Builtin { name: "utility", title: "Utility", params: utility::PARAMS, make: || Box::new(utility::Utility::default()) },
     Builtin { name: "tuner", title: "Tuner", params: tuner::PARAMS, make: || Box::new(tuner::Tuner::default()) },

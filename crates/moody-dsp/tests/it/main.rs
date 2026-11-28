@@ -3,4 +3,5 @@
 mod fx;
 mod pitch;
 mod resample;
+mod reverbs;
 mod stretch;

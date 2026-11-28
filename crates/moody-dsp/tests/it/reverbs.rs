@@ -1,0 +1,218 @@
+//! The reverbs beyond the plain one (freeze, modulation, the shimmer), offline: what each
+//! does to a sound whose outcome can be told beforehand.
+
+use moody_dsp::fx::{Fx, builtin};
+use std::f64::consts::{PI, TAU};
+
+const RATE: f64 = 48_000.0;
+
+fn make(name: &str, params: &[(&str, f64)]) -> Box<dyn Fx> {
+    let b = builtin(name).unwrap();
+    let mut fx = b.make();
+    fx.prepare(RATE, 512);
+    for (param, value) in params {
+        fx.set_param(b.param(param).unwrap_or_else(|| panic!("{name} has no {param}")).id, *value);
+    }
+    fx.reset();
+    fx
+}
+
+fn set(fx: &mut dyn Fx, name: &str, param: &str, value: f64) {
+    fx.set_param(builtin(name).unwrap().param(param).unwrap().id, value);
+}
+
+/// Runs `secs` of a mono signal (silence past its end) through, in blocks of 512, and
+/// gives the left channel.
+fn play(fx: &mut dyn Fx, signal: &[f32], secs: f64) -> Vec<f32> {
+    let n = (secs * RATE) as usize;
+    let mut l: Vec<f32> = (0..n).map(|i| signal.get(i).copied().unwrap_or(0.0)).collect();
+    let mut r = l.clone();
+    for (a, b) in l.chunks_mut(512).zip(r.chunks_mut(512)) {
+        fx.process(a, b);
+    }
+    l
+}
+
+fn noise(secs: f64, amp: f32) -> Vec<f32> {
+    let mut x = 0x2545_f491_u32;
+    (0..(secs * RATE) as usize)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            ((x as f32 / u32::MAX as f32) * 2.0 - 1.0) * amp
+        })
+        .collect()
+}
+
+fn sine(freq: f64, amp: f64, secs: f64) -> Vec<f32> {
+    (0..(secs * RATE) as usize).map(|i| (amp * (TAU * freq * i as f64 / RATE).sin()) as f32).collect()
+}
+
+/// The level of `x` from `from` to `to` seconds, dB.
+fn rms_db(x: &[f32], from: f64, to: f64) -> f64 {
+    let part = &x[(from * RATE) as usize..(to * RATE) as usize];
+    let power = part.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / part.len() as f64;
+    10.0 * power.max(1e-30).log10()
+}
+
+/// The power of `x` within a third of a semitone of `freq`, by Goertzel's filter over a
+/// band of bins, Hann-windowed.
+fn band_power(x: &[f32], freq: f64) -> f64 {
+    let n = x.len();
+    let window = |i: usize| 0.5 - 0.5 * (TAU * i as f64 / n as f64).cos();
+    let mut total = 0.0;
+    let (lo, hi) = (freq * 2f64.powf(-1.0 / 36.0), freq * 2f64.powf(1.0 / 36.0));
+    let step = RATE / n as f64;
+    let mut f = (lo / step).floor() * step;
+    while f <= hi {
+        let w = 2.0 * PI * f / RATE;
+        let (mut s1, mut s2) = (0.0, 0.0);
+        for (i, v) in x.iter().enumerate() {
+            let s = *v as f64 * window(i) + 2.0 * w.cos() * s1 - s2;
+            s2 = s1;
+            s1 = s;
+        }
+        total += s1 * s1 + s2 * s2 - 2.0 * w.cos() * s1 * s2;
+        f += step;
+    }
+    total
+}
+
+fn wet(params: &[(&'static str, f64)]) -> Vec<(&'static str, f64)> {
+    let mut all = vec![("mix", 100.0), ("low_cut", 20.0), ("high_cut", 20_000.0)];
+    all.extend_from_slice(params);
+    all
+}
+
+// ---- Freeze -------------------------------------------------------------------------
+
+#[test]
+fn a_frozen_reverb_holds_its_tail_and_lets_it_go_when_thawed() {
+    for name in ["reverb", "shimmer"] {
+        let mut fx = make(name, &wet(&[("decay", 1.0), ("shimmer", 0.0)][..if name == "shimmer" { 2 } else { 1 }]));
+        // Half a second of noise, frozen as it stops, then six seconds of silence.
+        let mut out = play(fx.as_mut(), &noise(0.5, 0.5), 0.5);
+        set(fx.as_mut(), name, "freeze", 1.0);
+        out.extend(play(fx.as_mut(), &[], 6.0));
+        let (early, late) = (rms_db(&out, 1.0, 2.0), rms_db(&out, 5.5, 6.5));
+        assert!(early > -40.0, "{name}: frozen at {early:.1} dB");
+        assert!((early - late).abs() < 1.5, "{name}: held from {early:.1} dB to {late:.1} dB");
+        // Let go, it dies away at its decay: a second later it is 60 dB down, near enough.
+        set(fx.as_mut(), name, "freeze", 0.0);
+        let after = play(fx.as_mut(), &[], 2.0);
+        let gone = rms_db(&after, 1.5, 2.0);
+        assert!(gone < late - 50.0, "{name}: thawed, still at {gone:.1} dB from {late:.1} dB");
+    }
+}
+
+#[test]
+fn what_is_played_into_a_frozen_reverb_is_not_heard_in_it() {
+    let tail = |burst: bool| {
+        let mut fx = make("reverb", &wet(&[("decay", 2.0)]));
+        let mut out = play(fx.as_mut(), &noise(0.3, 0.5), 0.3);
+        set(fx.as_mut(), "reverb", "freeze", 1.0);
+        out.extend(play(fx.as_mut(), &[], 0.2));
+        // A loud burst 0.2 s after freezing, or none.
+        out.extend(play(fx.as_mut(), &if burst { noise(0.5, 1.0) } else { vec![] }, 2.0));
+        out
+    };
+    assert_eq!(tail(true), tail(false));
+}
+
+#[test]
+fn freezing_and_thawing_do_not_click() {
+    // A low sine rings in the tail; freezing and thawing must not add highs to it.
+    let mut fx = make("reverb", &wet(&[("decay", 3.0), ("damping", 80.0), ("high_cut", 2000.0)]));
+    let mut out = play(fx.as_mut(), &sine(110.0, 0.5, 1.0), 1.0);
+    let at = out.len();
+    set(fx.as_mut(), "reverb", "freeze", 1.0);
+    out.extend(play(fx.as_mut(), &sine(110.0, 0.5, 1.0), 1.0));
+    set(fx.as_mut(), "reverb", "freeze", 0.0);
+    out.extend(play(fx.as_mut(), &sine(110.0, 0.5, 1.0), 1.0));
+    let thaw = at + RATE as usize;
+    // A click is a corner: the second difference of a low tone is tiny, of a corner as
+    // large as the step. Thawed, the tone comes in again on top of the tail, so a little
+    // louder.
+    let corner =
+        |range: std::ops::Range<usize>| out[range].windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0.0f32, f32::max);
+    let calm = corner(at - 4800..at - 100);
+    for edge in [at, thaw] {
+        let there = corner(edge - 100..edge + 2000);
+        assert!(there < calm * 3.0, "a corner of {there} round {edge}, {calm} elsewhere");
+    }
+}
+
+// ---- Modulation ---------------------------------------------------------------------
+
+#[test]
+fn a_modulated_reverb_keeps_its_decay_and_sounds_different() {
+    let ir = |modulation: f64| {
+        let mut fx = make("reverb", &wet(&[("decay", 2.0), ("damping", 0.0), ("predelay", 0.0), ("modulation", modulation)]));
+        let mut impulse = vec![0.0f32; 1];
+        impulse[0] = 1.0;
+        play(fx.as_mut(), &impulse, 4.0)
+    };
+    let (still, swung) = (ir(0.0), ir(100.0));
+    assert_ne!(still, swung);
+    // Schroeder's backward integration, T30.
+    let rt60 = |ir: &[f32]| {
+        let mut energy: Vec<f64> = ir.iter().map(|x| (*x as f64).powi(2)).collect();
+        for i in (0..energy.len() - 1).rev() {
+            energy[i] += energy[i + 1];
+        }
+        let total = energy[0];
+        let at = |level: f64| energy.iter().position(|e| 10.0 * (e / total).log10() <= level).unwrap() as f64 / RATE;
+        (at(-35.0) - at(-5.0)) * 2.0
+    };
+    let got = rt60(&swung);
+    assert!((got - 2.0).abs() < 0.3, "a 2 s decay, modulated, measures {got:.2} s");
+}
+
+#[test]
+fn a_saved_reverb_without_the_new_rows_sounds_as_it_did() {
+    // Modulation 0 and freeze off are what a project from before them gets.
+    let a = play(make("reverb", &[]).as_mut(), &noise(0.5, 0.5), 2.0);
+    let b = play(make("reverb", &[("modulation", 0.0), ("freeze", 0.0)]).as_mut(), &noise(0.5, 0.5), 2.0);
+    assert_eq!(a, b);
+}
+
+// ---- Shimmer ------------------------------------------------------------------------
+
+#[test]
+fn a_shimmers_tail_climbs_an_octave() {
+    // A 220 Hz tone, then its tail from 1 to 3 s: how much of it is at 440 Hz, against 220.
+    let octave = |shimmer: f64, pitch: f64| {
+        let mut fx = make("shimmer", &wet(&[("decay", 4.0), ("shimmer", shimmer), ("pitch", pitch), ("modulation", 0.0)]));
+        let out = play(fx.as_mut(), &sine(220.0, 0.5, 0.5), 3.0);
+        let tail = &out[RATE as usize..];
+        10.0 * (band_power(tail, 440.0) / band_power(tail, 220.0)).log10()
+    };
+    let (plain, shimmering) = (octave(0.0, 3.0), octave(80.0, 3.0));
+    assert!(shimmering > plain + 20.0, "an octave up: {shimmering:.1} dB with shimmer, {plain:.1} dB without");
+    // A fifth up lands on 330 Hz, not 440.
+    let mut fx = make("shimmer", &wet(&[("decay", 4.0), ("shimmer", 80.0), ("pitch", 2.0), ("modulation", 0.0)]));
+    let out = play(fx.as_mut(), &sine(220.0, 0.5, 0.5), 3.0);
+    let tail = &out[RATE as usize..];
+    assert!(band_power(tail, 330.0) > 10.0 * band_power(tail, 440.0), "a fifth is at 330 Hz");
+}
+
+#[test]
+fn a_full_shimmer_on_a_long_decay_never_runs_away() {
+    let mut fx = make("shimmer", &wet(&[("decay", 30.0), ("size", 100.0), ("damping", 0.0), ("shimmer", 100.0), ("pitch", 1.0)]));
+    let out = play(fx.as_mut(), &noise(1.0, 0.9), 20.0);
+    // Noise this loud through a 30 s room peaks near 3 without any shimmer.
+    let loudest = out.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    assert!(loudest < 6.0, "it reached {loudest}");
+    let (middle, end) = (rms_db(&out, 4.0, 6.0), rms_db(&out, 18.0, 20.0));
+    assert!(end < middle, "it grows: {middle:.1} dB at 5 s, {end:.1} dB at 19 s");
+}
+
+#[test]
+fn a_shimmers_tail_dies_within_what_it_says() {
+    let mut fx = make("shimmer", &wet(&[("decay", 2.0), ("shimmer", 100.0)]));
+    let tail = fx.tail();
+    let out = play(fx.as_mut(), &noise(0.5, 0.9), 0.5 + tail + 0.5);
+    let end = rms_db(&out, 0.5 + tail, 0.5 + tail + 0.5);
+    assert!(end < -100.0, "{end:.1} dB after its tail of {tail:.1} s");
+}
