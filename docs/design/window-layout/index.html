@@ -88,7 +88,7 @@
             <tr><td>Arrangements</td><td class="k"><a href="#arrangements"><code>#arrangements</code></a></td><td><span class="tag built">as built, in a window of its own; the chip proposed</span></td></tr>
             <tr><td>Comments: conversations on items, tracks, sections and bars</td><td class="k"><a href="#comments"><code>#comments</code></a></td><td><span class="tag new">the file, the model, the actions, the pins, the conversation, the Comments lane, the list, a message's menu, the top bar's switch and names as built; the assistant: its connections to local and hosted models, asking it, its tools and proposals, the ghost and moody mcp as built; reading a conversation in the window, and what the assistant is sent of it, proposed</span></td></tr>
             <tr><td>Render, the click and its regions, Media files</td><td class="k"><a href="#panels"><code>#panels</code></a></td><td><span class="tag built">MP3, and Render and Media files in windows of their own, as built; the click's bars in the Editor proposed</span></td></tr>
-            <tr><td>Properties of an item and its file; finding missing files</td><td class="k"><a href="#info"><code>#info</code></a></td><td><span class="tag new">relinking, finding missing files and the Properties window's Item and File blocks as built, read only; editing in it, the block under Media files and Find… from an item proposed</span></td></tr>
+            <tr><td>Properties of an item and its file; finding missing files</td><td class="k"><a href="#info"><code>#info</code></a></td><td><span class="tag new">relinking, finding missing files and the Properties window's Item and File blocks as built, read only; editing in it and the block under Media files proposed</span></td></tr>
             <tr><td>Palette</td><td class="k"><a href="#palette"><code>#palette</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Menu bar</td><td class="k"><a href="#menus"><code>#menus</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Settings window, file drops, notices, freeze</td><td class="k"><a href="#rest"><code>#rest</code></a></td><td><span class="tag built">as built</span></td></tr>
@@ -1432,7 +1432,7 @@
     </section>
 
     <section class="sec" id="info">
-      <header><span class="eyebrow">20 · Info and missing files</span><h2>What an item is made of, and where its file went</h2><p>A Properties window tells about the selected item and the file it plays. A file that is missing is looked for, near the project first.</p><span class="tag built">Media files and relinking by folder: as built</span> <span class="tag built">finding missing files, near the project, in a folder and everywhere: as built</span> <span class="tag built">Properties, the Item and File blocks read only: as built</span> <span class="tag new">editing in it, the File block under Media files, Find… from an item: proposal</span></header>
+      <header><span class="eyebrow">20 · Info and missing files</span><h2>What an item is made of, and where its file went</h2><p>A Properties window tells about the selected item and the file it plays. A file that is missing is looked for, near the project first.</p><span class="tag built">Media files and relinking by folder: as built</span> <span class="tag built">finding missing files, near the project, in a folder and everywhere: as built</span> <span class="tag built">Properties, the Item and File blocks read only: as built</span> <span class="tag built">Find this file… and Find… for one missing file: as built</span> <span class="tag new">editing in it, the File block under Media files: proposal</span></header>
       <div class="body">
         <p>Try <i>Properties of an item</i> and <i>Media files</i> above; in Media files, press <i>Find missing files</i>.</p>
 
@@ -1444,7 +1444,8 @@
           <li><b>A search stops</b> after 200 000 files and goes 12 folders deep. It runs beside the window, says how far it is, and can be cancelled.</li>
           <li><b>Properties</b> (<kbd>⌘I</kbd>, <i>Properties…</i> in an item's and a take's menu) tells about the selected item: its name, track, start, end and length in bars and in time, the name of its file and the part of it that plays, as two times and as a bar, its gain and fades, its take lane, and what was done to it. A MIDI item says its notes and channels; several items say how many, from where to where, their length together and their files. It follows the selection, and nothing in it can be changed yet.</li>
           <li><b>Under an audio item's block stands its file's:</b> the name; where it is (in the project, outside it, or offline and why); its folder, shortened from the front, or where it was when it is offline; its kind, rate and channels, and the rate it is converted to when the device runs at another; its length; its size while it can be read; and <i>Used by</i>, a link that selects the items playing the file and puts the playhead on the first. The palette's <i>Select the items that play a file</i> does the same for a file chosen by name.</li>
-          <li>Not there yet: the bits and the dates, the button that shows the folder in the Finder, <i>Find…</i> for an offline file, and the block under Media files. Inside the main window a press on the Properties window stays the window's.</li>
+          <li><b>An offline file's block ends with <i>Find…</i></b>, <i>near the project first</i>: it looks for that file alone and opens Media files on what it found.</li>
+          <li>Not there yet: the bits and the dates, the button that shows the folder in the Finder, and the block under Media files. Inside the main window a press on the Properties window stays the window's.</li>
         </ul>
 
         <h3>As built: finding files that are missing</h3>
@@ -1482,10 +1483,10 @@
           <li><b>An offline file</b> says where it was and what the project still remembers of it: its length, rate and channels. Its block ends with <i>Find…</i>.</li>
         </ul>
 
-        <h3>Proposed: finding one file</h3>
+        <h3>As built: finding one file</h3>
         <ul>
-          <li><b><i>Find this file…</i> in an offline item's menu, and <i>Find…</i> in its File block,</b> in Properties and in Media files, look for that file alone, near the project first, with <i>A folder…</i> and <i>Everywhere</i> after, as the button does for all of them.</li>
-          <li><b>A file that is not found stays offline</b> and keeps its line. Its items stay hatched and silent, and the project opens, plays and renders around them as today.</li>
+          <li><b><i>Find this file…</i></b> is in an item's and a take's menu only while the item's file is offline (between <i>Rename</i> and <i>Properties…</i>), and in the palette (<code>media.find_file</code>, with a source, or the selected item's). <i>Find…</i> at the end of an offline file's block in Properties does the same. It looks near the project for that file alone, opens Media files and offers what it finds under its line; nothing is relinked. <i>A folder…</i> and <i>Everywhere</i> after it look for every missing file.</li>
+          <li><b>A file that is not found stays offline</b> and keeps its line; the message says <i>Looking near the project: snare.wav is not there: A folder… or Everywhere looks further</i>. Its items stay hatched and silent, and the project opens, plays and renders around them as today.</li>
         </ul>
 
         <div class="here"><b>Decided here</b><ul>
@@ -1511,9 +1512,9 @@
         </ul></div>
         <div class="here build"><b>To build</b>, each step useful alone<ul>
           <li><b>Built</b> (<code>window::properties</code>), but for the window of its own, which no test reaches and nobody has looked at yet. The Properties window with the Item block, read only: <code>item.properties</code>, <i>Properties…</i> in the item's menu, <kbd>⌘I</kbd>. It is a viewport of its own, as the Arrangement will be. The rig asserts with <code>texts_in</code> on the window: after <kbd>⌘I</kbd> on a selected item it holds the item's name, its start and the name of its file; after selecting another item it holds that one's; a second <kbd>⌘I</kbd> closes it.</li>
-          <li><b>Built in Properties</b> (<code>window::properties::the_file_block…</code>): the File block and <i>Used by</i> as <code>media.select_items</code>, which the palette and the File menu run on a file by name. The rig asserts: the items selected are those of that source, and the playhead is on the first. <b>Still to build:</b> the block as the foot of Media files; the button that shows the folder in the Finder; the bits and the dates (see Open); <i>Find…</i> at the end of an offline file's block.</li>
+          <li><b>Built in Properties</b> (<code>window::properties::the_file_block…</code>): the File block and <i>Used by</i> as <code>media.select_items</code>, which the palette and the File menu run on a file by name. The rig asserts: the items selected are those of that source, and the playhead is on the first. <b>Still to build:</b> the block as the foot of Media files; the button that shows the folder in the Finder; the bits and the dates (see Open).</li>
           <li><b>Built</b> (<code>media::</code>): finding apart from relinking, <code>media.find</code> and <code>media.relink_found</code>; the search near the project on opening and its piece in the status line; <i>A folder…</i> and <i>Everywhere</i>. The rig asserts: a find leaves no undo step; two files that fit one source are both listed, and <i>Relink all</i> leaves that one to be chosen; a renamed file in the project's folder is offered on opening, and the status line's click relinks it as one undo step; a file is found where the folders above the project moved with it. <i>Everywhere</i> is not reached by a test: the rig would walk the home folder.</li>
-          <li><b>Still to build:</b> <i>Find this file…</i> in an offline item's menu and <i>Find…</i> at the end of its File block.</li>
+          <li><b>Built</b> (<code>media::an_offline_item_s_menu…</code>): <i>Find this file…</i> and <i>Find…</i> in the File block (<code>PROPS_FIND</code>). The rig asserts: the menu has the line on an offline item and not on one whose file is there; it offers the one file and not another found beside it; <i>Find…</i> in Properties offers the other.</li>
           <li>The mock's states: <i>Properties of an item</i> and <i>Media files</i> above. In the mock the file's format, size and date are made up, values cannot be typed, there is one missing file, and the search always finds it, renamed, after a second.</li>
         </ul></div>
       </div>

@@ -110,6 +110,7 @@ const ITEM: &[&str] = &[
     "item.clear_warp",
     "-",
     "item.rename",
+    crate::mediapanel::FIND_FILE,
     crate::properties::PROPERTIES,
     "-",
     "item.delete",
@@ -126,6 +127,7 @@ const TAKE_ITEM: &[&str] = &[
     "item.set_fade_out",
     "-",
     "item.rename",
+    crate::mediapanel::FIND_FILE,
     crate::properties::PROPERTIES,
     "-",
     "item.delete",
@@ -429,6 +431,10 @@ impl App {
                 if lines.last().is_some_and(|(item, _)| *item != MenuItem::Separator) {
                     lines.push((MenuItem::Separator, Value::Null));
                 }
+                continue;
+            }
+            // Finding a file is offered only on an item whose file is missing.
+            if *id == crate::mediapanel::FIND_FILE && self.selected_offline().is_none() {
                 continue;
             }
             // A command only menus reach is found too: the plug-in's editor.
