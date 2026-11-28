@@ -86,9 +86,18 @@ pub(crate) enum Target {
     /// The status line's layout chip: the layouts, Update, Save as and Delete
     /// (`App::layout_lines`).
     Layouts,
+    /// The status line's message: the last twenty, newest first (`App::message_history_lines`).
+    Messages,
+    /// The status line's last undo step: the steps undo can take back (`App::undo_lines`).
+    UndoHistory,
+    /// The status line's plug-ins loading: each, loaded or not (`App::loading_lines`).
+    Loading,
     /// A message in the open conversation: its menu is made for it (`App::message_lines`).
     Message(moody_model::ConversationId, moody_model::EventId),
 }
+
+/// The id of a menu's line that only says something: choosing it runs nothing.
+pub(crate) const NOTE: &str = "";
 
 /// `›Title` opens a submenu and `‹` ends it, as in the menu bar's `MENUS`.
 const ITEM: &[&str] = &[
@@ -404,7 +413,10 @@ impl Target {
             | Target::DrumMaps
             | Target::DrumRow(_)
             | Target::EditorLane(_)
-            | Target::Layouts => &[],
+            | Target::Layouts
+            | Target::Messages
+            | Target::UndoHistory
+            | Target::Loading => &[],
             Target::Click => CLICK,
         }
     }
@@ -488,6 +500,12 @@ impl App {
         }
         if menu.target == Target::Layouts {
             lines = self.layout_lines();
+        }
+        match menu.target {
+            Target::Messages => lines = self.message_history_lines(),
+            Target::UndoHistory => lines = self.undo_lines(),
+            Target::Loading => lines = self.loading_lines(),
+            _ => {}
         }
         let made = crate::menu::tree(menu.target.list(), &mut |id| {
             // Finding a file is offered only on an item whose file is missing.

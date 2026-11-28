@@ -871,6 +871,11 @@ impl Session {
         self.undo.last().map(|s| s.title.as_str())
     }
 
+    /// The titles of the steps undo can take back, the next one first.
+    pub fn undo_titles(&self) -> Vec<&str> {
+        self.undo.iter().rev().map(|s| s.title.as_str()).collect()
+    }
+
     pub fn redo_title(&self) -> Option<&str> {
         self.redo.last().map(|s| s.title.as_str())
     }

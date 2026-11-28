@@ -1229,6 +1229,12 @@ impl Plugins {
         busy.then(|| ((inner.loaded + 1).min(inner.asked), inner.asked))
     }
 
+    /// The plug-ins of the load under way, in the order they were asked for: each slot, its
+    /// plug-in's name and whether it is ready.
+    pub fn loading_list(&self) -> Vec<(FxId, String, bool)> {
+        self.inner.borrow().jobs.iter().map(|j| (j.id, j.name.clone(), j.ready())).collect()
+    }
+
     /// Whether a load has something to do on this thread at the next `tick`, rather than wait
     /// for its worker: the window should come round again at once.
     pub fn load_due(&self) -> bool {

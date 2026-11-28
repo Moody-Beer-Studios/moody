@@ -119,6 +119,7 @@ const RANGE: &[Param] = &[
     Param::num("start", "Where the range starts, seconds", None),
     Param::num("end", "Where the range ends, seconds; after the start", None),
 ];
+const STEPS: &[Param] = &[Param::num("steps", "How many steps to take back, the last first", None)];
 const SECONDS: &[Param] = &[Param::num("seconds", "Distance in seconds; negative is earlier", None)];
 const DB: &[Param] = &[Param::num("db", "Level in decibels", None)];
 const PAN: &[Param] = &[Param::num("pan", "-1 is hard left, 0 the middle, 1 hard right", None)];
@@ -247,6 +248,7 @@ const SECTION_RESIZE: &[Param] = &[
 /// read as one vocabulary.
 const ALSO: &[(&str, &str)] = &[
     ("edit.undo", "revert, step back"),
+    ("edit.undo_steps", "undo history, go back, revert several"),
     ("edit.redo", "step forward, again"),
     ("cursor.set", "go to time, jump to time, playhead, position, seconds"),
     ("cursor.to_bar", "go to, goto, go to bar, jump to, locate, playhead, position, beat"),

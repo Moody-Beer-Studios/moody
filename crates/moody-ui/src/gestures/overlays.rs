@@ -40,8 +40,11 @@ pub(crate) const STATUS_TASK: Place = Place(Zone::StatusLine, "Rendering and off
 pub(crate) const STATUS_FOUND: Place = Place(Zone::StatusLine, "Missing files found");
 pub(crate) const STATUS_LAYOUT: Place = Place(Zone::StatusLine, "Layout chip");
 pub(crate) const STATUS_PANEL: Place = Place(Zone::StatusLine, "Mixer and Editor buttons");
-pub(crate) const STATUS_PIECE: Place = Place(Zone::StatusLine, "Last undo step, plug-ins and files loading");
-pub(crate) const STATUS_REST: Place = Place(Zone::StatusLine, "The message, and the line elsewhere");
+pub(crate) const STATUS_UNDO: Place = Place(Zone::StatusLine, "Last undo step");
+pub(crate) const STATUS_LOADING: Place = Place(Zone::StatusLine, "Plug-ins loading");
+pub(crate) const STATUS_PIECE: Place = Place(Zone::StatusLine, "Audio files loading");
+pub(crate) const STATUS_MESSAGE: Place = Place(Zone::StatusLine, "The message");
+pub(crate) const STATUS_REST: Place = Place(Zone::StatusLine, "The line elsewhere");
 
 // The palette.
 const P: Zone = Zone::Palette;
@@ -179,7 +182,10 @@ const ACTED: &[Place] = &[
     STATUS_FOUND,
     STATUS_LAYOUT,
     STATUS_PANEL,
+    STATUS_UNDO,
+    STATUS_LOADING,
     STATUS_PIECE,
+    STATUS_MESSAGE,
     STATUS_REST,
     PALETTE_ACTION,
     PALETTE_CHOICE,
@@ -239,7 +245,10 @@ const LEFT_ONLY: &[Place] = &[
     STATUS_FOUND,
     STATUS_LAYOUT,
     STATUS_PANEL,
+    STATUS_UNDO,
+    STATUS_LOADING,
     STATUS_PIECE,
+    STATUS_MESSAGE,
     STATUS_REST,
     PALETTE_ACTION,
     PALETTE_CHOICE,
@@ -347,12 +356,18 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("PointingHand"),
     on(&[STATUS_FOUND], Click, ANY, Keys::ANY, "Relinks the missing files that the look on opening found, in one undo step: until then the project is as it was opened. On the press.")
         .when("After a project opened with files offline and some were found near it"),
-    on(&[STATUS_AUDIO, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS, STATUS_TASK, STATUS_FOUND, STATUS_LAYOUT], Hover, ANY, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
+    on(&[STATUS_UNDO], Click, ANY, Keys::ANY, "Lists the steps undo can take back, the next one first: choosing one takes it back with every step after it, as as many presses of ⌘Z (redo brings them back one by one). On the press.")
         .cursor("PointingHand"),
-    on(&[STATUS_PIECE], Hover, ANY, Keys::ANY, "After a rest a tooltip names it and says it whole: the last undo step with ⌘Z."),
-    nothing(&[STATUS_PIECE], Click, ANY, Keys::ANY, "the undo history and the list of what loads are not built yet"),
-    on(&[STATUS_REST], Hover, ANY, Keys::ANY, "A message cut with an ellipsis is shown whole in a tip, wrapped at 560 points."),
-    nothing(&[STATUS_REST], Click, ANY, Keys::ANY, "the message's history is not built yet; the room between the pieces takes no press"),
+    on(&[STATUS_LOADING], Click, ANY, Keys::ANY, "Lists the plug-ins of the load under way, each said loaded or still loading; a slot still loading plays dry. On the press.")
+        .when("Drawn while plug-ins load")
+        .cursor("PointingHand"),
+    on(&[STATUS_MESSAGE], Click, ANY, Keys::ANY, "Lists the last twenty messages, the newest first, each cut to the menu's width. On the press."),
+    on(&[STATUS_AUDIO, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS, STATUS_TASK, STATUS_FOUND, STATUS_LAYOUT, STATUS_UNDO, STATUS_LOADING], Hover, ANY, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
+        .cursor("PointingHand"),
+    on(&[STATUS_PIECE], Hover, ANY, Keys::ANY, "After a rest a tooltip names it."),
+    nothing(&[STATUS_PIECE], Click, ANY, Keys::ANY, "the files load by themselves and there is nothing to choose"),
+    on(&[STATUS_MESSAGE], Hover, ANY, Keys::ANY, "A message cut with an ellipsis is shown whole in a tip, wrapped at 560 points."),
+    nothing(&[STATUS_REST], Click, ANY, Keys::ANY, "the room between the pieces takes no press"),
     // The palette.
     on(&[PALETTE_ACTION], Click, ANY, Keys::ANY, "Runs the action, or goes on to its arguments, as Enter does on that line. On the press."),
     on(&[PALETTE_CHOICE], Click, ANY, Keys::ANY, "Runs the action with that choice as its argument. On the press."),

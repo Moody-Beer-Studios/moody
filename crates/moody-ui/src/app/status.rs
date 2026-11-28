@@ -1,6 +1,26 @@
 //! The status line and the readouts it shows.
 
 use super::*;
+use crate::menu::MenuItem;
+
+/// How many messages the status line keeps, and undo steps its history lists.
+const HISTORY: usize = 20;
+/// The run of `edit.undo_steps`: a line of the undo history.
+const UNDO_STEPS: &str = "edit.undo_steps";
+/// The longest line of the status line's menus: a message longer is cut with an ellipsis.
+const LINE_CHARS: usize = 90;
+
+fn cut(text: &str) -> String {
+    match text.char_indices().nth(LINE_CHARS) {
+        Some((at, _)) => format!("{}…", text[..at].trim_end()),
+        None => text.to_string(),
+    }
+}
+
+/// A line of a menu that only says: choosing it closes the menu and runs nothing.
+fn note(text: &str) -> (MenuItem, Value) {
+    (MenuItem::Action { id: crate::context::NOTE, title: cut(text), shortcut: None, enabled: true }, Value::Null)
+}
 
 impl App {
     /// `t` as the top bar shows the playhead: bar.beat, then minutes:seconds.
@@ -43,6 +63,13 @@ impl App {
         use crate::kit::status::{self as status, Part as Bit};
         let pointer = self.pointer_in(Part::Status, self.status);
         let line = ui.max_rect();
+        // What the last action said joins the history the message's click lists.
+        if !self.message.is_empty() && self.messages.last() != Some(&self.message) {
+            self.messages.push(self.message.clone());
+            if self.messages.len() > HISTORY {
+                self.messages.remove(0);
+            }
+        }
         let (painter, t) = (ui.painter().clone(), self.theme.clone());
         let y = line.center().y;
         let mut toggle = None;
@@ -157,6 +184,8 @@ impl App {
             Comments,
             Task(Lower),
             Found,
+            Undo,
+            Loading,
         }
         struct Piece {
             id: &'static str,
@@ -223,8 +252,8 @@ impl App {
             pieces.push(Piece {
                 id: "plugins",
                 parts: vec![Bit::Icon(Icon::Fx), Bit::Figures { text: format!("{n} of {of}"), room: format!("{of} of {of}") }],
-                act: Act::None,
-                tip: ("Plug-ins loading".into(), None, ""),
+                act: Act::Loading,
+                tip: ("Plug-ins loading — a click lists them".into(), None, ""),
             });
         }
         if self.loader.waiting > 0 {
@@ -259,8 +288,8 @@ impl App {
             pieces.push(Piece {
                 id: "undo",
                 parts: vec![Bit::Icon(Icon::Undo), Bit::Name { text: title.to_string(), room: status::NAME_W }],
-                act: Act::None,
-                tip: (format!("Last undo step: {title}"), self.key_label("edit.undo"), "edit.undo"),
+                act: Act::Undo,
+                tip: (format!("Last undo step: {title} — a click lists the history"), self.key_label("edit.undo"), "edit.undo"),
             });
         }
         if let Some((name, rate, _)) = input {
@@ -360,6 +389,8 @@ impl App {
                 Act::Comments => places::STATUS_COMMENTS,
                 Act::Task(_) => places::STATUS_TASK,
                 Act::Found => places::STATUS_FOUND,
+                Act::Undo => places::STATUS_UNDO,
+                Act::Loading => places::STATUS_LOADING,
             };
             if piece.act != Act::None && pointer.over.is_some_and(|p| rect.contains(p)) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -384,10 +415,14 @@ impl App {
             });
         }
 
+        let history = pointer.press().filter(|p| message.contains(*p) && act == Act::None && !named);
         if let Some(command) = toggle {
             self.run_command(command, Value::Null);
         } else if layouts.is_some() {
             self.open_context_on(chip.left_top(), crate::context::Target::Layouts);
+        } else if let Some(p) = history {
+            self.did(places::STATUS_MESSAGE, Kind::Click);
+            self.open_context_on(egui::pos2(p.x, message.top()), crate::context::Target::Messages);
         } else {
             match act {
                 Act::Audio(_) => self.open_settings_at(crate::settingswindow::Place::Audio),
@@ -396,6 +431,8 @@ impl App {
                 Act::Comments => self.open_comment_window(),
                 Act::Task(lower) => self.open_task(lower),
                 Act::Found => self.run_command("media.relink_found", Value::Null),
+                Act::Undo => self.open_status_menu("undo", crate::context::Target::UndoHistory),
+                Act::Loading => self.open_status_menu("plugins", crate::context::Target::Loading),
                 Act::None => {
                     if pointer.press().is_some() && !named {
                         self.press_on(places::STATUS_REST);
@@ -403,6 +440,42 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Opens `target`'s menu over the status line's piece `id`.
+    fn open_status_menu(&mut self, id: &str, target: crate::context::Target) {
+        let at = self.status_pieces.iter().find(|(piece, _)| *piece == id).map_or(self.status.left_top(), |(_, r)| r.left_top());
+        self.open_context_on(at, target);
+    }
+
+    /// The status line's menu of the last messages, the newest first: lines that only say.
+    pub(crate) fn message_history_lines(&self) -> Vec<(MenuItem, Value)> {
+        let mut lines: Vec<_> = self.messages.iter().rev().map(|text| note(text)).collect();
+        if lines.is_empty() {
+            lines.push(note("No messages yet"));
+        }
+        lines
+    }
+
+    /// The status line's undo history: a line per step undo can take back, the next first;
+    /// each takes back that step and every one after it.
+    pub(crate) fn undo_lines(&self) -> Vec<(MenuItem, Value)> {
+        let key = self.key_label("edit.undo");
+        let titles = self.session.undo_titles();
+        let line = |(n, title): (usize, &&str)| {
+            let title = cut(&format!("Undo {title}"));
+            let shortcut = if n == 0 { key.clone() } else { None };
+            (MenuItem::Action { id: UNDO_STEPS, title, shortcut, enabled: true }, json!({ "steps": n + 1 }))
+        };
+        titles.iter().enumerate().take(HISTORY).map(line).collect()
+    }
+
+    /// The status line's list of the plug-ins loading: lines that only say.
+    pub(crate) fn loading_lines(&self) -> Vec<(MenuItem, Value)> {
+        let line = |(_, name, ready): (moody_model::FxId, String, bool)| {
+            note(&format!("{name} — {}", if ready { "loaded" } else { "loading" }))
+        };
+        self.plugins.loading_list().into_iter().map(line).collect()
     }
 
     /// The input's level as the status line and the settings window say it, in dB.

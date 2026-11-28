@@ -37,6 +37,7 @@ mod reverse;
 mod scenarios;
 mod seams;
 mod settings;
+mod status;
 mod stretch;
 mod takes;
 mod tasks;
