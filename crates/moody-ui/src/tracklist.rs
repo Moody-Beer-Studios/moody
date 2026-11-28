@@ -12,6 +12,7 @@ use crate::gestures::tracklist as places;
 use crate::kit::Icon;
 use crate::pointer::Part;
 use crate::scroll::Axis;
+use crate::timeline::header::{DropShown, HeaderDrop};
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Stroke, pos2, vec2};
 use moody_model::{SetId, TrackId};
 use serde_json::json;
@@ -44,7 +45,26 @@ pub(crate) struct TrackList {
     pub(crate) filter: TextField,
     /// The filter has the window's keys.
     pub(crate) filtering: bool,
+    /// A row held since its press, until it is let go: a drag moves its track.
+    pub(crate) held: Option<RowHeld>,
+    /// The row last clicked plain, and when: a second press soon after renames its track.
+    clicked: Option<(TrackId, f64)>,
 }
+
+/// A row held since its press.
+pub(crate) struct RowHeld {
+    track: TrackId,
+    at: Pos2,
+    moved: bool,
+    /// The second press of a double click: let go, it edits the name.
+    rename: bool,
+    /// Where the tracks would go if let go now.
+    drop: Option<HeaderDrop>,
+}
+
+/// How far a held row goes before it is a drag; how soon a second press renames.
+const DRAG_START: f32 = 4.0;
+const DOUBLE: f64 = 0.5;
 
 impl Default for TrackList {
     fn default() -> Self {
@@ -55,6 +75,8 @@ impl Default for TrackList {
             widths: Vec::new(),
             filter: TextField::default(),
             filtering: false,
+            held: None,
+            clicked: None,
         }
     }
 }
@@ -212,15 +234,73 @@ impl App {
         if pointer.pressed && self.track_list.filtering && !pointer.press().is_some_and(|p| layout.filter.contains(p)) {
             self.track_list.filtering = false;
         }
+        if let Some(held) = self.track_list.held.take() {
+            self.hold_row(held, &pointer, &layout);
+        } else if let Some(p) = pointer.over.filter(|_| pointer.secondary) {
+            self.right_on_row(&layout, p);
+        }
         if let Some(p) = pointer.press() {
-            self.track_list_press(&layout, p, pointer.mods);
+            self.track_list_press(&layout, p, pointer.mods, pointer.now);
         }
         // Drawn as the press left it: a hidden track's row says so at once.
         let Some(layout) = self.track_list_layout() else { return };
         self.draw_track_list(ui, &layout);
     }
 
-    fn track_list_press(&mut self, layout: &TrackListLayout, p: Pos2, mods: egui::Modifiers) {
+    /// A held row, each frame until it is let go: dragged, its track (or all the selected
+    /// tracks, when it is one of them) goes where the header's drag would put them.
+    fn hold_row(&mut self, mut held: RowHeld, pointer: &crate::pointer::Pointer, layout: &TrackListLayout) {
+        let p = pointer.hover.unwrap_or(held.at);
+        held.moved |= (p - held.at).length() > DRAG_START;
+        if held.moved {
+            let rows: Vec<(TrackId, usize)> = layout.rows.iter().map(|row| (row.track, row.depth)).collect();
+            let at = layout.rows.iter().position(|row| p.y < row.rect.bottom()).map(|n| {
+                let r = layout.rows[n].rect;
+                (n, ((p.y - r.top()) / r.height()).clamp(0.0, 1.0))
+            });
+            // Above the first row is before it.
+            let at = if layout.rows.first().is_some_and(|row| p.y < row.rect.top()) { Some((0, 0.0)) } else { at };
+            let dragged = self.dragged_tracks(held.track);
+            // A folder's tracks are listed under it, folded or not.
+            held.drop = self.track_drop(&rows, at, &dragged, &|_| true);
+        }
+        if pointer.down {
+            self.track_list.held = Some(held);
+            return;
+        }
+        if pointer.released && held.rename && !held.moved {
+            // At the release, so that the press that started it does not end it.
+            let track = held.track;
+            let text = self.session.project().track(track).map(|t| t.props.name.clone());
+            self.rename = text.map(|text| crate::app::Rename {
+                track,
+                text: TextField::selected(text),
+                lane: None,
+                control: None,
+                drum: None,
+            });
+        } else if pointer.released && held.moved {
+            self.does(Kind::Drag);
+            if let Some(drop) = held.drop {
+                let parent = drop.parent.map(|id| id.to_string()).unwrap_or_default();
+                self.act("track.move_to", json!({ "parent": parent, "index": drop.index }));
+            }
+        }
+    }
+
+    /// A right press on a shown row: the track's menu, as on its header, the track selected
+    /// alone first when it was not selected.
+    fn right_on_row(&mut self, layout: &TrackListLayout, p: Pos2) {
+        let Some(row) = layout.rows.iter().find(|row| row.rect.contains(p) && !row.eye.contains(p) && row.shown) else { return };
+        self.did(places::ROW, Kind::Right);
+        if !self.session.view().selection.tracks.contains(&row.track) {
+            self.session.view_mut().selection.tracks = [row.track].into();
+            self.track_anchor = Some(row.track);
+        }
+        self.open_context_on(p, crate::context::Target::TrackHeader);
+    }
+
+    fn track_list_press(&mut self, layout: &TrackListLayout, p: Pos2, mods: egui::Modifiers, now: f64) {
         if let Some(row) = layout.rows.iter().find(|row| row.eye.contains(p)) {
             self.did(places::EYE, Kind::Click);
             self.act("track.toggle_hidden", json!({ "track": row.track.to_string(), "only": mods.alt }));
@@ -252,7 +332,7 @@ impl App {
             self.did(places::FILTER, Kind::Click);
             self.track_list.filtering = true;
         } else if let Some(n) = layout.rows.iter().position(|row| row.rect.contains(p)) {
-            self.press_row(layout, n, mods);
+            self.press_row(layout, n, p, mods, now);
         } else {
             self.press_on(places::REST);
         }
@@ -261,13 +341,24 @@ impl App {
     /// A press on a row but its eye selects its track as a press on its header does: alone,
     /// toggled with `⌘`, or from the anchor with `⇧`. A hidden track is not selected: what is
     /// out of sight never is.
-    fn press_row(&mut self, layout: &TrackListLayout, n: usize, mods: egui::Modifiers) {
+    fn press_row(&mut self, layout: &TrackListLayout, n: usize, p: Pos2, mods: egui::Modifiers, now: f64) {
         let row = &layout.rows[n];
         if !row.shown {
             return self.press_on(places::HIDDEN_ROW);
         }
-        self.did(places::ROW, Kind::Click);
         let track = row.track;
+        // A second plain press on the same row soon after the first edits its name.
+        let plain = !mods.command && !mods.shift && !mods.alt;
+        if self.track_list.clicked.take().is_some_and(|(last, at)| plain && last == track && now - at < DOUBLE) {
+            self.did(places::ROW, Kind::Double);
+            self.track_list.held = Some(RowHeld { track, at: p, moved: false, rename: true, drop: None });
+            return;
+        }
+        self.did(places::ROW, Kind::Click);
+        if plain {
+            self.track_list.clicked = Some((track, now));
+        }
+        self.track_list.held = Some(RowHeld { track, at: p, moved: false, rename: false, drop: None });
         if mods.command {
             let tracks = &mut self.session.view_mut().selection.tracks;
             if !tracks.remove(&track) {
@@ -385,10 +476,38 @@ impl App {
             painter.rect_filled(bar, 2.0, if row.shown { colour } else { colour.gamma_multiply(0.4) });
             let ink = if row.shown { t.text } else { t.faint };
             let room = row.eye.left() - 6.0 - (bar.right() + 8.0);
-            let name = crate::scroll::fitted(&painter, &track.props.name, FontId::proportional(12.0), ink, room);
-            painter.galley(pos2(bar.right() + 8.0, row.rect.center().y - name.size().y * 0.5), name, ink);
+            let renaming = self
+                .rename
+                .as_ref()
+                .filter(|r| r.track == row.track && r.lane.is_none() && r.control.is_none() && r.drum.is_none());
+            if let Some(rename) = renaming {
+                // Typed here and in its header alike: one name, two places to see it.
+                let field = Rect::from_min_size(pos2(bar.right() + 4.0, row.rect.center().y - 9.0), vec2(room + 4.0, 18.0));
+                let at = pos2(field.left() + 4.0, field.center().y);
+                crate::kit::value::typing(&painter, t, field, &rename.text, at, FontId::proportional(12.0));
+            } else {
+                let name = crate::scroll::fitted(&painter, &track.props.name, FontId::proportional(12.0), ink, room);
+                painter.galley(pos2(bar.right() + 8.0, row.rect.center().y - name.size().y * 0.5), name, ink);
+            }
             let state = if over(row.eye) { crate::kit::State::Hover } else { crate::kit::State::Rest };
             crate::kit::button::eye(&painter, t, row.eye, 14.0, row.shown, state);
+        }
+        // Where a dragged row would go: a line between rows, set in to its depth, or the
+        // folder it would go into, outlined.
+        match self.track_list.held.as_ref().and_then(|held| held.drop.as_ref()).map(|drop| &drop.shown) {
+            Some(DropShown::Onto(id)) => {
+                if let Some(row) = layout.rows.iter().find(|row| row.track == *id) {
+                    painter.rect_stroke(row.rect.shrink(1.0), 3.0, Stroke::new(1.5, t.accent), egui::StrokeKind::Inside);
+                }
+            }
+            Some(DropShown::Line { row, below, depth }) => {
+                if let Some(row_rect) = layout.rows.get(*row).map(|r| r.rect) {
+                    let y = if *below { row_rect.bottom() } else { row_rect.top() };
+                    let x0 = row_rect.left() + 6.0 + INDENT * *depth as f32;
+                    painter.hline(x0..=row_rect.right() - 4.0, y, Stroke::new(2.0, t.accent));
+                }
+            }
+            None => {}
         }
         if layout.rows.is_empty() && !self.track_list.filter.is_empty() {
             let at = pos2(rect.left() + 10.0, head.bottom() + ROW_H * 0.5);

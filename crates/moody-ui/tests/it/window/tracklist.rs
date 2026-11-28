@@ -2,7 +2,7 @@
 //! row, the sets as chips (the design page's `hiding`).
 
 use crate::rig::*;
-use eframe::egui::{Event, Key};
+use eframe::egui::{Event, Key, Rect, vec2};
 use moody_model::TrackId;
 use moody_ui::TrackListChip;
 use serde_json::json;
@@ -281,4 +281,77 @@ fn the_global_lanes_have_a_part_at_the_top_of_the_track_list_with_an_eye_each() 
     rig.click(layout(&rig).filter.center(), NONE);
     rig.text("zzz");
     assert_eq!(lanes(&rig).len(), 5);
+}
+
+/// The names of all tracks in the tree's order, with their depths.
+fn tree_names(rig: &Rig) -> Vec<(String, usize)> {
+    rig.app.session().project().tracks_flat().into_iter().map(|(t, d)| (t.props.name.clone(), d)).collect()
+}
+
+fn row_of(rig: &Rig, name: &str) -> moody_ui::TrackListRow {
+    let id = rig.tracks().iter().find(|t| t.props.name.ends_with(name)).map(|t| t.id);
+    let id = id.or_else(|| {
+        rig.app.session().project().tracks_flat().iter().find(|(t, _)| t.props.name.ends_with(name)).map(|(t, _)| t.id)
+    });
+    layout(rig).rows.into_iter().find(|row| Some(row.track) == id).expect("no such row")
+}
+
+#[test]
+fn a_right_click_on_a_row_opens_the_tracks_menu_as_its_header_does() {
+    let mut rig = tree("track-list-menu");
+    rig.key(Key::T, CTRL);
+    let d = row_of(&rig, "-d");
+    rig.right_click(d.rect.center(), NONE);
+    assert_eq!(rig.selected_track_ids(), [d.track]);
+    let ids = rig.menu_ids();
+    assert!(ids.contains(&"track.rename") && ids.contains(&"track.delete"), "{ids:?}");
+    rig.look_at("menu", rig.app.context_menu_rect().unwrap().union(d.rect).expand(6.0));
+    rig.choose("Delete tracks");
+    assert!(!rig.track_ids().contains(&d.track));
+}
+
+#[test]
+fn a_double_click_on_a_row_renames_its_track() {
+    let mut rig = tree("track-list-rename");
+    rig.key(Key::T, CTRL);
+    let d = row_of(&rig, "-d");
+    rig.click(d.rect.center(), NONE);
+    rig.click(d.rect.center(), NONE);
+    rig.text("Drums");
+    rig.look_at("typing", d.rect.expand(4.0));
+    assert!(rig.texts_in(d.rect).iter().any(|t| t.contains("Drums")), "{:?}", rig.texts_in(d.rect));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.session().project().track(d.track).unwrap().props.name, "Drums");
+}
+
+#[test]
+fn a_row_is_dragged_into_a_folder_and_back_out_as_a_header_is() {
+    let mut rig = tree("track-list-drag");
+    rig.key(Key::T, CTRL);
+    let names =
+        |rig: &Rig| tree_names(rig).into_iter().map(|(n, d)| (n.rsplit('-').next().unwrap().to_string(), d)).collect::<Vec<_>>();
+    let s = |v: &[(&str, usize)]| v.iter().map(|(n, d)| (n.to_string(), *d)).collect::<Vec<_>>();
+    assert_eq!(names(&rig), s(&[("a", 0), ("b", 1), ("c", 1), ("d", 0)]));
+    // d onto the top edge of b: first in the folder.
+    let (d, b) = (row_of(&rig, "-d"), row_of(&rig, "-b"));
+    rig.press(d.rect.center(), NONE);
+    rig.move_to(d.rect.center() - vec2(0.0, 20.0), NONE);
+    rig.move_to(b.rect.left_top() + vec2(40.0, 2.0), NONE);
+    rig.look_at("held", layout(&rig).rows.iter().fold(Rect::NOTHING, |r, row| r.union(row.rect)).expand(4.0));
+    rig.release(b.rect.left_top() + vec2(40.0, 2.0), NONE);
+    assert_eq!(names(&rig), s(&[("a", 0), ("d", 1), ("b", 1), ("c", 1)]));
+    rig.key(Key::Z, CMD);
+    assert_eq!(names(&rig), s(&[("a", 0), ("b", 1), ("c", 1), ("d", 0)]));
+    // c above a: out of the folder, first of all.
+    let (c, a) = (row_of(&rig, "-c"), row_of(&rig, "-a"));
+    rig.drag(c.rect.center(), a.rect.left_top() + vec2(40.0, 1.0), NONE);
+    assert_eq!(names(&rig), s(&[("c", 0), ("a", 0), ("b", 1), ("d", 0)]));
+    // Escape during a drag moves nothing.
+    let a = row_of(&rig, "-a");
+    let d = row_of(&rig, "-d");
+    rig.press(d.rect.center(), NONE);
+    rig.move_to(a.rect.left_top() + vec2(40.0, 1.0), NONE);
+    rig.key(Key::Escape, NONE);
+    rig.release(a.rect.left_top() + vec2(40.0, 1.0), NONE);
+    assert_eq!(names(&rig), s(&[("c", 0), ("a", 0), ("b", 1), ("d", 0)]));
 }
