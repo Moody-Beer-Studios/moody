@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 124 on 2026-11-28 (published from here: a track list row does what its header does, right click, double click, drag, in `#hiding`; the left zone in a layout marked built).
+Pulled from Version 125 on 2026-11-28 (published from here: a double click on a strip's name renames its track, in `#mixer`).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

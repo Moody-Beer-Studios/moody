@@ -348,12 +348,15 @@ enum Clicked {
     EqBand(FxId, usize),
     Fx(FxId),
     Thumbnail(Option<TrackId>),
+    Name(TrackId),
     Monitor,
 }
 
 /// A press in the mixer, followed until it is let go.
 pub(crate) enum MixPress {
     None,
+    /// The second press of a double click on a strip's name: let go, it edits the name.
+    Rename(TrackId),
     /// M, S or R of a strip (`n` among its buttons), swiped over others of its kind.
     Switch {
         n: usize,

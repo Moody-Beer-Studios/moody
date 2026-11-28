@@ -308,7 +308,19 @@ impl App {
         };
         let words =
             Rect::from_min_max(pos2(strip.name.left() + 4.0, line.bottom()), pos2(strip.name.right() - 4.0, strip.name.bottom()));
-        text_in(words, words.left(), name, &body, if muted { t.dim } else { ink }, Align2::CENTER_CENTER);
+        let renaming = self
+            .rename
+            .as_ref()
+            .filter(|r| Some(r.track) == track.map(|t| t.id) && r.lane.is_none() && r.control.is_none() && r.drum.is_none());
+        match renaming {
+            // Typed here and in its header alike: one name, two places to see it.
+            Some(rename) => {
+                let field = Rect::from_center_size(words.center(), vec2(words.width() + 4.0, 16.0));
+                let at = pos2(field.left() + 3.0, field.center().y);
+                crate::kit::value::typing(painter, t, field, &rename.text, at, body.clone());
+            }
+            None => text_in(words, words.left(), name, &body, if muted { t.dim } else { ink }, Align2::CENTER_CENTER),
+        }
         // In Path, why a strip that was not selected is there, in its top right corner.
         if let Some(why) = strip.why {
             let galley = painter.layout_no_wrap(why.to_uppercase(), FontId::proportional(8.5), t.accent);

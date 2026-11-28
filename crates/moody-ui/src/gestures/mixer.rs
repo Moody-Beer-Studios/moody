@@ -84,7 +84,6 @@ const AT_ONCE: &[Place] = &[
     MUTE,
     SOLO,
     ARM,
-    NAME,
     MONITOR_BUTTON,
     MONITOR_FX_SWITCH,
     MONITOR_FX_NAME,
@@ -232,6 +231,8 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[NAME], Click, T, Keys::PLAIN.free(SHIFT | ALT | CTRL), "Selects its track alone, on the press, as its header does.")
         .when("The name, a folded line of sends and every gap of a track's strip"),
     on(&[NAME], Click, T, Keys::held(CMD).free(SHIFT | ALT | CTRL), "Toggles its track in the selection, on the press."),
+    on(&[NAME], Double, T, Keys::ANY, "On the name at the strip's foot: opens the track's name for editing, all of it selected, in the strip and in its header at once, as a double click on the header's name does, when it is let go. Return keeps it, Escape leaves it as it was, a press elsewhere keeps it. In a gap of the strip it is two clicks.")
+        .when("A track's strip; the master's name is not a track's"),
     nothing(DEAD, Click, T, ANY, "nothing is there to press"),
     nothing(AT_ONCE, Double, T, ANY, "each press acts: a double click is two clicks"),
     // The monitor section.
