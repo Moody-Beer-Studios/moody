@@ -195,6 +195,20 @@ impl Builtin {
     pub fn param(&self, name: &str) -> Option<&'static ParamDesc> {
         self.params.iter().find(|p| p.name == name)
     }
+
+    /// What sort of effect it is, which the chooser shows and finds it by: a search for
+    /// "reverb" finds the shimmer too.
+    pub fn sort(&self) -> &'static str {
+        match self.name {
+            "eq" => "Equaliser",
+            "compressor" | "limiter" | "gate" => "Dynamics",
+            "saturator" => "Distortion",
+            "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "cloud" => "Reverb",
+            "delay" => "Delay",
+            "tuner" | "analyser" | "loudness" => "Meter",
+            _ => "Utility",
+        }
+    }
 }
 
 /// In the order the chooser offers them: what a strip needs most often first.

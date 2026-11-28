@@ -637,9 +637,13 @@ fn chain_arg(track: Option<TrackId>) -> String {
 }
 
 /// A line of the fx chooser for an effect. The same plug-in is often installed in two
-/// formats: the note tells them apart.
+/// formats: the note tells them apart. A built-in's note is its sort, so that a search for "reverb" finds every reverb.
 fn effect_choice(e: moody_plugins::Effect) -> Choice {
-    Choice { title: e.name, note: e.format.map_or(String::new(), |f| format!("{} · {}", e.vendor, f.title())), value: e.key }
+    let note = match e.format {
+        Some(f) => format!("{} · {}", e.vendor, f.title()),
+        None => builtin(&e.key).map_or(String::new(), |b| b.sort().to_string()),
+    };
+    Choice { title: e.name, note, value: e.key }
 }
 
 /// A line for an instrument, its note led by `lead`.
