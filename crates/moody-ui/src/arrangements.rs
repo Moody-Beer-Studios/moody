@@ -26,6 +26,25 @@ impl App {
         self.session.project().props.arrangements.iter().find(|a| a.id == chosen)
     }
 
+    /// What the Arrangement window shows: the arrangement that plays, unless another (or
+    /// the timeline) was chosen to be shown.
+    pub(crate) fn arrangement_on_show(&self) -> Option<moody_model::ArrangementId> {
+        let view = self.session.view();
+        let shown = view.arrangement_shown.unwrap_or(view.arrangement)?;
+        self.session.project().props.arrangements.iter().any(|a| a.id == shown).then_some(shown)
+    }
+
+    /// The arrangement the window shows, while it is there.
+    pub(crate) fn shown_arrangement(&self) -> Option<&Arrangement> {
+        let shown = self.arrangement_on_show()?;
+        self.session.project().props.arrangements.iter().find(|a| a.id == shown)
+    }
+
+    /// The arrangement shown, as the entry actions name it.
+    pub(crate) fn shown_arg(&self) -> String {
+        self.arrangement_on_show().map_or(String::new(), |id| id.to_string())
+    }
+
     /// The stretches the arrangement chosen plays; none without one, or with nothing in it.
     pub(crate) fn legs(&self) -> Vec<Leg> {
         self.arrangement().map(|a| a.legs(&self.session.project().props.sections)).unwrap_or_default()

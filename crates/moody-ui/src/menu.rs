@@ -475,6 +475,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "arrangement.panel",
                 "›Arrangement",
                 "arrangement.choose",
+                "arrangement.show",
                 "arrangement.new",
                 "arrangement.duplicate",
                 "arrangement.rename",

@@ -104,8 +104,10 @@ pub struct EntryRow {
 pub struct ArrangementLayout {
     pub zone: Rect,
     pub grip: Rect,
-    /// What can play: the timeline as it lies (none), then each arrangement.
+    /// What can be shown: the timeline as it lies (none), then each arrangement; and
+    /// before each tab, its ▶, which makes it what plays.
     pub tabs: Vec<(Option<ArrangementId>, Rect)>,
+    pub plays: Vec<(Option<ArrangementId>, Rect)>,
     pub buttons: Vec<(ArrangementButton, Rect)>,
     /// The list of entries, and those of them in sight.
     pub entries: Rect,
@@ -121,6 +123,11 @@ pub struct ArrangementLayout {
 impl ArrangementLayout {
     pub fn tab(&self, id: Option<ArrangementId>) -> Option<Rect> {
         self.tabs.iter().find(|(tab, _)| *tab == id).map(|(_, r)| *r)
+    }
+
+    /// The ▶ before a tab.
+    pub fn play(&self, id: Option<ArrangementId>) -> Option<Rect> {
+        self.plays.iter().find(|(tab, _)| *tab == id).map(|(_, r)| *r)
     }
 
     pub fn button(&self, button: ArrangementButton) -> Option<Rect> {
@@ -157,17 +164,20 @@ impl App {
     fn arrangement_layout_in(&self, zone: Rect, hover: Option<Pos2>) -> ArrangementLayout {
         let inner = panel::inner(zone);
         let project = self.session.project();
-        let chosen = self.session.view().arrangement;
+        let shown = self.arrangement_on_show();
 
-        // The top row: what can play. The buttons that act on it are at the foot.
-        let mut tabs = Vec::new();
+        // The top row: what can be shown, each with its ▶. The buttons that act on it are
+        // at the foot.
+        let (mut tabs, mut plays) = (Vec::new(), Vec::new());
         let mut x = inner.left();
         let names =
             std::iter::once((None, "Timeline")).chain(project.props.arrangements.iter().map(|a| (Some(a.id), a.name.as_str())));
         for (id, name) in names {
+            plays.push((id, Rect::from_min_size(pos2(x, inner.top()), vec2(TOP_H, TOP_H))));
+            x += TOP_H + 1.0;
             let w = (name.chars().count() as f32 * 6.5 + 18.0).clamp(48.0, 160.0);
             tabs.push((id, Rect::from_min_size(pos2(x, inner.top()), vec2(w, TOP_H))));
-            x += w + 3.0;
+            x += w + 6.0;
         }
         let count = ArrangementButton::ALL.len();
         let foot = Rect::from_min_max(pos2(inner.left(), inner.bottom() - TOP_H), inner.right_bottom());
@@ -188,7 +198,7 @@ impl App {
         let in_sight = |list: Rect, r: Rect| r.bottom() > list.top() && r.top() < list.bottom();
 
         let mut rows = Vec::new();
-        let listed = project.props.arrangements.iter().find(|a| Some(a.id) == chosen);
+        let listed = project.props.arrangements.iter().find(|a| Some(a.id) == shown);
         let total = listed.map_or(0, |a| a.entries.len());
         for index in 0..total {
             let y = entries.top() + index as f32 * ROW_H - self.arrangement_panel.entries_scroll;
@@ -223,6 +233,7 @@ impl App {
             zone,
             grip: self.grip_of(Lower::Arrangement, zone),
             tabs,
+            plays,
             buttons: buttons.collect(),
             entries,
             rows,
@@ -323,10 +334,15 @@ impl App {
     }
 
     fn arrangement_press(&mut self, p: Pos2, layout: &ArrangementLayout, now: f64) {
+        if let Some((id, _)) = layout.plays.iter().find(|(_, r)| r.contains(p)) {
+            let arrangement = id.map_or(String::new(), |id| id.to_string());
+            self.did(places::ARR_PLAY, Kind::Click);
+            return self.act("arrangement.choose", json!({ "arrangement": arrangement }));
+        }
         if let Some((id, _)) = layout.tabs.iter().find(|(_, r)| r.contains(p)) {
             let arrangement = id.map_or(String::new(), |id| id.to_string());
             self.did(places::ARR_TAB, Kind::Click);
-            return self.act("arrangement.choose", json!({ "arrangement": arrangement }));
+            return self.act("arrangement.show", json!({ "arrangement": arrangement }));
         }
         if let Some(held) = layout.buttons.iter().find(|(_, r)| r.contains(p)) {
             self.arrangement_panel.held = Some(*held);
@@ -335,21 +351,27 @@ impl App {
         }
         if let Some(row) = layout.rows.iter().find(|row| row.rect.intersect(layout.entries).contains(p)) {
             let entry = row.index + 1;
-            let times = self.arrangement().and_then(|a| a.entries.get(row.index)).map_or(1, |e| e.times);
+            let times = self.shown_arrangement().and_then(|a| a.entries.get(row.index)).map_or(1, |e| e.times);
             if row.remove.contains(p) {
                 self.did(places::ARR_REMOVE, Kind::Click);
-                self.act("arrangement.remove_entry", json!({ "entry": entry }));
+                self.act("arrangement.remove_entry", json!({ "entry": entry , "arrangement": self.shown_arg() }));
             } else if row.less.contains(p) {
                 self.press_on(places::ARR_LESS);
                 if times > 1 {
                     self.does(Kind::Click);
-                    self.act("arrangement.set_repeats", json!({ "entry": entry, "times": times - 1 }));
+                    self.act(
+                        "arrangement.set_repeats",
+                        json!({ "entry": entry, "times": times - 1 , "arrangement": self.shown_arg() }),
+                    );
                 }
             } else if row.more.contains(p) {
                 self.press_on(places::ARR_MORE);
                 if times < MAX_REPEATS {
                     self.does(Kind::Click);
-                    self.act("arrangement.set_repeats", json!({ "entry": entry, "times": times + 1 }));
+                    self.act(
+                        "arrangement.set_repeats",
+                        json!({ "entry": entry, "times": times + 1 , "arrangement": self.shown_arg() }),
+                    );
                 }
             } else {
                 self.press_on(places::ARR_ENTRY);
@@ -361,7 +383,7 @@ impl App {
             self.press_on(places::ARR_SECTION);
             if self.arrangement_panel.clicked.second(*id, now) {
                 self.does(Kind::Double);
-                self.act("arrangement.add_entry", json!({ "section": id.to_string() }));
+                self.act("arrangement.add_entry", json!({ "section": id.to_string() , "arrangement": self.shown_arg() }));
             } else {
                 self.arrangement_panel.drag = Some(Drag { what: Dragged::Section(*id), from: p, moved: false });
             }
@@ -385,15 +407,21 @@ impl App {
                 // Its own row is out of the way of the places after it.
                 let to = if place > from { place - 1 } else { place };
                 if to != from {
-                    self.act("arrangement.move_entry", json!({ "entry": from + 1, "to": to + 1 }));
+                    self.act(
+                        "arrangement.move_entry",
+                        json!({ "entry": from + 1, "to": to + 1 , "arrangement": self.shown_arg() }),
+                    );
                 }
             }
             (Dragged::Section(id), true, Some((place, _))) => {
-                self.act("arrangement.add_entry", json!({ "section": id.to_string(), "at": place + 1 }));
+                self.act(
+                    "arrangement.add_entry",
+                    json!({ "section": id.to_string(), "at": place + 1 , "arrangement": self.shown_arg() }),
+                );
             }
             (Dragged::Entry(index), false, _) => {
                 let project = self.session.project();
-                let section = self.arrangement().and_then(|a| a.entries.get(index)).map(|e| e.section);
+                let section = self.shown_arrangement().and_then(|a| a.entries.get(index)).map(|e| e.section);
                 let start = section.and_then(|id| project.props.sections.iter().find(|s| s.id == id)).map(|s| s.start);
                 if let Some(start) = start.filter(|_| !self.playing) {
                     self.does(Kind::Click);
@@ -412,14 +440,20 @@ impl App {
 
         let project = self.session.project();
         let sections = &project.props.sections;
-        let chosen = self.session.view().arrangement;
-        let listed = self.arrangement();
+        let (chosen, shown) = (self.session.view().arrangement, self.arrangement_on_show());
+        let listed = self.shown_arrangement();
         let name_of = |id: Option<ArrangementId>| match id {
             Some(id) => project.props.arrangements.iter().find(|a| a.id == id).map_or("", |a| a.name.as_str()),
             None => "Timeline",
         };
         for (id, r) in &layout.tabs {
-            crate::kit::button::text(painter, t, *r, name_of(*id), crate::kit::State::hovered(*r, hover), *id == chosen);
+            crate::kit::button::text(painter, t, *r, name_of(*id), crate::kit::State::hovered(*r, hover), *id == shown);
+        }
+        // What plays has its ▶ in the accent; the others' are there to be pressed.
+        for (id, r) in &layout.plays {
+            let state = crate::kit::State::hovered(*r, hover);
+            let ink = t.icon_button(state, (*id == chosen).then_some(t.accent));
+            crate::kit::button::icon(painter, *r, crate::kit::Icon::Play, ink);
         }
         for (button, r) in &layout.buttons {
             // What needs an arrangement is faint without one.
@@ -430,12 +464,14 @@ impl App {
 
         // The heads of the two lists.
         let head = |list: Rect| list.top() - HEAD_H * 0.5;
+        // Whether what is shown is what plays: the head says so.
+        let plays = if shown == chosen { "Plays" } else { "Not playing" };
         let says = match listed {
             Some(a) => {
                 let played = a.played(sections).len();
-                format!("Plays · {played} section{} · {}", if played == 1 { "" } else { "s" }, length(a.secs(sections)))
+                format!("{plays} · {played} section{} · {}", if played == 1 { "" } else { "s" }, length(a.secs(sections)))
             }
-            None => "Plays".to_string(),
+            None => plays.to_string(),
         };
         painter.text(pos2(layout.entries.left() + 4.0, head(layout.entries)), Align2::LEFT_CENTER, says, small.clone(), t.dim);
         let sections_head = pos2(layout.sections.left() + 4.0, head(layout.sections));
@@ -461,7 +497,8 @@ impl App {
 
         let clip = painter.with_clip_rect(layout.entries);
         // The entry that plays now is lit.
-        let playing = self.entry_now.filter(|_| self.playing).zip(listed).and_then(|(n, a)| a.entry_of(sections, n));
+        let playing =
+            self.entry_now.filter(|_| self.playing && shown == chosen).zip(listed).and_then(|(n, a)| a.entry_of(sections, n));
         match listed {
             Some(a) if a.entries.is_empty() => {
                 let hint = "Nothing plays yet: double-click a section, or drag it here";
@@ -489,7 +526,7 @@ impl App {
             None => {
                 let hint = match project.props.arrangements.is_empty() {
                     true => "The timeline plays as it lies. New makes an arrangement of the sections as they lie",
-                    false => "The timeline plays as it lies. Choose an arrangement above to play and change it",
+                    false => "The timeline is shown. Choose an arrangement above to change it; its ▶ makes it what plays",
                 };
                 hint_at(&clip, layout.entries, hint, &body, t.dim);
             }

@@ -150,16 +150,22 @@ fn an_entrys_count_is_set_by_its_buttons_and_its_cross_takes_it_out() {
 }
 
 #[test]
-fn the_row_on_top_chooses_what_plays_and_makes_and_applies_an_arrangement() {
+fn the_row_on_top_shows_one_its_play_mark_chooses_what_plays_and_it_makes_and_applies_one() {
     let mut rig = Rig::for_arranging("arranger-top");
     let chosen = |rig: &Rig| rig.app.session().view().arrangement;
     let live = chosen(&rig);
+    // A tab shows; what plays stays.
     rig.click(rig.arranger().tab(None).unwrap().center(), NONE);
-    assert_eq!(chosen(&rig), None);
-    assert!(rig.arranger().rows.is_empty());
-    assert!(rig.shows("The timeline plays as it lies. Choose an arrangement above to play and change it"));
-    rig.click(rig.arranger().tab(live).unwrap().center(), NONE);
     assert_eq!(chosen(&rig), live);
+    assert!(rig.arranger().rows.is_empty());
+    assert!(rig.shows("The timeline is shown. Choose an arrangement above to change it; its ▶ makes it what plays"));
+    // Its ▶ makes it what plays.
+    rig.click(rig.arranger().play(None).unwrap().center(), NONE);
+    assert_eq!(chosen(&rig), None);
+    rig.click(rig.arranger().play(live).unwrap().center(), NONE);
+    assert_eq!(chosen(&rig), live);
+    rig.click(rig.arranger().tab(live).unwrap().center(), NONE);
+    assert_eq!(rig.arranger().rows.len(), 3);
 
     rig.click(rig.arranger().button(ArrangementButton::New).unwrap().center(), NONE);
     let names =
@@ -203,4 +209,30 @@ fn the_entry_that_plays_is_followed_while_an_entry_repeats() {
     rig.wait(2.0);
     assert!((rig.cursor() - 3.0).abs() < 0.1, "on into the Verse: {}", rig.cursor());
     rig.key(Key::Space, NONE);
+}
+
+#[test]
+fn an_arrangement_shown_is_changed_while_another_plays_on_unchanged() {
+    let mut rig = Rig::for_arranging("arranger-shown");
+    let live = rig.app.session().view().arrangement;
+    rig.app.session_mut().run("arrangement.new", json!({ "name": "Short" })).unwrap();
+    rig.frame(vec![], NONE);
+    let list = |rig: &Rig, name: &str| -> Vec<u32> {
+        let project = rig.app.session().project();
+        project.props.arrangements.iter().find(|a| a.name == name).map(|a| a.entries.iter().map(|e| e.times).collect()).unwrap()
+    };
+    let (live_before, short_before) = (list(&rig, "Live"), list(&rig, "Short"));
+    rig.click(rig.arranger().play(live).unwrap().center(), NONE);
+    let short = rig.app.session().project().props.arrangements.iter().find(|a| a.name == "Short").map(|a| a.id);
+    rig.click(rig.arranger().tab(short).unwrap().center(), NONE);
+    rig.key(eframe::egui::Key::Space, NONE);
+    // A section double-clicked goes into Short, shown; Live plays on, as it was.
+    let section = rig.arranger().available[0].1.center();
+    rig.click(section, NONE);
+    rig.click(section, NONE);
+    assert_eq!(list(&rig, "Short").len(), short_before.len() + 1);
+    assert_eq!(list(&rig, "Live"), live_before);
+    assert_eq!(rig.app.session().view().arrangement, live);
+    assert!(rig.app.playing());
+    assert!(rig.texts_in(rig.arranger().zone).iter().any(|t| t.starts_with("Not playing · 4 sections")));
 }

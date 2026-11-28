@@ -17,6 +17,7 @@ pub(crate) const TASK_TITLE: Place = Place(Zone::LowerFrame, "Title line of a ta
 // The Arrangement panel.
 const A: Zone = Zone::ArrangementPanel;
 pub(crate) const ARR_TAB: Place = Place(A, "Tab of the timeline or of an arrangement");
+pub(crate) const ARR_PLAY: Place = Place(A, "The ▶ before a tab");
 pub(crate) const ARR_BUTTON: Place = Place(A, "Button New, Duplicate, Rename, Delete or Apply");
 pub(crate) const ARR_ENTRY: Place = Place(A, "Entry of what plays");
 pub(crate) const ARR_LESS: Place = Place(A, "Entry's − button");
@@ -80,6 +81,7 @@ const ACTED: &[Place] = &[
     TASK_CLOSE,
     TASK_TITLE,
     ARR_TAB,
+    ARR_PLAY,
     ARR_LESS,
     ARR_MORE,
     ARR_REMOVE,
@@ -120,6 +122,7 @@ const PRESSED: &[Place] = &[
     TASK_CLOSE,
     TASK_TITLE,
     ARR_TAB,
+    ARR_PLAY,
     ARR_BUTTON,
     ARR_ENTRY,
     ARR_LESS,
@@ -185,7 +188,9 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("PointingHand"),
     nothing(&[TASK_TITLE], Click, ANY, Keys::ANY, "the title only names the window; the press stays the window's, so nothing under it reacts"),
     // The Arrangement panel.
-    on(&[ARR_TAB], Click, ANY, Keys::ANY, "Chooses what plays: the timeline as it lies, or that arrangement, whose entries the panel then lists. On the press.")
+    on(&[ARR_TAB], Click, ANY, Keys::ANY, "Shows that arrangement's entries (or the timeline) to change, whatever plays. On the press.")
+        .cursor("PointingHand"),
+    on(&[ARR_PLAY], Click, ANY, Keys::ANY, "Makes that arrangement, or the timeline as it lies, what plays: its ▶ lights. What is shown stays. On the press.")
         .cursor("PointingHand"),
     on(&[ARR_BUTTON], Click, ANY, Keys::ANY, "Runs the button's action on the arrangement shown, when let go over the same button; a name is asked for in the palette.")
         .when("Let go beside the button it does nothing. All but New need an arrangement to be shown")

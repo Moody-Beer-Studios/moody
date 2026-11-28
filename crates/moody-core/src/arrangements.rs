@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 /// Times closer than this are the same place.
 const NEAR: f64 = 1e-6;
 
-const WHICH: &str = "An arrangement: its name, its id or its place counted from 1; empty is the one chosen";
+const WHICH: &str = "An arrangement: its name, its id or its place counted from 1; empty is the one the Arrangement window shows";
 
 pub(crate) fn actions() -> Vec<ActionDef> {
     const NEW: &[Param] = &[Param::text("name", "Name; empty numbers it", Some(""))];
@@ -55,6 +55,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             let id = made.id;
             edit_arrangements(t, |list| list.push(made))?;
             t.view.arrangement = Some(id);
+            t.view.arrangement_shown = None;
             Ok(())
         }),
         edit("arrangement.duplicate", "Duplicate arrangement", GLOBAL, ONE, has_arrangements, |t, a| {
@@ -69,6 +70,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
                 list.insert(after, made);
             })?;
             t.view.arrangement = Some(id);
+            t.view.arrangement_shown = None;
             Ok(())
         }),
         edit("arrangement.rename", "Rename arrangement", GLOBAL, RENAME, has_arrangements, |t, a| {
@@ -81,6 +83,9 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             edit_arrangements(t, |list| list.retain(|a| a.id != id))?;
             if t.view.arrangement == Some(id) {
                 t.view.arrangement = None;
+            }
+            if t.view.arrangement_shown == Some(Some(id)) {
+                t.view.arrangement_shown = None;
             }
             Ok(())
         }),
@@ -95,6 +100,25 @@ pub(crate) fn actions() -> Vec<ActionDef> {
                     "" => None,
                     text => Some(arrangement_arg(t, text)?.id),
                 };
+                // What is shown follows what plays again once they are the same.
+                if t.view.arrangement_shown == Some(t.view.arrangement) {
+                    t.view.arrangement_shown = None;
+                }
+                Ok(())
+            },
+        ),
+        edit(
+            "arrangement.show",
+            "Show an arrangement in the Arrangement window, whatever plays",
+            GLOBAL,
+            CHOOSE,
+            has_arrangements,
+            |t, a| {
+                let shown = match a.text("arrangement").trim() {
+                    "" => None,
+                    text => Some(arrangement_arg(t, text)?.id),
+                };
+                t.view.arrangement_shown = (shown != t.view.arrangement).then_some(shown);
                 Ok(())
             },
         ),
@@ -147,6 +171,7 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("arrangement.rename", "name arrangement, song structure, setlist"),
     ("arrangement.delete", "remove arrangement, song structure, setlist"),
     ("arrangement.choose", "switch arrangement, select arrangement, song structure, setlist, play order, timeline"),
+    ("arrangement.show", "look at arrangement, edit arrangement, tab, song structure, setlist"),
     ("arrangement.add_entry", "append section, repeat section, double chorus, song structure, setlist"),
     ("arrangement.remove_entry", "leave out section, skip section, drop section, song structure"),
     ("arrangement.set_repeats", "repeat section, repeat count, times, double chorus, play twice, song structure"),
@@ -175,12 +200,13 @@ fn as_it_lies(project: &Project) -> Vec<SectionId> {
 }
 
 /// The arrangement an argument names: by id, by name, or by its place counted from 1;
-/// empty is the one chosen.
+/// empty is the one the Arrangement window shows (what plays, unless another is shown).
 fn arrangement_arg(t: &Txn, text: &str) -> Result<Arrangement, Error> {
     let text = text.trim();
     let list = &t.project().props.arrangements;
     if text.is_empty() {
-        let chosen = list.iter().find(|a| Some(a.id) == t.view.arrangement);
+        let shown = t.view.arrangement_shown.unwrap_or(t.view.arrangement);
+        let chosen = list.iter().find(|a| Some(a.id) == shown);
         return chosen.cloned().ok_or_else(|| Error::Refused("no arrangement is chosen".into()));
     }
     let by_id = text.parse::<ArrangementId>().ok().and_then(|id| list.iter().find(|a| a.id == id));
@@ -367,6 +393,7 @@ fn apply(t: &mut Txn, which: &Arrangement) -> Result<(), Error> {
         starts.find(|(leg, _)| cursor >= leg.start - NEAR && cursor < leg.end).map_or(0.0, |(l, s)| s + cursor - l.start);
     t.view.range = None;
     t.view.arrangement = None;
+    t.view.arrangement_shown = None;
 
     let mut said: Vec<String> = t.view.note.take().map(|n| n.split("; ").map(String::from).collect()).unwrap_or_default();
     match split {
