@@ -3,6 +3,7 @@
 //! parameters, so that Moody can draw them.
 
 pub mod analyser;
+pub mod cloud;
 pub mod compressor;
 pub mod convolution;
 pub mod delay;
@@ -222,6 +223,7 @@ pub const BUILTINS: &[Builtin] = &[
         params: convolution::PARAMS,
         make: || Box::new(convolution::Convolution::default()),
     },
+    Builtin { name: "cloud", title: "Cloud", params: cloud::PARAMS, make: || Box::new(cloud::Cloud::default()) },
     Builtin { name: "delay", title: "Delay", params: delay::PARAMS, make: || Box::new(delay::Delay::default()) },
     Builtin { name: "utility", title: "Utility", params: utility::PARAMS, make: || Box::new(utility::Utility::default()) },
     Builtin { name: "tuner", title: "Tuner", params: tuner::PARAMS, make: || Box::new(tuner::Tuner::default()) },

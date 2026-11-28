@@ -777,3 +777,17 @@ fn a_spring_drips_on_hits_and_plucks() {
     assert!(rms_db(&x[RATE as usize / 2..RATE as usize * 3 / 4]) > -55.0, "the spring rings after a hit");
     assert!(rms_db(&x[RATE as usize * 13 / 2..]) < -60.0, "it has died away");
 }
+
+#[test]
+fn a_cloud_turns_plucks_to_haze() {
+    // Plucks into a cloud moved by octaves: they should dissolve into a shimmering haze.
+    let mut doc = Doc::of(plucks(2.0));
+    doc.track(None, true, |p| p.fx = vec![fx("cloud", &[("pitch", 4.0), ("feedback", 50.0), ("mix", 50.0)])]);
+    let mut engine = doc.engine();
+    engine.play();
+    let heard = engine.advance_heard(8.0);
+    hear("listen-reverbs", "cloud", &heard, RATE);
+    let x = mono(&heard);
+    let (playing, after) = (rms_db(&x[RATE as usize..RATE as usize * 2]), rms_db(&x[RATE as usize * 4..RATE as usize * 5]));
+    assert!(after > playing - 40.0, "the haze sounds on: {after:.1} dB after {playing:.1} dB");
+}
