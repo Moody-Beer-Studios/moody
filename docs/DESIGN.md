@@ -1938,12 +1938,12 @@ missing slot, with why. Some plug-ins take seconds over a step that must run on 
 window's thread (Helix Native, about 1.8 s to initialise); that one frame still waits.
 
 Built in, drawn in Moody's own UI and usable inline on the strip:
-**EQ, compressor, gate, limiter, saturator, reverb, shimmer, plate, gated reverb, delay, utility (gain / phase /
+**EQ, compressor, gate, limiter, saturator, reverb, shimmer, plate, gated reverb, reverse reverb, delay, utility (gain / phase /
 width / mono), tuner, spectrum analyser, loudness meter.** More reverbs are planned (spring,
-reverse, convolution, a granular cloud; the design page's `#reverbs`).
+convolution, a granular cloud; the design page's `#reverbs`).
 
 **As built (X-6).** The chooser offers EQ, Compressor, Limiter, Gate, Saturator, Reverb,
-Shimmer, Plate, Gated reverb, Delay, Utility, Tuner, Analyser and Loudness, in that order, before the plug-ins. A built-in's panel has its own
+Shimmer, Plate, Gated reverb, Reverse reverb, Delay, Utility, Tuner, Analyser and Loudness, in that order, before the plug-ins. A built-in's panel has its own
 picture under its title and its rows below it, the rows being the whole truth: every value
 is there, grouped under headings where it has groups ("Band 2"), scrolled by the wheel when
 they do not all fit. A number is dragged on its unit's law (a frequency by octaves, a time
@@ -1994,6 +1994,12 @@ click. A panel with a picture of frequencies is wider (360 points).
   the length anew; it opens again only once the sound has fallen 6 dB below. No pre-delay,
   so the cut lands on the beat. The picture is the wet sound's level held for the length
   and cut, the room it cut off dashed, *1/8 · 250 ms* at the top right and *Open* while it is.
+- **Reverse reverb**: each hit swells up behind it and stops dead a length later: note (Off,
+  or a note value on the tempo), length (500 ms, up to 2 s), size, decay, curve (*Swell*, a
+  room's tail backwards; *Even*, a straight rise), low cut, high cut, mix. A tail backwards
+  is noise rising to its end, so it is that convolved: 384 taps a side over the length, then
+  short allpasses the size sets. A swell leading into a note is Render in place and
+  Reverse on a copy (§8). The picture is four hits a length apart, each with its swell.
 - **Analyser**: the spectrum across the panel on octaves, with slope (dB/oct around
   1 kHz), averaging and peak hold; a click on it lets go of the held peaks.
 - **Loudness** (EBU R 128): integrated loudness large, momentary and short-term as bars

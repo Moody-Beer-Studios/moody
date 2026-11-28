@@ -10,8 +10,8 @@ use crate::mixer::db_text;
 use crate::theme::Theme;
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{
-    ParamDesc, Readout, Unit, analyser, compressor, delay, eq, gate, gated, limiter, loudness, plate, reverb, saturator, shimmer,
-    tuner,
+    ParamDesc, Readout, Unit, analyser, compressor, delay, eq, gate, gated, limiter, loudness, plate, reverb, reverse, saturator,
+    shimmer, tuner,
 };
 use moody_dsp::spectrum::Spectrum;
 
@@ -22,7 +22,7 @@ pub(crate) fn panel_width(name: &str) -> f32 {
     match name {
         "eq" | "analyser" => 360.0,
         "compressor" | "loudness" | "gate" | "tuner" => 236.0,
-        "limiter" | "reverb" | "shimmer" | "plate" | "gated" | "delay" | "saturator" => 220.0,
+        "limiter" | "reverb" | "shimmer" | "plate" | "gated" | "reverse" | "delay" | "saturator" => 220.0,
         _ => 196.0,
     }
 }
@@ -36,7 +36,7 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "limiter" => 64.0,
         "reverb" | "plate" => 72.0,
         "shimmer" => 96.0,
-        "gated" => 80.0,
+        "gated" | "reverse" => 80.0,
         "gate" => (height - 100.0).clamp(80.0, 110.0),
         "delay" => 80.0,
         "saturator" => (height - 100.0).clamp(80.0, 120.0),
@@ -53,10 +53,10 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
 pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String {
     // Filters that are out of the way at the end of their range say so.
     let off = match (builtin, desc.name) {
-        ("compressor", "sidechain_hp") | ("reverb" | "shimmer" | "plate" | "gated" | "delay", "low_cut") | ("gate", "key_hp") => {
-            value <= desc.min + 0.5
-        }
-        ("reverb" | "shimmer" | "gated" | "delay", "high_cut") | ("gate", "key_lp") => value >= desc.max - 0.5,
+        ("compressor", "sidechain_hp")
+        | ("reverb" | "shimmer" | "plate" | "gated" | "reverse" | "delay", "low_cut")
+        | ("gate", "key_hp") => value <= desc.min + 0.5,
+        ("reverb" | "shimmer" | "gated" | "reverse" | "delay", "high_cut") | ("gate", "key_lp") => value >= desc.max - 0.5,
         _ => false,
     };
     if off {
@@ -636,6 +636,49 @@ pub(crate) fn draw_gated(painter: &Painter, t: &Theme, view: Rect, value: &dyn F
     if readout.is_some_and(|r| r.get(gated::OPEN) > 0.5) {
         painter.text(pos2(area.left() + 6.0, area.top() + 3.0), Align2::LEFT_TOP, "Open", FontId::monospace(9.0), t.meter);
     }
+}
+
+/// The reverse reverb: four hits, each the length apart, and behind each its swell rising
+/// to the next and stopping dead there; the length at the top right.
+pub(crate) fn draw_reverse(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64, readout: Option<&Readout>) {
+    let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 14.0));
+    painter.rect_filled(area, 3.0, t.bg);
+    let ms = readout
+        .map(|r| r.get(reverse::LENGTH_MS) as f64)
+        .filter(|ms| *ms > 0.0)
+        .unwrap_or_else(|| delay::time_ms(value(reverse::NOTE), value(reverse::LENGTH), 120.0));
+    let (decay, even) = (value(reverse::DECAY) * 1000.0, value(reverse::CURVE) >= 0.5);
+    let span = ms * 4.0;
+    // Room above the swells for the length.
+    let plot = Rect::from_min_max(area.min + vec2(6.0, 16.0), area.max - vec2(6.0, 6.0));
+    let x = |at: f64| plot.left() + plot.width() * (at / span).clamp(0.0, 1.0) as f32;
+    let y = |db: f64| plot.top() + plot.height() * (-db / 48.0).clamp(0.0, 1.0) as f32;
+    // The swell's level a share `f` of the way to its end, dB.
+    let level = |f: f64| if even { 20.0 * f.max(1e-3).log10() } else { -60.0 * (1.0 - f) * ms / decay.max(1.0) };
+    for hit in 0..4 {
+        let start = ms * hit as f64;
+        let mut swell = vec![pos2(x(start), plot.bottom())];
+        let steps = 32;
+        for k in 1..=steps {
+            let f = k as f64 / steps as f64;
+            swell.push(pos2(x(start + ms * f), y(level(f))));
+        }
+        swell.push(pos2(x(start + ms), plot.bottom()));
+        painter.add(Shape::convex_polygon(swell.clone(), t.accent.gamma_multiply(0.22), Stroke::NONE));
+        painter.add(Shape::line(swell, Stroke::new(1.4, t.accent)));
+        painter.line_segment([pos2(x(start), plot.top()), pos2(x(start), plot.bottom())], Stroke::new(1.4, t.text));
+    }
+    painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    small(painter, t, pos2(area.left(), area.bottom() + 2.0), Align2::LEFT_TOP, "0");
+    let span_text = if span >= 1000.0 { format!("{:.1} s", span / 1000.0) } else { format!("{span:.0} ms") };
+    small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, span_text);
+    let note = value(reverse::NOTE).round() as usize;
+    let time = if ms >= 1000.0 { format!("{:.2} s", ms / 1000.0) } else { format!("{ms:.0} ms") };
+    let said = match delay::NOTES.get(note).filter(|_| note > 0) {
+        Some(name) => format!("{name} · {time}"),
+        None => time,
+    };
+    painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, said, FontId::monospace(9.0), t.dim);
 }
 
 /// The analyser: its spectrum across the panel, on octaves, with its peaks held.
