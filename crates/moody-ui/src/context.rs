@@ -59,6 +59,11 @@ pub(crate) enum Target {
     Automation(AutoId),
     /// The foot of the track list (T-10).
     Foot,
+    /// A note or a hit in the Editor, which is selected first; and the notes' empty space.
+    Notes,
+    NotesEmpty,
+    /// A controller event in a lane under the notes, selected first.
+    ControlEvents,
     /// The labels of the global lanes, and the corner above the headers: the four lanes
     /// with ticks.
     GlobalLanes,
@@ -290,6 +295,30 @@ const GLOBAL_LANES: &[&str] = &[crate::lanes::TOGGLE_ALL];
 const MASTER: &[&str] = &["master.set_gain", "fx.add", "track.set_output"];
 const FX: &[&str] = &[crate::mixer::OPEN_WINDOW, "-", "fx.toggle_bypass", "-", "fx.remove"];
 const PLUGIN: &[&str] = &[crate::commands::OPEN_EDITOR, "-", "fx.toggle_bypass", "-", "fx.remove"];
+/// What a selected note's menu does, the Editor menu's lines for notes.
+const NOTES: &[&str] = &[
+    "note.cut",
+    "note.copy",
+    "note.paste",
+    "note.duplicate",
+    "-",
+    "note.quantize",
+    "note.transpose",
+    "note.toggle_mute",
+    "note.set_channel",
+    "-",
+    "›Velocity",
+    "note.set_velocity",
+    "note.adjust_velocity",
+    "note.level_velocity",
+    "note.tilt_velocity",
+    "‹",
+    "-",
+    "note.delete",
+];
+const NOTES_EMPTY: &[&str] = &["note.paste", "editor.select_all", "-", "note.add"];
+const CONTROL_EVENTS: &[&str] =
+    &["control.cut", "control.copy", "control.paste", "-", "control.set_value", "control.to_automation", "-", "control.delete"];
 const SEND: &[&str] = &["send.toggle_pre", "send.toggle_mute", "-", "send.remove"];
 const AUTOMATION: &[&str] = &[
     "automation.clear_range",
@@ -332,6 +361,9 @@ pub(crate) const LISTS: &[&[&str]] = &[
     AUTOMATION,
     FOOT,
     GLOBAL_LANES,
+    NOTES,
+    NOTES_EMPTY,
+    CONTROL_EVENTS,
 ];
 
 impl Target {
@@ -361,6 +393,9 @@ impl Target {
             Target::Send(_) => SEND,
             Target::Automation(_) => AUTOMATION,
             Target::Foot => FOOT,
+            Target::Notes => NOTES,
+            Target::NotesEmpty => NOTES_EMPTY,
+            Target::ControlEvents => CONTROL_EVENTS,
             Target::GlobalLanes => GLOBAL_LANES,
             Target::Tools
             | Target::Message(..)

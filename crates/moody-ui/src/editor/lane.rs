@@ -377,6 +377,23 @@ impl App {
         self.set_editor_lanes(item, lanes);
     }
 
+    /// A right press in lane `ln`: on a controller event, it is selected alone when it was
+    /// not and the events' menu opens. The velocity lane and a lane's empty space have none.
+    pub(super) fn right_on_control(&mut self, p: Pos2, layout: &EditorLayout, ln: usize, item: ItemId) {
+        let lane = &layout.lanes[ln];
+        let (rect, lane) = (lane.rect, &lane.control);
+        if lane.kind.is_none() {
+            return;
+        }
+        let near = lane.events.iter().filter(|(_, at, _)| (*at - p).length() <= REACH && rect.contains(*at));
+        let Some((n, ..)) = near.min_by(|a, b| (a.1 - p).length().total_cmp(&(b.1 - p).length())).copied() else { return };
+        self.did(places::CONTROL_EVENT, Kind::Right);
+        if !self.selected_events(item).contains(&n) {
+            self.select_events(item, [n]);
+        }
+        self.open_context_on(p, crate::context::Target::ControlEvents);
+    }
+
     /// A press in lane `n` while it shows a controller.
     pub(super) fn press_control(&mut self, p: Pos2, layout: &EditorLayout, ln: usize, item: &Item, mods: Modifiers, now: f64) {
         let lane = &layout.lanes[ln];

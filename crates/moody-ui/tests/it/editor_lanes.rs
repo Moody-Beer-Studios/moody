@@ -427,3 +427,21 @@ fn the_program_lane_shows_each_program_as_a_block_with_its_name() {
     rig.frame(vec![], NONE);
     assert_eq!(rig.editor().lanes[0].control.events.len(), 3);
 }
+
+#[test]
+fn a_right_click_on_a_controller_event_opens_the_events_menu() {
+    let (mut rig, id) = keys("lanes-event-menu");
+    show_wheel(&mut rig);
+    rig.app.session_mut().run("control.add", json!({ "kind": "cc1", "beat": 2.0, "value": 64 })).unwrap();
+    rig.frame(vec![], NONE);
+    let n = rig.editor().lanes[0].control.events.iter().find(|(_, _, v)| *v == 64).unwrap().0;
+    let dot = rig.editor().lanes[0].event(n).unwrap();
+    rig.right_click(dot, NONE);
+    let ids = rig.menu_ids();
+    assert!(ids.contains(&"control.delete") && ids.contains(&"control.to_automation"), "{ids:?}");
+    rig.choose("Delete controller events");
+    assert_eq!(events(&rig, id, WHEEL), [(0, 30)]);
+    // The lane's empty space has no menu.
+    rig.right_click(in_lane(&rig, 5.0 * BEAT, 100), NONE);
+    assert!(rig.app.context_menu().is_none());
+}
