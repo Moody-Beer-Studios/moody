@@ -75,3 +75,30 @@ fn the_headers_chip_counts_the_fx_and_its_list_bypasses_them_opens_their_windows
     assert_eq!(rig.texts_in(chip(&rig, 0)), ["fx3"]);
     assert_eq!(rig.tracks()[1].props.fx.len(), 0);
 }
+
+#[test]
+fn the_cross_at_the_end_of_a_line_in_the_headers_list_removes_that_fx_and_the_list_stays() {
+    let mut rig = Rig::with_tracks("fx-list-remove", &["vocal"]);
+    rig.on_track(0, "fx.add", json!({ "kind": "compressor" }));
+    rig.on_track(0, "fx.add", json!({ "kind": "eq" }));
+    let chain = |rig: &Rig| rig.tracks()[0].props.fx.iter().map(|slot| slot.id).collect::<Vec<_>>();
+    let before = chain(&rig);
+    rig.click(rig.head(0).fx.unwrap().center(), NONE);
+    let list = rig.app.fx_list_layout().unwrap();
+    // The cross sits at the end of the line, after its tag.
+    let row = &list.rows[0];
+    assert!(row.rect.contains_rect(row.remove) && row.remove.center().x > row.rect.center().x);
+    let tag = rig.texts_in(row.rect).into_iter().find(|t| t == "built-in");
+    assert!(tag.is_some());
+    rig.move_to(row.rect.center(), NONE);
+    rig.look_at("cross", list.rect.expand(6.0));
+
+    rig.click(row.remove.center(), NONE);
+    assert_eq!(chain(&rig), [before[1]]);
+    let list = rig.app.fx_list_layout().expect("the list stays open");
+    assert_eq!(list.rows.len(), 1);
+    assert_eq!(rig.texts_in(rig.head(0).fx.unwrap()), ["fx1"]);
+    // One undo step brings it back.
+    rig.key(Key::Z, CMD);
+    assert_eq!(chain(&rig), before);
+}

@@ -53,9 +53,9 @@ win.addEventListener('contextmenu', e => {
 function fxPop(tid, anchor) {
   closeFloats(); const t = byId(tid); const wr = win.getBoundingClientRect(), r = anchor.getBoundingClientRect();
   const p = document.createElement('div'); p.className = 'pop';
-  p.innerHTML = `<div class="ph">${ic('fx', 's12')}${esc(t.name)} · fx chain</div>` + (t.inst ? `<div class="irow" data-act="plug" data-t="${t.id}" data-v="inst"><i class="dot"></i><span class="name">${esc(t.inst)}</span><span class="open">${ic('open', 's12')}</span></div>` : '') +
-    t.fx.map((f, i) => `<div class="irow" data-act="plug" data-t="${t.id}" data-v="${i}"><i class="dot ${f.on ? '' : 'off'}" data-act="bypass" data-t="${t.id}" data-v="${i}" ${tip('Bypass', '', 'fx.toggle_bypass')}></i><span class="name">${esc(f.n)}</span>${f.plug ? '' : `<span class="k">built-in</span>`}<span class="open">${ic('open', 's12')}</span></div>`).join('') +
-    `<div class="irow add" data-act="toast" data-v="Chooses an fx in the palette">${ic('plus', 's12')}<span class="name">Add fx</span><span class="k">palette</span></div>` +
+  p.innerHTML = `<div class="ph">${ic('fx', 's12')}${esc(t.name)} · fx chain</div>` + (t.inst ? `<div class="irow" data-act="plug" data-t="${t.id}" data-v="inst"><i class="dot"></i><span class="name">${esc(t.inst)}</span><button class="rm" data-act="rmfx" data-t="${t.id}" data-v="inst" ${tip('Remove', '', 'fx.remove')}>${ic('close', 's12')}</button></div>` : '') +
+    t.fx.map((f, i) => `<div class="irow" data-act="plug" data-t="${t.id}" data-v="${i}"><i class="dot ${f.on ? '' : 'off'}" data-act="bypass" data-t="${t.id}" data-v="${i}" ${tip('Bypass', '', 'fx.toggle_bypass')}></i><span class="name">${esc(f.n)}</span>${f.plug ? '' : `<span class="k">built-in</span>`}<button class="rm" data-act="rmfx" data-t="${t.id}" data-v="${i}" ${tip('Remove', '', 'fx.remove')}>${ic('close', 's12')}</button></div>`).join('') +
+    `<div class="irow add" data-act="toast" data-v="Chooses an fx in the palette">${ic('plus', 's12')}<span class="name">Add fx</span><span class="k">palette</span><span class="rm"></span></div>` +
     (t.sends.length ? `<div class="ph" style="padding-top:8px">${ic('path', 's12')}Sends</div>` + t.sends.map(s => `<div class="irow"><span class="name">→ ${esc(byId(s.to).name)}</span><span class="k mono">${s.lvl} dB</span></div>`).join('') : '');
   placeFloat(p, r.left - wr.left, r.bottom - wr.top + 4);
 }
@@ -114,6 +114,10 @@ function act(a, el, e) {
     case 'glanesall': toggleGlobalLanes(); return;
     case 'glanemenu': { const wr = win.getBoundingClientRect(), r = el.getBoundingClientRect(); return glaneMenu(r.left - wr.left, r.bottom - wr.top + 2); }
     case 'bypass': { const t = byId(tid); const f = v === 'inst' ? null : t.fx[+v]; if (f) { f.on = !f.on; S.msg = `${f.on ? 'Turned on' : 'Bypassed'} ${f.n} on ${t.name}`; } const pop = el.closest('.pop'); render(); if (pop) fxPop(tid, win.querySelector(`.hdr[data-t="${tid}"] [data-act="fxpop"]`) || win); return; }
+    case 'rmfx': { // the cross at the end of a chain's line: the list stays open
+      const t = byId(tid), n = v === 'inst' ? t.inst : t.fx[+v].n; if (v === 'inst') t.inst = null; else t.fx.splice(+v, 1);
+      S.plugwins = S.plugwins.filter(p => p.key !== tid + ':' + v); S.detail = null; S.msg = `Removed ${n} from ${t.name}`;
+      const pop = el.closest('.pop'); render(); if (pop) fxPop(tid, win.querySelector(`.hdr[data-t="${tid}"] [data-act="fxpop"]`) || win); return; }
     case 'closepw': S.plugwins = S.plugwins.filter(p => p.key !== v); return render();
     case 'auto': { const t = byId(tid); const o = ['read', 'touch', 'latch', 'off']; t.auto = o[(o.indexOf(t.auto) + 1) % o.length]; return render(); }
     case 'isec': S.isec[v] = !S.isec[v]; return render();

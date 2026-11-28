@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 121 on 2026-11-28 (published from here: the menus with submenus, an Editor menu and shorter right-click menus, as built, in `#menus`; the mock's part 13 holds the menus before and now).
+Pulled from Version 122 on 2026-11-28 (published from here: a cross that removes an fx on the lines of the header's fx list and the inspector, in `#plugins`; the mock shows it on both).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

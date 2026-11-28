@@ -1,7 +1,8 @@
 //! The list of a track's fx that the chip in its header opens (the design page's
 //! `plugins`): a way to an fx without the mixer. It stays a list: for each fx of the
 //! chain a dot that bypasses it and its name, which opens its window, and "Add fx" at the
-//! end. It lies over the window under the chip until a line is chosen, the chip is
+//! end. The cross at the end of a line, shown while the pointer is on it, removes the fx.
+//! It lies over the window under the chip until a line is chosen, the chip is
 //! pressed again, Escape, or a press beside it.
 
 use crate::app::App;
@@ -38,6 +39,28 @@ pub struct FxListRow {
     pub rect: Rect,
     /// The dot that bypasses it.
     pub dot: Rect,
+    /// The cross at its end that removes it, drawn while the pointer is on the line.
+    pub remove: Rect,
+}
+
+/// The side of the cross at the end of a line.
+const CROSS: f32 = 18.0;
+/// How far in from a line's end its cross is.
+const CROSS_INSET: f32 = 4.0;
+
+/// Where the tags of a chain's lines end, Add fx's too: before the cross, whether it is
+/// drawn or not, so the tags stay put and in one column.
+pub(crate) fn tag_end(line: Rect) -> f32 {
+    line.right() - CROSS_INSET - CROSS - 4.0
+}
+
+impl FxListRow {
+    /// The line of `fx` in `rect`, its dot `dot_w` wide at the start and its cross at the end.
+    pub(crate) fn new(fx: FxId, rect: Rect, dot_w: f32) -> Self {
+        let dot = Rect::from_min_size(rect.min, vec2(dot_w, rect.height()));
+        let remove = Rect::from_center_size(pos2(rect.right() - CROSS_INSET - CROSS * 0.5, rect.center().y), vec2(CROSS, CROSS));
+        FxListRow { fx, rect, dot, remove }
+    }
 }
 
 /// Where the parts of the open list are.
@@ -62,10 +85,7 @@ impl App {
         let y = at.y.min(window.bottom() - 6.0 - height).max(window.top() + 6.0);
         let rect = Rect::from_min_size(pos2(x, y), vec2(WIDTH, height));
         let row = |n: usize| Rect::from_min_size(pos2(rect.left(), rect.top() + PAD + n as f32 * ROW_H), vec2(WIDTH, ROW_H));
-        let rows = chain.iter().enumerate().map(|(n, slot)| {
-            let rect = row(n + 1);
-            FxListRow { fx: slot.id, rect, dot: Rect::from_min_size(rect.min, vec2(24.0, ROW_H)) }
-        });
+        let rows = chain.iter().enumerate().map(|(n, slot)| FxListRow::new(slot.id, row(n + 1), 24.0));
         Some(FxListLayout { track, rect, heading: row(0), rows: rows.collect(), add: row(chain.len() + 1) })
     }
 
@@ -102,10 +122,15 @@ impl App {
             }
             return;
         };
-        const LINE: FxLinePlaces = FxLinePlaces { dot: places::FXLIST_DOT, name: places::FXLIST_NAME, add: places::FXLIST_ADD };
+        const LINE: FxLinePlaces = FxLinePlaces {
+            dot: places::FXLIST_DOT,
+            name: places::FXLIST_NAME,
+            remove: places::FXLIST_REMOVE,
+            add: places::FXLIST_ADD,
+        };
         if let Some(row) = layout.rows.iter().find(|row| row.rect.contains(p)) {
-            // The list goes once a window is opened; a bypass leaves it.
-            if !row.dot.contains(p) {
+            // The list goes once a window is opened; a bypass or a removal leaves it.
+            if !row.dot.contains(p) && !row.remove.contains(p) {
                 self.fx_list.open = None;
             }
             self.press_fx_line(&LINE, row, p);
@@ -137,18 +162,21 @@ impl App {
         let instrument = self.instrument_of(layout.track);
         for (row, slot) in layout.rows.iter().zip(&track.props.fx) {
             lift(row.rect);
-            draw_fx_line(&painter, t, row.rect, left, layout.rect.right() - 10.0, slot, fx_tag(slot, instrument));
+            draw_fx_line(&painter, t, row, left, slot, fx_tag(slot, instrument), self.fx_list.hover);
         }
         lift(layout.add);
-        draw_add_fx(&painter, t, layout.add, left, layout.rect.right() - 10.0);
+        draw_add_fx(&painter, t, layout.add, left, tag_end(layout.add));
     }
 
     /// A press on a line of a chain, in the header's list or the inspector: on its dot it
-    /// bypasses the fx, elsewhere it opens the fx's window.
+    /// bypasses the fx, on its cross it removes it, elsewhere it opens the fx's window.
     pub(crate) fn press_fx_line(&mut self, places: &FxLinePlaces, row: &FxListRow, p: Pos2) {
         if row.dot.contains(p) {
             self.did(places.dot, Kind::Click);
             self.act("fx.toggle_bypass", json!({ "fx": row.fx.to_string() }));
+        } else if row.remove.contains(p) {
+            self.did(places.remove, Kind::Click);
+            self.act("fx.remove", json!({ "fx": row.fx.to_string() }));
         } else {
             self.did(places.name, Kind::Click);
             self.open_fx_window(row.fx);
@@ -203,6 +231,7 @@ impl App {
 pub(crate) struct FxLinePlaces {
     pub dot: Place,
     pub name: Place,
+    pub remove: Place,
     pub add: Place,
 }
 
@@ -215,8 +244,21 @@ pub(crate) fn fx_tag(slot: &FxSlot, instrument: Option<FxId>) -> &'static str {
     }
 }
 
-/// A line of a chain in `row`: the dot at `left`, the name after it, the tag ending at `end`.
-pub(crate) fn draw_fx_line(painter: &Painter, t: &Theme, row: Rect, left: f32, end: f32, slot: &FxSlot, tag: &str) {
+/// A line of a chain: the dot at `left`, the name after it, the tag before the cross, and
+/// the cross while `hover` is on the line.
+pub(crate) fn draw_fx_line(
+    painter: &Painter,
+    t: &Theme,
+    line: &FxListRow,
+    left: f32,
+    slot: &FxSlot,
+    tag: &str,
+    hover: Option<Pos2>,
+) {
+    let (row, end) = (line.rect, tag_end(line.rect));
+    if hover.is_some_and(|p| row.contains(p)) {
+        crate::kit::button::close(painter, t, line.remove, crate::kit::State::hovered(line.remove, hover));
+    }
     let (body, small) = (FontId::proportional(12.0), FontId::proportional(10.0));
     // The dot: full while the fx works, a ring while it is bypassed.
     let dot = pos2(left + 4.0, row.center().y);

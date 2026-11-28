@@ -114,6 +114,7 @@ pub(crate) const PROPS_REST: Place = Place(Zone::Properties, "Properties window 
 // The list of a track's fx that its header's chip opens.
 pub(crate) const FXLIST_DOT: Place = Place(Zone::FxList, "Dot before an fx");
 pub(crate) const FXLIST_NAME: Place = Place(Zone::FxList, "Line of an fx or of the instrument");
+pub(crate) const FXLIST_REMOVE: Place = Place(Zone::FxList, "Cross at the end of an fx's line");
 pub(crate) const FXLIST_ADD: Place = Place(Zone::FxList, "The line Add fx");
 pub(crate) const FXLIST_REST: Place = Place(Zone::FxList, "Fx list elsewhere");
 
@@ -193,6 +194,7 @@ const ACTED: &[Place] = &[
     PROPS_REST,
     FXLIST_DOT,
     FXLIST_NAME,
+    FXLIST_REMOVE,
     FXLIST_ADD,
     FXLIST_REST,
     CONVERSATION_RESOLVE,
@@ -262,6 +264,7 @@ const LEFT_ONLY: &[Place] = &[
     PROPS_REST,
     FXLIST_DOT,
     FXLIST_NAME,
+    FXLIST_REMOVE,
     FXLIST_ADD,
     FXLIST_REST,
     CONVERSATION_RESOLVE,
@@ -418,6 +421,8 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[FXLIST_DOT], Click, ANY, Keys::ANY, "Bypasses that fx, or has it work again. On the press; the list stays open.")
         .when("Full while the fx works, a ring while it is bypassed. The instrument's dot is the same"),
     on(&[FXLIST_NAME], Click, ANY, Keys::ANY, "Opens that fx's window, a built-in's inside the main window and a plug-in's own editor, and closes the list. On the press."),
+    on(&[FXLIST_REMOVE], Click, ANY, Keys::ANY, "Removes that fx from the chain, its window and its automation with it, as one undo step. On the press; the list stays open.")
+        .when("Drawn while the pointer is on the line"),
     on(&[FXLIST_ADD], Click, ANY, Keys::ANY, "Asks for an fx in the palette, which is added at the end of the track's chain, and closes the list. On the press."),
     nothing(&[FXLIST_REST], Click, ANY, Keys::ANY, "the heading and the margins only say; the press stays the list's. A press beside the list closes it and goes to what it lands on"),
     // A conversation open at its pin.

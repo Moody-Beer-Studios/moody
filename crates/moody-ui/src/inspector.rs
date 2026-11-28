@@ -5,7 +5,7 @@
 //! the tracks and follows the selection; `I` and the top bar's button open and close it.
 
 use crate::app::App;
-use crate::fxlist::{FxLinePlaces, FxListRow, draw_add_fx, draw_fx_line, fx_tag};
+use crate::fxlist::{FxLinePlaces, FxListRow, draw_add_fx, draw_fx_line, fx_tag, tag_end};
 use crate::gestures::Kind;
 use crate::gestures::inspector as places;
 use crate::pointer::Part;
@@ -112,10 +112,7 @@ impl App {
         layout.track = Some(track);
         let mut y = title.bottom();
         let line = |y: f32| Rect::from_min_max(pos2(rect.left() + PAD, y), pos2(rect.right() - PAD, y + ROW_H));
-        let row = |fx, y: f32| {
-            let rect = line(y);
-            FxListRow { fx, rect, dot: Rect::from_min_size(rect.min, vec2(DOT_W, ROW_H)) }
-        };
+        let row = |fx, y: f32| FxListRow::new(fx, line(y), DOT_W);
         let instrument = self.instrument_of(track);
         if let Some(fx) = instrument {
             layout.headings.push(Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), HEAD_H)));
@@ -165,7 +162,8 @@ impl App {
     }
 
     fn inspector_press(&mut self, layout: &InspectorLayout, p: Pos2) {
-        const LINE: FxLinePlaces = FxLinePlaces { dot: places::DOT, name: places::NAME, add: places::ADD };
+        const LINE: FxLinePlaces =
+            FxLinePlaces { dot: places::DOT, name: places::NAME, remove: places::REMOVE, add: places::ADD };
         if let Some(row) = layout.instrument.iter().chain(&layout.fx).find(|row| row.rect.contains(p)) {
             self.press_fx_line(&LINE, row, p);
         } else if let (Some(track), Some(_)) = (layout.track, layout.add.filter(|add| add.contains(p))) {
@@ -218,13 +216,13 @@ impl App {
             let Some(slot) = track.props.fx.iter().find(|slot| slot.id == row.fx) else { continue };
             painter.rect_filled(row.rect, 4.0, ground(row.rect));
             // The instrument has a part of its own, so it needs no tag.
-            draw_fx_line(&painter, t, row.rect, row.rect.left() + 6.0, row.rect.right() - 8.0, slot, fx_tag(slot, None));
+            draw_fx_line(&painter, t, row, row.rect.left() + 6.0, slot, fx_tag(slot, None), self.inspector.hover);
         }
         if let Some(add) = layout.add {
             if over(add) {
                 painter.rect_filled(add, 4.0, t.button);
             }
-            draw_add_fx(&painter, t, add, add.left() + 6.0, add.right() - 8.0);
+            draw_add_fx(&painter, t, add, add.left() + 6.0, tag_end(add));
         }
         let bottom = layout.title.top() + layout.height;
         painter.hline(rect.x_range(), bottom, Stroke::new(1.0, t.line));

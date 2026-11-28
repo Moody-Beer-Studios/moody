@@ -145,3 +145,23 @@ fn the_inspector_stays_beside_the_timeline_with_the_mixer_open_and_is_kept_with_
     let reopened = Rig::open("inspector-mixer", vec![store.dir().to_path_buf()]);
     assert!(reopened.app.inspector_layout().is_some());
 }
+
+#[test]
+fn the_cross_at_the_end_of_an_inspectors_line_removes_that_fx_as_one_undo_step() {
+    let mut rig = Rig::with_tracks("inspector-remove", &["vocal"]);
+    rig.on_track(0, "fx.add", json!({ "kind": "compressor" }));
+    rig.on_track(0, "fx.add", json!({ "kind": "eq" }));
+    rig.key(Key::I, NONE);
+    let chain = |rig: &Rig| rig.tracks()[0].props.fx.iter().map(|slot| slot.id).collect::<Vec<_>>();
+    let before = chain(&rig);
+    let lines = layout(&rig);
+    rig.move_to(lines.fx[1].rect.center(), NONE);
+    rig.look_at("cross", lines.fx[0].rect.union(lines.add.unwrap()).expand(8.0));
+
+    rig.click(lines.fx[1].remove.center(), NONE);
+    assert_eq!(chain(&rig), [before[0]]);
+    assert_eq!(layout(&rig).fx.len(), 1);
+    assert!(rig.app.fx_windows().is_empty(), "no window opened");
+    rig.key(Key::Z, CMD);
+    assert_eq!(chain(&rig), before);
+}
