@@ -731,3 +731,27 @@ fn a_reverse_reverb_swells_into_each_beat() {
     assert!(at(2.9, 2.98) > at(2.55, 2.65) + 6.0, "it swells: {:.1} then {:.1} dB", at(2.55, 2.65), at(2.9, 2.98));
     assert!(at(3.3, 4.0) < -60.0, "it stops: {:.1} dB", at(3.3, 4.0));
 }
+
+#[test]
+fn a_convolution_through_moodys_hall_and_cabinet() {
+    // The plucks in the hall: dense and smooth, the lows lasting longest.
+    let mut doc = Doc::of(plucks(2.0));
+    doc.track(None, true, |p| p.fx = vec![fx("convolution", &[("response", 1.0), ("mix", 40.0)])]);
+    let mut engine = doc.engine();
+    engine.play();
+    let heard = engine.advance_heard(5.0);
+    hear("listen-reverbs", "convolution-hall", &heard, RATE);
+    let x = mono(&heard);
+    let (playing, after) = (rms_db(&x[RATE as usize..RATE as usize * 2]), rms_db(&x[RATE as usize * 5 / 2..RATE as usize * 3]));
+    assert!(after > playing - 40.0, "the hall rings on: {after:.1} dB after {playing:.1} dB");
+
+    // The plucks through the cabinet, all wet: a boxy, dark guitar.
+    let mut doc = Doc::of(plucks(2.0));
+    doc.track(None, true, |p| p.fx = vec![fx("convolution", &[("response", 4.0), ("mix", 100.0), ("low_cut", 20.0)])]);
+    let mut engine = doc.engine();
+    engine.play();
+    let heard = engine.advance_heard(2.5);
+    hear("listen-reverbs", "convolution-cabinet", &heard, RATE);
+    let x = mono(&heard);
+    assert!(splatter_db(&x, RATE, 8000.0) < rms_db(&x) - 30.0, "the cabinet takes the top off");
+}

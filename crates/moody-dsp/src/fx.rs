@@ -4,6 +4,7 @@
 
 pub mod analyser;
 pub mod compressor;
+pub mod convolution;
 pub mod delay;
 pub mod eq;
 pub mod gate;
@@ -213,6 +214,12 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin { name: "plate", title: "Plate", params: plate::PARAMS, make: || Box::new(plate::Plate::default()) },
     Builtin { name: "gated", title: "Gated reverb", params: gated::PARAMS, make: || Box::new(gated::Gated::default()) },
     Builtin { name: "reverse", title: "Reverse reverb", params: reverse::PARAMS, make: || Box::new(reverse::Reverse::default()) },
+    Builtin {
+        name: "convolution",
+        title: "Convolution",
+        params: convolution::PARAMS,
+        make: || Box::new(convolution::Convolution::default()),
+    },
     Builtin { name: "delay", title: "Delay", params: delay::PARAMS, make: || Box::new(delay::Delay::default()) },
     Builtin { name: "utility", title: "Utility", params: utility::PARAMS, make: || Box::new(utility::Utility::default()) },
     Builtin { name: "tuner", title: "Tuner", params: tuner::PARAMS, make: || Box::new(tuner::Tuner::default()) },
