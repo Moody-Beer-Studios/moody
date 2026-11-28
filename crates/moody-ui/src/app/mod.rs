@@ -328,6 +328,8 @@ pub struct App {
     pub(crate) editors_due: Vec<(moody_model::FxId, Option<(f64, f64)>)>,
     /// What the status line said last, oldest first: its message's click lists them.
     pub(crate) messages: Vec<String>,
+    /// The tooltip a zone asked for while it was drawn (`tips.rs`).
+    pub(crate) tip: std::cell::RefCell<Option<crate::tips::Tip>>,
     view_changed: f64,
     view_kept: Option<ViewState>,
     /// Since when (in egui time) the document has had unsaved changes.
@@ -632,6 +634,7 @@ impl App {
             view_seen: None,
             editors_due: Vec::new(),
             messages: Vec::new(),
+            tip: Default::default(),
             view_changed: 0.0,
             view_kept: None,
             dirty_since: None,
@@ -1469,7 +1472,10 @@ impl App {
                     crate::inspector::Left::Tracks => self.track_list_ui(ui),
                 });
         }
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| self.timeline(ui));
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| {
+            self.timeline(ui);
+            self.show_tip(ui);
+        });
         self.fx_windows_ui(ctx);
         self.fx_list_ui(ctx);
         self.comment_list_ui(ctx);

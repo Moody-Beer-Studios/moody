@@ -474,6 +474,8 @@ pub(crate) struct Mixer {
     /// Where the pointer is over the mixer and whether its button is down, for the
     /// buttons it lifts.
     pub pointed: Option<(Pos2, bool)>,
+    /// The mixer's pointer this frame, for the tooltips.
+    pub seen: Option<crate::pointer::Pointer>,
     /// The fx whose parameters are open beside its strip.
     pub open_fx: Option<FxId>,
     pub edit: Option<LevelEdit>,
@@ -514,6 +516,7 @@ impl Default for Mixer {
             was_open: None,
             press: MixPress::None,
             pointed: None,
+            seen: None,
             open_fx: None,
             edit: None,
             clicked: DoubleClick::default(),
@@ -901,6 +904,38 @@ impl App {
         }
         let layout = self.mixer_layout_in(zone);
         self.draw_mixer(painter, &layout);
+        if let Some(pointer) = self.mixer.seen.filter(|_| matches!(self.mixer.press, MixPress::None)) {
+            self.mixer_tips(&pointer, &layout);
+        }
+    }
+
+    /// A strip's buttons name themselves after a rest, with their key and action.
+    fn mixer_tips(&self, pointer: &crate::pointer::Pointer, layout: &MixerLayout) {
+        self.line_end_tips(pointer, crate::panel::Lower::Mixer, layout.close);
+        for strip in &layout.strips {
+            let Some(track) = strip.track.and_then(|id| self.session.project().track(id)) else {
+                // The master's.
+                self.tip_of(pointer, strip.fx_add, "fx.add");
+                self.tip_of(pointer, strip.output, "track.set_output");
+                continue;
+            };
+            if let Some(buttons) = strip.buttons {
+                let actions = ["track.toggle_phase", "track.toggle_mute", "track.toggle_solo", "track.toggle_arm"];
+                let shown = if track.is_click() { 3 } else { 4 };
+                for (rect, action) in buttons.into_iter().zip(actions).take(shown) {
+                    self.tip_of(pointer, rect, action);
+                }
+            }
+            self.tip_of(pointer, strip.fx_add, "fx.add");
+            if let Some(rect) = strip.send_add {
+                self.tip_of(pointer, rect, "send.add");
+            }
+            self.tip_of(pointer, strip.output, "track.set_output");
+            if let Some(rect) = strip.format {
+                let mono = track.props.format == ChannelFormat::Mono;
+                self.tip(pointer, rect, if mono { "Mono: make it stereo" } else { "Stereo: make it mono" }, "track.set_format");
+            }
+        }
     }
 }
 

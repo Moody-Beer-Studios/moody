@@ -888,6 +888,9 @@ impl App {
         self.editor_follow(zone, ui.input(|i| i.time));
         let layout = self.editor_layout_in(zone);
         self.draw_editor(painter, &layout, pointed);
+        // Asked again for the tooltips of the line's ends: the press was given out above.
+        let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
+        self.line_end_tips(&pointer, crate::panel::Lower::Editor, layout.close);
     }
 
     /// The view pages to the playhead as the timeline's does, and never glides: while
