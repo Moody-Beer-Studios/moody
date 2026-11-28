@@ -228,6 +228,10 @@ pub(crate) struct TopBar {
     /// The time is in front of the bar: large, on the left.
     pub time_first: bool,
     pub edit: Option<PositionEdit>,
+    /// The signature typed in place, from the playhead's bar on.
+    pub signature: Option<TextField>,
+    /// When the signature was last pressed, to tell a double click.
+    signature_last: Option<f64>,
     /// The last press on the position: whether on its left half, and when, to tell a double click.
     last: Option<(bool, f64)>,
     /// The bars of pre-roll that the pre-roll button set to 0, to go back to.
@@ -465,10 +469,19 @@ impl App {
         for (r, label, value) in [(l.tempo, "BPM", &bpm), (l.signature, "SIG", &sig)] {
             // Lifted while the pointer is on it, whether or not its button is down.
             let state = if pointer.over.is_some_and(|p| r.contains(p)) { State::Hover } else { State::Rest };
-            kit::value::labelled(&painter, &t, r, label, value, state);
+            let typed = r == l.signature && self.top.signature.is_some();
+            kit::value::labelled(&painter, &t, r, label, if typed { "" } else { value }, state);
+        }
+        if let Some(field) = &self.top.signature {
+            let font = FontId::monospace(kit::value::VALUE_FONT);
+            let w = painter.layout_no_wrap(field.text().to_string(), font.clone(), t.text).size().x.max(24.0);
+            let x = l.signature.left() + kit::value::LABELLED_PAD;
+            let r =
+                Rect::from_min_max(pos2(x - 3.0, l.signature.center().y - 1.0), pos2(x + w + 3.0, l.signature.bottom() - 1.0));
+            kit::value::typing(&painter, &t, r, field, pos2(x, r.center().y), font);
         }
         tip(self, l.tempo, "Tempo — press to tap; typed in the Tempo lane", "tempo.tap");
-        tip(self, l.signature, "Signature at the playhead; typed in the Signature lane", "");
+        tip(self, l.signature, "Signature at the playhead — double click to type it from this bar on", "");
         if pointer.over.is_some_and(|p| l.tempo.contains(p)) {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
@@ -476,8 +489,23 @@ impl App {
             self.did(places::TEMPO, Kind::Click);
             self.tap_tempo(self.window_time);
         }
-        if hit(l.signature) {
+        // A press elsewhere ends the typing as Return does.
+        if pointer.pressed && self.top.signature.is_some() && !hit(l.signature) {
+            self.finish_signature(true);
+        }
+        if hit(l.signature) && self.top.signature.is_some() {
+            self.press_on(places::SIGNATURE_FIELD);
+        } else if hit(l.signature) {
             self.press_on(places::SIGNATURE);
+            let double = self.top.signature_last.is_some_and(|at| pointer.now - at < crate::panel::DOUBLE_CLICK);
+            if double {
+                self.does(Kind::Double);
+                self.top.signature_last = None;
+                self.top.signature = Some(TextField::selected(sig.trim()));
+            } else {
+                self.does(Kind::Click);
+                self.top.signature_last = Some(pointer.now);
+            }
         }
         for (r, place) in [(l.tempo, places::TEMPO), (l.signature, places::SIGNATURE)] {
             if right.is_some_and(|p| r.contains(p)) {
@@ -651,6 +679,43 @@ impl App {
                 self.message = if edit.bars { format!("Playhead to bar {typed}") } else { format!("Playhead to {typed}") };
             }
             None => self.message = format!("“{typed}” is not {}", if edit.bars { "a bar and beat" } else { "a time" }),
+        }
+    }
+
+    /// Ends the typing of the signature: with `apply` what was typed holds from the
+    /// playhead's bar on (a change starting there is changed, else one is added there),
+    /// unless it is what is in force there already.
+    pub(crate) fn finish_signature(&mut self, apply: bool) {
+        let Some(field) = self.top.signature.take() else { return };
+        let typed = field.text().trim().to_string();
+        if !apply || typed.is_empty() {
+            return;
+        }
+        let tempo = self.tempo();
+        let bar = tempo.bar_at(tempo.beat_at(self.cursor())).0;
+        let number = |t: &str| t.trim().parse::<u32>().ok().filter(|n| *n > 0);
+        // Written 6/8 or 6 8.
+        let parts = typed.split_once('/').or_else(|| typed.split_once(char::is_whitespace));
+        match parts.and_then(|(upper, lower)| Some((number(upper)?, number(lower)?))) {
+            Some((upper, lower))
+                if tempo.signature_at_bar(bar).beats_per_bar == upper && tempo.signature_at_bar(bar).beat_unit == lower => {}
+            Some((upper, lower)) => {
+                self.act("tempo.set_signature", json!({ "beats_per_bar": upper, "beat_unit": lower, "at_bar": bar + 1 }));
+                self.message = format!("{upper}/{lower} from bar {}", bar + 1);
+            }
+            None => self.message = format!("“{typed}” is not a signature: write it as 6/8"),
+        }
+    }
+
+    /// While the signature is typed, all typing goes to it: Return sets it, Escape leaves it.
+    pub(crate) fn signature_input(&mut self, events: &[egui::Event]) {
+        for event in events {
+            let Some(field) = self.top.signature.as_mut() else { return };
+            match field.feed(event) {
+                Typed::Enter => self.finish_signature(true),
+                Typed::Escape => self.finish_signature(false),
+                Typed::Edited | Typed::Nothing => {}
+            }
         }
     }
 
