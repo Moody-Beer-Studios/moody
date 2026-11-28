@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 pub(crate) const PROPERTIES: &str = "item.properties";
 pub(crate) const SELECT_ITEMS: &str = "media.select_items";
+pub(crate) const REVEAL: &str = "media.reveal";
 const WIDTH: f32 = 300.0;
 const ROW_H: f32 = 20.0;
 const PAD: f32 = 12.0;
@@ -33,6 +34,8 @@ pub(crate) struct Properties {
     link: Option<(Rect, SourceId)>,
     /// Where "Find…" of an offline file was drawn, and the file.
     find: Option<(Rect, SourceId)>,
+    /// Where the button that shows a file in the Finder was drawn, and the file.
+    reveal: Option<(Rect, SourceId)>,
     /// The size of the file last asked about, by its path: asked once, not every frame.
     size: Option<(PathBuf, Option<u64>)>,
 }
@@ -49,6 +52,8 @@ pub(crate) enum Line {
     Part(f32, f32),
     /// "Find…", that looks for a missing file.
     Find(SourceId),
+    /// The folder a file is in, with a button that shows the file in the Finder.
+    Folder(String, SourceId),
     /// Said alone: that nothing is selected.
     Note(String),
 }
@@ -107,6 +112,29 @@ impl App {
         self.properties.find.filter(|_| self.properties.open).map(|(rect, _)| rect)
     }
 
+    /// Where the button that shows the file in the Finder is, while the window is inside the main one.
+    pub fn properties_reveal(&self) -> Option<Rect> {
+        self.properties.reveal.filter(|_| self.properties.open).map(|(rect, _)| rect)
+    }
+
+    /// `media.reveal`: shows a file in the Finder. Without a file named it is the selected item's.
+    pub(crate) fn reveal_file(&mut self, source: Option<SourceId>) {
+        let project = self.session.project();
+        let selected =
+            self.session.view().selection.items.iter().filter_map(|id| project.item(*id)).find_map(|i| i.item.source());
+        let Some(source) = source.or(selected).and_then(|id| project.source(id)) else {
+            self.message = "select an item that plays a file, or name the file".into();
+            return;
+        };
+        let (id, path) = (source.id, source.path.clone());
+        if self.is_offline(id) {
+            self.message = "the file is offline: Find… looks for it".into();
+            return;
+        }
+        let file = self.store().map_or_else(|| PathBuf::from(&path), |store| store.resolve(&path));
+        self.reveal(file);
+    }
+
     /// The items that play a file, in the order of time.
     fn items_playing(&self, source: SourceId) -> Vec<(f64, moody_model::ItemId)> {
         let project = self.session.project();
@@ -153,7 +181,7 @@ impl App {
             let folder = folder.to_string_lossy().to_string();
             let home = std::env::var("HOME").ok().filter(|home| !home.is_empty() && folder.starts_with(home.as_str()));
             let folder = home.map_or(folder.clone(), |home| format!("~{}", &folder[home.len()..]));
-            lines.push(Line::Value(if offline { "Was in" } else { "Folder" }, folder));
+            lines.push(if offline { Line::Value("Was in", folder) } else { Line::Folder(folder, source.id) });
         }
         let kind = file.extension().map(|e| e.to_string_lossy().to_uppercase());
         let channels = match source.channels {
@@ -305,6 +333,10 @@ impl App {
     }
 
     fn properties_press(&mut self, p: egui::Pos2) {
+        if let Some((_, source)) = self.properties.reveal.filter(|(rect, _)| rect.contains(p)) {
+            self.did(places::PROPS_REVEAL, Kind::Click);
+            return self.run_command(REVEAL, serde_json::json!({ "source": source.to_string() }));
+        }
         if let Some((_, source)) = self.properties.find.filter(|(rect, _)| rect.contains(p)) {
             self.did(places::PROPS_FIND, Kind::Click);
             return self.run_command(crate::mediapanel::FIND_FILE, serde_json::json!({ "source": source.to_string() }));
@@ -323,6 +355,7 @@ impl App {
     pub(crate) fn properties_ui(&mut self, ctx: &egui::Context) {
         if !self.properties.open {
             (self.properties.rect, self.properties.frame, self.properties.link, self.properties.find) = (None, None, None, None);
+            self.properties.reveal = None;
             return;
         }
         let file = self.properties_file();
@@ -337,14 +370,14 @@ impl App {
         let theme = self.theme.clone();
         let embedded = ctx.embed_viewports();
         type Pressed = Option<(Rect, SourceId)>;
-        let draw = |ui: &mut egui::Ui| -> (Rect, Pressed, Pressed) {
+        let draw = |ui: &mut egui::Ui| -> (Rect, Pressed, Pressed, Pressed) {
             let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, height), egui::Sense::hover());
             let painter = ui.painter();
             if !embedded {
                 painter.rect_filled(ui.ctx().content_rect(), 0.0, theme.panel);
             }
             let (body, small) = (FontId::proportional(11.5), FontId::proportional(10.0));
-            let (mut link, mut find) = (None, None);
+            let (mut link, mut find, mut reveal) = (None, None, None);
             let mut y = rect.top() + PAD;
             for line in &lines {
                 let mid = y + ROW_H * 0.5;
@@ -358,8 +391,24 @@ impl App {
                         }
                         painter.text(pos2(left, mid + 1.0), Align2::LEFT_CENTER, name.to_uppercase(), small.clone(), theme.dim);
                     }
-                    Line::Value(label, value) => {
-                        painter.text(pos2(left, mid), Align2::LEFT_CENTER, *label, body.clone(), theme.dim);
+                    Line::Value(..) | Line::Folder(..) => {
+                        let (label, value) = match line {
+                            Line::Value(label, value) => (*label, value),
+                            Line::Folder(value, _) => ("Folder", value),
+                            _ => unreachable!(),
+                        };
+                        // The folder ends in its button, which the value keeps clear of.
+                        let room = match line {
+                            Line::Folder(_, source) => {
+                                let button = Rect::from_center_size(pos2(rect.right() - PAD - 9.0, mid), vec2(18.0, 18.0));
+                                let look = theme.icon_button(crate::kit::State::Rest, None);
+                                crate::kit::button::icon(painter, button, crate::kit::Icon::Open, look);
+                                reveal = Some((button, *source));
+                                room - 24.0
+                            }
+                            _ => room,
+                        };
+                        painter.text(pos2(left, mid), Align2::LEFT_CENTER, label, body.clone(), theme.dim);
                         // One too long ends in an ellipsis; a folder keeps its end, where it differs.
                         let mut job = egui::text::LayoutJob::simple_singleline(value.clone(), body.clone(), theme.text);
                         job.wrap = egui::text::TextWrapping::truncate_at_width(room);
@@ -405,7 +454,7 @@ impl App {
                 }
                 y += ROW_H;
             }
-            (rect, link, find)
+            (rect, link, find, reveal)
         };
         let mut close = false;
         if embedded {
@@ -421,18 +470,19 @@ impl App {
             let shown = window.show(ctx, draw);
             self.properties.frame = shown.as_ref().map(|shown| shown.response.rect);
             let drawn = shown.and_then(|shown| shown.inner);
-            self.properties.rect = drawn.map(|(rect, _, _)| rect);
+            self.properties.rect = drawn.map(|(rect, ..)| rect);
             (self.properties.link, self.properties.find) = (drawn.and_then(|d| d.1), drawn.and_then(|d| d.2));
+            self.properties.reveal = drawn.and_then(|d| d.3);
             close = !open;
         } else {
             let builder = egui::ViewportBuilder::default()
                 .with_title("Properties")
                 .with_inner_size([WIDTH, height.max(120.0)])
                 .with_resizable(false);
-            let (mut draw, mut link, mut find, mut press) = (Some(draw), None, None, None);
+            let (mut draw, mut link, mut find, mut reveal, mut press) = (Some(draw), None, None, None, None);
             ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("properties"), builder, |ui, _| {
                 if let Some(draw) = draw.take() {
-                    (_, link, find) = draw(ui);
+                    (_, link, find, reveal) = draw(ui);
                 }
                 press = crate::pointer::press_in(ui);
                 // Its own close button, and the key that opened it while it has the keys.
@@ -440,7 +490,8 @@ impl App {
             });
             // The main window's pointer does not reach a window of its own: its press is read there.
             (self.properties.rect, self.properties.frame, self.properties.link, self.properties.find) = (None, None, link, find);
-            let pressed = |p: &egui::Pos2| [link, find].iter().flatten().any(|(rect, _)| rect.contains(*p));
+            self.properties.reveal = reveal;
+            let pressed = |p: &egui::Pos2| [link, find, reveal].iter().flatten().any(|(rect, _)| rect.contains(*p));
             if let Some(p) = press.filter(pressed) {
                 self.properties_press(p);
             }

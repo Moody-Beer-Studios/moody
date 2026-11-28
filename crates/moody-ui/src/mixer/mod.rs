@@ -730,7 +730,7 @@ impl App {
                     "in the main window"
                 }),
             ]),
-            (crate::properties::SELECT_ITEMS, "source") => {
+            (crate::properties::SELECT_ITEMS | crate::properties::REVEAL, "source") => {
                 let rows = self.media_rows().into_iter();
                 Some(rows.map(|row| Choice::new(row.name, row.source.id.to_string()).noted(&row.source.path)).collect())
             }
