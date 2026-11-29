@@ -129,6 +129,12 @@ const BARS: &[Param] = &[
     Param::num("grace", "Moving back, how many seconds past a bar line still count as on it", Some(0.0)),
 ];
 const AT: &[Param] = &[Param::num("seconds", "Position on the timeline", None)];
+const NTH: &[Param] = &[Param::num("n", "Which, counted from 1 at the start of the song", None)];
+const SHIFT_RANGE: &[Param] = &[
+    Param::num("lengths", "By its own length, so many times; negative is earlier", Some(0.0)),
+    Param::num("seconds", "And by so many seconds", Some(0.0)),
+];
+const ADD: &[Param] = &[Param::flag("add", "Keep the tracks selected so far", Some(false))];
 const FADE: &[Param] = &[
     Param::num("seconds", "Fade length", None),
     Param::text(
@@ -253,6 +259,13 @@ const ALSO: &[(&str, &str)] = &[
     ("cursor.set", "go to time, jump to time, playhead, position, seconds"),
     ("cursor.to_bar", "go to, goto, go to bar, jump to, locate, playhead, position, beat"),
     ("cursor.move_by", "nudge playhead, seek"),
+    ("cursor.to_end", "end of project, end of song, go to end, playhead, last item"),
+    ("cursor.to_section", "go to marker, marker number, numbered marker, section number, jump"),
+    ("cursor.next_edge", "next item edge, item start, item end, jump, playhead"),
+    ("cursor.previous_edge", "previous item edge, item start, item end, jump, playhead"),
+    ("range.start_here", "loop start, set loop in, in point, time selection start, punch in"),
+    ("range.end_here", "loop end, set loop out, out point, time selection end, punch out"),
+    ("range.shift", "move range, next take, shift time selection, nudge range, loop next"),
     ("cursor.move_by_bars", "playhead, next bar, previous bar, jump"),
     ("cursor.to_range_start", "playhead, go to range, selection start, punch in"),
     ("range.set", "time selection, loop region, punch region"),
@@ -262,8 +275,8 @@ const ALSO: &[(&str, &str)] = &[
     ("range.from_section", "region, selected region, loop section, loop region, time selection"),
     ("select.all_items", "everything"),
     ("select.none", "deselect, clear selection, unselect"),
-    ("track.select_next", "track below, down, move selection"),
-    ("track.select_previous", "track above, up, move selection"),
+    ("track.select_next", "track below, down, move selection, add track to selection, extend"),
+    ("track.select_previous", "track above, up, move selection, add track to selection, extend"),
     ("section.add", "verse, chorus, intro, part, region, arrangement, structure"),
     ("marker.add", "locator, flag, cue, bookmark, memo"),
     ("section.rename", "name, label, title, verse, chorus"),

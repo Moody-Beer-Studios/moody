@@ -25,6 +25,17 @@ const fn command(id: &'static str, title: &'static str, also: &'static str) -> C
 pub(crate) const GLIDE: &str = "cursor.glide";
 const GLIDE_PARAMS: &[Param] = &[Param::num("speed", "Screen widths per second; negative is earlier", None)];
 
+/// Steps the playhead by the snap grid or by a point of the screen, the range following
+/// it with `extend` (REAPER's arrows).
+pub(crate) const STEP: &str = "cursor.step";
+const STEP_PARAMS: &[Param] = &[
+    Param::num("steps", "How many; negative is earlier", Some(1.0)),
+    Param::text("by", "grid (the snap grid as the zoom has it) or pixel", Some("grid")),
+    Param::flag("extend", "The range grows or shrinks with the playhead, from where it stood", Some(false)),
+];
+/// Scrolls the timeline so the playhead is in sight.
+pub(crate) const TO_CURSOR: &str = "view.to_cursor";
+
 /// What only the simulated device offers (`MOODY_DEVICE=sim`): taking it away and giving
 /// it back, to try a lost device by hand (E-7).
 const SIM: [&str; 3] = ["sim.unplug", "sim.unplug_input", "sim.plug"];
@@ -562,6 +573,14 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("view.zoom_out", "Zoom out", "wider, smaller, overview"),
     command("view.zoom_tracks_in", "Make tracks taller", "zoom tracks in, track height, bigger"),
     command("view.zoom_tracks_out", "Make tracks lower", "zoom tracks out, track height, smaller"),
+    Command {
+        id: STEP,
+        title: "Step the playhead",
+        also: "arrow, left, right, nudge playhead, grid step, pixel, extend range, time selection",
+        params: STEP_PARAMS,
+        listed: true,
+    },
+    command(TO_CURSOR, "Show the playhead", "scroll to playhead, go to play cursor, find playhead, reveal, centre view"),
     command(TOOLS[0], "Select tool", "pointer, arrow, move"),
     command(TOOLS[1], "Range tool", "time selection, region"),
     command(TOOLS[2], "Split tool", "cut, razor, scissors, slice"),

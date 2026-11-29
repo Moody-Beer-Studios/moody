@@ -43,6 +43,54 @@ pub(super) fn actions() -> Vec<ActionDef> {
             t.view.cursor = (t.view.cursor + a.num("seconds")).max(0.0);
             Ok(())
         }),
+        edit("cursor.to_end", "Move cursor to the end", TIMELINE, &[], always, |t, _| {
+            let sections = t.project().props.sections.iter().map(|s| s.end()).fold(0.0, f64::max);
+            t.view.cursor = t.project().end().max(sections);
+            Ok(())
+        }),
+        edit("cursor.to_section", "Move cursor to section number", TIMELINE, NTH, always, |t, a| {
+            let mut starts: Vec<f64> = t.project().props.sections.iter().map(|s| s.start).collect();
+            starts.sort_by(f64::total_cmp);
+            let n = a.num("n");
+            match starts.get((n as usize).wrapping_sub(1)).filter(|_| n >= 1.0 && n.fract() == 0.0) {
+                Some(start) => t.view.cursor = *start,
+                None => return Err(Error::Refused(format!("there is no section {n} ({} in the song)", starts.len()))),
+            }
+            Ok(())
+        }),
+        edit("cursor.next_edge", "Move cursor to the next item edge", TIMELINE, &[], always, |t, _| to_edge(t, true)),
+        edit("cursor.previous_edge", "Move cursor to the previous item edge", TIMELINE, &[], always, |t, _| to_edge(t, false)),
+        edit("range.start_here", "Start the range at the cursor", TIMELINE, &[], always, |t, _| {
+            let cursor = t.view.cursor;
+            let end = match t.view.range {
+                Some((_, end)) if end > cursor + 1e-6 => end,
+                _ => cursor + bar_secs(t, cursor),
+            };
+            t.view.range = Some((cursor, end));
+            t.view.range_off = None;
+            Ok(())
+        }),
+        edit("range.end_here", "End the range at the cursor", TIMELINE, &[], always, |t, _| {
+            let cursor = t.view.cursor;
+            let start = match t.view.range {
+                Some((start, _)) if start < cursor - 1e-6 => start,
+                _ => (cursor - bar_secs(t, cursor)).max(0.0),
+            };
+            if cursor <= start + 1e-6 {
+                return Err(Error::Refused("the range cannot end at the start of the song".into()));
+            }
+            t.view.range = Some((start, cursor));
+            t.view.range_off = None;
+            Ok(())
+        }),
+        edit("range.shift", "Shift the range", TIMELINE, SHIFT_RANGE, has_range, |t, a| {
+            let Some((start, end)) = t.view.range else { return Err(Error::Disabled("range.shift")) };
+            let by = (end - start) * a.num("lengths") + a.num("seconds");
+            // At the start of the song it stops, keeping its length.
+            let by = by.max(-start);
+            t.view.range = Some((start + by, end + by));
+            Ok(())
+        }),
         edit("cursor.to_range_start", "Move cursor to range start", TIMELINE, &[], has_range, |t, _| {
             t.view.cursor = t.view.range.map_or(t.view.cursor, |(start, _)| start);
             Ok(())
@@ -96,8 +144,10 @@ pub(super) fn actions() -> Vec<ActionDef> {
             t.view.selection.tracks.clear();
             Ok(())
         }),
-        edit("track.select_next", "Select the next track", GLOBAL, &[], always, |t, _| step_track(t, true)),
-        edit("track.select_previous", "Select the previous track", GLOBAL, &[], always, |t, _| step_track(t, false)),
+        edit("track.select_next", "Select the next track", GLOBAL, ADD, always, |t, a| step_track(t, true, a.flag("add"))),
+        edit("track.select_previous", "Select the previous track", GLOBAL, ADD, always, |t, a| {
+            step_track(t, false, a.flag("add"))
+        }),
         edit("cursor.move_by_bars", "Move cursor by bars", TIMELINE, BARS, always, |t, a| {
             let tempo = &t.project().props.tempo;
             let (cursor, bars) = (t.view.cursor, a.num("bars"));
@@ -128,4 +178,34 @@ pub(super) fn actions() -> Vec<ActionDef> {
             Ok(())
         }),
     ]
+}
+
+/// The length of the bar `at` is in, seconds: what a range gets when only one end is given.
+fn bar_secs(t: &Txn, at: f64) -> f64 {
+    let tempo = &t.project().props.tempo;
+    let bar = tempo.bar_at_secs(at).max(0.0) as u32;
+    tempo.bar_start_secs(bar + 1) - tempo.bar_start_secs(bar)
+}
+
+/// The cursor to the nearest start or end of an item after it (`forward`) or before it: of
+/// the selected items, else of the items on the selected tracks, else of all.
+fn to_edge(t: &mut Txn, forward: bool) -> Result<(), Error> {
+    let items = t.items();
+    let selected = &t.view.selection;
+    let chosen: Vec<_> = items.iter().filter(|p| selected.items.contains(&p.item.id)).collect();
+    let on_tracks: Vec<_> = items.iter().filter(|p| selected.tracks.contains(&p.track)).collect();
+    let pool = match (chosen.is_empty(), on_tracks.is_empty()) {
+        (false, _) => chosen,
+        (true, false) => on_tracks,
+        (true, true) => items.iter().collect(),
+    };
+    let cursor = t.view.cursor;
+    let edges = pool.iter().flat_map(|p| [p.item.start, p.item.end()]);
+    let to = match forward {
+        true => edges.filter(|e| *e > cursor + 1e-6).min_by(f64::total_cmp),
+        false => edges.filter(|e| *e < cursor - 1e-6).max_by(f64::total_cmp),
+    };
+    t.view.cursor =
+        to.ok_or_else(|| Error::Refused(format!("no item edge {} the cursor", if forward { "after" } else { "before" })))?;
+    Ok(())
 }
