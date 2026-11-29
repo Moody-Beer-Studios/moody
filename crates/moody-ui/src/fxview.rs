@@ -11,7 +11,7 @@ use crate::theme::Theme;
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{
     ParamDesc, Readout, Unit, analyser, cloud, compressor, convolution, delay, eq, gate, gated, limiter, loudness, plate, reverb,
-    reverse, saturator, shimmer, spring, tuner,
+    reverse, saturator, shimmer, spring, tape, tuner,
 };
 use moody_dsp::spectrum::Spectrum;
 
@@ -22,9 +22,8 @@ pub(crate) fn panel_width(name: &str) -> f32 {
     match name {
         "eq" | "analyser" => 360.0,
         "compressor" | "loudness" | "gate" | "tuner" => 236.0,
-        "limiter" | "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "delay" | "saturator" => {
-            220.0
-        }
+        "limiter" | "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "delay" | "tape"
+        | "saturator" => 220.0,
         _ => 196.0,
     }
 }
@@ -40,7 +39,7 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "shimmer" | "cloud" => 96.0,
         "spring" | "gated" | "reverse" | "convolution" => 80.0,
         "gate" => (height - 100.0).clamp(80.0, 110.0),
-        "delay" => 80.0,
+        "delay" | "tape" => 80.0,
         "saturator" => (height - 100.0).clamp(80.0, 120.0),
         "tuner" => 112.0,
         // The analyser's spectrum takes what its three rows leave; the loudness meter has
@@ -1005,6 +1004,68 @@ pub(crate) fn draw_delay(painter: &Painter, t: &Theme, view: Rect, value: &dyn F
         let word = format!("Ducked {} dB", db_text(ducked).replace(".0", ""));
         painter.text(pos2(area.right() - 4.0, area.bottom() - 3.0), Align2::RIGHT_BOTTOM, word, FontId::monospace(9.0), t.accent);
     }
+}
+
+/// The tape echo: the echoes of its heads over time, as loud as they are on 48 dB (held at
+/// full scale where they run away), widening and dimming as the tape wears them; above, a
+/// line that wavers as much as the speed does (the wow, or Analog's chorus).
+pub(crate) fn draw_tape(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64, readout: Option<&Readout>) {
+    let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 13.0));
+    painter.rect_filled(area, 3.0, t.bg);
+    let ms = readout.map_or_else(|| delay::time_ms(value(tape::NOTE), value(tape::TIME), 120.0), |r| r.get(tape::TIME_MS) as f64);
+    let feedback = value(tape::FEEDBACK) / 100.0;
+    let set = value(tape::HEADS).round() as usize;
+    let (wow, age, analog) = (value(tape::WOW) / 100.0, value(tape::AGE) / 100.0, value(tape::CHARACTER) > 0.5);
+    let span = if ms * 4.0 <= 3000.0 { 3000.0 } else { 6000.0f64.max(ms * 3.0) };
+    let plot = Rect::from_min_max(pos2(area.left() + 8.0, area.top() + 26.0), pos2(area.right() - 8.0, area.bottom() - 4.0));
+    let x = |ms: f64| plot.left() + plot.width() * (ms / span) as f32;
+    let floor = plot.bottom();
+    let height = |gain: f64| plot.height() * ((1.0 + 20.0 * gain.abs().max(1e-6).log10() / 48.0) as f32).clamp(0.0, 1.0);
+    let mut secs = 0.0;
+    while secs * 1000.0 <= span + 1.0 {
+        let gx = x(secs * 1000.0);
+        let ink = if secs == 0.0 { t.line } else { t.line.gamma_multiply(0.5) };
+        painter.line_segment([pos2(gx, plot.top()), pos2(gx, area.bottom())], Stroke::new(1.0, ink));
+        let label = if secs == 0.0 { "0".to_string() } else { format!("{secs} s") };
+        small(painter, t, pos2(gx, area.bottom() + 2.0), Align2::CENTER_TOP, label);
+        secs += if span > 3000.0 { 2.0 } else { 1.0 };
+    }
+    painter.line_segment([pos2(area.left(), floor), pos2(area.right(), floor)], Stroke::new(1.0, t.line));
+    // The speed's waver, drawn over the time it wavers in: slow and uneven for tape, an even
+    // sweep for Analog.
+    let wy = area.top() + 18.0;
+    let points: Vec<Pos2> = (0..=60)
+        .map(|i| {
+            let f = i as f64 / 60.0;
+            use std::f64::consts::TAU;
+            let wave = if analog { (TAU * 1.5 * f).sin() } else { 0.7 * (TAU * 2.2 * f).sin() + 0.3 * (TAU * 13.0 * f).sin() };
+            pos2(plot.left() + plot.width() * f as f32, wy - (3.5 * wow * wave) as f32)
+        })
+        .collect();
+    painter.add(Shape::line(points, Stroke::new(1.0, t.dim)));
+    let (_, wet) = delay::mix_gains(value(tape::MIX) / 100.0);
+    let h = plot.height().min(area.height());
+    for (third, gain) in tape::echoes(tape::heads(set as f64), feedback, 60) {
+        let at = ms * third as f64 / 3.0;
+        let gain = wet as f64 * gain;
+        if at > span || height(gain) < 0.5 {
+            continue;
+        }
+        let pass = (third.saturating_sub(1) / 3).min(8) as f32;
+        let half = 2.0 + pass * (0.3 + 0.5 * age as f32);
+        let ink = t.accent.gamma_multiply(1.0 - 0.07 * pass);
+        let top = floor - height(gain).min(h);
+        painter.rect_filled(Rect::from_min_max(pos2(x(at) - half, top), pos2(x(at) + half, floor)), 1.0, ink);
+    }
+    painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    let heads = tape::HEAD_SETS[set.min(tape::HEAD_SETS.len() - 1)];
+    let (said, ink) = if feedback > 1.0 {
+        (format!("Runaway · {:.0} %", feedback * 100.0), t.accent)
+    } else {
+        (format!("heads {heads} · {:.0} %", feedback * 100.0), t.dim)
+    };
+    painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, said, FontId::monospace(9.0), ink);
+    small(painter, t, pos2(area.left() + 4.0, area.top() + 3.0), Align2::LEFT_TOP, if analog { "chorus" } else { "wow" });
 }
 
 /// The saturator: its curve, input against output over full scale, with the stretch the

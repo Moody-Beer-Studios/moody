@@ -656,6 +656,7 @@ impl App {
             "loudness" => fxview::draw_loudness(painter, t, view, readout.as_deref()),
             "gate" => fxview::draw_gate(painter, t, view, &value, readout.as_deref()),
             "delay" => fxview::draw_delay(painter, t, view, &value, readout.as_deref()),
+            "tape" => fxview::draw_tape(painter, t, view, &value, readout.as_deref()),
             "saturator" => fxview::draw_saturator(painter, t, view, &value, readout.as_deref()),
             "tuner" => {
                 let now = painter.ctx().input(|i| i.time);

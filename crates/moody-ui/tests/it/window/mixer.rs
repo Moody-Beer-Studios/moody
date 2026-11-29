@@ -263,6 +263,7 @@ fn the_plus_row_adds_utility_through_the_palette() {
         "Convolution",
         "Cloud",
         "Delay",
+        "Tape echo",
         "Utility",
         "Tuner",
         "Analyser",
@@ -281,6 +282,15 @@ fn the_plus_row_adds_utility_through_the_palette() {
     assert!(!found.iter().any(|f| f == "Delay" || f == "EQ"), "{found:?}");
     rig.look_at("reverbs", rig.app.palette_rect().unwrap());
     for _ in 0.."reverb".len() {
+        rig.key(Key::Backspace, NONE);
+    }
+    rig.text("delay");
+    let found = rig.app.palette_choices().unwrap();
+    for delay in ["Delay", "Tape echo"] {
+        assert!(found.iter().any(|f| f == delay), "{delay} in {found:?}");
+    }
+    assert!(!found.iter().any(|f| f == "Reverb" || f == "EQ"), "{found:?}");
+    for _ in 0.."delay".len() {
         rig.key(Key::Backspace, NONE);
     }
     rig.text("util");

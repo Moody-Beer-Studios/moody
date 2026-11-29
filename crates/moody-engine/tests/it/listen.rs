@@ -820,3 +820,34 @@ fn a_delay_ducks_under_a_phrase_and_fills_its_gaps() {
     assert!(ducked_words < words - 1.0, "under the words: {ducked_words:.1} dB against {words:.1} dB");
     assert!((ducked_rest - rest).abs() < 3.0, "in the rest: {ducked_rest:.1} dB against {rest:.1} dB");
 }
+
+#[test]
+fn a_tape_echo_wavers_runs_away_and_falls_back() {
+    // Plucks through a worn tape on heads 1 and 3, and the same on Analog: the echoes should
+    // waver a little and darken as they go.
+    for (name, character) in [("tape-echo", 0.0), ("analog-echo", 1.0)] {
+        let mut doc = Doc::of(plucks(2.0));
+        let params = [("note", 9.0), ("heads", 4.0), ("feedback", 60.0), ("wow", 50.0), ("age", 50.0), ("character", character)];
+        doc.track(None, true, |p| p.fx = vec![fx("tape", &params)]);
+        let mut engine = doc.engine();
+        engine.play();
+        let heard = engine.advance_heard(6.0);
+        hear("listen-delays", name, &heard, RATE);
+        assert!(heard.iter().all(|s| s.abs() < 1.0));
+    }
+    // Past 100 %: it grows into a roar the tape holds, then falls back once lowered at 6 s.
+    let mut doc = Doc::of(plucks(1.0));
+    let params = [("note", 7.0), ("heads", 6.0), ("feedback", 112.0), ("drive", 50.0), ("mix", 40.0)];
+    let track = doc.track(None, true, |p| p.fx = vec![fx("tape", &params)]);
+    let mut engine = doc.engine();
+    engine.play();
+    let mut heard = engine.advance_heard(6.0);
+    set_param(&mut doc, &mut engine, track, "feedback", 40.0);
+    heard.extend(engine.advance_heard(5.0));
+    hear("listen-delays", "tape-runaway", &heard, RATE);
+    let x = mono(&heard);
+    let at = |from: f64, to: f64| rms_db(&x[(from * RATE as f64) as usize..(to * RATE as f64) as usize]);
+    assert!(heard.iter().all(|s| s.abs() < 1.0), "held under full scale");
+    assert!(at(5.0, 6.0) > at(1.0, 2.0) - 6.0, "it ran on: {:.1} dB against {:.1} dB", at(5.0, 6.0), at(1.0, 2.0));
+    assert!(at(10.0, 11.0) < at(5.0, 6.0) - 30.0, "it fell back to {:.1} dB", at(10.0, 11.0));
+}

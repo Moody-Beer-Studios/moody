@@ -20,6 +20,7 @@ pub mod saturator;
 pub mod shimmer;
 pub mod spring;
 pub mod svf;
+pub mod tape;
 pub mod tuner;
 pub mod utility;
 
@@ -204,7 +205,7 @@ impl Builtin {
             "compressor" | "limiter" | "gate" => "Dynamics",
             "saturator" => "Distortion",
             "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "cloud" => "Reverb",
-            "delay" => "Delay",
+            "delay" | "tape" => "Delay",
             "tuner" | "analyser" | "loudness" => "Meter",
             _ => "Utility",
         }
@@ -242,6 +243,7 @@ pub const BUILTINS: &[Builtin] = &[
     },
     Builtin { name: "cloud", title: "Cloud", params: cloud::PARAMS, make: || Box::new(cloud::Cloud::default()) },
     Builtin { name: "delay", title: "Delay", params: delay::PARAMS, make: || Box::new(delay::Delay::default()) },
+    Builtin { name: "tape", title: "Tape echo", params: tape::PARAMS, make: || Box::new(tape::TapeEcho::default()) },
     Builtin { name: "utility", title: "Utility", params: utility::PARAMS, make: || Box::new(utility::Utility::default()) },
     Builtin { name: "tuner", title: "Tuner", params: tuner::PARAMS, make: || Box::new(tuner::Tuner::default()) },
     Builtin { name: "analyser", title: "Analyser", params: analyser::PARAMS, make: || Box::new(analyser::Analyser::default()) },

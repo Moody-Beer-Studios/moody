@@ -589,6 +589,7 @@ fn the_chooser_offers_the_built_ins_in_order() {
             "convolution",
             "cloud",
             "delay",
+            "tape",
             "utility",
             "tuner",
             "analyser",
