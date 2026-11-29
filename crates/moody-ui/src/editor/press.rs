@@ -800,6 +800,8 @@ impl App {
             (None, true, false) => places::DRUM_EMPTY,
             (None, true, true) => places::DRUM_GHOST,
         });
+        // Named, a note may take REAPER's keys as Moody's (`gestures::reaper`).
+        let mods = self.hand.mods();
         match ghost {
             Some((ghost, ..)) if self.editor.ghost_click.second(*ghost, now) => {
                 self.does(Kind::Double);

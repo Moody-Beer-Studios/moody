@@ -392,7 +392,8 @@ fn a_list_longer_than_the_settings_window_scrolls_by_points_and_keeps_the_highli
     };
     let shown = rows(&rig);
     assert_eq!(shown[0].index, 0);
-    let line_h = shown[0].rect.height();
+    // Most lines are an action's, of one height; REAPER's at the top say more.
+    let line_h = shown[shown.len() / 2].rect.height();
     let last = shown.iter().rev().find(|row| row.rect.height() > line_h - 0.5).unwrap().index;
     // The highlight walks out of sight: the list follows it, as little as shows it whole at
     // the foot.
@@ -414,7 +415,8 @@ fn a_list_longer_than_the_settings_window_scrolls_by_points_and_keeps_the_highli
     };
     rig.frame(vec![Event::PointerMoved(frame.center()), event], NONE);
     let shown = rows(&rig);
-    assert!(shown[0].index > 5, "{}", shown[0].index);
+    // Past REAPER's three lines, which are taller, and into the actions'.
+    assert!(shown[0].index > 2, "{}", shown[0].index);
     assert!(shown.iter().any(|row| row.rect.height() < line_h - 0.5), "no line is cut by an edge");
     let scroll_y = rig.app.layout().scroll_y;
     assert_eq!(scroll_y, 0.0, "the timeline under the window does not scroll");

@@ -1,6 +1,7 @@
 //! Gestures on what is in a track's own row: items, crossfades, and the empty lane space
 //! a rubber band is drawn in.
 
+use super::stretch::WarpGrab;
 use super::{Frame, Press, Release, XZone, Zone};
 use crate::app::{App, ERASE, GLUE, MUTE, SELECT, SPLIT, STRETCH};
 use crate::gestures::{CMD, CTRL, SHIFT};
@@ -98,7 +99,6 @@ impl App {
     /// other tools act on it at once.
     pub(super) fn press_item(&mut self, f: &Frame, p: Pos2) -> bool {
         let Some(hit) = &f.hits.item else { return false };
-        let mods = f.mods;
         // A counterpart in an edit group is shown selected, and acts so (D-7).
         let selected = self.session.group_selection().items.contains(&hit.item);
         let only = |app: &mut App| app.session.view_mut().selection.items = [hit.item].into();
@@ -106,10 +106,22 @@ impl App {
         if self.tool != STRETCH {
             self.press_on(item_place(hit.zone));
         }
+        // Named, the place may take REAPER's keys as Moody's (`gestures::reaper`).
+        let mods = self.hand.mods();
+        let edge = matches!(hit.zone, Zone::TrimL | Zone::TrimR);
+        let audio = self.session.project().item(hit.item).is_some_and(|found| found.item.source().is_some());
         if matches!(self.tool, SPLIT | GLUE | ERASE | MUTE) || (self.tool == SELECT && mods.shift) {
             self.does(Kind::Click);
         }
         match self.tool {
+            // `⌃` on an edge of an audio item stretches it from there, as the Stretch tool does.
+            SELECT if edge && audio && mods.ctrl && !mods.mac_cmd => {
+                only(self);
+                if let Some(found) = self.session.project().item(hit.item) {
+                    let grab = WarpGrab::Edge(hit.zone == Zone::TrimL);
+                    self.press = Press::Warp { id: hit.item, at: p, orig: Box::new(found.item.clone()), grab, moved: false };
+                }
+            }
             SELECT if mods.shift => {
                 let items = &mut self.session.view_mut().selection.items;
                 if !items.remove(&hit.item) {

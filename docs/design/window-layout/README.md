@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 169 on 2026-11-29 (Coming from REAPER, `#reaper`: keys as built, 20 more mapped; REAPER's missing commands (`#reaper-missing`), the Settings line and the REAPER modifier set proposed).
+Pulled from Version 170 on 2026-11-29 (Coming from REAPER, `#reaper`: keys, Settings' lines and the REAPER modifier set as built; REAPER's missing commands (`#reaper-missing`) proposed).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

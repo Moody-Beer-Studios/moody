@@ -73,9 +73,11 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("⌥ is read at the press only"),
     on(&[ITEM_BODY], Drag, SEL, Keys::held(CTRL).free(ALT | CMD), "Slips the item's contents inside its edges by the distance dragged, not snapped.")
         .when("⌃ is read every frame, so it turns a move into a slip while dragging; it wins over ⌥"),
-    on(&[ITEM_EDGE], Drag, SEL, Keys::ANY, "Trims the start or the end of the selected items; snaps to item edges, the standing playhead, shown transients and the grid. ⌘: not snapped.")
+    on(&[ITEM_EDGE], Drag, SEL, PLAIN.free(CMD | SHIFT | ALT), "Trims the start or the end of the selected items; snaps to item edges, the standing playhead, shown transients and the grid. ⌘: not snapped.")
         .when("The 6 points at an end, below the fade corner; the whole height on an item under 48 points wide or 24 high")
         .cursor("ResizeHorizontal"),
+    on(&[ITEM_EDGE], Drag, SEL, Keys::held(CTRL).free(CMD | SHIFT | ALT), "Stretches the whole item from that edge, as the Stretch tool does, the other edge staying; the ratio is written beside the pointer. ⌘: not snapped.")
+        .when("An audio item; a MIDI item's edge trims as without ⌃. REAPER's ⌥ on an edge with its modifiers"),
     on(&[FADE], Drag, SEL, Keys::ANY, "Sets the fade's length; up or down past 6 points bends it, in the same undo step. Not snapped.")
         .when("The corner, 14 × 12 points at the top of an end of an item at least 48 points wide and 24 high, or the dot where a fade ends")
         .cursor("Crosshair"),
