@@ -1,0 +1,5 @@
+[env]
+# Goose's exports refuse a call while another is running, from any thread: the tests run
+# one at a time.
+RUST_TEST_THREADS = "1"
+GOOSE = { value = "../../../goose/build/goose", relative = true, force = false }

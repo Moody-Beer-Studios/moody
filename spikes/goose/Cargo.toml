@@ -1,0 +1,14 @@
+[package]
+name = "moody-goose-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Its own workspace: nothing here is part of Moody's build.
+[workspace]
+
+[dependencies]
+moody-dsp = { path = "../../crates/moody-dsp" }
+
+[profile.release]
+debug = 1
