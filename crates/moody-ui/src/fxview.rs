@@ -11,7 +11,7 @@ use crate::theme::Theme;
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{
     ParamDesc, Readout, Unit, analyser, cloud, compressor, convolution, delay, eq, gate, gated, granular_delay, limiter,
-    loudness, multi_tap, pitch_delay, plate, reverb, reverse, reverse_delay, saturator, shimmer, spring, tape, tuner,
+    loudness, multi_tap, pitch_delay, plate, reverb, reverse, reverse_delay, saturator, shimmer, spring, stutter, tape, tuner,
 };
 use moody_dsp::spectrum::Spectrum;
 
@@ -23,7 +23,7 @@ pub(crate) fn panel_width(name: &str) -> f32 {
         "eq" | "analyser" => 360.0,
         "compressor" | "loudness" | "gate" | "tuner" => 236.0,
         "limiter" | "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "saturator" => 220.0,
-        "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" | "granular_delay" => 220.0,
+        "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" | "granular_delay" | "stutter" => 220.0,
         _ => 196.0,
     }
 }
@@ -39,7 +39,7 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "shimmer" | "cloud" => 96.0,
         "spring" | "gated" | "reverse" | "convolution" => 80.0,
         "gate" => (height - 100.0).clamp(80.0, 110.0),
-        "delay" | "tape" | "pitch_delay" | "reverse_delay" => 80.0,
+        "delay" | "tape" | "pitch_delay" | "reverse_delay" | "stutter" => 80.0,
         "multi_tap" | "granular_delay" => 96.0,
         "saturator" => (height - 100.0).clamp(80.0, 120.0),
         "tuner" => 112.0,
@@ -1345,6 +1345,54 @@ pub(crate) fn draw_granular_delay(
     small(painter, t, pos2(plot.left(), area.bottom() + 2.0), Align2::LEFT_TOP, "now");
     let ago = if span >= 1000.0 { format!("{:.1} s ago", span / 1000.0) } else { format!("{span:.0} ms ago") };
     small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, ago);
+}
+
+/// The stutter: half a bar of what is played in grey and, held, the slice repeated across it,
+/// each as wide as the gate leaves it, lower and fainter as fall and fade have it, with
+/// *Held · 1/16 · 80 %* in the accent; let go, *Hold off: passes the sound*.
+pub(crate) fn draw_stutter(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64, readout: Option<&Readout>) {
+    let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 13.0));
+    painter.rect_filled(area, 3.0, t.bg);
+    let held = value(stutter::HOLD) >= 0.5;
+    let playing = readout.is_none_or(|r| r.get(stutter::HELD) >= 0.5 || !held);
+    let note = value(stutter::NOTE).round().clamp(0.0, (stutter::NOTES.len() - 1) as f64) as usize;
+    let gate = value(stutter::GATE) / 100.0;
+    let fade = value(stutter::FADE) / 100.0;
+    let plot = Rect::from_min_max(pos2(area.left() + 6.0, area.top() + 16.0), pos2(area.right() - 6.0, area.bottom() - 3.0));
+    let floor = plot.bottom();
+    // Half a bar is two quarters: as many repeats as the note fits, at most 32 drawn.
+    let repeats = (2.0 / (stutter::note_secs(note as f64, 60.0))).round().clamp(1.0, 32.0) as usize;
+    let step = plot.width() / repeats as f32;
+    let shape = |i: usize| (i as f32 * 0.9).sin().abs() * if i.is_multiple_of(5) { 1.0 } else { 0.6 };
+    let played: Vec<Pos2> = (0..=40)
+        .map(|i| pos2(plot.left() + plot.width() * i as f32 / 40.0, floor - 4.0 - (plot.height() - 10.0) * 0.55 * shape(i)))
+        .collect();
+    let grey = t.text.gamma_multiply(if held { 0.12 } else { 0.3 });
+    for w in played.windows(2) {
+        painter.rect_filled(Rect::from_min_max(pos2(w[0].x, w[1].y.min(w[0].y)), pos2(w[1].x, floor)), 0.0, grey);
+    }
+    if held {
+        for k in 0..repeats {
+            let level = (1.0 - fade).powi(k as i32) as f32;
+            let drop = (-stutter::fallen(value(stutter::FALL), k) / stutter::LOWEST) as f32;
+            let top = floor - (plot.height() - 4.0) * level * (1.0 - 0.5 * drop);
+            let left = plot.left() + k as f32 * step + 1.0;
+            let bar = Rect::from_min_max(pos2(left, top), pos2(left + ((step - 2.0) * gate as f32).max(1.0), floor));
+            let ink = t.accent.gamma_multiply(if playing { 1.0 } else { 0.6 });
+            painter.rect_filled(bar, 2.0, ink.gamma_multiply(0.28));
+            painter.rect_stroke(bar, 2.0, Stroke::new(1.0, ink), StrokeKind::Inside);
+        }
+    }
+    painter.line_segment([pos2(area.left(), floor), pos2(area.right(), floor)], Stroke::new(1.0, t.line));
+    painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    let (said, ink) = if held {
+        (format!("Held · {} · {:.0} %", stutter::NOTES[note], gate * 100.0), t.accent)
+    } else {
+        ("Hold off: passes the sound".to_string(), t.dim)
+    };
+    painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, said, FontId::monospace(9.0), ink);
+    small(painter, t, pos2(plot.left(), area.bottom() + 2.0), Align2::LEFT_TOP, "0");
+    small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, "½ bar");
 }
 
 /// The saturator: its curve, input against output over full scale, with the stretch the

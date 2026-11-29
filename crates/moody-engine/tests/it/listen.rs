@@ -933,3 +933,38 @@ fn a_granular_delay_turns_its_echoes_to_glitter() {
     assert!(at(2.2, 3.0) > at(0.0, 2.0) - 25.0, "repeats after the plucks: {:.1} against {:.1} dB", at(2.2, 3.0), at(0.0, 2.0));
     assert!(at(6.0, 7.0) < at(2.2, 3.0) - 20.0, "and they die: {:.1} dB", at(6.0, 7.0));
 }
+
+#[test]
+fn a_stutter_holds_a_sixteenth_and_lets_it_go() {
+    // Plucks; held for a bar from the second beat, the last sixteenth over and over, each a
+    // quarter tone lower; let go, the plucks again.
+    let mut doc = Doc::of(plucks(4.0));
+    let track = doc.track(None, true, |p| p.fx = vec![fx("stutter", &[("fall", 1.0), ("fade", 4.0)])]);
+    let mut engine = doc.engine();
+    engine.play();
+    let hold = |on: f64| {
+        move |p: &mut TrackProps| {
+            if let FxKind::Builtin { params, .. } = &mut p.fx[0].kind {
+                params.insert("hold".into(), on);
+            }
+        }
+    };
+    let mut heard = engine.advance_heard(0.55);
+    set(&mut doc, &mut engine, track, hold(1.0));
+    heard.extend(engine.advance_heard(2.0));
+    set(&mut doc, &mut engine, track, hold(0.0));
+    heard.extend(engine.advance_heard(1.45));
+    hear("listen-delays", "stutter", &heard, RATE);
+    let x = mono(&heard);
+    let at = |from: f64, to: f64| rms_db(&x[(from * RATE as f64) as usize..(to * RATE as f64) as usize]);
+    // Plucks die over a sixteenth; held, the slice caught at 0.625 s (the second sixteenth of
+    // the pluck at 0.5 s) comes back each sixteenth, a little quieter each time, and the pluck
+    // at 1.5 s is not heard; let go, the plucks again.
+    let sixteenth = |n: f64| at(n * 0.125, (n + 1.0) * 0.125);
+    assert!(sixteenth(0.0) > sixteenth(1.0) + 6.0, "a pluck dies: {:.1} then {:.1} dB", sixteenth(0.0), sixteenth(1.0));
+    for n in [8.0, 11.0] {
+        let (a, b) = (sixteenth(n), sixteenth(n + 1.0));
+        assert!((a - b).abs() < 1.5, "held, sixteenth {n}: {a:.1} then {b:.1} dB");
+    }
+    assert!((at(3.0, 3.1) - at(0.5, 0.6)).abs() < 1.0, "let go: {:.1} against {:.1} dB", at(3.0, 3.1), at(0.5, 0.6));
+}

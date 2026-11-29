@@ -594,6 +594,7 @@ fn the_chooser_offers_the_built_ins_in_order() {
             "reverse_delay",
             "multi_tap",
             "granular_delay",
+            "stutter",
             "utility",
             "tuner",
             "analyser",
