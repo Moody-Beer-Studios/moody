@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 163 on 2026-11-29 (published from here: `#delays`, the Pitch delay as built).
+Pulled from Version 164 on 2026-11-29 (the Reverse delay as built).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

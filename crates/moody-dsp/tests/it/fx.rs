@@ -591,6 +591,7 @@ fn the_chooser_offers_the_built_ins_in_order() {
             "delay",
             "tape",
             "pitch_delay",
+            "reverse_delay",
             "utility",
             "tuner",
             "analyser",

@@ -658,6 +658,7 @@ impl App {
             "delay" => fxview::draw_delay(painter, t, view, &value, readout.as_deref()),
             "tape" => fxview::draw_tape(painter, t, view, &value, readout.as_deref()),
             "pitch_delay" => fxview::draw_pitch_delay(painter, t, view, &value, readout.as_deref()),
+            "reverse_delay" => fxview::draw_reverse_delay(painter, t, view, &value, readout.as_deref()),
             "saturator" => fxview::draw_saturator(painter, t, view, &value, readout.as_deref()),
             "tuner" => {
                 let now = painter.ctx().input(|i| i.time);

@@ -871,3 +871,23 @@ fn a_pitch_delay_climbs_and_falls() {
         assert!(at(5.5, 6.0) < at(0.0, 2.0) - 40.0, "{name}: the echoes never die");
     }
 }
+
+#[test]
+fn a_reverse_delay_breathes_in_after_each_pluck() {
+    // Plucks on the beat: each comes back backwards, swelling into the next beat.
+    let mut doc = Doc::of(plucks(2.0));
+    doc.track(None, true, |p| p.fx = vec![fx("reverse_delay", &[("note", 9.0), ("feedback", 45.0), ("mix", 50.0)])]);
+    let mut engine = doc.engine();
+    engine.play();
+    let heard = engine.advance_heard(5.0);
+    hear("listen-delays", "reverse-delay", &heard, RATE);
+    let x = mono(&heard);
+    // After the plucks the slices go on, each rising to its end.
+    let at = |from: f64, to: f64| rms_db(&x[(from * RATE as f64) as usize..(to * RATE as f64) as usize]);
+    assert!(
+        at(2.35, 2.45) > at(2.05, 2.15) + 3.0,
+        "a backwards slice rises: {:.1} then {:.1} dB",
+        at(2.05, 2.15),
+        at(2.35, 2.45)
+    );
+}

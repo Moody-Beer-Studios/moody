@@ -1,7 +1,8 @@
 //! The delays beyond the plain one, and the Delay's own later rows, offline: what each does
 //! to a sound whose outcome can be told beforehand.
 
-use moody_dsp::fx::{Fx, builtin, delay, pitch_delay, tape};
+use moody_dsp::fx::{Fx, builtin, delay, pitch_delay, reverse_delay, tape};
+use moody_dsp::midi::Transport;
 use std::f32::consts::PI;
 use std::f64::consts::TAU;
 
@@ -278,4 +279,52 @@ fn a_pitch_delays_repeats_keep_their_time() {
         assert!(off.abs() < 6.0, "the repeat at {at} s is {off:.1} ms off");
     }
     assert_eq!(pitch_delay::step(5.0), 12.0);
+}
+
+// ---- Reverse delay -------------------------------------------------------------------
+
+fn reverse_delay(more: &[(&str, f64)]) -> Box<dyn Fx> {
+    let mut params = vec![("note", 0.0), ("time", 100.0), ("smooth", 5.0), ("high_cut", 20_000.0), ("mix", 100.0)];
+    params.extend_from_slice(more);
+    make("reverse_delay", &params)
+}
+
+#[test]
+fn a_reverse_delay_plays_each_slice_backwards_a_slice_later() {
+    // A rise over the first slice of 100 ms comes back as a fall over the second.
+    let rise: Vec<f32> = (0..4800).map(|i| 0.5 * i as f32 / 4800.0).collect();
+    let (l, r) = play(reverse_delay(&[("feedback", 0.0)]).as_mut(), &rise, 0.3);
+    assert!(l[..4800].iter().all(|v| *v == 0.0), "nothing before the slice is over");
+    for i in [600, 2400, 4200] {
+        let want = rise[4799 - i];
+        assert!((l[4800 + i] - want).abs() < 1e-3, "{i} frames in: {} against {want}", l[4800 + i]);
+    }
+    assert!(l[9600 + 2400].abs() < 1e-6, "no feedback, no more");
+    assert_eq!(l, r);
+}
+
+#[test]
+fn a_reverse_delays_repeats_stay_backwards() {
+    let rise: Vec<f32> = (0..4800).map(|i| 0.5 * i as f32 / 4800.0).collect();
+    let (l, _) = play(reverse_delay(&[("feedback", 50.0)]).as_mut(), &rise, 0.4);
+    for i in [600, 2400, 4200] {
+        let (first, second) = (l[4800 + i], l[9600 + i]);
+        assert!((second - 0.5 * first).abs() < 1e-3, "{i} frames in: {second} against half of {first}");
+    }
+}
+
+#[test]
+fn a_reverse_delays_slices_follow_the_beat_while_the_song_plays() {
+    // 1/4 at 120 bpm: slices of 500 ms. Starting a sixteenth into a beat, the click at the
+    // start is three quarters into its slice, which ends at 375 ms; played back from there,
+    // it comes as far into the next slice: at 750 ms.
+    let mut fx = reverse_delay(&[("note", 9.0), ("feedback", 0.0), ("smooth", 25.0)]);
+    fx.transport(&Transport { playing: true, beat: 0.25, ..Transport::default() });
+    assert_eq!(fx.readout().unwrap().get(reverse_delay::TIME_MS), 500.0);
+    let mut l = vec![0.0f32; RATE as usize];
+    l[0] = 1.0;
+    let mut r = l.clone();
+    fx.process(&mut l, &mut r);
+    let loudest = (0..l.len()).max_by(|a, b| l[*a].abs().total_cmp(&l[*b].abs())).unwrap();
+    assert!((loudest as i64 - 36_000).abs() <= 2, "at {loudest}");
 }
