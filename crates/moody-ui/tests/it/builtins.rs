@@ -3,7 +3,7 @@
 //! measure moving while the simulated device plays. No audio device is opened.
 
 use crate::rig::*;
-use eframe::egui::{self, Key, Modifiers, Pos2, vec2};
+use eframe::egui::{self, Key, Modifiers, Pos2, Rect, vec2};
 use moody_model::{FxId, FxKind};
 
 const ALT: Modifiers = Modifiers { alt: true, ctrl: false, shift: false, mac_cmd: false, command: false };
@@ -69,6 +69,7 @@ fn each_built_in_is_added_from_the_plus_row_and_opens_its_own_panel() {
         ("Tape echo", "tape", "Flutter"),
         ("Pitch delay", "pitch_delay", "Pitch"),
         ("Reverse delay", "reverse_delay", "Smooth"),
+        ("Multi-tap", "multi_tap", "Swing"),
     ];
     for (n, (title, kind, shown)) in kinds.into_iter().enumerate() {
         rig.click(rig.strip(1).fx_add.center(), NONE);
@@ -290,4 +291,44 @@ fn what_built_ins_measure_moves_while_the_simulated_device_plays_and_stands_stil
     let stopped = view_texts(&rig);
     rig.wait(0.5);
     assert_eq!(view_texts(&rig), stopped);
+}
+
+#[test]
+fn a_multi_taps_pattern_is_made_in_its_picture() {
+    let mut rig = with("builtins-multi-tap", &["multi_tap"]);
+    open(&mut rig, 0, 0);
+    let params = rig.mixer().params.unwrap();
+    let texts = rig.texts_in(params.rect);
+    assert!(texts.contains(&"7 taps · 1/16".to_string()), "{texts:?}");
+    assert!(!texts.iter().any(|t| t.starts_with("Step ") || t.starts_with("Side ")), "the steps are not rows: {texts:?}");
+
+    // A click on an empty step puts a tap there, in the middle.
+    let (cell, bar) = rig.app.tap_cell(1).unwrap();
+    assert_eq!(bar, Rect::NOTHING);
+    rig.click(cell.center(), NONE);
+    assert_eq!((param(&rig, 0, 0, "step_2"), param(&rig, 0, 0, "side_2")), (Some(70.0), Some(0.0)));
+    assert!(rig.texts_in(params.rect).contains(&"8 taps · 1/16".to_string()));
+
+    // Dragged up, it is louder, as one undo step; let go where it was pressed, it is the same.
+    let (_, bar) = rig.app.tap_cell(1).unwrap();
+    let reach = rig.app.tap_cell(0).unwrap().1.height() / 0.9;
+    rig.drag(bar.center(), bar.center() - vec2(0.0, 0.1 * reach), NONE);
+    let level = param(&rig, 0, 0, "step_2").unwrap();
+    assert!((level - 80.0).abs() < 1.0, "{level}");
+    assert_eq!(rig.undo_title(), Some("Set fx parameter".into()));
+    rig.key(Key::Z, CMD);
+    assert_eq!(param(&rig, 0, 0, "step_2"), Some(70.0));
+
+    // ⇧-click: to the left, then the right, and its bar hangs down from the line.
+    rig.click(bar.center(), SHIFT);
+    assert_eq!(param(&rig, 0, 0, "side_2"), Some(1.0));
+    rig.click(bar.center(), SHIFT);
+    assert_eq!(param(&rig, 0, 0, "side_2"), Some(2.0));
+    let (_, hung) = rig.app.tap_cell(1).unwrap();
+    assert!(hung.top() >= bar.center().y - 1.0, "below the line: {hung:?} against {bar:?}");
+    rig.look_at("pattern", rig.mixer().params.unwrap().view.unwrap());
+
+    // A click on a tap takes it away.
+    rig.click(hung.center(), NONE);
+    assert_eq!(param(&rig, 0, 0, "step_2"), Some(0.0));
 }

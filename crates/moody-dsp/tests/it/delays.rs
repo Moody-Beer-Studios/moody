@@ -1,7 +1,7 @@
 //! The delays beyond the plain one, and the Delay's own later rows, offline: what each does
 //! to a sound whose outcome can be told beforehand.
 
-use moody_dsp::fx::{Fx, builtin, delay, pitch_delay, reverse_delay, tape};
+use moody_dsp::fx::{Fx, builtin, delay, multi_tap, pitch_delay, reverse_delay, tape};
 use moody_dsp::midi::Transport;
 use std::f32::consts::PI;
 use std::f64::consts::TAU;
@@ -327,4 +327,77 @@ fn a_reverse_delays_slices_follow_the_beat_while_the_song_plays() {
     fx.process(&mut l, &mut r);
     let loudest = (0..l.len()).max_by(|a, b| l[*a].abs().total_cmp(&l[*b].abs())).unwrap();
     assert!((loudest as i64 - 36_000).abs() <= 2, "at {loudest}");
+}
+
+// ---- Multi-tap -----------------------------------------------------------------------
+
+/// The default pattern, plain: no cuts, no tone, all wet, each side tap all to its side.
+/// At 120 bpm a step of 1/16 is 125 ms, 6000 frames.
+fn multi_tap(more: &[(&str, f64)]) -> Box<dyn Fx> {
+    let mut params =
+        vec![("low_cut", 20.0), ("high_cut", 20_000.0), ("tone", 0.0), ("mix", 100.0), ("feedback", 0.0), ("spread", 100.0)];
+    params.extend_from_slice(more);
+    make("multi_tap", &params)
+}
+
+/// Only step `n`, at full level in the middle.
+fn one_tap(n: usize) -> Vec<(String, f64)> {
+    (1..=multi_tap::MOST_TAPS).map(|k| (format!("step_{k}"), if k == n { 100.0 } else { 0.0 })).collect()
+}
+
+fn with<'a>(params: &'a [(String, f64)], more: &[(&'a str, f64)]) -> Vec<(&'a str, f64)> {
+    params.iter().map(|(k, v)| (k.as_str(), *v)).chain(more.iter().copied()).collect()
+}
+
+#[test]
+fn each_tap_of_a_multi_tap_sounds_on_its_step_at_its_level_and_side() {
+    let (l, r) = play(multi_tap(&[]).as_mut(), &click(), 2.0);
+    // Step 1 in the middle at 90 %, step 4 to the left at 60 %, step 7 to the right at 70 %.
+    assert!((l[6000] - 0.9).abs() < 1e-4 && (r[6000] - 0.9).abs() < 1e-4, "{} {}", l[6000], r[6000]);
+    assert!((l[24_000] - 0.6).abs() < 1e-4 && r[24_000].abs() < 1e-6, "{} {}", l[24_000], r[24_000]);
+    assert!(l[42_000].abs() < 1e-6 && (r[42_000] - 0.7).abs() < 1e-4, "{} {}", l[42_000], r[42_000]);
+    let want: Vec<usize> = [1, 4, 9, 11, 15].iter().map(|n| n * 6000).collect();
+    assert_eq!(peaks(&l, 0.1), want);
+    // Half spread: a side tap gives the other side half.
+    let (_, r) = play(multi_tap(&[("spread", 50.0)]).as_mut(), &click(), 0.6);
+    assert!((r[24_000] - 0.3).abs() < 1e-4, "{}", r[24_000]);
+}
+
+#[test]
+fn a_multi_taps_feedback_brings_the_whole_pattern_round_again() {
+    // Eight steps: the pattern is 48 000 frames, so step 1 comes again 48 000 later, halved.
+    let taps = one_tap(1);
+    let mut fx = make(
+        "multi_tap",
+        &with(&taps, &[("steps", 0.0), ("feedback", 50.0), ("mix", 100.0), ("low_cut", 20.0), ("high_cut", 20_000.0)]),
+    );
+    let (l, _) = play(fx.as_mut(), &click(), 2.5);
+    assert_eq!(peaks(&l, 0.05), [6000, 54_000, 102_000]);
+    assert!((l[54_000] - 0.5).abs() < 1e-4 && (l[102_000] - 0.25).abs() < 1e-4, "{} {}", l[54_000], l[102_000]);
+}
+
+#[test]
+fn a_multi_taps_swing_moves_only_the_off_beat_steps_later() {
+    // Swing 50 %: an off-beat step a quarter of a step later; step 4 is on the beat.
+    let (l, _) = play(multi_tap(&[("swing", 50.0)]).as_mut(), &click(), 1.0);
+    assert_eq!(peaks(&l, 0.1)[..2], [7500, 24_000]);
+}
+
+#[test]
+fn a_multi_taps_tone_makes_the_later_taps_darker() {
+    // The last tap (step 15) through a low pass: its click spread out, about as much in all.
+    let taps = one_tap(15);
+    let mut fx = make(
+        "multi_tap",
+        &with(
+            &taps,
+            &[("tone", -100.0), ("steps", 2.0), ("mix", 100.0), ("feedback", 0.0), ("low_cut", 20.0), ("high_cut", 20_000.0)],
+        ),
+    );
+    let (l, _) = play(fx.as_mut(), &click(), 2.0);
+    let tap = &l[90_000..96_000];
+    let top = tap.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!(top < 0.2, "a click through a low pass is lower: {top}");
+    assert!(tap.iter().sum::<f32>() > 0.5, "and as much: {}", tap.iter().sum::<f32>());
+    assert_eq!(multi_tap::tone_at(-1.0, 1, 16), 0.0);
 }

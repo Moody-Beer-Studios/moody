@@ -254,6 +254,21 @@ fn the_reverse_delay_draws_its_slices_swelling_backwards() {
 }
 
 #[test]
+fn the_multi_tap_draws_its_pattern_with_the_taps_to_each_side() {
+    let mut rig = Rig::simulated("look-multi-tap", vec![wav("look-multi-tap.wav")]);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "multi_tap" }));
+    rig.open_mixer();
+    rig.click(rig.strip(0).fx[0].1.center(), Modifiers::NONE);
+    rig.wait(0.1);
+    let params = rig.mixer().params.unwrap();
+    rig.look_at("multi-tap", params.rect);
+    let texts = rig.texts_in(params.rect);
+    for want in ["7 taps · 1/16", "L ↑  R ↓", "Swing", "−30 %"] {
+        assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+    }
+}
+
+#[test]
 fn item_names_are_drawn_over_the_waveform_and_long_track_names_end_before_the_buttons() {
     let name = "look-names-a-rather-long-name-for-a-track";
     let mut rig = Rig::open("look-names", vec![wav(&format!("{name}.wav"))]);

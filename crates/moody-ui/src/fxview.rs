@@ -10,8 +10,8 @@ use crate::mixer::db_text;
 use crate::theme::Theme;
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{
-    ParamDesc, Readout, Unit, analyser, cloud, compressor, convolution, delay, eq, gate, gated, limiter, loudness, pitch_delay,
-    plate, reverb, reverse, reverse_delay, saturator, shimmer, spring, tape, tuner,
+    ParamDesc, Readout, Unit, analyser, cloud, compressor, convolution, delay, eq, gate, gated, limiter, loudness, multi_tap,
+    pitch_delay, plate, reverb, reverse, reverse_delay, saturator, shimmer, spring, tape, tuner,
 };
 use moody_dsp::spectrum::Spectrum;
 
@@ -23,7 +23,7 @@ pub(crate) fn panel_width(name: &str) -> f32 {
         "eq" | "analyser" => 360.0,
         "compressor" | "loudness" | "gate" | "tuner" => 236.0,
         "limiter" | "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "saturator" => 220.0,
-        "delay" | "tape" | "pitch_delay" | "reverse_delay" => 220.0,
+        "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" => 220.0,
         _ => 196.0,
     }
 }
@@ -40,6 +40,7 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "spring" | "gated" | "reverse" | "convolution" => 80.0,
         "gate" => (height - 100.0).clamp(80.0, 110.0),
         "delay" | "tape" | "pitch_delay" | "reverse_delay" => 80.0,
+        "multi_tap" => 96.0,
         "saturator" => (height - 100.0).clamp(80.0, 120.0),
         "tuner" => 112.0,
         // The analyser's spectrum takes what its three rows leave; the loudness meter has
@@ -56,10 +57,10 @@ pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String 
     let off = match (builtin, desc.name) {
         ("compressor", "sidechain_hp")
         | ("reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution", "low_cut")
-        | ("delay" | "pitch_delay" | "reverse_delay", "low_cut")
+        | ("delay" | "pitch_delay" | "reverse_delay" | "multi_tap", "low_cut")
         | ("gate", "key_hp") => value <= desc.min + 0.5,
         ("reverb" | "shimmer" | "spring" | "gated" | "reverse" | "convolution", "high_cut")
-        | ("delay" | "pitch_delay" | "reverse_delay", "high_cut")
+        | ("delay" | "pitch_delay" | "reverse_delay" | "multi_tap", "high_cut")
         | ("gate", "key_lp") => value >= desc.max - 0.5,
         _ => false,
     };
@@ -72,7 +73,7 @@ pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String 
         // A gate closed all the way is silent.
         Unit::Db if builtin == "gate" && desc.name == "range" && value <= desc.min + 0.05 => "−∞ dB".into(),
         Unit::Db => format!("{} dB", db_text(value)),
-        Unit::Percent => format!("{value:.0} %"),
+        Unit::Percent => format!("{value:.0} %").replace('-', "−"),
         Unit::Toggle => if value >= 0.5 { "On" } else { "Off" }.into(),
         Unit::Hz => hz_text(value),
         Unit::Ms if value >= 1000.0 => format!("{:.2} s", value / 1000.0),
@@ -1185,6 +1186,91 @@ pub(crate) fn draw_reverse_delay(
     small(painter, t, pos2(area.left() + 4.0, area.top() + 3.0), Align2::LEFT_TOP, "played");
     small(painter, t, pos2(x(0.0), area.bottom() + 2.0), Align2::LEFT_TOP, "0");
     small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, format!("{slices} slices"));
+}
+
+/// The multi-tap's pattern in its picture: a cell for each step, and the line between the
+/// sides, a tap to the left standing up from it and one to the right hanging down.
+pub(crate) struct TapGrid {
+    pub(crate) cells: Vec<Rect>,
+    pub(crate) mid: f32,
+    /// How far a tap at full level reaches from the line.
+    pub(crate) reach: f32,
+}
+
+pub(crate) fn tap_grid(view: Rect, steps: usize) -> TapGrid {
+    let area = tap_area(view);
+    let plot = Rect::from_min_max(pos2(area.left() + 4.0, area.top() + 15.0), pos2(area.right() - 4.0, area.bottom() - 3.0));
+    let w = plot.width() / steps.max(1) as f32;
+    let cells = (0..steps)
+        .map(|s| {
+            Rect::from_min_max(
+                pos2(plot.left() + s as f32 * w, plot.top()),
+                pos2(plot.left() + (s + 1) as f32 * w, plot.bottom()),
+            )
+        })
+        .collect();
+    TapGrid { cells, mid: plot.center().y, reach: plot.height() / 2.0 - 1.0 }
+}
+
+fn tap_area(view: Rect) -> Rect {
+    Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 13.0))
+}
+
+/// A tap's bar in its cell: up from the line to the left, down to the right, across it in
+/// the middle.
+pub(crate) fn tap_bar(grid: &TapGrid, cell: Rect, level: f64, side: f64) -> Rect {
+    let h = grid.reach * level.clamp(0.0, 1.0) as f32;
+    let (top, bottom) = match side.round() as i64 {
+        1 => (grid.mid - h, grid.mid),
+        2 => (grid.mid, grid.mid + h),
+        _ => (grid.mid - h / 2.0, grid.mid + h / 2.0),
+    };
+    Rect::from_min_max(pos2(cell.left() + 2.0, top), pos2(cell.right() - 2.0, bottom.max(top + 1.0)))
+}
+
+/// The step under `p` (from 0), and whether a tap is there.
+pub(crate) fn tap_at(grid: &TapGrid, levels: &[f64], p: Pos2) -> Option<(usize, bool)> {
+    let n = grid.cells.iter().position(|c| c.contains(p))?;
+    Some((n, levels.get(n).is_some_and(|l| *l > 0.0)))
+}
+
+/// The multi-tap: its pattern of steps, each tap a bar as loud as it is tall, with how many
+/// taps and the grid at the top right and the beats under it. `held` is the tap being dragged.
+pub(crate) fn draw_multi_tap(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64, held: Option<usize>) {
+    let area = tap_area(view);
+    painter.rect_filled(area, 3.0, t.bg);
+    let steps = multi_tap::step_count(value(multi_tap::STEPS));
+    let grid_at = value(multi_tap::GRID).round().clamp(0.0, (multi_tap::GRIDS.len() - 1) as f64) as usize;
+    let grid = tap_grid(view, steps);
+    let quarters = multi_tap::grid_quarters(grid_at as f64);
+    let on_beat = |s: usize| ((s as f64 * quarters) - (s as f64 * quarters).round()).abs() < 1e-6;
+    let mut taps = 0;
+    for (s, cell) in grid.cells.iter().enumerate() {
+        let shade = if on_beat(s) { t.faint.gamma_multiply(0.14) } else { Color32::TRANSPARENT };
+        let inner = cell.shrink2(vec2(1.0, 0.0));
+        painter.rect_filled(inner, 2.0, shade);
+        painter.rect_stroke(inner, 2.0, Stroke::new(1.0, t.line.gamma_multiply(0.6)), StrokeKind::Inside);
+        if on_beat(s) {
+            let beat = (s as f64 * quarters).round() as usize + 1;
+            small(painter, t, pos2(cell.left() + 1.0, area.bottom() + 2.0), Align2::LEFT_TOP, beat);
+        }
+    }
+    let (left, right) = (grid.cells[0].left(), grid.cells[steps - 1].right());
+    painter.extend(Shape::dashed_line(&[pos2(left, grid.mid), pos2(right, grid.mid)], Stroke::new(1.0, t.line), 2.0, 3.0));
+    for (s, cell) in grid.cells.iter().enumerate() {
+        let level = value(multi_tap::LEVEL_1 + s as u32) / 100.0;
+        if level <= 0.0 {
+            continue;
+        }
+        taps += 1;
+        let bar = tap_bar(&grid, *cell, level, value(multi_tap::SIDE_1 + s as u32));
+        let ink = if held == Some(s) { t.text } else { t.accent };
+        painter.rect_filled(bar, 1.5, ink);
+    }
+    painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    let said = format!("{taps} {} · {}", if taps == 1 { "tap" } else { "taps" }, multi_tap::GRIDS[grid_at]);
+    painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, said, FontId::monospace(9.0), t.dim);
+    small(painter, t, pos2(area.left() + 4.0, area.top() + 3.0), Align2::LEFT_TOP, "L ↑  R ↓");
 }
 
 /// The saturator: its curve, input against output over full scale, with the stretch the

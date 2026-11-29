@@ -266,6 +266,7 @@ fn the_plus_row_adds_utility_through_the_palette() {
         "Tape echo",
         "Pitch delay",
         "Reverse delay",
+        "Multi-tap",
         "Utility",
         "Tuner",
         "Analyser",
@@ -288,7 +289,7 @@ fn the_plus_row_adds_utility_through_the_palette() {
     }
     rig.text("delay");
     let found = rig.app.palette_choices().unwrap();
-    for delay in ["Delay", "Tape echo", "Pitch delay", "Reverse delay"] {
+    for delay in ["Delay", "Tape echo", "Pitch delay", "Reverse delay", "Multi-tap"] {
         assert!(found.iter().any(|f| f == delay), "{delay} in {found:?}");
     }
     assert!(!found.iter().any(|f| f == "Reverb" || f == "EQ"), "{found:?}");

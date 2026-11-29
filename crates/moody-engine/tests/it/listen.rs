@@ -891,3 +891,30 @@ fn a_reverse_delay_breathes_in_after_each_pluck() {
         at(2.35, 2.45)
     );
 }
+
+#[test]
+fn a_multi_tap_plays_its_pattern_from_side_to_side() {
+    // One pluck through the pattern it starts with: seven taps over a bar of sixteenths,
+    // some to the left, some to the right, and the bar again, quieter.
+    let mut doc = Doc::of(plucks(0.5));
+    doc.track(None, true, |p| p.fx = vec![fx("multi_tap", &[("mix", 50.0)])]);
+    let mut engine = doc.engine();
+    engine.play();
+    let heard = engine.advance_heard(4.5);
+    hear("listen-delays", "multi-tap", &heard, RATE);
+    let side = |n: usize, from: f64, to: f64| {
+        let x: Vec<f32> = heard.iter().skip(n).step_by(2).copied().collect();
+        rms_db(&x[(from * RATE as f64) as usize..(to * RATE as f64) as usize])
+    };
+    // Step 4 (500 ms) is to the left, step 7 (875 ms) to the right.
+    assert!(side(0, 0.5, 0.6) > side(1, 0.5, 0.6) + 6.0, "{:.1} against {:.1} dB", side(0, 0.5, 0.6), side(1, 0.5, 0.6));
+    assert!(
+        side(1, 0.875, 0.975) > side(0, 0.875, 0.975) + 6.0,
+        "{:.1} against {:.1} dB",
+        side(1, 0.875, 0.975),
+        side(0, 0.875, 0.975)
+    );
+    // The bar comes round again, quieter.
+    assert!(side(1, 2.875, 2.975) < side(1, 0.875, 0.975) - 6.0);
+    assert!(side(1, 2.875, 2.975) > side(1, 0.875, 0.975) - 20.0);
+}
