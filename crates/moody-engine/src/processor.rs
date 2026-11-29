@@ -10,6 +10,7 @@ use moody_dsp::midi::MidiEvent;
 use moody_model::Fade;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::time::Instant;
 
 pub const MAX_BLOCK: usize = 1024;
 
@@ -208,6 +209,10 @@ pub struct Shared {
     /// A callback panicked: the processor's state may be torn, so it plays silence from
     /// then on and the window says so.
     failed: AtomicBool,
+    /// Frames mixed, and nanoseconds spent on the master's fx, since last read
+    /// (`take_mixed`): what each track's `Meter::busy` is a share of.
+    mixed: AtomicU64,
+    master_busy: AtomicU64,
 }
 
 impl Shared {
@@ -228,6 +233,11 @@ impl Shared {
     /// Left and right output peak since the last call.
     pub fn take_peak(&self) -> [f32; 2] {
         [f32::from_bits(self.peak[0].swap(0, Relaxed)), f32::from_bits(self.peak[1].swap(0, Relaxed))]
+    }
+
+    /// Seconds of sound mixed, and seconds spent on the master, since the last call.
+    pub fn take_mixed(&self, rate: f64) -> (f64, f64) {
+        (self.mixed.swap(0, Relaxed) as f64 / rate.max(1.0), self.master_busy.swap(0, Relaxed) as f64 / 1e9)
     }
 
     /// Whether a callback panicked, after which the output is silent.
@@ -1013,7 +1023,10 @@ impl Processor {
         let clock = Clock { anchor: self.anchor, frames: self.frames, rate: self.plan.rate };
         let looping = self.looping;
         let ringing = self.ringing;
-        let Self { plan, l: out_l, r: out_r, g, tl, tr, monitor, scratch, ramps, midi, master_gain, stems, stem_buf, .. } = self;
+        let Self {
+            plan, l: out_l, r: out_r, g, tl, tr, monitor, scratch, ramps, midi, master_gain, stems, stem_buf, shared, ..
+        } = self;
+        shared.mixed.fetch_add(n as u64, Relaxed);
         let step = SLEW / plan.rate as f32;
         let jumped = midi.begin_block();
         midi.end_ports(false);
@@ -1039,6 +1052,8 @@ impl Processor {
             chunk[..n].fill(0.0);
         }
         for (index, track) in plan.tracks.iter().enumerate() {
+            // What the track costs, for the window: two reads of the clock a track a block.
+            let started = Instant::now();
             let kept = stems.iter().position(|s| *s == index);
             let (here, later) = buses.split_at_mut((index + 1) * 2 * MAX_BLOCK);
             let (l, r) = bus(here, index);
@@ -1139,6 +1154,7 @@ impl Processor {
                 add(stem_l, l, 1.0);
                 add(stem_r, r, 1.0);
             }
+            track.meter.spend(started.elapsed().as_nanos() as u64);
             // A stem: the tapped track alone reaches the master bus, whatever it feeds.
             let out = match tap.track {
                 Some(t) if t == index => count,
@@ -1156,7 +1172,9 @@ impl Processor {
             out_r[..n].copy_from_slice(r);
             return true;
         }
+        let started = Instant::now();
         run_chain_at(&plan.master.fx, l, r, clock, None, &mut Dry { l: tl, r: tr, step, ringing });
+        shared.master_busy.fetch_add(started.elapsed().as_nanos() as u64, Relaxed);
         let gain = plan.master.gain;
         match &plan.master.auto {
             None if *master_gain == gain || master_gain.is_nan() => {

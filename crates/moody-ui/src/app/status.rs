@@ -3,6 +3,18 @@
 use super::*;
 use crate::menu::MenuItem;
 
+/// The least stretch, in seconds, over which what each track costs is said.
+const COSTS_OVER: f64 = 0.5;
+
+/// What each track costs, as the load's menu says it (`App::cost_lines`): shares of real
+/// time, and what is being gathered for the next reading.
+#[derive(Default)]
+pub(crate) struct TrackCosts {
+    pub tracks: Vec<(TrackId, f32)>,
+    pub master: f32,
+    gathering: Option<(std::time::Instant, moody_engine::Costs)>,
+}
+
 /// How many messages the status line keeps, and undo steps its history lists.
 const HISTORY: usize = 20;
 /// The run of `edit.undo_steps`: a line of the undo history.
@@ -179,6 +191,7 @@ impl App {
         enum Act {
             None,
             Audio(usize),
+            Costs,
             Capture,
             Dropouts,
             Comments,
@@ -339,8 +352,8 @@ impl App {
                     Bit::Bar { size: status::LOAD, full: load.average as f32 },
                     Bit::Figures { text: load_text(load.average), room: "100%".into() },
                 ],
-                act: Act::Audio(2),
-                tip: ("DSP load".into(), None, ""),
+                act: Act::Costs,
+                tip: ("DSP load — a click lists what each track costs".into(), None, ""),
             });
         }
 
@@ -377,6 +390,10 @@ impl App {
                 Act::Audio(which) => {
                     self.status_audio[which] = Some(rect);
                     places::STATUS_AUDIO
+                }
+                Act::Costs => {
+                    self.status_audio[2] = Some(rect);
+                    places::STATUS_LOAD
                 }
                 Act::Capture => {
                     self.status_capture = Some(rect);
@@ -433,6 +450,7 @@ impl App {
                 Act::Found => self.run_command("media.relink_found", Value::Null),
                 Act::Undo => self.open_status_menu("undo", crate::context::Target::UndoHistory),
                 Act::Loading => self.open_status_menu("plugins", crate::context::Target::Loading),
+                Act::Costs => self.open_status_menu("load", crate::context::Target::Costs),
                 Act::None => {
                     if pointer.press().is_some() && !named {
                         self.press_on(places::STATUS_REST);
@@ -476,6 +494,62 @@ impl App {
             note(&format!("{name} — {}", if ready { "loaded" } else { "loading" }))
         };
         self.plugins.loading_list().into_iter().map(line).collect()
+    }
+
+    /// The status line's list of what each track costs, the costliest first, each with its
+    /// share of real time where a menu line has its key; then the master, and a way on to
+    /// Settings › Audio. Read again every frame it is open, as the load is.
+    pub(crate) fn cost_lines(&self) -> Vec<(MenuItem, Value)> {
+        let share = |s: f32| match s * 100.0 {
+            0.0 => "0%".to_string(),
+            p if p < 0.1 => "<0.1%".to_string(),
+            p if p < 10.0 => format!("{p:.1}%"),
+            p => format!("{p:.0}%"),
+        };
+        let said = |title: String, s: f32| {
+            (
+                MenuItem::Action { id: crate::context::NOTE, title: cut(&title), shortcut: Some(share(s)), enabled: true },
+                Value::Null,
+            )
+        };
+        let project = self.session.project();
+        let mut tracks: Vec<_> = self.costs.tracks.iter().filter_map(|(id, s)| Some((project.track(*id)?, *s))).collect();
+        // The costliest first; tracks that cost alike stay in the order of the tree.
+        tracks.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut lines: Vec<_> = tracks.into_iter().map(|(track, s)| said(track.props.name.clone(), s)).collect();
+        if lines.is_empty() {
+            lines.push(note("Nothing has played yet"));
+        }
+        lines.push(said("Master".into(), self.costs.master));
+        lines.push((MenuItem::Separator, Value::Null));
+        let title = "Audio settings…".to_string();
+        lines.push((MenuItem::Action { id: "audio.panel", title, shortcut: None, enabled: true }, Value::Null));
+        lines
+    }
+
+    /// Takes what the audio thread spent on each track since the last frame, and says it
+    /// as a share of real time over the last half second or more: of the sound mixed, or
+    /// of the time gone by while little was (so that a stop brings every share down).
+    pub(super) fn update_costs(&mut self) {
+        let taken = self.engine.take_costs();
+        let costs = &mut self.costs;
+        let gathering = costs.gathering.get_or_insert_with(|| (std::time::Instant::now(), moody_engine::Costs::default()));
+        let sum = &mut gathering.1;
+        for (id, secs) in taken.tracks {
+            match sum.tracks.iter_mut().find(|(t, _)| *t == id) {
+                Some((_, s)) => *s += secs,
+                None => sum.tracks.push((id, secs)),
+            }
+        }
+        sum.master += taken.master;
+        sum.mixed += taken.mixed;
+        let over = sum.mixed.max(gathering.0.elapsed().as_secs_f64());
+        if over < COSTS_OVER {
+            return;
+        }
+        let Some((_, sum)) = costs.gathering.take() else { return };
+        costs.tracks = sum.tracks.into_iter().map(|(id, secs)| (id, (secs / over) as f32)).collect();
+        costs.master = (sum.master / over) as f32;
     }
 
     /// The input's level as the status line and the settings window say it, in dB.
