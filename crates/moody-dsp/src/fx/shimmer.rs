@@ -67,20 +67,20 @@ const MOST_LOOP: f64 = 0.85;
 /// What the loop keeps from below, Hz.
 const LOOP_LOW_CUT: f64 = 60.0;
 
-/// A pitch shifter of two taps sweeping through a line.
-struct Shifter {
+/// A pitch shifter of two taps sweeping through a line (the Pitch delay's too).
+pub(crate) struct Shifter {
     line: Line,
     window: f64,
     phase: f64,
 }
 
 impl Shifter {
-    fn new(rate: f64) -> Self {
+    pub(crate) fn new(rate: f64) -> Self {
         let window = WINDOW_SECS * rate;
         Self { line: Line::new(window as usize + 8), window, phase: 0.0 }
     }
 
-    fn tick(&mut self, x: f32, ratio: f64) -> f32 {
+    pub(crate) fn tick(&mut self, x: f32, ratio: f64) -> f32 {
         self.line.write(x);
         // A tap whose delay shrinks by (ratio − 1) a sample plays `ratio` times as fast.
         self.phase = (self.phase + (ratio - 1.0) / self.window).rem_euclid(1.0);
@@ -90,9 +90,15 @@ impl Shifter {
         read(self.phase) * fade + read(other) * (1.0 - fade)
     }
 
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.line.clear();
         self.phase = 0.0;
+    }
+
+    /// How long it holds what it is given, on average, frames: its taps sweep from 2 to
+    /// 2 + the window.
+    pub(crate) fn mean_delay(&self) -> f64 {
+        2.0 + 0.5 * self.window
     }
 }
 
