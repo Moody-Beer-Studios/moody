@@ -348,6 +348,7 @@ fn adding_a_plugin_is_one_undo_step_and_unknown_ones_are_refused() {
         "pitch_delay",
         "reverse_delay",
         "multi_tap",
+        "granular_delay",
         "utility",
         "tuner",
         "analyser",

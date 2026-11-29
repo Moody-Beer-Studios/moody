@@ -717,6 +717,7 @@ impl App {
             "tape" => fxview::draw_tape(painter, t, view, &value, readout.as_deref()),
             "pitch_delay" => fxview::draw_pitch_delay(painter, t, view, &value, readout.as_deref()),
             "reverse_delay" => fxview::draw_reverse_delay(painter, t, view, &value, readout.as_deref()),
+            "granular_delay" => fxview::draw_granular_delay(painter, t, view, &value, readout.as_deref()),
             "multi_tap" => {
                 let held = match self.mixer.press {
                     MixPress::Tap { fx: f, n, .. } if f == fx => Some(n),

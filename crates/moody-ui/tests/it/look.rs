@@ -822,6 +822,23 @@ fn the_cloud_draws_its_grains_as_they_sound() {
 }
 
 #[test]
+fn the_granular_delay_draws_its_grains_around_each_repeat() {
+    let mut rig = Rig::simulated("look-granular-delay", vec![wav("look-granular-delay-one.wav")]);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "granular_delay" }));
+    rig.open_mixer();
+    rig.key(Key::Space, Modifiers::NONE);
+    rig.wait(0.6);
+    rig.click(rig.strip(0).fx[0].1.center(), Modifiers::NONE);
+    rig.wait(0.1);
+    let params = rig.mixer().params.unwrap();
+    rig.look_at("granular-delay", params.rect);
+    let texts = rig.texts_in(params.rect);
+    for want in ["1/8 D · 60 ms grains", "now", "1.5 s ago", "+12", "Scatter", "±12"] {
+        assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+    }
+}
+
+#[test]
 fn a_wav_dropped_on_the_convolutions_picture_is_its_response() {
     let mut rig = Rig::simulated("look-convolution-file", vec![wav("look-convolution-file-one.wav")]);
     rig.on_track(0, "fx.add", serde_json::json!({ "kind": "convolution" }));

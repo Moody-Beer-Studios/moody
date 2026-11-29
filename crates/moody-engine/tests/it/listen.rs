@@ -918,3 +918,18 @@ fn a_multi_tap_plays_its_pattern_from_side_to_side() {
     assert!(side(1, 2.875, 2.975) < side(1, 0.875, 0.975) - 6.0);
     assert!(side(1, 2.875, 2.975) > side(1, 0.875, 0.975) - 20.0);
 }
+
+#[test]
+fn a_granular_delay_turns_its_echoes_to_glitter() {
+    // Plucks, then their repeats in grains: some an octave away, some backwards, on the beat.
+    let mut doc = Doc::of(plucks(2.0));
+    doc.track(None, true, |p| p.fx = vec![fx("granular_delay", &[("mix", 50.0), ("feedback", 60.0)])]);
+    let mut engine = doc.engine();
+    engine.play();
+    let heard = engine.advance_heard(7.0);
+    hear("listen-delays", "granular-delay", &heard, RATE);
+    let x = mono(&heard);
+    let at = |from: f64, to: f64| rms_db(&x[(from * RATE as f64) as usize..(to * RATE as f64) as usize]);
+    assert!(at(2.2, 3.0) > at(0.0, 2.0) - 25.0, "repeats after the plucks: {:.1} against {:.1} dB", at(2.2, 3.0), at(0.0, 2.0));
+    assert!(at(6.0, 7.0) < at(2.2, 3.0) - 20.0, "and they die: {:.1} dB", at(6.0, 7.0));
+}

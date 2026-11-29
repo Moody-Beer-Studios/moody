@@ -10,8 +10,8 @@ use crate::mixer::db_text;
 use crate::theme::Theme;
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{
-    ParamDesc, Readout, Unit, analyser, cloud, compressor, convolution, delay, eq, gate, gated, limiter, loudness, multi_tap,
-    pitch_delay, plate, reverb, reverse, reverse_delay, saturator, shimmer, spring, tape, tuner,
+    ParamDesc, Readout, Unit, analyser, cloud, compressor, convolution, delay, eq, gate, gated, granular_delay, limiter,
+    loudness, multi_tap, pitch_delay, plate, reverb, reverse, reverse_delay, saturator, shimmer, spring, tape, tuner,
 };
 use moody_dsp::spectrum::Spectrum;
 
@@ -23,7 +23,7 @@ pub(crate) fn panel_width(name: &str) -> f32 {
         "eq" | "analyser" => 360.0,
         "compressor" | "loudness" | "gate" | "tuner" => 236.0,
         "limiter" | "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "saturator" => 220.0,
-        "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" => 220.0,
+        "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" | "granular_delay" => 220.0,
         _ => 196.0,
     }
 }
@@ -40,7 +40,7 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "spring" | "gated" | "reverse" | "convolution" => 80.0,
         "gate" => (height - 100.0).clamp(80.0, 110.0),
         "delay" | "tape" | "pitch_delay" | "reverse_delay" => 80.0,
-        "multi_tap" => 96.0,
+        "multi_tap" | "granular_delay" => 96.0,
         "saturator" => (height - 100.0).clamp(80.0, 120.0),
         "tuner" => 112.0,
         // The analyser's spectrum takes what its three rows leave; the loudness meter has
@@ -1271,6 +1271,80 @@ pub(crate) fn draw_multi_tap(painter: &Painter, t: &Theme, view: Rect, value: &d
     let said = format!("{taps} {} · {}", if taps == 1 { "tap" } else { "taps" }, multi_tap::GRIDS[grid_at]);
     painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, said, FontId::monospace(9.0), t.dim);
     small(painter, t, pos2(area.left() + 4.0, area.top() + 3.0), Align2::LEFT_TOP, "L ↑  R ↓");
+}
+
+/// The granular delay: the grains sounding now as dots, across how long ago what each plays
+/// was heard, in a band around each repeat as wide as the scatter, and up how far it was
+/// moved; hollow, one played backwards. The repeats after the first show the same grains
+/// again, as faint as the feedback leaves them.
+pub(crate) fn draw_granular_delay(
+    painter: &Painter,
+    t: &Theme,
+    view: Rect,
+    value: &dyn Fn(u32) -> f64,
+    readout: Option<&Readout>,
+) {
+    let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 13.0));
+    painter.rect_filled(area, 3.0, t.bg);
+    let ms = readout.map_or_else(
+        || granular_delay::time_of(value(granular_delay::NOTE), value(granular_delay::TIME), 120.0),
+        |r| r.get(granular_delay::TIME_MS) as f64,
+    );
+    let (scatter, feedback) = (value(granular_delay::SCATTER), value(granular_delay::FEEDBACK) / 100.0);
+    let repeats = 4;
+    let span = ms * repeats as f64;
+    let plot = Rect::from_min_max(pos2(area.left() + 20.0, area.top() + 16.0), pos2(area.right() - 6.0, area.bottom() - 4.0));
+    let x = |ms: f64| plot.left() + plot.width() * (ms / span).clamp(0.0, 1.0) as f32;
+    let y = |semis: f32| plot.center().y - (semis / 12.0).clamp(-1.2, 1.2) * plot.height() * 0.42;
+    for k in 1..=repeats {
+        let centre = ms * k as f64;
+        let band = Rect::from_min_max(
+            pos2(x(centre - scatter), plot.top()),
+            pos2(x(centre + scatter).max(x(centre - scatter) + 1.0), plot.bottom()),
+        );
+        painter.rect_filled(band, 0.0, t.faint.gamma_multiply(0.22 * feedback.powi(k - 1).max(0.15) as f32));
+    }
+    painter.extend(Shape::dashed_line(
+        &[pos2(plot.left(), y(0.0)), pos2(plot.right(), y(0.0))],
+        Stroke::new(1.0, t.line),
+        2.0,
+        3.0,
+    ));
+    small(painter, t, pos2(area.left() + 3.0, y(12.0)), Align2::LEFT_CENTER, "+12");
+    small(painter, t, pos2(area.left() + 3.0, y(-12.0)), Align2::LEFT_CENTER, "−12");
+    if let Some(r) = readout {
+        let count = (r.get(granular_delay::COUNT) as usize).min(granular_delay::SHOWN);
+        for g in 0..count {
+            let at = granular_delay::GRAINS_AT + granular_delay::PER_GRAIN * g;
+            let (back, semis, open, backwards) = (r.get(at) as f64, r.get(at + 1), r.get(at + 2), r.get(at + 3) >= 0.5);
+            for k in 0..repeats {
+                let fade = feedback.powi(k) as f32;
+                if fade < 0.05 {
+                    break;
+                }
+                let centre = pos2(x(back + ms * k as f64), y(semis));
+                let ink = t.accent.gamma_multiply(fade * (0.3 + 0.7 * open));
+                let radius = 1.6 + 2.2 * open;
+                if backwards {
+                    painter.circle_stroke(centre, radius, Stroke::new(1.0, ink));
+                } else {
+                    painter.circle_filled(centre, radius, ink);
+                }
+            }
+        }
+    }
+    painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    let note = value(granular_delay::NOTE).round() as usize;
+    let time = match delay::NOTES.get(note).filter(|_| note > 0) {
+        Some(name) => name.to_string(),
+        None if ms >= 1000.0 => format!("{:.2} s", ms / 1000.0),
+        None => format!("{ms:.0} ms"),
+    };
+    let said = format!("{time} · {:.0} ms grains", value(granular_delay::GRAIN));
+    painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, said, FontId::monospace(9.0), t.dim);
+    small(painter, t, pos2(plot.left(), area.bottom() + 2.0), Align2::LEFT_TOP, "now");
+    let ago = if span >= 1000.0 { format!("{:.1} s ago", span / 1000.0) } else { format!("{span:.0} ms ago") };
+    small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, ago);
 }
 
 /// The saturator: its curve, input against output over full scale, with the stretch the
