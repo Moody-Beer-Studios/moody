@@ -239,6 +239,21 @@ fn the_pitch_delay_draws_each_repeat_a_step_further() {
 }
 
 #[test]
+fn the_reverse_delay_draws_its_slices_swelling_backwards() {
+    let mut rig = Rig::simulated("look-reverse-delay", vec![wav("look-reverse-delay.wav")]);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "reverse_delay" }));
+    rig.open_mixer();
+    rig.click(rig.strip(0).fx[0].1.center(), Modifiers::NONE);
+    rig.wait(0.1);
+    let params = rig.mixer().params.unwrap();
+    rig.look_at("reverse-delay", params.rect);
+    let texts = rig.texts_in(params.rect);
+    for want in ["1/4 · 500 ms", "played", "Smooth", "25 %"] {
+        assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+    }
+}
+
+#[test]
 fn item_names_are_drawn_over_the_waveform_and_long_track_names_end_before_the_buttons() {
     let name = "look-names-a-rather-long-name-for-a-track";
     let mut rig = Rig::open("look-names", vec![wav(&format!("{name}.wav"))]);

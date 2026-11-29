@@ -11,7 +11,7 @@ use crate::theme::Theme;
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{
     ParamDesc, Readout, Unit, analyser, cloud, compressor, convolution, delay, eq, gate, gated, limiter, loudness, pitch_delay,
-    plate, reverb, reverse, saturator, shimmer, spring, tape, tuner,
+    plate, reverb, reverse, reverse_delay, saturator, shimmer, spring, tape, tuner,
 };
 use moody_dsp::spectrum::Spectrum;
 
@@ -23,7 +23,7 @@ pub(crate) fn panel_width(name: &str) -> f32 {
         "eq" | "analyser" => 360.0,
         "compressor" | "loudness" | "gate" | "tuner" => 236.0,
         "limiter" | "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "saturator" => 220.0,
-        "delay" | "tape" | "pitch_delay" => 220.0,
+        "delay" | "tape" | "pitch_delay" | "reverse_delay" => 220.0,
         _ => 196.0,
     }
 }
@@ -39,7 +39,7 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "shimmer" | "cloud" => 96.0,
         "spring" | "gated" | "reverse" | "convolution" => 80.0,
         "gate" => (height - 100.0).clamp(80.0, 110.0),
-        "delay" | "tape" | "pitch_delay" => 80.0,
+        "delay" | "tape" | "pitch_delay" | "reverse_delay" => 80.0,
         "saturator" => (height - 100.0).clamp(80.0, 120.0),
         "tuner" => 112.0,
         // The analyser's spectrum takes what its three rows leave; the loudness meter has
@@ -56,10 +56,10 @@ pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String 
     let off = match (builtin, desc.name) {
         ("compressor", "sidechain_hp")
         | ("reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution", "low_cut")
-        | ("delay" | "pitch_delay", "low_cut")
+        | ("delay" | "pitch_delay" | "reverse_delay", "low_cut")
         | ("gate", "key_hp") => value <= desc.min + 0.5,
         ("reverb" | "shimmer" | "spring" | "gated" | "reverse" | "convolution", "high_cut")
-        | ("delay" | "pitch_delay", "high_cut")
+        | ("delay" | "pitch_delay" | "reverse_delay", "high_cut")
         | ("gate", "key_lp") => value >= desc.max - 0.5,
         _ => false,
     };
@@ -1115,6 +1115,76 @@ pub(crate) fn draw_pitch_delay(painter: &Painter, t: &Theme, view: Rect, value: 
     let time = if ms >= 1000.0 { format!("{:.2} s", ms / 1000.0) } else { format!("{ms:.0} ms") };
     small(painter, t, pos2(x(ms), area.bottom() + 2.0), Align2::CENTER_TOP, time);
     small(painter, t, pos2(x(0.0), area.bottom() + 2.0), Align2::CENTER_TOP, "0");
+}
+
+/// The reverse delay: a hit, faint, and its slice coming back backwards one slice later,
+/// swelling to its end, then its repeats, fainter by the feedback; each slice faded at its
+/// ends by as much as Smooth says.
+pub(crate) fn draw_reverse_delay(
+    painter: &Painter,
+    t: &Theme,
+    view: Rect,
+    value: &dyn Fn(u32) -> f64,
+    readout: Option<&Readout>,
+) {
+    let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 13.0));
+    painter.rect_filled(area, 3.0, t.bg);
+    let ms = readout.map_or_else(
+        || reverse_delay::slice_ms(value(reverse_delay::NOTE), value(reverse_delay::TIME), 120.0),
+        |r| r.get(reverse_delay::TIME_MS) as f64,
+    );
+    let feedback = value(reverse_delay::FEEDBACK) / 100.0;
+    let smooth = value(reverse_delay::SMOOTH) / 100.0;
+    let (_, wet) = delay::mix_gains(value(reverse_delay::MIX) / 100.0);
+    let slices = 4;
+    let plot = Rect::from_min_max(pos2(area.left() + 6.0, area.top() + 16.0), pos2(area.right() - 6.0, area.bottom() - 2.0));
+    let x = |slice: f64| plot.left() + plot.width() * (slice / slices as f64) as f32;
+    let floor = plot.bottom();
+    let height = |gain: f64| plot.height() * ((1.0 + 20.0 * gain.max(1e-6).log10() / 48.0) as f32).clamp(0.0, 1.0);
+    for k in 1..slices {
+        painter.line_segment(
+            [pos2(x(k as f64), plot.top()), pos2(x(k as f64), floor)],
+            Stroke::new(1.0, t.line.gamma_multiply(0.5)),
+        );
+    }
+    // What is played: a hit that dies over the slice.
+    let hit = |p: f64| (-4.0 * p).exp();
+    let shape = |slice: usize, level: f64, backwards: bool, ink: Color32, fill: Color32| {
+        let mut points = vec![pos2(x(slice as f64), floor)];
+        for i in 0..=40 {
+            let p = i as f64 / 40.0;
+            let env = if backwards { hit(1.0 - p) * reverse_delay::fade(p, smooth) as f64 } else { hit(p) };
+            points.push(pos2(x(slice as f64 + p), floor - height(level * env)));
+        }
+        points.push(pos2(x(slice as f64 + 1.0), floor));
+        // Filled as bars, for a shape that is not convex.
+        for w in points.windows(2) {
+            let r = Rect::from_min_max(pos2(w[0].x, w[1].y.min(w[0].y)), pos2(w[1].x, floor));
+            painter.rect_filled(r, 0.0, fill);
+        }
+        painter.add(Shape::line(points, Stroke::new(1.0, ink)));
+    };
+    shape(0, 1.0, false, t.text.gamma_multiply(0.4), t.text.gamma_multiply(0.12));
+    for k in 1..slices {
+        let level = wet as f64 * feedback.powi(k as i32 - 1);
+        if height(level) < 0.5 {
+            break;
+        }
+        let ink = t.accent.gamma_multiply(1.0 - 0.2 * (k - 1) as f32);
+        shape(k, level, true, ink, ink.gamma_multiply(0.25));
+    }
+    painter.line_segment([pos2(area.left(), floor), pos2(area.right(), floor)], Stroke::new(1.0, t.line));
+    painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    let note = value(reverse_delay::NOTE).round() as usize;
+    let time = if ms >= 1000.0 { format!("{:.2} s", ms / 1000.0) } else { format!("{ms:.0} ms") };
+    let said = match delay::NOTES.get(note).filter(|_| note > 0) {
+        Some(name) => format!("{name} · {time}"),
+        None => time,
+    };
+    painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, said, FontId::monospace(9.0), t.dim);
+    small(painter, t, pos2(area.left() + 4.0, area.top() + 3.0), Align2::LEFT_TOP, "played");
+    small(painter, t, pos2(x(0.0), area.bottom() + 2.0), Align2::LEFT_TOP, "0");
+    small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, format!("{slices} slices"));
 }
 
 /// The saturator: its curve, input against output over full scale, with the stretch the

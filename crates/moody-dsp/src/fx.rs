@@ -17,6 +17,7 @@ pub mod plate;
 mod readout;
 pub mod reverb;
 pub mod reverse;
+pub mod reverse_delay;
 pub mod saturator;
 pub mod shimmer;
 pub mod spring;
@@ -206,7 +207,7 @@ impl Builtin {
             "compressor" | "limiter" | "gate" => "Dynamics",
             "saturator" => "Distortion",
             "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "cloud" => "Reverb",
-            "delay" | "tape" | "pitch_delay" => "Delay",
+            "delay" | "tape" | "pitch_delay" | "reverse_delay" => "Delay",
             "tuner" | "analyser" | "loudness" => "Meter",
             _ => "Utility",
         }
@@ -250,6 +251,12 @@ pub const BUILTINS: &[Builtin] = &[
         title: "Pitch delay",
         params: pitch_delay::PARAMS,
         make: || Box::new(pitch_delay::PitchDelay::default()),
+    },
+    Builtin {
+        name: "reverse_delay",
+        title: "Reverse delay",
+        params: reverse_delay::PARAMS,
+        make: || Box::new(reverse_delay::ReverseDelay::default()),
     },
     Builtin { name: "utility", title: "Utility", params: utility::PARAMS, make: || Box::new(utility::Utility::default()) },
     Builtin { name: "tuner", title: "Tuner", params: tuner::PARAMS, make: || Box::new(tuner::Tuner::default()) },
