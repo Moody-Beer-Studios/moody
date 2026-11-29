@@ -26,6 +26,7 @@ mod layouts;
 mod menus;
 pub mod midi_takes;
 mod mixer;
+mod moving;
 mod palette;
 mod panels;
 mod pointer;

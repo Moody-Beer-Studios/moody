@@ -107,6 +107,8 @@ impl App {
             "view.zoom_out" => self.zoom_step(0.8, false),
             "view.zoom_tracks_in" => self.zoom_step(1.25, true),
             "view.zoom_tracks_out" => self.zoom_step(0.8, true),
+            crate::commands::STEP => self.step_cursor(&args),
+            crate::commands::TO_CURSOR => self.reveal = true,
             // Only does something while its key is held; see `keys`.
             GLIDE => {}
             _ => match tool_index(id) {
@@ -440,5 +442,49 @@ impl App {
             let anchor = if x >= 0.0 && x <= view_w { x } else { view_w * 0.5 };
             self.zoom_time(step, anchor as f32);
         }
+    }
+}
+
+impl App {
+    /// `cursor.step`: the playhead a grid line or a point on, as often as `steps` says, and
+    /// with `extend` the range from where it stood: an end of the range on the playhead
+    /// moves, else a range is drawn from there.
+    fn step_cursor(&mut self, args: &Value) {
+        let steps = args.get("steps").and_then(Value::as_f64).unwrap_or(1.0);
+        let by = args.get("by").and_then(Value::as_str).unwrap_or("grid");
+        let extend = args.get("extend").and_then(Value::as_bool).unwrap_or(false);
+        let from = self.cursor();
+        let to = match by {
+            "pixel" => from + steps / self.pps,
+            "grid" => {
+                let (grid, tempo) = (self.snap_grid(), self.tempo());
+                let (dir, mut at) = (steps.signum(), from);
+                for _ in 0..steps.abs().round() as usize {
+                    let secs = grid * 60.0 / tempo.bpm_at(tempo.beat_at(at.max(0.0)));
+                    // Off the grid, the first step lands on the line in that direction.
+                    let mut next = self.place_on(at + dir * secs * 0.6, true, grid);
+                    if (next - at) * dir < 1e-6 {
+                        next = self.place_on(at + dir * secs, true, grid);
+                    }
+                    at = next;
+                }
+                at
+            }
+            other => return self.message = format!("cursor.step goes by grid or pixel, not \"{other}\""),
+        }
+        .max(0.0);
+        if extend {
+            let anchor = match self.session.view().range {
+                Some((start, end)) if (end - from).abs() < 1e-6 => start,
+                Some((start, end)) if (start - from).abs() < 1e-6 => end,
+                _ => from,
+            };
+            match (to - anchor).abs() < 1e-6 {
+                true if self.session.view().range.is_some() => self.act("range.clear", Value::Null),
+                true => {}
+                false => self.act("range.set", json!({ "start": to.min(anchor), "end": to.max(anchor) })),
+            }
+        }
+        self.act("cursor.set", json!({ "seconds": to }));
     }
 }

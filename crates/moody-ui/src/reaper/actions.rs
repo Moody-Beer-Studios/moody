@@ -49,6 +49,28 @@ pub(crate) const SAME: &[Same] = &[
     main("40085", "Transport: Fast forward a little bit", "cursor.move_by")
         .with(r#"{"seconds":1}"#)
         .but("Moody goes on a second"),
+    main("40043", "Transport: Go to end of project", "cursor.to_end"),
+    // Moving the cursor about.
+    main("40104", "View: Move cursor left one pixel", "cursor.step").with(r#"{"steps":-1,"by":"pixel"}"#),
+    main("40105", "View: Move cursor right one pixel", "cursor.step").with(r#"{"steps":1,"by":"pixel"}"#),
+    main("40646", "View: Move cursor left to grid division", "cursor.step").with(r#"{"steps":-1}"#),
+    main("40647", "View: Move cursor right to grid division", "cursor.step").with(r#"{"steps":1}"#),
+    main("40102", "Time selection: Move cursor left, creating time selection", "cursor.step")
+        .with(r#"{"steps":-1,"extend":true}"#)
+        .but("Moody steps by the grid"),
+    main("40103", "Time selection: Move cursor right, creating time selection", "cursor.step")
+        .with(r#"{"steps":1,"extend":true}"#)
+        .but("Moody steps by the grid"),
+    main("40318", "Item navigation: Move cursor left to edge of item", "cursor.previous_edge"),
+    main("40319", "Item navigation: Move cursor right to edge of item", "cursor.next_edge"),
+    main("40150", "View: Go to play cursor/position", "view.to_cursor"),
+    main("40151", "View: Go to edit cursor", "view.to_cursor").but("Moody's playhead is its edit cursor"),
+    main("40222", "Loop points: Set start point", "range.start_here"),
+    main("40223", "Loop points: Set end point", "range.end_here"),
+    main("40037", "Time selection: Shift left (by time selection length)", "range.shift").with(r#"{"lengths":-1}"#),
+    main("40038", "Time selection: Shift right (by time selection length)", "range.shift").with(r#"{"lengths":1}"#),
+    main("40287", "Track: Go to next track (leaving other tracks selected)", "track.select_next").with(r#"{"add":true}"#),
+    main("40288", "Track: Go to previous track (leaving other tracks selected)", "track.select_previous").with(r#"{"add":true}"#),
     // The project.
     main("40023", "File: New project", "project.new"),
     main("40025", "File: Open project", "project.open"),

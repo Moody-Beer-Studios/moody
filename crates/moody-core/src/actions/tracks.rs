@@ -174,7 +174,8 @@ pub(crate) fn each_track(t: &mut Txn, change: impl Fn(&mut TrackProps)) -> Resul
 /// over, and refused when it is all there is.
 /// Selects the track under the lowest selected one, or over the highest: of the tracks
 /// shown, and it stops at the last and the first. With none selected, the first or the last.
-pub(super) fn step_track(t: &mut Txn, down: bool) -> Result<(), Error> {
+/// The next or previous shown track selected: alone, or with `add` beside those selected.
+pub(super) fn step_track(t: &mut Txn, down: bool, add: bool) -> Result<(), Error> {
     let shown: Vec<TrackId> = t.view.visible_tracks(t.project()).iter().map(|(track, _)| track.id).collect();
     let Some(last) = shown.len().checked_sub(1) else { return Ok(()) };
     let mut selected = shown.iter().enumerate().filter(|(_, id)| t.view.selection.tracks.contains(id)).map(|(n, _)| n);
@@ -182,7 +183,10 @@ pub(super) fn step_track(t: &mut Txn, down: bool) -> Result<(), Error> {
         true => selected.next_back().map_or(0, |n| (n + 1).min(last)),
         false => selected.next().map_or(last, |n| n.saturating_sub(1)),
     };
-    t.view.selection.tracks = [shown[to]].into();
+    match add {
+        true => _ = t.view.selection.tracks.insert(shown[to]),
+        false => t.view.selection.tracks = [shown[to]].into(),
+    }
     Ok(())
 }
 
