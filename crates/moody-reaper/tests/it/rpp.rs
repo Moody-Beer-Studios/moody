@@ -9,7 +9,8 @@ fn file(name: &str) -> String {
 
 #[test]
 fn a_file_read_and_written_unchanged_is_the_same_bytes() {
-    for name in ["small.rpp", "crlf.rpp"] {
+    let made = ["env", "fx", "items", "lanes", "midi", "mix", "tempo"].map(|n| format!("reaper/{n}.rpp"));
+    for name in ["small.rpp".to_owned(), "crlf.rpp".to_owned()].iter().chain(&made) {
         let text = file(name);
         assert_eq!(Rpp::parse(&text).unwrap().text(), text, "{name}");
     }

@@ -7,7 +7,8 @@ through its API, so the meaning of every field is known from the call that set i
 
 The script saves the project once before building it, so media is given and stored relative to
 the project (`Audio/…`), and quits once it has returned. `items`, `mix` and `tempo` were then
-rendered by REAPER to `<name>.render.wav` (the master, 48 kHz, 32-bit float, the whole project):
+rendered by REAPER to `<name>.render.wav` (the master, 48 kHz, 32-bit float, the whole project),
+which are not kept here (19 MB): the null tests render them afresh on a machine with REAPER:
 
     REAPER -nosplash -newinst -renderproject <name>.rpp
 
