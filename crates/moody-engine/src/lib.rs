@@ -31,7 +31,7 @@ mod workgroup;
 pub use capture::{CAPTURE_SECS, CaptureSpec, Captured, MIN_PIECE_SECS, capture_bytes};
 pub use device::Load;
 pub use devices::{BUFFERS, Choice, DeviceInfo, DeviceList, RATES, pick};
-pub use engine::{Engine, Event};
+pub use engine::{Costs, Engine, Event};
 pub use latency::{Probe, probe, round_trip};
 pub use media::{Audio, Media, save_wav};
 pub use midi::{Heard, LiveIn, RawMidi};

@@ -33,7 +33,8 @@ pub(crate) const SNAP: Place = Place(Zone::TopBar, "Snap and its grid");
 pub(crate) const PALETTE_BUTTON: Place = Place(Zone::TopBar, "Palette button");
 pub(crate) const COMMENTS_BUTTON_TOP: Place = Place(Zone::TopBar, "Comments button");
 pub(crate) const BAR_REST: Place = Place(Zone::TopBar, "Top bar elsewhere");
-pub(crate) const STATUS_AUDIO: Place = Place(Zone::StatusLine, "Input, Output and DSP load");
+pub(crate) const STATUS_AUDIO: Place = Place(Zone::StatusLine, "Input and Output");
+pub(crate) const STATUS_LOAD: Place = Place(Zone::StatusLine, "DSP load");
 pub(crate) const STATUS_CAPTURE: Place = Place(Zone::StatusLine, "Capture");
 pub(crate) const STATUS_DROPOUTS: Place = Place(Zone::StatusLine, "Dropouts");
 pub(crate) const STATUS_COMMENTS: Place = Place(Zone::StatusLine, "New comments");
@@ -178,6 +179,7 @@ const ACTED: &[Place] = &[
     COMMENTS_BUTTON_TOP,
     BAR_REST,
     STATUS_AUDIO,
+    STATUS_LOAD,
     STATUS_CAPTURE,
     STATUS_DROPOUTS,
     STATUS_COMMENTS,
@@ -243,6 +245,7 @@ const LEFT_ONLY: &[Place] = &[
     COMMENTS_BUTTON_TOP,
     BAR_REST,
     STATUS_AUDIO,
+    STATUS_LOAD,
     STATUS_CAPTURE,
     STATUS_DROPOUTS,
     STATUS_COMMENTS,
@@ -346,7 +349,10 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("The button of a panel shown is lit, and has a dot while the panel lives in a window"),
     on(&[STATUS_PANEL], Hover, ANY, Keys::ANY, "A tooltip names the panel and its key."),
     on(&[STATUS_AUDIO], Click, ANY, Keys::ANY, "Opens the settings window on Audio, which says what runs now and what it costs. On the press.")
-        .when("The Input piece (its device and level), the Output piece (its device and rate, or \"no audio output\") and the DSP load")
+        .when("The Input piece (its device and level) and the Output piece (its device and rate, or \"no audio output\")")
+        .cursor("PointingHand"),
+    on(&[STATUS_LOAD], Click, ANY, Keys::ANY, "Lists what each track costs the audio thread, as a share of real time like the load, the costliest first, then the master; its last line opens the settings window on Audio. On the press.")
+        .when("Drawn while a device plays: a bar and the percentage")
         .cursor("PointingHand"),
     on(&[STATUS_CAPTURE], Click, ANY, Keys::ANY, "Keeps what the capture holds as a take on the armed tracks, as ⇧R does. On the press.")
         .when("Drawn while the capture holds anything: how much, in minutes and seconds")
@@ -370,7 +376,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Drawn while plug-ins load")
         .cursor("PointingHand"),
     on(&[STATUS_MESSAGE], Click, ANY, Keys::ANY, "Lists the last twenty messages, the newest first, each cut to the menu's width. On the press."),
-    on(&[STATUS_AUDIO, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS, STATUS_TASK, STATUS_FOUND, STATUS_LAYOUT, STATUS_UNDO, STATUS_LOADING], Hover, ANY, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
+    on(&[STATUS_AUDIO, STATUS_LOAD, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS, STATUS_TASK, STATUS_FOUND, STATUS_LAYOUT, STATUS_UNDO, STATUS_LOADING], Hover, ANY, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
         .cursor("PointingHand"),
     on(&[STATUS_PIECE], Hover, ANY, Keys::ANY, "After a rest a tooltip names it."),
     nothing(&[STATUS_PIECE], Click, ANY, Keys::ANY, "the files load by themselves and there is nothing to choose"),

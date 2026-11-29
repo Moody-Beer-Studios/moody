@@ -823,3 +823,28 @@ fn an_fx_lent_to_a_render_leaves_the_mix_once_the_audio_thread_is_out_of_it_and_
     assert!(!engine.lending());
     assert!(near(last(engine.advance_heard(0.05)), quiet));
 }
+
+#[test]
+fn each_track_says_what_it_cost_the_audio_thread_against_the_sound_mixed() {
+    let mut doc = Doc::new();
+    let plain = doc.track(None, true, |_| {});
+    let heavy = doc.track(None, true, |p| {
+        p.fx.extend((0..4).map(|_| FxSlot::new(FxKind::builtin("shimmer"))));
+    });
+    let mut engine = doc.engine();
+    let _ = engine.take_costs();
+
+    engine.play();
+    engine.advance(0.5);
+    let costs = engine.take_costs();
+    assert!((costs.mixed - 0.5).abs() < 0.01, "the sound mixed: {}", costs.mixed);
+    let ids: Vec<TrackId> = costs.tracks.iter().map(|(id, _)| *id).collect();
+    assert_eq!(ids, [plain, heavy], "every track, in the order of the tree");
+    let [(_, plain_secs), (_, heavy_secs)] = costs.tracks[..] else { unreachable!() };
+    assert!(plain_secs > 0.0 && heavy_secs > 0.0, "{costs:?}");
+    // Four shimmers are many times an item played plainly.
+    assert!(heavy_secs > 4.0 * plain_secs, "{costs:?}");
+
+    // Read again: only what came since.
+    assert_eq!(engine.take_costs(), moody_engine::Costs { tracks: vec![(plain, 0.0), (heavy, 0.0)], master: 0.0, mixed: 0.0 });
+}

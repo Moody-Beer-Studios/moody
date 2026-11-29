@@ -25,6 +25,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
+/// What the audio thread spent between two readings (`Engine::take_costs`), in seconds:
+/// on each track of the project, in the order of the track tree, and on the master's fx,
+/// against the seconds of sound it mixed. A share over 1 is more than real time.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Costs {
+    pub tracks: Vec<(TrackId, f64)>,
+    pub master: f64,
+    pub mixed: f64,
+}
+
 /// Something `tick` noticed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -1054,6 +1064,12 @@ impl Engine {
     /// monitors it. The master's level is `take_peak`.
     pub fn take_track_peaks(&self) -> Vec<(TrackId, [f32; 2])> {
         self.meters.take()
+    }
+
+    /// What each track cost the audio thread since the last call (`Costs`).
+    pub fn take_costs(&self) -> Costs {
+        let (mixed, master) = self.control.shared.take_mixed(self.rate().unwrap_or(48_000) as f64);
+        Costs { tracks: self.meters.take_busy(), master, mixed }
     }
 
     /// What the running instance of the fx `id` measures for the window (a gain

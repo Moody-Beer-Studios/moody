@@ -17,7 +17,7 @@ use moody_model::{
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 
 /// The ramp an item edge gets when it has no fade of its own and does not carry straight
 /// on from another item (DESIGN §8, rule 4): too short to hear, long enough to take the
@@ -196,10 +196,12 @@ impl<const N: usize> Reached<N> {
 
 /// What the audio thread keeps of a track from plan to plan. `peak` is its left and right
 /// peak since it was last read: f32 bits, raised by the audio thread and swapped to 0 by
-/// the reader. `gain` is where its fader, pan and mute have got to.
+/// the reader. `gain` is where its fader, pan and mute have got to. `busy` is the time
+/// the audio thread spent on the track since it was last read, in nanoseconds.
 #[derive(Default)]
 pub(crate) struct Meter {
     peak: [AtomicU32; 2],
+    busy: AtomicU64,
     pub gain: Reached<2>,
 }
 
@@ -215,6 +217,11 @@ impl Meter {
 
     pub fn take(&self) -> [f32; 2] {
         [f32::from_bits(self.peak[0].swap(0, Relaxed)), f32::from_bits(self.peak[1].swap(0, Relaxed))]
+    }
+
+    /// Counts `ns` spent on the track. Real-time safe.
+    pub fn spend(&self, ns: u64) {
+        self.busy.fetch_add(ns, Relaxed);
     }
 }
 
@@ -238,6 +245,12 @@ impl Meters {
     /// level is its own.
     pub fn take(&self) -> Vec<(TrackId, [f32; 2])> {
         self.order.iter().map(|(id, meter)| (*id, meter.take())).collect()
+    }
+
+    /// The seconds the audio thread spent on each track since the last call, in the order
+    /// of the track tree: its items, instrument, fx, fader and sends, not its children's.
+    pub fn take_busy(&self) -> Vec<(TrackId, f64)> {
+        self.order.iter().map(|(id, meter)| (*id, meter.busy.swap(0, Relaxed) as f64 / 1e9)).collect()
     }
 }
 

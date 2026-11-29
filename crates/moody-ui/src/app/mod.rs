@@ -606,6 +606,8 @@ pub struct App {
     /// Whether the plug-ins' loads still wait for the window to be on screen.
     loads_held: bool,
     cpu_ms: f32,
+    /// What each track costs the audio thread, for the load's menu.
+    costs: status::TrackCosts,
 }
 
 impl App {
@@ -806,6 +808,7 @@ impl App {
             // A device stepped by a test has no screen to wait for.
             loads_held: audio && !matches!(simulated, Some(Drive::Stepped)),
             cpu_ms: 0.0,
+            costs: Default::default(),
         };
         app.load_settings();
         app.load_macros();
@@ -932,6 +935,7 @@ impl App {
     /// shows the input channels it records from, any other its output.
     fn update_meters(&mut self, ctx: &egui::Context, now: f64) {
         let output = self.engine.take_track_peaks();
+        self.update_costs();
         let input = self.engine.take_input_peaks();
         let recorded = |t: &moody_model::Track| records(t).then(|| t.props.input.unwrap_or(DEFAULT_INPUT));
         let all = self.session.project().tracks_flat().into_iter();

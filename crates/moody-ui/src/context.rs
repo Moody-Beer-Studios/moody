@@ -92,6 +92,8 @@ pub(crate) enum Target {
     UndoHistory,
     /// The status line's plug-ins loading: each, loaded or not (`App::loading_lines`).
     Loading,
+    /// The status line's DSP load: what each track costs (`App::cost_lines`).
+    Costs,
     /// The Editor's Gain line ▾ on an audio item.
     GainLine,
     /// A message in the open conversation: its menu is made for it (`App::message_lines`).
@@ -435,7 +437,8 @@ impl Target {
             | Target::Layouts
             | Target::Messages
             | Target::UndoHistory
-            | Target::Loading => &[],
+            | Target::Loading
+            | Target::Costs => &[],
             Target::Click => CLICK,
         }
     }
@@ -527,6 +530,7 @@ impl App {
             Target::Messages => lines = self.message_history_lines(),
             Target::UndoHistory => lines = self.undo_lines(),
             Target::Loading => lines = self.loading_lines(),
+            Target::Costs => lines = self.cost_lines(),
             _ => {}
         }
         let made = crate::menu::tree(menu.target.list(), &mut |id| {

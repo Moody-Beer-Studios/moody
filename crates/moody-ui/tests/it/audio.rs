@@ -322,7 +322,7 @@ fn a_click_on_what_the_status_line_says_of_the_devices_opens_the_settings_window
     let mut rig = rig("audio-status-click");
     rig.arm(0, 1);
     rig.wait(0.5);
-    for piece in [rig.app.layout().status_output, rig.app.layout().status_input, rig.app.layout().status_load] {
+    for piece in [rig.app.layout().status_output, rig.app.layout().status_input] {
         assert!(rig.app.settings_layout().is_none());
         rig.click(piece.expect("the piece is drawn").center(), NONE);
         let layout = rig.app.settings_layout().expect("the settings window opens");
