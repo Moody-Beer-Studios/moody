@@ -10,8 +10,8 @@ use crate::mixer::db_text;
 use crate::theme::Theme;
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{
-    ParamDesc, Readout, Unit, analyser, cloud, compressor, convolution, delay, eq, gate, gated, limiter, loudness, plate, reverb,
-    reverse, saturator, shimmer, spring, tape, tuner,
+    ParamDesc, Readout, Unit, analyser, cloud, compressor, convolution, delay, eq, gate, gated, limiter, loudness, pitch_delay,
+    plate, reverb, reverse, saturator, shimmer, spring, tape, tuner,
 };
 use moody_dsp::spectrum::Spectrum;
 
@@ -22,8 +22,8 @@ pub(crate) fn panel_width(name: &str) -> f32 {
     match name {
         "eq" | "analyser" => 360.0,
         "compressor" | "loudness" | "gate" | "tuner" => 236.0,
-        "limiter" | "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "delay" | "tape"
-        | "saturator" => 220.0,
+        "limiter" | "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "saturator" => 220.0,
+        "delay" | "tape" | "pitch_delay" => 220.0,
         _ => 196.0,
     }
 }
@@ -39,7 +39,7 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "shimmer" | "cloud" => 96.0,
         "spring" | "gated" | "reverse" | "convolution" => 80.0,
         "gate" => (height - 100.0).clamp(80.0, 110.0),
-        "delay" | "tape" => 80.0,
+        "delay" | "tape" | "pitch_delay" => 80.0,
         "saturator" => (height - 100.0).clamp(80.0, 120.0),
         "tuner" => 112.0,
         // The analyser's spectrum takes what its three rows leave; the loudness meter has
@@ -55,11 +55,12 @@ pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String 
     // Filters that are out of the way at the end of their range say so.
     let off = match (builtin, desc.name) {
         ("compressor", "sidechain_hp")
-        | ("reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "delay", "low_cut")
+        | ("reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution", "low_cut")
+        | ("delay" | "pitch_delay", "low_cut")
         | ("gate", "key_hp") => value <= desc.min + 0.5,
-        ("reverb" | "shimmer" | "spring" | "gated" | "reverse" | "convolution" | "delay", "high_cut") | ("gate", "key_lp") => {
-            value >= desc.max - 0.5
-        }
+        ("reverb" | "shimmer" | "spring" | "gated" | "reverse" | "convolution", "high_cut")
+        | ("delay" | "pitch_delay", "high_cut")
+        | ("gate", "key_lp") => value >= desc.max - 0.5,
         _ => false,
     };
     if off {
@@ -1066,6 +1067,54 @@ pub(crate) fn draw_tape(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn
     };
     painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, said, FontId::monospace(9.0), ink);
     small(painter, t, pos2(area.left() + 4.0, area.top() + 3.0), Align2::LEFT_TOP, if analog { "chorus" } else { "wow" });
+}
+
+/// The pitch delay: each repeat as a block, across when it comes and up (or down) as far as
+/// it has moved, fainter as it falls by the feedback; a row for each step.
+pub(crate) fn draw_pitch_delay(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64, readout: Option<&Readout>) {
+    let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 13.0));
+    painter.rect_filled(area, 3.0, t.bg);
+    let ms = readout.map_or_else(
+        || delay::time_ms(value(pitch_delay::NOTE), value(pitch_delay::TIME), 120.0),
+        |r| r.get(pitch_delay::TIME_MS) as f64,
+    );
+    let step = pitch_delay::step(value(pitch_delay::PITCH));
+    let feedback = value(pitch_delay::FEEDBACK) / 100.0;
+    let (_, wet) = delay::mix_gains(value(pitch_delay::MIX) / 100.0);
+    let rows = 4;
+    let span = ms * (rows as f64 + 0.6);
+    let plot = Rect::from_min_max(pos2(area.left() + 30.0, area.top() + 24.0), pos2(area.right() - 8.0, area.bottom() - 8.0));
+    let x = |ms: f64| plot.left() + plot.width() * (ms / span) as f32;
+    // Up the picture for a step up, down for a step down: the sound itself on the line it starts on.
+    let y = |k: usize| {
+        let f = k as f32 / (rows - 1) as f32;
+        if step > 0.0 { plot.bottom() - f * plot.height() } else { plot.top() + f * plot.height() }
+    };
+    for k in 0..rows {
+        let row = y(k);
+        painter
+            .line_segment([pos2(plot.left() - 4.0, row), pos2(plot.right(), row)], Stroke::new(1.0, t.line.gamma_multiply(0.5)));
+        let moved = step * k as f64;
+        let label = if k == 0 { "0".to_string() } else { format!("{}{}", if moved > 0.0 { "+" } else { "−" }, moved.abs()) };
+        small(painter, t, pos2(area.left() + 4.0, row), Align2::LEFT_CENTER, label);
+    }
+    let block = |at: f64, k: usize, gain: f64, ink: Color32| {
+        let left = x(at);
+        let w = (x(at + ms * 0.45) - left).max(4.0);
+        let h = 4.0 + 4.0 * ((1.0 + 20.0 * gain.max(1e-6).log10() / 48.0) as f32).clamp(0.0, 1.0);
+        painter.rect_filled(Rect::from_min_max(pos2(left, y(k) - h), pos2(left + w, y(k) + h)), 3.0, ink);
+    };
+    block(0.0, 0, 1.0, t.text.gamma_multiply(0.4));
+    for k in 1..rows {
+        let gain = wet as f64 * feedback.powi(k as i32 - 1);
+        block(ms * k as f64, k, gain, t.accent.gamma_multiply(1.0 - 0.18 * (k - 1) as f32));
+    }
+    painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    let said = format!("{}{} st · {:.0} %", if step > 0.0 { "+" } else { "−" }, step.abs(), feedback * 100.0);
+    painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, said, FontId::monospace(9.0), t.dim);
+    let time = if ms >= 1000.0 { format!("{:.2} s", ms / 1000.0) } else { format!("{ms:.0} ms") };
+    small(painter, t, pos2(x(ms), area.bottom() + 2.0), Align2::CENTER_TOP, time);
+    small(painter, t, pos2(x(0.0), area.bottom() + 2.0), Align2::CENTER_TOP, "0");
 }
 
 /// The saturator: its curve, input against output over full scale, with the stretch the

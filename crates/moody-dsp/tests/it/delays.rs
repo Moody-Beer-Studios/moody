@@ -1,7 +1,8 @@
 //! The delays beyond the plain one, and the Delay's own later rows, offline: what each does
 //! to a sound whose outcome can be told beforehand.
 
-use moody_dsp::fx::{Fx, builtin, delay, tape};
+use moody_dsp::fx::{Fx, builtin, delay, pitch_delay, tape};
+use std::f32::consts::PI;
 use std::f64::consts::TAU;
 
 const RATE: f64 = 48_000.0;
@@ -201,4 +202,80 @@ fn an_analog_echo_is_darker_the_longer_its_time() {
     };
     let (short, long) = (brightness(100.0), brightness(1000.0));
     assert!(long < 0.5 * short, "1 s at {long:.4} against 100 ms at {short:.4}");
+}
+
+// ---- Pitch delay ---------------------------------------------------------------------
+
+/// The pitch of `x` from `from` to `to` seconds, Hz, by its rising zero crossings.
+fn pitch_hz(x: &[f32], from: f64, to: f64) -> f64 {
+    let part = &x[(from * RATE) as usize..(to * RATE) as usize];
+    let ups: Vec<f64> = (1..part.len())
+        .filter(|&i| part[i - 1] < 0.0 && part[i] >= 0.0)
+        .map(|i| i as f64 - 1.0 + part[i - 1] as f64 / (part[i - 1] - part[i]) as f64)
+        .collect();
+    RATE * (ups.len() - 1) as f64 / (ups[ups.len() - 1] - ups[0])
+}
+
+/// The power of `x` from `from` to `to` seconds within a semitone of `hz`, dB.
+fn band_db(x: &[f32], from: f64, to: f64, hz: f64) -> f64 {
+    let part = &x[(from * RATE) as usize..(to * RATE) as usize];
+    let n = part.len() as f64;
+    let power = |hz: f64| {
+        let (mut re, mut im) = (0.0, 0.0);
+        for (i, v) in part.iter().enumerate() {
+            let w = 0.5 - 0.5 * (TAU * i as f64 / n).cos();
+            let phase = TAU * hz * i as f64 / RATE;
+            re += w * *v as f64 * phase.cos();
+            im += w * *v as f64 * phase.sin();
+        }
+        re * re + im * im
+    };
+    let total: f64 = (-8..=8).map(|k| power(hz * 2f64.powf(k as f64 / 96.0))).sum();
+    10.0 * total.max(1e-30).log10()
+}
+
+fn pitch_delay(more: &[(&str, f64)]) -> Box<dyn Fx> {
+    let mut params =
+        vec![("note", 0.0), ("time", 400.0), ("mode", 0.0), ("low_cut", 20.0), ("high_cut", 20_000.0), ("mix", 100.0)];
+    params.extend_from_slice(more);
+    make("pitch_delay", &params)
+}
+
+#[test]
+fn each_repeat_of_a_pitch_delay_is_a_step_further() {
+    // A short A4 into a delay that moves a fifth up each time: E5, then B5, then F♯6.
+    let note = sine(440.0, 0.25, 0.2);
+    let (l, r) = play(pitch_delay(&[("pitch", 4.0), ("feedback", 80.0)]).as_mut(), &note, 1.5);
+    for (k, at) in [0.4, 0.8, 1.2].into_iter().enumerate() {
+        let want = 440.0 * 2f64.powf(7.0 * (k + 1) as f64 / 12.0);
+        let heard = pitch_hz(&l, at + 0.05, at + 0.15);
+        assert!((heard / want - 1.0).abs() < 0.01, "repeat {}: {heard:.1} Hz, not {want:.1}", k + 1);
+    }
+    assert_eq!(l, r);
+    // Down an octave: A3, then A2. A shifter going down fades between its taps often enough
+    // to blur the pitch by a few hertz, so the measure is where most of the sound is: within
+    // a semitone of the step, against the note before it and an octave under.
+    let (l, _) = play(pitch_delay(&[("pitch", 0.0), ("feedback", 80.0)]).as_mut(), &note, 1.0);
+    for (at, want) in [(0.4, 220.0), (0.8, 110.0)] {
+        let near = |hz: f64| band_db(&l, at + 0.02, at + 0.18, hz);
+        assert!(near(want) > near(2.0 * want) + 10.0, "at {at} s: {:.1} dB against {:.1} dB above", near(want), near(2.0 * want));
+        assert!(near(want) > near(0.5 * want) + 10.0, "at {at} s: {:.1} dB against {:.1} dB below", near(want), near(0.5 * want));
+    }
+}
+
+#[test]
+fn a_pitch_delays_repeats_keep_their_time() {
+    // Where the energy of each repeat of a short tone lies: on its time, within a few ms,
+    // though the shifter holds what it is given for 30 ms on average.
+    let blip: Vec<f32> =
+        sine(300.0, 0.5, 0.02).iter().enumerate().map(|(i, v)| v * (PI * i as f32 / 960.0).sin().powi(2)).collect();
+    let (l, _) = play(pitch_delay(&[("pitch", 3.0), ("feedback", 90.0)]).as_mut(), &blip, 1.4);
+    for at in [0.41, 0.81, 1.21] {
+        let (a, b) = (((at - 0.1) * RATE) as usize, ((at + 0.1) * RATE) as usize);
+        let energy: f64 = l[a..b].iter().map(|v| (*v as f64).powi(2)).sum();
+        let centre = l[a..b].iter().enumerate().map(|(i, v)| (a + i) as f64 * (*v as f64).powi(2)).sum::<f64>() / energy;
+        let off = (centre / RATE - at) * 1000.0;
+        assert!(off.abs() < 6.0, "the repeat at {at} s is {off:.1} ms off");
+    }
+    assert_eq!(pitch_delay::step(5.0), 12.0);
 }

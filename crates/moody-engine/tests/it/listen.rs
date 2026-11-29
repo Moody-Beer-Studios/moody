@@ -851,3 +851,23 @@ fn a_tape_echo_wavers_runs_away_and_falls_back() {
     assert!(at(5.0, 6.0) > at(1.0, 2.0) - 6.0, "it ran on: {:.1} dB against {:.1} dB", at(5.0, 6.0), at(1.0, 2.0));
     assert!(at(10.0, 11.0) < at(5.0, 6.0) - 30.0, "it fell back to {:.1} dB", at(10.0, 11.0));
 }
+
+#[test]
+fn a_pitch_delay_climbs_and_falls() {
+    // Plucks whose echoes climb an octave each time, and others that fall a fifth.
+    // Falling, the low cut is set out of the way, or the echoes would soon fall under it.
+    for (name, pitch, low_cut) in [("pitch-delay-up", 5.0, 150.0), ("pitch-delay-down", 1.0, 20.0)] {
+        let mut doc = Doc::of(plucks(2.0));
+        let params = [("note", 7.0), ("pitch", pitch), ("feedback", 60.0), ("mix", 45.0), ("low_cut", low_cut)];
+        doc.track(None, true, |p| p.fx = vec![fx("pitch_delay", &params)]);
+        let mut engine = doc.engine();
+        engine.play();
+        let heard = engine.advance_heard(6.0);
+        hear("listen-delays", name, &heard, RATE);
+        let x = mono(&heard);
+        // The echoes go on after the plucks, and die.
+        let at = |from: f64, to: f64| rms_db(&x[(from * RATE as f64) as usize..(to * RATE as f64) as usize]);
+        assert!(at(2.5, 3.0) > at(0.0, 2.0) - 30.0, "{name}: no echoes after the plucks");
+        assert!(at(5.5, 6.0) < at(0.0, 2.0) - 40.0, "{name}: the echoes never die");
+    }
+}

@@ -217,6 +217,28 @@ fn the_tape_echo_draws_its_heads_and_says_when_it_runs_away() {
 }
 
 #[test]
+fn the_pitch_delay_draws_each_repeat_a_step_further() {
+    let mut rig = Rig::simulated("look-pitch-delay", vec![wav("look-pitch-delay.wav")]);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "pitch_delay" }));
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "pitch_delay" }));
+    let args = serde_json::json!({ "fx": rig.tracks()[0].props.fx[1].id.to_string(), "values": "pitch=1 feedback=70" });
+    rig.app.session_mut().run("fx.set_params", args).unwrap();
+    rig.open_mixer();
+    for (n, name, wants) in
+        [(0, "up", &["+12 st · 55 %", "+36", "Pitch"][..]), (1, "down", &["−7 st · 70 %", "−21", "−7 st"][..])]
+    {
+        rig.click(rig.strip(0).fx[n].1.center(), Modifiers::NONE);
+        rig.wait(0.1);
+        let params = rig.mixer().params.unwrap();
+        rig.look_at(name, params.rect);
+        let texts = rig.texts_in(params.rect);
+        for want in wants {
+            assert!(texts.iter().any(|t| t == want), "{name}: {want} in {texts:?}");
+        }
+    }
+}
+
+#[test]
 fn item_names_are_drawn_over_the_waveform_and_long_track_names_end_before_the_buttons() {
     let name = "look-names-a-rather-long-name-for-a-track";
     let mut rig = Rig::open("look-names", vec![wav(&format!("{name}.wav"))]);
