@@ -436,7 +436,63 @@ impl App {
                 kind: Kind::Key,
             }
         };
-        self.keys_found(query).into_iter().map(line).collect()
+        let keys = self.keys_found(query).into_iter().map(line);
+        let reaper =
+            self.reaper_lines().into_iter().filter(|l| query.is_empty() || strict(query, l.title, l.tag, &[&l.doc]).is_some());
+        let mut lines: Vec<Line> = reaper.collect();
+        let group = if lines.is_empty() { "" } else { "Every action" };
+        lines.extend(keys.map(|l| Line { group, ..l }));
+        lines
+    }
+
+    /// The top of Keys, for someone who knows REAPER (the design page's `reaper`): its script,
+    /// its keys, what came of them, and its modifiers on drags.
+    fn reaper_lines(&self) -> Vec<Line> {
+        use crate::reaper::{FROM_REAPER, SAVE_SCRIPT};
+        let group = "Coming from REAPER?";
+        let line = |id, tag, title, doc: &str, value: String, kind| Line {
+            group,
+            ..Line::of(Place::Keys, id, tag, title, doc.to_string(), value, kind)
+        };
+        let script = line(
+            "keys.reaper_script",
+            SAVE_SCRIPT,
+            "The script that lists REAPER's keys",
+            "Saved on the Desktop; run it once in REAPER (Actions, New action, Load ReaScript) and it writes them there",
+            String::new(),
+            Kind::Run { command: SAVE_SCRIPT, label: "Save", hint: "Enter saves it on the Desktop" },
+        );
+        let came = match &self.reaper_import {
+            Some(o) => format!("{} bound · {} left", o.written.len(), o.left.len()),
+            None => String::new(),
+        };
+        let bring = line(
+            "keys.from_reaper",
+            FROM_REAPER,
+            "Bring keys over from REAPER",
+            "Reads REAPER keys for Moody.txt from the Desktop and binds every key whose action Moody has; from-reaper.txt beside keymap.toml lists the keys left",
+            came,
+            Kind::Run { command: FROM_REAPER, label: "Bring over", hint: "Enter brings them over" },
+        );
+        let mut lines = vec![script, bring];
+        if let Some(def) = settings::def("modifiers") {
+            let value = self.settings.get(def.key).map_or_else(String::new, |value| value.show());
+            let default = settings::Value::of(def.default).show();
+            lines.push(Line {
+                group,
+                changed: value != default,
+                value,
+                default,
+                choices: match def.shape {
+                    Shape::Choice(choices) => choices,
+                    _ => &[],
+                },
+                wide: false,
+                kind: Kind::Setting,
+                ..Line::of(Place::Keys, def.key, def.key, def.title(), def.doc.to_string(), String::new(), Kind::Setting)
+            });
+        }
+        lines
     }
 
     /// What runs now: the device that plays and what it costs, the input, and what the

@@ -176,6 +176,13 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
     ),
     setting!(
         "Timeline",
+        "modifiers",
+        "Modifiers on drags",
+        "Whose keys a drag of an item or a note takes: moody (⌘ not snapped, ⌥ copies, ⌃ slips) or reaper (⇧ not snapped, ⌘ copies, ⌥ slips)",
+        one of &["moody", "reaper"], "moody"
+    ),
+    setting!(
+        "Timeline",
         "automation_follows_items",
         "Automation follows items",
         "Whether moving or copying items along a track takes its automation with them",

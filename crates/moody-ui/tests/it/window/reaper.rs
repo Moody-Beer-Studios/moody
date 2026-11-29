@@ -38,3 +38,102 @@ fn reaper_s_keys_come_over_and_what_does_not_is_reported() {
     rig.key(Key::R, NONE);
     assert_eq!(rig.app.message(), "no range to loop");
 }
+
+/// A rig whose drags take REAPER's modifiers.
+fn reaper_hands(test: &str) -> Rig {
+    let mut rig = Rig::new(test);
+    // The palette asks for a setting's value, filled in, and Enter sets it.
+    rig.app.run_menu_with("setting.modifiers", json!({ "value": "reaper" }));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.setting("modifiers").as_deref(), Some("reaper"), "{}", rig.app.message());
+    rig
+}
+
+#[test]
+fn with_reaper_s_modifiers_cmd_copies_an_item_shift_leaves_it_unsnapped_and_alt_slips_it() {
+    let mut rig = reaper_hands("reaper-mods-item");
+    let original = rig.items(0)[0].clone();
+    // ⌘-drag: a copy, snapped five seconds on, as Moody's ⌥-drag.
+    let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 0, 0.6) + vec2(300.0, 0.0));
+    rig.drag(from, to, CMD);
+    let items = rig.items(0);
+    assert_eq!(items.len(), 2, "a copy");
+    assert!(items.contains(&original), "the original stays where it was");
+    assert_eq!(rig.undo_title(), Some("Duplicate items".into()));
+    rig.key(Key::Z, CMD);
+
+    // ⇧-drag: moved, not snapped. A plain one the same distance lands on the grid.
+    rig.wait(1.0);
+    let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 0, 0.6) + vec2(37.0, 0.0));
+    rig.drag(from, to, SHIFT);
+    let unsnapped = rig.items(0)[0].start;
+    rig.key(Key::Z, CMD);
+    rig.wait(1.0);
+    rig.drag(from, to, NONE);
+    let snapped = rig.items(0)[0].start;
+    rig.key(Key::Z, CMD);
+    assert!(unsnapped != snapped && unsnapped > 0.0, "⇧ {unsnapped}, plain {snapped}");
+    assert_eq!(rig.selected_items(), [original.id].into(), "⇧ at the press did not toggle the item out");
+
+    // ⌥-drag: the contents slip, once there is audio beyond the item's end to slip in.
+    let session = rig.app.session_mut();
+    session.view_mut().selection.items = [original.id].into();
+    session.run("item.trim_by", json!({ "end": -1.0 })).unwrap();
+    rig.wait(1.0);
+    let before = rig.items(0)[0].clone();
+    rig.drag(from, from - vec2(60.0, 0.0), ALT);
+    let after = rig.items(0)[0].clone();
+    assert_eq!((after.start, after.len), (before.start, before.len));
+    assert!(after.offset() != before.offset(), "the content slipped");
+    assert_eq!(rig.undo_title(), Some("Slip item contents".into()));
+    assert!(rig.app.context_menu().is_none(), "REAPER's ⌥ is no ⌃-click");
+}
+
+#[test]
+fn with_reaper_s_modifiers_alt_on_an_edge_stretches_the_item() {
+    let mut rig = reaper_hands("reaper-mods-edge");
+    let (from, to) = (rig.at(4.0, 0, 0.5) - vec2(2.0, 0.0), rig.at(5.0, 0, 0.5) - vec2(2.0, 0.0));
+    rig.drag(from, to, ALT);
+    let item = rig.items(0)[0].clone();
+    assert!((item.len - 5.0).abs() < 1e-6, "{}", item.len);
+    assert!((moody_core::warp::stretch_of(&item) - 1.25).abs() < 1e-6);
+    assert_eq!(rig.undo_title(), Some("Stretch item to".into()));
+    rig.key(Key::Z, CMD);
+}
+
+#[test]
+fn moody_s_own_modifiers_stay_as_they_were_without_the_setting() {
+    let mut rig = Rig::new("reaper-mods-off");
+    let original = rig.items(0)[0].clone();
+    let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 0, 0.6) + vec2(300.0, 0.0));
+    rig.drag(from, to, CMD);
+    assert_eq!(rig.items(0).len(), 1, "⌘ moves, not snapped: no copy");
+    assert!(rig.items(0)[0].start != original.start);
+    rig.key(Key::Z, CMD);
+    // ⌃ on an edge is Moody's own way to stretch from it.
+    rig.wait(1.0);
+    let (from, to) = (rig.at(4.0, 0, 0.5) - vec2(2.0, 0.0), rig.at(5.0, 0, 0.5) - vec2(2.0, 0.0));
+    rig.drag(from, to, CTRL);
+    assert_eq!(rig.undo_title(), Some("Stretch item to".into()));
+    assert!(rig.app.context_menu().is_none());
+}
+
+#[test]
+fn settings_keys_starts_with_reaper_s_script_its_keys_and_its_modifiers() {
+    let test = "reaper-settings";
+    let mut rig = Rig::new(test);
+    rig.key(Key::Comma, CMD);
+    rig.settings_show("Keys");
+    for id in ["keys.reaper_script", "keys.from_reaper", "modifiers"] {
+        rig.settings_row(id);
+    }
+    let choices = rig.settings_row("modifiers").choices;
+    let reaper = choices.iter().find(|(_, said)| *said == "reaper").expect("reaper is offered").0;
+    rig.click(reaper.center(), NONE);
+    assert_eq!(rig.app.setting("modifiers").as_deref(), Some("reaper"));
+    rig.app.run_menu_with("keymap.from_reaper", json!({ "path": factory().to_string_lossy() }));
+    rig.wait(0.1);
+    let row = rig.settings_row("keys.from_reaper");
+    let said = rig.texts_in(row.rect).join(" ");
+    assert!(said.contains(" bound · ") && said.contains(" left"), "{said}");
+}

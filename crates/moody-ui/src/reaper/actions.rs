@@ -45,6 +45,10 @@ pub(crate) const SAME: &[Same] = &[
     main("1068", "Transport: Toggle repeat", "transport.toggle_loop"),
     main("1134", "Transport: Tap tempo", "tempo.tap"),
     main("40042", "Transport: Go to start of project", "cursor.set").with(r#"{"seconds":0}"#),
+    main("40084", "Transport: Rewind a little bit", "cursor.move_by").with(r#"{"seconds":-1}"#).but("Moody goes back a second"),
+    main("40085", "Transport: Fast forward a little bit", "cursor.move_by")
+        .with(r#"{"seconds":1}"#)
+        .but("Moody goes on a second"),
     // The project.
     main("40023", "File: New project", "project.new"),
     main("40025", "File: Open project", "project.open"),
@@ -122,6 +126,7 @@ pub(crate) const SAME: &[Same] = &[
     // Markers, which are sections in Moody.
     main("40157", "Markers: Insert marker at current position", "marker.add"),
     main("40171", "Markers: Insert and/or edit marker at current position", "marker.add"),
+    main("40174", "Markers: Insert region from time selection", "section.add"),
     main("40173", "Markers: Go to next marker/project end", "cursor.next_section"),
     main("40172", "Markers: Go to previous marker/project start", "cursor.previous_section"),
     main("41040", "Move edit cursor to start of next measure", "cursor.move_by_bars").with(r#"{"bars":1}"#),
@@ -137,6 +142,13 @@ pub(crate) const SAME: &[Same] = &[
     main("40111", "View: Zoom in vertical", "view.zoom_tracks_in"),
     main("40112", "View: Zoom out vertical", "view.zoom_tracks_out"),
     main("40346", "Toggle fullscreen", "view.toggle_full_screen"),
+    // Screensets: a track view is a visibility set, a window set one of the layouts.
+    main("40444", "Screenset: Load track view #01", "set.recall").with(r#"{"set":"1"}"#),
+    main("40445", "Screenset: Load track view #02", "set.recall").with(r#"{"set":"2"}"#),
+    main("40446", "Screenset: Load track view #03", "set.recall").with(r#"{"set":"3"}"#),
+    main("40454", "Screenset: Load window set #01", "view.layout").with(r#"{"layout":"Record"}"#).but("Moody's layout Record"),
+    main("40455", "Screenset: Load window set #02", "view.layout").with(r#"{"layout":"Edit"}"#).but("Moody's layout Edit"),
+    main("40456", "Screenset: Load window set #03", "view.layout").with(r#"{"layout":"Mix"}"#).but("Moody's layout Mix"),
     // Options.
     main("1157", "Options: Toggle snapping", "snap.toggle"),
     main("40364", "Options: Toggle metronome", "click.toggle"),
@@ -178,6 +190,17 @@ pub(crate) const SAME: &[Same] = &[
     midi("40055", "Edit: Mute events (toggle)", "note.toggle_mute"),
     midi("40046", "Edit: Split notes", "note.split"),
     midi("40456", "Edit: Join notes", "note.glue"),
+    midi("40217", "Channel: Show all channels", "editor.channel").with(r#"{"channel":"all"}"#),
+    midi("40218", "Channel: Show only channel 01", "editor.channel").with(r#"{"channel":"1"}"#),
+    midi("40219", "Channel: Show only channel 02", "editor.channel").with(r#"{"channel":"2"}"#),
+    midi("40220", "Channel: Show only channel 03", "editor.channel").with(r#"{"channel":"3"}"#),
+    midi("40221", "Channel: Show only channel 04", "editor.channel").with(r#"{"channel":"4"}"#),
+    midi("40222", "Channel: Show only channel 05", "editor.channel").with(r#"{"channel":"5"}"#),
+    midi("40223", "Channel: Show only channel 06", "editor.channel").with(r#"{"channel":"6"}"#),
+    midi("40224", "Channel: Show only channel 07", "editor.channel").with(r#"{"channel":"7"}"#),
+    midi("40225", "Channel: Show only channel 08", "editor.channel").with(r#"{"channel":"8"}"#),
+    midi("40226", "Channel: Show only channel 09", "editor.channel").with(r#"{"channel":"9"}"#),
+    midi("40227", "Channel: Show only channel 10", "editor.channel").with(r#"{"channel":"10"}"#),
     midi("40413", "Navigate: Select next note", "editor.select_next"),
     midi("40414", "Navigate: Select previous note", "editor.select_previous"),
 ];

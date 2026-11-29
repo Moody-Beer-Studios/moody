@@ -89,6 +89,9 @@ pub(crate) struct Hand {
     on: Option<Place>,
     /// What the line last answered says it does, for the tests.
     said: Option<&'static str>,
+    /// The press's keys are REAPER's, turned into Moody's this way (`gestures::reaper`),
+    /// until the next press.
+    turn: Option<crate::gestures::reaper::Turn>,
     /// A gesture that is not in the table panics: the tests'. The app says it instead.
     pub(crate) strict: bool,
 }
@@ -139,7 +142,7 @@ impl Hand {
     pub(crate) fn read(&mut self, ctx: &egui::Context) {
         let held = self.held.take();
         let (mut claimed, strict, on) = (std::mem::take(&mut self.claimed), self.strict, self.on);
-        let (at_press, said) = (self.at_press, self.said);
+        let (at_press, said, turn) = (self.at_press, self.said, self.turn);
         *self = ctx.input(|i| Hand {
             pos: i.pointer.hover_pos(),
             mods: i.modifiers,
@@ -169,10 +172,21 @@ impl Hand {
         self.on = on.filter(|_| !self.pressed);
         self.at_press = if self.pressed { self.mods } else { at_press };
         self.said = said;
+        self.turn = turn.filter(|_| !self.pressed);
     }
 
+    /// The keys down now, as Moody's.
     pub(crate) fn mods(&self) -> Modifiers {
-        self.mods
+        self.turned_keys(self.mods)
+    }
+
+    fn turned_keys(&self, mods: Modifiers) -> Modifiers {
+        self.turn.map_or(mods, |turn| crate::gestures::reaper::to_moody(turn, mods))
+    }
+
+    /// From now until the next press, the keys are REAPER's, turned into Moody's.
+    pub(crate) fn turn_keys(&mut self, turn: crate::gestures::reaper::Turn) {
+        self.turn = Some(turn);
     }
 
     /// The button went down this frame, wherever in this window.
@@ -187,7 +201,7 @@ impl Hand {
     }
 
     pub(crate) fn mods_at_press(&self) -> Modifiers {
-        self.at_press
+        self.turned_keys(self.at_press)
     }
 
     pub(crate) fn said(&self) -> Option<&'static str> {
@@ -292,7 +306,7 @@ impl App {
             secondary,
             middle: hand.middle,
             delta: hand.delta,
-            mods: hand.mods,
+            mods: hand.mods(),
             now: hand.now,
             still: hand.still,
             wheel,

@@ -1575,3 +1575,20 @@ fn step_input_writes_what_is_played_a_grid_step_each_with_rests_a_chord_taken_ba
     rig.key(Key::Escape, NONE);
     assert!(!rig.app.stepping());
 }
+
+#[test]
+fn with_reaper_s_modifiers_cmd_copies_notes_and_alt_moves_them() {
+    let (mut rig, id) = keys("editor-reaper-mods", chords());
+    rig.app.run_menu_with("setting.modifiers", json!({ "value": "reaper" }));
+    rig.key(Key::Enter, NONE);
+    rig.click(rig.on_note(0), NONE);
+    rig.drag(rig.in_editor(0.25, 60), rig.in_editor(0.25 + 3.0 * BAR, 72), CMD);
+    assert_eq!(rig.notes_of(id).len(), 13);
+    assert!(rig.notes_of(id).contains(&(12 * PPQ, 4 * PPQ, 72, 110)));
+    assert_eq!(rig.undo_title().as_deref(), Some("Duplicate notes"));
+    rig.key(Key::Z, CMD);
+    // REAPER's ⌥ edits velocity there, which a drag of Moody's does not: it moves.
+    rig.drag(rig.in_editor(0.25, 60), rig.in_editor(0.25, 62), ALT);
+    assert_eq!(rig.notes_of(id).len(), 12);
+    assert_eq!(rig.undo_title().as_deref(), Some("Move notes"));
+}

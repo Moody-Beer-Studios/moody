@@ -36,6 +36,7 @@ pub(crate) mod mixer;
 pub(crate) mod navigation;
 pub(crate) mod overlays;
 pub(crate) mod panels;
+pub(crate) mod reaper;
 pub(crate) mod ruler;
 pub(crate) mod takes;
 pub(crate) mod tracklist;
@@ -407,6 +408,12 @@ impl App {
             self.refuse(format!("two places took one press: {} and {}", other.1, place.1));
         }
         self.hand.set_on(place);
+        // From here on the press has Moody's keys, whoever's were pressed.
+        if self.settings.text("modifiers") == "reaper"
+            && let Some(turn) = reaper::turn(place)
+        {
+            self.hand.turn_keys(turn);
+        }
     }
 
     /// The press is answered as a click, a double click or a drag of the place it went down
