@@ -123,6 +123,10 @@ mod mac {
         id
     }
 
+    fn rig_bar(rig: &Rig, fx: FxId) -> moody_plugins::EditorBar {
+        rig.app.plugins().with_handle(fx, |h| h.editor_bar().clone()).unwrap()
+    }
+
     pub fn an_editor_from_the_window() {
         let mut rig = window("plugin-editor");
         let fx = add(&mut rig, "test editor");
@@ -160,6 +164,36 @@ mod mac {
         view.keyDown(&space());
         rig.wait(0.05);
         assert!(!rig.app.playing());
+
+        // The host bar names the track; its switch bypasses the slot as the mixer's does, as
+        // one undo step, and the bar follows.
+        let bar = || rig_bar(&rig, fx);
+        assert_eq!((bar().track, bar().works), (track.clone(), true));
+        let frame = window.frame().size;
+        let title_h = frame.height - window.contentRectForFrameRect(window.frame()).size.height;
+        let at = objc2_foundation::NSPoint::new(13.0, frame.height - title_h / 2.0);
+        // SAFETY: the content view's superview is the window's frame view, held by it.
+        let whole = unsafe { window.contentView().unwrap().superview() }.unwrap();
+        let press = objc2_app_kit::NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            objc2_app_kit::NSEventType::LeftMouseDown,
+            at,
+            objc2_app_kit::NSEventModifierFlags::empty(),
+            0.0,
+            window.windowNumber(),
+            None,
+            0,
+            1,
+            1.0,
+        )
+        .unwrap();
+        whole.hitTest(at).unwrap().mouseDown(&press);
+        rig.wait(0.05);
+        assert!(rig.tracks()[0].props.fx.iter().find(|s| s.id == fx).unwrap().bypass);
+        assert!(!rig_bar(&rig, fx).works);
+        rig.key(Key::Z, CMD);
+        rig.wait(0.05);
+        assert!(!rig.tracks()[0].props.fx.iter().find(|s| s.id == fx).unwrap().bypass);
+        assert!(rig_bar(&rig, fx).works);
 
         // The command closes it; it opens again; and goes with its slot.
         rig.key(Key::K, CMD);

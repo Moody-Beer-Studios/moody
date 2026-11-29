@@ -24,7 +24,7 @@ use vst3::{ComPtr, ComWrapper};
 use super::com::{EventList, Handler, HostApp, Link, ParamChanges, ParamEvent, Stream};
 use super::view::Editor;
 use super::{AUDIO_MODULE, Module, iid, parse_id, string16};
-use crate::editor::Place;
+use crate::editor::{EditorBar, Place};
 use crate::handle::{AudioHalf, Backend, PluginFx, from_port, to_port};
 use crate::host::{Requests, Waker, as_audio, thread_tag};
 use crate::loaded::Loaded;
@@ -706,6 +706,7 @@ impl Backend for Vst3Handle {
             param_changes: Vec::new(),
             editor_closed: false,
             space: 0,
+            bypass: 0,
             keys: Vec::new(),
         };
         let scaled = |meta: &Meta, change: ParamChange| match change {
@@ -753,8 +754,12 @@ impl Backend for Vst3Handle {
         self.editor.is_some()
     }
 
-    fn open_editor(&mut self, title: &str, place: Option<Place>) -> Result<(), PluginError> {
-        Vst3Handle::open_editor(self, title, place)
+    fn open_editor(&mut self, title: &str, place: Option<Place>, bar: &EditorBar) -> Result<(), PluginError> {
+        Vst3Handle::open_editor(self, title, place, bar)
+    }
+
+    fn set_editor_bar(&mut self, bar: &EditorBar) {
+        Vst3Handle::set_editor_bar(self, bar)
     }
 
     fn close_editor(&mut self) {

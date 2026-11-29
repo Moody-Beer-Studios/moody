@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use moody_model::PluginFormat;
 
-use crate::editor::Place;
+use crate::editor::{EditorBar, Place};
 use crate::host::Waker;
 use crate::plugin::Tick;
 use crate::{BlockCosts, EditorLook, EditorTry, ParamInfo, PluginError, PluginInfo};
@@ -42,7 +42,9 @@ pub(crate) trait Backend {
     fn host_misbehaviour(&self) -> u32;
     fn has_editor(&self) -> bool;
     fn editor_is_open(&self) -> bool;
-    fn open_editor(&mut self, title: &str, place: Option<Place>) -> Result<(), PluginError>;
+    fn open_editor(&mut self, title: &str, place: Option<Place>, bar: &EditorBar) -> Result<(), PluginError>;
+    /// What the bar over its open editor shows from now on.
+    fn set_editor_bar(&mut self, bar: &EditorBar);
     fn close_editor(&mut self);
     fn editor_place(&self) -> Option<Place>;
     fn editor_title(&self) -> Option<&str>;
@@ -124,6 +126,8 @@ pub(crate) trait AudioHalf: Fx {
 /// thread that made them.
 pub struct PluginHandle {
     backend: Box<dyn Backend>,
+    /// What the bar over its editor shows, for the next one to open too.
+    bar: EditorBar,
     _main_thread: PhantomData<*const ()>,
 }
 
@@ -139,7 +143,7 @@ impl PluginHandle {
     }
 
     pub(crate) fn from_backend(backend: Box<dyn Backend>) -> PluginHandle {
-        PluginHandle { backend, _main_thread: PhantomData }
+        PluginHandle { backend, bar: EditorBar::default(), _main_thread: PhantomData }
     }
 
     /// Makes the plug-in a scan found, wholly on this thread, which waits for it: see
@@ -258,7 +262,20 @@ impl PluginHandle {
     /// in the middle of the screen); one already open is brought to the front. Only on the
     /// main thread, which must be the one AppKit runs on.
     pub fn open_editor(&mut self, title: &str, place: Option<Place>) -> Result<(), PluginError> {
-        self.backend.open_editor(title, place)
+        self.backend.open_editor(title, place, &self.bar)
+    }
+
+    /// What the host bar over its editor shows: the track, whether it works and Moody's
+    /// colours. Kept for an editor yet to open; one open is told only of a change.
+    pub fn set_editor_bar(&mut self, bar: &EditorBar) {
+        if *bar != self.bar {
+            self.bar = bar.clone();
+            self.backend.set_editor_bar(bar);
+        }
+    }
+
+    pub fn editor_bar(&self) -> &EditorBar {
+        &self.bar
     }
 
     /// Closes the editor, if open, before its window goes.

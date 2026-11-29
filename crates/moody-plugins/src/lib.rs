@@ -22,7 +22,7 @@ mod scan;
 mod vst3;
 mod window;
 
-pub use editor::Place;
+pub use editor::{EditorBar, Place};
 pub use handle::{PluginFx, PluginHandle, describe_bundle, format_of};
 pub use host::Waker;
 pub use info::{ParamInfo, PluginInfo, PortInfo};

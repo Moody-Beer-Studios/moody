@@ -1,7 +1,7 @@
 //! No editor windows on this platform: `available` says so and nothing else is reached.
 
 use crate::PluginError;
-use crate::editor::{Place, View};
+use crate::editor::{EditorBar, Place, View};
 use crate::host::Waker;
 use std::ffi::c_void;
 use std::rc::Rc;
@@ -62,6 +62,12 @@ impl EditorWindow {
 
     pub fn take_keys(&self) -> Vec<String> {
         Vec::new()
+    }
+
+    pub fn set_bar(&self, _: &EditorBar) {}
+
+    pub fn take_bypass(&self) -> u32 {
+        0
     }
 
     pub fn detach(&self) {}

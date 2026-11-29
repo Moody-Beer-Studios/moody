@@ -289,6 +289,8 @@ pub struct EditorLook {
     pub colours: [(f64, f64, f64); 3],
     /// The colour asked about, as the picture's colour space has it.
     pub wanted: Option<(f64, f64, f64)>,
+    /// What the host bar over it shows: the track, and whether the switch says it works.
+    pub bar: (String, bool),
     /// The picture as a PNG in base64; empty unless asked for. See `png`.
     pub picture: String,
 }
@@ -306,6 +308,8 @@ impl EditorLook {
 pub enum EditorTry {
     /// The window's close button.
     Close,
+    /// A press on the bypass switch of the host bar, where the pointer would be.
+    Bypass,
     /// The window's frame dragged towards this size: answered with the content size the
     /// window lets it have.
     WouldResize(f64, f64),

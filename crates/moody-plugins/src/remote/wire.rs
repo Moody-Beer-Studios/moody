@@ -8,13 +8,13 @@ use moody_model::PluginFormat;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{EditorLook, EditorTry};
-use crate::editor::Place;
+use crate::editor::{EditorBar, Place};
 use crate::plugin::ParamChange;
 use crate::{ParamInfo, PluginInfo};
 
 /// Both sides must be of one build of Moody: the block in shared memory is laid out by it.
 /// Count it up with every change to the block or to these messages.
-pub const PROTOCOL: u32 = 4;
+pub const PROTOCOL: u32 = 5;
 
 /// A number as its bits: a value comes back as it was, an infinite tail included.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -65,7 +65,9 @@ pub enum Ask {
     /// Opens the editor in a window of the helper's, or brings the open one to the front;
     /// `off_screen` keeps it (and every later one) off the screen, for tests. Answered with
     /// `Editor`.
-    OpenEditor { title: String, place: Option<Place>, off_screen: bool },
+    OpenEditor { title: String, place: Option<Place>, bar: EditorBar, off_screen: bool },
+    /// What the host bar over the editor shows from now on. No answer.
+    EditorBar(EditorBar),
     /// Answered with `Done`.
     CloseEditor,
     /// Neither Moody nor any of its helpers is the active app (or one is again): the
@@ -174,6 +176,7 @@ pub enum News {
         misbehaviour: u32,
         editor_closed: bool,
         space: u32,
+        bypass: u32,
         keys: Vec<String>,
     },
     /// Whether the editor is open and shown, and where its window is, when either changed

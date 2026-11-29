@@ -394,6 +394,7 @@ impl Remote {
                 misbehaviour,
                 editor_closed,
                 space,
+                bypass,
                 keys,
             } => {
                 if editor_closed {
@@ -401,6 +402,7 @@ impl Remote {
                 }
                 self.tick.editor_closed |= editor_closed;
                 self.tick.space += space;
+                self.tick.bypass += bypass;
                 self.tick.keys.extend(keys);
                 self.restart |= restart;
                 self.tick.latency_changed |= latency_changed;
@@ -893,7 +895,7 @@ impl Backend for RemoteBackend {
     /// In a window of the helper's, which the helper brings to the front; waited for, as
     /// in process, and for as long. Moody yields being the active app to the helper first,
     /// so that the editor takes the keyboard where the system lets it.
-    fn open_editor(&mut self, title: &str, place: Option<editor::Place>) -> Result<(), PluginError> {
+    fn open_editor(&mut self, title: &str, place: Option<editor::Place>, bar: &editor::EditorBar) -> Result<(), PluginError> {
         if let Some(why) = self.stalled() {
             return Err(PluginError(format!("“{}” is not responding: {why}", self.info.name)));
         }
@@ -902,7 +904,7 @@ impl Backend for RemoteBackend {
             yield_activation(self.shared.pid.load(SeqCst));
         }
         let mut remote = self.remote();
-        match remote.call(Ask::OpenEditor { title: title.to_owned(), place, off_screen }, CALL) {
+        match remote.call(Ask::OpenEditor { title: title.to_owned(), place, bar: bar.clone(), off_screen }, CALL) {
             Ok(Reply::Editor { has, open, place, error }) => {
                 (remote.has_editor, remote.editor_open, remote.editor_place) = (has, open, place);
                 drop(remote);
@@ -916,6 +918,14 @@ impl Backend for RemoteBackend {
             }
             Ok(_) => Err(PluginError("its helper answered something else".into())),
             Err(fault) => Err(PluginError(fault.text())),
+        }
+    }
+
+    /// Told only while its editor is open: the next to open is told with `OpenEditor`.
+    fn set_editor_bar(&mut self, bar: &editor::EditorBar) {
+        let mut remote = self.remote();
+        if remote.editor_open && !remote.shared.gone() {
+            let _ = remote.send(Ask::EditorBar(bar.clone()));
         }
     }
 

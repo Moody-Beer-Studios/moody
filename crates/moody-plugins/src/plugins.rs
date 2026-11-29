@@ -169,6 +169,9 @@ pub struct Plugins {
     told: HashSet<FxId>,
     /// Presses of Space that editors did not use, since `take_editor_space`.
     space: u32,
+    /// The slots whose editor's bypass switch was pressed, once a press, since
+    /// `take_editor_bypasses`.
+    bypassed: Vec<FxId>,
     /// Keys with ⌘ that editors in helpers did not use, since `take_editor_keys`.
     keys: Vec<String>,
     /// When what the helpers' blocks cost was last printed, while that is asked for.
@@ -685,6 +688,7 @@ impl Plugins {
             installed: Vec::new(),
             told: HashSet::new(),
             space: 0,
+            bypassed: Vec::new(),
             keys: Vec::new(),
             logged: std::env::var_os(HOST_LOG_ENV).map(|_| Instant::now()),
             load_logged: moody_engine::Load::default(),
@@ -966,6 +970,7 @@ impl Plugins {
                     });
                 }
                 self.space += tick.space;
+                self.bypassed.extend(std::iter::repeat_n(*id, tick.bypass as usize));
                 if let Some(place) = live.handle.editor_place() {
                     inner.places.insert(*id, place);
                 }
@@ -1489,6 +1494,18 @@ impl Plugins {
     /// they are the transport's.
     pub fn take_editor_space(&mut self) -> u32 {
         std::mem::take(&mut self.space)
+    }
+
+    /// The slots whose editor's bypass switch was pressed since the last call, once for each
+    /// press: the window bypasses them, or has them work again, as one undo step each.
+    pub fn take_editor_bypasses(&mut self) -> Vec<FxId> {
+        std::mem::take(&mut self.bypassed)
+    }
+
+    /// What the host bar over the editor of slot `fx` shows: kept for one yet to open, told
+    /// to one open when it changed.
+    pub fn set_editor_bar(&mut self, fx: FxId, bar: &crate::EditorBar) {
+        self.with_handle(fx, |h| h.set_editor_bar(bar));
     }
 
     /// The handle of the plug-in in slot `fx`, for what this does not wrap. `f` must not

@@ -22,7 +22,7 @@ mod mac {
     use super::common::*;
     use moody_core::Session;
     use moody_model::{FxId, Project, TrackId};
-    use moody_plugins::{PluginHandle, Tick, keep_editors_off_screen};
+    use moody_plugins::{EditorBar, PluginHandle, Tick, keep_editors_off_screen};
     use objc2::MainThreadMarker;
     use objc2::rc::Retained;
     use objc2_app_kit::{
@@ -50,6 +50,7 @@ mod mac {
         ("an_editor_that_cannot_be_created_is_reported_not_crashed", broken_editor),
         ("space_that_the_plugin_does_not_use_goes_to_the_transport", space_to_transport),
         ("the_plugin_can_hide_and_show_its_editor", hide_and_show),
+        ("a_host_bar_over_the_editor_bypasses_names_the_track_and_closes", host_bar),
         ("an_editor_that_only_floats_gets_a_window_of_its_own_and_can_close_it", floating_editor),
         ("an_editor_opens_only_on_the_main_thread", only_on_main_thread),
         ("a_vst3_editor_opens_in_a_window_of_its_own_holding_the_plugins_view_at_its_size", v3::opens_in_a_window),
@@ -408,6 +409,70 @@ mod mac {
         let space: u32 = tick_for(&mut handle, 0.0).iter().map(|t| t.space).sum();
         assert_eq!(space, 1, "held down, it is still one press");
         assert_eq!(handle.tick().space, 0);
+    }
+
+    /// A press of the left button at `at`, in the window's coordinates.
+    fn press(window: &NSWindow, at: NSPoint) -> Retained<NSEvent> {
+        NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            NSEventType::LeftMouseDown,
+            at,
+            NSEventModifierFlags::empty(),
+            0.0,
+            window.windowNumber(),
+            None,
+            0,
+            1,
+            1.0,
+        )
+        .unwrap()
+    }
+
+    fn host_bar() {
+        let (_dir, _path, mut handle, window) = opened(EDITOR);
+        let ground = [0x40, 0x20, 0x60, 0xff];
+        handle.set_editor_bar(&EditorBar { track: "Bass".into(), works: true, ground, ..EditorBar::default() });
+        // The bar lies over the title bar, which the content (the plug-in's alone) is under.
+        assert_eq!(content(&window), gui::SIZE);
+        let frame = window.frame().size;
+        let title_h = frame.height - gui::SIZE.1;
+        assert!(title_h >= 18.0, "a title bar {title_h} high");
+        // SAFETY: the content view's superview is the window's frame view, held by it.
+        let whole = unsafe { window.contentView().unwrap().superview() }.unwrap();
+        let mid = frame.height - title_h / 2.0;
+        let at = |x: f64| {
+            let hit = whole.hitTest(NSPoint::new(x, mid)).expect("something is under the point");
+            (hit.class().name().to_str().unwrap().to_owned(), hit)
+        };
+        let (switch, bar) = at(13.0);
+        assert_eq!(switch, "MoodyEditorHostBar", "the switch is the bar's");
+        assert_eq!(at(frame.width / 2.0).0, "MoodyEditorHostBar", "the middle is the bar's");
+        assert_eq!(at(frame.width - 13.0).0, "MoodyEditorHostBar", "the cross is the bar's");
+
+        if std::env::var_os("MOODY_LOOK").is_some() {
+            let bounds = whole.bounds();
+            let rep = whole.bitmapImageRepForCachingDisplayInRect(bounds).unwrap();
+            whole.cacheDisplayInRect_toBitmapImageRep(bounds, &rep);
+            // SAFETY: an empty dictionary of properties is what PNG takes.
+            let png =
+                unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) }.unwrap();
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/look/editor");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("bar.png"), png.to_vec()).unwrap();
+        }
+
+        // The switch: a press is one bypass, told once.
+        bar.mouseDown(&press(&window, NSPoint::new(13.0, mid)));
+        let bypass: u32 = tick_for(&mut handle, 0.0).iter().map(|t| t.bypass).sum();
+        assert_eq!(bypass, 1);
+        assert_eq!(handle.tick().bypass, 0);
+        assert!(handle.editor_is_open(), "the switch does not close it");
+        // A bar told the same again changes nothing; bypassed, it is told.
+        handle.set_editor_bar(&EditorBar { track: "Bass".into(), works: false, ground, ..EditorBar::default() });
+        assert!(!handle.editor_bar().works);
+        // The cross closes it, as the close button would.
+        bar.mouseDown(&press(&window, NSPoint::new(frame.width - 13.0, mid)));
+        assert!(tick_for(&mut handle, 0.0).iter().any(|t| t.editor_closed));
+        assert!(!handle.editor_is_open());
     }
 
     fn hide_and_show() {
