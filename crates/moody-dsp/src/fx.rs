@@ -10,6 +10,7 @@ pub mod delay;
 pub mod eq;
 pub mod gate;
 pub mod gated;
+pub mod granular_delay;
 pub mod limiter;
 pub mod loudness;
 pub mod multi_tap;
@@ -214,7 +215,7 @@ impl Builtin {
             "compressor" | "limiter" | "gate" => "Dynamics",
             "saturator" => "Distortion",
             "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "cloud" => "Reverb",
-            "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" => "Delay",
+            "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" | "granular_delay" => "Delay",
             "tuner" | "analyser" | "loudness" => "Meter",
             _ => "Utility",
         }
@@ -270,6 +271,12 @@ pub const BUILTINS: &[Builtin] = &[
         title: "Multi-tap",
         params: multi_tap::PARAMS,
         make: || Box::new(multi_tap::MultiTap::default()),
+    },
+    Builtin {
+        name: "granular_delay",
+        title: "Granular delay",
+        params: granular_delay::PARAMS,
+        make: || Box::new(granular_delay::GranularDelay::default()),
     },
     Builtin { name: "utility", title: "Utility", params: utility::PARAMS, make: || Box::new(utility::Utility::default()) },
     Builtin { name: "tuner", title: "Tuner", params: tuner::PARAMS, make: || Box::new(tuner::Tuner::default()) },

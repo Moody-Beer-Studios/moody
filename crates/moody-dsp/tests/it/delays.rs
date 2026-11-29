@@ -1,7 +1,7 @@
 //! The delays beyond the plain one, and the Delay's own later rows, offline: what each does
 //! to a sound whose outcome can be told beforehand.
 
-use moody_dsp::fx::{Fx, builtin, delay, multi_tap, pitch_delay, reverse_delay, tape};
+use moody_dsp::fx::{Fx, builtin, delay, granular_delay, multi_tap, pitch_delay, reverse_delay, tape};
 use moody_dsp::midi::Transport;
 use std::f32::consts::PI;
 use std::f64::consts::TAU;
@@ -400,4 +400,79 @@ fn a_multi_taps_tone_makes_the_later_taps_darker() {
     assert!(top < 0.2, "a click through a low pass is lower: {top}");
     assert!(tap.iter().sum::<f32>() > 0.5, "and as much: {}", tap.iter().sum::<f32>());
     assert_eq!(multi_tap::tone_at(-1.0, 1, 16), 0.0);
+}
+
+// ---- Granular delay ------------------------------------------------------------------
+
+/// Grains of 60 ms, 100 ms back, no scatter, pitch, reverse or feedback, all wet.
+fn granular(more: &[(&str, f64)]) -> Box<dyn Fx> {
+    let mut params = vec![
+        ("note", 0.0),
+        ("time", 100.0),
+        ("scatter", 0.0),
+        ("pitch", 0.0),
+        ("reverse", 0.0),
+        ("feedback", 0.0),
+        ("mix", 100.0),
+    ];
+    params.extend_from_slice(more);
+    make("granular_delay", &params)
+}
+
+#[test]
+fn a_granular_delay_with_nothing_scattered_is_a_plain_delay() {
+    // Grains every quarter of a grain under a Hann window add to two, halved: the sound,
+    // 100 ms later.
+    let tone = sine(440.0, 0.5, 1.0);
+    let (l, r) = play(granular(&[]).as_mut(), &tone, 1.0);
+    let most = (9600..48_000).map(|i| (l[i] - tone[i - 4800]).abs()).fold(0.0f32, f32::max);
+    assert!(most < 1e-3, "{most}");
+    assert_eq!(l, r);
+}
+
+#[test]
+fn a_granular_delays_grains_are_moved_by_the_steps_chosen() {
+    // ±12: some grains an octave down, some up, some as they were.
+    let tone = sine(440.0, 0.5, 1.0);
+    let (moved, _) = play(granular(&[("pitch", 3.0)]).as_mut(), &tone, 1.0);
+    let (plain, _) = play(granular(&[]).as_mut(), &tone, 1.0);
+    for hz in [220.0, 880.0] {
+        let (a, b) = (band_db(&moved, 0.3, 0.9, hz), band_db(&plain, 0.3, 0.9, hz));
+        assert!(a > b + 20.0, "{hz} Hz: {a:.1} against {b:.1} dB");
+    }
+    assert!(band_db(&moved, 0.3, 0.9, 440.0) > band_db(&moved, 0.3, 0.9, 880.0) - 10.0, "and some stay");
+}
+
+#[test]
+fn a_granular_delays_backwards_grains_mirror_the_sound_within_a_grain() {
+    // A click comes back on the time from grains played forwards; backwards, each grain
+    // gives it back mirrored about its middle, so not on the time but within a grain of it.
+    let (forwards, _) = play(granular(&[]).as_mut(), &click(), 0.4);
+    assert_eq!(peaks(&forwards, 0.05), [4800]);
+    let (backwards, _) = play(granular(&[("reverse", 100.0)]).as_mut(), &click(), 0.4);
+    let heard = peaks(&backwards, 0.05);
+    assert!(!heard.is_empty() && !heard.contains(&4800), "{heard:?}");
+    assert!(heard.iter().all(|i| i.abs_diff(4800) <= 2880), "{heard:?}");
+}
+
+#[test]
+fn a_granular_delays_repeats_keep_their_rhythm() {
+    let (l, _) = play(granular(&[("feedback", 50.0)]).as_mut(), &click(), 0.5);
+    let (one, two) = (energy_at(&l, 4800), energy_at(&l, 9600));
+    assert!(one > 0.9 && (two / one - 0.25).abs() < 0.05, "{one} then {two}");
+    assert!(energy_at(&l, 7200) < 1e-6, "nothing between");
+}
+
+#[test]
+fn a_granular_delay_shows_the_grains_sounding_around_the_time() {
+    let mut fx = granular(&[("scatter", 30.0), ("pitch", 3.0), ("reverse", 50.0)]);
+    play(fx.as_mut(), &sine(440.0, 0.5, 0.5), 0.5);
+    let readout = fx.readout().unwrap();
+    let count = readout.get(granular_delay::COUNT) as usize;
+    assert!((1..=granular_delay::SHOWN).contains(&count), "{count}");
+    for g in 0..count {
+        let back = readout.get(granular_delay::GRAINS_AT + granular_delay::PER_GRAIN * g);
+        assert!((back - 100.0).abs() <= 30.5 || back > 100.0, "grain {g} at {back} ms");
+    }
+    assert_eq!(readout.get(granular_delay::TIME_MS), 100.0);
 }
