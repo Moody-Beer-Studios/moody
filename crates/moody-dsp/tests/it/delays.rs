@@ -1,7 +1,7 @@
 //! The delays beyond the plain one, and the Delay's own later rows, offline: what each does
 //! to a sound whose outcome can be told beforehand.
 
-use moody_dsp::fx::{Fx, builtin, delay};
+use moody_dsp::fx::{Fx, builtin, delay, tape};
 use std::f64::consts::TAU;
 
 const RATE: f64 = 48_000.0;
@@ -114,4 +114,91 @@ fn a_delay_without_the_new_rows_sounds_as_it_did() {
         assert_eq!(l[at], 0.5f32.powi(k as i32), "repeat {k}");
     }
     assert_eq!(l, r);
+}
+
+// ---- Tape echo -----------------------------------------------------------------------
+
+/// A tape that does not waver: what its heads give can be told beforehand.
+fn steady_tape(more: &[(&str, f64)]) -> Box<dyn Fx> {
+    let mut params = vec![("note", 0.0), ("time", 300.0), ("wow", 0.0), ("flutter", 0.0), ("age", 0.0), ("mix", 100.0)];
+    params.extend_from_slice(more);
+    make("tape", &params)
+}
+
+/// Where the energy of `x` lies, in frames, around each of `near` (within 5 ms).
+fn energy_at(x: &[f32], near: usize) -> f64 {
+    x[near - 240..near + 240].iter().map(|v| (*v as f64).powi(2)).sum()
+}
+
+#[test]
+fn a_tape_echo_plays_the_heads_chosen_at_their_thirds() {
+    // Heads 1 and 3 of 300 ms: echoes at 100 and 300 ms, nothing at 200.
+    let (l, r) = play(steady_tape(&[("heads", 4.0), ("feedback", 0.0)]).as_mut(), &click(), 0.5);
+    let (one, two, three) = (energy_at(&l, 4800), energy_at(&l, 9600), energy_at(&l, 14_400));
+    assert!(one > 0.01 && three > 0.01, "heads 1 and 3: {one} {three}");
+    assert!(two < 1e-6, "head 2 is off: {two}");
+    assert_eq!(l, r);
+    // What the picture draws agrees: each half as loud, one for each head chosen.
+    assert_eq!(tape::echoes(tape::heads(4.0), 0.0, 6), [(1, 0.5), (3, 0.5)]);
+}
+
+#[test]
+fn a_tape_echo_past_full_feedback_runs_away_but_the_tape_holds_it() {
+    let mut fx = steady_tape(&[("heads", 2.0), ("feedback", 120.0), ("drive", 0.0), ("age", 30.0)]);
+    assert_eq!(fx.tail(), 60.0, "a runaway has no end");
+    let burst = sine(220.0, 0.3, 0.2);
+    let (l, _) = play(fx.as_mut(), &burst, 20.0);
+    let peak = l.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!(peak < 1.0, "held under full scale: {peak}");
+    // Grown, not died: louder after 15 s than the burst it came from.
+    let late = rms_db(&l, 18.0, 20.0);
+    assert!(late > rms_db(&burst, 0.0, 0.2) - 3.0, "it grew to {late:.1} dB");
+    // Feedback lowered, it dies away.
+    let b = builtin("tape").unwrap();
+    fx.set_param(b.param("feedback").unwrap().id, 50.0);
+    let (l, _) = play(fx.as_mut(), &[], 10.0);
+    assert!(rms_db(&l, 9.0, 10.0) < late - 60.0, "still {:.1} dB", rms_db(&l, 9.0, 10.0));
+}
+
+/// How far the periods of `x` (from one rising zero crossing to the next) wander, as a part of
+/// their mean.
+fn period_spread(x: &[f32]) -> f64 {
+    let ups: Vec<f64> = (1..x.len())
+        .filter(|&i| x[i - 1] < 0.0 && x[i] >= 0.0)
+        .map(|i| i as f64 - 1.0 + x[i - 1] as f64 / (x[i - 1] - x[i]) as f64)
+        .collect();
+    let periods: Vec<f64> = ups.windows(2).map(|w| w[1] - w[0]).collect();
+    let mean = periods.iter().sum::<f64>() / periods.len() as f64;
+    let (least, most) = periods.iter().fold((f64::MAX, 0.0f64), |(a, b), p| (a.min(*p), b.max(*p)));
+    (most - least) / mean
+}
+
+#[test]
+fn wow_and_flutter_waver_the_pitch_of_the_echoes() {
+    // A steady tone through one head and no feedback: what is heard is the tone, late.
+    let tone = sine(440.0, 0.25, 6.0);
+    let heard = |wow: f64, flutter: f64| {
+        let mut fx = steady_tape(&[("heads", 2.0), ("feedback", 0.0), ("wow", wow), ("flutter", flutter)]);
+        let (l, _) = play(fx.as_mut(), &tone, 6.0);
+        period_spread(&l[(1.0 * RATE) as usize..(5.5 * RATE) as usize])
+    };
+    let (still, wow, flutter) = (heard(0.0, 0.0), heard(100.0, 0.0), heard(0.0, 100.0));
+    assert!(still < 1e-3, "a steady tape keeps the pitch: {still}");
+    assert!(wow > 3e-3, "wow wavers it: {wow}");
+    assert!(flutter > 3e-3, "flutter wavers it: {flutter}");
+}
+
+#[test]
+fn an_analog_echo_is_darker_the_longer_its_time() {
+    // The first echo of a click: how much of it is in its changes from sample to sample.
+    let brightness = |ms: f64| {
+        let mut fx = steady_tape(&[("heads", 2.0), ("feedback", 0.0), ("character", 1.0), ("time", ms)]);
+        let (l, _) = play(fx.as_mut(), &click(), ms / 1000.0 + 0.1);
+        let at = (ms / 1000.0 * RATE) as usize;
+        let echo = &l[at - 240..at + 2400];
+        let diff: f64 = echo.windows(2).map(|w| ((w[1] - w[0]) as f64).powi(2)).sum();
+        diff / echo.iter().map(|v| (*v as f64).powi(2)).sum::<f64>()
+    };
+    let (short, long) = (brightness(100.0), brightness(1000.0));
+    assert!(long < 0.5 * short, "1 s at {long:.4} against 100 ms at {short:.4}");
 }

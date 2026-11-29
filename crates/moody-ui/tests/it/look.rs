@@ -190,6 +190,33 @@ fn the_delays_right_side_and_its_duck_draw_what_they_do() {
 }
 
 #[test]
+fn the_tape_echo_draws_its_heads_and_says_when_it_runs_away() {
+    let mut rig = Rig::simulated("look-tape-echo", vec![wav("look-tape-echo.wav")]);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "tape" }));
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "tape" }));
+    let set = |rig: &mut Rig, n: usize, values: &str| {
+        let args = serde_json::json!({ "fx": rig.tracks()[0].props.fx[n].id.to_string(), "values": values });
+        rig.app.session_mut().run("fx.set_params", args).unwrap();
+    };
+    set(&mut rig, 0, "feedback=60");
+    set(&mut rig, 1, "feedback=110 heads=6 character=1");
+    rig.open_mixer();
+    for (n, name, wants) in [
+        (0, "tape", &["heads 1 + 3 · 60 %", "wow", "Heads", "1 + 3", "Flutter"][..]),
+        (1, "tape-runaway", &["Runaway · 110 %", "chorus", "1 + 2 + 3"][..]),
+    ] {
+        rig.click(rig.strip(0).fx[n].1.center(), Modifiers::NONE);
+        rig.wait(0.1);
+        let params = rig.mixer().params.unwrap();
+        rig.look_at(name, params.rect);
+        let texts = rig.texts_in(params.rect);
+        for want in wants {
+            assert!(texts.iter().any(|t| t == want), "{name}: {want} in {texts:?}");
+        }
+    }
+}
+
+#[test]
 fn item_names_are_drawn_over_the_waveform_and_long_track_names_end_before_the_buttons() {
     let name = "look-names-a-rather-long-name-for-a-track";
     let mut rig = Rig::open("look-names", vec![wav(&format!("{name}.wav"))]);
