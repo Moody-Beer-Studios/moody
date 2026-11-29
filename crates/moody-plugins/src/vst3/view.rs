@@ -16,7 +16,7 @@ use vst3::{Class, ComPtr, ComWrapper};
 
 use super::com::Link;
 use super::instance::Vst3Handle;
-use crate::editor::{FALLBACK_SIZE, Place, View};
+use crate::editor::{EditorBar, FALLBACK_SIZE, Place, View};
 use crate::window::{self, EditorWindow};
 use crate::{PluginError, Tick};
 
@@ -85,10 +85,11 @@ impl Vst3Handle {
         window::available_here() && self.instance.controller_exists() && !self.no_editor.get()
     }
 
-    pub fn open_editor(&mut self, title: &str, place: Option<Place>) -> Result<(), PluginError> {
+    pub fn open_editor(&mut self, title: &str, place: Option<Place>, bar: &EditorBar) -> Result<(), PluginError> {
         let name = self.instance.info.name.clone();
         if let Some(editor) = &mut self.editor {
             editor.window.set_title(title);
+            editor.window.set_bar(bar);
             editor.window.show();
             editor.title = title.to_owned();
             return Ok(());
@@ -132,6 +133,7 @@ impl Vst3Handle {
             Err(e) => return fail(&view, e.0),
         };
         window.set_resizable(resizable, None);
+        window.set_bar(bar);
         // SAFETY: attached on the UI thread with our window's content view, which lives until
         // after `removed`.
         if unsafe { view.attached(window.parent(), platform) } != kResultOk {
@@ -157,6 +159,12 @@ impl Vst3Handle {
         editor.window.close();
     }
 
+    pub fn set_editor_bar(&mut self, bar: &EditorBar) {
+        if let Some(editor) = &self.editor {
+            editor.window.set_bar(bar);
+        }
+    }
+
     pub fn editor_place(&self) -> Option<Place> {
         self.editor.as_ref().map(|e| e.window.place())
     }
@@ -176,6 +184,7 @@ impl Vst3Handle {
             return;
         }
         tick.space += editor.window.take_space();
+        tick.bypass += editor.window.take_bypass();
         tick.keys.extend(editor.window.take_keys());
         if let Some(size) = asks.resize {
             editor.window.resize(size);

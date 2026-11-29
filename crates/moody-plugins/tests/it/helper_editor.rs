@@ -15,7 +15,7 @@ use crate::common::*;
 use crate::helper::{behaved, helper_of, hosted, runs, signal, studio_in_helpers, told_by, until};
 use moody_core::Session;
 use moody_model::*;
-use moody_plugins::{EditorLook, EditorTry, Fx, PluginHandle, Tick, keep_editors_off_screen};
+use moody_plugins::{EditorBar, EditorLook, EditorTry, Fx, PluginHandle, Tick, keep_editors_off_screen};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -315,6 +315,31 @@ fn keys_come_back(g: Gain) {
     there.editor_try(key("w", true, false, false));
     let ticks = tick_until(&mut there, "⌘W closes the editor", |t| t.editor_closed);
     assert!(ticks.iter().all(|t| t.keys.is_empty()) && !there.editor_is_open());
+    all_well(&there, &k);
+}
+
+both!(
+    the_host_bar_over_an_editor_in_a_helper_names_the_track_and_its_switch_comes_back_to_moody,
+    the_host_bar_over_a_vst3_editor_in_a_helper_names_the_track_and_its_switch_comes_back_to_moody,
+    host_bar
+);
+
+fn host_bar(g: Gain) {
+    let k = kit(g);
+    let mut there = hosted(&k.bundle, k.editor);
+    // Told before the editor opens, it goes with the opening.
+    there.set_editor_bar(&EditorBar { track: "Bass".into(), ..EditorBar::default() });
+    there.open_editor("Test Editor — Bass", None).unwrap();
+    assert_eq!(look(&there).bar, ("Bass".into(), true));
+    // Told while it is open, it arrives by itself.
+    there.set_editor_bar(&EditorBar { track: "Bass Two".into(), works: false, ..EditorBar::default() });
+    until("the bar is told", || look(&there).bar == ("Bass Two".into(), false));
+    // A press on its switch comes back once.
+    there.editor_try(EditorTry::Bypass);
+    let mut ticks = tick_until(&mut there, "the press arrives", |t| t.bypass > 0);
+    ticks.extend(tick_for(&mut there, 50));
+    assert_eq!(ticks.iter().map(|t| t.bypass).sum::<u32>(), 1);
+    assert!(there.editor_is_open() && ticks.iter().all(|t| !t.editor_closed));
     all_well(&there, &k);
 }
 

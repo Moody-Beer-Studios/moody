@@ -32,7 +32,7 @@ use clap_sys::version::clap_version_is_compatible;
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::bundle::{self, Bundle};
-use crate::editor::{Editor, Place};
+use crate::editor::{Editor, EditorBar, Place};
 use crate::handle::{AudioHalf, Backend, PluginFx, from_port, to_port};
 use crate::host::{Host, Requests, Waker, as_audio};
 use crate::loaded::Loaded;
@@ -85,6 +85,8 @@ pub struct Tick {
     pub editor_closed: bool,
     /// Presses of Space in its editor window that the plug-in did not use: the transport's.
     pub space: u32,
+    /// Presses of the bypass switch in its editor's host bar.
+    pub bypass: u32,
     /// Keys pressed with ⌘ in its editor window that the plug-in did not use, as the keymap
     /// writes them (`cmd+s`): Moody's own. Only from an editor in a helper process; in this
     /// one they go on to the menu bar by themselves.
@@ -679,6 +681,7 @@ impl ClapHandle {
             param_changes: Vec::new(),
             editor_closed: false,
             space: 0,
+            bypass: 0,
             keys: Vec::new(),
         };
         while let Ok(change) = self.flush_changes.pop().or_else(|_| self.changes.pop()) {
@@ -809,8 +812,12 @@ impl Backend for ClapHandle {
         ClapHandle::editor_is_open(self)
     }
 
-    fn open_editor(&mut self, title: &str, place: Option<Place>) -> Result<(), PluginError> {
-        ClapHandle::open_editor(self, title, place)
+    fn open_editor(&mut self, title: &str, place: Option<Place>, bar: &EditorBar) -> Result<(), PluginError> {
+        ClapHandle::open_editor(self, title, place, bar)
+    }
+
+    fn set_editor_bar(&mut self, bar: &EditorBar) {
+        ClapHandle::set_editor_bar(self, bar)
     }
 
     fn close_editor(&mut self) {

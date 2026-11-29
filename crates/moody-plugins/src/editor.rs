@@ -19,6 +19,35 @@ use std::sync::atomic::Ordering;
 /// left of the main screen, as AppKit counts.
 pub type Place = (f64, f64);
 
+/// The host bar over an embedded editor (the design page's `plugins`): a bypass switch, the
+/// track the plug-in is on and a cross, in Moody's colours (sRGB with alpha), as a built-in's
+/// window has them. Moody says what it shows; a press on the switch comes back in `Tick`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct EditorBar {
+    pub track: String,
+    /// Full while the plug-in works, a ring while it is bypassed.
+    pub works: bool,
+    pub ground: [u8; 4],
+    pub text: [u8; 4],
+    pub dim: [u8; 4],
+    /// The switch while it works: green, as a meter that sees signal.
+    pub on: [u8; 4],
+}
+
+impl Default for EditorBar {
+    /// The dark theme's, with no track: what a window opened outside Moody's window shows.
+    fn default() -> EditorBar {
+        EditorBar {
+            track: String::new(),
+            works: true,
+            ground: [0x33, 0x36, 0x3c, 0xff],
+            text: [0xe6, 0xe6, 0xe6, 0xff],
+            dim: [0x9a, 0x9e, 0xa6, 0xff],
+            on: [0x4c, 0xc2, 0x6e, 0xff],
+        }
+    }
+}
+
 /// The size of an editor that cannot say what size it is.
 pub(crate) const FALLBACK_SIZE: (u32, u32) = (640, 480);
 
@@ -187,7 +216,7 @@ impl ClapHandle {
     /// Opens the editor in a window titled `title`, with its top-left corner at `place` (else
     /// in the middle of the screen); one already open is brought to the front. Only on the
     /// main thread, which must be the one AppKit runs on.
-    pub fn open_editor(&mut self, title: &str, place: Option<Place>) -> Result<(), PluginError> {
+    pub fn open_editor(&mut self, title: &str, place: Option<Place>, bar: &EditorBar) -> Result<(), PluginError> {
         let name = self.info().name.clone();
         let gui = self.gui().ok_or_else(|| PluginError(format!("“{name}” has no editor")))?;
         if let Some(editor) = &mut self.editor {
@@ -196,6 +225,7 @@ impl ClapHandle {
             }
             if let Some(window) = &editor.window {
                 window.set_title(title);
+                window.set_bar(bar);
                 window.show();
             }
             editor.title = title.to_owned();
@@ -223,7 +253,7 @@ impl ClapHandle {
             gui.show();
             None
         } else {
-            match self.embed(gui, title, place) {
+            match self.embed(gui, title, place, bar) {
                 Ok(window) => Some(window),
                 Err(e) => {
                     requests.editor_open.store(false, Ordering::Release);
@@ -236,10 +266,11 @@ impl ClapHandle {
         Ok(())
     }
 
-    fn embed(&self, gui: Gui, title: &str, place: Option<Place>) -> Result<EditorWindow, PluginError> {
+    fn embed(&self, gui: Gui, title: &str, place: Option<Place>, bar: &EditorBar) -> Result<EditorWindow, PluginError> {
         // CLAP has Cocoa editors sized in points, so `set_scale` is not for them.
         let size = gui.size().unwrap_or(FALLBACK_SIZE);
         let window = EditorWindow::new(title, size, place, std::rc::Rc::new(gui), self.instance.host.waker())?;
+        window.set_bar(bar);
         let resizable = gui.can_resize();
         window.set_resizable(resizable, gui.aspect().filter(|_| resizable));
         if !gui.set_parent(window.parent()) {
@@ -266,6 +297,13 @@ impl ClapHandle {
         gui.destroy();
         if let Some(window) = editor.window {
             window.close();
+        }
+    }
+
+    /// What the bar over its editor shows from now on.
+    pub fn set_editor_bar(&mut self, bar: &EditorBar) {
+        if let Some(window) = self.editor.as_ref().and_then(|e| e.window.as_ref()) {
+            window.set_bar(bar);
         }
     }
 
@@ -299,6 +337,7 @@ impl ClapHandle {
         }
         if let Some(window) = &editor.window {
             tick.space += window.take_space();
+            tick.bypass += window.take_bypass();
             tick.keys.extend(window.take_keys());
             if asks.hints_changed {
                 let resizable = gui.can_resize();

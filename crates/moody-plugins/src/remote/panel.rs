@@ -72,6 +72,7 @@ pub fn look(handle: &PluginHandle, picture: bool, colour: Option<(f64, f64, f64)
         pixels: (w as usize, h as usize),
         colours,
         wanted,
+        bar: (handle.editor_bar().track.clone(), handle.editor_bar().works),
         picture: png.unwrap_or_default(),
     })
 }
@@ -82,6 +83,26 @@ pub fn try_it(handle: &PluginHandle, what: &EditorTry) -> Option<(f64, f64)> {
     let window = handle.editor_window()?;
     match what {
         EditorTry::Close => window.performClose(None),
+        EditorTry::Bypass => {
+            // Pressed where a hand would: the view under the switch's place in the title bar.
+            let frame = window.frame().size;
+            let title_h = frame.height - window.contentRectForFrameRect(window.frame()).size.height;
+            let at = NSPoint::new(13.0, frame.height - title_h / 2.0);
+            // SAFETY: the content view's superview is the window's frame view, held by it.
+            let whole = unsafe { window.contentView()?.superview()? };
+            let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+                NSEventType::LeftMouseDown,
+                at,
+                NSEventModifierFlags::empty(),
+                0.0,
+                window.windowNumber(),
+                None,
+                0,
+                1,
+                1.0,
+            )?;
+            whole.hitTest(at)?.mouseDown(&event);
+        }
         EditorTry::WouldResize(w, h) => {
             let frame = window.delegate()?.windowWillResize_toSize(&window, NSSize::new(*w, *h));
             return Some(size(window.contentRectForFrameRect(NSRect::new(NSPoint::ZERO, frame)).size));

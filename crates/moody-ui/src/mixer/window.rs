@@ -79,6 +79,15 @@ impl App {
         Some(FxWindowLayout { fx, rect, bar, bypass, close, params })
     }
 
+    /// What a window's bar names as where `fx` is: its track, the master or the monitor.
+    pub(crate) fn fx_place_name(&self, chain: Option<TrackId>, fx: FxId) -> String {
+        match chain {
+            Some(id) => self.session.project().track(id).map_or(String::new(), |t| t.props.name.clone()),
+            None if self.monitor_slot(fx).is_some() => "Monitor".into(),
+            None => "Master".into(),
+        }
+    }
+
     /// Runs `f` with the rows of the panel scrolled as window `n`'s are: the panel's code
     /// knows one scroll, the column's.
     fn in_fx_window<R>(&mut self, n: usize, f: impl FnOnce(&mut Self) -> R) -> R {
@@ -328,11 +337,7 @@ impl App {
             // The switch: full while the fx works, a ring while it is bypassed.
             let dot = layout.bypass.center();
             crate::kit::button::bypass(&painter, &t, dot, crate::kit::button::Bypass::Window, !slot.bypass);
-            let owner = match chain {
-                Some(id) => self.session.project().track(id).map_or(String::new(), |t| t.props.name.clone()),
-                None if self.monitor_slot(layout.fx).is_some() => "Monitor".into(),
-                None => "Master".into(),
-            };
+            let owner = self.fx_place_name(chain, layout.fx);
             let room = layout.close.left() - 6.0 - (layout.bypass.right() + 4.0);
             let galley = crate::scroll::fitted(&painter, owner, FontId::proportional(11.0), t.text, room);
             painter.galley(pos2(layout.bypass.right() + 4.0, layout.bar.center().y - galley.size().y * 0.5), galley, t.text);

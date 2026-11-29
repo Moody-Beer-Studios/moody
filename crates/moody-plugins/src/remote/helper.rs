@@ -310,6 +310,7 @@ impl Helper {
                 Ask::SetParam { .. }
                     | Ask::DropFx
                     | Ask::EditorsAway(_)
+                    | Ask::EditorBar(_)
                     | Ask::JoinWorkgroup { .. }
                     | Ask::LeaveWorkgroup
                     | Ask::Quit
@@ -426,9 +427,10 @@ impl Helper {
                 drop(fx);
                 Ok(Reply::Done)
             }
-            Ask::OpenEditor { title, place, off_screen } => {
+            Ask::OpenEditor { title, place, bar, off_screen } => {
                 crate::keep_editors_off_screen(off_screen);
                 let handle = self.handle()?;
+                handle.set_editor_bar(&bar);
                 let error = handle.open_editor(&title, place).err().map(|e| e.0);
                 // Only one that would not open is asked again whether it has one at all.
                 let has = error.is_none() || handle.has_editor();
@@ -439,6 +441,10 @@ impl Helper {
             Ask::CloseEditor => {
                 self.handle()?.close_editor();
                 self.editor_told = (false, None);
+                Ok(Reply::Done)
+            }
+            Ask::EditorBar(bar) => {
+                self.handle()?.set_editor_bar(&bar);
                 Ok(Reply::Done)
             }
             Ask::EditorsAway(away) => {
@@ -522,7 +528,7 @@ impl Helper {
         let restart = tick.restart && !self.restart_told;
         self.restart_told = tick.restart;
         let news = restart || tick.latency_changed || tick.params_changed || tick.state_dirty || !tick.param_changes.is_empty();
-        let editor = tick.editor_closed || tick.space > 0 || !tick.keys.is_empty();
+        let editor = tick.editor_closed || tick.space > 0 || tick.bypass > 0 || !tick.keys.is_empty();
         if news || editor || misbehaviour != self.misbehaviour {
             self.misbehaviour = misbehaviour;
             for change in &tick.param_changes {
@@ -539,6 +545,7 @@ impl Helper {
                 misbehaviour,
                 editor_closed: tick.editor_closed,
                 space: tick.space,
+                bypass: tick.bypass,
                 keys: tick.keys,
             }));
         }

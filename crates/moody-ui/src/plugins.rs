@@ -98,6 +98,13 @@ impl App {
                 self.run_command(&bind.action, bind.args);
             }
         }
+        // A press on the bypass switch of an editor's bar does what the switch in the mixer does.
+        for fx in self.plugins.take_editor_bypasses() {
+            self.act("fx.toggle_bypass", json!({ "fx": fx.to_string() }));
+        }
+        for (fx, _) in self.plugins.open_editors() {
+            self.tell_editor_bar(fx);
+        }
         // And a key with ⌘ that an editor in a helper did not use does what it does here: a
         // helper has no menu bar or keymap for it to reach.
         for key in self.plugins.take_editor_keys() {
@@ -143,7 +150,25 @@ impl App {
             return Ok(false);
         }
         let title = editor_title(self.session.project(), fx).unwrap_or_else(|| "Plug-in".into());
+        self.tell_editor_bar(fx);
         self.plugins.open_editor(fx, &title)
+    }
+
+    /// What the host bar over the editor of `fx` shows: as a built-in's window's bar, the
+    /// switch, the track it is on and the cross, in the theme's colours.
+    fn tell_editor_bar(&mut self, fx: FxId) {
+        let Some((chain, slot)) = self.find_fx(fx) else { return };
+        let t = &self.theme;
+        let rgba = |c: egui::Color32| c.to_srgba_unmultiplied();
+        let bar = moody_plugins::EditorBar {
+            track: self.fx_place_name(chain, fx),
+            works: !slot.bypass,
+            ground: rgba(t.line),
+            text: rgba(t.text),
+            dim: rgba(t.dim),
+            on: rgba(t.meter),
+        };
+        self.plugins.set_editor_bar(fx, &bar);
     }
 
     /// Before an action runs or the project is saved: what the plug-ins hold now goes into
