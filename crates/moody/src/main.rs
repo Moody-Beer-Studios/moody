@@ -3,16 +3,19 @@
 //!   moody [PROJECT] [FILE.wav ...]
 //!   moody render PROJECT [options]
 //!   moody mcp PROJECT
+//!   moody import-reaper SONG.rpp [FOLDER]
 //!
 //! Opens the window. A project folder or `.moody` document is opened; each audio file
 //! becomes a track. With no project, a new idea is started. `render` renders a project to
 //! files with no window and no audio device (see `render.rs`); `mcp` serves it to an assistant
-//! outside over the Model Context Protocol (see `mcp.rs`).
+//! outside over the Model Context Protocol (see `mcp.rs`); `import-reaper` makes a project
+//! from a Reaper one (see `reaper.rs`).
 
 // A window and no console on Windows; what is printed goes to the console it was run from.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod mcp;
+mod reaper;
 mod render;
 
 use std::path::PathBuf;
@@ -38,6 +41,10 @@ fn main() {
     if std::env::args_os().nth(1).is_some_and(|a| a == "mcp") {
         let args: Vec<String> = std::env::args_os().skip(2).map(|a| a.to_string_lossy().into_owned()).collect();
         std::process::exit(mcp::main(&args));
+    }
+    if std::env::args_os().nth(1).is_some_and(|a| a == "import-reaper") {
+        let args: Vec<String> = std::env::args_os().skip(2).map(|a| a.to_string_lossy().into_owned()).collect();
+        std::process::exit(reaper::main(&args));
     }
     let paths: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     if let Err(e) = moody_ui::run(moody_ui::Options::standard(paths, started)) {

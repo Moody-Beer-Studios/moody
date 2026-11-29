@@ -2443,6 +2443,7 @@ dependencies = [
  "moody-engine",
  "moody-model",
  "moody-plugins",
+ "moody-reaper",
  "moody-ui",
  "serde_json",
  "tempfile",
@@ -2539,6 +2540,14 @@ dependencies = [
  "serde_json",
  "tempfile",
  "vst3",
+]
+
+[[package]]
+name = "moody-reaper"
+version = "0.1.0"
+dependencies = [
+ "hound",
+ "moody-model",
 ]
 
 [[package]]

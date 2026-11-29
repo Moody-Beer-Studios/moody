@@ -1,0 +1,43 @@
+# Projects made by REAPER itself
+
+Each `<name>.rpp` was written by REAPER (version in `reaper-version.txt`) running `<name>.lua`
+through its API, so the meaning of every field is known from the call that set it:
+
+    REAPER -nosplash -newinst -new <name>.lua
+
+The script saves the project once before building it, so media is given and stored relative to
+the project (`Audio/…`), and quits once it has returned. `items`, `mix` and `tempo` were then
+rendered by REAPER to `<name>.render.wav` (the master, 48 kHz, 32-bit float, the whole project),
+which are not kept here (19 MB): the null tests render them afresh on a machine with REAPER:
+
+    REAPER -nosplash -newinst -renderproject <name>.rpp
+
+Media: `Audio/sine440-stereo.wav` and `Audio/sine660-mono.wav`, 1 s at half scale, 48 kHz, 24 bit.
+
+What the files showed:
+
+- `ColorToNative(r, g, b)` on macOS is `r << 16 | g << 8 | b`, and the 0x1000000 flag marks a
+  colour as set. The file does not store colours alike: an item's RGB(10, 200, 30) is
+  `COLOR 17483806 B` (0x10AC81E, the native order) and markers are native too, but the track's
+  red, `I_CUSTOMCOLOR` 0x1FF0000 through the API, is `PEAKCOL 16777471` (0x10000FF:
+  `b << 16 | g << 8 | r`, Windows' order). Read back, both give the RGB that was set.
+- An item's `VOLPAN` is `item volume, take pan, take volume, -1`: item 0.5, take pan -0.3 and
+  take 0.25 give `VOLPAN 0.5 -0.3 0.25 -1`. A second take has its own `TAKEVOLPAN pan vol -1`.
+- `FADEIN shape len 0 shape 0 curve curve …`: shape 2, 0.1 s, curvature 0.4 is
+  `FADEIN 2 0.1 0 2 0 0.4 0.4 1 0 0 1 0 0`. Items get a default 10 ms fade unless one is set.
+- A reversed take (action 41051) becomes a `<SOURCE SECTION … MODE 3>` around the file, and its
+  `SOFFS` is counted from the end of the source (0.25 for a 0.75 s item of a 1 s file).
+- `PLAYRATE rate preserve-pitch semitones …`: `PLAYRATE 1.5 0 0 …`, `PLAYRATE 1 1 3 …`.
+- Sends are written on the receiving track: `AUXRECV source-index mode volume pan …`, mode 0
+  post-fader, 1 pre-fx, 3 pre-fader post-fx.
+- The folder that closes two levels is `ISBUS 2 -2`; a folder is `ISBUS 1 1`.
+- A solo silences a track that only receives from a soloed one: the buses in `mix` defeat solo
+  (`MUTESOLO 0 0 1`) to be heard in the render. The muted and the no-master tracks are silent.
+- Tempo points are `PT time bpm shape [num/denom packed as denom << 16 | num …]`; shape 0 is the
+  gradual change into the next point, 1 a step.
+- A volume envelope's points are stored as amplitude whether `VOLTYPE 1` (fader scaling) is set
+  or not; only the API's values (`ScaleToEnvelopeMode`) and the interpolation differ. This
+  REAPER's preference gives new volume envelopes fader scaling, so `env.lua` sets each one's.
+- Fixed lanes: `FREEMODE 2`, `ITEMLANES 4`, an item's lane in `YPOS top height`, which lanes
+  play in `LANESOLO` (a mask), and the comp areas as `LINKEDLANE start end source-lane …`; the
+  comp lane is lane 0, named `C1`, and holds copies of the parts it plays.

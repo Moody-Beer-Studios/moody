@@ -1,3 +1,5 @@
 # One line ending everywhere: a Windows checkout otherwise turns files that tests read
 # byte for byte (pre-m4.json) into CRLF.
 * text=auto eol=lf
+# Reaper project fixtures are read byte for byte, and one is written on Windows, with CRLF.
+*.rpp -text
