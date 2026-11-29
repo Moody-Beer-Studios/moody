@@ -55,6 +55,8 @@ pub(crate) const ANALYSER: Place = Place(P, "Analyser's picture");
 pub(crate) const LOUDNESS_RESET: Place = Place(P, "Reset of the loudness meter");
 pub(crate) const PICTURE: Place = Place(P, "A built-in's picture elsewhere");
 pub(crate) const CONVOLUTION: Place = Place(P, "A convolution's picture");
+pub(crate) const TAP: Place = Place(P, "A tap in a multi-tap's pattern");
+pub(crate) const STEP: Place = Place(P, "An empty step of a multi-tap's pattern");
 
 pub(crate) const PICKER: Place = Place(Zone::PluginPicker, "Fx chooser");
 
@@ -73,7 +75,7 @@ const STRIPS: &[Place] =
 /// The rows that open a chooser when let go.
 const CHOOSERS: &[Place] = &[FX_ADD, SEND_ADD, OUTPUT, MONITOR_FX_ADD];
 /// Values dragged as previews: one undo step when let go.
-const PREVIEWED: &[Place] = &[FADER, PAN, SEND, PARAM_ROW, PARAM_VALUE, EQ_POINT];
+const PREVIEWED: &[Place] = &[FADER, PAN, SEND, PARAM_ROW, PARAM_VALUE, EQ_POINT, TAP];
 /// Values dragged, which ⇧ makes finer.
 const DRAGGED: &[Place] = &[FADER, MONITOR_FADER, PAN, SEND, PARAM_ROW, PARAM_VALUE, PLUGIN_ROW];
 /// What acts at every press.
@@ -95,6 +97,7 @@ const AT_ONCE: &[Place] = &[
     EDITOR_BUTTON,
     ANALYSER,
     LOUDNESS_RESET,
+    STEP,
 ];
 /// Where a press does nothing at all.
 const DEAD: &[Place] = &[MASTER_REST, AROUND, LINE, MONITOR_REST, PANEL_HEAD, LIST_REST, PICTURE, CONVOLUTION];
@@ -123,6 +126,8 @@ const NO_MENU: &[Place] = &[
     FILTER,
     PLUGIN_ROW,
     EQ_POINT,
+    TAP,
+    STEP,
     ANALYSER,
     LOUDNESS_RESET,
     PICTURE,
@@ -131,6 +136,7 @@ const NO_MENU: &[Place] = &[
 
 /// Where the press is over once it has acted, or never was one.
 const OVER: &[Place] = &[
+    STEP,
     WINDOW_BYPASS,
     WINDOW_CLOSE,
     COLUMN_WINDOW,
@@ -301,6 +307,14 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("Grab, Grabbing while dragged"),
     on(&[EQ_POINT], Drag, T, WITH_ALT, "Up and down sets the band's Q, narrower upwards; frequency and gain stay where the drag has them. ⇧: ten times finer.")
         .when("⌥ is read every frame"),
+    on(&[STEP], Click, T, ANY, "On the press: puts a tap there, at 70 % in the middle, as one undo step.")
+        .when("A step of the pattern with no tap; the steps past the Steps row are not drawn"),
+    on(&[TAP], Click, T, COARSE, "On release, when it was not dragged: takes the tap away, as one undo step.")
+        .when("Anywhere in the step's cell"),
+    on(&[TAP], Click, T, FINE, "On the press: moves the tap to the next side, middle, left, right and round, as one undo step."),
+    on(&[TAP], Drag, T, COARSE, "Sets the tap's level, its bar's end following the pointer: up for a tap in the middle or to the left, down for one to the right. One undo step when let go, written as automation where the step has a lane that plays. ⇧ (read every frame): ten times finer.")
+        .when("From 1 % to 100 %: a drag never takes the tap away")
+        .cursor("ResizeVertical"),
     on(&[ANALYSER], Click, T, ANY, "Lets go the peaks the analyser holds, on the press.")
         .when("Anywhere in the picture"),
     on(&[LOUDNESS_RESET], Click, T, ANY, "Starts the loudness meter's reading anew, on the press."),

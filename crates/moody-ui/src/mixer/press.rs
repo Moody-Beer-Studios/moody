@@ -106,7 +106,7 @@ impl App {
         let icon = match &self.mixer.press {
             _ if self.zone.grip.held() => Some(CursorIcon::ResizeVertical),
             // A knob turns up as well as right: the cursor says up.
-            MixPress::Fader { .. } | MixPress::Pan { .. } => Some(CursorIcon::ResizeVertical),
+            MixPress::Fader { .. } | MixPress::Pan { .. } | MixPress::Tap { .. } => Some(CursorIcon::ResizeVertical),
             MixPress::Send { .. } | MixPress::Param { .. } | MixPress::PluginParam { .. } => Some(CursorIcon::ResizeHorizontal),
             MixPress::Fx { moved: true, copy: true, .. } => Some(CursorIcon::Copy),
             MixPress::Fx { moved: true, .. } | MixPress::EqBand { .. } => Some(CursorIcon::Grabbing),
@@ -115,6 +115,7 @@ impl App {
                 if self.eq_handle_at(&layout, p).is_some() {
                     Some(CursorIcon::Grab)
                 } else if layout.grip().contains(p)
+                    || layout.params.as_ref().and_then(|ps| self.tap_in(ps, p)).is_some_and(|tap| tap.level > 0.0)
                     || strip.is_some_and(|s| s.fader.contains(p) || s.pan.is_some_and(|r| r.contains(p)))
                 {
                     Some(CursorIcon::ResizeVertical)
@@ -438,7 +439,7 @@ impl App {
             MixPress::Send { at, .. } | MixPress::Param { at, .. } => (p.x - at).abs() > 2.0,
             MixPress::PluginParam { at, .. } => (p.x - at).abs() > 2.0,
             MixPress::Fx { moved, .. } => moved,
-            MixPress::EqBand { at, .. } => (p - at).length() > 2.0,
+            MixPress::EqBand { at, .. } | MixPress::Tap { at, .. } => (p - at).length() > 2.0,
             _ => false,
         };
         if far {
@@ -519,6 +520,20 @@ impl App {
                     format!("freq_{n}={freq} gain_{n}={gain}")
                 };
                 self.preview("fx.set_params", json!({ "fx": fx.to_string(), "values": values }));
+            }
+            MixPress::Tap { fx, n, orig, down, reach, .. } => {
+                if d.y == 0.0 && !self.session.previewing() {
+                    return;
+                }
+                self.does_live(Kind::Drag, SHIFT);
+                // The bar's end follows the pointer; a drag never takes the tap away.
+                let toward = if down { d.y } else { -d.y };
+                let level = (orig + 100.0 * (toward / reach.max(1.0)) as f64).clamp(1.0, 100.0);
+                let param = format!("step_{}", n + 1);
+                let target = AutoTarget::Param { fx, param: param.clone() };
+                if !self.automate(self.fx_owner(fx), &target, level) {
+                    self.preview("fx.set_param", json!({ "fx": fx.to_string(), "param": param, "value": level }));
+                }
             }
             MixPress::PluginParam { fx, id, orig, value, range: (min, max), stepped, span, .. } => {
                 let mut next = (orig + (d.x / span) as f64 * (max - min)).clamp(min, max);
@@ -653,6 +668,12 @@ impl App {
                     let track = self.find_fx(fx).and_then(|(track, _)| track);
                     self.mixer.edit = Some(LevelEdit { track, text: TextField::selected(text), param: Some((fx, desc)) });
                 }
+            }
+            // A click on a tap, not a drag: it is taken away.
+            MixPress::Tap { fx, n, .. } if !self.session.previewing() => {
+                self.does(Kind::Click);
+                let param = format!("step_{}", n + 1);
+                self.act("fx.set_param", json!({ "fx": fx.to_string(), "param": param, "value": 0.0 }));
             }
             // Kept once let go, not at every step of the drag.
             MixPress::Monitor { .. } => self.set_monitor(|_| {}, true),

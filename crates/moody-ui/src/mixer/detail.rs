@@ -76,7 +76,8 @@ impl App {
         let list = Rect::from_min_max(pos2(rect.left() + 1.0, top), pos2(rect.right() - 1.0, rect.bottom() - 4.0));
         let mut lines: Vec<(Option<&'static str>, &'static str, f32)> = Vec::new();
         let mut group = "";
-        for desc in descs {
+        // A value set in the picture (a multi-tap's steps) is not a row.
+        for desc in descs.iter().filter(|d| !d.in_picture) {
             if desc.group != group {
                 lines.push((None, desc.group, HEADING_H));
                 group = desc.group;
@@ -215,6 +216,21 @@ impl App {
         fxview::eq_handles(&fxview::eq_plot(params.view?), &bands).get(band).copied()
     }
 
+    /// The cell of step `n` (from 0) of the open multi-tap's pattern, and the bar of its tap
+    /// (empty where there is none).
+    pub fn tap_cell(&self, n: usize) -> Option<(Rect, Rect)> {
+        let params = self.mixer_layout()?.params?;
+        let (_, slot) = self.find_fx(params.fx)?;
+        let (descs, values) = slot_params(&slot)?;
+        let value = value_of(descs, values);
+        let grid = fxview::tap_grid(params.view?, multi_tap::step_count(value(multi_tap::STEPS)));
+        let cell = *grid.cells.get(n)?;
+        let level = value(multi_tap::LEVEL_1 + n as u32) / 100.0;
+        let bar =
+            if level > 0.0 { fxview::tap_bar(&grid, cell, level, value(multi_tap::SIDE_1 + n as u32)) } else { Rect::NOTHING };
+        Some((cell, bar))
+    }
+
     /// The loudest level in the spectrum the open built-in shows, dB, and how many times
     /// it has taken in new sound: what a test can tell of a picture that moves.
     pub fn open_spectrum(&self) -> Option<(f32, u64)> {
@@ -285,6 +301,11 @@ impl App {
                 Some("loudness") if fxview::loudness_reset(view).contains(p) => places::LOUDNESS_RESET,
                 Some("analyser") => places::ANALYSER,
                 Some("convolution") => places::CONVOLUTION,
+                Some("multi_tap") => match self.tap_in(params, p) {
+                    Some(tap) if tap.level > 0.0 => places::TAP,
+                    Some(_) => places::STEP,
+                    None => places::PICTURE,
+                },
                 _ => places::PICTURE,
             };
         }
@@ -388,8 +409,45 @@ impl App {
                 self.does(Kind::Click);
                 self.clear_peaks(fx)
             }
+            Some("multi_tap") => {
+                let Some(tap) = self.tap_at_view(view, slot, p) else { return };
+                let n = tap.n + 1;
+                if tap.level <= 0.0 {
+                    self.does(Kind::Click);
+                    let values = format!("step_{n}={} side_{n}={}", multi_tap::NEW_LEVEL, multi_tap::MIDDLE);
+                    return self.act("fx.set_params", json!({ "fx": fx.to_string(), "values": values }));
+                }
+                if self.hand.mods_at_press().shift {
+                    // ⇧: to the next side, round from the right to the middle.
+                    self.does(Kind::Click);
+                    let side = (tap.side.round() + 1.0).rem_euclid(3.0);
+                    let param = format!("side_{n}");
+                    return self.act("fx.set_param", json!({ "fx": fx.to_string(), "param": param, "value": side }));
+                }
+                let down = tap.side.round() == multi_tap::RIGHT;
+                self.mixer.press = MixPress::Tap { fx, n: tap.n, at: p, orig: tap.level, down, reach: tap.reach };
+            }
             _ => {}
         }
+    }
+
+    /// The multi-tap's step under `p` in a panel's picture.
+    pub(super) fn tap_in(&self, params: &ParamsLayout, p: Pos2) -> Option<TapHit> {
+        let view = params.view.filter(|v| v.contains(p))?;
+        let (_, slot) = self.find_fx(params.fx)?;
+        self.tap_at_view(view, &slot, p)
+    }
+
+    fn tap_at_view(&self, view: Rect, slot: &FxSlot, p: Pos2) -> Option<TapHit> {
+        if builtin_name(slot) != Some("multi_tap") {
+            return None;
+        }
+        let (descs, values) = slot_params(slot)?;
+        let value = value_of(descs, values);
+        let grid = fxview::tap_grid(view, multi_tap::step_count(value(multi_tap::STEPS)));
+        let levels: Vec<f64> = (0..grid.cells.len()).map(|n| value(multi_tap::LEVEL_1 + n as u32)).collect();
+        let (n, _) = fxview::tap_at(&grid, &levels, p)?;
+        Some(TapHit { n, level: levels[n], side: value(multi_tap::SIDE_1 + n as u32), reach: grid.reach })
     }
 
     /// The EQ band whose handle is under `p` in the open panel.
@@ -659,6 +717,13 @@ impl App {
             "tape" => fxview::draw_tape(painter, t, view, &value, readout.as_deref()),
             "pitch_delay" => fxview::draw_pitch_delay(painter, t, view, &value, readout.as_deref()),
             "reverse_delay" => fxview::draw_reverse_delay(painter, t, view, &value, readout.as_deref()),
+            "multi_tap" => {
+                let held = match self.mixer.press {
+                    MixPress::Tap { fx: f, n, .. } if f == fx => Some(n),
+                    _ => None,
+                };
+                fxview::draw_multi_tap(painter, t, view, &value, held)
+            }
             "saturator" => fxview::draw_saturator(painter, t, view, &value, readout.as_deref()),
             "tuner" => {
                 let now = painter.ctx().input(|i| i.time);
@@ -766,4 +831,13 @@ impl App {
         }
         self.draw_params_bar(painter, params);
     }
+}
+
+/// A step of a multi-tap's pattern under the pointer: from 0, its level (percent, 0 for no
+/// tap) and side, and how far a full level reaches in the picture.
+pub(super) struct TapHit {
+    n: usize,
+    pub(super) level: f64,
+    side: f64,
+    reach: f32,
 }

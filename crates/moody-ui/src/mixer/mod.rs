@@ -15,7 +15,7 @@ use crate::panel::{DoubleClick, GRIP_H, Lower};
 use crate::pointer::{Part, Pointer};
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
-use moody_dsp::fx::{ParamDesc, Unit, analyser, builtin, eq};
+use moody_dsp::fx::{ParamDesc, Unit, analyser, builtin, eq, multi_tap};
 use moody_dsp::spectrum::Spectrum;
 use moody_model::{AutoOwner, AutoTarget, ChannelFormat, FxId, FxKind, FxSlot, Project, SendId, Track, TrackId};
 use moody_plugins::ParamInfo;
@@ -406,6 +406,17 @@ pub(crate) enum MixPress {
         at: Pos2,
         orig: (f64, f64, f64),
         plot: fxview::Plot,
+    },
+    /// A multi-tap's tap, dragged up or down for its level as one step. `n` is its step
+    /// from 0; `orig` its level when pressed, percent; `down` whether a drag down is louder
+    /// (a tap to the right hangs down); `reach` how far a full level reaches, points.
+    Tap {
+        fx: FxId,
+        n: usize,
+        at: Pos2,
+        orig: f64,
+        down: bool,
+        reach: f32,
     },
     /// A plug-in's parameter, set on the plug-in as it is dragged: no undo step, as a
     /// plug-in's own panel is not one either. `value` is what it was last set to.

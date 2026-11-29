@@ -12,6 +12,7 @@ pub mod gate;
 pub mod gated;
 pub mod limiter;
 pub mod loudness;
+pub mod multi_tap;
 pub mod pitch_delay;
 pub mod plate;
 mod readout;
@@ -143,11 +144,17 @@ pub struct ParamDesc {
     pub unit: Unit,
     /// The heading it is shown under ("Band 2"), or empty.
     pub group: &'static str,
+    /// Set in the built-in's picture, and automated, but not a row of its panel.
+    pub in_picture: bool,
 }
 
 impl ParamDesc {
     pub const fn new(id: u32, name: &'static str, title: &'static str, min: f64, max: f64, default: f64, unit: Unit) -> Self {
-        Self { id, name, title, min, max, default, unit, group: "" }
+        Self { id, name, title, min, max, default, unit, group: "", in_picture: false }
+    }
+
+    pub const fn in_picture(self) -> Self {
+        Self { in_picture: true, ..self }
     }
 
     pub const fn in_group(self, group: &'static str) -> Self {
@@ -207,7 +214,7 @@ impl Builtin {
             "compressor" | "limiter" | "gate" => "Dynamics",
             "saturator" => "Distortion",
             "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "cloud" => "Reverb",
-            "delay" | "tape" | "pitch_delay" | "reverse_delay" => "Delay",
+            "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" => "Delay",
             "tuner" | "analyser" | "loudness" => "Meter",
             _ => "Utility",
         }
@@ -257,6 +264,12 @@ pub const BUILTINS: &[Builtin] = &[
         title: "Reverse delay",
         params: reverse_delay::PARAMS,
         make: || Box::new(reverse_delay::ReverseDelay::default()),
+    },
+    Builtin {
+        name: "multi_tap",
+        title: "Multi-tap",
+        params: multi_tap::PARAMS,
+        make: || Box::new(multi_tap::MultiTap::default()),
     },
     Builtin { name: "utility", title: "Utility", params: utility::PARAMS, make: || Box::new(utility::Utility::default()) },
     Builtin { name: "tuner", title: "Tuner", params: tuner::PARAMS, make: || Box::new(tuner::Tuner::default()) },
