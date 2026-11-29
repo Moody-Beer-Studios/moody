@@ -813,11 +813,19 @@ td.k { white-space: nowrap; }
 .sxrow .chip.sxin { color: var(--armed); background: color-mix(in srgb, var(--armed) 14%, transparent); }
 .sxrow .sxout { max-width: 68px; }
 /* the tab on the edge and the rest of one row's strip over the lanes */
-.sxtab { position: absolute; top: 3px; width: 12px; height: 18px; border-radius: 0 5px 5px 0; background: var(--panel); border: 1px solid var(--line); border-left: 0; color: var(--dim); display: flex; align-items: center; justify-content: center; opacity: 0; z-index: 4; transition: opacity .12s; }
+.sxtab { position: absolute; top: 3px; width: 12px; height: 18px; border-radius: 0 5px 5px 0; background: var(--panel); border: 1px solid var(--line); border-left: 0; color: var(--dim); display: flex; align-items: center; justify-content: center; opacity: 0; z-index: 6; transition: opacity .12s; }
 .sxh:hover ~ .sxtab, .sxtab:hover, .sxtab.on { opacity: 1; } .sxtab:hover, .sxtab.on { color: var(--accent); }
 .sxtab.on .ic { transform: rotate(180deg); }
-.sxpeek { position: absolute; top: 0; z-index: 3; overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-left: 0; border-radius: 0 7px 7px 0; box-shadow: 8px 6px 18px #00000040; box-sizing: border-box; }
-.sxpeek > div { position: relative; height: 100%; }
+.sxpeek { position: absolute; left: 0; top: 0; z-index: 5; overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-left: 0; border-top: 0; border-radius: 0 0 7px 0; box-shadow: 8px 6px 18px #00000040; box-sizing: border-box; }
+.sxrow.sel .sxpeek { background: var(--sel); }
+.sxrow.peeking { z-index: 7; }
+.sxpeek > div { position: relative; }
+.knob.sxk { position: relative; padding: 0; width: 17px; justify-content: center; }
+.knob.sxk svg { width: 14px; height: 14px; }
+.knob.sxk.q .kv, .knob.sxk.q .kp { stroke: var(--faint); }
+.sxh:hover .knob.sxk.q .kp, .sxrow.sel .knob.sxk.q .kp { stroke: var(--dim); }
+.knob.sxk.held .kv, .knob.sxk.held .kp { stroke: var(--accent); }
+.knob.sxk b { position: absolute; left: 19px; top: 2px; z-index: 6; width: auto; padding: 1px 4px; border-radius: 3px; background: var(--panel); color: var(--accent); box-shadow: 0 0 0 1px var(--line); }
 .sxedge { position: absolute; top: 57px; bottom: 0; width: 8px; cursor: col-resize; z-index: 8; }
 .sxedge::after { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px; background: var(--accent); opacity: 0; transition: opacity .12s; }
 .sxedge:hover::after { opacity: .7; }
