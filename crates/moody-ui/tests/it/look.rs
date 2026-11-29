@@ -839,6 +839,26 @@ fn the_granular_delay_draws_its_grains_around_each_repeat() {
 }
 
 #[test]
+fn the_stutter_draws_its_slice_repeated_while_held() {
+    let mut rig = Rig::simulated("look-stutter", vec![wav("look-stutter-one.wav")]);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "stutter" }));
+    rig.open_mixer();
+    rig.click(rig.strip(0).fx[0].1.center(), Modifiers::NONE);
+    rig.wait(0.1);
+    let params = rig.mixer().params.unwrap();
+    assert!(rig.texts_in(params.rect).iter().any(|t| t == "Hold off: passes the sound"));
+    rig.look_at("stutter-off", params.rect);
+    let args = serde_json::json!({ "fx": rig.tracks()[0].props.fx[0].id.to_string(), "values": "hold=1 fall=2 fade=8" });
+    rig.app.session_mut().run("fx.set_params", args).unwrap();
+    rig.wait(0.1);
+    rig.look_at("stutter", params.rect);
+    let texts = rig.texts_in(params.rect);
+    for want in ["Held · 1/16 · 80 %", "½ bar", "Hold", "Gate", "−½ st"] {
+        assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+    }
+}
+
+#[test]
 fn a_wav_dropped_on_the_convolutions_picture_is_its_response() {
     let mut rig = Rig::simulated("look-convolution-file", vec![wav("look-convolution-file-one.wav")]);
     rig.on_track(0, "fx.add", serde_json::json!({ "kind": "convolution" }));

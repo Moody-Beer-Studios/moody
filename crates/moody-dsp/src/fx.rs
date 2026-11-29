@@ -23,6 +23,7 @@ pub mod reverse_delay;
 pub mod saturator;
 pub mod shimmer;
 pub mod spring;
+pub mod stutter;
 pub mod svf;
 pub mod tape;
 pub mod tuner;
@@ -215,7 +216,7 @@ impl Builtin {
             "compressor" | "limiter" | "gate" => "Dynamics",
             "saturator" => "Distortion",
             "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "cloud" => "Reverb",
-            "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" | "granular_delay" => "Delay",
+            "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" | "granular_delay" | "stutter" => "Delay",
             "tuner" | "analyser" | "loudness" => "Meter",
             _ => "Utility",
         }
@@ -278,6 +279,7 @@ pub const BUILTINS: &[Builtin] = &[
         params: granular_delay::PARAMS,
         make: || Box::new(granular_delay::GranularDelay::default()),
     },
+    Builtin { name: "stutter", title: "Stutter", params: stutter::PARAMS, make: || Box::new(stutter::Stutter::default()) },
     Builtin { name: "utility", title: "Utility", params: utility::PARAMS, make: || Box::new(utility::Utility::default()) },
     Builtin { name: "tuner", title: "Tuner", params: tuner::PARAMS, make: || Box::new(tuner::Tuner::default()) },
     Builtin { name: "analyser", title: "Analyser", params: analyser::PARAMS, make: || Box::new(analyser::Analyser::default()) },

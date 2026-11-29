@@ -1,7 +1,7 @@
 //! The delays beyond the plain one, and the Delay's own later rows, offline: what each does
 //! to a sound whose outcome can be told beforehand.
 
-use moody_dsp::fx::{Fx, builtin, delay, granular_delay, multi_tap, pitch_delay, reverse_delay, tape};
+use moody_dsp::fx::{Fx, builtin, delay, granular_delay, multi_tap, pitch_delay, reverse_delay, stutter, tape};
 use moody_dsp::midi::Transport;
 use std::f32::consts::PI;
 use std::f64::consts::TAU;
@@ -475,4 +475,95 @@ fn a_granular_delay_shows_the_grains_sounding_around_the_time() {
         assert!((back - 100.0).abs() <= 30.5 || back > 100.0, "grain {g} at {back} ms");
     }
     assert_eq!(readout.get(granular_delay::TIME_MS), 100.0);
+}
+
+// ---- Stutter -------------------------------------------------------------------------
+
+/// A noise that never repeats, to tell one stretch of it from another.
+fn noise(n: usize) -> Vec<f32> {
+    let mut x = 0x1234_5678u32;
+    (0..n)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            (x as f32 / u32::MAX as f32) - 0.5
+        })
+        .collect()
+}
+
+/// Runs `input` through on both sides from where `fx` is, in blocks of 512.
+fn through(fx: &mut dyn Fx, input: &[f32]) -> Vec<f32> {
+    let mut l = input.to_vec();
+    let mut r = l.clone();
+    for (a, b) in l.chunks_mut(512).zip(r.chunks_mut(512)) {
+        fx.process(a, b);
+    }
+    l
+}
+
+fn set(fx: &mut dyn Fx, name: &str, value: f64) {
+    fx.set_param(builtin("stutter").unwrap().param(name).unwrap().id, value);
+}
+
+/// 1/16 at 120 bpm: a slice of 6000 frames. The hold fades in and out over 20 ms (960).
+const SLICE: usize = 6000;
+const FADE_IN: usize = 960;
+
+#[test]
+fn a_held_stutter_repeats_the_last_notes_worth_to_the_sample() {
+    let mut fx = make("stutter", &[("gate", 100.0)]);
+    let sound = noise(72_000);
+    let before = through(fx.as_mut(), &sound[..48_000]);
+    assert_eq!(before, sound[..48_000], "let go, it passes the sound");
+    set(fx.as_mut(), "hold", 1.0);
+    let held = through(fx.as_mut(), &sound[48_000..]);
+    let slice = &sound[48_000 - SLICE..48_000];
+    for i in FADE_IN..held.len() {
+        // Away from the 2 ms fades at each end of a repeat.
+        if (i % SLICE) < 100 || (i % SLICE) > SLICE - 100 {
+            continue;
+        }
+        assert!((held[i] - slice[i % SLICE]).abs() < 1e-6, "{i}: {} against {}", held[i], slice[i % SLICE]);
+    }
+    assert_eq!(fx.readout().unwrap().get(stutter::HELD), 1.0);
+    // Let go, the sound again.
+    set(fx.as_mut(), "hold", 0.0);
+    let after = through(fx.as_mut(), &sound[..24_000]);
+    assert_eq!(after[FADE_IN..], sound[FADE_IN..24_000]);
+}
+
+#[test]
+fn a_stutter_waits_for_the_notes_grid_while_the_song_plays() {
+    // A tenth of a beat in, the next sixteenth starts 0.15 beats later: 3600 frames.
+    let mut fx = make("stutter", &[("gate", 100.0)]);
+    let sound = noise(60_000);
+    through(fx.as_mut(), &sound[..48_000]);
+    fx.transport(&Transport { playing: true, bpm: 120.0, beat: 0.1, ..Transport::default() });
+    set(fx.as_mut(), "hold", 1.0);
+    let held = through(fx.as_mut(), &sound[48_000..]);
+    assert_eq!(held[..3600], sound[48_000..51_600], "the sound until the grid");
+    for k in [FADE_IN + 100, 3000, SLICE - 200] {
+        let want = sound[48_000 + 3600 - SLICE + k];
+        assert!((held[3600 + k] - want).abs() < 1e-6, "{k}: {} against {want}", held[3600 + k]);
+    }
+}
+
+#[test]
+fn a_stutters_gate_cuts_each_repeat_and_its_fall_lowers_each_next() {
+    let mut fx = make("stutter", &[("gate", 50.0)]);
+    through(fx.as_mut(), &noise(48_000));
+    set(fx.as_mut(), "hold", 1.0);
+    let held = through(fx.as_mut(), &vec![0.0; 24_000]);
+    assert!(held[SLICE + SLICE / 2 + 10..2 * SLICE - 10].iter().all(|v| *v == 0.0), "silent after the gate");
+    assert!(held[SLICE + 200..SLICE + SLICE / 2 - 200].iter().any(|v| v.abs() > 0.1), "sounding before it");
+    // A fall of a semitone a repeat: the fourth repeat (of 1/8, 12 000 frames) three lower.
+    let mut fx = make("stutter", &[("gate", 100.0), ("note", 2.0), ("fall", 3.0)]);
+    through(fx.as_mut(), &sine(440.0, 0.5, 1.0));
+    set(fx.as_mut(), "hold", 1.0);
+    let held = through(fx.as_mut(), &vec![0.0; 60_000]);
+    let (first, fourth) = (pitch_hz(&held, 0.03, 0.24), pitch_hz(&held, 0.78, 0.99));
+    let want = first * 2f64.powf(-3.0 / 12.0);
+    assert!((fourth - want).abs() < 2.0, "{first:.1} Hz, then {fourth:.1} against {want:.1}");
+    assert_eq!(stutter::fallen(4.0, 20), -stutter::LOWEST);
 }

@@ -127,6 +127,7 @@ const BUILT_INS: &[&str] = &[
     "Reverse delay",
     "Multi-tap",
     "Granular delay",
+    "Stutter",
     "Utility",
     "Tuner",
     "Analyser",
@@ -153,7 +154,7 @@ fn the_plus_row_offers_moodys_own_then_every_plugin_with_its_vendor() {
         [
             &["Equaliser", "Dynamics", "Dynamics", "Dynamics", "Distortion"][..],
             &["Reverb"; 8],
-            &["Delay"; 6],
+            &["Delay"; 7],
             &["Utility", "Meter", "Meter", "Meter"],
             &["Moody · CLAP"; 3],
             &["instrument · Moody · CLAP"]
