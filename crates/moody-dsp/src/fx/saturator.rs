@@ -36,6 +36,9 @@ pub const PEAK: usize = 0;
 
 /// Where Tube's tanh is taken from: the lean that makes it uneven.
 const BIAS: f64 = 0.35;
+/// tanh(BIAS), written out: LLVM does not fold `BIAS.tanh()`, and calling it for every
+/// sample made Tube a third slower.
+const TANH_BIAS: f64 = 0.3363755443363322;
 /// Auto gain keeps a sound at this level (−12 dBFS) as loud as it came in.
 const AUTO_LEVEL: f64 = 0.25;
 /// The tilt's turning point, Hz, and the high-pass that takes Tube's offset off.
@@ -46,7 +49,7 @@ const DC_HZ: f64 = 5.0;
 pub fn shape(kind: usize, x: f64) -> f64 {
     match kind {
         0 => x.tanh(),
-        1 => (x + BIAS).tanh() - BIAS.tanh(),
+        1 => (x + BIAS).tanh() - TANH_BIAS,
         _ => x.clamp(-1.0, 1.0),
     }
 }
@@ -61,7 +64,7 @@ fn ln_cosh(x: f64) -> f64 {
 fn integral(kind: usize, x: f64) -> f64 {
     match kind {
         0 => ln_cosh(x),
-        1 => ln_cosh(x + BIAS) - x * BIAS.tanh(),
+        1 => ln_cosh(x + BIAS) - x * TANH_BIAS,
         _ => {
             if x.abs() <= 1.0 {
                 0.5 * x * x
@@ -235,5 +238,13 @@ impl Fx for Saturator {
 
     fn readout(&self) -> Option<Arc<Readout>> {
         Some(self.readout.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_written_out_tanh_is_the_one_tanh_gives() {
+        assert_eq!(super::TANH_BIAS, super::BIAS.tanh());
     }
 }
