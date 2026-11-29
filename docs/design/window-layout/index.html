@@ -100,6 +100,7 @@
             <tr><td>Menu bar and right-click menus</td><td class="k"><a href="#menus"><code>#menus</code></a></td><td><span class="tag built">as built, with submenus, an Editor menu and shorter item and header menus</span></td></tr>
             <tr><td>Settings window, file drops, notices, freeze</td><td class="k"><a href="#rest"><code>#rest</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>About window: the open-source components and their licences</td><td class="k"><a href="#about"><code>#about</code></a></td><td><span class="tag built">as built</span></td></tr>
+            <tr><td>Coming from REAPER: its keys, and its modifiers on drags</td><td class="k"><a href="#reaper"><code>#reaper</code></a></td><td><span class="tag new">keys as built from the palette and the Help menu; the Settings line and the REAPER modifier set proposed</span></td></tr>
             <tr><td>Icons, button states, gestures</td><td class="k"><a href="#icons"><code>#icons</code></a>, <a href="#mouse"><code>#mouse</code></a></td><td><span class="tag new">the kit's icons, the five states and a tooltip on every icon as built; the rest proposed</span></td></tr>
             <tr><td>Every pointer gesture, by place and modifier</td><td class="k"><a href="#interactions"><code>#interactions</code></a></td><td><span class="tag built">as built, read from the code</span></td></tr>
             <tr><td>What a new install shows</td><td class="k"><a href="#defaults"><code>#defaults</code></a></td><td><span class="tag new">proposal</span></td></tr>
@@ -1954,6 +1955,71 @@
       </div>
     </section>
 
+    <section class="sec" id="reaper">
+      <header><span class="eyebrow">23b · Coming from REAPER</span><h2>A REAPER user's keys and hands</h2><p>Someone who knows REAPER well brings their keys over in one go, and can have REAPER's meaning of <kbd>⇧</kbd>, <kbd>⌘</kbd> and <kbd>⌥</kbd> on the main drags.</p><span class="tag new">keys as built from the palette and the Help menu; Settings' button and list, and the REAPER modifier set, proposed</span></header>
+      <div class="body">
+        <p>REAPER keeps in <code>reaper-kb.ini</code> only the keys someone changed: its factory keys live inside REAPER and are not written anywhere. So Moody hands out a small script that REAPER runs once. It writes every key REAPER has (factory and own, every section), every mouse modifier, and the user's custom actions, to <i>REAPER keys for Moody.txt</i> on the Desktop. Moody reads that file. Nothing in REAPER changes.</p>
+
+        <h3 id="reaper-keys">Keys</h3>
+        <ol>
+          <li><i>Save the REAPER script that lists its keys</i> (Help menu, palette) puts <i>Export keys for Moody.lua</i> on the Desktop.</li>
+          <li>In REAPER: Actions → Show action list → New action → Load ReaScript, pick it, Run. It says where it wrote.</li>
+          <li><i>Bring keys over from REAPER…</i> (Help menu, palette) reads the file. Each key whose action Moody has is bound in <code>keymap.toml</code>, under a comment that says it came from REAPER and which version, over what the file and the built-in keys had on it. A key that already does the same in Moody is not written. The status line says how many, and <code>from-reaper.txt</code> beside the keymap lists what was bound, what was the same, and what was left with why.</li>
+        </ol>
+        <p>Of REAPER 7.86's 500 factory keys, about 90 have a Moody action: 57 are bound and 31 were Moody's already (as the tests count on Linux; a Mac binds a few more, since its <kbd>⌃</kbd> is a key of its own there). 288 are left because Moody has no action like it yet, and 124 are in REAPER windows Moody has nothing like (the event list, the inline editor, the media explorer). A REAPER on Windows comes over the same way: its Ctrl is Moody's <kbd>⌘</kbd>, as REAPER itself has it on a Mac.</p>
+        <div class="tbl"><table>
+          <thead><tr><th>Key</th><th>Moody's own</th><th>After REAPER's factory keys</th></tr></thead>
+          <tbody>
+            <tr><td class="k"><kbd>R</kbd></td><td>Record</td><td>Loop (REAPER's Toggle repeat). Record is <kbd>⌘R</kbd></td></tr>
+            <tr><td class="k"><kbd>M</kbd></td><td>Mute the items</td><td>Add a marker. <kbd>⌥M</kbd> mutes the items</td></tr>
+            <tr><td class="k"><kbd>[</kbd> <kbd>]</kbd></td><td>A bar back or on</td><td>Previous and next marker (a section in Moody)</td></tr>
+            <tr><td class="k"><kbd>↑</kbd> <kbd>↓</kbd> <kbd>=</kbd> <kbd>−</kbd></td><td>Nothing in the timeline (<kbd>⌘=</kbd> and <kbd>⌘−</kbd> zoom)</td><td>Zoom in and out</td></tr>
+            <tr><td class="k"><kbd>Return</kbd> <kbd>⌃Space</kbd></td><td>Stop the other way from Space; nothing</td><td>Play or stop (REAPER pauses; Moody stops where Space's setting says)</td></tr>
+            <tr><td class="k"><kbd>⌘M</kbd></td><td>—</td><td>Show or hide the mixer</td></tr>
+            <tr><td class="k"><kbd>1</kbd>…<kbd>9</kbd>, <kbd>T</kbd></td><td>Tools, all lanes</td><td>Stay Moody's: REAPER's go to marker n and next take, which Moody has no action for</td></tr>
+          </tbody>
+        </table></div>
+        <ul>
+          <li>What does not come over: wheel and mouse "keys" (Moody's wheel is its own table), MIDI and OSC controls, the number pad's keys (egui does not tell them from the main ones), <kbd>Esc</kbd> (always cancels), the Windows key, a Mac's <kbd>⌃</kbd> together with <kbd>⌥</kbd> or <kbd>⇧</kbd> on Linux and Windows, custom actions, scripts and extensions' actions (SWS).</li>
+          <li>A REAPER command is taken only when REAPER's own title for it is the one Moody's table expects, so a command id that another REAPER gives to something else is reported, not bound.</li>
+          <li>Running it again binds the keys again over themselves; anything else in <code>keymap.toml</code> stays.</li>
+        </ul>
+        <p><span class="tag new">proposal</span> <b>In Settings → Keys</b>, a line at the top: <i>Coming from REAPER?</i> with two buttons, <i>Save the script</i> and <i>Bring keys over…</i> (the system's chooser, opening on the Desktop). After an import the place shows, above the keys, what came: <i>From REAPER 7.86: 57 bound · 31 the same · 288 left</i>, and a click on it lists the left ones grouped by why, each with REAPER's key and title, so the user can bind them by hand from the line beside. The imported keys show in the list as the file's, so <i>Default</i> puts one back.</p>
+
+        <h3 id="reaper-mouse">The REAPER modifier set</h3>
+        <p><span class="tag new">proposal</span> A setting, <i>Modifiers on drags: Moody · REAPER</i>. REAPER's rule is the same nearly everywhere: <kbd>⇧</kbd> ignores snap, <kbd>⌘</kbd> copies, <kbd>⌥</kbd> does the other thing (moves the contents, stretches, edits velocity). Moody's is <kbd>⌘</kbd> against snap, <kbd>⌥</kbd> copies, <kbd>⌃</kbd> slips (<a href="#interactions-mods">What each modifier means</a>). With REAPER chosen, the keys held are read as Moody's keys of the same meaning, by place, before the table is asked. No line of the table changes meaning; two places gain one (marked new).</p>
+        <div class="tbl"><table>
+          <thead><tr><th>Place, gesture</th><th>REAPER keys</th><th>REAPER does</th><th>Moody does, as its keys</th></tr></thead>
+          <tbody>
+            <tr><td class="k" rowspan="5">Item body, drag</td><td>—</td><td>Move</td><td>Move (—)</td></tr>
+            <tr><td><kbd>⇧</kbd></td><td>Move ignoring snap</td><td>Move, not snapped (<kbd>⌘</kbd>)</td></tr>
+            <tr><td><kbd>⌘</kbd></td><td>Copy</td><td>Copy (<kbd>⌥</kbd>)</td></tr>
+            <tr><td><kbd>⇧⌘</kbd></td><td>Copy ignoring snap</td><td>Copy, not snapped (<kbd>⌥⌘</kbd>)</td></tr>
+            <tr><td><kbd>⌥</kbd></td><td>Move contents ignoring snap</td><td>Slip (<kbd>⌃</kbd>)</td></tr>
+            <tr><td class="k" rowspan="2">Item, click</td><td><kbd>⇧</kbd></td><td>Add to the selection</td><td>Toggle in the selection (<kbd>⌘</kbd>)</td></tr>
+            <tr><td><kbd>⌘</kbd></td><td>Toggle in the selection</td><td>Selects it alone (<kbd>⌥</kbd>): the one that differs, since the press cannot yet tell a click from a copy</td></tr>
+            <tr><td class="k" rowspan="2">Item edge, drag</td><td><kbd>⇧</kbd></td><td>Move edge ignoring snap</td><td>Trim, not snapped (<kbd>⌘</kbd>)</td></tr>
+            <tr><td><kbd>⌥</kbd></td><td>Stretch the item</td><td><b>new</b>: stretches it from that edge, as the Stretch tool does</td></tr>
+            <tr><td class="k">Item, double click</td><td><kbd>⇧</kbd></td><td>Time selection to the item</td><td><b>new</b>: the range to the item (<code>range.from_selection</code>)</td></tr>
+            <tr><td class="k" rowspan="3">Note, drag (Editor)</td><td><kbd>⇧</kbd></td><td>Move ignoring snap</td><td>Move, not snapped (<kbd>⌘</kbd>)</td></tr>
+            <tr><td><kbd>⌘</kbd></td><td>Copy</td><td>Copy (<kbd>⌥</kbd>)</td></tr>
+            <tr><td><kbd>⌥</kbd></td><td>Edit velocity</td><td>Stays Moody's (<kbd>⌥</kbd> is free for it there only once copy has moved)</td></tr>
+            <tr><td class="k">Empty lane, drag</td><td><kbd>⇧</kbd> <kbd>⌘</kbd></td><td>Add to, toggle in the marquee</td><td>The same already</td></tr>
+            <tr><td class="k">Ruler, click and drag</td><td><kbd>⌘</kbd></td><td>Ignoring snap</td><td>The same already</td></tr>
+          </tbody>
+        </table></div>
+        <p>From REAPER 7.86's <i>Mouse modifier keys and action shortcuts</i> page, factory but for two of Beer's own (<kbd>⌘⌥</kbd>-drag on an item moves its contents, <kbd>⌥</kbd>-click splits it). A REAPER user who changed theirs gets the factory set: the script writes theirs too (<code>mouse</code> lines), but REAPER names them only by number, so reading them is left for later.</p>
+        <div class="here build"><b>To build</b><ul>
+          <li>The setting <code>modifiers</code> (<code>moody</code>, <code>reaper</code>) in <code>settings.rs</code>; Settings → Keys shows it under the REAPER line.</li>
+          <li><code>gestures/reaper.rs</code>: per place and kind, REAPER's keys to Moody's. <code>App::pointer_in</code> applies it to the keys of the press when the setting is <code>reaper</code>, so the table and every handler see Moody's keys; <code>does_live</code> keys (⌘ against snap every frame) go through it too. The two new meanings are lines of the table that hold only with the setting (<code>.when("REAPER modifiers")</code>), and <code>tools/gestures.sh</code> shows a REAPER column.</li>
+          <li>The rig: with the setting, a <kbd>⌘</kbd>-drag of an item copies it, <kbd>⇧</kbd>-drag moves it unsnapped, <kbd>⌥</kbd>-drag slips it, <kbd>⌥</kbd>-drag of an edge stretches; without it, each does what it does today.</li>
+          <li>Settings → Keys' REAPER line and the list of what was left: a look at it in the rig.</li>
+        </ul></div>
+        <div class="here build"><b>In the code</b><ul>
+          <li><code>crates/moody-ui/src/reaper/</code>: <code>export-keys.lua</code> (the script, <code>SCRIPT</code>), <code>mod.rs</code> (reading the file, <code>chord</code> for REAPER's names of keys, <code>translate</code>), <code>actions.rs</code> (<code>SAME</code>: REAPER's command and title to a Moody action and its arguments), <code>app.rs</code> (the commands <code>keymap.from_reaper</code> and <code>keymap.save_reaper_script</code>, the report <code>from-reaper.txt</code>), <code>factory-7.86.txt</code> (what the script writes on a factory REAPER 7.86, which the tests read). <code>keymap.rs</code>: <code>write_binds</code>.</li>
+        </ul></div>
+      </div>
+    </section>
     <section class="sec" id="icons">
       <header><span class="eyebrow">24 · Icons</span><h2>Icons for tools, transport and switches; letters for M S R</h2><p>Drawn on a 16-point grid with a 1.5-point stroke and round ends, in the text colour, filled only for the transport.</p><span class="tag built">built: the icons, on the top bar's tools and transport sign</span> <span class="tag new">proposal: everywhere else</span></header>
       <div class="body">

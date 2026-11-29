@@ -42,7 +42,7 @@ local CONTEXTS = {
   "MM_CTX_MIDI_CCEVT", "MM_CTX_MIDI_CCEVT_DBLCLK", "MM_CTX_MIDI_CCLANE", "MM_CTX_MIDI_CCLANE_CLK",
   "MM_CTX_MIDI_CCLANE_DBLCLK", "MM_CTX_MIDI_CCSEG", "MM_CTX_MIDI_CCSEG_DBLCLK",
   "MM_CTX_MIDI_RULER", "MM_CTX_MIDI_RULER_CLK", "MM_CTX_MIDI_RULER_DBLCLK",
-  "MM_CTX_MIDI_MARKERLANES", "MM_CTX_MIDI_ENDPTR",
+  "MM_CTX_MIDI_MARKERLANES", "MM_CTX_MIDI_ENDPTR", "MM_CTX_MIDI_RMOUSE", "MM_CTX_CURSORHANDLE",
 }
 
 local function clean(text)
@@ -98,7 +98,8 @@ if kb then
 end
 
 local home = os.getenv("HOME") or os.getenv("USERPROFILE") or reaper.GetResourcePath()
--- MOODY_REAPER_OUT names another file and quits REAPER after: how Moody's own check runs it.
+-- MOODY_REAPER_OUT names another file and quits REAPER after: how Moody's own check runs it,
+-- in an instance of its own. Quitting forgets the last project, so not on your own setup.
 local quiet = os.getenv("MOODY_REAPER_OUT")
 local path = quiet or (home .. "/Desktop/REAPER keys for Moody.txt")
 local file = io.open(path, "w")

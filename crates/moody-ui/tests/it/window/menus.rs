@@ -122,7 +122,10 @@ fn settings_is_in_the_application_s_own_menu_and_help_comes_last_with_the_palett
     assert_eq!(lines(moody_ui::APP), [("about.open", None), ("settings.open", Some(keys("⌘,")))]);
     assert_eq!(menus.last().map(|menu| menu.title), Some(moody_ui::HELP));
     let help: Vec<&str> = lines(moody_ui::HELP).into_iter().map(|(id, _)| id).collect();
-    assert_eq!(help, ["palette.open", "settings.open_file", "keymap.open_file"]);
+    assert_eq!(
+        help,
+        ["palette.open", "settings.open_file", "keymap.open_file", "keymap.from_reaper", "keymap.save_reaper_script"]
+    );
     // Chosen there, it opens the window; chosen again, the window stays as it is.
     rig.app.run_menu("settings.open");
     rig.frame(vec![], NONE);

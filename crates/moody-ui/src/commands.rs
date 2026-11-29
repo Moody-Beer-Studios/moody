@@ -172,6 +172,11 @@ const NUDGE_PARAMS: &[Param] = &[
 const TRACK_PARAMS: &[Param] = &[Param::text("track", "A track's id; empty is the selected tracks", Some(""))];
 
 /// A project's folder or document; without it the system's chooser asks (S-9).
+/// What REAPER's script wrote (`reaper/export-keys.lua`), and where that script goes.
+const FROM_REAPER_PARAMS: &[Param] =
+    &[Param::text("path", "The file REAPER's script wrote: else the one on the Desktop", Some(""))];
+const SAVE_SCRIPT_PARAMS: &[Param] = &[Param::text("folder", "The folder the script goes into: else the Desktop", Some(""))];
+
 const OPEN_PARAMS: &[Param] = &[Param::text("path", "A project's folder or its document: else it is chosen", Some(""))];
 /// A recent project; without it the palette lists them (S-12).
 const RECENT_PARAMS: &[Param] = &[Param::text("path", "A recent project's folder: else they are listed", Some(""))];
@@ -618,6 +623,18 @@ pub(crate) const COMMANDS: &[Command] = &[
         "version, licences, licenses, credits, open source, third-party, notices, components, crates, libraries",
     ),
     command("keymap.open_file", "Edit key bindings", "shortcuts, keymap, keyboard, hotkeys"),
+    with(
+        crate::reaper::FROM_REAPER,
+        "Bring keys over from REAPER…",
+        "reaper, shortcuts, keymap, key map, switch, migrate, import keys, reaper-kb",
+        FROM_REAPER_PARAMS,
+    ),
+    with(
+        crate::reaper::SAVE_SCRIPT,
+        "Save the REAPER script that lists its keys",
+        "reaper, export keys, reascript, lua",
+        SAVE_SCRIPT_PARAMS,
+    ),
     command("macros.open_file", "Edit macros", "macro, macros file, steps, sequence, automate, batch"),
     command("drum_maps.open_file", "Edit drum maps", "drum map, drum grid, kit, note names, rows, drums"),
     command("settings.open_file", "Edit settings", "preferences, options, configuration, settings file"),
