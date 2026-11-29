@@ -1,0 +1,9 @@
+[package]
+name = "moody-reaper"
+description = "Reaper's project files (.rpp): read and written without loss, for import and export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

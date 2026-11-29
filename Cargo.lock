@@ -2542,6 +2542,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "moody-reaper"
+version = "0.1.0"
+
+[[package]]
 name = "moody-test-clap"
 version = "0.1.0"
 dependencies = [
