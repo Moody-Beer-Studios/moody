@@ -154,6 +154,42 @@ fn the_gate_the_delay_the_saturator_and_the_tuner_draw_what_they_do() {
 }
 
 #[test]
+fn the_delays_right_side_and_its_duck_draw_what_they_do() {
+    let mut rig = Rig::simulated("look-delay-rows", vec![wav("look-delay-rows.wav")]);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "delay" }));
+    let args = serde_json::json!({ "fx": rig.tracks()[0].props.fx[0].id.to_string(), "values": "right=9 duck=100 diffuse=50" });
+    rig.app.session_mut().run("fx.set_params", args).unwrap();
+    rig.open_mixer();
+    rig.key(Key::Space, Modifiers::NONE);
+    rig.wait(0.5);
+    rig.wait(0.5);
+    rig.click(rig.strip(0).fx[0].1.center(), Modifiers::NONE);
+    rig.wait(0.1);
+    let params = rig.mixer().params.unwrap();
+    rig.look_at("delay", params.rect);
+    let texts = rig.texts_in(params.rect);
+    for want in ["1/8 D · 1/4", "L ↑ R ↓", "Ducked −24 dB", "Right"] {
+        assert!(texts.iter().any(|t| t.contains(want)), "{want} in {texts:?}");
+    }
+    // The last rows are further down: the wheel over the rows brings them in.
+    let wheel = eframe::egui::Event::MouseWheel {
+        unit: eframe::egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -200.0),
+        modifiers: Modifiers::NONE,
+        phase: eframe::egui::TouchPhase::Move,
+        source: eframe::egui::MouseWheelSource::Wheel,
+    };
+    rig.frame(vec![eframe::egui::Event::PointerMoved(params.rect.center()), wheel], Modifiers::NONE);
+    rig.wait(0.1);
+    let params = rig.mixer().params.unwrap();
+    rig.look_at("delay-last-rows", params.rect);
+    let texts = rig.texts_in(params.rect);
+    for want in ["Duck", "100 %", "Diffuse", "50 %"] {
+        assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+    }
+}
+
+#[test]
 fn item_names_are_drawn_over_the_waveform_and_long_track_names_end_before_the_buttons() {
     let name = "look-names-a-rather-long-name-for-a-track";
     let mut rig = Rig::open("look-names", vec![wav(&format!("{name}.wav"))]);

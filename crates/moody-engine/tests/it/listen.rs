@@ -791,3 +791,32 @@ fn a_cloud_turns_plucks_to_haze() {
     let (playing, after) = (rms_db(&x[RATE as usize..RATE as usize * 2]), rms_db(&x[RATE as usize * 4..RATE as usize * 5]));
     assert!(after > playing - 40.0, "the haze sounds on: {after:.1} dB after {playing:.1} dB");
 }
+
+#[test]
+fn a_delay_ducks_under_a_phrase_and_fills_its_gaps() {
+    // A sung phrase, a rest, and the phrase again: through the Delay as it was, ducked,
+    // and with all its new rows (ducked, the right side at 1/4, diffused). Ducked, the
+    // repeats stay under the words and fill the rest.
+    let mut sound = phrase();
+    sound.extend(vec![0.0; (1.4 * RATE as f64) as usize]);
+    sound.extend(phrase());
+    let mut levels = Vec::new();
+    let all = [("duck", 100.0), ("right", 9.0), ("diffuse", 50.0)];
+    for (name, more) in [("delay-plain", &[][..]), ("delay-ducked", &all[..1]), ("delay-ducked-right-diffused", &all[..])] {
+        let mut doc = Doc::of(sound.clone());
+        let mut params = vec![("note", 7.0), ("feedback", 55.0), ("mix", 40.0)];
+        params.extend_from_slice(more);
+        doc.track(None, true, |p| p.fx = vec![fx("delay", &params)]);
+        let mut engine = doc.engine();
+        engine.play();
+        let heard = engine.advance_heard(8.0);
+        hear("listen-delays", name, &heard, RATE);
+        let x = mono(&heard);
+        let at = |from: f64, to: f64| rms_db(&x[(from * RATE as f64) as usize..(to * RATE as f64) as usize]);
+        levels.push((at(0.8, 2.5), at(2.7, 3.8)));
+    }
+    // Only the duck is measured: a right side of its own sums to less in mono.
+    let [(words, rest), (ducked_words, ducked_rest), _] = levels[..] else { unreachable!() };
+    assert!(ducked_words < words - 1.0, "under the words: {ducked_words:.1} dB against {words:.1} dB");
+    assert!((ducked_rest - rest).abs() < 3.0, "in the rest: {ducked_rest:.1} dB against {rest:.1} dB");
+}

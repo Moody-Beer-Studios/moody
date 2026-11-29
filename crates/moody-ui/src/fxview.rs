@@ -905,14 +905,22 @@ pub(crate) fn draw_gate(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn
 }
 
 /// The delay: each repeat as a bar where it falls in time, as loud as it is on a scale of
-/// 48 dB, the dry sound faint at 0; ping-pong's go up for left and down for right.
+/// 48 dB, the dry sound faint at 0; ping-pong's go up for left and down for right, and so
+/// do a stereo delay's when the right side has its own time. Diffused repeats widen as they
+/// go round; ducked ones are drawn at the level they are let through now, over a faint
+/// outline of where they would be.
 pub(crate) fn draw_delay(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64, readout: Option<&Readout>) {
     let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 13.0));
     painter.rect_filled(area, 3.0, t.bg);
     let ms =
         readout.map_or_else(|| delay::time_ms(value(delay::NOTE), value(delay::TIME), 120.0), |r| r.get(delay::TIME_MS) as f64);
+    let right_ms = readout.map_or_else(|| delay::right_ms(value(delay::RIGHT), ms, 120.0), |r| r.get(delay::RIGHT_MS) as f64);
     let (feedback, mix, mode) = (value(delay::FEEDBACK) / 100.0, value(delay::MIX) / 100.0, value(delay::MODE).round() as usize);
-    let span = if ms * 3.0 <= 2000.0 { 2000.0 } else { 4000.0f64.max(ms * 1.2) };
+    let diffuse = (value(delay::DIFFUSE) / 100.0) as f32;
+    let ducked = readout.map_or(0.0, |r| r.get(delay::DUCKED_DB) as f64).min(0.0);
+    let own_right = value(delay::RIGHT).round() > 0.0 && mode != 2;
+    let longest = ms.max(right_ms);
+    let span = if longest * 3.0 <= 2000.0 { 2000.0 } else { 4000.0f64.max(longest * 1.2) };
     let plot = area.shrink2(vec2(8.0, 6.0));
     let x = |ms: f64| plot.left() + plot.width() * (ms / span) as f32;
     let mid = plot.center().y;
@@ -929,38 +937,73 @@ pub(crate) fn draw_delay(painter: &Painter, t: &Theme, view: Rect, value: &dyn F
     }
     painter.line_segment([pos2(area.left(), mid), pos2(area.right(), mid)], Stroke::new(1.0, t.line));
     let (dry, wet) = delay::mix_gains(mix);
-    let bar = |top: f32, bottom: f32, at: f32, ink: Color32| {
-        painter.rect_filled(Rect::from_min_max(pos2(at - 2.0, top), pos2(at + 2.0, bottom)), 1.0, ink);
+    let bar = |top: f32, bottom: f32, at: f32, half: f32, ink: Color32| {
+        painter.rect_filled(Rect::from_min_max(pos2(at - half, top), pos2(at + half, bottom)), 1.0, ink);
     };
     if dry > 0.0 {
         let h = height(dry as f64);
-        bar(mid - h, mid + h, x(0.0), t.text.gamma_multiply(0.4));
+        bar(mid - h, mid + h, x(0.0), 2.0, t.text.gamma_multiply(0.4));
     }
-    for k in 0..64 {
-        let at = ms * (k + 1) as f64;
-        let gain = wet as f64 * feedback.powi(k);
-        if at > span || height(gain) < 0.5 {
-            break;
+    // Each repeat: when it comes, how loud, which side (-1 up, 0 both, 1 down) and how many
+    // times it has been round.
+    let mut repeats: Vec<(f64, f64, i32, usize)> = Vec::new();
+    match mode {
+        1 => {
+            let mut at = 0.0;
+            for k in 0..64 {
+                at += if k % 2 == 0 { ms } else { right_ms };
+                repeats.push((at, feedback.powi(k), if k % 2 == 0 { -1 } else { 1 }, k as usize));
+            }
         }
-        let h = height(gain);
+        _ if own_right => {
+            for (side, time) in [(-1, ms), (1, right_ms)] {
+                repeats.extend((0..64).map(|k| (time * (k + 1) as f64, feedback.powi(k), side, k as usize)));
+            }
+        }
+        _ => repeats.extend((0..64).map(|k| (ms * (k + 1) as f64, feedback.powi(k), 0, k as usize))),
+    }
+    let duck = 10f64.powf(ducked / 20.0);
+    for (at, gain, side, k) in repeats {
+        let gain = wet as f64 * gain;
+        if at > span || height(gain) < 0.5 {
+            continue;
+        }
         let ink = t.accent.gamma_multiply(1.0 - 0.08 * k.min(8) as f32);
-        let (top, bottom) = match mode {
-            1 if k % 2 == 0 => (mid - h, mid),
+        let half = 2.0 + diffuse * 0.6 * k.min(6) as f32;
+        let span_of = |h: f32| match side {
+            -1 => (mid - h, mid),
             1 => (mid, mid + h),
             _ => (mid - h, mid + h),
         };
-        bar(top, bottom, x(at), ink);
+        if ducked < -0.1 {
+            let (top, bottom) = span_of(height(gain));
+            let outline = Rect::from_min_max(pos2(x(at) - half, top), pos2(x(at) + half, bottom));
+            painter.rect_stroke(outline, 1.0, Stroke::new(1.0, ink.gamma_multiply(0.4)), StrokeKind::Inside);
+        }
+        let (top, bottom) = span_of(height(gain * duck));
+        bar(top, bottom, x(at), half, ink);
     }
     painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    let time_text = |ms: f64| if ms >= 1000.0 { format!("{:.2} s", ms / 1000.0) } else { format!("{ms:.0} ms") };
     let note = value(delay::NOTE).round() as usize;
-    let time = if ms >= 1000.0 { format!("{:.2} s", ms / 1000.0) } else { format!("{ms:.0} ms") };
-    let said = match delay::NOTES.get(note).filter(|_| note > 0) {
-        Some(name) => format!("{name} · {time}"),
-        None => time,
+    let right = value(delay::RIGHT).round() as usize;
+    let note_name = delay::NOTES.get(note).filter(|_| note > 0);
+    let said = if own_right || (mode == 1 && right > 0) {
+        let left = note_name.map_or_else(|| time_text(ms), |n| n.to_string());
+        format!("{left} · {}", delay::RIGHTS[right.min(delay::RIGHTS.len() - 1)])
+    } else {
+        match note_name {
+            Some(name) => format!("{name} · {}", time_text(ms)),
+            None => time_text(ms),
+        }
     };
     painter.text(pos2(area.right() - 4.0, area.top() + 3.0), Align2::RIGHT_TOP, said, FontId::monospace(9.0), t.dim);
-    if mode == 1 {
+    if mode == 1 || own_right {
         small(painter, t, pos2(area.left() + 12.0, area.top() + 3.0), Align2::LEFT_TOP, "L ↑ R ↓");
+    }
+    if ducked < -0.1 {
+        let word = format!("Ducked {} dB", db_text(ducked).replace(".0", ""));
+        painter.text(pos2(area.right() - 4.0, area.bottom() - 3.0), Align2::RIGHT_BOTTOM, word, FontId::monospace(9.0), t.accent);
     }
 }
 
