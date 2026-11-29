@@ -445,6 +445,8 @@ pub struct App {
     bar: Option<crate::menubar::Bar>,
     pub(crate) keymap: Keymap,
     pub(crate) keymap_path: PathBuf,
+    /// What the last import of REAPER's keys brought and left (`reaper/app.rs`).
+    pub(crate) reaper_import: Option<crate::reaper::Outcome>,
     /// When the keymap file was last changed, as of the last look, and when that was.
     keymap_seen: Option<SystemTime>,
     keymap_checked: f64,
@@ -734,6 +736,7 @@ impl App {
             bar: None,
             keymap: Keymap::builtin(),
             keymap_path,
+            reaper_import: None,
             keymap_seen: None,
             keymap_checked: 0.0,
             macros: Default::default(),

@@ -647,7 +647,14 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     // system's own panel, then Settings… where it belongs (A-14).
     (APP, &[&["about.open"], &["settings.open"]]),
     // The system puts its search of all menus at the top of this one (A-14).
-    (HELP, &[&["palette.open"], &["settings.open_file", "keymap.open_file"]]),
+    (
+        HELP,
+        &[
+            &["palette.open"],
+            &["settings.open_file", "keymap.open_file"],
+            &[crate::reaper::FROM_REAPER, crate::reaper::SAVE_SCRIPT],
+        ],
+    ),
 ];
 
 /// Where the visibility sets and the arrangements go in `MENUS`, each by name.

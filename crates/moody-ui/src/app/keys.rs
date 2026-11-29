@@ -43,6 +43,8 @@ impl App {
             "settings.open" => self.open_settings(),
             "about.open" => self.open_about(),
             "keymap.open_file" => self.open_keymap_file(),
+            crate::reaper::FROM_REAPER => self.keys_from_reaper(&args),
+            crate::reaper::SAVE_SCRIPT => self.save_reaper_script(&args),
             "macros.open_file" => self.open_macros_file(),
             "drum_maps.open_file" => self.open_drum_map_file(),
             id if id.starts_with(moody_core::MACRO_PREFIX) => self.run_macro(id),

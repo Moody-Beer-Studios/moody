@@ -33,6 +33,7 @@ mod presets;
 mod project;
 mod properties;
 mod ranges;
+mod reaper;
 mod reverse;
 mod scenarios;
 mod seams;

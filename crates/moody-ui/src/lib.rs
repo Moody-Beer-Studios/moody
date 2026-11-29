@@ -57,6 +57,7 @@ mod pointer;
 mod presets;
 mod projects;
 mod properties;
+mod reaper;
 mod relink;
 mod render;
 mod scroll;

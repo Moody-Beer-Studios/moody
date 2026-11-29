@@ -501,15 +501,51 @@ pub(crate) fn write_bind(path: &Path, chord: Chord, action: &str) -> Result<(), 
     rewrite(path, &same, Some(format!("\n[[bind]]\nkey = {:?}\naction = {action:?}\n", chord.spec())))
 }
 
+/// A binding to write: its key, context, action and arguments.
+pub(crate) struct NewBind<'a> {
+    pub chord: Chord,
+    pub when: Option<Context>,
+    pub action: &'a str,
+    pub args: &'a Value,
+}
+
+/// The `when` line of a context, as the file has it.
+fn when_line(context: Option<Context>) -> &'static str {
+    match context {
+        Some(Context::MidiEditor) => "when = \"editor\"\n",
+        Some(_) => "when = \"timeline\"\n",
+        None => "",
+    }
+}
+
+/// Arguments as a TOML inline table: `{ bars = 1 }`.
+fn inline(args: &Value) -> Option<String> {
+    let args = args.as_object().filter(|args| !args.is_empty())?;
+    let pairs: Vec<String> = args.iter().map(|(name, value)| format!("{name} = {value}")).collect();
+    Some(format!("{{ {} }}", pairs.join(", ")))
+}
+
+/// Binds every one of `binds` in the file at `path`, in place of what the file had on
+/// those keys, under the comment `heading`. The rest of the file, comments included, is
+/// kept.
+pub(crate) fn write_binds(path: &Path, binds: &[NewBind], heading: &str) -> Result<(), String> {
+    let places: Vec<(Chord, Option<Context>)> = binds.iter().map(|b| (b.chord, b.when)).collect();
+    let taken = |table: &Table| place(table).is_some_and(|place| places.contains(&place));
+    let mut add = format!("\n# {heading}\n");
+    for bind in binds {
+        add += &format!("[[bind]]\nkey = {:?}\n{}action = {:?}\n", bind.chord.spec(), when_line(bind.when), bind.action);
+        if let Some(args) = inline(bind.args) {
+            add += &format!("args = {args}\n");
+        }
+    }
+    rewrite(path, &taken, Some(add))
+}
+
 /// Takes `chord` in `context` out of the file at `path`. With `off`, a built-in binding
 /// is left on the key, and a line that turns it off is written in its place.
 pub(crate) fn remove_bind(path: &Path, chord: Chord, context: Option<Context>, off: bool) -> Result<(), String> {
     let same = |table: &Table| place(table) == Some((chord, context));
-    let limit = match context {
-        Some(Context::MidiEditor) => "when = \"editor\"\n",
-        Some(_) => "when = \"timeline\"\n",
-        None => "",
-    };
+    let limit = when_line(context);
     let none = format!("\n[[bind]]\nkey = {:?}\n{limit}action = {NONE:?}\n", chord.spec());
     rewrite(path, &same, off.then_some(none))
 }
@@ -632,6 +668,35 @@ mod tests {
         assert!(broken.problems[0].starts_with("line 4: "), "{}", broken.problems[0]);
         // A file that cannot be read leaves the built-in bindings in place.
         assert!(broken.lookup(Chord::parse("s").unwrap(), Context::Timeline).is_some());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn many_keys_are_bound_at_once_over_what_the_file_had_on_them() {
+        let path = file(
+            "many",
+            "[[bind]]\nkey = \"x\"\naction = \"item.glue\"\n\n# mine\n[[bind]]\nkey = \"k\"\naction = \"item.glue\"\n",
+        );
+        let bars = json!({ "bars": -1 });
+        let binds = [
+            NewBind { chord: Chord::parse("x").unwrap(), when: None, action: "item.split_at_cursor", args: &Value::Null },
+            NewBind {
+                chord: Chord::parse("[").unwrap(),
+                when: Some(Context::MidiEditor),
+                action: "cursor.move_by_bars",
+                args: &bars,
+            },
+        ];
+        write_binds(&path, &binds, "From REAPER").unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("# mine") && text.contains("# From REAPER\n"), "{text}");
+        let keymap = Keymap::load(&path, &known);
+        assert_eq!(keymap.problems, Vec::<String>::new());
+        let action =
+            |key: &str, context| keymap.lookup(Chord::parse(key).unwrap(), context).map(|b| (b.action.as_str(), b.args.clone()));
+        assert_eq!(action("x", Context::Timeline), Some(("item.split_at_cursor", Value::Null)));
+        assert_eq!(action("k", Context::Timeline), Some(("item.glue", Value::Null)));
+        assert_eq!(action("[", Context::MidiEditor), Some(("cursor.move_by_bars", bars.clone())));
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
