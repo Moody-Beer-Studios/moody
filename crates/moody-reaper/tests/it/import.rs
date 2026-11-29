@@ -1,0 +1,221 @@
+//! Projects REAPER wrote, made into Moody's.
+
+use moody_model::{Colour, Content, ControlKind, Fade, FadeShape, Input, Item, Project, Track};
+use moody_reaper::{Imported, Media, Rpp, import};
+use std::path::{Path, PathBuf};
+
+fn dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/files/reaper")
+}
+
+fn probe(path: &Path) -> Result<Media, String> {
+    let r = hound::WavReader::open(path).map_err(|e| e.to_string())?;
+    let s = r.spec();
+    Ok(Media {
+        rate: s.sample_rate,
+        channels: s.channels,
+        frames: r.duration() as u64,
+        hash: path.file_name().unwrap().to_string_lossy().into(),
+    })
+}
+
+fn open(name: &str) -> Imported {
+    let text = std::fs::read_to_string(dir().join(format!("{name}.rpp"))).unwrap();
+    let imported = import(&Rpp::parse(&text).unwrap(), &dir(), &mut probe);
+    // What it made is a document Moody reads back as it is.
+    assert_eq!(Project::from_json(&imported.project.to_json()).unwrap(), imported.project, "{name}");
+    imported
+}
+
+fn tracks(p: &Project) -> Vec<&Track> {
+    p.all_tracks()
+}
+
+fn named<'a>(p: &'a Project, name: &str) -> &'a Track {
+    tracks(p).into_iter().find(|t| t.props.name == name).unwrap_or_else(|| panic!("no track {name}"))
+}
+
+fn item<'a>(t: &'a Track, name: &str) -> (usize, &'a Item) {
+    t.lanes
+        .iter()
+        .enumerate()
+        .find_map(|(n, l)| l.items.iter().find(|i| i.name.as_deref() == Some(name)).map(|i| (n, i)))
+        .unwrap()
+}
+
+fn offset(i: &Item) -> f64 {
+    match &i.content {
+        Content::Audio { offset, .. } => *offset,
+        _ => panic!("not audio"),
+    }
+}
+
+fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-9
+}
+
+#[test]
+fn an_item_keeps_its_place_gain_fades_offset_and_colour() {
+    let i = open("items");
+    let t = named(&i.project, "Items");
+    assert_eq!(t.props.colour, Some(Colour(255, 0, 0)));
+    let (_, a) = item(t, "A gains fades offset");
+    assert_eq!((a.start, a.len, offset(a)), (2.0, 0.6, 0.25));
+    // Item 0.5 times take 0.25.
+    assert!(near(a.gain_db, 20.0 * 0.125f64.log10()));
+    assert_eq!(a.fade_in, Fade { len: 0.1, shape: FadeShape::ReaperSlowStart, bend: -0.4 });
+    assert_eq!(a.fade_out, Fade { len: 0.2, shape: FadeShape::ReaperSCurve, bend: 0.0 });
+    assert_eq!(a.colour, Some(Colour(10, 200, 30)));
+    assert!(item(t, "B muted").1.mute);
+    assert_eq!(i.project.sources.len(), 2);
+}
+
+#[test]
+fn the_takes_of_an_item_go_onto_lanes_and_only_the_chosen_one_plays() {
+    let i = open("items");
+    let t = named(&i.project, "Items");
+    let (first, one) = item(t, "C take 1");
+    let (second, two) = item(t, "C take 2 active");
+    assert_eq!((first, one.mute), (0, true));
+    assert_eq!((second, two.mute), (1, false));
+}
+
+#[test]
+fn a_reversed_take_plays_the_same_stretch_of_its_file_backwards() {
+    let i = open("items");
+    let (_, d) = item(named(&i.project, "Items"), "D reversed");
+    // SOFFS 0.25 from the end of a 1 s file, for 0.75 s: the first 0.75 s.
+    assert!(d.reversed);
+    assert!(near(offset(d), 0.0));
+}
+
+#[test]
+fn what_an_item_does_that_moody_cannot_is_reported() {
+    let report = open("items").report.join("\n");
+    assert!(report.contains("A gains fades offset on Items has a pan"), "{report}");
+    assert!(report.contains("E rate 1.5 on Items plays at 1.5×"), "{report}");
+    assert!(report.contains("F pitch +3 on Items is pitched 3 semitones"), "{report}");
+}
+
+#[test]
+fn the_mix_comes_across_with_folders_and_sends() {
+    let i = open("mix");
+    let p = &i.project;
+    assert!(near(p.props.master.gain_db, -2.0));
+    let top: Vec<_> = p.tracks.iter().map(|t| t.props.name.as_str()).collect();
+    assert_eq!(
+        top,
+        [
+            "Folder A (soloed)",
+            "Bus post-fader -3 dB",
+            "Bus pre-fx -9 dB",
+            "Bus pre-fader post-fx -12 dB, pan -0.7",
+            "Soloed in place"
+        ]
+    );
+    let folder = &p.tracks[0];
+    assert!(folder.props.solo);
+    assert_eq!(folder.children.last().unwrap().props.name, "Folder B");
+    assert_eq!(folder.children.last().unwrap().children[0].props.name, "Inner, closes both");
+    let v = named(p, "Vol -6 pan 0.4");
+    assert!(near(v.props.gain_db, -6.0) && v.props.pan == 0.4);
+    assert!(named(p, "Muted").props.mute && named(p, "Phase inverted").props.phase && named(p, "Soloed in place").props.solo);
+    assert_eq!(named(p, "Armed, input 3/4").props.input, Some(Input { first: 3, count: 2 }));
+    let sends = &named(p, "Sends, -1 dB").props.sends;
+    let to = |n: &str| named(p, n).id;
+    let got: Vec<_> = sends.iter().map(|s| (s.to, (s.gain_db * 1e6).round() / 1e6, s.pre)).collect();
+    assert_eq!(
+        got,
+        [
+            (to("Bus post-fader -3 dB"), -3.0, false),
+            (to("Bus pre-fx -9 dB"), -9.0, true),
+            (to("Bus pre-fader post-fx -12 dB, pan -0.7"), -12.0, true)
+        ]
+    );
+    let report = i.report.join("\n");
+    for said in [
+        "No master send is not sent",
+        "Four channels has more than two",
+        "before its effects in Reaper",
+        "has a pan, which Moody's sends",
+    ] {
+        assert!(report.contains(said), "{report}");
+    }
+}
+
+#[test]
+fn the_tempo_map_keeps_reapers_even_ramps_and_its_signatures_on_their_bars() {
+    let i = open("tempo");
+    let map = &i.project.props.tempo;
+    let points: Vec<_> = map.points().iter().map(|p| (p.beat, p.bpm, p.ramp, p.per_second)).collect();
+    // 140 at bar 5 ramping evenly in time to 90 at bar 9 (8.348 s later); then 7/8 and 6/8.
+    assert_eq!(
+        points,
+        [(0.0, 120.0, false, false), (16.0, 140.0, true, true), (32.0, 90.0, false, false), (42.5, 90.0, false, false)]
+    );
+    let sigs: Vec<_> = map.signatures().iter().map(|s| (s.bar, s.beats_per_bar, s.beat_unit)).collect();
+    assert_eq!(sigs, [(0, 4, 4), (8, 7, 8), (11, 6, 8)]);
+    // Where Reaper put the point, Moody's map puts its beat.
+    assert!((map.secs_at(32.0) - 16.347826086957).abs() < 1e-9);
+}
+
+#[test]
+fn markers_and_regions_become_sections() {
+    let i = open("tempo");
+    let s: Vec<_> = i.project.props.sections.iter().map(|s| (s.name.as_str(), s.start, s.len, s.colour)).collect();
+    assert_eq!(
+        s,
+        [
+            ("Intro", 0.0, 0.0, None),
+            ("Verse", 4.0, 16.0, None),
+            ("Hit", 7.3, 0.0, Some(Colour(0, 128, 255))),
+            ("Chorus", 20.0, 6.0, Some(Colour(200, 50, 150)))
+        ]
+    );
+}
+
+#[test]
+fn a_midi_item_keeps_its_notes_and_controllers() {
+    let i = open("midi");
+    let t = named(&i.project, "MIDI");
+    assert!(t.props.midi_in.is_some());
+    let m = t.lanes[0].items[0].midi().unwrap();
+    let notes: Vec<_> = m.clip.notes.iter().map(|n| (n.at, n.len, n.pitch, n.vel, n.ch, n.mute)).collect();
+    // The script placed them by the project's quarter notes; the item starts on the second.
+    let q = 960;
+    assert_eq!(
+        notes,
+        [
+            (0, q, 60, 127, 0, false),
+            (q, q / 2, 64, 90, 0, false),
+            (3 * q / 2, q / 4, 67, 45, 1, false),
+            (2 * q, 7 * q, 48, 1, 1, false),
+            (13 * q / 2, 5 * q / 8, 72, 64, 0, true),
+            (10 * q, 7 * q / 2, 55, 100, 0, false)
+        ]
+    );
+    let kinds: Vec<_> = m.clip.controls.iter().map(|c| (c.at, c.ch, c.kind, c.value)).collect();
+    assert!(kinds.contains(&(0, 0, ControlKind::Program { bank: None }, 5)), "{kinds:?}");
+    assert!(kinds.contains(&(3 * q, 0, ControlKind::Pressure, 77)), "{kinds:?}");
+    assert!(kinds.contains(&(2 * q, 1, ControlKind::PitchBend, 32 << 7)), "{kinds:?}");
+    assert!(kinds.iter().all(|k| k.2 != ControlKind::Cc(123)), "Reaper's closing all-notes-off is not an event");
+}
+
+#[test]
+fn fixed_lanes_keep_their_lanes_and_only_the_lanes_that_play_are_heard() {
+    let i = open("lanes");
+    let t = named(&i.project, "Lanes");
+    assert_eq!(t.lanes.len(), 4);
+    assert_eq!(t.lanes[0].name, "C1");
+    let heard: Vec<_> = t.played(None).into_iter().map(|p| p.item.name.unwrap()).collect();
+    assert_eq!(heard, ["item 1 take 2", "item 2 take 3"]);
+}
+
+#[test]
+fn effects_and_envelopes_are_reported_until_they_come_across() {
+    let fx = open("fx").report.join("\n");
+    for name in ["ReaEQ", "ReaComp", "delay/delay", "VST3: Surge XT Effects", "CLAP: Surge XT Effects"] {
+        assert!(fx.contains(name), "{fx}");
+    }
+    assert!(open("env").report.iter().any(|l| l.contains("VOLENV2")));
+}

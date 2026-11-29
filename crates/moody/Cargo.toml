@@ -13,6 +13,7 @@ moody-core = { path = "../moody-core" }
 moody-engine = { path = "../moody-engine" }
 moody-model.workspace = true
 moody-plugins = { path = "../moody-plugins" }
+moody-reaper = { path = "../moody-reaper" }
 moody-ui = { path = "../moody-ui" }
 serde_json.workspace = true
 assert_no_alloc = "1.1.2"

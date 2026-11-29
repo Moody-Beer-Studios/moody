@@ -5,6 +5,8 @@
 //! it does not understand: what makes it safe to change one track of somebody else's
 //! project and leave the rest as Reaper wrote it.
 
+pub mod import;
 pub mod rpp;
 
+pub use import::{Imported, Media, import};
 pub use rpp::{Chunk, Error, Line, Node, Rpp, quote, tokens};

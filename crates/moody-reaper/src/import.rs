@@ -1,0 +1,554 @@
+//! A Reaper project made into a Moody one: tracks and folders, items and their takes and
+//! lanes, fades, the mix and its sends, the tempo map, markers and regions, and MIDI.
+//!
+//! What the fields mean is known from projects REAPER wrote itself through its API
+//! (`tests/files/reaper`, whose README lists what they showed). What has no place in Moody
+//! is not dropped silently: each such thing is a line of the report.
+//!
+//! Media files are not read here: the caller says what each one is (`Media`), so this crate
+//! needs neither the engine nor a decoder.
+
+use crate::rpp::{Chunk, Node, Rpp};
+use moody_model::{
+    Clip, Colour, Content, Control, ControlKind, Fade, FadeShape, Input, Item, Lane, Midi, MidiIn, Note, PPQ, Project, Section,
+    Send, Signature, Source, SourceId, TempoMap, TempoPoint, Track, TrackId,
+};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// What the caller found a media file to be.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Media {
+    pub rate: u32,
+    pub channels: u16,
+    pub frames: u64,
+    /// Its content hash, as Moody keys its caches.
+    pub hash: String,
+}
+
+/// The project made, with every source's path absolute, and what did not come across.
+#[derive(Clone, Debug)]
+pub struct Imported {
+    pub project: Project,
+    /// One line for each thing left behind or changed, in the order met.
+    pub report: Vec<String>,
+}
+
+/// The quietest level a gain is brought to: Reaper's zero volume, which a document cannot
+/// hold as minus infinity.
+const FLOOR_DB: f64 = -150.0;
+
+/// Makes `rpp`, a project file in `dir`, into a Moody project. `probe` says what each media
+/// file is, by its absolute path, or why it cannot be used.
+pub fn import(rpp: &Rpp, dir: &Path, probe: &mut dyn FnMut(&Path) -> Result<Media, String>) -> Imported {
+    let mut cx = Cx {
+        dir: dir.to_path_buf(),
+        probe,
+        sources: HashMap::new(),
+        project: Project::new(),
+        report: Vec::new(),
+        windows: false,
+    };
+    let root = &rpp.root;
+    let windows = root.args().get(1).is_some_and(|v| v.contains("win"));
+    cx.windows = windows;
+    cx.project.props.tempo = tempo(root, &mut cx.report);
+    cx.project.props.sections = sections(root, windows);
+    if let Some(v) = root.get("MASTER_VOLUME") {
+        cx.project.props.master.gain_db = db(num(&v, 0, 1.0));
+        if num(&v, 1, 0.0) != 0.0 {
+            cx.report.push("The master's pan is left out: Moody's master has none.".into());
+        }
+    }
+    if let Some(fx) = root.chunk("MASTERFXLIST") {
+        report_fx("the master", fx, &mut cx.report);
+    }
+    tracks(root, &mut cx);
+    let Cx { project, report, .. } = cx;
+    Imported { project, report }
+}
+
+struct Cx<'a> {
+    dir: PathBuf,
+    probe: &'a mut dyn FnMut(&Path) -> Result<Media, String>,
+    /// By absolute path: one source for each file, however many items play it; `None` for
+    /// a file that could not be used.
+    sources: HashMap<PathBuf, Option<(SourceId, f64)>>,
+    project: Project,
+    report: Vec<String>,
+    windows: bool,
+}
+
+impl Cx<'_> {
+    /// The source of `file` as an item names it, with its length in seconds.
+    fn source(&mut self, file: &str) -> Option<(SourceId, f64)> {
+        let path = self.dir.join(file);
+        if let Some(known) = self.sources.get(&path) {
+            return *known;
+        }
+        let made = match (self.probe)(&path) {
+            Ok(m) => {
+                let source = Source {
+                    id: SourceId::new(),
+                    path: path.to_string_lossy().into_owned(),
+                    hash: m.hash,
+                    rate: m.rate,
+                    channels: m.channels,
+                    frames: m.frames,
+                };
+                let found = (source.id, source.secs());
+                self.project.sources.push(source);
+                Some(found)
+            }
+            Err(why) => {
+                self.report.push(format!("{file} cannot be used ({why}): its items are left out."));
+                None
+            }
+        };
+        self.sources.insert(path, made);
+        made
+    }
+}
+
+fn num(values: &[String], at: usize, or: f64) -> f64 {
+    values.get(at).and_then(|v| v.parse().ok()).unwrap_or(or)
+}
+
+fn int(values: &[String], at: usize) -> i64 {
+    values.get(at).and_then(|v| v.parse::<f64>().ok()).map_or(0, |v| v as i64)
+}
+
+fn db(amplitude: f64) -> f64 {
+    if amplitude <= 0.0 { FLOOR_DB } else { (20.0 * amplitude.log10()).max(FLOOR_DB) }
+}
+
+/// A colour as Reaper writes it, with its flag 0x1000000 that says one is set. Tracks keep
+/// red in the low byte; items and markers the system's order, which on macOS has red high.
+fn colour(value: i64, red_low: bool) -> Option<Colour> {
+    if value & 0x100_0000 == 0 {
+        return None;
+    }
+    let (hi, mid, lo) = (((value >> 16) & 0xff) as u8, ((value >> 8) & 0xff) as u8, (value & 0xff) as u8);
+    Some(if red_low { Colour(lo, mid, hi) } else { Colour(hi, mid, lo) })
+}
+
+/// The tempo map: `TEMPO` and the points of `<TEMPOENVEX`, `PT seconds bpm shape [signature]`,
+/// whose shape 0 changes evenly in time into the next point and 1 steps; a signature is
+/// packed as `denominator << 16 | numerator`, and stands on a bar.
+fn tempo(root: &Chunk, report: &mut Vec<String>) -> TempoMap {
+    let base = root.get("TEMPO").unwrap_or_default();
+    let (bpm, num0, den0) = (num(&base, 0, 120.0), int(&base, 1).max(1) as u32, int(&base, 2).max(1) as u32);
+    let mut pts: Vec<(f64, f64, i64, i64)> = root
+        .chunk("TEMPOENVEX")
+        .map(|env| env.get_all("PT").map(|p| (num(&p, 0, 0.0), num(&p, 1, bpm), int(&p, 2), int(&p, 3))).collect())
+        .unwrap_or_default();
+    pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if pts.first().is_none_or(|p| p.0 > 1e-9) {
+        pts.insert(0, (0.0, bpm, 1, 0));
+    }
+    let mut points = Vec::new();
+    let mut signatures = vec![Signature { bar: 0, beats_per_bar: num0, beat_unit: den0 }];
+    let mut beat = 0.0;
+    // The bar and beat the signature in force starts on.
+    let (mut sig_bar, mut sig_beat) = (0u32, 0.0);
+    for (i, &(secs, bpm, shape, sig)) in pts.iter().enumerate() {
+        if i > 0 {
+            let (prev_secs, prev_bpm, prev_shape, _) = pts[i - 1];
+            let dt = secs - prev_secs;
+            beat += if prev_shape == 0 { dt * (prev_bpm + bpm) / 120.0 } else { dt * prev_bpm / 60.0 };
+        }
+        let ramp = shape == 0 && i + 1 < pts.len();
+        // Summed in seconds, a beat comes out a hair off its bar: kept to a millionth of one.
+        let beat = (beat * 1e6).round() / 1e6;
+        points.push(TempoPoint { beat, bpm: bpm.clamp(20.0, 400.0), ramp, per_second: ramp });
+        if sig > 0 {
+            let s = *signatures.last().unwrap_or(&signatures[0]);
+            let bars = ((beat - sig_beat) / s.bar_beats()).round().max(0.0) as u32;
+            let bar = sig_bar + bars;
+            let new = Signature { bar, beats_per_bar: (sig & 0xffff) as u32, beat_unit: (sig >> 16).max(1) as u32 };
+            signatures.retain(|s| s.bar != bar);
+            signatures.push(new);
+            (sig_bar, sig_beat) = (bar, sig_beat + bars as f64 * s.bar_beats());
+        }
+    }
+    TempoMap::new(points, signatures).unwrap_or_else(|e| {
+        report.push(format!("The tempo map could not be kept ({e}): the project is at {bpm} bpm throughout."));
+        TempoMap::constant(bpm.clamp(20.0, 400.0), num0, den0).unwrap_or_default()
+    })
+}
+
+/// Markers and regions: `MARKER index seconds name flags colour …`, flag 1 a region, whose
+/// end is a second line with the same index.
+fn sections(root: &Chunk, windows: bool) -> Vec<Section> {
+    let mut out: Vec<Section> = Vec::new();
+    let mut open: HashMap<i64, usize> = HashMap::new();
+    for m in root.get_all("MARKER") {
+        let (index, at, region) = (int(&m, 0), num(&m, 1, 0.0), int(&m, 3) & 1 == 1);
+        if region && let Some(i) = open.remove(&index) {
+            out[i].len = (at - out[i].start).max(0.0);
+            continue;
+        }
+        let mut s = Section::new(m.get(2).cloned().unwrap_or_default(), at, 0.0);
+        s.colour = colour(int(&m, 4), windows);
+        if region {
+            open.insert(index, out.len());
+        }
+        out.push(s);
+    }
+    out.sort_by(|a, b| a.start.total_cmp(&b.start));
+    out
+}
+
+fn report_fx(whose: &str, chain: &Chunk, report: &mut Vec<String>) {
+    for node in &chain.body {
+        if let Node::Chunk(fx) = node
+            && matches!(fx.name(), "VST" | "CLAP" | "JS" | "AU" | "DX" | "LV2")
+        {
+            let name = fx.args().first().cloned().unwrap_or_else(|| fx.name().to_owned());
+            report.push(format!("The effect {name} on {whose} is left out: plug-ins come across in a later step."));
+        }
+    }
+}
+
+/// The tracks, in the file's order, made into a tree by their folder depths (`ISBUS 1 1` opens
+/// a folder, `ISBUS 2 -n` closes n), then their sends, which the receiving track holds as
+/// `AUXRECV source-index mode volume pan …`.
+fn tracks(root: &Chunk, cx: &mut Cx) {
+    let chunks: Vec<&Chunk> = root.chunks("TRACK").collect();
+    let mut made: Vec<Track> = Vec::new();
+    let mut depths = Vec::new();
+    let mut depth = 0i64;
+    for chunk in &chunks {
+        made.push(track(chunk, cx));
+        depths.push(depth);
+        depth = (depth + root_depth_change(chunk)).max(0);
+    }
+    let ids: Vec<TrackId> = made.iter().map(|t| t.id).collect();
+    for (i, chunk) in chunks.iter().enumerate() {
+        for recv in chunk.get_all("AUXRECV") {
+            let Some(&from) = usize::try_from(int(&recv, 0)).ok().and_then(|s| made.get(s)).map(|t| &t.id) else { continue };
+            let mut send = Send::new(ids[i], db(num(&recv, 2, 1.0)));
+            let mode = int(&recv, 1);
+            send.pre = mode != 0;
+            send.mute = int(&recv, 4) != 0;
+            let to = made[i].props.name.clone();
+            let sender = made.iter().position(|t| t.id == from).unwrap_or(0);
+            if mode == 1 {
+                cx.report.push(format!(
+                    "The send from {} to {to} is taken before its effects in Reaper, before its fader in Moody.",
+                    made[sender].props.name
+                ));
+            }
+            if num(&recv, 3, 0.0) != 0.0 {
+                cx.report
+                    .push(format!("The send from {} to {to} has a pan, which Moody's sends do not.", made[sender].props.name));
+            }
+            made[sender].props.sends.push(send);
+        }
+    }
+    cx.project.tracks = nest(made.into_iter().zip(depths).collect());
+}
+
+fn root_depth_change(chunk: &Chunk) -> i64 {
+    chunk.get("ISBUS").map_or(0, |v| int(&v, 1))
+}
+
+/// Tracks with their depths, in order, as a tree.
+fn nest(flat: Vec<(Track, i64)>) -> Vec<Track> {
+    fn take(flat: &mut std::iter::Peekable<std::vec::IntoIter<(Track, i64)>>, depth: i64) -> Vec<Track> {
+        let mut out = Vec::new();
+        while let Some((_, d)) = flat.peek() {
+            if *d < depth {
+                break;
+            }
+            let Some((mut track, d)) = flat.next() else { break };
+            if flat.peek().is_some_and(|(_, next)| *next > d) {
+                track.children = take(flat, d + 1);
+            }
+            out.push(track);
+        }
+        out
+    }
+    take(&mut flat.into_iter().peekable(), 0)
+}
+
+fn track(chunk: &Chunk, cx: &mut Cx) -> Track {
+    let name = chunk.get("NAME").and_then(|v| v.into_iter().next()).unwrap_or_default();
+    let mut t = Track::new(name.clone());
+    let p = &mut t.props;
+    p.colour = chunk.get("PEAKCOL").and_then(|v| colour(int(&v, 0), true));
+    if let Some(v) = chunk.get("VOLPAN") {
+        p.gain_db = db(num(&v, 0, 1.0));
+        p.pan = num(&v, 1, 0.0).clamp(-1.0, 1.0);
+    }
+    if let Some(v) = chunk.get("MUTESOLO") {
+        p.mute = int(&v, 0) != 0;
+        p.solo = int(&v, 1) != 0;
+    }
+    p.phase = chunk.get("IPHASE").is_some_and(|v| int(&v, 0) != 0);
+    if let Some(v) = chunk.get("REC") {
+        let input = int(&v, 1);
+        // Mono inputs count from 0; stereo pairs from 1024; MIDI from 4096.
+        p.input = match input {
+            0..1024 => Some(Input { first: input as u16 + 1, count: 1 }),
+            1024..2048 => Some(Input { first: (input - 1024) as u16 + 1, count: 2 }),
+            _ => None,
+        };
+        if input >= 4096 {
+            p.midi_in = Some(MidiIn { port: None, channel: None });
+        }
+    }
+    if chunk.get("NCHAN").is_some_and(|v| int(&v, 0) > 2) {
+        cx.report.push(format!("{name} has more than two channels in Reaper; Moody's track is stereo."));
+    }
+    if chunk.get("MAINSEND").is_some_and(|v| int(&v, 0) == 0) {
+        cx.report.push(format!("{name} is not sent to its parent in Reaper; in Moody it is."));
+    }
+    if chunk.get("HWOUT").is_some() {
+        cx.report.push(format!("{name} goes to hardware outputs of its own in Reaper; they are left out."));
+    }
+    if let Some(fx) = chunk.chunk("FXCHAIN") {
+        report_fx(&name, fx, &mut cx.report);
+    }
+    for env in ["VOLENV2", "PANENV2", "MUTEENV", "VOLENV", "PANENV", "PARMENV"] {
+        if chunk.chunk(env).is_some_and(|e| e.get("PT").is_some()) {
+            cx.report.push(format!("The automation of {name} ({env}) is left out: envelopes come across in a later step."));
+        }
+    }
+    items(chunk, &mut t, cx);
+    t
+}
+
+/// The items of a track onto its lanes. In fixed lanes (Reaper 7) an item's lane is in
+/// `YPOS top height`, and `LANESOLO` is a mask of the lanes that play. Otherwise an item's
+/// takes go onto lanes of their own, the one chosen playing and the others muted.
+fn items(chunk: &Chunk, t: &mut Track, cx: &mut Cx) {
+    let fixed =
+        chunk.get("FIXEDLANES").is_some() && chunk.chunks("ITEM").any(|i| i.get("YPOS").is_some_and(|y| num(&y, 1, 0.0) > 0.0));
+    let playing = chunk.get("LANESOLO").map_or(0, |v| int(&v, 0));
+    let names: Vec<String> = chunk.get("LANENAME").unwrap_or_default();
+    let mut placed: Vec<(usize, Item)> = Vec::new();
+    for item in chunk.chunks("ITEM") {
+        let takes = takes(item);
+        let chosen = takes.iter().position(|t| t.chosen).unwrap_or(0);
+        if fixed {
+            let lane = item.get("YPOS").map_or(0, |y| (num(&y, 0, 0.0) / num(&y, 1, 1.0).max(1e-9)).round().max(0.0) as usize);
+            if let Some(mut made) = takes.get(chosen).and_then(|tk| make(item, tk, chosen == 0, &t.props.name, cx)) {
+                made.mute |= playing != 0 && lane < 63 && playing & (1 << lane) == 0;
+                placed.push((lane, made));
+            }
+            if takes.len() > 1 {
+                cx.report
+                    .push(format!("An item on {} has takes in a fixed lane: only the chosen one comes across.", t.props.name));
+            }
+        } else {
+            for (k, tk) in takes.iter().enumerate() {
+                if let Some(mut made) = make(item, tk, k == 0, &t.props.name, cx) {
+                    made.mute |= k != chosen;
+                    placed.push((k, made));
+                }
+            }
+        }
+    }
+    let lanes = placed.iter().map(|(l, _)| l + 1).max().unwrap_or(1);
+    let midi = placed.iter().any(|(_, i)| matches!(i.content, Content::Midi(_)));
+    t.lanes = (0..lanes)
+        .map(|n| {
+            let given = names.get(n).filter(|s| !s.is_empty());
+            let mut lane = Lane::new(
+                given.cloned().unwrap_or_else(|| if fixed { format!("Lane {}", n + 1) } else { format!("Take {}", n + 1) }),
+            );
+            if n > 0 {
+                lane.colour = Some((n % 8) as u8);
+            }
+            lane
+        })
+        .collect();
+    if lanes == 1 && !fixed {
+        t.lanes[0].name = "Lane 1".into();
+    }
+    for (lane, item) in placed {
+        t.lanes[lane].items.push(item);
+    }
+    for lane in &mut t.lanes {
+        lane.items.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
+    }
+    if midi && t.props.midi_in.is_none() {
+        t.props.midi_in = Some(MidiIn { port: None, channel: None });
+    }
+}
+
+/// One take of an item: its own lines and source chunk, cut from the item's body at its
+/// `TAKE` lines. The first take's lines follow the item's own.
+struct Take<'a> {
+    lines: Vec<&'a crate::rpp::Line>,
+    source: Option<&'a Chunk>,
+    chosen: bool,
+}
+
+fn takes(item: &Chunk) -> Vec<Take<'_>> {
+    let mut out = vec![Take { lines: Vec::new(), source: None, chosen: false }];
+    for node in &item.body {
+        match node {
+            Node::Line(l) if l.key() == "TAKE" => {
+                let tokens = l.tokens();
+                out.push(Take { lines: Vec::new(), source: None, chosen: tokens.iter().any(|t| t == "SEL") })
+            }
+            Node::Line(l) => out.last_mut().unwrap_or_else(|| unreachable!()).lines.push(l),
+            Node::Chunk(c) if c.name() == "SOURCE" => out.last_mut().unwrap_or_else(|| unreachable!()).source = Some(c),
+            Node::Chunk(_) => {}
+        }
+    }
+    out
+}
+
+impl Take<'_> {
+    fn get(&self, key: &str) -> Option<Vec<String>> {
+        self.lines.iter().find(|l| l.key() == key).map(|l| l.tokens().split_off(1))
+    }
+}
+
+/// The item for one of its takes, or none when it has nothing Moody can play.
+fn make(item: &Chunk, take: &Take, first: bool, track: &str, cx: &mut Cx) -> Option<Item> {
+    let start = item.number("POSITION").unwrap_or(0.0);
+    let len = item.number("LENGTH").unwrap_or(0.0).max(moody_model::MIN_ITEM_LEN);
+    let source = take.source?;
+    let soffs = take.get("SOFFS").map_or(0.0, |v| num(&v, 0, 0.0));
+    let name = take.get("NAME").and_then(|v| v.into_iter().next());
+    let label = name.clone().unwrap_or_else(|| format!("at {start:.3} s"));
+    let rate = take.get("PLAYRATE").unwrap_or_default();
+    if num(&rate, 0, 1.0) != 1.0 {
+        cx.report
+            .push(format!("The item {label} on {track} plays at {}× in Reaper, at its own speed in Moody.", num(&rate, 0, 1.0)));
+    }
+    if num(&rate, 2, 0.0) != 0.0 {
+        cx.report
+            .push(format!("The item {label} on {track} is pitched {} semitones in Reaper; not in Moody.", num(&rate, 2, 0.0)));
+    }
+    let mut made = match source.args().first().map(String::as_str) {
+        Some("MIDI") => midi(source, start, len, soffs, &label, track, cx)?,
+        Some("SECTION") => {
+            let inner = source.chunk("SOURCE")?;
+            let file = inner.get("FILE")?.into_iter().next()?;
+            let (id, secs) = cx.source(&file)?;
+            let mode = source.number("MODE").unwrap_or(0.0) as i64;
+            if source.number("STARTPOS").unwrap_or(0.0) != 0.0 || mode & 2 == 0 {
+                cx.report.push(format!(
+                    "The item {label} on {track} plays a section of its file, which comes across as the whole file."
+                ));
+            }
+            let reversed = mode & 2 != 0;
+            // A reversed take's offset is counted from the end of its file.
+            let offset = if reversed { (secs - soffs - len).max(0.0) } else { soffs };
+            let mut made = Item::new(id, start, len, offset);
+            made.reversed = reversed;
+            made
+        }
+        Some("WAVE" | "FLAC" | "MP3" | "VORBIS" | "OPUS" | "WAVPACK") | None => {
+            let file = source.get("FILE")?.into_iter().next()?;
+            let (id, _) = cx.source(&file)?;
+            Item::new(id, start, len, soffs)
+        }
+        Some(kind) => {
+            cx.report.push(format!("The item {label} on {track} plays a {kind} source, which Moody cannot: it is left out."));
+            return None;
+        }
+    };
+    made.name = name;
+    made.colour = item.get("COLOR").and_then(|v| colour(int(&v, 0), cx.windows));
+    made.mute = item.get("MUTE").is_some_and(|v| int(&v, 0) != 0);
+    // `VOLPAN item-volume take-pan take-volume …` on the first take; `TAKEVOLPAN pan volume …`
+    // on the others.
+    let volpan = item.get("VOLPAN").unwrap_or_default();
+    let item_vol = num(&volpan, 0, 1.0);
+    let (pan, take_vol) = if first {
+        (num(&volpan, 1, 0.0), num(&volpan, 2, 1.0))
+    } else {
+        take.get("TAKEVOLPAN").map_or((0.0, 1.0), |v| (num(&v, 0, 0.0), num(&v, 1, 1.0)))
+    };
+    made.gain_db = db(item_vol * take_vol);
+    if pan != 0.0 {
+        cx.report.push(format!("The item {label} on {track} has a pan of its own, which Moody's items do not."));
+    }
+    made.fade_in = fade(item.get("FADEIN"), true, len);
+    made.fade_out = fade(item.get("FADEOUT"), false, len);
+    Some(made)
+}
+
+/// `FADEIN shape length … curvature`: the shape first, the curvature sixth. Shapes 3 and 4
+/// are 0 with a curvature, as Reaper renders them; the bend is the curvature turned to
+/// Moody's sense (`FadeShape::ReaperLinear`).
+fn fade(values: Option<Vec<String>>, rising: bool, len: f64) -> Fade {
+    let Some(v) = values else { return Fade::default() };
+    let shape = match int(&v, 0) {
+        1 => FadeShape::ReaperFastStart,
+        2 => FadeShape::ReaperSlowStart,
+        5 => FadeShape::ReaperSCurve,
+        6 => FadeShape::ReaperSteep,
+        7 => FadeShape::ReaperEqualPower,
+        _ => FadeShape::ReaperLinear,
+    };
+    let c = num(&v, 5, 0.0).clamp(-1.0, 1.0);
+    // `0.0 - c` would make a curvature of 0 into -0.
+    let bend = if c == 0.0 {
+        0.0
+    } else if rising {
+        -c
+    } else {
+        c
+    };
+    Fade { len: num(&v, 1, 0.0).clamp(0.0, len), shape, bend }
+}
+
+/// A note sounding, by its channel and pitch: where it started, its velocity, whether muted.
+type Held = (i64, u8, bool);
+
+/// A MIDI take: `HASDATA 1 ticks QN`, then events `E delta status data data` (`e` selected,
+/// `m` muted), counted in ticks from the take's start in the source, whose offset `SOFFS` is.
+fn midi(source: &Chunk, start: f64, len: f64, soffs: f64, label: &str, track: &str, cx: &mut Cx) -> Option<Item> {
+    let ppq = source.get("HASDATA").map_or(960, |v| int(&v, 1)).max(1);
+    let scale = |t: i64| (t as f64 * PPQ as f64 / ppq as f64).round() as i64;
+    let mut tick = 0i64;
+    let mut notes = Vec::new();
+    let mut controls = Vec::new();
+    let mut held: HashMap<(u8, u8), Vec<Held>> = HashMap::new();
+    for line in source.lines() {
+        let key = line.key();
+        if !(key.starts_with('E') || key.starts_with('e')) || key.starts_with("ENV") {
+            continue;
+        }
+        let v = line.tokens();
+        tick += int(&v, 1);
+        let byte = |i: usize| v.get(i).and_then(|b| u8::from_str_radix(b, 16).ok()).unwrap_or(0);
+        let (status, d1, d2) = (byte(2), byte(3), byte(4));
+        let (ch, at, mute) = (status & 0x0f, scale(tick), key.contains('m'));
+        match status & 0xf0 {
+            0x90 if d2 > 0 => held.entry((ch, d1)).or_default().push((at, d2, mute)),
+            0x80 | 0x90 => {
+                if let Some((on, vel, mute)) = held.get_mut(&(ch, d1)).filter(|h| !h.is_empty()).map(|h| h.remove(0)) {
+                    let mut n = Note::new(on, at - on, d1, vel);
+                    n.ch = ch;
+                    n.mute = mute;
+                    n.off_vel = if status & 0xf0 == 0x80 { d2 } else { 64 };
+                    notes.push(n);
+                }
+            }
+            // Reaper ends a source with an all-notes-off, which is its length, not an event.
+            0xb0 if d1 == 123 && d2 == 0 => {}
+            0xb0 => controls.push(Control { at, ch, kind: ControlKind::Cc(d1), value: d2 as u16 }),
+            0xc0 => controls.push(Control { at, ch, kind: ControlKind::Program { bank: None }, value: d1 as u16 }),
+            0xd0 => controls.push(Control { at, ch, kind: ControlKind::Pressure, value: d1 as u16 }),
+            0xe0 => controls.push(Control { at, ch, kind: ControlKind::PitchBend, value: d1 as u16 | (d2 as u16) << 7 }),
+            _ => {}
+        }
+    }
+    if source.chunk("X").is_some() {
+        cx.report.push(format!("The MIDI item {label} on {track} holds system exclusive messages, which are left out."));
+    }
+    let mut made = Item::new_midi(Clip::new(notes, controls), start, len);
+    if let Content::Midi(m) = &mut made.content {
+        *m = Midi { offset: soffs, clip: Arc::clone(&m.clip) };
+    }
+    Some(made)
+}
