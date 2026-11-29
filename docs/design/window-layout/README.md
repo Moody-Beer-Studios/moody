@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 159 on 2026-11-29 (published from here: the second pass of the proposal `#strips`: every control in one place, the pan without its text).
+Pulled from Version 160 on 2026-11-29 (published from here: the proposal `#delays`, special delays, with part 16 of the mock).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

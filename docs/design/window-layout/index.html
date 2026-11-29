@@ -33,6 +33,8 @@
     <button class="chipbtn" data-demo="newfx">Gate, delay, saturator, tuner</button>
     <button class="chipbtn" data-demo="reverbs1">Reverbs: shimmer, plate, gated, reverse</button>
     <button class="chipbtn" data-demo="reverbs2">Reverbs: convolution, spring, cloud, frozen</button>
+    <button class="chipbtn" data-demo="delays1">Delays: tape, pitch, reverse, multi-tap</button>
+    <button class="chipbtn" data-demo="delays2">Delays: more on the Delay, granular, stutter</button>
     <button class="chipbtn" data-demo="ledit">Layout: Edit</button>
     <button class="chipbtn" data-demo="lmix">Layout: Mix</button>
     <button class="chipbtn" data-demo="lscreens">Layout: Two screens</button>
@@ -79,6 +81,7 @@
             <tr><td>Plug-in and built-in windows</td><td class="k"><a href="#plugins"><code>#plugins</code></a></td><td><span class="tag new">a built-in's window, from the mixer, an fx's menu and V, the header's list, the inspector's chain and the palette's lines, as built</span></td></tr>
             <tr><td>Gate, delay, saturator, tuner</td><td class="k"><a href="#builtins"><code>#builtins</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Reverbs: shimmer, plate, spring, gated, reverse, convolution, cloud; freeze</td><td class="k"><a href="#reverbs"><code>#reverbs</code></a></td><td><span class="tag built">as built, the convolution from a dropped WAV too</span></td></tr>
+            <tr><td>Delays: duck, right and diffuse on the Delay; tape echo, pitch, reverse, multi-tap, granular, stutter</td><td class="k"><a href="#delays"><code>#delays</code></a></td><td><span class="tag new">proposal</span></td></tr>
             <tr><td>Status line</td><td class="k"><a href="#status"><code>#status</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Items, their zones, the nine tools</td><td class="k"><a href="#items"><code>#items</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Take lanes and comping</td><td class="k"><a href="#takes"><code>#takes</code></a></td><td><span class="tag built">as built</span></td></tr>
@@ -540,7 +543,7 @@
         </ul></div>
         <div class="here"><b>Open</b><ul>
           <li><b>Freeze from a note or a pedal</b> (the sustain pedal as a freeze, on stage): it can follow automation now; a note to freeze it waits for a built-in that takes notes as a switch.</li>
-          <li><b>The delays' turn:</b> tape, ping-pong with modulation, a reverse delay and others get the same treatment once the reverbs are done.</li>
+          <li><b>The delays' turn:</b> proposed in <a href="#delays"><code>#delays</code></a> (2026-11-29).</li>
         </ul></div>
         <div class="here build"><b>Built</b><ul>
           <li><b>Shimmer, and the Reverb's Freeze and Modulation</b> (2026-11-28), as proposed. Where it differs: the Reverb's picture, frozen, names <i>lows</i> and <i>highs</i> over their held lines and <i>Frozen</i> at the foot; the Shimmer's says <i>Frozen · +12 st · 45 %</i> at the top right, and its rows of steps go downward when the pitch is −12. The Shimmer has no pre-delay row (20 ms, fixed). The panel is 220 wide, its picture 96 high.</li>
@@ -559,6 +562,44 @@
           <li>The engine's tests, for each: a measure that can be told beforehand (a frozen tail keeps its level; a shimmer's tail has more an octave up than the sound had; the gate's tail is silent after its length; a reverse swell rises to its end), and a case in the listening pack.</li>
           <li>The rig: each one's picture and rows in the detail column, with <code>texts_in</code> on its label (<i>Frozen</i>, <i>+12 st · 45 %</i>).</li>
           <li>In the mock: the chips <i>Reverbs: shimmer, plate, gated, reverse</i> and <i>Reverbs: convolution, spring, cloud, frozen</i>, on the FX bus (part 14).</li>
+        </ul></div>
+      </div>
+    </section>
+
+    <section class="sec" id="delays">
+      <header><span class="eyebrow">6c · Delays</span><h2>Special delays</h2><p>Six more of Moody's own beside the Delay, and three new rows on the Delay itself, each a built-in like the reverbs: a picture over its rows, the same panel in the mixer's detail column and in a window, every value a row that is dragged, typed and automated. Each has a note value that follows the tempo, as the Delay has, and its time when the note is off. Try <i>Delays: tape, pitch, reverse, multi-tap</i> and <i>Delays: more on the Delay, granular, stutter</i> above.</p><span class="tag new">proposal (2026-11-29)</span></header>
+      <div class="body">
+        <div class="grid2">
+          <div class="card"><span class="from">delay · 220 wide</span><h3>Delay, with Duck, Right and Diffuse</h3><p>The Delay as built gains three rows, each off by default so a saved project sounds as it did. <b>Duck</b> (0 %) lowers the repeats while something is played and lets them back up in the gaps (100 % is 24 dB down, back over 250 ms): a vocal stays clear and its echoes fill the pauses. <b>Right</b> (<i>Same</i>, or a note value) gives the right side its own time in Stereo, such as 1/8 dotted on the left and 1/4 on the right; in Ping-pong it is the time of the bounce back. <b>Diffuse</b> (0 %) runs the repeats through short allpasses in the loop, so each comes back a little more blurred than the last and the tail turns toward a reverb. <b>The picture</b> as built, with what is played behind it in grey, the repeats under it ducked, the right side's own times below the line, and each repeat drawn wider as it diffuses.</p></div>
+          <div class="card"><span class="from">tape echo · 220 wide</span><h3>Tape echo</h3><p>A loop of tape past a record head and three playback heads. <b>Heads</b> (which play: 1, 2, 3 or any two or all three, at a third, two thirds and the whole of the time), <b>feedback</b> up to 120 %: past 100 % it grows into a roar that the tape's own saturation holds, the dub sound, and it falls back as soon as the feedback is lowered. <b>Wow</b> (slow drift of the speed) and <b>flutter</b> (fast), <b>drive</b> (how hard the tape is hit), <b>age</b> (each repeat darker and duller), <b>character</b> (<i>Tape</i>; <i>Analog</i>, a bucket-brigade line: darker the longer the time, a faint chorus, no wow), mix. A change of time glides, so moving it while it runs is the pitch swoop of a tape echo. <b>The picture</b> is the repeats of the heads chosen over 3 s, each wider than the last, with the wobble of the speed on top; running away it says <i>Runaway</i> in the accent.</p></div>
+          <div class="card"><span class="from">pitch delay · 220 wide</span><h3>Pitch delay</h3><p>Each repeat a step further in pitch, so an echo climbs or falls: the shimmer's idea for echoes. Note, time, <b>pitch</b> (−12, −7, −5, +5, +7 or +12 semitones; +12 by default), feedback, mode (Stereo, Ping-pong), low cut, high cut, mix. The shift is in the loop, so the fourth repeat is four steps away; the repeats end where they leave the band the cuts leave. <b>The picture</b> is each repeat as a block, across when it comes and up how far it has moved, fainter as it goes, with <i>+7 st · 55 %</i> at the top right.</p></div>
+          <div class="card"><span class="from">reverse delay · 220 wide</span><h3>Reverse delay</h3><p>Each slice of what is played, a note long, comes back backwards a slice later, and repeats backwards: a guitar line that breathes in. Note, time (the slice), feedback, <b>smooth</b> (how long the fade at each end of a slice is, so the cuts do not click: 5 to 50 %), mode, low cut, high cut, mix. <b>The picture</b> is a hit and its slices: the hit in grey, then the same sound swelling to its end, each repeat fainter, with <i>1/4 · 500 ms</i> at the top right.</p></div>
+          <div class="card"><span class="from">multi-tap · 220 wide</span><h3>Multi-tap</h3><p>A rhythm of echoes: up to 16 taps on a grid of steps, each with its own level and side. <b>Grid</b> (1/32 to 1/8, triplets too), <b>steps</b> (8, 12 or 16), feedback (the whole pattern again), <b>spread</b> (how far the taps go to their side: 0 % all in the middle), <b>tone</b> (later taps darker, or brighter), <b>swing</b>, low cut, high cut, mix. <b>The picture is where the pattern is made:</b> a click on an empty step puts a tap there, a click on a tap takes it away, and a drag up or down sets its level. A tap above the line is left, below it is right, across it the middle; a ⇧-click on a tap moves it to the next side. Each step's level is a parameter too (<i>Step 1</i> to <i>Step 16</i>), automated as any other, not a row.</p></div>
+          <div class="card"><span class="from">granular delay · 220 wide</span><h3>Granular delay</h3><p>Repeats made of small grains: each taken from about the time back, scattered around it, some moved an octave, some backwards, and fed back, so an echo turns to a glitter of itself while it keeps its rhythm. Note, time, <b>grain</b> (its length), <b>scatter</b> (how far around the time grains are taken), <b>pitch</b> (0, ±5, ±7, ±12 st, or octaves), <b>reverse</b> (how many play backwards), feedback, mix. It is the Cloud's grains on the beat and without its room. <b>The picture</b> is the grains sounding now as dots, as the Cloud's: across, how long ago each was taken, in a band around each repeat; up, how far it was moved; hollow, one played backwards.</p></div>
+          <div class="card"><span class="from">stutter · 220 wide</span><h3>Stutter</h3><p>A beat repeat: <b>hold</b> catches the last note's worth of sound, starting on the grid of that note, and plays it again and again until it is let go; let go, the sound goes through as it came. <b>Note</b> (1/4 to 1/64, triplets too), <b>gate</b> (how much of each repeat sounds), <b>fall</b> (each repeat lower, to −12 st: a tape stop), <b>fade</b> (each repeat quieter), mix. Hold is a switch, so automation plays it: a stutter written into the bar before a chorus. <b>The picture</b> is half a bar: what is played in grey and, held, the slice repeated, with <i>Held · 1/16 · 80 %</i> in the accent.</p></div>
+        </div>
+        <ul>
+          <li><b>The chooser</b> offers them after the Delay: … Cloud, Delay, Tape echo, Pitch delay, Reverse delay, Multi-tap, Granular delay, Stutter, Utility … Their sort is <i>Delay</i>, shown beside each name, so a filter of <i>delay</i> finds all seven, and <i>echo</i> or <i>stutter</i> finds the one.</li>
+          <li><b>None adds latency,</b> and the pitch shift is the delay-line one the Shimmer has, with no look-ahead.</li>
+          <li><b>A render's tail</b> is each one's repeats until they are 60 dB down, as the Delay's (at most 60 s). A tape echo running away has no end: its tail is the 60 s. A held stutter's tail is its slice, once.</li>
+          <li><b>Feedback over 100 %</b> is only on the Tape echo, where the tape's saturation is what holds it: every other one stops at 95 %, as the Delay does.</li>
+        </ul>
+        <div class="here"><b>Decided here</b><ul>
+          <li><b>Duck, Right and Diffuse are rows on the Delay,</b> not delays of their own, as Freeze and Modulation went onto the Reverb: they change how the same repeats sound.</li>
+          <li><b>Each other is a built-in of its own,</b> with rows that mean something to it and a picture of what it does.</li>
+          <li><b>The order they are built in</b>: the Delay's three rows, Tape echo (with Analog), Pitch delay, Reverse delay, Multi-tap, Granular delay, Stutter. Each is a pull request of its own, with a demo of each in the project's <i>delays</i> folder.</li>
+        </ul></div>
+        <div class="here"><b>Open</b><ul>
+          <li><b>Analog as a character of the Tape echo, or a delay of its own</b> (asked 2026-11-29): they share drive, age and runaway feedback, which is why it is a choice here.</li>
+          <li><b>Chorus, flanger and a doubler</b> are short moving delays too, but a family of their own (modulation): not here.</li>
+          <li><b>A stutter from a note</b> (a key held to hold it, live) waits, as a freeze from a note does, for a built-in that takes notes as a switch.</li>
+        </ul></div>
+        <div class="here build"><b>To build</b><ul>
+          <li>Each in <code>crates/moody-dsp/src/fx/</code> and in <code>BUILTINS</code> after the Delay, its sort <i>Delay</i> in <code>Builtin::sort</code>; its picture in <code>crates/moody-ui/src/fxview.rs</code>, its width in <code>panel_width</code> and <code>view_height</code>. They reuse the Delay's line (<code>delay.rs</code>: the Hermite read, the gliding time, <code>time_ms</code>, <code>mix_gains</code>), the saturator's curves (<code>saturator.rs</code>), the Shimmer's pitch shifter and the Cloud's grains.</li>
+          <li>The Multi-tap's picture takes the pointer: a line in <code>gestures/mixer.rs</code> for a click, a ⇧-click and a drag on a tap or a step, as the EQ's handles have.</li>
+          <li>The engine's tests, for each: a measure told beforehand (ducked repeats are 24 dB lower while a sine plays and come back after; the right side repeats at its own time; a pitch delay's second repeat has its energy two steps up; a reverse delay's slice rises to its end; a tape echo at 120 % stays under 0 dBFS for a minute and dies once lowered; a stutter repeats its slice to the sample at the tempo; a project without the new rows sounds the same to the sample), and a case in the listening pack, written as a WAV and a picture to the project's <i>delays</i> folder.</li>
+          <li>The rig: each one's picture and rows in the detail column, with <code>texts_in</code> on its label (<i>Runaway</i>, <i>+7 st · 55 %</i>, <i>Held · 1/16 · 80 %</i>); the chooser filtered by <i>delay</i> lists all seven.</li>
+          <li>In the mock: the chips <i>Delays: tape, pitch, reverse, multi-tap</i> and <i>Delays: more on the Delay, granular, stutter</i>, on the FX bus (part 16).</li>
         </ul></div>
       </div>
     </section>
@@ -2141,3 +2182,4 @@
 <script src="mock/13-menu-plan.js"></script>
 <script src="mock/14-reverbs.js"></script>
 <script src="mock/15-strips.js"></script>
+<script src="mock/16-delays.js"></script>
