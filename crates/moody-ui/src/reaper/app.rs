@@ -82,7 +82,7 @@ impl App {
         let defaults = self.keymap.defaults();
         let mut outcome = Outcome { written: Vec::new(), same: Vec::new(), left: import.left, elsewhere: import.elsewhere };
         for brought in import.brought {
-            if let Err(why) = self.check(brought.action, &brought.args) {
+            if let Err(why) = self.check_bound(brought.action, &brought.args) {
                 outcome.left.push(Left { keys: brought.chord.to_string(), title: brought.from.clone(), why });
                 continue;
             }

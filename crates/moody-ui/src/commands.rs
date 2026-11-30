@@ -33,6 +33,21 @@ const STEP_PARAMS: &[Param] = &[
     Param::text("by", "grid (the snap grid as the zoom has it) or pixel", Some("grid")),
     Param::flag("extend", "The range grows or shrinks with the playhead, from where it stood", Some(false)),
 ];
+/// Goes to a section once the one playing ends (REAPER's smooth seek).
+pub(crate) const QUEUE: &str = "section.queue";
+const QUEUE_PARAMS: &[Param] = &[Param::num("n", "Which, counted from 1 at the start of the song", None)];
+/// Zooms the timeline to fit a stretch of time.
+pub(crate) const ZOOM_TO: &str = "view.zoom_to";
+const ZOOM_TO_PARAMS: &[Param] =
+    &[Param::text("to", "song, range, items (again goes back) or selection (the range, else the items)", Some("song"))];
+/// Sets the heights of the tracks to one of a few presets.
+pub(crate) const TRACK_HEIGHTS: &str = "view.track_heights";
+const TRACK_HEIGHTS_PARAMS: &[Param] = &[Param::text(
+    "to",
+    "small (every track as low as it goes), tall (each fills the lanes) or focus (the selected \
+     tall, the rest small); the same again goes back",
+    Some("small"),
+)];
 /// Scrolls the timeline so the playhead is in sight.
 pub(crate) const TO_CURSOR: &str = "view.to_cursor";
 
@@ -580,6 +595,27 @@ pub(crate) const COMMANDS: &[Command] = &[
         params: STEP_PARAMS,
         listed: true,
     },
+    Command {
+        id: QUEUE,
+        title: "Go to section number after this one",
+        also: "smooth seek, queue section, region after current, jump at end, live, rehearsal",
+        params: QUEUE_PARAMS,
+        listed: true,
+    },
+    Command {
+        id: ZOOM_TO,
+        title: "Zoom to fit",
+        also: "zoom out project, whole song, zoom time selection, zoom to selected items, fit, overview",
+        params: ZOOM_TO_PARAMS,
+        listed: true,
+    },
+    Command {
+        id: TRACK_HEIGHTS,
+        title: "Set track heights",
+        also: "minimize all tracks, track zoom minimum, maximum height, expand selected, collapse, track height preset",
+        params: TRACK_HEIGHTS_PARAMS,
+        listed: true,
+    },
     command(TO_CURSOR, "Show the playhead", "scroll to playhead, go to play cursor, find playhead, reveal, centre view"),
     command(TOOLS[0], "Select tool", "pointer, arrow, move"),
     command(TOOLS[1], "Range tool", "time selection, region"),
@@ -720,10 +756,22 @@ impl App {
         command.or_else(setting).or_else(|| self.session.action(id).map(|a| a.params)).or_else(macro_)
     }
 
-    /// Whether `id` exists and takes `args`: what a line of the keymap file must pass.
+    /// Whether `id` exists and takes `args` as all it is given.
     pub(crate) fn check(&self, id: &str, args: &Value) -> Result<(), String> {
+        self.check_with(id, args, false)
+    }
+
+    /// What a line of the keymap file must pass: as `check`, but it may leave out what the
+    /// action needs, which its key then asks for.
+    pub(crate) fn check_bound(&self, id: &str, args: &Value) -> Result<(), String> {
+        self.check_with(id, args, true)
+    }
+
+    fn check_with(&self, id: &str, args: &Value, asks: bool) -> Result<(), String> {
         let params = self.params_of(id).ok_or_else(|| format!("there is no action \"{id}\""))?;
-        Args::parse(params, args)?;
+        let given: Vec<Param> =
+            params.iter().filter(|p| !asks || p.default.is_some() || args.get(p.name).is_some()).copied().collect();
+        Args::parse(&given, args)?;
         match (settings::by_id(id), args.get("value")) {
             (Some(setting), Some(value)) => {
                 let typed = value.as_str().map_or_else(|| value.to_string(), str::to_string);

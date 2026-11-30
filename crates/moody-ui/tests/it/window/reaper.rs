@@ -48,6 +48,15 @@ fn reaper_s_keys_come_over_and_what_does_not_is_reported() {
     rig.key(Key::Num1, NONE);
     assert_eq!(rig.cursor(), 1.0);
     assert_eq!(rig.app.tool(), 0, "the tool is still Select");
+    // ` makes every track small and back; ⌘J, which needs a bar, comes over and asks for it.
+    let tall = rig.row_rect(0).height();
+    rig.key(Key::Backtick, NONE);
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.row_rect(0).height(), 24.0);
+    rig.key(Key::Backtick, NONE);
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.row_rect(0).height(), tall);
+    assert!(!report.contains("is required"), "{report}");
 }
 
 /// A rig whose drags take REAPER's modifiers.

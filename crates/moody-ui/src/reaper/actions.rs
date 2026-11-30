@@ -67,6 +67,15 @@ pub(crate) const SAME: &[Same] = &[
     main("40318", "Item navigation: Move cursor left to edge of item", "cursor.previous_edge"),
     main("40319", "Item navigation: Move cursor right to edge of item", "cursor.next_edge"),
     main("40150", "View: Go to play cursor/position", "view.to_cursor"),
+    main("40031", "View: Zoom time selection", "view.zoom_to").with(r#"{"to":"range"}"#),
+    main("40295", "View: Zoom out project", "view.zoom_to").with(r#"{"to":"song"}"#),
+    main("41622", "View: Toggle zoom to selected items", "view.zoom_to").with(r#"{"to":"items"}"#),
+    main("40110", "View: Toggle track zoom to minimum height", "view.track_heights").with(r#"{"to":"small"}"#),
+    main("40727", "View: Minimize all tracks", "view.track_heights").with(r#"{"to":"small"}"#),
+    main("40113", "View: Toggle track zoom to maximum height (limit to 100% of arrange view)", "view.track_heights")
+        .with(r#"{"to":"tall"}"#),
+    main("40723", "View: Expand selected track height, minimize others", "view.track_heights").with(r#"{"to":"focus"}"#),
+    main("40069", "View: Jump (go) to time window", "cursor.to_bar").but("Moody asks for a bar, not a time"),
     main("40151", "View: Go to edit cursor", "view.to_cursor").but("Moody's playhead is its edit cursor"),
     main("40222", "Loop points: Set start point", "range.start_here"),
     main("40223", "Loop points: Set end point", "range.end_here"),
@@ -165,6 +174,36 @@ pub(crate) const SAME: &[Same] = &[
     main("40168", "Markers: Go to marker 08", "cursor.to_section").with(r#"{"n":8}"#).but(NOTE_N),
     main("40169", "Markers: Go to marker 09", "cursor.to_section").with(r#"{"n":9}"#).but(NOTE_N),
     main("40160", "Markers: Go to marker 10", "cursor.to_section").with(r#"{"n":10}"#).but(NOTE_N),
+    main("41761", "Regions: Go to region 01 after current region finishes playing (smooth seek)", "section.queue")
+        .with(r#"{"n":1}"#)
+        .but(NOTE_N),
+    main("41762", "Regions: Go to region 02 after current region finishes playing (smooth seek)", "section.queue")
+        .with(r#"{"n":2}"#)
+        .but(NOTE_N),
+    main("41763", "Regions: Go to region 03 after current region finishes playing (smooth seek)", "section.queue")
+        .with(r#"{"n":3}"#)
+        .but(NOTE_N),
+    main("41764", "Regions: Go to region 04 after current region finishes playing (smooth seek)", "section.queue")
+        .with(r#"{"n":4}"#)
+        .but(NOTE_N),
+    main("41765", "Regions: Go to region 05 after current region finishes playing (smooth seek)", "section.queue")
+        .with(r#"{"n":5}"#)
+        .but(NOTE_N),
+    main("41766", "Regions: Go to region 06 after current region finishes playing (smooth seek)", "section.queue")
+        .with(r#"{"n":6}"#)
+        .but(NOTE_N),
+    main("41767", "Regions: Go to region 07 after current region finishes playing (smooth seek)", "section.queue")
+        .with(r#"{"n":7}"#)
+        .but(NOTE_N),
+    main("41768", "Regions: Go to region 08 after current region finishes playing (smooth seek)", "section.queue")
+        .with(r#"{"n":8}"#)
+        .but(NOTE_N),
+    main("41769", "Regions: Go to region 09 after current region finishes playing (smooth seek)", "section.queue")
+        .with(r#"{"n":9}"#)
+        .but(NOTE_N),
+    main("41770", "Regions: Go to region 10 after current region finishes playing (smooth seek)", "section.queue")
+        .with(r#"{"n":10}"#)
+        .but(NOTE_N),
     main("41040", "Move edit cursor to start of next measure", "cursor.move_by_bars").with(r#"{"bars":1}"#),
     main("41041", "Move edit cursor to start of current/previous measure", "cursor.move_by_bars").with(r#"{"bars":-1}"#),
     main("41042", "Move edit cursor forward one measure", "cursor.move_by_bars").with(r#"{"bars":1}"#),

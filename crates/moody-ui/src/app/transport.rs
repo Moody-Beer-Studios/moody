@@ -103,6 +103,7 @@ impl App {
             self.playing = false;
         }
         self.stepped = None;
+        self.queued = None;
         // The engine is not sought: it is when playback starts, and a seek would clear what
         // the meters measured, which is read once the music has stopped.
         if let Some(origin) = self.play_origin.take().filter(|_| back) {

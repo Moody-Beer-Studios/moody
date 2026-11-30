@@ -87,6 +87,87 @@ impl EdgeScroll {
 }
 
 impl App {
+    /// `view.zoom_to`: the timeline zoomed so a stretch fills the lanes with a little room
+    /// either side. Items a second time, with the view as it left it, goes back.
+    pub(crate) fn zoom_to(&mut self, args: &serde_json::Value) {
+        let to = args.get("to").and_then(serde_json::Value::as_str).unwrap_or("song");
+        let view = self.session.view();
+        let items = || {
+            let project = self.session.project();
+            let spans = view.selection.items.iter().filter_map(|id| project.item(*id)).map(|r| (r.item.start, r.item.end()));
+            spans.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+        };
+        let (span, what) = match to {
+            "range" => (view.range, "a range"),
+            "items" => (items(), "items"),
+            "selection" => (view.range.or_else(items), "a range or items"),
+            // The song as far as it goes, not the room to record into past it.
+            _ => (
+                Some((0.0, Some(self.session.project().end().max(self.cursor())).filter(|e| *e > 0.0).unwrap_or(MIN_EXTENT))),
+                "",
+            ),
+        };
+        let Some((start, end)) = span.filter(|(s, e)| e > s) else {
+            return self.message = format!("select {what} to zoom to");
+        };
+        let now = (self.pps, self.scroll_t);
+        let by_items = to == "items" || (to == "selection" && view.range.is_none());
+        if by_items
+            && let Some((before, after)) = self.zoom_back.take()
+            && after == now
+        {
+            (self.pps, self.scroll_t) = before;
+            return;
+        }
+        let view_w = self.view_dur * self.pps;
+        let room = 0.04 * (end - start);
+        self.pps = (view_w / (end - start + 2.0 * room)).clamp(self.min_pps, 20_000.0);
+        self.scroll_t = (start - room).max(0.0);
+        self.zoom_back = by_items.then_some((now, (self.pps, self.scroll_t)));
+    }
+
+    /// `view.track_heights`: every track low, every track the height of the lanes, or the
+    /// selected tracks sharing what the others, kept low, leave. The same again, with the
+    /// heights still as it left them, goes back.
+    pub(crate) fn track_heights(&mut self, args: &serde_json::Value) {
+        use crate::app::{MAX_TRACK_H, MIN_TRACK_H};
+        let to = args.get("to").and_then(serde_json::Value::as_str).unwrap_or("small");
+        let now = (self.track_h, self.track_scale.clone());
+        if let Some((last, before, after)) = self.heights_back.take()
+            && last == to
+            && after == now
+        {
+            (self.track_h, self.track_scale) = before;
+            return;
+        }
+        self.track_scale.clear();
+        match to {
+            "tall" => self.track_h = self.view_h.clamp(MIN_TRACK_H, MAX_TRACK_H),
+            "focus" => {
+                let selected = self.session.view().selection.tracks.clone();
+                if selected.is_empty() {
+                    (self.track_h, self.track_scale) = now;
+                    return self.message = "select a track to give it the room".into();
+                }
+                let rows = self.track_rows().len();
+                let others = rows.saturating_sub(selected.len()) as f32 * MIN_TRACK_H;
+                let each = ((self.view_h - others) / selected.len() as f32).clamp(MIN_TRACK_H, MAX_TRACK_H);
+                self.track_h = MIN_TRACK_H;
+                for id in selected {
+                    self.track_scale.insert(id, each / MIN_TRACK_H);
+                }
+            }
+            _ => self.track_h = MIN_TRACK_H,
+        }
+        // Keep the selected track in sight.
+        if let Some(y) = self.selection_y().filter(|y| *y < 0.0 || *y > self.view_h) {
+            self.scroll_y = (self.scroll_y + y - 0.5 * self.view_h).max(0.0);
+        } else if to != "tall" {
+            self.scroll_y = self.scroll_y.min((self.rows_height() - self.view_h).max(0.0));
+        }
+        self.heights_back = Some((to.to_string(), now, (self.track_h, self.track_scale.clone())));
+    }
+
     /// Zoom time around a fixed screen x so the content under it does not move.
     pub(crate) fn zoom_time(&mut self, factor: f64, anchor_px: f32) {
         let t = self.scroll_t + anchor_px as f64 / self.pps;

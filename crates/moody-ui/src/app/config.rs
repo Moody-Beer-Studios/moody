@@ -6,7 +6,7 @@ impl App {
     /// Reads the keymap file, again or for the first time.
     pub(crate) fn load_keymap(&mut self) {
         self.keymap_seen = std::fs::metadata(&self.keymap_path).and_then(|file| file.modified()).ok();
-        self.keymap = Keymap::load(&self.keymap_path, &|id, args| self.check(id, args));
+        self.keymap = Keymap::load(&self.keymap_path, &|id, args| self.check_bound(id, args));
         self.share_keys();
     }
 

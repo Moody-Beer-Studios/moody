@@ -257,6 +257,10 @@ fn builtin() -> Vec<Bind> {
         ("cmd+-", "view.zoom_out", Value::Null),
         ("cmd+alt+=", "view.zoom_tracks_in", Value::Null),
         ("cmd+alt+-", "view.zoom_tracks_out", Value::Null),
+        ("cmd+0", crate::commands::ZOOM_TO, json!({ "to": "song" })),
+        ("cmd+shift+0", crate::commands::ZOOM_TO, json!({ "to": "selection" })),
+        ("cmd+alt+0", crate::commands::TRACK_HEIGHTS, json!({ "to": "focus" })),
+        ("cmd+j", "cursor.to_bar", Value::Null),
         ("ctrl+h", "track.hide", Value::Null),
         ("ctrl+t", crate::tracklist::COMMAND, Value::Null),
         ("ctrl+g", crate::lanes::TOGGLE_ALL, Value::Null),
@@ -266,6 +270,9 @@ fn builtin() -> Vec<Bind> {
         ("cmd+shift+g", "group.toggle_suspended", Value::Null),
     ];
     binds.extend(fixed.into_iter().map(|(key, action, args)| (key.to_string(), action.to_string(), args)));
+    // A section by its place in the song, once the one playing ends.
+    let queued = (1..=9).map(|n| (format!("alt+{n}"), crate::commands::QUEUE.to_string(), json!({ "n": n })));
+    binds.extend(queued);
     // The visibility sets by their place (T-8).
     let sets = (1..=9).map(|n| (format!("ctrl+{n}"), "set.recall".to_string(), json!({ "set": n.to_string() })));
     binds.extend(sets);
