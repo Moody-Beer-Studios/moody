@@ -27,12 +27,12 @@ pub(crate) const DOCK: &str = "view.dock_panel";
 /// The narrowest a panel's window gets.
 const MIN_W: f32 = 480.0;
 
-/// The windows that hold a panel: the mixer's, the Editor's, then the three tasks'.
-pub(crate) const SLOTS: usize = 5;
+/// The windows that hold a panel: the mixer's, the Editor's, then the tasks'.
+pub(crate) const SLOTS: usize = 6;
 /// Those and the Comments window.
 const WINDOWS: usize = SLOTS + 1;
 /// The panels that can live in a window, in the order of their slots.
-const PANELS: [Lower; SLOTS] = [Lower::Mixer, Lower::Editor, Lower::Render, Lower::Media, Lower::Arrangement];
+const PANELS: [Lower; SLOTS] = [Lower::Mixer, Lower::Editor, Lower::Render, Lower::Media, Lower::Arrangement, Lower::History];
 
 /// The size a panel's window has the first time it opens.
 fn first_size(lower: Lower) -> Vec2 {
@@ -41,6 +41,7 @@ fn first_size(lower: Lower) -> Vec2 {
         Lower::Render => vec2(1300.0, 440.0),
         Lower::Media => vec2(820.0, 440.0),
         Lower::Arrangement => vec2(380.0, 520.0),
+        Lower::History => vec2(360.0, 500.0),
         _ => vec2(1000.0, 520.0),
     }
 }
@@ -49,6 +50,7 @@ fn first_size(lower: Lower) -> Vec2 {
 fn least_size(lower: Lower) -> Vec2 {
     match lower {
         Lower::Arrangement => vec2(320.0, 360.0),
+        Lower::History => vec2(300.0, 300.0),
         Lower::Media => vec2(560.0, 300.0),
         Lower::Render => vec2(900.0, MIN_LOWER_H),
         _ => vec2(MIN_W, MIN_LOWER_H),

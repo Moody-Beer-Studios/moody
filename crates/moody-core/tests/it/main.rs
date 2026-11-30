@@ -12,6 +12,7 @@ mod formats;
 mod freeze;
 mod gain_line;
 mod groups;
+mod history_lines;
 mod inplace;
 mod item_controls;
 mod items;

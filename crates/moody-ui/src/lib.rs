@@ -25,6 +25,7 @@ mod freeze;
 mod fxlist;
 mod fxview;
 mod gestures;
+mod historywindow;
 mod import;
 mod inplace;
 mod inspector;
@@ -88,6 +89,7 @@ pub use freeze::FreezeState;
 pub use fxlist::{FxListLayout, FxListRow};
 pub use fxview::loudness_reset;
 pub use gestures::{Listed, listed};
+pub use historywindow::{HistoryLayout, HistoryRow};
 pub use import::Ghost;
 pub use inspector::{InspectorLayout, Section};
 /// The kit's sheet of components, for `tests/it/kit.rs` to render.

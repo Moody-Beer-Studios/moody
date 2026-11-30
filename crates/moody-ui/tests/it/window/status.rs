@@ -45,7 +45,9 @@ fn a_click_on_the_last_undo_step_lists_the_history_and_a_line_takes_back_to_it()
     assert_eq!(steps.len(), before + 3);
     let piece = rig.app.layout().status_piece("undo").expect("the last undo step is on the line");
     rig.click(piece.center(), NONE);
-    assert_eq!(titles(&rig), steps, "the next first");
+    let mut lines = steps.clone();
+    lines.push("Show the whole history".into());
+    assert_eq!(titles(&rig), lines, "the next first, then the History window");
     // The second line takes back two steps: the colour and the mute; the name stays.
     rig.choose(&steps[1]);
     assert_eq!(rig.app.session().undo_titles().len(), before + 1);
@@ -54,6 +56,10 @@ fn a_click_on_the_last_undo_step_lists_the_history_and_a_line_takes_back_to_it()
     // Redo brings them back one by one.
     rig.key(Key::Z, CMD | SHIFT);
     assert!(rig.tracks()[0].props.mute);
+    // The last line shows every step, in the History window.
+    rig.click(piece.center(), NONE);
+    rig.choose("Show the whole history");
+    assert!(rig.app.history_shown());
 }
 
 /// The lines of the open menu that say something, each with what it says on the right.

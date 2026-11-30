@@ -27,6 +27,18 @@ pub(super) fn actions() -> Vec<ActionDef> {
             }),
         },
         ActionDef {
+            id: "edit.go_to_step",
+            title: "Go to a step of the undo history",
+            also: "",
+            contexts: GLOBAL,
+            params: GO_TO_STEP,
+            enabled: |s| s.history_len().0 > 0,
+            run: Run::Direct(|s, a| {
+                let step = a.num("step").max(0.0) as usize;
+                s.go_to_step(step).then_some(()).ok_or(Error::Disabled("edit.go_to_step"))
+            }),
+        },
+        ActionDef {
             id: "edit.redo",
             title: "Redo",
             also: "",

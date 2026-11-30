@@ -476,7 +476,7 @@ impl App {
     }
 
     /// The status line's undo history: a line per step undo can take back, the next first;
-    /// each takes back that step and every one after it.
+    /// each takes back that step and every one after it. The last opens the History window.
     pub(crate) fn undo_lines(&self) -> Vec<(MenuItem, Value)> {
         let key = self.key_label("edit.undo");
         let titles = self.session.undo_titles();
@@ -485,7 +485,12 @@ impl App {
             let shortcut = if n == 0 { key.clone() } else { None };
             (MenuItem::Action { id: UNDO_STEPS, title, shortcut, enabled: true }, json!({ "steps": n + 1 }))
         };
-        titles.iter().enumerate().take(HISTORY).map(line).collect()
+        let mut lines: Vec<(MenuItem, Value)> = titles.iter().enumerate().take(HISTORY).map(line).collect();
+        let title = "Show the whole history".to_string();
+        let shortcut = self.key_label(crate::historywindow::TOGGLE);
+        lines.push((MenuItem::Separator, Value::Null));
+        lines.push((MenuItem::Action { id: crate::historywindow::TOGGLE, title, shortcut, enabled: true }, Value::Null));
+        lines
     }
 
     /// The status line's list of the plug-ins loading: lines that only say.

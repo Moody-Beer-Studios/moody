@@ -188,6 +188,7 @@ fn builtin() -> Vec<Bind> {
         ("cmd+shift+l", "audio.measure_latency", Value::Null),
         ("cmd+z", "edit.undo", Value::Null),
         ("cmd+shift+z", "edit.redo", Value::Null),
+        ("cmd+alt+z", crate::historywindow::TOGGLE, Value::Null),
         ("cmd+d", "item.duplicate", Value::Null),
         ("cmd+x", "range.cut", Value::Null),
         ("cmd+c", "range.copy", Value::Null),

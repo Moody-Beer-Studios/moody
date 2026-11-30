@@ -546,6 +546,11 @@ pub(crate) const COMMANDS: &[Command] = &[
     ),
     with("track.remove_preset", "Remove track preset", "delete track preset, track template", TRACK_PRESET_PARAMS),
     command("click.panel", "Edit the click per bar", "metronome, click pattern, accents, silent beats, per bar, lower zone"),
+    command(
+        crate::historywindow::TOGGLE,
+        "Undo history",
+        "history window, undo list, go back to, all steps, revert to, jump to step",
+    ),
     command("arrangement.panel", "Arrangements", "song structure, setlist, arranger, chain, order of sections, lower zone"),
     command(
         crate::arrangements::NEXT,

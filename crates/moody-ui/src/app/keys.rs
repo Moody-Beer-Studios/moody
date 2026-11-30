@@ -103,6 +103,7 @@ impl App {
             crate::commentlist::TOGGLE => self.toggle_comments_shown(),
             "click.panel" => self.toggle_click_panel(),
             "arrangement.panel" => self.toggle_lower(crate::panel::Lower::Arrangement),
+            crate::historywindow::TOGGLE => self.toggle_lower(crate::panel::Lower::History),
             crate::arrangements::NEXT => self.step_entry(1),
             crate::arrangements::PREVIOUS => self.step_entry(-1),
             "view.zoom_in" => self.zoom_step(1.25, false),

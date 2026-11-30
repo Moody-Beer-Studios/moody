@@ -1,4 +1,5 @@
-//! The lower zone's frame and its other panels: Arrangement, Media, Click and Render.
+//! The lower zone's frame and its other panels: Arrangement, Media, Click and Render, and
+//! the Undo history.
 //! The tools of the top bar make no difference in any of them.
 
 use super::Kind::{Click, Double, Drag, Drop, Escape, Hover, Right, Wheel};
@@ -74,6 +75,13 @@ pub(crate) const RENDER_NAMES: Place = Place(R, "Anywhere over the names to be w
 pub(crate) const RENDER_JOBS: Place = Place(R, "Anywhere over the jobs");
 pub(crate) const RENDER_REST: Place = Place(R, "Render panel elsewhere");
 
+// The Undo history.
+const H: Zone = Zone::HistoryWindow;
+pub(crate) const HISTORY_STEP: Place = Place(H, "Line of a step");
+pub(crate) const HISTORY_MARK: Place = Place(H, "Line of the start, or of where the project was saved");
+pub(crate) const HISTORY_LIST: Place = Place(H, "Anywhere over the list of steps");
+pub(crate) const HISTORY_REST: Place = Place(H, "Undo history elsewhere");
+
 /// Where a press acts at once or not at all, so that nothing is held that Escape could let go.
 const ACTED: &[Place] = &[
     CLOSE,
@@ -114,6 +122,9 @@ const ACTED: &[Place] = &[
     RENDER_FILE,
     RENDER_CANCEL,
     RENDER_REST,
+    HISTORY_STEP,
+    HISTORY_MARK,
+    HISTORY_REST,
 ];
 /// Every place of the four panels that takes a press.
 const PRESSED: &[Place] = &[
@@ -160,6 +171,9 @@ const PRESSED: &[Place] = &[
     RENDER_FILE,
     RENDER_CANCEL,
     RENDER_REST,
+    HISTORY_STEP,
+    HISTORY_MARK,
+    HISTORY_REST,
 ];
 
 /// `⌘` on a click of a bar takes the snap of its level away.
@@ -221,6 +235,13 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[ARR_ENTRIES], Wheel, ANY, Keys::ANY, "Scrolls the entries, no further than the last."),
     on(&[ARR_SECTIONS], Wheel, ANY, Keys::ANY, "Scrolls the sections, no further than the last."),
     nothing(&[ARR_REST], Click, ANY, Keys::ANY, "the name, the heads of the lists, the hints and the room around them take no press"),
+    // The Undo history.
+    on(&[HISTORY_STEP], Click, ANY, Keys::ANY, "Goes to the state after that step: the steps between are undone or redone at once, each still a step of undo or redo. Going there is not a step itself. On the press.")
+        .cursor("PointingHand"),
+    on(&[HISTORY_MARK], Click, ANY, Keys::ANY, "Goes to the project as it was opened (the first line), or as it was saved. On the press.")
+        .cursor("PointingHand"),
+    on(&[HISTORY_LIST], Wheel, ANY, Keys::ANY, "Scrolls the steps, no further than the last."),
+    nothing(&[HISTORY_REST], Click, ANY, Keys::ANY, "the room under the steps and the foot take no press"),
     // The Media panel.
     on(&[MEDIA_RELINK], Click, ANY, Keys::ANY, "Asks for a file or folder to relink the missing files from, in the system's chooser. On the press.")
         .when("The command says so when nothing is offline or a job runs; the button is then faint")
