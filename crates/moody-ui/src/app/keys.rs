@@ -109,6 +109,9 @@ impl App {
             "view.zoom_tracks_out" => self.zoom_step(0.8, true),
             crate::commands::STEP => self.step_cursor(&args),
             crate::commands::TO_CURSOR => self.reveal = true,
+            crate::commands::ZOOM_TO => self.zoom_to(&args),
+            crate::commands::TRACK_HEIGHTS => self.track_heights(&args),
+            crate::commands::QUEUE => self.queue_section(&args),
             // Only does something while its key is held; see `keys`.
             GLIDE => {}
             _ => match tool_index(id) {
@@ -374,7 +377,15 @@ impl App {
                 let pitched = args.get("pitch").and_then(Value::as_f64).is_some_and(|by| by != 0.0);
                 match self.range_key_refused(&id) {
                     Some(why) => self.message = why,
-                    None => self.run_command(&id, args),
+                    // An action bound with less than it needs asks for the rest, as the
+                    // menu does (REAPER's ⌘J asks for a time).
+                    None => match self
+                        .entry_of(&id)
+                        .filter(|e| e.params.iter().any(|p| p.default.is_none() && args.get(p.name).is_none()))
+                    {
+                        Some(entry) => self.run_or_ask(entry, args),
+                        None => self.run_command(&id, args),
+                    },
                 }
                 // The copies may be past what the Editor shows, in an item just lengthened.
                 if context == Context::MidiEditor && matches!(id.as_str(), "note.duplicate" | "note.paste") {

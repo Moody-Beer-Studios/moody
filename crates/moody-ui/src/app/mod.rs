@@ -212,6 +212,9 @@ pub(crate) enum InputChoice {
 pub(crate) const MIN_TRACK_H: f32 = 24.0;
 pub(crate) const MAX_TRACK_H: f32 = 520.0;
 
+/// The height of every track and each one's own factor, as `view.track_heights` keeps them.
+pub(crate) type Heights = (f32, BTreeMap<TrackId, f32>);
+
 /// A track name being edited in its header, with `lane` the name of one of its takes, or
 /// with `control` the track's name for that controller, in the Editor's lane of it.
 pub(crate) struct Rename {
@@ -381,6 +384,15 @@ pub struct App {
     pub(crate) entry_now: Option<usize>,
     /// A step to another entry by hand, waiting for the next bar line (`arrangements.rs`).
     pub(crate) stepped: Option<crate::arrangements::Stepped>,
+    /// With no arrangement chosen, the stretches a queued jump to a section plays
+    /// (`section.queue`), until playback stops.
+    pub(crate) queued: Option<Vec<moody_model::Leg>>,
+    /// The zoom before `view.zoom_to` items and the one it gave, (pps, scroll_t) each: the
+    /// same again while the view is still as it gave it goes back.
+    pub(crate) zoom_back: Option<((f64, f64), (f64, f64))>,
+    /// The preset `view.track_heights` gave last, the heights before it and the ones it
+    /// gave: the same preset again while they are still as it gave them goes back.
+    pub(crate) heights_back: Option<(String, Heights, Heights)>,
     pub(crate) input_menu: Option<InputMenu>,
     pub(crate) rename: Option<Rename>,
     /// The Sections and Tempo lanes: what is picked, dragged or being typed into.
@@ -674,6 +686,9 @@ impl App {
             engine_played: false,
             entry_now: None,
             stepped: None,
+            queued: None,
+            zoom_back: None,
+            heights_back: None,
             input_menu: None,
             rename: None,
             lane: Lanes::default(),

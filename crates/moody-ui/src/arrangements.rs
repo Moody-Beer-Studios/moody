@@ -8,7 +8,7 @@ use crate::commands::Entry;
 use crate::palette::Choice;
 use crate::plugins::keep;
 use moody_model::{Arrangement, ArrangementId, Leg};
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// Next and previous entry of the arrangement that plays, by hand.
 pub(crate) const NEXT: &str = "arrangement.next_entry";
@@ -60,7 +60,7 @@ impl App {
 
     /// The stretches the arrangement chosen plays; none without one, or with nothing in it.
     pub(crate) fn legs(&self) -> Vec<Leg> {
-        let Some(a) = self.arrangement() else { return Vec::new() };
+        let Some(a) = self.arrangement() else { return self.queued.clone().unwrap_or_default() };
         match &self.stepped {
             Some(stepped) if stepped.arrangement == a.id => stepped.legs.clone(),
             _ => a.legs(&self.session.project().props.sections),
@@ -122,6 +122,47 @@ impl App {
         self.stepped = Some(Stepped { arrangement: id, to, legs });
         self.sync_route();
         self.engine.set_leg(0);
+    }
+
+    /// `section.queue`: to the `n`-th section or marker from the start of the song once the
+    /// section the playhead is in has played to its end (REAPER's smooth seek), or at the
+    /// next bar line outside one; stopped, at once. With an arrangement playing, its own
+    /// entries are stepped through instead.
+    pub(crate) fn queue_section(&mut self, args: &Value) {
+        let n = args.get("n").and_then(Value::as_f64).unwrap_or(0.0);
+        let sections = self.session.project().props.sections.clone();
+        let mut order: Vec<&moody_model::Section> = sections.iter().collect();
+        order.sort_by(|a, b| a.start.total_cmp(&b.start));
+        let Some(to) = order.get((n as usize).wrapping_sub(1)).filter(|_| n >= 1.0 && n.fract() == 0.0) else {
+            return self.message = format!("there is no section {n} ({} in the song)", order.len());
+        };
+        if !self.playing {
+            return self.act("cursor.set", json!({ "seconds": to.start }));
+        }
+        if self.arrangement().is_some() {
+            return self.message = "an arrangement plays: step through its entries instead".into();
+        }
+        let cursor = self.cursor();
+        // The innermost section the playhead is in ends the stretch; else the bar does.
+        let inside = order.iter().filter(|s| !s.is_marker() && s.start <= cursor + 1e-9 && cursor < s.end());
+        let at = match inside.min_by(|a, b| a.len.total_cmp(&b.len)) {
+            Some(s) => s.end(),
+            None => {
+                let tempo = self.tempo();
+                let bar = tempo.bar_at(tempo.beat_at(cursor + 1e-6)).0;
+                tempo.secs_at(tempo.beat_of_bar(bar + 1))
+            }
+        };
+        // From there it plays on as the timeline lies, to past the end of the song.
+        let song = order.iter().map(|s| s.end()).fold(self.session.project().end(), f64::max);
+        let legs = vec![
+            Leg { start: cursor.min(at), end: at, entry: 0 },
+            Leg { start: to.start, end: song.max(to.start) + 3600.0, entry: 1 },
+        ];
+        self.queued = Some(legs);
+        self.sync_route();
+        self.engine.set_leg(0);
+        self.message = format!("“{}” after this one", to.name);
     }
 
     /// The entry a step waits to play, for tests.

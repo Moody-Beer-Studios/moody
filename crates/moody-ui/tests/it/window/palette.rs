@@ -442,10 +442,11 @@ fn a_palette_field_opened_on_a_current_value_has_it_selected_and_the_search_does
     rig.text("s");
     assert_eq!(rig.app.palette_field(), Some(("track heights", 13)), "the search is typed into, not replaced");
     rig.key(Key::Backspace, NONE);
-    // The setting is the third of what the search finds.
-    rig.key(Key::ArrowDown, NONE);
-    rig.key(Key::ArrowDown, NONE);
-    assert_eq!(rig.app.palette().unwrap().get(2), Some(&"setting.track_height"));
+    // The setting is among what the search finds.
+    let at = rig.app.palette().unwrap().iter().position(|id| *id == "setting.track_height").expect("the setting is found");
+    for _ in 0..at {
+        rig.key(Key::ArrowDown, NONE);
+    }
     rig.key(Key::Enter, NONE);
     assert_eq!(rig.app.palette_field(), Some(("100", 3)));
     rig.text("50");

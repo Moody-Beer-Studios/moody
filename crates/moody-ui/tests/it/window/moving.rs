@@ -106,3 +106,119 @@ fn the_quote_key_brings_the_playhead_into_sight() {
     let x = rig.at(4.0, 0, 0.5).x;
     assert!((at.left()..at.right()).contains(&x), "in sight: {x}");
 }
+
+#[test]
+fn alt_and_a_number_goes_to_that_section_once_the_one_playing_has_ended() {
+    let test = "moving-queue";
+    let mut rig = Rig::simulated(test, vec![wav(&format!("{test}-one.wav")), wav(&format!("{test}-two.wav"))]);
+    let session = rig.app.session_mut();
+    // 120 bpm, a bar 2 s: A 0 to 4 s, B 4 to 8 s, C 8 to 12 s.
+    for (n, name) in ["A", "B", "C"].iter().enumerate() {
+        session.run("section.add", serde_json::json!({ "name": name, "at_bar": 2 * n + 1, "bars": 2 })).unwrap();
+    }
+    rig.frame(vec![], NONE);
+    // Stopped, it goes there at once.
+    rig.key(Key::Num2, ALT);
+    assert!((rig.cursor() - 4.0).abs() < 1e-6, "{}", rig.cursor());
+    // Playing in A, ⌥3 waits for A's end, a bar line past the next, and plays C from there.
+    rig.playhead_to(0.5);
+    rig.key(Key::Space, NONE);
+    rig.wait(0.5);
+    rig.key(Key::Num3, ALT);
+    assert_eq!(rig.app.message(), "“C” after this one");
+    rig.wait(2.0);
+    assert!(rig.cursor() > 2.5 && rig.cursor() < 4.0, "still in A past its first bar: {}", rig.cursor());
+    rig.wait(1.0);
+    rig.wait(0.1);
+    assert!(rig.cursor() > 8.0 && rig.cursor() < 9.0, "C from A's end: {}", rig.cursor());
+    // And on as the timeline lies; stopped, nothing is left queued.
+    rig.wait(2.0);
+    assert!(rig.cursor() > 10.0, "{}", rig.cursor());
+    rig.key(Key::Space, NONE);
+    rig.key(Key::Num1, ALT);
+    assert!(rig.cursor().abs() < 1e-6);
+}
+
+/// Where on the screen `secs` lies, as a part of the lanes' width from their left.
+fn across(rig: &Rig, secs: f64) -> f32 {
+    let lanes = rig.app.layout().lanes;
+    (rig.at(secs, 0, 0.5).x - lanes.left()) / lanes.width()
+}
+
+/// A key of the zooms, and a frame for the view it gave to be drawn.
+fn zoom(rig: &mut Rig, mods: Modifiers) {
+    rig.key(Key::Num0, mods);
+    rig.frame(vec![], NONE);
+}
+
+#[test]
+fn cmd_0_fits_the_song_and_cmd_shift_0_the_range_or_the_items_and_back() {
+    let mut rig = Rig::new("moving-zoom");
+    for _ in 0..12 {
+        rig.key(Key::Equals, CMD);
+    }
+    zoom(&mut rig, CMD);
+    let (start, end) = (across(&rig, 0.0), across(&rig, 4.0));
+    assert!((0.0..0.05).contains(&start) && end > 0.85 && end <= 1.0, "the song across the lanes: {start} to {end}");
+    // The range fills the lanes.
+    rig.app.session_mut().run("range.set", serde_json::json!({ "start": 1.0, "end": 1.5 })).unwrap();
+    zoom(&mut rig, Modifiers { shift: true, ..CMD });
+    let (start, end) = (across(&rig, 1.0), across(&rig, 1.5));
+    assert!(start > 0.0 && start < 0.05 && end > 0.95 && end < 1.0, "the range: {start} to {end}");
+    // With no range, the items selected; and the same again goes back.
+    rig.app.session_mut().view_mut().range = None;
+    zoom(&mut rig, CMD);
+    let whole = across(&rig, 4.0);
+    rig.click(rig.item_rect(1, 0).center(), NONE);
+    let item = rig.items(1)[0].clone();
+    zoom(&mut rig, Modifiers { shift: true, ..CMD });
+    let (start, end) = (across(&rig, item.start), across(&rig, item.start + item.len));
+    assert!((0.0..0.05).contains(&start) && end > 0.9 && end < 1.0, "the item: {start} to {end}");
+    zoom(&mut rig, Modifiers { shift: true, ..CMD });
+    assert!((across(&rig, 4.0) - whole).abs() < 1e-3, "back to the song");
+    // Nothing to zoom to says so.
+    rig.app.session_mut().view_mut().selection.items.clear();
+    zoom(&mut rig, Modifiers { shift: true, ..CMD });
+    assert_eq!(rig.app.message(), "select a range or items to zoom to");
+}
+
+#[test]
+fn cmd_alt_0_gives_the_selected_track_the_room_and_small_and_tall_go_back() {
+    let mut rig = Rig::new("moving-heights");
+    let tall = rig.row_rect(0).height();
+    let heights = |rig: &mut Rig, to: &str| {
+        rig.app.run_menu_with("view.track_heights", serde_json::json!({ "to": to }));
+        rig.frame(vec![], NONE);
+    };
+    heights(&mut rig, "small");
+    assert_eq!(rig.row_rect(0).height(), 24.0);
+    assert_eq!(rig.row_rect(1).height(), 24.0);
+    heights(&mut rig, "small");
+    assert_eq!(rig.row_rect(0).height(), tall, "the same again goes back");
+    // With no track selected it says so.
+    rig.key(Key::Num0, Modifiers { alt: true, ..CMD });
+    assert_eq!(rig.app.message(), "select a track to give it the room");
+    // The selected track gets what the others, kept small, leave.
+    rig.click(rig.header(1, 0.5), NONE);
+    rig.key(Key::Num0, Modifiers { alt: true, ..CMD });
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.row_rect(0).height(), 24.0);
+    assert!(rig.row_rect(1).height() > 3.0 * tall, "{}", rig.row_rect(1).height());
+    assert!(rig.row_rect(1).bottom() <= rig.app.layout().lanes.bottom() + 1.0, "all of it in sight");
+    rig.key(Key::Num0, Modifiers { alt: true, ..CMD });
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.row_rect(1).height(), tall, "and back");
+}
+
+#[test]
+fn cmd_j_asks_for_the_bar_to_go_to() {
+    let mut rig = Rig::new("moving-jump");
+    rig.key(Key::J, CMD);
+    assert!(rig.app.palette().is_some(), "it asks");
+    rig.text("2");
+    rig.key(Key::Enter, NONE);
+    assert!(rig.app.palette().is_none());
+    let at = rig.cursor();
+    rig.app.session_mut().run("cursor.to_bar", serde_json::json!({ "bar": "2" })).unwrap();
+    assert!(at > 0.0 && at == rig.cursor(), "{at}");
+}
