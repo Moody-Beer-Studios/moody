@@ -326,7 +326,10 @@ fn moody_calls_its_tools_and_its_proposal_is_applied_as_one_undo_step() {
     assert_eq!(rig.items(0)[0].gain_db, -3.0, "{}", rig.app.message());
     assert_ne!(rig.undo_title(), undo);
     assert_eq!(rig.app.message(), "Applied: Lower it by 3 dB");
-    assert!(drawn(&rig).iter().any(|t| t == "Applied by Me · now: Lower it by 3 dB"), "{:?}", drawn(&rig));
+    // Who applied it is the account's name, which differs from computer to computer.
+    let me = rig.app.session().author().name.clone();
+    let applied = format!("Applied by {me} · now: Lower it by 3 dB");
+    assert!(drawn(&rig).contains(&applied), "{:?}", drawn(&rig));
     assert!(!drawn(&rig).iter().any(|t| t == "Apply"), "it is applied once");
     rig.key(Key::Escape, NONE);
     rig.key(Key::Z, CMD);
@@ -564,5 +567,6 @@ fn moody_is_sent_what_was_asked_before_a_connection_and_its_earlier_proposals_an
     let posts: Vec<Value> = service.requests().into_iter().filter(|r| r.method == Method::Post).filter_map(|r| r.body).collect();
     let asked = posts.iter().filter(|b| b["messages"].as_array().unwrap().len() == 2).nth(1).expect("a second ask");
     let told = asked["messages"][1]["content"].as_str().unwrap();
-    assert!(told.contains("You (Moody): Lower it by 3 dB\n(Proposed: Lower it by 3 dB; applied by Me.)"), "{told}");
+    let me = rig.app.session().author().name.clone();
+    assert!(told.contains(&format!("You (Moody): Lower it by 3 dB\n(Proposed: Lower it by 3 dB; applied by {me}.)")), "{told}");
 }

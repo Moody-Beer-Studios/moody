@@ -269,7 +269,11 @@ fn an_option_drag_copies_a_plugin_with_the_settings_it_has_now_as_an_instance_of
     rig.wait(0.05);
     assert_eq!((value(&rig, copy.id, "Gain"), value(&rig, fx, "Gain")), (3.0, gain));
     assert_eq!(rig.texts_in(rig.master().fx[0].1), ["Test Gain"]);
-    // Undo takes the copy and its instance away, and not the source's settings.
+    // Undo gives the copy its first settings back: setting it was a step of its own.
+    rig.key(Key::Z, CMD);
+    rig.wait(0.05);
+    assert_eq!((value(&rig, copy.id, "Gain"), value(&rig, fx, "Gain")), (gain, gain));
+    // Then takes the copy and its instance away, and not the source's settings.
     rig.key(Key::Z, CMD);
     rig.wait(0.05);
     assert!(rig.app.session().project().props.master.fx.is_empty());

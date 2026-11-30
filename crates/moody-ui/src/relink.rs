@@ -247,7 +247,12 @@ fn walk(folder: &Path, depth: usize, progress: &Progress, until: Option<Instant>
             break;
         }
         let Ok(entries) = fs::read_dir(&dir) else { continue };
-        for entry in entries.flatten() {
+        // In the order of their names, which the file system does not promise: what is
+        // found, and so what is offered first, is the same on every computer.
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        let mut dirs = Vec::new();
+        for entry in entries {
             let name = entry.file_name().to_string_lossy().into_owned();
             // Not hidden files, and not links, which can loop.
             let Ok(kind) = entry.file_type() else { continue };
@@ -255,11 +260,12 @@ fn walk(folder: &Path, depth: usize, progress: &Progress, until: Option<Instant>
                 continue;
             }
             if kind.is_dir() && level < depth {
-                stack.push((entry.path(), level + 1));
+                dirs.push((entry.path(), level + 1));
             } else if kind.is_file() && is_wav(&name) {
                 files.push(entry.path());
             }
         }
+        stack.extend(dirs.into_iter().rev());
     }
     false
 }

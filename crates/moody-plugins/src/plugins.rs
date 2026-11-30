@@ -334,6 +334,16 @@ struct Live {
     burst: Option<Burst>,
     /// Changes it reports before then follow settings the history gave it, and are no step.
     quiet_until: Option<Instant>,
+    /// The settings it started with when the document had none, which undoing its first
+    /// change gives back. Not for the document, which a plug-in left as it came keeps out of.
+    first: Option<String>,
+    /// `first` is asked of its helper, and is what the helper's next state is.
+    first_asked: bool,
+    /// A change that has settled in a plug-in in a helper, which saves the state that ends
+    /// it in its own time: the step is made when that has come.
+    settling: Option<Burst>,
+    /// The state asked of the helper is the one that ends `settling`.
+    settle_asked: bool,
 }
 
 /// A change of a plug-in's settings in the making: it becomes a step of the history once
@@ -360,6 +370,19 @@ fn automated(project: &Project) -> HashSet<(FxId, u32)> {
             _ => None,
         })
         .collect()
+}
+
+/// The step a settled change of `handle`'s settings makes: its title, and the settings
+/// it began from.
+fn step_of(handle: &PluginHandle, burst: Burst) -> (String, Option<String>) {
+    let name = handle.info().name.clone();
+    let params = handle.params();
+    let named = |p: &u32| params.iter().find(|i| i.id == *p).map(|i| i.name.clone());
+    let title = match burst.params.iter().collect::<Vec<_>>()[..] {
+        [p] => named(p).map_or(format!("{name} settings"), |param| format!("{name}: {param}")),
+        _ => format!("{name} settings"),
+    };
+    (title, burst.before)
 }
 
 fn settable(handle: &PluginHandle) -> HashSet<u32> {
@@ -462,15 +485,21 @@ impl Inner {
             handle.join_workgroup(Some(group), self.workgroup_serial);
         }
         let settable = settable(&handle);
+        let copied = handle.helper_pid().is_some();
         // A plug-in new to the project starts from settings of its own, which the history
-        // needs before the user changes them.
-        let written = job.state.or_else(|| handle.save_state().ok().map(|b| base64::encode(&b)));
+        // needs before the user changes them: read now from one in this process, asked of a
+        // helper, which takes its time over it without holding up a frame.
+        let (first, first_asked) = match &job.state {
+            Some(_) => (None, false),
+            None if copied => (None, handle.fetch_state()),
+            None => (handle.save_state().ok().map(|b| base64::encode(&b)), false),
+        };
         let live = Live {
-            copied: handle.helper_pid().is_some(),
+            copied,
             handle,
             settable,
             dirty: false,
-            written,
+            written: job.state,
             restarting: false,
             set: false,
             set_params: BTreeSet::new(),
@@ -480,6 +509,10 @@ impl Inner {
             editor: None,
             burst: None,
             quiet_until: None,
+            first,
+            first_asked,
+            settling: None,
+            settle_asked: false,
         };
         self.live.insert(job.id, live);
         Some(fx.boxed())
@@ -1001,7 +1034,7 @@ impl Plugins {
                         continue;
                     }
                     live.written = Some(state);
-                    (live.dirty, live.burst, live.copy_due) = (false, None, None);
+                    (live.dirty, live.burst, live.settling, live.copy_due) = (false, None, None, None);
                     live.quiet_until = Some(now + inner.ahead + LOAD_QUIET);
                 } else if let Some(job) = inner.jobs.iter_mut().find(|j| j.id == fx) {
                     job.state = Some(state);
@@ -1060,13 +1093,20 @@ impl Plugins {
                     ParamChange::Begin { .. } | ParamChange::End { .. } => true,
                 });
                 if !quiet && (by_user || ours || tick.state_dirty) {
+                    // A change that comes while the last one's state is on its way goes on
+                    // with it: they are one step.
+                    if live.burst.is_none() {
+                        live.burst = live.settling.take();
+                        live.settle_asked = false;
+                    }
                     let burst = live.burst.get_or_insert_with(|| Burst {
                         before: slot_of(session.project(), *id)
                             .and_then(|s| match &s.kind {
                                 FxKind::Plugin { state, .. } => state.clone(),
                                 FxKind::Builtin { .. } => None,
                             })
-                            .or_else(|| live.written.clone()),
+                            .or_else(|| live.written.clone())
+                            .or_else(|| live.first.clone()),
                         last: clock,
                         params: BTreeSet::new(),
                         held: BTreeSet::new(),
@@ -1094,18 +1134,14 @@ impl Plugins {
                     && !previewing
                 {
                     let burst = live.burst.take().expect("just seen");
-                    if let Ok(bytes) = live.handle.save_state() {
+                    if live.copied {
+                        (live.settling, live.settle_asked) = (Some(burst), false);
+                    } else if let Ok(bytes) = live.handle.save_state() {
                         let after = base64::encode(&bytes);
-                        let name = live.handle.info().name.clone();
-                        let params = live.handle.params();
-                        let named = |p: &u32| params.iter().find(|i| i.id == *p).map(|i| i.name.clone());
-                        let title = match burst.params.iter().collect::<Vec<_>>()[..] {
-                            [p] => named(p).map_or(format!("{name} settings"), |param| format!("{name}: {param}")),
-                            _ => format!("{name} settings"),
-                        };
+                        let (title, before) = step_of(&live.handle, burst);
                         live.written = Some(after.clone());
                         live.dirty = false;
-                        settled.push((*id, title, burst.before, after));
+                        settled.push((*id, title, before, after));
                     }
                 }
                 if tick.state_dirty || set || std::mem::take(&mut live.set) {
@@ -1118,8 +1154,24 @@ impl Plugins {
                 // The copy of its state that a death would leave Moody with: asked for a
                 // moment after its settings were last changed, and taken when it has come.
                 if let Some(state) = live.handle.fetched_state() {
-                    live.written = Some(base64::encode(&state));
-                    inner.stored_at = None;
+                    let state = base64::encode(&state);
+                    if std::mem::take(&mut live.first_asked) {
+                        live.first = Some(state);
+                    } else {
+                        if std::mem::take(&mut live.settle_asked)
+                            && let Some(burst) = live.settling.take()
+                        {
+                            let (title, before) = step_of(&live.handle, burst);
+                            settled.push((*id, title, before, state.clone()));
+                        }
+                        live.written = Some(state);
+                        inner.stored_at = None;
+                    }
+                }
+                // The state that ends a settled change is asked for once no other is out.
+                if live.settling.is_some() && !live.settle_asked && live.handle.fetch_state() {
+                    live.settle_asked = true;
+                    live.copy_due = None;
                 }
                 if let Some((first, last)) = live.copy_due
                     && (now.duration_since(last) >= COPY_QUIET || now.duration_since(first) >= COPY_AT_MOST)
@@ -1390,6 +1442,25 @@ impl Plugins {
             return;
         }
         let inner = &mut *self.inner.borrow_mut();
+        // A change still settling ends here, a step before the action or the save that
+        // comes now; one whose control is held goes on.
+        let mut settled = Vec::new();
+        for (id, live) in inner.live.iter_mut() {
+            let ready = live.burst.as_ref().is_some_and(|b| b.held.is_empty());
+            let Some(burst) = (if ready { live.burst.take() } else { live.settling.take() }) else { continue };
+            live.settle_asked = false;
+            if let Ok(bytes) = live.handle.save_state() {
+                let after = base64::encode(&bytes);
+                let (title, before) = step_of(&live.handle, burst);
+                live.written = Some(after.clone());
+                live.dirty = false;
+                settled.push((*id, title, before, after));
+            }
+        }
+        for (id, title, before, after) in settled {
+            session.record_settings(id, &title, before, Some(after));
+            inner.stored_at = None;
+        }
         if !inner.live.values().any(|l| l.dirty) && inner.stored_at == Some(session.revision()) {
             return;
         }

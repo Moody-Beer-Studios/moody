@@ -118,7 +118,12 @@ fn reloads(g: Gain) {
     // A moment after its settings changed, Moody has a copy of its state, unasked.
     let copy = until_copied(&mut s, fx);
     assert_eq!(gain_in(&bundle, g, &copy), Some(g.value(0.5)));
-    assert_eq!(stored(&s, track), None, "the document was not written for it");
+    // The change has settled into a step of the history, which writes it into the document.
+    until("the step has come", || {
+        s.wait(0.02);
+        stored(&s, track).is_some()
+    });
+    assert_eq!(gain_in(&bundle, g, &stored(&s, track).unwrap()), Some(g.value(0.5)));
     let slot = s.fx(track)[0].clone();
 
     // Its helper dies while it plays.
@@ -187,7 +192,11 @@ fn saved_while_down(g: Gain) {
     s.engine.play();
     until("it is heard", || mostly(&left(&s.wait(0.05)), 0.5));
     until_copied(&mut s, fx);
-    assert_eq!(stored(&s, track), None);
+    // Settled, the change is a step of the history, in the document with the copy.
+    until("the step has come", || {
+        s.wait(0.02);
+        stored(&s, track).is_some()
+    });
     signal(helper_of(&s, fx).unwrap(), libc::SIGKILL);
     until("it is being loaded again", || {
         s.wait(0.02);
