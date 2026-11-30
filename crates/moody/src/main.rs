@@ -4,12 +4,13 @@
 //!   moody render PROJECT [options]
 //!   moody mcp PROJECT
 //!   moody import-reaper SONG.rpp [FOLDER]
+//!   moody help [COMMAND]
 //!
 //! Opens the window. A project folder or `.moody` document is opened; each audio file
 //! becomes a track. With no project, a new idea is started. `render` renders a project to
 //! files with no window and no audio device (see `render.rs`); `mcp` serves it to an assistant
 //! outside over the Model Context Protocol (see `mcp.rs`); `import-reaper` makes a project
-//! from a Reaper one (see `reaper.rs`).
+//! from a Reaper one (see `reaper.rs`). `-h`, `--help` and `help` print what is in `USAGE`.
 
 // A window and no console on Windows; what is printed goes to the console it was run from.
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -20,6 +21,69 @@ mod render;
 
 use std::path::PathBuf;
 use std::time::Instant;
+
+const USAGE: &str = "\
+usage: moody [PROJECT] [FILE.wav ...]
+       moody COMMAND [ARGS]
+
+Opens Moody's window. PROJECT, a project folder or its .moody document, is opened; each
+audio file becomes a track of it. With no project, a new idea is started.
+
+Commands, which run without a window:
+  render PROJECT [options]         render a project to files, as the Render panel would
+  mcp PROJECT [options]            serve a project to an assistant over the Model Context Protocol
+  import-reaper SONG.rpp [FOLDER]  make a Moody project from a Reaper project
+  help [COMMAND]                   this help, or a command's options
+
+  -h, --help                       this help; `moody COMMAND --help` for a command's
+  -V, --version                    Moody's version
+
+Environment:
+  MOODY_DEVICE=sim                 play on a simulated audio device instead of a real one
+  MOODY_PLUGIN_HOST=process        host plug-ins in Moody's own process instead of helpers
+  MOODY_STARTUP=1                  print how long each step of starting up took
+";
+
+/// A command's `main`: its arguments in, the exit code out.
+type Run = fn(&[String]) -> i32;
+
+/// What the arguments ask for, before any of them is read as a path.
+enum Asked {
+    Window,
+    Help,
+    Version,
+    /// A command, and its arguments.
+    Command(Run, Vec<String>),
+    Unknown(String),
+}
+
+const COMMANDS: [(&str, Run); 3] = [("render", render::main), ("mcp", mcp::main), ("import-reaper", reaper::main)];
+
+fn command(name: &str) -> Option<Run> {
+    COMMANDS.iter().find(|(n, _)| *n == name).map(|&(_, run)| run)
+}
+
+fn asked(args: &[String]) -> Asked {
+    let Some(first) = args.first() else { return Asked::Window };
+    if let Some(run) = command(first) {
+        return Asked::Command(run, args[1..].to_vec());
+    }
+    match first.as_str() {
+        "-h" | "--help" => Asked::Help,
+        "-V" | "--version" => Asked::Version,
+        "help" => match args.get(1) {
+            None => Asked::Help,
+            // `moody help render` is `moody render --help`.
+            Some(name) => match command(name) {
+                Some(run) => Asked::Command(run, vec!["--help".to_owned()]),
+                None => Asked::Unknown(name.clone()),
+            },
+        },
+        // Single-dash flags are left alone: macOS may hand an app some of its own (`-psn_…`).
+        a if a.starts_with("--") => Asked::Unknown(a.to_owned()),
+        _ => Asked::Window,
+    }
+}
 
 // Debug builds abort if the audio callback allocates or frees (B-5).
 #[cfg(debug_assertions)]
@@ -34,17 +98,22 @@ fn main() {
     // Or as the helper that hosts one plug-in: the app is its own.
     moody_plugins::serve_host_if_asked();
     let started = Instant::now();
-    if std::env::args_os().nth(1).is_some_and(|a| a == "render") {
-        let args: Vec<String> = std::env::args_os().skip(2).map(|a| a.to_string_lossy().into_owned()).collect();
-        std::process::exit(render::main(&args));
-    }
-    if std::env::args_os().nth(1).is_some_and(|a| a == "mcp") {
-        let args: Vec<String> = std::env::args_os().skip(2).map(|a| a.to_string_lossy().into_owned()).collect();
-        std::process::exit(mcp::main(&args));
-    }
-    if std::env::args_os().nth(1).is_some_and(|a| a == "import-reaper") {
-        let args: Vec<String> = std::env::args_os().skip(2).map(|a| a.to_string_lossy().into_owned()).collect();
-        std::process::exit(reaper::main(&args));
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    match asked(&args) {
+        Asked::Window => {}
+        Asked::Help => {
+            print!("{USAGE}");
+            return;
+        }
+        Asked::Version => {
+            println!("moody {}", env!("CARGO_PKG_VERSION"));
+            return;
+        }
+        Asked::Command(run, args) => std::process::exit(run(&args)),
+        Asked::Unknown(what) => {
+            eprintln!("moody: no option or command {what}\n\n{USAGE}");
+            std::process::exit(2);
+        }
     }
     let paths: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     if let Err(e) = moody_ui::run(moody_ui::Options::standard(paths, started)) {
