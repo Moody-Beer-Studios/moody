@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 
 /// The most actions `actions` lists with their arguments.
 const LISTED: usize = 30;
+/// The titles of a group's first actions that `actions` shows to say what the group is.
+const EXAMPLES: usize = 2;
 
 pub fn tools() -> Vec<Tool> {
     let tool = |name: &str, doc: &str, schema: Value| Tool { name: name.into(), doc: doc.into(), schema };
@@ -35,8 +37,11 @@ pub fn tools() -> Vec<Tool> {
         tool(
             "actions",
             "The actions Moody can apply, which a proposal names: each with its id, title and arguments. Give words to \
-             find (\"gain\", \"quantize\", \"tempo\"); with none, every action's id and title.",
-            json!({ "type": "object", "properties": { "find": { "type": "string" } } }),
+             find (\"gain\", \"quantize\", \"tempo\"), or a group to list its actions; with neither, the groups.",
+            json!({ "type": "object", "properties": {
+                "find": { "type": "string", "description": "Words in the actions' ids or titles" },
+                "group": { "type": "string", "description": "A group, from `actions` with neither: \"item\", \"track\"" }
+            } }),
         ),
         tool(
             "propose",
@@ -100,7 +105,7 @@ pub fn run(session: &Session, on: &Target, call: &Call) -> Ran {
     match call.name.as_str() {
         "describe" => Ran::Said(describe::song(session)),
         "analyse" => analyse(session, on, &text("item"), &text("track"), bar(&input["from_bar"]), bar(&input["to_bar"])),
-        "actions" => Ran::Said(actions(session, &text("find"))),
+        "actions" => Ran::Said(actions(session, &text("find"), &text("group"))),
         "propose" => propose(session, on, input),
         other => Ran::Failed(format!("there is no tool \"{other}\"")),
     }
@@ -159,18 +164,50 @@ fn proposable(session: &Session) -> impl Iterator<Item = &moody_core::ActionDef>
     session.actions().iter().filter(|a| matches!(a.run, Run::Edit(_)) && !a.id.starts_with("comment."))
 }
 
-fn actions(session: &Session, find: &str) -> String {
+/// An action's group: what its id has before the dot.
+fn group(id: &str) -> &str {
+    id.split_once('.').map_or(id, |(group, _)| group)
+}
+
+/// With nothing asked, the groups only, so that an assistant outside does not pay for 250
+/// titles before it knows what it looks for.
+fn actions(session: &Session, find: &str, group_named: &str) -> String {
     let words: Vec<String> = find.split_whitespace().map(str::to_lowercase).collect();
+    let group_named = group_named.trim_end_matches('.').to_lowercase();
+    if words.is_empty() && group_named.is_empty() {
+        let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
+        for a in proposable(session) {
+            match groups.iter_mut().find(|(g, _)| *g == group(a.id)) {
+                Some((_, titles)) => titles.push(a.title),
+                None => groups.push((group(a.id), vec![a.title])),
+            }
+        }
+        let count: usize = groups.iter().map(|(_, titles)| titles.len()).sum();
+        let mut out = format!(
+            "{count} actions in {} groups. Give a group to list its actions, or words to find actions with their \
+             arguments:\n",
+            groups.len()
+        );
+        for (g, titles) in &groups {
+            let more = if titles.len() > EXAMPLES { ", …" } else { "" };
+            out.push_str(&format!("- {g} ({}): {}{more}\n", titles.len(), titles[..titles.len().min(EXAMPLES)].join(", ")));
+        }
+        return out;
+    }
     let found: Vec<_> = proposable(session)
+        .filter(|a| group_named.is_empty() || group(a.id) == group_named)
         .filter(|a| {
             let hay = format!("{} {} {}", a.id, a.title, a.also).to_lowercase();
             words.iter().all(|w| hay.contains(w.as_str()))
         })
         .collect();
     if found.is_empty() {
-        return format!("No action matches \"{find}\". Try fewer or other words, or none for the whole list.");
+        return match words.is_empty() {
+            true => format!("There is no group \"{group_named}\". Ask with neither words nor a group for the groups."),
+            false => format!("No action matches \"{find}\". Try fewer or other words, or a group."),
+        };
     }
-    if words.is_empty() || found.len() > LISTED {
+    if found.len() > LISTED {
         let mut out = format!("{} actions (ask with words to see their arguments):\n", found.len());
         for a in found {
             out.push_str(&format!("- {} \"{}\"\n", a.id, a.title));

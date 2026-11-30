@@ -2637,8 +2637,10 @@ need nothing else running.) Two rules:
   **As built: its tools and proposals (step 10).** It is given four tools
   (`moody_assistant::tools`, which `moody mcp` gives too): `describe` (the song),
   `analyse` (an item by id or name, a track from one bar to another, or what the
-  conversation is on), `actions` (the actions a proposal can name, found by words, with
-  their arguments: those that are an undo step, not the comments') and `propose` (an action
+  conversation is on), `actions` (the actions a proposal can name, found by words or by
+  group, with their arguments: those that are an undo step, not the comments'; asked for
+  nothing, only the groups, a count and two titles each, so an assistant outside does not
+  read 250 titles before it knows what it looks for) and `propose` (an action
   by id, its arguments, the items it acts on, by default the conversation's, and a line
   saying what it does). The tools run in the window on the song as it is, between one
   request and the next, at most eight rounds; while they run its line says which (*is
