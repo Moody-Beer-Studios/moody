@@ -400,8 +400,9 @@ fn local_stamp() -> String {
     format!("{year:04}-{month:02}-{day:02} {hour:02}.{minute:02}.{second:02}")
 }
 
+/// The local year, month, day, hour, minute and second of `secs` since 1970.
 #[cfg(unix)]
-fn local_time(secs: i64) -> (i32, u32, u32, u32, u32, u32) {
+pub fn local_time(secs: i64) -> (i32, u32, u32, u32, u32, u32) {
     // SAFETY: `localtime_r` writes only into the struct it is given, which is valid for
     // the call, and reads the time through a pointer to a local.
     let tm = unsafe {
@@ -415,7 +416,7 @@ fn local_time(secs: i64) -> (i32, u32, u32, u32, u32, u32) {
 
 /// Without a local time zone to ask for, UTC.
 #[cfg(not(unix))]
-fn local_time(secs: i64) -> (i32, u32, u32, u32, u32, u32) {
+pub fn local_time(secs: i64) -> (i32, u32, u32, u32, u32, u32) {
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400) as u32;
     // Civil date from a day count (Howard Hinnant's algorithm).

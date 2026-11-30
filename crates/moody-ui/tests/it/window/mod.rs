@@ -20,6 +20,7 @@ mod editing;
 mod flatten;
 mod fxlist;
 mod groups;
+mod history;
 mod inspector;
 mod items;
 mod lanes;

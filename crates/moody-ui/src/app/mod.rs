@@ -537,6 +537,8 @@ pub struct App {
     pub(crate) flatten: Option<crate::flatten::Flattening>,
     pub(crate) click: crate::clickedit::ClickPanel,
     pub(crate) arrangement_panel: crate::arrpanel::ArrangementPanel,
+    /// The History window's scroll (`historywindow.rs`).
+    pub(crate) history: crate::historywindow::HistoryWindow,
     /// The MIDI editor: the item it edits, its view, its gesture and the drum maps (`editor/`).
     pub(crate) editor: crate::editor::EditorPanel,
     /// The Media panel, with what is offline and the relink or collect running.
@@ -716,6 +718,7 @@ impl App {
             flatten: None,
             click: Default::default(),
             arrangement_panel: Default::default(),
+            history: Default::default(),
             editor: Default::default(),
             files: Default::default(),
             projects: Default::default(),

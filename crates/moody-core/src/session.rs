@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 mod batch;
 mod comments;
+mod going;
 mod settings;
 
 pub use comments::{Author, secs_at, ticks_at};
@@ -142,6 +143,30 @@ struct Step {
     states: Vec<(moody_model::FxId, Option<crate::states::StateRef>)>,
     /// When the step was made, in seconds since 1970.
     made: u64,
+    /// Which step it is, whichever side it is on: where the project was saved is told by it.
+    id: u64,
+}
+
+/// A number no other step of this run has; 0 stands for the start of the history.
+fn step_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A step as the History window lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HistoryLine {
+    pub title: String,
+    /// When it was made, in seconds since 1970.
+    pub made: u64,
+    /// The tracks it touched, whole or through their items, as far as they still exist.
+    pub tracks: Vec<TrackId>,
+    /// How many items it touched.
+    pub items: usize,
+    /// It changed the project's settings: tempo, sections, the master.
+    pub project: bool,
+    /// The plug-ins whose settings it changed.
+    pub settings: Vec<FxId>,
 }
 
 /// Now, in seconds since 1970, for a step's time.
@@ -170,6 +195,14 @@ pub struct Session {
     revision: u64,
     /// The revision that was last written to disk.
     saved: u64,
+    /// The step after which the document is as it was last written (0: the start of the
+    /// history); none once that step is forgotten.
+    saved_step: Option<u64>,
+    /// When it was saved, in seconds since 1970: 0 when this session does not know.
+    saved_secs: u64,
+    /// When the session began, and whether the history was kept from an earlier one.
+    opened: u64,
+    kept: bool,
     actions: Vec<ActionDef>,
     preview: Option<Preview>,
     /// Finished changes that `take_changes` has not handed out yet.
@@ -436,6 +469,10 @@ impl Session {
             next_outside: 0,
             revision: 0,
             saved: 0,
+            saved_step: Some(0),
+            saved_secs: 0,
+            opened: now_secs(),
+            kept: false,
             actions: actions::standard(),
             preview: None,
             changes: Vec::new(),
@@ -544,6 +581,8 @@ impl Session {
     /// Records that the document as it is now is on disk.
     pub fn mark_saved(&mut self) {
         self.saved = self.revision;
+        self.saved_step = Some(self.undo.last().map_or(0, |s| s.id));
+        self.saved_secs = now_secs();
         self.touched = false;
     }
 
@@ -852,6 +891,7 @@ impl Session {
                         outside: None,
                         states: Vec::new(),
                         made: now_secs(),
+                        id: step_id(),
                     });
                     self.redo.clear();
                     self.revision += 1;
@@ -885,6 +925,7 @@ impl Session {
             outside: Some(n),
             states: Vec::new(),
             made: now_secs(),
+            id: step_id(),
         };
         self.undo.push(step);
         self.redo.clear();
@@ -981,7 +1022,7 @@ impl Session {
         let selection = std::mem::replace(&mut self.view.selection, step.selection);
         self.prune_selection();
         self.revision += 1;
-        Step { title: step.title, ops, selection, comments, outside: step.outside, states, made: step.made }
+        Step { title: step.title, ops, selection, comments, outside: step.outside, states, made: step.made, id: step.id }
     }
 
     /// Drops selected ids that no longer exist.

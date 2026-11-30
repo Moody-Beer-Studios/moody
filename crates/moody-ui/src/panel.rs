@@ -29,10 +29,13 @@ pub(crate) enum Lower {
     Editor,
     /// The Arrangement panel (`arrpanel.rs`).
     Arrangement,
+    /// The undo history (`historywindow.rs`).
+    History,
 }
 
 impl Lower {
-    pub const ALL: [Lower; 6] = [Lower::Mixer, Lower::Render, Lower::Click, Lower::Media, Lower::Editor, Lower::Arrangement];
+    pub const ALL: [Lower; 7] =
+        [Lower::Mixer, Lower::Render, Lower::Click, Lower::Media, Lower::Editor, Lower::Arrangement, Lower::History];
 
     /// As the view file keeps it.
     pub fn name(self) -> &'static str {
@@ -43,6 +46,7 @@ impl Lower {
             Lower::Media => "media",
             Lower::Editor => "editor",
             Lower::Arrangement => "arrangement",
+            Lower::History => "history",
         }
     }
 
@@ -51,7 +55,7 @@ impl Lower {
     }
 
     /// The panels that can live in a window of their own (`panelwindow.rs`), and which: the
-    /// mixer and the Editor, then the three tasks.
+    /// mixer and the Editor, then the tasks.
     pub fn slot(self) -> Option<usize> {
         match self {
             Lower::Mixer => Some(0),
@@ -59,6 +63,7 @@ impl Lower {
             Lower::Render => Some(2),
             Lower::Media => Some(3),
             Lower::Arrangement => Some(4),
+            Lower::History => Some(5),
             Lower::Click => None,
         }
     }
@@ -66,7 +71,7 @@ impl Lower {
     /// A task (the design page's `lower`): opened, used and closed, always in a window of its
     /// own, never in the lower zone. Nothing in it follows the playhead.
     pub fn task(self) -> bool {
-        matches!(self, Lower::Render | Lower::Media | Lower::Arrangement)
+        matches!(self, Lower::Render | Lower::Media | Lower::Arrangement | Lower::History)
     }
 
     /// Its window's title.
@@ -77,6 +82,7 @@ impl Lower {
             Lower::Render => "Render",
             Lower::Media => "Media files",
             Lower::Arrangement => "Arrangement",
+            Lower::History => "Undo history",
             Lower::Click => "Click",
         }
     }
@@ -414,6 +420,7 @@ impl App {
             Lower::Media => self.media_panel(ui, &painter, zone),
             Lower::Editor => self.editor_panel(ui, &painter, zone),
             Lower::Arrangement => self.arrangement_panel(ui, &painter, zone),
+            Lower::History => self.history_panel(ui, &painter, zone),
         }
         self.show_tip(ui);
     }

@@ -29,6 +29,7 @@ impl Session {
             outside: None,
             states: vec![(fx, before)],
             made: now_secs(),
+            id: super::step_id(),
         });
         self.redo.clear();
         true
@@ -79,6 +80,9 @@ impl Session {
         self.commit_preview();
         let skip = self.undo.len().saturating_sub(limit);
         self.undo.drain(..skip);
+        if skip > 0 && self.saved_step == Some(0) {
+            self.saved_step = None;
+        }
         self.forget_unused_states();
         let steps = |steps: &[Step]| -> Vec<Value> { steps.iter().filter(|s| s.outside.is_none()).map(step_json).collect() };
         let pieces: serde_json::Map<String, Value> = self.states.pieces().map(|(id, p)| (id.text(), Value::from(p))).collect();
@@ -113,6 +117,9 @@ impl Session {
         }
         let n = undo.len() + redo.len();
         (self.undo, self.redo, self.states) = (undo, redo, states);
+        // The document as it is opened is the one these steps lead to.
+        self.saved_step = Some(self.undo.last().map_or(0, |s| s.id));
+        self.kept = n > 0;
         Ok(n)
     }
 }
@@ -176,5 +183,6 @@ fn step_of(v: &Value) -> Result<Step, String> {
         outside: None,
         states,
         made: v["made"].as_u64().unwrap_or(0),
+        id: super::step_id(),
     })
 }
