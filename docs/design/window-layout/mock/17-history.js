@@ -18,13 +18,14 @@ const H0 = () => [
   { n: 'Set tempo', on: '104 bpm · 9 items', t: '13:31', k: ['tempo', 'vox.take3.pos', 'bass.riff.pos', 'gr.items.pos'] },
   { n: 'Add fx', on: 'Saturator on Bass', t: '13:33', k: ['bass.fx.sat'] },
   { n: 'Set fx parameter', on: 'Saturator · drive', t: '13:36', k: ['bass.fx.sat.drive'] },
+  { n: 'Helix Native: Drive', on: 'Guitar Left · 4.5 → 6.2', t: '13:38', k: ['gl.fx.helix'], what: 'Changed in Helix Native’s window: undo loads its old state' },
   { n: 'Pan Guitar Left', on: 'L40 → L100', t: '13:40', k: ['gl.pan'], what: 'Pan of Guitar Left, L40 → L100' },
   { n: 'Rename section', on: 'Riff 1 → Verse', t: '13:41', k: ['sections.riff1'] },
   { n: 'Delete items', on: 'Vocal', t: '13:44', k: ['vox.vocal2'] },
   { n: 'Mute tracks', on: 'Click', t: '13:46', k: ['click.mute'] },
   { n: 'Move items', on: '2 items', t: '13:47', k: ['gr.items.pos'] },
 ];
-S.hist = { L: H0(), at: 15, ask: null, clock: 52 }; // at: the line of the state you are in; ask: a step that cannot go alone
+S.hist = { L: H0(), at: 16, ask: null, clock: 52 }; // at: the line of the state you are in; ask: a step that cannot go alone
 const hTouch = (a, b) => a === b || a.startsWith(b + '.') || b.startsWith(a + '.');
 // the later steps, up to the present, that changed what step i changed, and those that changed what they changed
 function hLater(i) {
@@ -78,6 +79,6 @@ win.addEventListener('keydown', e => {
   if (e.key === 'Escape' && S.hist.ask) { S.hist.ask = null; render(); }
 }, true);
 Object.assign(DEMOS, {
-  history: () => { calm(); S.lower = false; S.hist = { L: H0(), at: 15, ask: null, clock: 52 }; S.task.history = { x: 900, y: 70 }; S.msg = 'A click on a line goes to the state after it; the dim lines are what redo brings back'; },
+  history: () => { calm(); S.lower = false; S.hist = { L: H0(), at: 16, ask: null, clock: 52 }; S.task.history = { x: 900, y: 70 }; S.msg = 'A click on a line goes to the state after it; the dim lines are what redo brings back'; },
   historyalone: () => { DEMOS.history(); ACT2.histalone('5'); },
 });
