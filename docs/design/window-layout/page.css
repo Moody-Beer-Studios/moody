@@ -834,3 +834,27 @@ td.k { white-space: nowrap; }
 .sxitem svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .sxitem path { stroke: var(--c); stroke-width: 1; vector-effect: non-scaling-stroke; opacity: .8; }
 .sxfig { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+
+/* The History window (proposal, #history) */
+.owin[data-ow="history"] .ot .where { display: none; }
+.lower.hist { background: var(--panel); display: flex; flex-direction: column; }
+.hlist { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 6px; display: grid; align-content: start; scrollbar-width: thin; }
+.hrow { height: 22px; display: grid; grid-template-columns: 36px minmax(0, auto) minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 11px; padding: 0 6px; border-radius: 3px; white-space: nowrap; cursor: pointer; }
+.hrow span { overflow: hidden; text-overflow: ellipsis; }
+.hrow .ht { font: 10px var(--f-mono); color: var(--faint); }
+.hrow .ho { color: var(--dim); }
+.hrow:hover { background: var(--btn); }
+.hrow.now { background: var(--btn); box-shadow: inset 2px 0 0 var(--accent); font-weight: 600; }
+.hrow.later { opacity: .45; font-style: italic; }
+.hrow.gone .hn { text-decoration: line-through; color: var(--dim); }
+.hrow.clash { box-shadow: inset 2px 0 0 var(--muted); background: color-mix(in srgb, var(--muted) 14%, transparent); }
+.hrow.asked { background: var(--btn); }
+.hrow .halone { visibility: hidden; height: 18px; padding: 0 7px; font-size: 10.5px; }
+.hrow:hover .halone, .hrow.asked .halone { visibility: visible; }
+.hmark { height: 18px; display: flex; align-items: center; gap: 8px; font-size: 10px; color: var(--faint); padding: 0 6px; cursor: pointer; }
+.hmark::before, .hmark::after { content: ''; height: 1px; background: var(--line); flex: 1; }
+.hmark:first-child::before { flex: 0 0 30px; }
+.hmark.later { opacity: .45; }
+.hask { display: flex; align-items: center; gap: 6px; margin: 2px 0 4px 44px; padding: 5px 6px; border-radius: 4px; font-size: 11px; color: var(--text); background: color-mix(in srgb, var(--muted) 10%, var(--bg)); border: 1px solid color-mix(in srgb, var(--muted) 35%, transparent); }
+.hask .sbt { height: 20px; }
+.hfoot { flex: none; height: 26px; display: flex; align-items: center; padding: 0 12px; border-top: 1px solid var(--line); font-size: 10.5px; color: var(--faint); }
