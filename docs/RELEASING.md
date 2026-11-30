@@ -24,9 +24,9 @@ Change the drawing there, run it on a Mac (for `iconutil`), and commit what it w
    secrets: a release is never unsigned on macOS.
 4. Look the draft over on GitHub (Releases), edit the notes, and publish it.
 
-A push that changes `packaging/` or the workflow is a dry run: the same builds, kept for
-14 days as the run's artifacts, and no release. Once the workflow is on the default branch,
-**Run workflow** on its page does the same.
+The tag is the only push that starts the workflow. A dry run (the same builds, kept for 14 days
+as the run's artifacts, and no release) is run by hand from any branch: `gh workflow run
+release.yml --ref <branch>`, or **Run workflow** on its page.
 
 ## macOS signing
 
