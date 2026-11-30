@@ -11,8 +11,10 @@ below -100 dB; one that the import's report names does not.
 
 Found on the fixtures (2026-11-29, REAPER 7.86): `items` and `mix` cancel to -157 dB or
 lower wherever the report names nothing (takes, reversed items, volumes, pans, mutes,
-solos, phase, folders, sends); the item with a take pan, the 1.5x item, the pitched item,
-the send with a pan and the track with no master send do not.
+solos, phase, folders, sends); the item with a take pan, the pitched item and the send with
+a pan do not. Since 2026-11-30 the 1.5x item and the track with no master send cancel too
+(a play rate is a warp; a track that goes nowhere is muted); `song` is in the fixtures'
+README.
 """
 
 import math
