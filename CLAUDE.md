@@ -57,6 +57,14 @@ clippy --workspace --all-targets`, and prints only the failures, the warnings an
 `tools/check.sh --quick moody-ui` tests and lints one crate. `--verbose` also prints each step's
 output and how long it took (CI's `verbose` input, for a manual run).
 
+CI (`.github/workflows/ci.yml`) never starts on its own: no push, branch or pull request runs
+it, because the minutes are limited and there are many pull requests. `tools/check.sh` run
+locally is the check; with it clean, merge. Start CI by hand only when another platform really
+must be seen (Windows, or macOS with `-f macos=true`): `gh workflow run ci.yml --ref <branch>`,
+or where only `gh api` works, `gh api -X POST repos/berendkleinhaneveld/moody/actions/workflows/ci.yml/dispatches
+-f ref=<branch> -f 'inputs[macos]=true'`.
+The Release workflow starts only on a `v*` tag or by hand (`docs/RELEASING.md`).
+
 Each crate's integration tests are one binary, `tests/it/`: `main.rs` declares each file
 as a module, and shared helpers (`rig` in moody-ui, `common` in moody-plugins) are modules
 of it too, used with `use crate::rig::*`. Tests of all modules run side by side in one

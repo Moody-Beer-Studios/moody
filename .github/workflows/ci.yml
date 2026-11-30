@@ -1,9 +1,8 @@
 # What tools/check.sh runs before every commit (rustfmt, the tests, clippy), on Linux and
-# Windows for every push to master, and when run by hand (from any branch). Other branches and
-# pull requests get no run: the minutes are limited, and every commit is checked on a Mac before
-# it is made. macOS runs only when asked: its minutes cost ten times Linux's.
-#
-# A push that only changes docs/ runs nothing (the design page's exports); a manual run still can.
+# Windows, only when run by hand (`gh workflow run ci.yml --ref <branch>`, from any branch). No
+# push or pull request starts it: the minutes are limited, every commit is checked with
+# tools/check.sh before it is made, and a run is asked for only when another platform must be
+# seen. macOS runs only when asked: its minutes cost ten times Linux's.
 #
 # A failed run keeps its logs and what the rig drew and wrote (target/tmp/look, target/tmp/listen)
 # as an artifact: how Windows draws a test's window, without a Windows machine.
@@ -11,11 +10,6 @@
 name: CI
 
 on:
-  push:
-    branches: [master]
-    # The design page's exports and the other docs change no code.
-    paths-ignore:
-      - 'docs/**'
   workflow_dispatch:
     inputs:
       macos:

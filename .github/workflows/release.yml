@@ -3,8 +3,8 @@
 # - A tag `vX.Y.Z` (the version in Cargo.toml) makes a draft GitHub Release with all of them
 #   and their checksums, to look at and publish by hand. One with a suffix (`v0.2.0-rc.1`)
 #   is marked a pre-release.
-# - A push to master that changes the packaging, or a manual run, is a dry run: the same builds, kept
-#   as the run's artifacts, and no release.
+# - A manual run from a branch is a dry run: the same builds, kept as the run's artifacts, and no
+#   release. Pushes to branches start nothing.
 #
 # The macOS app is signed and notarised when the Apple secrets are set (docs/RELEASING.md),
 # else signed ad hoc. Windows is not signed.
@@ -14,8 +14,6 @@ name: Release
 on:
   push:
     tags: ['v*']
-    branches: [master]
-    paths: ['packaging/**', '.github/workflows/release.yml']
   workflow_dispatch:
 
 concurrency:
