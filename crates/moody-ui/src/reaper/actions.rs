@@ -36,6 +36,9 @@ impl Same {
     }
 }
 
+/// REAPER numbers markers as they were made; Moody counts its sections from the start.
+const NOTE_N: &str = "Moody counts sections and markers from the start of the song";
+
 pub(crate) const SAME: &[Same] = &[
     // Transport.
     main("40044", "Transport: Play/stop", "transport.toggle_play"),
@@ -151,6 +154,17 @@ pub(crate) const SAME: &[Same] = &[
     main("40174", "Markers: Insert region from time selection", "section.add"),
     main("40173", "Markers: Go to next marker/project end", "cursor.next_section"),
     main("40172", "Markers: Go to previous marker/project start", "cursor.previous_section"),
+    // The number keys: in place of Moody's tools, which keep their buttons and menu.
+    main("40161", "Markers: Go to marker 01", "cursor.to_section").with(r#"{"n":1}"#).but(NOTE_N),
+    main("40162", "Markers: Go to marker 02", "cursor.to_section").with(r#"{"n":2}"#).but(NOTE_N),
+    main("40163", "Markers: Go to marker 03", "cursor.to_section").with(r#"{"n":3}"#).but(NOTE_N),
+    main("40164", "Markers: Go to marker 04", "cursor.to_section").with(r#"{"n":4}"#).but(NOTE_N),
+    main("40165", "Markers: Go to marker 05", "cursor.to_section").with(r#"{"n":5}"#).but(NOTE_N),
+    main("40166", "Markers: Go to marker 06", "cursor.to_section").with(r#"{"n":6}"#).but(NOTE_N),
+    main("40167", "Markers: Go to marker 07", "cursor.to_section").with(r#"{"n":7}"#).but(NOTE_N),
+    main("40168", "Markers: Go to marker 08", "cursor.to_section").with(r#"{"n":8}"#).but(NOTE_N),
+    main("40169", "Markers: Go to marker 09", "cursor.to_section").with(r#"{"n":9}"#).but(NOTE_N),
+    main("40160", "Markers: Go to marker 10", "cursor.to_section").with(r#"{"n":10}"#).but(NOTE_N),
     main("41040", "Move edit cursor to start of next measure", "cursor.move_by_bars").with(r#"{"bars":1}"#),
     main("41041", "Move edit cursor to start of current/previous measure", "cursor.move_by_bars").with(r#"{"bars":-1}"#),
     main("41042", "Move edit cursor forward one measure", "cursor.move_by_bars").with(r#"{"bars":1}"#),
