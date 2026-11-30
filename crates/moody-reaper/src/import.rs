@@ -9,6 +9,7 @@
 //! Media files are not read here: the caller says what each one is (`Media`), so this crate
 //! needs neither the engine nor a decoder.
 
+use crate::fx;
 use crate::rpp::{Chunk, Node, Rpp};
 use moody_model::{
     Clip, Colour, Content, Control, ControlKind, Fade, FadeShape, Input, Item, Lane, Midi, MidiIn, Note, PPQ, Project, Section,
@@ -51,10 +52,12 @@ pub fn import(rpp: &Rpp, dir: &Path, probe: &mut dyn FnMut(&Path) -> Result<Medi
         project: Project::new(),
         report: Vec::new(),
         windows: false,
+        bpm: 120.0,
     };
     let root = &rpp.root;
     let windows = root.args().get(1).is_some_and(|v| v.contains("win"));
     cx.windows = windows;
+    cx.bpm = root.get("TEMPO").map_or(120.0, |v| num(&v, 0, 120.0));
     cx.project.props.tempo = tempo(root, &mut cx.report);
     cx.project.props.sections = sections(root, windows);
     if let Some(v) = root.get("MASTER_VOLUME") {
@@ -63,8 +66,8 @@ pub fn import(rpp: &Rpp, dir: &Path, probe: &mut dyn FnMut(&Path) -> Result<Medi
             cx.report.push("The master's pan is left out: Moody's master has none.".into());
         }
     }
-    if let Some(fx) = root.chunk("MASTERFXLIST") {
-        report_fx("the master", fx, &mut cx.report);
+    if let Some(chain) = root.chunk("MASTERFXLIST") {
+        cx.project.props.master.fx = fx::chain("the master", chain, cx.bpm, &mut cx.report);
     }
     tracks(root, &mut cx);
     let Cx { project, report, .. } = cx;
@@ -80,6 +83,8 @@ struct Cx<'a> {
     project: Project,
     report: Vec<String>,
     windows: bool,
+    /// The tempo at the start, for delays set in notes.
+    bpm: f64,
 }
 
 impl Cx<'_> {
@@ -201,17 +206,6 @@ fn sections(root: &Chunk, windows: bool) -> Vec<Section> {
     }
     out.sort_by(|a, b| a.start.total_cmp(&b.start));
     out
-}
-
-fn report_fx(whose: &str, chain: &Chunk, report: &mut Vec<String>) {
-    for node in &chain.body {
-        if let Node::Chunk(fx) = node
-            && matches!(fx.name(), "VST" | "CLAP" | "JS" | "AU" | "DX" | "LV2")
-        {
-            let name = fx.args().first().cloned().unwrap_or_else(|| fx.name().to_owned());
-            report.push(format!("The effect {name} on {whose} is left out: plug-ins come across in a later step."));
-        }
-    }
 }
 
 /// The tracks, in the file's order, made into a tree by their folder depths (`ISBUS 1 1` opens
@@ -336,8 +330,8 @@ fn track(chunk: &Chunk, index: usize, cx: &mut Cx) -> Track {
     if chunk.get("HWOUT").is_some() {
         cx.report.push(format!("{name} goes to hardware outputs of its own in Reaper; they are left out."));
     }
-    if let Some(fx) = chunk.chunk("FXCHAIN") {
-        report_fx(&name, fx, &mut cx.report);
+    if let Some(chain) = chunk.chunk("FXCHAIN") {
+        t.props.fx = fx::chain(&name, chain, cx.bpm, &mut cx.report);
     }
     for env in ["VOLENV2", "PANENV2", "MUTEENV", "VOLENV", "PANENV", "PARMENV"] {
         if chunk.chunk(env).is_some_and(|e| e.get("PT").is_some()) {
@@ -448,8 +442,8 @@ fn make(item: &Chunk, take: &Take, first: bool, track: &str, cx: &mut Cx) -> Opt
     let name = take.get("NAME").and_then(|v| v.into_iter().next());
     let label = name.clone().unwrap_or_else(|| format!("at {start:.3} s"));
     let speed = Speed::of(take);
-    if let Some(fx) = take.fx {
-        report_fx(&format!("the item {label} on {track}"), fx, &mut cx.report);
+    if let Some(chain) = take.fx {
+        fx::report_take_fx(&label, track, chain, &mut cx.report);
     }
     let mut made = match source.args().first().map(String::as_str) {
         Some("MIDI") => {

@@ -50,6 +50,17 @@ What the files showed:
   each track in it, whose `MAINSEND` it turns off, and plays its render as an item of its own.
   REAPER writes the render to its default media folder; `song.lua` moves it to `Audio/`.
 - A take's effects are a `<TAKEFX` chunk in the item, after the take's source.
+- Plug-in state (`fx`, `stock`): a `<VST` chunk is base64, each line decodable alone: the id, a
+  magic, the pins, the data's size, the data, the program's name. A VST3's data is the
+  component's state (`u32` size, `u32` 1, bytes) and the controller's after it: Surge XT's
+  component holds exactly what its CLAP twin saved. A CLAP's is its `<STATE>`, raw.
+- Reaper's own effects are VST2, each with a layout of its own (`moody-reaper/src/fx.rs`).
+  `stock.lua` sets parameters of ReaComp, ReaGate, ReaLimit, ReaEQ, ReaDelay and ReaVerbate
+  and writes `stock.txt`, what REAPER showed for each, which the import is checked against.
+  Rendered by hand-written chunks: ReaDelay's musical length is in eighth notes; ReaEQ's
+  band types are 0 low shelf, 1 high shelf, 2, 8 and 9 bells, 3 low-pass and 4 high-pass at
+  12 dB an octave, 5 all-pass, 6 notch, 7 and 10 band-pass; ReaVerb's echo generator decays
+  from its fourth value to its fifth over its length (its second, in ms, after the first).
 
 `song` against REAPER's render (2026-11-30): the frozen folder, the take with a flat ReaEQ and
 the 0.8x take cancel (the folder to -57 dB: REAPER's render of a freeze is not its live mix to

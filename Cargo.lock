@@ -2548,6 +2548,7 @@ name = "moody-reaper"
 version = "0.1.0"
 dependencies = [
  "hound",
+ "moody-dsp",
  "moody-model",
 ]
 
