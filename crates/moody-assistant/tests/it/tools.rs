@@ -63,8 +63,20 @@ fn actions_lists_what_can_be_proposed_with_their_arguments_and_not_the_comments(
         text.contains("- item.set_gain \"Set item gain\", arguments:\n    db (number, required): Level in decibels"),
         "{text}"
     );
-    let all = said(run(&s, &Target::Song, &call("actions", json!({}))));
-    assert!(all.contains("item.set_gain") && !all.contains("comment."), "the comments are not proposed");
+    let items = said(run(&s, &Target::Song, &call("actions", json!({ "group": "item" }))));
+    assert!(items.contains("- item.set_gain \"Set item gain\"") && !items.contains("track."), "{items}");
+    let gain = said(run(&s, &Target::Song, &call("actions", json!({ "group": "item", "find": "gain" }))));
+    assert!(gain.contains("item.set_gain") && gain.contains("arguments:") && !gain.contains("track."), "{gain}");
+    assert!(said(run(&s, &Target::Song, &call("actions", json!({ "group": "nothing" })))).starts_with("There is no group"));
+}
+
+#[test]
+fn actions_with_nothing_asked_lists_the_groups_with_a_count_and_a_title_or_two_each() {
+    let (s, _) = song();
+    let groups = said(run(&s, &Target::Song, &call("actions", json!({}))));
+    assert!(groups.lines().any(|l| l.starts_with("- item (") && l.ends_with(", …")), "{groups}");
+    assert!(!groups.contains("item.set_gain") && !groups.contains("- comment"), "no ids, and the comments are not proposed");
+    assert!(groups.len() < 3_000, "the groups are a small answer: {} bytes", groups.len());
 }
 
 #[test]
