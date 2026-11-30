@@ -308,11 +308,17 @@ fn adding_a_plugin_is_one_undo_step_and_unknown_ones_are_refused() {
     let fx = s.add_gain(track);
     s.plugins.set_param(fx, PARAM_GAIN, 3.0);
     s.wait(0.01);
+    // The change of its settings is a step of its own, ended by the action that follows.
+    s.act("edit.undo", json!({}));
+    s.wait(0.01);
+    assert_eq!(s.value(fx, PARAM_GAIN), Some(1.0), "the change undone first");
     s.act("edit.undo", json!({}));
     assert!(s.fx(track).is_empty());
     s.wait(0.01);
     assert!(!s.plugins.is_running(fx));
     s.act("edit.redo", json!({}));
+    s.act("edit.redo", json!({}));
+    s.wait(0.01);
     assert_eq!(s.fx(track)[0].id, fx);
     assert_eq!(s.value(fx, PARAM_GAIN), Some(3.0), "it comes back as it went");
     assert!(near(s.render()[MID], 3.0));

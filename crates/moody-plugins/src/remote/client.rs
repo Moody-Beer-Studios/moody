@@ -805,12 +805,15 @@ impl Backend for RemoteBackend {
         let patience = remote.shared.stall.clamp(Duration::from_secs(1), CALL);
         match remote.call(Ask::SaveState, patience) {
             Ok(Reply::State(state)) => {
-                // A copy asked for before this one is older: its answer is not taken.
-                if let Some(ask) = remote.state_ask.take() {
+                let state = base64::decode(&state).map_err(|e| PluginError(e.to_string()))?;
+                // A copy asked for before this one is older: its answer is not taken, and
+                // this one is its answer instead, so that whoever asked is not left waiting.
+                let asked = remote.state_ask.take();
+                if let Some(ask) = asked {
                     remote.dropped.insert(ask);
                 }
-                remote.state_got = None;
-                base64::decode(&state).map_err(|e| PluginError(e.to_string()))
+                remote.state_got = (asked.is_some() || remote.state_got.is_some()).then(|| state.clone());
+                Ok(state)
             }
             Ok(_) => Err(PluginError("its helper answered something else".into())),
             Err(fault) => Err(PluginError(fault.text())),
