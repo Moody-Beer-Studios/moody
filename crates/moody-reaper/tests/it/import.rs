@@ -4,7 +4,7 @@ use moody_model::{Colour, Content, ControlKind, Fade, FadeShape, Input, Item, Pr
 use moody_reaper::{Imported, Media, Rpp, import};
 use std::path::{Path, PathBuf};
 
-fn dir() -> PathBuf {
+pub(crate) fn dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/files/reaper")
 }
 
@@ -19,7 +19,7 @@ fn probe(path: &Path) -> Result<Media, String> {
     })
 }
 
-fn open(name: &str) -> Imported {
+pub(crate) fn open(name: &str) -> Imported {
     let text = std::fs::read_to_string(dir().join(format!("{name}.rpp"))).unwrap();
     let imported = import(&Rpp::parse(&text).unwrap(), &dir(), &mut probe);
     // What it made is a document Moody reads back as it is.
@@ -31,7 +31,7 @@ fn tracks(p: &Project) -> Vec<&Track> {
     p.all_tracks()
 }
 
-fn named<'a>(p: &'a Project, name: &str) -> &'a Track {
+pub(crate) fn named<'a>(p: &'a Project, name: &str) -> &'a Track {
     tracks(p).into_iter().find(|t| t.props.name == name).unwrap_or_else(|| panic!("no track {name}"))
 }
 
@@ -265,10 +265,6 @@ fn fixed_lanes_keep_their_lanes_and_only_the_lanes_that_play_are_heard() {
 }
 
 #[test]
-fn effects_and_envelopes_are_reported_until_they_come_across() {
-    let fx = open("fx").report.join("\n");
-    for name in ["ReaEQ", "ReaComp", "delay/delay", "VST3: Surge XT Effects", "CLAP: Surge XT Effects"] {
-        assert!(fx.contains(name), "{fx}");
-    }
+fn envelopes_are_reported_until_they_come_across() {
     assert!(open("env").report.iter().any(|l| l.contains("VOLENV2")));
 }
