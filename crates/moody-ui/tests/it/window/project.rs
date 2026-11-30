@@ -41,7 +41,9 @@ fn an_idea_saves_itself_and_opens_again_with_its_waveforms() {
     assert_eq!(reopened.app.session().project(), &saved);
     assert_eq!(reopened.app.store(), Some(&store));
     assert!(reopened.vertices > 800, "only {} waveform vertices after reopening", reopened.vertices);
-    assert!(!reopened.app.session().dirty() && reopened.app.session().undo_title().is_none());
+    assert!(!reopened.app.session().dirty());
+    // And its undo history, kept with it (#history).
+    assert_eq!(reopened.app.session().undo_titles(), rig.app.session().undo_titles());
 }
 
 #[test]

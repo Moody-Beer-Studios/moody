@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 mod batch;
 mod comments;
+mod settings;
 
 pub use comments::{Author, secs_at, ticks_at};
 pub(crate) use comments::{TimeMove, TimeMoves};
@@ -135,6 +136,17 @@ struct Step {
     /// A change to something outside the document that the window keeps under this number
     /// (a drum map's file): crossing the step hands it out (`take_outside`).
     outside: Option<u64>,
+    /// The plug-ins' settings on the other side, by reference into `Session::states`: a
+    /// change made in a plug-in's window (`record_settings`). Crossing the step writes them
+    /// into the slots and hands them out for the running plug-ins (`take_loads`).
+    states: Vec<(moody_model::FxId, Option<crate::states::StateRef>)>,
+    /// When the step was made, in seconds since 1970.
+    made: u64,
+}
+
+/// Now, in seconds since 1970, for a step's time.
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// One finished change to the document, as the edits that made it: replaying `ops` in
@@ -162,6 +174,10 @@ pub struct Session {
     preview: Option<Preview>,
     /// Finished changes that `take_changes` has not handed out yet.
     changes: Vec<Change>,
+    /// The plug-ins' states the history refers to.
+    states: crate::states::States,
+    /// Settings that crossing a step gave plug-in slots, for the running plug-ins to load.
+    loads: Vec<(moody_model::FxId, Option<String>)>,
     /// While a drag is previewed, where `transact` leaves its change instead of `changes`.
     holding: bool,
     held: Option<Change>,
@@ -423,6 +439,8 @@ impl Session {
             actions: actions::standard(),
             preview: None,
             changes: Vec::new(),
+            states: Default::default(),
+            loads: Vec::new(),
             holding: false,
             held: None,
             held_shown: BTreeSet::new(),
@@ -569,6 +587,12 @@ impl Session {
     /// running plug-in holds anyway. The crash journal gets it as a change of its own.
     /// Returns false when there is no such plug-in slot or it holds that state already.
     pub fn store_fx_state(&mut self, id: moody_model::FxId, state: Option<String>) -> bool {
+        self.write_state("Plug-in settings", id, state)
+    }
+
+    /// Writes `state` into the slot `id` as an edit the crash journal gets, titled `title`.
+    /// False when there is no such plug-in slot or it holds that state already.
+    fn write_state(&mut self, title: &str, id: moody_model::FxId, state: Option<String>) -> bool {
         let set = |fx: &mut Vec<moody_model::FxSlot>| {
             let slot = fx.iter_mut().find(|s| s.id == id)?;
             let moody_model::FxKind::Plugin { state: stored, .. } = &mut slot.kind else { return None };
@@ -589,7 +613,7 @@ impl Session {
         if op.clone().apply(&mut self.project).is_err() {
             return false;
         }
-        self.changes.push(Change { title: "Plug-in settings".into(), ops: vec![op] });
+        self.changes.push(Change { title: title.into(), ops: vec![op] });
         self.revision += 1;
         true
     }
@@ -826,6 +850,8 @@ impl Session {
                         selection: before.selection,
                         comments: back,
                         outside: None,
+                        states: Vec::new(),
+                        made: now_secs(),
                     });
                     self.redo.clear();
                     self.revision += 1;
@@ -857,6 +883,8 @@ impl Session {
             selection: self.view.selection.clone(),
             comments: Vec::new(),
             outside: Some(n),
+            states: Vec::new(),
+            made: now_secs(),
         };
         self.undo.push(step);
         self.redo.clear();
@@ -873,11 +901,11 @@ impl Session {
         self.undo.len()
     }
 
-    /// How many bytes the undo and redo steps' edits take, written as JSON: what keeping
-    /// the history costs.
+    /// About how many bytes the undo and redo steps take, their edits written as JSON and
+    /// the plug-ins' states they refer to: what keeping the history costs.
     pub fn history_bytes(&self) -> usize {
-        let size = |step: &Step| serde_json::to_vec(&step.ops).map_or(0, |b| b.len());
-        self.undo.iter().chain(&self.redo).map(size).sum()
+        let size = |step: &Step| serde_json::to_vec(&step.ops).map_or(0, |b| b.len()) + step.states.len() * 64;
+        self.undo.iter().chain(&self.redo).map(size).sum::<usize>() + self.states.bytes()
     }
 
     /// The title of the step `undo` would take back.
@@ -914,9 +942,10 @@ impl Session {
             return true;
         }
         put_back_states(&self.project, &mut step.ops);
-        let change = Change { title: format!("Undo {}", step.title), ops: step.ops.clone() };
+        if !step.ops.is_empty() {
+            self.changes.push(Change { title: format!("Undo {}", step.title), ops: step.ops.clone() });
+        }
         let back = self.cross(step);
-        self.changes.push(change);
         self.redo.push(back);
         true
     }
@@ -930,9 +959,10 @@ impl Session {
             return true;
         }
         put_back_states(&self.project, &mut step.ops);
-        let change = Change { title: format!("Redo {}", step.title), ops: step.ops.clone() };
+        if !step.ops.is_empty() {
+            self.changes.push(Change { title: format!("Redo {}", step.title), ops: step.ops.clone() });
+        }
         let back = self.cross(step);
-        self.changes.push(change);
         self.undo.push(back);
         true
     }
@@ -947,10 +977,11 @@ impl Session {
         }
         ops.reverse();
         leave_out_states(&self.project, &mut ops);
+        let states = step.states.into_iter().map(|(fx, state)| (fx, self.cross_settings(&step.title, fx, state))).collect();
         let selection = std::mem::replace(&mut self.view.selection, step.selection);
         self.prune_selection();
         self.revision += 1;
-        Step { title: step.title, ops, selection, comments, outside: step.outside }
+        Step { title: step.title, ops, selection, comments, outside: step.outside, states, made: step.made }
     }
 
     /// Drops selected ids that no longer exist.
@@ -1027,15 +1058,23 @@ fn leave_out_states(project: &Project, ops: &mut [Op]) {
     }
 }
 
-/// Gives each plug-in slot of a step that the project has the state it has now.
-fn put_back_states(project: &Project, ops: &mut [Op]) {
-    let mut states: Option<HashMap<moody_model::FxId, Option<String>>> = None;
-    for slot in chains_of(ops) {
-        let states = states.get_or_insert_with(|| plugin_states(project));
-        if let moody_model::FxKind::Plugin { state, .. } = &mut slot.kind
-            && let Some(now) = states.get(&slot.id)
-        {
-            *state = now.clone();
+/// Gives each plug-in slot of a step the state it has now: the project's, or, for a slot
+/// the project has not (one that an earlier edit of the step takes out and a later one
+/// puts back, as a macro can), the state an earlier edit of the step carried.
+pub(crate) fn put_back_states(project: &Project, ops: &mut [Op]) {
+    if chains_of(ops).next().is_none() {
+        return;
+    }
+    let mut known = plugin_states(project);
+    for op in ops.iter_mut() {
+        for slot in chains_of(std::slice::from_mut(op)) {
+            let moody_model::FxKind::Plugin { state, .. } = &mut slot.kind else { continue };
+            match known.get(&slot.id) {
+                Some(now) => *state = now.clone(),
+                None => {
+                    known.insert(slot.id, state.clone());
+                }
+            }
         }
     }
 }

@@ -253,6 +253,7 @@ impl Rig {
     /// Lets `secs` of window time pass.
     pub fn wait(&mut self, secs: f64) {
         self.app.advance_device(secs);
+        self.app.plugins_mut().pass_time(secs);
         self.time += secs;
         self.frame(vec![], NONE);
     }
@@ -262,6 +263,7 @@ impl Rig {
     pub fn hold(&mut self, secs: f64, modifiers: Modifiers) {
         for _ in 0..(secs * 60.0).round() as usize {
             self.app.advance_device(1.0 / 60.0);
+            self.app.plugins_mut().pass_time(1.0 / 60.0);
             self.frame(vec![], modifiers);
         }
     }

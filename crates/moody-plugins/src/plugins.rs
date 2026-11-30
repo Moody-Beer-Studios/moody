@@ -76,7 +76,7 @@ use moody_engine::{
 };
 use moody_model::{FxId, FxKind, FxSlot, PluginFormat, Project, base64};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -133,6 +133,9 @@ impl Front {
 /// being turned asks once it rests, an automated one every couple of seconds.
 const COPY_QUIET: Duration = Duration::from_millis(300);
 const COPY_AT_MOST: Duration = Duration::from_secs(2);
+/// How long after settings the history gave a plug-in what it reports is taken as its
+/// answer to them, not as the user's change.
+const LOAD_QUIET: Duration = Duration::from_millis(500);
 
 /// How often a plug-in's helper may die within `DEATH_WINDOW` before it is no longer loaded
 /// again by itself: twice it is, the third time it stays stopped.
@@ -187,6 +190,9 @@ struct Inner {
     dying: Vec<PluginHandle>,
     /// The state (base64) a slot's instance had when it went.
     kept: HashMap<FxId, String>,
+    /// Time passed without the clock passing it: a test's window time, for when a change of
+    /// settings has settled (`pass_time`).
+    ahead: Duration,
     /// Why a slot's plug-in could not be made. Not tried again until the next scan.
     missing: HashMap<FxId, String>,
     /// The document revision `store_states` last brought up to date.
@@ -310,8 +316,9 @@ struct Live {
     written: Option<String>,
     /// It asked for a restart, which the engine has not finished yet.
     restarting: bool,
-    /// Set from here (`set_param`) since the last `tick`.
+    /// Set from here (`set_param`) since the last `tick`, and which parameters.
     set: bool,
+    set_params: BTreeSet<u32>,
     /// The user has been told that it stopped (`PluginHandle::failure`).
     told_failed: bool,
     /// The user has been told that it does not respond (`PluginHandle::stalled`).
@@ -323,6 +330,36 @@ struct Live {
     copy_due: Option<(Instant, Instant)>,
     /// The title its editor was open with at the last `tick`.
     editor: Option<String>,
+    /// A change of its settings by the user that is not a step of the history yet.
+    burst: Option<Burst>,
+    /// Changes it reports before then follow settings the history gave it, and are no step.
+    quiet_until: Option<Instant>,
+}
+
+/// A change of a plug-in's settings in the making: it becomes a step of the history once
+/// no control is held and the settings have been still for `COPY_QUIET`.
+struct Burst {
+    /// The settings the document had for it when the change began.
+    before: Option<String>,
+    /// When it last changed.
+    last: Instant,
+    /// The parameters changed, for the step's title.
+    params: BTreeSet<u32>,
+    /// The parameters whose control is held (a gesture begun and not ended).
+    held: BTreeSet<u32>,
+}
+
+/// The parameters of plug-ins that automation lanes write, which change without the user.
+fn automated(project: &Project) -> HashSet<(FxId, u32)> {
+    let tracks = project.tracks_flat();
+    let automations = tracks.iter().map(|(t, _)| &t.automation).chain([&project.props.master.automation]);
+    automations
+        .flat_map(|a| a.lanes.iter())
+        .filter_map(|lane| match lane.target {
+            moody_model::AutoTarget::Param { fx, ref param } => Some((fx, param.parse().ok()?)),
+            _ => None,
+        })
+        .collect()
 }
 
 fn settable(handle: &PluginHandle) -> HashSet<u32> {
@@ -425,18 +462,24 @@ impl Inner {
             handle.join_workgroup(Some(group), self.workgroup_serial);
         }
         let settable = settable(&handle);
+        // A plug-in new to the project starts from settings of its own, which the history
+        // needs before the user changes them.
+        let written = job.state.or_else(|| handle.save_state().ok().map(|b| base64::encode(&b)));
         let live = Live {
             copied: handle.helper_pid().is_some(),
             handle,
             settable,
             dirty: false,
-            written: job.state,
+            written,
             restarting: false,
             set: false,
+            set_params: BTreeSet::new(),
             told_failed: false,
             stalled: false,
             copy_due: None,
             editor: None,
+            burst: None,
+            quiet_until: None,
         };
         self.live.insert(job.id, live);
         Some(fx.boxed())
@@ -661,6 +704,7 @@ impl Plugins {
             live: HashMap::new(),
             dying: Vec::new(),
             kept: HashMap::new(),
+            ahead: Duration::ZERO,
             missing: HashMap::new(),
             stored_at: None,
             waker: None,
@@ -946,6 +990,30 @@ impl Plugins {
                 }
             }
             let now = Instant::now();
+            // Settings the history gave a slot (undo, redo) go into its running plug-in.
+            for (fx, state) in session.take_loads() {
+                let Some(state) = state else { continue };
+                if let Some(live) = inner.live.get_mut(&fx) {
+                    if let Ok(bytes) = base64::decode(&state)
+                        && let Err(e) = live.handle.load_state(&bytes)
+                    {
+                        messages.push(format!("“{}” could not take its earlier settings: {}", live.handle.info().name, e.0));
+                        continue;
+                    }
+                    live.written = Some(state);
+                    (live.dirty, live.burst, live.copy_due) = (false, None, None);
+                    live.quiet_until = Some(now + inner.ahead + LOAD_QUIET);
+                } else if let Some(job) = inner.jobs.iter_mut().find(|j| j.id == fx) {
+                    job.state = Some(state);
+                } else {
+                    inner.kept.insert(fx, state);
+                }
+            }
+            // When a change of settings has settled goes by this clock, which a test moves on.
+            let clock = now + inner.ahead;
+            let automated = automated(session.project());
+            let previewing = session.previewing();
+            let mut settled = Vec::new();
             let mut died = Vec::new();
             for (id, live) in inner.live.iter_mut() {
                 let tick = live.handle.tick();
@@ -983,6 +1051,63 @@ impl Plugins {
                 }
                 let set =
                     tick.param_changes.iter().any(|c| matches!(c, ParamChange::Value { id, .. } if live.settable.contains(id)));
+                let ours = live.set;
+                // A change the user made (in its window, or with Moody's controls) begins or
+                // goes on with a step of the history; what automation writes does not.
+                let quiet = live.quiet_until.is_some_and(|until| clock < until);
+                let by_user = tick.param_changes.iter().any(|c| match c {
+                    ParamChange::Value { id: p, .. } => live.settable.contains(p) && !automated.contains(&(*id, *p)),
+                    ParamChange::Begin { .. } | ParamChange::End { .. } => true,
+                });
+                if !quiet && (by_user || ours || tick.state_dirty) {
+                    let burst = live.burst.get_or_insert_with(|| Burst {
+                        before: slot_of(session.project(), *id)
+                            .and_then(|s| match &s.kind {
+                                FxKind::Plugin { state, .. } => state.clone(),
+                                FxKind::Builtin { .. } => None,
+                            })
+                            .or_else(|| live.written.clone()),
+                        last: clock,
+                        params: BTreeSet::new(),
+                        held: BTreeSet::new(),
+                    });
+                    burst.last = clock;
+                    burst.params.extend(std::mem::take(&mut live.set_params));
+                    for change in &tick.param_changes {
+                        match change {
+                            ParamChange::Value { id: p, .. } if live.settable.contains(p) => {
+                                burst.params.insert(*p);
+                            }
+                            ParamChange::Begin { id: p } => {
+                                burst.held.insert(*p);
+                            }
+                            ParamChange::End { id: p } => {
+                                burst.held.remove(p);
+                            }
+                            ParamChange::Value { .. } => {}
+                        }
+                    }
+                }
+                if let Some(burst) = &live.burst
+                    && burst.held.is_empty()
+                    && clock.duration_since(burst.last) >= COPY_QUIET
+                    && !previewing
+                {
+                    let burst = live.burst.take().expect("just seen");
+                    if let Ok(bytes) = live.handle.save_state() {
+                        let after = base64::encode(&bytes);
+                        let name = live.handle.info().name.clone();
+                        let params = live.handle.params();
+                        let named = |p: &u32| params.iter().find(|i| i.id == *p).map(|i| i.name.clone());
+                        let title = match burst.params.iter().collect::<Vec<_>>()[..] {
+                            [p] => named(p).map_or(format!("{name} settings"), |param| format!("{name}: {param}")),
+                            _ => format!("{name} settings"),
+                        };
+                        live.written = Some(after.clone());
+                        live.dirty = false;
+                        settled.push((*id, title, burst.before, after));
+                    }
+                }
                 if tick.state_dirty || set || std::mem::take(&mut live.set) {
                     live.dirty = true;
                     touched = true;
@@ -1002,6 +1127,11 @@ impl Plugins {
                 {
                     live.copy_due = None;
                 }
+            }
+            // A change that has settled is a step of the history.
+            for (id, title, before, after) in settled {
+                session.record_settings(id, &title, before, Some(after));
+                inner.stored_at = None;
             }
             // A plug-in whose helper died is loaded again in a new one, unless it keeps dying.
             for (id, why) in died {
@@ -1342,13 +1472,21 @@ impl Plugins {
         self.with_handle(fx, |h| h.param_text(param, value)).flatten()
     }
 
+    /// Moves the clock that says when a change of settings has settled on by `secs`, as a
+    /// test's window time passes without the time passing.
+    pub fn pass_time(&mut self, secs: f64) {
+        self.inner.borrow_mut().ahead += Duration::from_secs_f64(secs.max(0.0));
+    }
+
     /// Sets a parameter of the plug-in in slot `fx`, as a strip's control does: it is
-    /// heard with the next block and the project has changed. Not an undo step.
+    /// heard with the next block and the project has changed. Once the plug-in's settings
+    /// have been still a moment, the change is a step of the history (`tick`).
     pub fn set_param(&mut self, fx: FxId, param: u32, value: f64) -> bool {
         let mut inner = self.inner.borrow_mut();
         let Some(live) = inner.live.get_mut(&fx) else { return false };
         live.handle.set_param(param, value);
         live.set = true;
+        live.set_params.insert(param);
         true
     }
 

@@ -95,3 +95,145 @@ fn a_deleted_track_comes_back_with_its_plugins_state() {
     assert!(s.undo());
     assert_eq!(state_of(&s, slot).as_deref(), Some("mine"));
 }
+
+#[test]
+fn a_change_in_a_plugins_window_is_a_step_and_undo_hands_the_old_state_out_to_load() {
+    let (mut s, id, slot) = with_plugin("clean");
+    select(&mut s, id);
+    assert!(s.record_settings(slot, "Amp: Drive", Some("clean".into()), Some("crunch".into())));
+    assert_eq!(state_of(&s, slot).as_deref(), Some("crunch"));
+    assert_eq!(s.undo_title(), Some("Amp: Drive"));
+    assert!(s.undo());
+    assert_eq!(state_of(&s, slot).as_deref(), Some("clean"));
+    assert_eq!(s.take_loads(), vec![(slot, Some("clean".to_string()))]);
+    assert!(s.redo());
+    assert_eq!(state_of(&s, slot).as_deref(), Some("crunch"));
+    assert_eq!(s.take_loads(), vec![(slot, Some("crunch".to_string()))]);
+    // The same settings again make no step.
+    assert!(!s.record_settings(slot, "Amp: Drive", Some("crunch".into()), Some("crunch".into())));
+    assert_eq!(s.undo_title(), Some("Amp: Drive"));
+}
+
+#[test]
+fn settings_steps_and_other_steps_undo_in_order() {
+    let (mut s, id, slot) = with_plugin("clean");
+    select(&mut s, id);
+    s.run("track.set_pan", json!({ "pan": 0.5 })).unwrap();
+    s.record_settings(slot, "Amp settings", Some("clean".into()), Some("crunch".into()));
+    s.run("track.set_pan", json!({ "pan": -0.5 })).unwrap();
+    assert!(s.undo());
+    // The pan goes back and the plug-in keeps the settings it has.
+    assert_eq!(s.project().track(id).unwrap().props.pan, 0.5);
+    assert_eq!(state_of(&s, slot).as_deref(), Some("crunch"));
+    assert!(s.take_loads().is_empty());
+    assert!(s.undo());
+    assert_eq!(state_of(&s, slot).as_deref(), Some("clean"));
+    assert!(s.undo());
+    assert_eq!(s.project().track(id).unwrap().props.pan, 0.0);
+    assert_eq!(state_of(&s, slot).as_deref(), Some("clean"));
+}
+
+#[test]
+fn a_knob_turned_on_a_big_state_keeps_one_piece_more() {
+    // Two states that differ in one byte share every piece but one.
+    let mut seed = 1u32;
+    let big: String = (0..93_000)
+        .map(|_| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            char::from(b'A' + (seed >> 24) as u8 % 26)
+        })
+        .collect();
+    let (mut s, _, slot) = with_plugin(&big);
+    let mut turned = big.clone().into_bytes();
+    turned[50_000] = b'z';
+    let turned = String::from_utf8(turned).unwrap();
+    s.record_settings(slot, "Amp: Drive", Some(big.clone()), Some(turned.clone()));
+    let first = s.history_state_bytes();
+    assert!(first >= big.len());
+    let mut again = turned.clone().into_bytes();
+    again[60_000] = b'z';
+    s.record_settings(slot, "Amp: Drive", Some(turned), Some(String::from_utf8(again).unwrap()));
+    assert!(s.history_state_bytes() - first <= 4096, "a second state kept {} bytes more", s.history_state_bytes() - first);
+}
+
+#[test]
+fn a_macro_that_fails_puts_a_plugins_state_back() {
+    let (mut s, id, slot) = with_plugin("mine");
+    select(&mut s, id);
+    let plan = vec![
+        moody_core::Planned { step: "1".into(), action: "track.set_pan".into(), args: json!({ "pan": 0.5 }) },
+        moody_core::Planned { step: "2".into(), action: "no.such_action".into(), args: Value::Null },
+    ];
+    assert!(s.run_plan("Both", &plan).is_err());
+    assert_eq!(state_of(&s, slot).as_deref(), Some("mine"));
+}
+
+mod kept {
+    use super::*;
+    use moody_core::{Kept, Store, load_history, save_history};
+    use std::path::{Path, PathBuf};
+
+    fn scratch(test: &str) -> PathBuf {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        moody_core::canonical(&dir).unwrap()
+    }
+
+    fn first_with_pan(first: &Project, id: TrackId) -> Project {
+        let mut p = first.clone();
+        let props = TrackProps { pan: 0.5, ..p.track(id).unwrap().props.clone() };
+        Op::SetTrack { id, props }.apply(&mut p).unwrap();
+        p
+    }
+
+    fn reopen(store: &Store) -> Session {
+        let (_, project) = Store::open(&store.document()).unwrap();
+        Session::new(project)
+    }
+
+    #[test]
+    fn the_history_is_kept_with_the_project_and_undoes_after_opening_again() {
+        let dir = scratch("history_kept");
+        let store = Store::create(&dir.join("Song")).unwrap();
+        let (mut s, id, slot) = with_plugin("clean");
+        let first = s.project().clone();
+        select(&mut s, id);
+        s.run("track.set_pan", json!({ "pan": 0.5 })).unwrap();
+        s.record_settings(slot, "Amp settings", Some("clean".into()), Some("crunch".into()));
+        s.run("track.set_gain", json!({ "db": -3.0 })).unwrap();
+        s.undo();
+        store.save(s.project()).unwrap();
+        save_history(&store, &mut s).unwrap();
+
+        let mut again = reopen(&store);
+        assert_eq!(load_history(&store, &mut again).unwrap(), Kept::Steps(4));
+        assert_eq!(again.undo_titles(), vec!["Amp settings", "Set track pan", "Set up"]);
+        assert!(again.redo());
+        assert_eq!(again.project().track(id).unwrap().props.gain_db, -3.0);
+        while again.undo() {}
+        assert!(again.project().tracks.is_empty());
+        // Back up through the plug-in's settings, which come back from the kept pieces.
+        assert!(again.redo() && again.redo());
+        assert_eq!(*again.project(), first_with_pan(&first, id));
+        assert_eq!(state_of(&again, slot).as_deref(), Some("clean"));
+        assert!(again.redo());
+        assert_eq!(state_of(&again, slot).as_deref(), Some("crunch"));
+    }
+
+    #[test]
+    fn a_document_changed_since_drops_the_history() {
+        let dir = scratch("history_stale");
+        let store = Store::create(&dir.join("Song")).unwrap();
+        let (mut s, id, _) = with_plugin("clean");
+        select(&mut s, id);
+        s.run("track.set_pan", json!({ "pan": 0.5 })).unwrap();
+        store.save(s.project()).unwrap();
+        save_history(&store, &mut s).unwrap();
+        s.run("track.set_pan", json!({ "pan": 0.7 })).unwrap();
+        store.save(s.project()).unwrap();
+        let mut again = reopen(&store);
+        assert_eq!(load_history(&store, &mut again).unwrap(), Kept::Stale);
+        assert!(again.undo_titles().is_empty());
+    }
+}
