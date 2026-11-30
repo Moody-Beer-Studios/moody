@@ -1,5 +1,6 @@
 //! A Reaper project made into a Moody one: tracks and folders, items and their takes and
-//! lanes, fades, the mix and its sends, the tempo map, markers and regions, and MIDI.
+//! lanes, fades, play rates and stretch markers (as warps), the mix and its sends, the tempo
+//! map, markers and regions, and MIDI.
 //!
 //! What the fields mean is known from projects REAPER wrote itself through its API
 //! (`tests/files/reaper`, whose README lists what they showed). What has no place in Moody
@@ -12,9 +13,10 @@ use crate::rpp::{Chunk, Node, Rpp};
 use moody_model::{
     Clip, Colour, Content, Control, ControlKind, Fade, FadeShape, Input, Item, Lane, Midi, MidiIn, Note, PPQ, Project, Section,
     Send, Signature, Source, SourceId, TempoMap, TempoPoint, Track, TrackId,
+    warp::{MARKER_GAP, Warp, WarpMarker},
 };
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 /// What the caller found a media file to be.
@@ -83,7 +85,8 @@ struct Cx<'a> {
 impl Cx<'_> {
     /// The source of `file` as an item names it, with its length in seconds.
     fn source(&mut self, file: &str) -> Option<(SourceId, f64)> {
-        let path = self.dir.join(file);
+        // Reaper writes `./Audio/…`: the `.` is dropped so that one file has one path.
+        let path: PathBuf = self.dir.join(file).components().filter(|c| *c != Component::CurDir).collect();
         if let Some(known) = self.sources.get(&path) {
             return *known;
         }
@@ -219,8 +222,8 @@ fn tracks(root: &Chunk, cx: &mut Cx) {
     let mut made: Vec<Track> = Vec::new();
     let mut depths = Vec::new();
     let mut depth = 0i64;
-    for chunk in &chunks {
-        made.push(track(chunk, cx));
+    for (n, chunk) in chunks.iter().enumerate() {
+        made.push(track(chunk, n, cx));
         depths.push(depth);
         depth = (depth + root_depth_change(chunk)).max(0);
     }
@@ -245,6 +248,25 @@ fn tracks(root: &Chunk, cx: &mut Cx) {
                     .push(format!("The send from {} to {to} has a pan, which Moody's sends do not.", made[sender].props.name));
             }
             made[sender].props.sends.push(send);
+        }
+    }
+    // A track sent neither to its parent nor anywhere else is silent in Reaper (a frozen
+    // folder's tracks are: the folder plays their render). Moody sends every track to its
+    // parent, so it is muted instead, which sounds the same.
+    for (chunk, t) in chunks.iter().zip(&mut made) {
+        if !chunk.get("MAINSEND").is_some_and(|v| int(&v, 0) == 0) {
+            continue;
+        }
+        let name = &t.props.name;
+        if t.props.sends.is_empty() && chunk.get("HWOUT").is_none() {
+            if !t.props.mute {
+                cx.report.push(format!(
+                    "{name} goes nowhere in Reaper (no parent send, no sends), so it is silent there: it is muted in Moody."
+                ));
+            }
+            t.props.mute = true;
+        } else {
+            cx.report.push(format!("{name} is not sent to its parent in Reaper; in Moody it is."));
         }
     }
     cx.project.tracks = nest(made.into_iter().zip(depths).collect());
@@ -273,8 +295,14 @@ fn nest(flat: Vec<(Track, i64)>) -> Vec<Track> {
     take(&mut flat.into_iter().peekable(), 0)
 }
 
-fn track(chunk: &Chunk, cx: &mut Cx) -> Track {
-    let name = chunk.get("NAME").and_then(|v| v.into_iter().next()).unwrap_or_default();
+/// The track at `index` in the file (from 0).
+fn track(chunk: &Chunk, index: usize, cx: &mut Cx) -> Track {
+    // Reaper shows a track with no name by its number.
+    let name = chunk
+        .get("NAME")
+        .and_then(|v| v.into_iter().next())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| format!("Track {}", index + 1));
     let mut t = Track::new(name.clone());
     let p = &mut t.props;
     p.colour = chunk.get("PEAKCOL").and_then(|v| colour(int(&v, 0), true));
@@ -302,8 +330,8 @@ fn track(chunk: &Chunk, cx: &mut Cx) -> Track {
     if chunk.get("NCHAN").is_some_and(|v| int(&v, 0) > 2) {
         cx.report.push(format!("{name} has more than two channels in Reaper; Moody's track is stereo."));
     }
-    if chunk.get("MAINSEND").is_some_and(|v| int(&v, 0) == 0) {
-        cx.report.push(format!("{name} is not sent to its parent in Reaper; in Moody it is."));
+    if chunk.chunk("FREEZE").is_some() {
+        cx.report.push(format!("{name} is frozen in Reaper: its frozen render comes across as what it plays."));
     }
     if chunk.get("HWOUT").is_some() {
         cx.report.push(format!("{name} goes to hardware outputs of its own in Reaper; they are left out."));
@@ -384,19 +412,21 @@ fn items(chunk: &Chunk, t: &mut Track, cx: &mut Cx) {
 struct Take<'a> {
     lines: Vec<&'a crate::rpp::Line>,
     source: Option<&'a Chunk>,
+    fx: Option<&'a Chunk>,
     chosen: bool,
 }
 
 fn takes(item: &Chunk) -> Vec<Take<'_>> {
-    let mut out = vec![Take { lines: Vec::new(), source: None, chosen: false }];
+    let mut out = vec![Take { lines: Vec::new(), source: None, fx: None, chosen: false }];
     for node in &item.body {
         match node {
             Node::Line(l) if l.key() == "TAKE" => {
                 let tokens = l.tokens();
-                out.push(Take { lines: Vec::new(), source: None, chosen: tokens.iter().any(|t| t == "SEL") })
+                out.push(Take { lines: Vec::new(), source: None, fx: None, chosen: tokens.iter().any(|t| t == "SEL") })
             }
             Node::Line(l) => out.last_mut().unwrap_or_else(|| unreachable!()).lines.push(l),
             Node::Chunk(c) if c.name() == "SOURCE" => out.last_mut().unwrap_or_else(|| unreachable!()).source = Some(c),
+            Node::Chunk(c) if c.name() == "TAKEFX" => out.last_mut().unwrap_or_else(|| unreachable!()).fx = Some(c),
             Node::Chunk(_) => {}
         }
     }
@@ -417,17 +447,18 @@ fn make(item: &Chunk, take: &Take, first: bool, track: &str, cx: &mut Cx) -> Opt
     let soffs = take.get("SOFFS").map_or(0.0, |v| num(&v, 0, 0.0));
     let name = take.get("NAME").and_then(|v| v.into_iter().next());
     let label = name.clone().unwrap_or_else(|| format!("at {start:.3} s"));
-    let rate = take.get("PLAYRATE").unwrap_or_default();
-    if num(&rate, 0, 1.0) != 1.0 {
-        cx.report
-            .push(format!("The item {label} on {track} plays at {}× in Reaper, at its own speed in Moody.", num(&rate, 0, 1.0)));
-    }
-    if num(&rate, 2, 0.0) != 0.0 {
-        cx.report
-            .push(format!("The item {label} on {track} is pitched {} semitones in Reaper; not in Moody.", num(&rate, 2, 0.0)));
+    let speed = Speed::of(take);
+    if let Some(fx) = take.fx {
+        report_fx(&format!("the item {label} on {track}"), fx, &mut cx.report);
     }
     let mut made = match source.args().first().map(String::as_str) {
-        Some("MIDI") => midi(source, start, len, soffs, &label, track, cx)?,
+        Some("MIDI") => {
+            if speed.rate != 1.0 || speed.semitones != 0.0 {
+                cx.report
+                    .push(format!("The MIDI item {label} on {track} plays at another speed or pitch in Reaper; not in Moody."));
+            }
+            midi(source, start, len, soffs, &label, track, cx)?
+        }
         Some("SECTION") => {
             let inner = source.chunk("SOURCE")?;
             let file = inner.get("FILE")?.into_iter().next()?;
@@ -443,12 +474,21 @@ fn make(item: &Chunk, take: &Take, first: bool, track: &str, cx: &mut Cx) -> Opt
             let offset = if reversed { (secs - soffs - len).max(0.0) } else { soffs };
             let mut made = Item::new(id, start, len, offset);
             made.reversed = reversed;
+            if reversed && (speed.rate != 1.0 || speed.semitones != 0.0 || !speed.markers.is_empty()) {
+                cx.report.push(format!(
+                    "The item {label} on {track} is reversed and plays at another speed or pitch in Reaper; in Moody at its own."
+                ));
+            } else if !reversed {
+                speed.apply(&mut made, soffs, len, &format!("The item {label} on {track}"), &mut cx.report);
+            }
             made
         }
         Some("WAVE" | "FLAC" | "MP3" | "VORBIS" | "OPUS" | "WAVPACK") | None => {
             let file = source.get("FILE")?.into_iter().next()?;
             let (id, _) = cx.source(&file)?;
-            Item::new(id, start, len, soffs)
+            let mut made = Item::new(id, start, len, soffs);
+            speed.apply(&mut made, soffs, len, &format!("The item {label} on {track}"), &mut cx.report);
+            made
         }
         Some(kind) => {
             cx.report.push(format!("The item {label} on {track} plays a {kind} source, which Moody cannot: it is left out."));
@@ -474,6 +514,94 @@ fn make(item: &Chunk, take: &Take, first: bool, track: &str, cx: &mut Cx) -> Opt
     made.fade_in = fade(item.get("FADEIN"), true, len);
     made.fade_out = fade(item.get("FADEOUT"), false, len);
     Some(made)
+}
+
+/// How a take plays its source in time: `PLAYRATE rate preserve-pitch semitones …` and its
+/// stretch markers, `SM take-seconds source-seconds + …`. A marker's first number is in the
+/// take's time (the item's seconds times the rate), its second the second of the file;
+/// before the first marker and after the last the take plays at the rate, as it does with
+/// none (from `SOFFS` at the item's start).
+struct Speed {
+    rate: f64,
+    keep_pitch: bool,
+    semitones: f64,
+    markers: Vec<(f64, f64)>,
+}
+
+impl Speed {
+    fn of(take: &Take) -> Speed {
+        let v = take.get("PLAYRATE").unwrap_or_default();
+        let rate = num(&v, 0, 1.0);
+        // A rate a few parts in a billion off 1 is Reaper's rounding, not a stretch.
+        let rate = if (rate - 1.0).abs() < 1e-7 || rate <= 0.0 { 1.0 } else { rate };
+        let numbers: Vec<f64> =
+            take.get("SM").unwrap_or_default().iter().filter(|t| *t != "+").filter_map(|t| t.parse().ok()).collect();
+        let mut markers: Vec<(f64, f64)> = numbers.as_chunks::<2>().0.iter().map(|&[a, b]| (a, b)).collect();
+        markers.sort_by(|a, b| a.0.total_cmp(&b.0));
+        Speed { rate, keep_pitch: int(&v, 1) != 0, semitones: num(&v, 2, 0.0), markers }
+    }
+
+    /// The second of the file played at `p` seconds of the take's time.
+    fn source(&self, soffs: f64, p: f64) -> f64 {
+        let m = &self.markers;
+        let i = m.partition_point(|&(at, _)| at <= p);
+        if i == 0 {
+            m.first().map_or(soffs + p, |&(at, src)| src - (at - p))
+        } else if i == m.len() {
+            let (at, src) = m[i - 1];
+            src + (p - at)
+        } else {
+            let ((a, sa), (b, sb)) = (m[i - 1], m[i]);
+            sa + (p - a) * (sb - sa) / (b - a)
+        }
+    }
+
+    /// Sets `item`'s warp, varispeed and transpose to play as the take does, from the
+    /// offset `soffs`, for `len` seconds; what Moody cannot play is reported.
+    fn apply(&self, item: &mut Item, soffs: f64, len: f64, what: &str, report: &mut Vec<String>) {
+        if self.semitones != 0.0 {
+            if self.keep_pitch || self.rate == 1.0 {
+                item.transpose = self.semitones;
+            } else {
+                report
+                    .push(format!("{what} is pitched {} semitones on top of its speed in Reaper; not in Moody.", self.semitones));
+            }
+        }
+        if self.rate == 1.0 && self.markers.is_empty() {
+            return;
+        }
+        // In Moody's unwarped frame the item's second `t` is `soffs + t`; in the take's time,
+        // `t * rate`. Markers outside the item play nothing; its edges are pinned, since Moody
+        // carries the outer pieces' stretch on past the last marker where Reaper plays at the rate.
+        let r = self.rate;
+        let mut points = vec![WarpMarker { at: soffs, src: self.source(soffs, 0.0) }];
+        let mut joined = false;
+        for &(p, src) in &self.markers {
+            let t = p / r;
+            if t <= MARKER_GAP || t >= len - MARKER_GAP {
+                continue;
+            }
+            if t - (points.last().map_or(0.0, |m| m.at) - soffs) < MARKER_GAP {
+                joined = true;
+                continue;
+            }
+            points.push(WarpMarker { at: soffs + t, src });
+        }
+        if joined {
+            report
+                .push(format!("{what} has stretch markers closer than {} ms: the later of each is left out.", MARKER_GAP * 1e3));
+        }
+        points.push(WarpMarker { at: soffs + len, src: self.source(soffs, len * r) });
+        let warp = Warp(points);
+        if !warp.is_valid() {
+            report.push(format!(
+                "{what} is stretched further than Moody's warp goes (a quarter to four times the speed): it plays unstretched."
+            ));
+            return;
+        }
+        item.warp = warp;
+        item.varispeed = !self.keep_pitch;
+    }
 }
 
 /// `FADEIN shape length … curvature`: the shape first, the curvature sixth. Shapes 3 and 4

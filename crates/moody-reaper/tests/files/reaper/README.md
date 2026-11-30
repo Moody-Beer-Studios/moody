@@ -41,3 +41,18 @@ What the files showed:
 - Fixed lanes: `FREEMODE 2`, `ITEMLANES 4`, an item's lane in `YPOS top height`, which lanes
   play in `LANESOLO` (a mask), and the comp areas as `LINKEDLANE start end source-lane …`; the
   comp lane is lane 0, named `C1`, and holds copies of the parts it plays.
+- Stretch markers are `SM take-seconds source-seconds + …` on the take: the first number is in
+  the take's time (the item's seconds times `PLAYRATE`), the second the file's second. Before
+  the first marker and after the last the take plays at its rate, so the item's start need not
+  play `SOFFS` (`song`: a marker at 0.3 s playing 0.4 s starts the item at 0.1 s of the file).
+  The rate's last field, 0.0025, is the 2.5 ms crossfade at each marker.
+- A frozen folder (action 41223) holds `<FREEZE` with a `FREEZE_CHILD_MAINSEND_ON_GUID` for
+  each track in it, whose `MAINSEND` it turns off, and plays its render as an item of its own.
+  REAPER writes the render to its default media folder; `song.lua` moves it to `Audio/`.
+- A take's effects are a `<TAKEFX` chunk in the item, after the take's source.
+
+`song` against REAPER's render (2026-11-30): the frozen folder, the take with a flat ReaEQ and
+the 0.8x take cancel (the folder to -57 dB: REAPER's render of a freeze is not its live mix to
+the bit); the markers at rate 1 cancel except within the 2.5 ms crossfades (-35 dB over the
+quarter second); with markers at rate 1.25 REAPER plays half a millisecond later after the
+first marker, which Moody does not, so that take does not cancel.

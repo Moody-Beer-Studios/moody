@@ -11,8 +11,9 @@ pub const USAGE: &str = "\
 usage: moody import-reaper SONG.rpp [FOLDER]
 
 Makes a Moody project in FOLDER (by default `SONG` beside SONG.rpp) from the Reaper
-project: tracks and folders, items with their takes and lanes, fades, the mix and its
-sends, the tempo map, markers and regions, and MIDI. The audio stays where Reaper keeps it.
+project: tracks and folders, items with their takes and lanes, fades, play rates and
+stretch markers, the mix and its sends, the tempo map, markers and regions, and MIDI. The
+audio stays where Reaper keeps it.
 ";
 
 pub fn main(args: &[String]) -> i32 {

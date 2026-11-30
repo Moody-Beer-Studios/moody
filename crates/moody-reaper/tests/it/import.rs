@@ -93,8 +93,60 @@ fn a_reversed_take_plays_the_same_stretch_of_its_file_backwards() {
 fn what_an_item_does_that_moody_cannot_is_reported() {
     let report = open("items").report.join("\n");
     assert!(report.contains("A gains fades offset on Items has a pan"), "{report}");
-    assert!(report.contains("E rate 1.5 on Items plays at 1.5×"), "{report}");
-    assert!(report.contains("F pitch +3 on Items is pitched 3 semitones"), "{report}");
+    assert!(!report.contains("E rate 1.5") && !report.contains("F pitch +3"), "{report}");
+}
+
+#[test]
+fn a_play_rate_is_a_warp_and_a_pitch_a_transpose() {
+    let i = open("items");
+    let t = named(&i.project, "Items");
+    // 0.5 s at 1.5 times the speed, the pitch following it: the first 0.75 s of the file.
+    let (_, e) = item(t, "E rate 1.5");
+    assert!(e.varispeed);
+    let m = e.warp.markers();
+    assert_eq!(m.len(), 2);
+    assert!(near(m[0].at, 0.0) && near(m[0].src, 0.0) && near(m[1].at, 0.5) && near(m[1].src, 0.75));
+    let (_, f) = item(t, "F pitch +3");
+    assert!(f.warp.is_empty() && !f.varispeed && f.transpose == 3.0);
+}
+
+#[test]
+fn stretch_markers_are_warp_markers_in_the_items_frame() {
+    let i = open("song");
+    let t = named(&i.project, "Stretched");
+    let pairs = |name: &str| {
+        let (_, it) = item(t, name);
+        it.warp.markers().iter().map(|m| ((m.at * 1e9).round() / 1e9, (m.src * 1e9).round() / 1e9)).collect::<Vec<_>>()
+    };
+    // Before the first marker and after the last the take plays at its rate: the item's edges
+    // are pinned where that puts them.
+    assert_eq!(pairs("A markers"), [(0.0, 0.1), (0.3, 0.4), (0.6, 0.62), (0.8, 0.82)]);
+    // A marker's place is in the take's time: 0.2 s at 1.25 is 0.16 s of the item.
+    assert_eq!(pairs("B markers rate 1.25"), [(0.0, 0.1), (0.16, 0.3), (0.4, 0.55), (0.6, 0.8)]);
+    assert_eq!(pairs("C rate 0.8"), [(0.1, 0.1), (0.7, 0.58)]);
+    assert!(item(t, "A markers").1.varispeed);
+}
+
+#[test]
+fn a_frozen_folders_tracks_are_muted_and_its_render_plays() {
+    let i = open("song");
+    let folder = named(&i.project, "Frozen folder");
+    assert!(!folder.props.mute);
+    assert_eq!(item(folder, "Freeze 1").1.start, 6.0);
+    assert!(named(&i.project, "Inside").props.mute);
+    let report = i.report.join("\n");
+    assert!(report.contains("Frozen folder is frozen in Reaper"), "{report}");
+    assert!(report.contains("Inside goes nowhere in Reaper"), "{report}");
+}
+
+#[test]
+fn a_track_with_no_name_is_called_by_its_number_and_a_takes_effects_are_reported() {
+    let i = open("song");
+    let t = named(&i.project, "Track 2");
+    assert_eq!(t.lanes[0].items.len(), 1);
+    assert!(i.report.iter().any(|l| l.contains("ReaEQ") && l.contains("Take fx on Track 2")), "{:?}", i.report);
+    // `Audio/…` as Reaper writes it, with no `.` in the path.
+    assert!(i.project.sources.iter().all(|s| !s.path.contains("/./")));
 }
 
 #[test]
@@ -119,6 +171,7 @@ fn the_mix_comes_across_with_folders_and_sends() {
     assert_eq!(folder.children.last().unwrap().children[0].props.name, "Inner, closes both");
     let v = named(p, "Vol -6 pan 0.4");
     assert!(near(v.props.gain_db, -6.0) && v.props.pan == 0.4);
+    assert!(named(p, "No master send").props.mute);
     assert!(named(p, "Muted").props.mute && named(p, "Phase inverted").props.phase && named(p, "Soloed in place").props.solo);
     assert_eq!(named(p, "Armed, input 3/4").props.input, Some(Input { first: 3, count: 2 }));
     let sends = &named(p, "Sends, -1 dB").props.sends;
@@ -134,7 +187,7 @@ fn the_mix_comes_across_with_folders_and_sends() {
     );
     let report = i.report.join("\n");
     for said in [
-        "No master send is not sent",
+        "No master send goes nowhere in Reaper",
         "Four channels has more than two",
         "before its effects in Reaper",
         "has a pan, which Moody's sends",
