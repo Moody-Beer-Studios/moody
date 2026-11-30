@@ -222,6 +222,11 @@ pub struct Item {
     /// kept. Nothing to hear without markers. Written only when set.
     #[serde(default, skip_serializing_if = "is_false")]
     pub varispeed: bool,
+    /// Played this many semitones higher (lower when negative) with its length kept:
+    /// through the stretcher's grains, each read faster or slower. Never with `varispeed`,
+    /// whose pitch follows the speed instead. Written only when set.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub transpose: f64,
     /// Its level over time, in its source's seconds (16a, `gain`): played before its gain
     /// and fades. Written only when it has points.
     #[serde(default, skip_serializing_if = "GainLine::is_empty")]
@@ -235,7 +240,6 @@ pub struct Item {
 fn is_false(b: &bool) -> bool {
     !*b
 }
-
 /// What an item plays. Code that only makes sense for audio matches on this rather than
 /// assuming it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -756,6 +760,7 @@ impl Item {
             sensitivity: None,
             rendered: false,
             varispeed: false,
+            transpose: 0.0,
             warp: Warp::default(),
             gain_line: GainLine::default(),
             pitch: PitchEdits::default(),
@@ -764,6 +769,12 @@ impl Item {
 
     pub fn end(&self) -> f64 {
         self.start + self.len
+    }
+
+    /// Source seconds read a second heard within a grain, for its `transpose`: 1 when it
+    /// has none, 2 an octave up.
+    pub fn transpose_ratio(&self) -> f64 {
+        if self.transpose == 0.0 { 1.0 } else { (self.transpose / 12.0).exp2() }
     }
 
     /// The source an audio item shows.
@@ -906,6 +917,7 @@ impl Item {
                     && self.reversed == next.reversed
                     && self.rendered == next.rendered
                     && self.varispeed == next.varispeed
+                    && self.transpose == next.transpose
                     && self.warp == next.warp
                     && self.gain_line == next.gain_line
                     && self.pitch == next.pitch

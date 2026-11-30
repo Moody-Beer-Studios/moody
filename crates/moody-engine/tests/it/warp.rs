@@ -277,3 +277,104 @@ fn varispeed_without_a_stretch_is_the_item_as_it_was() {
     song.set(item);
     assert_eq!(song.render(0.0, 5.0), before);
 }
+
+/// The item `tone`'s 440 Hz played from 1 s for 3 s, transposed by `semitones`.
+fn transposed(song: &Song, semitones: f64) -> Item {
+    let mut item = Item::new(song.source, 1.0, 3.0, 0.5);
+    item.transpose = semitones;
+    item
+}
+
+#[test]
+fn a_transposed_tone_sounds_at_its_new_pitch_and_keeps_its_length_on_the_source_rate_and_resampled() {
+    for rate in [RATE, 44_100] {
+        for semitones in [7.0, -5.0, 12.0, 0.25] {
+            let mut song = Song::new(rate, 1, 1);
+            tone(&mut song, rate);
+            song.put(0, transposed(&song, semitones));
+            let (l, _) = song.render(0.0, 5.0);
+            let f = frequency(&l[(1.2 * RATE as f64) as usize..(3.8 * RATE as f64) as usize]);
+            let want = 440.0 * (semitones / 12.0f64).exp2();
+            assert!((f / want - 1.0).abs() < 0.002, "{rate}, {semitones}: {f} Hz for {want}");
+            // Silent outside the item, sounding to its end.
+            assert!(l[..(0.99 * RATE as f64) as usize].iter().all(|v| *v == 0.0), "{rate}, {semitones}");
+            assert!(l[(3.9 * RATE as f64) as usize..(3.99 * RATE as f64) as usize].iter().any(|v| v.abs() > 0.3));
+            assert!(l[(4.01 * RATE as f64) as usize..].iter().all(|v| *v == 0.0), "{rate}, {semitones}");
+        }
+    }
+}
+
+#[test]
+fn a_transposed_warped_item_keeps_its_markers_and_moves_its_pitch() {
+    let mut song = Song::new(RATE, 1, 1);
+    tone(&mut song, RATE);
+    // 2 s of source over 3 s, a fifth up.
+    let mut item = transposed(&song, 7.0);
+    item.warp = Warp(vec![WarpMarker { at: 0.5, src: 0.5 }, WarpMarker { at: 3.5, src: 2.5 }]);
+    song.put(0, item);
+    let (l, _) = song.render(0.0, 5.0);
+    let f = frequency(&l[(1.2 * RATE as f64) as usize..(3.8 * RATE as f64) as usize]);
+    let want = 440.0 * (7.0f64 / 12.0).exp2();
+    assert!((f / want - 1.0).abs() < 0.002, "{f} Hz for {want}");
+    assert!(l[(4.01 * RATE as f64) as usize..].iter().all(|v| *v == 0.0));
+}
+
+#[test]
+fn a_tone_transposed_above_what_the_rate_holds_is_filtered_not_folded() {
+    let mut song = Song::new(RATE, 1, 1);
+    // 9 kHz two octaves up would be 36 kHz: silence at 48 kHz, not the 12 kHz it folds to.
+    let high: Vec<f32> = (0..RATE as usize * 6).map(|i| (0.5 * (TAU * 9_000.0 * i as f64 / RATE as f64).sin()) as f32).collect();
+    song.media.insert(song.source, Audio { rate: RATE, channels: vec![high] });
+    song.put(0, transposed(&song, 24.0));
+    let (l, _) = song.render(1.5, 3.5);
+    let peak = l.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    assert!(peak < 0.002, "the folded tone is heard at {peak}");
+}
+
+#[test]
+fn a_transposed_item_renders_from_the_middle_as_the_whole_and_its_halves_as_it() {
+    let mut song = Song::new(RATE, 2, 1);
+    let item = transposed(&song, 3.0);
+    song.put(0, item.clone());
+    let whole = song.render(0.0, 5.0);
+    let from = 97_781.0 / RATE as f64;
+    let part = song.render(from, 5.0);
+    let skip = (from * RATE as f64).round() as usize;
+    // Read between frames, through the resampler: alike to a float's last bit, as a
+    // resampled item is wherever its blocks start.
+    let error = worst(&whole.0[skip..skip + part.0.len() - 1], &part.0[..part.0.len() - 1]);
+    assert!(error < 1e-6, "{error}");
+    let (left, right) = item.split_at(2.345);
+    song.set(left);
+    song.put(0, right);
+    let split = song.render(0.0, 5.0);
+    assert!(worst(&whole.0, &split.0) < 1e-6, "{}", worst(&whole.0, &split.0));
+}
+
+#[test]
+fn a_reversed_transposed_item_is_its_forward_render_backwards() {
+    let mut song = Song::new(RATE, 1, 1);
+    let item = transposed(&song, -4.0);
+    song.put(0, item.clone());
+    let forward = song.render(1.0, 4.0).0;
+    song.set(Item { reversed: true, ..item });
+    let backward = song.render(1.0, 4.0).0;
+    let (n, edge) = (forward.len(), 96);
+    let error = (edge..n - edge).map(|i| (forward[i] - backward[n - 1 - i]).abs()).fold(0.0, f32::max);
+    assert!(error < 1e-4, "{error}");
+    assert!(forward.iter().any(|x| x.abs() > 0.1));
+}
+
+#[test]
+fn a_transposed_varispeed_item_keeps_its_length_and_plays_the_transpose_not_the_speed() {
+    let mut song = Song::new(RATE, 1, 1);
+    tone(&mut song, RATE);
+    let mut item = transposed(&song, 2.0);
+    item.warp = Warp(vec![WarpMarker { at: 0.5, src: 0.5 }, WarpMarker { at: 3.5, src: 2.5 }]);
+    item.varispeed = true;
+    song.put(0, item);
+    let (l, _) = song.render(0.0, 5.0);
+    let f = frequency(&l[(1.2 * RATE as f64) as usize..(3.8 * RATE as f64) as usize]);
+    let want = 440.0 * (2.0f64 / 12.0).exp2();
+    assert!((f / want - 1.0).abs() < 0.002, "{f} Hz for {want}");
+}

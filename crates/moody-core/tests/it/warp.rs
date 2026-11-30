@@ -144,3 +144,49 @@ fn every_counterpart_in_an_edit_group_gets_the_same_map() {
     k.s.run("group.toggle_suspended", Value::Null).unwrap();
     assert_ne!(item(&k.s, k.a).warp, item(&k.s, k.b).warp);
 }
+
+#[test]
+fn an_item_is_transposed_by_semitones_and_cents_with_its_length_kept_and_one_undo_each() {
+    let mut k = two(false);
+    let before = item(&k.s, k.a);
+    k.s.view_mut().selection.items = [before.id].into();
+    k.s.run("item.adjust_pitch", json!({"semitones": 1})).unwrap();
+    k.s.run("item.adjust_pitch", json!({"semitones": 0.01})).unwrap();
+    k.s.run("item.adjust_pitch", json!({"semitones": 0.01})).unwrap();
+    let it = item(&k.s, k.a);
+    assert_eq!(it.transpose, 1.02);
+    assert_eq!((it.start, it.len, &it.warp), (before.start, before.len, &before.warp), "its length and map are kept");
+    // Cents up and down come back to where they began.
+    for _ in 0..2 {
+        k.s.run("item.adjust_pitch", json!({"semitones": -0.01})).unwrap();
+    }
+    assert_eq!(item(&k.s, k.a).transpose, 1.0);
+    k.s.run("item.set_pitch", json!({"semitones": 0})).unwrap();
+    assert_eq!(item(&k.s, k.a), before, "0 is as recorded");
+    assert!(k.s.undo());
+    assert_eq!(item(&k.s, k.a).transpose, 1.0);
+    assert!(k.s.run("item.set_pitch", json!({"semitones": 25})).is_err(), "two octaves either way at most");
+}
+
+#[test]
+fn a_varispeed_item_transposed_keeps_the_pitch_its_speed_gave_it_and_tape_speed_clears_a_transpose() {
+    let mut k = two(false);
+    let id = item(&k.s, k.a).id;
+    k.s.view_mut().selection.items = [id].into();
+    // Two semitones faster as tape: shorter, and higher by two.
+    k.s.run("item.adjust_rate", json!({"semitones": 2})).unwrap();
+    let sped = item(&k.s, k.a);
+    assert!(sped.varispeed);
+    k.s.run("item.adjust_pitch", json!({"semitones": 1})).unwrap();
+    let it = item(&k.s, k.a);
+    assert!(!it.varispeed, "its pitch is kept from now on");
+    assert_eq!(it.transpose, 3.0, "two from its speed and one more");
+    assert_eq!((it.len, &it.warp), (sped.len, &sped.warp));
+    // Tape speed again: the pitch follows the speed, and the transpose goes.
+    k.s.run("item.toggle_varispeed", Value::Null).unwrap();
+    let it = item(&k.s, k.a);
+    assert!(it.varispeed && it.transpose == 0.0);
+    k.s.run("item.set_pitch", json!({"semitones": -3})).unwrap();
+    k.s.run("item.adjust_rate", json!({"semitones": 1})).unwrap();
+    assert_eq!(item(&k.s, k.a).transpose, 0.0);
+}

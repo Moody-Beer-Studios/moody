@@ -90,6 +90,10 @@ pub(crate) const SAME: &[Same] = &[
         .with(r#"{"semitones":0.1}"#),
     main("40800", "Item properties: Decrease item rate by ~0.6% (10 cents), clear 'preserve pitch'", "item.adjust_rate")
         .with(r#"{"semitones":-0.1}"#),
+    main("40204", "Item properties: Pitch item up one semitone", "item.adjust_pitch").with(r#"{"semitones":1}"#),
+    main("40205", "Item properties: Pitch item down one semitone", "item.adjust_pitch").with(r#"{"semitones":-1}"#),
+    main("40206", "Item properties: Pitch item up one cent", "item.adjust_pitch").with(r#"{"semitones":0.01}"#),
+    main("40207", "Item properties: Pitch item down one cent", "item.adjust_pitch").with(r#"{"semitones":-0.01}"#),
     midi("40051", "Edit: Insert note at edit cursor", "editor.insert_note"),
     midi("40501", "Invert selection", "editor.invert_selection"),
     midi("40036", "View: Go to start of file", "editor.to_item"),
