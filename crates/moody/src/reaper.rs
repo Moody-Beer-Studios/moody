@@ -16,6 +16,10 @@ sends, the tempo map, markers and regions, and MIDI. The audio stays where Reape
 ";
 
 pub fn main(args: &[String]) -> i32 {
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        print!("{USAGE}");
+        return 0;
+    }
     let (rpp, folder) = match args {
         [rpp] if !rpp.starts_with('-') => (PathBuf::from(rpp), None),
         [rpp, folder] => (PathBuf::from(rpp), Some(PathBuf::from(folder))),
