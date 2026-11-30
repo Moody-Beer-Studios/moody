@@ -128,6 +128,16 @@ impl App {
         let sources: Vec<_> = project.sources.iter().map(|s| (s.id, store.resolve(&s.path), s.hash.clone())).collect();
         self.forget_project(project);
         (self.lock, self.other) = (lock, other);
+        // The undo history kept with the document, when nothing has changed it since.
+        if self.other.is_none() && recovered == 0 {
+            match moody_core::load_history(&store, &mut self.session) {
+                Ok(moody_core::Kept::Stale) => {
+                    self.message = "The undo history kept with the project was for another version of it".into();
+                }
+                Ok(_) => {}
+                Err(e) => self.message = format!("the undo history could not be read: {e}"),
+            }
+        }
         for (id, path, hash) in sources {
             self.loader.load(id, path, hash);
         }
@@ -331,6 +341,13 @@ impl App {
             Ok(()) => {
                 self.session.mark_saved();
                 self.start_journal(&store);
+                // The undo history goes with the document it belongs to (#history). Where the
+                // journal could not start either, its message says why.
+                if let Err(e) = moody_core::save_history(&store, &mut self.session)
+                    && self.journal.is_some()
+                {
+                    self.message = format!("the undo history was not kept: {e}");
+                }
             }
             Err(e) => self.message = format!("cannot save: {e}"),
         }

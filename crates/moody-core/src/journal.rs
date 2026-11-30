@@ -23,7 +23,7 @@ pub struct Journal {
 
 /// Length and FNV-1a hash of the document's bytes. Only has to tell one file from another,
 /// not resist anyone, so it needs no dependency.
-fn fingerprint(document: &Path) -> Result<(u64, String), StoreError> {
+pub(crate) fn fingerprint(document: &Path) -> Result<(u64, String), StoreError> {
     let bytes = match fs::read(document) {
         Ok(bytes) => bytes,
         // A project that was never saved has an empty base.

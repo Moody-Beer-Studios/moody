@@ -225,7 +225,11 @@ fn a_project_opened_with_files_missing_looks_near_itself_and_offers_what_it_find
     rig.media_done();
     // Found, and offered: the project is as it was opened, offline, with no undo step.
     assert_eq!(rig.app.offline().len(), 2);
-    assert_eq!(rig.undo_title(), None, "a find changes nothing");
+    assert_eq!(
+        rig.undo_title(),
+        Some("Import audio".into()),
+        "a find changes nothing: the last step is the one kept with the project"
+    );
     let mut offers = rig.app.media_offers();
     offers.sort_by_key(|(_, file, _)| file.clone());
     let files: Vec<_> = offers.iter().map(|(_, f, how)| (f.file_name().unwrap().to_string_lossy().into_owned(), *how)).collect();
@@ -290,7 +294,11 @@ fn a_find_in_a_folder_lists_both_files_that_fit_one_missing_file_and_relink_all_
     rig.app.run_menu_with("media.find", serde_json::json!({ "where": place.to_string_lossy() }));
     rig.media_done();
     assert!(rig.app.media_shown());
-    assert_eq!(rig.undo_title(), None, "a find changes nothing");
+    assert_eq!(
+        rig.undo_title(),
+        Some("Import audio".into()),
+        "a find changes nothing: the last step is the one kept with the project"
+    );
     let media = rig.media();
     let kicks = media.offers_of(ids[0]);
     assert_eq!(kicks.len(), 2, "both are listed under the kick: {:?}", media.offers);
@@ -341,7 +349,11 @@ fn an_offline_item_s_menu_and_its_file_block_look_for_that_file_alone() {
     rig.choose("Find this file…");
     rig.media_done();
     assert!(rig.app.media_shown());
-    assert_eq!(rig.undo_title(), None, "a find changes nothing");
+    assert_eq!(
+        rig.undo_title(),
+        Some("Import audio".into()),
+        "a find changes nothing: the last step is the one kept with the project"
+    );
     let offers = rig.app.media_offers();
     assert_eq!(offers.iter().map(|(id, _, how)| (*id, *how)).collect::<Vec<_>>(), [(ids[0], How::Same)]);
     let found = rig.media().offers_of(ids[0])[0].relink;

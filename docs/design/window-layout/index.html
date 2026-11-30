@@ -44,6 +44,8 @@
     <button class="chipbtn" data-demo="comments">Comments</button>
     <button class="chipbtn" data-demo="commentsread">Comments: read in the window</button>
     <button class="chipbtn" data-demo="info">Properties of an item</button>
+    <button class="chipbtn" data-demo="history">Undo history</button>
+    <button class="chipbtn" data-demo="historyalone">Undo history: one step alone</button>
   </div>
   <div class="stagebar">
     <span>What the app has:</span>
@@ -96,6 +98,7 @@
             <tr><td>Comments: conversations on items, tracks, sections and bars</td><td class="k"><a href="#comments"><code>#comments</code></a></td><td><span class="tag new">the file, the model, the actions, the pins, the conversation, the Comments lane, the list, a message's menu, the top bar's switch and names as built; the assistant: its connections to local and hosted models, asking it, its tools and proposals, the ghost and moody mcp as built; reading a conversation in the window, and what the assistant is sent of it, proposed</span></td></tr>
             <tr><td>Render, the click and its regions, Media files</td><td class="k"><a href="#panels"><code>#panels</code></a></td><td><span class="tag built">MP3, and Render and Media files in windows of their own, as built; the click's bars in the Editor proposed</span></td></tr>
             <tr><td>Properties of an item and its file; finding missing files</td><td class="k"><a href="#info"><code>#info</code></a></td><td><span class="tag new">relinking, finding missing files and the Properties window's Item and File blocks as built, read only; and the block at the foot of Media files as built; editing in it proposed</span></td></tr>
+            <tr><td>Undo history: the History window, one step alone, keeping it with the project</td><td class="k"><a href="#history"><code>#history</code></a></td><td><span class="tag new">the status line's list as built; the rest proposed</span></td></tr>
             <tr><td>Palette</td><td class="k"><a href="#palette"><code>#palette</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Menu bar and right-click menus</td><td class="k"><a href="#menus"><code>#menus</code></a></td><td><span class="tag built">as built, with submenus, an Editor menu and shorter item and header menus</span></td></tr>
             <tr><td>Settings window, file drops, notices, freeze</td><td class="k"><a href="#rest"><code>#rest</code></a></td><td><span class="tag built">as built</span></td></tr>
@@ -998,6 +1001,7 @@
             <tr><td class="k">Properties</td><td>Task</td><td>A window of its own, always (<a href="#info">Info</a>)</td><td>An item's menu, <kbd>⌘I</kbd>, the palette</td></tr>
             <tr><td class="k">Comments</td><td>Task</td><td>A window of its own, always (<a href="#comments">Comments</a>)</td><td><kbd>⌘5</kbd>, the palette, the piece in the status line</td></tr>
             <tr><td class="k">Media files</td><td>Task</td><td>A window of its own, always</td><td>File › Media files, the palette, the offline notice in the status line</td></tr>
+            <tr><td class="k">History</td><td>Task</td><td>A window of its own, always (<a href="#history">Undo history</a>; proposed)</td><td><kbd>⌥⌘Z</kbd>, the Edit menu, the palette, the status line's undo list</td></tr>
             <tr><td class="k">The click's bars</td><td>A view of the Editor</td><td>Wherever the Editor is</td><td>The click's menu, a double click on a click region</td></tr>
             <tr><td class="k">Settings</td><td>Task</td><td>Over the main window, as built</td><td><kbd>⌘,</kbd></td></tr>
           </tbody>
@@ -1808,6 +1812,91 @@
       </div>
     </section>
 
+    <section class="sec" id="history">
+      <header><span class="eyebrow">20a · Undo history</span><h2>Every step since the project was opened, and a way back to any of them</h2><p>The status line already lists the last twenty steps and takes back down to the one clicked. A History window shows them all, with the redo side, where the project was saved, and when each was made; a click goes to any of them and back again. A step can also be taken back alone, where nothing later depends on it. And the history can be kept with the project, which needs undo steps to stop carrying the plug-ins' state.</p><span class="tag built">the status line's list of twenty: as built</span> <span class="tag built">steps without the plug-ins' state, the plug-ins' settings as steps, keeping the history with the project: built (PR 99)</span> <span class="tag new">proposal (2026-11-30): the window, undoing a step alone, the limit's setting</span></header>
+      <div class="body">
+        <p>Try <i>Undo history</i> and <i>Undo history: one step alone</i> above, or <kbd>⌥⌘Z</kbd> in the mock. A click on a line goes there; <i>Alone</i> at a line's end takes back that step only.</p>
+
+        <h3>As built</h3>
+        <ul>
+          <li><b>Every action that changes the project is one step</b> (<code>Session::edit</code>, <code>transact</code>): the edits that take it back, the selection from before, and where conversations were. A drag is one step however long it lasted. Undo takes the last one back and puts it on the redo side; a new step forgets the redo side.</li>
+          <li><b>A step is whole copies, not differences.</b> The edits (<code>moody_model::Op</code>) replace a whole thing: a track's settings with its whole chain (<code>SetTrack</code>), an item with all its notes (<code>SetItem</code>), the project's settings (<code>SetProject</code>: tempo, sections, arrangements, the master), a track's automation (<code>SetAutomation</code>), or put in or take out a track, a lane, an item or a source. Undo needs them to land on exactly the state they were made on (<i>history always applies to the state it was recorded on</i>).</li>
+          <li><b>A plug-in's settings are not in the history.</b> They are its own bytes in the track's chain, written there before an action and at a save (<code>store_fx_state</code>), never as a step, and undo never sets them. A step used to copy them anyway, with the whole chain, for a pan move on the track. <b>Built 2026-11-30</b> (PR 99, <code>leave_out_states</code>, <code>put_back_states</code>): a step leaves out the state of every slot the project still has and gets the slot's state of the moment when it is crossed; a slot that comes or goes keeps its state, so a removed fx or a deleted track comes back as it was.</li>
+          <li><b>The history lives only in memory</b> and ends with the window. The crash journal (<code>.moody/journal</code>) keeps the changes since the last save, forward only, to replay after a crash; it starts again at every save.</li>
+          <li><b>The status line's piece</b> lists the last twenty steps, newest first; a line takes back every step down to it (<code>edit.undo_steps</code>), each still a step of redo (<a href="#status">Status line</a>).</li>
+        </ul>
+
+        <h3>Proposed: the History window</h3>
+        <ul>
+          <li><b>A task window</b> (<a href="#lower">Panels</a>), 360 × 500, opened with <kbd>⌥⌘Z</kbd> (free; REAPER's key for its own), <i>Undo history</i> in the Edit menu and the palette (<code>view.toggle_history</code>), and a last line <i>Show the whole history…</i> in the status line's list.</li>
+          <li><b>One line a step, oldest at the top,</b> scrolled to the present: the time it was made (<i>13:14</i>, in mono), its title as the status line names it, and what it touched, faint (<i>Guitar Left</i>, <i>Vocal take 3</i>, <i>3 items</i>). The line of the state you are in is lit with the accent's bar; the steps after it, which redo would bring back, are dim. A thin line across marks where the project was saved (<i>Saved 13:25</i>), and the first line is <i>Opened 13:02</i>, or <i>Kept from 28 Nov</i> when older steps came with the project.</li>
+          <li><b>A click on a line goes to the state after that step</b>, back or forward: the steps between are undone or redone at once, each still a step of undo and redo, so the window and <kbd>⌘Z</kbd> agree. Going somewhere is not itself a step, as in REAPER. A click on <i>Opened</i> goes to the start. A new step made while back in time forgets the dim lines, as today.</li>
+          <li><b>The pointer on a line</b> lights the headers of the tracks it touched, and its tip says what it changed in words (<i>Pan of Guitar Left, C → L40</i>), so a line can be found without going there.</li>
+          <li><b>The footer</b> says how much is kept: <i>48 steps · kept with the project · 31 KB</i>, or <i>not kept</i> when the setting is off.</li>
+        </ul>
+
+        <h3>Proposed: taking back one step alone</h3>
+        <ul>
+          <li><b><i>Alone</i>, at the end of a line under the pointer,</b> takes back that step only and leaves every later one. It is not a jump: it makes a new step at the bottom, <i>Undo alone: Pan Guitar Left</i>, so the history stays one line and <kbd>⌘Z</kbd> brings the step back. The line taken back is struck through and says <i>taken back at 13:52</i>. Lines on the redo side, and lines already taken back, have no <i>Alone</i>.</li>
+          <li><b>What a step changed is worked out from its copies.</b> Its before and after are compared field by field (on their serialised form, so no edit needs code of its own): <i>Pan Guitar Left</i> changed one number, not the track. Taking it back sets only that field, and only where it still holds what the step left.</li>
+          <li><b>When a later step changed the same thing, it cannot go alone.</b> The later steps that touched it are lit in the list, and a line under the step says <i>Pan of Guitar Left was changed again by 1 later step</i>, with <i>Undo both</i> and <i>Cancel</i>. <i>Undo both</i> takes back the step and those later steps (and those that touched what they changed) as one step. Steps that build on what a step made count the same way: taking back <i>Add track Bass</i> takes the notes added on it with it.</li>
+          <li><b>Where it works cleanly:</b> mixer moves (gain, pan, mute, an fx's parameter, bypass), a fade, a rename, an item moved, trimmed or deleted, a section, a step that added or removed something nothing later touched. <b>Where it will mostly ask for more:</b> a tempo change (it moves every item that follows the beat, so any later edit to those items is a conflict), a ripple or a range cut, glue and split (the halves are new items that later steps use), and note edits, because notes have no ids of their own: any later edit of the same item's notes is a conflict. A recording taken back alone leaves its file in the project, as Media files shows, since sources can only be taken out last (<code>RemoveSource</code>).</li>
+          <li><b>It runs as any action does</b> (<code>transact</code>): the rules after every action fit the take lanes, groups, arrangements and comments to the result in the same step, and a result that breaks a rule (a frozen track) is refused with a message, nothing changed.</li>
+          <li><b>Not proposed:</b> branches. REAPER can keep several redo paths; here a new step still forgets the dim lines. Taking a step back alone covers most of why one would want the old branch.</li>
+        </ul>
+
+        <h3>Measured: how big a history kept with the project gets</h3>
+        <p>Measured 2026-11-30 on a copy of <i>sharp-zarlino</i> (6 tracks, a document of 420 KB, three plug-ins of about 125 KB of state each: Guitar Left, Guitar Right, EZdrummer 3). Each kind of step was run through the real actions and the edits that take it back were written as JSON.</p>
+        <div class="tbl"><table>
+          <thead><tr><th>Step</th><th>As a step is now</th><th>Without the plug-ins' state</th></tr></thead>
+          <tbody>
+            <tr><td>Gain, pan, mute, rename or bypass on a track with a plug-in</td><td>122–125 KB</td><td>0.3–0.8 KB</td></tr>
+            <tr><td>The same on a track without one</td><td>0.15–0.5 KB</td><td>the same</td></tr>
+            <tr><td>A built-in's parameter (on Guitar Right, which has a plug-in too)</td><td>122 KB</td><td>0.8 KB</td></tr>
+            <tr><td>Move or fade an audio item</td><td>0.3–1.1 KB</td><td>the same</td></tr>
+            <tr><td>Move a MIDI item; move or set the velocity of its notes</td><td>2.3 KB; 0.9 KB</td><td>the same</td></tr>
+            <tr><td>Set the tempo (every item that follows the beat is moved)</td><td>21 KB</td><td>the same</td></tr>
+            <tr><td>Delete a track with a plug-in</td><td>125–141 KB</td><td>125–141 KB (its state must come back)</td></tr>
+          </tbody>
+        </table></div>
+        <ul>
+          <li><b>A session of 1 000 steps</b> (a mix of item, note and mixer edits, about a fifth of them on tracks with a plug-in): <b>26 MB</b> as steps are now, 15 MB compressed, since the plug-ins' state is already dense. Without the plug-ins' state: <b>0.9 MB</b>, and about 70–150 KB compressed. The same 26 MB sits in memory today while the project is open.</li>
+          <li>The mix of steps is made up from the measured kinds, not recorded from a real session: the crash journal would hold one, but it starts again at each save.</li>
+        </ul>
+
+        <h3>Proposed: keeping it small enough to keep</h3>
+        <ul>
+          <li><b>Steps leave out the plug-ins' state</b> (built, see above). This alone takes the session from 26 MB to about 1 MB. The settings' own history (below) brings them back as references, not copies.</li>
+          <li><b>Keep the history beside the document, not in it:</b> <code>.moody/history</code>, written at each save, tied to the document by its length and hash as the journal is. When the document was changed elsewhere (another computer, a sync, a REAPER round trip) the history no longer fits and is dropped with a message. Losing the file loses the history, never the project, and the document stays the size it is.</li>
+          <li><b>Compress it</b> with deflate: flate2, already in Moody's tree through ureq, MIT or Apache, as a direct dependency of <code>moody-core</code> (agreed 2026-11-30).</li>
+          <li><b>Keep the newest steps up to a limit,</b> 50 MB in memory and the last 2 000 steps on disk by default, in Settings › Project with the switch <i>Keep the undo history with the project</i> (on). Older steps go from the top, and the first line says <i>Kept from 28 Nov</i>.</li>
+          <li><b>Smaller edits, later:</b> setting one field rather than replacing a track's or an item's whole copy would make most steps a tenth of their size and is what <i>Alone</i> computes anyway. Notes with ids of their own would let note edits be taken back alone too.</li>
+        </ul>
+
+        <h3>Proposed: the plug-ins' settings in the history</h3>
+        <p>Beer asked for this (2026-11-30): a sound tweaked in a plug-in's own window should be a step like a fader move, and undo should bring the old sound back, with the states kept by reference rather than copied.</p>
+        <ul>
+          <li><b>A change made in a plug-in's window is a step,</b> titled with the plug-in and, where the plug-in names it, the parameter: <i>Helix Native: Drive</i>, or <i>Helix Native settings</i> when it changed many (a preset). It ends where the plug-in says a gesture ended (CLAP's gesture end, VST3's <code>endEdit</code>), or once its settings have been still for 300 ms, as the host already waits before it takes a copy (<code>COPY_QUIET</code>). Automation playing, and values Moody sets itself, make no step.</li>
+          <li><b>Undo loads the old state into the running plug-in</b> (<code>load_state</code>, in its helper process), and the History line says what will happen. Some plug-ins drop out for a moment while they load a state; a test plug-in and the user's ears are what tell. A plug-in that fails to load the state keeps the one it had, and the message says so.</li>
+          <li><b>States are kept by reference.</b> A step holds the hash of the state before and after, not the bytes; the bytes are in a store of blobs, each kept once whatever refers to it. A preset switched back and forth costs nothing after the first time.</li>
+          <li><b>And in pieces, so that a tweak costs a piece, not a state.</b> Measured on <i>sharp-zarlino</i>: Helix Native's state is 93 KB of raw bytes that deflate cannot shrink, but the two Helix states in the project differ in 5 bytes, at the same places. So a blob is cut into pieces of 4 KB, each kept once by its hash, and deflated: a knob turned on Helix Native costs one new piece (4 KB at most) and a list of 24 hashes. EZdrummer 3's state is text (96 KB) and deflates to 8 KB, so its pieces deflate well too, though an insertion shifts every piece after it.</li>
+          <li><b>The store keeps what the history refers to,</b> and drops a blob when the last step that names it goes. Saved with the project, it is a part of <code>.moody/history</code>, under the same limit; when the limit is reached the oldest steps go first, as for every step.</li>
+          <li><b>A session of 1 000 steps</b> with a hundred tweaks in plug-ins' windows would then add about 100 × 4 KB, 0.4 MB before deflating, to the 0.9 MB of the rest. Without the pieces it would be 100 × 93 KB, 9 MB.</li>
+        </ul>
+
+        <div class="here build"><b>To build</b>, each step useful alone<ul>
+          <li><b>1. Steps without the plug-ins' state</b> (built 2026-11-30, PR 99) (<code>session.rs</code>: strip in <code>transact</code>, put back from the slot in <code>cross</code>; a store of states by hash for slots that come and go). The tests assert: a pan move on a track with a plug-in makes a step of under 2 KB; undoing the removal of an fx brings its state back; undo after the plug-in changed leaves its new state.</li>
+          <li><b>2. The History window</b> (<code>history.rs</code>, <code>view.toggle_history</code>, <kbd>⌥⌘Z</kbd>; the core gives each step a time and what it touched, and <code>edit.go_to_step</code> undoes or redoes to a step). The rig asserts: the lines are the steps with the present lit and the redo side dim; a click on a line three up is three undos and a click below is redos; a new step drops the dim lines. Look: the window with a saved line and the redo side.</li>
+          <li><b>Built 2026-11-30</b> (PR 99), steps 3 and 3a, but for the setting, the 50 MB limit in memory and the message's place in the window: the history is written to <code>.moody/history</code> (<code>history.rs</code>, <code>save_history</code> after each save, <code>load_history</code> when a project opens and no journal was recovered), the newest 2 000 steps (<code>KEPT_STEPS</code>), every step checked to apply before it is put back. A change in a plug-in's window or with Moody's controls of its parameters is a step once no control is held and it has been still for 300 ms (<code>Plugins::tick</code>, <code>Burst</code>), titled <i>Test Gain: Gain</i> or <i>Test Gain settings</i>; parameters that automation lanes write make none, nor does what a plug-in answers within 500 ms of settings the history gave it (<code>LOAD_QUIET</code>). The states are kept in pieces of 4 096 characters by a 128-bit hash (<code>states.rs</code>). Tests: <code>undo_states::</code> in moody-core (a step alone, in order with other steps, a 93 KB state turned twice keeps at most one piece more, the history kept and undone after opening again, a changed document drops it), <code>plugins::undo_gives_a_plugin_the_settings_it_had_before…</code> and <code>…dragged_on_the_plugin_as_an_undo_step_once_let_go</code> in the rig, with the CLAP test plug-in. Not tried with a real plug-in (Helix Native) yet: whether it drops out while it loads a state is for the ears.</li>
+          <li><b>3. Keeping it with the project</b> (<code>.moody/history</code>, like <code>journal.rs</code>): written at save, read at open when the document's fingerprint fits, the limit and the setting. The tests assert: open, edit, save, close and open again, then undo all the way back gives the document as it was opened first; a document changed outside drops the history; the size stays under the limit. Compression once the dependency is agreed.</li>
+          <li><b>3a. The plug-ins' settings as steps</b> (<code>moody-plugins</code>: a gesture's end or 300 ms of quiet hands the session the old and new state; <code>Session::record_settings</code> makes the step; crossing it loads the state through the host). The store of blobs by hash, in 4 KB pieces, deflated (<code>flate2</code>, agreed 2026-11-30). The tests assert: with the test plug-in, a parameter changed in its window makes one step and undo gives the plug-in its old value back; automation playing makes none; two steps that switch between two states keep two blobs; a tweak of a 93 KB state adds one piece to the store.</li>
+          <li><b>4. One step alone</b> (<code>edit.undo_alone</code> with a step's number): the field differences, the later steps that conflict, <i>Undo both</i>. The tests assert: an early pan taken back alone leaves a later rename of the same track; a pan changed twice asks for both; taking back <i>Add track</i> takes the items added on it; <kbd>⌘Z</kbd> after it brings the step back.</li>
+          <li>The mock's states: <i>Undo history</i> and <i>Undo history: one step alone</i>. In the mock the lines and what conflicts are made up, a jump changes nothing but the list, and the window always opens at its place.</li>
+        </ul></div>
+        <p><b>In the code:</b> <code>crates/moody-core/src/session.rs</code> (<code>Step</code>, <code>transact</code>, <code>undo</code>, <code>redo</code>, <code>cross</code>, <code>undo_titles</code>, <code>store_fx_state</code>), <code>crates/moody-model/src/op.rs</code> (<code>Op</code>), <code>crates/moody-core/src/journal.rs</code>, <code>crates/moody-ui/src/app/status.rs</code> (<code>undo_lines</code>, <code>HISTORY</code> 20).</p>
+      </div>
+    </section>
+
     <section class="sec" id="palette">
       <header><span class="eyebrow">21 · Palette</span><h2>Every action, one list</h2><p><kbd>⌘K</kbd>. There are no prefixes to learn: you type, and what matches is there.</p><span class="tag built">as built</span></header>
       <div class="body">
@@ -2311,3 +2400,4 @@
 <script src="mock/14-reverbs.js"></script>
 <script src="mock/15-strips.js"></script>
 <script src="mock/16-delays.js"></script>
+<script src="mock/17-history.js"></script>

@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 175 on 2026-11-30 (`#reaper-missing`, `#reaper`: an item's pitch with its length kept, as built).
+Pulled from Version 178 on 2026-11-30 (`#history`: the plug-ins' settings as steps and the history kept with the project, as built).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

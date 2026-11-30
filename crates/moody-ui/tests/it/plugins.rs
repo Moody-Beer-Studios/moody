@@ -176,7 +176,7 @@ fn the_plus_row_offers_moodys_own_then_every_plugin_with_its_vendor() {
 }
 
 #[test]
-fn a_plugins_parameters_are_dragged_on_the_plugin_without_an_undo_step() {
+fn a_plugins_parameters_are_dragged_on_the_plugin_as_an_undo_step_once_let_go() {
     let mut rig = window("mixer-plugin-params");
     rig.open_mixer();
     let fx = add_from_strip(&mut rig, "test gain");
@@ -193,9 +193,12 @@ fn a_plugins_parameters_are_dragged_on_the_plugin_without_an_undo_step() {
     rig.drag(gain.center(), gain.center() + vec2(gain.width() * 0.25, 0.0), NONE);
     rig.wait(0.05);
     assert!((value(&rig, fx, "Gain") - 2.0).abs() < 0.02, "a quarter of 0…4 further: {}", value(&rig, fx, "Gain"));
-    assert_eq!(rig.undo_title(), title, "not an undo step");
+    assert_eq!(rig.undo_title(), title, "not a step while the settings still move");
     assert!(rig.app.session().dirty(), "but a change to save");
     assert!(rig.texts_in(gain).contains(&"2.00".to_string()), "{:?}", rig.texts_in(gain));
+    // Once still, the change is one step of the history (#history).
+    rig.wait(0.5);
+    assert_eq!(rig.undo_title(), Some("Test Gain: Gain".into()));
     // A double click is its default.
     rig.wait(1.0);
     rig.double_click(gain.center());
@@ -610,4 +613,39 @@ fn a_plugins_parameter_is_automated_from_the_palette_and_its_row_follows_the_lan
     let row = param_row(&rig, "Gain");
     let text = rig.app.plugins().param_text(fx, 0, 0.25).unwrap();
     assert!(rig.texts_in(row).contains(&text), "{:?} against {text}", rig.texts_in(row));
+}
+
+#[test]
+fn undo_gives_a_plugin_the_settings_it_had_before_a_change_and_redo_the_new_ones() {
+    let mut rig = window("plugin-settings-undo");
+    rig.open_mixer();
+    let fx = add_from_strip(&mut rig, "test gain");
+    let gain = param_row(&rig, "Gain");
+    rig.drag(gain.center(), gain.center() + vec2(gain.width() * 0.25, 0.0), NONE);
+    rig.wait(0.5);
+    assert!((value(&rig, fx, "Gain") - 2.0).abs() < 0.02);
+    let steps = rig.app.session().undo_titles().len();
+    rig.key(Key::Z, CMD);
+    rig.wait(0.05);
+    assert_eq!(value(&rig, fx, "Gain"), 1.0, "the running plug-in has its old settings");
+    assert!(rig.texts_in(gain).contains(&"1.00".to_string()), "{:?}", rig.texts_in(gain));
+    // What the plug-in answers to the settings it was given is no step of its own.
+    rig.wait(1.0);
+    assert_eq!(rig.app.session().undo_titles().len(), steps - 1);
+    assert_eq!(rig.app.session().redo_title(), Some("Test Gain: Gain"));
+    rig.key(Key::Z, CMD | SHIFT);
+    rig.wait(0.05);
+    assert!((value(&rig, fx, "Gain") - 2.0).abs() < 0.02);
+    // Kept with the project, the step undoes after opening it again.
+    rig.app.write();
+    let store = rig.app.store().unwrap().clone();
+    drop(rig);
+    let mut rig = Rig::with_plugins_opening("plugin-settings-undo-again", store.dir());
+    rig.wait(0.05);
+    rig.loaded();
+    assert_eq!(rig.app.session().undo_title(), Some("Test Gain: Gain"));
+    rig.key(Key::Z, CMD);
+    rig.wait(0.05);
+    let fx = rig.tracks()[0].props.fx[0].id;
+    assert_eq!(value(&rig, fx, "Gain"), 1.0);
 }

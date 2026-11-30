@@ -26,8 +26,9 @@ impl Session {
                 _ => self.run_now(&planned.action, planned.args.clone()),
             };
             if let Err(e) = result {
-                for step in self.undo.split_off(depth).into_iter().rev() {
+                for mut step in self.undo.split_off(depth).into_iter().rev() {
                     self.move_comments(step.comments);
+                    super::put_back_states(&self.project, &mut step.ops);
                     for op in step.ops {
                         op.apply(&mut self.project).expect("an inverse always applies to the state it was recorded on");
                     }
@@ -53,7 +54,16 @@ impl Session {
                 comments.push((id, on));
             }
             let ops = steps.into_iter().rev().flat_map(|step| step.ops).collect();
-            self.undo.push(Step { title: title.into(), ops, selection: view.selection, comments, outside: None });
+            let made = super::now_secs();
+            self.undo.push(Step {
+                title: title.into(),
+                ops,
+                selection: view.selection,
+                comments,
+                outside: None,
+                states: Vec::new(),
+                made,
+            });
             let forwards = self.changes.split_off(changes).into_iter().flat_map(|change| change.ops).collect();
             self.changes.push(Change { title: title.into(), ops: forwards });
         }
