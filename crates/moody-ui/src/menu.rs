@@ -214,6 +214,8 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "item.set_stretch",
                 "item.toggle_varispeed",
                 "item.adjust_rate",
+                "item.adjust_pitch",
+                "item.set_pitch",
                 "item.stretch_to",
                 "-",
                 "item.add_warp_marker",

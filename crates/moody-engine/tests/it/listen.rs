@@ -968,3 +968,38 @@ fn a_stutter_holds_a_sixteenth_and_lets_it_go() {
     }
     assert!((at(3.0, 3.1) - at(0.5, 0.6)).abs() < 1.0, "let go: {:.1} against {:.1} dB", at(3.0, 3.1), at(0.5, 0.6));
 }
+
+// ---- Items transposed with their length kept: the stretcher's grains read faster -------
+
+#[test]
+fn a_sung_phrase_and_plucks_transposed_keep_their_length_and_do_not_click() {
+    for (name, x) in [("phrase", phrase()), ("plucks", plucks(2.4))] {
+        hear("listen-transpose", name, &stereo(&x), RATE);
+        let secs = x.len() as f64 / RATE as f64;
+        // Nothing of either is above 5 kHz, nor above 10 kHz an octave up: what is up
+        // there is the seams'.
+        let before = splatter_db(&x, RATE, 12_000.0);
+        for by in [-12.0, -5.0, 3.0, 7.0, 12.0] {
+            let mut doc = Doc::of(x.clone());
+            let track = doc.track(None, true, |_| {});
+            let mut item = doc.project.track(track).unwrap().lanes[0].items[0].clone();
+            item.transpose = by;
+            Op::SetItem(item).apply(&mut doc.project).unwrap();
+            let mut engine = doc.engine();
+            engine.play();
+            let heard = engine.advance_heard(secs + 0.2);
+            let y = mono(&heard);
+            let file = format!("{name} {}{by}", if by > 0.0 { "+" } else { "" });
+            hear("listen-transpose", &file, &heard, RATE);
+            let splatter = splatter_db(&y, RATE, 12_000.0);
+            assert!(splatter < before.max(-100.0) + 20.0, "{file}: {splatter:.1} dB above 12 kHz (was {before:.1})");
+            let level = rms_db(&y) - rms_db(&x);
+            assert!(level.abs() < 3.0, "{file}: the level changes by {level:.1} dB");
+            // As long as it was: sounding up to its end, silent after it.
+            let end = x.len();
+            let last = &y[end - RATE as usize / 5..end - RATE as usize / 20];
+            assert!(rms_db(last) > rms_db(&x[end - RATE as usize / 5..end - RATE as usize / 20]) - 12.0, "{file}: its end");
+            assert!(y[end + 64..].iter().all(|v| *v == 0.0), "{file}: heard past its end");
+        }
+    }
+}

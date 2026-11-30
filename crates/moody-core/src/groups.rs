@@ -104,6 +104,8 @@ const LOCKS: &[(&str, Lock)] = &[
     ("item.clear_warp", Sel),
     ("item.set_stretch", Sel),
     ("item.adjust_rate", Sel),
+    ("item.adjust_pitch", Sel),
+    ("item.set_pitch", Sel),
     ("item.stretch_to", Ids(&["item"])),
     ("item.quantize_transients", Sel),
     ("item.align_to_track", Sel),

@@ -157,3 +157,25 @@ fn settings_keys_starts_with_reaper_s_script_its_keys_and_its_modifiers() {
     let said = rig.texts_in(row.rect).join(" ");
     assert!(said.contains(" bound · ") && said.contains(" left"), "{said}");
 }
+
+#[test]
+fn reaper_s_shift_keys_transpose_an_item_by_semitones_and_cents_and_its_label_says_so() {
+    let test = "reaper-pitch";
+    let mut rig = Rig::open_with_files(test, vec![wav("reaper-pitch-one.wav")], None, None);
+    rig.app.run_menu_with("keymap.from_reaper", json!({ "path": factory().to_string_lossy() }));
+    let item = rig.items(0)[0].clone();
+    rig.app.session_mut().view_mut().selection.items = [item.id].into();
+    // ⇧0 up a semitone, twice; ⇧9 down one; ⇧8 up a cent, ⇧7 down two.
+    for (key, times) in [(Key::Num0, 2), (Key::Num9, 1), (Key::Num8, 1), (Key::Num7, 2)] {
+        for _ in 0..times {
+            rig.key(key, SHIFT);
+        }
+    }
+    let now = rig.items(0)[0].clone();
+    assert_eq!(now.transpose, 0.99);
+    assert_eq!((now.start, now.len), (item.start, item.len), "its length is kept");
+    rig.frame(vec![], NONE);
+    let label = rig.texts_in(rig.item_rect(0, 0));
+    assert!(label.iter().any(|t| t.contains("+0.99 st")), "{label:?}");
+    rig.look_at("label", rig.item_rect(0, 0));
+}

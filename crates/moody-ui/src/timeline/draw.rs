@@ -543,6 +543,11 @@ impl App {
             };
             // The pitch goes with the speed: said, as it cannot be seen.
             let label = if item.varispeed { format!("{label} · varispeed") } else { label };
+            // Transposed, its length kept: by how much, as REAPER's items say it.
+            let label = match item.transpose {
+                0.0 => label,
+                st => format!("{label} · {st:+.2} st"),
+            };
             // Its sung notes changed (16a): said, as warped is.
             let label = if item.pitch.is_empty() { label } else { format!("{label} · tuned") };
             let label = label.trim_start_matches(" · ").to_string();

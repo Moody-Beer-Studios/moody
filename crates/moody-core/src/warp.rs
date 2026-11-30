@@ -26,7 +26,13 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("item.stretch_to", "time stretch edge, stretch tool, elastic audio, fit"),
     ("item.adjust_rate", "item rate, playback rate, tape speed, repitch, semitone, resample, faster, slower"),
     ("item.toggle_varispeed", "tape speed, pitch follows speed, repitch, resample, chipmunk, slow down, half speed"),
+    ("item.adjust_pitch", "pitch shift, transpose, semitone, cent, detune, key, higher, lower, keep length, preserve length"),
+    ("item.set_pitch", "pitch shift, transpose, semitones, reset pitch, key, keep length"),
 ];
+
+/// The furthest an item is transposed, semitones either way: its grains then read four
+/// times as fast, or a quarter.
+pub const TRANSPOSE_TOP: f64 = 24.0;
 
 pub(crate) fn actions() -> Vec<ActionDef> {
     const AT: &[Param] =
@@ -40,6 +46,10 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         &[Param::num("ratio", "How long the item is heard against its source: 2 is twice as long, 1 as recorded", None)];
     const RATE: &[Param] =
         &[Param::num("semitones", "Faster and higher by so many semitones, as tape; negative is slower and lower", None)];
+    const PITCH: &[Param] =
+        &[Param::num("semitones", "Higher by so many semitones, its length kept; negative is lower, 0.01 a cent", None)];
+    const SET_PITCH: &[Param] =
+        &[Param::num("semitones", "How many semitones higher it plays than recorded, its length kept: 0 as recorded", None)];
     const EDGES: &[Param] = &[
         Param::text("item", "The item's id", None),
         Param::num("start", "Its new start on the timeline, seconds", None),
@@ -116,8 +126,10 @@ pub(crate) fn actions() -> Vec<ActionDef> {
                 return Err(Error::Refused("only audio items play at a speed".into()));
             }
             let on = !items.iter().all(|i| i.varispeed);
+            // On, the pitch follows the speed: a transpose of its own goes.
             for item in items.into_iter().filter(|i| i.varispeed != on) {
-                t.apply(Op::SetItem(Item { varispeed: on, ..item }))?;
+                let transpose = if on { 0.0 } else { item.transpose };
+                t.apply(Op::SetItem(Item { varispeed: on, transpose, ..item }))?;
             }
             Ok(())
         }),
@@ -130,9 +142,17 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             }
             for item in items {
                 let changed = stretched(&item, item.start, item.start + item.len * factor)?;
-                t.apply(Op::SetItem(Item { varispeed: true, ..changed }))?;
+                t.apply(Op::SetItem(Item { varispeed: true, transpose: 0.0, ..changed }))?;
             }
             Ok(())
+        }),
+        edit("item.adjust_pitch", "Change item pitch", TIMELINE, PITCH, has_items, |t, a| {
+            let by = a.num("semitones");
+            transpose(t, |now| now + by)
+        }),
+        edit("item.set_pitch", "Set item pitch", TIMELINE, SET_PITCH, has_items, |t, a| {
+            let to = a.num("semitones");
+            transpose(t, |_| to)
         }),
         edit("item.stretch_to", "Stretch item to", TIMELINE, EDGES, always, |t, a| {
             let item = audio_item(t, a)?;
@@ -141,6 +161,43 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             Ok(())
         }),
     ]
+}
+
+/// Transposes the selected audio items to `to` of what each is at now, their length kept.
+/// A varispeed item is played with its pitch kept from then on, so the pitch its speed gave
+/// it, where the speed is one throughout, is where it starts from.
+fn transpose(t: &mut Txn, to: impl Fn(f64) -> f64) -> Result<(), Error> {
+    let items: Vec<Item> = t.selected_items().into_iter().map(|p| p.item).filter(|i| i.source().is_some()).collect();
+    if items.is_empty() {
+        return Err(Error::Refused("only audio items are transposed".into()));
+    }
+    for item in items {
+        let now = match (item.varispeed, one_speed(&item.warp)) {
+            (true, Some(speed)) => 12.0 * speed.log2(),
+            (true, None) => 0.0,
+            (false, _) => item.transpose,
+        };
+        let semitones = to(now);
+        if !semitones.is_finite() || semitones.abs() > TRANSPOSE_TOP + 1e-9 {
+            return Err(Error::Refused(format!("an item is transposed by at most {TRANSPOSE_TOP} semitones either way")));
+        }
+        // Whole cents, so that steps up and down come back to where they began.
+        let semitones = (semitones * 100.0).round() / 100.0;
+        if semitones != item.transpose || item.varispeed {
+            t.apply(Op::SetItem(Item { transpose: semitones, varispeed: false, ..item }))?;
+        }
+    }
+    Ok(())
+}
+
+/// The speed a map plays its source at throughout, when it has one.
+fn one_speed(warp: &Warp) -> Option<f64> {
+    let m = warp.markers();
+    let speed = |i: usize| (m[i + 1].src - m[i].src) / (m[i + 1].at - m[i].at);
+    match m.len() {
+        0 | 1 => Some(1.0),
+        n => (1..n - 1).all(|i| (speed(i) - speed(0)).abs() < 1e-9).then(|| speed(0)),
+    }
 }
 
 fn always(_: &Session) -> bool {

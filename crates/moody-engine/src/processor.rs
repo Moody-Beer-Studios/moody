@@ -1715,12 +1715,13 @@ fn play_warped(
     };
     for i in a..b {
         let p = base + i as f64 * step;
-        let Some(read) = warp.grains.at(p / src_rate + warp.ahead, &mut hint) else { continue };
+        let Some(read) = warp.grains.at(warp.x(p, src_rate), &mut hint) else { continue };
         let (x, y) = match kernel {
             Some(k) => {
+                let (qa, qb) = (warp.frame(p, read.a, src_rate), warp.frame(p, read.b, src_rate));
                 let mix = |data: &[f32]| {
-                    let first = k.sample(data, p + read.a);
-                    if read.weight == 0.0 { first } else { first + read.weight * (k.sample(data, p + read.b) - first) }
+                    let first = k.sample(data, qa);
+                    if read.weight == 0.0 { first } else { first + read.weight * (k.sample(data, qb) - first) }
                 };
                 let x = mix(left);
                 (x, right.map_or(x, mix))
@@ -1773,9 +1774,9 @@ fn play_tuned(
     for i in a..b {
         let p = base + i as f64 * step;
         let (x, y) = if let Some(warp) = warp {
-            let Some(at) = warp.grains.at(p / src_rate + warp.ahead, &mut hint) else { continue };
+            let Some(at) = warp.grains.at(warp.x(p, src_rate), &mut hint) else { continue };
             let p = if kernel.is_some() { p } else { p.round() };
-            let (qa, qb) = (p + at.a, p + at.b);
+            let (qa, qb) = (warp.frame(p, at.a, src_rate), warp.frame(p, at.b, src_rate));
             let ta = tune.grains.taps(qa, &mut first);
             let tb = (at.weight != 0.0).then(|| tune.grains.taps(qb, &mut second));
             let mix = |data: &[f32]| {

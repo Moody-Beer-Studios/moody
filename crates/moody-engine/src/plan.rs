@@ -335,6 +335,14 @@ pub(crate) struct PlanClick {
     pub accent: bool,
 }
 
+/// The rate a source at `src_rate` seems to have read at `speed`, for its kernel: in steps
+/// of a quarter tone upwards from the engine's `rate`, so that dragging a marker makes a
+/// few kernels, not one per pixel. At or below the engine's rate one kernel reads them all.
+fn seeming(src_rate: u32, speed: f64, rate: f64) -> u32 {
+    let steps = ((src_rate as f64 * speed / rate).log2() * 24.0).ceil().max(0.0);
+    (rate * (steps / 24.0).exp2()).round() as u32
+}
+
 /// A varispeed item's map, each piece with the kernel that reads at its speed: one that
 /// plays faster than the engine's rate allows is filtered down, as a faster source is.
 pub(crate) struct PlanSpeed(Vec<SpeedPiece>);
@@ -354,12 +362,7 @@ impl PlanSpeed {
         let pieces = (0..m.len().max(2) - 1).map(|i| {
             let (at, src) = m.get(i).map_or((0.0, 0.0), |m| (m.at, m.src));
             let speed = warp.speed_at(at + 1e-9);
-            // The rate the source seems to have at this speed, in steps of a quarter tone
-            // upwards from the engine's so that dragging a marker makes a few kernels, not
-            // one per pixel. At or below the engine's rate one kernel reads them all.
-            let steps = ((src_rate as f64 * speed / rate).log2() * 24.0).ceil().max(0.0);
-            let seeming = (rate * (steps / 24.0).exp2()).round() as u32;
-            SpeedPiece { at, src, speed, kernel: kernels.get(seeming, rate, quality) }
+            SpeedPiece { at, src, speed, kernel: kernels.get(seeming(src_rate, speed, rate), rate, quality) }
         });
         Self(pieces.collect())
     }
@@ -508,8 +511,13 @@ impl Compiler<'_> {
                 let (first, last) = (ends[0].min(ends[1]) <= NEAR, ends[0].max(ends[1]) >= audio.secs() - NEAR);
                 let (start, end) = if item.reversed { (last, first) } else { (first, last) };
                 file_edges = (start && item.rendered, end && item.rendered);
-                let kernel = (audio.rate as f64 != self.rate).then(|| self.kernels.get(audio.rate, self.rate, self.quality));
-                let sped = item.varispeed && item.warp.plain().is_none();
+                // A transposed item reads its grains faster or slower: always through the
+                // resampler, filtered down as a faster source is.
+                let kernel = match item.transpose {
+                    0.0 => (audio.rate as f64 != self.rate).then(|| self.kernels.get(audio.rate, self.rate, self.quality)),
+                    _ => Some(self.kernels.get(seeming(audio.rate, item.transpose_ratio(), self.rate), self.rate, self.quality)),
+                };
+                let sped = item.varispeed && item.warp.plain().is_none() && item.transpose == 0.0;
                 let cache = &mut *self.kernels;
                 let warp = match self.track {
                     Some(track) if !sped => {

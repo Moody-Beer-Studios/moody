@@ -24,10 +24,31 @@ const GUIDE_MARGIN: f64 = 1.5;
 /// How a warped item is played: the grains, planned in the frame of the item that made
 /// them, where this item's `x` is `x + ahead` (a counterpart's offset may differ). Read at
 /// `x * rate + shift` of its own file all the same.
+///
+/// A transposed item's grains are planned for the item stretched by its `ratio` (the
+/// frame times `ratio`, pitch kept) and read `ratio` times as fast: its length is kept and
+/// its pitch goes up by the ratio. Only a stretch of the source a grain long is read at
+/// the other speed, so the seams are WSOLA's own.
 #[derive(Clone)]
 pub(crate) struct PlanWarp {
     pub grains: Arc<Grains>,
     pub ahead: f64,
+    pub ratio: f64,
+}
+
+impl PlanWarp {
+    /// The plan's position for frame `p` (source frames) of this item's unwarped frame.
+    #[inline]
+    pub fn x(&self, p: f64, src_rate: f64) -> f64 {
+        (p / src_rate + self.ahead) * self.ratio
+    }
+
+    /// The frame of its file the grain `shift` frames ahead reads at frame `p`: as the
+    /// lead reads at `x * rate + shift` of its file, which is this item's `ahead` later.
+    #[inline]
+    pub fn frame(&self, p: f64, shift: f64, src_rate: f64) -> f64 {
+        if self.ratio == 1.0 { p + shift } else { p * self.ratio + self.ahead * (self.ratio - 1.0) * src_rate + shift }
+    }
 }
 
 /// What a plan of grains depends on.
@@ -71,6 +92,11 @@ impl Partners {
     fn of(&self, track: TrackId, item: &Item) -> Vec<(Item, f64)> {
         const NEAR: f64 = 1e-6;
         let mut out = vec![(item.clone(), 0.0)];
+        // A transposed item reads its grains at another speed than its mics would: it is
+        // planned alone.
+        if item.transpose != 0.0 {
+            return out;
+        }
         let Some(g) = self.group.get(&track) else { return out };
         let offset = item.offset().unwrap_or(0.0);
         for (other, pieces) in &self.pieces {
@@ -85,6 +111,7 @@ impl Partners {
                     && (i.len - item.len).abs() < NEAR
                     && i.reversed == item.reversed
                     && !i.varispeed
+                    && i.transpose == 0.0
                     && !i.mute
                     && same_map(&item.warp.shifted(d), &i.warp);
                 if same {
@@ -103,8 +130,9 @@ fn same_map(a: &Warp, b: &Warp) -> bool {
 }
 
 /// How `item` (on `track`, with `audio`) is played through its warp; none when it has
-/// none, or its map only slips it (`Warp::plain`, played as before). A tuned member (16a)
-/// guides the plan by its shifted sound, which is what its grains will read.
+/// none, or its map only slips it (`Warp::plain`, played as before), and it is not
+/// transposed. A tuned member (16a) guides the plan by its shifted sound, which is what
+/// its grains will read.
 pub(crate) fn plan(
     cache: &mut GrainCache,
     tunes: &mut TuneCache,
@@ -114,7 +142,9 @@ pub(crate) fn plan(
     item: &Item,
     audio: &Arc<Audio>,
 ) -> Option<PlanWarp> {
-    if item.warp.plain().is_some() {
+    let ratio = item.transpose_ratio();
+    let slip = item.warp.plain();
+    if slip.is_some() && ratio == 1.0 {
         return None;
     }
     let mut members = partners.of(track, item);
@@ -146,9 +176,11 @@ pub(crate) fn plan(
         parts.push((member, a, at, tune));
     }
     let warp = &lead_item.warp;
-    let offset = lead_item.offset().unwrap_or(0.0);
-    let span = (offset, offset + lead_item.len);
-    key.numbers = [rate, span.0, span.1]
+    // A map that only slips is played from the slipped frame (the plan's offset has the
+    // slip), where it is no map at all.
+    let offset = lead_item.offset().unwrap_or(0.0) + slip.unwrap_or(0.0);
+    let span = (offset * ratio, (offset + lead_item.len) * ratio);
+    key.numbers = [rate, ratio, span.0, span.1]
         .into_iter()
         .chain(warp.markers().iter().flat_map(|m| [m.at, m.src]))
         .map(f64::to_bits)
@@ -175,8 +207,10 @@ pub(crate) fn plan(
                     guide.extend(a.channels.iter().map(|data| (data.as_slice(), *at)));
                 }
             }
-            let anchors: Vec<f64> = warp.markers().iter().map(|m| m.at).collect();
-            let (map, inverse) = (|x| warp.source(x), |s| warp.position(s));
+            let markers = if slip.is_some() { &[][..] } else { warp.markers() };
+            let anchors: Vec<f64> = markers.iter().map(|m| m.at * ratio).collect();
+            let map = |x: f64| if slip.is_some() { x / ratio } else { warp.source(x / ratio) };
+            let inverse = |s: f64| if slip.is_some() { s * ratio } else { warp.position(s) * ratio };
             let input = Input { guide: &guide, rate, map: &map, inverse: &inverse, anchors: &anchors, span };
             let g = Arc::new(STRETCHER.plan(&input));
             if cache.0.len() > 512 {
@@ -186,7 +220,7 @@ pub(crate) fn plan(
             g
         }
     };
-    Some(PlanWarp { grains, ahead: lead })
+    Some(PlanWarp { grains, ahead: lead, ratio })
 }
 
 /// Makes `solo` the render of `track` of `project` alone: `own` (the track, or the layers

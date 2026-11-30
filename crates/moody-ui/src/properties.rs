@@ -289,6 +289,9 @@ impl App {
         if !item.is_midi() {
             lines.push(Line::Value("Gain", format!("{} dB", db_text(item.gain_db))));
             lines.push(Line::Value("Fades", format!("in {} · out {}", fade(&item.fade_in), fade(&item.fade_out))));
+            if item.transpose != 0.0 {
+                lines.push(Line::Value("Pitch", format!("{:+.2} semitones, its length kept", item.transpose)));
+            }
         }
         let done =
             [(item.mute, "muted"), (item.reversed, "reversed"), (item.rendered, "rendered"), (item.varispeed, "varispeed")];
