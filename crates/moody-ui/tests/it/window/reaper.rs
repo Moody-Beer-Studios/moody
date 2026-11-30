@@ -37,6 +37,17 @@ fn reaper_s_keys_come_over_and_what_does_not_is_reported() {
     // R now repeats, where it was Moody's record key: with no range there is nothing to loop.
     rig.key(Key::R, NONE);
     assert_eq!(rig.app.message(), "no range to loop");
+
+    // The number keys go to the markers, counted from the start, in place of the tools.
+    for at in [3.0, 1.0] {
+        rig.app.session_mut().view_mut().cursor = at;
+        rig.app.session_mut().run("marker.add", json!({})).unwrap();
+    }
+    rig.key(Key::Num2, NONE);
+    assert_eq!(rig.cursor(), 3.0);
+    rig.key(Key::Num1, NONE);
+    assert_eq!(rig.cursor(), 1.0);
+    assert_eq!(rig.app.tool(), 0, "the tool is still Select");
 }
 
 /// A rig whose drags take REAPER's modifiers.

@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 171 on 2026-11-29 (`#navigation` and `#reaper-missing`: the cursor, range and track keys from REAPER as built).
+Pulled from Version 172 on 2026-11-30 (`#reaper`: REAPER's number keys go to markers, as built).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
