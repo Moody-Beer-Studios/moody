@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 173 on 2026-11-30 (`#reaper-missing`, `#navigation`: the rest of the navigation list, as built).
+Pulled from Version 174 on 2026-11-30 (`#reaper-missing`, `#reaper`: the rest of the missing list, as built).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

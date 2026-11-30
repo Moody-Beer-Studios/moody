@@ -254,13 +254,33 @@ impl Store {
             dir = parent.join(format!("{base} {n}"));
             n += 1;
         }
-        let copy = Store::create(&dir)?;
+        self.copy_to(&dir, project)
+    }
+
+    /// As `copy_to_sibling`, into `dir`, which must not be there yet.
+    pub fn copy_to(&self, dir: &Path, project: &Project) -> Result<(Store, Copied), StoreError> {
+        if dir.exists() {
+            return Err(StoreError(format!("{} is there already", dir.display())));
+        }
+        let copy = Store::create(dir)?;
         let result = self.fill_copy(&copy, project);
         if result.is_err() {
-            // Nothing half-made is left beside the original.
-            let _ = fs::remove_dir_all(&dir);
+            // Nothing half-made is left where it was to go.
+            let _ = fs::remove_dir_all(dir);
         }
         result.map(|copied| (copy, copied))
+    }
+
+    /// The folder of this project's next version, beside it: "Song" is followed by
+    /// "Song 2", "Song 2" by "Song 3", skipping what is there already.
+    pub fn next_version(&self) -> PathBuf {
+        let name = self.name();
+        let (base, n) = match name.rsplit_once(' ') {
+            Some((base, n)) if !base.is_empty() && n.parse::<u32>().is_ok() => (base.to_string(), n.parse::<u32>().unwrap_or(1)),
+            _ => (name.clone(), 1),
+        };
+        let parent = self.dir.parent().map(Path::to_path_buf).unwrap_or_default();
+        (n + 1..).map(|n| parent.join(format!("{base} {n}"))).find(|dir| !dir.exists()).unwrap_or_else(|| parent.join(&name))
     }
 
     fn fill_copy(&self, copy: &Store, project: &Project) -> Result<Copied, StoreError> {

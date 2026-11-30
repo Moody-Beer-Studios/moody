@@ -48,6 +48,25 @@ const TRACK_HEIGHTS_PARAMS: &[Param] = &[Param::text(
      tall, the rest small); the same again goes back",
     Some("small"),
 )];
+/// Scrolls the timeline by tenths of the view.
+pub(crate) const SCROLL: &str = "view.scroll";
+const SCROLL_PARAMS: &[Param] = &[
+    Param::num("x", "Tenths of the width; negative is earlier", Some(0.0)),
+    Param::num("y", "Tenths of the height; negative is up", Some(0.0)),
+];
+/// Moves the range, or one of its ends, by the grid.
+pub(crate) const NUDGE: &str = "range.nudge";
+const RANGE_NUDGE_PARAMS: &[Param] =
+    &[Param::num("steps", "Grid lines; negative is earlier", Some(1.0)), Param::text("edge", "both, start or end", Some("both"))];
+const TO_ITEM_PARAMS: &[Param] = &[Param::flag("end", "Its end; off, its start", Some(false))];
+const ZOOM_PITCH_PARAMS: &[Param] = &[Param::num("by", "Steps of a quarter; negative is lower", Some(1.0))];
+/// Sets the selected items' gain from their loudest sample.
+pub(crate) const NORMALISE: &str = "item.normalise";
+const NORMALISE_PARAMS: &[Param] =
+    &[Param::flag("each", "Each item to 0 dB for itself; off, all by the same, the loudest to 0 dB", Some(true))];
+/// The playhead to where the audio crosses zero.
+pub(crate) const NEXT_ZERO: &str = "cursor.next_zero";
+pub(crate) const PREVIOUS_ZERO: &str = "cursor.previous_zero";
 /// Scrolls the timeline so the playhead is in sight.
 pub(crate) const TO_CURSOR: &str = "view.to_cursor";
 
@@ -210,6 +229,8 @@ const RECENT_PARAMS: &[Param] = &[Param::text("path", "A recent project's folder
 const SAVE_PARAMS: &[Param] =
     &[Param::text("path", "For an idea, the folder to keep it in, which it is named after: else it is asked", Some(""))];
 
+const SAVE_AS_PARAMS: &[Param] = &[Param::text("path", "The new project's folder, which it is named after", None)];
+
 /// Offered only while the project is read-only because another Moody has it open.
 pub(crate) const OPEN_COPY: &str = "project.open_copy";
 
@@ -254,6 +275,14 @@ pub(crate) const COMMANDS: &[Command] = &[
         params: SAVE_PARAMS,
         listed: true,
     },
+    Command {
+        id: "project.save_as",
+        title: "Save as…",
+        also: "copy project, duplicate song, save copy, new folder, branch",
+        params: SAVE_AS_PARAMS,
+        listed: true,
+    },
+    command("project.save_version", "Save a new version", "increment, version, numbered copy, save as next, backup, v2"),
     Command {
         id: "project.import",
         title: "Import…",
@@ -365,6 +394,26 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("editor.select_previous", "Select the previous note", "note before, step through notes, midi"),
     with("editor.nudge", "Nudge notes by the editor's grid", "move notes, arrow keys, shift notes, midi", NUDGE_PARAMS),
     command("editor.quantize", "Quantize to the editor's grid", "snap notes, timing, quantise, midi"),
+    command(crate::editor::INSERT_NOTE, "Insert a note at the playhead", "add note, insert note at edit cursor, midi, i"),
+    command(crate::editor::INVERT, "Invert the selection of notes", "select the others, invert selection, midi"),
+    with(
+        crate::editor::TO_ITEM,
+        "Go to the start or end of the Editor's item",
+        "home, end, item start, item end, midi",
+        TO_ITEM_PARAMS,
+    ),
+    with(
+        crate::editor::ZOOM_PITCH,
+        "Zoom the Editor's rows",
+        "zoom vertically, taller keys, page up, page down, midi",
+        ZOOM_PITCH_PARAMS,
+    ),
+    command(crate::editor::NEXT_ITEM, "Edit the next MIDI item on the track", "next midi item, activate next item, midi"),
+    command(
+        crate::editor::PREVIOUS_ITEM,
+        "Edit the previous MIDI item on the track",
+        "previous midi item, activate previous item, midi",
+    ),
     command(
         crate::editor::TOGGLE_STEP,
         "Step input on or off",
@@ -616,6 +665,29 @@ pub(crate) const COMMANDS: &[Command] = &[
         params: TRACK_HEIGHTS_PARAMS,
         listed: true,
     },
+    Command {
+        id: SCROLL,
+        title: "Scroll the view",
+        also: "scroll left, scroll right, scroll up, scroll down, pan view",
+        params: SCROLL_PARAMS,
+        listed: true,
+    },
+    Command {
+        id: NUDGE,
+        title: "Nudge the range",
+        also: "time selection nudge, move range by grid, nudge edge, loop points, range start, range end",
+        params: RANGE_NUDGE_PARAMS,
+        listed: true,
+    },
+    Command {
+        id: NORMALISE,
+        title: "Normalise items",
+        also: "normalize, peak, loudest, 0 dB, maximise, gain to full scale",
+        params: NORMALISE_PARAMS,
+        listed: true,
+    },
+    command(NEXT_ZERO, "Move cursor to next zero crossing", "zero crossing, z, click free edit point"),
+    command(PREVIOUS_ZERO, "Move cursor to previous zero crossing", "zero crossing, shift z, click free edit point"),
     command(TO_CURSOR, "Show the playhead", "scroll to playhead, go to play cursor, find playhead, reveal, centre view"),
     command(TOOLS[0], "Select tool", "pointer, arrow, move"),
     command(TOOLS[1], "Range tool", "time selection, region"),

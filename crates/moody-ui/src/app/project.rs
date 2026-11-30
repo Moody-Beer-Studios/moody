@@ -284,7 +284,17 @@ impl App {
             return self.message = "nothing to copy: the project is not read-only".into();
         };
         self.session.commit_preview();
-        match store.copy_to_sibling(self.session.project()) {
+        let copy = store.copy_to_sibling(self.session.project());
+        self.open_copied(copy, "Opened a copy");
+    }
+
+    /// Opens what was copied, saying what came along, or why it could not be copied.
+    pub(crate) fn open_copied(
+        &mut self,
+        copy: Result<(moody_core::Store, moody_core::Copied), moody_core::StoreError>,
+        said: &str,
+    ) {
+        match copy {
             Ok((copy, copied)) => {
                 self.open(copy.dir());
                 // After `open`, which may have a message of its own.
@@ -298,7 +308,7 @@ impl App {
                         )
                     }
                 };
-                self.message = format!("Opened a copy, {} ({audio})", copy.name());
+                self.message = format!("{said}, {} ({audio})", copy.name());
             }
             Err(e) => self.message = format!("cannot copy: {e}"),
         }

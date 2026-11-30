@@ -37,6 +37,7 @@ impl Same {
 }
 
 /// REAPER numbers markers as they were made; Moody counts its sections from the start.
+const NOTE_GRID: &str = "Moody nudges by a line of the grid";
 const NOTE_N: &str = "Moody counts sections and markers from the start of the song";
 
 pub(crate) const SAME: &[Same] = &[
@@ -80,6 +81,43 @@ pub(crate) const SAME: &[Same] = &[
     main("40222", "Loop points: Set start point", "range.start_here"),
     main("40223", "Loop points: Set end point", "range.end_here"),
     main("40037", "Time selection: Shift left (by time selection length)", "range.shift").with(r#"{"lengths":-1}"#),
+    main("40061", "Item: Split items at time selection or razor edit", "item.split_at_range"),
+    main("40797", "Item properties: Increase item rate by ~6% (one semitone), clear 'preserve pitch'", "item.adjust_rate")
+        .with(r#"{"semitones":1}"#),
+    main("40798", "Item properties: Decrease item rate by ~6% (one semitone), clear 'preserve pitch'", "item.adjust_rate")
+        .with(r#"{"semitones":-1}"#),
+    main("40799", "Item properties: Increase item rate by ~0.6% (10 cents), clear 'preserve pitch'", "item.adjust_rate")
+        .with(r#"{"semitones":0.1}"#),
+    main("40800", "Item properties: Decrease item rate by ~0.6% (10 cents), clear 'preserve pitch'", "item.adjust_rate")
+        .with(r#"{"semitones":-0.1}"#),
+    midi("40051", "Edit: Insert note at edit cursor", "editor.insert_note"),
+    midi("40501", "Invert selection", "editor.invert_selection"),
+    midi("40036", "View: Go to start of file", "editor.to_item"),
+    midi("40037", "View: Go to end of file", "editor.to_item").with(r#"{"end":true}"#),
+    midi("40111", "View: Zoom in vertically", "editor.zoom_pitch"),
+    midi("40112", "View: Zoom out vertically", "editor.zoom_pitch").with(r#"{"by":-1}"#),
+    midi("40500", "Activate next visible MIDI item", "editor.next_item").but("Moody steps along the item's own track"),
+    midi("40636", "Activate previous visible MIDI item", "editor.previous_item").but("Moody steps along the item's own track"),
+    main("40022", "File: Save project as...", "project.save_as"),
+    main("41895", "File: Save new version of project (automatically increment project name)", "project.save_version"),
+    main("41842", "Item: Add stretch marker at cursor", "item.add_warp_marker"),
+    main("40131", "Take: Crop to active take in items", "lanes.clean_up").but("Moody keeps what plays on the selected tracks"),
+    main("40115", "Track: Nudge track volume up", "track.adjust_gain").with(r#"{"db":1}"#),
+    main("40116", "Track: Nudge track volume down", "track.adjust_gain").with(r#"{"db":-1}"#),
+    main("40108", "Item properties: Normalize items (each item separately) to +0dB peak", "item.normalise"),
+    main("40254", "Item properties: Normalize items (to loudest item) to +0dB peak", "item.normalise").with(r#"{"each":false}"#),
+    main("40039", "Time selection: Nudge left", "range.nudge").with(r#"{"steps":-1}"#).but(NOTE_GRID),
+    main("40040", "Time selection: Nudge right", "range.nudge").but(NOTE_GRID),
+    main("40320", "Time selection: Nudge left edge left", "range.nudge").with(r#"{"steps":-1,"edge":"start"}"#).but(NOTE_GRID),
+    main("40321", "Time selection: Nudge left edge right", "range.nudge").with(r#"{"edge":"start"}"#).but(NOTE_GRID),
+    main("40322", "Time selection: Nudge right edge left", "range.nudge").with(r#"{"steps":-1,"edge":"end"}"#).but(NOTE_GRID),
+    main("40323", "Time selection: Nudge right edge right", "range.nudge").with(r#"{"edge":"end"}"#).but(NOTE_GRID),
+    main("40138", "View: Scroll view up", "view.scroll").with(r#"{"y":-1}"#),
+    main("40139", "View: Scroll view down", "view.scroll").with(r#"{"y":1}"#),
+    main("40140", "View: Scroll view left", "view.scroll").with(r#"{"x":-1}"#),
+    main("40141", "View: Scroll view right", "view.scroll").with(r#"{"x":1}"#),
+    main("40790", "Move edit cursor to previous zero crossing in items", "cursor.previous_zero"),
+    main("40791", "Move edit cursor to next zero crossing in items", "cursor.next_zero"),
     main("40038", "Time selection: Shift right (by time selection length)", "range.shift").with(r#"{"lengths":1}"#),
     main("40287", "Track: Go to next track (leaving other tracks selected)", "track.select_next").with(r#"{"add":true}"#),
     main("40288", "Track: Go to previous track (leaving other tracks selected)", "track.select_previous").with(r#"{"add":true}"#),

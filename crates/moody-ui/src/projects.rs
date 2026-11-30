@@ -182,6 +182,39 @@ impl App {
             format!("an idea stays among the ideas until it is given a place: name its folder, {}", start.join(name).display());
     }
 
+    /// `project.save_as`: the project, as it is now, into a new folder at `path`, which is
+    /// then the one open; the one it came from stays as it was last saved. An idea is
+    /// given its place there instead.
+    pub(crate) fn save_as(&mut self, args: &Value) {
+        let path = Path::new(text(args, "path"));
+        if self.is_idea() {
+            return self.give_place(path);
+        }
+        if !path.is_absolute() {
+            return self.message = format!("{} is not a whole path", path.display());
+        }
+        self.save_copy(path.to_path_buf(), "Saved as");
+    }
+
+    /// `project.save_version`: as Save as, into the next number beside it.
+    pub(crate) fn save_version(&mut self) {
+        if self.is_idea() {
+            return self.message = "an idea has no versions until it is given a place: Save first".into();
+        }
+        let Some(dir) = self.store().map(Store::next_version) else { return };
+        self.save_copy(dir, "Saved a new version");
+    }
+
+    fn save_copy(&mut self, to: PathBuf, said: &str) {
+        if let Some(why) = self.read_only().or_else(|| self.project_busy()) {
+            return self.message = why;
+        }
+        self.write();
+        let Some(store) = self.store().cloned() else { return };
+        let copy = store.copy_to(&to, self.session.project());
+        self.open_copied(copy, said);
+    }
+
     /// Where the chooser for an idea's place starts: beside the last project that has one,
     /// else in the folder around the ideas.
     fn place_to_start(&self) -> PathBuf {

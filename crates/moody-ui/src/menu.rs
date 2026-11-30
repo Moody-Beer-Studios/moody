@@ -120,7 +120,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         "File",
         &[
             &["project.new", "project.open", "project.open_recent"],
-            &["project.save", "project.open_copy"],
+            &["project.save", "project.save_as", "project.save_version", "project.open_copy"],
             &["project.import"],
             &[
                 "render.panel",
@@ -165,7 +165,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["select.all_items", "select.none"],
             &["snap.toggle"],
             &["range.set", "range.clear", "range.toggle", "range.from_selection", "range.from_section"],
-            &["range.start_here", "range.end_here", "range.shift"],
+            &["range.start_here", "range.end_here", "range.shift", crate::commands::NUDGE],
             &["range.cut", "range.copy", "range.paste", "range.delete_time", "range.insert_silence", "range.duplicate"],
         ],
     ),
@@ -173,7 +173,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     (
         "Item",
         &[
-            &["item.split_at_cursor", "item.split_at", "item.glue"],
+            &["item.split_at_cursor", "item.split_at", "item.split_at_range", "item.glue"],
             &["item.duplicate", "item.duplicate_to"],
             &[
                 "›Move and trim",
@@ -186,6 +186,8 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "›Gain and fades",
                 "item.set_gain",
                 "item.adjust_gain",
+                crate::commands::NORMALISE,
+                "item.set_gains",
                 "item.even_out_levels",
                 "-",
                 "item.set_fade_in",
@@ -211,6 +213,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "›Stretch and warp",
                 "item.set_stretch",
                 "item.toggle_varispeed",
+                "item.adjust_rate",
                 "item.stretch_to",
                 "-",
                 "item.add_warp_marker",
@@ -230,8 +233,9 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     (
         "Editor",
         &[
-            &["editor.select_all", "editor.select_next", "editor.select_previous"],
-            &["editor.nudge", "editor.quantize", crate::editor::TOGGLE_STEP],
+            &["editor.select_all", crate::editor::INVERT, "editor.select_next", "editor.select_previous"],
+            &["editor.nudge", "editor.quantize", crate::editor::INSERT_NOTE, crate::editor::TOGGLE_STEP],
+            &[crate::editor::TO_ITEM, crate::editor::ZOOM_PITCH, crate::editor::NEXT_ITEM, crate::editor::PREVIOUS_ITEM],
             &[
                 "›Notes",
                 "note.add",
@@ -376,6 +380,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "fx.add",
                 "send.add",
                 "master.set_gain",
+                "track.adjust_gain",
                 "-",
                 "track.open_instrument",
                 crate::mixer::TOGGLE_WINDOWS,
@@ -559,6 +564,8 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "cursor.to_section",
                 "cursor.next_edge",
                 "cursor.previous_edge",
+                crate::commands::NEXT_ZERO,
+                crate::commands::PREVIOUS_ZERO,
                 "‹",
             ],
             &[
@@ -620,6 +627,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 crate::commands::TO_CURSOR,
                 crate::commands::ZOOM_TO,
                 crate::commands::TRACK_HEIGHTS,
+                crate::commands::SCROLL,
             ],
             &[
                 "›Tools",

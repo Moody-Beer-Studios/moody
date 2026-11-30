@@ -6,6 +6,7 @@ pub(super) fn actions() -> Vec<ActionDef> {
     vec![
         edit("item.split_at_cursor", "Split items at cursor", TIMELINE, &[], can_split, |t, _| split(t, t.view.cursor)),
         edit("item.split_at", "Split items at time", TIMELINE, AT, has_selection, |t, a| split(t, a.num("seconds"))),
+        edit("item.split_at_range", "Split items at the range", TIMELINE, &[], can_split_range, split_at_range),
         edit("item.delete", "Delete items", TIMELINE, &[], has_selection, |t, _| {
             for p in t.selected_items() {
                 t.apply(Op::RemoveItem(p.item.id))?;
@@ -48,6 +49,7 @@ pub(super) fn actions() -> Vec<ActionDef> {
             let db = a.num("db");
             each_item(t, |item, _| item.gain_db = db)
         }),
+        edit("item.set_gains", "Set the gain of each item", TIMELINE, GAINS, always, set_gains),
         edit("item.adjust_gain", "Adjust item gain", TIMELINE, DB, has_items, |t, a| {
             let db = a.num("db");
             each_item(t, |item, _| item.gain_db = adjusted_gain(item.gain_db, db))
@@ -132,6 +134,47 @@ pub(super) fn can_split(s: &Session) -> bool {
     let tracks = s.project().tracks_flat();
     let mut items = tracks.iter().flat_map(|(t, _)| t.items());
     items.any(|i| i.can_split_at(at) && (!any_selected || view.selection.items.contains(&i.id)))
+}
+
+const GAINS: &[Param] =
+    &[Param::text("gains", "Each item's id and its gain in dB, as 12=-3.5, 14=2 (normalising writes these)", None)];
+
+/// `item.set_gains`: a gain for each item named, as one step.
+fn set_gains(t: &mut Txn, a: &crate::Args) -> Result<(), Error> {
+    let text = a.text("gains");
+    for pair in text.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let bad = || Error::Refused(format!("\"{pair}\" is not an item's id and a gain, as 12=-3.5"));
+        let (id, db) = pair.split_once('=').ok_or_else(bad)?;
+        let id: ItemId = id.trim().parse().map_err(|_| bad())?;
+        let db: f64 = db.trim().parse().ok().filter(|d: &f64| d.is_finite()).ok_or_else(bad)?;
+        let found = t.project().item(id).ok_or_else(|| Error::Refused(format!("there is no item {id}")))?;
+        let item = Item { gain_db: db, ..found.item.clone() };
+        if item != *found.item {
+            t.apply(Op::SetItem(item))?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether the range has an end that cuts an item `split` would cut there.
+fn can_split_range(s: &Session) -> bool {
+    let Some((start, end)) = s.view().range else { return false };
+    let view = s.view();
+    let any_selected = !view.selection.items.is_empty();
+    let tracks = s.project().tracks_flat();
+    let mut items = tracks.iter().flat_map(|(t, _)| t.items());
+    items.any(|i| (i.can_split_at(start) || i.can_split_at(end)) && (!any_selected || view.selection.items.contains(&i.id)))
+}
+
+/// Cuts at both ends of the range, as `split` cuts at one: the pieces inside it end up
+/// selected when items were.
+fn split_at_range(t: &mut Txn, _: &crate::Args) -> Result<(), Error> {
+    let Some((start, end)) = t.view.range else { return Err(Error::Disabled("item.split_at_range")) };
+    let chosen = t.view.selection.items.clone();
+    split(t, end)?;
+    // The pieces before the end are the ones to cut at the start.
+    t.view.selection.items = chosen;
+    split(t, start)
 }
 
 /// The range a level that is dragged stays in, decibels (DESIGN §7).

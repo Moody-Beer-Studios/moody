@@ -68,6 +68,7 @@ use Lock::{Args as Ids, Free, Selection as Sel, Tracks};
 /// sensitivity are each item's own: mics are balanced by their levels.
 const LOCKS: &[(&str, Lock)] = &[
     ("item.split_at_cursor", Sel),
+    ("item.split_at_range", Sel),
     ("item.split_at", Sel),
     ("item.split_at_transients", Sel),
     ("item.delete", Sel),
@@ -102,6 +103,7 @@ const LOCKS: &[(&str, Lock)] = &[
     ("item.remove_warp_marker", Ids(&["item"])),
     ("item.clear_warp", Sel),
     ("item.set_stretch", Sel),
+    ("item.adjust_rate", Sel),
     ("item.stretch_to", Ids(&["item"])),
     ("item.quantize_transients", Sel),
     ("item.align_to_track", Sel),
@@ -154,6 +156,7 @@ const FREE: &[&str] = &[
     // An empty item for the Draw tool, on the one track it is drawn on.
     "item.add_midi",
     "item.set_gain",
+    "item.set_gains",
     "item.adjust_gain",
     // The gain line is the item's alone, as its gain is (16a).
     "item.add_gain_point",
