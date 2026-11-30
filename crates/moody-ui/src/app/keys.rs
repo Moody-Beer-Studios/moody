@@ -14,6 +14,8 @@ impl App {
             "transport.toggle_loop" => self.toggle_loop(),
             crate::topbar::PRE_ROLL => self.toggle_pre_roll(),
             "project.save" => self.save_command(&args),
+            "project.save_as" => self.save_as(&args),
+            "project.save_version" => self.save_version(),
             "project.new" => self.new_project(),
             "project.open" => self.open_command(&args),
             "project.open_recent" => self.open_recent_command(&args),
@@ -112,6 +114,11 @@ impl App {
             crate::commands::ZOOM_TO => self.zoom_to(&args),
             crate::commands::TRACK_HEIGHTS => self.track_heights(&args),
             crate::commands::QUEUE => self.queue_section(&args),
+            crate::commands::SCROLL => self.scroll_view(&args),
+            crate::commands::NUDGE => self.nudge_range(&args),
+            crate::commands::NEXT_ZERO => self.go_to_zero(true),
+            crate::commands::NORMALISE => self.normalise(&args),
+            crate::commands::PREVIOUS_ZERO => self.go_to_zero(false),
             // Only does something while its key is held; see `keys`.
             GLIDE => {}
             _ => match tool_index(id) {
@@ -372,6 +379,7 @@ impl App {
                 }
             }
             for (id, args) in run {
+                let Some(args) = self.complete_args(&id, args) else { continue };
                 let key = if context == Context::MidiEditor { self.editor_key(id, args) } else { Some((id, args)) };
                 let Some((id, args)) = key else { continue };
                 let pitched = args.get("pitch").and_then(Value::as_f64).is_some_and(|by| by != 0.0);
@@ -457,6 +465,145 @@ impl App {
 }
 
 impl App {
+    /// What a key leaves out that the window can tell: the item a warp marker goes on
+    /// and where (REAPER's ⇧W), from the selection and the playhead.
+    fn complete_args(&mut self, id: &str, mut args: Value) -> Option<Value> {
+        if id == "item.add_warp_marker" && args.get("item").is_none() {
+            let at = self.cursor();
+            let project = self.session.project();
+            let selection = &self.session.view().selection;
+            let under = |i: &&moody_model::Item| i.source().is_some() && i.start < at && at < i.end();
+            let all: Vec<(&moody_model::Track, &moody_model::Item)> =
+                project.all_tracks().into_iter().flat_map(|t| t.items().map(move |i| (t, i))).filter(|(_, i)| under(i)).collect();
+            let item = all
+                .iter()
+                .find(|(_, i)| selection.items.contains(&i.id))
+                .or_else(|| all.iter().find(|(t, _)| selection.tracks.contains(&t.id)))
+                .or_else(|| all.iter().find(|(_, i)| !i.mute));
+            let Some((_, item)) = item else {
+                self.message = "there is no audio item under the playhead for a warp marker".into();
+                return None;
+            };
+            let id = item.id.to_string();
+            match args.as_object_mut() {
+                Some(map) => {
+                    map.insert("item".into(), json!(id));
+                    map.entry("at").or_insert(json!(at));
+                }
+                None => args = json!({ "item": id, "at": at }),
+            }
+        }
+        Some(args)
+    }
+
+    /// The grid line `steps` lines on from `from` (negative is back), the grid as the zoom
+    /// has it; from off the grid, the first step lands on the line in that direction.
+    fn grid_from(&self, from: f64, steps: f64) -> f64 {
+        let (grid, tempo) = (self.snap_grid(), self.tempo());
+        let (dir, mut at) = (steps.signum(), from);
+        for _ in 0..steps.abs().round() as usize {
+            let secs = grid * 60.0 / tempo.bpm_at(tempo.beat_at(at.max(0.0)));
+            let mut next = self.place_on(at + dir * secs * 0.6, true, grid);
+            if (next - at) * dir < 1e-6 {
+                next = self.place_on(at + dir * secs, true, grid);
+            }
+            at = next;
+        }
+        at
+    }
+
+    /// `range.nudge`: the range, or one of its ends, a grid line or more on or back.
+    fn nudge_range(&mut self, args: &Value) {
+        let Some((start, end)) = self.session.view().range else {
+            return self.message = "there is no range to nudge".into();
+        };
+        let steps = args.get("steps").and_then(Value::as_f64).unwrap_or(1.0);
+        let (start, end) = match args.get("edge").and_then(Value::as_str).unwrap_or("both") {
+            "start" => (self.grid_from(start, steps).max(0.0), end),
+            "end" => (start, self.grid_from(end, steps)),
+            _ => {
+                // The whole range keeps its length, its start on the grid.
+                let to = self.grid_from(start, steps).max(0.0);
+                (to, end + to - start)
+            }
+        };
+        if end - start < 1e-6 {
+            return self.message = "the range would have no length".into();
+        }
+        self.act("range.set", json!({ "start": start, "end": end }));
+    }
+
+    /// `view.scroll`: the view a tenth of its width or height on, as often as `x` and `y` say.
+    fn scroll_view(&mut self, args: &Value) {
+        let by = |name: &str| args.get(name).and_then(Value::as_f64).unwrap_or(0.0);
+        self.scroll_t = (self.scroll_t + by("x") * 0.1 * self.view_dur).max(0.0);
+        self.scroll_y = (self.scroll_y + by("y") as f32 * 0.1 * self.view_h).max(0.0);
+        // Paging to the playhead would take the view straight back.
+        self.follow = false;
+    }
+
+    /// `item.normalise`: the selected audio items' gain so their loudest sample is at 0 dB:
+    /// each for itself, or all by the same so the loudest of them is.
+    fn normalise(&mut self, args: &Value) {
+        let each = args.get("each").and_then(Value::as_bool).unwrap_or(true);
+        let project = self.session.project();
+        let selected = &self.session.view().selection.items;
+        let mut peaks: Vec<(moody_model::ItemId, f32)> = Vec::new();
+        for item in project.all_tracks().into_iter().flat_map(|t| t.items()).filter(|i| selected.contains(&i.id)) {
+            let Some(audio) = item.source().and_then(|s| self.media.get(s)) else { continue };
+            let (Some(a), Some(b)) = (item.source_at(item.start), item.source_at(item.end())) else { continue };
+            let rate = audio.rate as f64;
+            let (from, to) = ((a.min(b) * rate).max(0.0) as usize, (a.max(b) * rate).ceil() as usize);
+            let peak = audio
+                .channels
+                .iter()
+                .flat_map(|c| c.get(from.min(c.len())..to.min(c.len())).unwrap_or_default())
+                .fold(0.0f32, |m, x| m.max(x.abs()));
+            peaks.push((item.id, peak));
+        }
+        if peaks.is_empty() {
+            return self.message = "select audio items to normalise".into();
+        }
+        let loudest = peaks.iter().map(|p| p.1).fold(0.0f32, f32::max);
+        let gains: Vec<String> = peaks
+            .iter()
+            .filter(|(_, peak)| *peak > 0.0)
+            .map(|(id, peak)| format!("{id}={}", -20.0 * f64::from(if each { *peak } else { loudest }).log10()))
+            .collect();
+        if gains.is_empty() {
+            return self.message = "the selected items are silent".into();
+        }
+        self.act("item.set_gains", json!({ "gains": gains.join(",") }));
+    }
+
+    /// `cursor.next_zero` and `cursor.previous_zero`: the playhead to the nearest point
+    /// on that side where the audio crosses zero: in the selected items, else in those on
+    /// the selected tracks under the playhead, else in any under it.
+    fn go_to_zero(&mut self, later: bool) {
+        let at = self.cursor();
+        let project = self.session.project();
+        let selection = &self.session.view().selection;
+        let all: Vec<&moody_model::Item> = project.all_tracks().into_iter().flat_map(|t| t.items()).collect();
+        let under = |i: &&moody_model::Item| !i.mute && i.start <= at && at <= i.end();
+        let mut items: Vec<&moody_model::Item> = all.iter().copied().filter(|i| selection.items.contains(&i.id)).collect();
+        if items.is_empty() {
+            let on: Vec<_> =
+                selection.tracks.iter().filter_map(|id| project.track(*id)).flat_map(|t| t.items()).filter(under).collect();
+            items = if on.is_empty() { all.iter().copied().filter(under).collect() } else { on };
+        }
+        let mut best: Option<f64> = None;
+        for item in items {
+            let Some(audio) = item.source().and_then(|s| self.media.get(s)) else { continue };
+            if let Some(t) = zero_in(audio, item, at, later) {
+                best = Some(best.map_or(t, |b| if later { b.min(t) } else { b.max(t) }));
+            }
+        }
+        match best {
+            Some(t) => self.act("cursor.set", json!({ "seconds": t })),
+            None => self.message = format!("no audio crosses zero {} the playhead", if later { "after" } else { "before" }),
+        }
+    }
+
     /// `cursor.step`: the playhead a grid line or a point on, as often as `steps` says, and
     /// with `extend` the range from where it stood: an end of the range on the playhead
     /// moves, else a range is drawn from there.
@@ -467,20 +614,7 @@ impl App {
         let from = self.cursor();
         let to = match by {
             "pixel" => from + steps / self.pps,
-            "grid" => {
-                let (grid, tempo) = (self.snap_grid(), self.tempo());
-                let (dir, mut at) = (steps.signum(), from);
-                for _ in 0..steps.abs().round() as usize {
-                    let secs = grid * 60.0 / tempo.bpm_at(tempo.beat_at(at.max(0.0)));
-                    // Off the grid, the first step lands on the line in that direction.
-                    let mut next = self.place_on(at + dir * secs * 0.6, true, grid);
-                    if (next - at) * dir < 1e-6 {
-                        next = self.place_on(at + dir * secs, true, grid);
-                    }
-                    at = next;
-                }
-                at
-            }
+            "grid" => self.grid_from(from, steps),
             other => return self.message = format!("cursor.step goes by grid or pixel, not \"{other}\""),
         }
         .max(0.0);
@@ -498,4 +632,36 @@ impl App {
         }
         self.act("cursor.set", json!({ "seconds": to }));
     }
+}
+
+/// How far a zero crossing is looked for, seconds of the source.
+const ZERO_REACH: f64 = 1.0;
+
+/// The nearest time after `at` (or before it) where `item` plays its audio across zero,
+/// its channels mixed, within the item and `ZERO_REACH`.
+fn zero_in(audio: &moody_engine::Audio, item: &moody_model::Item, at: f64, later: bool) -> Option<f64> {
+    let rate = audio.rate as f64;
+    let from = item.source_at(at.clamp(item.start, item.end()))? * rate;
+    // Later on the timeline is earlier in the source of a reversed item.
+    let dir: i64 = if later != item.reversed { 1 } else { -1 };
+    let mix = |f: i64| -> Option<f32> {
+        let f = usize::try_from(f).ok()?;
+        let sum: f32 = audio.channels.iter().map(|c| c.get(f).copied()).sum::<Option<f32>>()?;
+        Some(sum)
+    };
+    let mut f = from.floor() as i64;
+    for _ in 0..(ZERO_REACH * rate) as usize {
+        let (a, b) = (mix(f)?, mix(f + dir)?);
+        if (a <= 0.0) != (b <= 0.0) {
+            // The one of the two nearer zero.
+            let near = if a.abs() <= b.abs() { f } else { f + dir };
+            // Past the item's end there is no more of it to cross.
+            let t = item.time_of_source(near as f64 / rate)?;
+            if (t - at) * if later { 1.0 } else { -1.0 } > 1e-6 {
+                return Some(t);
+            }
+        }
+        f += dir;
+    }
+    None
 }

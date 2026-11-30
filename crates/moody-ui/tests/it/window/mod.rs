@@ -16,6 +16,7 @@ mod arrangements;
 mod assistant;
 mod automation;
 mod comments;
+mod editing;
 mod flatten;
 mod fxlist;
 mod groups;

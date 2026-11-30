@@ -178,6 +178,8 @@ fn builtin() -> Vec<Bind> {
         ("shift+r", "transport.capture", Value::Null),
         ("l", "transport.toggle_loop", Value::Null),
         ("cmd+s", "project.save", Value::Null),
+        ("cmd+shift+s", "project.save_as", Value::Null),
+        ("cmd+alt+s", "project.save_version", Value::Null),
         ("cmd+n", "project.new", Value::Null),
         ("cmd+o", "project.open", Value::Null),
         ("cmd+shift+o", "project.open_recent", Value::Null),
@@ -210,6 +212,8 @@ fn builtin() -> Vec<Bind> {
         ("t", "lanes.toggle_all", Value::Null),
         ("a", "automation.toggle", Value::Null),
         ("s", "item.split_at_cursor", Value::Null),
+        ("shift+s", "item.split_at_range", Value::Null),
+        ("shift+w", "item.add_warp_marker", Value::Null),
         ("g", "item.glue", Value::Null),
         ("shift+f", "item.flatten", Value::Null),
         ("m", "item.toggle_mute", Value::Null),
@@ -319,6 +323,15 @@ fn builtin() -> Vec<Bind> {
         ("s", "note.split", Value::Null),
         ("g", "note.glue", Value::Null),
         ("m", "note.toggle_mute", Value::Null),
+        // Of the item it shows; with none they are the timeline's.
+        ("i", crate::editor::INSERT_NOTE, Value::Null),
+        ("cmd+shift+i", crate::editor::INVERT, Value::Null),
+        ("home", crate::editor::TO_ITEM, Value::Null),
+        ("end", crate::editor::TO_ITEM, json!({ "end": true })),
+        ("pageup", crate::editor::ZOOM_PITCH, json!({ "by": 1 })),
+        ("pagedown", crate::editor::ZOOM_PITCH, json!({ "by": -1 })),
+        ("alt+n", crate::editor::NEXT_ITEM, Value::Null),
+        ("alt+shift+n", crate::editor::PREVIOUS_ITEM, Value::Null),
     ];
     binds.extend(editor.into_iter().map(|(key, action, args)| Bind {
         chord: Chord::parse(&on_this_system(key)).expect("the built-in keys are well formed"),

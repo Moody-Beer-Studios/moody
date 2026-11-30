@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The top of a track's fader, decibels.
+const TRACK_GAIN_TOP: f64 = 12.0;
+
 pub(super) fn actions() -> Vec<ActionDef> {
     vec![
         edit("track.add", "Add track", GLOBAL, TRACK_NAME, always, add_track),
@@ -51,6 +54,11 @@ pub(super) fn actions() -> Vec<ActionDef> {
         edit("track.set_gain", "Set track gain", GLOBAL, DB, has_tracks, |t, a| {
             let db = a.num("db");
             each_track(t, |props| props.gain_db = db)
+        }),
+        edit("track.adjust_gain", "Adjust track gain", GLOBAL, DB, has_tracks, |t, a| {
+            let db = a.num("db");
+            // No further up than a fader goes; one already above stays where it was.
+            each_track(t, |props| props.gain_db = (props.gain_db + db).min(TRACK_GAIN_TOP.max(props.gain_db)))
         }),
         edit("track.set_pan", "Set track pan", GLOBAL, PAN, has_tracks, |t, a| {
             let pan = a.num("pan").clamp(-1.0, 1.0);

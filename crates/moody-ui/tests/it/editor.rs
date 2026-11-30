@@ -1592,3 +1592,44 @@ fn with_reaper_s_modifiers_cmd_copies_notes_and_alt_moves_them() {
     assert_eq!(rig.notes_of(id).len(), 12);
     assert_eq!(rig.undo_title().as_deref(), Some("Move notes"));
 }
+
+#[test]
+fn reaper_s_editor_keys_insert_a_note_invert_go_to_the_ends_zoom_the_rows_and_step_to_the_next_item() {
+    let (mut rig, id) = keys("editor-reaper-keys", chords());
+    // A second MIDI item after the first, on the same track.
+    let lane = rig.tracks()[1].lanes[0].id;
+    let next = Item::new_midi(chords(), 4.0 * BAR, 2.0 * BAR);
+    let next_id = next.id;
+    rig.app.session_mut().edit("Add", |t| t.apply(Op::InsertItem { lane, item: next })).unwrap();
+    rig.click(rig.on_note(0), NONE);
+    rig.key(Key::I, Modifiers { shift: true, ..CMD });
+    assert_eq!(rig.selected_notes(id).len(), 11, "every note but the one clicked");
+    assert!(!rig.selected_notes(id).contains(&0));
+    rig.key(Key::End, NONE);
+    assert_eq!(rig.cursor(), 4.0 * BAR, "the item's end");
+    rig.key(Key::Home, NONE);
+    assert_eq!(rig.cursor(), 0.0);
+    // A note at the playhead, at the pitch sounded last, a step of the grid long.
+    rig.app.session_mut().view_mut().cursor = 1.5 * BAR;
+    rig.key(Key::I, NONE);
+    let added: Vec<_> = rig.notes_of(id).into_iter().filter(|n| n.0 == 6 * PPQ).collect();
+    assert_eq!(added.len(), 1, "{:?}", rig.notes_of(id));
+    assert_eq!(added[0].2, *rig.app.sounded().last().unwrap_or(&60));
+    assert_eq!(rig.undo_title().as_deref(), Some("Add a note"));
+    let row = rig.editor().row_h;
+    rig.key(Key::PageUp, NONE);
+    rig.frame(vec![], NONE);
+    assert!((rig.editor().row_h - row * 1.25).abs() < 0.01, "{row} then {}", rig.editor().row_h);
+    rig.key(Key::PageDown, NONE);
+    rig.frame(vec![], NONE);
+    assert!((rig.editor().row_h - row).abs() < 0.01);
+    // ⌥N edits the next item on the track, ⌥⇧N the one before.
+    rig.key(Key::N, ALT);
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.editor_item(), Some(next_id));
+    rig.key(Key::N, ALT);
+    assert_eq!(rig.app.message(), "there is no MIDI item after this one on its track");
+    rig.key(Key::N, Modifiers { shift: true, ..ALT });
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.editor_item(), Some(id));
+}

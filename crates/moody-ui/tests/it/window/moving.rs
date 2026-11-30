@@ -222,3 +222,51 @@ fn cmd_j_asks_for_the_bar_to_go_to() {
     rig.app.session_mut().run("cursor.to_bar", serde_json::json!({ "bar": "2" })).unwrap();
     assert!(at > 0.0 && at == rig.cursor(), "{at}");
 }
+
+#[test]
+fn the_view_scrolls_by_tenths_and_the_range_is_nudged_by_the_grid() {
+    let mut rig = Rig::new("moving-scroll");
+    for _ in 0..6 {
+        rig.key(Key::Equals, CMD);
+    }
+    rig.frame(vec![], NONE);
+    let (before, width) = (rig.at(1.0, 0, 0.5).x, rig.app.layout().lanes.width());
+    rig.app.run_menu_with("view.scroll", serde_json::json!({ "x": 1 }));
+    rig.frame(vec![], NONE);
+    let moved = before - rig.at(1.0, 0, 0.5).x;
+    assert!((moved - 0.1 * width).abs() < 1.0, "a tenth of {width}, not {moved}");
+
+    // The grid line after 1 s, as the arrows find it.
+    rig.app.session_mut().view_mut().cursor = 1.0;
+    rig.key(Key::ArrowRight, NONE);
+    let line = rig.cursor();
+    rig.app.session_mut().run("range.set", serde_json::json!({ "start": 1.0, "end": 2.0 })).unwrap();
+    rig.app.run_menu_with("range.nudge", serde_json::json!({}));
+    let (start, end) = range(&rig).unwrap();
+    assert!((start - line).abs() < 1e-6 && (end - start - 1.0).abs() < 1e-6, "{start} to {end}");
+    rig.app.run_menu_with("range.nudge", serde_json::json!({ "steps": -1, "edge": "end" }));
+    let (again, shorter) = range(&rig).unwrap();
+    assert!(again == start && shorter < end, "only the end moves: {again} to {shorter}");
+    rig.app.session_mut().view_mut().range = None;
+    rig.app.run_menu_with("range.nudge", serde_json::json!({}));
+    assert_eq!(rig.app.message(), "there is no range to nudge");
+}
+
+#[test]
+fn the_playhead_goes_to_where_the_audio_crosses_zero() {
+    let mut rig = Rig::new("moving-zero");
+    // The rig's sound is sin(0.05 n) at 48 kHz: it crosses zero every 63 frames or so.
+    let half = std::f64::consts::PI / 0.05 / 48_000.0;
+    rig.app.session_mut().view_mut().cursor = 1.0;
+    rig.app.run_menu("cursor.next_zero");
+    let next = rig.cursor();
+    assert!(next > 1.0 && next < 1.0 + half + 1e-4, "{next}");
+    assert!(((next * 48_000.0).round() * 0.05).sin().abs() < 0.05, "a frame near zero: {next}");
+    rig.app.run_menu("cursor.previous_zero");
+    let previous = rig.cursor();
+    assert!(previous < next && previous > next - half - 1e-4, "{previous}");
+    // Past the items there is no audio to cross.
+    rig.app.session_mut().view_mut().cursor = 20.0;
+    rig.app.run_menu("cursor.next_zero");
+    assert_eq!(rig.app.message(), "no audio crosses zero after the playhead");
+}

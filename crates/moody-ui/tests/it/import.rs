@@ -130,8 +130,9 @@ fn import_is_in_the_file_menu_and_the_palette_and_without_files_opens_no_chooser
         })
         .collect();
     let at = ids.iter().position(|id| *id == "project.import").expect("Import… in the File menu");
-    // After Save (and "Open a copy", which only a locked project offers), before the renders.
-    assert_eq!((ids[at - 1], ids[at + 1]), ("project.save", "render.panel"), "{ids:?}");
+    // After Save and its copies (and "Open a copy", which only a locked project offers),
+    // before the renders.
+    assert_eq!((ids[at - 1], ids[at + 1]), ("project.save_version", "render.panel"), "{ids:?}");
     let title = file.lines().into_iter().find_map(|item| match item {
         moody_ui::MenuItem::Action { id: "project.import", title, .. } => Some(title.clone()),
         _ => None,

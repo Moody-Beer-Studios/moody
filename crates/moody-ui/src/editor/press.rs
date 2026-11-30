@@ -1332,7 +1332,7 @@ impl App {
     }
 
     /// Zooms the rows' height, keeping the row under `y` where it is.
-    fn zoom_rows(&mut self, layout: &EditorLayout, factor: f32, y: f32) -> bool {
+    pub(super) fn zoom_rows(&mut self, layout: &EditorLayout, factor: f32, y: f32) -> bool {
         let down = (y - layout.notes.top()).max(0.0);
         let row = layout.top + down / layout.row_h;
         let h = (layout.row_h * factor).clamp(super::MIN_ROW, super::MAX_ROW);

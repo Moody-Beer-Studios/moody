@@ -158,9 +158,9 @@ fn the_search_of_the_settings_window_wants_every_word_as_it_is_typed_and_ranks_n
     assert_eq!(found_in(&rig, "Recording"), [""; 0]);
     assert_eq!(found_in(&rig, "Audio"), ["audio.rate", "audio.latency"], "its name, then its explanation: \"at this rate\"");
     // A name before another name of an action ("sample rate", of Audio devices…).
-    assert_eq!(found_in(&rig, "Keys"), ["audio.set_rate", "project.set_rate", "audio.panel"]);
+    assert_eq!(found_in(&rig, "Keys"), ["audio.set_rate", "project.set_rate", "item.adjust_rate", "audio.panel"]);
     assert_eq!(found_in(&rig, "Project"), ["project.rate"]);
-    assert_eq!(found(&rig).len(), 6);
+    assert_eq!(found(&rig).len(), 7);
     // Inside a word of an explanation it is not found: "calibrate" is not a rate.
     assert!(!found(&rig).contains(&"audio.measure_latency") && !found(&rig).contains(&"tempo.move"));
 
@@ -179,8 +179,8 @@ fn the_search_of_the_settings_window_wants_every_word_as_it_is_typed_and_ranks_n
     rig.key(Key::Backspace, CMD);
     rig.text("roll");
     let keys = found_in(&rig, "Keys");
-    // The controller actions have "roll" inside a word of their names: they come between.
-    let named = ["track.name_controller", "editor.rename_lane"];
+    // The controller actions and Scroll have "roll" inside a word of their names: they come between.
+    let named = ["track.name_controller", "editor.rename_lane", "view.scroll"];
     let keys: Vec<&str> = keys.into_iter().filter(|k| !k.starts_with("control.") && !named.contains(k)).collect();
     assert_eq!(keys[..2], ["transport.toggle_pre_roll", "view.toggle_editor"], "pre-roll, then the piano roll by another name");
     assert_eq!(found_in(&rig, "Recording"), ["pre_roll_bars", "post_roll"]);

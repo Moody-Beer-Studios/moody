@@ -24,6 +24,7 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("item.clear_warp", "remove stretch, unwarp, reset warp, original timing"),
     ("item.set_stretch", "time stretch, stretch ratio, slow down, speed up, tempo, length, elastic audio"),
     ("item.stretch_to", "time stretch edge, stretch tool, elastic audio, fit"),
+    ("item.adjust_rate", "item rate, playback rate, tape speed, repitch, semitone, resample, faster, slower"),
     ("item.toggle_varispeed", "tape speed, pitch follows speed, repitch, resample, chipmunk, slow down, half speed"),
 ];
 
@@ -37,6 +38,8 @@ pub(crate) fn actions() -> Vec<ActionDef> {
     ];
     const RATIO: &[Param] =
         &[Param::num("ratio", "How long the item is heard against its source: 2 is twice as long, 1 as recorded", None)];
+    const RATE: &[Param] =
+        &[Param::num("semitones", "Faster and higher by so many semitones, as tape; negative is slower and lower", None)];
     const EDGES: &[Param] = &[
         Param::text("item", "The item's id", None),
         Param::num("start", "Its new start on the timeline, seconds", None),
@@ -115,6 +118,19 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             let on = !items.iter().all(|i| i.varispeed);
             for item in items.into_iter().filter(|i| i.varispeed != on) {
                 t.apply(Op::SetItem(Item { varispeed: on, ..item }))?;
+            }
+            Ok(())
+        }),
+        edit("item.adjust_rate", "Change item speed and pitch", TIMELINE, RATE, has_items, |t, a| {
+            // Faster by a semitone is shorter by 2^(1/12), as tape is: the pitch follows.
+            let factor = 2f64.powf(-a.num("semitones") / 12.0);
+            let items: Vec<Item> = t.selected_items().into_iter().map(|p| p.item).filter(|i| i.source().is_some()).collect();
+            if items.is_empty() {
+                return Err(Error::Refused("only audio items play at a speed".into()));
+            }
+            for item in items {
+                let changed = stretched(&item, item.start, item.start + item.len * factor)?;
+                t.apply(Op::SetItem(Item { varispeed: true, ..changed }))?;
             }
             Ok(())
         }),

@@ -69,6 +69,16 @@ const MAX_ROW: f32 = 36.0;
 const MIN_PPS: f64 = 4.0;
 const MAX_PPS: f64 = 4000.0;
 /// The note actions whose keys are the timeline's while no note is selected.
+/// The Editor's commands of the item it shows (REAPER's MIDI editor's keys).
+pub(crate) const INSERT_NOTE: &str = "editor.insert_note";
+pub(crate) const INVERT: &str = "editor.invert_selection";
+pub(crate) const TO_ITEM: &str = "editor.to_item";
+pub(crate) const ZOOM_PITCH: &str = "editor.zoom_pitch";
+pub(crate) const NEXT_ITEM: &str = "editor.next_item";
+pub(crate) const PREVIOUS_ITEM: &str = "editor.previous_item";
+/// Those whose keys stay the timeline's while the Editor has no MIDI item.
+const OF_THE_ITEM: [&str; 6] = [INSERT_NOTE, INVERT, TO_ITEM, ZOOM_PITCH, NEXT_ITEM, PREVIOUS_ITEM];
+
 const ON_NOTES: [&str; 6] = ["note.cut", "note.copy", "note.duplicate", "note.split", "note.glue", "note.toggle_mute"];
 /// What splitting says in the drum grid.
 pub(crate) const NO_HIT_SPLIT: &str = "hits have no length to split: the drum grid shows where they start";
@@ -1039,6 +1049,64 @@ impl App {
                 self.hear_note_of(item, n);
                 self.editor_reveal_selected();
             }
+            INSERT_NOTE => {
+                // At the playhead, at the pitch sounded last, a step of the grid long.
+                let Some(placed) = self.session.project().item(item).map(|p| p.item.clone()) else { return };
+                let at = self.cursor();
+                if at < placed.start || at >= placed.end() {
+                    return self.message = "the playhead is not in the Editor's item".into();
+                }
+                let pitch = self.editor.sounded.last().copied().unwrap_or(60);
+                let (beat, beats, channel) = (self.beats_in(&placed, at), self.editor_grid(), self.writing_channel(item));
+                self.act(
+                    "note.add",
+                    json!({ "item": item_arg, "beat": beat, "pitch": pitch, "beats": beats, "velocity": 100, "channel": channel }),
+                );
+            }
+            INVERT => {
+                let Some(placed) = self.session.project().item(item).map(|p| p.item.clone()) else { return };
+                let mine: Vec<usize> =
+                    self.placed_notes(&placed).iter().filter(|p| self.editable(item, p)).map(|p| p.index).collect();
+                let chosen = &self.session.view().selection.notes;
+                let rest: Vec<usize> = mine.into_iter().filter(|n| !chosen.contains(&(item, *n))).collect();
+                match rest.is_empty() {
+                    true => self.session.view_mut().selection.notes.retain(|(i, _)| *i != item),
+                    false => self.act("note.select", json!({ "item": item_arg, "notes": csv(&rest) })),
+                }
+            }
+            TO_ITEM => {
+                let Some(placed) = self.session.project().item(item).map(|p| p.item.clone()) else { return };
+                let end = args.get("end").and_then(serde_json::Value::as_bool).unwrap_or(false);
+                self.act("cursor.set", json!({ "seconds": if end { placed.end() } else { placed.start } }));
+            }
+            ZOOM_PITCH => {
+                let Some(layout) = self.editor_layout() else { return };
+                let by = args.get("by").and_then(serde_json::Value::as_f64).unwrap_or(1.0) as f32;
+                self.zoom_rows(&layout, 1.25f32.powf(by), layout.notes.center().y);
+            }
+            NEXT_ITEM | PREVIOUS_ITEM => {
+                let project = self.session.project();
+                let Some(placed) = project.item(item) else { return };
+                let (start, forward) = (placed.item.start, id == NEXT_ITEM);
+                // The MIDI items of its track that play, in order.
+                let mut items: Vec<&Item> = placed.track.items().filter(|i| i.is_midi() && !i.mute).collect();
+                items.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
+                let at = items.iter().position(|i| i.id == item);
+                let to = match (at, forward) {
+                    (Some(n), true) => items.get(n + 1),
+                    (Some(n), false) => n.checked_sub(1).and_then(|n| items.get(n)),
+                    (None, true) => items.iter().find(|i| i.start > start),
+                    (None, false) => items.iter().rev().find(|i| i.start < start),
+                };
+                let Some(to) = to.map(|i| i.id) else {
+                    return self.message =
+                        format!("there is no MIDI item {} this one on its track", if forward { "after" } else { "before" });
+                };
+                let view = self.session.view_mut();
+                view.selection.items = [to].into();
+                view.selection.notes.clear();
+                self.editor.item = Some(to);
+            }
             "editor.quantize" => {
                 let placed = self.session.project().item(item).map(|p| p.item.clone());
                 let notes = match (selected, placed.and_then(|p| self.channel_notes(&p))) {
@@ -1068,7 +1136,9 @@ impl App {
         if matches!(action, "editor.vibrato" | "editor.ends") {
             return false;
         }
-        let Some(item) = self.editor_item() else { return !ON_NOTES.contains(&action) && action != "note.paste" };
+        let Some(item) = self.editor_item() else {
+            return !ON_NOTES.contains(&action) && !OF_THE_ITEM.contains(&action) && action != "note.paste";
+        };
         match action {
             "note.paste" => self.session.note_clip().is_some() || self.session.control_clip().is_some(),
             // Cut and copy take the events when they were selected last.
