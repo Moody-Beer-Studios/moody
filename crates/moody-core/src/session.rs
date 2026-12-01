@@ -14,7 +14,10 @@ mod alone;
 mod batch;
 mod comments;
 mod going;
+mod limit;
 mod settings;
+
+pub use limit::HISTORY_BYTES;
 
 pub use comments::{Author, secs_at, ticks_at};
 pub(crate) use comments::{TimeMove, TimeMoves};
@@ -210,6 +213,12 @@ pub struct Session {
     /// When the session began, and whether the history was kept from an earlier one.
     opened: u64,
     kept: bool,
+    /// How many bytes the history may take in memory, what each step takes by its id,
+    /// and how many of the oldest steps were let go to stay under it.
+    history_limit: usize,
+    step_bytes: HashMap<u64, usize>,
+    let_go: usize,
+    fit_held: bool,
     actions: Vec<ActionDef>,
     preview: Option<Preview>,
     /// Finished changes that `take_changes` has not handed out yet.
@@ -480,6 +489,10 @@ impl Session {
             saved_secs: 0,
             opened: now_secs(),
             kept: false,
+            history_limit: HISTORY_BYTES,
+            step_bytes: HashMap::new(),
+            let_go: 0,
+            fit_held: false,
             actions: actions::standard(),
             preview: None,
             changes: Vec::new(),
@@ -802,6 +815,7 @@ impl Session {
                 let project = &self.project;
                 let with_lanes = preview.shown.into_iter().filter(|id| project.track(*id).is_some_and(Track::has_takes));
                 self.view.takes_shown.extend(with_lanes);
+                self.fit_history();
             } else {
                 self.redo = preview.redo;
             }
@@ -903,6 +917,7 @@ impl Session {
                     });
                     self.redo.clear();
                     self.revision += 1;
+                    self.fit_history();
                 }
                 self.prune_selection();
                 Ok(value)
@@ -938,6 +953,7 @@ impl Session {
         };
         self.undo.push(step);
         self.redo.clear();
+        self.fit_history();
         n
     }
 
@@ -949,13 +965,6 @@ impl Session {
     /// How many steps undo can take back: a change of it says a step was made.
     pub fn undo_len(&self) -> usize {
         self.undo.len()
-    }
-
-    /// About how many bytes the undo and redo steps take, their edits written as JSON and
-    /// the plug-ins' states they refer to: what keeping the history costs.
-    pub fn history_bytes(&self) -> usize {
-        let size = |step: &Step| serde_json::to_vec(&step.ops).map_or(0, |b| b.len()) + step.states.len() * 64;
-        self.undo.iter().chain(&self.redo).map(size).sum::<usize>() + self.states.bytes()
     }
 
     /// The title of the step `undo` would take back.

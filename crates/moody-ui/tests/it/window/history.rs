@@ -157,3 +157,15 @@ fn alone_takes_back_one_step_and_a_step_changed_again_asks_for_both() {
     assert_eq!(pan(&rig), 0.3);
     let _ = id;
 }
+
+#[test]
+fn the_first_line_says_when_older_steps_were_let_go_over_the_limit() {
+    let mut rig = panned("history-let-go");
+    let bytes = rig.app.session().history_bytes();
+    rig.app.session_mut().set_history_limit(bytes - 1);
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.session().history_len().0, 4);
+    let start = rig.texts_in(row(&rig, HistoryRow::Start));
+    assert!(start.iter().any(|t| t.starts_with("From ") && t.ends_with("older steps let go, over 50 MB")), "{start:?}");
+    rig.look_at("start", row(&rig, HistoryRow::Start).expand(4.0));
+}

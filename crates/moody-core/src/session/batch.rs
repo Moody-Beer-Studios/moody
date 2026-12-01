@@ -12,6 +12,10 @@ impl Session {
     /// before it are taken back, the view is put back as it was, and the error names the
     /// step and says why.
     pub fn run_plan(&mut self, title: &str, plan: &[Planned]) -> Result<(), Error> {
+        self.holding_history(|s| s.run_plan_now(title, plan))
+    }
+
+    fn run_plan_now(&mut self, title: &str, plan: &[Planned]) -> Result<(), Error> {
         self.commit_preview();
         let view = self.view.clone();
         // Time and notes kept by Copy or Cut go back too when a step fails.

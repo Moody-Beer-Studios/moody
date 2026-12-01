@@ -170,3 +170,52 @@ fn a_plugins_settings_taken_back_alone_come_back_as_they_were_and_leave_a_later_
     assert!(s.undo());
     assert_eq!(state(&s).as_deref(), Some("two"));
 }
+
+#[test]
+fn over_its_limit_the_history_lets_the_oldest_steps_go_and_keeps_the_newest() {
+    let (mut s, id) = panned();
+    let limit = s.history_bytes() * 3 / 5;
+    s.set_history_limit(limit);
+    assert!(s.history_len().0 < 5, "{:?}", s.history_len());
+    assert!(s.history_bytes() <= limit);
+    assert_eq!(s.history_let_go(), 5 - s.history_len().0);
+    // The track was added in a step let go: undoing everything leaves it.
+    s.go_to_step(0);
+    assert!(s.project().track(id).is_some());
+    s.go_to_step(s.history_len().0);
+    assert_eq!(pan(&s, id), 0.4);
+    // However small the limit, the newest step stays for undo.
+    s.set_history_limit(0);
+    assert_eq!(s.history_len(), (1, 1));
+    assert!(s.undo());
+    assert_eq!(pan(&s, id), 0.3);
+}
+
+#[test]
+fn the_project_as_saved_after_a_step_let_go_is_the_start_and_before_it_is_no_line() {
+    let (mut s, _) = panned();
+    s.go_to_step(1);
+    s.mark_saved();
+    s.go_to_step(5);
+    // A byte under what it takes lets one step go.
+    s.set_history_limit(s.history_bytes() - 1);
+    assert_eq!((s.history_len().0, s.history_let_go()), (4, 1));
+    assert_eq!(s.history_saved().map(|(n, _)| n), Some(0));
+    s.set_history_limit(s.history_bytes() - 1);
+    assert_eq!(s.history_len().0, 3);
+    assert_eq!(s.history_saved(), None);
+}
+
+#[test]
+fn a_macro_and_a_step_taken_back_alone_are_whole_when_the_limit_is_tight() {
+    let (mut s, id) = panned();
+    s.set_history_limit(0);
+    let plan = [
+        moody_core::Planned { step: "1".into(), action: "track.set_pan".into(), args: json!({ "pan": 0.5 }) },
+        moody_core::Planned { step: "2".into(), action: "track.set_pan".into(), args: json!({ "pan": 0.6 }) },
+    ];
+    s.run_plan("Two pans", &plan).unwrap();
+    assert_eq!(s.history_len(), (1, 1));
+    assert!(s.undo());
+    assert_eq!(pan(&s, id), 0.4);
+}
