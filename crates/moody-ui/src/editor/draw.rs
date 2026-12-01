@@ -59,7 +59,7 @@ impl App {
         panel::draw_line_ends(painter, t, layout.close, hover, self.out.of(crate::panel::Lower::Editor).is_some());
         let Some(id) = layout.item else {
             let hint = match self.editor_target() {
-                Target::Other => "The Editor edits MIDI and audio items: the selected item is neither",
+                Target::Other => "The Editor edits MIDI and audio items and click regions: the selected item is none",
                 _ => "Select an item to edit it, or double-click one",
             };
             // Nothing to show: the line says what to do.

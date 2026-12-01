@@ -21,8 +21,6 @@ pub(crate) enum Lower {
     Mixer,
     /// The Render panel (`render.rs`).
     Render,
-    /// The Click panel (`clickedit.rs`).
-    Click,
     /// The Media panel (`mediapanel.rs`).
     Media,
     /// The MIDI editor: piano roll or drum grid (`editor/`).
@@ -34,15 +32,13 @@ pub(crate) enum Lower {
 }
 
 impl Lower {
-    pub const ALL: [Lower; 7] =
-        [Lower::Mixer, Lower::Render, Lower::Click, Lower::Media, Lower::Editor, Lower::Arrangement, Lower::History];
+    pub const ALL: [Lower; 6] = [Lower::Mixer, Lower::Render, Lower::Media, Lower::Editor, Lower::Arrangement, Lower::History];
 
     /// As the view file keeps it.
     pub fn name(self) -> &'static str {
         match self {
             Lower::Mixer => "mixer",
             Lower::Render => "render",
-            Lower::Click => "click",
             Lower::Media => "media",
             Lower::Editor => "editor",
             Lower::Arrangement => "arrangement",
@@ -51,6 +47,10 @@ impl Lower {
     }
 
     pub fn named(name: &str) -> Option<Self> {
+        // The click's bars were a panel of their own; they are a view of the Editor now.
+        if name == "click" {
+            return Some(Lower::Editor);
+        }
         Self::ALL.into_iter().find(|lower| lower.name() == name)
     }
 
@@ -64,7 +64,6 @@ impl Lower {
             Lower::Media => Some(3),
             Lower::Arrangement => Some(4),
             Lower::History => Some(5),
-            Lower::Click => None,
         }
     }
 
@@ -83,7 +82,6 @@ impl Lower {
             Lower::Media => "Media files",
             Lower::Arrangement => "Arrangement",
             Lower::History => "Undo history",
-            Lower::Click => "Click",
         }
     }
 
@@ -416,7 +414,6 @@ impl App {
         match lower {
             Lower::Mixer => self.mixer(ui, &painter, zone),
             Lower::Render => self.render_panel(ui, &painter, zone),
-            Lower::Click => self.click_panel(ui, &painter, zone),
             Lower::Media => self.media_panel(ui, &painter, zone),
             Lower::Editor => self.editor_panel(ui, &painter, zone),
             Lower::Arrangement => self.arrangement_panel(ui, &painter, zone),

@@ -1,6 +1,7 @@
-//! The Click panel (M-5): the bars of the selected click region, a drag in a bar setting
-//! its clicks in one undo step, a bar's own split, a double click giving it back to the
-//! region, and the region's sound and split. Nothing plays and no device is opened.
+//! The click's bars (M-5), a view of the Editor: the bars of the click region it shows, a
+//! drag in a bar setting its clicks in one undo step, a bar's own split, a double click
+//! giving it back to the region, and the region's sound and split. How it is opened: the
+//! click's menu, a double click on a region. Nothing plays and no device is opened.
 
 use crate::rig::*;
 use eframe::egui::{Pos2, pos2};
@@ -8,8 +9,8 @@ use moody_model::ClickSound;
 use moody_ui::ClickLayout;
 
 impl Rig {
-    /// A window with one track and a click track above it, the Click panel open on the
-    /// click's region.
+    /// A window with one track and a click track above it, the Editor open on the click
+    /// region's bars.
     fn for_click(test: &str) -> Rig {
         let mut rig = Rig::open(test, vec![wav(&format!("{test}.wav"))]);
         rig.app.run_menu("click.toggle");
@@ -20,7 +21,7 @@ impl Rig {
     }
 
     fn click_panel(&self) -> ClickLayout {
-        self.app.click_layout().expect("the Click panel is not shown")
+        self.app.click_layout().expect("the click's bars are not shown")
     }
 
     /// The pattern of the click region.
@@ -87,10 +88,41 @@ fn the_click_panel_shows_the_bars_of_the_click_region_and_a_drag_sets_a_bar_in_o
 }
 
 #[test]
-fn without_a_click_the_panel_says_how_to_get_one() {
+fn without_a_click_the_clicks_menu_line_says_how_to_get_one() {
     let mut rig = Rig::new("click-none");
     rig.app.run_menu("click.panel");
     rig.frame(vec![], NONE);
-    assert!(rig.click_panel().bars.is_empty());
-    assert!(rig.shows("There is no click yet: C adds a click track"));
+    assert!(!rig.app.editor_shown());
+    assert!(rig.shows("there is no click yet: C adds a click track"));
+}
+
+#[test]
+fn a_double_click_on_a_click_region_opens_its_bars_in_the_editor_until_another_item_is_selected() {
+    let mut rig = Rig::open("click-double", vec![wav("click-double.wav")]);
+    rig.app.run_menu("click.toggle");
+    rig.frame(vec![], NONE);
+    assert!(!rig.app.editor_shown());
+    // The click track is the first row.
+    rig.double_click(rig.at(1.0, 0, 0.5));
+    rig.frame(vec![], NONE);
+    assert!(rig.app.click_shown(), "the Editor shows the region's bars");
+    let bars = rig.click_panel();
+    assert_eq!(bars.bars[0].levels, [1.0, 0.6, 0.6, 0.6]);
+    let line = rig.texts_in(bars.zone);
+    assert!(line.iter().any(|t| t.starts_with("Click · bars 1–")), "{line:?}");
+    rig.look_at("bars", bars.zone);
+
+    // The cross at the line's end hides the Editor, as on a MIDI item.
+    rig.click(bars.close.center(), NONE);
+    assert!(!rig.app.editor_shown());
+    rig.app.run_menu("view.toggle_editor");
+    rig.frame(vec![], NONE);
+    assert!(rig.app.click_shown(), "shown again on what is selected");
+
+    // An audio item selected is what the Editor shows then.
+    let audio = rig.items(1)[0].id;
+    rig.app.session_mut().view_mut().selection.items = [audio].into();
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.editor_audio(), Some(audio));
+    assert!(!rig.app.click_shown());
 }

@@ -48,15 +48,15 @@ pub(crate) const MEDIA_LIST: Place = Place(M, "Anywhere over the list of files")
 pub(crate) const MEDIA_PANEL: Place = Place(M, "Anywhere over the Media panel");
 pub(crate) const MEDIA_REST: Place = Place(M, "Media panel elsewhere");
 
-// The Click panel.
-const C: Zone = Zone::ClickPanel;
-pub(crate) const CLICK_SOUND: Place = Place(C, "Sound button");
-pub(crate) const CLICK_SPLIT: Place = Place(C, "Split button of the region");
+// The click's bars, a view of the Editor.
+const C: Zone = Zone::ClickBars;
+pub(crate) const CLICK_SOUND: Place = Place(C, "Sound button in the first line");
+pub(crate) const CLICK_SPLIT: Place = Place(C, "Split button of the region in the first line");
 pub(crate) const CLICK_BAR_NUMBER: Place = Place(C, "Bar's number");
 pub(crate) const CLICK_BAR_SPLIT: Place = Place(C, "Split button of a bar");
 pub(crate) const CLICK_CELL: Place = Place(C, "Click of a bar");
-pub(crate) const CLICK_PANEL: Place = Place(C, "Anywhere over the Click panel");
-pub(crate) const CLICK_REST: Place = Place(C, "Click panel elsewhere");
+pub(crate) const CLICK_PANEL: Place = Place(C, "Anywhere over the click's bars");
+pub(crate) const CLICK_REST: Place = Place(C, "The click's bars elsewhere");
 
 // The Render panel.
 const R: Zone = Zone::RenderPanel;
@@ -296,7 +296,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("The pointer is over the panel; of several things dropped only the first counts"),
     on(&[MEDIA_PANEL], Hover, ANY, Keys::ANY, "While files are held over the window and some are offline, the list is framed in the accent colour, wherever the pointer is."),
     nothing(&[MEDIA_REST], Click, ANY, Keys::ANY, "the name, the summary, the job's bar, a file found away from its button and the room around the lines take no press"),
-    // The Click panel.
+    // The click's bars, a view of the Editor.
     on(&[CLICK_SOUND], Click, ANY, Keys::ANY, "Sets the sound of the click region. On the press."),
     on(&[CLICK_SPLIT], Click, ANY, Keys::ANY, "Sets how the region's beats are split. Its accents are cleared when the split changes. On the press."),
     on(&[CLICK_BAR_NUMBER], Click, ANY, Keys::ANY, "Puts the playhead at the bar's start. On the press."),
@@ -312,8 +312,8 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[CLICK_CELL], Drag, ANY, EXACT, "As the plain drag, to any level in steps of a twentieth."),
     on(&[CLICK_CELL], Escape, ANY, Keys::ANY, "Takes the levels back as they were before the press, and ends the drag."),
     on(&[CLICK_PANEL], Wheel, ANY, Keys::ANY, "Scrolls the bars sideways: the wheel's greater axis counts, down as across.")
-        .when("Anywhere in the panel, not only over the bars"),
-    nothing(&[CLICK_REST], Click, ANY, Keys::ANY, "the labels and the room around the bars take no press; without a click region the whole panel takes none"),
+        .when("Anywhere in the Editor, not only over the bars"),
+    nothing(&[CLICK_REST], Click, ANY, Keys::ANY, "what the first line says and the room around the bars take no press"),
     // The Render panel.
     on(&[RENDER_CELL], Click, ANY, Keys::ANY, "Ticks that source for that range, or unticks it. On the press.")
         .when("Within 4 points of the cell"),

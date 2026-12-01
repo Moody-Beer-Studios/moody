@@ -75,7 +75,7 @@ decides and both are mended.
   **Every panel keeps to the zone's room.** It lays out inside the rect it is given, at
   any height down to the least (273 points: what the shortest mixer strip needs, §11), and
   a list that does not fit — the mixer's strips and fx panels, Render's matrix, settings,
-  names and jobs, the Click panel's bars, the Media panel's
+  names and jobs, the click's bars, the Media panel's
   files — scrolls under the wheel or a trackpad, with a thin bar that says where it is.
   All of them scroll the same way (`scroll.rs`): by points, as far as the wheel or the
   fingers move them, which on a trackpad is smooth and shows where one is along the way.
@@ -1205,13 +1205,14 @@ All editing is non-destructive: items are windows onto immutable source files.
   range and section operations (§8) carry it with the bars. A signature
   change that makes the bar longer plays the region's levels past the stored ones; a
   shorter bar plays what fits. Split pieces glue again, each keeping the bars it plays.
-  The **Click panel** (Song ▸ "Edit the click per bar", or the palette) shows
-  the bars of the selected click region side by side, each click a column as tall as it
+  The **click's bars**, a view of the Editor (Song ▸ "Edit the click per bar", the
+  click's right click, the palette, or a double click on a click region), show
+  the bars of the click region side by side, each click a column as tall as it
   is loud, accents in the accent colour and a silent one a dot. A drag in a bar sets the
   clicks under the pointer, snapped to accent, beat, between and silent (`⌘` any level in
   twentieths), one undo step per drag; the buttons under a bar split its beats in 1 to 4;
   a click on its number moves the playhead there and a double click gives the bar back to
-  the region; the row on top sets the region's sound and split. An own bar is outlined in
+  the region; the Editor's first line sets the region's sound and split. An own bar is outlined in
   the accent. The actions are `click.set_bar` and `click.reset_bar`. In the lane a silent
   click is a gap. The built-in render preset **Click** renders each click track over the
   song, mono and with no tail; a job of nothing but click tracks hears them even while

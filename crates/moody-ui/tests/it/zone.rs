@@ -112,7 +112,7 @@ fn every_panel_of_the_lower_zone_keeps_its_text_inside_the_zone_at_any_height() 
     rig.app.run_menu("click.toggle");
     rig.app.run_menu("click.panel");
     assert!(rig.app.click_shown());
-    keeps_to_its_room(&mut rig, "the Click panel");
+    keeps_to_its_room(&mut rig, "the click's bars in the Editor");
 
     rig.app.run_menu("media.panel");
     assert!(rig.app.media_shown());
@@ -252,7 +252,7 @@ fn zone_edge(rig: &Rig) -> eframe::egui::Pos2 {
 #[test]
 fn escape_puts_back_the_height_of_whichever_panel_is_being_resized() {
     let mut rig = Rig::new("zone-escape-grip");
-    for (what, command) in [("the mixer", "view.toggle_mixer"), ("the Click panel", "click.panel")] {
+    for (what, command) in [("the mixer", "view.toggle_mixer"), ("the Editor", "view.toggle_editor")] {
         rig.app.run_menu(command);
         rig.frame(vec![], NONE);
         let tall = rig.app.lower_zone().unwrap().height();
@@ -277,7 +277,7 @@ fn escape_puts_back_the_height_of_whichever_panel_is_being_resized() {
 #[test]
 fn a_panel_hidden_or_switched_while_its_edge_is_held_lets_go_of_it() {
     let mut rig = Rig::new("zone-hide-grip");
-    let panels = ["view.toggle_mixer", "click.panel"];
+    let panels = ["view.toggle_mixer", "view.toggle_editor"];
     for (n, command) in panels.into_iter().enumerate() {
         // Hidden, then shown again with the button still down.
         rig.app.run_menu(command);
