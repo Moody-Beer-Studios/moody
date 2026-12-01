@@ -162,7 +162,7 @@
       if (dt) { L.l = tl > L.l ? tl : Math.max(tl, L.l - dt * 38); L.r = tr > L.r ? tr : Math.max(tr, L.r - dt * 38); const top = Math.max(L.l, L.r); if (top >= L.pk || now - L.pkT > 1400) { L.pk = top; L.pkT = now; } } }
     root.querySelectorAll('[data-ml]').forEach(el => { el.style.width = (dbToPos(LV[el.dataset.ml].l) * fw).toFixed(1) + 'px'; });
     root.querySelectorAll('[data-mr]').forEach(el => { el.style.width = (dbToPos(LV[el.dataset.mr].r) * fw).toFixed(1) + 'px'; });
-    root.querySelectorAll('[data-pk]').forEach(el => { const p = LV[el.dataset.pk].pk; el.style.left = (dbToPos(p) * fw).toFixed(1) + 'px'; el.style.opacity = p > -60 ? 1 : 0; });
+    root.querySelectorAll('[data-pk]').forEach(el => { const p = LV[el.dataset.pk].pk; el.style.left = (dbToPos(p) * fw).toFixed(1) + 'px'; el.style.opacity = p > -60 ? 1 : 0; el.classList.toggle('hot', p > -6); });
     root.querySelectorAll('[data-gr]').forEach(el => { const [id] = el.dataset.gr.split(':'), l = Math.max(LV[id].l, LV[id].r); el.style.width = clamp((l + 22) * 4, 0, 100) + '%'; });
   }
   let seen = true, last = 0;

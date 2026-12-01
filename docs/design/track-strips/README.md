@@ -2,7 +2,7 @@
 
 Moody Track Strips: https://claude.ai/artifact/GGfS3PZ1MnUPUTMtuw2Ro9
 
-Pulled from Version 2 on 2026-12-01 (a fader's handle is dimmer at rest).
+Pulled from Version 3 on 2026-12-01 (the held peak is a line in the level's colour).
 
 A proposal: track headers that do the mixer's work, so that the mixer panel can go. It was
 section `#strips` of Moody Window Layout (`../window-layout/`), which keeps a pointer to it.
