@@ -727,6 +727,9 @@ impl App {
                 Some(self.plugins.effects().into_iter().map(effect_choice).chain(instruments).collect())
             }
             // An instrument track: an instrument, or none for one that only records MIDI.
+            (crate::midi::GIVE_INSTRUMENT, "kind") => {
+                Some(self.plugins.instruments().into_iter().map(|e| instrument_choice(e, "")).collect())
+            }
             ("track.add_instrument", "kind") => {
                 let none = Choice { title: "No instrument".into(), note: "records MIDI, silent".into(), value: String::new() };
                 Some(self.plugins.instruments().into_iter().map(|e| instrument_choice(e, "")).chain([none]).collect())

@@ -115,11 +115,18 @@ impl App {
     }
 }
 
+/// The action that hides the status line's word on silent MIDI until another track goes silent.
+pub(crate) const HIDE_SILENT: &str = "midi.hide_silent";
+/// The action that puts an instrument at the start of a track's chain.
+pub(crate) const GIVE_INSTRUMENT: &str = "track.give_instrument";
+/// How many silent tracks the message's menu offers an instrument for, one line each.
+const GIVE_LINES: usize = 8;
+
 impl App {
     /// The tracks that take MIDI and have no instrument that plays (none in the chain, or
-    /// one that is missing or bypassed): what the status line says, as they are silent.
-    /// One used as a bus is left out.
-    pub(crate) fn silent_midi_notices(&self) -> Vec<String> {
+    /// one that is missing or bypassed), in the order of the tree. One used as a bus is
+    /// left out.
+    pub(crate) fn silent_midi_tracks(&self) -> Vec<(TrackId, String)> {
         let installed = self.session.installed();
         let plays = |slot: &moody_model::FxSlot| match &slot.kind {
             moody_model::FxKind::Plugin { format, id, .. } => {
@@ -136,18 +143,85 @@ impl App {
             let fed = !t.children.is_empty() || tracks.iter().any(|o| o.props.sends.iter().any(|s| s.to == t.id));
             fed && !t.items().any(|i| i.is_midi())
         };
-        let silent: Vec<&str> = tracks
+        tracks
             .iter()
             .filter(|t| t.takes_midi() && t.props.midi_out.is_none() && t.props.freeze.is_none() && !t.props.fx.iter().any(plays))
             .filter(|t| !bus(t))
-            .map(|t| t.props.name.as_str())
+            .map(|t| (t.id, t.props.name.clone()))
+            .collect()
+    }
+
+    /// Whether the status line says that MIDI is silent: some track is, that was not when
+    /// it was told to hide that.
+    pub(crate) fn silent_midi_said(&self) -> bool {
+        self.silent_midi_tracks().iter().any(|(id, _)| !self.silent_hidden.contains(id))
+    }
+
+    /// Forgets the hidden tracks that are no longer silent, so that one that goes silent
+    /// again is said again. Every frame, before the status line.
+    pub(crate) fn settle_silent_hidden(&mut self) {
+        if self.silent_hidden.is_empty() {
+            return;
+        }
+        let silent = self.silent_midi_tracks();
+        self.silent_hidden.retain(|id| silent.iter().any(|(t, _)| t == id));
+    }
+
+    /// `midi.hide_silent`: the status line stops saying that MIDI is silent until another
+    /// track goes silent. The project is not changed.
+    pub(crate) fn hide_silent_midi(&mut self) {
+        let silent = self.silent_midi_tracks();
+        if silent.is_empty() {
+            self.message = "every track that takes MIDI has an instrument".into();
+            return;
+        }
+        self.silent_hidden = silent.into_iter().map(|(id, _)| id).collect();
+    }
+
+    /// `track.give_instrument`: `kind` at the start of the chain of `track`, the selected
+    /// tracks when it is empty. A missing instrument stays where it is, for when it is back.
+    pub(crate) fn give_instrument(&mut self, args: &serde_json::Value) {
+        let given = serde_json::json!({ "track": args["track"], "kind": args["kind"], "index": 0 });
+        self.act("fx.add", given);
+    }
+
+    /// The lines the message's menu starts with while there are silent tracks: an instrument
+    /// for each, then hiding the word while it is said.
+    pub(crate) fn silent_midi_lines(&self) -> Vec<(crate::menu::MenuItem, serde_json::Value)> {
+        use crate::menu::MenuItem;
+        let silent = self.silent_midi_tracks();
+        if silent.is_empty() {
+            return Vec::new();
+        }
+        let mut lines: Vec<_> = silent
+            .iter()
+            .take(GIVE_LINES)
+            .map(|(id, name)| {
+                let title = format!("Give “{name}” an instrument…");
+                let line = MenuItem::Action { id: GIVE_INSTRUMENT, title, shortcut: None, enabled: true };
+                (line, serde_json::json!({ "track": id.to_string() }))
+            })
             .collect();
+        if self.silent_midi_said() {
+            let title = "Hide “no instrument” until another track goes silent".to_string();
+            lines.push((MenuItem::Action { id: HIDE_SILENT, title, shortcut: None, enabled: true }, serde_json::Value::Null));
+        }
+        lines.push((MenuItem::Separator, serde_json::Value::Null));
+        lines
+    }
+
+    /// What the status line says of MIDI that goes nowhere: tracks with no instrument that
+    /// plays, unless hidden, and tracks that play to a port that is not there.
+    pub(crate) fn silent_midi_notices(&self) -> Vec<String> {
+        let tracks = self.session.project().all_tracks();
+        let silent = self.silent_midi_tracks();
         // One notice for each kind, however many tracks: the status line has to keep room
         // for what was just done (as with outputs the device does not have).
         let mut out = Vec::new();
-        match silent[..] {
-            [] => {}
-            [name] => out.push(format!("“{name}” has no instrument: its MIDI is silent")),
+        let said = silent.iter().any(|(id, _)| !self.silent_hidden.contains(id));
+        match &silent[..] {
+            _ if !said => {}
+            [(_, name)] => out.push(format!("“{name}” has no instrument: its MIDI is silent")),
             _ => out.push(format!("{} tracks have no instrument: their MIDI is silent", silent.len())),
         }
         // A port unplugged: the track's MIDI goes nowhere until it is back.

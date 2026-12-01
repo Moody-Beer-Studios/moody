@@ -626,6 +626,9 @@ pub struct App {
     status_pieces: Vec<(&'static str, egui::Rect)>,
     /// The dropouts the status line was told to forget: it counts those after.
     xruns_seen: u32,
+    /// The tracks with silent MIDI when the status line was told to hide that: it says so
+    /// again once another goes silent (`midi.hide_silent`).
+    pub(crate) silent_hidden: std::collections::BTreeSet<TrackId>,
     /// Where the status line's buttons of the mixer and the Editor were drawn.
     status_panels: [Option<egui::Rect>; 2],
     /// How far start-up had come, in ms since the process began, at each of its steps.
@@ -840,6 +843,7 @@ impl App {
             status_dropouts: None,
             status_pieces: Vec::new(),
             xruns_seen: 0,
+            silent_hidden: Default::default(),
             status_panels: [None; 2],
             marks: vec![("window", window_ms)],
             // A device stepped by a test has no screen to wait for.

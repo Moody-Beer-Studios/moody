@@ -402,7 +402,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[STATUS_LOADING], Click, ANY, Keys::ANY, "Lists the plug-ins of the load under way, each said loaded or still loading; a slot still loading plays dry. On the press.")
         .when("Drawn while plug-ins load")
         .cursor("PointingHand"),
-    on(&[STATUS_MESSAGE], Click, ANY, Keys::ANY, "Lists the last twenty messages, the newest first, each cut to the menu's width. On the press."),
+    on(&[STATUS_MESSAGE], Click, ANY, Keys::ANY, "Lists the last twenty messages, the newest first, each cut to the menu's width; while tracks' MIDI is silent, first a line for each to give it an instrument and one to hide that word until another goes silent. On the press."),
     on(&[STATUS_AUDIO, STATUS_LOAD, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS, STATUS_TASK, STATUS_FOUND, STATUS_LAYOUT, STATUS_UNDO, STATUS_LOADING], Hover, ANY, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
         .cursor("PointingHand"),
     on(&[STATUS_PIECE], Hover, ANY, Keys::ANY, "After a rest a tooltip names it."),
