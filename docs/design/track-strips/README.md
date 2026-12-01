@@ -2,7 +2,7 @@
 
 Moody Track Strips: https://claude.ai/artifact/GGfS3PZ1MnUPUTMtuw2Ro9
 
-Pulled from Version 4 on 2026-12-01 (third pass: one width, three lines by height, the fx and io buttons).
+Pulled from Version 5 on 2026-12-01 (the chain shows all fx as the row grows, the routing keeps to the row's bottom).
 
 A proposal: track headers that do the mixer's work, so that the mixer panel can go. It was
 section `#strips` of Moody Window Layout (`../window-layout/`), which keeps a pointer to it.
@@ -10,7 +10,7 @@ Nothing of it is built. The rules are the Window Layout page's (CLAUDE.md, "The 
 the artifact is the source of truth, pull before editing, publish and commit the same files.
 
 - `index.html`: the written sections (`<section id="sheet">` to `<section id="build">`), with
-  the mock above them. Third pass: a header of one width, three lines uncovered by the height.
+  the mock above them. Third pass: a header of one width; the height uncovers the chain, the routing is at the bottom.
 - `page.css`: the note's styles and tokens, copied from `../window-layout/page.css`, then the
   mock's (`.sx…`).
 - `shared.js`: the few helpers the mock takes from the Window Layout page's mock.

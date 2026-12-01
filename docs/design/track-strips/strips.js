@@ -1,6 +1,6 @@
 // The mock of Moody Track Strips: the header as the strip lying down. It takes a few helpers from shared.js.
-// A header of one width and a sheet of three lines a track: the channel, the chain, the routing. The row's height uncovers
-// the lines; on a low row the fx and io buttons of the first line open the other two as lists.
+// A header of one width: the channel on its first line, the chain under it in as many lines as the row's height uncovers, the
+// routing on a line at the row's bottom. On a low row the fx and io buttons of the first line open the other two as lists.
 'use strict';
 
 (function strips() {
@@ -17,7 +17,7 @@
     { id: 'gtr', name: 'Guitars', c: 2, folder: true, open: true, d: 0, vol: -2, pan: 0, st: true, fx: [fx('EQ')], sends: [], out: 'Master' },
     { id: 'gl', name: 'Guitar Left', c: 2, d: 1, par: 'gtr', vol: -6, pan: -100, fx: [fx('Helix Native'), fx('Tuner')], sends: [{ to: 'Room', lvl: -14 }], out: 'Guitars', base: -9 },
     { id: 'gr', name: 'Guitar Right', c: 3, d: 1, par: 'gtr', vol: -6.5, pan: 100, fx: [fx('Helix Native'), fx('Gate')], sends: [{ to: 'Room', lvl: -14 }], out: 'Guitars', base: -9, takes: 3 },
-    { id: 'vox', name: 'Vocal', c: 0, d: 0, vol: -2.5, pan: 0, fx: [fx('EQ'), fx('Compressor'), fx('Saturator'), fx('Delay', { on: false })], sends: [{ to: 'Room', lvl: -9 }], out: 'Master', base: -11, auto: 'read', input: 'in 2' },
+    { id: 'vox', name: 'Vocal', c: 0, d: 0, vol: -2.5, pan: 0, fx: [fx('EQ'), fx('Compressor'), fx('Saturator'), fx('Delay', { on: false }), fx('Limiter')], sends: [{ to: 'Room', lvl: -9 }], out: 'Master', base: -11, auto: 'read', input: 'in 2' },
     { id: 'room', name: 'Room', c: 5, d: 0, vol: -12, pan: 0, st: true, fx: [fx('Reverb'), fx('EQ')], sends: [], out: 'Master', base: -8 },
   ];
   const MASTER = { id: 'master', name: 'Master', c: -1, d: 0, vol: 0, pan: 0, st: true, master: true, fx: [fx('EQ'), fx('Compressor')], sends: [], out: 'out 1–2' };
@@ -28,7 +28,7 @@
 
   // ---------- the sizes: every piece has one place on a sheet of three lines; the header has one width, the height uncovers the lines ----------
   const LINE = 22, X_MSR = 121, X_FX = 190, X_IO = 225, X_PAN = 250, X_F = 272, FW = 88, W = 366, SPAN = 164, SLOT = 80, X_CHAIN = 24, PXB = 40, MASTER_H = 46;
-  const SEND = 60, X_IN = 24, X_SENDS = 84, X_OUT = W - 78, H_CHAIN = 46, H_ROUTE = 68;
+  const SEND = 60, X_IN = 24, X_SENDS = 84, X_OUT = W - 78, H_CHAIN = 46, H_ROUTE = 68, COLS = 3, Y_CHAIN = 24;
   const S = { H: 46, vx: 0, low: 24, play: true, pos: 0, sel: 'vox', pop: null, held: null, heldPan: null, msg: '', mon: false, monitor: { lvl: -6, dim: false, mono: false, swap: false, mute: false } };
   const rowH = t => t.master ? MASTER_H : t.id === 'vox' ? Math.max(S.H, S.vx) : S.H;
   const shown = () => TR.filter(t => !t.par || by(t.par).open);
@@ -51,11 +51,16 @@
   const fxBtn = t => `<span class="sxfxb ${t.fx.length ? 'has' : ''} ${t.fxoff ? 'off' : ''} ${S.pop && S.pop.kind === 'fx' && S.pop.t === t.id ? 'on' : ''} ${S.drop && S.drop.end && S.drop.t === t.id ? 'drop' : ''}"><span data-k="fxbtn" data-t="${t.id}">fx</span><i data-k="fxall" data-t="${t.id}"></i></span>`;
   const ioBtn = t => `<span class="tb io ${t.sends.length ? 'has' : ''} ${t.arm && t.input ? 'armed' : ''} ${S.pop && S.pop.kind === 'io' && S.pop.t === t.id ? 'on' : ''}" data-k="iobtn" data-t="${t.id}">io</span>`;
 
+  // how far the height uncovers a line of the chain and the routing's line: each fades in over the last points of the height it needs.
+  // The chain's first line needs 46; the routing 68, at the bottom; every further line of the chain 22 more, above the routing
+  const chainOp = (h, k) => clamp((h - (k ? LINE : 0) - (Y_CHAIN + k * LINE) - 12) / 10, 0, 1), routeOp = h => clamp((h - 62) / 6, 0, 1);
+  const chainLines = h => { let n = 0; while (chainOp(h, n) > .5) n++; return n; };
+
   // ---------- one row: the sheet, as far as the height h uncovers it ----------
   function headerHTML(t, h) {
     const out = [], lineY = k => 2 + k * LINE;
     const op = k => k ? clamp((h - lineY(k) - 12) / 10, 0, 1) : 1; // a line fades in, in its place, over the last 10 points of the height it needs
-    const P = (x, k, html, o1 = 1, w = null, cls = '') => { const o = o1 * op(k); if (o > .01 && html) out.push(`<span class="sxp ${cls}" style="left:${x.toFixed(1)}px;top:${lineY(k) + 2}px;${w ? `width:${w}px;` : ''}${o < 1 ? `opacity:${o.toFixed(2)}` : ''}">${html}</span>`); };
+    const P = (x, k, html, o1 = 1, w = null, cls = '', y = null) => { const o = o1 * (y == null ? op(k) : 1); if (o > .01 && html) out.push(`<span class="sxp ${cls}" style="left:${x.toFixed(1)}px;top:${(y == null ? lineY(k) : y) + 2}px;${w ? `width:${w}px;` : ''}${o < 1 ? `opacity:${o.toFixed(2)}` : ''}">${html}</span>`); };
     const colr = t.master ? 'var(--dim)' : `var(--t${t.c})`;
     out.push(`<i class="sxbar" style="left:${t.d * 10}px;background:${colr}"></i>`);
     // the first line: the channel, and the two doors
@@ -68,23 +73,23 @@
     P(X_IO, 0, ioBtn(t));
     P(X_PAN, 0, knob(t));
     P(X_F, 0, faderHTML(t, FW));
-    // the second line: the chain, a slot every 80 points from under the name. At its end, in places of their own: the takes, the automation mode
-    let lim = W - 8; if (t.takes) lim -= 30; if (t.auto) lim -= 36;
-    const hid = l => t.fx.filter((f, i) => X_CHAIN + (i + 1) * SLOT - 2 > l).length;
-    let more = hid(lim); if (more) { lim -= 28; more = hid(lim); }
-    t.fx.forEach((f, i) => { const x = X_CHAIN + i * SLOT; if (x + SLOT - 2 <= lim) P(x, 1, slot(t, f, i), 1, SLOT - 2); });
-    const xa = X_CHAIN + t.fx.length * SLOT; if (xa + 20 <= lim) P(xa, 1, `<span class="chip quiet sxadd" data-k="add" data-t="${t.id}">+</span>`);
-    if (S.drop && S.drop.t === t.id && !S.drop.end && !S.drop.pop) P(X_CHAIN + S.drop.i * SLOT - 3, 1, '<i class="sxmark"></i>');
+    // the chain: three slots a line from under the name, and a line more for each 22 points the row has to spare. A slot's place is its number's
+    const cop = k => chainOp(h, k), seen = t.fx.filter((f, i) => cop(Math.floor(i / COLS)) > .5).length, more = t.fx.length - seen;
+    t.fx.forEach((f, i) => { const k = Math.floor(i / COLS); P(X_CHAIN + (i % COLS) * SLOT, 0, slot(t, f, i), cop(k), SLOT - 2, '', Y_CHAIN + k * LINE); });
+    const na = t.fx.length, ka = Math.floor(na / COLS); P(X_CHAIN + (na % COLS) * SLOT, 0, `<span class="chip quiet sxadd" data-k="add" data-t="${t.id}">+</span>`, cop(ka), null, '', Y_CHAIN + ka * LINE);
+    if (S.drop && S.drop.t === t.id && !S.drop.end && !S.drop.pop) P(X_CHAIN + (S.drop.col != null ? S.drop.col : S.drop.i % COLS) * SLOT - 3, 0, '<i class="sxmark"></i>', 1, null, '', Y_CHAIN + (S.drop.line || 0) * LINE);
+    // at the end of the chain's first line, in places of their own: the takes, the automation mode, and a count of the fx the height still covers
     let xe = W - 8;
     if (t.takes) { xe -= 28; P(xe, 1, `<span class="tb lanes" data-k="takes">${ic('right', 's12')}<span class="cnt">${t.takes}</span></span>`); xe -= 2; }
     if (t.auto) { xe -= 34; P(xe, 1, `<span class="chip" data-k="auto">${t.auto}</span>`); xe -= 2; }
-    if (more) { xe -= 26; P(xe, 1, `<span class="chip sxmore" data-k="fxbtn" data-t="${t.id}">+${more}</span>`); }
-    // the third line: the routing, in the order the sound takes: the input, the sends, where it goes
-    if (t.input) P(X_IN, 2, `<span class="chip ${t.arm ? 'sxin' : 'q'}" data-k="input" data-t="${t.id}">${esc(t.input)}</span>`);
-    if (!t.master) { t.sends.slice(0, 2).forEach((s, i) => P(X_SENDS + i * SEND, 2, sendBar(t, s, i), 1, SEND - 4));
-      if (t.sends.length < 2) P(X_SENDS + t.sends.length * SEND, 2, `<span class="chip quiet sxadd" data-k="addsend" data-t="${t.id}">+</span>`);
-      else if (t.sends.length > 2) P(X_SENDS + 2 * SEND, 2, `<span class="chip sxmore" data-k="iobtn" data-t="${t.id}">+${t.sends.length - 2}</span>`); }
-    P(X_OUT, 2, outChip(t));
+    if (more > 0) { xe -= 26; P(xe, 1, `<span class="chip sxmore" data-k="fxbtn" data-t="${t.id}">+${more}</span>`); }
+    // the routing, on a line that keeps to the row's bottom, in the order the sound takes: the input, the sends, where it goes
+    const ro = routeOp(h), ry = h - LINE - 1;
+    if (t.input) P(X_IN, 0, `<span class="chip ${t.arm ? 'sxin' : 'q'}" data-k="input" data-t="${t.id}">${esc(t.input)}</span>`, ro, null, '', ry);
+    if (!t.master) { t.sends.slice(0, 2).forEach((s, i) => P(X_SENDS + i * SEND, 0, sendBar(t, s, i), ro, SEND - 4, '', ry));
+      if (t.sends.length < 2) P(X_SENDS + t.sends.length * SEND, 0, `<span class="chip quiet sxadd" data-k="addsend" data-t="${t.id}">+</span>`, ro, null, '', ry);
+      else if (t.sends.length > 2) P(X_SENDS + 2 * SEND, 0, `<span class="chip sxmore" data-k="iobtn" data-t="${t.id}">+${t.sends.length - 2}</span>`, ro, null, '', ry); }
+    P(X_OUT, 0, outChip(t), ro, null, '', ry);
     return out.join('');
   }
   function itemsHTML(t, h) {
@@ -196,7 +201,7 @@
     if (!k) { const r = e.target.closest('[data-row]'); if (r && e.target.closest('.sxh')) { S.sel = r.dataset.row; } return render(); }
     e.preventDefault();
     const tog = (key, what) => { t[key] = !t[key]; say(`${what} ${t.name}: ${t[key] ? 'on' : 'off'}`); };
-    if (k === 'mute') tog('mute', 'Mute'); else if (k === 'solo') tog('solo', 'Solo'); else if (k === 'arm') { tog('arm', 'Arm'); if (t.arm && t.input) say(`${t.name} is armed: its input is lit on the third line, and io on a low row`); }
+    if (k === 'mute') tog('mute', 'Mute'); else if (k === 'solo') tog('solo', 'Solo'); else if (k === 'arm') { tog('arm', 'Arm'); if (t.arm && t.input) say(`${t.name} is armed: its input is lit on the bottom line, and io on a low row`); }
     else if (k === 'fold') { t.open = !t.open; }
     else if (k === 'name') { S.sel = t.id; }
     else if (k === 'fader') { S.sel = t.id; if (e.detail >= 2) { t.vol = 0; say(`${t.name} at 0.0 dB`); } else { drag = { kind: 'fader', t, x, p0: dbToPos(t.vol) }; S.held = t.id; } }
@@ -238,8 +243,10 @@
           S.drop = { t: tt.id, i, pop: true }; say(`${e.altKey ? 'Copy' : 'Move'} ${name} to ${tt.name}, place ${i + 1} of its chain. ⌥ copies`); }
         else { const rows = root.querySelector('.sxrows'), rr = rows.getBoundingClientRect(), mr = root.querySelector('.sxmaster').getBoundingClientRect(); let tt = null;
           if (e.clientY >= mr.top && e.clientY < mr.bottom) tt = MASTER; else if (e.clientY >= rr.top && e.clientY < rr.bottom) { let yy = e.clientY - rr.top + rows.scrollTop; for (const t of shown()) { yy -= rowH(t); if (yy < 0) { tt = t; break; } } }
-          if (tt && rowH(tt) >= H_CHAIN) { const px = e.clientX - root.getBoundingClientRect().left; let i = clamp(Math.round((px - X_CHAIN) / SLOT), 0, tt.fx.length); if (tt.fx[0] && tt.fx[0].inst) i = Math.max(1, i);
-            S.drop = { t: tt.id, i }; say(`${e.altKey ? 'Copy' : 'Move'} ${name} to ${tt.name}, place ${i + 1} of its chain. ⌥ copies`); }
+          if (tt && rowH(tt) >= H_CHAIN) { const px = e.clientX - root.getBoundingClientRect().left, top = root.querySelector(`[data-row="${tt.id}"]`).getBoundingClientRect().top, n = tt.fx.length;
+            let line = clamp(Math.floor((e.clientY - top - Y_CHAIN) / LINE), 0, Math.min(chainLines(rowH(tt)) - 1, Math.floor(n / COLS))), col = clamp(Math.round((px - X_CHAIN) / SLOT), 0, COLS), i = Math.min(line * COLS + col, n);
+            if (tt.fx[0] && tt.fx[0].inst) i = Math.max(1, i); if (i < line * COLS + col) col = i - line * COLS; if (i === 0) col = 0;
+            S.drop = { t: tt.id, i, line, col }; say(`${e.altKey ? 'Copy' : 'Move'} ${name} to ${tt.name}, place ${i + 1} of its chain. ⌥ copies`); }
           else if (tt) { S.drop = { t: tt.id, i: tt.fx.length, end: true }; say(`${e.altKey ? 'Copy' : 'Move'} ${name} to the end of ${tt.name}'s chain: its fx button is lit. ⌥ copies`); } } }
     }
   });
@@ -262,8 +269,8 @@
   document.querySelectorAll('[data-sxa]').forEach(b => b.addEventListener('click', () => { const a = b.dataset.sxa;
     if (a === 'fx') { S.pop = null; openPop('fx', 'vox'); say("The Vocal's chain, as a list: the fx button of the first line opens it at every height"); }
     if (a === 'io') { S.pop = null; openPop('io', 'vox'); say("The Vocal's routing: the io button of the first line opens it at every height"); }
-    if (a === 'tall') { S.pop = null; delete tweens.vx; if (S.vx > S.H) glide('vx', S.H, 190, () => { S.vx = 0; }); else { S.vx = S.H; glide('vx', Math.max(H_ROUTE, S.H + 22), 190); } }
-    if (a === 'arm') { const v = by('vox'); v.arm = !v.arm; say(v.arm ? 'The Vocal is armed: its input is lit on the third line, and io on a low row' : ''); }
+    if (a === 'tall') { S.pop = null; delete tweens.vx; if (S.vx > S.H) glide('vx', S.H, 190, () => { S.vx = 0; }); else { S.vx = S.H; glide('vx', Math.max(90, S.H + 22), 190); } }
+    if (a === 'arm') { const v = by('vox'); v.arm = !v.arm; say(v.arm ? 'The Vocal is armed: its input is lit on the bottom line, and io on a low row' : ''); }
     render(); }));
 
   root.querySelector('.sxrows').addEventListener('scroll', () => { if (S.pop && S.pop.t !== 'master') { S.pop = null; render(); } });
