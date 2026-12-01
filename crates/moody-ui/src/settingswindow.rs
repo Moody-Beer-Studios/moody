@@ -329,6 +329,7 @@ impl App {
         self.context = None;
         self.palette = None;
         self.about = None;
+        self.feedback = None;
         self.engine.refresh_devices();
         let place = Place::all()[0];
         self.settings_window = Some(SettingsWindow {

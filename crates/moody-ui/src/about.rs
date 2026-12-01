@@ -212,6 +212,7 @@ impl App {
         self.context = None;
         self.palette = None;
         self.settings_window = None;
+        self.feedback = None;
         let mut window = AboutWindow {
             query: TextField::default(),
             chosen: None,

@@ -18,6 +18,7 @@ mod controllers;
 mod devicemaps;
 mod drummap;
 mod editor;
+mod feedback;
 mod field;
 mod finer;
 mod flatten;
@@ -86,6 +87,7 @@ pub use editor::{
     AudioView, EditorLane, EditorLayout, EditorRow, FormantHandle, Found, LaneShows, NoteEnd, PitchButton, PitchCut, PitchLayout,
     WaveLayout, note_label,
 };
+pub use feedback::FeedbackLayout;
 pub use freeze::FreezeState;
 pub use fxlist::{FxListLayout, FxListRow};
 pub use fxview::loudness_reset;
@@ -104,6 +106,7 @@ pub use relink::How;
 pub use render::{Control, Field, Named, RenderLayout};
 pub use reports::Reports;
 pub use scroll::{Axis, scrolled_views};
+pub use settings::crash_reports;
 pub use settings::render_settle;
 pub use settingswindow::{Place, PlaceTab, SettingsLayout, SettingsRow};
 pub use timeline::{AutoRowLayout, HeaderLayout, HeaderSet};

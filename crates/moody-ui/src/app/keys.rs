@@ -45,6 +45,7 @@ impl App {
             "settings.open" => self.open_settings(),
             "about.open" => self.open_about(),
             crate::about::SHOW_LOGS => self.show_logs(),
+            crate::feedback::OPEN => self.open_feedback(),
             crate::reports::SEND => self.send_reports(),
             crate::reports::DISCARD => self.discard_reports(),
             "keymap.open_file" => self.open_keymap_file(),
@@ -296,6 +297,10 @@ impl App {
             self.held.clear();
             self.tool_down = None;
             self.about_input(&events);
+        } else if self.feedback.is_some() {
+            self.held.clear();
+            self.tool_down = None;
+            self.feedback_input(&events);
         } else if self.context.is_some() {
             self.held.clear();
             self.tool_down = None;

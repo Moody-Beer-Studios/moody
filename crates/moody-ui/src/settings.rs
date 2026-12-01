@@ -30,7 +30,8 @@ pub(crate) enum Shape {
 
 /// The sections the settings window lists the settings under, in its order. The file is
 /// flat and knows nothing of them.
-pub(crate) const SECTIONS: &[&str] = &["Appearance", "Timeline", "Playback", "Recording", "Plug-ins", "Files", "Comments"];
+pub(crate) const SECTIONS: &[&str] =
+    &["Appearance", "Timeline", "Playback", "Recording", "Plug-ins", "Files", "Comments", "Reports"];
 
 pub(crate) struct SettingDef {
     /// One of `SECTIONS`.
@@ -223,7 +224,20 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         "The name your comments carry, on this computer; empty is the account's name",
         text ""
     ),
+    setting!(
+        "Reports",
+        "crash_reports",
+        "Crash reports",
+        "After a crash: ask whether to send its report to Moody's makers, send it without asking, or never keep one",
+        one of &["ask", "send", "never"], "ask"
+    ),
 ];
+
+/// What the settings in `config_dir` say of crash reports: "ask", "send" or "never". For the
+/// start of the app, before its window reads them.
+pub fn crash_reports(config_dir: &Path) -> String {
+    Settings::load(&config_dir.join("settings.toml")).text("crash_reports").to_owned()
+}
 
 /// How long a render's own plug-in holds its memory still before the render starts, as the
 /// settings in `config_dir` say: for `moody render`, which renders as the window would.

@@ -96,6 +96,16 @@ impl TextField {
         self.caret += text.len();
     }
 
+    /// A line break at the caret, for a box of several lines (`kit::form::text_box`).
+    pub fn break_line(&mut self) {
+        if self.selected {
+            self.remove(0, self.text.len());
+        }
+        self.selected = false;
+        self.text.insert(self.caret, '\n');
+        self.caret += 1;
+    }
+
     /// What lies between `from` and the caret becomes `with`, the caret after it.
     pub fn replace_before(&mut self, from: usize, with: &str) {
         self.text.replace_range(from..self.caret, with);

@@ -1,4 +1,4 @@
-//! What lies over or around the window's parts: the top bar, the status line, the palette, context menus, the settings window, the About window, the projects list, and the window itself.
+//! What lies over or around the window's parts: the top bar, the status line, the palette, context menus, the settings window, the About window, the feedback window, the projects list, and the window itself.
 //!
 //! What lies over the window (the palette, the settings window, the About window, a context menu) has the
 //! pointer whole while it is open: a press beside its frame is its too, and closes it.
@@ -111,6 +111,17 @@ pub(crate) const ABOUT_REST: Place = Place(A, "About window elsewhere");
 pub(crate) const ABOUT_BESIDE: Place = Place(A, "Beside the About window");
 pub(crate) const ABOUT_OPEN: Place = Place(A, "Anywhere while the About window is open");
 
+// The feedback window: feedback, or what a crash left.
+const F: Zone = Zone::Feedback;
+pub(crate) const FEEDBACK_KIND: Place = Place(F, "A kind of feedback");
+pub(crate) const FEEDBACK_TEXT: Place = Place(F, "The box of what happened");
+pub(crate) const FEEDBACK_MAIL: Place = Place(F, "The email field");
+pub(crate) const FEEDBACK_CHECK: Place = Place(F, "A check, or its words");
+pub(crate) const FEEDBACK_WHAT: Place = Place(F, "What is sent");
+pub(crate) const FEEDBACK_BUTTON: Place = Place(F, "Send, Cancel or Don't send");
+pub(crate) const FEEDBACK_REST: Place = Place(F, "Feedback window elsewhere");
+pub(crate) const FEEDBACK_BESIDE: Place = Place(F, "Beside the feedback window");
+
 // The Properties window.
 pub(crate) const PROPS_USED: Place = Place(Zone::Properties, "The line Used by of a file");
 pub(crate) const PROPS_FIND: Place = Place(Zone::Properties, "Find… of an offline file");
@@ -202,6 +213,14 @@ const ACTED: &[Place] = &[
     ABOUT_ROW,
     ABOUT_REST,
     ABOUT_BESIDE,
+    FEEDBACK_KIND,
+    FEEDBACK_TEXT,
+    FEEDBACK_MAIL,
+    FEEDBACK_CHECK,
+    FEEDBACK_WHAT,
+    FEEDBACK_BUTTON,
+    FEEDBACK_REST,
+    FEEDBACK_BESIDE,
     PROPS_USED,
     PROPS_FIND,
     PROPS_REVEAL,
@@ -279,6 +298,14 @@ const LEFT_ONLY: &[Place] = &[
     ABOUT_ROW,
     ABOUT_REST,
     ABOUT_BESIDE,
+    FEEDBACK_KIND,
+    FEEDBACK_TEXT,
+    FEEDBACK_MAIL,
+    FEEDBACK_CHECK,
+    FEEDBACK_WHAT,
+    FEEDBACK_BUTTON,
+    FEEDBACK_REST,
+    FEEDBACK_BESIDE,
     PROPS_USED,
     PROPS_FIND,
     PROPS_REVEAL,
@@ -447,6 +474,16 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(&[ABOUT_REST], Click, ANY, Keys::ANY, "the head, the filter, the count and the texts only say; the press stays the window's, so nothing under it reacts. Typing goes to the filter wherever the pointer is"),
     on(&[ABOUT_BESIDE], Click, ANY, Keys::ANY, "Closes the About window. The press goes no further: nothing under it reacts."),
     on(&[ABOUT_OPEN], Wheel, ANY, Keys::ANY, "Scrolls the column of components or the licence's text, whichever the pointer is over, by points."),
+    // The feedback window.
+    on(&[FEEDBACK_KIND], Click, ANY, Keys::ANY, "Chooses that kind: something went wrong, an idea, something else. On the press."),
+    on(&[FEEDBACK_TEXT], Click, ANY, Keys::ANY, "Puts the caret in the box, at the end of what is typed. Typing goes there."),
+    on(&[FEEDBACK_MAIL], Click, ANY, Keys::ANY, "Puts the caret in the email field, at its end. Typing goes there."),
+    on(&[FEEDBACK_CHECK], Click, ANY, Keys::ANY, "Turns the check on or off: the log, the picture of the window, or sending crash reports from now on."),
+    on(&[FEEDBACK_WHAT], Click, ANY, Keys::ANY, "Unfolds or folds the list of what is sent."),
+    on(&[FEEDBACK_BUTTON], Click, ANY, Keys::ANY, "Sends, or closes the window unsent: Cancel keeps nothing, Don't send throws the crash report away.")
+        .when("Send does nothing while feedback has no words"),
+    nothing(&[FEEDBACK_REST], Click, ANY, Keys::ANY, "the head, the lines under the checks and the foot only say; the press stays the window's, so nothing under it reacts"),
+    nothing(&[FEEDBACK_BESIDE], Click, ANY, Keys::ANY, "a slip beside the window must not lose what was typed: Cancel and Esc close it. The press goes no further"),
     // The header's fx list.
     on(&[FXLIST_DOT], Click, ANY, Keys::ANY, "Bypasses that fx, or has it work again. On the press; the list stays open.")
         .when("Full while the fx works, a ring while it is bypassed. The instrument's dot is the same"),
