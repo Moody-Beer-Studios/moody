@@ -12,8 +12,8 @@
 use crate::fx;
 use crate::rpp::{Chunk, Node, Rpp};
 use moody_model::{
-    Clip, Colour, Content, Control, ControlKind, Fade, FadeShape, Freeze, Input, Item, Lane, Midi, MidiIn, Note, PPQ, Project,
-    Section, Send, Signature, Source, SourceId, TempoMap, TempoPoint, Track, TrackId,
+    BarClick, CLICK_LEVELS, ClickPattern, Clip, Colour, Content, Control, ControlKind, Fade, FadeShape, Freeze, Input, Item, Lane, Midi, MidiIn, Note, PPQ, Project,
+    MAX_SUBDIVISION, Section, Send, Signature, Source, SourceId, TempoMap, TempoPoint, Track, TrackId,
     warp::{MARKER_GAP, Warp, WarpMarker},
 };
 use std::collections::HashMap;
@@ -67,12 +67,13 @@ pub fn import(rpp: &Rpp, dir: &Path, probe: &mut dyn FnMut(&Path) -> Result<Medi
         windows: false,
         bpm: 120.0,
         renders: Vec::new(),
+        patterns: Vec::new(),
     };
     let root = &rpp.root;
     let windows = root.args().get(1).is_some_and(|v| v.contains("win"));
     cx.windows = windows;
     cx.bpm = root.get("TEMPO").map_or(120.0, |v| num(&v, 0, 120.0));
-    cx.project.props.tempo = tempo(root, &mut cx.report);
+    (cx.project.props.tempo, cx.patterns) = tempo(root, &mut cx.report);
     cx.project.props.sections = sections(root, windows);
     if let Some(v) = root.get("MASTER_VOLUME") {
         cx.project.props.master.gain_db = db(num(&v, 0, 1.0));
@@ -100,6 +101,8 @@ struct Cx<'a> {
     /// The tempo at the start, for delays set in notes.
     bpm: f64,
     renders: Vec<Render>,
+    /// The metronome pattern each time signature marker sets, by the bar it stands on.
+    patterns: Vec<(u32, Option<String>)>,
 }
 
 impl Cx<'_> {
@@ -161,28 +164,39 @@ fn colour(value: i64, red_low: bool) -> Option<Colour> {
     Some(if red_low { Colour(lo, mid, hi) } else { Colour(hi, mid, lo) })
 }
 
-/// The tempo map: `TEMPO` and the points of `<TEMPOENVEX`, `PT seconds bpm shape [signature]`,
-/// whose shape 0 changes evenly in time into the next point and 1 steps; a signature is
-/// packed as `denominator << 16 | numerator`, and stands on a bar.
-fn tempo(root: &Chunk, report: &mut Vec<String>) -> TempoMap {
+/// The tempo map: `TEMPO` and the points of `<TEMPOENVEX`, `PT seconds bpm shape [signature
+/// selected flags 0 "" 0 bits 0 pattern]`, whose shape 0 changes evenly in time into the next
+/// point and 1 steps; a signature is packed as `denominator << 16 | numerator`, and stands on
+/// a bar. With it comes the metronome pattern each signature sets, by its bar: `ABBB`, kept
+/// when the flags have 8 (a pattern of its own) and otherwise only written.
+fn tempo(root: &Chunk, report: &mut Vec<String>) -> (TempoMap, Vec<(u32, Option<String>)>) {
     let base = root.get("TEMPO").unwrap_or_default();
     let (bpm, num0, den0) = (num(&base, 0, 120.0), int(&base, 1).max(1) as u32, int(&base, 2).max(1) as u32);
-    let mut pts: Vec<(f64, f64, i64, i64)> = root
+    let mut pts: Vec<(f64, f64, i64, i64, Option<String>)> = root
         .chunk("TEMPOENVEX")
-        .map(|env| env.get_all("PT").map(|p| (num(&p, 0, 0.0), num(&p, 1, bpm), int(&p, 2), int(&p, 3))).collect())
+        .map(|env| {
+            env.get_all("PT")
+                .map(|p| {
+                    let pattern = p.get(11).filter(|_| int(&p, 5) & 8 != 0).cloned();
+                    (num(&p, 0, 0.0), num(&p, 1, bpm), int(&p, 2), int(&p, 3), pattern)
+                })
+                .collect()
+        })
         .unwrap_or_default();
     pts.sort_by(|a, b| a.0.total_cmp(&b.0));
     if pts.first().is_none_or(|p| p.0 > 1e-9) {
-        pts.insert(0, (0.0, bpm, 1, 0));
+        pts.insert(0, (0.0, bpm, 1, 0, None));
     }
     let mut points = Vec::new();
     let mut signatures = vec![Signature { bar: 0, beats_per_bar: num0, beat_unit: den0 }];
+    let mut patterns = vec![(0, None)];
     let mut beat = 0.0;
     // The bar and beat the signature in force starts on.
     let (mut sig_bar, mut sig_beat) = (0u32, 0.0);
-    for (i, &(secs, bpm, shape, sig)) in pts.iter().enumerate() {
+    for (i, (secs, bpm, shape, sig, pattern)) in pts.iter().enumerate() {
+        let (secs, bpm, shape, sig) = (*secs, *bpm, *shape, *sig);
         if i > 0 {
-            let (prev_secs, prev_bpm, prev_shape, _) = pts[i - 1];
+            let (prev_secs, prev_bpm, prev_shape, ..) = pts[i - 1];
             let dt = secs - prev_secs;
             beat += if prev_shape == 0 { dt * (prev_bpm + bpm) / 120.0 } else { dt * prev_bpm / 60.0 };
         }
@@ -197,13 +211,72 @@ fn tempo(root: &Chunk, report: &mut Vec<String>) -> TempoMap {
             let new = Signature { bar, beats_per_bar: (sig & 0xffff) as u32, beat_unit: (sig >> 16).max(1) as u32 };
             signatures.retain(|s| s.bar != bar);
             signatures.push(new);
+            patterns.retain(|(b, _)| *b != bar);
+            patterns.push((bar, pattern.clone()));
             (sig_bar, sig_beat) = (bar, sig_beat + bars as f64 * s.bar_beats());
         }
     }
-    TempoMap::new(points, signatures).unwrap_or_else(|e| {
+    let map = TempoMap::new(points, signatures).unwrap_or_else(|e| {
         report.push(format!("The tempo map could not be kept ({e}): the project is at {bpm} bpm throughout."));
+        patterns.truncate(1);
         TempoMap::constant(bpm.clamp(20.0, 400.0), num0, den0).unwrap_or_default()
-    })
+    });
+    (map, patterns)
+}
+
+/// A `<SOURCE CLICK` as a click region of `len` seconds from `start`. Its clicks follow the
+/// project's tempo map (`AUTO 1`), each beat as the metronome pattern in force says: the one
+/// of the last time signature marker that has one of its own, else the source's
+/// `PATTERNSTR`, else an accent on the bar. `MULT` clicks are heard to the beat. The region
+/// plays the pattern of its first bar, and every bar that plays otherwise has its own.
+fn click(source: &Chunk, start: f64, len: f64, label: &str, track: &str, cx: &mut Cx) -> Item {
+    let own = source.get("PATTERNSTR").and_then(|v| v.into_iter().next()).filter(|p| !p.is_empty());
+    let mult = source.number("MULT").unwrap_or(1.0).round().clamp(1.0, MAX_SUBDIVISION as f64) as u32;
+    if source.get("AUTO").is_some_and(|v| int(&v, 0) == 0) {
+        let bpm = source.get("BPM").map_or(120.0, |v| num(&v, 0, 120.0));
+        cx.report.push(format!(
+            "The click {label} on {track} keeps a tempo of its own in Reaper ({bpm} bpm); in Moody it follows the song's."
+        ));
+    }
+    cx.report.push(format!("The click {label} on {track} sounds as Moody's beep, not as Reaper's own click sound."));
+    let tempo = &cx.project.props.tempo;
+    let patterns = &cx.patterns;
+    let levels = |bar: u32| {
+        let marker = patterns.iter().rev().find(|(at, _)| *at <= bar).and_then(|(_, p)| p.as_deref());
+        reaper_click_levels(marker.or(own.as_deref()), tempo.signature_at_bar(bar).beats_per_bar, mult)
+    };
+    let first = tempo.bar_at_secs(start).max(0.0).floor() as u32;
+    let last = tempo.bar_at_secs(start + len).max(0.0).ceil() as u32;
+    let mut pattern = ClickPattern { subdivision: mult, accents: levels(first), ..ClickPattern::default() };
+    for bar in first..last.max(first + 1) {
+        let want = levels(bar);
+        if pattern.bar_levels(bar, tempo.signature_at_bar(bar).beats_per_bar) != (mult, want.clone()) {
+            pattern.bars.push(BarClick { bar, subdivision: mult, levels: want });
+        }
+    }
+    Item::click(pattern, start, len)
+}
+
+/// The level of each click of a bar of `beats` beats, `mult` to the beat, as Reaper's
+/// metronome pattern has them: `A` the accent, `B` a beat, `C` and `D` the quieter sounds,
+/// anything else silent; the pattern repeats when the bar is longer. Clicks between beats
+/// are the quiet ones.
+fn reaper_click_levels(pattern: Option<&str>, beats: u32, mult: u32) -> Vec<f64> {
+    let default = format!("A{}", "B".repeat(beats.saturating_sub(1) as usize));
+    let chars: Vec<char> = pattern.unwrap_or(&default).chars().collect();
+    (0..beats * mult)
+        .map(|n| {
+            if n % mult != 0 {
+                return CLICK_LEVELS[2];
+            }
+            match chars[(n / mult) as usize % chars.len()] {
+                'A' => CLICK_LEVELS[0],
+                'B' => CLICK_LEVELS[1],
+                'C' | 'D' => CLICK_LEVELS[2],
+                _ => CLICK_LEVELS[3],
+            }
+        })
+        .collect()
 }
 
 /// Markers and regions: `MARKER index seconds name flags colour …`, flag 1 a region, whose
@@ -497,7 +570,13 @@ fn make(item: &Chunk, take: &Take, first: bool, track: &str, cx: &mut Cx) -> Opt
     if let Some(chain) = take.fx {
         fx::report_take_fx(&label, track, chain, &mut cx.report);
     }
+    // A click's own volume, on top of the item's.
+    let mut click_db = 0.0;
     let mut made = match source.args().first().map(String::as_str) {
+        Some("CLICK") => {
+            click_db = db(source.get("VOL").map_or(1.0, |v| num(&v, 0, 1.0)));
+            click(source, start, len, &label, track, cx)
+        }
         Some("MIDI") => {
             if speed.rate != 1.0 || speed.semitones != 0.0 {
                 cx.report
@@ -553,7 +632,7 @@ fn make(item: &Chunk, take: &Take, first: bool, track: &str, cx: &mut Cx) -> Opt
     } else {
         take.get("TAKEVOLPAN").map_or((0.0, 1.0), |v| (num(&v, 0, 0.0), num(&v, 1, 1.0)))
     };
-    made.gain_db = db(item_vol * take_vol);
+    made.gain_db = db(item_vol * take_vol) + click_db;
     if pan != 0.0 {
         cx.report.push(format!("The item {label} on {track} has a pan of its own, which Moody's items do not."));
     }
