@@ -20,6 +20,8 @@ serde_json.workspace = true
 toml_edit = "0.25"
 # In the build already, through wgpu and winit.
 log = "0.4"
+# The picture of the window that feedback may carry. In the build already, through epaint.
+png = "0.18"
 eframe = "0.37.0"
 
 [dev-dependencies]

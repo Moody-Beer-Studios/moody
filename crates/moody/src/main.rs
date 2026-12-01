@@ -117,8 +117,9 @@ fn main() {
         }
     }
     start_log();
-    // Kept for the whole run: a panic from here on is kept as a report.
-    let _reports = start_reports();
+    // Kept for the whole run: a panic from here on is kept as a report, unless the settings
+    // say never.
+    let _reports = (moody_ui::crash_reports(&moody_ui::config_dir()) != "never").then(start_reports);
     let paths: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     if let Err(e) = moody_ui::run(moody_ui::Options::standard(paths, started)) {
         log::error!("the window could not run: {e}");

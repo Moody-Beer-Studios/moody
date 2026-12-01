@@ -72,10 +72,16 @@ of a release build and the system. A tester finds it with Help → Show Moody's 
 
 A crash leaves a report (`crates/moody-report`) in `Reports` beside the logs: a panic with its
 backtrace, or on macOS what the system wrote of a crash that ended Moody at once (a plug-in in
-its process, a stack overflow). At the next start the status line says so, and Help → Send the
-crash report sends it to Moody's project at Sentry (EU), or Discard throws it away. Nothing is
-sent otherwise. A report holds what went wrong, the version, the system and the end of the
-log, with the home folder written `~` and without the computer's name.
+its process, a stack overflow). At the next start the feedback window opens on it: the tester
+can add what they were doing and an address, and Send sends it to Moody's project at Sentry
+(EU), or Don't send throws it away. The setting `crash_reports` (Settings → Reports) can send
+reports without asking, or keep none. Help → Send feedback… opens the same window for a
+problem or an idea, with the log and a picture of the window if the tester ticks them.
+
+Nothing is sent without Send (or `crash_reports = "send"`): the Sentry client only writes
+reports to disk, with no sessions, release health or tracing. A report holds what went wrong,
+the version, the system and the end of the log, with the home folder written `~` and without
+the computer's name; the window lists what goes before it goes.
 
 The release workflow sends the macOS builds' debug info (`moody.dSYM`, kept out of the app) to
 Sentry, so that a report's backtrace has files and lines. It needs the secret

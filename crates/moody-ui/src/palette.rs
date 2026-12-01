@@ -136,6 +136,7 @@ impl App {
         self.context = None;
         self.settings_window = None;
         self.about = None;
+        self.feedback = None;
         self.palette = Some(Palette {
             query: TextField::default(),
             selected: 0,

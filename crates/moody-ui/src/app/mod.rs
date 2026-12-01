@@ -478,6 +478,8 @@ pub struct App {
     pub(crate) settings_window: Option<SettingsWindow>,
     /// The About window, while it is open.
     pub(crate) about: Option<crate::about::AboutWindow>,
+    /// The feedback window, while it is open (`feedback.rs`).
+    pub(crate) feedback: Option<crate::feedback::FeedbackWindow>,
     /// The context menu, while one is open.
     pub(crate) context: Option<crate::context::ContextMenu>,
     /// Where a `⌃`-press began: let go without moving it opens the context menu.
@@ -777,6 +779,7 @@ impl App {
             palette: None,
             settings_window: None,
             about: None,
+            feedback: None,
             context: None,
             ctrl_press: None,
             recent: Vec::new(),
@@ -1543,6 +1546,7 @@ impl App {
         self.palette_ui(ctx);
         self.settings_ui(ctx);
         self.about_ui(ctx);
+        self.feedback_ui(ctx);
         self.properties_ui(ctx);
         // A menu opened in a panel's window is drawn there.
         if self.out.menu_in.is_none() {

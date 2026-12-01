@@ -33,7 +33,7 @@ pub struct Guard(#[allow(dead_code)] sentry::ClientInitGuard);
 /// Starts keeping reports in `dir`, for Moody `version`. A panic from here on is kept, with
 /// its backtrace and the end of this run's log.
 pub fn start(dir: &Path, version: &str) -> Guard {
-    let keep = Keep { dir: dir.to_owned(), home: home() };
+    let keep = Keep { dir: dir.to_owned(), home: home(), log: true };
     let mut options = sentry::ClientOptions::new();
     options.dsn = DSN.parse().ok();
     options.release = Some(format!("moody@{version}").into());
@@ -41,6 +41,10 @@ pub fn start(dir: &Path, version: &str) -> Guard {
     // Not the computer's name, which the contexts would fill in.
     options.server_name = Some("".into());
     options.send_default_pii = false;
+    // No telemetry: no sessions (release health), and no tracing, which is off by default. The
+    // crate is built without its transport and without these features, and `Keep` keeps events
+    // alone: nothing leaves without `send`.
+    options.auto_session_tracking = false;
     options.transport = Some(Arc::new(Arc::new(keep)));
     Guard(sentry::init(options))
 }
@@ -51,6 +55,8 @@ pub struct Report {
     pub path: PathBuf,
     /// What went wrong, in a line.
     pub what: String,
+    /// When it was kept.
+    pub when: SystemTime,
 }
 
 /// The reports waiting in `dir`, oldest first.
@@ -67,7 +73,7 @@ pub fn pending(dir: &Path) -> Vec<Report> {
                 _ => None,
             })?;
             let when = fs::metadata(&path).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
-            Some((when, Report { path, what }))
+            Some((when, Report { path, what, when }))
         })
         .collect();
     found.sort_by_key(|(when, _)| *when);
@@ -112,9 +118,79 @@ pub fn discard(report: &Report) {
 pub fn keep_message(dir: &Path, message: &str) -> std::io::Result<Report> {
     let mut envelope = Envelope::new();
     envelope.add_item(Event { level: Level::Error, message: Some(message.to_owned()), ..Default::default() });
-    let keep = Keep { dir: dir.to_owned(), home: home() };
+    let keep = Keep { dir: dir.to_owned(), home: home(), log: true };
     let path = keep.keep(&envelope)?.ok_or_else(|| std::io::Error::other("nothing to keep"))?;
-    Ok(Report { path, what: message.lines().next().unwrap_or_default().to_owned() })
+    Ok(Report { path, what: message.lines().next().unwrap_or_default().to_owned(), when: SystemTime::now() })
+}
+
+/// What a person tells Moody's makers in the feedback window.
+#[derive(Clone, Debug, Default)]
+pub struct Feedback {
+    /// Which of the window's kinds: "something went wrong", "an idea", "something else".
+    pub kind: String,
+    pub text: String,
+    /// Their address, when they would like an answer; empty, nothing names them.
+    pub mail: String,
+    /// The end of this run's log goes with it.
+    pub log: bool,
+    /// A picture of the window, as a PNG.
+    pub picture: Option<Vec<u8>>,
+}
+
+/// The picture's name in a report.
+const PICTURE: &str = "window.png";
+
+/// Keeps `feedback` as a report in `dir`, to be sent at once (`send`); one that cannot be sent
+/// waits there as a crash's report does.
+pub fn keep_feedback(dir: &Path, feedback: &Feedback) -> std::io::Result<Report> {
+    let mut event = Event { level: Level::Info, message: Some(feedback.text.trim().to_owned()), ..Default::default() };
+    event.tags.insert("feedback".into(), feedback.kind.clone());
+    event.user = user(&feedback.mail);
+    let mut envelope = Envelope::new();
+    envelope.add_item(event);
+    if let Some(png) = &feedback.picture {
+        envelope.add_item(Attachment {
+            buffer: png.clone(),
+            filename: PICTURE.into(),
+            content_type: Some("image/png".into()),
+            ty: None,
+        });
+    }
+    let keep = Keep { dir: dir.to_owned(), home: home(), log: feedback.log };
+    let path = keep.keep(&envelope)?.ok_or_else(|| std::io::Error::other("nothing to keep"))?;
+    let what = feedback.text.trim().lines().next().unwrap_or_default().to_owned();
+    Ok(Report { path, what, when: SystemTime::now() })
+}
+
+/// Adds what the person said about a crash to its report, and their address; without `log`
+/// the log that went with it is taken out.
+pub fn amend(report: &Report, said: &str, mail: &str, log: bool) -> std::io::Result<()> {
+    let envelope = Envelope::from_slice(&fs::read(&report.path)?).map_err(std::io::Error::other)?;
+    let mut kept = Envelope::new();
+    for item in envelope.items() {
+        match item {
+            EnvelopeItem::Event(event) => {
+                let mut event = (**event).clone();
+                if !said.trim().is_empty() {
+                    event.extra.insert("said".into(), redact(said.trim(), home().as_deref()).into());
+                }
+                if let Some(user) = user(mail) {
+                    event.user = Some(user);
+                }
+                kept.add_item(event);
+            }
+            EnvelopeItem::Attachment(attachment) if !log && attachment.filename == LOG => {}
+            item => kept.add_item(item.clone()),
+        }
+    }
+    let keep = Keep { dir: report.path.parent().unwrap_or(Path::new(".")).to_owned(), home: home(), log: false };
+    keep.write(&kept, &report.path)
+}
+
+/// Who a report is from: only an address the person gave.
+fn user(mail: &str) -> Option<sentry::User> {
+    let mail = mail.trim();
+    (!mail.is_empty()).then(|| sentry::User { email: Some(mail.to_owned()), ..Default::default() })
 }
 
 /// What went wrong, in a line: a panic's message, or the event's own.
@@ -144,6 +220,8 @@ fn redact(text: &str, home: Option<&str>) -> String {
 struct Keep {
     dir: PathBuf,
     home: Option<String>,
+    /// The end of this run's log goes with a report that has no log of its own.
+    log: bool,
 }
 
 impl sentry::Transport for Keep {
@@ -175,17 +253,24 @@ impl Keep {
             }
         }
         let Some(id) = id else { return Ok(None) };
-        if !has_log && let Some(tail) = moody_log::tail(LOG_LINES) {
+        if self.log
+            && !has_log
+            && let Some(tail) = moody_log::tail(LOG_LINES)
+        {
             kept.add_item(text_attachment(LOG, &redact(&tail, home)));
         }
-        fs::create_dir_all(&self.dir)?;
         let path = self.dir.join(format!("{}.{KEPT}", id.simple()));
+        self.write(&kept, &path)?;
+        Ok(Some(path))
+    }
+
+    fn write(&self, envelope: &Envelope, path: &Path) -> std::io::Result<()> {
+        fs::create_dir_all(&self.dir)?;
         let part = path.with_extension("part");
         let mut bytes = Vec::new();
-        kept.to_writer(&mut bytes)?;
+        envelope.to_writer(&mut bytes)?;
         fs::write(&part, bytes)?;
-        fs::rename(&part, &path)?;
-        Ok(Some(path))
+        fs::rename(&part, path)
     }
 }
 
@@ -193,7 +278,8 @@ impl Keep {
 fn clean(event: &Event<'static>, home: Option<&str>) -> Event<'static> {
     let mut event = event.clone();
     event.server_name = None;
-    event.user = None;
+    // Only an address the person gave: never what a library might fill in.
+    event.user = event.user.take().and_then(|u| user(u.email.as_deref().unwrap_or_default()));
     let Ok(json) = serde_json::to_string(&event) else { return event };
     serde_json::from_str(&redact(&json, home.map(json_escaped).as_deref())).unwrap_or(event)
 }
@@ -263,7 +349,7 @@ fn pick_up(dir: &Path, reports: &Path, previous_log: Option<&Path>) -> usize {
             let lines: Vec<&str> = log.lines().collect();
             envelope.add_item(text_attachment(LOG, &lines[lines.len().saturating_sub(LOG_LINES)..].join("\n")));
         }
-        let keep = Keep { dir: dir.to_owned(), home };
+        let keep = Keep { dir: dir.to_owned(), home, log: true };
         if keep.keep(&envelope).is_ok_and(|p| p.is_some()) {
             kept += 1;
         }
@@ -316,7 +402,7 @@ mod tests {
     #[test]
     fn a_kept_report_has_no_home_folder_or_computer_name_and_reads_back() {
         let dir = tempfile::tempdir().unwrap();
-        let keep = Keep { dir: dir.path().to_owned(), home: Some("/Users/someone".into()) };
+        let keep = Keep { dir: dir.path().to_owned(), home: Some("/Users/someone".into()), log: true };
         let mut envelope = Envelope::new();
         envelope.add_item(panic_event("cannot open /Users/someone/Music/Moody/Ideas/song.moody\nmore"));
         envelope.add_item(text_attachment(LOG, "opened /Users/someone/Music/Moody/Ideas/song.moody"));
@@ -348,9 +434,59 @@ mod tests {
     }
 
     #[test]
+    fn feedback_is_kept_with_its_kind_the_address_given_and_the_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let feedback = Feedback {
+            kind: "an idea".into(),
+            text: "A fade could snap to beats.\nMore below.".into(),
+            mail: " tester@example.com ".into(),
+            log: false,
+            picture: Some(vec![0x89, b'P', b'N', b'G']),
+        };
+        let report = keep_feedback(dir.path(), &feedback).unwrap();
+        assert_eq!(report.what, "A fade could snap to beats.");
+        let envelope = Envelope::from_slice(&fs::read(&report.path).unwrap()).unwrap();
+        let mut names = Vec::new();
+        for item in envelope.items() {
+            match item {
+                EnvelopeItem::Event(event) => {
+                    assert_eq!(event.level, Level::Info);
+                    assert_eq!(event.tags.get("feedback").map(String::as_str), Some("an idea"));
+                    assert_eq!(event.user.as_ref().and_then(|u| u.email.as_deref()), Some("tester@example.com"));
+                }
+                EnvelopeItem::Attachment(a) => names.push(a.filename.clone()),
+                _ => {}
+            }
+        }
+        assert_eq!(names, [PICTURE], "no log asked for, so none goes");
+        let anonymous = keep_feedback(dir.path(), &Feedback { text: "x".into(), ..Default::default() }).unwrap();
+        let text = String::from_utf8_lossy(&fs::read(&anonymous.path).unwrap()).into_owned();
+        assert!(!text.contains("\"user\""), "{text}");
+    }
+
+    #[test]
+    fn what_a_person_says_of_a_crash_goes_into_its_report_and_the_log_can_stay_home() {
+        let dir = tempfile::tempdir().unwrap();
+        let keep = Keep { dir: dir.path().to_owned(), home: None, log: true };
+        let mut envelope = Envelope::new();
+        envelope.add_item(panic_event("boom"));
+        envelope.add_item(text_attachment(LOG, "the run"));
+        keep.keep(&envelope).unwrap();
+        let report = pending(dir.path()).remove(0);
+        amend(&report, "I was dragging a fade", "tester@example.com", false).unwrap();
+        let envelope = Envelope::from_slice(&fs::read(&report.path).unwrap()).unwrap();
+        let items: Vec<&EnvelopeItem> = envelope.items().collect();
+        assert_eq!(items.len(), 1, "the log is taken out");
+        let EnvelopeItem::Event(event) = items[0] else { panic!("an event") };
+        assert_eq!(event.extra.get("said").and_then(|v| v.as_str()), Some("I was dragging a fade"));
+        assert_eq!(event.user.as_ref().and_then(|u| u.email.as_deref()), Some("tester@example.com"));
+        assert_eq!(pending(dir.path())[0].what, "boom");
+    }
+
+    #[test]
     fn what_is_not_an_event_is_not_kept() {
         let dir = tempfile::tempdir().unwrap();
-        let keep = Keep { dir: dir.path().to_owned(), home: None };
+        let keep = Keep { dir: dir.path().to_owned(), home: None, log: true };
         let mut envelope = Envelope::new();
         envelope.add_item(text_attachment("x.txt", "only an attachment"));
         assert_eq!(keep.keep(&envelope).unwrap(), None);

@@ -15,7 +15,7 @@ use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 1870.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 1970.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -526,6 +526,25 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
             Rect::from_min_size(pos2(sub.left(), sub.top() + menu::PAD + n as f32 * menu::LINE_H), vec2(size.x, menu::LINE_H));
         menu::line(p, &t, row, menu::Line { title, key: None, enabled: true, tick: None }, false);
     }
+
+    // A check in its states, and a box of several lines: empty with its hint, and typed in.
+    let at = rows.row("form::check, text_box", "kit/form.rs", 64.0);
+    let ground = Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(760.0, 72.0));
+    p.rect_filled(ground, 0.0, t.panel);
+    let checks = [(false, State::Rest, "off"), (false, State::Hover, "hover"), (true, State::Rest, "on")];
+    for (n, (on, state, caption)) in checks.into_iter().enumerate() {
+        let r = small(at.x + n as f32 * 50.0, at.y + 4.0, super::form::CHECK, super::form::CHECK);
+        super::form::check(p, &t, r, on, state);
+        rows.caption(r, caption);
+    }
+    let font = FontId::proportional(12.0);
+    let r = small(at.x + 170.0, at.y, 250.0, 50.0);
+    super::form::text_box(p, &t, r, &TextField::new(""), true, "What did you do, and what happened?", font.clone());
+    rows.caption(r, "empty, typing");
+    let r = small(at.x + 440.0, at.y, 250.0, 50.0);
+    let said = TextField::new("Dragging a fade made the item jump a bar to the left, twice.");
+    super::form::text_box(p, &t, r, &said, true, "", font);
+    rows.caption(r, "wrapped, the caret at the end");
 
     // A comment's pin, on a lane's ground as on an item.
     let at = rows.row("comment::pin", "kit/comment.rs", 24.0);

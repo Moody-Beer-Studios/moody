@@ -1,6 +1,8 @@
 //! Crash reports waiting for the person's yes or no (`moody_report`). When Moody starts and
-//! finds reports from a run that crashed, the status line says so, and Help gains two lines:
-//! send them to Moody's makers, or throw them away. Nothing is sent otherwise.
+//! finds reports from a run that crashed, the setting `crash_reports` says what happens: the
+//! feedback window opens on them (ask), they go at once (send), or they are thrown away
+//! (never). While one waits, Help has two lines that send them or throw them away. Nothing is
+//! sent otherwise.
 
 use crate::app::App;
 use moody_report::Report;
@@ -51,10 +53,15 @@ impl App {
         for report in &self.waiting.reports {
             log::info!("a crash report waits: {}", report.what);
         }
-        let it = if n == 1 { "it" } else { "them" };
-        let said = format!("Moody quit unexpectedly last time: Help → Send the crash report, or discard {it}");
-        // What opening the project said (a recovery) stays in front.
-        self.message = if self.message.is_empty() { said } else { format!("{}. {said}", self.message) };
+        match self.settings.text("crash_reports") {
+            "never" => {
+                for report in self.waiting.reports.drain(..) {
+                    moody_report::discard(&report);
+                }
+            }
+            "send" => self.send_reports(),
+            _ => self.show_feedback(self.waiting.reports.clone()),
+        }
     }
 
     /// `reports.send`: sends the waiting reports on a thread of their own.

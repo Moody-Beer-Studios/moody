@@ -130,6 +130,7 @@ fn settings_is_in_the_application_s_own_menu_and_help_comes_last_with_the_palett
             "keymap.open_file",
             "keymap.from_reaper",
             "keymap.save_reaper_script",
+            "feedback.open",
             "logs.show"
         ]
     );

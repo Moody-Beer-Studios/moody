@@ -759,6 +759,7 @@ pub(crate) const COMMANDS: &[Command] = &[
         "Show Moody's logs",
         "log, logs, log file, crash, bug, problem, diagnostics, debug, what went wrong, report",
     ),
+    command(crate::feedback::OPEN, "Send feedback…", "bug, idea, problem, report, suggestion, tell, contact, makers, tester"),
     command(crate::reports::SEND, "Send the crash report", "crash, bug, sentry, report, quit unexpectedly, problem"),
     command(crate::reports::DISCARD, "Discard the crash report", "crash, bug, sentry, report, throw away, delete"),
     command("keymap.open_file", "Edit key bindings", "shortcuts, keymap, keyboard, hotkeys"),
