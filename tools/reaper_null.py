@@ -79,4 +79,5 @@ def main():
             print(f"{s / rate:6.2f}s  {db(ref):6.1f} dB  {db(dif):8.1f} dB")
 
 
-main()
+if __name__ == "__main__":
+    main()
