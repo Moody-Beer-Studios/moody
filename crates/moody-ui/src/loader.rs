@@ -1,11 +1,15 @@
-//! Decodes audio files and gets their waveform peaks on a worker thread, so opening a
+//! Decodes audio files and gets their waveform peaks on worker threads, so opening a
 //! project shows the timeline at once and the waveforms fill in afterwards.
 
 use moody_analysis::{PeakCache, Peaks};
 use moody_engine::Audio;
 use moody_model::SourceId;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
+
+/// The most files decoded at once, half the cores at most: a song's hundred files are read
+/// side by side, while the window, the audio and the plug-ins keep the other half.
+const WORKERS: usize = 4;
 
 pub(crate) struct Loaded {
     pub id: SourceId,
@@ -30,17 +34,23 @@ impl Loader {
         let (jobs, todo) = mpsc::channel::<Job>();
         let (finished, done) = mpsc::channel();
         let cache = PeakCache::new(cache_dir);
-        std::thread::spawn(move || {
-            for job in todo {
-                let result = Audio::load_wav(&job.file).map_err(|e| e.to_string()).map(|audio| {
-                    let (peaks, _) = cache.get(&job.hash, audio.rate, &audio.channels);
-                    (audio, peaks)
-                });
-                if finished.send(Loaded { id: job.id, result }).is_err() {
-                    break;
+        let todo = Arc::new(Mutex::new(todo));
+        let workers = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)).clamp(1, WORKERS);
+        for _ in 0..workers {
+            let (todo, finished, cache) = (todo.clone(), finished.clone(), cache.clone());
+            std::thread::spawn(move || {
+                // The lock is held only while waiting for a job, not while decoding it.
+                while let Ok(job) = todo.lock().map_err(drop).and_then(|todo| todo.recv().map_err(drop)) {
+                    let result = Audio::load_wav(&job.file).map_err(|e| e.to_string()).map(|audio| {
+                        let (peaks, _) = cache.get(&job.hash, audio.rate, &audio.channels);
+                        (audio, peaks)
+                    });
+                    if finished.send(Loaded { id: job.id, result }).is_err() {
+                        break;
+                    }
                 }
-            }
-        });
+            });
+        }
         Self { jobs, done, waiting: 0 }
     }
 

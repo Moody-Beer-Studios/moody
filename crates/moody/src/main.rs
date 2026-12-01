@@ -41,7 +41,8 @@ Commands, which run without a window:
 Environment:
   MOODY_DEVICE=sim                 play on a simulated audio device instead of a real one
   MOODY_PLUGIN_HOST=process        host plug-ins in Moody's own process instead of helpers
-  MOODY_STARTUP=1                  print how long each step of starting up took
+  MOODY_STARTUP=1                  print how long each step of starting up took, and the
+                                   frames drawn while the audio loaded
 ";
 
 /// A command's `main`: its arguments in, the exit code out.
