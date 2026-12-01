@@ -1,6 +1,6 @@
 -- Builds song.rpp through REAPER's API: what a band's real song held that the other projects
--- did not. Stretch markers and play rates, a track with no name, an effect on a take, and a
--- frozen folder (whose tracks REAPER no longer sends to it).
+-- did not. Stretch markers and play rates, a track with no name, an effect on a take, a
+-- frozen folder (whose tracks REAPER no longer sends to it) and a frozen track.
 -- Run: REAPER -nosplash -newinst -new song.lua (writes song.rpp beside this script, then quits).
 local dir = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$")
 local name = "song"
@@ -68,6 +68,19 @@ local kept = dir .. "/Audio/frozen-folder.wav"
 os.remove(kept)
 os.rename(made, kept)
 reaper.SetMediaItemTake_Source(frozen, reaper.PCM_Source_CreateFromFile("Audio/frozen-folder.wav"))
+
+-- A track with an item and an effect, frozen: its render starts with the item, not the song.
+local ft = track(4, "Frozen track")
+item(ft, 7.0, 0.5, stereo, "Kept")
+reaper.TrackFX_AddByName(ft, "ReaEQ", false, -1)
+reaper.SetOnlyTrackSelected(ft)
+reaper.Main_OnCommand(41223, 0)
+frozen = reaper.GetActiveTake(reaper.GetTrackMediaItem(ft, 0))
+made = reaper.GetMediaSourceFileName(reaper.GetMediaItemTake_Source(frozen))
+kept = dir .. "/Audio/frozen-track.wav"
+os.remove(kept)
+os.rename(made, kept)
+reaper.SetMediaItemTake_Source(frozen, reaper.PCM_Source_CreateFromFile("Audio/frozen-track.wav"))
 
 reaper.UpdateArrange()
 reaper.GetSetProjectInfo_String(0, "RENDER_FILE", "", true) -- the project folder

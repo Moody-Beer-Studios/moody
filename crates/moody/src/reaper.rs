@@ -3,7 +3,8 @@
 //! project as `reaper-import.txt`.
 
 use moody_core::Store;
-use moody_engine::Audio;
+use moody_engine::{Audio, freeze};
+use moody_model::{Track, TrackId};
 use moody_reaper::{Media, Rpp};
 use std::path::{Path, PathBuf};
 
@@ -12,8 +13,8 @@ usage: moody import-reaper SONG.rpp [FOLDER]
 
 Makes a Moody project in FOLDER (by default `SONG` beside SONG.rpp) from the Reaper
 project: tracks and folders, items with their takes and lanes, fades, play rates and
-stretch markers, the mix and its sends, the tempo map, markers and regions, and MIDI. The
-audio stays where Reaper keeps it.
+stretch markers, the mix and its sends and effects, the tempo map, markers and regions,
+MIDI, and frozen tracks on Reaper's renders. The audio stays where Reaper keeps it.
 ";
 
 pub fn main(args: &[String]) -> i32 {
@@ -54,6 +55,7 @@ fn run(path: &Path, folder: Option<PathBuf>) -> Result<(), String> {
     for source in &mut imported.project.sources {
         source.path = store.source_path(Path::new(&source.path));
     }
+    renders(&mut imported, &store);
     store.save(&imported.project).map_err(|e| e.to_string())?;
     let report = if imported.report.is_empty() {
         "Everything came across.\n".to_owned()
@@ -64,4 +66,53 @@ fn run(path: &Path, folder: Option<PathBuf>) -> Result<(), String> {
     std::fs::write(&kept, format!("From {}\n\n{report}", path.display())).map_err(|e| format!("{}: {e}", kept.display()))?;
     println!("{}\n{report}", store.document().display());
     Ok(())
+}
+
+/// Puts Reaper's render of each track frozen there in the project's freeze folder, and keys
+/// it; a track that cannot have its render plays live instead, its items and fx being there.
+fn renders(imported: &mut moody_reaper::Imported, store: &Store) {
+    let project = &imported.project;
+    let made: Vec<(TrackId, Result<String, String>)> = std::mem::take(&mut imported.renders)
+        .into_iter()
+        .filter_map(|render| {
+            let t = project.track(render.track)?;
+            let id = t.props.freeze.as_ref()?.id;
+            let made = match freeze::refusal(project, t.id) {
+                Some(why) => Err(why),
+                None => place(&render, &freeze::path(&store.freeze_dir(), id)).map(|()| freeze::key(project, t)),
+            };
+            Some((t.id, made))
+        })
+        .collect();
+    fn each(tracks: &mut [Track], f: &mut dyn FnMut(&mut Track)) {
+        for t in tracks {
+            f(t);
+            each(&mut t.children, f);
+        }
+    }
+    let report = &mut imported.report;
+    each(&mut imported.project.tracks, &mut |t| {
+        let Some((_, made)) = made.iter().find(|(id, _)| *id == t.id) else { return };
+        match (made, &mut t.props.freeze) {
+            (Ok(key), Some(f)) => f.key = key.clone(),
+            (Err(why), _) => {
+                t.props.freeze = None;
+                report.push(format!("{} is frozen in Reaper but plays live in Moody: {why}.", t.props.name));
+            }
+            _ => {}
+        }
+    });
+}
+
+/// Reaper's render as Moody's frozen file: stereo, from the song's start.
+fn place(render: &moody_reaper::Render, to: &Path) -> Result<(), String> {
+    let audio = Audio::load_wav(&render.file).map_err(|e| format!("its render cannot be read ({e})"))?;
+    let skip = (-render.at * audio.rate as f64).round().max(0.0) as usize;
+    let lead = (render.at * audio.rate as f64).round().max(0.0) as usize;
+    let side = |n: usize| &audio.channels[n.min(audio.channels.len() - 1)];
+    let (l, r) = (side(0), side(1));
+    let mut out = vec![0.0f32; 2 * lead];
+    out.extend(l.iter().zip(r).skip(skip).flat_map(|(l, r)| [*l, *r]));
+    std::fs::create_dir_all(to.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
+    moody_engine::save_wav(to, audio.rate, &out).map_err(|e| e.to_string())
 }

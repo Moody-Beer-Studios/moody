@@ -49,6 +49,10 @@ What the files showed:
 - A frozen folder (action 41223) holds `<FREEZE` with a `FREEZE_CHILD_MAINSEND_ON_GUID` for
   each track in it, whose `MAINSEND` it turns off, and plays its render as an item of its own.
   REAPER writes the render to its default media folder; `song.lua` moves it to `Audio/`.
+- A frozen track (not a folder) keeps its items and fx in `<FREEZE 0` (an `<FXCHAIN` and its
+  `<ITEM`s) and plays its render as its one item, marked `FREEZE start length 0`; the render
+  starts with the first item, not the song, and runs on for the fx's tail. Rendered before the
+  fader, as Moody freezes, so the import freezes it in Moody on that render.
 - A take's effects are a `<TAKEFX` chunk in the item, after the take's source.
 - Plug-in state (`fx`, `stock`): a `<VST` chunk is base64, each line decodable alone: the id, a
   magic, the pins, the data's size, the data, the program's name. A VST3's data is the

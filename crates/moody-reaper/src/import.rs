@@ -12,8 +12,8 @@
 use crate::fx;
 use crate::rpp::{Chunk, Node, Rpp};
 use moody_model::{
-    Clip, Colour, Content, Control, ControlKind, Fade, FadeShape, Input, Item, Lane, Midi, MidiIn, Note, PPQ, Project, Section,
-    Send, Signature, Source, SourceId, TempoMap, TempoPoint, Track, TrackId,
+    Clip, Colour, Content, Control, ControlKind, Fade, FadeShape, Freeze, Input, Item, Lane, Midi, MidiIn, Note, PPQ, Project,
+    Section, Send, Signature, Source, SourceId, TempoMap, TempoPoint, Track, TrackId,
     warp::{MARKER_GAP, Warp, WarpMarker},
 };
 use std::collections::HashMap;
@@ -36,6 +36,19 @@ pub struct Imported {
     pub project: Project,
     /// One line for each thing left behind or changed, in the order met.
     pub report: Vec<String>,
+    /// The tracks frozen on Reaper's renders, whose files the caller puts in place.
+    pub renders: Vec<Render>,
+}
+
+/// A track frozen in Reaper, frozen in Moody on Reaper's render. Its `freeze` names the
+/// file and has no key yet: the caller writes `file` into the project's freeze folder with
+/// `at` seconds of silence first (Moody's file starts with the song, Reaper's with the
+/// track's first item) and keys it, or unfreezes the track when it cannot.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Render {
+    pub track: TrackId,
+    pub file: PathBuf,
+    pub at: f64,
 }
 
 /// The quietest level a gain is brought to: Reaper's zero volume, which a document cannot
@@ -53,6 +66,7 @@ pub fn import(rpp: &Rpp, dir: &Path, probe: &mut dyn FnMut(&Path) -> Result<Medi
         report: Vec::new(),
         windows: false,
         bpm: 120.0,
+        renders: Vec::new(),
     };
     let root = &rpp.root;
     let windows = root.args().get(1).is_some_and(|v| v.contains("win"));
@@ -70,8 +84,8 @@ pub fn import(rpp: &Rpp, dir: &Path, probe: &mut dyn FnMut(&Path) -> Result<Medi
         cx.project.props.master.fx = fx::chain("the master", chain, cx.bpm, &mut cx.report);
     }
     tracks(root, &mut cx);
-    let Cx { project, report, .. } = cx;
-    Imported { project, report }
+    let Cx { project, report, renders, .. } = cx;
+    Imported { project, report, renders }
 }
 
 struct Cx<'a> {
@@ -85,13 +99,19 @@ struct Cx<'a> {
     windows: bool,
     /// The tempo at the start, for delays set in notes.
     bpm: f64,
+    renders: Vec<Render>,
 }
 
 impl Cx<'_> {
+    /// A file as an item names it, absolute. Reaper writes `./Audio/…`: the `.` is dropped
+    /// so that one file has one path.
+    fn path(&self, file: &str) -> PathBuf {
+        self.dir.join(file).components().filter(|c| *c != Component::CurDir).collect()
+    }
+
     /// The source of `file` as an item names it, with its length in seconds.
     fn source(&mut self, file: &str) -> Option<(SourceId, f64)> {
-        // Reaper writes `./Audio/…`: the `.` is dropped so that one file has one path.
-        let path: PathBuf = self.dir.join(file).components().filter(|c| *c != Component::CurDir).collect();
+        let path = self.path(file);
         if let Some(known) = self.sources.get(&path) {
             return *known;
         }
@@ -324,13 +344,16 @@ fn track(chunk: &Chunk, index: usize, cx: &mut Cx) -> Track {
     if chunk.get("NCHAN").is_some_and(|v| int(&v, 0) > 2) {
         cx.report.push(format!("{name} has more than two channels in Reaper; Moody's track is stereo."));
     }
-    if chunk.chunk("FREEZE").is_some() {
+    let frozen = frozen(chunk);
+    if frozen.is_none() && chunk.chunk("FREEZE").is_some() {
         cx.report.push(format!("{name} is frozen in Reaper: its frozen render comes across as what it plays."));
     }
     if chunk.get("HWOUT").is_some() {
         cx.report.push(format!("{name} goes to hardware outputs of its own in Reaper; they are left out."));
     }
-    if let Some(chain) = chunk.chunk("FXCHAIN") {
+    // A frozen track's own items and fx are kept in its `FREEZE`; its render is its item.
+    let kept = frozen.as_ref().map_or(chunk, |f| f.kept);
+    if let Some(chain) = kept.chunk("FXCHAIN") {
         t.props.fx = fx::chain(&name, chain, cx.bpm, &mut cx.report);
     }
     for env in ["VOLENV2", "PANENV2", "MUTEENV", "VOLENV", "PANENV", "PARMENV"] {
@@ -338,20 +361,49 @@ fn track(chunk: &Chunk, index: usize, cx: &mut Cx) -> Track {
             cx.report.push(format!("The automation of {name} ({env}) is left out: envelopes come across in a later step."));
         }
     }
-    items(chunk, &mut t, cx);
+    items(chunk, kept, &mut t, cx);
+    if let Some(f) = frozen {
+        t.props.freeze = Some(Freeze { id: SourceId::new(), key: String::new() });
+        cx.renders.push(Render { track: t.id, file: cx.path(&f.file), at: f.at });
+    }
     t
+}
+
+/// A track frozen in Reaper as Moody freezes one: before its fader (`FREEZE 0`), with its
+/// items and fx kept in `FREEZE`, its render as its one item and no fx after the freeze.
+/// A folder's freeze keeps its children's sends instead, and plays as an item.
+struct Frozen<'a> {
+    kept: &'a Chunk,
+    file: String,
+    /// Where the render's start is on the timeline.
+    at: f64,
+}
+
+fn frozen(chunk: &Chunk) -> Option<Frozen<'_>> {
+    let kept = chunk.chunk("FREEZE").filter(|f| f.args().first().is_some_and(|a| a == "0"))?;
+    kept.chunks("ITEM").next()?;
+    let after = chunk.chunk("FXCHAIN").is_some_and(|c| c.body.iter().any(|n| matches!(n, Node::Chunk(_))));
+    let mut items = chunk.chunks("ITEM");
+    let render = items.next().filter(|i| i.get("FREEZE").is_some() && !after)?;
+    if items.next().is_some() {
+        return None;
+    }
+    let file = render.chunk("SOURCE")?.get("FILE")?.into_iter().next()?;
+    let at = render.number("POSITION")? - render.number("SOFFS").unwrap_or(0.0);
+    Some(Frozen { kept, file, at })
 }
 
 /// The items of a track onto its lanes. In fixed lanes (Reaper 7) an item's lane is in
 /// `YPOS top height`, and `LANESOLO` is a mask of the lanes that play. Otherwise an item's
-/// takes go onto lanes of their own, the one chosen playing and the others muted.
-fn items(chunk: &Chunk, t: &mut Track, cx: &mut Cx) {
+/// takes go onto lanes of their own, the one chosen playing and the others muted. The items
+/// are those of `held`: the track's own, or what its freeze kept.
+fn items(chunk: &Chunk, held: &Chunk, t: &mut Track, cx: &mut Cx) {
     let fixed =
-        chunk.get("FIXEDLANES").is_some() && chunk.chunks("ITEM").any(|i| i.get("YPOS").is_some_and(|y| num(&y, 1, 0.0) > 0.0));
+        chunk.get("FIXEDLANES").is_some() && held.chunks("ITEM").any(|i| i.get("YPOS").is_some_and(|y| num(&y, 1, 0.0) > 0.0));
     let playing = chunk.get("LANESOLO").map_or(0, |v| int(&v, 0));
     let names: Vec<String> = chunk.get("LANENAME").unwrap_or_default();
     let mut placed: Vec<(usize, Item)> = Vec::new();
-    for item in chunk.chunks("ITEM") {
+    for item in held.chunks("ITEM") {
         let takes = takes(item);
         let chosen = takes.iter().position(|t| t.chosen).unwrap_or(0);
         if fixed {

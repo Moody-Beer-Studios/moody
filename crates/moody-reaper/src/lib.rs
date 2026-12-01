@@ -9,5 +9,5 @@ pub mod fx;
 pub mod import;
 pub mod rpp;
 
-pub use import::{Imported, Media, import};
+pub use import::{Imported, Media, Render, import};
 pub use rpp::{Chunk, Error, Line, Node, Rpp, quote, tokens};
