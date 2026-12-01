@@ -215,6 +215,11 @@ const NUDGE_PARAMS: &[Param] = &[
 
 /// The track a freeze command works on (T-7).
 const TRACK_PARAMS: &[Param] = &[Param::text("track", "A track's id; empty is the selected tracks", Some(""))];
+/// An instrument for a track whose MIDI is silent; the palette lists the instruments.
+const GIVE_INSTRUMENT_PARAMS: &[Param] = &[
+    Param::text("track", "A track's id; empty is the selected tracks", Some("")),
+    Param::text("kind", "The instrument, as `fx.add` names it", None),
+];
 
 /// A project's folder or document; without it the system's chooser asks (S-9).
 /// What REAPER's script wrote (`reaper/export-keys.lua`), and where that script goes.
@@ -622,6 +627,17 @@ pub(crate) const COMMANDS: &[Command] = &[
         "Open the instrument's window",
         "plug-in editor, instrument editor, synth, drums, sampler, vst, clap, gui",
         TRACK_PARAMS,
+    ),
+    with(
+        crate::midi::GIVE_INSTRUMENT,
+        "Give tracks an instrument",
+        "silent midi, no instrument, missing instrument, synth, sampler, kontakt, vsti",
+        GIVE_INSTRUMENT_PARAMS,
+    ),
+    command(
+        crate::midi::HIDE_SILENT,
+        "Hide the silent MIDI warning",
+        "no instrument, dismiss, status line, message, silent midi, quiet",
     ),
     with("track.freeze", "Freeze tracks", "freeze, render fx, unload plug-ins, cpu, bounce in place", TRACK_PARAMS),
     with("track.toggle_freeze", "Freeze or unfreeze tracks", "freeze, unfreeze, thaw, cpu", TRACK_PARAMS),

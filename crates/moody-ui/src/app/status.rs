@@ -75,6 +75,7 @@ impl App {
         use crate::kit::status::{self as status, Part as Bit};
         let pointer = self.pointer_in(Part::Status, self.status);
         let line = ui.max_rect();
+        self.settle_silent_hidden();
         // What the last action said joins the history the message's click lists.
         if !self.message.is_empty() && self.messages.last() != Some(&self.message) {
             // What the user was told is the thread a report is read along.
@@ -469,9 +470,12 @@ impl App {
     }
 
     /// The status line's menu of the last messages, the newest first: lines that only say.
+    /// While tracks' MIDI is silent it starts with a way to give each an instrument, and to
+    /// hide that word: the message is where it is said.
     pub(crate) fn message_history_lines(&self) -> Vec<(MenuItem, Value)> {
-        let mut lines: Vec<_> = self.messages.iter().rev().map(|text| note(text)).collect();
-        if lines.is_empty() {
+        let mut lines = self.silent_midi_lines();
+        lines.extend(self.messages.iter().rev().map(|text| note(text)));
+        if self.messages.is_empty() {
             lines.push(note("No messages yet"));
         }
         lines

@@ -31,6 +31,8 @@ impl App {
                 None => self.message = format!("not an fx id: {}", args["fx"]),
             },
             "track.open_instrument" => self.open_instrument(&args),
+            crate::midi::GIVE_INSTRUMENT => self.give_instrument(&args),
+            crate::midi::HIDE_SILENT => self.hide_silent_midi(),
             "track.save_preset" | "track.remove_preset" => self.track_preset_command(id, &args),
             "fx.close_editors" => {
                 self.plugins.close_editors();

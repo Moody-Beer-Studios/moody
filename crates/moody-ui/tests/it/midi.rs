@@ -74,6 +74,56 @@ fn a_track_that_takes_midi_with_no_instrument_says_it_is_silent() {
     assert!(says, "the status line says so");
 }
 
+/// The piece of the status line's message that says MIDI is silent, if it is drawn.
+fn silent_said(rig: &Rig) -> Option<(Rect, String)> {
+    let line = rig.app.layout().status;
+    rig.texts().into_iter().find(|(r, t)| line.contains(r.center()) && t.contains("no instrument"))
+}
+
+#[test]
+fn the_silent_midi_warning_hides_until_another_track_goes_silent() {
+    let mut rig = Rig::with_plugins("midi-silent-hidden", true, None);
+    rig.palette("Add instrument track", &["No instrument"]);
+    rig.palette("Add instrument track", &["No instrument"]);
+    let (at, text) = silent_said(&rig).expect("the status line says so");
+    assert_eq!(text, "2 tracks have no instrument: their MIDI is silent");
+    // A click on it offers an instrument for each, and to hide it.
+    rig.click(at.center(), NONE);
+    let names: Vec<String> = rig.tracks()[1..].iter().map(|t| t.props.name.clone()).collect();
+    for name in &names {
+        rig.menu_row(&format!("Give “{name}” an instrument…"));
+    }
+    rig.choose("Hide “no instrument” until another track goes silent");
+    assert_eq!(silent_said(&rig), None, "hidden: {:?}", rig.texts_in(rig.app.layout().status));
+    assert_eq!(rig.tracks().len(), 3, "the project is as it was");
+
+    // Another track goes silent: it is said again, of all three.
+    rig.palette("Add instrument track", &["No instrument"]);
+    let (at, text) = silent_said(&rig).expect("said again");
+    assert_eq!(text, "3 tracks have no instrument: their MIDI is silent");
+
+    // An instrument from the message's menu goes at the start of that track's chain.
+    rig.click(at.center(), NONE);
+    rig.choose(&format!("Give “{}” an instrument…", names[0]));
+    rig.text("Test Synth");
+    rig.key(Key::Enter, NONE);
+    rig.loaded();
+    let given = rig.tracks()[1].props.fx.clone();
+    assert!(
+        matches!(&given[..], [slot] if matches!(&slot.kind, FxKind::Plugin { name, .. } if name == "Test Synth")),
+        "{given:?}"
+    );
+    assert_eq!(silent_said(&rig).map(|(_, t)| t).as_deref(), Some("2 tracks have no instrument: their MIDI is silent"));
+
+    // Hidden, then a track that had an instrument loses it: said again.
+    rig.click(silent_said(&rig).unwrap().0.center(), NONE);
+    rig.choose("Hide “no instrument” until another track goes silent");
+    assert_eq!(silent_said(&rig), None);
+    rig.key(Key::Z, CMD);
+    assert!(rig.tracks()[1].props.fx.is_empty(), "the instrument is undone");
+    assert_eq!(silent_said(&rig).map(|(_, t)| t).as_deref(), Some("3 tracks have no instrument: their MIDI is silent"));
+}
+
 #[test]
 fn a_track_with_no_instrument_that_is_sent_to_and_has_no_midi_is_a_bus_and_says_nothing() {
     let mut rig = Rig::with_plugins("midi-no-instrument-bus", true, None);
