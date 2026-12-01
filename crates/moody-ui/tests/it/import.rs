@@ -574,3 +574,67 @@ fn a_files_tempo_is_taken_to_the_precision_the_file_has_and_a_round_one_comes_ba
         assert!([us(90.0), us(109.7544), 500_001.0].contains(&us(bpm)), "{bpm} is not what the file holds");
     }
 }
+
+/// A copy of one of the engine's MPEG test files (a second of a 440 Hz sine) as `name`.
+fn mpeg(test: &str, file: &str, name: &str) -> std::path::PathBuf {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../moody-engine/tests/files").join(file);
+    let to = scratch(test).join(name);
+    std::fs::copy(from, &to).unwrap();
+    to
+}
+
+#[test]
+fn the_sound_of_an_mpeg_video_or_an_mp3_is_converted_into_the_projects_audio_and_imported_as_a_wav_is() {
+    let mut rig = Rig::new("import-mpeg");
+    let video = mpeg("import-mpeg-files", "tone-mpeg1.mpg", "Holiday.mpg");
+    rig.playhead_to(1.0);
+    let at = rig.cursor();
+    let before = rig.tracks().len();
+
+    rig.app.session_mut().view_mut().selection.tracks.clear();
+    // Converted off the frame: a second of sound is done before the next one, as a rule.
+    import(&mut rig, &[&video]);
+    rig.settle();
+    assert_eq!(rig.app.message(), "imported the sound of “Holiday.mpg” as audio/Holiday.wav");
+    assert_eq!(rig.tracks().len(), before + 1);
+    let track = rig.tracks()[before].clone();
+    assert_eq!(track.props.name, "Holiday");
+    let item = &track.lanes[0].items[0];
+    assert!((item.start - at).abs() < 1e-9 && (1.0..1.1).contains(&item.len), "{item:?}");
+    let source = rig.app.session().project().source(item.source().unwrap()).unwrap().clone();
+    assert_eq!(source.path, "audio/Holiday.wav", "inside the project, which plays it wherever it goes");
+    let store = rig.app.store().unwrap().clone();
+    assert!(store.resolve(&source.path).is_file());
+    assert_eq!((source.rate, source.channels), (44_100, 2));
+    assert_eq!(rig.undo_title().as_deref(), Some("Import audio"));
+    assert!(video.is_file(), "the video is left as it was");
+
+    // An MP3 dragged over the lanes shows its length, and lands where it is let go.
+    let song = mpeg("import-mpeg-files-mp3", "tone.mp3", "Song.mp3");
+    let over = rig.at(6.0, 1, 0.5);
+    rig.hover_read(&[&song], over);
+    let ghost = rig.app.import_ghosts()[0].item;
+    let secs = (ghost.width() / rig.app.layout().pps as f32) as f64;
+    assert!((1.0..1.1).contains(&secs), "the ghost is {secs} s long");
+    rig.drop_file(&song, over);
+    rig.settle();
+    assert_eq!(rig.app.message(), "imported the sound of “Song.mp3” as audio/Song.wav");
+    assert!(rig.app.session().project().sources.iter().any(|s| s.path == "audio/Song.wav"));
+
+    // The same video again takes a name of its own beside the first.
+    import(&mut rig, &[&video]);
+    rig.settle();
+    assert_eq!(rig.app.message(), "imported the sound of “Holiday.mpg” as audio/Holiday (2).wav");
+    let row = rig.tracks().len() - 1;
+    rig.look_at("imported", rig.row_rect(row));
+
+    // What cannot be read says so, and leaves nothing in `audio/`.
+    let broken = scratch("import-mpeg-broken").join("Broken.mpg");
+    std::fs::write(&broken, b"not video").unwrap();
+    import(&mut rig, &[&broken]);
+    rig.settle();
+    assert_eq!(rig.app.message(), "“Broken.mpg” is not an MPEG program stream");
+    let names: Vec<String> =
+        std::fs::read_dir(store.audio_dir()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert!(!names.iter().any(|n| n.starts_with("Broken")), "{names:?}");
+}

@@ -5,6 +5,7 @@
 mod auto;
 mod capture;
 mod click;
+pub mod decode;
 mod device;
 mod devices;
 mod engine;

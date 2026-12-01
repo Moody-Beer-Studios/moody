@@ -1,4 +1,4 @@
-@made 0e0eba1e94fc380f730288f4ec80606f8cd90de71131a65a089a61d7e7387834
+@made bc639bdaef8b3bb1fb0224606177791c56286c22266199412adcdc1ddfd70065
 @note Written by tools/licences.sh from Cargo.lock: do not edit.
 @crate ab_glyph 0.2.32 Apache-2.0
 @crate ab_glyph_rasterizer 0.1.10 Apache-2.0
