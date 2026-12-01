@@ -594,6 +594,9 @@ pub struct App {
 
     started: Instant,
     startup_ms: Option<f32>,
+    /// While the opened project's audio loads, with `MOODY_STARTUP`: its frames, the
+    /// longest, and how many were slow; said once the last file is in.
+    load_frames: Option<LoadFrames>,
     /// Where the status line was drawn, and its pieces about the output and the input.
     status: egui::Rect,
     /// Whether the Properties window is open, and where it was drawn (`properties.rs`).
@@ -817,6 +820,7 @@ impl App {
             last_wheel: -1.0,
             started,
             startup_ms: None,
+            load_frames: std::env::var_os("MOODY_STARTUP").map(|_| LoadFrames::default()),
             status: egui::Rect::NOTHING,
             properties: Default::default(),
             status_audio: [None; 3],
@@ -1160,7 +1164,8 @@ impl App {
         self.tick_media(ctx);
         self.tick_imports(ctx);
         self.tick_projects(ctx);
-        if self.loader.waiting > 0 {
+        // A file or a stretch's plan that comes in is played from the next tick on.
+        if self.loader.waiting > 0 || self.engine.planning() {
             ctx.request_repaint_after(Duration::from_millis(30));
         }
         if let Some(title) = self.title.take() {
@@ -1441,6 +1446,7 @@ impl App {
     pub fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = &ui.ctx().clone();
         let frame_start = Instant::now();
+        let loading = self.loader.waiting > 0;
         crate::scroll::new_frame(ctx);
         self.hand.read(ctx);
         if std::mem::take(&mut self.visuals_stale) {
@@ -1545,6 +1551,44 @@ impl App {
         }
         let cpu_ms = frame_start.elapsed().as_secs_f32() * 1000.0;
         self.cpu_ms = self.cpu_ms * 0.9 + cpu_ms * 0.1;
+        self.watch_loading(cpu_ms, loading);
+    }
+}
+
+/// The frames drawn while a project's audio loads (`MOODY_STARTUP`).
+#[derive(Default)]
+struct LoadFrames {
+    frames: u32,
+    slow: u32,
+    longest_ms: f32,
+}
+
+impl App {
+    /// Counts the frames while the opened project's files load, and says how they went once
+    /// they are all in: a slow frame is one the window stalls on.
+    fn watch_loading(&mut self, cpu_ms: f32, loading: bool) {
+        const SLOW_MS: f32 = 50.0;
+        let Some(watch) = &mut self.load_frames else { return };
+        if self.frames < 2 {
+            return;
+        }
+        // A frame that began with files out counts: the last of them is taken in it.
+        if loading {
+            watch.frames += 1;
+            watch.slow += u32::from(cpu_ms >= SLOW_MS);
+            watch.longest_ms = watch.longest_ms.max(cpu_ms);
+        }
+        if self.loader.waiting > 0 {
+            return;
+        }
+        if watch.frames > 0 {
+            let ms = self.started.elapsed().as_secs_f32() * 1000.0;
+            eprintln!(
+                "audio loaded by {ms:.0} ms: {} frames meanwhile, {} of {SLOW_MS:.0} ms or more, the longest {:.0} ms",
+                watch.frames, watch.slow, watch.longest_ms
+            );
+        }
+        self.load_frames = None;
     }
 }
 

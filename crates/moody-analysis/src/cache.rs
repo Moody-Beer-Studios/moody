@@ -90,8 +90,10 @@ impl PeakCache {
                 bytes.extend_from_slice(&hi.to_le_bytes());
             }
         }
-        // Written beside the target and renamed, so a reader never sees half a file.
-        let scratch = self.dir.join(format!(".{hash}.tmp"));
+        // Written beside the target and renamed, so a reader never sees half a file; each
+        // thread its own, as the loader's workers may store the same file's at once.
+        let thread = format!("{:?}", std::thread::current().id()).replace(|c: char| !c.is_ascii_digit(), "");
+        let scratch = self.dir.join(format!(".{hash}.{thread}.tmp"));
         fs::write(&scratch, bytes)?;
         fs::rename(scratch, self.file(hash))
     }

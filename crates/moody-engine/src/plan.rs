@@ -391,6 +391,19 @@ impl PlanSpeed {
 pub struct KernelCache(HashMap<(u32, u64, Quality), Arc<Kernel>>, GrainCache, TuneCache);
 
 impl KernelCache {
+    /// Stretches are planned on a thread of their own from now on (`GrainCache`).
+    pub(crate) fn plan_in_background(&mut self) {
+        self.1.plan_in_background();
+    }
+
+    pub(crate) fn planning(&self) -> bool {
+        self.1.planning()
+    }
+
+    pub(crate) fn take_planned(&mut self) -> bool {
+        self.1.take_planned()
+    }
+
     fn get(&mut self, src_rate: u32, rate: f64, quality: Quality) -> Arc<Kernel> {
         let build = || Arc::new(Kernel::new(src_rate as f64, rate, quality));
         self.0.entry((src_rate, rate.to_bits(), quality)).or_insert_with(build).clone()
@@ -521,7 +534,8 @@ impl Compiler<'_> {
                 let cache = &mut *self.kernels;
                 let warp = match self.track {
                     Some(track) if !sped => {
-                        crate::warp::plan(&mut cache.1, &mut cache.2, self.media, &self.partners, track, item, &audio)
+                        // Left out until its plan is made (`GrainCache::plan_in_background`).
+                        crate::warp::plan(&mut cache.1, &mut cache.2, self.media, &self.partners, track, item, &audio).ok()?
                     }
                     _ => None,
                 };

@@ -300,6 +300,20 @@ impl Engine {
         self.recompile();
     }
 
+    /// Plans the stretch of a warped item on a thread of its own from now on, so that a
+    /// compile never waits for one: until its plan is in, an item plays the one it had, or
+    /// nothing, and `tick` compiles again once it is. For the window; a render, and a test
+    /// that hears a warped item at once, plan where they compile.
+    pub fn plan_in_background(&mut self) {
+        self.kernels.plan_in_background();
+    }
+
+    /// Whether a stretch is being planned (`plan_in_background`): `tick` should be called
+    /// again soon, to play it.
+    pub fn planning(&self) -> bool {
+        self.kernels.planning()
+    }
+
     /// Compiles again, as `set_project` does: for fx that could not be made before and
     /// may be now (a plug-in a scan has just found, or one that has loaded). Whether it
     /// compiled, which it does while a stream runs: then every fx of the plan was asked for.
@@ -822,6 +836,9 @@ impl Engine {
     pub fn tick(&mut self) -> Vec<Event> {
         let mut events = Vec::new();
         self.control.collect_garbage();
+        if self.kernels.take_planned() {
+            self.recompile();
+        }
         self.midi.pump();
         if self.midi.wanted() && self.midi_polled.elapsed() >= Duration::from_secs(1) {
             self.midi_polled = Instant::now();

@@ -133,6 +133,8 @@ pub fn run(options: Options) -> Result<(), String> {
         // the environment asks for this process (`MOODY_PLUGIN_HOST=process`). Set here and
         // not in `App::new`, which the tests use: theirs host in process.
         app.plugins.set_hosting(moody_plugins::Hosting::from_env());
+        // The window never waits for a stretch to be planned; the tests hear one at once.
+        app.engine.plan_in_background();
         Ok(Box::new(app) as Box<dyn eframe::App>)
     };
     eframe::run_native("moody", native, Box::new(create)).map_err(|e| e.to_string())

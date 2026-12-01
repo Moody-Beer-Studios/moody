@@ -5,7 +5,7 @@
 //! one file in opposite polarity through the same map cancel to silence. Renders run the
 //! processor, which aborts on any allocation (B-5).
 
-use moody_engine::{Audio, KernelCache, Media, Quality, compile, render};
+use moody_engine::{Audio, Drive, Engine, KernelCache, Media, Quality, compile, render};
 use moody_model::*;
 use std::f64::consts::TAU;
 use std::sync::Arc;
@@ -377,4 +377,80 @@ fn a_transposed_varispeed_item_keeps_its_length_and_plays_the_transpose_not_the_
     let f = frequency(&l[(1.2 * RATE as f64) as usize..(3.8 * RATE as f64) as usize]);
     let want = 440.0 * (2.0f64 / 12.0).exp2();
     assert!((f / want - 1.0).abs() < 0.002, "{f} Hz for {want}");
+}
+
+/// An engine on the stepped simulated device playing `song` from 1.5 s, inside the warped
+/// item; its stretches planned on a thread of their own when `background`.
+fn playing(song: &Song, background: bool) -> Engine {
+    let mut engine = Engine::simulated(Drive::Stepped);
+    if background {
+        engine.plan_in_background();
+    }
+    engine.set_project(&song.project, &song.media);
+    engine.open().unwrap();
+    engine.seek(1.5);
+    engine.play();
+    engine
+}
+
+/// Ticks until the stretches asked for are planned and played.
+fn planned(engine: &mut Engine) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while engine.planning() {
+        assert!(std::time::Instant::now() < until, "the stretch was never planned");
+        engine.tick();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    engine.tick();
+}
+
+fn loudest(x: &[f32]) -> f32 {
+    x.iter().fold(0.0, |m, v| m.max(v.abs()))
+}
+
+#[test]
+fn a_stretch_planned_in_the_background_is_silent_until_it_is_in_and_then_plays_as_one_planned_at_once() {
+    let mut song = Song::new(RATE, 2, 1);
+    song.put(0, warped(song.source));
+    let mut at_once = playing(&song, false);
+    let mut later = playing(&song, true);
+    assert!(later.planning(), "the compile asked for the plan and did not wait for it");
+    let early = later.advance_heard(0.2);
+    assert_eq!(loudest(&early), 0.0, "nothing is heard of the item before its plan is in");
+    assert!(loudest(&at_once.advance_heard(0.2)) > 0.1);
+    planned(&mut later);
+    at_once.tick();
+    for engine in [&mut at_once, &mut later] {
+        engine.seek(2.0);
+    }
+    let (want, got) = (at_once.advance_heard(0.5), later.advance_heard(0.5));
+    assert!(loudest(&want) > 0.1);
+    assert!(worst(&want, &got) < 1e-6, "differs by {}", worst(&want, &got));
+}
+
+#[test]
+fn a_map_changed_while_its_stretch_is_planned_plays_the_old_plan_meanwhile_and_the_last_map_in_the_end() {
+    let mut song = Song::new(RATE, 2, 1);
+    let item = warped(song.source);
+    song.put(0, item.clone());
+    let mut later = playing(&song, true);
+    planned(&mut later);
+    // A marker dragged over several frames: a plan asked for at each.
+    for (n, src) in [1.4, 1.3, 1.25, 1.1].into_iter().enumerate() {
+        let mut moved = item.clone();
+        moved.warp.0[1].src = src;
+        song.set(moved);
+        later.set_project(&song.project, &song.media);
+        if n == 0 {
+            later.seek(1.5);
+            assert!(loudest(&later.advance_heard(0.2)) > 0.1, "the old plan plays while the new one is made");
+        }
+    }
+    planned(&mut later);
+    let mut at_once = playing(&song, false);
+    for engine in [&mut at_once, &mut later] {
+        engine.seek(2.0);
+    }
+    let (want, got) = (at_once.advance_heard(0.5), later.advance_heard(0.5));
+    assert!(worst(&want, &got) < 1e-6, "differs by {}", worst(&want, &got));
 }
