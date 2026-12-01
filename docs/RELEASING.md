@@ -63,6 +63,25 @@ loads in a build from `cargo run` but not in the signed app points at those enti
   `moody` (with `~/.local/bin` on the PATH). Both need ALSA (`libasound2`, `alsa-lib`; through
   PipeWire, `pipewire-alsa`) and a desktop with Vulkan or OpenGL.
 
+## When something goes wrong
+
+Each run of the window writes a log (`crates/moody-log`): `~/Library/Logs/Moody/moody.log` on
+macOS, `%LOCALAPPDATA%\Moody\Logs` on Windows, `~/.local/state/moody` on Linux, with the four
+runs before it as `moody.1.log` to `moody.4.log`. Its first line names the version, the commit
+of a release build and the system. A tester finds it with Help → Show Moody's logs.
+
+A crash leaves a report (`crates/moody-report`) in `Reports` beside the logs: a panic with its
+backtrace, or on macOS what the system wrote of a crash that ended Moody at once (a plug-in in
+its process, a stack overflow). At the next start the status line says so, and Help → Send the
+crash report sends it to Moody's project at Sentry (EU), or Discard throws it away. Nothing is
+sent otherwise. A report holds what went wrong, the version, the system and the end of the
+log, with the home folder written `~` and without the computer's name.
+
+The release workflow sends the macOS builds' debug info (`moody.dSYM`, kept out of the app) to
+Sentry, so that a report's backtrace has files and lines. It needs the secret
+`SENTRY_AUTH_TOKEN`: an organisation token from Sentry's Settings → Developer Settings →
+Organization Tokens. Without it the step says so and the release goes on.
+
 ## Not yet
 
 - An icon: `packaging/moody.svg` is a placeholder, and the macOS and Windows builds have none.

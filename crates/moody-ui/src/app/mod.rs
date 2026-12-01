@@ -273,6 +273,8 @@ pub struct Options {
     /// What the assistant sends with and keeps keys in. None is HTTP and the system's
     /// keychain; the rig gives a stand-in, so that no test touches either.
     pub assistant: Option<moody_assistant::Client>,
+    /// Where crash reports are kept and how they are sent; None keeps none.
+    pub reports: Option<crate::Reports>,
 }
 
 impl Options {
@@ -297,6 +299,7 @@ impl Options {
             finder: true,
             title_bar: cfg!(target_os = "macos"),
             assistant: None,
+            reports: Some(crate::Reports::standard()),
         }
     }
 }
@@ -510,6 +513,9 @@ pub struct App {
     /// After a seek, until when the engine's old position is ignored.
     hold_until: Option<Instant>,
     pub(crate) message: String,
+    /// Where crash reports are kept, and those that wait for a yes or no (`reports.rs`).
+    pub(crate) reports: Option<crate::Reports>,
+    pub(crate) waiting: crate::reports::Waiting,
     /// Where the playhead was when playback or recording last started: Enter goes back to it.
     play_origin: Option<f64>,
 
@@ -648,6 +654,7 @@ impl App {
             finder,
             title_bar,
             assistant,
+            reports,
         } = options;
         let mut app = Self {
             store: None,
@@ -727,6 +734,8 @@ impl App {
             projects: Default::default(),
             imports: Default::default(),
             finder,
+            reports,
+            waiting: Default::default(),
             crossfade_click: None,
             block_click: None,
             below_click: Default::default(),
@@ -1050,7 +1059,7 @@ impl App {
             self.startup_ms = self.marks.last().map(|m| m.1);
             if std::env::var_os("MOODY_STARTUP").is_some() {
                 let steps: Vec<String> = self.marks.iter().map(|(step, ms)| format!("{step} {ms:.0}")).collect();
-                eprintln!("start-up, ms: {}", steps.join(" · "));
+                log::info!("start-up, ms: {}", steps.join(" · "));
             }
         }
         if self.frames == 1 {
@@ -1063,6 +1072,7 @@ impl App {
             for path in paths.iter().filter(|p| !Store::is_project(p)) {
                 self.import(path, 0.0, None);
             }
+            self.look_for_reports();
             self.mark("project");
             if self.audio {
                 match self.engine.open() {
@@ -1456,6 +1466,7 @@ impl App {
         self.share_settings();
         self.share_author();
         self.poll_assistant();
+        self.poll_reports(ctx);
         if self.assistant.waiting() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
@@ -1583,9 +1594,11 @@ impl App {
         }
         if watch.frames > 0 {
             let ms = self.started.elapsed().as_secs_f32() * 1000.0;
-            eprintln!(
+            log::info!(
                 "audio loaded by {ms:.0} ms: {} frames meanwhile, {} of {SLOW_MS:.0} ms or more, the longest {:.0} ms",
-                watch.frames, watch.slow, watch.longest_ms
+                watch.frames,
+                watch.slow,
+                watch.longest_ms
             );
         }
         self.load_frames = None;

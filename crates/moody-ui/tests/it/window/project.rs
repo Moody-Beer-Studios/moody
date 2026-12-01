@@ -67,6 +67,7 @@ fn a_missing_file_is_reported_and_the_rest_still_opens() {
         finder: false,
         title_bar: false,
         assistant: Some(crate::rig::stand_in()),
+        reports: None,
     };
     let mut reopened = Rig::with_app("missing-reopened", App::new(options));
     for _ in 0..500 {

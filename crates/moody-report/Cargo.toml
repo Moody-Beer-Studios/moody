@@ -1,0 +1,20 @@
+[package]
+name = "moody-report"
+description = "Moody's crash reports: kept on disk when Moody crashes, sent to Sentry when the person says so"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+moody-log = { path = "../moody-log" }
+serde_json.workspace = true
+# The panic, its backtrace and the system it happened on, in Sentry's form. No transport of its
+# own: reports are kept on disk and sent below, only when the person says so.
+sentry = { version = "0.49", default-features = false, features = ["backtrace", "contexts", "panic"] }
+# As the assistant has it (see moody-assistant): blocking, rustls with ring and the system's
+# certificates.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "_ring", "platform-verifier", "gzip"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

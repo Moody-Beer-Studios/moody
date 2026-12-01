@@ -754,6 +754,13 @@ pub(crate) const COMMANDS: &[Command] = &[
         "About Moody",
         "version, licences, licenses, credits, open source, third-party, notices, components, crates, libraries",
     ),
+    command(
+        crate::about::SHOW_LOGS,
+        "Show Moody's logs",
+        "log, logs, log file, crash, bug, problem, diagnostics, debug, what went wrong, report",
+    ),
+    command(crate::reports::SEND, "Send the crash report", "crash, bug, sentry, report, quit unexpectedly, problem"),
+    command(crate::reports::DISCARD, "Discard the crash report", "crash, bug, sentry, report, throw away, delete"),
     command("keymap.open_file", "Edit key bindings", "shortcuts, keymap, keyboard, hotkeys"),
     with(
         crate::reaper::FROM_REAPER,
@@ -822,7 +829,11 @@ impl App {
     /// Whether the window offers `command` now: the simulated device's own only on it, and
     /// a copy only of a project that is read-only.
     pub(crate) fn offers(&self, command: &Command) -> bool {
-        (!SIM.contains(&command.id) || self.engine.simulating()) && (command.id != OPEN_COPY || self.read_only().is_some())
+        let reports = [crate::reports::SEND, crate::reports::DISCARD];
+        (!SIM.contains(&command.id) || self.engine.simulating())
+            && (command.id != OPEN_COPY || self.read_only().is_some())
+            // Only while a crash report waits.
+            && (!reports.contains(&command.id) || self.waiting.any())
     }
 
     /// The parameters of a command or action, or None if there is none of that name.

@@ -116,11 +116,39 @@ fn main() {
             std::process::exit(2);
         }
     }
+    start_log();
+    // Kept for the whole run: a panic from here on is kept as a report.
+    let _reports = start_reports();
     let paths: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     if let Err(e) = moody_ui::run(moody_ui::Options::standard(paths, started)) {
+        log::error!("the window could not run: {e}");
         eprintln!("moody: {e}");
         std::process::exit(1);
     }
+}
+
+/// Starts the log of this run (`moody_log`): the window's runs only, as a command prints what
+/// it has to say. A log that cannot be written is no reason not to open the window.
+fn start_log() {
+    // Set by GitHub Actions in the release build: which commit a report came from.
+    let commit = option_env!("GITHUB_SHA").map_or(String::new(), |sha| format!(" ({})", &sha[..sha.len().min(10)]));
+    let app = format!("Moody {}{commit}", env!("CARGO_PKG_VERSION"));
+    if let Err(e) = moody_log::start(&moody_log::default_dir(), &app) {
+        eprintln!("moody: no log is kept: {e}");
+    }
+}
+
+/// Keeps crash reports from here on (`moody_report`), and turns the system's reports of a crash
+/// of the run before into reports too. None is sent until the person says so.
+fn start_reports() -> moody_report::Guard {
+    let reports = moody_ui::Reports::standard();
+    let guard = moody_report::start(&reports.dir, env!("CARGO_PKG_VERSION"));
+    let before = moody_log::default_dir().join("moody.1.log");
+    let found = moody_report::pick_up_system_crashes(&reports.dir, Some(&before));
+    if found > 0 {
+        log::info!("the system reported {found} crash(es) since the last run");
+    }
+    guard
 }
 
 /// Prints to the console Moody was run from, if any: a program of the window subsystem gets

@@ -747,3 +747,29 @@ td.k { white-space: nowrap; }
 .hask { display: flex; align-items: center; gap: 6px; margin: 2px 0 4px 44px; padding: 5px 6px; border-radius: 4px; font-size: 11px; color: var(--text); background: color-mix(in srgb, var(--muted) 10%, var(--bg)); border: 1px solid color-mix(in srgb, var(--muted) 35%, transparent); }
 .hask .sbt { height: 20px; }
 .hfoot { flex: none; height: 26px; display: flex; align-items: center; padding: 0 12px; border-top: 1px solid var(--line); font-size: 10.5px; color: var(--faint); }
+
+/* Send feedback and the crash report (#feedback): the About window's frame, smaller */
+.fbw { width: 560px; height: auto; max-height: 600px; }
+.fbw .ahd .t { width: auto; }
+.fbw .fb-kinds { display: flex; gap: 6px; padding: 12px 18px 0; }
+.fbw .fb-kinds .sbt { height: 24px; font-size: 11.5px; }
+.fbw .fb-crash { display: flex; flex-direction: column; gap: 4px; padding: 12px 18px 0; }
+.fbw .fb-crash .what { font: 400 11.5px var(--f-mono); color: var(--text); background: var(--groove); border-radius: 5px; padding: 8px 10px; }
+.fbw .fb-crash .when { font-size: 11px; color: var(--faint); }
+.fbw .fb-body { display: flex; flex-direction: column; gap: 10px; padding: 12px 18px 14px; }
+.fbw textarea, .fbw input { all: unset; box-sizing: border-box; width: 100%; border-radius: 5px; background: var(--groove); box-shadow: inset 0 0 0 1px var(--line); font: 12px var(--f-ui); color: var(--text); caret-color: var(--accent); }
+.fbw textarea { height: 132px; padding: 8px; white-space: pre-wrap; overflow-y: auto; }
+.fbw input { height: 26px; padding: 0 8px; }
+.fbw textarea::placeholder, .fbw input::placeholder { color: var(--faint); }
+.fbw textarea:focus, .fbw input:focus { box-shadow: inset 0 0 0 1px var(--accent); }
+.fbw .fb-check { display: flex; gap: 8px; align-items: flex-start; cursor: default; }
+.fbw .fb-check .box { width: 14px; height: 14px; flex: none; margin-top: 1px; border-radius: 3px; background: var(--btn); box-shadow: inset 0 0 0 1px var(--line); display: grid; place-items: center; font-size: 10px; color: var(--bg); }
+.fbw .fb-check .box.on { background: var(--accent); box-shadow: none; }
+.fbw .fb-check b { display: block; font: 400 12px var(--f-ui); color: var(--text); }
+.fbw .fb-check small { display: block; font-size: 11px; color: var(--faint); }
+.fbw .fb-what { font-size: 11.5px; color: var(--dim); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.fbw .fb-what ul { flex-basis: 100%; margin: 4px 0 0; padding: 8px 10px 8px 26px; border-radius: 5px; background: var(--groove); font: 400 10.5px var(--f-mono); color: var(--dim); }
+.fbw .fb-foot { height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 18px; border-top: 1px solid var(--line); }
+.fbw .fb-foot .sbt { height: 24px; font-size: 12px; padding: 0 14px; }
+.fbw .fb-foot .sbt.off { opacity: .35; pointer-events: none; }
+.fbw .fb-foot .err { color: var(--armed); }

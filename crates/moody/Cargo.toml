@@ -11,12 +11,15 @@ moody-analysis = { path = "../moody-analysis" }
 moody-assistant = { path = "../moody-assistant" }
 moody-core = { path = "../moody-core" }
 moody-engine = { path = "../moody-engine" }
+moody-log = { path = "../moody-log" }
+moody-report = { path = "../moody-report" }
 moody-model.workspace = true
 moody-plugins = { path = "../moody-plugins" }
 moody-reaper = { path = "../moody-reaper" }
 moody-ui = { path = "../moody-ui" }
 serde_json.workspace = true
 assert_no_alloc = "1.1.2"
+log = "0.4"
 
 [dev-dependencies]
 hound = "3.5.1"

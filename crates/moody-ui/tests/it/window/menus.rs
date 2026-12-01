@@ -124,8 +124,19 @@ fn settings_is_in_the_application_s_own_menu_and_help_comes_last_with_the_palett
     let help: Vec<&str> = lines(moody_ui::HELP).into_iter().map(|(id, _)| id).collect();
     assert_eq!(
         help,
-        ["palette.open", "settings.open_file", "keymap.open_file", "keymap.from_reaper", "keymap.save_reaper_script"]
+        [
+            "palette.open",
+            "settings.open_file",
+            "keymap.open_file",
+            "keymap.from_reaper",
+            "keymap.save_reaper_script",
+            "logs.show"
+        ]
     );
+    // The rig keeps no log: the line says so rather than showing nothing.
+    rig.app.run_menu("logs.show");
+    assert_eq!(rig.app.message(), "no log is kept in this run");
+    assert!(rig.app.revealed().is_empty());
     // Chosen there, it opens the window; chosen again, the window stays as it is.
     rig.app.run_menu("settings.open");
     rig.frame(vec![], NONE);

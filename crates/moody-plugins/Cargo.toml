@@ -21,6 +21,8 @@ moody-engine = { path = "../moody-engine" }
 moody-model.workspace = true
 clap-sys = "0.5.0"
 libloading = "0.8.9"
+# In the build already, through wgpu and winit.
+log = "0.4"
 rtrb = "0.4.1"
 vst3 = "0.3.0"
 serde.workspace = true

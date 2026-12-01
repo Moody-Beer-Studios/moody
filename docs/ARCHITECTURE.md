@@ -61,6 +61,8 @@ Revisit only if the M0 spikes fail.
 | `moody-plugins` | Scan (out of process), CLAP / VST3 / AU hosting, state, editor windows | dsp, model, engine, core |
 | `moody-analysis` | Peaks, transients, loudness, pitch; cached by content hash | — |
 | `moody-assistant` | Connections to local and hosted models in two formats (OpenAI-compatible, Anthropic) over `ureq`, keys in the system's keychain, the assistant's descriptions and tools, shared with MCP | core, analysis |
+| `moody-log` | The log file of a run of the window (`~/Library/Logs/Moody/moody.log`, the last five runs kept), stderr led into it when there is no terminal | — |
+| `moody-report` | Crash reports for Sentry: a panic, or on macOS the system's report of a crash, kept on disk with the end of the log, the home folder written `~`; sent only when the person chooses Help → Send the crash report | log |
 | `moody-api` | JSON-RPC server over a local socket; MCP server on top of it | core, assistant |
 | `moody-script` | Lua runtime bound to the action registry | core |
 | `moody-ui` | Windows, timeline, mixer, editors, palette, theming | core |
