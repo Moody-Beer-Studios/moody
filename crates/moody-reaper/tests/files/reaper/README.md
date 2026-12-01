@@ -65,6 +65,8 @@ What the files showed:
   band types are 0 low shelf, 1 high shelf, 2, 8 and 9 bells, 3 low-pass and 4 high-pass at
   12 dB an octave, 5 all-pass, 6 notch, 7 and 10 band-pass; ReaVerb's echo generator decays
   from its fourth value to its fifth over its length (its second, in ms, after the first).
+  A ReaVerb loading an impulse file holds a `FILELDR` element: a `u32` (60) and the file's
+  path, NUL-ended; it becomes a Convolution of that file.
 
 `song` against REAPER's render (2026-11-30): the frozen folder, the take with a flat ReaEQ and
 the 0.8x take cancel (the folder to -57 dB: REAPER's render of a freeze is not its live mix to

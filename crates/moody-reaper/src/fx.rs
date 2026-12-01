@@ -43,8 +43,7 @@ pub fn chain(whose: &str, chain: &Chunk, bpm: f64, report: &mut Vec<String>) -> 
                 last = title(c);
                 let made = effect(c, whose, bpm, report);
                 kept = made.is_some();
-                if let Some(kind) = made {
-                    let mut slot = FxSlot::new(kind);
+                if let Some(mut slot) = made {
                     slot.bypass = bypass;
                     out.push(slot);
                 }
@@ -89,19 +88,19 @@ fn plain_name(title: &str) -> String {
     name.to_owned()
 }
 
-fn effect(c: &Chunk, whose: &str, bpm: f64, report: &mut Vec<String>) -> Option<FxKind> {
+fn effect(c: &Chunk, whose: &str, bpm: f64, report: &mut Vec<String>) -> Option<FxSlot> {
     let title = title(c);
     let left_out = |why: &str| format!("The effect {title} on {whose} is left out: {why}.");
     match c.name() {
         "CLAP" => {
             let id = c.args().get(1).cloned().unwrap_or_default();
             let state = c.chunk("STATE").map(|s| lines_base64(s.body.iter())).filter(|s| !s.is_empty());
-            Some(FxKind::Plugin {
+            Some(FxSlot::new(FxKind::Plugin {
                 format: PluginFormat::Clap,
                 id,
                 name: plain_name(&title),
                 state: state.map(|s| base64::encode(&s)),
-            })
+            }))
         }
         "VST" => {
             let Some(vst) = Vst::read(c) else {
@@ -109,9 +108,9 @@ fn effect(c: &Chunk, whose: &str, bpm: f64, report: &mut Vec<String>) -> Option<
                 return None;
             };
             if title.starts_with("VST3") {
-                vst3(c, &vst, &title, whose, report)
-            } else if let Some(kind) = stock(&title, &vst.data, whose, bpm, report) {
-                Some(kind)
+                vst3(c, &vst, &title, whose, report).map(FxSlot::new)
+            } else if let Some(slot) = stock(&title, &vst.data, whose, bpm, report) {
+                Some(slot)
             } else {
                 report.push(left_out("Moody hosts VST3 and CLAP plug-ins, not VST2"));
                 None
@@ -264,7 +263,7 @@ impl Params {
 
 /// One of Reaper's own effects as a built-in, by the name Reaper shows; `None` for one
 /// that has no counterpart or could not be read.
-fn stock(title: &str, data: &[u8], whose: &str, bpm: f64, report: &mut Vec<String>) -> Option<FxKind> {
+fn stock(title: &str, data: &[u8], whose: &str, bpm: f64, report: &mut Vec<String>) -> Option<FxSlot> {
     let reaper = plain_name(title);
     let (builtin, lost, kind) = match reaper.as_str() {
         "ReaComp" => reacomp(data)?,
@@ -276,9 +275,12 @@ fn stock(title: &str, data: &[u8], whose: &str, bpm: f64, report: &mut Vec<Strin
         "ReaVerb" => reaverb(data)?,
         _ => return None,
     };
+    let file = if reaper == "ReaVerb" { reaverb_file(data) } else { None };
     let lost = if lost.is_empty() { String::new() } else { format!(" ({} left out)", lost.join(", ")) };
     report.push(format!("{reaper} on {whose} comes across as Moody's {builtin}, set to match it as near as it can{lost}."));
-    Some(kind)
+    let mut slot = FxSlot::new(kind);
+    slot.file = file;
+    Some(slot)
 }
 
 type Stock = (&'static str, Vec<String>, FxKind);
@@ -613,24 +615,19 @@ fn reaverbate(data: &[u8]) -> Option<Stock> {
 /// to 100, see `VERBGEN_DECAY`), one more and stereo. `FILT` is a low-pass and a high-pass
 /// (24 000 n Hz).
 fn reaverb(data: &[u8]) -> Option<Stock> {
-    let mut r = Reader { b: data, at: 0 };
-    let version = r.f32()?;
-    let count = if version < 0.0 && version > -64.0 { -version as usize } else { 9 };
-    let head: Vec<f64> = std::iter::once(Some(version)).chain((0..count).map(|_| r.f32())).collect::<Option<_>>()?;
+    let (head, elements) = reaverb_parts(data)?;
     let (wet, dry) = (head[1], head[2]);
     let mut s = Params::new();
     let mut lost = Vec::new();
     let (mut predelay, mut decay, mut found): (f64, f64, bool) = (f64::MAX, 0.0, false);
     let (mut low, mut high) = (20.0, 20_000.0);
-    while r.at < data.len() {
-        let rest = &data[r.at..];
-        let name_len = rest.iter().position(|b| *b == 0)?;
-        let name = String::from_utf8_lossy(&rest[..name_len]).into_owned();
-        r.skip(name_len + 1)?;
-        let size = r.u32()? as usize;
-        let body = r.take(size)?;
+    let file = elements.iter().any(|(name, _)| name == "FILELDR");
+    for (name, body) in &elements {
         let v: Vec<f64> = body.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c) as f64).collect();
         match name.as_str() {
+            // Its impulse from a file, which a convolution plays as it is.
+            "FILELDR" => {}
+            "ECHOGEN" | "VERBGEN" if file => lost.push(format!("its impulse's {} element", name.to_lowercase())),
             "ECHOGEN" if v.len() >= 5 => {
                 found = true;
                 predelay = predelay.min(v[0]);
@@ -652,6 +649,21 @@ fn reaverb(data: &[u8]) -> Option<Stock> {
             other => lost.push(format!("its impulse's {} element", other.to_lowercase())),
         }
     }
+    if head.get(3).is_some_and(|p| *p > 0.0) {
+        lost.push("its pre-verb".into());
+    }
+    if file {
+        // Its response is the slot's file (`File`, the sixth).
+        s.set("response", 5.0, 0.0, 5.0);
+        s.set("length", 100.0, 10.0, 100.0);
+        s.set("stretch", 100.0, 50.0, 150.0);
+        s.set("predelay", 0.0, 0.0, 250.0);
+        s.set("low_cut", low, 20.0, 1000.0);
+        s.set("high_cut", high, 1000.0, 20_000.0);
+        s.set("width", 100.0 * head.get(5).copied().unwrap_or(1.0), 0.0, 100.0);
+        s.set("mix", mix(wet, dry), 0.0, 100.0);
+        return Some(("Convolution", lost, s.kind("convolution")));
+    }
     if !found {
         lost.push("its impulse, which no generator makes".into());
         decay = 2.0;
@@ -662,10 +674,37 @@ fn reaverb(data: &[u8]) -> Option<Stock> {
     s.set("low_cut", low, 20.0, 1000.0);
     s.set("high_cut", high, 1000.0, 20_000.0);
     s.set("mix", mix(wet, dry), 0.0, 100.0);
-    if head.get(3).is_some_and(|p| *p > 0.0) {
-        lost.push("its pre-verb".into());
-    }
     Some(("Reverb", lost, s.kind("reverb")))
+}
+
+/// An element of a ReaVerb impulse: its name and its bytes.
+type Element<'a> = (String, &'a [u8]);
+
+/// ReaVerb's header (its version first) and its impulse's elements.
+fn reaverb_parts(data: &[u8]) -> Option<(Vec<f64>, Vec<Element<'_>>)> {
+    let mut r = Reader { b: data, at: 0 };
+    let version = r.f32()?;
+    let count = if version < 0.0 && version > -64.0 { -version as usize } else { 9 };
+    let head: Vec<f64> = std::iter::once(Some(version)).chain((0..count).map(|_| r.f32())).collect::<Option<_>>()?;
+    let mut elements = Vec::new();
+    while r.at < data.len() {
+        let rest = &data[r.at..];
+        let name_len = rest.iter().position(|b| *b == 0)?;
+        let name = String::from_utf8_lossy(&rest[..name_len]).into_owned();
+        r.skip(name_len + 1)?;
+        let size = r.u32()? as usize;
+        elements.push((name, r.take(size)?));
+    }
+    Some((head, elements))
+}
+
+/// The impulse file of a ReaVerb, by its path: a `FILELDR` element, a `u32` (60 in the one
+/// seen) and the path, NUL-ended.
+fn reaverb_file(data: &[u8]) -> Option<String> {
+    let (_, elements) = reaverb_parts(data)?;
+    let body = elements.into_iter().find(|(name, _)| name == "FILELDR")?.1.get(4..)?;
+    let path = &body[..body.iter().position(|b| *b == 0).unwrap_or(body.len())];
+    Some(String::from_utf8_lossy(path).into_owned()).filter(|p| !p.is_empty())
 }
 
 /// The reverb generator's decay value against the time to fall 60 dB, rendered from
@@ -743,6 +782,28 @@ mod tests {
         // A third and two thirds of a quarter: the first two steps of 1/8 triplets.
         assert_eq!((param(&kind, "grid"), param(&kind, "step_1"), param(&kind, "step_2")), (3.0, 100.0, 100.0));
         assert!(lost.is_empty(), "{lost:?}");
+    }
+
+    /// A ReaVerb that loads its impulse from a file, as REAPER 7.86 saved it: wet −12 dB, dry
+    /// 0 dB, then a `FILELDR` element with the file's path.
+    #[test]
+    fn a_reaverb_with_an_impulse_file_becomes_a_convolution_of_that_file() {
+        let path = "/IRs/IMreverbs/Bottle Hall.wav";
+        let head = [-9.0f32, 0.251_188_6, 1.0, 0.0, 1.0, 1.0, 0.5, 1.0, 1.0, 2.0];
+        let mut data: Vec<u8> = head.iter().flat_map(|v| v.to_le_bytes()).collect();
+        data.extend(b"FILELDR\0");
+        data.extend((4 + path.len() as u32 + 1).to_le_bytes());
+        data.extend(60u32.to_le_bytes());
+        data.extend(path.as_bytes());
+        data.push(0);
+        let (builtin, lost, kind) = reaverb(&data).unwrap();
+        assert_eq!(builtin, "Convolution");
+        assert!(lost.is_empty(), "{lost:?}");
+        assert_eq!(param(&kind, "response"), 5.0);
+        assert!((param(&kind, "mix") - 20.07).abs() < 0.01, "{}", param(&kind, "mix"));
+        assert_eq!(reaverb_file(&data).as_deref(), Some(path));
+        // A reverb made by generators has no file.
+        assert_eq!(reaverb_file(&head.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()), None);
     }
 
     /// "sweetverbo", a preset of REAPER's own in an older layout (version −4): a reverb
