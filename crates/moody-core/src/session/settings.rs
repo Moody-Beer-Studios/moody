@@ -33,6 +33,7 @@ impl Session {
             alone_of: Vec::new(),
         });
         self.redo.clear();
+        self.fit_history();
         true
     }
 
@@ -68,7 +69,7 @@ impl Session {
     }
 
     /// Forgets the states no step refers to any more.
-    fn forget_unused_states(&mut self) {
+    pub(super) fn forget_unused_states(&mut self) {
         let live = self.undo.iter().chain(&self.redo).flat_map(|s| s.states.iter().filter_map(|(_, r)| r.as_ref()));
         let live: Vec<StateRef> = live.cloned().collect();
         self.states.keep_only(&live);
@@ -121,6 +122,7 @@ impl Session {
         // The document as it is opened is the one these steps lead to.
         self.saved_step = Some(self.undo.last().map_or(0, |s| s.id));
         self.kept = n > 0;
+        self.fit_history();
         Ok(n)
     }
 }

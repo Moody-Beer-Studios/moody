@@ -392,6 +392,11 @@ impl App {
                 HistoryRow::Start | HistoryRow::Saved(_) => {
                     let label = match row {
                         HistoryRow::Start => match self.session.history_began() {
+                            _ if self.session.history_let_go() > 0 => {
+                                let oldest = self.session.history_line(0).map_or(0, |l| l.made);
+                                let mb = moody_core::HISTORY_BYTES >> 20;
+                                format!("From {}: older steps let go, over {mb} MB", clock(oldest))
+                            }
                             (_, true) => {
                                 let oldest = self.session.history_line(0).map_or(0, |l| l.made);
                                 format!("Kept from {}", day(oldest))

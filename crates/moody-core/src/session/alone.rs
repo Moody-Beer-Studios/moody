@@ -333,6 +333,10 @@ impl Session {
     /// step. ⌘Z brings it all back.
     pub fn undo_alone(&mut self, n: usize, with_later: bool) -> Result<(), Error> {
         self.commit_preview();
+        self.holding_history(|s| s.undo_alone_now(n, with_later))
+    }
+
+    fn undo_alone_now(&mut self, n: usize, with_later: bool) -> Result<(), Error> {
         let later = self.alone_with(n).map_err(Error::Refused)?;
         let title = self.undo[n].title.clone();
         if !later.is_empty() && !with_later {
