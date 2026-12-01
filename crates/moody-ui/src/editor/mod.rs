@@ -417,7 +417,9 @@ impl EditorLayout {
 pub(crate) enum Target {
     Midi(ItemId),
     Audio(ItemId),
-    /// An item that is neither MIDI nor audio is selected (a click region).
+    /// A click region: its bars (`clickedit.rs`).
+    Click(ItemId),
+    /// An item that is neither MIDI, audio nor a click region is selected.
     Other,
     Nothing,
 }
@@ -495,12 +497,14 @@ impl App {
 
     /// What the Editor shows, from the selection: the item it was on while it is still
     /// selected (or has notes selected), else the earliest selected MIDI item, else the
-    /// item of the selected notes, else the earliest selected audio item.
+    /// item of the selected notes, else the earliest selected audio item, else the earliest
+    /// selected click region.
     pub(crate) fn editor_target(&self) -> Target {
         let project = self.session.project();
         let selection = &self.session.view().selection;
         let is_midi = |id: &ItemId| project.item(*id).is_some_and(|p| p.item.is_midi());
         let is_audio = |id: &ItemId| project.item(*id).is_some_and(|p| p.item.source().is_some());
+        let is_click = |id: &ItemId| project.item(*id).is_some_and(|p| p.item.click_pattern().is_some());
         let earliest = |of: &dyn Fn(&ItemId) -> bool| {
             let start = |id: &ItemId| project.item(*id).map_or(0.0, |p| p.item.start);
             selection.items.iter().copied().filter(|id| of(id)).min_by(|a, b| start(a).total_cmp(&start(b)))
@@ -513,12 +517,18 @@ impl App {
             if is_audio(&id) && selection.items.contains(&id) {
                 return Target::Audio(id);
             }
+            if is_click(&id) && selection.items.contains(&id) {
+                return Target::Click(id);
+            }
         }
         match (earliest(&is_midi), of_notes, earliest(&is_audio)) {
             (Some(id), _, _) | (None, Some(id), _) => Target::Midi(id),
             (None, None, Some(id)) => Target::Audio(id),
-            (None, None, None) if !selection.items.is_empty() => Target::Other,
-            _ => Target::Nothing,
+            (None, None, None) => match earliest(&is_click) {
+                Some(id) => Target::Click(id),
+                None if !selection.items.is_empty() => Target::Other,
+                None => Target::Nothing,
+            },
         }
     }
 
@@ -552,10 +562,14 @@ impl App {
     }
 
     /// A click on an item in the timeline, released without a drag at `now`: the second of
-    /// a double click on a MIDI or an audio item opens the Editor on it (an audio item in
-    /// the view last used on its track). Whether it did.
+    /// a double click on a MIDI or an audio item, or a click region, opens the Editor on it
+    /// (an audio item in the view last used on its track, a click region in its bars).
+    /// Whether it did.
     pub(crate) fn clicked_item(&mut self, id: ItemId, now: f64) -> bool {
-        let editable = self.session.project().item(id).is_some_and(|p| p.item.is_midi() || p.item.source().is_some());
+        let editable = self.session.project().item(id).is_some_and(|p| {
+            let item = &p.item;
+            item.is_midi() || item.source().is_some() || item.click_pattern().is_some()
+        });
         if self.editor.item_click.second(id, now) && editable {
             self.open_editor_on(id);
             return true;
@@ -890,6 +904,10 @@ impl App {
     /// then draws.
     pub(crate) fn editor_panel(&mut self, ui: &mut egui::Ui, painter: &Painter, zone: Rect) {
         self.step_frame(ui.input(|i| i.time));
+        if let Target::Click(id) = self.editor_target() {
+            self.editor.item = Some(id);
+            return self.click_bars(ui, painter, zone);
+        }
         let item = match self.editor_target() {
             Target::Midi(id) | Target::Audio(id) => self.session.project().item(id).map(|p| p.item.clone()),
             _ => None,

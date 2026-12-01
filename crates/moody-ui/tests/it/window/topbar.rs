@@ -78,6 +78,8 @@ fn the_click_button_turns_the_click_on_and_its_right_click_offers_its_bars() {
     assert_eq!(click(&rig), Some(false));
     rig.right_click(bar(&rig).click.center(), NONE);
     assert_eq!(rig.menu_ids(), ["click.panel"]);
+    rig.choose("Edit the click per bar");
+    assert!(rig.app.editor_shown() && rig.app.click_shown(), "the line opens the click's bars in the Editor");
 }
 
 #[test]

@@ -1,22 +1,23 @@
-//! The Click panel (M-5), in the lower zone: the bars of the selected click region side by
-//! side, each with its clicks drawn as bars of their level, as a step sequencer draws
-//! them. A drag in a bar sets the levels under it (snapped to accent, beat, between and
-//! silent; `⌘` sets any level), one undo step a drag; the buttons under a bar split its
-//! beats; a double click on its number gives it back the region's pattern. The row on top
-//! sets the region's own sound and split. Everything is an action (`click.set_bar`,
-//! `click.reset_bar`, `click.set_pattern`), so the palette and scripts can do the same.
+//! The click's bars (M-5), a view of the Editor (the design page's `lower`): the bars of the
+//! click region the Editor shows side by side, each with its clicks drawn as bars of their
+//! level, as a step sequencer draws them. A drag in a bar sets the levels under it (snapped
+//! to accent, beat, between and silent; `⌘` sets any level), one undo step a drag; the
+//! buttons under a bar split its beats; a double click on its number gives it back the
+//! region's pattern. The Editor's first line sets the region's own sound and split.
+//! Everything is an action (`click.set_bar`, `click.reset_bar`, `click.set_pattern`), so the
+//! palette and scripts can do the same.
 
 use crate::app::App;
+use crate::editor::Target;
 use crate::gestures::CMD;
 use crate::gestures::Kind;
 use crate::gestures::panels as places;
-use crate::panel::{self, DoubleClick, GRIP_H, Lower, PAD};
+use crate::panel::{self, DoubleClick, Lower};
 use crate::scroll::Spans;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use moody_model::{CLICK_LEVELS, ClickPattern, ClickSound, Item, ItemId, TempoMap};
 use serde_json::json;
 
-const TOP_H: f32 = 22.0;
 const HEAD_H: f32 = 18.0;
 const BUTTON_H: f32 = panel::BUTTON_H;
 const BAR_GAP: f32 = 6.0;
@@ -70,6 +71,9 @@ pub struct BarView {
 pub struct ClickLayout {
     pub zone: Rect,
     pub grip: Rect,
+    /// The cross at the end of the Editor's first line.
+    pub close: Rect,
+    pub window: Rect,
     pub sounds: Vec<(ClickSound, Rect)>,
     /// The region's own split of a beat.
     pub splits: Vec<(u32, Rect)>,
@@ -101,72 +105,83 @@ fn csv(levels: &[f64]) -> String {
 }
 
 impl App {
-    /// Whether the lower zone shows the Click panel.
+    /// Whether the Editor is shown on a click region's bars.
     pub fn click_shown(&self) -> bool {
-        self.lower == Some(Lower::Click)
+        self.editor_shown() && matches!(self.editor_target(), Target::Click(_))
     }
 
-    /// Where the Click panel is, while it is shown.
+    /// Where the click's bars are, while the Editor shows them.
     pub fn click_layout(&self) -> Option<ClickLayout> {
-        self.shown_zone(Lower::Click).map(|zone| self.click_layout_in(zone))
+        self.shown_zone(Lower::Editor).filter(|_| self.click_shown()).map(|zone| self.click_layout_in(zone))
     }
 
-    /// The click region the panel edits: the first selected one.
+    /// The click region the Editor shows.
     fn click_region(&self) -> Option<Item> {
-        let selection = &self.session.view().selection.items;
-        let project = self.session.project();
-        let tracks = project.tracks_flat();
-        let mut items = tracks.iter().flat_map(|(t, _)| t.items());
-        items.find(|i| i.click_pattern().is_some() && selection.contains(&i.id)).cloned()
+        let Target::Click(id) = self.editor_target() else { return None };
+        self.session.project().item(id).map(|p| p.item.clone())
     }
 
     fn click_tempo(&self) -> TempoMap {
         self.session.project().props.tempo.clone()
     }
 
-    /// `click.panel`: shows the Click panel, or closes the zone. With no click region
-    /// selected, the one under the cursor on the first click track is, or that track's
-    /// first: the panel always has something to show when there is a click.
+    /// `click.panel` (the click's menu, the palette): shows the Editor on a click region's
+    /// bars, or hides it when it shows them. The region is the first selected one, else the
+    /// one under the cursor on the first click track, or that track's first, selected alone.
+    /// With no click it says how to get one.
     pub(crate) fn toggle_click_panel(&mut self) {
-        self.toggle_lower(Lower::Click);
-        if !self.click_shown() || self.click_region().is_some() {
-            return;
+        if self.click_shown() {
+            return self.toggle_editor();
         }
         let cursor = self.cursor();
         let project = self.session.project();
         let tracks = project.tracks_flat();
-        let Some((track, _)) = tracks.iter().find(|(t, _)| t.is_click()) else { return };
-        let regions: Vec<&Item> = track.items().collect();
-        let at = regions.iter().find(|i| i.start <= cursor && cursor < i.end()).or(regions.first());
-        if let Some(id) = at.map(|i| i.id) {
+        let selection = &self.session.view().selection.items;
+        let selected =
+            tracks.iter().flat_map(|(t, _)| t.items()).find(|i| i.click_pattern().is_some() && selection.contains(&i.id));
+        let selected = selected.map(|i| i.id);
+        let region = selected.or_else(|| {
+            let (track, _) = tracks.iter().find(|(t, _)| t.is_click())?;
+            let regions: Vec<&Item> = track.items().collect();
+            regions.iter().find(|i| i.start <= cursor && cursor < i.end()).or(regions.first()).map(|i| i.id)
+        });
+        let Some(id) = region else {
+            self.message = "there is no click yet: C adds a click track".into();
+            return;
+        };
+        if selected.is_none() {
             self.session.view_mut().selection.items = [id].into();
         }
+        self.open_editor_on(id);
     }
 
     fn click_layout_in(&self, zone: Rect) -> ClickLayout {
-        let grip = panel::grip_rect(zone);
         let inner = panel::inner(zone);
+        let line = panel::line(zone);
         let mut out = ClickLayout {
             zone,
-            grip,
+            grip: self.grip_of(Lower::Editor, zone),
+            close: panel::close_rect(line),
+            window: panel::window_rect(line),
             sounds: Vec::new(),
             splits: Vec::new(),
-            strip: Rect::from_min_max(pos2(inner.left(), inner.top() + TOP_H + 8.0), inner.max),
+            strip: Rect::from_min_max(pos2(inner.left(), panel::bar_bottom(line) + 8.0), inner.max),
             bars: Vec::new(),
             region: None,
         };
         let Some(region) = self.click_region() else { return out };
         let Some(pattern) = region.click_pattern() else { return out };
         out.region = Some(region.id);
-        // The top row: the region's sound, then its split of a beat.
-        let mut x = inner.left() + 210.0;
+        // The first line, after what it shows: the region's sound, then its split of a beat.
+        let top = line.top() + 1.0;
+        let mut x = line.left() + 236.0;
         for sound in ClickSound::ALL {
-            out.sounds.push((sound, Rect::from_min_size(pos2(x, inner.top() + 3.0), vec2(48.0, BUTTON_H))));
+            out.sounds.push((sound, Rect::from_min_size(pos2(x, top), vec2(48.0, BUTTON_H))));
             x += 51.0;
         }
-        x += 70.0;
+        x += 64.0;
         for split in SPLITS {
-            out.splits.push((split, Rect::from_min_size(pos2(x, inner.top() + 3.0), vec2(24.0, BUTTON_H))));
+            out.splits.push((split, Rect::from_min_size(pos2(x, top), vec2(24.0, BUTTON_H))));
             x += 27.0;
         }
 
@@ -223,17 +238,24 @@ impl App {
         out
     }
 
-    /// The lower zone, when it shows the Click panel: takes the pointer, then draws.
-    pub(crate) fn click_panel(&mut self, ui: &mut egui::Ui, painter: &Painter, zone: Rect) {
-        self.click_pointer(ui, zone);
+    /// The Editor, when it shows a click region: takes the pointer, then draws.
+    pub(crate) fn click_bars(&mut self, ui: &mut egui::Ui, painter: &Painter, zone: Rect) {
+        let over = self.click_pointer(ui, zone);
         let layout = self.click_layout_in(zone);
-        self.draw_click(painter, &layout);
+        self.draw_click(painter, &layout, over);
+        // Asked again for the tooltips of the line's ends: the press was given out above.
+        let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
+        self.line_end_tips(&pointer, Lower::Editor, layout.close);
     }
 
-    fn click_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
+    fn click_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) -> Option<Pos2> {
         let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
         let (hover, over, down, released, now) = (pointer.hover, pointer.over, pointer.down, pointer.released, pointer.now);
         let (command, events) = (pointer.mods.command, self.turned(&pointer));
+        // A press elsewhere gives the keys back to the timeline, as in the rest of the Editor.
+        if pointer.pressed {
+            self.editor.focused = over.is_some();
+        }
         // A drag that Escape took back is over.
         if self.click.paint.is_some() && !self.session.previewing() {
             self.click.paint = None;
@@ -241,6 +263,7 @@ impl App {
         let layout = self.click_layout_in(zone);
         if let Some(p) = pointer.press()
             && !self.press_zone_grip(layout.grip, p, now)
+            && !self.press_panel_close(Lower::Editor, layout.close, p)
         {
             self.click_press(p, &layout, now, command);
         }
@@ -277,6 +300,7 @@ impl App {
         if let Some(icon) = icon {
             ui.ctx().set_cursor_icon(icon);
         }
+        over
     }
 
     /// How wide each bar of the region is, side by side.
@@ -366,31 +390,31 @@ impl App {
         self.click.paint = Some(paint);
     }
 
-    fn draw_click(&self, painter: &Painter, layout: &ClickLayout) {
+    fn draw_click(&self, painter: &Painter, layout: &ClickLayout, hover: Option<Pos2>) {
         let t = &self.theme;
         let zone = layout.zone;
         panel::draw_ground(painter, t, zone, self.zone.grip.held());
+        let line = panel::line(zone);
+        panel::draw_line_ground(painter, t, zone, line);
+        panel::draw_line_ends(painter, t, layout.close, hover, self.out.of(Lower::Editor).is_some());
         let small = FontId::proportional(10.0);
         let body = FontId::proportional(11.0);
-        let title = FontId::proportional(13.0);
-        let top = zone.top() + GRIP_H + PAD - 2.0 + 3.0 + BUTTON_H * 0.5;
-        let left = zone.left() + PAD;
-        painter.text(pos2(left, top), Align2::LEFT_CENTER, "Click", title, t.text);
-        let Some(region) = self.click_region() else {
-            let hint = if self.session.project().all_tracks().iter().any(|t| t.is_click()) {
-                "Select a click region to set its bars"
-            } else {
-                "There is no click yet: C adds a click track"
-            };
-            painter.text(zone.center(), Align2::CENTER_CENTER, hint, body, t.dim);
-            return;
-        };
+        let top = line.center().y;
+        let left = line.left();
+        let Some(region) = self.click_region() else { return };
         let Some(pattern) = region.click_pattern() else { return };
         let tempo = self.click_tempo();
         let first = tempo.bar_at_secs(region.start).floor().max(0.0) as u32 + 1;
         let last = tempo.bar_at_secs(region.end()).ceil().max(first as f64) as u32;
-        let what = format!("bars {first}–{last}");
-        painter.text(pos2(left + 44.0, top), Align2::LEFT_CENTER, what, body.clone(), t.dim);
+        // What it is, as the Editor says it of a MIDI item: the region's name or track's, and its bars.
+        let track = self.session.project().item(region.id).map(|p| p.track.props.name.clone());
+        let name = region.name.clone().or(track).unwrap_or_else(|| "Click".into());
+        let what = format!("{name} · bars {first}–{last}");
+        let room = layout.sounds.first().map_or(layout.window.left(), |(_, r)| r.left() - 40.0) - left;
+        if room > 20.0 {
+            let galley = crate::scroll::fitted(painter, &what, body.clone(), t.text, room);
+            painter.galley(pos2(left, top - galley.size().y * 0.5), galley, t.text);
+        }
         if let Some((_, r)) = layout.sounds.first() {
             painter.text(pos2(r.left() - 6.0, r.center().y), Align2::RIGHT_CENTER, "Sound", small.clone(), t.dim);
         }
@@ -413,11 +437,12 @@ impl App {
         }
         if let Some((_, r)) = layout.splits.last() {
             let hint = "Drag in a bar to set its clicks (⌘ any level) · double-click its number for the region's";
-            let room = zone.right() - PAD - r.right() - 16.0;
+            let end = layout.window.left() - 10.0;
+            let room = end - r.right() - 16.0;
             if room > 120.0 {
-                // Placed by its own width from the right edge: cut with "…", never by the edge.
+                // Placed by its own width from the line's end: cut with "…", never by its buttons.
                 let galley = crate::scroll::fitted(painter, hint, small.clone(), t.faint, room);
-                let at = pos2(zone.right() - PAD - galley.size().x, r.center().y - galley.size().y * 0.5);
+                let at = pos2(end - galley.size().x, r.center().y - galley.size().y * 0.5);
                 painter.galley(at, galley, t.faint);
             }
         }
