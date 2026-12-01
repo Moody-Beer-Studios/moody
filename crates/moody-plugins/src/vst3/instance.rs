@@ -42,6 +42,8 @@ const MIDI_SLOTS: usize = 130;
 const OUTPUT_CAPACITY: usize = 1024;
 /// Parameter changes that can wait for `tick` before the newest are dropped.
 const CHANGE_CAPACITY: usize = 4096;
+/// Frames of silence processed when activated, after which the latency is read.
+const PRIME: usize = 64;
 
 /// What tells Moody's state of a VST3 plug-in from bytes of the plug-in's own.
 const STATE_MAGIC: &[u8; 4] = b"MVS3";
@@ -1064,6 +1066,11 @@ impl Fx for Vst3Fx {
             return;
         }
         self.active = true;
+        self.context.sampleRate = rate;
+        // Some say their latency only once they have processed, without asking for a restart
+        // (Helix Native: 0 when activated, 16 after a block): a block of silence first.
+        self.start_processing();
+        self.call(PRIME.min(max_block));
         // SAFETY: the latency and tail are read on the UI thread once active.
         let (latency, tail) = unsafe { (inst.processor.getLatencySamples(), inst.processor.getTailSamples()) };
         inst.latency.store(latency as usize, Ordering::Relaxed);

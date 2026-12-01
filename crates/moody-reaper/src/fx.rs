@@ -540,13 +540,35 @@ fn multi_tap(taps: &[Vec<f64>], wet: f64, dry: f64, bpm: f64) -> Stock {
         last = last.max(n);
         s.set(&format!("step_{n}"), 100.0 * t[9], 0.0, 100.0);
         let pan = 2.0 * t[10] - 1.0;
-        s.set(&format!("side_{n}"), if pan < -0.33 { 1.0 } else if pan > 0.33 { 2.0 } else { 0.0 }, 0.0, 2.0);
+        s.set(
+            &format!("side_{n}"),
+            if pan < -0.33 {
+                1.0
+            } else if pan > 0.33 {
+                2.0
+            } else {
+                0.0
+            },
+            0.0,
+            2.0,
+        );
     }
     if dropped > 0 {
         lost.push(format!("{dropped} taps on a step another holds"));
     }
     // 8, 12 or 16 steps: the fewest that hold the last tap.
-    s.set("steps", if last <= 8 { 0.0 } else if last <= 12 { 1.0 } else { 2.0 }, 0.0, 2.0);
+    s.set(
+        "steps",
+        if last <= 8 {
+            0.0
+        } else if last <= 12 {
+            1.0
+        } else {
+            2.0
+        },
+        0.0,
+        2.0,
+    );
     let loudest = taps.iter().max_by(|a, b| a[9].total_cmp(&b[9])).unwrap_or(&taps[0]);
     let feedback = taps.iter().map(|t| t[4]).fold(0.0, f64::max);
     s.set("feedback", 100.0 * feedback, 0.0, 95.0);
