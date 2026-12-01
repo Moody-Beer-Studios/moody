@@ -1456,6 +1456,14 @@ Designed on the design page (section *Comments*), built in its steps.
   `⌘D` with notes selected still duplicates the item when the last press was outside
   the Editor: whether that should be so is open.
   Import and export of `.mid` are done (I-7, M5): export from the menu, import by drop or *Import…*.
+- Done (2026-12-01): the sound of MPEG files imports, by drop or *Import…*: MP3 and MP2
+  (`.mp3`, `.mp2`), MPEG-1 and MPEG-2 video (`.mpg`, `.vob`) and, on macOS only, MPEG-4 and
+  QuickTime (`.mp4`, `.m4a`, `.mov`). The engine reads WAV only, so the file is converted to
+  a 32-bit float WAV in the project's `audio/` (S-2), off the window's thread, and that is
+  imported. MPEG audio is decoded by rusty_mp3, in the build already for MP3 renders; AAC
+  by the system's decoder, as no AAC decoder of a licence Moody takes exists. Not there:
+  AAC on Windows and Linux (Media Foundation would do on Windows), transport streams
+  (`.ts`, `.mts`), AC-3 sound. Not tried by hand.
 
 ## M7 — Later
 

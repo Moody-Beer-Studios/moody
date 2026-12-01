@@ -9,7 +9,7 @@ use crate::app::App;
 use crate::midifile::{FileTempo, Stretch, Tempo, bar_line, file_tempo, stretch, tempo_summary};
 use crate::palette::Choice;
 use eframe::egui;
-use moody_engine::Audio;
+use moody_engine::{Audio, decode};
 use moody_model::smf::Song;
 use moody_model::{Content, TrackId};
 use serde_json::{Value, json};
@@ -32,14 +32,37 @@ pub(crate) struct Imports {
     probed: (Sender<Read>, Receiver<Read>),
     /// Where the files being dragged would land if let go now.
     pub(crate) ghosts: Vec<Ghost>,
+    /// Files whose sound is being converted to a WAV in `audio/`, off the frame, and where
+    /// each goes once it is (`moody_engine::decode`).
+    converting: Vec<Converting>,
+    converted: (Sender<Converted>, Receiver<Converted>),
 }
+
+/// A file being converted for an import: the WAV it is written to, and where it lands.
+struct Converting {
+    from: PathBuf,
+    to: PathBuf,
+    at: f64,
+    track: Option<TrackId>,
+}
+
+/// The WAV a conversion wrote, or why it could not.
+type Converted = (PathBuf, Result<(), String>);
 
 /// A file read off the frame, and what it holds or why it cannot be imported.
 type Read = (PathBuf, Result<Probe, String>);
 
 impl Default for Imports {
     fn default() -> Self {
-        Imports { picked: Rc::default(), ctx: None, probes: HashMap::new(), probed: channel(), ghosts: Vec::new() }
+        Imports {
+            picked: Rc::default(),
+            ctx: None,
+            probes: HashMap::new(),
+            probed: channel(),
+            ghosts: Vec::new(),
+            converting: Vec::new(),
+            converted: channel(),
+        }
     }
 }
 
@@ -125,7 +148,7 @@ impl App {
                     &ctx,
                     "Choose the audio and MIDI files to import at the playhead",
                     "Import",
-                    &["wav", "wave", "mid", "midi", "smf"],
+                    &[&["wav", "wave", "mid", "midi", "smf"][..], &decode::extensions()].concat(),
                     self.imports.picked.clone(),
                 )
             {
@@ -288,6 +311,56 @@ impl App {
             let (at, track) = (self.cursor(), self.selected_track());
             self.import_files(picked, at, track, None);
         }
+        while let Ok((to, result)) = self.imports.converted.1.try_recv() {
+            let Some(n) = self.imports.converting.iter().position(|c| c.to == to) else { continue };
+            let done = self.imports.converting.remove(n);
+            let name = file_name(&done.from);
+            match result {
+                Ok(()) => {
+                    let sources = self.session.project().sources.len();
+                    self.import_audio(&done.to, done.at, done.track);
+                    if self.session.project().sources.len() > sources {
+                        self.message = format!("imported the sound of “{name}” as audio/{}", file_name(&done.to));
+                    }
+                }
+                Err(why) => self.message = why,
+            }
+        }
+    }
+
+    /// Imports the sound of `path`, which the engine cannot read as it is (an MP3, a video):
+    /// converted to a WAV in the project's `audio/` off the frame, and imported from there
+    /// once it is, at `at` on `track` as `import` would put it. The project then holds a
+    /// file it can play wherever it is opened, as with a recording.
+    pub(crate) fn import_converted(&mut self, path: &Path, at: f64, track: Option<TrackId>) {
+        let Some(store) = self.ensure_store() else { return };
+        let dir = store.audio_dir();
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            return self.message = format!("{}: {e}", dir.display());
+        }
+        // Two conversions started together must not take the same free name.
+        let mut to = decode::wav_path(&dir, path);
+        let mut n = 2;
+        while self.imports.converting.iter().any(|c| c.to == to) {
+            let stem = path.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+            to = decode::wav_path(&dir, &path.with_file_name(format!("{stem} ({n})")));
+            n += 1;
+        }
+        self.message = format!("converting the sound of “{}”…", file_name(path));
+        let (from, sender, ctx) = (path.to_path_buf(), self.imports.converted.0.clone(), self.imports.ctx.clone());
+        self.imports.converting.push(Converting { from: from.clone(), to: to.clone(), at, track });
+        std::thread::spawn(move || {
+            let result = decode::convert(&from, &to).map(|_| ()).map_err(|e| e.to_string());
+            sender.send((to, result)).ok();
+            if let Some(ctx) = ctx {
+                ctx.request_repaint();
+            }
+        });
+    }
+
+    /// How many files are being converted for an import.
+    pub(crate) fn converting(&self) -> usize {
+        self.imports.converting.len()
     }
 
     /// Where the files being dragged would land, as the timeline last drew them.
@@ -328,6 +401,13 @@ fn probe(path: &Path) -> Result<Probe, String> {
     if crate::midifile::is_midi_file(path) {
         return crate::midifile::read_song(path).map(|song| Probe::Midi(Box::new(song)));
     }
+    if decode::kind(path).is_some() {
+        return decode::probe(path).map(|format| Probe::Audio(format.secs())).map_err(|e| e.to_string());
+    }
     let (rate, _, frames) = Audio::probe_wav(path).map_err(|e| e.to_string())?;
     Ok(Probe::Audio(frames as f64 / rate as f64))
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())
 }

@@ -32,7 +32,7 @@ impl App {
 
     /// How many audio files are still being loaded.
     pub fn loading(&self) -> usize {
-        self.loader.waiting
+        self.loader.waiting + self.converting()
     }
 
     /// How many loaded files are still having their transients and levels found, or the
