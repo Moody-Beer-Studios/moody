@@ -23,6 +23,13 @@ files, pulled for agents that build from a file and for editing:
   publish over a version you have not pulled is refused: pull again and redo the change.
 - After publishing, put the version in the folder's `README.md` and commit.
 
+A proposal big enough to stand alone has a page of its own, kept the same way (the artifact is
+the source of truth, its folder a copy, its `README.md` the version):
+
+- "Moody Track Strips" (https://claude.ai/artifact/GGfS3PZ1MnUPUTMtuw2Ro9), copy in
+  `docs/design/track-strips/`: track headers that do the mixer's work, so that the mixer panel
+  can go. A proposal, not built. The Window Layout page's `#strips` points to it.
+
 Every pointer gesture the app answers is a line of one table in the code,
 `crates/moody-ui/src/gestures` (see "The pointer and the table of gestures" below). A second
 artifact, "Moody Pointer Gestures" (https://claude.ai/artifact/4Dz4LKhwtcPTJpy73EbfaQ),
