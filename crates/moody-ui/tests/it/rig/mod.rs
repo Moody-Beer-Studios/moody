@@ -36,6 +36,16 @@ pub fn stand_in() -> moody_assistant::Client {
     )
 }
 
+/// Where a rig keeps crash reports, in its own folder, and a sending that never reaches Sentry:
+/// it takes the report as sent.
+pub fn reports_in(home: &Path) -> moody_ui::Reports {
+    let send = |report: &moody_report::Report| {
+        moody_report::discard(report);
+        Ok(())
+    };
+    moody_ui::Reports { dir: home.join("Reports"), send }
+}
+
 pub fn keys(mac: &str) -> String {
     if cfg!(target_os = "macos") {
         return mac.to_string();
@@ -181,6 +191,7 @@ impl Rig {
         let _ = std::fs::remove_file(dirs.join("settings.json"));
         let _ = std::fs::remove_dir_all(dirs.join("themes"));
         let _ = std::fs::remove_file(dirs.join("assistant.toml"));
+        let _ = std::fs::remove_dir_all(dirs.join("Reports"));
         if let Some(settings) = settings {
             std::fs::write(dirs.join("settings.toml"), settings).unwrap();
         }
@@ -202,6 +213,7 @@ impl Rig {
             finder: false,
             title_bar: false,
             assistant: Some(stand_in()),
+            reports: Some(reports_in(&dirs)),
         };
         let mut app = App::new(options);
         if let Some(devices) = devices {
@@ -1044,6 +1056,7 @@ impl Rig {
             finder: false,
             title_bar: false,
             assistant: Some(stand_in()),
+            reports: Some(reports_in(&dirs)),
         };
         let mut rig = Self::with_app(test, App::new(options));
         for _ in 0..3 {
@@ -1308,6 +1321,7 @@ impl Rig {
             finder: false,
             title_bar: false,
             assistant: Some(stand_in()),
+            reports: Some(reports_in(&home)),
         };
         let mut rig = Rig::with_app(test, App::new(options));
         let deadline = Instant::now() + HUNG;

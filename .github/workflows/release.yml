@@ -99,6 +99,22 @@ jobs:
           fi
           packaging/macos/package.sh
 
+      # Crash reports (crates/moody-report) name only functions without the debug info, which
+      # stays out of the app: Sentry gets it here. Skipped until the token is set.
+      - name: Debug info to Sentry (macOS)
+        if: runner.os == 'macOS'
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_PROJECT: rust
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+              echo "no SENTRY_AUTH_TOKEN: the debug info is not sent (docs/RELEASING.md)"
+              exit 0
+          fi
+          curl -sSfL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=2.46.0 INSTALL_DIR="$RUNNER_TEMP" bash
+          "$RUNNER_TEMP/sentry-cli" debug-files upload \
+              target/aarch64-apple-darwin/release/moody.dSYM target/x86_64-apple-darwin/release/moody.dSYM
+
       - name: Package (Windows)
         if: runner.os == 'Windows'
         run: packaging/windows/package.sh

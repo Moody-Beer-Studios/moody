@@ -37,6 +37,7 @@ mod project;
 mod properties;
 mod ranges;
 mod reaper;
+mod reports;
 mod reverse;
 mod scenarios;
 mod seams;

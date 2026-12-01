@@ -19,6 +19,9 @@ version=$(cargo metadata --no-deps --format-version 1 |
     python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "moody"))')
 # As LSMinimumSystemVersion in Info.plist; Audio Workgroups need 11.
 export MACOSX_DEPLOYMENT_TARGET=11.0
+# The debug info goes into moody.dSYM beside each binary, not into the app: the release workflow
+# sends it to Sentry, so that a crash report's backtrace has its files and lines.
+export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed
 
 for target in aarch64-apple-darwin x86_64-apple-darwin; do
     rustup target add "$target" >/dev/null

@@ -13,6 +13,7 @@ moody-core = { path = "../moody-core" }
 moody-dsp.workspace = true
 moody-engine = { path = "../moody-engine" }
 moody-log = { path = "../moody-log" }
+moody-report = { path = "../moody-report" }
 moody-model.workspace = true
 moody-plugins = { path = "../moody-plugins" }
 serde_json.workspace = true

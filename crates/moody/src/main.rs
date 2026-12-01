@@ -117,6 +117,8 @@ fn main() {
         }
     }
     start_log();
+    // Kept for the whole run: a panic from here on is kept as a report.
+    let _reports = start_reports();
     let paths: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     if let Err(e) = moody_ui::run(moody_ui::Options::standard(paths, started)) {
         log::error!("the window could not run: {e}");
@@ -134,6 +136,19 @@ fn start_log() {
     if let Err(e) = moody_log::start(&moody_log::default_dir(), &app) {
         eprintln!("moody: no log is kept: {e}");
     }
+}
+
+/// Keeps crash reports from here on (`moody_report`), and turns the system's reports of a crash
+/// of the run before into reports too. None is sent until the person says so.
+fn start_reports() -> moody_report::Guard {
+    let reports = moody_ui::Reports::standard();
+    let guard = moody_report::start(&reports.dir, env!("CARGO_PKG_VERSION"));
+    let before = moody_log::default_dir().join("moody.1.log");
+    let found = moody_report::pick_up_system_crashes(&reports.dir, Some(&before));
+    if found > 0 {
+        log::info!("the system reported {found} crash(es) since the last run");
+    }
+    guard
 }
 
 /// Prints to the console Moody was run from, if any: a program of the window subsystem gets
