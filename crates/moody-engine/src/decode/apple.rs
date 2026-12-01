@@ -6,8 +6,9 @@ use super::{Format, Sink, refused};
 use crate::Error;
 use objc2_audio_toolbox::{
     AudioFileClose, AudioFileID, AudioFileOpenURL, AudioFilePermissions, ExtAudioFileDispose, ExtAudioFileGetProperty,
-    ExtAudioFileRead, ExtAudioFileRef, ExtAudioFileSetProperty, ExtAudioFileWrapAudioFileID, kAudioFileMPEG4Type,
-    kExtAudioFileProperty_ClientDataFormat, kExtAudioFileProperty_FileDataFormat, kExtAudioFileProperty_FileLengthFrames,
+    ExtAudioFileRead, ExtAudioFileRef, ExtAudioFileSetProperty, ExtAudioFileWrapAudioFileID, kAudioFileAAC_ADTSType,
+    kAudioFileMPEG4Type, kExtAudioFileProperty_ClientDataFormat, kExtAudioFileProperty_FileDataFormat,
+    kExtAudioFileProperty_FileLengthFrames,
 };
 use objc2_core_audio_types::{
     AudioBuffer, AudioBufferList, AudioStreamBasicDescription, kAudioFormatFlagIsFloat, kAudioFormatFlagIsPacked,
@@ -44,10 +45,15 @@ impl Drop for Opened {
 fn open(path: &Path) -> Result<Opened, Error> {
     let url = CFURL::from_file_path(path).ok_or_else(|| refused(path, "has a path macOS cannot open"))?;
     let unreadable = |status: i32| refused(path, &format!("has no sound macOS can read (error {status})"));
+    // AAC on its own (ADTS) starts with a frame's sync; anything else is taken as MPEG-4.
+    let mut head = [0u8; 2];
+    let adts = std::fs::File::open(path).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head)).is_ok()
+        && head[0] == 0xFF
+        && head[1] & 0xF6 == 0xF0;
+    let hint = if adts { kAudioFileAAC_ADTSType } else { kAudioFileMPEG4Type };
     let mut file: AudioFileID = null_mut();
     // SAFETY: `file` is written on success and closed by `Opened`.
-    let status =
-        unsafe { AudioFileOpenURL(&url, AudioFilePermissions::ReadPermission, kAudioFileMPEG4Type, NonNull::from(&mut file)) };
+    let status = unsafe { AudioFileOpenURL(&url, AudioFilePermissions::ReadPermission, hint, NonNull::from(&mut file)) };
     if status != 0 {
         return Err(unreadable(status));
     }

@@ -1463,7 +1463,9 @@ Designed on the design page (section *Comments*), built in its steps.
   imported. MPEG audio is decoded by rusty_mp3, in the build already for MP3 renders; AAC
   by the system's decoder, as no AAC decoder of a licence Moody takes exists. Not there:
   AAC on Windows and Linux (Media Foundation would do on Windows), transport streams
-  (`.ts`, `.mts`), AC-3 sound. Not tried by hand.
+  (`.ts`, `.mts`), AC-3 sound. Not tried by hand. Which kind a file is, its first bytes
+  say (WhatsApp writes MPEG-4 or MP3 sound as `.mpeg`). `moody import-reaper` converts a
+  `<SOURCE VIDEO` (and an MP3) the same way into the new project's `audio/`.
 
 ## M7 — Later
 

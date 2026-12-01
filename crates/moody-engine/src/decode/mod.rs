@@ -35,14 +35,33 @@ pub fn extensions() -> Vec<&'static str> {
     all
 }
 
-/// Which kind of file `path` is, by its extension; `None` for one this module does not read
-/// (a WAV among them).
+/// Which kind of file `path` is; `None` for one this module does not read (a WAV among
+/// them). The extension says whether it is one of these, its first bytes which: names lie
+/// (WhatsApp writes MPEG-4 sound as `.mpeg`, and Reaper calls any of them video).
 pub fn kind(path: &Path) -> Option<Kind> {
     let ext = path.extension()?.to_string_lossy().to_ascii_lowercase();
-    match ext.as_str() {
-        "mp3" | "mp2" | "mp1" | "mpa" | "mpga" => Some(Kind::Mpeg),
-        "mpg" | "mpeg" | "m1v" | "m2v" | "mpe" | "vob" | "m2p" => Some(Kind::Program),
-        "mp4" | "m4a" | "m4v" | "mov" | "aac" | "3gp" | "m4b" => Some(Kind::Mpeg4),
+    let named = match ext.as_str() {
+        "mp3" | "mp2" | "mp1" | "mpa" | "mpga" => Kind::Mpeg,
+        "mpg" | "mpeg" | "m1v" | "m2v" | "mpe" | "vob" | "m2p" => Kind::Program,
+        "mp4" | "m4a" | "m4v" | "mov" | "aac" | "3gp" | "m4b" => Kind::Mpeg4,
+        _ => return None,
+    };
+    let mut head = [0u8; 12];
+    let read = File::open(path).and_then(|mut f| f.read_exact(&mut head));
+    Some(if read.is_ok() { sniff(&head).unwrap_or(named) } else { named })
+}
+
+/// The kind the first bytes of a file say it is, where they say.
+fn sniff(head: &[u8; 12]) -> Option<Kind> {
+    match head {
+        // An ISO media file (MP4, M4A, 3GP) or QuickTime's, which starts alike.
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] | [_, _, _, _, b'm', b'o', b'o', b'v', ..] => Some(Kind::Mpeg4),
+        // A pack or a video sequence header; 0x47 starts a transport stream, which
+        // `program` refuses by name.
+        [0, 0, 1, 0xBA | 0xB3, ..] | [0x47, ..] => Some(Kind::Program),
+        [b'I', b'D', b'3', ..] => Some(Kind::Mpeg),
+        // A frame's sync: Layer I to III, or AAC in ADTS, whose layer bits are 00.
+        [0xFF, b, ..] if b & 0xE0 == 0xE0 => Some(if b & 0x06 == 0 { Kind::Mpeg4 } else { Kind::Mpeg }),
         _ => None,
     }
 }
