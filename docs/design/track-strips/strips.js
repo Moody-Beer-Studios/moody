@@ -1,4 +1,4 @@
-// The mock of the window, 15 of 15: #strips, the header as the strip lying down. A mock of its own,
+// The mock of Moody Track Strips: the header as the strip lying down. It takes a few helpers from shared.js.
 // inside its section: a sheet of two lines a track, which the edge and the row's height only cover; faders, slots, the peek.
 'use strict';
 

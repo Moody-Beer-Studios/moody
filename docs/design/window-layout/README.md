@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 179 on 2026-11-30 (`#history`: the History window as built).
+Pulled from Version 180 on 2026-12-01 (`#strips` moved to a page of its own, Moody Track Strips, `../track-strips/`).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
