@@ -154,7 +154,7 @@ enum Up {
 /// Starts the helper and reads what it tells, on a thread of its own: starting a process
 /// takes milliseconds, and its first ask may carry a state too big for the pipe to take
 /// before the helper reads.
-fn listen(program: PathBuf, args: Vec<OsString>, load: String, tx: Sender<Up>, shared: Arc<Shared>) {
+fn listen(program: PathBuf, args: Vec<OsString>, load: String, name: String, tx: Sender<Up>, shared: Arc<Shared>) {
     let child = Command::new(&program).args(&args).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn();
     let mut child = match child {
         Ok(child) => child,
@@ -174,6 +174,10 @@ fn listen(program: PathBuf, args: Vec<OsString>, load: String, tx: Sender<Up>, s
             use std::os::unix::process::ExitStatusExt;
             if status.as_ref().is_ok_and(|s| s.signal().is_some_and(|signal| signal != libc::SIGKILL)) {
                 CRASHED.fetch_add(1, SeqCst);
+                log::warn!(
+                    "the helper of “{name}” crashed: {}",
+                    status.as_ref().map_or_else(|e| e.to_string(), |s| s.to_string())
+                );
             }
             shared.reaped.store(true, SeqCst);
             shared.end(status.map_or("its helper could not be waited for".into(), describe_exit));
@@ -212,7 +216,7 @@ fn listen(program: PathBuf, args: Vec<OsString>, load: String, tx: Sender<Up>, s
                     shared.wake();
                 }
             }
-            Err(e) => eprintln!("a plug-in's helper said what cannot be read: {e}"),
+            Err(e) => log::warn!("a plug-in's helper said what cannot be read: {e}"),
         }
     }
 }
@@ -581,10 +585,10 @@ impl RemoteLoad {
             missed: AtomicU64::new(0),
         });
         let (tx, rx) = mpsc::channel();
-        let (program, args) = (helper.program.clone(), helper.args.clone());
+        let (program, args, name) = (helper.program.clone(), helper.args.clone(), info.name.clone());
         let listening = std::thread::Builder::new().name("moody-host-told".into()).spawn({
             let shared = shared.clone();
-            move || listen(program, args, load, tx, shared)
+            move || listen(program, args, load, name, tx, shared)
         });
         if let Err(e) = listening {
             return Some(failed(format!("no thread to hear its helper on: {e}")));
@@ -651,7 +655,7 @@ impl RemoteLoad {
         region.unlink();
         let Loaded { info, params, values, channels, latency, state_error, misbehaviour, has_editor } = loaded;
         if let Some(e) = state_error {
-            eprintln!("“{}” starts with its own settings: {e}", self.name);
+            log::warn!("“{}” starts with its own settings: {e}", self.name);
         }
         remote.params = params;
         remote.values = values.into_iter().map(|(id, v)| (id, v.0)).collect();

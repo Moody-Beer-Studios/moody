@@ -44,6 +44,7 @@ impl App {
             "palette.open" => self.open_palette(),
             "settings.open" => self.open_settings(),
             "about.open" => self.open_about(),
+            crate::about::SHOW_LOGS => self.show_logs(),
             "keymap.open_file" => self.open_keymap_file(),
             crate::reaper::FROM_REAPER => self.keys_from_reaper(&args),
             crate::reaper::SAVE_SCRIPT => self.save_reaper_script(&args),

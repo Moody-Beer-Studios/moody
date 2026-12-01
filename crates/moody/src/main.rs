@@ -116,10 +116,23 @@ fn main() {
             std::process::exit(2);
         }
     }
+    start_log();
     let paths: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     if let Err(e) = moody_ui::run(moody_ui::Options::standard(paths, started)) {
+        log::error!("the window could not run: {e}");
         eprintln!("moody: {e}");
         std::process::exit(1);
+    }
+}
+
+/// Starts the log of this run (`moody_log`): the window's runs only, as a command prints what
+/// it has to say. A log that cannot be written is no reason not to open the window.
+fn start_log() {
+    // Set by GitHub Actions in the release build: which commit a report came from.
+    let commit = option_env!("GITHUB_SHA").map_or(String::new(), |sha| format!(" ({})", &sha[..sha.len().min(10)]));
+    let app = format!("Moody {}{commit}", env!("CARGO_PKG_VERSION"));
+    if let Err(e) = moody_log::start(&moody_log::default_dir(), &app) {
+        eprintln!("moody: no log is kept: {e}");
     }
 }
 

@@ -190,7 +190,17 @@ impl AboutWindow {
     }
 }
 
+/// Shows the log of this run in the Finder, the runs before it beside it (`moody_log`).
+pub(crate) const SHOW_LOGS: &str = "logs.show";
+
 impl App {
+    pub(crate) fn show_logs(&mut self) {
+        match moody_log::file() {
+            Some(file) => self.reveal(file.to_owned()),
+            None => self.message = "no log is kept in this run".into(),
+        }
+    }
+
     pub(crate) fn open_about(&mut self) {
         if self.about.is_some() {
             return;

@@ -754,6 +754,11 @@ pub(crate) const COMMANDS: &[Command] = &[
         "About Moody",
         "version, licences, licenses, credits, open source, third-party, notices, components, crates, libraries",
     ),
+    command(
+        crate::about::SHOW_LOGS,
+        "Show Moody's logs",
+        "log, logs, log file, crash, bug, problem, diagnostics, debug, what went wrong, report",
+    ),
     command("keymap.open_file", "Edit key bindings", "shortcuts, keymap, keyboard, hotkeys"),
     with(
         crate::reaper::FROM_REAPER,

@@ -1050,7 +1050,7 @@ impl App {
             self.startup_ms = self.marks.last().map(|m| m.1);
             if std::env::var_os("MOODY_STARTUP").is_some() {
                 let steps: Vec<String> = self.marks.iter().map(|(step, ms)| format!("{step} {ms:.0}")).collect();
-                eprintln!("start-up, ms: {}", steps.join(" · "));
+                log::info!("start-up, ms: {}", steps.join(" · "));
             }
         }
         if self.frames == 1 {
@@ -1583,9 +1583,11 @@ impl App {
         }
         if watch.frames > 0 {
             let ms = self.started.elapsed().as_secs_f32() * 1000.0;
-            eprintln!(
+            log::info!(
                 "audio loaded by {ms:.0} ms: {} frames meanwhile, {} of {SLOW_MS:.0} ms or more, the longest {:.0} ms",
-                watch.frames, watch.slow, watch.longest_ms
+                watch.frames,
+                watch.slow,
+                watch.longest_ms
             );
         }
         self.load_frames = None;

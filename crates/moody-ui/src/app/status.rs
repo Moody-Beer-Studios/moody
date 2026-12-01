@@ -77,6 +77,8 @@ impl App {
         let line = ui.max_rect();
         // What the last action said joins the history the message's click lists.
         if !self.message.is_empty() && self.messages.last() != Some(&self.message) {
+            // What the user was told is the thread a report is read along.
+            log::info!("said: {}", self.message);
             self.messages.push(self.message.clone());
             if self.messages.len() > HISTORY {
                 self.messages.remove(0);

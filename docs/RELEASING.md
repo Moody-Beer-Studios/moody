@@ -63,6 +63,13 @@ loads in a build from `cargo run` but not in the signed app points at those enti
   `moody` (with `~/.local/bin` on the PATH). Both need ALSA (`libasound2`, `alsa-lib`; through
   PipeWire, `pipewire-alsa`) and a desktop with Vulkan or OpenGL.
 
+## When something goes wrong
+
+Each run of the window writes a log (`crates/moody-log`): `~/Library/Logs/Moody/moody.log` on
+macOS, `%LOCALAPPDATA%\Moody\Logs` on Windows, `~/.local/state/moody` on Linux, with the four
+runs before it as `moody.1.log` to `moody.4.log`. Its first line names the version, the commit
+of a release build and the system. A tester finds it with Help → Show Moody's logs.
+
 ## Not yet
 
 - An icon: `packaging/moody.svg` is a placeholder, and the macOS and Windows builds have none.

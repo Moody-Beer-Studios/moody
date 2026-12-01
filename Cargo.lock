@@ -2437,10 +2437,12 @@ version = "0.1.0"
 dependencies = [
  "assert_no_alloc",
  "hound",
+ "log",
  "moody-analysis",
  "moody-assistant",
  "moody-core",
  "moody-engine",
+ "moody-log",
  "moody-model",
  "moody-plugins",
  "moody-reaper",
@@ -2513,6 +2515,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "moody-log"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "log",
+ "tempfile",
+]
+
+[[package]]
 name = "moody-model"
 version = "0.1.0"
 dependencies = [
@@ -2529,6 +2540,7 @@ dependencies = [
  "clap-sys",
  "libc",
  "libloading 0.8.9",
+ "log",
  "moody-core",
  "moody-dsp",
  "moody-engine",
@@ -2582,11 +2594,13 @@ dependencies = [
  "egui_system_font_provider",
  "image",
  "libloading 0.8.9",
+ "log",
  "moody-analysis",
  "moody-assistant",
  "moody-core",
  "moody-dsp",
  "moody-engine",
+ "moody-log",
  "moody-model",
  "moody-plugins",
  "objc2 0.6.5",
