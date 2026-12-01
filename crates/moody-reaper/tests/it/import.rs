@@ -269,6 +269,18 @@ fn a_midi_item_keeps_its_notes_and_controllers() {
 }
 
 #[test]
+fn a_midi_items_name_is_not_system_exclusive_and_each_event_counts_its_delta() {
+    let i = open("meta");
+    let m = named(&i.project, "Meta").lanes[0].items[0].midi().unwrap();
+    // The system exclusive message 480 ticks in comes between the note's start and end.
+    let notes: Vec<_> = m.clip.notes.iter().map(|n| (n.at, n.len, n.pitch)).collect();
+    assert_eq!(notes, [(0, 960, 60)]);
+    let report = i.report.join("\n");
+    assert!(report.contains("The MIDI item Sysex on Meta holds 2 system exclusive messages"), "{report}");
+    assert!(!open("midi").report.iter().any(|l| l.contains("system exclusive")));
+}
+
+#[test]
 fn fixed_lanes_keep_their_lanes_and_only_the_lanes_that_play_are_heard() {
     let i = open("lanes");
     let t = named(&i.project, "Lanes");

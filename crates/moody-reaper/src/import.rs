@@ -687,7 +687,22 @@ fn midi(source: &Chunk, start: f64, len: f64, soffs: f64, label: &str, track: &s
     let mut notes = Vec::new();
     let mut controls = Vec::new();
     let mut held: HashMap<(u8, u8), Vec<Held>> = HashMap::new();
-    for line in source.lines() {
+    let mut sysex = 0;
+    for node in &source.body {
+        let line = match node {
+            Node::Line(line) => line,
+            // `<X delta …>` holds an event that is not a channel message, as base64, and
+            // counts its delta like any other: a meta event (`FF`: the name or key of a MIDI
+            // file the take was made from, which the take's name already says) or system
+            // exclusive (`F0 … F7`), which Moody's MIDI items have no place for.
+            Node::Chunk(x) if x.name() == "X" => {
+                tick += int(&x.args(), 0);
+                let text: String = x.lines().map(|l| l.tokens().concat()).collect();
+                sysex += usize::from(moody_model::base64::decode(&text).map_or(true, |b| b.first() != Some(&0xff)));
+                continue;
+            }
+            Node::Chunk(_) => continue,
+        };
         let key = line.key();
         if !(key.starts_with('E') || key.starts_with('e')) || key.starts_with("ENV") {
             continue;
@@ -717,8 +732,11 @@ fn midi(source: &Chunk, start: f64, len: f64, soffs: f64, label: &str, track: &s
             _ => {}
         }
     }
-    if source.chunk("X").is_some() {
-        cx.report.push(format!("The MIDI item {label} on {track} holds system exclusive messages, which are left out."));
+    if sysex > 0 {
+        let s = if sysex == 1 { "" } else { "s" };
+        cx.report.push(format!(
+            "The MIDI item {label} on {track} holds {sysex} system exclusive message{s}, which Moody's MIDI items cannot: left out."
+        ));
     }
     let mut made = Item::new_midi(Clip::new(notes, controls), start, len);
     if let Content::Midi(m) = &mut made.content {

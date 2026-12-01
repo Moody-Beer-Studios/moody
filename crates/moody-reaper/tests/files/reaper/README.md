@@ -73,3 +73,8 @@ the 0.8x take cancel (the folder to -57 dB: REAPER's render of a freeze is not i
 the bit); the markers at rate 1 cancel except within the 2.5 ms crossfades (-35 dB over the
 quarter second); with markers at rate 1.25 REAPER plays half a millisecond later after the
 first marker, which Moody does not, so that take does not cancel.
+- In a MIDI source, an event that is not a channel message is a chunk `<X delta 0 …>` holding
+  the event's bytes as base64, in line with the `E` events, its delta counted as theirs: a meta
+  event as `FF type length data` (a track name, `0 0 0 0 3 Name` on the opening line; what a
+  MIDI file made into a take brings: its name and key), system exclusive as `F0 … F7` (the
+  API's bytes are given without them; `meta`).
