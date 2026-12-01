@@ -2,7 +2,7 @@
 
 Moody Track Strips: https://claude.ai/artifact/GGfS3PZ1MnUPUTMtuw2Ro9
 
-Pulled from Version 5 on 2026-12-01 (the chain shows all fx as the row grows, the routing keeps to the row's bottom).
+Pulled from Version 6 on 2026-12-01 (`#lanes`: take lanes and automation rows under the track's row).
 
 A proposal: track headers that do the mixer's work, so that the mixer panel can go. It was
 section `#strips` of Moody Window Layout (`../window-layout/`), which keeps a pointer to it.
