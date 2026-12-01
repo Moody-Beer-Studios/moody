@@ -79,7 +79,7 @@ def strip(text, name):
         keep.append(line)
         if depth == 1 and s.startswith("<REAPER_PROJECT"):
             ind = "  "
-            keep += [f'{ind}RENDER_FILE ""', f"{ind}RENDER_PATTERN {name}.render", f"{ind}RENDER_FMT 0 2 48000",
+            keep += [f'{ind}RENDER_FILE ""', f'{ind}RENDER_PATTERN "{name}.render"', f"{ind}RENDER_FMT 0 2 48000",
                      f"{ind}RENDER_RANGE 1 0 0 0 1000", f"{ind}RENDER_DITHER 0", f"{ind}<RENDER_CFG", f"{ind}  ZXZhdyAAAQ==",
                      f"{ind}>", f"{ind}MASTER_VOLUME 1 0 -1 -1 1"]
     return "\n".join(keep)

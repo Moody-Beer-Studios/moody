@@ -1,6 +1,6 @@
 //! A Reaper project made into a Moody one: tracks and folders, items and their takes and
 //! lanes, fades, play rates and stretch markers (as warps), the mix and its sends, the tempo
-//! map, markers and regions, and MIDI.
+//! map, markers and regions, MIDI, and click sources (as click regions).
 //!
 //! What the fields mean is known from projects REAPER wrote itself through its API
 //! (`tests/files/reaper`, whose README lists what they showed). What has no place in Moody
@@ -12,8 +12,8 @@
 use crate::fx;
 use crate::rpp::{Chunk, Node, Rpp};
 use moody_model::{
-    BarClick, CLICK_LEVELS, ClickPattern, Clip, Colour, Content, Control, ControlKind, Fade, FadeShape, Freeze, Input, Item, Lane, Midi, MidiIn, Note, PPQ, Project,
-    MAX_SUBDIVISION, Section, Send, Signature, Source, SourceId, TempoMap, TempoPoint, Track, TrackId,
+    BarClick, CLICK_LEVELS, ClickPattern, Clip, Colour, Content, Control, ControlKind, Fade, FadeShape, Freeze, Input, Item,
+    Lane, Midi, MidiIn, Note, PPQ, Project, Section, Send, Signature, Source, SourceId, TempoMap, TempoPoint, Track, TrackId,
     warp::{MARKER_GAP, Warp, WarpMarker},
 };
 use std::collections::HashMap;
@@ -167,8 +167,9 @@ fn colour(value: i64, red_low: bool) -> Option<Colour> {
 /// The tempo map: `TEMPO` and the points of `<TEMPOENVEX`, `PT seconds bpm shape [signature
 /// selected flags 0 "" 0 bits 0 pattern]`, whose shape 0 changes evenly in time into the next
 /// point and 1 steps; a signature is packed as `denominator << 16 | numerator`, and stands on
-/// a bar. With it comes the metronome pattern each signature sets, by its bar: `ABBB`, kept
-/// when the flags have 8 (a pattern of its own) and otherwise only written.
+/// a bar. With it comes the metronome pattern each signature sets, by its bar: `ABBB`. The
+/// string is what REAPER plays (it writes `bits` from it, and an unknown letter back as `.`),
+/// whether or not flag 8 says the pattern was set by hand.
 fn tempo(root: &Chunk, report: &mut Vec<String>) -> (TempoMap, Vec<(u32, Option<String>)>) {
     let base = root.get("TEMPO").unwrap_or_default();
     let (bpm, num0, den0) = (num(&base, 0, 120.0), int(&base, 1).max(1) as u32, int(&base, 2).max(1) as u32);
@@ -177,7 +178,7 @@ fn tempo(root: &Chunk, report: &mut Vec<String>) -> (TempoMap, Vec<(u32, Option<
         .map(|env| {
             env.get_all("PT")
                 .map(|p| {
-                    let pattern = p.get(11).filter(|_| int(&p, 5) & 8 != 0).cloned();
+                    let pattern = p.get(11).filter(|s| !s.is_empty()).cloned();
                     (num(&p, 0, 0.0), num(&p, 1, bpm), int(&p, 2), int(&p, 3), pattern)
                 })
                 .collect()
@@ -225,56 +226,58 @@ fn tempo(root: &Chunk, report: &mut Vec<String>) -> (TempoMap, Vec<(u32, Option<
 }
 
 /// A `<SOURCE CLICK` as a click region of `len` seconds from `start`. Its clicks follow the
-/// project's tempo map (`AUTO 1`), each beat as the metronome pattern in force says: the one
-/// of the last time signature marker that has one of its own, else the source's
-/// `PATTERNSTR`, else an accent on the bar. `MULT` clicks are heard to the beat. The region
-/// plays the pattern of its first bar, and every bar that plays otherwise has its own.
+/// project's tempo map (`AUTO 1`), each beat as the metronome pattern of the time signature
+/// marker in force says (the source's own `PATTERNSTR` and `MULT` are not heard: REAPER 7.86
+/// plays neither). The region plays the pattern of its first bar, and every bar that plays
+/// otherwise has its own. Found against REAPER's renders (`tests/files/reaper/README.md`).
 fn click(source: &Chunk, start: f64, len: f64, label: &str, track: &str, cx: &mut Cx) -> Item {
-    let own = source.get("PATTERNSTR").and_then(|v| v.into_iter().next()).filter(|p| !p.is_empty());
-    let mult = source.number("MULT").unwrap_or(1.0).round().clamp(1.0, MAX_SUBDIVISION as f64) as u32;
+    let what = format!("The click {label} on {track}");
     if source.get("AUTO").is_some_and(|v| int(&v, 0) == 0) {
         let bpm = source.get("BPM").map_or(120.0, |v| num(&v, 0, 120.0));
+        let bpi = source.get("BPI").unwrap_or_default();
         cx.report.push(format!(
-            "The click {label} on {track} keeps a tempo of its own in Reaper ({bpm} bpm); in Moody it follows the song's."
+            "{what} keeps a tempo of its own in Reaper ({bpm} bpm in {}/{}); in Moody it follows the song's.",
+            int(&bpi, 0),
+            int(&bpi, 1)
         ));
     }
-    cx.report.push(format!("The click {label} on {track} sounds as Moody's beep, not as Reaper's own click sound."));
+    cx.report.push(format!("{what} sounds as Moody's beep, not as Reaper's own click sound."));
     let tempo = &cx.project.props.tempo;
     let patterns = &cx.patterns;
-    let levels = |bar: u32| {
-        let marker = patterns.iter().rev().find(|(at, _)| *at <= bar).and_then(|(_, p)| p.as_deref());
-        reaper_click_levels(marker.or(own.as_deref()), tempo.signature_at_bar(bar).beats_per_bar, mult)
-    };
+    let pattern_at = |bar: u32| patterns.iter().rev().find(|(at, _)| *at <= bar).and_then(|(_, p)| p.as_deref());
+    let levels = |bar: u32| reaper_click_levels(pattern_at(bar), tempo.signature_at_bar(bar).beats_per_bar);
     let first = tempo.bar_at_secs(start).max(0.0).floor() as u32;
-    let last = tempo.bar_at_secs(start + len).max(0.0).ceil() as u32;
-    let mut pattern = ClickPattern { subdivision: mult, accents: levels(first), ..ClickPattern::default() };
-    for bar in first..last.max(first + 1) {
+    let last = (tempo.bar_at_secs(start + len).max(0.0).ceil() as u32).max(first + 1);
+    if (first..last).any(|bar| pattern_at(bar).is_some_and(|p| p.contains(['C', 'D']))) {
+        cx.report.push(format!("{what} plays Reaper's third and fourth click sounds (C and D) as quiet beats."));
+    }
+    let mut pattern = ClickPattern { accents: levels(first), ..ClickPattern::default() };
+    for bar in first..last {
         let want = levels(bar);
-        if pattern.bar_levels(bar, tempo.signature_at_bar(bar).beats_per_bar) != (mult, want.clone()) {
-            pattern.bars.push(BarClick { bar, subdivision: mult, levels: want });
+        if pattern.bar_levels(bar, tempo.signature_at_bar(bar).beats_per_bar) != (1, want.clone()) {
+            pattern.bars.push(BarClick { bar, subdivision: 1, levels: want });
         }
     }
     Item::click(pattern, start, len)
 }
 
-/// The level of each click of a bar of `beats` beats, `mult` to the beat, as Reaper's
-/// metronome pattern has them: `A` the accent, `B` a beat, `C` and `D` the quieter sounds,
-/// anything else silent; the pattern repeats when the bar is longer. Clicks between beats
-/// are the quiet ones.
-fn reaper_click_levels(pattern: Option<&str>, beats: u32, mult: u32) -> Vec<f64> {
+/// The peak of Moody's accent at full level (`moody-engine/src/click.rs`): a click source's
+/// accent volume, `VOL accent beat`, is reached by the region's gain.
+const CLICK_ACCENT_PEAK: f64 = 0.8;
+
+/// The level of each beat of a bar of `beats` as a Reaper metronome pattern has them: `A`
+/// the accent, `B` a beat, `C` and `D` (sounds of their own in Reaper) quieter, `.` a rest;
+/// a pattern longer than the bar is cut, a shorter one repeats. With none, the bar's first
+/// beat is the accent.
+fn reaper_click_levels(pattern: Option<&str>, beats: u32) -> Vec<f64> {
     let default = format!("A{}", "B".repeat(beats.saturating_sub(1) as usize));
-    let chars: Vec<char> = pattern.unwrap_or(&default).chars().collect();
-    (0..beats * mult)
-        .map(|n| {
-            if n % mult != 0 {
-                return CLICK_LEVELS[2];
-            }
-            match chars[(n / mult) as usize % chars.len()] {
-                'A' => CLICK_LEVELS[0],
-                'B' => CLICK_LEVELS[1],
-                'C' | 'D' => CLICK_LEVELS[2],
-                _ => CLICK_LEVELS[3],
-            }
+    let chars: Vec<char> = pattern.filter(|p| !p.is_empty()).unwrap_or(&default).chars().collect();
+    (0..beats as usize)
+        .map(|n| match chars[n % chars.len()] {
+            'A' => CLICK_LEVELS[0],
+            'B' => CLICK_LEVELS[1],
+            'C' | 'D' => CLICK_LEVELS[2],
+            _ => CLICK_LEVELS[3],
         })
         .collect()
 }
@@ -574,7 +577,7 @@ fn make(item: &Chunk, take: &Take, first: bool, track: &str, cx: &mut Cx) -> Opt
     let mut click_db = 0.0;
     let mut made = match source.args().first().map(String::as_str) {
         Some("CLICK") => {
-            click_db = db(source.get("VOL").map_or(1.0, |v| num(&v, 0, 1.0)));
+            click_db = db(source.get("VOL").map_or(1.0, |v| num(&v, 0, 1.0)) / CLICK_ACCENT_PEAK);
             click(source, start, len, &label, track, cx)
         }
         Some("MIDI") => {

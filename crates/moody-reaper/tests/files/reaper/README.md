@@ -78,3 +78,19 @@ first marker, which Moody does not, so that take does not cancel.
   event as `FF type length data` (a track name, `0 0 0 0 3 Name` on the opening line; what a
   MIDI file made into a take brings: its name and key), system exclusive as `F0 … F7` (the
   API's bytes are given without them; `meta`).
+- Click sources (`click`, 2026-12-01). `Insert click source` (40013) makes an item whose source
+  is `<SOURCE CLICK` with `AUTO 1 0` (it follows the project's tempo and signatures), `VOL
+  accent beat` (the peaks REAPER renders), `FREQ`, `SAMPLES`, `PATTERNSTR` and `MULT`, the
+  metronome's settings when it was made. A time signature marker carries a pattern of its own
+  at its end, `PT … sig 0 flags 0 "" 0 bits 0 ABBB`; the API has no call for it, so
+  `click.lua` writes it into the tempo envelope's chunk. Rendered by REAPER and measured with
+  `tools/reaper_click.py` (`click.onsets.txt`): each beat sounds as the pattern of the marker in
+  force says, whether its flags have 8 or not: `A` the accent (1760 Hz, the first volume), `B`
+  880 Hz, `C` 660 Hz, `D` 440 Hz (the others at the second volume), `.` a rest. REAPER writes
+  any other letter back as `.`, and the string, not `bits`, is what plays. With `AUTO 1` the
+  source's own `PATTERNSTR` and `MULT 4` are not heard, nor its offset: an item moved after it
+  was made still clicks on the song's beats, in 7/8 and 6/8 on the eighths. `AUTO 0` with `BPM
+  150` and `BPI 3 4` clicks at its own tempo from the item's start, the pattern cut to 3 beats.
+  Moody's click regions land on REAPER's sample (within the one the detector can tell) through
+  the gradual change and the odd metres; so did Beer's "The Great Nothing" (720 clicks, 70 to 80
+  bpm, 4/4 and 8/8).
