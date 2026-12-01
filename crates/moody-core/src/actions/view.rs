@@ -39,6 +39,18 @@ pub(super) fn actions() -> Vec<ActionDef> {
             }),
         },
         ActionDef {
+            id: "edit.undo_alone",
+            title: "Undo one step alone",
+            also: "",
+            contexts: GLOBAL,
+            params: UNDO_ALONE,
+            enabled: |s| s.undo_title().is_some(),
+            run: Run::Direct(|s, a| {
+                let step = a.num("step").max(1.0) as usize - 1;
+                s.undo_alone(step, a.flag("later"))
+            }),
+        },
+        ActionDef {
             id: "edit.redo",
             title: "Redo",
             also: "",

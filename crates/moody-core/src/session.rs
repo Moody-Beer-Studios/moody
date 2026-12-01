@@ -10,6 +10,7 @@ use moody_model::{FxId, Item, ItemId, Lane, LaneId, Op, Project, SetId, SourceId
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
+mod alone;
 mod batch;
 mod comments;
 mod going;
@@ -145,6 +146,8 @@ struct Step {
     made: u64,
     /// Which step it is, whichever side it is on: where the project was saved is told by it.
     id: u64,
+    /// The steps this one took back alone (`undo_alone`), by their ids.
+    alone_of: Vec<u64>,
 }
 
 /// A number no other step of this run has; 0 stands for the start of the history.
@@ -167,6 +170,10 @@ pub struct HistoryLine {
     pub project: bool,
     /// The plug-ins whose settings it changed.
     pub settings: Vec<FxId>,
+    /// When it was taken back alone by a step that is still done.
+    pub gone: Option<u64>,
+    /// It is outside the document (a drum map's file): it cannot be taken back alone.
+    pub outside: bool,
 }
 
 /// Now, in seconds since 1970, for a step's time.
@@ -892,6 +899,7 @@ impl Session {
                         states: Vec::new(),
                         made: now_secs(),
                         id: step_id(),
+                        alone_of: Vec::new(),
                     });
                     self.redo.clear();
                     self.revision += 1;
@@ -926,6 +934,7 @@ impl Session {
             states: Vec::new(),
             made: now_secs(),
             id: step_id(),
+            alone_of: Vec::new(),
         };
         self.undo.push(step);
         self.redo.clear();
@@ -1022,7 +1031,17 @@ impl Session {
         let selection = std::mem::replace(&mut self.view.selection, step.selection);
         self.prune_selection();
         self.revision += 1;
-        Step { title: step.title, ops, selection, comments, outside: step.outside, states, made: step.made, id: step.id }
+        Step {
+            title: step.title,
+            ops,
+            selection,
+            comments,
+            outside: step.outside,
+            states,
+            made: step.made,
+            id: step.id,
+            alone_of: step.alone_of,
+        }
     }
 
     /// Drops selected ids that no longer exist.

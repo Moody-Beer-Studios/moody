@@ -193,6 +193,31 @@ mod kept {
     }
 
     #[test]
+    fn a_project_set_to_keep_no_history_drops_what_was_kept_and_keeps_none() {
+        let dir = scratch("history_off");
+        let store = Store::create(&dir.join("Song")).unwrap();
+        let (mut s, id, _) = with_plugin("clean");
+        select(&mut s, id);
+        s.run("track.set_pan", json!({ "pan": 0.5 })).unwrap();
+        store.save(s.project()).unwrap();
+        save_history(&store, &mut s).unwrap();
+        let file = store.dir().join(".moody").join("history");
+        assert!(file.exists());
+        s.run("project.keep_history", json!({ "steps": "off" })).unwrap();
+        store.save(s.project()).unwrap();
+        save_history(&store, &mut s).unwrap();
+        assert!(!file.exists());
+        let mut again = reopen(&store);
+        assert_eq!(load_history(&store, &mut again).unwrap(), Kept::None);
+        // A number keeps that many of the newest.
+        s.run("project.keep_history", json!({ "steps": "2" })).unwrap();
+        store.save(s.project()).unwrap();
+        save_history(&store, &mut s).unwrap();
+        let mut again = reopen(&store);
+        assert_eq!(load_history(&store, &mut again).unwrap(), Kept::Steps(2));
+    }
+
+    #[test]
     fn the_history_is_kept_with_the_project_and_undoes_after_opening_again() {
         let dir = scratch("history_kept");
         let store = Store::create(&dir.join("Song")).unwrap();

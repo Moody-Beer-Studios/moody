@@ -122,6 +122,10 @@ const RANGE: &[Param] = &[
 const STEPS: &[Param] = &[Param::num("steps", "How many steps to take back, the last first", None)];
 const GO_TO_STEP: &[Param] =
     &[Param::num("step", "How many steps of the history to leave done, the oldest first; 0 is the start", None)];
+const UNDO_ALONE: &[Param] = &[
+    Param::num("step", "Which step of the history, counted from 1 at the oldest", None),
+    Param::flag("later", "Take back with it the later steps that changed the same things", Some(false)),
+];
 const SECONDS: &[Param] = &[Param::num("seconds", "Distance in seconds; negative is earlier", None)];
 const DB: &[Param] = &[Param::num("db", "Level in decibels", None)];
 const PAN: &[Param] = &[Param::num("pan", "-1 is hard left, 0 the middle, 1 hard right", None)];
@@ -234,6 +238,8 @@ const SECTION_COLOUR: &[Param] = &[
 ];
 const PROJECT_RATE: &[Param] =
     &[Param::text("rate", "Hz or kHz: 48000, 44.1; \"files\" is the rate most of the project's audio files have", None)];
+const KEEP_HISTORY: &[Param] =
+    &[Param::text("steps", "How many undo steps are kept with the project; \"off\" keeps none, \"default\" 2 000", None)];
 const SECTION_ADD: &[Param] = &[
     Param::text("name", "Name; empty numbers the section", Some("")),
     Param::num("at_bar", CURSOR_BAR, Some(0.0)),
@@ -258,6 +264,7 @@ const ALSO: &[(&str, &str)] = &[
     ("edit.undo", "revert, step back"),
     ("edit.undo_steps", "undo history, go back, revert several"),
     ("edit.go_to_step", "undo history, jump to step, go back to, revert to, history window"),
+    ("edit.undo_alone", "selective undo, take back one step, revert one change, undo that only"),
     ("edit.redo", "step forward, again"),
     ("cursor.set", "go to time, jump to time, playhead, position, seconds"),
     ("cursor.to_bar", "go to, goto, go to bar, jump to, locate, playhead, position, beat"),
@@ -308,6 +315,7 @@ const ALSO: &[(&str, &str)] = &[
     ("item.toggle_mute", "silence, disable, enable"),
     ("item.rename", "name, label, title"),
     ("item.set_timebase", "musical, absolute, follow tempo, lock to time"),
+    ("project.keep_history", "undo history, save history, history size, steps kept, project settings"),
     ("project.set_rate", "sample rate, khz, 44.1, 48, 96, project settings, render rate"),
     ("tempo.set", "bpm, speed, tempo change, ramp, accelerando, ritardando"),
     ("tempo.remove_point", "delete tempo change, bpm"),

@@ -661,9 +661,24 @@ impl App {
             output.unwrap_or(Output::MAIN).label(),
             Kind::Pick { command: "track.set_output", param: "to", reset: "master", with: Some(("track", "master")) },
         );
+        let kept = project.props.keep_history;
+        let history = line(
+            "project.history",
+            "project.keep_history",
+            "Undo history",
+            "How many undo steps are kept with the project, beside it in its folder, so that undo reaches back past \
+             closing it. Written at each save; the newest are kept"
+                .into(),
+            match kept {
+                Some(0) => "Not kept".to_string(),
+                n => format!("The last {}", steps_text(n.map_or(moody_core::KEPT_STEPS, |n| n as usize))),
+            },
+            Kind::Pick { command: "project.keep_history", param: "steps", reset: "default", with: None },
+        );
         vec![
             name,
             folder,
+            history.picked(kept.map_or_else(|| "default".to_string(), |n| n.to_string()), "The last 2 000", kept.is_some()),
             rate.picked(
                 project.record_rate.map_or_else(|| "files".to_string(), |rate| rate.to_string()),
                 "As the audio files",
@@ -1811,4 +1826,17 @@ fn pick_args(param: &str, value: &str, with: Option<(&str, &str)>) -> Value {
         args[name] = json!(always);
     }
     args
+}
+
+/// A number of steps as the settings say it: `2 000 steps`.
+pub(crate) fn steps_text(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    format!("{out} step{}", if n == 1 { "" } else { "s" })
 }

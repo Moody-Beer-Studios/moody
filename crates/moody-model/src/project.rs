@@ -68,6 +68,10 @@ pub struct ProjectProps {
     /// the key in force. Written only when there are any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keys: Vec<crate::KeyChange>,
+    /// How many undo steps are kept beside the document (`.moody/history`): none is the
+    /// default, 0 keeps none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_history: Option<u32>,
 }
 
 /// The one track type: it can hold items and child tracks (T-1).
@@ -549,6 +553,7 @@ impl Project {
                 sets: Vec::new(),
                 groups: Vec::new(),
                 keys: Vec::new(),
+                keep_history: None,
             },
             tracks: Vec::new(),
         }
