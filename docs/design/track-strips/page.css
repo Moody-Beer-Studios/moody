@@ -176,7 +176,10 @@ td.k { white-space: nowrap; }
 .sxbars { position: absolute; inset: 2px 0; border-radius: 2px; background: var(--meterback); overflow: hidden; }
 .sxbars i { position: absolute; left: 0; top: 3px; height: 6px; width: 0; background: linear-gradient(90deg, var(--meter) 0 var(--hotx), var(--hot) var(--hotx) 100%) no-repeat; background-size: var(--fw) 100%; }
 .sxbars.st i { top: 0; height: 5px; } .sxbars.st i + i { top: 7px; }
-.sxbars s { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--text); opacity: 0; }
+/* the held peak is the level's own colour: green, and the hot colour above -6 dB */
+.sxbars s { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--meter); opacity: 0; }
+.sxbars s.hot { background: var(--hot); }
+.sxf.muted .sxbars s { filter: saturate(0); }
 .sxf.muted .sxbars i { filter: saturate(0); opacity: .5; }
 .sxf em { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--text) 22%, transparent); }
 /* at rest a handle is dim, so a column of them does not outshine the levels; under the pointer it is the text's colour, held the accent */
