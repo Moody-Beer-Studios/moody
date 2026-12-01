@@ -140,6 +140,20 @@ fn a_frozen_folders_tracks_are_muted_and_its_render_plays() {
 }
 
 #[test]
+fn a_frozen_track_keeps_its_items_and_fx_and_hands_on_its_render_from_its_first_item() {
+    let i = open("song");
+    let t = named(&i.project, "Frozen track");
+    assert!(t.props.freeze.as_ref().is_some_and(|f| f.key.is_empty()), "keyed by the caller once the file is there");
+    assert_eq!(item(t, "Kept").1.start, 7.0);
+    assert_eq!(t.props.fx.len(), 1);
+    assert_eq!(i.renders.len(), 1);
+    assert_eq!((i.renders[0].track, i.renders[0].at), (t.id, 7.0));
+    assert!(i.renders[0].file.ends_with("Audio/frozen-track.wav"));
+    // Its render is no source of the project's: no item plays it.
+    assert!(i.project.sources.iter().all(|s| !s.path.ends_with("frozen-track.wav")));
+}
+
+#[test]
 fn a_track_with_no_name_is_called_by_its_number_and_a_takes_effects_are_reported() {
     let i = open("song");
     let t = named(&i.project, "Track 2");

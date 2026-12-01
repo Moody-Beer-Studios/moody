@@ -486,7 +486,7 @@ fn readelay(data: &[u8], bpm: f64) -> Option<Stock> {
         return Some(("Delay", vec!["every tap, which are off".into()], s.kind("delay")));
     };
     if on.len() > 1 {
-        lost.push(format!("{} of its {} taps, all but the first", on.len() - 1, on.len()));
+        return Some(multi_tap(&on, wet, dry, bpm));
     }
     let eighths = 256.0 * t[3];
     let ms = 10_000.0 * t[2] + eighths * 30_000.0 / bpm.max(1.0);
@@ -506,6 +506,82 @@ fn readelay(data: &[u8], bpm: f64) -> Option<Stock> {
         lost.push("its tap's lowered resolution".into());
     }
     Some(("Delay", lost, s.kind("delay")))
+}
+
+/// ReaDelay with more than one tap as Moody's Multi-tap: each tap on the coarsest grid that
+/// holds them all (a tap counts as on a step within a tenth of one), its level from its
+/// volume and its side from its pan. Multi-tap feeds the whole pattern back, where each of
+/// Reaper's taps feeds back on its own: the strongest tap's feedback is taken.
+fn multi_tap(taps: &[Vec<f64>], wet: f64, dry: f64, bpm: f64) -> Stock {
+    // Each tap's time in quarter notes.
+    let at: Vec<f64> = taps.iter().map(|t| 10_000.0 * t[2] * bpm.max(1.0) / 60_000.0 + 256.0 * t[3] / 2.0).collect();
+    // Moody's grids, coarsest first: (place in `GRIDS`, a step in quarter notes).
+    const GRIDS: [(usize, f64); 5] = [(4, 0.5), (3, 1.0 / 3.0), (2, 0.25), (1, 1.0 / 6.0), (0, 0.125)];
+    let fits = |step: f64| at.iter().all(|q| ((q / step) - (q / step).round()).abs() < 0.1 && (q / step).round() <= 16.0);
+    let (grid, step) = GRIDS.iter().copied().find(|&(_, step)| fits(step)).unwrap_or(GRIDS[4]);
+    let mut s = Params::new();
+    let mut lost = Vec::new();
+    if !fits(step) {
+        lost.push("its taps' exact times, which are moved to the nearest 1/32".into());
+    }
+    s.set("grid", grid as f64, 0.0, 4.0);
+    for n in 1..=16 {
+        s.set(&format!("step_{n}"), 0.0, 0.0, 100.0);
+        s.set(&format!("side_{n}"), 0.0, 0.0, 2.0);
+    }
+    let mut last = 1;
+    let mut dropped = 0;
+    for (t, q) in taps.iter().zip(&at) {
+        let n = ((q / step).round() as usize).clamp(1, 16);
+        if s.0.get(&format!("step_{n}")).is_some_and(|v| *v > 0.0) {
+            dropped += 1;
+            continue;
+        }
+        last = last.max(n);
+        s.set(&format!("step_{n}"), 100.0 * t[9], 0.0, 100.0);
+        let pan = 2.0 * t[10] - 1.0;
+        s.set(
+            &format!("side_{n}"),
+            if pan < -0.33 {
+                1.0
+            } else if pan > 0.33 {
+                2.0
+            } else {
+                0.0
+            },
+            0.0,
+            2.0,
+        );
+    }
+    if dropped > 0 {
+        lost.push(format!("{dropped} taps on a step another holds"));
+    }
+    // 8, 12 or 16 steps: the fewest that hold the last tap.
+    s.set(
+        "steps",
+        if last <= 8 {
+            0.0
+        } else if last <= 12 {
+            1.0
+        } else {
+            2.0
+        },
+        0.0,
+        2.0,
+    );
+    let loudest = taps.iter().max_by(|a, b| a[9].total_cmp(&b[9])).unwrap_or(&taps[0]);
+    let feedback = taps.iter().map(|t| t[4]).fold(0.0, f64::max);
+    s.set("feedback", 100.0 * feedback, 0.0, 95.0);
+    if feedback > 0.01 {
+        lost.push("each tap's own feedback, which Multi-tap has for the whole pattern".into());
+    }
+    s.set("spread", 100.0, 0.0, 100.0);
+    s.set("tone", 0.0, -100.0, 100.0);
+    s.set("swing", 0.0, 0.0, 100.0);
+    s.set("high_cut", 20_000.0 * loudest[5], 1000.0, 20_000.0);
+    s.set("low_cut", 20_000.0 * loudest[6], 20.0, 2000.0);
+    s.set("mix", mix(wet, dry), 0.0, 100.0);
+    ("Multi-tap", lost, s.kind("multi_tap"))
 }
 
 /// ReaVerbate: wet and dry (amplitudes), room size, dampening, width (−1 to 1 as n), delay
@@ -528,15 +604,19 @@ fn reaverbate(data: &[u8]) -> Option<Stock> {
     Some(("Reverb", Vec::new(), s.kind("reverb")))
 }
 
-/// ReaVerb: floats for a version (−9), wet, dry, pre-verb, FFT size, width, pan and two
-/// modes, one more, then the impulse's elements, each a name, a NUL, a `u32` size and its
-/// floats. `ECHOGEN` is an echo generator: its pre-delay and length in ms, a density, the
-/// level it starts at and the level it ends at (rendered: the decay runs between the two
-/// over the length), and two more. `FILT` is a low-pass and a high-pass (24 000 n Hz). An
-/// impulse from a file is not read.
+/// ReaVerb: a version as a negative float, −v floats after it (9 now: wet, dry, pre-verb,
+/// FFT size, width, pan, two modes, one more; 4 in older presets), then the impulse's
+/// elements, each a name, a NUL, a `u32` size and its floats. `ECHOGEN` is an echo
+/// generator: its pre-delay and length in ms, a density, the level it starts at and the
+/// level it ends at (rendered: the decay runs between the two over the length), and two
+/// more. `VERBGEN` is a reverb generator: pre-delay and length in ms, gain, decay (from 0
+/// to 100, see `VERBGEN_DECAY`), one more and stereo. `FILT` is a low-pass and a high-pass
+/// (24 000 n Hz).
 fn reaverb(data: &[u8]) -> Option<Stock> {
     let mut r = Reader { b: data, at: 0 };
-    let head: Vec<f64> = (0..10).map(|_| r.f32()).collect::<Option<_>>()?;
+    let version = r.f32()?;
+    let count = if version < 0.0 && version > -64.0 { -version as usize } else { 9 };
+    let head: Vec<f64> = std::iter::once(Some(version)).chain((0..count).map(|_| r.f32())).collect::<Option<_>>()?;
     let (wet, dry) = (head[1], head[2]);
     let mut s = Params::new();
     let mut lost = Vec::new();
@@ -559,6 +639,12 @@ fn reaverb(data: &[u8]) -> Option<Stock> {
                 // Under 20 dB over its length, the impulse is heard to stop where it is cut.
                 decay = decay.max(len * 60.0 / fall.max(20.0));
             }
+            "VERBGEN" if v.len() >= 4 => {
+                found = true;
+                predelay = predelay.min(v[0]);
+                // Heard to stop where its length cuts it.
+                decay = decay.max(verbgen_decay(v[3]).min((v[1] / 1000.0).max(0.2)));
+            }
             "FILT" if v.len() >= 2 => {
                 high = 24_000.0 * v[0];
                 low = 24_000.0 * v[1];
@@ -567,7 +653,7 @@ fn reaverb(data: &[u8]) -> Option<Stock> {
         }
     }
     if !found {
-        lost.push("its impulse, which no echo generator makes".into());
+        lost.push("its impulse, which no generator makes".into());
         decay = 2.0;
         predelay = 0.0;
     }
@@ -576,10 +662,25 @@ fn reaverb(data: &[u8]) -> Option<Stock> {
     s.set("low_cut", low, 20.0, 1000.0);
     s.set("high_cut", high, 1000.0, 20_000.0);
     s.set("mix", mix(wet, dry), 0.0, 100.0);
-    if head[3] > 0.0 {
+    if head.get(3).is_some_and(|p| *p > 0.0) {
         lost.push("its pre-verb".into());
     }
     Some(("Reverb", lost, s.kind("reverb")))
+}
+
+/// The reverb generator's decay value against the time to fall 60 dB, rendered from
+/// impulses by REAPER (the slope from −5 to −25 dB, with a length long enough not to cut it).
+const VERBGEN_DECAY: [(f64, f64); 8] =
+    [(10.0, 0.166), (30.0, 0.198), (50.0, 0.282), (70.0, 0.508), (85.0, 1.112), (93.85, 2.998), (97.0, 6.271), (99.0, 17.187)];
+
+/// The seconds a reverb generator with `value` takes to fall 60 dB, between the measures
+/// along the log of the time.
+fn verbgen_decay(value: f64) -> f64 {
+    let t = &VERBGEN_DECAY;
+    let i = t.iter().position(|(v, _)| *v >= value).unwrap_or(t.len() - 1).max(1);
+    let ((v0, s0), (v1, s1)) = (t[i - 1], t[i]);
+    let k = ((value - v0) / (v1 - v0)).clamp(0.0, 1.0);
+    (s0.ln() + k * (s1.ln() - s0.ln())).exp()
 }
 
 #[cfg(test)]
@@ -592,5 +693,68 @@ mod tests {
         assert_eq!(plain_name("VST3i: Kontakt 7 (Native Instruments) (64 out)"), "Kontakt 7");
         assert_eq!(plain_name("VST: ReaComp (Cockos)"), "ReaComp");
         assert_eq!(plain_name("CLAP: Surge XT Effects (Surge Synth Team)"), "Surge XT Effects");
+    }
+
+    #[test]
+    fn a_reverb_generators_decay_runs_through_what_reaper_rendered() {
+        for (value, secs) in VERBGEN_DECAY {
+            assert!((verbgen_decay(value) - secs).abs() < 1e-9);
+        }
+        assert!(verbgen_decay(95.0) > 2.998 && verbgen_decay(95.0) < 6.271);
+        assert_eq!(verbgen_decay(100.0), 17.187);
+    }
+
+    fn param(kind: &FxKind, name: &str) -> f64 {
+        let FxKind::Builtin { params, .. } = kind else { panic!("not a built-in") };
+        params[name]
+    }
+
+    /// The taps of ReaDelay's "snare rhythm" in The Great Nothing: a 1/16, a 1/8 and one at
+    /// 0.19 of an eighth, each with its feedback, cuts, volume and pan.
+    #[test]
+    fn readelays_taps_go_onto_a_multi_taps_grid_with_their_levels_and_sides() {
+        let taps: [[f32; 11]; 3] = [
+            [0.0, 1.0, 0.0, 0.5 / 256.0, 0.0535, 0.64, 0.0075, 1.0, 1.0, 1.0, 0.166],
+            [0.0, 1.0, 0.0, 1.0 / 256.0, 0.0590, 0.64, 0.0075, 1.0, 1.0, 0.688, 0.833],
+            [0.0, 1.0, 0.0, 0.1914 / 256.0, 0.3186, 1.0, 0.0074, 1.0, 1.0, 0.5, 0.24],
+        ];
+        let mut data: Vec<u8> = [0u32, 0, 3, 44, 2, 2].iter().flat_map(|v| v.to_le_bytes()).collect();
+        data.extend([0.24f32, 1.0].iter().flat_map(|v| v.to_le_bytes()));
+        data.extend(taps.iter().flatten().flat_map(|v| v.to_le_bytes()));
+        let (builtin, lost, kind) = readelay(&data, 120.0).unwrap();
+        assert_eq!(builtin, "Multi-tap");
+        // The tap at 0.19 of an eighth is on no grid: everything goes onto 1/32, the third tap to step 1.
+        assert_eq!(param(&kind, "grid"), 0.0);
+        let steps: Vec<f64> = (1..=8).map(|n| param(&kind, &format!("step_{n}"))).collect();
+        assert!((steps[0] - 50.0).abs() < 0.01 && steps[1] == 100.0 && (steps[3] - 68.8).abs() < 0.01, "{steps:?}");
+        assert_eq!([2, 4, 1].map(|n| param(&kind, &format!("side_{n}"))), [1.0, 2.0, 1.0]);
+        assert_eq!(param(&kind, "steps"), 0.0);
+        assert!((param(&kind, "feedback") - 31.86).abs() < 0.01);
+        assert!(lost.iter().any(|l| l.contains("1/32")) && lost.iter().any(|l| l.contains("feedback")), "{lost:?}");
+    }
+
+    #[test]
+    fn taps_on_a_coarser_grid_keep_it() {
+        let tap = |eighths: f32| [0.0, 1.0, 0.0, eighths / 256.0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 0.5];
+        let mut data: Vec<u8> = [0u32, 0, 2, 44, 2, 0].iter().flat_map(|v| v.to_le_bytes()).collect();
+        data.extend([1.0f32, 1.0].iter().flat_map(|v| v.to_le_bytes()));
+        data.extend([tap(2.0 / 3.0), tap(4.0 / 3.0)].iter().flatten().flat_map(|v| v.to_le_bytes()));
+        let (_, lost, kind) = readelay(&data, 120.0).unwrap();
+        // A third and two thirds of a quarter: the first two steps of 1/8 triplets.
+        assert_eq!((param(&kind, "grid"), param(&kind, "step_1"), param(&kind, "step_2")), (3.0, 100.0, 100.0));
+        assert!(lost.is_empty(), "{lost:?}");
+    }
+
+    /// "sweetverbo", a preset of REAPER's own in an older layout (version −4): a reverb
+    /// generator of 862 ms at decay 93.85, then an echo generator.
+    #[test]
+    fn reaverbs_older_layout_and_its_reverb_generator_are_read() {
+        let hex = "000080C02AFF743E0000803F000000000000803F5645524247454E00180000000000000091E057441DACB440DEB2BB42C1C88C42000080BF4543484F47454E001C000000CBF8B640B52375425DCDD33FA2C75F3F9951AF3C91CD8C409CC4003F";
+        let data: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+        let (_, lost, kind) = reaverb(&data).unwrap();
+        assert!(lost.is_empty(), "{lost:?}");
+        // The reverb generator decays in 3 s but stops at 863.5 ms; the echo generator's is shorter.
+        assert!((param(&kind, "decay") - 0.8635).abs() < 1e-3, "{}", param(&kind, "decay"));
+        assert_eq!(param(&kind, "predelay"), 0.0);
     }
 }
