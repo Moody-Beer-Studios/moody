@@ -15,9 +15,10 @@
     { id: 'oh', name: 'Overheads', c: 4, d: 1, par: 'drums', vol: -8, pan: 0, st: true, fx: [fx('EQ')], sends: [{ to: 'Room', lvl: -18 }], out: 'Drums', base: -12 },
     { id: 'bass', name: 'Bass', c: 1, d: 0, vol: -5, pan: 0, st: true, inst: true, fx: [fx('Surge XT', { inst: true }), fx('Saturator'), fx('Compressor')], sends: [], out: 'Master', base: -10 },
     { id: 'gtr', name: 'Guitars', c: 2, folder: true, open: true, d: 0, vol: -2, pan: 0, st: true, fx: [fx('EQ')], sends: [], out: 'Master' },
-    { id: 'gl', name: 'Guitar Left', c: 2, d: 1, par: 'gtr', vol: -6, pan: -100, fx: [fx('Helix Native'), fx('Tuner')], sends: [{ to: 'Room', lvl: -14 }], out: 'Guitars', base: -9 },
-    { id: 'gr', name: 'Guitar Right', c: 3, d: 1, par: 'gtr', vol: -6.5, pan: 100, fx: [fx('Helix Native'), fx('Gate')], sends: [{ to: 'Room', lvl: -14 }], out: 'Guitars', base: -9, takes: 3 },
-    { id: 'vox', name: 'Vocal', c: 0, d: 0, vol: -2.5, pan: 0, fx: [fx('EQ'), fx('Compressor'), fx('Saturator'), fx('Delay', { on: false }), fx('Limiter')], sends: [{ to: 'Room', lvl: -9 }], out: 'Master', base: -11, auto: 'read', input: 'in 2' },
+    { id: 'gl', name: 'Guitar Left', c: 2, d: 1, par: 'gtr', vol: -6, pan: -100, fx: [fx('Helix Native'), fx('Tuner')], sends: [{ to: 'Room', lvl: -14 }], out: 'Guitars', base: -9, auto: 'read', rows: [{ n: 'Helix Native · Snapshot', steps: [[2, 'Clean'], [6, 'Crunch'], [10, 'Big Lead'], [14, 'Clean']] }] },
+    { id: 'gr', name: 'Guitar Right', c: 3, d: 1, par: 'gtr', vol: -6.5, pan: 100, fx: [fx('Helix Native'), fx('Gate')], sends: [{ to: 'Room', lvl: -14 }], out: 'Guitars', base: -9, takes: 3, lanes: false, laneC: [0, 1, 4], cuts: [2, 7, 12, 16] },
+    { id: 'vox', name: 'Vocal', c: 0, d: 0, vol: -2.5, pan: 0, fx: [fx('EQ'), fx('Compressor'), fx('Saturator'), fx('Delay', { on: false }), fx('Limiter')], sends: [{ to: 'Room', lvl: -9 }], out: 'Master', base: -11, auto: 'read', input: 'in 2',
+      rows: [{ n: 'Gain', gain: true, pts: [[0, -4], [4, -4], [5, 0], [8, 0], [9.5, -9], [12, -3], [15, -3], [16, -4]] }, { n: 'EQ · Low cut', lo: 20, hi: 400, pts: [[0, .3], [4, .3], [8, .55], [9.5, .2], [16, .3]] }] },
     { id: 'room', name: 'Room', c: 5, d: 0, vol: -12, pan: 0, st: true, fx: [fx('Reverb'), fx('EQ')], sends: [], out: 'Master', base: -8 },
   ];
   const MASTER = { id: 'master', name: 'Master', c: -1, d: 0, vol: 0, pan: 0, st: true, master: true, fx: [fx('EQ'), fx('Compressor')], sends: [], out: 'out 1–2' };
@@ -29,9 +30,20 @@
   // ---------- the sizes: every piece has one place on a sheet of three lines; the header has one width, the height uncovers the lines ----------
   const LINE = 22, X_MSR = 121, X_FX = 190, X_IO = 225, X_PAN = 250, X_F = 272, FW = 88, W = 366, SPAN = 164, SLOT = 80, X_CHAIN = 24, PXB = 40, MASTER_H = 46;
   const SEND = 60, X_IN = 24, X_SENDS = 84, X_OUT = W - 78, H_CHAIN = 46, H_ROUTE = 68, COLS = 3, Y_CHAIN = 24;
-  const S = { H: 46, vx: 0, low: 24, play: true, pos: 0, sel: 'vox', pop: null, held: null, heldPan: null, msg: '', mon: false, monitor: { lvl: -6, dim: false, mono: false, swap: false, mute: false } };
+  const S = { H: 46, vx: 0, auto: false, low: 24, play: true, pos: 0, sel: 'vox', pop: null, held: null, heldPan: null, msg: '', mon: false, monitor: { lvl: -6, dim: false, mono: false, swap: false, mute: false } };
   const rowH = t => t.master ? MASTER_H : t.id === 'vox' ? Math.max(S.H, S.vx) : S.H;
   const shown = () => TR.filter(t => !t.par || by(t.par).open);
+  // under a track's row, as built: a row a take lane, an empty New take row, then the automation rows, each 0.7 of the track's height
+  const subH = t => Math.max(14, Math.round(rowH(t) * .7));
+  function entries() { const out = [];
+    for (const t of shown()) { out.push({ t, kind: 'track', h: rowH(t) });
+      if (t.takes && t.lanes) { for (let i = 0; i < t.takes; i++) out.push({ t, kind: 'take', i, h: subH(t) }); out.push({ t, kind: 'new', h: subH(t) }); }
+      if (S.auto && t.rows) t.rows.forEach((r, i) => out.push({ t, kind: 'auto', i, h: subH(t) })); }
+    return out; }
+  // an automation row's value at a time: in the control's own units for the head, and from 0 to 1 for the plot
+  function valAt(r, pos) { if (r.steps) { let s = r.steps[0]; for (const x of r.steps) if (x[0] <= pos) s = x; return s[1]; }
+    const p = r.pts; for (let i = 1; i < p.length; i++) if (pos <= p[i][0]) { const [a, va] = p[i - 1], [b, vb] = p[i]; return va + (vb - va) * (pos - a) / ((b - a) || 1); } return p[p.length - 1][1]; }
+  const plotY = (r, v) => r.gain ? dbToPos(v) : v, valText = (r, v) => r.steps ? v : r.gain ? dbText(v) + ' dB' : Math.round(r.lo * (r.hi / r.lo) ** v) + ' Hz';
 
   // ---------- pieces ----------
   const dot = on => `<i class="sxdot ${on ? '' : 'off'}" data-k="bypass"></i>`;
@@ -44,7 +56,7 @@
     const p = dbToPos(t.vol), held = S.held === t.id;
     return `<span class="sxf ${held ? 'held' : ''} ${t.mute ? 'muted' : ''}" data-k="fader" data-t="${t.id}" style="width:${w}px">
       <span class="sxbars ${t.st ? 'st' : ''}" style="--fw:${w}px;--hotx:${(dbToPos(-6) * w).toFixed(1)}px"><i data-ml="${t.id}"></i>${t.st ? `<i data-mr="${t.id}"></i>` : ''}<s data-pk="${t.id}"></s></span>
-      <em style="left:${(dbToPos(0) * w).toFixed(1)}px"></em><span class="sxhandle" style="left:${(p * w - 1).toFixed(1)}px"></span><b>${dbText(t.vol)}</b></span>`;
+      <em style="left:${(dbToPos(0) * w).toFixed(1)}px"></em><span class="sxhandle" data-hd="${t.id}" style="left:${(p * w - 1).toFixed(1)}px"></span><b>${dbText(t.vol)}</b></span>`;
   }
 
   // the two doors of a low row: fx (the list of the chain, and a switch for the whole of it) and io (in, sends, out)
@@ -80,8 +92,8 @@
     if (S.drop && S.drop.t === t.id && !S.drop.end && !S.drop.pop) P(X_CHAIN + (S.drop.col != null ? S.drop.col : S.drop.i % COLS) * SLOT - 3, 0, '<i class="sxmark"></i>', 1, null, '', Y_CHAIN + (S.drop.line || 0) * LINE);
     // at the end of the chain's first line, in places of their own: the takes, the automation mode, and a count of the fx the height still covers
     let xe = W - 8;
-    if (t.takes) { xe -= 28; P(xe, 1, `<span class="tb lanes" data-k="takes">${ic('right', 's12')}<span class="cnt">${t.takes}</span></span>`); xe -= 2; }
-    if (t.auto) { xe -= 34; P(xe, 1, `<span class="chip" data-k="auto">${t.auto}</span>`); xe -= 2; }
+    if (t.takes) { xe -= 34; P(xe, 1, `<span class="tb lanes ${t.lanes ? 'on' : ''}" data-k="takes" data-t="${t.id}">${ic(t.lanes ? 'fdown' : 'right', 's12')}<span class="cnt">${t.takes}</span></span>`); xe -= 2; }
+    if (t.auto) { xe -= 34; P(xe, 1, `<span class="chip ${t.auto === 'off' ? 'quiet' : ''}" data-k="auto" data-t="${t.id}">${t.auto}</span>`); xe -= 2; }
     if (more > 0) { xe -= 26; P(xe, 1, `<span class="chip sxmore" data-k="fxbtn" data-t="${t.id}">+${more}</span>`); }
     // the routing, on a line that keeps to the row's bottom, in the order the sound takes: the input, the sends, where it goes
     const ro = routeOp(h), ry = h - LINE - 1;
@@ -92,10 +104,24 @@
     P(X_OUT, 0, outChip(t), ro, null, '', ry);
     return out.join('');
   }
+  function wave(t, a, b, i) { const r = rng(t.id.charCodeAt(0) * 7 + i * 13 + t.id.length), w = (b - a) * PXB, N = Math.round(w / 3); let d = '';
+    for (let k = 0; k < N; k++) { const env = t.hit ? Math.max(.08, 1 - ((k / N * (b - a) * t.hit) % 1) * 3) : .45 + .4 * Math.sin(k * .21 + i) * Math.sin(k * .043); const v = Math.max(.04, env * (.55 + .45 * r())) * 46; d += `M${(k / N * 100).toFixed(2)} ${(50 - v).toFixed(1)}V${(50 + v).toFixed(1)}`; }
+    return `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${d}"/></svg>`; }
   function itemsHTML(t, h) {
-    return (IT[t.id] || []).map(([a, b], i) => { const r = rng(t.id.charCodeAt(0) * 7 + i * 13 + t.id.length), w = (b - a) * PXB, N = Math.round(w / 3); let d = '';
-      for (let k = 0; k < N; k++) { const env = t.hit ? Math.max(.08, 1 - ((k / N * (b - a) * t.hit) % 1) * 3) : .45 + .4 * Math.sin(k * .21 + i) * Math.sin(k * .043); const v = Math.max(.04, env * (.55 + .45 * r())) * 46; d += `M${(k / N * 100).toFixed(2)} ${(50 - v).toFixed(1)}V${(50 + v).toFixed(1)}`; }
-      return `<span class="sxitem" style="left:${a * PXB}px;width:${w - 1}px;--c:var(--t${t.c})">${h >= 34 ? `<b>${esc(t.name)}</b>` : ''}<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${d}"/></svg></span>`; }).join('');
+    return (IT[t.id] || []).map(([a, b], i) => `<span class="sxitem" style="left:${a * PXB}px;width:${(b - a) * PXB - 1}px;--c:var(--t${t.c})">${h >= 34 ? `<b>${esc(t.name)}</b>` : ''}${wave(t, a, b, i)}</span>`).join('');
+  }
+  // a row under a track's: its head keeps to the header's columns (the name's, S's, the fader's), its lane is the take or the curve
+  function subHTML(e, y) {
+    const t = e.t, nx = 22 + t.d * 10, mid = 'top:50%;transform:translateY(-50%)'; let head = `<i class="sxbar" style="left:${t.d * 10}px;background:var(--t${t.c});opacity:.45"></i>`, lane = '';
+    if (e.kind === 'take') { const c = t.laneC[e.i], [a, b] = IT[t.id][0], la = t.cuts[e.i], lb = t.cuts[e.i + 1], w = (b - a) * PXB;
+      head += `<span class="sxsub" style="left:${nx}px;width:${X_MSR + 14 - nx}px;--c:var(--t${c})"><i class="sw"></i><span>Take ${e.i + 1}</span></span><span class="tb s ${t.heard === e.i ? 'on' : ''}" data-k="lanesolo" data-t="${t.id}" data-i="${e.i}" style="position:absolute;left:${X_MSR + 22}px;${mid}">S</span>`;
+      lane = `<span class="sxitem faint" style="left:${a * PXB}px;width:${w - 1}px;--c:var(--t${c})">${wave(t, a, b, e.i + 3)}</span><span class="sxitem lit" style="left:${la * PXB}px;width:${(lb - la) * PXB - 1}px;--c:var(--t${c})"><span style="position:absolute;top:0;bottom:0;left:${-(la - a) * PXB}px;width:${w}px">${wave(t, a, b, e.i + 3)}</span></span>`; }
+    else if (e.kind === 'new') head += `<span class="sxsub quiet" style="left:${nx}px">New take</span>`;
+    else { const r = t.rows[e.i], off = t.auto === 'off';
+      head += `<span class="sxsub" style="left:${nx}px;width:${X_FX - 6 - nx}px"><span>${esc(r.n)}</span></span><span class="sxsub val" data-avt="${t.id}:${e.i}" style="right:${W - X_F + 8}px"></span>${r.steps ? '' : `<span class="sxav ${r.gain ? 'db' : ''}" data-av="${t.id}:${e.i}" style="left:${X_F}px;width:${FW}px;--c:var(--t${t.c})"><i></i></span>`}`;
+      lane = r.steps ? r.steps.map((s, k) => { const b = r.steps[k + 1] ? r.steps[k + 1][0] : 16; return `<span class="sxstep" style="left:${s[0] * PXB}px;width:${(b - s[0]) * PXB - 2}px;--c:var(--t${t.c})">${esc(s[1])}</span>`; }).join('')
+        : `<svg class="sxa ${off ? 'off' : ''}" viewBox="0 0 640 100" preserveAspectRatio="none" style="--c:var(--t${t.c})"><path d="${r.pts.map(([x, v], k) => `${k ? 'L' : 'M'}${x * PXB} ${(12 + (1 - plotY(r, v)) * 76).toFixed(1)}`).join('')}"/></svg>` + r.pts.slice(1, -1).map(([x, v]) => `<i class="sxpt" style="left:${x * PXB}px;top:${(12 + (1 - plotY(r, v)) * 76).toFixed(1)}%;--c:var(--t${t.c})"></i>`).join(''); }
+    return `<div class="sxrow sub ${S.sel === t.id ? 'sel' : ''}" style="top:${y}px;height:${e.h}px"><div class="sxl" style="left:${W}px">${lane}</div><div class="sxh" style="width:${W}px">${head}</div></div>`;
   }
   const ITEMS = {}; // an item's waveform is drawn once
   function rowHTML(t, y, h) {
@@ -127,7 +153,7 @@
     const tick = (db, lbl) => `<i style="left:${(X_F + dbToPos(db) * fw).toFixed(1)}px" class="${db === 0 ? 'z' : ''}"></i>${lbl && (db === 0 || db === -24) ? `<b style="left:${(X_F + dbToPos(db) * fw).toFixed(1)}px">${lbl}</b>` : ''}`;
     const bars = Array.from({ length: 17 }, (_, i) => `<b style="left:${i * PXB + 4}px">${i + 1}</b>`).join('');
     root.querySelector('.sxhead').innerHTML = `<div class="sxcorner" style="width:${W}px">${tick(-48)}${tick(-24, '24')}${tick(-12, '12')}${tick(-6, '6')}${tick(0, '0')}${tick(6, '6')}</div><div class="sxruler" style="left:${W}px">${bars}</div>`;
-    let y = 0; const rows = shown().map(t => { const h = rowH(t), s = rowHTML(t, y, h); y += h; return s; }).join('');
+    let y = 0; const rows = entries().map(e => { const s = e.kind === 'track' ? rowHTML(e.t, y, e.h) : subHTML(e, y); y += e.h; return s; }).join('');
     const x0 = X_F + dbToPos(0) * fw, held = S.held && by(S.held);
     root.querySelector('.sxin').style.height = y + 'px';
     root.querySelector('.sxin').innerHTML = rows + `<i class="sxzero ${held ? 'on' : ''}" style="left:${x0.toFixed(1)}px"></i>${held ? `<i class="sxheld" style="left:${(X_F + dbToPos(held.vol) * fw).toFixed(1)}px"></i>` : ''}<i class="sxplay" style="left:${Math.round(W + S.pos * PXB)}px"></i>`;
@@ -147,6 +173,8 @@
     const sl = document.getElementById('sxHeight'); if (sl && +sl.value !== S.H) sl.value = S.H;
     const ho = document.getElementById('sxHeightOut'); if (ho) ho.textContent = Math.round(S.H) + ' pt';
     document.querySelectorAll('[data-sxa="tall"]').forEach(b => b.classList.toggle('on', S.vx > S.H));
+    document.querySelectorAll('[data-sxa="takes"]').forEach(b => b.classList.toggle('on', !!by('gr').lanes));
+    document.querySelectorAll('[data-sxa="auto"]').forEach(b => b.classList.toggle('on', S.auto));
     popRender();
     meters(0);
   }
@@ -163,6 +191,8 @@
   // ---------- levels ----------
   const sum = (...d) => { const p = d.reduce((a, x) => a + 10 ** (x / 10), 0); return p > 0 ? 10 * Math.log10(p) : -150; };
   function meters(dt) {
+    // a track that reads its automation: the fader's handle follows the Gain row
+    if (S.play) for (const t of TR) if (t.rows && t.auto !== 'off' && S.held !== t.id) { const g = t.rows.find(r => r.gain); if (g) t.vol = Math.round(valAt(g, S.pos) * 10) / 10; }
     const anySolo = TR.some(t => t.solo), soloed = t => t.solo || (t.par && by(t.par).solo) || (t.folder && TR.some(c => c.par === t.id && c.solo));
     const raw = {};
     for (const t of TR) if (!t.folder) { const L = LV[t.id], has = S.play && (t.id === 'room' || (IT[t.id] || []).some(([a, b]) => S.pos >= a && S.pos < b));
@@ -179,6 +209,9 @@
     root.querySelectorAll('[data-ml]').forEach(el => { el.style.width = (dbToPos(LV[el.dataset.ml].l) * fw).toFixed(1) + 'px'; });
     root.querySelectorAll('[data-mr]').forEach(el => { el.style.width = (dbToPos(LV[el.dataset.mr].r) * fw).toFixed(1) + 'px'; });
     root.querySelectorAll('[data-pk]').forEach(el => { const p = LV[el.dataset.pk].pk; el.style.left = (dbToPos(p) * fw).toFixed(1) + 'px'; el.style.opacity = p > -60 ? 1 : 0; el.classList.toggle('hot', p > -6); });
+    root.querySelectorAll('[data-hd]').forEach(el => { const tt = by(el.dataset.hd); el.style.left = (dbToPos(tt.vol) * fw - 1).toFixed(1) + 'px'; if (el.nextElementSibling) el.nextElementSibling.textContent = dbText(tt.vol); });
+    root.querySelectorAll('[data-avt]').forEach(el => { const [id, i] = el.dataset.avt.split(':'), r = by(id).rows[+i]; el.textContent = valText(r, valAt(r, S.pos)); });
+    root.querySelectorAll('[data-av]').forEach(el => { const [id, i] = el.dataset.av.split(':'), r = by(id).rows[+i], p = plotY(r, valAt(r, S.pos)); if (r.gain) el.firstChild.style.left = (p * fw - 1).toFixed(1) + 'px'; else el.firstChild.style.width = (p * 100).toFixed(1) + '%'; });
     root.querySelectorAll('[data-gr]').forEach(el => { const [id] = el.dataset.gr.split(':'), l = Math.max(LV[id].l, LV[id].r); el.style.width = clamp((l + 22) * 4, 0, 100) + '%'; });
   }
   let seen = true, last = 0;
@@ -216,8 +249,9 @@
     else if (k === 'addsend') say(`Add a send from ${t.name}: asks in the palette where to`);
     else if (k === 'out') say(`Where ${t.name} goes: asks in the palette`);
     else if (k === 'input') say(`The input of ${t.name}: the menu of inputs`);
-    else if (k === 'auto') say('The automation mode: its menu, as built');
-    else if (k === 'takes') say('Shows the take lanes, as built');
+    else if (k === 'auto') { const m = ['off', 'read', 'touch', 'latch']; t.auto = m[(m.indexOf(t.auto) + 1) % 4]; say(`${t.name} ${t.auto === 'off' ? 'plays no automation' : t.auto + 's its automation'}: a click steps through off, read, touch, latch, as built`); }
+    else if (k === 'takes') { t.lanes = !t.lanes; say(t.lanes ? `The take lanes of ${t.name}, under its row: each lane's S is in the S column` : ''); }
+    else if (k === 'lanesolo') { t.heard = t.heard === +el.dataset.i ? null : +el.dataset.i; say(t.heard == null ? '' : `Take ${t.heard + 1} of ${t.name}, heard alone`); }
     else if (k === 'mixh') { if (S.H >= H_ROUTE - 1) setH(S.low, 190); else { S.low = S.H; setH(H_ROUTE, 190); } }
     else if (k === 'play') { S.play = !S.play; }
     else if (k === 'mon') { S.mon = !S.mon; }
@@ -242,7 +276,7 @@
           pop.querySelectorAll('[data-k="slot"]').forEach(el => { const r = el.getBoundingClientRect(); if (e.clientY > r.top + r.height / 2) i++; }); if (tt.fx[0] && tt.fx[0].inst) i = Math.max(1, i);
           S.drop = { t: tt.id, i, pop: true }; say(`${e.altKey ? 'Copy' : 'Move'} ${name} to ${tt.name}, place ${i + 1} of its chain. ⌥ copies`); }
         else { const rows = root.querySelector('.sxrows'), rr = rows.getBoundingClientRect(), mr = root.querySelector('.sxmaster').getBoundingClientRect(); let tt = null;
-          if (e.clientY >= mr.top && e.clientY < mr.bottom) tt = MASTER; else if (e.clientY >= rr.top && e.clientY < rr.bottom) { let yy = e.clientY - rr.top + rows.scrollTop; for (const t of shown()) { yy -= rowH(t); if (yy < 0) { tt = t; break; } } }
+          if (e.clientY >= mr.top && e.clientY < mr.bottom) tt = MASTER; else if (e.clientY >= rr.top && e.clientY < rr.bottom) { let yy = e.clientY - rr.top + rows.scrollTop; for (const en of entries()) { yy -= en.h; if (yy < 0) { tt = en.kind === 'track' ? en.t : null; break; } } }
           if (tt && rowH(tt) >= H_CHAIN) { const px = e.clientX - root.getBoundingClientRect().left, top = root.querySelector(`[data-row="${tt.id}"]`).getBoundingClientRect().top, n = tt.fx.length;
             let line = clamp(Math.floor((e.clientY - top - Y_CHAIN) / LINE), 0, Math.min(chainLines(rowH(tt)) - 1, Math.floor(n / COLS))), col = clamp(Math.round((px - X_CHAIN) / SLOT), 0, COLS), i = Math.min(line * COLS + col, n);
             if (tt.fx[0] && tt.fx[0].inst) i = Math.max(1, i); if (i < line * COLS + col) col = i - line * COLS; if (i === 0) col = 0;
@@ -270,6 +304,8 @@
     if (a === 'fx') { S.pop = null; openPop('fx', 'vox'); say("The Vocal's chain, as a list: the fx button of the first line opens it at every height"); }
     if (a === 'io') { S.pop = null; openPop('io', 'vox'); say("The Vocal's routing: the io button of the first line opens it at every height"); }
     if (a === 'tall') { S.pop = null; delete tweens.vx; if (S.vx > S.H) glide('vx', S.H, 190, () => { S.vx = 0; }); else { S.vx = S.H; glide('vx', Math.max(90, S.H + 22), 190); } }
+    if (a === 'takes') { const g = by('gr'); g.lanes = !g.lanes; say(g.lanes ? "Guitar Right's take lanes, under its row. T shows and hides every track's, as built" : ''); }
+    if (a === 'auto') { S.auto = !S.auto; say(S.auto ? "The automation rows, under their tracks: the Vocal reads its Gain row, and its fader's handle follows. A shows and hides them all, as built" : ''); }
     if (a === 'arm') { const v = by('vox'); v.arm = !v.arm; say(v.arm ? 'The Vocal is armed: its input is lit on the bottom line, and io on a low row' : ''); }
     render(); }));
 
