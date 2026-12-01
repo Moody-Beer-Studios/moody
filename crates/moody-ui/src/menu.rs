@@ -154,14 +154,14 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 crate::properties::SELECT_ITEMS,
                 crate::properties::REVEAL,
             ],
-            &["project.set_rate"],
+            &["project.set_rate", "project.keep_history"],
             &["drum_maps.open_file"],
         ],
     ),
     (
         "Edit",
         &[
-            &["edit.undo", "edit.redo", "edit.undo_steps", "edit.go_to_step", crate::historywindow::TOGGLE],
+            &["edit.undo", "edit.redo", "edit.undo_steps", "edit.go_to_step", "edit.undo_alone", crate::historywindow::TOGGLE],
             &["select.all_items", "select.none"],
             &["snap.toggle"],
             &["range.set", "range.clear", "range.toggle", "range.from_selection", "range.from_section"],

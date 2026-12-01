@@ -994,6 +994,11 @@ impl App {
         // What an unlit button is filled with: the line colour is the selected header's own.
         let quiet = self.theme.quiet_on(track_selected);
         head_clip.rect_filled(Rect::from_min_max(pos2(rect.left(), y0), pos2(lanes.left() - 1.0, y1 - 1.0)), 0.0, head);
+        // A line of the History window under the pointer lights the tracks it touched.
+        if self.history_shown() && self.history.lit.contains(&track.id) {
+            let ring = Rect::from_min_max(pos2(rect.left(), y0), pos2(lanes.left() - 1.0, y1 - 1.0));
+            head_clip.rect_stroke(ring, 0.0, egui::Stroke::new(1.5, self.theme.accent), egui::StrokeKind::Inside);
+        }
         // At the header's edge, square and the row's full height, as the header's background.
         let x = bar_x(rect.left(), t.depth);
         head_clip.rect_filled(

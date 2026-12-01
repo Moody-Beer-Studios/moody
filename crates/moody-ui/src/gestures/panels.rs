@@ -79,6 +79,9 @@ pub(crate) const RENDER_REST: Place = Place(R, "Render panel elsewhere");
 const H: Zone = Zone::HistoryWindow;
 pub(crate) const HISTORY_STEP: Place = Place(H, "Line of a step");
 pub(crate) const HISTORY_MARK: Place = Place(H, "Line of the start, or of where the project was saved");
+pub(crate) const HISTORY_ALONE: Place = Place(H, "Alone at the end of a step's line");
+pub(crate) const HISTORY_BOTH: Place = Place(H, "Undo both, under a step that cannot go alone");
+pub(crate) const HISTORY_CANCEL: Place = Place(H, "Cancel, under a step that cannot go alone");
 pub(crate) const HISTORY_LIST: Place = Place(H, "Anywhere over the list of steps");
 pub(crate) const HISTORY_REST: Place = Place(H, "Undo history elsewhere");
 
@@ -124,6 +127,9 @@ const ACTED: &[Place] = &[
     RENDER_REST,
     HISTORY_STEP,
     HISTORY_MARK,
+    HISTORY_ALONE,
+    HISTORY_BOTH,
+    HISTORY_CANCEL,
     HISTORY_REST,
 ];
 /// Every place of the four panels that takes a press.
@@ -173,6 +179,9 @@ const PRESSED: &[Place] = &[
     RENDER_REST,
     HISTORY_STEP,
     HISTORY_MARK,
+    HISTORY_ALONE,
+    HISTORY_BOTH,
+    HISTORY_CANCEL,
     HISTORY_REST,
 ];
 
@@ -239,6 +248,13 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[HISTORY_STEP], Click, ANY, Keys::ANY, "Goes to the state after that step: the steps between are undone or redone at once, each still a step of undo or redo. Going there is not a step itself. On the press.")
         .cursor("PointingHand"),
     on(&[HISTORY_MARK], Click, ANY, Keys::ANY, "Goes to the project as it was opened (the first line), or as it was saved. On the press.")
+        .cursor("PointingHand"),
+    on(&[HISTORY_ALONE], Click, ANY, Keys::ANY, "Takes back that step only, as a new step, and keeps every later one: only what it changed is set back. When a later step changed the same thing, a line under it asks instead. On the press.")
+        .when("Over a done line that was not taken back alone already, nor is outside the project")
+        .cursor("PointingHand"),
+    on(&[HISTORY_BOTH], Click, ANY, Keys::ANY, "Takes back the step and the later steps that changed the same things, as one new step. On the press.")
+        .cursor("PointingHand"),
+    on(&[HISTORY_CANCEL], Click, ANY, Keys::ANY, "Leaves the step as it is, and the question goes. On the press.")
         .cursor("PointingHand"),
     on(&[HISTORY_LIST], Wheel, ANY, Keys::ANY, "Scrolls the steps, no further than the last."),
     nothing(&[HISTORY_REST], Click, ANY, Keys::ANY, "the room under the steps and the foot take no press"),

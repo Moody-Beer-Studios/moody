@@ -315,6 +315,16 @@ impl App {
                 choices.extend(rates.iter().map(|r| Choice::new(format!("{} kHz", rate_text(*r)), r.to_string())));
                 Some(choices)
             }
+            ("project.keep_history", "steps") => {
+                let default = crate::settingswindow::steps_text(moody_core::KEPT_STEPS);
+                let mut choices = vec![Choice::new(format!("The last {default}"), "default").noted("as it comes")];
+                choices.extend(
+                    [200usize, 500, 1_000, 5_000, 10_000]
+                        .map(|n| Choice::new(format!("The last {}", crate::settingswindow::steps_text(n)), n.to_string())),
+                );
+                choices.push(Choice::new("Not kept", "off").noted("undo ends when the project closes"));
+                Some(choices)
+            }
             ("track.set_output", "to") => {
                 let channels = self.engine.channels().unwrap_or(8).max(2);
                 let mut choices =

@@ -593,7 +593,7 @@ fn a_project_setting_changed_in_the_window_is_one_undo_step_and_is_saved_with_th
     let store = rig.app.store().expect("the idea is saved").clone();
     rig.key(Key::Comma, CMD);
     show(&mut rig, "Project");
-    assert_eq!(found(&rig), ["project.name", "project.folder", "project.rate", "project.master"]);
+    assert_eq!(found(&rig), ["project.name", "project.folder", "project.history", "project.rate", "project.master"]);
     let heading = rig.texts_in(rig.app.settings_layout().unwrap().heads[0].1);
     assert_eq!(heading, ["Project", "The open project's: saved with it, and every change is an undo step"]);
     // Its name and folder are told, and the folder is shown in the Finder.
@@ -618,6 +618,17 @@ fn a_project_setting_changed_in_the_window_is_one_undo_step_and_is_saved_with_th
     let saved = moody_core::Store::open(store.dir()).unwrap().1;
     assert_eq!(saved.record_rate, Some(96_000));
     assert!(!Rig::home("settings-window-project").join("settings.toml").exists());
+
+    // How much undo history is kept with it, and none.
+    assert_eq!(row(&rig, "project.history").value, "The last 2 000 steps");
+    choose(&mut rig, "project.history", "Not kept");
+    assert_eq!(rig.app.session().project().props.keep_history, Some(0));
+    assert_eq!(row(&rig, "project.history").value, "Not kept");
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.app.session().project().props.keep_history, None);
+    rig.key(Key::Comma, CMD);
+    show(&mut rig, "Project");
 
     // The master's outputs, the same way: the action the mixer runs.
     choose(&mut rig, "project.master", "Outputs 3–4");

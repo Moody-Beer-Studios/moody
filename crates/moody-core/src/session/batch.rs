@@ -64,6 +64,7 @@ impl Session {
                 states: Vec::new(),
                 made,
                 id: super::step_id(),
+                alone_of: Vec::new(),
             });
             let forwards = self.changes.split_off(changes).into_iter().flat_map(|change| change.ops).collect();
             self.changes.push(Change { title: title.into(), ops: forwards });

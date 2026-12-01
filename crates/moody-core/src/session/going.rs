@@ -28,6 +28,8 @@ impl Session {
             items: 0,
             project: false,
             settings: step.states.iter().map(|(fx, _)| *fx).collect(),
+            gone: self.taken_back(step.id),
+            outside: step.outside.is_some(),
         };
         let mut items = Vec::new();
         let track = |id: TrackId, line: &mut HistoryLine| {

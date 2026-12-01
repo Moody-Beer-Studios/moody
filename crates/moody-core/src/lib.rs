@@ -44,7 +44,7 @@ pub use automation::write as write_automation;
 pub use crossfade::CROSSFADE_MAX;
 pub use flatten::{Flatten, FlattenPlan, Flattened, flatten, flatten_plan};
 pub use groups::NEAR as GROUP_NEAR;
-pub use history::{KEPT_STEPS, Kept, load_history, save_history};
+pub use history::{KEPT_STEPS, Kept, kept_steps, load_history, save_history};
 pub use inplace::{Rendered, add_rendered, in_place_refusal};
 pub use journal::Journal;
 pub use levels::loudness;

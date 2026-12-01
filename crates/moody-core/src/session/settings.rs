@@ -30,6 +30,7 @@ impl Session {
             states: vec![(fx, before)],
             made: now_secs(),
             id: super::step_id(),
+            alone_of: Vec::new(),
         });
         self.redo.clear();
         true
@@ -184,5 +185,6 @@ fn step_of(v: &Value) -> Result<Step, String> {
         states,
         made: v["made"].as_u64().unwrap_or(0),
         id: super::step_id(),
+        alone_of: Vec::new(),
     })
 }

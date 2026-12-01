@@ -75,6 +75,23 @@ pub(super) fn actions() -> Vec<ActionDef> {
             }
             t.apply(Op::SetRecordRate(rate))
         }),
+        edit("project.keep_history", "Keep the undo history with the project", GLOBAL, KEEP_HISTORY, always, |t, a| {
+            let steps = match a.text("steps").trim() {
+                "default" | "" => None,
+                "off" | "no" | "none" => Some(0),
+                n => Some(
+                    n.replace([' ', ',', '_'], "")
+                        .parse::<u32>()
+                        .map_err(|_| Error::Refused(format!("“{n}” is not a number of steps, \"off\" or \"default\"")))?,
+                ),
+            };
+            if steps == t.project().props.keep_history {
+                return Ok(());
+            }
+            let mut props = t.project().props.clone();
+            props.keep_history = steps;
+            t.apply(Op::SetProject { props })
+        }),
         edit("section.add", "Add section", TIMELINE, SECTION_ADD, always, add_section),
         edit("marker.add", "Add marker", TIMELINE, MARKER_ADD, always, |t, a| {
             let name = match a.text("name").trim() {

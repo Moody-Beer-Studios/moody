@@ -29,12 +29,20 @@ fn path(store: &Store) -> PathBuf {
 /// `Store::save` succeeded. Written aside and renamed into place, so that a crash leaves
 /// the old history or the new one.
 pub fn save_history(store: &Store, session: &mut Session) -> Result<(), StoreError> {
+    let path = path(store);
+    let steps = kept_steps(session);
+    if steps == 0 {
+        // Not kept: what was kept before goes.
+        return match fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(io(&path)(e)),
+            _ => Ok(()),
+        };
+    }
     let (len, hash) = fingerprint(&store.document())?;
-    let mut history = session.history_json(KEPT_STEPS);
+    let mut history = session.history_json(steps);
     history["history"] = json!(VERSION);
     history["len"] = json!(len);
     history["hash"] = json!(hash);
-    let path = path(store);
     let dir = path.parent().expect("the history is inside a folder");
     fs::create_dir_all(dir).map_err(io(dir))?;
     let scratch = dir.join("history.tmp");
@@ -43,6 +51,11 @@ pub fn save_history(store: &Store, session: &mut Session) -> Result<(), StoreErr
     let bytes = out.finish().map_err(io(&scratch))?;
     fs::write(&scratch, bytes).map_err(io(&scratch))?;
     fs::rename(&scratch, &path).map_err(io(&path))
+}
+
+/// How many steps the project keeps, as its setting says (Settings › Project).
+pub fn kept_steps(session: &Session) -> usize {
+    session.project().props.keep_history.map_or(KEPT_STEPS, |n| n as usize)
 }
 
 /// What reading the history found.
@@ -60,6 +73,9 @@ pub enum Kept {
 /// document as `Store::open` read it, before anything is changed. A file that cannot be
 /// read is an error, and the session's history stays empty.
 pub fn load_history(store: &Store, session: &mut Session) -> Result<Kept, StoreError> {
+    if kept_steps(session) == 0 {
+        return Ok(Kept::None);
+    }
     let path = path(store);
     let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,

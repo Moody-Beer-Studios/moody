@@ -95,3 +95,65 @@ fn the_status_lines_undo_list_ends_with_the_whole_history_and_the_window_keeps_t
     assert!(rig.app.history_shown());
     rig.task_keeps_to_its_room("Undo history", "the history");
 }
+
+/// The pointer rests on the `n`th line: its tip, and the headers it lights.
+fn rest_on(rig: &mut Rig, n: usize) -> Vec<String> {
+    rig.move_to(row(rig, HistoryRow::Step(n)).center(), NONE);
+    rig.wait(1.0);
+    rig.frame(vec![], NONE);
+    rig.frame(vec![], NONE);
+    rig.texts().into_iter().map(|(_, text)| text).collect()
+}
+
+#[test]
+fn a_line_under_the_pointer_says_what_it_changed_and_lights_the_track() {
+    let mut rig = panned("history-tip");
+    let (total, _) = rig.app.session().history_len();
+    let texts = rest_on(&mut rig, total);
+    let name = rig.tracks()[0].props.name.clone();
+    assert!(texts.iter().any(|t| *t == format!("Pan of {name}, R30 → R40")), "{texts:?}");
+    assert_eq!(rig.app.history_lit(), [rig.track_ids()[0]]);
+    rig.look_at("lit-header", rig.head(0).rect.expand(4.0));
+}
+
+#[test]
+fn alone_takes_back_one_step_and_a_step_changed_again_asks_for_both() {
+    let mut rig = panned("history-alone");
+    let (total, _) = rig.app.session().history_len();
+    let id = rig.track_ids()[0];
+    rig.app.session_mut().run("track.rename", json!({ "name": "Low end" })).unwrap();
+    rig.frame(vec![], NONE);
+    // The last pan goes alone: the rename after it stays.
+    rest_on(&mut rig, total);
+    let (n, alone) = rig.app.history_layout().and_then(|l| l.alone).expect("Alone under the pointer");
+    assert_eq!(n, total);
+    rig.click(alone.center(), NONE);
+    assert_eq!(pan(&rig), 0.3);
+    assert_eq!(rig.tracks()[0].props.name, "Low end");
+    assert!(rig.status().iter().any(|m| m.contains("alone, as a new step")), "{:?}", rig.status());
+    assert!(rig.texts_in(row(&rig, HistoryRow::Step(total))).iter().any(|t| t.starts_with("taken back at ")));
+    rig.look("taken-back");
+
+    // The second pan was panned again twice after, and the last of those taken back: a
+    // line asks.
+    rest_on(&mut rig, total - 2);
+    let (_, alone) = rig.app.history_layout().and_then(|l| l.alone).expect("Alone under the pointer");
+    rig.click(alone.center(), NONE);
+    assert_eq!(pan(&rig), 0.3, "nothing yet");
+    let ask = row(&rig, HistoryRow::Ask(total - 2));
+    assert!(rig.texts_in(ask).iter().any(|t| t.contains("was changed again by 3 later steps")), "{:?}", rig.texts_in(ask));
+    rig.look("asks");
+    let layout = rig.app.history_layout().unwrap();
+    // Cancel leaves it; asked again, Undo both takes both back as one step.
+    rig.click(layout.cancel.unwrap().center(), NONE);
+    assert!(rig.app.history_layout().unwrap().both.is_none());
+    rest_on(&mut rig, total - 2);
+    let (_, alone) = rig.app.history_layout().and_then(|l| l.alone).unwrap();
+    rig.click(alone.center(), NONE);
+    rig.click(rig.app.history_layout().unwrap().both.unwrap().center(), NONE);
+    assert_eq!(pan(&rig), 0.1);
+    assert_eq!(rig.tracks()[0].props.name, "Low end");
+    rig.key(Key::Z, CMD);
+    assert_eq!(pan(&rig), 0.3);
+    let _ = id;
+}
