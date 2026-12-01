@@ -3,7 +3,7 @@
 //! project as `reaper-import.txt`.
 
 use moody_core::Store;
-use moody_engine::{Audio, freeze};
+use moody_engine::{Audio, decode, freeze};
 use moody_model::{Track, TrackId};
 use moody_reaper::{Media, Rpp};
 use std::path::{Path, PathBuf};
@@ -14,7 +14,8 @@ usage: moody import-reaper SONG.rpp [FOLDER]
 Makes a Moody project in FOLDER (by default `SONG` beside SONG.rpp) from the Reaper
 project: tracks and folders, items with their takes and lanes, fades, play rates and
 stretch markers, the mix and its sends and effects, the tempo map, markers and regions,
-MIDI, and frozen tracks on Reaper's renders. The audio stays where Reaper keeps it.
+MIDI, and frozen tracks on Reaper's renders. The audio stays where Reaper keeps it; the
+sound of MPEG files (MP3, video) is converted to WAV in the project's `audio/`.
 ";
 
 pub fn main(args: &[String]) -> i32 {
@@ -45,13 +46,9 @@ fn run(path: &Path, folder: Option<PathBuf>) -> Result<(), String> {
     let dir = moody_core::canonical(path.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
     let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
     let folder = folder.unwrap_or_else(|| dir.join(&stem));
-    let mut probe = |file: &Path| -> Result<Media, String> {
-        let (rate, channels, frames) = Audio::probe_wav(file).map_err(|e| e.to_string())?;
-        let hash = moody_analysis::content_hash(file).map_err(|e| e.to_string())?;
-        Ok(Media { rate, channels, frames, hash })
-    };
-    let mut imported = moody_reaper::import(&rpp, &dir, &mut probe);
     let store = Store::create(&folder).map_err(|e| e.to_string())?;
+    let mut probe = |file: &Path| probe(file, &store);
+    let mut imported = moody_reaper::import(&rpp, &dir, &mut probe);
     for source in &mut imported.project.sources {
         source.path = store.source_path(Path::new(&source.path));
     }
@@ -66,6 +63,23 @@ fn run(path: &Path, folder: Option<PathBuf>) -> Result<(), String> {
     std::fs::write(&kept, format!("From {}\n\n{report}", path.display())).map_err(|e| format!("{}: {e}", kept.display()))?;
     println!("{}\n{report}", store.document().display());
     Ok(())
+}
+
+/// What `file` is. A WAV stays where Reaper keeps it; the sound of an MPEG file (a video,
+/// an MP3) is converted to a WAV in the project's `audio/`, as the window's import does,
+/// and the source plays that.
+fn probe(file: &Path, store: &Store) -> Result<Media, String> {
+    if decode::kind(file).is_none() {
+        let (rate, channels, frames) = Audio::probe_wav(file).map_err(|e| e.to_string())?;
+        let hash = moody_analysis::content_hash(file).map_err(|e| e.to_string())?;
+        return Ok(Media { rate, channels, frames, hash, file: None });
+    }
+    let dir = store.audio_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let to = decode::wav_path(&dir, file);
+    let format = decode::convert(file, &to).map_err(|e| e.to_string())?;
+    let hash = moody_analysis::content_hash(&to).map_err(|e| e.to_string())?;
+    Ok(Media { rate: format.rate, channels: format.channels, frames: format.frames, hash, file: Some(to) })
 }
 
 /// Puts Reaper's render of each track frozen there in the project's freeze folder, and keys

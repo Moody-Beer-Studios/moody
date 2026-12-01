@@ -28,6 +28,9 @@ pub struct Media {
     pub frames: u64,
     /// Its content hash, as Moody keys its caches.
     pub hash: String,
+    /// The file Moody plays in its place, where the caller converted it (the sound of a
+    /// video, an MP3): the source points there.
+    pub file: Option<PathBuf>,
 }
 
 /// The project made, with every source's path absolute, and what did not come across.
@@ -122,7 +125,7 @@ impl Cx<'_> {
             Ok(m) => {
                 let source = Source {
                     id: SourceId::new(),
-                    path: path.to_string_lossy().into_owned(),
+                    path: m.file.as_ref().unwrap_or(&path).to_string_lossy().into_owned(),
                     hash: m.hash,
                     rate: m.rate,
                     channels: m.channels,
@@ -611,7 +614,8 @@ fn make(item: &Chunk, take: &Take, first: bool, track: &str, cx: &mut Cx) -> Opt
             }
             made
         }
-        Some("WAVE" | "FLAC" | "MP3" | "VORBIS" | "OPUS" | "WAVPACK") | None => {
+        // VIDEO: its sound, where the caller can read it (an MPEG file, `Media::file`).
+        Some("WAVE" | "FLAC" | "MP3" | "VORBIS" | "OPUS" | "WAVPACK" | "VIDEO") | None => {
             let file = source.get("FILE")?.into_iter().next()?;
             let (id, _) = cx.source(&file)?;
             let mut made = Item::new(id, start, len, soffs);

@@ -16,6 +16,7 @@ fn probe(path: &Path) -> Result<Media, String> {
         channels: s.channels,
         frames: r.duration() as u64,
         hash: path.file_name().unwrap().to_string_lossy().into(),
+        file: None,
     })
 }
 
