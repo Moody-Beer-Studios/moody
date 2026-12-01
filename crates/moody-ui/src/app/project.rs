@@ -370,8 +370,9 @@ impl App {
     }
 
     /// Adds a WAV file as an item at `at` seconds, on `track` or on a new track: what a
-    /// drop and "Import…" do (a MIDI file goes to `import_midi`, on the project's tempo).
-    /// The file stays where it is; its audio is decoded in the background.
+    /// drop and "Import…" do (a MIDI file goes to `import_midi`, on the project's tempo; an
+    /// MP3 or a video is converted first, `import_converted`). The file stays where it is;
+    /// its audio is decoded in the background.
     pub(crate) fn import(&mut self, path: &Path, at: f64, track: Option<TrackId>) {
         self.import_with(path, at, track, crate::midifile::Tempo::Project);
     }
@@ -387,11 +388,15 @@ impl App {
         if crate::midifile::is_midi_file(path) {
             return self.import_midi(path, at, track, how);
         }
+        if moody_engine::decode::kind(path).is_some() {
+            self.import_converted(path, at, track);
+            return None;
+        }
         self.import_audio(path, at, track);
         None
     }
 
-    pub(super) fn import_audio(&mut self, path: &Path, at: f64, track: Option<TrackId>) {
+    pub(crate) fn import_audio(&mut self, path: &Path, at: f64, track: Option<TrackId>) {
         let file = moody_core::canonical(path).unwrap_or_else(|_| path.to_path_buf());
         let probed = Audio::probe_wav(&file).map_err(|e| e.to_string());
         let hashed = content_hash(&file).map_err(|e| format!("{}: {e}", file.display()));

@@ -36,7 +36,7 @@ still to be confirmed by the M0 spikes.
 | Language | Rust | Real-time safety without a GC, one binary, fast start, good cross-platform story |
 | Audio / MIDI I/O | `cpal`, `midir` | CoreAudio, WASAPI/ASIO, ALSA/JACK/PipeWire behind one API |
 | Plugin hosting | CLAP first (directly on `clap-sys`), then VST3, then AU | CLAP is the simplest to host well; VST3 is required; AU for Mac-only plugins |
-| File decode / encode | `symphonia`, `hound`, FLAC/MP3/Opus encoders | Pure Rust where possible |
+| File decode / encode | `hound` (WAV), `rusty_mp3` (MPEG audio, and MP3 renders), the system's decoder for AAC (macOS), `flacenc` | Pure Rust where possible; no copyleft (symphonia is MPL) |
 | Resampling | own windowed-sinc, read by position | Per-source, real-time and offline qualities; no state, so seeks and rate changes cannot drift (sound spike) |
 | Time-stretch | Moody's own WSOLA in `moody-dsp` (Signalsmith Stretch, MIT, was the plan) | Builds with no C++ and no new dependency; stateless playback gives the same samples wherever playback starts and keeps an edit group's mics in phase; swappable behind `Stretcher` |
 | Pitch | Moody's own in `moody-dsp::pitch`: detection in the spirit of pYIN, a mark on every period, TD-PSOLA | No library and no licence to weigh; planned then played statelessly, as the stretcher; unshifted it gives the input back to the bit; swappable behind `Shifter` |

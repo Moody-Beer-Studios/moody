@@ -30,6 +30,11 @@ rusty_mp3 = "1.2.2"
 # A render runs at a lower priority than the audio and the window.
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
+# The sound of MPEG-4 files (AAC), through the system's decoder (`decode/apple.rs`). In the
+# build already, through cpal; Zlib, Apache-2.0 or MIT.
+objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["std", "AudioFile", "ExtendedAudioFile", "objc2-core-foundation", "objc2-core-audio-types"] }
+objc2-core-audio-types = { version = "0.3", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFURL"] }
 
 [dev-dependencies]
 moody-core = { path = "../moody-core" }
