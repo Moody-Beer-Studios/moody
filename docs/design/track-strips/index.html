@@ -18,12 +18,12 @@
 
   <div class="sxwrap">
     <div class="stagebar"><span>Row height:</span><input type="range" id="sxHeight" min="24" max="120" value="46" aria-label="Row height"><output id="sxHeightOut"></output>
-      <button class="chipbtn" data-sxh="24">24</button><button class="chipbtn" data-sxh="34">34</button><button class="chipbtn" data-sxh="46">46</button><button class="chipbtn" data-sxh="68">68</button><button class="chipbtn" data-sxh="96">96</button>
-      <span>Three lines: the channel, the chain from 46, the routing from 68.</span></div>
+      <button class="chipbtn" data-sxh="24">24</button><button class="chipbtn" data-sxh="34">34</button><button class="chipbtn" data-sxh="46">46</button><button class="chipbtn" data-sxh="68">68</button><button class="chipbtn" data-sxh="90">90</button><button class="chipbtn" data-sxh="112">112</button>
+      <span>The channel, the chain from 46, the routing at the bottom from 68, a line more of the chain every 22.</span></div>
     <div class="stagebar"><span>The Vocal:</span>
       <button class="chipbtn" data-sxa="tall">Its row alone, taller</button><button class="chipbtn" data-sxa="fx">Open its fx</button><button class="chipbtn" data-sxa="io">Open its routing</button><button class="chipbtn" data-sxa="arm">Arm it</button></div>
     <div class="sxstage"><div class="sx" id="sx" tabindex="0" aria-label="Interactive mock of headers that are mixer strips"><div class="sxtop"></div><div class="sxmon" hidden></div><div class="sxhead"></div><div class="sxrows"><div class="sxin"></div></div><div class="sxmaster"></div></div></div>
-    <div class="try"><span>Try</span><span>the height: lines appear, no control changes its place</span><span>at 24: <b>fx</b> and <b>io</b> on a row open its chain and its routing</span><span>the dot beside <b>fx</b> bypasses the whole chain</span><span>drag a fader: a line runs down the column</span><span>drag an fx onto another track (<kbd>⌥</kbd> copies)</span><span>M and S while it plays</span><span>the speaker, top right</span></div>
+    <div class="try"><span>Try</span><span>the height: more of the chain appears, the routing keeps to the bottom</span><span>at 24: <b>fx</b> and <b>io</b> on a row open its chain and its routing</span><span>the dot beside <b>fx</b> bypasses the whole chain</span><span>drag a fader: a line runs down the column</span><span>drag an fx onto another track (<kbd>⌥</kbd> copies)</span><span>M and S while it plays</span><span>the speaker, top right</span></div>
   </div>
 
   <div class="notes">
@@ -33,13 +33,13 @@
         <div class="tbl"><table>
           <thead><tr><th>What</th><th>Section</th></tr></thead>
           <tbody>
-            <tr><td>The sheet: three lines, the third pass</td><td class="k"><a href="#sheet"><code>#sheet</code></a></td></tr>
+            <tr><td>The sheet: the channel, the chain, the routing; the third pass</td><td class="k"><a href="#sheet"><code>#sheet</code></a></td></tr>
             <tr><td>What goes where, by how often it is used</td><td class="k"><a href="#often"><code>#often</code></a></td></tr>
             <tr><td>What the height uncovers</td><td class="k"><a href="#uncover"><code>#uncover</code></a></td></tr>
             <tr><td>The fader, the level and the pan</td><td class="k"><a href="#fader"><code>#fader</code></a></td></tr>
             <tr><td>The two doors of a low row: fx and io</td><td class="k"><a href="#doors"><code>#doors</code></a></td></tr>
             <tr><td>The chain's slots</td><td class="k"><a href="#chain"><code>#chain</code></a></td></tr>
-            <tr><td>The routing's line</td><td class="k"><a href="#routing"><code>#routing</code></a></td></tr>
+            <tr><td>The routing, at the row's bottom</td><td class="k"><a href="#routing"><code>#routing</code></a></td></tr>
             <tr><td>What moves, and how</td><td class="k"><a href="#moves"><code>#moves</code></a></td></tr>
             <tr><td>Everything the mixer has, where it goes, what is lost</td><td class="k"><a href="#mixer"><code>#mixer</code></a></td></tr>
             <tr><td>The choices</td><td class="k"><a href="#decide"><code>#decide</code></a></td></tr>
@@ -49,20 +49,21 @@
       </div>
     </section>
     <section class="sec" id="sheet">
-      <header><span class="eyebrow">1 · The sheet</span><h2>Three lines, and every control in one place</h2><p>The channel, the chain, the routing. The header has one width; the height uncovers the lines.</p></header>
+      <header><span class="eyebrow">1 · The sheet</span><h2>The channel on top, the routing at the bottom, the chain between</h2><p>The header has one width. The height uncovers the chain, a line at a time.</p></header>
       <div class="body">
-        <p>Each track has one strip, and it is its header: a sheet of three lines, 366 points wide. The first line is the channel: the name, <code>M · S · R</code>, <b>fx</b>, <b>io</b>, the pan and the fader with the level in it. The second is the chain, the instrument and the fx in slots. The third is the routing: the input, the sends, where the track goes. <b>Every control has one place on that sheet and never leaves it.</b> A low row lies over the second and third lines, and a taller one uncovers them. On a low row <b>fx</b> and <b>io</b> are the doors to what is covered: each opens its line as a list.</p>
+        <p>Each track has one strip, and it is its header: a sheet 366 points wide. Its first line is the channel: the name, <code>M · S · R</code>, <b>fx</b>, <b>io</b>, the pan and the fader with the level in it. Under it is the chain, the instrument and the fx in slots, three to a line and as many lines as the track has fx. The routing is one line that keeps to the row's bottom: the input, the sends, where the track goes. <b>A control of the channel and a slot of the chain have one place and never leave it; the routing's line moves only with the bottom it stands on.</b> A low row covers the chain and the routing, and a taller one uncovers them. On a low row <b>fx</b> and <b>io</b> are the doors to what is covered: each opens it as a list.</p>
         <div class="here"><b>Third pass (2026-12-01): what changed, and why</b><ul>
           <li><b>The header grows downward, not sideways.</b> The second pass put the sends, the output and the input at the right end of the first line, under the lanes, and an edge to drag uncovered them. That edge, its four rests and the widths are gone. A header is as wide as its first line and stays so.</li>
           <li><b>A low row has two doors,</b> after REAPER's fx button with its two halves. <b>fx</b> opens the chain as a list and its switch bypasses the whole chain. <b>io</b> opens the routing. A taller row shows the same things as lines, and the buttons stay where they are.</li>
           <li><b>The peek is gone,</b> and the tab on the edge with it: the lists do its work, and nothing slides over the lanes.</li>
+          <li><b>A taller row shows all of its fx</b> (changed the same day, Version 5). The chain had one line and a count for the rest. Now every 22 points of height uncover a line more of it, until the whole chain is in sight, and the sends and the output keep to the bottom of the row.</li>
           <li><b>What stays from the second pass:</b> nothing moves while resizing, the pan is the knob alone with its value written while it is held, the fader has one length.</li>
         </ul></div>
         <div class="grid2">
           <div class="card"><span class="from">first line · always</span><h3>The channel</h3><p>Name, <code>M · S · R</code>, <b>fx</b>, <b>io</b>, pan and the fader, at every height.</p></div>
-          <div class="card"><span class="from">second line · from 46</span><h3>The chain</h3><p>A slot every 80 points, starting under the name: four, or three where the takes or the automation mode stand at the line's end. It never wraps; <i>+2</i> opens the list for the rest.</p></div>
-          <div class="card"><span class="from">third line · from 68</span><h3>The routing</h3><p>In the order the sound takes: the input, two sends with their levels, where the track goes.</p></div>
-          <div class="card"><span class="from">a low row</span><h3>The doors</h3><p><b>fx</b> and <b>io</b> open the second and third lines as lists under the button, over the rows as a menu is. No row changes its height.</p></div>
+          <div class="card"><span class="from">under it · from 46</span><h3>The chain</h3><p>Three slots a line, starting under the name, and a line more for every 22 points of height: a slot's place follows from its number in the chain. Until all are in sight, <i>+2</i> counts the rest and opens the list.</p></div>
+          <div class="card"><span class="from">the bottom · from 68</span><h3>The routing</h3><p>One line on the row's bottom edge, in the order the sound takes: the input, two sends with their levels, where the track goes.</p></div>
+          <div class="card"><span class="from">a low row</span><h3>The doors</h3><p><b>fx</b> and <b>io</b> open the chain and the routing as lists under the button, over the rows as a menu is. No row changes its height.</p></div>
         </div>
       </div>
     </section>
@@ -74,9 +75,9 @@
           <tbody>
             <tr><td>All the time, while it plays</td><td>The name, Mute, Solo, Arm, the level</td><td>The first line: name and buttons at its start, the level at its end. Always in sight.</td></tr>
             <tr><td>Often, while mixing</td><td>Volume, pan</td><td>The first line too: the fader the level is drawn in, and the knob before it.</td></tr>
-            <tr><td>Often</td><td>An fx's bypass and its window; the whole chain's bypass</td><td>The second line, in sight from 46 points up. On a lower row one click further: <b>fx</b>. The chain's switch is beside <b>fx</b> at every height.</td></tr>
-            <tr><td>Now and then</td><td>A send's level; where the track goes; adding, moving and copying an fx; the automation mode; the takes</td><td>The third line, from 68 points up, or <b>io</b>. The mode and the takes at the end of the second line.</td></tr>
-            <tr><td>Only while recording</td><td>The input</td><td>The start of the third line, lit while the track is armed; <b>io</b> is lit then too, so a low row says it. Also the inspector's <i>Routing</i>.</td></tr>
+            <tr><td>Often</td><td>An fx's bypass and its window; the whole chain's bypass</td><td>The chain's first line, in sight from 46 points up. On a lower row one click further: <b>fx</b>. The chain's switch is beside <b>fx</b> at every height.</td></tr>
+            <tr><td>Now and then</td><td>A send's level; where the track goes; adding, moving and copying an fx; the automation mode; the takes</td><td>The routing's line at the row's bottom, from 68 points up, or <b>io</b>. The mode and the takes at the end of the chain's first line.</td></tr>
+            <tr><td>Only while recording</td><td>The input</td><td>The start of the routing's line, lit while the track is armed; <b>io</b> is lit then too, so a low row says it. Also the inspector's <i>Routing</i>.</td></tr>
             <tr><td>Seldom</td><td>Freeze, mono or stereo, phase, colour</td><td>The track's menu and the inspector. A header shows them only as a state: a frozen track has the snowflake after its name and its slots in the frozen colour; a mono track has one bar in its meter, a stereo track two.</td></tr>
             <tr><td>Seldom, and this machine's</td><td>The monitor: its level, Dim, Mono, Swap, Mute, its fx</td><td>A piece at the right end of the top bar, which opens a small panel.</td></tr>
           </tbody>
@@ -84,20 +85,21 @@
       </div>
     </section>
     <section class="sec" id="uncover">
-      <header><span class="eyebrow">3 · Height</span><h2>What the height uncovers</h2><p>Three heights, one width. No piece is ever half covered.</p></header>
+      <header><span class="eyebrow">3 · Height</span><h2>What the height uncovers</h2><p>One width. Each 22 points show a line more, until the whole chain is in sight.</p></header>
       <div class="body">
         <div class="tbl"><table>
           <thead><tr><th>Height</th><th>In sight</th><th>One click away</th></tr></thead>
           <tbody>
             <tr><td class="k">24 to 45</td><td>The first line. Thirty tracks in 720 points with their levels in one column: the balance at a glance, which is what a mixer is opened for.</td><td>The chain (<b>fx</b>) and the routing (<b>io</b>), as lists.</td></tr>
-            <tr><td class="k">46 to 67</td><td>And the second line, the chain.</td><td>The routing (<b>io</b>); a chain's fifth fx and further (<i>+2</i>, or <b>fx</b>).</td></tr>
-            <tr><td class="k">68 and up</td><td>And the third line, the routing. A taller row adds nothing more to its header.</td><td>A third send and further (<i>+1</i>, or <b>io</b>).</td></tr>
+            <tr><td class="k">46 to 67</td><td>And the chain's first line: three fx.</td><td>The routing (<b>io</b>); a fourth fx and further (<i>+2</i>, or <b>fx</b>).</td></tr>
+            <tr><td class="k">68 to 89</td><td>And the routing, on a line at the row's bottom.</td><td>A fourth fx and further; a third send and further (<i>+1</i>, or <b>io</b>).</td></tr>
+            <tr><td class="k">90 and up</td><td>And a line more of the chain for every 22 points, above the routing: six fx at 90, nine at 112. Height past the last fx leaves the header empty between the chain and the routing.</td><td>A third send and further.</td></tr>
           </tbody>
         </table></div>
         <ul>
-          <li>A line fades in, in its place, over the last 10 points of the height it needs: tied to the height, not to a clock, so a pinch scrubs it.</li>
-          <li><b>One row can be tall among low ones.</b> The track being worked on shows its chain and its routing while thirty others stay at 24: this is the accordion, and it is the track heights the timeline already has.</li>
-          <li><b><kbd>⌘1</kbd>, the key that opened the mixer, is <i>Mix height</i>:</b> every row glides to 68 points, all three lines, and the same key puts the heights back as they were.</li>
+          <li>A line of the chain fades in, in its place, over the last 10 points of the height it needs, and the routing over the last 6: tied to the height, not to a clock, so a pinch scrubs it.</li>
+          <li><b>One row can be tall among low ones.</b> The track being worked on shows its whole chain and its routing while thirty others stay at 24: this is the accordion, and it is the track heights the timeline already has.</li>
+          <li><b><kbd>⌘1</kbd>, the key that opened the mixer, is <i>Mix height</i>:</b> every row glides to 68 points, the channel, three fx and the routing, and the same key puts the heights back as they were.</li>
           <li>Pieces that do not apply leave their place empty, as now: a folder has no R and no input, the master no S, R, pan or sends.</li>
           <li>The header is 366 points wide at every height. Nothing in it depends on a width, and no edge is dragged.</li>
         </ul>
@@ -129,20 +131,22 @@
       </div>
     </section>
     <section class="sec" id="chain">
-      <header><span class="eyebrow">6 · The second line</span><h2>Slots that say what they do</h2><p>The instrument and the fx, a slot every 80 points, from 46 points of height.</p></header>
+      <header><span class="eyebrow">6 · The chain</span><h2>Slots that say what they do</h2><p>The instrument and the fx, three slots a line, from 46 points of height.</p></header>
       <div class="body">
         <ul>
           <li>A slot is 78 by 17: the switch that bypasses (a full dot working, a ring bypassed), then the name, which opens the window. The instrument is the first slot, with its icon in place of the switch. <i>+</i> after the last adds one. A right click opens the fx's menu, as on a strip now.</li>
-          <li><b>Four slots have a place,</b> from under the name; three on a track that has takes or an automation mode, which stand at the line's right end in places of their own. What does not fit is counted in <i>+2</i>, which opens the list.</li>
-          <li><b>A drag moves an fx,</b> in its chain or to any other track's, and <kbd>⌥</kbd> copies: <code>fx.move</code> and <code>fx.copy</code>, the mixer's gestures. It starts on a slot or on a line of a list. Over a row whose chain is in sight, the gap it would land in is marked in the accent. Over a low row it goes to the end of that chain, and the row's <b>fx</b> is outlined to say so. Over an open list it lands between the lines. No header and no row changes for a drag. <kbd>Esc</kbd> ends it and nothing moves.</li>
+          <li><b>Three slots a line,</b> every 80 points from under the name, and the fourth fx starts the next line: where a slot stands follows from its number in the chain, never from the height. A line is in sight when the row has the 22 points for it above the routing. What the height still covers is counted in <i>+2</i>, which opens the list.</li>
+          <li>Right of the three slots, on the chain's first line, are places of their own for the takes, the automation mode and that count.</li>
+          <li><b>A drag moves an fx,</b> in its chain or to any other track's, and <kbd>⌥</kbd> copies: <code>fx.move</code> and <code>fx.copy</code>, the mixer's gestures. It starts on a slot or on a line of a list. Over a row whose chain is in sight, the gap it would land in is marked in the accent, on whichever line it is. Over a low row it goes to the end of that chain, and the row's <b>fx</b> is outlined to say so. Over an open list it lands between the lines. No header and no row changes for a drag. <kbd>Esc</kbd> ends it and nothing moves.</li>
           <li><b>A slot is a small meter of its fx,</b> which a strip's thumbnail was for the EQ alone: an EQ's slot has its curve after its name, a compressor's and a gate's a line along the bottom as long as the gain they take away. To try in the mock; it is the part to drop first if it is too busy.</li>
         </ul>
       </div>
     </section>
     <section class="sec" id="routing">
-      <header><span class="eyebrow">7 · The third line</span><h2>The input, the sends, where it goes</h2><p>From 68 points of height, in the order the sound takes.</p></header>
+      <header><span class="eyebrow">7 · The routing</span><h2>The input, the sends, where it goes</h2><p>One line on the row's bottom, from 68 points of height, in the order the sound takes.</p></header>
       <div class="body">
         <ul>
+          <li><b>The line keeps to the bottom of the row,</b> 22 points high, whatever the height: the chain grows down toward it from the first line. It is the one part of a header that moves, and it moves only with the edge it stands on, when the row is resized.</li>
           <li><b>The input</b> is at the line's start, under the name: quiet, and in the arm colour while the track is armed. A press opens the menu of inputs. A folder and the master have none, and the place stays empty.</li>
           <li><b>Two sends have a place,</b> 56 points each: a bar as long as the send's level, with where it goes written in it. Dragged sideways it sets the level, <kbd>⇧</kbd> finer. <i>+</i> after the last adds one; a third and further are counted in <i>+1</i>, which opens <b>io</b>'s list.</li>
           <li><b>Where the track goes</b> is at the line's right end, under the fader: the sound leaves the row where its level is read.</li>
@@ -156,9 +160,10 @@
           <thead><tr><th>What</th><th>When</th><th>How</th></tr></thead>
           <tbody>
             <tr><td>The rows' height</td><td><kbd>⌘1</kbd>, a layout</td><td>190 ms, easing out. Dragged or pinched, a row follows the hand.</td></tr>
-            <tr><td>The second and third lines</td><td>with the height</td><td>Fade in their place, by the height.</td></tr>
+            <tr><td>A line of the chain</td><td>with the height</td><td>Fades in, in its place, by the height.</td></tr>
+            <tr><td>The routing's line</td><td>with the height</td><td>Fades in at the bottom from 62 to 68 points, and from there rides on the row's bottom edge.</td></tr>
             <tr><td>A list</td><td><b>fx</b>, <b>io</b>, <i>+2</i></td><td>As a menu: there at once.</td></tr>
-            <tr><td>A control of the sheet</td><td>never</td><td></td></tr>
+            <tr><td>A control of the channel, a slot of the chain</td><td>never</td><td></td></tr>
             <tr><td>The header's width, the lanes' left edge</td><td>never</td><td></td></tr>
           </tbody>
         </table></div>
@@ -178,8 +183,8 @@
             <tr><td>Pan, <code>M · S · R</code>, the name</td><td>The same pieces, as built; the pan without its text.</td></tr>
             <tr><td>A strip's fx: bypass, window, menu, add, remove, move, copy to another strip</td><td>The chain's slots, and the same in <b>fx</b>'s list. Nothing is the mixer's alone any more.</td></tr>
             <tr><td>The EQ thumbnail</td><td>The EQ's slot.</td></tr>
-            <tr><td>Sends and their levels, <i>+</i></td><td>The third line: a bar a send, dragged sideways. Two have a place; all of them are in <b>io</b>'s list.</td></tr>
-            <tr><td>Output, format, phase</td><td>The output's place on the third line and in <b>io</b>'s list; format and phase in the inspector's <i>Routing</i> and the track's menu.</td></tr>
+            <tr><td>Sends and their levels, <i>+</i></td><td>The routing's line: a bar a send, dragged sideways. Two have a place; all of them are in <b>io</b>'s list.</td></tr>
+            <tr><td>Output, format, phase</td><td>The output's place on the routing's line and in <b>io</b>'s list; format and phase in the inspector's <i>Routing</i> and the track's menu.</td></tr>
             <tr><td>The typed level under a fader</td><td>A line <i>Volume</i> in the inspector's <i>Routing</i>, typed there; <code>track.set_gain</code> in the palette.</td></tr>
             <tr><td>The master's strip</td><td>A row of its own, pinned under the tracks and above the foot: it does not scroll, so the sum is always beside what makes it.</td></tr>
             <tr><td>The monitor section</td><td>The top bar's piece and its panel.</td></tr>
@@ -191,7 +196,7 @@
         <div class="here"><b>What is lost</b><ul>
           <li><b>A second screen of faders.</b> The headers cannot leave the window. A second screen gets the Editor and plug-in windows.</li>
           <li><b>Long faders.</b> A strip's fader is as long as the lower zone is high; a row's is 88 points, read against one scale. <kbd>⇧</kbd> is the fine control.</li>
-          <li><b>Every chain and every send in sight at once, in little room.</b> The mixer shows them for twelve tracks in one zone. Here that takes rows of 68 points: seven or eight tracks in the room a mixer and a timeline shared. At 24 points the chains are one click away, not in sight.</li>
+          <li><b>Every chain and every send in sight at once, in little room.</b> The mixer shows them for twelve tracks in one zone. Here that takes rows of 68 points, and 90 for a chain of more than three: seven or eight tracks in the room a mixer and a timeline shared. At 24 points the chains are one click away, not in sight.</li>
           <li><b>Width for the lanes.</b> The header is 366 points where it is 248 now.</li>
         </ul></div>
       </div>
@@ -215,13 +220,13 @@
         <div class="here build"><b>To build</b><ul>
           <li><b>1 · The first line.</b> <code>kit/fader.rs</code> gets <code>Fader::draw_row</code> beside <code>draw_column</code>, <code>kit/knob.rs</code> a <code>Knob::Bare</code> (ring 14, no text, its value drawn by the zone while held), <code>kit/button.rs</code> a button of two halves (letters and a switch), each with a row on the sheet. <code>timeline/header.rs</code> puts them on the first line (<code>FX_X</code> 190, <code>IO_X</code> 225, <code>PAN_X</code> 250, <code>FADER_X</code> 272, <code>FADER_W</code> 88, <code>FADER_SPAN</code> 164) in place of the meter, <code>draw_volume</code> and <code>draw_pan</code>; <code>HEADER_W</code> becomes 366. The corner's scale and the rule. The places in the table of gestures are the header's volume and pan, moved.</li>
           <li><b>2 · The doors.</b> <b>fx</b> opens the header's fx list, which is built; its switch is <code>track.bypass_chain</code>, with a field on the track and the engine passing the chain by. <b>io</b> opens a list of its own, <code>track.show_routing</code>, with the inspector's <i>Routing</i> lines. Places <i>Fx button</i>, <i>Switch of the chain</i> and <i>Io button</i> in <code>gestures/headers.rs</code>. The sets leave: <code>header_layout</code> gives every piece one rect from the track alone, and the height clips it.</li>
-          <li><b>3 · The second line.</b> <code>kit/slot.rs</code>, with a row on the sheet; a slot every 80 points from 24 (<code>SLOT_X</code>, <code>SLOT_STEP</code>), from <code>CHAIN_H</code> 46. Places <i>Switch of a slot</i> and <i>Name of a slot</i>: click, right click, drag, <kbd>⌥</kbd>-drag, with the mixer's actions; a drop on a low row's header goes to the end of its chain. The takes and the automation mode at the line's end.</li>
-          <li><b>4 · The third line.</b> From <code>ROUTE_H</code> 68: the input at <code>IN_X</code> 24, the sends at <code>SENDS_X</code> 84 and 144, the output at <code>OUT_X</code> 288. Places <i>Send of a header</i> (drag, double click) and the two chips.</li>
+          <li><b>3 · The chain.</b> <code>kit/slot.rs</code>, with a row on the sheet; three slots a line (<code>SLOT_COLS</code>), every 80 points from 24 (<code>SLOT_X</code>, <code>SLOT_STEP</code>), the first line from <code>CHAIN_H</code> 46 and each further one 22 points more, above the routing (<code>LINE_H</code> 22). Places <i>Switch of a slot</i> and <i>Name of a slot</i>: click, right click, drag, <kbd>⌥</kbd>-drag, with the mixer's actions; a drop on a low row's header goes to the end of its chain. The takes, the automation mode and the count at the first line's end.</li>
+          <li><b>4 · The routing.</b> From <code>ROUTE_H</code> 68, on a line 22 points high at the row's bottom: the input at <code>IN_X</code> 24, the sends at <code>SENDS_X</code> 84 and 144, the output at <code>OUT_X</code> 288. Places <i>Send of a header</i> (drag, double click) and the two chips.</li>
           <li><b>5 · Mix height.</b> <code>view.toggle_mix_height</code> on <kbd>⌘1</kbd>: every row to 68 points, and back to the heights kept.</li>
           <li><b>6 · The master's row and the monitor's piece.</b> The row under the tracks; the top bar's piece and its panel (<a href="https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x">Window Layout</a>, <code>#top</code>).</li>
           <li><b>7 · The mixer leaves:</b> <code>mixer/</code> but for <code>window.rs</code> and <code>detail.rs</code>, which draw a built-in's window; <code>gestures/mixer.rs</code>'s strips; <code>view.mixer_shows</code>; the lower dock's first button.</li>
-          <li><b>The rig asserts:</b> the rect of every piece of a row (<code>M</code>, <b>fx</b>, <b>io</b>, the pan, the fader, each slot, each send) is the same at 24, 46, 68 and 120 points of height, where it is in sight at all, and the header is 366 wide at each; at 24 a row's texts are its name, <code>M S R</code>, <code>fx</code> and <code>io</code> and nothing else; at 46 the Bass has <i>Surge XT</i>, <i>Saturator</i> and <i>Compressor</i> on its second line; at 68 the Snare has <i>→ Room</i> and <i>→ Drums</i> on its third; at 24 a press on the Vocal's <b>fx</b> lists its four fx, and a press on its switch bypasses them all as one undo step; no row has a pan's text until a pan is held, and then one has; <kbd>⌘1</kbd> leaves every row at 68 and a second press where it was; a slot dragged from the Vocal to the Bass at 46 is in the Bass's chain at the gap, gone from the Vocal's, and <kbd>⌘Z</kbd> puts it back; with <kbd>⌥</kbd> it is in both; dropped on the Bass's row at 24 it is the last of its chain; the master's row is in sight with the tracks scrolled to the end.</li>
-          <li><b>To look at</b> (<code>look_at</code>): a row at 24, 46 and 68, dark and light; the corner's scale over the fader; a held fader's line; a held pan's value; each list open on a row at 24; a chain bypassed whole.</li>
+          <li><b>The rig asserts:</b> the rect of every piece of a row (<code>M</code>, <b>fx</b>, <b>io</b>, the pan, the fader, each slot) is the same at 24, 46, 68 and 120 points of height, where it is in sight at all, and the header is 366 wide at each; a send and the output are within the row's last 22 points at 68 and at 120; at 24 a row's texts are its name, <code>M S R</code>, <code>fx</code> and <code>io</code> and nothing else; at 46 the Bass has <i>Surge XT</i>, <i>Saturator</i> and <i>Compressor</i> on its second line; at 68 the Snare has <i>→ Room</i> and <i>→ Drums</i> on its bottom line; the Vocal, with five fx, shows three and <i>+2</i> at 68 and all five and no count at 90; at 24 a press on the Vocal's <b>fx</b> lists its four fx, and a press on its switch bypasses them all as one undo step; no row has a pan's text until a pan is held, and then one has; <kbd>⌘1</kbd> leaves every row at 68 and a second press where it was; a slot dragged from the Vocal to the Bass at 46 is in the Bass's chain at the gap, gone from the Vocal's, and <kbd>⌘Z</kbd> puts it back; with <kbd>⌥</kbd> it is in both; dropped on the Bass's row at 24 it is the last of its chain; the master's row is in sight with the tracks scrolled to the end.</li>
+          <li><b>To look at</b> (<code>look_at</code>): a row at 24, 46, 68 and 90, dark and light; a row of 120 with two fx, for the empty stretch; the corner's scale over the fader; a held fader's line; a held pan's value; each list open on a row at 24; a chain bypassed whole.</li>
           <li><b>In the mock:</b> the one at the top of this page. The chips above it set the height and open the Vocal's lists. The window on the Window Layout page is as built.</li>
         </ul></div>
       </div>
