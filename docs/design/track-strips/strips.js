@@ -1,7 +1,7 @@
 // The mock of Moody Track Strips: the header as the strip lying down. It takes a few helpers from shared.js.
 // The level is a block as tall as the row at the header's right end, with the fader's handle a line down it.
-// A header of one width: the channel on its first line, the chain under it in as many lines as the row's height uncovers, the
-// routing on a line at the row's bottom. On a low row the fx and io buttons of the first line open the other two as lists.
+// A header of one width: the channel on its first line; from 46 points a second line with the two doors, fx and io, which open
+// the chain and the routing as lists. The header shows no fx and no routing of its own (a clean slate, 2026-12-02).
 'use strict';
 
 (function strips() {
@@ -62,12 +62,12 @@
       <em style="left:${(dbToPos(0) * w).toFixed(1)}px"></em><span class="sxhandle" data-hd="${t.id}" style="left:${(p * w - 1).toFixed(1)}px"></span><b>${dbText(t.vol)}</b></span>`;
   }
 
-  // the two doors of a low row: fx (the list of the chain, and a switch for the whole of it) and io (in, sends, out)
+  // the two doors: fx (the list of the chain, and a switch for the whole of it) and io (in, sends, out)
   const fxBtn = t => `<span class="sxfxb ${t.fx.length ? 'has' : ''} ${t.fxoff ? 'off' : ''} ${S.pop && S.pop.kind === 'fx' && S.pop.t === t.id ? 'on' : ''} ${S.drop && S.drop.end && S.drop.t === t.id ? 'drop' : ''}"><span data-k="fxbtn" data-t="${t.id}">fx</span><i data-k="fxall" data-t="${t.id}"></i></span>`;
   const ioBtn = t => `<span class="tb io ${t.sends.length ? 'has' : ''} ${t.arm && t.input ? 'armed' : ''} ${S.pop && S.pop.kind === 'io' && S.pop.t === t.id ? 'on' : ''}" data-k="iobtn" data-t="${t.id}">io</span>`;
 
   // how far the height uncovers a line of the chain and the routing's line: each fades in over the last points of the height it needs.
-  // The chain's first line needs 46; the routing 68, at the bottom; every further line of the chain 22 more, above the routing
+  // (the chain and the routing in the header are set aside: these two are not used while the slate is clean)
   const chainOp = (h, k) => clamp((h - (k ? LINE : 0) - (Y_CHAIN + k * LINE) - 12) / 10, 0, 1), routeOp = h => clamp((h - 62) / 6, 0, 1);
   const chainLines = h => { let n = 0; while (chainOp(h, n) > .5) n++; return n; };
 
@@ -78,35 +78,22 @@
     const P = (x, k, html, o1 = 1, w = null, cls = '', y = null) => { const o = o1 * (y == null ? op(k) : 1); if (o > .01 && html) out.push(`<span class="sxp ${cls}" style="left:${x.toFixed(1)}px;top:${(y == null ? lineY(k) : y) + 2}px;${w ? `width:${w}px;` : ''}${o < 1 ? `opacity:${o.toFixed(2)}` : ''}">${html}</span>`); };
     const colr = t.master ? 'var(--dim)' : `var(--t${t.c})`;
     out.push(`<i class="sxbar" style="left:${t.d * 10}px;background:${colr}"></i>`);
-    // the first line: the channel, and the two doors
+    // the first line: the channel
     const nx = 10 + t.d * 10 + (t.folder ? 14 : 2);
     if (t.folder) P(8 + t.d * 10, 0, `<span class="sxfold" data-k="fold" data-t="${t.id}">${ic(t.open ? 'fdown' : 'right', 's12')}</span>`);
     P(nx, 0, `<span class="sxname" data-k="name" data-t="${t.id}">${esc(t.name)}</span>`, 1, X_MSR - 4 - nx);
     P(X_MSR, 0, `<span class="tb m ${t.mute ? 'on' : ''}" data-k="mute" data-t="${t.id}">M</span>`);
     if (!t.master) { P(X_MSR + 22, 0, `<span class="tb s ${t.solo ? 'on' : ''}" data-k="solo" data-t="${t.id}">S</span>`); if (!t.folder) P(X_MSR + 44, 0, `<span class="tb r ${t.arm ? 'on' : ''}" data-k="arm" data-t="${t.id}">R</span>`); }
-    P(X_FX, 0, fxBtn(t));
-    P(X_IO, 0, ioBtn(t));
     P(X_PAN, 0, knob(t));
     out.push(faderHTML(t, FW, h - 6));
-    // the chain, left of the level: three places a line from under the name, and a line more for each 22 points the row has to spare.
-    // On a track with takes or automation the third place of the first line is theirs. An fx's place follows from its number alone
-    const cop = k => chainOp(h, k), riders = t.takes || t.auto, place = i => riders && i >= COLS - 1 ? i + 1 : i, lineOf = i => Math.floor(place(i) / COLS), px = i => X_CHAIN + (place(i) % COLS) * SLOT;
-    const vis = t.fx.map((f, i) => i).filter(i => cop(lineOf(i)) > .5), more = t.fx.length - vis.length, last = more && vis.length ? vis[vis.length - 1] : -1;
-    t.fx.forEach((f, i) => P(px(i), 0, slot(t, f, i), cop(lineOf(i)), i === last ? SLOT - 30 : SLOT - 2, '', Y_CHAIN + lineOf(i) * LINE));
-    if (last >= 0) P(px(last) + SLOT - 28, 0, `<span class="chip sxmore" data-k="fxbtn" data-t="${t.id}">+${more}</span>`, 1, null, '', Y_CHAIN + lineOf(last) * LINE); // the last slot in sight makes room for the count of those the height covers
-    const na = t.fx.length; P(px(na), 0, `<span class="chip quiet sxadd" data-k="add" data-t="${t.id}">+</span>`, cop(lineOf(na)), null, '', Y_CHAIN + lineOf(na) * LINE);
-    if (S.drop && S.drop.t === t.id && !S.drop.end && !S.drop.pop) P(px(S.drop.i) - 3, 0, '<i class="sxmark"></i>', 1, null, '', Y_CHAIN + lineOf(S.drop.i) * LINE);
-    let xr = X_CHAIN + (COLS - 1) * SLOT;
+    // the second line, from 46 points: the two doors, fx and io, and after them the controls of the automation and the takes.
+    // The header shows no fx and no routing of its own: a clean slate to build on (2026-12-02)
+    P(X_CHAIN, 1, fxBtn(t));
+    P(X_CHAIN + 35, 1, ioBtn(t));
+    let xr = X_CHAIN + 76;
     // the automation's control has two halves, as fx has: the triangle shows and hides this track's rows, the word steps the mode
     if (t.auto) { P(xr, 1, `<span class="sxab ${t.shown ? 'on' : ''} ${t.auto === 'off' ? 'off' : ''}"><i data-k="arows" data-t="${t.id}">${ic(t.shown ? 'fdown' : 'right', 's12')}</i><span data-k="auto" data-t="${t.id}">${t.auto}</span></span>`); xr += 48; }
     if (t.takes) P(xr, 1, `<span class="tb lanes ${t.lanes ? 'on' : ''}" data-k="takes" data-t="${t.id}">${ic(t.lanes ? 'fdown' : 'right', 's12')}<span class="cnt">${t.takes}</span></span>`);
-    // the routing, on a line that keeps to the row's bottom, in the order the sound takes: the input, the sends, where it goes
-    const ro = routeOp(h), ry = h - LINE - 1;
-    if (t.input) P(X_IN, 0, `<span class="chip ${t.arm ? 'sxin' : 'q'}" data-k="input" data-t="${t.id}">${esc(t.input)}</span>`, ro, null, '', ry);
-    if (!t.master) { t.sends.slice(0, 2).forEach((s, i) => P(X_SENDS + i * SEND, 0, sendBar(t, s, i), ro, SEND - 4, '', ry));
-      if (t.sends.length < 2) P(X_SENDS + t.sends.length * SEND, 0, `<span class="chip quiet sxadd" data-k="addsend" data-t="${t.id}">+</span>`, ro, null, '', ry);
-      else if (t.sends.length > 2) P(X_SENDS + 2 * SEND, 0, `<span class="chip sxmore" data-k="iobtn" data-t="${t.id}">+${t.sends.length - 2}</span>`, ro, null, '', ry); }
-    P(X_OUT, 0, outChip(t), ro, null, '', ry);
     return out.join('');
   }
   function wave(t, a, b, i) { const r = rng(t.id.charCodeAt(0) * 7 + i * 13 + t.id.length), w = (b - a) * PXB, N = Math.round(w / 3); let d = '';
@@ -164,7 +151,7 @@
     root.querySelector('.sxin').innerHTML = rows + `<i class="sxzero ${held ? 'on' : ''}" style="left:${x0.toFixed(1)}px"></i>${held ? `<i class="sxheld" style="left:${(X_F + dbToPos(held.vol) * fw).toFixed(1)}px"></i>` : ''}<i class="sxplay" style="left:${Math.round(W + S.pos * PXB)}px"></i>`;
     root.querySelector('.sxmaster').style.height = MASTER_H + 'px';
     root.querySelector('.sxmaster').innerHTML = rowHTML(MASTER, 0, MASTER_H) + `<i class="sxzero ${held ? 'on' : ''}" style="left:${x0.toFixed(1)}px"></i>${held ? `<i class="sxheld" style="left:${(X_F + dbToPos(held.vol) * fw).toFixed(1)}px"></i>` : ''}`;
-    const top = root.querySelector('.sxtop'), tall = S.H >= H_ROUTE - 1, m = S.monitor;
+    const top = root.querySelector('.sxtop'), tall = S.H >= H_CHAIN - 1, m = S.monitor;
     top.innerHTML = `<span class="sxb ${tall ? 'on' : ''}" data-k="mixh" title="Mix height">${ic('mixer')}<span>Mix height</span><kbd>⌘1</kbd></span>
       <span class="sxb ${S.play ? 'on' : ''}" data-k="play">${ic(S.play ? 'stop' : 'play')}</span>
       <span class="sxmsg">${esc(S.msg)}</span>
@@ -250,7 +237,7 @@
     if (!k) { const r = e.target.closest('[data-row]'); if (r && e.target.closest('.sxh')) { S.sel = r.dataset.row; } return render(); }
     e.preventDefault();
     const tog = (key, what) => { t[key] = !t[key]; say(`${what} ${t.name}: ${t[key] ? 'on' : 'off'}`); };
-    if (k === 'mute') tog('mute', 'Mute'); else if (k === 'solo') tog('solo', 'Solo'); else if (k === 'arm') { tog('arm', 'Arm'); if (t.arm && t.input) say(`${t.name} is armed: its input is lit on the bottom line, and io on a low row`); }
+    if (k === 'mute') tog('mute', 'Mute'); else if (k === 'solo') tog('solo', 'Solo'); else if (k === 'arm') { tog('arm', 'Arm'); if (t.arm && t.input) say(`${t.name} is armed: its io button is lit`); }
     else if (k === 'fold') { t.open = !t.open; }
     else if (k === 'grip') { const now = performance.now(); S.pop = null;
       if (lastGrip.t === t && now - lastGrip.at < 500) { delete t.own; lastGrip.t = null; say(`${t.name} is back at the common height, ${Math.round(S.H)} points`); }
@@ -261,7 +248,7 @@
     else if (k === 'send') { drag = { kind: 'send', s: t.sends[+el.dataset.i], t, x, p0: dbToPos(t.sends[+el.dataset.i].lvl) }; }
     else if (k === 'bypass') { const s = e.target.closest('[data-k="slot"]'); if (s && s.dataset.t) { const tt = by(s.dataset.t), f = tt.fx[+s.dataset.i]; f.on = !f.on; say(`${f.n} on ${tt.name}: ${f.on ? 'working' : 'bypassed'}`); } }
     else if (k === 'slot' && t) { drag = { kind: 'slot', t, i: +el.dataset.i, x, y, moved: false }; }
-    else if (k === 'fxbtn') { openPop('fx', t.id); if (S.pop) say(`The chain of ${t.name}, as a list: every height has it, a low row needs it`); }
+    else if (k === 'fxbtn') { openPop('fx', t.id); if (S.pop) say(`The chain of ${t.name}, as a list`); }
     else if (k === 'iobtn') { openPop('io', t.id); if (S.pop) say(`The routing of ${t.name}: its input, its sends, where it goes`); }
     else if (k === 'fxall') { t.fxoff = !t.fxoff; say(`All fx of ${t.name}: ${t.fxoff ? 'bypassed' : 'working'}`); }
     else if (k === 'add') say(`Add fx to ${t.name}: asks in the palette, as everywhere`);
@@ -272,7 +259,7 @@
     else if (k === 'arows') { t.shown = !t.shown; say(t.shown ? `The automation rows of ${t.name}, under its row. A shows and hides those of every track, as built` : ''); }
     else if (k === 'takes') { t.lanes = !t.lanes; say(t.lanes ? `The take lanes of ${t.name}, under its row: each lane's S is in the S column` : ''); }
     else if (k === 'lanesolo') { t.heard = t.heard === +el.dataset.i ? null : +el.dataset.i; say(t.heard == null ? '' : `Take ${t.heard + 1} of ${t.name}, heard alone`); }
-    else if (k === 'mixh') { if (S.H >= H_ROUTE - 1) setH(S.low, 190); else { S.low = S.H; setH(H_ROUTE, 190); } }
+    else if (k === 'mixh') { if (S.H >= H_CHAIN - 1) setH(S.low === S.H ? 24 : S.low, 190); else { S.low = S.H; setH(H_CHAIN, 190); } }
     else if (k === 'play') { S.play = !S.play; }
     else if (k === 'mon') { S.mon = !S.mon; }
     else if (k === 'monb') { S.monitor[el.dataset.v] = !S.monitor[el.dataset.v]; }
@@ -292,7 +279,7 @@
       if (!drag.moved && Math.hypot(dx, e.clientY - drag.y) > 4 && !drag.t.fx[drag.i].inst) { drag.moved = true;
         const g = document.createElement('span'); g.className = 'sxghost'; g.innerHTML = `<i class="sxdot"></i><b>${esc(drag.t.fx[drag.i].n)}</b><small></small>`; document.body.appendChild(g); drag.g = g; }
       if (drag.moved) { drag.g.style.left = (e.clientX + 8) + 'px'; drag.g.style.top = (e.clientY + 10) + 'px'; drag.g.querySelector('small').textContent = e.altKey ? ' copy' : '';
-        // over the list: a place in it. Else the row under the pointer: a place in its chain where the chain is in sight, the end of it on a low row
+        // over the list: a place in it. Else the row under the pointer: the end of its chain
         const pop = root.querySelector('.sxpop'), pr = pop && !pop.hidden && S.pop && S.pop.kind === 'fx' && pop.getBoundingClientRect(), name = drag.t.fx[drag.i].n;
         S.drop = null;
         if (pr && e.clientX >= pr.left && e.clientX < pr.right && e.clientY >= pr.top && e.clientY < pr.bottom) { const tt = by(S.pop.t); let i = 0;
@@ -300,11 +287,7 @@
           S.drop = { t: tt.id, i, pop: true }; say(`${e.altKey ? 'Copy' : 'Move'} ${name} to ${tt.name}, place ${i + 1} of its chain. ⌥ copies`); }
         else { const rows = root.querySelector('.sxrows'), rr = rows.getBoundingClientRect(), mr = root.querySelector('.sxmaster').getBoundingClientRect(); let tt = null;
           if (e.clientY >= mr.top && e.clientY < mr.bottom) tt = MASTER; else if (e.clientY >= rr.top && e.clientY < rr.bottom) { let yy = e.clientY - rr.top + rows.scrollTop; for (const en of entries()) { yy -= en.h; if (yy < 0) { tt = en.kind === 'track' ? en.t : null; break; } } }
-          if (tt && rowH(tt) >= H_CHAIN) { const px = e.clientX - root.getBoundingClientRect().left, top = root.querySelector(`[data-row="${tt.id}"]`).getBoundingClientRect().top, n = tt.fx.length;
-            const line = clamp(Math.floor((e.clientY - top - Y_CHAIN) / LINE), 0, chainLines(rowH(tt)) - 1), col = clamp(Math.round((px - X_CHAIN) / SLOT), 0, COLS), pl = line * COLS + col; let i = Math.min((tt.takes || tt.auto) && pl >= COLS ? pl - 1 : pl, n);
-            if (tt.fx[0] && tt.fx[0].inst) i = Math.max(1, i);
-            S.drop = { t: tt.id, i }; say(`${e.altKey ? 'Copy' : 'Move'} ${name} to ${tt.name}, place ${i + 1} of its chain. ⌥ copies`); }
-          else if (tt) { S.drop = { t: tt.id, i: tt.fx.length, end: true }; say(`${e.altKey ? 'Copy' : 'Move'} ${name} to the end of ${tt.name}'s chain: its fx button is lit. ⌥ copies`); } } }
+          if (tt) { S.drop = { t: tt.id, i: tt.fx.length, end: true }; say(`${e.altKey ? 'Copy' : 'Move'} ${name} to the end of ${tt.name}'s chain: its fx button is lit. ⌥ copies`); } } }
     }
   });
   function endDrag(e, cancel) {
@@ -324,13 +307,13 @@
   // ---------- the page's controls ----------
   document.querySelectorAll('[data-sxh]').forEach(b => b.addEventListener('click', () => setH(+b.dataset.sxh)));
   const sl = document.getElementById('sxHeight'); if (sl) sl.addEventListener('input', () => { S.pop = null; delete tweens.H; S.H = +sl.value; render(); });
-  document.querySelectorAll('[data-sxa]').forEach(b => b.addEventListener('click', () => { const a = b.dataset.sxa;
-    if (a === 'fx') { S.pop = null; openPop('fx', 'vox'); say("The Vocal's chain, as a list: the fx button of the first line opens it at every height"); }
-    if (a === 'io') { S.pop = null; openPop('io', 'vox'); say("The Vocal's routing: the io button of the first line opens it at every height"); }
+  document.querySelectorAll('[data-sxa]').forEach(b => b.addEventListener('click', () => { const a = b.dataset.sxa, low = () => { if (rowH(by('vox')) < H_CHAIN) { delete tweens.H; S.H = H_CHAIN; render(); } };
+    if (a === 'fx') { S.pop = null; low(); openPop('fx', 'vox'); say("The Vocal's chain, as a list: the fx button of the second line opens it"); }
+    if (a === 'io') { S.pop = null; low(); openPop('io', 'vox'); say("The Vocal's routing: the io button of the second line opens it"); }
     if (a === 'tall') { S.pop = null; delete tweens.vx; if (S.vx > S.H) glide('vx', S.H, 190, () => { S.vx = 0; }); else { S.vx = S.H; glide('vx', Math.max(90, S.H + 22), 190); } }
     if (a === 'takes') { const g = by('gr'); g.lanes = !g.lanes; say(g.lanes ? "Guitar Right's take lanes, under its row. T shows and hides every track's, as built" : ''); }
     if (a === 'auto') { S.auto = !S.auto; TR.forEach(t => { if (t.rows) t.shown = S.auto; }); say(S.auto ? "The automation rows, under their tracks: the Vocal reads its Gain row, and its fader's handle follows. A shows and hides them all, as built" : ''); }
-    if (a === 'arm') { const v = by('vox'); v.arm = !v.arm; say(v.arm ? 'The Vocal is armed: its input is lit on the bottom line, and io on a low row' : ''); }
+    if (a === 'arm') { const v = by('vox'); v.arm = !v.arm; say(v.arm ? 'The Vocal is armed: its io button is lit' : ''); }
     render(); }));
 
   root.querySelector('.sxrows').addEventListener('scroll', () => { if (S.pop && S.pop.t !== 'master') { S.pop = null; render(); } });
