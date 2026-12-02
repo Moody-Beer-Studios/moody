@@ -25,7 +25,7 @@
     <div class="stagebar"><span>Under the rows:</span>
       <button class="chipbtn" data-sxa="takes">Guitar Right's take lanes</button><button class="chipbtn" data-sxa="auto">All automation rows (A)</button></div>
     <div class="sxstage"><div class="sx" id="sx" tabindex="0" aria-label="Interactive mock of headers that are mixer strips"><div class="sxtop"></div><div class="sxmon" hidden></div><div class="sxhead"></div><div class="sxrows"><div class="sxin"></div></div><div class="sxmaster"></div></div></div>
-    <div class="try"><span>Try</span><span>the height: more of the chain appears, the routing keeps to the bottom</span><span>at 24: <b>fx</b> and <b>io</b> on a row open its chain and its routing</span><span>the dot beside <b>fx</b> bypasses the whole chain</span><span>the triangle beside <i>read</i> shows that track's automation rows</span><span>drag a fader: a line runs down the column</span><span>drag an fx onto another track (<kbd>⌥</kbd> copies)</span><span>M and S while it plays</span><span>the automation rows: the Vocal's fader follows its Gain</span><span>the speaker, top right</span></div>
+    <div class="try"><span>Try</span><span>the height: more of the chain appears, the routing keeps to the bottom</span><span>drag a row's lower edge for a height of its own; a double click puts it back</span><span><kbd>⌥⌘</kbd> and the wheel: every row's height</span><span>at 24: <b>fx</b> and <b>io</b> on a row open its chain and its routing</span><span>the dot beside <b>fx</b> bypasses the whole chain</span><span>the triangle beside <i>read</i> shows that track's automation rows</span><span>drag a fader: a line runs down the column</span><span>drag an fx onto another track (<kbd>⌥</kbd> copies)</span><span>M and S while it plays</span><span>the automation rows: the Vocal's fader follows its Gain</span><span>the speaker, top right</span></div>
   </div>
 
   <div class="notes">
@@ -102,10 +102,10 @@
         </table></div>
         <ul>
           <li>A line of the chain fades in, in its place, over the last 10 points of the height it needs, and the routing over the last 6: tied to the height, not to a clock, so a pinch scrubs it.</li>
-          <li><b>One row can be tall among low ones.</b> The track being worked on shows its whole chain and its routing while thirty others stay at 24: this is the accordion, and it is the track heights the timeline already has.</li>
+          <li><b>One row can be tall among low ones.</b> The track being worked on shows its whole chain and its routing while thirty others stay at 24: this is the accordion, and it is the track heights the timeline already has. <b>Both ways to a height are as built and stay:</b> a drag of a row's lower edge (its lowest 4 points, across the header) gives that track a height of its own, from 24 to 520 points, and a double click there gives the common height back; <kbd>⌥⌘</kbd> and the wheel zoom the common height about the row under the pointer, and a height of a track's own scales with it. The mock does both.</li>
           <li><b><kbd>⌘1</kbd>, the key that opened the mixer, is <i>Mix height</i>:</b> every row glides to 68 points, the channel, three fx and the routing, and the same key puts the heights back as they were.</li>
           <li>Pieces that do not apply leave their place empty, as now: a folder has no R and no input, the master no S, R, pan or sends.</li>
-          <li>The header is 366 points wide at every height. Nothing in it depends on a width, and no edge is dragged.</li>
+          <li>The header is 366 points wide at every height. Nothing in it depends on a width, and its right edge is not dragged.</li>
         </ul>
       </div>
     </section>

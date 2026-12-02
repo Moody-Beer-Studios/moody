@@ -32,7 +32,8 @@
   const LINE = 22, X_MSR = 121, X_FX = 190, X_IO = 225, X_PAN = 250, X_F = 272, FW = 88, W = 366, SPAN = 164, SLOT = 80, X_CHAIN = 24, PXB = 40, MASTER_H = 46;
   const SEND = 60, X_IN = 24, X_SENDS = 84, X_OUT = 204, H_CHAIN = 46, H_ROUTE = 68, COLS = 3, Y_CHAIN = 24;
   const S = { H: 46, vx: 0, auto: false, low: 24, play: true, pos: 0, sel: 'vox', pop: null, held: null, heldPan: null, msg: '', mon: false, monitor: { lvl: -6, dim: false, mono: false, swap: false, mute: false } };
-  const rowH = t => t.master ? MASTER_H : t.id === 'vox' ? Math.max(S.H, S.vx) : S.H;
+  // a track's own height, dragged at its lower edge (as built), goes before the common one
+  const rowH = t => t.master ? MASTER_H : t.id === 'vox' ? Math.max(t.own || S.H, S.vx) : t.own || S.H;
   const shown = () => TR.filter(t => !t.par || by(t.par).open);
   // under a track's row, as built: a row a take lane, an empty New take row, then the automation rows, each 0.7 of the track's height
   const subH = t => Math.max(14, Math.round(rowH(t) * .7));
@@ -133,7 +134,7 @@
     ITEMS[key] = ITEMS[key] || itemsHTML(t, h);
     return `<div class="sxrow ${S.sel === t.id ? 'sel' : ''} ${t.master ? 'master' : ''}" data-row="${t.id}" style="top:${y}px;height:${h}px">
       <div class="sxl" style="left:${W}px">${ITEMS[key]}</div>
-      <div class="sxh" style="width:${W}px">${headerHTML(t, h)}</div></div>`;
+      <div class="sxh" style="width:${W}px">${headerHTML(t, h)}${t.master ? '' : `<i class="sxgrip ${drag && drag.kind === 'grip' && drag.t === t ? 'on' : ''}" data-k="grip" data-t="${t.id}"></i>`}</div></div>`;
   }
   // a door's list: the chain, a line an fx, or the routing. It lies over the rows as a menu does, and no row changes
   function popRender() {
@@ -230,6 +231,17 @@
   // ---------- the pointer ----------
   let drag = null;
   const openPop = (kind, id) => { S.pop = S.pop && S.pop.kind === kind && S.pop.t === id ? null : { kind, t: id }; };
+  let lastGrip = { t: null, at: 0 };
+  // ⌥⌘ and the wheel: the common height, about the row under the pointer; a height of a track's own scales with it (as built)
+  root.addEventListener('wheel', e => {
+    if (!(e.altKey && (e.metaKey || e.ctrlKey))) return; e.preventDefault();
+    const to = clamp(S.H * Math.exp(-e.deltaY * .003), 24, 260), f = to / S.H; if (f === 1) return;
+    const rows = root.querySelector('.sxrows'), py = e.clientY - rows.getBoundingClientRect().top; let yy = py + rows.scrollTop, n = 0, fr = 0; const en = entries();
+    for (; n < en.length; n++) { if (yy < en[n].h) { fr = yy / en[n].h; break; } yy -= en[n].h; }
+    S.pop = null; delete tweens.H; S.H = to; for (const t of TR) if (t.own) t.own = clamp(t.own * f, 24, 520);
+    say(`The common height: ${Math.round(S.H)} points`); render();
+    const e2 = entries(); let y2 = 0; for (let i = 0; i < Math.min(n, e2.length); i++) y2 += e2[i].h; if (n < e2.length) rows.scrollTop = y2 + fr * e2[n].h - py;
+  }, { passive: false });
   root.addEventListener('pointerdown', e => {
     if (e.button) return; root.focus({ preventScroll: true });
     const el = e.target.closest('[data-k]'), k = el && el.dataset.k, t = el && el.dataset.t && by(el.dataset.t), x = e.clientX, y = e.clientY;
@@ -240,6 +252,9 @@
     const tog = (key, what) => { t[key] = !t[key]; say(`${what} ${t.name}: ${t[key] ? 'on' : 'off'}`); };
     if (k === 'mute') tog('mute', 'Mute'); else if (k === 'solo') tog('solo', 'Solo'); else if (k === 'arm') { tog('arm', 'Arm'); if (t.arm && t.input) say(`${t.name} is armed: its input is lit on the bottom line, and io on a low row`); }
     else if (k === 'fold') { t.open = !t.open; }
+    else if (k === 'grip') { const now = performance.now(); S.pop = null;
+      if (lastGrip.t === t && now - lastGrip.at < 500) { delete t.own; lastGrip.t = null; say(`${t.name} is back at the common height, ${Math.round(S.H)} points`); }
+      else { lastGrip = { t, at: now }; drag = { kind: 'grip', t, y: e.clientY, h0: rowH(t), own0: t.own }; } }
     else if (k === 'name') { S.sel = t.id; }
     else if (k === 'fader') { S.sel = t.id; if (e.detail >= 2) { t.vol = 0; say(`${t.name} at 0.0 dB`); } else { drag = { kind: 'fader', t, x, p0: dbToPos(t.vol) }; S.held = t.id; } }
     else if (k === 'pan') { if (e.detail >= 2) t.pan = 0; else { drag = { kind: 'pan', t, x, y, p0: t.pan }; S.heldPan = t.id; } }
@@ -269,6 +284,9 @@
     if (drag.kind === 'fader') { drag.t.vol = Math.round(posToDb(clamp(drag.p0 + dx * fine / SPAN, 0, 1)) * 10) / 10; if (drag.t.vol < -100) drag.t.vol = -150; say(`${drag.t.name} ${dbText(drag.t.vol)} dB: the line down the column is where it stands`); }
     else if (drag.kind === 'pan') { drag.t.pan = Math.round(clamp(drag.p0 + (dx - (e.clientY - drag.y)) * fine / 52 * 200, -100, 100)); }
     else if (drag.kind === 'send') { drag.s.lvl = Math.round(posToDb(clamp(drag.p0 + dx * fine / 100, 0, 1))); if (drag.s.lvl < -100) drag.s.lvl = -150; say(`${drag.t.name} to ${drag.s.to}: ${dbText(drag.s.lvl)} dB`); }
+    else if (drag.kind === 'grip') { const v = Math.round(clamp(drag.h0 + e.clientY - drag.y, 24, 520)), t = drag.t;
+      if (Math.abs(v - S.H) <= 2) delete t.own; else t.own = v;
+      say(`${t.name}: ${t.own ? t.own + ' points, a height of its own' : Math.round(S.H) + ' points, the common height'}. A double click on the edge gives the common height back, as built`); }
     else if (drag.kind === 'monlvl') { S.monitor.lvl = Math.round(posToDb(clamp(drag.p0 + dx * fine / 160, 0, 1)) * 2) / 2; }
     else if (drag.kind === 'slot') {
       if (!drag.moved && Math.hypot(dx, e.clientY - drag.y) > 4 && !drag.t.fx[drag.i].inst) { drag.moved = true;
@@ -291,6 +309,7 @@
   });
   function endDrag(e, cancel) {
     if (!drag) return; const d = drag; drag = null; S.held = null; S.heldPan = null;
+    if (d.kind === 'grip' && cancel) { if (d.own0) d.t.own = d.own0; else delete d.t.own; }
     if (d.kind === 'slot') { if (d.g) d.g.remove(); const f = d.t.fx[d.i];
       if (!d.moved) say(f.inst ? `Opens ${f.n}` : `Opens the window of ${f.n} on ${d.t.name}, as a name in the list does`);
       else { if (S.drop && !cancel) { const tt = by(S.drop.t); let i = S.drop.i; const copy = e && e.altKey;
