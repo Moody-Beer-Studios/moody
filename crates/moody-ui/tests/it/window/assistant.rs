@@ -483,6 +483,7 @@ fn said(link: &mut moody_assistant::relay::Link, name: &str, input: Value) -> (S
 #[test]
 fn an_assistant_outside_answers_through_the_window_and_applies_as_one_undo_step() {
     let mut rig = Rig::new("assistant-outside");
+    rig.app.set_mcp_enabled(true);
     rig.key(Key::S, CMD);
     rig.frame(vec![], NONE);
     let door = rig.app.store().expect("saved, it has a folder").door_file();
