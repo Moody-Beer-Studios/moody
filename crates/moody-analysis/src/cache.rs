@@ -4,8 +4,9 @@
 
 use crate::Peaks;
 use std::fs;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The version is in the magic: files of an older layout (`MDPEAKS1`, one merged channel)
 /// do not match it, count as not cached and are rebuilt.
@@ -37,28 +38,65 @@ pub fn default_cache_dir() -> PathBuf {
     }
 }
 
+/// Files of one analysis format. Each writer stages its own file beside the published result.
+#[derive(Clone, Debug)]
+pub(crate) struct CacheFiles {
+    dir: PathBuf,
+    extension: &'static str,
+}
+
+impl CacheFiles {
+    pub(crate) fn new(dir: PathBuf, extension: &'static str) -> Self {
+        Self { dir, extension }
+    }
+
+    fn path(&self, hash: &str) -> Option<PathBuf> {
+        // Old projects and tests also use keys other than hex digests. Keep a key within this folder.
+        (Path::new(hash).file_name()? == hash).then(|| self.dir.join(format!("{hash}.{}", self.extension)))
+    }
+
+    pub(crate) fn read(&self, hash: &str) -> Option<Vec<u8>> {
+        fs::read(self.path(hash)?).ok()
+    }
+
+    pub(crate) fn write(&self, hash: &str, bytes: impl FnOnce() -> Vec<u8>) -> io::Result<()> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let Some(target) = self.path(hash) else { return Ok(()) };
+        fs::create_dir_all(&self.dir)?;
+        let (scratch, mut file) = loop {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let scratch = self.dir.join(format!(".cache-{}-{id}.tmp", std::process::id()));
+            match fs::File::create_new(&scratch) {
+                Ok(file) => break (scratch, file),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        };
+        let written = file.write_all(&bytes());
+        drop(file);
+        let result = written.and_then(|()| fs::rename(&scratch, target));
+        if result.is_err() {
+            let _ = fs::remove_file(scratch);
+        }
+        result
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct PeakCache {
-    dir: PathBuf,
+    files: CacheFiles,
 }
 
 impl PeakCache {
     /// A cache inside `cache_dir`; nothing is created until something is stored.
     pub fn new(cache_dir: &Path) -> Self {
-        Self { dir: cache_dir.join("peaks") }
-    }
-
-    fn file(&self, hash: &str) -> PathBuf {
-        self.dir.join(format!("{hash}.peaks"))
+        Self { files: CacheFiles::new(cache_dir.join("peaks"), "peaks") }
     }
 
     /// The cached peaks of the file with this content hash. Anything unreadable counts
     /// as not cached.
     pub fn load(&self, hash: &str) -> Option<Peaks> {
-        if hash.is_empty() {
-            return None;
-        }
-        let bytes = fs::read(self.file(hash)).ok()?;
+        let bytes = self.files.read(hash)?;
         let body = bytes.strip_prefix(MAGIC)?;
         let (header, values) = body.split_at_checked(16)?;
         let channels = u64::from_le_bytes(header[..8].try_into().ok()?) as usize;
@@ -75,27 +113,20 @@ impl PeakCache {
     }
 
     pub fn store(&self, hash: &str, peaks: &Peaks) -> io::Result<()> {
-        if hash.is_empty() {
-            return Ok(());
-        }
-        fs::create_dir_all(&self.dir)?;
-        let count = peaks.bases().next().map_or(0, <[_]>::len);
-        let mut bytes = Vec::with_capacity(24 + peaks.channel_count() * count * 8);
-        bytes.extend_from_slice(MAGIC);
-        bytes.extend_from_slice(&(peaks.channel_count() as u64).to_le_bytes());
-        bytes.extend_from_slice(&(count as u64).to_le_bytes());
-        for base in peaks.bases() {
-            for (lo, hi) in base {
-                bytes.extend_from_slice(&lo.to_le_bytes());
-                bytes.extend_from_slice(&hi.to_le_bytes());
+        self.files.write(hash, || {
+            let count = peaks.bases().next().map_or(0, <[_]>::len);
+            let mut bytes = Vec::with_capacity(24 + peaks.channel_count() * count * 8);
+            bytes.extend_from_slice(MAGIC);
+            bytes.extend_from_slice(&(peaks.channel_count() as u64).to_le_bytes());
+            bytes.extend_from_slice(&(count as u64).to_le_bytes());
+            for base in peaks.bases() {
+                for (lo, hi) in base {
+                    bytes.extend_from_slice(&lo.to_le_bytes());
+                    bytes.extend_from_slice(&hi.to_le_bytes());
+                }
             }
-        }
-        // Written beside the target and renamed, so a reader never sees half a file; each
-        // thread its own, as the loader's workers may store the same file's at once.
-        let thread = format!("{:?}", std::thread::current().id()).replace(|c: char| !c.is_ascii_digit(), "");
-        let scratch = self.dir.join(format!(".{hash}.{thread}.tmp"));
-        fs::write(&scratch, bytes)?;
-        fs::rename(scratch, self.file(hash))
+            bytes
+        })
     }
 
     /// The peaks of a file, from the cache when it has them. Returns whether they came
@@ -108,5 +139,31 @@ impl PeakCache {
         let peaks = Peaks::build(rate, channels);
         let _ = self.store(hash, &peaks);
         (peaks, false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overlapping_writers_publish_only_complete_cache_entries() {
+        let dir = std::env::temp_dir().join(format!("moody-cache-writers-{}", std::process::id()));
+        let files = CacheFiles::new(dir.clone(), "analysis");
+        files.write("song", || vec![1; 16]).unwrap();
+
+        // Another worker finishes while the first one still has its staging file open.
+        files
+            .write("song", || {
+                assert_eq!(files.read("song"), Some(vec![1; 16]));
+                std::thread::scope(|s| s.spawn(|| files.write("song", || vec![2; 32])).join().unwrap().unwrap());
+                assert_eq!(files.read("song"), Some(vec![2; 32]));
+                vec![3; 8]
+            })
+            .unwrap();
+
+        assert_eq!(files.read("song"), Some(vec![3; 8]));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(dir).unwrap();
     }
 }

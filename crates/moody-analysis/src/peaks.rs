@@ -79,11 +79,15 @@ impl Peaks {
     /// As `range`, for one channel only.
     pub fn range_channel(&self, channel: usize, rate: u32, channels: &[Vec<f32>], t0: f64, t1: f64) -> (f32, f32) {
         let t0 = t0.max(0.0);
+        let Some(samples) = channels.get(channel) else { return (0.0, 0.0) };
+        if rate == 0 || t0 >= samples.len() as f64 / rate as f64 {
+            return (0.0, 0.0);
+        }
         let span = (t1 - t0).max(1e-9);
         if span * BASE_RATE < 1.0 {
             let a = (t0 * rate as f64) as usize;
             let b = ((t1 * rate as f64).ceil() as usize).max(a + 1);
-            return channels.get(channel).map_or((0.0, 0.0), |c| extent(c, a, b));
+            return extent(samples, a, b);
         }
         let levels = &self.mips[channel.min(self.mips.len() - 1)];
         let level = ((span * BASE_RATE).log2().floor() as usize).min(levels.len() - 1);
@@ -130,7 +134,10 @@ mod tests {
         assert_eq!(range(0.25, 0.25 + 1.0 / 48_000.0), (0.0, 0.8));
         assert_eq!(range(0.2501, 0.2502), (0.0, 0.1));
         // Past the end is silence, not a panic.
-        assert_eq!(range(5.0, 6.0).0, 0.0);
+        for span in [0.0005, 0.01, 1.0] {
+            assert_eq!(range(1.0, 1.0 + span), (0.0, 0.0));
+            assert_eq!(range(5.0, 5.0 + span), (0.0, 0.0));
+        }
         assert_eq!(Peaks::build(48_000, &[vec![]]).range(48_000, &[vec![]], 0.0, 1.0), (0.0, 0.0));
         assert_eq!(Peaks::build(48_000, &[]).channel_count(), 1);
     }
