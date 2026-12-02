@@ -39,7 +39,7 @@
   function entries() { const out = [];
     for (const t of shown()) { out.push({ t, kind: 'track', h: rowH(t) });
       if (t.takes && t.lanes) { for (let i = 0; i < t.takes; i++) out.push({ t, kind: 'take', i, h: subH(t) }); out.push({ t, kind: 'new', h: subH(t) }); }
-      if (S.auto && t.rows) t.rows.forEach((r, i) => out.push({ t, kind: 'auto', i, h: subH(t) })); }
+      if (t.shown && t.rows) t.rows.forEach((r, i) => out.push({ t, kind: 'auto', i, h: subH(t) })); }
     return out; }
   // an automation row's value at a time: in the control's own units for the head, and from 0 to 1 for the plot
   function valAt(r, pos) { if (r.steps) { let s = r.steps[0]; for (const x of r.steps) if (x[0] <= pos) s = x; return s[1]; }
@@ -96,7 +96,8 @@
     const na = t.fx.length; P(px(na), 0, `<span class="chip quiet sxadd" data-k="add" data-t="${t.id}">+</span>`, cop(lineOf(na)), null, '', Y_CHAIN + lineOf(na) * LINE);
     if (S.drop && S.drop.t === t.id && !S.drop.end && !S.drop.pop) P(px(S.drop.i) - 3, 0, '<i class="sxmark"></i>', 1, null, '', Y_CHAIN + lineOf(S.drop.i) * LINE);
     let xr = X_CHAIN + (COLS - 1) * SLOT;
-    if (t.auto) { P(xr, 1, `<span class="chip ${t.auto === 'off' ? 'quiet' : ''}" data-k="auto" data-t="${t.id}">${t.auto}</span>`); xr += 40; }
+    // the automation's control has two halves, as fx has: the triangle shows and hides this track's rows, the word steps the mode
+    if (t.auto) { P(xr, 1, `<span class="sxab ${t.shown ? 'on' : ''} ${t.auto === 'off' ? 'off' : ''}"><i data-k="arows" data-t="${t.id}">${ic(t.shown ? 'fdown' : 'right', 's12')}</i><span data-k="auto" data-t="${t.id}">${t.auto}</span></span>`); xr += 48; }
     if (t.takes) P(xr, 1, `<span class="tb lanes ${t.lanes ? 'on' : ''}" data-k="takes" data-t="${t.id}">${ic(t.lanes ? 'fdown' : 'right', 's12')}<span class="cnt">${t.takes}</span></span>`);
     // the routing, on a line that keeps to the row's bottom, in the order the sound takes: the input, the sends, where it goes
     const ro = routeOp(h), ry = h - LINE - 1;
@@ -177,7 +178,7 @@
     const ho = document.getElementById('sxHeightOut'); if (ho) ho.textContent = Math.round(S.H) + ' pt';
     document.querySelectorAll('[data-sxa="tall"]').forEach(b => b.classList.toggle('on', S.vx > S.H));
     document.querySelectorAll('[data-sxa="takes"]').forEach(b => b.classList.toggle('on', !!by('gr').lanes));
-    document.querySelectorAll('[data-sxa="auto"]').forEach(b => b.classList.toggle('on', S.auto));
+    S.auto = TR.some(t => t.rows && t.shown); document.querySelectorAll('[data-sxa="auto"]').forEach(b => b.classList.toggle('on', S.auto));
     popRender();
     meters(0);
   }
@@ -253,6 +254,7 @@
     else if (k === 'out') say(`Where ${t.name} goes: asks in the palette`);
     else if (k === 'input') say(`The input of ${t.name}: the menu of inputs`);
     else if (k === 'auto') { const m = ['off', 'read', 'touch', 'latch']; t.auto = m[(m.indexOf(t.auto) + 1) % 4]; say(`${t.name} ${t.auto === 'off' ? 'plays no automation' : t.auto + 's its automation'}: a click steps through off, read, touch, latch, as built`); }
+    else if (k === 'arows') { t.shown = !t.shown; say(t.shown ? `The automation rows of ${t.name}, under its row. A shows and hides those of every track, as built` : ''); }
     else if (k === 'takes') { t.lanes = !t.lanes; say(t.lanes ? `The take lanes of ${t.name}, under its row: each lane's S is in the S column` : ''); }
     else if (k === 'lanesolo') { t.heard = t.heard === +el.dataset.i ? null : +el.dataset.i; say(t.heard == null ? '' : `Take ${t.heard + 1} of ${t.name}, heard alone`); }
     else if (k === 'mixh') { if (S.H >= H_ROUTE - 1) setH(S.low, 190); else { S.low = S.H; setH(H_ROUTE, 190); } }
@@ -308,7 +310,7 @@
     if (a === 'io') { S.pop = null; openPop('io', 'vox'); say("The Vocal's routing: the io button of the first line opens it at every height"); }
     if (a === 'tall') { S.pop = null; delete tweens.vx; if (S.vx > S.H) glide('vx', S.H, 190, () => { S.vx = 0; }); else { S.vx = S.H; glide('vx', Math.max(90, S.H + 22), 190); } }
     if (a === 'takes') { const g = by('gr'); g.lanes = !g.lanes; say(g.lanes ? "Guitar Right's take lanes, under its row. T shows and hides every track's, as built" : ''); }
-    if (a === 'auto') { S.auto = !S.auto; say(S.auto ? "The automation rows, under their tracks: the Vocal reads its Gain row, and its fader's handle follows. A shows and hides them all, as built" : ''); }
+    if (a === 'auto') { S.auto = !S.auto; TR.forEach(t => { if (t.rows) t.shown = S.auto; }); say(S.auto ? "The automation rows, under their tracks: the Vocal reads its Gain row, and its fader's handle follows. A shows and hides them all, as built" : ''); }
     if (a === 'arm') { const v = by('vox'); v.arm = !v.arm; say(v.arm ? 'The Vocal is armed: its input is lit on the bottom line, and io on a low row' : ''); }
     render(); }));
 

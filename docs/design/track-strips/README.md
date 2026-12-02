@@ -2,7 +2,7 @@
 
 Moody Track Strips: https://claude.ai/artifact/GGfS3PZ1MnUPUTMtuw2Ro9
 
-Pulled from Version 7 on 2026-12-02 (the level as tall as the row, `fx` and `io` quiet at rest).
+Pulled from Version 8 on 2026-12-02 (the automation control gets a triangle that shows its track's rows).
 
 A proposal: track headers that do the mixer's work, so that the mixer panel can go. It was
 section `#strips` of Moody Window Layout (`../window-layout/`), which keeps a pointer to it.
