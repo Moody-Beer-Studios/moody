@@ -171,11 +171,11 @@ td.k { white-space: nowrap; }
 .sxname { font-weight: 500; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; width: 100%; }
 .sxfold { color: var(--dim); display: inline-flex; }
 .sxrow .tb.lanes { width: auto; padding: 0 4px; gap: 2px; font-weight: 500; }
-/* the fader and the meter are one row: the level fills the travel, the handle is a line across it */
-.sxf { --caprest: color-mix(in srgb, var(--cap) 50%, var(--panel)); position: relative; height: 16px; display: inline-block; cursor: ew-resize; }
-.sxbars { position: absolute; inset: 2px 0; border-radius: 2px; background: var(--meterback); overflow: hidden; }
-.sxbars i { position: absolute; left: 0; top: 3px; height: 6px; width: 0; background: linear-gradient(90deg, var(--meter) 0 var(--hotx), var(--hot) var(--hotx) 100%) no-repeat; background-size: var(--fw) 100%; }
-.sxbars.st i { top: 0; height: 5px; } .sxbars.st i + i { top: 7px; }
+/* the level is a block as tall as the row: the bars fill the travel, the fader's handle is a line down the whole of it */
+.sxf { --caprest: color-mix(in srgb, var(--cap) 50%, var(--panel)); position: absolute; cursor: ew-resize; }
+.sxbars { position: absolute; inset: 0; border-radius: 2px; background: var(--meterback); overflow: hidden; }
+.sxbars i { position: absolute; left: 0; top: 0; height: 100%; width: 0; background: linear-gradient(90deg, var(--meter) 0 var(--hotx), var(--hot) var(--hotx) 100%) no-repeat; background-size: var(--fw) 100%; }
+.sxbars.st i { height: calc(50% - .5px); } .sxbars.st i + i { top: calc(50% + .5px); }
 /* the held peak is the level's own colour: green, and the hot colour above -6 dB */
 .sxbars s { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--meter); opacity: 0; }
 .sxbars s.hot { background: var(--hot); }
@@ -188,7 +188,7 @@ td.k { white-space: nowrap; }
 .sxhandle::before { top: 0; } .sxhandle::after { bottom: 0; }
 .sxf:hover .sxhandle, .sxf:hover .sxhandle::before, .sxf:hover .sxhandle::after { background: var(--text); }
 .sxf.held .sxhandle, .sxf.held .sxhandle::before, .sxf.held .sxhandle::after { background: var(--accent); }
-.sxf > b { position: absolute; right: 3px; top: 2px; font: 500 9.5px/12px var(--f-mono); color: var(--dim); pointer-events: none; opacity: 0; text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel); }
+.sxf > b { position: absolute; right: 3px; top: 1px; font: 500 9.5px/12px var(--f-mono); color: var(--dim); pointer-events: none; opacity: 0; text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel); }
 .sxf.long > b, .sxf:hover > b, .sxf.held > b { opacity: 1; } .sxf.held > b { color: var(--accent); }
 .sxzero, .sxheld { position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none; z-index: 3; }
 .sxzero { background: color-mix(in srgb, var(--text) 7%, transparent); transition: background .15s; }
@@ -279,3 +279,9 @@ td.k { white-space: nowrap; }
 .sxitem path { stroke: var(--c); stroke-width: 1; vector-effect: non-scaling-stroke; opacity: .8; }
 .sxfig { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
 
+/* quiet at rest: fx and io are letters alone until the pointer is on the header or the row is selected. A chain bypassed and an armed input still say so */
+.sxrow:not(.sel) .sxh:not(:hover) .sxfxb:not(.on):not(.drop) { background: none; }
+.sxrow:not(.sel) .sxh:not(:hover) .sxfxb:not(.on):not(.drop) > span { color: var(--faint); }
+.sxrow:not(.sel) .sxh:not(:hover) .sxfxb:not(.off) > i::before { visibility: hidden; }
+.sxrow:not(.sel) .sxh:not(:hover) .sxfxb > i { border-left-color: transparent; }
+.sxrow:not(.sel) .sxh:not(:hover) .tb.io:not(.on):not(.armed) { background: none; color: var(--faint); }
