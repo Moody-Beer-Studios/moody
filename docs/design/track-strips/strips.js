@@ -1,4 +1,5 @@
 // The mock of Moody Track Strips: the header as the strip lying down. It takes a few helpers from shared.js.
+// The level is a block as tall as the row at the header's right end, with the fader's handle a line down it.
 // A header of one width: the channel on its first line, the chain under it in as many lines as the row's height uncovers, the
 // routing on a line at the row's bottom. On a low row the fx and io buttons of the first line open the other two as lists.
 'use strict';
@@ -29,7 +30,7 @@
 
   // ---------- the sizes: every piece has one place on a sheet of three lines; the header has one width, the height uncovers the lines ----------
   const LINE = 22, X_MSR = 121, X_FX = 190, X_IO = 225, X_PAN = 250, X_F = 272, FW = 88, W = 366, SPAN = 164, SLOT = 80, X_CHAIN = 24, PXB = 40, MASTER_H = 46;
-  const SEND = 60, X_IN = 24, X_SENDS = 84, X_OUT = W - 78, H_CHAIN = 46, H_ROUTE = 68, COLS = 3, Y_CHAIN = 24;
+  const SEND = 60, X_IN = 24, X_SENDS = 84, X_OUT = 204, H_CHAIN = 46, H_ROUTE = 68, COLS = 3, Y_CHAIN = 24;
   const S = { H: 46, vx: 0, auto: false, low: 24, play: true, pos: 0, sel: 'vox', pop: null, held: null, heldPan: null, msg: '', mon: false, monitor: { lvl: -6, dim: false, mono: false, swap: false, mute: false } };
   const rowH = t => t.master ? MASTER_H : t.id === 'vox' ? Math.max(S.H, S.vx) : S.H;
   const shown = () => TR.filter(t => !t.par || by(t.par).open);
@@ -52,9 +53,10 @@
   const outChip = t => `<span class="chip q sxout" data-k="out" data-t="${t.id}">→ <span>${esc(t.out)}</span></span>`;
   // the pan is the knob alone; its value is written beside it only while it is held
   const knob = t => t.master ? '' : `<span class="knob sxk ${Math.abs(t.pan) < 1 ? 'q' : ''} ${S.heldPan === t.id ? 'held' : ''}" data-k="pan" data-t="${t.id}"><svg viewBox="1.5 1.5 17 17">${knobInner(t.pan)}</svg>${S.heldPan === t.id ? `<b>${panText(t.pan)}</b>` : ''}</span>`;
-  function faderHTML(t, w) {
+  // the level is a block as tall as the row, at the header's right end: a bar a channel, and the fader's handle a line down the whole of it
+  function faderHTML(t, w, hh) {
     const p = dbToPos(t.vol), held = S.held === t.id;
-    return `<span class="sxf ${held ? 'held' : ''} ${t.mute ? 'muted' : ''}" data-k="fader" data-t="${t.id}" style="width:${w}px">
+    return `<span class="sxf ${held ? 'held' : ''} ${t.mute ? 'muted' : ''}" data-k="fader" data-t="${t.id}" style="left:${X_F}px;top:3px;width:${w}px;height:${hh}px">
       <span class="sxbars ${t.st ? 'st' : ''}" style="--fw:${w}px;--hotx:${(dbToPos(-6) * w).toFixed(1)}px"><i data-ml="${t.id}"></i>${t.st ? `<i data-mr="${t.id}"></i>` : ''}<s data-pk="${t.id}"></s></span>
       <em style="left:${(dbToPos(0) * w).toFixed(1)}px"></em><span class="sxhandle" data-hd="${t.id}" style="left:${(p * w - 1).toFixed(1)}px"></span><b>${dbText(t.vol)}</b></span>`;
   }
@@ -84,17 +86,18 @@
     P(X_FX, 0, fxBtn(t));
     P(X_IO, 0, ioBtn(t));
     P(X_PAN, 0, knob(t));
-    P(X_F, 0, faderHTML(t, FW));
-    // the chain: three slots a line from under the name, and a line more for each 22 points the row has to spare. A slot's place is its number's
-    const cop = k => chainOp(h, k), seen = t.fx.filter((f, i) => cop(Math.floor(i / COLS)) > .5).length, more = t.fx.length - seen;
-    t.fx.forEach((f, i) => { const k = Math.floor(i / COLS); P(X_CHAIN + (i % COLS) * SLOT, 0, slot(t, f, i), cop(k), SLOT - 2, '', Y_CHAIN + k * LINE); });
-    const na = t.fx.length, ka = Math.floor(na / COLS); P(X_CHAIN + (na % COLS) * SLOT, 0, `<span class="chip quiet sxadd" data-k="add" data-t="${t.id}">+</span>`, cop(ka), null, '', Y_CHAIN + ka * LINE);
-    if (S.drop && S.drop.t === t.id && !S.drop.end && !S.drop.pop) P(X_CHAIN + (S.drop.col != null ? S.drop.col : S.drop.i % COLS) * SLOT - 3, 0, '<i class="sxmark"></i>', 1, null, '', Y_CHAIN + (S.drop.line || 0) * LINE);
-    // at the end of the chain's first line, in places of their own: the takes, the automation mode, and a count of the fx the height still covers
-    let xe = W - 8;
-    if (t.takes) { xe -= 34; P(xe, 1, `<span class="tb lanes ${t.lanes ? 'on' : ''}" data-k="takes" data-t="${t.id}">${ic(t.lanes ? 'fdown' : 'right', 's12')}<span class="cnt">${t.takes}</span></span>`); xe -= 2; }
-    if (t.auto) { xe -= 34; P(xe, 1, `<span class="chip ${t.auto === 'off' ? 'quiet' : ''}" data-k="auto" data-t="${t.id}">${t.auto}</span>`); xe -= 2; }
-    if (more > 0) { xe -= 26; P(xe, 1, `<span class="chip sxmore" data-k="fxbtn" data-t="${t.id}">+${more}</span>`); }
+    out.push(faderHTML(t, FW, h - 6));
+    // the chain, left of the level: three places a line from under the name, and a line more for each 22 points the row has to spare.
+    // On a track with takes or automation the third place of the first line is theirs. An fx's place follows from its number alone
+    const cop = k => chainOp(h, k), riders = t.takes || t.auto, place = i => riders && i >= COLS - 1 ? i + 1 : i, lineOf = i => Math.floor(place(i) / COLS), px = i => X_CHAIN + (place(i) % COLS) * SLOT;
+    const vis = t.fx.map((f, i) => i).filter(i => cop(lineOf(i)) > .5), more = t.fx.length - vis.length, last = more && vis.length ? vis[vis.length - 1] : -1;
+    t.fx.forEach((f, i) => P(px(i), 0, slot(t, f, i), cop(lineOf(i)), i === last ? SLOT - 30 : SLOT - 2, '', Y_CHAIN + lineOf(i) * LINE));
+    if (last >= 0) P(px(last) + SLOT - 28, 0, `<span class="chip sxmore" data-k="fxbtn" data-t="${t.id}">+${more}</span>`, 1, null, '', Y_CHAIN + lineOf(last) * LINE); // the last slot in sight makes room for the count of those the height covers
+    const na = t.fx.length; P(px(na), 0, `<span class="chip quiet sxadd" data-k="add" data-t="${t.id}">+</span>`, cop(lineOf(na)), null, '', Y_CHAIN + lineOf(na) * LINE);
+    if (S.drop && S.drop.t === t.id && !S.drop.end && !S.drop.pop) P(px(S.drop.i) - 3, 0, '<i class="sxmark"></i>', 1, null, '', Y_CHAIN + lineOf(S.drop.i) * LINE);
+    let xr = X_CHAIN + (COLS - 1) * SLOT;
+    if (t.auto) { P(xr, 1, `<span class="chip ${t.auto === 'off' ? 'quiet' : ''}" data-k="auto" data-t="${t.id}">${t.auto}</span>`); xr += 40; }
+    if (t.takes) P(xr, 1, `<span class="tb lanes ${t.lanes ? 'on' : ''}" data-k="takes" data-t="${t.id}">${ic(t.lanes ? 'fdown' : 'right', 's12')}<span class="cnt">${t.takes}</span></span>`);
     // the routing, on a line that keeps to the row's bottom, in the order the sound takes: the input, the sends, where it goes
     const ro = routeOp(h), ry = h - LINE - 1;
     if (t.input) P(X_IN, 0, `<span class="chip ${t.arm ? 'sxin' : 'q'}" data-k="input" data-t="${t.id}">${esc(t.input)}</span>`, ro, null, '', ry);
@@ -278,9 +281,9 @@
         else { const rows = root.querySelector('.sxrows'), rr = rows.getBoundingClientRect(), mr = root.querySelector('.sxmaster').getBoundingClientRect(); let tt = null;
           if (e.clientY >= mr.top && e.clientY < mr.bottom) tt = MASTER; else if (e.clientY >= rr.top && e.clientY < rr.bottom) { let yy = e.clientY - rr.top + rows.scrollTop; for (const en of entries()) { yy -= en.h; if (yy < 0) { tt = en.kind === 'track' ? en.t : null; break; } } }
           if (tt && rowH(tt) >= H_CHAIN) { const px = e.clientX - root.getBoundingClientRect().left, top = root.querySelector(`[data-row="${tt.id}"]`).getBoundingClientRect().top, n = tt.fx.length;
-            let line = clamp(Math.floor((e.clientY - top - Y_CHAIN) / LINE), 0, Math.min(chainLines(rowH(tt)) - 1, Math.floor(n / COLS))), col = clamp(Math.round((px - X_CHAIN) / SLOT), 0, COLS), i = Math.min(line * COLS + col, n);
-            if (tt.fx[0] && tt.fx[0].inst) i = Math.max(1, i); if (i < line * COLS + col) col = i - line * COLS; if (i === 0) col = 0;
-            S.drop = { t: tt.id, i, line, col }; say(`${e.altKey ? 'Copy' : 'Move'} ${name} to ${tt.name}, place ${i + 1} of its chain. ⌥ copies`); }
+            const line = clamp(Math.floor((e.clientY - top - Y_CHAIN) / LINE), 0, chainLines(rowH(tt)) - 1), col = clamp(Math.round((px - X_CHAIN) / SLOT), 0, COLS), pl = line * COLS + col; let i = Math.min((tt.takes || tt.auto) && pl >= COLS ? pl - 1 : pl, n);
+            if (tt.fx[0] && tt.fx[0].inst) i = Math.max(1, i);
+            S.drop = { t: tt.id, i }; say(`${e.altKey ? 'Copy' : 'Move'} ${name} to ${tt.name}, place ${i + 1} of its chain. ⌥ copies`); }
           else if (tt) { S.drop = { t: tt.id, i: tt.fx.length, end: true }; say(`${e.altKey ? 'Copy' : 'Move'} ${name} to the end of ${tt.name}'s chain: its fx button is lit. ⌥ copies`); } } }
     }
   });
