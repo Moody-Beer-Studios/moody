@@ -43,7 +43,7 @@ pub fn main(args: &[String]) -> i32 {
 fn run(path: &Path, folder: Option<PathBuf>) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let rpp = Rpp::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-    let dir = moody_core::canonical(path.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
+    let dir = moody_core::canonical_parent(path).map_err(|e| e.to_string())?;
     let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
     let folder = folder.unwrap_or_else(|| dir.join(&stem));
     let store = Store::create(&folder).map_err(|e| e.to_string())?;

@@ -117,15 +117,12 @@ fn live((held, time): &(Held, u64)) -> bool {
 
 #[cfg(unix)]
 fn alive(pid: u32, _time: u64) -> bool {
-    use std::process::{Command, Stdio};
-    // `kill -0` through libc would do, but needs unsafe code and says no for a process
-    // of another user; `ps` answers without either.
-    Command::new("ps")
-        .args(["-p", &pid.to_string()])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
+    if pid == 0 {
+        return false;
+    }
+    // SAFETY: signal zero checks the positive PID without delivering a signal.
+    unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
 }
 
 #[cfg(windows)]

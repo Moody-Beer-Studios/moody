@@ -1,16 +1,8 @@
+use crate::scratch;
 use moody_core::{Change, Error, Journal, Session, Store};
 use moody_model::*;
 use serde_json::{Value, json};
 use std::fs;
-use std::path::{Path, PathBuf};
-
-/// An empty folder for one test, inside Cargo's temp folder.
-fn scratch(test: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    moody_core::canonical(&dir).unwrap()
-}
 
 /// A session with two tracks and an item, already saved, so the journal starts from it.
 fn session_with_item() -> (Session, ItemId) {
@@ -118,7 +110,9 @@ fn edits_since_the_last_save_survive_a_crash() {
     let live = s.project().clone();
     drop((s, journal)); // the crash
 
-    let (store, mut project) = Store::open(&dir).unwrap();
+    let moved = dir.with_file_name("Renamed");
+    fs::rename(&dir, &moved).unwrap();
+    let (store, mut project) = Store::open(&moved).unwrap();
     assert_ne!(project, live);
     assert_eq!(Journal::recover(&store, &mut project).unwrap(), 4);
     assert_eq!(project, live);
@@ -126,7 +120,7 @@ fn edits_since_the_last_save_survive_a_crash() {
     // Once saved and restarted there is nothing left to recover.
     store.save(&project).unwrap();
     let mut journal = Journal::start(&store).unwrap();
-    let (store, mut reopened) = Store::open(&dir).unwrap();
+    let (store, mut reopened) = Store::open(&moved).unwrap();
     assert_eq!(Journal::recover(&store, &mut reopened).unwrap(), 0);
     assert_eq!(reopened, live);
     journal.restart(&store).unwrap();
@@ -180,8 +174,8 @@ fn a_torn_or_broken_entry_ends_the_replay_but_keeps_what_came_before() {
     // Garbage in the middle: everything after it is dropped too.
     let lines: Vec<&str> = full.lines().collect();
     assert_eq!(recover(&format!("{}\n{}\nnot json\n{}\n", lines[0], lines[1], lines[3])), (1, replay(&start, &changes[..1])));
-    // An entry that does not apply (it removes a track that is not there).
-    let bad = json!({ "title": "Bad", "ops": [{ "remove_track": TrackId::new() }] });
+    // A valid first edit in a failed entry must be rolled back too.
+    let bad = json!({ "title": "Bad", "ops": [Op::SetRecordRate(Some(96_000)), Op::RemoveTrack(TrackId::new())] });
     assert_eq!(recover(&format!("{}\n{bad}\n{}\n", lines[0], lines[1])), (0, start.clone()));
     // No header, or no file: nothing.
     assert_eq!(recover("").0, 0);

@@ -40,3 +40,14 @@ mod takes;
 mod undo_states;
 mod visibility;
 mod warp;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// An empty folder for one test, inside Cargo's temp folder.
+pub(crate) fn scratch(test: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    moody_core::canonical(&dir).unwrap()
+}

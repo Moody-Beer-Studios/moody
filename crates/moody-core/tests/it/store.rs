@@ -1,15 +1,8 @@
+use crate::scratch;
 use moody_core::{Copied, Lock, Session, Store, new_idea_dir};
 use moody_model::*;
 use std::fs;
-use std::path::{Path, PathBuf};
-
-/// An empty folder for one test, inside Cargo's temp folder.
-fn scratch(test: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    moody_core::canonical(&dir).unwrap()
-}
+use std::path::Path;
 
 /// A sample library outside the project, as an absolute path is written on this platform.
 const ELSEWHERE: &str = if cfg!(windows) { r"D:\Samples\kick.wav" } else { "/Volumes/Samples/kick.wav" };
@@ -69,10 +62,37 @@ fn recordings_are_stored_relative_and_survive_moving_the_folder() {
     store.save(&project).unwrap();
 
     fs::rename(root.join("Song"), root.join("Song (final)")).unwrap();
-    let (moved, read) = Store::open(&root.join("Song (final)")).unwrap();
+    let (moved, mut read) = Store::open(&root.join("Song (final)")).unwrap();
     assert_eq!(read, project, "the document is found although the folder has a new name");
     assert_eq!(moved.resolve(&read.sources[0].path), root.join("Song (final)/audio/Guitar 1.wav"));
     assert_eq!(moved.resolve(&read.sources[1].path), Path::new(ELSEWHERE));
+
+    assert!(Store::create(moved.dir()).is_err());
+    read.sources[0].hash = "edited".into();
+    moved.save(&read).unwrap();
+    assert_eq!(Store::open(&moved.dir().join("Song.moody")).unwrap().1, read);
+    assert!(!moved.dir().join("Song (final).moody").exists());
+}
+
+#[test]
+fn saving_an_explicitly_opened_document_preserves_its_neighbour() {
+    let dir = scratch("document-choice").join("Band");
+    let store = Store::create(&dir).unwrap();
+    let original = sample(&store);
+    store.save(&original).unwrap();
+    let other = dir.join("Alternate.moody");
+    fs::write(&other, Project::new().to_json()).unwrap();
+
+    let (selected, mut edit) = Store::open(&other).unwrap();
+    edit.tracks.push(Track::new("Solo"));
+    selected.save(&edit).unwrap();
+    assert_eq!(Store::open(&other).unwrap().1, edit);
+    assert_eq!(Store::open(&dir).unwrap().1, original);
+
+    // Naming this folder after a document it already contains must preserve both files.
+    assert!(selected.move_to(&dir.with_file_name("Elsewhere").join("Band")).is_err());
+    assert_eq!(Store::open(&other).unwrap().1, edit);
+    assert_eq!(Store::open(&dir).unwrap().1, original);
 }
 
 #[test]
@@ -184,6 +204,28 @@ fn a_copy_is_a_whole_project_beside_the_original_and_leaves_it_alone() {
     // A second copy does not take the name of the first.
     let (again, _) = store.copy_to_sibling(&project).unwrap();
     assert_eq!(again.dir(), root.parent().unwrap().join("Song copy 2"));
+}
+
+#[test]
+fn two_copies_to_the_same_folder_leave_the_winners_project_intact() {
+    let root = scratch("copy-race");
+    let store = Store::create(&root.join("Original")).unwrap();
+    let dest = root.join("Versions/Mix");
+    let ready = std::sync::Barrier::new(2);
+    std::thread::scope(|threads| {
+        let workers = ["Guitar", "Drums"].map(|name| {
+            let (store, dest, ready) = (&store, &dest, &ready);
+            threads.spawn(move || {
+                let mut project = Project::new();
+                project.tracks.push(Track::new(name));
+                ready.wait();
+                store.copy_to(dest, &project).map(|_| project)
+            })
+        });
+        let winners: Vec<_> = workers.into_iter().filter_map(|worker| worker.join().unwrap().ok()).collect();
+        assert_eq!(winners.len(), 1);
+        assert_eq!(Store::open(&dest).unwrap().1, winners[0]);
+    });
 }
 
 #[test]

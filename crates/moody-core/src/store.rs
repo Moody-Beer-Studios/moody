@@ -33,17 +33,36 @@ pub(crate) fn io(path: &Path) -> impl Fn(std::io::Error) -> StoreError + '_ {
 /// The folder of one project.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Store {
-    dir: PathBuf,
+    document: PathBuf,
+}
+
+fn named_document(dir: &Path) -> PathBuf {
+    let mut name = dir.file_name().unwrap_or(std::ffi::OsStr::new("Project")).to_owned();
+    name.push(format!(".{EXTENSION}"));
+    dir.join(name)
+}
+
+fn documents(dir: &Path) -> Result<Vec<PathBuf>, StoreError> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).map_err(io(dir))? {
+        let path = entry.map_err(io(dir))?.path();
+        if path.extension().is_some_and(|ext| ext == EXTENSION) && path.is_file() {
+            found.push(path);
+        }
+    }
+    Ok(found)
 }
 
 impl Store {
     /// Makes a new project folder at `dir`, which must not hold a project yet.
     pub fn create(dir: &Path) -> Result<Store, StoreError> {
-        let store = Store { dir: dir.to_path_buf() };
-        if store.document().exists() {
+        fs::create_dir_all(dir).map_err(io(dir))?;
+        let dir = canonical(dir).map_err(io(dir))?;
+        if named_document(&dir).exists() || !documents(&dir)?.is_empty() {
             return Err(StoreError(format!("{} already holds a project", dir.display())));
         }
-        fs::create_dir_all(store.audio_dir()).map_err(io(dir))?;
+        let store = Store { document: named_document(&dir) };
+        fs::create_dir_all(store.audio_dir()).map_err(io(&dir))?;
         Ok(store)
     }
 
@@ -52,67 +71,65 @@ impl Store {
     /// the original is first copied to `<name>.v<format>.moody.bak` beside it (S-6); the
     /// next save writes the new format. One older than that is refused, and not touched.
     pub fn open(path: &Path) -> Result<(Store, Project), StoreError> {
-        let dir = if path.is_dir() { path } else { path.parent().unwrap_or(Path::new(".")) };
-        // Absolute, so that the paths of sources stay right whatever the working directory.
-        let store = Store { dir: canonical(dir).map_err(io(dir))? };
-        let document = if path.is_dir() { store.find_document()? } else { store.dir.join(path.file_name().unwrap_or_default()) };
+        let document = if path.is_dir() {
+            Self::find_document(&canonical(path).map_err(io(path))?)?
+        } else {
+            canonical_parent(path).map_err(io(path))?.join(path.file_name().unwrap_or_default())
+        };
         let text = fs::read_to_string(&document).map_err(io(&document))?;
         let (project, old) =
             Project::from_json_reporting(&text).map_err(|e| StoreError(format!("{}: {e}", document.display())))?;
         if let Some(old) = old {
             let stem = document.file_stem().unwrap_or_default().to_string_lossy();
-            let backup = store.dir.join(format!("{stem}.v{old}.{EXTENSION}.bak"));
+            let backup = document.with_file_name(format!("{stem}.v{old}.{EXTENSION}.bak"));
             // One already there is the first original; opening again without saving
             // would only copy the same file over it.
             if !backup.exists() {
                 fs::copy(&document, &backup).map_err(io(&backup))?;
             }
         }
-        Ok((store, project))
+        Ok((Store { document }, project))
     }
 
     /// Whether `path` looks like a project: a document, or a folder with one in it.
     pub fn is_project(path: &Path) -> bool {
-        let is_document = |p: &Path| p.extension().is_some_and(|e| e == EXTENSION);
         if path.is_dir() {
-            fs::read_dir(path).is_ok_and(|entries| entries.flatten().any(|e| is_document(&e.path())))
+            documents(path).is_ok_and(|found| !found.is_empty())
         } else {
-            is_document(path)
+            path.extension().is_some_and(|e| e == EXTENSION)
         }
     }
 
-    fn find_document(&self) -> Result<PathBuf, StoreError> {
-        let named = self.document();
-        if named.exists() {
+    fn find_document(dir: &Path) -> Result<PathBuf, StoreError> {
+        let named = named_document(dir);
+        if named.is_file() {
             return Ok(named);
         }
         // The folder was renamed: take the only document in it.
-        let entries = fs::read_dir(&self.dir).map_err(io(&self.dir))?;
-        let mut documents: Vec<PathBuf> =
-            entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == EXTENSION)).collect();
+        let mut documents = documents(dir)?;
         match documents.len() {
             1 => Ok(documents.remove(0)),
-            0 => Err(StoreError(format!("{} holds no project", self.dir.display()))),
-            _ => Err(StoreError(format!("{} holds more than one project document", self.dir.display()))),
+            0 => Err(StoreError(format!("{} holds no project", dir.display()))),
+            _ => Err(StoreError(format!("{} holds more than one project document", dir.display()))),
         }
     }
 
     pub fn dir(&self) -> &Path {
-        &self.dir
+        self.document.parent().expect("a project document belongs to a folder")
     }
 
     /// The project's name: that of its folder.
     pub fn name(&self) -> String {
-        self.dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Project".into())
+        self.dir().file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Project".into())
     }
 
     pub fn document(&self) -> PathBuf {
-        self.dir.join(format!("{}.{EXTENSION}", self.name()))
+        self.document.clone()
     }
 
     /// Where recordings go.
     pub fn audio_dir(&self) -> PathBuf {
-        self.dir.join("audio")
+        self.dir().join("audio")
     }
 
     /// A new file in `audio/` for a recording on the track called `track`, named after
@@ -131,30 +148,29 @@ impl Store {
         Ok(path)
     }
 
-    /// Where the window keeps the view of this project (zoom, scroll): disposable, so it
-    /// sits in `.moody/`.
     /// Where frozen tracks' files are (T-7): in the cache, as they can be made again.
     pub fn freeze_dir(&self) -> PathBuf {
-        self.dir.join(".moody").join("freeze")
+        self.dir().join(".moody").join("freeze")
     }
 
+    /// Where the window keeps the view of this project (zoom, scroll).
     pub fn view_file(&self) -> PathBuf {
-        self.dir.join(".moody").join("view.json")
+        self.dir().join(".moody").join("view.json")
     }
 
     /// The lock file: who has the project open (see `Lock`).
     pub fn lock_file(&self) -> PathBuf {
-        self.dir.join(".moody").join("lock")
+        self.dir().join(".moody").join("lock")
     }
 
     /// Where the window that has the project open says how `moody mcp` reaches it.
     pub fn door_file(&self) -> PathBuf {
-        self.dir.join(".moody").join("window.json")
+        self.dir().join(".moody").join("window.json")
     }
 
     /// The comments (O-1, O-2): beside the document, as they travel with the folder.
     pub fn comments_file(&self) -> PathBuf {
-        self.dir.join("comments.jsonl")
+        self.dir().join("comments.jsonl")
     }
 
     /// Reads the comments; a project without the file has none.
@@ -187,9 +203,9 @@ impl Store {
     /// Writes the document. The old one is replaced in a single step, so a crash while
     /// saving leaves either the old or the new document, never half of one.
     pub fn save(&self, project: &Project) -> Result<(), StoreError> {
-        fs::create_dir_all(&self.dir).map_err(io(&self.dir))?;
+        fs::create_dir_all(self.dir()).map_err(io(self.dir()))?;
         let document = self.document();
-        let scratch = self.dir.join(format!(".{}.{EXTENSION}.tmp", self.name()));
+        let scratch = document.with_added_extension("tmp");
         fs::write(&scratch, project.to_json()).map_err(io(&scratch))?;
         fs::rename(&scratch, &document).map_err(io(&document))
     }
@@ -197,7 +213,7 @@ impl Store {
     /// How a source at `file` is written in the document: relative to the project folder
     /// with forward slashes when it is inside it, absolute otherwise.
     pub fn source_path(&self, file: &Path) -> String {
-        match file.strip_prefix(&self.dir) {
+        match file.strip_prefix(self.dir()) {
             Ok(inside) => inside.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"),
             Err(_) => file.to_string_lossy().to_string(),
         }
@@ -206,7 +222,7 @@ impl Store {
     /// The file a source path from the document points at.
     pub fn resolve(&self, source_path: &str) -> PathBuf {
         let path = Path::new(source_path);
-        if path.is_absolute() { path.to_path_buf() } else { self.dir.join(path) }
+        if path.is_absolute() { path.to_path_buf() } else { self.dir().join(path) }
     }
 }
 
@@ -224,6 +240,12 @@ pub fn canonical(path: &Path) -> std::io::Result<PathBuf> {
         return Ok(PathBuf::from(plain));
     }
     Ok(path)
+}
+
+/// The absolute folder containing a filename supplied to a command. A bare name belongs
+/// to the current folder, including when its parent is the empty path.
+pub fn canonical_parent(file: &Path) -> std::io::Result<PathBuf> {
+    canonical(&file.parent().unwrap_or(file).join("."))
 }
 
 /// What `Store::copy_to_sibling` did with the audio of the project.
@@ -246,7 +268,8 @@ impl Store {
     /// they were. Notes, presets and the view come along; `.moody/` (journal, lock) does not.
     /// The original is not touched.
     pub fn copy_to_sibling(&self, project: &Project) -> Result<(Store, Copied), StoreError> {
-        let parent = self.dir.parent().ok_or_else(|| StoreError(format!("{} has no folder around it", self.dir.display())))?;
+        let parent =
+            self.dir().parent().ok_or_else(|| StoreError(format!("{} has no folder around it", self.dir().display())))?;
         let base = format!("{} copy", self.name());
         let mut dir = parent.join(&base);
         let mut n = 2;
@@ -259,16 +282,23 @@ impl Store {
 
     /// As `copy_to_sibling`, into `dir`, which must not be there yet.
     pub fn copy_to(&self, dir: &Path, project: &Project) -> Result<(Store, Copied), StoreError> {
-        if dir.exists() {
-            return Err(StoreError(format!("{} is there already", dir.display())));
+        if let Some(parent) = dir.parent() {
+            fs::create_dir_all(parent).map_err(io(parent))?;
         }
-        let copy = Store::create(dir)?;
-        let result = self.fill_copy(&copy, project);
+        // Only the writer that creates the folder may fill it or remove a failed copy.
+        match fs::create_dir(dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                return Err(StoreError(format!("{} is there already", dir.display())));
+            }
+            Err(e) => return Err(io(dir)(e)),
+        }
+        let result = Store::create(dir).and_then(|copy| self.fill_copy(&copy, project).map(|copied| (copy, copied)));
         if result.is_err() {
             // Nothing half-made is left where it was to go.
             let _ = fs::remove_dir_all(dir);
         }
-        result.map(|copied| (copy, copied))
+        result
     }
 
     /// The folder of this project's next version, beside it: "Song" is followed by
@@ -279,7 +309,7 @@ impl Store {
             Some((base, n)) if !base.is_empty() && n.parse::<u32>().is_ok() => (base.to_string(), n.parse::<u32>().unwrap_or(1)),
             _ => (name.clone(), 1),
         };
-        let parent = self.dir.parent().map(Path::to_path_buf).unwrap_or_default();
+        let parent = self.dir().parent().map(Path::to_path_buf).unwrap_or_default();
         (n + 1..).map(|n| parent.join(format!("{base} {n}"))).find(|dir| !dir.exists()).unwrap_or_else(|| parent.join(&name))
     }
 
@@ -304,13 +334,13 @@ impl Store {
         }
         copy.save(&project)?;
         // Small files that belong to the project; a missing one is simply not there.
-        let comments = self.dir.join("comments.jsonl");
+        let comments = self.dir().join("comments.jsonl");
         if comments.is_file() {
-            fs::copy(&comments, copy.dir.join("comments.jsonl")).map_err(io(&comments))?;
+            fs::copy(&comments, copy.dir().join("comments.jsonl")).map_err(io(&comments))?;
         }
-        let presets = self.dir.join("presets");
+        let presets = self.dir().join("presets");
         if presets.is_dir() {
-            copy_dir(&presets, &copy.dir.join("presets"))?;
+            copy_dir(&presets, &copy.dir().join("presets"))?;
         }
         // Frozen tracks stay frozen in the copy: their files are linked as recordings
         // are, or copied; one that is missing is made again there by freezing again.
@@ -346,23 +376,30 @@ impl Store {
         if to.exists() {
             return Err(StoreError(format!("{} is there already", to.display())));
         }
-        let document = self.find_document()?;
+        let document = self.document();
+        fs::metadata(&document).map_err(io(&document))?;
+        let next_name = named_document(to);
+        let next_name = next_name.file_name().expect("the new document has a name");
+        let taken = self.dir().join(next_name);
+        if taken.exists() && canonical(&taken).map_err(io(&taken))? != canonical(&document).map_err(io(&document))? {
+            return Err(StoreError(format!("{} is there already", taken.display())));
+        }
         if let Some(parent) = to.parent() {
             fs::create_dir_all(parent).map_err(io(parent))?;
         }
-        if let Err(e) = fs::rename(&self.dir, to) {
+        if let Err(e) = fs::rename(self.dir(), to) {
             if e.kind() != std::io::ErrorKind::CrossesDevices {
                 return Err(io(to)(e));
             }
-            if let Err(e) = copy_dir(&self.dir, to) {
+            if let Err(e) = copy_dir(self.dir(), to) {
                 // Nothing half-made is left; the original is whole.
                 let _ = fs::remove_dir_all(to);
                 return Err(e);
             }
-            fs::remove_dir_all(&self.dir).map_err(io(&self.dir))?;
+            fs::remove_dir_all(self.dir()).map_err(io(self.dir()))?;
         }
-        let store = Store { dir: canonical(to).map_err(io(to))? };
-        let moved = store.dir.join(document.file_name().unwrap_or_default());
+        let store = Store { document: canonical(to).map_err(io(to))?.join(next_name) };
+        let moved = store.dir().join(document.file_name().unwrap_or_default());
         if moved != store.document() {
             fs::rename(&moved, store.document()).map_err(io(&moved))?;
         }
@@ -373,7 +410,8 @@ impl Store {
 /// Copies the files of `from` and its folders into `to`.
 fn copy_dir(from: &Path, to: &Path) -> Result<(), StoreError> {
     fs::create_dir_all(to).map_err(io(to))?;
-    for entry in fs::read_dir(from).map_err(io(from))?.flatten() {
+    for entry in fs::read_dir(from).map_err(io(from))? {
+        let entry = entry.map_err(io(from))?;
         let (path, target) = (entry.path(), to.join(entry.file_name()));
         if path.is_dir() { copy_dir(&path, &target)? } else { fs::copy(&path, &target).map(|_| ()).map_err(io(&path))? }
     }
