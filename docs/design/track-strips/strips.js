@@ -29,7 +29,7 @@
   const LV = {}; ALL.forEach(t => LV[t.id] = { l: -150, r: -150, pk: -150, pkT: 0, e: Math.random() });
 
   // ---------- the sizes: every piece has one place on a sheet of three lines; the header has one width, the height uncovers the lines ----------
-  const LINE = 22, X_MSR = 121, X_FX = 190, X_IO = 225, X_PAN = 250, X_F = 272, FW = 88, W = 366, SPAN = 164, SLOT = 80, X_CHAIN = 24, PXB = 40, MASTER_H = 46;
+  const LINE = 22, X_MSR = 182, X_FX = 190, X_IO = 225, X_PAN = 250, X_F = 272, FW = 88, W = 366, SPAN = 164, SLOT = 80, X_CHAIN = 24, PXB = 40, MASTER_H = 46;
   const SEND = 60, X_IN = 24, X_SENDS = 84, X_OUT = 204, H_CHAIN = 46, H_ROUTE = 68, COLS = 3, Y_CHAIN = 24;
   const S = { H: 46, vx: 0, auto: false, low: 24, play: true, pos: 0, sel: 'vox', pop: null, held: null, heldPan: null, msg: '', mon: false, monitor: { lvl: -6, dim: false, mono: false, swap: false, mute: false } };
   // a track's own height, dragged at its lower edge (as built), goes before the common one
