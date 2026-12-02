@@ -285,3 +285,12 @@ td.k { white-space: nowrap; }
 .sxrow:not(.sel) .sxh:not(:hover) .sxfxb:not(.off) > i::before { visibility: hidden; }
 .sxrow:not(.sel) .sxh:not(:hover) .sxfxb > i { border-left-color: transparent; }
 .sxrow:not(.sel) .sxh:not(:hover) .tb.io:not(.on):not(.armed) { background: none; color: var(--faint); }
+
+/* the automation's control: a triangle that shows the track's rows, and the mode. Two halves, as fx has */
+.sxab { display: inline-flex; height: 17px; border-radius: 4px; background: var(--btn); color: var(--dim); font-size: 10.5px; overflow: hidden; }
+.sxab > i { width: 14px; height: 100%; display: inline-flex; align-items: center; justify-content: center; font-style: normal; }
+.sxab > span { height: 100%; display: inline-flex; align-items: center; padding: 0 5px 0 4px; border-left: 1px solid var(--panel); box-sizing: border-box; }
+.sxrow.sel .sxab > span { border-left-color: var(--sel); }
+.sxab > i:hover, .sxab > span:hover { background: var(--btnh); color: var(--text); }
+.sxab.off > span { color: var(--faint); }
+.sxab.on > i { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
