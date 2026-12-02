@@ -298,3 +298,7 @@ td.k { white-space: nowrap; }
 /* the lower edge of a track's row: drag it for a height of the track's own (as built: the lowest 4 points, across the header) */
 .sxgrip { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; cursor: ns-resize; z-index: 4; }
 .sxgrip:hover, .sxgrip.on { background: linear-gradient(transparent 3px, var(--accent) 3px); }
+
+/* the fader's handle is out of sight until the pointer is on the row's header, or the fader is held: at rest the block shows the level alone */
+.sxhandle { transition: opacity .12s; }
+.sxh:not(:hover) .sxf:not(.held) .sxhandle { opacity: 0; }
