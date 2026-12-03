@@ -52,3 +52,9 @@ The storage changes are in `c0b2564`, analysis in `fc6144b`, and the window and 
 The full test run reported failures in six binaries. Of the 124 UI integration failures, 123 reported that wgpu could find no graphics adapter. The remaining UI failure exercised the external MCP connection. One CLI MCP test and six assistant HTTP tests also required a loopback socket. In the plug-in crate, 43 of 78 helper failures directly reported denied shared memory. The others failed later while expecting helper state, output or timing. Their individual causes remain unverified. The last two failures were the macOS AAC decoder and the REAPER import that uses it. Apple's own `afconvert` also failed to convert the MP4 fixture to float WAV with the same format error on this host.
 
 To reproduce the core review, run `cargo test -p moody-core -p moody-analysis`. For the complete gate, run `tools/check.sh` on a host with a graphics adapter, loopback networking, helper shared memory, a working system AAC decoder and the locked dependencies. The workspace gate remains open.
+
+## Follow-up, 3 December 2026
+
+The three commits were applied unchanged onto master after PR 134. On a Linux host with a software graphics adapter and loopback networking, `tools/check.sh` ran clean: 2,258 tests passed, 5 ignored, no Clippy warnings. None of the review's 211 environment failures reproduced. (cargo-deny was not installed there; Cargo.lock did not change.)
+
+The high-priority lock finding is fixed: a process counts its own claims on each lock file, and only the last one dropped removes it. A test drops two claims in both orders and checks the file still names the process in between. The other remaining findings are left for when their code is next changed, as suggested above.
