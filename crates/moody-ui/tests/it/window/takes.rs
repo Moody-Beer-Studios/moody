@@ -748,3 +748,34 @@ fn shift_wins_over_cmd_on_a_take_as_on_an_item_and_toggles_at_the_press() {
     assert_eq!(rig.selected(), 0);
     rig.release(at, SHIFT | CMD);
 }
+
+/// A steady tone at `amp`, `secs` long, mono.
+fn tone(amp: f32, secs: f64) -> Vec<f32> {
+    (0..(48_000.0 * secs) as usize).map(|i| amp * (i as f32 * 0.05).sin()).collect()
+}
+
+#[test]
+fn a_quieter_retake_is_matched_to_what_it_replaced_once_measured_and_not_during_a_drag() {
+    use moody_core::Analysis;
+    use std::sync::Arc;
+    let mut rig = Rig::new("takes-retake-level");
+    // Its own measure of the file, which fades out, comes first and is set aside.
+    rig.analysed();
+    let old = rig.items(0)[0].source().unwrap();
+    rig.app.session_mut().set_analysis(old, Arc::new(Analysis::of(48_000, &[tone(0.5, 4.0)])));
+    rig.record(0, 1.0, 3.0);
+    rig.wait(1.0);
+    let take = rig.items(0).into_iter().find(|i| !i.mute && i.start == 1.0).unwrap();
+    // Measured while the second track's item is held in a drag: matched once it is let go.
+    let grab = rig.at(2.0, 1, 0.6);
+    rig.press(grab, NONE);
+    rig.move_to(grab + vec2(20.0, 0.0), NONE);
+    rig.app.session_mut().set_analysis(take.source().unwrap(), Arc::new(Analysis::of(48_000, &[tone(0.25, 10.0)])));
+    rig.frame(vec![], NONE);
+    let gain = |rig: &Rig| rig.app.session().project().item(take.id).unwrap().item.gain_db;
+    assert_eq!(gain(&rig), 0.0, "not while the drag is held");
+    rig.release(grab + vec2(20.0, 0.0), NONE);
+    rig.frame(vec![], NONE);
+    assert!((gain(&rig) - 6.02).abs() < 0.1, "{}", gain(&rig));
+    assert_eq!(rig.app.session().undo_titles()[..2], ["Match take's level", "Move items"]);
+}

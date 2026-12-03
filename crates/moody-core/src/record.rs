@@ -2,6 +2,7 @@
 
 use crate::Error;
 use crate::attacks::Waiting;
+use crate::retakes::Matching;
 use crate::session::Session;
 use moody_model::{Clip, Control, Item, ItemId, MIN_ITEM_LEN, Note, Op, Source, TempoMap, TrackId};
 
@@ -206,12 +207,14 @@ fn add(
     midi: Vec<RecordedMidi>,
     short: Option<CutShort>,
 ) -> Result<Vec<ItemId>, Error> {
-    // A recording's takes are fitted to their attacks once analysed (R-10); not a loop's
-    // passes, nor a capture, which has no punch points.
+    // A recording's takes are fitted to their attacks (R-10) and matched to the level of
+    // what they replaced (R-11) once analysed; not a loop's passes, nor a capture, which
+    // has no punch points.
     let fits = title == "Record";
     let added = session.edit(title, |t| {
         let mut added = Vec::new();
         let mut taken: Vec<(TrackId, ItemId, moody_model::SourceId)> = Vec::new();
+        let mut matching: Vec<Matching> = Vec::new();
         let tempo = t.project().props.tempo.clone();
         // MIDI first as items of its own, then audio, each the same way.
         let midi_item = |m: RecordedMidi| {
@@ -241,6 +244,7 @@ fn add(
             if plays {
                 if let Some(source) = item.source() {
                     taken.push((track_id, item.id, source));
+                    matching.extend(Matching::before(t.project(), track_id, &item));
                 }
                 crate::takes::land(t, track_id, item)?;
             } else {
@@ -263,10 +267,12 @@ fn add(
                 Some(Waiting { track: *track, item: *item, source: *source, start: found.start, end: found.end() })
             })
             .collect();
-        Ok((added, waiting))
+        matching.retain(|m| fits && one(m.track));
+        Ok((added, waiting, matching))
     })?;
-    let (added, waiting) = added;
+    let (added, waiting, matching) = added;
     session.waiting.extend(waiting);
-    session.fit_waiting();
+    session.matching.extend(matching);
+    session.settle_takes();
     Ok(added)
 }

@@ -308,7 +308,9 @@ fn an_audio_and_an_instrument_track_recorded_in_a_folder_edited_as_one_line_up_a
     rig.wait(0.1);
     rig.key(Key::R, NONE);
     rig.settle();
-    assert_eq!(rig.undo_title().as_deref(), Some("Record"));
+    // Once measured, the take is matched to the level of what it was recorded over (R-11).
+    rig.analysed();
+    assert_eq!(rig.app.session().undo_titles()[..2], ["Match take's level", "Record"]);
     let audio = rig.items(1).into_iter().find(|i| i.start >= 4.9).expect("the audio take");
     let midi = rig.items(2).into_iter().find(|i| i.is_midi()).expect("the MIDI take");
     let groups = rig.app.session().project().edit_groups();
@@ -321,7 +323,8 @@ fn an_audio_and_an_instrument_track_recorded_in_a_folder_edited_as_one_line_up_a
     run(&mut rig, "item.move_by", json!({ "seconds": 1.0 }));
     let moved = rig.items(2).into_iter().find(|i| i.id == midi.id).unwrap();
     assert!((moved.start - midi.start - 1.0).abs() < 1e-9);
-    // One undo step for the move, one for the recording of both.
+    // One undo step for the move, one for the take's level, one for the recording of both.
+    rig.key(Key::Z, CMD);
     rig.key(Key::Z, CMD);
     rig.key(Key::Z, CMD);
     assert!(rig.items(2).iter().all(|i| !i.is_midi()));

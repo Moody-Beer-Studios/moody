@@ -29,6 +29,7 @@ mod pitch;
 mod presets;
 pub mod quantize;
 mod record;
+pub mod retakes;
 mod reverse;
 mod ripple;
 mod session;

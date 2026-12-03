@@ -28,6 +28,7 @@ mod mix;
 mod pitch;
 mod pitch_cuts;
 mod quantize;
+mod retakes;
 mod ripple;
 mod scenarios;
 mod seams;
