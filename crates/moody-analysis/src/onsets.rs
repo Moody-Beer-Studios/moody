@@ -1,21 +1,29 @@
 //! Onsets (D-8): where the hits of a file begin, and how clearly each stands out.
 //!
-//! Found in two steps. First a spectral flux: the file in frames of about 11 ms every
-//! quarter frame, each frame's spectrum in decibels, and for each frame how far its bins
-//! rose over the frame two before (taking the loudest of each bin's neighbours there, as
-//! SuperFlux does, so a tone that wavers is not taken for a hit). Rises are summed over
-//! the bins in decibels, so a quiet hit after a loud one counts as much as the loud one
-//! did, and a hi-hat that only lights the top of the spectrum still lights a fifth of it.
+//! Found in two steps. First a spectral flux: the file in frames of about 43 ms every
+//! eighth of a frame, each frame's spectrum in decibels, and for each frame how far its
+//! bins rose over the frame four before, about 21 ms (taking the loudest of each bin's
+//! neighbours there, as SuperFlux does, so a tone that wavers is not taken for a hit). A
+//! frame that long holds two periods of a guitar tuned down to A (18 ms), so the spectrum
+//! of a held note is steady; in frames of 11 ms each period's pulse of a low note came and
+//! went like a hit of its own, and a chord left ringing showed fifty transients a second.
+//! Rises are summed over the bins in decibels, so a quiet hit after a loud one counts as
+//! much as the loud one did, and a hi-hat that only lights the top of the spectrum still
+//! lights a fifth of it.
 //! A frame is an onset where its flux is the highest within 10 ms and stands above the
 //! median of the 100 ms before it and the 50 ms after (a median, so that a hit close by
 //! does not hide it, and taken over both sides, so that what a noisy hit does as it dies
 //! away is not taken for more hits); how far above is its strength, which the window's
 //! sensitivity is compared against, so changing the sensitivity never analyses again.
+//! Peaks closer than 30 ms are one hit: the strings of a strum, the strokes of a flam.
 //!
 //! Then each onset is placed on the attack in the waveform, since a frame is only good to
 //! a few milliseconds: in 0.5 ms blocks around the frame, the block whose peak jumps most
-//! over the 2 ms before it, and in it the first sample that has risen a tenth of the way
-//! from the level before to the level after.
+//! over the 25 ms before it (longer than a period of a low note, whose every period has an
+//! edge), and in it the first sample that has risen a tenth of the way from the level
+//! before to the level after. The blocks are of the waveform's slope (each sample less the
+//! one before), not of the waveform: a pick or a stick is bright, while the slow swing of a
+//! low note dying away, crossing zero, would jump as much as a hit.
 
 use moody_dsp::complex::Complex;
 use moody_dsp::spectrum::Fft;
@@ -33,8 +41,8 @@ pub struct Onset {
 /// Bins quieter than this (dB under a full-scale sine) count as this: what rises out of
 /// silence is measured from here.
 const FLOOR_DB: f32 = -100.0;
-/// Frames back that a frame's spectrum is compared with.
-const LAG: usize = 2;
+/// Frames back that a frame's spectrum is compared with: half a frame.
+const LAG: usize = 4;
 /// The weakest onset kept: weaker than any sensitivity shows.
 pub const WEAKEST: f32 = 1.0;
 /// The sensitivity an item has until it is given its own: a hit 7 dB over the tail of a
@@ -48,8 +56,9 @@ pub fn threshold(sensitivity: f64) -> f32 {
     WEAKEST * 50f32.powf(1.0 - sensitivity.clamp(0.0, 1.0) as f32)
 }
 
-/// Two onsets closer than this are one hit; the stronger stays.
-const COMBINE_SECS: f64 = 0.012;
+/// Two onsets closer than this are one hit, as strong as the stronger: a strum's strings, a
+/// flam's strokes. Its attack is looked for back to the one before.
+const COMBINE_SECS: f64 = 0.030;
 
 /// The onsets of a file given as one vector of samples per channel, in order.
 pub fn detect(rate: u32, channels: &[Vec<f32>]) -> Vec<Onset> {
@@ -57,10 +66,12 @@ pub fn detect(rate: u32, channels: &[Vec<f32>]) -> Vec<Onset> {
     if mono.is_empty() || rate == 0 {
         return Vec::new();
     }
-    // About 11 ms: 512 frames at 44.1 and 48 kHz, 1024 at 88.2 and 96.
-    let win = prev_power_of_two((rate / 64).max(64) as usize);
-    let hop = win / 4;
+    // About 43 ms: 2048 frames at 44.1 and 48 kHz, 4096 at 88.2 and 96.
+    let win = prev_power_of_two((rate / 16).max(256) as usize);
+    let hop = win / 8;
     let odf = flux(&mono, win, hop);
+    let slope: Vec<f32> = std::iter::once(mono[0]).chain(mono.windows(2).map(|w| w[1] - w[0])).collect();
+    let combine = (COMBINE_SECS * rate as f64) as usize;
     let frames_per = |secs: f64| ((secs * rate as f64 / hop as f64).round() as usize).max(1);
     let (near, before) = (frames_per(0.010), frames_per(0.100));
     let mut picked: Vec<(usize, f32)> = Vec::new();
@@ -79,7 +90,7 @@ pub fn detect(rate: u32, channels: &[Vec<f32>]) -> Vec<Onset> {
             continue;
         }
         match picked.last_mut() {
-            Some(last) if ((k - last.0) * hop) as f64 / (rate as f64) < COMBINE_SECS => {
+            Some(last) if (k - last.0) * hop < combine => {
                 if strength > last.1 {
                     *last = (k, strength);
                 }
@@ -92,13 +103,18 @@ pub fn detect(rate: u32, channels: &[Vec<f32>]) -> Vec<Onset> {
         let centre = k * hop;
         // The new sound is in this frame and not in the one it was compared with, but in
         // decibels it shows as soon as the edge of the window touches it.
-        let earliest = out.last().map_or(0, |o: &Onset| o.frame as usize + (COMBINE_SECS * 0.5 * rate as f64) as usize);
-        let lo = centre.saturating_sub(win / 2 + hop).max(earliest);
+        // An attack within `combine` of the one before is part of it (the peaks of a slow
+        // strum can be further apart than its first string is from its last).
+        let earliest = out.last().map_or(0, |o: &Onset| o.frame as usize + combine);
+        let lo = centre.saturating_sub(win).max(earliest);
         let hi = (centre + win / 2 + 2 * hop).min(mono.len());
         if lo >= hi {
+            if let Some(last) = out.last_mut() {
+                last.strength = last.strength.max(strength);
+            }
             continue;
         }
-        let frame = attack(&mono, rate, lo, hi) as u64;
+        let frame = attack(&slope, rate, lo, hi) as u64;
         out.push(Onset { frame, strength });
     }
     out
@@ -174,14 +190,19 @@ fn flux(x: &[f32], win: usize, hop: usize) -> Vec<f32> {
     out
 }
 
+/// Blocks a block's jump is measured over: 25 ms, more than a period of a guitar tuned
+/// down to A (18 ms), so that the edge each period of a ringing low note has is not taken
+/// for an attack.
+const REF_BLOCKS: usize = 50;
+
 /// Where in `x[lo..hi]` an attack begins: the 0.5 ms block whose peak jumps most over the
-/// 2 ms before it, and in it (or the block before) the first sample a tenth of the way
+/// 25 ms before it, and in it (or the block before) the first sample a tenth of the way
 /// from the level before to the level after.
 fn attack(x: &[f32], rate: u32, lo: usize, hi: usize) -> usize {
     let block = (rate as usize / 2000).max(4);
-    // Blocks from 2.5 ms before `lo`, so that the first in the range has a level before
+    // Blocks from 25 ms before `lo`, so that the first in the range has a level before
     // it; before the file starts is silence.
-    const BACK: usize = 5;
+    const BACK: usize = REF_BLOCKS;
     let start = lo as isize - (BACK * block) as isize;
     let peaks: Vec<f32> = (0..(hi - lo).div_ceil(block) + BACK)
         .map(|j| {
@@ -201,7 +222,7 @@ fn attack(x: &[f32], rate: u32, lo: usize, hi: usize) -> usize {
         if *peak < top * 0.05 {
             continue;
         }
-        let jump = peak / level(j - 4, j).max(floor);
+        let jump = peak / level(j - REF_BLOCKS, j).max(floor);
         if jump > best.1 * 1.0001 {
             best = (j, jump);
         }

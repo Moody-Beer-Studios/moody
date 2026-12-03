@@ -1003,11 +1003,12 @@ All editing is non-destructive: items are windows onto immutable source files.
   **As built (D-8, D-11, D-13).** Each loaded file is analysed once on a thread of its own,
   after its waveform is up, and cached beside the peaks by content hash: its onsets with
   their strengths, and its loudness in 10 ms steps. The onsets are a spectral flux (frames
-  of about 11 ms, the largest quarter of the bins' rises in decibels over the frame two
-  before, its neighbours' loudest) peaked within 10 ms over the median of the 150 ms
-  around, then placed on the attack in the waveform (0.5 ms blocks, the biggest jump, the
-  first sample a tenth of the way up): within a quarter of a millisecond on the test
-  material. An item's *sensitivity* (0–100 %, 60 by default, `item.set_transient_sensitivity`)
+  of about 43 ms, long enough to hold two periods of a guitar tuned down to A, the largest
+  quarter of the bins' rises in decibels over the frame 21 ms before, its neighbours'
+  loudest) peaked within 10 ms over the median of the 150 ms around, peaks within 30 ms
+  one hit (a strum, a flam), then placed on the attack in the waveform's slope (0.5 ms
+  blocks, the biggest jump over the 25 ms before, the first sample a tenth of the way up):
+  within a quarter of a millisecond on the test material. An item's *sensitivity* (0–100 %, 60 by default, `item.set_transient_sensitivity`)
   only chooses among the stored onsets, on a logarithmic scale, so it is instant. `⌥T`
   shows them as thin lines with a notch at the top, not where they would be on average
   closer than 6 points; shown, they draw drags and trimmed edges as items' edges do.
