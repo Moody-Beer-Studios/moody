@@ -239,6 +239,11 @@ pub struct Item {
     /// the pitch shifter. Written only when it has edits.
     #[serde(default, skip_serializing_if = "PitchEdits::is_empty")]
     pub pitch: PitchEdits,
+    /// Where it meets the grid, seconds after its start: a snapped move puts this on the
+    /// grid instead of its start. A take fitted to its attacks (R-10) keeps its punch-in
+    /// here. Trimming leaves it where it is on the timeline; written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<f64>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -769,11 +774,24 @@ impl Item {
             warp: Warp::default(),
             gain_line: GainLine::default(),
             pitch: PitchEdits::default(),
+            anchor: None,
         }
     }
 
     pub fn end(&self) -> f64 {
         self.start + self.len
+    }
+
+    /// Where on the timeline it meets the grid: its anchor, or else its start.
+    pub fn grid_point(&self) -> f64 {
+        self.start + self.anchor.unwrap_or(0.0)
+    }
+
+    /// Keeps its anchor where it was on the timeline, its start having moved from `was`.
+    fn anchored_from(&mut self, was: f64) {
+        if let Some(anchor) = &mut self.anchor {
+            *anchor += was - self.start;
+        }
     }
 
     /// Source seconds read a second heard within a grain, for its `transpose`: 1 when it
@@ -835,6 +853,7 @@ impl Item {
         let mut right = self.clone();
         right.id = ItemId::new();
         right.start = at;
+        right.anchored_from(self.start);
         right.len = self.len - cut;
         left.cut_source(self, self.start, at);
         right.cut_source(self, at, self.end());
@@ -865,6 +884,7 @@ impl Item {
         let mut item = self.clone();
         item.cut_source(self, start, end);
         item.start = start;
+        item.anchored_from(self.start);
         item.len = end - start;
         item.fit_fades();
         item

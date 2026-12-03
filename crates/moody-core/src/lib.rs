@@ -6,6 +6,7 @@ mod actions;
 pub mod align;
 mod args;
 mod arrangements;
+pub mod attacks;
 mod automation;
 mod comments;
 pub mod controllers;
