@@ -256,6 +256,9 @@ pub struct Session {
     control_clip: Option<Vec<moody_model::Control>>,
     /// Takes waiting for their files' analysis to be fitted to their attacks (R-10).
     pub(crate) waiting: Vec<crate::attacks::Waiting>,
+    /// Takes waiting for their files' analysis, and that of what they replaced, to have
+    /// their levels matched (R-11).
+    pub(crate) matching: Vec<crate::retakes::Matching>,
     /// What the frontend has worked out about the sources so far (D-8, D-11).
     analysis: HashMap<SourceId, Arc<Analysis>>,
     /// The pitch the frontend found of each source so far (16a), and the notes found in it
@@ -513,6 +516,7 @@ impl Session {
             note_clip: None,
             control_clip: None,
             waiting: Vec::new(),
+            matching: Vec::new(),
             analysis: HashMap::new(),
             pitch: HashMap::new(),
             sung: HashMap::new(),
@@ -554,7 +558,7 @@ impl Session {
     pub fn set_analysis(&mut self, source: SourceId, analysis: Arc<Analysis>) {
         self.analysis.insert(source, analysis);
         self.find_notes(source);
-        self.fit_waiting();
+        self.settle_takes();
     }
 
     /// Takes in the pitch the frontend found of a source (16a). Not an edit, as the analysis.

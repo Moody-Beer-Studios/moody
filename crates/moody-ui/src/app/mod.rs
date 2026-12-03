@@ -1174,8 +1174,9 @@ impl App {
         for (id, analysis) in self.analyser.take() {
             self.session.set_analysis(id, analysis);
         }
-        // A take that came in during a drag is fitted to its attacks once it is let go (R-10).
-        self.session.fit_waiting();
+        // A take that came in during a drag is fitted to its attacks and matched to what it
+        // replaced once it is let go (R-10, R-11).
+        self.session.settle_takes();
         self.tick_pitch();
         if self.analyser.waiting > 0 {
             ctx.request_repaint_after(Duration::from_millis(50));

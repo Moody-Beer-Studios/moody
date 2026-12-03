@@ -130,10 +130,18 @@ fn trim(t: &mut Txn, id: ItemId, secs: f64, start: Option<f64>, end: Option<f64>
 }
 
 impl Session {
+    /// Settles the takes whose files have been analysed since they landed: fits them to
+    /// their attacks (R-10), then matches their levels (R-11), each as a step of its own.
+    /// Not while a drag is previewed, which an edit would end: the frontend calls this
+    /// again each frame.
+    pub fn settle_takes(&mut self) {
+        self.fit_waiting();
+        self.match_waiting();
+    }
+
     /// Fits the takes whose files have been analysed since they landed, as one step of
-    /// their own: undone, a take has its punch points back. Not while a drag is previewed,
-    /// which an edit would end: the frontend calls this again each frame.
-    pub fn fit_waiting(&mut self) {
+    /// their own: undone, a take has its punch points back.
+    fn fit_waiting(&mut self) {
         if self.waiting.is_empty() || self.previewing() {
             return;
         }

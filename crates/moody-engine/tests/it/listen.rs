@@ -1055,3 +1055,56 @@ fn a_punch_fitted_to_its_attacks_keeps_the_early_note_whole_and_does_not_flam() 
     let (was, now) = (at(&cut, 2.98, 2.995), at(&fitted, 2.98, 2.995));
     assert!(was > now + 20.0, "the take's early note before the punch-out: {was:.1} dB, fitted {now:.1} dB");
 }
+
+/// A line sung on `hz` at `amp`: a tone that swells and falls back every half second, with
+/// a little vibrato, `secs` long.
+fn sung_line(hz: f64, amp: f64, secs: f64) -> Vec<f32> {
+    let rate = RATE as f64;
+    let mut phase = 0.0;
+    (0..(secs * rate) as usize)
+        .map(|i| {
+            let t = i as f64 / rate;
+            phase += std::f64::consts::TAU * hz * (1.0 + 0.01 * (std::f64::consts::TAU * 5.0 * t).sin()) / rate;
+            let swell = 0.7 + 0.3 * (std::f64::consts::TAU * 2.0 * t).cos();
+            (amp * swell * phase.sin()) as f32
+        })
+        .collect()
+}
+
+#[test]
+fn a_retake_sung_further_from_the_microphone_is_heard_as_loud_as_what_it_replaced() {
+    use moody_core::{Analysis, Recorded, Session, add_recordings};
+    use std::sync::Arc;
+    // The line as first sung, and a retake of its middle from 2 to 4 s, 7 dB quieter and a
+    // tone higher, its file from 1 s on (the pre-roll).
+    let first = sung_line(HZ, 0.4, 6.0);
+    let mut doc = Doc::of(first.clone());
+    let track = doc.track(None, true, |_| {});
+    let take = sung_line(HZ * 9.0 / 8.0, 0.4 * 10f64.powf(-7.0 / 20.0), 4.0);
+    let id = SourceId::new();
+    let file = Source { id, path: String::new(), hash: String::new(), rate: RATE, channels: 1, frames: take.len() as u64 };
+    doc.media.insert(id, moody_engine::Audio { rate: RATE, channels: vec![take.clone()] });
+    let mut s = Session::new(doc.project.clone());
+    s.set_analysis(doc.source, Arc::new(Analysis::of(RATE, &[first])));
+    add_recordings(&mut s, vec![Recorded { track, source: file, file_start: 1.0, from: 2.0, until: 4.0 }]).unwrap();
+    let before = s.project().clone();
+    s.set_analysis(id, Arc::new(Analysis::of(RATE, &[take])));
+    assert_eq!(s.undo_title(), Some("Match take's level"));
+    let after = s.project().clone();
+    let render = |doc: &mut Doc, project: Project| {
+        doc.project = project;
+        let mut engine = doc.engine();
+        engine.play();
+        mono(&engine.advance_heard(6.0))
+    };
+    let (dipped, matched) = (render(&mut doc, before), render(&mut doc, after));
+    let stereo = |x: &[f32]| -> Vec<f32> { x.iter().flat_map(|s| [*s, *s]).collect() };
+    hear("listen-retake-level", "retake-as-sung", &stereo(&dipped), RATE);
+    hear("listen-retake-level", "retake-matched", &stereo(&matched), RATE);
+    let at = |x: &[f32], from: f64, to: f64| rms_db(&x[(from * RATE as f64) as usize..(to * RATE as f64) as usize]);
+    // Over whole swells, either side of the punch-in and inside the retake.
+    let around = at(&matched, 1.0, 2.0);
+    let (was, now) = (at(&dipped, 2.5, 3.5), at(&matched, 2.5, 3.5));
+    assert!((around - was) > 6.0, "as sung, the retake dips: {around:.1} dB around it, {was:.1} dB in it");
+    assert!((around - now).abs() < 0.5, "matched: {around:.1} dB around it, {now:.1} dB in it");
+}
