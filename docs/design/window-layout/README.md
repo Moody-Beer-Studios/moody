@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 190 on 2026-12-03 (`#takes`: the Split tool and the rubber band in the row on top reach every take; with Version 189, `#free` as built).
+Pulled from Version 191 on 2026-12-03 (`#palette` as built: parameters in words, a field's choices listed and completed; with Version 190, `#takes`).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

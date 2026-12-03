@@ -1889,8 +1889,8 @@
           <thead><tr><th>State</th><th>Shows</th><th>Keys</th></tr></thead>
           <tbody>
             <tr><td class="k">Search</td><td>A row an action: its title (faint when there is nothing for it to work on), <i>via …</i> when another name matched, its id in small, and its key at the right. A setting shows its value there. The eight you used last lead an empty list.</td><td><kbd>Enter</kbd> runs · <kbd>Tab</kbd> asks for options · <kbd>⌘B</kbd> binds a key · <kbd>Esc</kbd> closes</td></tr>
-            <tr><td class="k">Options</td><td>The action's title, then a row a parameter: its name, a field holding the default, and what it means.</td><td><kbd>Enter</kbd> runs · <kbd>Tab</kbd> moves on · <kbd>Esc</kbd> goes back</td></tr>
-            <tr><td class="k">A choice</td><td>The title and <i>type to narrow</i>, then the choices, each with a note (a plug-in's maker, an arrangement's length).</td><td><kbd>Enter</kbd> chooses · <kbd>Esc</kbd> goes back</td></tr>
+            <tr><td class="k">Options</td><td>The action's title, then a row a parameter: its name in words (<i>Pull at most</i>, not <code>max_shift</code>), the fields lined up after the longest name, a field showing faint what it is when left empty (its default, or <i>required</i>), and under it what it means. A field whose values the window knows (the track a timing action follows, a preset) lists under its explanation those that what is typed matches, and shows faint the rest of the best one after the caret.</td><td><kbd>Enter</kbd> runs, with the name shown · <kbd>Tab</kbd> moves on, taking it · <kbd>Esc</kbd> goes back</td></tr>
+            <tr><td class="k">A choice</td><td>The title and <i>type to narrow</i>, then the choices, each with a note (a plug-in's maker, an arrangement's length). An action that asks for one argument this way and has others goes on to them with <kbd>Tab</kbd>, the choice filled in: <i>Align timing to track</i> lists the tracks to follow, the one holding the selection last.</td><td><kbd>Enter</kbd> chooses · <kbd>Tab</kbd> sets the other options · <kbd>Esc</kbd> goes back</td></tr>
             <tr><td class="k">Bind</td><td><i>Press the key for …</i> A taken key says whose it is; pressing it again moves it here.</td><td>Any key · <kbd>Esc</kbd> goes back</td></tr>
           </tbody>
         </table></div>
@@ -1900,7 +1900,7 @@
           <li>Problems with the config files show in the hint line while the query is empty.</li>
         </ul>
         <div class="here build"><b>In the code</b><ul>
-          <li><code>crates/moody-ui/src/palette.rs</code>: <code>WIDTH</code> 560, <code>ROWS</code> 10, <code>RECENT</code> 8.</li>
+          <li><code>crates/moody-ui/src/palette.rs</code>: <code>WIDTH</code> 560, <code>ROWS</code> 10, <code>RECENT</code> 8, <code>CHOICES_SHOWN</code> 6 (the values a field lists); a parameter's words are <code>Param::labelled</code> in <code>moody-core</code>'s <code>args.rs</code>, else its name with spaces.</li>
         </ul></div>
       </div>
     </section>
