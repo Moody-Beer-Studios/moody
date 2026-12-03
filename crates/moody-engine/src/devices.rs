@@ -155,6 +155,14 @@ impl DeviceThread {
         Ok(Self { jobs: Some(jobs), done, thread: Some(thread) })
     }
 
+    /// A thread that is not there: the test takes the jobs and answers for the devices.
+    #[cfg(test)]
+    pub fn fake() -> (Self, mpsc::Receiver<Job>, mpsc::Sender<Done>) {
+        let (jobs, inbox) = mpsc::channel();
+        let (outbox, done) = mpsc::channel();
+        (Self { jobs: Some(jobs), done, thread: None }, inbox, outbox)
+    }
+
     pub fn send(&self, job: Job) {
         if let Some(jobs) = &self.jobs {
             let _ = jobs.send(job);

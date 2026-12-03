@@ -79,6 +79,9 @@ struct Real {
     rate: Option<f64>,
     /// A list has shown the device in use gone, or another one to use in its place.
     changed: bool,
+    /// The document changed while the output was being started: the plan it starts with
+    /// is older, and the new one is compiled once it runs.
+    behind: bool,
 }
 
 impl Real {
@@ -171,7 +174,11 @@ impl Engine {
     /// An engine with no device open yet. Commands sent now take effect once `open` succeeds.
     /// The devices are listed at once, on their thread.
     pub fn new() -> Self {
-        let real = DeviceThread::spawn().ok().map(|thread| Real {
+        Self::on(DeviceThread::spawn().ok())
+    }
+
+    fn on(thread: Option<DeviceThread>) -> Self {
+        let real = thread.map(|thread| Real {
             thread,
             list: None,
             lists_asked: 0,
@@ -184,6 +191,7 @@ impl Engine {
             input_lost: None,
             rate: None,
             changed: false,
+            behind: false,
         });
         let mut engine = Self::with(real, None);
         if let Some(real) = &mut engine.real {
@@ -281,7 +289,14 @@ impl Engine {
     /// Compiles for the running stream, if there is one, and hands the plan over, with
     /// room for its buses first when the audio thread has too little. Whether it compiled.
     fn recompile(&mut self) -> bool {
-        let Some(rate) = self.rate() else { return false };
+        let Some(rate) = self.rate() else {
+            // A project opened while the device starts would otherwise never be heard:
+            // the stream would play the plan it was started with until the next edit.
+            if let Some(real) = self.real.as_mut().filter(|r| r.starting.is_some()) {
+                real.behind = true;
+            }
+            return false;
+        };
         let plan = self.compile(rate as f64);
         if plan.buses() > self.buses {
             let buses = plan.buses().max(2 * self.buses);
@@ -431,6 +446,7 @@ impl Engine {
         let Some(real) = &mut self.real else { unreachable!("checked above") };
         real.start += 1;
         real.starting = Some(info.name.clone());
+        real.behind = false;
         real.rate = Some(rate as f64);
         let processor = self.parked.take();
         let (buffer, stats) = (self.choice.buffer, self.stats.clone());
@@ -780,8 +796,10 @@ impl Engine {
                     self.out = Some((device.clone(), rate, channels));
                     self.workgroup = workgroup;
                     self.retry_at = None;
-                    if self.channels != Some(channels) {
-                        // The plan was made for the channels listed; these are the stream's.
+                    // The plan was made for the channels listed, and for the document as it was
+                    // when the start was asked for.
+                    let behind = std::mem::take(&mut real.behind);
+                    if self.channels != Some(channels) || behind {
                         self.channels = Some(channels);
                         self.recompile();
                     }
@@ -1473,5 +1491,67 @@ fn rate_for(device: &DeviceInfo, chosen: Option<u32>) -> Result<u32, Error> {
         Some(rate) if !device.rates.contains(&rate) => Err(Error(format!("{} does not offer {rate} Hz", device.name))),
         Some(rate) => Ok(rate),
         None => Ok(device.rate),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media::Audio;
+    use moody_model::{Item, Op, Parent, Source, SourceId, Track, TrackSlot};
+    use std::sync::mpsc;
+
+    /// A project of one track that plays a steady 0.5 from the start, with its audio.
+    fn steady() -> (Project, Media) {
+        let (mut project, mut media) = (Project::new(), Media::new());
+        let id = SourceId::new();
+        let frames = 48_000 * 4;
+        let source = Source { id, path: String::new(), hash: String::new(), rate: 48_000, channels: 1, frames };
+        Op::AddSource(source).apply(&mut project).unwrap();
+        media.insert(id, Audio { rate: 48_000, channels: vec![vec![0.5; frames as usize]] });
+        let track = Track::new("Track");
+        let lane = track.lanes[0].id;
+        Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index: 0 }, track }.apply(&mut project).unwrap();
+        Op::InsertItem { lane, item: Item::new(id, 0.0, 4.0, 0.0) }.apply(&mut project).unwrap();
+        (project, media)
+    }
+
+    fn start_job(jobs: &mpsc::Receiver<Job>) -> (Processor, u64) {
+        loop {
+            match jobs.try_recv().expect("the output is started") {
+                Job::Start { plan, processor, start, .. } => {
+                    let mut processor = processor.expect("the processor goes along the first time");
+                    drop(processor.replace_plan(plan));
+                    processor.prime();
+                    return (processor, start);
+                }
+                _ => continue,
+            }
+        }
+    }
+
+    #[test]
+    fn a_project_set_while_the_device_starts_is_what_plays_once_it_runs() {
+        let (thread, jobs, done) = DeviceThread::fake();
+        let mut engine = Engine::on(Some(thread));
+        let speakers =
+            DeviceInfo { name: "Speakers".into(), channels: 2, rates: vec![48_000], rate: 48_000, buffers: None, default: true };
+        // As the app starts: it asks for the output before the devices are listed.
+        assert!(matches!(engine.open(), Ok(Event::Opening)));
+        done.send(Done::List(DeviceList { outputs: vec![speakers], inputs: vec![] })).unwrap();
+        engine.tick();
+        let (mut processor, start) = start_job(&jobs);
+        // The project (or its audio, read later) comes while the device thread is starting it.
+        let (project, media) = steady();
+        engine.set_project(&project, &media);
+        done.send(Done::Started(start, Ok(("Speakers".into(), 48_000, 2, None)))).unwrap();
+        engine.tick();
+        engine.play();
+        let mut out = vec![0.0f32; 4_800 * 2];
+        for block in out.chunks_mut(480 * 2) {
+            processor.process(block, 2);
+        }
+        let loudest = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(loudest > 0.1, "the output is silent until the next edit (loudest {loudest})");
     }
 }
