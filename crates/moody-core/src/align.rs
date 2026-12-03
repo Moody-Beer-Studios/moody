@@ -23,10 +23,29 @@ pub(crate) const ALSO: &[(&str, &str)] = &[(
 
 pub(crate) fn actions() -> Vec<ActionDef> {
     const PARAMS: &[Param] = &[
-        Param::text("reference", "The track to line up with: its name or id", None),
-        Param::num("search", "How far the items may be off as a whole, milliseconds; the default is 500", Some(500.0)),
-        Param::flag("local", "Then pull each hit onto its partner with a warp marker; on by default", Some(true)),
-        Param::num("max_shift", "How far a hit is pulled, at most, milliseconds; the default is 20", Some(20.0)),
+        Param::text("reference", "The track whose timing the items follow, such as the drums: its name or id", None)
+            .labelled("Guide track"),
+        Param::num(
+            "search",
+            "First the items move as a whole to where most of their hits meet the guide's: \
+             this far earlier or later at most, in ms",
+            Some(500.0),
+        )
+        .labelled("Move up to"),
+        Param::flag(
+            "local",
+            "Then each hit that is still a little off is pulled onto the guide's with a warp marker, \
+             stretching the audio slightly. With no, the items are only moved",
+            Some(true),
+        )
+        .labelled("Pull each hit"),
+        Param::num(
+            "max_shift",
+            "A hit farther than this from the guide's, in ms, is left where it is, so a note the guide does not \
+             play is not pulled onto one it does",
+            Some(20.0),
+        )
+        .labelled("Pull at most"),
     ];
     vec![edit("item.align_to_track", "Align timing to track", TIMELINE, PARAMS, has_items, align)]
 }
