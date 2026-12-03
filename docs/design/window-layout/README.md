@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 185 on 2026-12-01 (`#feedback`: the feedback window and crash reports as built).
+Pulled from Version 186 on 2026-12-03 (`#free`: playing free, the grid fitted to a take played without a click; a proposal).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
