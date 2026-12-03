@@ -5,6 +5,7 @@ mod align;
 mod arrangements;
 mod attacks;
 mod automation;
+mod between_notes;
 mod comments;
 mod controllers;
 mod crossfades;

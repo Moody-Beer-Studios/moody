@@ -86,9 +86,9 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("ResizeVertical"),
     on(ITEM, Hover, SEL, Keys::ANY, "The zone under the pointer lights up before the press."),
     // Items, with the tools that act at the press.
-    on(ITEM, Click, Tools::of(&[SPLIT]), SNAPPED.free(SHIFT | ALT | CTRL), "Splits the item at the pointer, on the press, snapped; it is selected alone first and the later piece stays selected.")
+    on(ITEM, Click, Tools::of(&[SPLIT]), SNAPPED.free(SHIFT | ALT | CTRL), "Splits the item at the pointer, on the press, snapped; near where a note begins, just before its attack, the later piece meeting the grid at the pointer. It is selected alone first and the later piece stays selected.")
         .cursor("VerticalText"),
-    on(ITEM, Click, Tools::of(&[SPLIT]), UNSNAPPED.free(SHIFT | ALT | CTRL), "Splits at the pointer, not snapped."),
+    on(ITEM, Click, Tools::of(&[SPLIT]), UNSNAPPED.free(SHIFT | ALT | CTRL), "Splits exactly at the pointer, not snapped and not moved to a note's attack."),
     on(ITEM, Click, Tools::of(&[GLUE]), Keys::ANY, "Selects the item alone and glues it to what lies against it, on the press."),
     on(ITEM, Click, Tools::of(&[ERASE]), Keys::ANY, "Selects the item alone and deletes it, on the press. Dragging on erases no more."),
     on(ITEM, Click, Tools::of(&[MUTE]), Keys::ANY, "Selects the item alone and toggles its mute, on the press."),
@@ -124,7 +124,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("A block of the overview of a folder with no item of its own there"),
     on(BLOCK, Click, SEL, Keys::held(CMD).free(ALT), "Toggles the block's items in the selection: added at the press, taken out on release when all were in it."),
     on(BLOCK, Click, SEL, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Adds the block's items to the selection, or takes them all out when all were in it, on the press."),
-    on(BLOCK, Click, ACTING, Keys::ANY, "The tool works on every item under the block at once: splits at the pointer (⌘: not snapped), glues, deletes, toggles mute."),
+    on(BLOCK, Click, ACTING, Keys::ANY, "The tool works on every item under the block at once: splits at the pointer (between notes; ⌘: exactly, not snapped), glues, deletes, toggles mute."),
     on(&[BLOCK_BODY, BLOCK_EDGE], Double, SEL, PLAIN, "Folds or unfolds the folder."),
     on(&[BLOCK_GAIN], Double, SEL, PLAIN, "Puts the levels of the items under the block back to 0 dB."),
     on(&[BLOCK_BODY], Drag, SEL, PLAIN.free(CMD), "Moves the items under the block in time, never across tracks, snapped as an item is. ⌘: not snapped.")

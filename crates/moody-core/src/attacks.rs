@@ -60,13 +60,19 @@ pub fn attack_near(analysis: &Analysis, item: &Item, at: f64, reach: f64) -> Opt
         .min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs()))
 }
 
-/// Where a seam at `at` between `before` (playing up to it) and `after` (playing from it)
-/// goes: just before the earlier of the attacks nearest it on either side. None when there
-/// is no attack within reach, or none analysed.
-fn seam(analysis: &HashMap<SourceId, Arc<Analysis>>, tempo: &TempoMap, sides: [Option<&Item>; 2], at: f64) -> Option<f64> {
+/// Where a seam at `at` between the items in `sides` goes: just before the earliest of the
+/// attacks nearest it in each. None when there is no attack within reach, or none analysed.
+/// For a take, the sides are what plays up to the seam and what plays from it; for a split,
+/// every item cut there, so that pieces cut together stay cut together.
+pub(crate) fn seam<'a>(
+    analysis: &HashMap<SourceId, Arc<Analysis>>,
+    tempo: &TempoMap,
+    sides: impl IntoIterator<Item = &'a Item>,
+    at: f64,
+) -> Option<f64> {
     let reach = reach(tempo, at);
     let near = |item: &Item| attack_near(analysis.get(&item.source()?)?, item, at, reach);
-    let first = sides.into_iter().flatten().filter_map(near).min_by(f64::total_cmp)?;
+    let first = sides.into_iter().filter_map(near).min_by(f64::total_cmp)?;
     Some(first - BEFORE_ATTACK)
 }
 
@@ -91,8 +97,10 @@ pub(crate) fn fit(t: &mut Txn, waiting: &Waiting) -> Result<bool, Error> {
     let floor = others.iter().map(|(_, end)| *end).filter(|end| *end <= take.start + NEAR).fold(0.0, f64::max);
     let ceiling =
         others.iter().map(|(start, _)| *start).filter(|start| *start >= take.end() - NEAR).fold(f64::INFINITY, f64::min);
-    let begin = seam(t.analysis, &tempo, [left.as_ref(), Some(&take)], take.start).filter(|to| (to - take.start).abs() > NEAR);
-    let finish = seam(t.analysis, &tempo, [Some(&take), right.as_ref()], take.end()).filter(|to| (to - take.end()).abs() > NEAR);
+    let begin = seam(t.analysis, &tempo, [left.as_ref(), Some(&take)].into_iter().flatten(), take.start)
+        .filter(|to| (to - take.start).abs() > NEAR);
+    let finish = seam(t.analysis, &tempo, [Some(&take), right.as_ref()].into_iter().flatten(), take.end())
+        .filter(|to| (to - take.end()).abs() > NEAR);
     if begin.is_none() && finish.is_none() {
         return Ok(false);
     }
