@@ -156,8 +156,14 @@ impl App {
                 }
             }
             SPLIT => {
-                only(self);
                 let at = self.place_near(self.time_of(f.lanes, p.x), f.snap, &self.snap_points(true, true));
+                // In the own row of a track with takes, every take is cut there, at one point.
+                let takes = hit.takes.and_then(|id| self.session.project().track(id));
+                let all = takes.map(|track| track.items().filter(|i| i.can_split_at(at)).map(|i| i.id).collect());
+                match all {
+                    Some(all) => self.session.view_mut().selection.items = all,
+                    None => only(self),
+                }
                 // Snapped, the cut lands between notes; not snapped, exactly at the pointer.
                 self.act("item.split_at", json!({ "seconds": at, "exact": !f.snap }));
             }
@@ -258,7 +264,8 @@ impl App {
     }
 
     /// What the rubber band `band` touches, in lanes at `lanes`: the items of tracks' own
-    /// rows (with takes, those that play there) and of the lane rows shown under them.
+    /// rows (with takes, those of every take there, shown or not) and of the lane rows shown
+    /// under them.
     fn touched(&self, band: Rect, lanes: Rect) -> BTreeSet<ItemId> {
         let time = |x: f32| self.time_of(lanes, x);
         let (t0, t1) = (time(band.left()), time(band.right()));
@@ -269,15 +276,8 @@ impl App {
         for row in self.track_rows() {
             let Some(track) = self.session.project().track(row.track) else { continue };
             if over(row.top, row.h) {
-                match track.has_takes() {
-                    // What plays, and what shows dim where nothing does.
-                    true => {
-                        let alone = self.alone_on(track);
-                        let shown = track.played(alone).into_iter().chain(track.beneath(alone));
-                        items.extend(shown.filter(|p| across(&p.item)).map(|p| p.item.id));
-                    }
-                    false => items.extend(track.lanes[0].items.iter().filter(|i| across(i)).map(|i| i.id)),
-                }
+                // With takes, the own row stands for all of them: what lies there in every lane.
+                items.extend(track.items().filter(|i| across(i)).map(|i| i.id));
             }
             for (n, id) in row.lanes.iter().enumerate() {
                 let Some(lane) = track.lane(*id) else { continue };

@@ -130,6 +130,9 @@ pub(super) fn shown_crossfades(track: &Track) -> Vec<Crossfade> {
 pub(super) struct Hit {
     pub(super) item: ItemId,
     pub(super) zone: Zone,
+    /// The track whose own row it is in, when that track has takes: the row stands for all
+    /// of them, so a split there cuts every take.
+    pub(super) takes: Option<TrackId>,
 }
 
 impl App {
@@ -164,7 +167,7 @@ impl App {
                     // A muted piece shown dim where nothing plays: its edges there may not
                     // be its own, so only its body is taken.
                     let dim = track.beneath(alone).into_iter().find(|p| t >= p.item.start && t < p.item.end())?;
-                    return Some(Hit { item: dim.item.id, zone: Zone::Body });
+                    return Some(Hit { item: dim.item.id, zone: Zone::Body, takes: Some(track.id) });
                 };
                 track.items().find(|it| it.id == piece.item.id)?
             }
@@ -174,7 +177,7 @@ impl App {
         let x = ((t - item.start) * self.pps) as f32;
         let (fade_in, fade_out) = ((item.fade_in.len * self.pps) as f32, (item.fade_out.len * self.pps) as f32);
         let zone = zone_with_fades(x, y - top - 2.0, (item.len * self.pps) as f32, h - 5.0, fade_in, fade_out);
-        Some(Hit { item: item.id, zone })
+        Some(Hit { item: item.id, zone, takes: track.has_takes().then_some(track.id) })
     }
 
     /// The crossfade under `p`, and where on it: the overlap of two items on the lane of a
@@ -235,7 +238,7 @@ impl App {
         // The Stretch tool too, on the take under it: a take is warped in its own row.
         let hit = hit.or_else(|| {
             let (item, _) = over.filter(|_| tooled || self.tool == STRETCH).and_then(|p| self.lane_hit(p, lanes))?;
-            Some(Hit { item, zone: Zone::Body })
+            Some(Hit { item, zone: Zone::Body, takes: None })
         });
         Hits { crossfade: xhit, cut, item: hit }
     }
