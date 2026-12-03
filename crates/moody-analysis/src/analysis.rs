@@ -10,7 +10,7 @@ use std::path::Path;
 
 /// The version is in the magic: a cache of another detector does not match it, counts as
 /// not cached, and is made again.
-const MAGIC: &[u8; 8] = b"MDANLYS1";
+const MAGIC: &[u8; 8] = b"MDANLYS2";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Analysis {

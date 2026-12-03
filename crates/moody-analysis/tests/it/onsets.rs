@@ -164,12 +164,63 @@ fn a_sustained_tone_has_only_its_start() {
 #[test]
 fn hits_close_together_are_each_found() {
     let mut x = silence(2.0);
-    // A flam 20 ms apart, then sixteenths at 200 bpm (75 ms).
-    let at = [10_000, 10_960, 40_000, 43_600, 47_200, 50_800];
+    // Sixteenths at 200 bpm (75 ms), then 32nds at 120 bpm (62.5 ms).
+    let at = [10_000, 13_600, 17_200, 20_800, 40_000, 43_000, 46_000, 49_000];
     for (n, a) in at.iter().enumerate() {
         put(&mut x, *a, &burst(0.5, 0.012, n as u64 + 20));
     }
     assert_hits(&x, &at, MS);
+}
+
+#[test]
+fn a_flam_is_one_hit_where_it_begins() {
+    // Strokes 20 ms apart are played as one: a cut between them would split the hit.
+    let mut x = silence(2.0);
+    put(&mut x, 10_000, &burst(0.3, 0.012, 20));
+    put(&mut x, 10_960, &burst(0.5, 0.012, 21));
+    put(&mut x, 40_000, &burst(0.5, 0.012, 22));
+    assert_hits(&x, &[10_000, 40_000], MS);
+}
+
+/// A plucked string as a pickup gives it: a sharp pulse every period of `freq`, the higher
+/// harmonics dying sooner.
+fn string(freq: f32, secs: f32) -> Vec<f32> {
+    (0..(secs * RATE as f32) as usize)
+        .map(|i| i as f32 / RATE as f32)
+        .map(|t| {
+            let mut v = 0.0;
+            // A stiff string's overtones are sharp of the harmonics, so the shape of a
+            // period changes as it rings.
+            for h in (1..40).map(|h| h as f32).take_while(|h| freq * h < 12_000.0) {
+                let f = freq * h * (1.0 + 4e-4 * h * h).sqrt();
+                v += (TAU * f * t).cos() * (-t * (1.5 + h * 0.8)).exp() / h.powf(0.25);
+            }
+            v
+        })
+        .collect()
+}
+
+#[test]
+fn a_strummed_guitar_tuned_low_has_a_hit_per_strum() {
+    // Power chords on a guitar tuned down to A, strummed down across three strings 8 ms
+    // apart and left to ring for a dotted quarter at 120 bpm, recorded clean for an amp in
+    // the box: each period of a low note is a sharp pulse, 18 ms apart on the A. Its
+    // strings are one hit, where the first begins.
+    let chords: [[f32; 3]; 4] = [[55.0, 82.4, 110.0], [55.0, 82.4, 110.0], [73.4, 110.0, 146.8], [65.4, 98.0, 130.8]];
+    let mut x = silence(4.0);
+    let mut want = Vec::new();
+    for (n, chord) in chords.iter().enumerate() {
+        let at = 12_000 + n * 36_000;
+        // Each strum stops the one before it, as a hand on the strings does.
+        x[at..].fill(0.0);
+        for (s, f) in chord.iter().enumerate() {
+            put(&mut x, at + s * 8 * MS as usize, &string(*f, 2.5));
+        }
+        want.push(at);
+    }
+    let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    x.iter_mut().for_each(|v| *v *= 0.8 / peak);
+    assert_hits(&x, &want, 2 * MS);
 }
 
 #[test]
