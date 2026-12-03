@@ -1,4 +1,4 @@
-//! Playing free (R-11): the grid fitted to a take played without a click, by itself after
+//! Playing free (R-12): the grid fitted to a take played without a click, by itself after
 //! a first recording with the click off and from a take's actions; nothing moves.
 
 use crate::quantize::hits;

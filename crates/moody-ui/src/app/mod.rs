@@ -1174,9 +1174,10 @@ impl App {
         for (id, analysis) in self.analyser.take() {
             self.session.set_analysis(id, analysis);
         }
-        // A take that came in during a drag is fitted to its attacks once it is let go (R-10).
-        self.session.fit_waiting();
-        // What a fit that waited for the analysis did, or why it did nothing (R-11).
+        // A take that came in during a drag is fitted to its attacks and matched to what it
+        // replaced once it is let go (R-10, R-11).
+        self.session.settle_takes();
+        // What a fit that waited for the analysis did, or why it did nothing (R-12).
         if let Some(note) = self.session.view_mut().note.take() {
             self.message = note;
         }

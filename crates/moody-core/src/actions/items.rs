@@ -4,9 +4,13 @@ use super::*;
 
 pub(super) fn actions() -> Vec<ActionDef> {
     vec![
-        edit("item.split_at_cursor", "Split items at cursor", TIMELINE, &[], can_split, |t, _| split(t, t.view.cursor)),
-        edit("item.split_at", "Split items at time", TIMELINE, AT, has_selection, |t, a| split(t, a.num("seconds"))),
-        edit("item.split_at_range", "Split items at the range", TIMELINE, &[], can_split_range, split_at_range),
+        edit("item.split_at_cursor", "Split items at cursor", TIMELINE, EXACT, can_split, |t, a| {
+            split(t, t.view.cursor, a.flag("exact"))
+        }),
+        edit("item.split_at", "Split items at time", TIMELINE, SPLIT_AT, has_selection, |t, a| {
+            split(t, a.num("seconds"), a.flag("exact"))
+        }),
+        edit("item.split_at_range", "Split items at the range", TIMELINE, EXACT, can_split_range, split_at_range),
         edit("item.delete", "Delete items", TIMELINE, &[], has_selection, |t, _| {
             for p in t.selected_items() {
                 t.apply(Op::RemoveItem(p.item.id))?;
@@ -168,13 +172,13 @@ fn can_split_range(s: &Session) -> bool {
 
 /// Cuts at both ends of the range, as `split` cuts at one: the pieces inside it end up
 /// selected when items were.
-fn split_at_range(t: &mut Txn, _: &crate::Args) -> Result<(), Error> {
+fn split_at_range(t: &mut Txn, a: &crate::Args) -> Result<(), Error> {
     let Some((start, end)) = t.view.range else { return Err(Error::Disabled("item.split_at_range")) };
     let chosen = t.view.selection.items.clone();
-    split(t, end)?;
+    split(t, end, a.flag("exact"))?;
     // The pieces before the end are the ones to cut at the start.
     t.view.selection.items = chosen;
-    split(t, start)
+    split(t, start, a.flag("exact"))
 }
 
 /// The range a level that is dragged stays in, decibels (DESIGN §7).
@@ -191,15 +195,42 @@ pub(super) fn adjusted_gain(gain: f64, db: f64) -> f64 {
     }
 }
 
-pub(super) fn split(t: &mut Txn, at: f64) -> Result<(), Error> {
+/// Whether a split cuts exactly where it is asked to, rather than between notes.
+const EXACT_PARAM: Param = Param::flag(
+    "exact",
+    "Cut exactly there; otherwise a cut near the attack of a note goes just before it, so that no note is cut in two",
+    Some(false),
+);
+const EXACT: &[Param] = &[EXACT_PARAM];
+const SPLIT_AT: &[Param] = &[Param::num("seconds", "Position on the timeline", None), EXACT_PARAM];
+
+/// Cuts the selected items at `at`, or every item there when none is selected. Unless
+/// `exact`, a cut near where a note begins in an audio item goes just before its attack
+/// (D-17), as a take's seams do (R-10): a cut on the grid lands between notes, the player
+/// being a little early or late. The later pieces then meet the grid where the cut was
+/// asked for, as their anchor, so that a snapped move keeps them in time.
+pub(super) fn split(t: &mut Txn, at: f64, exact: bool) -> Result<(), Error> {
+    const NEAR: f64 = 1e-6;
     let selected: Vec<Placed> = t.selected_items();
     let from_selection = !selected.is_empty();
     let mut targets = if from_selection { selected } else { t.items() };
     targets.retain(|p| p.item.can_split_at(at));
+    let asked = at;
+    let at = match exact {
+        true => at,
+        false => {
+            let tempo = &t.project().props.tempo;
+            let attack = crate::attacks::seam(t.analysis, tempo, targets.iter().map(|p| &p.item), at);
+            attack.filter(|to| (to - at).abs() > NEAR && targets.iter().all(|p| p.item.can_split_at(*to))).unwrap_or(at)
+        }
+    };
     let chosen = targets.len();
     over_the_cut(t, &mut targets, at);
     for (n, p) in targets.into_iter().enumerate() {
-        let (left, right) = p.item.split_at(at);
+        let (left, mut right) = p.item.split_at(at);
+        if at != asked {
+            right.anchor = Some(asked - at);
+        }
         if from_selection && n < chosen {
             // Only the later piece stays selected, so the next edit goes on from there.
             t.view.selection.items.remove(&left.id);

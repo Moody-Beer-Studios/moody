@@ -510,7 +510,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(WAVE, Drag, ERASING, Keys::ANY, "Removes every gain point the pointer passes within 6 points of, as one undo step.")
         .when("From anywhere in the waveform"),
     nothing(&[GAIN_LINE, WAVEFORM], Click, ERASING, Keys::ANY, "Erase removes a gain point, and none is under the pointer"),
-    on(WAVE, Click, SPLITTING, Keys::ANY, "Splits the item at the pointer, on the Editor's grid (⌘: exactly there), on the press, as the Split tool does in the timeline. The Editor stays on the part it was pressed in.")
+    on(WAVE, Click, SPLITTING, Keys::ANY, "Splits the item at the pointer, on the Editor's grid and between notes (⌘: exactly there), on the press, as the Split tool does in the timeline. The Editor stays on the part it was pressed in.")
         .when("Inside the item"),
     nothing(WAVE, Drag, SPLITTING, Keys::ANY, "the cut is made at the press"),
     on(WAVE, Drag, MUTING, Keys::ANY, "Mutes the stretch dragged over with the gain line, on release: −∞ between its ends, reached over 5 ms outside them, as one undo step. The stretch stays selected, so ⌫ puts it back.")

@@ -8,10 +8,15 @@ use std::path::PathBuf;
 /// A 4 s, 48 kHz stereo file of noise hits at 0.3 s and every 0.25 s after it, alternately
 /// at `level` and half of it, or every `every` seconds when given.
 fn hits_wav(name: &str, level: f32, every: f64) -> PathBuf {
+    hits_from(name, level, 0.3, every)
+}
+
+/// As `hits_wav`, the first hit at `first`.
+fn hits_from(name: &str, level: f32, first: f64, every: f64) -> PathBuf {
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let mut x = vec![0.0f32; 48_000 * 4];
     let mut seed = 0x2545_f491_u32;
-    let mut at = 0.3;
+    let mut at = first;
     let mut n = 0;
     while at < 3.8 {
         let start = (at * 48_000.0) as usize;
@@ -112,6 +117,31 @@ fn split_at_transients_from_the_items_menu() {
     assert_eq!(rig.undo_title().as_deref(), Some("Split items at transients"));
     rig.key(Key::Z, CMD);
     assert_eq!(rig.items(0).len(), 1);
+}
+
+#[test]
+fn the_split_tool_cuts_between_notes_and_with_cmd_exactly_at_the_pointer() {
+    // Hits every half second from 0.55 s: each 50 ms after a beat at 120 bpm.
+    let mut rig = Rig::open("split-between-notes", vec![hits_from("split-between-notes.wav", 0.6, 0.55, 0.5)]);
+    rig.analysed();
+    let first = rig.items(0)[0].start;
+    rig.key(Key::Num3, NONE);
+    rig.click(rig.at(first + 0.5, 0, 0.5), NONE);
+    let pieces = rig.items(0);
+    assert_eq!(pieces.len(), 2);
+    let cut = pieces[1].start - first;
+    assert!((cut - (0.55 - moody_core::attacks::BEFORE_ATTACK)).abs() < 0.001, "just before the late note: {cut}");
+    assert!((pieces[1].grid_point() - first - 0.5).abs() < 1e-6, "and meets the grid at the beat: {:?}", pieces[1].anchor);
+    rig.look_at("between-notes", rig.row_rect(0));
+
+    // With ⌘, exactly where pressed, off the grid.
+    let at = rig.at(first + 1.5, 0, 0.5);
+    rig.click(at, CMD);
+    let pieces = rig.items(0);
+    assert_eq!(pieces.len(), 3);
+    assert!((pieces[2].start - first - 1.5).abs() < 0.01, "{:?}", pieces[2]);
+    // It keeps the anchor of the piece it was cut from: no new grid point was asked for.
+    assert!((pieces[2].grid_point() - first - 0.5).abs() < 1e-6, "{:?}", pieces[2].anchor);
 }
 
 #[test]

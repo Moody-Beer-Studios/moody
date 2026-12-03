@@ -158,7 +158,8 @@ impl App {
             SPLIT => {
                 only(self);
                 let at = self.place_near(self.time_of(f.lanes, p.x), f.snap, &self.snap_points(true, true));
-                self.act("item.split_at", json!({ "seconds": at }));
+                // Snapped, the cut lands between notes; not snapped, exactly at the pointer.
+                self.act("item.split_at", json!({ "seconds": at, "exact": !f.snap }));
             }
             GLUE => {
                 only(self);

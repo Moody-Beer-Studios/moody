@@ -1,4 +1,4 @@
-//! Playing free (R-11): the grid fitted to a take played without a click. The take's
+//! Playing free (R-12): the grid fitted to a take played without a click. The take's
 //! beats are found from its attacks (`moody_analysis::beats`), and the tempo map is made
 //! again so that its first beat starts a bar and its bar lines fall on the beats played.
 //! Nothing moves: every item stays where it sounds (a MIDI item's notes are put on the

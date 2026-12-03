@@ -64,7 +64,8 @@ marked *(UI)*.
 | R-8 | Input monitoring modes: off (default), tape-style, always | 2 |
 | R-9 | Untitled projects autosave into the Ideas folder without prompting | 1 |
 | R-10 | Once analysed, a recorded take's seams move to just before the attack nearest each punch point (within half a sixteenth, either side), as an undo step of its own; the punch-in stays the take's anchor, so a snapped move keeps it on the grid | 5 |
-| R-11 | Playing free: a first recording made with the click off, onto an empty timeline, has the grid fitted to it once analysed (its first beat starts a bar, a bar line on every bar played, or one tempo when it keeps time), as an undo step of its own; any take's menu fits it again (half, double, steady, a beat later). Nothing moves: only the grid changes | 5 |
+| R-11 | Once analysed, a recorded take's gain matches it to the loudness of what played over its stretch before it (else of what plays within a second beside it), gated as BS.1770, when they differ by 0.5 to 12 dB; as an undo step of its own, after R-10's | 5 |
+| R-12 | Playing free: a first recording made with the click off, onto an empty timeline, has the grid fitted to it once analysed (its first beat starts a bar, a bar line on every bar played, or one tempo when it keeps time), as an undo step of its own; any take's menu fits it again (half, double, steady, a beat later). Nothing moves: only the grid changes | 5 |
 
 ## 5. Takes and comping
 
@@ -100,6 +101,7 @@ marked *(UI)*.
 | D-14 | Waveform display scale, independent of gain | 1 |
 | D-15 | Monophonic pitch display and editing in the timeline | 7 |
 | D-16 | Fade curves bend continuously: dragging a fade handle up or down sets how strongly its shape curves. A fourth shape, the S-curve (ease in and out), whose amount of ease is set the same way | 2 |
+| D-17 | A split near where a note begins in an audio item cuts just before its attack (within half a sixteenth, either side), so no note is cut in two; the later piece keeps the point asked for as its anchor, so a snapped move keeps it on the grid. An unsnapped split (`⌘`) and `⌥S` cut exactly | 5 |
 
 ## 7. Time
 

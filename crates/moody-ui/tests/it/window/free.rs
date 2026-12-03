@@ -1,4 +1,4 @@
-//! Playing free (R-11) in the window: the grid fitted to a take played without a click,
+//! Playing free (R-12) in the window: the grid fitted to a take played without a click,
 //! from the take's menu, and by itself after a first recording with the click off.
 
 use super::*;

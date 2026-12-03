@@ -172,7 +172,11 @@ fn a_punch_plays_and_keeps_the_input_past_its_end_until_space_which_puts_the_pla
     // The take is the punch; what came in after it is behind its right edge.
     let take = rig.items(0).last().unwrap().clone();
     assert_eq!(rig.items(0).len(), before + 1);
-    assert!((take.start - 5.0).abs() < 1e-6 && (take.end() - 6.0).abs() < 1e-6, "{} to {}", take.start, take.end());
+    // Once its file is analysed, its edges may have been fitted to the attacks there (R-10),
+    // the punch-in kept as its grid point.
+    let near = |t: f64, at: f64| (t - at).abs() <= moody_core::attacks::MOST;
+    assert!((take.grid_point() - 5.0).abs() < 1e-6, "{:?}", take.anchor);
+    assert!(near(take.start, 5.0) && near(take.end(), 6.0), "{} to {}", take.start, take.end());
     let source = rig.app.session().project().source(take.source().unwrap()).unwrap().clone();
     let held = source.frames as f64 / source.rate as f64 - take.offset().unwrap() - take.len;
     assert!(held > 1.0, "{held} s of input are kept past the punch-out");
