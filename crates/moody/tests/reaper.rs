@@ -102,3 +102,22 @@ fn the_sound_of_a_video_source_comes_across_converted_into_the_projects_audio_an
         if cfg!(target_os = "macos") { vec![0.0, 1.0, 2.0] } else { vec![0.0, 1.0] }
     );
 }
+
+#[test]
+fn importing_a_filename_in_the_working_directory_keeps_its_converted_audio_portable() {
+    let dir = tempfile::tempdir().unwrap();
+    let mp3 = Path::new(env!("CARGO_MANIFEST_DIR")).join("../moody-engine/tests/files/tone.mp3");
+    std::fs::copy(mp3, dir.path().join("voice.mp3")).unwrap();
+    std::fs::write(dir.path().join("demo.rpp"), video_project(&["voice.mp3"])).unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_moody"))
+        .current_dir(dir.path())
+        .args(["import-reaper", "demo.rpp", "Mix"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let (store, project) = Store::open(&dir.path().join("Mix")).unwrap();
+    let [source] = project.sources.as_slice() else { panic!("expected one imported source") };
+    assert_eq!(source.path, "audio/voice.wav");
+    assert_eq!(Audio::load_wav(&store.resolve(&source.path)).unwrap().frames() as u64, source.frames);
+}

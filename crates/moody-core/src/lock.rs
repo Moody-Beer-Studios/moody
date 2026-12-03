@@ -4,12 +4,18 @@
 //!
 //! A lock is stale, and taken over silently, when its process is gone, when it is from
 //! another host and older than a day, or when it cannot be read.
+//!
+//! A process may take its own lock again (a project opened twice, the window's and an
+//! action's): the file is one per process, so it goes when the last `Lock` of the process
+//! on it is dropped, whichever that is.
 
 use crate::store::Store;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DAY: u64 = 86_400;
@@ -21,10 +27,21 @@ pub struct Held {
     pub host: String,
 }
 
-/// Our claim on a project. Released, if still ours, when dropped.
+/// Our claim on a project. Released, if still ours, when the last of this process's
+/// claims on it is dropped.
 #[derive(Debug)]
 pub struct Lock {
     path: PathBuf,
+}
+
+/// How many `Lock`s of this process hold each lock file.
+static HOLDERS: Mutex<Option<HashMap<PathBuf, usize>>> = Mutex::new(None);
+
+impl Lock {
+    fn held(path: PathBuf) -> Lock {
+        *HOLDERS.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_default().entry(path.clone()).or_default() += 1;
+        Lock { path }
+    }
 }
 
 impl Lock {
@@ -36,12 +53,18 @@ impl Lock {
         if let Some(dir) = path.parent() {
             let _ = fs::create_dir_all(dir);
         }
+        // Held by another `Lock` of ours already: shared, not claimed afresh, so that the
+        // file stays while either is alive.
+        let ours = HOLDERS.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(|h| h.contains_key(&path));
+        if ours && fs::read_to_string(&path).ok().and_then(|text| parse(&text)).is_some_and(|(held, _)| mine(&held)) {
+            return Ok(Lock::held(path));
+        }
         let line = format!("{}\n", json!({ "pid": std::process::id(), "host": host(), "time": now() }));
         // A lock found stale, or our own, is set aside and claimed afresh; another opener
         // may claim it in between, so a few tries.
         for _ in 0..3 {
             match claim(&path, &line) {
-                Ok(true) => return Ok(Lock { path }),
+                Ok(true) => return Ok(Lock::held(path)),
                 Ok(false) => match holder(&path) {
                     Some(held) => return Err(held),
                     None => {
@@ -51,13 +74,13 @@ impl Lock {
                 // No way to claim it whole here (no hard links): written as it is.
                 Err(_) => {
                     let _ = fs::write(&path, &line);
-                    return Ok(Lock { path });
+                    return Ok(Lock::held(path));
                 }
             }
         }
         match holder(&path) {
             Some(held) => Err(held),
-            None => Ok(Lock { path }),
+            None => Ok(Lock::held(path)),
         }
     }
 }
@@ -65,7 +88,11 @@ impl Lock {
 /// Who holds the lock at `path`, if it is live and not this process's.
 fn holder(path: &Path) -> Option<Held> {
     let (held, _) = fs::read_to_string(path).ok().and_then(|text| parse(&text)).filter(live)?;
-    (held.pid != std::process::id() || held.host != host()).then_some(held)
+    (!mine(&held)).then_some(held)
+}
+
+fn mine(held: &Held) -> bool {
+    held.pid == std::process::id() && held.host == host()
 }
 
 /// Puts `line` at `path` if nothing is there, in one step: written beside it, then linked
@@ -87,10 +114,16 @@ fn claim(path: &Path, line: &str) -> std::io::Result<bool> {
 
 impl Drop for Lock {
     fn drop(&mut self) {
-        let ours = fs::read_to_string(&self.path)
-            .ok()
-            .and_then(|text| parse(&text))
-            .is_some_and(|(held, _)| held.pid == std::process::id() && held.host == host());
+        {
+            let mut holders = HOLDERS.lock().unwrap_or_else(PoisonError::into_inner);
+            let count = holders.get_or_insert_default().entry(self.path.clone()).or_default();
+            *count = count.saturating_sub(1);
+            if *count > 0 {
+                return;
+            }
+            holders.get_or_insert_default().remove(&self.path);
+        }
+        let ours = fs::read_to_string(&self.path).ok().and_then(|text| parse(&text)).is_some_and(|(held, _)| mine(&held));
         if ours {
             let _ = fs::remove_file(&self.path);
         }
@@ -117,15 +150,17 @@ fn live((held, time): &(Held, u64)) -> bool {
 
 #[cfg(unix)]
 fn alive(pid: u32, _time: u64) -> bool {
-    use std::process::{Command, Stdio};
-    // `kill -0` through libc would do, but needs unsafe code and says no for a process
-    // of another user; `ps` answers without either.
-    Command::new("ps")
-        .args(["-p", &pid.to_string()])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    // Not 0 or a negative pid: those signal process groups.
+    let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
+    if pid <= 0 {
+        return false;
+    }
+    // SAFETY: signal 0 sends nothing; it only asks whether the process is there.
+    if unsafe { libc::kill(pid, 0) } == 0 {
+        return true;
+    }
+    // A process of another user is there all the same; only "no such process" is gone.
+    std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
 }
 
 #[cfg(windows)]

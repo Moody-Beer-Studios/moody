@@ -125,6 +125,7 @@ fn a_sixty_track_project_shows_its_timeline_within_two_seconds() {
     let begin = Instant::now();
     let ctx = egui::Context::default();
     let mut app = App::new(options);
+    app.set_mcp_enabled(false);
     for n in 0..3 {
         frame(&ctx, &mut app, n as f64 / 60.0);
     }

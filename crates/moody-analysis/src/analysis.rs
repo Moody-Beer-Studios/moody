@@ -2,11 +2,11 @@
 //! steps (D-11), together, and cached beside the peaks by the file's content hash, so a
 //! file that changes is analysed again and one that does not never is.
 
+use crate::cache::CacheFiles;
 use crate::levels::Levels;
 use crate::onsets::{self, Onset};
-use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The version is in the magic: a cache of another detector does not match it, counts as
 /// not cached, and is made again.
@@ -76,38 +76,24 @@ impl Analysis {
 
 #[derive(Clone, Debug)]
 pub struct AnalysisCache {
-    dir: PathBuf,
+    files: CacheFiles,
 }
 
 impl AnalysisCache {
     /// A cache inside `cache_dir`, beside the peaks; nothing is created until something
     /// is stored.
     pub fn new(cache_dir: &Path) -> Self {
-        Self { dir: cache_dir.join("analysis") }
-    }
-
-    fn file(&self, hash: &str) -> PathBuf {
-        self.dir.join(format!("{hash}.analysis"))
+        Self { files: CacheFiles::new(cache_dir.join("analysis"), "analysis") }
     }
 
     /// The cached analysis of the file with this content hash; anything unreadable counts
     /// as not cached.
     pub fn load(&self, hash: &str) -> Option<Analysis> {
-        if hash.is_empty() {
-            return None;
-        }
-        Analysis::from_bytes(&fs::read(self.file(hash)).ok()?)
+        Analysis::from_bytes(&self.files.read(hash)?)
     }
 
     pub fn store(&self, hash: &str, analysis: &Analysis) -> io::Result<()> {
-        if hash.is_empty() {
-            return Ok(());
-        }
-        fs::create_dir_all(&self.dir)?;
-        // Written beside the target and renamed, so a reader never sees half a file.
-        let scratch = self.dir.join(format!(".{hash}.analysis.tmp"));
-        fs::write(&scratch, analysis.to_bytes())?;
-        fs::rename(scratch, self.file(hash))
+        self.files.write(hash, || analysis.to_bytes())
     }
 
     /// The analysis of a file, from the cache when it has it; returns whether it came from

@@ -2,11 +2,11 @@
 //! Moody's own detector (D-15) and cached beside the file's other analysis by its content
 //! hash: finding it takes about 20 ms a second of sound, which is worth doing only once.
 
+use crate::cache::CacheFiles;
 use crate::onsets::mix;
 use moody_dsp::pitch::{Settings, Track, detect_reporting};
-use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The version is in the magic: a cache of another detector does not match it, counts as
 /// not cached, and is made again.
@@ -101,38 +101,24 @@ impl Pitch {
 
 #[derive(Clone, Debug)]
 pub struct PitchCache {
-    dir: PathBuf,
+    files: CacheFiles,
 }
 
 impl PitchCache {
     /// A cache inside `cache_dir`, beside the other analysis; nothing is created until
     /// something is stored.
     pub fn new(cache_dir: &Path) -> Self {
-        Self { dir: cache_dir.join("analysis") }
-    }
-
-    fn file(&self, hash: &str) -> PathBuf {
-        self.dir.join(format!("{hash}.pitch"))
+        Self { files: CacheFiles::new(cache_dir.join("analysis"), "pitch") }
     }
 
     /// The cached pitch of the file with this content hash; anything unreadable counts as
     /// not cached.
     pub fn load(&self, hash: &str) -> Option<Pitch> {
-        if hash.is_empty() {
-            return None;
-        }
-        Pitch::from_bytes(&fs::read(self.file(hash)).ok()?)
+        Pitch::from_bytes(&self.files.read(hash)?)
     }
 
     pub fn store(&self, hash: &str, pitch: &Pitch) -> io::Result<()> {
-        if hash.is_empty() {
-            return Ok(());
-        }
-        fs::create_dir_all(&self.dir)?;
-        // Written beside the target and renamed, so a reader never sees half a file.
-        let scratch = self.dir.join(format!(".{hash}.pitch.tmp"));
-        fs::write(&scratch, pitch.to_bytes())?;
-        fs::rename(scratch, self.file(hash))
+        self.files.write(hash, || pitch.to_bytes())
     }
 
     /// From the cache when it has it (and its rate matches); returns whether it came from

@@ -54,6 +54,27 @@ fn our_own_lock_is_taken_again() {
     drop((first, second));
 }
 
+/// The pid in the lock file, if there is one.
+fn holder(store: &Store) -> Option<u64> {
+    let text = fs::read_to_string(store.lock_file()).ok()?;
+    serde_json::from_str::<serde_json::Value>(text.trim()).ok()?["pid"].as_u64()
+}
+
+#[test]
+fn a_lock_taken_twice_holds_until_both_are_dropped_in_either_order() {
+    let store = scratch("lock-twice");
+    let me = Some(u64::from(std::process::id()));
+    for newer_first in [false, true] {
+        let older = Lock::acquire(&store).unwrap();
+        let newer = Lock::acquire(&store).unwrap();
+        let (first, last) = if newer_first { (newer, older) } else { (older, newer) };
+        drop(first);
+        assert_eq!(holder(&store), me, "another opener still finds the project held (newer first: {newer_first})");
+        drop(last);
+        assert_eq!(holder(&store), None, "newer first: {newer_first}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_live_process_on_this_host_holds_the_project() {

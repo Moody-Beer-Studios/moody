@@ -64,7 +64,7 @@ pub use session::{
     Author, Change, HISTORY_BYTES, HistoryLine, InstalledPlugin, Placed, PluginParam, Selection, Session, Txn, View, secs_at,
     ticks_at,
 };
-pub use store::{Copied, EXTENSION, Store, StoreError, canonical, local_time, new_idea_dir};
+pub use store::{Copied, EXTENSION, Store, StoreError, canonical, canonical_parent, local_time, new_idea_dir};
 pub use takes::land;
 
 use std::fmt;

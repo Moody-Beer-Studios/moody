@@ -159,7 +159,10 @@ pub(crate) fn chord(keys: &str) -> Result<Chord, String> {
     'held: loop {
         for (name, held) in HELD {
             // "Cmd++" is ⌘ and the + key: a name is only taken off when a key follows it.
-            if rest.len() > name.len() && rest[..name.len()].eq_ignore_ascii_case(name) {
+            if let Some((prefix, key)) = rest.split_at_checked(name.len())
+                && !key.is_empty()
+                && prefix.eq_ignore_ascii_case(name)
+            {
                 match held {
                     Held::Cmd => chord.cmd = true,
                     Held::Ctrl => chord.ctrl = true,
@@ -167,7 +170,7 @@ pub(crate) fn chord(keys: &str) -> Result<Chord, String> {
                     Held::Shift => chord.shift = true,
                     Held::Win => return Err("Moody has no Windows key".into()),
                 }
-                rest = &rest[name.len()..];
+                rest = key;
                 continue 'held;
             }
         }
@@ -324,6 +327,7 @@ mod tests {
         assert!(spec("NumPad 1").unwrap_err().contains("number pad"));
         assert!(spec("Win+A").unwrap_err().contains("Windows key"));
         assert!(spec("Escape").is_err());
+        assert!(spec("Cmd+Flèche").unwrap_err().contains("Flèche"));
     }
 
     #[test]

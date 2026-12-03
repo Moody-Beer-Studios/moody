@@ -103,6 +103,8 @@ impl Rig {
     pub fn with_app(test: &str, mut app: App) -> Self {
         // A gesture that is not in the table of gestures fails the test.
         app.strict_gestures();
+        // Only the external-client scenario needs a real listening socket.
+        app.set_mcp_enabled(false);
         let ctx = egui::Context::default();
         // As eframe does in the real window: what egui's own fonts lack comes from the
         // system's. A character no font has fails the test instead of drawing a box.
