@@ -86,7 +86,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("ResizeVertical"),
     on(ITEM, Hover, SEL, Keys::ANY, "The zone under the pointer lights up before the press."),
     // Items, with the tools that act at the press.
-    on(ITEM, Click, Tools::of(&[SPLIT]), SNAPPED.free(SHIFT | ALT | CTRL), "Splits the item at the pointer, on the press, snapped; near where a note begins, just before its attack, the later piece meeting the grid at the pointer. It is selected alone first and the later piece stays selected.")
+    on(ITEM, Click, Tools::of(&[SPLIT]), SNAPPED.free(SHIFT | ALT | CTRL), "Splits the item at the pointer, on the press, snapped; near where a note begins, just before its attack, the later piece meeting the grid at the pointer. It is selected alone first and the later piece stays selected. In the own row of a track with takes, every take there is cut at the same point, just before the earliest of their attacks, and the later pieces stay selected.")
         .cursor("VerticalText"),
     on(ITEM, Click, Tools::of(&[SPLIT]), UNSNAPPED.free(SHIFT | ALT | CTRL), "Splits exactly at the pointer, not snapped and not moved to a note's attack."),
     on(ITEM, Click, Tools::of(&[GLUE]), Keys::ANY, "Selects the item alone and glues it to what lies against it, on the press."),
@@ -112,7 +112,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[EMPTY], Click, Tools::of(&[DRAW]), SNAPPED.free(SHIFT | ALT | CTRL), "Makes an empty MIDI item a bar long at the snapped time, on the press.")
         .when("In the own row of a track that takes MIDI"),
     on(&[EMPTY], Click, Tools::of(&[DRAW]), UNSNAPPED.free(SHIFT | ALT | CTRL), "Makes the empty MIDI item where the pointer is, not snapped."),
-    on(&[EMPTY], Drag, SEL, PLAIN.free(ALT | CTRL), "A rubber band: selects every item it touches, in place of what was selected; touching none, it takes the automation points inside it.")
+    on(&[EMPTY], Drag, SEL, PLAIN.free(ALT | CTRL), "A rubber band: selects every item it touches, in place of what was selected; touching none, it takes the automation points inside it. In the own row of a track with takes it touches what lies there in every take, shown or not.")
         .when("Starts after 3 points"),
     on(&[EMPTY], Drag, SEL, Keys::held(SHIFT).free(CMD | ALT | CTRL), "A rubber band that adds what it touches to what was selected at the press. ⇧ is read every frame."),
     on(&[EMPTY], Drag, SEL, Keys::held(CMD).free(ALT | CTRL), "As with ⇧: here ⌘ adds, and has nothing to do with snap."),

@@ -318,14 +318,26 @@ fn shift_click_toggles_a_take_at_the_press_and_a_plain_draw_click_beside_one_pla
 }
 
 #[test]
-fn the_band_touches_what_plays_in_the_top_row_and_the_items_of_the_lane_rows_it_crosses() {
+fn the_band_touches_every_take_under_the_top_row_and_the_items_of_the_lane_rows_it_crosses() {
     let mut rig = punched("rubber-band-takes");
     let take = rig.lane_item(1).id;
     let pieces: Vec<ItemId> = rig.tracks()[0].lanes[0].items.iter().map(|i| i.id).collect();
     let (first, under, last) = (pieces[0], pieces[1], pieces[2]);
-    // Across the top row only, from empty space back to 0.5 s: the pieces that play there.
+    // Across the top row only, from empty space back to 0.5 s: what lies there in every
+    // take, the muted piece under the take too, so that a delete clears them all.
     rig.drag(rig.at(8.0, 0, 0.2), rig.at(0.5, 0, 0.8), NONE);
-    assert_eq!(rig.app.session().view().selection.items, [first, take, last].into());
+    assert_eq!(rig.app.session().view().selection.items, [first, under, take, last].into());
+    // From 3.5 s on: only the last piece lies there.
+    rig.wait(1.0);
+    rig.drag(rig.at(8.0, 0, 0.2), rig.at(3.5, 0, 0.8), NONE);
+    assert_eq!(rig.app.session().view().selection.items, [last].into());
+    // From 2 s on, the take and the piece under it, and a delete takes every take there.
+    rig.wait(1.0);
+    rig.drag(rig.at(8.0, 0, 0.2), rig.at(2.0, 0, 0.8), NONE);
+    assert_eq!(rig.app.session().view().selection.items, [under, take, last].into());
+    rig.key(Key::Delete, NONE);
+    assert_eq!(rig.shape(0), [vec![(0.0, 1.0, true)]]);
+    rig.key(Key::Z, CMD);
     // Only the first lane's row, back to 1.5 s: the muted piece too, and not the take.
     rig.wait(1.0);
     rig.drag(rig.on_lane(8.0, 0, 0.2), rig.on_lane(1.5, 0, 0.8), NONE);
@@ -391,12 +403,22 @@ fn the_split_and_glue_tools_cut_a_take_in_its_lane_row_and_join_it_again() {
     rig.wait(1.0);
     rig.click(rig.on_lane(1.5, 1, 0.6), NONE);
     assert_eq!(lane(&rig), 1, "glued in the lane row");
-    // In the track's own row the tools work on the piece that plays there.
+    // In the track's own row the Split tool cuts every take there, at one point, and the
+    // later pieces stay selected; the Glue tool works on the piece that plays.
     rig.key(Key::Num3, NONE);
     rig.wait(1.0);
     rig.click(rig.at(2.0, 0, 0.5), NONE);
     assert_eq!(lane(&rig), 2, "split in the top row");
-    assert_eq!(rig.tracks()[0].lanes[0].items.len(), 3, "the muted piece under it is not cut");
+    assert_eq!(rig.tracks()[0].lanes[0].items.len(), 4, "the muted piece under it is cut too");
+    assert_eq!(
+        rig.shape(0),
+        [
+            vec![(0.0, 1.0, true), (1.0, 2.0, false), (2.0, 3.0, false), (3.0, 4.0, true)],
+            vec![(1.0, 2.0, true), (2.0, 3.0, true)]
+        ]
+    );
+    let later: std::collections::BTreeSet<ItemId> = rig.tracks()[0].items().filter(|i| i.start == 2.0).map(|i| i.id).collect();
+    assert_eq!(rig.selected_items(), later);
     rig.key(Key::Num4, NONE);
     rig.wait(1.0);
     rig.click(rig.at(1.5, 0, 0.5), NONE);
@@ -601,10 +623,10 @@ fn where_nothing_plays_the_muted_piece_beneath_shows_dim_on_the_row_and_is_selec
     rig.wait(1.0);
     rig.click(rig.at(2.0, 0, 0.5), NONE);
     assert_eq!(rig.selected_items(), [under].into());
-    // A rubber band over the row takes it too.
+    // A rubber band over the row takes it too, with the muted take over it.
     rig.wait(1.0);
     rig.drag(rig.at(8.0, 0, 0.2), rig.at(1.5, 0, 0.8), NONE);
-    assert!(rig.selected_items().contains(&under) && !rig.selected_items().contains(&take));
+    assert!(rig.selected_items().contains(&under) && rig.selected_items().contains(&take));
     // `M` makes it play.
     rig.wait(1.0);
     rig.click(rig.at(2.0, 0, 0.5), NONE);
