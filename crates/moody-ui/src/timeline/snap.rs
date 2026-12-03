@@ -102,17 +102,27 @@ impl App {
     }
 
     /// Where an item that starts at `orig.start` goes when dragged by `dt`: either end of
-    /// it may be drawn to a point, the nearer one winning, else the start to the grid.
+    /// it may be drawn to a point, the nearer one winning, else its grid point (its anchor,
+    /// or its start) to the grid.
     pub(crate) fn moved_start(&self, orig: &Item, dt: f64, snap: bool) -> f64 {
-        self.moved_span(orig.start, orig.len, dt, snap)
+        self.moved_span_from(orig.start, orig.len, orig.grid_point() - orig.start, dt, snap)
     }
 
     /// As `moved_start`, for anything that starts at `start` and is `len` long.
     pub(crate) fn moved_span(&self, start: f64, len: f64, dt: f64, snap: bool) -> f64 {
+        self.moved_span_from(start, len, 0.0, dt, snap)
+    }
+
+    /// As `moved_span`, for something that meets the grid `anchor` seconds after its start.
+    fn moved_span_from(&self, start: f64, len: f64, anchor: f64, dt: f64, snap: bool) -> f64 {
         let points = self.snap_points(true, true);
         let raw = start + dt;
         let pulls = [raw, raw + len].map(|edge| self.magnet(edge, &points).map(|point| point - edge));
         let pull = pulls.into_iter().flatten().min_by(|a, b| a.abs().total_cmp(&b.abs())).filter(|_| snap);
-        pull.map_or_else(|| self.place(raw, snap), |pull| (raw + pull).max(0.0))
+        match (pull, snap) {
+            (Some(pull), _) => (raw + pull).max(0.0),
+            (None, true) => (self.place(raw + anchor, true) - anchor).max(0.0),
+            (None, false) => raw.max(0.0),
+        }
     }
 }

@@ -1003,3 +1003,55 @@ fn a_sung_phrase_and_plucks_transposed_keep_their_length_and_do_not_click() {
         }
     }
 }
+
+/// Notes of `hz` at `at` seconds, each dying away in a tenth of a second, in `secs`.
+fn notes_at(hz: f64, secs: f64, at: &[f64]) -> Vec<f32> {
+    let rate = RATE as f64;
+    let mut x = vec![0.0f32; (secs * rate) as usize];
+    for t in at {
+        let first = (t * rate).round() as usize;
+        for (i, s) in x[first..].iter_mut().enumerate().take((0.45 * rate) as usize) {
+            let u = i as f64 / rate;
+            *s += (0.5 * (std::f64::consts::TAU * hz * u).sin() * (-u / 0.1).exp()) as f32;
+        }
+    }
+    x
+}
+
+#[test]
+fn a_punch_fitted_to_its_attacks_keeps_the_early_note_whole_and_does_not_flam() {
+    use moody_core::{Analysis, Recorded, Session, add_recordings};
+    // What was there: a note on every beat at 120 bpm. The punch from 2 to 3 s, played a
+    // fifth higher and 30 ms early throughout, its file from 1 s on (the pre-roll).
+    let early: Vec<f64> = [1.0, 1.5, 2.0, 2.5, 3.0, 3.5].iter().map(|t| t - 0.03).collect();
+    let mut doc = Doc::of(notes_at(HZ, 6.0, &[0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5]));
+    let track = doc.track(None, true, |_| {});
+    let take = notes_at(HZ * 1.5, 4.0, &early.iter().map(|t| t - 1.0).collect::<Vec<_>>());
+    let id = SourceId::new();
+    let file = Source { id, path: String::new(), hash: String::new(), rate: RATE, channels: 1, frames: take.len() as u64 };
+    doc.media.insert(id, moody_engine::Audio { rate: RATE, channels: vec![take.clone()] });
+    let mut s = Session::new(doc.project.clone());
+    add_recordings(&mut s, vec![Recorded { track, source: file, file_start: 1.0, from: 2.0, until: 3.0 }]).unwrap();
+    let before = s.project().clone();
+    s.set_analysis(id, std::sync::Arc::new(Analysis::of(RATE, &[take])));
+    let after = s.project().clone();
+    let render = |doc: &mut Doc, project: Project| {
+        doc.project = project;
+        let mut engine = doc.engine();
+        engine.play();
+        mono(&engine.advance_heard(4.0))
+    };
+    let (cut, fitted) = (render(&mut doc, before), render(&mut doc, after));
+    let stereo = |x: &[f32]| -> Vec<f32> { x[(1.5 * RATE as f64) as usize..].iter().flat_map(|s| [*s, *s]).collect() };
+    hear("listen-punch-attacks", "punched-on-the-grid", &stereo(&cut), RATE);
+    hear("listen-punch-attacks", "fitted-to-attacks", &stereo(&fitted), RATE);
+    let at = |x: &[f32], from: f64, to: f64| rms_db(&x[(from * RATE as f64) as usize..(to * RATE as f64) as usize]);
+    // Just before the punch-in the early note sounds when fitted; cut on the grid, only the
+    // tail of the note before does.
+    let (was, now) = (at(&cut, 1.98, 1.995), at(&fitted, 1.98, 1.995));
+    assert!(now > was + 20.0, "the early note before the punch-in: {was:.1} dB, fitted {now:.1} dB");
+    // Before the punch-out the take's early note no longer starts, to be cut off by the
+    // note that was there: no flam.
+    let (was, now) = (at(&cut, 2.98, 2.995), at(&fitted, 2.98, 2.995));
+    assert!(was > now + 20.0, "the take's early note before the punch-out: {was:.1} dB, fitted {now:.1} dB");
+}

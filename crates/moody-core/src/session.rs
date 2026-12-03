@@ -254,6 +254,8 @@ pub struct Session {
     /// The controller events `control.copy` or `control.cut` took, for `control.paste`,
     /// counted from the first one's tick; copying notes or time empties it, and the reverse.
     control_clip: Option<Vec<moody_model::Control>>,
+    /// Takes waiting for their files' analysis to be fitted to their attacks (R-10).
+    pub(crate) waiting: Vec<crate::attacks::Waiting>,
     /// What the frontend has worked out about the sources so far (D-8, D-11).
     analysis: HashMap<SourceId, Arc<Analysis>>,
     /// The pitch the frontend found of each source so far (16a), and the notes found in it
@@ -510,6 +512,7 @@ impl Session {
             clipboard: None,
             note_clip: None,
             control_clip: None,
+            waiting: Vec::new(),
             analysis: HashMap::new(),
             pitch: HashMap::new(),
             sung: HashMap::new(),
@@ -551,6 +554,7 @@ impl Session {
     pub fn set_analysis(&mut self, source: SourceId, analysis: Arc<Analysis>) {
         self.analysis.insert(source, analysis);
         self.find_notes(source);
+        self.fit_waiting();
     }
 
     /// Takes in the pitch the frontend found of a source (16a). Not an edit, as the analysis.

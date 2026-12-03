@@ -1,6 +1,7 @@
 //! Putting finished recordings into the document.
 
 use crate::Error;
+use crate::attacks::Waiting;
 use crate::session::Session;
 use moody_model::{Clip, Control, Item, ItemId, MIN_ITEM_LEN, Note, Op, Source, TempoMap, TrackId};
 
@@ -205,8 +206,12 @@ fn add(
     midi: Vec<RecordedMidi>,
     short: Option<CutShort>,
 ) -> Result<Vec<ItemId>, Error> {
-    session.edit(title, |t| {
+    // A recording's takes are fitted to their attacks once analysed (R-10); not a loop's
+    // passes, nor a capture, which has no punch points.
+    let fits = title == "Record";
+    let added = session.edit(title, |t| {
         let mut added = Vec::new();
+        let mut taken: Vec<(TrackId, ItemId, moody_model::SourceId)> = Vec::new();
         let tempo = t.project().props.tempo.clone();
         // MIDI first as items of its own, then audio, each the same way.
         let midi_item = |m: RecordedMidi| {
@@ -234,6 +239,9 @@ fn add(
                 t.apply(Op::AddSource(source))?;
             }
             if plays {
+                if let Some(source) = item.source() {
+                    taken.push((track_id, item.id, source));
+                }
                 crate::takes::land(t, track_id, item)?;
             } else {
                 // Kept, under what plays: nothing is cut for it.
@@ -245,6 +253,20 @@ fn add(
             return Err(Error::Refused("nothing was recorded".into()));
         }
         t.view.selection.items = added.iter().copied().collect();
-        Ok(added)
-    })
+        // One take on a track: round a loop there are several, and none is fitted.
+        let one = |track: TrackId| taken.iter().filter(|(t, ..)| *t == track).count() == 1;
+        let waiting: Vec<Waiting> = taken
+            .iter()
+            .filter(|(track, ..)| fits && one(*track))
+            .filter_map(|(track, item, source)| {
+                let found = t.project().item(*item)?.item;
+                Some(Waiting { track: *track, item: *item, source: *source, start: found.start, end: found.end() })
+            })
+            .collect();
+        Ok((added, waiting))
+    })?;
+    let (added, waiting) = added;
+    session.waiting.extend(waiting);
+    session.fit_waiting();
+    Ok(added)
 }

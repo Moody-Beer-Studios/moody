@@ -47,6 +47,24 @@ fn a_drag_snaps_to_the_grid_and_can_change_track() {
 }
 
 #[test]
+fn a_snapped_drag_puts_an_items_anchor_on_the_grid_and_an_unsnapped_one_moves_it_freely() {
+    let mut rig = Rig::new("snap-anchor");
+    // As a take fitted to an attack 20 ms before its punch-in (R-10).
+    let item = moody_model::Item { anchor: Some(0.02), ..rig.items(0)[0].clone() };
+    rig.app.session_mut().edit("Anchor", |t| t.apply(moody_model::Op::SetItem(item))).unwrap();
+    rig.drag(rig.at(2.0, 0, 0.6), rig.at(3.15, 0, 0.6), NONE);
+    // The grid is 0.25 s: the anchor, not the start, lands on 1.25 s.
+    let moved = rig.items(0)[0].clone();
+    assert!((moved.start - 1.23).abs() < 1e-9, "{}", moved.start);
+    assert!((moved.grid_point() - 1.25).abs() < 1e-9);
+    // With ⌘ the item goes as far as the pointer, and keeps its anchor.
+    rig.drag(rig.at(3.0, 0, 0.6), rig.at(3.1, 0, 0.6), CMD);
+    let free = rig.items(0)[0].clone();
+    assert!((free.start - 1.23 - 0.1).abs() < 0.02 && (free.grid_point() - 1.25).abs() > 0.05, "{}", free.start);
+    assert_eq!(free.anchor, Some(0.02));
+}
+
+#[test]
 fn escape_cancels_a_drag() {
     let mut rig = Rig::new("escape");
     let from = rig.at(2.0, 0, 0.6);

@@ -3,6 +3,7 @@
 mod actions;
 mod align;
 mod arrangements;
+mod attacks;
 mod automation;
 mod comments;
 mod controllers;

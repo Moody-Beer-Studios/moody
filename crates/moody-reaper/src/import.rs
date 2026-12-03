@@ -645,6 +645,8 @@ fn make(item: &Chunk, take: &Take, first: bool, track: &str, cx: &mut Cx) -> Opt
     }
     made.fade_in = fade(item.get("FADEIN"), true, len);
     made.fade_out = fade(item.get("FADEOUT"), false, len);
+    // Reaper's snap offset is Moody's anchor (R-10): where a snapped move meets the grid.
+    made.anchor = item.number("SNAPOFFS").filter(|at| *at > 0.0 && *at < len);
     Some(made)
 }
 

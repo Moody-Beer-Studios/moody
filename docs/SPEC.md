@@ -63,6 +63,7 @@ marked *(UI)*.
 | R-7 | Capture: retrieve the last ≥ 5 minutes of armed input, audio and MIDI | 4 |
 | R-8 | Input monitoring modes: off (default), tape-style, always | 2 |
 | R-9 | Untitled projects autosave into the Ideas folder without prompting | 1 |
+| R-10 | Once analysed, a recorded take's seams move to just before the attack nearest each punch point (within half a sixteenth, either side), as an undo step of its own; the punch-in stays the take's anchor, so a snapped move keeps it on the grid | 5 |
 
 ## 5. Takes and comping
 
