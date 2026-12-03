@@ -110,6 +110,7 @@ const MODULES: &[(fn() -> Vec<ActionDef>, &[(&str, &str)])] = &[
     (crate::pitch::actions, crate::pitch::ALSO),
     (crate::quantize::actions, crate::quantize::ALSO),
     (crate::align::actions, crate::align::ALSO),
+    (crate::free::actions, crate::free::ALSO),
     (crate::controllers::actions, crate::controllers::ALSO),
     (crate::comments::actions, crate::comments::ALSO),
 ];

@@ -1176,6 +1176,10 @@ impl App {
         }
         // A take that came in during a drag is fitted to its attacks once it is let go (R-10).
         self.session.fit_waiting();
+        // What a fit that waited for the analysis did, or why it did nothing (R-11).
+        if let Some(note) = self.session.view_mut().note.take() {
+            self.message = note;
+        }
         self.tick_pitch();
         if self.analyser.waiting > 0 {
             ctx.request_repaint_after(Duration::from_millis(50));

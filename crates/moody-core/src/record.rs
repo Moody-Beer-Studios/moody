@@ -209,6 +209,8 @@ fn add(
     // A recording's takes are fitted to their attacks once analysed (R-10); not a loop's
     // passes, nor a capture, which has no punch points.
     let fits = title == "Record";
+    // A first recording with the click off has the grid fitted to it (R-11); not a loop's.
+    let free = fits && short.is_none() && crate::free::plays_free(session.project());
     let added = session.edit(title, |t| {
         let mut added = Vec::new();
         let mut taken: Vec<(TrackId, ItemId, moody_model::SourceId)> = Vec::new();
@@ -266,6 +268,12 @@ fn add(
         Ok((added, waiting))
     })?;
     let (added, waiting) = added;
+    if free {
+        let takes: Vec<_> = waiting.iter().map(|w| (w.track, w.item, w.source)).collect();
+        if !takes.is_empty() {
+            session.free = Some(crate::free::Waiting { takes });
+        }
+    }
     session.waiting.extend(waiting);
     session.fit_waiting();
     Ok(added)

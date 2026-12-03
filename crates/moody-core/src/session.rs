@@ -256,6 +256,9 @@ pub struct Session {
     control_clip: Option<Vec<moody_model::Control>>,
     /// Takes waiting for their files' analysis to be fitted to their attacks (R-10).
     pub(crate) waiting: Vec<crate::attacks::Waiting>,
+    /// The takes of a first recording played free, waiting for their files' analysis for
+    /// the grid to be fitted to one (R-11).
+    pub(crate) free: Option<crate::free::Waiting>,
     /// What the frontend has worked out about the sources so far (D-8, D-11).
     analysis: HashMap<SourceId, Arc<Analysis>>,
     /// The pitch the frontend found of each source so far (16a), and the notes found in it
@@ -513,6 +516,7 @@ impl Session {
             note_clip: None,
             control_clip: None,
             waiting: Vec::new(),
+            free: None,
             analysis: HashMap::new(),
             pitch: HashMap::new(),
             sung: HashMap::new(),

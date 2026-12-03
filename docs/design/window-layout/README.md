@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 186 on 2026-12-03 (`#free`: playing free, the grid fitted to a take played without a click; a proposal).
+Pulled from Version 188 on 2026-12-03 (`#free` as built; with Version 187, the Split tool cutting between notes).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

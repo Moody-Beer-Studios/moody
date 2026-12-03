@@ -18,6 +18,7 @@ mod automation;
 mod comments;
 mod editing;
 mod flatten;
+mod free;
 mod fxlist;
 mod groups;
 mod history;

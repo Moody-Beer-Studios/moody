@@ -134,6 +134,12 @@ impl Session {
     /// their own: undone, a take has its punch points back. Not while a drag is previewed,
     /// which an edit would end: the frontend calls this again each frame.
     pub fn fit_waiting(&mut self) {
+        self.fit_attacks();
+        // After the attacks, so that the grid is fitted to the take as it plays (R-11).
+        self.fit_free();
+    }
+
+    fn fit_attacks(&mut self) {
         if self.waiting.is_empty() || self.previewing() {
             return;
         }

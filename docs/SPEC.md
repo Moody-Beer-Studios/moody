@@ -64,6 +64,7 @@ marked *(UI)*.
 | R-8 | Input monitoring modes: off (default), tape-style, always | 2 |
 | R-9 | Untitled projects autosave into the Ideas folder without prompting | 1 |
 | R-10 | Once analysed, a recorded take's seams move to just before the attack nearest each punch point (within half a sixteenth, either side), as an undo step of its own; the punch-in stays the take's anchor, so a snapped move keeps it on the grid | 5 |
+| R-11 | Playing free: a first recording made with the click off, onto an empty timeline, has the grid fitted to it once analysed (its first beat starts a bar, a bar line on every bar played, or one tempo when it keeps time), as an undo step of its own; any take's menu fits it again (half, double, steady, a beat later). Nothing moves: only the grid changes | 5 |
 
 ## 5. Takes and comping
 

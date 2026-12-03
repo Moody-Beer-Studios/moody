@@ -10,6 +10,7 @@ mod controllers;
 mod crossfades;
 mod document;
 mod formats;
+mod free;
 mod freeze;
 mod gain_line;
 mod groups;
