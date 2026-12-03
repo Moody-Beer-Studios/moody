@@ -25,6 +25,8 @@ pub struct Param {
     pub doc: &'static str,
     pub kind: Kind,
     pub default: Option<Lit>,
+    /// What the palette calls it; empty is the name, in words.
+    pub label: &'static str,
 }
 
 impl Param {
@@ -33,7 +35,7 @@ impl Param {
             Some(n) => Some(Lit::Num(n)),
             None => None,
         };
-        Self { name, doc, kind: Kind::Number, default }
+        Self { name, doc, kind: Kind::Number, default, label: "" }
     }
 
     pub const fn text(name: &'static str, doc: &'static str, default: Option<&'static str>) -> Self {
@@ -41,7 +43,7 @@ impl Param {
             Some(t) => Some(Lit::Text(t)),
             None => None,
         };
-        Self { name, doc, kind: Kind::Text, default }
+        Self { name, doc, kind: Kind::Text, default, label: "" }
     }
 
     pub const fn flag(name: &'static str, doc: &'static str, default: Option<bool>) -> Self {
@@ -49,7 +51,26 @@ impl Param {
             Some(b) => Some(Lit::Bool(b)),
             None => None,
         };
-        Self { name, doc, kind: Kind::Bool, default }
+        Self { name, doc, kind: Kind::Bool, default, label: "" }
+    }
+
+    /// Called `label` where people read it, as the palette's fields.
+    pub const fn labelled(self, label: &'static str) -> Self {
+        Self { label, ..self }
+    }
+
+    /// What people read it as: its label, or its name with spaces and a capital.
+    pub fn title(&self) -> String {
+        if !self.label.is_empty() {
+            return self.label.to_string();
+        }
+        let word = |(n, w): (usize, &str)| match w {
+            "db" => "dB".to_string(),
+            "bpm" | "fx" | "id" => w.to_uppercase(),
+            _ if n == 0 => w.chars().take(1).flat_map(char::to_uppercase).chain(w.chars().skip(1)).collect(),
+            _ => w.to_string(),
+        };
+        self.name.split('_').enumerate().map(word).collect::<Vec<_>>().join(" ")
     }
 }
 

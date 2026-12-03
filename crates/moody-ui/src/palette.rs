@@ -24,6 +24,8 @@ const FIELD_W: f32 = 120.0;
 const ROWS: usize = 10;
 /// How many of the last used commands lead the list before anything is typed.
 const RECENT: usize = 8;
+/// How many of a field's choices its explanation names.
+const CHOICES_SHOWN: usize = 6;
 
 /// Something an argument can be, as the palette offers it.
 #[derive(Clone, Debug)]
@@ -69,6 +71,9 @@ enum Mode {
         entry: Entry,
         values: Vec<TextField>,
         field: usize,
+        /// What each argument can be, where that is known: a field of these is completed
+        /// to the best match of what is typed, and lists them.
+        choices: Vec<Option<Vec<Choice>>>,
     },
     /// Choosing the one argument an action still needs from what it can be: an fx's kind,
     /// a send's target. `given` are the arguments it already has.
@@ -89,25 +94,36 @@ enum Mode {
     },
 }
 
+/// The choice `typed` stands for: the one of that title, else the best match.
+fn completed<'a>(typed: &str, choices: &'a [Choice]) -> Option<&'a Choice> {
+    let typed = typed.trim();
+    if typed.is_empty() {
+        return None;
+    }
+    let exact = choices.iter().find(|c| c.title.eq_ignore_ascii_case(typed));
+    exact.or_else(|| App::chosen(typed, choices).first().map(|&n| &choices[n]))
+}
+
 /// The arguments typed into the fields of an action, checked. An empty field leaves the
-/// argument at its default.
-fn arguments(params: &[Param], values: &[TextField]) -> Result<Value, String> {
+/// argument at its default; a field with choices is the one its text matches best.
+fn arguments(params: &[Param], values: &[TextField], choices: &[Option<Vec<Choice>>]) -> Result<Value, String> {
     let mut args = Map::new();
-    for (param, typed) in params.iter().zip(values) {
+    for (n, (param, typed)) in params.iter().zip(values).enumerate() {
         let typed = typed.text().trim();
         if typed.is_empty() {
             continue;
         }
+        let choice = choices.get(n).and_then(Option::as_deref).and_then(|choices| completed(typed, choices));
         let value = match param.kind {
             Kind::Number => {
-                json!(typed.replace(',', ".").parse::<f64>().map_err(|_| format!("{} must be a number", param.name))?)
+                json!(typed.replace(',', ".").parse::<f64>().map_err(|_| format!("{} must be a number", param.title()))?)
             }
             Kind::Bool => match typed.to_lowercase().as_str() {
                 "yes" | "y" | "true" | "on" | "1" => json!(true),
                 "no" | "n" | "false" | "off" | "0" => json!(false),
-                _ => return Err(format!("{} must be yes or no", param.name)),
+                _ => return Err(format!("{} must be yes or no", param.title())),
             },
-            Kind::Text => json!(typed),
+            Kind::Text => json!(choice.map_or(typed, |c| c.value.as_str())),
         };
         args.insert(param.name.to_string(), value);
     }
@@ -116,15 +132,36 @@ fn arguments(params: &[Param], values: &[TextField]) -> Result<Value, String> {
     Ok(args)
 }
 
+/// What an empty field stands for, shown faint in it.
 fn default_of(param: &Param) -> String {
     match param.default {
         Some(Lit::Num(n)) if n.is_nan() => "keep".into(),
         Some(Lit::Num(n)) => format!("{n}"),
         Some(Lit::Bool(b)) => if b { "yes" } else { "no" }.into(),
-        Some(Lit::Text("")) => "empty".into(),
+        Some(Lit::Text("")) => String::new(),
         Some(Lit::Text(t)) => t.into(),
         None => "required".into(),
     }
+}
+
+/// What a field's explanation says under it: the doc, then for a field with choices those
+/// that what is typed matches, as many as fit a line.
+fn about_of(param: &Param, typed: &str, choices: Option<&[Choice]>) -> String {
+    let mut about = param.doc.to_string();
+    if param.kind == Kind::Bool {
+        about.push_str(" · yes or no");
+    }
+    if let Some(choices) = choices {
+        let found = App::chosen(typed, choices);
+        let names: Vec<&str> = found.iter().take(CHOICES_SHOWN).map(|&n| choices[n].title.as_str()).collect();
+        about.push('\n');
+        about.push_str(&match (names.is_empty(), found.len().saturating_sub(CHOICES_SHOWN)) {
+            (true, _) => "Nothing matches".to_string(),
+            (false, 0) => names.join(" · "),
+            (false, more) => format!("{} · and {more} more", names.join(" · ")),
+        });
+    }
+    about
 }
 
 impl App {
@@ -166,39 +203,77 @@ impl App {
     fn ask(&self, entry: Entry, given: &Value) -> Mode {
         let missing: Vec<&Param> = entry.params.iter().filter(|p| p.default.is_none() && given.get(p.name).is_none()).collect();
         if let [param] = missing[..]
-            && let Some(choices) = self
-                .choices(entry.id, param.name)
-                .or_else(|| self.grid_choices(entry.id, param.name))
-                .or_else(|| self.lane_choices(entry.id, param.name))
-                .or_else(|| self.channel_choices(entry.id, param.name))
-                .or_else(|| self.render_choices(entry.id, param.name))
-                .or_else(|| self.audio_choices(entry.id, param.name))
-                .or_else(|| self.assistant_choices(entry.id, param.name))
-                .or_else(|| self.visibility_choices(entry.id, param.name))
-                .or_else(|| self.layout_choices(entry.id, param.name))
-                .or_else(|| self.arrangement_choices(entry.id, param.name))
-                .or_else(|| self.monitor_fx_choices(entry.id, param.name))
+            && let Some(choices) = self.param_choices(entry.id, param.name)
         {
             let given = if given.is_object() { given.clone() } else { json!({}) };
             let scanning = entry.id == "fx.add" && self.plugins.is_scanning();
             return Mode::Choose { entry, given, param: param.name, choices, query: TextField::default(), scanning };
         }
-        let mut mode = self.options(entry);
+        let mut mode = self.filled(entry, given);
         if let Mode::Options { values, field, .. } = &mut mode {
-            for (param, value) in entry.params.iter().zip(values.iter_mut()) {
-                if let Some(given) = given.get(param.name) {
-                    *value = TextField::selected(given.as_str().map_or_else(|| given.to_string(), str::to_string));
-                }
-            }
             // The first field that is still empty is the one to type into.
             *field = values.iter().position(|v| v.is_empty()).unwrap_or(0);
         }
         mode
     }
 
+    /// The fields of `entry`, those in `given` filled in.
+    fn filled(&self, entry: Entry, given: &Value) -> Mode {
+        let mut mode = self.options(entry);
+        if let Mode::Options { values, choices, .. } = &mut mode {
+            for ((param, value), choices) in entry.params.iter().zip(values.iter_mut()).zip(choices.iter()) {
+                if let Some(given) = given.get(param.name) {
+                    let given = given.as_str().map_or_else(|| given.to_string(), str::to_string);
+                    // A choice is shown by its title, as it would be typed.
+                    let shown = choices.iter().flatten().find(|c| c.value == given).map_or(given, |c| c.title.clone());
+                    *value = TextField::selected(shown);
+                }
+            }
+        }
+        mode
+    }
+
+    /// What argument `param` of `id` can be, where the window knows.
+    fn param_choices(&self, id: &str, param: &str) -> Option<Vec<Choice>> {
+        self.choices(id, param)
+            .or_else(|| self.grid_choices(id, param))
+            .or_else(|| self.lane_choices(id, param))
+            .or_else(|| self.channel_choices(id, param))
+            .or_else(|| self.render_choices(id, param))
+            .or_else(|| self.audio_choices(id, param))
+            .or_else(|| self.assistant_choices(id, param))
+            .or_else(|| self.visibility_choices(id, param))
+            .or_else(|| self.layout_choices(id, param))
+            .or_else(|| self.arrangement_choices(id, param))
+            .or_else(|| self.monitor_fx_choices(id, param))
+            .or_else(|| self.guide_choices(id, param))
+    }
+
+    /// The tracks a timing action can follow: those that hold none of the selected items
+    /// first, as the guide is another track.
+    fn guide_choices(&self, id: &str, param: &str) -> Option<Vec<Choice>> {
+        if !matches!((id, param), ("item.align_to_track" | "item.quantize_transients", "reference")) {
+            return None;
+        }
+        let (project, view) = (self.session.project(), self.session.view());
+        let tracks = project.tracks_flat();
+        let holds = |t: &moody_model::Track| t.items().any(|i| view.selection.items.contains(&i.id));
+        let parent = |t: &moody_model::Track| tracks.iter().find(|(p, _)| p.children.iter().any(|c| c.id == t.id));
+        let line = |t: &moody_model::Track| {
+            let note = match (holds(t), parent(t)) {
+                (true, _) => "holds the selected items".to_string(),
+                (false, Some((p, _))) => format!("in {}", p.props.name),
+                (false, None) => String::new(),
+            };
+            Choice::new(t.props.name.clone(), t.id.to_string()).noted(&note)
+        };
+        let (held, others): (Vec<_>, Vec<_>) = tracks.iter().map(|(t, _)| *t).partition(|t| holds(t));
+        Some(others.into_iter().chain(held).map(line).collect())
+    }
+
     /// The choices of a `Choose`, as `query` finds them by title or by note, best first:
     /// their places in `choices`.
-    fn chosen(query: &str, choices: &[Choice]) -> Vec<usize> {
+    pub(crate) fn chosen(query: &str, choices: &[Choice]) -> Vec<usize> {
         let query = query.trim().to_lowercase();
         let score = |c: &Choice| fuzzy(&query, &c.title).max(fuzzy(&query, &c.note).map(|score| score - 3));
         let mut found: Vec<(i32, usize)> = choices.iter().enumerate().filter_map(|(n, c)| Some((score(c)?, n))).collect();
@@ -211,7 +286,9 @@ impl App {
     /// The fields of `entry`: empty, or for a setting holding its current value.
     fn options(&self, entry: Entry) -> Mode {
         let current = settings::by_id(entry.id).and_then(|def| self.settings.get(def.key)).map(|value| value.show());
-        Mode::Options { entry, values: vec![TextField::selected(current.unwrap_or_default()); entry.params.len()], field: 0 }
+        let values = vec![TextField::selected(current.unwrap_or_default()); entry.params.len()];
+        let choices = entry.params.iter().map(|p| self.param_choices(entry.id, p.name)).collect();
+        Mode::Options { entry, values, field: 0, choices }
     }
 
     /// What `query` finds, best first. What has something to work on right now comes
@@ -387,7 +464,7 @@ impl App {
                     _ => {}
                 }
             }
-            Mode::Options { entry, values, field } => {
+            Mode::Options { entry, values, field, choices } => {
                 let fields = values.len();
                 if values[*field].key(key, modifiers) {
                     return true;
@@ -396,9 +473,17 @@ impl App {
                     Key::Escape => next = Some(Mode::Search),
                     Key::ArrowUp => *field = (*field + fields - 1) % fields,
                     Key::Tab if modifiers.shift => *field = (*field + fields - 1) % fields,
-                    Key::Tab | Key::ArrowDown => *field = (*field + 1) % fields,
+                    Key::Tab | Key::ArrowDown => {
+                        // Tab takes what the field was completed to.
+                        let found = choices[*field].as_deref().and_then(|c| completed(values[*field].text(), c));
+                        if let Some(choice) = found.filter(|_| key == Key::Tab) {
+                            values[*field] = TextField::new(choice.title.clone());
+                        }
+                        *field = (*field + 1) % fields
+                    }
                     Key::Enter => {
-                        match arguments(entry.params, values).and_then(|args| self.check(entry.id, &args).map(|()| args)) {
+                        let args = arguments(entry.params, values, choices);
+                        match args.and_then(|args| self.check(entry.id, &args).map(|()| args)) {
                             Ok(args) => {
                                 let entry = *entry;
                                 self.run_from_palette(entry, args);
@@ -423,6 +508,20 @@ impl App {
                     Key::Escape => return false,
                     Key::ArrowDown => palette.selected = (palette.selected + 1).min(found.len().saturating_sub(1)),
                     Key::ArrowUp => palette.selected = palette.selected.saturating_sub(1),
+                    // The other options of an action that has them, with this choice made.
+                    Key::Tab if entry.params.len() > 1 => {
+                        let mut args = given.clone();
+                        if let Some(&n) = found.get(palette.selected) {
+                            args[*param] = json!(choices[n].value);
+                        }
+                        let (entry, param) = (*entry, *param);
+                        let mut mode = self.filled(entry, &args);
+                        if let Mode::Options { field, .. } = &mut mode {
+                            let at = entry.params.iter().position(|p| p.name == param).unwrap_or(0);
+                            *field = (at + 1) % entry.params.len();
+                        }
+                        next = Some(mode);
+                    }
                     Key::Enter => {
                         if let Some(&n) = found.get(palette.selected) {
                             let mut args = given.clone();
@@ -532,22 +631,36 @@ impl App {
         let (left, top) = (screen.center().x - width * 0.5, screen.top() + (screen.height() * 0.14).max(48.0));
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("palette")));
         let (body, small) = (FontId::proportional(13.0), FontId::proportional(11.0));
-        // Where an argument's field starts, after its name.
-        let field_x =
-            |name: &str| left + 14.0 + painter.layout_no_wrap(name.to_string(), body.clone(), t.dim).size().x.max(76.0) + 10.0;
+        // Where the arguments' fields start, after the longest of their names.
+        let field_x = match &palette.mode {
+            Mode::Options { entry, .. } => {
+                let named = entry.params.iter().map(|p| painter.layout_no_wrap(p.title(), body.clone(), t.dim).size().x);
+                left + 14.0 + named.fold(76.0, f32::max) + 10.0
+            }
+            _ => left,
+        };
         // What an argument is, laid out: right of its field when it fits beside what is
         // typed, else wrapped on lines of its own under the field, so a long one can be
-        // read whole and covers nothing.
+        // read whole and covers nothing. A field with choices lists those it matches on a
+        // line of their own, brighter.
         let abouts: Vec<(std::sync::Arc<egui::Galley>, bool)> = match &palette.mode {
-            Mode::Options { entry, .. } => (entry.params.iter())
-                .map(|param| {
-                    let about = format!("{} ({})", param.doc, default_of(param));
-                    let at = field_x(param.name);
+            Mode::Options { entry, values, choices, .. } => (entry.params.iter().zip(values).zip(choices))
+                .map(|((param, value), choices)| {
+                    let about = about_of(param, value.text(), choices.as_deref());
                     let line = painter.layout_no_wrap(about.clone(), small.clone(), t.faint);
-                    match line.size().x <= left + width - 14.0 - at - FIELD_W {
-                        true => (line, false),
-                        false => (painter.layout(about, small.clone(), t.faint, left + width - 14.0 - at), true),
+                    let room = left + width - 14.0 - field_x;
+                    if choices.is_none() && line.size().x <= room - FIELD_W {
+                        return (line, false);
                     }
+                    let mut job = egui::text::LayoutJob::default();
+                    let (doc, list) = about.split_once('\n').unwrap_or((&about, ""));
+                    let format = |colour| egui::TextFormat::simple(small.clone(), colour);
+                    job.append(doc, 0.0, format(t.faint));
+                    if !list.is_empty() {
+                        job.append(&format!("\n{list}"), 0.0, format(t.dim));
+                    }
+                    job.wrap.max_width = room;
+                    (painter.layout_job(job), true)
                 })
                 .collect(),
             _ => Vec::new(),
@@ -674,17 +787,17 @@ impl App {
                     false => format!("Enter runs · Tab asks for options · {bind} binds a key · Esc closes"),
                 }
             }
-            Mode::Options { entry, values, field } => {
+            Mode::Options { entry, values, field, choices } => {
                 text(head, Align2::LEFT_CENTER, entry.title, FontId::proportional(15.0), t.text);
-                for (n, (((row, param), value), (about, below))) in
-                    palette.rows.iter().zip(entry.params).zip(values).zip(&abouts).enumerate()
+                for (n, ((((row, param), value), (about, below)), choices)) in
+                    palette.rows.iter().zip(entry.params).zip(values).zip(&abouts).zip(choices).enumerate()
                 {
                     if n == *field {
                         painter.rect_filled(row.shrink2(vec2(4.0, 1.0)), 4.0, t.line);
                     }
                     let y = row.top() + ROW_H * 0.5;
-                    text(pos2(left + 14.0, y), Align2::LEFT_CENTER, param.name, body.clone(), t.dim);
-                    let at = pos2(field_x(param.name), y);
+                    text(pos2(left + 14.0, y), Align2::LEFT_CENTER, &param.title(), body.clone(), t.dim);
+                    let at = pos2(field_x, y);
                     let shown = match below {
                         true => pos2(at.x, row.top() + ROW_H - 3.0),
                         false => pos2(left + width - 14.0 - about.size().x, y - about.size().y * 0.5),
@@ -694,12 +807,31 @@ impl App {
                         painter.rect_filled(r.with_min_y(y - 9.0).with_max_y(y + 9.0), 2.0, t.selection());
                     }
                     let typed = text(at, Align2::LEFT_CENTER, value.text(), body.clone(), t.text);
+                    if value.is_empty() {
+                        // What an empty field stands for.
+                        text(at, Align2::LEFT_CENTER, &default_of(param), body.clone(), t.faint);
+                    } else if n == *field
+                        && let Some(choice) = choices.as_deref().and_then(|c| completed(value.text(), c))
+                        && !choice.title.eq_ignore_ascii_case(value.text().trim())
+                    {
+                        // What the field is completed to, as Tab or Enter takes it: the rest
+                        // of the name when it begins with what is typed.
+                        let rest = choice
+                            .title
+                            .get(value.text().len()..)
+                            .filter(|_| choice.title.to_lowercase().starts_with(&value.text().to_lowercase()));
+                        let ghost = rest.map_or_else(|| format!("  → {}", choice.title), str::to_string);
+                        text(pos2(typed.right(), y), Align2::LEFT_CENTER, &ghost, body.clone(), t.faint);
+                    }
                     if n == *field && !value.is_selected() {
                         let x = if value.is_empty() { at.x } else { at.x + value.caret_offset(&painter, &body) + 1.0 };
                         caret(x, Rect::from_min_max(pos2(x, typed.top().min(y - 8.0)), pos2(x, typed.bottom().max(y + 8.0))));
                     }
                 }
-                "Enter runs · Tab moves on · Esc goes back".to_string()
+                match choices[*field].is_some() && !values[*field].is_empty() {
+                    true => "Enter runs · Tab takes the name and moves on · Esc goes back".to_string(),
+                    false => "Enter runs · Tab moves on · Esc goes back".to_string(),
+                }
             }
             Mode::Choose { entry, choices, query, scanning, .. } => {
                 let font = FontId::proportional(15.0);
@@ -751,6 +883,9 @@ impl App {
                     false if chosen.len() > ROWS => format!("{} to choose from · Enter chooses · Esc closes", chosen.len()),
                     false => "Enter chooses · Esc closes".to_string(),
                 };
+                if entry.params.len() > 1 && !chosen.is_empty() {
+                    foot = foot.replace("Enter chooses", "Enter chooses · Tab sets the other options");
+                }
                 if *scanning {
                     foot = format!("Plug-ins are still being scanned · {foot}");
                 }

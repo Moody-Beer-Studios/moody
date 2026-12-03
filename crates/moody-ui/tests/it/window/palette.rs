@@ -148,7 +148,7 @@ fn the_palette_asks_for_arguments() {
     assert_eq!(rig.app.palette_note(), "argument \"db\" is required");
     rig.text("loud");
     rig.key(Key::Enter, NONE);
-    assert_eq!(rig.app.palette_note(), "db must be a number");
+    assert_eq!(rig.app.palette_note(), "dB must be a number");
     for _ in 0..4 {
         rig.key(Key::Backspace, NONE);
     }
@@ -227,7 +227,7 @@ fn every_argument_row_can_be_read_whole() {
             let row = rig.app.palette_rows()[0];
             let texts = rig.texts();
             let at = |said: &str| texts.iter().find(|(r, text)| text == said && row.contains_rect(*r)).map(|(r, _)| *r);
-            let (name, shown) = (at("value").expect(id), at(&value).expect(id));
+            let (name, shown) = (at("Value").expect(id), at(&value).expect(id));
             assert!((name.center().y - shown.center().y).abs() < 2.0 && shown.left() > name.right(), "{id}: {name:?} {shown:?}");
         }
         rig.key(Key::Escape, NONE);
@@ -556,4 +556,58 @@ fn the_highlight_follows_the_pointer_over_the_lines_as_it_does_the_arrows() {
     let tracks = rig.tracks();
     let last = tracks.last().unwrap();
     assert!(last.takes_midi() && last.props.fx.is_empty(), "the track with no instrument: {:?}", last.props.name);
+}
+
+/// Selects the first item of `row` and names the tracks as given, top to bottom.
+fn name_tracks_and_select(rig: &mut Rig, names: &[&str], row: usize) {
+    for (n, name) in names.iter().enumerate() {
+        rig.click(rig.header(n, 0.5), NONE);
+        rig.app.session_mut().run("track.rename", json!({ "name": name })).unwrap();
+    }
+    let item = rig.items(row)[0].id;
+    let selection = &mut rig.app.session_mut().view_mut().selection;
+    selection.items.clear();
+    selection.items.insert(item);
+    rig.frame(vec![], NONE);
+}
+
+#[test]
+fn align_timing_offers_the_tracks_to_follow_by_name() {
+    let mut rig = Rig::with_tracks("align-guide", &["a", "b", "c"]);
+    name_tracks_and_select(&mut rig, &["EZDrummer 3", "Guitar", "Bass"], 1);
+    rig.key(Key::K, CMD);
+    rig.text("align timing");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"item.align_to_track"));
+    rig.key(Key::Enter, NONE);
+    // The guide is chosen from the tracks; the one holding the take comes last.
+    assert_eq!(rig.app.palette_choices().unwrap(), ["EZDrummer 3", "Bass", "Guitar"]);
+    assert!(rig.app.palette_notes().unwrap()[2].contains("selected"));
+    rig.text("ezd");
+    assert_eq!(rig.app.palette_choices().unwrap(), ["EZDrummer 3"]);
+    // Tab sets the other options, with the guide filled in by its name.
+    rig.key(Key::Tab, NONE);
+    let frame = rig.app.palette_rect().unwrap();
+    let texts = rig.texts_in(frame);
+    for said in ["Guide track", "EZDrummer 3", "Move up to", "Pull each hit", "Pull at most", "500", "yes", "20"] {
+        assert!(texts.iter().any(|t| t == said), "{said:?} is not in {texts:?}");
+    }
+    assert!(!texts.iter().any(|t| t.contains("max_shift")), "{texts:?}");
+    assert_palette_legible(&rig, "align options");
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::Escape, NONE);
+
+    // Typed into the field, a name is completed: Tab takes it, Enter runs with it.
+    rig.key(Key::K, CMD);
+    rig.text("align timing");
+    rig.key(Key::Tab, NONE);
+    rig.text("ez");
+    assert_eq!(rig.app.palette_field().unwrap().0, "ez");
+    let frame = rig.app.palette_rect().unwrap();
+    assert!(rig.texts_in(frame).iter().any(|t| t == "Drummer 3"), "the rest of the name is shown");
+    rig.key(Key::Tab, NONE);
+    rig.key(Key::ArrowUp, NONE);
+    assert_eq!(rig.app.palette_field().unwrap().0, "EZDrummer 3");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette(), None, "{}", rig.app.message());
+    assert!(!rig.app.message().contains("no track named"), "{}", rig.app.message());
 }

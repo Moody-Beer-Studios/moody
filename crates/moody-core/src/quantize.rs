@@ -32,7 +32,8 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("strength", "How far each hit goes toward its target, 0 to 100 %; the default is 100", Some(100.0)),
         Param::num("max_shift", "Hits farther than this from their target stay, milliseconds; the default is 50", Some(50.0)),
         Param::num("grid", "The note value of the grid: 4 quarters, 8 eighths, 16 sixteenths (the default)", Some(16.0)),
-        Param::text("reference", "A track whose hits are the targets instead of the grid: its name or id", Some("")),
+        Param::text("reference", "A track whose hits are the targets instead of the grid: its name or id", Some(""))
+            .labelled("Guide track"),
     ];
     vec![edit("item.quantize_transients", "Quantize transients", TIMELINE, PARAMS, has_items, quantize)]
 }
