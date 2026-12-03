@@ -419,9 +419,10 @@ impl App {
             SPLIT if !inside => self.message = "Split cuts inside the item".into(),
             SPLIT => {
                 self.does(Kind::Click);
-                let at = self.editor_place(layout, p.x, self.snaps(mods.command));
+                let snap = self.snaps(mods.command);
+                let at = self.editor_place(layout, p.x, snap);
                 self.session.view_mut().selection.items = [id].into();
-                self.act("item.split_at", json!({ "seconds": at }));
+                self.act("item.split_at", json!({ "seconds": at, "exact": !snap }));
                 // The part pressed in is the one edited on, the view left where it is.
                 let lane = self.session.project().item(id).map(|f| f.lane.items.clone()).unwrap_or_default();
                 if let Some(part) = lane.iter().find(|i| i.start <= t && t < i.end() && i.source() == item.source()) {

@@ -142,7 +142,7 @@ impl App {
             SELECT => None,
             SPLIT => {
                 let at = self.place_near(self.time_of(f.lanes, p.x), f.snap, &self.snap_points(true, true));
-                Some(("item.split_at", json!({ "seconds": at })))
+                Some(("item.split_at", json!({ "seconds": at, "exact": !f.snap })))
             }
             GLUE => Some(("item.glue", Value::Null)),
             ERASE => Some(("item.delete", Value::Null)),

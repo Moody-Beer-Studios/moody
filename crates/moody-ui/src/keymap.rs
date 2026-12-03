@@ -213,6 +213,7 @@ fn builtin() -> Vec<Bind> {
         ("t", "lanes.toggle_all", Value::Null),
         ("a", "automation.toggle", Value::Null),
         ("s", "item.split_at_cursor", Value::Null),
+        ("alt+s", "item.split_at_cursor", json!({ "exact": true })),
         ("shift+s", "item.split_at_range", Value::Null),
         ("shift+w", "item.add_warp_marker", Value::Null),
         ("g", "item.glue", Value::Null),
