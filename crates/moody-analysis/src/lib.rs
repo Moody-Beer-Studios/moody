@@ -1,6 +1,7 @@
 //! What Moody works out about audio files, and the cache it keeps the results in.
 
 mod analysis;
+mod beats;
 mod cache;
 mod levels;
 mod notes;
@@ -10,6 +11,7 @@ mod pitch;
 pub mod tune;
 
 pub use analysis::{Analysis, AnalysisCache};
+pub use beats::{Beats, FEWEST_BEATS, TEMPO_RANGE, beats};
 pub use cache::{PeakCache, content_hash, default_cache_dir};
 pub use levels::Levels;
 pub use notes::{Note, SHORTEST, Vibrato, midi_of, notes, sung_share, unpitched};

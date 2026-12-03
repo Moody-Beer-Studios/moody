@@ -139,12 +139,15 @@ fn trim(t: &mut Txn, id: ItemId, secs: f64, start: Option<f64>, end: Option<f64>
 
 impl Session {
     /// Settles the takes whose files have been analysed since they landed: fits them to
-    /// their attacks (R-10), then matches their levels (R-11), each as a step of its own.
+    /// their attacks (R-10), then matches their levels (R-11), then fits the grid to a first take played free
+    /// (R-12), each as a step of its own.
     /// Not while a drag is previewed, which an edit would end: the frontend calls this
     /// again each frame.
     pub fn settle_takes(&mut self) {
         self.fit_waiting();
         self.match_waiting();
+        // After both, so that the grid is fitted to the take as it plays (R-12).
+        self.fit_free();
     }
 
     /// Fits the takes whose files have been analysed since they landed, as one step of

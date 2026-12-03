@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 187 on 2026-12-03 (`#items`, `#interactions`: a split lands between notes; ⌘ and ⌥S cut exactly). It also holds `#free`, published from another thread.
+Pulled from Version 189 on 2026-12-03 (`#free` as built; with Version 187, the Split tool cutting between notes).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
