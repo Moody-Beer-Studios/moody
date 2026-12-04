@@ -13,6 +13,16 @@ use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, 
 /// lines must be to be drawn, points.
 const STEP_INK: f32 = 0.55;
 const MIN_APART: f64 = 4.0;
+/// How much stronger the Editor draws the theme's bar and beat lines than the timeline does:
+/// on the narrow rows of a piano roll or a drum grid the timeline's faint lines are lost.
+const BAR_INK: f32 = 2.5;
+const BEAT_INK: f32 = 3.0;
+
+/// `c` with its opacity times `k`.
+fn stronger(c: Color32, k: f32) -> Color32 {
+    let [r, g, b, a] = c.to_srgba_unmultiplied();
+    Color32::from_rgba_unmultiplied(r, g, b, (a as f32 * k).round().min(255.0) as u8)
+}
 
 /// `text` at `at` (placed by `align`) when it fits wholly inside `room`; else nothing.
 pub(super) fn text_in(painter: &Painter, room: Rect, at: Pos2, align: Align2, text: &str, font: FontId, ink: Color32) {
@@ -334,7 +344,7 @@ impl App {
             if row.pitch % 12 == 0 {
                 lanes.line_segment(
                     [pos2(notes.left(), row.lane.bottom()), pos2(notes.right(), row.lane.bottom())],
-                    Stroke::new(1.0, t.bar_line),
+                    Stroke::new(1.0, stronger(t.bar_line, BAR_INK)),
                 );
             }
             // Each C is named, and with a key its roots; its other pitches have a dot.
@@ -356,7 +366,8 @@ impl App {
         let grid = self.editor_grid();
         let mut bar = tempo.bar_at_secs(from).floor().max(0.0) as u32;
         let bottom = layout.rows.last().map_or(notes.bottom(), |r| r.lane.bottom()).min(notes.bottom());
-        let step_ink = t.beat_line.gamma_multiply(STEP_INK);
+        let (bar_ink, beat_ink) = (stronger(t.bar_line, BAR_INK), stronger(t.beat_line, BEAT_INK));
+        let step_ink = beat_ink.gamma_multiply(STEP_INK);
         while tempo.bar_start_secs(bar) < to {
             let signature = tempo.signature_at_bar(bar);
             let (start, len, beat) = (tempo.beat_of_bar(bar), signature.bar_beats(), 4.0 / signature.beat_unit as f64);
@@ -370,9 +381,9 @@ impl App {
                 }
                 let on_beat = ((k / beat) - (k / beat).round()).abs() < 1e-6;
                 let ink = if n == 0 {
-                    t.bar_line
+                    bar_ink
                 } else if on_beat {
-                    t.beat_line
+                    beat_ink
                 } else {
                     step_ink
                 };
