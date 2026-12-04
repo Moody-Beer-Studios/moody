@@ -34,13 +34,18 @@ impl App {
             return false;
         }
         self.press_on(lanes::LISTENED);
+        self.start_listen(f, p, track.filter(|_| !f.mods.shift));
+        true
+    }
+
+    /// Plays from under `p` until let go: `track` alone, or the whole mix.
+    pub(super) fn start_listen(&mut self, f: &Frame, p: Pos2, track: Option<TrackId>) {
         let (cursor, playing) = (self.cursor(), self.playing());
-        self.listen = Some(Listen { track: track.filter(|_| !f.mods.shift), cursor, playing, at: p, moved: false });
+        self.listen = Some(Listen { track, cursor, playing, at: p, moved: false });
         self.listen_from(f, p);
         if !self.playing() {
             self.toggle_play();
         }
-        true
     }
 
     /// Plays from under `p`, snapped as the playhead is.

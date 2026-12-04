@@ -107,6 +107,14 @@ impl App {
         // added, dragged or (on one) removed; an edge stretches.
         let raw = f.mods;
         let audio = self.session.project().item(hit.item).is_some_and(|found| found.item.source().is_some());
+        // A warp marker's handle, at its foot, is taken hold of with Select as with Stretch:
+        // dragged, or with `⌥` removed (`#tools`).
+        let foot = self.session.project().item(hit.item).and_then(|found| self.marker_foot(f.lanes, found.item, p));
+        let plain_or_alt = !raw.command && !raw.shift && !raw.ctrl;
+        if self.tool == SELECT && audio && foot.is_some() && plain_or_alt {
+            self.press_stretch(f, p, hit.item, hit.zone);
+            return true;
+        }
         if self.tool == SELECT && audio && raw.alt && raw.command && !raw.shift && !raw.ctrl {
             self.press_stretch(f, p, hit.item, hit.zone);
             return true;

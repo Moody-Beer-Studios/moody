@@ -110,3 +110,39 @@ fn with_option_held_a_badge_beside_the_pointer_says_what_a_press_would_do() {
     rig.move_to(rig.at(8.0, 0, 0.5), ALT);
     assert_eq!(rig.app.pencil(), None, "an audio track's empty row draws nothing");
 }
+
+#[test]
+fn with_select_a_warp_marker_is_dragged_by_its_foot_and_option_click_on_the_foot_removes_it() {
+    let mut rig = Rig::new("pencil-warp-foot");
+    rig.click(rig.at(2.0, 0, 0.5), Modifiers { alt: true, ..CMD });
+    let marker = |rig: &Rig| moody_core::warp::markers(&rig.items(0)[0]);
+    assert_eq!(marker(&rig).len(), 1);
+    rig.wait(1.0);
+    let foot = |rig: &Rig, secs: f64| pos2(rig.at(secs, 0, 0.5).x, rig.row_rect(0).bottom() - 4.0);
+    rig.drag(foot(&rig, 2.0), foot(&rig, 2.5), NONE);
+    assert_eq!(rig.items(0).len(), 1, "the item did not move or split");
+    assert_eq!(rig.items(0)[0].start, 0.0, "the item did not move");
+    let moved = marker(&rig);
+    assert_eq!(moved.len(), 1, "{moved:?}");
+    assert!((moved[0].0 - 2.5).abs() < 0.1, "the marker went with the pointer: {moved:?}");
+    rig.wait(1.0);
+    rig.click(foot(&rig, 2.5), ALT);
+    assert!(rig.items(0)[0].warp.is_empty(), "removed");
+    assert_eq!(rig.items(0).len(), 1, "and not cut");
+}
+
+#[test]
+fn option_held_in_the_upper_ruler_plays_the_whole_mix_from_there_and_puts_the_transport_back() {
+    let mut rig = Rig::new("pencil-listen");
+    rig.playhead_to(0.5);
+    let at = rig.on_ruler(2.0, 0.15);
+    rig.press(at, ALT);
+    assert!(rig.app.playing(), "it plays while held");
+    assert_eq!(rig.app.listening(), Some(None), "the whole mix");
+    assert!((rig.app.session().view().cursor - 2.0).abs() < 0.3, "from the pointer");
+    rig.move_to(rig.on_ruler(3.0, 0.15), ALT);
+    assert!((rig.app.session().view().cursor - 3.0).abs() < 0.3, "{}", rig.app.session().view().cursor);
+    rig.release(rig.on_ruler(3.0, 0.15), ALT);
+    assert!(!rig.app.playing() && rig.app.listening().is_none());
+    assert!((rig.app.session().view().cursor - 0.5).abs() < 1e-6, "the playhead is where it was");
+}

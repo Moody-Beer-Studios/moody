@@ -118,6 +118,13 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[WARP_MARKER], Click, SEL, Keys::held(CMD | ALT), "Removes the marker, on the press, as ⌥ does with the Stretch tool.")
         .when("Within 4 points of a marker of an audio item"),
     nothing(&[WARP_MARKER], Drag, SEL, Keys::held(CMD | ALT), "the press has removed the marker"),
+    // A warp marker's handle with the Select tool: the square at its foot.
+    nothing(&[WARP_MARKER], Click, SEL, PLAIN, "a marker is only taken hold of; the item is selected alone"),
+    on(&[WARP_MARKER], Drag, SEL, PLAIN.free(CMD), "Moves the marker and the audio under it, the markers beside it staying, as the Stretch tool does. ⌘: not snapped.")
+        .when("With Select, within 4 points of a marker of an audio item and in the lowest 10 points of the row, where its square is")
+        .cursor("ResizeHorizontal"),
+    on(&[WARP_MARKER], Click, SEL, Keys::held(ALT), "Removes the marker, on the press: ⌥ takes away what was drawn by hand."),
+    nothing(&[WARP_MARKER], Drag, SEL, Keys::held(ALT), "the ⌥-press has removed the marker"),
     // Empty lane space.
     on(&[EMPTY], Click, Tools::but(&[RANGE]), SNAPPED.free(SHIFT | ALT), "Deselects all items and places the playhead there, snapped to item edges, shown transients and the grid.")
         .when("With the Draw tool only on a track that does not take MIDI"),

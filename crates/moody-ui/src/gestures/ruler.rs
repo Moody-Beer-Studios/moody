@@ -48,6 +48,9 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[UPPER], Click, OTHERS, Keys::ANY, "Places the playhead at the snapped time, at the press. ⌘: not snapped.")
         .when("The top 14 points of the ruler, right of the labels"),
     nothing(&[UPPER], Drag, OTHERS, Keys::ANY, "the upper half only places the playhead: no scrub and no range"),
+    on(&[UPPER], Click, OTHERS, Keys::held(ALT), "Held, plays the whole mix from the pointer, snapped as the playhead is, as the Listen tool does; let go, the transport is as it was, stopped or playing, and the playhead where it was.")
+        .when("⌥ alone at the press"),
+    on(&[UPPER], Drag, OTHERS, Keys::held(ALT), "Starts again from the pointer each time it has gone 4 points sideways; let go, as the ⌥-click."),
     on(&[LOWER], Click, OTHERS, Keys::ANY, "Places the playhead at the snapped time, at the press. ⌘: not snapped.")
         .when("The lower 14 points, beside the range's band and flags"),
     on(BESIDE, Click, RANGING, Keys::ANY, "Places the playhead at the press and clears the time range when let go. Within 5 points of an edge of the range in the upper half the range stays. ⌘: not snapped.")
