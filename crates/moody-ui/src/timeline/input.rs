@@ -306,11 +306,31 @@ impl App {
         }
     }
 
-    /// What a press with `⌥` would do where the pointer rests, for the
+    /// What a press with `⌥` (or `⌃` on an item) would do where the pointer rests, for the
     /// badge beside it (`kit::pencil`): as the press handlers decide it (`#tools`).
     pub(super) fn pencil_at(&self, f: &Frame) -> Option<Does> {
         let (m, p) = (f.mods, f.over?);
-        if !matches!(self.press, Press::None) || !m.alt || m.ctrl || !f.lanes.contains(p) {
+        if !matches!(self.press, Press::None) || !f.lanes.contains(p) {
+            return None;
+        }
+        // `⌃` alone on an item: an audio item's edge stretches, a body slips (a take's in its
+        // row too).
+        if m.ctrl && !(m.alt || m.shift || m.mac_cmd) {
+            if self.auto_row_at(f.lanes, p).is_some() {
+                return None;
+            }
+            if let Some((_, zone)) = self.lane_hit(p, f.lanes) {
+                return (zone == Zone::Body).then_some(Does::Slip);
+            }
+            let hit = f.hits.item.as_ref()?;
+            let audio = self.session.project().item(hit.item).is_some_and(|found| found.item.source().is_some());
+            return match hit.zone {
+                Zone::TrimL | Zone::TrimR => audio.then_some(Does::Stretch),
+                Zone::Body => Some(Does::Slip),
+                _ => None,
+            };
+        }
+        if !m.alt || m.ctrl {
             return None;
         }
         if let Some(row) = self.auto_row_at(f.lanes, p) {

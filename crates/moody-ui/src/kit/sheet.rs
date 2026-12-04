@@ -567,8 +567,14 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
 
     // What ⌥ will do, beside the pointer.
     let at = rows.row("pencil::badge", "kit/pencil.rs", 34.0);
-    let does =
-        [(Does::Draw, "draw"), (Does::Erase, "erase"), (Does::Cut, "cut"), (Does::Stretch, "stretch"), (Does::Range, "range")];
+    let does = [
+        (Does::Draw, "draw"),
+        (Does::Erase, "erase"),
+        (Does::Cut, "cut"),
+        (Does::Stretch, "stretch"),
+        (Does::Range, "range"),
+        (Does::Slip, "slip"),
+    ];
     for (n, (does, caption)) in does.into_iter().enumerate() {
         let tip = pos2(at.x + n as f32 * STEP, at.y - 4.0);
         pencil::badge(p, &t, tip, does);
