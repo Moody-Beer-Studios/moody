@@ -86,7 +86,7 @@ fn option_click_on_empty_tempo_space_adds_a_point_at_the_tempo_under_the_pointer
 }
 
 #[test]
-fn with_option_held_a_badge_beside_the_pointer_says_what_a_press_would_do() {
+fn with_option_or_control_held_a_badge_beside_the_pointer_says_what_a_press_would_do() {
     use moody_ui::Pencil;
     let mut rig = Rig::with_tracks("pencil-badge", &["audio"]);
     rig.app.session_mut().run("track.add_instrument", json!({ "kind": "", "name": "Keys" })).unwrap();
@@ -107,6 +107,17 @@ fn with_option_held_a_badge_beside_the_pointer_says_what_a_press_would_do() {
     rig.look_at("draw", egui::Rect::from_center_size(empty_midi + vec2(12.0, 12.0), vec2(80.0, 60.0)));
     rig.move_to(rig.at(8.0, 0, 0.5), ALT);
     assert_eq!(rig.app.pencil(), None, "an audio track's empty row draws nothing");
+    // `⌃` on an audio item: its edge stretches, its body slips.
+    rig.move_to(on_item, CTRL);
+    assert_eq!(rig.app.pencil(), Some(Pencil::Slip));
+    rig.look_at("slip", egui::Rect::from_center_size(on_item + vec2(12.0, 12.0), vec2(80.0, 60.0)));
+    let end = rig.items(0)[0].end();
+    let edge = rig.at(end, 0, 0.5) - vec2(2.0, 0.0);
+    rig.move_to(edge, CTRL);
+    assert_eq!(rig.app.pencil(), Some(Pencil::Stretch));
+    rig.look_at("stretch-edge", egui::Rect::from_center_size(edge + vec2(12.0, 12.0), vec2(80.0, 60.0)));
+    rig.move_to(rig.at(8.0, 0, 0.5), CTRL);
+    assert_eq!(rig.app.pencil(), None, "nothing to slip on empty space");
 }
 
 #[test]

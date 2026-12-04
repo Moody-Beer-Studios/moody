@@ -1,6 +1,6 @@
-//! What `⌥` will do, beside the pointer (the design page's section `tools`): a small round
-//! badge below and to the right of the pointer holding the icon of what a press there does
-//! with the keys held: draw, erase, cut, stretch or a range. The system's pointer stays as
+//! What a modifier will do, beside the pointer (the design page's section `tools`): a small
+//! round badge below and to the right of the pointer holding the icon of what a press there
+//! does with the keys held: draw, erase, cut, stretch, a range, or (`⌃`) a slip. The system's pointer stays as
 //! it is, so the hot spot does not move; the badge only says what the press will be.
 
 use super::Icon;
@@ -21,6 +21,8 @@ pub enum Does {
     Cut,
     Stretch,
     Range,
+    /// `⌃` on an item's body: its contents slide inside its edges.
+    Slip,
 }
 
 impl Does {
@@ -31,6 +33,7 @@ impl Does {
             Does::Cut => Icon::Split,
             Does::Stretch => Icon::Stretch,
             Does::Range => Icon::Range,
+            Does::Slip => Icon::Wave,
         }
     }
 }
