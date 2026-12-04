@@ -157,6 +157,17 @@ fn erase_takes_away_the_point_pressed_and_those_dragged_over() {
 }
 
 #[test]
+fn option_with_the_select_tool_draws_the_gain_line_and_takes_a_point_away() {
+    let (mut rig, id) = opened("audio-editor-option");
+    set_line(&mut rig, id, "0.5:0, 1:-6");
+    rig.click(on_line(&rig, 2.0, -12.0), ALT);
+    assert_eq!(levels(&rig), [(0.5, 0.0), (1.0, -6.0), (2.0, -12.0)]);
+    rig.click(on_line(&rig, 1.0, -6.0), ALT);
+    assert_eq!(levels(&rig), [(0.5, 0.0), (2.0, -12.0)]);
+    assert_eq!(rig.app.tool(), 0);
+}
+
+#[test]
 fn a_stretch_selected_off_the_line_is_raised_and_lowered_by_the_keys_and_put_back_by_backspace() {
     let (mut rig, _) = opened("audio-editor-stretch");
     // After a press in the Editor, without a stretch, ⌫ does not delete the item: it says
@@ -823,6 +834,15 @@ fn stepped() -> Vec<f32> {
 /// The cuts of the Pitch view in sight.
 fn cuts(rig: &Rig) -> Vec<moody_ui::PitchCut> {
     rig.editor().pitch().expect("the Pitch view").cuts.clone()
+}
+
+#[test]
+fn option_click_on_a_sung_note_cuts_it_with_the_select_tool() {
+    let mut rig = in_pitch("audio-editor-pitch-option", file("audio-editor-pitch-option.wav", &stepped()));
+    let b = bars(&rig);
+    assert_eq!(b.len(), 2, "{b:?}");
+    rig.click(b[0].center(), ALT);
+    assert_eq!(bars(&rig).len(), 3, "{:?}", bars(&rig));
 }
 
 #[test]

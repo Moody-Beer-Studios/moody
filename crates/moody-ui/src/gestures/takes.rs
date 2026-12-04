@@ -43,11 +43,12 @@ const NOT_ALT: Keys = Keys::PLAIN.free(CMD | SHIFT | CTRL);
 
 pub(crate) const LINES: &[Gesture] = &[
     // A take, with the Select tool.
-    on(TAKE_BUT_GAIN, Click, SEL, PLAIN.free(ALT | CTRL), "Selects only this take: at the press when it was not selected or was pressed on an edge or a fade corner, on release when its body was one of several selected.")
+    on(TAKE_BUT_GAIN, Click, SEL, PLAIN.free(CTRL), "Selects only this take: at the press when it was not selected or was pressed on an edge or a fade corner, on release when its body was one of several selected.")
         .when("The last take of the row under the pointer"),
     on(&[TAKE_GAIN], Click, SEL, PLAIN.free(CTRL), "Selects the take alone when it was not selected; one of several selected leaves the selection as it is.")
         .cursor("ResizeVertical"),
-    on(&[TAKE_GAIN], Click, SEL, Keys::held(ALT).free(CTRL), "Selects only this take, also when it was one of several selected."),
+    on(TAKE, Click, SEL, Keys::held(ALT).free(CTRL), "Chooses the take, and selects it alone: it plays over its own length, or, playing already, is glued to the pieces beside it that carry on.")
+        .when("On release, the pointer within 3 points of the press; a drag from the body copies instead"),
     on(TAKE, Click, SEL, Keys::held(CMD).free(ALT), "Toggles the take in the selection: added at the press, taken out on release when it was in it."),
     on(TAKE, Click, SEL, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Toggles the take in the selection at once, on the press. No drag can follow."),
     nothing(TAKE, Click, BOTH, Keys::held(CTRL), "⌃ alone is a right click: the menu opens on release. With the Select tool the press has selected the take as a plain press does; the Draw tool does not act"),
@@ -56,8 +57,6 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[TAKE_FADE], Double, SEL, PLAIN.free(CMD | CTRL), "Cycles the fade's shape to the next one, as one undo step, selects only this take and opens the Editor on it as well.")
         .when("The fade has a length"),
     on(&[TAKE_GAIN], Double, SEL, PLAIN.free(CMD | CTRL), "Puts every selected take back to 0 dB; an unselected take is selected alone first."),
-    on(TAKE, Double, SEL, Keys::held(ALT).free(CMD | CTRL), "Chooses the take: it plays over its own length, or, playing already, is glued to the pieces beside it that carry on. On a fade corner with a fade it cycles the fade's shape as well.")
-        .when("⌥ on the second click, within 0.5 s"),
     on(&[TAKE_BODY], Drag, SEL, PLAIN.free(SHIFT), "Sideways it swipes the comp: the take's lane plays over the stretch swept, snapped, as one undo step, no audio moves and the selection goes back to what it was. Up or down it lifts the take, and the selected takes of its track with it, to the row level with the pointer: a row of its own track or of another's takes, the New take row for a lane of its own, another track's own row for the first lane free there. Once lifted it moves in time too after 8 points sideways, snapped.")
         .when("The first 6 points decide between the swipe and the lift, and the drag does not change its mind; ⇧ at the press toggles instead and no drag follows")
         .cursor("PointingHand until decided and while swiping, Grab once lifted"),

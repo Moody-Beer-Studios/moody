@@ -103,6 +103,14 @@ impl App {
         // A counterpart in an edit group is shown selected, and acts so (D-7).
         let selected = self.session.group_selection().items.contains(&hit.item);
         let only = |app: &mut App| app.session.view_mut().selection.items = [hit.item].into();
+        // `⌘⌥` on an audio item is the Stretch tool's press for Select (`#tools`): a marker
+        // added, dragged or (on one) removed; an edge stretches.
+        let raw = f.mods;
+        let audio = self.session.project().item(hit.item).is_some_and(|found| found.item.source().is_some());
+        if self.tool == SELECT && audio && raw.alt && raw.command && !raw.shift && !raw.ctrl {
+            self.press_stretch(f, p, hit.item, hit.zone);
+            return true;
+        }
         // The Stretch tool says what it took hold of itself: a marker is not the item's zone.
         if self.tool != STRETCH {
             self.press_on(item_place(hit.zone));
@@ -110,7 +118,6 @@ impl App {
         // Named, the place may take REAPER's keys as Moody's (`gestures::reaper`).
         let mods = self.hand.mods();
         let edge = matches!(hit.zone, Zone::TrimL | Zone::TrimR);
-        let audio = self.session.project().item(hit.item).is_some_and(|found| found.item.source().is_some());
         if matches!(self.tool, SPLIT | GLUE | ERASE | MUTE) || (self.tool == SELECT && mods.shift) {
             self.does(Kind::Click);
         }
@@ -143,6 +150,9 @@ impl App {
                         Release::Only
                     }
                 };
+                // `⌥` alone: a click cuts the item there, as the Split tool does; a drag copies.
+                let alone = mods.alt && !mods.command && !mods.ctrl;
+                let cut = alone.then(|| self.split_aim(f, hit, p));
                 if let Some(found) = self.session.project().item(hit.item) {
                     self.press = Press::Item {
                         id: hit.item,
@@ -151,6 +161,7 @@ impl App {
                         orig: Box::new(found.item.clone()),
                         moved: false,
                         copy: mods.alt && hit.zone == Zone::Body,
+                        cut,
                         bent: false,
                         release,
                     };

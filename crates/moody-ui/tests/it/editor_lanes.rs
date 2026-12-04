@@ -187,6 +187,23 @@ fn erase_takes_every_event_it_passes_as_one_step() {
 }
 
 #[test]
+fn option_on_an_event_deletes_it_and_those_dragged_over_with_the_select_tool() {
+    let (mut rig, id) = keys("lanes-option-erase");
+    show_wheel(&mut rig);
+    rig.app
+        .session_mut()
+        .run("control.draw", json!({ "kind": "cc1", "beats": "1,2,3,4,5", "values": "10,20,30,40,50" }))
+        .unwrap();
+    rig.frame(vec![], NONE);
+    rig.click(in_lane(&rig, 2.0 * BEAT, 20), ALT);
+    assert_eq!(events(&rig, id, WHEEL), [(0, 30), (PPQ, 10), (3 * PPQ, 30), (4 * PPQ, 40), (5 * PPQ, 50)]);
+    rig.wait(1.0);
+    rig.drag(in_lane(&rig, 3.0 * BEAT, 30), in_lane(&rig, 4.0 * BEAT, 40), ALT);
+    assert_eq!(events(&rig, id, WHEEL), [(0, 30), (PPQ, 10), (5 * PPQ, 50)]);
+    assert_eq!(rig.undo_title().as_deref(), Some("Delete controller events"));
+}
+
+#[test]
 fn a_lane_added_below_shows_another_controller_and_removing_it_leaves_its_events() {
     let (mut rig, id) = keys("lanes-add");
     let rows = rig.editor().notes.height();

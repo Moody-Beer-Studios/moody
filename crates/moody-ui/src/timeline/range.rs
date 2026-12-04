@@ -196,13 +196,17 @@ impl App {
 
     /// A press in the lanes with the Range tool draws the range, or moves the edge it is on.
     pub(super) fn press_range_tool(&mut self, f: &Frame, p: Pos2) -> bool {
-        if !(self.tool == RANGE && f.lanes.contains(p)) {
+        // `⇧⌥` draws the range with the Select tool, from anywhere in the lanes (`#tools`).
+        let pencil = self.tool == crate::app::SELECT && f.mods.shift && f.mods.alt && !f.mods.ctrl;
+        if !((self.tool == RANGE || pencil) && f.lanes.contains(p)) {
             return false;
         }
         let (anchor, edge) = self.range_anchor(p, f.lanes, f.snap);
         let before = self.session.view().range;
         self.press_on(if edge { lanes::RANGE_EDGE } else { lanes::RANGED });
-        self.range_on_folder(f.lanes, p);
+        if !pencil {
+            self.range_on_folder(f.lanes, p);
+        }
         self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: !edge, click_toggles: false };
         true
     }

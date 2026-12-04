@@ -179,6 +179,12 @@ impl App {
         let Some((_, lane)) = self.auto_lane(row.lane).map(|(o, l)| (o, l.clone())) else { return true };
         match self.tool {
             SELECT => match (hit, self.auto_segment_at(&row, p).filter(|_| f.mods.alt)) {
+                // `⌥` takes away what it would draw: the point goes, at the press, as with Erase.
+                (Some(n), _) if f.mods.alt && !f.mods.shift => {
+                    self.does(Kind::Click);
+                    self.autos.points.clear();
+                    self.act("automation.delete_points", json!({ "lane": row.lane.to_string(), "points": n.to_string() }));
+                }
                 (Some(n), _) => self.press_auto_point(row.lane, &lane, n, p, f.mods),
                 (None, Some(n)) => {
                     // Up raises the curve, whichever way the segment goes.

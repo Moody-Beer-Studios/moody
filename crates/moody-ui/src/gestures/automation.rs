@@ -35,10 +35,13 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("The whole header, name and value alike; ⌘ and ⇧ do not add as they do on a track's header"),
     nothing(&[HEAD], Drag, Tools::ANY, Keys::ANY, "an automation row's header is not dragged"),
     // Points, with the Select tool.
-    on(&[POINT], Click, SEL, PLAIN.free(ALT), "Selects only this point, in every lane: at the press when it was not selected, on release when it was one of several.")
+    on(&[POINT], Click, SEL, PLAIN, "Selects only this point, in every lane: at the press when it was not selected, on release when it was one of several.")
         .when("Within 6 points of it, the nearest; a point wins over the curve and over drawing with ⌥")
         .cursor("Grab"),
-    on(&[POINT], Click, SEL, Keys::held(CMD).free(ALT), "Toggles the point in the selection: added at the press, taken out on release when it was in it."),
+    on(&[POINT], Click, SEL, Keys::held(CMD), "Toggles the point in the selection: added at the press, taken out on release when it was in it."),
+    on(&[POINT], Click, SEL, Keys::held(ALT).free(CMD | CTRL), "Deletes the point, on the press, as the Erase tool does, and deselects all points.")
+        .when("⌥ at the press; with ⇧ too it toggles the point instead"),
+    nothing(&[POINT], Drag, SEL, Keys::held(ALT).free(CMD | CTRL), "the ⌥-press has deleted the point"),
     on(&[POINT], Click, SEL, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Toggles the point in the selection at once, on the press. No drag can follow."),
     on(&[POINT], Drag, SEL, Keys::ANY, "Moves the point in time, snapped to the grid, and in value, which is written beside it; with several selected all of them, those of other lanes too, by the same time and the same part of their travel. One undo step; the moved points stay selected. ⌘: not snapped. ⇧: the value moves a tenth as far, from where it is when ⇧ goes down, and on at the full rate from where it is when ⇧ is let go.")
         .when("Starts after 3 points. ⌘ and ⇧ are read every frame; ⇧ at the press toggles instead and no drag follows")

@@ -175,6 +175,8 @@ const HANDLING: Tools = Tools::of(&[SELECT, RANGE, DRAW, LISTEN]);
 const SNAPPED: Keys = Keys::PLAIN.free(SHIFT | ALT | CTRL);
 const UNSNAPPED: Keys = Keys::held(CMD).free(SHIFT | ALT | CTRL);
 const PLAIN: Keys = Keys::PLAIN.free(ALT | CTRL);
+/// No key but `⌃`: `⌥` alone is the pencil on a note, which deletes it.
+const NOT_ALT: Keys = Keys::PLAIN.free(CTRL);
 const SHIFTED: Keys = Keys::held(SHIFT).free(ALT | CTRL);
 const COMMAND: Keys = Keys::held(CMD).free(SHIFT | ALT | CTRL);
 /// A drag that `⌥` at the press does not change: `⌘` only takes the snap away.
@@ -319,18 +321,24 @@ pub(crate) const LINES: &[Gesture] = &[
     on(CONTROL, Drag, DRAWING, Keys::ANY, "Writes an event at every grid step the pointer passes, at its height there, over what was there, as one undo step; a quick stroke fills the steps it skipped between the heights it passed. A label says the value. Steps outside the item are left out.")
         .cursor("Crosshair"),
     on(&[CONTROL_EVENT], Click, ERASING, Keys::ANY, "Deletes the event, on the press."),
+    on(&[CONTROL_EVENT], Click, CONTROL_SELECTING, Keys::held(ALT).free(CTRL), "Deletes the event, on the press, as the Erase tool does.")
+        .when("⌥ at the press, on an event; on the lane beside one ⌥ draws"),
+    on(&[CONTROL_EVENT], Drag, CONTROL_SELECTING, Keys::held(ALT).free(CTRL), "Deletes every event the pointer passes within 6 points of, as the Erase tool does, as one undo step."),
     on(&[CONTROL_LANE], Click, ERASING, Keys::ANY, "Deletes an event whose dot is within 2 points sideways, on the press; else nothing until a drag."),
     on(CONTROL, Drag, ERASING, Keys::ANY, "Deletes every event the pointer passes within 6 points of, or within 2 points sideways, as one undo step."),
     // Notes, taken as the Select tool takes them.
-    on(NOTE, Click, TAKING, PLAIN, SELECT_ONE)
+    on(NOTE, Click, TAKING, NOT_ALT, SELECT_ONE)
         .when("The latest drawn of the notes under the pointer; a note outside the item's window is not there. Draw works as Select on a note of the piano roll"),
     on(NOTE, Click, TAKING, SHIFTED, SELECT_ADD),
     on(NOTE, Click, TAKING, COMMAND, SELECT_TOGGLE)
         .when("Taking out waits for the release because ⌘ also takes the snap away in a drag"),
-    on(&[HIT], Click, AS_SELECT, PLAIN, SELECT_ONE)
+    on(&[HIT], Click, AS_SELECT, NOT_ALT, SELECT_ONE)
         .when("A hit is 7 to 14 points wide, centred on its start; it has no ends"),
     on(&[HIT], Click, AS_SELECT, SHIFTED, SELECT_ADD),
     on(&[HIT], Click, AS_SELECT, COMMAND, SELECT_TOGGLE),
+    on(NOTE, Click, TAKING, Keys::held(ALT).free(CTRL), "Deletes the note, on release, as the Erase tool does.")
+        .when("⌥ alone at the press, let go within 3 points; a drag copies instead. With REAPER's modifiers ⌥ on a note means nothing"),
+    on(&[HIT], Click, AS_SELECT, Keys::held(ALT).free(CTRL), "Deletes the hit, on release, as a click of the Draw tool on it does."),
     on(NOTE, Double, TAKING, Keys::held(SHIFT).free(CMD | ALT | CTRL), SELECT_ROW)
         .when("Second press within 0.5 s on the same note, with ⇧ down at the second"),
     on(&[HIT], Double, AS_SELECT, Keys::held(SHIFT).free(CMD | ALT | CTRL), SELECT_ROW),
@@ -472,6 +480,9 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[PITCH_FORMANT], Double, HANDLING, Keys::ANY, "Puts the formants of the selected notes back as sung, as one undo step."),
     on(&[PITCH_FORMANT], Hover, HANDLING, Keys::ANY, "The pointer shows that the formants go up and down.")
         .cursor("ResizeVertical"),
+    on(&[PITCH_NOTE], Click, PITCH_SELECTING, Keys::held(ALT).free(CTRL), "Cuts the note at the pointer, on the press, as the Split tool does.")
+        .when("⌥ alone at the press: audio is cut, never drawn"),
+    nothing(&[PITCH_NOTE], Drag, PITCH_SELECTING, Keys::held(ALT).free(CTRL), "the ⌥-press has cut the note"),
     on(&[PITCH_NOTE], Click, ERASING, Keys::ANY, "Puts the note back as sung, on the press, as one undo step."),
     on(&[PITCH_NOTE], Click, MUTING, Keys::ANY, "Silences the note, on the press, as one undo step: the gain line dips under it with 5 ms ramps, seen in the Waveform view."),
     on(&[PITCH_NOTE], Click, SPLITTING, Keys::ANY, "Cuts the note at the pointer, on the press, at the point within 20 ms where the sound is lowest: not snapped (⌘ changes nothing). Each piece keeps the note's values and finds its own centre, so a note that was two sung pitches puts each piece on its own row. A piece under 40 ms is refused.")
@@ -507,6 +518,11 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Inside the item"),
     on(WAVE, Drag, DRAWING, Keys::ANY, "Draws the gain line along the pointer, a point every 4 points across: what was drawn over is replaced, as one undo step. A label says the level."),
     on(&[GAIN_POINT], Click, ERASING, Keys::ANY, "Removes the gain point, on the press."),
+    on(&[GAIN_POINT], Click, AS_SELECT_BUT_STRETCH, Keys::held(ALT).free(CTRL), "Removes the gain point, on the press, as the Erase tool does."),
+    on(&[GAIN_POINT], Drag, AS_SELECT_BUT_STRETCH, Keys::held(ALT).free(CTRL), "Removes every gain point the pointer passes within 6 points of, as the Erase tool does, as one undo step."),
+    on(&[GAIN_LINE, WAVEFORM], Click, AS_SELECT_BUT_STRETCH, Keys::held(ALT).free(CTRL), "Adds a gain point at the pointer, at the level of its height, on the press, as the Draw tool does.")
+        .when("⌥ alone at the press, inside the item"),
+    on(&[GAIN_LINE, WAVEFORM], Drag, AS_SELECT_BUT_STRETCH, Keys::held(ALT).free(CTRL), "Draws the gain line along the pointer, as the Draw tool does, as one undo step."),
     on(WAVE, Drag, ERASING, Keys::ANY, "Removes every gain point the pointer passes within 6 points of, as one undo step.")
         .when("From anywhere in the waveform"),
     nothing(&[GAIN_LINE, WAVEFORM], Click, ERASING, Keys::ANY, "Erase removes a gain point, and none is under the pointer"),

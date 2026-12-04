@@ -111,7 +111,9 @@ pub(crate) const LINES: &[Gesture] = &[
     // Empty space in these lanes.
     on(EMPTY, Click, ANY, Keys::ANY, "Places the playhead at the snapped time when let go, and unpicks what was picked. ⌘ at the press: not snapped.")
         .when("Also when the pointer moved meanwhile: nothing is dragged from here"),
-    on(&[TEMPO_EMPTY], Click, Tools::but(&[DRAW]), Keys::ANY, "Places the playhead at the snapped time when let go, and unpicks what was picked. ⌘ at the press: not snapped."),
+    on(&[TEMPO_EMPTY], Click, Tools::but(&[DRAW]), NO_ALT, "Places the playhead at the snapped time when let go, and unpicks what was picked. ⌘ at the press: not snapped."),
+    on(&[TEMPO_EMPTY], Click, Tools::but(&[DRAW]), WITH_ALT, "Adds a tempo point at the bar nearest the pointer, at the tempo of the pointer's height, at the press, as the Draw tool does; the playhead stays.")
+        .when("⌥ at the press: the pencil"),
     on(&[TEMPO_EMPTY], Click, DRAWING, NO_ALT, "Adds a tempo point at the bar nearest the pointer, at the tempo of the pointer's height, at the press; the playhead stays. A bar that has a point: that point is only picked."),
     on(&[TEMPO_EMPTY], Click, DRAWING, WITH_ALT, "As with another tool: places the playhead when let go."),
     on(&[SIGNATURES_EMPTY, KEYS_EMPTY], Double, ANY, Keys::ANY, "Opens a field at the bar under the pointer to type a new signature or key change."),

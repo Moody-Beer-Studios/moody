@@ -395,7 +395,14 @@ impl App {
         let (id, t) = (item.id, layout.time_at(p.x));
         let inside = t >= item.start && t <= item.end();
         let line = item.gain_line.clone();
-        match self.tool {
+        // `⌥` alone is the pencil: it takes a gain point away, and draws the line elsewhere.
+        let pencil = !matches!(self.tool, DRAW | ERASE | SPLIT | MUTE) && mods.alt && !mods.shift && !mods.command;
+        let tool = match hit {
+            GainHit::Point(_) if pencil => ERASE,
+            _ if pencil => DRAW,
+            _ => self.tool,
+        };
+        match tool {
             DRAW if !inside => self.message = "the gain line is drawn inside the item: trim it to reach further".into(),
             DRAW => {
                 self.does(Kind::Click);
