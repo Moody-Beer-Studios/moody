@@ -9,9 +9,10 @@ use crate::panel;
 use crate::theme::{Theme, tint};
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 
-/// How strong a line of a grid step between beats is, of a beat line's; and how far apart
-/// lines must be to be drawn, points.
-const STEP_INK: f32 = 0.55;
+/// How strong the finest grid line drawn is, of a beat line's; the levels between the beat
+/// and it are spread evenly between the two, and how far apart lines must be to be drawn,
+/// points.
+const FAINTEST: f32 = 0.3;
 const MIN_APART: f64 = 4.0;
 /// How much stronger the Editor draws the theme's bar and beat lines than the timeline does:
 /// on the narrow rows of a piano roll or a drum grid the timeline's faint lines are lost.
@@ -22,6 +23,63 @@ const BEAT_INK: f32 = 3.0;
 fn stronger(c: Color32, k: f32) -> Color32 {
     let [r, g, b, a] = c.to_srgba_unmultiplied();
     Color32::from_rgba_unmultiplied(r, g, b, (a as f32 * k).round().min(255.0) as u8)
+}
+
+/// How deep a grid line `k` beats into a bar of `len` beats lies, so that it is drawn fainter
+/// the deeper it is: 0 the bar line, then the halves of the bar that fall on beats (a half
+/// bar in 4/4), then the beat (returned as the second number), then halves of the beat. A
+/// step of a tuplet, on none of these, is one deeper than the finest straight step.
+pub(super) fn grid_depth(k: f64, len: f64, beat: f64) -> (u32, u32) {
+    let on = |unit: f64| ((k / unit) - (k / unit).round()).abs() < 1e-6;
+    let whole = |x: f64| (x - x.round()).abs() < 1e-6;
+    if on(len) {
+        return (0, 0);
+    }
+    let (mut depth, mut unit) = (0, len);
+    let mut found = None;
+    while unit / 2.0 >= beat - 1e-9 && whole(unit / 2.0 / beat) {
+        unit /= 2.0;
+        depth += 1;
+        if found.is_none() && on(unit) {
+            found = Some(depth);
+        }
+    }
+    if unit > beat + 1e-9 {
+        unit = beat;
+        depth += 1;
+        if found.is_none() && on(unit) {
+            found = Some(depth);
+        }
+    }
+    let beat_depth = depth;
+    for _ in 0..6 {
+        if found.is_some() {
+            break;
+        }
+        unit /= 2.0;
+        depth += 1;
+        if on(unit) {
+            found = Some(depth);
+        }
+    }
+    (found.unwrap_or(depth + 1), beat_depth)
+}
+
+/// The ink of a grid line `depth` deep, the beat `beat` deep and the finest line drawn
+/// `finest` deep: from the bar's to the beat's above the beat, from the beat's to
+/// `FAINTEST` of it below.
+fn grid_ink(bar: Color32, beat: Color32, depth: u32, beat_depth: u32, finest: u32) -> Color32 {
+    let [r, g, b, a0] = bar.to_srgba_unmultiplied().map(f32::from);
+    let a1 = beat.to_srgba_unmultiplied()[3] as f32;
+    let a = if depth == 0 {
+        a0
+    } else if depth <= beat_depth {
+        a1 + (a0 - a1) * (beat_depth - depth) as f32 / beat_depth as f32
+    } else {
+        let below = (depth - beat_depth) as f32 / finest.saturating_sub(beat_depth).max(1) as f32;
+        a1 * (1.0 - (1.0 - FAINTEST) * below.min(1.0))
+    };
+    Color32::from_rgba_unmultiplied(r as u8, g as u8, b as u8, a.round() as u8)
 }
 
 /// `text` at `at` (placed by `align`) when it fits wholly inside `room`; else nothing.
@@ -358,35 +416,30 @@ impl App {
                 keys.circle_filled(pos2(row.key.right() - 6.0, row.key.center().y), r, t.accent);
             }
         }
-        // The grid: bar lines, beat lines, and the grid's steps between them fainter, so that
-        // a quintuplet grid reads as five between two beats. Steps under 4 points apart are
-        // left out, beats too; the grid starts again at every bar line.
+        // The grid: bar lines brightest, then half bars, beats, and each halving of the beat
+        // fainter (`grid_depth`), so that the count reads at a glance; a tuplet's steps are
+        // fainter still, so that a quintuplet grid reads as five between two beats. Steps under
+        // 4 points apart are left out, beats too; the grid starts again at every bar line.
         let tempo = self.tempo();
         let (from, to) = (layout.time_at(notes.left()).max(0.0), layout.time_at(notes.right()));
         let grid = self.editor_grid();
         let mut bar = tempo.bar_at_secs(from).floor().max(0.0) as u32;
         let bottom = layout.rows.last().map_or(notes.bottom(), |r| r.lane.bottom()).min(notes.bottom());
         let (bar_ink, beat_ink) = (stronger(t.bar_line, BAR_INK), stronger(t.beat_line, BEAT_INK));
-        let step_ink = beat_ink.gamma_multiply(STEP_INK);
         while tempo.bar_start_secs(bar) < to {
             let signature = tempo.signature_at_bar(bar);
             let (start, len, beat) = (tempo.beat_of_bar(bar), signature.bar_beats(), 4.0 / signature.beat_unit as f64);
             let apart = |beats: f64| (layout.x_of(tempo.secs_at(start + beats)) - layout.x_of(tempo.secs_at(start))) as f64;
             let step = [grid, beat].into_iter().find(|s| *s < len && apart(*s) >= MIN_APART).unwrap_or(len);
+            let finest = grid_depth(step, len, beat).0;
             let mut n = 0u32;
             loop {
                 let k = n as f64 * step;
                 if k >= len - 1e-9 {
                     break;
                 }
-                let on_beat = ((k / beat) - (k / beat).round()).abs() < 1e-6;
-                let ink = if n == 0 {
-                    bar_ink
-                } else if on_beat {
-                    beat_ink
-                } else {
-                    step_ink
-                };
+                let (depth, beat_depth) = grid_depth(k, len, beat);
+                let ink = grid_ink(bar_ink, beat_ink, depth, beat_depth, finest);
                 let x = layout.x_of(tempo.secs_at(start + k)).round();
                 if x >= notes.left() {
                     lanes.line_segment([pos2(x, notes.top()), pos2(x, bottom)], Stroke::new(1.0, ink));
@@ -545,5 +598,21 @@ impl App {
                 clip.circle_filled(pos2(r.center().x, r.top()), 2.0, ink);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::grid_depth;
+
+    #[test]
+    fn grid_lines_are_deeper_the_finer_the_step_they_start() {
+        // 4/4 in quarters: bar, half bar, beat, eighth, sixteenth.
+        let d = |k| grid_depth(k, 4.0, 1.0);
+        assert_eq!([d(0.0), d(2.0), d(1.0), d(0.5), d(0.25)], [(0, 0), (1, 2), (2, 2), (3, 2), (4, 2)]);
+        // 3/4 has no half bar: the beat comes straight after the bar.
+        assert_eq!([grid_depth(1.0, 3.0, 1.0), grid_depth(1.5, 3.0, 1.0)], [(1, 1), (2, 1)]);
+        // A quintuplet's step lies on no halving: deeper than the finest.
+        assert!(grid_depth(0.2, 4.0, 1.0).0 > grid_depth(1.0 / 64.0, 4.0, 1.0).0);
     }
 }
