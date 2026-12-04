@@ -115,7 +115,7 @@ impl App {
         self.draw_names(&d, later.names);
         self.draw_item_fades(&d, later.fades);
         self.draw_lit_cut(&d, later.cut);
-        self.draw_lit_cut(&d, self.split_line(&d));
+        self.draw_split_line(&d);
         // The range: a quiet band over the lanes, and in the ruler a band between two
         // markers that point inward, each with its position when there is room.
         self.draw_range(painter, &d.lane_clip, rect, lanes);
@@ -407,7 +407,18 @@ impl App {
         }
     }
 
-    /// Where a click of the Split tool would cut, shown as a cut is: over the row under the
+    /// The Split tool's line: thinner and fainter than a lit cut, a hint of where the
+    /// click goes rather than something to take hold of.
+    fn draw_split_line(&self, d: &Paint) {
+        let Some((x, y0, y1, foot)) = self.split_line(d) else { return };
+        let x = x + 0.5;
+        d.lane_clip.line_segment([pos2(x, y0), pos2(x, y1)], Stroke::new(1.0, self.theme.accent.gamma_multiply(0.6)));
+        if foot > y1 {
+            d.lane_clip.line_segment([pos2(x, y1), pos2(x, foot)], Stroke::new(1.0, self.theme.accent.gamma_multiply(0.25)));
+        }
+    }
+
+    /// Where a click of the Split tool would cut, placed as a cut is: over the row under the
     /// pointer, and in a track's own row with takes faintly down its lanes, all of which are
     /// cut there. It is where the split lands, which may be a little before the pointer, at
     /// the attack of a note.
