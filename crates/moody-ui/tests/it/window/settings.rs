@@ -644,3 +644,33 @@ fn a_project_setting_changed_in_the_window_is_one_undo_step_and_is_saved_with_th
     rig.key(Key::Z, CMD);
     assert_eq!((rig.app.session().project().record_rate, rig.undo_title()), (None, before));
 }
+
+#[test]
+fn the_palette_opens_settings_at_the_place_searched_for() {
+    let mut rig = Rig::new("settings-from-palette");
+    // The empty palette is not led by a line per place.
+    rig.key(Key::K, CMD);
+    assert!(!rig.app.palette().unwrap().iter().any(|id| id.starts_with("settings.open:")));
+    rig.text("shortcuts");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"settings.open:Keys"));
+    assert!(rig.texts().iter().any(|(_, text)| text == "Settings › Keys"));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette(), None);
+    assert_eq!((place(&rig), heads(&rig)), ("Keys", vec!["Keys"]));
+    assert!(found(&rig).contains(&"item.split_at_cursor"));
+
+    // Every place has its line, by its name.
+    rig.key(Key::Escape, NONE);
+    for (typed, name) in
+        [("recording", "Recording"), ("audio", "Audio"), ("settings assistant", "Assistant"), ("theme", "Appearance")]
+    {
+        rig.key(Key::K, CMD);
+        rig.text(typed);
+        let listed = rig.app.palette().unwrap();
+        let line = listed.iter().position(|id| *id == format!("settings.open:{name}")).expect(name);
+        rig.click(rig.app.palette_rows()[line].center(), NONE);
+        rig.frame(vec![], NONE);
+        assert_eq!(place(&rig), name);
+        rig.key(Key::Escape, NONE);
+    }
+}

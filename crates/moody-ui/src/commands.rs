@@ -760,11 +760,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("monitor.toggle_swap", "Swap left and right in the monitors", "monitor section, reverse stereo, flip channels"),
     command("monitor.toggle_mute", "Mute the monitors or unmute them", "monitor section, cut, silence speakers"),
     with("monitor.set_level", "Set the monitor level", "monitor section, volume, speakers, headphones", MONITOR_LEVEL_PARAMS),
-    command(
-        "settings.open",
-        "Settings…",
-        "preferences, options, configuration, key bindings, shortcuts, keyboard, hotkeys, settings window",
-    ),
+    command("settings.open", "Settings…", "preferences, options, configuration, settings window"),
     command(
         "about.open",
         "About Moody",

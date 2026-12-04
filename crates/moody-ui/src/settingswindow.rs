@@ -89,7 +89,29 @@ impl Place {
             Place::Project => "The open project's: saved with it, and every change is an undo step",
         }
     }
+
+    /// The other names the palette finds its line by.
+    fn also(self) -> &'static str {
+        match self.name() {
+            "Appearance" => "theme, dark mode, light mode, colours, track height, headers, look",
+            "Timeline" => "snap, grid, crossfade, modifiers on drags, automation",
+            "Playback" => "stop, return, playhead, hear edits, glide",
+            "Recording" => "arm, pre-roll, post-roll, input monitoring, capture",
+            "Plug-ins" => "plugins, fx, effects, settle, render",
+            "Files" => "autosave, start, open, save",
+            "Comments" => "your name, notes, author",
+            "Reports" => "crash reports, sentry, bugs",
+            "Assistant" => "model, ai, llm, connection, api key",
+            "Audio" => "audio settings, interface, device, sample rate, buffer size, latency",
+            "Keys" => "shortcuts, key bindings, keyboard, hotkeys, keymap, reaper",
+            "Project" => "project settings, tempo, sample rate, this project",
+            _ => "",
+        }
+    }
 }
+
+/// The id of the palette line that opens Settings at a place: this, then the place's name.
+pub(crate) const PLACE_LINE: &str = "settings.open:";
 
 /// Where the settings window was drawn last frame, and what it listed.
 #[derive(Clone, Debug)]
@@ -309,6 +331,30 @@ impl SettingsWindow {
 }
 
 impl App {
+    /// A palette line per place of the window: "Settings › Keys". Only lines a search finds,
+    /// so the empty palette is not led by twelve of them.
+    pub(crate) fn place_entries(&self) -> Vec<Entry> {
+        let line = |place: Place| Entry {
+            id: crate::plugins::keep(format!("{PLACE_LINE}{}", place.name())),
+            title: crate::plugins::keep(format!("Settings › {}", place.name())),
+            also: place.also(),
+            params: &[],
+            enabled: true,
+            via: None,
+        };
+        Place::all().into_iter().map(line).collect()
+    }
+
+    /// Runs a line of `place_entries`; false when `id` is not one.
+    pub(crate) fn open_place_line(&mut self, id: &str) -> bool {
+        let Some(name) = id.strip_prefix(PLACE_LINE) else { return false };
+        match Place::all().into_iter().find(|place| place.name() == name) {
+            Some(place) => self.open_settings_at(place),
+            None => self.message = format!("Settings has no {name}"),
+        }
+        true
+    }
+
     /// Opens the settings window on `place`, or shows it there when it is open.
     pub(crate) fn open_settings_at(&mut self, place: Place) {
         self.open_settings();
