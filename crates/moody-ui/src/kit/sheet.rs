@@ -6,6 +6,7 @@
 use super::button::{self, Chip};
 use super::fader::{self, Fader};
 use super::knob::{self, Knob};
+use super::pencil::{self, Does};
 use super::state::{Look, State};
 use super::status::{self, Part};
 use super::{Icon, comment, icon, menu, meter, param, value};
@@ -15,7 +16,7 @@ use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 1970.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 2030.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -562,5 +563,15 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         let r = Rect::from_min_size(pos2(at.x + n as f32 * STEP, at.y), comment::ROOM);
         comment::pin(p, &t, r, pin, state);
         rows.caption(r, caption);
+    }
+
+    // What ⌥ will do, beside the pointer.
+    let at = rows.row("pencil::badge", "kit/pencil.rs", 34.0);
+    let does =
+        [(Does::Draw, "draw"), (Does::Erase, "erase"), (Does::Cut, "cut"), (Does::Stretch, "stretch"), (Does::Range, "range")];
+    for (n, (does, caption)) in does.into_iter().enumerate() {
+        let tip = pos2(at.x + n as f32 * STEP, at.y - 4.0);
+        pencil::badge(p, &t, tip, does);
+        rows.caption(Rect::from_min_size(tip, vec2(30.0, 30.0)), caption);
     }
 }

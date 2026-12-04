@@ -86,3 +86,27 @@ fn option_click_on_empty_tempo_space_adds_a_point_at_the_tempo_under_the_pointer
     assert_eq!(rig.points(), [(1, 120.0, false), (3, 90.0, false), (5, 60.0, false)]);
     assert_eq!(rig.app.session().view().cursor, 0.0, "the playhead stays");
 }
+
+#[test]
+fn with_option_held_a_badge_beside_the_pointer_says_what_a_press_would_do() {
+    use moody_ui::Pencil;
+    let mut rig = Rig::with_tracks("pencil-badge", &["audio"]);
+    rig.app.session_mut().run("track.add_instrument", json!({ "kind": "", "name": "Keys" })).unwrap();
+    rig.frame(vec![], NONE);
+    let on_item = rig.at(2.0, 0, 0.5);
+    rig.move_to(on_item, NONE);
+    assert_eq!(rig.app.pencil(), None, "nothing without ⌥");
+    rig.move_to(on_item, ALT);
+    assert_eq!(rig.app.pencil(), Some(Pencil::Cut));
+    rig.look_at("cut", egui::Rect::from_center_size(on_item + vec2(12.0, 12.0), vec2(80.0, 60.0)));
+    rig.move_to(on_item, Modifiers { alt: true, ..CMD });
+    assert_eq!(rig.app.pencil(), Some(Pencil::Stretch));
+    rig.move_to(on_item, Modifiers { alt: true, shift: true, ..NONE });
+    assert_eq!(rig.app.pencil(), Some(Pencil::Range));
+    let empty_midi = rig.at(8.0, 1, 0.5);
+    rig.move_to(empty_midi, ALT);
+    assert_eq!(rig.app.pencil(), Some(Pencil::Draw));
+    rig.look_at("draw", egui::Rect::from_center_size(empty_midi + vec2(12.0, 12.0), vec2(80.0, 60.0)));
+    rig.move_to(rig.at(8.0, 0, 0.5), ALT);
+    assert_eq!(rig.app.pencil(), None, "an audio track's empty row draws nothing");
+}

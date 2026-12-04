@@ -1276,6 +1276,19 @@ fn option_click_on_a_note_deletes_it_and_an_option_drag_from_it_still_copies() {
 }
 
 #[test]
+fn with_option_held_the_badge_says_a_note_is_erased_and_empty_space_drawn_on() {
+    let (mut rig, _) = keys("editor-option-badge", chords());
+    rig.move_to(rig.on_note(2), ALT);
+    assert_eq!(rig.app.pencil(), Some(moody_ui::Pencil::Erase));
+    let at = rig.on_note(2);
+    rig.look_at("erase", egui::Rect::from_center_size(at + vec2(12.0, 12.0), vec2(80.0, 60.0)));
+    rig.move_to(rig.in_editor(3.0 * BAR + 0.01, 72), ALT);
+    assert_eq!(rig.app.pencil(), Some(moody_ui::Pencil::Draw));
+    rig.move_to(rig.in_editor(3.0 * BAR + 0.01, 72), NONE);
+    assert_eq!(rig.app.pencil(), None);
+}
+
+#[test]
 fn option_click_on_a_hit_clears_it_with_the_select_tool() {
     let clip = Clip::new(vec![Note::new(0, PPQ / 4, 36, 100), Note::new(4 * PPQ, PPQ / 4, 42, 100)], vec![]);
     let (mut rig, id) = keys("editor-option-clear", clip);

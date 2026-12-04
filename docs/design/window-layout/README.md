@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 193 on 2026-12-04 (`#tools`: chosen all the way, step 1 as built; with Version 192, `#tools` proposed).
+Pulled from Version 194 on 2026-12-04 (`#tools`: steps 1 and 2 as built).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

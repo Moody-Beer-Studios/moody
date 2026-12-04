@@ -5,6 +5,7 @@ use super::{Frame, Pointed, Press, Release, XZone, Zone};
 use crate::app::{App, DRAW, RANGE, SELECT, SPLIT};
 use crate::gestures::Kind;
 use crate::gestures::{ALT, CMD};
+use crate::kit::pencil::Does;
 use eframe::egui::{self, CursorIcon, Pos2};
 use moody_model::{AutoOwner, AutoTarget, FadeShape, ItemId};
 use serde_json::{Value, json};
@@ -290,6 +291,39 @@ impl App {
             }
             (None, _) => None,
         }
+    }
+
+    /// What a press with the Select tool and `⌥` would do where the pointer rests, for the
+    /// badge beside it (`kit::pencil`): as the press handlers decide it (`#tools`).
+    pub(super) fn pencil_at(&self, f: &Frame) -> Option<Does> {
+        let (m, p) = (f.mods, f.over?);
+        if self.tool != SELECT || !matches!(self.press, Press::None) || !m.alt || m.ctrl || !f.lanes.contains(p) {
+            return None;
+        }
+        if let Some(row) = self.auto_row_at(f.lanes, p) {
+            let on_point = self.auto_point_at(&row, p).is_some();
+            return match (m.shift, m.command) {
+                (false, false) if on_point => Some(Does::Erase),
+                (false, false) if self.auto_segment_at(&row, p).is_none() => Some(Does::Draw),
+                _ => None,
+            };
+        }
+        if m.shift {
+            return Some(Does::Range);
+        }
+        if self.lane_hit(p, f.lanes).is_some() || self.lane_zone_at(p, f.lanes).is_some() {
+            return None;
+        }
+        if let Some(hit) = &f.hits.item {
+            let audio = self.session.project().item(hit.item).is_some_and(|found| found.item.source().is_some());
+            return match m.command {
+                true => audio.then_some(Does::Stretch),
+                false => Some(Does::Cut),
+            };
+        }
+        let own_row = self.spot(p.y - f.lanes.top() + self.scroll_y).is_some_and(|spot| spot.lane.is_none());
+        let midi = f.track_at(self, p).and_then(|t| self.session.project().track(t)).is_some_and(moody_model::Track::takes_midi);
+        (own_row && midi).then_some(Does::Draw)
     }
 
     /// The cursor for what is held, or else for what the pointer is over.

@@ -38,6 +38,7 @@
 //! | menu: a line that opens a submenu (`more`), the submenu beside it | `menu.rs` | `menus` | as built |
 //! | tooltip | `tooltip.rs` | `mouse` | as built |
 //! | a comment's pin | `comment.rs` | `comments` | as built |
+//! | what `⌥` will do, a badge beside the pointer | `pencil.rs` | `tools` | as built |
 //! | the status line's pieces and message | `status.rs` | `status` | as built |
 //! | a parameter's row (a built-in's, a plug-in's), a switch's or a choice's | `param.rs` | `plugins`, `mixer` | as built |
 
@@ -50,6 +51,7 @@ pub(crate) mod knob;
 pub(crate) mod menu;
 pub(crate) mod meter;
 pub(crate) mod param;
+pub(crate) mod pencil;
 pub mod sheet;
 pub(crate) mod state;
 pub(crate) mod status;
