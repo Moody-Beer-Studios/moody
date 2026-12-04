@@ -105,6 +105,7 @@ impl App {
                 self.act("cursor.set", json!({ "seconds": at }));
                 self.click_below(f, p);
             }
+            Press::DrawMidi { track, from, moved: false, .. } => self.click_draw_midi(track, from),
             // A click on a block of several selected leaves just its items selected.
             Press::Block { folder, zone, items, moved: false, release, .. } => {
                 self.does_live(Kind::Click, ALT);

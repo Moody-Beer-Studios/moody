@@ -137,6 +137,8 @@ fn a_track_with_no_instrument_that_is_sent_to_and_has_no_midi_is_a_bus_and_says_
     rig.key(Key::Num7, NONE);
     rig.click(rig.at(2.0, 1, 0.5), NONE);
     assert!(rig.items(1)[0].is_midi());
+    // Made on release, after that frame was drawn: the next one shows it.
+    rig.frame(vec![], NONE);
     assert!(silent(&rig), "its MIDI is silent");
 }
 
@@ -160,6 +162,7 @@ fn a_drag_with_the_draw_tool_makes_the_empty_midi_item_as_long_as_the_stretch_dr
     rig.key(Key::Num7, NONE);
     // To the right, the end snapped to the grid: 2 to 9 s, not the bar a click makes.
     rig.press(rig.at(2.0, 1, 0.5), NONE);
+    assert!(rig.items(1).is_empty(), "nothing at the press: a bar only once it is let go as a click");
     rig.move_to(rig.at(5.0, 1, 0.5), NONE);
     rig.move_to(rig.at(9.04, 1, 0.5), NONE);
     rig.look_at("while-drawn", rig.row_rect(1));
@@ -179,14 +182,13 @@ fn a_drag_with_the_draw_tool_makes_the_empty_midi_item_as_long_as_the_stretch_dr
     let items = rig.items(1);
     assert!((items[0].start - 4.0).abs() < 1e-9 && (items[0].len - 4.0).abs() < 1e-9, "{:?}", (items[0].start, items[0].len));
     rig.key(Key::Z, CMD);
-    // Back where it was pressed: the bar a click makes.
+    // Back where it was pressed: none.
     rig.press(rig.at(6.0, 1, 0.5), NONE);
     rig.move_to(rig.at(10.0, 1, 0.5), NONE);
+    assert_eq!(rig.items(1).len(), 1, "grown under the hand");
     rig.move_to(rig.at(6.0, 1, 0.5), NONE);
     rig.release(rig.at(6.0, 1, 0.5), NONE);
-    let items = rig.items(1);
-    assert!((items[0].start - 6.0).abs() < 1e-9 && (items[0].len - 2.0).abs() < 1e-9, "{:?}", (items[0].start, items[0].len));
-    rig.key(Key::Z, CMD);
+    assert!(rig.items(1).is_empty(), "a drag back to the press makes nothing");
     // Escape while dragging: nothing is made.
     rig.press(rig.at(2.0, 1, 0.5), NONE);
     rig.move_to(rig.at(6.0, 1, 0.5), NONE);

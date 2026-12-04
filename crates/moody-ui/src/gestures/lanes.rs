@@ -109,10 +109,10 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[EMPTY], Click, Tools::but(&[RANGE]), SNAPPED.free(SHIFT | ALT), "Deselects all items and places the playhead there, snapped to item edges, shown transients and the grid.")
         .when("With the Draw tool only on a track that does not take MIDI"),
     on(&[EMPTY], Click, Tools::but(&[RANGE]), UNSNAPPED.free(SHIFT | ALT), "As the plain click, with the playhead not snapped."),
-    on(&[EMPTY], Click, Tools::of(&[DRAW]), SNAPPED.free(SHIFT | ALT | CTRL), "Makes an empty MIDI item a bar long at the snapped time, on the press.")
+    on(&[EMPTY], Click, Tools::of(&[DRAW]), SNAPPED.free(SHIFT | ALT | CTRL), "Makes an empty MIDI item a bar long at the snapped time, on release.")
         .when("In the own row of a track that takes MIDI"),
     on(&[EMPTY], Click, Tools::of(&[DRAW]), UNSNAPPED.free(SHIFT | ALT | CTRL), "Makes the empty MIDI item where the pointer is, not snapped."),
-    on(&[EMPTY], Drag, Tools::of(&[DRAW]), SNAPPED.free(SHIFT | ALT | CTRL), "Makes the empty MIDI item as long as the stretch from the press to the pointer, either way, both ends snapped; back at the press it is a bar long again. One undo step.")
+    on(&[EMPTY], Drag, Tools::of(&[DRAW]), SNAPPED.free(SHIFT | ALT | CTRL), "Makes the empty MIDI item as long as the stretch from the press to the pointer, either way, both ends snapped; the item grows under the hand, and back at the press there is none. One undo step.")
         .when("In the own row of a track that takes MIDI; starts after 3 points"),
     on(&[EMPTY], Drag, Tools::of(&[DRAW]), UNSNAPPED.free(SHIFT | ALT | CTRL), "As the plain drag, the end not snapped. ⌘ is read every frame."),
     on(&[EMPTY], Drag, SEL, PLAIN.free(ALT | CTRL), "A rubber band: selects every item it touches, in place of what was selected; touching none, it takes the automation points inside it. In the own row of a track with takes it touches what lies there in every take, shown or not.")

@@ -196,9 +196,9 @@ pub(crate) enum Press {
         at: Pos2,
         moved: bool,
     },
-    /// A press with the Draw tool on empty space in the row of a track that takes MIDI: the
-    /// empty item it made at `from`, a bar long, is a preview that a drag stretches from
-    /// there to the pointer.
+    /// A press with the Draw tool on empty space in the row of a track that takes MIDI, at
+    /// the snapped time `from`: a click makes an empty item there a bar long, a drag one
+    /// from there to the pointer.
     DrawMidi {
         track: TrackId,
         from: f64,
