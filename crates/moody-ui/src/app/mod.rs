@@ -336,6 +336,9 @@ pub struct App {
     pub(crate) messages: Vec<String>,
     /// The tooltip a zone asked for while it was drawn (`tips.rs`).
     pub(crate) tip: std::cell::RefCell<Option<crate::tips::Tip>>,
+    /// What `⌥` (or `⌘⌥`, `⇧⌥`) would do with a press where the pointer rests, as a zone
+    /// found it while it was drawn: shown beside the pointer (`kit::pencil`).
+    pub(crate) pencil: Option<(egui::Pos2, crate::kit::pencil::Does)>,
     view_changed: f64,
     view_kept: Option<ViewState>,
     /// Since when (in egui time) the document has had unsaved changes.
@@ -676,6 +679,7 @@ impl App {
             editors_due: Vec::new(),
             messages: Vec::new(),
             tip: Default::default(),
+            pencil: None,
             view_changed: 0.0,
             view_kept: None,
             dirty_since: None,
@@ -1473,12 +1477,19 @@ impl Layout {
 
 impl App {
     /// Builds one frame of the whole window.
+    /// What a press with the keys held would do where the pointer rests, shown beside it
+    /// (`kit::pencil`), as the last frame found it.
+    pub fn pencil(&self) -> Option<crate::Pencil> {
+        self.pencil.map(|(_, does)| does)
+    }
+
     pub fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = &ui.ctx().clone();
         let frame_start = Instant::now();
         let loading = self.loader.waiting > 0;
         crate::scroll::new_frame(ctx);
         self.hand.read(ctx);
+        self.pencil = None;
         if std::mem::take(&mut self.visuals_stale) {
             ctx.set_visuals(self.theme.visuals());
         }
@@ -1555,6 +1566,10 @@ impl App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| {
             self.timeline(ui);
             self.show_tip(ui);
+            if let Some((tip, does)) = self.pencil {
+                let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("pencil"));
+                crate::kit::pencil::badge(&ui.ctx().layer_painter(layer), &self.theme, tip, does);
+            }
         });
         self.fx_windows_ui(ctx);
         self.fx_list_ui(ctx);

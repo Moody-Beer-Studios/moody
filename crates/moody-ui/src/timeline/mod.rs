@@ -398,6 +398,9 @@ impl App {
         self.split_shown = f.split;
         let pointed = self.pointed(&f);
         self.set_cursor(ui.ctx(), &f, &pointed);
+        if let (Some(does), Some(at)) = (self.pencil_at(&f), f.over) {
+            self.pencil = Some((at, does));
+        }
         // Nothing from here on changes any state.
         self.draw(&painter, &f, &pointed);
     }

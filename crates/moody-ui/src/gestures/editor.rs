@@ -366,6 +366,8 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("ResizeHorizontal"),
     on(&[NOTE_BODY, HIT], Hover, TAKING, Keys::ANY, "The pointer becomes a hand; nothing lights up.")
         .cursor("Grab"),
+    on(NOTES, Hover, AS_SELECT_BUT_STRETCH, Keys::held(ALT), "A badge beside the pointer shows an eraser: a click deletes the note (`kit::pencil`)."),
+    on(EMPTY, Hover, AS_SELECT_BUT_STRETCH, Keys::held(ALT), "A badge beside the pointer shows a pencil: a click or a drag draws."),
     on(&[NOTE_END], Hover, TAKING, Keys::ANY, "The pointer shows that the end can be dragged.")
         .cursor("ResizeHorizontal"),
     // Notes, with the tools that act at the press.

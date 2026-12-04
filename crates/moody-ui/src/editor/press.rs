@@ -589,7 +589,40 @@ impl App {
         if let Some(icon) = icon {
             ui.ctx().set_cursor_icon(icon);
         }
+        if let Some(p) = pointer.over.filter(|_| !held)
+            && let Some(does) = self.editor_pencil_at(&layout, p, mods)
+        {
+            self.pencil = Some((p, does));
+        }
         pointer.hover
+    }
+
+    /// What a press with `⌥` alone would do at `p` with the tools that work as Select does,
+    /// for the badge beside the pointer (`kit::pencil`): as the press handlers decide it.
+    fn editor_pencil_at(&self, layout: &EditorLayout, p: Pos2, mods: Modifiers) -> Option<crate::kit::pencil::Does> {
+        use crate::kit::pencil::Does;
+        if !mods.alt || mods.ctrl || mods.shift || mods.command || matches!(self.tool, DRAW | ERASE | SPLIT | MUTE | STRETCH) {
+            return None;
+        }
+        let item = self.session.project().item(layout.item?)?.item.clone();
+        if let Some(lane) = layout.lanes.iter().find(|l| l.rect.contains(p)) {
+            let shows_control = matches!(lane.shows, super::LaneShows::Control(_)) && lane.control.kind.is_some();
+            let on_event = lane.control.events.iter().any(|(_, at, _)| (*at - p).length() <= 6.0);
+            return shows_control.then_some(if on_event { Does::Erase } else { Does::Draw });
+        }
+        if !layout.notes.contains(p) {
+            return None;
+        }
+        if let Some(pitch) = layout.pitch() {
+            return pitch.notes.iter().any(|(_, r)| r.contains(p)).then_some(Does::Cut);
+        }
+        if layout.audio.is_some() {
+            return Some(match self.gain_hit(layout, &item, p) {
+                super::wave::GainHit::Point(_) => Does::Erase,
+                _ => Does::Draw,
+            });
+        }
+        Some(if self.editor_hit(layout, &item, p).is_some() { Does::Erase } else { Does::Draw })
     }
 
     /// A drag of notes near or past the sides of the roll scrolls it that way, as a drag

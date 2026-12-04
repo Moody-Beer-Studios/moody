@@ -85,6 +85,10 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("The middle 40% of the top of an item wider than 60 points")
         .cursor("ResizeVertical"),
     on(ITEM, Hover, SEL, Keys::ANY, "The zone under the pointer lights up before the press."),
+    on(ITEM, Hover, SEL, Keys::held(ALT), "A badge beside the pointer shows scissors: a click cuts here (`kit::pencil`)."),
+    on(ITEM, Hover, SEL, Keys::held(CMD | ALT), "On an audio item a badge beside the pointer shows the stretch arrows: a click adds or removes a warp marker."),
+    on(&[EMPTY], Hover, SEL, Keys::held(ALT), "In the own row of a track that takes MIDI a badge beside the pointer shows a pencil: a click or a drag draws an item."),
+    on(&[XFADE_BODY, XFADE_EDGE, ITEM_BODY, ITEM_EDGE, FADE, GAIN, EMPTY], Hover, SEL, Keys::held(SHIFT | ALT).free(CMD), "A badge beside the pointer shows the range: a drag draws it."),
     // Items, with the tools that act at the press.
     on(ITEM, Click, Tools::of(&[SPLIT]), SNAPPED.free(SHIFT | ALT | CTRL), "Splits the item at the pointer, on the press, snapped; near where a note begins, just before its attack, the later piece meeting the grid at the pointer. It is selected alone first and the later piece stays selected. In the own row of a track with takes, every take there is cut at the same point, just before the earliest of their attacks, and the later pieces stay selected.")
         .cursor("VerticalText"),
