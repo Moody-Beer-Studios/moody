@@ -112,11 +112,14 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[EMPTY], Click, Tools::of(&[DRAW]), SNAPPED.free(SHIFT | ALT | CTRL), "Makes an empty MIDI item a bar long at the snapped time, on the press.")
         .when("In the own row of a track that takes MIDI"),
     on(&[EMPTY], Click, Tools::of(&[DRAW]), UNSNAPPED.free(SHIFT | ALT | CTRL), "Makes the empty MIDI item where the pointer is, not snapped."),
+    on(&[EMPTY], Drag, Tools::of(&[DRAW]), SNAPPED.free(SHIFT | ALT | CTRL), "Makes the empty MIDI item as long as the stretch from the press to the pointer, either way, both ends snapped; back at the press it is a bar long again. One undo step.")
+        .when("In the own row of a track that takes MIDI; starts after 3 points"),
+    on(&[EMPTY], Drag, Tools::of(&[DRAW]), UNSNAPPED.free(SHIFT | ALT | CTRL), "As the plain drag, the end not snapped. ⌘ is read every frame."),
     on(&[EMPTY], Drag, SEL, PLAIN.free(ALT | CTRL), "A rubber band: selects every item it touches, in place of what was selected; touching none, it takes the automation points inside it. In the own row of a track with takes it touches what lies there in every take, shown or not.")
         .when("Starts after 3 points"),
     on(&[EMPTY], Drag, SEL, Keys::held(SHIFT).free(CMD | ALT | CTRL), "A rubber band that adds what it touches to what was selected at the press. ⇧ is read every frame."),
     on(&[EMPTY], Drag, SEL, Keys::held(CMD).free(ALT | CTRL), "As with ⇧: here ⌘ adds, and has nothing to do with snap."),
-    nothing(&[EMPTY], Drag, Tools::but(&[SELECT, RANGE]), Keys::ANY, "only the Select tool draws a band"),
+    nothing(&[EMPTY], Drag, Tools::but(&[SELECT, RANGE, DRAW]), Keys::ANY, "only the Select tool draws a band"),
     on(&[EMPTY], Double, Tools::but(&[RANGE]), Keys::ANY, "Under the last track: adds a track at the bottom of the list.")
         .when("Second click within 0.5 s, both under the last row"),
     // A folder's overview.

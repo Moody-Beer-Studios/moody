@@ -154,6 +154,47 @@ fn the_draw_tool_makes_an_empty_midi_item_on_an_instrument_track_and_not_on_an_a
     assert_eq!(rig.items(0).len(), before, "the audio track gets no MIDI item");
 }
 
+#[test]
+fn a_drag_with_the_draw_tool_makes_the_empty_midi_item_as_long_as_the_stretch_dragged() {
+    let mut rig = instrument("midi-draw-drag");
+    rig.key(Key::Num7, NONE);
+    // To the right, the end snapped to the grid: 2 to 9 s, not the bar a click makes.
+    rig.press(rig.at(2.0, 1, 0.5), NONE);
+    rig.move_to(rig.at(5.0, 1, 0.5), NONE);
+    rig.move_to(rig.at(9.04, 1, 0.5), NONE);
+    rig.look_at("while-drawn", rig.row_rect(1));
+    rig.release(rig.at(9.04, 1, 0.5), NONE);
+    let items = rig.items(1);
+    assert_eq!(items.len(), 1, "one item, however far the drag went");
+    assert!(
+        items[0].is_midi() && (items[0].start - 2.0).abs() < 1e-9 && (items[0].len - 7.0).abs() < 1e-9,
+        "{:?}",
+        (items[0].start, items[0].len)
+    );
+    assert_eq!(rig.undo_title().as_deref(), Some("Add an empty MIDI item"));
+    rig.key(Key::Z, CMD);
+    assert!(rig.items(1).is_empty(), "undone in one step");
+    // To the left: from where the pointer went to where it was pressed.
+    rig.drag(rig.at(8.0, 1, 0.5), rig.at(4.0, 1, 0.5), NONE);
+    let items = rig.items(1);
+    assert!((items[0].start - 4.0).abs() < 1e-9 && (items[0].len - 4.0).abs() < 1e-9, "{:?}", (items[0].start, items[0].len));
+    rig.key(Key::Z, CMD);
+    // Back where it was pressed: the bar a click makes.
+    rig.press(rig.at(6.0, 1, 0.5), NONE);
+    rig.move_to(rig.at(10.0, 1, 0.5), NONE);
+    rig.move_to(rig.at(6.0, 1, 0.5), NONE);
+    rig.release(rig.at(6.0, 1, 0.5), NONE);
+    let items = rig.items(1);
+    assert!((items[0].start - 6.0).abs() < 1e-9 && (items[0].len - 2.0).abs() < 1e-9, "{:?}", (items[0].start, items[0].len));
+    rig.key(Key::Z, CMD);
+    // Escape while dragging: nothing is made.
+    rig.press(rig.at(2.0, 1, 0.5), NONE);
+    rig.move_to(rig.at(6.0, 1, 0.5), NONE);
+    rig.key(Key::Escape, NONE);
+    rig.release(rig.at(6.0, 1, 0.5), NONE);
+    assert!(rig.items(1).is_empty(), "the drag was taken back");
+}
+
 /// Records two notes from the simulated keyboard on the instrument track, from 5 s.
 fn record(rig: &mut Rig) -> Item {
     // Selected, it is armed.
