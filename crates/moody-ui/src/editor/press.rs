@@ -608,7 +608,23 @@ impl App {
                 _ => Does::Draw,
             });
         }
-        Some(if self.editor_hit(layout, &item, p).is_some() { Does::Erase } else { Does::Draw })
+        // A ghost is taken as a note of its item; a draw lands in the item or a neighbour.
+        if self.editor_hit(layout, &item, p).is_some() || layout.ghosts.iter().any(|(_, r, _)| r.contains(p)) {
+            return Some(Does::Erase);
+        }
+        let t = layout.time_at(p.x);
+        let inside = t >= item.start - 1e-9 && t < item.end() - 1e-9;
+        (inside || self.editor_neighbour_at(layout, &item, p).is_some()).then_some(Does::Draw)
+    }
+
+    /// The other MIDI item of the lane whose span holds the time at `p`, where `item` does
+    /// not: where a draw goes over to (#editor-neighbours).
+    pub(super) fn editor_neighbour_at(&self, layout: &EditorLayout, item: &Item, p: Pos2) -> Option<Item> {
+        let t = layout.time_at(p.x);
+        if t >= item.start - 1e-9 && t < item.end() - 1e-9 {
+            return None;
+        }
+        self.editor_neighbours(item.id).into_iter().find(|o| t >= o.start - 1e-9 && t < o.end() - 1e-9)
     }
 
     /// A drag of notes near or past the sides of the roll scrolls it that way, as a drag
@@ -826,19 +842,35 @@ impl App {
         // Named, a note may take REAPER's keys as Moody's (`gestures::reaper`).
         let mods = self.hand.mods();
         let erase = pressed_alt && mods.alt && !mods.shift && !mods.command;
-        match ghost {
-            Some((ghost, ..)) if self.editor.ghost_click.second(*ghost, now) => {
-                self.does(Kind::Double);
-                return self.editor_switch_to(*ghost);
+        // A ghost goes over to its item, and the press is then one on that note of it
+        // (#editor-neighbours): the view stays, so the note is where the ghost was.
+        let (id, item, hit) = match ghost {
+            Some(&(other, ..)) => {
+                self.editor_switch_to(other);
+                let Some(next) = self.session.project().item(other).map(|p| p.item.clone()) else { return };
+                let hit = self.editor_hit(layout, &next, p);
+                (other, next, hit)
             }
-            Some(_) => {}
-            None => self.editor.ghost_click.forget(),
-        }
+            None => (id, item, hit),
+        };
         match hit {
-            // `⌥` on empty space is the pencil: it draws; on a note it takes it away on a
-            // click, copies it on a drag, or stretches several by an end.
-            None if mods.alt && layout.drums => self.press_paint(p, layout, &item, snap),
-            None if mods.alt => self.press_draw(p, layout, &item, snap),
+            // `⌥` on empty space is the pencil: it draws, in a neighbour's span going over to
+            // it first; on a note it takes it away on a click, copies it on a drag, or
+            // stretches several by an end.
+            None if mods.alt && ghost.is_none() => {
+                let item = match self.editor_neighbour_at(layout, &item, p) {
+                    Some(next) => {
+                        self.editor_switch_to(next.id);
+                        next
+                    }
+                    None => item,
+                };
+                match layout.drums {
+                    true => self.press_paint(p, layout, &item, snap),
+                    false => self.press_draw(p, layout, &item, snap),
+                }
+            }
+            None if ghost.is_some() => {}
             Some((n, r)) => self.press_note(p, layout, id, (n, r), mods, erase, now),
             None => {
                 let base = self.selected_notes(id).into_iter().collect();
@@ -909,7 +941,7 @@ impl App {
         let Some(pitch) = layout.row_at(p.y).map(|r| r.pitch) else { return };
         let start = self.editor_cell_in(item, layout.time_at(p.x), snap);
         if start < item.start - 1e-9 || start >= item.end() - 1e-9 {
-            self.message = "notes are drawn inside the item: trim it to make room".into();
+            self.message = "notes are drawn inside an item: trim one to make room".into();
             return;
         }
         self.does(Kind::Click);
@@ -963,7 +995,11 @@ impl App {
     }
 
     fn drag_paint(&mut self, p: Pos2, layout: &EditorLayout, snap: bool) {
-        let (Some(id), EdPress::Paint { pitch, erase, beats, which }) = (layout.item, &self.editor.press) else { return };
+        // The item edited now: the press may have gone over to a neighbour, after `layout`.
+        let (Some(id), EdPress::Paint { pitch, erase, beats, which }) = (self.editor_item().or(layout.item), &self.editor.press)
+        else {
+            return;
+        };
         let (pitch, erase, mut beats, mut which) = (*pitch, *erase, beats.clone(), which.clone());
         let Some(item) = self.editor_rest_item(id) else { return };
         let at = self.editor_line_in(&item, layout.time_at(p.x), snap);

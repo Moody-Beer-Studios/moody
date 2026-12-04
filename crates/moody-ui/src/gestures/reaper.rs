@@ -22,7 +22,8 @@ pub(crate) enum Turn {
 pub(crate) fn turn(place: Place) -> Option<Turn> {
     match place {
         lanes::ITEM_BODY | lanes::ITEM_EDGE => Some(Turn::Item),
-        editor::NOTE_BODY | editor::NOTE_END | editor::HIT => Some(Turn::Note),
+        // A ghost is pressed as a note of its item.
+        editor::NOTE_BODY | editor::NOTE_END | editor::HIT | editor::ROLL_GHOST | editor::DRUM_GHOST => Some(Turn::Note),
         _ => None,
     }
 }

@@ -111,6 +111,8 @@ const MUTED: f32 = 0.35;
 const UNSELECTED: f32 = 0.45;
 /// How much of its ink a ghost keeps, a note of a neighbouring item: less than a muted note.
 const GHOST: f32 = 0.2;
+/// How much of the shade outside the item a neighbouring item's span keeps: half.
+const NEIGHBOUR_SHADE: f32 = 0.3;
 /// How much of the dim ink a note of a channel not shown keeps.
 const CHANNEL_GHOST: f32 = 0.35;
 
@@ -448,14 +450,59 @@ impl App {
             }
             bar += 1;
         }
-        // What is outside the item is shaded, and its edges are lines.
+        // What is outside the item is shaded, and its edges are lines. A neighbouring item's
+        // span, where a draw goes over to it (#editor-neighbours), half as much, its edges
+        // fainter lines and its name, if it has one, dim at its top.
         let (x0, x1) = (layout.x_of(item.start), layout.x_of(item.end()));
-        let shade = t.bg.gamma_multiply(0.6);
+        let (shade, half) = (t.bg.gamma_multiply(0.6), t.bg.gamma_multiply(NEIGHBOUR_SHADE));
+        let mut spans: Vec<(f32, f32)> = self
+            .editor_neighbours(item.id)
+            .iter()
+            .map(|o| (layout.x_of(o.start).max(notes.left()), layout.x_of(o.end()).min(notes.right())))
+            .filter(|(a, b)| b > a)
+            .collect();
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let fill = |from: f32, to: f32| {
+            // The gaps between the neighbours in [from, to] get the full shade, the neighbours half.
+            let mut x = from;
+            for &(a, b) in &spans {
+                let (a, b) = (a.max(from), b.min(to));
+                if b <= a || b <= x {
+                    continue;
+                }
+                if a > x {
+                    lanes.rect_filled(Rect::from_min_max(pos2(x, notes.top()), pos2(a, bottom)), 0.0, shade);
+                }
+                lanes.rect_filled(Rect::from_min_max(pos2(a.max(x), notes.top()), pos2(b, bottom)), 0.0, half);
+                x = b;
+            }
+            if to > x {
+                lanes.rect_filled(Rect::from_min_max(pos2(x, notes.top()), pos2(to, bottom)), 0.0, shade);
+            }
+        };
         if x0 > notes.left() {
-            lanes.rect_filled(Rect::from_min_max(pos2(notes.left(), notes.top()), pos2(x0, bottom)), 0.0, shade);
+            fill(notes.left(), x0.min(notes.right()));
         }
         if x1 < notes.right() {
-            lanes.rect_filled(Rect::from_min_max(pos2(x1, notes.top()), pos2(notes.right(), bottom)), 0.0, shade);
+            fill(x1.max(notes.left()), notes.right());
+        }
+        let font = FontId::proportional(10.0);
+        for other in self.editor_neighbours(item.id) {
+            let (a, b) = (layout.x_of(other.start), layout.x_of(other.end()));
+            if b < notes.left() || a > notes.right() {
+                continue;
+            }
+            for x in [a, b].into_iter().filter(|x| *x > notes.left() && *x < notes.right()) {
+                lanes.line_segment([pos2(x.round(), notes.top()), pos2(x.round(), bottom)], Stroke::new(1.0, t.faint));
+            }
+            if let Some(name) = other.name.as_deref().filter(|n| !n.is_empty()) {
+                let left = a.max(notes.left()) + 4.0;
+                let width = b.min(notes.right()) - left - 4.0;
+                if width > 12.0 {
+                    let galley = crate::scroll::fitted(painter, name.to_string(), font.clone(), t.dim, width);
+                    lanes.galley(pos2(left, notes.top() + 2.0), galley, t.dim);
+                }
+            }
         }
         for x in [x0, x1] {
             lanes.line_segment([pos2(x.round(), notes.top()), pos2(x.round(), bottom)], Stroke::new(1.0, t.dim));

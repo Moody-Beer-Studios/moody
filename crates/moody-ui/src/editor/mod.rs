@@ -110,8 +110,6 @@ pub(crate) struct EditorPanel {
     lane_click: DoubleClick<(ItemId, usize)>,
     /// A controller event's value being typed beside its dot (`lane.rs`).
     pub(crate) typing: Option<lane::ValueTyping>,
-    /// The neighbouring item whose ghost was last pressed, for a double click that edits it.
-    ghost_click: DoubleClick<ItemId>,
     /// The item last clicked in the timeline, for a double click that opens it here.
     pub item_click: DoubleClick<ItemId>,
     /// How strongly the head's Quantize moves notes, percent.
@@ -214,7 +212,6 @@ impl Default for EditorPanel {
             control_click: DoubleClick::default(),
             lane_click: DoubleClick::default(),
             typing: None,
-            ghost_click: DoubleClick::default(),
             item_click: DoubleClick::default(),
             strength: 100,
             grid: Grid::default(),
@@ -851,13 +848,14 @@ impl App {
 
     /// The other MIDI items on the lane of `item`: the same row of the timeline, so the
     /// takes of a track are not mixed.
-    fn editor_neighbours(&self, item: ItemId) -> Vec<Item> {
+    pub(super) fn editor_neighbours(&self, item: ItemId) -> Vec<Item> {
         let Some(placed) = self.session.project().item(item) else { return Vec::new() };
         placed.lane.items.iter().filter(|o| o.id != item && o.is_midi()).cloned().collect()
     }
 
-    /// Edits `id` in place of the item the Editor is on, a neighbour whose ghost was double
-    /// clicked: selected alone, as a click on it in the timeline, with the view left where it is.
+    /// Edits `id` in place of the item the Editor is on, a neighbour whose ghost was pressed
+    /// or that the pencil drew in: selected alone, as a click on it in the timeline, with the
+    /// view left where it is.
     pub(super) fn editor_switch_to(&mut self, id: ItemId) {
         let selection = &mut self.session.view_mut().selection;
         selection.items = [id].into();
