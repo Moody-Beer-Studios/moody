@@ -1,18 +1,16 @@
-//! The pointer in the Editor: the tools of the tool strip as they apply to notes (DESIGN
-//! §5), the velocity lane, the keyboard, the ruler and the view's zoom and scroll.
+//! The pointer in the Editor: the notes, the velocity lane, the keyboard, the ruler and the
+//! view's zoom and scroll (DESIGN §5, design page `#tools`).
 //!
-//! Select: a click selects a note (`⇧` or `⌘` adds it or takes it out), a drag from empty
-//! space draws a rubber band, a drag on a note moves the selected notes in time and pitch
-//! (`⌥` copies them, `⌘` suspends snap), a drag on a note's end resizes them, and with `⌥`
-//! or the Stretch tool stretches them together (I-8); `⇧` double-click selects every note
-//! of that pitch from there to the item's end (I-3).
-//! Draw: a press adds a note a grid step long, a drag sets its length; in the drum grid a
-//! press toggles a hit on the grid, a drag paints (or clears) the row. Erase deletes what it
-//! touches; Split cuts a note at the pointer. Tools that have nothing to do with notes work
-//! as Select does. Mute mutes the note it is pressed on, or unmutes it.
+//! A click selects a note (`⇧` or `⌘` adds it or takes it out), a drag from empty space
+//! draws a rubber band, a drag on a note moves the selected notes in time and pitch (`⌥`
+//! copies them, `⌘` suspends snap), a drag on a note's end resizes them, and with `⌥`
+//! stretches them together (I-8); `⇧` double-click selects every note of that pitch from
+//! there to the item's end (I-3). `⌥` is the pencil: on empty space a press adds a note a
+//! grid step long and a drag sets its length (in the drum grid a press toggles a hit on the
+//! grid, a drag paints or clears the row); an `⌥`-click on a note deletes it.
 
 use super::{EditorLayout, Placed, pitch_name};
-use crate::app::{App, DRAW, ERASE, MUTE, SPLIT, STRETCH};
+use crate::app::App;
 use crate::gestures::CMD;
 use crate::gestures::{Kind, editor as places};
 use eframe::egui::{self, CursorIcon, Modifiers, Pos2, Rect};
@@ -77,10 +75,6 @@ pub(super) enum EdPress {
         beats: Vec<f64>,
         which: Vec<usize>,
     },
-    /// The notes the Erase tool has touched.
-    Erase {
-        which: Vec<usize>,
-    },
     /// A drum's name dragged up or down: its row moves in the map, where the line shows, on
     /// release (`to`: its place then).
     DrumRow {
@@ -125,7 +119,7 @@ pub(super) enum EdPress {
         drawn: std::collections::BTreeMap<i64, u16>,
         last: Option<(i64, u16)>,
     },
-    /// The events Erase has passed.
+    /// The events an `⌥`-drag has passed.
     ControlErase {
         lane: usize,
         which: Vec<usize>,
@@ -165,7 +159,7 @@ pub(super) enum EdPress {
         moved: bool,
         then: Option<Vec<f64>>,
     },
-    /// The gain line drawn by the Draw tool: the line as at the press, and the points drawn
+    /// The gain line drawn with `⌥`: the line as at the press, and the points drawn
     /// so far as (source second, dB); `last` where the pointer was when one was last drawn.
     GainDraw {
         at: Pos2,
@@ -197,14 +191,14 @@ pub(super) enum EdPress {
         release: Release,
         moved: bool,
     },
-    /// A cut between two notes dragged in the Pitch view with Split, from `cut` (timeline).
+    /// A cut between two notes dragged in the Pitch view, from `cut` (timeline).
     PitchCut {
         at: Pos2,
         item: ItemId,
         cut: f64,
         moved: bool,
     },
-    /// An end of note `note` dragged in time with Stretch in the Pitch view: `right` its end,
+    /// An end of note `note` dragged in time in the Pitch view: `right` its end,
     /// at `edge` (timeline) when pressed; `inside` a time inside it, to name it by.
     PitchStretch {
         at: Pos2,
@@ -255,7 +249,7 @@ pub(super) enum EdPress {
         bent: bool,
         moved: bool,
     },
-    /// A warp marker taken hold of with Stretch in the Waveform view, at `from` (seconds),
+    /// A warp marker taken hold of with `⌘⌥` in the Waveform view, at `from` (seconds),
     /// or one to be added there when `marker` is false.
     Warp {
         at: Pos2,
@@ -265,12 +259,10 @@ pub(super) enum EdPress {
         moved: bool,
     },
     /// A stretch of time dragged out over the waveform from `from` (seconds): selected, with
-    /// the gain points inside it added to `kept` (source seconds), or with `mute` muted on
-    /// release.
+    /// the gain points inside it added to `kept` (source seconds).
     Stretch {
         at: Pos2,
         from: f64,
-        mute: bool,
         moved: bool,
         kept: Vec<f64>,
     },
@@ -390,22 +382,17 @@ impl App {
 
     /// Which end of the item a press at `p` takes (true: its end): in the ruler near its
     /// line, where there is no doubt, and on the line in the notes where no note is under
-    /// the pointer and the tool would only draw a rubber band, so a note that starts on the
-    /// item's start keeps its own handles and Draw still paints a hit on the first line.
+    /// the pointer, so a note that starts on the item's start keeps its own handles.
     pub(super) fn item_end_at(&self, layout: &EditorLayout, item: &Item, p: Pos2) -> Option<bool> {
         let reach = if layout.ruler.contains(p) {
             END_REACH_RULER
         } else if layout.audio.is_some() {
-            // The gain line wins over the end it reaches, and the other tools have their own.
-            if !layout.notes.contains(p)
-                || matches!(self.tool, DRAW | ERASE | SPLIT | MUTE)
-                || self.on_gain_line(layout, item, p)
-                || self.wave_handle_at(layout, p).is_some()
-            {
+            // The gain line and the handles win over the end they reach.
+            if !layout.notes.contains(p) || self.on_gain_line(layout, item, p) || self.wave_handle_at(layout, p).is_some() {
                 return None;
             }
             END_REACH_NOTES
-        } else if layout.notes.contains(p) && !matches!(self.tool, DRAW | ERASE | SPLIT | MUTE) {
+        } else if layout.notes.contains(p) {
             if self.editor_hit(layout, item, p).is_some() {
                 return None;
             }
@@ -597,11 +584,10 @@ impl App {
         pointer.hover
     }
 
-    /// What a press with `⌥` alone would do at `p` with the tools that work as Select does,
-    /// for the badge beside the pointer (`kit::pencil`): as the press handlers decide it.
+    /// What a press with `⌥` alone would do at `p`, for the badge beside the pointer (`kit::pencil`): as the press handlers decide it.
     fn editor_pencil_at(&self, layout: &EditorLayout, p: Pos2, mods: Modifiers) -> Option<crate::kit::pencil::Does> {
         use crate::kit::pencil::Does;
-        if !mods.alt || mods.ctrl || mods.shift || mods.command || matches!(self.tool, DRAW | ERASE | SPLIT | MUTE | STRETCH) {
+        if !mods.alt || mods.ctrl || mods.shift || mods.command {
             return None;
         }
         let item = self.session.project().item(layout.item?)?.item.clone();
@@ -653,12 +639,10 @@ impl App {
             return self.wave_hover_icon(layout, &item, p);
         }
         let (_, r) = self.editor_hit(layout, &item, p)?;
-        match self.tool {
-            ERASE | SPLIT | MUTE => None,
-            _ if !layout.drums && r.width() >= 12.0 && (p.x - r.left() <= 4.0 || r.right() - p.x <= 4.0) => {
-                Some(CursorIcon::ResizeHorizontal)
-            }
-            _ => Some(CursorIcon::Grab),
+        if !layout.drums && r.width() >= 12.0 && (p.x - r.left() <= 4.0 || r.right() - p.x <= 4.0) {
+            Some(CursorIcon::ResizeHorizontal)
+        } else {
+            Some(CursorIcon::Grab)
         }
     }
 
@@ -757,7 +741,9 @@ impl App {
             self.editor.strength = *strength;
             return;
         }
-        if let Some(right) = self.item_end_at(layout, &item, p) {
+        // `⌥` alone in the notes is the pencil: the item's line there is empty space.
+        let pencil = mods.alt && !(mods.command || mods.shift || mods.ctrl) && layout.notes.contains(p);
+        if !pencil && let Some(right) = self.item_end_at(layout, &item, p) {
             self.press_on(if layout.ruler.contains(p) { places::END_TAB } else { places::END_LINE });
             // As a press on an item's edge in the timeline: it is the one selected.
             if self.session.view().selection.items.iter().ne([&id]) {
@@ -816,7 +802,7 @@ impl App {
             return self.did(places::REST, Kind::Click);
         }
         let hit = self.editor_hit(layout, &item, p);
-        // A ghost is empty space to every tool; the second press of a double click on one
+        // A ghost is empty space; the second press of a double click on one
         // edits its item.
         let ghost = layout.ghosts.iter().rev().find(|(_, r, _)| r.contains(p)).filter(|_| hit.is_none());
         // ⌥ on a note of a channel not shown goes to its channel.
@@ -848,42 +834,16 @@ impl App {
             Some(_) => {}
             None => self.editor.ghost_click.forget(),
         }
-        match self.tool {
-            ERASE => {
-                if let Some((n, _)) = hit {
-                    self.does(Kind::Click);
-                    self.editor.press = EdPress::Erase { which: vec![n.index] };
-                    self.editor_preview("note.delete", json!({ "item": id.to_string(), "notes": n.index.to_string() }));
-                }
+        match hit {
+            // `⌥` on empty space is the pencil: it draws; on a note it takes it away on a
+            // click, copies it on a drag, or stretches several by an end.
+            None if mods.alt && layout.drums => self.press_paint(p, layout, &item, snap),
+            None if mods.alt => self.press_draw(p, layout, &item, snap),
+            Some((n, r)) => self.press_note(p, layout, id, (n, r), mods, erase, now),
+            None => {
+                let base = self.selected_notes(id).into_iter().collect();
+                self.editor.press = EdPress::Band { at: p, base, add: mods.shift || mods.command, moved: false };
             }
-            SPLIT if layout.drums => self.message = super::NO_HIT_SPLIT.into(),
-            SPLIT => {
-                if let Some((n, _)) = hit {
-                    self.does(Kind::Click);
-                    let at = self.editor_place(layout, p.x, snap);
-                    let beat = self.beats_in(&item, at);
-                    self.act("note.split", json!({ "item": id.to_string(), "notes": n.index.to_string(), "beat": beat }));
-                }
-            }
-            MUTE => {
-                if let Some((n, _)) = hit {
-                    self.does(Kind::Click);
-                    self.act("note.toggle_mute", json!({ "item": id.to_string(), "notes": n.index.to_string() }));
-                }
-            }
-            DRAW if layout.drums => self.press_paint(p, layout, &item, snap),
-            DRAW if hit.is_none() => self.press_draw(p, layout, &item, snap),
-            // `⌥` on empty space draws with any other tool, for a quick note without the
-            // Draw tool; on a note it copies or stretches, as it does.
-            _ if mods.alt && hit.is_none() && layout.drums => self.press_paint(p, layout, &item, snap),
-            _ if mods.alt && hit.is_none() => self.press_draw(p, layout, &item, snap),
-            _ => match hit {
-                Some((n, r)) => self.press_note(p, layout, id, (n, r), mods, erase, now),
-                None => {
-                    let base = self.selected_notes(id).into_iter().collect();
-                    self.editor.press = EdPress::Band { at: p, base, add: mods.shift || mods.command, moved: false };
-                }
-            },
         }
     }
 
@@ -928,17 +888,17 @@ impl App {
         self.hear_placed(id, &n, n.note.pitch);
         self.editor.heard = Some(n.note.pitch);
         let which = self.selected_notes(id);
-        // Several selected notes stretch together by an end (I-8): with the Stretch tool, as
-        // an item's edge does in the timeline, or with ⌥; a plain drag resizes each as before.
+        // Several selected notes stretch together by an end (I-8) with ⌥, as an item's edge
+        // does in the timeline; a plain drag resizes each as before.
         let several = which.len() > 1;
         let (edge, stretch) = match (layout.drums, edge) {
-            // A hit has no ends to take: with the tool the first hit is the start, any other the end.
-            (true, _) if self.tool == STRETCH && several => {
+            // A hit has no ends to take: with `⌘⌥` the first hit is the start, any other the end.
+            (true, _) if several && mods.alt && mods.command => {
                 let notes = self.session.project().item(id).and_then(|p| p.item.midi().map(|m| m.clip.clone()));
                 let first = notes.and_then(|c| which.iter().filter_map(|n| c.notes.get(*n)).map(|n| n.at).min());
                 (if first == Some(n.note.at) { Edge::Start } else { Edge::End }, true)
             }
-            (false, Edge::Start | Edge::End) => (edge, several && (self.tool == STRETCH || mods.alt)),
+            (false, Edge::Start | Edge::End) => (edge, several && mods.alt),
             _ => (edge, false),
         };
         self.editor.press =
@@ -974,7 +934,7 @@ impl App {
         );
     }
 
-    /// The drum grid's Draw: a press on a line with a hit on it clears hits along the row,
+    /// The drum grid's pencil: a press on a line with a hit on it clears hits along the row,
     /// on one without paints them.
     fn press_paint(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, snap: bool) {
         let Some(pitch) = layout.row_at(p.y).map(|r| r.pitch) else { return };
@@ -1131,17 +1091,6 @@ impl App {
                 }
             }
             EdPress::Paint { .. } => self.drag_paint(p, layout, snap),
-            EdPress::Erase { which } => {
-                let mut which = which.clone();
-                let Some(item) = self.editor_rest_item(id) else { return };
-                let Some((n, _)) = self.editor_hit(layout, &item, p) else { return };
-                if !which.contains(&n.index) {
-                    self.editor_drags();
-                    which.push(n.index);
-                    self.editor.press = EdPress::Erase { which: which.clone() };
-                    self.editor_preview("note.delete", json!({ "item": id.to_string(), "notes": csv(&which) }));
-                }
-            }
             EdPress::Velocity { .. } => self.drag_velocity(p, layout),
             EdPress::DrumRow { .. } => self.drag_drum_row(p, layout),
             EdPress::ControlMove { .. }
@@ -1302,7 +1251,7 @@ impl App {
             _ => {}
         }
         match press {
-            // `⌥`-click: the note goes, as with the Erase tool.
+            // `⌥`-click: the note goes.
             EdPress::Notes { moved: false, erase: true, grabbed, .. } => {
                 self.act("note.delete", json!({ "item": id.to_string(), "notes": grabbed.index.to_string() }));
             }

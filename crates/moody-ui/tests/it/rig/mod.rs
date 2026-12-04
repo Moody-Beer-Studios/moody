@@ -521,6 +521,10 @@ impl Rig {
 }
 
 pub const ALT: Modifiers = Modifiers { alt: true, ctrl: false, shift: false, mac_cmd: false, command: false };
+/// `⇧⌥`: the pencil for a range.
+pub const PEN: Modifiers = Modifiers { alt: true, ctrl: false, shift: true, mac_cmd: false, command: false };
+/// `⌘⌥`: stretches and warp markers.
+pub const STRETCH: Modifiers = Modifiers { alt: true, ctrl: false, shift: false, mac_cmd: true, command: true };
 
 impl Rig {
     /// A point on the name of track `row` in its header.
@@ -646,11 +650,19 @@ impl Rig {
         self.release(to, modifiers);
     }
 
-    /// A drag with the Draw tool, and back to the Select tool.
+    /// A swipe along a take's row: a drag of a take's body that sets out sideways. A press on
+    /// a take's edge trims it instead.
     pub fn swipe(&mut self, from: Pos2, to: Pos2) {
-        self.key(Key::Num7, NONE);
-        self.drag(from, to, NONE);
-        self.key(Key::Num1, NONE);
+        let along = (to.x - from.x).signum();
+        self.press(from, NONE);
+        self.move_to(pos2(from.x + along * 8.0, from.y), NONE);
+        self.move_to(to, NONE);
+        self.release(to, NONE);
+    }
+
+    /// A swipe from beside the takes of a row, with `⌥`.
+    pub fn swipe_beside(&mut self, from: Pos2, to: Pos2) {
+        self.drag(from, to, ALT);
     }
 
     pub fn double_click(&mut self, pos: Pos2) {

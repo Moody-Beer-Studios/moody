@@ -160,31 +160,25 @@ fn a_drag_on_a_note_s_end_resizes_it() {
 }
 
 #[test]
-fn the_draw_tool_adds_a_note_a_grid_step_long_or_as_long_as_dragged() {
+fn option_adds_a_note_a_grid_step_long_or_as_long_as_dragged() {
     let (mut rig, id) = keys("editor-draw", Clip::default());
-    rig.key(Key::Num7, NONE);
-    rig.click(rig.in_editor(1.0 + 0.01, 65), NONE);
+    rig.click(rig.in_editor(1.0 + 0.01, 65), ALT);
     let grid = (rig.notes_of(id)[0].1 as f64 / PPQ as f64, rig.notes_of(id)[0].0);
     assert_eq!(rig.notes_of(id).len(), 1);
     assert_eq!(grid.1, 2 * PPQ, "from the step it was drawn in");
     assert!(grid.0 > 0.0 && grid.0 <= 1.0, "a grid step long: {grid:?}");
     assert_eq!(rig.undo_title().as_deref(), Some("Add a note"));
-    rig.drag(rig.in_editor(2.0 + 0.01, 67), rig.in_editor(4.0, 67), NONE);
+    rig.drag(rig.in_editor(2.0 + 0.01, 67), rig.in_editor(4.0, 67), ALT);
     assert!(rig.notes_of(id).contains(&(4 * PPQ, 4 * PPQ, 67, 100)), "{:?}", rig.notes_of(id));
     assert_eq!(rig.undo_title().as_deref(), Some("Add a note"), "one step for the drag");
 }
 
 #[test]
-fn erase_and_split_tools_on_notes() {
+fn option_click_on_a_note_takes_it_away() {
     let (mut rig, id) = keys("editor-tools", chords());
-    rig.key(Key::Num5, NONE);
-    rig.click(rig.on_note(2), NONE);
+    rig.click(rig.on_note(2), ALT);
     assert_eq!(rig.notes_of(id).len(), 11);
     assert_eq!(rig.undo_title().as_deref(), Some("Delete notes"));
-    rig.key(Key::Num3, NONE);
-    rig.click(rig.in_editor(1.0, 60), NONE);
-    assert!(rig.notes_of(id).contains(&(0, 2 * PPQ, 60, 110)) && rig.notes_of(id).contains(&(2 * PPQ, 2 * PPQ, 60, 110)));
-    assert_eq!(rig.undo_title().as_deref(), Some("Split notes"));
 }
 
 #[test]
@@ -352,28 +346,26 @@ fn the_drum_grid_names_its_rows_from_the_map_and_toggles_and_paints_hits() {
     assert_eq!(e.total_rows, 48, "General MIDI's 47, and one for the pitch it does not name");
     assert!(rig.texts_in(e.keys).contains(&"Closed HH".to_string()));
     // Draw: a hit on an empty step, then the same step again takes it away.
-    rig.key(Key::Num7, NONE);
-    rig.click(rig.in_editor(2.0 + 0.01, 42), NONE);
+    rig.click(rig.in_editor(2.0 + 0.01, 42), ALT);
     assert!(rig.notes_of(id).iter().any(|n| n.0 == 4 * PPQ && n.2 == 42));
     assert_eq!(rig.undo_title().as_deref(), Some("Add notes"));
-    rig.click(rig.in_editor(2.0 + 0.01, 42), NONE);
+    rig.click(rig.in_editor(2.0 + 0.01, 42), ALT);
     assert!(!rig.notes_of(id).iter().any(|n| n.2 == 42));
     // A hit goes to the nearest line, the one its diamond is centred on: from just before it too.
-    rig.click(rig.in_editor(2.0 - 0.02, 42), NONE);
+    rig.click(rig.in_editor(2.0 - 0.02, 42), ALT);
     assert!(rig.notes_of(id).iter().any(|n| n.0 == 4 * PPQ && n.2 == 42), "{:?}", rig.notes_of(id));
-    rig.click(rig.in_editor(2.0 + 0.02, 42), NONE);
+    rig.click(rig.in_editor(2.0 + 0.02, 42), ALT);
     assert!(!rig.notes_of(id).iter().any(|n| n.2 == 42), "either side of the line is the same hit");
     // A drag paints a hit on every step along the row, one step.
     let step = rig.app.layout().editor.unwrap();
     let _ = step;
-    rig.drag(rig.in_editor(0.01, 42), rig.in_editor(1.0 - 0.01, 42), NONE);
+    rig.drag(rig.in_editor(0.01, 42), rig.in_editor(1.0 - 0.01, 42), ALT);
     let hats: Vec<i64> = rig.notes_of(id).iter().filter(|n| n.2 == 42).map(|n| n.0).collect();
     assert!(hats.len() >= 2 && hats[0] == 0 && hats.windows(2).all(|w| w[1] > w[0]), "{hats:?}");
     assert_eq!(rig.undo_title().as_deref(), Some("Add notes"));
     rig.key(Key::Z, CMD);
     assert!(!rig.notes_of(id).iter().any(|n| n.2 == 42), "one undo takes the row back");
     // Select moves a hit to another drum's row.
-    rig.key(Key::Num1, NONE);
     let kick = rig.notes_of(id).iter().position(|n| n.2 == 36).unwrap();
     rig.drag(rig.on_note(kick), rig.in_editor(0.0, 38) + vec2(4.0, 0.0), NONE);
     assert!(rig.notes_of(id).iter().filter(|n| n.2 == 38).count() == 2, "{:?}", rig.notes_of(id));
@@ -526,17 +518,16 @@ fn a_hit_is_painted_at_the_start_of_an_item_that_begins_inside_a_grid_step() {
     rig.key(Key::Num2, CMD);
     rig.frame(vec![], NONE);
     rig.click(rig.editor().grid.unwrap().center(), NONE);
-    rig.key(Key::Num7, NONE);
     // Nearer the line before the item than the next one: the hit goes where the item starts.
-    rig.click(rig.in_editor(start + 0.005, 36), NONE);
+    rig.click(rig.in_editor(start + 0.005, 36), ALT);
     assert_eq!(rig.notes_of(id).iter().map(|n| (n.0, n.2)).collect::<Vec<_>>(), [(0, 36)], "at the item's start");
     // The same place again takes it away, and the piano roll draws there too.
-    rig.click(rig.in_editor(start + 0.005, 36), NONE);
+    rig.click(rig.in_editor(start + 0.005, 36), ALT);
     assert!(rig.notes_of(id).is_empty());
     rig.click(rig.editor().piano.unwrap().center(), NONE);
     rig.frame(vec![], NONE);
     let pitch = rig.editor().rows[0].pitch;
-    rig.click(rig.in_editor(start + 0.02, pitch), NONE);
+    rig.click(rig.in_editor(start + 0.02, pitch), ALT);
     assert_eq!(rig.notes_of(id).iter().map(|n| (n.0, n.2)).collect::<Vec<_>>(), [(0, pitch)], "{}", rig.app.message());
 }
 
@@ -600,15 +591,13 @@ fn a_key_only_marks_notes_and_leaves_drawing_dragging_and_command_as_they_are() 
     choose_key(&mut rig, 9, Scale::Minor);
     rig.click(rig.in_editor(7.0, 62), NONE);
     // Drawn on C#4's row it is a C#4, on the grid; ⌘ still only lets go of the grid.
-    rig.key(Key::Num7, NONE);
-    rig.click(rig.in_editor(5.0 + 0.01, 61), NONE);
+    rig.click(rig.in_editor(5.0 + 0.01, 61), ALT);
     assert!(rig.notes_of(id).iter().any(|n| n.0 == 10 * PPQ && n.2 == 61), "{:?}", rig.notes_of(id));
     rig.key(Key::Z, CMD);
-    rig.click(rig.in_editor(5.0 + 0.01, 61), CMD);
+    rig.click(rig.in_editor(5.0 + 0.01, 61), STRETCH);
     assert!(rig.notes_of(id).iter().any(|n| n.0 != 10 * PPQ && n.2 == 61), "{:?}", rig.notes_of(id));
     rig.key(Key::Z, CMD);
     // Dragged to D#4's row, C4 is a D#4.
-    rig.key(Key::Num1, NONE);
     rig.drag(rig.in_editor(0.25, 60), rig.in_editor(0.25, 63), NONE);
     assert_eq!(rig.notes_of(id)[0].2, 63, "{:?}", rig.notes_of(id));
     rig.click(rig.in_editor(7.0, 62), NONE);
@@ -806,13 +795,13 @@ fn command_d_s_g_and_m_duplicate_split_glue_and_mute_the_selected_notes() {
 }
 
 #[test]
-fn the_mute_tool_mutes_the_note_it_is_pressed_on() {
+fn m_mutes_the_selected_note() {
     let (mut rig, id) = keys("editor-mute-tool", chords());
-    rig.key(Key::Num6, NONE);
     rig.click(rig.on_note(4), NONE);
+    rig.key(Key::M, NONE);
     assert_eq!(muted(&rig, id), [4]);
     assert_eq!(rig.undo_title().as_deref(), Some("Mute or unmute notes"));
-    rig.click(rig.on_note(4), NONE);
+    rig.key(Key::M, NONE);
     assert!(muted(&rig, id).is_empty());
 }
 
@@ -849,18 +838,17 @@ fn two_chords(test: &str) -> (Rig, ItemId) {
 }
 
 #[test]
-fn the_stretch_tool_on_a_selected_note_s_end_stretches_the_selected_notes_together() {
+fn option_on_a_selected_note_s_end_stretches_the_selected_notes_together() {
     let (mut rig, id) = two_chords("editor-stretch");
-    rig.key(Key::Num8, NONE);
     // The end of an A minor note, at the end of bar 2, to the end of bar 3.
     let from = end_of(&rig, 3);
     let to = Pos2::new(rig.editor().x_of(3.0 * BAR) - 2.0, from.y);
-    rig.press(from, NONE);
-    rig.move_to(from + (to - from) * 0.5, NONE);
-    rig.move_to(to, NONE);
+    rig.press(from, STRETCH);
+    rig.move_to(from + (to - from) * 0.5, STRETCH);
+    rig.move_to(to, STRETCH);
     assert!(rig.shows("×1.50 · 4.1.1"), "the drag says the factor and where the end is: {:?}", rig.texts_in(rig.editor().notes));
     rig.look_at("stretching", rig.editor().zone);
-    rig.release(to, NONE);
+    rig.release(to, STRETCH);
     let notes: Vec<(i64, i64)> = rig.notes_of(id).iter().map(|n| (n.0, n.1)).collect();
     assert_eq!(notes[0], (0, 6 * PPQ), "the first chord starts where it did, half as long again");
     assert_eq!(notes[3], (6 * PPQ, 6 * PPQ), "the second starts where the first ends, and ends on bar 4");
@@ -893,19 +881,18 @@ fn option_on_an_end_stretches_toward_the_other_end_and_a_plain_drag_still_resize
 }
 
 #[test]
-fn the_stretch_tool_spreads_selected_hits_of_the_drum_grid() {
+fn command_option_spreads_selected_hits_of_the_drum_grid() {
     let hits = [0, PPQ, 2 * PPQ].map(|at| Note::new(at, PPQ / 4, 36, 100));
     let (mut rig, id) = keys("editor-stretch-drums", Clip::new(hits.to_vec(), vec![]));
     rig.click(rig.editor().grid.unwrap().center(), NONE);
     rig.key(Key::A, CMD);
-    rig.key(Key::Num8, NONE);
     // The last hit, from beat 3 to beat 5: the first stays, the middle one lands between.
-    rig.drag(rig.on_note(2), rig.in_editor(2.0, 36), NONE);
+    rig.drag(rig.on_note(2), rig.in_editor(2.0, 36), STRETCH);
     let starts: Vec<i64> = rig.notes_of(id).iter().map(|n| n.0).collect();
     assert_eq!(starts, [0, 2 * PPQ, 4 * PPQ], "{}", rig.app.message());
     assert_eq!(rig.undo_title().as_deref(), Some("Stretch notes"));
     // The first hit taken: the last stays.
-    rig.drag(rig.on_note(0), rig.in_editor(1.0, 36), NONE);
+    rig.drag(rig.on_note(0), rig.in_editor(1.0, 36), STRETCH);
     let starts: Vec<i64> = rig.notes_of(id).iter().map(|n| n.0).collect();
     assert_eq!(starts, [2 * PPQ, 3 * PPQ, 4 * PPQ]);
 }
@@ -1060,9 +1047,8 @@ fn a_note_on_the_item_s_start_keeps_its_handles_and_the_line_beside_it_takes_the
     assert_eq!(rig.items(1)[0].start, 0.5 * BAR);
     assert_eq!(rig.notes_of(id).len(), 12);
     rig.key(Key::Z, CMD);
-    // With Draw the line is not taken: a press there draws.
-    rig.key(Key::Num7, NONE);
-    rig.click(Pos2::new(rig.editor().x_of(0.0) + 1.0, rig.in_editor(0.0, 70).y), NONE);
+    // With ⌥ the line is not taken: a press there draws.
+    rig.click(Pos2::new(rig.editor().x_of(0.0) + 1.0, rig.in_editor(0.0, 70).y), ALT);
     assert_eq!(rig.undo_title().as_deref(), Some("Add a note"));
 }
 
@@ -1098,15 +1084,11 @@ fn the_notes_of_the_next_item_on_the_track_are_ghosts_that_nothing_takes_and_a_d
     rig.click(ghost, NONE);
     assert!(rig.app.session().view().selection.notes.is_empty(), "a ghost is empty space");
     assert_eq!(rig.app.editor_item(), Some(id));
-    // Nor do the tools: Erase, Mute and Split on a ghost change nothing.
+    // Nor does ⌥ on a ghost change anything.
     let before = (rig.notes_of(id), rig.notes_of(other), rig.undo_title());
-    for tool in [Key::Num3, Key::Num5, Key::Num6] {
-        rig.key(tool, NONE);
-        rig.wait(1.0);
-        rig.click(ghost, NONE);
-    }
+    rig.wait(1.0);
+    rig.click(ghost, ALT);
     assert_eq!((rig.notes_of(id), rig.notes_of(other), rig.undo_title()), before);
-    rig.key(Key::Num1, NONE);
     // A double click edits that item, where the view is.
     rig.wait(1.0);
     rig.double_click(ghost);
@@ -1132,8 +1114,7 @@ fn the_drum_grid_shows_the_next_item_s_hits_as_ghosts() {
     rig.key(Key::A, CMD);
     assert_eq!(rig.selected_notes(id).len(), 7);
     // Draw on a ghost paints nothing there: it is outside the item.
-    rig.key(Key::Num7, NONE);
-    rig.click(e.ghosts[0].1.center(), NONE);
+    rig.click(e.ghosts[0].1.center(), ALT);
     assert_eq!((rig.notes_of(id).len(), rig.notes_of(other).len()), (7, 5));
 }
 
@@ -1235,8 +1216,7 @@ fn a_note_is_heard_when_it_is_clicked_and_at_each_pitch_a_drag_or_an_arrow_takes
     assert_eq!(rig.app.sounded()[4..], [63, 51]);
     assert!(rig.notes_of(id).iter().any(|n| n.2 == 51), "{:?}", rig.notes_of(id));
     // A note drawn is heard, and a key of the keyboard pressed.
-    rig.key(Key::Num7, NONE);
-    rig.click(rig.in_editor(3.0 * BAR + 0.01, 72), NONE);
+    rig.click(rig.in_editor(3.0 * BAR + 0.01, 72), ALT);
     assert_eq!(rig.app.sounded().last(), Some(&72));
     let key = rig.editor().row(65).unwrap().key.center();
     rig.click(key, NONE);
@@ -1244,13 +1224,13 @@ fn a_note_is_heard_when_it_is_clicked_and_at_each_pitch_a_drag_or_an_arrow_takes
 }
 
 #[test]
-fn option_on_empty_space_draws_a_note_with_the_select_tool_and_still_copies_on_a_note() {
+fn option_on_empty_space_draws_a_note_and_copies_on_a_note() {
     let (mut rig, id) = keys("editor-option-draw", chords());
     rig.click(rig.in_editor(3.0 * BAR + 0.01, 72), ALT);
     assert_eq!(rig.notes_of(id).len(), 13);
     assert!(rig.notes_of(id).iter().any(|n| n.0 == 12 * PPQ && n.2 == 72), "{:?}", rig.notes_of(id));
     assert_eq!(rig.undo_title().as_deref(), Some("Add a note"));
-    // A drag sets its length, as with the Draw tool.
+    // A drag sets its length.
     rig.drag(rig.in_editor(2.0 + 0.01, 70), rig.in_editor(4.0, 70), ALT);
     assert!(rig.notes_of(id).contains(&(4 * PPQ, 4 * PPQ, 70, 100)), "{:?}", rig.notes_of(id));
     // On a note ⌥ copies it, as before.
@@ -1289,7 +1269,7 @@ fn with_option_held_the_badge_says_a_note_is_erased_and_empty_space_drawn_on() {
 }
 
 #[test]
-fn option_click_on_a_hit_clears_it_with_the_select_tool() {
+fn option_click_on_a_hit_clears_it() {
     let clip = Clip::new(vec![Note::new(0, PPQ / 4, 36, 100), Note::new(4 * PPQ, PPQ / 4, 42, 100)], vec![]);
     let (mut rig, id) = keys("editor-option-clear", clip);
     rig.click(rig.editor().grid.unwrap().center(), NONE);
@@ -1298,7 +1278,7 @@ fn option_click_on_a_hit_clears_it_with_the_select_tool() {
 }
 
 #[test]
-fn option_paints_a_hit_in_the_drum_grid_with_the_select_tool() {
+fn option_paints_a_hit_in_the_drum_grid() {
     let clip = Clip::new(vec![Note::new(0, PPQ / 4, 36, 100)], vec![]);
     let (mut rig, id) = keys("editor-option-paint", clip);
     rig.click(rig.editor().grid.unwrap().center(), NONE);
@@ -1353,20 +1333,14 @@ fn escape_takes_a_drag_of_notes_back_and_lets_go_of_a_band_and_of_the_playhead()
     assert_eq!(rig.notes_of(id), notes, "the notes are back");
     assert_eq!(rig.undo_title(), step, "and nothing was done");
     assert_eq!(rig.selected_notes(id), [0], "what the press selected stays selected");
-    // A note deleted with the Erase tool comes back, and those passed over with it.
-    rig.key(Key::Num5, NONE);
-    let (first, third) = (rig.on_note(0), rig.on_note(2));
-    rig.press(first, NONE);
-    rig.move_to(third, NONE);
+    // A copy made with ⌥ goes away again.
+    let (first, later) = (rig.on_note(0), rig.in_editor(1.27, 60));
+    rig.press(first, ALT);
+    rig.move_to(first + (later - first) * 0.5, ALT);
+    rig.move_to(later, ALT);
     rig.key(Key::Escape, NONE);
-    rig.release(third, NONE);
+    rig.release(later, ALT);
     assert_eq!(rig.notes_of(id), notes);
-    rig.drag(first, third, NONE);
-    assert_eq!(rig.notes_of(id).len(), 10, "pressed on one, dragged over another: {:?}", rig.notes_of(id));
-    assert_eq!(rig.undo_title().as_deref(), Some("Delete notes"));
-    rig.key(Key::Z, CMD);
-    assert_eq!(rig.notes_of(id), notes, "one step");
-    rig.key(Key::Num1, NONE);
     // A rubber band: let go of, with what it took so far, and letting go places no playhead.
     let (from, to) = (rig.in_editor(BAR + 0.1, 66), rig.in_editor(2.0 * BAR - 0.1, 59));
     let (cursor, further) = (rig.cursor(), rig.in_editor(3.0 * BAR - 0.1, 52));
@@ -1477,8 +1451,7 @@ fn a_grid_chosen_by_hand_holds_at_any_zoom_and_quintuplets_put_notes_on_fifths_o
     rig.choose("1/8");
     assert_eq!((rig.app.editor_grid(), grid_says(&rig).as_str()), (0.5, "Grid: 1/8"));
     // Drawn on it.
-    rig.key(Key::Num7, NONE);
-    rig.click(rig.in_editor(1.0 + 0.01, 65), NONE);
+    rig.click(rig.in_editor(1.0 + 0.01, 65), ALT);
     assert_eq!(rig.notes_of(id), [(2 * PPQ, PPQ / 2, 65, 100)], "an eighth long, from the eighth it was drawn in");
     // 1/16 quintuplets: five steps to a beat, each 192 ticks.
     choose_grid(&mut rig, "1/16");
@@ -1487,10 +1460,9 @@ fn a_grid_chosen_by_hand_holds_at_any_zoom_and_quintuplets_put_notes_on_fifths_o
     assert!((rig.app.editor_grid() - 0.2).abs() < 1e-12);
     assert_eq!(rig.app.message(), "Grid: 1/16 quintuplets");
     rig.key(Key::Z, CMD);
-    rig.click(rig.in_editor(2.0 + 0.16, 60), NONE);
+    rig.click(rig.in_editor(2.0 + 0.16, 60), ALT);
     assert_eq!(rig.notes_of(id), [(4 * PPQ + 192, 192, 60, 100)], "on the second fifth of beat 5, a fifth long");
     // Moved, it lands on a fifth of a beat.
-    rig.key(Key::Num1, NONE);
     let note = rig.on_note(0);
     rig.drag(note, note + vec2(rig.editor().x_of(0.33) - rig.editor().x_of(0.0), 0.0), NONE);
     assert_eq!(rig.notes_of(id)[0].0, 4 * PPQ + 4 * 192, "0.66 of a beat later is nearest three fifths later");

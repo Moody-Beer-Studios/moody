@@ -1,7 +1,6 @@
-//! One pointer (design page `#tools`, step 1): with the Select tool `⌥` is the pencil. It
-//! cuts an item, draws an empty MIDI item and a tempo point, deletes an automation point,
-//! chooses a take (`takes.rs`), and with `⇧` draws the range; `⌘⌥` is the Stretch tool's
-//! press. The Editor's lines are in `editor.rs` and `audio_editor.rs`.
+//! One pointer (design page `#tools`): `⌥` is the pencil. It cuts an item, draws an empty
+//! MIDI item and a tempo point, deletes an automation point, chooses a take (`takes.rs`),
+//! and with `⇧` draws the range; `⌘⌥` stretches. The Editor's lines are in `editor.rs` and `audio_editor.rs`.
 
 use super::*;
 use serde_json::json;
@@ -9,7 +8,6 @@ use serde_json::json;
 #[test]
 fn option_click_on_an_item_cuts_it_there_as_one_step_and_an_option_drag_still_copies() {
     let mut rig = Rig::new("pencil-cut");
-    assert_eq!(rig.app.tool(), 0);
     rig.click(rig.at(2.0, 0, 0.5), ALT);
     let items = rig.items(0);
     assert_eq!(items.len(), 2, "{items:?}");
@@ -138,11 +136,16 @@ fn option_held_in_the_upper_ruler_plays_the_whole_mix_from_there_and_puts_the_tr
     let at = rig.on_ruler(2.0, 0.15);
     rig.press(at, ALT);
     assert!(rig.app.playing(), "it plays while held");
-    assert_eq!(rig.app.listening(), Some(None), "the whole mix");
+    assert!(rig.app.listening());
     assert!((rig.app.session().view().cursor - 2.0).abs() < 0.3, "from the pointer");
     rig.move_to(rig.on_ruler(3.0, 0.15), ALT);
     assert!((rig.app.session().view().cursor - 3.0).abs() < 0.3, "{}", rig.app.session().view().cursor);
     rig.release(rig.on_ruler(3.0, 0.15), ALT);
-    assert!(!rig.app.playing() && rig.app.listening().is_none());
+    assert!(!rig.app.playing() && !rig.app.listening());
     assert!((rig.app.session().view().cursor - 0.5).abs() < 1e-6, "the playhead is where it was");
+    // Playing, it keeps playing once let go.
+    rig.key(Key::Space, NONE);
+    rig.press(at, ALT);
+    rig.release(at, ALT);
+    assert!(rig.app.playing());
 }

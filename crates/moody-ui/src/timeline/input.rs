@@ -2,7 +2,7 @@
 //! and the cursor. Files dropped on it are `ghost.rs`'s.
 
 use super::{Frame, Pointed, Press, Release, XZone, Zone};
-use crate::app::{App, DRAW, RANGE, SELECT, SPLIT};
+use crate::app::App;
 use crate::gestures::Kind;
 use crate::gestures::{ALT, CMD};
 use crate::kit::pencil::Does;
@@ -15,7 +15,7 @@ type PressZone = fn(&mut App, &Frame, Pos2) -> bool;
 
 /// Where a press goes: to the first of these that takes it, so that where zones overlap
 /// the earlier one wins. A new kind of press goes in here, in its place.
-const PRESS_ORDER: [PressZone; 17] = [
+const PRESS_ORDER: [PressZone; 16] = [
     // The foot of the track list, over the headers it is drawn over.
     App::press_foot,
     // The ruler: the range's markers and band, the playhead.
@@ -23,16 +23,15 @@ const PRESS_ORDER: [PressZone; 17] = [
     // The lower edges of the Tempo lane's header and of the tracks' headers.
     App::press_tempo_grip_zone,
     App::press_track_grip,
-    // A comment's pin, over the item or the header it is on, with any tool (`comments.rs`).
+    // A comment's pin, over the item or the header it is on (`comments.rs`).
     |app: &mut App, f: &Frame, p: Pos2| app.press_comment_pin(p, f.lanes, f.mods),
     App::press_folder,
     // Automation rows, header and lane (`auto.rs`).
     App::press_automation,
     // A take row's header, else a track's.
     App::press_headers,
-    App::press_range_tool,
-    // The Listen tool, anywhere in the lanes but the automation rows (`listen.rs`).
-    App::press_listen,
+    // `⇧⌥` draws the range anywhere in the lanes but the automation rows (`range.rs`).
+    App::press_range_pencil,
     // Lane rows (`takes.rs`).
     App::press_take_zone,
     // The cut between two pieces in the row of a track with takes, before their edges.
@@ -41,7 +40,7 @@ const PRESS_ORDER: [PressZone; 17] = [
     App::press_item,
     // A block of a folder's overview, where no item of the folder's own is (`overview.rs`).
     App::press_block,
-    // The Draw tool's empty MIDI item (`notes.rs`).
+    // The `⌥` pencil's empty MIDI item (`notes.rs`).
     App::press_draw_midi,
     App::press_empty,
 ];
@@ -63,6 +62,18 @@ impl App {
     }
 
     fn press_take_zone(&mut self, f: &Frame, p: Pos2) -> bool {
+        // `⌘⌥` stretches a take in its row as an item in its own (`#tools`).
+        let m = f.mods;
+        if m.alt
+            && m.command
+            && !m.shift
+            && !m.ctrl
+            && let Some((id, zone)) = self.lane_zone_at(p, f.lanes).or_else(|| self.lane_hit(p, f.lanes))
+            && self.session.project().item(id).is_some_and(|found| found.item.source().is_some())
+        {
+            self.press_stretch(f, p, id, zone);
+            return true;
+        }
         self.press_takes(p, f.lanes, f.snap, f.mods)
     }
 
@@ -108,7 +119,7 @@ impl App {
             }
             Press::DrawMidi { track, from, moved: false, .. } => self.click_draw_midi(track, from),
             // A click on a block of several selected leaves just its items selected.
-            Press::Block { folder, zone, items, moved: false, release, .. } => {
+            Press::Block { folder, zone, items, moved: false, release, at, .. } => {
                 self.does_live(Kind::Click, ALT);
                 let selection = &mut self.session.view_mut().selection;
                 let plain = matches!(release, Release::Only) && !f.mods.alt;
@@ -117,6 +128,12 @@ impl App {
                     Release::Only => selection.items = items.into_iter().collect(),
                     Release::Remove => selection.items.retain(|id| !items.contains(id)),
                     Release::Keep => {}
+                }
+                // `⌥` on the body cuts all under it, as on an item.
+                let body = !matches!(zone, Zone::TrimL | Zone::TrimR | Zone::Gain);
+                if body && f.mods.alt && !(f.mods.command || f.mods.shift || f.mods.ctrl) {
+                    let t = self.place_near(self.time_of(f.lanes, at.x), f.snap, &self.snap_points(true, true));
+                    self.act("item.split_at", json!({ "seconds": t, "exact": !f.snap }));
                 }
                 // A second plain click soon after the first folds or unfolds the folder; on
                 // the level handle it puts the levels back to 0 dB, as on an item.
@@ -153,14 +170,10 @@ impl App {
                 let target = if gain { AutoTarget::Gain } else { AutoTarget::Pan };
                 self.let_go(AutoOwner::Track(track), &target)
             }
-            // A click with the Draw tool on a piece makes it play over its own length (C-2);
-            // beside one it places the playhead, as on empty space.
-            Press::Swipe { moved: false, from, at, .. } => {
+            // An `⌥`-click beside the takes of a lane row places the playhead.
+            Press::Swipe { moved: false, from, .. } => {
                 self.does(Kind::Click);
-                match self.lane_hit(at, f.lanes) {
-                    Some((item, _)) => self.act("lanes.choose", json!({ "item": item.to_string() })),
-                    None => self.act("cursor.set", json!({ "seconds": from })),
-                }
+                self.act("cursor.set", json!({ "seconds": from }));
             }
             // A second click on a crossfade soon after the first cycles its shape.
             Press::Crossfade { x, moved: false, .. } => {
@@ -174,8 +187,8 @@ impl App {
             }
             // The press selected the two pieces, and that is all a click on it does.
             Press::Cut { moved: false, .. } => self.does(Kind::Click),
-            // `⌥` alone, let go where it was pressed: the item is cut there, as the Split tool
-            // cuts it; the later piece stays selected.
+            // `⌥` alone, let go where it was pressed: the item is cut there; the later piece
+            // stays selected.
             Press::Item { moved: false, cut: Some((at, items)), .. } => {
                 self.does(Kind::Click);
                 self.session.view_mut().selection.items = items;
@@ -293,11 +306,11 @@ impl App {
         }
     }
 
-    /// What a press with the Select tool and `⌥` would do where the pointer rests, for the
+    /// What a press with `⌥` would do where the pointer rests, for the
     /// badge beside it (`kit::pencil`): as the press handlers decide it (`#tools`).
     pub(super) fn pencil_at(&self, f: &Frame) -> Option<Does> {
         let (m, p) = (f.mods, f.over?);
-        if self.tool != SELECT || !matches!(self.press, Press::None) || !m.alt || m.ctrl || !f.lanes.contains(p) {
+        if !matches!(self.press, Press::None) || !m.alt || m.ctrl || !f.lanes.contains(p) {
             return None;
         }
         if let Some(row) = self.auto_row_at(f.lanes, p) {
@@ -330,10 +343,9 @@ impl App {
     pub(super) fn set_cursor(&self, ctx: &egui::Context, f: &Frame, z: &Pointed) {
         let (lanes, over) = (f.lanes, f.over);
         // Over the body of an item in a lane row a drag would choose it for the comp: the
-        // pointing hand, as with the Draw tool. The open hand once it is lifted, or while
-        // `⌥` or `⌃` would copy or slip it.
-        let on_take = self.tool == SELECT
-            && matches!(self.press, Press::None)
+        // pointing hand. The open hand once it is lifted, or while `⌥` or `⌃` would copy or
+        // slip it.
+        let on_take = matches!(self.press, Press::None)
             && over.and_then(|p| self.lane_hit(p, lanes)).is_some_and(|(_, zone)| zone == Zone::Body);
         let moves = f.mods.alt || (f.mods.ctrl && !f.mods.mac_cmd);
         let lifted = matches!(self.press, Press::TakeMove { moved: true, .. } | Press::TakeMove { copy: true, .. });
@@ -346,23 +358,18 @@ impl App {
             || (matches!(self.press, Press::None) && over.is_some_and(|p| self.pan_at(f, p).is_some()));
         let volume = matches!(self.press, Press::Pan { gain: true, .. })
             || (matches!(self.press, Press::None) && over.is_some_and(|p| self.volume_at(f, p)));
-        // On an automation lane: a point to grab, or where the Draw tool draws.
+        // On an automation lane: a point to grab, or the curve that `⌥` bends.
         let auto = over.filter(|p| lanes.contains(*p) && matches!(self.press, Press::None)).and_then(|p| {
             let row = self.auto_row_at(lanes, p)?;
-            Some((self.tool, self.auto_point_at(&row, p).is_some(), f.mods.alt && self.auto_segment_at(&row, p).is_some()))
+            Some((self.auto_point_at(&row, p).is_some(), f.mods.alt && self.auto_segment_at(&row, p).is_some()))
         });
         if matches!(self.press, Press::AutoPoints { moved: true, .. }) {
             ctx.set_cursor_icon(CursorIcon::Grabbing);
-        } else if matches!(self.press, Press::AutoBend { .. }) || matches!(auto, Some((SELECT, false, true))) {
+        } else if matches!(self.press, Press::AutoBend { .. }) || matches!(auto, Some((false, true))) {
             // `⌥` on the curve between two points bends it.
             ctx.set_cursor_icon(CursorIcon::ResizeVertical);
-        } else if let Some((tool, on_point, _)) = auto {
-            match (tool, on_point) {
-                (SELECT, true) => ctx.set_cursor_icon(CursorIcon::Grab),
-                (DRAW, _) => ctx.set_cursor_icon(CursorIcon::Crosshair),
-                (crate::app::ERASE, true) => ctx.set_cursor_icon(CursorIcon::PointingHand),
-                _ => {}
-            }
+        } else if matches!(auto, Some((true, _))) {
+            ctx.set_cursor_icon(CursorIcon::Grab);
         } else if grip || pan {
             // The pan is a knob, which turns up as well as right.
             ctx.set_cursor_icon(CursorIcon::ResizeVertical);
@@ -376,11 +383,8 @@ impl App {
             ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if take_grab {
             ctx.set_cursor_icon(CursorIcon::Grab);
-        } else if take_choose
-            || matches!(self.press, Press::Swipe { .. })
-            || (self.tool == DRAW && over.is_some_and(|p| lanes.contains(p) && self.lane_row_at(p, lanes)))
-        {
-            // The hand of the Draw tool, wherever a swipe can begin.
+        } else if take_choose || matches!(self.press, Press::Swipe { .. }) {
+            // The pointing hand, wherever a swipe can begin.
             ctx.set_cursor_icon(CursorIcon::PointingHand);
         } else if let Some(zone) = z.active_zone {
             ctx.set_cursor_icon(match zone {
@@ -390,18 +394,12 @@ impl App {
                 Zone::Gain => CursorIcon::ResizeVertical,
             });
         } else if over.is_some_and(|p| self.stretch_grip(f, p)) {
-            // An edge or a warp marker the Stretch tool would take hold of.
+            // An edge or a warp marker a press would take hold of.
             ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
-        } else if f.hits.item.is_some() && self.tool == SPLIT {
-            ctx.set_cursor_icon(CursorIcon::VerticalText);
         } else if over.is_some_and(|p| self.marker_at(p, lanes).is_some())
             || (matches!(self.press, Press::Range { click_clears: false, .. }) && over.is_some_and(|p| p.y < lanes.top()))
         {
             ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
-        } else if self.tool == RANGE && over.is_some_and(|p| lanes.contains(p) || (p.y < lanes.top() && p.x >= lanes.left())) {
-            let on_edge = over.is_some_and(|p| self.range_anchor(p, lanes, f.snap).1);
-            let grabbing = matches!(self.press, Press::Range { click_clears: false, .. });
-            ctx.set_cursor_icon(if on_edge || grabbing { CursorIcon::ResizeHorizontal } else { CursorIcon::Crosshair });
         }
     }
 }

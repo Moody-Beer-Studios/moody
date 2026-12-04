@@ -3,7 +3,7 @@
 //! input.
 
 use super::{Frame, Hits, Pointed, Press};
-use crate::app::{App, DRAW, ERASE, GLUE, MUTE, SELECT, SPLIT, STRETCH};
+use crate::app::App;
 use eframe::egui::{Pos2, Rect, pos2};
 use moody_model::{Crossfade, Cut, ItemId, Track, TrackId};
 
@@ -136,7 +136,7 @@ pub(super) struct Hit {
 }
 
 impl App {
-    /// The item of a track's own row under `p`, with any tool.
+    /// The item of a track's own row under `p`.
     pub(crate) fn item_hit(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<ItemId> {
         self.hit(lanes, p, rows).map(|hit| hit.item)
     }
@@ -230,16 +230,8 @@ impl App {
     pub(super) fn hits(&self, f: &Frame) -> Hits {
         let (lanes, rows, over) = (f.lanes, &f.rows, f.over);
         let xhit = over.and_then(|p| self.crossfade_at(lanes, p, rows));
-        let cut = over.filter(|_| self.tool == SELECT || self.tool == DRAW).and_then(|p| self.cut_at(lanes, p, rows));
-        let hit = over.and_then(|p| self.hit(lanes, p, rows)).filter(|_| xhit.is_none() || self.tool != SELECT);
-        let hit = hit.filter(|_| cut.is_none());
-        // The other tools work on what is under them in a lane row as on any item.
-        let tooled = [SPLIT, GLUE, ERASE, MUTE].contains(&self.tool);
-        // The Stretch tool too, on the take under it: a take is warped in its own row.
-        let hit = hit.or_else(|| {
-            let (item, _) = over.filter(|_| tooled || self.tool == STRETCH).and_then(|p| self.lane_hit(p, lanes))?;
-            Some(Hit { item, zone: Zone::Body, takes: None })
-        });
+        let cut = over.and_then(|p| self.cut_at(lanes, p, rows));
+        let hit = over.and_then(|p| self.hit(lanes, p, rows)).filter(|_| xhit.is_none() && cut.is_none());
         Hits { crossfade: xhit, cut, item: hit }
     }
 
@@ -247,7 +239,7 @@ impl App {
     pub(super) fn pointed(&self, f: &Frame) -> Pointed {
         let x_zone = match &self.press {
             Press::Crossfade { zone, .. } => Some(*zone),
-            _ => f.hits.crossfade.filter(|_| self.tool == SELECT).map(|(_, zone)| zone),
+            _ => f.hits.crossfade.map(|(_, zone)| zone),
         };
         let dragged_zone = match &self.press {
             Press::Item { zone, .. } => Some(*zone),
@@ -256,7 +248,7 @@ impl App {
         // A selected block of a folder's overview has an item's handles.
         let block_zone = match &self.press {
             Press::Block { zone, .. } => Some(*zone),
-            Press::None if self.tool == SELECT && f.hits.item.is_none() && f.hits.crossfade.is_none() => {
+            Press::None if f.hits.item.is_none() && f.hits.crossfade.is_none() => {
                 f.over.and_then(|p| self.block_at(f.lanes, p)).map(|(.., zone)| zone)
             }
             _ => None,
@@ -268,10 +260,9 @@ impl App {
         };
         // A swipe cuts the lanes under the pointer as it goes: those edges are not held.
         let swiping = matches!(self.press, Press::Swipe { .. });
-        let lane_zone = f.over.filter(|_| self.tool == SELECT && !swiping).and_then(|p| self.lane_zone_at(p, f.lanes));
+        let lane_zone = f.over.filter(|_| !swiping).and_then(|p| self.lane_zone_at(p, f.lanes));
         let lane_edge = lane_zone.map(|(_, zone)| zone);
-        let active_zone =
-            dragged_zone.or(f.hits.item.as_ref().filter(|_| self.tool == SELECT).map(|h| h.zone)).or(lane_edge).or(block_zone);
+        let active_zone = dragged_zone.or(f.hits.item.as_ref().map(|h| h.zone)).or(lane_edge).or(block_zone);
         Pointed { x_zone, cut, dragged_zone, lane_zone, active_zone }
     }
 }

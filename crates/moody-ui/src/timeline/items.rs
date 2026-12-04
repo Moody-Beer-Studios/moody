@@ -4,7 +4,7 @@
 use super::stretch::WarpGrab;
 use super::zones::Hit;
 use super::{Frame, Press, Release, XZone, Zone};
-use crate::app::{App, ERASE, GLUE, MUTE, SELECT, SPLIT, STRETCH};
+use crate::app::App;
 use crate::gestures::{CMD, CTRL, SHIFT};
 use crate::gestures::{Kind, Place, lanes, takes};
 use eframe::egui::{Pos2, Rect};
@@ -48,9 +48,9 @@ fn fade_args(seconds: f64, bend: Option<f64>) -> Value {
 }
 
 impl App {
-    /// A press on a crossfade with the Select tool.
+    /// A press on a crossfade.
     pub(super) fn press_crossfade(&mut self, f: &Frame, p: Pos2) -> bool {
-        let Some((x, zone)) = f.hits.crossfade.filter(|_| self.tool == SELECT) else { return false };
+        let Some((x, zone)) = f.hits.crossfade else { return false };
         // Both items are selected, which keeps them out of the snap points and
         // is what the crossfade actions work on.
         self.press_on(if zone == XZone::Body { lanes::XFADE_BODY } else { lanes::XFADE_EDGE });
@@ -96,110 +96,83 @@ impl App {
         }
     }
 
-    /// A press on an item: with the Select tool it selects it and may become a drag; the
-    /// other tools act on it at once.
+    /// A press on an item: it selects it and may become a drag; `⌥` alone cuts it there
+    /// on a click (`#tools`).
     pub(super) fn press_item(&mut self, f: &Frame, p: Pos2) -> bool {
         let Some(hit) = &f.hits.item else { return false };
         // A counterpart in an edit group is shown selected, and acts so (D-7).
         let selected = self.session.group_selection().items.contains(&hit.item);
         let only = |app: &mut App| app.session.view_mut().selection.items = [hit.item].into();
-        // `⌘⌥` on an audio item is the Stretch tool's press for Select (`#tools`): a marker
-        // added, dragged or (on one) removed; an edge stretches.
         let raw = f.mods;
         let audio = self.session.project().item(hit.item).is_some_and(|found| found.item.source().is_some());
-        // A warp marker's handle, at its foot, is taken hold of with Select as with Stretch:
-        // dragged, or with `⌥` removed (`#tools`).
+        // A warp marker's handle, at its foot, is taken hold of: dragged, or with `⌥`
+        // removed. `⌘⌥` on an audio item adds a marker, drags one, or (on one) removes
+        // it; on an edge it stretches (`#tools`). Each says what it took hold of itself:
+        // a marker is not the item's zone.
         let foot = self.session.project().item(hit.item).and_then(|found| self.marker_foot(f.lanes, found.item, p));
-        let plain_or_alt = !raw.command && !raw.shift && !raw.ctrl;
-        if self.tool == SELECT && audio && foot.is_some() && plain_or_alt {
+        // `⌘` alone on a foot is a drag that is not snapped.
+        let bare = !raw.shift && !raw.ctrl;
+        let stretch = bare && raw.alt && raw.command;
+        if audio && ((foot.is_some() && bare) || stretch) {
             self.press_stretch(f, p, hit.item, hit.zone);
             return true;
         }
-        if self.tool == SELECT && audio && raw.alt && raw.command && !raw.shift && !raw.ctrl {
-            self.press_stretch(f, p, hit.item, hit.zone);
-            return true;
-        }
-        // The Stretch tool says what it took hold of itself: a marker is not the item's zone.
-        if self.tool != STRETCH {
-            self.press_on(item_place(hit.zone));
-        }
+        self.press_on(item_place(hit.zone));
         // Named, the place may take REAPER's keys as Moody's (`gestures::reaper`).
         let mods = self.hand.mods();
         let edge = matches!(hit.zone, Zone::TrimL | Zone::TrimR);
-        if matches!(self.tool, SPLIT | GLUE | ERASE | MUTE) || (self.tool == SELECT && mods.shift) {
+        if mods.shift {
             self.does(Kind::Click);
         }
-        match self.tool {
-            // `⌃` on an edge of an audio item stretches it from there, as the Stretch tool does.
-            SELECT if edge && audio && mods.ctrl && !mods.mac_cmd => {
-                only(self);
-                if let Some(found) = self.session.project().item(hit.item) {
-                    let grab = WarpGrab::Edge(hit.zone == Zone::TrimL);
-                    self.press = Press::Warp { id: hit.item, at: p, orig: Box::new(found.item.clone()), grab, moved: false };
+        // `⌃` on an edge of an audio item stretches it from there.
+        if edge && audio && mods.ctrl && !mods.mac_cmd {
+            only(self);
+            if let Some(found) = self.session.project().item(hit.item) {
+                let grab = WarpGrab::Edge(hit.zone == Zone::TrimL);
+                self.press = Press::Warp { id: hit.item, at: p, orig: Box::new(found.item.clone()), grab, moved: false };
+            }
+            return true;
+        }
+        if mods.shift {
+            let items = &mut self.session.view_mut().selection.items;
+            if !items.remove(&hit.item) {
+                items.insert(hit.item);
+            }
+            return true;
+        }
+        let release = match (mods.command, selected) {
+            (true, true) => Release::Remove,
+            (true, false) => {
+                self.session.view_mut().selection.items.insert(hit.item);
+                Release::Keep
+            }
+            (false, selected) => {
+                if !selected {
+                    only(self);
                 }
+                Release::Only
             }
-            SELECT if mods.shift => {
-                let items = &mut self.session.view_mut().selection.items;
-                if !items.remove(&hit.item) {
-                    items.insert(hit.item);
-                }
-            }
-            SELECT => {
-                let release = match (mods.command, selected) {
-                    (true, true) => Release::Remove,
-                    (true, false) => {
-                        self.session.view_mut().selection.items.insert(hit.item);
-                        Release::Keep
-                    }
-                    (false, selected) => {
-                        if !selected {
-                            only(self);
-                        }
-                        Release::Only
-                    }
-                };
-                // `⌥` alone: a click cuts the item there, as the Split tool does; a drag copies.
-                let alone = mods.alt && !mods.command && !mods.ctrl;
-                let cut = alone.then(|| self.split_aim(f, hit, p));
-                if let Some(found) = self.session.project().item(hit.item) {
-                    self.press = Press::Item {
-                        id: hit.item,
-                        zone: hit.zone,
-                        at: p,
-                        orig: Box::new(found.item.clone()),
-                        moved: false,
-                        copy: mods.alt && hit.zone == Zone::Body,
-                        cut,
-                        bent: false,
-                        release,
-                    };
-                }
-            }
-            SPLIT => {
-                let (at, items) = self.split_aim(f, hit, p);
-                self.session.view_mut().selection.items = items;
-                // Snapped, the cut lands between notes; not snapped, exactly at the pointer.
-                self.act("item.split_at", json!({ "seconds": at, "exact": !f.snap }));
-            }
-            GLUE => {
-                only(self);
-                self.act("item.glue", Value::Null);
-            }
-            ERASE => {
-                only(self);
-                self.act("item.delete", Value::Null);
-            }
-            MUTE => {
-                only(self);
-                self.act("item.toggle_mute", Value::Null);
-            }
-            STRETCH => self.press_stretch(f, p, hit.item, hit.zone),
-            _ => {}
+        };
+        // `⌥` alone: a click cuts the item there; a drag copies.
+        let alone = mods.alt && !mods.command && !mods.ctrl;
+        let cut = alone.then(|| self.split_aim(f, hit, p));
+        if let Some(found) = self.session.project().item(hit.item) {
+            self.press = Press::Item {
+                id: hit.item,
+                zone: hit.zone,
+                at: p,
+                orig: Box::new(found.item.clone()),
+                moved: false,
+                copy: mods.alt && hit.zone == Zone::Body,
+                cut,
+                bent: false,
+                release,
+            };
         }
         true
     }
 
-    /// Where the Split tool asks to cut, pressed at `p` on `hit`, and what it cuts there: the
+    /// Where an `⌥`-click asks to cut, pressed at `p` on `hit`, and what it cuts there: the
     /// item, or in the own row of a track with takes every take, at one point.
     pub(super) fn split_aim(&self, f: &Frame, hit: &Hit, p: Pos2) -> (f64, BTreeSet<ItemId>) {
         let at = self.place_near(self.time_of(f.lanes, p.x), f.snap, &self.snap_points(true, true));
@@ -211,10 +184,17 @@ impl App {
         (at, items)
     }
 
-    /// Where a click of the Split tool at `p` would cut, as the split itself finds it: on
-    /// the grid, then just before a nearby attack unless exact.
+    /// Where an `⌥`-click at `p` would cut, as the split itself finds it: on the grid, then
+    /// just before a nearby attack unless exact.
     pub(super) fn split_preview(&self, f: &Frame, p: Pos2) -> Option<f64> {
-        let hit = f.hits.item.as_ref().filter(|_| self.tool == SPLIT && matches!(self.press, Press::None))?;
+        let m = f.mods;
+        let alone = m.alt && !m.command && !m.shift && !m.ctrl;
+        let hit = f.hits.item.as_ref().filter(|_| alone && matches!(self.press, Press::None))?;
+        // On a warp marker's foot `⌥` removes the marker instead.
+        let found = self.session.project().item(hit.item)?;
+        if found.item.source().is_some() && self.marker_foot(f.lanes, found.item, p).is_some() {
+            return None;
+        }
         let (at, items) = self.split_aim(f, hit, p);
         self.session.split_lands(&items, at, !f.snap)
     }
@@ -323,12 +303,12 @@ impl App {
         items
     }
 
-    /// Follows a drag from empty space with the Select tool: the band grows with the
+    /// Follows a drag from empty space: the band grows with the
     /// pointer and what it touches is selected, in addition to what was selected at the
     /// press when `add`.
     pub(super) fn drag_band(&mut self, p: Pos2, lanes: Rect, add: bool) {
         let Press::Empty { at, moved, base } = &mut self.press else { return };
-        if self.tool != SELECT || (!*moved && (p - *at).length() < 3.0) {
+        if !*moved && (p - *at).length() < 3.0 {
             return;
         }
         *moved = true;

@@ -7,8 +7,8 @@
 //! dB so that a drag of 0.1 dB a point stays under the pointer. Select drags the line's
 //! points up and down and selects a stretch of time off it, which `⌥↑` `⌥↓` and `⌫` then
 //! change the line over; the stretch selects the points inside it too, and a click selects a
-//! point, so that a drag on one moves them all (`#audio-gainsel`); Draw draws the line, Erase takes its points away, Mute mutes a
-//! stretch dragged over, Split cuts the item. Every change is one of the core's gain line
+//! point, so that a drag on one moves them all (`#audio-gainsel`). `⌥` draws the line and
+//! takes its points away; `⌘⌥` adds and moves warp markers. Every change is one of the core's gain line
 //! actions, previewed while dragged and one undo step when let go.
 //!
 //! Pitch: the notes found in the sound, on the piano roll's rows (`pitch.rs`).
@@ -16,7 +16,7 @@
 use super::draw::text_in;
 use super::press::EdPress;
 use super::{EditorLayout, GAP, HEAD_H, KEYS_W, RULER_H};
-use crate::app::{App, DRAW, ERASE, MUTE, SPLIT, STRETCH};
+use crate::app::App;
 use crate::finer::Finer;
 use crate::gestures::{Kind, SHIFT, editor as places};
 use crate::kit::State;
@@ -333,12 +333,11 @@ impl App {
         if layout.audio.as_ref().is_none_or(|w| w.view != AudioView::Waveform) || !layout.notes.contains(p) {
             return None;
         }
-        if let Some(icon) = self.wave_handle_icon(layout, item, p) {
+        if let Some(icon) = self.wave_handle_icon(layout, p) {
             return Some(icon);
         }
-        match (self.tool, self.gain_hit(layout, item, p)) {
-            (DRAW, _) => Some(CursorIcon::Crosshair),
-            (ERASE | SPLIT | MUTE | STRETCH, _) | (_, GainHit::Wave) => None,
+        match self.gain_hit(layout, item, p) {
+            GainHit::Wave => None,
             _ => Some(CursorIcon::ResizeVertical),
         }
     }
@@ -383,8 +382,10 @@ impl App {
         if self.wave_handle_press(p, layout, item, now) {
             return;
         }
-        if self.tool == STRETCH {
-            return self.wave_warp_press(p, layout, item, mods);
+        // `⌘⌥` is the stretch's press, as on an item in the lanes: a warp marker added,
+        // dragged or (on one) removed (`#tools`).
+        if mods.alt && mods.command && !mods.shift {
+            return self.wave_warp_press(p, layout, item);
         }
         let hit = self.gain_hit(layout, item, p);
         self.press_on(match hit {
@@ -396,50 +397,23 @@ impl App {
         let inside = t >= item.start && t <= item.end();
         let line = item.gain_line.clone();
         // `⌥` alone is the pencil: it takes a gain point away, and draws the line elsewhere.
-        let pencil = !matches!(self.tool, DRAW | ERASE | SPLIT | MUTE) && mods.alt && !mods.shift && !mods.command;
-        let tool = match hit {
-            GainHit::Point(_) if pencil => ERASE,
-            _ if pencil => DRAW,
-            _ => self.tool,
-        };
-        match tool {
-            DRAW if !inside => self.message = "the gain line is drawn inside the item: trim it to reach further".into(),
-            DRAW => {
+        let pencil = mods.alt && !mods.shift && !mods.command;
+        match hit {
+            _ if pencil && !matches!(hit, GainHit::Point(_)) && !inside => {
+                self.message = "the gain line is drawn inside the item: trim it to reach further".into()
+            }
+            GainHit::Point(i) if pencil => {
+                self.does(Kind::Click);
+                self.preview_line(id, without(&line, &[i]));
+                self.editor.press = EdPress::GainErase { item: id, line, gone: vec![i], last: p };
+            }
+            _ if pencil => {
                 self.does(Kind::Click);
                 let drawn = vec![(source_of(item, t), layout.gain_db_at(p.y))];
                 self.editor.label = Some(db_label(drawn[0].1, false));
                 let next = drawn_line(&line, &drawn);
                 self.editor.press = EdPress::GainDraw { at: p, item: id, line, drawn, last: p, moved: false };
                 self.preview_line(id, next);
-            }
-            ERASE => {
-                let gone = match hit {
-                    GainHit::Point(i) => vec![i],
-                    _ => Vec::new(),
-                };
-                if !gone.is_empty() {
-                    self.does(Kind::Click);
-                    self.preview_line(id, without(&line, &gone));
-                }
-                self.editor.press = EdPress::GainErase { item: id, line, gone, last: p };
-            }
-            SPLIT if !inside => self.message = "Split cuts inside the item".into(),
-            SPLIT => {
-                self.does(Kind::Click);
-                let snap = self.snaps(mods.command);
-                let at = self.editor_place(layout, p.x, snap);
-                self.session.view_mut().selection.items = [id].into();
-                self.act("item.split_at", json!({ "seconds": at, "exact": !snap }));
-                // The part pressed in is the one edited on, the view left where it is.
-                let lane = self.session.project().item(id).map(|f| f.lane.items.clone()).unwrap_or_default();
-                if let Some(part) = lane.iter().find(|i| i.start <= t && t < i.end() && i.source() == item.source()) {
-                    self.session.view_mut().selection.items = [part.id].into();
-                    (self.editor.item, self.editor.fitted) = (Some(part.id), Some(part.id));
-                }
-            }
-            MUTE => {
-                let from = t.clamp(item.start, item.end());
-                self.editor.press = EdPress::Stretch { at: p, from, mute: true, moved: false, kept: Vec::new() };
             }
             _ => {
                 let base = |i: usize| line.points()[i].v;
@@ -485,7 +459,7 @@ impl App {
                         let from = t.clamp(item.start, item.end());
                         // ⇧ or ⌘ at the press: the band adds to the points selected.
                         let kept = if mods.shift || mods.command { secs(&selected) } else { Vec::new() };
-                        self.editor.press = EdPress::Stretch { at: p, from, mute: false, moved: false, kept };
+                        self.editor.press = EdPress::Stretch { at: p, from, moved: false, kept };
                         return;
                     }
                 };
@@ -623,7 +597,7 @@ impl App {
                 self.editor_drags();
                 self.preview_line(id, next);
             }
-            EdPress::Stretch { at, from, mute, moved, kept } => {
+            EdPress::Stretch { at, from, moved, kept } => {
                 if !*moved && (p.x - at.x).abs() <= 3.0 {
                     return;
                 }
@@ -631,17 +605,13 @@ impl App {
                 *moved = true;
                 let to = layout.time_at(p.x).clamp(item.start, item.end());
                 let (a, b) = (from.min(to), from.max(to));
-                let (mute, mut chosen, kept) = (*mute, kept.clone(), kept.clone());
+                let (mut chosen, kept) = (kept.clone(), kept.clone());
                 if first {
-                    // Selecting reads ⇧ and ⌘ at the press; Mute reads nothing.
-                    if mute { self.editor_drags() } else { self.does(Kind::Drag) }
+                    // Selecting reads ⇧ and ⌘ at the press.
+                    self.does(Kind::Drag);
                 }
                 self.editor.stretch = Some((item.id, a, b));
                 let label = format!("{:.3} s", b - a);
-                if mute {
-                    self.editor.label = Some(label);
-                    return;
-                }
                 let inside: Vec<f64> =
                     item.gain_line.points().iter().map(|q| q.t).filter(|&s| (a..=b).contains(&time_of(&item, s))).collect();
                 let n = inside.len();
@@ -657,8 +627,8 @@ impl App {
         }
     }
 
-    /// Letting go of a press of the Waveform view: a click of the place, or the stretch
-    /// muted. What a drag previewed is committed after.
+    /// Letting go of a press of the Waveform view: a click of the place. What a drag
+    /// previewed is committed after.
     pub(super) fn wave_release(&mut self, press: &EdPress, layout: &EditorLayout, mods: Modifiers) {
         self.wave_handle_release(press);
         if let EdPress::GainMove { moved: false, item, then: Some(then), .. } = press {
@@ -674,16 +644,11 @@ impl App {
                 self.editor.pitch_sel = None;
                 self.act("cursor.set", json!({ "seconds": self.editor_place(layout, at.x, self.snaps(mods.command)) }));
             }
-            EdPress::Stretch { moved: false, mute: false, at, .. } => {
+            EdPress::Stretch { moved: false, at, .. } => {
                 self.does(Kind::Click);
                 self.editor.stretch = None;
                 self.editor.gain_sel = None;
                 self.act("cursor.set", json!({ "seconds": self.editor_place(layout, at.x, self.snaps(mods.command)) }));
-            }
-            EdPress::Stretch { moved: true, mute: true, .. } => {
-                if let Some((id, a, b)) = self.editor.stretch {
-                    self.act("item.mute_gain_over", json!({ "item": id.to_string(), "from": a, "to": b }));
-                }
             }
             _ => {}
         }

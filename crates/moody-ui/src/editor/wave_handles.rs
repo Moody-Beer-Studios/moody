@@ -3,18 +3,18 @@
 //! where it ends, sets its length sideways and bends it once pulled 6 points up or down; a
 //! double click there cycles its shape. The gain handle, a tab at the top in the middle of
 //! the item in sight with its level written in it, changes the item's gain by 0.1 dB a
-//! point, the tab saying the level as it goes; a double click puts it back to 0 dB. With the Stretch tool a click adds a warp
+//! point, the tab saying the level as it goes; a double click puts it back to 0 dB. With `⌘⌥` a click adds a warp
 //! marker (on a transient when one is near: here they are always shown), a drag on a marker
-//! moves it and the sound under it, a drag where there is none adds one and drags it, and
-//! `⌥`-click removes one. Each is the timeline's action, one undo step; the item is the one
+//! moves it and the sound under it, a drag where there is none adds one and drags it, and a
+//! click on one removes it. Each is the timeline's action, one undo step; the item is the one
 //! selected from the press, as on its ends.
 
 use super::EditorLayout;
 use super::press::EdPress;
 use super::wave::{AudioView, WaveLayout};
-use crate::app::{App, DRAW, ERASE, MUTE, SPLIT, STRETCH};
+use crate::app::App;
 use crate::gestures::{CMD, Kind, editor as places};
-use eframe::egui::{Align2, CursorIcon, FontId, Modifiers, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
+use eframe::egui::{Align2, CursorIcon, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_model::{Fade, Item};
 use serde_json::{Value, json};
 
@@ -119,11 +119,10 @@ impl App {
         layout.audio.as_ref().filter(|w| w.view == AudioView::Waveform)
     }
 
-    /// The handle a press at `p` takes with the tool held: those that do nothing else in
-    /// the waveform (Select, Range, Glue, Listen) take them.
+    /// The handle a press at `p` takes.
     pub(super) fn wave_handle_at(&self, layout: &EditorLayout, p: Pos2) -> Option<WaveHandle> {
         let w = Self::wave_handles(layout)?;
-        if matches!(self.tool, DRAW | ERASE | SPLIT | MUTE | STRETCH) || !layout.notes.contains(p) {
+        if !layout.notes.contains(p) {
             return None;
         }
         w.handles.at(p)
@@ -199,10 +198,10 @@ impl App {
         near.filter(|(_, d)| *d <= MARKER_REACH).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(t, _)| t)
     }
 
-    /// A press in the waveform with the Stretch tool: on a marker it is taken hold of, or
-    /// removed with `⌥`; elsewhere in the item one is added there, on release or as the drag
+    /// A `⌘⌥`-press in the waveform: on a marker it is taken hold of, and removed when let
+    /// go unmoved; elsewhere in the item one is added there, on release or as the drag
     /// starts.
-    pub(super) fn wave_warp_press(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, mods: Modifiers) {
+    pub(super) fn wave_warp_press(&mut self, p: Pos2, layout: &EditorLayout, item: &Item) {
         let marker = self.wave_marker_at(layout, item, p.x);
         self.press_on(if marker.is_some() { places::WAVE_MARKER } else { places::WAVEFORM });
         let t = layout.time_at(p.x);
@@ -212,10 +211,6 @@ impl App {
         }
         let id = item.id;
         self.session.view_mut().selection.items = [id].into();
-        if let (Some(at), true) = (marker, mods.alt) {
-            self.does(Kind::Click);
-            return self.act("item.remove_warp_marker", json!({ "item": id.to_string(), "at": at }));
-        }
         // On a transient within reach: that is where a marker is wanted.
         let from = marker.unwrap_or_else(|| {
             let reach = self.settings.num("snap_distance");
@@ -249,16 +244,16 @@ impl App {
                 self.does(Kind::Click);
                 self.act("item.add_warp_marker", json!({ "item": item.to_string(), "at": from }));
             }
+            EdPress::Warp { moved: false, marker: true, item, from, .. } => {
+                self.does(Kind::Click);
+                self.act("item.remove_warp_marker", json!({ "item": item.to_string(), "at": from }));
+            }
             _ => {}
         }
     }
 
-    /// What the pointer shows over the handles and, with Stretch, over a marker.
-    pub(super) fn wave_handle_icon(&self, layout: &EditorLayout, item: &Item, p: Pos2) -> Option<CursorIcon> {
-        if self.tool == STRETCH {
-            let on = Self::wave_handles(layout).is_some() && layout.notes.contains(p);
-            return (on && self.wave_marker_at(layout, item, p.x).is_some()).then_some(CursorIcon::ResizeHorizontal);
-        }
+    /// What the pointer shows over the handles.
+    pub(super) fn wave_handle_icon(&self, layout: &EditorLayout, p: Pos2) -> Option<CursorIcon> {
         match self.wave_handle_at(layout, p)? {
             WaveHandle::Gain => Some(CursorIcon::ResizeVertical),
             WaveHandle::FadeIn | WaveHandle::FadeOut => Some(CursorIcon::Crosshair),

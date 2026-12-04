@@ -78,10 +78,8 @@ fn a_note_held_across_a_cut_between_midi_takes_ends_there_and_a_click_brings_its
     let mut rig = keys("midi-takes-cut");
     let held = |rig: &Rig| played(rig.tracks()[0], &rig.tempo()).into_iter().find(|n| n.2 == 49).unwrap();
     assert_eq!(held(&rig), (500, 1000, 49), "held for three beats in its take, cut where the next take plays");
-    // A click with the Draw tool on take 1's muted piece from 1 to 2 s: it plays there too.
-    rig.key(Key::Num7, NONE);
-    rig.click(rig.on_lane(1.5, 0, 0.5), NONE);
-    rig.key(Key::Num1, NONE);
+    // An ⌥-click on take 1's muted piece from 1 to 2 s: it plays there too.
+    rig.click(rig.on_lane(1.5, 0, 0.5), ALT);
     assert_eq!(rig.app.session().undo_title(), Some("Play this take"));
     assert_eq!(rig.heard(0), [(0.0, 1.0, 0), (1.0, 2.0, 0), (2.0, 4.0, 2)]);
     assert_eq!(held(&rig), (500, 2000, 49), "its two pieces carry on: the note is whole again, cut or not");

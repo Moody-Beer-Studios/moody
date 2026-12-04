@@ -1,20 +1,19 @@
 //! Automation rows in the timeline (X-7): under a track's take rows while automation is
 //! shown (`A`), one row per lane with a quieter header that names it and says its value at
 //! the playhead. Where a row and its points are is `AutoRowLayout`, which drawing, pressing
-//! and the tests share. The Select tool picks points (`⇧` adds), drags them, and draws a
-//! rubber band over them from empty space. The Draw tool adds a point with a click and
+//! and the tests share. A press picks points (`⇧` adds), drags them, and draws a rubber
+//! band over them from empty space. `⌥` is the pencil: it adds a point with a click and
 //! draws a stretch with a drag: a point on each grid line the hand passed (`⌘`: wherever
 //! it went), less those a straight line between the others gives back, so that a ramp is
-//! two points and a curve a handful. The Erase tool deletes the point it is on, and the
-//! Range tool drags the automation inside the time range. With the Select tool `⌥` draws
-//! as the Draw tool does, except on the curve between two points, which `⌥`-dragging up or
+//! two points and a curve a handful; on a point it deletes it. `⇧⌥` inside the time range
+//! drags the automation there. On the curve between two points `⌥`-dragging up or
 //! down bends (as a fade's handle bends a fade: the curve follows the hand) and
 //! `⌥`-double-click straightens. Each gesture is an action, previewed while it lasts, and
 //! one undo step.
 
 use super::draw::{Paint, TrackRow};
 use super::{Frame, Press, Release};
-use crate::app::{App, DRAW, ERASE, RANGE, SELECT};
+use crate::app::App;
 use crate::gestures::{CMD, SHIFT};
 use crate::gestures::{Kind, automation as on};
 use crate::takes::Row;
@@ -37,7 +36,7 @@ pub(crate) const AUTO_GESTURES: &[&str] = &[
 
 /// How near a point a press takes it, points.
 const GRAB: f32 = 6.0;
-/// What the stroke of the Draw tool leaves out when it is thinned: points that lie this
+/// What a drawn stroke leaves out when it is thinned: points that lie this
 /// near, in points on screen, to a straight line between the ones kept; never less than
 /// `STROKE_LEAST` of the control's travel, in a row so tall that a point is less.
 const STROKE_THIN: f32 = 1.5;
@@ -155,8 +154,8 @@ impl App {
         AutoPoint::new(t, lane.value(row.pos_at(p.y)))
     }
 
-    /// A press on an automation row: its header selects the track; in the lane, what the
-    /// tool does there. Whether it was one.
+    /// A press on an automation row: its header selects the track; in the lane, a point,
+    /// the curve or empty space. Whether it was one.
     pub(super) fn press_automation(&mut self, f: &Frame, p: Pos2) -> bool {
         let Some(row) = self.auto_row_at(f.lanes, p) else { return false };
         if p.x < f.lanes.left() {
@@ -172,56 +171,41 @@ impl App {
             None if self.auto_segment_at(&row, p).is_some() => on::SEGMENT,
             None => on::EMPTY,
         };
-        // Outside the range the Range tool's press is not this row's.
-        if self.tool != RANGE {
+        // `⇧⌥` inside the range takes hold of the row's automation there, to move it with
+        // the range; outside it, the range is drawn as anywhere in the lanes.
+        let m = f.mods;
+        if m.shift && m.alt && !m.command && !m.ctrl {
+            let t = self.time_of(f.lanes, p.x);
+            let Some(range) = self.session.view().range.filter(|r| t >= r.0 && t <= r.1) else { return false };
             self.press_on(place);
+            self.press = Press::AutoRange { lane: row.lane, at: p, moved: false, from: range };
+            return true;
         }
+        self.press_on(place);
         let Some((_, lane)) = self.auto_lane(row.lane).map(|(o, l)| (o, l.clone())) else { return true };
-        match self.tool {
-            SELECT => match (hit, self.auto_segment_at(&row, p).filter(|_| f.mods.alt)) {
-                // `⌥` takes away what it would draw: the point goes, at the press, as with Erase.
-                (Some(n), _) if f.mods.alt && !f.mods.shift => {
-                    self.does(Kind::Click);
-                    self.autos.points.clear();
-                    self.act("automation.delete_points", json!({ "lane": row.lane.to_string(), "points": n.to_string() }));
-                }
-                (Some(n), _) => self.press_auto_point(row.lane, &lane, n, p, f.mods),
-                (None, Some(n)) => {
-                    // Up raises the curve, whichever way the segment goes.
-                    let up = if lane.points[n + 1].v > lane.points[n].v { 1.0 } else { -1.0 };
-                    self.press = Press::AutoBend { lane: row.lane, point: n, at: p, orig: lane.points[n].bend, up, moved: false };
-                }
-                // `⌥` draws, for a quick point without the Draw tool.
-                (None, None) if f.mods.alt => self.press_auto_draw(&row, &lane, p, f.snap),
-                (None, None) => {
-                    let add = f.mods.shift || f.mods.command;
-                    if !add {
-                        self.autos.points.clear();
-                    }
-                    let base = self.autos.points.clone();
-                    self.press = Press::AutoEmpty { at: p, base, add, moved: false };
-                }
-            },
-            DRAW => self.press_auto_draw(&row, &lane, p, f.snap),
-            ERASE => {
-                if let Some(n) = hit {
-                    self.does(Kind::Click);
-                    self.autos.points.clear();
-                    self.act("automation.delete_points", json!({ "lane": row.lane.to_string(), "points": n.to_string() }));
-                }
+        match (hit, self.auto_segment_at(&row, p).filter(|_| m.alt)) {
+            // `⌥` takes away what it would draw: the point goes, at the press.
+            (Some(n), _) if m.alt && !m.shift => {
+                self.does(Kind::Click);
+                self.autos.points.clear();
+                self.act("automation.delete_points", json!({ "lane": row.lane.to_string(), "points": n.to_string() }));
             }
-            RANGE => {
-                let t = self.time_of(f.lanes, p.x);
-                match self.session.view().range {
-                    Some(range) if t >= range.0 && t <= range.1 => {
-                        self.press_on(place);
-                        self.press = Press::AutoRange { lane: row.lane, at: p, moved: false, from: range }
-                    }
-                    // Elsewhere the Range tool draws a range, as on any lane.
-                    _ => return false,
-                }
+            (Some(n), _) => self.press_auto_point(row.lane, &lane, n, p, m),
+            (None, Some(n)) => {
+                // Up raises the curve, whichever way the segment goes.
+                let up = if lane.points[n + 1].v > lane.points[n].v { 1.0 } else { -1.0 };
+                self.press = Press::AutoBend { lane: row.lane, point: n, at: p, orig: lane.points[n].bend, up, moved: false };
             }
-            _ => {}
+            // `⌥`, the pencil, draws.
+            (None, None) if m.alt => self.press_auto_draw(&row, &lane, p, f.snap),
+            (None, None) => {
+                let add = m.shift || m.command;
+                if !add {
+                    self.autos.points.clear();
+                }
+                let base = self.autos.points.clone();
+                self.press = Press::AutoEmpty { at: p, base, add, moved: false };
+            }
         }
         true
     }
@@ -268,7 +252,7 @@ impl App {
         thin(lane, &points, tolerance)
     }
 
-    /// A press on point `n` with the Select tool: `⇧` takes it in or out of the selection
+    /// A press on point `n`: `⇧` takes it in or out of the selection
     /// at once, `⌘` after the press (it may become a drag, where `⌘` suspends snap).
     fn press_auto_point(&mut self, id: AutoId, lane: &AutoLane, n: usize, p: Pos2, mods: egui::Modifiers) {
         let mut chosen = self.auto_selected(id);
@@ -307,7 +291,7 @@ impl App {
             Press::AutoPoints { lane: id, at: p, orig: lane.points.clone(), grabbed: n, which, others, moved: false, release };
     }
 
-    /// Follows a drag on an automation row: points, a stroke of the Draw tool, or the
+    /// Follows a drag on an automation row: points, a drawn stroke, or the
     /// automation of the time range.
     pub(super) fn drag_automation(&mut self, p: Pos2, lanes: Rect, snap: bool, mods: egui::Modifiers) {
         if matches!(self.press, Press::AutoEmpty { .. }) {

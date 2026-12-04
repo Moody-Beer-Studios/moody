@@ -7,16 +7,16 @@ use eframe::egui::{self, Modifiers, vec2};
 const NONE: Modifiers = Modifiers::NONE;
 
 #[test]
-fn a_press_with_the_input_menu_open_closes_it_and_presses_no_tool_under_it() {
+fn a_press_with_the_input_menu_open_closes_it_and_presses_no_button_under_it() {
     let mut rig = Rig::with_tracks("pointer-input-menu", &["Kick"]);
     rig.click(rig.head(0).input.unwrap().center(), NONE);
     assert!(!rig.app.input_menu().is_empty());
-    let range = rig.app.layout().tools[1].center();
-    rig.click(range, NONE);
+    let snap = rig.app.layout().bar.snap.center();
+    rig.click(snap, NONE);
     assert!(rig.app.input_menu().is_empty(), "the press was the menu's");
-    assert_eq!(rig.app.tool(), 0, "and not the tool's as well");
-    rig.click(range, NONE);
-    assert_eq!(rig.app.tool(), 1);
+    assert_ne!(rig.app.setting("snap").as_deref(), Some("off"), "and not the button's as well");
+    rig.click(snap, NONE);
+    assert_eq!(rig.app.setting("snap").as_deref(), Some("off"));
 }
 
 #[test]
@@ -25,10 +25,10 @@ fn a_press_under_the_palette_closes_it_and_reaches_nothing_else() {
     rig.loaded();
     rig.key(egui::Key::K, Modifiers::COMMAND);
     assert!(rig.shows("Search actions"));
-    let (item, tool) = (rig.at(0.5, 0, 0.5), rig.app.layout().tools[2].center());
-    rig.click(tool, NONE);
+    let (item, snap) = (rig.at(0.5, 0, 0.5), rig.app.layout().bar.snap.center());
+    rig.click(snap, NONE);
     assert!(!rig.shows("Search actions"));
-    assert_eq!(rig.app.tool(), 0);
+    assert_ne!(rig.app.setting("snap").as_deref(), Some("off"));
     assert_eq!(rig.selected(), 0);
     rig.click(item, NONE);
     assert_eq!(rig.selected(), 1);

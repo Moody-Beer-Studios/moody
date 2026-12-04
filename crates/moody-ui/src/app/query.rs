@@ -46,7 +46,6 @@ impl App {
             lanes: self.lanes,
             split: self.split_shown,
             ruler: self.ruler_rect(self.lanes),
-            tools: self.top.layout.tools.clone(),
             inspector_button: self.top.layout.inspector,
             track_list_button: self.top.layout.track_list,
             bar: self.top.layout.clone(),
@@ -125,11 +124,6 @@ impl App {
     /// The key that runs a command or action, as shown to the user.
     pub fn shortcut(&self, id: &str) -> Option<String> {
         self.key_label(id)
-    }
-
-    /// The tool in hand, counted from 0 as in the tool bar.
-    pub fn tool(&self) -> usize {
-        self.tool
     }
 
     /// The last thing the window had to tell the user.

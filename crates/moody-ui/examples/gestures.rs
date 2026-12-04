@@ -95,8 +95,8 @@ fn main() {
   <section class="intro">
     <span class="eyebrow">Moody · as built</span>
     <h1>Every pointer gesture, by place</h1>
-    <p class="lede">{live} gestures on {} things that can be pointed at, in {} zones: what a click, a double click, a drag, a right click, the wheel and a drop do, with each tool and each modifier. {free} more are gestures that were looked at and do nothing, so they are free.</p>
-    <p class="lede">This page is written from the table the window itself goes by (<code>crates/moody-ui/src/gestures</code>): a handler names the place a press landed on and what the press turned out to be, the line for the tool held and the keys down at the press is looked up (a key the handler reads later, such as <kbd>⌘</kbd> against snapping, counts as it is then), and a gesture with no line fails the tests. So a line here cannot say something the code does not do with that place, tool and keys, and no two lines can answer the same gesture. What a line <i>says</i> it does is written by hand; the last column says whether a test ran it (<i>test</i>), only the code answers it (<i>code</i>), or it is said by the table alone, as a free gesture or what a hover shows (<i>table</i>): {held_by_test} of the {claimable} lines that a handler answers were run by the window tests, the others are held by the code only. What the keys mean, where meanings meet and what is free is summed up in the design page, <a href="https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x">Moody Window Layout</a>, in its section <code>#interactions</code>.</p>
+    <p class="lede">{live} gestures on {} things that can be pointed at, in {} zones: what a click, a double click, a drag, a right click, the wheel and a drop do, with each modifier. {free} more are gestures that were looked at and do nothing, so they are free.</p>
+    <p class="lede">This page is written from the table the window itself goes by (<code>crates/moody-ui/src/gestures</code>): a handler names the place a press landed on and what the press turned out to be, the line for the keys down at the press is looked up (a key the handler reads later, such as <kbd>⌘</kbd> against snapping, counts as it is then), and a gesture with no line fails the tests. So a line here cannot say something the code does not do with that place and keys, and no two lines can answer the same gesture. What a line <i>says</i> it does is written by hand; the last column says whether a test ran it (<i>test</i>), only the code answers it (<i>code</i>), or it is said by the table alone, as a free gesture or what a hover shows (<i>table</i>): {held_by_test} of the {claimable} lines that a handler answers were run by the window tests, the others are held by the code only. What the keys mean, where meanings meet and what is free is summed up in the design page, <a href="https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x">Moody Window Layout</a>, in its section <code>#interactions</code>.</p>
   </section>
 "#,
         places.len(),
@@ -108,7 +108,7 @@ fn main() {
         r#"  <section class="sec" id="grid">
     <div class="body">
       <h2>What is taken</h2>
-      <p>One line per thing that can be pointed at. A mark is a modifier that has a meaning there (rest on it to read which); <b class="mk">plain</b> is the gesture with no key held, or with keys that are not read; an outlined mark depends on the tool. A ring is a gesture that was looked at and does nothing there, so it is free; a dot has no line in the table: nothing answers it.</p>
+      <p>One line per thing that can be pointed at. A mark is a modifier that has a meaning there (rest on it to read which); <b class="mk">plain</b> is the gesture with no key held, or with keys that are not read. A ring is a gesture that was looked at and does nothing there, so it is free; a dot has no line in the table: nothing answers it.</p>
       <div class="tbl"><table class="imap"><thead><tr><th>On</th><th>Click</th><th>Double click</th><th>Drag</th><th>Right click</th><th>Wheel</th></tr></thead><tbody>"#,
     );
     for zone in &zones {
@@ -117,16 +117,12 @@ fn main() {
             let _ = write!(body, "<tr><td class=\"k\">{}</td>", esc(on));
             for column in COLUMNS {
                 let here: Vec<&Listed> = lines.iter().filter(|l| l.zone == *zone && l.on == *on && l.gesture == column).collect();
-                let mut marks: Vec<(String, bool, Vec<String>)> = Vec::new();
+                let mut marks: Vec<(String, Vec<String>)> = Vec::new();
                 for line in here.iter().filter(|l| !l.does.is_empty()) {
-                    let (mark, tooled) = (held(line), line.tools != "Any");
-                    let said = if tooled { format!("{}: {}", line.tools, line.does) } else { line.does.to_string() };
+                    let (mark, said) = (held(line), line.does.to_string());
                     match marks.iter_mut().find(|m| m.0 == mark) {
-                        Some(found) => {
-                            found.1 |= tooled;
-                            found.2.push(said);
-                        }
-                        None => marks.push((mark, tooled, vec![said])),
+                        Some(found) => found.1.push(said),
+                        None => marks.push((mark, vec![said])),
                     }
                 }
                 if marks.is_empty() {
@@ -134,10 +130,9 @@ fn main() {
                     continue;
                 }
                 body.push_str("<td>");
-                for (mark, tooled, said) in marks {
-                    let class = if tooled { "mk tl" } else { "mk" };
+                for (mark, said) in marks {
                     let mark = if mark.is_empty() { "plain".to_string() } else { mark };
-                    let _ = write!(body, "<b class=\"{class}\" title=\"{}\">{mark}</b>", esc(&said.join(" / ")));
+                    let _ = write!(body, "<b class=\"mk\" title=\"{}\">{mark}</b>", esc(&said.join(" / ")));
                 }
                 body.push_str("</td>");
             }
@@ -159,7 +154,7 @@ fn main() {
     <div class="body">
       <h2>The list</h2>
       <div class="ifilt" id="ifilt"><label>Zone <select data-f="z"><option value="">All</option>{}</select></label><label>Gesture <select data-f="g"><option value="">All</option>{}</select></label><label>Modifier <select data-f="m"><option value="">Any</option><option value="none">None</option><option value="ctrl">⌃ ctrl</option><option value="alt">⌥ alt</option><option value="shift">⇧ shift</option><option value="cmd">⌘ cmd</option></select></label><label>Does <select data-f="d"><option value="">Anything</option><option value="1">Something</option><option value="0">Nothing</option></select></label><label>Find <input type="search" data-f="q" placeholder="any word"></label><span class="n" id="icount"></span></div>
-      <div class="tbl"><table class="ilist" id="ilist"><thead><tr><th>Zone</th><th>On</th><th>Gesture</th><th>Tool</th><th>Does</th><th>Known from</th></tr></thead><tbody>"#,
+      <div class="tbl"><table class="ilist" id="ilist"><thead><tr><th>Zone</th><th>On</th><th>Gesture</th><th>Does</th><th>Known from</th></tr></thead><tbody>"#,
         options(&zones),
         options(&gestures),
     );
@@ -192,14 +187,13 @@ fn main() {
         };
         let _ = writeln!(
             body,
-            "<tr{} data-g=\"{}\" data-m=\"{}\"><td>{}</td><td class=\"k\">{}</td><td class=\"g\">{kbd}{}</td><td>{}</td><td>{does}{when}{also}{cursor}</td><td class=kn>{known}</td></tr>",
+            "<tr{} data-g=\"{}\" data-m=\"{}\"><td>{}</td><td class=\"k\">{}</td><td class=\"g\">{kbd}{}</td><td>{does}{when}{also}{cursor}</td><td class=kn>{known}</td></tr>",
             if dead { " class=\"dead\"" } else { "" },
             esc(line.gesture),
             held_names(line),
             esc(line.zone),
             esc(line.on),
             esc(line.gesture),
-            esc(&line.tools),
         );
     }
     body.push_str("</tbody></table></div>\n    </div>\n  </section>\n</div>\n");

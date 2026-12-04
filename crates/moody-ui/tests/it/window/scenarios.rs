@@ -130,14 +130,19 @@ impl Scene {
         self.rig.on_lane(bar(b), lane.unwrap_or_else(|| panic!("take {take} is on no lane")), 0.6)
     }
 
-    /// The swipe with the Draw tool: the lane of `take` plays from bar `from` to bar `to`.
+    /// A swipe: the lane of `take` plays from bar `from` to bar `to`.
     fn swipe(&mut self, take: usize, from: f64, to: f64) {
-        let (a, b) = (self.on_take(take, from), self.on_take(take, to));
+        let (mut a, b) = (self.on_take(take, from), self.on_take(take, to));
+        // On the take's edge a press trims it: the swipe sets out just inside.
+        let t = bar(from);
+        if self.track().items().any(|i| self.take_of(i) == take && ((i.start - t).abs() < 1e-3 || (i.end() - t).abs() < 1e-3)) {
+            a.x += 7.0 * (b.x - a.x).signum();
+        }
         self.rig.wait(1.0);
         self.rig.swipe(a, b);
     }
 
-    /// `⌥`-double-click with the Select tool on the piece of `take` at bar `b`, in its lane.
+    /// `⌥`-double-click on the piece of `take` at bar `b`, in its lane.
     fn choose(&mut self, take: usize, b: f64) {
         let at = self.on_take(take, b);
         self.rig.wait(1.0);
@@ -191,13 +196,11 @@ fn g1_mistakes_are_fixed_with_punches_and_the_first_attempt_comes_back_with_one_
     // 4. The long take, with the last punch at 5–6 and the fix at 11–12.
     assert_eq!(scene.heard(), [(1, 1.0, 5.0), (3, 5.0, 7.0), (1, 7.0, 11.0), (4, 11.0, 13.0), (1, 13.0, 17.0)]);
     assert_eq!(scene.track().lanes.len(), 3, "the fix at 11–12 found room on the second lane");
-    // 5. The first attempt at 5–6 after all: one click on it with the Draw tool.
+    // 5. The first attempt at 5–6 after all: one ⌥-click on it.
     let first = scene.on_take(2, 5.5);
-    scene.rig.key(Key::Num7, NONE);
-    scene.rig.click(first, NONE);
-    scene.rig.key(Key::Num1, NONE);
+    scene.rig.click(first, ALT);
     assert_eq!(scene.heard(), [(1, 1.0, 5.0), (2, 5.0, 7.0), (1, 7.0, 11.0), (4, 11.0, 13.0), (1, 13.0, 17.0)]);
-    // And back with the Select tool's `⌥`-double-click, one undo step each.
+    // And back with `⌥`-double-click, one undo step each.
     scene.choose(3, 5.5);
     assert_eq!(scene.at(5.5), 3);
     scene.undo();
@@ -370,14 +373,12 @@ fn v3_a_word_is_moved_and_another_stretched_on_its_own_piece() {
     assert_eq!(scene.piece(1, 2.75).len, after.len);
     let cut = scene.track().cuts().into_iter().find(|c| c.left == word.id).unwrap();
     assert!(near(cut.fade, by), "{cut:?}");
-    // 2. A word that ends too soon is stretched to end later, with the Stretch tool on its
-    // edge: the piece alone.
+    // 2. A word that ends too soon is stretched to end later, with ⌘⌥ on its edge: the
+    // piece alone.
     let short = scene.piece(1, 1.5);
-    scene.rig.key(Key::Num8, NONE);
     let edge = scene.rig.at(short.end(), 0, 0.6) - vec2(2.0, 0.0);
     scene.rig.wait(1.0);
-    scene.rig.drag(edge, edge + vec2(5.0, 0.0), CMD);
-    scene.rig.key(Key::Num1, NONE);
+    scene.rig.drag(edge, edge + vec2(5.0, 0.0), Modifiers { alt: true, ..CMD });
     let long = scene.piece(1, 1.5);
     assert!(long.len > short.len + 0.05 && long.start == short.start, "{} against {}", long.len, short.len);
     assert_eq!(scene.piece(1, 2.25), moved);

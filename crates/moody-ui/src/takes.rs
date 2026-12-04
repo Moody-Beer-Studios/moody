@@ -2,7 +2,7 @@
 //! its lanes under it, and the swipe, click and take-moving gestures. The top row of a
 //! track with takes shows what plays, as the engine plays it.
 
-use crate::app::{App, DRAW, MAX_TRACK_H, MIN_TRACK_H, Rename, SELECT};
+use crate::app::{App, MAX_TRACK_H, MIN_TRACK_H, Rename};
 use crate::gestures::{CMD, CTRL};
 use crate::gestures::{Kind, Place, takes as on};
 use crate::theme::tint;
@@ -64,15 +64,10 @@ impl Row {
     pub fn sub_rows(&self) -> usize {
         if self.lanes.is_empty() { 0 } else { self.lanes.len() + self.spare as usize }
     }
-
-    /// Whether the lane row `n` is that empty one.
-    pub fn is_drop_row(&self, n: usize) -> bool {
-        self.spare && !self.lanes.is_empty() && n == self.lanes.len()
-    }
 }
 
 /// What a height in the lanes is over: a track's own row, or one of its lane rows, the
-/// empty one under them included (`Row::is_drop_row`).
+/// empty one under them included.
 pub(crate) struct Spot {
     pub row: usize,
     pub lane: Option<usize>,
@@ -299,37 +294,28 @@ impl App {
         true
     }
 
-    /// Whether `p` is over the row of a lane, where the Draw tool swipes: not the empty row
-    /// under them.
-    pub(crate) fn lane_row_at(&self, p: Pos2, lanes: Rect) -> bool {
-        let Some(Spot { row, lane: Some(n) }) = self.spot(p.y - lanes.top() + self.scroll_y) else { return false };
-        !self.track_rows()[row].is_drop_row(n)
-    }
-
-    /// A press in the lanes that belongs to takes. With the Draw tool a press on a lane
-    /// row begins a swipe, or is a click on a piece. With the Select tool the items
-    /// in lane rows are worked as on any track where a zone trims, fades or sets the gain;
-    /// the body swipes the comp when dragged sideways and is lifted to another lane when
-    /// dragged up or down (`drag_takes`). Returns whether it was one of these.
+    /// A press in the lanes that belongs to takes: the items in lane rows are worked as on
+    /// any track where a zone trims, fades or sets the gain; the body swipes the comp when
+    /// dragged sideways and is lifted to another lane when dragged up or down
+    /// (`drag_takes`). `⌥` beside the takes of a lane row swipes from there, as the pencil
+    /// draws where nothing is. Returns whether it was one of these.
     pub(crate) fn press_takes(&mut self, p: Pos2, lanes: Rect, snap: bool, mods: egui::Modifiers) -> bool {
-        if !(self.tool == SELECT || self.tool == DRAW) || !lanes.contains(p) {
+        if !lanes.contains(p) {
             return false;
         }
-        if self.tool == DRAW {
-            let Some(Spot { row, lane: Some(n) }) = self.spot(p.y - lanes.top() + self.scroll_y) else { return false };
-            // A swipe on the empty row has no lane to give the range to, and starts nothing.
-            let Some(&lane) = self.track_rows()[row].lanes.get(n) else {
-                self.press_on(on::NEW_ROW);
-                return true;
-            };
-            let on_take = self.lane_hit(p, lanes).map(|(_, zone)| zone);
-            self.press_on(if on_take.is_some() { take_place(on_take) } else { on::ROW_EMPTY });
-            let at = self.time_of(lanes, p.x);
-            let from = self.place_near(at, snap, &self.snap_points(false, false));
+        let zone = self.lane_zone_at(p, lanes);
+        if zone.is_none()
+            && self.lane_hit(p, lanes).is_none()
+            && mods.alt
+            && !(mods.shift || mods.command || mods.ctrl)
+            && let Some(Spot { row, lane: Some(n) }) = self.spot(p.y - lanes.top() + self.scroll_y)
+            && let Some(&lane) = self.track_rows()[row].lanes.get(n)
+        {
+            self.press_on(on::ROW_EMPTY);
+            let from = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));
             self.press = Press::Swipe { lane, from, at: p, moved: false };
             return true;
         }
-        let zone = self.lane_zone_at(p, lanes);
         let Some((id, _)) = zone.or_else(|| self.lane_hit(p, lanes)) else { return false };
         let Some(found) = self.session.project().item(id) else { return false };
         let (track, orig) = (found.track.id, Box::new(found.item.clone()));
@@ -390,7 +376,7 @@ impl App {
     /// moved goes to the lane row under it. Both as previews, so the gesture is one undo
     /// step.
     pub(crate) fn drag_takes(&mut self, p: Pos2, lanes: Rect, snap: bool, slip: bool) {
-        // The body of a take with the Select tool: the first `DECIDE` points say whether
+        // The body of a take: the first `DECIDE` points say whether
         // the drag swipes the comp (sideways) or lifts the take (up or down), and it does
         // not change its mind. A copy (`⌥`) and a slip (`⌃`) are neither.
         const DECIDE: f32 = 6.0;

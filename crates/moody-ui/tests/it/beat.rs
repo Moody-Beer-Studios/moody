@@ -116,10 +116,10 @@ fn add_instrument(s: &mut Show, name: &str) -> usize {
 
 /// Draws a bar's empty MIDI item at the start of `row` and opens it in the Editor.
 fn draw_item(s: &mut Show, row: usize) -> moody_model::ItemId {
-    s.key(Key::Num7, "7");
+    s.hold_down(ALT, "⌥");
     s.click(s.rig.at(0.04, row, 0.5));
     assert_eq!(s.rig.items(row)[0].start, 0.0, "the item starts on bar 1");
-    s.key(Key::Num1, "1");
+    s.let_go();
     s.glide(s.rig.at(1.0, row, 0.5));
     for pressed in [true, false, true, false] {
         s.button(pressed);
@@ -135,11 +135,11 @@ fn beat_storyboard(s: &mut Show) {
     s.say("A new idea. ⌘K adds an instrument track: EZdrummer 3");
     s.hold(1.2);
     let drums = add_instrument(s, "EZdrummer");
-    s.say("The Draw tool (7) makes a MIDI item; a double-click opens it in the Editor");
+    s.say("An ⌥-click makes a MIDI item; a double-click opens it in the Editor");
     let beat = draw_item(s, drums);
-    s.say("A drum plug-in gets the drum grid: a click in a row is a hit");
+    s.say("A drum plug-in gets the drum grid: an ⌥-click in a row is a hit");
     s.hold(0.8);
-    s.key(Key::Num7, "7");
+    s.hold_down(ALT, "⌥");
     let hits: [(u8, &[usize]); 4] = [(36, &[0, 3, 6, 10]), (38, &[4, 12, 15]), (42, &[0, 2, 4, 6, 8, 10, 12]), (46, &[14])];
     for (pitch, steps) in hits {
         for step in steps {
@@ -152,6 +152,7 @@ fn beat_storyboard(s: &mut Show) {
         s.hold(0.3);
     }
     assert_eq!(s.rig.notes_of(beat).len(), 15, "{:?}", s.rig.notes_of(beat));
+    s.let_go();
 
     s.scene("Synth");
     s.say("A second instrument track: Surge XT");
@@ -176,8 +177,8 @@ fn beat_storyboard(s: &mut Show) {
         s.step(vec![]);
     }
     s.hold(0.4);
-    s.say("Drag with the Draw tool for a note as long as the drag");
-    s.key(Key::Num7, "7");
+    s.say("⌥-drag for a note as long as the drag");
+    s.hold_down(ALT, "⌥");
     let notes: [(usize, usize, u8); 7] = [(0, 3, 45), (3, 2, 45), (6, 2, 57), (8, 2, 45), (10, 2, 48), (12, 2, 50), (14, 2, 52)];
     for (step, len, pitch) in notes {
         let from = s.rig.in_editor(step as f64 * STEP + 0.01, pitch);
@@ -186,13 +187,14 @@ fn beat_storyboard(s: &mut Show) {
     }
     eprintln!("line: {:?}", s.rig.notes_of(line));
     assert_eq!(s.rig.notes_of(line).len(), 7);
+    s.let_go();
 
     s.scene("Playback");
-    s.say("The Range tool (2) marks the bar; L loops it");
-    s.key(Key::Num2, "2");
+    s.say("⇧⌥-drag marks the bar; L loops it");
+    s.hold_down(PEN, "⇧⌥");
     s.drag(s.rig.at(0.02, drums, 0.5), s.rig.at(BAR, drums, 0.5), 0.7);
+    s.let_go();
     s.key(Key::L, "L");
-    s.key(Key::Num1, "1");
     // The kit's samples are read by now, without a frame passing.
     settle(s, 6.0);
     s.say("Space plays: the drums and the bass line, round and round");
@@ -266,13 +268,13 @@ fn key_storyboard(s: &mut Show) {
     s.hold(2.2);
 
     s.scene("In key");
-    s.say("Draw (7): the light rows show where the key's notes are");
-    s.key(Key::Num7, "7");
+    s.say("⌥ draws: the light rows show where the key's notes are");
+    s.hold_down(ALT, "⌥");
     draw_line(s, line, &[(0, 2, 69), (2, 1, 72), (3, 1, 71), (4, 2, 72), (6, 2, 64)]);
     draw_line(s, line, &[(8, 2, 65), (10, 1, 64), (11, 1, 62), (12, 2, 60)]);
     s.say("Nothing is forced: a G# on a dark row is drawn red, as a note outside the key");
     draw_line(s, line, &[(14, 2, 68)]);
-    s.key(Key::Num1, "1");
+    s.let_go();
     s.hold(1.2);
 
     s.scene("Key changes");
@@ -284,10 +286,10 @@ fn key_storyboard(s: &mut Show) {
     s.say("Each bar of the piano roll is lit by the key in force there");
     s.glide(s.rig.editor().notes.center());
     s.hold(2.4);
-    s.key(Key::Num7, "7");
+    s.hold_down(ALT, "⌥");
     draw_line(s, line, &[(16, 2, 64), (18, 1, 66), (19, 1, 68), (20, 2, 69), (22, 2, 71)]);
     draw_line(s, line, &[(24, 2, 71), (26, 1, 68), (27, 1, 66), (28, 4, 64)]);
-    s.key(Key::Num1, "1");
+    s.let_go();
     s.say("A key change is dragged along the bars like a signature: E major out and back to bar 4");
     let l = s.rig.app.layout();
     let x = |secs: f64| l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32 + 12.0;
@@ -297,11 +299,11 @@ fn key_storyboard(s: &mut Show) {
     s.hold(0.6);
 
     s.scene("Playback");
-    s.say("The Range tool (2) marks the four bars; L loops them; Space plays");
-    s.key(Key::Num2, "2");
+    s.say("⇧⌥-drag marks the four bars; L loops them; Space plays");
+    s.hold_down(PEN, "⇧⌥");
     s.drag(s.rig.at(0.02, synth, 0.5), s.rig.at(4.0 * BAR, synth, 0.5), 0.8);
+    s.let_go();
     s.key(Key::L, "L");
-    s.key(Key::Num1, "1");
     settle(s, 1.0);
     s.key(Key::Enter, "↩");
     s.key(Key::Space, "Space");

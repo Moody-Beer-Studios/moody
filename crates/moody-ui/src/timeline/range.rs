@@ -2,7 +2,7 @@
 //! and dragging its edges, and drawing it over the lanes and in the ruler.
 
 use super::{Frame, Press, RULER_H};
-use crate::app::{App, RANGE};
+use crate::app::App;
 use crate::gestures::CMD;
 use crate::gestures::{Kind, lanes, ruler};
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Shape, Stroke, pos2};
@@ -16,8 +16,9 @@ impl App {
         const ON_RANGE: [&str; 5] = ["range.cut", "range.copy", "range.delete_time", "range.insert_silence", "range.duplicate"];
         let title = self.session.action(id)?.title;
         if ON_RANGE.contains(&id) && self.session.view().range.is_none() {
-            let tool = self.key_label("tool.range").map_or(String::new(), |key| format!(" ({key})"));
-            return Some(format!("{title} works on a time range across all tracks: draw one with the Range tool{tool}"));
+            return Some(format!(
+                "{title} works on a time range across all tracks: draw one in the lower half of the ruler, or ⇧⌥-drag in the lanes"
+            ));
         }
         if id == "range.paste" && self.session.clipboard().is_none() {
             return Some(match self.session.note_clip() {
@@ -110,7 +111,7 @@ impl App {
     }
 
     /// The far end of the range when `p` is on one of its markers in the ruler, which a
-    /// drag then moves, with any tool.
+    /// drag then moves.
     pub(super) fn marker_at(&self, p: Pos2, lanes: Rect) -> Option<f64> {
         let (start, end) = self.session.view().range?;
         let (a, b) = self.range_markers(lanes)?;
@@ -125,12 +126,12 @@ impl App {
     }
 
     /// The time a press on the range starts from: the far end when `p` is on an edge of
-    /// the range and the Range tool is in hand, else the snapped time under `p`.
+    /// the range in the lanes, else the snapped time under `p`.
     pub(super) fn range_anchor(&self, p: Pos2, lanes: Rect, snap: bool) -> (f64, bool) {
         let at = |app: &Self| app.place_near(app.time_of(lanes, p.x), snap, &app.snap_points(false, false));
         let x = |t: f64| self.x_of(lanes, t);
         let edge =
-            self.session.view().range.filter(|_| self.tool == RANGE).and_then(|(a, b)| {
+            self.session.view().range.filter(|_| lanes.contains(p)).and_then(|(a, b)| {
                 [(a, b), (b, a)].into_iter().find(|(near, _)| (x(*near) - p.x).abs() <= 5.0).map(|(_, far)| far)
             });
         match edge {
@@ -155,7 +156,8 @@ impl App {
     }
 
     /// A press in the ruler. A marker of the range moves that edge; elsewhere the press
-    /// places the playhead, and in the lower half, or with the Range tool, draws the range.
+    /// places the playhead, and in the lower half draws the range; `⌥` in the upper half
+    /// listens.
     pub(super) fn press_ruler(&mut self, f: &Frame, p: Pos2) -> bool {
         let (rect, lanes, snap) = (f.rect, f.lanes, f.snap);
         if !(p.y < rect.top() + RULER_H && p.x >= lanes.left()) {
@@ -178,11 +180,11 @@ impl App {
         } else {
             ruler::UPPER
         });
-        // `⌥` held in the upper half listens, as the Listen tool did: the whole mix from
-        // there until let go, then the playhead and the transport as they were (`#tools`).
+        // `⌥` held in the upper half listens: the whole mix from there until let go, then
+        // the playhead and the transport as they were (`#tools`).
         let m = f.mods;
-        if !on_band && !lower && self.tool != RANGE && m.alt && !m.command && !m.shift && !m.ctrl {
-            self.start_listen(f, p, None);
+        if !on_band && !lower && m.alt && !m.command && !m.shift && !m.ctrl {
+            self.start_listen(f, p);
             return true;
         }
         if !on_band {
@@ -190,30 +192,26 @@ impl App {
             let at = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));
             self.act("cursor.set", json!({ "seconds": at }));
         }
-        // The lower half of the ruler draws the range with any tool; its upper
-        // half only places the playhead.
-        if self.tool == RANGE || lower {
-            let (anchor, edge) = self.range_anchor(p, lanes, snap);
+        // The lower half of the ruler draws the range; its upper half only places the
+        // playhead.
+        if lower {
+            let (anchor, _) = self.range_anchor(p, lanes, snap);
             let before = self.session.view().range;
-            let click_clears = self.tool == RANGE && !edge && !on_band;
-            self.press = Press::Range { anchor, at: p, moved: false, before, click_clears, click_toggles: on_band };
+            self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: false, click_toggles: on_band };
         }
         true
     }
 
-    /// A press in the lanes with the Range tool draws the range, or moves the edge it is on.
-    pub(super) fn press_range_tool(&mut self, f: &Frame, p: Pos2) -> bool {
-        // `⇧⌥` draws the range with the Select tool, from anywhere in the lanes (`#tools`).
-        let pencil = self.tool == crate::app::SELECT && f.mods.shift && f.mods.alt && !f.mods.ctrl;
-        if !((self.tool == RANGE || pencil) && f.lanes.contains(p)) {
+    /// A `⇧⌥`-press in the lanes draws the range from anywhere, or moves the edge it is on
+    /// (`#tools`).
+    pub(super) fn press_range_pencil(&mut self, f: &Frame, p: Pos2) -> bool {
+        if !(f.mods.shift && f.mods.alt && !f.mods.ctrl && f.lanes.contains(p)) {
             return false;
         }
         let (anchor, edge) = self.range_anchor(p, f.lanes, f.snap);
         let before = self.session.view().range;
         self.press_on(if edge { lanes::RANGE_EDGE } else { lanes::RANGED });
-        if !pencil {
-            self.range_on_folder(f.lanes, p);
-        }
+        self.range_on_folder(f.lanes, p);
         self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: !edge, click_toggles: false };
         true
     }

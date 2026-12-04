@@ -11,7 +11,7 @@
 //! ```
 //!
 //! A step is an action of the session or another macro. The window's own commands
-//! (transport, panels, tools, settings) are not edits of the project and cannot be steps:
+//! (transport, panels, settings) are not edits of the project and cannot be steps:
 //! a macro is one undo step, and they have nothing to undo. Anything in the file that
 //! cannot be used is reported with its line, and the rest is used.
 
@@ -40,7 +40,7 @@ pub(crate) const HEADER: &str = "\
 # ]
 #
 # A step is an edit of the project. The window's own commands (play, record, panels,
-# tools, zoom, settings) cannot be steps, nor can undo and redo.
+# zoom, settings) cannot be steps, nor can undo and redo.
 
 [macro.short_fades]
 title = \"Short fades on the selected items\"

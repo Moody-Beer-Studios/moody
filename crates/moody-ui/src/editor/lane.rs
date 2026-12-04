@@ -11,15 +11,15 @@
 //! Remove lane are in it too, and the border over a lane drags its height. Which lanes a
 //! track shows, and how high, is kept with the view.
 //!
-//! Select takes an event (`⇧` or `⌘` adds it or takes it out) and drags the selected in time
-//! and value (`⇧` finer in value, `⌘` off the grid); a band from empty space selects; `⌥`
-//! draws. Draw writes an event at every grid step it passes, at the pointer's height, over
-//! what was there; Erase deletes what it passes. Every other tool works as Select. Each is
+//! A press takes an event (`⇧` or `⌘` adds it or takes it out) and drags the selected in
+//! time and value (`⇧` finer in value, `⌘` off the grid); a band from empty space selects.
+//! `⌥` is the pencil: from empty space it writes an event at every grid step it passes, at
+//! the pointer's height, over what was there; from an event it deletes what it passes. Each is
 //! one of the core's `control.*` actions, previewed while it is dragged.
 
 use super::EditorLayout;
 use super::press::EdPress;
-use crate::app::{App, DRAW, ERASE};
+use crate::app::App;
 use crate::context::Target;
 use crate::finer::{FINE, Finer};
 use crate::gestures::{CMD, Kind, editor as places};
@@ -403,14 +403,13 @@ impl App {
         let hit = near.min_by(|a, b| (a.1 - p).length().total_cmp(&(b.1 - p).length())).copied();
         let place = if hit.is_some() { places::CONTROL_EVENT } else { places::CONTROL_LANE };
         let id = item.id;
-        // `⌥` alone on an event is the pencil taking it away, as the Erase tool does.
-        let pencil_erase = mods.alt && hit.is_some() && !mods.shift && !mods.command;
-        if self.tool == ERASE || pencil_erase {
+        // `⌥` alone on an event is the pencil taking it away; elsewhere it draws.
+        if mods.alt && hit.is_some() && !mods.shift && !mods.command {
             self.did(place, Kind::Click);
             self.editor.press = EdPress::ControlErase { lane: ln, which: Vec::new(), last: None };
             return self.drag_control_erase(p, layout);
         }
-        if self.tool == DRAW || (mods.alt && hit.is_none()) {
+        if mods.alt && hit.is_none() {
             self.did(place, Kind::Click);
             self.select_events(id, []);
             self.editor.press = EdPress::ControlDraw { lane: ln, drawn: BTreeMap::new(), last: None };
@@ -515,7 +514,7 @@ impl App {
         }
     }
 
-    /// Draw: an event at every grid step the pointer has passed, at its height there.
+    /// Drawing: an event at every grid step the pointer has passed, at its height there.
     fn drag_control_draw(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, kind: ControlKind) {
         let tempo = self.tempo();
         let step = self.editor_grid();
@@ -559,7 +558,7 @@ impl App {
         self.editor_preview("control.draw", args);
     }
 
-    /// Erase: every event the pointer passes within reach of.
+    /// Erasing: every event the pointer passes within reach of.
     fn drag_control_erase(&mut self, p: Pos2, layout: &EditorLayout) {
         let Some(id) = layout.item else { return };
         // The events as before the press: their places are what the action names.
@@ -1046,7 +1045,7 @@ impl App {
             clip.text(at, eframe::egui::Align2::RIGHT_TOP, "also automated on the track", font, t.dim);
         }
         if control.events.is_empty() {
-            let says = format!("No {} in this item: the Draw tool or an ⌥-drag draws it", control.name.to_lowercase());
+            let says = format!("No {} in this item: an ⌥-drag draws it", control.name.to_lowercase());
             let font = eframe::egui::FontId::proportional(10.0);
             let galley = crate::scroll::fitted(painter, says, font, t.faint, lane.width() - 20.0);
             clip.galley(pos2(lane.left() + 10.0, lane.center().y - galley.size().y / 2.0), galley, t.faint);

@@ -153,7 +153,7 @@ pub(crate) fn icon_chip(painter: &Painter, rect: Rect, icon: Icon, text: &str, i
     painter.galley(pos2(left + CHIP_ICON + 1.0, rect.center().y - galley.size().y * 0.5), galley, ink);
 }
 
-/// The ground of a group of buttons, the nine tools or Shown and Path: one rounded field
+/// The ground of a group of buttons, such as Shown and Path: one rounded field
 /// a little larger than the buttons in `first`..`last`.
 pub(crate) fn group(painter: &Painter, t: &Theme, first: Rect, last: Rect) {
     painter.rect_filled(first.union(last).expand(GROUP_PAD), GROUP_R, t.button);
@@ -254,7 +254,7 @@ pub(crate) fn cancel(painter: &Painter, t: &Theme, rect: Rect) {
     painter.line_segment([c.right_top(), c.left_bottom()], stroke);
 }
 
-/// A menu's mark at the right end of a button: the tool that stands for the nine.
+/// A menu's mark at the right end of a button.
 pub(crate) fn menu_mark(painter: &Painter, rect: Rect, ink: Color32) {
     Icon::Down.draw(painter, pos2(rect.right() - 7.0, rect.center().y), 10.0, ink);
 }

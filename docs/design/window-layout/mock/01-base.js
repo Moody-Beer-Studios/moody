@@ -195,7 +195,7 @@ const TP = { // top bar pieces
   tempo: { name: 'Tempo and signature', icon: 'click' }, key: { name: 'Key', icon: 'key' }, click: { name: 'Click', icon: 'click' }, marker: { name: 'Add marker', icon: 'marker' },
   snap: { name: 'Snap', icon: 'snap' }, load: { name: 'DSP load', icon: 'load' }, left_zone: { name: 'Inspector and track list', icon: 'inspector' }, search: { name: 'Palette', icon: 'search' }, comments: { name: 'Show or hide comments', icon: 'comment' },
 };
-const TPRESET = { left: ['left_zone', 'tools', '-undo'], centre: ['transport', 'loop', 'position', 'tempo', '-key', 'click', '-marker'], right: ['snap', 'comments', '-load', 'search'] };
+const TPRESET = { left: ['left_zone', '-undo'], centre: ['transport', 'loop', 'position', 'tempo', '-key', 'click', '-marker'], right: ['snap', 'comments', '-load', 'search'] };
 const SP = { // status pieces
   lower_zone: { name: 'The panels’ buttons', icon: 'mixer', shows: 'Mixer and editor: lit while shown, a dot while in a window of its own', click: 'Shows or hides the panel where it lives (⌘1, ⌘2)' },
   capture: { name: 'Capture', icon: 'capture', shows: 'How much the capture holds', click: 'Keeps it as a take (⇧R)' },

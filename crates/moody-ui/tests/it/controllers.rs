@@ -97,11 +97,10 @@ fn a_lane_is_added_by_the_name_its_map_gives_it_and_draws_its_values_as_named_bl
     let lane = rig.tracks()[row].automation.lanes[0].clone();
     assert_eq!((lane.name.as_str(), lane.target.clone()), ("CC 69 · Snapshot", AutoTarget::Cc { number: 69 }));
     assert!(lane.stepped() && lane.min == 0.0 && lane.max == 2.0, "{lane:?}");
-    // The Draw tool: Clean from the start, Crunch from 4 s, Lead from 8 s.
-    rig.key(Key::Num7, NONE);
-    rig.click(rig.on_auto(lane.id, 0.0, 0.0), NONE);
-    rig.click(rig.on_auto(lane.id, 4.0, 0.5), NONE);
-    rig.click(rig.on_auto(lane.id, 8.0, 1.0), NONE);
+    // ⌥ draws: Clean from the start, Crunch from 4 s, Lead from 8 s.
+    rig.click(rig.on_auto(lane.id, 0.0, 0.0), ALT);
+    rig.click(rig.on_auto(lane.id, 4.0, 0.5), ALT);
+    rig.click(rig.on_auto(lane.id, 8.0, 1.0), ALT);
     assert_eq!(rig.auto_points(lane.id), [(0.0, 0.0), (4.0, 1.0), (8.0, 2.0)]);
     let r = rig.auto_row(lane.id);
     let texts = rig.texts_in(r.rect);
@@ -153,9 +152,7 @@ fn a_continuous_lane_is_a_curve_and_says_its_value_while_a_point_is_dragged() {
     let lane = rig.automate(row, "cc:11");
     assert_eq!(rig.auto_lane(lane).name, "CC 11 · Expression");
     assert!(!rig.auto_lane(lane).stepped());
-    rig.key(Key::Num7, NONE);
-    rig.click(rig.on_auto(lane, 1.0, 0.25), NONE);
-    rig.key(Key::Num1, NONE);
+    rig.click(rig.on_auto(lane, 1.0, 0.25), ALT);
     let from = rig.on_auto(lane, 1.0, 0.25);
     rig.press(from, NONE);
     rig.move_to(rig.on_auto(lane, 1.0, 0.5), NONE);

@@ -1,17 +1,23 @@
-//! The Stretch tool (D-10): `8` takes it; an edge dragged stretches the whole item with
-//! its ratio written beside the pointer, a click adds a warp marker, a drag on a marker
-//! takes the audio under it along, a drag in the body adds one and drags it, `⌥`-click
-//! removes one; each one undo step. The waveform is drawn through the map.
+//! Stretching (D-10, design page `#tools`): with `⌘⌥` an edge dragged stretches the whole
+//! item with its ratio written beside the pointer, a click adds a warp marker, a drag in
+//! the body adds one and drags it, a click on one removes it; a drag on a marker's foot
+//! takes the audio under it along; each one undo step. The waveform is drawn through the
+//! map.
 
 use super::*;
 use eframe::egui::Shape;
 use moody_core::warp::{markers, stretch_of};
 
+/// The stretch's keys: `⌘⌥`, which also takes it off the grid.
+const STRETCH: Modifiers = Modifiers { alt: true, ..CMD };
+
 fn stretch(test: &str) -> Rig {
-    let mut rig = Rig::new(test);
-    rig.key(Key::Num8, NONE);
-    assert_eq!(rig.app.tool(), 7);
-    rig
+    Rig::new(test)
+}
+
+/// The foot of a warp marker at `secs` on the first track, where a plain press takes it.
+fn foot(rig: &Rig, secs: f64) -> egui::Pos2 {
+    pos2(rig.at(secs, 0, 0.5).x, rig.row_rect(0).bottom() - 4.0)
 }
 
 /// How tall the waveform is drawn in the screen column at `secs` on track `row`.
@@ -29,17 +35,17 @@ fn column(rig: &Rig, row: usize, secs: f64) -> f32 {
 }
 
 #[test]
-fn an_edge_dragged_with_the_stretch_tool_stretches_the_whole_item_and_says_by_how_much() {
+fn an_edge_dragged_with_command_option_stretches_the_whole_item_and_says_by_how_much() {
     let mut rig = stretch("stretch-edge");
     let before = column(&rig, 0, 2.0);
     let (from, to) = (rig.at(4.0, 0, 0.5) - vec2(2.0, 0.0), rig.at(5.0, 0, 0.5) - vec2(2.0, 0.0));
-    rig.press(from, CMD);
-    rig.move_to(from + (to - from) * 0.5, CMD);
-    rig.move_to(to, CMD);
+    rig.press(from, STRETCH);
+    rig.move_to(from + (to - from) * 0.5, STRETCH);
+    rig.move_to(to, STRETCH);
     // While it is dragged, the ratio beside the pointer.
     let near = egui::Rect::from_center_size(to, vec2(160.0, 80.0));
     assert!(rig.texts_in(near).iter().any(|t| t == "×1.25"), "{:?}", rig.texts_in(near));
-    rig.release(to, CMD);
+    rig.release(to, STRETCH);
     let item = rig.items(0)[0].clone();
     assert!((item.len - 5.0).abs() < 1e-6, "{}", item.len);
     assert!((stretch_of(&item) - 1.25).abs() < 1e-6);
@@ -57,7 +63,7 @@ fn an_edge_dragged_with_the_stretch_tool_stretches_the_whole_item_and_says_by_ho
 #[test]
 fn a_click_adds_a_marker_and_a_drag_on_it_takes_the_audio_along() {
     let mut rig = stretch("stretch-marker");
-    rig.click(rig.at(2.0, 0, 0.5), NONE);
+    rig.click(rig.at(2.0, 0, 0.5), STRETCH);
     assert_eq!(rig.undo_title().as_deref(), Some("Add warp marker"));
     let item = rig.items(0)[0].clone();
     let at = markers(&item);
@@ -65,15 +71,17 @@ fn a_click_adds_a_marker_and_a_drag_on_it_takes_the_audio_along() {
     assert!((at[0].0 - 2.0).abs() < 0.02, "{at:?}");
     let t = at[0].0;
     // Dragged half a second later: what played at the marker plays there; the ends stay.
-    rig.drag(rig.at(t, 0, 0.5), rig.at(t + 0.5, 0, 0.5), CMD);
+    rig.wait(1.0);
+    rig.drag(foot(&rig, t), foot(&rig, t + 0.5), CMD);
     assert_eq!(rig.undo_title().as_deref(), Some("Move warp marker"));
     let item = rig.items(0)[0].clone();
     assert!((item.source_at(t + 0.5).unwrap() - t).abs() < 0.02);
     assert!((item.source_at(0.0).unwrap()).abs() < 1e-9 && (item.source_at(4.0).unwrap() - 4.0).abs() < 1e-9);
     assert!(rig.texts_in(rig.item_rect(0, 0)).iter().any(|t| t.ends_with("· warped")));
-    // ⌥-click on it removes it, and the item plays as recorded again.
+    // ⌘⌥-click on it removes it, and the item plays as recorded again.
     let m = markers(&item)[0].0;
-    rig.click(rig.at(m, 0, 0.5), ALT);
+    rig.wait(1.0);
+    rig.click(rig.at(m, 0, 0.5), STRETCH);
     assert_eq!(rig.undo_title().as_deref(), Some("Remove warp marker"));
     assert!(rig.items(0)[0].warp.is_empty());
 }
@@ -81,7 +89,7 @@ fn a_click_adds_a_marker_and_a_drag_on_it_takes_the_audio_along() {
 #[test]
 fn a_drag_in_the_body_adds_a_marker_and_moves_it_as_one_step() {
     let mut rig = stretch("stretch-body");
-    rig.drag(rig.at(3.0, 0, 0.5), rig.at(2.5, 0, 0.5), CMD);
+    rig.drag(rig.at(3.0, 0, 0.5), rig.at(2.5, 0, 0.5), STRETCH);
     let item = rig.items(0)[0].clone();
     assert_eq!(markers(&item).len(), 1);
     assert!((item.source_at(2.5).unwrap() - 3.0).abs() < 0.02);
@@ -97,7 +105,7 @@ fn the_waveform_is_drawn_through_the_map() {
     let (early, late) = (column(&rig, 0, 1.0), column(&rig, 0, 3.0));
     assert!(early > late + 2.0, "{early} {late}");
     // What was at 3 s is dragged to 1.2 s: drawn there now, as tall as it was.
-    rig.drag(rig.at(3.0, 0, 0.5), rig.at(1.2, 0, 0.5), CMD);
+    rig.drag(rig.at(3.0, 0, 0.5), rig.at(1.2, 0, 0.5), STRETCH);
     let moved = column(&rig, 0, 1.2);
     assert!((moved - late).abs() <= 1.5, "{moved} where {late} was");
 }

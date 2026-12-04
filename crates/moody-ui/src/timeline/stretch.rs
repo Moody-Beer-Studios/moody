@@ -1,15 +1,16 @@
-//! The Stretch tool (D-10, DESIGN §5 tool 8): an item's edge dragged stretches the whole
-//! item, its ratio written beside the pointer; a click in an item adds a warp marker there
-//! (on a transient when transients are shown and one is near), a drag on a marker takes the
-//! audio under it along while its neighbours stay, a drag in the body where there is no
-//! marker adds one there and drags it, and `⌥`-click on a marker removes it. Each gesture
-//! is one action, one undo step. The markers are drawn whenever an item has them, with
-//! any tool, as lines in the accent colour with a handle at the foot: unlike transients,
-//! which are thin, in the text colour, with a notch at the top.
+//! Stretching (D-10, design page `#tools`): `⌘⌥` on an audio item is the stretch's press.
+//! An edge dragged stretches the whole item, its ratio written beside the pointer (`⌃` on an
+//! edge does that too); a click adds a warp marker there (on a transient when transients are
+//! shown and one is near), a drag on a marker takes the audio under it along while its
+//! neighbours stay, a drag in the body where there is no marker adds one there and drags it,
+//! and a click on a marker removes it. A marker's foot is taken hold of without `⌘`. Each
+//! gesture is one action, one undo step. The markers are drawn whenever an item has them,
+//! as lines in the accent colour with a handle at the foot: unlike transients, which are
+//! thin, in the text colour, with a notch at the top.
 
 use super::draw::Paint;
 use super::{Frame, Press, Zone};
-use crate::app::{App, STRETCH};
+use crate::app::App;
 use crate::gestures::CMD;
 use crate::gestures::{Kind, lanes};
 use eframe::egui::{Color32, FontId, Mesh, Pos2, Rect, Stroke, pos2, vec2};
@@ -19,7 +20,7 @@ use serde_json::json;
 /// How near a marker a press takes hold of it, points.
 const GRAB: f32 = 4.0;
 
-/// What a press with the Stretch tool took hold of.
+/// What a stretch's press took hold of.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum WarpGrab {
     /// The warp marker that was at this time.
@@ -43,7 +44,7 @@ impl App {
     }
 
     /// The marker of `item` whose handle, the square at its foot, is under `p`, as a time:
-    /// what the Select tool takes hold of (`#tools`). Within `GRAB` points sideways and the
+    /// what a press without `⌘` takes hold of (`#tools`). Within `GRAB` points sideways and the
     /// lowest `FOOT` points of the row.
     pub(super) fn marker_foot(&self, lanes: Rect, item: &Item, p: Pos2) -> Option<f64> {
         const FOOT: f32 = 10.0;
@@ -53,7 +54,7 @@ impl App {
         (y >= row - FOOT).then(|| self.marker_near(lanes, item, p.x)).flatten()
     }
 
-    /// A press on an item with the Stretch tool.
+    /// A stretch's press on an item.
     pub(super) fn press_stretch(&mut self, f: &Frame, p: Pos2, id: ItemId, zone: Zone) {
         let Some(item) = self.session.project().item(id).map(|found| found.item.clone()) else { return };
         if item.source().is_none() {
@@ -83,7 +84,7 @@ impl App {
         self.press = Press::Warp { id, at: p, orig: Box::new(item), grab, moved: false };
     }
 
-    /// Follows a drag of the Stretch tool, as a preview.
+    /// Follows a stretch's drag, as a preview.
     pub(super) fn drag_stretch(&mut self, p: Pos2, snap: bool) {
         let pps = self.pps;
         let Press::Warp { id, at, orig, grab, moved } = &mut self.press else { return };
@@ -109,7 +110,7 @@ impl App {
         }
     }
 
-    /// Lets go of a press of the Stretch tool that never became a drag: a click in the
+    /// Lets go of a stretch's press that never became a drag: a click in the
     /// body adds a marker there.
     pub(super) fn release_stretch(&mut self, press: &Press) {
         if let Press::Warp { id, grab: WarpGrab::Body(t), moved: false, .. } = press {
@@ -118,10 +119,10 @@ impl App {
         }
     }
 
-    /// Whether the Stretch tool over `p` would take hold of an edge or a marker.
+    /// Whether a press at `p` would take hold of a warp marker by its foot, or is holding
+    /// a marker or an edge.
     pub(super) fn stretch_grip(&self, f: &Frame, p: Pos2) -> bool {
-        if self.tool == crate::app::SELECT
-            && matches!(self.press, Press::None)
+        if matches!(self.press, Press::None)
             && let Some(hit) = &f.hits.item
             && let Some(found) = self.session.project().item(hit.item)
             && found.item.source().is_some()
@@ -129,12 +130,7 @@ impl App {
         {
             return self.marker_foot(f.lanes, found.item, p).is_some();
         }
-        if self.tool != STRETCH {
-            return matches!(self.press, Press::Warp { .. });
-        }
-        let Some(hit) = &f.hits.item else { return matches!(self.press, Press::Warp { .. }) };
-        let item = self.session.project().item(hit.item).map(|found| found.item.clone());
-        matches!(hit.zone, Zone::TrimL | Zone::TrimR) || item.is_some_and(|i| self.marker_near(f.lanes, &i, p.x).is_some())
+        matches!(self.press, Press::Warp { .. })
     }
 
     /// The warp markers of an item drawn in `r`, into the frame's mesh over its waveform:
@@ -152,7 +148,7 @@ impl App {
         }
     }
 
-    /// While an edge is dragged with the Stretch tool: the item's ratio to what it plays,
+    /// While an edge is stretched: the item's ratio to what it plays,
     /// beside the pointer ("×1.50").
     pub(super) fn draw_stretch_ratio(&self, d: &Paint) {
         let Press::Warp { id, grab: WarpGrab::Edge(_), moved: true, .. } = &self.press else { return };

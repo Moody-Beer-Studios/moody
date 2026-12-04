@@ -6,16 +6,11 @@
 //! palette, and *Open…* is the system's chooser.
 
 use super::Kind::{Click, Double, Drag, Escape, Hover, Right, Wheel};
-use super::{CTRL, Gesture, Keys, Place, Tools, Zone, nothing, on};
-
-const ANY: Tools = Tools::ANY;
+use super::{CTRL, Gesture, Keys, Place, Zone, nothing, on};
 
 // The top bar and the status line.
-pub(crate) const TOOL: Place = Place(Zone::TopBar, "Tool button");
-pub(crate) const TOOL_UNBUILT: Place = Place(Zone::TopBar, "Button of a tool that is not built (Listen)");
 pub(crate) const INSPECTOR_BUTTON: Place = Place(Zone::TopBar, "Inspector button");
 pub(crate) const TRACK_LIST_BUTTON: Place = Place(Zone::TopBar, "Track list button");
-pub(crate) const TOOL_MENU: Place = Place(Zone::TopBar, "The tool held, standing for the nine in a narrow window");
 pub(crate) const SECTION_BUTTON: Place = Place(Zone::TopBar, "Previous and next section buttons");
 pub(crate) const STOP: Place = Place(Zone::TopBar, "Stop button");
 pub(crate) const PLAY: Place = Place(Zone::TopBar, "Play button");
@@ -167,9 +162,6 @@ const ON_PICKED: &[Place] = &[ON_SECTION, ON_MARKER, ON_TEMPO, ON_SIGNATURE, ON_
 /// that Escape could let go.
 const ACTED: &[Place] = &[
     TITLE_BAR,
-    TOOL,
-    TOOL_UNBUILT,
-    TOOL_MENU,
     INSPECTOR_BUTTON,
     TRACK_LIST_BUTTON,
     SECTION_BUTTON,
@@ -244,9 +236,6 @@ const ACTED: &[Place] = &[
 /// The left button only is read there.
 const LEFT_ONLY: &[Place] = &[
     TITLE_BAR,
-    TOOL,
-    TOOL_UNBUILT,
-    TOOL_MENU,
     INSPECTOR_BUTTON,
     TRACK_LIST_BUTTON,
     SECTION_BUTTON,
@@ -325,216 +314,209 @@ const LEFT_ONLY: &[Place] = &[
 
 pub(crate) const LINES: &[Gesture] = &[
     // The top bar.
-    on(&[TOOL], Click, ANY, Keys::ANY, "Makes that tool the one held. On the press.")
-        .when("Not while the palette, the settings window or a menu is open"),
-    on(&[TOOL], Hover, ANY, Keys::ANY, "The button lifts at once; after a rest a tooltip gives the tool's name, its key and its action.")
-        .cursor("Stays an arrow"),
-    nothing(&[TOOL_UNBUILT], Click, ANY, Keys::ANY, "a tool that is not built is drawn at a third and takes no press"),
-    on(&[INSPECTOR_BUTTON], Click, ANY, Keys::ANY, "Shows the inspector in the left zone, in place of the track list when that is shown, or closes the zone when the inspector is the one shown, as I does. On the press.")
+    on(&[INSPECTOR_BUTTON], Click, Keys::ANY, "Shows the inspector in the left zone, in place of the track list when that is shown, or closes the zone when the inspector is the one shown, as I does. On the press.")
         .when("Lit while the inspector is shown"),
-    on(&[TRACK_LIST_BUTTON], Click, ANY, Keys::ANY, "Shows the track list in the left zone, in place of the inspector when that is shown, or closes the zone when the track list is the one shown, as ⌃T does. On the press.")
+    on(&[TRACK_LIST_BUTTON], Click, Keys::ANY, "Shows the track list in the left zone, in place of the inspector when that is shown, or closes the zone when the track list is the one shown, as ⌃T does. On the press.")
         .when("Lit while the track list is shown"),
-    on(&[INSPECTOR_BUTTON, TRACK_LIST_BUTTON], Hover, ANY, Keys::ANY, "The button lifts at once; after a rest a tooltip gives its name, its key and its action."),
-    on(&[TOOL_MENU], Click, ANY, Keys::ANY, "Opens a menu of the nine tools under it, a tick by the one held: a line takes that tool up. On the press.")
-        .when("In place of the nine buttons once the window is too narrow for them; lit, with the held tool's icon"),
-    on(&[SECTION_BUTTON], Click, ANY, Keys::ANY, "Puts the playhead at the start of the previous or the next section, as ⌥[ and ⌥] do. On the press."),
-    on(&[STOP], Click, ANY, Keys::ANY, "Stops as Enter does; when nothing plays, puts the playhead at the start. On the press."),
-    on(&[PLAY], Click, ANY, Keys::ANY, "Plays, or stops while playing or recording, as Space does. On the press.")
+    on(&[INSPECTOR_BUTTON, TRACK_LIST_BUTTON], Hover, Keys::ANY, "The button lifts at once; after a rest a tooltip gives its name, its key and its action."),
+    on(&[SECTION_BUTTON], Click, Keys::ANY, "Puts the playhead at the start of the previous or the next section, as ⌥[ and ⌥] do. On the press."),
+    on(&[STOP], Click, Keys::ANY, "Stops as Enter does; when nothing plays, puts the playhead at the start. On the press."),
+    on(&[PLAY], Click, Keys::ANY, "Plays, or stops while playing or recording, as Space does. On the press.")
         .when("Lit in the accent while playing"),
-    on(&[RECORD], Click, ANY, Keys::ANY, "Starts a recording, or stops one, as R does. On the press.")
+    on(&[RECORD], Click, Keys::ANY, "Starts a recording, or stops one, as R does. On the press.")
         .when("Filled red while it records; outlined red while a range is selected, which R would punch into"),
-    on(&[LOOP], Click, ANY, Keys::ANY, "Loops the range or stops looping it, as L does. On the press.")
+    on(&[LOOP], Click, Keys::ANY, "Loops the range or stops looping it, as L does. On the press.")
         .when("Lit while looping; without a range it says there is none"),
-    on(&[PRE_ROLL], Click, ANY, Keys::ANY, "Sets the pre-roll to 0 bars, or back to the bars it had before (2 when it had none), written to the settings file. On the press.")
+    on(&[PRE_ROLL], Click, Keys::ANY, "Sets the pre-roll to 0 bars, or back to the bars it had before (2 when it had none), written to the settings file. On the press.")
         .when("Lit while the pre-roll is more than 0 bars; red while it runs before a take"),
-    on(&[POSITION], Click, ANY, Keys::ANY, "Puts the other of the bar and the time in front: large on the left. On the press."),
-    on(&[POSITION], Double, ANY, Keys::ANY, "Takes the first click's change back and turns the value pressed into a field holding it, selected: typed bars (19, 19 2, 19.2.480) or a time (34.5, 1:02, 1:02:34.016); Return moves the playhead there, Escape leaves it as it was.")
+    on(&[POSITION], Click, Keys::ANY, "Puts the other of the bar and the time in front: large on the left. On the press."),
+    on(&[POSITION], Double, Keys::ANY, "Takes the first click's change back and turns the value pressed into a field holding it, selected: typed bars (19, 19 2, 19.2.480) or a time (34.5, 1:02, 1:02:34.016); Return moves the playhead there, Escape leaves it as it was.")
         .when("A press elsewhere ends it as Return does"),
-    nothing(&[POSITION_FIELD], Click, ANY, Keys::ANY, "a press in the value being typed leaves the caret where it is"),
-    on(&[TEMPO], Click, ANY, Keys::ANY, "A tap, on the press: from the second tap of a run on, the tempo point picked in the Tempo lane, or else the one that holds at the playhead, is set to the taps' pace in whole beats a minute. A run is one undo step.")
+    nothing(&[POSITION_FIELD], Click, Keys::ANY, "a press in the value being typed leaves the caret where it is"),
+    on(&[TEMPO], Click, Keys::ANY, "A tap, on the press: from the second tap of a run on, the tempo point picked in the Tempo lane, or else the one that holds at the playhead, is set to the taps' pace in whole beats a minute. A run is one undo step.")
         .when("A run ends after 2 s without a tap; the last 8 taps count")
         .cursor("PointingHand"),
-    on(&[TEMPO, SIGNATURE], Right, ANY, Keys::ANY, "Lists the four global lanes, a tick by each that is shown, and ⌃G: a line shows or hides its lane."),
-    on(&[SIGNATURE], Click, ANY, Keys::ANY, "Nothing on its own: a second click soon after types it."),
-    on(&[SIGNATURE], Double, ANY, Keys::ANY, "Types the signature in place, as 7/8 or 7 8; Return sets it from the playhead's bar on (a change starting at that bar changes, else one is added there), Escape or the same value leaves it."),
-    nothing(&[SIGNATURE_FIELD], Click, ANY, Keys::ANY, "a press in the signature being typed keeps the typing; a press anywhere else sets it, as Return"),
-    on(&[CLICK], Click, ANY, Keys::ANY, "Turns the click on or off, as C does: the click track is made the first time. On the press.")
+    on(&[TEMPO, SIGNATURE], Right, Keys::ANY, "Lists the four global lanes, a tick by each that is shown, and ⌃G: a line shows or hides its lane."),
+    on(&[SIGNATURE], Click, Keys::ANY, "Nothing on its own: a second click soon after types it."),
+    on(&[SIGNATURE], Double, Keys::ANY, "Types the signature in place, as 7/8 or 7 8; Return sets it from the playhead's bar on (a change starting at that bar changes, else one is added there), Escape or the same value leaves it."),
+    nothing(&[SIGNATURE_FIELD], Click, Keys::ANY, "a press in the signature being typed keeps the typing; a press anywhere else sets it, as Return"),
+    on(&[CLICK], Click, Keys::ANY, "Turns the click on or off, as C does: the click track is made the first time. On the press.")
         .when("Lit while the click track is there and not muted"),
-    on(&[CLICK], Right, ANY, Keys::ANY, "Opens the click's menu: Edit the click per bar."),
-    on(&[ARRANGEMENT], Click, ANY, Keys::ANY, "Shows the Arrangement panel in the lower zone, or hides it, as ⌘4 does. On the press.")
+    on(&[CLICK], Right, Keys::ANY, "Opens the click's menu: Edit the click per bar."),
+    on(&[ARRANGEMENT], Click, Keys::ANY, "Shows the Arrangement panel in the lower zone, or hides it, as ⌘4 does. On the press.")
         .when("Drawn while an arrangement is chosen: its name, and while it plays which of its entries; lit while it is what plays"),
-    on(&[SNAP], Click, ANY, Keys::ANY, "Turns snap on or off, as N does. On the press. While it is off, ⌘ held in a drag snaps, to the grid and to whatever snap catches; while it is on, ⌘ suspends it.")
+    on(&[SNAP], Click, Keys::ANY, "Turns snap on or off, as N does. On the press. While it is off, ⌘ held in a drag snaps, to the grid and to whatever snap catches; while it is on, ⌘ suspends it.")
         .when("Lit while on, with the grid it snaps to, which follows the zoom; kept as the setting snap, the same in every project"),
-    on(&[PALETTE_BUTTON], Click, ANY, Keys::ANY, "Opens the palette, as ⌘K does. On the press."),
-    on(&[COMMENTS_BUTTON_TOP], Click, ANY, Keys::ANY, "Shows or hides every pin of a comment and the Comments lane, as Pins in the Comments window does; the conversation open closes. It does not open the list: ⌘5 does. On the press.")
+    on(&[PALETTE_BUTTON], Click, Keys::ANY, "Opens the palette, as ⌘K does. On the press."),
+    on(&[COMMENTS_BUTTON_TOP], Click, Keys::ANY, "Shows or hides every pin of a comment and the Comments lane, as Pins in the Comments window does; the conversation open closes. It does not open the list: ⌘5 does. On the press.")
         .when("Lit while they are shown; a red dot while somebody else wrote in an open one since it was last open, shown or not"),
-    on(&[TOOL_MENU, SECTION_BUTTON, STOP, PLAY, RECORD, LOOP, PRE_ROLL, CLICK, ARRANGEMENT, SNAP, COMMENTS_BUTTON_TOP, PALETTE_BUTTON], Hover, ANY, Keys::ANY, "The button lifts at once; after a rest a tooltip gives its name, its key and its action."),
-    on(&[POSITION, TEMPO, SIGNATURE], Hover, ANY, Keys::ANY, "The value lights; after a rest a tooltip says what a press does.").cursor("PointingHand on the tempo"),
-    nothing(&[BAR_REST], Click, ANY, Keys::ANY, "the room between the groups takes no press"),
+    on(&[SECTION_BUTTON, STOP, PLAY, RECORD, LOOP, PRE_ROLL, CLICK, ARRANGEMENT, SNAP, COMMENTS_BUTTON_TOP, PALETTE_BUTTON], Hover, Keys::ANY, "The button lifts at once; after a rest a tooltip gives its name, its key and its action."),
+    on(&[POSITION, TEMPO, SIGNATURE], Hover, Keys::ANY, "The value lights; after a rest a tooltip says what a press does.").cursor("PointingHand on the tempo"),
+    nothing(&[BAR_REST], Click, Keys::ANY, "the room between the groups takes no press"),
     // The status line.
-    on(&[STATUS_PANEL], Click, ANY, Keys::ANY, "Shows that panel in the lower zone, in place of the other when that is shown, or hides it when it is the one shown. A panel in a window of its own: shows that window and brings it forward, or hides it. On the press.")
+    on(&[STATUS_PANEL], Click, Keys::ANY, "Shows that panel in the lower zone, in place of the other when that is shown, or hides it when it is the one shown. A panel in a window of its own: shows that window and brings it forward, or hides it. On the press.")
         .when("The button of a panel shown is lit, and has a dot while the panel lives in a window"),
-    on(&[STATUS_PANEL], Hover, ANY, Keys::ANY, "A tooltip names the panel and its key."),
-    on(&[STATUS_AUDIO], Click, ANY, Keys::ANY, "Opens the settings window on Audio, which says what runs now and what it costs. On the press.")
+    on(&[STATUS_PANEL], Hover, Keys::ANY, "A tooltip names the panel and its key."),
+    on(&[STATUS_AUDIO], Click, Keys::ANY, "Opens the settings window on Audio, which says what runs now and what it costs. On the press.")
         .when("The Input piece (its device and level) and the Output piece (its device and rate, or \"no audio output\")")
         .cursor("PointingHand"),
-    on(&[STATUS_LOAD], Click, ANY, Keys::ANY, "Lists what each track costs the audio thread, as a share of real time like the load, the costliest first, then the master; its last line opens the settings window on Audio. On the press.")
+    on(&[STATUS_LOAD], Click, Keys::ANY, "Lists what each track costs the audio thread, as a share of real time like the load, the costliest first, then the master; its last line opens the settings window on Audio. On the press.")
         .when("Drawn while a device plays: a bar and the percentage")
         .cursor("PointingHand"),
-    on(&[STATUS_CAPTURE], Click, ANY, Keys::ANY, "Keeps what the capture holds as a take on the armed tracks, as ⇧R does. On the press.")
+    on(&[STATUS_CAPTURE], Click, Keys::ANY, "Keeps what the capture holds as a take on the armed tracks, as ⇧R does. On the press.")
         .when("Drawn while the capture holds anything: how much, in minutes and seconds")
         .cursor("PointingHand"),
-    on(&[STATUS_DROPOUTS], Click, ANY, Keys::ANY, "Sets the count back to none; the settings window's Audio still counts them all. On the press.")
+    on(&[STATUS_DROPOUTS], Click, Keys::ANY, "Sets the count back to none; the settings window's Audio still counts them all. On the press.")
         .when("Drawn, in the record colour, only while there are dropouts")
         .cursor("PointingHand"),
-    on(&[STATUS_COMMENTS], Click, ANY, Keys::ANY, "Opens the Comments window and brings it forward, as ⌘5 does. On the press.")
+    on(&[STATUS_COMMENTS], Click, Keys::ANY, "Opens the Comments window and brings it forward, as ⌘5 does. On the press.")
         .when("Somebody else wrote in an open conversation since it was last open, and the comments are shown")
         .cursor("PointingHand"),
-    on(&[STATUS_TASK], Click, ANY, Keys::ANY, "Opens the Render window, or Media files, and brings it forward: a render running says which file it is at, and offline files how many there are. On the press.")
+    on(&[STATUS_TASK], Click, Keys::ANY, "Opens the Render window, or Media files, and brings it forward: a render running says which file it is at, and offline files how many there are. On the press.")
         .when("Drawn while a render runs and its window is closed, or while files are offline and Media files is closed")
         .cursor("PointingHand"),
-    on(&[STATUS_LAYOUT], Click, ANY, Keys::ANY, "Lists the layouts, the one in use ticked, then Update, Save layout as… and Delete: choosing one puts everything where it says at once. On the press.")
+    on(&[STATUS_LAYOUT], Click, Keys::ANY, "Lists the layouts, the one in use ticked, then Update, Save layout as… and Delete: choosing one puts everything where it says at once. On the press.")
         .cursor("PointingHand"),
-    on(&[STATUS_FOUND], Click, ANY, Keys::ANY, "Relinks the missing files that the look on opening found, in one undo step: until then the project is as it was opened. On the press.")
+    on(&[STATUS_FOUND], Click, Keys::ANY, "Relinks the missing files that the look on opening found, in one undo step: until then the project is as it was opened. On the press.")
         .when("After a project opened with files offline and some were found near it"),
-    on(&[STATUS_UNDO], Click, ANY, Keys::ANY, "Lists the steps undo can take back, the next one first: choosing one takes it back with every step after it, as as many presses of ⌘Z (redo brings them back one by one). On the press.")
+    on(&[STATUS_UNDO], Click, Keys::ANY, "Lists the steps undo can take back, the next one first: choosing one takes it back with every step after it, as as many presses of ⌘Z (redo brings them back one by one). On the press.")
         .cursor("PointingHand"),
-    on(&[STATUS_LOADING], Click, ANY, Keys::ANY, "Lists the plug-ins of the load under way, each said loaded or still loading; a slot still loading plays dry. On the press.")
+    on(&[STATUS_LOADING], Click, Keys::ANY, "Lists the plug-ins of the load under way, each said loaded or still loading; a slot still loading plays dry. On the press.")
         .when("Drawn while plug-ins load")
         .cursor("PointingHand"),
-    on(&[STATUS_MESSAGE], Click, ANY, Keys::ANY, "Lists the last twenty messages, the newest first, each cut to the menu's width; while tracks' MIDI is silent, first a line for each to give it an instrument and one to hide that word until another goes silent. On the press."),
-    on(&[STATUS_AUDIO, STATUS_LOAD, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS, STATUS_TASK, STATUS_FOUND, STATUS_LAYOUT, STATUS_UNDO, STATUS_LOADING], Hover, ANY, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
+    on(&[STATUS_MESSAGE], Click, Keys::ANY, "Lists the last twenty messages, the newest first, each cut to the menu's width; while tracks' MIDI is silent, first a line for each to give it an instrument and one to hide that word until another goes silent. On the press."),
+    on(&[STATUS_AUDIO, STATUS_LOAD, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS, STATUS_TASK, STATUS_FOUND, STATUS_LAYOUT, STATUS_UNDO, STATUS_LOADING], Hover, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
         .cursor("PointingHand"),
-    on(&[STATUS_PIECE], Hover, ANY, Keys::ANY, "After a rest a tooltip names it."),
-    nothing(&[STATUS_PIECE], Click, ANY, Keys::ANY, "the files load by themselves and there is nothing to choose"),
-    on(&[STATUS_MESSAGE], Hover, ANY, Keys::ANY, "A message cut with an ellipsis is shown whole in a tip, wrapped at 560 points."),
-    nothing(&[STATUS_REST], Click, ANY, Keys::ANY, "the room between the pieces takes no press"),
+    on(&[STATUS_PIECE], Hover, Keys::ANY, "After a rest a tooltip names it."),
+    nothing(&[STATUS_PIECE], Click, Keys::ANY, "the files load by themselves and there is nothing to choose"),
+    on(&[STATUS_MESSAGE], Hover, Keys::ANY, "A message cut with an ellipsis is shown whole in a tip, wrapped at 560 points."),
+    nothing(&[STATUS_REST], Click, Keys::ANY, "the room between the pieces takes no press"),
     // The palette.
-    on(&[PALETTE_ACTION], Click, ANY, Keys::ANY, "Runs the action, or goes on to its arguments, as Enter does on that line. On the press."),
-    on(&[PALETTE_CHOICE], Click, ANY, Keys::ANY, "Runs the action with that choice as its argument. On the press."),
-    on(&[PALETTE_ACTION, PALETTE_CHOICE], Hover, ANY, Keys::ANY, "A move onto a line wholly in sight highlights it, as the arrows do; where the pointer rests as the palette opens highlights nothing."),
-    on(&[PALETTE_ARGUMENT], Click, ANY, Keys::ANY, "Puts the caret in that argument's field. Nothing runs."),
-    nothing(&[PALETTE_REST], Click, ANY, Keys::ANY, "the field typed in, the hint at the foot and the rim take no press, and the palette stays open"),
-    on(&[PALETTE_BESIDE], Click, ANY, Keys::ANY, "Closes the palette. The press goes no further: nothing under it reacts."),
-    on(&[PALETTE_OPEN], Wheel, ANY, Keys::ANY, "Scrolls the list by points, wherever the pointer is; the highlight stays among the lines wholly in sight.")
+    on(&[PALETTE_ACTION], Click, Keys::ANY, "Runs the action, or goes on to its arguments, as Enter does on that line. On the press."),
+    on(&[PALETTE_CHOICE], Click, Keys::ANY, "Runs the action with that choice as its argument. On the press."),
+    on(&[PALETTE_ACTION, PALETTE_CHOICE], Hover, Keys::ANY, "A move onto a line wholly in sight highlights it, as the arrows do; where the pointer rests as the palette opens highlights nothing."),
+    on(&[PALETTE_ARGUMENT], Click, Keys::ANY, "Puts the caret in that argument's field. Nothing runs."),
+    nothing(&[PALETTE_REST], Click, Keys::ANY, "the field typed in, the hint at the foot and the rim take no press, and the palette stays open"),
+    on(&[PALETTE_BESIDE], Click, Keys::ANY, "Closes the palette. The press goes no further: nothing under it reacts."),
+    on(&[PALETTE_OPEN], Wheel, Keys::ANY, "Scrolls the list by points, wherever the pointer is; the highlight stays among the lines wholly in sight.")
         .when("The list of actions or of choices"),
     // What a right click in the timeline finds. A `⌃`-click let go where it was is one too.
-    on(&[ON_ITEM, ON_TAKE_ITEM], Right, ANY, Keys::ANY, "Opens the item's menu. An item that was not selected is selected alone first; one of several selected keeps the selection.")
-        .when("With any tool. A ⌃-click opens it when let go within 3 points of the press"),
-    on(&[ON_CROSSFADE], Right, ANY, Keys::ANY, "Opens the crossfade's menu. Its two items are selected first, unless one of them was."),
-    on(&[ON_TAKE_LANE], Right, ANY, Keys::ANY, "Opens the menu of that take's row. The selection stays."),
-    on(&[ON_HEADER], Right, ANY, Keys::ANY, "Opens the track's menu. A track that was not selected is selected alone first.")
+    on(&[ON_ITEM, ON_TAKE_ITEM], Right, Keys::ANY, "Opens the item's menu. An item that was not selected is selected alone first; one of several selected keeps the selection.")
+        .when("A ⌃-click opens it when let go within 3 points of the press"),
+    on(&[ON_CROSSFADE], Right, Keys::ANY, "Opens the crossfade's menu. Its two items are selected first, unless one of them was."),
+    on(&[ON_TAKE_LANE], Right, Keys::ANY, "Opens the menu of that take's row. The selection stays."),
+    on(&[ON_HEADER], Right, Keys::ANY, "Opens the track's menu. A track that was not selected is selected alone first.")
         .when("Left of the lanes, on a track's own row"),
-    on(&[ON_RULER], Right, ANY, Keys::ANY, "Puts the playhead there, snapped, and opens the ruler's menu. ⌘: not snapped."),
-    on(ON_PICKED, Right, ANY, Keys::ANY, "Picks it, as a click does, and opens its menu."),
-    on(ON_LANES, Right, ANY, Keys::ANY, "Lets go of what was picked, puts the playhead there, snapped, and opens the lane's menu. ⌘: not snapped."),
-    on(&[ON_EMPTY_LANE], Right, ANY, Keys::ANY, "Deselects all, puts the playhead there, snapped, and opens the menu of the empty lane. ⌘: not snapped."),
-    on(&[ON_AUTOMATION], Right, ANY, Keys::ANY, "Selects the row's track alone and opens the menu of that automation.")
+    on(&[ON_RULER], Right, Keys::ANY, "Puts the playhead there, snapped, and opens the ruler's menu. ⌘: not snapped."),
+    on(ON_PICKED, Right, Keys::ANY, "Picks it, as a click does, and opens its menu."),
+    on(ON_LANES, Right, Keys::ANY, "Lets go of what was picked, puts the playhead there, snapped, and opens the lane's menu. ⌘: not snapped."),
+    on(&[ON_EMPTY_LANE], Right, Keys::ANY, "Deselects all, puts the playhead there, snapped, and opens the menu of the empty lane. ⌘: not snapped."),
+    on(&[ON_AUTOMATION], Right, Keys::ANY, "Selects the row's track alone and opens the menu of that automation.")
         .when("The row's header or its lane"),
-    on(&[ON_FOOT], Right, ANY, Keys::ANY, "Opens the menu of the foot of the track list. Nothing is selected by it."),
-    on(&[ON_LANE_HEADS], Right, ANY, Keys::ANY, "Lists the four global lanes, a tick by each that is shown, and ⌃G: a line shows or hides its lane.")
+    on(&[ON_FOOT], Right, Keys::ANY, "Opens the menu of the foot of the track list. Nothing is selected by it."),
+    on(&[ON_LANE_HEADS], Right, Keys::ANY, "Lists the four global lanes, a tick by each that is shown, and ⌃G: a line shows or hides its lane.")
         .when("Left of the ruler and of the global lanes, in the headers' column"),
-    nothing(&[ON_NOTHING], Right, ANY, Keys::ANY, "the headers' column under the last track and what else is neither a lane nor a header have no menu"),
+    nothing(&[ON_NOTHING], Right, Keys::ANY, "the headers' column under the last track and what else is neither a lane nor a header have no menu"),
     // The open menu.
-    on(&[MENU_LINE], Click, ANY, Keys::ANY, "Runs the line's action on what the menu was opened on and closes the menu. On the press."),
-    on(&[MENU_LINE], Right, ANY, Keys::ANY, "As a click: runs the line and closes the menu."),
-    on(&[MENU_LINE], Hover, ANY, Keys::ANY, "The line under the pointer lights when the pointer moves.")
+    on(&[MENU_LINE], Click, Keys::ANY, "Runs the line's action on what the menu was opened on and closes the menu. On the press."),
+    on(&[MENU_LINE], Right, Keys::ANY, "As a click: runs the line and closes the menu."),
+    on(&[MENU_LINE], Hover, Keys::ANY, "The line under the pointer lights when the pointer moves.")
         .when("In the menu and in an open submenu"),
-    on(&[MENU_SUB], Click, ANY, Keys::ANY, "Opens its submenu beside it, at its top: on the left where the window ends. The menu stays open."),
-    on(&[MENU_SUB], Right, ANY, Keys::ANY, "As a click: opens its submenu."),
-    on(&[MENU_SUB], Hover, ANY, Keys::ANY, "Resting on it for 150 ms opens its submenu; resting on another line of the menu as long closes it. → and Return open it, ← and Escape close it."),
-    nothing(&[CTRL_PRESS], Click, ANY, Keys::held(CTRL), "⌃ alone is a right click: the menu of what is under the pointer opens on release, and until then no button runs, no grip takes hold and no tool acts. Only an item, a take and empty lane space take a ⌃-press themselves, with the Select tool, since a ⌃-drag slips or draws a band there"),
-    nothing(&[MENU_REST], Click, ANY, Keys::ANY, "a line that cannot be used now does nothing, and the menu stays open"),
-    nothing(&[MENU_REST], Right, ANY, Keys::ANY, "as with the left button"),
-    on(&[MENU_BESIDE], Click, ANY, Keys::ANY, "Closes the menu. The press goes no further: nothing under it reacts."),
-    on(&[MENU_BESIDE], Right, ANY, Keys::ANY, "Closes the menu and opens no other."),
+    on(&[MENU_SUB], Click, Keys::ANY, "Opens its submenu beside it, at its top: on the left where the window ends. The menu stays open."),
+    on(&[MENU_SUB], Right, Keys::ANY, "As a click: opens its submenu."),
+    on(&[MENU_SUB], Hover, Keys::ANY, "Resting on it for 150 ms opens its submenu; resting on another line of the menu as long closes it. → and Return open it, ← and Escape close it."),
+    nothing(&[CTRL_PRESS], Click, Keys::held(CTRL), "⌃ alone is a right click: the menu of what is under the pointer opens on release, and until then no button runs, no grip takes hold and nothing acts. Only an item, a take and empty lane space take a ⌃-press themselves, since a ⌃-drag slips or draws a band there"),
+    nothing(&[MENU_REST], Click, Keys::ANY, "a line that cannot be used now does nothing, and the menu stays open"),
+    nothing(&[MENU_REST], Right, Keys::ANY, "as with the left button"),
+    on(&[MENU_BESIDE], Click, Keys::ANY, "Closes the menu. The press goes no further: nothing under it reacts."),
+    on(&[MENU_BESIDE], Right, Keys::ANY, "Closes the menu and opens no other."),
     // The settings window.
-    on(&[SET_PLACE], Click, ANY, Keys::ANY, "Shows that place under its heading."),
-    on(&[SET_RESET], Click, ANY, Keys::ANY, "Puts the default back: a setting's value, an action's keys, or what a line of Audio or Project is when nothing is chosen.")
+    on(&[SET_PLACE], Click, Keys::ANY, "Shows that place under its heading."),
+    on(&[SET_RESET], Click, Keys::ANY, "Puts the default back: a setting's value, an action's keys, or what a line of Audio or Project is when nothing is chosen.")
         .when("Drawn only on a line that is not at its default"),
-    on(&[SET_REMOVE], Click, ANY, Keys::ANY, "Takes the action's key away."),
-    on(&[SET_CHOICES], Click, ANY, Keys::ANY, "Sets the value of the button pressed, written to the settings file and applied at once."),
-    on(&[SET_TYPED], Click, ANY, Keys::ANY, "Opens the value for typing, its text selected.")
+    on(&[SET_REMOVE], Click, Keys::ANY, "Takes the action's key away."),
+    on(&[SET_CHOICES], Click, Keys::ANY, "Sets the value of the button pressed, written to the settings file and applied at once."),
+    on(&[SET_TYPED], Click, Keys::ANY, "Opens the value for typing, its text selected.")
         .when("A press in the value being typed does nothing"),
-    on(&[SET_KEY], Click, ANY, Keys::ANY, "Waits for a key: the next one pressed is the action's, and one in use is only taken when pressed again.")
+    on(&[SET_KEY], Click, Keys::ANY, "Waits for a key: the next one pressed is the action's, and one in use is only taken when pressed again.")
         .when("An action that needs arguments says it is bound in the keymap file"),
-    on(&[SET_LISTED], Click, ANY, Keys::ANY, "Opens the list of choices under the value: the devices, a rate, an output, as the palette lists them."),
-    on(&[SET_RUN], Click, ANY, Keys::ANY, "Runs the line's command, or shows the project's folder in the Finder."),
-    on(&[SET_ROW], Click, ANY, Keys::ANY, "Puts the highlight on that row."),
-    on(&[SET_REST], Click, ANY, Keys::ANY, "Keeps what was being typed in a value, and stops waiting for a key. So does every press in the window but one in the value being typed.")
+    on(&[SET_LISTED], Click, Keys::ANY, "Opens the list of choices under the value: the devices, a rate, an output, as the palette lists them."),
+    on(&[SET_RUN], Click, Keys::ANY, "Runs the line's command, or shows the project's folder in the Finder."),
+    on(&[SET_ROW], Click, Keys::ANY, "Puts the highlight on that row."),
+    on(&[SET_REST], Click, Keys::ANY, "Keeps what was being typed in a value, and stops waiting for a key. So does every press in the window but one in the value being typed.")
         .when("The head, the search, the foot and the room between the rows"),
-    on(&[SET_CHOICE], Click, ANY, Keys::ANY, "Takes that choice and closes the list."),
-    on(&[SET_BESIDE_LIST], Click, ANY, Keys::ANY, "Closes the list and chooses nothing. The press goes no further: what it is on does not react."),
-    on(&[SET_BESIDE], Click, ANY, Keys::ANY, "Closes the settings window, also with a list open in it. The press goes no further: nothing under it reacts."),
-    on(&[SET_OPEN], Wheel, ANY, Keys::ANY, "Scrolls the lines by points, wherever the pointer is.")
+    on(&[SET_CHOICE], Click, Keys::ANY, "Takes that choice and closes the list."),
+    on(&[SET_BESIDE_LIST], Click, Keys::ANY, "Closes the list and chooses nothing. The press goes no further: what it is on does not react."),
+    on(&[SET_BESIDE], Click, Keys::ANY, "Closes the settings window, also with a list open in it. The press goes no further: nothing under it reacts."),
+    on(&[SET_OPEN], Wheel, Keys::ANY, "Scrolls the lines by points, wherever the pointer is.")
         .when("No list of choices is open"),
-    on(&[SET_LIST_OPEN], Wheel, ANY, Keys::ANY, "Scrolls the open list in place of the lines, wherever the pointer is."),
+    on(&[SET_LIST_OPEN], Wheel, Keys::ANY, "Scrolls the open list in place of the lines, wherever the pointer is."),
     // The About window.
-    on(&[ABOUT_ROW], Click, ANY, Keys::ANY, "Shows that component: what it is published under and the texts of its licence, from their top. On the press."),
-    nothing(&[ABOUT_REST], Click, ANY, Keys::ANY, "the head, the filter, the count and the texts only say; the press stays the window's, so nothing under it reacts. Typing goes to the filter wherever the pointer is"),
-    on(&[ABOUT_BESIDE], Click, ANY, Keys::ANY, "Closes the About window. The press goes no further: nothing under it reacts."),
-    on(&[ABOUT_OPEN], Wheel, ANY, Keys::ANY, "Scrolls the column of components or the licence's text, whichever the pointer is over, by points."),
+    on(&[ABOUT_ROW], Click, Keys::ANY, "Shows that component: what it is published under and the texts of its licence, from their top. On the press."),
+    nothing(&[ABOUT_REST], Click, Keys::ANY, "the head, the filter, the count and the texts only say; the press stays the window's, so nothing under it reacts. Typing goes to the filter wherever the pointer is"),
+    on(&[ABOUT_BESIDE], Click, Keys::ANY, "Closes the About window. The press goes no further: nothing under it reacts."),
+    on(&[ABOUT_OPEN], Wheel, Keys::ANY, "Scrolls the column of components or the licence's text, whichever the pointer is over, by points."),
     // The feedback window.
-    on(&[FEEDBACK_KIND], Click, ANY, Keys::ANY, "Chooses that kind: something went wrong, an idea, something else. On the press."),
-    on(&[FEEDBACK_TEXT], Click, ANY, Keys::ANY, "Puts the caret in the box, at the end of what is typed. Typing goes there."),
-    on(&[FEEDBACK_MAIL], Click, ANY, Keys::ANY, "Puts the caret in the email field, at its end. Typing goes there."),
-    on(&[FEEDBACK_CHECK], Click, ANY, Keys::ANY, "Turns the check on or off: the log, the picture of the window, or sending crash reports from now on."),
-    on(&[FEEDBACK_WHAT], Click, ANY, Keys::ANY, "Unfolds or folds the list of what is sent."),
-    on(&[FEEDBACK_BUTTON], Click, ANY, Keys::ANY, "Sends, or closes the window unsent: Cancel keeps nothing, Don't send throws the crash report away.")
+    on(&[FEEDBACK_KIND], Click, Keys::ANY, "Chooses that kind: something went wrong, an idea, something else. On the press."),
+    on(&[FEEDBACK_TEXT], Click, Keys::ANY, "Puts the caret in the box, at the end of what is typed. Typing goes there."),
+    on(&[FEEDBACK_MAIL], Click, Keys::ANY, "Puts the caret in the email field, at its end. Typing goes there."),
+    on(&[FEEDBACK_CHECK], Click, Keys::ANY, "Turns the check on or off: the log, the picture of the window, or sending crash reports from now on."),
+    on(&[FEEDBACK_WHAT], Click, Keys::ANY, "Unfolds or folds the list of what is sent."),
+    on(&[FEEDBACK_BUTTON], Click, Keys::ANY, "Sends, or closes the window unsent: Cancel keeps nothing, Don't send throws the crash report away.")
         .when("Send does nothing while feedback has no words"),
-    nothing(&[FEEDBACK_REST], Click, ANY, Keys::ANY, "the head, the lines under the checks and the foot only say; the press stays the window's, so nothing under it reacts"),
-    nothing(&[FEEDBACK_BESIDE], Click, ANY, Keys::ANY, "a slip beside the window must not lose what was typed: Cancel and Esc close it. The press goes no further"),
+    nothing(&[FEEDBACK_REST], Click, Keys::ANY, "the head, the lines under the checks and the foot only say; the press stays the window's, so nothing under it reacts"),
+    nothing(&[FEEDBACK_BESIDE], Click, Keys::ANY, "a slip beside the window must not lose what was typed: Cancel and Esc close it. The press goes no further"),
     // The header's fx list.
-    on(&[FXLIST_DOT], Click, ANY, Keys::ANY, "Bypasses that fx, or has it work again. On the press; the list stays open.")
+    on(&[FXLIST_DOT], Click, Keys::ANY, "Bypasses that fx, or has it work again. On the press; the list stays open.")
         .when("Full while the fx works, a ring while it is bypassed. The instrument's dot is the same"),
-    on(&[FXLIST_NAME], Click, ANY, Keys::ANY, "Opens that fx's window, a built-in's inside the main window and a plug-in's own editor, and closes the list. On release, when it was not dragged."),
-    on(&[FXLIST_NAME], Drag, ANY, Keys::ANY, "Moves the fx up or down the chain to the gap it is let go in, marked by a line in the accent, as one undo step; the list stays open. The instrument stays first.")
+    on(&[FXLIST_NAME], Click, Keys::ANY, "Opens that fx's window, a built-in's inside the main window and a plug-in's own editor, and closes the list. On release, when it was not dragged."),
+    on(&[FXLIST_NAME], Drag, Keys::ANY, "Moves the fx up or down the chain to the gap it is let go in, marked by a line in the accent, as one undo step; the list stays open. The instrument stays first.")
         .when("Past 4 points from the press"),
-    on(&[FXLIST_NAME], Escape, ANY, Keys::ANY, "Closes the list: a drag of the fx that was going on ends and nothing moves."),
-    on(&[FXLIST_REMOVE], Click, ANY, Keys::ANY, "Removes that fx from the chain, its window and its automation with it, as one undo step. On the press; the list stays open.")
+    on(&[FXLIST_NAME], Escape, Keys::ANY, "Closes the list: a drag of the fx that was going on ends and nothing moves."),
+    on(&[FXLIST_REMOVE], Click, Keys::ANY, "Removes that fx from the chain, its window and its automation with it, as one undo step. On the press; the list stays open.")
         .when("Drawn while the pointer is on the line"),
-    on(&[FXLIST_DOT, FXLIST_NAME, FXLIST_REMOVE], Right, ANY, Keys::ANY, "Opens the menu of that fx, as on a mixer strip: the Fx menu, or the Plug-in menu for a plug-in. The list closes; the track is not selected."),
-    on(&[FXLIST_ADD], Click, ANY, Keys::ANY, "Asks for an fx in the palette, which is added at the end of the track's chain, and closes the list. On the press."),
-    on(&[FXLIST_SEND], Click, ANY, Keys::ANY, "Asks for the send's level in the palette, and closes the list. On the press.")
+    on(&[FXLIST_DOT, FXLIST_NAME, FXLIST_REMOVE], Right, Keys::ANY, "Opens the menu of that fx, as on a mixer strip: the Fx menu, or the Plug-in menu for a plug-in. The list closes; the track is not selected."),
+    on(&[FXLIST_ADD], Click, Keys::ANY, "Asks for an fx in the palette, which is added at the end of the track's chain, and closes the list. On the press."),
+    on(&[FXLIST_SEND], Click, Keys::ANY, "Asks for the send's level in the palette, and closes the list. On the press.")
         .when("Under the chain, while the track has sends"),
-    on(&[FXLIST_SEND_REMOVE], Click, ANY, Keys::ANY, "Removes that send, and its automation with it, as one undo step. On the press; the list stays open.")
+    on(&[FXLIST_SEND_REMOVE], Click, Keys::ANY, "Removes that send, and its automation with it, as one undo step. On the press; the list stays open.")
         .when("Drawn while the pointer is on the line"),
-    on(&[FXLIST_SEND, FXLIST_SEND_REMOVE], Right, ANY, Keys::ANY, "Opens the menu of that send, as on a mixer strip: before or after the fader, mute, remove. The list closes."),
-    nothing(&[FXLIST_REST], Click, ANY, Keys::ANY, "the headings and the margins only say; the press stays the list's. A press beside the list closes it and goes to what it lands on"),
+    on(&[FXLIST_SEND, FXLIST_SEND_REMOVE], Right, Keys::ANY, "Opens the menu of that send, as on a mixer strip: before or after the fader, mute, remove. The list closes."),
+    nothing(&[FXLIST_REST], Click, Keys::ANY, "the headings and the margins only say; the press stays the list's. A press beside the list closes it and goes to what it lands on"),
     // A conversation open at its pin.
-    on(&[CONVERSATION_RESOLVE], Click, ANY, Keys::ANY, "Resolve: the conversation is dealt with, it closes and its pin goes; it stays in the list. On a resolved one, Reopen opens it again. On the press."),
-    on(&[CONVERSATION_CLOSE], Click, ANY, Keys::ANY, "Closes the conversation, as Escape does; what was typed and not sent is kept for it until the project closes. On the press."),
-    on(&[CONVERSATION_MESSAGE], Right, ANY, Keys::ANY, "Opens the message's menu: Edit message and Delete message on one's own, Delete conversation for whoever started it. Edit message puts its words in the field: Enter keeps the change, which the message then says, and Escape leaves it as it was.")
+    on(&[CONVERSATION_RESOLVE], Click, Keys::ANY, "Resolve: the conversation is dealt with, it closes and its pin goes; it stays in the list. On a resolved one, Reopen opens it again. On the press."),
+    on(&[CONVERSATION_CLOSE], Click, Keys::ANY, "Closes the conversation, as Escape does; what was typed and not sent is kept for it until the project closes. On the press."),
+    on(&[CONVERSATION_MESSAGE], Right, Keys::ANY, "Opens the message's menu: Edit message and Delete message on one's own, Delete conversation for whoever started it. Edit message puts its words in the field: Enter keeps the change, which the message then says, and Escape leaves it as it was.")
         .when("A message of somebody else's, in a conversation somebody else started, has no menu"),
-    on(&[CONVERSATION_NAME], Click, ANY, Keys::ANY, "Puts @ and the name in the field in place of what was typed after the @, as Enter or Tab does with the line chosen; the one named sees the conversation as new. On the press."),
-    on(&[CONVERSATION_ASK], Click, ANY, Keys::ANY, "Send agrees to the hosted connection for good and asks it; Not now asks nothing; Stop lets go of the answer on its way, and nothing is written. Under a proposal: Audition applies it and plays from the conversation's place, taken back when playback stops (Stop ends it); Apply applies it as one undo step and says who did. On the press."),
-    on(&[CONVERSATION_MESSAGES], Wheel, ANY, Keys::ANY, "Scrolls the messages back to the older ones a long conversation puts out of sight above, and forward no further than the newest. Sending one goes back to the newest."),
-    nothing(&[CONVERSATION_REST], Click, ANY, Keys::ANY, "the field has the keys while the conversation is open, Enter sends and Escape closes; a press beside it closes it and goes on to what it lands on"),
+    on(&[CONVERSATION_NAME], Click, Keys::ANY, "Puts @ and the name in the field in place of what was typed after the @, as Enter or Tab does with the line chosen; the one named sees the conversation as new. On the press."),
+    on(&[CONVERSATION_ASK], Click, Keys::ANY, "Send agrees to the hosted connection for good and asks it; Not now asks nothing; Stop lets go of the answer on its way, and nothing is written. Under a proposal: Audition applies it and plays from the conversation's place, taken back when playback stops (Stop ends it); Apply applies it as one undo step and says who did. On the press."),
+    on(&[CONVERSATION_MESSAGES], Wheel, Keys::ANY, "Scrolls the messages back to the older ones a long conversation puts out of sight above, and forward no further than the newest. Sending one goes back to the newest."),
+    nothing(&[CONVERSATION_REST], Click, Keys::ANY, "the field has the keys while the conversation is open, Enter sends and Escape closes; a press beside it closes it and goes on to what it lands on"),
     // The Comments window.
-    on(&[COMMENTS_FILTER], Click, ANY, Keys::ANY, "Shows those conversations in the list: the open ones, the resolved ones or all. The timeline then pins the resolved ones too, pale, unless it is Open. On the press.")
+    on(&[COMMENTS_FILTER], Click, Keys::ANY, "Shows those conversations in the list: the open ones, the resolved ones or all. The timeline then pins the resolved ones too, pale, unless it is Open. On the press.")
         .cursor("PointingHand"),
-    on(&[COMMENTS_ROW], Click, ANY, Keys::ANY, "Goes there: the playhead to it, what it is on selected and brought into view, the comments and its lane shown, and the conversation opens at its pin. One on something deleted only opens. On the press.")
+    on(&[COMMENTS_ROW], Click, Keys::ANY, "Goes there: the playhead to it, what it is on selected and brought into view, the comments and its lane shown, and the conversation opens at its pin. One on something deleted only opens. On the press.")
         .cursor("PointingHand"),
-    on(&[COMMENTS_BUTTON], Click, ANY, Keys::ANY, "Add comment opens one on what is selected, as ⌥C does; On the song one on the song; Pins shows or hides every pin and the Comments lane. On the press.")
+    on(&[COMMENTS_BUTTON], Click, Keys::ANY, "Add comment opens one on what is selected, as ⌥C does; On the song one on the song; Pins shows or hides every pin and the Comments lane. On the press.")
         .cursor("PointingHand"),
-    on(&[COMMENTS_LIST], Wheel, ANY, Keys::ANY, "Scrolls the rows, no further than the last."),
-    nothing(&[COMMENTS_REST], Click, ANY, Keys::ANY, "the hint and the room round the rows take no press; in a window of its own, its title moves it and its cross closes it as any window's do"),
+    on(&[COMMENTS_LIST], Wheel, Keys::ANY, "Scrolls the rows, no further than the last."),
+    nothing(&[COMMENTS_REST], Click, Keys::ANY, "the hint and the room round the rows take no press; in a window of its own, its title moves it and its cross closes it as any window's do"),
     // The Properties window.
-    on(&[PROPS_USED], Click, ANY, Keys::ANY, "Selects the items that play the file and puts the playhead on the first. On the press."),
-    on(&[PROPS_REVEAL], Click, ANY, Keys::ANY, "Shows the file in the Finder (media.reveal). On the press.")
+    on(&[PROPS_USED], Click, Keys::ANY, "Selects the items that play the file and puts the playhead on the first. On the press."),
+    on(&[PROPS_REVEAL], Click, Keys::ANY, "Shows the file in the Finder (media.reveal). On the press.")
         .when("The file is there")
         .cursor("PointingHand"),
-    on(&[PROPS_FIND], Click, ANY, Keys::ANY, "Looks for that missing file near the project and opens Media files, where what is found is offered under its line; nothing is relinked. On the press.")
+    on(&[PROPS_FIND], Click, Keys::ANY, "Looks for that missing file near the project and opens Media files, where what is found is offered under its line; nothing is relinked. On the press.")
         .when("The file is offline")
         .cursor("PointingHand"),
-    nothing(&[PROPS_REST], Click, ANY, Keys::ANY, "the lines only say; the press stays the window's, so nothing under it reacts, and its title moves it and its cross closes it as any window's do"),
+    nothing(&[PROPS_REST], Click, Keys::ANY, "the lines only say; the press stays the window's, so nothing under it reacts, and its title moves it and its cross closes it as any window's do"),
     // The window.
-    on(&[MENU_BAR], Click, ANY, Keys::ANY, "Runs the entry's action in the next frame. No key held changes an entry: the keys beside the entries are the keymap's.")
+    on(&[MENU_BAR], Click, Keys::ANY, "Runs the entry's action in the next frame. No key held changes an entry: the keys beside the entries are the keymap's.")
         .when("The system's own menus; no code of the window sees the pointer there"),
-    on(&[TITLE_BAR], Drag, ANY, Keys::ANY, "Moves the window, as the system's title bar does: taken at the press, the system moves it from there.")
+    on(&[TITLE_BAR], Drag, Keys::ANY, "Moves the window, as the system's title bar does: taken at the press, the system moves it from there.")
         .when("macOS, outside full screen: the window draws the bar in its own colours, the system's lights over it"),
-    on(&[TITLE_BAR], Double, ANY, Keys::ANY, "Zooms the window to fill the screen, or back to its size, as a double click on the system's title bar does."),
+    on(&[TITLE_BAR], Double, Keys::ANY, "Zooms the window to fill the screen, or back to its size, as a double click on the system's title bar does."),
     // What holds for all of them.
-    on(ACTED, Escape, ANY, Keys::ANY, "Takes nothing back, as the press has acted, closed what it was on or does nothing: Escape goes to what is open now, or does what it does with no button down."),
-    nothing(LEFT_ONLY, Right, ANY, Keys::ANY, "the right button is not read there"),
+    on(ACTED, Escape, Keys::ANY, "Takes nothing back, as the press has acted, closed what it was on or does nothing: Escape goes to what is open now, or does what it does with no button down."),
+    nothing(LEFT_ONLY, Right, Keys::ANY, "the right button is not read there"),
 ];

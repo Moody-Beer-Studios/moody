@@ -1,11 +1,8 @@
 //! The lower zone's frame and its other panels: Arrangement, Media, Click and Render, and
 //! the Undo history.
-//! The tools of the top bar make no difference in any of them.
 
 use super::Kind::{Click, Double, Drag, Drop, Escape, Hover, Right, Wheel};
-use super::{ALT, CMD, CTRL, Gesture, Keys, Place, SHIFT, Tools, Zone, nothing, on};
-
-const ANY: Tools = Tools::ANY;
+use super::{ALT, CMD, CTRL, Gesture, Keys, Place, SHIFT, Zone, nothing, on};
 
 // The frame.
 pub(crate) const GRIP: Place = Place(Zone::LowerFrame, "Top edge of the lower zone");
@@ -191,151 +188,151 @@ const EXACT: Keys = Keys::held(CMD).free(SHIFT | ALT | CTRL);
 
 pub(crate) const LINES: &[Gesture] = &[
     // The frame: the edge every panel of the lower zone is resized by.
-    on(&[GRIP], Drag, ANY, Keys::ANY, "Resizes the lower zone by the way the pointer goes up or down: never shorter than the shortest mixer strip needs, nor so tall that the timeline has less than 300 points.")
+    on(&[GRIP], Drag, Keys::ANY, "Resizes the lower zone by the way the pointer goes up or down: never shorter than the shortest mixer strip needs, nor so tall that the timeline has less than 300 points.")
         .when("The 5 points at the top of the zone, whichever panel it shows")
         .cursor("ResizeVertical"),
-    on(&[GRIP], Double, ANY, Keys::ANY, "Gives the zone back its height of 384 points.")
+    on(&[GRIP], Double, Keys::ANY, "Gives the zone back its height of 384 points.")
         .when("Second press on the edge within 0.5 s; a press elsewhere in the panel in between breaks it"),
-    nothing(&[GRIP], Click, ANY, Keys::ANY, "a press on the edge let go where it was leaves the height: it is the first of a double click"),
-    on(&[GRIP], Escape, ANY, Keys::ANY, "Puts the zone back to the height it had before the drag and lets go of the edge.")
+    nothing(&[GRIP], Click, Keys::ANY, "a press on the edge let go where it was leaves the height: it is the first of a double click"),
+    on(&[GRIP], Escape, Keys::ANY, "Puts the zone back to the height it had before the drag and lets go of the edge.")
         .when("After a double click with the button still down nothing is held, and Escape does what it does with no button down"),
-    on(&[GRIP], Hover, ANY, Keys::ANY, "The pointer says the edge can be dragged. The edge itself lights only while it is held.")
+    on(&[GRIP], Hover, Keys::ANY, "The pointer says the edge can be dragged. The edge itself lights only while it is held.")
         .cursor("ResizeVertical"),
-    on(&[CLOSE, TO_WINDOW], Hover, ANY, Keys::ANY, "The button lifts. After a rest a tooltip gives its name, its key and its action."),
-    on(&[CLOSE], Click, ANY, Keys::ANY, "Hides the panel, as its key does: a panel in a window of its own stays there, and its key opens that window again. On the press.")
+    on(&[CLOSE, TO_WINDOW], Hover, Keys::ANY, "The button lifts. After a rest a tooltip gives its name, its key and its action."),
+    on(&[CLOSE], Click, Keys::ANY, "Hides the panel, as its key does: a panel in a window of its own stays there, and its key opens that window again. On the press.")
         .when("The mixer and the Editor: the other four panels have no line of this kind"),
-    on(&[TO_WINDOW], Click, ANY, Keys::ANY, "Puts the panel in a window of its own, and the lower zone shows the other of the two. In that window: puts it back into the main window, in place of the other. On the press.")
+    on(&[TO_WINDOW], Click, Keys::ANY, "Puts the panel in a window of its own, and the lower zone shows the other of the two. In that window: puts it back into the main window, in place of the other. On the press.")
         .when("Where the system gives a window; else it says that there is none"),
-    on(&[TASK_CLOSE], Click, ANY, Keys::ANY, "Closes the window, as its key and the system's close button do. On the press.")
+    on(&[TASK_CLOSE], Click, Keys::ANY, "Closes the window, as its key and the system's close button do. On the press.")
         .when("Render, Media files or the Arrangement, drawn inside the main window where the system gives no second one")
         .cursor("PointingHand"),
-    nothing(&[TASK_TITLE], Click, ANY, Keys::ANY, "the title only names the window; the press stays the window's, so nothing under it reacts"),
+    nothing(&[TASK_TITLE], Click, Keys::ANY, "the title only names the window; the press stays the window's, so nothing under it reacts"),
     // The Arrangement panel.
-    on(&[ARR_TAB], Click, ANY, Keys::ANY, "Shows that arrangement's entries (or the timeline) to change, whatever plays. On the press.")
+    on(&[ARR_TAB], Click, Keys::ANY, "Shows that arrangement's entries (or the timeline) to change, whatever plays. On the press.")
         .cursor("PointingHand"),
-    on(&[ARR_PLAY], Click, ANY, Keys::ANY, "Makes that arrangement, or the timeline as it lies, what plays: its ▶ lights. What is shown stays. On the press.")
+    on(&[ARR_PLAY], Click, Keys::ANY, "Makes that arrangement, or the timeline as it lies, what plays: its ▶ lights. What is shown stays. On the press.")
         .cursor("PointingHand"),
-    on(&[ARR_BUTTON], Click, ANY, Keys::ANY, "Runs the button's action on the arrangement shown, when let go over the same button; a name is asked for in the palette.")
+    on(&[ARR_BUTTON], Click, Keys::ANY, "Runs the button's action on the arrangement shown, when let go over the same button; a name is asked for in the palette.")
         .when("Let go beside the button it does nothing. All but New need an arrangement to be shown")
         .cursor("PointingHand"),
-    nothing(&[ARR_BUTTON], Drag, ANY, Keys::ANY, "the button waits for its release and follows nothing"),
-    on(&[ARR_BUTTON], Escape, ANY, Keys::ANY, "Lets go of the button: its release does nothing."),
-    on(&[ARR_ENTRY], Click, ANY, Keys::ANY, "Puts the playhead at the start of the entry's section, on release; while the arrangement shown plays, queues the entry, outlined, to play from the next bar line.")
+    nothing(&[ARR_BUTTON], Drag, Keys::ANY, "the button waits for its release and follows nothing"),
+    on(&[ARR_BUTTON], Escape, Keys::ANY, "Lets go of the button: its release does nothing."),
+    on(&[ARR_ENTRY], Click, Keys::ANY, "Puts the playhead at the start of the entry's section, on release; while the arrangement shown plays, queues the entry, outlined, to play from the next bar line.")
         .when("Let go within 4 points of the press"),
-    on(&[ARR_ENTRY], Drag, ANY, Keys::ANY, "Moves the entry to the place the line shows when it is let go over the list. Let go on its own place or beside the list it stays.")
+    on(&[ARR_ENTRY], Drag, Keys::ANY, "Moves the entry to the place the line shows when it is let go over the list. Let go on its own place or beside the list it stays.")
         .when("Starts after 4 points")
         .cursor("Grabbing"),
-    on(&[ARR_LESS], Click, ANY, Keys::ANY, "The entry plays one time fewer, on the press. Holding does not repeat.")
+    on(&[ARR_LESS], Click, Keys::ANY, "The entry plays one time fewer, on the press. Holding does not repeat.")
         .when("It plays more than once")
         .cursor("PointingHand"),
-    on(&[ARR_MORE], Click, ANY, Keys::ANY, "The entry plays one time more, on the press. Holding does not repeat.")
+    on(&[ARR_MORE], Click, Keys::ANY, "The entry plays one time more, on the press. Holding does not repeat.")
         .when("Up to the most an entry repeats")
         .cursor("PointingHand"),
-    on(&[ARR_REMOVE], Click, ANY, Keys::ANY, "Takes the entry out of the arrangement, on the press.").cursor("PointingHand"),
-    on(&[ARR_SECTION], Double, ANY, Keys::ANY, "Adds the section after the last entry.")
+    on(&[ARR_REMOVE], Click, Keys::ANY, "Takes the entry out of the arrangement, on the press.").cursor("PointingHand"),
+    on(&[ARR_SECTION], Double, Keys::ANY, "Adds the section after the last entry.")
         .when("Second press on the same section within 0.5 s; an arrangement is shown"),
-    on(&[ARR_SECTION], Drag, ANY, Keys::ANY, "Carries the section to the list of what plays: let go there it is added at the place the line shows, anywhere else nothing is added.")
+    on(&[ARR_SECTION], Drag, Keys::ANY, "Carries the section to the list of what plays: let go there it is added at the place the line shows, anywhere else nothing is added.")
         .when("Starts after 4 points")
         .cursor("Grabbing"),
-    nothing(&[ARR_SECTION], Click, ANY, Keys::ANY, "a press on a section let go where it was adds nothing: it is the first of a double click"),
-    on(&[ARR_ENTRY, ARR_SECTION], Escape, ANY, Keys::ANY, "Lets go of what is dragged: nothing is moved or added when the button is let go."),
-    on(&[ARR_ENTRY, ARR_SECTION], Hover, ANY, Keys::ANY, "While one is dragged it goes with the pointer, and a line in the list of what plays shows where it would go.")
+    nothing(&[ARR_SECTION], Click, Keys::ANY, "a press on a section let go where it was adds nothing: it is the first of a double click"),
+    on(&[ARR_ENTRY, ARR_SECTION], Escape, Keys::ANY, "Lets go of what is dragged: nothing is moved or added when the button is let go."),
+    on(&[ARR_ENTRY, ARR_SECTION], Hover, Keys::ANY, "While one is dragged it goes with the pointer, and a line in the list of what plays shows where it would go.")
         .cursor("Grabbing"),
-    on(&[ARR_ENTRIES], Wheel, ANY, Keys::ANY, "Scrolls the entries, no further than the last."),
-    on(&[ARR_SECTIONS], Wheel, ANY, Keys::ANY, "Scrolls the sections, no further than the last."),
-    nothing(&[ARR_REST], Click, ANY, Keys::ANY, "the name, the heads of the lists, the hints and the room around them take no press"),
+    on(&[ARR_ENTRIES], Wheel, Keys::ANY, "Scrolls the entries, no further than the last."),
+    on(&[ARR_SECTIONS], Wheel, Keys::ANY, "Scrolls the sections, no further than the last."),
+    nothing(&[ARR_REST], Click, Keys::ANY, "the name, the heads of the lists, the hints and the room around them take no press"),
     // The Undo history.
-    on(&[HISTORY_STEP], Click, ANY, Keys::ANY, "Goes to the state after that step: the steps between are undone or redone at once, each still a step of undo or redo. Going there is not a step itself. On the press.")
+    on(&[HISTORY_STEP], Click, Keys::ANY, "Goes to the state after that step: the steps between are undone or redone at once, each still a step of undo or redo. Going there is not a step itself. On the press.")
         .cursor("PointingHand"),
-    on(&[HISTORY_MARK], Click, ANY, Keys::ANY, "Goes to the project as it was opened (the first line), or as it was saved. On the press.")
+    on(&[HISTORY_MARK], Click, Keys::ANY, "Goes to the project as it was opened (the first line), or as it was saved. On the press.")
         .cursor("PointingHand"),
-    on(&[HISTORY_ALONE], Click, ANY, Keys::ANY, "Takes back that step only, as a new step, and keeps every later one: only what it changed is set back. When a later step changed the same thing, a line under it asks instead. On the press.")
+    on(&[HISTORY_ALONE], Click, Keys::ANY, "Takes back that step only, as a new step, and keeps every later one: only what it changed is set back. When a later step changed the same thing, a line under it asks instead. On the press.")
         .when("Over a done line that was not taken back alone already, nor is outside the project")
         .cursor("PointingHand"),
-    on(&[HISTORY_BOTH], Click, ANY, Keys::ANY, "Takes back the step and the later steps that changed the same things, as one new step. On the press.")
+    on(&[HISTORY_BOTH], Click, Keys::ANY, "Takes back the step and the later steps that changed the same things, as one new step. On the press.")
         .cursor("PointingHand"),
-    on(&[HISTORY_CANCEL], Click, ANY, Keys::ANY, "Leaves the step as it is, and the question goes. On the press.")
+    on(&[HISTORY_CANCEL], Click, Keys::ANY, "Leaves the step as it is, and the question goes. On the press.")
         .cursor("PointingHand"),
-    on(&[HISTORY_LIST], Wheel, ANY, Keys::ANY, "Scrolls the steps, no further than the last."),
-    nothing(&[HISTORY_REST], Click, ANY, Keys::ANY, "the room under the steps and the foot take no press"),
+    on(&[HISTORY_LIST], Wheel, Keys::ANY, "Scrolls the steps, no further than the last."),
+    nothing(&[HISTORY_REST], Click, Keys::ANY, "the room under the steps and the foot take no press"),
     // The Media panel.
-    on(&[MEDIA_RELINK], Click, ANY, Keys::ANY, "Asks for a file or folder to relink the missing files from, in the system's chooser. On the press.")
+    on(&[MEDIA_RELINK], Click, Keys::ANY, "Asks for a file or folder to relink the missing files from, in the system's chooser. On the press.")
         .when("The command says so when nothing is offline or a job runs; the button is then faint")
         .cursor("PointingHand"),
-    on(&[MEDIA_COLLECT], Click, ANY, Keys::ANY, "Copies the files that lie outside the project into its audio folder. On the press.")
+    on(&[MEDIA_COLLECT], Click, Keys::ANY, "Copies the files that lie outside the project into its audio folder. On the press.")
         .when("The command says so when there are none or a job runs")
         .cursor("PointingHand"),
-    on(&[MEDIA_CANCEL], Click, ANY, Keys::ANY, "Cancels the relink or collect that runs. On the press.")
+    on(&[MEDIA_CANCEL], Click, Keys::ANY, "Cancels the relink or collect that runs. On the press.")
         .when("While a job runs")
         .cursor("PointingHand"),
-    on(&[MEDIA_FIND], Click, ANY, Keys::ANY, "Looks for the missing files near the project: its folder, the folders its other files are in, and where each would be had the folders above the project moved with it. What it finds is offered under each missing line; nothing is relinked. On the press.")
+    on(&[MEDIA_FIND], Click, Keys::ANY, "Looks for the missing files near the project: its folder, the folders its other files are in, and where each would be had the folders above the project moved with it. What it finds is offered under each missing line; nothing is relinked. On the press.")
         .when("While files are offline; it is not drawn otherwise")
         .cursor("PointingHand"),
-    on(&[MEDIA_FOUND], Click, ANY, Keys::ANY, "Relinks the missing file above to this file found for it, in one undo step. On the press.")
+    on(&[MEDIA_FOUND], Click, Keys::ANY, "Relinks the missing file above to this file found for it, in one undo step. On the press.")
         .cursor("PointingHand"),
-    on(&[MEDIA_RELINK_ALL], Click, ANY, Keys::ANY, "Relinks every missing file to what was found for it, in one undo step; one for which two different files were found waits for a choice. On the press.")
+    on(&[MEDIA_RELINK_ALL], Click, Keys::ANY, "Relinks every missing file to what was found for it, in one undo step; one for which two different files were found waits for a choice. On the press.")
         .when("While a find has offered files")
         .cursor("PointingHand"),
-    on(&[MEDIA_LOOK_FOLDER], Click, ANY, Keys::ANY, "Asks for a folder, in the system's chooser, and looks through it for the missing files; what it finds is offered. On the press.")
+    on(&[MEDIA_LOOK_FOLDER], Click, Keys::ANY, "Asks for a folder, in the system's chooser, and looks through it for the missing files; what it finds is offered. On the press.")
         .when("After a find, while files are still offline")
         .cursor("PointingHand"),
-    on(&[MEDIA_LOOK_EVERYWHERE], Click, ANY, Keys::ANY, "Looks for files of the missing files' names in the system's index (Spotlight), or under the home folder where it has none; what it finds is offered. A renamed file is not found so. On the press.")
+    on(&[MEDIA_LOOK_EVERYWHERE], Click, Keys::ANY, "Looks for files of the missing files' names in the system's index (Spotlight), or under the home folder where it has none; what it finds is offered. A renamed file is not found so. On the press.")
         .when("After a find, while files are still offline")
         .cursor("PointingHand"),
-    on(&[MEDIA_OFFLINE], Click, ANY, Keys::ANY, "Chooses the line: a file chosen or dropped next is for this one, and its File block shows at the foot. A click on the chosen line lets go of it. On the press."),
-    on(&[MEDIA_FILE], Click, ANY, Keys::ANY, "Shows the file's File block at the foot of the list, as Properties has it; a second click hides it. Lets go of an offline line that was chosen. On the press."),
-    on(&[MEDIA_USED], Click, ANY, Keys::ANY, "Selects the items that play the file and puts the playhead on the first (media.select_items). On the press."),
-    on(&[MEDIA_FIND_ONE], Click, ANY, Keys::ANY, "Looks for that missing file near the project; what is found is offered under its line (media.find_file). On the press.")
+    on(&[MEDIA_OFFLINE], Click, Keys::ANY, "Chooses the line: a file chosen or dropped next is for this one, and its File block shows at the foot. A click on the chosen line lets go of it. On the press."),
+    on(&[MEDIA_FILE], Click, Keys::ANY, "Shows the file's File block at the foot of the list, as Properties has it; a second click hides it. Lets go of an offline line that was chosen. On the press."),
+    on(&[MEDIA_USED], Click, Keys::ANY, "Selects the items that play the file and puts the playhead on the first (media.select_items). On the press."),
+    on(&[MEDIA_FIND_ONE], Click, Keys::ANY, "Looks for that missing file near the project; what is found is offered under its line (media.find_file). On the press.")
         .when("The file is offline")
         .cursor("PointingHand"),
-    on(&[MEDIA_REVEAL], Click, ANY, Keys::ANY, "Shows the file in the Finder (media.reveal). On the press.")
+    on(&[MEDIA_REVEAL], Click, Keys::ANY, "Shows the file in the Finder (media.reveal). On the press.")
         .when("The file is there")
         .cursor("PointingHand"),
-    on(&[MEDIA_LIST], Wheel, ANY, Keys::ANY, "Scrolls the list of files."),
-    on(&[MEDIA_PANEL], Drop, ANY, Keys::ANY, "Relinks the missing files from the file or folder dropped, or the chosen line from it when one is chosen. It is not imported as a track.")
+    on(&[MEDIA_LIST], Wheel, Keys::ANY, "Scrolls the list of files."),
+    on(&[MEDIA_PANEL], Drop, Keys::ANY, "Relinks the missing files from the file or folder dropped, or the chosen line from it when one is chosen. It is not imported as a track.")
         .when("The pointer is over the panel; of several things dropped only the first counts"),
-    on(&[MEDIA_PANEL], Hover, ANY, Keys::ANY, "While files are held over the window and some are offline, the list is framed in the accent colour, wherever the pointer is."),
-    nothing(&[MEDIA_REST], Click, ANY, Keys::ANY, "the name, the summary, the job's bar, a file found away from its button and the room around the lines take no press"),
+    on(&[MEDIA_PANEL], Hover, Keys::ANY, "While files are held over the window and some are offline, the list is framed in the accent colour, wherever the pointer is."),
+    nothing(&[MEDIA_REST], Click, Keys::ANY, "the name, the summary, the job's bar, a file found away from its button and the room around the lines take no press"),
     // The click's bars, a view of the Editor.
-    on(&[CLICK_SOUND], Click, ANY, Keys::ANY, "Sets the sound of the click region. On the press."),
-    on(&[CLICK_SPLIT], Click, ANY, Keys::ANY, "Sets how the region's beats are split. Its accents are cleared when the split changes. On the press."),
-    on(&[CLICK_BAR_NUMBER], Click, ANY, Keys::ANY, "Puts the playhead at the bar's start. On the press."),
-    on(&[CLICK_BAR_NUMBER], Double, ANY, Keys::ANY, "Gives the bar back the region's pattern. The first click has put the playhead there.")
+    on(&[CLICK_SOUND], Click, Keys::ANY, "Sets the sound of the click region. On the press."),
+    on(&[CLICK_SPLIT], Click, Keys::ANY, "Sets how the region's beats are split. Its accents are cleared when the split changes. On the press."),
+    on(&[CLICK_BAR_NUMBER], Click, Keys::ANY, "Puts the playhead at the bar's start. On the press."),
+    on(&[CLICK_BAR_NUMBER], Double, Keys::ANY, "Gives the bar back the region's pattern. The first click has put the playhead there.")
         .when("Second press on the same bar's number within 0.5 s"),
-    on(&[CLICK_BAR_SPLIT], Click, ANY, Keys::ANY, "Splits the beats of that bar alone. On the press."),
-    on(&[CLICK_CELL], Click, ANY, SNAPPED, "Sets that click's level from the height of the press, to the nearest of accent, beat, between and silent. On the press.")
+    on(&[CLICK_BAR_SPLIT], Click, Keys::ANY, "Splits the beats of that bar alone. On the press."),
+    on(&[CLICK_CELL], Click, SNAPPED, "Sets that click's level from the height of the press, to the nearest of accent, beat, between and silent. On the press.")
         .cursor("PointingHand"),
-    on(&[CLICK_CELL], Click, ANY, EXACT, "Sets that click to the level under the pointer, in steps of a twentieth."),
-    on(&[CLICK_CELL], Drag, ANY, SNAPPED, "Sets the level of each click of the bar that the pointer passes, by its height, as one undo step with the press.")
+    on(&[CLICK_CELL], Click, EXACT, "Sets that click to the level under the pointer, in steps of a twentieth."),
+    on(&[CLICK_CELL], Drag, SNAPPED, "Sets the level of each click of the bar that the pointer passes, by its height, as one undo step with the press.")
         .when("The bar pressed in only; ⌘ is read every frame")
         .cursor("PointingHand"),
-    on(&[CLICK_CELL], Drag, ANY, EXACT, "As the plain drag, to any level in steps of a twentieth."),
-    on(&[CLICK_CELL], Escape, ANY, Keys::ANY, "Takes the levels back as they were before the press, and ends the drag."),
-    on(&[CLICK_PANEL], Wheel, ANY, Keys::ANY, "Scrolls the bars sideways: the wheel's greater axis counts, down as across.")
+    on(&[CLICK_CELL], Drag, EXACT, "As the plain drag, to any level in steps of a twentieth."),
+    on(&[CLICK_CELL], Escape, Keys::ANY, "Takes the levels back as they were before the press, and ends the drag."),
+    on(&[CLICK_PANEL], Wheel, Keys::ANY, "Scrolls the bars sideways: the wheel's greater axis counts, down as across.")
         .when("Anywhere in the Editor, not only over the bars"),
-    nothing(&[CLICK_REST], Click, ANY, Keys::ANY, "what the first line says and the room around the bars take no press"),
+    nothing(&[CLICK_REST], Click, Keys::ANY, "what the first line says and the room around the bars take no press"),
     // The Render panel.
-    on(&[RENDER_CELL], Click, ANY, Keys::ANY, "Ticks that source for that range, or unticks it. On the press.")
+    on(&[RENDER_CELL], Click, Keys::ANY, "Ticks that source for that range, or unticks it. On the press.")
         .when("Within 4 points of the cell"),
-    on(&[RENDER_ROW], Click, ANY, Keys::ANY, "Ticks the source for every range, or for none when all were ticked: those scrolled out of sight too. On the press."),
-    on(&[RENDER_COLUMN], Click, ANY, Keys::ANY, "Ticks every source for that range, or none when all were ticked. On the press."),
-    on(&[RENDER_SETTING], Click, ANY, Keys::ANY, "Sets that value of the format, the bits, the rate, the dither, the tail, the master, the channels, the MIDI or the plug-ins. On the press."),
-    on(&[RENDER_FIELD], Click, ANY, Keys::ANY, "Opens the field for typing, its text selected. Enter keeps what is typed, Escape drops it.")
+    on(&[RENDER_ROW], Click, Keys::ANY, "Ticks the source for every range, or for none when all were ticked: those scrolled out of sight too. On the press."),
+    on(&[RENDER_COLUMN], Click, Keys::ANY, "Ticks every source for that range, or none when all were ticked. On the press."),
+    on(&[RENDER_SETTING], Click, Keys::ANY, "Sets that value of the format, the bits, the rate, the dither, the tail, the master, the channels, the MIDI or the plug-ins. On the press."),
+    on(&[RENDER_FIELD], Click, Keys::ANY, "Opens the field for typing, its text selected. Enter keeps what is typed, Escape drops it.")
         .when("A press in the field being typed in does nothing; a press anywhere else in the window ends the typing and keeps the text")
         .cursor("Text"),
-    on(&[RENDER_PRESET], Click, ANY, Keys::ANY, "Asks in the palette for the preset to load, or the name to save under, when let go over the same button.")
+    on(&[RENDER_PRESET], Click, Keys::ANY, "Asks in the palette for the preset to load, or the name to save under, when let go over the same button.")
         .when("Let go beside the button it does nothing"),
-    nothing(&[RENDER_PRESET], Drag, ANY, Keys::ANY, "the button waits for its release and follows nothing"),
-    on(&[RENDER_PRESET], Escape, ANY, Keys::ANY, "Does not let go of the button: it still runs when let go over it. Escape does what it does with no button down."),
-    on(&[RENDER_START], Click, ANY, Keys::ANY, "Starts rendering what is ticked. On the press."),
-    on(&[RENDER_FILE], Click, ANY, Keys::ANY, "Shows the written file in the Finder. On the press.").cursor("PointingHand"),
-    on(&[RENDER_CANCEL], Click, ANY, Keys::ANY, "Cancels that render. On the press.").cursor("PointingHand"),
-    on(&[RENDER_MATRIX], Wheel, ANY, Keys::ANY, "Scrolls the matrix down and across."),
-    on(&[RENDER_SETTINGS], Wheel, ANY, Keys::ANY, "Scrolls the settings."),
-    on(&[RENDER_NAMES], Wheel, ANY, Keys::ANY, "Scrolls the names to be written."),
-    on(&[RENDER_JOBS], Wheel, ANY, Keys::ANY, "Scrolls the jobs."),
-    nothing(&[RENDER_REST], Click, ANY, Keys::ANY, "the labels, the names to be written, a job's bar and the room around them take no press"),
+    nothing(&[RENDER_PRESET], Drag, Keys::ANY, "the button waits for its release and follows nothing"),
+    on(&[RENDER_PRESET], Escape, Keys::ANY, "Does not let go of the button: it still runs when let go over it. Escape does what it does with no button down."),
+    on(&[RENDER_START], Click, Keys::ANY, "Starts rendering what is ticked. On the press."),
+    on(&[RENDER_FILE], Click, Keys::ANY, "Shows the written file in the Finder. On the press.").cursor("PointingHand"),
+    on(&[RENDER_CANCEL], Click, Keys::ANY, "Cancels that render. On the press.").cursor("PointingHand"),
+    on(&[RENDER_MATRIX], Wheel, Keys::ANY, "Scrolls the matrix down and across."),
+    on(&[RENDER_SETTINGS], Wheel, Keys::ANY, "Scrolls the settings."),
+    on(&[RENDER_NAMES], Wheel, Keys::ANY, "Scrolls the names to be written."),
+    on(&[RENDER_JOBS], Wheel, Keys::ANY, "Scrolls the jobs."),
+    nothing(&[RENDER_REST], Click, Keys::ANY, "the labels, the names to be written, a job's bar and the room around them take no press"),
     // What holds for all four.
-    on(ACTED, Escape, ANY, Keys::ANY, "Takes nothing back, as the press has acted or does nothing: Escape does what it does with no button down (deselects all, or clears the time range when nothing is selected)."),
-    nothing(PRESSED, Right, ANY, Keys::ANY, "these panels read the left button only"),
+    on(ACTED, Escape, Keys::ANY, "Takes nothing back, as the press has acted or does nothing: Escape does what it does with no button down (deselects all, or clears the time range when nothing is selected)."),
+    nothing(PRESSED, Right, Keys::ANY, "these panels read the left button only"),
 ];

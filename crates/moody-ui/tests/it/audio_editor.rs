@@ -1,7 +1,6 @@
 //! The Editor on an audio item (16a): a double click opens it in the view last used on the
 //! item's track; in the Waveform view the gain line is dragged, drawn and erased, a stretch
-//! selected off it is raised, lowered and put back by the keys, the Mute tool mutes a
-//! stretch and the Split tool cuts the item; the item's fades and gain have handles there,
+//! selected off it is raised, lowered and put back by the keys; the item's fades and gain have handles there,
 //! and Stretch adds, moves and removes warp markers. Each change is one undo step.
 
 use crate::rig::*;
@@ -125,11 +124,10 @@ fn a_drag_on_the_gain_line_moves_it_a_tenth_of_a_db_a_point_as_one_step() {
 #[test]
 fn draw_adds_a_point_at_the_height_pressed_and_a_drag_draws_the_line() {
     let (mut rig, _) = opened("audio-editor-draw");
-    rig.key(Key::Num7, NONE);
-    rig.click(on_line(&rig, 1.0, -6.0), NONE);
+    rig.click(on_line(&rig, 1.0, -6.0), ALT);
     assert_eq!(levels(&rig), [(1.0, -6.0)]);
     // Drawn from 2 to 3 s, rising from −12 to 0 dB: the line passes through what was drawn.
-    rig.drag(on_line(&rig, 2.0, -12.0), on_line(&rig, 3.0, 0.0), NONE);
+    rig.drag(on_line(&rig, 2.0, -12.0), on_line(&rig, 3.0, 0.0), ALT);
     let l = line(&rig);
     assert!(l.points().len() > 10, "a point every few points across: {}", l.points().len());
     assert!((l.db_at(2.5) + 6.0).abs() < 0.5, "{}", l.db_at(2.5));
@@ -137,34 +135,29 @@ fn draw_adds_a_point_at_the_height_pressed_and_a_drag_draws_the_line() {
     assert_eq!(rig.undo_title().as_deref(), Some("Set the gain line"));
     // The foot of the waveform is silence.
     let foot = pos2(rig.editor().x_of(3.5), rig.editor().notes.bottom() - 1.0);
-    rig.click(foot, NONE);
+    rig.click(foot, ALT);
     assert_eq!(line(&rig).db_at(3.5), FADER_FLOOR_DB);
 }
 
 #[test]
-fn erase_takes_away_the_point_pressed_and_those_dragged_over() {
+fn option_click_takes_away_the_point_pressed() {
     let (mut rig, id) = opened("audio-editor-erase");
     set_line(&mut rig, id, "0.5:0, 1:-6, 1.5:0, 2:-6, 3:0");
-    rig.key(Key::Num5, NONE);
-    rig.click(on_line(&rig, 1.0, -6.0), NONE);
+    rig.click(on_line(&rig, 1.0, -6.0), ALT);
     assert_eq!(levels(&rig), [(0.5, 0.0), (1.5, 0.0), (2.0, -6.0), (3.0, 0.0)]);
-    // A click beside the points takes nothing.
-    rig.click(off_line(&rig, 2.5), NONE);
-    assert_eq!(line(&rig).points().len(), 4);
-    // Dragged along at 0 dB from 1.4 to 3.1 s: the points at 0 dB go, the one at −6 stays.
-    rig.drag(on_line(&rig, 1.4, 0.0), on_line(&rig, 3.1, 0.0), NONE);
-    assert_eq!(levels(&rig), [(0.5, 0.0), (2.0, -6.0)]);
+    // Beside the points ⌥ is the pencil: it draws one.
+    rig.click(off_line(&rig, 2.5), ALT);
+    assert_eq!(line(&rig).points().len(), 5);
 }
 
 #[test]
-fn option_with_the_select_tool_draws_the_gain_line_and_takes_a_point_away() {
+fn option_draws_the_gain_line_and_takes_a_point_away() {
     let (mut rig, id) = opened("audio-editor-option");
     set_line(&mut rig, id, "0.5:0, 1:-6");
     rig.click(on_line(&rig, 2.0, -12.0), ALT);
     assert_eq!(levels(&rig), [(0.5, 0.0), (1.0, -6.0), (2.0, -12.0)]);
     rig.click(on_line(&rig, 1.0, -6.0), ALT);
     assert_eq!(levels(&rig), [(0.5, 0.0), (2.0, -12.0)]);
-    assert_eq!(rig.app.tool(), 0);
 }
 
 #[test]
@@ -249,26 +242,6 @@ fn a_stretch_selects_the_gain_points_inside_it_and_a_drag_on_one_moves_them_all(
 }
 
 #[test]
-fn the_mute_tool_mutes_a_stretch_with_5_ms_ramps_and_split_cuts_the_item() {
-    let (mut rig, _) = opened("audio-editor-mute");
-    rig.key(Key::Num6, NONE);
-    rig.drag(off_line(&rig, 1.0), off_line(&rig, 1.5), NONE);
-    let l = line(&rig);
-    assert_eq!(l.db_at(1.25), FADER_FLOOR_DB);
-    assert_eq!(l.db_at(0.9), 0.0);
-    let ramp = l.points()[1].t - l.points()[0].t;
-    assert!((ramp - 0.005).abs() < 1e-9, "{ramp}");
-    assert_eq!(rig.undo_title().as_deref(), Some("Mute a stretch with the gain line"));
-    rig.key(Key::Num3, NONE);
-    let pps = rig.editor().pps;
-    rig.click(off_line(&rig, 3.0), NONE);
-    let items = rig.items(0);
-    assert_eq!(items.len(), 2, "split");
-    assert_eq!(rig.app.editor_audio(), Some(items[1].id), "on the part pressed in");
-    assert_eq!(rig.editor().pps, pps, "the view stays");
-}
-
-#[test]
 fn command_wheel_zooms_in_to_the_samples_and_command_option_wheel_the_waveform_s_height() {
     let (mut rig, _) = opened("audio-editor-zoom");
     let at = rig.editor().notes.center();
@@ -334,27 +307,25 @@ fn markers(rig: &Rig) -> Vec<(f64, f64)> {
 }
 
 #[test]
-fn with_stretch_a_click_adds_a_warp_marker_a_drag_moves_it_and_the_sound_and_option_click_removes_it() {
+fn command_option_click_adds_a_warp_marker_a_drag_moves_it_and_the_sound_and_another_click_removes_it() {
     let (mut rig, _) = opened("audio-editor-warp");
-    rig.key(Key::Num8, NONE);
     let pps = rig.editor().pps as f32;
-    // ⌘ keeps a transient from taking the click: exactly there.
-    rig.click(off_line(&rig, 1.0), CMD);
+    rig.click(off_line(&rig, 1.0), STRETCH);
     assert_eq!(markers(&rig).len(), 1, "{:?}", markers(&rig));
     let (at, src) = markers(&rig)[0];
-    // Dragged half a second later, not snapped: the sound under it goes with it.
+    // Dragged half a second later, not snapped (⌘): the sound under it goes with it.
     let x = rig.editor().x_of(at);
-    rig.drag(pos2(x, off_line(&rig, at).y), pos2(x + 0.5 * pps, off_line(&rig, at).y), CMD);
+    rig.drag(pos2(x, off_line(&rig, at).y), pos2(x + 0.5 * pps, off_line(&rig, at).y), STRETCH);
     assert_eq!(markers(&rig), [(((at + 0.5) * 1e3).round() / 1e3, src)]);
     assert_eq!(rig.undo_title().as_deref(), Some("Move warp marker"));
     // A drag where there is none adds one there and drags it.
     let under = rig.items(0)[0].source_at(3.0).unwrap();
-    rig.drag(off_line(&rig, 3.0), off_line(&rig, 3.0) + vec2(0.1 * pps, 0.0), CMD);
+    rig.drag(off_line(&rig, 3.0), off_line(&rig, 3.0) + vec2(0.1 * pps, 0.0), STRETCH);
     assert_eq!(markers(&rig).len(), 2, "{:?}", markers(&rig));
     assert_eq!(markers(&rig)[1], (3.1, (under * 1e3).round() / 1e3), "the sound that was under the pointer");
-    // ⌥-click removes the first.
+    // A click on the first removes it.
     let x = rig.editor().x_of(markers(&rig)[0].0);
-    rig.click(pos2(x, off_line(&rig, 1.0).y), ALT);
+    rig.click(pos2(x, off_line(&rig, 1.0).y), STRETCH);
     assert_eq!(markers(&rig).len(), 1, "{:?}", markers(&rig));
 }
 
@@ -670,7 +641,7 @@ fn the_head_corrects_sets_vibrato_and_ends_and_puts_back_on_the_notes_selected_o
 }
 
 #[test]
-fn a_band_selects_the_notes_it_touches_and_erase_and_mute_act_on_the_note_pressed() {
+fn a_band_selects_the_notes_it_touches_and_shift_adds() {
     let mut rig = in_pitch("audio-editor-pitch-tools", file("audio-editor-pitch-tools.wav", &phrase()));
     let b = bars(&rig);
     let from = pos2(b[0].left() + 10.0, b[1].top() - 20.0);
@@ -680,17 +651,6 @@ fn a_band_selects_the_notes_it_touches_and_erase_and_mute_act_on_the_note_presse
     assert_eq!(rig.editor().pitch().unwrap().selected.len(), 3, "⇧ adds the C4");
     rig.key(Key::ArrowUp, NONE);
     assert_eq!(rig.items(0)[0].pitch.notes.len(), 3);
-    // Erase puts the note pressed back as sung.
-    rig.key(Key::Num5, NONE);
-    rig.click(bars(&rig)[1].center(), NONE);
-    assert_eq!(rig.items(0)[0].pitch.notes.len(), 2);
-    assert!(values_near(&rig, 1.2).is_none());
-    // Mute silences it with the gain line.
-    rig.key(Key::Num6, NONE);
-    rig.click(bars(&rig)[1].center(), NONE);
-    let line = rig.items(0)[0].gain_line.clone();
-    assert_eq!(line.db_at(1.2), FADER_FLOOR_DB);
-    assert_eq!(line.db_at(0.35), 0.0);
 }
 
 #[test]
@@ -802,13 +762,6 @@ fn a_formant_handle_dragged_moves_the_formants_of_the_notes_selected_and_a_doubl
     for s in [0.35, 1.2] {
         assert_eq!(values_near(&rig, s).unwrap_or_default().formant, 0.0);
     }
-    // Erase puts a note's formants back with the rest.
-    let id = rig.items(0)[0].id.to_string();
-    rig.app.session_mut().run("pitch.shift_formants", json!({ "item": id, "by": -2.0 })).unwrap();
-    assert_eq!(values_near(&rig, 0.35).unwrap().formant, -2.0);
-    rig.key(Key::Num5, NONE);
-    rig.click(bars(&rig)[0].center(), NONE);
-    assert!(values_near(&rig, 0.35).is_none());
 }
 
 #[test]
@@ -837,7 +790,7 @@ fn cuts(rig: &Rig) -> Vec<moody_ui::PitchCut> {
 }
 
 #[test]
-fn option_click_on_a_sung_note_cuts_it_with_the_select_tool() {
+fn option_click_on_a_sung_note_cuts_it() {
     let mut rig = in_pitch("audio-editor-pitch-option", file("audio-editor-pitch-option.wav", &stepped()));
     let b = bars(&rig);
     assert_eq!(b.len(), 2, "{b:?}");
@@ -846,7 +799,7 @@ fn option_click_on_a_sung_note_cuts_it_with_the_select_tool() {
 }
 
 #[test]
-fn split_cuts_a_note_at_a_step_onto_two_rows_and_a_cut_is_moved_and_removed_giving_back_the_first_note_s_values() {
+fn option_cuts_a_note_at_a_step_onto_two_rows_and_a_cut_is_moved_and_removed_giving_back_the_first_note_s_values() {
     let mut rig = in_pitch("audio-editor-pitch-cuts", file("audio-editor-pitch-cuts.wav", &stepped()));
     let b = bars(&rig);
     assert_eq!(b.len(), 2, "{b:?}");
@@ -858,17 +811,16 @@ fn split_cuts_a_note_at_a_step_onto_two_rows_and_a_cut_is_moved_and_removed_givi
     rig.click(head(&rig, moody_ui::PitchButton::VibratoAmount(0)), NONE);
     rig.click(head(&rig, moody_ui::PitchButton::Vibrato), NONE);
     assert_eq!(values_near(&rig, 0.35).map(|v| v.vibrato), Some(0.0));
-    // With Split a double click on the cut removes it: one note, with G3's values.
-    rig.key(Key::Num3, NONE);
+    // A double click on the cut removes it: one note, with G3's values.
     rig.double_click(c[0].line.center());
     assert_eq!(bars(&rig).len(), 1, "joined: {:?}", bars(&rig));
     assert!(cuts(&rig).is_empty());
     let item = rig.items(0)[0].clone();
     assert_eq!(item.pitch.notes.len(), 1, "{:?}", item.pitch);
     assert_eq!(item.pitch.notes[0].values.vibrato, 0.0);
-    // A click at the step cuts it again, and each piece finds its own row.
+    // An ⌥-click at the step cuts it again, and each piece finds its own row.
     let joined = bars(&rig)[0];
-    rig.click(pos2(rig.editor().x_of(0.7), joined.center().y), NONE);
+    rig.click(pos2(rig.editor().x_of(0.7), joined.center().y), ALT);
     let b = bars(&rig);
     assert_eq!(b.len(), 2, "cut: {b:?}");
     let e = rig.editor();
@@ -888,16 +840,11 @@ fn split_cuts_a_note_at_a_step_onto_two_rows_and_a_cut_is_moved_and_removed_givi
     let want = c[0].at + rig.editor().time_at(to.x) - rig.editor().time_at(from.x);
     assert!((moved[0].at - want).abs() < 0.01, "{} for {want}", moved[0].at);
     assert!((bars(&rig)[0].right() - to.x).abs() < 2.0, "G3 ends at the cut: {:?}", bars(&rig));
-    // Glue joins a note with the next.
-    rig.key(Key::Num4, NONE);
-    rig.click(bars(&rig)[0].center(), NONE);
-    assert_eq!(bars(&rig).len(), 1, "glued: {:?}", bars(&rig));
 }
 
 #[test]
-fn with_stretch_an_end_of_a_note_is_dragged_in_time_and_a_click_there_selects_the_note() {
+fn an_end_of_a_note_is_dragged_in_time_and_a_click_there_selects_the_note() {
     let mut rig = in_pitch("audio-editor-pitch-stretch", file("audio-editor-pitch-stretch.wav", &phrase()));
-    rig.key(Key::Num8, NONE);
     let a3 = bars(&rig)[1];
     let end = pos2(a3.right() - 2.0, a3.center().y);
     // A click inside its end selects it.
@@ -905,7 +852,7 @@ fn with_stretch_an_end_of_a_note_is_dragged_in_time_and_a_click_there_selects_th
     assert_eq!(rig.editor().pitch().unwrap().selected.len(), 1);
     assert!(rig.items(0)[0].warp.markers().is_empty());
     // A drag with ⌘ moves the end, not snapped: the sound is stretched to it.
-    rig.press(end, NONE);
+    rig.press(end, STRETCH);
     rig.move_to(end + vec2(10.0, 0.0), CMD);
     rig.move_to(end + vec2(20.0, 0.0), CMD);
     assert!(rig.texts_in(rig.editor().zone).iter().any(|t| t.starts_with("End · ")));

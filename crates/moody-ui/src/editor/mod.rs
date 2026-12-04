@@ -347,7 +347,7 @@ pub struct EditorLayout {
     pub notes_at: Vec<(usize, Rect)>,
     pub bars: Vec<(usize, Rect)>,
     /// The ghosts: the heard notes, in sight, of the other MIDI items on the edited item's
-    /// lane, each with its item, where it is drawn and its velocity. Shown only: no tool,
+    /// lane, each with its item, where it is drawn and its velocity. Shown only: no gesture,
     /// band or key works on them; a double click edits their item.
     pub ghosts: Vec<(ItemId, Rect, u8)>,
     /// The item's notes of the channels not shown, while one is: by their place in its

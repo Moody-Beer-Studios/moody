@@ -60,23 +60,22 @@ fn a_lane_is_added_by_choosing_a_parameter_of_the_track_in_the_palette() {
 }
 
 #[test]
-fn the_draw_tool_adds_a_point_with_a_click_and_draws_a_stretch_with_a_drag() {
+fn option_adds_a_point_with_a_click_and_draws_a_stretch_with_a_drag() {
     let mut rig = Rig::new("auto-draw");
     let pan = rig.automate(0, "pan");
-    rig.key(Key::Num7, NONE);
-    rig.click(rig.on_auto(pan, 1.0, 0.75), NONE);
+    rig.click(rig.on_auto(pan, 1.0, 0.75), ALT);
     let points = points_of(&rig, pan);
     assert_eq!(points.len(), 1);
     assert!((points[0].0 - 1.0).abs() < 1e-6 && (points[0].1 - 0.5).abs() < 0.05, "{points:?}");
     assert_eq!(rig.undo_title(), Some("Add automation point".into()));
     // A stroke from 2 s to 3 s, low to high, shows its value as it goes.
     let (from, to) = (rig.on_auto(pan, 2.0, 0.0), rig.on_auto(pan, 3.0, 1.0));
-    rig.press(from, NONE);
-    rig.move_to(from + (to - from) * 0.5, NONE);
-    rig.move_to(to, NONE);
+    rig.press(from, ALT);
+    rig.move_to(from + (to - from) * 0.5, ALT);
+    rig.move_to(to, ALT);
     let row = rig.auto_row(pan);
     assert!(rig.texts_in(row.rect).contains(&"R100".to_string()), "{:?}", rig.texts_in(row.rect));
-    rig.release(to, NONE);
+    rig.release(to, ALT);
     let lane = rig.auto_lane(pan);
     assert!((lane.value_at(2.0).unwrap() + 1.0).abs() < 0.05, "{:?}", lane.points);
     assert!((lane.value_at(3.0).unwrap() - 1.0).abs() < 0.05, "{:?}", lane.points);
@@ -89,56 +88,55 @@ fn the_draw_tool_adds_a_point_with_a_click_and_draws_a_stretch_with_a_drag() {
 fn a_stroke_puts_a_point_on_each_grid_line_it_bends_at_and_a_straight_one_is_two_points() {
     let mut rig = Rig::new("auto-stroke");
     let pan = rig.automate(0, "pan");
-    rig.key(Key::Num7, NONE);
     // A ramp over two seconds, drawn in forty moves of the hand: its two ends.
     let (from, to) = (rig.on_auto(pan, 2.0, 0.1), rig.on_auto(pan, 4.0, 0.9));
-    rig.press(from, NONE);
+    rig.press(from, ALT);
     for n in 1..=40 {
-        rig.move_to(from + (to - from) * (n as f32 / 40.0), NONE);
+        rig.move_to(from + (to - from) * (n as f32 / 40.0), ALT);
     }
-    rig.release(to, NONE);
+    rig.release(to, ALT);
     let points = points_of(&rig, pan);
     assert_eq!(points.iter().map(|p| p.0).collect::<Vec<_>>(), [2.0, 4.0], "{points:?}");
     rig.key(Key::Z, CMD);
     // Up and down again: the ends and the turn, each on the grid.
     let top = rig.on_auto(pan, 3.0, 0.9);
     let back = rig.on_auto(pan, 4.0, 0.1);
-    rig.press(from, NONE);
+    rig.press(from, ALT);
     for n in 1..=20 {
-        rig.move_to(from + (top - from) * (n as f32 / 20.0), NONE);
+        rig.move_to(from + (top - from) * (n as f32 / 20.0), ALT);
     }
     for n in 1..=20 {
-        rig.move_to(top + (back - top) * (n as f32 / 20.0), NONE);
+        rig.move_to(top + (back - top) * (n as f32 / 20.0), ALT);
     }
-    rig.release(back, NONE);
+    rig.release(back, ALT);
     let points = points_of(&rig, pan);
     assert_eq!(points.iter().map(|p| p.0).collect::<Vec<_>>(), [2.0, 3.0, 4.0], "{points:?}");
     assert_eq!(rig.undo_title(), Some("Write automation".into()));
     rig.key(Key::Z, CMD);
     // From right to left it is the same stroke.
-    rig.press(to, NONE);
+    rig.press(to, ALT);
     for n in 1..=40 {
-        rig.move_to(to + (from - to) * (n as f32 / 40.0), NONE);
+        rig.move_to(to + (from - to) * (n as f32 / 40.0), ALT);
     }
-    rig.release(from, NONE);
+    rig.release(from, ALT);
     let points = points_of(&rig, pan);
     assert_eq!(points.iter().map(|p| p.0).collect::<Vec<_>>(), [2.0, 4.0], "{points:?}");
     assert!(points[0].1 < points[1].1, "{points:?}");
     rig.key(Key::Z, CMD);
     // ⌘ leaves the grid: a wavy hand is still a handful of points, not one a move.
-    rig.press(from, CMD);
+    rig.press(from, STRETCH);
     for n in 1..=200 {
         let x = n as f32 / 200.0;
         let wave = egui::vec2(0.0, 6.0 * (x * 12.0).sin());
-        rig.move_to(from + (to - from) * x + wave, CMD);
+        rig.move_to(from + (to - from) * x + wave, STRETCH);
     }
-    rig.release(to, CMD);
+    rig.release(to, STRETCH);
     let count = points_of(&rig, pan).len();
     assert!((4..=30).contains(&count), "{count} points for 200 moves");
 }
 
 #[test]
-fn a_rubber_band_selects_the_points_of_a_lane_and_option_draws_with_the_select_tool() {
+fn a_rubber_band_selects_the_points_of_a_lane_and_option_draws() {
     let mut rig = Rig::new("auto-band");
     let pan = rig.automate(0, "pan");
     for (t, v) in [(1.0, -1.0), (2.0, 1.0), (3.0, -1.0), (4.0, 1.0)] {
@@ -160,7 +158,7 @@ fn a_rubber_band_selects_the_points_of_a_lane_and_option_draws_with_the_select_t
     assert_eq!(rig.cursor(), before);
     rig.key(Key::Delete, NONE);
     assert_eq!(points_of(&rig, pan), [(1.0, -1.0)]);
-    // ⌥ with the Select tool: a click adds a point, a drag draws.
+    // ⌥: a click adds a point, a drag draws.
     rig.click(rig.on_auto(pan, 2.0, 0.75), ALT);
     assert_eq!(points_of(&rig, pan).len(), 2);
     assert_eq!(rig.undo_title(), Some("Add automation point".into()));
@@ -173,7 +171,7 @@ fn a_rubber_band_selects_the_points_of_a_lane_and_option_draws_with_the_select_t
 }
 
 #[test]
-fn the_select_tool_moves_points_with_their_value_as_text_and_delete_removes_them() {
+fn a_drag_moves_points_with_their_value_as_text_and_delete_removes_them() {
     let mut rig = Rig::new("auto-select");
     let gain = rig.automate(0, "gain");
     add_point(&mut rig, gain, 1.0, 0.0);
@@ -285,27 +283,25 @@ fn a_click_on_an_automation_rows_header_selects_its_track_alone_whatever_is_held
 }
 
 #[test]
-fn the_erase_tool_deletes_the_point_it_is_on() {
+fn option_click_deletes_the_point_it_is_on() {
     let mut rig = Rig::new("auto-erase");
     let pan = rig.automate(0, "pan");
     add_point(&mut rig, pan, 1.0, 0.0);
     add_point(&mut rig, pan, 2.0, 0.5);
-    rig.key(Key::Num5, NONE);
-    rig.click(rig.on_auto(pan, 2.0, 0.75), NONE);
+    rig.click(rig.on_auto(pan, 2.0, 0.75), ALT);
     assert_eq!(points_of(&rig, pan), [(1.0, 0.0)]);
 }
 
 #[test]
-fn the_range_tool_drags_the_automation_inside_the_range() {
+fn shift_option_drags_the_automation_inside_the_range() {
     let mut rig = Rig::new("auto-range");
     let pan = rig.automate(0, "pan");
     for (t, v) in [(0.0, 0.0), (1.0, 0.0), (1.5, 1.0), (2.0, 0.0), (4.0, 0.0)] {
         add_point(&mut rig, pan, t, v);
     }
     rig.app.session_mut().run("range.set", serde_json::json!({ "start": 1.0, "end": 2.0 })).unwrap();
-    rig.key(Key::Num2, NONE);
     let from = rig.on_auto(pan, 1.5, 0.5);
-    rig.drag(from, rig.on_auto(pan, 2.5, 0.5), NONE);
+    rig.drag(from, rig.on_auto(pan, 2.5, 0.5), PEN);
     let lane = rig.auto_lane(pan);
     assert!((lane.value_at(2.5).unwrap() - 1.0).abs() < 1e-6, "{:?}", lane.points);
     assert!(lane.value_at(1.5).unwrap().abs() < 1e-6, "{:?}", lane.points);
@@ -340,12 +336,10 @@ fn automation_rows_sit_under_take_lanes_and_neither_takes_the_others_presses() {
     assert!(row.rect.top() >= rig.on_lane(0.0, takes, 1.0).y - 1.0, "{row:?}");
     // A swipe on a lane row still chooses; a click on the automation row adds a point
     // there and changes nothing of what plays.
-    rig.key(Key::Num7, NONE);
     rig.swipe(rig.on_lane(1.2, 0, 0.5), rig.on_lane(2.0, 0, 0.5));
     let shape = rig.shape(0);
     assert_eq!(rig.heard(0)[2], (1.25, 2.0, 0));
-    rig.key(Key::Num7, NONE);
-    rig.click(rig.on_auto(pan, 1.5, 0.5), NONE);
+    rig.click(rig.on_auto(pan, 1.5, 0.5), ALT);
     assert_eq!(rig.shape(0), shape);
     assert_eq!(points_of(&rig, pan).len(), 1);
     let names = rig.texts_in(row.head);
@@ -364,11 +358,10 @@ fn a_frozen_track_keeps_its_fx_lanes_and_lets_its_fader_lanes_be_drawn() {
     props.freeze = Some(moody_model::Freeze { id: moody_model::SourceId::new(), key: "stale".into() });
     rig.app.session_mut().edit("Freeze", |t| t.apply(moody_model::Op::SetTrack { id, props })).unwrap();
     rig.frame(vec![], NONE);
-    rig.key(Key::Num7, NONE);
-    rig.click(rig.on_auto(width, 1.0, 0.5), NONE);
+    rig.click(rig.on_auto(width, 1.0, 0.5), ALT);
     assert!(points_of(&rig, width).is_empty());
     assert!(rig.app.message().contains("frozen"), "{}", rig.app.message());
-    rig.click(rig.on_auto(gain, 1.0, 0.5), NONE);
+    rig.click(rig.on_auto(gain, 1.0, 0.5), ALT);
     assert_eq!(points_of(&rig, gain).len(), 1);
 }
 

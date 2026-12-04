@@ -1,6 +1,6 @@
 //! The Editor's lane under the notes shows velocity or one of the item's controllers (the
 //! design page's `editor`): its name is a menu, and an event is drawn, moved, deleted and
-//! erased with the tools, one undo step each.
+//! erased with ⌥, one undo step each.
 
 use crate::rig::*;
 use eframe::egui::{Key, Pos2, Vec2};
@@ -80,7 +80,7 @@ fn the_lane_s_name_lists_the_item_s_controllers_and_shows_the_one_chosen() {
     // Any controller from the palette, by its name.
     rig.palette("Editor lane: velocity, a CC, the bend or the pressure", &["Brightness"]);
     assert_eq!(rig.editor().lanes[0].control.kind, Some(ControlKind::Cc(74)));
-    assert!(rig.shows("No brightness in this item: the Draw tool or an ⌥-drag draws it"));
+    assert!(rig.shows("No brightness in this item: an ⌥-drag draws it"));
     rig.look_at("empty", rig.editor().lanes[0].rect.union(rig.editor().lanes[0].label).expand(4.0));
     rig.click(rig.editor().lanes[0].label.center(), NONE);
     rig.choose("Velocity");
@@ -95,15 +95,14 @@ fn a_draw_drag_writes_an_event_a_grid_step_and_leaves_the_notes() {
     rig.click(rig.editor().grid_choice.unwrap().center(), NONE);
     rig.choose("1/16");
     let notes = rig.notes_of(id);
-    rig.key(Key::Num7, NONE);
     // Two beats from beat 4 at a sixteenth: eight steps, rising.
     let (from, to) = (in_lane(&rig, 4.0 * BEAT + 0.01, 20), in_lane(&rig, 6.0 * BEAT - 0.01, 100));
-    rig.press(from, NONE);
+    rig.press(from, ALT);
     for i in 1..=10 {
-        rig.move_to(from + (to - from) * (i as f32 / 10.0), NONE);
+        rig.move_to(from + (to - from) * (i as f32 / 10.0), ALT);
     }
     rig.look_at("drawing", rig.editor().lanes[0].rect.union(rig.editor().lanes[0].label).expand(4.0));
-    rig.release(to, NONE);
+    rig.release(to, ALT);
     let drawn = events(&rig, id, WHEEL);
     assert_eq!(drawn.len(), 9, "the one at the start and eight drawn: {drawn:?}");
     let ticks: Vec<i64> = drawn[1..].iter().map(|(t, _)| *t).collect();
@@ -122,7 +121,6 @@ fn select_moves_an_event_in_time_and_value_and_backspace_deletes_it() {
     show_wheel(&mut rig);
     rig.app.session_mut().run("control.add", json!({ "kind": "cc1", "beat": 2.0, "value": 64 })).unwrap();
     rig.frame(vec![], NONE);
-    rig.key(Key::Num1, NONE);
     let n = rig.editor().lanes[0].control.events.iter().find(|(_, _, v)| *v == 64).unwrap().0;
     let dot = rig.editor().lanes[0].event(n).unwrap();
     // A beat later and 20 higher.
@@ -149,7 +147,6 @@ fn a_band_from_empty_lane_space_is_drawn_while_dragged_and_selects_the_events_it
         rig.app.session_mut().run("control.add", json!({ "kind": "cc1", "beat": beat, "value": value })).unwrap();
     }
     rig.frame(vec![], NONE);
-    rig.key(Key::Num1, NONE);
     let from = in_lane(&rig, 1.5 * BEAT, 120);
     let to = in_lane(&rig, 3.5 * BEAT, 40);
     rig.press(from, NONE);
@@ -173,21 +170,20 @@ fn erase_takes_every_event_it_passes_as_one_step() {
         .run("control.draw", json!({ "kind": "cc1", "beats": "1,2,3,4,5", "values": "10,20,30,40,50" }))
         .unwrap();
     rig.frame(vec![], NONE);
-    rig.key(Key::Num5, NONE);
-    // A line from beat 1.5 to 4.5 that rises through the dots at beats 2, 3 and 4, in a few
-    // quick moves that jump over them.
-    let (from, to) = (in_lane(&rig, 1.5 * BEAT, 15), in_lane(&rig, 4.5 * BEAT, 45));
-    rig.press(from, NONE);
+    // `⌥` pressed on the dot at beat 2, then a line to beat 4.5 that rises through the dots at
+    // beats 3 and 4, in a few quick moves that jump over them.
+    let (from, to) = (in_lane(&rig, 2.0 * BEAT, 20), in_lane(&rig, 4.5 * BEAT, 45));
+    rig.press(from, ALT);
     for i in 1..=4 {
-        rig.move_to(from + (to - from) * (i as f32 / 4.0), NONE);
+        rig.move_to(from + (to - from) * (i as f32 / 4.0), ALT);
     }
-    rig.release(to, NONE);
+    rig.release(to, ALT);
     assert_eq!(events(&rig, id, WHEEL), [(0, 30), (PPQ, 10), (5 * PPQ, 50)]);
     assert_eq!(rig.undo_title().as_deref(), Some("Delete controller events"));
 }
 
 #[test]
-fn option_on_an_event_deletes_it_and_those_dragged_over_with_the_select_tool() {
+fn option_on_an_event_deletes_it_and_those_dragged_over() {
     let (mut rig, id) = keys("lanes-option-erase");
     show_wheel(&mut rig);
     rig.app
@@ -342,7 +338,6 @@ fn a_controller_lane_renamed_names_the_controller_on_the_track_and_an_empty_name
 fn a_double_click_on_an_event_types_its_value_and_one_off_the_events_adds_the_value_held_there() {
     let (mut rig, id) = keys("lanes-double");
     show_wheel(&mut rig);
-    rig.key(Key::Num1, NONE);
     let dot = rig.editor().lanes[0].event(0).unwrap();
     rig.double_click(dot);
     rig.look_at("typing", rig.editor().lanes[0].rect.expand(4.0));
@@ -370,7 +365,6 @@ fn a_double_click_on_an_event_types_its_value_and_one_off_the_events_adds_the_va
 fn command_c_and_command_v_copy_and_paste_events_when_events_were_selected_last() {
     let (mut rig, id) = keys("lanes-paste");
     show_wheel(&mut rig);
-    rig.key(Key::Num1, NONE);
     rig.click(rig.editor().lanes[0].event(0).unwrap(), NONE);
     rig.key(Key::C, CMD);
     assert_eq!(rig.app.session().control_clip().map(|c| c.len()), Some(1), "the event, not the notes");

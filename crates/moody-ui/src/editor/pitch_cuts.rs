@@ -1,26 +1,26 @@
-//! Cuts, Split, Glue and Stretch in the Pitch view (16a, step 5). A cut between two notes
-//! that touch is a thin line across the join, seen with every tool. With Split a click on a
-//! note cuts it (the core lands the cut on the quietest point within 20 ms), a drag on a cut
-//! moves it and a double click removes it; Glue joins a note with the next. With Stretch an
-//! end of a note is dragged in time and the sound stretched to it (`pitch.stretch_note`).
+//! Cuts and stretched ends in the Pitch view (16a, step 5; `#tools`). A cut between two
+//! notes that touch is a thin line across the join. `⌥`-click on a note cuts it (the core
+//! lands the cut on the quietest point within 20 ms; `pitch.rs`), a drag on a cut moves it
+//! and a double click removes it. An end of a note is dragged in time and the sound
+//! stretched to it (`pitch.stretch_note`).
 //! The notes are the item's: found in its file, cut and joined by its edits.
 
 use super::EditorLayout;
 use super::pitch::Found;
 use super::press::EdPress;
 use super::wave::time_of;
-use crate::app::{App, GLUE, SPLIT, STRETCH};
+use crate::app::App;
 use crate::gestures::{CMD, Kind, editor as places};
-use eframe::egui::{CursorIcon, Painter, Pos2, Rect, Stroke, pos2};
+use eframe::egui::{CursorIcon, Modifiers, Painter, Pos2, Rect, Stroke, pos2};
 use moody_model::{Item, ItemId};
 use serde_json::json;
 
-/// A press this near a cut, across, takes it with the Split tool.
+/// A press this near a cut, across, takes it.
 const CUT_REACH: f32 = 3.0;
 /// A cut's line reaches this far past the two notes' bars, up and down.
 const CUT_OVER: f32 = 6.0;
-/// With the Stretch tool a press this near inside an end of a note at least `END_FROM` long
-/// takes that end, as a note's end in the piano roll.
+/// A press this near inside an end of a note at least `END_FROM` long takes that end, as a
+/// note's end in the piano roll.
 const END_REACH: f32 = 4.0;
 const END_FROM: f32 = 12.0;
 
@@ -49,8 +49,8 @@ impl App {
         out
     }
 
-    /// A press in the Pitch view with Split, Glue or Stretch that their own gestures take:
-    /// whether it was one.
+    /// A press in the Pitch view on a cut, which moves it or (twice) joins the notes, or on
+    /// a note's end, which stretches it: whether it was one.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn pitch_cut_press(
         &mut self,
@@ -59,13 +59,18 @@ impl App {
         item: &Item,
         found: &Found,
         hit: Option<usize>,
+        mods: Modifiers,
         now: f64,
     ) -> bool {
         let Some(view) = layout.pitch() else { return false };
+        // `⇧` and `⌥` are the note's: `⌥` cuts it, `⇧` adds it to the selection. `⌘⌥` takes
+        // a note's end, as it stretches in the timeline, before the handle that sits there.
+        let stretch = mods.alt && mods.command;
+        if (mods.alt && !stretch) || mods.shift {
+            return false;
+        }
         let id = item.id.to_string();
-        if self.tool == SPLIT
-            && let Some(cut) = view.cuts.iter().find(|c| over(c, p))
-        {
+        if !stretch && let Some(cut) = view.cuts.iter().find(|c| over(c, p)) {
             self.press_on(places::PITCH_CUT);
             if self.editor.cut_click.second((item.id, cut.at.to_bits()), now) {
                 self.does(Kind::Double);
@@ -81,43 +86,25 @@ impl App {
             let note = &found.notes[n];
             time_of(item, 0.5 * (note.from + note.to))
         };
-        match self.tool {
-            SPLIT => {
-                self.press_on(places::PITCH_NOTE);
-                self.does(Kind::Click);
-                self.act("pitch.split_note", json!({ "item": id, "at": layout.time_at(p.x) }));
-                true
-            }
-            GLUE => {
-                self.press_on(places::PITCH_NOTE);
-                self.does(Kind::Click);
-                self.act("pitch.join_notes", json!({ "item": id, "at": middle(n) }));
-                true
-            }
-            STRETCH => {
-                let Some(bar) = view.notes.iter().find(|(m, _)| *m == n).map(|(_, r)| *r) else { return false };
-                let end = if bar.width() < END_FROM {
-                    None
-                } else if p.x <= bar.left() + END_REACH {
-                    Some(false)
-                } else if p.x >= bar.right() - END_REACH {
-                    Some(true)
-                } else {
-                    None
-                };
-                let Some(right) = end else { return false };
-                self.press_on(places::PITCH_NOTE_END);
-                let note = &found.notes[n];
-                let edge = time_of(item, if right { note.to } else { note.from });
-                self.editor.press =
-                    EdPress::PitchStretch { at: p, item: item.id, note: n, inside: middle(n), right, edge, moved: false };
-                true
-            }
-            _ => false,
-        }
+        let Some(bar) = view.notes.iter().find(|(m, _)| *m == n).map(|(_, r)| *r) else { return false };
+        let end = if bar.width() < END_FROM {
+            None
+        } else if p.x <= bar.left() + END_REACH {
+            Some(false)
+        } else if p.x >= bar.right() - END_REACH {
+            Some(true)
+        } else {
+            None
+        };
+        let Some(right) = end else { return false };
+        self.press_on(places::PITCH_NOTE_END);
+        let note = &found.notes[n];
+        let edge = time_of(item, if right { note.to } else { note.from });
+        self.editor.press = EdPress::PitchStretch { at: p, item: item.id, note: n, inside: middle(n), right, edge, moved: false };
+        true
     }
 
-    /// A cut, or a note's end with Stretch, dragged to `p`; `snap` against `⌘`.
+    /// A cut, or a note's end, dragged to `p`; `snap` against `⌘`.
     pub(super) fn pitch_cut_drag(&mut self, p: Pos2, layout: &EditorLayout, snap: bool) {
         match &mut self.editor.press {
             EdPress::PitchCut { at, item, cut, moved } => {
@@ -176,31 +163,26 @@ impl App {
         }
     }
 
-    /// The pointer over a cut with Split, or a note's end with Stretch.
+    /// The pointer over a cut, a note's end or the formants' handle.
     pub(super) fn pitch_hover_icon(&self, layout: &EditorLayout, p: Pos2) -> Option<CursorIcon> {
         let view = layout.pitch()?;
+        if Self::formant_at(layout, p).is_some() {
+            return Some(CursorIcon::ResizeVertical);
+        }
         let over_cut = view.cuts.iter().any(|c| over(c, p));
         let over_end = view.notes.iter().any(|(_, r)| {
             r.width() >= END_FROM && r.y_range().contains(p.y) && (p.x - r.left()).abs().min((p.x - r.right()).abs()) <= END_REACH
         });
-        if Self::formant_at(layout, p).is_some() && super::pitch::HANDLING.contains(&self.tool) {
-            return Some(CursorIcon::ResizeVertical);
-        }
-        match self.tool {
-            SPLIT if over_cut => Some(CursorIcon::ResizeHorizontal),
-            STRETCH if over_end => Some(CursorIcon::ResizeHorizontal),
-            _ => None,
-        }
+        (over_cut || over_end).then_some(CursorIcon::ResizeHorizontal)
     }
 
-    /// The cuts, thin lines across each join; with Split the one the pointer would take is
-    /// drawn whole.
+    /// The cuts, thin lines across each join; the one the pointer would take is drawn whole.
     pub(super) fn draw_pitch_cuts(&self, painter: &Painter, layout: &EditorLayout, hover: Option<Pos2>) {
         let Some(view) = layout.pitch() else { return };
         // Low, but above the wave's ink behind the notes (the design's 0.3 has no wave behind).
         let (faint, taken) = (self.theme.text.gamma_multiply(0.45), self.theme.text);
         for cut in &view.cuts {
-            let hot = self.tool == SPLIT && hover.is_some_and(|p| over(cut, p));
+            let hot = hover.is_some_and(|p| over(cut, p));
             let x = cut.line.center().x.round() + 0.5;
             painter.line_segment(
                 [pos2(x, cut.line.top()), pos2(x, cut.line.bottom())],

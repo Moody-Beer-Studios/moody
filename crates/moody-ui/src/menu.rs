@@ -639,19 +639,6 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 crate::commands::TRACK_HEIGHTS,
                 crate::commands::SCROLL,
             ],
-            &[
-                "›Tools",
-                "tool.select",
-                "tool.range",
-                "tool.split",
-                "tool.glue",
-                "tool.erase",
-                "tool.mute",
-                "tool.draw",
-                "tool.stretch",
-                "tool.listen",
-                "‹",
-            ],
             // Which tracks are shown (T-10, T-8); the sets follow, each by name.
             &[
                 "›Tracks shown",

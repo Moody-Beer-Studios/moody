@@ -1,12 +1,11 @@
-//! Every gesture the window answers, in one table: a line per place, gesture, tool and
-//! keys, saying what it does. The table is what the code goes by, not a list beside it:
+//! Every gesture the window answers, in one table: a line per place, gesture and keys,
+//! saying what it does. The table is what the code goes by, not a list beside it:
 //!
 //! - A handler that is about to answer a gesture says so first (`App::did`): the place it
-//!   is on and the kind of gesture. The line for the tool held and the keys down is looked
-//!   up here, and a gesture with no line, or with one that says nothing happens there, is
+//!   is on and the kind of gesture. The line for the keys down is looked up here, and a gesture with no line, or with one that says nothing happens there, is
 //!   refused in the tests (`Hand::strict`, which the rig sets) and said in the status line
 //!   of the app. So a new meaning cannot be given to a gesture without a line for it.
-//! - No two lines may answer the same place, gesture, tool and keys: the test below
+//! - No two lines may answer the same place, gesture and keys: the test below
 //!   fails, and names both, before the code that would run them is written.
 //! - One press is one gesture of a kind: a second place that claims the click, the drag or
 //!   the double click of the press another place has claimed is refused as well.
@@ -130,7 +129,7 @@ pub(crate) struct Place(pub Zone, pub &'static str);
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Kind {
-    /// A press let go where it was; for a tool that acts at once, the press itself.
+    /// A press let go where it was; for a press that acts at once, the press itself.
     Click,
     /// The second click of two.
     Double,
@@ -165,40 +164,6 @@ impl Kind {
     /// Whether a press has one of it at most: the others come once a frame.
     fn of_a_press(self) -> bool {
         matches!(self, Kind::Click | Kind::Double | Kind::Drag)
-    }
-}
-
-/// The tools a line holds for, a bit each in the order of `app::TOOLS`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Tools(u16);
-
-impl Tools {
-    pub(crate) const ANY: Tools = Tools(0x1ff);
-
-    pub(crate) const fn of(tools: &[usize]) -> Tools {
-        let (mut bits, mut n) = (0, 0);
-        while n < tools.len() {
-            bits |= 1 << tools[n];
-            n += 1;
-        }
-        Tools(bits)
-    }
-
-    /// Every tool but these.
-    pub(crate) const fn but(tools: &[usize]) -> Tools {
-        Tools(Self::ANY.0 & !Self::of(tools).0)
-    }
-
-    pub(crate) fn has(self, tool: usize) -> bool {
-        self.0 & (1 << tool) != 0
-    }
-
-    pub(crate) fn name(self) -> String {
-        if self == Self::ANY {
-            return "Any".into();
-        }
-        let names = crate::app::TOOLS.iter().enumerate().filter(|(n, _)| self.has(*n)).map(|(_, name)| *name);
-        names.collect::<Vec<_>>().join(", ")
     }
 }
 
@@ -271,7 +236,6 @@ pub(crate) fn keys_down(mods: Modifiers) -> u8 {
 pub(crate) struct Gesture {
     pub on: &'static [Place],
     pub kind: Kind,
-    pub tools: Tools,
     pub keys: Keys,
     /// What it does. Empty: it was looked at and does nothing, so it is free.
     pub does: &'static str,
@@ -295,16 +259,14 @@ impl Gesture {
     }
 }
 
-/// A line: `kind` on any of `on` with one of `tools` and `keys` does `does`.
-pub(crate) const fn on(on: &'static [Place], kind: Kind, tools: Tools, keys: Keys, does: &'static str) -> Gesture {
-    Gesture { on, kind, tools, keys, does, when: "", cursor: "" }
+/// A line: `kind` on any of `on` with `keys` does `does`.
+pub(crate) const fn on(on: &'static [Place], kind: Kind, keys: Keys, does: &'static str) -> Gesture {
+    Gesture { on, kind, keys, does, when: "", cursor: "" }
 }
 
-pub(crate) const LISTEN: usize = 8;
-
 /// A line for a gesture that was looked at and does nothing: `why` it is free.
-pub(crate) const fn nothing(places: &'static [Place], kind: Kind, tools: Tools, keys: Keys, why: &'static str) -> Gesture {
-    Gesture { on: places, kind, tools, keys, does: "", when: why, cursor: "" }
+pub(crate) const fn nothing(places: &'static [Place], kind: Kind, keys: Keys, why: &'static str) -> Gesture {
+    Gesture { on: places, kind, keys, does: "", when: why, cursor: "" }
 }
 
 /// A line of the table as the list of gestures shows it: a place of it each.
@@ -314,7 +276,6 @@ pub struct Listed {
     pub zone: &'static str,
     pub on: &'static str,
     pub gesture: &'static str,
-    pub tools: String,
     pub keys: String,
     /// Empty when the gesture is free there; `when` then says why.
     pub does: &'static str,
@@ -330,7 +291,6 @@ pub fn listed() -> Vec<Listed> {
             zone: place.0.name(),
             on: place.1,
             gesture: g.kind.name(),
-            tools: g.tools.name(),
             keys: g.keys.name(),
             does: g.does,
             when: g.when,
@@ -359,11 +319,10 @@ pub(crate) fn all() -> impl Iterator<Item = &'static Gesture> {
     zones.into_iter().flatten()
 }
 
-/// The lines for `kind` on `place` with `tool` and the keys `down`: of those that hold, the
+/// The lines for `kind` on `place` with the keys `down`: of those that hold, the
 /// ones that say most of the keys. More than one is two meanings for one gesture.
-pub(crate) fn lines_for(place: Place, kind: Kind, tool: usize, down: u8) -> Vec<&'static Gesture> {
-    let hold: Vec<_> =
-        all().filter(|g| g.kind == kind && g.tools.has(tool) && g.keys.holds(down) && g.on.contains(&place)).collect();
+pub(crate) fn lines_for(place: Place, kind: Kind, down: u8) -> Vec<&'static Gesture> {
+    let hold: Vec<_> = all().filter(|g| g.kind == kind && g.keys.holds(down) && g.on.contains(&place)).collect();
     let most = hold.iter().map(|g| g.keys.says()).max().unwrap_or(0);
     hold.into_iter().filter(|g| g.keys.says() == most).collect()
 }
@@ -371,10 +330,10 @@ pub(crate) fn lines_for(place: Place, kind: Kind, tool: usize, down: u8) -> Vec<
 /// Notes that the tests ran the line for this gesture: with `MOODY_GESTURES_SEEN` set to a
 /// file, the number of each line run is written there once, which is how the list knows
 /// which of its lines a test holds.
-fn seen(place: Place, kind: Kind, tool: usize, down: u8) {
+fn seen(place: Place, kind: Kind, down: u8) {
     static SEEN: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
     let Some(path) = std::env::var_os("MOODY_GESTURES_SEEN") else { return };
-    let Some(line) = lines_for(place, kind, tool, down).first().copied() else { return };
+    let Some(line) = lines_for(place, kind, down).first().copied() else { return };
     let Some(n) = all().position(|g| std::ptr::eq(g, line)) else { return };
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if !seen.contains(&n) {
@@ -387,12 +346,9 @@ fn seen(place: Place, kind: Kind, tool: usize, down: u8) {
 }
 
 /// Why a claim of a gesture is refused.
-fn refusal(place: Place, kind: Kind, tool: usize, down: u8, claimed: &[(Kind, Place)]) -> Option<String> {
-    let said = || {
-        let tool = crate::app::TOOLS.get(tool).copied().unwrap_or("?");
-        format!("{} / {} / {} / {} / {}", place.0.name(), place.1, kind.name(), tool, Keys::held(down).name())
-    };
-    match lines_for(place, kind, tool, down).as_slice() {
+fn refusal(place: Place, kind: Kind, down: u8, claimed: &[(Kind, Place)]) -> Option<String> {
+    let said = || format!("{} / {} / {} / {}", place.0.name(), place.1, kind.name(), Keys::held(down).name());
+    match lines_for(place, kind, down).as_slice() {
         [] => return Some(format!("a gesture with no line in the table (crates/moody-ui/src/gestures): {}", said())),
         [line] if line.free() => {
             return Some(format!("the table says nothing happens there ({}), and something did: {}", line.when, said()));
@@ -421,7 +377,7 @@ impl App {
     }
 
     /// The press is answered as a click, a double click or a drag of the place it went down
-    /// on, with the tool held and the keys down at the press. Each frame of a drag may say
+    /// on, with the keys down at the press. Each frame of a drag may say
     /// it again.
     pub(crate) fn does(&mut self, kind: Kind) {
         self.does_live(kind, 0);
@@ -448,12 +404,12 @@ impl App {
         // What is not of a press has no keys but those down now.
         let live = if kind.of_a_press() || kind == Kind::Escape { live } else { 15 };
         let down = keys_down(self.hand.mods_at_press()) & !live | keys_down(self.hand.mods()) & live;
-        match refusal(place, kind, self.tool, down, self.hand.claimed()) {
+        match refusal(place, kind, down, self.hand.claimed()) {
             Some(why) => self.refuse(why),
             None => {
-                self.hand.say(lines_for(place, kind, self.tool, down)[0].does);
+                self.hand.say(lines_for(place, kind, down)[0].does);
                 if self.hand.strict {
-                    seen(place, kind, self.tool, down);
+                    seen(place, kind, down);
                 }
             }
         }
@@ -502,21 +458,18 @@ mod tests {
         let mut twice = Vec::new();
         for place in places {
             for kind in kinds {
-                for tool in 0..crate::app::TOOLS.len() {
-                    for down in 0..16 {
-                        let found = lines_for(place, kind, tool, down);
-                        if found.len() > 1 {
-                            let does: Vec<_> = found.iter().map(|g| if g.free() { g.when } else { g.does }).collect();
-                            let tool = crate::app::TOOLS[tool];
-                            twice.push(format!(
-                                "{} / {} / {} / {tool} / {}:\n    {}",
-                                place.0.name(),
-                                place.1,
-                                kind.name(),
-                                Keys::held(down).name(),
-                                does.join("\n    ")
-                            ));
-                        }
+                for down in 0..16 {
+                    let found = lines_for(place, kind, down);
+                    if found.len() > 1 {
+                        let does: Vec<_> = found.iter().map(|g| if g.free() { g.when } else { g.does }).collect();
+                        twice.push(format!(
+                            "{} / {} / {} / {}:\n    {}",
+                            place.0.name(),
+                            place.1,
+                            kind.name(),
+                            Keys::held(down).name(),
+                            does.join("\n    ")
+                        ));
                     }
                 }
             }
@@ -527,7 +480,7 @@ mod tests {
     #[test]
     fn every_line_says_where_and_with_what() {
         for line in all() {
-            assert!(!line.on.is_empty() && line.tools != Tools(0), "{line:?}");
+            assert!(!line.on.is_empty(), "{line:?}");
             assert!(!line.does.is_empty() || !line.when.is_empty(), "a free gesture says why: {line:?}");
             assert_eq!(line.keys.held & line.keys.free, 0, "{line:?}");
         }

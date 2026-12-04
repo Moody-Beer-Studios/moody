@@ -2,7 +2,7 @@
 //! following the playhead.
 
 use super::{Frame, Press, Zone};
-use crate::app::{App, SELECT};
+use crate::app::App;
 use crate::gestures::{Kind, navigation};
 use eframe::egui::{self, CursorIcon, Pos2, Rect, Vec2, pos2, vec2};
 
@@ -263,7 +263,7 @@ impl App {
     fn edge_axes(&self) -> (bool, bool) {
         match &self.press {
             Press::Item { zone, moved: true, .. } => (*zone != Zone::Gain, *zone == Zone::Body),
-            Press::Empty { moved: true, .. } => (self.tool == SELECT, self.tool == SELECT),
+            Press::Empty { moved: true, .. } => (true, true),
             Press::TakeMove { moved: true, .. } => (true, true),
             Press::Crossfade { moved: true, .. }
             | Press::Block { moved: true, .. }

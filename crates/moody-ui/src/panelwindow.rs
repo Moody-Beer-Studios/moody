@@ -7,7 +7,7 @@
 //! - Each window has a `Hand`: while its frame runs it stands in for the main window's, so
 //!   the panel's code takes the pointer as it does in the dock (`pointer.rs`).
 //! - The keys typed in a panel's window are kept for the main window's next frame, which
-//!   answers them as its own: Space, undo and the tools work whichever window is in front.
+//!   answers them as its own: Space and undo work whichever window is in front.
 //! - A press in one window is told to the others, so that what ends on a press elsewhere
 //!   (a field being typed in, a menu, the Editor's hold on the keys) ends.
 //! - The three tasks, Render, Media files and the Arrangement, and the Comments window

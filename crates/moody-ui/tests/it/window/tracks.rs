@@ -775,7 +775,7 @@ fn a_block_of_a_folder_selects_moves_copies_and_deletes_the_items_under_it() {
 }
 
 #[test]
-fn a_selected_block_has_an_items_handles_and_the_tools_work_through_it() {
+fn a_selected_block_has_an_items_handles_and_option_cuts_through_it() {
     let mut rig = Rig::with_tracks("folder-handles", &["bus", "a", "b"]);
     let ids = rig.track_ids();
     rig.app.session_mut().view_mut().selection.tracks = [ids[1], ids[2]].into();
@@ -812,18 +812,15 @@ fn a_selected_block_has_an_items_handles_and_the_tools_work_through_it() {
     assert_eq!((gains(&rig), rig.app.layout().headers.len()), ([0.0, 0.0], rows));
     // The Split tool cuts every track inside where it clicks; two clicks soon after each
     // other with the Select tool fold the folder.
-    rig.key(Key::Num3, NONE);
-    rig.click(rig.at(2.0, 0, 0.6), NONE);
+    rig.click(rig.at(2.0, 0, 0.6), ALT);
     assert_eq!((rig.items(1).len(), rig.items(2).len()), (2, 2));
     assert_eq!(rig.app.folder_overview(ids[0]), [(1.0, 2.0), (2.0, 3.5)]);
-    rig.key(Key::Num1, NONE);
     let rows = rig.app.layout().headers.len();
     rig.click(rig.at(2.5, 0, 0.6), NONE);
     rig.click(rig.at(2.5, 0, 0.6), NONE);
     assert_eq!(rig.app.layout().headers.len(), rows - 2, "folded");
     // The Range tool on the folder's row: the range, over all the tracks inside.
-    rig.key(Key::Num2, NONE);
-    rig.drag(rig.at(1.0, 0, 0.6), rig.at(2.0, 0, 0.6), NONE);
+    rig.drag(rig.at(1.0, 0, 0.6), rig.at(2.0, 0, 0.6), PEN);
     assert_eq!(rig.app.session().view().range, Some((1.0, 2.0)));
     assert_eq!(rig.selected_track_ids().len(), 3);
 }

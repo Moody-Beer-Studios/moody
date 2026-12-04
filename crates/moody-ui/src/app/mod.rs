@@ -11,7 +11,7 @@ mod status;
 mod transport;
 
 use crate::audio::rate_text;
-use crate::commands::{GLIDE, repeats, tool_index};
+use crate::commands::{GLIDE, repeats};
 use crate::field::{TextField, Typed};
 use crate::gestures::Kind;
 use crate::gestures::overlays as places;
@@ -44,24 +44,6 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
-
-pub(crate) const TOOLS: [&str; 9] = ["Select", "Range", "Split", "Glue", "Erase", "Mute", "Draw", "Stretch", "Listen"];
-/// The tools that do something so far.
-pub(crate) const TOOL_READY: [bool; 9] = [true; 9];
-/// Their icons in the top bar.
-pub(crate) const TOOL_ICONS: [Icon; 9] =
-    [Icon::Select, Icon::Range, Icon::Split, Icon::Glue, Icon::Erase, Icon::MuteTool, Icon::Draw, Icon::Stretch, Icon::Listen];
-
-pub(crate) const SELECT: usize = 0;
-pub(crate) const RANGE: usize = 1;
-pub(crate) const SPLIT: usize = 2;
-pub(crate) const GLUE: usize = 3;
-pub(crate) const ERASE: usize = 4;
-pub(crate) const MUTE: usize = 5;
-/// Chooses what plays, with swipes and clicks on lanes; draws empty MIDI items.
-pub(crate) const DRAW: usize = 6;
-/// Stretches items by their edges and warp markers (D-10).
-pub(crate) const STRETCH: usize = 7;
 
 /// What a track records from when it has not been given an input.
 /// What the status line says while the output is gone (E-7).
@@ -370,7 +352,7 @@ pub struct App {
     pub(crate) window: egui::Rect,
     /// Where the lanes were drawn last frame.
     pub(crate) lanes: egui::Rect,
-    /// Where a click of the Split tool would have cut last frame.
+    /// Where an `⌥`-click would have cut last frame.
     pub(crate) split_shown: Option<f64>,
     /// Paths named on the command line, opened on the first frame.
     pending: Vec<PathBuf>,
@@ -567,14 +549,8 @@ pub struct App {
     pub(crate) track_scale: BTreeMap<TrackId, f32>,
     pub(crate) scroll_y: f32,
     pub(crate) wave_zoom: f32,
-    pub(crate) tool: usize,
-    /// A press of the Listen tool, held (`timeline/listen.rs`), and the track the engine
-    /// was last given alone for it.
+    /// A listening press in the ruler, held (`timeline/listen.rs`).
     pub(crate) listen: Option<crate::timeline::listen::Listen>,
-    listen_sent: Option<TrackId>,
-    prev_tool: usize,
-    /// The key that is holding a tool, and since when.
-    tool_down: Option<(Key, Instant)>,
     pub(crate) press: Press,
     /// What `⇧` has made of the timeline's drag of a value since its press.
     pub(crate) finer: crate::finer::Finer,
@@ -815,11 +791,7 @@ impl App {
             track_scale: BTreeMap::new(),
             scroll_y: 0.0,
             wave_zoom: 1.0,
-            tool: SELECT,
             listen: None,
-            listen_sent: None,
-            prev_tool: SELECT,
-            tool_down: None,
             press: Press::None,
             finer: Default::default(),
             autos: Default::default(),
@@ -1262,20 +1234,11 @@ impl App {
             self.engine.set_audition(audition);
             self.takes.audition_sent = audition;
         }
-        let alone = self.listen.as_ref().and_then(|l| l.track);
-        if self.synced != Some(self.session.revision()) || alone != self.listen_sent {
-            let heard = self.heard_project();
-            match alone {
-                Some(track) => {
-                    let project = heard.unwrap_or_else(|| self.session.project().clone());
-                    self.engine.set_project(&crate::timeline::listen::heard_alone(project, track), &self.media)
-                }
-                None => match heard {
-                    Some(heard) => self.engine.set_project(&heard, &self.media),
-                    None => self.engine.set_project(self.session.project(), &self.media),
-                },
+        if self.synced != Some(self.session.revision()) {
+            match self.heard_project() {
+                Some(heard) => self.engine.set_project(&heard, &self.media),
+                None => self.engine.set_project(self.session.project(), &self.media),
             }
-            self.listen_sent = alone;
             self.synced = Some(self.session.revision());
             // The input is open while a track is armed, so that `R` records at once.
             let armed = !self.armed().is_empty();
@@ -1403,7 +1366,7 @@ pub struct Layout {
     /// The area the track lanes are drawn in; the headers are to its left, and above it
     /// are the Tempo, Signature and Sections lanes and the ruler.
     pub lanes: egui::Rect,
-    /// Where a click of the Split tool would cut, while the pointer is on what it cuts: the
+    /// Where an `⌥`-click would cut, while the pointer is on what it cuts: the
     /// time the line under it shows.
     pub split: Option<f64>,
     pub ruler: egui::Rect,
@@ -1420,8 +1383,6 @@ pub struct Layout {
     pub hidden_lanes: Option<egui::Rect>,
     /// Points per second.
     pub pps: f64,
-    /// The buttons of the nine tools in the top bar, in the tools' order.
-    pub tools: Vec<egui::Rect>,
     /// The top bar's button of the inspector, at its left edge above the left zone.
     pub inspector_button: egui::Rect,
     pub track_list_button: egui::Rect,
@@ -1503,7 +1464,7 @@ impl App {
         }
         self.sync(ctx);
         // Nothing here is worked by keyboard focus, and Tab must not hand it to a label
-        // of the tool bar, where Space and Enter would then press it.
+        // of the top bar, where Space and Enter would then press it.
         ctx.memory_mut(|memory| {
             if let Some(focused) = memory.focused() {
                 memory.surrender_focus(focused);

@@ -217,13 +217,13 @@ pub(crate) fn held_into<'a>(played: &'a moody_model::Played, item: &'a Item) -> 
 }
 
 impl App {
-    /// With the Draw tool, a press on empty space in the row of a track that takes MIDI: let
+    /// An `⌥`-press on empty space in the row of a track that takes MIDI: let
     /// go where it was, it makes an empty MIDI item there, a bar long, from the snapped time
     /// (DESIGN §5); a drag makes it as long as the stretch from there to the pointer.
     pub(super) fn press_draw_midi(&mut self, f: &super::Frame, p: eframe::egui::Pos2) -> bool {
-        // `⌥` alone is the Draw tool's pencil for the Select tool (`#tools`).
-        let pencil = self.tool == crate::app::SELECT && f.mods.alt && !f.mods.shift && !f.mods.ctrl;
-        if !(self.tool == crate::app::DRAW || pencil) || !f.lanes.contains(p) || f.hits.item.is_some() {
+        // `⌥` alone is the pencil (`#tools`).
+        let pencil = f.mods.alt && !f.mods.shift && !f.mods.ctrl;
+        if !pencil || !f.lanes.contains(p) || f.hits.item.is_some() {
             return false;
         }
         let Some(spot) = self.spot(p.y - f.lanes.top() + self.scroll_y) else { return false };

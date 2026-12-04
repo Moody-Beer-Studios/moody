@@ -120,13 +120,12 @@ fn split_at_transients_from_the_items_menu() {
 }
 
 #[test]
-fn the_split_tool_cuts_between_notes_and_with_cmd_exactly_at_the_pointer() {
+fn option_cuts_between_notes_and_with_snap_off_exactly_at_the_pointer() {
     // Hits every half second from 0.55 s: each 50 ms after a beat at 120 bpm.
     let mut rig = Rig::open("split-between-notes", vec![hits_from("split-between-notes.wav", 0.6, 0.55, 0.5)]);
     rig.analysed();
     let first = rig.items(0)[0].start;
-    rig.key(Key::Num3, NONE);
-    rig.click(rig.at(first + 0.5, 0, 0.5), NONE);
+    rig.click(rig.at(first + 0.5, 0, 0.5), ALT);
     let pieces = rig.items(0);
     assert_eq!(pieces.len(), 2);
     let cut = pieces[1].start - first;
@@ -134,9 +133,10 @@ fn the_split_tool_cuts_between_notes_and_with_cmd_exactly_at_the_pointer() {
     assert!((pieces[1].grid_point() - first - 0.5).abs() < 1e-6, "and meets the grid at the beat: {:?}", pieces[1].anchor);
     rig.look_at("between-notes", rig.row_rect(0));
 
-    // With ⌘, exactly where pressed, off the grid.
+    // With snap off, exactly where pressed, off the grid.
+    rig.click(rig.app.layout().bar.snap.center(), NONE);
     let at = rig.at(first + 1.5, 0, 0.5);
-    rig.click(at, CMD);
+    rig.click(at, ALT);
     let pieces = rig.items(0);
     assert_eq!(pieces.len(), 3);
     assert!((pieces[2].start - first - 1.5).abs() < 0.01, "{:?}", pieces[2]);
@@ -145,32 +145,33 @@ fn the_split_tool_cuts_between_notes_and_with_cmd_exactly_at_the_pointer() {
 }
 
 #[test]
-fn the_split_tool_shows_under_the_pointer_where_it_will_cut() {
+fn option_shows_under_the_pointer_where_it_will_cut() {
     let mut rig = Rig::open("split-preview", vec![hits_from("split-preview.wav", 0.6, 0.55, 0.5)]);
     rig.analysed();
     let first = rig.items(0)[0].start;
     let beat = rig.at(first + 0.5, 0, 0.5);
     rig.move_to(beat, NONE);
-    assert_eq!(rig.app.layout().split, None, "only with the Split tool");
-    rig.key(Key::Num3, NONE);
-    rig.move_to(beat, NONE);
+    assert_eq!(rig.app.layout().split, None, "only with ⌥");
+    rig.move_to(beat, ALT);
     // On the beat the cut moves to just before the note played a little late, and the line
     // shows it there, not under the pointer.
     let shown = rig.app.layout().split.expect("a line where it will cut");
     assert!((shown - first - (0.55 - moody_core::attacks::BEFORE_ATTACK)).abs() < 0.001, "before the note: {shown}");
     let x = rig.app.layout().lanes.left() + ((shown - rig.app.layout().scroll_t) * rig.app.layout().pps) as f32;
     rig.look_at("line-before-the-note", egui::Rect::from_center_size(pos2(x, beat.y), vec2(120.0, 80.0)));
-    // With ⌘, exactly under the pointer.
+    // With snap off, exactly under the pointer.
+    rig.click(rig.app.layout().bar.snap.center(), NONE);
     let off = rig.at(first + 1.37, 0, 0.5);
-    rig.move_to(off, CMD);
-    let exact = rig.app.layout().split.expect("a line with ⌘ too");
+    rig.move_to(off, ALT);
+    let exact = rig.app.layout().split.expect("a line with snap off too");
     assert!((exact - first - 1.37).abs() < 0.01, "under the pointer: {exact}");
     // A click cuts where the line was.
-    rig.move_to(beat, NONE);
-    rig.click(beat, NONE);
+    rig.click(rig.app.layout().bar.snap.center(), NONE);
+    rig.move_to(beat, ALT);
+    rig.click(beat, ALT);
     assert!((rig.items(0)[1].start - shown).abs() < 1e-9, "cut where shown");
     // Off any item there is nothing to cut, and no line.
-    rig.move_to(rig.empty_lanes(), NONE);
+    rig.move_to(rig.empty_lanes(), ALT);
     assert_eq!(rig.app.layout().split, None);
 }
 
