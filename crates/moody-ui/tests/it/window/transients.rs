@@ -145,6 +145,36 @@ fn the_split_tool_cuts_between_notes_and_with_cmd_exactly_at_the_pointer() {
 }
 
 #[test]
+fn the_split_tool_shows_under_the_pointer_where_it_will_cut() {
+    let mut rig = Rig::open("split-preview", vec![hits_from("split-preview.wav", 0.6, 0.55, 0.5)]);
+    rig.analysed();
+    let first = rig.items(0)[0].start;
+    let beat = rig.at(first + 0.5, 0, 0.5);
+    rig.move_to(beat, NONE);
+    assert_eq!(rig.app.layout().split, None, "only with the Split tool");
+    rig.key(Key::Num3, NONE);
+    rig.move_to(beat, NONE);
+    // On the beat the cut moves to just before the note played a little late, and the line
+    // shows it there, not under the pointer.
+    let shown = rig.app.layout().split.expect("a line where it will cut");
+    assert!((shown - first - (0.55 - moody_core::attacks::BEFORE_ATTACK)).abs() < 0.001, "before the note: {shown}");
+    let x = rig.app.layout().lanes.left() + ((shown - rig.app.layout().scroll_t) * rig.app.layout().pps) as f32;
+    rig.look_at("line-before-the-note", egui::Rect::from_center_size(pos2(x, beat.y), vec2(120.0, 80.0)));
+    // With ⌘, exactly under the pointer.
+    let off = rig.at(first + 1.37, 0, 0.5);
+    rig.move_to(off, CMD);
+    let exact = rig.app.layout().split.expect("a line with ⌘ too");
+    assert!((exact - first - 1.37).abs() < 0.01, "under the pointer: {exact}");
+    // A click cuts where the line was.
+    rig.move_to(beat, NONE);
+    rig.click(beat, NONE);
+    assert!((rig.items(0)[1].start - shown).abs() < 1e-9, "cut where shown");
+    // Off any item there is nothing to cut, and no line.
+    rig.move_to(rig.empty_lanes(), NONE);
+    assert_eq!(rig.app.layout().split, None);
+}
+
+#[test]
 fn even_out_brings_the_selected_items_to_one_level() {
     let paths = vec![hits_wav("even-loud.wav", 0.8, 0.25), hits_wav("even-quiet.wav", 0.2, 0.25)];
     let mut rig = Rig::open("transients-even", paths);

@@ -19,6 +19,7 @@ pub(crate) use tracks::{each_track, new_track_slot, toggle_tracks};
 
 // Used across the subjects.
 use items::each_item;
+pub(crate) use items::lands as split_lands;
 use sections::{bar_and_beat, section_target};
 use tracks::{parse_colour, step_track};
 

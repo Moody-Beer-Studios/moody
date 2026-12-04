@@ -407,6 +407,17 @@ fn the_split_and_glue_tools_cut_a_take_in_its_lane_row_and_join_it_again() {
     // later pieces stay selected; the Glue tool works on the piece that plays.
     rig.key(Key::Num3, NONE);
     rig.wait(1.0);
+    rig.move_to(rig.at(2.0, 0, 0.5), NONE);
+    assert_eq!(rig.app.layout().split, Some(2.0), "the line shows where all takes are cut");
+    let l = rig.app.layout();
+    let below = rig.on_lane(2.0, 1, 1.0).y;
+    rig.look_at(
+        "split-line-over-takes",
+        egui::Rect::from_min_max(
+            pos2(rig.at(1.5, 0, 0.0).x, rig.at(2.0, 0, 0.0).y),
+            pos2(rig.at(2.5, 0, 0.0).x, below + l.sub_h),
+        ),
+    );
     rig.click(rig.at(2.0, 0, 0.5), NONE);
     assert_eq!(lane(&rig), 2, "split in the top row");
     assert_eq!(rig.tracks()[0].lanes[0].items.len(), 4, "the muted piece under it is cut too");

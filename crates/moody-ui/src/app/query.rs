@@ -44,6 +44,7 @@ impl App {
     pub fn layout(&self) -> Layout {
         Layout {
             lanes: self.lanes,
+            split: self.split_shown,
             ruler: self.ruler_rect(self.lanes),
             tools: self.top.layout.tools.clone(),
             inspector_button: self.top.layout.inspector,

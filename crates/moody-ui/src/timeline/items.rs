@@ -2,6 +2,7 @@
 //! a rubber band is drawn in.
 
 use super::stretch::WarpGrab;
+use super::zones::Hit;
 use super::{Frame, Press, Release, XZone, Zone};
 use crate::app::{App, ERASE, GLUE, MUTE, SELECT, SPLIT, STRETCH};
 use crate::gestures::{CMD, CTRL, SHIFT};
@@ -156,14 +157,8 @@ impl App {
                 }
             }
             SPLIT => {
-                let at = self.place_near(self.time_of(f.lanes, p.x), f.snap, &self.snap_points(true, true));
-                // In the own row of a track with takes, every take is cut there, at one point.
-                let takes = hit.takes.and_then(|id| self.session.project().track(id));
-                let all = takes.map(|track| track.items().filter(|i| i.can_split_at(at)).map(|i| i.id).collect());
-                match all {
-                    Some(all) => self.session.view_mut().selection.items = all,
-                    None => only(self),
-                }
+                let (at, items) = self.split_aim(f, hit, p);
+                self.session.view_mut().selection.items = items;
                 // Snapped, the cut lands between notes; not snapped, exactly at the pointer.
                 self.act("item.split_at", json!({ "seconds": at, "exact": !f.snap }));
             }
@@ -183,6 +178,26 @@ impl App {
             _ => {}
         }
         true
+    }
+
+    /// Where the Split tool asks to cut, pressed at `p` on `hit`, and what it cuts there: the
+    /// item, or in the own row of a track with takes every take, at one point.
+    pub(super) fn split_aim(&self, f: &Frame, hit: &Hit, p: Pos2) -> (f64, BTreeSet<ItemId>) {
+        let at = self.place_near(self.time_of(f.lanes, p.x), f.snap, &self.snap_points(true, true));
+        let takes = hit.takes.and_then(|id| self.session.project().track(id));
+        let items = match takes {
+            Some(track) => track.items().filter(|i| i.can_split_at(at)).map(|i| i.id).collect(),
+            None => [hit.item].into(),
+        };
+        (at, items)
+    }
+
+    /// Where a click of the Split tool at `p` would cut, as the split itself finds it: on
+    /// the grid, then just before a nearby attack unless exact.
+    pub(super) fn split_preview(&self, f: &Frame, p: Pos2) -> Option<f64> {
+        let hit = f.hits.item.as_ref().filter(|_| self.tool == SPLIT && matches!(self.press, Press::None))?;
+        let (at, items) = self.split_aim(f, hit, p);
+        self.session.split_lands(&items, at, !f.snap)
     }
 
     /// A press on empty lane space: a click, or the start of a rubber band.

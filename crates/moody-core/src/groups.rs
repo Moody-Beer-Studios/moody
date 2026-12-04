@@ -347,6 +347,32 @@ impl Session {
         selection
     }
 
+    /// Where `item.split_at` at `at` would cut with `items` selected: their counterparts
+    /// in edit groups are cut too, and unless `exact` the cut goes just before the attack of
+    /// a note near it in any of them (D-17). None when none of them can be cut there.
+    pub fn split_lands(&self, items: &BTreeSet<ItemId>, at: f64, exact: bool) -> Option<f64> {
+        let mut selection = Selection { items: items.clone(), ..Selection::default() };
+        let groups = active(self.project(), self.view());
+        if !groups.is_empty()
+            && let Ok(reach) = reach(self.project(), &groups, &selection, false, "")
+        {
+            selection.items.extend(reach.items);
+        }
+        let project = self.project();
+        let targets: Vec<&Item> = selection
+            .items
+            .iter()
+            .filter_map(|id| project.item(*id))
+            .map(|found| found.item)
+            .filter(|i| i.can_split_at(at))
+            .collect();
+        match (targets.is_empty(), exact) {
+            (true, _) => None,
+            (false, true) => Some(at),
+            (false, false) => Some(crate::actions::split_lands(self.analyses(), &project.props.tempo, &targets, at)),
+        }
+    }
+
     /// The edit group `track` is in, a folder's or one made by hand, and which of the
     /// project's it is.
     pub fn group_of(&self, track: TrackId) -> Option<(Group, usize)> {
