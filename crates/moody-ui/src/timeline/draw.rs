@@ -115,6 +115,7 @@ impl App {
         self.draw_names(&d, later.names);
         self.draw_item_fades(&d, later.fades);
         self.draw_lit_cut(&d, later.cut);
+        self.draw_lit_cut(&d, self.split_line(&d));
         // The range: a quiet band over the lanes, and in the ruler a band between two
         // markers that point inward, each with its position when there is room.
         self.draw_range(painter, &d.lane_clip, rect, lanes);
@@ -404,6 +405,30 @@ impl App {
         if foot > y1 {
             d.lane_clip.line_segment([pos2(x, y1), pos2(x, foot)], Stroke::new(1.0, self.theme.accent.gamma_multiply(0.45)));
         }
+    }
+
+    /// Where a click of the Split tool would cut, shown as a cut is: over the row under the
+    /// pointer, and in a track's own row with takes faintly down its lanes, all of which are
+    /// cut there. It is where the split lands, which may be a little before the pointer, at
+    /// the attack of a note.
+    fn split_line(&self, d: &Paint) -> Option<(f32, f32, f32, f32)> {
+        let (p, at) = (d.f.over?, d.f.split?);
+        let spot = self.spot(p.y - d.f.lanes.top() + self.scroll_y)?;
+        let row = d.geometry.get(spot.row)?;
+        let top = d.f.lanes.top() + row.top - self.scroll_y;
+        let x = d.to_x(at).round();
+        Some(match spot.lane {
+            None => {
+                let drop = self.session.project().track(row.track).map_or(0.0, super::overview::own_drop);
+                let (y0, y1) = (top + drop + 1.0, top + row.h - 2.0);
+                let takes = d.f.hits.item.as_ref().is_some_and(|h| h.takes.is_some());
+                (x, y0, y1, if takes { y1 + 2.0 + row.lanes.len() as f32 * row.sub } else { y1 })
+            }
+            Some(n) => {
+                let y0 = top + row.h + n as f32 * row.sub + 1.0;
+                (x, y0, y0 + row.sub - 3.0, 0.0)
+            }
+        })
     }
 
     /// One item in a track's own row: its body, marks for offline and frozen, its

@@ -210,7 +210,6 @@ const SPLIT_AT: &[Param] = &[Param::num("seconds", "Position on the timeline", N
 /// being a little early or late. The later pieces then meet the grid where the cut was
 /// asked for, as their anchor, so that a snapped move keeps them in time.
 pub(super) fn split(t: &mut Txn, at: f64, exact: bool) -> Result<(), Error> {
-    const NEAR: f64 = 1e-6;
     let selected: Vec<Placed> = t.selected_items();
     let from_selection = !selected.is_empty();
     let mut targets = if from_selection { selected } else { t.items() };
@@ -218,11 +217,7 @@ pub(super) fn split(t: &mut Txn, at: f64, exact: bool) -> Result<(), Error> {
     let asked = at;
     let at = match exact {
         true => at,
-        false => {
-            let tempo = &t.project().props.tempo;
-            let attack = crate::attacks::seam(t.analysis, tempo, targets.iter().map(|p| &p.item), at);
-            attack.filter(|to| (to - at).abs() > NEAR && targets.iter().all(|p| p.item.can_split_at(*to))).unwrap_or(at)
-        }
+        false => lands(t.analysis, &t.project().props.tempo, &targets.iter().map(|p| &p.item).collect::<Vec<_>>(), at),
     };
     let chosen = targets.len();
     over_the_cut(t, &mut targets, at);
@@ -240,6 +235,19 @@ pub(super) fn split(t: &mut Txn, at: f64, exact: bool) -> Result<(), Error> {
         t.apply(Op::InsertItem { lane: p.lane, item: right })?;
     }
     Ok(())
+}
+
+/// Where a cut asked for at `at` in `targets` lands, not exact: just before the attack of a
+/// note near it, when every one of them can be cut there; else at `at`.
+pub(crate) fn lands(
+    analysis: &std::collections::HashMap<moody_model::SourceId, std::sync::Arc<moody_analysis::Analysis>>,
+    tempo: &TempoMap,
+    targets: &[&Item],
+    at: f64,
+) -> f64 {
+    const NEAR: f64 = 1e-6;
+    let attack = crate::attacks::seam(analysis, tempo, targets.iter().copied(), at);
+    attack.filter(|to| (to - at).abs() > NEAR && targets.iter().all(|i| i.can_split_at(*to))).unwrap_or(at)
 }
 
 /// Adds to `targets`, items about to be cut at `at`, the pieces that play there in their

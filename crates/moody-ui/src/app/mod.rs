@@ -367,6 +367,8 @@ pub struct App {
     pub(crate) window: egui::Rect,
     /// Where the lanes were drawn last frame.
     pub(crate) lanes: egui::Rect,
+    /// Where a click of the Split tool would have cut last frame.
+    pub(crate) split_shown: Option<f64>,
     /// Paths named on the command line, opened on the first frame.
     pending: Vec<PathBuf>,
     /// The document revision the engine was last given.
@@ -686,6 +688,7 @@ impl App {
             midi_open: false,
             window: egui::Rect::NOTHING,
             lanes: egui::Rect::NOTHING,
+            split_shown: None,
             session: Session::new(Project::new()),
             engine: simulated.map_or_else(Engine::new, Engine::simulated),
             plugins: crate::plugins::start(plugin_dirs, &cache_dir),
@@ -1396,6 +1399,9 @@ pub struct Layout {
     /// The area the track lanes are drawn in; the headers are to its left, and above it
     /// are the Tempo, Signature and Sections lanes and the ruler.
     pub lanes: egui::Rect,
+    /// Where a click of the Split tool would cut, while the pointer is on what it cuts: the
+    /// time the line under it shows.
+    pub split: Option<f64>,
     pub ruler: egui::Rect,
     pub sections: egui::Rect,
     /// The Comments lane (`comments.rs`).

@@ -298,6 +298,8 @@ struct Frame {
     rows: Vec<(TrackId, usize)>,
     /// What is under the pointer, found before the press.
     hits: Hits,
+    /// Where a click of the Split tool would cut, found after the press.
+    split: Option<f64>,
     /// The timeline's pointer, for the tooltips.
     pointer: Pointer,
 }
@@ -389,6 +391,8 @@ impl App {
         if let Some(p) = f.hover.filter(|p| (f.secondary || f.ctrl_click) && f.rect.contains(*p)) {
             self.open_context_menu(p, f.snap);
         }
+        f.split = f.over.and_then(|p| self.split_preview(&f, p));
+        self.split_shown = f.split;
         let pointed = self.pointed(&f);
         self.set_cursor(ui.ctx(), &f, &pointed);
         // Nothing from here on changes any state.
@@ -455,6 +459,7 @@ impl App {
             delta: pointer.delta,
             rows,
             hits: Hits::default(),
+            split: None,
             pointer,
         }
     }
