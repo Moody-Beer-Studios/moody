@@ -302,7 +302,12 @@ impl App {
             true => Vec::new(),
             false => self.effect_entries().into_iter().chain(self.fx_window_entries()).collect(),
         };
-        for (n, mut entry) in self.entries().into_iter().chain(effects).enumerate() {
+        // Settings' places come first, so that one wins a tie: "shortcuts" opens Keys.
+        let places = match query.is_empty() {
+            true => Vec::new(),
+            false => self.place_entries(),
+        };
+        for (n, mut entry) in places.into_iter().chain(self.entries()).chain(effects).enumerate() {
             let score = if query.is_empty() {
                 Some(self.recent.iter().position(|id| *id == entry.id).map_or(0, |used| (RECENT - used) as i32))
             } else {
@@ -352,6 +357,7 @@ impl App {
             && !self.open_fx_window_line(entry.id)
             && !self.recall_set_line(entry.id)
             && !self.choose_arrangement_line(entry.id)
+            && !self.open_place_line(entry.id)
         {
             self.run_command(entry.id, args);
         }
