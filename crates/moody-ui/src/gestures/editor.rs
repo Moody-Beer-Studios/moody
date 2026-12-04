@@ -92,10 +92,10 @@ const ROW_NAMES: &[Place] = &[PIANO_KEY, DRUM_ROW];
 /// A note of the piano roll: its ends are the 4 points inside each end of one at least 12 wide.
 const NOTE: &[Place] = &[NOTE_BODY, NOTE_END];
 const NOTES: &[Place] = &[NOTE_BODY, NOTE_END, HIT];
-/// A ghost is empty space.
-const IN_ROLL: &[Place] = &[ROLL_EMPTY, ROLL_GHOST];
-const IN_DRUMS: &[Place] = &[DRUM_EMPTY, DRUM_GHOST];
-const EMPTY: &[Place] = &[ROLL_EMPTY, ROLL_GHOST, DRUM_EMPTY, DRUM_GHOST];
+/// A ghost, a note of another item of the lane, is pressed as a note of that item (#editor-neighbours).
+const IN_ROLL: &[Place] = &[ROLL_EMPTY];
+const IN_DRUMS: &[Place] = &[DRUM_EMPTY];
+const EMPTY: &[Place] = &[ROLL_EMPTY, DRUM_EMPTY];
 const GHOSTS: &[Place] = &[ROLL_GHOST, DRUM_GHOST];
 /// Every place but a drum's name, which has its row's menu.
 /// Where a right click opens no menu (a drum row's name has its own line).
@@ -337,10 +337,12 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[NOTE_BODY, HIT], Hover, Keys::ANY, "The pointer becomes a hand; nothing lights up.")
         .cursor("Grab"),
     on(NOTES, Hover, Keys::held(ALT), "A badge beside the pointer shows an eraser: a click deletes the note (`kit::pencil`)."),
-    on(EMPTY, Hover, Keys::held(ALT), "A badge beside the pointer shows a pencil: a click or a drag draws."),
+    on(EMPTY, Hover, Keys::held(ALT), "A badge beside the pointer shows a pencil: a click or a drag draws.")
+        .when("In the item's span or a neighbouring MIDI item's on the lane; beyond them no badge, as a press draws nothing there"),
+    on(GHOSTS, Hover, Keys::held(ALT), "A badge beside the pointer shows an eraser: a click goes over to the ghost's item and deletes the note."),
     on(&[NOTE_END], Hover, Keys::ANY, "The pointer shows that the end can be dragged.")
         .cursor("ResizeHorizontal"),
-    // Empty space, and the ghosts of the other items' notes, which are empty space.
+    // Empty space. The ghosts of the other items' notes are pressed as notes of their items.
     on(EMPTY, Click, Keys::PLAIN.free(SHIFT | CTRL), "Deselects the item's notes and places the playhead at the pointer, on the Editor's grid, on release. ⇧ keeps nothing selected here.")
         .when("A press let go within 3 points"),
     on(EMPTY, Click, Keys::held(CMD).free(SHIFT | CTRL), "As the plain click, with the playhead exactly at the pointer. ⌘ is read on release."),
@@ -349,16 +351,17 @@ pub(crate) const LINES: &[Gesture] = &[
     on(EMPTY, Drag, Keys::held(SHIFT).free(CMD | CTRL), "A rubber band that adds what it touches to what was selected at the press.")
         .when("⇧ is read at the press only"),
     on(EMPTY, Drag, Keys::held(CMD).free(CTRL), "As with ⇧: here ⌘ adds, and has nothing to do with snap."),
-    on(IN_ROLL, Click, WITH_ALT, "Draws a note: a grid step long at the step under the pointer, velocity 100, heard. ⌘: not snapped.")
-        .when("⌥ at the press"),
+    on(IN_ROLL, Click, WITH_ALT, "Draws a note: a grid step long at the step under the pointer, velocity 100, heard. ⌘: not snapped. In the span of another MIDI item of the lane the Editor first goes over to that item, selected alone, the view staying, and draws in it; going over is no undo step.")
+        .when("⌥ at the press; beyond every item the status line says notes are drawn inside an item"),
     on(IN_ROLL, Drag, WITH_ALT, "Sets the length of the note drawn with ⌥.")
         .when("⌥ is read at the press only"),
-    on(IN_DRUMS, Click, WITH_ALT, "Toggles a hit: paints one on the nearest grid line of the row, or clears the one there.")
+    on(IN_DRUMS, Click, WITH_ALT, "Toggles a hit: paints one on the nearest grid line of the row, or clears the one there. In the span of another MIDI item of the lane the Editor first goes over to it, as in the piano roll.")
         .when("⌥ at the press"),
     on(IN_DRUMS, Drag, WITH_ALT, "Paints or clears hits along the row.")
         .when("⌥ is read at the press only"),
-    on(GHOSTS, Double, Keys::ANY, "The Editor goes over to the ghost's item, selected alone; the view stays as it is.")
-        .when("Second press within 0.5 s on a ghost of the same item, where no note of the edited item is under the pointer; it wins over what that press would do there"),
+    on(GHOSTS, Click, Keys::PLAIN.free(SHIFT | CMD | ALT), "The Editor goes over to the ghost's item, selected alone, the view staying, at the press; then the press is one on that note of it, as on a note or a hit: it selects (⇧ or ⌘ adds), ⌥ deletes it on release.")
+        .when("Where no note of the edited item is under the pointer: the item's own note wins"),
+    on(GHOSTS, Drag, Keys::PLAIN.free(SHIFT | CMD | ALT), "Goes over to the ghost's item, as the click, then drags that note as on a note or a hit: moves it with the others selected, ⌥ copies, by an end resizes."),
     // The Waveform view of an audio item (16a): the gain line and the waveform under it.
     on(&[GAIN_LINE], Click, Keys::ANY, "Gives the keys to the Editor; the line and the points selected stay as they are.")
         .when("Within 5 points of the line, inside the item, off its points; the line wins over an end of the item"),
@@ -464,6 +467,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[GAIN_LINE, WAVEFORM], Drag, Keys::held(ALT).free(CTRL), "Draws the gain line along the pointer, as one undo step."),
     // Escape while the button is down.
     on(WAVE, Escape, Keys::ANY, "Takes back what the press and its drag did: a gain line moved, drawn or erased is as it was, and a stretch being selected or muted is let go, none selected; the gain points a stretch took stay selected. No undo step."),
+    on(GHOSTS, Escape, Keys::ANY, "As on a note: takes back what the drag did; the Editor stays on the item it went over to."),
     on(NOTES, Escape, Keys::ANY, "Takes back what the press and its drag did to the notes (moved, copied, resized, stretched, deleted, painted): no undo step. The selection stays as the press left it, and letting go does nothing more."),
     on(EMPTY, Escape, Keys::ANY, "Lets go of the rubber band: the notes it took so far stay selected, and a press not yet a band places no playhead. A note or hits being drawn with ⌥ are taken back."),
     on(&[VELOCITY_BAR], Escape, Keys::ANY, "Takes the velocities back to what they were before the press."),

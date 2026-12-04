@@ -1065,7 +1065,7 @@ fn neighbour(rig: &mut Rig, clip: Clip, start: f64, len: f64) -> ItemId {
 }
 
 #[test]
-fn the_notes_of_the_next_item_on_the_track_are_ghosts_that_nothing_takes_and_a_double_click_edits() {
+fn a_press_on_a_ghost_of_the_next_item_edits_that_item_and_takes_the_note() {
     let (mut rig, id) =
         keys_on(Rig::with_tracks("editor-ghosts", &["audio"]), Clip::new(chords().notes[..6].to_vec(), vec![]), 2.0 * BAR);
     let next = Clip::new(vec![Note::new(0, 4 * PPQ, 62, 100), Note::new(4 * PPQ, 2 * PPQ, 65, 60)], vec![]);
@@ -1076,34 +1076,71 @@ fn the_notes_of_the_next_item_on_the_track_are_ghosts_that_nothing_takes_and_a_d
     assert_eq!(e.bars.len(), 6, "no ghosts in the velocity lane");
     rig.look_at("ghosts", e.zone);
     let ghost = e.ghosts[0].1.center();
-    // Select all, a rubber band over everything and a click leave them alone.
+    // Select all and a rubber band from the item's ground keep to the item.
     rig.key(Key::A, CMD);
     assert_eq!(rig.selected_notes(id).len(), 6);
     rig.drag(e.notes.left_top() + vec2(4.0, 4.0), e.notes.right_bottom() - vec2(10.0, 4.0), NONE);
     assert_eq!(rig.app.session().view().selection.notes.len(), 6, "the band takes the item's own notes only");
+    // A click on a ghost goes over to its item, where the view is, and selects the note.
     rig.click(ghost, NONE);
-    assert!(rig.app.session().view().selection.notes.is_empty(), "a ghost is empty space");
-    assert_eq!(rig.app.editor_item(), Some(id));
-    // Nor does ⌥ on a ghost change anything.
-    let before = (rig.notes_of(id), rig.notes_of(other), rig.undo_title());
-    rig.wait(1.0);
-    rig.click(ghost, ALT);
-    assert_eq!((rig.notes_of(id), rig.notes_of(other), rig.undo_title()), before);
-    // A double click edits that item, where the view is.
-    rig.wait(1.0);
-    rig.double_click(ghost);
     assert_eq!(rig.app.editor_item(), Some(other));
     assert_eq!(rig.selected_items(), [other].into());
+    assert_eq!(rig.selected_notes(other), [0]);
     let now = rig.editor();
     assert_eq!((now.pps, now.scroll_t, now.top), (e.pps, e.scroll_t, e.top), "the view stays");
     assert_eq!(now.notes_at.len(), 2);
     assert_eq!(now.ghosts.len(), 6, "and the first item's notes are the ghosts now");
-    rig.click(rig.on_note(0), NONE);
-    assert_eq!(rig.selected_notes(other), [0], "its notes are taken as any");
+    // A drag on a ghost of the first item goes back over and moves that note, in one step.
+    let before = rig.notes_of(id)[0];
+    let from = rig.editor().ghosts.iter().find(|(item, ..)| *item == id).unwrap().1.center();
+    rig.drag(from, from + vec2(0.0, -2.0 * rig.editor().row_h), NONE);
+    assert_eq!(rig.app.editor_item(), Some(id));
+    assert_eq!(rig.notes_of(id).iter().filter(|n| n.2 == before.2 + 2 && n.0 == before.0).count(), 1, "moved up two semitones");
+    assert_eq!(rig.undo_title().as_deref(), Some("Move notes"));
+    // ⌥ on a ghost goes over and deletes the note.
+    rig.wait(1.0);
+    rig.click(rig.editor().ghosts.iter().find(|(item, ..)| *item == other).unwrap().1.center(), ALT);
+    assert_eq!(rig.app.editor_item(), Some(other));
+    assert_eq!(rig.notes_of(other).len(), 1);
 }
 
 #[test]
-fn the_drum_grid_shows_the_next_item_s_hits_as_ghosts() {
+fn the_pencil_in_the_next_item_s_span_edits_that_item_and_draws_in_it() {
+    let (mut rig, id) = keys_on(Rig::with_tracks("editor-neighbour-draw", &["audio"]), Clip::new(vec![], vec![]), 2.0 * BAR);
+    let next = Clip::new(vec![Note::new(0, 4 * PPQ, 62, 100)], vec![]);
+    let other = neighbour(&mut rig, next, 2.0 * BAR, 2.0 * BAR);
+    let e = rig.editor();
+    rig.look_at("neighbour-span", e.zone);
+    // A plain click on the neighbour's ground places the playhead and changes nothing else.
+    rig.click(rig.in_editor(3.0 * BAR, 70), NONE);
+    assert_eq!(rig.app.editor_item(), Some(id));
+    assert!((rig.cursor() - 3.0 * BAR).abs() < 1e-6);
+    // ⌥ there goes over to it and draws.
+    rig.wait(1.0);
+    rig.click(rig.in_editor(3.0 * BAR + 0.01, 70), ALT);
+    assert_eq!(rig.app.editor_item(), Some(other));
+    assert_eq!(rig.selected_items(), [other].into());
+    assert_eq!(rig.notes_of(other).len(), 2, "{}", rig.app.message());
+    assert!(rig.notes_of(other).iter().any(|n| n.2 == 70 && n.0 == 4 * PPQ), "a bar into the item: {:?}", rig.notes_of(other));
+    assert!(rig.notes_of(id).is_empty());
+    let now = rig.editor();
+    assert_eq!((now.pps, now.scroll_t, now.top), (e.pps, e.scroll_t, e.top), "the view stays");
+    // Going over is no step: one undo takes the note away, and the Editor stays.
+    assert_eq!(rig.undo_title().as_deref(), Some("Add a note"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.notes_of(other).len(), 1);
+    assert_eq!(rig.app.editor_item(), Some(other));
+    // Beyond every item there is nothing to draw in.
+    let beyond = Pos2::new(now.notes.right() - 6.0, rig.in_editor(0.0, 70).y);
+    assert!(now.time_at(beyond.x) > 4.0 * BAR);
+    rig.wait(1.0);
+    rig.click(beyond, ALT);
+    assert_eq!((rig.notes_of(id).len(), rig.notes_of(other).len()), (0, 1));
+    assert!(rig.app.message().contains("inside an item"), "{}", rig.app.message());
+}
+
+#[test]
+fn the_drum_grid_shows_the_next_item_s_hits_as_ghosts_and_paints_in_its_span() {
     let (mut rig, id) = seven_hats("editor-ghosts-drums");
     let kicks = (0..4).map(|n| Note::new(n * PPQ, PPQ / 4, 36, 110)).chain([Note::new(PPQ, PPQ / 4, 38, 90)]).collect();
     let other = neighbour(&mut rig, Clip::new(kicks, vec![]), BAR, BAR);
@@ -1113,9 +1150,16 @@ fn the_drum_grid_shows_the_next_item_s_hits_as_ghosts() {
     rig.look_at("ghosts", e.zone);
     rig.key(Key::A, CMD);
     assert_eq!(rig.selected_notes(id).len(), 7);
-    // Draw on a ghost paints nothing there: it is outside the item.
+    // ⌥ on a ghost hit goes over and clears it.
     rig.click(e.ghosts[0].1.center(), ALT);
-    assert_eq!((rig.notes_of(id).len(), rig.notes_of(other).len()), (7, 5));
+    assert_eq!(rig.app.editor_item(), Some(other));
+    assert_eq!((rig.notes_of(id).len(), rig.notes_of(other).len()), (7, 4));
+    // ⌥ on the first item's ground, a hi-hat line with none, goes back and paints one.
+    rig.wait(1.0);
+    let row = rig.editor().row(42).unwrap().lane.center().y;
+    rig.click(Pos2::new(rig.editor().x_of(7.0 * BAR / 8.0), row), ALT);
+    assert_eq!(rig.app.editor_item(), Some(id));
+    assert_eq!((rig.notes_of(id).len(), rig.notes_of(other).len()), (8, 4), "{}", rig.app.message());
 }
 
 #[test]
