@@ -178,6 +178,13 @@ impl App {
         } else {
             ruler::UPPER
         });
+        // `⌥` held in the upper half listens, as the Listen tool did: the whole mix from
+        // there until let go, then the playhead and the transport as they were (`#tools`).
+        let m = f.mods;
+        if !on_band && !lower && self.tool != RANGE && m.alt && !m.command && !m.shift && !m.ctrl {
+            self.start_listen(f, p, None);
+            return true;
+        }
         if !on_band {
             self.does(Kind::Click);
             let at = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));

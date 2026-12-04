@@ -42,6 +42,17 @@ impl App {
         near.filter(|(_, d)| *d <= GRAB).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(t, _)| t)
     }
 
+    /// The marker of `item` whose handle, the square at its foot, is under `p`, as a time:
+    /// what the Select tool takes hold of (`#tools`). Within `GRAB` points sideways and the
+    /// lowest `FOOT` points of the row.
+    pub(super) fn marker_foot(&self, lanes: Rect, item: &Item, p: Pos2) -> Option<f64> {
+        const FOOT: f32 = 10.0;
+        let y = p.y - lanes.top() + self.scroll_y;
+        let spot = self.spot(y).filter(|spot| spot.lane.is_none())?;
+        let row = self.track_rows().get(spot.row).map(|r| r.top + r.h)?;
+        (y >= row - FOOT).then(|| self.marker_near(lanes, item, p.x)).flatten()
+    }
+
     /// A press on an item with the Stretch tool.
     pub(super) fn press_stretch(&mut self, f: &Frame, p: Pos2, id: ItemId, zone: Zone) {
         let Some(item) = self.session.project().item(id).map(|found| found.item.clone()) else { return };
@@ -109,6 +120,15 @@ impl App {
 
     /// Whether the Stretch tool over `p` would take hold of an edge or a marker.
     pub(super) fn stretch_grip(&self, f: &Frame, p: Pos2) -> bool {
+        if self.tool == crate::app::SELECT
+            && matches!(self.press, Press::None)
+            && let Some(hit) = &f.hits.item
+            && let Some(found) = self.session.project().item(hit.item)
+            && found.item.source().is_some()
+            && !f.mods.alt
+        {
+            return self.marker_foot(f.lanes, found.item, p).is_some();
+        }
         if self.tool != STRETCH {
             return matches!(self.press, Press::Warp { .. });
         }
