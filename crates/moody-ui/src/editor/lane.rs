@@ -403,7 +403,9 @@ impl App {
         let hit = near.min_by(|a, b| (a.1 - p).length().total_cmp(&(b.1 - p).length())).copied();
         let place = if hit.is_some() { places::CONTROL_EVENT } else { places::CONTROL_LANE };
         let id = item.id;
-        if self.tool == ERASE {
+        // `⌥` alone on an event is the pencil taking it away, as the Erase tool does.
+        let pencil_erase = mods.alt && hit.is_some() && !mods.shift && !mods.command;
+        if self.tool == ERASE || pencil_erase {
             self.did(place, Kind::Click);
             self.editor.press = EdPress::ControlErase { lane: ln, which: Vec::new(), last: None };
             return self.drag_control_erase(p, layout);
@@ -583,10 +585,13 @@ impl App {
         if !added {
             return;
         }
-        let events = csv(which.iter());
+        let (events, which) = (csv(which.iter()), which.clone());
         if which.len() > 1 {
             self.editor_drags();
         }
+        // The action is there for a selection: the events erased are it, so that it holds
+        // with none selected before the press.
+        self.select_events(id, which);
         self.editor_preview("control.delete", json!({ "item": id.to_string(), "events": events }));
     }
 

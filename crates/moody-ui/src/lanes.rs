@@ -877,8 +877,8 @@ impl App {
             }
         }
         // With the Draw tool a click on empty tempo space adds a point there, at the tempo
-        // the pointer is at, and moves nothing else.
-        if self.tool == DRAW && kind == Kind::Tempo && !alt && found.is_none() {
+        // the pointer is at, and moves nothing else; with another tool `⌥` is that pencil.
+        if (self.tool == DRAW) != alt && kind == Kind::Tempo && found.is_none() {
             self.does(Gesture::Click);
             self.draw_tempo(lanes, p);
             self.lane.place = None;

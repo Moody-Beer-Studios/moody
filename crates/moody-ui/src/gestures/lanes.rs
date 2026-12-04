@@ -18,7 +18,7 @@ pub(crate) const EMPTY: Place = Place(Z, "Empty lane");
 pub(crate) const BLOCK_BODY: Place = Place(Z, "Folder block");
 pub(crate) const BLOCK_EDGE: Place = Place(Z, "Folder block edge");
 pub(crate) const BLOCK_GAIN: Place = Place(Z, "Folder block gain handle");
-pub(crate) const RANGED: Place = Place(Z, "Anywhere in the lanes, with the Range tool");
+pub(crate) const RANGED: Place = Place(Z, "Anywhere in the lanes, with the Range tool or ⇧⌥");
 pub(crate) const LISTENED: Place = Place(Z, "Anywhere in the lanes, with the Listen tool");
 pub(crate) const RANGE_EDGE: Place = Place(Z, "Range edge in the lanes");
 pub(crate) const LANE_ROW: Place = Place(Z, "Lane row of a track");
@@ -51,11 +51,13 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[XFADE_EDGE], Drag, SEL, Keys::ANY, "Trims the one item whose edge it is, which changes the crossfade's length. ⌘: not snapped.")
         .cursor("ResizeHorizontal"),
     // Items, with the Select tool.
-    on(ITEM_BUT_GAIN, Click, SEL, PLAIN.free(ALT), "Selects only this item: at the press when it was not selected, on release when it was one of several.")
+    on(ITEM_BUT_GAIN, Click, SEL, PLAIN, "Selects only this item: at the press when it was not selected, on release when it was one of several.")
         .cursor("Grab on the body, ResizeHorizontal on an edge, Crosshair on a fade corner"),
-    on(&[GAIN], Click, SEL, PLAIN.free(ALT), "Selects the item alone when it was not selected; one of several selected leaves the selection as it is.")
+    on(&[GAIN], Click, SEL, PLAIN, "Selects the item alone when it was not selected; one of several selected leaves the selection as it is.")
         .cursor("ResizeVertical"),
     on(ITEM, Click, SEL, Keys::held(CMD).free(ALT), "Toggles the item in the selection: added at the press, taken out on release when it was in it."),
+    on(ITEM, Click, SEL, Keys::held(ALT), "Cuts the item at the pointer, as the Split tool does: snapped, and near where a note begins just before its attack; with the snap off, exactly there. In the own row of a track with takes every take there is cut at one point. The later piece stays selected.")
+        .when("On release, the pointer within 3 points of the press; a drag from the body copies instead"),
     on(ITEM, Click, SEL, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Toggles the item in the selection at once, on the press. No drag can follow."),
     nothing(ITEM, Click, Tools::ANY, Keys::held(CTRL), "⌃ alone is a right click: the menu opens on release, and no tool acts"),
     on(&[ITEM_BODY, ITEM_EDGE], Double, SEL, PLAIN.free(CMD), "Opens the Editor on the item: a MIDI item in its piano roll or drum grid, an audio item in the view last used on its track (Waveform the first time), fitted to it; a click region in its bars.")
@@ -63,8 +65,6 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[FADE], Double, SEL, PLAIN.free(CMD), "Cycles the fade's shape to the next one, as one undo step, selects only this item and opens the Editor on it as well.")
         .when("The fade has a length"),
     on(&[GAIN], Double, SEL, PLAIN.free(CMD), "Puts every selected item back to 0 dB; an unselected item is selected alone first."),
-    on(ITEM, Double, SEL, Keys::held(ALT).free(CMD), "Chooses the piece: it plays over its own length, or is glued to the pieces beside it that carry on. On a fade corner with a fade it cycles the fade's shape as well.")
-        .when("Second click within 0.5 s"),
     on(&[ITEM_BODY], Drag, SEL, SNAPPED, "Moves the selected items in time and across tracks, by the rows crossed; either end snaps to item edges, shown transients, the standing playhead and the grid.")
         .when("Starts after 3 points; ⇧ at the press toggles instead and no drag follows")
         .cursor("Grab"),
@@ -105,6 +105,15 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(&[WARP_MARKER], Click, Tools::of(&[STRETCH]), Keys::ANY, "a marker is only taken hold of"),
     on(&[WARP_MARKER], Drag, Tools::of(&[STRETCH]), Keys::ANY.free(ALT), "Moves the marker and the audio under it; the markers beside it stay. ⌘: not snapped.")
         .cursor("ResizeHorizontal"),
+    // The Stretch tool's gestures with the Select tool and `⌘⌥`, on an audio item.
+    on(&[ITEM_BODY, FADE, GAIN], Click, SEL, Keys::held(CMD | ALT), "Adds a warp marker at the pointer, on a shown transient when one is near, and selects the item alone, as the Stretch tool does.")
+        .when("An audio item, no marker within 4 points; on a MIDI item as ⌘ without ⌥"),
+    on(&[ITEM_BODY, FADE, GAIN], Drag, SEL, Keys::held(CMD | ALT), "Adds a warp marker where pressed and drags it, as one undo step, snapped as the Stretch tool's."),
+    on(&[ITEM_EDGE], Drag, SEL, Keys::held(CMD | ALT), "Stretches the whole item from that edge, as the Stretch tool does (and as ⌃ does)."),
+    nothing(&[ITEM_EDGE], Click, SEL, Keys::held(CMD | ALT), "a press on an edge that is let go where it was stretches nothing"),
+    on(&[WARP_MARKER], Click, SEL, Keys::held(CMD | ALT), "Removes the marker, on the press, as ⌥ does with the Stretch tool.")
+        .when("Within 4 points of a marker of an audio item"),
+    nothing(&[WARP_MARKER], Drag, SEL, Keys::held(CMD | ALT), "the press has removed the marker"),
     // Empty lane space.
     on(&[EMPTY], Click, Tools::but(&[RANGE]), SNAPPED.free(SHIFT | ALT), "Deselects all items and places the playhead there, snapped to item edges, shown transients and the grid.")
         .when("With the Draw tool only on a track that does not take MIDI"),
@@ -115,10 +124,16 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[EMPTY], Drag, Tools::of(&[DRAW]), SNAPPED.free(SHIFT | ALT | CTRL), "Makes the empty MIDI item as long as the stretch from the press to the pointer, either way, both ends snapped; the item grows under the hand, and back at the press there is none. One undo step.")
         .when("In the own row of a track that takes MIDI; starts after 3 points"),
     on(&[EMPTY], Drag, Tools::of(&[DRAW]), UNSNAPPED.free(SHIFT | ALT | CTRL), "As the plain drag, the end not snapped. ⌘ is read every frame."),
-    on(&[EMPTY], Drag, SEL, PLAIN.free(ALT | CTRL), "A rubber band: selects every item it touches, in place of what was selected; touching none, it takes the automation points inside it. In the own row of a track with takes it touches what lies there in every take, shown or not.")
+    on(&[EMPTY], Click, SEL, Keys::held(ALT).free(SHIFT), "Makes an empty MIDI item a bar long at the snapped time, on release, as the Draw tool does.")
+        .when("In the own row of a track that takes MIDI; elsewhere as the plain click"),
+    on(&[EMPTY], Click, SEL, Keys::held(ALT | CMD).free(SHIFT), "Makes the empty MIDI item where the pointer is, not snapped; elsewhere as the plain click."),
+    on(&[EMPTY], Drag, SEL, Keys::held(ALT), "Makes the empty MIDI item as long as the stretch dragged, both ends snapped, as the Draw tool does. One undo step.")
+        .when("In the own row of a track that takes MIDI; elsewhere a rubber band, as without ⌥"),
+    on(&[EMPTY], Drag, SEL, Keys::held(ALT | CMD), "As the ⌥-drag, the end not snapped. ⌘ is read every frame."),
+    on(&[EMPTY], Drag, SEL, PLAIN.free(CTRL), "A rubber band: selects every item it touches, in place of what was selected; touching none, it takes the automation points inside it. In the own row of a track with takes it touches what lies there in every take, shown or not.")
         .when("Starts after 3 points"),
-    on(&[EMPTY], Drag, SEL, Keys::held(SHIFT).free(CMD | ALT | CTRL), "A rubber band that adds what it touches to what was selected at the press. ⇧ is read every frame."),
-    on(&[EMPTY], Drag, SEL, Keys::held(CMD).free(ALT | CTRL), "As with ⇧: here ⌘ adds, and has nothing to do with snap."),
+    on(&[EMPTY], Drag, SEL, Keys::held(SHIFT).free(CMD | CTRL), "A rubber band that adds what it touches to what was selected at the press. ⇧ is read every frame."),
+    on(&[EMPTY], Drag, SEL, Keys::held(CMD).free(CTRL), "As with ⇧: here ⌘ adds, and has nothing to do with snap."),
     nothing(&[EMPTY], Drag, Tools::but(&[SELECT, RANGE, DRAW]), Keys::ANY, "only the Select tool draws a band"),
     on(&[EMPTY], Double, Tools::but(&[RANGE]), Keys::ANY, "Under the last track: adds a track at the bottom of the list.")
         .when("Second click within 0.5 s, both under the last row"),
@@ -150,6 +165,14 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Within 5 points of the range's start or end, anywhere down the lanes")
         .cursor("ResizeHorizontal"),
     nothing(&[RANGE_EDGE], Click, Tools::of(&[RANGE]), Keys::ANY, "a press on an edge that is let go where it was leaves the range"),
+    // The range with the Select tool and `⇧⌥`, as the Range tool draws it.
+    on(&[RANGED], Click, SEL, Keys::held(SHIFT | ALT).free(CMD), "Clears the time range, as the Range tool's click does; the playhead and the selection stay.")
+        .when("⇧⌥ at the press, anywhere in the lanes but an automation row: on items and takes too"),
+    on(&[RANGED], Drag, SEL, Keys::held(SHIFT | ALT), "Draws the time range from the press to the pointer over all tracks, both ends snapped, as the Range tool does; items under it are not touched."),
+    on(&[RANGED], Drag, SEL, Keys::held(SHIFT | ALT | CMD), "Draws the range not snapped."),
+    on(&[RANGE_EDGE], Drag, SEL, Keys::held(SHIFT | ALT).free(CMD), "Moves that edge of the range; the far edge stays. ⌘: not snapped.")
+        .when("Within 5 points of the range's start or end"),
+    nothing(&[RANGE_EDGE], Click, SEL, Keys::held(SHIFT | ALT).free(CMD), "a press on an edge that is let go where it was leaves the range"),
     // The Listen tool.
     on(&[LISTENED], Click, Tools::of(&[LISTEN]), Keys::ANY, "Held, plays from the pointer (snapped as the playhead is), the track under it alone; with ⇧ the whole mix. Let go, the transport is as it was, stopped or playing, and the playhead where it was.")
         .when("Anywhere in the lanes but an automation row: on items, takes and empty space; with ⇧ below the last track too"),

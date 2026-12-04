@@ -1264,6 +1264,27 @@ fn option_on_empty_space_draws_a_note_with_the_select_tool_and_still_copies_on_a
 }
 
 #[test]
+fn option_click_on_a_note_deletes_it_and_an_option_drag_from_it_still_copies() {
+    let (mut rig, id) = keys("editor-option-erase", chords());
+    rig.click(rig.on_note(2), ALT);
+    assert_eq!(rig.notes_of(id).len(), 11);
+    assert!(!rig.notes_of(id).iter().any(|n| n.0 == 0 && n.2 == 67), "{:?}", rig.notes_of(id));
+    assert_eq!(rig.undo_title().as_deref(), Some("Delete notes"));
+    rig.drag(rig.in_editor(0.25, 60), rig.in_editor(0.25 + 3.0 * BAR, 69), ALT);
+    assert_eq!(rig.undo_title().as_deref(), Some("Duplicate notes"));
+    assert_eq!(rig.notes_of(id).len(), 12);
+}
+
+#[test]
+fn option_click_on_a_hit_clears_it_with_the_select_tool() {
+    let clip = Clip::new(vec![Note::new(0, PPQ / 4, 36, 100), Note::new(4 * PPQ, PPQ / 4, 42, 100)], vec![]);
+    let (mut rig, id) = keys("editor-option-clear", clip);
+    rig.click(rig.editor().grid.unwrap().center(), NONE);
+    rig.click(rig.on_note(1), ALT);
+    assert_eq!(rig.notes_of(id), [(0, PPQ / 4, 36, 100)]);
+}
+
+#[test]
 fn option_paints_a_hit_in_the_drum_grid_with_the_select_tool() {
     let clip = Clip::new(vec![Note::new(0, PPQ / 4, 36, 100)], vec![]);
     let (mut rig, id) = keys("editor-option-paint", clip);

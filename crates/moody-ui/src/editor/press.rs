@@ -52,6 +52,8 @@ pub(super) enum EdPress {
         edge: Edge,
         stretch: bool,
         copy: bool,
+        /// `⌥` alone, as pressed: let go where it was, the note is deleted (`#tools`).
+        erase: bool,
         moved: bool,
         release: Release,
     },
@@ -800,8 +802,11 @@ impl App {
             (None, true, false) => places::DRUM_EMPTY,
             (None, true, true) => places::DRUM_GHOST,
         });
+        // `⌥` as pressed, not REAPER's `⌘` turned into it: the pencil, which takes a note away.
+        let pressed_alt = mods.alt;
         // Named, a note may take REAPER's keys as Moody's (`gestures::reaper`).
         let mods = self.hand.mods();
+        let erase = pressed_alt && mods.alt && !mods.shift && !mods.command;
         match ghost {
             Some((ghost, ..)) if self.editor.ghost_click.second(*ghost, now) => {
                 self.does(Kind::Double);
@@ -840,7 +845,7 @@ impl App {
             _ if mods.alt && hit.is_none() && layout.drums => self.press_paint(p, layout, &item, snap),
             _ if mods.alt && hit.is_none() => self.press_draw(p, layout, &item, snap),
             _ => match hit {
-                Some((n, r)) => self.press_note(p, layout, id, n, r, mods, now),
+                Some((n, r)) => self.press_note(p, layout, id, (n, r), mods, erase, now),
                 None => {
                     let base = self.selected_notes(id).into_iter().collect();
                     self.editor.press = EdPress::Band { at: p, base, add: mods.shift || mods.command, moved: false };
@@ -850,7 +855,16 @@ impl App {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn press_note(&mut self, p: Pos2, layout: &EditorLayout, id: ItemId, n: Placed, r: Rect, mods: Modifiers, now: f64) {
+    fn press_note(
+        &mut self,
+        p: Pos2,
+        layout: &EditorLayout,
+        id: ItemId,
+        (n, r): (Placed, Rect),
+        mods: Modifiers,
+        erase: bool,
+        now: f64,
+    ) {
         // ⇧ double-click: every note of that pitch from this one to the item's end (I-3).
         if self.editor.note_click.second((id, n.index), now) && mods.shift {
             let item = self.session.project().item(id).map(|p| p.item.clone());
@@ -894,7 +908,8 @@ impl App {
             (false, Edge::Start | Edge::End) => (edge, several && (self.tool == STRETCH || mods.alt)),
             _ => (edge, false),
         };
-        self.editor.press = EdPress::Notes { at: p, grabbed: n, which, edge, stretch, copy: mods.alt, moved: false, release };
+        self.editor.press =
+            EdPress::Notes { at: p, grabbed: n, which, edge, stretch, copy: mods.alt, erase, moved: false, release };
     }
 
     fn press_draw(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, snap: bool) {
@@ -1254,6 +1269,10 @@ impl App {
             _ => {}
         }
         match press {
+            // `⌥`-click: the note goes, as with the Erase tool.
+            EdPress::Notes { moved: false, erase: true, grabbed, .. } => {
+                self.act("note.delete", json!({ "item": id.to_string(), "notes": grabbed.index.to_string() }));
+            }
             EdPress::Notes { moved: false, release, grabbed, .. } => match release {
                 Release::Only => self.select_notes(id, [grabbed.index]),
                 Release::Remove => _ = self.session.view_mut().selection.notes.remove(&(id, grabbed.index)),

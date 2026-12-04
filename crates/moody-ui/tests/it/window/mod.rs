@@ -32,6 +32,7 @@ mod mixer;
 mod moving;
 mod palette;
 mod panels;
+mod pencil;
 mod pointer;
 mod presets;
 mod project;

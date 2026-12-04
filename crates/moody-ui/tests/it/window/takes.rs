@@ -601,24 +601,23 @@ fn pieces_on_a_track_with_takes_are_not_named_over_their_waveform() {
 }
 
 #[test]
-fn alt_double_click_on_a_piece_in_a_lane_row_chooses_it_and_on_one_that_plays_glues_it() {
-    let mut rig = punched("takes-alt-double");
-    let alt_double = |rig: &mut Rig| {
+fn alt_click_on_a_piece_in_a_lane_row_chooses_it_and_on_one_that_plays_glues_it() {
+    let mut rig = punched("takes-alt-click");
+    let alt_click = |rig: &mut Rig| {
         let pos = rig.on_lane(2.0, 0, 0.6);
         rig.wait(1.0);
-        rig.click(pos, ALT);
         rig.click(pos, ALT);
     };
     // A plain double click chooses nothing.
     rig.double_click(rig.on_lane(2.0, 0, 0.6));
     assert_eq!(rig.heard(0), [(0.0, 1.0, 0), (1.0, 3.0, 1), (3.0, 4.0, 0)]);
     // The muted piece of the first lane: it plays over its own length.
-    alt_double(&mut rig);
+    alt_click(&mut rig);
     assert_eq!(rig.heard(0), [(0.0, 1.0, 0), (1.0, 3.0, 0), (3.0, 4.0, 0)]);
     assert_eq!(rig.app.session().undo_title(), Some("Play this take"));
     assert_eq!(rig.tracks()[0].lanes[0].items.len(), 3, "and is not glued by that");
     // Again, now that it plays: it is glued to its neighbours that carry on.
-    alt_double(&mut rig);
+    alt_click(&mut rig);
     assert_eq!(rig.shape(0), [vec![(0.0, 4.0, true)], vec![(1.0, 3.0, false)]]);
 }
 

@@ -221,7 +221,9 @@ impl App {
     /// go where it was, it makes an empty MIDI item there, a bar long, from the snapped time
     /// (DESIGN §5); a drag makes it as long as the stretch from there to the pointer.
     pub(super) fn press_draw_midi(&mut self, f: &super::Frame, p: eframe::egui::Pos2) -> bool {
-        if self.tool != crate::app::DRAW || !f.lanes.contains(p) || f.hits.item.is_some() {
+        // `⌥` alone is the Draw tool's pencil for the Select tool (`#tools`).
+        let pencil = self.tool == crate::app::SELECT && f.mods.alt && !f.mods.shift && !f.mods.ctrl;
+        if !(self.tool == crate::app::DRAW || pencil) || !f.lanes.contains(p) || f.hits.item.is_some() {
             return false;
         }
         let Some(spot) = self.spot(p.y - f.lanes.top() + self.scroll_y) else { return false };

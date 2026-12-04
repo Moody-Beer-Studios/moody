@@ -91,6 +91,9 @@ pub(crate) enum Press {
         moved: bool,
         /// ⌥ was held at the press: the drag places a copy and leaves the item.
         copy: bool,
+        /// ⌥ alone was held at the press: let go where it was, the press cuts these items at
+        /// this time (`split_aim`), as the Split tool does.
+        cut: Option<(f64, std::collections::BTreeSet<ItemId>)>,
         /// A fade handle has been pulled up or down far enough to bend the fade.
         bent: bool,
         release: Release,

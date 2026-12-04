@@ -173,6 +173,13 @@ impl App {
             }
             // The press selected the two pieces, and that is all a click on it does.
             Press::Cut { moved: false, .. } => self.does(Kind::Click),
+            // `⌥` alone, let go where it was pressed: the item is cut there, as the Split tool
+            // cuts it; the later piece stays selected.
+            Press::Item { moved: false, cut: Some((at, items)), .. } => {
+                self.does(Kind::Click);
+                self.session.view_mut().selection.items = items;
+                self.act("item.split_at", json!({ "seconds": at, "exact": !f.snap }));
+            }
             // A plain click on one of several selected items selects just that one.
             // A double click on the level handle puts the level back to 0 dB, for every
             // selected item as a drag there changes them all; the selection stays.
@@ -192,13 +199,13 @@ impl App {
                 self.editor.focused = false;
             }
             Press::Item { id, moved: false, release, .. } | Press::TakeMove { id, moved: false, release, .. } => {
-                // `⌥`-double-click chooses a piece (C-2): it plays over its own length, or,
-                // playing already, is glued to the pieces beside it that carry on. A plain
-                // double click on a MIDI item opens the Editor on it.
+                // `⌥`-click on a take in its lane chooses it (C-2): it plays over its own
+                // length, or, playing already, is glued to the pieces beside it that carry on.
+                // (In a track's own row `⌥` alone cuts, above.) A plain double click on a MIDI
+                // item opens the Editor on it.
                 self.does_live(Kind::Click, ALT);
                 if f.mods.alt {
-                    if self.editor.item_click.second(id, now) {
-                        self.does_live(Kind::Double, ALT);
+                    if !f.mods.command {
                         self.act("lanes.choose", json!({ "item": id.to_string() }));
                     }
                 } else if self.clicked_item(id, now) {
@@ -269,7 +276,7 @@ impl App {
     /// when this release is that second click.
     fn fade_cycle(&mut self, now: f64) -> Option<(ItemId, bool, moody_model::Fade)> {
         let fade_click = match &self.press {
-            Press::Item { id, zone: zone @ (Zone::FadeIn | Zone::FadeOut), moved: false, orig, .. } => {
+            Press::Item { id, zone: zone @ (Zone::FadeIn | Zone::FadeOut), moved: false, orig, cut: None, .. } => {
                 let inward = *zone == Zone::FadeIn;
                 Some((*id, inward, if inward { orig.fade_in } else { orig.fade_out }))
             }

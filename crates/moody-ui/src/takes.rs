@@ -369,7 +369,7 @@ impl App {
         self.press = match zone {
             // Worked as on any track: a trim leaves the audio where it is, as far as its
             // source reaches.
-            Some((_, zone)) => Press::Item { id, zone, at: p, orig, moved: false, copy: false, bent: false, release },
+            Some((_, zone)) => Press::Item { id, zone, at: p, orig, moved: false, copy: false, cut: None, bent: false, release },
             None => Press::TakeMove {
                 id,
                 track,

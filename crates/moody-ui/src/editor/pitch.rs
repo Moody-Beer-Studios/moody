@@ -17,7 +17,7 @@ use super::draw::text_in;
 use super::press::{EdPress, Release};
 use super::wave::{AudioView, WaveLayout, source_of, time_of};
 use super::{EditorLayout, EditorRow, Target, is_black, pitch_name};
-use crate::app::{App, DRAW, ERASE, MUTE, RANGE, SELECT};
+use crate::app::{App, DRAW, ERASE, GLUE, MUTE, RANGE, SELECT, SPLIT};
 use crate::gestures::{CMD, Kind, LISTEN, SHIFT, editor as places};
 use eframe::egui::{Align2, CornerRadius, FontId, Modifiers, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_analysis::{Curve, Note, Pitch, Vibrato, curve, heard_centre, item_notes, midi_of, sung_share, unpitched};
@@ -374,6 +374,12 @@ impl App {
             return;
         };
         self.press_on(places::PITCH_NOTE);
+        // `⌥` alone cuts a sung note at the pointer, as the Split tool does: audio is cut,
+        // never drawn (`#tools`).
+        if !matches!(self.tool, ERASE | MUTE | SPLIT | GLUE) && mods.alt && !mods.shift && !mods.command {
+            self.does(Kind::Click);
+            return self.act("pitch.split_note", json!({ "item": item.id.to_string(), "at": layout.time_at(p.x) }));
+        }
         let one = note_times(&found, item, &[n].into());
         match self.tool {
             ERASE => {
