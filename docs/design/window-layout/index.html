@@ -110,6 +110,7 @@
             <tr><td>Feedback, crash reports and the log: what a tester can send, and only when they say so</td><td class="k"><a href="#feedback"><code>#feedback</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Icons, button states, gestures</td><td class="k"><a href="#icons"><code>#icons</code></a>, <a href="#mouse"><code>#mouse</code></a></td><td><span class="tag new">the kit's icons, the five states and a tooltip on every icon as built; the rest proposed</span></td></tr>
             <tr><td>Every pointer gesture, by place and modifier</td><td class="k"><a href="#interactions"><code>#interactions</code></a></td><td><span class="tag built">as built, read from the code</span></td></tr>
+            <tr><td>One pointer: the nine tools onto <kbd>⌥</kbd> and the places, the tool bar gone</td><td class="k"><a href="#tools"><code>#tools</code></a></td><td><span class="tag new">proposal</span></td></tr>
             <tr><td>What a new install shows</td><td class="k"><a href="#defaults"><code>#defaults</code></a></td><td><span class="tag new">proposal</span></td></tr>
             <tr><td>Pointer shapes</td><td class="k"><a href="#pointers"><code>#pointers</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Audio editor: Waveform and Pitch views, a gain line, the sound faint behind the notes, the start and end of a note</td><td class="k"><a href="#audio"><code>#audio</code></a></td><td><span class="tag built">the gain line, the Waveform view and the Pitch view without edits as built</span> <span class="tag built">editing notes, fades, the gain handle and warp markers in the Editor as built</span> <span class="tag built">a formant shift per note: as built</span> <span class="tag built">selecting gain points with the stretch: as built</span></td></tr>
@@ -573,6 +574,7 @@
           <li><b>Nothing is lost for good:</b> zoom in or make the row taller and the zone is back. The lit zone always says before the press which one it will be.</li>
         </ul>
         <h3>The nine tools</h3>
+        <p><span class="tag new">proposal</span> <a href="#tools">One pointer</a> puts what each tool does onto Select with <kbd>⌥</kbd> and the places, and takes the tools away. The table is as built.</p>
         <div class="tbl"><table>
           <thead><tr><th>Key</th><th>Tool</th><th>On an item</th><th>Elsewhere</th></tr></thead>
           <tbody>
@@ -2315,6 +2317,59 @@
           <li>Keeping it true: a change to a gesture changes its line in the table first; <code>tools/gestures.sh</code> then writes the list. A line the list marks <i>code</i> is one no window test runs yet.</li>
         </ul></div>
 
+      </div>
+    </section>
+
+    <section class="sec" id="tools">
+      <header><span class="eyebrow">26b · Behaviour</span><h2>One pointer: the tools onto keys and places</h2><p>Nine tools to pick from become none. What each did is reached with Select, by where the press lands and a modifier: <kbd>⌥</kbd> is the pencil.</p><span class="tag new">proposal (2026-12-04), nothing built</span></header>
+      <div class="body">
+        <p>Beer reaches for <kbd>⌥</kbd>-click to draw before thinking of the Draw tool. REAPER has no tools at all: its pointer does what the place and the keys say (in its MIDI editor a left drag on empty space draws a note, a double click on a note erases it, <kbd>⌥</kbd>-drag erases, the right drag is the band; Beer's own REAPER has <kbd>⌥</kbd>-click on an item split it). Moody is most of the way there already: with Select, <kbd>⌥</kbd> draws notes, hits, controller events and automation points; a take's sideways drag swipes the comp; <kbd>⌃</kbd> on an audio edge stretches; the ruler's lower half draws the range; and every tool's action on a selection has a key (<kbd>S</kbd>, <kbd>G</kbd>, <kbd>M</kbd>, <kbd>⌫</kbd>, <kbd>⇧W</kbd>). This section finishes the move.</p>
+
+        <h3 id="tools-rule">The rule</h3>
+        <ul>
+          <li><b><kbd>⌥</kbd> is the pencil.</b> Where nothing is, it draws what that place holds: a note, a hit, a controller event, an automation point, a gain point, a tempo point, an empty MIDI item. On something drawn by hand it takes it away: <kbd>⌥</kbd>-click on a note, a hit, an event, an automation point, a gain point or a warp marker deletes it, on release if the pointer stayed within 3 points.</li>
+          <li><b>On audio <kbd>⌥</kbd>-click cuts</b>, because audio is never drawn: an item in the lanes (and every take under it in a track's own row, as Split does now), and a sung note in the Pitch view. That is REAPER's <kbd>⌥</kbd>-click as Beer has it set.</li>
+          <li><b><kbd>⌥</kbd>-drag from a thing still copies it</b> (items, takes, notes, effects, marks), as now. The press decides on release: no move is a click (erase or cut), a move past 3 points is the copy.</li>
+          <li><b>The pointer says it before the press.</b> While <kbd>⌥</kbd> is down the pointer is a pencil over empty space, an eraser over a note or point, and scissors over audio, so nothing needs a tool bar to be found. The tooltip of the place says it too.</li>
+        </ul>
+
+        <h3 id="tools-each">Each tool, and what takes its place</h3>
+        <div class="tbl"><table>
+          <thead><tr><th>Tool</th><th>What it does today</th><th>With Select, proposed</th><th>Lost or open</th></tr></thead>
+          <tbody>
+            <tr><td class="k"><kbd>1</kbd> Select</td><td>The zones of an item, bands, the playhead.</td><td>Stays: it is the pointer.</td><td>—</td></tr>
+            <tr><td class="k"><kbd>2</kbd> Range</td><td>Draws the time range in the lanes (over all tracks); a click clears it; on an automation row a drag inside it moves that automation; on a folder row the click selects its tracks.</td><td>The ruler's lower half draws, moves and clears the range, as built with every tool. In the lanes, <kbd>⇧⌥</kbd>-drag draws it from anywhere, on items too. On an automation row a drag that starts inside the range moves the automation in it.</td><td>A folder row's click selecting its tracks: the folder's header does that. Whether the automation move inside the range wins over the band there is to try in the mock.</td></tr>
+            <tr><td class="k"><kbd>3</kbd> Split</td><td>Click on an item cuts there (between notes; <kbd>⌘</kbd> exact); in the Editor cuts a note; in the Pitch view cuts a sung note; in the Waveform view cuts the item.</td><td><kbd>⌥</kbd>-click on an item cuts it, the same rules (<kbd>⌘⌥</kbd> exact); in the Pitch view <kbd>⌥</kbd>-click cuts the sung note. A MIDI note is cut with <kbd>S</kbd> at the playhead, as built.</td><td>A click-cut of a MIDI note under the pointer (keys only). In the Waveform view <kbd>⌥</kbd> draws the gain line, so a cut there is <kbd>S</kbd>. <kbd>⌥</kbd>-double-click on an item in its own row ("choose the piece") goes to the take lanes, below.</td></tr>
+            <tr><td class="k"><kbd>4</kbd> Glue</td><td>Click joins an item to what lies against it; in the Pitch view joins a sung note to the next.</td><td><kbd>G</kbd> on the selection, as built. In the Pitch view a double click on a cut joins the two (today the Split tool's), and <kbd>G</kbd>.</td><td>Nothing that a key does not do.</td></tr>
+            <tr><td class="k"><kbd>5</kbd> Erase</td><td>Click deletes an item, a note, a hit, an event, an automation point or a gain point; a drag deletes every note, event or gain point passed; in the Pitch view puts a note back as sung.</td><td><kbd>⌥</kbd>-click on any drawn thing deletes it (the rule). Items, and many of anything: a band and <kbd>⌫</kbd>. The Pitch view's "back as sung": <kbd>⌫</kbd> on the selected sung notes.</td><td>The erasing stroke (REAPER's <kbd>⌥</kbd>-drag): in Moody <kbd>⌥</kbd>-drag on empty space draws. A band and <kbd>⌫</kbd> do it in two steps.</td></tr>
+            <tr><td class="k"><kbd>6</kbd> Mute</td><td>Click mutes an item or a note; in the Pitch view silences a sung note; in the Waveform view a drag mutes the stretch passed over.</td><td><kbd>M</kbd> on the selection, as built for items and notes; the same <kbd>M</kbd> on sung notes and on the stretch the Waveform view's band selected.</td><td>Muting by a click without selecting first.</td></tr>
+            <tr><td class="k"><kbd>7</kbd> Draw</td><td>Empty MIDI items in the lanes; notes, hits, events, automation, tempo points, the gain line; a click on a take chooses it.</td><td><kbd>⌥</kbd>-click or <kbd>⌥</kbd>-drag on empty space of a MIDI track's row makes the empty item (a bar, or as long as dragged). Everything else drawn: <kbd>⌥</kbd>, as built in the Editor and on automation, and new for the gain line, tempo points (at the pointer's height) and items. In a take lane <kbd>⌥</kbd>-click chooses the take over its whole length; on a take that already plays it glues it to the pieces beside that carry on (today <kbd>⌥</kbd>-double-click).</td><td>On a track that takes no MIDI, <kbd>⌥</kbd> on empty space does what it does without. <kbd>⌥</kbd>-click on a tempo point keeps "next ramp shape"; it is deleted with <kbd>⌫</kbd>.</td></tr>
+            <tr><td class="k"><kbd>8</kbd> Stretch</td><td>An audio item's edge stretches it; a click adds a warp marker; a drag moves one; <kbd>⌥</kbd>-click removes one. In the Editor stretches notes and moves a sung note's end.</td><td><kbd>⌃</kbd>-drag on an edge stretches, as built. <kbd>⌘⌥</kbd>-click on an audio item adds a warp marker (REAPER's own), <kbd>⇧W</kbd> at the playhead as built. With Select a marker is taken hold of by a small flag at its foot, at the bottom of the item; <kbd>⌥</kbd>-click on one removes it. Notes: <kbd>⌥</kbd>-drag on an end stretches several, as built. A sung note's end: <kbd>⌃</kbd>-drag on it.</td><td>The flag at the foot: a new zone, the size to try in the mock. A warp marker's drag that starts in the body.</td></tr>
+            <tr><td class="k"><kbd>9</kbd> Listen</td><td>Press and hold in the lanes plays from the pointer, that track alone (<kbd>⇧</kbd> the mix), and hops along as it is dragged.</td><td>The same with the middle button in the lanes (REAPER's middle drag plays too). Without one, a drag in the ruler's upper half, which does nothing today, plays the mix from the pointer while held and hops along.</td><td>"That track alone" from a trackpad: <kbd>⌃⌥</kbd>-press could be it, if wanted.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="tools-bar">What changes in the window</h3>
+        <ul>
+          <li><b>The top bar loses its nine tools.</b> The left zone keeps the inspector and track list buttons; the room goes to the position, or stays empty.</li>
+          <li><b>The keys <kbd>1</kbd>–<kbd>9</kbd> are free.</b> REAPER's import already gives them to the markers; Moody's own keys could do the same (go to marker <i>n</i>).</li>
+          <li><b>The table of gestures loses its tools column.</b> A line is a place, a gesture and keys. The lines for the eight other tools go (about 130 of the table's 820), and some 25 lines with <kbd>⌥</kbd>, <kbd>⇧⌥</kbd> and <kbd>⌘⌥</kbd> come in.</li>
+          <li><b>The REAPER modifier set</b> keeps turning REAPER's keys into Moody's on items and notes. A REAPER <kbd>⌥</kbd>-click (no drag) on an item is a cut in both, so it needs no turning.</li>
+        </ul>
+
+        <div class="here"><b>Worth deciding</b><ul>
+          <li><b>All the way, or keep a Draw latch.</b> One pointer and no tool bar (proposed). Or the bar keeps a single Draw switch for a long drawing session, in which plain clicks draw, with the same results as <kbd>⌥</kbd>.</li>
+          <li><b>Erase a note: <kbd>⌥</kbd>-click, or REAPER's double click</b> too. A double click on a note is free today.</li>
+          <li><b>Listen</b>: the middle button and the upper ruler, or a key held while pressing.</li>
+        </ul></div>
+
+        <div class="here"><b>To build</b> (in steps, each one a pull request, the rig asserting each line)<ul>
+          <li><b>Step 1, <kbd>⌥</kbd> everywhere it is missing:</b> empty MIDI items in the lanes, <kbd>⌥</kbd>-click deletes a note, an event, an automation point, a gain point and a warp marker, <kbd>⌥</kbd>-click cuts an item and a sung note, <kbd>⌥</kbd>-click chooses a take in a lane, <kbd>⌘⌥</kbd>-click adds a warp marker, <kbd>⇧⌥</kbd>-drag draws the range. The tools still work. The rig: an <kbd>⌥</kbd>-click on an item leaves two items and one undo step; an <kbd>⌥</kbd>-drag from it still copies; an <kbd>⌥</kbd>-drag on a MIDI track's empty row makes an item that long.</li>
+          <li><b>Step 2, the pointer says it:</b> pencil, eraser and scissors shapes while <kbd>⌥</kbd> is down (a hover line per place in the table), and the tooltips.</li>
+          <li><b>Step 3, Select takes hold of warp markers</b> by their flag; Listen on the middle button and the upper ruler.</li>
+          <li><b>Step 4, the tools go:</b> the bar's control, <code>TOOLS</code> and the tools column of the table, the <code>tool.*</code> actions and keys, the <code>Tools</code> bit set; settings that name a tool are read and dropped. The design page's <code>#items</code> table of the nine tools and <code>#top</code> change with it.</li>
+          <li><b>In the code:</b> <code>app/mod.rs</code> (<code>TOOLS</code>, <code>TOOL_READY</code>, <code>TOOL_ICONS</code>), <code>gestures/mod.rs</code> (<code>Tools</code>), every <code>gestures/&lt;zone&gt;.rs</code>, <code>keymap.rs</code> (<code>builtin</code>, the digits), <code>commands.rs</code> (the nine <code>tool.*</code> commands), <code>gestures/reaper.rs</code>.</li>
+        </ul></div>
       </div>
     </section>
 
