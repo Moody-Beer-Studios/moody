@@ -217,9 +217,9 @@ pub(crate) fn held_into<'a>(played: &'a moody_model::Played, item: &'a Item) -> 
 }
 
 impl App {
-    /// With the Draw tool, a press on empty space in the row of a track that takes MIDI
-    /// makes an empty MIDI item there, a bar long, from the snapped time (DESIGN §5); a drag
-    /// then makes it as long as the stretch from there to the pointer.
+    /// With the Draw tool, a press on empty space in the row of a track that takes MIDI: let
+    /// go where it was, it makes an empty MIDI item there, a bar long, from the snapped time
+    /// (DESIGN §5); a drag makes it as long as the stretch from there to the pointer.
     pub(super) fn press_draw_midi(&mut self, f: &super::Frame, p: eframe::egui::Pos2) -> bool {
         if self.tool != crate::app::DRAW || !f.lanes.contains(p) || f.hits.item.is_some() {
             return false;
@@ -233,16 +233,14 @@ impl App {
             return false;
         }
         self.press_on(crate::gestures::lanes::EMPTY);
-        self.does(crate::gestures::Kind::Click);
         let from = self.place_near(self.time_of(f.lanes, p.x), f.snap, &self.snap_points(false, false)).max(0.0);
-        // A preview, so that a drag can make it longer and the whole is one undo step.
-        self.preview("item.add_midi", serde_json::json!({ "track": track.to_string(), "start": from }));
         self.press = super::Press::DrawMidi { track, from, at: p, moved: false };
         true
     }
 
     /// A drag from that press: the item spans from where it was pressed to the snapped
-    /// time under the pointer, either way; back where it began it is a bar long again.
+    /// time under the pointer, either way, as a preview so that the whole is one undo step.
+    /// Back where it began there is none.
     pub(super) fn drag_draw_midi(&mut self, p: eframe::egui::Pos2, lanes: eframe::egui::Rect, snap: bool) {
         let super::Press::DrawMidi { track, from, at, moved } = &mut self.press else { return };
         if !*moved && (p - *at).length() < 3.0 {
@@ -252,10 +250,16 @@ impl App {
         let (track, from) = (*track, *from);
         self.does_live(crate::gestures::Kind::Drag, crate::gestures::CMD);
         let to = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false)).max(0.0);
-        let (start, len) = (from.min(to), (to - from).abs());
-        // Too short to be an item: the bar a click makes.
-        let len = if len < moody_model::MIN_ITEM_LEN { 0.0 } else { len };
-        let args = serde_json::json!({ "track": track.to_string(), "start": if len > 0.0 { start } else { from }, "len": len });
+        if (to - from).abs() < moody_model::MIN_ITEM_LEN {
+            return self.session.cancel_preview();
+        }
+        let args = serde_json::json!({ "track": track.to_string(), "start": from.min(to), "len": (to - from).abs() });
         self.preview("item.add_midi", args);
+    }
+
+    /// Lets go of that press without a drag: the bar-long item, from the snapped time.
+    pub(super) fn click_draw_midi(&mut self, track: moody_model::TrackId, from: f64) {
+        self.does(crate::gestures::Kind::Click);
+        self.act("item.add_midi", serde_json::json!({ "track": track.to_string(), "start": from }));
     }
 }
