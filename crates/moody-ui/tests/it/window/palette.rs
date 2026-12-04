@@ -31,12 +31,8 @@ fn the_keymap_file_rebinds_keys_and_is_read_again_when_it_changes() {
 }
 
 #[test]
-fn tools_and_bars_keep_their_keys() {
+fn bars_keep_their_keys() {
     let mut rig = Rig::new("builtin-keys");
-    rig.key(Key::Num3, NONE);
-    assert_eq!(rig.app.tool(), 2);
-    rig.key(Key::Num1, NONE);
-    assert_eq!(rig.app.tool(), 0);
     rig.key(Key::CloseBracket, NONE);
     assert_eq!(rig.app.session().view().cursor, 2.0);
     // With ⇧ the key types a brace; it is still the bracket key.
@@ -88,7 +84,7 @@ fn the_palette_finds_and_runs_actions_and_keeps_typing_to_itself() {
     assert_eq!(rig.selected(), 1);
 
     rig.key(Key::K, CMD);
-    // "split" alone finds the Split tool first; a word more tells them apart.
+    // "split" alone finds several; a word more tells them apart.
     rig.text("split it");
     rig.key(Key::Enter, NONE);
     assert_eq!(rig.app.palette(), None);
@@ -134,7 +130,7 @@ fn the_palette_asks_for_arguments() {
     rig.key(Key::Backspace, CMD);
     rig.text("cut");
     let listed = rig.app.palette().unwrap();
-    assert!(listed.contains(&"tool.split") && listed.contains(&"item.split_at"));
+    assert!(listed.contains(&"item.split_at"), "{listed:?}");
     rig.key(Key::Escape, NONE);
 
     // An action that cannot do without an argument asks for it on Enter, and says what
@@ -242,34 +238,35 @@ fn the_palette_binds_a_key_and_asks_before_taking_one() {
     let test = "palette-bind";
     let mut rig = Rig::new(test);
     rig.key(Key::K, CMD);
-    rig.text("glue tool");
-    assert_eq!(rig.app.palette().unwrap().first(), Some(&"tool.glue"));
+    rig.text("pre-roll on or off");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"transport.toggle_pre_roll"));
     rig.key(Key::B, CMD);
     // J is free: it is bound at once, and written to the file. The letter the key types
     // comes with the press and is not for the search.
     let press = Event::Key { key: Key::J, physical_key: Some(Key::J), pressed: true, repeat: false, modifiers: NONE };
     rig.frame(vec![press, Event::Text("j".into())], NONE);
     rig.frame(vec![Event::Key { key: Key::J, physical_key: Some(Key::J), pressed: false, repeat: false, modifiers: NONE }], NONE);
-    assert_eq!(rig.app.palette().unwrap().first(), Some(&"tool.glue"));
-    assert_eq!(rig.app.palette_note(), "J is now Glue tool");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"transport.toggle_pre_roll"));
+    assert_eq!(rig.app.palette_note(), "J is now Pre-roll on or off");
     let file = std::fs::read_to_string(Rig::keymap_path(test)).unwrap();
-    assert!(file.ends_with("[[bind]]\nkey = \"j\"\naction = \"tool.glue\"\n"), "{file}");
+    assert!(file.ends_with("[[bind]]\nkey = \"j\"\naction = \"transport.toggle_pre_roll\"\n"), "{file}");
     // S splits: it is only taken when it is pressed a second time.
     rig.key(Key::B, CMD);
     rig.key(Key::S, NONE);
     assert_eq!(rig.app.shortcut("item.split_at_cursor").as_deref(), Some("S"));
     rig.key(Key::S, NONE);
-    assert_eq!(rig.app.palette_note(), "S is now Glue tool");
+    assert_eq!(rig.app.palette_note(), "S is now Pre-roll on or off");
     assert_eq!(rig.app.shortcut("item.split_at_cursor"), None);
     rig.key(Key::Escape, NONE);
     assert_eq!(rig.app.keymap_problems(), [""; 0]);
 
     rig.stand_at(2.0);
+    let bars = rig.app.setting("pre_roll_bars");
     rig.key(Key::S, NONE);
-    assert_eq!((rig.app.tool(), rig.items(0).len()), (3, 1));
-    rig.key(Key::Num1, NONE);
+    assert_ne!(rig.app.setting("pre_roll_bars"), bars, "S turns the pre-roll");
+    assert_eq!(rig.items(0).len(), 1, "and splits nothing");
     rig.key(Key::J, NONE);
-    assert_eq!(rig.app.tool(), 3);
+    assert_eq!(rig.app.setting("pre_roll_bars"), bars);
 }
 
 #[test]

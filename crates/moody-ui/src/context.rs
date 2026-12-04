@@ -67,8 +67,6 @@ pub(crate) enum Target {
     /// The labels of the global lanes, and the corner above the headers: the four lanes
     /// with ticks.
     GlobalLanes,
-    /// The tool held, which stands for the nine in a narrow window: the nine, a tick by it.
-    Tools,
     /// The top bar's click button.
     Click,
     /// The Editor's Grid button: its values and divisions, ticked (`App::grid_lines`).
@@ -435,8 +433,7 @@ impl Target {
             Target::ControlEvents => CONTROL_EVENTS,
             Target::GlobalLanes => GLOBAL_LANES,
             Target::GainLine => GAIN_LINE,
-            Target::Tools
-            | Target::Message(..)
+            Target::Message(..)
             | Target::EditorGrid
             | Target::EditorChannel
             | Target::DrumMaps
@@ -509,9 +506,6 @@ impl App {
         let mut lines: Vec<(MenuItem, Value)> = Vec::new();
         if menu.target == Target::GlobalLanes {
             lines = self.lane_lines();
-        }
-        if menu.target == Target::Tools {
-            lines = self.tool_lines();
         }
         if menu.target == Target::EditorGrid {
             lines = self.grid_lines();
@@ -609,18 +603,6 @@ impl App {
         let mut lines: Vec<_> = crate::lanes::GlobalLane::ALL.into_iter().map(line).collect();
         lines.push((MenuItem::Separator, Value::Null));
         lines
-    }
-
-    /// A line per tool that is built, ticked while it is held, that takes it up.
-    fn tool_lines(&self) -> Vec<(MenuItem, Value)> {
-        let line = |n: usize| {
-            let name = crate::app::TOOLS[n];
-            let title = if n == self.tool { format!("{TICK}{name}") } else { name.to_string() };
-            let action = crate::commands::tool_action(n);
-            let item = MenuItem::Action { id: action, title, shortcut: self.key_label(action), enabled: true };
-            (item, Value::Null)
-        };
-        (0..crate::app::TOOLS.len()).filter(|n| crate::app::TOOL_READY[*n]).map(line).collect()
     }
 
     /// What the open context menu lists, as the menu bar's lines are.
@@ -725,7 +707,7 @@ impl App {
         if !lanes.contains(p) {
             return None;
         }
-        // What a press would find, with any tool: a selected one keeps the selection.
+        // What a press would find: a selected one keeps the selection.
         let selected = |app: &App, id: ItemId| app.session.view().selection.items.contains(&id);
         if let Some((x, _)) = self.crossfade_at(lanes, p, &rows) {
             self.did(places::ON_CROSSFADE, Kind::Right);

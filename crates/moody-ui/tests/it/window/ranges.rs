@@ -11,11 +11,9 @@ fn spans(rig: &Rig, row: usize) -> Vec<(f64, f64)> {
     rig.items(row).iter().map(|i| ((i.start * 1e6).round() / 1e6, (i.end() * 1e6).round() / 1e6)).collect()
 }
 
-/// Draws the range from 1 to 2 s over the lanes with the Range tool, and goes back to Select.
+/// Draws the range from 1 to 2 s over the lanes with ⇧⌥.
 fn range_one_to_two(rig: &mut Rig) {
-    rig.key(Key::Num2, NONE);
-    rig.drag(rig.at(1.0, 0, 0.5), rig.at(2.0, 0, 0.5), NONE);
-    rig.key(Key::Num1, NONE);
+    rig.drag(rig.at(1.0, 0, 0.5), rig.at(2.0, 0, 0.5), PEN);
     assert!(near(range(rig), Some((1.0, 2.0))), "{:?}", range(rig));
 }
 

@@ -274,19 +274,21 @@ fn a_key_is_bound_in_the_settings_window_and_one_in_use_is_only_taken_when_press
     let mut rig = Rig::new(test);
     rig.key(Key::Comma, CMD);
     show(&mut rig, "Keys");
-    rig.text("glue tool");
-    assert_eq!(found_in(&rig, "Keys").first(), Some(&"tool.glue"));
-    assert_eq!(row(&rig, "tool.glue").value, "4");
+    rig.text("pre-roll on or off");
+    assert_eq!(found_in(&rig, "Keys").first(), Some(&"transport.toggle_pre_roll"));
     rig.key(Key::Enter, NONE);
     assert!(drawn(&rig).contains(&"press a key".to_string()), "{:?}", drawn(&rig));
     // J is free: it is bound at once and written to the file; its letter is not searched for.
     press_to_bind(&mut rig, Key::J, "j");
-    assert_eq!(rig.app.settings_note(), "J is now Glue tool");
-    assert!(file(test, "keymap.toml").ends_with("[[bind]]\nkey = \"j\"\naction = \"tool.glue\"\n"));
-    assert_eq!((rig.app.settings_field(), row(&rig, "tool.glue").value.as_str()), (Some(("glue tool", false)), "J"));
-    assert!(row(&rig, "tool.glue").changed);
+    assert_eq!(rig.app.settings_note(), "J is now Pre-roll on or off");
+    assert!(file(test, "keymap.toml").ends_with("[[bind]]\nkey = \"j\"\naction = \"transport.toggle_pre_roll\"\n"));
+    assert_eq!(
+        (rig.app.settings_field(), row(&rig, "transport.toggle_pre_roll").value.as_str()),
+        (Some(("pre-roll on or off", false)), "J")
+    );
+    assert!(row(&rig, "transport.toggle_pre_roll").changed);
     // S splits: that is said, and S is only taken when it is pressed a second time.
-    rig.click(row(&rig, "tool.glue").control.center(), NONE);
+    rig.click(row(&rig, "transport.toggle_pre_roll").control.center(), NONE);
     press_to_bind(&mut rig, Key::S, "s");
     assert!(
         rig.app.settings_note().starts_with("S is Split items at cursor and, in the editor, Split notes. Press it again"),
@@ -296,7 +298,7 @@ fn a_key_is_bound_in_the_settings_window_and_one_in_use_is_only_taken_when_press
     assert!(drawn(&rig).iter().any(|text| text.starts_with("S is Split items at cursor and")), "{:?}", drawn(&rig));
     assert_eq!(rig.app.shortcut("item.split_at_cursor").as_deref(), Some("S"));
     press_to_bind(&mut rig, Key::S, "s");
-    assert_eq!(rig.app.settings_note(), "S is now Glue tool");
+    assert_eq!(rig.app.settings_note(), "S is now Pre-roll on or off");
     assert_eq!(rig.app.shortcut("item.split_at_cursor"), None);
     assert_eq!(rig.app.keymap_problems(), [""; 0]);
     // Escape ends the wait for a key without closing the window.
@@ -307,11 +309,12 @@ fn a_key_is_bound_in_the_settings_window_and_one_in_use_is_only_taken_when_press
     assert!(rig.app.settings_layout().is_none());
 
     rig.stand_at(2.0);
+    let bars = rig.app.setting("pre_roll_bars");
     rig.key(Key::S, NONE);
-    assert_eq!((rig.app.tool(), rig.items(0).len()), (3, 1));
-    rig.key(Key::Num1, NONE);
+    assert_ne!(rig.app.setting("pre_roll_bars"), bars, "S turns the pre-roll");
+    assert_eq!(rig.items(0).len(), 1, "and splits nothing");
     rig.key(Key::J, NONE);
-    assert_eq!(rig.app.tool(), 3);
+    assert_eq!(rig.app.setting("pre_roll_bars"), bars);
 }
 
 #[test]

@@ -85,10 +85,8 @@ fn the_channel_button_shows_one_channel_and_the_others_are_ghosts() {
 fn a_note_drawn_goes_on_the_channel_shown_and_set_channel_moves_the_selection() {
     let (mut rig, id) = parts("channels-draw");
     choose_channel(&mut rig, "Channel 2");
-    rig.key(Key::Num7, NONE);
     let at = rig.editor().at(2.5 * BEAT, 60);
-    rig.click(at, NONE);
-    rig.key(Key::Num1, NONE);
+    rig.click(at, ALT);
     let notes = rig.notes_of(id);
     let drawn = notes.iter().position(|n| n.2 == 60).expect("a note was drawn");
     assert_eq!(channels_of(&rig, id)[drawn], 1, "on channel 2");
@@ -114,11 +112,9 @@ fn a_controller_lane_shows_and_draws_the_channel_shown() {
     assert_eq!(lane.control.events.iter().map(|(n, ..)| *n).collect::<Vec<_>>(), [1, 2]);
     assert_eq!(lane.control.others.len(), 1, "channel 1's wheel is a line behind");
     rig.look_at("lane", lane.rect);
-    // Drawn with the Draw tool: on channel 2, and channel 1's event stays.
-    rig.key(Key::Num7, NONE);
+    // Drawn with ⌥: on channel 2, and channel 1's event stays.
     let at = Pos2::new(rig.editor().x_of(3.0 * BEAT + 0.01), lane.y_of(64, 127));
-    rig.click(at, NONE);
-    rig.key(Key::Num1, NONE);
+    rig.click(at, ALT);
     let controls = rig.app.session().project().item(id).unwrap().item.midi().unwrap().clip.controls.clone();
     let wheel: Vec<(i64, u8, u16)> = controls.iter().filter(|c| c.kind == WHEEL).map(|c| (c.at, c.ch, c.value)).collect();
     assert!(wheel.contains(&(3 * PPQ, 1, 64)), "{wheel:?}");

@@ -168,9 +168,7 @@ fn on_this_system(spec: &str) -> String {
 }
 
 fn builtin() -> Vec<Bind> {
-    let tools = ["select", "range", "split", "glue", "erase", "mute", "draw", "stretch", "listen"];
-    let mut binds: Vec<(String, String, Value)> =
-        tools.iter().enumerate().map(|(n, tool)| ((n + 1).to_string(), format!("tool.{tool}"), Value::Null)).collect();
+    let mut binds: Vec<(String, String, Value)> = Vec::new();
     let fixed = [
         ("space", "transport.toggle_play", Value::Null),
         ("enter", "transport.stop_and_return", Value::Null),
@@ -423,6 +421,10 @@ impl Keymap {
                 continue;
             };
             for (n, table) in tables.iter().enumerate() {
+                // The tools are gone (design page `#tools`): a key bound to one is let go.
+                if table.get("action").and_then(Item::as_str).is_some_and(|a| a.starts_with("tool.")) {
+                    continue;
+                }
                 let key = table.get("key").and_then(Item::as_str).unwrap_or("no key");
                 match read_bind(table, check) {
                     Ok(bind) => match keymap.user.iter().find(|b| b.chord == bind.chord && b.when == bind.when) {

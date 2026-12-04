@@ -1,20 +1,17 @@
-//! The Listen tool (the design page's `items`): a press in the lanes plays from the pointer,
-//! the track under it alone (the whole mix with ⇧), until it is let go; then the transport
-//! is as it was. Dragging sideways starts it again from the pointer.
+//! Listening (the design page's `tools`): an `⌥`-press in the upper half of the ruler plays
+//! the whole mix from the pointer until it is let go; then the transport is as it was.
+//! Dragging sideways starts it again from the pointer.
 
 use super::Frame;
 use crate::app::App;
-use crate::gestures::{Kind, LISTEN, lanes};
+use crate::gestures::Kind;
 use eframe::egui::Pos2;
-use moody_model::{Project, Track, TrackId};
 
 /// How far the pointer goes before the listening starts again from it.
 const RESTART_AFTER: f32 = 4.0;
 
-/// A press of the Listen tool, held.
+/// A listening press, held.
 pub(crate) struct Listen {
-    /// The track heard alone, or the whole mix.
-    pub track: Option<TrackId>,
     /// Where the playhead was, and whether it played.
     cursor: f64,
     playing: bool,
@@ -24,24 +21,10 @@ pub(crate) struct Listen {
 }
 
 impl App {
-    /// A press in the lanes with the Listen tool: plays from the pointer at once.
-    pub(super) fn press_listen(&mut self, f: &Frame, p: Pos2) -> bool {
-        if self.tool != LISTEN || !f.lanes.contains(p) {
-            return false;
-        }
-        let track = f.track_at(self, p);
-        if track.is_none() && !f.mods.shift {
-            return false;
-        }
-        self.press_on(lanes::LISTENED);
-        self.start_listen(f, p, track.filter(|_| !f.mods.shift));
-        true
-    }
-
-    /// Plays from under `p` until let go: `track` alone, or the whole mix.
-    pub(super) fn start_listen(&mut self, f: &Frame, p: Pos2, track: Option<TrackId>) {
+    /// Plays the whole mix from under `p` until let go.
+    pub(super) fn start_listen(&mut self, f: &Frame, p: Pos2) {
         let (cursor, playing) = (self.cursor(), self.playing());
-        self.listen = Some(Listen { track, cursor, playing, at: p, moved: false });
+        self.listen = Some(Listen { cursor, playing, at: p, moved: false });
         self.listen_from(f, p);
         if !self.playing() {
             self.toggle_play();
@@ -76,20 +59,8 @@ impl App {
         self.seek(listen.cursor);
     }
 
-    /// The track the Listen tool holds alone, if it holds one.
-    pub fn listening(&self) -> Option<Option<TrackId>> {
-        self.listen.as_ref().map(|l| l.track)
+    /// Whether a listening press is held.
+    pub fn listening(&self) -> bool {
+        self.listen.is_some()
     }
-}
-
-/// `project` as the engine hears it while `track` is listened to: that track alone soloed.
-pub(crate) fn heard_alone(mut project: Project, track: TrackId) -> Project {
-    fn walk(tracks: &mut [Track], track: TrackId) {
-        for t in tracks {
-            t.props.solo = t.id == track;
-            walk(&mut t.children, track);
-        }
-    }
-    walk(&mut project.tracks, track);
-    project
 }

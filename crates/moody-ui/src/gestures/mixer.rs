@@ -1,9 +1,9 @@
 //! The mixer: strips, the monitor section, the detail column, plug-in panels, the plug-in picker and typed values.
-//! The tools of the top bar make no difference here. `App::mixer_place` (mixer/press.rs)
+//! `App::mixer_place` (mixer/press.rs)
 //! says which place a point is on.
 
 use super::Kind::{Click, Double, Drag, Drop, Escape, Hover, Right, Wheel};
-use super::{ALT, CMD, CTRL, Gesture, Keys, Place, SHIFT, Tools, Zone, nothing, on};
+use super::{ALT, CMD, CTRL, Gesture, Keys, Place, SHIFT, Zone, nothing, on};
 
 const M: Zone = Zone::Mixer;
 pub(crate) const EQ_THUMB: Place = Place(M, "EQ thumbnail of a strip");
@@ -165,7 +165,6 @@ const OVER: &[Place] = &[
     CONVOLUTION,
 ];
 
-const T: Tools = Tools::ANY;
 const ANY: Keys = Keys::ANY;
 /// ⇧ makes a drag finer and no other key is read.
 const COARSE: Keys = Keys::PLAIN.free(CMD | ALT | CTRL);
@@ -178,164 +177,164 @@ const WITH_ALT: Keys = Keys::held(ALT).free(CMD | SHIFT | CTRL);
 
 pub(crate) const LINES: &[Gesture] = &[
     // The mixer's line.
-    on(&[SHOWS], Click, T, ANY, "Chooses which strips the mixer has: those of the tracks the timeline shows, or the path of the selected tracks. On the press.")
+    on(&[SHOWS], Click, ANY, "Chooses which strips the mixer has: those of the tracks the timeline shows, or the path of the selected tracks. On the press.")
         .when("The button of what it shows already is lit, and a press on it changes nothing"),
     // A strip: its EQ thumbnail, fx list and sends.
-    on(&[EQ_THUMB], Click, T, ANY, "On the press: opens the strip's first EQ in the detail column, or closes it when it is open there. A strip with no EQ gets one at the head of its chain, opened, and its track is selected alone.")
+    on(&[EQ_THUMB], Click, ANY, "On the press: opens the strip's first EQ in the detail column, or closes it when it is open there. A strip with no EQ gets one at the head of its chain, opened, and its track is selected alone.")
         .when("Shown only while the strips are tall enough for it; the master's too"),
-    on(&[FX_SWITCH, MONITOR_FX_SWITCH], Click, T, ANY, "Toggles the bypass of that fx, on the press.")
+    on(&[FX_SWITCH, MONITOR_FX_SWITCH], Click, ANY, "Toggles the bypass of that fx, on the press.")
         .when("The left 14 points of the row"),
-    on(&[FX_NAME], Click, T, ANY, "On release, when it was not dragged: opens the fx's parameters in the detail column, or closes them when they are open there.")
+    on(&[FX_NAME], Click, ANY, "On release, when it was not dragged: opens the fx's parameters in the detail column, or closes them when they are open there.")
         .when("A track's fx or the master's"),
-    on(&[FX_NAME], Double, T, ANY, "On a plug-in: opens the plug-in's own editor window, and its panel stays open. On a built-in: opens its window inside the main one, and the detail column is as it was before the first click.")
+    on(&[FX_NAME], Double, ANY, "On a plug-in: opens the plug-in's own editor window, and its panel stays open. On a built-in: opens its window inside the main one, and the detail column is as it was before the first click.")
         .when("Second press within 0.5 s on the same fx"),
-    on(&[EQ_THUMB], Double, T, ANY, "Opens the window of the strip's first EQ, and the detail column is as it was before the first click.")
+    on(&[EQ_THUMB], Double, ANY, "Opens the window of the strip's first EQ, and the detail column is as it was before the first click.")
         .when("Second press within 0.5 s on the same thumbnail, of a strip that had an EQ"),
     // A built-in's window: the panel of the detail column under a bar.
-    on(&[WINDOW_BAR], Drag, T, ANY, "Moves the window, which comes to the front at the press. Its bar stays where it can be reached."),
-    on(&[WINDOW_BAR], Click, T, ANY, "Brings the window to the front, as every press in it does."),
-    on(&[WINDOW_BAR], Escape, T, ANY, "Leaves the window where it is: Escape does what it does with no button down."),
-    on(&[WINDOW_BYPASS], Click, T, ANY, "Toggles the bypass of the window's fx, on the press."),
-    on(&[WINDOW_CLOSE], Click, T, ANY, "Closes the window, on the press. The fx stays."),
-    on(&[COLUMN_WINDOW], Click, T, ANY, "Opens the fx's window and closes the column, on the press: the same panel, kept open while you go elsewhere."),
-    on(&[COLUMN_CLOSE], Click, T, ANY, "Closes the column, on the press, as Escape does. The fx stays."),
-    on(&[FX_NAME], Drag, T, NO_ALT, "Picks the fx up and moves it to where it is let go: the row marked in the fx list of the strip under the pointer, a track's or the master's, or last in that chain when let go elsewhere on the strip. Let go off every strip or where it was, nothing moves; over the monitor section it is refused and the status line says why.")
+    on(&[WINDOW_BAR], Drag, ANY, "Moves the window, which comes to the front at the press. Its bar stays where it can be reached."),
+    on(&[WINDOW_BAR], Click, ANY, "Brings the window to the front, as every press in it does."),
+    on(&[WINDOW_BAR], Escape, ANY, "Leaves the window where it is: Escape does what it does with no button down."),
+    on(&[WINDOW_BYPASS], Click, ANY, "Toggles the bypass of the window's fx, on the press."),
+    on(&[WINDOW_CLOSE], Click, ANY, "Closes the window, on the press. The fx stays."),
+    on(&[COLUMN_WINDOW], Click, ANY, "Opens the fx's window and closes the column, on the press: the same panel, kept open while you go elsewhere."),
+    on(&[COLUMN_CLOSE], Click, ANY, "Closes the column, on the press, as Escape does. The fx stays."),
+    on(&[FX_NAME], Drag, NO_ALT, "Picks the fx up and moves it to where it is let go: the row marked in the fx list of the strip under the pointer, a track's or the master's, or last in that chain when let go elsewhere on the strip. Let go off every strip or where it was, nothing moves; over the monitor section it is refused and the status line says why.")
         .when("Starts after 4 points")
         .cursor("Grabbing"),
-    on(&[FX_NAME], Drag, T, WITH_ALT, "As the plain drag, but a copy of the fx with its settings goes there and the fx stays; a copy may land beside its source too.")
+    on(&[FX_NAME], Drag, WITH_ALT, "As the plain drag, but a copy of the fx with its settings goes there and the fx stays; a copy may land beside its source too.")
         .when("⌥ is read every frame: what counts is whether it is held when the fx is let go")
         .cursor("Copy"),
-    on(CHOOSERS, Click, T, ANY, "On release over the row: opens the palette to choose from. The fx list's + adds an fx to that chain, the sends' + selects the track alone and adds a send, the output row chooses the outputs (or the MIDI port of a track that plays to one, selected alone first), the monitor's + adds a monitor fx.")
+    on(CHOOSERS, Click, ANY, "On release over the row: opens the palette to choose from. The fx list's + adds an fx to that chain, the sends' + selects the track alone and adds a send, the output row chooses the outputs (or the MIDI port of a track that plays to one, selected alone first), the monitor's + adds a monitor fx.")
         .when("Let go off the row, nothing opens. The output row of a track inside a folder does nothing: it plays through its folder"),
-    nothing(CHOOSERS, Drag, T, ANY, "the row only waits to be let go"),
-    on(&[SEND], Double, T, ANY, "Puts the send's level back to 0 dB.")
+    nothing(CHOOSERS, Drag, ANY, "the row only waits to be let go"),
+    on(&[SEND], Double, ANY, "Puts the send's level back to 0 dB.")
         .when("Second press within 0.5 s on the same send"),
-    on(&[SEND], Drag, T, COARSE, "Sets the send's level along the fader's law across the row's width: a preview, one undo step when let go. Written as automation where the send has a lane that plays.")
+    on(&[SEND], Drag, COARSE, "Sets the send's level along the fader's law across the row's width: a preview, one undo step when let go. Written as automation where the send has a lane that plays.")
         .cursor("ResizeHorizontal"),
-    nothing(&[SEND, FADER, PAN, MONITOR_FADER, PARAM_ROW, PLUGIN_ROW], Click, T, ANY, "a press let go where it was leaves the value, and selects nothing"),
+    nothing(&[SEND, FADER, PAN, MONITOR_FADER, PARAM_ROW, PLUGIN_ROW], Click, ANY, "a press let go where it was leaves the value, and selects nothing"),
     // A strip: output, pan, buttons, fader, level, name.
-    on(&[FORMAT], Click, T, ANY, "Switches the track between mono and stereo, on the press: on all selected tracks when its track is one of them, else its track is selected alone first.")
+    on(&[FORMAT], Click, ANY, "Switches the track between mono and stereo, on the press: on all selected tracks when its track is one of them, else its track is selected alone first.")
         .when("The 16 points at the right of a track's output row"),
-    on(&[PAN], Double, T, ANY, "Selects the track alone and centres the pan.")
+    on(&[PAN], Double, ANY, "Selects the track alone and centres the pan.")
         .when("Second press within 0.5 s on the same pan"),
-    on(&[PAN], Drag, T, COARSE, "Turns the pan knob and selects the track alone: up or right turns it right, 52 points from hard left to hard right; a preview, one undo step when let go. Written as automation where the pan has a lane that plays.")
+    on(&[PAN], Drag, COARSE, "Turns the pan knob and selects the track alone: up or right turns it right, 52 points from hard left to hard right; a preview, one undo step when let go. Written as automation where the pan has a lane that plays.")
         .cursor("ResizeVertical"),
-    on(&[PAN], Hover, T, ANY, "The knob lifts and its ring and position come up to the text's colour, while no press is held in the mixer."),
-    on(&[PHASE], Click, T, ANY, "Toggles polarity, on the press: on all selected tracks when its track is one of them, else its track is selected alone first."),
-    on(&[MUTE], Click, T, ANY, "Toggles mute, on the press so that a swipe can carry on: on all selected tracks when its track is one of them, else its track is selected alone first. Every key is a plain press here."),
-    on(&[SOLO], Click, T, NO_CMD, "Toggles solo, on the press so that a swipe can carry on: on all selected tracks when its track is one of them, else its track is selected alone first."),
-    on(&[SOLO], Click, T, Keys::held(CMD).free(SHIFT | ALT | CTRL), "Solos this track alone: every other track's solo goes off, as one undo step. The selection stays as it is."),
-    on(&[ARM], Click, T, ANY, "Toggles the arm of its track alone, on the press so that a swipe can carry on, and selects nothing.")
+    on(&[PAN], Hover, ANY, "The knob lifts and its ring and position come up to the text's colour, while no press is held in the mixer."),
+    on(&[PHASE], Click, ANY, "Toggles polarity, on the press: on all selected tracks when its track is one of them, else its track is selected alone first."),
+    on(&[MUTE], Click, ANY, "Toggles mute, on the press so that a swipe can carry on: on all selected tracks when its track is one of them, else its track is selected alone first. Every key is a plain press here."),
+    on(&[SOLO], Click, NO_CMD, "Toggles solo, on the press so that a swipe can carry on: on all selected tracks when its track is one of them, else its track is selected alone first."),
+    on(&[SOLO], Click, Keys::held(CMD).free(SHIFT | ALT | CTRL), "Solos this track alone: every other track's solo goes off, as one undo step. The selection stays as it is."),
+    on(&[ARM], Click, ANY, "Toggles the arm of its track alone, on the press so that a swipe can carry on, and selects nothing.")
         .when("A click track has none: its place is strip background"),
-    on(&[MUTE, SOLO, ARM], Drag, T, ANY, "Swipes: the same button of each strip the pointer passes over takes the state the press gave, as one undo step with the press. A press on a selected track's M or S set all the selected; the swipe adds what it passes.")
+    on(&[MUTE, SOLO, ARM], Drag, ANY, "Swipes: the same button of each strip the pointer passes over takes the state the press gave, as one undo step with the press. A press on a selected track's M or S set all the selected; the swipe adds what it passes.")
         .when("Back over a strip already passed changes nothing; not on a click track's R"),
-    nothing(&[PHASE], Drag, T, ANY, "polarity is switched one strip at a time"),
-    on(&[PHASE, MUTE, SOLO, ARM], Hover, T, ANY, "The button under the pointer lifts, while no press is held in the mixer; after a rest a tooltip gives its name, its key and its action."),
-    on(&[FX_ADD, SEND_ADD, OUTPUT, FORMAT], Hover, T, ANY, "After a rest a tooltip gives its name, its key and its action, while no press is held in the mixer."),
-    on(&[FADER], Hover, T, ANY, "The handle lights in the text's colour, while no press is held in the mixer."),
-    on(&[PARAM_ROW, PARAM_VALUE, PLUGIN_ROW], Hover, T, ANY, "The row lifts and its name comes up to the text's colour, while no press is held in the mixer.")
+    nothing(&[PHASE], Drag, ANY, "polarity is switched one strip at a time"),
+    on(&[PHASE, MUTE, SOLO, ARM], Hover, ANY, "The button under the pointer lifts, while no press is held in the mixer; after a rest a tooltip gives its name, its key and its action."),
+    on(&[FX_ADD, SEND_ADD, OUTPUT, FORMAT], Hover, ANY, "After a rest a tooltip gives its name, its key and its action, while no press is held in the mixer."),
+    on(&[FADER], Hover, ANY, "The handle lights in the text's colour, while no press is held in the mixer."),
+    on(&[PARAM_ROW, PARAM_VALUE, PLUGIN_ROW], Hover, ANY, "The row lifts and its name comes up to the text's colour, while no press is held in the mixer.")
         .when("Not a parameter the plug-in only reports"),
-    on(&[TOGGLE_ROW, CHOICE_ROW], Hover, T, ANY, "The row's button lifts and its name comes up to the text's colour, while no press is held in the mixer."),
-    on(&[FADER], Double, T, ANY, "Puts the gain back to 0 dB; a track is selected alone.")
+    on(&[TOGGLE_ROW, CHOICE_ROW], Hover, ANY, "The row's button lifts and its name comes up to the text's colour, while no press is held in the mixer."),
+    on(&[FADER], Double, ANY, "Puts the gain back to 0 dB; a track is selected alone.")
         .when("Second press within 0.5 s on the same fader; a track's or the master's"),
-    on(&[FADER], Drag, T, COARSE, "Sets the gain of the track, or of the master, along the fader's law, and selects a track alone: a preview, one undo step when let go. Written as automation where the gain has a lane that plays.")
+    on(&[FADER], Drag, COARSE, "Sets the gain of the track, or of the master, along the fader's law, and selects a track alone: a preview, one undo step when let go. Written as automation where the gain has a lane that plays.")
         .when("The fader's scale and its column, whose travel the meter fills: a press anywhere there takes the handle")
         .cursor("ResizeVertical"),
-    on(DRAGGED, Drag, T, FINE, "As the drag without ⇧, ten times finer. ⇧ is read every frame: what was dragged before it went down or up stays, so the value never jumps."),
-    on(&[LEVEL], Click, T, ANY, "On the press: the level is typed in place, its text selected. Enter sets it, Escape leaves it, a press anywhere else sets it.")
+    on(DRAGGED, Drag, FINE, "As the drag without ⇧, ten times finer. ⇧ is read every frame: what was dragged before it went down or up stays, so the value never jumps."),
+    on(&[LEVEL], Click, ANY, "On the press: the level is typed in place, its text selected. Enter sets it, Escape leaves it, a press anywhere else sets it.")
         .when("A track's or the master's"),
-    on(&[NAME], Click, T, Keys::PLAIN.free(SHIFT | ALT | CTRL), "Selects its track alone, on the press, as its header does.")
+    on(&[NAME], Click, Keys::PLAIN.free(SHIFT | ALT | CTRL), "Selects its track alone, on the press, as its header does.")
         .when("The name, a folded line of sends and every gap of a track's strip"),
-    on(&[NAME], Click, T, Keys::held(CMD).free(SHIFT | ALT | CTRL), "Toggles its track in the selection, on the press."),
-    on(&[NAME], Double, T, Keys::ANY, "On the name at the strip's foot: opens the track's name for editing, all of it selected, in the strip and in its header at once, as a double click on the header's name does, when it is let go. Return keeps it, Escape leaves it as it was, a press elsewhere keeps it. In a gap of the strip it is two clicks.")
+    on(&[NAME], Click, Keys::held(CMD).free(SHIFT | ALT | CTRL), "Toggles its track in the selection, on the press."),
+    on(&[NAME], Double, Keys::ANY, "On the name at the strip's foot: opens the track's name for editing, all of it selected, in the strip and in its header at once, as a double click on the header's name does, when it is let go. Return keeps it, Escape leaves it as it was, a press elsewhere keeps it. In a gap of the strip it is two clicks.")
         .when("A track's strip; the master's name is not a track's"),
-    nothing(DEAD, Click, T, ANY, "nothing is there to press"),
-    nothing(AT_ONCE, Double, T, ANY, "each press acts: a double click is two clicks"),
+    nothing(DEAD, Click, ANY, "nothing is there to press"),
+    nothing(AT_ONCE, Double, ANY, "each press acts: a double click is two clicks"),
     // The monitor section.
-    on(&[MONITOR_BUTTON], Click, T, ANY, "Toggles dim, mono, swap or mute of the monitor, on the press."),
-    on(&[MONITOR_FX_NAME], Click, T, ANY, "On the press: opens the monitor fx's parameters in the detail column, or closes them when they are open there."),
-    nothing(&[MONITOR_FX_NAME], Drag, T, ANY, "the monitor's fx are not picked up"),
-    on(&[MONITOR_FADER], Double, T, ANY, "Puts the monitor level back to 0 dB.")
+    on(&[MONITOR_BUTTON], Click, ANY, "Toggles dim, mono, swap or mute of the monitor, on the press."),
+    on(&[MONITOR_FX_NAME], Click, ANY, "On the press: opens the monitor fx's parameters in the detail column, or closes them when they are open there."),
+    nothing(&[MONITOR_FX_NAME], Drag, ANY, "the monitor's fx are not picked up"),
+    on(&[MONITOR_FADER], Double, ANY, "Puts the monitor level back to 0 dB.")
         .when("Second press within 0.5 s"),
-    on(&[MONITOR_FADER], Drag, T, COARSE, "Sets the monitor level: this machine's, kept when let go, and not an undo step.")
+    on(&[MONITOR_FADER], Drag, COARSE, "Sets the monitor level: this machine's, kept when let go, and not an undo step.")
         .cursor("ResizeVertical"),
     // Right clicks.
-    on(&[FX_SWITCH, FX_NAME], Right, T, ANY, "Opens the menu of that fx: the Fx menu, or the Plug-in menu for a plug-in. The track is not selected.")
+    on(&[FX_SWITCH, FX_NAME], Right, ANY, "Opens the menu of that fx: the Fx menu, or the Plug-in menu for a plug-in. The track is not selected.")
         .when("A track's fx or the master's"),
-    on(&[SEND], Right, T, ANY, "Opens the Send menu. The track is not selected."),
-    on(ON_A_STRIP, Right, T, ANY, "On a track's strip: selects the track when it was not selected, and opens the Strip menu. On the master's strip: opens the Master menu.")
+    on(&[SEND], Right, ANY, "Opens the Send menu. The track is not selected."),
+    on(ON_A_STRIP, Right, ANY, "On a track's strip: selects the track when it was not selected, and opens the Strip menu. On the master's strip: opens the Master menu.")
         .when("The faders and buttons included"),
-    on(&[MASTER_REST], Right, T, ANY, "Opens the Master menu."),
-    nothing(NO_MENU, Right, T, ANY, "no menu there; a level being typed is set"),
+    on(&[MASTER_REST], Right, ANY, "Opens the Master menu."),
+    nothing(NO_MENU, Right, ANY, "no menu there; a level being typed is set"),
     // The wheel.
-    on(FX_ROWS, Wheel, T, ANY, "On a strip with more fx than fit, a turn more up-down than sideways scrolls its fx list by rows. Else the tracks' strips go sideways, as around it."),
-    on(STRIPS, Wheel, T, ANY, "Scrolls the tracks' strips sideways, by a sideways turn or else an up-down one; the master and the monitor stay.")
+    on(FX_ROWS, Wheel, ANY, "On a strip with more fx than fit, a turn more up-down than sideways scrolls its fx list by rows. Else the tracks' strips go sideways, as around it."),
+    on(STRIPS, Wheel, ANY, "Scrolls the tracks' strips sideways, by a sideways turn or else an up-down one; the master and the monitor stay.")
         .when("The strips are wider than their room; over the master's strip, nothing"),
-    on(MONITOR_FX, Wheel, T, ANY, "Scrolls the monitor's fx list.")
+    on(MONITOR_FX, Wheel, ANY, "Scrolls the monitor's fx list.")
         .when("It has more fx than fit"),
-    on(LIST, Wheel, T, ANY, "Scrolls the rows of the panel.")
+    on(LIST, Wheel, ANY, "Scrolls the rows of the panel.")
         .when("They do not all fit"),
-    on(&[EQ_POINT], Wheel, T, ANY, "Sets the band's Q. Turns that follow each other are one undo step once the wheel has rested 0.4 s.")
+    on(&[EQ_POINT], Wheel, ANY, "Sets the band's Q. Turns that follow each other are one undo step once the wheel has rested 0.4 s.")
         .cursor("Grab"),
     // The detail column.
-    on(&[PARAM_VALUE], Click, T, ANY, "On release, when it was not dragged: the value is typed in place, its text selected. Enter sets it, Escape leaves it, a press anywhere else sets it.")
+    on(&[PARAM_VALUE], Click, ANY, "On release, when it was not dragged: the value is typed in place, its text selected. Enter sets it, Escape leaves it, a press anywhere else sets it.")
         .when("The 72 × 20 points at the right of the row"),
-    on(&[PARAM_ROW, PARAM_VALUE], Double, T, ANY, "Puts the parameter back to its default, and leaves the typing the first click began.")
+    on(&[PARAM_ROW, PARAM_VALUE], Double, ANY, "Puts the parameter back to its default, and leaves the typing the first click began.")
         .when("Second press within 0.5 s on the same row"),
-    on(&[PARAM_ROW, PARAM_VALUE], Drag, T, COARSE, "Sets the value along the parameter's law across the row's width, a frequency by octaves and a time by doublings: a preview, one undo step when let go. Written as automation where the parameter has a lane that plays.")
+    on(&[PARAM_ROW, PARAM_VALUE], Drag, COARSE, "Sets the value along the parameter's law across the row's width, a frequency by octaves and a time by doublings: a preview, one undo step when let go. Written as automation where the parameter has a lane that plays.")
         .cursor("ResizeHorizontal"),
-    on(&[TOGGLE_ROW], Click, T, ANY, "Flips the switch, on the press.")
+    on(&[TOGGLE_ROW], Click, ANY, "Flips the switch, on the press.")
         .when("Anywhere in the row"),
-    on(&[CHOICE_ROW], Click, T, ANY, "Steps to the next choice, round to the first, on the press.")
+    on(&[CHOICE_ROW], Click, ANY, "Steps to the next choice, round to the first, on the press.")
         .when("Anywhere in the row; there is no step back"),
-    on(&[EDITOR_BUTTON], Click, T, ANY, "Opens the plug-in's own editor window, on the press; the status line says so when it has none."),
-    on(&[FILTER], Click, T, ANY, "On the press: typing goes to the filter of the parameters, by name or module. Enter or Escape leaves it keeping the text, and so does a press anywhere else.")
+    on(&[EDITOR_BUTTON], Click, ANY, "Opens the plug-in's own editor window, on the press; the status line says so when it has none."),
+    on(&[FILTER], Click, ANY, "On the press: typing goes to the filter of the parameters, by name or module. Enter or Escape leaves it keeping the text, and so does a press anywhere else.")
         .when("Shown when the parameters do not all fit, or a filter is set")
         .cursor("Text"),
-    on(&[PLUGIN_ROW], Double, T, ANY, "Puts the parameter back to the plug-in's default.")
+    on(&[PLUGIN_ROW], Double, ANY, "Puts the parameter back to the plug-in's default.")
         .when("Second press within 0.5 s on the same row"),
-    on(&[PLUGIN_ROW], Drag, T, COARSE, "Sets the parameter across the row's width, a stepped one by whole steps. It is set on the plug-in at once and is not an undo step; written as automation where it has a lane that plays.")
+    on(&[PLUGIN_ROW], Drag, COARSE, "Sets the parameter across the row's width, a stepped one by whole steps. It is set on the plug-in at once and is not an undo step; written as automation where it has a lane that plays.")
         .when("Not a parameter the plug-in only reports")
         .cursor("ResizeHorizontal"),
     // A built-in's picture.
-    on(&[EQ_POINT], Click, T, ANY, "On the press: the rows of the panel scroll to that band's.")
+    on(&[EQ_POINT], Click, ANY, "On the press: the rows of the panel scroll to that band's.")
         .when("Within 9 points of a band's handle, the nearest"),
-    on(&[EQ_POINT], Double, T, ANY, "Puts the band's parameters back to their defaults, as one undo step.")
+    on(&[EQ_POINT], Double, ANY, "Puts the band's parameters back to their defaults, as one undo step.")
         .when("Second press within 0.5 s on the same band"),
-    on(&[EQ_POINT], Drag, T, NO_ALT, "Moves the band's frequency sideways and its gain up and down, as one undo step; a type with no gain moves sideways only. ⇧: ten times finer.")
+    on(&[EQ_POINT], Drag, NO_ALT, "Moves the band's frequency sideways and its gain up and down, as one undo step; a type with no gain moves sideways only. ⇧: ten times finer.")
         .when("Frequency within 20 Hz and 20 kHz, gain within ±24 dB")
         .cursor("Grab, Grabbing while dragged"),
-    on(&[EQ_POINT], Drag, T, WITH_ALT, "Up and down sets the band's Q, narrower upwards; frequency and gain stay where the drag has them. ⇧: ten times finer.")
+    on(&[EQ_POINT], Drag, WITH_ALT, "Up and down sets the band's Q, narrower upwards; frequency and gain stay where the drag has them. ⇧: ten times finer.")
         .when("⌥ is read every frame"),
-    on(&[STEP], Click, T, ANY, "On the press: puts a tap there, at 70 % in the middle, as one undo step.")
+    on(&[STEP], Click, ANY, "On the press: puts a tap there, at 70 % in the middle, as one undo step.")
         .when("A step of the pattern with no tap; the steps past the Steps row are not drawn"),
-    on(&[TAP], Click, T, COARSE, "On release, when it was not dragged: takes the tap away, as one undo step.")
+    on(&[TAP], Click, COARSE, "On release, when it was not dragged: takes the tap away, as one undo step.")
         .when("Anywhere in the step's cell"),
-    on(&[TAP], Click, T, FINE, "On the press: moves the tap to the next side, middle, left, right and round, as one undo step."),
-    on(&[TAP], Drag, T, COARSE, "Sets the tap's level, its bar's end following the pointer: up for a tap in the middle or to the left, down for one to the right. One undo step when let go, written as automation where the step has a lane that plays. ⇧ (read every frame): ten times finer.")
+    on(&[TAP], Click, FINE, "On the press: moves the tap to the next side, middle, left, right and round, as one undo step."),
+    on(&[TAP], Drag, COARSE, "Sets the tap's level, its bar's end following the pointer: up for a tap in the middle or to the left, down for one to the right. One undo step when let go, written as automation where the step has a lane that plays. ⇧ (read every frame): ten times finer.")
         .when("From 1 % to 100 %: a drag never takes the tap away")
         .cursor("ResizeVertical"),
-    on(&[ANALYSER], Click, T, ANY, "Lets go the peaks the analyser holds, on the press.")
+    on(&[ANALYSER], Click, ANY, "Lets go the peaks the analyser holds, on the press.")
         .when("Anywhere in the picture"),
-    on(&[LOUDNESS_RESET], Click, T, ANY, "Starts the loudness meter's reading anew, on the press."),
-    on(&[CONVOLUTION], Drop, T, ANY, "Takes the first WAV file dropped as the convolution's response (Response: File), an undo step. Another kind of file is refused with a message, and is not imported as a track."),
+    on(&[LOUDNESS_RESET], Click, ANY, "Starts the loudness meter's reading anew, on the press."),
+    on(&[CONVOLUTION], Drop, ANY, "Takes the first WAV file dropped as the convolution's response (Response: File), an undo step. Another kind of file is refused with a message, and is not imported as a track."),
     // Escape while the button is down.
-    on(&[MUTE, SOLO, ARM], Escape, T, ANY, "Takes the press and its swipe back: every switch is as it was and there is no undo step."),
-    on(PREVIEWED, Escape, T, ANY, "Takes the drag back: the value is what it was and there is no undo step. The button may stay down without the drag starting again."),
-    on(&[PLUGIN_ROW], Escape, T, ANY, "Puts the parameter back to its value at the press, and ends the drag."),
-    on(&[FX_NAME], Escape, T, ANY, "Ends the drag: the fx stays where it is, and letting go opens nothing."),
-    on(CHOOSERS, Escape, T, ANY, "Takes the press back: letting go over the row opens nothing."),
-    on(&[MONITOR_FADER], Escape, T, ANY, "Takes the drag back: the monitor level is what it was at the press."),
-    on(&[LEVEL], Escape, T, ANY, "Leaves the typing the press began: the level is what it was."),
-    on(&[FILTER], Escape, T, ANY, "Leaves the filter the press began typing in, keeping its text."),
-    on(OVER, Escape, T, ANY, "As Escape with no button down, since the press is over: closes the detail column when an fx is open in it; else deselects all, or clears the range when nothing is selected."),
+    on(&[MUTE, SOLO, ARM], Escape, ANY, "Takes the press and its swipe back: every switch is as it was and there is no undo step."),
+    on(PREVIEWED, Escape, ANY, "Takes the drag back: the value is what it was and there is no undo step. The button may stay down without the drag starting again."),
+    on(&[PLUGIN_ROW], Escape, ANY, "Puts the parameter back to its value at the press, and ends the drag."),
+    on(&[FX_NAME], Escape, ANY, "Ends the drag: the fx stays where it is, and letting go opens nothing."),
+    on(CHOOSERS, Escape, ANY, "Takes the press back: letting go over the row opens nothing."),
+    on(&[MONITOR_FADER], Escape, ANY, "Takes the drag back: the monitor level is what it was at the press."),
+    on(&[LEVEL], Escape, ANY, "Leaves the typing the press began: the level is what it was."),
+    on(&[FILTER], Escape, ANY, "Leaves the filter the press began typing in, keeping its text."),
+    on(OVER, Escape, ANY, "As Escape with no button down, since the press is over: closes the detail column when an fx is open in it; else deselects all, or clears the range when nothing is selected."),
     // The plug-in picker.
-    nothing(&[PICKER], Click, T, ANY, "there is no picker of its own: the + rows open the palette, with Moody's built-ins, then the effects by name with vendor and format, then the instruments, and its gestures are the palette's"),
+    nothing(&[PICKER], Click, ANY, "there is no picker of its own: the + rows open the palette, with Moody's built-ins, then the effects by name with vendor and format, then the instruments, and its gestures are the palette's"),
     // Typed values. A press outside a field goes on to its own place, which claims it.
-    on(&[OUTSIDE_FIELD], Click, T, ANY, "Sets what was typed, and the press goes on to what is under it.")
+    on(&[OUTSIDE_FIELD], Click, ANY, "Sets what was typed, and the press goes on to what is under it.")
         .when("A level or a parameter's value in the mixer, the name of a track or a take, a value of a global lane"),
-    on(&[OUTSIDE_FIELD], Right, T, ANY, "Sets what was typed, and opens the menu of what is under the pointer."),
-    on(&[FIELD], Click, T, ANY, "On a level being typed under a fader: the typing starts anew from the level as it is, its text selected, and what was typed is dropped.")
+    on(&[OUTSIDE_FIELD], Right, ANY, "Sets what was typed, and opens the menu of what is under the pointer."),
+    on(&[FIELD], Click, ANY, "On a level being typed under a fader: the typing starts anew from the level as it is, its text selected, and what was typed is dropped.")
         .when("The caret is not placed by the pointer in any field"),
-    nothing(&[FIELD], Drag, T, ANY, "a field is a line of text changed by keys only: values are dragged on controls of their own (pan, faders, rows of parameters, a tempo point)"),
+    nothing(&[FIELD], Drag, ANY, "a field is a line of text changed by keys only: values are dragged on controls of their own (pan, faders, rows of parameters, a tempo point)"),
 ];

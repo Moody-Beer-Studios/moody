@@ -89,10 +89,9 @@ fn trimming_and_fading_one_item_of_a_group_does_the_same_to_all() {
 }
 
 #[test]
-fn the_split_tool_on_one_track_of_a_group_cuts_all_of_them_at_the_same_place() {
+fn an_option_click_on_one_track_of_a_group_cuts_all_of_them_at_the_same_place() {
     let mut rig = kit("groups-split");
-    rig.key(Key::Num3, NONE);
-    rig.click(rig.at(1.5, 2, 0.6), NONE);
+    rig.click(rig.at(1.5, 2, 0.6), ALT);
     for row in 0..3 {
         let pieces: Vec<(f64, f64)> = rig.items(row).iter().map(|i| (i.start, i.len)).collect();
         assert_eq!(pieces, [(0.0, 1.5), (1.5, 2.5)]);

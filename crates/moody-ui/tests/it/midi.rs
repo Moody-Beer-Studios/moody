@@ -1,5 +1,5 @@
 //! MIDI in the window (I-1): an instrument track from the palette, its MIDI input on the
-//! header, the Draw tool's empty item, a recording from the simulated keyboard drawn as
+//! header, the empty item ⌥ draws, a recording from the simulated keyboard drawn as
 //! notes, item edits on it, and the MIDI ports in the Audio panel.
 
 use crate::rig::*;
@@ -134,8 +134,7 @@ fn a_track_with_no_instrument_that_is_sent_to_and_has_no_midi_is_a_bus_and_says_
     rig.on_track(0, "send.add", serde_json::json!({ "to": ids[1].to_string() }));
     assert!(!silent(&rig), "a return the audio track sends to: {:?}", rig.texts());
     // MIDI of its own on it, and it is an instrument track again that cannot be heard.
-    rig.key(Key::Num7, NONE);
-    rig.click(rig.at(2.0, 1, 0.5), NONE);
+    rig.click(rig.at(2.0, 1, 0.5), ALT);
     assert!(rig.items(1)[0].is_midi());
     // Made on release, after that frame was drawn: the next one shows it.
     rig.frame(vec![], NONE);
@@ -143,30 +142,28 @@ fn a_track_with_no_instrument_that_is_sent_to_and_has_no_midi_is_a_bus_and_says_
 }
 
 #[test]
-fn the_draw_tool_makes_an_empty_midi_item_on_an_instrument_track_and_not_on_an_audio_one() {
+fn option_click_makes_an_empty_midi_item_on_an_instrument_track_and_not_on_an_audio_one() {
     let mut rig = instrument("midi-draw");
-    rig.key(Key::Num7, NONE);
     let before = rig.items(0).len();
-    rig.click(rig.at(2.0, 1, 0.5), NONE);
+    rig.click(rig.at(2.0, 1, 0.5), ALT);
     let items = rig.items(1);
     assert_eq!(items.len(), 1);
     assert!(items[0].is_midi() && (items[0].len - 2.0).abs() < 1e-9, "a bar at 120");
     assert_eq!(rig.undo_title().as_deref(), Some("Add an empty MIDI item"));
-    rig.click(rig.at(8.0, 0, 0.5), NONE);
+    rig.click(rig.at(8.0, 0, 0.5), ALT);
     assert_eq!(rig.items(0).len(), before, "the audio track gets no MIDI item");
 }
 
 #[test]
-fn a_drag_with_the_draw_tool_makes_the_empty_midi_item_as_long_as_the_stretch_dragged() {
+fn an_option_drag_makes_the_empty_midi_item_as_long_as_the_stretch_dragged() {
     let mut rig = instrument("midi-draw-drag");
-    rig.key(Key::Num7, NONE);
     // To the right, the end snapped to the grid: 2 to 9 s, not the bar a click makes.
-    rig.press(rig.at(2.0, 1, 0.5), NONE);
+    rig.press(rig.at(2.0, 1, 0.5), ALT);
     assert!(rig.items(1).is_empty(), "nothing at the press: a bar only once it is let go as a click");
-    rig.move_to(rig.at(5.0, 1, 0.5), NONE);
-    rig.move_to(rig.at(9.04, 1, 0.5), NONE);
+    rig.move_to(rig.at(5.0, 1, 0.5), ALT);
+    rig.move_to(rig.at(9.04, 1, 0.5), ALT);
     rig.look_at("while-drawn", rig.row_rect(1));
-    rig.release(rig.at(9.04, 1, 0.5), NONE);
+    rig.release(rig.at(9.04, 1, 0.5), ALT);
     let items = rig.items(1);
     assert_eq!(items.len(), 1, "one item, however far the drag went");
     assert!(
@@ -178,22 +175,22 @@ fn a_drag_with_the_draw_tool_makes_the_empty_midi_item_as_long_as_the_stretch_dr
     rig.key(Key::Z, CMD);
     assert!(rig.items(1).is_empty(), "undone in one step");
     // To the left: from where the pointer went to where it was pressed.
-    rig.drag(rig.at(8.0, 1, 0.5), rig.at(4.0, 1, 0.5), NONE);
+    rig.drag(rig.at(8.0, 1, 0.5), rig.at(4.0, 1, 0.5), ALT);
     let items = rig.items(1);
     assert!((items[0].start - 4.0).abs() < 1e-9 && (items[0].len - 4.0).abs() < 1e-9, "{:?}", (items[0].start, items[0].len));
     rig.key(Key::Z, CMD);
     // Back where it was pressed: none.
-    rig.press(rig.at(6.0, 1, 0.5), NONE);
-    rig.move_to(rig.at(10.0, 1, 0.5), NONE);
+    rig.press(rig.at(6.0, 1, 0.5), ALT);
+    rig.move_to(rig.at(10.0, 1, 0.5), ALT);
     assert_eq!(rig.items(1).len(), 1, "grown under the hand");
-    rig.move_to(rig.at(6.0, 1, 0.5), NONE);
-    rig.release(rig.at(6.0, 1, 0.5), NONE);
+    rig.move_to(rig.at(6.0, 1, 0.5), ALT);
+    rig.release(rig.at(6.0, 1, 0.5), ALT);
     assert!(rig.items(1).is_empty(), "a drag back to the press makes nothing");
     // Escape while dragging: nothing is made.
-    rig.press(rig.at(2.0, 1, 0.5), NONE);
-    rig.move_to(rig.at(6.0, 1, 0.5), NONE);
+    rig.press(rig.at(2.0, 1, 0.5), ALT);
+    rig.move_to(rig.at(6.0, 1, 0.5), ALT);
     rig.key(Key::Escape, NONE);
-    rig.release(rig.at(6.0, 1, 0.5), NONE);
+    rig.release(rig.at(6.0, 1, 0.5), ALT);
     assert!(rig.items(1).is_empty(), "the drag was taken back");
 }
 

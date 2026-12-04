@@ -1,7 +1,7 @@
 //! Where the pieces of M5, built side by side, meet each other and M4 in the window: the
 //! Editor while its item is deleted, cut, moved, hidden, frozen, a take or undone away;
 //! its keys beside the timeline's and the text fields'; a recording and a capture of audio
-//! and MIDI together; the Stretch tool on take rows; the status line full of M5's notices.
+//! and MIDI together; ⌘⌥ stretching take rows; the status line full of M5's notices.
 
 use crate::rig::*;
 use crate::window::midi_takes::midi_takes;
@@ -245,26 +245,23 @@ fn the_panels_of_the_lower_zone_take_turns_and_the_editor_has_the_keys_only_whil
 }
 
 #[test]
-fn the_stretch_tool_works_on_a_take_in_its_row_as_on_any_item() {
+fn command_option_stretches_a_take_in_its_row_as_on_any_item() {
     let mut rig = Rig::new("m5-stretch-take");
     rig.record(0, 1.0, 3.0);
     rig.frame(vec![], NONE);
-    rig.key(Key::Num8, NONE);
-    let take = rig.tracks()[0].lanes[1].items[0].clone();
-    // A click in the take's row adds a marker to the take; a drag on it moves it.
-    rig.click(rig.on_lane(2.0, 1, 0.5), NONE);
+    let stretch = eframe::egui::Modifiers { alt: true, ..CMD };
+    // A ⌘⌥-click in the take's row adds a marker to the take; another on it takes it away.
+    rig.click(rig.on_lane(2.0, 1, 0.5), stretch);
     assert_eq!(rig.undo_title().as_deref(), Some("Add warp marker"));
     let markers = moody_core::warp::markers(&rig.tracks()[0].lanes[1].items[0]);
     assert_eq!(markers.len(), 1, "on the take under the pointer");
-    let t = markers[0].0;
-    rig.drag(rig.on_lane(t, 1, 0.5), rig.on_lane(t + 0.25, 1, 0.5), CMD);
-    assert_eq!(rig.undo_title().as_deref(), Some("Move warp marker"));
-    let now = rig.tracks()[0].lanes[1].items[0].clone();
-    assert!((now.source_at(t + 0.25).unwrap() - take.source_at(t).unwrap()).abs() < 0.02);
     assert!(rig.tracks()[0].lanes[0].items.iter().all(|i| i.warp.is_empty()), "the other take is as it was");
-    // In the track's own row the tool works on the piece that plays there: the same take.
-    rig.click(rig.at(2.5, 0, 0.3), NONE);
+    // In the track's own row it works on the piece that plays there: the same take.
+    rig.click(rig.at(2.5, 0, 0.3), stretch);
     assert_eq!(moody_core::warp::markers(&rig.tracks()[0].lanes[1].items[0]).len(), 2);
+    rig.click(rig.on_lane(markers[0].0, 1, 0.5), stretch);
+    assert_eq!(rig.undo_title().as_deref(), Some("Remove warp marker"));
+    assert_eq!(moody_core::warp::markers(&rig.tracks()[0].lanes[1].items[0]).len(), 1);
 }
 
 /// The test plug-ins' window with an instrument track of the test synth under the audio

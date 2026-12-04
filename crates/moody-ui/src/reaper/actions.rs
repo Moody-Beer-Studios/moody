@@ -205,7 +205,7 @@ pub(crate) const SAME: &[Same] = &[
     main("40174", "Markers: Insert region from time selection", "section.add"),
     main("40173", "Markers: Go to next marker/project end", "cursor.next_section"),
     main("40172", "Markers: Go to previous marker/project start", "cursor.previous_section"),
-    // The number keys: in place of Moody's tools, which keep their buttons and menu.
+    // The number keys, which Moody leaves free.
     main("40161", "Markers: Go to marker 01", "cursor.to_section").with(r#"{"n":1}"#).but(NOTE_N),
     main("40162", "Markers: Go to marker 02", "cursor.to_section").with(r#"{"n":2}"#).but(NOTE_N),
     main("40163", "Markers: Go to marker 03", "cursor.to_section").with(r#"{"n":3}"#).but(NOTE_N),

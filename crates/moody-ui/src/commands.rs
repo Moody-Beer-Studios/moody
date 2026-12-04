@@ -1,8 +1,8 @@
-//! What the window itself can do, next to the session's actions: the transport, the
-//! tools, the view. Together with the actions these are everything a key can be bound
+//! What the window itself can do, next to the session's actions: the transport and the
+//! view. Together with the actions these are everything a key can be bound
 //! to and everything the palette lists.
 
-use crate::app::{App, TOOL_READY};
+use crate::app::App;
 use crate::settings::{self, SETTINGS};
 use moody_core::{Args, Param};
 use serde_json::Value;
@@ -238,24 +238,6 @@ const SAVE_AS_PARAMS: &[Param] = &[Param::text("path", "The new project's folder
 
 /// Offered only while the project is read-only because another Moody has it open.
 pub(crate) const OPEN_COPY: &str = "project.open_copy";
-
-/// The tools, in the order of the tool bar.
-const TOOLS: [&str; 9] = [
-    "tool.select",
-    "tool.range",
-    "tool.split",
-    "tool.glue",
-    "tool.erase",
-    "tool.mute",
-    "tool.draw",
-    "tool.stretch",
-    "tool.listen",
-];
-
-/// The action that takes up tool `n` of the tool bar.
-pub(crate) fn tool_action(n: usize) -> &'static str {
-    TOOLS[n]
-}
 
 pub(crate) const COMMANDS: &[Command] = &[
     command("transport.toggle_play", "Play or stop", "start, pause, playback"),
@@ -710,15 +692,6 @@ pub(crate) const COMMANDS: &[Command] = &[
     command(NEXT_ZERO, "Move cursor to next zero crossing", "zero crossing, z, click free edit point"),
     command(PREVIOUS_ZERO, "Move cursor to previous zero crossing", "zero crossing, shift z, click free edit point"),
     command(TO_CURSOR, "Show the playhead", "scroll to playhead, go to play cursor, find playhead, reveal, centre view"),
-    command(TOOLS[0], "Select tool", "pointer, arrow, move"),
-    command(TOOLS[1], "Range tool", "time selection, region"),
-    command(TOOLS[2], "Split tool", "cut, razor, scissors, slice"),
-    command(TOOLS[3], "Glue tool", "join, merge, heal"),
-    command(TOOLS[4], "Erase tool", "delete, remove, rubber"),
-    command(TOOLS[5], "Mute tool", "silence, disable"),
-    command(TOOLS[6], "Draw tool", "pencil, pen, comp, takes, swipe, choose take"),
-    command(TOOLS[7], "Stretch tool", "time stretch, warp, tempo"),
-    command(TOOLS[8], "Listen tool", "scrub, audition, preview"),
     command("audio.measure_latency", "Measure round-trip latency", "delay, calibrate, compensation, loopback"),
     command(
         "audio.panel",
@@ -815,11 +788,6 @@ pub(crate) const COMMANDS: &[Command] = &[
     },
 ];
 
-/// The tool that `id` switches to.
-pub(crate) fn tool_index(id: &str) -> Option<usize> {
-    TOOLS.iter().position(|tool| *tool == id)
-}
-
 /// Whether holding the key down runs the command again and again.
 pub(crate) fn repeats(id: &str) -> bool {
     id.starts_with("cursor.") || id.starts_with("view.zoom") || id == "edit.undo" || id == "edit.redo"
@@ -884,10 +852,9 @@ impl App {
 
     /// Everything the palette can run.
     pub(crate) fn entries(&self) -> Vec<Entry> {
-        let enabled = |c: &Command| tool_index(c.id).is_none_or(|n| TOOL_READY[n]);
         let commands = COMMANDS.iter().filter(|c| c.listed && self.offers(c));
         let commands =
-            commands.map(|c| Entry { id: c.id, title: c.title, also: c.also, params: c.params, enabled: enabled(c), via: None });
+            commands.map(|c| Entry { id: c.id, title: c.title, also: c.also, params: c.params, enabled: true, via: None });
         let actions = self.session.actions().iter();
         let actions = actions.map(|a| Entry {
             id: a.id,

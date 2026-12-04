@@ -3,7 +3,7 @@
 
 use super::wave::thin_clicks;
 use super::{Frame, Pointed, Press, Zone, zone_rect};
-use crate::app::{App, DEFAULT_INPUT, SELECT};
+use crate::app::{App, DEFAULT_INPUT};
 use crate::takes::{Canvas, Row};
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
@@ -407,7 +407,7 @@ impl App {
         }
     }
 
-    /// The Split tool's line: thinner and fainter than a lit cut, a hint of where the
+    /// The line where an `⌥`-click would cut: thinner and fainter than a lit cut, a hint of where the
     /// click goes rather than something to take hold of.
     fn draw_split_line(&self, d: &Paint) {
         let Some((x, y0, y1, foot)) = self.split_line(d) else { return };
@@ -418,7 +418,7 @@ impl App {
         }
     }
 
-    /// Where a click of the Split tool would cut, placed as a cut is: over the row under the
+    /// Where an `⌥`-click would cut, placed as a cut is: over the row under the
     /// pointer, and in a track's own row with takes faintly down its lanes, all of which are
     /// cut there. It is where the split lands, which may be a little before the pointer, at
     /// the attack of a note.
@@ -500,7 +500,7 @@ impl App {
             let wr = Rect::from_min_max(pos2(d.to_x(whole.start), r.top()), pos2(d.to_x(whole.end()) - 1.0, r.bottom()));
             let zone = match &self.press {
                 Press::Item { id, zone, .. } if *id == item.id => Some(*zone),
-                _ => hit.as_ref().filter(|h| h.item == item.id && self.tool == SELECT).map(|h| h.zone),
+                _ => hit.as_ref().filter(|h| h.item == item.id).map(|h| h.zone),
             };
             if !(track.has_takes() && later.fades.iter().any(|(fr, ..)| *fr == wr)) {
                 later.fades.push((
@@ -666,7 +666,7 @@ impl App {
     /// The smart zone under the pointer lights up before the click; during a gain
     /// drag the level is shown.
     fn draw_hot_zone(&self, d: &Paint, hot: Option<&(Rect, Item)>) {
-        if let (Some((r, item)), Some(zone), true) = (hot, d.z.active_zone, self.tool == SELECT) {
+        if let (Some((r, item)), Some(zone)) = (hot, d.z.active_zone) {
             let y0 = r.top();
             if let Some(lit) = zone_rect(zone, *r) {
                 d.lane_clip.rect_filled(lit, 2.0, self.theme.lit);
@@ -690,7 +690,7 @@ impl App {
             Press::Empty { at, moved: true, .. } | Press::AutoEmpty { at, moved: true, .. } => Some(*at),
             _ => None,
         };
-        if let (Some(at), Some(p), true) = (from.as_ref(), d.f.hover, self.tool == SELECT) {
+        if let (Some(at), Some(p)) = (from.as_ref(), d.f.hover) {
             let band = Rect::from_two_pos(*at, p).intersect(d.f.lanes);
             d.lane_clip.rect_filled(band, 0.0, self.theme.accent.gamma_multiply(0.12));
             d.lane_clip.rect_stroke(band, 0.0, Stroke::new(1.0, self.theme.accent), egui::StrokeKind::Inside);

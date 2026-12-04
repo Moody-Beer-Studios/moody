@@ -15,7 +15,6 @@ fn comped(test: &str) -> Rig {
     rig.wait(1.0);
     rig.swipe(rig.on_lane(1.6, 0, 0.5), rig.on_lane(2.4, 0, 0.5));
     assert_eq!(rig.heard(0), [(0.0, 1.0, 0), (1.0, 1.5, 1), (1.5, 2.5, 0), (2.5, 3.0, 1), (3.0, 4.0, 0)]);
-    rig.app.run_menu("tool.select");
     rig
 }
 
@@ -203,7 +202,6 @@ fn the_tracks_of_an_edit_group_are_flattened_alike_from_a_selection_on_one() {
     rig.swipe(rig.on_lane(1.6, 0, 0.5), rig.on_lane(2.4, 0, 0.5));
     assert_eq!(rig.shape(0), rig.shape(1));
     assert_eq!(rig.heard(1).len(), 5);
-    rig.app.run_menu("tool.select");
     // The kick's pieces alone are selected.
     select_track(&mut rig, 0);
     rig.app.run_menu("item.flatten");

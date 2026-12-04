@@ -1,4 +1,4 @@
-//! Items on the timeline: moving, trimming, fades, crossfades, the tools and the item selection.
+//! Items on the timeline: moving, trimming, fades, crossfades, cutting with ⌥ and the item selection.
 
 use super::*;
 
@@ -160,22 +160,16 @@ fn clicks_select_and_place_the_playhead() {
 }
 
 #[test]
-fn tools_split_erase_and_mute() {
+fn option_cuts_and_the_keys_mute_duplicate_and_delete_the_selection() {
     let mut rig = Rig::new("tools");
-    rig.key(Key::Num3, NONE);
-    let cut = rig.at(1.52, 0, 0.5);
-    rig.click(cut, NONE);
+    rig.click(rig.at(1.52, 0, 0.5), ALT);
     let starts: Vec<f64> = rig.items(0).iter().map(|i| i.start).collect();
     assert_eq!(starts, [0.0, 1.5]);
-    rig.key(Key::Num6, NONE);
-    let right = rig.at(3.0, 0, 0.5);
-    rig.click(right, NONE);
+    // The later piece is selected: M mutes it, ⌫ deletes it.
+    rig.key(Key::M, NONE);
     assert!(rig.items(0)[1].mute && !rig.items(0)[0].mute);
-    rig.key(Key::Num5, NONE);
-    rig.click(right, NONE);
+    rig.key(Key::Backspace, NONE);
     assert_eq!(rig.items(0).len(), 1);
-    // Back on the Select tool, the keys work on the selection.
-    rig.key(Key::Num1, NONE);
     let two = rig.at(1.0, 1, 0.6);
     rig.click(two, NONE);
     rig.key(Key::D, CMD);
@@ -237,25 +231,16 @@ fn item_edges_and_the_playhead_win_over_the_grid() {
 }
 
 #[test]
-fn g_and_the_glue_tool_undo_a_split() {
+fn g_glues_the_selected_pieces_back_together() {
     let mut rig = Rig::new("glue");
-    rig.key(Key::Num3, NONE);
-    rig.click(rig.at(1.5, 0, 0.5), NONE);
-    rig.click(rig.at(2.5, 0, 0.5), NONE);
+    rig.click(rig.at(1.5, 0, 0.5), ALT);
+    rig.click(rig.at(2.5, 0, 0.5), ALT);
     assert_eq!(rig.items(0).len(), 3);
-    // The Glue tool joins the clicked piece with its neighbours.
-    rig.key(Key::Num4, NONE);
-    rig.click(rig.at(2.0, 0, 0.5), NONE);
-    assert_eq!(rig.items(0).len(), 1);
-    assert_eq!((rig.items(0)[0].start, rig.items(0)[0].len), (0.0, 4.0));
-
-    // G does the same for the selection; with nothing to join it says so.
-    rig.key(Key::Z, CMD);
-    assert_eq!(rig.items(0).len(), 3);
-    rig.key(Key::Num1, NONE);
+    // G joins the selection; with nothing to join it says so.
     rig.key(Key::A, CMD);
     rig.key(Key::G, NONE);
     assert_eq!(rig.items(0).len(), 1);
+    assert_eq!((rig.items(0)[0].start, rig.items(0)[0].len), (0.0, 4.0));
     rig.key(Key::G, NONE);
     assert!(rig.app.message().contains("can be glued"), "{}", rig.app.message());
 }
@@ -415,10 +400,9 @@ fn moving_an_item_far_over_another_lands_it_and_within_the_setting_crossfades() 
 }
 
 #[test]
-fn the_split_tool_leaves_only_the_later_piece_selected() {
+fn an_option_click_cut_leaves_only_the_later_piece_selected() {
     let mut rig = Rig::new("split-selection");
-    rig.key(Key::Num3, NONE);
-    rig.click(rig.at(1.52, 0, 0.5), NONE);
+    rig.click(rig.at(1.52, 0, 0.5), ALT);
     let pieces = rig.items(0);
     assert_eq!(pieces.len(), 2);
     assert_eq!(rig.app.session().view().selection.items, [pieces[1].id].into());
@@ -682,33 +666,4 @@ fn cmd_click_on_the_level_handle_takes_a_selected_item_out_as_on_its_body() {
     rig.click(top, CMD);
     assert_eq!(rig.selected(), 2);
     assert_eq!(rig.items(0)[0].gain_db, 0.0, "no level was changed");
-}
-
-#[test]
-fn the_listen_tool_held_plays_from_the_pointer_that_track_alone_and_puts_the_transport_back() {
-    let mut rig = Rig::new("listen-tool");
-    rig.playhead_to(0.5);
-    rig.key(Key::Num9, NONE);
-    let second = rig.track_ids()[1];
-    let at = rig.at(2.0, 1, 0.5);
-    rig.press(at, NONE);
-    assert!(rig.app.playing(), "it plays while held");
-    assert_eq!(rig.app.listening(), Some(Some(second)), "the track under the pointer alone");
-    assert!((rig.app.session().view().cursor - 2.0).abs() < 0.3, "from the pointer");
-    // Sideways, it starts again from the pointer.
-    rig.move_to(rig.at(3.0, 1, 0.5), NONE);
-    assert!((rig.app.session().view().cursor - 3.0).abs() < 0.3, "{}", rig.app.session().view().cursor);
-    rig.release(rig.at(3.0, 1, 0.5), NONE);
-    assert!(!rig.app.playing() && rig.app.listening().is_none());
-    assert!((rig.app.session().view().cursor - 0.5).abs() < 1e-6, "the playhead is where it was");
-    assert!(!rig.tracks()[1].props.solo, "the solo buttons are not touched");
-    // With ⇧ it is the whole mix.
-    rig.press(at, SHIFT);
-    assert_eq!(rig.app.listening(), Some(None));
-    rig.release(at, SHIFT);
-    // Playing, it keeps playing once let go.
-    rig.key(Key::Space, NONE);
-    rig.press(at, NONE);
-    rig.release(at, NONE);
-    assert!(rig.app.playing());
 }

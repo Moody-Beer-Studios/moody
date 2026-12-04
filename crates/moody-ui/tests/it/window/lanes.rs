@@ -37,38 +37,36 @@ fn bar_steps_and_the_ruler_follow_a_new_tempo() {
 }
 
 #[test]
-fn the_range_tool_draws_the_range_snapped_and_a_click_clears_it() {
+fn shift_option_draws_the_range_snapped_and_a_click_clears_it() {
     let mut rig = Rig::new("range-tool");
-    rig.key(Key::Num2, NONE);
-    assert_eq!(rig.app.tool(), 1);
+    let pen = Modifiers { shift: true, alt: true, ..NONE };
     let title = rig.app.session().undo_title().map(str::to_string);
     // Across both tracks and over items, to the grid (an eighth, 0.25 s).
-    rig.drag(rig.at(1.1, 0, 0.6), rig.at(2.6, 1, 0.6), NONE);
+    rig.drag(rig.at(1.1, 0, 0.6), rig.at(2.6, 1, 0.6), pen);
     assert!(near(range(&rig), Some((1.0, 2.5))), "{:?}", range(&rig));
     // Dragging backwards is the same range; the document and the selection are not touched.
-    rig.drag(rig.at(3.1, 0, 0.6), rig.at(1.6, 0, 0.6), NONE);
+    rig.drag(rig.at(3.1, 0, 0.6), rig.at(1.6, 0, 0.6), pen);
     assert!(near(range(&rig), Some((1.5, 3.0))), "{:?}", range(&rig));
     assert_eq!((rig.app.session().undo_title().map(str::to_string), rig.selected()), (title, 0));
     // An edge is dragged out; the other one stays.
-    rig.drag(rig.at(3.0, 0, 0.6), rig.at(3.5, 0, 0.6), NONE);
+    rig.drag(rig.at(3.0, 0, 0.6), rig.at(3.5, 0, 0.6), pen);
     assert!(near(range(&rig), Some((1.5, 3.5))), "{:?}", range(&rig));
-    rig.drag(rig.at(1.5, 1, 0.6), rig.at(0.5, 1, 0.6), NONE);
+    rig.drag(rig.at(1.5, 1, 0.6), rig.at(0.5, 1, 0.6), pen);
     assert!(near(range(&rig), Some((0.5, 3.5))), "{:?}", range(&rig));
     // A click clears it, and ⌘ takes the range off the grid.
-    rig.click(rig.at(2.0, 0, 0.6), NONE);
+    rig.click(rig.at(2.0, 0, 0.6), pen);
     assert_eq!(range(&rig), None);
-    rig.drag(rig.at(1.1, 0, 0.6), rig.at(2.6, 0, 0.6), CMD);
+    rig.drag(rig.at(1.1, 0, 0.6), rig.at(2.6, 0, 0.6), Modifiers { command: true, mac_cmd: true, ..pen });
     assert!(near(range(&rig), Some((1.1, 2.6))), "{:?}", range(&rig));
 }
 
 #[test]
-fn the_ruler_draws_the_range_with_any_tool_from_its_lower_half() {
+fn the_ruler_draws_the_range_from_its_lower_half() {
     let mut rig = Rig::new("range-ruler");
     // The lower half of the ruler, and the upper.
     let (lower, upper) = (0.65, 0.15);
     rig.drag(rig.on_ruler(1.0, lower), rig.on_ruler(3.0, lower), NONE);
     assert!(near(range(&rig), Some((1.0, 3.0))), "{:?}", range(&rig));
-    assert_eq!(rig.app.tool(), 0);
     // The press still places the playhead, as it always did.
     assert!((rig.app.session().view().cursor - 1.0).abs() < 1e-3);
     // The upper half only places the playhead; a click on the lower half does not clear.
@@ -77,29 +75,22 @@ fn the_ruler_draws_the_range_with_any_tool_from_its_lower_half() {
     assert!((rig.app.session().view().cursor - 5.0).abs() < 1e-3);
     rig.click(rig.on_ruler(6.0, lower), NONE);
     assert!(near(range(&rig), Some((1.0, 3.0))));
-    // With the Range tool the ruler draws anywhere, and a click clears.
-    rig.key(Key::Num2, NONE);
-    rig.drag(rig.on_ruler(2.0, upper), rig.on_ruler(4.0, upper), NONE);
-    assert!(near(range(&rig), Some((2.0, 4.0))), "{:?}", range(&rig));
-    rig.click(rig.on_ruler(6.0, upper), NONE);
-    assert_eq!(range(&rig), None);
 }
 
 #[test]
 fn escape_undoes_a_range_drag_then_deselects_then_clears_the_range() {
     let mut rig = Rig::new("range-escape");
-    rig.key(Key::Num2, NONE);
-    rig.drag(rig.at(1.0, 0, 0.6), rig.at(2.0, 0, 0.6), NONE);
+    let pen = Modifiers { shift: true, alt: true, ..NONE };
+    rig.drag(rig.at(1.0, 0, 0.6), rig.at(2.0, 0, 0.6), pen);
     // Mid-drag, Escape puts the old range back.
-    rig.press(rig.at(5.0, 0, 0.6), NONE);
-    rig.move_to(rig.at(6.0, 0, 0.6), NONE);
+    rig.press(rig.at(5.0, 0, 0.6), pen);
+    rig.move_to(rig.at(6.0, 0, 0.6), pen);
     assert!(near(range(&rig), Some((5.0, 6.0))));
-    rig.key(Key::Escape, NONE);
+    rig.key(Key::Escape, pen);
     assert!(near(range(&rig), Some((1.0, 2.0))));
-    rig.release(rig.at(6.0, 0, 0.6), NONE);
+    rig.release(rig.at(6.0, 0, 0.6), pen);
     assert!(near(range(&rig), Some((1.0, 2.0))));
     // With something selected, the first Escape is the selection's.
-    rig.key(Key::Num1, NONE);
     rig.click(rig.at(3.0, 0, 0.6), NONE);
     assert_eq!(rig.selected(), 1);
     rig.key(Key::Escape, NONE);
@@ -354,7 +345,7 @@ fn dragging_a_section_does_not_move_the_playhead() {
 }
 
 #[test]
-fn the_ruler_marks_the_range_and_either_marker_drags_that_edge_with_any_tool() {
+fn the_ruler_marks_the_range_and_either_marker_drags_that_edge() {
     let mut rig = Rig::new("range-markers");
     assert_eq!(rig.app.layout().range_markers, None);
     rig.app.session_mut().run("range.set", serde_json::json!({ "start": 1.0, "end": 3.0 })).unwrap();
@@ -370,10 +361,9 @@ fn the_ruler_marks_the_range_and_either_marker_drags_that_edge_with_any_tool() {
     rig.drag(start, pos2(rig.at(2.0, 0, 0.0).x, start.y), NONE);
     assert!(near(range(&rig), Some((2.0, 4.1))), "{:?}", range(&rig));
     assert_eq!(rig.cursor(), cursor, "a marker does not move the playhead");
-    // Any tool: with the Range tool too, and a click on a marker does not clear the range.
-    rig.key(Key::Num2, NONE);
+    // With ⇧⌥ too, and a click on a marker does not clear the range.
     let (start, _) = rig.app.layout().range_markers.unwrap();
-    rig.click(start, NONE);
+    rig.click(start, PEN);
     assert!(near(range(&rig), Some((2.0, 4.1))));
 }
 
@@ -719,17 +709,16 @@ fn alt_click_on_a_tempo_point_takes_it_round_step_ramp_per_second_and_ramp_per_b
 }
 
 #[test]
-fn the_draw_tool_adds_a_tempo_point_at_the_bar_and_the_tempo_under_the_pointer() {
+fn option_adds_a_tempo_point_at_the_bar_and_the_tempo_under_the_pointer() {
     let mut rig = Rig::new("tempo-draw");
     // Points of 120 at the start and 60 at bar 5 give the lane a scale: 60 at the foot, 120 at the top.
     rig.app.session_mut().run("tempo.set", serde_json::json!({ "bpm": 60.0, "at_bar": 5 })).unwrap();
     rig.wait(0.1);
     let undo = rig.app.session().undo_title().map(str::to_string);
     assert_eq!(undo.as_deref(), Some("Set tempo"));
-    rig.key(Key::Num7, NONE);
     // Half way up, in bar 3 (the click is nearer to its line than to bar 4's).
     let at = pos2(rig.in_tempo(4.0 * 60.0 + 20.0).x, rig.app.tempo_dot_y(90.0));
-    rig.click(at, NONE);
+    rig.click(at, ALT);
     assert_eq!(rig.points(), [(1, 120.0, false), (3, 90.0, false), (5, 60.0, false)]);
     assert_eq!(rig.app.session().undo_title(), Some("Set tempo"));
     assert_eq!(rig.app.session().view().cursor, 0.0, "the playhead stays");
@@ -737,12 +726,11 @@ fn the_draw_tool_adds_a_tempo_point_at_the_bar_and_the_tempo_under_the_pointer()
     assert_eq!(rig.points(), [(1, 120.0, false), (5, 60.0, false)]);
     // Nearer the top, a faster tempo; at an existing point nothing is added.
     rig.wait(1.0);
-    rig.click(pos2(rig.in_tempo(2.0 * 60.0 + 10.0).x, rig.app.tempo_dot_y(120.0)), NONE);
+    rig.click(pos2(rig.in_tempo(2.0 * 60.0 + 10.0).x, rig.app.tempo_dot_y(120.0)), ALT);
     assert_eq!(rig.points(), [(1, 120.0, false), (2, 120.0, false), (5, 60.0, false)]);
     rig.wait(1.0);
-    rig.click(pos2(rig.in_tempo(2.0 * 60.0 + 10.0).x, rig.app.tempo_dot_y(120.0) + 2.0), NONE);
+    rig.click(pos2(rig.in_tempo(2.0 * 60.0 + 10.0).x, rig.app.tempo_dot_y(120.0) + 2.0), ALT);
     assert_eq!(rig.points().len(), 3);
-    rig.key(Key::Num1, NONE);
 }
 
 #[test]

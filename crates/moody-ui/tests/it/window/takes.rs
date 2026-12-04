@@ -1,4 +1,4 @@
-//! Lanes and takes: recording over items, choosing with the Draw tool's swipe and click,
+//! Lanes and takes: recording over items, choosing with a swipe and an ⌥-click,
 //! and working the items in lane rows as any item.
 
 use super::*;
@@ -46,7 +46,7 @@ fn a_recording_over_an_item_lands_on_a_second_lane_and_shows_the_lanes_which_t_h
 }
 
 #[test]
-fn a_swipe_with_the_draw_tool_makes_the_lane_play_over_the_stretch_as_one_undo_step() {
+fn a_swipe_makes_the_lane_play_over_the_stretch_as_one_undo_step() {
     let mut rig = punched("takes-swipe");
     let before = rig.shape(0);
     // The first lane again in the middle of the take, snapped to the eighth-note grid.
@@ -67,7 +67,7 @@ fn a_swipe_with_the_draw_tool_makes_the_lane_play_over_the_stretch_as_one_undo_s
 }
 
 #[test]
-fn with_the_select_tool_a_sideways_drag_of_a_take_swipes_the_comp_and_moves_no_audio() {
+fn a_sideways_drag_of_a_take_swipes_the_comp_and_moves_no_audio() {
     let mut rig = punched("select-swipe");
     let before = rig.app.session().project().clone();
     // Where each lane's audio lies in time: a swipe cuts items and moves none.
@@ -88,17 +88,17 @@ fn with_the_select_tool_a_sideways_drag_of_a_take_swipes_the_comp_and_moves_no_a
     assert_eq!(rig.heard(0), [(0.0, 1.0, 0), (1.0, 1.5, 1), (1.5, end, 0), (end, 3.0, 1), (3.0, 4.0, 0)]);
     assert_eq!(rig.app.session().undo_title(), Some("Play lane over a stretch"));
     assert_eq!(audio(&rig), lay, "no audio has moved");
-    assert_eq!(rig.selected(), 0, "and a swipe selects nothing, as the Draw tool's does not");
+    assert_eq!(rig.selected(), 0, "and a swipe selects nothing");
     rig.key(Key::Z, CMD);
     assert_eq!(rig.app.session().project(), &before, "one undo step");
-    // Snapped without ⌘, as the Draw tool's swipe is.
+    // Snapped without ⌘.
     rig.wait(1.0);
     rig.drag(rig.on_lane(1.6, 0, 0.6), rig.on_lane(2.4, 0, 0.6), NONE);
     assert_eq!(rig.heard(0), [(0.0, 1.0, 0), (1.0, 1.5, 1), (1.5, 2.5, 0), (2.5, 3.0, 1), (3.0, 4.0, 0)]);
 }
 
 #[test]
-fn with_the_select_tool_a_drag_of_a_take_up_or_down_lifts_it_and_leaves_the_comp() {
+fn a_drag_of_a_take_up_or_down_lifts_it_and_leaves_the_comp() {
     let mut rig = punched("select-lift");
     let (take, before, heard) = (rig.lane_item(1), rig.app.session().project().clone(), rig.heard(0));
     // 30 points down from the take: onto the empty row, a lane of its own.
@@ -138,21 +138,23 @@ fn a_swipe_there_and_back_leaves_the_lanes_as_they_were() {
 }
 
 #[test]
-fn a_click_with_the_draw_tool_on_a_piece_makes_it_play_and_beside_one_places_the_playhead() {
+fn an_option_click_on_a_piece_makes_it_play_and_beside_one_places_the_playhead() {
     let mut rig = punched("takes-click");
-    rig.key(Key::Num7, NONE);
-    rig.click(rig.on_lane(2.0, 0, 0.5), NONE);
+    rig.click(rig.on_lane(2.0, 0, 0.5), ALT);
     assert_eq!(rig.heard(0), [(0.0, 1.0, 0), (1.0, 3.0, 0), (3.0, 4.0, 0)]);
     assert_eq!(rig.shape(0)[1], [(1.0, 3.0, false)], "what played there is muted");
     assert_eq!(rig.app.session().undo_title(), Some("Play this take"));
     // Again on the piece, which plays now: it is glued to the pieces beside it.
     rig.wait(1.0);
-    rig.click(rig.on_lane(2.0, 0, 0.5), NONE);
+    rig.click(rig.on_lane(2.0, 0, 0.5), ALT);
     assert_eq!(rig.shape(0)[0], [(0.0, 4.0, true)]);
     rig.wait(1.0);
-    rig.click(rig.on_lane(6.0, 1, 0.5), CMD);
+    rig.click(rig.on_lane(6.0, 1, 0.5), egui::Modifiers { alt: true, ..CMD });
     assert!((rig.cursor() - 6.0).abs() < 1e-3, "{}", rig.cursor());
-    rig.key(Key::Num1, NONE);
+    // An ⌥-swipe from beside the second take, over its start: it plays from there.
+    rig.wait(1.0);
+    rig.swipe_beside(rig.on_lane(0.5, 1, 0.5), rig.on_lane(2.0, 1, 0.5));
+    assert_eq!(rig.heard(0)[1], (1.0, 2.0, 1), "{:?}", rig.heard(0));
 }
 
 #[test]
@@ -393,21 +395,12 @@ fn dropping_a_take_on_the_empty_row_makes_a_new_lane_for_it_in_one_undo_step() {
 }
 
 #[test]
-fn the_split_and_glue_tools_cut_a_take_in_its_lane_row_and_join_it_again() {
+fn option_cuts_every_take_in_the_track_s_own_row_and_g_joins_a_take_again() {
     let mut rig = punched("take-split-glue");
     let lane = |rig: &Rig| rig.tracks()[0].lanes[1].items.len();
-    rig.key(Key::Num3, NONE);
-    rig.click(rig.on_lane(2.0, 1, 0.6), NONE);
-    assert_eq!(lane(&rig), 2, "split in the lane row");
-    rig.key(Key::Num4, NONE);
-    rig.wait(1.0);
-    rig.click(rig.on_lane(1.5, 1, 0.6), NONE);
-    assert_eq!(lane(&rig), 1, "glued in the lane row");
-    // In the track's own row the Split tool cuts every take there, at one point, and the
-    // later pieces stay selected; the Glue tool works on the piece that plays.
-    rig.key(Key::Num3, NONE);
-    rig.wait(1.0);
-    rig.move_to(rig.at(2.0, 0, 0.5), NONE);
+    // In the track's own row `⌥` cuts every take there, at one point, and the later pieces
+    // stay selected.
+    rig.move_to(rig.at(2.0, 0, 0.5), ALT);
     assert_eq!(rig.app.layout().split, Some(2.0), "the line shows where all takes are cut");
     let l = rig.app.layout();
     let below = rig.on_lane(2.0, 1, 1.0).y;
@@ -418,7 +411,7 @@ fn the_split_and_glue_tools_cut_a_take_in_its_lane_row_and_join_it_again() {
             pos2(rig.at(2.5, 0, 0.0).x, below + l.sub_h),
         ),
     );
-    rig.click(rig.at(2.0, 0, 0.5), NONE);
+    rig.click(rig.at(2.0, 0, 0.5), ALT);
     assert_eq!(lane(&rig), 2, "split in the top row");
     assert_eq!(rig.tracks()[0].lanes[0].items.len(), 4, "the muted piece under it is cut too");
     assert_eq!(
@@ -430,11 +423,14 @@ fn the_split_and_glue_tools_cut_a_take_in_its_lane_row_and_join_it_again() {
     );
     let later: std::collections::BTreeSet<ItemId> = rig.tracks()[0].items().filter(|i| i.start == 2.0).map(|i| i.id).collect();
     assert_eq!(rig.selected_items(), later);
-    rig.key(Key::Num4, NONE);
+    // The two pieces of the take, selected in its lane row, are glued by G.
+    rig.move_to(rig.on_lane(1.5, 1, 0.6), NONE);
     rig.wait(1.0);
-    rig.click(rig.at(1.5, 0, 0.5), NONE);
-    assert_eq!(lane(&rig), 1, "glued in the top row");
-    rig.key(Key::Num1, NONE);
+    rig.click(rig.on_lane(1.5, 1, 0.6), NONE);
+    rig.wait(1.0);
+    rig.click(rig.on_lane(2.5, 1, 0.6), SHIFT);
+    rig.key(Key::G, NONE);
+    assert_eq!(lane(&rig), 1, "glued in the lane row");
 }
 
 #[test]

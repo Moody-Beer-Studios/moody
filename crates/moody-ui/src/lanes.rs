@@ -2,7 +2,7 @@
 //! drawing, hit-testing and the gestures on them. Like every gesture, each ends up as an
 //! action, and a drag is previewed through the session and is one undo step.
 
-use crate::app::{App, DRAW};
+use crate::app::App;
 use crate::context::Target;
 use crate::field::{TextField, Typed};
 use crate::gestures::{Kind as Gesture, ruler};
@@ -876,9 +876,9 @@ impl App {
                 return;
             }
         }
-        // With the Draw tool a click on empty tempo space adds a point there, at the tempo
-        // the pointer is at, and moves nothing else; with another tool `⌥` is that pencil.
-        if (self.tool == DRAW) != alt && kind == Kind::Tempo && found.is_none() {
+        // `⌥`, the pencil: a click on empty tempo space adds a point there, at the tempo the
+        // pointer is at, and moves nothing else.
+        if alt && kind == Kind::Tempo && found.is_none() {
             self.does(Gesture::Click);
             self.draw_tempo(lanes, p);
             self.lane.place = None;
@@ -1200,7 +1200,7 @@ impl App {
         (bpm.clamp(*BPM_RANGE.start(), *BPM_RANGE.end()) * 10.0).round() / 10.0
     }
 
-    /// A new tempo point at the bar nearest the pointer, with the Draw tool.
+    /// A new tempo point at the bar nearest the pointer, with `⌥`.
     fn draw_tempo(&mut self, lanes: Rect, p: Pos2) {
         let (lane, tempo) = (self.tempo_rect(lanes), self.tempo());
         let secs = self.time_of(lanes, p.x).max(0.0);

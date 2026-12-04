@@ -128,17 +128,14 @@ impl App {
             crate::commands::PREVIOUS_ZERO => self.go_to_zero(false),
             // Only does something while its key is held; see `keys`.
             GLIDE => {}
-            _ => match tool_index(id) {
-                Some(tool) => self.tool = tool,
-                None => {
-                    // A little grace while playing, so that repeated steps back
-                    // walk back instead of landing on the same bar line each time.
-                    if id == "cursor.move_by_bars" && self.playing && args.get("grace").is_none() {
-                        args["grace"] = json!(self.settings.num("glide_grace"));
-                    }
-                    self.act(id, args);
+            _ => {
+                // A little grace while playing, so that repeated steps back
+                // walk back instead of landing on the same bar line each time.
+                if id == "cursor.move_by_bars" && self.playing && args.get("grace").is_none() {
+                    args["grace"] = json!(self.settings.num("glide_grace"));
                 }
-            },
+                self.act(id, args);
+            }
         }
     }
 
@@ -257,63 +254,48 @@ impl App {
         }
         if self.lane.editing() {
             self.held.clear();
-            self.tool_down = None;
             self.lane_edit_input(&events);
         } else if self.top.edit.is_some() {
             self.held.clear();
-            self.tool_down = None;
             self.position_input(&events);
         } else if self.top.signature.is_some() {
             self.held.clear();
-            self.tool_down = None;
             self.signature_input(&events);
         } else if self.mixer.edit.is_some() {
             self.held.clear();
-            self.tool_down = None;
             self.level_input(&events);
         } else if self.mixer.filtering {
             self.held.clear();
-            self.tool_down = None;
             self.filter_input(&events);
         } else if self.render.editing.is_some() {
             self.held.clear();
-            self.tool_down = None;
             self.render_input(&events);
         } else if self.rename.is_some() {
             self.held.clear();
-            self.tool_down = None;
             self.rename_input(&events);
         } else if self.editor.typing.is_some() {
             self.held.clear();
-            self.tool_down = None;
             self.control_value_input(&events);
         } else if self.palette.is_some() {
             self.held.clear();
-            self.tool_down = None;
             self.palette_input(&events);
         } else if self.settings_window.is_some() {
             self.held.clear();
-            self.tool_down = None;
             self.settings_input(&events);
         } else if self.about.is_some() {
             self.held.clear();
-            self.tool_down = None;
             self.about_input(&events);
         } else if self.feedback.is_some() {
             self.held.clear();
-            self.tool_down = None;
             self.feedback_input(&events);
         } else if self.context.is_some() {
             self.held.clear();
-            self.tool_down = None;
             self.context_input(&events);
         } else if self.conversation_typing() {
             self.held.clear();
-            self.tool_down = None;
             self.conversation_input(&events);
         } else if self.track_list.filtering {
             self.held.clear();
-            self.tool_down = None;
             self.track_list_filter_input(&events);
         } else {
             let mut run = Vec::new();
@@ -339,15 +321,6 @@ impl App {
                 let key = base(physical_key.unwrap_or(*key));
                 if !pressed {
                     self.held.retain(|held| *held != key);
-                    if let Some((held, since)) = self.tool_down
-                        && held == key
-                    {
-                        // Tap = switch tool. Hold = borrow the tool, then return.
-                        if since.elapsed().as_millis() > 300 {
-                            self.tool = self.prev_tool;
-                        }
-                        self.tool_down = None;
-                    }
                     continue;
                 }
                 if self.step_key(key, modifiers.is_none()) {
@@ -378,12 +351,6 @@ impl App {
                 if bind.action == GLIDE {
                     if !self.held.contains(&key) {
                         self.held.push(key);
-                    }
-                } else if let Some(tool) = tool_index(&bind.action) {
-                    if !repeat && self.tool_down.is_none() {
-                        self.prev_tool = self.tool;
-                        self.tool = tool;
-                        self.tool_down = Some((key, Instant::now()));
                     }
                 } else if !repeat || repeats(&bind.action) {
                     run.push((bind.action.clone(), bind.args.clone()));

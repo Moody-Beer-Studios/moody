@@ -3,13 +3,13 @@
 
 use super::draw::{Later, Paint, TrackRow};
 use super::{Frame, Press, Release, Zone, zone_rect, zones::zone_at};
-use crate::app::{App, ERASE, GLUE, MUTE, SELECT, SPLIT};
+use crate::app::App;
 use crate::gestures::CMD;
 use crate::gestures::{Kind, lanes};
 use crate::theme::tint;
 use eframe::egui::{Pos2, Rect, pos2};
 use moody_model::{ItemId, Track, TrackId};
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// The most room a track's line takes in a block, points: its line and the gap under it.
 const PITCH: f32 = 5.0;
@@ -100,7 +100,7 @@ impl App {
         Some((id, span, zone))
     }
 
-    /// The Range tool pressed on a folder's row: the range is over all the tracks inside,
+    /// The range drawn from a folder's row: the range is over all the tracks inside,
     /// which are selected with it.
     pub(super) fn range_on_folder(&mut self, lanes: Rect, p: Pos2) {
         let row = self.spot(p.y - lanes.top() + self.scroll_y).filter(|spot| spot.lane.is_none()).map(|spot| spot.row);
@@ -125,36 +125,16 @@ impl App {
         }
     }
 
-    /// A press on a block with the Select tool: it selects the items under it, with `⇧`
+    /// A press on a block: it selects the items under it, with `⇧`
     /// and `⌘` as on an item, and may become a drag.
     pub(super) fn press_block(&mut self, f: &Frame, p: Pos2) -> bool {
         let Some((folder, span, zone)) = self.block_at(f.lanes, p) else { return false };
         let items = self.block_items(folder, span);
-        if matches!(self.tool, SELECT | SPLIT | GLUE | ERASE | MUTE) {
-            self.press_on(match zone {
-                Zone::TrimL | Zone::TrimR => lanes::BLOCK_EDGE,
-                Zone::Gain => lanes::BLOCK_GAIN,
-                _ => lanes::BLOCK_BODY,
-            });
-        }
-        // The other tools work on all under the block at once.
-        let tooled = match self.tool {
-            SELECT => None,
-            SPLIT => {
-                let at = self.place_near(self.time_of(f.lanes, p.x), f.snap, &self.snap_points(true, true));
-                Some(("item.split_at", json!({ "seconds": at, "exact": !f.snap })))
-            }
-            GLUE => Some(("item.glue", Value::Null)),
-            ERASE => Some(("item.delete", Value::Null)),
-            MUTE => Some(("item.toggle_mute", Value::Null)),
-            _ => return false,
-        };
-        if let Some((action, args)) = tooled {
-            self.does(Kind::Click);
-            self.session.view_mut().selection.items = items.into_iter().collect();
-            self.act(action, args);
-            return true;
-        }
+        self.press_on(match zone {
+            Zone::TrimL | Zone::TrimR => lanes::BLOCK_EDGE,
+            Zone::Gain => lanes::BLOCK_GAIN,
+            _ => lanes::BLOCK_BODY,
+        });
         let all = items.iter().all(|id| self.session.group_selection().items.contains(id));
         let selection = &mut self.session.view_mut().selection.items;
         if f.mods.shift {
@@ -272,7 +252,7 @@ impl App {
             if chosen > 0 && chosen == under.len() {
                 later.outlines.push((r, 4.0));
                 // Its handle under the pointer lights up, as an item's does.
-                let over = d.f.over.filter(|p| r.contains(*p) && d.f.hits.item.is_none() && self.tool == SELECT);
+                let over = d.f.over.filter(|p| r.contains(*p) && d.f.hits.item.is_none());
                 if let Some(lit) = over.and(d.z.active_zone).and_then(|zone| zone_rect(zone, r)) {
                     d.lane_clip.rect_filled(lit, 2.0, self.theme.lit);
                 }

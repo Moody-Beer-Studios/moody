@@ -66,7 +66,7 @@ pub(crate) enum Press {
     None,
     /// A press on a header's M, S or R, swiped over others of its kind.
     Switch(header::Swipe),
-    /// A press on a crossfade with the Select tool: `x` is the crossfade as it was.
+    /// A press on a crossfade: `x` is the crossfade as it was.
     Crossfade {
         x: Crossfade,
         zone: XZone,
@@ -82,7 +82,7 @@ pub(crate) enum Press {
         moved: bool,
         fade: bool,
     },
-    /// A press on an item with the Select tool. `orig` is the item as it was.
+    /// A press on an item. `orig` is the item as it was.
     Item {
         id: ItemId,
         zone: Zone,
@@ -92,13 +92,13 @@ pub(crate) enum Press {
         /// ⌥ was held at the press: the drag places a copy and leaves the item.
         copy: bool,
         /// ⌥ alone was held at the press: let go where it was, the press cuts these items at
-        /// this time (`split_aim`), as the Split tool does.
+        /// this time (`split_aim`).
         cut: Option<(f64, std::collections::BTreeSet<ItemId>)>,
         /// A fade handle has been pulled up or down far enough to bend the fade.
         bent: bool,
         release: Release,
     },
-    /// A press on a block of a folder's overview with the Select tool: `items` are the
+    /// A press on a block of a folder's overview: `items` are the
     /// items under it, which a drag moves along the time (`copy`: copies). On a handle of
     /// a selected block (`zone`) the drag works on `edge`: for a trim the items that start
     /// or end on that side of it, for the level all of them.
@@ -161,8 +161,8 @@ pub(crate) enum Press {
         moved: bool,
         /// The range as it was, which Escape puts back.
         before: Option<(f64, f64)>,
-        /// Whether a click without a drag clears the range: only with the Range tool, and
-        /// not when it grabbed an edge.
+        /// Whether a click without a drag clears the range: only with `⇧⌥` in the lanes,
+        /// and not when it grabbed an edge.
         click_clears: bool,
         /// Whether a click without a drag turns the range off or on again: one on its
         /// band in the ruler.
@@ -191,15 +191,15 @@ pub(crate) enum Press {
         release: Release,
     },
     /// A swipe along a lane's row, from the time `from`: the lane plays over the stretch
-    /// swept. With the Draw tool from the press, where a click chooses the piece under it;
-    /// with the Select tool once a drag of a take's body has set out sideways.
+    /// swept, once a drag of a take's body has set out sideways, or from an `⌥`-press
+    /// beside the takes of the row.
     Swipe {
         lane: LaneId,
         from: f64,
         at: Pos2,
         moved: bool,
     },
-    /// A press with the Draw tool on empty space in the row of a track that takes MIDI, at
+    /// An `⌥`-press on empty space in the row of a track that takes MIDI, at
     /// the snapped time `from`: a click makes an empty item there a bar long, a drag one
     /// from there to the pointer.
     DrawMidi {
@@ -208,7 +208,7 @@ pub(crate) enum Press {
         at: Pos2,
         moved: bool,
     },
-    /// A press on points of an automation lane with the Select tool: `which` are the
+    /// A press on points of an automation lane: `which` are the
     /// points the drag moves, `grabbed` the one pressed, `orig` the lane's points as they
     /// were. `others` are the points selected in other lanes, which move with them, and
     /// those lanes' points as they were.
@@ -222,7 +222,7 @@ pub(crate) enum Press {
         moved: bool,
         release: Release,
     },
-    /// A press on an automation lane with the Draw tool, or with `⌥` and the Select tool:
+    /// An `⌥`-press on an automation lane:
     /// the stroke drawn so far as the hand went, in order of time, and where it last was.
     AutoDraw {
         lane: AutoId,
@@ -231,7 +231,7 @@ pub(crate) enum Press {
         last: f64,
         moved: bool,
     },
-    /// A press inside the time range on an automation lane with the Range tool: its
+    /// A `⇧⌥`-press inside the time range on an automation lane: its
     /// automation goes where it is dragged. `from` is the range as it was.
     AutoRange {
         lane: AutoId,
@@ -250,7 +250,7 @@ pub(crate) enum Press {
         up: f64,
         moved: bool,
     },
-    /// A press on an automation lane where there is no point, with the Select tool: a
+    /// A press on an automation lane where there is no point: a
     /// click, or a rubber band over the points of the lanes it crosses; `base` is what was
     /// selected at the press, which it adds to with `add`.
     AutoEmpty {
@@ -259,7 +259,7 @@ pub(crate) enum Press {
         add: bool,
         moved: bool,
     },
-    /// A press on an item with the Stretch tool (D-10): `orig` is the item as it was.
+    /// A stretch's press on an item (D-10): `orig` is the item as it was.
     Warp {
         id: ItemId,
         at: Pos2,
@@ -301,7 +301,7 @@ struct Frame {
     rows: Vec<(TrackId, usize)>,
     /// What is under the pointer, found before the press.
     hits: Hits,
-    /// Where a click of the Split tool would cut, found after the press.
+    /// Where an `⌥`-click would cut, found after the press.
     split: Option<f64>,
     /// The timeline's pointer, for the tooltips.
     pointer: Pointer,
@@ -319,9 +319,9 @@ impl Frame {
 struct Hits {
     /// The crossfade, and where on it.
     crossfade: Option<(Crossfade, XZone)>,
-    /// The cut in the own row of a track with takes, with the Select and Draw tools.
+    /// The cut in the own row of a track with takes.
     cut: Option<Cut>,
-    /// The item of a track's own row; with a tool other than Select, also one in a lane row.
+    /// The item of a track's own row.
     item: Option<Hit>,
 }
 
@@ -433,16 +433,15 @@ impl App {
             self.ctrl_press = ctrl_only.then(|| hover.unwrap_or_default());
         }
         // A `⌃`-press can only become a `⌃`-click, which opens the menu as a right click
-        // does, or a `⌃`-drag. So it reaches only where a drag means something, with the
-        // Select tool in the lanes outside the automation rows (an item or a take slips, a
-        // band is drawn): nowhere else does a button run, a grip take hold or a tool act.
-        let reaches =
-            |app: &App, p: Pos2| app.tool == crate::app::SELECT && lanes.contains(p) && app.auto_row_at(lanes, p).is_none();
+        // does, or a `⌃`-drag. So it reaches only where a drag means something, in the lanes
+        // outside the automation rows (an item or a take slips, a band is drawn): nowhere
+        // else does a button run or a grip take hold.
+        let reaches = |app: &App, p: Pos2| lanes.contains(p) && app.auto_row_at(lanes, p).is_none();
         let swallowed = ctrl_only && pointer.press().is_some_and(|p| !reaches(self, p));
         if swallowed {
             self.press_on(crate::gestures::overlays::CTRL_PRESS);
         }
-        let pressed = pressed && !swallowed && !(ctrl_only && self.tool != crate::app::SELECT);
+        let pressed = pressed && !swallowed;
         self.window = rect;
         let turned = self.turned(&pointer);
         let rows = self.rows();

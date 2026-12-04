@@ -553,29 +553,6 @@ fn the_settings_window_draws_its_places_and_what_is_in_them_over_the_dimmed_wind
 }
 
 #[test]
-fn the_top_bar_draws_the_tools_as_icons_each_with_its_name_key_and_action_in_a_tooltip() {
-    let mut rig = Rig::new("look-tools");
-    let tools = rig.app.layout().tools;
-    assert_eq!(tools.len(), 9);
-    let bar = tools[0].union(tools[8]);
-    assert!(rig.texts_in(bar).is_empty(), "the tools are icons, not words: {:?}", rig.texts_in(bar));
-    // Resting on one says what it is.
-    rig.move_to(tools[1].center(), NONE);
-    rig.wait(1.0);
-    rig.frame(vec![], NONE);
-    rig.frame(vec![], NONE);
-    let tip: Vec<String> = rig.texts().into_iter().map(|(_, text)| text).collect();
-    for part in ["Range", "2", "tool.range"] {
-        assert!(tip.iter().any(|text| text == part), "{part:?} is not in the tooltip: {tip:?}");
-    }
-    rig.look_at("tools", bar.expand(8.0));
-    rig.click(tools[2].center(), NONE);
-    assert_eq!(rig.app.tool(), 2, "a click on the third takes up Split");
-    rig.click(tools[8].center(), NONE);
-    assert_eq!(rig.app.tool(), 8, "and on the ninth, Listen");
-}
-
-#[test]
 fn an_item_with_a_gain_line_draws_it_thin_over_its_waveform_drawn_through_it() {
     let mut rig = Rig::new("look-gain-line");
     let item = rig.tracks()[0].lanes[0].items[0].clone();
@@ -591,9 +568,9 @@ fn an_item_with_a_gain_line_draws_it_thin_over_its_waveform_drawn_through_it() {
 #[test]
 fn a_tooltip_waits_for_the_pointer_to_rest_and_goes_when_it_leaves() {
     let mut rig = Rig::new("look-tip-rest");
-    let tools = rig.app.layout().tools;
-    let tip = |rig: &Rig| rig.texts().into_iter().any(|(_, text)| text == "tool.range");
-    rig.move_to(tools[1].center(), NONE);
+    let looping = rig.app.layout().bar.looping;
+    let tip = |rig: &Rig| rig.texts().into_iter().any(|(_, text)| text == "transport.toggle_loop");
+    rig.move_to(looping.center(), NONE);
     rig.frame(vec![], NONE);
     assert!(!tip(&rig), "not before the pointer has rested");
     rig.wait(1.0);

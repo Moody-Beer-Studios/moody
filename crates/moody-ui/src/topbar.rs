@@ -1,10 +1,9 @@
-//! The top bar (the design page's `top`): the left zone's two buttons and the tools at the
-//! left, the transport in the centre, snap and the palette at the right. It is laid out by
+//! The top bar (the design page's `top`): the left zone's two buttons at the left, the transport in the centre, snap and the palette at the right. It is laid out by
 //! hand, so the rig can press each part through `App::layout().bar`. The centre is the
 //! window's centre and is never clipped; as the window narrows the rest gives way, in the
 //! design's order (`GaveWay`).
 
-use crate::app::{App, TOOL_ICONS, TOOL_READY, TOOLS};
+use crate::app::App;
 use crate::context::Target;
 use crate::field::{TextField, Typed};
 use crate::gestures::Kind;
@@ -28,8 +27,6 @@ const CLOSED_GAP: f32 = 4.0;
 /// The position never changes width: bar 9999 and a time past an hour fit either way round.
 const POSITION_W: f32 = 250.0;
 const FIELD_H: f32 = 36.0;
-/// The tool held with its menu's mark, in place of the nine.
-const FOLDED_W: f32 = 36.0;
 use kit::value::{LABEL_FONT as LABEL, VALUE_FONT as VALUE};
 const BIG: f32 = 18.0;
 const SMALL: f32 = 11.0;
@@ -51,12 +48,9 @@ pub enum GaveWay {
     ArrangementName,
     /// The palette's and the comments' buttons go; ⌘K and the list's Pins stay.
     Palette,
-    /// The nine tools become the one held, with a menu of the nine.
-    Tools,
 }
 
-const GIVE_WAY: [GaveWay; 6] =
-    [GaveWay::Nothing, GaveWay::Gaps, GaveWay::SnapGrid, GaveWay::ArrangementName, GaveWay::Palette, GaveWay::Tools];
+const GIVE_WAY: [GaveWay; 5] = [GaveWay::Nothing, GaveWay::Gaps, GaveWay::SnapGrid, GaveWay::ArrangementName, GaveWay::Palette];
 
 /// How wide the bar's texts are drawn: the layout has no fonts to ask.
 #[derive(Clone, Copy, Debug, Default)]
@@ -74,9 +68,6 @@ pub struct BarLayout {
     pub rect: Rect,
     pub inspector: Rect,
     pub track_list: Rect,
-    /// The nine tools; none while they are folded into `tool_menu`.
-    pub tools: Vec<Rect>,
-    pub tool_menu: Option<Rect>,
     pub previous: Rect,
     pub next: Rect,
     pub stop: Rect,
@@ -108,8 +99,6 @@ impl Default for BarLayout {
             rect: none,
             inspector: none,
             track_list: none,
-            tools: Vec::new(),
-            tool_menu: None,
             previous: none,
             next: none,
             stop: none,
@@ -158,21 +147,11 @@ fn layout_with(rect: Rect, w: &Widths, gave: GaveWay) -> (BarLayout, bool) {
     let button = |x: f32| Rect::from_min_size(pos2(x, cy - ICON_BUTTON * 0.5), vec2(ICON_BUTTON, ICON_BUTTON));
     let wide = |x: f32, w: f32, h: f32| Rect::from_min_size(pos2(x, cy - h * 0.5), vec2(w, h));
     let mut l = BarLayout { rect, gave_way: gave, ..Default::default() };
-    // The left: the left zone's two buttons, then the tools on their ground.
-    let mut x = rect.left() + PAD;
+    // The left: the left zone's two buttons.
+    let x = rect.left() + PAD;
     l.inspector = button(x);
     l.track_list = button(x + ICON_BUTTON + GAP);
-    x += 2.0 * ICON_BUTTON + GAP + gap + GAP;
-    if gave >= GaveWay::Tools {
-        l.tool_menu = Some(wide(x, FOLDED_W, ICON_BUTTON));
-        x += FOLDED_W;
-    } else {
-        for n in 0..TOOLS.len() {
-            l.tools.push(button(x + n as f32 * (ICON_BUTTON + GAP)));
-        }
-        x += TOOLS.len() as f32 * (ICON_BUTTON + GAP) - GAP;
-    }
-    let left_end = x + GAP;
+    let left_end = l.track_list.right() + gap;
     // The centre: the transport, loop and pre-roll, the position, tempo and signature, the
     // click, and the arrangement's chip when one is chosen.
     let transport = 5.0 * ICON_BUTTON + 4.0 * GAP;
@@ -367,38 +346,6 @@ impl App {
                 self.toggle_left(what);
             }
         }
-        // The tools, one group of icons on a ground: the one held is lit, one not built yet
-        // is drawn at a third.
-        if let Some(r) = l.tool_menu {
-            kit::button::group(&painter, &t, r, r);
-            let look = t.icon_button(state(r), Some(t.accent));
-            painter.rect_filled(r, kit::button::ICON_BUTTON_R, look.fill);
-            TOOL_ICONS[self.tool].draw(&painter, kit::button::with_menu_mark(r), 16.0, look.ink);
-            kit::button::menu_mark(&painter, r, look.ink);
-            tip(self, r, TOOLS[self.tool], crate::commands::tool_action(self.tool));
-            if hit(r) {
-                self.did(places::TOOL_MENU, Kind::Click);
-                self.open_context_on(pos2(r.left(), r.bottom() + 4.0), Target::Tools);
-            }
-        }
-        if let (Some(first), Some(last)) = (l.tools.first(), l.tools.last()) {
-            kit::button::group(&painter, &t, *first, *last);
-        }
-        for (n, r) in l.tools.iter().copied().enumerate() {
-            let lit = (n == self.tool).then_some(t.accent);
-            let s = if TOOL_READY[n] { state(r) } else { State::NotNow };
-            kit::button::icon(&painter, r, TOOL_ICONS[n], t.icon_button(s, lit));
-            tip(self, r, TOOLS[n], crate::commands::tool_action(n));
-            if hit(r) {
-                if TOOL_READY[n] {
-                    self.did(places::TOOL, Kind::Click);
-                    self.tool = n;
-                } else {
-                    self.press_on(places::TOOL_UNBUILT);
-                }
-            }
-        }
-
         // The transport. Play is lit in the accent while playing; record is red while it
         // records and outlined red while a range is selected, which R would punch into.
         let recording = self.recording() && !self.pre_rolling();
@@ -748,19 +695,17 @@ mod tests {
         let wide = bar(1440.0);
         assert_eq!(wide.gave_way, GaveWay::Nothing);
         assert!((wide.centre.center().x - 720.0).abs() < 1.0, "{:?}", wide.centre);
-        assert_eq!(wide.tools.len(), 9);
         let mut last = GaveWay::Nothing;
         for w in (LEAST_WINDOW[0] as i32..=1440).rev().step_by(10) {
             let l = bar(w as f32);
             assert!(l.gave_way >= last, "at {w} less gives way than wider");
             last = l.gave_way;
             assert!((l.centre.center().x - w as f32 * 0.5).abs() < 1.0);
-            let left = l.tool_menu.unwrap_or_else(|| *l.tools.last().unwrap());
-            assert!(left.right() < l.centre.left() && l.snap.left() > l.centre.right(), "at {w} the centre is covered");
+            assert!(l.track_list.right() < l.centre.left() && l.snap.left() > l.centre.right(), "at {w} the centre is covered");
             assert!(l.position.width() == POSITION_W);
         }
         let narrow = bar(LEAST_WINDOW[0]);
-        assert_eq!((narrow.gave_way, narrow.tools.len(), narrow.palette), (GaveWay::Tools, 0, None));
+        assert!(narrow.gave_way > GaveWay::Nothing, "{:?}", narrow.gave_way);
     }
 
     #[test]

@@ -4,7 +4,7 @@
 //! what the window adds: who writes, the lines not yet in the file, the field and where
 //! the conversation hangs.
 //!
-//! - A click on a pin opens its conversation, with any tool; it selects and moves nothing.
+//! - A click on a pin opens its conversation; it selects and moves nothing.
 //! - `⌥C` (*Add comment*) opens an empty one on what is selected (`Session::comment_target`).
 //!   Nothing exists until its first message is sent with Enter; Escape leaves nothing.
 //! - Escape, the cross or a press beside it close it. What was typed in an existing
@@ -635,7 +635,7 @@ impl App {
         }
     }
 
-    /// A press on a pin opens its conversation, with any tool: it selects nothing and
+    /// A press on a pin opens its conversation: it selects nothing and
     /// moves nothing.
     pub(crate) fn press_comment_pin(&mut self, p: Pos2, lanes: Rect, mods: egui::Modifiers) -> bool {
         // A `⌃`-press alone is a right click: on an item it opens the item's menu.
@@ -651,7 +651,7 @@ impl App {
     }
 
     /// A press on a pin in the global lanes, the Comments lane's or one at a section's end:
-    /// it opens its conversation, with any tool, and picks nothing.
+    /// it opens its conversation, and picks nothing.
     pub(crate) fn press_lane_pin(&mut self, lanes: Rect, p: Pos2) -> bool {
         let in_lanes = |pin: &CommentPin| matches!(pin.on, PinOn::Lane | PinOn::Section) && pin.rect.contains(p);
         let Some(pin) = self.comment_pins_in(lanes).into_iter().rfind(in_lanes) else { return false };

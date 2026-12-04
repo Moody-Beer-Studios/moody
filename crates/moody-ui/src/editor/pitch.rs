@@ -17,8 +17,8 @@ use super::draw::text_in;
 use super::press::{EdPress, Release};
 use super::wave::{AudioView, WaveLayout, source_of, time_of};
 use super::{EditorLayout, EditorRow, Target, is_black, pitch_name};
-use crate::app::{App, DRAW, ERASE, GLUE, MUTE, RANGE, SELECT, SPLIT};
-use crate::gestures::{CMD, Kind, LISTEN, SHIFT, editor as places};
+use crate::app::App;
+use crate::gestures::{CMD, Kind, SHIFT, editor as places};
 use eframe::egui::{Align2, CornerRadius, FontId, Modifiers, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_analysis::{Curve, Note, Pitch, Vibrato, curve, heard_centre, item_notes, midi_of, sung_share, unpitched};
 use moody_model::{Item, ItemId, NoteValues, PitchEdits, SourceId};
@@ -83,8 +83,6 @@ const BETWEEN: f64 = 30.0;
 const WAVE_INK: f32 = 0.1;
 /// A press this near a note's bar, up or down, takes it: a thin one is hard to hit.
 const NOTE_REACH: f32 = 2.0;
-/// The tools that take an ends' handle: those that select, but Stretch, which takes the note's ends.
-pub(super) const HANDLING: [usize; 4] = [SELECT, RANGE, DRAW, LISTEN];
 /// A drag of a note starts past this many points.
 const DRAG_FROM: f32 = 3.0;
 /// What the arrow keys shift by, semitones: `⌥`, and `⌥⇧`.
@@ -349,22 +347,29 @@ impl App {
         self.editor.pitch_fitted = Some(item.id);
     }
 
-    /// A press in the Pitch view. On a note: with Erase it is put back as sung, with Mute
-    /// silenced; otherwise the notes selected with it are taken to be moved up and down, and
-    /// let go unmoved it selects. Elsewhere a band selects, or let go unmoved the playhead
-    /// is placed.
+    /// A press in the Pitch view. On a note: `⌥` cuts it; otherwise the notes selected with
+    /// it are taken to be moved up and down, and let go unmoved it selects. A cut and a
+    /// note's end are taken first (`pitch_cuts.rs`). Elsewhere a band selects, or let go
+    /// unmoved the playhead is placed.
     pub(super) fn pitch_press(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, mods: Modifiers, now: f64) {
         let Some(view) = layout.pitch().filter(|_| layout.notes.contains(p)) else {
             return self.did(places::REST, Kind::Click);
         };
-        if HANDLING.contains(&self.tool)
-            && (self.pitch_end_press(p, layout, item, now) || self.pitch_formant_press(p, layout, item, mods.shift, now))
+        let hit = view.notes.iter().rev().find(|(_, r)| r.expand2(vec2(0.0, NOTE_REACH)).contains(p)).map(|(n, _)| *n);
+        let found = self.pitch_found(item);
+        // `⌘⌥` on a note's end stretches it, over the handle there.
+        let stretch = mods.alt && mods.command && !mods.shift;
+        if stretch
+            && let Some(found) = &found
+            && self.pitch_cut_press(p, layout, item, found, hit, mods, now)
         {
             return;
         }
-        let hit = view.notes.iter().rev().find(|(_, r)| r.expand2(vec2(0.0, NOTE_REACH)).contains(p)).map(|(n, _)| *n);
-        let Some(found) = self.pitch_found(item) else { return self.did(places::PITCH_GROUND, Kind::Click) };
-        if self.pitch_cut_press(p, layout, item, &found, hit, now) {
+        if self.pitch_end_press(p, layout, item, now) || self.pitch_formant_press(p, layout, item, mods.shift, now) {
+            return;
+        }
+        let Some(found) = found else { return self.did(places::PITCH_GROUND, Kind::Click) };
+        if !stretch && self.pitch_cut_press(p, layout, item, &found, hit, mods, now) {
             return;
         }
         let Some(n) = hit else {
@@ -374,27 +379,10 @@ impl App {
             return;
         };
         self.press_on(places::PITCH_NOTE);
-        // `⌥` alone cuts a sung note at the pointer, as the Split tool does: audio is cut,
-        // never drawn (`#tools`).
-        if !matches!(self.tool, ERASE | MUTE | SPLIT | GLUE) && mods.alt && !mods.shift && !mods.command {
+        // `⌥` alone cuts a sung note at the pointer: audio is cut, never drawn (`#tools`).
+        if mods.alt && !mods.shift && !mods.command {
             self.does(Kind::Click);
             return self.act("pitch.split_note", json!({ "item": item.id.to_string(), "at": layout.time_at(p.x) }));
-        }
-        let one = note_times(&found, item, &[n].into());
-        match self.tool {
-            ERASE => {
-                self.does(Kind::Click);
-                return self.act("pitch.as_sung", json!({ "item": item.id.to_string(), "notes": one }));
-            }
-            MUTE => {
-                self.does(Kind::Click);
-                let (a, b) = source_span(item);
-                let note = &found.notes[n];
-                let (from, to) = (time_of(item, note.from.max(a)), time_of(item, note.to.min(b)));
-                let (from, to) = (from.min(to), from.max(to));
-                return self.act("item.mute_gain_over", json!({ "item": item.id.to_string(), "from": from, "to": to }));
-            }
-            _ => {}
         }
         let mut selected = view.selected.clone();
         // As notes in the piano roll: a selected note keeps the others until let go unmoved.

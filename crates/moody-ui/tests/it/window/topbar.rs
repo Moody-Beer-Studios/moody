@@ -151,27 +151,16 @@ fn the_palette_button_opens_the_palette_and_snap_names_its_grid() {
 }
 
 #[test]
-fn in_the_narrowest_window_the_centre_stays_whole_and_the_tools_fold_into_a_menu() {
+fn in_the_narrowest_window_the_centre_stays_whole_and_nothing_gives_way() {
     let mut rig = Rig::new("bar-narrow");
     rig.size = vec2(960.0, 600.0);
     rig.frame(vec![], NONE);
     rig.frame(vec![], NONE);
     let b = bar(&rig);
-    assert_eq!(b.gave_way, GaveWay::Tools);
-    assert!((b.centre.center().x - 480.0).abs() < 1.0 && b.centre.left() > b.tool_menu.unwrap().right());
+    // Without the tools' group the bar fits whole even here.
+    assert_eq!(b.gave_way, GaveWay::Nothing);
+    assert!((b.centre.center().x - 480.0).abs() < 1.0 && b.centre.left() > b.track_list.right());
     assert!(b.snap.left() > b.centre.right() && b.snap.right() <= 960.0);
-    assert!(rig.texts_in(b.snap).is_empty(), "snap keeps its icon alone");
-    assert!(b.tools.is_empty() && b.palette.is_none());
-    // The tool held stands for the nine: its menu takes up another.
-    rig.click(b.tool_menu.unwrap().center(), NONE);
-    assert_eq!(rig.menu_ids()[..3], ["tool.select", "tool.range", "tool.split"]);
-    rig.choose("Range");
-    assert_eq!(rig.app.tool(), 1);
-    // Wider, the tools come back first.
-    rig.size = vec2(1440.0, 900.0);
-    rig.frame(vec![], NONE);
-    rig.frame(vec![], NONE);
-    assert_eq!((bar(&rig).gave_way, bar(&rig).tools.len()), (GaveWay::Nothing, 9));
 }
 
 #[test]
@@ -184,14 +173,13 @@ fn the_title_bar_names_the_window_and_a_press_on_it_leaves_the_next_press_to_the
     let title = Rect::from_min_max(pos2(0.0, 0.0), pos2(bar(&rig).rect.right(), top));
     assert_eq!(rig.texts_in(title), ["Moody"]);
     // The system moves the window from the press and keeps its release: the next press,
-    // on a tool, is the window's all the same.
+    // on a button, is the window's all the same.
     rig.press(title.center(), NONE);
-    let tool = rig.app.layout().tools[2];
-    rig.click(tool.center(), NONE);
-    assert_eq!(rig.app.tool(), 2);
+    rig.click(bar(&rig).snap.center(), NONE);
+    assert_eq!(rig.app.setting("snap").as_deref(), Some("off"));
     // A double click zooms the window; the system does that, nothing of the project changes.
     rig.double_click(title.center());
-    assert_eq!(rig.app.tool(), 2);
+    assert_eq!(rig.app.setting("snap").as_deref(), Some("off"));
 }
 
 #[test]

@@ -212,8 +212,7 @@ fn the_filter_narrows_the_rows_and_has_the_keys_while_it_is_typed_in() {
     assert_eq!(rows(&rig), [ids[0], ids[2]], "c, and the folder a above it");
     assert_eq!(rig.texts_in(layout(&rig).title), ["Tracks", "4 tracks"], "the title counts them all");
 
-    // No key binding runs meanwhile: a tool's digit, space and a letter type.
-    let tool = rig.app.tool();
+    // No key binding runs meanwhile: a digit, space and a letter type.
     for (key, text) in [(Key::Num2, "2"), (Key::Space, " "), (Key::I, "i")] {
         rig.frame(
             vec![
@@ -225,7 +224,6 @@ fn the_filter_narrows_the_rows_and_has_the_keys_while_it_is_typed_in() {
         let release = Event::Key { key, physical_key: Some(key), pressed: false, repeat: false, modifiers: NONE };
         rig.frame(vec![release], NONE);
     }
-    assert_eq!(rig.app.tool(), tool);
     assert!(!rig.app.playing());
     assert!(rig.app.track_list_layout().is_some(), "I typed, and did not show the inspector");
     assert_eq!(rig.app.track_list_filter().0, "FILTER-C2 i");
@@ -239,9 +237,9 @@ fn the_filter_narrows_the_rows_and_has_the_keys_while_it_is_typed_in() {
     rig.key(Key::Enter, NONE);
     assert_eq!(rig.app.track_list_filter(), ("FILTER-C", false));
     assert_eq!(rows(&rig), [ids[0], ids[2]]);
-    rig.key(Key::Num2, NONE);
-    assert_ne!(rig.app.tool(), tool, "2 picks a tool again");
-    rig.key(Key::Num1, NONE);
+    rig.key(Key::Space, NONE);
+    assert!(rig.app.playing(), "Space plays again");
+    rig.key(Key::Space, NONE);
 
     // A press elsewhere leaves it keeping the text too; Escape empties it and leaves it.
     rig.click(layout(&rig).filter.center(), NONE);

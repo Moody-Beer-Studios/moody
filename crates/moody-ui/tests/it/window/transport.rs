@@ -153,8 +153,7 @@ fn l_loops_the_range_and_stops_when_there_is_none() {
     rig.key(Key::L, NONE);
     assert!(!rig.app.looping());
     assert_eq!(rig.app.message(), "no range to loop");
-    rig.key(Key::Num2, NONE);
-    rig.drag(rig.at(1.0, 0, 0.6), rig.at(2.0, 0, 0.6), NONE);
+    rig.drag(rig.at(1.0, 0, 0.6), rig.at(2.0, 0, 0.6), PEN);
     rig.key(Key::L, NONE);
     assert!(rig.app.looping());
     rig.key(Key::L, NONE);
@@ -162,7 +161,7 @@ fn l_loops_the_range_and_stops_when_there_is_none() {
     rig.key(Key::L, NONE);
     assert!(rig.app.looping());
     // No range, no loop.
-    rig.click(rig.at(3.0, 0, 0.6), NONE);
+    rig.click(rig.at(3.0, 0, 0.6), PEN);
     rig.wait(0.05);
     assert!(!rig.app.looping());
 }
@@ -188,8 +187,7 @@ fn r_punches_in_at_the_playhead_or_the_range_with_the_pre_roll_before_it() {
     rig.stand_at(6.0);
     assert!(eq(plan(&rig), (4.0, 6.0, None)), "{:?}", plan(&rig));
     // With a range the take is the range, and the pre-roll comes before its start.
-    rig.key(Key::Num2, NONE);
-    rig.drag(rig.at(8.0, 0, 0.6), rig.at(12.0, 0, 0.6), NONE);
+    rig.drag(rig.at(8.0, 0, 0.6), rig.at(12.0, 0, 0.6), PEN);
     assert!(eq(plan(&rig), (6.0, 8.0, Some(12.0))), "{:?}", plan(&rig));
     // Pre-roll off.
     rig.write_config(test, "settings.toml", "pre_roll_bars = 0\n");

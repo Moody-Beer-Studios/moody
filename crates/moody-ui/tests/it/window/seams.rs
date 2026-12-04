@@ -179,7 +179,10 @@ fn copy_and_paste_time_with_nothing_to_work_on_say_why() {
     assert_eq!(rig.selected(), 1);
     assert!(rig.app.session().view().range.is_none());
     rig.key(Key::C, CMD);
-    assert_eq!(rig.app.message(), "Copy time works on a time range across all tracks: draw one with the Range tool (2)");
+    assert_eq!(
+        rig.app.message(),
+        "Copy time works on a time range across all tracks: draw one in the lower half of the ruler, or ⇧⌥-drag in the lanes"
+    );
     rig.key(Key::X, CMD);
     assert!(rig.app.message().starts_with("Cut time works on a time range"), "{}", rig.app.message());
     rig.key(Key::V, CMD);

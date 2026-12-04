@@ -790,17 +790,34 @@ impl Show {
     }
 
     fn click_with(&mut self, at: Pos2, mods: Modifiers) {
+        let held = self.mods;
         self.glide(at);
         self.hold(0.12);
         self.mods = mods;
         self.button(true);
         self.button(false);
-        self.mods = NONE;
+        self.mods = held;
         self.hold(0.25);
     }
 
+    /// A click with the keys held down (`hold_down`), if any.
     fn click(&mut self, at: Pos2) {
-        self.click_with(at, NONE);
+        self.click_with(at, self.mods);
+    }
+
+    /// Holds `mods` down for the clicks and drags that follow, until `let_go` (the beat
+    /// video's, built on macOS only).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    fn hold_down(&mut self, mods: Modifiers, label: &str) {
+        self.badge = Some((label.to_string(), self.frame));
+        self.mods = mods;
+        self.hold(0.2);
+    }
+
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    fn let_go(&mut self) {
+        self.mods = NONE;
+        self.step(vec![]);
     }
 
     /// Presses at `from`, moves to `to` in `secs` while held, and lets go.
@@ -1045,7 +1062,7 @@ fn storyboard(s: &mut Show) {
     s.say("Fold a folder; two more takes of the lead were recorded over the chorus");
     s.click(s.rig.triangle(0));
     s.hold(0.6);
-    s.say("T shows the lanes; the Draw tool swipes over the best parts, and they play");
+    s.say("T shows the lanes; a drag along a take swipes over the best parts, and they play");
     s.glide(s.at(20.0, "Lead", 0.5));
     s.key(Key::T, "T");
     s.hold(0.6);
@@ -1054,10 +1071,8 @@ fn storyboard(s: &mut Show) {
         let (top, h) = l.rows[s.row("Lead")];
         pos2(s.rig.at(secs, 0, 0.0).x, l.lanes.top() + top + h + (lane as f32 + 0.5) * l.sub_h)
     };
-    s.key(Key::Num7, "7");
     s.drag(lane(s, 1, 16.1), lane(s, 1, 19.9), 0.9);
     s.drag(lane(s, 0, 20.1), lane(s, 0, 23.9), 0.9);
-    s.key(Key::Num1, "1");
     s.say("The track plays what was chosen; every piece is an item like any other");
     s.click(s.ruler(16.0));
     s.key(Key::Space, "Space");
@@ -1068,12 +1083,10 @@ fn storyboard(s: &mut Show) {
 
     // ---- the mixer
     s.scene("The mixer");
-    s.say("The Range tool marks the verse and chorus; L loops them");
-    s.key(Key::Num2, "2");
+    s.say("A drag in the lower half of the ruler marks the verse and chorus; L loops them");
     // The lower half of the ruler, where a drag draws the range.
     let low = |s: &Show, secs: f64| s.rig.on_ruler(secs, 0.8);
     s.drag(low(s, 8.0), low(s, 24.0), 1.0);
-    s.key(Key::Num1, "1");
     s.key(Key::L, "L");
     s.click(s.ruler(8.0));
     s.hold(0.6);
