@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 191 on 2026-12-03 (`#palette` as built: parameters in words, a field's choices listed and completed; with Version 190, `#takes`).
+Pulled from Version 192 on 2026-12-04 (`#tools` proposed: one pointer, the nine tools onto ⌥ and the places; with Version 191, `#palette` as built).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
