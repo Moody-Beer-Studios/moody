@@ -196,6 +196,15 @@ pub(crate) enum Press {
         at: Pos2,
         moved: bool,
     },
+    /// A press with the Draw tool on empty space in the row of a track that takes MIDI: the
+    /// empty item it made at `from`, a bar long, is a preview that a drag stretches from
+    /// there to the pointer.
+    DrawMidi {
+        track: TrackId,
+        from: f64,
+        at: Pos2,
+        moved: bool,
+    },
     /// A press on points of an automation lane with the Select tool: `which` are the
     /// points the drag moves, `grabbed` the one pressed, `orig` the lane's points as they
     /// were. `others` are the points selected in other lanes, which move with them, and

@@ -321,6 +321,7 @@ impl App {
             | Press::Empty { at, .. }
             | Press::TakeMove { at, .. }
             | Press::Swipe { at, .. }
+            | Press::DrawMidi { at, .. }
             | Press::AutoPoints { at, .. }
             | Press::AutoDraw { at, .. }
             | Press::AutoRange { at, .. }

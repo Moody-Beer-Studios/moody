@@ -73,6 +73,7 @@ impl App {
         self.drag_crossfade(p, snap);
         self.drag_cut(p, snap);
         self.drag_range(p, lanes, snap);
+        self.drag_draw_midi(p, lanes, snap);
         self.drag_header(p, lanes, &f.rows);
         self.drag_grip(p);
         self.drag_pan(p, mods.shift);
