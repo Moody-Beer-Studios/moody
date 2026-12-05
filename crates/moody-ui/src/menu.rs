@@ -162,7 +162,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         "Edit",
         &[
             &["edit.undo", "edit.redo", "edit.undo_steps", "edit.go_to_step", "edit.undo_alone", crate::historywindow::TOGGLE],
-            &["select.all_items", "select.none"],
+            &["select.all_items", "select.none", crate::commands::SELECT_STEP],
             &["snap.toggle"],
             &["range.set", "range.clear", "range.toggle", "range.from_selection", "range.from_section"],
             &["range.start_here", "range.end_here", "range.shift", crate::commands::NUDGE],
