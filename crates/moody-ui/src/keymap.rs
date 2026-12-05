@@ -208,7 +208,9 @@ fn builtin() -> Vec<Bind> {
         ("cmd+3", "render.panel", Value::Null),
         ("cmd+4", "arrangement.panel", Value::Null),
         ("cmd+5", crate::commentlist::WINDOW, Value::Null),
-        ("t", "lanes.toggle_all", Value::Null),
+        // The take lanes and folders of what is selected; ⇧ every track's lanes.
+        ("t", "track.toggle_open", Value::Null),
+        ("shift+t", "lanes.toggle_all", Value::Null),
         ("a", "automation.toggle", Value::Null),
         ("s", "item.split_at_cursor", Value::Null),
         ("alt+s", "item.split_at_cursor", json!({ "exact": true })),

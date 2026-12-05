@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 201 on 2026-12-05 (`#navigation`: the arrow keys step through what plays in a track's own row, not its take lanes).
+Pulled from Version 202 on 2026-12-05 (`#takes`, `#navigation`, `#reaper-missing`: T opens the selection's lanes and folders, ⇧T all lanes; the arrows stop on muted pieces shown dim).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

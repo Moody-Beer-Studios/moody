@@ -192,6 +192,7 @@ const FREE: &[&str] = &[
     // Showing and hiding lanes changes nothing in the document.
     "lanes.toggle",
     "lanes.toggle_all",
+    "track.toggle_open",
 ];
 
 fn has_groups(s: &Session) -> bool {

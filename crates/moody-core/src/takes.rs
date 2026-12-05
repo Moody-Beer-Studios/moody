@@ -78,6 +78,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             show(t, &tracks);
             Ok(())
         }),
+        edit("track.toggle_open", "Open or close tracks", GLOBAL, &[], always, toggle_open),
         edit("lanes.toggle_all", "Show or hide all lanes", GLOBAL, &[], any_takes, |t, _| {
             let tracks: Vec<TrackId> =
                 t.project().tracks_flat().iter().map(|(track, _)| track.id).filter(|id| with_takes(t, *id)).collect();
@@ -85,6 +86,41 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             Ok(())
         }),
     ]
+}
+
+/// `track.toggle_open`: the tracks of the selected items, else the selected tracks, opened
+/// or closed: a folder folds or unfolds, a track with takes shows or hides its lanes. When
+/// none of them does either, every track's lanes, as `lanes.toggle_all`.
+fn toggle_open(t: &mut Txn, _: &Args) -> Result<(), Error> {
+    let project = t.project();
+    let mut tracks: Vec<TrackId> = Vec::new();
+    for (track, _) in project.tracks_flat() {
+        if track.items().any(|i| t.view.selection.items.contains(&i.id)) {
+            tracks.push(track.id);
+        }
+    }
+    if tracks.is_empty() {
+        tracks = t.view.selection.tracks.iter().copied().collect();
+    }
+    let folders: Vec<TrackId> =
+        tracks.iter().copied().filter(|id| t.project().track(*id).is_some_and(|track| !track.children.is_empty())).collect();
+    let mut takes: Vec<TrackId> = tracks.iter().copied().filter(|id| with_takes(t, *id)).collect();
+    // Nothing selected that opens: every track's lanes, as the key did before it knew more.
+    if folders.is_empty() && takes.is_empty() {
+        takes = t.project().tracks_flat().iter().map(|(track, _)| track.id).filter(|id| with_takes(t, *id)).collect();
+        if takes.is_empty() {
+            return Err(Error::Refused("nothing selected is a folder or has takes, and no track has takes".into()));
+        }
+    }
+    for id in folders {
+        if !t.view.folded.remove(&id) {
+            t.view.folded.insert(id);
+        }
+    }
+    if !takes.is_empty() {
+        show(t, &takes);
+    }
+    Ok(())
 }
 
 fn with_takes(t: &Txn, id: TrackId) -> bool {

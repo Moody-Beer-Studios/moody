@@ -426,7 +426,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     (
         "Takes",
         &[
-            &["lanes.toggle", "lanes.toggle_all"],
+            &["track.toggle_open", "lanes.toggle", "lanes.toggle_all"],
             &["lane.rename", "lane.move", "lane.move_item", "lane.copy_item", "lane.audition"],
             &["lanes.activate", "lanes.choose", "lanes.move_cut", "lanes.set_cut_fade"],
             &["item.flatten", "lanes.clean_up"],

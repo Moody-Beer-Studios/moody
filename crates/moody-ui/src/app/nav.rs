@@ -87,8 +87,9 @@ impl App {
     }
 
     /// The rows of items, top to bottom: each shown track's own row as it is drawn. A
-    /// track with takes is stepped through by what plays (`Track::played`), its take lanes
-    /// never: the rows under it are takes to choose from, not a place to walk.
+    /// track with takes is stepped through by what plays (`Track::played`) and what lies
+    /// muted and dim where nothing does (`Track::beneath`, so `M` can bring it back), its
+    /// take lanes never: the rows under it are takes to choose from, not a place to walk.
     fn nav_rows(&self) -> Vec<NavRow> {
         let project = self.session.project();
         let mut out = Vec::new();
@@ -96,7 +97,10 @@ impl App {
             let Some(track) = project.track(row.track) else { continue };
             let span = |i: &moody_model::Item| (i.id, i.start, i.end());
             let mut items: Vec<(ItemId, f64, f64)> = match track.has_takes() {
-                true => track.played(self.alone_on(track)).iter().map(|piece| span(&piece.item)).collect(),
+                true => {
+                    let alone = self.alone_on(track);
+                    track.played(alone).iter().chain(&track.beneath(alone)).map(|piece| span(&piece.item)).collect()
+                }
                 false => track.items().map(span).collect(),
             };
             items.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));

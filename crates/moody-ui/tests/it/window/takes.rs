@@ -845,3 +845,39 @@ fn from_a_take_selected_in_its_lane_row_the_arrows_go_on_through_the_tracks_own_
     assert_eq!(selected(&rig), [ids[2]], "the next piece that plays");
     assert_eq!(rig.cursor(), cursor, "not the playhead");
 }
+
+#[test]
+fn the_arrows_stop_on_a_muted_piece_shown_dim_so_m_can_bring_it_back() {
+    let mut rig = punched("takes-arrows-dim");
+    let (first, under) = (rig.items(0)[0].id, rig.tracks()[0].lanes[0].items[1].id);
+    // The take muted: nothing plays from 1 to 3 s, and the piece under it shows dim.
+    rig.click(rig.on_lane(2.0, 1, 0.6), NONE);
+    rig.key(Key::M, NONE);
+    rig.wait(1.0);
+    rig.click(rig.at(0.5, 0, 0.6), NONE);
+    assert_eq!(rig.selected_items(), [first].into());
+    rig.key(Key::ArrowRight, NONE);
+    assert_eq!(rig.selected_items(), [under].into());
+    rig.key(Key::M, NONE);
+    assert_eq!(rig.heard(0), [(0.0, 1.0, 0), (1.0, 3.0, 0), (3.0, 4.0, 0)]);
+}
+
+#[test]
+fn t_opens_and_closes_the_lanes_of_the_selected_items_track_and_shift_t_every_tracks() {
+    let mut rig = punched("takes-t");
+    let track = rig.tracks()[0].id;
+    let shown = |rig: &Rig| rig.app.session().view().takes_shown.contains(&track);
+    assert!(shown(&rig));
+    rig.click(rig.at(0.5, 0, 0.6), NONE);
+    rig.key(Key::T, NONE);
+    assert!(!shown(&rig), "the selected item's track closes");
+    rig.key(Key::T, NONE);
+    assert!(shown(&rig));
+    // ⇧T: every track's lanes, whatever is selected.
+    rig.key(Key::T, SHIFT);
+    assert!(!shown(&rig));
+    // With an item selected on a track with one lane, T is every track's lanes too.
+    rig.click(rig.at(0.5, 1, 0.6), NONE);
+    rig.key(Key::T, NONE);
+    assert!(shown(&rig));
+}

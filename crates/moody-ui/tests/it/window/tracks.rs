@@ -952,3 +952,16 @@ fn cmd_click_on_s_solos_one_track_and_unsolo_and_unmute_all_clear_every_track() 
     assert!(rig.app.menus().iter().any(|m| m.title == "Track"
         && m.lines().into_iter().any(|i| matches!(i, moody_ui::MenuItem::Action { id: "track.unmute_all", .. }))));
 }
+
+#[test]
+fn t_folds_and_unfolds_the_selected_folder() {
+    let mut rig = Rig::with_tracks("folder-t", &["a", "b", "c"]);
+    let ids = rig.track_ids();
+    rig.drag(rig.header(2, 0.5), rig.header(0, 0.5), NONE);
+    assert_eq!(rig.parent_of(ids[2]), Parent::Track(ids[0]));
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.key(Key::T, NONE);
+    assert!(rig.app.session().view().folded.contains(&ids[0]));
+    rig.key(Key::T, NONE);
+    assert!(rig.app.session().view().folded.is_empty());
+}
