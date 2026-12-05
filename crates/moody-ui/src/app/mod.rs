@@ -4,6 +4,7 @@
 mod config;
 mod keys;
 mod measure;
+mod nav;
 mod project;
 mod query;
 mod record;

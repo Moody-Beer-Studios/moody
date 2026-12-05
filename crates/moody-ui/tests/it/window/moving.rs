@@ -1,6 +1,6 @@
 //! Moving about by keys, as REAPER's hands expect (the design page's `reaper-missing`): the
 //! ends of the song, the grid and the screen's points, item edges, the range's ends and
-//! its length, and tracks added to the selection.
+//! its length, tracks added to the selection, and the arrows over selected items and points.
 
 use super::*;
 
@@ -269,4 +269,101 @@ fn the_playhead_goes_to_where_the_audio_crosses_zero() {
     rig.app.session_mut().view_mut().cursor = 20.0;
     rig.app.run_menu("cursor.next_zero");
     assert_eq!(rig.app.message(), "no audio crosses zero after the playhead");
+}
+
+/// Each track's item cut in two at 2 s, nothing selected.
+fn halves(test: &str) -> Rig {
+    let mut rig = Rig::new(test);
+    let session = rig.app.session_mut();
+    session.run("cursor.set", serde_json::json!({ "seconds": 2.0 })).unwrap();
+    session.run("select.all_items", serde_json::json!({})).unwrap();
+    session.run("item.split_at_cursor", serde_json::json!({})).unwrap();
+    session.view_mut().selection.items.clear();
+    session.run("cursor.set", serde_json::json!({ "seconds": 0.5 })).unwrap();
+    rig.frame(vec![], NONE);
+    rig
+}
+
+fn selected_items(rig: &Rig) -> Vec<moody_model::ItemId> {
+    rig.app.session().view().selection.items.iter().copied().collect()
+}
+
+#[test]
+fn with_an_item_selected_the_arrows_go_to_the_item_beside_it_and_shift_adds_it() {
+    let mut rig = halves("moving-items");
+    let (one, two) = (rig.items(0), rig.items(1));
+    assert_eq!((one.len(), two.len()), (2, 2));
+    rig.click(rig.item_rect(0, 0).center(), NONE);
+    assert_eq!(selected_items(&rig), [one[0].id]);
+    let cursor = rig.cursor();
+    rig.key(Key::ArrowRight, NONE);
+    assert_eq!(selected_items(&rig), [one[1].id], "the next item along the track");
+    rig.key(Key::ArrowRight, NONE);
+    assert_eq!(selected_items(&rig), [one[1].id], "at the end of the track it stays");
+    rig.key(Key::ArrowDown, NONE);
+    assert_eq!(selected_items(&rig), [two[1].id], "the item below, at the same time");
+    rig.key(Key::ArrowLeft, NONE);
+    assert_eq!(selected_items(&rig), [two[0].id]);
+    rig.key(Key::ArrowUp, NONE);
+    assert_eq!(selected_items(&rig), [one[0].id]);
+    // ⇧ adds the one beside instead of moving to it.
+    rig.key(Key::ArrowRight, SHIFT);
+    rig.key(Key::ArrowDown, SHIFT);
+    let mut all = vec![one[0].id, one[1].id, two[1].id];
+    all.sort();
+    let mut got = selected_items(&rig);
+    got.sort();
+    assert_eq!(got, all);
+    assert_eq!((rig.cursor(), range(&rig)), (cursor, None), "the playhead and the range stay where they were");
+    // With nothing selected ← and → step the playhead again.
+    rig.app.session_mut().view_mut().selection.items.clear();
+    rig.key(Key::ArrowRight, NONE);
+    assert!(rig.cursor() > cursor);
+}
+
+#[test]
+fn the_arrows_scroll_the_item_they_go_to_into_sight() {
+    let mut rig = halves("moving-items-reveal");
+    rig.click(rig.item_rect(0, 0).center(), NONE);
+    // Zoomed in so far that the second half is out of sight.
+    let span = |rig: &Rig| {
+        let l = rig.app.layout();
+        (l.scroll_t, l.scroll_t + l.lanes.width() as f64 / l.pps)
+    };
+    while span(&rig).1 - span(&rig).0 > 1.0 {
+        rig.key(Key::Equals, CMD);
+    }
+    assert!(span(&rig).1 < 2.0, "{:?}", span(&rig));
+    rig.key(Key::ArrowRight, NONE);
+    let (start, end) = span(&rig);
+    assert!(start <= 2.0 && end > 2.0, "the view is {start} to {end}");
+}
+
+#[test]
+fn with_automation_points_selected_left_and_right_go_to_the_point_beside_them() {
+    let mut rig = halves("moving-points");
+    let pan = rig.automate(0, "pan");
+    for (t, v) in [(1.0, -1.0), (2.0, 1.0), (3.0, -1.0)] {
+        let args = serde_json::json!({ "lane": pan.to_string(), "seconds": t, "value": v });
+        rig.app.session_mut().run("automation.add_point", args).unwrap();
+    }
+    rig.frame(vec![], NONE);
+    let row = rig.auto_row(pan).rect;
+    let (from, to) = (rig.on_auto(pan, 1.5, 0.5), rig.on_auto(pan, 2.5, 0.5));
+    rig.drag(pos2(from.x, row.top() + 1.0), pos2(to.x, row.bottom() - 1.0), NONE);
+    assert_eq!(rig.app.auto_points_selected(pan), [1]);
+    let cursor = rig.cursor();
+    rig.key(Key::ArrowRight, NONE);
+    assert_eq!(rig.app.auto_points_selected(pan), [2]);
+    rig.key(Key::ArrowRight, NONE);
+    assert_eq!(rig.app.auto_points_selected(pan), [2], "the last point stays");
+    rig.key(Key::ArrowLeft, NONE);
+    rig.key(Key::ArrowLeft, NONE);
+    assert_eq!(rig.app.auto_points_selected(pan), [0]);
+    rig.key(Key::ArrowRight, SHIFT);
+    assert_eq!(rig.app.auto_points_selected(pan), [0, 1]);
+    assert_eq!((rig.cursor(), rig.selected()), (cursor, 0), "the playhead stays, and no item was selected");
+    // Delete still takes the points.
+    rig.key(Key::Delete, NONE);
+    assert_eq!(rig.auto_points(pan).len(), 1);
 }

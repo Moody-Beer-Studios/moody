@@ -117,6 +117,7 @@ impl App {
             "view.zoom_tracks_in" => self.zoom_step(1.25, true),
             "view.zoom_tracks_out" => self.zoom_step(0.8, true),
             crate::commands::STEP => self.step_cursor(&args),
+            crate::commands::SELECT_STEP => self.step_selection(&args),
             crate::commands::TO_CURSOR => self.reveal = true,
             crate::commands::ZOOM_TO => self.zoom_to(&args),
             crate::commands::TRACK_HEIGHTS => self.track_heights(&args),

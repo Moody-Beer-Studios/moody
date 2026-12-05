@@ -232,12 +232,18 @@ fn builtin() -> Vec<Bind> {
         // Moving about, as REAPER's keys do it (the design page's `reaper-missing`).
         ("home", "cursor.set", json!({ "seconds": 0 })),
         ("end", "cursor.to_end", Value::Null),
-        ("left", crate::commands::STEP, json!({ "steps": -1 })),
-        ("right", crate::commands::STEP, json!({ "steps": 1 })),
+        // With an item or automation point selected, the arrows go to the one beside;
+        // with none, ← and → step the playhead (REAPER's arrows).
+        ("left", crate::commands::SELECT_STEP, json!({ "to": "left" })),
+        ("right", crate::commands::SELECT_STEP, json!({ "to": "right" })),
+        ("up", crate::commands::SELECT_STEP, json!({ "to": "up" })),
+        ("down", crate::commands::SELECT_STEP, json!({ "to": "down" })),
+        ("shift+up", crate::commands::SELECT_STEP, json!({ "to": "up", "add": true })),
+        ("shift+down", crate::commands::SELECT_STEP, json!({ "to": "down", "add": true })),
         ("alt+left", crate::commands::STEP, json!({ "steps": -1, "by": "pixel" })),
         ("alt+right", crate::commands::STEP, json!({ "steps": 1, "by": "pixel" })),
-        ("shift+left", crate::commands::STEP, json!({ "steps": -1, "extend": true })),
-        ("shift+right", crate::commands::STEP, json!({ "steps": 1, "extend": true })),
+        ("shift+left", crate::commands::SELECT_STEP, json!({ "to": "left", "add": true })),
+        ("shift+right", crate::commands::SELECT_STEP, json!({ "to": "right", "add": true })),
         ("alt+,", "cursor.previous_edge", Value::Null),
         ("alt+.", "cursor.next_edge", Value::Null),
         ("'", crate::commands::TO_CURSOR, Value::Null),

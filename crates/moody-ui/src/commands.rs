@@ -33,6 +33,13 @@ const STEP_PARAMS: &[Param] = &[
     Param::text("by", "grid (the snap grid as the zoom has it) or pixel", Some("grid")),
     Param::flag("extend", "The range grows or shrinks with the playhead, from where it stood", Some(false)),
 ];
+/// The selection to the item or automation point beside it (the arrows); with nothing
+/// selected, ← and → step the playhead.
+pub(crate) const SELECT_STEP: &str = "select.step";
+const SELECT_STEP_PARAMS: &[Param] = &[
+    Param::text("to", "left, right (along the row), up or down (the nearest row with an item)", Some("right")),
+    Param::flag("add", "The one beside is added to the selection; with nothing selected, the range grows", Some(false)),
+];
 /// Goes to a section once the one playing ends (REAPER's smooth seek).
 pub(crate) const QUEUE: &str = "section.queue";
 const QUEUE_PARAMS: &[Param] = &[Param::num("n", "Which, counted from 1 at the start of the song", None)];
@@ -648,6 +655,13 @@ pub(crate) const COMMANDS: &[Command] = &[
         listed: true,
     },
     Command {
+        id: SELECT_STEP,
+        title: "Select the item beside",
+        also: "arrow, next item, previous item, item above, item below, navigate items, automation point, envelope point",
+        params: SELECT_STEP_PARAMS,
+        listed: true,
+    },
+    Command {
         id: QUEUE,
         title: "Go to section number after this one",
         also: "smooth seek, queue section, region after current, jump at end, live, rehearsal",
@@ -790,7 +804,7 @@ pub(crate) const COMMANDS: &[Command] = &[
 
 /// Whether holding the key down runs the command again and again.
 pub(crate) fn repeats(id: &str) -> bool {
-    id.starts_with("cursor.") || id.starts_with("view.zoom") || id == "edit.undo" || id == "edit.redo"
+    id.starts_with("cursor.") || id == SELECT_STEP || id.starts_with("view.zoom") || id == "edit.undo" || id == "edit.redo"
 }
 
 /// A line of the palette.
