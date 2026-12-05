@@ -807,3 +807,41 @@ fn a_quieter_retake_is_matched_to_what_it_replaced_once_measured_and_not_during_
     assert!((gain(&rig) - 6.02).abs() < 0.1, "{}", gain(&rig));
     assert_eq!(rig.app.session().undo_titles()[..2], ["Match take's level", "Move items"]);
 }
+
+#[test]
+fn the_arrows_step_through_what_plays_in_the_tracks_own_row_and_never_into_the_take_lanes() {
+    let mut rig = punched("takes-arrows");
+    let ids: Vec<_> = rig.items(0).iter().map(|i| i.id).collect();
+    // Lane 1: 0–1 plays, 1–3 muted under the take, 3–4 plays; lane 2: the take, 1–3.
+    let (first, under, last, take) = (ids[0], ids[1], ids[2], ids[3]);
+    let selected = |rig: &Rig| rig.app.session().view().selection.items.iter().copied().collect::<Vec<_>>();
+    rig.click(rig.at(0.5, 0, 0.6), NONE);
+    assert_eq!(selected(&rig), [first]);
+    rig.key(Key::ArrowRight, NONE);
+    assert_eq!(selected(&rig), [take], "the take that plays, not what lies muted beneath it");
+    rig.key(Key::ArrowRight, NONE);
+    assert_eq!(selected(&rig), [last]);
+    rig.key(Key::ArrowLeft, NONE);
+    rig.key(Key::ArrowLeft, NONE);
+    assert_eq!(selected(&rig), [first]);
+    // Down goes past the take lanes to the next track.
+    rig.key(Key::ArrowDown, NONE);
+    assert_eq!(selected(&rig), [rig.items(1)[0].id]);
+    rig.key(Key::ArrowUp, NONE);
+    assert_eq!(selected(&rig), [take], "back up, the piece most over it");
+    assert!(!selected(&rig).contains(&under));
+}
+
+#[test]
+fn from_a_take_selected_in_its_lane_row_the_arrows_go_on_through_the_tracks_own_row() {
+    let mut rig = punched("takes-arrows-from-lane");
+    let ids: Vec<_> = rig.items(0).iter().map(|i| i.id).collect();
+    let selected = |rig: &Rig| rig.app.session().view().selection.items.iter().copied().collect::<Vec<_>>();
+    // The muted piece under the take, chosen in the first lane row.
+    rig.click(rig.on_lane(2.0, 0, 0.5), NONE);
+    assert_eq!(selected(&rig), [ids[1]]);
+    let cursor = rig.cursor();
+    rig.key(Key::ArrowRight, NONE);
+    assert_eq!(selected(&rig), [ids[2]], "the next piece that plays");
+    assert_eq!(rig.cursor(), cursor, "not the playhead");
+}
