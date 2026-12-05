@@ -15,9 +15,10 @@ enum Way {
     Down,
 }
 
-/// A row of items as the window shows it: a track's own row, or a lane row of a track with
-/// its takes shown. Its items by start, and its height in the lanes.
+/// A track's own row of items as the window shows it: its items by start, and its height
+/// in the lanes.
 struct NavRow {
+    track: moody_model::TrackId,
     items: Vec<(ItemId, f64, f64)>,
     top: f32,
     h: f32,
@@ -85,26 +86,21 @@ impl App {
         true
     }
 
-    /// The rows of items, top to bottom, of the tracks shown.
+    /// The rows of items, top to bottom: each shown track's own row as it is drawn. A
+    /// track with takes is stepped through by what plays (`Track::played`), its take lanes
+    /// never: the rows under it are takes to choose from, not a place to walk.
     fn nav_rows(&self) -> Vec<NavRow> {
         let project = self.session.project();
-        let sorted = |mut items: Vec<(ItemId, f64, f64)>| {
-            items.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
-            items
-        };
         let mut out = Vec::new();
         for row in self.track_rows() {
             let Some(track) = project.track(row.track) else { continue };
             let span = |i: &moody_model::Item| (i.id, i.start, i.end());
-            if row.lanes.is_empty() {
-                out.push(NavRow { items: sorted(track.items().map(span).collect()), top: row.top, h: row.h });
-            } else {
-                for (n, lane) in row.lanes.iter().enumerate() {
-                    let Some(lane) = track.lane(*lane) else { continue };
-                    let items = sorted(lane.items.iter().map(span).collect());
-                    out.push(NavRow { items, top: row.lane_top(n), h: row.sub });
-                }
-            }
+            let mut items: Vec<(ItemId, f64, f64)> = match track.has_takes() {
+                true => track.played(self.alone_on(track)).iter().map(|piece| span(&piece.item)).collect(),
+                false => track.items().map(span).collect(),
+            };
+            items.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+            out.push(NavRow { track: row.track, items, top: row.top, h: row.h });
         }
         out
     }
@@ -114,25 +110,32 @@ impl App {
     fn step_items(&mut self, way: Way, add: bool) -> bool {
         let selected = self.session.view().selection.items.clone();
         let rows = self.nav_rows();
-        // (row, place in it) of each selected item shown.
-        let at: Vec<(usize, usize)> = rows
-            .iter()
-            .enumerate()
-            .flat_map(|(r, row)| row.items.iter().enumerate().filter(|(_, i)| selected.contains(&i.0)).map(move |(n, _)| (r, n)))
-            .collect();
-        let start = |&(r, n): &(usize, usize)| rows[r].items[n].1;
+        // Each selected item on a shown track: its row, its span, and its place in the row
+        // when the row shows it (a take that does not play is stepped from by its span).
+        let project = self.session.project();
+        let mut at: Vec<(usize, f64, f64, Option<usize>)> = Vec::new();
+        for (r, row) in rows.iter().enumerate() {
+            let shown: Vec<(usize, &(ItemId, f64, f64))> =
+                row.items.iter().enumerate().filter(|(_, i)| selected.contains(&i.0)).collect();
+            at.extend(shown.iter().map(|(n, i)| (r, i.1, i.2, Some(*n))));
+            let Some(track) = project.track(row.track) else { continue };
+            let unseen = track.items().filter(|i| selected.contains(&i.id) && !shown.iter().any(|(_, s)| s.0 == i.id));
+            at.extend(unseen.map(|i| (r, i.start, i.end(), None)));
+        }
         let from = match way {
-            Way::Left => at.iter().min_by(|a, b| start(a).total_cmp(&start(b))),
-            Way::Right => at.iter().max_by(|a, b| start(a).total_cmp(&start(b))),
-            Way::Up => at.iter().min_by_key(|(r, _)| *r),
-            Way::Down => at.iter().max_by_key(|(r, _)| *r),
+            Way::Left => at.iter().min_by(|a, b| a.1.total_cmp(&b.1)),
+            Way::Right => at.iter().max_by(|a, b| a.1.total_cmp(&b.1)),
+            Way::Up => at.iter().min_by_key(|a| a.0),
+            Way::Down => at.iter().max_by_key(|a| a.0),
         };
-        let Some(&(r, n)) = from else { return false };
-        let to = match way {
-            Way::Left => n.checked_sub(1).map(|n| (r, n)),
-            Way::Right => (n + 1 < rows[r].items.len()).then_some((r, n + 1)),
-            Way::Up | Way::Down => {
-                let (_, s, e) = rows[r].items[n];
+        let Some(&(r, s, e, n)) = from else { return false };
+        let row = &rows[r].items;
+        let to = match (way, n) {
+            (Way::Left, Some(n)) => n.checked_sub(1).map(|n| (r, n)),
+            (Way::Right, Some(n)) => (n + 1 < row.len()).then_some((r, n + 1)),
+            (Way::Left, None) => row.iter().rposition(|i| i.1 < s).map(|n| (r, n)),
+            (Way::Right, None) => row.iter().position(|i| i.1 > s).map(|n| (r, n)),
+            (Way::Up | Way::Down, _) => {
                 let others: Box<dyn Iterator<Item = usize>> =
                     if way == Way::Up { Box::new((0..r).rev()) } else { Box::new(r + 1..rows.len()) };
                 // The nearest row with an item, and of its items the one most over this
