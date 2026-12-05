@@ -368,6 +368,7 @@ const ALSO: &[(&str, &str)] = &[
     ("lane.move", "reorder lanes, reorder takes, lane up, lane down"),
     ("lane.audition", "solo take, listen to take, preview take, audition take, hear lane alone"),
     ("lanes.toggle", "show takes, hide takes, take lanes, playlists"),
+    ("track.toggle_open", "open, close, fold, unfold, collapse, expand, show takes, hide takes, take lanes, folder"),
     ("lanes.toggle_all", "show all takes, hide all takes, take lanes, playlists"),
     ("track.toggle_phase", "phase, polarity, invert, flip, ø"),
     ("track.unfreeze", "thaw, unfreeze, frozen, plug-ins back, live, freeze"),
