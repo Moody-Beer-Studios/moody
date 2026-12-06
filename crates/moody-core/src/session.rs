@@ -256,6 +256,8 @@ pub struct Session {
     control_clip: Option<Vec<moody_model::Control>>,
     /// Takes waiting for their files' analysis to be fitted to their attacks (R-10).
     pub(crate) waiting: Vec<crate::attacks::Waiting>,
+    /// Whether a source was analysed since the parts that follow were last made (16b).
+    pub(crate) follow_stale: bool,
     /// Takes waiting for their files' analysis, and that of what they replaced, to have
     /// their levels matched (R-11).
     pub(crate) matching: Vec<crate::retakes::Matching>,
@@ -519,6 +521,7 @@ impl Session {
             note_clip: None,
             control_clip: None,
             waiting: Vec::new(),
+            follow_stale: false,
             matching: Vec::new(),
             free: None,
             analysis: HashMap::new(),
@@ -562,6 +565,7 @@ impl Session {
     pub fn set_analysis(&mut self, source: SourceId, analysis: Arc<Analysis>) {
         self.analysis.insert(source, analysis);
         self.find_notes(source);
+        self.follow_stale = true;
         self.settle_takes();
     }
 
@@ -867,6 +871,7 @@ impl Session {
         let before = self.view.clone();
         let takes: Vec<Track> = self.project.all_tracks().into_iter().filter(|t| t.has_takes()).cloned().collect();
         let frozen = crate::frozen::Frozen::of(&self.project);
+        let parts = crate::follow::parts(&self.project);
         let mut txn = Txn {
             project: &mut self.project,
             view: &mut self.view,
@@ -887,6 +892,7 @@ impl Session {
             carrying: false,
         };
         let result = f(&mut txn).and_then(|value| txn.fit_lanes(&takes).map(|()| value));
+        let result = result.and_then(|value| crate::follow::fit(&mut txn, &parts).map(|()| value));
         let result = result.and_then(|value| txn.fit_midi().map(|()| value));
         let result = result.and_then(|value| crate::groups::let_go(&mut txn).map(|()| value));
         let result = result.and_then(|value| crate::arrangements::forget_gone(&mut txn).map(|()| value));

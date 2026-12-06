@@ -927,6 +927,8 @@ mod tests {
                     "arrangement.",
                     // Comments are not edits: a line of their own file, never on a counterpart.
                     "comment.",
+                    // A drum part's recipe is its own, as its notes are (16b).
+                    "follow.",
                 ])
                 .any(|prefix| id.starts_with(prefix))
         };

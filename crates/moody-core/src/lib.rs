@@ -12,6 +12,7 @@ mod comments;
 pub mod controllers;
 mod crossfade;
 mod flatten;
+pub mod follow;
 pub mod free;
 mod frozen;
 pub mod gain;
