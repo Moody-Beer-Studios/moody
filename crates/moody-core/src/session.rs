@@ -595,7 +595,7 @@ impl Session {
         self.analysis.get(&source)
     }
 
-    pub(crate) fn analyses(&self) -> &HashMap<SourceId, Arc<Analysis>> {
+    pub fn analyses(&self) -> &HashMap<SourceId, Arc<Analysis>> {
         &self.analysis
     }
 

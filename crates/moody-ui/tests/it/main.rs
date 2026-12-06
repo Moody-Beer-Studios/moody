@@ -16,6 +16,7 @@ mod drum_maps;
 mod editor;
 mod editor_channels;
 mod editor_lanes;
+mod follow;
 mod formats;
 mod freeze;
 mod ghost;

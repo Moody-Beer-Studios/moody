@@ -419,7 +419,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "group.toggle_suspended",
                 "‹",
             ],
-            &["track.duplicate", "track.duplicate_empty"],
+            &["track.duplicate", "track.duplicate_empty", "follow.new"],
             &["track.delete"],
         ],
     ),

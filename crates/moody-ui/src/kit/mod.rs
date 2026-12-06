@@ -41,6 +41,7 @@
 //! | what `⌥` will do, a badge beside the pointer | `pencil.rs` | `tools` | as built |
 //! | the status line's pieces and message | `status.rs` | `status` | as built |
 //! | a parameter's row (a built-in's, a plug-in's), a switch's or a choice's | `param.rs` | `plugins`, `mixer` | as built |
+//! | the pad a drum part's sections are placed on, a section's dot, the line through them | `pad.rs` | `follow` | as built |
 
 pub(crate) mod button;
 pub(crate) mod comment;
@@ -50,6 +51,7 @@ pub(crate) mod icon;
 pub(crate) mod knob;
 pub(crate) mod menu;
 pub(crate) mod meter;
+pub(crate) mod pad;
 pub(crate) mod param;
 pub(crate) mod pencil;
 pub mod sheet;
