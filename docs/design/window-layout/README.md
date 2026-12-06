@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 202 on 2026-12-05 (`#takes`, `#navigation`, `#reaper-missing`: T opens the selection's lanes and folders, ⇧T all lanes; the arrows stop on muted pieces shown dim).
+Pulled from Version 203 on 2026-12-06 (`#follow`: drums that follow a track, a proposal: a MIDI item made from another track's hits and a point per section on a pad, the Editor's Follow view; `mock/19-follow.js`).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
