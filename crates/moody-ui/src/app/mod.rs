@@ -876,6 +876,14 @@ impl App {
         }
         self.share_settings();
         let args = self.with_settings(id, args);
+        let args = if id == "follow.new" {
+            match self.follow_new_args(args) {
+                Some(args) => args,
+                None => return,
+            }
+        } else {
+            args
+        };
         self.store_plugin_states();
         if id == "automation.add" {
             self.describe_plugins();

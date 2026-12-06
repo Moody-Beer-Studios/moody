@@ -46,6 +46,9 @@ fn made(test: &str) -> Rig {
     let head = rig.head(row).rect.center();
     rig.right_click(head, NONE);
     rig.choose("New drums that follow");
+    // It asks where the drums go; with no drum track yet, a new one is first.
+    assert_eq!(rig.app.palette_choices().unwrap()[0], "A new drum track");
+    rig.key(Key::Enter, NONE);
     assert!(part(&rig).follow.is_some(), "the new part follows");
     rig.frame(vec![], NONE);
     assert!(rig.app.follow_layout().is_some(), "the Editor opens on it, in the Follow view");
@@ -119,6 +122,13 @@ fn the_drum_grid_button_shows_the_part_s_notes_and_a_hand_edit_makes_them_plain_
     assert!(rig.app.follow_layout().is_none());
     assert!(rig.editor().drums, "the Drum grid is shown");
     assert!(part(&rig).follow.is_some(), "only looking does not stop it following");
+    // The grid's switch has Follow too, and it goes back.
+    let back = rig.editor().follow_view.expect("a Follow button in the Drum grid's head");
+    assert!(rig.texts_in(back).iter().any(|t| t == "Follow"), "{:?}", rig.texts_in(back));
+    rig.look_at("grid-head", back.expand2(vec2(10.0, 4.0)).union(rig.editor().grid.unwrap().expand(4.0)));
+    rig.click(back.center(), NONE);
+    assert!(rig.app.follow_layout().is_some(), "Follow brings the view back");
+    rig.click(rig.app.follow_layout().unwrap().grid_view.center(), NONE);
     let notes = part(&rig).midi().unwrap().clip.notes.len();
     rig.click(rig.on_note(0), NONE);
     rig.key(Key::Delete, NONE);
@@ -126,6 +136,43 @@ fn the_drum_grid_button_shows_the_part_s_notes_and_a_hand_edit_makes_them_plain_
     assert!(part(&rig).follow.is_none(), "an edit in the grid makes plain notes");
     rig.key(Key::Z, CMD);
     assert!(part(&rig).follow.is_some(), "undo makes it follow again");
+}
+
+#[test]
+fn drums_that_follow_go_on_a_drum_track_chosen_and_play_its_map_s_keys() {
+    let test = "follow-on-kit";
+    let maps = Rig::home(test).join("drum-maps");
+    let _ = std::fs::remove_dir_all(&maps);
+    std::fs::create_dir_all(&maps).unwrap();
+    let rows = [(24, "Kick"), (26, "Snare"), (27, "Hi-Hat Closed"), (28, "Hi-Hat Open"), (33, "Crash"), (34, "Ride")];
+    let text: String = rows.iter().map(|(p, n)| format!("[[note]]\npitch = {p}\nname = \"{n}\"\n\n")).collect();
+    std::fs::write(maps.join("studio.toml"), format!("name = \"Studio\"\n\n{text}")).unwrap();
+    let mut rig = bass(test);
+    let s = rig.app.session_mut();
+    s.run("track.add_instrument", json!({ "kind": "", "name": "Kit" })).unwrap();
+    let kit = *s.view().selection.tracks.iter().next().unwrap();
+    s.edit("Map", |t| {
+        let mut props = t.project().track(kit).unwrap().props.clone();
+        props.drum_map = Some("Studio".into());
+        t.apply(Op::SetTrack { id: kit, props })
+    })
+    .unwrap();
+    let bass_id = rig.tracks().into_iter().find(|t| t.props.name == "Bass").unwrap().id;
+    rig.app.session_mut().view_mut().selection.tracks = [bass_id].into();
+    rig.frame(vec![], NONE);
+    let row = rig.track_names().iter().position(|n| n == "Bass").unwrap();
+    rig.right_click(rig.head(row).rect.center(), NONE);
+    rig.choose("New drums that follow");
+    let choices = rig.app.palette_choices().unwrap();
+    assert_eq!(choices[..2], ["Kit".to_string(), "A new drum track".to_string()], "the free drum track first");
+    rig.key(Key::Enter, NONE);
+    assert!(rig.tracks().iter().all(|t| t.props.name != "Drums"), "no new track");
+    let track = rig.app.session().project().track(kit).unwrap().clone();
+    let part = track.lanes.iter().flat_map(|l| l.items.iter()).next().expect("the part is on Kit").clone();
+    let pitches: std::collections::BTreeSet<u8> = part.midi().unwrap().clip.notes.iter().map(|n| n.pitch).collect();
+    assert!(pitches.contains(&24) && pitches.contains(&26), "kick and snare on the map's keys: {pitches:?}");
+    assert!(!pitches.contains(&36) && !pitches.contains(&38), "not on General MIDI's: {pitches:?}");
+    assert!(rig.app.follow_layout().is_some());
 }
 
 fn egui_pos(x: f32, y: f32) -> eframe::egui::Pos2 {

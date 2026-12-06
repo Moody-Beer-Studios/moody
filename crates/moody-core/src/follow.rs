@@ -290,7 +290,10 @@ pub fn notes_of(project: &Project, analysis: &HashMap<SourceId, Arc<Analysis>>, 
     let window = (tempo.beat_at(end) - zero) * PPQ as f64;
     let notes = make(follow, &bars, &heard)
         .into_iter()
-        .map(|h| Note::new(((h.beat - zero) * PPQ as f64).round() as i64, HIT_LEN, h.pitch, h.vel))
+        .map(|h| {
+            let pitch = follow.kit.get(&h.pitch).copied().unwrap_or(h.pitch);
+            Note::new(((h.beat - zero) * PPQ as f64).round() as i64, HIT_LEN, pitch, h.vel)
+        })
         .filter(|n| n.at >= 0 && (n.at as f64) < window - 1e-6)
         .map(|n| Note { ch: 9, ..n })
         .collect();
@@ -372,8 +375,15 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("follow.keep_notes", "freeze, bake, stop following"),
 ];
 
-const NEW: &[Param] =
-    &[Param::text("track", "The track to follow, by id; empty is the selected track or the selected items' track", Some(""))];
+const NEW: &[Param] = &[
+    Param::text("track", "The track to follow, by id; empty is the selected track or the selected items' track", Some("")),
+    Param::text("to", "The drum track it goes on, by id; new for a new one; empty is the first drum track free there", Some("")),
+    Param::text(
+        "kit",
+        "Where the drum track's map puts each piece, as gm:key pairs (36:36, 38:40); empty is General MIDI",
+        Some(""),
+    ),
+];
 const POINT: &[Param] = &[
     Param::text("section", "The section, by id; empty is the part's point outside every section", Some("")),
     Param::num("x", "Few hits (0) to many (1)", None),
@@ -576,23 +586,23 @@ fn first_points(project: &Project, follow: &Follow, start: f64, end: f64, hits: 
 
 /// `follow.new`: a part that follows the selected track (or the selected items' track) over
 /// its items, on the first drum track free there, or else on a new one.
-fn new_part(t: &mut Txn, a: &Args) -> Result<(), Error> {
-    let project = t.project();
-    let source = match a.text("track").trim() {
-        "" => t
-            .view
+/// Where `follow.new` would put a part: the track it follows, the stretch, and the first
+/// drum track free there (none: a new track). `track` is as the action's argument.
+pub fn place(project: &Project, view: &crate::View, track: &str) -> Result<(TrackId, f64, f64, Option<TrackId>), Error> {
+    let source = match track.trim() {
+        "" => view
             .selection
             .items
             .iter()
             .find_map(|id| project.item(*id).map(|p| p.track.id))
-            .or_else(|| t.view.selection.tracks.iter().copied().find(|id| project.track(*id).is_some())),
+            .or_else(|| view.selection.tracks.iter().copied().find(|id| project.track(*id).is_some())),
         text => track_arg(project, text),
     }
     .ok_or_else(|| Error::Refused("select the track for the drums to follow".into()))?;
     let track = project.track(source).expect("found above");
     let playing: Vec<&Item> = track.lanes.iter().flat_map(|l| l.items.iter()).filter(|i| !i.mute).collect();
     let tempo = &project.props.tempo;
-    let (start, end) = match t.view.range {
+    let (start, end) = match view.range {
         Some((a, b)) if b > a => (a, b),
         _ => {
             let first = playing.iter().map(|i| i.start).min_by(f64::total_cmp);
@@ -605,18 +615,61 @@ fn new_part(t: &mut Txn, a: &Args) -> Result<(), Error> {
             (from, to.max(from + moody_model::MIN_ITEM_LEN))
         }
     };
-    let mut follow = Follow::new(Some(source));
-    let hits = heard_hits(project, t.analysis, source, start, end);
-    follow.points = first_points(project, &follow, start, end, &hits);
-    // A drum track with nothing there, or a new one.
+    // A drum track with nothing there.
     let free = |tr: &Track| {
         tr.id != source
             && tr.props.drum_map.is_some()
             && tr.lanes.iter().flat_map(|l| l.items.iter()).all(|i| i.end() <= start + 1e-6 || i.start >= end - 1e-6)
     };
     let found = project.tracks_flat().into_iter().map(|(tr, _)| tr).find(|tr| free(tr)).map(|tr| tr.id);
-    let target = match found {
-        Some(id) => id,
+    Ok((source, start, end, found))
+}
+
+/// The kit argument read: `gm:key` pairs by commas.
+fn kit_arg(text: &str) -> Result<BTreeMap<u8, u8>, Error> {
+    let bad = || Error::Refused(format!("“{text}” is not a kit: gm:key pairs by commas, as 36:36, 38:40"));
+    text.split(',')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            let (gm, key) = p.split_once(':').ok_or_else(bad)?;
+            Ok((gm.trim().parse().map_err(|_| bad())?, key.trim().parse().map_err(|_| bad())?))
+        })
+        .filter(|r: &Result<(u8, u8), Error>| r.as_ref().map_or(true, |(gm, key)| gm != key && *key < 128))
+        .collect()
+}
+
+/// `follow.new`: a part that follows the selected track (or the selected items' track) over
+/// its items, on the drum track asked for, else the first drum track free there, else a new one.
+fn new_part(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let (source, start, end, found) = place(t.project(), t.view, a.text("track"))?;
+    let project = t.project();
+    let kit = kit_arg(a.text("kit"))?;
+    let mut follow = Follow::new(Some(source));
+    let hits = heard_hits(project, t.analysis, source, start, end);
+    follow.points = first_points(project, &follow, start, end, &hits);
+    follow.kit = kit;
+    let asked = match a.text("to").trim() {
+        "" => found.map(Some),
+        "new" => Some(None),
+        text => {
+            let id = track_arg(project, text).ok_or_else(|| Error::Refused(format!("there is no track {text}")))?;
+            if id == source {
+                return Err(Error::Refused("the drums cannot go on the track they follow".into()));
+            }
+            Some(Some(id))
+        }
+    };
+    let target = match asked.flatten() {
+        Some(id) => {
+            // A track without a map is given General MIDI's, so its Drum grid names the pieces.
+            if project.track(id).is_some_and(|tr| tr.props.drum_map.is_none()) {
+                let mut props = project.track(id).expect("found above").props.clone();
+                props.drum_map = Some(crate::midi::GENERAL_MIDI.to_string());
+                t.apply(Op::SetTrack { id, props })?;
+            }
+            id
+        }
         None => {
             let fx = t
                 .installed

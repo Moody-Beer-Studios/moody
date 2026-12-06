@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 205 on 2026-12-06 (`#follow`: drums that follow a track, as built: what was built, what changed while building, what is left, and In the code).
+Pulled from Version 206 on 2026-12-06 (`#follow`: where the drums go is asked, the part plays the chosen track's drum map, the Drum grid's switch has Follow).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

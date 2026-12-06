@@ -74,6 +74,10 @@ pub struct Follow {
     /// leaves open (a ghost note, an open hat) come from it.
     #[serde(default)]
     pub take: u32,
+    /// Where the drum track's map puts each piece: General MIDI's key to the map's. A piece
+    /// left out plays on its General MIDI key.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub kit: BTreeMap<u8, u8>,
 }
 
 impl Follow {
@@ -90,6 +94,7 @@ impl Follow {
             fills: Fills::Ends,
             swing: false,
             take: 1,
+            kit: BTreeMap::new(),
         }
     }
 

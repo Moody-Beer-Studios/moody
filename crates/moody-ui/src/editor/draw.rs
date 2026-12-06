@@ -156,7 +156,11 @@ impl App {
         if item.mute {
             what = format!("{what} · muted: M unmutes");
         }
-        let first = [layout.piano, layout.grid].into_iter().flatten().next().map_or(inner.right(), |r| r.left() - 8.0);
+        let first = [layout.follow_view, layout.piano, layout.grid]
+            .into_iter()
+            .flatten()
+            .next()
+            .map_or(inner.right(), |r| r.left() - 8.0);
         let room = first.min(layout.window.left() - 8.0) - inner.left();
         if room > 20.0 {
             let galley = crate::scroll::fitted(painter, what, body.clone(), ink, room);
@@ -167,7 +171,11 @@ impl App {
         let grouped =
             |r: Rect, text: &str, on: bool| crate::kit::button::grouped(painter, t, r, text, State::hovered(r, hover), on);
         if let (Some(piano), Some(grid)) = (layout.piano, layout.grid) {
-            crate::kit::button::group(painter, t, piano, grid);
+            // A part that follows has its Follow view first in the same group.
+            crate::kit::button::group(painter, t, layout.follow_view.unwrap_or(piano), grid);
+            if let Some(follow) = layout.follow_view {
+                grouped(follow, "Follow", false);
+            }
             grouped(piano, "Piano roll", !layout.drums);
             grouped(grid, "Drum grid", layout.drums);
         }
