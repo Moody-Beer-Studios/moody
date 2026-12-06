@@ -742,3 +742,154 @@ mod tests {
         assert_eq!(words(PadPoint { x: 0.9, y: 0.9 }), "sixteenths, ghost notes, a busy kick; on the ride, hit hard");
     }
 }
+
+/// General MIDI's keys the rule plays, each with how a map's row for it is named: any of
+/// the first words, none of the second.
+const KIT: [(u8, &[&str], &[&str]); 7] = [
+    (gm::KICK, &["kick", "bass drum", "bd"], &[]),
+    (gm::SIDE_STICK, &["stick", "rim", "cross"], &[]),
+    (gm::SNARE, &["snare", "sd"], &["stick", "rim", "rimshot", "cross", "flam", "roll", "off"]),
+    (gm::CLOSED_HAT, &["closed", "tight", "tip"], &["open", "pedal", "foot"]),
+    (gm::OPEN_HAT, &["open"], &["closed"]),
+    (gm::CRASH, &["crash"], &["choke"]),
+    (gm::RIDE, &["ride"], &["bell", "crash"]),
+];
+
+/// Where `map` puts each piece the rule plays, as `follow.new`'s kit argument: gm:key pairs.
+/// General MIDI's own keys are left out, as is a piece the map has no row for.
+pub(crate) fn kit_of(map: &crate::drummap::DrumMap) -> String {
+    let rows: Vec<(u8, String)> = map.notes.iter().map(|(p, n)| (*p, n.to_lowercase())).collect();
+    let words = |name: &str| name.split(|c: char| !c.is_alphanumeric()).map(str::to_string).collect::<Vec<_>>();
+    let says = |name: &str, w: &str| if w.contains(' ') { name.contains(w) } else { words(name).iter().any(|x| x == w) };
+    let hat = |name: &str| name.contains("hat") || words(name).iter().any(|w| w == "hh");
+    let mut out: Vec<(u8, u8)> = Vec::new();
+    for (gm_key, any, none) in KIT {
+        let hats = gm_key == gm::CLOSED_HAT || gm_key == gm::OPEN_HAT;
+        let fits = |name: &str| (!hats || hat(name)) && any.iter().any(|w| says(name, w)) && !none.iter().any(|w| says(name, w));
+        // A hi-hat row that says neither open nor closed is the closed one.
+        let found = rows.iter().find(|(_, n)| fits(n)).or_else(|| {
+            (gm_key == gm::CLOSED_HAT)
+                .then(|| rows.iter().find(|(_, n)| hat(n) && !says(n, "open") && !says(n, "pedal")))
+                .flatten()
+        });
+        if let Some((key, _)) = found {
+            out.push((gm_key, *key));
+        }
+    }
+    // Toms in the map's order, the high ones first; a floor or low tom is the low one.
+    let toms: Vec<&(u8, String)> = rows.iter().filter(|(_, n)| n.contains("tom")).collect();
+    let low = toms.iter().find(|(_, n)| says(n, "floor") || says(n, "low")).or(toms.last());
+    let racks: Vec<_> = toms.iter().filter(|t| Some(*t) != low).collect();
+    for (gm_key, tom) in
+        [(gm::HIGH_TOM, racks.first().map(|t| **t)), (gm::MID_TOM, racks.get(1).map(|t| **t)), (gm::LOW_TOM, low.copied())]
+    {
+        if let Some((key, _)) = tom {
+            out.push((gm_key, *key));
+        }
+    }
+    out.into_iter().filter(|(g, k)| g != k).map(|(g, k)| format!("{g}:{k}")).collect::<Vec<_>>().join(",")
+}
+
+impl App {
+    /// The tracks a new part that follows can go on, the one it would go on by itself first,
+    /// for the palette to ask (`follow.new` without `to`).
+    pub(crate) fn follow_targets(&self, given: &serde_json::Value) -> Vec<crate::palette::Choice> {
+        use crate::palette::Choice;
+        let (project, view) = (self.session.project(), self.session.view());
+        let track = given.get("track").and_then(|v| v.as_str()).unwrap_or("");
+        let Ok((source, start, end, free)) = rule::place(project, view, track) else { return Vec::new() };
+        let busy = |t: &moody_model::Track| t.items().any(|i| i.end() > start + 1e-6 && i.start < end - 1e-6);
+        let mut drums = Vec::new();
+        let mut others = Vec::new();
+        for (t, _) in project.tracks_flat() {
+            if t.id == source || t.is_click() || !t.children.is_empty() {
+                continue;
+            }
+            let note = match (&t.props.drum_map, busy(t)) {
+                (Some(map), false) => format!("drum map {map}"),
+                (Some(map), true) => format!("drum map {map}; has something there: a new take"),
+                (None, _) if t.props.midi_in.is_some() || t.items().any(|i| i.is_midi()) => {
+                    "no drum map: gets General MIDI's".to_string()
+                }
+                (None, _) => continue,
+            };
+            let choice = Choice::new(t.props.name.clone(), t.id.to_string()).noted(&note);
+            if Some(t.id) == free {
+                drums.insert(0, choice);
+            } else if t.props.drum_map.is_some() {
+                drums.push(choice);
+            } else {
+                others.push(choice);
+            }
+        }
+        let new = Choice::new("A new drum track", "new").noted("General MIDI's map, the first drum instrument installed");
+        let at = if free.is_some() { 1.min(drums.len()) } else { 0 };
+        drums.insert(at, new);
+        drums.extend(others);
+        drums
+    }
+
+    /// `follow.new`'s arguments: asks where it goes when they do not say, and gives the kit of
+    /// the drum track's map. None: the palette asks, and runs it again with the answer.
+    pub(crate) fn follow_new_args(&mut self, mut args: serde_json::Value) -> Option<serde_json::Value> {
+        if !args.is_object() {
+            args = json!({});
+        }
+        if args.get("to").is_none() {
+            let choices = self.follow_targets(&args);
+            if choices.is_empty() {
+                // Nothing to follow: the action says why.
+                return Some(args);
+            }
+            self.ask_choice("follow.new", args, "to", choices, "Put the drums on".into());
+            return None;
+        }
+        if args.get("kit").is_none() {
+            let (project, view) = (self.session.project(), self.session.view());
+            let track = args.get("track").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let target = match args["to"].as_str().unwrap_or("") {
+                "" => rule::place(project, view, &track).ok().and_then(|(_, _, _, free)| free),
+                "new" => None,
+                id => project.tracks_flat().into_iter().map(|(t, _)| t).find(|t| t.id.to_string() == id).map(|t| t.id),
+            };
+            let map = target.and_then(|id| project.track(id)).and_then(|t| t.props.drum_map.clone());
+            if let Some(map) = map {
+                args["kit"] = json!(kit_of(self.editor.maps.named(&map)));
+            }
+        }
+        Some(args)
+    }
+}
+
+#[cfg(test)]
+mod kit_tests {
+    use super::*;
+
+    #[test]
+    fn a_map_s_rows_are_found_by_their_names_and_general_midi_needs_no_kit() {
+        let map = |rows: &[(u8, &str)]| crate::drummap::DrumMap {
+            name: "Kit".into(),
+            notes: rows.iter().map(|(p, n)| (*p, n.to_string())).collect(),
+            file: None,
+        };
+        let studio = map(&[
+            (24, "Kick"),
+            (25, "Snare Rimshot"),
+            (26, "Snare"),
+            (27, "Hi-Hat Closed"),
+            (28, "Hi-Hat Open"),
+            (29, "Hi-Hat Pedal"),
+            (30, "Rack Tom 1"),
+            (31, "Rack Tom 2"),
+            (32, "Floor Tom"),
+            (33, "Crash"),
+            (34, "Ride"),
+            (35, "Ride Bell"),
+            (36, "Side stick"),
+        ]);
+        assert_eq!(kit_of(&studio), "36:24,37:36,38:26,42:27,46:28,49:33,51:34,50:30,47:31,45:32");
+        let gm_map = map(&[(36, "Kick"), (38, "Snare"), (42, "Closed hat"), (46, "Open hat")]);
+        assert_eq!(kit_of(&gm_map), "");
+        assert_eq!(kit_of(&map(&[(40, "HH")])), "42:40", "a hi-hat that says nothing more is the closed one");
+    }
+}
