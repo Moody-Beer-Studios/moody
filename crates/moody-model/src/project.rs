@@ -244,6 +244,10 @@ pub struct Item {
     /// here. Trimming leaves it where it is on the timeline; written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<f64>,
+    /// A drum part that follows a track (16b): what its notes are made from, made again by
+    /// the core when it or its source changes. MIDI items only; written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow: Option<crate::Follow>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -775,6 +779,7 @@ impl Item {
             gain_line: GainLine::default(),
             pitch: PitchEdits::default(),
             anchor: None,
+            follow: None,
         }
     }
 

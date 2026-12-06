@@ -66,6 +66,15 @@ pub(crate) const PITCH_FORMANT: Place = Place(Z, "Formant handle of a selected n
 pub(crate) const PITCH_WAVE: Place = Place(Z, "Editor button: Wave");
 pub(crate) const PITCH_DO: Place = Place(Z, "Editor button: Correct, Vibrato, Ends or As sung");
 pub(crate) const PITCH_AMOUNT: Place = Place(Z, "Editor button: an amount of Correct, Vibrato or Ends");
+// The Follow view of a drum part that follows a track (16b).
+pub(crate) const FOLLOW_VIEW: Place = Place(Z, "Editor button: Follow or Drum grid, of a part that follows");
+pub(crate) const FOLLOW_SOURCE: Place = Place(Z, "Follow view button: Follows ▾");
+pub(crate) const FOLLOW_BUTTON: Place = Place(Z, "Follow view button: Another take or Keep as notes");
+pub(crate) const FOLLOW_CHOICE: Place = Place(Z, "Follow view chip: a drum it plays, its fills, its feel");
+pub(crate) const FOLLOW_TIGHT: Place = Place(Z, "Follow view groove: how closely it follows");
+pub(crate) const FOLLOW_DOT: Place = Place(Z, "Section's dot on the pad");
+pub(crate) const FOLLOW_PAD: Place = Place(Z, "The pad away from the dots");
+pub(crate) const FOLLOW_REST: Place = Place(Z, "Follow view elsewhere: the settings' words, the hits");
 
 const BUTTONS: &[Place] = &[
     PIANO_BUTTON,
@@ -82,6 +91,10 @@ const BUTTONS: &[Place] = &[
     PITCH_WAVE,
     PITCH_DO,
     PITCH_AMOUNT,
+    FOLLOW_VIEW,
+    FOLLOW_SOURCE,
+    FOLLOW_BUTTON,
+    FOLLOW_CHOICE,
 ];
 /// The gain line: a point of it is within 6 points of the pointer, the line within 5.
 const GAIN: &[Place] = &[GAIN_POINT, GAIN_LINE];
@@ -143,6 +156,14 @@ const NO_MENU: &[Place] = &[
     PITCH_WAVE,
     PITCH_DO,
     PITCH_AMOUNT,
+    FOLLOW_VIEW,
+    FOLLOW_SOURCE,
+    FOLLOW_BUTTON,
+    FOLLOW_CHOICE,
+    FOLLOW_TIGHT,
+    FOLLOW_DOT,
+    FOLLOW_PAD,
+    FOLLOW_REST,
 ];
 
 /// The controller lane: an event is within 6 points of its dot.
@@ -184,6 +205,27 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[REST], Click, Keys::ANY, "Gives the keys to the Editor, as every press in it does, and nothing else.")
         .when("The head beside its buttons, the gaps between the parts, a row of keys that is not there, the Waveform view's level scale, the Pitch view's keys, and the whole Editor while it shows no item"),
     nothing(&[REST], Drag, Keys::ANY, "nothing is there to take"),
+    // A part that follows (16b): its two views, and the Follow view.
+    on(&[FOLLOW_VIEW], Click, Keys::ANY, "Shows the part in that view, on the press, and keeps it for the track: its parts open in that view from then on. The Drum grid shows the hits made, as any drum item's; a change to one makes the part plain notes.")
+        .when("On a part that follows a track; the button of the view shown does nothing"),
+    on(&[FOLLOW_SOURCE], Click, Keys::ANY, "Opens the menu of what the part follows, under the button, on the press: every other track, the one followed ticked, and Nothing: its own groove. A line makes the part follow it, one undo step."),
+    on(&[FOLLOW_BUTTON], Click, Keys::ANY, "Another take re-rolls what the source leaves open, the same point giving other hits; Keep as notes stops following and leaves the hits as the item's own notes. On the press, one undo step."),
+    on(&[FOLLOW_CHOICE], Click, Keys::ANY, "Plays or leaves out that drum, or chooses where the fills go or the feel. The hits change at once, one undo step."),
+    on(&[FOLLOW_TIGHT], Click, Keys::ANY, "Takes the groove: the drag after it sets how closely the part follows. Nothing changes until it moves.")
+        .when("While the part follows a track; with nothing to follow the groove rests"),
+    on(&[FOLLOW_TIGHT], Drag, Keys::ANY, "Sets how closely the kick and the accents keep to the source's hits, 0 to 100 %, by the width of the groove, the hits made again as it moves; one undo step when let go."),
+    on(&[FOLLOW_TIGHT], Double, Keys::ANY, "Puts how closely back to 70 %."),
+    on(&[FOLLOW_DOT], Click, Keys::PLAIN.free(CMD | ALT | CTRL), "Chooses that section: the settings and the hits show it. Nothing changes."),
+    on(&[FOLLOW_DOT], Drag, Keys::PLAIN.free(CMD | ALT | CTRL), "Moves the section's point where the pointer goes, the hits made again as it moves; one undo step when let go."),
+    on(&[FOLLOW_DOT, FOLLOW_PAD], Drag, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Moves every section's point by the way the pointer goes, keeping how they lie to each other; one undo step when let go."),
+    on(&[FOLLOW_DOT, FOLLOW_PAD], Click, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Takes every section's point for the drag after it. Nothing changes until it moves."),
+    on(&[FOLLOW_PAD], Click, Keys::PLAIN.free(CMD | ALT | CTRL), "Puts the chosen section's point there, the hits made again; the drag after it goes on moving it. One undo step.")
+        .when("Further than 12 points from every dot"),
+    on(&[FOLLOW_PAD], Drag, Keys::PLAIN.free(CMD | ALT | CTRL), "Moves the chosen section's point with the pointer, as one undo step with the press."),
+    on(&[FOLLOW_PAD], Double, Keys::ANY, "Puts the chosen section's point back in the middle of the pad."),
+    on(&[FOLLOW_DOT, FOLLOW_PAD, FOLLOW_TIGHT], Escape, Keys::ANY, "Takes the drag back: the points and how closely are as they were before the press."),
+    nothing(&[FOLLOW_REST], Click, Keys::ANY, "the settings' words and the hits are shown only: hits are edited in the Drum grid"),
+    nothing(&[FOLLOW_REST], Drag, Keys::ANY, "nothing is there to take"),
     // The head's buttons.
     on(&[PIANO_BUTTON], Click, Keys::ANY, "Clears the track's drum map, on the press: the Editor shows the piano roll.")
         .when("While the drum grid is shown; on the piano roll the button does nothing"),

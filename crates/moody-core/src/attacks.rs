@@ -148,6 +148,8 @@ impl Session {
         self.match_waiting();
         // After both, so that the grid is fitted to the take as it plays (R-12).
         self.fit_free();
+        // Last, so that a part follows the take as it plays now (16b).
+        self.follow_waiting();
     }
 
     /// Fits the takes whose files have been analysed since they landed, as one step of

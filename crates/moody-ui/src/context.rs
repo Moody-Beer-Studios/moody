@@ -74,6 +74,8 @@ pub(crate) enum Target {
     /// The Editor's channel button: All channels, those the item uses, moving notes to
     /// another (`App::channel_lines`).
     EditorChannel,
+    /// What a drum part follows (16b): the Follow view's source button.
+    FollowSource,
     /// The drum map's name in the Editor's line: the maps, making and deleting them
     /// (`App::map_lines`); and the right click on a drum's name, by its pitch (`App::row_lines`).
     DrumMaps,
@@ -109,6 +111,8 @@ const ITEM: &[&str] = &[
     "-",
     "item.toggle_mute",
     "item.toggle_reverse",
+    "-",
+    "follow.new",
     "-",
     "›Gain and fades",
     "item.set_gain",
@@ -190,6 +194,7 @@ const TRACK_HEADER: &[&str] = &[
     "track.add",
     "track.duplicate",
     "track.duplicate_empty",
+    "follow.new",
     "-",
     "›Lanes and automation",
     "lanes.toggle",
@@ -436,6 +441,7 @@ impl Target {
             Target::Message(..)
             | Target::EditorGrid
             | Target::EditorChannel
+            | Target::FollowSource
             | Target::DrumMaps
             | Target::DrumRow(_)
             | Target::EditorLane(_)
@@ -512,6 +518,9 @@ impl App {
         }
         if menu.target == Target::EditorChannel {
             lines = self.channel_lines();
+        }
+        if menu.target == Target::FollowSource {
+            lines = self.follow_source_lines();
         }
         if menu.target == Target::DrumMaps {
             lines = self.map_lines();

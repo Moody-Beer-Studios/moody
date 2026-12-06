@@ -14,6 +14,7 @@
 
 mod channel;
 mod draw;
+mod follow;
 mod grid;
 mod lane;
 mod maps;
@@ -28,6 +29,7 @@ mod wave;
 mod wave_handles;
 
 pub(crate) use channel::{CHANNEL, FAINT, NEXT as NEXT_CHANNEL, PREVIOUS as PREVIOUS_CHANNEL};
+pub use follow::{Dot, FollowLayout};
 pub(crate) use grid::{DIVISION, GRID, Grid, TUPLET};
 pub(crate) use lane::{ADD_LANE, LANE, REMOVE_LANE, RENAME_LANE, lanes_for_view, lanes_from_view};
 pub use lane::{ControlLane, EditorLane, Lane, LaneShows};
@@ -193,6 +195,17 @@ pub(crate) struct EditorPanel {
     tuned: BTreeSet<SourceId>,
     /// Step input while it is on (`step.rs`).
     pub(crate) step: Option<step::StepInput>,
+    /// The tracks whose parts that follow are shown in the Drum grid; the others in the
+    /// Follow view (16b). Kept with the view.
+    pub grid_parts: BTreeSet<TrackId>,
+    /// The section chosen on a part's pad (`follow.rs`), on the part it was chosen on.
+    follow_section: Option<(ItemId, Option<moody_model::SectionId>)>,
+    follow_drag: Option<follow::FollowDrag>,
+    /// The drag has a preview going: once it has none, Escape took it back.
+    follow_live: bool,
+    /// The last press on the Follow groove and on the pad, for a double click.
+    tight_click: DoubleClick<()>,
+    pad_click: DoubleClick<ItemId>,
 }
 
 impl Default for EditorPanel {
@@ -251,6 +264,12 @@ impl Default for EditorPanel {
             tuned_rev: None,
             tuned: BTreeSet::new(),
             step: None,
+            grid_parts: BTreeSet::new(),
+            follow_section: None,
+            follow_drag: None,
+            follow_live: false,
+            tight_click: DoubleClick::default(),
+            pad_click: DoubleClick::default(),
         }
     }
 }
@@ -291,8 +310,9 @@ pub struct EditorLayout {
     pub item: Option<ItemId>,
     /// It shows a drum grid rather than a piano roll.
     pub drums: bool,
-    /// The head's buttons: the piano roll and the drum grid, the maps to choose from (while
-    /// the drum grid is shown), Quantize and its strengths.
+    /// The head's buttons: the Follow view (of a part that follows), the piano roll and the
+    /// drum grid, the maps to choose from (while the drum grid is shown), Quantize and its strengths.
+    pub follow_view: Option<Rect>,
     pub piano: Option<Rect>,
     pub grid: Option<Rect>,
     /// The drum map's name, a menu (in the drum grid only).
@@ -666,8 +686,11 @@ impl App {
 
     /// The head's buttons from the right edge leftwards, each placed only where it fits
     /// after `from`: (what it is, its rect).
-    fn head_buttons(&self, head: Rect, from: f32, drums: bool) -> Vec<(String, Rect)> {
+    fn head_buttons(&self, head: Rect, from: f32, drums: bool, follows: bool) -> Vec<(String, Rect)> {
         let mut wanted: Vec<(String, f32)> = vec![("piano".into(), 70.0), ("grid".into(), 66.0)];
+        if follows {
+            wanted.insert(0, ("follow".into(), 56.0));
+        }
         if drums {
             wanted.push(("map".into(), 116.0));
         }
@@ -684,7 +707,7 @@ impl App {
         let mut out = Vec::new();
         let mut x = from;
         for (what, w) in wanted {
-            let gap = if what == "grid" || what.starts_with("strength") { 3.0 } else { 10.0 };
+            let gap = if what == "grid" || what == "piano" && follows || what.starts_with("strength") { 3.0 } else { 10.0 };
             let left = x + if out.is_empty() { 0.0 } else { gap };
             // The cross has the line's end.
             if left + w > head.right() - panel::BUTTON_H - 8.0 {
@@ -742,6 +765,7 @@ impl App {
             close: panel::close_rect(head),
             item: target.as_ref().map(|i| i.id),
             drums,
+            follow_view: None,
             piano: None,
             grid: None,
             map_button: None,
@@ -776,8 +800,9 @@ impl App {
         };
         let Some(item) = target else { return out };
         // The head: its title and the item's name take the left, the buttons what is left.
-        for (what, r) in self.head_buttons(head, head.left() + 200.0, drums) {
+        for (what, r) in self.head_buttons(head, head.left() + 200.0, drums, item.follow.is_some()) {
             match what.as_str() {
+                "follow" => out.follow_view = Some(r),
                 "piano" => out.piano = Some(r),
                 "grid" => out.grid = Some(r),
                 "quantize" => out.quantize = Some(r),
@@ -905,6 +930,10 @@ impl App {
         if let Target::Click(id) = self.editor_target() {
             self.editor.item = Some(id);
             return self.click_bars(ui, painter, zone);
+        }
+        if let Some(part) = self.follow_part() {
+            self.editor.item = Some(part.id);
+            return self.follow_view(ui, painter, zone, &part);
         }
         let item = match self.editor_target() {
             Target::Midi(id) | Target::Audio(id) => self.session.project().item(id).map(|p| p.item.clone()),

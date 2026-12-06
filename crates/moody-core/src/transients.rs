@@ -34,6 +34,23 @@ pub fn of_item_at(analysis: &Analysis, item: &Item, sensitivity: f64) -> Vec<f64
     analysis.onsets_in(from, to, threshold(sensitivity)).filter_map(|o| item.time_of_source(o.frame as f64 / rate)).collect()
 }
 
+/// As `of_item`, with how clearly each stands out, 0 (barely, at the weakest kept) to 1 (a hit
+/// out of silence and louder): what a part that follows the item hears (16b).
+pub fn hits_of_item(analysis: &Analysis, item: &Item) -> Vec<(f64, f32)> {
+    let (Some(offset), false) = (item.offset(), item.reversed) else { return Vec::new() };
+    let rate = analysis.rate as f64;
+    let (first, last) = (item.warp.source(offset), item.warp.source(offset + item.len));
+    let (from, to) = ((first * rate).ceil().max(0.0) as u64, (last * rate).ceil().max(0.0) as u64);
+    let clear = threshold(0.0) / moody_analysis::WEAKEST;
+    analysis
+        .onsets_in(from, to, threshold(sensitivity(item)))
+        .filter_map(|o| {
+            let how = ((o.strength / moody_analysis::WEAKEST).max(1.0).ln() / clear.ln()).clamp(0.0, 1.0);
+            item.time_of_source(o.frame as f64 / rate).map(|at| (at, how))
+        })
+        .collect()
+}
+
 /// The transients of `item` with what has been analysed; none while its file is not.
 fn find(analysis: &HashMap<SourceId, Arc<Analysis>>, item: &Item) -> Vec<f64> {
     item.source().and_then(|s| analysis.get(&s)).map_or_else(Vec::new, |a| of_item(a, item))
