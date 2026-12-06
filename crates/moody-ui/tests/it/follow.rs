@@ -47,8 +47,8 @@ fn made(test: &str) -> Rig {
     rig.right_click(head, NONE);
     rig.choose("New drums that follow");
     assert!(part(&rig).follow.is_some(), "the new part follows");
-    rig.key(Key::Num2, CMD);
     rig.frame(vec![], NONE);
+    assert!(rig.app.follow_layout().is_some(), "the Editor opens on it, in the Follow view");
     rig
 }
 
