@@ -285,11 +285,12 @@ impl App {
             self.follow_press(p, &layout, item, pointer.mods.shift, now);
         }
         self.follow_zone_grip(pointer);
-        if let (true, Some(p), Some(drag)) = (down, hover, self.editor.follow_drag) {
-            if pointer.press().is_none() && pointer.delta != egui::Vec2::ZERO {
-                self.does(Kind::Drag);
-                self.follow_dragged(p, &layout, drag);
-            }
+        if let (true, Some(p), Some(drag)) = (down, hover, self.editor.follow_drag)
+            && pointer.press().is_none()
+            && pointer.delta != egui::Vec2::ZERO
+        {
+            self.does(Kind::Drag);
+            self.follow_dragged(p, &layout, drag);
         }
         if released && self.editor.follow_drag.take().is_some() {
             self.editor.follow_live = false;
@@ -469,7 +470,7 @@ impl App {
         let body = FontId::proportional(11.0);
         // The line: what it is, then its buttons.
         let name = item.name.clone().unwrap_or_else(|| "Drums".into());
-        let galley = crate::scroll::fitted(painter, &format!("{name} · follow"), body.clone(), t.text, 190.0);
+        let galley = crate::scroll::fitted(painter, format!("{name} · follow"), body.clone(), t.text, 190.0);
         painter.galley(pos2(line.left(), line.center().y - galley.size().y * 0.5), galley, t.text);
         kit::button::group(painter, t, layout.follow_view, layout.grid_view);
         kit::button::grouped(painter, t, layout.follow_view, "Follow", state(layout.follow_view), true);

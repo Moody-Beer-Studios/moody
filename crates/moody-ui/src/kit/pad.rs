@@ -74,6 +74,7 @@ pub(crate) fn path(painter: &Painter, t: &Theme, points: &[Pos2]) {
 /// A section's dot at `c` in `colour`, named `name` beside it (at its left when it would
 /// leave `within`): larger and ringed when `chosen`, ringed in the line's colour under the
 /// pointer.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn dot(painter: &Painter, t: &Theme, c: Pos2, colour: Color32, name: &str, chosen: bool, state: State, within: Rect) {
     let r = if chosen { CHOSEN_R } else { DOT_R };
     painter.circle_filled(c, r, if chosen { colour } else { colour.gamma_multiply(0.75) });
