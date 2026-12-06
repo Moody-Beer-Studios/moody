@@ -881,7 +881,13 @@ impl App {
             self.describe_plugins();
         }
         let result = self.session.run(id, args);
+        // A new part that follows is shown at once, in the Follow view (`#follow`).
+        let made =
+            (id == "follow.new" && result.is_ok()).then(|| self.session.view().selection.items.iter().next().copied()).flatten();
         self.settle(result, before);
+        if let Some(part) = made {
+            self.open_editor_on(part);
+        }
         // An undo may have crossed a drum map's change: its file is written back now.
         self.cross_map_steps();
     }
