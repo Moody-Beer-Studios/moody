@@ -1542,14 +1542,14 @@
         <h3>Playing</h3>
         <ul>
           <li><b>A hit is a note</b> on the pad's key in the track's drum map, at the velocity of the contact, a grid step long. It goes where a note from a MIDI keyboard goes: the track hears the trackpad as well as its own input while the view is on, so the instrument plays it at once, and an armed track records it while recording (<a href="#recording">Recording</a>), as notes of the take, with the take's own quantise.</li>
-          <li><b>With Step input on</b> (the Editor's <i>Step</i>, <a href="#editor">as built</a>), a hit is written at the step cursor and the cursor moves on a step; fingers that land within 50 ms of each other are a chord, one step. <kbd>→</kbd> a rest, <kbd>←</kbd> back, <kbd>⌫</kbd> takes the last step back, <kbd>⇥</kbd> a tie, as with a keyboard. The settings show <i>Step input</i> as a switch too, the same one.</li>
+          <li><b>With Step input on</b> (the Editor's <i>Step</i>, <a href="#editor">as built</a>), a hit is written at the step cursor; every finger down together is a chord, one step, and the cursor moves on a step when every finger has lifted (Beer, 2026-12-07: it worked in the spike). So a chord can be built a finger at a time, which a keyboard's 50 ms does not allow. <kbd>→</kbd> a rest, <kbd>←</kbd> back, <kbd>⌫</kbd> takes the last step back, <kbd>⇥</kbd> a tie, as with a keyboard. The settings show <i>Step input</i> as a switch too, the same one.</li>
           <li><b>Stopped and without Step input</b> the drums only sound: trying a groove before recording it writes nothing.</li>
         </ul>
         <div class="tbl"><table>
           <thead><tr><th>Input</th><th>Does</th></tr></thead>
           <tbody>
             <tr><td class="k">A finger lands on a pad (Fingers play)</td><td>The pad's drum, as loud as the finger lands; recorded, or written at the step cursor, as above.</td></tr>
-            <tr><td class="k">Fingers land within 50 ms</td><td>Each plays; with Step input they are one step.</td></tr>
+            <tr><td class="k">Fingers down together</td><td>Each plays; with Step input they are one step, which moves on once every finger has lifted.</td></tr>
             <tr><td class="k">A finger that stays, moves or lifts</td><td>Nothing: only landing plays. A resting thumb never sounds.</td></tr>
             <tr><td class="k"><kbd>Esc</kbd> (Fingers play)</td><td>Gives the trackpad back; the view goes to Set pads.</td></tr>
             <tr><td class="k">Click on a pad (Set pads)</td><td>Chooses it; the settings show what it plays.</td></tr>
@@ -1561,18 +1561,18 @@
           <li><b>The private framework, contact size for how loud</b> (Beer, 2026-12-07); the public touches and click pressure are dropped.</li>
           <li><b>The trackpad is an input, not a recorder of its own.</b> The spike's loop is gone: recording, takes, punch, monitoring and step input are Moody's, and a trackpad part is plain MIDI on the drum track, edited in the Drum grid.</li>
           <li><b>In the Drum grid, not a window of its own:</b> the pads need the track's drum map, and the hits are seen landing in the grid beside them.</li>
+          <li><b>Four layouts for now</b> (Beer, 2026-12-07: <i>“I'll only know after playing with it for a while”</i>). Any count of columns and rows, or pads of unequal size, wait for that.</li>
+          <li><b>A step moves on when every finger has lifted</b> (Beer, 2026-12-07), as in the spike.</li>
           <li><b>The pads live with the drum map, the feel with the settings:</b> what a pad plays belongs to the kit; how hard you hit belongs to your hands.</li>
         </ul></div>
         <div class="here"><b>Open</b><ul>
-          <li><b>More layouts</b> (Beer: <i>“maybe more”</i>): any count of columns and rows, or pads of unequal size (a wide kick along the near edge).</li>
-          <li><b>When a step moves on.</b> As proposed, as a keyboard's chord: 50 ms after the first finger. The spike moved on when every finger had lifted, which lets a chord be built slowly. Which felt right?</li>
           <li><b>Three and four fingers:</b> a tip, the first time, that turning off <i>More Gestures</i> in the system's Trackpad settings lets every finger drum.</li>
           <li><b>If macOS changes the private framework,</b> the button is greyed with the reason in its tip; nothing else depends on it. A Magic Trackpad should work as the built-in one; not tried yet.</li>
           <li><b>No drum instrument on the track:</b> a small kit of Moody's own (the spike's synthesised drums) would let the pads sound out of the box, as <a href="#follow">Drums that follow</a> asks too.</li>
         </ul></div>
         <div class="here build"><b>To build</b>, each step useful alone<ul>
           <li><b>The contacts</b> (<code>moody-ui/src/trackpad.rs</code>, macOS): MultitouchSupport loaded at run time, its frames turned into hits: a finger that lands, the peak of its contact over the window, through the learnt range to a velocity. No window needed: tests feed it frames and assert a soft landing is quieter than a spreading one, a resting finger never hits, a finger lifted before the window ends still hits, and two trackpads' contacts are kept apart.</li>
-          <li><b>The hits as an input:</b> the engine hears them as a MIDI port of its own, <i>Trackpad</i>, so monitoring, recording and <code>Engine::set_step_midi</code> take them as they take a keyboard's notes. The rig asserts: a hit while the drum track is armed and recording gives a note at its map's kick key with the hit's velocity; with Step input on, two hits 20 ms apart are one step.</li>
+          <li><b>The hits as an input:</b> the engine hears them as a MIDI port of its own, <i>Trackpad</i>, so monitoring, recording and <code>Engine::set_step_midi</code> take them as they take a keyboard's notes. The rig asserts: a hit while the drum track is armed and recording gives a note at its map's kick key with the hit's velocity; with Step input on, two fingers down together are one step, and the cursor moves on only when both have lifted.</li>
           <li><b>The view:</b> the button and <code>trackpad.view</code>, <code>trackpad.layout</code>, <code>trackpad.set_pad</code>; the picture of the pads in the kit (<code>kit/trackpad.rs</code>, a row on its sheet: a pad still, lit, chosen, empty); the pointer held while Fingers play, and the trackpad's taps and scrolls swallowed in <code>pointer.rs</code> (a mouse's still go through). In the table of gestures: <code>TRACKPAD_PAD</code> Click (Set pads), <code>Escape</code> while Fingers play. Fingers are not the pointer and have no line; the view says what they do.</li>
           <li><b>The pads in the drum map file</b> (<code>drummap.rs</code>: <code>[pads]</code> read and written, the defaults by name) and <i>Settings › Trackpad</i>.</li>
           <li>In the mock: the three states above.</li>

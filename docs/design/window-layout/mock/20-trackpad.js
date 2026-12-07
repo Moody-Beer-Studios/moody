@@ -111,7 +111,7 @@ Object.assign(ACT2, {
   tpmode: v => { S.ed.tp = v; S.msg = v === 'set' ? 'Click a pad, then choose its drum' : 'Fingers play the pads'; render(); },
   tplay: v => { tpMap().lay = v; TPD.chosen = 0; TPD.flash = {}; S.msg = `Pads: ${tpLay()[1]}, kept with “${edMap()}”`; render(); },
   tpset: v => { const pads = tpPads(); pads[Math.min(TPD.chosen, pads.length - 1)] = v === '' ? null : +v; S.msg = `Pad ${TPD.chosen + 1} plays ${tpName(pads[TPD.chosen])}`; render(); },
-  tpstep: v => { S.ed.tpstep = v === '1'; TPD.step = 0; S.msg = S.ed.tpstep ? 'Step input: a hit goes in at the cursor; letting go moves it on; ← → move it' : 'Step input off'; render(); },
+  tpstep: v => { S.ed.tpstep = v === '1'; TPD.step = 0; S.msg = S.ed.tpstep ? 'Step input: fingers down together are one step; letting go of every one moves on; ← → move it' : 'Step input off'; render(); },
 });
 const resetExtrasTp = resetExtras;
 resetExtras = () => { resetExtrasTp(); S.ed.tp = null; S.ed.tpstep = false; TPD.step = 0; TPD.last = ''; if (TPD.saved) { TPD.saved[0].notes = TPD.saved[1]; TPD.saved = null; } };
