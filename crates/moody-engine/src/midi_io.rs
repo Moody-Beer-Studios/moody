@@ -14,7 +14,7 @@
 
 use crate::midi::{Heard, LiveIn, RawMidi};
 use crate::midi_out::{Inbox, OutThread, SentMidi, port_key};
-use moody_model::{Control, ControlKind, MidiIn, Note, TrackId};
+use moody_model::{Control, ControlKind, MidiIn, Note, TRACKPAD_PORT, TrackId};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
@@ -136,13 +136,54 @@ pub struct MidiTake {
 }
 
 /// A note struck for step input: when (nanoseconds on the device's clock), its channel
-/// from 0, its pitch and its velocity.
+/// from 0, its pitch and its velocity; `pad` when the trackpad struck it, whose chord ends
+/// when every finger has lifted rather than after a while.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StepNote {
     pub at_ns: u64,
     pub ch: u8,
     pub pitch: u8,
     pub vel: u8,
+    pub pad: bool,
+}
+
+/// Where the trackpad's messages go: the ring of the real ports, or the simulated ones'
+/// queue, at its place among the ports.
+enum PadSink {
+    Real(Arc<Mutex<rtrb::Producer<RawMidi>>>, u16),
+    Sim(Arc<SimMidi>, u16),
+}
+
+/// Now, on the clock the ports' messages are stamped with.
+fn pad_now_ns() -> u64 {
+    #[cfg(target_os = "macos")]
+    return crate::midi_out::host_ns().unwrap_or(0);
+    #[cfg(not(target_os = "macos"))]
+    crate::device::shared_ns()
+}
+
+/// The trackpad as an input port (`#trackpad`): what plays it hands its notes here, from any
+/// thread. Nothing goes anywhere until the ports are open.
+#[derive(Clone, Default)]
+pub struct TrackpadIn {
+    sink: Arc<Mutex<Option<PadSink>>>,
+}
+
+impl TrackpadIn {
+    /// Sends a message on the trackpad's port now. Whether the port is open.
+    pub fn send(&self, bytes: [u8; 3]) -> bool {
+        match &*lock(&self.sink) {
+            Some(PadSink::Real(ring, port)) => {
+                let at_ns = pad_now_ns();
+                lock(ring).push(RawMidi { at_ns, port: *port, bytes }).is_ok()
+            }
+            Some(PadSink::Sim(sim, port)) => {
+                sim.play(0, *port, bytes);
+                true
+            }
+            None => false,
+        }
+    }
 }
 
 pub(crate) struct MidiIo {
@@ -159,6 +200,10 @@ pub(crate) struct MidiIo {
     /// While the Editor's step input is on: what it hears, and the notes struck since it
     /// last asked.
     step: Option<(MidiIn, Vec<StepNote>)>,
+    /// The track the trackpad plays (`#trackpad`), which hears its port beside its own
+    /// input, and where the port's messages go.
+    pad: Option<TrackId>,
+    pad_in: TrackpadIn,
     /// Where the window's playhead stands, which MIDI played while stopped lands at, and a
     /// count of its moves while stopped (each begins another stretch).
     playhead: f64,
@@ -192,6 +237,8 @@ impl MidiIo {
             capture_secs: crate::CAPTURE_SECS,
             held: Vec::new(),
             step: None,
+            pad: None,
+            pad_in: TrackpadIn::default(),
             playhead: 0.0,
             moves: 0,
             last: None,
@@ -247,9 +294,16 @@ impl MidiIo {
     /// The ports there are now: the simulated ones, or the system's.
     fn list(&self) -> MidiPorts {
         if self.sim.is_some() {
-            return MidiPorts { inputs: vec![SIM_INPUT.into()], outputs: vec![SIM_OUTPUT.into()] };
+            return MidiPorts { inputs: vec![SIM_INPUT.into(), TRACKPAD_PORT.into()], outputs: vec![SIM_OUTPUT.into()] };
         }
-        let inputs = midir::MidiInput::new("Moody").map(|m| m.ports().iter().filter_map(|p| m.port_name(p).ok()).collect());
+        let inputs = midir::MidiInput::new("Moody").map(|m| {
+            let mut names: Vec<String> = m.ports().iter().filter_map(|p| m.port_name(p).ok()).collect();
+            // Moody's own: the trackpad played as pads, where there is one to read.
+            if cfg!(target_os = "macos") {
+                names.push(TRACKPAD_PORT.into());
+            }
+            names
+        });
         let outputs = midir::MidiOutput::new("Moody").map(|m| m.ports().iter().filter_map(|p| m.port_name(p).ok()).collect());
         MidiPorts { inputs: inputs.unwrap_or_default(), outputs: outputs.unwrap_or_default() }
     }
@@ -265,8 +319,16 @@ impl MidiIo {
         let (producer, consumer) = rtrb::RingBuffer::new(RING);
         self.open = self.ports.inputs.clone();
         match &self.sim {
-            Some(sim) => *lock(&sim.ring) = Some(producer),
-            None => self.real = Some(connect(&self.open, producer)),
+            Some(sim) => {
+                *lock(&sim.ring) = Some(producer);
+                let at = self.open.iter().position(|p| p == TRACKPAD_PORT);
+                *lock(&self.pad_in.sink) = at.map(|at| PadSink::Sim(sim.clone(), at as u16));
+            }
+            None => {
+                let (real, pad) = connect(&self.open, producer);
+                *lock(&self.pad_in.sink) = pad;
+                self.real = Some(real);
+            }
         }
         if let Some(real) = &self.real {
             self.open = real.names.clone();
@@ -348,21 +410,23 @@ impl MidiIo {
                 Heard { pos: at + (e.at_ns.saturating_sub(first)) as f64 / 1e9, ..e }
             };
             self.last = Some(key);
+            let (pad, pad_track) = (port == TRACKPAD_PORT, self.pad);
+            let hears = |track: TrackId, input: &MidiIn| input.hears(port, ch) || pad && pad_track == Some(track);
             if let Some((input, struck)) = &mut self.step
-                && input.hears(port, ch)
+                && (input.hears(port, ch) || pad && pad_track.is_some())
                 && e.bytes[0] & 0xf0 == 0x90
                 && e.bytes[2] > 0
             {
-                struck.push(StepNote { at_ns: e.at_ns, ch, pitch: e.bytes[1], vel: e.bytes[2] });
+                struck.push(StepNote { at_ns: e.at_ns, ch, pitch: e.bytes[1], vel: e.bytes[2], pad });
             }
             let mut taken: Vec<TrackId> = Vec::new();
             if let Some(takes) = &mut self.recording {
-                for take in takes.iter_mut().filter(|t| t.input.hears(port, ch)) {
+                for take in takes.iter_mut().filter(|t| hears(t.track, &t.input)) {
                     take.events.push(e);
                     taken.push(take.track);
                 }
             }
-            for held in self.held.iter_mut().filter(|h| h.input.hears(port, ch) && !taken.contains(&h.track)) {
+            for held in self.held.iter_mut().filter(|h| hears(h.track, &h.input) && !taken.contains(&h.track)) {
                 held.events.push_back(e);
                 let oldest = e.at_ns.saturating_sub((self.capture_secs * 1e9) as u64);
                 while held.events.front().is_some_and(|f| f.at_ns < oldest) {
@@ -420,6 +484,16 @@ impl MidiIo {
         // the last take, which lands last and so plays.
         out.sort_by_key(|(at_ns, _)| *at_ns);
         out.into_iter().map(|(_, take)| take).collect()
+    }
+
+    /// The track the trackpad plays, which hears its port while it does.
+    pub(crate) fn set_pad(&mut self, track: Option<TrackId>) {
+        self.pump();
+        self.pad = track;
+    }
+
+    pub(crate) fn trackpad_in(&self) -> TrackpadIn {
+        self.pad_in.clone()
     }
 
     /// Starts or stops keeping the notes struck on `input`, for step input.
@@ -521,12 +595,19 @@ fn take(track: TrackId, events: &[Heard], from: f64, until: f64, playing: bool) 
     MidiTake { track, notes, controls, from, until, playing, pass: 0, ended: None }
 }
 
-/// Connects every input port named, each message pushed on the ring with the time it came.
-fn connect(names: &[String], producer: rtrb::Producer<RawMidi>) -> Real {
+/// Connects every input port named, each message pushed on the ring with the time it came;
+/// the trackpad's port is Moody's own, pushed on the same ring by what plays it.
+fn connect(names: &[String], producer: rtrb::Producer<RawMidi>) -> (Real, Option<PadSink>) {
     let producer = Arc::new(Mutex::new(producer));
     let mut connections = Vec::new();
     let mut open = Vec::new();
+    let mut pad = None;
     for name in names {
+        if name == TRACKPAD_PORT {
+            pad = Some(PadSink::Real(producer.clone(), open.len() as u16));
+            open.push(name.clone());
+            continue;
+        }
         let Ok(input) = midir::MidiInput::new("Moody") else { continue };
         let Some(port) = input.ports().into_iter().find(|p| input.port_name(p).ok().as_deref() == Some(name)) else { continue };
         let index = open.len() as u16;
@@ -553,5 +634,5 @@ fn connect(names: &[String], producer: rtrb::Producer<RawMidi>) -> Real {
             open.push(name.clone());
         }
     }
-    Real { _connections: connections, names: open }
+    (Real { _connections: connections, names: open }, pad)
 }

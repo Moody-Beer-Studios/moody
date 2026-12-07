@@ -117,7 +117,7 @@ pub(crate) fn len_of(status: u8) -> usize {
 
 /// The host clock, nanoseconds: CoreAudio's and CoreMIDI's (`mach_absolute_time`).
 #[cfg(target_os = "macos")]
-fn host_ns() -> Option<u64> {
+pub(crate) fn host_ns() -> Option<u64> {
     // The same clock as `mach_absolute_time`, in nanoseconds.
     let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: a plain clock read into a timespec of ours.
@@ -126,7 +126,7 @@ fn host_ns() -> Option<u64> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn host_ns() -> Option<u64> {
+pub(crate) fn host_ns() -> Option<u64> {
     None
 }
 
