@@ -722,6 +722,13 @@ impl App {
         }
         let snap = self.snaps(mods.command);
         // The head.
+        if layout.follow_view.is_some_and(|r| r.contains(p)) {
+            self.did(places::FOLLOW_VIEW, Kind::Click);
+            if let Some(track) = self.session.project().item(id).map(|p| p.track.id) {
+                self.editor.grid_parts.remove(&track);
+            }
+            return;
+        }
         if layout.piano.is_some_and(|r| r.contains(p)) {
             self.press_on(places::PIANO_BUTTON);
             // As the Drum grid's button: not when it is what is shown.

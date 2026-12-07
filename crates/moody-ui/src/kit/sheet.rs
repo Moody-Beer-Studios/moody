@@ -9,14 +9,14 @@ use super::knob::{self, Knob};
 use super::pencil::{self, Does};
 use super::state::{Look, State};
 use super::status::{self, Part};
-use super::{Icon, comment, icon, menu, meter, param, value};
+use super::{Icon, comment, icon, menu, meter, pad, param, value};
 use crate::field::TextField;
 use crate::meter::MeterReading;
 use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 2030.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 2200.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -579,5 +579,28 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         let tip = pos2(at.x + n as f32 * STEP, at.y - 4.0);
         pencil::badge(p, &t, tip, does);
         rows.caption(Rect::from_min_size(tip, vec2(30.0, 30.0)), caption);
+    }
+
+    // The pad of a drum part that follows: at rest with three sections, the middle chosen;
+    // under the pointer with one; held.
+    let at = rows.row("pad::pad, pad::dot, pad::path", "kit/pad.rs", 150.0);
+    let colours = [Color32::from_rgb(214, 96, 77), Color32::from_rgb(90, 150, 220), Color32::from_rgb(120, 180, 110)];
+    for (n, (state, caption)) in
+        [(State::Rest, "three sections, one chosen"), (State::Hover, "hover"), (State::Press, "held")].into_iter().enumerate()
+    {
+        let r = Rect::from_min_size(pos2(at.x + pad::WORDS_ROOM + n as f32 * 230.0, at.y), vec2(130.0, 130.0));
+        pad::pad(p, &t, r, state);
+        let spots: &[(f64, f64, &str)] = match n {
+            0 => &[(0.2, 0.25, "Verse"), (0.75, 0.8, "Chorus"), (0.45, 0.4, "Bridge")],
+            _ => &[(0.6, 0.55, "Riff")],
+        };
+        let points: Vec<Pos2> = spots.iter().map(|(x, y, _)| pad::place(r, *x, *y)).collect();
+        pad::path(p, &t, &points);
+        for (k, ((_, _, name), c)) in spots.iter().zip(&points).enumerate() {
+            let chosen = n == 2 || k == 1 && n == 0;
+            let state = if n == 1 { State::Hover } else { State::Rest };
+            pad::dot(p, &t, *c, colours[k % 3], name, chosen, state, r);
+        }
+        rows.caption(Rect::from_min_size(r.min, vec2(r.width(), r.height() + 14.0)), caption);
     }
 }

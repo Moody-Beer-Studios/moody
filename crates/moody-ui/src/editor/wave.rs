@@ -231,6 +231,7 @@ impl App {
             close: panel::close_rect(head),
             item: Some(item.id),
             drums: false,
+            follow_view: None,
             piano: None,
             grid: None,
             map_button: None,

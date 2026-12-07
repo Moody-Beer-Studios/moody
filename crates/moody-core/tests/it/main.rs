@@ -10,6 +10,7 @@ mod comments;
 mod controllers;
 mod crossfades;
 mod document;
+mod follow;
 mod formats;
 mod free;
 mod freeze;

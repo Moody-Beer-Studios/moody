@@ -773,3 +773,18 @@ td.k { white-space: nowrap; }
 .fbw .fb-foot .sbt { height: 24px; font-size: 12px; padding: 0 14px; }
 .fbw .fb-foot .sbt.off { opacity: .35; pointer-events: none; }
 .fbw .fb-foot .err { color: var(--armed); }
+/* Drums that follow a track (#follow): the Editor's Follow view, a pad, its settings, the hits made */
+.flbody { flex-direction: row; }
+.lbody.flbody canvas { position: static; inset: auto; }
+.flbody #flpad { flex: none; width: 260px; height: 100%; cursor: crosshair; }
+.flbody #flview { flex: 1; min-width: 0; height: 100%; border-left: 1px solid var(--line); }
+.flside { flex: none; width: 212px; padding: 10px 12px 10px 4px; display: flex; flex-direction: column; gap: 5px; overflow: hidden; }
+.flside .flsec { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); }
+.flside .flsec .sw { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.flside .flsec .v { margin-left: auto; font: 400 10px var(--f-mono); color: var(--faint); }
+.flside .fldesc { font-size: 10.5px; color: var(--dim); line-height: 1.35; min-height: 28px; }
+.flside .fllbl { font-size: 9.5px; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; margin-top: 4px; }
+.flside .param { margin: 0; padding: 2px 0; }
+.flside .param.off { opacity: .4; }
+.flside .flchips { display: flex; flex-wrap: wrap; gap: 4px; }
+.flside .flfills .sbt { padding: 0 6px; }

@@ -6,6 +6,7 @@ pub mod automation;
 mod click;
 pub mod comments;
 pub mod devicemap;
+pub mod follow;
 mod gain;
 mod groups;
 mod id;
@@ -37,6 +38,7 @@ pub use comments::{
     named, pieces,
 };
 pub use devicemap::{Controller, ControllerKind, DeviceMap, ProgramName};
+pub use follow::{Fills, Follow, PadPoint, Pieces};
 pub use gain::{GAIN_LINE_RANGE, GAIN_POINT_GAP, GainLine};
 pub use groups::{EditGroup, Grouped};
 pub use id::{
