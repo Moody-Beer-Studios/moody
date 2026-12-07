@@ -9,14 +9,14 @@ use super::knob::{self, Knob};
 use super::pencil::{self, Does};
 use super::state::{Look, State};
 use super::status::{self, Part};
-use super::{Icon, comment, icon, menu, meter, pad, param, value};
+use super::{Icon, comment, icon, menu, meter, pad, param, trackpad, value};
 use crate::field::TextField;
 use crate::meter::MeterReading;
 use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 2200.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 2360.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -602,5 +602,24 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
             pad::dot(p, &t, *c, colours[k % 3], name, chosen, state, r);
         }
         rows.caption(Rect::from_min_size(r.min, vec2(r.width(), r.height() + 14.0)), caption);
+    }
+
+    // The trackpad's pads: still; one lit by a hit, one empty; chosen in Set pads.
+    let at = rows.row("trackpad::pads", "kit/trackpad.rs", 150.0);
+    let accent = Color32::from_rgb(214, 96, 77);
+    let names = ["Kick", "Snare", "Low tom", "High tom", "Closed HH", "Open HH", "Ride", "Crash"];
+    for (n, caption) in ["still", "a hit, one empty", "chosen"].into_iter().enumerate() {
+        let r = Rect::from_min_size(pos2(at.x + 4.0 + n as f32 * 260.0, at.y + 4.0), vec2(224.0, 140.0));
+        let pads: Vec<trackpad::Pad> = names
+            .iter()
+            .enumerate()
+            .map(|(k, name)| trackpad::Pad {
+                name: (n != 1 || k != 6).then_some(*name),
+                lit: if n == 1 && k == 1 { trackpad::flash(110, 0.05) } else { 0.0 },
+                chosen: n == 2 && k == 0,
+            })
+            .collect();
+        trackpad::pads(p, &t, r, 4, &pads, accent, "");
+        rows.caption(Rect::from_min_size(r.min, vec2(r.width(), r.height() + 6.0)), caption);
     }
 }

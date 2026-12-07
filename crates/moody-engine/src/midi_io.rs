@@ -294,18 +294,22 @@ impl MidiIo {
     /// The ports there are now: the simulated ones, or the system's.
     fn list(&self) -> MidiPorts {
         if self.sim.is_some() {
-            return MidiPorts { inputs: vec![SIM_INPUT.into(), TRACKPAD_PORT.into()], outputs: vec![SIM_OUTPUT.into()] };
+            return MidiPorts { inputs: vec![SIM_INPUT.into()], outputs: vec![SIM_OUTPUT.into()] };
         }
-        let inputs = midir::MidiInput::new("Moody").map(|m| {
-            let mut names: Vec<String> = m.ports().iter().filter_map(|p| m.port_name(p).ok()).collect();
-            // Moody's own: the trackpad played as pads, where there is one to read.
-            if cfg!(target_os = "macos") {
-                names.push(TRACKPAD_PORT.into());
-            }
-            names
-        });
+        let inputs = midir::MidiInput::new("Moody").map(|m| m.ports().iter().filter_map(|p| m.port_name(p).ok()).collect());
         let outputs = midir::MidiOutput::new("Moody").map(|m| m.ports().iter().filter_map(|p| m.port_name(p).ok()).collect());
         MidiPorts { inputs: inputs.unwrap_or_default(), outputs: outputs.unwrap_or_default() }
+    }
+
+    /// The input ports to open: those listed and Moody's own, the trackpad played as pads
+    /// (on the simulated device, and on a Mac where there is one to read). It is not listed:
+    /// only the Trackpad view plays it, to the Editor's track.
+    fn to_open(&self, listed: &[String]) -> Vec<String> {
+        let mut names = listed.to_vec();
+        if self.sim.is_some() || cfg!(target_os = "macos") {
+            names.push(TRACKPAD_PORT.into());
+        }
+        names
     }
 
     /// Opens every input port, or again those there are now; the audio thread gets them.
@@ -313,11 +317,12 @@ impl MidiIo {
     pub(crate) fn open(&mut self) -> Option<Box<LiveIn>> {
         self.wanted = true;
         self.ports = self.list();
-        if self.ports.inputs == self.open && (self.real.is_some() || self.sim.as_ref().is_some_and(|s| lock(&s.ring).is_some())) {
+        let wanted = self.to_open(&self.ports.inputs);
+        if wanted == self.open && (self.real.is_some() || self.sim.as_ref().is_some_and(|s| lock(&s.ring).is_some())) {
             return None;
         }
         let (producer, consumer) = rtrb::RingBuffer::new(RING);
-        self.open = self.ports.inputs.clone();
+        self.open = wanted;
         match &self.sim {
             Some(sim) => {
                 *lock(&sim.ring) = Some(producer);
@@ -350,7 +355,7 @@ impl MidiIo {
             self.ports.outputs = now.outputs;
             return None;
         }
-        if now.inputs == self.open {
+        if self.to_open(&now.inputs) == self.open {
             self.ports = now;
             return None;
         }

@@ -177,6 +177,10 @@ impl App {
         if !self.message.is_empty() {
             said.push((self.message.clone(), t.text));
         }
+        // While the trackpad plays drums, clicks and scrolls on it are not the pointer's.
+        if let Some(says) = self.trackpad_status() {
+            said.push((says, t.accent));
+        }
         let problems = self.config_problems();
         if let Some(first) = problems.first() {
             let more = match problems.len() - 1 {

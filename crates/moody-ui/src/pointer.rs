@@ -93,6 +93,8 @@ pub(crate) struct Hand {
     /// The press's keys are REAPER's, turned into Moody's this way (`gestures::reaper`),
     /// until the next press.
     turn: Option<crate::gestures::reaper::Turn>,
+    /// A press the trackpad's drums took, until its release (`trackpad_busy`).
+    swallowing: bool,
     /// A gesture that is not in the table panics: the tests'. The app says it instead.
     pub(crate) strict: bool,
 }
@@ -143,7 +145,7 @@ impl Hand {
     pub(crate) fn read(&mut self, ctx: &egui::Context) {
         let held = self.held.take();
         let (mut claimed, strict, on) = (std::mem::take(&mut self.claimed), self.strict, self.on);
-        let (at_press, said, turn) = (self.at_press, self.said, self.turn);
+        let (at_press, said, turn, swallowing) = (self.at_press, self.said, self.turn, self.swallowing);
         *self = ctx.input(|i| Hand {
             pos: i.pointer.hover_pos(),
             mods: i.modifiers,
@@ -174,6 +176,25 @@ impl Hand {
         self.at_press = if self.pressed { self.mods } else { at_press };
         self.said = said;
         self.turn = turn.filter(|_| !self.pressed);
+        self.swallowing = swallowing;
+    }
+
+    /// While the trackpad plays drums (`trackpad/`) a finger is down or just lifted: a
+    /// tap's click and a scroll are the drums', not the pointer's. A press it swallowed is
+    /// swallowed to its release. A mouse's still go through when no finger is on it.
+    pub(crate) fn trackpad_busy(&mut self, busy: bool) {
+        if busy && self.pressed && self.held.is_none() {
+            self.swallowing = true;
+        }
+        if self.swallowing {
+            let released = self.released;
+            (self.pressed, self.down, self.released, self.secondary) = (false, false, false, false);
+            self.swallowing = !released;
+        }
+        if busy {
+            self.secondary = false;
+            self.turned.clear();
+        }
     }
 
     /// The keys down now, as Moody's.

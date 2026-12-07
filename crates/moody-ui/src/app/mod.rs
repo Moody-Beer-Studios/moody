@@ -349,6 +349,8 @@ pub struct App {
     pub(crate) audio: bool,
     /// The MIDI ports are open: a track took MIDI (`midi.rs`).
     pub(crate) midi_open: bool,
+    /// The trackpad's drums (`trackpad/`), read only while the Trackpad view plays.
+    pub(crate) trackpad: crate::trackpad::Trackpad,
     /// The timeline's whole area last frame.
     pub(crate) window: egui::Rect,
     /// Where the lanes were drawn last frame.
@@ -667,6 +669,7 @@ impl App {
             full_screen_asked: false,
             audio,
             midi_open: false,
+            trackpad: Default::default(),
             window: egui::Rect::NOTHING,
             lanes: egui::Rect::NOTHING,
             split_shown: None,
@@ -1465,6 +1468,9 @@ impl App {
         let loading = self.loader.waiting > 0;
         crate::scroll::new_frame(ctx);
         self.hand.read(ctx);
+        // A tap or a scroll on the trackpad while it plays drums is not the pointer's.
+        let busy = self.trackpad_frame(ctx.input(|i| i.focused), ctx.input(|i| i.time));
+        self.hand.trackpad_busy(busy);
         self.pencil = None;
         if std::mem::take(&mut self.visuals_stale) {
             ctx.set_visuals(self.theme.visuals());

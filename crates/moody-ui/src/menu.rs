@@ -237,6 +237,15 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         &[
             &["editor.select_all", crate::editor::INVERT, "editor.select_next", "editor.select_previous"],
             &["editor.nudge", "editor.quantize", crate::editor::INSERT_NOTE, crate::editor::TOGGLE_STEP],
+            &[
+                "›Trackpad drums",
+                crate::editor::TRACKPAD_VIEW,
+                crate::editor::TRACKPAD_PLAY,
+                crate::editor::TRACKPAD_SET_PADS,
+                crate::editor::TRACKPAD_LAYOUT,
+                crate::editor::TRACKPAD_SET_PAD,
+                "‹",
+            ],
             &[crate::editor::TO_ITEM, crate::editor::ZOOM_PITCH, crate::editor::NEXT_ITEM, crate::editor::PREVIOUS_ITEM],
             &[
                 "›Notes",

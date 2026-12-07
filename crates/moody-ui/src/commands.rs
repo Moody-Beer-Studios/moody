@@ -174,6 +174,11 @@ const ADD_ROW_PARAMS: &[Param] = &[
     Param::text("below", "The row it goes under, by its pitch; empty is the end", Some("")),
 ];
 const ROW_PARAMS: &[Param] = &[ROW];
+const TRACKPAD_LAYOUT_PARAMS: &[Param] = &[Param::text("layout", "3c (3 columns), 2x3, 2x4 or 3x4", Some("2x4"))];
+const TRACKPAD_PAD_PARAMS: &[Param] = &[
+    Param::num("pad", "The pad, counted from 1 along the row nearest you", None),
+    Param::text("drum", "The row it plays, by its name or its pitch; empty plays nothing", Some("")),
+];
 const MAP_NAME_PARAMS: &[Param] = &[Param::text("name", "The map's name", None)];
 const EDITOR_LANE_PARAMS: &[Param] = &[
     Param::text("shows", "velocity, cc0 to cc127 (or a controller's name: Mod wheel), bend, pressure or program", None),
@@ -412,6 +417,29 @@ pub(crate) const COMMANDS: &[Command] = &[
         crate::editor::TOGGLE_STEP,
         "Step input on or off",
         "step entry, step record, write notes one at a time, midi keyboard, chord, rest, tie",
+    ),
+    command(
+        crate::editor::TRACKPAD_VIEW,
+        "Play drums on the trackpad",
+        "trackpad drums, pads, finger drumming, beat, drum grid, show or hide the trackpad view",
+    ),
+    command(crate::editor::TRACKPAD_PLAY, "Trackpad: fingers play", "trackpad drums, pads, finger drumming, play the pads"),
+    command(
+        crate::editor::TRACKPAD_SET_PADS,
+        "Trackpad: set pads",
+        "trackpad drums, give the trackpad back, choose a pad's drum",
+    ),
+    with(
+        crate::editor::TRACKPAD_LAYOUT,
+        "Trackpad: pads",
+        "trackpad drums, layout, columns, 2x4, 3x4, cut into pads",
+        TRACKPAD_LAYOUT_PARAMS,
+    ),
+    with(
+        crate::editor::TRACKPAD_SET_PAD,
+        "Trackpad: set a pad's drum",
+        "trackpad drums, pad plays, kit piece",
+        TRACKPAD_PAD_PARAMS,
     ),
     with(
         crate::editor::GRID,

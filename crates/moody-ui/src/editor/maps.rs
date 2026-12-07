@@ -119,7 +119,7 @@ impl App {
 
     /// Changes the map in use by `change`, as a step titled `what` (“Move row”): written to
     /// its file. General MIDI's is copied first, and the track put on the copy.
-    fn change_map(&mut self, what: &str, change: impl FnOnce(&mut DrumMap) -> Result<(), String>) -> bool {
+    pub(crate) fn change_map(&mut self, what: &str, change: impl FnOnce(&mut DrumMap) -> Result<(), String>) -> bool {
         let Some((item, mut map)) = self.map_in_use() else {
             self.message = "the Editor shows no drum grid: its drum map is changed there".into();
             return false;
@@ -235,7 +235,11 @@ impl App {
                     if name.is_empty() {
                         return Err("a row needs a name".into());
                     }
-                    map.notes[n].1 = name;
+                    // The pads name their rows: they keep playing it.
+                    let was = std::mem::replace(&mut map.notes[n].1, name.clone());
+                    for (_, names) in &mut map.pads.set {
+                        names.iter_mut().filter(|n| **n == was).for_each(|n| *n = name.clone());
+                    }
                     Ok(())
                 })
             }
@@ -367,7 +371,7 @@ impl App {
             self.drum_map_of(item).cloned().unwrap_or_else(drummap::general_midi).notes
         };
         let file = drummap::new_file(&self.drum_maps_dir(), &name);
-        let map = DrumMap { name: name.clone(), notes, file: Some(file.clone()) };
+        let map = DrumMap::new(name.clone(), notes, Some(file.clone()));
         if self.map_step(&format!("New map “{name}”"), file, Some(drummap::write(&map, None))) {
             self.put_track_on_map(item, &name);
             self.message = format!("“{name}” is the track's drum map now");

@@ -438,6 +438,7 @@ fn the_places_are_listed_at_the_left_and_a_click_or_tab_shows_one_under_its_head
             "Timeline",
             "Playback",
             "Recording",
+            "Trackpad",
             "Plug-ins",
             "Files",
             "Comments",
@@ -498,9 +499,10 @@ fn a_search_shows_what_it_finds_in_every_place_under_their_headings() {
     let counts: Vec<(&str, usize)> = layout.places.iter().map(|tab| (tab.place.name(), tab.found.unwrap())).collect();
     let none = |name| (name, 0);
     let before =
-        ["Appearance", "Timeline", "Playback", "Recording", "Plug-ins", "Files", "Comments", "Reports", "Assistant"].map(none);
-    assert_eq!(counts[..10], [&before[..], &[("Audio", 1)]].concat());
-    assert_eq!(counts[11], ("Project", 1));
+        ["Appearance", "Timeline", "Playback", "Recording", "Trackpad", "Plug-ins", "Files", "Comments", "Reports", "Assistant"]
+            .map(none);
+    assert_eq!(counts[..11], [&before[..], &[("Audio", 1)]].concat());
+    assert_eq!(counts[12], ("Project", 1));
     assert_eq!(rig.texts_in(layout.place_rect("Audio").unwrap()), ["Audio", "1"]);
     assert_eq!(rig.texts_in(layout.place_rect("Files").unwrap()), ["Files"]);
     // A click on a place, or Tab, moves the highlight to what was found there; the

@@ -87,6 +87,7 @@ impl App {
             crate::panelwindow::UNDOCK | crate::panelwindow::DOCK => self.panel_command(id, &args),
             "view.toggle_full_screen" => self.full_screen_asked = true,
             id if id.starts_with("editor.") || id.starts_with("drum_map.") => self.editor_command(id, &args),
+            id if id.starts_with("trackpad.") => self.trackpad_command(id, &args),
             id if id.starts_with("render.") => self.render_command(id, &args),
             "monitor.add_fx" | "monitor.remove_fx" | "monitor.toggle_fx_bypass" => self.monitor_fx_command(id, &args),
             id if id.starts_with("audio.") || id.starts_with("monitor.") => self.audio_command(id, &args),

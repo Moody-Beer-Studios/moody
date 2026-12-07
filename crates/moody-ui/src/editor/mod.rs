@@ -25,10 +25,12 @@ mod pitch_formant;
 mod pitch_head;
 mod press;
 mod step;
+mod trackpad;
 mod wave;
 mod wave_handles;
 
 pub(crate) use channel::{CHANNEL, FAINT, NEXT as NEXT_CHANNEL, PREVIOUS as PREVIOUS_CHANNEL};
+pub(crate) use follow::kit_pairs;
 pub use follow::{Dot, FollowLayout};
 pub(crate) use grid::{DIVISION, GRID, Grid, TUPLET};
 pub(crate) use lane::{ADD_LANE, LANE, REMOVE_LANE, RENAME_LANE, lanes_for_view, lanes_from_view};
@@ -43,6 +45,11 @@ pub use pitch_ends::NoteEnd;
 pub use pitch_formant::FormantHandle;
 pub use pitch_head::PitchButton;
 pub(crate) use step::TOGGLE as TOGGLE_STEP;
+pub use trackpad::TrackpadLayout;
+pub(crate) use trackpad::{
+    LAYOUT as TRACKPAD_LAYOUT, PLAY as TRACKPAD_PLAY, SET_PAD as TRACKPAD_SET_PAD, SET_PADS as TRACKPAD_SET_PADS,
+    VIEW as TRACKPAD_VIEW,
+};
 pub use wave::{AudioView, WaveLayout};
 pub use wave_handles::{Handles, WaveHandle};
 
@@ -206,6 +213,8 @@ pub(crate) struct EditorPanel {
     /// The last press on the Follow groove and on the pad, for a double click.
     tight_click: DoubleClick<()>,
     pad_click: DoubleClick<ItemId>,
+    /// The Trackpad view (`trackpad.rs`).
+    pub(crate) trackpad: trackpad::TrackpadView,
 }
 
 impl Default for EditorPanel {
@@ -270,6 +279,7 @@ impl Default for EditorPanel {
             follow_live: false,
             tight_click: DoubleClick::default(),
             pad_click: DoubleClick::default(),
+            trackpad: Default::default(),
         }
     }
 }
@@ -326,6 +336,12 @@ pub struct EditorLayout {
     pub strengths: Vec<(u32, Rect)>,
     /// Step input's button, lit while it is on.
     pub step: Option<Rect>,
+    /// The Trackpad button (in the drum grid), and with its view on Fingers play and Set
+    /// pads; the view itself, left of the grid.
+    pub trackpad_button: Option<Rect>,
+    pub trackpad_play: Option<Rect>,
+    pub trackpad_set: Option<Rect>,
+    pub trackpad: Option<TrackpadLayout>,
     /// The key in force at the playhead, which the keyboard shows and the chooser changes
     /// (a drum grid has none); the changes of key by when they start, which the rows and
     /// notes are marked by; the key's button in the head, and its chooser while it is open.
@@ -692,6 +708,11 @@ impl App {
             wanted.insert(0, ("follow".into(), 56.0));
         }
         if drums {
+            wanted.push(("trackpad".into(), trackpad::BUTTON_W));
+            if self.editor.trackpad.on {
+                wanted.push(("tp_play".into(), trackpad::PLAY_W));
+                wanted.push(("tp_set".into(), trackpad::SET_W));
+            }
             wanted.push(("map".into(), 116.0));
         }
         if !drums {
@@ -707,7 +728,8 @@ impl App {
         let mut out = Vec::new();
         let mut x = from;
         for (what, w) in wanted {
-            let gap = if what == "grid" || what == "piano" && follows || what.starts_with("strength") { 3.0 } else { 10.0 };
+            let grouped = what == "grid" || what == "piano" && follows || what.starts_with("strength") || what == "tp_set";
+            let gap = if grouped { 3.0 } else { 10.0 };
             let left = x + if out.is_empty() { 0.0 } else { gap };
             // The cross has the line's end.
             if left + w > head.right() - panel::BUTTON_H - 8.0 {
@@ -733,6 +755,11 @@ impl App {
         };
         let map = target.as_ref().and_then(|item| self.drum_map_of(item.id));
         let drums = map.is_some();
+        // The Trackpad view takes the left of the body; the grid is beside it, narrower.
+        let pads_view = self.editor.trackpad.on && drums && target.is_some();
+        let whole = inner;
+        let inner =
+            if pads_view { Rect::from_min_max(pos2(inner.left() + trackpad::COLUMN, inner.top()), inner.max) } else { inner };
         let head = panel::line(zone);
         let keys_w = if drums { NAMES_W } else { KEYS_W };
         let body_top = panel::bar_bottom(head) + GAP;
@@ -775,6 +802,10 @@ impl App {
             quantize: None,
             strengths: Vec::new(),
             step: None,
+            trackpad_button: None,
+            trackpad_play: None,
+            trackpad_set: None,
+            trackpad: None,
             key: None,
             key_changes: Vec::new(),
             key_button: None,
@@ -811,8 +842,15 @@ impl App {
                 "channel" => out.channel_button = Some(r),
                 "key" => out.key_button = Some(r),
                 "map" => out.map_button = Some(r),
+                "trackpad" => out.trackpad_button = Some(r),
+                "tp_play" => out.trackpad_play = Some(r),
+                "tp_set" => out.trackpad_set = Some(r),
                 w => out.strengths.extend(w.strip_prefix("strength:").and_then(|s| s.parse().ok()).map(|s| (s, r))),
             }
+        }
+        if let Some(map) = map.filter(|_| pads_view) {
+            let body = Rect::from_min_max(pos2(whole.left(), body_top), pos2(whole.left() + trackpad::COLUMN, whole.bottom()));
+            out.trackpad = Some(self.trackpad_layout_in(body, map));
         }
         if !drums {
             out.key_changes = self.editor_keys();
@@ -1271,6 +1309,9 @@ impl App {
         }
         // The points a band took stay selected; with nothing held, Escape lets go of them too.
         if !matches!(press, EdPress::None) {
+            return true;
+        }
+        if self.trackpad_escape() {
             return true;
         }
         let shown = self.editor_shown();

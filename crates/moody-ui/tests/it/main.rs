@@ -35,5 +35,6 @@ mod rates;
 mod render;
 mod setlist;
 mod showcase;
+mod trackpad;
 mod window;
 mod zone;

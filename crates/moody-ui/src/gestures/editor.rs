@@ -75,6 +75,13 @@ pub(crate) const FOLLOW_TIGHT: Place = Place(Z, "Follow view groove: how closely
 pub(crate) const FOLLOW_DOT: Place = Place(Z, "Section's dot on the pad");
 pub(crate) const FOLLOW_PAD: Place = Place(Z, "The pad away from the dots");
 pub(crate) const FOLLOW_REST: Place = Place(Z, "Follow view elsewhere: the settings' words, the hits");
+// The Trackpad view in the drum grid (16c). Fingers on the trackpad are not the pointer and
+// have no line: the view says what they do.
+pub(crate) const TRACKPAD_BUTTON: Place = Place(Z, "Editor button: Trackpad, in the drum grid");
+pub(crate) const TRACKPAD_MODE: Place = Place(Z, "Trackpad view button: Fingers play or Set pads");
+pub(crate) const TRACKPAD_CHOICE: Place = Place(Z, "Trackpad view chip: a layout, Step input, a drum for the chosen pad");
+pub(crate) const TRACKPAD_PAD: Place = Place(Z, "Pad in the Trackpad view's picture");
+pub(crate) const TRACKPAD_REST: Place = Place(Z, "Trackpad view elsewhere: around the picture, the settings' words");
 
 const BUTTONS: &[Place] = &[
     PIANO_BUTTON,
@@ -95,6 +102,9 @@ const BUTTONS: &[Place] = &[
     FOLLOW_SOURCE,
     FOLLOW_BUTTON,
     FOLLOW_CHOICE,
+    TRACKPAD_BUTTON,
+    TRACKPAD_MODE,
+    TRACKPAD_CHOICE,
 ];
 /// The gain line: a point of it is within 6 points of the pointer, the line within 5.
 const GAIN: &[Place] = &[GAIN_POINT, GAIN_LINE];
@@ -164,6 +174,11 @@ const NO_MENU: &[Place] = &[
     FOLLOW_DOT,
     FOLLOW_PAD,
     FOLLOW_REST,
+    TRACKPAD_BUTTON,
+    TRACKPAD_MODE,
+    TRACKPAD_CHOICE,
+    TRACKPAD_PAD,
+    TRACKPAD_REST,
 ];
 
 /// The controller lane: an event is within 6 points of its dot.
@@ -226,6 +241,14 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[FOLLOW_DOT, FOLLOW_PAD, FOLLOW_TIGHT], Escape, Keys::ANY, "Takes the drag back: the points and how closely are as they were before the press."),
     nothing(&[FOLLOW_REST], Click, Keys::ANY, "the settings' words and the hits are shown only: hits are edited in the Drum grid"),
     nothing(&[FOLLOW_REST], Drag, Keys::ANY, "nothing is there to take"),
+    // The Trackpad view (16c).
+    on(&[TRACKPAD_BUTTON], Click, Keys::ANY, "Shows or hides the Trackpad view, on the press: the trackpad drawn as the pads it is cut into, their settings, and the drum grid beside them, narrower. Shown, the trackpad plays (Fingers play).")
+        .when("Only in the drum grid"),
+    on(&[TRACKPAD_MODE], Click, Keys::ANY, "Fingers play: the trackpad is the pads, the pointer held still, its taps and scrolls drums; Escape, Set pads or Moody leaving the front gives it back. Set pads: the trackpad is the pointer again, and a click on a pad chooses it. On the press."),
+    on(&[TRACKPAD_CHOICE], Click, Keys::ANY, "A layout cuts the trackpad into those pads, each layout keeping its own; Off and On are Step input, as the Step button; a drum gives the chosen pad that row of the map, or Nothing. A change to the pads is a change to the drum map, one undo step."),
+    on(&[TRACKPAD_PAD], Click, Keys::ANY, "Chooses the pad (outlined in Set pads, where the settings list what it can play) and sounds its drum through the track's instrument."),
+    nothing(&[TRACKPAD_PAD, TRACKPAD_REST], Drag, Keys::ANY, "the pads are played with fingers on the trackpad, not dragged"),
+    nothing(&[TRACKPAD_REST], Click, Keys::ANY, "the picture's frame and the settings' words are shown only"),
     // The head's buttons.
     on(&[PIANO_BUTTON], Click, Keys::ANY, "Clears the track's drum map, on the press: the Editor shows the piano roll.")
         .when("While the drum grid is shown; on the piano roll the button does nothing"),
@@ -520,4 +543,5 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[RULER], Escape, Keys::ANY, "Lets go of the playhead, which stays where it got to."),
     on(&[KEY_BUTTON, KEY_ROOT, KEY_SCALE, KEY_FRAME], Escape, Keys::ANY, "Closes the key chooser; a key the press set stays."),
     on(&[REST, PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, STEP, GRID_CHOICE, KEY_NONE, KEY_BESIDE, PIANO_KEY, DRUM_ROW, VELOCITY_LANE, LANE_NAME, VIEW_BUTTON, GAIN_MENU, PITCH_NOTE, PITCH_GROUND], Escape, Keys::ANY, AS_NO_BUTTON),
+    on(&[TRACKPAD_BUTTON, TRACKPAD_MODE, TRACKPAD_CHOICE, TRACKPAD_PAD, TRACKPAD_REST], Escape, Keys::ANY, "As with no button down; while the trackpad plays, Escape gives it back first (Set pads)."),
 ];

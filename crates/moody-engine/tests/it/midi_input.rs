@@ -36,7 +36,7 @@ fn the_simulated_ports_are_listed_once_midi_is_opened() {
     assert!(engine.midi_ports().inputs.is_empty(), "nothing before it is opened");
     engine.set_project(&song.project, &Media::new());
     engine.open_midi();
-    assert_eq!(engine.midi_ports().inputs, [SIM_INPUT, moody_model::TRACKPAD_PORT]);
+    assert_eq!(engine.midi_ports().inputs, [SIM_INPUT], "the trackpad's port is open but not listed");
     assert_eq!(engine.midi_ports().outputs, [moody_engine::SIM_OUTPUT]);
     assert!(!engine.sim_midi("Nowhere", 0.0, [0x90, 60, 100]));
 }

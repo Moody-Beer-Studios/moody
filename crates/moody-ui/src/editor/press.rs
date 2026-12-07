@@ -675,6 +675,9 @@ impl App {
         if layout.audio.is_some() && self.wave_head_press(p, layout, &item) {
             return;
         }
+        if self.trackpad_press(p, layout) {
+            return;
+        }
         // The key's chooser takes the press while it is open; one beside it closes it.
         if let Some(menu) = &layout.key_menu {
             self.editor.key_menu = false;

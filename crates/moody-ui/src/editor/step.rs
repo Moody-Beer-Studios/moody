@@ -2,6 +2,8 @@
 //! track's MIDI input is written at the Editor's playhead, a step of the Editor's grid
 //! long, and the playhead moves on a step. `→` leaves a rest, `←` goes back a step, `⌫`
 //! takes back the last step written, `⇥` ties it on by a step; `Esc` or the button ends it.
+//! The trackpad's drums (`trackpad.rs`) are a chord while any finger is down: the step is
+//! written when every finger has lifted, so a chord can be built a finger at a time.
 
 use crate::app::App;
 use eframe::egui::Key;
@@ -93,7 +95,10 @@ impl App {
         }
         for note in self.engine.step_notes() {
             let step = self.editor.step.as_mut().expect("on");
-            if step.chord.first().is_some_and(|f| note.at_ns.saturating_sub(f.at_ns) > CHORD_NS) {
+            // A keyboard's chord is what comes within 50 ms; the trackpad's, what comes
+            // before its fingers lift. One never joins the other's.
+            let apart = |f: &StepNote| f.pad != note.pad || !note.pad && note.at_ns.saturating_sub(f.at_ns) > CHORD_NS;
+            if step.chord.first().is_some_and(apart) {
                 self.write_step();
             }
             let step = self.editor.step.as_mut().expect("on");
@@ -103,7 +108,12 @@ impl App {
             step.chord.push(note);
         }
         let step = self.editor.step.as_ref().expect("on");
-        if !step.chord.is_empty() && now - step.since >= CHORD_SECS {
+        let whole = match step.chord.first() {
+            None => false,
+            Some(first) if first.pad => self.trackpad_fingers() == 0,
+            Some(_) => now - step.since >= CHORD_SECS,
+        };
+        if whole {
             self.write_step();
         }
     }
