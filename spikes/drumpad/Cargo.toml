@@ -1,0 +1,36 @@
+[package]
+name = "moody-drumpad-spike"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Every dependency is in Moody's build already (eframe, cpal, and objc2 through winit).
+[dependencies]
+eframe = "0.37.0"
+cpal = "0.18.2"
+
+[dev-dependencies]
+# A look at the window, drawn offscreen as moody-ui's rig does.
+egui_kittest = { version = "0.37.0", features = ["wgpu"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "block2",
+    "objc2-core-foundation",
+    "NSApplication",
+    "NSEvent",
+    "NSResponder",
+    "NSTouch",
+    "NSView",
+    "NSWindow",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSSet", "NSEnumerator", "NSArray", "NSObject"] }
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+split-debuginfo = "packed"

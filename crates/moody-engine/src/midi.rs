@@ -266,6 +266,9 @@ pub(crate) struct MidiRt {
     /// For the block being mixed: now, and when its first frame is heard, on the device's
     /// clock. None offline and before a device stamps a buffer: nothing goes to a port.
     clock: Option<(u64, u64)>,
+    /// `track_key` of the track the trackpad plays (`#trackpad`), 0 for none: it plays the
+    /// trackpad's port through its instrument whether or not it is armed.
+    pad: u64,
 }
 
 /// A port's message at the time it is to leave.
@@ -291,6 +294,7 @@ impl MidiRt {
             run: 0,
             out,
             clock: None,
+            pad: 0,
         };
         (rt, taken, sent)
     }
@@ -336,6 +340,11 @@ impl MidiRt {
                 on: false,
             });
         }
+    }
+
+    /// The track the trackpad plays, by `track_key`; 0 for none.
+    pub(crate) fn set_pad(&mut self, track: u64) {
+        self.pad = track;
     }
 
     /// The transport jumped or started or stopped: what the plan started ends.
@@ -488,6 +497,7 @@ impl MidiRt {
         until: f64,
         jumped: bool,
     ) -> std::ops::Range<usize> {
+        let pad = self.pad != 0 && self.pad == midi.track;
         let Self { buf, live, input, chase, sounding, tried, .. } = self;
         buf.clear();
         let ports = input.as_ref().map(|i| i.ports.as_slice()).unwrap_or(&[]);
@@ -506,7 +516,7 @@ impl MidiRt {
             offs(buf, &mut s.played, 0);
             s.flush_played = false;
         }
-        if s.flush_live || midi.thru.is_none() {
+        if s.flush_live || midi.thru.is_none() && !pad {
             offs(buf, &mut s.live, 0);
             s.flush_live = false;
         }
@@ -516,10 +526,12 @@ impl MidiRt {
             chase_into(buf, chase, &midi.events[..first]);
         }
         let thru_from = buf.len();
-        if let Some(thru) = &midi.thru {
+        if midi.thru.is_some() || pad {
             for (port, bytes) in live.iter() {
                 let name = ports.get(*port as usize).map_or("", String::as_str);
-                if thru.hears(name, bytes[0] & 15) && buf.len() < EVENTS {
+                let heard =
+                    midi.thru.as_ref().is_some_and(|t| t.hears(name, bytes[0] & 15)) || pad && name == moody_model::TRACKPAD_PORT;
+                if heard && buf.len() < EVENTS {
                     // To a port: on its channel.
                     let status = to.map_or(bytes[0], |p| (bytes[0] & 0xf0) | p.channel);
                     let e = MidiEvent { frame: 0, bytes: [status, bytes[1], bytes[2]] };

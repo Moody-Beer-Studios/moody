@@ -366,6 +366,10 @@ fn parse_control(text: &str) -> Result<Control, String> {
     Ok(Control { at, ch, kind, value })
 }
 
+/// The trackpad played as drum pads (`#trackpad`): an input port of Moody's own. Every port
+/// does not take it in: only a track that names it, and the track the Editor plays it on.
+pub const TRACKPAD_PORT: &str = "Trackpad";
+
 /// A track's MIDI input (I-1, R-1): the port it hears, or every port, and the channel, or
 /// every channel. A track that has one records MIDI rather than audio, and plays what
 /// comes in through its instrument (`TrackProps::midi_in`).
@@ -382,7 +386,8 @@ pub struct MidiIn {
 impl MidiIn {
     /// Whether an event from `port` on channel `ch` is heard.
     pub fn hears(&self, port: &str, ch: u8) -> bool {
-        self.port.as_deref().is_none_or(|p| p == port) && self.channel.is_none_or(|c| c == ch)
+        let every = port != TRACKPAD_PORT;
+        self.port.as_deref().map_or(every, |p| p == port) && self.channel.is_none_or(|c| c == ch)
     }
 
     /// As the header and menus say it: "All MIDI", "Keys", "Keys · ch 2".

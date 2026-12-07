@@ -204,6 +204,15 @@ impl App {
         if let Some(r) = layout.step {
             button(r, "Step", self.stepping());
         }
+        if let Some(r) = layout.trackpad_button {
+            button(r, "Trackpad", self.editor.trackpad.on);
+        }
+        if let (Some(play), Some(set)) = (layout.trackpad_play, layout.trackpad_set) {
+            crate::kit::button::group(painter, t, play, set);
+            grouped(play, "Fingers play", !self.editor.trackpad.setting);
+            grouped(set, "Set pads", self.editor.trackpad.setting);
+        }
+        self.draw_trackpad(painter, layout, hover);
 
         self.draw_editor_ruler(painter, layout);
         self.draw_item_ends(painter, layout, &item, hover);

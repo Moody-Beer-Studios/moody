@@ -758,6 +758,13 @@ const KIT: [(u8, &[&str], &[&str]); 7] = [
 /// Where `map` puts each piece the rule plays, as `follow.new`'s kit argument: gm:key pairs.
 /// General MIDI's own keys are left out, as is a piece the map has no row for.
 pub(crate) fn kit_of(map: &crate::drummap::DrumMap) -> String {
+    let out = kit_pairs(map);
+    out.into_iter().filter(|(g, k)| g != k).map(|(g, k)| format!("{g}:{k}")).collect::<Vec<_>>().join(",")
+}
+
+/// Where `map` puts each piece the rule plays, found by its rows' names: (General MIDI's key,
+/// the map's), a piece the map has no row for left out.
+pub(crate) fn kit_pairs(map: &crate::drummap::DrumMap) -> Vec<(u8, u8)> {
     let rows: Vec<(u8, String)> = map.notes.iter().map(|(p, n)| (*p, n.to_lowercase())).collect();
     let words = |name: &str| name.split(|c: char| !c.is_alphanumeric()).map(str::to_string).collect::<Vec<_>>();
     let says = |name: &str, w: &str| if w.contains(' ') { name.contains(w) } else { words(name).iter().any(|x| x == w) };
@@ -787,7 +794,7 @@ pub(crate) fn kit_of(map: &crate::drummap::DrumMap) -> String {
             out.push((gm_key, *key));
         }
     }
-    out.into_iter().filter(|(g, k)| g != k).map(|(g, k)| format!("{g}:{k}")).collect::<Vec<_>>().join(",")
+    out
 }
 
 impl App {
@@ -867,10 +874,8 @@ mod kit_tests {
 
     #[test]
     fn a_map_s_rows_are_found_by_their_names_and_general_midi_needs_no_kit() {
-        let map = |rows: &[(u8, &str)]| crate::drummap::DrumMap {
-            name: "Kit".into(),
-            notes: rows.iter().map(|(p, n)| (*p, n.to_string())).collect(),
-            file: None,
+        let map = |rows: &[(u8, &str)]| {
+            crate::drummap::DrumMap::new("Kit", rows.iter().map(|(p, n)| (*p, n.to_string())).collect(), None)
         };
         let studio = map(&[
             (24, "Kick"),

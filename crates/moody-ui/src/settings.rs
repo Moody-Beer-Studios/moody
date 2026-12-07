@@ -31,7 +31,7 @@ pub(crate) enum Shape {
 /// The sections the settings window lists the settings under, in its order. The file is
 /// flat and knows nothing of them.
 pub(crate) const SECTIONS: &[&str] =
-    &["Appearance", "Timeline", "Playback", "Recording", "Plug-ins", "Files", "Comments", "Reports"];
+    &["Appearance", "Timeline", "Playback", "Recording", "Trackpad", "Plug-ins", "Files", "Comments", "Reports"];
 
 pub(crate) struct SettingDef {
     /// One of `SECTIONS`.
@@ -209,6 +209,20 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         "Capture length",
         "Minutes of each armed track's input kept for Capture (shift+R): a mono track takes 11.5 MB a minute at 48 kHz",
         number 0.5 to 60.0, 5.0
+    ),
+    setting!(
+        "Trackpad",
+        "trackpad_listen_ms",
+        "Listen to a hit",
+        "Milliseconds a finger on the trackpad's drums is listened to before it sounds: shorter sounds sooner, longer hears better how hard it landed",
+        number 0.0 to 30.0, 12.0
+    ),
+    setting!(
+        "Trackpad",
+        "trackpad_hold_pointer",
+        "Hold the pointer still",
+        "While the trackpad plays drums the pointer stays where it was, so that drumming neither moves it nor clicks somewhere else",
+        one of &["on", "off"], "on"
     ),
     setting!(
         "Plug-ins",

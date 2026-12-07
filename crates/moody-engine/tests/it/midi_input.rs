@@ -36,7 +36,7 @@ fn the_simulated_ports_are_listed_once_midi_is_opened() {
     assert!(engine.midi_ports().inputs.is_empty(), "nothing before it is opened");
     engine.set_project(&song.project, &Media::new());
     engine.open_midi();
-    assert_eq!(engine.midi_ports().inputs, [SIM_INPUT]);
+    assert_eq!(engine.midi_ports().inputs, [SIM_INPUT], "the trackpad's port is open but not listed");
     assert_eq!(engine.midi_ports().outputs, [moody_engine::SIM_OUTPUT]);
     assert!(!engine.sim_midi("Nowhere", 0.0, [0x90, 60, 100]));
 }
@@ -190,4 +190,57 @@ fn a_note_sounded_from_the_window_plays_for_its_length_and_is_not_recorded() {
     assert!((f - hz(62)).abs() < 0.5, "{f}");
     let takes = engine.finish_midi(0.0, 1.0);
     assert!(takes.iter().all(|t| t.notes.is_empty()), "nothing of it is recorded");
+}
+
+#[test]
+fn the_trackpad_plays_the_track_it_is_given_armed_or_not_and_no_other() {
+    let mut song = Song::new();
+    let mut engine = engine(&song);
+    let pad = engine.trackpad_in();
+    engine.advance(0.05);
+    assert!(pad.send([0x99, 69, 127]), "the port is open");
+    let x = left(&engine.advance_heard(0.1));
+    assert!(x.iter().all(|s| *s == 0.0), "no track plays it yet");
+    pad.send([0x89, 69, 0]);
+    // An armed track that hears every port still does not hear the trackpad.
+    armed(&mut song, true);
+    engine.set_project(&song.project, &Media::new());
+    engine.advance(0.05);
+    pad.send([0x90, 69, 127]);
+    let x = left(&engine.advance_heard(0.1));
+    assert!(x.iter().all(|s| *s == 0.0), "every port leaves the trackpad out");
+    pad.send([0x80, 69, 0]);
+    armed(&mut song, false);
+    engine.set_project(&song.project, &Media::new());
+    engine.set_trackpad(Some(song.track));
+    engine.advance(0.05);
+    pad.send([0x90, 69, 127]);
+    let x = left(&engine.advance_heard(0.2));
+    let at = onset(&x, 0).expect("the track the trackpad plays hears it, not armed");
+    let f = crate::midi::frequency(&x, at + 100, at + 4800);
+    assert!((f - hz(69)).abs() < 0.1, "{f}");
+    pad.send([0x80, 69, 0]);
+    engine.set_trackpad(None);
+    engine.advance(0.1);
+    pad.send([0x90, 72, 127]);
+    let x = left(&engine.advance_heard(0.1));
+    assert!(x.iter().all(|s| *s == 0.0), "given back, not heard");
+}
+
+#[test]
+fn step_input_hears_the_trackpad_while_it_plays_a_track_and_marks_its_notes() {
+    let song = Song::new();
+    let mut engine = engine(&song);
+    let pad = engine.trackpad_in();
+    engine.set_step_midi(Some(MidiIn::default()));
+    pad.send([0x90, 36, 100]);
+    engine.advance(0.02);
+    assert!(engine.step_notes().is_empty(), "not while it plays no track");
+    engine.set_trackpad(Some(song.track));
+    pad.send([0x90, 38, 90]);
+    engine.sim_midi(SIM_INPUT, 0.0, [0x90, 40, 80]);
+    engine.advance(0.02);
+    let notes = engine.step_notes();
+    let got: Vec<_> = notes.iter().map(|n| (n.pitch, n.pad)).collect();
+    assert_eq!(got, [(38, true), (40, false)]);
 }

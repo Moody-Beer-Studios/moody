@@ -1456,6 +1456,21 @@ impl Engine {
         self.midi.set_step(input);
     }
 
+    /// The track the trackpad plays while Fingers play is on (the Editor's), or `None`:
+    /// that track hears the Trackpad port armed or not, and step input hears it too.
+    pub fn set_trackpad(&mut self, track: Option<TrackId>) {
+        self.midi.set_pad(track);
+        if track.is_some() {
+            self.open_midi();
+        }
+        self.control.send(Cmd::Trackpad(track.map_or(0, crate::midi::track_key)));
+    }
+
+    /// Where the trackpad's hits go in: the Trackpad port.
+    pub fn trackpad_in(&self) -> crate::midi_io::TrackpadIn {
+        self.midi.trackpad_in()
+    }
+
     /// The notes struck for step input since the last call, oldest first.
     pub fn step_notes(&mut self) -> Vec<crate::midi_io::StepNote> {
         self.midi.step_notes()

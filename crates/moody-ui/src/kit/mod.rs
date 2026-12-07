@@ -42,6 +42,7 @@
 //! | the status line's pieces and message | `status.rs` | `status` | as built |
 //! | a parameter's row (a built-in's, a plug-in's), a switch's or a choice's | `param.rs` | `plugins`, `mixer` | as built |
 //! | the pad a drum part's sections are placed on, a section's dot, the line through them | `pad.rs` | `follow` | as built |
+//! | the trackpad cut into pads, a pad lit by a hit, one chosen, one empty | `trackpad.rs` | `trackpad` | as built |
 
 pub(crate) mod button;
 pub(crate) mod comment;
@@ -58,6 +59,7 @@ pub mod sheet;
 pub(crate) mod state;
 pub(crate) mod status;
 pub(crate) mod tooltip;
+pub(crate) mod trackpad;
 pub(crate) mod value;
 
 pub(crate) use icon::Icon;

@@ -73,6 +73,7 @@ mod tips;
 mod titlebar;
 mod topbar;
 mod tracklist;
+mod trackpad;
 mod viewfile;
 mod visibility;
 
@@ -85,7 +86,7 @@ pub use commentlist::{CommentListLayout, Filter as CommentFilter};
 pub use comments::{CommentPin, ConversationLayout, PinOn};
 pub use editor::{
     AudioView, Dot as FollowDot, EditorLane, EditorLayout, EditorRow, FollowLayout, FormantHandle, Found, LaneShows, NoteEnd,
-    PitchButton, PitchCut, PitchLayout, WaveLayout, note_label,
+    PitchButton, PitchCut, PitchLayout, TrackpadLayout, WaveLayout, note_label,
 };
 pub use feedback::FeedbackLayout;
 pub use freeze::FreezeState;
@@ -113,6 +114,7 @@ pub use settingswindow::{Place, PlaceTab, SettingsLayout, SettingsRow};
 pub use timeline::{AutoRowLayout, HeaderLayout, HeaderSet};
 pub use topbar::{BarLayout, GaveWay};
 pub use tracklist::{TrackListChip, TrackListLayout, TrackListRow};
+pub use trackpad::Layout as PadLayout;
 
 use eframe::egui;
 
@@ -135,6 +137,8 @@ pub fn run(options: Options) -> Result<(), String> {
         // ⌘= / ⌘- belong to the timeline, not to egui's whole-interface zoom.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let mut app = App::new(options);
+        // The trackpad's fingers are read in the real window only, once its drums play.
+        app.trackpad.in_window(cc.egui_ctx.clone());
         // Each plug-in in a helper process of its own, which is this binary run again, unless
         // the environment asks for this process (`MOODY_PLUGIN_HOST=process`). Set here and
         // not in `App::new`, which the tests use: theirs host in process.

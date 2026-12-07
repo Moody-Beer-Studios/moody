@@ -136,6 +136,9 @@ pub enum Cmd {
         bytes: [u8; 3],
         frames: u32,
     },
+    /// The track the trackpad plays (`midi::track_key`), or 0 for none: it hears the
+    /// Trackpad port armed or not.
+    Trackpad(u64),
 }
 
 /// The monitor section as the audio thread applies it to the master's outputs, and to
@@ -852,6 +855,7 @@ impl Processor {
                     }
                 }
                 Cmd::Try { track, bytes, frames } => self.midi.try_note(track, bytes, frames),
+                Cmd::Trackpad(track) => self.midi.set_pad(track),
             }
         }
     }

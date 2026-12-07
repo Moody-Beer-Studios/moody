@@ -14,15 +14,20 @@
 //! [[note]]
 //! pitch = 38
 //! name = "Snare"
-//! ```
+//!
+//! [pads]                # the trackpad's pads (`trackpad/`): the layout chosen, and
+//! layout = "2x4"        # what each pad of a layout plays, by its row's name, the
+//! "2x4" = ["Kick", "Snare", "Low tom", "High tom", "Closed HH", "Open HH", "Ride", ""]
+//! ```                   # nearest row first, left to right; "" plays nothing
 //!
 //! A file with mistakes is used as far as it goes: a note that cannot be used is left out
 //! and reported with its place, a file that cannot be read at all is left out and reported,
 //! beside the keymap's and the macros' problems. Nothing in one stops the window.
 
+use crate::trackpad::Layout;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
-use toml_edit::{ArrayOfTables, Document, DocumentMut, Item, Table, value};
+use toml_edit::{Array, ArrayOfTables, Document, DocumentMut, Item, Table, value};
 
 /// The built-in map's name, as a track names it.
 pub(crate) const GENERAL_MIDI: &str = "General MIDI";
@@ -49,11 +54,56 @@ pub(crate) struct DrumMap {
     pub notes: Vec<(u8, String)>,
     /// The file it was read from; None for the built-in General MIDI.
     pub file: Option<PathBuf>,
+    /// The trackpad's pads, as chosen; what is not is found from the rows' names.
+    pub pads: MapPads,
+}
+
+/// The trackpad's pads a map keeps: the layout chosen, and per layout what each pad plays,
+/// by its row's name ("" for nothing), the pads counted along the nearest row first.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct MapPads {
+    pub layout: Option<Layout>,
+    pub set: Vec<(Layout, Vec<String>)>,
 }
 
 impl DrumMap {
+    pub fn new(name: impl Into<String>, notes: Vec<(u8, String)>, file: Option<PathBuf>) -> DrumMap {
+        DrumMap { name: name.into(), notes, file, pads: MapPads::default() }
+    }
+
     pub fn name_of(&self, pitch: u8) -> Option<&str> {
         self.notes.iter().find(|(p, _)| *p == pitch).map(|(_, n)| n.as_str())
+    }
+
+    /// The layout the trackpad is cut into: 2 × 4 until one is chosen.
+    pub fn pad_layout(&self) -> Layout {
+        self.pads.layout.unwrap_or(Layout::TwoByFour)
+    }
+
+    /// What each pad of `layout` plays: as chosen, else found from the rows' names (kick at
+    /// the near left, the snare beside it, toms to the right, hats and cymbals far away).
+    pub fn pad_pitches(&self, layout: Layout) -> Vec<Option<u8>> {
+        if let Some((_, names)) = self.pads.set.iter().find(|(l, _)| *l == layout) {
+            let pitch = |name: &String| self.notes.iter().find(|(_, n)| n == name).map(|(p, _)| *p);
+            return (0..layout.pads()).map(|i| names.get(i).and_then(pitch)).collect();
+        }
+        let found = crate::editor::kit_pairs(self);
+        layout.defaults().iter().map(|gm| gm.and_then(|gm| found.iter().find(|(g, _)| *g == gm).map(|(_, k)| *k))).collect()
+    }
+
+    /// Sets what pad `pad` of `layout` plays (None: nothing), keeping the others as they
+    /// play now.
+    pub fn set_pad(&mut self, layout: Layout, pad: usize, pitch: Option<u8>) {
+        let mut names: Vec<String> = self
+            .pad_pitches(layout)
+            .into_iter()
+            .map(|p| p.and_then(|p| self.name_of(p)).unwrap_or_default().to_string())
+            .collect();
+        if let Some(name) = names.get_mut(pad) {
+            *name = pitch.and_then(|p| self.name_of(p)).unwrap_or_default().to_string();
+        }
+        self.pads.set.retain(|(l, _)| *l != layout);
+        self.pads.set.push((layout, names));
     }
 }
 
@@ -108,7 +158,7 @@ pub(crate) fn general_midi() -> DrumMap {
         (80, "Mute triangle"),
         (81, "Open triangle"),
     ];
-    DrumMap { name: GENERAL_MIDI.into(), notes: ROWS.iter().map(|(p, n)| (*p, n.to_string())).collect(), file: None }
+    DrumMap::new(GENERAL_MIDI, ROWS.iter().map(|(p, n)| (*p, n.to_string())).collect(), None)
 }
 
 /// The line of the first thing written at or after the byte `at` of `text`: a table's span
@@ -133,6 +183,7 @@ pub(crate) fn parse(stem: &str, text: &str) -> (Option<DrumMap>, Vec<String>) {
     };
     let mut name = stem.to_string();
     let mut notes: Vec<(u8, String)> = Vec::new();
+    let mut pads = MapPads::default();
     let place = |item: &Item| item.span().map(|s| format!("line {}", line_of(text, s.start)));
     for (key, item) in doc.iter() {
         match key {
@@ -167,9 +218,35 @@ pub(crate) fn parse(stem: &str, text: &str) -> (Option<DrumMap>, Vec<String>) {
                     }
                 }
             }
+            "pads" => {
+                let at = place(item).map(|p| format!("{p}: ")).unwrap_or_default();
+                let Some(table) = item.as_table() else {
+                    problems.push(format!("{at}the pads are a table, [pads]"));
+                    continue;
+                };
+                for (key, value) in table.iter() {
+                    if key == "layout" {
+                        match value.as_str().and_then(Layout::from_key) {
+                            Some(l) => pads.layout = Some(l),
+                            None => problems.push(format!("{at}the pads' layout is one of 3c, 2x3, 2x4, 3x4")),
+                        }
+                        continue;
+                    }
+                    let Some(layout) = Layout::from_key(key) else {
+                        problems.push(format!("{at}\"{key}\" is not a layout of the pads (3c, 2x3, 2x4, 3x4)"));
+                        continue;
+                    };
+                    let names: Option<Vec<String>> =
+                        value.as_array().map(|a| a.iter().map(|v| v.as_str().unwrap_or("").trim().to_string()).collect());
+                    match names {
+                        Some(names) => pads.set.push((layout, names)),
+                        None => problems.push(format!("{at}the pads of {key} are a list of rows' names")),
+                    }
+                }
+            }
             other => {
                 let at = place(item).map(|p| format!("{p}: ")).unwrap_or_default();
-                problems.push(format!("{at}\"{other}\" is not understood (name, [[note]])"));
+                problems.push(format!("{at}\"{other}\" is not understood (name, [[note]], [pads])"));
             }
         }
     }
@@ -177,7 +254,7 @@ pub(crate) fn parse(stem: &str, text: &str) -> (Option<DrumMap>, Vec<String>) {
         problems.push("it names no notes, so it is left out".into());
         return (None, problems);
     }
-    (Some(DrumMap { name, notes, file: None }), problems)
+    (Some(DrumMap { name, notes, file: None, pads }), problems)
 }
 
 /// The text of `map`'s file, written over `old` (the file as it was) so that its comments
@@ -203,6 +280,35 @@ pub(crate) fn write(map: &DrumMap, old: Option<&str>) -> String {
         notes.push(table);
     }
     doc["note"] = Item::ArrayOfTables(notes);
+    if map.pads == MapPads::default() {
+        doc.remove("pads");
+    } else {
+        let mut table = doc.get("pads").and_then(Item::as_table).cloned().unwrap_or_default();
+        match map.pads.layout {
+            Some(l) if table.get("layout").and_then(Item::as_str) != Some(l.key()) => table["layout"] = value(l.key()),
+            Some(_) => {}
+            None => {
+                table.remove("layout");
+            }
+        }
+        for layout in Layout::ALL {
+            match map.pads.set.iter().find(|(l, _)| *l == layout) {
+                Some((_, names)) => {
+                    let list: Array = names.iter().map(String::as_str).collect();
+                    let same = table.get(layout.key()).and_then(Item::as_array).is_some_and(|a| {
+                        a.len() == names.len() && a.iter().zip(names).all(|(v, n)| v.as_str() == Some(n.as_str()))
+                    });
+                    if !same {
+                        table[layout.key()] = value(list);
+                    }
+                }
+                None => {
+                    table.remove(layout.key());
+                }
+            }
+        }
+        doc["pads"] = Item::Table(table);
+    }
     doc.to_string()
 }
 
@@ -370,5 +476,37 @@ mod tests {
         assert!(maps.problems.iter().any(|p| p.starts_with("drum-maps/broken.toml: line 1")), "{:?}", maps.problems);
         assert!(!maps.watch(&dir, 2.0), "nothing changed");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_pads_are_found_by_name_until_chosen_and_kept_in_the_file_by_name() {
+        let gm = general_midi();
+        assert_eq!(gm.pad_layout(), Layout::TwoByFour);
+        assert_eq!(gm.pad_pitches(Layout::Three), [Some(36), Some(38), Some(42)]);
+        let text = "name = \"Kit\"\n# my kit\n[[note]]\npitch = 24\nname = \"Kick\"\n[[note]]\npitch = 26\nname = \"Snare\"\n";
+        let (map, problems) = parse("kit", text);
+        let mut map = map.unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(
+            map.pad_pitches(Layout::TwoByThree),
+            [Some(24), Some(26), None, None, None, None],
+            "what the map lacks is empty"
+        );
+        map.set_pad(Layout::Three, 2, Some(24));
+        map.pads.layout = Some(Layout::Three);
+        let written = write(&map, Some(text));
+        assert!(written.contains("# my kit"), "{written}");
+        assert!(written.contains("[pads]\nlayout = \"3c\"\n3c = [\"Kick\", \"Snare\", \"Kick\"]"), "{written}");
+        let (again, problems) = parse("kit", &written);
+        assert!(problems.is_empty(), "{problems:?}");
+        let again = again.unwrap();
+        assert_eq!(again, DrumMap { file: None, ..map.clone() });
+        assert_eq!(again.pad_layout(), Layout::Three);
+        assert_eq!(again.pad_pitches(Layout::Three), [Some(24), Some(26), Some(24)]);
+        // Taking the choice away takes the table away.
+        map.pads = MapPads::default();
+        assert!(!write(&map, Some(&written)).contains("pads"));
+        let (_, problems) = parse("kit", "[[note]]\npitch = 36\nname = \"Kick\"\n[pads]\nlayout = \"9x9\"\n5x5 = []\n");
+        assert_eq!(problems.len(), 2, "{problems:?}");
     }
 }
