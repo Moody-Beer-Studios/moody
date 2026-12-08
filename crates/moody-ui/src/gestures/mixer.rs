@@ -56,6 +56,7 @@ pub(crate) const LOUDNESS_RESET: Place = Place(P, "Reset of the loudness meter")
 pub(crate) const PICTURE: Place = Place(P, "A built-in's picture elsewhere");
 pub(crate) const CONVOLUTION: Place = Place(P, "A convolution's picture");
 pub(crate) const CAB: Place = Place(P, "A cab's picture");
+pub(crate) const AMP: Place = Place(P, "An amp's picture");
 pub(crate) const TAP: Place = Place(P, "A tap in a multi-tap's pattern");
 pub(crate) const STEP: Place = Place(P, "An empty step of a multi-tap's pattern");
 
@@ -101,7 +102,7 @@ const AT_ONCE: &[Place] = &[
     STEP,
 ];
 /// Where a press does nothing at all.
-const DEAD: &[Place] = &[MASTER_REST, AROUND, LINE, MONITOR_REST, PANEL_HEAD, LIST_REST, PICTURE, CONVOLUTION, CAB];
+const DEAD: &[Place] = &[MASTER_REST, AROUND, LINE, MONITOR_REST, PANEL_HEAD, LIST_REST, PICTURE, CONVOLUTION, CAB, AMP];
 /// The rows of the detail column's list.
 const LIST: &[Place] = &[PARAM_ROW, PARAM_VALUE, TOGGLE_ROW, CHOICE_ROW, LIST_REST, PLUGIN_ROW];
 const NO_MENU: &[Place] = &[
@@ -134,6 +135,7 @@ const NO_MENU: &[Place] = &[
     PICTURE,
     CONVOLUTION,
     CAB,
+    AMP,
 ];
 
 /// Where the press is over once it has acted, or never was one.
@@ -166,6 +168,7 @@ const OVER: &[Place] = &[
     PICTURE,
     CONVOLUTION,
     CAB,
+    AMP,
 ];
 
 const ANY: Keys = Keys::ANY;
@@ -321,6 +324,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Anywhere in the picture"),
     on(&[LOUDNESS_RESET], Click, ANY, "Starts the loudness meter's reading anew, on the press."),
     on(&[CONVOLUTION], Drop, ANY, "Takes the first WAV file dropped as the convolution's response (Response: File), an undo step. Another kind of file is refused with a message, and is not imported as a track."),
+    on(&[AMP], Drop, ANY, "Takes the first .nam file dropped as the amp's capture (Model: Capture), an undo step. Another kind of file is refused with a message, and is not imported as a track."),
     on(&[CAB], Drop, ANY, "Takes the first WAV file dropped as the cab's Response A (File), an undo step: a cab IR from a pack. Another kind of file is refused with a message, and is not imported as a track."),
     // Escape while the button is down.
     on(&[MUTE, SOLO, ARM], Escape, ANY, "Takes the press and its swipe back: every switch is as it was and there is no undo step."),

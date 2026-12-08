@@ -951,3 +951,36 @@ fn the_cab_draws_its_two_responses_and_takes_a_wav_dropped_as_response_a() {
     let texts = rig.texts_in(params.rect);
     assert!(texts.iter().any(|t| t == "A Green 4x12 · B 4×12 closed, 30 %"), "{texts:?}");
 }
+
+#[test]
+fn the_amp_draws_its_voice_and_tone_and_takes_a_nam_file_dropped_as_its_capture() {
+    let mut rig = Rig::simulated("look-amp", vec![wav("look-amp-one.wav")]);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "amp" }));
+    rig.open_mixer();
+    rig.key(Key::Space, Modifiers::NONE);
+    rig.click(rig.strip(0).fx[0].1.center(), Modifiers::NONE);
+    rig.wait(0.5);
+    let params = rig.mixer().params.unwrap();
+    rig.look_at("amp", params.rect);
+    let texts = rig.texts_in(params.rect);
+    for want in ["Moody Crunch", "Moody's own · drop a .nam file here", "Presence", "Sag"] {
+        assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+    }
+    // A capture of the simplest kind: an impulse response, as a .nam file.
+    let file = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("Plexi crunch.nam");
+    let nam = r#"{"version":"0.5.4","architecture":"Linear","config":{"receptive_field":2,"bias":false},"weights":[0.5,0.25],"sample_rate":48000}"#;
+    std::fs::write(&file, nam).unwrap();
+    rig.drop_file(&file, params.view.unwrap().center());
+    assert_eq!(rig.tracks().len(), 1, "the file is not a track");
+    let slot = &rig.tracks()[0].props.fx[0];
+    assert_eq!(slot.file.as_deref(), Some(file.to_string_lossy().as_ref()));
+    let moody_model::FxKind::Builtin { params: values, .. } = &slot.kind else { panic!() };
+    assert_eq!(values.get("model"), Some(&(moody_dsp::fx::amp::CAPTURE as f64)));
+    rig.wait(0.5);
+    let params = rig.mixer().params.unwrap();
+    rig.look_at("amp-capture", params.rect);
+    let texts = rig.texts_in(params.rect);
+    for want in ["Plexi crunch.nam", "neural capture · Linear · 48 kHz", "Capture"] {
+        assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+    }
+}

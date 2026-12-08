@@ -59,7 +59,7 @@ impl App {
         ui.ctx().request_repaint_after(Duration::from_millis(30));
         let pointer = self.drag_pointer(ui.ctx(), f);
         // Over the Media panel a file relinks: it imports nothing.
-        // Over a convolution's or a cab's picture it is the response.
+        // Over a convolution's, a cab's or an amp's picture it is what it plays.
         if pointer.is_some_and(|p| self.zone.of(Lower::Media).contains(p) || self.file_taker_at(p).is_some()) {
             return;
         }

@@ -303,6 +303,7 @@ impl App {
                 Some("analyser") => places::ANALYSER,
                 Some("convolution") => places::CONVOLUTION,
                 Some("cab") => places::CAB,
+                Some("amp") => places::AMP,
                 Some("multi_tap") => match self.tap_in(params, p) {
                     Some(tap) if tap.level > 0.0 => places::TAP,
                     Some(_) => places::STEP,
@@ -723,6 +724,7 @@ impl App {
             "overdrive" => fxview::draw_drive(painter, t, view, DriveKind::Overdrive, &value, readout.as_deref()),
             "distortion" => fxview::draw_drive(painter, t, view, DriveKind::Distortion, &value, readout.as_deref()),
             "fuzz" => fxview::draw_drive(painter, t, view, DriveKind::Fuzz, &value, readout.as_deref()),
+            "amp" => fxview::draw_amp(painter, t, view, &value, readout.as_deref(), slot.file.as_deref()),
             "cab" => fxview::draw_cab(painter, t, view, &value, readout.as_deref(), slot.file.as_deref()),
             "chorus" => fxview::draw_chorus(painter, t, view, &value),
             "flanger" => fxview::draw_flanger(painter, t, view, &value),

@@ -1251,3 +1251,21 @@ fn a_distorted_guitar_through_each_of_moodys_cabs_loses_its_fizz() {
         assert!((wet - was).abs() < 8.0, "{name}: {wet:.1} against {was:.1} dB");
     }
 }
+
+// ---- The amp: Moody's voices into a cab ------------------------------------------------
+
+#[test]
+fn a_strummed_guitar_through_each_amp_voice_and_a_cab() {
+    let dry = strums(4.0);
+    for (n, name) in ["clean", "crunch", "lead"].into_iter().enumerate() {
+        let mut doc = Doc::of(dry.clone());
+        doc.track(None, true, |p| p.fx = vec![fx("amp", &[("model", n as f64)]), fx("cab", &[])]);
+        let mut engine = doc.engine();
+        engine.play();
+        let heard = engine.advance_heard(4.0);
+        hear("listen-amps", name, &heard, RATE);
+        let peak = heard.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+        let level = rms_db(&mono(&heard));
+        assert!(peak < 0.9 && level > -40.0, "{name}: peak {peak}, {level:.1} dB");
+    }
+}

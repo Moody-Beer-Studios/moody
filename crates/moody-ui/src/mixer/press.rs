@@ -17,8 +17,8 @@ impl App {
         let events = self.turned(&pointer);
 
         let layout = self.mixer_layout_in(zone);
-        // A file dropped on a convolution's or a cab's picture is its response, and imports
-        // nothing.
+        // A file dropped on a convolution's, a cab's or an amp's picture is what it plays,
+        // and imports nothing.
         if let Some((fx, place)) = over.and_then(|p| self.file_taker_at(p))
             && self.files_dropped()
         {

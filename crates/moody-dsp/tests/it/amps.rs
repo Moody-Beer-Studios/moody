@@ -1,6 +1,6 @@
 //! The amp and the cab, offline.
 
-use moody_dsp::fx::{Fx, builtin, cab};
+use moody_dsp::fx::{Fx, amp, builtin, cab};
 use std::f64::consts::TAU;
 
 const RATE: f64 = 48_000.0;
@@ -110,4 +110,130 @@ fn a_cabs_file_is_its_first_channel_at_the_rate() {
     let peak = (0..l.len()).max_by(|a, b| l[*a].abs().total_cmp(&l[*b].abs())).unwrap();
     assert_eq!(peak, 480);
     assert!((l[480] - 1.0).abs() < 0.05, "{}", l[480]);
+}
+
+/// The level of `x` at `freq`, dB, by correlation over all of it.
+fn level_at(x: &[f32], freq: f64) -> f64 {
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, v) in x.iter().enumerate() {
+        let a = TAU * freq * i as f64 / RATE;
+        re += *v as f64 * a.cos();
+        im += *v as f64 * a.sin();
+    }
+    20.0 * (2.0 * (re * re + im * im).sqrt() / x.len() as f64).max(1e-12).log10()
+}
+
+/// The amp's tone stack left flat: no knob lifts or cuts.
+const FLAT: [(&str, f64); 4] = [("bass", 50.0), ("mid", 50.0), ("treble", 50.0), ("presence", 0.0)];
+
+fn amp(params: &[(&str, f64)]) -> Box<dyn Fx> {
+    let all: Vec<(&str, f64)> = FLAT.iter().copied().chain(params.iter().copied()).collect();
+    make("amp", &all)
+}
+
+#[test]
+fn the_amps_voices_go_from_clean_to_lead() {
+    // A sine at −12 dB: Clean turned down keeps it nearly clean; Crunch adds; Lead turned up
+    // is all but a square.
+    let s = sine(220.0, 1.0);
+    let third = |params: &[(&str, f64)]| {
+        let out = play(amp(params).as_mut(), &s, &s).0;
+        level_at(&out[4800..], 660.0) - level_at(&out[4800..], 220.0)
+    };
+    let clean = third(&[("model", 0.0), ("gain", 0.0)]);
+    let crunch = third(&[("model", 1.0)]);
+    let lead = third(&[("model", 2.0), ("gain", 100.0)]);
+    assert!(clean < -30.0, "clean {clean:.1} dB");
+    assert!(crunch > clean + 10.0 && lead > -14.0, "crunch {crunch:.1}, lead {lead:.1} dB");
+}
+
+#[test]
+fn the_amps_sides_are_one_and_its_level_stays_near_what_came_in() {
+    let s = sine(220.0, 1.0);
+    let quiet: Vec<f32> = s.iter().map(|v| v * 0.2).collect();
+    for model in 0..3 {
+        let (l, r) = play(amp(&[("model", model as f64)]).as_mut(), &s, &quiet);
+        assert_eq!(l, r);
+        let db = rms_db(&l[4800..]);
+        assert!(db > -30.0 && db < -6.0, "model {model}: {db:.1} dB");
+    }
+}
+
+#[test]
+fn sag_pulls_the_power_stage_down_while_it_is_played_hard() {
+    let s = sine(110.0, 1.0);
+    let loud: Vec<f32> = s.iter().map(|v| v * 3.0).collect();
+    let mut fx = amp(&[("model", 2.0), ("gain", 80.0), ("sag", 100.0)]);
+    play(fx.as_mut(), &loud, &loud);
+    let sagged = fx.readout().unwrap().get(amp::SAG_DB);
+    let mut fx = amp(&[("model", 2.0), ("gain", 80.0), ("sag", 0.0)]);
+    play(fx.as_mut(), &loud, &loud);
+    assert!(sagged < -3.0, "{sagged:.1} dB");
+    assert_eq!(fx.readout().unwrap().get(amp::SAG_DB), 0.0);
+}
+
+/// A capture of the simplest kind: a Linear model (an impulse response) of these taps.
+fn linear_nam(taps: &[f32], rate: f64) -> Vec<u8> {
+    let weights: Vec<String> = taps.iter().map(|t| t.to_string()).collect();
+    format!(
+        r#"{{"version":"0.5.4","architecture":"Linear","config":{{"receptive_field":{},"bias":false}},"weights":[{}],"sample_rate":{rate}}}"#,
+        taps.len(),
+        weights.join(",")
+    )
+    .into_bytes()
+}
+
+fn capture(bytes: Vec<u8>, params: &[(&str, f64)]) -> Box<dyn Fx> {
+    let b = builtin("amp").unwrap();
+    let mut fx = b.make();
+    fx.take_bytes(bytes);
+    fx.prepare(RATE, 512);
+    let all = FLAT.iter().copied().chain([("model", amp::CAPTURE as f64), ("gain", 50.0)]).chain(params.iter().copied());
+    for (p, v) in all {
+        fx.set_param(b.param(p).unwrap().id, v);
+    }
+    fx.reset();
+    fx
+}
+
+#[test]
+fn a_capture_at_the_engines_rate_is_played_as_it_is() {
+    // Two frames late and half as loud.
+    let mut fx = capture(linear_nam(&[0.0, 0.0, 0.5], 48_000.0), &[]);
+    assert_eq!(fx.latency(), 0);
+    let readout = fx.readout().unwrap();
+    assert_eq!(
+        (readout.get(amp::HAS_CAPTURE), readout.get(amp::CAPTURE_RATE), readout.get(amp::CAPTURE_KIND)),
+        (1.0, 48_000.0, 2.0)
+    );
+    let x = noise(2000, 5);
+    let (l, r) = play(fx.as_mut(), &x, &x);
+    assert_eq!(l, r);
+    for i in 2..2000 {
+        assert!((l[i] - 0.5 * x[i - 2]).abs() < 1e-6, "{i}: {} against {}", l[i], 0.5 * x[i - 2]);
+    }
+}
+
+#[test]
+fn a_capture_at_another_rate_is_resampled_both_ways_within_a_millisecond() {
+    // At 44.1 kHz, a capture that passes the sound as it is: a tone comes back as loud, at
+    // its pitch, as late as the latency says.
+    let mut fx = capture(linear_nam(&[1.0], 44_100.0), &[]);
+    let latency = fx.latency();
+    assert!(latency > 0 && (latency as f64) < 0.001 * RATE, "{latency} frames");
+    let s = sine(1000.0, 1.0);
+    let (l, _) = play(fx.as_mut(), &s, &s);
+    let back = &l[4800 + latency..];
+    let want = &s[4800..s.len() - latency];
+    let worst = back.iter().zip(want).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    assert!(worst < 0.01, "{worst}");
+}
+
+#[test]
+fn an_amp_set_to_capture_without_one_is_silent_and_says_so() {
+    let mut fx = amp(&[("model", amp::CAPTURE as f64)]);
+    assert_eq!(fx.readout().unwrap().get(amp::HAS_CAPTURE), 0.0);
+    let s = sine(220.0, 0.2);
+    let (l, _) = play(fx.as_mut(), &s, &s);
+    assert!(l.iter().all(|v| *v == 0.0));
 }

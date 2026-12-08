@@ -2,6 +2,7 @@
 //! engine does not care which it runs (ARCHITECTURE §8). Built-ins also describe their
 //! parameters, so that Moody can draw them.
 
+pub mod amp;
 pub mod analyser;
 pub mod cab;
 pub mod chorus;
@@ -66,6 +67,9 @@ pub trait Fx: Send {
     /// Off the audio thread and before `prepare`: the sound file the slot names, one vector
     /// per channel at its own rate (a convolution's response). Most take none.
     fn take_file(&mut self, _channels: Vec<Vec<f32>>, _rate: f64) {}
+    /// Off the audio thread and before `prepare`: the bytes of a file the slot names that
+    /// is not sound (an amp's `.nam` capture). Most take none.
+    fn take_bytes(&mut self, _bytes: Vec<u8>) {}
     /// Off the audio thread and before `prepare`: asks it to take and give `channels` (1
     /// or 2) from its next `prepare` on. Whether it will. A built-in is a stereo pair
     /// whatever the track; a plug-in may offer a mono layout (E-8).
@@ -224,7 +228,7 @@ impl Builtin {
             "eq" => "Equaliser",
             "compressor" | "limiter" | "gate" => "Dynamics",
             "saturator" | "overdrive" | "distortion" | "fuzz" => "Drive",
-            "cab" => "Amp",
+            "amp" | "cab" => "Amp",
             "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "cloud" => "Reverb",
             "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" | "granular_delay" | "stutter" => "Delay",
             "chorus" | "flanger" | "phaser" | "vibrato" | "tremolo" => "Modulation",
@@ -309,6 +313,7 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin { name: "phaser", title: "Phaser", params: phaser::PARAMS, make: || Box::new(phaser::Phaser::default()) },
     Builtin { name: "vibrato", title: "Vibrato", params: vibrato::PARAMS, make: || Box::new(vibrato::Vibrato::default()) },
     Builtin { name: "tremolo", title: "Tremolo", params: tremolo::PARAMS, make: || Box::new(tremolo::Tremolo::default()) },
+    Builtin { name: "amp", title: "Amp", params: amp::PARAMS, make: || Box::new(amp::Amp::default()) },
     Builtin { name: "cab", title: "Cab", params: cab::PARAMS, make: || Box::new(cab::Cab::default()) },
     Builtin { name: "utility", title: "Utility", params: utility::PARAMS, make: || Box::new(utility::Utility::default()) },
     Builtin { name: "tuner", title: "Tuner", params: tuner::PARAMS, make: || Box::new(tuner::Tuner::default()) },

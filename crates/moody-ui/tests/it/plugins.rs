@@ -136,6 +136,7 @@ const BUILT_INS: &[&str] = &[
     "Phaser",
     "Vibrato",
     "Tremolo",
+    "Amp",
     "Cab",
     "Utility",
     "Tuner",
@@ -166,7 +167,7 @@ fn the_plus_row_offers_moodys_own_then_every_plugin_with_its_vendor() {
             &["Delay"; 7],
             &["Drive"; 3],
             &["Modulation"; 5],
-            &["Amp"],
+            &["Amp"; 2],
             &["Utility", "Meter", "Meter", "Meter"],
             &["Moody · CLAP"; 3],
             &["instrument · Moody · CLAP"]
