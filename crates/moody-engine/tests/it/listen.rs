@@ -1257,7 +1257,7 @@ fn a_distorted_guitar_through_each_of_moodys_cabs_loses_its_fizz() {
 #[test]
 fn a_strummed_guitar_through_each_amp_voice_and_a_cab() {
     let dry = strums(4.0);
-    for (n, name) in ["clean", "crunch", "lead"].into_iter().enumerate() {
+    for (n, name) in ["clean", "crunch", "lead", "bass"].into_iter().enumerate() {
         let mut doc = Doc::of(dry.clone());
         doc.track(None, true, |p| p.fx = vec![fx("amp", &[("model", n as f64)]), fx("cab", &[])]);
         let mut engine = doc.engine();
@@ -1267,5 +1267,59 @@ fn a_strummed_guitar_through_each_amp_voice_and_a_cab() {
         let peak = heard.iter().fold(0.0f32, |a, b| a.max(b.abs()));
         let level = rms_db(&mono(&heard));
         assert!(peak < 0.9 && level > -40.0, "{name}: peak {peak}, {level:.1} dB");
+    }
+}
+
+// ---- Wah, octaver and synth ---------------------------------------------------------------
+
+/// Single plucked notes, one string at a time: E2 G2 A2 B2 D3 E3, half a second each.
+fn riff(secs: f64) -> Vec<f32> {
+    let rate = RATE as f64;
+    let mut out = vec![0.0f32; (secs * rate) as usize];
+    let notes = [82.41, 98.0, 110.0, 123.47, 146.83, 164.81];
+    let mut seed = 0x1357_9bdfu32;
+    let mut noise = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as f32 / u32::MAX as f32 - 0.5
+    };
+    let step = (0.5 * rate) as usize;
+    for (k, from) in (0..out.len()).step_by(step).enumerate() {
+        let hz = notes[k % notes.len()];
+        let len = (rate / hz).round() as usize;
+        let mut line: Vec<f32> = (0..len).map(|_| noise()).collect();
+        let mut last = 0.0;
+        // Damped by the next note's start, as a picking hand does.
+        for (i, o) in out.iter_mut().skip(from).take(step).enumerate() {
+            let x = line[i % len];
+            line[i % len] = 0.997 * 0.5 * (x + last);
+            last = x;
+            *o += 0.4 * x;
+        }
+    }
+    out
+}
+
+#[test]
+fn a_riff_and_strums_through_the_wah_the_octaver_and_the_synth() {
+    let cases: [(&str, Vec<f32>, Vec<FxSlot>); 6] = [
+        ("wah-auto", riff(6.0), vec![fx("wah", &[("mode", 1.0)])]),
+        ("wah-note", strums(6.0), vec![fx("overdrive", &[]), fx("wah", &[("mode", 2.0), ("note", 7.0)])]),
+        ("octaver-analog", riff(6.0), vec![fx("octaver", &[("sub_2", 50.0)])]),
+        ("octaver-poly", strums(6.0), vec![fx("octaver", &[("mode", 1.0)])]),
+        ("synth-saw", riff(6.0), vec![fx("synth", &[])]),
+        ("synth-sub", riff(6.0), vec![fx("synth", &[("wave", 2.0), ("octave", 2.0), ("resonance", 60.0)])]),
+    ];
+    for (name, dry, chain) in cases {
+        let mut doc = Doc::of(dry);
+        doc.track(None, true, |p| p.fx = chain);
+        let mut engine = doc.engine();
+        engine.play();
+        let heard = engine.advance_heard(6.0);
+        hear("listen-guitar", name, &heard, RATE);
+        let peak = heard.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+        let level = rms_db(&mono(&heard));
+        assert!(peak < 1.0 && level > -40.0, "{name}: peak {peak}, {level:.1} dB");
     }
 }

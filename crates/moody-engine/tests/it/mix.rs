@@ -403,7 +403,9 @@ fn an_fx_keeps_its_state_across_edits_and_hears_a_new_setting_without_a_reset() 
 fn every_built_in_renders_in_a_chain() {
     for b in moody_engine::BUILTINS {
         let mut mix = Mix::new();
-        mix.track(None, Some(mix.noise), |p| p.fx = vec![fx(b.name, &[])]);
+        // Noise has no pitch for the synth to play: its dry sound shows it passes.
+        let params: &[(&str, f64)] = if b.name == "synth" { &[("dry", 100.0)] } else { &[] };
+        mix.track(None, Some(mix.noise), |p| p.fx = vec![fx(b.name, params)]);
         let out = mix.render();
         assert!(out.0.iter().chain(&out.1).all(|x| x.is_finite()), "{}", b.name);
         assert!(loudest(&out) > 0.1, "{} plays nothing", b.name);

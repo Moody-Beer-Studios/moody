@@ -4,6 +4,7 @@ mod amps;
 mod delays;
 mod drives;
 mod fx;
+mod guitar;
 mod modulation;
 mod pitch;
 mod resample;

@@ -9,10 +9,12 @@
 mod amp;
 mod drives;
 mod modulation;
+mod pitch;
 
 pub(crate) use amp::{draw_amp, draw_cab};
 pub(crate) use drives::draw_drive;
 pub(crate) use modulation::{draw_chorus, draw_flanger, draw_phaser, draw_tremolo, draw_vibrato};
+pub(crate) use pitch::{draw_octaver, draw_synth, draw_wah};
 
 use crate::mixer::db_text;
 use crate::theme::Theme;
@@ -33,6 +35,7 @@ pub(crate) fn panel_width(name: &str) -> f32 {
         "limiter" | "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "saturator" => 220.0,
         "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" | "granular_delay" | "stutter" => 220.0,
         "chorus" | "flanger" | "phaser" | "vibrato" | "tremolo" | "overdrive" | "distortion" | "fuzz" | "cab" | "amp" => 220.0,
+        "wah" | "octaver" | "synth" => 220.0,
         _ => 196.0,
     }
 }
@@ -53,6 +56,7 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "chorus" | "flanger" | "phaser" | "vibrato" | "tremolo" => 80.0,
         "overdrive" | "distortion" | "fuzz" => 88.0,
         "cab" | "amp" => 88.0,
+        "wah" | "octaver" | "synth" => 80.0,
         "saturator" => (height - 100.0).clamp(80.0, 120.0),
         "tuner" => 112.0,
         // The analyser's spectrum takes what its three rows leave; the loudness meter has

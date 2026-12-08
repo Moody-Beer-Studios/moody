@@ -151,12 +151,27 @@ fn the_amps_voices_go_from_clean_to_lead() {
 fn the_amps_sides_are_one_and_its_level_stays_near_what_came_in() {
     let s = sine(220.0, 1.0);
     let quiet: Vec<f32> = s.iter().map(|v| v * 0.2).collect();
-    for model in 0..3 {
+    for model in 0..4 {
         let (l, r) = play(amp(&[("model", model as f64)]).as_mut(), &s, &quiet);
         assert_eq!(l, r);
         let db = rms_db(&l[4800..]);
         assert!(db > -30.0 && db < -6.0, "model {model}: {db:.1} dB");
     }
+}
+
+#[test]
+fn the_bass_voice_keeps_a_low_bs_fundamental_that_the_leads_low_cut_thins() {
+    // Each voice's low B against its 400 Hz, both played quietly enough to stay clean.
+    let low = |model: f64| {
+        let at = |hz: f64| {
+            let s: Vec<f32> = sine(hz, 1.0).iter().map(|v| v * 0.05).collect();
+            let out = play(amp(&[("model", model), ("gain", 0.0)]).as_mut(), &s, &s).0;
+            level_at(&out[9600..], hz)
+        };
+        at(30.87) - at(400.0)
+    };
+    let (bass, lead) = (low(3.0), low(2.0));
+    assert!(bass > -6.0 && bass > lead + 6.0, "bass {bass:.1}, lead {lead:.1} dB");
 }
 
 #[test]
