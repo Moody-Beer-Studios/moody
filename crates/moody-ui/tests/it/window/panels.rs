@@ -155,8 +155,22 @@ fn where_the_main_window_draws_its_title_bar_a_panels_window_has_the_same_bar_wi
     rig.click(rig.strip(0).name.center(), NONE);
     rig.leave();
 
-    // Without the bar, as off macOS, the mixer fills its window.
+    // Without the bar, as off macOS, the mixer fills its window and its line ends with the
+    // cross, the window button before it.
     rig.app.set_title_bar(false);
     rig.enter("Mixer");
     assert_eq!(rig.mixer().zone.top(), 0.0);
+    rig.look_at("line-end-cross", rig.mixer().close.expand2(vec2(40.0, 6.0)));
+    rig.leave();
+
+    // With the bar the close light closes the window: the line has no cross, and the
+    // window button takes its place at the end, putting the mixer back.
+    rig.app.set_title_bar(true);
+    rig.enter("Mixer");
+    let end = rig.mixer().close;
+    rig.look_at("line-end", end.expand2(vec2(40.0, 6.0)));
+    rig.click(end.center(), NONE);
+    rig.leave();
+    assert!(rig.windows().is_empty(), "{:?}", rig.windows());
+    assert!(rig.app.mixer_shown());
 }
