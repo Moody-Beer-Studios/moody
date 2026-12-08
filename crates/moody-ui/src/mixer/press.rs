@@ -441,6 +441,8 @@ impl App {
             MixPress::PluginParam { at, .. } => (p.x - at).abs() > 2.0,
             MixPress::Fx { moved, .. } => moved,
             MixPress::EqBand { at, .. } | MixPress::Tap { at, .. } => (p - at).length() > 2.0,
+            MixPress::BoardNode { at, .. } => (p - at).length() > 2.0,
+            MixPress::BoardWire { .. } => true,
             _ => false,
         };
         if far {
@@ -448,6 +450,7 @@ impl App {
         }
         match self.mixer.press {
             MixPress::None | MixPress::Plus { .. } | MixPress::Rename(_) => {}
+            MixPress::BoardNode { .. } | MixPress::BoardWire { .. } => self.drag_board(p),
             MixPress::Switch { n, .. } => self.mixer_swipe(p, layout, n),
             // Where the pointer is back where it was pressed, the value is what it was:
             // a click is not an edit, and the law's round trip does not creep.
@@ -659,9 +662,23 @@ impl App {
             }
             // A click on a value, not a drag: it is typed in place.
             MixPress::Param { fx, desc, on_value: true, .. } if !self.session.previewing() => {
-                let value = self.find_fx(fx).and_then(|(_, slot)| {
-                    let name = builtin_name(&slot)?;
-                    slot_params(&slot).map(|(descs, values)| (name, value_of(descs, values)(desc.id)))
+                let value = self.find_fx(fx).and_then(|(_, slot)| match moody_core::board::is_board(&slot) {
+                    // A node's value is shown as its own built-in shows it.
+                    true => {
+                        let (_, v) = moody_core::board::value(&slot, desc.name)?;
+                        let name = match moody_model::board::Board::parse_key(desc.name) {
+                            moody_model::board::ValueKey::Node(id, _) => match &slot.board().node(id)?.kind {
+                                FxKind::Builtin { name, .. } => moody_dsp::fx::builtin_or_node(name)?.name,
+                                FxKind::Plugin { .. } => return None,
+                            },
+                            moody_model::board::ValueKey::Own(_) => builtin_name(&slot)?,
+                        };
+                        Some((name, v))
+                    }
+                    false => {
+                        let name = builtin_name(&slot)?;
+                        slot_params(&slot).map(|(descs, values)| (name, value_of(descs, values)(desc.id)))
+                    }
                 });
                 if let Some((name, value)) = value {
                     self.does(Kind::Click);
@@ -676,6 +693,7 @@ impl App {
                 let param = format!("step_{}", n + 1);
                 self.act("fx.set_param", json!({ "fx": fx.to_string(), "param": param, "value": 0.0 }));
             }
+            press @ (MixPress::BoardNode { .. } | MixPress::BoardWire { .. }) => self.release_board(press, at),
             // Kept once let go, not at every step of the drag.
             MixPress::Monitor { .. } => self.set_monitor(|_| {}, true),
             MixPress::None | MixPress::Fx { .. } | MixPress::PluginParam { .. } => {}
@@ -690,10 +708,7 @@ impl App {
         let Some(strip) = layout.strip_at(p).cloned() else { return };
         self.did(self.mixer_place(layout, p), Kind::Right);
         let target = if let Some((fx, _)) = strip.fx.iter().find(|(_, r)| r.contains(p)) {
-            match chain_of(self, strip.track).iter().any(|s| s.id == *fx && is_plugin(s)) {
-                true => Target::Plugin(*fx),
-                false => Target::Fx(*fx),
-            }
+            fx_target(self, *fx)
         } else if let Some((send, _)) = strip.sends.iter().find(|(_, r)| r.contains(p)) {
             Target::Send(*send)
         } else if let Some(id) = strip.track {

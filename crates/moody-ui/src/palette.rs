@@ -225,7 +225,7 @@ impl App {
     fn ask(&self, entry: Entry, given: &Value) -> Mode {
         let missing: Vec<&Param> = entry.params.iter().filter(|p| p.default.is_none() && given.get(p.name).is_none()).collect();
         if let [param] = missing[..]
-            && let Some(choices) = self.param_choices(entry.id, param.name)
+            && let Some(choices) = self.param_choices(entry.id, param.name, given)
         {
             let given = if given.is_object() { given.clone() } else { json!({}) };
             let scanning = entry.id == "fx.add" && self.plugins.is_scanning();
@@ -241,7 +241,7 @@ impl App {
 
     /// The fields of `entry`, those in `given` filled in.
     fn filled(&self, entry: Entry, given: &Value) -> Mode {
-        let mut mode = self.options(entry);
+        let mut mode = self.options(entry, given);
         if let Mode::Options { values, choices, .. } = &mut mode {
             for ((param, value), choices) in entry.params.iter().zip(values.iter_mut()).zip(choices.iter()) {
                 if let Some(given) = given.get(param.name) {
@@ -256,8 +256,8 @@ impl App {
     }
 
     /// What argument `param` of `id` can be, where the window knows.
-    fn param_choices(&self, id: &str, param: &str) -> Option<Vec<Choice>> {
-        self.choices(id, param)
+    fn param_choices(&self, id: &str, param: &str, given: &Value) -> Option<Vec<Choice>> {
+        self.choices(id, param, given)
             .or_else(|| self.grid_choices(id, param))
             .or_else(|| self.lane_choices(id, param))
             .or_else(|| self.channel_choices(id, param))
@@ -307,10 +307,10 @@ impl App {
     }
 
     /// The fields of `entry`: empty, or for a setting holding its current value.
-    fn options(&self, entry: Entry) -> Mode {
+    fn options(&self, entry: Entry, given: &Value) -> Mode {
         let current = settings::by_id(entry.id).and_then(|def| self.settings.get(def.key)).map(|value| value.show());
         let values = vec![TextField::selected(current.unwrap_or_default()); entry.params.len()];
-        let choices = entry.params.iter().map(|p| self.param_choices(entry.id, p.name)).collect();
+        let choices = entry.params.iter().map(|p| self.param_choices(entry.id, p.name, given)).collect();
         Mode::Options { entry, values, field: 0, choices }
     }
 
@@ -490,7 +490,7 @@ impl App {
                     (Key::ArrowDown, _) => palette.selected = (palette.selected + 1).min(found.len().saturating_sub(1)),
                     (Key::ArrowUp, _) => palette.selected = palette.selected.saturating_sub(1),
                     (Key::Enter, Some(entry)) => return self.choose(palette, entry),
-                    (Key::Tab, Some(entry)) if !entry.params.is_empty() => next = Some(self.options(entry)),
+                    (Key::Tab, Some(entry)) if !entry.params.is_empty() => next = Some(self.options(entry, &Value::Null)),
                     (Key::Tab, Some(entry)) => palette.note = format!("{} has no options", entry.title),
                     (Key::B, Some(entry)) if modifiers.command => {
                         if settings::by_id(entry.id).is_some() {
@@ -646,10 +646,10 @@ impl App {
         let t = self.theme.clone();
         let screen = ctx.content_rect();
         // Effects found by a scan that ended while the list was open are offered too.
-        if let Mode::Choose { entry, param, choices, scanning: scanning @ true, .. } = &mut palette.mode
+        if let Mode::Choose { entry, given, param, choices, scanning: scanning @ true, .. } = &mut palette.mode
             && !self.plugins.is_scanning()
         {
-            *choices = self.choices(entry.id, param).unwrap_or_default();
+            *choices = self.choices(entry.id, param, given).unwrap_or_default();
             *scanning = false;
         }
         let found = self.matches(palette.query.text());

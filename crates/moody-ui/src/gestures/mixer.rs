@@ -59,6 +59,12 @@ pub(crate) const CAB: Place = Place(P, "A cab's picture");
 pub(crate) const AMP: Place = Place(P, "An amp's picture");
 pub(crate) const TAP: Place = Place(P, "A tap in a multi-tap's pattern");
 pub(crate) const STEP: Place = Place(P, "An empty step of a multi-tap's pattern");
+pub(crate) const BOARD_NODE: Place = Place(P, "A node of a pedal board, In and Out too");
+pub(crate) const BOARD_LIGHT: Place = Place(P, "The light of a pedal board's node");
+pub(crate) const BOARD_OUTPUT: Place = Place(P, "An output of a pedal board's node");
+pub(crate) const BOARD_INPUT: Place = Place(P, "An input of a pedal board's node");
+pub(crate) const BOARD_BUTTON: Place = Place(P, "+ Add, Split, Mix and Remove under a pedal board");
+pub(crate) const BOARD_GROUND: Place = Place(P, "A pedal board's ground between its nodes");
 
 pub(crate) const PICKER: Place = Place(Zone::PluginPicker, "Fx chooser");
 
@@ -83,6 +89,8 @@ const DRAGGED: &[Place] = &[FADER, MONITOR_FADER, PAN, SEND, PARAM_ROW, PARAM_VA
 /// What acts at every press.
 const AT_ONCE: &[Place] = &[
     SHOWS,
+    BOARD_LIGHT,
+    BOARD_BUTTON,
     WINDOW_BYPASS,
     WINDOW_CLOSE,
     FX_SWITCH,
@@ -102,10 +110,19 @@ const AT_ONCE: &[Place] = &[
     STEP,
 ];
 /// Where a press does nothing at all.
-const DEAD: &[Place] = &[MASTER_REST, AROUND, LINE, MONITOR_REST, PANEL_HEAD, LIST_REST, PICTURE, CONVOLUTION, CAB, AMP];
+const DEAD: &[Place] =
+    &[MASTER_REST, AROUND, LINE, MONITOR_REST, PANEL_HEAD, LIST_REST, PICTURE, CONVOLUTION, CAB, AMP, BOARD_GROUND];
+/// A pedal board's graph.
+const BOARD: &[Place] = &[BOARD_NODE, BOARD_LIGHT, BOARD_OUTPUT, BOARD_INPUT, BOARD_BUTTON, BOARD_GROUND];
 /// The rows of the detail column's list.
 const LIST: &[Place] = &[PARAM_ROW, PARAM_VALUE, TOGGLE_ROW, CHOICE_ROW, LIST_REST, PLUGIN_ROW];
 const NO_MENU: &[Place] = &[
+    BOARD_NODE,
+    BOARD_LIGHT,
+    BOARD_OUTPUT,
+    BOARD_INPUT,
+    BOARD_BUTTON,
+    BOARD_GROUND,
     WINDOW_BAR,
     WINDOW_BYPASS,
     WINDOW_CLOSE,
@@ -141,6 +158,9 @@ const NO_MENU: &[Place] = &[
 /// Where the press is over once it has acted, or never was one.
 const OVER: &[Place] = &[
     STEP,
+    BOARD_LIGHT,
+    BOARD_BUTTON,
+    BOARD_GROUND,
     WINDOW_BYPASS,
     WINDOW_CLOSE,
     COLUMN_WINDOW,
@@ -336,6 +356,23 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[LEVEL], Escape, ANY, "Leaves the typing the press began: the level is what it was."),
     on(&[FILTER], Escape, ANY, "Leaves the filter the press began typing in, keeping its text."),
     on(OVER, Escape, ANY, "As Escape with no button down, since the press is over: closes the detail column when an fx is open in it; else deselects all, or clears the range when nothing is selected."),
+    // A pedal board's window: its graph above the selected node's rows.
+    on(&[BOARD_NODE], Click, ANY, "On release, when it was not dragged: selects the node, and its rows are shown under the board (In's and Out's their own).")
+        .when("A plug-in node has no rows here yet"),
+    nothing(&[BOARD_NODE, BOARD_OUTPUT, BOARD_INPUT], Double, ANY, "two clicks: the second selects the node again"),
+    on(&[BOARD_NODE], Drag, ANY, "Moves the node on a grid of 8, its cables following; one undo step when let go, and it is selected. In and Out stay at the board's ends.")
+        .cursor("Grab"),
+    on(&[BOARD_LIGHT], Click, ANY, "Switches the node on or off, on the press, as one undo step: off, its sound goes past it held back as long as the node would. With ⌘: leaves it on and switches off every other node but the amps, cabs and tuners.")
+        .when("Split and Mix have no light"),
+    on(&[BOARD_OUTPUT], Drag, ANY, "Draws a cable from the output; let go on an input it joins them as one undo step. A cable that would go round in a loop is refused with a message. An output can feed many inputs.")
+        .cursor("Crosshair"),
+    on(&[BOARD_INPUT], Drag, ANY, "Pulls the last cable plugged into the input off it: let go on another input, it is plugged in there; let go elsewhere, it is taken away. One undo step either way, none when let go where it was.")
+        .when("An input with a cable in it")
+        .cursor("Crosshair"),
+    nothing(&[BOARD_OUTPUT, BOARD_INPUT], Click, ANY, "a port is wired by a drag; its node is selected by a click on the box"),
+    on(&[BOARD_BUTTON], Click, ANY, "On the press. + Add: opens the palette to choose an fx, which goes after the selected node in its cable out. Split: a Split goes there. Mix: a Mix goes before the selected node, in its cable in. Each one undo step, placed in a free spot of the grid. Remove: takes the selected node away, its way kept whole, one undo step; In and Out stay."),
+    on(&[BOARD_NODE, BOARD_OUTPUT, BOARD_INPUT], Escape, ANY, "Takes the drag back: the node stays where it was, or the cable is as it was."),
+    nothing(BOARD, Wheel, ANY, "the board's graph fits its window and does not scroll"),
     // The plug-in picker.
     nothing(&[PICKER], Click, ANY, "there is no picker of its own: the + rows open the palette, with Moody's built-ins, then the effects by name with vendor and format, then the instruments, and its gestures are the palette's"),
     // Typed values. A press outside a field goes on to its own place, which claims it.

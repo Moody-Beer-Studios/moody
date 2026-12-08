@@ -22,11 +22,13 @@ use moody_plugins::ParamInfo;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+mod board;
 mod detail;
 mod draw;
 mod layout;
 mod press;
 mod window;
+pub use board::{BoardLayout, NodeBox};
 pub use window::FxWindowLayout;
 pub(crate) use window::{OPEN_WINDOW, TOGGLE_WINDOWS};
 
@@ -86,7 +88,20 @@ pub use moody_model::{fader_db, fader_pos};
 /// The actions the mixer runs from a gesture rather than from a menu line: with
 /// `menu::IN_PLACE`, how it is known that nothing is out of reach.
 #[cfg(test)]
-pub(crate) const GESTURES: &[&str] = &["fx.move", "fx.copy", "fx.set_param", "fx.set_params", "fx.set_file", "send.set_level"];
+pub(crate) const GESTURES: &[&str] = &[
+    "fx.move",
+    "fx.copy",
+    "fx.set_param",
+    "fx.set_params",
+    "fx.set_file",
+    "send.set_level",
+    "board.add_node",
+    "board.remove_node",
+    "board.move_node",
+    "board.connect",
+    "board.disconnect",
+    "board.toggle_node",
+];
 
 /// A level as the strips show it.
 pub(crate) fn db_text(db: f64) -> String {
@@ -177,6 +192,15 @@ fn slot_params(slot: &FxSlot) -> Option<(&'static [ParamDesc], &BTreeMap<String,
     match &slot.kind {
         FxKind::Builtin { name, params } => builtin(name).map(|b| (b.params, params)),
         FxKind::Plugin { .. } => None,
+    }
+}
+
+/// What a right click on an fx opens: a plug-in's menu, a pedal board's, or an fx's.
+pub(crate) fn fx_target(app: &App, fx: FxId) -> Target {
+    match app.find_fx(fx) {
+        Some((_, slot)) if is_plugin(&slot) => Target::Plugin(fx),
+        Some((_, slot)) if moody_core::board::is_board(&slot) => Target::Board(fx),
+        _ => Target::Fx(fx),
     }
 }
 
@@ -291,6 +315,9 @@ pub struct ParamsLayout {
     /// The detail column's: at the end of its head, into a window and close, as a panel's.
     pub to_window: Option<Rect>,
     pub close: Option<Rect>,
+    /// A pedal board's window: its graph and buttons, and the node whose rows are shown.
+    pub board: Option<board::BoardLayout>,
+    pub node: u32,
 }
 
 /// Where everything in the mixer is.
@@ -449,6 +476,25 @@ pub(crate) enum MixPress {
         drop: Option<FxDrop>,
         refused: bool,
     },
+    /// A node of a pedal board's window: let go where it was it is selected, dragged it
+    /// moves on the grid. `grab` is where in its box it was pressed, `to` where its box is.
+    BoardNode {
+        fx: FxId,
+        node: u32,
+        grab: egui::Vec2,
+        at: Pos2,
+        to: Pos2,
+        moved: bool,
+        movable: bool,
+    },
+    /// A cable being drawn from an output (`from`, node and port) to where the pointer is
+    /// (`now`); `unplug` the cable it was pulled off an input as, when it was.
+    BoardWire {
+        fx: FxId,
+        from: (u32, u8),
+        unplug: Option<moody_model::board::Cable>,
+        now: Pos2,
+    },
 }
 
 /// Where a dragged fx would go: the chain (a track's, or the master's) and the place in it
@@ -514,6 +560,8 @@ pub(crate) struct Mixer {
     reveal: bool,
     /// How far the monitor's fx list is scrolled, in points.
     monitor_scroll: f32,
+    /// The node each pedal board's window shows the rows of.
+    pub(crate) board_sel: HashMap<FxId, u32>,
 }
 
 impl Default for Mixer {
@@ -542,6 +590,7 @@ impl Default for Mixer {
             finer: Default::default(),
             reveal: false,
             monitor_scroll: 0.0,
+            board_sel: HashMap::new(),
         }
     }
 }
@@ -724,13 +773,36 @@ impl App {
 
     /// What an argument of an action can be, where the window knows: the palette offers
     /// these to choose from. The kinds of fx, and the tracks the selected ones can send to.
-    pub(crate) fn choices(&self, id: &str, param: &str) -> Option<Vec<Choice>> {
+    pub(crate) fn choices(&self, id: &str, param: &str, given: &Value) -> Option<Vec<Choice>> {
         match (id, param) {
             // Moody's own first, then the plug-ins by name with their vendors and formats,
             // then the instruments, a group of their own (M5).
             ("fx.add", "kind") => {
                 let instruments = self.plugins.instruments().into_iter().map(|e| instrument_choice(e, "instrument · "));
                 Some(self.plugins.effects().into_iter().map(effect_choice).chain(instruments).collect())
+            }
+            // A value of a pedal board to show on its face, or one shown there to rename.
+            ("board.toggle_exposed" | "board.rename_exposed", "key") => {
+                let fx = given.get("fx").and_then(Value::as_str).and_then(|f| f.parse::<FxId>().ok())?;
+                let (_, slot) = self.find_fx(fx)?;
+                let board = slot.board();
+                let shown = |key: &str| board.exposed.iter().any(|e| e.key == key);
+                let keys =
+                    moody_core::board::keys(&slot).into_iter().filter(|(key, _)| id == "board.toggle_exposed" || shown(key));
+                Some(
+                    keys.map(|(key, title)| Choice::new(title, &key).noted(if shown(&key) { "shown on its face" } else { "" }))
+                        .collect(),
+                )
+            }
+            // A pedal board's node: an effect (no board inside a board), or a Split or a Mix.
+            ("board.add_node", "kind") => {
+                let routes = [
+                    Choice::new("Split", "split").noted("one sound into two ways"),
+                    Choice::new("Mix", "mix").noted("up to four ways into one"),
+                ];
+                let effects =
+                    self.plugins.effects().into_iter().map(effect_choice).filter(|c| c.value != moody_model::board::BOARD);
+                Some(effects.chain(routes).collect())
             }
             // An instrument track: an instrument, or none for one that only records MIDI.
             (crate::midi::GIVE_INSTRUMENT, "kind") => {

@@ -15,6 +15,7 @@ mod about;
 mod arrangements;
 mod assistant;
 mod automation;
+mod board;
 mod comments;
 mod editing;
 mod flatten;

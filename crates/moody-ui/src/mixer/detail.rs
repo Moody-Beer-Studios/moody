@@ -33,12 +33,12 @@ impl App {
     }
 
     pub(super) fn params_layout(&self, fx: FxId, rect: Rect) -> ParamsLayout {
-        self.params_layout_at(fx, rect, self.mixer.param_scroll)
+        self.params_layout_at(fx, rect, self.mixer.param_scroll, false)
     }
 
     /// The panel of `fx` in `rect`, its rows scrolled by `scroll`: a window's own, not the
-    /// column's.
-    pub(super) fn params_layout_at(&self, fx: FxId, rect: Rect, scroll: f32) -> ParamsLayout {
+    /// column's. A pedal board's window has its graph above the rows, of the node selected.
+    pub(super) fn params_layout_at(&self, fx: FxId, rect: Rect, scroll: f32, windowed: bool) -> ParamsLayout {
         let slot = self.find_fx(fx).map(|(_, slot)| slot);
         let mut layout = ParamsLayout {
             fx,
@@ -53,7 +53,13 @@ impl App {
             filter: None,
             to_window: None,
             close: None,
+            board: None,
+            node: moody_model::board::IN,
         };
+        if windowed && let Some(slot) = slot.as_ref().filter(|s| moody_core::board::is_board(s)) {
+            layout.board = Some(self.board_layout(slot, rect));
+            layout.node = self.board_node(fx);
+        }
         if slot.as_ref().is_some_and(is_plugin) && self.plugins.is_running(fx) {
             self.plugin_layout(&mut layout, scroll);
         } else if let Some(slot) = &slot {
@@ -65,10 +71,13 @@ impl App {
     /// A built-in's picture under the head, and its rows below it, with a heading where
     /// a group of them starts; the rows scroll under the wheel when they do not all fit.
     fn builtin_layout(&self, layout: &mut ParamsLayout, slot: &FxSlot, scroll: f32) {
-        let Some((descs, _)) = slot_params(slot) else { return };
+        let Some((descs, _, _)) = panel_params(slot, layout) else { return };
         let rect = layout.rect;
-        let mut top = rect.top() + PARAMS_HEAD;
-        let view_h = builtin_name(slot).map_or(0.0, |name| fxview::view_height(name, rect.bottom() - top));
+        let mut top = layout.board.as_ref().map_or(rect.top() + PARAMS_HEAD, |b| b.head.bottom() + 4.0);
+        let view_h = match layout.board {
+            Some(_) => 0.0,
+            None => builtin_name(slot).map_or(0.0, |name| fxview::view_height(name, rect.bottom() - top)),
+        };
         if view_h > 0.0 {
             let view = Rect::from_min_max(pos2(rect.left() + 8.0, top + 2.0), pos2(rect.right() - 8.0, top + 2.0 + view_h));
             layout.view = Some(view);
@@ -84,6 +93,9 @@ impl App {
                 group = desc.group;
             }
             lines.push((Some(desc.name), "", PARAM_H));
+        }
+        if layout.board.is_some() {
+            return board_rows(layout, list, &lines);
         }
         let spans = crate::scroll::Spans::stacked(lines.iter().map(|l| l.2), 2.0, 0.0);
         layout.list_h = spans.total;
@@ -292,7 +304,12 @@ impl App {
                 places::PANEL_HEAD
             };
         }
-        let Some((descs, _)) = slot_params(&slot) else { return places::PANEL_HEAD };
+        if let Some(board) = &params.board
+            && let Some(place) = self.board_place(board, p)
+        {
+            return place;
+        }
+        let Some((descs, _, _)) = panel_params(&slot, params) else { return places::PANEL_HEAD };
         if let Some(view) = params.view.filter(|v| v.contains(p)) {
             return match builtin_name(&slot) {
                 Some("eq") => match eq_bands(&slot).and_then(|bands| fxview::eq_band_at(&fxview::eq_plot(view), &bands, p)) {
@@ -339,7 +356,13 @@ impl App {
         if is_plugin(&slot) {
             return self.press_plugin_param(p, params, now);
         }
-        let Some((descs, values)) = slot_params(&slot) else { return };
+        if let Some(board) = &params.board
+            && self.board_place(board, p).is_some()
+        {
+            self.press_board(params.fx, board, p);
+            return;
+        }
+        let Some((descs, values, _)) = panel_params(&slot, params) else { return };
         if let Some(view) = params.view.filter(|v| v.contains(p)) {
             return self.press_view(p, view, params.fx, &slot, now);
         }
@@ -599,12 +622,24 @@ impl App {
         if is_plugin(&slot) {
             return self.draw_plugin_params(painter, params, &slot);
         }
-        let Some((descs, values)) = slot_params(&slot) else {
+        let Some((descs, values, name)) = panel_params(&slot, params) else {
             let at = pos2(head.x, head.y + PARAMS_HEAD);
-            painter.text(at, Align2::LEFT_CENTER, "no parameters Moody can show", FontId::proportional(10.0), t.faint);
+            let text = match params.board {
+                Some(_) => "a plug-in: its own editor is not open from the board yet",
+                None => "no parameters Moody can show",
+            };
+            if let Some(board) = &params.board {
+                self.draw_board(painter, params.fx, &slot, board);
+                let at = pos2(board.head.left() + 2.0, board.head.bottom() + 14.0);
+                painter.text(at, Align2::LEFT_CENTER, text, FontId::proportional(10.0), t.faint);
+            } else {
+                painter.text(at, Align2::LEFT_CENTER, text, FontId::proportional(10.0), t.faint);
+            }
             return;
         };
-        let name = builtin_name(&slot).unwrap_or("");
+        if let Some(board) = &params.board {
+            self.draw_board(painter, params.fx, &slot, board);
+        }
         if let Some(view) = params.view {
             self.draw_view(painter, view, params.fx, &slot, name);
         }
@@ -858,4 +893,43 @@ pub(super) struct TapHit {
     pub(super) level: f64,
     side: f64,
     reach: f32,
+}
+
+/// The rows a panel shows, with what they are set to, and the built-in they are of: a
+/// built-in's own, or in a pedal board's window the selected node's.
+pub(super) fn panel_params<'a>(slot: &'a FxSlot, layout: &ParamsLayout) -> Option<board::PanelParams<'a>> {
+    match layout.board {
+        Some(_) => board::node_params(slot, layout.node),
+        None => {
+            let (descs, values) = slot_params(slot)?;
+            Some((descs, std::borrow::Cow::Borrowed(values), builtin_name(slot)?))
+        }
+    }
+}
+
+/// A pedal board's rows, in columns across its window's width, each as tall as the room
+/// under the graph; `list_h` the tallest column.
+fn board_rows(layout: &mut ParamsLayout, list: Rect, lines: &[(Option<&'static str>, &'static str, f32)]) {
+    const COLUMNS: usize = 3;
+    const GAP: f32 = 24.0;
+    let room = list.height().max(PARAM_H * 6.0);
+    let w = (list.width() - 16.0 - GAP * (COLUMNS - 1) as f32) / COLUMNS as f32;
+    let (mut column, mut y, mut most) = (0usize, 0.0f32, 0.0f32);
+    for (n, (name, heading, h)) in lines.iter().enumerate() {
+        // A heading does not end a column: it goes over with its first row.
+        let next = if name.is_none() { lines.get(n + 1).map_or(0.0, |l| l.2 + 2.0) } else { 0.0 };
+        if y > 0.0 && y + h + next > room && column + 1 < COLUMNS {
+            (column, y) = (column + 1, 0.0);
+        }
+        let left = list.left() + 7.0 + column as f32 * (w + GAP);
+        let row = Rect::from_min_size(pos2(left, list.top() + y), vec2(w, *h));
+        match name {
+            Some(name) => layout.rows.push((name, row)),
+            None => layout.headings.push((heading.to_string(), row)),
+        }
+        y += h + 2.0;
+        most = most.max(y);
+    }
+    layout.list = list;
+    layout.list_h = most;
 }

@@ -1,0 +1,600 @@
+//! A pedal board's window (design page `#guitar`): the graph on a dotted ground, In at the
+//! left and Out at the right, each node a box in its sort's colour with its name, its light
+//! and its ports, cables drawn from an output to an input; under it a line of buttons (+ Add,
+//! Split, Mix) and the selected node's rows. A click on a node selects it; a drag moves it on
+//! a grid of 8; a drag from an output draws a cable to an input; a drag from an input pulls
+//! its cable off, to plug it in elsewhere or let it go; a click on a light switches the node,
+//! and with ⌘ leaves it on alone with the amps, cabs and tuner.
+
+use super::*;
+use crate::gestures::Kind;
+use crate::gestures::mixer as places;
+use moody_dsp::fx::{Readout, board as dsp_board, builtin_or_node};
+use moody_model::board::{BOARD, Board, Cable, IN, OUT};
+use std::borrow::Cow;
+use std::sync::Mutex;
+
+/// The window's width, the graph's height, and the line of buttons and the selected node's
+/// head under it.
+pub(crate) const BOARD_W: f32 = 1180.0;
+pub(crate) const CANVAS_H: f32 = 300.0;
+const TOOLS_H: f32 = 26.0;
+const HEAD_H: f32 = 22.0;
+/// How tall a board's window is at most: its graph, the line, and the rows under them.
+pub(crate) const BOARD_MOST_H: f32 = 720.0;
+/// A node's box; a Split's and a Mix's are narrower, In's and Out's narrower still.
+const NODE_W: f32 = 120.0;
+const ROUTE_W: f32 = 72.0;
+const JACK_W: f32 = 64.0;
+const NODE_H: f32 = 58.0;
+const PORT_R: f32 = 5.0;
+/// What a port answers within, points from its centre.
+const PORT_REACH: f32 = 9.0;
+/// The room In takes at the left: nodes are placed from its right.
+const LEFT: f32 = 16.0 + JACK_W + 24.0;
+
+/// Where a board's parts are in its window.
+#[derive(Clone, Debug)]
+pub struct BoardLayout {
+    pub canvas: Rect,
+    pub add: Rect,
+    pub split: Rect,
+    pub mix: Rect,
+    pub remove: Rect,
+    pub head: Rect,
+    pub nodes: Vec<NodeBox>,
+}
+
+/// A node as drawn: its box, its light, its ports.
+#[derive(Clone, Debug)]
+pub struct NodeBox {
+    pub id: u32,
+    pub rect: Rect,
+    pub light: Option<Rect>,
+    pub outs: Vec<Pos2>,
+    pub ins: Vec<Pos2>,
+}
+
+/// A panel's rows, what they are set to, and the built-in they are of.
+pub(crate) type PanelParams<'a> = (&'static [ParamDesc], Cow<'a, BTreeMap<String, f64>>, &'static str);
+
+/// What is under a point of the graph.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum BoardHit {
+    Out(u32, u8),
+    In(u32, u8),
+    Light(u32),
+    Node(u32),
+    Ground,
+}
+
+/// A node's values under keys of the board's: `n3.drive` for `drive`, made once for each
+/// node and kind and kept, as the panel's rows name their values by `&'static str`.
+pub(crate) fn node_descs(node: u32, kind: &str) -> &'static [ParamDesc] {
+    static MADE: Mutex<BTreeMap<(u32, String), &'static [ParamDesc]>> = Mutex::new(BTreeMap::new());
+    let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(descs) = made.get(&(node, kind.to_string())) {
+        return descs;
+    }
+    let descs: Vec<ParamDesc> = builtin_or_node(kind)
+        .map(|b| b.params)
+        .unwrap_or_default()
+        .iter()
+        .map(|d| ParamDesc { name: Box::leak(Board::value_key(node, d.name).into_boxed_str()), ..*d })
+        .collect();
+    let descs: &'static [ParamDesc] = Box::leak(descs.into_boxed_slice());
+    made.insert((node, kind.to_string()), descs);
+    descs
+}
+
+/// The rows a board's panel shows for `node`: In's or Out's own, or a built-in node's
+/// values under the board's keys, with what they are set to; and the built-in they are of.
+pub(crate) fn node_params(slot: &FxSlot, node: u32) -> Option<PanelParams<'_>> {
+    let FxKind::Builtin { params, .. } = &slot.kind else { return None };
+    match node {
+        IN => Some((&dsp_board::PARAMS[..dsp_board::OUT_LEVEL as usize], Cow::Borrowed(params), BOARD)),
+        OUT => Some((&dsp_board::PARAMS[dsp_board::OUT_LEVEL as usize..], Cow::Borrowed(params), BOARD)),
+        id => {
+            let board = slot.board();
+            let n = board.node(id)?;
+            let FxKind::Builtin { name, params } = &n.kind else { return None };
+            let known = builtin_or_node(name)?;
+            let values = params.iter().map(|(k, v)| (Board::value_key(id, k), *v)).collect();
+            Some((node_descs(id, name), Cow::Owned(values), known.name))
+        }
+    }
+}
+
+fn node_w(board: &Board, id: u32) -> f32 {
+    match id {
+        IN | OUT => JACK_W,
+        _ => match board.node(id).map(|n| n.kind.name()) {
+            Some("split" | "mix") => ROUTE_W,
+            _ => NODE_W,
+        },
+    }
+}
+
+/// Where each node is drawn in `canvas`: In and Out at its ends, the rest where they were
+/// put, `moving` drawn where a drag has it.
+pub(crate) fn node_boxes(board: &Board, canvas: Rect, moving: Option<(u32, Pos2)>) -> Vec<NodeBox> {
+    let mid = canvas.center().y - NODE_H * 0.5;
+    let mut ids = vec![(IN, pos2(canvas.left() + 16.0, mid)), (OUT, pos2(canvas.right() - 16.0 - JACK_W, mid))];
+    ids.extend(board.nodes.iter().map(|n| (n.id, canvas.min + vec2(LEFT + n.x, 12.0 + n.y))));
+    ids.into_iter()
+        .map(|(id, at)| {
+            let at = moving.filter(|(m, _)| *m == id).map_or(at, |(_, to)| to);
+            let rect = Rect::from_min_size(at, vec2(node_w(board, id), NODE_H));
+            let (outs, ins) = board.ports(id);
+            let side = |x: f32, n: u8| -> Vec<Pos2> {
+                (0..n).map(|k| pos2(x, rect.top() + rect.height() * (k as f32 + 1.0) / (n as f32 + 1.0))).collect()
+            };
+            let named = board.node(id).is_some_and(|n| !matches!(n.kind.name(), "split" | "mix"));
+            let light = named.then(|| Rect::from_center_size(pos2(rect.right() - 14.0, rect.top() + 12.0), vec2(12.0, 12.0)));
+            NodeBox { id, rect, light, outs: side(rect.right(), outs), ins: side(rect.left(), ins) }
+        })
+        .collect()
+}
+
+/// A cable's line from `a` to `b`, as points.
+fn cable_points(a: Pos2, b: Pos2) -> Vec<Pos2> {
+    let dx = ((b.x - a.x).abs() * 0.5).max(30.0);
+    let (c1, c2) = (a + vec2(dx, 0.0), b - vec2(dx, 0.0));
+    (0..=24)
+        .map(|i| {
+            let t = i as f32 / 24.0;
+            let u = 1.0 - t;
+            let p = u * u * u * a.to_vec2()
+                + 3.0 * u * u * t * c1.to_vec2()
+                + 3.0 * u * t * t * c2.to_vec2()
+                + t * t * t * b.to_vec2();
+            p.to_pos2()
+        })
+        .collect()
+}
+
+fn port_of(boxes: &[NodeBox], id: u32, out: bool, k: u8) -> Option<Pos2> {
+    let b = boxes.iter().find(|b| b.id == id)?;
+    (if out { &b.outs } else { &b.ins }).get(k as usize).copied()
+}
+
+/// "3" or "3.1", "in", "out", as the board's actions take a port.
+fn port_text(node: u32, port: u8) -> String {
+    let node = match node {
+        IN => "in".to_string(),
+        OUT => "out".to_string(),
+        n => n.to_string(),
+    };
+    if port == 0 { node } else { format!("{node}.{port}") }
+}
+
+impl App {
+    /// The board's parts in its window's panel, with rows below them in `list`.
+    pub(super) fn board_layout(&self, slot: &FxSlot, rect: Rect) -> BoardLayout {
+        let canvas =
+            Rect::from_min_size(pos2(rect.left() + 8.0, rect.top() + PARAMS_HEAD + 2.0), vec2(rect.width() - 16.0, CANVAS_H));
+        let tools = Rect::from_min_size(pos2(canvas.left(), canvas.bottom() + 4.0), vec2(canvas.width(), TOOLS_H - 4.0));
+        let button = |n: usize, w: f32| {
+            Rect::from_min_size(pos2(tools.right() - 4.0 * 64.0 + 64.0 * n as f32, tools.top()), vec2(w, 20.0))
+        };
+        let head = Rect::from_min_size(pos2(canvas.left(), tools.bottom() + 4.0), vec2(canvas.width(), HEAD_H));
+        let moving = match &self.mixer.press {
+            MixPress::BoardNode { fx, node, to, moved: true, .. } if *fx == slot.id => Some((*node, *to)),
+            _ => None,
+        };
+        let nodes = node_boxes(&slot.board(), canvas, moving);
+        BoardLayout {
+            canvas,
+            add: button(0, 58.0),
+            split: button(1, 58.0),
+            mix: button(2, 58.0),
+            remove: button(3, 58.0),
+            head,
+            nodes,
+        }
+    }
+
+    /// The node whose rows a board's window shows: In until another is clicked.
+    pub(crate) fn board_node(&self, fx: FxId) -> u32 {
+        let node = self.mixer.board_sel.get(&fx).copied().unwrap_or(IN);
+        match self.find_fx(fx) {
+            Some((_, slot)) if node == IN || node == OUT || slot.board().node(node).is_some() => node,
+            _ => IN,
+        }
+    }
+
+    pub(crate) fn board_hit(&self, layout: &BoardLayout, p: Pos2) -> Option<BoardHit> {
+        if !layout.canvas.contains(p) {
+            return None;
+        }
+        for b in layout.nodes.iter().rev() {
+            if let Some(k) = b.outs.iter().position(|q| (*q - p).length() < PORT_REACH) {
+                return Some(BoardHit::Out(b.id, k as u8));
+            }
+            if let Some(k) = b.ins.iter().position(|q| (*q - p).length() < PORT_REACH) {
+                return Some(BoardHit::In(b.id, k as u8));
+            }
+        }
+        for b in layout.nodes.iter().rev() {
+            if b.light.is_some_and(|l| l.expand(2.0).contains(p)) {
+                return Some(BoardHit::Light(b.id));
+            }
+            if b.rect.contains(p) {
+                return Some(BoardHit::Node(b.id));
+            }
+        }
+        Some(BoardHit::Ground)
+    }
+
+    /// The place of the gestures' table a point of a board's window is on, where it is on
+    /// the board's own parts.
+    pub(super) fn board_place(&self, layout: &BoardLayout, p: Pos2) -> Option<crate::gestures::Place> {
+        if [layout.add, layout.split, layout.mix, layout.remove].iter().any(|r| r.contains(p)) {
+            return Some(places::BOARD_BUTTON);
+        }
+        Some(match self.board_hit(layout, p)? {
+            BoardHit::Out(..) => places::BOARD_OUTPUT,
+            BoardHit::In(..) => places::BOARD_INPUT,
+            BoardHit::Light(_) => places::BOARD_LIGHT,
+            BoardHit::Node(_) => places::BOARD_NODE,
+            BoardHit::Ground => places::BOARD_GROUND,
+        })
+    }
+
+    /// A press on a board's own parts. Returns whether it was one.
+    pub(super) fn press_board(&mut self, fx: FxId, layout: &BoardLayout, p: Pos2) -> bool {
+        let Some((_, slot)) = self.find_fx(fx) else { return false };
+        let board = slot.board().into_owned();
+        let sel = self.board_node(fx);
+        if [layout.add, layout.split, layout.mix, layout.remove].iter().any(|r| r.contains(p)) {
+            self.does(Kind::Click);
+            return self.board_button(fx, &board, sel, layout, p);
+        }
+        let Some(hit) = self.board_hit(layout, p) else { return false };
+        match hit {
+            BoardHit::Light(node) => {
+                self.does(Kind::Click);
+                let only = self.hand.mods_at_press().command;
+                self.act("board.toggle_node", json!({ "fx": fx.to_string(), "node": node, "only": only }));
+            }
+            BoardHit::Node(node) => {
+                let at = layout.nodes.iter().find(|b| b.id == node).map_or(p, |b| b.rect.min);
+                let movable = node != IN && node != OUT;
+                self.mixer.press = MixPress::BoardNode { fx, node, grab: p - at, at: p, to: at, moved: false, movable };
+            }
+            BoardHit::Out(node, out) => {
+                self.mixer.press = MixPress::BoardWire { fx, from: (node, out), unplug: None, now: p };
+            }
+            BoardHit::In(node, input) => {
+                // The last cable plugged in there comes off with the pointer.
+                let Some(cable) = board.cables.iter().rev().find(|c| c.to == node && c.input == input).copied() else {
+                    return true;
+                };
+                self.mixer.press = MixPress::BoardWire { fx, from: (cable.from, cable.out), unplug: Some(cable), now: p };
+            }
+            BoardHit::Ground => {}
+        }
+        true
+    }
+
+    /// The buttons under the board. Add: an fx chosen in the palette, after the selected
+    /// node in its first cable out, as Split puts a Split; Mix puts a Mix before it, in its
+    /// first cable in; Remove takes it away.
+    fn board_button(&mut self, fx: FxId, board: &Board, sel: u32, layout: &BoardLayout, p: Pos2) -> bool {
+        let out = board.cables.iter().find(|c| c.from == sel).copied();
+        let into = board.cables.iter().find(|c| c.to == sel).copied();
+        let text = |c: Cable| format!("{}>{}", port_text(c.from, c.out), port_text(c.to, c.input));
+        let (x, y) = self.free_place(board, layout, sel);
+        let mut given = json!({ "fx": fx.to_string(), "x": x, "y": y, "into": out.map(text).unwrap_or_default() });
+        if layout.remove.contains(p) {
+            match sel {
+                IN | OUT => self.message = "In and Out stay on the board".into(),
+                node => {
+                    self.act("board.remove_node", json!({ "fx": fx.to_string(), "node": node }));
+                    self.mixer.board_sel.insert(fx, IN);
+                }
+            }
+        } else if layout.add.contains(p) {
+            self.run_menu_with("board.add_node", given);
+        } else if layout.split.contains(p) {
+            given["kind"] = json!("split");
+            self.act("board.add_node", given);
+        } else {
+            given["kind"] = json!("mix");
+            given["into"] = json!(into.map(text).unwrap_or_default());
+            self.act("board.add_node", given);
+        }
+        true
+    }
+
+    /// A place on the board for a new node: right of the selected one, or the first free
+    /// one along the middle, on the grid.
+    fn free_place(&self, board: &Board, layout: &BoardLayout, sel: u32) -> (f32, f32) {
+        let start = match board.node(sel) {
+            Some(n) => (n.x + NODE_W + 24.0, n.y),
+            None if sel == OUT => ((layout.canvas.width() - LEFT - NODE_W - JACK_W - 40.0).max(0.0), 120.0),
+            None => (0.0, 120.0),
+        };
+        let free = |x: f32, y: f32| {
+            let r = Rect::from_min_size(pos2(x, y), vec2(NODE_W, NODE_H)).expand(6.0);
+            board.nodes.iter().all(|n| !r.intersects(Rect::from_min_size(pos2(n.x, n.y), vec2(NODE_W, NODE_H))))
+        };
+        let most_x = (layout.canvas.width() - LEFT - NODE_W - JACK_W - 40.0).max(0.0);
+        for dy in [0.0, 72.0, -72.0, 144.0, -144.0] {
+            let y = (start.1 + dy).clamp(0.0, CANVAS_H - NODE_H - 24.0);
+            let mut x = start.0.min(most_x);
+            while x <= most_x {
+                if free(x, y) {
+                    return ((x / 8.0).round() * 8.0, (y / 8.0).round() * 8.0);
+                }
+                x += 32.0;
+            }
+        }
+        (start.0.min(most_x), start.1)
+    }
+
+    /// A drag on the board: a node follows the pointer on the grid, a cable's loose end does.
+    pub(super) fn drag_board(&mut self, p: Pos2) {
+        match &mut self.mixer.press {
+            MixPress::BoardNode { grab, at, to, moved, movable, .. } => {
+                if !*movable {
+                    return;
+                }
+                if !*moved && (p - *at).length() <= 4.0 {
+                    return;
+                }
+                *moved = true;
+                let raw = p - *grab;
+                *to = raw;
+            }
+            MixPress::BoardWire { now, .. } => *now = p,
+            _ => return,
+        }
+        self.does(Kind::Drag);
+    }
+
+    /// The board's press let go at `at`.
+    pub(super) fn release_board(&mut self, press: MixPress, at: Option<Pos2>) {
+        match press {
+            MixPress::BoardNode { fx, node, moved: false, .. } => {
+                self.does(Kind::Click);
+                if self.mixer.board_sel.insert(fx, node) != Some(node) {
+                    self.scroll_fx_window(fx, 0.0);
+                }
+            }
+            MixPress::BoardNode { fx, node, to, .. } => {
+                let Some(layout) = self.fx_window(fx).and_then(|w| w.params.board) else { return };
+                let origin = layout.canvas.min + vec2(LEFT, 12.0);
+                let (x, y) = ((to.x - origin.x).max(0.0), (to.y - origin.y).max(0.0));
+                self.act("board.move_node", json!({ "fx": fx.to_string(), "node": node, "x": x, "y": y }));
+                self.mixer.board_sel.insert(fx, node);
+            }
+            MixPress::BoardWire { fx, from, unplug, .. } => {
+                let Some(layout) = self.fx_window(fx).and_then(|w| w.params.board) else { return };
+                let onto = at.and_then(|p| match self.board_hit(&layout, p) {
+                    Some(BoardHit::In(node, input)) => Some((node, input)),
+                    _ => None,
+                });
+                let args = |to: (u32, u8)| {
+                    let mut args =
+                        json!({ "fx": fx.to_string(), "from": port_text(from.0, from.1), "to": port_text(to.0, to.1) });
+                    if let Some(c) = unplug {
+                        args["unplug"] = json!(format!("{}>{}", port_text(c.from, c.out), port_text(c.to, c.input)));
+                    }
+                    args
+                };
+                match (onto, unplug) {
+                    // Back where it was: nothing changes.
+                    (Some(to), Some(c)) if (c.to, c.input) == to => {}
+                    (Some(to), _) => self.act("board.connect", args(to)),
+                    (None, Some(c)) => self.act(
+                        "board.disconnect",
+                        json!({ "fx": fx.to_string(), "from": port_text(c.from, c.out), "to": port_text(c.to, c.input) }),
+                    ),
+                    (None, None) => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The board: its ground, cables, nodes and the line under it.
+    pub(super) fn draw_board(&self, painter: &Painter, fx: FxId, slot: &FxSlot, layout: &BoardLayout) {
+        let t = &self.theme;
+        let board = slot.board();
+        let canvas = layout.canvas;
+        painter.rect_filled(canvas, 4.0, t.bg);
+        // The dotted ground, on the grid's every fourth point.
+        let mut y = canvas.top() + 8.0;
+        while y < canvas.bottom() {
+            let mut x = canvas.left() + 8.0;
+            while x < canvas.right() {
+                painter.circle_filled(pos2(x, y), 0.8, t.line);
+                x += 32.0;
+            }
+            y += 32.0;
+        }
+        let sel = self.board_node(fx);
+        let boxes = &layout.nodes;
+        // Cables first, under the nodes; those of the selected node lit.
+        for c in &board.cables {
+            let (Some(a), Some(b)) = (port_of(boxes, c.from, true, c.out), port_of(boxes, c.to, false, c.input)) else {
+                continue;
+            };
+            if let MixPress::BoardWire { fx: f, unplug: Some(u), .. } = &self.mixer.press
+                && *f == fx
+                && u == c
+            {
+                continue;
+            }
+            let hot = c.from == sel || c.to == sel;
+            let ink = if hot { t.accent } else { t.dim.gamma_multiply(0.8) };
+            painter.add(egui::Shape::line(cable_points(a, b), Stroke::new(if hot { 2.2 } else { 1.6 }, ink)));
+        }
+        if let MixPress::BoardWire { fx: f, from, now, .. } = &self.mixer.press
+            && *f == fx
+            && let Some(a) = port_of(boxes, from.0, true, from.1)
+        {
+            painter.extend(egui::Shape::dashed_line(&cable_points(a, *now), Stroke::new(2.0, t.accent), 4.0, 3.0));
+        }
+        let readout = self.engine.fx_readout(fx);
+        for b in boxes {
+            self.draw_node(painter, fx, &board, b, b.id == sel, readout.as_deref());
+        }
+        painter.rect_stroke(canvas, 4.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+        // The line under the board: what to do, and the buttons.
+        let hint = "drag a node to move it · drag from an output ● to an input to wire it · click a light to switch it, ⌘ to hear it alone";
+        let small = FontId::proportional(10.0);
+        painter.text(pos2(canvas.left() + 2.0, layout.add.center().y), Align2::LEFT_CENTER, hint, small.clone(), t.faint);
+        let pointer = self.mixer.windows.over.filter(|(f, _)| *f == fx).map(|(_, p)| p);
+        for (rect, word) in [(layout.add, "+ Add"), (layout.split, "Split"), (layout.mix, "Mix"), (layout.remove, "Remove")] {
+            crate::kit::button::text(painter, t, rect, word, State::hovered(rect, pointer), false);
+        }
+        // The selected node's head: its name, what it is, and whether it is on.
+        let (name, about) = match sel {
+            IN => ("In".to_string(), "what comes into the board, before every node".to_string()),
+            OUT => ("Out".to_string(), "everything wired to it, summed".to_string()),
+            id => match board.node(id) {
+                Some(n) => {
+                    let title = node_title(&n.kind);
+                    let state = if n.on { "on · ⌘-click its light to hear it alone" } else { "off" };
+                    (title, state.to_string())
+                }
+                None => (String::new(), String::new()),
+            },
+        };
+        let head = layout.head;
+        let g =
+            painter.text(pos2(head.left() + 2.0, head.center().y), Align2::LEFT_CENTER, name, FontId::proportional(12.0), t.text);
+        painter.text(pos2(g.right() + 10.0, head.center().y), Align2::LEFT_CENTER, about, small, t.dim);
+        painter.line_segment([pos2(head.left(), head.bottom()), pos2(head.right(), head.bottom())], Stroke::new(1.0, t.line));
+    }
+
+    fn draw_node(&self, painter: &Painter, fx: FxId, board: &Board, b: &NodeBox, selected: bool, readout: Option<&Readout>) {
+        let t = &self.theme;
+        let node = board.node(b.id);
+        let on = node.is_none_or(|n| n.on);
+        let kind = node.map(|n| &n.kind);
+        let plugin = matches!(kind, Some(FxKind::Plugin { .. }));
+        let colour = match kind {
+            Some(FxKind::Builtin { name, .. }) => sort_colour(t, name),
+            _ => t.faint,
+        };
+        painter.rect_filled(b.rect, 5.0, if on { t.panel } else { t.bg });
+        let edge = if selected { Stroke::new(2.0, t.accent) } else { Stroke::new(1.0, if plugin { t.faint } else { t.line }) };
+        painter.rect_stroke(b.rect, 5.0, edge, StrokeKind::Inside);
+        // A stripe of its sort's colour along its top.
+        if node.is_some() {
+            let stripe = Rect::from_min_size(b.rect.min + vec2(1.0, 1.0), vec2(b.rect.width() - 2.0, 3.0));
+            painter.rect_filled(stripe, 2.0, if on { colour } else { colour.gamma_multiply(0.35) });
+        }
+        let ink = if on { t.text } else { t.faint };
+        let title = match b.id {
+            IN => "In".to_string(),
+            OUT => "Out".to_string(),
+            _ => kind.map(node_title).unwrap_or_default(),
+        };
+        let room = b.rect.width() - if b.light.is_some() { 30.0 } else { 12.0 };
+        let galley = crate::scroll::fitted(painter, title, FontId::proportional(11.5), ink, room);
+        painter.galley(b.rect.min + vec2(7.0, 8.0), galley, ink);
+        let small = FontId::proportional(9.5);
+        let sub = match (b.id, kind) {
+            (IN, _) => readout.map(|r| format!("{:.0} dB", r.get(dsp_board::IN_LEVEL).max(-99.0))),
+            (OUT, _) => {
+                readout.map(|r| format!("{:.0} dB", r.get(dsp_board::OUT_LEFT).max(r.get(dsp_board::OUT_RIGHT)).max(-99.0)))
+            }
+            (_, Some(FxKind::Plugin { .. })) => Some("plug-in".to_string()),
+            (id, Some(FxKind::Builtin { name, .. })) => self.node_line(fx, id, name, board),
+            _ => None,
+        };
+        if let Some(sub) = sub {
+            let sub = sub.replace('-', "−");
+            let galley = crate::scroll::fitted(painter, sub, small.clone(), t.dim, b.rect.width() - 12.0);
+            painter.galley(pos2(b.rect.left() + 7.0, b.rect.bottom() - 8.0 - galley.size().y), galley, t.dim);
+        }
+        // In's gate: green while it is open.
+        if b.id == IN
+            && let Some(r) = readout
+            && self.find_fx(fx).and_then(|(_, s)| moody_core::board::value(&s, "gate")).is_some_and(|(_, v)| v >= 0.5)
+        {
+            let open = r.get(dsp_board::GATE_OPEN) >= 0.5;
+            painter.circle_filled(pos2(b.rect.right() - 10.0, b.rect.top() + 12.0), 3.5, if open { t.meter } else { t.faint });
+        }
+        if let Some(light) = b.light {
+            crate::kit::button::bypass(painter, t, light.center(), crate::kit::button::Bypass::Window, on);
+        }
+        for p in b.outs.iter().chain(&b.ins) {
+            painter.circle_filled(*p, PORT_R, t.bg);
+            painter.circle_stroke(*p, PORT_R, Stroke::new(1.4, if selected { t.accent } else { t.dim }));
+        }
+    }
+
+    /// The line under a node's name: what it measures where that is worth seeing on the
+    /// board (the tuner's note, the gate open or shut, the compressor's reduction), else its
+    /// mode or model.
+    fn node_line(&self, fx: FxId, id: u32, name: &str, board: &Board) -> Option<String> {
+        let readout = self.engine.fx_node_readout(fx, id);
+        let value = |key: &str| {
+            let n = board.node(id)?;
+            let FxKind::Builtin { params, .. } = &n.kind else { return None };
+            let d = builtin_or_node(name)?.param(key)?;
+            Some((d, params.get(key).copied().unwrap_or(d.default)))
+        };
+        let choice = |key: &str| value(key).map(|(d, v)| fxview::param_text(name, d, v));
+        match name {
+            "tuner" => {
+                let r = readout?;
+                let hz = r.get(moody_dsp::fx::tuner::HZ) as f64;
+                if hz <= 0.0 {
+                    return Some("—".into());
+                }
+                let (note, cents) = moody_dsp::fx::tuner::note_of(hz, 440.0);
+                let (n, octave) = moody_dsp::fx::tuner::name_of(note);
+                Some(format!("{n}{octave} {cents:+.0} ct"))
+            }
+            "gate" => readout.map(|r| if r.get(moody_dsp::fx::gate::OPEN) >= 0.5 { "open".into() } else { "shut".into() }),
+            "compressor" => readout.map(|r| format!("GR {:.1}", r.get(0).min(0.0))),
+            "split" => choice("mode"),
+            "mix" => Some(format!("{} in", board.ports(id).1)),
+            "amp" => choice("model"),
+            "cab" => choice("response_a"),
+            "octaver" | "wah" | "tremolo" => choice("mode"),
+            "synth" => choice("wave"),
+            // The first value that is not a switch or a choice: a chorus's rate, a drive's drive.
+            _ => builtin_or_node(name)?
+                .params
+                .iter()
+                .find(|d| !d.unit.stepped())
+                .and_then(|d| value(d.name))
+                .map(|(d, v)| format!("{} {}", d.title, fxview::param_text(name, d, v))),
+        }
+    }
+}
+
+/// A node's name: its built-in's title, or the plug-in's name.
+fn node_title(kind: &FxKind) -> String {
+    match kind {
+        FxKind::Builtin { name, .. } => builtin_or_node(name).map_or(name.clone(), |b| b.title.to_string()),
+        FxKind::Plugin { name, .. } => name.clone(),
+    }
+}
+
+/// The colour of a built-in's sort, as its pedal on the board.
+fn sort_colour(t: &crate::theme::Theme, name: &str) -> Color32 {
+    let sort = moody_dsp::fx::builtin(name).map_or("Route", |b| b.sort());
+    let n = match sort {
+        "Drive" => 0,
+        "Modulation" => 4,
+        "Delay" => 6,
+        "Reverb" => 5,
+        "Amp" => 1,
+        "Filter" => 3,
+        "Pitch" => 7,
+        "Dynamics" => 2,
+        "Equaliser" => 8,
+        "Meter" => 9,
+        _ => return t.dim,
+    };
+    let [r, g, b] = t.palette(n);
+    Color32::from_rgb(r, g, b)
+}
