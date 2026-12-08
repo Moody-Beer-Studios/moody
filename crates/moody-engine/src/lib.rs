@@ -32,6 +32,7 @@ mod tune;
 mod warp;
 mod workgroup;
 
+pub use ahead::{DEFAULT_MS as RENDER_AHEAD_MS, StopMode};
 pub use capture::{CAPTURE_SECS, CaptureSpec, Captured, MIN_PIECE_SECS, capture_bytes};
 pub use device::Load;
 pub use devices::{BUFFERS, Choice, DeviceInfo, DeviceList, RATES, pick};

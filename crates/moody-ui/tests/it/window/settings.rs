@@ -518,7 +518,7 @@ fn a_search_shows_what_it_finds_in_every_place_under_their_headings() {
     // The name of a place finds all of it.
     rig.key(Key::Backspace, CMD);
     rig.text("audio");
-    assert_eq!(found_in(&rig, "Audio").len(), 11);
+    assert_eq!(found_in(&rig, "Audio").len(), 13);
     // Without the search the place that was shown is shown again.
     rig.key(Key::Backspace, CMD);
     assert_eq!((place(&rig), heads(&rig)), ("Appearance", vec!["Appearance"]));
@@ -534,7 +534,8 @@ fn the_audio_place_chooses_the_devices_as_the_commands_do_and_this_machine_remem
     let devices =
         ["audio.output", "audio.input", "audio.rate", "audio.buffer", "audio.latency", "audio.midi_inputs", "audio.midi_outputs"];
     assert_eq!(found(&rig)[..4], ["audio.now.output", "audio.now.load", "audio.now.input", "audio.now.window"]);
-    assert_eq!(found(&rig)[4..], devices);
+    assert_eq!(found(&rig)[4..11], devices);
+    assert_eq!(found(&rig)[11..], ["audio.render_ahead", "audio.when_stopped"], "then how playback renders ahead");
     // The heading says whose these are.
     let heading = rig.texts_in(rig.app.settings_layout().unwrap().heads[0].1);
     assert_eq!(heading, ["Audio", "This machine's, in every project: kept in settings.json, apart from your settings"]);

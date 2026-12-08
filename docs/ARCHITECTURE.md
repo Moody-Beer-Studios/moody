@@ -373,8 +373,9 @@ Decisions:
   recorded over, played from the trackpad or the window, nor has an fx window open:
   `PlanTrack::live`, `Graph::ahead`, `Engine::set_live_tracks`) is rendered by a second
   processor, the renderer, on a thread of its own with a pool of its own, up to the horizon
-  ahead (`Engine::set_anticipate`, `MOODY_ANTICIPATE_MS`, in ms, 0 off; off by default until it
-  has been heard on a Mac, and on the simulated device, where tests hear edits at once). Each start makes a
+  ahead (`Engine::set_anticipate`, in ms, 0 off: 200 on a real device, `ahead::DEFAULT_MS`,
+  and off on the simulated one, where tests hear edits at once; `MOODY_ANTICIPATE_MS` says
+  otherwise, and the window's setting *Render ahead*, this machine's, wins over both). Each start makes a
   session: a ring per track, holding its signal after its fx and before its sends and
   fader. The device's processor (the consumer) reads a track's block from its ring and
   then runs its sends, fader, pan, mute and meter live, so these answer at once, as every
@@ -399,16 +400,25 @@ Decisions:
   an edit of what a track renders (its items, its fx, a bypass, a lend or restart of an fx)
   is heard up to the horizon late; a mute or a solo is heard at once (after the ring,
   gliding as live; unmuted, the fx of a rendered track hold what its items played
-  meanwhile, where live they heard silence). A stop is made by the renderer: the consumer
-  asks it to stop where it has got to (`Session::ask_stop`), plays the rings on to that
-  offset, the horizon at most, and stands there at the same frame, so the items fade out
-  and the fx ring out from what was heard and nothing after, the rings with them, until
+  meanwhile, where live they heard silence). A stop is one of two (`StopMode`,
+  `Engine::set_stop_mode`, the setting *When playback stops*). `Instant`, the default, is
+  heard at once, as live: the consumer stands where it was stopped and fades what the rings
+  play out after their fx with the items (`STOP_SECS`), so the tails of the fx rendered
+  ahead are cut, where those of the fx run live ring out
+  (`ahead::a_stop_by_default_is_heard_at_once_*`). `RingOut` is made by the renderer: the
+  consumer asks it to stop where it has got to (`Session::ask_stop`), plays the rings on to
+  that offset, the horizon at most, and stands there at the same frame, so the items fade
+  out and the fx ring out from what was heard and nothing after, the rings with them, until
   the consumer's quiet rule ends the ringing (`ring_over`), to the bit a stop made live at
-  that place (`ahead::a_stop_rings_out_as_one_made_live_*`); a route's end is the same
-  frame for both. The cost is that a stop is heard up to the horizon late. A seek meanwhile
-  (Space) is kept for the moment it stands; a start meanwhile stops at once (the rings
-  faded after their fx, as when the renderer does not answer within the horizon) and
-  starts afresh. The readouts of their fx (meters inside a plug-in, an analyser) run early
+  that place (`ahead::a_stop_letting_effects_ring_out_*`); the cost is that it is heard up
+  to the horizon late. A seek meanwhile (Space) is kept for the moment it stands; a start
+  meanwhile stops at once, as `Instant` does (and as when the renderer does not answer
+  within the horizon), and starts afresh. A route's end is the same frame for both
+  processors, whichever the mode. An fx switched in or out hears its input glide with its
+  output (`processor::ease`): switched out it is reset, and switched back in it would hear
+  the signal begin mid-wave, a step a reverb rings with brightly; live the switch fell on a
+  sine's zero crossing by luck, and the horizon moved it off
+  (`ahead::a_reverb_switched_back_in_*`). The readouts of their fx (meters inside a plug-in, an analyser) run early
   by up to the horizon. No allocation, lock or
   file I/O on the device's thread; the renderer keeps to the same rules (its blocks run
   under the same check: `engine_no_alloc`), and the device's thread never waits for it.

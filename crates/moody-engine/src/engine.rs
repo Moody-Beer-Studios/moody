@@ -135,6 +135,9 @@ pub struct Engine {
     /// The threads that mix with the device's, and how many there are to be.
     pool: Option<Pool>,
     threads: Threads,
+    stop_mode: crate::ahead::StopMode,
+    /// The horizon it started with: `MOODY_ANTICIPATE_MS`, or the device's default.
+    own_anticipate: u32,
     choice: Choice,
     /// The chosen output and input that failed to open, passed over until the choice
     /// changes or they go away and come back.
@@ -270,6 +273,8 @@ impl Engine {
             room: Room::default(),
             pool,
             threads,
+            stop_mode: Default::default(),
+            own_anticipate: ms,
             choice: Choice::default(),
             refused: None,
             refused_input: None,
@@ -350,6 +355,12 @@ impl Engine {
         if self.ahead.on() { self.ahead.ms } else { 0 }
     }
 
+    /// The horizon it started with, `MOODY_ANTICIPATE_MS` or the default for its device: 0
+    /// on the simulated device, `RENDER_AHEAD_MS` on a real one.
+    pub fn own_anticipate(&self) -> u32 {
+        self.own_anticipate
+    }
+
     /// Renders ahead by `ms` from the next start on; 0 plays every track live.
     pub fn set_anticipate(&mut self, ms: u32) {
         match ms {
@@ -369,6 +380,21 @@ impl Engine {
             }
         }
         self.ahead.ms = ms;
+    }
+
+    /// What a stop does to the tracks rendered ahead.
+    pub fn stop_mode(&self) -> crate::ahead::StopMode {
+        self.stop_mode
+    }
+
+    /// Stops at once from now on, the tails of the fx rendered ahead cut, or lets them ring
+    /// out from where the renderer has got to, the stop heard up to the horizon late.
+    pub fn set_stop_mode(&mut self, mode: crate::ahead::StopMode) {
+        self.stop_mode = mode;
+        match self.parked.as_mut() {
+            Some(processor) => processor.set_stop_mode(mode),
+            None => _ = self.control.send(Cmd::StopMode(mode)),
+        }
     }
 
     /// The tracks whose fx's editors are open: they answer at once, so they are live (a

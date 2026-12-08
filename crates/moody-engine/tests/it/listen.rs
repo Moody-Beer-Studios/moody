@@ -14,12 +14,12 @@ use moody_model::*;
 
 const HZ: f64 = 220.0;
 /// Above this a 220 Hz sine has nothing: what is there is a click's.
-const ABOVE: f64 = 2000.0;
+pub(crate) const ABOVE: f64 = 2000.0;
 /// The most a glide of 10 ms leaves up there, and the least a hard cut does, dB.
-const CLEAN: f64 = -70.0;
+pub(crate) const CLEAN: f64 = -70.0;
 const CLICK: f64 = -55.0;
 
-fn sine(secs: f64) -> Vec<f32> {
+pub(crate) fn sine(secs: f64) -> Vec<f32> {
     (0..(secs * RATE as f64) as usize).map(|i| 0.5 * (std::f64::consts::TAU * HZ * i as f64 / RATE as f64).sin() as f32).collect()
 }
 
@@ -29,13 +29,13 @@ fn plucks(secs: f64) -> Vec<f32> {
     sine(secs).into_iter().enumerate().map(|(i, s)| s * (-((i % every) as f32) / (0.1 * RATE as f32)).exp()).collect()
 }
 
-fn fx(name: &str, params: &[(&str, f64)]) -> FxSlot {
+pub(crate) fn fx(name: &str, params: &[(&str, f64)]) -> FxSlot {
     let params = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
     FxSlot::new(FxKind::Builtin { name: name.into(), params })
 }
 
 /// Changes a track's properties as an edit by hand does, while the engine runs.
-fn set(doc: &mut Doc, engine: &mut Engine, track: TrackId, change: impl FnOnce(&mut TrackProps)) {
+pub(crate) fn set(doc: &mut Doc, engine: &mut Engine, track: TrackId, change: impl FnOnce(&mut TrackProps)) {
     let mut props = doc.project.track(track).unwrap().props.clone();
     change(&mut props);
     Op::SetTrack { id: track, props }.apply(&mut doc.project).unwrap();

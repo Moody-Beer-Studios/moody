@@ -1,10 +1,10 @@
 //! What Moody remembers about this machine rather than what the user chose for their
 //! work (that is `settings.toml`, see `settings.rs`): the measured round-trip latency of
 //! each pair of devices (B-7), the devices chosen, the rate and buffer each output device
-//! was last used at, the monitor section (X-8) and the projects opened last (S-12). None
-//! of it is in a project.
+//! was last used at, the monitor section (X-8), how playback renders ahead (ARCHITECTURE
+//! §7) and the projects opened last (S-12). None of it is in a project.
 
-use moody_engine::{Choice, Listen};
+use moody_engine::{Choice, Listen, StopMode};
 use moody_model::{FxKind, FxSlot};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -50,6 +50,10 @@ pub(crate) struct Machine {
     pub monitor: MonitorSection,
     /// The monitor fx (X-8): Moody's own only.
     pub monitor_fx: Vec<FxSlot>,
+    /// How far ahead the tracks nothing live reaches are rendered, ms (0 off), or the
+    /// engine's own; and what a stop does to them. A machine's: what it keeps up with.
+    pub render_ahead: Option<u32>,
+    pub stop_mode: StopMode,
     /// Project folders, the last opened first (S-12).
     recent: Vec<PathBuf>,
     /// Who writes comments on this computer (O-1): made once, so that a name can change.
@@ -100,6 +104,12 @@ impl Machine {
             read.get("monitor_fx").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
         // A plug-in written there by hand is not hosted on the monitors.
         let monitor_fx = monitor_fx.into_iter().filter(|s| matches!(s.kind, FxKind::Builtin { .. })).collect();
+        let playback = read.get("playback").cloned().unwrap_or(Value::Null);
+        let render_ahead = whole(&playback, "render_ahead_ms").filter(|ms| *ms <= 1_000);
+        let stop_mode = match text(&playback, "stop").as_deref() {
+            Some("ring_out") => StopMode::RingOut,
+            _ => StopMode::Instant,
+        };
         let recent = read.get("recent_projects").and_then(Value::as_array).cloned().unwrap_or_default();
         let recent = recent.iter().filter_map(Value::as_str).map(PathBuf::from).take(RECENT).collect();
         Self {
@@ -109,6 +119,8 @@ impl Machine {
             per_device: object("per_device"),
             monitor,
             monitor_fx,
+            render_ahead,
+            stop_mode,
             recent,
             author: text(&read, "comment_author"),
         }
@@ -162,6 +174,12 @@ impl Machine {
         self.save()
     }
 
+    /// Remembers how playback renders ahead; writes the file.
+    pub fn set_playback(&mut self, render_ahead: Option<u32>, stop_mode: StopMode) -> Result<(), String> {
+        (self.render_ahead, self.stop_mode) = (render_ahead, stop_mode);
+        self.save()
+    }
+
     /// The project folders opened last, the latest first, as far as they are still there.
     pub fn recent(&self) -> Vec<PathBuf> {
         self.recent.iter().filter(|dir| moody_core::Store::is_project(dir)).cloned().collect()
@@ -192,6 +210,10 @@ impl Machine {
             "per_device": self.per_device,
             "monitor": { "level_db": m.level_db, "dim": m.dim, "mono": m.mono, "swap": m.swap, "mute": m.mute },
             "monitor_fx": self.monitor_fx,
+            "playback": {
+                "render_ahead_ms": self.render_ahead,
+                "stop": if self.stop_mode == StopMode::RingOut { "ring_out" } else { "at_once" },
+            },
             "recent_projects": self.recent,
             "comment_author": self.author,
         });
@@ -222,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn the_devices_each_device_s_rate_and_the_monitor_section_are_kept_across_runs() {
+    fn the_devices_each_device_s_rate_the_monitor_section_and_rendering_ahead_are_kept_across_runs() {
         let path = file("devices");
         let mut machine = Machine::load(&path);
         assert_eq!((machine.devices.clone(), machine.monitor), (Choice::default(), MonitorSection::default()));
@@ -235,7 +257,10 @@ mod tests {
         let eq = FxSlot::new(FxKind::Builtin { name: "eq".into(), params: [("gain_2".to_string(), -3.0)].into() });
         let plugin = FxSlot::new(FxKind::plugin(moody_model::PluginFormat::Clap, "com.x", "X"));
         machine.set_monitor_fx(vec![eq.clone(), plugin]).unwrap();
+        assert_eq!((machine.render_ahead, machine.stop_mode), (None, StopMode::Instant), "the engine's own");
+        machine.set_playback(Some(100), StopMode::RingOut).unwrap();
         let again = Machine::load(&path);
+        assert_eq!((again.render_ahead, again.stop_mode), (Some(100), StopMode::RingOut));
         assert_eq!(again.monitor_fx, [eq], "Moody's own only");
         assert_eq!(again.devices.output.as_deref(), Some("Speakers"));
         assert_eq!(again.device_settings("Helix"), (Some(96_000), Some(128)));

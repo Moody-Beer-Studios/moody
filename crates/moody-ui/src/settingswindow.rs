@@ -102,7 +102,7 @@ impl Place {
             "Comments" => "your name, notes, author",
             "Reports" => "crash reports, sentry, bugs",
             "Assistant" => "model, ai, llm, connection, api key",
-            "Audio" => "audio settings, interface, device, sample rate, buffer size, latency",
+            "Audio" => "audio settings, interface, device, sample rate, buffer size, latency, render ahead, stop, tails",
             "Keys" => "shortcuts, key bindings, keyboard, hotkeys, keymap, reaper",
             "Project" => "project settings, tempo, sample rate, this project",
             _ => "",
@@ -668,7 +668,53 @@ impl App {
             midi_in,
             midi_out,
         ];
-        self.now_lines().into_iter().chain(devices).collect()
+        self.now_lines().into_iter().chain(devices).chain(self.playback_lines()).collect()
+    }
+
+    /// How playback renders ahead (ARCHITECTURE §7): this machine's, as what it keeps up with.
+    fn playback_lines(&self) -> Vec<Line> {
+        let line = |id, tag, title, doc: &str, value: String, command, param, reset| Line {
+            group: "Rendering ahead",
+            ..Line::of(Place::Audio, id, tag, title, doc.into(), value, Kind::Pick { command, param, reset, with: None })
+        };
+        let (chosen, own) = (self.machine.render_ahead, self.engine.own_anticipate());
+        let ahead = line(
+            "audio.render_ahead",
+            "audio.render_ahead",
+            "Render ahead",
+            "Tracks that nothing live reaches are rendered this far ahead of the device, so that a small buffer has room for \
+             a big song. An edit to their effects is heard this much later; a track armed, played or with an effect's \
+             window open plays live. From the next start",
+            crate::audio::ahead_text(chosen.unwrap_or(own)),
+            "audio.render_ahead",
+            "ms",
+            "default",
+        );
+        let mode = self.machine.stop_mode;
+        let stop = line(
+            "audio.when_stopped",
+            "audio.when_stopped",
+            "When playback stops",
+            "With rendering ahead: stop at once, cutting the tails of the effects rendered ahead, or let every effect ring \
+             out from what was heard, the stop heard up to the render-ahead time late",
+            crate::audio::stop_text(mode).to_string(),
+            "audio.when_stopped",
+            "mode",
+            "at_once",
+        );
+        let ring_out = mode == moody_engine::StopMode::RingOut;
+        vec![
+            ahead.picked(
+                chosen.map_or_else(|| "default".to_string(), |ms| if ms == 0 { "off".into() } else { ms.to_string() }),
+                &crate::audio::ahead_text(own),
+                chosen.is_some(),
+            ),
+            stop.picked(
+                if ring_out { "ring_out" } else { "at_once" },
+                crate::audio::stop_text(moody_engine::StopMode::Instant),
+                ring_out,
+            ),
+        ]
     }
 
     /// What the document holds as settings of the project, not as its content.

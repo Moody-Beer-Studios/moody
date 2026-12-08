@@ -149,6 +149,8 @@ pub enum Cmd {
     Trackpad(u64),
     /// The rings the tracks rendered ahead play from, or none (`ahead.rs`).
     Ahead(Option<Arc<crate::ahead::Session>>),
+    /// What a stop does to the tracks rendered ahead.
+    StopMode(crate::ahead::StopMode),
 }
 
 /// The monitor section as the audio thread applies it to the master's outputs, and to
@@ -412,6 +414,8 @@ struct Ahead {
     then: Option<(f64, Option<usize>)>,
     /// Consumer: it stood where the renderer did, so the rings ring out with the rest.
     rings_ring: bool,
+    /// Consumer: a stop is the renderer's to make (`StopMode::RingOut`).
+    ring_out: bool,
     /// Renderer: frames of its first buffer after a `Snap`, and whether it has set every
     /// parameter of the tracks it was handed.
     first: usize,
@@ -438,6 +442,7 @@ impl Ahead {
             stop: None,
             then: None,
             rings_ring: false,
+            ring_out: false,
             first: 0,
             tuned: false,
             left: 0,
@@ -618,6 +623,10 @@ impl Processor {
     /// Main thread: mixes with these threads from now on, or on the calling thread alone.
     pub(crate) fn set_pool(&mut self, pool: Option<Arc<Workers>>) {
         self.pool = pool;
+    }
+
+    pub(crate) fn set_stop_mode(&mut self, mode: crate::ahead::StopMode) {
+        self.ahead.ring_out = mode == crate::ahead::StopMode::RingOut;
     }
 
     /// Stops the transport where it was heard, so that the playhead stays where the
@@ -1038,6 +1047,7 @@ impl Processor {
                 }
                 Cmd::Try { track, bytes, frames } => self.midi.try_note(track, bytes, frames),
                 Cmd::Trackpad(track) => self.midi.set_pad(track),
+                Cmd::StopMode(mode) => self.set_stop_mode(mode),
                 Cmd::Ahead(session) => match self.ahead.role {
                     Role::Renderer => {
                         if let Some(old) = std::mem::replace(&mut self.ahead.session, session) {
@@ -1064,7 +1074,8 @@ impl Processor {
     /// to there, the horizon at most. Whether it was asked.
     fn defer_stop(&mut self) -> bool {
         let Some(session) = self.ahead.session.as_ref() else { return false };
-        if self.ahead.role != Role::Consumer || !self.soft || !session.handed() || self.ahead.epoch == 0 || session.starved() {
+        let asked = self.ahead.ring_out && self.ahead.role == Role::Consumer && self.soft;
+        if !asked || !session.handed() || self.ahead.epoch == 0 || session.starved() {
             return false;
         }
         session.ask_stop(self.ahead.epoch);
@@ -2339,6 +2350,18 @@ fn crossfade(x: &mut [f32], dry: &[f32], wet: f32, to: f32, step: f32) -> f32 {
     m
 }
 
+/// Glides what goes into an fx switched in or out with what comes out of it, so that it
+/// never hears a signal begin mid-wave: one switched out is reset, and one switched in
+/// again would take what it hears then as a step and ring with it, a reverb brightly.
+/// Whether it did was down to where the switch fell (anticipation moves it by its horizon).
+fn ease(x: &mut [f32], wet: f32, to: f32, step: f32) {
+    let mut m = wet;
+    for x in x {
+        m = toward(m, to, step);
+        *x *= m;
+    }
+}
+
 /// Ends a block in which `fx` was switched in or out at `wet`. One that is out now starts
 /// afresh when it comes back: what it rang with then is long past.
 fn switched(fx: &PlanFx, instance: &mut dyn moody_dsp::fx::Fx, wet: f32) {
@@ -2368,6 +2391,8 @@ fn run_chain(chain: &[PlanFx], l: &mut [f32], r: &mut [f32], notes: Option<(usiz
         }
         dry.l[..n].copy_from_slice(l);
         dry.r[..n].copy_from_slice(r);
+        ease(l, wet, to, dry.step);
+        ease(r, wet, to, dry.step);
         instance.process(l, r);
         crossfade(l, &dry.l[..n], wet, to, dry.step);
         let wet = crossfade(r, &dry.r[..n], wet, to, dry.step);
@@ -2394,6 +2419,7 @@ fn run_chain_mono(chain: &[PlanFx], x: &mut [f32], spare: &mut [f32], notes: Opt
             continue;
         }
         dry.l[..n].copy_from_slice(x);
+        ease(x, wet, to, dry.step);
         instance.process_mono(x, spare);
         let wet = crossfade(x, &dry.l[..n], wet, to, dry.step);
         switched(fx, instance.as_mut(), wet);
