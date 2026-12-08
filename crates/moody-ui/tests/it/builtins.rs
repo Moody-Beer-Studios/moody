@@ -80,6 +80,7 @@ fn each_built_in_is_added_from_the_plus_row_and_opens_its_own_panel() {
         ("Phaser", "phaser", "Stages"),
         ("Vibrato", "vibrato", "Rise"),
         ("Tremolo", "tremolo", "Mode"),
+        ("Amp", "amp", "Presence"),
         ("Cab", "cab", "Blend"),
     ];
     for (n, (title, kind, shown)) in kinds.into_iter().enumerate() {

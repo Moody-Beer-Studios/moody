@@ -669,7 +669,7 @@ impl App {
         self.shown_zone(Lower::Mixer).map(|zone| self.mixer_layout_in(zone))
     }
 
-    /// The convolution or cab whose picture in the detail column is at `p`, and its place: a
+    /// The convolution, cab or amp whose picture in the detail column is at `p`, and its place: a
     /// file dropped there is its response, not a track.
     pub(crate) fn file_taker_at(&self, p: Pos2) -> Option<(FxId, crate::gestures::Place)> {
         let params = self.mixer_layout()?.params?;
@@ -677,6 +677,7 @@ impl App {
         let place = match builtin_name(&slot) {
             Some("convolution") => crate::gestures::mixer::CONVOLUTION,
             Some("cab") => crate::gestures::mixer::CAB,
+            Some("amp") => crate::gestures::mixer::AMP,
             _ => return None,
         };
         params.view.is_some_and(|v| v.contains(p)).then_some((params.fx, place))

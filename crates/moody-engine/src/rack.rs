@@ -26,16 +26,21 @@ pub fn builtins() -> FxFactory {
     Rc::new(|slot: &FxSlot| make_builtin_slot(slot))
 }
 
-/// A built-in processor for `slot`, given the sound file it names (read here, off the
-/// audio thread). A file that cannot be read leaves it without one: a convolution then
-/// says so in its picture.
+/// A built-in processor for `slot`, given the file it names (read here, off the audio
+/// thread): a sound file, or the bytes of an amp's `.nam` capture. A file that cannot be
+/// read leaves it without one: a convolution, a cab or an amp then says so in its picture.
 pub fn make_builtin_slot(slot: &FxSlot) -> Option<Box<dyn Fx>> {
     let mut fx = make_builtin(&slot.kind)?;
-    if let Some(path) = &slot.file
-        && let Ok(audio) = crate::Audio::load_wav(std::path::Path::new(path))
-    {
-        let rate = audio.rate as f64;
-        fx.take_file(audio.into_vecs(), rate);
+    if let Some(path) = &slot.file {
+        let path = std::path::Path::new(path);
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("nam")) {
+            if let Ok(bytes) = std::fs::read(path) {
+                fx.take_bytes(bytes);
+            }
+        } else if let Ok(audio) = crate::Audio::load_wav(path) {
+            let rate = audio.rate as f64;
+            fx.take_file(audio.into_vecs(), rate);
+        }
     }
     Some(fx)
 }
