@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 210 on 2026-12-08 (`#rest`: Audio's "Rendering ahead" lines, Render ahead and When playback stops).
+Pulled from Version 215 on 2026-12-08 (`#items`: a click item's ticks; `#plugins`: the inspector's colour picker; `#rest`: Settings › Keys' Find by key; with the templates and guitar sections other threads published).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

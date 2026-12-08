@@ -595,6 +595,7 @@ pub struct App {
     pub(crate) properties: crate::properties::Properties,
     /// The list of a track's fx that its header's chip opens (`fxlist.rs`).
     pub(crate) fx_list: crate::fxlist::FxList,
+    pub(crate) colour_picker: crate::colourpicker::ColourPicker,
     /// The comments' pins and the conversation open at one (`comments.rs`).
     pub(crate) comments: crate::comments::Comments,
     pub(crate) comment_list: crate::commentlist::CommentList,
@@ -708,6 +709,7 @@ impl App {
             lower_h: LOWER_H,
             out: Default::default(),
             fx_list: Default::default(),
+            colour_picker: Default::default(),
             comments: Default::default(),
             comment_list: Default::default(),
             inspector: Default::default(),
@@ -1500,6 +1502,7 @@ impl App {
         self.keys(ctx);
         self.panel_windows_after_keys(ctx);
         self.fx_list_pointer();
+        self.colour_picker_pointer();
         self.conversation_pointer();
         self.comment_list_pointer();
         self.properties_pointer();
@@ -1560,6 +1563,7 @@ impl App {
         });
         self.fx_windows_ui(ctx);
         self.fx_list_ui(ctx);
+        self.colour_picker_ui(ctx);
         self.comment_list_ui(ctx);
         self.conversation_ui(ctx);
         self.palette_ui(ctx);

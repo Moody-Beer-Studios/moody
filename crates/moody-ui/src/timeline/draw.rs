@@ -10,6 +10,15 @@ use eframe::egui::{self, Align2, Color32, FontId, Mesh, Pos2, Rect, Shape, Strok
 use moody_model::{Content, Cut, Fade, Item, TempoMap, Track};
 use std::path::Path;
 
+/// A click region's body, at rest and selected: a breath of the track's colour.
+const CLICK_BODY: f32 = 0.08;
+const CLICK_BODY_SELECTED: f32 = 0.2;
+/// A click's tick: its height as a share of the item's, and how strong it is drawn. An
+/// accent's is the design mock's bar tick, a beat's its quieter one (`#items`).
+const CLICK_ACCENT: (f32, f32) = (0.44, 0.8);
+const CLICK_BEAT: (f32, f32) = (0.24, 0.35);
+const CLICK_TICK_W: f32 = 1.5;
+
 /// What the layers of a frame draw with.
 pub(super) struct Paint<'a> {
     pub(super) f: &'a Frame,
@@ -466,7 +475,15 @@ impl App {
         let x0 = d.to_x(item.start);
         let x1 = d.to_x(item.end());
         let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(x1 - 1.0, y1 - 3.0));
-        let body = tint(colour, if selected { 0.42 } else { 0.24 } * strength, self.theme.lane);
+        // A click region is its ticks on the lane, as the design draws the click track: its
+        // body only a breath of the colour, enough to show where it starts and ends.
+        let ground = match (item.click_pattern().is_some(), selected) {
+            (true, true) => CLICK_BODY_SELECTED,
+            (true, false) => CLICK_BODY,
+            (false, true) => 0.42,
+            (false, false) => 0.24,
+        };
+        let body = tint(colour, ground * strength, self.theme.lane);
         lane_clip.rect_filled(r, 4.0, body);
         // Offline (S-7): hatched, so it never reads as an edit that left silence.
         let offline = item.source().is_some_and(|s| self.is_offline(s));
@@ -515,18 +532,27 @@ impl App {
         // into a single mesh for the whole frame.
         let audio = match &item.content {
             Content::Audio { source, .. } => self.media.get(*source).zip(self.peaks.get(source)).map(|_| ()),
-            // A tick per click, tall for accents, where the clicks are heard.
+            // A tick per click where the clicks are heard: an accent tall and strong, the
+            // rest short and faint, by their level, each centred on the row (`#items`).
             Content::Click(pattern) => {
                 let (from, to) = (item.start.max(d.t_left), item.end().min(d.t_right));
                 let room = ((to - from) * d.pps / 3.0) as usize;
                 let (ticks, tall) = thin_clicks(pattern.clicks(&d.tempo, from, to), room);
-                let wave = self.theme.wave(tint(colour, strength, self.theme.lane));
-                let (cy, half) = (r.center().y, r.height() * 0.5 - 2.0);
+                let ink = tint(colour, strength, self.theme.lane);
+                let (cy, h) = (r.center().y, r.height());
                 // A silent click (M-5) is a gap, as it is heard.
                 for tick in ticks.into_iter().filter(|t| t.level > 0.0) {
-                    let x = d.to_x(tick.secs);
-                    let h = half * if tick.accent || tall { 1.0 } else { 0.25 + 0.5 * tick.level as f32 };
-                    lane_clip.line_segment([pos2(x, cy - h), pos2(x, cy + h)], Stroke::new(1.0, wave));
+                    let x = d.to_x(tick.secs).round() + 0.25;
+                    let (high, alpha) = match tick.accent || tall {
+                        true => (CLICK_ACCENT.0, CLICK_ACCENT.1),
+                        false => {
+                            let k = tick.level.clamp(0.0, 1.0) as f32;
+                            (CLICK_BEAT.0 * (0.6 + 0.4 * k), CLICK_BEAT.1 * (0.6 + 0.4 * k))
+                        }
+                    };
+                    let half = h * high * 0.5;
+                    let stroke = Stroke::new(CLICK_TICK_W, ink.gamma_multiply(alpha));
+                    lane_clip.line_segment([pos2(x, cy - half), pos2(x, cy + half)], stroke);
                 }
                 None
             }

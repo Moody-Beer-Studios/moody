@@ -25,6 +25,8 @@ const ROW_H: f32 = 22.0;
 const GAP: f32 = 3.0;
 /// Room left and right of the lines, and under the last line of a part.
 const PAD: f32 = 8.0;
+/// The side of the swatch of the track's colour in the title.
+const SWATCH: f32 = 12.0;
 /// The dot's room at the start of a line: a press there bypasses.
 const DOT_W: f32 = 24.0;
 
@@ -105,6 +107,8 @@ pub struct InspectorLayout {
     pub track: Option<TrackId>,
     /// The track's colour, name and kind; with no track, the line that asks for one.
     pub title: Rect,
+    /// The swatch of the track's colour before its name, which opens the colour picker.
+    pub swatch: Option<Rect>,
     /// The headings of the parts: Routing, Instrument (while the track has one), Fx, Sends.
     pub headings: Vec<(Section, Rect)>,
     /// Routing's lines: the input the track records from (none for the click) and where
@@ -141,6 +145,7 @@ impl App {
             rect,
             track: None,
             title,
+            swatch: None,
             headings: Vec::new(),
             input: None,
             output: None,
@@ -153,6 +158,7 @@ impl App {
         };
         let Some(track) = self.inspected().and_then(|id| self.session.project().track(id)) else { return Some(layout) };
         layout.track = Some(track.id);
+        layout.swatch = Some(Rect::from_center_size(pos2(rect.left() + 16.0, title.center().y), vec2(SWATCH, SWATCH)));
         let folded = self.inspector.folded;
         let mut y = title.bottom();
         // A part's heading; whether the part is open under it.
@@ -250,6 +256,10 @@ impl App {
     fn inspector_press(&mut self, layout: &InspectorLayout, p: Pos2) {
         let on = |r: Option<Rect>| r.is_some_and(|r| r.contains(p));
         let Some(track) = layout.track else { return self.press_on(places::REST) };
+        if let Some(swatch) = layout.swatch.filter(|r| r.expand(4.0).contains(p)) {
+            self.did(places::SWATCH, Kind::Click);
+            return self.toggle_colour_picker(swatch.left_bottom() + vec2(-4.0, 6.0));
+        }
         if let Some(row) = layout.instrument.iter().chain(&layout.fx).find(|row| row.rect.contains(p)) {
             self.inspector.held = self.press_fx_line(&LINE, row, p);
         } else if on(layout.add) {
@@ -311,8 +321,11 @@ impl App {
         let n = flat.iter().position(|(tr, _)| tr.id == track.id).unwrap_or(0);
         let colour = t.own_or_palette(track.props.colour, n);
         let mid = layout.title.center().y;
-        let swatch = Rect::from_center_size(pos2(rect.left() + 16.0, mid), vec2(12.0, 12.0));
-        painter.rect_filled(swatch, 3.0, egui::Color32::from_rgb(colour[0], colour[1], colour[2]));
+        let swatch = layout.swatch.unwrap_or(Rect::from_center_size(pos2(rect.left() + 16.0, mid), vec2(SWATCH, SWATCH)));
+        // A button to the colour picker: ringed under the pointer, and while the picker is open.
+        let open = self.colour_picker_layout().is_some();
+        let state = crate::kit::State::hovered(swatch.expand(4.0), self.inspector.hover);
+        crate::kit::swatch::swatch(&painter, t, swatch, colour, open, state);
         let kind = match () {
             _ if !track.children.is_empty() => "folder",
             _ if track.is_click() => "click",

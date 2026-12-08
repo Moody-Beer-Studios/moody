@@ -779,8 +779,8 @@ impl App {
                 }
                 (Key::Enter, _) => {
                     if let Some(n) = current.filter(|n| usable(shown, *n)) {
-                        let line = shown[n].clone();
-                        self.choose_context(&line);
+                        let (line, at) = (shown[n].clone(), menu.at);
+                        self.choose_context(&line, at);
                         return;
                     }
                 }
@@ -789,9 +789,14 @@ impl App {
         }
     }
 
-    fn choose_context(&mut self, (item, args): &(MenuItem, Value)) {
+    /// Runs a line of the menu that hung from `at`. "Set track colour…" opens the colour
+    /// picker there rather than asking for a colour as text.
+    fn choose_context(&mut self, (item, args): &(MenuItem, Value), at: Pos2) {
         self.context = None;
         if let MenuItem::Action { id, .. } = item {
+            if *id == "track.set_colour" && args.get("colour").is_none() {
+                return self.toggle_colour_picker(at);
+            }
             self.run_menu_with(id, args.clone());
         }
     }
@@ -885,7 +890,7 @@ impl App {
             if in_sub(p) {
                 if let (Some(sub), Some(n)) = (&sub, over_sub.filter(|n| sub.as_ref().is_some_and(|s| usable(s, *n)))) {
                     self.did(places::MENU_LINE, kind);
-                    self.choose_context(&sub[n]);
+                    self.choose_context(&sub[n], menu.at);
                     return;
                 }
                 if kind == Kind::Click {
@@ -899,7 +904,7 @@ impl App {
                 (menu.open, menu.sub_selected, menu.selected) = (Some(n), None, Some(n));
             } else if let Some(n) = over.filter(|n| usable(&lines, *n)) {
                 self.did(places::MENU_LINE, kind);
-                self.choose_context(&lines[n]);
+                self.choose_context(&lines[n], menu.at);
                 return;
             } else if kind == Kind::Click {
                 self.press_on(places::MENU_REST);
