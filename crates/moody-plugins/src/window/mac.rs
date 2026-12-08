@@ -253,7 +253,15 @@ const PART: f64 = 18.0;
 /// From the system's last light to the bar.
 const LIGHTS_GAP: f64 = 6.0;
 const INSET: f64 = 4.0;
-const NAME_SIZE: f64 = 11.0;
+const NAME_SIZE: f64 = 12.0;
+/// The track's chip, as the kit's `track_chip` (`moody-ui`): 20 high, the dot 6 across.
+const CHIP_H: f64 = 20.0;
+const CHIP_R: f64 = 4.0;
+const CHIP_PAD: f64 = 6.0;
+const CHIP_DOT: f64 = 3.0;
+const CHIP_GAP: f64 = 5.0;
+const CHIP_SIZE: f64 = 11.0;
+const CHIP_MOST: f64 = 140.0;
 
 fn colour([r, g, b, a]: [u8; 4]) -> Retained<NSColor> {
     let c = |v: u8| v as f64 / 255.0;
@@ -350,32 +358,72 @@ impl BarView {
             ring.setLineWidth(1.3);
             ring.stroke();
         }
-        // The track's name after it, cut short with an ellipsis where it does not fit.
-        let font = NSFont::systemFontOfSize(NAME_SIZE);
-        let ink = colour(bar.text);
+        // The track at the right end, as a chip: its colour's dot and its name; the master's
+        // and the monitor's have no dot.
+        let b = self.bounds().size;
+        let mid = b.height / 2.0;
+        let (track_font, name_font) = (NSFont::systemFontOfSize(CHIP_SIZE), NSFont::boldSystemFontOfSize(NAME_SIZE));
+        let lead = if bar.colour.is_some() { 2.0 * CHIP_DOT + CHIP_GAP } else { 0.0 };
+        let track = Text::new(&track_font, bar.dim);
+        let track_w = track.width(&bar.track).min(CHIP_MOST - 2.0 * CHIP_PAD - lead);
+        let chip_w = 2.0 * CHIP_PAD + lead + track_w;
+        let chip = NSRect::new(NSPoint::new(b.width - 2.0 * INSET - chip_w, mid - CHIP_H / 2.0), NSSize::new(chip_w, CHIP_H));
+        if !bar.track.is_empty() {
+            colour(bar.chip).setFill();
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(chip, CHIP_R, CHIP_R).fill();
+            let mut x = chip.origin.x + CHIP_PAD;
+            if let Some(dot) = bar.colour {
+                colour(dot).setFill();
+                let r = NSRect::new(NSPoint::new(x, mid - CHIP_DOT), NSSize::new(2.0 * CHIP_DOT, 2.0 * CHIP_DOT));
+                NSBezierPath::bezierPathWithOvalInRect(r).fill();
+                x += lead;
+            }
+            track.draw(&bar.track, x, mid, track_w);
+        }
+        // The plug-in's name after the switch, cut short with an ellipsis where it does not fit.
+        let left = switch.origin.x + PART + 4.0;
+        let right = if bar.track.is_empty() { b.width - 2.0 * INSET } else { chip.origin.x - 8.0 };
+        Text::new(&name_font, bar.text).draw(&bar.name, left, mid, right - left);
+    }
+}
+
+/// A line of text in one font and colour, drawn in the bar.
+struct Text<'a> {
+    font: &'a NSFont,
+    attrs: Retained<NSDictionary<objc2_foundation::NSAttributedStringKey, AnyObject>>,
+}
+
+impl<'a> Text<'a> {
+    fn new(font: &'a NSFont, ink: [u8; 4]) -> Self {
+        let ink = colour(ink);
         // SAFETY: AppKit's own attribute names, with a font and a colour as their values.
         let attrs = unsafe {
             NSDictionary::<objc2_foundation::NSAttributedStringKey, AnyObject>::from_slices(
                 &[NSFontAttributeName, NSForegroundColorAttributeName],
-                &[&*font as &AnyObject, &*ink as &AnyObject],
+                &[font as &AnyObject, &*ink as &AnyObject],
             )
         };
-        let left = switch.origin.x + PART + 4.0;
-        let room = self.bounds().size.width - INSET - left;
+        Text { font, attrs }
+    }
+
+    fn width(&self, text: &str) -> f64 {
         // SAFETY: the attributes are a font and a colour, as `sizeWithAttributes:` takes.
-        let width = |text: &NSString| unsafe { text.sizeWithAttributes(Some(&attrs)) }.width;
-        let mut name = NSString::from_str(&bar.track);
-        if width(&name) > room {
-            let mut chars: Vec<char> = bar.track.chars().collect();
-            while !chars.is_empty() && width(&name) > room {
+        unsafe { NSString::from_str(text).sizeWithAttributes(Some(&self.attrs)) }.width
+    }
+
+    /// `text` from `left`, its middle at `mid`, cut short with an ellipsis to `room`.
+    fn draw(&self, text: &str, left: f64, mid: f64, room: f64) {
+        let mut shown = text.to_owned();
+        if self.width(&shown) > room {
+            let mut chars: Vec<char> = text.chars().collect();
+            while !chars.is_empty() && self.width(&shown) > room {
                 chars.pop();
-                name = NSString::from_str(&(chars.iter().collect::<String>().trim_end().to_owned() + "…"));
+                shown = chars.iter().collect::<String>().trim_end().to_owned() + "…";
             }
         }
-        let h = font.ascender() - font.descender();
-        let top = (self.bounds().size.height - h) / 2.0;
-        // SAFETY: as above.
-        unsafe { name.drawAtPoint_withAttributes(NSPoint::new(left, top), Some(&attrs)) };
+        let h = self.font.ascender() - self.font.descender();
+        // SAFETY: as in `width`.
+        unsafe { NSString::from_str(&shown).drawAtPoint_withAttributes(NSPoint::new(left, mid - h / 2.0), Some(&self.attrs)) };
     }
 }
 

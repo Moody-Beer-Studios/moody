@@ -260,6 +260,23 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         }
     }
 
+    // The track chip of an fx window's bar, on the bar's ground: a track's, a long name cut,
+    // and the master's, which has no dot.
+    let at = rows.row("button::track_chip", "kit/button.rs", 34.0);
+    p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 6.0), vec2(500.0, 30.0)), 0.0, t.panel);
+    let mut x = at.x;
+    for (name, colour, caption) in [
+        ("Guitar", Some(egui::Color32::from_rgb(0xe0, 0x8a, 0x3c)), "track"),
+        ("A track with a very long name indeed", Some(egui::Color32::from_rgb(0x5a, 0x9e, 0xe0)), "cut"),
+        ("Master", None, "master"),
+    ] {
+        let w = button::track_chip_width(p, name, colour.is_some());
+        let r = small(x, at.y - 2.0, w, button::TRACK_CHIP_H);
+        button::track_chip(p, &t, r, name, colour);
+        rows.caption(r, caption);
+        x += w + 40.0;
+    }
+
     // The pan knob: a header's size on a header's ground, then a strip's.
     let at = rows.row("knob::pan", "kit/knob.rs", 2.0 * 34.0);
     let header = Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(500.0, 26.0));

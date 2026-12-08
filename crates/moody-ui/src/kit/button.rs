@@ -153,6 +153,37 @@ pub(crate) fn icon_chip(painter: &Painter, rect: Rect, icon: Icon, text: &str, i
     painter.galley(pos2(left + CHIP_ICON + 1.0, rect.center().y - galley.size().y * 0.5), galley, ink);
 }
 
+/// The track chip in an fx window's bar: the track's colour as a dot, then its name, on a
+/// button's ground (the design page's `plugins`, the mock's `.plugwin .chip`).
+pub(crate) const TRACK_CHIP_H: f32 = 20.0;
+const TRACK_CHIP_PAD: f32 = 6.0;
+const TRACK_CHIP_DOT: f32 = 3.0;
+const TRACK_CHIP_GAP: f32 = 5.0;
+const TRACK_CHIP_FONT: f32 = 11.0;
+/// The widest a track chip is: a longer name is cut.
+pub(crate) const TRACK_CHIP_MOST: f32 = 140.0;
+
+/// How wide the track chip of `name` is, with a dot or without.
+pub(crate) fn track_chip_width(painter: &Painter, name: &str, dot: bool) -> f32 {
+    let text = painter.layout_no_wrap(name.to_string(), FontId::proportional(TRACK_CHIP_FONT), Color32::WHITE).size().x;
+    let lead = if dot { 2.0 * TRACK_CHIP_DOT + TRACK_CHIP_GAP } else { 0.0 };
+    (2.0 * TRACK_CHIP_PAD + lead + text).min(TRACK_CHIP_MOST)
+}
+
+/// The track chip in `rect`: `colour`'s dot where there is one (the master and the monitor
+/// have none), and the name in the dim ink, cut to fit.
+pub(crate) fn track_chip(painter: &Painter, t: &Theme, rect: Rect, name: &str, colour: Option<Color32>) {
+    painter.rect_filled(rect, LETTER_R, t.button);
+    let mut left = rect.left() + TRACK_CHIP_PAD;
+    if let Some(colour) = colour {
+        painter.circle_filled(pos2(left + TRACK_CHIP_DOT, rect.center().y), TRACK_CHIP_DOT, colour);
+        left += 2.0 * TRACK_CHIP_DOT + TRACK_CHIP_GAP;
+    }
+    let room = rect.right() - TRACK_CHIP_PAD - left;
+    let galley = crate::scroll::fitted(painter, name.to_string(), FontId::proportional(TRACK_CHIP_FONT), t.dim, room);
+    painter.galley(pos2(left, rect.center().y - galley.size().y * 0.5), galley, t.dim);
+}
+
 /// The ground of a group of buttons, such as Shown and Path: one rounded field
 /// a little larger than the buttons in `first`..`last`.
 pub(crate) fn group(painter: &Painter, t: &Theme, first: Rect, last: Rect) {

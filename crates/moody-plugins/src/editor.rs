@@ -19,12 +19,22 @@ use std::sync::atomic::Ordering;
 /// left of the main screen, as AppKit counts.
 pub type Place = (f64, f64);
 
-/// The host bar over an embedded editor (the design page's `plugins`): a bypass switch and
-/// the track the plug-in is on, after the system's lights, in Moody's colours (sRGB with
-/// alpha), as a built-in's window has them. Moody says what it shows; a press on the switch comes back in `Tick`.
+/// The host bar over an embedded editor (the design page's `plugins`): after the system's
+/// lights a bypass switch and the plug-in's name, and at the right end the track it is on as
+/// a chip with the track's colour, in Moody's colours (sRGB with alpha), as a built-in's
+/// window has them. Moody says what it shows; a press on the switch comes back in `Tick`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EditorBar {
+    /// The plug-in's name.
+    #[serde(default)]
+    pub name: String,
     pub track: String,
+    /// The track's colour, for the chip's dot: none for the master and the monitor.
+    #[serde(default)]
+    pub colour: Option<[u8; 4]>,
+    /// The chip's ground: a button's.
+    #[serde(default = "chip_ground")]
+    pub chip: [u8; 4],
     /// Full while the plug-in works, a ring while it is bypassed.
     pub works: bool,
     pub ground: [u8; 4],
@@ -34,11 +44,18 @@ pub struct EditorBar {
     pub on: [u8; 4],
 }
 
+fn chip_ground() -> [u8; 4] {
+    [0x3a, 0x3e, 0x47, 0xff]
+}
+
 impl Default for EditorBar {
     /// The dark theme's, with no track: what a window opened outside Moody's window shows.
     fn default() -> EditorBar {
         EditorBar {
+            name: String::new(),
             track: String::new(),
+            colour: None,
+            chip: chip_ground(),
             works: true,
             ground: [0x33, 0x36, 0x3c, 0xff],
             text: [0xe6, 0xe6, 0xe6, 0xff],

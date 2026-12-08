@@ -170,6 +170,7 @@ mod mac {
         // one undo step, and the bar follows.
         let bar = || rig_bar(&rig, fx);
         assert_eq!((bar().track, bar().works), (track.clone(), true));
+        assert!(!bar().name.is_empty() && bar().colour.is_some(), "it names the plug-in and has the track's colour");
         let frame = window.frame().size;
         let title_h = frame.height - window.contentRectForFrameRect(window.frame()).size.height;
         // SAFETY: the content view's superview is the window's frame view, held by it.
