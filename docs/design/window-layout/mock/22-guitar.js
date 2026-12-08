@@ -130,6 +130,15 @@ Object.assign(BUILTIN_PARAMS, {
   Split: [['Mode', 'Copy', 0], ['Crossover', '250 Hz', .3], ['Slope', '24 dB/oct', .5], ['Balance', '0 %', .5]],
   Mix: [['A level', '0.0 dB', .75], ['A pan', 'L 60', .2], ['B level', '−2.0 dB', .7], ['B pan', 'R 60', .8], ['B polarity', 'Normal', 0], ['Output', '0.0 dB', .75]],
 });
+// In and Out have rows of their own: In a gain, which channels it takes and a gate on what comes in; Out a level, width and pan
+Object.assign(BUILTIN_PARAMS, {
+  In: [['Gain', '+3.0 dB', .56], ['Channels', 'Mono', 0], ['Gate', 'On', 1], ['Threshold', '−58.0 dB', .3], ['Release', '80 ms', .35]],
+  Out: [['Level', '−1.5 dB', .7], ['Channels', 'Stereo', 1], ['Width', '100 %', .5], ['Pan', 'C', .5]],
+});
+GSORT.In = 'Board'; GSORT.Out = 'Board';
+REVERB_PICS.In = (W, H) => gatePicture(W, H); // what comes in over the last 3 s, the gate's threshold and when it is open
+REVERB_PICS.Out = (W, H) => { const bar = (y, v, n) => `<text class="gt" x="8" y="${y + 9}">${n}</text><rect x="22" y="${y}" width="${W - 64}" height="10" rx="2" fill="var(--groove)" stroke="var(--line)"/><rect x="22" y="${y}" width="${((W - 64) * v).toFixed(1)}" height="10" rx="2" fill="var(--meter)"/>`;
+  return `<svg class="bipic" viewBox="0 0 ${W} ${H}">${bar(30, .72, 'L')}${bar(52, .66, 'R')}<text class="gt" x="${W - 6}" y="39" text-anchor="end">−8.2</text><text class="gt" x="${W - 6}" y="61" text-anchor="end">−9.0</text><text class="gt" x="8" y="14">what leaves the board, peak dBFS</text>${axis(W, H, '−60', '0 dB')}</svg>`; };
 const SPLIT_FREQ = [['Mode', 'Frequency', .33], ['Crossover', '250 Hz', .3], ['Slope', '24 dB/oct', .5], ['Balance', '0 %', .5]];
 const MIX_BASS = [['A level', '0.0 dB', .75], ['A pan', 'C', .5], ['B level', '−6.0 dB', .6], ['B pan', 'C', .5], ['B polarity', 'Normal', 0], ['Output', '0.0 dB', .75]];
 GSORT.Split = 'Routing'; GSORT.Mix = 'Routing'; GCOL.Routing = 2;
@@ -153,26 +162,26 @@ const KNOBS = { Overdrive: ['Drive', 'Tone', 'Level'], Distortion: ['Drive', 'To
   Octaver: ['Sub 1', 'Dry', 'Up 1'], Synth: ['Cutoff', 'Envelope', 'Dry'], Amp: ['Gain', 'Bass', 'Mid', 'Treble'], Cab: ['Blend', 'High cut'], 'Tape echo': ['Time', 'Feedback', 'Mix'],
   Spring: ['Decay', 'Drip', 'Mix'], Compressor: ['Threshold', 'Ratio'], Gate: ['Threshold'], Tuner: [] };
 const knobVal = (n, k) => ((BUILTIN_PARAMS[n] || []).find(r => r[0] === k) || [k, '', .5])[2];
-const NW = 96, NH = 62, COLW = 112, R = [18, 108, 198], BOARD_H = 302;
-const node = (id, n, c, r, o = {}) => ({ id, n, x: c < 0 ? 8 : 66 + c * COLW, y: R[r], on: true, ...o });
+const NW = 96, NH = 62, COLW = 110, R = [18, 108, 198], BOARD_H = 302;
+const node = (id, n, c, r, o = {}) => ({ id, n, x: c < 0 ? 6 : 76 + c * COLW, y: R[r], on: true, ...o });
 // two amps side by side, mixed, then a delay and a plug-in reverb fed from one cable and summed at Out
 function GRAPH_TWO_AMPS() {
-  return { nodes: [node('in', 'In', -1, 1, { kind: 'in', y: R[1] + 14 }), node('tu', 'Tuner', 0, 1), node('ga', 'Gate', 1, 1), node('od', 'Overdrive', 2, 1), node('sp', 'Split', 3, 1, { kind: 'split' }),
+  return { nodes: [node('in', 'In', -1, 1, { kind: 'in' }), node('tu', 'Tuner', 0, 1), node('ga', 'Gate', 1, 1), node('od', 'Overdrive', 2, 1), node('sp', 'Split', 3, 1, { kind: 'split' }),
     node('a1', 'Amp', 4, 0), node('c1', 'Cab', 5, 0), node('a2', 'Amp', 4, 2, { nam: true }), node('c2', 'Cab', 5, 2), node('mx', 'Mix', 6, 1, { kind: 'mix' }),
-    node('ch', 'Chorus', 7, 1, { on: false }), node('te', 'Tape echo', 8, 0), node('pl', 'Supermassive', 8, 2, { plug: true }), { id: 'out', n: 'Out', kind: 'out', x: 66 + 9 * COLW + 4, y: R[1] + 14, on: true }],
+    node('ch', 'Chorus', 7, 1, { on: false }), node('te', 'Tape echo', 8, 0), node('pl', 'Supermassive', 8, 2, { plug: true }), { id: 'out', n: 'Out', kind: 'out', x: 76 + 9 * COLW + 6, y: R[1], on: true }],
     edges: [['in', 0, 'tu', 0], ['tu', 0, 'ga', 0], ['ga', 0, 'od', 0], ['od', 0, 'sp', 0], ['sp', 0, 'a1', 0], ['sp', 1, 'a2', 0], ['a1', 0, 'c1', 0], ['a2', 0, 'c2', 0], ['c1', 0, 'mx', 0], ['c2', 0, 'mx', 1],
       ['mx', 0, 'ch', 0], ['ch', 0, 'te', 0], ['ch', 0, 'pl', 0], ['ch', 0, 'out', 0], ['te', 0, 'out', 0], ['pl', 0, 'out', 0]] };
 }
 // a bass split at 250 Hz: the lows compressed and clean, the highs through a fuzz and a cab, mixed back
 function GRAPH_BASS() {
-  return { nodes: [node('in', 'In', -1, 1, { kind: 'in', y: R[1] + 14 }), node('tu', 'Tuner', 0, 1), node('sp', 'Split', 1, 1, { kind: 'split', mode: 'Frequency' }),
+  return { nodes: [node('in', 'In', -1, 1, { kind: 'in' }), node('tu', 'Tuner', 0, 1), node('sp', 'Split', 1, 1, { kind: 'split', mode: 'Frequency' }),
     node('co', 'Compressor', 2, 0), node('fz', 'Fuzz', 2, 2), node('ca', 'Cab', 3, 2), node('mx', 'Mix', 4, 1, { kind: 'mix', bass: true }), node('ch', 'Chorus', 5, 1, { on: false }),
-    { id: 'out', n: 'Out', kind: 'out', x: 66 + 6 * COLW, y: R[1] + 14, on: true }],
+    { id: 'out', n: 'Out', kind: 'out', x: 76 + 6 * COLW, y: R[1], on: true }],
     edges: [['in', 0, 'tu', 0], ['tu', 0, 'sp', 0], ['sp', 0, 'co', 0], ['sp', 1, 'fz', 0], ['fz', 0, 'ca', 0], ['co', 0, 'mx', 0], ['ca', 0, 'mx', 1], ['mx', 0, 'ch', 0], ['ch', 0, 'out', 0]] };
 }
 const nIns = d => d.kind === 'mix' ? 2 : d.kind === 'in' ? 0 : 1, nOuts = d => d.kind === 'split' ? 2 : d.kind === 'out' ? 0 : 1;
-const jackW = d => d.kind === 'in' || d.kind === 'out' ? 40 : d.kind === 'split' || d.kind === 'mix' ? 70 : NW;
-const jackH = d => d.kind === 'in' || d.kind === 'out' ? 34 : NH;
+const jackW = d => d.kind === 'in' || d.kind === 'out' ? 62 : d.kind === 'split' || d.kind === 'mix' ? 70 : NW;
+const jackH = () => NH;
 const portXY = (d, out, k) => { const h = jackH(d), n = out ? nOuts(d) : nIns(d); return [d.x + (out ? jackW(d) : 0), d.y + (n > 1 ? h * (k + 1) / (n + 1) : h / 2)]; };
 const nodeOf = (g, id) => g.nodes.find(d => d.id === id);
 // a stereo cable is thicker: everything after the first fx that makes it wide (here the Mix's pans and the Chorus)
@@ -182,7 +191,9 @@ function cablePath(x1, y1, x2, y2) { const dx = Math.max(30, Math.abs(x2 - x1) /
 function boardNode(t, i, f, d) {
   const g = f.graph, sel = f.sel === d.id, ports = (out) => Array.from({ length: out ? nOuts(d) : nIns(d) }, (_, k) => { const [px, py] = portXY(d, out, k);
     return `<span class="bport ${out ? 'o' : 'i'}" style="left:${px - d.x - 5}px;top:${py - d.y - 5}px" data-port="${d.id}:${out ? 'o' : 'i'}:${k}" ${tip(out ? 'An output — drag to an input to wire it; it can feed several' : 'An input — drag a cable away to unplug it; several cables are summed')}></span>`; }).join('');
-  if (d.kind === 'in' || d.kind === 'out') return `<div class="bnode jackn" style="left:${d.x}px;top:${d.y}px;width:40px;height:34px" data-node="${d.id}"><b>${d.n}</b><small>${d.kind === 'in' ? 'mono' : 'stereo'}</small>${ports(true)}${ports(false)}</div>`;
+  if (d.kind === 'in' || d.kind === 'out') { const isIn = d.kind === 'in';
+    return `<div class="bnode jackn${sel ? ' sel' : ''}" style="left:${d.x}px;top:${d.y}px;width:62px" data-node="${d.id}" ${tip(isIn ? 'In — click for its gain, channels and gate' : 'Out — click for its level, width and pan')}><span class="bn">${d.n}</span><span class="bsub">${isIn ? '+3.0 dB' : '−1.5 dB'}</span>
+      <span class="jm">${isIn ? '<i style="width:62%"></i>' : '<i style="width:72%"></i><i style="width:66%"></i>'}</span>${isIn ? `<span class="jg" ${tip('The input gate: green while open')}><b></b>gate</span>` : ''}${ports(true)}${ports(false)}</div>`; }
   const sort = GSORT[d.n] || (d.plug ? 'Plug-in' : ''), col = d.plug ? 'var(--faint)' : `var(--t${GCOL[sort] ?? 2})`;
   const knobs = d.kind ? '' : d.n === 'Gate' ? `<span class="btune bdyn" ${tip('What the gate does now: open (green) or closed, and how far it is turning the sound down')}><span class="gdot"></span><em>Open</em><span class="bscale gr"><i style="width:6%"></i></span><em>−1</em></span>`
     : d.n === 'Compressor' ? `<span class="btune bdyn" ${tip('How much the compressor turns down now (gain reduction), held a moment at its most')}><em>GR</em><span class="bscale gr"><i style="width:38%"></i><u style="right:52%"></u></span><em>−4.5</em></span>`
@@ -202,22 +213,44 @@ function boardInner(t, i) {
   const keepS = BUILTIN_PARAMS.Split, keepM = BUILTIN_PARAMS.Mix;
   if (d.mode === 'Frequency') BUILTIN_PARAMS.Split = SPLIT_FREQ; if (d.bass) BUILTIN_PARAMS.Mix = MIX_BASS;
   let panel; try { panel = d.plug ? `<div class="bplug">${esc(d.n)} is a plug-in: its own interface opens in its own window, as on a track's chain.<br><button class="sbt" data-act="toast" data-v="Opens the plug-in's own window">Open its window</button></div>`
-    : d.kind === 'in' || d.kind === 'out' ? `<div class="bplug">${d.kind === 'in' ? 'What comes into the board: the track’s input, mono for a mono track' : 'What leaves the board: everything wired to it, summed'}</div>`
-    : withNam(d.nam, () => builtinInnerBeforeGuitar(fake, 0)); } finally { BUILTIN_PARAMS.Split = keepS; BUILTIN_PARAMS.Mix = keepM; }
+    : pinRows(t, i, f, d, withNam(d.nam, () => builtinInnerBeforeGuitar(fake, 0))); } finally { BUILTIN_PARAMS.Split = keepS; BUILTIN_PARAMS.Mix = keepM; }
   return `<div class="bcanvas" style="height:${BOARD_H}px" data-board="${t.id}:${i}"><svg class="bcables" width="100%" height="${BOARD_H}">${cables}${temp}</svg>${g.nodes.map(n => boardNode(t, i, f, n)).join('')}
       <div class="bhint">drag a node to move it · drag from an output ● to an input to wire · <button class="sbt" data-act="toast" data-v="Adds an fx, a built-in or a plug-in, from the palette, at the free place nearest the selected node">+ Add</button> <button class="sbt" data-act="toast" data-v="Adds a Split after the selected node, with its two ways">Split</button> <button class="sbt" data-act="toast" data-v="Adds a Mix before the selected node">Mix</button></div></div>
     <div class="bsel"><div class="bsh"><b>${esc(d.n)}</b><span class="k">${d.plug ? 'plug-in' : GSORT[d.n] || 'built-in'}</span><span class="sp"></span>
-      <span class="k">${d.kind === 'in' || d.kind === 'out' ? '' : d.on ? 'on · ⌘-click its switch to hear it alone' : '<span style="color:var(--accent)">off</span>'}</span></div>
+      <span class="k">${d.kind === 'in' ? 'what comes into the board, before every node' : d.kind === 'out' ? 'everything wired to it, summed' : d.on ? 'on · ⌘-click its switch to hear it alone' : '<span style="color:var(--accent)">off</span>'}</span></div>
       <div class="bpanel">${panel}</div></div>`;
 }
 const builtinInnerBeforeGuitar = builtinInner;
+// Exposed controls: values marked on the board, shown as the board's own rows wherever a built-in's panel is small (the
+// mixer's detail column, later the strip). Each is [node, row, the name it shows under].
+const EXPOSED0 = () => [['in', 'Gain', 'Input'], ['od', 'Drive', 'Drive'], ['od', 'On', 'Overdrive'], ['sp', 'Balance', 'Amp A ↔ B'], ['te', 'Mix', 'Echo'], ['out', 'Level', 'Level']];
+const rowOf = (n, r) => (BUILTIN_PARAMS[n] || []).find(x => x[0] === r);
+function pinRows(t, i, f, d, html) {
+  const ex = f.exposed || (f.exposed = EXPOSED0());
+  html = html.replace(/<div class="param"><span>([^<]+)<\/span>/g, (m, r) => { const on = ex.some(e => e[0] === d.id && e[1] === r);
+    return `<div class="param${on ? ' exp' : ''}"><span><button class="pin" data-act="boardexp" data-t="${t.id}" data-v="${i}:${d.id}:${r}" ${tip(on ? 'Exposed: shown with the board in the mixer — click to take it back' : 'Expose: show this with the board in the mixer', '', 'fx.board.expose')}></button>${r}</span>`; });
+  return html;
+}
+function exposedInner(t, i) {
+  const f = t.fx[i]; f.graph = f.graph || GRAPH_TWO_AMPS(); const ex = f.exposed || (f.exposed = EXPOSED0()), g = f.graph;
+  const rows = ex.map(([id, r, name]) => { const nd = nodeOf(g, id); if (!nd) return '';
+    if (r === 'On') return `<div class="param exprow"><span>${esc(name)}</span><span class="v" style="color:${nd.on ? 'var(--meter)' : 'var(--faint)'}">${nd.on ? 'On' : 'Off'}</span><div class="g" data-drag="param"><i style="width:${nd.on ? 100 : 0}%"></i></div></div>`;
+    const row = rowOf(nd.n, r) || [r, '', .5]; return `<div class="param exprow"><span>${esc(name)}<small>${esc(nd.n)} › ${esc(r)}</small></span><span class="v">${row[1]}</span><div class="g" data-drag="param"><i style="width:${row[2] * 100}%"></i></div></div>`; }).join('');
+  return `<div class="exphead">${ex.length} exposed of the board's ${g.nodes.length} nodes</div>${rows}<button class="sbt expopen" data-act="plug" data-t="${t.id}" data-v="${i}">Open the board</button>`;
+}
+// the mixer's detail column shows a board's exposed controls; its window shows the board
+let inDetail = false;
+const detailHTMLBefore = detailHTML;
+detailHTML = () => { inDetail = true; try { return detailHTMLBefore(); } finally { inDetail = false; } }; // eslint-disable-line no-func-assign
 // a .nam file on the amp names itself in the Model row
 function withNam(nam, fn) { if (!nam) return fn(); const keep = BUILTIN_PARAMS.Amp; BUILTIN_PARAMS.Amp = keep.map(r => r[0] === 'Model' ? ['Model', 'Plexi crunch.nam', 1] : r); try { return fn(); } finally { BUILTIN_PARAMS.Amp = keep; } }
-builtinInner = (t, i) => t.fx[i].n === 'Pedal board' ? boardInner(t, i) : builtinInnerBeforeGuitar(t, i); // eslint-disable-line no-func-assign
+builtinInner = (t, i) => t.fx[i].n === 'Pedal board' ? (inDetail ? exposedInner(t, i) : boardInner(t, i)) : builtinInnerBeforeGuitar(t, i); // eslint-disable-line no-func-assign
 const BOARD_W = 1180; // builtinWidth is a const: the board's window takes its width here
 const drawPlugWinBefore = drawPlugWin;
 drawPlugWin = p => { drawPlugWinBefore(p); const t = byId(p.t), f = p.v !== 'inst' && t.fx[p.v]; if (f && f.n === 'Pedal board') { const d = win.lastElementChild; d.classList.add('boardwin'); d.style.width = BOARD_W + 'px'; } }; // eslint-disable-line no-func-assign
 
+ACT2.boardexp = (v, tid) => { const [i, id, r] = v.split(':'), f = byId(tid).fx[+i], ex = f.exposed, k = ex.findIndex(e => e[0] === id && e[1] === r);
+  if (k >= 0) { ex.splice(k, 1); S.msg = `${r} is no longer exposed`; } else { ex.push([id, r, r]); S.msg = `${nodeOf(f.graph, id).n} › ${r} exposed: it shows with the board in the mixer`; } render(); };
 ACT2.boardpow = (v, tid, el, e) => { e && e.stopPropagation(); const [i, id] = v.split(':'), f = byId(tid).fx[+i], g = f.graph, d = nodeOf(g, id);
   if (e && e.metaKey) { g.nodes.forEach(n => { if (!n.kind) n.on = n.id === id || ['Amp', 'Cab', 'Tuner'].includes(n.n); }); S.msg = `${d.n} alone, with the amps, cabs and tuner (one undo step)`; }
   else { d.on = !d.on; S.msg = `${d.on ? 'Switched on' : 'Switched off'} ${d.n} on the board (one undo step)`; }
@@ -262,6 +295,9 @@ function guitarDemo(tid, fx) {
 }
 DEMOS.board = () => { resetChains(); guitarDemo('gl', [{ n: 'Pedal board', on: true, graph: GRAPH_TWO_AMPS(), sel: 'od' }]); openPlug('gl', 0); S.plugwins[0].x = 40; S.plugwins[0].y = 88;
   S.msg = 'The board on Guitar Left: two amps from a Split, mixed; a delay and a plug-in reverb fed from one cable, summed at Out. Drag nodes, wire ports'; };
+DEMOS.boardmix = () => { resetChains(); calm(); byId('gl').fx = [{ n: 'Pedal board', on: true, graph: GRAPH_TWO_AMPS(), sel: 'od' }, { n: 'Tuner', on: true }];
+  S.sel = new Set(['gl']); S.pathSel = new Set(['gl']); S.panel = 'mixer'; S.lower = true; S.detail = { t: 'gl', i: 0 };
+  S.msg = 'The board in the mixer: the detail column shows the controls exposed on it; Open the board for the rest'; };
 DEMOS.boardnam = () => { DEMOS.board(); const f = byId('gl').fx[0]; f.sel = 'a2'; S.msg = 'A .nam capture dropped on the second amp; Moody’s own Crunch on the first'; };
 DEMOS.boardbass = () => { resetChains(); guitarDemo('bass', [{ n: 'Pedal board', on: true, graph: GRAPH_BASS(), sel: 'sp' }]); openPlug('bass', 0); S.plugwins[0].x = 40; S.plugwins[0].y = 88;
   S.msg = 'A bass board split at 250 Hz: the lows compressed and clean, the highs fuzzed through a cab, mixed back'; };
