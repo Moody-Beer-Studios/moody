@@ -1480,10 +1480,26 @@ mode built on arrangements, several projects open at once.
 - Parallel processing (2026-12-08): tracks whose feeders are done run side by side on a
   pool of audio threads, the same to the bit as on one (ARCHITECTURE §7); renders too,
   on a pool of their own (`render::timing`: 48 tracks of EQ, compressor and reverb, 10 s,
-  3.02 s on one thread, 1.65 s on two, 0.97 s on four). Anticipative processing is next. Measured in a Linux container only
+  3.02 s on one thread, 1.65 s on two, 0.97 s on four). Measured in a Linux container only
   (four cores, `parallel::timing`, a song of 69 tracks of EQ, compressor and reverb on the
   simulated device): 2 130 to 2 260 µs a block of 256 frames on one thread, 620 to 670 µs
   on four, 3.4 times faster. Not yet on a Mac, nor at a small buffer on a real device.
+- Anticipative processing (2026-12-08): the tracks nothing live reaches are rendered up to
+  200 ms ahead into rings on a thread of their own, and the device's callback runs only
+  what must answer at once (ARCHITECTURE §7): sends, faders, pans, mutes and meters, the
+  buses and the master, and the tracks that are armed, heard, played live or have an fx
+  window open. The same to the bit as every track live, through a loop, a route, a seek
+  and an edit after the rings; an fx edit is heard within the horizon; a stop is made by the
+  renderer where it has got to, so it is heard up to the horizon late, and then rings out
+  as live to the bit. A track armed while playing goes live without a gap; a
+  renderer that falls behind leaves its tracks silent and counts the misses
+  (`Load::misses`). On the simulated device (`ahead::timing`, 69 tracks, 64 frames): 615 µs
+  a callback with every track live, 76 µs with the rest rendered ahead. Off by default
+  for now: on with `MOODY_ANTICIPATE_MS=200` or `Engine::set_anticipate`; no setting in the
+  window yet. Before it is on by default: `listen::an_fx_bypassed_by_hand_is_crossfaded`
+  hears a reverb switched back in on a rendered track brighter than live for 0.25 s. Not
+  yet on a Mac, nor heard on a real device: whether a start or a seek waits noticeably for
+  the first rendered blocks (50 ms at most), and whether a stop up to 200 ms late is felt.
 
 - Pitch editing (D-15): its tools are built, Moody's own, in `moody-dsp::pitch`
   (2026-11-25). `detect` reads a monophonic sound into a track, a frequency or unvoiced

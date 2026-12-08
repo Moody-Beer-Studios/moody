@@ -81,6 +81,9 @@ pub(crate) struct Graph {
     /// Where each track whose instrument is played keeps its block's events.
     pub midi: Vec<Option<usize>>,
     pub midi_tracks: usize,
+    /// The tracks that may be rendered ahead (`ahead.rs`): nothing feeds them and they are
+    /// not live, so nothing that happens now reaches them.
+    pub ahead: Vec<bool>,
 }
 
 /// A connection into a bus: the track it comes from, its slot, and whether it is the
@@ -129,7 +132,8 @@ impl Graph {
                 })
             })
             .collect();
-        Graph { base, slots, inputs, deps, feeds, midi, midi_tracks }
+        let ahead = tracks.iter().zip(&deps).map(|(t, d)| *d == 0 && !t.live).collect();
+        Graph { base, slots, inputs, deps, feeds, midi, midi_tracks, ahead }
     }
 }
 
@@ -223,6 +227,9 @@ pub(crate) struct PlanTrack {
     pub auto: Option<TrackAuto>,
     /// What its instrument plays, when its chain has one (`midi.rs`).
     pub midi: Option<crate::midi::PlanMidi>,
+    /// It answers what happens now: it is armed, hears the input, plays live MIDI or to a
+    /// port, or is recorded over. Never rendered ahead (`ahead.rs`).
+    pub live: bool,
 }
 
 pub(crate) struct PlanFx {
@@ -1094,6 +1101,10 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
             out_delay,
             meter: tree_meters[i].clone(),
             auto,
+            live: props.armed
+                || monitor.is_some()
+                || midi.as_ref().is_some_and(|m| m.thru.is_some() || m.port.is_some())
+                || compiler.mutes.iter().any(|m| m.track == node.track.id),
             midi,
         });
     }

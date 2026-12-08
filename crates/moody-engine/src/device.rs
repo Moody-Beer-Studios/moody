@@ -63,6 +63,12 @@ pub struct Load {
     /// How often the playhead was found past what the reader had in memory of the sources
     /// (`reader.rs`), since the engine was made: each may have been heard as an xrun is.
     pub late_reads: u32,
+    /// Blocks in which a track rendered ahead had nothing in its ring and was silent
+    /// (`ahead.rs`), since the engine was made.
+    pub misses: u64,
+    /// Seconds spent rendering tracks ahead (`ahead.rs`): on a thread of its own, or in
+    /// the callback (and in `busy`) on a stepped simulated device.
+    pub ahead: f64,
 }
 
 impl Stats {
@@ -109,6 +115,8 @@ impl Stats {
             worst: self.max_ns.load(Relaxed) as f64 / 1e9,
             xruns: self.xruns.load(Relaxed),
             late_reads: 0,
+            misses: 0,
+            ahead: 0.0,
         }
     }
 }

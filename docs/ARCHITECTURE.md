@@ -368,7 +368,54 @@ Decisions:
   workers take its lower priority, and shares out every block however little it holds:
   its files are the same to the bit on any count (`render::a_render_on_four_threads_…`).
   Not yet measured on a Mac.
-- Later: rendering ahead for tracks that are not armed (anticipative processing).
+- Rendering ahead (`ahead.rs`, anticipative processing, 2026-12-08): a track nothing live
+  reaches (nothing feeds it, and it is not armed, heard, played from MIDI thru or to a port,
+  recorded over, played from the trackpad or the window, nor has an fx window open:
+  `PlanTrack::live`, `Graph::ahead`, `Engine::set_live_tracks`) is rendered by a second
+  processor, the renderer, on a thread of its own with a pool of its own, up to the horizon
+  ahead (`Engine::set_anticipate`, `MOODY_ANTICIPATE_MS`, in ms, 0 off; off by default until it
+  has been heard on a Mac, and on the simulated device, where tests hear edits at once). Each start makes a
+  session: a ring per track, holding its signal after its fx and before its sends and
+  fader. The device's processor (the consumer) reads a track's block from its ring and
+  then runs its sends, fader, pan, mute and meter live, so these answer at once, as every
+  bus, folder and the master do. The renderer cuts its blocks as the device does (its
+  buffer, the loop's end, the route's turns) and publishes each as a record (epoch,
+  offset, length, the transport's place, where its frames are); the consumer plays the
+  frames of its block where the records say the transport was there too (a block may span
+  or split records, for a device that hands over a shorter buffer now and then), else the
+  track is silent for the block: a miss, counted in `Load::misses`. A start, a seek, and a
+  loop, route or leg changed while playing begin an epoch: the consumer tells the renderer
+  where its transport stands (a `Snap`, behind a sequence lock) and a start or a seek waits
+  for its first blocks, 50 ms at most; on the stepped simulated device the renderer is
+  called in the callback instead, so it is never late and a test hears what an always
+  punctual renderer gives. Each fx has one owner: the renderer takes a session's tracks
+  when the consumer hands it over at the start (after the renderer let go of the session
+  before), and gives one back at a block boundary (armed, played from the window, its
+  editor opened: `WANT`, `RELEASED` at a frame of the rings); the consumer plays the ring up
+  to that frame and the track live from it, within the block if need be, so the hand-over
+  has no gap and its fx carry on as they were. A track goes from live to rendered only at
+  the next start. Played ahead, what is heard is the live mix to the bit
+  (`ahead::playback_rendered_ahead_is_playback_live_to_the_bit_*`). What follows from it:
+  an edit of what a track renders (its items, its fx, a bypass, a lend or restart of an fx)
+  is heard up to the horizon late; a mute or a solo is heard at once (after the ring,
+  gliding as live; unmuted, the fx of a rendered track hold what its items played
+  meanwhile, where live they heard silence). A stop is made by the renderer: the consumer
+  asks it to stop where it has got to (`Session::ask_stop`), plays the rings on to that
+  offset, the horizon at most, and stands there at the same frame, so the items fade out
+  and the fx ring out from what was heard and nothing after, the rings with them, until
+  the consumer's quiet rule ends the ringing (`ring_over`), to the bit a stop made live at
+  that place (`ahead::a_stop_rings_out_as_one_made_live_*`); a route's end is the same
+  frame for both. The cost is that a stop is heard up to the horizon late. A seek meanwhile
+  (Space) is kept for the moment it stands; a start meanwhile stops at once (the rings
+  faded after their fx, as when the renderer does not answer within the horizon) and
+  starts afresh. The readouts of their fx (meters inside a plug-in, an analyser) run early
+  by up to the horizon. No allocation, lock or
+  file I/O on the device's thread; the renderer keeps to the same rules (its blocks run
+  under the same check: `engine_no_alloc`), and the device's thread never waits for it.
+  Renders (`render::run_on`) do not render ahead. Measured on the stepped simulated device
+  (`ahead::timing`, a song of 69 tracks, a buffer of 64 frames, the engine's dev profile in
+  a Linux container): 615 µs a callback with every track live, 76 µs with those that can
+  rendered ahead, and 547 µs a callback's worth spent by the renderer. Not yet on a Mac.
 
 ## 8. Plugins
 

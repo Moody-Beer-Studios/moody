@@ -105,6 +105,12 @@ impl App {
         for (fx, _) in self.plugins.open_editors() {
             self.tell_editor_bar(fx);
         }
+        // A track whose fx has a window open answers at once: the engine plays it live
+        // rather than rendering it ahead (ARCHITECTURE §7).
+        let open: Vec<moody_model::FxId> =
+            self.plugins.open_editors().into_iter().map(|(fx, _)| fx).chain(self.fx_windows()).collect();
+        let live = self.session.project().all_tracks().into_iter().filter(|t| t.props.fx.iter().any(|f| open.contains(&f.id)));
+        self.engine.set_live_tracks(live.map(|t| t.id).collect());
         // And a key with ⌘ that an editor in a helper did not use does what it does here: a
         // helper has no menu bar or keymap for it to reach.
         for key in self.plugins.take_editor_keys() {
