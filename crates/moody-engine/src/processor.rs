@@ -3,13 +3,14 @@
 
 use crate::auto::{Curve, ramp};
 use crate::monitor::{Hear, MonitorIn};
-use crate::plan::{Plan, PlanContent, PlanFx, PlanItem, PlanOut, PlanTrack};
+use crate::plan::{Input, Plan, PlanContent, PlanFx, PlanItem, PlanOut, PlanTrack, Room};
+use crate::pool::{Task, Workers};
 use crate::recorder::Sync;
 use assert_no_alloc::assert_no_alloc;
-use moody_dsp::midi::MidiEvent;
+use moody_dsp::midi::{MOST_EVENTS, MidiEvent};
 use moody_model::Fade;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Acquire, Ordering::Relaxed, Ordering::Release};
 use std::time::Instant;
 
 pub const MAX_BLOCK: usize = 1024;
@@ -126,6 +127,8 @@ pub enum Cmd {
     /// Bus buffers for plans with more tracks than the ones there are; sent before such a
     /// plan.
     Scratch(Box<Scratch>),
+    /// The audio threads that help with a block, or none to mix on the device's alone.
+    Pool(Option<Arc<Workers>>),
     /// The monitor section (X-8): what the mix's own outputs hear, after the master.
     Listen(Listen),
     /// The live MIDI input, or `None` once its ports are closed (`midi.rs`).
@@ -166,6 +169,7 @@ pub(crate) enum Garbage {
     Monitor(#[allow(dead_code)] Box<MonitorIn>),
     Scratch(#[allow(dead_code)] Box<Scratch>),
     MidiIn(#[allow(dead_code)] Box<crate::midi::LiveIn>),
+    Pool(#[allow(dead_code)] Arc<Workers>),
 }
 
 /// The stretches of the song an arrangement plays, start and end in seconds, in order
@@ -173,29 +177,44 @@ pub(crate) enum Garbage {
 /// of the next, and it stops at the end of the last.
 pub struct Route(pub Vec<(f64, f64)>);
 
-/// The bus buffers a processor mixes into: left and right of a block for each bus.
-pub struct Scratch(Vec<f32>);
+/// What a processor mixes in: left and right of a block for each bus and for each slot (a
+/// connection from a track to a bus, `plan::Graph`), each instrument's events for the block,
+/// and the counters and ready list by which the tracks are handed out to the threads.
+pub struct Scratch {
+    room: Room,
+    buses: Vec<f32>,
+    slots: Vec<f32>,
+    events: Vec<MidiEvent>,
+    counts: Vec<usize>,
+    pending: Vec<AtomicU32>,
+    queue: Vec<AtomicUsize>,
+}
 
 impl Scratch {
-    /// Room for `buses` buses.
-    pub fn new(buses: usize) -> Self {
-        Self(vec![0.0; buses * 2 * MAX_BLOCK])
+    pub(crate) fn new(room: Room) -> Self {
+        Self {
+            room,
+            buses: vec![0.0; room.buses * 2 * MAX_BLOCK],
+            slots: vec![0.0; room.slots * 2 * MAX_BLOCK],
+            events: vec![MidiEvent { frame: 0, bytes: [0; 3] }; room.midi * MOST_EVENTS],
+            counts: vec![0; room.midi],
+            pending: (0..room.buses).map(|_| AtomicU32::new(0)).collect(),
+            queue: (0..room.buses).map(|_| AtomicUsize::new(EMPTY)).collect(),
+        }
     }
 
-    pub fn buses(&self) -> usize {
-        self.0.len() / (2 * MAX_BLOCK)
+    pub(crate) fn room(&self) -> Room {
+        self.room
     }
 }
+
+/// A place in the ready list that no track has been put in yet, and an instrument that gets
+/// no events in a block.
+const EMPTY: usize = usize::MAX;
 
 /// The left and right of bus `index` of a run of buses.
 fn bus(buses: &mut [f32], index: usize) -> (&mut [f32], &mut [f32]) {
     buses[index * 2 * MAX_BLOCK..(index + 1) * 2 * MAX_BLOCK].split_at_mut(MAX_BLOCK)
-}
-
-/// The `kept`th stem's `n` frames, with the master's bus, which its sends to go to it.
-fn stem_of(stems: &mut [f32], kept: Option<usize>, n: usize, master: usize) -> Option<(&mut [f32], &mut [f32], usize)> {
-    let (l, r) = bus(stems, kept?);
-    Some((&mut l[..n], &mut r[..n], master))
 }
 
 /// The fewest buses a processor starts with, so that small edits never wait for more.
@@ -310,11 +329,11 @@ pub struct Processor {
     jumped: bool,
     l: Vec<f32>,
     r: Vec<f32>,
-    /// Per-frame item gain (level and fades) for the item being mixed.
-    g: Vec<f32>,
-    /// The track being mixed, kept apart to take its level before it joins `l` and `r`.
-    tl: Vec<f32>,
-    tr: Vec<f32>,
+    /// What the device's thread mixes a track with; each worker has its own.
+    lane: Lane,
+    /// The threads that help with a block, and how long the tracks took in the last.
+    pool: Option<Arc<Workers>>,
+    work_ns: u64,
     cmds: rtrb::Consumer<Cmd>,
     retired: rtrb::Producer<Garbage>,
     shared: Arc<Shared>,
@@ -338,10 +357,29 @@ pub struct Processor {
     listen_gain: f32,
     /// Where the master's fader has got to, as a track's `Meter::gain`; unset as it is.
     master_gain: f32,
-    /// Per-frame gains of automation (X-7), made once.
-    ramps: Box<Ramps>,
     /// What the instruments get, and which notes they have sounding (`midi.rs`).
     midi: crate::midi::MidiRt,
+}
+
+/// What a thread mixes a track with: per-frame item gain (level and fades), room for the
+/// track's signal before an fx while it is switched in or out and for a delayed send, and
+/// the per-frame gains of automation (X-7). Made once per thread.
+pub struct Lane {
+    g: Vec<f32>,
+    tl: Vec<f32>,
+    tr: Vec<f32>,
+    ramps: Box<Ramps>,
+}
+
+impl Lane {
+    pub(crate) fn new() -> Self {
+        Self {
+            g: vec![0.0; MAX_BLOCK],
+            tl: vec![0.0; MAX_BLOCK],
+            tr: vec![0.0; MAX_BLOCK],
+            ramps: Box::new(Ramps { gain: [[0.0; MAX_BLOCK]; 2], mute: [[0.0; MAX_BLOCK]; 1], send: [[0.0; MAX_BLOCK]; 1] }),
+        }
+    }
 }
 
 /// Per-frame gains automation is ramped into: left and right of a fader and pan, a mute,
@@ -394,7 +432,7 @@ impl Processor {
         let (ret_tx, ret_rx) = rtrb::RingBuffer::new(64);
         let (sync_tx, sync_rx) = rtrb::RingBuffer::new(1024);
         let shared = Arc::new(Shared::default());
-        let scratch = Box::new(Scratch::new(plan.buses().max(MIN_BUSES)));
+        let scratch = Box::new(Scratch::new(plan.room().max(Room { buses: MIN_BUSES, ..Room::default() })));
         let (midi, heard, midi_out) = crate::midi::MidiRt::new();
         let processor = Self {
             plan,
@@ -413,9 +451,9 @@ impl Processor {
             jumped: false,
             l: vec![0.0; MAX_BLOCK],
             r: vec![0.0; MAX_BLOCK],
-            g: vec![0.0; MAX_BLOCK],
-            tl: vec![0.0; MAX_BLOCK],
-            tr: vec![0.0; MAX_BLOCK],
+            lane: Lane::new(),
+            pool: None,
+            work_ns: 0,
             cmds: cmd_rx,
             retired: ret_tx,
             shared: shared.clone(),
@@ -430,7 +468,6 @@ impl Processor {
             listen: Listen::default(),
             listen_gain: 1.0,
             master_gain: f32::NAN,
-            ramps: Box::new(Ramps { gain: [[0.0; MAX_BLOCK]; 2], mute: [[0.0; MAX_BLOCK]; 1], send: [[0.0; MAX_BLOCK]; 1] }),
             midi,
         };
         let control =
@@ -466,6 +503,11 @@ impl Processor {
     /// Fades starts and stops from now on: for the processor a device plays through.
     pub fn soften(&mut self) {
         self.soft = true;
+    }
+
+    /// Main thread: mixes with these threads from now on, or on the calling thread alone.
+    pub(crate) fn set_pool(&mut self, pool: Option<Arc<Workers>>) {
+        self.pool = pool;
     }
 
     /// Stops the transport where it was heard, so that the playhead stays where the
@@ -567,8 +609,8 @@ impl Processor {
         self.settle();
         self.anchor = self.pos();
         self.frames = 0;
-        if plan.buses() > self.scratch.buses() {
-            *self.scratch = Scratch::new(plan.buses());
+        if !self.scratch.room().fits(plan.room()) {
+            *self.scratch = Scratch::new(self.scratch.room().grown(plan.room()));
         }
         // Instances it shares with the plan before may have been set since.
         if plan.rate == self.plan.rate {
@@ -685,9 +727,9 @@ impl Processor {
         r.fill(0.0);
     }
 
-    /// How many buses the processor has buffers for.
-    pub(crate) fn buses(&self) -> usize {
-        self.scratch.buses()
+    /// What the processor has room for.
+    pub(crate) fn room(&self) -> Room {
+        self.scratch.room()
     }
 
     /// Main thread, engine stopped. Mixes one block at the current position and throws it
@@ -843,6 +885,11 @@ impl Processor {
                     let old = std::mem::replace(&mut self.scratch, scratch);
                     let _ = self.retired.push(Garbage::Scratch(old));
                 }
+                Cmd::Pool(pool) => {
+                    if let Some(old) = std::mem::replace(&mut self.pool, pool) {
+                        let _ = self.retired.push(Garbage::Pool(old));
+                    }
+                }
                 Cmd::Monitor(monitor) => {
                     if let Some(old) = std::mem::replace(&mut self.monitor, monitor) {
                         let _ = self.retired.push(Garbage::Monitor(old));
@@ -985,7 +1032,7 @@ impl Processor {
             self.listen_gain = listen(self.listen, self.listen_gain, &mut self.l[..n], &mut self.r[..n]);
             if mixed {
                 let step = SLEW / self.plan.rate as f32;
-                let dry = &mut Dry { l: &mut self.tl, r: &mut self.tr, step, ringing: self.ringing };
+                let dry = &mut Dry { l: &mut self.lane.tl, r: &mut self.lane.tr, step, ringing: self.ringing };
                 run_chain(&self.plan.listen_fx, &mut self.l[..n], &mut self.r[..n], None, dry);
             }
             let block = &mut out[done * channels..(done + n) * channels];
@@ -995,7 +1042,7 @@ impl Processor {
                 // The tracks with outputs of their own, from their buses after the master's.
                 let first = self.plan.tracks.len() + 1;
                 for (k, to) in self.plan.hardware.iter().enumerate() {
-                    let (l, r) = bus(&mut self.scratch.0, first + k);
+                    let (l, r) = bus(&mut self.scratch.buses, first + k);
                     put(block, channels, *to, &l[..n], &r[..n]);
                     loudest = l[..n].iter().chain(&r[..n]).fold(loudest, |a, x| a.max(x.abs()));
                 }
@@ -1016,9 +1063,10 @@ impl Processor {
     }
 
     /// Mixes `n` frames from the current position into `l` and `r`: the items when
-    /// `items`, and the monitored input when `live`. Each track in turn is summed in its
-    /// bus, processed and added to the buses it feeds, which come later; the master last.
-    /// Whether the buses hold this block, the device outputs' among them.
+    /// `items`, and the monitored input when `live`. Each track sums what feeds it in its
+    /// bus, is processed and writes what it gives each bus to a slot of its own, on the
+    /// device's thread or, when the last block was worth it, on several (`run_track`);
+    /// the master last. Whether the buses hold this block, the device outputs' among them.
     /// The items are read through `edge`, the fades of a start or a stop.
     fn mix(&mut self, n: usize, items: bool, live: bool, edge: Option<Edge>) -> bool {
         let t0 = self.pos();
@@ -1028,7 +1076,20 @@ impl Processor {
         let looping = self.looping;
         let ringing = self.ringing;
         let Self {
-            plan, l: out_l, r: out_r, g, tl, tr, monitor, scratch, ramps, midi, master_gain, stems, stem_buf, shared, ..
+            plan,
+            l: out_l,
+            r: out_r,
+            lane,
+            pool,
+            work_ns,
+            monitor,
+            scratch,
+            midi,
+            master_gain,
+            stems,
+            stem_buf,
+            shared,
+            ..
         } = self;
         shared.mixed.fetch_add(n as u64, Relaxed);
         let step = SLEW / plan.rate as f32;
@@ -1042,135 +1103,92 @@ impl Processor {
         out_l[..n].fill(0.0);
         out_r[..n].fill(0.0);
         let count = plan.tracks.len();
-        if plan.buses() > scratch.buses() {
+        if !scratch.room().fits(plan.room()) {
             // A plan sent without room for it: silence rather than a fault.
             return false;
         }
-        let buses = &mut scratch.0[..plan.buses() * 2 * MAX_BLOCK];
-        for chunk in buses.as_chunks_mut::<MAX_BLOCK>().0 {
-            chunk[..n].fill(0.0);
-        }
         let input = monitor.as_deref().filter(|_| live);
-        let stem_buf = &mut stem_buf[..];
         for chunk in stem_buf.as_chunks_mut::<MAX_BLOCK>().0 {
             chunk[..n].fill(0.0);
         }
+        let Scratch { buses, slots, events, counts, pending, queue, .. } = &mut **scratch;
+        // What each instrument and port gets is gathered first, in the tracks' order, so
+        // that the tracks can then run on any thread.
         for (index, track) in plan.tracks.iter().enumerate() {
-            // What the track costs, for the window: two reads of the clock a track a block.
-            let started = Instant::now();
-            let kept = stems.iter().position(|s| *s == index);
-            let (here, later) = buses.split_at_mut((index + 1) * 2 * MAX_BLOCK);
-            let (l, r) = bus(here, index);
-            let (l, r) = (&mut l[..n], &mut r[..n]);
-            // A track silenced by hand since it last played (a mute, another's solo) plays
-            // on until its gain has glided down.
-            let fading = || {
-                let reached = track.meter.gain.get();
-                track.auto.is_none() && track.gain == [0.0; 2] && !reached[0].is_nan() && reached != [0.0; 2]
-            };
-            let own_items = items && (track.own || fading());
-            own(track, l, r, g, plan.rate, t0, n, own_items, until, playing, input, edge);
             if let Some((m, port)) = track.midi.as_ref().and_then(|m| Some((m, m.port?))) {
                 midi.feed_port(m, port, t0, n, plan.rate, items && playing, jumped);
             }
-            let notes = track.midi.as_ref().and_then(|m| {
-                let key = crate::midi::instrument_key(track, m)?;
-                Some((m.instrument?, midi.feed(m, key, t0 - track.shift, n, plan.rate, items && playing, until, jumped)))
-            });
-            if track.mono {
-                // One channel through the fx, `r` their spare, then on both sides for the pan.
-                for (a, b) in l.iter_mut().zip(r.iter()) {
-                    *a = 0.5 * (*a + *b);
+            let Some(k) = plan.graph.midi[index] else { continue };
+            counts[k] = EMPTY;
+            let Some(m) = track.midi.as_ref() else { continue };
+            let Some(key) = crate::midi::instrument_key(track, m) else { continue };
+            let got = midi.feed(m, key, t0 - track.shift, n, plan.rate, items && playing, until, jumped);
+            let got = &got[..got.len().min(MOST_EVENTS)];
+            events[k * MOST_EVENTS..k * MOST_EVENTS + got.len()].copy_from_slice(got);
+            counts[k] = got.len();
+        }
+        let mem = Mem {
+            buses: buses.as_mut_ptr(),
+            slots: slots.as_mut_ptr(),
+            stems: stem_buf.as_mut_ptr(),
+            events: events.as_ptr(),
+            counts: counts.as_ptr(),
+        };
+        let block = Block { plan, n, t0, items, until, playing, input, edge, clock, step, ringing, tap, stems, mem };
+        match pool.as_deref().filter(|w| count >= 2 && w.worth(*work_ns)) {
+            Some(workers) => {
+                let graph = &plan.graph;
+                for (i, deps) in graph.deps.iter().enumerate() {
+                    pending[i].store(*deps, Relaxed);
+                    queue[i].store(EMPTY, Relaxed);
                 }
-                if track.phase {
-                    l.iter_mut().for_each(|x| *x = -*x);
-                }
-                run_chain_mono_at(&track.fx, l, r, clock, notes, &mut Dry { l: tl, r: tr, step, ringing });
-                r.copy_from_slice(l);
-            } else {
-                if track.phase {
-                    l.iter_mut().chain(r.iter_mut()).for_each(|x| *x = -*x);
-                }
-                run_chain_at(&track.fx, l, r, clock, notes, &mut Dry { l: tl, r: tr, step, ringing });
-            }
-            if own_items && !track.post.is_empty() {
-                // Rendered through the fx already (D-12): after them, still one channel on
-                // a mono track (`l` and `r` are alike here, so their mean is that channel).
-                play(&track.post, track.post_shift, l, r, g, plan.rate, t0, n, until, edge);
-                if track.mono {
-                    for (a, b) in l.iter_mut().zip(r.iter_mut()) {
-                        *a = 0.5 * (*a + *b);
-                        *b = *a;
+                let tracks = Tracks {
+                    block,
+                    pending: &pending[..count],
+                    queue: &queue[..count],
+                    head: AtomicUsize::new(0),
+                    tail: AtomicUsize::new(0),
+                    done: AtomicUsize::new(0),
+                    failed: AtomicBool::new(false),
+                    work: AtomicU64::new(0),
+                };
+                for (i, deps) in graph.deps.iter().enumerate() {
+                    if *deps == 0 {
+                        tracks.ready(i);
                     }
                 }
-            }
-            match &track.auto {
-                None => {
-                    let stem = stem_of(stem_buf, kept, n, count);
-                    send(track, true, l, r, tl, tr, later, index, (clock, &mut ramps.send, None), stem);
-                    let [gain_l, gain_r] = track.gain;
-                    let from = track.meter.gain.get();
-                    if from == track.gain || from[0].is_nan() {
-                        if track.gain != [1.0, 1.0] {
-                            l.iter_mut().for_each(|x| *x *= gain_l);
-                            r.iter_mut().for_each(|x| *x *= gain_r);
-                        }
-                        if from[0].is_nan() {
-                            track.meter.gain.set(track.gain);
-                        }
-                    } else {
-                        // Changed by hand since the last block: it glides there.
-                        let [gl, gr] = &mut ramps.gain;
-                        let end = [glide(&mut gl[..n], from[0], gain_l, step), glide(&mut gr[..n], from[1], gain_r, step)];
-                        l.iter_mut().zip(&gl[..n]).for_each(|(x, g)| *x *= g);
-                        r.iter_mut().zip(&gr[..n]).for_each(|(x, g)| *x *= g);
-                        track.meter.gain.set(end);
-                    }
-                }
-                Some(auto) => {
-                    // A mute lane silences the sends before the fader too.
-                    let gate = match auto.mute.is_some() {
-                        true => {
-                            clock.ramp(&mut ramps.mute, n, |t| [auto.unmuted(t)]);
-                            Some(&ramps.mute[0][..n])
-                        }
-                        false => None,
-                    };
-                    let stem = stem_of(stem_buf, kept, n, count);
-                    send(track, true, l, r, tl, tr, later, index, (clock, &mut ramps.send, gate), stem);
-                    clock.ramp(&mut ramps.gain, n, |t| auto.gains(t));
-                    let [gl, gr] = &ramps.gain;
-                    l.iter_mut().zip(&gl[..n]).for_each(|(x, g)| *x *= g);
-                    r.iter_mut().zip(&gr[..n]).for_each(|(x, g)| *x *= g);
-                    if n > 0 {
-                        track.meter.gain.set([gl[n - 1], gr[n - 1]]);
-                    }
+                workers.run(&tracks, lane, || tracks.done.load(Acquire) == count);
+                *work_ns = tracks.work.load(Relaxed);
+                if tracks.failed.load(Relaxed) {
+                    panic!("a track's fx panicked on an audio thread");
                 }
             }
-            send(track, false, l, r, tl, tr, later, index, (clock, &mut ramps.send, None), stem_of(stem_buf, kept, n, count));
-            let peak = l.iter().zip(r.iter()).fold([0.0f32; 2], |[a, b], (x, y)| [a.max(x.abs()), b.max(y.abs())]);
-            track.meter.raise(peak);
-            if let Some((delay, frames)) = &track.out_delay {
-                // SAFETY: the processor's thread runs the plan, one cell at a time.
-                unsafe { delay.get() }.run(l, r, *frames);
+            None => {
+                let mut work = 0;
+                for index in 0..count {
+                    // SAFETY: one thread, the tracks in their order: every track after
+                    // those that feed it.
+                    work += unsafe { run_track(index, &block, lane) };
+                }
+                *work_ns = work;
             }
-            if let Some((stem_l, stem_r, _)) = stem_of(stem_buf, kept, n, count) {
-                add(stem_l, l, 1.0);
-                add(stem_r, r, 1.0);
-            }
-            track.meter.spend(started.elapsed().as_nanos() as u64);
-            // A stem: the tapped track alone reaches the master bus, whatever it feeds.
-            let out = match tap.track {
-                Some(t) if t == index => count,
-                Some(_) if track.out == count => continue,
-                _ => track.out,
-            };
-            let (to_l, to_r) = bus(later, out - index - 1);
-            add(&mut to_l[..n], l, 1.0);
-            add(&mut to_r[..n], r, 1.0);
+        }
+        let Lane { tl, tr, ramps, .. } = lane;
+        // The device outputs of the tracks with outputs of their own, and the master.
+        for k in 0..plan.hardware.len() {
+            let (l, r) = bus(buses, count + 1 + k);
+            let (l, r) = (&mut l[..n], &mut r[..n]);
+            l.fill(0.0);
+            r.fill(0.0);
+            // SAFETY: every track is done.
+            unsafe { mem.pull(&plan.graph.inputs[count + 1 + k], tap.track, l, r) };
         }
         let (l, r) = bus(buses, count);
         let (l, r) = (&mut l[..n], &mut r[..n]);
+        l.fill(0.0);
+        r.fill(0.0);
+        // SAFETY: as above.
+        unsafe { mem.pull_master(plan, tap.track, l, r) };
         if !tap.master {
             out_l[..n].copy_from_slice(l);
             out_r[..n].copy_from_slice(r);
@@ -1206,6 +1224,291 @@ impl Processor {
         }
         true
     }
+}
+
+/// The buffers the tracks of a block write: each track only its own bus, its own slots and
+/// its own stem, and reads the slots of those that feed it once they are done. Pointers, so
+/// that several threads can hold them; `run_track` cuts out the parts of one track.
+#[derive(Clone, Copy)]
+struct Mem {
+    buses: *mut f32,
+    slots: *mut f32,
+    stems: *mut f32,
+    events: *const MidiEvent,
+    counts: *const usize,
+}
+
+impl Mem {
+    /// The first `n` frames of buffer `index` of the run at `base`.
+    ///
+    /// # Safety
+    /// The buffer is in the run, and nothing else holds it.
+    unsafe fn pair<'a>(base: *mut f32, index: usize, n: usize) -> (&'a mut [f32], &'a mut [f32]) {
+        // SAFETY: as the caller says.
+        unsafe {
+            let at = base.add(index * 2 * MAX_BLOCK);
+            (std::slice::from_raw_parts_mut(at, n), std::slice::from_raw_parts_mut(at.add(MAX_BLOCK), n))
+        }
+    }
+
+    /// Adds into `l` and `r` what comes in through `inputs`, in their order, but for the way
+    /// out of the tapped track, which a render sends to the master instead.
+    ///
+    /// # Safety
+    /// Every track `inputs` come from is done.
+    unsafe fn pull(&self, inputs: &[Input], tap: Option<usize>, l: &mut [f32], r: &mut [f32]) {
+        for input in inputs.iter().filter(|i| !(i.out && Some(i.from) == tap)) {
+            // SAFETY: done, so nobody writes the slot.
+            let (from_l, from_r) = unsafe { Self::pair(self.slots, input.slot, l.len()) };
+            add(l, from_l, 1.0);
+            add(r, from_r, 1.0);
+        }
+    }
+
+    /// As `pull`, for the master: with a tapped track only its way out reaches the master,
+    /// in its place among the tracks, and the sends to the master as ever.
+    ///
+    /// # Safety
+    /// Every track is done.
+    unsafe fn pull_master(&self, plan: &Plan, tap: Option<usize>, l: &mut [f32], r: &mut [f32]) {
+        let count = plan.tracks.len();
+        let inputs = &plan.graph.inputs[count];
+        let Some(t) = tap else {
+            // SAFETY: as the caller says.
+            return unsafe { self.pull(inputs, None, l, r) };
+        };
+        let out = Input { from: t, slot: plan.graph.base[t] + plan.tracks[t].sends.len(), out: true };
+        let mut placed = false;
+        let mut take = |input: &Input| {
+            // SAFETY: as the caller says.
+            let (from_l, from_r) = unsafe { Self::pair(self.slots, input.slot, l.len()) };
+            add(l, from_l, 1.0);
+            add(r, from_r, 1.0);
+        };
+        for input in inputs {
+            if !placed && input.from > t {
+                take(&out);
+                placed = true;
+            }
+            if input.out {
+                if input.from == t {
+                    take(input);
+                    placed = true;
+                }
+                continue;
+            }
+            take(input);
+        }
+        if !placed {
+            take(&out);
+        }
+    }
+}
+
+/// What every track's part of a block needs that is the same for all of them.
+struct Block<'a> {
+    plan: &'a Plan,
+    n: usize,
+    t0: f64,
+    items: bool,
+    until: f64,
+    playing: bool,
+    input: Option<&'a MonitorIn>,
+    edge: Option<Edge>,
+    clock: Clock,
+    step: f32,
+    ringing: bool,
+    tap: Tap,
+    stems: &'a [usize],
+    mem: Mem,
+}
+
+/// A block's tracks handed out to threads: a track is put on the ready list once every track
+/// that feeds it is done, and each thread takes the next place on it until all are taken.
+struct Tracks<'a> {
+    block: Block<'a>,
+    /// For each track, how many of those that feed it are still to be done.
+    pending: &'a [AtomicU32],
+    queue: &'a [AtomicUsize],
+    /// The next place to take, and the next to fill.
+    head: AtomicUsize,
+    tail: AtomicUsize,
+    done: AtomicUsize,
+    /// An fx panicked: the block is silenced once all of it is done (`Processor::guarded`).
+    failed: AtomicBool,
+    work: AtomicU64,
+}
+
+// SAFETY: each track is run by one thread, after those that feed it (`Tracks::run`), and
+// touches only what is its own (`run_track`); the plan's cells are the track's.
+unsafe impl std::marker::Sync for Tracks<'_> {}
+
+impl Tracks<'_> {
+    fn ready(&self, track: usize) {
+        let at = self.tail.fetch_add(1, Relaxed);
+        self.queue[at].store(track, Release);
+    }
+}
+
+impl Task for Tracks<'_> {
+    fn run(&self, lane: &mut Lane) -> usize {
+        let count = self.queue.len();
+        let mut did = 0;
+        loop {
+            let at = self.head.fetch_add(1, Relaxed);
+            if at >= count {
+                return did;
+            }
+            did += 1;
+            // Every place is filled in the end: the tracks before it are being run.
+            let track = loop {
+                let track = self.queue[at].load(Acquire);
+                if track != EMPTY {
+                    break track;
+                }
+                std::hint::spin_loop();
+            };
+            // SAFETY: taken by this thread alone, once all that feed it are done. A panic is
+            // caught so that the tracks it feeds are still handed out and the block ends.
+            let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { run_track(track, &self.block, lane) }));
+            match ran {
+                Ok(ns) => _ = self.work.fetch_add(ns, Relaxed),
+                Err(_) => self.failed.store(true, Relaxed),
+            }
+            for &to in &self.block.plan.graph.feeds[track] {
+                if self.pending[to].fetch_sub(1, std::sync::atomic::Ordering::AcqRel) == 1 {
+                    self.ready(to);
+                }
+            }
+            self.done.fetch_add(1, Release);
+        }
+    }
+}
+
+/// One track's part of a block: what feeds it summed into its bus, its own items and input,
+/// its instrument's notes, polarity and chain, its sends and fader, its meter, and what it
+/// gives each bus written to its slots. The nanoseconds it took.
+///
+/// # Safety
+/// Only one thread runs a track in a block, and only once every track that feeds it is done.
+unsafe fn run_track(index: usize, b: &Block, lane: &mut Lane) -> u64 {
+    let Block { plan, n, t0, clock, step, ringing, .. } = *b;
+    let track = &plan.tracks[index];
+    let graph = &plan.graph;
+    // What the track costs, for the window: two reads of the clock a track a block.
+    let started = Instant::now();
+    let count = plan.tracks.len();
+    let kept = b.stems.iter().position(|s| *s == index);
+    // SAFETY: the track's own bus, stem and slots, as the caller says.
+    let (l, r) = unsafe { Mem::pair(b.mem.buses, index, n) };
+    let stem = || kept.map(|k| unsafe { Mem::pair(b.mem.stems, k, n) }).map(|(l, r)| (l, r, count));
+    l.fill(0.0);
+    r.fill(0.0);
+    // SAFETY: those that feed it are done.
+    unsafe { b.mem.pull(&graph.inputs[index], b.tap.track, l, r) };
+    let Lane { g, tl, tr, ramps } = lane;
+    // A track silenced by hand since it last played (a mute, another's solo) plays on until
+    // its gain has glided down.
+    let fading = || {
+        let reached = track.meter.gain.get();
+        track.auto.is_none() && track.gain == [0.0; 2] && !reached[0].is_nan() && reached != [0.0; 2]
+    };
+    let own_items = b.items && (track.own || fading());
+    own(track, l, r, g, plan.rate, t0, n, own_items, b.until, b.playing, b.input, b.edge);
+    let notes = graph.midi[index].and_then(|k| {
+        // SAFETY: gathered before the tracks ran, and only read since.
+        let got = unsafe { *b.mem.counts.add(k) };
+        let events = (got != EMPTY).then(|| unsafe { std::slice::from_raw_parts(b.mem.events.add(k * MOST_EVENTS), got) })?;
+        Some((track.midi.as_ref()?.instrument?, events))
+    });
+    if track.mono {
+        // One channel through the fx, `r` their spare, then on both sides for the pan.
+        for (a, b) in l.iter_mut().zip(r.iter()) {
+            *a = 0.5 * (*a + *b);
+        }
+        if track.phase {
+            l.iter_mut().for_each(|x| *x = -*x);
+        }
+        run_chain_mono_at(&track.fx, l, r, clock, notes, &mut Dry { l: tl, r: tr, step, ringing });
+        r.copy_from_slice(l);
+    } else {
+        if track.phase {
+            l.iter_mut().chain(r.iter_mut()).for_each(|x| *x = -*x);
+        }
+        run_chain_at(&track.fx, l, r, clock, notes, &mut Dry { l: tl, r: tr, step, ringing });
+    }
+    if own_items && !track.post.is_empty() {
+        // Rendered through the fx already (D-12): after them, still one channel on a mono
+        // track (`l` and `r` are alike here, so their mean is that channel).
+        play(&track.post, track.post_shift, l, r, g, plan.rate, t0, n, b.until, b.edge);
+        if track.mono {
+            for (a, b) in l.iter_mut().zip(r.iter_mut()) {
+                *a = 0.5 * (*a + *b);
+                *b = *a;
+            }
+        }
+    }
+    let slots = (b.mem.slots, graph.base[index]);
+    match &track.auto {
+        None => {
+            send(track, true, l, r, tl, tr, slots, (clock, &mut ramps.send, None), stem());
+            let [gain_l, gain_r] = track.gain;
+            let from = track.meter.gain.get();
+            if from == track.gain || from[0].is_nan() {
+                if track.gain != [1.0, 1.0] {
+                    l.iter_mut().for_each(|x| *x *= gain_l);
+                    r.iter_mut().for_each(|x| *x *= gain_r);
+                }
+                if from[0].is_nan() {
+                    track.meter.gain.set(track.gain);
+                }
+            } else {
+                // Changed by hand since the last block: it glides there.
+                let [gl, gr] = &mut ramps.gain;
+                let end = [glide(&mut gl[..n], from[0], gain_l, step), glide(&mut gr[..n], from[1], gain_r, step)];
+                l.iter_mut().zip(&gl[..n]).for_each(|(x, g)| *x *= g);
+                r.iter_mut().zip(&gr[..n]).for_each(|(x, g)| *x *= g);
+                track.meter.gain.set(end);
+            }
+        }
+        Some(auto) => {
+            // A mute lane silences the sends before the fader too.
+            let gate = match auto.mute.is_some() {
+                true => {
+                    clock.ramp(&mut ramps.mute, n, |t| [auto.unmuted(t)]);
+                    Some(&ramps.mute[0][..n])
+                }
+                false => None,
+            };
+            send(track, true, l, r, tl, tr, slots, (clock, &mut ramps.send, gate), stem());
+            clock.ramp(&mut ramps.gain, n, |t| auto.gains(t));
+            let [gl, gr] = &ramps.gain;
+            l.iter_mut().zip(&gl[..n]).for_each(|(x, g)| *x *= g);
+            r.iter_mut().zip(&gr[..n]).for_each(|(x, g)| *x *= g);
+            if n > 0 {
+                track.meter.gain.set([gl[n - 1], gr[n - 1]]);
+            }
+        }
+    }
+    send(track, false, l, r, tl, tr, slots, (clock, &mut ramps.send, None), stem());
+    let peak = l.iter().zip(r.iter()).fold([0.0f32; 2], |[a, b], (x, y)| [a.max(x.abs()), b.max(y.abs())]);
+    track.meter.raise(peak);
+    if let Some((delay, frames)) = &track.out_delay {
+        // SAFETY: the track's own delay line, run by this thread alone.
+        unsafe { delay.get() }.run(l, r, *frames);
+    }
+    if let Some((stem_l, stem_r, _)) = stem() {
+        add(stem_l, l, 1.0);
+        add(stem_r, r, 1.0);
+    }
+    // Its way out, for the bus it goes to (or the master, in a render of it alone).
+    // SAFETY: the track's own slot.
+    let (out_l, out_r) = unsafe { Mem::pair(b.mem.slots, graph.base[index] + track.sends.len(), n) };
+    out_l.copy_from_slice(l);
+    out_r.copy_from_slice(r);
+    let spent = started.elapsed().as_nanos() as u64;
+    track.meter.spend(spent);
+    spent
 }
 
 /// Runs the monitor section over the master's `l` and `r`, its gain gliding from `from`
@@ -1397,10 +1700,10 @@ fn run_chain_mono(chain: &[PlanFx], x: &mut [f32], spare: &mut [f32], notes: Opt
     }
 }
 
-/// Adds the track's sends taken before the fader (`pre`) or after it to the buses they go
-/// to, through their delay lines. `later` holds the buses after the track's own. A send
-/// with a lane, or under a mute lane (`gate`, frame by frame), is ramped frame by frame
-/// in `ramp`.
+/// Writes what the track sends before the fader (`pre`) or after it, through their delay
+/// lines, to the sends' slots (`slots`: where they are and the track's first), which the
+/// buses they go to sum. A send with a lane, or under a mute lane (`gate`, frame by frame),
+/// is ramped frame by frame in `ramp`.
 #[allow(clippy::too_many_arguments)]
 fn send(
     track: &PlanTrack,
@@ -1409,14 +1712,14 @@ fn send(
     r: &[f32],
     tl: &mut [f32],
     tr: &mut [f32],
-    later: &mut [f32],
-    index: usize,
+    (slots, first): (*mut f32, usize),
     (clock, ramp, gate): (Clock, &mut [[f32; MAX_BLOCK]; 1], Option<&[f32]>),
     mut stem: Option<(&mut [f32], &mut [f32], usize)>,
 ) {
     let n = l.len();
-    for send in track.sends.iter().filter(|s| s.pre == pre) {
-        let (to_l, to_r) = bus(later, send.to - index - 1);
+    for (k, send) in track.sends.iter().enumerate().filter(|(_, s)| s.pre == pre) {
+        // SAFETY: the send's slot is the track's own, and the track is run by one thread.
+        let (to_l, to_r) = unsafe { Mem::pair(slots, first + k, n) };
         let ramped = match (&send.auto, gate) {
             (None, None) => None,
             (Some(curve), _) => {
@@ -1449,22 +1752,37 @@ fn send(
         let stem = stem.as_mut().filter(|(.., master)| send.to == *master);
         match gains {
             Some(gains) => {
-                add_ramped(&mut to_l[..n], from_l, gains);
-                add_ramped(&mut to_r[..n], from_r, gains);
+                set_ramped(to_l, from_l, gains);
+                set_ramped(to_r, from_r, gains);
                 if let Some((stem_l, stem_r, _)) = stem {
                     add_ramped(stem_l, from_l, gains);
                     add_ramped(stem_r, from_r, gains);
                 }
             }
             None => {
-                add(&mut to_l[..n], from_l, send.gain);
-                add(&mut to_r[..n], from_r, send.gain);
+                set(to_l, from_l, send.gain);
+                set(to_r, from_r, send.gain);
                 if let Some((stem_l, stem_r, _)) = stem {
                     add(stem_l, from_l, send.gain);
                     add(stem_r, from_r, send.gain);
                 }
             }
         }
+    }
+}
+
+/// `from` times `gain` into `to`: what `add` would have added to a bus, kept apart until
+/// the bus sums it.
+fn set(to: &mut [f32], from: &[f32], gain: f32) {
+    for (to, from) in to.iter_mut().zip(from) {
+        *to = gain * from;
+    }
+}
+
+/// As `set`, each frame times its gain.
+fn set_ramped(to: &mut [f32], from: &[f32], gains: &[f32]) {
+    for ((to, from), g) in to.iter_mut().zip(from).zip(gains) {
+        *to = g * from;
     }
 }
 

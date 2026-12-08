@@ -321,8 +321,28 @@ Decisions:
   stopped), and every message goes back on another ring with the transport position its
   player heard (`pos + (t − output latency − buffer time)`), which the main thread keeps for
   the recording and for capture. No allocation or lock on the audio thread.
-- Later: parallel processing of independent branches, and rendering ahead for tracks that
-  are not armed.
+- Tracks on several threads (`pool.rs`, 2026-12-08): a track no longer adds into the
+  buses it feeds. Each connection (its way out, each send) writes a slot of its own, and
+  the bus it goes to sums its slots when its turn comes, in the order the tracks added to
+  it one after another (`plan::Graph`: by track, sends before the fader, those after, the
+  way out), so a mix is the same to the bit on one thread or many, and as before the pool
+  (checked against master's renders and stems). What each instrument and port gets is
+  gathered first on the device's thread (`MidiRt` keeps one owner). Then a track whose
+  feeders are done goes on a lock-free ready list (a count per track of feeders still to
+  do, made with the plan; places taken in turn), and the device's thread and the pool's
+  workers take tracks off it until all are done; the master and the device outputs come
+  after, on the device's thread. A track runs `run_track`: only its own bus, slots, stem,
+  cells and a thread's own scratch (`Lane`). The workers are made with the engine
+  (`Threads`: `MOODY_AUDIO_THREADS`, or the fast cores; `Engine::set_threads`, 1 for every
+  track on the device's thread), join the device's workgroup and take its period as their
+  real-time constraint on macOS, spin 30 µs after a block and then sleep (std's park). The
+  workers are woken only when the last block's tracks took 100 µs or more; below that the
+  device's thread mixes alone. A panic in a track on any thread still lets the block end,
+  then silences it as before. The bus, slot and MIDI room is the processor's `Scratch`,
+  sent ahead of a plan that needs more, so a plan swap allocates nothing on the audio
+  thread. Renders still run on one thread (stage 2 of the plan to close the gaps with
+  REAPER). Not yet measured on a Mac.
+- Later: rendering ahead for tracks that are not armed (anticipative processing).
 
 ## 8. Plugins
 

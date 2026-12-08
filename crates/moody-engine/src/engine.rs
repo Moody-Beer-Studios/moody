@@ -12,7 +12,9 @@ use crate::device::{Load, Stats};
 use crate::devices::{Choice, DeviceInfo, DeviceList, DeviceThread, Done, Job, MakeFeed, pick};
 use crate::media::Media;
 use crate::monitor::{self, Monitor};
+use crate::plan::Room;
 use crate::plan::{KernelCache, Meters, Plan, RecordMute, compile_metered};
+use crate::pool::{Pool, Threads};
 use crate::processor::{Cmd, Control, Listen, Processor, Scratch};
 use crate::rack::{FxFactory, Lend, Rack};
 use crate::recorder::{LiveTake, Recorder, Take, TakeSpec};
@@ -127,8 +129,11 @@ pub struct Engine {
     touches: Touches,
     /// The fx instances and delay lines the plans share, so that an edit resets none.
     rack: Rack,
-    /// How many buses the audio thread has buffers for.
-    buses: usize,
+    /// What the audio thread has buffers for.
+    room: Room,
+    /// The threads that mix with the device's, and how many there are to be.
+    pool: Option<Pool>,
+    threads: Threads,
     choice: Choice,
     /// The chosen output and input that failed to open, passed over until the choice
     /// changes or they go away and come back.
@@ -222,6 +227,9 @@ impl Engine {
         let (mut processor, mut control) = Processor::new(Arc::new(Plan::empty(48_000.0)));
         // What a device plays starts and stops without a click; a render stays exact.
         processor.soften();
+        let threads = Threads::default();
+        let pool = Pool::new(threads);
+        processor.set_pool(pool.as_ref().map(Pool::workers));
         let mut midi = crate::midi_io::MidiIo::new(sim.as_ref().map(|s| s.midi.clone()));
         midi.set_heard(control.heard.take());
         midi.set_out(control.midi_out.take());
@@ -242,7 +250,9 @@ impl Engine {
             meters: Meters::default(),
             touches: Touches::default(),
             rack: Rack::default(),
-            buses: 0,
+            room: Room::default(),
+            pool,
+            threads,
             choice: Choice::default(),
             refused: None,
             refused_input: None,
@@ -298,14 +308,56 @@ impl Engine {
             return false;
         };
         let plan = self.compile(rate as f64);
-        if plan.buses() > self.buses {
-            let buses = plan.buses().max(2 * self.buses);
-            if self.control.send(Cmd::Scratch(Box::new(Scratch::new(buses)))) {
-                self.buses = buses;
+        if !self.room.fits(plan.room()) {
+            let room = self.room.grown(plan.room());
+            if self.control.send(Cmd::Scratch(Box::new(Scratch::new(room)))) {
+                self.room = room;
             }
         }
         self.control.send(Cmd::Plan(plan));
         true
+    }
+
+    /// The threads that mix, the device's own among them (`MOODY_AUDIO_THREADS`, or as many
+    /// as the machine has fast cores).
+    pub fn threads(&self) -> Threads {
+        self.threads
+    }
+
+    /// Mixes with `threads` from now on. One is every track on the device's thread, as
+    /// before there were more.
+    pub fn set_threads(&mut self, threads: Threads) {
+        let threads = Threads { count: threads.count.max(1), ..threads };
+        if threads.count != self.threads.count {
+            let pool = Pool::new(threads);
+            if let Some(pool) = &pool {
+                pool.set_device(self.workgroup.clone().filter(|_| self.sim.is_none()), self.period());
+            }
+            let workers = pool.as_ref().map(Pool::workers);
+            match self.parked.as_mut() {
+                Some(processor) => processor.set_pool(workers),
+                None => _ = self.control.send(Cmd::Pool(workers)),
+            }
+            // The old workers end once out of the block they may be in.
+            self.pool = pool;
+        } else if let Some(pool) = &self.pool {
+            pool.set_parallel_from(threads.parallel_from);
+        }
+        self.threads = threads;
+    }
+
+    /// How many tracks the threads besides the device's have mixed so far.
+    pub fn tracks_helped(&self) -> u64 {
+        self.pool.as_ref().map_or(0, Pool::helped)
+    }
+
+    /// How long a buffer of the running device lasts, or 0 when none runs.
+    fn period(&self) -> f64 {
+        let rate = self.out.as_ref().map_or(0, |o| o.1);
+        match rate {
+            0 => 0.0,
+            rate => self.choice.buffer.map_or(512.0, |b| b as f64) / rate as f64,
+        }
     }
 
     /// Makes fx with `factory` from now on (the built-ins are the default). Every
@@ -442,7 +494,7 @@ impl Engine {
         self.fallback = why;
         self.channels = Some(info.channels);
         let plan = self.compile(rate as f64);
-        self.buses = self.buses.max(plan.buses());
+        self.room = self.room.max(plan.room());
         let Some(real) = &mut self.real else { unreachable!("checked above") };
         real.start += 1;
         real.starting = Some(info.name.clone());
@@ -487,7 +539,7 @@ impl Engine {
         };
         processor.reconfigure(plan);
         processor.prime();
-        self.buses = processor.buses();
+        self.room = processor.room();
         self.stats.reset();
         let buffer = self.choice.buffer.map_or(sim::BUFFER, |b| b as usize);
         let out = (spec.name.clone(), sim::RATE, spec.outputs);
@@ -636,6 +688,9 @@ impl Engine {
     fn shut(&mut self, halt: bool) {
         self.out = None;
         self.workgroup = None;
+        if let Some(pool) = &self.pool {
+            pool.set_device(None, 0.0);
+        }
         if let Some(sim) = self.sim.as_mut().filter(|s| s.running()) {
             self.parked = sim.stop();
         }
@@ -794,6 +849,10 @@ impl Engine {
                     real.starting = None;
                     real.changed = false;
                     self.out = Some((device.clone(), rate, channels));
+                    if let Some(pool) = &self.pool {
+                        let frames = self.choice.buffer.map_or(512.0, |b| b as f64);
+                        pool.set_device(workgroup.clone(), frames / rate.max(1) as f64);
+                    }
                     self.workgroup = workgroup;
                     self.retry_at = None;
                     // The plan was made for the channels listed, and for the document as it was

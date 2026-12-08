@@ -25,6 +25,7 @@ mod midi_takes;
 mod midifile;
 mod mix;
 mod outputs;
+mod parallel;
 mod quantize;
 mod rates;
 mod recorder;
