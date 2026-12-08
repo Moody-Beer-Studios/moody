@@ -1108,3 +1108,90 @@ fn a_retake_sung_further_from_the_microphone_is_heard_as_loud_as_what_it_replace
     assert!((around - was) > 6.0, "as sung, the retake dips: {around:.1} dB around it, {was:.1} dB in it");
     assert!((around - now).abs() < 0.5, "matched: {around:.1} dB around it, {now:.1} dB in it");
 }
+
+// ---- The modulation effects: chorus, flanger, phaser, vibrato, tremolo ----------------
+
+/// A guitar strummed once a second, E major then A major, each string a plucked string
+/// (Karplus–Strong: noise round a line as long as its period, a little darker each turn),
+/// the strings 12 ms apart.
+pub(crate) fn strums(secs: f64) -> Vec<f32> {
+    let rate = RATE as f64;
+    let mut out = vec![0.0f32; (secs * rate) as usize];
+    let chords: [&[f64]; 2] = [&[82.41, 123.47, 164.81, 207.65, 246.94, 329.63], &[110.0, 164.81, 220.0, 277.18, 329.63]];
+    let mut seed = 0x2468_ace1u32;
+    let mut noise = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as f32 / u32::MAX as f32 - 0.5
+    };
+    let mut start = 0usize;
+    let mut k = 0;
+    while start < out.len() {
+        for (s, hz) in chords[k % 2].iter().enumerate() {
+            let len = (rate / hz).round() as usize;
+            let mut line: Vec<f32> = (0..len).map(|_| noise() * 0.5).collect();
+            let from = start + s * (0.012 * rate) as usize;
+            let mut last = 0.0;
+            for (i, o) in out.iter_mut().skip(from).take(rate as usize).enumerate() {
+                let x = line[i % len];
+                let y = 0.996 * 0.5 * (x + last);
+                last = x;
+                line[i % len] = y;
+                *o += 0.25 * x;
+            }
+        }
+        start += rate as usize;
+        k += 1;
+    }
+    out
+}
+
+#[test]
+fn the_modulation_effects_on_a_strummed_guitar_keep_its_level() {
+    // Each on the same strums; a listen for whether each sounds as it should, and a measure
+    // that none of them loses or adds much: they colour, they do not boost.
+    let dry = strums(4.0);
+    hear("listen-modulation", "dry", &stereo(&dry), RATE);
+    let level = rms_db(&dry);
+    let cases: [(&str, &[(&str, f64)]); 6] = [
+        ("chorus", &[]),
+        ("flanger", &[]),
+        ("phaser", &[]),
+        ("vibrato", &[("depth", 40.0)]),
+        ("tremolo", &[]),
+        ("tremolo-harmonic", &[("mode", 1.0), ("note", 7.0)]),
+    ];
+    for (name, params) in cases {
+        let kind = name.split('-').next().unwrap();
+        let mut doc = Doc::of(dry.clone());
+        doc.track(None, true, |p| p.fx = vec![fx(kind, params)]);
+        let mut engine = doc.engine();
+        engine.play();
+        let heard = engine.advance_heard(4.0);
+        hear("listen-modulation", name, &heard, RATE);
+        let wet = rms_db(&mono(&heard));
+        // The tremolo takes away by its nature: 70 % depth averages about 4 dB down.
+        let floor = if kind == "tremolo" { -7.0 } else { -4.0 };
+        assert!(wet - level > floor && wet - level < 3.0, "{name}: {wet:.1} against {level:.1} dB");
+    }
+}
+
+#[test]
+fn a_tremolo_on_eighths_swells_on_each_eighth_of_the_song() {
+    // A steady sine, 1/8 at the project's tempo: the top of each swell on an eighth, the
+    // bottom 10.5 dB down between them, however far into the song.
+    let mut doc = Doc::of(sine(3.0));
+    doc.track(None, true, |p| p.fx = vec![fx("tremolo", &[])]);
+    let mut engine = doc.engine();
+    engine.play();
+    let heard = engine.advance_heard(3.0);
+    hear("listen-modulation", "tremolo-sine", &heard, RATE);
+    let x = mono(&heard);
+    let eighth = 60.0 / doc.project.props.tempo.bpm_at(0.0) / 2.0;
+    let around = |secs: f64| rms_db(&x[((secs - 0.01) * RATE as f64) as usize..((secs + 0.01) * RATE as f64) as usize]);
+    for n in [2.0, 5.0, 9.0] {
+        let (top, bottom) = (around(n * eighth), around((n + 0.5) * eighth));
+        assert!((top - bottom - 10.5).abs() < 1.5, "eighth {n}: {top:.1} then {bottom:.1} dB");
+    }
+}

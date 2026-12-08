@@ -3,17 +3,21 @@
 //! parameters, so that Moody can draw them.
 
 pub mod analyser;
+pub mod chorus;
 pub mod cloud;
 pub mod compressor;
 pub mod convolution;
 pub mod delay;
 pub mod eq;
+pub mod flanger;
 pub mod gate;
 pub mod gated;
 pub mod granular_delay;
+pub mod lfo;
 pub mod limiter;
 pub mod loudness;
 pub mod multi_tap;
+pub mod phaser;
 pub mod pitch_delay;
 pub mod plate;
 mod readout;
@@ -26,8 +30,10 @@ pub mod spring;
 pub mod stutter;
 pub mod svf;
 pub mod tape;
+pub mod tremolo;
 pub mod tuner;
 pub mod utility;
+pub mod vibrato;
 
 pub use readout::Readout;
 
@@ -217,6 +223,7 @@ impl Builtin {
             "saturator" => "Distortion",
             "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "cloud" => "Reverb",
             "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" | "granular_delay" | "stutter" => "Delay",
+            "chorus" | "flanger" | "phaser" | "vibrato" | "tremolo" => "Modulation",
             "tuner" | "analyser" | "loudness" => "Meter",
             _ => "Utility",
         }
@@ -280,6 +287,11 @@ pub const BUILTINS: &[Builtin] = &[
         make: || Box::new(granular_delay::GranularDelay::default()),
     },
     Builtin { name: "stutter", title: "Stutter", params: stutter::PARAMS, make: || Box::new(stutter::Stutter::default()) },
+    Builtin { name: "chorus", title: "Chorus", params: chorus::PARAMS, make: || Box::new(chorus::Chorus::default()) },
+    Builtin { name: "flanger", title: "Flanger", params: flanger::PARAMS, make: || Box::new(flanger::Flanger::default()) },
+    Builtin { name: "phaser", title: "Phaser", params: phaser::PARAMS, make: || Box::new(phaser::Phaser::default()) },
+    Builtin { name: "vibrato", title: "Vibrato", params: vibrato::PARAMS, make: || Box::new(vibrato::Vibrato::default()) },
+    Builtin { name: "tremolo", title: "Tremolo", params: tremolo::PARAMS, make: || Box::new(tremolo::Tremolo::default()) },
     Builtin { name: "utility", title: "Utility", params: utility::PARAMS, make: || Box::new(utility::Utility::default()) },
     Builtin { name: "tuner", title: "Tuner", params: tuner::PARAMS, make: || Box::new(tuner::Tuner::default()) },
     Builtin { name: "analyser", title: "Analyser", params: analyser::PARAMS, make: || Box::new(analyser::Analyser::default()) },

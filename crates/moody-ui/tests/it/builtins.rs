@@ -72,6 +72,11 @@ fn each_built_in_is_added_from_the_plus_row_and_opens_its_own_panel() {
         ("Multi-tap", "multi_tap", "Swing"),
         ("Granular delay", "granular_delay", "Scatter"),
         ("Stutter", "stutter", "Gate"),
+        ("Chorus", "chorus", "Voices"),
+        ("Flanger", "flanger", "Manual"),
+        ("Phaser", "phaser", "Stages"),
+        ("Vibrato", "vibrato", "Rise"),
+        ("Tremolo", "tremolo", "Mode"),
     ];
     for (n, (title, kind, shown)) in kinds.into_iter().enumerate() {
         rig.click(rig.strip(1).fx_add.center(), NONE);
