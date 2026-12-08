@@ -132,7 +132,7 @@ fn sampler_render(settle: Duration) -> (f32, Vec<f32>) {
     }
     let result = task.results()[0].as_ref().unwrap();
     assert_eq!(result.outcome, Outcome::Wrote, "{result:?}");
-    let audio = Audio::load_wav(&result.path).unwrap().channels[0].clone();
+    let audio = Audio::load_wav(&result.path).unwrap().channels[0].to_vec();
     (audio[..512].iter().fold(0.0, |p, x| p.max(x.abs())), audio)
 }
 
