@@ -212,26 +212,26 @@ fn at(base: &[f32], pos: f64) -> f32 {
 }
 
 /// One uniformly partitioned convolution of the response from `offset` on, in blocks of
-/// `b`. Its spectra are kept in single precision.
-struct Stage {
+/// `b`. Its spectra are kept in single precision. The cab shares it.
+pub(crate) struct Stage {
     b: usize,
     offset: usize,
     fft: Fft,
-    most: usize,
+    pub most: usize,
     parts: Vec<[f32; 2]>,
-    gains: Vec<f32>,
-    count: usize,
+    pub gains: Vec<f32>,
+    pub count: usize,
     /// The spectra of the blocks that came in, newest at `at`.
     fdl: Vec<[f32; 2]>,
     at: usize,
-    input: Vec<f32>,
+    input: Vec<[f32; 2]>,
     filled: usize,
     scratch: Vec<Complex>,
     acc: Vec<[f32; 2]>,
 }
 
 impl Stage {
-    fn new(b: usize, offset: usize, most: usize) -> Self {
+    pub fn new(b: usize, offset: usize, most: usize) -> Self {
         let n = 2 * b;
         Self {
             b,
@@ -243,21 +243,21 @@ impl Stage {
             count: 0,
             fdl: vec![[0.0; 2]; most * n],
             at: 0,
-            input: vec![0.0; n],
+            input: vec![[0.0; 2]; n],
             filled: 0,
             scratch: vec![Complex::default(); n],
             acc: vec![[0.0; 2]; n],
         }
     }
 
-    fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.fdl.fill([0.0; 2]);
-        self.input.fill(0.0);
+        self.input.fill([0.0; 2]);
         self.filled = 0;
     }
 
     /// Makes partition `j` from the response `h(n)` (left, right).
-    fn make(&mut self, j: usize, h: &dyn Fn(usize) -> (f32, f32)) {
+    pub fn make(&mut self, j: usize, h: &dyn Fn(usize) -> (f32, f32)) {
         let (b, n) = (self.b, 2 * self.b);
         for k in 0..n {
             let (l, r) = if k < b { h(self.offset + j * b + k) } else { (0.0, 0.0) };
@@ -272,6 +272,12 @@ impl Stage {
     /// Takes one sample in; when a block is full, adds what it gives (left, right) to `out`
     /// from `start + offset` on, `start` being when the block began.
     fn push(&mut self, x: f32, now: usize, out: &mut [[f32; 2]]) {
+        self.push_pair([x, 0.0], now, out);
+    }
+
+    /// Takes a pair in as one complex sample: through a response that is real (its right
+    /// side 0), the left comes out on the left and the right on the right.
+    pub fn push_pair(&mut self, x: [f32; 2], now: usize, out: &mut [[f32; 2]]) {
         let (b, n) = (self.b, 2 * self.b);
         self.input[b + self.filled] = x;
         self.filled += 1;
@@ -280,7 +286,7 @@ impl Stage {
         }
         self.filled = 0;
         for (s, x) in self.scratch.iter_mut().zip(&self.input) {
-            *s = Complex::new(*x as f64, 0.0);
+            *s = Complex::new(x[0] as f64, x[1] as f64);
         }
         self.input.copy_within(b.., 0);
         if self.count == 0 {

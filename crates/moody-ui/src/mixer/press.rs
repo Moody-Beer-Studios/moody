@@ -17,13 +17,14 @@ impl App {
         let events = self.turned(&pointer);
 
         let layout = self.mixer_layout_in(zone);
-        // A file dropped on a convolution's picture is its response, and imports nothing.
-        if let Some(fx) = over.and_then(|p| self.convolution_at(p))
+        // A file dropped on a convolution's or a cab's picture is its response, and imports
+        // nothing.
+        if let Some((fx, place)) = over.and_then(|p| self.file_taker_at(p))
             && self.files_dropped()
         {
             let dropped = self.take_dropped(Part::Lower);
             if let Some(path) = dropped.first().map(|f| f.path().to_path_buf()) {
-                self.did(places::CONVOLUTION, Kind::Drop);
+                self.did(place, Kind::Drop);
                 self.run_command("fx.set_file", json!({ "fx": fx.to_string(), "path": path.to_string_lossy() }));
             }
         }

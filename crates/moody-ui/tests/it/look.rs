@@ -923,3 +923,31 @@ fn the_drives_draw_their_curve_and_their_tone() {
         rig.key(Key::Escape, Modifiers::NONE);
     }
 }
+
+#[test]
+fn the_cab_draws_its_two_responses_and_takes_a_wav_dropped_as_response_a() {
+    let mut rig = Rig::simulated("look-cab", vec![wav("look-cab-one.wav")]);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "cab" }));
+    rig.open_mixer();
+    rig.key(Key::Space, Modifiers::NONE);
+    rig.click(rig.strip(0).fx[0].1.center(), Modifiers::NONE);
+    rig.wait(0.5);
+    let params = rig.mixer().params.unwrap();
+    rig.look_at("cab", params.rect);
+    let texts = rig.texts_in(params.rect);
+    for want in ["A 2×12 open · B 4×12 closed, 30 %", "Blend", "7.00 kHz", "80.0 Hz"] {
+        assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+    }
+    let file = wav("Green 4x12.wav");
+    rig.drop_file(&file, params.view.unwrap().center());
+    assert_eq!(rig.tracks().len(), 1, "the file is not a track");
+    let slot = &rig.tracks()[0].props.fx[0];
+    assert_eq!(slot.file.as_deref(), Some(file.to_string_lossy().as_ref()));
+    let moody_model::FxKind::Builtin { params: values, .. } = &slot.kind else { panic!() };
+    assert_eq!(values.get("response_a"), Some(&(moody_dsp::fx::cab::FILE as f64)));
+    rig.wait(0.5);
+    let params = rig.mixer().params.unwrap();
+    rig.look_at("cab-file", params.rect);
+    let texts = rig.texts_in(params.rect);
+    assert!(texts.iter().any(|t| t == "A Green 4x12 · B 4×12 closed, 30 %"), "{texts:?}");
+}

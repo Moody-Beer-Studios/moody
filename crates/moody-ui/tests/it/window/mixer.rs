@@ -277,6 +277,7 @@ fn the_plus_row_adds_utility_through_the_palette() {
         "Phaser",
         "Vibrato",
         "Tremolo",
+        "Cab",
         "Utility",
         "Tuner",
         "Analyser",

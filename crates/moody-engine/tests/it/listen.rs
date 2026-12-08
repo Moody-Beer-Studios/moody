@@ -1226,3 +1226,28 @@ fn the_drives_on_a_strummed_guitar_lift_it_without_reaching_full_scale() {
         assert!(peak < 0.7, "{name}: peak {peak}");
     }
 }
+
+// ---- The cab: Moody's own, after a distortion -----------------------------------------
+
+#[test]
+fn a_distorted_guitar_through_each_of_moodys_cabs_loses_its_fizz() {
+    let dry = strums(4.0);
+    let fizz = |x: &[f32]| splatter_db(&mono(x), RATE, 8000.0);
+    let mut doc = Doc::of(dry.clone());
+    doc.track(None, true, |p| p.fx = vec![fx("distortion", &[])]);
+    let mut engine = doc.engine();
+    engine.play();
+    let bare = engine.advance_heard(4.0);
+    hear("listen-cabs", "distortion-no-cab", &bare, RATE);
+    for (n, name) in ["1x12-open", "2x12-open", "4x12-closed", "2x10-tweed"].into_iter().enumerate() {
+        let mut doc = Doc::of(dry.clone());
+        doc.track(None, true, |p| p.fx = vec![fx("distortion", &[]), fx("cab", &[("response_a", n as f64), ("blend", 0.0)])]);
+        let mut engine = doc.engine();
+        engine.play();
+        let heard = engine.advance_heard(4.0);
+        hear("listen-cabs", name, &heard, RATE);
+        assert!(fizz(&heard) < fizz(&bare) - 15.0, "{name}: {:.1} against {:.1} dB", fizz(&heard), fizz(&bare));
+        let (wet, was) = (rms_db(&mono(&heard)), rms_db(&mono(&bare)));
+        assert!((wet - was).abs() < 8.0, "{name}: {wet:.1} against {was:.1} dB");
+    }
+}

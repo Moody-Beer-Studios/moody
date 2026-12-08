@@ -136,6 +136,7 @@ const BUILT_INS: &[&str] = &[
     "Phaser",
     "Vibrato",
     "Tremolo",
+    "Cab",
     "Utility",
     "Tuner",
     "Analyser",
@@ -160,11 +161,12 @@ fn the_plus_row_offers_moodys_own_then_every_plugin_with_its_vendor() {
     assert_eq!(
         rig.app.palette_notes().unwrap(),
         [
-            &["Equaliser", "Dynamics", "Dynamics", "Dynamics", "Distortion"][..],
+            &["Equaliser", "Dynamics", "Dynamics", "Dynamics", "Drive"][..],
             &["Reverb"; 8],
             &["Delay"; 7],
-            &["Distortion"; 3],
+            &["Drive"; 3],
             &["Modulation"; 5],
+            &["Amp"],
             &["Utility", "Meter", "Meter", "Meter"],
             &["Moody · CLAP"; 3],
             &["instrument · Moody · CLAP"]
