@@ -20,6 +20,7 @@ pub mod lfo;
 pub mod limiter;
 pub mod loudness;
 pub mod multi_tap;
+pub mod octaver;
 pub mod oversample;
 pub mod phaser;
 pub mod pitch_delay;
@@ -33,11 +34,13 @@ pub mod shimmer;
 pub mod spring;
 pub mod stutter;
 pub mod svf;
+pub mod synth;
 pub mod tape;
 pub mod tremolo;
 pub mod tuner;
 pub mod utility;
 pub mod vibrato;
+pub mod wah;
 
 pub use readout::Readout;
 
@@ -229,6 +232,8 @@ impl Builtin {
             "compressor" | "limiter" | "gate" => "Dynamics",
             "saturator" | "overdrive" | "distortion" | "fuzz" => "Drive",
             "amp" | "cab" => "Amp",
+            "wah" => "Filter",
+            "octaver" | "synth" => "Pitch",
             "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "cloud" => "Reverb",
             "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" | "granular_delay" | "stutter" => "Delay",
             "chorus" | "flanger" | "phaser" | "vibrato" | "tremolo" => "Modulation",
@@ -315,6 +320,9 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin { name: "tremolo", title: "Tremolo", params: tremolo::PARAMS, make: || Box::new(tremolo::Tremolo::default()) },
     Builtin { name: "amp", title: "Amp", params: amp::PARAMS, make: || Box::new(amp::Amp::default()) },
     Builtin { name: "cab", title: "Cab", params: cab::PARAMS, make: || Box::new(cab::Cab::default()) },
+    Builtin { name: "wah", title: "Wah", params: wah::PARAMS, make: || Box::new(wah::Wah::default()) },
+    Builtin { name: "octaver", title: "Octaver", params: octaver::PARAMS, make: || Box::new(octaver::Octaver::default()) },
+    Builtin { name: "synth", title: "Synth", params: synth::PARAMS, make: || Box::new(synth::Synth::default()) },
     Builtin { name: "utility", title: "Utility", params: utility::PARAMS, make: || Box::new(utility::Utility::default()) },
     Builtin { name: "tuner", title: "Tuner", params: tuner::PARAMS, make: || Box::new(tuner::Tuner::default()) },
     Builtin { name: "analyser", title: "Analyser", params: analyser::PARAMS, make: || Box::new(analyser::Analyser::default()) },

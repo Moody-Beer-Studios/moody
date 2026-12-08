@@ -984,3 +984,29 @@ fn the_amp_draws_its_voice_and_tone_and_takes_a_nam_file_dropped_as_its_capture(
         assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
     }
 }
+
+#[test]
+fn the_wah_the_octaver_and_the_synth_draw_their_pictures() {
+    let mut rig = Rig::simulated("look-guitar-pitch", vec![wav("look-guitar-pitch-one.wav")]);
+    for kind in ["wah", "octaver", "synth"] {
+        rig.on_track(0, "fx.add", serde_json::json!({ "kind": kind }));
+    }
+    rig.open_mixer();
+    rig.key(Key::Space, Modifiers::NONE);
+    // The synth hears what the octaver before it gives it: the sound an octave down.
+    let wants: [&[&str]; 3] = [
+        &["Pedal · 1.05 kHz", "100 Hz", "6 kHz", "Peak"],
+        &["−2 oct", "−1 oct", "dry", "+1 oct", "Analog · one note at a time"],
+        &["G3 → G2", "Saw · octave −1", "Cutoff"],
+    ];
+    for (n, want) in wants.into_iter().enumerate() {
+        rig.click(rig.strip(0).fx[n].1.center(), Modifiers::NONE);
+        rig.wait(0.5);
+        let params = rig.mixer().params.unwrap();
+        rig.look_at(["wah", "octaver", "synth"][n], params.rect);
+        let texts = rig.texts_in(params.rect);
+        for want in want {
+            assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+        }
+    }
+}

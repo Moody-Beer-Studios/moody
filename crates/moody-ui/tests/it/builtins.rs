@@ -82,6 +82,9 @@ fn each_built_in_is_added_from_the_plus_row_and_opens_its_own_panel() {
         ("Tremolo", "tremolo", "Mode"),
         ("Amp", "amp", "Presence"),
         ("Cab", "cab", "Blend"),
+        ("Wah", "wah", "Pedal"),
+        ("Octaver", "octaver", "Sub 1"),
+        ("Synth", "synth", "Cutoff"),
     ];
     for (n, (title, kind, shown)) in kinds.into_iter().enumerate() {
         rig.click(rig.strip(1).fx_add.center(), NONE);

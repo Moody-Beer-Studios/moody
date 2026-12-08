@@ -169,6 +169,34 @@ impl Tuner {
     }
 }
 
+impl Tuner {
+    /// One sample to listen to (what the Synth uses it for).
+    #[inline]
+    pub(crate) fn listen(&mut self, s: f32) {
+        // Two sections: 24 dB an octave above 0.4 of the rate it listens at.
+        let s = self.filters[0].tick(&self.lowpass, s);
+        let s = self.filters[1].tick(&self.lowpass, s);
+        self.phase += 1;
+        if self.phase < self.factor {
+            return;
+        }
+        self.phase = 0;
+        let mask = self.ring.len() - 1;
+        self.at = (self.at + 1) & mask;
+        self.ring[self.at] = s;
+        self.since += 1;
+        if self.since >= self.every {
+            self.since = 0;
+            self.search();
+        }
+    }
+
+    /// The pitch last heard, Hz, 0 while none is.
+    pub(crate) fn heard(&self) -> f32 {
+        self.readout.get(HZ)
+    }
+}
+
 impl Fx for Tuner {
     fn prepare(&mut self, rate: f64, _max_block: usize) {
         self.rate = rate;
@@ -189,24 +217,8 @@ impl Fx for Tuner {
     }
 
     fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
-        let mask = self.ring.len() - 1;
         for (x, y) in l.iter().zip(r.iter()) {
-            // Two sections: 24 dB an octave above 0.4 of the rate it listens at.
-            let s = 0.5 * (x + y);
-            let s = self.filters[0].tick(&self.lowpass, s);
-            let s = self.filters[1].tick(&self.lowpass, s);
-            self.phase += 1;
-            if self.phase < self.factor {
-                continue;
-            }
-            self.phase = 0;
-            self.at = (self.at + 1) & mask;
-            self.ring[self.at] = s;
-            self.since += 1;
-            if self.since >= self.every {
-                self.since = 0;
-                self.search();
-            }
+            self.listen(0.5 * (x + y));
         }
         if self.mute {
             l.fill(0.0);

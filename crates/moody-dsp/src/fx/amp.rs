@@ -32,12 +32,12 @@ pub const PRESENCE: u32 = 5;
 pub const SAG: u32 = 6;
 pub const OUTPUT: u32 = 7;
 
-pub const MODELS: &[&str] = &["Moody Clean", "Moody Crunch", "Moody Lead", "Capture"];
+pub const MODELS: &[&str] = &["Moody Clean", "Moody Crunch", "Moody Lead", "Moody Bass", "Capture"];
 /// The model that is the slot's `.nam` file.
-pub const CAPTURE: usize = 3;
+pub const CAPTURE: usize = 4;
 
 pub const PARAMS: &[ParamDesc] = &[
-    ParamDesc::new(MODEL, "model", "Model", 0.0, 3.0, 1.0, Unit::Choice(MODELS)),
+    ParamDesc::new(MODEL, "model", "Model", 0.0, 4.0, 1.0, Unit::Choice(MODELS)),
     ParamDesc::new(GAIN, "gain", "Gain", 0.0, 100.0, 55.0, Unit::Percent),
     ParamDesc::new(BASS, "bass", "Bass", 0.0, 100.0, 50.0, Unit::Percent),
     ParamDesc::new(MID, "mid", "Mid", 0.0, 100.0, 60.0, Unit::Percent),
@@ -174,10 +174,12 @@ struct Voice {
     lean: f64,
 }
 
-const VOICES: [Voice; 3] = [
+const VOICES: [Voice; 4] = [
     Voice { low_cut: 60.0, stages: &[1.0], gain_db: (-6.0, 18.0), lean: 0.1 },
     Voice { low_cut: 90.0, stages: &[0.55, 0.45], gain_db: (6.0, 38.0), lean: 0.2 },
     Voice { low_cut: 140.0, stages: &[0.4, 0.3, 0.3], gain_db: (18.0, 58.0), lean: 0.25 },
+    // A bass amp: the lows kept whole, one stage that only growls when pushed.
+    Voice { low_cut: 30.0, stages: &[1.0], gain_db: (-6.0, 24.0), lean: 0.05 },
 ];
 const MOST_STAGES: usize = 3;
 /// What comes out of a voice played all the way into its power stage, at 0 dB output: −12 dB.
