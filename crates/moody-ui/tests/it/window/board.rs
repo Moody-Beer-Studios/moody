@@ -1,0 +1,150 @@
+//! A pedal board's window: its graph of nodes and cables, and the selected node's rows.
+
+use super::*;
+use moody_model::FxId;
+use moody_model::board::{Board, Cable, IN, OUT};
+
+/// A track with a pedal board holding an overdrive and a chorus in a row, its window open.
+fn board_rig(test: &str) -> (Rig, FxId) {
+    let mut rig = Rig::new(test);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "board" }));
+    let fx = rig.tracks()[0].props.fx[0].id;
+    let add = |rig: &mut Rig, kind: &str, x: f64, into: &str| {
+        let args = serde_json::json!({ "fx": fx.to_string(), "kind": kind, "x": x, "y": 120.0, "into": into });
+        rig.app.session_mut().run("board.add_node", args).unwrap();
+    };
+    add(&mut rig, "overdrive", 80.0, "in>out");
+    add(&mut rig, "chorus", 320.0, "2>out");
+    rig.open_mixer();
+    rig.click(rig.strip(0).fx[0].1.center(), NONE);
+    rig.click(rig.mixer().params.unwrap().to_window.unwrap().center(), NONE);
+    assert!(rig.app.fx_window(fx).is_some(), "its window is open");
+    (rig, fx)
+}
+
+fn board_of(rig: &Rig) -> Board {
+    rig.tracks()[0].props.fx[0].board().into_owned()
+}
+
+fn node(rig: &Rig, fx: FxId, id: u32) -> moody_ui::NodeBox {
+    let window = rig.app.fx_window(fx).unwrap();
+    window.params.board.unwrap().nodes.into_iter().find(|b| b.id == id).unwrap()
+}
+
+#[test]
+fn a_pedal_board_s_window_shows_its_nodes_and_a_click_on_one_shows_its_rows() {
+    let (mut rig, fx) = board_rig("board-window");
+    let window = rig.app.fx_window(fx).unwrap();
+    let canvas = window.params.board.as_ref().unwrap().canvas;
+    let said = rig.texts_in(canvas);
+    for name in ["In", "Out", "Overdrive", "Chorus"] {
+        assert!(said.contains(&name.to_string()), "{name} in {said:?}");
+    }
+    // In's rows first: the board's own.
+    assert_eq!(window.params.rows[0].0, "in_gain");
+    rig.look_at("board", window.rect.expand(6.0));
+    rig.click(node(&rig, fx, 2).rect.center(), NONE);
+    let rows = rig.app.fx_window(fx).unwrap().params.rows;
+    assert_eq!(rows[0].0, "n2.drive", "the overdrive's rows, under the board's keys");
+    // A row of the node, dragged, sets the node's value as one undo step.
+    let (_, row) = rows[0];
+    let before = rig.app.session().project().clone();
+    rig.drag(pos2(row.left() + 6.0, row.center().y), pos2(row.left() + 60.0, row.center().y), NONE);
+    let after = moody_core::board::value(&rig.tracks()[0].props.fx[0], "n2.drive").unwrap().1;
+    assert!(after > 50.0, "the drive went up: {after}");
+    assert_eq!(rig.undo_title().as_deref(), Some("Set fx parameter"));
+    let _ = before;
+    rig.look_at("overdrive", rig.app.fx_window(fx).unwrap().rect.expand(6.0));
+}
+
+#[test]
+fn a_drag_moves_a_node_on_the_grid_and_a_click_on_its_light_switches_it() {
+    let (mut rig, fx) = board_rig("board-move");
+    let at = node(&rig, fx, 3).rect.center();
+    rig.drag(at, at + vec2(41.0, 37.0), NONE);
+    let moved = board_of(&rig).node(3).map(|n| (n.x, n.y)).unwrap();
+    assert_eq!(moved, (360.0, 160.0), "on the grid of 8");
+    rig.key(Key::Z, CMD);
+    assert_eq!(board_of(&rig).node(3).map(|n| (n.x, n.y)).unwrap(), (320.0, 120.0), "one undo step");
+    // In and Out stay.
+    let at = node(&rig, fx, IN).rect.center();
+    rig.drag(at, at + vec2(60.0, 40.0), NONE);
+    assert_eq!(node(&rig, fx, IN).rect.center(), at);
+
+    let light = node(&rig, fx, 2).light.unwrap().center();
+    rig.click(light, NONE);
+    assert!(!board_of(&rig).node(2).unwrap().on, "the overdrive is off");
+    rig.key(Key::Z, CMD);
+    assert!(board_of(&rig).node(2).unwrap().on);
+    // With ⌘ it is left on alone.
+    let light = node(&rig, fx, 2).light.unwrap().center();
+    rig.click(light, CMD);
+    let board = board_of(&rig);
+    assert!(board.node(2).unwrap().on && !board.node(3).unwrap().on, "the chorus went off");
+}
+
+#[test]
+fn a_cable_is_drawn_from_an_output_to_an_input_and_a_loop_is_refused() {
+    let (mut rig, fx) = board_rig("board-wire");
+    // The overdrive straight to Out as well: an output feeds many inputs.
+    let from = node(&rig, fx, 2).outs[0];
+    let to = node(&rig, fx, OUT).ins[0];
+    rig.drag(from, to, NONE);
+    assert!(board_of(&rig).cables.contains(&Cable::new(2, 0, OUT, 0)), "{:?}", board_of(&rig).cables);
+    rig.look_at("wired", rig.app.fx_window(fx).unwrap().params.board.unwrap().canvas.expand(4.0));
+    // The chorus back into the overdrive would go round.
+    let cables = board_of(&rig).cables.clone();
+    rig.drag(node(&rig, fx, 3).outs[0], node(&rig, fx, 2).ins[0], NONE);
+    assert_eq!(board_of(&rig).cables, cables, "nothing changed");
+    assert!(rig.app.message().contains("loop"), "{}", rig.app.message());
+    // Pulled off Out's input and let go on nothing, the last cable plugged in there goes.
+    let into_out = node(&rig, fx, OUT).ins[0];
+    let canvas = rig.app.fx_window(fx).unwrap().params.board.unwrap().canvas;
+    rig.drag(into_out, pos2(into_out.x - 80.0, canvas.top() + 20.0), NONE);
+    assert!(!board_of(&rig).cables.contains(&Cable::new(2, 0, OUT, 0)));
+    assert!(board_of(&rig).cables.contains(&Cable::new(3, 0, OUT, 0)), "the other stays");
+    rig.key(Key::Z, CMD);
+    assert!(board_of(&rig).cables.contains(&Cable::new(2, 0, OUT, 0)), "one undo step");
+}
+
+#[test]
+fn split_under_the_board_puts_a_split_after_the_selected_node() {
+    let (mut rig, fx) = board_rig("board-split");
+    rig.click(node(&rig, fx, 2).rect.center(), NONE);
+    let split = rig.app.fx_window(fx).unwrap().params.board.unwrap().split;
+    rig.click(split.center(), NONE);
+    let board = board_of(&rig);
+    let id = board.nodes.iter().find(|n| n.kind.name() == "split").map(|n| n.id).expect("a split");
+    assert!(
+        board.cables.contains(&Cable::new(2, 0, id, 0)) && board.cables.contains(&Cable::new(id, 0, 3, 0)),
+        "{:?}",
+        board.cables
+    );
+}
+
+#[test]
+fn remove_under_the_board_takes_the_selected_node_away_and_keeps_its_way_whole() {
+    let (mut rig, fx) = board_rig("board-remove");
+    rig.click(node(&rig, fx, 2).rect.center(), NONE);
+    let remove = rig.app.fx_window(fx).unwrap().params.board.unwrap().remove;
+    rig.click(remove.center(), NONE);
+    let board = board_of(&rig);
+    assert!(board.node(2).is_none());
+    assert!(board.cables.contains(&Cable::new(IN, 0, 3, 0)), "{:?}", board.cables);
+    // In stays.
+    rig.click(remove.center(), NONE);
+    assert_eq!(board_of(&rig).nodes.len(), 1);
+}
+
+#[test]
+fn the_boards_menu_shows_a_value_on_its_face() {
+    let (mut rig, fx) = board_rig("board-expose");
+    rig.right_click(rig.strip(0).fx[0].1.center(), NONE);
+    assert!(rig.menu_ids().contains(&"board.toggle_exposed"), "{:?}", rig.menu_ids());
+    rig.choose("Show a value on the pedal board's face, or take it off…");
+    rig.text("drive");
+    rig.key(Key::Enter, NONE);
+    let exposed = board_of(&rig).exposed;
+    assert_eq!(exposed.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(), ["n2.drive"], "{exposed:?}");
+    let _ = fx;
+}

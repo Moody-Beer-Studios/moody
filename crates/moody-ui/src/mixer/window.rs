@@ -64,19 +64,30 @@ impl App {
     fn fx_window_layout(&self, n: usize) -> Option<FxWindowLayout> {
         let window = self.mixer.windows.open.get(n)?;
         let (fx, pos) = (window.fx, window.pos);
-        let w = self.panel_w(fx);
+        let board = self.find_fx(fx).is_some_and(|(_, slot)| moody_core::board::is_board(&slot));
+        let (w, most) = match board {
+            true => (board::BOARD_W, board::BOARD_MOST_H),
+            false => (self.panel_w(fx), MOST_H),
+        };
         let panel = |h: f32| Rect::from_min_size(pos + vec2(0.0, HOST_H), vec2(w, h));
         // As tall as its picture and rows are, up to the most; its rows scrolled by its own
         // scroll, not the column's.
-        let whole = self.params_layout_at(fx, panel(MOST_H - HOST_H), window.scroll);
-        let above = whole.view.map_or(PARAMS_HEAD, |view| view.bottom() + 4.0 - whole.rect.top());
-        let h = (above + whole.list_h + 4.0).min(MOST_H - HOST_H);
-        let params = if h < MOST_H - HOST_H { self.params_layout_at(fx, panel(h), window.scroll) } else { whole };
+        let whole = self.params_layout_at(fx, panel(most - HOST_H), window.scroll, true);
+        let above = whole.list.top() - whole.rect.top();
+        let h = (above + whole.list_h + 4.0).min(most - HOST_H);
+        let params = if h < most - HOST_H { self.params_layout_at(fx, panel(h), window.scroll, true) } else { whole };
         let rect = Rect::from_min_max(pos, params.rect.max);
         let bar = Rect::from_min_size(pos, vec2(w, HOST_H));
         let bypass = Rect::from_min_size(pos + vec2(4.0, 2.0), vec2(18.0, 18.0));
         let close = Rect::from_min_size(pos2(bar.right() - 22.0, bar.top() + 2.0), vec2(18.0, 18.0));
         Some(FxWindowLayout { fx, rect, bar, bypass, close, params })
+    }
+
+    /// Scrolls the rows of the window of `fx` to `scroll`.
+    pub(super) fn scroll_fx_window(&mut self, fx: FxId, scroll: f32) {
+        if let Some(window) = self.mixer.windows.open.iter_mut().find(|w| w.fx == fx) {
+            window.scroll = scroll;
+        }
     }
 
     /// What a window's bar names as where `fx` is: its track, the master or the monitor.
@@ -130,7 +141,10 @@ impl App {
                 // Each new one a step down and right of the last, from the lanes' corner.
                 let lanes = self.layout().lanes;
                 let step = 28.0 * (self.mixer.windows.open.len() % 8) as f32;
-                let pos = lanes.left_top() + vec2(40.0 + step, 24.0 + step);
+                let mut pos = lanes.left_top() + vec2(40.0 + step, 24.0 + step);
+                // A wide one (a pedal board's) is kept within the lanes where it can be.
+                let w = if moody_core::board::is_board(&slot) { board::BOARD_W } else { self.panel_w(fx) };
+                pos.x = pos.x.min(lanes.right() - w).max(8.0);
                 self.mixer.windows.open.push(FxWindow { fx, pos, scroll: 0.0 });
             }
         }

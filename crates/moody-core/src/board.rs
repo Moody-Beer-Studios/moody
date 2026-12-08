@@ -39,6 +39,11 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::text("fx", FX, None),
         Param::text("from", "An output: a node's number, and \".1\" for a Split's B; \"in\" is In", None),
         Param::text("to", "An input: a node's number, and \".1\" to \".3\" for a Mix's others; \"out\" is Out", None),
+        Param::text(
+            "unplug",
+            "A cable taken out in the same step, as \"from>to\": one moved to another input; empty is none",
+            Some(""),
+        ),
     ];
     const UNPLUG: &[Param] = &[
         Param::text("fx", FX, None),
@@ -74,6 +79,14 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             with_board(t, a, |board| {
                 let (from, out) = port(a.text("from"))?;
                 let (to, input) = port(a.text("to"))?;
+                if let Some((f, t)) = a.text("unplug").split_once('>') {
+                    let ((from, out), (to, input)) = (port(f)?, port(t)?);
+                    let before = board.cables.len();
+                    board.cables.retain(|c| *c != Cable::new(from, out, to, input));
+                    if board.cables.len() == before {
+                        return Err(Error::Refused("no such cable on the board".into()));
+                    }
+                }
                 connect(board, Cable::new(from, out, to, input))
             })
         }),
@@ -202,7 +215,7 @@ fn with_board(t: &mut Txn, a: &Args, change: impl FnOnce(&mut Board) -> Result<(
     set_chain(t, chain, fx)
 }
 
-pub(crate) fn is_board(slot: &FxSlot) -> bool {
+pub fn is_board(slot: &FxSlot) -> bool {
     matches!(&slot.kind, FxKind::Builtin { name, .. } if name == BOARD)
 }
 
@@ -324,4 +337,38 @@ pub(crate) fn set_value(slot: &mut FxSlot, key: &str, value: f64) -> Result<(), 
     }
     slot.board = Some(Box::new(board));
     Ok(())
+}
+
+/// A board's value `key` as it is set (or its default), with its desc: what a control of it
+/// shows when it is not automated.
+pub fn value(slot: &FxSlot, key: &str) -> Option<(&'static ParamDesc, f64)> {
+    let board = slot.board();
+    let (desc, _) = desc_of(&board, key).ok()?;
+    let value = match Board::parse_key(key) {
+        ValueKey::Own(name) => match &slot.kind {
+            FxKind::Builtin { params, .. } => params.get(name).copied(),
+            FxKind::Plugin { .. } => None,
+        },
+        ValueKey::Node(id, "on") => board.node(id).map(|n| if n.on { 1.0 } else { 0.0 }),
+        ValueKey::Node(id, name) => match &board.node(id)?.kind {
+            FxKind::Builtin { params, .. } => params.get(name).copied(),
+            FxKind::Plugin { .. } => None,
+        },
+    };
+    Some((desc, value.unwrap_or(desc.default)))
+}
+
+/// Every value of a board that can be automated: its own, then each node's light and values,
+/// with the titles they are known by.
+pub fn keys(slot: &FxSlot) -> Vec<(String, String)> {
+    let board = slot.board();
+    let own = builtin(BOARD).map(|b| b.params).unwrap_or_default().iter().map(|d| d.name.to_string());
+    let nodes = board.nodes.iter().flat_map(|n| {
+        let values = match &n.kind {
+            FxKind::Builtin { name, .. } => builtin_or_node(name).map(|b| b.params).unwrap_or_default(),
+            FxKind::Plugin { .. } => &[],
+        };
+        std::iter::once(Board::value_key(n.id, "on")).chain(values.iter().map(|d| Board::value_key(n.id, d.name)))
+    });
+    own.chain(nodes).filter_map(|key| desc_of(&board, &key).ok().map(|(_, title)| (key, title))).collect()
 }

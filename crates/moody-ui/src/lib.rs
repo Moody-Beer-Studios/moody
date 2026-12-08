@@ -107,7 +107,9 @@ pub use lanes::{GlobalLane, ShownLanes};
 pub use mediapanel::{MediaLayout, MediaRow, OfferLine as MediaOffer, State as MediaState};
 pub use menu::{APP, HELP, IN_PLACE, Menu, MenuItem};
 pub use meter::MeterReading;
-pub use mixer::{FxWindowLayout, MixerLayout, ParamsLayout, StripLayout, bypass_switch, fader_db, fader_pos, value_rect};
+pub use mixer::{
+    BoardLayout, FxWindowLayout, MixerLayout, NodeBox, ParamsLayout, StripLayout, bypass_switch, fader_db, fader_pos, value_rect,
+};
 pub use relink::How;
 pub use render::{Control, Field, Named, RenderLayout};
 pub use reports::Reports;

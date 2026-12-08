@@ -105,6 +105,9 @@ impl App {
             AutoTarget::Cc { .. } | AutoTarget::Bend | AutoTarget::Pressure | AutoTarget::Program => None,
             AutoTarget::Param { fx, param } => {
                 let slot = chain.iter().find(|s| s.id == *fx)?;
+                if moody_core::board::is_board(slot) {
+                    return moody_core::board::value(slot, param).map(|(_, v)| v);
+                }
                 match &slot.kind {
                     FxKind::Builtin { name, params } => {
                         let desc = builtin(name)?.param(param)?;
@@ -149,6 +152,11 @@ impl App {
             AutoTarget::Mute => if v >= 0.5 { "muted" } else { "unmuted" }.into(),
             AutoTarget::Param { fx, param } => {
                 let slot = self.find_fx(*fx).map(|(_, slot)| slot);
+                if let Some((desc, _)) =
+                    slot.as_ref().filter(|s| moody_core::board::is_board(s)).and_then(|s| moody_core::board::value(s, param))
+                {
+                    return crate::fxview::param_text("board", desc, v);
+                }
                 match slot.as_ref().map(|s| &s.kind) {
                     Some(FxKind::Builtin { name, .. }) => match builtin(name).and_then(|b| b.param(param)) {
                         Some(desc) => crate::fxview::param_text(name, desc, v),
@@ -374,6 +382,15 @@ impl App {
         }
         for slot in &track.props.fx {
             let title = crate::mixer::slot_title(slot);
+            if moody_core::board::is_board(slot) {
+                for (key, what) in moody_core::board::keys(slot) {
+                    let target = AutoTarget::Param { fx: slot.id, param: key };
+                    if !has(&target) {
+                        out.push(Choice::new(format!("{title} · {what}"), target.key()).noted(&title));
+                    }
+                }
+                continue;
+            }
             match &slot.kind {
                 FxKind::Builtin { name, .. } => {
                     for desc in builtin(name).map(|b| b.params).unwrap_or_default() {

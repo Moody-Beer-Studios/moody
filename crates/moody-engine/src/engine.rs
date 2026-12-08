@@ -1317,6 +1317,11 @@ impl Engine {
         self.rack.readout(id)
     }
 
+    /// What node `node` of the pedal board `id` measures, while it runs.
+    pub fn fx_node_readout(&self, id: FxId, node: u32) -> Option<std::sync::Arc<moody_dsp::fx::Readout>> {
+        self.rack.node_readout(id, node)
+    }
+
     /// The rate of the running stream.
     pub fn rate(&self) -> Option<u32> {
         self.out.as_ref().filter(|_| self.running()).map(|o| o.1)

@@ -366,8 +366,7 @@ impl App {
             _ => places.name,
         };
         self.did(place, Kind::Right);
-        let plugin = self.find_fx(row.fx).is_some_and(|(_, slot)| crate::mixer::is_plugin(&slot));
-        let target = if plugin { crate::context::Target::Plugin(row.fx) } else { crate::context::Target::Fx(row.fx) };
+        let target = crate::mixer::fx_target(self, row.fx);
         self.open_context_on(p, target);
     }
 
