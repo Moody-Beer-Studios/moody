@@ -79,7 +79,7 @@ fn host_bar(panel: &NSPanel, mtm: MainThreadMarker, shared: &Rc<Shared>) -> Opti
         .into_iter()
         .filter_map(|b| panel.standardWindowButton(b))
         .find(|b| !b.isHidden())
-        .unwrap_or(close);
+        .unwrap_or_else(|| close.clone());
     let lights = last.frame();
     shared.lead.set(lights.origin.x + lights.size.width + LIGHTS_GAP);
     let view = BarView::new(mtm, shared.clone(), titlebar.bounds());
