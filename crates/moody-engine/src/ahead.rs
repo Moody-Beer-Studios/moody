@@ -20,6 +20,10 @@
 //!   renderer lets go after the last record it renders of it, and the consumer runs it from
 //!   the next. A track goes the other way only with a new session, at a start.
 //!
+//! - A stop is the renderer's to make, where it has got to: the fx it ran ahead hold nothing
+//!   after it, so they ring out from what was heard, the rings with the rest, until the
+//!   consumer finds the mix quiet. The consumer plays on to there, the horizon at most.
+//!
 //! Nothing here allocates, locks or waits on the device's thread; the renderer's block is
 //! held to the same rules, since a plug-in may be on it.
 
@@ -172,6 +176,13 @@ pub struct Session {
     /// Tests: the renderer renders nothing, as one that never gets the processor would.
     starve: AtomicBool,
     hook: Option<Hook>,
+    /// A stop: the epoch the consumer asks the renderer to stop in, the epoch and offset at
+    /// which the renderer stopped (the epoch written last), and the epoch whose ringing out
+    /// the consumer has done with.
+    stop_asked: AtomicU64,
+    stop_epoch: AtomicU64,
+    stop_at: AtomicU64,
+    rung: AtomicU64,
 }
 
 // SAFETY: the rings are written by the renderer alone, in frames the consumer has given back
@@ -210,6 +221,10 @@ impl Session {
             busy: AtomicU64::new(0),
             starve: AtomicBool::new(false),
             hook,
+            stop_asked: AtomicU64::new(0),
+            stop_epoch: AtomicU64::new(0),
+            stop_at: AtomicU64::new(0),
+            rung: AtomicU64::new(0),
         }
     }
 
@@ -301,6 +316,41 @@ impl Session {
         }
     }
 
+    /// Consumer: asks the renderer to stop where it has got to in `epoch`. What it rendered
+    /// before is played, and the stop is heard where the renderer made it: the fx that it
+    /// ran ahead hold nothing of what came after, so they ring out as they would live.
+    pub(crate) fn ask_stop(&self, epoch: u64) {
+        self.stop_asked.store(epoch, Release);
+    }
+
+    pub(crate) fn stop_asked(&self) -> u64 {
+        self.stop_asked.load(Acquire)
+    }
+
+    /// Renderer: it stopped `offset` frames into `epoch`.
+    pub(crate) fn stopped(&self, epoch: u64, offset: u64) {
+        self.stop_at.store(offset, Relaxed);
+        self.stop_epoch.store(epoch, Release);
+    }
+
+    /// Consumer: where the renderer stopped in `epoch`, once it has.
+    pub(crate) fn stop_at(&self, epoch: u64) -> Option<u64> {
+        (self.stop_epoch.load(Acquire) == epoch).then(|| self.stop_at.load(Relaxed))
+    }
+
+    /// Consumer: the ringing out after the stop in `epoch` is over.
+    pub(crate) fn ring_over(&self, epoch: u64) {
+        self.rung.store(epoch, Release);
+    }
+
+    pub(crate) fn rung(&self, epoch: u64) -> bool {
+        self.rung.load(Acquire) == epoch
+    }
+
+    pub(crate) fn horizon(&self) -> usize {
+        self.horizon
+    }
+
     pub(crate) fn set_block(&self, frames: usize) {
         self.block.store(frames as u64, Relaxed);
     }
@@ -377,7 +427,9 @@ impl Session {
     /// Consumer: the frames for a block of `n` at `pos`, `offset` frames into `epoch`, at
     /// `rate`: where the records that hold them say the transport was there too. They need
     /// not be cut where the block is: a device may hand over a shorter buffer now and then.
-    /// What came before, or belongs to an epoch before, is passed over and given back.
+    /// What came before, or belongs to an epoch before, is passed over and given back. A
+    /// `pos` that is not a number takes them wherever the transport was (a stop ringing out,
+    /// which a seek does not cut).
     pub(crate) fn take(&self, epoch: u64, offset: u64, n: usize, pos: f64, rate: f64) -> Got {
         let made = self.made.load(Acquire);
         let record = |t: u64| {

@@ -397,10 +397,19 @@ Decisions:
   the next start. Played ahead, what is heard is the live mix to the bit
   (`ahead::playback_rendered_ahead_is_playback_live_to_the_bit_*`). What follows from it:
   an edit of what a track renders (its items, its fx, a bypass, a lend or restart of an fx)
-  is heard up to the horizon late; a mute or a solo is heard at once (the ring is silenced
-  after it, cutting what the fx held); at a stop the rings fade out after the fx and the
-  fx tails of rendered tracks are cut (as REAPER does); the readouts of their fx (meters
-  inside a plug-in, an analyser) run early by up to the horizon. No allocation, lock or
+  is heard up to the horizon late; a mute or a solo is heard at once (after the ring,
+  gliding as live; unmuted, the fx of a rendered track hold what its items played
+  meanwhile, where live they heard silence). A stop is made by the renderer: the consumer
+  asks it to stop where it has got to (`Session::ask_stop`), plays the rings on to that
+  offset, the horizon at most, and stands there at the same frame, so the items fade out
+  and the fx ring out from what was heard and nothing after, the rings with them, until
+  the consumer's quiet rule ends the ringing (`ring_over`), to the bit a stop made live at
+  that place (`ahead::a_stop_rings_out_as_one_made_live_*`); a route's end is the same
+  frame for both. The cost is that a stop is heard up to the horizon late. A seek meanwhile
+  (Space) is kept for the moment it stands; a start meanwhile stops at once (the rings
+  faded after their fx, as when the renderer does not answer within the horizon) and
+  starts afresh. The readouts of their fx (meters inside a plug-in, an analyser) run early
+  by up to the horizon. No allocation, lock or
   file I/O on the device's thread; the renderer keeps to the same rules (its blocks run
   under the same check: `engine_no_alloc`), and the device's thread never waits for it.
   Renders (`render::run_on`) do not render ahead. Measured on the stepped simulated device

@@ -403,8 +403,15 @@ struct Ahead {
     frame: u64,
     /// Consumer: the rings no longer hold where the transport is.
     resync: bool,
-    /// Consumer: a stop fading out what the rings play, from there (`STOP_SECS`).
+    /// Consumer: a stop fading out what the rings play, from there (`STOP_SECS`), when the
+    /// renderer could not make the stop itself.
     cut: Option<f64>,
+    /// Consumer: a stop the renderer is asked to make, the frames waited for it, and where
+    /// the transport is put meanwhile (Space: a stop and back to where it started).
+    stop: Option<u64>,
+    then: Option<(f64, Option<usize>)>,
+    /// Consumer: it stood where the renderer did, so the rings ring out with the rest.
+    rings_ring: bool,
     /// Renderer: frames of its first buffer after a `Snap`, and whether it has set every
     /// parameter of the tracks it was handed.
     first: usize,
@@ -428,6 +435,9 @@ impl Ahead {
             frame: 0,
             resync: false,
             cut: None,
+            stop: None,
+            then: None,
+            rings_ring: false,
             first: 0,
             tuned: false,
             left: 0,
@@ -617,6 +627,7 @@ impl Processor {
         if self.playing {
             let at = self.heard();
             self.ring = Some((0, 0));
+            self.ahead.rings_ring = self.ahead.role == Role::Consumer && self.ahead.cut.is_none();
             match self.soft {
                 true => {
                     let frames = ((self.late() + STOP_SECS) * self.plan.rate).ceil() as u32;
@@ -670,6 +681,8 @@ impl Processor {
     /// end of what was played rather than where it was last heard.
     fn arrive(&mut self, at: f64) {
         self.ring = Some((0, 0));
+        // The renderer arrives at the same frame: its rings ring out with the rest.
+        self.ahead.rings_ring = self.ahead.role == Role::Consumer && self.ahead.cut.is_none();
         match self.soft {
             true => {
                 let frames = ((self.late() + STOP_SECS) * self.plan.rate).ceil() as u32;
@@ -946,10 +959,14 @@ impl Processor {
                         self.rising = self.soft.then(|| self.pos());
                         self.jumped = false;
                         self.ahead.cut = None;
+                        self.ahead.rings_ring = false;
                     }
                     self.playing = true;
                 }
                 Cmd::Stop => {
+                    if self.playing && self.defer_stop() {
+                        continue;
+                    }
                     if self.playing {
                         self.midi.jumped();
                         // The rings play on through the stop's fade: they are faded after
@@ -1042,7 +1059,72 @@ impl Processor {
         }
     }
 
+    /// Consumer: asks the renderer to make the stop where it has got to, so that the fx it
+    /// runs ahead ring out from what was heard and nothing after. The transport plays on
+    /// to there, the horizon at most. Whether it was asked.
+    fn defer_stop(&mut self) -> bool {
+        let Some(session) = self.ahead.session.as_ref() else { return false };
+        if self.ahead.role != Role::Consumer || !self.soft || !session.handed() || self.ahead.epoch == 0 || session.starved() {
+            return false;
+        }
+        session.ask_stop(self.ahead.epoch);
+        self.ahead.stop = Some(0);
+        true
+    }
+
+    /// Consumer, before a block: stands where the renderer stopped once the transport is
+    /// there, or at once with the rings faded where the renderer does not answer. How many
+    /// of `n` frames may be played before it.
+    fn stop_here(&mut self, n: usize) -> Option<usize> {
+        let waited = self.ahead.stop?;
+        let Some(session) = self.ahead.session.clone().filter(|_| self.playing) else {
+            // Stopped meanwhile (the route's end): nothing is left to stop.
+            self.ahead.stop = None;
+            if let Some((t, leg)) = self.ahead.then.take() {
+                self.seek(t, leg);
+            }
+            return None;
+        };
+        // A seek since began another epoch: the stop is asked in that one.
+        if session.stop_asked() != self.ahead.epoch {
+            session.ask_stop(self.ahead.epoch);
+        }
+        let most = (session.horizon() + 4 * MAX_BLOCK) as u64;
+        match session.stop_at(self.ahead.epoch) {
+            Some(at) if self.ahead.offset >= at => {}
+            Some(at) => return Some((at - self.ahead.offset).min(n as u64) as usize),
+            None if waited < most && !session.starved() => {
+                self.ahead.stop = Some(waited + n as u64);
+                return None;
+            }
+            None => self.ahead.cut = Some(self.pos()),
+        }
+        self.stand_asked();
+        None
+    }
+
+    /// Consumer: stops at once, what the rings play faded after their fx.
+    fn stop_now(&mut self) {
+        self.ahead.cut = Some(self.pos());
+        self.stand_asked();
+    }
+
+    /// Consumer: makes the stop it asked the renderer for, and the seek made meanwhile.
+    fn stand_asked(&mut self) {
+        self.ahead.stop = None;
+        self.midi.jumped();
+        self.stand();
+        if let Some((t, leg)) = self.ahead.then.take() {
+            self.seek(t, leg);
+        }
+    }
+
     fn seek(&mut self, t: f64, leg: Option<usize>) {
+        if self.ahead.stop.is_some() {
+            // As a seek within a stop's fade: the transport stands there once it has stopped.
+            self.ahead.then = Some((t, leg));
+            return;
+        }
         let t = if t.is_finite() { t.max(0.0) } else { 0.0 };
         self.find_leg(t);
         if let Some(n) = leg.filter(|n| self.route.as_ref().is_some_and(|r| *n < r.0.len())) {
@@ -1075,6 +1157,11 @@ impl Processor {
     /// begin at once; on a stepped device it renders at once too. After `WAIT_SECS` the
     /// command goes ahead regardless.
     fn must_hold(&mut self, cmd: &Cmd) -> bool {
+        if matches!(cmd, Cmd::Play) && self.ahead.stop.is_some() {
+            // Played again before the renderer's stop came round: stopped here, as live,
+            // and started afresh, which resets the fx whose tails the fade cuts.
+            self.stop_now();
+        }
         if self.ahead.role != Role::Consumer || self.ahead.session.is_none() && self.ahead.pending.is_none() {
             return false;
         }
@@ -1089,7 +1176,7 @@ impl Processor {
                 let rising = self.soft.then_some(pos);
                 Snap { epoch: 0, anchor, frames, started: pos, rising, jumped: false, leg: self.leg, reset: true, left }
             }
-            Cmd::Seek(t) | Cmd::SeekLeg(t, _) if self.playing => {
+            Cmd::Seek(t) | Cmd::SeekLeg(t, _) if self.playing && self.ahead.stop.is_none() => {
                 let t = if t.is_finite() { t.max(0.0) } else { 0.0 };
                 let leg = match *cmd {
                     Cmd::SeekLeg(_, n) if self.route.as_ref().is_some_and(|r| n < r.0.len()) => Some(n),
@@ -1265,11 +1352,13 @@ impl Processor {
     fn take_ring(&mut self, n: usize, reading: bool) {
         self.ahead.got = None;
         let Some(session) = self.ahead.session.clone().filter(|_| self.ahead.role == Role::Consumer) else { return };
-        if !reading || self.ahead.epoch == 0 {
+        let ringing = self.ahead.rings_ring && self.ring.is_some();
+        if !(reading || ringing) || self.ahead.epoch == 0 {
             self.ahead.frame = session.taken_frames();
             return;
         }
-        let (pos, rate) = (self.pos(), self.plan.rate);
+        // Ringing out, the rings go on whatever the transport is moved to (`take`).
+        let (pos, rate) = (if reading { self.pos() } else { f64::NAN }, self.plan.rate);
         let mut got = session.take(self.ahead.epoch, self.ahead.offset, n, pos, rate);
         if got == Got::Empty && session.call_hook() {
             got = session.take(self.ahead.epoch, self.ahead.offset, n, pos, rate);
@@ -1279,7 +1368,7 @@ impl Processor {
             Got::Hit { frame } => (self.ahead.got, self.ahead.frame) = (Some(frame), frame),
             Got::Empty => {}
             // A stop's fade reads on where the renderer may have looped.
-            Got::Wrong => self.ahead.resync |= self.ahead.cut.is_none(),
+            Got::Wrong => self.ahead.resync |= self.ahead.cut.is_none() && self.playing,
         }
     }
 
@@ -1288,7 +1377,7 @@ impl Processor {
         if let (Some(frame), Some(session)) = (self.ahead.got.take(), &self.ahead.session) {
             session.taken(frame, n);
         }
-        if reading {
+        if reading || self.ahead.rings_ring && self.ring.is_some() {
             self.ahead.offset += n as u64;
         }
     }
@@ -1338,7 +1427,12 @@ impl Processor {
         session.release_wanted();
         let block = session.block();
         let mut did = false;
-        while !session.starved() && block > 0 && self.ahead.epoch > 0 && (self.playing || self.stopping.is_some()) {
+        while !session.starved() && block > 0 && self.ahead.epoch > 0 && self.rendering(&session) {
+            if self.playing && session.stop_asked() == self.ahead.epoch {
+                // Between two of the device's buffers, as the device's processor will stand.
+                self.stand();
+                session.stopped(self.ahead.epoch, self.ahead.offset);
+            }
             let buffer = if self.ahead.first > 0 { self.ahead.first } else { block };
             if !session.room(buffer) || !self.scratch.room().fits(self.plan.room()) {
                 break;
@@ -1355,20 +1449,28 @@ impl Processor {
     /// Renderer: a device's buffer of `frames`, cut into blocks as the device's processor
     /// cuts it, each published as a record once its tracks are in the rings.
     fn render_ahead(&mut self, frames: usize, session: &crate::ahead::Session) {
-        self.ringing = false;
         let mut done = 0;
-        while done < frames && (self.playing || self.stopping.is_some()) {
+        while done < frames && self.rendering(session) {
             let (n, wrap_to, turn) = self.cut(frames - done);
             self.ahead.got = Some(session.next_frame());
             let pos = self.pos();
             let edge = self.edge(n as f64 / self.plan.rate);
-            let _ = self.mix(n, true, false, edge);
+            // As the device's processor has it, but for what is heard live, which is never here.
+            self.ringing = !(self.playing || self.plan.thru || self.plan.instruments);
+            let reading = self.playing || self.stopping.is_some();
+            let _ = self.mix(n, reading, false, edge);
             session.publish(self.ahead.epoch, self.ahead.offset, n, pos);
             self.ahead.offset += n as u64;
-            self.moved(n, true, wrap_to, turn, None, 0, 0);
+            self.moved(n, reading, wrap_to, turn, None, 0, 0);
             done += n;
         }
         self.ahead.got = None;
+    }
+
+    /// Renderer: whether the transport plays, fades out a stop, or rings out after one that
+    /// the device's processor still plays from the rings.
+    fn rendering(&self, session: &crate::ahead::Session) -> bool {
+        self.playing || self.stopping.is_some() || self.ring.is_some() && !session.rung(self.ahead.epoch)
     }
 
     /// How many of the next `left` frames the next block has: up to the loop's end or the
@@ -1484,7 +1586,11 @@ impl Processor {
         let mut done = 0;
         let mut peak = [0.0f32; 2];
         while done < total {
-            let (n, wrap_to, turn) = self.cut(total - done);
+            let (mut n, mut wrap_to, mut turn) = self.cut(total - done);
+            if let Some(before) = self.stop_here(n).filter(|m| *m < n) {
+                // The block ends where the renderer stopped.
+                (n, wrap_to, turn) = (before, None, None);
+            }
             // When the listener hears this block's first frame: the buffer's time, the
             // output's latency, the frames before it and what the fx delay the mix by.
             let rate = self.plan.rate;
@@ -1551,6 +1657,12 @@ impl Processor {
             }
             if !self.playing {
                 self.rung(n, loudest);
+                if self.ring.is_none()
+                    && std::mem::take(&mut self.ahead.rings_ring)
+                    && let Some(session) = &self.ahead.session
+                {
+                    session.ring_over(self.ahead.epoch);
+                }
             }
             done += n;
         }
@@ -1986,8 +2098,9 @@ unsafe fn run_track(index: usize, b: &Block, lane: &mut Lane) -> u64 {
         let (l, r, m) = (&mut l[from..], &mut r[from..], n - from);
         let clock = Clock { frames: clock.frames + from as u64, ..clock };
         let now = clock.at(0);
-        // The input read for the block starts at its first frame.
-        let input = b.input.filter(|_| from == 0);
+        // The input read for the block starts at its first frame: a track taken over within
+        // the block hears it from there.
+        let input = b.input.map(|i| (i, from));
         own(track, l, r, g, plan.rate, now, m, own_items, b.until, b.playing, input, b.edge);
         let notes = graph.midi[index].and_then(|k| {
             // SAFETY: gathered before the tracks ran, and only read since.
@@ -2418,10 +2531,10 @@ fn own(
     items: bool,
     until: f64,
     playing: bool,
-    input: Option<&MonitorIn>,
+    input: Option<(&MonitorIn, usize)>,
     edge: Option<Edge>,
 ) {
-    if let (Some(m), Some(input)) = (track.monitor, input) {
+    if let (Some(m), Some((input, skip))) = (track.monitor, input) {
         let t0 = now;
         // The frames of this block in which the track hears its input.
         let (a, b) = match m.when {
@@ -2434,11 +2547,11 @@ fn own(
             _ => (0, 0),
         };
         let ch = input.channels();
-        let b = b.min(input.frames);
+        let b = b.min(input.frames.saturating_sub(skip));
         if m.first + if m.stereo { 1 } else { 0 } < ch {
             for i in a..b {
-                let x = input.buf[i * ch + m.first];
-                let y = if m.stereo { input.buf[i * ch + m.first + 1] } else { x };
+                let x = input.buf[(i + skip) * ch + m.first];
+                let y = if m.stereo { input.buf[(i + skip) * ch + m.first + 1] } else { x };
                 l[i] += x;
                 r[i] += y;
             }

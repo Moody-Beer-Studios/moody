@@ -63,9 +63,9 @@ fn playback_rendered_ahead_is_playback_live_to_the_bit_through_a_route() {
         e.set_route(Some(vec![(0.2, 0.7), (1.5, 2.0), (0.5, 0.9)]));
         e.seek(0.2);
         e.play();
-        // The route plays 1.4 s and stops; what rings out after is cut on the tracks
-        // rendered ahead, as their fx ran on.
-        e.advance_heard(1.35)
+        // The route plays 1.4 s and stops where the renderer stops too: what rings out
+        // after is the same.
+        e.advance_heard(3.0)
     });
     assert_eq!(first_difference(&live, &ahead), None);
 }
@@ -103,6 +103,43 @@ fn an_edit_after_the_rings_is_heard_at_once_and_one_before_them_within_the_horiz
     let heard = first_difference(&ahead, &ahead_edited).expect("the edit is heard");
     let most = edit + 2 * (HORIZON_MS as usize * RATE as usize / 1000 + BUFFER);
     assert!((edit..most).contains(&heard), "heard at {heard}, edited at {edit}");
+}
+
+/// A stop is made by the renderer where it has got to, so that the fx it ran ahead ring out
+/// from what was heard: the transport plays on to there, the horizon at most, and from there
+/// it is a stop made live at that place, to the bit, tails and all, until the graph rests.
+#[test]
+fn a_stop_rings_out_as_one_made_live_where_the_renderer_made_it() {
+    let song = Song::new(4);
+    let secs = |frames: usize| frames as f64 / RATE as f64;
+    let mut ahead = engine(&song, HORIZON_MS);
+    ahead.play();
+    let mut heard = ahead.advance_heard(1.0);
+    ahead.stop();
+    // The buffer in which it stood.
+    let mut buffers = 0;
+    while ahead.playing() {
+        heard.extend(ahead.advance_heard(secs(BUFFER)));
+        buffers += 1;
+        assert!(buffers * BUFFER <= HORIZON_MS as usize * RATE as usize / 1000 + 2 * BUFFER, "stood within the horizon");
+    }
+    let played = RATE as usize + (buffers - 1) * BUFFER;
+    let rest = 2 * RATE as usize - (heard.len() / 2 - RATE as usize);
+    heard.extend(ahead.advance_heard(secs(rest)));
+    assert_eq!(ahead.load().misses, 0, "the renderer kept up");
+
+    let mut live = engine(&song, 0);
+    live.play();
+    let mut want = live.advance_heard(secs(played));
+    live.stop();
+    want.extend(live.advance_heard(secs(heard.len() / 2 - played)));
+    assert_eq!(ahead.pos(), live.pos(), "both stand where the stop was heard");
+    let tail = &want[2 * (played + RATE as usize / 10)..];
+    assert!(loudest(tail) > 0.001, "something rings on: {}", loudest(tail));
+    assert_eq!(first_difference(&want, &heard), None);
+    // Long after, the graph rests, the tracks rendered ahead with it.
+    ahead.advance(8.0);
+    assert!(ahead.advance_heard(0.1).iter().all(|x| *x == 0.0), "the graph rests once the tails are gone");
 }
 
 /// One track of noise through a reverb, so that what its fx hold matters.

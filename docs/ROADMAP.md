@@ -1489,14 +1489,15 @@ mode built on arrangements, several projects open at once.
   what must answer at once (ARCHITECTURE §7): sends, faders, pans, mutes and meters, the
   buses and the master, and the tracks that are armed, heard, played live or have an fx
   window open. The same to the bit as every track live, through a loop, a route, a seek
-  and an edit after the rings; an fx edit is heard within the horizon, and fx tails of
-  rendered tracks are cut at a stop. A track armed while playing goes live without a gap; a
+  and an edit after the rings; an fx edit is heard within the horizon; a stop is made by the
+  renderer where it has got to, so it is heard up to the horizon late, and then rings out
+  as live to the bit. A track armed while playing goes live without a gap; a
   renderer that falls behind leaves its tracks silent and counts the misses
   (`Load::misses`). On the simulated device (`ahead::timing`, 69 tracks, 64 frames): 615 µs
   a callback with every track live, 76 µs with the rest rendered ahead. Off with
   `MOODY_ANTICIPATE_MS=0` or `Engine::set_anticipate(0)`; no setting in the window yet. Not
   yet on a Mac, nor heard on a real device: whether a start or a seek waits noticeably for
-  the first rendered blocks (50 ms at most), and how the cut tails sound at a stop.
+  the first rendered blocks (50 ms at most), and whether a stop up to 200 ms late is felt.
 
 - Pitch editing (D-15): its tools are built, Moody's own, in `moody-dsp::pitch`
   (2026-11-25). `detect` reads a monophonic sound into a track, a frequency or unvoiced
