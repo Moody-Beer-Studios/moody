@@ -169,7 +169,8 @@ impl App {
         let bar = moody_plugins::EditorBar {
             track: self.fx_place_name(chain, fx),
             works: !slot.bypass,
-            ground: rgba(t.line),
+            // The main window's title bar's ground, so the two frames match.
+            ground: rgba(t.panel),
             text: rgba(t.text),
             dim: rgba(t.dim),
             on: rgba(t.meter),

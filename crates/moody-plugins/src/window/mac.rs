@@ -34,7 +34,8 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_app_kit::{
     NSApplication, NSAutoresizingMaskOptions, NSBackingStoreType, NSBezierPath, NSColor, NSEvent, NSEventModifierFlags, NSFont,
     NSFontAttributeName, NSForegroundColorAttributeName, NSPanel, NSResponder, NSStringDrawing, NSTitlebarSeparatorStyle, NSView,
-    NSWindow, NSWindowButton, NSWindowCollectionBehavior, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
+    NSWindow, NSWindowButton, NSWindowCollectionBehavior, NSWindowDelegate, NSWindowOrderingMode, NSWindowStyleMask,
+    NSWindowTitleVisibility,
 };
 use objc2_foundation::{NSDictionary, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use std::cell::{Cell, RefCell};
@@ -62,8 +63,9 @@ pub(crate) fn main_view() -> Option<*mut c_void> {
     Some(Retained::as_ptr(&view) as *mut c_void)
 }
 
-/// The host bar laid over the panel's title bar to the right of its lights, whose title it
-/// hides: in the view AppKit puts them in, so that it moves and is drawn with it.
+/// The host bar laid over the panel's title bar, under its lights, whose title it hides: in
+/// the view AppKit puts them in, so that it moves and is drawn with it. It spans the whole
+/// bar, so nothing of the system's shows round the lights; its switch starts after them.
 fn host_bar(panel: &NSPanel, mtm: MainThreadMarker, shared: &Rc<Shared>) -> Option<Retained<BarView>> {
     panel.setTitlebarAppearsTransparent(true);
     panel.setTitleVisibility(NSWindowTitleVisibility::Hidden);
@@ -79,12 +81,10 @@ fn host_bar(panel: &NSPanel, mtm: MainThreadMarker, shared: &Rc<Shared>) -> Opti
         .find(|b| !b.isHidden())
         .unwrap_or(close);
     let lights = last.frame();
-    let left = lights.origin.x + lights.size.width + LIGHTS_GAP;
-    let bounds = titlebar.bounds();
-    let frame = NSRect::new(NSPoint::new(left, 0.0), NSSize::new((bounds.size.width - left).max(0.0), bounds.size.height));
-    let view = BarView::new(mtm, shared.clone(), frame);
+    shared.lead.set(lights.origin.x + lights.size.width + LIGHTS_GAP);
+    let view = BarView::new(mtm, shared.clone(), titlebar.bounds());
     view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
-    titlebar.addSubview(&view);
+    titlebar.addSubview_positioned_relativeTo(&view, NSWindowOrderingMode::Below, Some(&close));
     Some(view)
 }
 
@@ -111,6 +111,8 @@ struct Shared {
     /// What the host bar shows, and presses of its switch.
     bar: RefCell<EditorBar>,
     bypass: Cell<u32>,
+    /// Where the bar's own parts start: after the system's lights.
+    lead: Cell<f64>,
     waker: Option<Waker>,
 }
 
@@ -325,7 +327,7 @@ impl BarView {
 
     fn switch(&self) -> NSRect {
         let h = self.bounds().size.height;
-        NSRect::new(NSPoint::new(INSET, (h - PART) / 2.0), NSSize::new(PART, PART))
+        NSRect::new(NSPoint::new(self.ivars().lead.get() + INSET, (h - PART) / 2.0), NSSize::new(PART, PART))
     }
 
     fn draw(&self) {
@@ -457,6 +459,7 @@ impl EditorWindow {
             keys: RefCell::new(Vec::new()),
             bar: RefCell::new(EditorBar::default()),
             bypass: Cell::new(0),
+            lead: Cell::new(0.0),
             waker,
         });
         let rect = NSRect::new(NSPoint::ZERO, size(content));

@@ -452,9 +452,10 @@ mod mac {
         let zoom = window.standardWindowButton(NSWindowButton::ZoomButton).expect("a zoom light");
         assert!(!zoom.isEnabled(), "zoom is greyed: an editor's size is the plug-in's");
         let (_, bar) = at(frame.width / 2.0);
-        let start = bar.frame().origin.x;
-        assert!(start > zoom.frame().origin.x + zoom.frame().size.width - 1.0, "the bar starts after the lights, at {start}");
-        let switch_x = start + 13.0;
+        // The bar spans the whole title bar under the lights, so nothing of the system's
+        // shows round them; its switch comes after them (6 points on, 4 in, 9 to its middle).
+        assert_eq!(bar.frame().origin.x, 0.0, "the bar is under the lights too");
+        let switch_x = zoom.frame().origin.x + zoom.frame().size.width + 19.0;
         assert_eq!(at(switch_x).0, "MoodyEditorHostBar", "the switch is the bar's");
         assert_eq!(at(frame.width - 13.0).0, "MoodyEditorHostBar", "the right end is the bar's: no cross there");
 
