@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 222 on 2026-12-08 (`#guitar`: In and Out with rows, the input gate; controls exposed from the board to the mixer's detail column).
+Pulled from Version 223 on 2026-12-08 (`#templates`: the song, tempo and sections, chosen apart from the set-up).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
