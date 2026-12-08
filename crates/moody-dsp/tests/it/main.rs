@@ -2,6 +2,7 @@
 
 mod delays;
 mod fx;
+mod modulation;
 mod pitch;
 mod resample;
 mod reverbs;

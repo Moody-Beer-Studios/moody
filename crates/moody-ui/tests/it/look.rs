@@ -864,3 +864,33 @@ fn a_wav_dropped_on_the_convolutions_picture_is_its_response() {
     rig.key(Key::Z, Modifiers::COMMAND);
     assert_eq!(rig.tracks()[0].props.fx[0].file, None);
 }
+
+#[test]
+fn the_modulation_effects_draw_their_sweeps_and_the_tremolo_its_bar() {
+    let mut rig = Rig::simulated("look-modulation", vec![wav("look-modulation-one.wav")]);
+    let wants: [(&str, &str, &[&str]); 5] = [
+        ("chorus", "", &["2 voices · 0.8 Hz", "18 ms", "Voices"]),
+        ("flanger", "", &["+60 % · 0.2 Hz", "Manual"]),
+        ("phaser", "stages=3", &["8 stages · 0.5 Hz", "20 kHz", "Centre"]),
+        ("vibrato", "depth=100 rise=500", &["±100 cents · 5.5 Hz", "Rise"]),
+        ("tremolo", "mode=1", &["1/8 · 70 % · Harmonic", "1 bar"]),
+    ];
+    rig.open_mixer();
+    for (n, (kind, values, want)) in wants.into_iter().enumerate() {
+        rig.on_track(0, "fx.add", serde_json::json!({ "kind": kind }));
+        if !values.is_empty() {
+            let args = serde_json::json!({ "fx": rig.tracks()[0].props.fx[n].id.to_string(), "values": values });
+            rig.app.session_mut().run("fx.set_params", args).unwrap();
+        }
+        rig.wait(0.1);
+        rig.click(rig.strip(0).fx[n].1.center(), Modifiers::NONE);
+        rig.wait(0.1);
+        let params = rig.mixer().params.unwrap();
+        rig.look_at(kind, params.rect);
+        let texts = rig.texts_in(params.rect);
+        for want in want {
+            assert!(texts.iter().any(|t| t == want), "{kind}: {want} in {texts:?}");
+        }
+        rig.key(Key::Escape, Modifiers::NONE);
+    }
+}

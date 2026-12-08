@@ -718,6 +718,11 @@ impl App {
             "pitch_delay" => fxview::draw_pitch_delay(painter, t, view, &value, readout.as_deref()),
             "reverse_delay" => fxview::draw_reverse_delay(painter, t, view, &value, readout.as_deref()),
             "stutter" => fxview::draw_stutter(painter, t, view, &value, readout.as_deref()),
+            "chorus" => fxview::draw_chorus(painter, t, view, &value),
+            "flanger" => fxview::draw_flanger(painter, t, view, &value),
+            "phaser" => fxview::draw_phaser(painter, t, view, &value),
+            "vibrato" => fxview::draw_vibrato(painter, t, view, &value),
+            "tremolo" => fxview::draw_tremolo(painter, t, view, &value),
             "granular_delay" => fxview::draw_granular_delay(painter, t, view, &value, readout.as_deref()),
             "multi_tap" => {
                 let held = match self.mixer.press {
