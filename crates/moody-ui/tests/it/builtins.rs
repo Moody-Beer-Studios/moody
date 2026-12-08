@@ -85,6 +85,7 @@ fn each_built_in_is_added_from_the_plus_row_and_opens_its_own_panel() {
         ("Wah", "wah", "Pedal"),
         ("Octaver", "octaver", "Sub 1"),
         ("Synth", "synth", "Cutoff"),
+        ("Pedal board", "board", "Width"),
     ];
     for (n, (title, kind, shown)) in kinds.into_iter().enumerate() {
         rig.click(rig.strip(1).fx_add.center(), NONE);

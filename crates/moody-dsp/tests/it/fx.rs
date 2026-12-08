@@ -608,6 +608,7 @@ fn the_chooser_offers_the_built_ins_in_order() {
             "wah",
             "octaver",
             "synth",
+            "board",
             "utility",
             "tuner",
             "analyser",

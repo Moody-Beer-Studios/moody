@@ -9,7 +9,8 @@
 
 use crate::plan::Reached;
 use crate::processor::MAX_BLOCK;
-use moody_dsp::fx::{Fx, Readout, builtin};
+use moody_dsp::fx::{Fx, Readout, board as dsp_board, builtin, builtin_or_node};
+use moody_model::board::{BOARD, Board, IN, OUT, ValueKey};
 use moody_model::{FxId, FxKind, FxSlot, SendId, TrackId};
 use std::cell::UnsafeCell;
 use std::collections::{HashMap, HashSet};
@@ -30,6 +31,9 @@ pub fn builtins() -> FxFactory {
 /// thread): a sound file, or the bytes of an amp's `.nam` capture. A file that cannot be
 /// read leaves it without one: a convolution, a cab or an amp then says so in its picture.
 pub fn make_builtin_slot(slot: &FxSlot) -> Option<Box<dyn Fx>> {
+    if slot.kind.name() == BOARD && matches!(slot.kind, FxKind::Builtin { .. }) {
+        return Some(make_board(&slot.board(), &|node| make_builtin_slot(node)));
+    }
     let mut fx = make_builtin(&slot.kind)?;
     if let Some(path) = &slot.file {
         let path = std::path::Path::new(path);
@@ -43,6 +47,29 @@ pub fn make_builtin_slot(slot: &FxSlot) -> Option<Box<dyn Fx>> {
         }
     }
     Some(fx)
+}
+
+/// A pedal board of `board`'s graph, each node made by `make` from a slot of its own (one
+/// that cannot be made passes what comes in). Its values are set as the board's, after.
+pub fn make_board(board: &Board, make: &dyn Fn(&FxSlot) -> Option<Box<dyn Fx>>) -> Box<dyn Fx> {
+    let nodes = board
+        .nodes
+        .iter()
+        .map(|n| {
+            let part = match n.kind.name() {
+                "split" if matches!(n.kind, FxKind::Builtin { .. }) => dsp_board::Part::Split,
+                "mix" if matches!(n.kind, FxKind::Builtin { .. }) => dsp_board::Part::Mix,
+                _ => {
+                    let slot = FxSlot { file: n.file.clone(), ..FxSlot::new(n.kind.clone()) };
+                    make(&slot).map_or(dsp_board::Part::Missing, dsp_board::Part::Fx)
+                }
+            };
+            dsp_board::NodeSpec { id: n.id, part, on: n.on, values: Vec::new() }
+        })
+        .collect();
+    let cables = board.cables.iter().map(|c| (c.from, c.out, c.to, c.input)).collect();
+    let order = board.order().unwrap_or_else(|| vec![IN, OUT]);
+    Box::new(dsp_board::Board::new(dsp_board::Spec { nodes, cables, order }))
 }
 
 /// A built-in processor, or `None` for a plug-in or a built-in this build does not have.
@@ -164,8 +191,11 @@ struct Instance {
     /// How far it is switched in (`PlanFx::wet`).
     wet: Arc<Reached<1>>,
     latency: usize,
-    /// What it shows the window, taken when it was made.
+    /// What it shows the window, taken when it was made; a board's nodes' too.
     readout: Option<Arc<Readout>>,
+    nodes: Vec<(u32, Arc<Readout>)>,
+    /// A board's graph (`Board::shape`): another is another instance.
+    shape: Option<String>,
     /// It plays notes (`Fx::takes_notes`), asked when it was made.
     notes: bool,
     /// It only measures (`Fx::only_measures`), asked when it was made.
@@ -351,6 +381,11 @@ impl Rack {
         self.fx.get(&id).and_then(|i| i.readout.clone())
     }
 
+    /// The readout of node `node` of the board `id`.
+    pub fn node_readout(&self, id: FxId, node: u32) -> Option<Arc<Readout>> {
+        self.fx.get(&id)?.nodes.iter().find(|(n, _)| *n == node).map(|(_, r)| r.clone())
+    }
+
     /// The rate the instances were prepared for.
     pub(crate) fn rate(&self) -> f64 {
         self.rate
@@ -398,7 +433,8 @@ impl Rack {
     /// with them, is held out of the plans (its slot passes its input through) until
     /// `restart` lays it out again: the same instance, so its settings stay as they are.
     pub(crate) fn fx(&mut self, slot: &FxSlot, channels: usize) -> Option<Made> {
-        let params = param_ids(&slot.kind);
+        let params = param_ids(slot);
+        let shape = slot.board.as_ref().map(|b| b.shape());
         let twice = !self.used_fx.insert(slot.id);
         if twice && matches!(slot.kind, FxKind::Plugin { .. }) {
             return None;
@@ -407,7 +443,8 @@ impl Rack {
             return None;
         }
         if !twice
-            && let Some(instance) = self.fx.get_mut(&slot.id).filter(|i| i.kind.same_processor(&slot.kind) && i.file == slot.file)
+            && let Some(instance) =
+                self.fx.get_mut(&slot.id).filter(|i| i.kind.same_processor(&slot.kind) && i.file == slot.file && i.shape == shape)
         {
             let want = layout(channels, instance.can);
             if want != instance.channels {
@@ -436,13 +473,27 @@ impl Rack {
         fx.reset();
         let latency = fx.latency();
         let readout = fx.readout();
+        let nodes = fx.node_readouts();
         let (notes, meter) = (fx.takes_notes(), fx.only_measures());
         let (cell, wet) = (Arc::new(Rt::new(fx)), Arc::new(Reached::default()));
         if !twice {
             let (kind, cell, wet) = (slot.kind.clone(), cell.clone(), wet.clone());
             let file = slot.file.clone();
-            let instance =
-                Instance { kind, file, cell, wet, latency, readout, notes, meter, channels: runs, can, relayout: None };
+            let instance = Instance {
+                kind,
+                file,
+                cell,
+                wet,
+                latency,
+                readout,
+                nodes,
+                shape,
+                notes,
+                meter,
+                channels: runs,
+                can,
+                relayout: None,
+            };
             self.fx.insert(slot.id, instance);
         }
         Some(Made { cell, wet, latency, params, notes, meter })
@@ -465,15 +516,44 @@ impl Rack {
 
 /// Every parameter of a processor as `set_param` takes it. A built-in Moody knows gets
 /// all of its parameters, stored or default, so that one taken out of the document goes
-/// back to its default. One it does not know (a test's) numbers its stored parameters in
-/// name order.
-pub(crate) fn param_ids(kind: &FxKind) -> Vec<(u32, f64)> {
-    match kind {
-        FxKind::Builtin { name, params } => match builtin(name) {
-            Some(b) => b.params.iter().map(|p| (p.id, params.get(p.name).copied().unwrap_or(p.default))).collect(),
-            None => params.values().enumerate().map(|(i, v)| (i as u32, *v)).collect(),
-        },
+/// back to its default; a board its nodes' too, and their lights. One it does not know (a
+/// test's) numbers its stored parameters in name order.
+pub(crate) fn param_ids(slot: &FxSlot) -> Vec<(u32, f64)> {
+    match &slot.kind {
+        FxKind::Builtin { name, params } => {
+            match builtin(name) {
+                Some(b) => {
+                    let mut all: Vec<(u32, f64)> =
+                        b.params.iter().map(|p| (p.id, params.get(p.name).copied().unwrap_or(p.default))).collect();
+                    if name == BOARD {
+                        for node in &slot.board().nodes {
+                            all.push((dsp_board::node_param(node.id, dsp_board::ON), if node.on { 1.0 } else { 0.0 }));
+                            let FxKind::Builtin { name, params } = &node.kind else { continue };
+                            let Some(b) = builtin_or_node(name) else { continue };
+                            all.extend(b.params.iter().map(|p| {
+                                (dsp_board::node_param(node.id, p.id), params.get(p.name).copied().unwrap_or(p.default))
+                            }));
+                        }
+                    }
+                    all
+                }
+                None => params.values().enumerate().map(|(i, v)| (i as u32, *v)).collect(),
+            }
+        }
         // A plug-in's settings are in its state, which its host restores.
         FxKind::Plugin { .. } => Vec::new(),
+    }
+}
+
+/// What `Fx::set_param` calls the parameter of a board's that `key` names: one of its own,
+/// a node's value, or a node's light.
+pub fn board_param_id(board: &Board, key: &str) -> Option<u32> {
+    match Board::parse_key(key) {
+        ValueKey::Own(name) => builtin(BOARD)?.param(name).map(|d| d.id),
+        ValueKey::Node(node, "on") => board.node(node).map(|_| dsp_board::node_param(node, dsp_board::ON)),
+        ValueKey::Node(node, value) => {
+            let FxKind::Builtin { name, .. } = &board.node(node)?.kind else { return None };
+            builtin_or_node(name)?.param(value).map(|d| dsp_board::node_param(node, d.id))
+        }
     }
 }

@@ -14,6 +14,7 @@ fn with_plugin(big: &str) -> (Session, TrackId, FxId) {
         kind: FxKind::Plugin { format: PluginFormat::Clap, id: "test.amp".into(), name: "Amp".into(), state: Some(big.into()) },
         bypass: false,
         file: None,
+        board: None,
     };
     let (id, slot) = (track.id, fx.id);
     track.props.fx.push(fx);

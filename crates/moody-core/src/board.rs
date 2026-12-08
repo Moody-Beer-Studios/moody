@@ -1,0 +1,327 @@
+//! Actions on a pedal board's graph (design page `#guitar`): its nodes, where they are,
+//! the cables between them, their lights, and the values shown on its face. A node's values
+//! are set as the board's (`fx.set_params` with `n3.drive=40`), so they are automated and
+//! tied to MIDI as any other value is.
+
+use crate::Error;
+use crate::actions::{ActionDef, GLOBAL, always, edit};
+use crate::args::{Args, Param};
+use crate::mix::{chain_of, find_fx, fx_kind, set_chain};
+use crate::session::Txn;
+use moody_dsp::fx::{ParamDesc, builtin, builtin_or_node};
+use moody_model::board::{BOARD, Board, Cable, Exposed, IN, MOST_EXPOSED, Node, OUT, ValueKey};
+use moody_model::{AutoTarget, FxKind, FxSlot};
+
+/// The grid nodes are placed on, points.
+pub const GRID: f32 = 8.0;
+
+pub(crate) fn actions() -> Vec<ActionDef> {
+    const FX: &str = "A pedal board's id";
+    const ADD: &[Param] = &[
+        Param::text("fx", FX, None),
+        Param::text("kind", "A built-in, \"split\", \"mix\", or an installed plug-in (\"clap:<id>\", \"vst3:<class id>\")", None),
+        Param::num("x", "Where it goes, points from the board's left", Some(0.0)),
+        Param::num("y", "Where it goes, points from the board's top", Some(0.0)),
+        Param::text(
+            "into",
+            "A cable to put it into, as \"from>to\" (\"2.1>5\" is output 1 of node 2 into node 5); empty is none",
+            Some(""),
+        ),
+    ];
+    const NODE: &[Param] = &[Param::text("fx", FX, None), Param::num("node", "A node's number", None)];
+    const MOVE: &[Param] = &[
+        Param::text("fx", FX, None),
+        Param::num("node", "A node's number", None),
+        Param::num("x", "Points from the board's left", None),
+        Param::num("y", "Points from the board's top", None),
+    ];
+    const CABLE: &[Param] = &[
+        Param::text("fx", FX, None),
+        Param::text("from", "An output: a node's number, and \".1\" for a Split's B; \"in\" is In", None),
+        Param::text("to", "An input: a node's number, and \".1\" to \".3\" for a Mix's others; \"out\" is Out", None),
+    ];
+    const UNPLUG: &[Param] = &[
+        Param::text("fx", FX, None),
+        Param::text("from", "The output it comes from; empty unplugs every cable into the input", Some("")),
+        Param::text("to", "The input: a node's number, and \".1\" to \".3\" for a Mix's others; \"out\" is Out", None),
+    ];
+    const LIGHT: &[Param] = &[
+        Param::text("fx", FX, None),
+        Param::num("node", "A node's number", None),
+        Param::flag("only", "Leave this one on and switch off the rest but the amps, cabs and tuners", Some(false)),
+    ];
+    const EXPOSE: &[Param] = &[
+        Param::text("fx", FX, None),
+        Param::text("key", "The value: one of the board's own (\"in_gain\") or a node's (\"n3.drive\", \"n3.on\")", None),
+    ];
+    const RENAME: &[Param] = &[
+        Param::text("fx", FX, None),
+        Param::text("key", "An exposed value", None),
+        Param::text("name", "Its name on the board's face; empty is its own", None),
+    ];
+    vec![
+        edit("board.add_node", "Add a node to the pedal board", GLOBAL, ADD, always, add_node),
+        edit("board.remove_node", "Remove a node from the pedal board", GLOBAL, NODE, always, remove_node),
+        edit("board.move_node", "Move a node on the pedal board", GLOBAL, MOVE, always, |t, a| {
+            let (x, y) = (snap(a.num("x")), snap(a.num("y")));
+            with_board(t, a, |board| {
+                let node = node_of(board, a.num("node"))?;
+                (node.x, node.y) = (x, y);
+                Ok(())
+            })
+        }),
+        edit("board.connect", "Connect two nodes of the pedal board", GLOBAL, CABLE, always, |t, a| {
+            with_board(t, a, |board| {
+                let (from, out) = port(a.text("from"))?;
+                let (to, input) = port(a.text("to"))?;
+                connect(board, Cable::new(from, out, to, input))
+            })
+        }),
+        edit("board.disconnect", "Unplug a cable on the pedal board", GLOBAL, UNPLUG, always, |t, a| {
+            with_board(t, a, |board| {
+                let (to, input) = port(a.text("to"))?;
+                let from = match a.text("from").trim() {
+                    "" => None,
+                    text => Some(port(text)?),
+                };
+                let before = board.cables.len();
+                board.cables.retain(|c| !(c.to == to && c.input == input && from.is_none_or(|f| (c.from, c.out) == f)));
+                match board.cables.len() < before {
+                    true => Ok(()),
+                    false => Err(Error::Refused("no such cable on the board".into())),
+                }
+            })
+        }),
+        edit("board.toggle_node", "Switch a node of the pedal board on or off", GLOBAL, LIGHT, always, |t, a| {
+            let only = a.flag("only");
+            with_board(t, a, |board| {
+                let id = node_of(board, a.num("node"))?.id;
+                if only {
+                    for n in &mut board.nodes {
+                        n.on = n.id == id || stays_on(&n.kind);
+                    }
+                } else {
+                    let n = board.node_mut(id).expect("found above");
+                    n.on = !n.on;
+                }
+                Ok(())
+            })
+        }),
+        edit("board.toggle_exposed", "Show a value on the pedal board's face, or take it off", GLOBAL, EXPOSE, always, |t, a| {
+            let key = a.text("key").trim().to_string();
+            with_board(t, a, |board| {
+                desc_of(board, &key)?;
+                if let Some(at) = board.exposed.iter().position(|e| e.key == key) {
+                    board.exposed.remove(at);
+                    return Ok(());
+                }
+                if board.exposed.len() >= MOST_EXPOSED {
+                    return Err(Error::Refused(format!("a board shows {MOST_EXPOSED} values at most")));
+                }
+                board.exposed.push(Exposed { key, name: None });
+                Ok(())
+            })
+        }),
+        edit("board.rename_exposed", "Name a value on the pedal board's face", GLOBAL, RENAME, always, |t, a| {
+            let (key, name) = (a.text("key").trim().to_string(), a.text("name").trim().to_string());
+            with_board(t, a, |board| {
+                let e = board
+                    .exposed
+                    .iter_mut()
+                    .find(|e| e.key == key)
+                    .ok_or_else(|| Error::Refused(format!("{key} is not shown")))?;
+                e.name = (!name.is_empty()).then_some(name);
+                Ok(())
+            })
+        }),
+    ]
+}
+
+/// The amps, cabs and tuners stay on when one light is left alone on a board.
+fn stays_on(kind: &FxKind) -> bool {
+    matches!(kind, FxKind::Builtin { name, .. } if matches!(name.as_str(), "amp" | "cab" | "tuner"))
+}
+
+fn snap(v: f64) -> f32 {
+    ((v.max(0.0) as f32) / GRID).round() * GRID
+}
+
+/// "3" or "3.1", "in" or "out".
+fn port(text: &str) -> Result<(u32, u8), Error> {
+    let text = text.trim();
+    let (node, port) = text.split_once('.').unwrap_or((text, "0"));
+    let node = match node {
+        "in" => IN,
+        "out" => OUT,
+        n => n.parse().map_err(|_| Error::Refused(format!("not a node: \"{text}\"")))?,
+    };
+    Ok((node, port.parse().map_err(|_| Error::Refused(format!("not a port: \"{text}\"")))?))
+}
+
+fn node_of(board: &mut Board, n: f64) -> Result<&mut Node, Error> {
+    let id = n as u32;
+    board.node_mut(id).ok_or_else(|| Error::Refused(format!("the board has no node {id}")))
+}
+
+/// A cable that joins what is there, at most once, and makes no loop.
+fn connect(board: &mut Board, cable: Cable) -> Result<(), Error> {
+    if board.cables.contains(&cable) {
+        return Err(Error::Refused("those two are joined already".into()));
+    }
+    if cable.from == cable.to || board.reaches(cable.to, cable.from) {
+        return Err(Error::Refused("that cable would go round in a loop".into()));
+    }
+    board.cables.push(cable);
+    if let Err(e) = checked(board) {
+        board.cables.pop();
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// A board that does not hold together, said as a refusal.
+fn checked(board: &Board) -> Result<(), Error> {
+    board.check().map_err(|e| match e {
+        moody_model::Error::Invalid(why) => Error::Refused(why),
+        e => e.into(),
+    })
+}
+
+/// Runs `change` on the board `a` names and keeps what it made of it.
+fn with_board(t: &mut Txn, a: &Args, change: impl FnOnce(&mut Board) -> Result<(), Error>) -> Result<(), Error> {
+    let (chain, at) = find_fx(t, a.text("fx"))?;
+    let mut fx = chain_of(t, chain);
+    let slot = &mut fx[at];
+    if !is_board(slot) {
+        return Err(Error::Refused("that fx is not a pedal board".into()));
+    }
+    let mut board = slot.board().into_owned();
+    change(&mut board)?;
+    checked(&board)?;
+    slot.board = Some(Box::new(board));
+    set_chain(t, chain, fx)
+}
+
+pub(crate) fn is_board(slot: &FxSlot) -> bool {
+    matches!(&slot.kind, FxKind::Builtin { name, .. } if name == BOARD)
+}
+
+fn add_node(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let text = a.text("kind").trim();
+    let kind = match text {
+        "split" | "mix" => FxKind::builtin(text),
+        BOARD => return Err(Error::Refused("a board does not go inside a board".into())),
+        _ => fx_kind(t, text)?,
+    };
+    let into = a.text("into").trim().to_string();
+    let (x, y) = (snap(a.num("x")), snap(a.num("y")));
+    with_board(t, a, |board| {
+        let id = board.next_id();
+        board.nodes.push(Node { id, kind, on: true, x, y, file: None });
+        if !into.is_empty() {
+            let (from, to) = into.split_once('>').ok_or_else(|| Error::Refused(format!("not a cable: \"{into}\"")))?;
+            let ((from, out), (to, input)) = (port(from)?, port(to)?);
+            let at = board
+                .cables
+                .iter()
+                .position(|c| (c.from, c.out, c.to, c.input) == (from, out, to, input))
+                .ok_or_else(|| Error::Refused(format!("no cable {into} on the board")))?;
+            board.cables.remove(at);
+            board.cables.push(Cable::new(from, out, id, 0));
+            board.cables.push(Cable::new(id, 0, to, input));
+        }
+        Ok(())
+    })
+}
+
+/// Takes a node away; what fed it then feeds what it fed, so the way stays whole, and its
+/// lanes and the values it showed on the face go with it.
+fn remove_node(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let fx_id = find_fx(t, a.text("fx")).map(|(chain, at)| chain_of(t, chain)[at].id)?;
+    let id = a.num("node") as u32;
+    with_board(t, a, |board| {
+        node_of(board, id as f64)?;
+        let ins: Vec<(u32, u8)> = board.cables.iter().filter(|c| c.to == id).map(|c| (c.from, c.out)).collect();
+        let outs: Vec<(u32, u8)> = board.cables.iter().filter(|c| c.from == id).map(|c| (c.to, c.input)).collect();
+        board.nodes.retain(|n| n.id != id);
+        board.cables.retain(|c| c.from != id && c.to != id);
+        // A Split's two ways or a Mix's many make no single way to keep.
+        if ins.len() == 1 && !outs.is_empty() {
+            for (to, input) in outs {
+                let cable = Cable::new(ins[0].0, ins[0].1, to, input);
+                if !board.cables.contains(&cable) {
+                    board.cables.push(cable);
+                }
+            }
+        }
+        let prefix = format!("n{id}.");
+        board.exposed.retain(|e| !e.key.starts_with(&prefix));
+        Ok(())
+    })?;
+    let prefix = format!("n{id}.");
+    crate::automation::drop_targets(
+        t,
+        |target| matches!(target, AutoTarget::Param { fx, param } if *fx == fx_id && param.starts_with(&prefix)),
+    )
+}
+
+/// What a board's value `key` is: its desc, and the title it is known by ("Overdrive ›
+/// Drive", "In › Gain").
+pub fn desc_of(board: &Board, key: &str) -> Result<(&'static ParamDesc, String), Error> {
+    match Board::parse_key(key) {
+        ValueKey::Own(name) => {
+            let desc =
+                builtin(BOARD).and_then(|b| b.param(name)).ok_or_else(|| Error::Refused(format!("a board has no \"{name}\"")))?;
+            Ok((desc, format!("{} › {}", desc.group, desc.title)))
+        }
+        ValueKey::Node(id, value) => {
+            let node = board.node(id).ok_or_else(|| Error::Refused(format!("the board has no node {id}")))?;
+            let FxKind::Builtin { name, .. } = &node.kind else {
+                return Err(Error::Refused("a plug-in's values are set in the plug-in".into()));
+            };
+            let known = builtin_or_node(name).ok_or_else(|| Error::Refused(format!("this Moody has no built-in \"{name}\"")))?;
+            if value == "on" {
+                return Ok((&ON, format!("{} › On", known.title)));
+            }
+            let desc = known.param(value).ok_or_else(|| {
+                let names: Vec<&str> = known.params.iter().map(|p| p.name).collect();
+                Error::Refused(format!("{} has the values {}, not \"{value}\"", known.title, names.join(", ")))
+            })?;
+            let title = match desc.group {
+                "" => desc.title.to_string(),
+                group => format!("{group} {}", desc.title),
+            };
+            Ok((desc, format!("{} › {title}", known.title)))
+        }
+    }
+}
+
+/// A node's light, as a value.
+static ON: ParamDesc = ParamDesc::new(moody_dsp::fx::board::ON, "on", "On", 0.0, 1.0, 1.0, moody_dsp::fx::Unit::Toggle);
+
+/// Sets a board's value `key`, held to its range: one of its own in the slot's values, a
+/// node's in the node, a light as the node's `on`.
+pub(crate) fn set_value(slot: &mut FxSlot, key: &str, value: f64) -> Result<(), Error> {
+    let mut board = slot.board().into_owned();
+    let (desc, _) = desc_of(&board, key)?;
+    let mut value = value.clamp(desc.min, desc.max);
+    if desc.unit.stepped() {
+        value = value.round();
+    }
+    match Board::parse_key(key) {
+        ValueKey::Own(name) => {
+            if let FxKind::Builtin { params, .. } = &mut slot.kind {
+                params.insert(name.to_string(), value);
+            }
+            return Ok(());
+        }
+        ValueKey::Node(id, "on") => board.node_mut(id).expect("found by desc_of").on = value >= 0.5,
+        ValueKey::Node(id, name) => {
+            if let FxKind::Builtin { params, .. } = &mut board.node_mut(id).expect("found by desc_of").kind {
+                params.insert(name.to_string(), value);
+            }
+        }
+    }
+    slot.board = Some(Box::new(board));
+    Ok(())
+}

@@ -150,6 +150,7 @@ fn a_plugins_settings_taken_back_alone_come_back_as_they_were_and_leave_a_later_
         kind: FxKind::Plugin { format: PluginFormat::Clap, id: "test.amp".into(), name: "Amp".into(), state: Some("one".into()) },
         bypass: false,
         file: None,
+        board: None,
     };
     let fx = slot.id;
     let mut props = s.project().track(id).unwrap().props.clone();
