@@ -262,18 +262,21 @@ enum State {
 /// becomes a real-time thread in that workgroup and wakes for each buffer as it falls due.
 fn run(core: Box<Core>, inbox: mpsc::Receiver<ToThread>, as_device: Option<Option<Workgroup>>) -> Box<Core> {
     let period = core.buffer as f64 / RATE as f64;
-    let membership = as_device.map(|group| {
+    if as_device.is_some() {
         crate::workgroup::realtime(period);
-        group.and_then(crate::workgroup::join)
-    });
-    let core = keep_up(core, &inbox, membership.is_some());
-    if let Some(Some(membership)) = membership {
+    }
+    let group = as_device.clone().flatten();
+    let membership = group.clone().and_then(crate::workgroup::join);
+    let cycles = group.filter(|_| membership.is_some());
+    let core = keep_up(core, &inbox, as_device.is_some(), cycles.as_ref());
+    if let Some(membership) = membership {
         crate::workgroup::leave(membership);
     }
     core
 }
 
-fn keep_up(mut core: Box<Core>, inbox: &mpsc::Receiver<ToThread>, as_device: bool) -> Box<Core> {
+/// `cycles`: the workgroup whose cycles this thread begins and ends with each buffer.
+fn keep_up(mut core: Box<Core>, inbox: &mpsc::Receiver<ToThread>, as_device: bool, cycles: Option<&Workgroup>) -> Box<Core> {
     let began = Instant::now();
     let base = core.clock;
     loop {
@@ -291,7 +294,13 @@ fn keep_up(mut core: Box<Core>, inbox: &mpsc::Receiver<ToThread>, as_device: boo
             core.clock = due - core.buffer as u64;
         }
         while core.clock + core.buffer as u64 <= due {
+            if let Some(group) = cycles {
+                crate::workgroup::cycle_start(group, core.buffer as f64 / RATE as f64);
+            }
             core.step(core.buffer);
+            if let Some(group) = cycles {
+                crate::workgroup::cycle_end(group);
+            }
         }
         if as_device {
             // Until the next buffer is due, as a device's thread is woken.
