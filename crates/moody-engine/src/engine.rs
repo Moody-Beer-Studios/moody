@@ -444,7 +444,7 @@ impl Engine {
         if threads.count != self.threads.count {
             let pool = Pool::new(threads);
             if let Some(pool) = &pool {
-                pool.set_device(self.workgroup.clone().filter(|_| self.sim.is_none()), self.period());
+                pool.set_device(self.device_workgroup(), self.period());
             }
             let workers = pool.as_ref().map(Pool::workers);
             match self.parked.as_mut() {
@@ -662,8 +662,13 @@ impl Engine {
         let out = (spec.name.clone(), sim::RATE, spec.outputs);
         if let Some(sim) = &mut self.sim {
             sim.start(processor, buffer, spec);
+            // One that stands in for a device has a workgroup to hand on as a device's.
+            self.workgroup = sim.workgroup();
         }
         self.out = Some(out.clone());
+        if let Some(pool) = self.pool.as_ref().filter(|_| self.like_a_device()) {
+            pool.set_device(self.device_workgroup(), self.period());
+        }
         self.retry_at = None;
         Ok(Event::Opened { device: out.0, rate: out.1, channels: out.2 })
     }
@@ -1327,7 +1332,17 @@ impl Engine {
     /// simulated device, and while nothing plays; another once another device plays or the
     /// stream was opened again.
     pub fn workgroup(&self) -> Option<&crate::Workgroup> {
-        self.workgroup.as_ref().filter(|_| self.sim.is_none() && self.running())
+        self.workgroup.as_ref().filter(|_| self.like_a_device() && self.running())
+    }
+
+    /// Whether the device behaves as a real one for its threads: a real one, or the simulated
+    /// one standing in for it (`Drive::Device`).
+    fn like_a_device(&self) -> bool {
+        self.sim.as_ref().is_none_or(|s| s.drive() == Drive::Device)
+    }
+
+    fn device_workgroup(&self) -> Option<crate::Workgroup> {
+        self.workgroup.clone().filter(|_| self.like_a_device())
     }
 
     /// How hard the audio callback is working, since the stream started.

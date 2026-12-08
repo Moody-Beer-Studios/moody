@@ -10,6 +10,7 @@ mod assistant;
 mod audio;
 mod automation;
 mod clickedit;
+mod colourpicker;
 mod commands;
 mod commentlist;
 mod comments;
@@ -82,6 +83,7 @@ pub use app::{App, Layout, Options, config_dir};
 pub use arrpanel::{ArrangementButton, ArrangementLayout, EntryRow};
 pub use audio::MonitorLayout;
 pub use clickedit::{BarView, ClickLayout};
+pub use colourpicker::ColourPickerLayout;
 pub use commentlist::{CommentListLayout, Filter as CommentFilter};
 pub use comments::{CommentPin, ConversationLayout, PinOn};
 pub use editor::{

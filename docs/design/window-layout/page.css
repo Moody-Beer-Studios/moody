@@ -799,3 +799,52 @@ td.k { white-space: nowrap; }
 .tpside .tplays .sbt { padding: 0 6px; }
 .tpside .tpnote { font-size: 10px; color: var(--faint); line-height: 1.35; margin-top: auto; }
 .tpgrid { flex: 1; min-width: 0; position: relative; border-left: 1px solid var(--line); }
+/* templates (#templates): the palette's rows that tick */
+.pal .pq .tplh { flex: none; color: var(--text); font-weight: 600; }
+.pal .prow.tk { cursor: default; }
+.pal .prow.tk .dot { margin-right: 2px; }
+.pal .prow.sep { border-top: 1px solid var(--line); }
+.pal .tick { flex: none; width: 14px; height: 14px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--faint); display: grid; place-items: center; font-size: 10px; line-height: 1; color: var(--bg); }
+.pal .tick.on, .pal .tick.some { background: var(--accent); box-shadow: none; }
+/* #guitar: the pedal board, a built-in that holds a graph of fx (mock part 22) */
+.plugwin.boardwin .pbody { max-height: 660px; padding: 0; }
+.bcanvas { position: relative; background: var(--groove); border-bottom: 1px solid var(--line); overflow: hidden;
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--faint) 35%, transparent) 1px, transparent 1.2px); background-size: 16px 16px; }
+.bcables { position: absolute; left: 0; top: 0; pointer-events: none; }
+.bnode { position: absolute; height: 62px; box-sizing: border-box; padding: 5px 6px 4px; border-radius: 7px; cursor: grab; display: flex; flex-direction: column; gap: 2px;
+  background: color-mix(in srgb, var(--pc) 26%, var(--panel)); border: 1px solid color-mix(in srgb, var(--pc) 45%, var(--line)); box-shadow: 0 2px 0 #0000004d; }
+.bnode:hover { border-color: color-mix(in srgb, var(--pc) 75%, var(--line)); }
+.bnode.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bnode.off { background: color-mix(in srgb, var(--pc) 8%, var(--panel)); } .bnode.off .bn, .bnode.off .pks, .bnode.off .bsub { opacity: .5; }
+.bnode.plug { border-style: dashed; }
+.bnode.route { background: var(--panel); border-color: var(--line); }
+.bnode .bn { font-size: 10px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 14px; }
+.bnode .bsub { font: 8.5px var(--f-mono); color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bnode .bpow { position: absolute; top: 5px; right: 5px; width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--line); background: var(--armed); box-shadow: 0 0 5px var(--armed); cursor: pointer; padding: 0; }
+.bnode.off .bpow { background: var(--groove); box-shadow: none; }
+.bnode .pks { display: flex; gap: 4px; margin-top: auto; }
+.bnode .pk { display: flex; flex-direction: column; align-items: center; gap: 1px; cursor: ns-resize; }
+.bnode .pk i { width: 15px; height: 15px; border-radius: 50%; background: conic-gradient(var(--text) 0 var(--a), var(--groove) var(--a) 75%, transparent 75%); transform: rotate(-135deg); }
+.bnode .pk small { font-size: 7px; color: var(--dim); max-width: 22px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bnode .plugtag { font-size: 8.5px; color: var(--faint); margin-top: auto; }
+.bnode.jackn { height: 34px; background: var(--panel); border-color: var(--line); align-items: center; justify-content: center; gap: 0; padding: 2px; cursor: default; }
+.bnode.jackn b { font: 600 9.5px var(--f-mono); color: var(--dim); } .bnode.jackn small { font-size: 8px; color: var(--faint); }
+.bport { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: var(--panel); border: 2px solid var(--dim); box-sizing: border-box; cursor: crosshair; z-index: 1; }
+.bport.o { background: var(--dim); } .bport:hover { border-color: var(--accent); background: var(--accent); }
+.bhint { position: absolute; left: 8px; bottom: 6px; display: flex; gap: 6px; align-items: center; font-size: 10px; color: var(--faint); }
+.bhint .sbt { height: 20px; font-size: 10.5px; }
+.bsel { padding: 8px 10px 10px; }
+.bsel .bsh { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: 12px; }
+.bsel .bsh .k { font-size: 10.5px; color: var(--faint); } .bsel .bsh .sp { flex: 1; }
+.bsel .bpanel { display: grid; grid-template-columns: 300px 1fr 1fr; gap: 0 14px; align-items: start; }
+.bsel .bpanel .bipic { grid-row: span 6; }
+.bsel .bplug { grid-column: 1 / -1; padding: 18px; color: var(--dim); font-size: 11.5px; line-height: 1.6; }
+.bnode .btune { display: flex; align-items: center; gap: 4px; margin-top: auto; height: 26px; padding: 0 5px; border-radius: 4px; background: var(--groove); }
+.bnode .btune b { font: 600 15px var(--f-mono); color: var(--meter); } .bnode .btune b small { font-size: 9px; }
+.bnode .btune .bscale { position: relative; flex: 1; min-width: 36px; height: 8px; border-bottom: 1px solid var(--line); background: linear-gradient(90deg, transparent 47%, color-mix(in srgb, var(--meter) 35%, transparent) 47% 53%, transparent 53%); }
+.bnode .btune .bscale i { position: absolute; top: -2px; width: 2px; height: 10px; background: var(--meter); }
+.bnode .btune em { font: normal 7.5px var(--f-mono); color: var(--dim); white-space: nowrap; }
+.bnode .bdyn .bscale.gr { height: 6px; border: 0; border-radius: 2px; background: var(--groove); box-shadow: inset 0 0 0 1px var(--line); }
+.bnode .bdyn .bscale.gr i { position: absolute; top: 0; right: 0; left: auto; height: 6px; border-radius: 2px; background: var(--accent); }
+.bnode .bdyn .bscale.gr u { position: absolute; top: -2px; width: 1px; height: 10px; background: var(--accent); }
+.bnode .bdyn .gdot { width: 7px; height: 7px; border-radius: 50%; background: var(--meter); box-shadow: 0 0 5px var(--meter); flex: none; }

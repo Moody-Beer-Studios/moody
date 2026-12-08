@@ -680,3 +680,36 @@ fn the_palette_opens_settings_at_the_place_searched_for() {
         rig.key(Key::Escape, NONE);
     }
 }
+
+#[test]
+fn find_by_key_lists_only_what_a_pressed_key_does_and_escape_lists_every_key_again() {
+    let mut rig = Rig::open_with_files("settings-find-by-key", vec![], None, None);
+    rig.key(Key::Comma, CMD);
+    show(&mut rig, "Keys");
+    let every = found_in(&rig, "Keys").len();
+    let button = rig.app.settings_layout().unwrap().find_key.expect("Keys' heading has Find by key");
+    assert!(drawn(&rig).contains(&"Find by key".to_string()));
+    rig.click(button.center(), NONE);
+    assert!(drawn(&rig).contains(&"Press a key".to_string()), "{:?}", drawn(&rig));
+    // T is pressed, as a key that types its letter: it is found, not searched for.
+    press_to_bind(&mut rig, Key::T, "t");
+    assert_eq!(found_in(&rig, "Keys"), ["track.toggle_open"]);
+    assert_eq!(rig.app.settings_field(), Some(("", false)));
+    let texts = drawn(&rig);
+    assert!(texts.contains(&"Key T".to_string()), "{texts:?}");
+    assert!(texts.iter().any(|text| text.starts_with("T is ")), "the foot says what it does: {texts:?}");
+    // A key that runs nothing says so.
+    rig.click(rig.app.settings_layout().unwrap().find_key.unwrap().center(), NONE);
+    press_to_bind(&mut rig, Key::J, "j");
+    assert!(found_in(&rig, "Keys").is_empty());
+    assert!(drawn(&rig).contains(&"J runs no action".to_string()), "{:?}", drawn(&rig));
+    // Its cross lists every key again; so does Escape, before it closes the window.
+    rig.click(rig.app.settings_layout().unwrap().find_clear.expect("a cross after the key").center(), NONE);
+    assert_eq!(found_in(&rig, "Keys").len(), every);
+    rig.click(rig.app.settings_layout().unwrap().find_key.unwrap().center(), NONE);
+    press_to_bind(&mut rig, Key::T, "t");
+    rig.key(Key::Escape, NONE);
+    assert_eq!(found_in(&rig, "Keys").len(), every);
+    rig.key(Key::Escape, NONE);
+    assert!(rig.app.settings_layout().is_none());
+}

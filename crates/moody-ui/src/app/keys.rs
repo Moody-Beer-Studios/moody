@@ -205,6 +205,7 @@ impl App {
             return self.toggle_step();
         }
         if self.close_fx_list()
+            || self.close_colour_picker()
             || self.inspector.held.take().is_some()
             || self.track_list.held.take().is_some()
             || self.input_menu.take().is_some()

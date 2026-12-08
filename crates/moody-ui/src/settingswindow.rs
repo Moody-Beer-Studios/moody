@@ -132,6 +132,10 @@ pub struct SettingsLayout {
     pub menu: Vec<(Rect, String)>,
     /// The problems of the files, as shown.
     pub problems: Vec<String>,
+    /// On the heading of Keys: the button that finds what a key does, and while a key is
+    /// found, the cross that shows every key again.
+    pub find_key: Option<Rect>,
+    pub find_clear: Option<Rect>,
 }
 
 /// A place in the column at the left.
@@ -193,6 +197,8 @@ pub(crate) struct SettingsWindow {
     asked: f64,
     /// The open list of choices as drawn: each with its place in the list.
     menu: Vec<(Rect, usize)>,
+    /// The key Keys is narrowed to: only what it does is listed.
+    by_key: Option<Chord>,
     layout: SettingsLayout,
 }
 
@@ -209,6 +215,8 @@ enum Mode {
         entry: Entry,
         taken: Option<Chord>,
     },
+    /// Waiting for a key, to list only what it does (Keys' "Find by key").
+    Find,
     /// The list of what a line can be is open under it.
     Pick {
         id: &'static str,
@@ -372,6 +380,7 @@ impl App {
         self.press = Press::None;
         self.input_menu = None;
         self.close_fx_list();
+        self.close_colour_picker();
         self.context = None;
         self.palette = None;
         self.about = None;
@@ -390,6 +399,7 @@ impl App {
             listen: false,
             asked: f64::NEG_INFINITY,
             menu: Vec::new(),
+            by_key: None,
             layout: SettingsLayout {
                 frame: Rect::NOTHING,
                 places: Vec::new(),
@@ -399,6 +409,8 @@ impl App {
                 rows: Vec::new(),
                 menu: Vec::new(),
                 problems: Vec::new(),
+                find_key: None,
+                find_clear: None,
             },
         });
     }
@@ -459,8 +471,9 @@ impl App {
         SETTINGS.iter().filter(|def| def.section == section).map(line).collect()
     }
 
-    /// The actions and their keys that `query` finds.
-    fn key_lines(&self, query: &str) -> Vec<Line> {
+    /// The actions and their keys that `query` finds; with `by_key`, only those that key
+    /// runs, in the timeline or in the editor.
+    fn key_lines(&self, query: &str, by_key: Option<Chord>) -> Vec<Line> {
         let defaults = self.keymap.defaults();
         let shown = |key: Option<(Chord, Option<Context>)>| key.map(|(chord, _)| chord.to_string());
         let line = |entry: Entry| {
@@ -483,9 +496,17 @@ impl App {
                 kind: Kind::Key,
             }
         };
-        let keys = self.keys_found(query).into_iter().map(line);
-        let reaper =
-            self.reaper_lines().into_iter().filter(|l| query.is_empty() || strict(query, l.title, l.tag, &[&l.doc]).is_some());
+        let runs: Vec<&str> = by_key
+            .map(|chord| {
+                let found = [Context::Timeline, Context::MidiEditor].map(|context| self.keymap.lookup(chord, context));
+                found.into_iter().flatten().map(|bind| bind.action.as_str()).collect()
+            })
+            .unwrap_or_default();
+        let keys = self.keys_found(query).into_iter().filter(|entry| by_key.is_none() || runs.contains(&entry.id)).map(line);
+        let reaper = self
+            .reaper_lines()
+            .into_iter()
+            .filter(|l| by_key.is_none() && (query.is_empty() || strict(query, l.title, l.tag, &[&l.doc]).is_some()));
         let mut lines: Vec<Line> = reaper.collect();
         let group = if lines.is_empty() { "" } else { "Every action" };
         lines.extend(keys.map(|l| Line { group, ..l }));
@@ -928,9 +949,9 @@ impl App {
     /// The lines of `place` that `query` finds by name, by what is written beside it, in
     /// their explanation or by the name of the place, best first (`strict`); all of them
     /// in their own order when nothing is typed.
-    fn place_lines(&self, place: Place, query: &str) -> Vec<Line> {
+    fn place_lines(&self, place: Place, query: &str, by_key: Option<Chord>) -> Vec<Line> {
         let lines = match place {
-            Place::Keys => return self.key_lines(query),
+            Place::Keys => return self.key_lines(query, by_key),
             Place::Section(section) => self.section_lines(section),
             Place::Assistant => self.assistant_lines(),
             Place::Audio => self.audio_lines(),
@@ -953,8 +974,8 @@ impl App {
     fn settings_lines(&self, window: &SettingsWindow) -> Vec<Line> {
         let query = window.query.text().trim().to_lowercase();
         match query.is_empty() {
-            true => self.place_lines(window.place, ""),
-            false => Place::all().into_iter().flat_map(|place| self.place_lines(place, &query)).collect(),
+            true => self.place_lines(window.place, "", window.by_key),
+            false => Place::all().into_iter().flat_map(|place| self.place_lines(place, &query, window.by_key)).collect(),
         }
     }
 
@@ -1155,7 +1176,7 @@ impl App {
         let Some(mut window) = self.settings_window.take() else { return };
         // A key pressed to be bound, or in an open list, also arrives as the letter it
         // types: not for the search.
-        let taken = matches!(window.mode, Mode::Bind { .. } | Mode::Pick { .. });
+        let taken = matches!(window.mode, Mode::Bind { .. } | Mode::Pick { .. } | Mode::Find);
         for event in events {
             let open = match event {
                 egui::Event::Text(_) if taken => true,
@@ -1167,7 +1188,7 @@ impl App {
                             (window.selected, window.scroll) = (0, 0.0);
                         }
                         Mode::Edit { field, .. } => field.insert(&text),
-                        Mode::Bind { .. } | Mode::Pick { .. } => {}
+                        Mode::Bind { .. } | Mode::Pick { .. } | Mode::Find => {}
                     }
                     window.note.clear();
                     window.listen = false;
@@ -1205,6 +1226,8 @@ impl App {
                             return true;
                         }
                         match (key, line) {
+                            // A key found is let go first; then the window closes.
+                            (Key::Escape, _) if window.by_key.is_some() => Self::unfind_key(window),
                             (Key::Escape, _) => return false,
                             (Key::ArrowDown, _) => {
                                 window.selected = (window.selected + 1).min(lines.len().saturating_sub(1));
@@ -1246,27 +1269,23 @@ impl App {
                 }
                 _ => {}
             },
+            Mode::Find => {
+                if key == Key::Escape {
+                    window.note.clear();
+                    window.mode = Mode::Browse;
+                } else if !repeat && !is_modifier(key) {
+                    self.find_key(window, Chord::of(modifiers, key));
+                }
+            }
             Mode::Bind { entry, taken } => {
                 if key == Key::Escape {
                     window.note.clear();
                     window.mode = Mode::Browse;
                 } else if !repeat && !is_modifier(key) {
                     let chord = Chord::of(modifiers, key);
-                    let does = |context| {
-                        let bind = self.keymap.lookup(chord, context).filter(|bind| bind.action != entry.id);
-                        bind.map(|bind| self.title_of(&bind.action))
-                    };
                     // A binding of the file is the key's everywhere: what it does in the
                     // editor is lost with what it does in the timeline, and said with it.
-                    let other = does(Context::Timeline);
-                    let editor = does(Context::MidiEditor).filter(|title| Some(title) != other.as_ref());
-                    let does = match (other, editor) {
-                        (Some(other), Some(editor)) => Some(format!("{other} and, in the editor, {editor}")),
-                        (Some(other), None) => Some(other),
-                        (None, Some(editor)) => Some(format!("{editor} in the editor")),
-                        (None, None) => None,
-                    };
-                    match does {
+                    match self.key_does(chord, Some(entry.id)) {
                         // The key does something else: say so, and take it only when it is
                         // pressed a second time.
                         Some(does) if *taken != Some(chord) => {
@@ -1295,6 +1314,43 @@ impl App {
         true
     }
 
+    /// What `chord` runs, in the timeline and in the editor, leaving out `except`: "Show or
+    /// hide all lanes", "Split notes in the editor".
+    fn key_does(&self, chord: Chord, except: Option<&str>) -> Option<String> {
+        let does = |context| {
+            let bind = self.keymap.lookup(chord, context).filter(|bind| Some(bind.action.as_str()) != except);
+            bind.map(|bind| self.title_of(&bind.action))
+        };
+        let other = does(Context::Timeline);
+        let editor = does(Context::MidiEditor).filter(|title| Some(title) != other.as_ref());
+        match (other, editor) {
+            (Some(other), Some(editor)) => Some(format!("{other} and, in the editor, {editor}")),
+            (Some(other), None) => Some(other),
+            (None, Some(editor)) => Some(format!("{editor} in the editor")),
+            (None, None) => None,
+        }
+    }
+
+    /// Keys lists only what `chord` runs, and the note says it.
+    fn find_key(&self, window: &mut SettingsWindow, chord: Chord) {
+        window.by_key = Some(chord);
+        window.mode = Mode::Browse;
+        window.query = TextField::default();
+        window.show(Place::Keys);
+        (window.selected, window.scroll) = (0, 0.0);
+        window.note = match self.key_does(chord, None) {
+            Some(does) => format!("{chord} is {does}"),
+            None => format!("{chord} does nothing yet: press an action's key to give it {chord}"),
+        };
+    }
+
+    /// Every key is listed again.
+    fn unfind_key(window: &mut SettingsWindow) {
+        window.by_key = None;
+        window.note.clear();
+        (window.selected, window.scroll) = (0, 0.0);
+    }
+
     /// A press in the window, on what the last frame drew.
     fn settings_press(&mut self, window: &mut SettingsWindow, p: egui::Pos2) {
         window.listen = false;
@@ -1314,6 +1370,7 @@ impl App {
         }
         // What was being typed is kept, as far as it can be, by a press elsewhere; a key
         // being waited for is not waited for any longer.
+        let finding = matches!(window.mode, Mode::Find);
         match std::mem::replace(&mut window.mode, Mode::Browse) {
             Mode::Edit { key, field } => {
                 if window.layout.rows.iter().any(|row| row.id == key && row.control.contains(p)) {
@@ -1323,8 +1380,21 @@ impl App {
                 }
                 self.settings_typed(window, key, field.text());
             }
-            Mode::Bind { .. } => window.note.clear(),
+            Mode::Bind { .. } | Mode::Find => window.note.clear(),
             Mode::Browse | Mode::Pick { .. } => {}
+        }
+        // Find by key: waits for a key, or stops waiting; its cross lists every key again.
+        if window.layout.find_clear.is_some_and(|r| r.contains(p)) {
+            self.did(places::SET_FIND_CLEAR, Gest::Click);
+            return Self::unfind_key(window);
+        }
+        if window.layout.find_key.is_some_and(|r| r.contains(p)) {
+            self.did(places::SET_FIND_KEY, Gest::Click);
+            if !finding {
+                window.mode = Mode::Find;
+                window.note = "Press the key to find what it does".into();
+            }
+            return;
         }
         if let Some(place) = window.layout.places.iter().find(|tab| tab.rect.contains(p)).map(|tab| tab.place) {
             self.did(places::SET_PLACE, Gest::Click);
@@ -1500,6 +1570,7 @@ impl App {
             _ => None,
         };
         let (mut rows, mut heads) = (Vec::new(), Vec::new());
+        let (mut find_key, mut find_clear) = (None, None);
         // The lines are cut by the list's edges, and only what is in sight of one is clicked.
         let outer = painter.clone();
         let painter = scroll::view(&outer, list, scroll::Axis::Down);
@@ -1520,6 +1591,36 @@ impl App {
                         t.text,
                     );
                     painter.text(pos2(left + 6.0, rect.top() + 43.0), Align2::LEFT_CENTER, place.kept(), small.clone(), t.dim);
+                    if place == Place::Keys {
+                        // Find by key, at the heading's right: what a key does, found by
+                        // pressing it rather than by spelling it in the search.
+                        let mid = rect.top() + 24.0;
+                        let finding = matches!(window.mode, Mode::Find);
+                        let label = match (finding, window.by_key) {
+                            (true, _) => "Press a key".to_string(),
+                            (false, Some(chord)) => format!("Key {chord}"),
+                            (false, None) => "Find by key".to_string(),
+                        };
+                        let w = width_of(&label, &small) + 20.0;
+                        let mut end = right - 6.0;
+                        if window.by_key.is_some() && !finding {
+                            let cross = Rect::from_center_size(pos2(end - 9.0, mid), vec2(18.0, 18.0));
+                            crate::kit::button::close(&painter, &t, cross, crate::kit::State::hovered(cross, pointer.over));
+                            find_clear = Some(cross.intersect(list));
+                            end = cross.left() - 2.0;
+                        }
+                        let button = Rect::from_min_max(pos2(end - w, mid - 11.0), pos2(end, mid + 11.0));
+                        let on = finding || window.by_key.is_some();
+                        crate::kit::button::text(
+                            &painter,
+                            &t,
+                            button,
+                            &label,
+                            crate::kit::State::hovered(button, pointer.over),
+                            on,
+                        );
+                        find_key = Some(button.intersect(list));
+                    }
                     heads.push((place, rect.intersect(list)));
                     continue;
                 }
@@ -1689,6 +1790,9 @@ impl App {
         let painter = outer;
         if lines.is_empty() && searching {
             painter.text(list.center(), Align2::CENTER_CENTER, "Nothing matches", body.clone(), t.faint);
+        } else if let Some(chord) = window.by_key.filter(|_| !lines.iter().any(|line| line.place == Place::Keys)) {
+            let free = format!("{chord} runs no action");
+            painter.text(list.center(), Align2::CENTER_CENTER, free, body.clone(), t.faint);
         }
         let track =
             Rect::from_min_max(pos2(frame.right() - 6.0, list.top() + 3.0), pos2(frame.right() - 3.0, list.bottom() - 3.0));
@@ -1819,12 +1923,14 @@ impl App {
                 let reset = matches!(kind, Some(Kind::Setting | Kind::Key | Kind::Pick { .. }))
                     .then(|| format!("{cmd}R puts back the default"));
                 let enter = (!enter.is_empty()).then(|| enter.to_string());
-                let rest = ["Tab goes to the next place".to_string(), "Esc closes".to_string()];
+                let esc = if window.by_key.is_some() { "Esc lists every key" } else { "Esc closes" };
+                let rest = ["Tab goes to the next place".to_string(), esc.to_string()];
                 enter.into_iter().chain(remove).chain(reset).chain(rest).collect::<Vec<_>>().join(" · ")
             }
             Mode::Edit { .. } => "Enter keeps · Esc goes back".to_string(),
             Mode::Pick { .. } => "↑ ↓ and Enter choose · Esc goes back".to_string(),
             Mode::Bind { entry, .. } => format!("Press the key for {} · Esc goes back", self.title_of(entry.id)),
+            Mode::Find => "Press the key to find what it does · Esc goes back".to_string(),
         };
         let (said, ink) = match window.note.is_empty() {
             true => (hint, t.faint),
@@ -1849,6 +1955,8 @@ impl App {
             rows,
             menu,
             problems,
+            find_key,
+            find_clear,
         };
         self.settings_window = Some(window);
     }

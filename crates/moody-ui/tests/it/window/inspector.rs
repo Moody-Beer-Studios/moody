@@ -285,3 +285,57 @@ fn a_heading_folds_its_part_for_every_track() {
     rig.click(fx(&layout(&rig)).center(), NONE);
     assert!(layout(&rig).add.is_some());
 }
+
+#[test]
+fn the_inspectors_swatch_opens_a_colour_picker_that_colours_the_selected_tracks_in_one_undo_step() {
+    let mut rig = Rig::with_tracks("inspector-colour", &["vocal", "keys", "bass"]);
+    rig.key(Key::I, NONE);
+    rig.click(rig.head(0).name.center(), NONE);
+    rig.click(rig.head(1).name.center(), CMD);
+    let before: Vec<_> = rig.tracks().iter().map(|t| t.props.colour).collect();
+
+    // The swatch before the name opens the picker under it; pressed again, it closes.
+    let swatch = layout(&rig).swatch.expect("a track is shown");
+    rig.click(swatch.center(), NONE);
+    let picker = rig.app.colour_picker_layout().expect("the picker is open");
+    assert!(picker.rect.top() > swatch.bottom());
+    assert_eq!(picker.swatches.len(), 6 + 36, "the theme's six, then twelve hues in three shades");
+    let texts = rig.texts_in(picker.rect);
+    assert!(texts.contains(&"Colour of 2 tracks".to_string()) && texts.contains(&"Automatic".to_string()), "{texts:?}");
+    rig.click(swatch.center(), NONE);
+    assert!(rig.app.colour_picker_layout().is_none());
+
+    // A colour pressed goes to both selected tracks as one step, and the picker closes.
+    rig.click(swatch.center(), NONE);
+    let (rect, colour) = rig.app.colour_picker_layout().unwrap().swatches[6 + 12 + 9];
+    rig.click(rect.center(), NONE);
+    assert!(rig.app.colour_picker_layout().is_none());
+    let rgb = |n: usize| rig.tracks()[n].props.colour.map(|c| [c.0, c.1, c.2]);
+    assert_eq!((rgb(0), rgb(1), rgb(2).is_some()), (Some(colour), Some(colour), before[2].is_some()));
+    assert_eq!(rig.undo_title().as_deref(), Some("Set track colour"));
+    rig.app.session_mut().undo();
+    assert_eq!(rig.tracks().iter().map(|t| t.props.colour).collect::<Vec<_>>(), before);
+    rig.app.session_mut().redo();
+
+    // Escape closes it, and a press beside it closes it and goes on to what it lands on.
+    rig.click(swatch.center(), NONE);
+    rig.key(Key::Escape, NONE);
+    assert!(rig.app.colour_picker_layout().is_none());
+    rig.click(swatch.center(), NONE);
+    rig.click(rig.head(2).name.center(), NONE);
+    assert!(rig.app.colour_picker_layout().is_none());
+    assert_eq!(layout(&rig).track, Some(rig.track_ids()[2]));
+
+    // Automatic gives a track back the theme's colour for its place.
+    rig.click(rig.head(0).name.center(), NONE);
+    rig.click(layout(&rig).swatch.unwrap().center(), NONE);
+    rig.click(rig.app.colour_picker_layout().unwrap().automatic.center(), NONE);
+    assert_eq!(rig.tracks()[0].props.colour, None);
+
+    // A header's "Set track colour…" opens the same picker where its menu was.
+    rig.right_click(rig.head(1).name.center(), NONE);
+    rig.click(rig.menu_row("Set track colour…"), NONE);
+    let picker = rig.app.colour_picker_layout().expect("the header's menu opens the picker");
+    assert_eq!(picker.tracks, [rig.track_ids()[1]]);
+    assert!(rig.app.palette().is_none(), "it asks for no text");
+}
