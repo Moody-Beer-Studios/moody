@@ -102,7 +102,7 @@ fn bench(args: Args) -> Result<(), String> {
     plugins.set_hosting(moody_plugins::Hosting::from_env());
     plugins.wait_for_scan();
     let mut session = Session::new(heard.clone());
-    let mut engine = Engine::simulated(Drive::RealTime);
+    let mut engine = Engine::simulated(Drive::Device);
     engine.set_fx_factory(plugins.factory());
     if let Some(count) = args.threads {
         engine.set_threads(Threads { count, ..Threads::default() });
