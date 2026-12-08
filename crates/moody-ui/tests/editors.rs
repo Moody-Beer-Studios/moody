@@ -172,9 +172,12 @@ mod mac {
         assert_eq!((bar().track, bar().works), (track.clone(), true));
         let frame = window.frame().size;
         let title_h = frame.height - window.contentRectForFrameRect(window.frame()).size.height;
-        let at = objc2_foundation::NSPoint::new(13.0, frame.height - title_h / 2.0);
         // SAFETY: the content view's superview is the window's frame view, held by it.
         let whole = unsafe { window.contentView().unwrap().superview() }.unwrap();
+        // The bar starts after the system's lights; the switch is at its left end.
+        let mid = frame.height - title_h / 2.0;
+        let bar = whole.hitTest(objc2_foundation::NSPoint::new(frame.width / 2.0, mid)).unwrap().frame().origin.x;
+        let at = objc2_foundation::NSPoint::new(bar + 13.0, mid);
         let press = objc2_app_kit::NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
             objc2_app_kit::NSEventType::LeftMouseDown,
             at,

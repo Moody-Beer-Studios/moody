@@ -87,9 +87,12 @@ pub fn try_it(handle: &PluginHandle, what: &EditorTry) -> Option<(f64, f64)> {
             // Pressed where a hand would: the view under the switch's place in the title bar.
             let frame = window.frame().size;
             let title_h = frame.height - window.contentRectForFrameRect(window.frame()).size.height;
-            let at = NSPoint::new(13.0, frame.height - title_h / 2.0);
             // SAFETY: the content view's superview is the window's frame view, held by it.
             let whole = unsafe { window.contentView()?.superview()? };
+            // The bar starts after the system's lights; the switch is at its left end.
+            let mid = frame.height - title_h / 2.0;
+            let bar = whole.hitTest(NSPoint::new(frame.width / 2.0, mid))?.frame().origin.x;
+            let at = NSPoint::new(bar + 13.0, mid);
             let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
                 NSEventType::LeftMouseDown,
                 at,

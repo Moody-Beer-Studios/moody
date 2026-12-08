@@ -161,7 +161,7 @@ impl App {
     }
 
     /// What the host bar over the editor of `fx` shows: as a built-in's window's bar, the
-    /// switch, the track it is on and the cross, in the theme's colours.
+    /// switch and the track it is on (the system's light closes it), in the theme's colours.
     fn tell_editor_bar(&mut self, fx: FxId) {
         let Some((chain, slot)) = self.find_fx(fx) else { return };
         let t = &self.theme;

@@ -19,9 +19,9 @@ use std::sync::atomic::Ordering;
 /// left of the main screen, as AppKit counts.
 pub type Place = (f64, f64);
 
-/// The host bar over an embedded editor (the design page's `plugins`): a bypass switch, the
-/// track the plug-in is on and a cross, in Moody's colours (sRGB with alpha), as a built-in's
-/// window has them. Moody says what it shows; a press on the switch comes back in `Tick`.
+/// The host bar over an embedded editor (the design page's `plugins`): a bypass switch and
+/// the track the plug-in is on, after the system's lights, in Moody's colours (sRGB with
+/// alpha), as a built-in's window has them. Moody says what it shows; a press on the switch comes back in `Tick`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EditorBar {
     pub track: String,

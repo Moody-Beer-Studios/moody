@@ -1,7 +1,7 @@
 //! The mixer and the Editor in windows of their own (the design page's `lower`).
 
 use crate::rig::*;
-use eframe::egui::{Key, pos2, vec2};
+use eframe::egui::{Key, Rect, pos2, vec2};
 
 #[test]
 fn the_mixer_in_a_window_of_its_own_is_the_same_panel_with_its_own_pointer_and_the_apps_keys() {
@@ -132,4 +132,31 @@ fn where_the_system_gives_no_second_window_a_panel_stays_in_the_main_one() {
     rig.click(rig.mixer().window.center(), NONE);
     assert!(rig.app.message().starts_with("No second window here"), "{}", rig.app.message());
     assert_eq!(rig.app.lower_zone(), Some(rig.mixer().zone));
+}
+
+#[test]
+fn where_the_main_window_draws_its_title_bar_a_panels_window_has_the_same_bar_with_its_title() {
+    let mut rig = Rig::with_tracks("panel-window-bar", &["bass"]);
+    rig.app.set_title_bar(true);
+    rig.own_windows();
+    rig.open_mixer();
+    rig.click(rig.mixer().window.center(), NONE);
+    rig.enter("Mixer");
+    let size = rig.window_size();
+    let mixer = rig.mixer();
+    let top = mixer.zone.top();
+    assert!(top >= 27.0, "the mixer is under the bar, at {top}");
+    assert_eq!(mixer.zone.height(), size.y - top);
+    let bar = Rect::from_min_max(pos2(0.0, 0.0), pos2(size.x, top));
+    assert_eq!(rig.texts_in(bar), ["Mixer"]);
+    rig.look_at("bar", bar.with_max_y(top + 40.0));
+    // A press there moves the window, as the main one's bar does; the mixer still works.
+    rig.press(bar.center(), NONE);
+    rig.click(rig.strip(0).name.center(), NONE);
+    rig.leave();
+
+    // Without the bar, as off macOS, the mixer fills its window.
+    rig.app.set_title_bar(false);
+    rig.enter("Mixer");
+    assert_eq!(rig.mixer().zone.top(), 0.0);
 }
