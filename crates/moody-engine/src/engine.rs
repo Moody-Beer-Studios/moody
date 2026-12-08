@@ -136,6 +136,8 @@ pub struct Engine {
     pool: Option<Pool>,
     threads: Threads,
     stop_mode: crate::ahead::StopMode,
+    /// The horizon it started with: `MOODY_ANTICIPATE_MS`, or the device's default.
+    own_anticipate: u32,
     choice: Choice,
     /// The chosen output and input that failed to open, passed over until the choice
     /// changes or they go away and come back.
@@ -272,6 +274,7 @@ impl Engine {
             pool,
             threads,
             stop_mode: Default::default(),
+            own_anticipate: ms,
             choice: Choice::default(),
             refused: None,
             refused_input: None,
@@ -350,6 +353,12 @@ impl Engine {
     /// milliseconds; 0 when they are not (`ahead.rs`).
     pub fn anticipate(&self) -> u32 {
         if self.ahead.on() { self.ahead.ms } else { 0 }
+    }
+
+    /// The horizon it started with, `MOODY_ANTICIPATE_MS` or the default for its device: 0
+    /// on the simulated device, `RENDER_AHEAD_MS` on a real one.
+    pub fn own_anticipate(&self) -> u32 {
+        self.own_anticipate
     }
 
     /// Renders ahead by `ms` from the next start on; 0 plays every track live.

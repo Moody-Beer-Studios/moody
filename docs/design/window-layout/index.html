@@ -2150,6 +2150,7 @@
       <div class="body">
         <ul>
           <li><b>Settings</b> (<kbd>⌘,</kbd>) is 920 × 620 in the middle of the window, or as much of that as the window has room for, over a scrim as the palette is. A column of places at the left: Appearance, Timeline, Playback, Recording, Plug-ins, Files, Audio, Keys, Project. Each place says under its heading where its values are kept (<i>Yours, in every project: kept in settings.toml</i>). Values are searched, changed, bound and reset in place. The rows in the mock are examples of the settings the app has. <i>Appearance</i> has the headers' set, the strips' width and the list of layouts (<a href="#model">The model</a>).</li>
+          <li><b>Audio</b> is this machine's, kept in <code>settings.json</code>: the devices, then under <i>Rendering ahead</i> two lines (ARCHITECTURE §7). <i>Render ahead</i> is Off, 50, 100 or 200 ms (Moody's own on a real device is 200, the simulated device's Off): the tracks nothing live reaches are rendered that far ahead of the device, so that a small buffer has room for a big song, and an edit to their effects is heard that much later; a track armed, played or with an effect's window open plays live. <i>When playback stops</i> is <i>Stop at once</i> (the default: the tails of the effects rendered ahead are cut, as a hard stop) or <i>Let effects ring out</i> (every tail exact from what was heard, the stop heard up to the render-ahead time late). Both take effect from the next start, and are in the palette as <code>audio.render_ahead</code> and <code>audio.when_stopped</code>.</li>
           <li><b>Files held over the window</b> show where they will land before they are dropped: an accent ghost for each item, with its file name, and for a file that makes a track, a ghost header and a washed row under the last track. Try <i>Dropping files</i> above. An empty project says <i>Drop audio files here</i>.</li>
           <li><b>Dragging a header</b> shows a 2-point accent line where the track will go, indented to its depth, or lights a folder it would go into.</li>
           <li><b>A rubber band</b> is an accent wash with a one-point border.</li>
@@ -2176,6 +2177,7 @@
         </ul></div>
         <div class="here build"><b>In the code</b><ul>
           <li><code>crates/moody-ui/src/settingswindow.rs</code>: <code>WIDTH</code> 920, <code>HEIGHT</code> 620. <code>settings.rs</code>: every setting with its range and default (<code>pre_roll_bars</code> is 0 to 16, 2).</li>
+          <li>Rendering ahead: <code>settingswindow.rs</code> <code>playback_lines</code>, <code>audio.rs</code> (the commands and their choices), <code>machine.rs</code> (<code>playback</code> in <code>settings.json</code>); the engine's <code>ahead::DEFAULT_MS</code> 200 and <code>StopMode</code>.</li>
         </ul></div>
       </div>
     </section>

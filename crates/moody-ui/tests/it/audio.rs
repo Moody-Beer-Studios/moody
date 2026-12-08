@@ -391,3 +391,34 @@ fn a_device_that_goes_while_playing_pauses_falls_back_and_comes_back_without_pla
     assert!(!rig.app.playing(), "a device that comes back does not start playing");
     assert!(!status(&rig).iter().any(|t| t.contains("not connected")));
 }
+
+#[test]
+fn how_far_playback_renders_ahead_and_what_a_stop_does_are_chosen_in_audio_and_kept_for_the_machine() {
+    use moody_engine::StopMode;
+    let mut rig = rig("audio-ahead");
+    rig.app.run_menu("audio.panel");
+    rig.frame(vec![], NONE);
+    // The last lines of the place: the highlight walks there, and the list follows it.
+    for _ in 0..20 {
+        rig.key(Key::ArrowDown, NONE);
+    }
+    // The simulated device's own is off: its tests hear edits at once.
+    assert_eq!(rig.app.playback_ahead(), (0, StopMode::Instant));
+    assert_eq!(rig.settings_row("audio.render_ahead").value, "Off");
+    assert_eq!(rig.settings_row("audio.when_stopped").value, "Stop at once");
+    rig.click(rig.settings_row("audio.render_ahead").control.center(), NONE);
+    let offered: Vec<String> = rig.app.settings_layout().unwrap().menu.iter().map(|(_, title)| title.clone()).collect();
+    assert_eq!(offered, ["Off", "50 ms", "100 ms", "200 ms"]);
+    rig.key(Key::Escape, NONE);
+    rig.settings_choose("audio.render_ahead", "200 ms");
+    rig.settings_choose("audio.when_stopped", "Let effects ring out");
+    assert_eq!(rig.app.playback_ahead(), (200, StopMode::RingOut));
+    assert_eq!(rig.settings_row("audio.render_ahead").value, "200 ms");
+    assert_eq!(rig.settings_row("audio.when_stopped").value, "Let effects ring out");
+    let kept = std::fs::read_to_string(Rig::home("audio-ahead").join("settings.json")).unwrap();
+    assert!(kept.contains("\"render_ahead_ms\": 200") && kept.contains("\"ring_out\""), "{kept}");
+    // The palette's commands say the same.
+    rig.app.run_menu_with("audio.render_ahead", serde_json::json!({ "ms": "off" }));
+    rig.app.run_menu_with("audio.when_stopped", serde_json::json!({ "mode": "at_once" }));
+    assert_eq!(rig.app.playback_ahead(), (0, StopMode::Instant));
+}

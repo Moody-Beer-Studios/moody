@@ -145,6 +145,10 @@ const REVEAL_PARAMS: &[Param] = &[Param::text("path", "The rendered file", None)
 const DEVICE_PARAMS: &[Param] = &[Param::text("device", "A device by its name, or \"default\" for the system's", None)];
 const RATE_PARAMS: &[Param] = &[Param::text("rate", "Hz, such as 48000, or \"own\" for the device's own", None)];
 const BUFFER_PARAMS: &[Param] = &[Param::text("frames", "Frames, such as 256, or \"own\" for the device's own", None)];
+/// How playback renders ahead (ARCHITECTURE §7).
+const AHEAD_PARAMS: &[Param] =
+    &[Param::text("ms", "Milliseconds ahead: 50, 100 or 200; \"off\" for none, or \"default\" for Moody's own", None)];
+const STOP_PARAMS: &[Param] = &[Param::text("mode", "\"at_once\" (the tails rendered ahead cut) or \"ring_out\"", None)];
 /// The assistant's connections: those that change one change the one Settings shows, or
 /// the one named.
 const ONE: Param = Param::text("connection", "A connection by its name, or none for the one Settings shows", Some(""));
@@ -749,6 +753,18 @@ pub(crate) const COMMANDS: &[Command] = &[
     with("audio.choose_input", "Choose the input device", "interface, microphone, recording, sound card", DEVICE_PARAMS),
     with("audio.set_rate", "Set the sample rate", "sample rate, khz, 44.1, 48, 96, audio settings", RATE_PARAMS),
     with("audio.set_buffer", "Set the buffer size", "latency, buffer, frames, audio settings, dropouts", BUFFER_PARAMS),
+    with(
+        "audio.render_ahead",
+        "Set how far ahead playback renders",
+        "anticipative, anticipation, render ahead, cpu, load, dropouts, horizon, audio settings",
+        AHEAD_PARAMS,
+    ),
+    with(
+        "audio.when_stopped",
+        "Choose what a stop does to effects",
+        "stop, tails, reverb, delay, ring out, render ahead, audio settings",
+        STOP_PARAMS,
+    ),
     command(
         "assistant.panel",
         "Assistant connections…",

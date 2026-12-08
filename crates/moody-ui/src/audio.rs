@@ -12,7 +12,7 @@ use crate::machine::MonitorSection;
 use crate::mixer::{FLOOR_DB, db_text};
 use crate::palette::Choice;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect, pos2, vec2};
-use moody_engine::{BUFFERS, Choice as Devices, DeviceInfo, has_output, pick};
+use moody_engine::{BUFFERS, Choice as Devices, DeviceInfo, RENDER_AHEAD_MS, StopMode, has_output, pick};
 use moody_model::{Output, Track};
 use serde_json::Value;
 
@@ -147,6 +147,11 @@ impl App {
         self.engine.choice().clone()
     }
 
+    /// How far ahead playback renders, ms (0 off), and what a stop does, as the engine has them.
+    pub fn playback_ahead(&self) -> (u32, StopMode) {
+        (self.engine.anticipate(), self.engine.stop_mode())
+    }
+
     /// The output device that plays, and how many outputs it has.
     pub fn output_device_in_use(&self) -> Option<(String, u16)> {
         Some((self.engine.device()?.to_string(), self.engine.channels()?))
@@ -196,6 +201,16 @@ impl App {
                 }
             }
             Err(e) => self.message = format!("the audio devices stay as they are: {e}"),
+        }
+    }
+
+    /// Renders ahead by `ms` (`None`: the engine's own, `MOODY_ANTICIPATE_MS` or Moody's) and stops as `stop_mode` says from the
+    /// next start; remembered for this machine.
+    pub(crate) fn set_playback(&mut self, ms: Option<u32>, stop_mode: StopMode) {
+        self.engine.set_anticipate(ms.unwrap_or(self.engine.own_anticipate()));
+        self.engine.set_stop_mode(stop_mode);
+        if let Err(e) = self.machine.set_playback(ms, stop_mode) {
+            self.message = format!("how playback renders ahead is not kept: {e}");
         }
     }
 
@@ -308,6 +323,18 @@ impl App {
                 }));
                 Some(choices)
             }
+            ("audio.render_ahead", "ms") => {
+                let mut choices = vec![Choice::new("Off", "off").noted("every track live")];
+                choices.extend([50u32, 100, 200].map(|ms| {
+                    let choice = Choice::new(ahead_text(ms), ms.to_string());
+                    if ms == RENDER_AHEAD_MS { choice.noted("Moody's own") } else { choice }
+                }));
+                Some(choices)
+            }
+            ("audio.when_stopped", "mode") => Some(vec![
+                Choice::new(stop_text(StopMode::Instant), "at_once").noted("the tails rendered ahead cut"),
+                Choice::new(stop_text(StopMode::RingOut), "ring_out").noted("heard up to the render-ahead time late"),
+            ]),
             ("project.set_rate", "rate") => {
                 let own = rate_text(moody_engine::render::project_rate(self.session.project()));
                 let mut choices = vec![Choice::new("As the audio files", "files").noted(&format!("{own} kHz"))];
@@ -376,6 +403,19 @@ impl App {
                     Some(frames) => self.choose_devices(|c| c.buffer = Some(frames)),
                     None => self.message = format!("a buffer is 16 to 8192 frames, not \"{typed}\""),
                 },
+            },
+            "audio.render_ahead" => match text("ms").as_str() {
+                "" | "default" => self.set_playback(None, self.machine.stop_mode),
+                "off" | "0" => self.set_playback(Some(0), self.machine.stop_mode),
+                typed => match typed.trim_end_matches("ms").trim().parse::<u32>().ok().filter(|ms| (1..=1_000).contains(ms)) {
+                    Some(ms) => self.set_playback(Some(ms), self.machine.stop_mode),
+                    None => self.message = format!("rendering ahead is off or 1 to 1000 ms, not \"{typed}\""),
+                },
+            },
+            "audio.when_stopped" => match text("mode").as_str() {
+                "at_once" | "" => self.set_playback(self.machine.render_ahead, StopMode::Instant),
+                "ring_out" => self.set_playback(self.machine.render_ahead, StopMode::RingOut),
+                typed => self.message = format!("a stop is at_once or ring_out, not \"{typed}\""),
             },
             "monitor.toggle_dim" => self.set_monitor(|m| m.dim = !m.dim, true),
             "monitor.toggle_mono" => self.set_monitor(|m| m.mono = !m.mono, true),
@@ -459,6 +499,19 @@ impl App {
             FontId::proportional(11.0),
             if changed { t.solo } else { t.dim },
         );
+    }
+}
+
+/// A horizon of rendering ahead as the settings say it.
+pub(crate) fn ahead_text(ms: u32) -> String {
+    if ms == 0 { "Off".into() } else { format!("{ms} ms") }
+}
+
+/// What a stop does, as the settings say it.
+pub(crate) fn stop_text(mode: StopMode) -> &'static str {
+    match mode {
+        StopMode::Instant => "Stop at once",
+        StopMode::RingOut => "Let effects ring out",
     }
 }
 

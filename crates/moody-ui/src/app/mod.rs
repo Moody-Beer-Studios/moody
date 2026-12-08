@@ -846,6 +846,11 @@ impl App {
         let _ = app.engine.choose(app.machine.devices.clone());
         app.engine.set_listen(app.machine.monitor.listen());
         app.engine.set_monitor_fx(app.machine.monitor_fx.clone());
+        // How playback renders ahead, where this machine was set otherwise than the engine's own.
+        if let Some(ms) = app.machine.render_ahead {
+            app.engine.set_anticipate(ms);
+        }
+        app.engine.set_stop_mode(app.machine.stop_mode);
         app.plugins.pause_loads(app.loads_held);
         app.mark("settings");
         app
