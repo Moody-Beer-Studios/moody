@@ -20,6 +20,9 @@ use std::time::{Duration, Instant};
 /// waking one costs a few tens of microseconds, which a block of a small buffer has not to
 /// spare, but spinning through a whole buffer would keep a core busy for nothing.
 const SPIN: Duration = Duration::from_micros(30);
+/// How long the thread that handed out a block spins for the rest of it before it gives way
+/// between looks.
+const HOLD: Duration = Duration::from_micros(20);
 
 /// A block's work, run by every thread that takes part until there is nothing left to take.
 /// How many pieces of it the thread did.
@@ -130,8 +133,15 @@ impl Workers {
             }
         }
         let _ = task.run(lane);
+        // Gives way after a moment: what the workers wait on may be a plug-in's helper, which
+        // needs a core that this thread would otherwise hold.
+        let hold = Instant::now() + HOLD;
         while !done() {
-            std::hint::spin_loop();
+            if Instant::now() < hold {
+                std::hint::spin_loop();
+            } else {
+                std::thread::yield_now();
+            }
         }
         self.closed.store(true, SeqCst);
         while self.inside.load(SeqCst) != 0 {

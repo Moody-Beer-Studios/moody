@@ -60,6 +60,11 @@ const LAST_WORDS: Duration = Duration::from_millis(200);
 /// never for more than a quarter of its patience: a helper that is quick has answered by
 /// then, and waking up from a sleep costs more than the look.
 const SPIN_NS: u64 = 200_000;
+/// How much of that look keeps the core: after it, the thread gives way between looks. Mixing
+/// on several threads, every core can be one of ours looking for an answer, and the helper
+/// that is to give it then waits for a core until a look ends (a steady 200 µs a hop on an
+/// M1 with three workers, 6 µs with none).
+const HOLD_NS: u64 = 20_000;
 /// The longest the audio thread sleeps before it looks whether the helper is gone: with a
 /// long patience a dead helper is still found at once.
 const SLICE_NS: u64 = 2_000_000;
@@ -1180,8 +1185,17 @@ impl RemoteFx {
         // A quick helper has answered before a sleep would be over: looked for first. An
         // idle block has no audio waiting for it, so it sleeps at once.
         let spin = if kind == IDLE { asked } else { asked + SPIN_NS.min(patience / 4) };
-        while block.done.load(SeqCst) == before && now() < spin {
-            std::hint::spin_loop();
+        let hold = asked + HOLD_NS;
+        while block.done.load(SeqCst) == before {
+            let t = now();
+            if t >= spin {
+                break;
+            }
+            if t < hold {
+                std::hint::spin_loop();
+            } else {
+                std::thread::yield_now();
+            }
         }
         while block.done.load(SeqCst) == before {
             let t = now();

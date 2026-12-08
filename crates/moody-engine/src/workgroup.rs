@@ -245,6 +245,50 @@ mod mac {
         }
     }
 
+    type Start = unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_void) -> i32;
+    type Finish = unsafe extern "C" fn(*mut c_void, *mut c_void) -> i32;
+
+    /// `os_workgroup_interval_start` and `_finish`, looked up as the others are.
+    fn interval_calls() -> Option<(Start, Finish)> {
+        static CALLS: std::sync::OnceLock<Option<(Start, Finish)>> = std::sync::OnceLock::new();
+        *CALLS.get_or_init(|| {
+            // SAFETY: functions of the system's looked up by name, with the signatures they have
+            // where they are there (`os/workgroup_interval.h`).
+            unsafe {
+                let start = libc::dlsym(libc::RTLD_DEFAULT, c"os_workgroup_interval_start".as_ptr());
+                let finish = libc::dlsym(libc::RTLD_DEFAULT, c"os_workgroup_interval_finish".as_ptr());
+                (!start.is_null() && !finish.is_null()).then(|| {
+                    (std::mem::transmute::<*mut c_void, Start>(start), std::mem::transmute::<*mut c_void, Finish>(finish))
+                })
+            }
+        })
+    }
+
+    /// Tells the system that a cycle of a workgroup that has no device (`without_device`)
+    /// begins now and is due in `period_secs`, as a device's IO thread does for its own each
+    /// buffer: without it the system knows no deadline to keep the group's threads fast for.
+    /// Only from a thread that joined it.
+    #[allow(deprecated)]
+    pub fn cycle_start(group: &Workgroup, period_secs: f64) {
+        let Some((start, _)) = interval_calls() else { return };
+        // SAFETY: plain calls; `mach_timebase_info` fills the struct.
+        unsafe {
+            let mut timebase = libc::mach_timebase_info { numer: 0, denom: 0 };
+            libc::mach_timebase_info(&mut timebase);
+            let ticks = (period_secs * 1e9 * timebase.denom.max(1) as f64 / timebase.numer.max(1) as f64) as u64;
+            let now = libc::mach_absolute_time();
+            start(group.as_ptr(), now, now + ticks, std::ptr::null_mut());
+        };
+    }
+
+    /// The cycle `cycle_start` began is done.
+    pub fn cycle_end(group: &Workgroup) {
+        if let Some((_, finish)) = interval_calls() {
+            // SAFETY: a live workgroup, from the thread that started its cycle.
+            unsafe { finish(group.as_ptr(), std::ptr::null_mut()) };
+        }
+    }
+
     impl Clone for Workgroup {
         fn clone(&self) -> Workgroup {
             // SAFETY: a live object, retained once more for the clone.
@@ -261,9 +305,9 @@ mod mac {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) use mac::{join, leave, realtime};
+pub(crate) use mac::{cycle_end, cycle_start, join, leave, realtime};
 #[cfg(not(target_os = "macos"))]
-pub(crate) use other::{join, leave, realtime};
+pub(crate) use other::{cycle_end, cycle_start, join, leave, realtime};
 
 #[cfg(not(target_os = "macos"))]
 mod other {
@@ -277,6 +321,10 @@ mod other {
     }
 
     pub fn leave(_: Membership) {}
+
+    pub fn cycle_start(_: &Workgroup, _: f64) {}
+
+    pub fn cycle_end(_: &Workgroup) {}
 
     /// Real-time threads need privileges here that an app does not have; the system's
     /// scheduler is left to it.
