@@ -18,6 +18,7 @@ pub(crate) const SEND: Place = Place(I, "Line of a send");
 pub(crate) const SEND_REMOVE: Place = Place(I, "Cross at the end of a send's line");
 pub(crate) const ADD_SEND: Place = Place(I, "The line Add send");
 pub(crate) const HEADING: Place = Place(I, "Heading of a part");
+pub(crate) const SWATCH: Place = Place(I, "Swatch of the track's colour, before its name");
 pub(crate) const REST: Place = Place(I, "Inspector elsewhere");
 pub(crate) const ANYWHERE: Place = Place(I, "Anywhere in the inspector");
 
@@ -64,6 +65,7 @@ pub(crate) const LINES: &[Gesture] = &[
         Keys::ANY,
         "Selects the track the inspector shows alone and asks in the palette where it sends to, as the strip's + does. On the press.",
     ),
+    on(&[SWATCH], Click, Keys::ANY, "Opens the colour picker under it, for the selected tracks; pressed again, closes it. On the press."),
     on(&[HEADING], Click, Keys::ANY, "Folds the part under its heading, or opens it again: Routing, Instrument, Fx or Sends, for every track alike. On the press."),
     nothing(
         &[REST],
@@ -74,7 +76,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[ANYWHERE], Wheel, Keys::ANY, "Scrolls the inspector by points, when what it shows is taller than the zone.")
         .when("Not while the palette, the settings window or a menu is open"),
     on(
-        &[DOT, REMOVE, ADD, INPUT, OUTPUT, SEND, SEND_REMOVE, ADD_SEND, HEADING, REST],
+        &[DOT, REMOVE, ADD, INPUT, OUTPUT, SEND, SEND_REMOVE, ADD_SEND, HEADING, SWATCH, REST],
         Escape,
         Keys::ANY,
         "Takes nothing back, as the press has acted or does nothing: Escape goes to what is open now, or does what it does with no button down.",
@@ -91,5 +93,5 @@ pub(crate) const LINES: &[Gesture] = &[
         Keys::ANY,
         "Opens the menu of that send, as on a mixer strip: before or after the fader, mute, remove. The inspector stays.",
     ),
-    nothing(&[ADD, INPUT, OUTPUT, ADD_SEND, HEADING, REST], Right, Keys::ANY, "the right button is not read there"),
+    nothing(&[ADD, INPUT, OUTPUT, ADD_SEND, HEADING, SWATCH, REST], Right, Keys::ANY, "the right button is not read there"),
 ];

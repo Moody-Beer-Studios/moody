@@ -89,6 +89,8 @@ pub(crate) const SET_REMOVE: Place = Place(S, "Remove button of an action's key"
 pub(crate) const SET_CHOICES: Place = Place(S, "Buttons of a setting of a few values");
 pub(crate) const SET_TYPED: Place = Place(S, "Value of a setting that is typed");
 pub(crate) const SET_KEY: Place = Place(S, "Key of an action");
+pub(crate) const SET_FIND_KEY: Place = Place(S, "Find by key, on the heading of Keys");
+pub(crate) const SET_FIND_CLEAR: Place = Place(S, "Cross after the key found");
 pub(crate) const SET_LISTED: Place = Place(S, "Value that opens a list");
 pub(crate) const SET_RUN: Place = Place(S, "Button that runs or reveals");
 pub(crate) const SET_ROW: Place = Place(S, "Row beside its value and buttons");
@@ -131,6 +133,12 @@ pub(crate) const FXLIST_ADD: Place = Place(Zone::FxList, "The line Add fx");
 pub(crate) const FXLIST_SEND: Place = Place(Zone::FxList, "Line of a send");
 pub(crate) const FXLIST_SEND_REMOVE: Place = Place(Zone::FxList, "Cross at the end of a send's line");
 pub(crate) const FXLIST_REST: Place = Place(Zone::FxList, "Fx list elsewhere");
+
+// A track's colour picker (`colourpicker.rs`).
+const K: Zone = Zone::ColourPicker;
+pub(crate) const COLOURS_SWATCH: Place = Place(K, "A colour");
+pub(crate) const COLOURS_AUTOMATIC: Place = Place(K, "The line Automatic");
+pub(crate) const COLOURS_REST: Place = Place(K, "Colour picker elsewhere");
 
 // A conversation open at its pin (`comments.rs`).
 const C: Zone = Zone::Conversation;
@@ -277,6 +285,8 @@ const LEFT_ONLY: &[Place] = &[
     SET_CHOICES,
     SET_TYPED,
     SET_KEY,
+    SET_FIND_KEY,
+    SET_FIND_CLEAR,
     SET_LISTED,
     SET_RUN,
     SET_ROW,
@@ -440,6 +450,9 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("A press in the value being typed does nothing"),
     on(&[SET_KEY], Click, Keys::ANY, "Waits for a key: the next one pressed is the action's, and one in use is only taken when pressed again.")
         .when("An action that needs arguments says it is bound in the keymap file"),
+    on(&[SET_FIND_KEY], Click, Keys::ANY, "Waits for a key: Keys then lists only what that key does, in the timeline and in the editor, and the foot says it. Pressed while waiting, stops waiting.")
+        .when("Escape lets go of the key found before it closes the window"),
+    on(&[SET_FIND_CLEAR], Click, Keys::ANY, "Lists every key again."),
     on(&[SET_LISTED], Click, Keys::ANY, "Opens the list of choices under the value: the devices, a rate, an output, as the palette lists them."),
     on(&[SET_RUN], Click, Keys::ANY, "Runs the line's command, or shows the project's folder in the Finder."),
     on(&[SET_ROW], Click, Keys::ANY, "Puts the highlight on that row."),
@@ -483,6 +496,12 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Drawn while the pointer is on the line"),
     on(&[FXLIST_SEND, FXLIST_SEND_REMOVE], Right, Keys::ANY, "Opens the menu of that send, as on a mixer strip: before or after the fader, mute, remove. The list closes."),
     nothing(&[FXLIST_REST], Click, Keys::ANY, "the headings and the margins only say; the press stays the list's. A press beside the list closes it and goes to what it lands on"),
+    // A track's colour picker.
+    on(&[COLOURS_SWATCH], Click, Keys::ANY, "Gives the selected tracks that colour, as one undo step, and closes the picker. On the press.")
+        .when("The theme's track colours first, then twelve hues in three shades; the one in force is ringed"),
+    on(&[COLOURS_AUTOMATIC], Click, Keys::ANY, "Gives the selected tracks back the theme's colour for their place, as one undo step, and closes the picker. On the press."),
+    nothing(&[COLOURS_REST], Click, Keys::ANY, "the heading and the margins only say; the press stays the picker's. A press beside it closes it and goes to what it lands on"),
+    nothing(&[COLOURS_SWATCH, COLOURS_AUTOMATIC, COLOURS_REST], Right, Keys::ANY, "the right button is not read there; it goes no further"),
     // A conversation open at its pin.
     on(&[CONVERSATION_RESOLVE], Click, Keys::ANY, "Resolve: the conversation is dealt with, it closes and its pin goes; it stays in the list. On a resolved one, Reopen opens it again. On the press."),
     on(&[CONVERSATION_CLOSE], Click, Keys::ANY, "Closes the conversation, as Escape does; what was typed and not sent is kept for it until the project closes. On the press."),

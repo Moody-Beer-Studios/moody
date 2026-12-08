@@ -9,14 +9,14 @@ use super::knob::{self, Knob};
 use super::pencil::{self, Does};
 use super::state::{Look, State};
 use super::status::{self, Part};
-use super::{Icon, comment, icon, menu, meter, pad, param, trackpad, value};
+use super::{Icon, comment, icon, menu, meter, pad, param, swatch, trackpad, value};
 use crate::field::TextField;
 use crate::meter::MeterReading;
 use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 2360.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 2420.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -605,7 +605,7 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     }
 
     // The trackpad's pads: still; one lit by a hit, one empty; chosen in Set pads.
-    let at = rows.row("trackpad::pads", "kit/trackpad.rs", 150.0);
+    let at = rows.row("trackpad::pads", "kit/trackpad.rs", 164.0);
     let accent = Color32::from_rgb(214, 96, 77);
     let names = ["Kick", "Snare", "Low tom", "High tom", "Closed HH", "Open HH", "Ride", "Crash"];
     for (n, caption) in ["still", "a hit, one empty", "chosen"].into_iter().enumerate() {
@@ -621,5 +621,14 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
             .collect();
         trackpad::pads(p, &t, r, 4, &pads, accent, "");
         rows.caption(Rect::from_min_size(r.min, vec2(r.width(), r.height() + 6.0)), caption);
+    }
+
+    // A colour swatch: at rest, under the pointer, the one in force.
+    let at = rows.row("swatch::swatch", "kit/swatch.rs", 30.0);
+    let looks = [(State::Rest, false, "rest"), (State::Hover, false, "hover"), (State::Rest, true, "in force")];
+    for (n, (state, current, caption)) in looks.into_iter().enumerate() {
+        let r = small(at.x + 4.0 + n as f32 * STEP, at.y + 2.0, swatch::SIDE, swatch::SIDE);
+        swatch::swatch(p, &t, r, t.palette(n), current, state);
+        rows.caption(r, caption);
     }
 }

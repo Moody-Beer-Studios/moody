@@ -209,6 +209,7 @@ impl App {
         self.press = Press::None;
         self.input_menu = None;
         self.close_fx_list();
+        self.close_colour_picker();
         self.context = None;
         self.palette = None;
         self.settings_window = None;
