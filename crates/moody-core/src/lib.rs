@@ -38,6 +38,7 @@ mod session;
 mod states;
 mod store;
 mod takes;
+pub mod templates;
 pub mod transients;
 mod visibility;
 pub mod warp;

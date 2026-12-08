@@ -38,6 +38,7 @@ mod seams;
 mod sections;
 mod store;
 mod takes;
+mod templates;
 mod undo_states;
 mod visibility;
 mod warp;

@@ -64,7 +64,7 @@ impl App {
 
     /// Saves what there is to save, stops playback and closes plug-in editors, before
     /// another project takes this one's place. False, and said why, when it cannot be now.
-    fn put_away(&mut self) -> bool {
+    pub(crate) fn put_away(&mut self) -> bool {
         if let Some(why) = self.project_busy() {
             self.message = why;
             return false;
