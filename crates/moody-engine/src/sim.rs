@@ -2,7 +2,8 @@
 //! tested without hardware. It goes through the same code as a real device: the output
 //! stamps and processes buffers, and the input pushes into the recorder's feed, both on
 //! one virtual clock. It runs only when stepped by hand (`Drive::Stepped`, for tests) or
-//! on a thread that keeps up with the wall clock (`Drive::RealTime`, for the app).
+//! on a thread that keeps up with the wall clock (`Drive::RealTime`, for the app), or on a
+//! thread that stands in for a real device's IO thread (`Drive::Device`, to measure with).
 //!
 //! The input plays a known signal (`signal`), and both sides have a fixed latency, so a
 //! recording has something to compensate for.
@@ -16,6 +17,7 @@
 use crate::device::Stats;
 use crate::processor::Processor;
 use crate::recorder::Feed;
+use crate::workgroup::Workgroup;
 use assert_no_alloc::assert_no_alloc;
 use std::f64::consts::TAU;
 use std::sync::Arc;
@@ -98,6 +100,11 @@ pub enum Drive {
     Stepped,
     /// On a thread of its own, as fast as the wall clock goes.
     RealTime,
+    /// As `RealTime`, but the thread behaves as a real device's IO thread does: woken for
+    /// each buffer when it is due, a real-time thread, and in a workgroup of its own that the
+    /// engine hands on as a device's (macOS). So that `moody bench` measures what a device
+    /// would, plug-in helpers and the pool's workers included.
+    Device,
 }
 
 /// What input `channel` captured at frame `frame` of the virtual clock (frame 0 is when
@@ -251,8 +258,22 @@ enum State {
 }
 
 /// Keeps up with the wall clock in whole buffers until told to stop, then hands the
-/// callbacks back.
-fn run(mut core: Box<Core>, inbox: mpsc::Receiver<ToThread>) -> Box<Core> {
+/// callbacks back. As a device (`as_device`: its workgroup, if the system has them), it
+/// becomes a real-time thread in that workgroup and wakes for each buffer as it falls due.
+fn run(core: Box<Core>, inbox: mpsc::Receiver<ToThread>, as_device: Option<Option<Workgroup>>) -> Box<Core> {
+    let period = core.buffer as f64 / RATE as f64;
+    let membership = as_device.map(|group| {
+        crate::workgroup::realtime(period);
+        group.and_then(crate::workgroup::join)
+    });
+    let core = keep_up(core, &inbox, membership.is_some());
+    if let Some(Some(membership)) = membership {
+        crate::workgroup::leave(membership);
+    }
+    core
+}
+
+fn keep_up(mut core: Box<Core>, inbox: &mpsc::Receiver<ToThread>, as_device: bool) -> Box<Core> {
     let began = Instant::now();
     let base = core.clock;
     loop {
@@ -272,7 +293,16 @@ fn run(mut core: Box<Core>, inbox: mpsc::Receiver<ToThread>) -> Box<Core> {
         while core.clock + core.buffer as u64 <= due {
             core.step(core.buffer);
         }
-        std::thread::sleep(Duration::from_millis(2));
+        if as_device {
+            // Until the next buffer is due, as a device's thread is woken.
+            let next = (core.clock + core.buffer as u64 - base) as f64 / RATE as f64;
+            let wait = next - began.elapsed().as_secs_f64();
+            if wait > 0.0 {
+                std::thread::sleep(Duration::from_secs_f64(wait));
+            }
+        } else {
+            std::thread::sleep(Duration::from_millis(2));
+        }
     }
 }
 
@@ -297,6 +327,8 @@ pub(crate) struct SimDevice {
     pub input_on: Option<SimSpec>,
     /// The simulated MIDI ports, on the device's clock.
     pub(crate) midi: Arc<crate::midi_io::SimMidi>,
+    /// Its own workgroup, while it runs as a device (`Drive::Device`, macOS).
+    workgroup: Option<Workgroup>,
 }
 
 impl SimDevice {
@@ -320,7 +352,13 @@ impl SimDevice {
             output_on: None,
             input_on: None,
             midi,
+            workgroup: (drive == Drive::Device).then(|| Workgroup::without_device("Moody simulated device")).flatten(),
         }
+    }
+
+    /// The workgroup its thread is in while it runs as a device (`Drive::Device`, macOS).
+    pub fn workgroup(&self) -> Option<Workgroup> {
+        self.workgroup.clone().filter(|_| self.running)
     }
 
     /// What the devices list, outputs and inputs.
@@ -378,9 +416,10 @@ impl SimDevice {
         self.output_on = Some(spec);
         self.state = match self.drive {
             Drive::Stepped => State::Here(core),
-            Drive::RealTime => {
+            Drive::RealTime | Drive::Device => {
                 let (tx, inbox) = mpsc::channel();
-                let thread = std::thread::Builder::new().name("moody-sim".into()).spawn(move || run(core, inbox));
+                let as_device = (self.drive == Drive::Device).then(|| self.workgroup.clone());
+                let thread = std::thread::Builder::new().name("moody-sim".into()).spawn(move || run(core, inbox, as_device));
                 match thread {
                     Ok(thread) => State::Away { tx, thread },
                     Err(e) => panic!("cannot start the simulated device: {e}"),
