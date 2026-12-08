@@ -26,7 +26,7 @@ pub struct Pitch {
 
 impl Pitch {
     /// The pitch of a file's channels (mixed to mono), with the default settings.
-    pub fn of(rate: u32, channels: &[Vec<f32>], report: &mut dyn FnMut(f64)) -> Self {
+    pub fn of(rate: u32, channels: &[impl AsRef<[f32]>], report: &mut dyn FnMut(f64)) -> Self {
         let mono = mix(channels);
         let settings = Settings::default();
         if rate == 0 || mono.is_empty() {
@@ -123,7 +123,7 @@ impl PitchCache {
 
     /// From the cache when it has it (and its rate matches); returns whether it came from
     /// there. A cache that cannot be written is not an error.
-    pub fn get(&self, hash: &str, rate: u32, channels: &[Vec<f32>], report: &mut dyn FnMut(f64)) -> (Pitch, bool) {
+    pub fn get(&self, hash: &str, rate: u32, channels: &[impl AsRef<[f32]>], report: &mut dyn FnMut(f64)) -> (Pitch, bool) {
         if let Some(pitch) = self.load(hash).filter(|p| p.track.rate() == rate as f64) {
             report(1.0);
             return (pitch, true);

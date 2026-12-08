@@ -60,6 +60,101 @@ pub struct Plan {
     /// played from its own window too, and some (EZdrummer) call an engine that does not
     /// process them inactive.
     pub(crate) instruments: bool,
+    /// How the tracks feed one another, for running them side by side.
+    pub(crate) graph: Graph,
+}
+
+/// How the tracks of a plan feed one another, so that they can run on several threads
+/// (ARCHITECTURE §7): every connection writes a slot of its own, which the bus it goes to
+/// sums in the order the tracks would have added to it one after another, so that a mix is
+/// the same to the bit however many threads made it.
+#[derive(Default)]
+pub(crate) struct Graph {
+    /// Each track's first slot: its sends' in their order, then its way out.
+    pub base: Vec<usize>,
+    pub slots: usize,
+    /// What goes into each bus (the tracks', the master's, the device outputs'), in order.
+    pub inputs: Vec<Vec<Input>>,
+    /// How many tracks feed each track, and the tracks each feeds.
+    pub deps: Vec<u32>,
+    pub feeds: Vec<Vec<usize>>,
+    /// Where each track whose instrument is played keeps its block's events.
+    pub midi: Vec<Option<usize>>,
+    pub midi_tracks: usize,
+}
+
+/// A connection into a bus: the track it comes from, its slot, and whether it is the
+/// track's way out rather than a send.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Input {
+    pub from: usize,
+    pub slot: usize,
+    pub out: bool,
+}
+
+impl Graph {
+    fn of(tracks: &[PlanTrack], buses: usize) -> Graph {
+        let n = tracks.len();
+        let mut base = Vec::with_capacity(n);
+        let mut slots = 0;
+        for track in tracks {
+            base.push(slots);
+            slots += track.sends.len() + 1;
+        }
+        let (mut inputs, mut deps, mut feeds) = (vec![Vec::new(); buses], vec![0; n], vec![Vec::new(); n]);
+        for (from, track) in tracks.iter().enumerate() {
+            // As one track after another added to the buses: its sends before the fader, those
+            // after it, then its way out.
+            for pre in [true, false] {
+                for (k, send) in track.sends.iter().enumerate().filter(|(_, s)| s.pre == pre) {
+                    inputs[send.to].push(Input { from, slot: base[from] + k, out: false });
+                }
+            }
+            inputs[track.out].push(Input { from, slot: base[from] + track.sends.len(), out: true });
+            let mut to: Vec<usize> = track.sends.iter().map(|s| s.to).chain([track.out]).filter(|to| *to < n).collect();
+            to.sort_unstable();
+            to.dedup();
+            for &to in &to {
+                deps[to] += 1;
+            }
+            feeds[from] = to;
+        }
+        let mut midi_tracks = 0;
+        let midi = tracks
+            .iter()
+            .map(|t| {
+                t.midi.as_ref().filter(|m| m.instrument.is_some()).map(|_| {
+                    midi_tracks += 1;
+                    midi_tracks - 1
+                })
+            })
+            .collect();
+        Graph { base, slots, inputs, deps, feeds, midi, midi_tracks }
+    }
+}
+
+/// The room a processor needs to run a plan: bus buffers, slots and MIDI event buffers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Room {
+    pub buses: usize,
+    pub slots: usize,
+    pub midi: usize,
+}
+
+impl Room {
+    pub fn fits(&self, need: Room) -> bool {
+        need.buses <= self.buses && need.slots <= self.slots && need.midi <= self.midi
+    }
+
+    /// Room for `need` and more, so that a few edits that add a track do not each ask for it.
+    pub fn grown(&self, need: Room) -> Room {
+        let grow = |have: usize, need: usize| if need <= have { have } else { need.max(2 * have) };
+        Room { buses: grow(self.buses, need.buses), slots: grow(self.slots, need.slots), midi: grow(self.midi, need.midi) }
+    }
+
+    pub fn max(&self, other: Room) -> Room {
+        Room { buses: self.buses.max(other.buses), slots: self.slots.max(other.slots), midi: self.midi.max(other.midi) }
+    }
 }
 
 /// Device channels: `count`, one or two, from `first`, counted from 0.
@@ -345,8 +440,10 @@ fn seeming(src_rate: u32, speed: f64, rate: f64) -> u32 {
 
 /// A varispeed item's map, each piece with the kernel that reads at its speed: one that
 /// plays faster than the engine's rate allows is filtered down, as a faster source is.
+#[derive(Clone)]
 pub(crate) struct PlanSpeed(Vec<SpeedPiece>);
 
+#[derive(Clone)]
 struct SpeedPiece {
     /// Where it starts, in the unwarped frame and in the source, seconds.
     at: f64,
@@ -425,7 +522,13 @@ impl Plan {
             tempo: TempoMap::default(),
             thru: false,
             instruments: false,
+            graph: Graph::of(&[], 1),
         }
+    }
+
+    /// The room a processor needs to run it.
+    pub(crate) fn room(&self) -> Room {
+        Room { buses: self.buses(), slots: self.graph.slots, midi: self.graph.midi_tracks }
     }
 
     /// How many bus buffers a processor needs to run it: one per track, the master and
@@ -1004,5 +1107,6 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
     let instruments = tracks.iter().any(|t| t.midi.as_ref().is_some_and(|m| m.instrument.is_some()));
     let end = project.end();
     let listen_fx = Vec::new();
-    Plan { rate, end, latency, master_latency, tracks, master, hardware, monitoring, listen_fx, tempo, thru, instruments }
+    let graph = Graph::of(&tracks, tracks.len() + 1 + hardware.len());
+    Plan { rate, end, latency, master_latency, tracks, master, hardware, monitoring, listen_fx, tempo, thru, instruments, graph }
 }

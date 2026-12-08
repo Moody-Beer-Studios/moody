@@ -49,7 +49,7 @@ impl Song {
         Op::AddSource(Source { id: source, path: String::new(), hash: format!("h{seed}"), rate: RATE, channels: 2, frames })
             .apply(&mut self.project)
             .unwrap();
-        self.media.insert(source, Audio { rate: RATE, channels });
+        self.media.insert(source, Audio::new(RATE, channels));
         let mut track = Track::new(name);
         change(&mut track.props);
         let (id, lane) = (track.id, track.lanes[0].id);
@@ -354,7 +354,7 @@ fn a_choice_across_warped_takes_one_of_them_reversed_freezes_and_renders_in_plac
     // A take over it from 0.5 to 2.5 s, then the first take chosen again for half a second.
     let source =
         Source { id: SourceId::new(), path: String::new(), hash: "take".into(), rate: RATE, channels: 2, frames: 96_000 };
-    song.media.insert(source.id, Audio { rate: RATE, channels: vec![noise(2.0, 31), noise(2.0, 32)] });
+    song.media.insert(source.id, Audio::new(RATE, vec![noise(2.0, 31), noise(2.0, 32)]));
     let warp = |i: &Item, by: f64| {
         let (lo, hi) = (i.offset().unwrap(), i.offset().unwrap() + i.len);
         let mid = (lo + hi) / 2.0;

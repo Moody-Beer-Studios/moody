@@ -126,7 +126,6 @@ pub fn trim(audio: &mut Audio) {
     let end = heard.unwrap_or(0);
     for channel in &mut audio.channels {
         channel.truncate(end);
-        channel.shrink_to_fit();
     }
 }
 

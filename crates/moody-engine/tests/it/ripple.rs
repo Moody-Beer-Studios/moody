@@ -19,7 +19,7 @@ fn song() -> (Session, Media) {
     let source =
         Source { id: SourceId::new(), path: String::new(), hash: String::new(), rate: RATE, channels: 1, frames: frames as u64 };
     let mut media = Media::new();
-    media.insert(source.id, Audio { rate: RATE, channels: vec![signal] });
+    media.insert(source.id, Audio::new(RATE, vec![signal]));
     let mut s = Session::new(Project::new());
     let root = Parent::Root;
     let (a, mut b) = (Track::new("A"), Track::new("B"));

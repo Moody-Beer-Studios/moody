@@ -42,7 +42,7 @@ impl Doc {
         });
         op.apply(&mut project).unwrap();
         let mut media = Media::new();
-        media.insert(source, Audio { rate: RATE, channels: vec![samples] });
+        media.insert(source, Audio::new(RATE, vec![samples]));
         Self { project, media, source, secs }
     }
 
@@ -278,7 +278,7 @@ fn reverberant() -> Doc {
         x ^= x << 5;
         0.5 * (x as f32 / u32::MAX as f32 - 0.5)
     });
-    doc.media.insert(doc.source, Audio { rate: RATE, channels: vec![noise.collect()] });
+    doc.media.insert(doc.source, Audio::new(RATE, vec![noise.collect()]));
     let params = [("decay".to_string(), 0.5)].into_iter().collect();
     doc.track(None, true, |p| p.fx = vec![FxSlot::new(FxKind::Builtin { name: "reverb".into(), params })]);
     doc

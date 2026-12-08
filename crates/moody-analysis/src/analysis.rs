@@ -22,7 +22,7 @@ pub struct Analysis {
 }
 
 impl Analysis {
-    pub fn of(rate: u32, channels: &[Vec<f32>]) -> Self {
+    pub fn of(rate: u32, channels: &[impl AsRef<[f32]>]) -> Self {
         Self { rate, onsets: onsets::detect(rate, channels), levels: Levels::measure(rate, channels) }
     }
 
@@ -98,7 +98,7 @@ impl AnalysisCache {
 
     /// The analysis of a file, from the cache when it has it; returns whether it came from
     /// there. A cache that cannot be written is not an error.
-    pub fn get(&self, hash: &str, rate: u32, channels: &[Vec<f32>]) -> (Analysis, bool) {
+    pub fn get(&self, hash: &str, rate: u32, channels: &[impl AsRef<[f32]>]) -> (Analysis, bool) {
         if let Some(analysis) = self.load(hash).filter(|a| a.rate == rate) {
             return (analysis, true);
         }

@@ -61,7 +61,7 @@ impl Song {
         let source =
             Source { id: song.one, path: String::new(), hash: String::new(), rate: RATE, channels: 1, frames: frames as u64 };
         Op::AddSource(source).apply(&mut song.project).unwrap();
-        song.media.insert(song.one, Audio { rate: RATE, channels: vec![vec![1.0; frames]] });
+        song.media.insert(song.one, Audio::new(RATE, vec![vec![1.0; frames]]));
         song
     }
 

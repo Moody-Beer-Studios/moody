@@ -138,7 +138,7 @@ impl Mix {
         let (frames, count) = (channels[0].len() as u64, channels.len() as u16);
         let source = Source { id, path: String::new(), hash: String::new(), rate: RATE, channels: count, frames };
         Op::AddSource(source).apply(&mut self.project).unwrap();
-        self.media.insert(id, Audio { rate: RATE, channels });
+        self.media.insert(id, Audio::new(RATE, channels));
     }
 
     /// Adds a track under `parent` or at the top, playing `source` for a second.

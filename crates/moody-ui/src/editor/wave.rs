@@ -796,7 +796,7 @@ impl App {
         let Content::Audio { source, .. } = &item.content else { return };
         let (Some(audio), Some(peaks)) = (self.media.get(*source), self.peaks.get(source)) else { return };
         let rate = audio.rate as f64;
-        let frames = audio.channels.first().map_or(0, Vec::len);
+        let frames = audio.frames();
         let length = frames as f64 / rate;
         let item_gain = moody_dsp::db_to_gain(item.gain_db);
         let faint = ink.gamma_multiply(0.3);

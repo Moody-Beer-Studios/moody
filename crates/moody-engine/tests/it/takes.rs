@@ -32,7 +32,7 @@ impl Rig {
         let id = SourceId::new();
         let frames = RATE as usize * 20;
         let channel = (0..frames).map(|i| level + i as f32 / RATE as f32 * 0.01).collect();
-        self.media.insert(id, Audio { rate: RATE, channels: vec![channel] });
+        self.media.insert(id, Audio::new(RATE, vec![channel]));
         Source { id, path: String::new(), hash: String::new(), rate: RATE, channels: 1, frames: frames as u64 }
     }
 

@@ -60,6 +60,9 @@ pub struct Load {
     /// The slowest callback, seconds.
     pub worst: f64,
     pub xruns: u32,
+    /// How often the playhead was found past what the reader had in memory of the sources
+    /// (`reader.rs`), since the engine was made: each may have been heard as an xrun is.
+    pub late_reads: u32,
 }
 
 impl Stats {
@@ -105,6 +108,7 @@ impl Stats {
             played: audio_ns / 1e9,
             worst: self.max_ns.load(Relaxed) as f64 / 1e9,
             xruns: self.xruns.load(Relaxed),
+            late_reads: 0,
         }
     }
 }

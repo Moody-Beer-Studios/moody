@@ -82,6 +82,6 @@ fn the_channels_are_mixed_and_each_frame_has_its_level() {
     assert!(silent.level_db.iter().all(|l| *l < -150.0));
     // Nothing to find in nothing, and it says it is done.
     let mut reports = Vec::new();
-    let none = Pitch::of(RATE, &[], &mut |p| reports.push(p));
+    let none = Pitch::of(RATE, &[] as &[Vec<f32>], &mut |p| reports.push(p));
     assert!(none.track.is_empty() && none.level_db.is_empty() && reports == [1.0]);
 }

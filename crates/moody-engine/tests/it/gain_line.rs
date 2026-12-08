@@ -29,7 +29,7 @@ impl Song {
             .apply(&mut project)
             .unwrap();
         let mut media = Media::new();
-        media.insert(source, Audio { rate: RATE, channels: vec![tone] });
+        media.insert(source, Audio::new(RATE, vec![tone]));
         let track = Track::new("Vocal");
         let lane = track.lanes[0].id;
         Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index: 0 }, track }.apply(&mut project).unwrap();

@@ -132,7 +132,7 @@ impl PeakCache {
     /// The peaks of a file, from the cache when it has them. Returns whether they came
     /// from the cache. A cache that cannot be written is not an error: the peaks are
     /// simply built again next time.
-    pub fn get(&self, hash: &str, rate: u32, channels: &[Vec<f32>]) -> (Peaks, bool) {
+    pub fn get(&self, hash: &str, rate: u32, channels: &[impl AsRef<[f32]>]) -> (Peaks, bool) {
         if let Some(peaks) = self.load(hash) {
             return (peaks, true);
         }

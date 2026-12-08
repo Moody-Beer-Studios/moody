@@ -6,11 +6,25 @@
 
 use crate::common::studio::*;
 use crate::common::*;
+use moody_engine::Threads;
 use serde_json::json;
 
 #[test]
 fn the_mix_path_with_a_hosted_plugin_never_allocates_on_the_audio_thread() {
+    mix_path(Threads::ONE);
+}
+
+#[test]
+fn the_mix_path_never_allocates_on_the_threads_that_help_the_audio_thread_either() {
+    let helped = mix_path(Threads { count: 4, parallel_from: std::time::Duration::ZERO });
+    assert!(helped > 0, "the other threads mixed");
+}
+
+/// Plays and edits a song with a hosted plug-in on `threads`; how many tracks the threads
+/// besides the device's mixed.
+fn mix_path(threads: Threads) -> u64 {
     let mut s = Studio::new();
+    s.engine.set_threads(threads);
     let a = s.track(s.noise, |_| {});
     let fx = s.add_gain(a);
     let b = s.track(s.dc, |_| {});
@@ -77,6 +91,7 @@ fn the_mix_path_with_a_hosted_plugin_never_allocates_on_the_audio_thread() {
     assert!(s.engine.take_peak()[0] > 0.0);
     assert_eq!(s.value(fx, PARAM_THREAD_ERRORS), Some(0.0));
     assert!(s.value(fx, PARAM_ACTIVATIONS).unwrap() >= 2.0, "it was restarted");
+    s.engine.tracks_helped()
 }
 
 #[test]

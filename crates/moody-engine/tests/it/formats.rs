@@ -119,7 +119,7 @@ impl Mix {
         let (frames, count) = (channels[0].len() as u64, channels.len() as u16);
         let source = Source { id, path: String::new(), hash: String::new(), rate: RATE, channels: count, frames };
         Op::AddSource(source).apply(&mut self.project).unwrap();
-        self.media.insert(id, Audio { rate: RATE, channels });
+        self.media.insert(id, Audio::new(RATE, channels));
     }
 
     fn track(&mut self, parent: Option<TrackId>, source: Option<SourceId>, change: impl FnOnce(&mut TrackProps)) -> TrackId {

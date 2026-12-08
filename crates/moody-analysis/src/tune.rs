@@ -64,7 +64,7 @@ impl Sung {
 
     /// The pitch marks of the source the pitch was found in (its channels, mixed as they
     /// were for finding it): what the shifter cuts its grains at.
-    pub fn marks(&self, channels: &[Vec<f32>]) -> Vec<Voiced> {
+    pub fn marks(&self, channels: &[impl AsRef<[f32]>]) -> Vec<Voiced> {
         marks(&mix(channels), &self.pitch.track)
     }
 }

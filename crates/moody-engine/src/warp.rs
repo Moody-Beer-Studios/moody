@@ -296,7 +296,7 @@ pub(crate) fn plan(
         let mut guide: Vec<(&[f32], i64)> = rendered.iter().map(|(x, at)| (x.as_slice(), *at)).collect();
         for (_, a, at, tune) in &parts {
             if tune.is_none() {
-                guide.extend(a.channels.iter().map(|data| (data.as_slice(), *at)));
+                guide.extend(a.channels.iter().map(|data| (&data[..], *at)));
             }
         }
         let markers = if slip.is_some() { &[][..] } else { warp.markers() };

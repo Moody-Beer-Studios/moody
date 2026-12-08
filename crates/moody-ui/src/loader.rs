@@ -1,13 +1,14 @@
-//! Decodes audio files and gets their waveform peaks on worker threads, so opening a
-//! project shows the timeline at once and the waveforms fill in afterwards.
+//! Opens audio files (mapped, and decoded into the audio cache first where they must be:
+//! `moody_engine::AudioCache`) and gets their waveform peaks on worker threads, so opening
+//! a project shows the timeline at once and the waveforms fill in afterwards.
 
 use moody_analysis::{PeakCache, Peaks};
-use moody_engine::Audio;
+use moody_engine::{Audio, AudioCache};
 use moody_model::SourceId;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 
-/// The most files decoded at once, half the cores at most: a song's hundred files are read
+/// The most files opened at once, half the cores at most: a song's hundred files are read
 /// side by side, while the window, the audio and the plug-ins keep the other half.
 const WORKERS: usize = 4;
 
@@ -34,14 +35,15 @@ impl Loader {
         let (jobs, todo) = mpsc::channel::<Job>();
         let (finished, done) = mpsc::channel();
         let cache = PeakCache::new(cache_dir);
+        let audio = AudioCache::new(cache_dir);
         let todo = Arc::new(Mutex::new(todo));
         let workers = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)).clamp(1, WORKERS);
         for _ in 0..workers {
-            let (todo, finished, cache) = (todo.clone(), finished.clone(), cache.clone());
+            let (todo, finished, cache, audio) = (todo.clone(), finished.clone(), cache.clone(), audio.clone());
             std::thread::spawn(move || {
                 // The lock is held only while waiting for a job, not while decoding it.
                 while let Ok(job) = todo.lock().map_err(drop).and_then(|todo| todo.recv().map_err(drop)) {
-                    let result = Audio::load_wav(&job.file).map_err(|e| e.to_string()).map(|audio| {
+                    let result = audio.open(&job.file, &job.hash).map_err(|e| e.to_string()).map(|audio| {
                         let (peaks, _) = cache.get(&job.hash, audio.rate, &audio.channels);
                         (audio, peaks)
                     });

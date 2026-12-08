@@ -45,7 +45,7 @@ pub fn probe(rate: u32) -> Probe {
     let lane = track.lanes[0].id;
     let item = Item::new(source.id, 0.0, source.secs(), 0.0);
     let mut media = Media::new();
-    media.insert(source.id, Audio { rate, channels: vec![reference.clone()] });
+    media.insert(source.id, Audio::new(rate, vec![reference.clone()]));
     let ops = [
         Op::AddSource(source),
         Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index: 0 }, track },

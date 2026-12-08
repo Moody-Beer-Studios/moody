@@ -47,7 +47,7 @@ impl Song {
             .apply(&mut project)
             .unwrap();
         let mut media = Media::new();
-        media.insert(source, Audio { rate, channels: audio });
+        media.insert(source, Audio::new(rate, audio));
         let mut ids = Vec::new();
         for n in 0..tracks {
             let track = Track::new(format!("T{n}"));
@@ -124,7 +124,7 @@ fn a_stretched_tone_keeps_its_pitch_on_the_source_rate_and_resampled() {
         // A plain tone, no clicks: 2 s of it heard over 3 s.
         let tone: Vec<f32> =
             (0..rate as usize * 6).map(|i| (0.5 * (TAU * 440.0 * i as f64 / rate as f64).sin()) as f32).collect();
-        song.media.insert(song.source, Audio { rate, channels: vec![tone] });
+        song.media.insert(song.source, Audio::new(rate, vec![tone]));
         let mut item = Item::new(song.source, 1.0, 3.0, 0.5);
         item.warp = Warp(vec![WarpMarker { at: 0.5, src: 0.5 }, WarpMarker { at: 3.5, src: 2.5 }]);
         song.put(0, item);
@@ -202,7 +202,7 @@ fn two_grouped_tracks_through_one_map_in_opposite_polarity_cancel() {
 /// A 440 Hz tone, 6 s of it, as the song's source at `rate`.
 fn tone(song: &mut Song, rate: u32) {
     let tone: Vec<f32> = (0..rate as usize * 6).map(|i| (0.5 * (TAU * 440.0 * i as f64 / rate as f64).sin()) as f32).collect();
-    song.media.insert(song.source, Audio { rate, channels: vec![tone] });
+    song.media.insert(song.source, Audio::new(rate, vec![tone]));
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn a_varispeed_item_played_faster_does_not_alias() {
     // 9 kHz played four times as fast would be 36 kHz: above what 48 kHz holds, so silence,
     // not the 12 kHz it would fold to.
     let high: Vec<f32> = (0..RATE as usize * 6).map(|i| (0.5 * (TAU * 9_000.0 * i as f64 / RATE as f64).sin()) as f32).collect();
-    song.media.insert(song.source, Audio { rate: RATE, channels: vec![high] });
+    song.media.insert(song.source, Audio::new(RATE, vec![high]));
     let mut item = Item::new(song.source, 1.0, 1.0, 0.5);
     item.warp = Warp(vec![WarpMarker { at: 0.5, src: 0.5 }, WarpMarker { at: 1.5, src: 4.5 }]);
     item.varispeed = true;
@@ -324,7 +324,7 @@ fn a_tone_transposed_above_what_the_rate_holds_is_filtered_not_folded() {
     let mut song = Song::new(RATE, 1, 1);
     // 9 kHz two octaves up would be 36 kHz: silence at 48 kHz, not the 12 kHz it folds to.
     let high: Vec<f32> = (0..RATE as usize * 6).map(|i| (0.5 * (TAU * 9_000.0 * i as f64 / RATE as f64).sin()) as f32).collect();
-    song.media.insert(song.source, Audio { rate: RATE, channels: vec![high] });
+    song.media.insert(song.source, Audio::new(RATE, vec![high]));
     song.put(0, transposed(&song, 24.0));
     let (l, _) = song.render(1.5, 3.5);
     let peak = l.iter().fold(0.0f32, |m, x| m.max(x.abs()));

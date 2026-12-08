@@ -173,6 +173,78 @@ mod mac {
         }
     }
 
+    /// What a thread holds while it is in a workgroup (`os_workgroup_join_token_s`, with room).
+    #[repr(C, align(8))]
+    struct Token([u8; 64]);
+
+    type Join = unsafe extern "C" fn(*mut c_void, *mut Token) -> i32;
+    type Leave = unsafe extern "C" fn(*mut c_void, *mut Token);
+
+    /// `os_workgroup_join` and `os_workgroup_leave`, looked up as `AudioWorkIntervalCreate` is.
+    fn calls() -> Option<(Join, Leave)> {
+        static CALLS: std::sync::OnceLock<Option<(Join, Leave)>> = std::sync::OnceLock::new();
+        *CALLS.get_or_init(|| {
+            // SAFETY: functions of the system's looked up by name, with the signatures they have
+            // where they are there (`os/workgroup_object.h`).
+            unsafe {
+                let join = libc::dlsym(libc::RTLD_DEFAULT, c"os_workgroup_join".as_ptr());
+                let leave = libc::dlsym(libc::RTLD_DEFAULT, c"os_workgroup_leave".as_ptr());
+                (!join.is_null() && !leave.is_null())
+                    .then(|| (std::mem::transmute::<*mut c_void, Join>(join), std::mem::transmute::<*mut c_void, Leave>(leave)))
+            }
+        })
+    }
+
+    /// The calling thread's membership of a workgroup, to be left by the same thread.
+    pub struct Membership {
+        group: Workgroup,
+        token: Box<Token>,
+    }
+
+    /// Puts the calling thread in `group`. None when the system refuses.
+    pub fn join(group: Workgroup) -> Option<Membership> {
+        let (join, _) = calls()?;
+        let mut token = Box::new(Token([0; 64]));
+        // SAFETY: the token lives, where it is, until `leave`.
+        (unsafe { join(group.as_ptr(), &mut *token) } == 0).then_some(Membership { group, token })
+    }
+
+    /// Takes the calling thread, which joined, out again.
+    pub fn leave(mut membership: Membership) {
+        if let Some((_, leave)) = calls() {
+            // SAFETY: the token of this thread's `join` of this workgroup.
+            unsafe { leave(membership.group.as_ptr(), &mut *membership.token) };
+        }
+    }
+
+    /// Makes the calling thread a real-time one, as an audio device's thread is: it works
+    /// every `period_secs` and must be done within that. As a plug-in helper's audio thread.
+    pub fn realtime(period_secs: f64) -> bool {
+        #[allow(deprecated)]
+        let (numer, denom) = {
+            let mut timebase = libc::mach_timebase_info { numer: 0, denom: 0 };
+            // SAFETY: fills the struct.
+            unsafe { libc::mach_timebase_info(&mut timebase) };
+            (timebase.numer.max(1) as f64, timebase.denom.max(1) as f64)
+        };
+        let ticks = |secs: f64| (secs * 1e9 * denom / numer) as u32;
+        let mut policy = libc::thread_time_constraint_policy {
+            period: ticks(period_secs),
+            computation: ticks(period_secs * 0.5),
+            constraint: ticks(period_secs),
+            preemptible: 1,
+        };
+        // SAFETY: the policy struct is the one this flavour takes, with its count.
+        unsafe {
+            libc::thread_policy_set(
+                libc::pthread_mach_thread_np(libc::pthread_self()),
+                libc::THREAD_TIME_CONSTRAINT_POLICY as libc::thread_policy_flavor_t,
+                &mut policy as *mut _ as libc::thread_policy_t,
+                libc::THREAD_TIME_CONSTRAINT_POLICY_COUNT,
+            ) == 0
+        }
+    }
+
     impl Clone for Workgroup {
         fn clone(&self) -> Workgroup {
             // SAFETY: a live object, retained once more for the clone.
@@ -188,9 +260,29 @@ mod mac {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) use mac::{join, leave, realtime};
+#[cfg(not(target_os = "macos"))]
+pub(crate) use other::{join, leave, realtime};
+
 #[cfg(not(target_os = "macos"))]
 mod other {
     use super::Workgroup;
+
+    /// Never made: there are no workgroups to be in.
+    pub struct Membership;
+
+    pub fn join(_: Workgroup) -> Option<Membership> {
+        None
+    }
+
+    pub fn leave(_: Membership) {}
+
+    /// Real-time threads need privileges here that an app does not have; the system's
+    /// scheduler is left to it.
+    pub fn realtime(_: f64) -> bool {
+        false
+    }
 
     impl Workgroup {
         /// No workgroups on this system.

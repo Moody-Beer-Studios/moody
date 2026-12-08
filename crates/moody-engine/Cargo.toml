@@ -13,6 +13,9 @@ moody-model.workspace = true
 assert_no_alloc = "1.1.2"
 cpal = "0.18.2"
 hound = "3.5.1"
+# Sources are files mapped into memory, not decoded into it (`media.rs`). In the build
+# already, through the window; MIT or Apache-2.0.
+memmap2 = "0.9"
 # MIDI ports (ARCHITECTURE §2): CoreMIDI, ALSA, WinMM behind one API. MIT.
 midir = "0.11"
 rtrb = "0.4.1"

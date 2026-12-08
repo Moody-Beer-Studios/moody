@@ -28,7 +28,7 @@ impl Doc {
         Op::AddSource(Source { id: source, path: String::new(), hash: String::new(), rate: RATE, channels: 1, frames })
             .apply(&mut self.project)
             .unwrap();
-        self.media.insert(source, moody_engine::Audio { rate: RATE, channels: vec![samples] });
+        self.media.insert(source, moody_engine::Audio::new(RATE, vec![samples]));
         let mut track = Track::new("Track");
         change(&mut track.props);
         let (id, lane) = (track.id, track.lanes[0].id);
