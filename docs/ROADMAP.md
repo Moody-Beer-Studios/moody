@@ -1478,8 +1478,9 @@ Pitch editing (D-15), plugin sandboxing, parallel and anticipative processing, s
 mode built on arrangements, several projects open at once.
 
 - Parallel processing (2026-12-08): tracks whose feeders are done run side by side on a
-  pool of audio threads, the same to the bit as on one (ARCHITECTURE §7). Renders in
-  parallel, and anticipative processing, are next. Measured in a Linux container only
+  pool of audio threads, the same to the bit as on one (ARCHITECTURE §7); renders too,
+  on a pool of their own (`render::timing`: 48 tracks of EQ, compressor and reverb, 10 s,
+  3.02 s on one thread, 1.65 s on two, 0.97 s on four). Anticipative processing is next. Measured in a Linux container only
   (four cores, `parallel::timing`, a song of 69 tracks of EQ, compressor and reverb on the
   simulated device): 2 130 to 2 260 µs a block of 256 frames on one thread, 620 to 670 µs
   on four, 3.4 times faster. Not yet on a Mac, nor at a small buffer on a real device.

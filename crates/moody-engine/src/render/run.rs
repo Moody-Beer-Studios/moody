@@ -11,6 +11,7 @@ use super::encode::{self, Spec};
 use super::{FileKind, Planned, Settings, Source, TAIL_CAP};
 use crate::media::Media;
 use crate::plan::{KernelCache, Plan, compile_in};
+use crate::pool::{Pool, Threads};
 use crate::processor::{MAX_BLOCK, Processor, Tap};
 use crate::rack::Rack;
 use moody_dsp::resample::Quality;
@@ -208,13 +209,32 @@ fn settle(from: &Path, to: &Path, base: &str) -> std::io::Result<PathBuf> {
 /// master has a pass of its own, as the master's fx hear it alone. Stops at a cancel; the
 /// files after it end as cancelled. A pass fails from the block that `watch` finds wrong
 /// on, and the files after it too.
-pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, watch: &[Watch], mut report: impl FnMut(usize, FileResult)) {
+pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, watch: &[Watch], report: impl FnMut(usize, FileResult)) {
+    run_on(job, plan, Threads::default(), progress, watch, report)
+}
+
+/// As `run`, its tracks mixed on `threads` threads: the calling one and workers made for the
+/// render, which take its priority. A render has no deadline, so every block is shared out
+/// however little it holds, and its files are the same to the bit whatever the count.
+pub fn run_on(
+    job: &Job,
+    plan: &Arc<Plan>,
+    threads: Threads,
+    progress: &Progress,
+    watch: &[Watch],
+    mut report: impl FnMut(usize, FileResult),
+) {
     let spoiled = || watch.iter().find_map(|w| w());
     let rate = job.rate as f64;
     let tail = job.settings.tail.unwrap_or_else(|| fx_tail(plan)).max(0.0);
     let lengths: Vec<usize> = job.files.iter().map(|f| ((f.to - f.from + tail) * rate).round().max(0.0) as usize).collect();
     progress.total.store(lengths.iter().sum::<usize>() as u64, Relaxed);
     let (mut processor, _control) = Processor::new(plan.clone());
+    let pool = Pool::new(threads);
+    if let Some(pool) = &pool {
+        pool.set_parallel_from(std::time::Duration::ZERO);
+    }
+    processor.set_pool(pool.as_ref().map(Pool::workers));
     let spec = Spec {
         format: job.settings.format,
         depth: job.settings.depth_for_format(),

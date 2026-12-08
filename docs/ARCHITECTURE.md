@@ -364,8 +364,10 @@ Decisions:
   device's thread mixes alone. A panic in a track on any thread still lets the block end,
   then silences it as before. The bus, slot and MIDI room is the processor's `Scratch`,
   sent ahead of a plan that needs more, so a plan swap allocates nothing on the audio
-  thread. Renders still run on one thread (stage 2 of the plan to close the gaps with
-  REAPER). Not yet measured on a Mac.
+  thread. A render (`render::run_on`) makes a pool of its own on its thread, so the
+  workers take its lower priority, and shares out every block however little it holds:
+  its files are the same to the bit on any count (`render::a_render_on_four_threads_…`).
+  Not yet measured on a Mac.
 - Later: rendering ahead for tracks that are not armed (anticipative processing).
 
 ## 8. Plugins

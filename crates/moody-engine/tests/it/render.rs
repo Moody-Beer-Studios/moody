@@ -4,9 +4,11 @@
 
 use moody_engine::render::{
     Channels, Depth, FileResult, Format, Instances, Job, MidiFiles, Outcome, Place, Preset, Progress, Range, RangeSpec, Running,
-    Scope, Settings, Source as From, SourceSpec, Watch, file_names, presets_in, run,
+    Scope, Settings, Source as From, SourceSpec, Watch, file_names, presets_in, run, run_on,
 };
-use moody_engine::{Audio, Drive, Engine, Fx, FxFactory, KernelCache, Media, Quality, Rack, builtin, compile_in, render};
+use moody_engine::{
+    Audio, Drive, Engine, Fx, FxFactory, KernelCache, Media, Quality, Rack, Threads, builtin, compile_in, render,
+};
 use moody_model::*;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -221,6 +223,15 @@ impl Song {
         let plan = Arc::new(job.compile(&mut Rack::new(factory())));
         let mut out = Vec::new();
         run(job, &plan, &Progress::default(), &[], |_, r| out.push(r));
+        out
+    }
+
+    /// As `render`, its tracks mixed on `threads` threads.
+    pub(crate) fn render_on(&self, job: &Job, threads: usize) -> Vec<FileResult> {
+        let plan = Arc::new(job.compile(&mut Rack::new(factory())));
+        let mut out = Vec::new();
+        let threads = Threads { count: threads, ..Threads::ONE };
+        run_on(job, &plan, threads, &Progress::default(), &[], |_, r| out.push(r));
         out
     }
 
@@ -935,6 +946,26 @@ fn the_same_render_twice_writes_the_same_bytes() {
 }
 
 #[test]
+fn a_render_on_four_threads_writes_the_same_files_as_on_one() {
+    let (song, top) = mixed();
+    for through_master in [false, true] {
+        let settings = Settings { format: Format::Wav, depth: Depth::Float32, through_master, ..Settings::default() };
+        let mut cells = vec![(From::Master, Range::Song)];
+        cells.extend(top.iter().map(|t| (From::Track(*t), Range::Song)));
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let one = song.render_on(&song.job(&settings, &cells, a.path(), None), 1);
+        let four = song.render_on(&song.job(&settings, &cells, b.path(), None), 4);
+        assert_eq!(one.len(), cells.len());
+        for (x, y) in one.iter().zip(&four) {
+            assert_eq!((&x.outcome, &y.outcome), (&Outcome::Wrote, &Outcome::Wrote));
+            let (x, y) = (std::fs::read(&x.path).unwrap(), std::fs::read(&y.path).unwrap());
+            assert!(x.len() > 1000);
+            assert!(x == y, "{:?} through the master: {through_master}", x.len());
+        }
+    }
+}
+
+#[test]
 fn rendering_while_the_engine_plays_leaves_what_it_plays_unchanged() {
     let (song, _) = mixed();
     let play = |during: Option<&Song>| {
@@ -1212,4 +1243,27 @@ fn a_preset_names_arrangements_and_an_empty_or_missing_one_is_refused() {
     assert_eq!(scope.span(Range::Arrangement(live_id)), Ok((0.25, 0.75)));
     assert_eq!(scope.span(Range::Arrangement(empty_id)).unwrap_err(), "the arrangement has no sections");
     assert_eq!(scope.span(Range::Arrangement(ArrangementId::new())).unwrap_err(), "the arrangement is gone");
+}
+
+/// How much faster a render of many tracks is on four threads. `--ignored --nocapture`.
+#[test]
+#[ignore]
+fn timing() {
+    let mut song = Song::new();
+    let source = song.source(RATE, vec![noise(20.0, 1), noise(20.0, 2)]);
+    for k in 0..48 {
+        song.track("Track", None, Some((source, 10.0)), |p| {
+            p.gain_db = -20.0 - (k % 5) as f64;
+            p.fx = vec![fx("eq", &[]), fx("compressor", &[]), fx("reverb", &[("decay", 0.3)])];
+        });
+    }
+    let settings = float(0.0);
+    for threads in [1, 2, 4] {
+        let dir = tempfile::tempdir().unwrap();
+        let job = song.job(&settings, &[(From::Master, Range::Song)], dir.path(), None);
+        let started = std::time::Instant::now();
+        let results = song.render_on(&job, threads);
+        assert_eq!(results[0].outcome, Outcome::Wrote);
+        println!("{threads} threads: {:.2} s", started.elapsed().as_secs_f64());
+    }
 }
