@@ -1489,17 +1489,20 @@ mode built on arrangements, several projects open at once.
   what must answer at once (ARCHITECTURE §7): sends, faders, pans, mutes and meters, the
   buses and the master, and the tracks that are armed, heard, played live or have an fx
   window open. The same to the bit as every track live, through a loop, a route, a seek
-  and an edit after the rings; an fx edit is heard within the horizon; a stop is made by the
-  renderer where it has got to, so it is heard up to the horizon late, and then rings out
-  as live to the bit. A track armed while playing goes live without a gap; a
+  and an edit after the rings; an fx edit is heard within the horizon. A stop is heard at
+  once by default, the tails of the fx rendered ahead cut; or, set so, it is made by the
+  renderer where it has got to, heard up to the horizon late, and rings out as live to the
+  bit. A track armed while playing goes live without a gap; a
   renderer that falls behind leaves its tracks silent and counts the misses
   (`Load::misses`). On the simulated device (`ahead::timing`, 69 tracks, 64 frames): 615 µs
-  a callback with every track live, 76 µs with the rest rendered ahead. Off by default
-  for now: on with `MOODY_ANTICIPATE_MS=200` or `Engine::set_anticipate`; no setting in the
-  window yet. Before it is on by default: `listen::an_fx_bypassed_by_hand_is_crossfaded`
-  hears a reverb switched back in on a rendered track brighter than live for 0.25 s. Not
-  yet on a Mac, nor heard on a real device: whether a start or a seek waits noticeably for
-  the first rendered blocks (50 ms at most), and whether a stop up to 200 ms late is felt.
+  a callback with every track live, 76 µs with the rest rendered ahead. On by default on a
+  real device, 200 ms ahead (2026-12-08); Settings › Audio has *Render ahead* (Off, 50,
+  100, 200 ms) and *When playback stops* (Stop at once, Let effects ring out), this
+  machine's. A reverb switched back in on a rendered track no longer sounds brighter than
+  live: an fx switched in hears its input glide in (it rang with a step, which live was
+  hidden by the sine's zero crossing). Not yet heard on a real device: whether a start or a
+  seek waits noticeably for the first rendered blocks (50 ms at most), and how an edit to
+  a rendered track's fx heard up to 200 ms late feels.
 
 - Pitch editing (D-15): its tools are built, Moody's own, in `moody-dsp::pitch`
   (2026-11-25). `detect` reads a monophonic sound into a track, a frequency or unvoiced
