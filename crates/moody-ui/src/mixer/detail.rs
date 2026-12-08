@@ -302,6 +302,7 @@ impl App {
                 Some("loudness") if fxview::loudness_reset(view).contains(p) => places::LOUDNESS_RESET,
                 Some("analyser") => places::ANALYSER,
                 Some("convolution") => places::CONVOLUTION,
+                Some("cab") => places::CAB,
                 Some("multi_tap") => match self.tap_in(params, p) {
                     Some(tap) if tap.level > 0.0 => places::TAP,
                     Some(_) => places::STEP,
@@ -722,6 +723,7 @@ impl App {
             "overdrive" => fxview::draw_drive(painter, t, view, DriveKind::Overdrive, &value, readout.as_deref()),
             "distortion" => fxview::draw_drive(painter, t, view, DriveKind::Distortion, &value, readout.as_deref()),
             "fuzz" => fxview::draw_drive(painter, t, view, DriveKind::Fuzz, &value, readout.as_deref()),
+            "cab" => fxview::draw_cab(painter, t, view, &value, readout.as_deref(), slot.file.as_deref()),
             "chorus" => fxview::draw_chorus(painter, t, view, &value),
             "flanger" => fxview::draw_flanger(painter, t, view, &value),
             "phaser" => fxview::draw_phaser(painter, t, view, &value),

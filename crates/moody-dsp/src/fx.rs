@@ -3,6 +3,7 @@
 //! parameters, so that Moody can draw them.
 
 pub mod analyser;
+pub mod cab;
 pub mod chorus;
 pub mod cloud;
 pub mod compressor;
@@ -222,7 +223,8 @@ impl Builtin {
         match self.name {
             "eq" => "Equaliser",
             "compressor" | "limiter" | "gate" => "Dynamics",
-            "saturator" | "overdrive" | "distortion" | "fuzz" => "Distortion",
+            "saturator" | "overdrive" | "distortion" | "fuzz" => "Drive",
+            "cab" => "Amp",
             "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "cloud" => "Reverb",
             "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" | "granular_delay" | "stutter" => "Delay",
             "chorus" | "flanger" | "phaser" | "vibrato" | "tremolo" => "Modulation",
@@ -307,6 +309,7 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin { name: "phaser", title: "Phaser", params: phaser::PARAMS, make: || Box::new(phaser::Phaser::default()) },
     Builtin { name: "vibrato", title: "Vibrato", params: vibrato::PARAMS, make: || Box::new(vibrato::Vibrato::default()) },
     Builtin { name: "tremolo", title: "Tremolo", params: tremolo::PARAMS, make: || Box::new(tremolo::Tremolo::default()) },
+    Builtin { name: "cab", title: "Cab", params: cab::PARAMS, make: || Box::new(cab::Cab::default()) },
     Builtin { name: "utility", title: "Utility", params: utility::PARAMS, make: || Box::new(utility::Utility::default()) },
     Builtin { name: "tuner", title: "Tuner", params: tuner::PARAMS, make: || Box::new(tuner::Tuner::default()) },
     Builtin { name: "analyser", title: "Analyser", params: analyser::PARAMS, make: || Box::new(analyser::Analyser::default()) },

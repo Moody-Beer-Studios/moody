@@ -6,7 +6,7 @@ use crate::Error;
 use crate::actions::{ActionDef, GLOBAL, always, each_track, edit, has_tracks, toggle_tracks};
 use crate::args::{Args, Param};
 use crate::session::Txn;
-use moody_dsp::fx::{BUILTINS, builtin, convolution};
+use moody_dsp::fx::{BUILTINS, builtin, cab, convolution};
 use moody_model::{AutoOwner, AutoTarget, ChannelFormat, FxId, FxKind, FxSlot, Op, Output, Parent, Send, SendId, TrackId};
 
 pub(crate) fn actions() -> Vec<ActionDef> {
@@ -87,7 +87,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         }),
         edit("fx.set_param", "Set fx parameter", GLOBAL, PARAM, always, set_param),
         edit("fx.set_params", "Set fx parameters", GLOBAL, PARAMS, always, set_param_list),
-        edit("fx.set_file", "Set a convolution's response file", GLOBAL, FILE, always, set_file),
+        edit("fx.set_file", "Set a convolution's or a cab's response file", GLOBAL, FILE, always, set_file),
         edit("send.add", "Add send", GLOBAL, SEND_ADD, has_tracks, add_send),
         edit("send.remove", "Remove send", GLOBAL, SEND, always, |t, a| {
             let mut gone = None;
@@ -376,33 +376,38 @@ fn set_params(t: &mut Txn, fx_id: &str, values: &[(String, f64)]) -> Result<(), 
     set_chain(t, chain, fx)
 }
 
-/// `fx.set_file`: the sound file a convolution plays as its response, which it then
-/// plays; an empty path takes it away, and the response goes back to its default.
+/// `fx.set_file`: the sound file a convolution or a cab plays as its response (a cab's
+/// Response A), which it then plays; an empty path takes it away, and the responses that
+/// were the file go back to their defaults.
 fn set_file(t: &mut Txn, a: &Args) -> Result<(), Error> {
     let (chain, at) = find_fx(t, a.text("fx"))?;
     let mut fx = chain_of(t, chain);
     let slot = &mut fx[at];
-    let FxKind::Builtin { name, params } = &mut slot.kind else {
-        return Err(Error::Refused("only a convolution plays a file".into()));
+    let refused = || Error::Refused("only a convolution or a cab plays a file".into());
+    let FxKind::Builtin { name, params } = &mut slot.kind else { return Err(refused()) };
+    // The values that can be the file, the one a file dropped sets, and what it is.
+    let (choices, file_value, what): (&[&str], usize, &str) = match name.as_str() {
+        "convolution" => (&["response"], convolution::FILE, "a convolution"),
+        "cab" => (&["response_a", "response_b"], cab::FILE, "a cab"),
+        _ => return Err(refused()),
     };
-    if name != "convolution" {
-        return Err(Error::Refused("only a convolution plays a file".into()));
-    }
     let path = a.text("path").trim();
     if path.is_empty() {
         slot.file = None;
-        if params.get("response").is_some_and(|r| *r as usize == convolution::FILE) {
-            params.remove("response");
+        for choice in choices {
+            if params.get(*choice).is_some_and(|r| *r as usize == file_value) {
+                params.remove(*choice);
+            }
         }
     } else {
         let file = std::path::Path::new(path);
         if !file.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")) {
-            return Err(Error::Refused(format!("a convolution reads its response from a WAV file, not \"{path}\"")));
+            return Err(Error::Refused(format!("{what} reads its response from a WAV file, not \"{path}\"")));
         }
         if !file.is_file() {
             return Err(Error::Refused(format!("there is no file \"{path}\"")));
         }
-        params.insert("response".into(), convolution::FILE as f64);
+        params.insert(choices[0].into(), file_value as f64);
         slot.file = Some(path.to_string());
     }
     set_chain(t, chain, fx)
