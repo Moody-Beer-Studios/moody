@@ -2339,6 +2339,18 @@ fn crossfade(x: &mut [f32], dry: &[f32], wet: f32, to: f32, step: f32) -> f32 {
     m
 }
 
+/// Glides what goes into an fx switched in or out with what comes out of it, so that it
+/// never hears a signal begin mid-wave: one switched out is reset, and one switched in
+/// again would take what it hears then as a step and ring with it, a reverb brightly.
+/// Whether it did was down to where the switch fell (anticipation moves it by its horizon).
+fn ease(x: &mut [f32], wet: f32, to: f32, step: f32) {
+    let mut m = wet;
+    for x in x {
+        m = toward(m, to, step);
+        *x *= m;
+    }
+}
+
 /// Ends a block in which `fx` was switched in or out at `wet`. One that is out now starts
 /// afresh when it comes back: what it rang with then is long past.
 fn switched(fx: &PlanFx, instance: &mut dyn moody_dsp::fx::Fx, wet: f32) {
@@ -2368,6 +2380,8 @@ fn run_chain(chain: &[PlanFx], l: &mut [f32], r: &mut [f32], notes: Option<(usiz
         }
         dry.l[..n].copy_from_slice(l);
         dry.r[..n].copy_from_slice(r);
+        ease(l, wet, to, dry.step);
+        ease(r, wet, to, dry.step);
         instance.process(l, r);
         crossfade(l, &dry.l[..n], wet, to, dry.step);
         let wet = crossfade(r, &dry.r[..n], wet, to, dry.step);
@@ -2394,6 +2408,7 @@ fn run_chain_mono(chain: &[PlanFx], x: &mut [f32], spare: &mut [f32], notes: Opt
             continue;
         }
         dry.l[..n].copy_from_slice(x);
+        ease(x, wet, to, dry.step);
         instance.process_mono(x, spare);
         let wet = crossfade(x, &dry.l[..n], wet, to, dry.step);
         switched(fx, instance.as_mut(), wet);

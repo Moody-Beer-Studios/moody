@@ -217,3 +217,34 @@ fn timing() {
         );
     }
 }
+
+/// A reverb switched out and back in on a track rendered ahead sounds as it does live: it
+/// starts afresh on a signal that glides in with it, wherever the switch falls. It once
+/// heard the sine come back mid-wave, as a step, and rang with it brightly: the horizon
+/// moves the switch off the zero crossing where live it fell.
+#[test]
+fn a_reverb_switched_back_in_on_a_rendered_track_sounds_as_it_does_live() {
+    use crate::hear::{mono, splatter_db};
+    use crate::listen::{ABOVE, CLEAN, fx, set, sine};
+    use crate::simulated::Doc;
+    for gap in [0.5, 0.5023] {
+        let mut most = vec![];
+        for ms in [0, HORIZON_MS] {
+            let mut doc = Doc::of(sine(3.0));
+            let track = doc.track(None, true, |p| p.fx = vec![fx("reverb", &[("mix", 60.0)])]);
+            let mut engine = doc.engine();
+            engine.set_anticipate(ms);
+            engine.play();
+            engine.advance(0.5);
+            set(&mut doc, &mut engine, track, |p| p.fx[0].bypass = true);
+            engine.advance(gap);
+            set(&mut doc, &mut engine, track, |p| p.fx[0].bypass = false);
+            let x = mono(&engine.advance_heard(0.8));
+            assert_eq!(engine.load().misses, 0, "the renderer kept up");
+            assert_eq!(engine.load().ahead > 0.0, ms > 0, "the reverb was rendered ahead with anticipation");
+            most.push(splatter_db(&x, RATE, ABOVE));
+        }
+        let [live, ahead] = most[..] else { unreachable!() };
+        assert!(live < CLEAN && ahead < CLEAN, "switched back in after {gap} s: live {live:.1} dB, ahead {ahead:.1} dB");
+    }
+}
