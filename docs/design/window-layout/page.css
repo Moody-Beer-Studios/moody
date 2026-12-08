@@ -799,3 +799,10 @@ td.k { white-space: nowrap; }
 .tpside .tplays .sbt { padding: 0 6px; }
 .tpside .tpnote { font-size: 10px; color: var(--faint); line-height: 1.35; margin-top: auto; }
 .tpgrid { flex: 1; min-width: 0; position: relative; border-left: 1px solid var(--line); }
+/* templates (#templates): the palette's rows that tick */
+.pal .pq .tplh { flex: none; color: var(--text); font-weight: 600; }
+.pal .prow.tk { cursor: default; }
+.pal .prow.tk .dot { margin-right: 2px; }
+.pal .prow.sep { border-top: 1px solid var(--line); }
+.pal .tick { flex: none; width: 14px; height: 14px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--faint); display: grid; place-items: center; font-size: 10px; line-height: 1; color: var(--bg); }
+.pal .tick.on, .pal .tick.some { background: var(--accent); box-shadow: none; }
