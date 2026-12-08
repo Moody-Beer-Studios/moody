@@ -88,6 +88,15 @@ impl App {
         }
     }
 
+    /// The colour of the track an fx is on, for the dot of its window's track chip: none for
+    /// the master and the monitor.
+    pub(crate) fn fx_place_colour(&self, chain: Option<TrackId>) -> Option<egui::Color32> {
+        let project = self.session.project();
+        let track = project.track(chain?)?;
+        let [r, g, b] = self.track_colour(&project.tracks_flat(), track);
+        Some(egui::Color32::from_rgb(r, g, b))
+    }
+
     /// Runs `f` with the rows of the panel scrolled as window `n`'s are: the panel's code
     /// knows one scroll, the column's.
     fn in_fx_window<R>(&mut self, n: usize, f: impl FnOnce(&mut Self) -> R) -> R {
@@ -337,10 +346,20 @@ impl App {
             // The switch: full while the fx works, a ring while it is bypassed.
             let dot = layout.bypass.center();
             crate::kit::button::bypass(&painter, &t, dot, crate::kit::button::Bypass::Window, !slot.bypass);
-            let owner = self.fx_place_name(chain, layout.fx);
-            let room = layout.close.left() - 6.0 - (layout.bypass.right() + 4.0);
-            let galley = crate::scroll::fitted(&painter, owner, FontId::proportional(11.0), t.text, room);
-            painter.galley(pos2(layout.bypass.right() + 4.0, layout.bar.center().y - galley.size().y * 0.5), galley, t.text);
+            // The fx's name after it, and the track it is on as a chip before the cross.
+            let (owner, colour) = (self.fx_place_name(chain, layout.fx), self.fx_place_colour(chain));
+            let chip_w = crate::kit::button::track_chip_width(&painter, &owner, colour.is_some());
+            let chip_h = crate::kit::button::TRACK_CHIP_H.min(layout.bar.height() - 2.0);
+            let chip = Rect::from_min_size(
+                pos2(layout.close.left() - 4.0 - chip_w, layout.bar.center().y - chip_h * 0.5),
+                vec2(chip_w, chip_h),
+            );
+            crate::kit::button::track_chip(&painter, &t, chip, &owner, colour);
+            let left = layout.bypass.right() + 4.0;
+            let room = chip.left() - 6.0 - left;
+            let title = super::fx_title(self, layout.fx).unwrap_or_else(|| slot.kind.name().to_string());
+            let galley = crate::scroll::fitted(&painter, title, FontId::proportional(12.0), t.text, room);
+            painter.galley(pos2(left, layout.bar.center().y - galley.size().y * 0.5), galley, t.text);
             crate::kit::button::close(&painter, &t, layout.close, crate::kit::State::hovered(layout.close, hover));
         }
     }

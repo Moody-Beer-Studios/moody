@@ -938,6 +938,10 @@ fn a_double_click_on_a_built_in_opens_its_window_which_is_the_columns_panel_and_
     let said = rig.texts_in(window.rect);
     assert!(said.contains(&"fx-window-vocal".to_string()) && said.contains(&"Compressor".to_string()), "{said:?}");
     rig.look_at("windows", window.rect.union(rig.app.fx_window(eq).unwrap().rect).expand(8.0));
+    // Its bar: the switch, the fx's name, and the track as a chip at the right, before the cross.
+    let on_bar = rig.texts_in(window.bar);
+    assert_eq!(on_bar, ["Compressor", "fx-window-vocal"], "{on_bar:?}");
+    rig.look_at("bar", window.bar.expand(4.0));
     // The EQ's lies over it: a press on the compressor's brings it to the front.
     let (name, row) = window.params.rows[0];
     let before = rig.tracks()[0].props.fx[0].clone();

@@ -161,13 +161,17 @@ impl App {
     }
 
     /// What the host bar over the editor of `fx` shows: as a built-in's window's bar, the
-    /// switch and the track it is on (the system's light closes it), in the theme's colours.
+    /// switch, the fx's name and the track it is on as a chip with its colour (the system's
+    /// light closes it), in the theme's colours.
     fn tell_editor_bar(&mut self, fx: FxId) {
         let Some((chain, slot)) = self.find_fx(fx) else { return };
         let t = &self.theme;
         let rgba = |c: egui::Color32| c.to_srgba_unmultiplied();
         let bar = moody_plugins::EditorBar {
+            name: crate::mixer::fx_title(self, fx).unwrap_or_else(|| slot.kind.name().to_string()),
             track: self.fx_place_name(chain, fx),
+            colour: self.fx_place_colour(chain).map(rgba),
+            chip: rgba(t.button),
             works: !slot.bypass,
             // The main window's title bar's ground, so the two frames match.
             ground: rgba(t.panel),
