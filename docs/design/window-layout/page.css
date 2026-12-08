@@ -839,3 +839,8 @@ td.k { white-space: nowrap; }
 .bsel .bpanel { display: grid; grid-template-columns: 300px 1fr 1fr; gap: 0 14px; align-items: start; }
 .bsel .bpanel .bipic { grid-row: span 6; }
 .bsel .bplug { grid-column: 1 / -1; padding: 18px; color: var(--dim); font-size: 11.5px; line-height: 1.6; }
+.bnode .btune { display: flex; align-items: center; gap: 4px; margin-top: auto; height: 26px; padding: 0 5px; border-radius: 4px; background: var(--groove); }
+.bnode .btune b { font: 600 15px var(--f-mono); color: var(--meter); } .bnode .btune b small { font-size: 9px; }
+.bnode .btune .bscale { position: relative; flex: 1; min-width: 36px; height: 8px; border-bottom: 1px solid var(--line); background: linear-gradient(90deg, transparent 47%, color-mix(in srgb, var(--meter) 35%, transparent) 47% 53%, transparent 53%); }
+.bnode .btune .bscale i { position: absolute; top: -2px; width: 2px; height: 10px; background: var(--meter); }
+.bnode .btune em { font: normal 7.5px var(--f-mono); color: var(--dim); white-space: nowrap; }
