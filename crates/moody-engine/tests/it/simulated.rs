@@ -687,6 +687,22 @@ fn the_simulated_device_runs_on_its_own_in_real_time() {
     assert_eq!(engine.pos(), closed);
 }
 
+#[test]
+fn the_simulated_device_standing_in_for_a_real_one_is_woken_for_each_buffer_and_hands_on_its_workgroup() {
+    let mut engine = Engine::simulated(Drive::Device);
+    engine.set_buffer(Some(64)).unwrap();
+    engine.open().unwrap();
+    engine.play();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let load = engine.load();
+    // A buffer of 64 is due every 1.3 ms: woken for each, nearly all of them were called back.
+    assert!(load.callbacks > 150, "{}", load.callbacks);
+    assert!((0.15..1.0).contains(&engine.pos()), "{}", engine.pos());
+    assert_eq!(engine.workgroup().is_some(), cfg!(target_os = "macos"), "a workgroup of its own where the system has them");
+    engine.close();
+    assert!(engine.workgroup().is_none(), "none once it stopped");
+}
+
 /// Delays by a whole number of frames, and says so, to give the graph delay lines.
 struct Late(Vec<f32>, usize);
 
