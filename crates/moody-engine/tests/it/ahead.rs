@@ -8,7 +8,7 @@
 
 use crate::parallel::Song;
 use moody_engine::sim::{BUFFER, RATE};
-use moody_engine::{Engine, Threads};
+use moody_engine::{Engine, StopMode, Threads};
 use moody_model::*;
 use std::time::Instant;
 
@@ -105,14 +105,16 @@ fn an_edit_after_the_rings_is_heard_at_once_and_one_before_them_within_the_horiz
     assert!((edit..most).contains(&heard), "heard at {heard}, edited at {edit}");
 }
 
-/// A stop is made by the renderer where it has got to, so that the fx it ran ahead ring out
-/// from what was heard: the transport plays on to there, the horizon at most, and from there
-/// it is a stop made live at that place, to the bit, tails and all, until the graph rests.
+/// Letting effects ring out, a stop is made by the renderer where it has got to, so that the
+/// fx it ran ahead ring out from what was heard: the transport plays on to there, the
+/// horizon at most, and from there it is a stop made live at that place, to the bit, tails
+/// and all, until the graph rests.
 #[test]
-fn a_stop_rings_out_as_one_made_live_where_the_renderer_made_it() {
+fn a_stop_letting_effects_ring_out_rings_out_as_one_made_live_where_the_renderer_made_it() {
     let song = Song::new(4);
     let secs = |frames: usize| frames as f64 / RATE as f64;
     let mut ahead = engine(&song, HORIZON_MS);
+    ahead.set_stop_mode(StopMode::RingOut);
     ahead.play();
     let mut heard = ahead.advance_heard(1.0);
     ahead.stop();
@@ -140,6 +142,35 @@ fn a_stop_rings_out_as_one_made_live_where_the_renderer_made_it() {
     // Long after, the graph rests, the tracks rendered ahead with it.
     ahead.advance(8.0);
     assert!(ahead.advance_heard(0.1).iter().all(|x| *x == 0.0), "the graph rests once the tails are gone");
+}
+
+/// By default a stop is heard at once, as without anticipation: the transport stands where
+/// it was stopped, what the rings play fades out with the items, and the tails of the fx
+/// rendered ahead are cut where live they ring out.
+#[test]
+fn a_stop_by_default_is_heard_at_once_and_cuts_the_tails_rendered_ahead() {
+    let song = one_track();
+    let secs = |frames: usize| frames as f64 / RATE as f64;
+    let mut ahead = engine(&song, HORIZON_MS);
+    assert_eq!(ahead.stop_mode(), StopMode::Instant);
+    let mut live = engine(&song, 0);
+    let mut heard = vec![];
+    for e in [&mut live, &mut ahead] {
+        e.play();
+        let before = e.advance_heard(1.0);
+        assert!(loudest(&before) > 0.05, "something plays");
+        e.stop();
+        e.advance(secs(BUFFER));
+        assert!(!e.playing(), "stopped within the buffer");
+        heard.push(e.advance_heard(0.5));
+    }
+    assert_eq!(ahead.pos(), live.pos(), "both stand where the stop was made");
+    assert_eq!(ahead.load().misses, 0, "the renderer kept up");
+    let [live, ahead] = &heard[..] else { unreachable!() };
+    assert!(loudest(live) > 0.001, "live, the reverb rings on: {}", loudest(live));
+    // Past the stop's fade of 10 ms.
+    let faded = 2 * RATE as usize / 50;
+    assert_eq!(loudest(&ahead[faded..]), 0.0, "rendered ahead, its tail is cut");
 }
 
 /// One track of noise through a reverb, so that what its fx hold matters.

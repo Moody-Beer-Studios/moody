@@ -45,6 +45,19 @@ pub(crate) const WAIT_SECS: f64 = 0.05;
 /// switched back in on a rendered track still sounds brighter than live for a moment.
 pub(crate) const DEFAULT_MS: u32 = 0;
 
+/// What a stop does to the tracks rendered ahead (Settings, Audio: "When playback stops").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StopMode {
+    /// The transport stops at once, as it does without anticipation; what the rings play
+    /// fades out with the items, and the tails of the fx rendered ahead are cut. The fx
+    /// that run live ring out as ever.
+    #[default]
+    Instant,
+    /// The renderer makes the stop where it has got to, so that every fx rings out from
+    /// what was heard: the stop is heard up to the horizon late.
+    RingOut,
+}
+
 /// Who holds a track's fx in a session.
 pub(crate) const AHEAD: u8 = 0;
 /// The consumer, or the window, wants it live: the renderer still holds it.

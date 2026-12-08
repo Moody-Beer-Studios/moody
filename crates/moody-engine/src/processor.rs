@@ -149,6 +149,8 @@ pub enum Cmd {
     Trackpad(u64),
     /// The rings the tracks rendered ahead play from, or none (`ahead.rs`).
     Ahead(Option<Arc<crate::ahead::Session>>),
+    /// What a stop does to the tracks rendered ahead.
+    StopMode(crate::ahead::StopMode),
 }
 
 /// The monitor section as the audio thread applies it to the master's outputs, and to
@@ -412,6 +414,8 @@ struct Ahead {
     then: Option<(f64, Option<usize>)>,
     /// Consumer: it stood where the renderer did, so the rings ring out with the rest.
     rings_ring: bool,
+    /// Consumer: a stop is the renderer's to make (`StopMode::RingOut`).
+    ring_out: bool,
     /// Renderer: frames of its first buffer after a `Snap`, and whether it has set every
     /// parameter of the tracks it was handed.
     first: usize,
@@ -438,6 +442,7 @@ impl Ahead {
             stop: None,
             then: None,
             rings_ring: false,
+            ring_out: false,
             first: 0,
             tuned: false,
             left: 0,
@@ -618,6 +623,10 @@ impl Processor {
     /// Main thread: mixes with these threads from now on, or on the calling thread alone.
     pub(crate) fn set_pool(&mut self, pool: Option<Arc<Workers>>) {
         self.pool = pool;
+    }
+
+    pub(crate) fn set_stop_mode(&mut self, mode: crate::ahead::StopMode) {
+        self.ahead.ring_out = mode == crate::ahead::StopMode::RingOut;
     }
 
     /// Stops the transport where it was heard, so that the playhead stays where the
@@ -1038,6 +1047,7 @@ impl Processor {
                 }
                 Cmd::Try { track, bytes, frames } => self.midi.try_note(track, bytes, frames),
                 Cmd::Trackpad(track) => self.midi.set_pad(track),
+                Cmd::StopMode(mode) => self.set_stop_mode(mode),
                 Cmd::Ahead(session) => match self.ahead.role {
                     Role::Renderer => {
                         if let Some(old) = std::mem::replace(&mut self.ahead.session, session) {
@@ -1064,7 +1074,8 @@ impl Processor {
     /// to there, the horizon at most. Whether it was asked.
     fn defer_stop(&mut self) -> bool {
         let Some(session) = self.ahead.session.as_ref() else { return false };
-        if self.ahead.role != Role::Consumer || !self.soft || !session.handed() || self.ahead.epoch == 0 || session.starved() {
+        let asked = self.ahead.ring_out && self.ahead.role == Role::Consumer && self.soft;
+        if !asked || !session.handed() || self.ahead.epoch == 0 || session.starved() {
             return false;
         }
         session.ask_stop(self.ahead.epoch);

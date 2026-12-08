@@ -135,6 +135,7 @@ pub struct Engine {
     /// The threads that mix with the device's, and how many there are to be.
     pool: Option<Pool>,
     threads: Threads,
+    stop_mode: crate::ahead::StopMode,
     choice: Choice,
     /// The chosen output and input that failed to open, passed over until the choice
     /// changes or they go away and come back.
@@ -270,6 +271,7 @@ impl Engine {
             room: Room::default(),
             pool,
             threads,
+            stop_mode: Default::default(),
             choice: Choice::default(),
             refused: None,
             refused_input: None,
@@ -369,6 +371,21 @@ impl Engine {
             }
         }
         self.ahead.ms = ms;
+    }
+
+    /// What a stop does to the tracks rendered ahead.
+    pub fn stop_mode(&self) -> crate::ahead::StopMode {
+        self.stop_mode
+    }
+
+    /// Stops at once from now on, the tails of the fx rendered ahead cut, or lets them ring
+    /// out from where the renderer has got to, the stop heard up to the horizon late.
+    pub fn set_stop_mode(&mut self, mode: crate::ahead::StopMode) {
+        self.stop_mode = mode;
+        match self.parked.as_mut() {
+            Some(processor) => processor.set_stop_mode(mode),
+            None => _ = self.control.send(Cmd::StopMode(mode)),
+        }
     }
 
     /// The tracks whose fx's editors are open: they answer at once, so they are live (a
