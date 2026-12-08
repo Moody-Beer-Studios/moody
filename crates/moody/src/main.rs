@@ -4,6 +4,7 @@
 //!   moody render PROJECT [options]
 //!   moody mcp PROJECT
 //!   moody import-reaper SONG.rpp [FOLDER]
+//!   moody bench PROJECT [options]
 //!   moody help [COMMAND]
 //!
 //! Opens the window. A project folder or `.moody` document is opened; each audio file
@@ -15,6 +16,7 @@
 // A window and no console on Windows; what is printed goes to the console it was run from.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod bench;
 mod mcp;
 mod reaper;
 mod render;
@@ -33,6 +35,8 @@ Commands, which run without a window:
   render PROJECT [options]         render a project to files, as the Render panel would
   mcp PROJECT [options]            serve a project to an assistant over the Model Context Protocol
   import-reaper SONG.rpp [FOLDER]  make a Moody project from a Reaper project
+  bench PROJECT [options]          play a project on the simulated device and say how hard the
+                                   audio callback worked
   help [COMMAND]                   this help, or a command's options
 
   -h, --help                       this help; `moody COMMAND --help` for a command's
@@ -58,7 +62,8 @@ enum Asked {
     Unknown(String),
 }
 
-const COMMANDS: [(&str, Run); 3] = [("render", render::main), ("mcp", mcp::main), ("import-reaper", reaper::main)];
+const COMMANDS: [(&str, Run); 4] =
+    [("render", render::main), ("mcp", mcp::main), ("import-reaper", reaper::main), ("bench", bench::main)];
 
 fn command(name: &str) -> Option<Run> {
     COMMANDS.iter().find(|(n, _)| *n == name).map(|&(_, run)| run)
