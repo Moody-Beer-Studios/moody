@@ -202,12 +202,10 @@ impl Audio {
         Ok(Audio::new(rate, channels))
     }
 
-    /// Decodes a file of any kind Moody reads into memory: a WAV, FLAC, or what `decode`
-    /// converts.
+    /// Decodes a file of any kind Moody reads into memory: a WAV, or what `decode` converts.
     pub fn load(path: &Path) -> Result<Audio, Error> {
         match kind(path) {
             Kind::Wav => Self::load_wav(path),
-            Kind::Flac => flac(path).map(|(rate, channels)| Audio::new(rate, channels)),
             Kind::Other => crate::decode::planar(path).map(|(rate, channels)| Audio::new(rate, channels)),
         }
     }
@@ -215,37 +213,11 @@ impl Audio {
 
 enum Kind {
     Wav,
-    Flac,
     Other,
 }
 
 fn kind(path: &Path) -> Kind {
-    let named = |ext: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext));
-    if named("flac") {
-        Kind::Flac
-    } else if crate::decode::kind(path).is_some() {
-        Kind::Other
-    } else {
-        Kind::Wav
-    }
-}
-
-/// The sound of a FLAC file: its rate and its channels.
-fn flac(path: &Path) -> Result<(u32, Vec<Vec<f32>>), Error> {
-    let fail = |e: claxon::Error| Error(format!("{}: {e}", path.display()));
-    let mut reader = claxon::FlacReader::open(path).map_err(fail)?;
-    let info = reader.streaminfo();
-    let scale = 1.0 / (1u64 << (info.bits_per_sample.clamp(1, 32) - 1)) as f32;
-    let mut channels = vec![Vec::with_capacity(info.samples.unwrap_or(0) as usize); info.channels.max(1) as usize];
-    let mut blocks = reader.blocks();
-    let mut buffer = Vec::new();
-    while let Some(block) = blocks.read_next_or_eof(buffer).map_err(fail)? {
-        for (c, channel) in channels.iter_mut().enumerate() {
-            channel.extend(block.channel(c as u32).iter().map(|s| *s as f32 * scale));
-        }
-        buffer = block.into_buffer();
-    }
-    Ok((info.sample_rate, channels))
+    if crate::decode::kind(path).is_some() { Kind::Other } else { Kind::Wav }
 }
 
 /// A WAV file opened: what its header says, and where its samples lie.

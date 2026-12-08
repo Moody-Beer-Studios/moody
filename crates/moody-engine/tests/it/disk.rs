@@ -1,8 +1,6 @@
 //! Sources read from disk (`media.rs`, `reader.rs`): mapped, not decoded into memory, and
 //! in memory before the audio thread reads them.
 
-use flacenc::component::BitRepr;
-use flacenc::error::Verify;
 use moody_engine::{Audio, AudioCache, Drive, Engine, KernelCache, Media, Quality, compile, render};
 use moody_model::*;
 use std::path::{Path, PathBuf};
@@ -40,18 +38,6 @@ fn write_wav(path: &Path, rate: u32, channels: u16, bits: u16, float: bool, secs
     writer.finalize().unwrap();
 }
 
-fn write_flac(path: &Path, rate: u32, channels: usize, secs: f64) {
-    let frames = (secs * rate as f64) as usize;
-    let ints: Vec<i32> =
-        (0..frames).flat_map(|n| (0..channels).map(move |c| (sound(c, n, rate) * 32_767.0).round() as i32)).collect();
-    let config = flacenc::config::Encoder::default().into_verified().unwrap();
-    let source = flacenc::source::MemSource::from_samples(&ints, channels, 16, rate as usize);
-    let stream = flacenc::encode_with_fixed_block_size(&config, source, config.block_size).unwrap();
-    let mut sink = flacenc::bitsink::ByteSink::new();
-    stream.write(&mut sink).unwrap();
-    std::fs::write(path, sink.as_slice()).unwrap();
-}
-
 /// A project with a track for each file of `dir` named, playing it from the start.
 fn project_of(dir: &Path, files: &[&str]) -> Project {
     let mut project = Project::new();
@@ -84,8 +70,7 @@ fn every_kind(dir: &Path, secs: f64) -> Vec<&'static str> {
     write_wav(&dir.join("24.wav"), RATE, 1, 24, false, secs);
     write_wav(&dir.join("float.wav"), RATE, 2, 32, true, secs);
     write_wav(&dir.join("take.wav"), 44_100, 1, 32, true, secs);
-    write_flac(&dir.join("song.flac"), RATE, 2, secs);
-    vec!["16.wav", "24.wav", "float.wav", "take.wav", "song.flac"]
+    vec!["16.wav", "24.wav", "float.wav", "take.wav"]
 }
 
 fn cached(cache_dir: &Path) -> usize {
@@ -103,8 +88,8 @@ fn a_project_opened_twice_decodes_nothing_the_second_time() {
     let mut media = Media::new();
     assert!(media.open(&project, &dir, &first).is_empty());
     // The mono float WAV needs no decoding at all.
-    assert_eq!(first.decoded(), 4);
-    assert_eq!(cached(&cache_dir), 4, "only whole files are left in the cache");
+    assert_eq!(first.decoded(), 3);
+    assert_eq!(cached(&cache_dir), 3, "only whole files are left in the cache");
 
     let second = AudioCache::new(&cache_dir);
     let mut again = Media::new();

@@ -16,8 +16,6 @@ hound = "3.5.1"
 # Sources are files mapped into memory, not decoded into it (`media.rs`). In the build
 # already, through the window; MIT or Apache-2.0.
 memmap2 = "0.9"
-# FLAC sources, decoded once into the audio cache: Apache-2.0, pure Rust.
-claxon = "0.4"
 # MIDI ports (ARCHITECTURE §2): CoreMIDI, ALSA, WinMM behind one API. MIT.
 midir = "0.11"
 rtrb = "0.4.1"
@@ -44,6 +42,8 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 [dev-dependencies]
 moody-core = { path = "../moody-core" }
 serde_json.workspace = true
+# Reads the FLAC files a render writes back, to check them: Apache-2.0, pure Rust.
+claxon = "0.4"
 tempfile = "3.27.0"
 # The pictures of what a test hears (`tests/it/hear.rs`). In the build already, for the
 # window's tests.

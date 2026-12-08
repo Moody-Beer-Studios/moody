@@ -58,7 +58,7 @@ impl Song {
             Op::AddSource(Source { id, path: String::new(), hash: String::new(), rate: RATE, channels: 1, frames })
                 .apply(&mut song.project)
                 .unwrap();
-            song.media.insert(id, Audio { rate: RATE, channels: vec![samples] });
+            song.media.insert(id, Audio { rate: RATE, channels: vec![samples.into()] });
             song.sources.push(id);
         }
         let aux = song.track(None, None, |t| t.props.fx = vec![fx("reverb", &[("decay", 0.4)])]);
