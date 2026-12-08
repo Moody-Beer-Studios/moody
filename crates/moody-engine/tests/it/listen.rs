@@ -1195,3 +1195,34 @@ fn a_tremolo_on_eighths_swells_on_each_eighth_of_the_song() {
         assert!((top - bottom - 10.5).abs() < 1.5, "eighth {n}: {top:.1} then {bottom:.1} dB");
     }
 }
+
+// ---- The drives: overdrive, distortion, fuzz ------------------------------------------
+
+#[test]
+fn the_drives_on_a_strummed_guitar_lift_it_without_reaching_full_scale() {
+    // A drive compresses: the quiet end of each strum comes up, so the whole is louder, but
+    // its peaks stay well under full scale at the default level.
+    let dry = strums(4.0);
+    let level = rms_db(&dry);
+    let cases: [(&str, &[(&str, f64)]); 6] = [
+        ("overdrive", &[]),
+        ("overdrive-clean", &[("drive", 25.0), ("clean", 50.0)]),
+        ("distortion", &[]),
+        ("distortion-opamp", &[("clip", 2.0)]),
+        ("fuzz", &[]),
+        ("fuzz-octave-starved", &[("octave", 1.0), ("bias", 40.0)]),
+    ];
+    for (name, params) in cases {
+        let kind = name.split('-').next().unwrap();
+        let mut doc = Doc::of(dry.clone());
+        doc.track(None, true, |p| p.fx = vec![fx(kind, params)]);
+        let mut engine = doc.engine();
+        engine.play();
+        let heard = engine.advance_heard(4.0);
+        hear("listen-drives", name, &heard, RATE);
+        let wet = rms_db(&mono(&heard));
+        let peak = heard.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+        assert!(wet > level - 3.0 && wet < level + 15.0, "{name}: {wet:.1} against {level:.1} dB");
+        assert!(peak < 0.7, "{name}: peak {peak}");
+    }
+}

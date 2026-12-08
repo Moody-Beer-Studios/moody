@@ -4,6 +4,7 @@
 use super::*;
 use crate::gestures::mixer as places;
 use crate::gestures::{Kind, Place};
+use moody_dsp::fx::drive::Kind as DriveKind;
 use moody_dsp::fx::tuner;
 
 /// A pitch heard less clearly than this is not shown; a note is held this long after the
@@ -718,6 +719,9 @@ impl App {
             "pitch_delay" => fxview::draw_pitch_delay(painter, t, view, &value, readout.as_deref()),
             "reverse_delay" => fxview::draw_reverse_delay(painter, t, view, &value, readout.as_deref()),
             "stutter" => fxview::draw_stutter(painter, t, view, &value, readout.as_deref()),
+            "overdrive" => fxview::draw_drive(painter, t, view, DriveKind::Overdrive, &value, readout.as_deref()),
+            "distortion" => fxview::draw_drive(painter, t, view, DriveKind::Distortion, &value, readout.as_deref()),
+            "fuzz" => fxview::draw_drive(painter, t, view, DriveKind::Fuzz, &value, readout.as_deref()),
             "chorus" => fxview::draw_chorus(painter, t, view, &value),
             "flanger" => fxview::draw_flanger(painter, t, view, &value),
             "phaser" => fxview::draw_phaser(painter, t, view, &value),
