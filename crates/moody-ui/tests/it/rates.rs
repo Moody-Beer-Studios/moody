@@ -5,6 +5,7 @@
 use crate::rig::*;
 use eframe::egui::Key;
 use moody_engine::SimSpec;
+use moody_engine::sim::PLUCK_EVERY;
 use std::time::{Duration, Instant};
 
 /// One track with an item of a constant 0.1 from 0 to 3 s, on a built-in pair and a
@@ -26,13 +27,22 @@ fn record(rig: &mut Rig, at: f64) {
         rig.wait(0.25);
     }
     rig.key(Key::R, NONE);
-    // The post-roll runs on the wall clock.
+    // The post-roll runs on the wall clock, so how much the device ran in it varies.
     let deadline = Instant::now() + Duration::from_secs(10);
+    let mut ran = 0.0;
     while rig.app.recording() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));
         rig.wait(0.02);
+        ran += 0.02;
     }
     assert!(!rig.app.recording());
+    // Run it on to a whole number of plucks, so that what follows meets them where it
+    // always does: a meter read a quarter second late, or a punch point that a pluck's
+    // attack falls just before (R-10), failed one run in a few on a busy machine.
+    let pad = (ran / PLUCK_EVERY).ceil() * PLUCK_EVERY - ran;
+    if pad > 1e-9 {
+        rig.wait(pad);
+    }
     while rig.app.loading() > 0 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(5));
         rig.frame(vec![], NONE);
@@ -79,11 +89,18 @@ fn a_take_after_the_input_changed_to_another_rate_is_as_loud_as_its_meter_and_pl
     // The status line says the input's rate, as it is not the output's.
     let input = rig.app.layout().status_input.expect("the status line says the input");
     assert_eq!(rig.texts_in(input), ["Jam", "44.1 kHz"]);
-    // A pluck begins every half second: the meter is read just after one has.
-    for _ in 0..3 {
-        rig.wait(0.25);
+    // A pluck begins every half second, at a phase the wall-clock post-roll above leaves
+    // open: the meter falls 5 dB in a quarter of a second, so it is read every frame for
+    // half a second and its highest is the pluck's peak.
+    rig.wait(0.25);
+    let mut meter = rig.meter(0);
+    for _ in 0..30 {
+        rig.wait(1.0 / 60.0);
+        let now = rig.meter(0);
+        if now.db[0] > meter.db[0] {
+            meter = now;
+        }
     }
-    let meter = rig.meter(0);
     assert!(meter.input && meter.db[0] > -7.0 && meter.db[0] < -5.0, "the meter shows the new input: {meter:?}");
 
     for at in [10.0, 20.0] {
