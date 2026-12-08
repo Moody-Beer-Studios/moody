@@ -326,7 +326,8 @@ fn pick_up(dir: &Path, reports: &Path, previous_log: Option<&Path>) -> usize {
     let mark = dir.join("looked");
     let since = fs::metadata(&mark).and_then(|m| m.modified()).ok();
     let _ = fs::create_dir_all(dir);
-    let _ = fs::write(&mark, "");
+    // Not empty: Windows leaves the time of an empty file that is emptied again as it was.
+    let _ = fs::write(&mark, format!("{:?}", std::time::SystemTime::now()));
     let Some(since) = since else { return 0 };
     let Ok(entries) = fs::read_dir(reports) else { return 0 };
     let mut kept = 0;

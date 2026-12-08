@@ -118,6 +118,23 @@ pub use trackpad::Layout as PadLayout;
 
 use eframe::egui;
 
+/// Fonts beyond the system's fallback, which the window and the tests' rig both add. On
+/// Windows that fallback asks only the generic families (Segoe UI, its emoji, Cambria Math),
+/// none of which has ⌫ or ♩: Segoe UI Symbol does. Elsewhere it adds nothing.
+pub fn add_fonts(ctx: &egui::Context) {
+    if cfg!(windows) {
+        let fonts = std::env::var_os("WINDIR").map_or_else(|| "C:\\Windows".into(), std::path::PathBuf::from).join("Fonts");
+        if let Ok(data) = std::fs::read(fonts.join("seguisym.ttf")) {
+            let lowest = |family| egui::InsertFontFamily { family, priority: egui::FontPriority::Lowest };
+            ctx.add_font(egui::FontInsert::new(
+                "Segoe UI Symbol",
+                egui::FontData::from_owned(data),
+                vec![lowest(egui::FontFamily::Proportional), lowest(egui::FontFamily::Monospace)],
+            ));
+        }
+    }
+}
+
 /// Opens the window and runs until it is closed.
 pub fn run(options: Options) -> Result<(), String> {
     let native = eframe::NativeOptions {
@@ -136,6 +153,7 @@ pub fn run(options: Options) -> Result<(), String> {
     let create = move |cc: &eframe::CreationContext<'_>| {
         // ⌘= / ⌘- belong to the timeline, not to egui's whole-interface zoom.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        add_fonts(&cc.egui_ctx);
         let mut app = App::new(options);
         // The trackpad's fingers are read in the real window only, once its drums play.
         app.trackpad.in_window(cc.egui_ctx.clone());

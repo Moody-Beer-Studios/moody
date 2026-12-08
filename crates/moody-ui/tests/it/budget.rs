@@ -133,9 +133,9 @@ fn a_sixty_track_project_shows_its_timeline_within_two_seconds() {
     assert_eq!(app.session().project().all_tracks().len(), TRACKS);
     assert!(app.loading() > 0, "the audio is still loading when the timeline is first shown");
     println!("60 tracks shown after {shown:?}, {} files still loading", app.loading());
-    // SPEC B-4 allows 2 s; debug builds take 0.15 to 0.35 s, so 1 s catches a regression
-    // without flaking.
-    assert!(shown < Duration::from_secs(1), "opening took {shown:?}");
+    // SPEC B-4 allows 2 s. Debug builds take 0.15 to 0.35 s alone, but over 1 s on CI's
+    // macOS runner beside the other tests: the SPEC's own limit is what does not flake.
+    assert!(shown < Duration::from_secs(2), "opening took {shown:?}");
 
     // The peaks fill in afterwards.
     let deadline = Instant::now() + Duration::from_secs(120);
