@@ -107,7 +107,12 @@ step=$SECONDS
 run "$logs/test.log" cargo test $profile $scope --no-fail-fast
 tests=$?
 took $step
-grep -E '^test result|FAILED|panicked|^error' "$logs/test.log" | grep -v '^test result: ok\.'
+# A panic's message too (up to six lines): on CI the log is out of reach.
+awk '/^test result: ok\./ { next }
+     /panicked/ { print; m = 6; next }
+     m > 0 && /^(note: |stack backtrace:|$|thread |test |---- )/ { m = 0 }
+     m > 0 { print "    " $0; m--; next }
+     /^test result|FAILED|^error/ { print }' "$logs/test.log"
 awk '/^test result/ { for (i = 1; i < NF; i++) { if ($(i + 1) ~ /^passed/) p += $i; if ($(i + 1) ~ /^ignored/) g += $i } }
      END { printf "%d passed, %d ignored\n", p, g }' "$logs/test.log"
 if [ "$tests" -ne 0 ]; then
