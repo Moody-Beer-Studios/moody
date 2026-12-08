@@ -373,8 +373,8 @@ Decisions:
   recorded over, played from the trackpad or the window, nor has an fx window open:
   `PlanTrack::live`, `Graph::ahead`, `Engine::set_live_tracks`) is rendered by a second
   processor, the renderer, on a thread of its own with a pool of its own, up to the horizon
-  ahead (`Engine::set_anticipate`, `MOODY_ANTICIPATE_MS`; 200 ms on a device, 0 off; off on
-  the simulated device unless set, where tests hear edits at once). Each start makes a
+  ahead (`Engine::set_anticipate`, `MOODY_ANTICIPATE_MS`, in ms, 0 off; off by default until it
+  has been heard on a Mac, and on the simulated device, where tests hear edits at once). Each start makes a
   session: a ring per track, holding its signal after its fx and before its sends and
   fader. The device's processor (the consumer) reads a track's block from its ring and
   then runs its sends, fader, pan, mute and meter live, so these answer at once, as every

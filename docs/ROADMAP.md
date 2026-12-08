@@ -1494,8 +1494,10 @@ mode built on arrangements, several projects open at once.
   as live to the bit. A track armed while playing goes live without a gap; a
   renderer that falls behind leaves its tracks silent and counts the misses
   (`Load::misses`). On the simulated device (`ahead::timing`, 69 tracks, 64 frames): 615 µs
-  a callback with every track live, 76 µs with the rest rendered ahead. Off with
-  `MOODY_ANTICIPATE_MS=0` or `Engine::set_anticipate(0)`; no setting in the window yet. Not
+  a callback with every track live, 76 µs with the rest rendered ahead. Off by default
+  for now: on with `MOODY_ANTICIPATE_MS=200` or `Engine::set_anticipate`; no setting in the
+  window yet. Before it is on by default: `listen::an_fx_bypassed_by_hand_is_crossfaded`
+  hears a reverb switched back in on a rendered track brighter than live for 0.25 s. Not
   yet on a Mac, nor heard on a real device: whether a start or a seek waits noticeably for
   the first rendered blocks (50 ms at most), and whether a stop up to 200 ms late is felt.
 

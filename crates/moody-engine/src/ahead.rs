@@ -40,8 +40,10 @@ use std::time::Duration;
 /// transport goes and the rendered tracks are missed until they come.
 pub(crate) const WAIT_SECS: f64 = 0.05;
 
-/// The horizon a device's engine renders ahead by, unless `MOODY_ANTICIPATE_MS` says.
-pub(crate) const DEFAULT_MS: u32 = 200;
+/// The horizon a device's engine renders ahead by, unless `MOODY_ANTICIPATE_MS` says. Off
+/// until it has been heard on a Mac: a stop is heard up to the horizon late, and a reverb
+/// switched back in on a rendered track still sounds brighter than live for a moment.
+pub(crate) const DEFAULT_MS: u32 = 0;
 
 /// Who holds a track's fx in a session.
 pub(crate) const AHEAD: u8 = 0;
