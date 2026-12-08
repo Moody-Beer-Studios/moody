@@ -2,7 +2,7 @@
 //! is the engine's business (ARCHITECTURE §7); this is only what the document stores and
 //! the rule that routing never loops.
 
-use crate::{Error, FxId, Project, SendId, Track, TrackId};
+use crate::{Board, Error, FxId, Project, SendId, Track, TrackId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -16,6 +16,9 @@ pub struct FxSlot {
     /// A sound file the processor plays from, by its path: a convolution's response.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
+    /// A pedal board's graph: only a "board" has one, and one without is In straight to Out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<Box<Board>>,
 }
 
 /// What a slot runs. Externally tagged, so that a plug-in is another kind and the files
@@ -116,7 +119,15 @@ impl FxKind {
 
 impl FxSlot {
     pub fn new(kind: FxKind) -> Self {
-        Self { id: FxId::new(), kind, bypass: false, file: None }
+        Self { id: FxId::new(), kind, bypass: false, file: None, board: None }
+    }
+
+    /// A board's graph, In straight to Out where it has none.
+    pub fn board(&self) -> std::borrow::Cow<'_, Board> {
+        match &self.board {
+            Some(b) => std::borrow::Cow::Borrowed(b),
+            None => std::borrow::Cow::Owned(Board::default()),
+        }
     }
 }
 
@@ -257,6 +268,9 @@ pub(crate) fn check_chain(fx: &[FxSlot]) -> Result<(), Error> {
             }
             FxKind::Plugin { id, .. } if id.is_empty() => return Err(Error::Invalid("a plug-in fx needs an id".into())),
             FxKind::Plugin { .. } => {}
+        }
+        if let Some(board) = &slot.board {
+            board.check()?;
         }
     }
     Ok(())

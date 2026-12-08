@@ -948,6 +948,9 @@ fn chain(
 /// plug-in's its number.
 fn param_id(slot: &FxSlot, param: &str) -> Option<u32> {
     match &slot.kind {
+        moody_model::FxKind::Builtin { name, .. } if name == moody_model::board::BOARD => {
+            crate::rack::board_param_id(&slot.board(), param)
+        }
         moody_model::FxKind::Builtin { name, .. } => moody_dsp::fx::builtin(name)?.param(param).map(|d| d.id),
         moody_model::FxKind::Plugin { .. } => param.parse().ok(),
     }

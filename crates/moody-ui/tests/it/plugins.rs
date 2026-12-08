@@ -141,6 +141,7 @@ const BUILT_INS: &[&str] = &[
     "Wah",
     "Octaver",
     "Synth",
+    "Pedal board",
     "Utility",
     "Tuner",
     "Analyser",
@@ -173,6 +174,7 @@ fn the_plus_row_offers_moodys_own_then_every_plugin_with_its_vendor() {
             &["Amp"; 2],
             &["Filter"],
             &["Pitch"; 2],
+            &["Guitar"],
             &["Utility", "Meter", "Meter", "Meter"],
             &["Moody · CLAP"; 3],
             &["instrument · Moody · CLAP"]

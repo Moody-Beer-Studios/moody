@@ -929,6 +929,8 @@ mod tests {
                     "comment.",
                     // A drum part's recipe is its own, as its notes are (16b).
                     "follow.",
+                    // A pedal board is an fx: its graph is the board's own.
+                    "board.",
                 ])
                 .any(|prefix| id.starts_with(prefix))
         };

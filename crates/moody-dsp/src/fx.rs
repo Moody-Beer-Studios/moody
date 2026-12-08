@@ -4,6 +4,7 @@
 
 pub mod amp;
 pub mod analyser;
+pub mod board;
 pub mod cab;
 pub mod chorus;
 pub mod cloud;
@@ -97,6 +98,10 @@ pub trait Fx: Send {
     /// hosted plug-in.
     fn readout(&self) -> Option<Arc<Readout>> {
         None
+    }
+    /// The readouts of what it holds, by the id each has in it: a pedal board's nodes'.
+    fn node_readouts(&self) -> Vec<(u32, Arc<Readout>)> {
+        Vec::new()
     }
     /// Whether it plays notes: an instrument. Asked off the audio thread, once it is made.
     fn takes_notes(&self) -> bool {
@@ -234,6 +239,7 @@ impl Builtin {
             "amp" | "cab" => "Amp",
             "wah" => "Filter",
             "octaver" | "synth" => "Pitch",
+            "board" => "Guitar",
             "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "cloud" => "Reverb",
             "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" | "granular_delay" | "stutter" => "Delay",
             "chorus" | "flanger" | "phaser" | "vibrato" | "tremolo" => "Modulation",
@@ -323,6 +329,7 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin { name: "wah", title: "Wah", params: wah::PARAMS, make: || Box::new(wah::Wah::default()) },
     Builtin { name: "octaver", title: "Octaver", params: octaver::PARAMS, make: || Box::new(octaver::Octaver::default()) },
     Builtin { name: "synth", title: "Synth", params: synth::PARAMS, make: || Box::new(synth::Synth::default()) },
+    Builtin { name: "board", title: "Pedal board", params: board::PARAMS, make: || Box::new(board::Board::empty()) },
     Builtin { name: "utility", title: "Utility", params: utility::PARAMS, make: || Box::new(utility::Utility::default()) },
     Builtin { name: "tuner", title: "Tuner", params: tuner::PARAMS, make: || Box::new(tuner::Tuner::default()) },
     Builtin { name: "analyser", title: "Analyser", params: analyser::PARAMS, make: || Box::new(analyser::Analyser::default()) },
@@ -336,6 +343,11 @@ pub const BUILTINS: &[Builtin] = &[
 
 pub fn builtin(name: &str) -> Option<&'static Builtin> {
     BUILTINS.iter().find(|b| b.name == name)
+}
+
+/// A built-in, or a node only a pedal board has (a Split, a Mix).
+pub fn builtin_or_node(name: &str) -> Option<&'static Builtin> {
+    builtin(name).or_else(|| board::NODES.iter().find(|b| b.name == name))
 }
 
 /// How long a level change takes, so that moving a fader does not click.

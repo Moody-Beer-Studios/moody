@@ -3,6 +3,7 @@
 
 mod arrangement;
 pub mod automation;
+pub mod board;
 mod click;
 pub mod comments;
 pub mod devicemap;
@@ -32,6 +33,7 @@ pub use arrangement::{Arrangement, Entry, Leg, MAX_REPEATS};
 pub use automation::{
     AutoLane, AutoMode, AutoOwner, AutoPoint, AutoTarget, Automation, FADER_FLOOR_DB, FADER_TOP_DB, Law, fader_db, fader_pos,
 };
+pub use board::{Board, Cable, Exposed, Node, ValueKey};
 pub use click::{BarClick, CLICK_LEVELS, Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
 pub use comments::{
     ASSISTANT, ASSISTANT_NAME, Comments, Conversation, Event, Message, Proposal, Said, Target, What, mark_names, name_mark,

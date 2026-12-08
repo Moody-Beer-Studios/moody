@@ -282,6 +282,7 @@ fn the_plus_row_adds_utility_through_the_palette() {
         "Wah",
         "Octaver",
         "Synth",
+        "Pedal board",
         "Utility",
         "Tuner",
         "Analyser",

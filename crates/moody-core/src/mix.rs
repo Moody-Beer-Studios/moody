@@ -140,7 +140,7 @@ fn unfreeze(t: &mut Txn, a: &Args) -> Result<(), Error> {
 
 /// An fx chain: a track's, or the master's.
 #[derive(Clone, Copy, PartialEq)]
-enum Chain {
+pub(crate) enum Chain {
     Track(TrackId),
     Master,
 }
@@ -174,14 +174,14 @@ fn track_arg(t: &Txn, text: &str) -> Result<TrackId, Error> {
     }
 }
 
-fn chain_of(t: &Txn, chain: Chain) -> Vec<FxSlot> {
+pub(crate) fn chain_of(t: &Txn, chain: Chain) -> Vec<FxSlot> {
     match chain {
         Chain::Track(id) => t.project().track(id).map(|track| track.props.fx.clone()).unwrap_or_default(),
         Chain::Master => t.project().props.master.fx.clone(),
     }
 }
 
-fn set_chain(t: &mut Txn, chain: Chain, fx: Vec<FxSlot>) -> Result<(), Error> {
+pub(crate) fn set_chain(t: &mut Txn, chain: Chain, fx: Vec<FxSlot>) -> Result<(), Error> {
     if fx == chain_of(t, chain) {
         return Ok(());
     }
@@ -207,7 +207,7 @@ fn each_one(t: &mut Txn, id: TrackId, change: impl FnOnce(&mut moody_model::Trac
 }
 
 /// The chain the fx is in, and where in it.
-fn find_fx(t: &Txn, text: &str) -> Result<(Chain, usize), Error> {
+pub(crate) fn find_fx(t: &Txn, text: &str) -> Result<(Chain, usize), Error> {
     let id: FxId = text.trim().parse().map_err(|_| Error::Refused(format!("not an fx id: \"{text}\"")))?;
     let tracks = t.project().tracks_flat();
     let on_track = tracks
@@ -224,7 +224,7 @@ fn place(index: f64, len: usize) -> usize {
 
 /// What `kind` names: a built-in, with its parameters at their defaults, or an installed
 /// plug-in (`clap:<id>`, `vst3:<class id>`), in the state it starts in.
-fn fx_kind(t: &Txn, kind: &str) -> Result<FxKind, Error> {
+pub(crate) fn fx_kind(t: &Txn, kind: &str) -> Result<FxKind, Error> {
     if let Some((format, id)) = kind.split_once(':') {
         let installed = t.installed.iter().find(|p| p.format.prefix() == format && p.id == id);
         return match installed {
@@ -353,6 +353,15 @@ fn set_param_list(t: &mut Txn, a: &Args) -> Result<(), Error> {
 fn set_params(t: &mut Txn, fx_id: &str, values: &[(String, f64)]) -> Result<(), Error> {
     let (chain, at) = find_fx(t, fx_id)?;
     let mut fx = chain_of(t, chain);
+    if crate::board::is_board(&fx[at]) {
+        for (key, value) in values {
+            if !value.is_finite() {
+                return Err(Error::Refused(format!("not a number for \"{key}\"")));
+            }
+            crate::board::set_value(&mut fx[at], key, *value)?;
+        }
+        return set_chain(t, chain, fx);
+    }
     let FxKind::Builtin { name, params } = &mut fx[at].kind else {
         return Err(Error::Refused("a plug-in's parameters are set in the plug-in, and kept in its state".into()));
     };

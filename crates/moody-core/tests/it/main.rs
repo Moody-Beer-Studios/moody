@@ -6,6 +6,7 @@ mod arrangements;
 mod attacks;
 mod automation;
 mod between_notes;
+mod board;
 mod comments;
 mod controllers;
 mod crossfades;

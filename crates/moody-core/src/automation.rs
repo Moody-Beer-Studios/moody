@@ -493,6 +493,17 @@ pub(crate) fn scale(t: &Txn, owner: AutoOwner, target: &AutoTarget) -> Result<Au
         AutoTarget::Param { fx, param } => {
             let slot = slot_of(t, owner, *fx).ok_or_else(|| Error::Refused(format!("there is no fx {fx} here")))?;
             match &slot.kind {
+                FxKind::Builtin { .. } if crate::board::is_board(&slot) => {
+                    let (desc, title) = crate::board::desc_of(&slot.board(), param)?;
+                    let law = if desc.unit.stepped() {
+                        Law::Step
+                    } else if desc.unit.skewed() && desc.min > 0.0 {
+                        Law::Log
+                    } else {
+                        Law::Linear
+                    };
+                    Ok(AutoLane::new(target.clone(), format!("Pedal board › {title}"), law, desc.min, desc.max))
+                }
                 FxKind::Builtin { name, .. } => {
                     let known = builtin(name).ok_or_else(|| Error::Refused(format!("this Moody has no built-in \"{name}\"")))?;
                     let Some(desc) = known.param(param) else {
