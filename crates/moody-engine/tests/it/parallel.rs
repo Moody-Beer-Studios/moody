@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 const SECS: f64 = 3.0;
 
-fn noise(seed: u32, secs: f64) -> Vec<f32> {
+pub(crate) fn noise(seed: u32, secs: f64) -> Vec<f32> {
     let mut x = seed.max(1);
     (0..(secs * RATE as f64) as usize)
         .map(|_| {
@@ -37,9 +37,9 @@ fn lane(target: AutoTarget, points: &[(f64, f64)]) -> AutoLane {
     lane
 }
 
-struct Song {
-    project: Project,
-    media: Media,
+pub(crate) struct Song {
+    pub project: Project,
+    pub media: Media,
     sources: Vec<SourceId>,
     heard: Arc<Heard>,
 }
@@ -47,7 +47,7 @@ struct Song {
 impl Song {
     /// Folders, sends, lanes, mono, an instrument and a latent fx, and `plain` tracks more of
     /// noise through an EQ, so that there is work to share.
-    fn new(plain: usize) -> Self {
+    pub(crate) fn new(plain: usize) -> Self {
         let heard = Arc::new(Heard::default());
         heard.log.lock().unwrap().reserve(1 << 16);
         let mut song = Song { project: Project::new(), media: Media::new(), sources: Vec::new(), heard };
@@ -100,7 +100,7 @@ impl Song {
         song
     }
 
-    fn track(&mut self, parent: Option<TrackId>, source: Option<usize>, change: impl FnOnce(&mut Track)) -> TrackId {
+    pub(crate) fn track(&mut self, parent: Option<TrackId>, source: Option<usize>, change: impl FnOnce(&mut Track)) -> TrackId {
         let mut track = Track::new("Track");
         change(&mut track);
         let (id, lane) = (track.id, track.lanes[0].id);
@@ -115,7 +115,7 @@ impl Song {
         id
     }
 
-    fn engine(&self, threads: Threads) -> Engine {
+    pub(crate) fn engine(&self, threads: Threads) -> Engine {
         let mut engine = Engine::simulated(Drive::Stepped);
         engine.set_threads(threads);
         engine.set_fx_factory(factory(self.heard.clone()));

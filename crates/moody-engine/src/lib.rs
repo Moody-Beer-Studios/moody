@@ -2,6 +2,7 @@
 //! rate; a processor plays the plan on the audio thread, or renders it offline. Positions
 //! are seconds until the last moment, so no rate is special (E-1, E-2).
 
+mod ahead;
 mod auto;
 mod capture;
 mod click;

@@ -6,6 +6,7 @@
 //! the simulated devices (`sim`), which never touch a real one and answer at once.
 
 use crate::Error;
+use crate::ahead::Anticipation;
 use crate::auto::Touches;
 use crate::capture::{CAPTURE_SECS, CaptureSpec, Captured};
 use crate::device::{Load, Stats};
@@ -169,6 +170,10 @@ pub struct Engine {
     midi_polled: Instant,
     /// Has what plays next of the mapped sources in memory (`reader.rs`).
     reader: crate::reader::Reader,
+    /// The tracks rendered ahead of the device (`ahead.rs`), and what the renderer has
+    /// buffers for.
+    ahead: Anticipation,
+    ahead_room: Room,
 }
 
 impl Default for Engine {
@@ -238,6 +243,13 @@ impl Engine {
         // A device stepped by hand has no clock for a thread to keep ahead of.
         let by_hand = sim.as_ref().is_some_and(|s| s.drive() == Drive::Stepped);
         let reader = crate::reader::Reader::new(control.shared.clone(), by_hand);
+        processor.consume();
+        // Off on the simulated device unless asked for: its tests hear edits at once.
+        let ms = Anticipation::from_env(if sim.is_some() { 0 } else { crate::ahead::DEFAULT_MS });
+        let mut ahead = Anticipation::new(ms);
+        if ms > 0 {
+            ahead.start(Arc::new(Plan::empty(48_000.0)), by_hand, threads);
+        }
         Self {
             real,
             sim,
@@ -279,11 +291,16 @@ impl Engine {
             midi,
             midi_polled: Instant::now(),
             reader,
+            ahead,
+            ahead_room: Room::default(),
         }
     }
 
     fn compile(&mut self, rate: f64) -> Arc<Plan> {
         let plan = self.compile_plan(rate);
+        let ahead = plan.tracks.iter().zip(&plan.graph.ahead).filter(|(_, a)| **a);
+        self.ahead.eligible = ahead.map(|(t, _)| t.id).collect();
+        self.hand_renderer(&plan);
         // What the plan reads is in memory before it plays: while it plays, a moment's
         // wait here is better than the audio thread waiting for the disk (B-5).
         self.reader.set_spans(crate::reader::spans(&plan));
@@ -309,6 +326,61 @@ impl Engine {
             ),
             None => Plan::empty(rate),
         })
+    }
+
+    /// Hands `plan` to the renderer, with room for it first, before the device's processor
+    /// has it: what the renderer lets go of, the plans it saw have tuned.
+    fn hand_renderer(&mut self, plan: &Arc<Plan>) {
+        if !self.ahead.on() {
+            return;
+        }
+        if !self.ahead_room.fits(plan.room()) {
+            let room = self.ahead_room.grown(plan.room());
+            if self.ahead.send(Cmd::Scratch(Box::new(Scratch::new(room)))) {
+                self.ahead_room = room;
+            }
+        }
+        self.ahead.send(Cmd::Plan(plan.clone()));
+        self.ahead.pump();
+    }
+
+    /// How far ahead of the device the tracks that nothing live reaches are rendered,
+    /// milliseconds; 0 when they are not (`ahead.rs`).
+    pub fn anticipate(&self) -> u32 {
+        if self.ahead.on() { self.ahead.ms } else { 0 }
+    }
+
+    /// Renders ahead by `ms` from the next start on; 0 plays every track live.
+    pub fn set_anticipate(&mut self, ms: u32) {
+        match ms {
+            0 => {
+                if self.ahead.on() {
+                    self.control.send(Cmd::Ahead(None));
+                    self.ahead.end();
+                }
+            }
+            ms => {
+                self.ahead.ms = ms;
+                if !self.ahead.on() {
+                    self.ahead_room = Room::default();
+                    self.ahead.start(Arc::new(Plan::empty(48_000.0)), self.stepped(), self.threads);
+                    self.recompile();
+                }
+            }
+        }
+        self.ahead.ms = ms;
+    }
+
+    /// The tracks whose fx's editors are open: they answer at once, so they are live (a
+    /// track rendered ahead goes live within the horizon) and stay so at the next start.
+    pub fn set_live_tracks(&mut self, tracks: Vec<TrackId>) {
+        self.ahead.set_live(tracks);
+    }
+
+    /// Tests: the renderer gets no time from now on, or gets it again.
+    #[doc(hidden)]
+    pub fn starve_ahead(&mut self, starve: bool) {
+        self.ahead.set_starve(starve);
     }
 
     /// Compiles for the running stream, if there is one, and hands the plan over, with
@@ -420,6 +492,8 @@ impl Engine {
     /// takes what the audio thread gave back.
     pub fn restart_fx(&mut self, id: FxId) -> bool {
         self.control.collect_garbage();
+        self.ahead.pump();
+        self.ahead.collect_garbage();
         let held = self.rack.holding(id);
         if self.rack.restart(id) {
             if held {
@@ -441,6 +515,8 @@ impl Engine {
     /// the audio thread gave back. Nothing plays it until `return_fx`.
     pub fn lend_fx(&mut self, id: FxId) -> Lend {
         self.control.collect_garbage();
+        self.ahead.pump();
+        self.ahead.collect_garbage();
         let asked = self.rack.lending_of(id);
         match self.rack.lend(id) {
             Lend::Waiting if !asked => {
@@ -929,6 +1005,8 @@ impl Engine {
     pub fn tick(&mut self) -> Vec<Event> {
         let mut events = Vec::new();
         self.control.collect_garbage();
+        self.ahead.pump();
+        self.ahead.collect_garbage();
         if self.kernels.take_planned() {
             self.recompile();
         }
@@ -1096,6 +1174,17 @@ impl Engine {
     /// Starts the transport, once what plays first is in memory (or after a moment).
     pub fn play(&mut self) {
         self.reader.read(None, true);
+        // A start makes the session the renderer renders until the next: the tracks it
+        // may render now, which the device's processor hands over before it starts.
+        if let Some(rate) = self.rate().filter(|_| self.ahead.on() && !self.playing()) {
+            let session = self.ahead.session(rate as f64);
+            if session.is_some() || self.ahead.session.is_some() {
+                self.ahead.send(Cmd::Ahead(session.clone()));
+                self.ahead.pump();
+                self.ahead.set_session(session.clone());
+                self.control.send(Cmd::Ahead(session));
+            }
+        }
         self.control.send(Cmd::Play);
     }
 
@@ -1111,6 +1200,7 @@ impl Engine {
 
     pub fn set_loop(&mut self, range: Option<(f64, f64)>) {
         self.reader.set_loop(range.map(|r| r.0));
+        self.ahead.send(Cmd::Loop(range));
         self.control.send(Cmd::Loop(range));
     }
 
@@ -1120,6 +1210,7 @@ impl Engine {
     /// it plays straight on. A loop comes before the route.
     pub fn set_route(&mut self, legs: Option<Vec<(f64, f64)>>) {
         self.reader.set_legs(legs.iter().flatten().map(|l| l.0).collect());
+        self.ahead.send(Cmd::Route(legs.clone().map(|legs| Box::new(crate::processor::Route(legs)))));
         self.control.send(Cmd::Route(legs.map(|legs| Box::new(crate::processor::Route(legs)))));
     }
 
@@ -1138,8 +1229,7 @@ impl Engine {
     /// Moves the transport to `secs` in the `leg`th stretch of the route.
     pub fn seek_leg(&mut self, leg: usize, secs: f64) {
         self.reader.read(Some(secs), true);
-        self.control.send(Cmd::Seek(secs));
-        self.control.send(Cmd::Leg(leg));
+        self.control.send(Cmd::SeekLeg(secs, leg));
     }
 
     /// Where the song was heard to be at the last audio callback, seconds: the transport,
@@ -1216,7 +1306,12 @@ impl Engine {
 
     /// How hard the audio callback is working, since the stream started.
     pub fn load(&self) -> Load {
-        Load { late_reads: self.reader.late(), ..self.stats.load(self.rate().unwrap_or(0)) }
+        Load {
+            late_reads: self.reader.late(),
+            misses: self.ahead.misses(),
+            ahead: self.ahead.busy(),
+            ..self.stats.load(self.rate().unwrap_or(0))
+        }
     }
 
     /// How far past the playhead the mapped sources the plan plays are in memory,
@@ -1506,6 +1601,8 @@ impl Engine {
     pub fn try_note(&mut self, track: TrackId, ch: u8, pitch: u8, vel: u8, secs: f64) {
         let Some(rate) = self.rate() else { return };
         let frames = (secs.clamp(0.02, 10.0) * rate as f64) as u32;
+        // Played from the window: the track answers live from here on.
+        self.ahead.want(track);
         self.control.send(Cmd::Try { track: crate::midi::track_key(track), bytes: [0x90 | (ch & 15), pitch & 127, vel], frames });
     }
 
@@ -1548,6 +1645,7 @@ impl Engine {
     /// that track hears the Trackpad port armed or not, and step input hears it too.
     pub fn set_trackpad(&mut self, track: Option<TrackId>) {
         self.midi.set_pad(track);
+        self.ahead.set_pad(track);
         if track.is_some() {
             self.open_midi();
         }
@@ -1653,6 +1751,8 @@ mod tests {
         let mut out = vec![0.0f32; 4_800 * 2];
         for block in out.chunks_mut(480 * 2) {
             processor.process(block, 2);
+            // As a device paces its callbacks: the renderer has its thread meanwhile.
+            std::thread::sleep(Duration::from_millis(10));
         }
         let loudest = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
         assert!(loudest > 0.1, "the output is silent until the next edit (loudest {loudest})");
