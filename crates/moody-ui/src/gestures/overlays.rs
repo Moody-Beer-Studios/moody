@@ -47,6 +47,7 @@ pub(crate) const STATUS_REST: Place = Place(Zone::StatusLine, "The line elsewher
 const P: Zone = Zone::Palette;
 pub(crate) const PALETTE_ACTION: Place = Place(P, "Line of the list of actions");
 pub(crate) const PALETTE_CHOICE: Place = Place(P, "Line of a list of choices");
+pub(crate) const PALETTE_TICK: Place = Place(P, "Line of a list to tick");
 pub(crate) const PALETTE_ARGUMENT: Place = Place(P, "Row of an argument");
 pub(crate) const PALETTE_REST: Place = Place(P, "Palette elsewhere");
 pub(crate) const PALETTE_BESIDE: Place = Place(P, "Beside the palette");
@@ -205,6 +206,7 @@ const ACTED: &[Place] = &[
     STATUS_REST,
     PALETTE_ACTION,
     PALETTE_CHOICE,
+    PALETTE_TICK,
     PALETTE_BESIDE,
     MENU_LINE,
     MENU_SUB,
@@ -276,6 +278,7 @@ const LEFT_ONLY: &[Place] = &[
     STATUS_REST,
     PALETTE_ACTION,
     PALETTE_CHOICE,
+    PALETTE_TICK,
     PALETTE_ARGUMENT,
     PALETTE_REST,
     PALETTE_BESIDE,
@@ -404,7 +407,8 @@ pub(crate) const LINES: &[Gesture] = &[
     // The palette.
     on(&[PALETTE_ACTION], Click, Keys::ANY, "Runs the action, or goes on to its arguments, as Enter does on that line. On the press."),
     on(&[PALETTE_CHOICE], Click, Keys::ANY, "Runs the action with that choice as its argument. On the press."),
-    on(&[PALETTE_ACTION, PALETTE_CHOICE], Hover, Keys::ANY, "A move onto a line wholly in sight highlights it, as the arrows do; where the pointer rests as the palette opens highlights nothing."),
+    on(&[PALETTE_TICK], Click, Keys::ANY, "Ticks or unticks the line, as Space does; a line with lines under it (a folder) and all of them. On the press."),
+    on(&[PALETTE_ACTION, PALETTE_CHOICE, PALETTE_TICK], Hover, Keys::ANY, "A move onto a line wholly in sight highlights it, as the arrows do; where the pointer rests as the palette opens highlights nothing."),
     on(&[PALETTE_ARGUMENT], Click, Keys::ANY, "Puts the caret in that argument's field. Nothing runs."),
     nothing(&[PALETTE_REST], Click, Keys::ANY, "the field typed in, the hint at the foot and the rim take no press, and the palette stays open"),
     on(&[PALETTE_BESIDE], Click, Keys::ANY, "Closes the palette. The press goes no further: nothing under it reacts."),

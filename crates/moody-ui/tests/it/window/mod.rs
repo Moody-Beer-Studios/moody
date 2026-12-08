@@ -48,6 +48,7 @@ mod status;
 mod stretch;
 mod takes;
 mod tasks;
+mod templates;
 mod topbar;
 mod tracklist;
 mod tracks;

@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 223 on 2026-12-08 (`#templates`: the song, tempo and sections, chosen apart from the set-up).
+Pulled from Version 225 on 2026-12-08 (`#templates`: as built, with what is not built yet).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

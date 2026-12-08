@@ -120,6 +120,15 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         "File",
         &[
             &["project.new", "project.open", "project.open_recent"],
+            &[
+                "›Templates",
+                "project.save_template",
+                "project.open_template",
+                "project.remove_template",
+                "-",
+                "project.reveal_templates",
+                "‹",
+            ],
             &["project.save", "project.save_as", "project.save_version", "project.open_copy"],
             &["project.import"],
             &[
@@ -377,7 +386,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     (
         "Track",
         &[
-            &["track.add", "track.add_instrument", "track.add_from_preset"],
+            &["track.add", "track.add_instrument", "›Tracks from…", "track.add_from_preset", "track.import", "‹"],
             &["track.select_previous", "track.select_next"],
             &["track.rename", "track.set_colour", "track.set_gain", "track.set_pan"],
             &[

@@ -86,6 +86,8 @@ enum Mode {
         /// The choices were made while plug-ins were being scanned: more may come.
         scanning: bool,
     },
+    /// Ticking rows of a list (`ticks.rs`): several of a choice.
+    Tick(crate::ticks::Ticks),
     /// Waiting for the key to bind an action to. `taken` is a key that was pressed and
     /// already does something else, with what it does: pressing it again moves it.
     Bind {
@@ -198,6 +200,25 @@ impl App {
         }
     }
 
+    /// Asks a question whose rows are ticked (`ticks.rs`): `question` over `rows`, the
+    /// ticked members going to `param` as a list and the rows that stand for an argument
+    /// setting it, when Enter runs `id` with `given`. Escape answers nothing.
+    pub(crate) fn ask_ticks(
+        &mut self,
+        id: &str,
+        given: Value,
+        param: &'static str,
+        rows: Vec<crate::ticks::Tick>,
+        question: String,
+        counted: &'static str,
+    ) {
+        let Some(entry) = self.entry_of(id) else { return };
+        self.open_palette();
+        if let Some(palette) = &mut self.palette {
+            palette.mode = Mode::Tick(crate::ticks::Ticks::new(entry, given, param, rows, question, counted));
+        }
+    }
+
     /// How the palette asks for what `entry` still needs besides `given`: a list to choose
     /// from when that is one argument whose values are known, else the fields of all of
     /// them, with those in `given` filled in.
@@ -248,6 +269,7 @@ impl App {
             .or_else(|| self.arrangement_choices(id, param))
             .or_else(|| self.monitor_fx_choices(id, param))
             .or_else(|| self.guide_choices(id, param))
+            .or_else(|| self.template_name_choices(id, param))
     }
 
     /// The tracks a timing action can follow: those that hold none of the selected items
@@ -416,6 +438,16 @@ impl App {
                             query.insert(&text);
                             palette.selected = 0;
                         }
+                        // Space ticks the lit row; the rest narrows.
+                        Mode::Tick(ticks) if text == " " => {
+                            if let Some(&n) = ticks.shown().get(palette.selected) {
+                                ticks.toggle(n);
+                            }
+                        }
+                        Mode::Tick(ticks) => {
+                            ticks.query.insert(&text);
+                            palette.selected = 0;
+                        }
                         Mode::Bind { .. } => {}
                     }
                     palette.note.clear();
@@ -432,6 +464,7 @@ impl App {
         }
         let shown = match &palette.mode {
             Mode::Choose { query, choices, .. } => Self::chosen(query.text(), choices).len(),
+            Mode::Tick(ticks) => ticks.shown().len(),
             _ => self.matches(palette.query.text()).len(),
         };
         palette.selected = palette.selected.min(shown.saturating_sub(1));
@@ -541,6 +574,39 @@ impl App {
                     _ => {}
                 }
             }
+            Mode::Tick(ticks) => {
+                let shown = ticks.shown().len();
+                if key == Key::A && modifiers.command {
+                    ticks.toggle_all();
+                    return true;
+                }
+                let typed = ticks.query.text().len();
+                if key != Key::Space && ticks.query.key(key, modifiers) {
+                    if ticks.query.text().len() != typed {
+                        palette.selected = 0;
+                    }
+                    return true;
+                }
+                match key {
+                    Key::Escape => {
+                        let (id, given) = (ticks.entry.id, ticks.given.clone());
+                        self.palette = None;
+                        self.ticks_escaped(id, &given);
+                        return false;
+                    }
+                    Key::ArrowDown => palette.selected = (palette.selected + 1).min(shown.saturating_sub(1)),
+                    Key::ArrowUp => palette.selected = palette.selected.saturating_sub(1),
+                    Key::Enter => match ticks.answer() {
+                        Ok(args) => {
+                            let entry = ticks.entry;
+                            self.run_from_palette(entry, args);
+                            return false;
+                        }
+                        Err(why) => palette.note = why,
+                    },
+                    _ => {}
+                }
+            }
             Mode::Bind { entry, taken } => {
                 if key == Key::Escape {
                     next = Some(Mode::Search);
@@ -589,11 +655,12 @@ impl App {
         let found = self.matches(palette.query.text());
         let chosen = match &palette.mode {
             Mode::Choose { query, choices, .. } => Self::chosen(query.text(), choices),
+            Mode::Tick(ticks) => ticks.shown(),
             _ => Vec::new(),
         };
         let count = match &palette.mode {
             Mode::Search => found.len(),
-            Mode::Choose { .. } => chosen.len(),
+            Mode::Choose { .. } | Mode::Tick(_) => chosen.len(),
             _ => 0,
         };
         // The wheel scrolls a long list by points; the highlight stays among the lines
@@ -614,7 +681,7 @@ impl App {
         let room = ROW_H * ROWS as f32;
         let most = ROW_H * count.saturating_sub(ROWS) as f32;
         if turned != 0.0 {
-            if matches!(palette.mode, Mode::Search | Mode::Choose { .. }) {
+            if matches!(palette.mode, Mode::Search | Mode::Choose { .. } | Mode::Tick(_)) {
                 self.did(places::PALETTE_OPEN, Gest::Wheel);
             }
             palette.scroll = (palette.scroll - turned).clamp(0.0, most);
@@ -629,11 +696,11 @@ impl App {
         let cut = palette.scroll - top_n as f32 * ROW_H;
         let lines = match &palette.mode {
             Mode::Search => found.len().saturating_sub(top_n).min(ROWS + 1),
-            Mode::Choose { .. } => chosen.len().saturating_sub(top_n).min(ROWS + 1),
+            Mode::Choose { .. } | Mode::Tick(_) => chosen.len().saturating_sub(top_n).min(ROWS + 1),
             Mode::Options { entry, .. } => entry.params.len(),
             Mode::Bind { .. } => 0,
         };
-        let scrolled = matches!(palette.mode, Mode::Search | Mode::Choose { .. });
+        let scrolled = matches!(palette.mode, Mode::Search | Mode::Choose { .. } | Mode::Tick(_));
         let width = WIDTH.min(screen.width() - 16.0);
         let (left, top) = (screen.center().x - width * 0.5, screen.top() + (screen.height() * 0.14).max(48.0));
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("palette")));
@@ -730,6 +797,13 @@ impl App {
                     self.did(places::PALETTE_CHOICE, Gest::Click);
                     self.run_from_palette(entry, args);
                     return;
+                }
+                (Mode::Tick(ticks), Some(row)) => {
+                    self.did(places::PALETTE_TICK, Gest::Click);
+                    palette.selected = top_n + row;
+                    if let Some(&n) = chosen.get(palette.selected) {
+                        ticks.toggle(n);
+                    }
                 }
                 _ => self.press_on(places::PALETTE_REST),
             }
@@ -898,6 +972,56 @@ impl App {
                 }
                 foot
             }
+            Mode::Tick(ticks) => {
+                let font = FontId::proportional(15.0);
+                let title = text(head, Align2::LEFT_CENTER, &ticks.head(), FontId::proportional(13.0), t.text);
+                let at = pos2(title.right() + 12.0, head.y);
+                if ticks.query.is_empty() {
+                    let placeholder = text(at, Align2::LEFT_CENTER, "type to narrow", font, t.faint);
+                    caret(placeholder.left() - 2.0, placeholder);
+                } else {
+                    let typed = text(at, Align2::LEFT_CENTER, ticks.query.text(), font.clone(), t.text);
+                    caret(typed.left() + ticks.query.caret_offset(&painter, &font) + 1.0, typed);
+                }
+                for (n, (row, &at)) in palette.rows.iter().zip(&chosen[top_n..]).enumerate() {
+                    let (painter, text) = (&rows, &row_text);
+                    if top_n + n == palette.selected {
+                        painter.rect_filled(row.shrink2(vec2(4.0, 1.0)), 4.0, t.line);
+                    }
+                    let tick = &ticks.rows[at];
+                    let y = row.center().y;
+                    if tick.apart && top_n + n > 0 {
+                        painter.line_segment([pos2(left, row.top()), pos2(left + width, row.top())], Stroke::new(1.0, t.line));
+                    }
+                    // The box: filled in the accent when ticked, a dash when some inside are.
+                    let side = 14.0;
+                    let boxed = Rect::from_center_size(pos2(left + 14.0 + side * 0.5, y), vec2(side, side));
+                    let some = ticks.some(at);
+                    let fill = if tick.fixed { t.accent.gamma_multiply(0.45) } else { t.accent };
+                    if tick.on || some {
+                        painter.rect_filled(boxed, 3.0, fill);
+                        let mark = if tick.on { "✓" } else { "–" };
+                        text(boxed.center(), Align2::CENTER_CENTER, mark, FontId::proportional(10.0), t.panel);
+                    } else {
+                        painter.rect_stroke(boxed, 3.0, Stroke::new(1.0, t.faint), egui::StrokeKind::Inside);
+                    }
+                    let mut x = boxed.right() + 10.0 + tick.depth as f32 * 16.0;
+                    if let Some(colour) = tick.colour {
+                        painter.circle_filled(pos2(x + 3.0, y), 3.0, colour);
+                        x += 12.0;
+                    }
+                    let colour = if ticks.holds(at) || tick.arg.is_some() { t.text } else { t.dim };
+                    let title = text(pos2(x, y), Align2::LEFT_CENTER, &tick.title, body.clone(), colour);
+                    if !tick.note.is_empty() {
+                        text(pos2(title.right() + 8.0, y), Align2::LEFT_CENTER, &tick.note, small.clone(), t.faint);
+                    }
+                }
+                match chosen.is_empty() {
+                    true => "Nothing matches".to_string(),
+                    false if ticks.counted.is_empty() => "Space ticks · Enter goes on · Esc goes back".to_string(),
+                    false => "Space ticks · ⌘A all or none · type to narrow · Enter goes on · Esc goes back".to_string(),
+                }
+            }
             Mode::Bind { entry, taken } => {
                 let ask = format!("Press the key for {}", entry.title);
                 text(head, Align2::LEFT_CENTER, &ask, FontId::proportional(15.0), t.text);
@@ -948,6 +1072,7 @@ impl App {
         let field = match &palette.mode {
             Mode::Options { values, field, .. } => &values[*field],
             Mode::Choose { query, .. } => query,
+            Mode::Tick(ticks) => &ticks.query,
             _ => &palette.query,
         };
         Some((field.text(), field.caret()))
@@ -969,6 +1094,14 @@ impl App {
     /// the top edge cuts, when it cuts one.
     pub fn palette_top(&self) -> Option<usize> {
         self.palette.as_ref().map(|palette| (palette.scroll / ROW_H).floor() as usize)
+    }
+
+    /// The rows of the open palette's list to tick, as shown: each title with whether it
+    /// is ticked, and its first line.
+    pub fn palette_ticks(&self) -> Option<(String, Vec<(String, bool)>)> {
+        let Mode::Tick(ticks) = &self.palette.as_ref()?.mode else { return None };
+        let rows = ticks.shown().into_iter().map(|n| (ticks.rows[n].title.clone(), ticks.rows[n].on)).collect();
+        Some((ticks.head(), rows))
     }
 
     /// What the open palette last had to say.

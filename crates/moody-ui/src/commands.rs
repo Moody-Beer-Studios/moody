@@ -246,6 +246,29 @@ const SAVE_SCRIPT_PARAMS: &[Param] = &[Param::text("folder", "The folder the scr
 const OPEN_PARAMS: &[Param] = &[Param::text("path", "A project's folder or its document: else it is chosen", Some(""))];
 /// A recent project; without it the palette lists them (S-12).
 const RECENT_PARAMS: &[Param] = &[Param::text("path", "A recent project's folder: else they are listed", Some(""))];
+/// A new project from a template (`#templates`): what is not given is asked.
+const NEW_PROJECT_PARAMS: &[Param] = &[
+    Param::text("template", "The template to start from, by name, or - for an empty idea: else it is asked", Some("")),
+    Param::text(
+        "tracks",
+        "The template's tracks to start with: ids by commas, all, or - for none: else they are ticked",
+        Some(""),
+    ),
+    Param::text("song", "Whether the template's song comes too: yes or no", Some("yes")),
+];
+const SAVE_TEMPLATE_PARAMS: &[Param] = &[
+    Param::text("name", "What the template is called: else it is asked", Some("")),
+    Param::text("song", "Whether it keeps the song (tempo, signature, key, sections): yes or no, else it is asked", Some("")),
+    Param::text("items", "Whether it keeps the items with their recordings: yes or no, else it is asked", Some("")),
+    Param::flag("replace", "Whether a template of that name is replaced", Some(false)),
+];
+const TEMPLATE_NAME_PARAMS: &[Param] = &[Param::text("name", "The template, by name", None)];
+const IMPORT_TRACKS_PARAMS: &[Param] = &[
+    Param::text("from", "A template by name, or a project's folder: else they are listed", Some("")),
+    Param::text("tracks", "Its tracks to import: ids by commas, or - for none: else they are ticked", Some("")),
+    Param::text("items", "Whether their items come too: yes or no", Some("no")),
+    Param::text("song", "Whether its song takes the place of this one's: yes or no", Some("no")),
+];
 /// Where an idea is to be kept; without it the system's chooser asks (S-11).
 const SAVE_PARAMS: &[Param] =
     &[Param::text("path", "For an idea, the folder to keep it in, which it is named after: else it is asked", Some(""))];
@@ -262,7 +285,42 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("transport.stop_and_return", "Stop the other way from Space", "return, go back, stop, stay"),
     command("transport.toggle_loop", "Loop the range", "repeat, cycle, loop playback"),
     command(crate::topbar::PRE_ROLL, "Pre-roll on or off", "count in, lead in, bars before recording, preroll"),
-    command("project.new", "New project", "new idea, start, fresh, blank, empty, song"),
+    Command {
+        id: crate::templates::NEW,
+        title: "New project",
+        also: "new idea, start, fresh, blank, empty, song, template, start from a template",
+        params: NEW_PROJECT_PARAMS,
+        listed: true,
+    },
+    Command {
+        id: crate::templates::SAVE,
+        title: "Save as template…",
+        also: "template, set-up, keep as a start, start songs from, band template",
+        params: SAVE_TEMPLATE_PARAMS,
+        listed: true,
+    },
+    Command {
+        id: crate::templates::OPEN,
+        title: "Open a template…",
+        also: "edit template, change template, templates",
+        params: TEMPLATE_NAME_PARAMS,
+        listed: true,
+    },
+    Command {
+        id: crate::templates::REMOVE,
+        title: "Remove a template…",
+        also: "delete template, templates, trash",
+        params: TEMPLATE_NAME_PARAMS,
+        listed: true,
+    },
+    command(crate::templates::REVEAL, "Show the templates in the Finder", "templates folder, reveal, where are templates"),
+    Command {
+        id: crate::templates::IMPORT,
+        title: "Import tracks…",
+        also: "tracks from a template, tracks from a project, bring tracks, template, copy tracks between projects, song from",
+        params: IMPORT_TRACKS_PARAMS,
+        listed: true,
+    },
     Command { id: "project.open", title: "Open…", also: "open project, load, song, folder", params: OPEN_PARAMS, listed: true },
     Command {
         id: "project.open_recent",
