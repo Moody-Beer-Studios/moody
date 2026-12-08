@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 215 on 2026-12-08 (`#items`: a click item's ticks; `#plugins`: the inspector's colour picker; `#rest`: Settings › Keys' Find by key; with the templates and guitar sections other threads published).
+Pulled from Version 217 on 2026-12-08 (`#guitar`: the pedal board as a graph of fx with Split and Mix, plug-ins in it; nam-rs for .nam captures).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
