@@ -894,3 +894,32 @@ fn the_modulation_effects_draw_their_sweeps_and_the_tremolo_its_bar() {
         rig.key(Key::Escape, Modifiers::NONE);
     }
 }
+
+#[test]
+fn the_drives_draw_their_curve_and_their_tone() {
+    let mut rig = Rig::simulated("look-drives", vec![wav("look-drives-one.wav")]);
+    let wants: [(&str, &str, &[&str]); 3] = [
+        ("overdrive", "", &["Mids up", "tone", "Tight", "300 Hz"]),
+        ("distortion", "clip=2", &["Op-amp", "Clip"]),
+        ("fuzz", "octave=1 bias=60 gate=-90", &["Octave · bias 60 %", "Off"]),
+    ];
+    rig.open_mixer();
+    rig.key(Key::Space, Modifiers::NONE);
+    for (n, (kind, values, want)) in wants.into_iter().enumerate() {
+        rig.on_track(0, "fx.add", serde_json::json!({ "kind": kind }));
+        if !values.is_empty() {
+            let args = serde_json::json!({ "fx": rig.tracks()[0].props.fx[n].id.to_string(), "values": values });
+            rig.app.session_mut().run("fx.set_params", args).unwrap();
+        }
+        rig.wait(0.3);
+        rig.click(rig.strip(0).fx[n].1.center(), Modifiers::NONE);
+        rig.wait(0.3);
+        let params = rig.mixer().params.unwrap();
+        rig.look_at(kind, params.rect);
+        let texts = rig.texts_in(params.rect);
+        for want in want {
+            assert!(texts.iter().any(|t| t == want), "{kind}: {want} in {texts:?}");
+        }
+        rig.key(Key::Escape, Modifiers::NONE);
+    }
+}

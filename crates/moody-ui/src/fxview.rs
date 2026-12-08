@@ -6,8 +6,10 @@
 //! what the values mean and what the sound is doing. Nothing here changes any state: the
 //! mixer takes the pointer, and asks here where things are.
 
+mod drives;
 mod modulation;
 
+pub(crate) use drives::draw_drive;
 pub(crate) use modulation::{draw_chorus, draw_flanger, draw_phaser, draw_tremolo, draw_vibrato};
 
 use crate::mixer::db_text;
@@ -28,7 +30,7 @@ pub(crate) fn panel_width(name: &str) -> f32 {
         "compressor" | "loudness" | "gate" | "tuner" => 236.0,
         "limiter" | "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "saturator" => 220.0,
         "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" | "granular_delay" | "stutter" => 220.0,
-        "chorus" | "flanger" | "phaser" | "vibrato" | "tremolo" => 220.0,
+        "chorus" | "flanger" | "phaser" | "vibrato" | "tremolo" | "overdrive" | "distortion" | "fuzz" => 220.0,
         _ => 196.0,
     }
 }
@@ -47,6 +49,7 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "delay" | "tape" | "pitch_delay" | "reverse_delay" | "stutter" => 80.0,
         "multi_tap" | "granular_delay" => 96.0,
         "chorus" | "flanger" | "phaser" | "vibrato" | "tremolo" => 80.0,
+        "overdrive" | "distortion" | "fuzz" => 88.0,
         "saturator" => (height - 100.0).clamp(80.0, 120.0),
         "tuner" => 112.0,
         // The analyser's spectrum takes what its three rows leave; the loudness meter has
@@ -64,7 +67,8 @@ pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String 
         ("compressor", "sidechain_hp")
         | ("reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution", "low_cut")
         | ("delay" | "pitch_delay" | "reverse_delay" | "multi_tap", "low_cut")
-        | ("gate", "key_hp") => value <= desc.min + 0.5,
+        | ("gate", "key_hp")
+        | ("fuzz", "gate") => value <= desc.min + 0.5,
         ("reverb" | "shimmer" | "spring" | "gated" | "reverse" | "convolution", "high_cut")
         | ("delay" | "pitch_delay" | "reverse_delay" | "multi_tap", "high_cut")
         | ("gate", "key_lp") => value >= desc.max - 0.5,

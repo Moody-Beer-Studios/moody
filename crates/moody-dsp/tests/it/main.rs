@@ -1,6 +1,7 @@
 //! moody-dsp's integration tests, in one binary: each file a module.
 
 mod delays;
+mod drives;
 mod fx;
 mod modulation;
 mod pitch;

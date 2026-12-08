@@ -8,6 +8,7 @@ pub mod cloud;
 pub mod compressor;
 pub mod convolution;
 pub mod delay;
+pub mod drive;
 pub mod eq;
 pub mod flanger;
 pub mod gate;
@@ -17,6 +18,7 @@ pub mod lfo;
 pub mod limiter;
 pub mod loudness;
 pub mod multi_tap;
+pub mod oversample;
 pub mod phaser;
 pub mod pitch_delay;
 pub mod plate;
@@ -220,7 +222,7 @@ impl Builtin {
         match self.name {
             "eq" => "Equaliser",
             "compressor" | "limiter" | "gate" => "Dynamics",
-            "saturator" => "Distortion",
+            "saturator" | "overdrive" | "distortion" | "fuzz" => "Distortion",
             "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "cloud" => "Reverb",
             "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" | "granular_delay" | "stutter" => "Delay",
             "chorus" | "flanger" | "phaser" | "vibrato" | "tremolo" => "Modulation",
@@ -287,6 +289,19 @@ pub const BUILTINS: &[Builtin] = &[
         make: || Box::new(granular_delay::GranularDelay::default()),
     },
     Builtin { name: "stutter", title: "Stutter", params: stutter::PARAMS, make: || Box::new(stutter::Stutter::default()) },
+    Builtin {
+        name: "overdrive",
+        title: "Overdrive",
+        params: drive::overdrive::PARAMS,
+        make: || Box::new(drive::Drive::new(drive::Kind::Overdrive)),
+    },
+    Builtin {
+        name: "distortion",
+        title: "Distortion",
+        params: drive::distortion::PARAMS,
+        make: || Box::new(drive::Drive::new(drive::Kind::Distortion)),
+    },
+    Builtin { name: "fuzz", title: "Fuzz", params: drive::fuzz::PARAMS, make: || Box::new(drive::Drive::new(drive::Kind::Fuzz)) },
     Builtin { name: "chorus", title: "Chorus", params: chorus::PARAMS, make: || Box::new(chorus::Chorus::default()) },
     Builtin { name: "flanger", title: "Flanger", params: flanger::PARAMS, make: || Box::new(flanger::Flanger::default()) },
     Builtin { name: "phaser", title: "Phaser", params: phaser::PARAMS, make: || Box::new(phaser::Phaser::default()) },
