@@ -58,7 +58,7 @@ impl Rig {
         let mut channels = vec![noise(secs, seed), noise(secs, seed + 1)];
         channels.truncate(if self.mono { 1 } else { 2 });
         let (frames, count) = (channels[0].len() as u64, channels.len() as u16);
-        self.media.insert(id, Audio { rate: RATE, channels });
+        self.media.insert(id, Audio::new(RATE, channels));
         let source = Source { id, path: String::new(), hash: format!("n{seed}"), rate: RATE, channels: count, frames };
         let take = Recorded { track: self.track, source, file_start: from - 2.0, from, until };
         add_recordings(&mut self.s, vec![take]).unwrap()[0]

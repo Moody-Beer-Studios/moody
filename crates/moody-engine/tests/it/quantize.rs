@@ -46,7 +46,7 @@ fn kit(n: usize, audio: &[f32], invert: bool) -> Kit {
     let source = Source { id, path: String::new(), hash: String::new(), rate: RATE, channels: 1, frames };
     s.set_analysis(id, Arc::new(Analysis::of(RATE, &[audio.to_vec()])));
     let mut media = Media::new();
-    media.insert(id, Audio { rate: RATE, channels: vec![audio.to_vec()] });
+    media.insert(id, Audio::new(RATE, vec![audio.to_vec()]));
     let (mut tracks, mut items) = (Vec::new(), Vec::new());
     s.edit("Set up", |t| {
         t.apply(Op::AddSource(source))?;

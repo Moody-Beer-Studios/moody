@@ -1947,28 +1947,15 @@ fn play(
             false => ((t0 - item.start + offset) * src_rate, 1.0),
             true => ((offset + item.end - t0) * src_rate - src_rate / rate, -1.0),
         };
-        let Some(left) = audio.channels.first() else { continue };
-        let right = audio.channels.get(1);
+        let Some(left) = audio.channels.first().map(|c| &c[..]) else { continue };
+        let right = audio.channels.get(1).map(|c| &c[..]);
         if let Some(tune) = tune {
-            let read =
-                Read { kernel: kernel.as_deref(), left, right: right.map(Vec::as_slice), base, step: dir * src_rate / rate };
+            let read = Read { kernel: kernel.as_deref(), left, right, base, step: dir * src_rate / rate };
             play_tuned(tune, warp.as_ref(), speed.as_ref(), &read, src_rate, (a, b), g, l, r);
             continue;
         }
         if let Some(warp) = warp {
-            play_warped(
-                warp,
-                kernel.as_deref(),
-                left,
-                right.map(Vec::as_slice),
-                base,
-                dir * src_rate / rate,
-                src_rate,
-                (a, b),
-                g,
-                l,
-                r,
-            );
+            play_warped(warp, kernel.as_deref(), left, right, base, dir * src_rate / rate, src_rate, (a, b), g, l, r);
             continue;
         }
         if let Some(speed) = speed {

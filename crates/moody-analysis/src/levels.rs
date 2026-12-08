@@ -17,15 +17,15 @@ pub struct Levels {
 }
 
 impl Levels {
-    pub fn measure(rate: u32, channels: &[Vec<f32>]) -> Self {
+    pub fn measure(rate: u32, channels: &[impl AsRef<[f32]>]) -> Self {
         let step = ((rate as f64 * 0.01).round() as usize).max(1);
-        let frames = channels.first().map_or(0, Vec::len);
+        let frames = channels.first().map_or(0, |c| c.as_ref().len());
         let mut energies = vec![0.0f64; frames.div_ceil(step)];
         // A mono file is heard in both channels.
         let weight = if channels.len() == 1 { 2.0 } else { 1.0 };
         for channel in channels.iter().take(2) {
             let mut k = KWeight::new(rate as f64);
-            for (i, x) in channel.iter().enumerate() {
+            for (i, x) in channel.as_ref().iter().enumerate() {
                 let w = k.tick(*x as f64);
                 energies[i / step] += w * w * weight;
             }

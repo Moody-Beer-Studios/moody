@@ -167,6 +167,8 @@ pub struct Engine {
     /// The MIDI ports, recording and capture (`midi_io.rs`).
     midi: crate::midi_io::MidiIo,
     midi_polled: Instant,
+    /// Has what plays next of the mapped sources in memory (`reader.rs`).
+    reader: crate::reader::Reader,
 }
 
 impl Default for Engine {
@@ -233,6 +235,9 @@ impl Engine {
         let mut midi = crate::midi_io::MidiIo::new(sim.as_ref().map(|s| s.midi.clone()));
         midi.set_heard(control.heard.take());
         midi.set_out(control.midi_out.take());
+        // A device stepped by hand has no clock for a thread to keep ahead of.
+        let by_hand = sim.as_ref().is_some_and(|s| s.drive() == Drive::Stepped);
+        let reader = crate::reader::Reader::new(control.shared.clone(), by_hand);
         Self {
             real,
             sim,
@@ -273,10 +278,20 @@ impl Engine {
             playhead: None,
             midi,
             midi_polled: Instant::now(),
+            reader,
         }
     }
 
     fn compile(&mut self, rate: f64) -> Arc<Plan> {
+        let plan = self.compile_plan(rate);
+        // What the plan reads is in memory before it plays: while it plays, a moment's
+        // wait here is better than the audio thread waiting for the disk (B-5).
+        self.reader.set_spans(crate::reader::spans(&plan));
+        self.reader.read(None, self.control.shared.playing());
+        plan
+    }
+
+    fn compile_plan(&mut self, rate: f64) -> Arc<Plan> {
         Arc::new(match &self.doc {
             Some(doc) => compile_metered(
                 &doc.project,
@@ -598,6 +613,7 @@ impl Engine {
         let slice = sim::RATE as u64 / 4;
         while left > 0 {
             let n = left.min(slice);
+            self.reader.pump();
             sim.advance(n, heard.as_deref_mut(), all);
             left -= n;
             self.midi.pump();
@@ -1077,7 +1093,9 @@ impl Engine {
         self.open()
     }
 
+    /// Starts the transport, once what plays first is in memory (or after a moment).
     pub fn play(&mut self) {
+        self.reader.read(None, true);
         self.control.send(Cmd::Play);
     }
 
@@ -1085,11 +1103,14 @@ impl Engine {
         self.control.send(Cmd::Stop);
     }
 
+    /// Moves the transport, once what plays there is in memory (or after a moment).
     pub fn seek(&mut self, secs: f64) {
+        self.reader.read(Some(secs), true);
         self.control.send(Cmd::Seek(secs));
     }
 
     pub fn set_loop(&mut self, range: Option<(f64, f64)>) {
+        self.reader.set_loop(range.map(|r| r.0));
         self.control.send(Cmd::Loop(range));
     }
 
@@ -1098,6 +1119,7 @@ impl Engine {
     /// the stretch that holds it, the nearest from the one it was in; while it is in none
     /// it plays straight on. A loop comes before the route.
     pub fn set_route(&mut self, legs: Option<Vec<(f64, f64)>>) {
+        self.reader.set_legs(legs.iter().flatten().map(|l| l.0).collect());
         self.control.send(Cmd::Route(legs.map(|legs| Box::new(crate::processor::Route(legs)))));
     }
 
@@ -1115,6 +1137,7 @@ impl Engine {
 
     /// Moves the transport to `secs` in the `leg`th stretch of the route.
     pub fn seek_leg(&mut self, leg: usize, secs: f64) {
+        self.reader.read(Some(secs), true);
         self.control.send(Cmd::Seek(secs));
         self.control.send(Cmd::Leg(leg));
     }
@@ -1193,7 +1216,13 @@ impl Engine {
 
     /// How hard the audio callback is working, since the stream started.
     pub fn load(&self) -> Load {
-        self.stats.load(self.rate().unwrap_or(0))
+        Load { late_reads: self.reader.late(), ..self.stats.load(self.rate().unwrap_or(0)) }
+    }
+
+    /// How far past the playhead the mapped sources the plan plays are in memory,
+    /// seconds; none while it plays none.
+    pub fn read_ahead(&self) -> Option<f64> {
+        self.reader.ahead(self.pos())
     }
 
     /// Opens the input chosen (the default when none is, or when it is not there or fails
@@ -1582,7 +1611,7 @@ mod tests {
         let frames = 48_000 * 4;
         let source = Source { id, path: String::new(), hash: String::new(), rate: 48_000, channels: 1, frames };
         Op::AddSource(source).apply(&mut project).unwrap();
-        media.insert(id, Audio { rate: 48_000, channels: vec![vec![0.5; frames as usize]] });
+        media.insert(id, Audio::new(48_000, vec![vec![0.5; frames as usize]]));
         let track = Track::new("Track");
         let lane = track.lanes[0].id;
         Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index: 0 }, track }.apply(&mut project).unwrap();

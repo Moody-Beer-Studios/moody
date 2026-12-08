@@ -156,8 +156,32 @@ Decisions:
 - The track tree compiles to a flat, topologically sorted processing list; a new list is
   swapped into the real-time thread atomically. The RT thread never locks, allocates or
   touches disk.
-- Disk streaming and recording run on I/O threads with ring buffers. Recording writes
-  continuously and flushes headers periodically, so a crash loses at most a second.
+- Recording runs on an I/O thread with ring buffers. It writes continuously and flushes
+  headers periodically, so a crash loses at most a second.
+- **Sources are read from disk, not decoded into memory** (`media.rs`). A source's samples
+  are 32-bit floats in a file mapped into memory, a channel after the other, so that every
+  reader (the resampler, a warp's grains, the tuner, the analysis) has a channel as one
+  slice and reads anywhere in it; the system keeps resident only what is read. A mono
+  float WAV, as a mono take is recorded, is that already and is mapped as it lies. Anything
+  else (two channels frame by frame, samples as integers, FLAC, MPEG audio) is decoded once
+  into the audio cache (§9) and that is mapped; opening the project again decodes nothing.
+  Twenty four-minute stereo files open in 1.6 s the first time and at once after that,
+  with a few megabytes resident where decoding them held 1.9 GB. Sound made in memory (a
+  generated one, a frozen file, a test's) is the same `Audio`. Not chosen: reading a
+  stereo WAV as it lies through a view that steps over the other channel. It cost the
+  resampler little (1 to 14 % in a measure), but every reader takes a slice, so all of
+  them would change; it would save the cache's copy of stereo float files.
+- **The audio thread never waits for the disk** (B-5): a page of a mapped file not in
+  memory would be read by whoever touches it first, so the reader thread (`reader.rs`)
+  touches first. Ten times a second it has in memory what every playing item reads from
+  half a second behind the playhead to two seconds ahead (a warp's, a varispeed's and a
+  tuned item's reads followed through the same maps the processor reads by), and the same
+  from a loop's start and each stretch of a route. A seek, a start and a new plan while
+  playing ask for their place first and wait for it, 50 ms at most, so a start never feels
+  late. The playhead found outside what was read is counted, and so is a wait that ran
+  out: `Engine::load().late_reads`, beside the xruns. An offline render reads on its own
+  thread and may wait. The simulated device stepped by hand has no clock: the reader runs
+  on the thread that steps it.
 - Folder tracks sum children; sends are extra edges; plugin delay compensation is solved on
   the graph.
 - Signal flow per track: items + monitored input + children + received sends → polarity →
@@ -647,6 +671,11 @@ Night Bus/
   by content hash (`~/Library/Caches/Moody/…`), so they survive moving the project and are
   shared between projects. A setting can place the cache in `.moody/` for people who sync a
   folder with bandmates and want to avoid recomputing.
+- **Decoded audio** is there too (`audio/<content hash>.f32`, `AudioCache`): the samples of
+  each source that cannot be mapped as it lies (§7), 32-bit float, a channel after the
+  other behind a small header. A file is written under a hidden name and renamed when
+  whole, and never written again, so a mapped one never changes under the engine. It is
+  as large as the source would be as 32-bit float; nothing clears the cache yet.
 - Deleting `.moody/` or the cache loses nothing but time.
 - **Journal.** Every action is appended to `.moody/journal` before it is applied. After a
   crash the journal is replayed onto the last saved document. Autosave is a periodic

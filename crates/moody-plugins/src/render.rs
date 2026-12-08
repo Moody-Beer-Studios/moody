@@ -33,7 +33,7 @@ use moody_engine::render::{
     Channels, Depth, FileResult, Format, Instances, Job, MidiFiles, Outcome, Place, Preset, RangeSpec, Running, Scope,
     SourceSpec, Watch, global_presets_dir, output_dir, prepare, presets_in, project_presets_dir, project_rate, today,
 };
-use moody_engine::{Audio, FxFactory, Layout, Media, Rack, make_builtin_slot};
+use moody_engine::{FxFactory, Layout, Media, Rack, make_builtin_slot};
 use moody_model::{FxId, FxKind, FxSlot, Project};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -729,8 +729,9 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
 
     // The audio, as the window reads it.
     let mut media = Media::new();
+    let audio = moody_engine::AudioCache::new(&ask.cache_dir);
     for source in &project.sources {
-        match Audio::load_wav(&store.resolve(&source.path)) {
+        match audio.open(&store.resolve(&source.path), &source.hash) {
             Ok(audio) => media.insert(source.id, audio),
             Err(e) if ask.strict => return Err(e.to_string()),
             Err(e) => say(&format!("{e}: it renders as silence")),

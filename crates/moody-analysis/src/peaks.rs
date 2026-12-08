@@ -16,12 +16,14 @@ pub struct Peaks {
 
 impl Peaks {
     /// Builds the overview of an audio file given as one vector of samples per channel.
-    pub fn build(rate: u32, channels: &[Vec<f32>]) -> Self {
-        let frames = channels.first().map_or(0, Vec::len);
+    pub fn build(rate: u32, channels: &[impl AsRef<[f32]>]) -> Self {
+        let frames = channels.first().map_or(0, |c| c.as_ref().len());
         let per_peak = rate as f64 / BASE_RATE;
         let count = (frames as f64 / per_peak).ceil() as usize;
-        let empty = [Vec::new()];
-        let channels = if channels.is_empty() { &empty[..] } else { channels };
+        let mut channels: Vec<&[f32]> = channels.iter().map(AsRef::as_ref).collect();
+        if channels.is_empty() {
+            channels.push(&[]);
+        }
         let bases = channels
             .iter()
             .map(|channel| {
@@ -69,7 +71,7 @@ impl Peaks {
     /// The lowest and highest sample value of the source over all channels between two
     /// times. Spans shorter than a peak are read from the samples themselves, so zooming in
     /// shows the real wave. `rate` and `channels` are the file the peaks were built from.
-    pub fn range(&self, rate: u32, channels: &[Vec<f32>], t0: f64, t1: f64) -> (f32, f32) {
+    pub fn range(&self, rate: u32, channels: &[impl AsRef<[f32]>], t0: f64, t1: f64) -> (f32, f32) {
         (0..self.mips.len()).fold((0.0, 0.0), |(lo, hi), c| {
             let (l, h) = self.range_channel(c, rate, channels, t0, t1);
             (lo.min(l), hi.max(h))
@@ -77,9 +79,9 @@ impl Peaks {
     }
 
     /// As `range`, for one channel only.
-    pub fn range_channel(&self, channel: usize, rate: u32, channels: &[Vec<f32>], t0: f64, t1: f64) -> (f32, f32) {
+    pub fn range_channel(&self, channel: usize, rate: u32, channels: &[impl AsRef<[f32]>], t0: f64, t1: f64) -> (f32, f32) {
         let t0 = t0.max(0.0);
-        let Some(samples) = channels.get(channel) else { return (0.0, 0.0) };
+        let Some(samples) = channels.get(channel).map(AsRef::as_ref) else { return (0.0, 0.0) };
         if rate == 0 || t0 >= samples.len() as f64 / rate as f64 {
             return (0.0, 0.0);
         }
@@ -139,7 +141,7 @@ mod tests {
             assert_eq!(range(5.0, 5.0 + span), (0.0, 0.0));
         }
         assert_eq!(Peaks::build(48_000, &[vec![]]).range(48_000, &[vec![]], 0.0, 1.0), (0.0, 0.0));
-        assert_eq!(Peaks::build(48_000, &[]).channel_count(), 1);
+        assert_eq!(Peaks::build(48_000, &[] as &[Vec<f32>]).channel_count(), 1);
     }
 
     #[test]

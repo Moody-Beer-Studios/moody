@@ -150,7 +150,7 @@ impl Song {
         let (frames, count) = (channels[0].len() as u64, channels.len() as u16);
         let source = Source { id, path: String::new(), hash: String::new(), rate, channels: count, frames };
         Op::AddSource(source).apply(&mut self.project).unwrap();
-        self.media.insert(id, Audio { rate, channels });
+        self.media.insert(id, Audio::new(rate, channels));
         id
     }
 

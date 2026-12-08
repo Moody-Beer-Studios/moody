@@ -44,7 +44,7 @@ fn pair() -> Pair {
         frames: audio.len() as u64,
     };
     let mut media = Media::new();
-    media.insert(source.id, Audio { rate: RATE, channels: vec![audio] });
+    media.insert(source.id, Audio::new(RATE, vec![audio]));
     let (a, mut b) = (Track::new("A"), Track::new("B"));
     b.props.phase = true;
     let ids = (a.id, b.id);

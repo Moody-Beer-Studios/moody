@@ -106,7 +106,7 @@ fn silence_has_no_notes_and_nothing_unpitched() {
     let x = vec![0.0f32; RATE as usize];
     let silent = pitch(&x);
     assert!(notes(&silent, Some(&Analysis::of(RATE, &[x]))).is_empty() && unpitched(&silent).is_empty());
-    let none = Pitch::of(RATE, &[], &mut |_| {});
+    let none = Pitch::of(RATE, &[] as &[Vec<f32>], &mut |_| {});
     assert!(notes(&none, None).is_empty() && unpitched(&none).is_empty());
 }
 

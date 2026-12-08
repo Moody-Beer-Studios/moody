@@ -443,7 +443,7 @@ fn run_job(job: &moody_engine::render::Job, heard: Arc<Heard>) -> Vec<Vec<f32>> 
     out.into_iter()
         .map(|r| {
             assert_eq!(r.outcome, Outcome::Wrote, "{r:?}");
-            moody_engine::Audio::load_wav(&r.path).unwrap().channels[0].clone()
+            moody_engine::Audio::load_wav(&r.path).unwrap().channels[0].to_vec()
         })
         .collect()
 }

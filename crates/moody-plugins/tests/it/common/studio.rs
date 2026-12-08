@@ -146,7 +146,7 @@ impl Studio {
             (self.noise, self.dc) = (noise, dc);
         }
         for (id, name, samples) in [(self.noise, "noise", noise()), (self.dc, "dc", vec![1.0; RATE as usize])] {
-            self.media.insert(id, Audio { rate: RATE, channels: vec![samples] });
+            self.media.insert(id, Audio::new(RATE, vec![samples]));
             if !have.contains(&id) {
                 let source = Source { id, path: name.into(), hash: String::new(), rate: RATE, channels: 1, frames: RATE as u64 };
                 self.session.edit("Add source", |t| t.apply(Op::AddSource(source))).unwrap();

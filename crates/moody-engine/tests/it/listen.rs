@@ -1029,7 +1029,7 @@ fn a_punch_fitted_to_its_attacks_keeps_the_early_note_whole_and_does_not_flam() 
     let take = notes_at(HZ * 1.5, 4.0, &early.iter().map(|t| t - 1.0).collect::<Vec<_>>());
     let id = SourceId::new();
     let file = Source { id, path: String::new(), hash: String::new(), rate: RATE, channels: 1, frames: take.len() as u64 };
-    doc.media.insert(id, moody_engine::Audio { rate: RATE, channels: vec![take.clone()] });
+    doc.media.insert(id, moody_engine::Audio::new(RATE, vec![take.clone()]));
     let mut s = Session::new(doc.project.clone());
     add_recordings(&mut s, vec![Recorded { track, source: file, file_start: 1.0, from: 2.0, until: 3.0 }]).unwrap();
     let before = s.project().clone();
@@ -1083,7 +1083,7 @@ fn a_retake_sung_further_from_the_microphone_is_heard_as_loud_as_what_it_replace
     let take = sung_line(HZ * 9.0 / 8.0, 0.4 * 10f64.powf(-7.0 / 20.0), 4.0);
     let id = SourceId::new();
     let file = Source { id, path: String::new(), hash: String::new(), rate: RATE, channels: 1, frames: take.len() as u64 };
-    doc.media.insert(id, moody_engine::Audio { rate: RATE, channels: vec![take.clone()] });
+    doc.media.insert(id, moody_engine::Audio::new(RATE, vec![take.clone()]));
     let mut s = Session::new(doc.project.clone());
     s.set_analysis(doc.source, Arc::new(Analysis::of(RATE, &[first])));
     add_recordings(&mut s, vec![Recorded { track, source: file, file_start: 1.0, from: 2.0, until: 4.0 }]).unwrap();

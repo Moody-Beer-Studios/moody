@@ -61,7 +61,7 @@ pub fn threshold(sensitivity: f64) -> f32 {
 const COMBINE_SECS: f64 = 0.030;
 
 /// The onsets of a file given as one vector of samples per channel, in order.
-pub fn detect(rate: u32, channels: &[Vec<f32>]) -> Vec<Onset> {
+pub fn detect(rate: u32, channels: &[impl AsRef<[f32]>]) -> Vec<Onset> {
     let mono = mix(channels);
     if mono.is_empty() || rate == 0 {
         return Vec::new();
@@ -134,10 +134,12 @@ fn prev_power_of_two(n: usize) -> usize {
 }
 
 /// The channels summed and halved into one.
-pub(crate) fn mix(channels: &[Vec<f32>]) -> Vec<f32> {
+pub(crate) fn mix(channels: &[impl AsRef<[f32]>]) -> Vec<f32> {
     let Some(first) = channels.first() else { return Vec::new() };
     let scale = 1.0 / channels.len() as f32;
-    (0..first.len()).map(|i| channels.iter().map(|c| c.get(i).copied().unwrap_or(0.0)).sum::<f32>() * scale).collect()
+    (0..first.as_ref().len())
+        .map(|i| channels.iter().map(|c| c.as_ref().get(i).copied().unwrap_or(0.0)).sum::<f32>() * scale)
+        .collect()
 }
 
 /// The spectral flux of frames `win` long, centred every `hop` frames from the first.

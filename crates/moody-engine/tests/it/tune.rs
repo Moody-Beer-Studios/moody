@@ -88,7 +88,7 @@ impl Song {
         s.set_analysis(source, Arc::new(Analysis::of(RATE, &channels)));
         s.set_pitch(source, Arc::new(Pitch::of(RATE, &channels, &mut |_| {})));
         let mut media = Media::new();
-        media.insert(source, Audio { rate: RATE, channels });
+        media.insert(source, Audio::new(RATE, channels));
         media.set_sung(source, s.sung(source).unwrap().clone());
         Self { s, media, lane, secs }
     }

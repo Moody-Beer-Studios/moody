@@ -56,7 +56,7 @@ tested (`cargo test` at the repository root):
   change, and an untitled one gets a dated folder in `~/Music/Moody/Ideas` the first time
   there is something to keep. Open one with `moody "path/to/Project"`.
 - `moody-analysis`: waveform peaks, cached in the OS cache directory under the content
-  hash of the audio file. Audio is decoded on a worker thread, so a project opens at once
+  hash of the audio file. Audio is opened on worker threads, so a project opens at once
   and its waveforms fill in.
 
 - Recording: `R` records the armed tracks from the playhead, and `R` or Space stops. With
@@ -79,8 +79,13 @@ Recording work still open: the transport cannot be moved while recording (it can
 loop recording, R-6, came with takes as lanes). Input monitoring, the waveform while
 recording and take lanes came in M2.
 
-Engine work still open: reading audio from disk while playing (sources are decoded into
-memory, WAV only), devices that are not 32-bit float, and the audio workgroup.
+Engine work still open: devices that are not 32-bit float, and the audio workgroup.
+Audio is read from disk while playing since 2026-12-08 (ARCHITECTURE §7): sources are
+files mapped into memory, decoded once into the audio cache where they must be, and a
+reader thread has what plays next in memory before the audio thread reads it. Still open
+there: the cache is never cleared, a stereo float WAV is copied into it (not read as it
+lies), frozen files are still decoded into memory, and how the reader does on a slow disk
+with a real device is not measured.
 
 - Editing: `G` and the Glue tool join pieces that were split from one item and still sit
   together, the reverse of a split. Moves, trims, splits and the playhead are drawn to

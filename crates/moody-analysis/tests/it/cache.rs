@@ -40,7 +40,7 @@ fn every_channel_comes_back_from_the_cache() {
     let cache = PeakCache::new(&dir);
     let channels = vec![vec![0.5; 4800], vec![-0.25; 4800]];
     let (built, _) = cache.get("st", 48_000, &channels);
-    let (loaded, cached) = cache.get("st", 48_000, &[]);
+    let (loaded, cached) = cache.get("st", 48_000, &[] as &[Vec<f32>]);
     assert!(cached && loaded == built && loaded.channel_count() == 2);
     assert_eq!(loaded.range_channel(1, 48_000, &channels, 0.0, 0.1), (-0.25, 0.0));
 }

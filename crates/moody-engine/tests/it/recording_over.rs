@@ -30,7 +30,7 @@ impl Rig {
     fn record(&mut self, level: f32, file_start: f64, from: f64, until: f64) -> ItemId {
         let id = SourceId::new();
         let frames = RATE as u64 * 20;
-        self.media.insert(id, Audio { rate: RATE, channels: vec![vec![level; frames as usize]] });
+        self.media.insert(id, Audio::new(RATE, vec![vec![level; frames as usize]]));
         let source = Source { id, path: String::new(), hash: String::new(), rate: RATE, channels: 1, frames };
         let take = Recorded { track: self.track, source, file_start, from, until };
         add_recordings(&mut self.session, vec![take]).unwrap()[0]

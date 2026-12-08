@@ -65,7 +65,7 @@ impl Song {
             Op::AddSource(Source { id: source, path: String::new(), hash, rate: RATE, channels: 2, frames })
                 .apply(&mut self.project)
                 .unwrap();
-            self.media.insert(source, Audio { rate: RATE, channels });
+            self.media.insert(source, Audio::new(RATE, channels));
             let item = Item::new(source, at, secs, 0.0);
             ids.push(item.id);
             Op::InsertItem { lane, item }.apply(&mut self.project).unwrap();
@@ -88,7 +88,7 @@ impl Song {
             Job { project: self.project.clone(), media: self.media.clone(), settings, rate: RATE, files: vec![files.unwrap()] };
         let paths = render(&job);
         let audio = Audio::load_wav(&paths[0]).unwrap();
-        (audio.channels[0].clone(), audio.channels[1].clone())
+        (audio.channels[0].to_vec(), audio.channels[1].to_vec())
     }
 
     /// Renders `items` of `track` in place as the window does, into `dir`; returns the runs

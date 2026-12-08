@@ -36,7 +36,7 @@ impl Rig {
             channels: channels.len() as u16,
             frames,
         }));
-        self.media.insert(id, Audio { rate, channels });
+        self.media.insert(id, Audio::new(rate, channels));
         id
     }
 

@@ -136,6 +136,21 @@ pub fn convert(path: &Path, to: &Path) -> Result<Format, Error> {
     format.ok_or_else(|| refused(path, "has no sound Moody can read"))
 }
 
+/// The sound of `path` in memory: its rate, and a vector of samples per channel.
+pub(crate) fn planar(path: &Path) -> Result<(u32, Vec<Vec<f32>>), Error> {
+    let kind = kind(path).ok_or_else(|| refused(path, "is not a file Moody converts"))?;
+    let mut sound: Option<(u32, Vec<Vec<f32>>)> = None;
+    decode(path, kind, &mut |rate, channels, samples| {
+        let count = channels.max(1) as usize;
+        let (_, planes) = sound.get_or_insert_with(|| (rate, vec![Vec::new(); count]));
+        for (c, plane) in planes.iter_mut().enumerate() {
+            plane.extend(samples.iter().skip(c).step_by(count));
+        }
+        Ok(())
+    })?;
+    sound.ok_or_else(|| refused(path, "has no sound Moody can read"))
+}
+
 /// A free name for the WAV of `path` in `dir`: the file's own name, numbered when taken.
 pub fn wav_path(dir: &Path, path: &Path) -> PathBuf {
     let stem = path.file_stem().map_or_else(|| "Import".to_string(), |s| s.to_string_lossy().into_owned());

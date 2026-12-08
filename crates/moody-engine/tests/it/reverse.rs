@@ -40,7 +40,7 @@ impl Song {
             .apply(&mut project)
             .unwrap();
         let mut media = Media::new();
-        media.insert(source, Audio { rate, channels: audio });
+        media.insert(source, Audio::new(rate, audio));
         let track = Track::new("Track");
         let lane = track.lanes[0].id;
         let slot = TrackSlot { parent: Parent::Root, index: 0 };

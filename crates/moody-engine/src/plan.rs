@@ -440,8 +440,10 @@ fn seeming(src_rate: u32, speed: f64, rate: f64) -> u32 {
 
 /// A varispeed item's map, each piece with the kernel that reads at its speed: one that
 /// plays faster than the engine's rate allows is filtered down, as a faster source is.
+#[derive(Clone)]
 pub(crate) struct PlanSpeed(Vec<SpeedPiece>);
 
+#[derive(Clone)]
 struct SpeedPiece {
     /// Where it starts, in the unwarped frame and in the source, seconds.
     at: f64,

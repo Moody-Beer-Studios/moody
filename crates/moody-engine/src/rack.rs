@@ -34,7 +34,8 @@ pub fn make_builtin_slot(slot: &FxSlot) -> Option<Box<dyn Fx>> {
     if let Some(path) = &slot.file
         && let Ok(audio) = crate::Audio::load_wav(std::path::Path::new(path))
     {
-        fx.take_file(audio.channels, audio.rate as f64);
+        let rate = audio.rate as f64;
+        fx.take_file(audio.into_vecs(), rate);
     }
     Some(fx)
 }
