@@ -480,7 +480,8 @@ mod mac {
         handle.set_editor_bar(&EditorBar { track: "Bass".into(), works: false, ground, ..EditorBar::default() });
         assert!(!handle.editor_bar().works);
         // The system's close light closes it.
-        close.performClick(None);
+        // SAFETY: the light is the panel's own button, clicked as a hand would, with no sender.
+        unsafe { close.performClick(None) };
         assert!(tick_for(&mut handle, 0.0).iter().any(|t| t.editor_closed));
         assert!(!handle.editor_is_open());
     }
