@@ -87,9 +87,11 @@ pub fn try_it(handle: &PluginHandle, what: &EditorTry) -> Option<(f64, f64)> {
             // Pressed where a hand would: the view under the switch's place in the title bar.
             let frame = window.frame().size;
             let title_h = frame.height - window.contentRectForFrameRect(window.frame()).size.height;
-            let at = NSPoint::new(13.0, frame.height - title_h / 2.0);
             // SAFETY: the content view's superview is the window's frame view, held by it.
             let whole = unsafe { window.contentView()?.superview()? };
+            // The switch comes after the system's lights: 6 points on, 4 in, 9 to its middle.
+            let zoom = window.standardWindowButton(objc2_app_kit::NSWindowButton::ZoomButton)?.frame();
+            let at = NSPoint::new(zoom.origin.x + zoom.size.width + 19.0, frame.height - title_h / 2.0);
             let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
                 NSEventType::LeftMouseDown,
                 at,

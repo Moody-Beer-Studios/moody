@@ -463,7 +463,14 @@ impl App {
         panel::draw_ground(painter, t, zone, self.zone.grip.held());
         let line = panel::line(zone);
         panel::draw_line_ground(painter, t, zone, line);
-        panel::draw_line_ends(painter, t, layout.close, hover, self.out.of(Lower::Editor).is_some());
+        panel::draw_line_ends(
+            painter,
+            t,
+            layout.close,
+            hover,
+            self.out.of(Lower::Editor).is_some(),
+            self.cross_shown(Lower::Editor),
+        );
         let follow = item.follow.as_ref().expect("a part follows");
         let state = |r: Rect| State::at(r, hover, false);
         let small = FontId::proportional(10.0);

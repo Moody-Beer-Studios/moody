@@ -533,7 +533,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[MENU_BAR], Click, Keys::ANY, "Runs the entry's action in the next frame. No key held changes an entry: the keys beside the entries are the keymap's.")
         .when("The system's own menus; no code of the window sees the pointer there"),
     on(&[TITLE_BAR], Drag, Keys::ANY, "Moves the window, as the system's title bar does: taken at the press, the system moves it from there.")
-        .when("macOS, outside full screen: the window draws the bar in its own colours, the system's lights over it"),
+        .when("macOS, outside full screen: the window draws the bar in its own colours, the system's lights over it; so does a window of its own (a panel's, Comments, Properties)"),
     on(&[TITLE_BAR], Double, Keys::ANY, "Zooms the window to fill the screen, or back to its size, as a double click on the system's title bar does."),
     // What holds for all of them.
     on(ACTED, Escape, Keys::ANY, "Takes nothing back, as the press has acted, closed what it was on or does nothing: Escape goes to what is open now, or does what it does with no button down."),

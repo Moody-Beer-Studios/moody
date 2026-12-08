@@ -411,12 +411,24 @@ impl App {
             self.properties.reveal = drawn.and_then(|d| d.3);
             close = !open;
         } else {
-            let builder = egui::ViewportBuilder::default()
+            let bar_h = if self.title_bar { crate::titlebar::HEIGHT } else { 0.0 };
+            let builder = self
+                .dressed(egui::ViewportBuilder::default())
                 .with_title("Properties")
-                .with_inner_size([WIDTH, height.max(120.0)])
+                .with_inner_size([WIDTH, height.max(120.0) + bar_h])
                 .with_resizable(false);
+            let id = egui::ViewportId::from_hash_of("properties");
             let (mut draw, mut link, mut find, mut reveal, mut press) = (Some(draw), None, None, None, None);
-            ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("properties"), builder, |ui, _| {
+            let mut bar = None;
+            ctx.show_viewport_immediate(id, builder, |ui, _| {
+                // The main window's bar, where it has one: the system's lights over its left end.
+                if bar_h > 0.0 && !ui.input(|i| i.viewport().fullscreen.unwrap_or(false)) {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), bar_h), egui::Sense::hover());
+                    ui.painter().rect_filled(rect, 0.0, theme.panel);
+                    crate::titlebar::draw(ui.painter(), &theme, rect, "Properties");
+                    bar = Some(rect);
+                }
                 if let Some(draw) = draw.take() {
                     (_, link, find, reveal) = draw(ui);
                 }
@@ -430,6 +442,11 @@ impl App {
             let pressed = |p: &egui::Pos2| [link, find, reveal].iter().flatten().any(|(rect, _)| rect.contains(*p));
             if let Some(p) = press.filter(pressed) {
                 self.properties_press(p);
+            } else if press.is_some_and(|p| bar.is_some_and(|bar| bar.contains(p))) {
+                // It moves the window, as the main one's bar does (`titlebar.rs`).
+                self.press_on(crate::gestures::overlays::TITLE_BAR);
+                self.does(Kind::Drag);
+                ctx.send_viewport_cmd_to(id, egui::ViewportCommand::StartDrag);
             }
         }
         if close {

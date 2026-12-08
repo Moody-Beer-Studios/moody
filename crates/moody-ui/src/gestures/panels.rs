@@ -200,7 +200,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("ResizeVertical"),
     on(&[CLOSE, TO_WINDOW], Hover, Keys::ANY, "The button lifts. After a rest a tooltip gives its name, its key and its action."),
     on(&[CLOSE], Click, Keys::ANY, "Hides the panel, as its key does: a panel in a window of its own stays there, and its key opens that window again. On the press.")
-        .when("The mixer and the Editor: the other four panels have no line of this kind"),
+        .when("The mixer and the Editor: the other four panels have no line of this kind. Not in a window of its own on macOS, whose close light on the left does it; the window button takes the cross's place"),
     on(&[TO_WINDOW], Click, Keys::ANY, "Puts the panel in a window of its own, and the lower zone shows the other of the two. In that window: puts it back into the main window, in place of the other. On the press.")
         .when("Where the system gives a window; else it says that there is none"),
     on(&[TASK_CLOSE], Click, Keys::ANY, "Closes the window, as its key and the system's close button do. On the press.")

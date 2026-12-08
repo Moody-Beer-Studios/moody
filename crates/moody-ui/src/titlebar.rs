@@ -3,6 +3,10 @@
 //! bar is drawn here in the interface's colours, with the system's lights over its left end.
 //! Since the content now takes the presses there, moving and zooming the window are this
 //! part's to do (the table of gestures, `TITLE_BAR`).
+//!
+//! A window of its own (a panel's, the Comments, Properties) has the same bar with its own
+//! title, so that every window of Moody's wears the main one's frame: the system's lights on
+//! the left, the bar in the interface's colours. Elsewhere they keep the system's own frame.
 
 use crate::app::App;
 use crate::gestures::{Kind, overlays::TITLE_BAR};
@@ -26,12 +30,33 @@ impl App {
         self.title_bar && !ctx.input(|i| i.viewport().fullscreen.unwrap_or(false))
     }
 
+    /// A window of its own dressed as the main one where the main one draws its bar: the
+    /// system's bar see-through over the content, which draws it (`second_title_bar`).
+    /// Elsewhere these do nothing.
+    pub(crate) fn dressed(&self, builder: egui::ViewportBuilder) -> egui::ViewportBuilder {
+        match self.title_bar {
+            true => builder.with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false),
+            false => builder,
+        }
+    }
+
+    /// The bar over a window of its own, `title` in the middle of it.
+    pub(crate) fn second_title_bar(&mut self, ui: &mut egui::Ui, title: &str) {
+        egui::Panel::top("title")
+            .exact_size(HEIGHT)
+            .resizable(false)
+            .frame(egui::Frame::new().fill(self.theme.panel))
+            .show(ui, |ui| self.title_bar_titled(ui, title));
+    }
+
     pub(crate) fn title_bar(&mut self, ui: &mut egui::Ui) {
+        let title = self.window_title.clone();
+        self.title_bar_titled(ui, &title);
+    }
+
+    fn title_bar_titled(&mut self, ui: &mut egui::Ui, title: &str) {
         let rect = ui.max_rect();
-        let t = &self.theme;
-        let painter = ui.painter();
-        // Its foot is the panel's line, as the top bar's.
-        painter.text(rect.center(), Align2::CENTER_CENTER, &self.window_title, FontId::proportional(FONT), t.dim);
+        draw(ui.painter(), &self.theme, rect, title);
         let pointer = self.pointer_in(Part::Title, rect);
         if pointer.press().is_none() {
             return;
@@ -51,4 +76,9 @@ impl App {
             self.hand.hand_over();
         }
     }
+}
+
+/// The bar's title in the middle of `rect`. Its foot is the panel's line, as the top bar's.
+pub(crate) fn draw(painter: &egui::Painter, t: &crate::theme::Theme, rect: egui::Rect, title: &str) {
+    painter.text(rect.center(), Align2::CENTER_CENTER, title, FontId::proportional(FONT), t.dim);
 }

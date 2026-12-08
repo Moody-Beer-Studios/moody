@@ -126,7 +126,14 @@ impl App {
         panel::draw_line_ground(painter, t, zone, head);
         let head_y = head.center().y;
         let body = FontId::proportional(11.0);
-        panel::draw_line_ends(painter, t, layout.close, hover, self.out.of(crate::panel::Lower::Editor).is_some());
+        panel::draw_line_ends(
+            painter,
+            t,
+            layout.close,
+            hover,
+            self.out.of(crate::panel::Lower::Editor).is_some(),
+            self.cross_shown(crate::panel::Lower::Editor),
+        );
         let Some(id) = layout.item else {
             let hint = match self.editor_target() {
                 Target::Other => "The Editor edits MIDI and audio items and click regions: the selected item is none",

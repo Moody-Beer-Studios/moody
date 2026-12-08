@@ -27,7 +27,7 @@ mod mac {
     use objc2::rc::Retained;
     use objc2_app_kit::{
         NSApplication, NSBitmapImageFileType, NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSView, NSWindow,
-        NSWindowDelegate, NSWindowStyleMask,
+        NSWindowButton, NSWindowDelegate, NSWindowStyleMask,
     };
     use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
     use serde_json::json;
@@ -435,7 +435,7 @@ mod mac {
         assert_eq!(content(&window), gui::SIZE);
         let frame = window.frame().size;
         let title_h = frame.height - gui::SIZE.1;
-        assert!(title_h >= 18.0, "a title bar {title_h} high");
+        assert!(title_h >= 26.0, "a title bar {title_h} high, a document window's as the main window's, not a utility's");
         // SAFETY: the content view's superview is the window's frame view, held by it.
         let whole = unsafe { window.contentView().unwrap().superview() }.unwrap();
         let mid = frame.height - title_h / 2.0;
@@ -443,10 +443,21 @@ mod mac {
             let hit = whole.hitTest(NSPoint::new(x, mid)).expect("something is under the point");
             (hit.class().name().to_str().unwrap().to_owned(), hit)
         };
-        let (switch, bar) = at(13.0);
-        assert_eq!(switch, "MoodyEditorHostBar", "the switch is the bar's");
-        assert_eq!(at(frame.width / 2.0).0, "MoodyEditorHostBar", "the middle is the bar's");
-        assert_eq!(at(frame.width - 13.0).0, "MoodyEditorHostBar", "the cross is the bar's");
+        // The system's lights on the left, as the main window has them; the bar after them.
+        let close = window.standardWindowButton(NSWindowButton::CloseButton).expect("a close light");
+        assert!(!close.isHidden(), "the close light is shown");
+        let light = close.frame();
+        let (on_light, _) = at(light.origin.x + light.size.width / 2.0);
+        assert_ne!(on_light, "MoodyEditorHostBar", "the light is the system's");
+        let zoom = window.standardWindowButton(NSWindowButton::ZoomButton).expect("a zoom light");
+        assert!(!zoom.isEnabled(), "zoom is greyed: an editor's size is the plug-in's");
+        let (_, bar) = at(frame.width / 2.0);
+        // The bar spans the whole title bar under the lights, so nothing of the system's
+        // shows round them; its switch comes after them (6 points on, 4 in, 9 to its middle).
+        assert_eq!(bar.frame().origin.x, 0.0, "the bar is under the lights too");
+        let switch_x = zoom.frame().origin.x + zoom.frame().size.width + 19.0;
+        assert_eq!(at(switch_x).0, "MoodyEditorHostBar", "the switch is the bar's");
+        assert_eq!(at(frame.width - 13.0).0, "MoodyEditorHostBar", "the right end is the bar's: no cross there");
 
         if std::env::var_os("MOODY_LOOK").is_some() {
             let bounds = whole.bounds();
@@ -461,7 +472,7 @@ mod mac {
         }
 
         // The switch: a press is one bypass, told once.
-        bar.mouseDown(&press(&window, NSPoint::new(13.0, mid)));
+        bar.mouseDown(&press(&window, NSPoint::new(switch_x, mid)));
         let bypass: u32 = tick_for(&mut handle, 0.0).iter().map(|t| t.bypass).sum();
         assert_eq!(bypass, 1);
         assert_eq!(handle.tick().bypass, 0);
@@ -469,8 +480,9 @@ mod mac {
         // A bar told the same again changes nothing; bypassed, it is told.
         handle.set_editor_bar(&EditorBar { track: "Bass".into(), works: false, ground, ..EditorBar::default() });
         assert!(!handle.editor_bar().works);
-        // The cross closes it, as the close button would.
-        bar.mouseDown(&press(&window, NSPoint::new(frame.width - 13.0, mid)));
+        // The system's close light closes it.
+        // SAFETY: the light is the panel's own button, clicked as a hand would, with no sender.
+        unsafe { close.performClick(None) };
         assert!(tick_for(&mut handle, 0.0).iter().any(|t| t.editor_closed));
         assert!(!handle.editor_is_open());
     }

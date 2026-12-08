@@ -323,7 +323,8 @@ impl App {
                 continue;
             };
             let (pos, size) = *self.out.built[slot].get_or_insert((out.pos, out.size));
-            let mut builder = egui::ViewportBuilder::default()
+            let mut builder = self
+                .dressed(egui::ViewportBuilder::default())
                 .with_title(title(lower))
                 .with_inner_size(size)
                 .with_min_inner_size(least_size(lower));
@@ -342,7 +343,8 @@ impl App {
             None => self.out.built[slot] = None,
             Some(out) => {
                 let (pos, size) = *self.out.built[slot].get_or_insert((out.pos, out.size));
-                let mut builder = egui::ViewportBuilder::default()
+                let mut builder = self
+                    .dressed(egui::ViewportBuilder::default())
                     .with_title("Comments")
                     .with_inner_size(size)
                     .with_min_inner_size([crate::commentlist::MIN_W, crate::commentlist::MIN_H]);
@@ -387,6 +389,13 @@ impl App {
             }
         }
         let had_menu = self.context.is_some();
+        if self.title_bar_shown(&ctx) {
+            let title = match window {
+                Second::Panel(lower) => title(lower),
+                Second::Comments => "Comments",
+            };
+            self.second_title_bar(ui, title);
+        }
         match window {
             Second::Panel(lower) => self.lower_panel(ui, lower),
             Second::Comments => self.comment_window(ui),

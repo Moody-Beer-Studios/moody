@@ -172,9 +172,11 @@ mod mac {
         assert_eq!((bar().track, bar().works), (track.clone(), true));
         let frame = window.frame().size;
         let title_h = frame.height - window.contentRectForFrameRect(window.frame()).size.height;
-        let at = objc2_foundation::NSPoint::new(13.0, frame.height - title_h / 2.0);
         // SAFETY: the content view's superview is the window's frame view, held by it.
         let whole = unsafe { window.contentView().unwrap().superview() }.unwrap();
+        // The switch comes after the system's lights: 6 points on, 4 in, 9 to its middle.
+        let zoom = window.standardWindowButton(objc2_app_kit::NSWindowButton::ZoomButton).unwrap().frame();
+        let at = objc2_foundation::NSPoint::new(zoom.origin.x + zoom.size.width + 19.0, frame.height - title_h / 2.0);
         let press = objc2_app_kit::NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
             objc2_app_kit::NSEventType::LeftMouseDown,
             at,

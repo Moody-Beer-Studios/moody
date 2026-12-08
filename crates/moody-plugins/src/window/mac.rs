@@ -16,11 +16,12 @@
 //! Moody (`take_keys`).
 //!
 //! The host bar (the design page's `plugins`) takes the place of the title: the panel's title
-//! bar is see-through, its buttons hidden, and a view of Moody's lies over it with a bypass
-//! switch, the track's name and a cross, as a built-in's window has them. It is in the title
-//! bar, not the content, so the content is still the plug-in's alone and its size the
-//! plug-in's. A press on the switch is counted (`take_bypass`), the cross closes the panel
-//! as its close button would, and a press anywhere else in the bar moves the panel.
+//! bar is see-through and as high as a document window's, the system's lights stay on its
+//! left as the main window has them, and a view of Moody's lies over the rest with a bypass
+//! switch and the track's name. The light closes the panel; there is no cross of Moody's. It
+//! is in the title bar, not the content, so the content is still the plug-in's alone and its
+//! size the plug-in's. A press on the switch is counted (`take_bypass`), and a press
+//! anywhere else in the bar moves the panel.
 
 use super::{away, in_helper, off_screen};
 use crate::PluginError;
@@ -32,9 +33,9 @@ use objc2::runtime::ProtocolObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSAutoresizingMaskOptions, NSBackingStoreType, NSBezierPath, NSColor, NSEvent, NSEventModifierFlags, NSFont,
-    NSFontAttributeName, NSForegroundColorAttributeName, NSLineCapStyle, NSPanel, NSResponder, NSStringDrawing,
-    NSTitlebarSeparatorStyle, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWindowButton,
-    NSWindowCollectionBehavior, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
+    NSFontAttributeName, NSForegroundColorAttributeName, NSPanel, NSResponder, NSStringDrawing, NSTitlebarSeparatorStyle, NSView,
+    NSWindow, NSWindowButton, NSWindowCollectionBehavior, NSWindowDelegate, NSWindowOrderingMode, NSWindowStyleMask,
+    NSWindowTitleVisibility,
 };
 use objc2_foundation::{NSDictionary, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use std::cell::{Cell, RefCell};
@@ -62,23 +63,37 @@ pub(crate) fn main_view() -> Option<*mut c_void> {
     Some(Retained::as_ptr(&view) as *mut c_void)
 }
 
-/// The host bar laid over the panel's title bar, whose buttons and title it hides: in the
-/// view AppKit puts them in, so that it moves and is drawn with it.
+/// The host bar laid over the panel's title bar, under its lights, whose title it hides: in
+/// the view AppKit puts them in, so that it moves and is drawn with it. It spans the whole
+/// bar, so nothing of the system's shows round the lights; its switch starts after them.
 fn host_bar(panel: &NSPanel, mtm: MainThreadMarker, shared: &Rc<Shared>) -> Option<Retained<BarView>> {
     panel.setTitlebarAppearsTransparent(true);
     panel.setTitleVisibility(NSWindowTitleVisibility::Hidden);
     panel.setTitlebarSeparatorStyle(NSTitlebarSeparatorStyle::None);
     panel.setBackgroundColor(Some(&colour(shared.bar.borrow().ground)));
-    let buttons = [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton];
+    let close = panel.standardWindowButton(NSWindowButton::CloseButton)?;
     // SAFETY: the button's superview is the title bar's view, held by the panel.
-    let titlebar = unsafe { panel.standardWindowButton(NSWindowButton::CloseButton)?.superview()? };
-    for button in buttons.into_iter().filter_map(|b| panel.standardWindowButton(b)) {
-        button.setHidden(true);
-    }
+    let titlebar = unsafe { close.superview()? };
+    // The last light the system shows; zoom is greyed, as an editor's size is the plug-in's.
+    let last = [NSWindowButton::ZoomButton, NSWindowButton::MiniaturizeButton]
+        .into_iter()
+        .filter_map(|b| panel.standardWindowButton(b))
+        .find(|b| !b.isHidden())
+        .unwrap_or_else(|| close.clone());
+    let lights = last.frame();
+    shared.lead.set(lights.origin.x + lights.size.width + LIGHTS_GAP);
     let view = BarView::new(mtm, shared.clone(), titlebar.bounds());
     view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
-    titlebar.addSubview(&view);
+    titlebar.addSubview_positioned_relativeTo(&view, NSWindowOrderingMode::Below, Some(&close));
     Some(view)
+}
+
+/// Keeps the zoom light greyed: AppKit lights it again when the panel becomes resizable,
+/// and filling the screen is not a size a plug-in's editor takes.
+fn grey_zoom(panel: &NSPanel) {
+    if let Some(zoom) = panel.standardWindowButton(NSWindowButton::ZoomButton) {
+        zoom.setEnabled(false);
+    }
 }
 
 /// What the window and its delegate share.
@@ -93,10 +108,11 @@ struct Shared {
     space: Cell<u32>,
     /// In a helper: key equivalents the plug-in did not use, as Moody's keymap writes them.
     keys: RefCell<Vec<String>>,
-    /// What the host bar shows, presses of its switch, and whether the pointer is on its cross.
+    /// What the host bar shows, and presses of its switch.
     bar: RefCell<EditorBar>,
     bypass: Cell<u32>,
-    cross_lit: Cell<bool>,
+    /// Where the bar's own parts start: after the system's lights.
+    lead: Cell<f64>,
     waker: Option<Waker>,
 }
 
@@ -232,8 +248,10 @@ impl ContentView {
 }
 
 /// The bar's parts in points, as a built-in's window has them (`mixer/window.rs`): the switch
-/// 4 in from the left, the cross 4 in from the right, each 18 square, the name between.
+/// 4 in from where the bar starts, 18 square, the name after it.
 const PART: f64 = 18.0;
+/// From the system's last light to the bar.
+const LIGHTS_GAP: f64 = 6.0;
 const INSET: f64 = 4.0;
 const NAME_SIZE: f64 = 11.0;
 
@@ -257,7 +275,7 @@ define_class!(
             true
         }
 
-        /// A press on the switch or the cross is not a move of the window.
+        /// A press on the switch is not a move of the window.
         #[unsafe(method(mouseDownCanMoveWindow))]
         fn mouse_down_can_move_window(&self) -> bool {
             false
@@ -282,26 +300,9 @@ define_class!(
                 let shared = self.ivars();
                 shared.bypass.set(shared.bypass.get() + 1);
                 shared.wake();
-            } else if self.cross().contains(p) {
-                window.performClose(None);
             } else {
                 window.performWindowDragWithEvent(event);
             }
-        }
-
-        #[unsafe(method(mouseMoved:))]
-        fn mouse_moved(&self, event: &NSEvent) {
-            self.light(Some(event));
-        }
-
-        #[unsafe(method(mouseEntered:))]
-        fn mouse_entered(&self, event: &NSEvent) {
-            self.light(Some(event));
-        }
-
-        #[unsafe(method(mouseExited:))]
-        fn mouse_exited(&self, _: &NSEvent) {
-            self.light(None);
         }
     }
 );
@@ -321,40 +322,12 @@ impl BarView {
     fn new(mtm: MainThreadMarker, shared: Rc<Shared>, frame: NSRect) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(shared);
         // SAFETY: NSView's designated initialiser.
-        let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
-        let options = NSTrackingAreaOptions::MouseEnteredAndExited
-            | NSTrackingAreaOptions::MouseMoved
-            | NSTrackingAreaOptions::ActiveAlways
-            | NSTrackingAreaOptions::InVisibleRect;
-        // SAFETY: the view owns the area and outlives it; there is no user info.
-        let area = unsafe {
-            NSTrackingArea::initWithRect_options_owner_userInfo(
-                mtm.alloc(),
-                NSRect::ZERO,
-                options,
-                Some(&this as &AnyObject),
-                None,
-            )
-        };
-        this.addTrackingArea(&area);
-        this
+        unsafe { msg_send![super(this), initWithFrame: frame] }
     }
 
     fn switch(&self) -> NSRect {
         let h = self.bounds().size.height;
-        NSRect::new(NSPoint::new(INSET, (h - PART) / 2.0), NSSize::new(PART, PART))
-    }
-
-    fn cross(&self) -> NSRect {
-        let b = self.bounds().size;
-        NSRect::new(NSPoint::new(b.width - INSET - PART, (b.height - PART) / 2.0), NSSize::new(PART, PART))
-    }
-
-    fn light(&self, event: Option<&NSEvent>) {
-        let lit = event.is_some_and(|e| self.cross().contains(self.convertPoint_fromView(e.locationInWindow(), None)));
-        if self.ivars().cross_lit.replace(lit) != lit {
-            self.setNeedsDisplay(true);
-        }
+        NSRect::new(NSPoint::new(self.ivars().lead.get() + INSET, (h - PART) / 2.0), NSSize::new(PART, PART))
     }
 
     fn draw(&self) {
@@ -377,21 +350,7 @@ impl BarView {
             ring.setLineWidth(1.3);
             ring.stroke();
         }
-        // The cross, lit under the pointer.
-        let cross = self.cross();
-        let lit = shared.cross_lit.get();
-        colour(if lit { bar.text } else { bar.dim }).setStroke();
-        let (x0, y0) = (cross.origin.x + 5.5, cross.origin.y + 5.5);
-        let (x1, y1) = (cross.origin.x + PART - 5.5, cross.origin.y + PART - 5.5);
-        let lines = NSBezierPath::new();
-        lines.setLineWidth(1.3);
-        lines.setLineCapStyle(NSLineCapStyle::Round);
-        lines.moveToPoint(NSPoint::new(x0, y0));
-        lines.lineToPoint(NSPoint::new(x1, y1));
-        lines.moveToPoint(NSPoint::new(x1, y0));
-        lines.lineToPoint(NSPoint::new(x0, y1));
-        lines.stroke();
-        // The track's name between them, cut short with an ellipsis where it does not fit.
+        // The track's name after it, cut short with an ellipsis where it does not fit.
         let font = NSFont::systemFontOfSize(NAME_SIZE);
         let ink = colour(bar.text);
         // SAFETY: AppKit's own attribute names, with a font and a colour as their values.
@@ -402,7 +361,7 @@ impl BarView {
             )
         };
         let left = switch.origin.x + PART + 4.0;
-        let room = cross.origin.x - 6.0 - left;
+        let room = self.bounds().size.width - INSET - left;
         // SAFETY: the attributes are a font and a colour, as `sizeWithAttributes:` takes.
         let width = |text: &NSString| unsafe { text.sizeWithAttributes(Some(&attrs)) }.width;
         let mut name = NSString::from_str(&bar.track);
@@ -500,11 +459,13 @@ impl EditorWindow {
             keys: RefCell::new(Vec::new()),
             bar: RefCell::new(EditorBar::default()),
             bypass: Cell::new(0),
-            cross_lit: Cell::new(false),
+            lead: Cell::new(0.0),
             waker,
         });
         let rect = NSRect::new(NSPoint::ZERO, size(content));
-        let style = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::UtilityWindow;
+        // A document window's bar and lights, as Moody's main window has them, not a
+        // utility panel's smaller ones.
+        let style = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable;
         // Deferred: nothing is made in the window server until it is shown.
         let panel =
             NSPanel::initWithContentRect_styleMask_backing_defer(mtm.alloc(), rect, style, NSBackingStoreType::Buffered, true);
@@ -528,6 +489,7 @@ impl EditorWindow {
         let delegate = Delegate::new(mtm, shared.clone());
         panel.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         let bar = host_bar(&panel, mtm, &shared);
+        grey_zoom(&panel);
         match place {
             Some((x, y)) => panel.setFrameTopLeftPoint(NSPoint::new(x, y)),
             None => panel.center(),
@@ -587,6 +549,7 @@ impl EditorWindow {
         let mut style = self.panel.styleMask();
         style.set(NSWindowStyleMask::Resizable, resizable);
         self.panel.setStyleMask(style);
+        grey_zoom(&self.panel);
         match aspect {
             Some(ratio) => self.panel.setContentAspectRatio(size(ratio)),
             // Setting increments is what clears an aspect ratio.

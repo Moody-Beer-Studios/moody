@@ -326,7 +326,8 @@ impl App {
 
     /// The Comments window's own frame: the list fills it.
     pub(crate) fn comment_window(&mut self, ui: &mut egui::Ui) {
-        let rect = ui.max_rect();
+        // Below the title bar, where there is one.
+        let rect = ui.available_rect_before_wrap();
         self.comment_list_press(rect);
         let painter = ui.painter().clone();
         painter.rect_filled(rect, 0.0, self.theme.bg);
