@@ -110,6 +110,7 @@ impl Rig {
         // system's. A character no font has fails the test instead of drawing a box.
         ctx.add_font_provider(std::sync::Arc::new(egui_system_font_provider::SystemFontProvider::new()));
         ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Panic);
+        moody_ui::add_fonts(&ctx);
         let mut rig = Self {
             ctx,
             app,
