@@ -213,3 +213,28 @@ fn over_the_headers_list_the_pointer_has_its_own_shape_not_that_of_what_is_under
     rig.move_to(edge + vec2(1.0, 0.0), NONE);
     assert_eq!(rig.pointer_shape(), under);
 }
+
+#[test]
+fn a_double_click_on_a_line_whose_second_press_comes_with_the_first_release_opens_the_window_once() {
+    use eframe::egui::{Event, PointerButton};
+    // Where frames come slowly, egui hands a frame several of the pointer's events at once.
+    for (n, slow) in ["release and press", "press and release"].into_iter().enumerate() {
+        let mut rig = Rig::with_tracks(&format!("fx-list-double-{n}"), &["vocal"]);
+        rig.on_track(0, "fx.add", json!({ "kind": "compressor" }));
+        let fx = rig.tracks()[0].props.fx[0].id;
+        rig.click(rig.head(0).fx.unwrap().center(), NONE);
+        let pos = rig.app.fx_list_layout().unwrap().rows[0].rect.center();
+        let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: NONE };
+        rig.move_to(pos, NONE);
+        if n == 0 {
+            rig.press(pos, NONE);
+            rig.frame(vec![button(false), button(true)], NONE);
+        } else {
+            rig.frame(vec![button(true), button(false)], NONE);
+            rig.frame(vec![button(true)], NONE);
+        }
+        rig.release(pos, NONE);
+        assert_eq!(rig.app.fx_windows(), [fx], "{slow}");
+        assert!(rig.app.fx_list_layout().is_none(), "{slow}");
+    }
+}
