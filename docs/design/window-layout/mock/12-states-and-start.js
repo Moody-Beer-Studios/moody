@@ -34,7 +34,7 @@ window.addEventListener('pointermove', e => { if (!drag || drag.kind !== 'lgrip'
 
 // ---------- static tables on the page ----------
 (function tables() {
-  const sheet = [['select', 'Select', '1'], ['range', 'Range', '2'], ['split', 'Split', '3'], ['glue', 'Glue', '4'], ['erase', 'Erase', '5'], ['mutetool', 'Mute tool', '6'], ['draw', 'Draw', '7'], ['stretch', 'Stretch', '8'], ['listen', 'Listen', '9'],
+  const sheet = [
     ['prev', 'Prev section', '⌥['], ['next', 'Next section', '⌥]'], ['stop', 'Stop', '⏎'], ['play', 'Play', '␣'], ['record', 'Record', 'R'], ['loop', 'Loop', 'L'], ['preroll', 'Pre-roll', ''], ['click', 'Click', 'C'], ['snap', 'Snap', ''],
     ['inspector', 'Inspector', 'I'], ['tracks', 'Track list', '⌃T'], ['mixer', 'Mixer', '⌘1'], ['editor', 'Editor', '⌘2'], ['render', 'Render', '⌘3'], ['search', 'Search', '⌘K'],
     ['freeze', 'Freeze', ''], ['mono', 'Mono', ''], ['stereo', 'Stereo', ''], ['lanes', 'Takes', ''], ['automation', 'Automation', ''], ['monitor', 'Monitoring', ''], ['group', 'Edit as one', ''], ['fx', 'Fx', ''], ['instrument', 'Instrument', ''], ['open', 'Open window', 'V'], ['power', 'Bypass', ''],
