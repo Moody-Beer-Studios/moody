@@ -431,19 +431,15 @@ fn a_cable_let_go_on_the_ground_opens_the_palette_and_the_fx_chosen_goes_there_w
     rig.key(Key::Z, CMD);
     assert_eq!(board_of(&rig), before, "one undo step");
 
-    // Out's cable pulled off and let go on the ground: the new node takes it.
+    // Out's cable pulled off and let go on the ground is taken away, with no palette.
     rig.drag(node(&rig, fx, OUT).ins[0], free, NONE);
-    rig.text("Phaser");
-    rig.key(Key::Enter, NONE);
-    let board = board_of(&rig);
-    let added = board.nodes.iter().find(|n| n.kind.name() == "phaser").expect("a phaser").id;
-    assert!(board.cables.contains(&Cable::new(3, 0, added, 0)), "{:?}", board.cables);
-    assert!(!board.cables.contains(&Cable::new(3, 0, OUT, 0)), "pulled off Out");
+    assert!(rig.app.palette_choices().is_none());
+    assert!(!board_of(&rig).cables.contains(&Cable::new(3, 0, OUT, 0)), "pulled off Out");
     rig.key(Key::Z, CMD);
     assert_eq!(board_of(&rig), before, "one undo step");
 
     // The palette closed: nothing changes.
-    rig.drag(node(&rig, fx, OUT).ins[0], free, NONE);
+    rig.drag(node(&rig, fx, 3).outs[0], free, NONE);
     rig.key(Key::Escape, NONE);
     assert_eq!(board_of(&rig), before);
 }
@@ -468,4 +464,32 @@ fn a_click_on_a_cable_selects_it_and_backspace_takes_it_away() {
     rig.click(pos2(canvas.left() + 420.0, canvas.bottom() - 30.0), NONE);
     rig.key(Key::Delete, NONE);
     assert!(board_of(&rig).cables.contains(&Cable::new(2, 0, 3, 0)));
+}
+
+#[test]
+fn in_a_board_s_window_of_its_own_a_clicked_cable_stays_selected_and_backspace_takes_it_away() {
+    let mut rig = Rig::new("board-own-cable");
+    rig.own_windows();
+    let (mut rig, fx) = board_rig_on(rig);
+    let title = rig.windows().into_iter().find(|w| w.starts_with("Pedal board")).unwrap();
+    rig.enter(&title);
+    let (a, b) = (node(&rig, fx, 2).outs[0], node(&rig, fx, 3).ins[0]);
+    rig.click(pos2((a.x + b.x) * 0.5, (a.y + b.y) * 0.5), NONE);
+    rig.leave();
+    rig.frame(vec![], NONE);
+    rig.enter(&title);
+    rig.key(Key::Backspace, NONE);
+    rig.leave();
+    rig.frame(vec![], NONE);
+    assert!(!board_of(&rig).cables.contains(&Cable::new(2, 0, 3, 0)), "{:?}", board_of(&rig).cables);
+    // A node selected there goes the same way.
+    rig.enter(&title);
+    rig.click(node(&rig, fx, 3).rect.center(), NONE);
+    rig.leave();
+    rig.frame(vec![], NONE);
+    rig.enter(&title);
+    rig.key(Key::Delete, NONE);
+    rig.leave();
+    rig.frame(vec![], NONE);
+    assert!(board_of(&rig).node(3).is_none(), "the chorus went");
 }
