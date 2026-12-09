@@ -144,6 +144,10 @@ pub struct TrackProps {
     /// the Editor's lanes and the automation rows go by them. Written only when there are.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub control_names: std::collections::BTreeMap<String, String>,
+    /// How its notes lie on the trackpad (`#trackpad-notes`); None until they are first
+    /// changed, which starts from `NotePads::for_track`. Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pads: Option<crate::NotePads>,
 }
 
 /// A frozen track: its items through its polarity and fx, rendered once to a file, which
@@ -715,6 +719,7 @@ impl Track {
                 device_map: None,
                 edit_as_one: false,
                 control_names: Default::default(),
+                pads: None,
             },
             lanes: vec![Lane::new("Take 1")],
             automation: Automation::default(),

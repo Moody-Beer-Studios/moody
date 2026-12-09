@@ -6,7 +6,6 @@
 use super::{Contact, Pads};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
 
 /// One contact as the framework hands it over. The layout is reverse engineered; it has been
 /// the same since 10.5 and is what every tool that reads it uses: 96 bytes.
@@ -55,11 +54,11 @@ unsafe extern "C" {
     fn CGAssociateMouseAndMouseCursorPosition(connected: u32) -> i32;
 }
 
-/// Where the framework's frames go: the window's pads, and the clock their times count from.
-static PADS: OnceLock<(Arc<Mutex<Pads>>, Instant)> = OnceLock::new();
+/// Where the framework's frames go: the window's pads, whose clock their times count by.
+static PADS: OnceLock<Arc<Mutex<Pads>>> = OnceLock::new();
 
 extern "C" fn contacts(device: *mut c_void, fingers: *const Finger, count: c_int, _timestamp: f64, _frame: c_int) -> c_int {
-    let Some((pads, since)) = PADS.get() else { return 0 };
+    let Some(pads) = PADS.get() else { return 0 };
     let fingers = if fingers.is_null() || count <= 0 {
         &[][..]
     } else {
@@ -78,15 +77,16 @@ extern "C" fn contacts(device: *mut c_void, fingers: *const Finger, count: c_int
             size: f.size,
         })
         .collect();
-    let now = since.elapsed().as_secs_f64();
-    pads.lock().unwrap_or_else(|e| e.into_inner()).frame(now, Some(group), &down);
+    let mut pads = pads.lock().unwrap_or_else(|e| e.into_inner());
+    let now = pads.now();
+    pads.frame(now, Some(group), &down);
     0
 }
 
 /// Starts the framework's frames going to `pads`, for the life of the process.
 pub(super) fn listen(pads: Arc<Mutex<Pads>>) -> Result<(), String> {
     const PATH: &CStr = c"/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport";
-    if PADS.set((pads, Instant::now())).is_err() {
+    if PADS.set(pads).is_err() {
         return Ok(());
     }
     // SAFETY: plain C calls; every pointer is checked before it is used.

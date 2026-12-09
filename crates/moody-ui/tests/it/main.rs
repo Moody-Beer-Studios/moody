@@ -36,5 +36,6 @@ mod render;
 mod setlist;
 mod showcase;
 mod trackpad;
+mod trackpad_notes;
 mod window;
 mod zone;

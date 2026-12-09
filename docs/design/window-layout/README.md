@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 229 on 2026-12-09 (`#guitar`: hot port colours, ⌫ on the board, the palette in the board's window; `#trackpad-notes` as Version 228 had it).
+Pulled from Version 230 on 2026-12-09 (`#trackpad-notes`: as built; `#guitar` as Version 229 had it).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

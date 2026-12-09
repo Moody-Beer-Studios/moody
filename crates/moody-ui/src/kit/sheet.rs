@@ -16,7 +16,7 @@ use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 2420.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 2610.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -632,6 +632,8 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
             .enumerate()
             .map(|(k, name)| trackpad::Pad {
                 name: (n != 1 || k != 6).then_some(*name),
+                sub: None,
+                root: false,
                 lit: if n == 1 && k == 1 { trackpad::flash(110, 0.05) } else { 0.0 },
                 chosen: n == 2 && k == 0,
             })
@@ -639,6 +641,24 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         trackpad::pads(p, &t, r, 4, &pads, accent, "");
         rows.caption(Rect::from_min_size(r.min, vec2(r.width(), r.height() + 6.0)), caption);
     }
+    // Notes: a strip of E minor, the roots tinted, one held and moved up.
+    let at = rows.row("trackpad::pads, held, moved", "kit/trackpad.rs", 164.0);
+    let r = Rect::from_min_size(pos2(at.x + 4.0, at.y + 4.0), vec2(224.0, 140.0));
+    let notes = [("E", "2"), ("F#", "2"), ("G", "2"), ("A", "2"), ("B", "2"), ("C", "3"), ("D", "3"), ("E", "3")];
+    let pads: Vec<trackpad::Pad> = notes
+        .iter()
+        .enumerate()
+        .map(|(k, (name, octave))| trackpad::Pad {
+            name: Some(*name),
+            sub: Some(*octave),
+            root: k == 0 || k == 7,
+            lit: if k == 2 { trackpad::held(100) } else { 0.0 },
+            chosen: false,
+        })
+        .collect();
+    trackpad::pads(p, &t, r, 8, &pads, accent, "");
+    trackpad::moved(p, &t, trackpad::cell(r, 8, 1, 2), 0.6);
+    rows.caption(Rect::from_min_size(r.min, vec2(r.width(), r.height() + 6.0)), "notes: roots, one held");
 
     // A colour swatch: at rest, under the pointer, the one in force.
     let at = rows.row("swatch::swatch", "kit/swatch.rs", 30.0);

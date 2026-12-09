@@ -145,6 +145,14 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         ),
         Param::text("track", "A track's id; empty is the selected tracks", Some("")),
     ];
+    const PADS: &[Param] = &[
+        Param::text("track", "A track's id; empty is the selected tracks", Some("")),
+        Param::text("layout", "strip, octaves, fourths or chords; empty keeps it", Some("")),
+        Param::num("octave", "The octave of the lowest pad's root, 0 to 7 (C4 is middle C); absent keeps it", Some(f64::NAN)),
+        Param::num("octave_by", "Octaves to move the pads up (or down, negative)", Some(0.0)),
+        Param::text("held", "What a held finger does: sustain, repeat or arpeggio; empty keeps it", Some("")),
+        Param::text("moves", "What a held finger moved up sends: off, mod_wheel, brightness or bend; empty keeps it", Some("")),
+    ];
     const KEY: &[Param] = &[
         Param::text("root", "The root: \"A\", \"F#\", \"Bb\"; \"none\" takes away the key in force at the bar", None),
         Param::text(
@@ -405,6 +413,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         edit("note.step", "Write a step", TIMELINE, STEP, always, step),
         // Always: the Editor names the track of the item it shows, selected or not.
         edit("track.set_drum_map", "Set the drum map", GLOBAL, DRUM_MAP, always, set_drum_map),
+        edit("track.set_pads", "Set the trackpad's notes", GLOBAL, PADS, always, set_pads),
         edit("key.set", "Set the key", GLOBAL, KEY, always, set_key),
         edit("key.remove", "Remove key change", GLOBAL, KEY_AT, has_keys, |t, a| {
             let bar = crate::actions::bar_arg(t, a)?;
@@ -467,6 +476,7 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("note.add_many", "draw notes, paint hits, drum pattern, step, midi"),
     ("note.step", "step input, step entry, step record, write notes one at a time, chord, tie, rest, midi"),
     ("track.set_drum_map", "drum grid, drum editor, kit, piano roll, note names, gm drums, midi"),
+    ("track.set_pads", "trackpad notes, pads, strip, chords, fourths, octave, arpeggio, repeat, mod wheel, bend, figure"),
     ("key.set", "scale, mode, tonality, key signature, key change, modulation, minor, major, lydian, dorian, piano roll, midi"),
     ("key.remove", "delete key change, scale, modulation"),
     ("key.move", "drag key change, scale, modulation, shift bar"),
@@ -1001,6 +1011,60 @@ fn step(t: &mut Txn, a: &Args) -> Result<(), Error> {
     }
     t.apply(Op::SetItem(item))?;
     select(t, id, places);
+    Ok(())
+}
+
+/// Sets how the tracks' notes lie on the trackpad (`#trackpad-notes`): what is not named is
+/// kept, from `NotePads::for_track` the first time.
+fn set_pads(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    use moody_model::{Held, Moves, NoteLayout, NotePads, pads::OCTAVES};
+    let pick = |name: &str, parse: &dyn Fn(&str) -> bool, what: &str| {
+        let text = a.text(name).trim().to_string();
+        if !text.is_empty() && !parse(&text) {
+            return Err(Error::Refused(format!("“{text}” is no {what}")));
+        }
+        Ok(text)
+    };
+    let layout = pick("layout", &|s| NoteLayout::from_key(s).is_some(), "layout: strip, octaves, fourths or chords")?;
+    let held = pick("held", &|s| Held::from_key(s).is_some(), "way to hold: sustain, repeat or arpeggio")?;
+    let moves = pick("moves", &|s| Moves::from_key(s).is_some(), "move: off, mod_wheel, brightness or bend")?;
+    let octave = a.num("octave");
+    if !octave.is_nan() && (octave.fract() != 0.0 || !OCTAVES.contains(&(octave as i8)) || octave.abs() > 100.0) {
+        return Err(Error::Refused(format!("the lowest pad's octave is {} to {}", OCTAVES.start(), OCTAVES.end())));
+    }
+    let by = a.num("octave_by");
+    let by = if by.is_nan() { 0 } else { by.round().clamp(-10.0, 10.0) as i8 };
+    let tracks: Vec<TrackId> = match a.text("track").trim() {
+        "" => t.view.selection.tracks.iter().copied().collect(),
+        text => match t.project().all_tracks().into_iter().map(|tr| tr.id).find(|id| id.to_string() == text) {
+            Some(id) => vec![id],
+            None => return Err(Error::Refused(format!("there is no track \"{text}\""))),
+        },
+    };
+    if tracks.is_empty() {
+        return Err(Error::Refused("select a track to set its trackpad's notes".into()));
+    }
+    for id in tracks {
+        let Some(track) = t.project().track(id) else { continue };
+        let mut pads = track.props.pads.unwrap_or_else(|| NotePads::for_track(&track.props.name));
+        if let Some(l) = NoteLayout::from_key(&layout) {
+            pads.layout = l;
+        }
+        if let Some(h) = Held::from_key(&held) {
+            pads.held = h;
+        }
+        if let Some(m) = Moves::from_key(&moves) {
+            pads.moves = m;
+        }
+        if !octave.is_nan() {
+            pads.octave = octave as i8;
+        }
+        pads.octave = (pads.octave + by).clamp(*OCTAVES.start(), *OCTAVES.end());
+        if track.props.pads != Some(pads) {
+            let props = moody_model::TrackProps { pads: Some(pads), ..track.props.clone() };
+            t.apply(Op::SetTrack { id, props })?;
+        }
+    }
     Ok(())
 }
 
