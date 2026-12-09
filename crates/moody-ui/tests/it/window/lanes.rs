@@ -1130,3 +1130,36 @@ fn which_global_lanes_are_shown_is_kept_with_the_view() {
     let reopened = Rig::open("lanes-kept", vec![store.dir().to_path_buf()]);
     assert_eq!(shown_lanes(&reopened), ["Signature", "Key", "Tempo"]);
 }
+
+#[test]
+fn a_range_drawn_in_the_ruler_snaps_to_the_grid_and_to_an_items_edge_only_on_its_track() {
+    let mut rig = Rig::new("range-ruler-grid");
+    // The second track's item ends off the grid.
+    let id = rig.items(1)[0].id;
+    let session = rig.app.session_mut();
+    session.view_mut().selection.items = [id].into();
+    session.run("item.trim_by", serde_json::json!({ "end": -0.37 })).unwrap();
+    session.view_mut().selection.items.clear();
+    rig.frame(vec![], NONE);
+    let edge = rig.items(1)[0].end();
+    assert!((edge - 3.63).abs() < 1e-6);
+    let lower = 0.65;
+    // Inside the ruler the item's edge is not reached for: the end is on the grid.
+    rig.drag(rig.on_ruler(1.0, lower), rig.on_ruler(edge, lower), NONE);
+    let (start, end) = range(&rig).unwrap();
+    assert!((start - 1.0).abs() < 1e-3 && (end - edge).abs() > 1e-3, "{:?}", range(&rig));
+    let clear = |rig: &mut Rig| rig.app.session_mut().view_mut().range = None;
+    clear(&mut rig);
+    // Down on the track whose item ends there, the end is drawn to the edge.
+    rig.drag(rig.on_ruler(1.0, lower), rig.at(edge + 0.01, 1, 0.5), NONE);
+    assert!(near(range(&rig), Some((1.0, edge))), "{:?}", range(&rig));
+    clear(&mut rig);
+    // On the other track, which has no edge there, it is the grid again.
+    rig.drag(rig.on_ruler(1.0, lower), rig.at(edge + 0.01, 0, 0.5), NONE);
+    assert!((range(&rig).unwrap().1 - edge).abs() > 1e-3, "{:?}", range(&rig));
+    clear(&mut rig);
+    // A flag dragged down onto the track is drawn there too.
+    rig.drag(rig.on_ruler(1.0, lower), rig.on_ruler(3.0, lower), NONE);
+    rig.drag(rig.on_ruler(3.0, lower), rig.at(edge - 0.01, 1, 0.5), NONE);
+    assert!(near(range(&rig), Some((1.0, edge))), "{:?}", range(&rig));
+}

@@ -44,15 +44,15 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[UPPER], Click, Keys::held(ALT), "Held, plays the whole mix from the pointer, snapped as the playhead is; let go, the transport is as it was, stopped or playing, and the playhead where it was.")
         .when("⌥ alone at the press"),
     on(&[UPPER], Drag, Keys::held(ALT), "Starts again from the pointer each time it has gone 4 points sideways; let go, as the ⌥-click."),
-    on(&[LOWER], Click, Keys::ANY, "Places the playhead at the snapped time, at the press. ⌘: not snapped.")
+    on(&[LOWER], Click, Keys::ANY, "Places the playhead on the grid, at the press. ⌘: not snapped.")
         .when("The lower 14 points, beside the range's band and flags"),
-    on(&[LOWER], Drag, Keys::ANY, "Places the playhead at the press and draws the time range from there to the pointer, both ends snapped; the view scrolls along time at the lanes' edges. ⌘, read every frame: not snapped.")
+    on(&[LOWER], Drag, Keys::ANY, "Places the playhead at the press and draws the time range from there to the pointer, both ends snapped to the grid; with the pointer down on a track, the end is drawn to the edges of that track's items within reach. The view scrolls along time at the lanes' edges. ⌘, read every frame: not snapped.")
         .when("Starts after 3 points"),
     on(&[BAND], Click, Keys::ANY, "Turns the range off, of which a faint outline stays, or on again, when let go; the playhead stays.")
         .when("The lower half of the ruler between the range's ends, or those of the range that was turned off"),
-    on(&[BAND], Drag, Keys::ANY, "Draws a new range from the press to the pointer; the playhead stays. ⌘: not snapped.")
+    on(&[BAND], Drag, Keys::ANY, "Draws a new range from the press to the pointer, snapped as a drag in the lower half is; the playhead stays. ⌘: not snapped.")
         .when("Starts after 3 points"),
-    on(&[FLAG], Drag, Keys::ANY, "Moves that edge of the range, snapped; the far edge and the playhead stay. ⌘: not snapped.")
+    on(&[FLAG], Drag, Keys::ANY, "Moves that edge of the range, snapped to the grid, or to the edges of the items of the track the pointer is down on; the far edge and the playhead stay. ⌘: not snapped.")
         .when("Within 6 points of an edge of the range, in the lower half of the ruler; the nearer flag where both are in reach. It wins over the band and over placing the playhead")
         .cursor("ResizeHorizontal"),
     nothing(&[FLAG], Click, Keys::ANY, "a press on a flag that is let go where it was leaves the range and the playhead"),
