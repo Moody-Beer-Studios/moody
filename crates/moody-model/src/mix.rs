@@ -129,6 +129,46 @@ impl FxSlot {
             None => std::borrow::Cow::Owned(Board::default()),
         }
     }
+
+    /// The slot a pedal board's node runs as: its own id, made from the board's and the
+    /// node's (`FxId::of_node`), so that a plug-in there is loaded, kept and has its
+    /// settings stored as one in a chain is.
+    pub fn node_slot(&self, node: &crate::board::Node) -> FxSlot {
+        FxSlot { id: self.id.of_node(node.id), kind: node.kind.clone(), bypass: false, file: node.file.clone(), board: None }
+    }
+
+    /// The plug-ins this slot runs, by the id each is loaded under, with its stored
+    /// settings: itself, or the plug-in nodes of its board.
+    pub fn plugins(&self) -> Vec<(FxId, &Option<String>)> {
+        match (&self.kind, &self.board) {
+            (FxKind::Plugin { state, .. }, _) => vec![(self.id, state)],
+            (FxKind::Builtin { .. }, Some(board)) => board
+                .nodes
+                .iter()
+                .filter_map(|n| match &n.kind {
+                    FxKind::Plugin { state, .. } => Some((self.id.of_node(n.id), state)),
+                    FxKind::Builtin { .. } => None,
+                })
+                .collect(),
+            (FxKind::Builtin { .. }, None) => Vec::new(),
+        }
+    }
+
+    /// Calls `f` with the stored settings of each plug-in this slot runs, by its id.
+    pub fn plugins_mut(&mut self, mut f: impl FnMut(FxId, &mut Option<String>)) {
+        let id = self.id;
+        match (&mut self.kind, &mut self.board) {
+            (FxKind::Plugin { state, .. }, _) => f(id, state),
+            (FxKind::Builtin { .. }, Some(board)) => {
+                for n in &mut board.nodes {
+                    if let FxKind::Plugin { state, .. } = &mut n.kind {
+                        f(id.of_node(n.id), state);
+                    }
+                }
+            }
+            (FxKind::Builtin { .. }, None) => {}
+        }
+    }
 }
 
 /// A copy of the track's signal to another track, on top of what goes to its parent.

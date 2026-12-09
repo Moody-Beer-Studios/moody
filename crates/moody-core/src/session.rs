@@ -668,10 +668,18 @@ impl Session {
     /// Writes `state` into the slot `id` as an edit the crash journal gets, titled `title`.
     /// False when there is no such plug-in slot or it holds that state already.
     fn write_state(&mut self, title: &str, id: moody_model::FxId, state: Option<String>) -> bool {
+        // A plug-in in a chain, or a node of a pedal board in one.
         let set = |fx: &mut Vec<moody_model::FxSlot>| {
-            let slot = fx.iter_mut().find(|s| s.id == id)?;
-            let moody_model::FxKind::Plugin { state: stored, .. } = &mut slot.kind else { return None };
-            (*stored != state).then(|| *stored = state.clone())
+            let mut changed = None;
+            for slot in fx.iter_mut() {
+                slot.plugins_mut(|of, stored| {
+                    if of == id && *stored != state {
+                        *stored = state.clone();
+                        changed = Some(());
+                    }
+                });
+            }
+            changed
         };
         let mut op = None;
         for (track, _) in self.project.tracks_flat() {
@@ -1115,17 +1123,13 @@ fn chains_of(ops: &mut [Op]) -> impl Iterator<Item = &mut moody_model::FxSlot> {
             Op::SetProject { props } => props.master.fx.iter_mut(),
             _ => [].iter_mut(),
         })
-        .filter(|slot| matches!(slot.kind, moody_model::FxKind::Plugin { .. }))
+        .filter(|slot| !slot.plugins().is_empty())
 }
 
 /// The state of every plug-in slot the project has, by the slot's id.
 fn plugin_states(project: &Project) -> HashMap<moody_model::FxId, Option<String>> {
     let slots = project.tracks_flat().into_iter().flat_map(|(t, _)| t.props.fx.iter()).chain(project.props.master.fx.iter());
-    let state = |slot: &moody_model::FxSlot| match &slot.kind {
-        moody_model::FxKind::Plugin { state, .. } => Some((slot.id, state.clone())),
-        moody_model::FxKind::Builtin { .. } => None,
-    };
-    slots.filter_map(state).collect()
+    slots.flat_map(|slot| slot.plugins().into_iter().map(|(id, state)| (id, state.clone()))).collect()
 }
 
 /// Leaves out of a step the state of every plug-in whose slot the project still has: undo
@@ -1137,11 +1141,11 @@ fn leave_out_states(project: &Project, ops: &mut [Op]) {
     let mut ids: Option<BTreeSet<moody_model::FxId>> = None;
     for slot in chains_of(ops) {
         let ids = ids.get_or_insert_with(|| plugin_states(project).into_keys().collect());
-        if let moody_model::FxKind::Plugin { state, .. } = &mut slot.kind
-            && ids.contains(&slot.id)
-        {
-            *state = None;
-        }
+        slot.plugins_mut(|id, state| {
+            if ids.contains(&id) {
+                *state = None;
+            }
+        });
     }
 }
 
@@ -1155,13 +1159,12 @@ pub(crate) fn put_back_states(project: &Project, ops: &mut [Op]) {
     let mut known = plugin_states(project);
     for op in ops.iter_mut() {
         for slot in chains_of(std::slice::from_mut(op)) {
-            let moody_model::FxKind::Plugin { state, .. } = &mut slot.kind else { continue };
-            match known.get(&slot.id) {
+            slot.plugins_mut(|id, state| match known.get(&id) {
                 Some(now) => *state = now.clone(),
                 None => {
-                    known.insert(slot.id, state.clone());
+                    known.insert(id, state.clone());
                 }
-            }
+            });
         }
     }
 }

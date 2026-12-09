@@ -79,3 +79,12 @@ impl EventId {
         })
     }
 }
+
+impl FxId {
+    /// The id node `node` of the pedal board `self` runs under: the same every time, and
+    /// another for every board and node.
+    pub fn of_node(self, node: u32) -> FxId {
+        let mix = (node as u128 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15_F39C_C060_5CED_C835);
+        FxId(Uuid::from_u128(self.0.as_u128() ^ mix))
+    }
+}

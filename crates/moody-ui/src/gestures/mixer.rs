@@ -371,7 +371,9 @@ pub(crate) const LINES: &[Gesture] = &[
     // A pedal board's window: its graph above the selected node's rows.
     on(&[BOARD_NODE], Click, ANY, "On release, when it was not dragged: selects the node, and its rows are shown under the board (In's and Out's their own).")
         .when("A plug-in node has no rows here yet"),
-    nothing(&[BOARD_NODE, BOARD_OUTPUT, BOARD_INPUT], Double, ANY, "two clicks: the second selects the node again"),
+    on(&[BOARD_NODE], Double, ANY, "On a plug-in's node: opens the plug-in's own editor window. On another node it is two clicks.")
+        .when("Second press within 0.5 s on the same node"),
+    nothing(&[BOARD_OUTPUT, BOARD_INPUT], Double, ANY, "two presses: each starts a cable"),
     on(&[BOARD_NODE], Drag, ANY, "Moves the node on a grid of 8, its cables following; one undo step when let go, and it is selected. In and Out stay at the board's ends.")
         .cursor("Grab"),
     on(&[BOARD_LIGHT], Click, ANY, "Switches the node on or off, on the press, as one undo step: off, its sound goes past it held back as long as the node would. With ⌘: leaves it on and switches off every other node but the amps, cabs and tuners.")

@@ -695,10 +695,14 @@ fn slow_to_load(name: &str) -> String {
 }
 
 /// The slot `id` of the project, on a track or on the master.
-fn slot_of(project: &Project, id: FxId) -> Option<&FxSlot> {
+fn slot_of(project: &Project, id: FxId) -> Option<FxSlot> {
     let tracks = project.tracks_flat();
     let chains = tracks.iter().map(|(t, _)| &t.props.fx).chain([&project.props.master.fx]);
-    chains.flatten().find(|slot| slot.id == id)
+    chains.flatten().find_map(|slot| match slot.id == id {
+        true => Some(slot.clone()),
+        // A pedal board's node runs as a slot of its own.
+        false => slot.board.as_ref()?.nodes.iter().find(|n| slot.id.of_node(n.id) == id).map(|n| slot.node_slot(n)),
+    })
 }
 
 /// How long the audio thread waits for a helper's block on the engine's device: most of a
@@ -720,9 +724,7 @@ fn stored_states(project: &Project) -> HashMap<FxId, Option<&String>> {
     let tracks = project.tracks_flat();
     let chains = tracks.iter().map(|(t, _)| &t.props.fx).chain([&project.props.master.fx]);
     for slot in chains.flatten() {
-        if let FxKind::Plugin { state, .. } = &slot.kind {
-            out.insert(slot.id, state.as_ref());
-        }
+        out.extend(slot.plugins().into_iter().map(|(id, state)| (id, state.as_ref())));
     }
     out
 }
@@ -1193,14 +1195,14 @@ impl Plugins {
                 deaths.push(now);
                 let often = deaths.len() >= DEATHS;
                 let slot = slot_of(session.project(), id).filter(|_| !often && matches!(inner.hosting, Hosting::Helper(_)));
-                let info = slot.and_then(|slot| match &slot.kind {
+                let info = slot.as_ref().and_then(|slot| match &slot.kind {
                     FxKind::Plugin { format, id, .. } => inner.report.get(*format, id).cloned(),
                     FxKind::Builtin { .. } => None,
                 });
                 match (slot, info) {
                     (Some(slot), Some(info)) => {
                         messages.push(format!("“{name}” stopped: {why}; it is being loaded again"));
-                        inner.reload(slot, &info);
+                        inner.reload(&slot, &info);
                     }
                     _ if often => messages.push(format!(
                         "“{name}” stopped {DEATHS} times within a minute and is not loaded again: {why}; its slot is silent until \
@@ -1376,7 +1378,9 @@ impl Plugins {
         }
         let project = session.project();
         let tracks = session.view().selection.tracks.iter().filter_map(|t| project.track(*t));
-        let selected: HashSet<FxId> = tracks.flat_map(|t| t.props.fx.iter().map(|s| s.id)).collect();
+        let selected: HashSet<FxId> = tracks
+            .flat_map(|t| t.props.fx.iter().flat_map(|s| s.plugins().into_iter().map(|(id, _)| id).chain([s.id])))
+            .collect();
         let inner = &mut *self.inner.borrow_mut();
         if let Some(n) = inner.next(&selected) {
             inner.step(n);

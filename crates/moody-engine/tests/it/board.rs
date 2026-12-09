@@ -173,3 +173,74 @@ fn a_nodes_values_reach_it_through_the_board() {
     assert_eq!(board_param_id(&graph, "n2.nothing"), None);
     assert_eq!(board_param_id(&graph, "n7.gain"), None);
 }
+
+/// Halves what comes in: a stand-in for a plug-in.
+struct Half;
+
+impl Fx for Half {
+    fn prepare(&mut self, _: f64, _: usize) {}
+    fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
+        l.iter_mut().chain(r.iter_mut()).for_each(|x| *x *= 0.5);
+    }
+    fn reset(&mut self) {}
+    fn set_param(&mut self, _: u32, _: f64) {}
+}
+
+#[test]
+fn a_plug_in_on_the_board_is_an_instance_of_the_racks_made_once_and_waited_for() {
+    use moody_engine::{Audio, FxFactory, KernelCache, Media, Quality, Rack, compile_in, render};
+    use moody_model::{Item, Op, Parent, Project, Source, SourceId, Track, TrackSlot};
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::sync::Arc;
+    // The plug-in is not loaded at the first compile, and is at the second.
+    let (asked, made) = (Rc::new(Cell::new(0u32)), Rc::new(Cell::new(0u32)));
+    let factory: FxFactory = {
+        let (asked, made) = (asked.clone(), made.clone());
+        Rc::new(move |slot: &FxSlot| match &slot.kind {
+            FxKind::Plugin { .. } => {
+                asked.set(asked.get() + 1);
+                (asked.get() > 1).then(|| {
+                    made.set(made.get() + 1);
+                    Box::new(Half) as Box<dyn Fx>
+                })
+            }
+            FxKind::Builtin { .. } => make_builtin_slot(slot),
+        })
+    };
+    let mut project = Project::new();
+    let mut media = Media::new();
+    let source = SourceId::new();
+    let frames = RATE as usize;
+    let s =
+        Source { id: source, path: String::new(), hash: String::new(), rate: RATE as u32, channels: 1, frames: frames as u64 };
+    Op::AddSource(s).apply(&mut project).unwrap();
+    media.insert(source, Audio::new(RATE as u32, vec![vec![0.5; frames]]));
+    let plugin = Node {
+        id: 2,
+        kind: FxKind::plugin(moody_model::PluginFormat::Clap, "test.half", "Half"),
+        on: true,
+        x: 0.0,
+        y: 0.0,
+        file: None,
+    };
+    let graph =
+        Board { nodes: vec![plugin], cables: vec![Cable::new(IN, 0, 2, 0), Cable::new(2, 0, OUT, 0)], exposed: Vec::new() };
+    let mut track = Track::new("Guitar");
+    track.props.fx.push(FxSlot { board: Some(Box::new(graph)), ..FxSlot::new(FxKind::builtin("board")) });
+    let lane = track.lanes[0].id;
+    Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index: 0 }, track }.apply(&mut project).unwrap();
+    Op::InsertItem { lane, item: Item::new(source, 0.0, 1.0, 0.0) }.apply(&mut project).unwrap();
+    let mut rack = Rack::new(factory);
+    let mut kernels = KernelCache::default();
+    let mut level = || {
+        let plan = compile_in(&project, &media, RATE, Quality::Offline, &mut kernels, &mut rack);
+        render(Arc::new(plan), 0.0, 1.0)[frames]
+    };
+    let loading = level();
+    let loaded = level();
+    let again = level();
+    assert!(loading > 0.0 && (loaded / loading - 0.5).abs() < 1e-3, "{loading} then {loaded}");
+    assert_eq!(again, loaded);
+    assert_eq!(made.get(), 1, "the plug-in is made once and kept");
+}
