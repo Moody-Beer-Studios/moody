@@ -55,10 +55,14 @@ impl App {
             close: None,
             board: None,
             node: moody_model::board::IN,
+            open_board: None,
         };
         if windowed && let Some(slot) = slot.as_ref().filter(|s| moody_core::board::is_board(s)) {
             layout.board = Some(self.board_layout(slot, rect));
             layout.node = self.board_node(fx);
+        } else if slot.as_ref().is_some_and(moody_core::board::is_board) {
+            layout.open_board =
+                Some(Rect::from_min_size(pos2(rect.left() + 8.0, rect.top() + PARAMS_HEAD + 2.0), vec2(104.0, 18.0)));
         }
         if slot.as_ref().is_some_and(is_plugin) && self.plugins.is_running(fx) {
             self.plugin_layout(&mut layout, scroll);
@@ -73,10 +77,14 @@ impl App {
     fn builtin_layout(&self, layout: &mut ParamsLayout, slot: &FxSlot, scroll: f32) {
         let Some((descs, _, _)) = panel_params(slot, layout) else { return };
         let rect = layout.rect;
-        let mut top = layout.board.as_ref().map_or(rect.top() + PARAMS_HEAD, |b| b.head.bottom() + 4.0);
-        let view_h = match layout.board {
-            Some(_) => 0.0,
-            None => builtin_name(slot).map_or(0.0, |name| fxview::view_height(name, rect.bottom() - top)),
+        let mut top = match (&layout.board, layout.open_board) {
+            (Some(b), _) => b.head.bottom() + 4.0,
+            (None, Some(_)) => rect.top() + PARAMS_HEAD + TOOLS_H,
+            (None, None) => rect.top() + PARAMS_HEAD,
+        };
+        let view_h = match layout.board.is_some() || layout.open_board.is_some() {
+            true => 0.0,
+            false => builtin_name(slot).map_or(0.0, |name| fxview::view_height(name, rect.bottom() - top)),
         };
         if view_h > 0.0 {
             let view = Rect::from_min_max(pos2(rect.left() + 8.0, top + 2.0), pos2(rect.right() - 8.0, top + 2.0 + view_h));
@@ -289,6 +297,9 @@ impl App {
         if params.close.is_some_and(|r| r.contains(p)) {
             return places::COLUMN_CLOSE;
         }
+        if params.open_board.is_some_and(|r| r.contains(p)) {
+            return places::BOARD_OPEN;
+        }
         let Some((_, slot)) = self.find_fx(params.fx) else { return places::PANEL_HEAD };
         let in_list = params.list.contains(p);
         if is_plugin(&slot) {
@@ -351,6 +362,10 @@ impl App {
         if params.close.is_some_and(|r| r.contains(p)) {
             self.does(Kind::Click);
             return self.open_params(None);
+        }
+        if params.open_board.is_some_and(|r| r.contains(p)) {
+            self.does(Kind::Click);
+            return self.open_fx_window(params.fx);
         }
         let Some((_, slot)) = self.find_fx(params.fx) else { return };
         if is_plugin(&slot) {
@@ -640,6 +655,15 @@ impl App {
         if let Some(board) = &params.board {
             self.draw_board(painter, params.fx, &slot, board);
         }
+        if let Some(open) = params.open_board {
+            let state = crate::kit::State::hovered(open, self.mixer.pointed.map(|(p, _)| p));
+            crate::kit::button::text(painter, t, open, "Open the board", state, false);
+            if slot.board().exposed.is_empty() {
+                let at = pos2(open.right() + 8.0, open.center().y);
+                let hint = "its menu shows values here";
+                painter.text(at, Align2::LEFT_CENTER, hint, FontId::proportional(10.0), t.faint);
+            }
+        }
         if let Some(view) = params.view {
             self.draw_view(painter, view, params.fx, &slot, name);
         }
@@ -671,7 +695,7 @@ impl App {
             let Some(desc) = descs.iter().find(|d| d.name == *name_of_row) else { continue };
             let automated = self.fx_auto_value(params.fx, desc.name);
             let value = automated.unwrap_or_else(|| values.get(desc.name).copied().unwrap_or(desc.default));
-            let text = fxview::param_text(name, desc, value);
+            let text = fxview::param_text(board::key_builtin(&slot, desc.name).unwrap_or(name), desc, value);
             let state = match dragged == Some(desc.name) {
                 true => State::Press,
                 false => State::hovered(*row, pointer),
@@ -898,9 +922,10 @@ pub(super) struct TapHit {
 /// The rows a panel shows, with what they are set to, and the built-in they are of: a
 /// built-in's own, or in a pedal board's window the selected node's.
 pub(super) fn panel_params<'a>(slot: &'a FxSlot, layout: &ParamsLayout) -> Option<board::PanelParams<'a>> {
-    match layout.board {
-        Some(_) => board::node_params(slot, layout.node),
-        None => {
+    match (&layout.board, layout.open_board) {
+        (Some(_), _) => board::node_params(slot, layout.node),
+        (None, Some(_)) if !slot.board().exposed.is_empty() => board::face_params(slot),
+        _ => {
             let (descs, values) = slot_params(slot)?;
             Some((descs, std::borrow::Cow::Borrowed(values), builtin_name(slot)?))
         }
@@ -913,7 +938,9 @@ fn board_rows(layout: &mut ParamsLayout, list: Rect, lines: &[(Option<&'static s
     const COLUMNS: usize = 3;
     const GAP: f32 = 24.0;
     let room = list.height().max(PARAM_H * 6.0);
-    let w = (list.width() - 16.0 - GAP * (COLUMNS - 1) as f32) / COLUMNS as f32;
+    // Room before each row for its mark.
+    const MARK: f32 = 16.0;
+    let w = (list.width() - 16.0 - GAP * (COLUMNS - 1) as f32) / COLUMNS as f32 - MARK;
     let (mut column, mut y, mut most) = (0usize, 0.0f32, 0.0f32);
     for (n, (name, heading, h)) in lines.iter().enumerate() {
         // A heading does not end a column: it goes over with its first row.
@@ -921,10 +948,16 @@ fn board_rows(layout: &mut ParamsLayout, list: Rect, lines: &[(Option<&'static s
         if y > 0.0 && y + h + next > room && column + 1 < COLUMNS {
             (column, y) = (column + 1, 0.0);
         }
-        let left = list.left() + 7.0 + column as f32 * (w + GAP);
+        let left = list.left() + 7.0 + MARK + column as f32 * (w + MARK + GAP);
         let row = Rect::from_min_size(pos2(left, list.top() + y), vec2(w, *h));
         match name {
-            Some(name) => layout.rows.push((name, row)),
+            Some(name) => {
+                let mark = Rect::from_center_size(pos2(left - MARK * 0.5 - 1.0, row.top() + 9.0), vec2(14.0, 14.0));
+                if let Some(board) = &mut layout.board {
+                    board.marks.push((name, mark));
+                }
+                layout.rows.push((name, row))
+            }
             None => layout.headings.push((heading.to_string(), row)),
         }
         y += h + 2.0;

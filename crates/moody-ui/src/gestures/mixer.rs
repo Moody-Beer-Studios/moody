@@ -64,6 +64,8 @@ pub(crate) const BOARD_LIGHT: Place = Place(P, "The light of a pedal board's nod
 pub(crate) const BOARD_OUTPUT: Place = Place(P, "An output of a pedal board's node");
 pub(crate) const BOARD_INPUT: Place = Place(P, "An input of a pedal board's node");
 pub(crate) const BOARD_BUTTON: Place = Place(P, "+ Add, Split, Mix and Remove under a pedal board");
+pub(crate) const BOARD_OPEN: Place = Place(D, "Open the board button of a pedal board in the detail column");
+pub(crate) const BOARD_MARK: Place = Place(P, "The mark before a row of a pedal board's window");
 pub(crate) const BOARD_GROUND: Place = Place(P, "A pedal board's ground between its nodes");
 
 pub(crate) const PICKER: Place = Place(Zone::PluginPicker, "Fx chooser");
@@ -89,6 +91,8 @@ const DRAGGED: &[Place] = &[FADER, MONITOR_FADER, PAN, SEND, PARAM_ROW, PARAM_VA
 /// What acts at every press.
 const AT_ONCE: &[Place] = &[
     SHOWS,
+    BOARD_OPEN,
+    BOARD_MARK,
     BOARD_LIGHT,
     BOARD_BUTTON,
     WINDOW_BYPASS,
@@ -113,10 +117,12 @@ const AT_ONCE: &[Place] = &[
 const DEAD: &[Place] =
     &[MASTER_REST, AROUND, LINE, MONITOR_REST, PANEL_HEAD, LIST_REST, PICTURE, CONVOLUTION, CAB, AMP, BOARD_GROUND];
 /// A pedal board's graph.
-const BOARD: &[Place] = &[BOARD_NODE, BOARD_LIGHT, BOARD_OUTPUT, BOARD_INPUT, BOARD_BUTTON, BOARD_GROUND];
+const BOARD: &[Place] = &[BOARD_MARK, BOARD_NODE, BOARD_LIGHT, BOARD_OUTPUT, BOARD_INPUT, BOARD_BUTTON, BOARD_GROUND];
 /// The rows of the detail column's list.
 const LIST: &[Place] = &[PARAM_ROW, PARAM_VALUE, TOGGLE_ROW, CHOICE_ROW, LIST_REST, PLUGIN_ROW];
 const NO_MENU: &[Place] = &[
+    BOARD_OPEN,
+    BOARD_MARK,
     BOARD_NODE,
     BOARD_LIGHT,
     BOARD_OUTPUT,
@@ -158,6 +164,8 @@ const NO_MENU: &[Place] = &[
 /// Where the press is over once it has acted, or never was one.
 const OVER: &[Place] = &[
     STEP,
+    BOARD_OPEN,
+    BOARD_MARK,
     BOARD_LIGHT,
     BOARD_BUTTON,
     BOARD_GROUND,
@@ -356,6 +364,10 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[LEVEL], Escape, ANY, "Leaves the typing the press began: the level is what it was."),
     on(&[FILTER], Escape, ANY, "Leaves the filter the press began typing in, keeping its text."),
     on(OVER, Escape, ANY, "As Escape with no button down, since the press is over: closes the detail column when an fx is open in it; else deselects all, or clears the range when nothing is selected."),
+    // A pedal board: in the detail column the values shown on its face, in its window its graph.
+    on(&[BOARD_MARK], Click, ANY, "Shows the row's value on the board's face, in the mixer's detail column for the board, or takes it off, on the press: one undo step. Eight at most.")
+        .when("Full while it is shown"),
+    on(&[BOARD_OPEN], Click, ANY, "Opens the pedal board's window, or brings it to the front, on the press; the column stays."),
     // A pedal board's window: its graph above the selected node's rows.
     on(&[BOARD_NODE], Click, ANY, "On release, when it was not dragged: selects the node, and its rows are shown under the board (In's and Out's their own).")
         .when("A plug-in node has no rows here yet"),

@@ -148,3 +148,44 @@ fn the_boards_menu_shows_a_value_on_its_face() {
     assert_eq!(exposed.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(), ["n2.drive"], "{exposed:?}");
     let _ = fx;
 }
+
+#[test]
+fn the_detail_column_shows_the_values_on_a_board_s_face_and_opens_its_window() {
+    let mut rig = Rig::new("board-face");
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "board" }));
+    let fx = rig.tracks()[0].props.fx[0].id;
+    let run = |rig: &mut Rig, id: &str, args: serde_json::Value| rig.app.session_mut().run(id, args).unwrap();
+    let f = fx.to_string();
+    run(&mut rig, "board.add_node", serde_json::json!({ "fx": f, "kind": "overdrive", "x": 80.0, "y": 120.0, "into": "in>out" }));
+    run(&mut rig, "board.toggle_exposed", serde_json::json!({ "fx": f, "key": "n2.drive" }));
+    run(&mut rig, "board.toggle_exposed", serde_json::json!({ "fx": f, "key": "in_gain" }));
+    run(&mut rig, "board.rename_exposed", serde_json::json!({ "fx": f, "key": "n2.drive", "name": "Crunch" }));
+    rig.open_mixer();
+    rig.click(rig.strip(0).fx[0].1.center(), NONE);
+    let params = rig.mixer().params.unwrap();
+    let rows: Vec<&str> = params.rows.iter().map(|(n, _)| *n).collect();
+    assert_eq!(rows, ["n2.drive", "in_gain"]);
+    let said = rig.texts_in(params.rect);
+    assert!(said.contains(&"Crunch".to_string()) && said.contains(&"Open the board".to_string()), "{said:?}");
+    rig.look_at("column", params.rect.expand(4.0));
+    // Its row sets the node's value.
+    let row = params.rows[0].1;
+    rig.drag(pos2(row.left() + 6.0, row.center().y), pos2(row.left() + 50.0, row.center().y), NONE);
+    assert!(moody_core::board::value(&rig.tracks()[0].props.fx[0], "n2.drive").unwrap().1 > 55.0);
+    rig.click(rig.mixer().params.unwrap().open_board.unwrap().center(), NONE);
+    assert_eq!(rig.app.fx_windows(), [fx]);
+}
+
+#[test]
+fn a_click_on_a_row_s_mark_shows_its_value_on_the_board_s_face() {
+    let (mut rig, fx) = board_rig("board-mark");
+    rig.click(node(&rig, fx, 2).rect.center(), NONE);
+    let board = rig.app.fx_window(fx).unwrap().params.board.unwrap();
+    let (key, mark) = board.marks[0];
+    assert_eq!(key, "n2.drive");
+    rig.click(mark.center(), NONE);
+    assert_eq!(board_of(&rig).exposed.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(), ["n2.drive"]);
+    rig.look_at("marked", rig.app.fx_window(fx).unwrap().params.list.expand(4.0));
+    rig.key(Key::Z, CMD);
+    assert!(board_of(&rig).exposed.is_empty(), "one undo step");
+}

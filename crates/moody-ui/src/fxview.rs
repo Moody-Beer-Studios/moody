@@ -70,7 +70,9 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
 /// A parameter's value as a row shows it.
 pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String {
     // Filters that are out of the way at the end of their range say so.
-    let off = match (builtin, desc.name) {
+    // A pedal board's node's value is named `n3.low_cut`: it reads as its own.
+    let short = desc.name.split_once('.').map_or(desc.name, |(_, n)| n);
+    let off = match (builtin, short) {
         ("compressor", "sidechain_hp")
         | ("reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution", "low_cut")
         | ("delay" | "pitch_delay" | "reverse_delay" | "multi_tap", "low_cut")
@@ -88,9 +90,9 @@ pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String 
     }
     match desc.unit {
         // A knee is a width, not a gain: it has no sign.
-        Unit::Db if desc.name == "knee" || desc.name == "hysteresis" => format!("{value:.1} dB"),
+        Unit::Db if short == "knee" || short == "hysteresis" => format!("{value:.1} dB"),
         // A gate closed all the way is silent.
-        Unit::Db if builtin == "gate" && desc.name == "range" && value <= desc.min + 0.05 => "−∞ dB".into(),
+        Unit::Db if builtin == "gate" && short == "range" && value <= desc.min + 0.05 => "−∞ dB".into(),
         Unit::Db => format!("{} dB", db_text(value)),
         Unit::Percent => format!("{value:.0} %").replace('-', "−"),
         Unit::Toggle => if value >= 0.5 { "On" } else { "Off" }.into(),

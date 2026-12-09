@@ -317,6 +317,9 @@ pub struct ParamsLayout {
     pub close: Option<Rect>,
     /// A pedal board's window: its graph and buttons, and the node whose rows are shown.
     pub board: Option<board::BoardLayout>,
+    /// A pedal board in the detail column: the button that opens its window. Its rows are
+    /// the values shown on its face, or In's and Out's while it shows none.
+    pub open_board: Option<Rect>,
     pub node: u32,
 }
 
