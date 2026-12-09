@@ -443,6 +443,7 @@ impl App {
             MixPress::EqBand { at, .. } | MixPress::Tap { at, .. } => (p - at).length() > 2.0,
             MixPress::BoardNode { at, .. } => (p - at).length() > 2.0,
             MixPress::BoardWire { .. } => true,
+            MixPress::BoardPan { at, .. } => (p - at).length() > 2.0,
             _ => false,
         };
         if far {
@@ -450,7 +451,7 @@ impl App {
         }
         match self.mixer.press {
             MixPress::None | MixPress::Plus { .. } | MixPress::Rename(_) => {}
-            MixPress::BoardNode { .. } | MixPress::BoardWire { .. } => self.drag_board(p),
+            MixPress::BoardNode { .. } | MixPress::BoardWire { .. } | MixPress::BoardPan { .. } => self.drag_board(p),
             MixPress::Switch { n, .. } => self.mixer_swipe(p, layout, n),
             // Where the pointer is back where it was pressed, the value is what it was:
             // a click is not an edit, and the law's round trip does not creep.
@@ -693,7 +694,9 @@ impl App {
                 let param = format!("step_{}", n + 1);
                 self.act("fx.set_param", json!({ "fx": fx.to_string(), "param": param, "value": 0.0 }));
             }
-            press @ (MixPress::BoardNode { .. } | MixPress::BoardWire { .. }) => self.release_board(press, at),
+            press @ (MixPress::BoardNode { .. } | MixPress::BoardWire { .. } | MixPress::BoardPan { .. }) => {
+                self.release_board(press, at)
+            }
             // Kept once let go, not at every step of the drag.
             MixPress::Monitor { .. } => self.set_monitor(|_| {}, true),
             MixPress::None | MixPress::Fx { .. } | MixPress::PluginParam { .. } => {}

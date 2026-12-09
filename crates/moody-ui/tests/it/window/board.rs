@@ -493,3 +493,75 @@ fn in_a_board_s_window_of_its_own_a_clicked_cable_stays_selected_and_backspace_t
     rig.frame(vec![], NONE);
     assert!(board_of(&rig).node(3).is_none(), "the chorus went");
 }
+
+fn board_layout(rig: &Rig, fx: FxId) -> moody_ui::BoardLayout {
+    rig.app.fx_window(fx).unwrap().params.board.unwrap()
+}
+
+fn turn(rig: &mut Rig, at: egui::Pos2, delta: egui::Vec2, modifiers: Modifiers) {
+    rig.move_to(at, NONE);
+    let wheel = Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta,
+        modifiers,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    };
+    rig.frame(vec![wheel], modifiers);
+    rig.frame(vec![], NONE);
+}
+
+#[test]
+fn the_board_s_graph_moves_with_the_wheel_and_a_drag_on_the_ground_and_zooms_about_the_pointer() {
+    let (mut rig, fx) = board_rig("board-view");
+    let canvas = board_layout(&rig, fx).canvas;
+    let before = node(&rig, fx, 2).rect;
+    // The wheel moves it.
+    turn(&mut rig, canvas.center(), vec2(-40.0, 24.0), NONE);
+    let moved = node(&rig, fx, 2).rect;
+    assert!(((moved.min - before.min) - vec2(-40.0, 24.0)).length() < 0.5, "{before:?} {moved:?}");
+    // A drag on the ground moves it with the pointer, and is no undo step.
+    let undo = rig.undo_title();
+    let ground = pos2(canvas.left() + 420.0, canvas.bottom() - 30.0);
+    rig.drag(ground, ground + vec2(60.0, -20.0), NONE);
+    let dragged = node(&rig, fx, 2).rect;
+    assert!(((dragged.min - moved.min) - vec2(60.0, -20.0)).length() < 0.5, "{moved:?} {dragged:?}");
+    assert_eq!(rig.undo_title(), undo);
+    // ⌘ and the wheel zoom about the pointer: the point under it stays.
+    let under = node(&rig, fx, 2).rect.center();
+    turn(&mut rig, under, vec2(0.0, -150.0), CMD);
+    let zoomed = node(&rig, fx, 2).rect;
+    assert!(zoomed.width() < dragged.width() * 0.8, "smaller: {dragged:?} {zoomed:?}");
+    assert!((zoomed.center() - under).length() < 1.0, "about the pointer: {under:?} {zoomed:?}");
+    rig.look_at("zoomed", rig.app.fx_window(fx).unwrap().rect.expand(6.0));
+    // A node dragged while zoomed lands on the graph where it was let go.
+    let at = node(&rig, fx, 3).rect.center();
+    let z = board_layout(&rig, fx).view.zoom;
+    rig.drag(at, at + vec2(80.0, 0.0) * z, NONE);
+    let n = board_of(&rig).node(3).map(|n| (n.x, n.y)).unwrap();
+    assert_eq!(n, (400.0, 120.0), "80 points on the graph");
+    // Fit shows the whole graph.
+    let fit = board_layout(&rig, fx).fit;
+    rig.click(fit.center(), NONE);
+    let layout = board_layout(&rig, fx);
+    assert!(layout.nodes.iter().all(|b| layout.canvas.contains_rect(b.rect)), "all of it shows");
+}
+
+#[test]
+fn a_narrow_board_window_keeps_its_buttons_clear_and_shows_how_it_is_played_on_its_question_mark() {
+    let (mut rig, fx) = board_rig("board-help");
+    let layout = board_layout(&rig, fx);
+    // No line of help under the graph: the ? has it.
+    let line =
+        egui::Rect::from_min_max(pos2(layout.canvas.left(), layout.add.top()), pos2(layout.canvas.right(), layout.add.bottom()));
+    let said = rig.texts_in(line);
+    assert!(said.iter().all(|t| !t.contains("drag")), "{said:?}");
+    rig.move_to(layout.help.center(), NONE);
+    rig.frame(vec![], NONE);
+    let said = rig.texts_in(layout.canvas);
+    assert!(said.iter().any(|t| t.contains("Pull a cable off an input")), "{said:?}");
+    rig.look_at("help", rig.app.fx_window(fx).unwrap().rect.expand(6.0));
+    // A selected node's outline goes round its stripe.
+    rig.click(node(&rig, fx, 2).rect.center(), NONE);
+    rig.look_at("selected", node(&rig, fx, 2).rect.expand(8.0));
+}

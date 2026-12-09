@@ -384,6 +384,11 @@ impl App {
         // The wheel sets the Q of the band under it, or scrolls the rows.
         let Some((n, p, layout)) = over else { return };
         for event in self.turned(&pointer) {
+            // Over a board's graph the wheel and a pinch move and zoom it.
+            if let Some(board) = layout.params.board.as_ref().filter(|b| b.canvas.contains(p)) {
+                self.turn_board(board, p, &event);
+                continue;
+            }
             if !matches!(event, egui::Event::MouseWheel { .. }) {
                 continue;
             }
