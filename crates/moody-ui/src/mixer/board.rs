@@ -294,7 +294,7 @@ impl App {
     }
 
     /// A press on a board's own parts. Returns whether it was one.
-    pub(super) fn press_board(&mut self, fx: FxId, layout: &BoardLayout, p: Pos2) -> bool {
+    pub(super) fn press_board(&mut self, fx: FxId, layout: &BoardLayout, p: Pos2, now: f64) -> bool {
         let Some((_, slot)) = self.find_fx(fx) else { return false };
         let board = slot.board().into_owned();
         let sel = self.board_node(fx);
@@ -313,6 +313,13 @@ impl App {
                 self.does(Kind::Click);
                 let only = self.hand.mods_at_press().command;
                 self.act("board.toggle_node", json!({ "fx": fx.to_string(), "node": node, "only": only }));
+            }
+            BoardHit::Node(node) if self.double(Clicked::BoardNode(fx, node), now) => {
+                // A plug-in's node opens its own editor.
+                self.does(Kind::Double);
+                if let Some(n) = board.node(node).filter(|n| matches!(n.kind, FxKind::Plugin { .. })) {
+                    self.open_node_editor(fx, n);
+                }
             }
             BoardHit::Node(node) => {
                 let at = layout.nodes.iter().find(|b| b.id == node).map_or(p, |b| b.rect.min);
@@ -577,7 +584,7 @@ impl App {
             (OUT, _) => {
                 readout.map(|r| format!("{:.0} dB", r.get(dsp_board::OUT_LEFT).max(r.get(dsp_board::OUT_RIGHT)).max(-99.0)))
             }
-            (_, Some(FxKind::Plugin { .. })) => Some("plug-in".to_string()),
+            (id, Some(FxKind::Plugin { .. })) => Some(self.plugin_node_line(fx, id)),
             (id, Some(FxKind::Builtin { name, .. })) => self.node_line(fx, id, name, board),
             _ => None,
         };
@@ -600,6 +607,35 @@ impl App {
         for p in b.outs.iter().chain(&b.ins) {
             painter.circle_filled(*p, PORT_R, t.bg);
             painter.circle_stroke(*p, PORT_R, Stroke::new(1.4, if selected { t.accent } else { t.dim }));
+        }
+    }
+
+    /// The editor of the plug-in on node `node` of the board `fx`, under the board's track.
+    fn open_node_editor(&mut self, fx: FxId, node: &moody_model::board::Node) {
+        let id = fx.of_node(node.id);
+        let owner = self.find_fx(fx).map_or(String::new(), |(chain, _)| self.fx_place_name(chain, fx));
+        let title = format!("{} — {owner}", node.kind.name());
+        if !self.plugins.is_running(id) && !self.plugins.is_loading(id) {
+            self.message = format!("“{}” does not run, so it has no editor to open", node.kind.name());
+            return;
+        }
+        match self.plugins.open_editor(id, &title) {
+            Ok(true) => {}
+            Ok(false) => self.message = format!("“{}” has no editor window to open", node.kind.name()),
+            Err(e) => self.message = e,
+        }
+    }
+
+    /// What a plug-in's node says under its name: loading, why it does not run, or that it is one.
+    fn plugin_node_line(&self, fx: FxId, node: u32) -> String {
+        let id = fx.of_node(node);
+        if self.plugins.is_loading(id) {
+            return "loading…".into();
+        }
+        let slot = self.find_fx(fx).and_then(|(_, s)| s.board().node(node).map(|n| s.node_slot(n)));
+        match slot.and_then(|s| self.plugins.why_missing(&s)) {
+            Some(_) => "does not run".into(),
+            None => "plug-in".into(),
         }
     }
 

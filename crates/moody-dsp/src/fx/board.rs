@@ -617,6 +617,15 @@ impl Fx for Board {
         self.nodes.iter().map(|n| if let Part::Fx(fx) = &n.part { fx.tail() } else { 0.0 }).sum()
     }
 
+    // A plug-in node takes what was set on it while nothing plays.
+    fn idle(&mut self) {
+        for node in &mut self.nodes {
+            if let Part::Fx(fx) = &mut node.part {
+                fx.idle();
+            }
+        }
+    }
+
     fn reset(&mut self) {
         self.gate.reset();
         for g in [&mut self.gate_on, &mut self.in_gain, &mut self.out_level] {

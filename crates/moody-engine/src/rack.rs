@@ -32,7 +32,7 @@ pub fn builtins() -> FxFactory {
 /// read leaves it without one: a convolution, a cab or an amp then says so in its picture.
 pub fn make_builtin_slot(slot: &FxSlot) -> Option<Box<dyn Fx>> {
     if slot.kind.name() == BOARD && matches!(slot.kind, FxKind::Builtin { .. }) {
-        return Some(make_board(&slot.board(), &|node| make_builtin_slot(node)));
+        return Some(make_board(&slot.board(), &|_, node| make_builtin_slot(node)));
     }
     let mut fx = make_builtin(&slot.kind)?;
     if let Some(path) = &slot.file {
@@ -49,9 +49,12 @@ pub fn make_builtin_slot(slot: &FxSlot) -> Option<Box<dyn Fx>> {
     Some(fx)
 }
 
-/// A pedal board of `board`'s graph, each node made by `make` from a slot of its own (one
-/// that cannot be made passes what comes in). Its values are set as the board's, after.
-pub fn make_board(board: &Board, make: &dyn Fn(&FxSlot) -> Option<Box<dyn Fx>>) -> Box<dyn Fx> {
+/// What makes a board's node: from its id and a slot of its own.
+pub type MakeNode<'a> = dyn Fn(u32, &FxSlot) -> Option<Box<dyn Fx>> + 'a;
+
+/// A pedal board of `board`'s graph, each node made by `make` from its id and a slot of its
+/// own (one that cannot be made passes what comes in). Its values are set as the board's, after.
+pub fn make_board(board: &Board, make: &MakeNode) -> Box<dyn Fx> {
     let nodes = board
         .nodes
         .iter()
@@ -61,7 +64,7 @@ pub fn make_board(board: &Board, make: &dyn Fn(&FxSlot) -> Option<Box<dyn Fx>>) 
                 "mix" if matches!(n.kind, FxKind::Builtin { .. }) => dsp_board::Part::Mix,
                 _ => {
                     let slot = FxSlot { file: n.file.clone(), ..FxSlot::new(n.kind.clone()) };
-                    make(&slot).map_or(dsp_board::Part::Missing, dsp_board::Part::Fx)
+                    make(n.id, &slot).map_or(dsp_board::Part::Missing, dsp_board::Part::Fx)
                 }
             };
             dsp_board::NodeSpec { id: n.id, part, on: n.on, values: Vec::new() }
@@ -131,6 +134,43 @@ pub enum Lend {
 pub struct Layout {
     pub channels: usize,
     pub can: [bool; 2],
+}
+
+/// A plug-in on a pedal board: an instance of the rack's own (`FxSlot::node_slot`), loaded,
+/// kept and laid out as one in a chain is, that the board runs in its place. The rack has
+/// prepared it; the board only plays it.
+struct OnBoard(FxCell);
+
+impl OnBoard {
+    fn fx(&mut self) -> &mut Box<dyn Fx> {
+        // SAFETY: the cell is in no plan but through this board's, which runs it on the
+        // thread that runs the board (`Rt`'s contract).
+        unsafe { self.0.get() }
+    }
+}
+
+impl Fx for OnBoard {
+    fn prepare(&mut self, _: f64, _: usize) {}
+    fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
+        self.fx().process(l, r);
+    }
+    fn latency(&self) -> usize {
+        // SAFETY: as `fx`; read where the board is prepared, before it plays.
+        unsafe { self.0.get() }.latency()
+    }
+    fn tail(&self) -> f64 {
+        // SAFETY: as `latency`.
+        unsafe { self.0.get() }.tail()
+    }
+    fn reset(&mut self) {
+        self.fx().reset();
+    }
+    fn set_param(&mut self, id: u32, value: f64) {
+        self.fx().set_param(id, value);
+    }
+    fn idle(&mut self) {
+        self.fx().idle();
+    }
 }
 
 /// What stands in a cell while its instance is lent: no plan runs it.
@@ -434,7 +474,18 @@ impl Rack {
     /// `restart` lays it out again: the same instance, so its settings stay as they are.
     pub(crate) fn fx(&mut self, slot: &FxSlot, channels: usize) -> Option<Made> {
         let params = param_ids(slot);
-        let shape = slot.board.as_ref().map(|b| b.shape());
+        let mut shape = slot.board.as_ref().map(|b| b.shape());
+        // A board's plug-ins are instances of their own; the board is made again when one
+        // that was loading comes.
+        let mut on_board: Vec<(u32, FxCell)> = Vec::new();
+        if let (Some(board), Some(shape)) = (&slot.board, &mut shape) {
+            for node in board.nodes.iter().filter(|n| matches!(n.kind, FxKind::Plugin { .. })) {
+                if let Some(made) = self.fx(&slot.node_slot(node), 2) {
+                    shape.push_str(&format!("+{}", node.id));
+                    on_board.push((node.id, made.cell));
+                }
+            }
+        }
         let twice = !self.used_fx.insert(slot.id);
         if twice && matches!(slot.kind, FxKind::Plugin { .. }) {
             return None;
@@ -457,7 +508,16 @@ impl Rack {
             let (latency, notes, meter) = (instance.latency, instance.notes, instance.meter);
             return Some(Made { cell, wet, latency, params, notes, meter });
         }
-        let mut fx = (self.factory)(slot)?;
+        let mut fx = match &slot.board {
+            Some(board) if slot.kind.name() == BOARD => make_board(board, &|id, node| match node.kind {
+                FxKind::Plugin { .. } => {
+                    let cell = on_board.iter().find(|(n, _)| *n == id)?.1.clone();
+                    Some(Box::new(OnBoard(cell)) as Box<dyn Fx>)
+                }
+                FxKind::Builtin { .. } => make_builtin_slot(node),
+            }),
+            _ => (self.factory)(slot)?,
+        };
         let (can, now) = match self.known.remove(&slot.id) {
             Some(known) => (known.can, known.channels),
             None => ([fx.set_channels(1), fx.set_channels(2)], 2),

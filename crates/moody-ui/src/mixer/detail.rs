@@ -374,7 +374,7 @@ impl App {
         if let Some(board) = &params.board
             && self.board_place(board, p).is_some()
         {
-            self.press_board(params.fx, board, p);
+            self.press_board(params.fx, board, p, now);
             return;
         }
         let Some((descs, values, _)) = panel_params(&slot, params) else { return };
@@ -640,7 +640,7 @@ impl App {
         let Some((descs, values, name)) = panel_params(&slot, params) else {
             let at = pos2(head.x, head.y + PARAMS_HEAD);
             let text = match params.board {
-                Some(_) => "a plug-in: its own editor is not open from the board yet",
+                Some(_) => "a plug-in: a double click on its node opens its own editor",
                 None => "no parameters Moody can show",
             };
             if let Some(board) = &params.board {

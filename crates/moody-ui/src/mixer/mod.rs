@@ -382,6 +382,7 @@ enum Clicked {
     Fx(FxId),
     Thumbnail(Option<TrackId>),
     Name(TrackId),
+    BoardNode(FxId, u32),
     Monitor,
 }
 
