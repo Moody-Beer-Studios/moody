@@ -5,6 +5,7 @@
 //! helper hands Moody the press in its editor (`Plugins::take_editor_cycles`).
 
 use crate::App;
+use eframe::egui;
 use moody_model::FxId;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
@@ -17,18 +18,23 @@ enum Stop {
 
 impl App {
     /// Each frame: the presses of ⌘` since the last.
-    pub(crate) fn cycle_windows(&mut self) {
+    pub(crate) fn cycle_windows(&mut self, ctx: &egui::Context) {
         let mut presses: Vec<(Option<FxId>, bool)> = crate::menubar::take_cycles().into_iter().map(|back| (None, back)).collect();
         presses.extend(self.plugins.take_editor_cycles().into_iter().map(|(fx, back)| (Some(fx), back)));
         for (from, back) in presses {
-            self.cycle_from(from, back);
+            if self.cycle_from(from, back) {
+                // A window of Moody's that lay behind another was not drawn while hidden;
+                // the second windows are drawn in the main one's frame, which is due now.
+                ctx.request_repaint_of(egui::ViewportId::ROOT);
+            }
         }
     }
 
     /// From the editor of slot `from`, or else Moody's key window: Moody's windows in the
     /// order they were made, then the editors in helpers.
-    fn cycle_from(&mut self, from: Option<FxId>, back: bool) {
-        let Some(mtm) = MainThreadMarker::new() else { return };
+    /// Whether a window of Moody's came to the front.
+    fn cycle_from(&mut self, from: Option<FxId>, back: bool) -> bool {
+        let Some(mtm) = MainThreadMarker::new() else { return false };
         let app = NSApplication::sharedApplication(mtm);
         let shown = |w: &NSWindow| w.isVisible() && !w.isMiniaturized() && w.canBecomeKeyWindow();
         let mut stops: Vec<Stop> = app.windows().iter().filter(|w| shown(w)).map(Stop::Window).collect();
@@ -50,11 +56,13 @@ impl App {
                 // A helper that had the keyboard has handed Moody being the active app.
                 app.activate();
                 window.makeKeyAndOrderFront(None);
+                true
             }
             Some(Stop::Editor(fx)) => {
                 self.open_plugin_editor(*fx);
+                false
             }
-            None => {}
+            None => false,
         }
     }
 }

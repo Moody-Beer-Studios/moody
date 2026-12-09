@@ -163,6 +163,10 @@ mod mac {
         let style = window.styleMask();
         assert!(style.contains(NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Resizable));
         assert!(!window.isVisible(), "kept off the screen in tests");
+        // At the level of Moody's own windows (0), not floating above them, and not hiding
+        // while Moody is in the background.
+        assert_eq!(window.level(), 0);
+        assert!(!window.hidesOnDeactivate());
         assert!(handle.editor_is_open());
         assert_eq!(
             gui_calls(&path),

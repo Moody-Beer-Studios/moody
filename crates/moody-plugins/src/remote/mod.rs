@@ -281,6 +281,8 @@ pub struct EditorLook {
     /// Whether the window does not hide by itself when its app is not the active one, may
     /// show over a full-screen window, and comes to the Space in use: a helper's dress.
     pub stays: bool,
+    /// Whether the window floats above other windows, as Moody's own do not.
+    pub floats: bool,
     pub over_full_screen: bool,
     pub follows_space: bool,
     /// The picture's size in pixels, and its colours at the top left, the middle and the

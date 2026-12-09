@@ -67,6 +67,8 @@ pub fn look(handle: &PluginHandle, picture: bool, colour: Option<(f64, f64, f64)
         visible: window.isVisible(),
         away: crate::window::away(),
         stays: !window.hidesOnDeactivate(),
+        // 0 is the normal level, Moody's windows'.
+        floats: window.level() != 0,
         over_full_screen: behaviour.contains(NSWindowCollectionBehavior::FullScreenAuxiliary),
         follows_space: behaviour.contains(NSWindowCollectionBehavior::MoveToActiveSpace),
         pixels: (w as usize, h as usize),

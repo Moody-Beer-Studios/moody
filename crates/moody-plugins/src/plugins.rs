@@ -56,8 +56,8 @@
 //! gets a new instance opens again on it. Where each slot's editor window was is kept for
 //! the session.
 //!
-//! The editor of a plug-in in a helper is a window of the helper's, which floats above every
-//! app's and does not hide by itself. It is in front while "ours is in front": Moody is the
+//! The editor of a plug-in in a helper is a window of the helper's, at the level of Moody's
+//! own, which does not hide by itself. It is on the screen while "ours is in front": Moody is the
 //! active app (the window says so each frame, `set_app_active`) or a helper is (the user is
 //! in its editor). Once neither has been for a moment (`Front`), every helper is told to take
 //! its editor off the screen, and to put it back when one is again.

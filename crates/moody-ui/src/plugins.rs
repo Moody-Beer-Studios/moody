@@ -122,7 +122,7 @@ impl App {
         }
         // ⌘` from a window of Moody's or from an editor in a helper.
         #[cfg(target_os = "macos")]
-        self.cycle_windows();
+        self.cycle_windows(ctx);
         #[cfg(not(target_os = "macos"))]
         self.plugins.take_editor_cycles();
         if let Some(wait) = self.plugins.editor_wake() {
