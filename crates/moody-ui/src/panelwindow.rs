@@ -472,7 +472,8 @@ impl App {
             }
         }
         let had_menu = self.context.is_some();
-        if self.title_bar_shown(&ctx) {
+        // A board's window draws its own bar, with its switch and track, as a plug-in's has.
+        if self.title_bar_shown(&ctx) && !matches!(window, Second::Board(_)) {
             let title = match window {
                 Second::Panel(lower) => title(lower).to_string(),
                 Second::Comments => "Comments".to_string(),
