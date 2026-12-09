@@ -66,6 +66,7 @@ pub(crate) const BOARD_INPUT: Place = Place(P, "An input of a pedal board's node
 pub(crate) const BOARD_BUTTON: Place = Place(P, "+ Add, Split, Mix and Remove under a pedal board");
 pub(crate) const BOARD_OPEN: Place = Place(D, "Open the board button of a pedal board in the detail column");
 pub(crate) const BOARD_MARK: Place = Place(P, "The mark before a row of a pedal board's window");
+pub(crate) const BOARD_VALUE: Place = Place(P, "A value of a pedal board: a row of its window or of its face, a node's light");
 pub(crate) const BOARD_GROUND: Place = Place(P, "A pedal board's ground between its nodes");
 
 pub(crate) const PICKER: Place = Place(Zone::PluginPicker, "Fx chooser");
@@ -367,6 +368,8 @@ pub(crate) const LINES: &[Gesture] = &[
     // A pedal board: in the detail column the values shown on its face, in its window its graph.
     on(&[BOARD_MARK], Click, ANY, "Shows the row's value on the board's face, in the mixer's detail column for the board, or takes it off, on the press: one undo step. Eight at most.")
         .when("Full while it is shown"),
+    on(&[BOARD_VALUE], Right, ANY, "Opens the menu of that value: Control by MIDI… (the next controller moved or note struck plays it; Escape stops waiting), its MIDI range, untie it, show it on the board's face or name it there.")
+        .when("A row of a pedal board's window or of its face in the detail column, or a node's light (its on and off)"),
     on(&[BOARD_OPEN], Click, ANY, "Opens the pedal board's window, or brings it to the front, on the press; the column stays."),
     // A pedal board's window: its graph above the selected node's rows.
     on(&[BOARD_NODE], Click, ANY, "On release, when it was not dragged: selects the node, and its rows are shown under the board (In's and Out's their own).")

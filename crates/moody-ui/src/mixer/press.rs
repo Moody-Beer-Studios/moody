@@ -705,6 +705,9 @@ impl App {
         self.mixer.press = MixPress::None;
         self.zone.grip.release();
         self.finish_level_edit(true);
+        if let Some(params) = layout.params.as_ref().filter(|params| params.rect.contains(p)) {
+            return self.right_on_board(&params.clone(), p);
+        }
         let Some(strip) = layout.strip_at(p).cloned() else { return };
         self.did(self.mixer_place(layout, p), Kind::Right);
         let target = if let Some((fx, _)) = strip.fx.iter().find(|(_, r)| r.contains(p)) {

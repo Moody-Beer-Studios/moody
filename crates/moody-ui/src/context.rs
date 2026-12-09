@@ -56,6 +56,8 @@ pub(crate) enum Target {
     Plugin(FxId),
     /// A pedal board: also the values shown on its face.
     Board(FxId),
+    /// A value of a pedal board, by its key: a row, or a node's light.
+    BoardValue(FxId, &'static str),
     Send(SendId),
     /// An automation row, header or lane.
     Automation(AutoId),
@@ -338,6 +340,8 @@ const MASTER: &[&str] = &["master.set_gain", "fx.add", "track.set_output"];
 const FX: &[&str] = &[crate::mixer::OPEN_WINDOW, "-", "fx.toggle_bypass", "-", "fx.remove"];
 const BOARD: &[&str] =
     &[crate::mixer::OPEN_WINDOW, "-", "board.toggle_exposed", "board.rename_exposed", "-", "fx.toggle_bypass", "-", "fx.remove"];
+const BOARD_VALUE: &[&str] =
+    &[crate::mixer::LEARN, "board.set_midi_range", "board.untie_midi", "-", "board.toggle_exposed", "board.rename_exposed"];
 const PLUGIN: &[&str] = &[crate::commands::OPEN_EDITOR, "-", "fx.toggle_bypass", "-", "fx.remove"];
 /// What a selected note's menu does, the Editor menu's lines for notes.
 const NOTES: &[&str] = &[
@@ -381,6 +385,7 @@ const AUTOMATION: &[&str] = &[
 #[cfg(test)]
 pub(crate) const LISTS: &[&[&str]] = &[
     BOARD,
+    BOARD_VALUE,
     ITEM,
     CROSSFADE,
     TAKE_ITEM,
@@ -436,6 +441,7 @@ impl Target {
             Target::Fx(_) => FX,
             Target::Plugin(_) => PLUGIN,
             Target::Board(_) => BOARD,
+            Target::BoardValue(..) => BOARD_VALUE,
             Target::Send(_) => SEND,
             Target::Automation(_) => AUTOMATION,
             Target::Foot => FOOT,
@@ -474,6 +480,7 @@ impl Target {
             Target::Tempo(bar) | Target::Signature(bar) | Target::Key(bar) => json!({ "at_bar": bar, "from_bar": bar }),
             Target::CommentsLane => json!({ "on": "here" }),
             Target::Master => json!({ "track": "master" }),
+            Target::BoardValue(id, key) => json!({ "fx": id.to_string(), "key": key }),
             Target::Fx(id) | Target::Plugin(id) | Target::Board(id) => json!({ "fx": id.to_string() }),
             Target::Send(id) => json!({ "send": id.to_string() }),
             Target::Automation(id) => json!({ "lane": id.to_string() }),

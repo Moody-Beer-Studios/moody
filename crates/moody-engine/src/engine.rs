@@ -1703,6 +1703,20 @@ impl Engine {
         self.midi.trackpad_in()
     }
 
+    /// Keeps the controllers and notes that come in, for `controls`, while `on`: while
+    /// values are tied to MIDI or one is being learnt. Opens the MIDI ports.
+    pub fn listen_controls(&mut self, on: bool) {
+        if on {
+            self.open_midi();
+        }
+        self.midi.set_controls(on);
+    }
+
+    /// The controllers and notes heard since the last call, oldest first.
+    pub fn controls(&mut self) -> Vec<crate::midi_io::ControlIn> {
+        self.midi.take_controls()
+    }
+
     /// The notes struck for step input since the last call, oldest first.
     pub fn step_notes(&mut self) -> Vec<crate::midi_io::StepNote> {
         self.midi.step_notes()

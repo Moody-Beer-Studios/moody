@@ -19,7 +19,7 @@ fn node(id: u32, name: &str, params: &[(&str, f64)]) -> Node {
 /// it is prepared, each by the number the plan gives it.
 fn board(nodes: Vec<Node>, cables: &[(u32, u8, u32, u8)], values: &[(&str, f64)]) -> (Box<dyn Fx>, Board) {
     let cables = cables.iter().map(|&(f, o, t, i)| Cable::new(f, o, t, i)).collect();
-    let graph = Board { nodes, cables, exposed: Vec::new() };
+    let graph = Board { nodes, cables, exposed: Vec::new(), ties: Vec::new() };
     graph.check().unwrap();
     let slot = FxSlot { board: Some(Box::new(graph.clone())), ..FxSlot::new(FxKind::builtin("board")) };
     let mut fx = make_builtin_slot(&slot).unwrap();
@@ -224,8 +224,12 @@ fn a_plug_in_on_the_board_is_an_instance_of_the_racks_made_once_and_waited_for()
         y: 0.0,
         file: None,
     };
-    let graph =
-        Board { nodes: vec![plugin], cables: vec![Cable::new(IN, 0, 2, 0), Cable::new(2, 0, OUT, 0)], exposed: Vec::new() };
+    let graph = Board {
+        nodes: vec![plugin],
+        cables: vec![Cable::new(IN, 0, 2, 0), Cable::new(2, 0, OUT, 0)],
+        exposed: Vec::new(),
+        ties: Vec::new(),
+    };
     let mut track = Track::new("Guitar");
     track.props.fx.push(FxSlot { board: Some(Box::new(graph)), ..FxSlot::new(FxKind::builtin("board")) });
     let lane = track.lanes[0].id;

@@ -189,3 +189,52 @@ fn a_click_on_a_row_s_mark_shows_its_value_on_the_board_s_face() {
     rig.key(Key::Z, CMD);
     assert!(board_of(&rig).exposed.is_empty(), "one undo step");
 }
+
+#[test]
+fn control_by_midi_ties_a_row_to_the_next_controller_and_a_light_to_a_note() {
+    let mut rig = Rig::simulated("board-midi", vec![wav("board-midi.wav")]);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "board" }));
+    let fx = rig.tracks()[0].props.fx[0].id;
+    let f = fx.to_string();
+    for (kind, x, into) in [("overdrive", 80.0, "in>out"), ("chorus", 320.0, "2>out")] {
+        let args = serde_json::json!({ "fx": f, "kind": kind, "x": x, "y": 120.0, "into": into });
+        rig.app.session_mut().run("board.add_node", args).unwrap();
+    }
+    rig.open_mixer();
+    rig.click(rig.strip(0).fx[0].1.center(), NONE);
+    rig.click(rig.mixer().params.unwrap().open_board.unwrap().center(), NONE);
+    rig.click(node(&rig, fx, 2).rect.center(), NONE);
+    let row = rig.app.fx_window(fx).unwrap().params.rows[0].1;
+    rig.right_click(row.center(), NONE);
+    assert_eq!(rig.menu_ids()[0], "board.learn_midi", "{:?}", rig.menu_ids());
+    rig.choose("Control by MIDI");
+    let send = |rig: &mut Rig, bytes: [u8; 3]| {
+        assert!(rig.app.simulate_midi(moody_engine::SIM_INPUT, 0.0, bytes), "the port is open");
+        rig.wait(0.1);
+        rig.wait(0.1);
+    };
+    send(&mut rig, [0xb0, 11, 64]);
+    let ties = board_of(&rig).ties;
+    assert_eq!(ties.len(), 1);
+    assert_eq!((ties[0].key.as_str(), ties[0].control, ties[0].channel), ("n2.drive", moody_model::board::Control::Cc(11), 1));
+    // The controller moves it, one undo step once it rests.
+    send(&mut rig, [0xb0, 11, 127]);
+    fn rig_fx(rig: &Rig) -> moody_model::FxSlot {
+        rig.tracks()[0].props.fx[0].clone()
+    }
+    assert_eq!(moody_core::board::value(&rig_fx(&rig), "n2.drive").unwrap().1, 100.0);
+    rig.wait(0.5);
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.undo_title().as_deref(), Some("Set fx parameters"));
+    assert!(rig.texts_in(row).iter().any(|t| t == "CC 11"), "the row says what plays it: {:?}", rig.texts_in(row));
+    rig.look_at("tied", row.expand(6.0));
+    // A note turns the chorus's light over.
+    let light = node(&rig, fx, 3).light.unwrap().center();
+    rig.right_click(light, NONE);
+    rig.choose("Control by MIDI");
+    send(&mut rig, [0x90, 60, 100]);
+    send(&mut rig, [0x80, 60, 0]);
+    assert!(board_of(&rig).node(3).unwrap().on, "tying it does not turn it over");
+    send(&mut rig, [0x90, 60, 100]);
+    assert!(!board_of(&rig).node(3).unwrap().on, "the note turns it off");
+}

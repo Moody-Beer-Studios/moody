@@ -27,8 +27,10 @@ mod detail;
 mod draw;
 mod layout;
 mod press;
+mod ties;
 mod window;
 pub use board::{BoardLayout, NodeBox};
+pub(crate) use ties::LEARN;
 pub use window::FxWindowLayout;
 pub(crate) use window::{OPEN_WINDOW, TOGGLE_WINDOWS};
 
@@ -101,6 +103,8 @@ pub(crate) const GESTURES: &[&str] = &[
     "board.connect",
     "board.disconnect",
     "board.toggle_node",
+    // A learn ties it, on a value's menu (`ties.rs`).
+    "board.tie_midi",
 ];
 
 /// A level as the strips show it.
@@ -566,6 +570,11 @@ pub(crate) struct Mixer {
     monitor_scroll: f32,
     /// The node each pedal board's window shows the rows of.
     pub(crate) board_sel: HashMap<FxId, u32>,
+    /// A board's value waiting for the controller or note to tie it to (`ties.rs`); whether
+    /// the engine keeps what comes in; what MIDI moved in the preview, and when last.
+    learning: Option<(FxId, String)>,
+    listening: bool,
+    midi_moved: Option<(FxId, BTreeMap<String, f64>, f64)>,
 }
 
 impl Default for Mixer {
@@ -595,6 +604,9 @@ impl Default for Mixer {
             reveal: false,
             monitor_scroll: 0.0,
             board_sel: HashMap::new(),
+            learning: None,
+            listening: false,
+            midi_moved: None,
         }
     }
 }
@@ -965,6 +977,9 @@ impl App {
     /// Escape: ends a drag in the mixer as it began, or closes the open parameters.
     /// Returns whether it did either.
     pub(crate) fn mixer_escape(&mut self) -> bool {
+        if self.stop_learning() {
+            return true;
+        }
         self.mixer_let_go();
         match std::mem::replace(&mut self.mixer.press, MixPress::None) {
             MixPress::None => {
