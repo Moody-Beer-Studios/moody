@@ -1,0 +1,65 @@
+/* The board: a status list of every feature, a card per feature, a log of decisions.
+   Uses page.css's tokens; the mock below keeps its own styles. */
+nav.top { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: baseline; padding-bottom: 18px; margin-bottom: 26px; border-bottom: 1px solid var(--pg-line); font-size: 14px; }
+nav.top a { color: var(--pg-dim); text-decoration: none; }
+nav.top a:hover { color: var(--pg-fg); }
+nav.top .home { font: 600 17px var(--f-head); color: var(--pg-fg); margin-right: auto; }
+.loading { color: var(--pg-faint); }
+
+.boardh { display: grid; gap: 10px; margin-bottom: 30px; }
+.boardh .lede { font-size: 16px; }
+.counts { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 14px; color: var(--pg-dim); }
+.counts b { color: var(--pg-fg); font: 600 22px var(--f-head); margin-right: 6px; }
+
+.group { margin-top: 30px; }
+.group > h2 { font-size: 19px; margin-bottom: 8px; display: flex; gap: 10px; align-items: baseline; }
+.group > h2 small { font: 13px var(--f-ui); color: var(--pg-faint); }
+.rows { display: grid; border-top: 1px solid var(--pg-line); }
+.row { display: grid; grid-template-columns: 14px minmax(0, 15em) minmax(0, 1fr) auto; gap: 4px 14px; align-items: baseline; padding: 9px 4px; border-bottom: 1px solid var(--pg-line); color: inherit; text-decoration: none; }
+.row:hover { background: var(--pg-surface); }
+.row .t { font-weight: 600; }
+.row .l { color: var(--pg-dim); font-size: 14px; }
+.row .d { color: var(--pg-faint); font: 12px var(--f-mono); white-space: nowrap; }
+.row .l .w { color: var(--pg-accent); }
+@media (max-width: 700px) { .row { grid-template-columns: 14px minmax(0, 1fr) auto; } .row .l { grid-column: 2 / 4; } }
+
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--pg-faint); align-self: center; }
+.dot.proposal, .dot.part { background: var(--pg-accent); }
+.dot.try { background: var(--frozen); }
+.dot.built { background: var(--play); }
+.dot.ref { background: transparent; border: 1.5px solid var(--pg-faint); }
+.stchip { display: inline-flex; gap: 7px; align-items: center; font: 600 12px var(--f-ui); padding: 3px 10px; border-radius: 999px; border: 1px solid var(--pg-line); }
+
+.card1 { display: grid; gap: 16px; max-width: 900px; }
+.card1 .crumb { font-size: 13px; color: var(--pg-faint); }
+.card1 .crumb a { color: var(--pg-dim); }
+.card1 h1 { font-size: clamp(28px, 3.6vw, 40px); }
+.card1 .line { color: var(--pg-dim); font-size: 18px; max-width: 60ch; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 13px; color: var(--pg-dim); }
+.waiting { border-left: 3px solid var(--pg-accent); background: var(--pg-surface); padding: 10px 14px; border-radius: 0 8px 8px 0; max-width: 72ch; }
+.tries { display: flex; flex-wrap: wrap; gap: 8px; }
+.tries::before { content: "Try it in the mock:"; color: var(--pg-dim); font-size: 13px; align-self: center; margin-right: 4px; }
+.card1 .what { display: grid; gap: 10px; max-width: 76ch; }
+.card1 .what ul, .card1 ul.decided, .card1 ul.todo { margin: 0; padding-left: 20px; display: grid; gap: 7px; max-width: 76ch; }
+.card1 h2 { font-size: 18px; margin-top: 8px; }
+ul.decided li::marker { content: ""; }
+ul.decided { padding-left: 0 !important; list-style: none; }
+ul.decided li { display: grid; grid-template-columns: 7.2em minmax(0, 1fr); gap: 12px; }
+ul.decided li::before { content: attr(data-date); color: var(--pg-faint); font: 12px/1.9 var(--f-mono); }
+ul.decided i, .logl i { color: var(--pg-accent); font-style: normal; font-size: 12.5px; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.was { font-size: 13px; color: var(--pg-faint); }
+.stub { font-size: 13px; color: var(--pg-faint); font-style: italic; }
+.builders { font-size: 13px; color: var(--pg-dim); border-top: 1px solid var(--pg-line); padding-top: 12px; }
+.card1 table { border-collapse: collapse; font-size: 14px; }
+.card1 th, .card1 td { text-align: left; vertical-align: top; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--pg-line); }
+.card1 th { color: var(--pg-dim); font-weight: 600; font-size: 12.5px; }
+
+.logl { display: grid; grid-template-columns: 7.2em minmax(0, 12em) minmax(0, 1fr); gap: 4px 14px; padding: 8px 0; border-bottom: 1px solid var(--pg-line); font-size: 14px; }
+.logl .d { color: var(--pg-faint); font: 12px/1.9 var(--f-mono); }
+.logl a { color: var(--pg-fg); font-weight: 600; text-decoration: none; }
+@media (max-width: 700px) { .logl { grid-template-columns: 7.2em minmax(0, 1fr); } .logl .x { grid-column: 1 / 3; } }
+
+#mockwrap { margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--pg-line); display: grid; gap: 12px; }
+.mockh { font-size: 19px; }
+body.feature #allstates { display: none; }

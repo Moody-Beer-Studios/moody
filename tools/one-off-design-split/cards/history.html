@@ -1,0 +1,29 @@
+<article data-area="Project and files" data-status="built" data-date="2026-12-01" data-prs="99, 101, 110, 112">
+<h1>Undo history</h1>
+<p class="line">Every step since the project was opened, and a way back to any of them.</p>
+<div class="tries"><button class="chipbtn" data-demo="history">The History window</button><button class="chipbtn" data-demo="historyalone">One step taken back alone</button></div>
+<div class="what">
+<ul>
+<li><kbd>⌥⌘Z</kbd> opens the <b>History window</b>: one line per step with its time and what it touched, the redo side dimmed, and a line where the project was saved. A click goes to any step, back or forward.</li>
+<li><b>Alone</b> at the end of a line takes back that step only and leaves every later one. If a later step changed the same thing, it asks to take back both.</li>
+<li>Pointing at a line lights the headers it touched, and the tip says in words what changed (<i>Pan of Bass, R30 → R40</i>).</li>
+<li>A change made in a plug-in's own window is a step too, and undo gives the plug-in its old settings back.</li>
+<li>The history is kept with the project in <code>.moody/history</code>: the last 2 000 steps by default, set in Settings › Project. Memory is capped at 50 MB.</li>
+</ul>
+</div>
+<h2>Decided</h2>
+<ul class="decided">
+<li data-date="2026-11-30">A plug-in's settings are undo steps, kept by reference in 4 KB pieces instead of copied, so a tweak costs a few KB and not 93. <i>Beer</i></li>
+<li data-date="2026-11-30">The history lives beside the document, not inside it. Losing the file loses the history and never the project. It is compressed with flate2.</li>
+<li data-date="2026-11-30">The History window is built (PR 101), and undo without the plug-ins' state plus the history kept with the project come in PR 99.</li>
+<li data-date="2026-12-01">One step alone, the tips, the lit headers and the setting to keep it are built (PR 110). The 50 MB cap is in PR 112.</li>
+<li data-date="2026-12-01">No branches like REAPER's: taking one step back alone covers most of why you would want one.</li>
+</ul>
+<h2>Still open</h2>
+<ul class="todo">
+<li>The window's foot shows the size in memory, not the size on disk.</li>
+<li>After reopening, lines that were taken back alone show as plain lines.</li>
+<li>Not yet tried with Helix Native: does it drop out while it loads an old state? That is for your ears.</li>
+<li>Later: steps that set one field instead of copying a whole track would be ten times smaller, and notes with their own ids could be taken back alone too.</li>
+</ul>
+</article>
