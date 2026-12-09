@@ -79,6 +79,8 @@ mod tracklist;
 mod trackpad;
 mod viewfile;
 mod visibility;
+#[cfg(target_os = "macos")]
+mod windowcycle;
 
 pub use about::{AboutLayout, Component, Licence, Notices, notices, parse as parse_notices};
 pub use app::{App, Layout, Options, config_dir};

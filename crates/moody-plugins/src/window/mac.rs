@@ -23,7 +23,7 @@
 //! size the plug-in's. A press on the switch is counted (`take_bypass`), and a press
 //! anywhere else in the bar moves the panel.
 
-use super::{away, in_helper, off_screen};
+use super::{CYCLE, CYCLE_BACK, away, in_helper, off_screen};
 use crate::PluginError;
 use crate::editor::{EditorBar, Place, View};
 use crate::host::Waker;
@@ -33,9 +33,9 @@ use objc2::runtime::ProtocolObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSAutoresizingMaskOptions, NSBackingStoreType, NSBezierPath, NSColor, NSEvent, NSEventModifierFlags, NSFont,
-    NSFontAttributeName, NSForegroundColorAttributeName, NSPanel, NSResponder, NSStringDrawing, NSTitlebarSeparatorStyle, NSView,
-    NSWindow, NSWindowButton, NSWindowCollectionBehavior, NSWindowDelegate, NSWindowOrderingMode, NSWindowStyleMask,
-    NSWindowTitleVisibility,
+    NSFontAttributeName, NSForegroundColorAttributeName, NSPanel, NSResponder, NSRunningApplication, NSStringDrawing,
+    NSTitlebarSeparatorStyle, NSView, NSWindow, NSWindowButton, NSWindowCollectionBehavior, NSWindowDelegate,
+    NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility,
 };
 use objc2_foundation::{NSDictionary, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use std::cell::{Cell, RefCell};
@@ -105,6 +105,9 @@ struct Shared {
     /// Moody is resizing the window itself, at the plug-in's request.
     ours: Cell<bool>,
     close_asked: Cell<bool>,
+    /// The panel had the keyboard when the user closed it, which AppKit has undone by the
+    /// time Moody closes it for good.
+    was_key: Cell<bool>,
     space: Cell<u32>,
     /// In a helper: key equivalents the plug-in did not use, as Moody's keymap writes them.
     keys: RefCell<Vec<String>>,
@@ -198,6 +201,10 @@ impl ContentView {
             }
             return true;
         }
+        // Moody goes on to its next window, which it may only bring forward as the active app.
+        if (chord == CYCLE || chord == CYCLE_BACK) && !off_screen() {
+            hand_to_moody(self.mtm());
+        }
         let shared = self.ivars();
         shared.keys.borrow_mut().push(chord);
         shared.wake();
@@ -225,8 +232,10 @@ fn chord(event: &NSEvent) -> Option<String> {
         '\u{f701}' => "arrowdown".to_owned(),
         '\u{f702}' => "arrowleft".to_owned(),
         '\u{f703}' => "arrowright".to_owned(),
-        // The keymap splits a chord at `+`, and writes that key as the `=` it is on.
+        // The keymap splits a chord at `+`, and writes that key as the `=` it is on; the
+        // same for `~` on its key.
         '+' => "=".to_owned(),
+        '~' => "`".to_owned(),
         c if c.is_ascii_graphic() => c.to_ascii_lowercase().to_string(),
         _ => return None,
     };
@@ -442,8 +451,10 @@ define_class!(
         /// plug-in's view in it until the handle destroys the editor in its next `tick`.
         /// Moody's own `close` comes without a delegate, so it is never this.
         #[unsafe(method(windowWillClose:))]
-        fn window_will_close(&self, _: &NSNotification) {
+        fn window_will_close(&self, notification: &NSNotification) {
             let shared = self.ivars();
+            let window = notification.object().and_then(|o| o.downcast::<NSWindow>().ok());
+            shared.was_key.set(window.is_some_and(|w| w.isKeyWindow()));
             shared.close_asked.set(true);
             shared.wake();
         }
@@ -476,6 +487,42 @@ impl Delegate {
     }
 }
 
+/// Once an editor's window is gone. In a helper, which became the active app to give its
+/// window the keyboard: AppKit leaves an app active when its last window closes, so nothing
+/// would have the keyboard until the user clicked Moody's window. The helper hands being the
+/// active app back to Moody, the process that started it, whose key window gets it again. In
+/// Moody's own process AppKit makes another window key, which may be another floating editor
+/// rather than the main window: the main window takes it when the closed one had it.
+fn give_back_keys(mtm: MainThreadMarker, had_keys: bool) {
+    let app = NSApplication::sharedApplication(mtm);
+    if !in_helper() {
+        if let Some(main) = app.mainWindow().filter(|w| had_keys && !w.isKeyWindow()) {
+            main.makeKeyWindow();
+        }
+        return;
+    }
+    if app.isActive() {
+        hand_to_moody(mtm);
+    }
+}
+
+/// In a helper that is the active app: makes Moody, the process that started it, the active
+/// one.
+fn hand_to_moody(mtm: MainThreadMarker) {
+    let app = NSApplication::sharedApplication(mtm);
+    // SAFETY: getppid has no preconditions.
+    let moody = unsafe { libc::getppid() };
+    // SAFETY: a class method that takes a process id and gives the app of it, or nil.
+    let moody: Option<Retained<NSRunningApplication>> =
+        unsafe { msg_send![objc2::class!(NSRunningApplication), runningApplicationWithProcessIdentifier: moody] };
+    let Some(moody) = moody else { return };
+    app.yieldActivationToApplication(&moody);
+    // SAFETY: an app to activate as if this one asked, and no options (0): this is the active
+    // app, so the system lets it.
+    let _: bool =
+        unsafe { msg_send![&*moody, activateFromApplication: &*NSRunningApplication::currentApplication(), options: 0usize] };
+}
+
 pub(crate) struct EditorWindow {
     panel: Retained<NSPanel>,
     /// The panel holds its delegate weakly.
@@ -503,6 +550,7 @@ impl EditorWindow {
             resizable: Cell::new(false),
             ours: Cell::new(false),
             close_asked: Cell::new(false),
+            was_key: Cell::new(false),
             space: Cell::new(0),
             keys: RefCell::new(Vec::new()),
             bar: RefCell::new(EditorBar::default()),
@@ -641,10 +689,15 @@ impl EditorWindow {
         self.shared.view.replace(None);
     }
 
+    /// Gone, and the keyboard back with Moody's window if the panel had it.
     pub fn close(self) {
+        let had_keys = self.panel.isKeyWindow() || self.shared.was_key.get();
         self.detach();
         self.panel.setDelegate(None);
         self.panel.close();
+        if !off_screen() {
+            give_back_keys(self.panel.mtm(), had_keys);
+        }
     }
 
     pub fn ns_window(&self) -> Retained<NSWindow> {

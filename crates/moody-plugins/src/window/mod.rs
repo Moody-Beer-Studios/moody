@@ -18,6 +18,11 @@ pub fn app_is_active() -> Option<bool> {
     app_active()
 }
 
+/// ⌘` and ⇧⌘` as a helper hands them to Moody (as the keymap writes them): on to the next
+/// of Moody's windows and editors, or back to the one before.
+pub(crate) const CYCLE: &str = "cmd+`";
+pub(crate) const CYCLE_BACK: &str = "cmd+shift+`";
+
 /// Keeps editor windows off the screen: they are made and hold the plug-in's view, but are
 /// never shown. For tests, which must not flash windows at whoever sits at the machine.
 pub fn keep_editors_off_screen(off: bool) {

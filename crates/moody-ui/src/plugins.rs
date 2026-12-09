@@ -120,6 +120,11 @@ impl App {
                 self.run_command(&bind.action, bind.args);
             }
         }
+        // ⌘` from a window of Moody's or from an editor in a helper.
+        #[cfg(target_os = "macos")]
+        self.cycle_windows();
+        #[cfg(not(target_os = "macos"))]
+        self.plugins.take_editor_cycles();
         if let Some(wait) = self.plugins.editor_wake() {
             ctx.request_repaint_after(wait);
         }
