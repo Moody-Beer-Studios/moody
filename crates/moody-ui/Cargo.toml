@@ -7,37 +7,35 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-moody-analysis = { path = "../moody-analysis" }
-moody-assistant = { path = "../moody-assistant" }
-moody-core = { path = "../moody-core" }
+moody-analysis.workspace = true
+moody-assistant.workspace = true
+moody-core.workspace = true
 moody-dsp.workspace = true
-moody-engine = { path = "../moody-engine" }
-moody-log = { path = "../moody-log" }
-moody-report = { path = "../moody-report" }
+moody-engine.workspace = true
+moody-log.workspace = true
+moody-report.workspace = true
 moody-model.workspace = true
-moody-plugins = { path = "../moody-plugins" }
+moody-plugins.workspace = true
 serde_json.workspace = true
-toml_edit = "0.25"
-# In the build already, through wgpu and winit.
-log = "0.4"
-# The picture of the window that feedback may carry. In the build already, through epaint.
-png = "0.18"
-eframe = "0.37.0"
+toml_edit.workspace = true
+log.workspace = true
+png.workspace = true
+eframe.workspace = true
 
 [dev-dependencies]
-moody-engine = { path = "../moody-engine" }
-egui_kittest = { version = "0.37.0", features = ["wgpu"] }
-egui_system_font_provider = "0.37.0"
-image = { version = "0.25", default-features = false, features = ["png"] }
+moody-engine.workspace = true
+egui_kittest.workspace = true
+egui_system_font_provider.workspace = true
+image.workspace = true
 # Asks the test plug-in how many instances it has. In the build already, for hosting.
-libloading = "0.8.9"
+libloading.workspace = true
 
 # The menu bar. All four are in the build already, through winit.
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-block2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSApplication", "NSEvent", "NSMenu", "NSMenuItem", "NSGraphics", "NSGraphicsContext", "NSResponder", "NSView", "NSWindow", "NSPanel", "NSSavePanel", "NSOpenPanel"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSString", "NSURL", "NSArray"] }
+objc2.workspace = true
+block2.workspace = true
+objc2-app-kit = { workspace = true, features = ["block2", "NSApplication", "NSEvent", "NSMenu", "NSMenuItem", "NSGraphics", "NSGraphicsContext", "NSResponder", "NSView", "NSWindow", "NSPanel", "NSSavePanel", "NSOpenPanel"] }
+objc2-foundation = { workspace = true, features = ["NSGeometry", "NSString", "NSURL", "NSArray"] }
 
 # AppKit runs on the main thread only, which libtest does not run tests on.
 [[test]]

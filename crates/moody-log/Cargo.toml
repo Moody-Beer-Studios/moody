@@ -7,11 +7,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-# In the build already, through wgpu and winit.
-log = { version = "0.4", features = ["std"] }
+log = { workspace = true, features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc.workspace = true
 
 [dev-dependencies]
-tempfile = "3.27.0"
+tempfile.workspace = true

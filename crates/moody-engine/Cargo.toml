@@ -10,41 +10,31 @@ publish.workspace = true
 moody-analysis.workspace = true
 moody-dsp.workspace = true
 moody-model.workspace = true
-assert_no_alloc = "1.1.2"
-cpal = "0.18.2"
-hound = "3.5.1"
-# Sources are files mapped into memory, not decoded into it (`media.rs`). In the build
-# already, through the window; MIT or Apache-2.0.
-memmap2 = "0.9"
-# MIDI ports (ARCHITECTURE §2): CoreMIDI, ALSA, WinMM behind one API. MIT.
-midir = "0.11"
-rtrb = "0.4.1"
+assert_no_alloc.workspace = true
+cpal.workspace = true
+hound.workspace = true
+memmap2.workspace = true
+midir.workspace = true
+rtrb.workspace = true
 serde.workspace = true
 # The key a frozen file is checked against.
 serde_json.workspace = true
-# Render presets are TOML, as the other files people edit are. In the build already.
-toml = "1"
-# FLAC renders: a pure Rust encoder, Apache-2.0. Single-threaded, so renders repeat exactly.
-flacenc = { version = "0.5.1", default-features = false }
-# MP3 renders: a pure Rust encoder (and the decoder that measures what it wrote), Apache-2.0,
-# no dependencies. The same bytes on every machine, so `moody render` matches the window.
-rusty_mp3 = "1.2.2"
+toml.workspace = true
+flacenc.workspace = true
+rusty_mp3.workspace = true
 
 # A render runs at a lower priority than the audio and the window.
 [target.'cfg(target_os = "macos")'.dependencies]
-libc = "0.2"
+libc.workspace = true
 # The sound of MPEG-4 files (AAC), through the system's decoder (`decode/apple.rs`). In the
 # build already, through cpal; Zlib, Apache-2.0 or MIT.
-objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["std", "AudioFile", "ExtendedAudioFile", "objc2-core-foundation", "objc2-core-audio-types"] }
-objc2-core-audio-types = { version = "0.3", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFURL"] }
+objc2-audio-toolbox = { workspace = true, features = ["AudioFile", "ExtendedAudioFile", "objc2-core-foundation", "objc2-core-audio-types"] }
+objc2-core-audio-types = { workspace = true, features = ["CoreAudioBaseTypes"] }
+objc2-core-foundation = { workspace = true, features = ["CFURL"] }
 
 [dev-dependencies]
-moody-core = { path = "../moody-core" }
+moody-core.workspace = true
 serde_json.workspace = true
-# Reads the FLAC files a render writes back, to check them: Apache-2.0, pure Rust.
-claxon = "0.4"
-tempfile = "3.27.0"
-# The pictures of what a test hears (`tests/it/hear.rs`). In the build already, for the
-# window's tests.
-image = { version = "0.25", default-features = false, features = ["png"] }
+claxon.workspace = true
+tempfile.workspace = true
+image.workspace = true

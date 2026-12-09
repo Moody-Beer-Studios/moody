@@ -10,10 +10,10 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-vst3 = "0.3.0"
+vst3.workspace = true
 
 # The test editor's view. All three are in the build already, through winit.
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSBox", "NSColor", "NSResponder", "NSView"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }
+objc2.workspace = true
+objc2-app-kit = { workspace = true, features = ["objc2-core-foundation", "NSBox", "NSColor", "NSResponder", "NSView"] }
+objc2-foundation = { workspace = true, features = ["NSGeometry"] }
