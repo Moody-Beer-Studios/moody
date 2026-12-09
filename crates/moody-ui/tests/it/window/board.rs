@@ -564,4 +564,5 @@ fn a_narrow_board_window_keeps_its_buttons_clear_and_shows_how_it_is_played_on_i
     // A selected node's outline goes round its stripe.
     rig.click(node(&rig, fx, 2).rect.center(), NONE);
     rig.look_at("selected", node(&rig, fx, 2).rect.expand(8.0));
+    rig.look_at("unselected", node(&rig, fx, 3).rect.expand(8.0));
 }
