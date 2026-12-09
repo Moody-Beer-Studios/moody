@@ -489,6 +489,8 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[FXLIST_NAME], Click, Keys::ANY, "Opens that fx's window, a built-in's inside the main window and a plug-in's own editor, and closes the list. On release, when it was not dragged."),
     on(&[FXLIST_NAME], Drag, Keys::ANY, "Moves the fx up or down the chain to the gap it is let go in, marked by a line in the accent, as one undo step; the list stays open. The instrument stays first.")
         .when("Past 4 points from the press"),
+    on(&[FXLIST_NAME], Double, Keys::ANY, "Opens that fx's window, as a click does: the first click opened it and closed the list.")
+        .when("The second press comes in the frame the first was let go in, as when frames come slowly; otherwise it lands on what was under the list"),
     on(&[FXLIST_NAME], Escape, Keys::ANY, "Closes the list: a drag of the fx that was going on ends and nothing moves."),
     on(&[FXLIST_REMOVE], Click, Keys::ANY, "Removes that fx from the chain, its window and its automation with it, as one undo step. On the press; the list stays open.")
         .when("Drawn while the pointer is on the line"),

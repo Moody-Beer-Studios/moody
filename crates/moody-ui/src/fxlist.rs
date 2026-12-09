@@ -220,14 +220,18 @@ impl App {
         let pointer = self.pointer_in(Part::FxList, layout.rect);
         self.fx_list.hover = pointer.over;
         if let Some(held) = self.fx_list.held.take() {
-            let (movable, chain) = self.movable_lines(layout.track, &layout.rows);
-            match self.hold_fx_line(held, &pointer, &movable, &chain) {
-                Let::Holding(held) => self.fx_list.held = Some(held),
-                Let::Clicked(fx) => {
-                    self.fx_list.open = None;
-                    self.open_fx_window(fx);
+            let clicked = self.hold_list_line(&layout, held, &pointer);
+            // A press in the frame the line was let go in: where frames come slowly (one
+            // waits on a plug-in's editor opening) a double click's second press comes with
+            // the first's release. The first did what the click does.
+            if let Some(p) = pointer.press() {
+                match clicked && layout.rows.iter().any(|row| row.rect.contains(p)) {
+                    true => {
+                        self.press_on(places::FXLIST_NAME);
+                        self.does(Kind::Double);
+                    }
+                    false => self.press_on(places::FXLIST_REST),
                 }
-                Let::Done => {}
             }
             return;
         }
@@ -256,8 +260,14 @@ impl App {
             return;
         };
         if let Some(row) = layout.rows.iter().find(|row| row.rect.contains(p)) {
-            // The list goes once a window is opened, when the name is let go.
-            self.fx_list.held = self.press_fx_line(&LINE, row, p);
+            // The list goes once a window is opened, when the name is let go: in this frame
+            // too, where frames come slowly and one has both the press and the release.
+            match self.press_fx_line(&LINE, row, p) {
+                Some(held) if pointer.released => {
+                    self.hold_list_line(&layout, held, &pointer);
+                }
+                held => self.fx_list.held = held,
+            }
         } else if layout.add.contains(p) {
             self.fx_list.open = None;
             self.press_add_fx(&LINE, layout.track);
@@ -269,6 +279,24 @@ impl App {
             self.press_send_line(&SEND, row, p);
         } else {
             self.press_on(places::FXLIST_REST);
+        }
+    }
+
+    /// Follows a held line of the list: let go where it was, it opens the fx's window and
+    /// the list goes. Whether it did.
+    fn hold_list_line(&mut self, layout: &FxListLayout, held: Held, pointer: &Pointer) -> bool {
+        let (movable, chain) = self.movable_lines(layout.track, &layout.rows);
+        match self.hold_fx_line(held, pointer, &movable, &chain) {
+            Let::Holding(held) => {
+                self.fx_list.held = Some(held);
+                false
+            }
+            Let::Clicked(fx) => {
+                self.fx_list.open = None;
+                self.open_fx_window(fx);
+                true
+            }
+            Let::Done => false,
         }
     }
 
