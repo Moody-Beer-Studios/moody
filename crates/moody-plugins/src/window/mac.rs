@@ -23,7 +23,7 @@
 //! size the plug-in's. A press on the switch is counted (`take_bypass`), and a press
 //! anywhere else in the bar moves the panel.
 
-use super::{away, in_helper, off_screen};
+use super::{CYCLE, CYCLE_BACK, away, in_helper, off_screen};
 use crate::PluginError;
 use crate::editor::{EditorBar, Place, View};
 use crate::host::Waker;
@@ -201,6 +201,10 @@ impl ContentView {
             }
             return true;
         }
+        // Moody goes on to its next window, which it may only bring forward as the active app.
+        if (chord == CYCLE || chord == CYCLE_BACK) && !off_screen() {
+            hand_to_moody(self.mtm());
+        }
         let shared = self.ivars();
         shared.keys.borrow_mut().push(chord);
         shared.wake();
@@ -228,8 +232,10 @@ fn chord(event: &NSEvent) -> Option<String> {
         '\u{f701}' => "arrowdown".to_owned(),
         '\u{f702}' => "arrowleft".to_owned(),
         '\u{f703}' => "arrowright".to_owned(),
-        // The keymap splits a chord at `+`, and writes that key as the `=` it is on.
+        // The keymap splits a chord at `+`, and writes that key as the `=` it is on; the
+        // same for `~` on its key.
         '+' => "=".to_owned(),
+        '~' => "`".to_owned(),
         c if c.is_ascii_graphic() => c.to_ascii_lowercase().to_string(),
         _ => return None,
     };
@@ -495,9 +501,15 @@ fn give_back_keys(mtm: MainThreadMarker, had_keys: bool) {
         }
         return;
     }
-    if !app.isActive() {
-        return;
+    if app.isActive() {
+        hand_to_moody(mtm);
     }
+}
+
+/// In a helper that is the active app: makes Moody, the process that started it, the active
+/// one.
+fn hand_to_moody(mtm: MainThreadMarker) {
+    let app = NSApplication::sharedApplication(mtm);
     // SAFETY: getppid has no preconditions.
     let moody = unsafe { libc::getppid() };
     // SAFETY: a class method that takes a process id and gives the app of it, or nil.

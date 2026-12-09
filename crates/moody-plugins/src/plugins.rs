@@ -63,6 +63,7 @@
 //! its editor off the screen, and to put it back when one is again.
 
 use crate::scan::{Scan, ScanConfig, ScanReport, load_cache};
+use crate::window::{CYCLE, CYCLE_BACK};
 use crate::{
     HelperConfig, Hosting, LoadStep, ParamChange, ParamInfo, Patience, Place, PluginFx, PluginHandle, PluginInfo, PluginLoad,
     Progress, Waker,
@@ -177,6 +178,9 @@ pub struct Plugins {
     bypassed: Vec<FxId>,
     /// Keys with ⌘ that editors in helpers did not use, since `take_editor_keys`.
     keys: Vec<String>,
+    /// Presses of ⌘` (⇧⌘` backwards) in the editors of plug-ins in helpers, since
+    /// `take_editor_cycles`: the slot and whether backwards.
+    cycles: Vec<(FxId, bool)>,
     /// When what the helpers' blocks cost was last printed, while that is asked for.
     logged: Option<Instant>,
     /// The callback's load as `host_log` last read it, to tell what was added since.
@@ -769,6 +773,7 @@ impl Plugins {
             space: 0,
             bypassed: Vec::new(),
             keys: Vec::new(),
+            cycles: Vec::new(),
             logged: std::env::var_os(HOST_LOG_ENV).map(|_| Instant::now()),
             load_logged: moody_engine::Load::default(),
         };
@@ -1052,7 +1057,13 @@ impl Plugins {
             let mut died = Vec::new();
             for (id, live) in inner.live.iter_mut() {
                 let tick = live.handle.tick();
-                self.keys.extend(tick.keys);
+                for key in tick.keys {
+                    match key.as_str() {
+                        CYCLE => self.cycles.push((*id, false)),
+                        CYCLE_BACK => self.cycles.push((*id, true)),
+                        _ => self.keys.push(key),
+                    }
+                }
                 if !live.told_failed
                     && let Some(why) = live.handle.failure()
                 {
@@ -1701,6 +1712,24 @@ impl Plugins {
     /// has the menu bar and the shortcuts a helper has not.
     pub fn take_editor_keys(&mut self) -> Vec<String> {
         std::mem::take(&mut self.keys)
+    }
+
+    /// Presses of ⌘` in the editors of plug-ins in helpers since the last call: the slot
+    /// whose editor had the keyboard and whether ⇧ was held. The window goes on to the next
+    /// of its own windows and the editors, as AppKit would among one app's windows: the
+    /// helpers' are other apps', which AppKit never goes to.
+    pub fn take_editor_cycles(&mut self) -> Vec<(FxId, bool)> {
+        std::mem::take(&mut self.cycles)
+    }
+
+    /// The slots whose editor is open in a helper's window rather than one of Moody's own.
+    #[cfg(target_os = "macos")]
+    pub fn editors_in_helpers(&self) -> Vec<FxId> {
+        let inner = self.inner.borrow();
+        let open = inner.live.iter().filter(|(_, l)| l.handle.editor_is_open() && l.handle.editor_window().is_none());
+        let mut list: Vec<FxId> = open.map(|(id, _)| *id).collect();
+        list.sort();
+        list
     }
 
     /// Presses of Space in editor windows that the plug-ins did not use, since the last call:

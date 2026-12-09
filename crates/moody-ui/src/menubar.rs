@@ -16,6 +16,8 @@ use std::ptr::NonNull;
 thread_local! {
     /// The tags of the items chosen since the last frame.
     static CHOSEN: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+    /// Presses of ⌘` in Moody's windows since the last frame, true for ⇧⌘`.
+    static CYCLES: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
     /// Wakes the window, which sleeps while nothing happens in it.
     static WAKE: RefCell<Option<egui::Context>> = const { RefCell::new(None) };
 }
@@ -222,6 +224,13 @@ fn watch_keys(mtm: MainThreadMarker) -> Option<Retained<AnyObject>> {
         // SAFETY: AppKit hands over a live event for the length of the call.
         let key = unsafe { event.as_ref() };
         let app = NSApplication::sharedApplication(mtm);
+        // ⌘` goes round the editors in helpers too, which AppKit does not know of: in any
+        // window of Moody's, the window does it (`windowcycle.rs`).
+        if let Some(back) = cycle_key(key).filter(|_| app.modalWindow().is_none()) {
+            CYCLES.with_borrow_mut(|cycles| cycles.push(back));
+            WAKE.with_borrow(|ctx| ctx.iter().for_each(egui::Context::request_repaint));
+            return std::ptr::null_mut();
+        }
         let held = key.modifierFlags().intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Control);
         let (true, Some(window)) = (held, app.keyWindow()) else { return event.as_ptr() };
         if app.mainWindow().is_none_or(|main| main != window) {
@@ -245,6 +254,23 @@ fn watch_keys(mtm: MainThreadMarker) -> Option<Retained<AnyObject>> {
     });
     // SAFETY: the block returns the event it was given or null.
     unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &pass) }
+}
+
+/// Whether the key is ⌘` (false) or ⇧⌘` (true); none for any other.
+fn cycle_key(key: &NSEvent) -> Option<bool> {
+    let held =
+        (key.modifierFlags() & NSEventModifierFlags::DeviceIndependentFlagsMask).difference(NSEventModifierFlags::CapsLock);
+    let typed = key.charactersIgnoringModifiers()?.to_string();
+    if !matches!(typed.as_str(), "`" | "~") {
+        return None;
+    }
+    let back = held == NSEventModifierFlags::Command | NSEventModifierFlags::Shift;
+    (held == NSEventModifierFlags::Command || back).then_some(back)
+}
+
+/// The presses of ⌘` in Moody's windows since the last call, true for ⇧⌘`.
+pub(crate) fn take_cycles() -> Vec<bool> {
+    CYCLES.with_borrow_mut(std::mem::take)
 }
 
 /// Whether two sets of menus differ at most in what applies.
