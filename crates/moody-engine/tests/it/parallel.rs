@@ -41,7 +41,7 @@ pub(crate) struct Song {
     pub project: Project,
     pub media: Media,
     sources: Vec<SourceId>,
-    heard: Arc<Heard>,
+    pub(crate) heard: Arc<Heard>,
 }
 
 impl Song {

@@ -10,7 +10,10 @@
 //! No note is left hanging: the processor keeps which notes it started on each instrument
 //! (by its instance, so across plan swaps) and ends them at frame 0 of the next block it
 //! runs after a start, stop, seek or loop, after a swap that changed what the track plays
-//! (an edit, a mute), and at the end of a render's range. A start in the middle of the
+//! (an edit, a mute), and at the end of a render's range. The notes are kept with the
+//! instance (`Held`), so that a track rendered ahead and taken live ends what the renderer
+//! started: on its own at a stop, and at once when taken while the transport stands (an
+//! editor opened after a stop). A start in the middle of the
 //! song chases the controllers: the last value of every controller, the pitch bend, the
 //! pressure and the program (with its bank) before the start are sent at frame 0. Notes
 //! are not chased: one that began before the start is not heard (DESIGN §10 leaves it
@@ -24,7 +27,7 @@
 //! player heard when playing it, for recording and capture.
 
 use crate::midi_out::{Inbox, OutMsg, Outbox};
-use crate::plan::PlanFx;
+use crate::plan::{Held, PlanFx};
 use moody_dsp::midi::{MidiEvent, Transport};
 use moody_model::{ControlKind, LaneId, MidiIn, TempoMap, Track};
 use std::sync::Arc;
@@ -342,6 +345,24 @@ impl MidiRt {
         }
     }
 
+    /// The instrument `key` was taken over from the renderer while the transport stands:
+    /// the notes the renderer left sounding on it end at the next block it runs.
+    pub(crate) fn end_played(&mut self, key: usize) {
+        if let Some(s) = self.sounding.iter_mut().find(|s| s.key == key) {
+            s.flush_played = true;
+        } else if self.sounding.len() < MOST {
+            self.sounding.push(Sounding {
+                key,
+                port: 0,
+                played: [0; 16],
+                live: [0; 16],
+                flush_played: true,
+                flush_live: false,
+                gone: false,
+            });
+        }
+    }
+
     /// The track the trackpad plays, by `track_key`; 0 for none.
     pub(crate) fn set_pad(&mut self, track: u64) {
         self.pad = track;
@@ -440,7 +461,7 @@ impl MidiRt {
         self.tried.retain(|t| new.tracks.iter().any(|track| track.midi.as_ref().is_some_and(|m| m.track == t.track)));
     }
 
-    /// The messages for `midi`'s instrument (the instance `key`) in a block of `n` frames
+    /// The messages for `midi`'s instrument (the instance `key`, which holds `held`) in a block of `n` frames
     /// whose first is at `t0` on the transport (its content read as late as the track's
     /// shift), the plan's events when `playing`; none past `until`, where what sounds ends.
     #[allow(clippy::too_many_arguments)]
@@ -448,6 +469,7 @@ impl MidiRt {
         &mut self,
         midi: &PlanMidi,
         key: usize,
+        held: &Held,
         t0: f64,
         n: usize,
         rate: f64,
@@ -455,7 +477,7 @@ impl MidiRt {
         until: f64,
         jumped: bool,
     ) -> &[MidiEvent] {
-        self.gather(midi, key, None, t0, n, rate, playing, until, jumped);
+        self.gather(midi, key, Some(held), None, t0, n, rate, playing, until, jumped);
         &self.buf
     }
 
@@ -474,7 +496,7 @@ impl MidiRt {
         jumped: bool,
     ) {
         let Some((now, heard)) = self.clock else { return };
-        let thru = self.gather(midi, port.key, Some(port), t0, n, rate, playing, f64::INFINITY, jumped);
+        let thru = self.gather(midi, port.key, None, Some(port), t0, n, rate, playing, f64::INFINITY, jumped);
         let Self { buf, out, .. } = self;
         for (i, e) in buf.iter().enumerate() {
             let at = if thru.contains(&i) { now } else { heard + (e.frame as f64 * 1e9 / rate).round() as u64 };
@@ -482,13 +504,14 @@ impl MidiRt {
         }
     }
 
-    /// Fills `buf` with what `key` (an instrument, or `port`) gets in the block; where the
-    /// live messages are in it.
+    /// Fills `buf` with what `key` (an instrument, which holds `held`, or `port`) gets in
+    /// the block; where the live messages are in it.
     #[allow(clippy::too_many_arguments)]
     fn gather(
         &mut self,
         midi: &PlanMidi,
         key: usize,
+        held: Option<&Held>,
         to: Option<PlanPort>,
         t0: f64,
         n: usize,
@@ -512,6 +535,10 @@ impl MidiRt {
             Some(s) => s,
             None => &mut untracked,
         };
+        // An instrument's notes are its own: another processor may have started them.
+        if let Some(held) = held {
+            s.played = held.get();
+        }
         if jumped || s.flush_played {
             offs(buf, &mut s.played, 0);
             s.flush_played = false;
@@ -572,6 +599,9 @@ impl MidiRt {
             if (0.0..n as f64).contains(&end) {
                 offs(buf, &mut s.played, end as u32);
             }
+        }
+        if let Some(held) = held {
+            held.set(&s.played);
         }
         thru
     }
