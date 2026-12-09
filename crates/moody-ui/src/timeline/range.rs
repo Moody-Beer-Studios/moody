@@ -140,6 +140,25 @@ impl App {
         }
     }
 
+    /// The edges of the items of the track under `p` in the lanes (its lanes of takes
+    /// too), and its transients while they are shown; none when `p` is not on a track.
+    fn edges_on_track_at(&self, p: Pos2, lanes: Rect) -> Vec<f64> {
+        if !lanes.contains(p) {
+            return Vec::new();
+        }
+        let rows = self.rows();
+        let project = self.session.project();
+        let spot = self.spot(p.y - lanes.top() + self.scroll_y);
+        let Some(track) = spot.and_then(|spot| rows.get(spot.row)).and_then(|(id, _)| project.track(*id)) else {
+            return Vec::new();
+        };
+        let mut points: Vec<f64> = track.items().flat_map(|item| [item.start, item.end()]).collect();
+        for item in track.items() {
+            points.extend(self.shown_transients(item));
+        }
+        points
+    }
+
     /// Draws the range from its anchor to the pointer, as the action that sets it.
     pub(super) fn drag_range(&mut self, p: Pos2, lanes: Rect, snap: bool) {
         let Press::Range { anchor, at, moved, .. } = &mut self.press else { return };
@@ -147,9 +166,12 @@ impl App {
             return;
         }
         *moved = true;
-        let anchor = *anchor;
+        let (anchor, from_ruler) = (*anchor, at.y < lanes.top());
         self.does_live(Kind::Drag, CMD);
-        let t = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));
+        // A range drawn from the ruler snaps to the grid; to the edges of items only where
+        // the pointer has gone down onto a track and is near one of its items' edges.
+        let points = if from_ruler { self.edges_on_track_at(p, lanes) } else { self.snap_points(false, false) };
+        let t = self.place_near(self.time_of(lanes, p.x), snap, &points);
         if (t - anchor).abs() > 1e-6 {
             self.act("range.set", json!({ "start": t.min(anchor), "end": t.max(anchor) }));
         }
@@ -189,13 +211,15 @@ impl App {
         }
         if !on_band {
             self.does(Kind::Click);
-            let at = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));
+            // The range's half of the ruler is on the grid alone, where a range drawn from it starts.
+            let points = if lower { Vec::new() } else { self.snap_points(false, false) };
+            let at = self.place_near(self.time_of(lanes, p.x), snap, &points);
             self.act("cursor.set", json!({ "seconds": at }));
         }
         // The lower half of the ruler draws the range; its upper half only places the
         // playhead.
         if lower {
-            let (anchor, _) = self.range_anchor(p, lanes, snap);
+            let anchor = self.place(self.time_of(lanes, p.x), snap);
             let before = self.session.view().range;
             self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: false, click_toggles: on_band };
         }

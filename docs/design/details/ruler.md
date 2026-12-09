@@ -21,6 +21,7 @@ as built
 
 - **The range** is one thing with three uses. It is the selection in time (cut, copy, paste, delete and insert time all work on it across every track). With L it is the loop, and its band in the ruler gets stronger. With R it is the punch: recording comes in at its start and out at its end. Without a range, L says *no range to loop*.
 - **Over the lanes** the range is an accent wash with a line at each edge. In the ruler it is a band with a flag at each end and, when wide enough, the bar and beat of each end.
+- **Snapping a range drawn in the ruler** (Beer, 2026-12-09): while the pointer stays in the ruler, both ends go to the grid only, never to items. Dragged down onto a track, the end is drawn to the edges (and shown transients) of that track's items within the snap distance, else the grid. A flag dragged moves the same way. The range pencil (⇧⌥ in the lanes) still snaps to every item edge in sight. In the code: `edges_on_track_at` and `drag_range` in `timeline/range.rs`.
 - **Markers** (⌥M) are a pole and a small flag with a name, drawn over the sections. ⌥\[ and ⌥\] step through sections and markers alike.
 - **Sections may overlap;** the lane grows a row for each level. Sections get the track colours in turn.
 - **With an arrangement chosen** ([Arrangements](arrangements.md)) each section says its places in it after its name, *2·4*, or *3×2* for an entry that repeats, and a section the arrangement leaves out goes pale.

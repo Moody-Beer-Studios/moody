@@ -30,6 +30,8 @@ pub(crate) struct ViewState {
     /// last recalled (T-10, T-8). Each user's own, as the rest of the view is.
     pub hidden: BTreeSet<TrackId>,
     pub folded: BTreeSet<TrackId>,
+    /// The tracks selected.
+    pub selected: BTreeSet<TrackId>,
     pub set: Option<SetId>,
     /// The arrangement chosen to play (O-4), if one is.
     pub arrangement: Option<moody_model::ArrangementId>,
@@ -183,6 +185,8 @@ impl ViewState {
             // Missing in files from before tracks could be hidden: all shown, none folded.
             hidden: ids(&value, "hidden"),
             folded: ids(&value, "folded"),
+            // Missing in files from before the selection was kept: none selected.
+            selected: ids(&value, "selected_tracks"),
             set: value.get("set").and_then(Value::as_str).and_then(|id| id.parse().ok()),
             // Missing in files from before arrangements: the timeline as it lies.
             arrangement: value.get("arrangement").and_then(Value::as_str).and_then(|id| id.parse().ok()),
@@ -259,6 +263,7 @@ impl ViewState {
             "lower": self.lower, "lower_h": self.lower_h, "cursor": self.cursor,
             "hidden": self.hidden.iter().map(TrackId::to_string).collect::<Vec<_>>(),
             "folded": self.folded.iter().map(TrackId::to_string).collect::<Vec<_>>(),
+            "selected_tracks": self.selected.iter().map(TrackId::to_string).collect::<Vec<_>>(),
             "set": self.set.map(|id| id.to_string()),
             "arrangement": self.arrangement.map(|id| id.to_string()),
             "range": self.range.map(|(a, b)| [a, b]), "range_off": self.range_off.map(|(a, b)| [a, b]),
@@ -322,6 +327,7 @@ mod tests {
             cursor: 2.0,
             hidden: [TrackId::new(), TrackId::new()].into(),
             folded: [TrackId::new()].into(),
+            selected: [TrackId::new(), TrackId::new()].into(),
             set: Some(SetId::new()),
             arrangement: Some(moody_model::ArrangementId::new()),
             range: Some((1.0, 5.0)),
@@ -354,8 +360,8 @@ mod tests {
         assert_eq!(ViewState::read(&file).map(|v| v.left), Some(String::new()), "a file from before the left zone has it closed");
         let lanes = ViewState::read(&file).map(|v| v.lanes);
         assert_eq!(lanes, Some(Default::default()), "a file from before hiding the global lanes shows all but Key");
-        let shown = ViewState::read(&file).map(|v| (v.hidden.is_empty(), v.folded.is_empty(), v.set));
-        assert_eq!(shown, Some((true, true, None)), "a file from before hiding shows everything");
+        let shown = ViewState::read(&file).map(|v| (v.hidden.is_empty(), v.folded.is_empty(), v.selected.is_empty(), v.set));
+        assert_eq!(shown, Some((true, true, true, None)), "a file from before hiding shows everything");
         let mixed = format!(
             r#"{{"pps":120,"scroll_t":0,"scroll_y":0,"track_h":72,"cursor":0,"track_scales":{{"{id}":2.0,"x":1.5,"{}":-3}}}}"#,
             TrackId::new()

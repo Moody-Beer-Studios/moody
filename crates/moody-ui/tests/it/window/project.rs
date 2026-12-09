@@ -439,3 +439,21 @@ fn a_start_without_a_project_gives_what_the_setting_says() {
     assert!(rig.app.palette().is_none() && rig.app.store().is_none(), "over a new idea");
     let _ = std::fs::remove_file(&settings);
 }
+
+#[test]
+fn the_tracks_selected_are_kept_with_the_project() {
+    let test = "selection-kept";
+    let mut rig = Rig::with_tracks(test, &["a", "b", "c"]);
+    let ids = rig.track_ids();
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.click(rig.header(2, 0.5), CMD);
+    assert_eq!(rig.app.session().view().selection.tracks, [ids[0], ids[2]].into());
+    rig.app.write();
+    // The view is written once it has been still for a second.
+    rig.wait(0.5);
+    rig.wait(1.5);
+    let store = rig.app.store().expect("the idea is saved").clone();
+
+    let reopened = Rig::open(&format!("{test}-again"), vec![store.dir().to_path_buf()]);
+    assert_eq!(reopened.app.session().view().selection.tracks, [ids[0], ids[2]].into());
+}
