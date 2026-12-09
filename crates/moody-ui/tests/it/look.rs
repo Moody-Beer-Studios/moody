@@ -1043,4 +1043,8 @@ fn a_pedal_board_shows_the_sound_going_through_its_ports_and_what_its_dynamics_t
     rig.look_at("flow", canvas);
     let close = Rect::from_min_size(canvas.min + vec2(0.0, 90.0), vec2(500.0, 110.0));
     rig.look_at("ports", close);
+    // In pushed up: its port and what follows go over to the meter's hot and clip colours.
+    run(&mut rig, "fx.set_params", serde_json::json!({ "fx": fx, "values": "in_gain=12" }));
+    rig.wait(0.6);
+    rig.look_at("hot", close);
 }

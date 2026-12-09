@@ -581,6 +581,8 @@ pub(crate) struct Mixer {
     /// The fx (and node of a board, or 0) the system's chooser is choosing a file for, and
     /// what it chose, taken on the next frame.
     choosing: Option<(FxId, u32)>,
+    /// The board whose graph was pressed last: Backspace and Delete remove its node.
+    pub(crate) board_keys: Option<FxId>,
     pub(crate) chosen: std::rc::Rc<std::cell::RefCell<Vec<std::path::PathBuf>>>,
 }
 
@@ -615,6 +617,7 @@ impl Default for Mixer {
             listening: false,
             midi_moved: None,
             choosing: None,
+            board_keys: None,
             chosen: Default::default(),
         }
     }
