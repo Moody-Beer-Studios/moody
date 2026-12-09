@@ -7,20 +7,20 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-moody-analysis = { path = "../moody-analysis" }
-moody-assistant = { path = "../moody-assistant" }
-moody-core = { path = "../moody-core" }
-moody-engine = { path = "../moody-engine" }
-moody-log = { path = "../moody-log" }
-moody-report = { path = "../moody-report" }
+moody-analysis.workspace = true
+moody-assistant.workspace = true
+moody-core.workspace = true
+moody-engine.workspace = true
+moody-log.workspace = true
+moody-report.workspace = true
 moody-model.workspace = true
-moody-plugins = { path = "../moody-plugins" }
-moody-reaper = { path = "../moody-reaper" }
-moody-ui = { path = "../moody-ui" }
+moody-plugins.workspace = true
+moody-reaper.workspace = true
+moody-ui.workspace = true
 serde_json.workspace = true
-assert_no_alloc = "1.1.2"
-log = "0.4"
+assert_no_alloc.workspace = true
+log.workspace = true
 
 [dev-dependencies]
-hound = "3.5.1"
-tempfile = "3.27.0"
+hound.workspace = true
+tempfile.workspace = true

@@ -13,4 +13,4 @@ moody-model.workspace = true
 # The built-ins' parameters, to check that what the import sets is theirs.
 moody-dsp.workspace = true
 # Reads the fixtures' media, as the engine does. In the build already.
-hound = "3.5.1"
+hound.workspace = true

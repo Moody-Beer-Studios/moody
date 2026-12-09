@@ -243,6 +243,10 @@ files to listen to. `cargo test -p moody-engine --test it listen::` writes them 
   not taken. After a change to Cargo.lock, `tools/licences.sh` writes the About window's
   notices again (`tools/check.sh` says when they are stale; it needs cargo-deny, and the
   script cargo-about).
+- Every dependency's version, and the reason it is taken, is said once, in the root
+  `Cargo.toml`'s `[workspace.dependencies]` (Moody's own crates too). A crate names it with
+  `dep.workspace = true`, or `dep = { workspace = true, features = [..] }` for features of its
+  own; never a version or a path in a crate's `Cargo.toml`.
 - Do not edit `docs/OBSERVATIONS.md`.
 - Commit messages end with a `Co-Authored-By:` line for the model that wrote the change. A
   subagent working under a Fable orchestrator uses `Co-Authored-By: Claude Fable 5.2
