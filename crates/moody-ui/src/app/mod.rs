@@ -1566,7 +1566,10 @@ impl App {
         self.colour_picker_ui(ctx);
         self.comment_list_ui(ctx);
         self.conversation_ui(ctx);
-        self.palette_ui(ctx);
+        // A palette opened from a pedal board's window is drawn there.
+        if self.out.palette_in.is_none() {
+            self.palette_ui(ctx);
+        }
         self.settings_ui(ctx);
         self.about_ui(ctx);
         self.feedback_ui(ctx);

@@ -275,6 +275,10 @@ impl App {
             }
         }
         self.take_chosen();
+        // A press anywhere but a board's graph gives Backspace and Delete back.
+        if self.hand.went_down() {
+            self.mixer.board_keys = None;
+        }
         self.fx_windows_pointer_in(ctx, None);
     }
 
@@ -331,6 +335,7 @@ impl App {
             self.right_on_board(&params, p);
         }
         if let Some((n, p, layout)) = press {
+            self.mixer.board_keys = None;
             self.fx_window_press(n, p, &layout, pointer.now);
             // A window of its own is moved by the system, as by its title bar.
             if own.is_some() && self.mixer.windows.held.take().is_some() {

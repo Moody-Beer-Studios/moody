@@ -306,6 +306,8 @@ impl App {
         let Some((_, slot)) = self.find_fx(fx) else { return false };
         let board = slot.board().into_owned();
         let sel = self.board_node(fx);
+        // Backspace and Delete are the board's while its graph was pressed last.
+        self.mixer.board_keys = layout.canvas.contains(p).then_some(fx);
         if let Some((key, _)) = layout.marks.iter().find(|(_, r)| r.contains(p)) {
             self.does(Kind::Click);
             self.act("board.toggle_exposed", json!({ "fx": fx.to_string(), "key": key }));
@@ -356,8 +358,35 @@ impl App {
                 let (x, y) = (((at.x / 8.0).round() * 8.0).max(0.0), ((at.y / 8.0).round() * 8.0).max(0.0));
                 let given = json!({ "fx": fx.to_string(), "x": x, "y": y, "into": into.unwrap_or_default() });
                 self.run_menu_with("board.add_node", given);
+                self.palette_in_board(fx);
             }
             BoardHit::Ground => {}
+        }
+        true
+    }
+
+    /// A palette just opened from the window of the board `fx` is drawn in that window,
+    /// where it is one of its own: the main window does not come forward for it.
+    fn palette_in_board(&mut self, fx: FxId) {
+        if self.palette.is_some() && self.mixer.own_windows().contains(&fx) {
+            self.out.palette_in = Some(crate::panelwindow::Second::Board(fx));
+        }
+    }
+
+    /// Backspace or Delete while the board `keys` names was pressed last: the selected
+    /// node goes, as Remove takes it. Whether there was such a board.
+    pub(crate) fn delete_board_node(&mut self) -> bool {
+        let Some(fx) = self.mixer.board_keys else { return false };
+        if self.fx_window(fx).is_none() {
+            self.mixer.board_keys = None;
+            return false;
+        }
+        match self.board_node(fx) {
+            IN | OUT => self.message = "In and Out stay on the board".into(),
+            node => {
+                self.act("board.remove_node", json!({ "fx": fx.to_string(), "node": node }));
+                self.mixer.board_sel.insert(fx, IN);
+            }
         }
         true
     }
@@ -398,6 +427,7 @@ impl App {
             }
         } else if layout.add.contains(p) {
             self.run_menu_with("board.add_node", given);
+            self.palette_in_board(fx);
         } else if layout.split.contains(p) {
             given["kind"] = json!("split");
             self.act("board.add_node", given);
@@ -545,7 +575,7 @@ impl App {
         }
         painter.rect_stroke(canvas, 4.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
         // The line under the board: what to do, and the buttons.
-        let hint = "drag a node to move it · drag from an output ● to an input to wire it · click a light to switch it, ⌘ to hear it alone";
+        let hint = "drag a node to move it · drag from an output ● to an input to wire it · click a light to switch it, ⌘ to hear it alone · double-click to add · ⌫ removes";
         let small = FontId::proportional(10.0);
         painter.text(pos2(canvas.left() + 2.0, layout.add.center().y), Align2::LEFT_CENTER, hint, small.clone(), t.faint);
         let pointer = self.mixer.windows.over.filter(|(f, _)| *f == fx).map(|(_, p)| p);
@@ -641,11 +671,8 @@ impl App {
         let ports = b.ins.iter().map(|p| (*p, 0)).chain(b.outs.iter().enumerate().map(|(k, p)| (*p, 1 + k.min(1))));
         for (p, at) in ports {
             painter.circle_filled(p, PORT_R, t.bg);
-            if let Some(db) = level.map(|l| l[at]) {
-                let lit = ((db + 60.0) / 54.0).clamp(0.0, 1.0);
-                if lit > 0.0 {
-                    painter.circle_filled(p, PORT_R - 0.6, t.meter.gamma_multiply(0.25 + 0.75 * lit));
-                }
+            if let Some(ink) = level.and_then(|l| port_ink(t, l[at])) {
+                painter.circle_filled(p, PORT_R - 0.6, ink);
             }
             painter.circle_stroke(p, PORT_R, Stroke::new(1.4, if selected { t.accent } else { t.dim }));
         }
@@ -742,6 +769,23 @@ impl App {
                 .map(|(d, v)| format!("{} {}", d.title, fxview::param_text(name, d, v))),
         }
     }
+}
+
+/// A port's fill for a peak of `db`, in the colours of a level meter: green, brighter as
+/// it is louder, from −60 dB; going over to the meter's hot colour from −6 dB to 0 dB; the
+/// clip colour at 0 dB and above. None while it is silent.
+fn port_ink(t: &crate::theme::Theme, db: f32) -> Option<Color32> {
+    if db >= 0.0 {
+        return Some(t.clip);
+    }
+    if db >= -6.0 {
+        let u = (db + 6.0) / 6.0;
+        let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * u).round() as u8;
+        let (a, b) = (t.meter, t.meter_hot);
+        return Some(Color32::from_rgb(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b())));
+    }
+    let lit = ((db + 60.0) / 54.0).clamp(0.0, 1.0);
+    (lit > 0.0).then(|| t.meter.gamma_multiply(0.25 + 0.75 * lit))
 }
 
 /// The ring around an output port: green while a gate lets the sound through, and an arc

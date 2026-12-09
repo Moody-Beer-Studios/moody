@@ -347,3 +347,55 @@ fn the_board_s_face_says_how_a_value_comes_there_within_the_column() {
     assert!(params.rows.iter().all(|(_, r)| !r.intersects(rect)), "clear of the rows");
     rig.look_at("face", params.rect.expand(4.0));
 }
+
+#[test]
+fn backspace_removes_the_selected_node_while_the_board_was_pressed_last() {
+    let (mut rig, fx) = board_rig("board-backspace");
+    rig.click(node(&rig, fx, 3).rect.center(), NONE);
+    rig.key(Key::Backspace, NONE);
+    assert!(board_of(&rig).node(3).is_none(), "the chorus went");
+    assert!(board_of(&rig).cables.contains(&Cable::new(2, 0, OUT, 0)), "its way kept whole");
+    assert_eq!(rig.tracks().len(), 2, "no track went with it");
+    rig.key(Key::Z, CMD);
+    assert!(board_of(&rig).node(3).is_some(), "one undo step");
+    // In stays.
+    rig.click(node(&rig, fx, IN).rect.center(), NONE);
+    rig.key(Key::Delete, NONE);
+    assert!(rig.app.message().contains("In and Out"), "{}", rig.app.message());
+    // Pressed elsewhere since, the key is not the board's.
+    rig.click(node(&rig, fx, 2).rect.center(), NONE);
+    let window = rig.app.fx_window(fx).unwrap().rect;
+    let head = rig.head(1).rect;
+    let free = eframe::egui::pos2(head.right() - 30.0, head.center().y);
+    assert!(!window.contains(free));
+    rig.click(free, NONE);
+    rig.key(Key::Backspace, NONE);
+    assert!(board_of(&rig).node(2).is_some(), "the overdrive stays");
+}
+
+#[test]
+fn the_palette_opened_from_a_board_s_window_of_its_own_is_drawn_there() {
+    let mut rig = Rig::new("board-own-palette");
+    rig.own_windows();
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "board" }));
+    let fx = rig.tracks()[0].props.fx[0].id;
+    rig.open_mixer();
+    rig.click(rig.strip(0).fx[0].1.center(), NONE);
+    rig.click(rig.mixer().params.unwrap().to_window.unwrap().center(), NONE);
+    let title = rig.windows().into_iter().find(|w| w.starts_with("Pedal board")).unwrap();
+    rig.enter(&title);
+    let canvas = rig.app.fx_window(fx).unwrap().params.board.unwrap().canvas;
+    rig.double_click(pos2(canvas.left() + 400.0, canvas.bottom() - 40.0));
+    assert!(rig.app.palette_choices().is_some(), "the palette asks which fx");
+    rig.frame(vec![], NONE);
+    assert!(rig.texts().iter().any(|(_, t)| t == "Add a node to the pedal board"), "drawn in the board's window");
+    rig.look("palette");
+    rig.leave();
+    assert!(rig.texts().iter().all(|(_, t)| t != "type to narrow"), "not in the main window");
+    rig.enter(&title);
+    rig.text("Tremolo");
+    rig.key(Key::Enter, NONE);
+    rig.frame(vec![], NONE);
+    assert!(board_of(&rig).nodes.iter().any(|n| n.kind.name() == "tremolo"), "{:?}", board_of(&rig).nodes);
+    assert!(rig.app.palette_choices().is_none());
+}
