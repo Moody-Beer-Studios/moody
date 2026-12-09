@@ -1323,3 +1323,55 @@ fn a_riff_and_strums_through_the_wah_the_octaver_and_the_synth() {
         assert!(peak < 1.0 && level > -40.0, "{name}: peak {peak}, {level:.1} dB");
     }
 }
+
+/// A pedal board's node of `kind` with `params`.
+fn node(id: u32, kind: &str, params: &[(&str, f64)], x: f32) -> moody_model::board::Node {
+    let params = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
+    moody_model::board::Node { id, kind: FxKind::Builtin { name: kind.into(), params }, on: true, x, y: 0.0, file: None }
+}
+
+#[test]
+fn a_riff_and_strums_through_a_pedal_board_rig() {
+    use moody_model::board::{Board, Cable, IN, OUT};
+    // Drive into an amp and a cab, then split: the chorus on one side, a delay on the other,
+    // mixed back.
+    let nodes = vec![
+        node(2, "overdrive", &[("drive", 45.0)], 0.0),
+        node(3, "amp", &[], 140.0),
+        node(4, "cab", &[], 280.0),
+        node(5, "split", &[], 420.0),
+        node(6, "chorus", &[], 560.0),
+        node(7, "delay", &[("mix", 25.0)], 560.0),
+        node(8, "mix", &[], 700.0),
+    ];
+    let cables = [
+        (IN, 0, 2, 0),
+        (2, 0, 3, 0),
+        (3, 0, 4, 0),
+        (4, 0, 5, 0),
+        (5, 0, 6, 0),
+        (5, 1, 7, 0),
+        (6, 0, 8, 0),
+        (7, 0, 8, 1),
+        (8, 0, OUT, 0),
+    ];
+    let board = Board {
+        nodes,
+        cables: cables.iter().map(|&(f, o, t, i)| Cable::new(f, o, t, i)).collect(),
+        exposed: Vec::new(),
+        ties: Vec::new(),
+    };
+    board.check().unwrap();
+    for (name, dry) in [("board-riff", riff(6.0)), ("board-strums", strums(6.0))] {
+        let slot = FxSlot { board: Some(Box::new(board.clone())), ..fx("board", &[("out_level", -8.0)]) };
+        let mut doc = Doc::of(dry);
+        doc.track(None, true, |p| p.fx = vec![slot]);
+        let mut engine = doc.engine();
+        engine.play();
+        let heard = engine.advance_heard(6.0);
+        hear("listen-guitar", name, &heard, RATE);
+        let peak = heard.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+        let level = rms_db(&mono(&heard));
+        assert!(peak < 1.0 && level > -40.0, "{name}: peak {peak}, {level:.1} dB");
+    }
+}
