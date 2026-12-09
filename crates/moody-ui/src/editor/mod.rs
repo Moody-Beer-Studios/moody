@@ -47,8 +47,8 @@ pub use pitch_head::PitchButton;
 pub(crate) use step::TOGGLE as TOGGLE_STEP;
 pub use trackpad::TrackpadLayout;
 pub(crate) use trackpad::{
-    LAYOUT as TRACKPAD_LAYOUT, PLAY as TRACKPAD_PLAY, SET_PAD as TRACKPAD_SET_PAD, SET_PADS as TRACKPAD_SET_PADS,
-    VIEW as TRACKPAD_VIEW,
+    HELD as TRACKPAD_HELD, LAYOUT as TRACKPAD_LAYOUT, MOVES as TRACKPAD_MOVES, OCTAVE as TRACKPAD_OCTAVE, PLAY as TRACKPAD_PLAY,
+    SET_PAD as TRACKPAD_SET_PAD, SET_PADS as TRACKPAD_SET_PADS, VIEW as TRACKPAD_VIEW,
 };
 pub use wave::{AudioView, WaveLayout};
 pub use wave_handles::{Handles, WaveHandle};
@@ -707,12 +707,12 @@ impl App {
         if follows {
             wanted.insert(0, ("follow".into(), 56.0));
         }
+        wanted.push(("trackpad".into(), trackpad::BUTTON_W));
+        if self.editor.trackpad.on {
+            wanted.push(("tp_play".into(), trackpad::PLAY_W));
+            wanted.push(("tp_set".into(), trackpad::SET_W));
+        }
         if drums {
-            wanted.push(("trackpad".into(), trackpad::BUTTON_W));
-            if self.editor.trackpad.on {
-                wanted.push(("tp_play".into(), trackpad::PLAY_W));
-                wanted.push(("tp_set".into(), trackpad::SET_W));
-            }
             wanted.push(("map".into(), 116.0));
         }
         if !drums {
@@ -756,7 +756,7 @@ impl App {
         let map = target.as_ref().and_then(|item| self.drum_map_of(item.id));
         let drums = map.is_some();
         // The Trackpad view takes the left of the body; the grid is beside it, narrower.
-        let pads_view = self.editor.trackpad.on && drums && target.is_some();
+        let pads_view = self.editor.trackpad.on && target.is_some();
         let whole = inner;
         let inner =
             if pads_view { Rect::from_min_max(pos2(inner.left() + trackpad::COLUMN, inner.top()), inner.max) } else { inner };
@@ -848,9 +848,9 @@ impl App {
                 w => out.strengths.extend(w.strip_prefix("strength:").and_then(|s| s.parse().ok()).map(|s| (s, r))),
             }
         }
-        if let Some(map) = map.filter(|_| pads_view) {
+        if let Some(plays) = pads_view.then(|| self.trackpad_plays_on(item.id)).flatten() {
             let body = Rect::from_min_max(pos2(whole.left(), body_top), pos2(whole.left() + trackpad::COLUMN, whole.bottom()));
-            out.trackpad = Some(self.trackpad_layout_in(body, map));
+            out.trackpad = Some(self.trackpad_layout_in(body, &plays));
         }
         if !drums {
             out.key_changes = self.editor_keys();

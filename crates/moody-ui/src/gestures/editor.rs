@@ -75,11 +75,12 @@ pub(crate) const FOLLOW_TIGHT: Place = Place(Z, "Follow view groove: how closely
 pub(crate) const FOLLOW_DOT: Place = Place(Z, "Section's dot on the pad");
 pub(crate) const FOLLOW_PAD: Place = Place(Z, "The pad away from the dots");
 pub(crate) const FOLLOW_REST: Place = Place(Z, "Follow view elsewhere: the settings' words, the hits");
-// The Trackpad view in the drum grid (16c). Fingers on the trackpad are not the pointer and
-// have no line: the view says what they do.
-pub(crate) const TRACKPAD_BUTTON: Place = Place(Z, "Editor button: Trackpad, in the drum grid");
-pub(crate) const TRACKPAD_MODE: Place = Place(Z, "Trackpad view button: Fingers play or Set pads");
-pub(crate) const TRACKPAD_CHOICE: Place = Place(Z, "Trackpad view chip: a layout, Step input, a drum for the chosen pad");
+// The Trackpad view in the drum grid (16c) and the piano roll (16d). Fingers on the trackpad
+// are not the pointer and have no line: the view says what they do.
+pub(crate) const TRACKPAD_BUTTON: Place = Place(Z, "Editor button: Trackpad, in the drum grid and the piano roll");
+pub(crate) const TRACKPAD_MODE: Place = Place(Z, "Trackpad view button: Fingers play, or Set pads (drums) or Pointer (notes)");
+pub(crate) const TRACKPAD_CHOICE: Place =
+    Place(Z, "Trackpad view chip: a layout, Step input, a drum for the chosen pad; the notes' octave, holding and moving");
 pub(crate) const TRACKPAD_PAD: Place = Place(Z, "Pad in the Trackpad view's picture");
 pub(crate) const TRACKPAD_REST: Place = Place(Z, "Trackpad view elsewhere: around the picture, the settings' words");
 
@@ -242,11 +243,10 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(&[FOLLOW_REST], Click, Keys::ANY, "the settings' words and the hits are shown only: hits are edited in the Drum grid"),
     nothing(&[FOLLOW_REST], Drag, Keys::ANY, "nothing is there to take"),
     // The Trackpad view (16c).
-    on(&[TRACKPAD_BUTTON], Click, Keys::ANY, "Shows or hides the Trackpad view, on the press: the trackpad drawn as the pads it is cut into, their settings, and the drum grid beside them, narrower. Shown, the trackpad plays (Fingers play).")
-        .when("Only in the drum grid"),
-    on(&[TRACKPAD_MODE], Click, Keys::ANY, "Fingers play: the trackpad is the pads, the pointer held still, its taps and scrolls drums; Escape, Set pads or Moody leaving the front gives it back. Set pads: the trackpad is the pointer again, and a click on a pad chooses it. On the press."),
-    on(&[TRACKPAD_CHOICE], Click, Keys::ANY, "A layout cuts the trackpad into those pads, each layout keeping its own; Off and On are Step input, as the Step button; a drum gives the chosen pad that row of the map, or Nothing. A change to the pads is a change to the drum map, one undo step."),
-    on(&[TRACKPAD_PAD], Click, Keys::ANY, "Chooses the pad (outlined in Set pads, where the settings list what it can play) and sounds its drum through the track's instrument."),
+    on(&[TRACKPAD_BUTTON], Click, Keys::ANY, "Shows or hides the Trackpad view, on the press: the trackpad drawn as the pads it is cut into, their settings, and the drum grid or piano roll beside them, narrower. Shown, the trackpad plays (Fingers play): the kit through the drum map, or the notes of the key at the playhead."),
+    on(&[TRACKPAD_MODE], Click, Keys::ANY, "Fingers play: the trackpad is the pads, the pointer held still, its taps and scrolls drums; Escape, Set pads or Moody leaving the front gives it back. Set pads (Pointer on notes): the trackpad is the pointer again, and a click on a pad chooses it. On the press."),
+    on(&[TRACKPAD_CHOICE], Click, Keys::ANY, "A layout cuts the trackpad into those pads, each layout keeping its own; Off and On are Step input, as the Step button; a drum gives the chosen pad that row of the map, or Nothing. A change to the pads is a change to the drum map, one undo step. On notes: a layout, − and + an octave, what a held finger does and what moving it sends, kept with the track, one undo step each."),
+    on(&[TRACKPAD_PAD], Click, Keys::ANY, "Chooses the pad (outlined in Set pads, where the settings list what it can play) and sounds its drum, or its note or chord, through the track's instrument."),
     nothing(&[TRACKPAD_PAD, TRACKPAD_REST], Drag, Keys::ANY, "the pads are played with fingers on the trackpad, not dragged"),
     nothing(&[TRACKPAD_REST], Click, Keys::ANY, "the picture's frame and the settings' words are shown only"),
     // The head's buttons.

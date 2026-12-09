@@ -182,7 +182,11 @@ const ADD_ROW_PARAMS: &[Param] = &[
     Param::text("below", "The row it goes under, by its pitch; empty is the end", Some("")),
 ];
 const ROW_PARAMS: &[Param] = &[ROW];
-const TRACKPAD_LAYOUT_PARAMS: &[Param] = &[Param::text("layout", "3c (3 columns), 2x3, 2x4 or 3x4", Some("2x4"))];
+const TRACKPAD_LAYOUT_PARAMS: &[Param] =
+    &[Param::text("layout", "Drums: 3c (3 columns), 2x3, 2x4 or 3x4; notes: strip, octaves, fourths or chords", Some("2x4"))];
+const TRACKPAD_OCTAVE_PARAMS: &[Param] = &[Param::num("by", "Octaves up, or down (negative)", Some(1.0))];
+const TRACKPAD_HELD_PARAMS: &[Param] = &[Param::text("held", "sustain, repeat or arpeggio", Some("sustain"))];
+const TRACKPAD_MOVES_PARAMS: &[Param] = &[Param::text("moves", "off, mod_wheel, brightness or bend", Some("mod_wheel"))];
 const TRACKPAD_PAD_PARAMS: &[Param] = &[
     Param::num("pad", "The pad, counted from 1 along the row nearest you", None),
     Param::text("drum", "The row it plays, by its name or its pitch; empty plays nothing", Some("")),
@@ -486,8 +490,9 @@ pub(crate) const COMMANDS: &[Command] = &[
     ),
     command(
         crate::editor::TRACKPAD_VIEW,
-        "Play drums on the trackpad",
-        "trackpad drums, pads, finger drumming, beat, drum grid, show or hide the trackpad view",
+        "Play on the trackpad",
+        "trackpad drums, pads, finger drumming, beat, drum grid, trackpad notes, play in key, scale, chords, figure, \
+         piano roll, show or hide the trackpad view",
     ),
     command(crate::editor::TRACKPAD_PLAY, "Trackpad: fingers play", "trackpad drums, pads, finger drumming, play the pads"),
     command(
@@ -500,6 +505,24 @@ pub(crate) const COMMANDS: &[Command] = &[
         "Trackpad: pads",
         "trackpad drums, layout, columns, 2x4, 3x4, cut into pads",
         TRACKPAD_LAYOUT_PARAMS,
+    ),
+    with(
+        crate::editor::TRACKPAD_OCTAVE,
+        "Trackpad: notes an octave up or down",
+        "trackpad notes, octave, range, higher, lower, transpose the pads",
+        TRACKPAD_OCTAVE_PARAMS,
+    ),
+    with(
+        crate::editor::TRACKPAD_HELD,
+        "Trackpad: what a held finger does",
+        "trackpad notes, sustain, repeat, arpeggio, arpeggiator, rhythm, hold",
+        TRACKPAD_HELD_PARAMS,
+    ),
+    with(
+        crate::editor::TRACKPAD_MOVES,
+        "Trackpad: what moving a held finger sends",
+        "trackpad notes, mod wheel, modulation, brightness, cc74, pitch bend, expression",
+        TRACKPAD_MOVES_PARAMS,
     ),
     with(
         crate::editor::TRACKPAD_SET_PAD,

@@ -217,7 +217,7 @@ impl App {
         if let (Some(play), Some(set)) = (layout.trackpad_play, layout.trackpad_set) {
             crate::kit::button::group(painter, t, play, set);
             grouped(play, "Fingers play", !self.editor.trackpad.setting);
-            grouped(set, "Set pads", self.editor.trackpad.setting);
+            grouped(set, if layout.drums { "Set pads" } else { "Pointer" }, self.editor.trackpad.setting);
         }
         self.draw_trackpad(painter, layout, hover);
 
