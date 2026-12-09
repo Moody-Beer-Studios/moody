@@ -302,6 +302,12 @@ impl App {
         }
     }
 
+    /// The context the system's choosers are opened with, once a frame has run.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn imports_ctx(&self) -> Option<egui::Context> {
+        self.imports.ctx.clone()
+    }
+
     pub(crate) fn tick_imports(&mut self, ctx: &egui::Context) {
         if self.imports.ctx.is_none() {
             self.imports.ctx = Some(ctx.clone());

@@ -115,8 +115,7 @@ const AT_ONCE: &[Place] = &[
     STEP,
 ];
 /// Where a press does nothing at all.
-const DEAD: &[Place] =
-    &[MASTER_REST, AROUND, LINE, MONITOR_REST, PANEL_HEAD, LIST_REST, PICTURE, CONVOLUTION, CAB, AMP, BOARD_GROUND];
+const DEAD: &[Place] = &[MASTER_REST, AROUND, LINE, MONITOR_REST, PANEL_HEAD, LIST_REST, PICTURE, BOARD_GROUND];
 /// A pedal board's graph.
 const BOARD: &[Place] = &[BOARD_MARK, BOARD_NODE, BOARD_LIGHT, BOARD_OUTPUT, BOARD_INPUT, BOARD_BUTTON, BOARD_GROUND];
 /// The rows of the detail column's list.
@@ -354,6 +353,8 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[LOUDNESS_RESET], Click, ANY, "Starts the loudness meter's reading anew, on the press."),
     on(&[CONVOLUTION], Drop, ANY, "Takes the first WAV file dropped as the convolution's response (Response: File), an undo step. Another kind of file is refused with a message, and is not imported as a track."),
     on(&[AMP], Drop, ANY, "Takes the first .nam file dropped as the amp's capture (Model: Capture), an undo step. Another kind of file is refused with a message, and is not imported as a track."),
+    on(&[CONVOLUTION, CAB, AMP], Click, ANY, "Opens the system's chooser for the file it plays (a WAV for the convolution and the cab, a .nam for the amp), on the press; what is chosen is taken as a dropped file is, an undo step. Where there is no chooser, a message says to drop the file there.")
+        .when("In the detail column, an fx's window, or under a pedal board for its node"),
     on(&[CAB], Drop, ANY, "Takes the first WAV file dropped as the cab's Response A (File), an undo step: a cab IR from a pack. Another kind of file is refused with a message, and is not imported as a track."),
     // Escape while the button is down.
     on(&[MUTE, SOLO, ARM], Escape, ANY, "Takes the press and its swipe back: every switch is as it was and there is no undo step."),
@@ -389,6 +390,8 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(&[BOARD_OUTPUT, BOARD_INPUT], Click, ANY, "a port is wired by a drag; its node is selected by a click on the box"),
     on(&[BOARD_BUTTON], Click, ANY, "On the press. + Add: opens the palette to choose an fx, which goes after the selected node in its cable out. Split: a Split goes there. Mix: a Mix goes before the selected node, in its cable in. Each one undo step, placed in a free spot of the grid. Remove: takes the selected node away, its way kept whole, one undo step; In and Out stay."),
     on(&[BOARD_NODE, BOARD_OUTPUT, BOARD_INPUT], Escape, ANY, "Takes the drag back: the node stays where it was, or the cable is as it was."),
+    on(&[BOARD_GROUND], Double, ANY, "Opens the palette to choose an fx, built-in or plug-in, placed where the board was pressed, on the grid. Pressed on a cable, it goes into that cable; elsewhere it is joined to nothing. One undo step.")
+        .when("Second press within 0.5 s on the ground"),
     nothing(BOARD, Wheel, ANY, "the board's graph fits its window and does not scroll"),
     // The plug-in picker.
     nothing(&[PICKER], Click, ANY, "there is no picker of its own: the + rows open the palette, with Moody's built-ins, then the effects by name with vendor and format, then the instruments, and its gestures are the palette's"),

@@ -75,10 +75,12 @@ impl App {
     /// A built-in's picture under the head, and its rows below it, with a heading where
     /// a group of them starts; the rows scroll under the wheel when they do not all fit.
     fn builtin_layout(&self, layout: &mut ParamsLayout, slot: &FxSlot, scroll: f32) {
-        let Some((descs, _, _)) = panel_params(slot, layout) else { return };
+        let Some((descs, _, kind)) = panel_params(slot, layout) else { return };
         let rect = layout.rect;
         let mut top = match (&layout.board, layout.open_board) {
             (Some(b), _) => b.head.bottom() + 4.0,
+            // A line under Open the board says how a value comes here, while none has.
+            (None, Some(_)) if slot.board().exposed.is_empty() => rect.top() + PARAMS_HEAD + TOOLS_H + HINT_H,
             (None, Some(_)) => rect.top() + PARAMS_HEAD + TOOLS_H,
             (None, None) => rect.top() + PARAMS_HEAD,
         };
@@ -91,7 +93,17 @@ impl App {
             layout.view = Some(view);
             top = view.bottom() + 4.0;
         }
-        let list = Rect::from_min_max(pos2(rect.left() + 1.0, top), pos2(rect.right() - 1.0, rect.bottom() - 4.0));
+        let mut list = Rect::from_min_max(pos2(rect.left() + 1.0, top), pos2(rect.right() - 1.0, rect.bottom() - 4.0));
+        // Under a pedal board, the selected node's picture is at the left of its rows.
+        if layout.board.is_some() && kind != moody_model::board::BOARD {
+            let h = fxview::view_height(kind, list.height() - 8.0).min(list.height() - 8.0);
+            if h > 0.0 {
+                let view =
+                    Rect::from_min_size(pos2(list.left() + 7.0, list.top() + 4.0), vec2(fxview::panel_width(kind) - 16.0, h));
+                layout.view = Some(view);
+                list.min.x = view.right() + 16.0;
+            }
+        }
         let mut lines: Vec<(Option<&'static str>, &'static str, f32)> = Vec::new();
         let mut group = "";
         // A value set in the picture (a multi-tap's steps) is not a row.
@@ -322,6 +334,12 @@ impl App {
         }
         let Some((descs, _, _)) = panel_params(&slot, params) else { return places::PANEL_HEAD };
         if let Some(view) = params.view.filter(|v| v.contains(p)) {
+            if let Some((_, _, place)) = self.file_taker_in(params, p) {
+                return place;
+            }
+            if params.board.is_some() {
+                return places::PICTURE;
+            }
             return match builtin_name(&slot) {
                 Some("eq") => match eq_bands(&slot).and_then(|bands| fxview::eq_band_at(&fxview::eq_plot(view), &bands, p)) {
                     Some(_) => places::EQ_POINT,
@@ -379,6 +397,14 @@ impl App {
         }
         let Some((descs, values, _)) = panel_params(&slot, params) else { return };
         if let Some(view) = params.view.filter(|v| v.contains(p)) {
+            // A click on a convolution's, a cab's or an amp's picture chooses its file.
+            if let Some((fx, node, place)) = self.file_taker_in(params, p) {
+                self.does(Kind::Click);
+                return self.choose_fx_file(fx, node, place);
+            }
+            if params.board.is_some() {
+                return;
+            }
             return self.press_view(p, view, params.fx, &slot, now);
         }
         if !params.list.contains(p) {
@@ -659,13 +685,21 @@ impl App {
             let state = crate::kit::State::hovered(open, self.mixer.pointed.map(|(p, _)| p));
             crate::kit::button::text(painter, t, open, "Open the board", state, false);
             if slot.board().exposed.is_empty() {
-                let at = pos2(open.right() + 8.0, open.center().y);
-                let hint = "its menu shows values here";
-                painter.text(at, Align2::LEFT_CENTER, hint, FontId::proportional(10.0), t.faint);
+                let hint = "right-click a row to keep it here";
+                let room = params.rect.right() - 8.0 - open.left();
+                let galley = crate::scroll::fitted(painter, hint, FontId::proportional(10.0), t.faint, room);
+                painter.galley(pos2(open.left() + 1.0, open.bottom() + 5.0), galley, t.faint);
             }
         }
         if let Some(view) = params.view {
-            self.draw_view(painter, view, params.fx, &slot, name);
+            match params.board.as_ref().and_then(|_| slot.board().node(params.node).map(|n| slot.node_slot(n))) {
+                // A node's picture: its own values and file, and what the board measured of it.
+                Some(own) => {
+                    let readout = self.engine.fx_node_readout(params.fx, params.node);
+                    self.draw_view_of(painter, view, own.id, &own, name, readout);
+                }
+                None => self.draw_view(painter, view, params.fx, &slot, name),
+            }
         }
         let dragged = match &self.mixer.press {
             MixPress::Param { desc, .. } => Some(desc.name),
@@ -756,10 +790,21 @@ impl App {
 
     /// A built-in's picture of itself, from its parameters and what it measures.
     fn draw_view(&self, painter: &Painter, view: Rect, fx: FxId, slot: &FxSlot, name: &str) {
+        self.draw_view_of(painter, view, fx, slot, name, self.engine.fx_readout(fx));
+    }
+
+    fn draw_view_of(
+        &self,
+        painter: &Painter,
+        view: Rect,
+        fx: FxId,
+        slot: &FxSlot,
+        name: &str,
+        readout: Option<std::sync::Arc<moody_dsp::fx::Readout>>,
+    ) {
         let t = &self.theme;
         let Some((descs, values)) = slot_params(slot) else { return };
         let value = value_of(descs, values);
-        let readout = self.engine.fx_readout(fx);
         let rate = |at: usize| readout.as_ref().map_or(48_000.0, |r| r.get(at) as f64).max(8000.0);
         match name {
             "eq" => {

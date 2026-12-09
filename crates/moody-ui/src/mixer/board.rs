@@ -17,6 +17,8 @@ use std::sync::Mutex;
 /// The window's width, the graph's height, and the line of buttons and the selected node's
 /// head under it.
 pub(crate) const BOARD_W: f32 = 1180.0;
+/// The narrowest a board's window of its own gets.
+pub(crate) const BOARD_LEAST_W: f32 = 640.0;
 pub(crate) const CANVAS_H: f32 = 300.0;
 const TOOLS_H: f32 = 26.0;
 const HEAD_H: f32 = 22.0;
@@ -201,6 +203,12 @@ fn cable_points(a: Pos2, b: Pos2) -> Vec<Pos2> {
         .collect()
 }
 
+fn distance_to_segment(p: Pos2, a: Pos2, b: Pos2) -> f32 {
+    let ab = b - a;
+    let t = ((p - a).dot(ab) / ab.length_sq().max(1e-6)).clamp(0.0, 1.0);
+    (a + ab * t - p).length()
+}
+
 fn port_of(boxes: &[NodeBox], id: u32, out: bool, k: u8) -> Option<Pos2> {
     let b = boxes.iter().find(|b| b.id == id)?;
     (if out { &b.outs } else { &b.ins }).get(k as usize).copied()
@@ -336,9 +344,39 @@ impl App {
                 };
                 self.mixer.press = MixPress::BoardWire { fx, from: (cable.from, cable.out), unplug: Some(cable), now: p };
             }
+            BoardHit::Ground if self.double(Clicked::BoardGround(fx), now) => {
+                // The palette chooses an fx to go there: into the cable under the pointer,
+                // where there is one.
+                self.does(Kind::Double);
+                let origin = layout.canvas.min + vec2(LEFT, 12.0);
+                let at = p - origin - vec2(NODE_W, NODE_H) * 0.5;
+                let into = self
+                    .cable_at(&board, layout, p)
+                    .map(|c| format!("{}>{}", port_text(c.from, c.out), port_text(c.to, c.input)));
+                let (x, y) = (((at.x / 8.0).round() * 8.0).max(0.0), ((at.y / 8.0).round() * 8.0).max(0.0));
+                let given = json!({ "fx": fx.to_string(), "x": x, "y": y, "into": into.unwrap_or_default() });
+                self.run_menu_with("board.add_node", given);
+            }
             BoardHit::Ground => {}
         }
         true
+    }
+
+    /// The cable that passes within a few points of `p`: the nearest.
+    fn cable_at(&self, board: &Board, layout: &BoardLayout, p: Pos2) -> Option<Cable> {
+        const NEAR: f32 = 10.0;
+        let boxes = &layout.nodes;
+        board
+            .cables
+            .iter()
+            .filter_map(|c| {
+                let (a, b) = (port_of(boxes, c.from, true, c.out)?, port_of(boxes, c.to, false, c.input)?);
+                let points = cable_points(a, b);
+                let d = points.windows(2).map(|w| distance_to_segment(p, w[0], w[1])).fold(f32::INFINITY, f32::min);
+                (d < NEAR).then_some((*c, d))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(c, _)| c)
     }
 
     /// The buttons under the board. Add: an fx chosen in the palette, after the selected
@@ -593,20 +631,45 @@ impl App {
             let galley = crate::scroll::fitted(painter, sub, small.clone(), t.dim, b.rect.width() - 12.0);
             painter.galley(pos2(b.rect.left() + 7.0, b.rect.bottom() - 8.0 - galley.size().y), galley, t.dim);
         }
-        // In's gate: green while it is open.
-        if b.id == IN
-            && let Some(r) = readout
-            && self.find_fx(fx).and_then(|(_, s)| moody_core::board::value(&s, "gate")).is_some_and(|(_, v)| v >= 0.5)
-        {
-            let open = r.get(dsp_board::GATE_OPEN) >= 0.5;
-            painter.circle_filled(pos2(b.rect.right() - 10.0, b.rect.top() + 12.0), 3.5, if open { t.meter } else { t.faint });
-        }
         if let Some(light) = b.light {
             crate::kit::button::bypass(painter, t, light.center(), crate::kit::button::Bypass::Window, on);
         }
-        for p in b.outs.iter().chain(&b.ins) {
-            painter.circle_filled(*p, PORT_R, t.bg);
-            painter.circle_stroke(*p, PORT_R, Stroke::new(1.4, if selected { t.accent } else { t.dim }));
+        // The ports: filled as loud as what goes through them, so the way the sound takes
+        // is seen; around the output of what turns the sound down, how far it does.
+        let levels = readout.map(dsp_board::ports).unwrap_or_default();
+        let level = levels.iter().find(|(id, _)| *id == b.id).map(|(_, l)| *l);
+        let ports = b.ins.iter().map(|p| (*p, 0)).chain(b.outs.iter().enumerate().map(|(k, p)| (*p, 1 + k.min(1))));
+        for (p, at) in ports {
+            painter.circle_filled(p, PORT_R, t.bg);
+            if let Some(db) = level.map(|l| l[at]) {
+                let lit = ((db + 60.0) / 54.0).clamp(0.0, 1.0);
+                if lit > 0.0 {
+                    painter.circle_filled(p, PORT_R - 0.6, t.meter.gamma_multiply(0.25 + 0.75 * lit));
+                }
+            }
+            painter.circle_stroke(p, PORT_R, Stroke::new(1.4, if selected { t.accent } else { t.dim }));
+        }
+        if let (Some(out), Some((open, cut))) = (b.outs.first(), self.node_dynamics(fx, b.id, kind, readout)) {
+            draw_reduction(painter, t, *out, open, cut);
+        }
+    }
+
+    /// What a node that turns the sound down is doing: whether it lets the sound through
+    /// (a gate open, none for a compressor) and by how many dB it turns it down now.
+    fn node_dynamics(&self, fx: FxId, id: u32, kind: Option<&FxKind>, board: Option<&Readout>) -> Option<(Option<bool>, f32)> {
+        use moody_dsp::fx::{compressor, gate, limiter};
+        if id == IN {
+            let on = self.find_fx(fx).and_then(|(_, s)| moody_core::board::value(&s, "gate")).is_some_and(|(_, v)| v >= 0.5);
+            let r = board.filter(|_| on)?;
+            return Some((Some(r.get(dsp_board::GATE_OPEN) >= 0.5), -r.get(dsp_board::GATE_GAIN)));
+        }
+        let Some(FxKind::Builtin { name, .. }) = kind else { return None };
+        let r = self.engine.fx_node_readout(fx, id)?;
+        match name.as_str() {
+            "gate" => Some((Some(r.get(gate::OPEN) >= 0.5), -r.get(gate::GAIN))),
+            "compressor" => Some((None, -r.get(compressor::REDUCTION))),
+            "limiter" => Some((None, -r.get(limiter::REDUCTION))),
+            _ => None,
         }
     }
 
@@ -678,6 +741,30 @@ impl App {
                 .and_then(|d| value(d.name))
                 .map(|(d, v)| format!("{} {}", d.title, fxview::param_text(name, d, v))),
         }
+    }
+}
+
+/// The ring around an output port: green while a gate lets the sound through, and an arc
+/// in the accent, clockwise from the top, as far round as the sound is turned down (all
+/// the way at 24 dB).
+fn draw_reduction(painter: &Painter, t: &crate::theme::Theme, at: Pos2, open: Option<bool>, cut: f32) {
+    const RING: f32 = PORT_R + 3.2;
+    const MOST_DB: f32 = 24.0;
+    let track = match open {
+        Some(true) => t.meter,
+        _ => t.line,
+    };
+    painter.circle_stroke(at, RING, Stroke::new(1.4, track));
+    let turn = (cut.max(0.0) / MOST_DB).min(1.0);
+    if turn > 0.02 {
+        let steps = (48.0 * turn).ceil().max(2.0) as usize;
+        let points: Vec<Pos2> = (0..=steps)
+            .map(|i| {
+                let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * turn * i as f32 / steps as f32;
+                at + vec2(a.cos(), a.sin()) * RING
+            })
+            .collect();
+        painter.add(egui::Shape::line(points, Stroke::new(2.2, t.accent)));
     }
 }
 

@@ -41,8 +41,11 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::text("fx", "An fx's id", None),
         Param::text("values", "Parameters and values as name=value, apart by spaces, such as \"freq_2=1000 gain_2=3\"", None),
     ];
-    const FILE: &[Param] =
-        &[Param::text("fx", "An fx's id", None), Param::text("path", "A WAV file's path; empty takes the file away", None)];
+    const FILE: &[Param] = &[
+        Param::text("fx", "An fx's id", None),
+        Param::text("path", "A WAV file's path; empty takes the file away", None),
+        Param::num("node", "On a pedal board: the node's number (0: the fx itself)", Some(0.0)),
+    ];
     const SEND_ADD: &[Param] = &[
         Param::text("to", "The id of the track that receives it", None),
         Param::num("db", "Level in decibels", Some(0.0)),
@@ -391,7 +394,27 @@ fn set_params(t: &mut Txn, fx_id: &str, values: &[(String, f64)]) -> Result<(), 
 fn set_file(t: &mut Txn, a: &Args) -> Result<(), Error> {
     let (chain, at) = find_fx(t, a.text("fx"))?;
     let mut fx = chain_of(t, chain);
-    let slot = &mut fx[at];
+    let node = a.num("node") as u32;
+    if node != 0 {
+        // A node of a pedal board: its own kind and file.
+        let slot = &mut fx[at];
+        if !crate::board::is_board(slot) {
+            return Err(Error::Refused("that fx is not a pedal board".into()));
+        }
+        let mut board = slot.board().into_owned();
+        let n = board.node_mut(node).ok_or_else(|| Error::Refused(format!("the board has no node {node}")))?;
+        let mut own = FxSlot { file: n.file.clone(), ..FxSlot::new(n.kind.clone()) };
+        set_file_of(&mut own, a.text("path"))?;
+        (n.kind, n.file) = (own.kind, own.file);
+        slot.board = Some(Box::new(board));
+        return set_chain(t, chain, fx);
+    }
+    set_file_of(&mut fx[at], a.text("path"))?;
+    set_chain(t, chain, fx)
+}
+
+/// Sets the file `slot` plays from `path`, or takes it away when `path` is empty.
+fn set_file_of(slot: &mut FxSlot, path: &str) -> Result<(), Error> {
     let refused = || Error::Refused("only a convolution, a cab or an amp plays a file".into());
     let FxKind::Builtin { name, params } = &mut slot.kind else { return Err(refused()) };
     // The values that can be the file, the one a file dropped sets, and what it is.
@@ -401,7 +424,7 @@ fn set_file(t: &mut Txn, a: &Args) -> Result<(), Error> {
         "amp" => (&["model"], amp::CAPTURE, "an amp plays a capture from", "nam"),
         _ => return Err(refused()),
     };
-    let path = a.text("path").trim();
+    let path = path.trim();
     if path.is_empty() {
         slot.file = None;
         for choice in choices {
@@ -421,7 +444,7 @@ fn set_file(t: &mut Txn, a: &Args) -> Result<(), Error> {
         params.insert(choices[0].into(), file_value as f64);
         slot.file = Some(path.to_string());
     }
-    set_chain(t, chain, fx)
+    Ok(())
 }
 
 /// Adds a send from each selected track to `to`. A send that would bring a track's signal
