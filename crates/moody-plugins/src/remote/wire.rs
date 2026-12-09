@@ -71,8 +71,7 @@ pub enum Ask {
     /// Answered with `Done`.
     CloseEditor,
     /// Neither Moody nor any of its helpers is the active app (or one is again): the
-    /// editor's window, which floats above every app's, goes off the screen (or comes
-    /// back). No answer.
+    /// editor's window goes off the screen (or comes back, with Moody's windows). No answer.
     EditorsAway(bool),
     /// For tests, and for looking: what the editor's window is like and holds, with its
     /// picture as a PNG when `picture`, and with `colour` (sRGB) as the picture's colour

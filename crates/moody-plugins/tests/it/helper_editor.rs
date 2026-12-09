@@ -183,6 +183,8 @@ fn opens(g: Gain) {
     assert!(!seen.away);
     // Dressed for an app that is hardly ever the active one.
     assert!(seen.stays && seen.over_full_screen && seen.follows_space, "{seen:?}");
+    // Not above Moody's windows: a click on one puts it in front.
+    assert!(!seen.floats);
     // What the window shows is the plug-in's view, in its colour, edge to edge.
     assert!(seen.pixels.0 as f64 >= SIZE.0 && seen.pixels.1 as f64 >= SIZE.1);
     let want = seen.wanted.unwrap();

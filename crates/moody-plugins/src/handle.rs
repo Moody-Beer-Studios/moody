@@ -360,9 +360,10 @@ impl PluginHandle {
         self.backend.fetched_state()
     }
 
-    /// Has the helper that hosts it keep its editor's window off the screen (it floats above
-    /// every app's, so it must go when neither Moody nor a helper is the active app), or put
-    /// it back. Nothing for one hosted in this process, whose window hides by itself.
+    /// Has the helper that hosts it keep its editor's window off the screen (when neither
+    /// Moody nor a helper is the active app: being another app's, it would not come back
+    /// with Moody's windows), or put it back. Nothing for one hosted in this process, whose
+    /// window comes and goes with Moody's.
     pub fn editors_away(&mut self, away: bool) {
         self.backend.editors_away(away)
     }

@@ -129,7 +129,7 @@ fn sets_are_listed_in_the_palette_and_the_view_menu_by_name_with_their_keys() {
     }
     assert_eq!(said(&rig), "Vocals / 1 hidden");
 
-    rig.palette("rhythm", &[]);
+    rig.palette("set rhythm", &[]);
     assert_eq!(rows(&rig), 1, "the line that shows Rhythm ran");
     assert_eq!(said(&rig), "Rhythm / 2 hidden");
 

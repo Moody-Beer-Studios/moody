@@ -1,7 +1,7 @@
-//! macOS: an editor's window is an `NSPanel` made on the main thread. A floating panel stays
-//! above Moody's window while Moody is the active app and hides while it is not, so it is
-//! never above other apps; unlike a window that only floats, it can still become the key
-//! window, so the plug-in's text fields get what is typed.
+//! macOS: an editor's window is an `NSPanel` made on the main thread, at the level of
+//! Moody's own windows: a click on Moody's window puts that in front of it, as with the
+//! pedal board's window (Beer, 2026-12-09), rather than the editor floating above. As a
+//! panel it can still become the key window, so the plug-in's text fields get what is typed.
 //!
 //! Keys go to the plug-in first, as AppKit sends them: plain keys to its view, keys with ⌘
 //! to its view's key equivalents and then to the menu bar. A plain Space that the plug-in
@@ -491,7 +491,7 @@ impl Delegate {
 /// window the keyboard: AppKit leaves an app active when its last window closes, so nothing
 /// would have the keyboard until the user clicked Moody's window. The helper hands being the
 /// active app back to Moody, the process that started it, whose key window gets it again. In
-/// Moody's own process AppKit makes another window key, which may be another floating editor
+/// Moody's own process AppKit makes another window key, which may be another editor
 /// rather than the main window: the main window takes it when the closed one had it.
 fn give_back_keys(mtm: MainThreadMarker, had_keys: bool) {
     let app = NSApplication::sharedApplication(mtm);
@@ -568,9 +568,11 @@ impl EditorWindow {
         // SAFETY: the panel is held by a `Retained` here, so AppKit must not release it on
         // `close` as well.
         unsafe { panel.setReleasedWhenClosed(false) };
-        panel.setFloatingPanel(true);
-        // A helper is hardly ever the active app: its panel goes and comes when Moody says.
-        panel.setHidesOnDeactivate(!in_helper());
+        // Not floating, and staying while Moody is in the background, as Moody's windows do.
+        // In a helper the panel goes and comes when Moody says (`set_away`): its app is hardly
+        // ever the active one, so the panel would stay behind other apps' windows.
+        panel.setFloatingPanel(false);
+        panel.setHidesOnDeactivate(false);
         if in_helper() {
             // Over a full-screen window too, and on the Space in use when it is shown, as
             // AppKit documents these; nobody has seen either yet.

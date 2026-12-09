@@ -52,8 +52,8 @@ fn in_helper() -> bool {
     HELPER.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// In a helper: neither Moody nor any of its helpers is the active app, so editor windows,
-/// which float above every app's, stay off the screen until one is again.
+/// In a helper: neither Moody nor any of its helpers is the active app, so editor windows
+/// stay off the screen until one is again, and then come back with Moody's.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn set_away(away: bool) {
     AWAY.store(away, std::sync::atomic::Ordering::Relaxed);
