@@ -27,6 +27,16 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             "A cable to put it into, as \"from>to\" (\"2.1>5\" is output 1 of node 2 into node 5); empty is none",
             Some(""),
         ),
+        Param::text(
+            "from",
+            "An output to wire into it, as a cable drawn to it (\"3\", \"2.1\", \"in\"); empty is none",
+            Some(""),
+        ),
+        Param::text(
+            "unplug",
+            "A cable taken out in the same step, as \"from>to\": one pulled off its input; empty is none",
+            Some(""),
+        ),
     ];
     const NODE: &[Param] = &[Param::text("fx", FX, None), Param::num("node", "A node's number", None)];
     const MOVE: &[Param] = &[
@@ -50,11 +60,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::text("from", "The output it comes from; empty unplugs every cable into the input", Some("")),
         Param::text("to", "The input: a node's number, and \".1\" to \".3\" for a Mix's others; \"out\" is Out", None),
     ];
-    const LIGHT: &[Param] = &[
-        Param::text("fx", FX, None),
-        Param::num("node", "A node's number", None),
-        Param::flag("only", "Leave this one on and switch off the rest but the amps, cabs and tuners", Some(false)),
-    ];
+    const LIGHT: &[Param] = &[Param::text("fx", FX, None), Param::num("node", "A node's number", None)];
     const EXPOSE: &[Param] = &[
         Param::text("fx", FX, None),
         Param::text("key", "The value: one of the board's own (\"in_gain\") or a node's (\"n3.drive\", \"n3.on\")", None),
@@ -119,17 +125,10 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             })
         }),
         edit("board.toggle_node", "Switch a node of the pedal board on or off", GLOBAL, LIGHT, always, |t, a| {
-            let only = a.flag("only");
             with_board(t, a, |board| {
                 let id = node_of(board, a.num("node"))?.id;
-                if only {
-                    for n in &mut board.nodes {
-                        n.on = n.id == id || stays_on(&n.kind);
-                    }
-                } else {
-                    let n = board.node_mut(id).expect("found above");
-                    n.on = !n.on;
-                }
+                let n = board.node_mut(id).expect("found above");
+                n.on = !n.on;
                 Ok(())
             })
         }),
@@ -204,11 +203,6 @@ pub(crate) fn actions() -> Vec<ActionDef> {
     ]
 }
 
-/// The amps, cabs and tuners stay on when one light is left alone on a board.
-fn stays_on(kind: &FxKind) -> bool {
-    matches!(kind, FxKind::Builtin { name, .. } if matches!(name.as_str(), "amp" | "cab" | "tuner"))
-}
-
 fn snap(v: f64) -> f32 {
     ((v.max(0.0) as f32) / GRID).round() * GRID
 }
@@ -281,10 +275,27 @@ fn add_node(t: &mut Txn, a: &Args) -> Result<(), Error> {
         _ => fx_kind(t, text)?,
     };
     let into = a.text("into").trim().to_string();
+    let from = match a.text("from").trim() {
+        "" => None,
+        text => Some(port(text)?),
+    };
+    let unplug = a.text("unplug").trim().to_string();
     let (x, y) = (snap(a.num("x")), snap(a.num("y")));
     with_board(t, a, |board| {
         let id = board.next_id();
         board.nodes.push(Node { id, kind, on: true, x, y, file: None });
+        if !unplug.is_empty() {
+            let (f, t) = unplug.split_once('>').ok_or_else(|| Error::Refused(format!("not a cable: \"{unplug}\"")))?;
+            let ((f, o), (t, i)) = (port(f)?, port(t)?);
+            let before = board.cables.len();
+            board.cables.retain(|c| (c.from, c.out, c.to, c.input) != (f, o, t, i));
+            if board.cables.len() == before {
+                return Err(Error::Refused(format!("no cable {unplug} on the board")));
+            }
+        }
+        if let Some((f, o)) = from {
+            connect(board, Cable::new(f, o, id, 0))?;
+        }
         if !into.is_empty() {
             let (from, to) = into.split_once('>').ok_or_else(|| Error::Refused(format!("not a cable: \"{into}\"")))?;
             let ((from, out), (to, input)) = (port(from)?, port(to)?);

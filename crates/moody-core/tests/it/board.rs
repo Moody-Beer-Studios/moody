@@ -107,21 +107,6 @@ fn a_nodes_values_are_the_boards_held_to_their_range_and_automated_under_its_nam
 }
 
 #[test]
-fn one_light_left_alone_keeps_the_amps_cabs_and_tuner_on() {
-    let (mut s, track, fx) = session();
-    let fx = fx.to_string();
-    for kind in ["tuner", "overdrive", "chorus", "amp", "cab"] {
-        s.run("board.add_node", json!({ "fx": fx, "kind": kind })).unwrap();
-    }
-    step(&mut s, "board.toggle_node", json!({ "fx": fx, "node": 4, "only": true }));
-    let b = board(&s, track);
-    let on: Vec<&str> = b.nodes.iter().filter(|n| n.on).map(|n| n.kind.name()).collect();
-    assert_eq!(on, ["tuner", "chorus", "amp", "cab"]);
-    step(&mut s, "board.toggle_node", json!({ "fx": fx, "node": 4 }));
-    assert!(!board(&s, track).node(4).unwrap().on);
-}
-
-#[test]
 fn the_face_shows_up_to_eight_values_each_under_a_name_of_its_own() {
     let (mut s, track, fx) = session();
     let fx = fx.to_string();
@@ -145,4 +130,18 @@ fn a_board_does_not_go_inside_a_board_and_its_actions_want_a_board() {
     s.run("fx.add", json!({ "kind": "eq" })).unwrap();
     let eq = s.project().track(track).unwrap().props.fx[1].id;
     assert!(refused(&mut s, "board.add_node", json!({ "fx": eq.to_string(), "kind": "fuzz" })).contains("not a pedal board"));
+}
+
+#[test]
+fn a_node_added_from_a_cable_is_wired_from_its_output_and_takes_a_cable_pulled_off() {
+    let (mut s, track, fx) = session();
+    let fx = fx.to_string();
+    s.run("board.add_node", json!({ "fx": fx, "kind": "overdrive", "into": "in>out" })).unwrap();
+    step(&mut s, "board.add_node", json!({ "fx": fx, "kind": "chorus", "from": "2", "unplug": "2>out" }));
+    let b = board(&s, track);
+    assert!(b.cables.contains(&Cable::new(2, 0, 3, 0)), "{:?}", b.cables);
+    assert!(!b.cables.contains(&Cable::new(2, 0, OUT, 0)), "pulled off Out");
+    // A cable that is not there is refused, and nothing changes.
+    assert!(s.run("board.add_node", json!({ "fx": fx, "kind": "tremolo", "from": "3", "unplug": "2>out" })).is_err());
+    assert_eq!(board(&s, track).nodes.len(), 2);
 }

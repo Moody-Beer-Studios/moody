@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 232 on 2026-12-09 (the board: a card per feature, designs only; the icon sheet without the old tools).
+Pulled from Version 233 on 2026-12-09 (#guitar: a cable let go on the ground opens the palette, a cable is selected by a click; no ⌘ solo on a light).
 
 The artifact is the source of truth for the design. Comments made on it in Claude Desktop fix it
 there, so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

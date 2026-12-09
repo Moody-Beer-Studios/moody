@@ -19,7 +19,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Track headers](details/headers.md) | `#headers` | Built | 34 | The Mix header's volume, sends and output (left from PR 34; check). |
 | [What a new install shows](details/defaults.md) | `#defaults` | Not built |  | A deliberate first-run state, with a test on a fresh settings folder. |
 | [Gate, delay, saturator, tuner](details/builtins.md) | `#builtins` | Built |  |  |
-| [Guitar fx and a pedal board](details/guitar.md) | `#guitar` | Built, waiting for Beer to try it | 171, 176, 186–197 | A plug-in's own parameters as rows under the board.<br>MIDI learn beyond the board. |
+| [Guitar fx and a pedal board](details/guitar.md) | `#guitar` | Built, waiting for Beer to try it | 171, 176, 186–197, 201, 203, 204, this one | A plug-in's own parameters as rows under the board.<br>MIDI learn beyond the board. |
 | [Plug-in and built-in windows](details/plugins.md) | `#plugins` | Built |  |  |
 | [Special delays](details/delays.md) | `#delays` | Built | 83–89 |  |
 | [Special reverbs](details/reverbs.md) | `#reverbs` | Built |  | A click on the Convolution's picture to choose its file (a drop works). |

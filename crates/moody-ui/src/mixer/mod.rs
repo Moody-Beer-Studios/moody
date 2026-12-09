@@ -390,6 +390,7 @@ enum Clicked {
     Name(TrackId),
     BoardNode(FxId, u32),
     BoardGround(FxId),
+    BoardCable(FxId),
     Monitor,
 }
 
@@ -583,6 +584,8 @@ pub(crate) struct Mixer {
     choosing: Option<(FxId, u32)>,
     /// The board whose graph was pressed last: Backspace and Delete remove its node.
     pub(crate) board_keys: Option<FxId>,
+    /// The cable of a board that was clicked: Backspace and Delete take it away.
+    pub(crate) board_cable: Option<(FxId, moody_model::board::Cable)>,
     pub(crate) chosen: std::rc::Rc<std::cell::RefCell<Vec<std::path::PathBuf>>>,
 }
 
@@ -618,6 +621,7 @@ impl Default for Mixer {
             midi_moved: None,
             choosing: None,
             board_keys: None,
+            board_cable: None,
             chosen: Default::default(),
         }
     }

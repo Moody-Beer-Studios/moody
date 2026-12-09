@@ -217,7 +217,7 @@ function boardInner(t, i) {
   return `<div class="bcanvas" style="height:${BOARD_H}px" data-board="${t.id}:${i}"><svg class="bcables" width="100%" height="${BOARD_H}">${cables}${temp}</svg>${g.nodes.map(n => boardNode(t, i, f, n)).join('')}
       <div class="bhint">drag a node to move it · drag from an output ● to an input to wire · <button class="sbt" data-act="toast" data-v="Adds an fx, a built-in or a plug-in, from the palette, at the free place nearest the selected node">+ Add</button> <button class="sbt" data-act="toast" data-v="Adds a Split after the selected node, with its two ways">Split</button> <button class="sbt" data-act="toast" data-v="Adds a Mix before the selected node">Mix</button></div></div>
     <div class="bsel"><div class="bsh"><b>${esc(d.n)}</b><span class="k">${d.plug ? 'plug-in' : GSORT[d.n] || 'built-in'}</span><span class="sp"></span>
-      <span class="k">${d.kind === 'in' ? 'what comes into the board, before every node' : d.kind === 'out' ? 'everything wired to it, summed' : d.on ? 'on · ⌘-click its switch to hear it alone' : '<span style="color:var(--accent)">off</span>'}</span></div>
+      <span class="k">${d.kind === 'in' ? 'what comes into the board, before every node' : d.kind === 'out' ? 'everything wired to it, summed' : d.on ? 'on' : '<span style="color:var(--accent)">off</span>'}</span></div>
       <div class="bpanel">${panel}</div></div>`;
 }
 const builtinInnerBeforeGuitar = builtinInner;
@@ -252,8 +252,7 @@ drawPlugWin = p => { drawPlugWinBefore(p); const t = byId(p.t), f = p.v !== 'ins
 ACT2.boardexp = (v, tid) => { const [i, id, r] = v.split(':'), f = byId(tid).fx[+i], ex = f.exposed, k = ex.findIndex(e => e[0] === id && e[1] === r);
   if (k >= 0) { ex.splice(k, 1); S.msg = `${r} is no longer exposed`; } else { ex.push([id, r, r]); S.msg = `${nodeOf(f.graph, id).n} › ${r} exposed: it shows with the board in the mixer`; } render(); };
 ACT2.boardpow = (v, tid, el, e) => { e && e.stopPropagation(); const [i, id] = v.split(':'), f = byId(tid).fx[+i], g = f.graph, d = nodeOf(g, id);
-  if (e && e.metaKey) { g.nodes.forEach(n => { if (!n.kind) n.on = n.id === id || ['Amp', 'Cab', 'Tuner'].includes(n.n); }); S.msg = `${d.n} alone, with the amps, cabs and tuner (one undo step)`; }
-  else { d.on = !d.on; S.msg = `${d.on ? 'Switched on' : 'Switched off'} ${d.n} on the board (one undo step)`; }
+  d.on = !d.on; S.msg = `${d.on ? 'Switched on' : 'Switched off'} ${d.n} on the board (one undo step)`;
   f.sel = id; render(); };
 
 // dragging on the board: a node moves (on a grid of 8), a cable is drawn from an output to an input

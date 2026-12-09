@@ -79,11 +79,11 @@ fn a_drag_moves_a_node_on_the_grid_and_a_click_on_its_light_switches_it() {
     assert!(!board_of(&rig).node(2).unwrap().on, "the overdrive is off");
     rig.key(Key::Z, CMD);
     assert!(board_of(&rig).node(2).unwrap().on);
-    // With ⌘ it is left on alone.
+    // With ⌘ it is the same click: the others are left as they are.
     let light = node(&rig, fx, 2).light.unwrap().center();
     rig.click(light, CMD);
     let board = board_of(&rig);
-    assert!(board.node(2).unwrap().on && !board.node(3).unwrap().on, "the chorus went off");
+    assert!(!board.node(2).unwrap().on && board.node(3).unwrap().on, "only the overdrive went off");
 }
 
 #[test]
@@ -100,10 +100,10 @@ fn a_cable_is_drawn_from_an_output_to_an_input_and_a_loop_is_refused() {
     rig.drag(node(&rig, fx, 3).outs[0], node(&rig, fx, 2).ins[0], NONE);
     assert_eq!(board_of(&rig).cables, cables, "nothing changed");
     assert!(rig.app.message().contains("loop"), "{}", rig.app.message());
-    // Pulled off Out's input and let go on nothing, the last cable plugged in there goes.
+    // Pulled off Out's input and let go off the board, the last cable plugged in there goes.
     let into_out = node(&rig, fx, OUT).ins[0];
     let canvas = rig.app.fx_window(fx).unwrap().params.board.unwrap().canvas;
-    rig.drag(into_out, pos2(into_out.x - 80.0, canvas.top() + 20.0), NONE);
+    rig.drag(into_out, pos2(into_out.x - 80.0, canvas.bottom() + 12.0), NONE);
     assert!(!board_of(&rig).cables.contains(&Cable::new(2, 0, OUT, 0)));
     assert!(board_of(&rig).cables.contains(&Cable::new(3, 0, OUT, 0)), "the other stays");
     rig.key(Key::Z, CMD);
@@ -398,4 +398,74 @@ fn the_palette_opened_from_a_board_s_window_of_its_own_is_drawn_there() {
     rig.frame(vec![], NONE);
     assert!(board_of(&rig).nodes.iter().any(|n| n.kind.name() == "tremolo"), "{:?}", board_of(&rig).nodes);
     assert!(rig.app.palette_choices().is_none());
+}
+
+#[test]
+fn a_port_answers_a_press_a_little_way_off_it_and_a_cable_let_go_on_a_box_goes_into_it() {
+    let (mut rig, fx) = board_rig("board-port-reach");
+    // Pressed 11 points off the overdrive's output, and let go on Out's box.
+    let from = node(&rig, fx, 2).outs[0] + vec2(8.0, 7.5);
+    rig.drag(from, node(&rig, fx, OUT).rect.center(), NONE);
+    assert!(board_of(&rig).cables.contains(&Cable::new(2, 0, OUT, 0)), "{:?}", board_of(&rig).cables);
+}
+
+#[test]
+fn a_cable_let_go_on_the_ground_opens_the_palette_and_the_fx_chosen_goes_there_wired() {
+    let (mut rig, fx) = board_rig("board-wire-ground");
+    let canvas = rig.app.fx_window(fx).unwrap().params.board.unwrap().canvas;
+    // From the chorus's output to free ground.
+    let free = pos2(canvas.left() + 420.0, canvas.bottom() - 50.0);
+    let before = board_of(&rig);
+    rig.drag(node(&rig, fx, 3).outs[0], free, NONE);
+    assert!(rig.app.palette_choices().is_some(), "the palette asks which fx");
+    assert_eq!(board_of(&rig), before, "nothing yet");
+    rig.look_at("palette", rig.app.fx_window(fx).unwrap().rect.expand(6.0));
+    rig.text("Tremolo");
+    rig.key(Key::Enter, NONE);
+    let board = board_of(&rig);
+    let added = board.nodes.iter().find(|n| n.kind.name() == "tremolo").expect("a tremolo").id;
+    assert!(board.cables.contains(&Cable::new(3, 0, added, 0)), "wired from the chorus: {:?}", board.cables);
+    assert!(board.cables.contains(&Cable::new(3, 0, OUT, 0)), "the chorus still goes to Out");
+    let drawn = node(&rig, fx, added).rect;
+    assert!((drawn.center() - free).length() < 12.0, "where it was let go: {drawn:?} {free:?}");
+    rig.key(Key::Z, CMD);
+    assert_eq!(board_of(&rig), before, "one undo step");
+
+    // Out's cable pulled off and let go on the ground: the new node takes it.
+    rig.drag(node(&rig, fx, OUT).ins[0], free, NONE);
+    rig.text("Phaser");
+    rig.key(Key::Enter, NONE);
+    let board = board_of(&rig);
+    let added = board.nodes.iter().find(|n| n.kind.name() == "phaser").expect("a phaser").id;
+    assert!(board.cables.contains(&Cable::new(3, 0, added, 0)), "{:?}", board.cables);
+    assert!(!board.cables.contains(&Cable::new(3, 0, OUT, 0)), "pulled off Out");
+    rig.key(Key::Z, CMD);
+    assert_eq!(board_of(&rig), before, "one undo step");
+
+    // The palette closed: nothing changes.
+    rig.drag(node(&rig, fx, OUT).ins[0], free, NONE);
+    rig.key(Key::Escape, NONE);
+    assert_eq!(board_of(&rig), before);
+}
+
+#[test]
+fn a_click_on_a_cable_selects_it_and_backspace_takes_it_away() {
+    let (mut rig, fx) = board_rig("board-cable-select");
+    // The overdrive selected first: the cable takes the key from it.
+    rig.click(node(&rig, fx, 2).rect.center(), NONE);
+    let (a, b) = (node(&rig, fx, 2).outs[0], node(&rig, fx, 3).ins[0]);
+    rig.click(pos2((a.x + b.x) * 0.5, (a.y + b.y) * 0.5 + 4.0), NONE);
+    rig.look_at("selected", rig.app.fx_window(fx).unwrap().params.board.unwrap().canvas.expand(4.0));
+    rig.key(Key::Backspace, NONE);
+    let board = board_of(&rig);
+    assert!(!board.cables.contains(&Cable::new(2, 0, 3, 0)), "{:?}", board.cables);
+    assert!(board.node(2).is_some() && board.node(3).is_some(), "the nodes stay");
+    rig.key(Key::Z, CMD);
+    assert!(board_of(&rig).cables.contains(&Cable::new(2, 0, 3, 0)), "one undo step");
+    // A click on the ground lets go of it.
+    rig.click(pos2((a.x + b.x) * 0.5, (a.y + b.y) * 0.5), NONE);
+    let canvas = rig.app.fx_window(fx).unwrap().params.board.unwrap().canvas;
+    rig.click(pos2(canvas.left() + 420.0, canvas.bottom() - 30.0), NONE);
+    rig.key(Key::Delete, NONE);
+    assert!(board_of(&rig).cables.contains(&Cable::new(2, 0, 3, 0)));
 }
