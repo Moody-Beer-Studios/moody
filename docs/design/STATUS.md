@@ -1,0 +1,55 @@
+# What is built of the design
+
+The implementation state of every feature on the design page ("Moody Window Layout",
+https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x). The page holds the designs only; this file says what of
+each is built. A pull request that builds part of a feature updates its row here, in the same pull request.
+Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
+
+| Feature | Page | State | PRs | Still to build |
+|---|---|---|---|---|
+| [About window](details/about.md) | `#about` | Built |  |  |
+| [Headers in place of the mixer](details/strips.md) | `#strips` | Not built | 65, 79 (design) | All of it, once Beer decides. Design: Moody Track Strips. |
+| [Layouts and the three sets of headers](details/model.md) | `#model` | Built | 34 | Putting back the built-in layouts the app had. |
+| [Left zone: inspector and track list](details/hiding.md) | `#hiding` | Built |  |  |
+| [Mixer and Path](details/mixer.md) | `#mixer` | Built |  |  |
+| [Panels, docks and windows](details/lower.md) | `#lower` | Built | 111 |  |
+| [Settings, drops and notices](details/rest.md) | `#rest` | Built |  |  |
+| [Status line](details/status.md) | `#status` | Built |  |  |
+| [Top bar](details/top.md) | `#top` | Built | 71 |  |
+| [Track headers](details/headers.md) | `#headers` | Built | 34 | The Mix header's volume, sends and output (left from PR 34; check). |
+| [What a new install shows](details/defaults.md) | `#defaults` | Not built |  | A deliberate first-run state, with a test on a fresh settings folder. |
+| [Gate, delay, saturator, tuner](details/builtins.md) | `#builtins` | Built |  |  |
+| [Guitar fx and a pedal board](details/guitar.md) | `#guitar` | Built, waiting for Beer to try it | 171, 176, 186–197 | A plug-in's own parameters as rows under the board.<br>MIDI learn beyond the board. |
+| [Plug-in and built-in windows](details/plugins.md) | `#plugins` | Built |  |  |
+| [Special delays](details/delays.md) | `#delays` | Built | 83–89 |  |
+| [Special reverbs](details/reverbs.md) | `#reverbs` | Built |  | A click on the Convolution's picture to choose its file (a drop works). |
+| [Arrangements](details/arrangements.md) | `#arrangements` | Built | 73, 75, 76 |  |
+| [Automation rows](details/automation.md) | `#automation` | Built |  |  |
+| [Folders, groups and presets](details/groups.md) | `#groups` | Built |  |  |
+| [Items and their zones](details/items.md) | `#items` | Built | 68 |  |
+| [Recording](details/recording.md) | `#recording` | Built | 73 | The top bar saying the record state with a sign and a word (proposed). |
+| [Ruler and global lanes](details/ruler.md) | `#ruler` | Built |  |  |
+| [Take lanes and comps](details/takes.md) | `#takes` | Built |  |  |
+| [Zoom, scroll, follow](details/navigation.md) | `#navigation` | Built |  |  |
+| [Audio in the Editor](details/audio.md) | `#audio` | Built |  |  |
+| [Editor: piano roll and drum grid](details/editor.md) | `#editor` | Built | 25, 29, 37, 70, 154 | Controller lanes: more lanes and heights, rename, program lane (check details).<br>A note's right-click Set channel…; pitch by pad in the drum grid. |
+| [Drums that follow a track](details/follow.md) | `#follow` | Built | 158, 159, 160 | The link mark before the name in the lane.<br>A promo movie from the real app (Beer asked). |
+| [Playing free, the grid follows](details/free.md) | `#free` | Built |  |  |
+| [Trackpad drums](details/trackpad.md) | `#trackpad` | Built, waiting for Beer to try it | 163 | Learn… and Reset for the pads.<br>Tried on a real Mac trackpad. |
+| [Trackpad notes](details/trackpad-notes.md) | `#trackpad-notes` | Built, waiting for Beer to try it | 202, 205 | Tried on a real Mac trackpad. |
+| [Coming from REAPER](details/reaper.md) | `#reaper` | Built | 90–97 |  |
+| [Comments and the assistant](details/comments.md) | `#comments` | Built, a proposed part not |  | Reading a conversation in the Comments window, and what the assistant is sent of it (proposed). |
+| [Feedback and crash reports](details/feedback.md) | `#feedback` | Built | 115, 116 |  |
+| [Project templates](details/templates.md) | `#templates` | Built, waiting for Beer to try it | 169, 187 | The templates folder as a setting (always ~/Music/Moody/Templates now).<br>An imported song keeps items in seconds, not bars. |
+| [Properties and missing files](details/info.md) | `#info` | Built, a proposed part not | 114 | Editing values in the Properties window; Used by as a link (proposed). |
+| [Render, click and Media files](details/panels.md) | `#panels` | Built | 24, 111 |  |
+| [Undo history](details/history.md) | `#history` | Built | 99, 101, 110, 112 | The window's foot shows the size in memory, not on disk.<br>Lines taken back alone are not kept after reopening.<br>Tried with Helix Native: does it drop out while loading a state? |
+| [Every pointer gesture, by place](details/interactions.md) | `#interactions` | Built |  |  |
+| [How things answer the mouse](details/mouse.md) | `#mouse` | Built, a proposed part not |  | The five states and gestures on the rest of the controls (proposed). |
+| [Icons](details/icons.md) | `#icons` | Built, a proposed part not |  | The icons everywhere else (proposed). |
+| [Menu bar and right-click menus](details/menus.md) | `#menus` | Built |  |  |
+| [One pointer: no tools to pick](details/tools.md) | `#tools` | Built | 149–152 |  |
+| [Palette](details/palette.md) | `#palette` | Built |  |  |
+| [Pointer shapes](details/pointers.md) | `#pointers` | Built |  |  |
+| [Open questions](details/open.md) | `#open` | Reference |  |  |
+| [What came from where](details/borrowed.md) | `#borrowed` | Reference |  |  |

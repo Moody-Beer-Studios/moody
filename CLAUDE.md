@@ -6,21 +6,39 @@ is egui (eframe), drawn almost entirely by hand with a painter in `crates/moody-
 ## The design page
 
 How the window looks and behaves is designed in an artifact, "Moody Window Layout"
-(https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x): written sections around a live mock of
-the window. It is the source of truth and the place to iterate: the user comments on it in
-Claude Desktop, and the reply fixes it there. `docs/design/window-layout/` is a copy of its
-files, pulled for agents that build from a file and for editing:
+(https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x): a board of every feature, each a short card
+with the design first (a live mock of the window, in that feature's states), then what it is, the
+decisions and the open design questions. It is the source of truth for the design and the place
+to iterate: the user comments on it in Claude Desktop, and the reply fixes it there.
+`docs/design/window-layout/` is a copy of its files (its `README.md` says what each holds).
 
-- `index.html`, the written sections; `page.css`; `mock/01-base.js` to `mock/13-…`, the mock's
-  script in parts of 10 to 40 KB, loaded in order and sharing one scope (each starts with
-  what it holds). A change to one part of the mock reads and publishes that file alone.
-- **Pull before editing**: read the artifact with the Artifact tool (`paths`: every file),
-  then `tools/design-pull.sh <the folder it saved them in> <version>`. Git then shows what
-  comments changed since the last pull.
+**The page holds designs only, never what is built.** Three places, three jobs:
+
+- **The page** (`features/<id>.html`, one card per feature): what the user decides. A card's
+  status is `proposal` (waiting on the user), `part` (decided, a part still proposed) or
+  `decided`. Each `Decided` line has its date; the page's decision log is made of them.
+- **`docs/design/STATUS.md`**: what is built of each feature, its PRs and what is still to
+  build. A PR that builds part of a feature updates its row in the same PR, and does not touch
+  the page.
+- **`docs/design/details/<id>.md`**: the details for whoever builds it: sizes, the code ("In the
+  code"), gestures, what the rig should assert ("To build"). A PR that changes those updates it.
+
+The page is only published when the design changes: a new proposal, a decision, a changed design.
+
+- **A new feature starts as a proposal**: a new card `features/<id>.html` with
+  `data-status="proposal"` and its id in `features/list.json`; its mock states in a new part
+  `mock/NN-<id>.js` (a `<script>` line in `index.html`) and its `DEMOS` named on the card's
+  buttons; its details in `details/<id>.md`; a row in `STATUS.md`. When the user decides, the
+  status becomes `decided` and the decisions go into the card's `Decided` list.
+- **Pull before editing**: read the artifact's files with the Artifact tool (`paths`: every
+  file), then `tools/design-pull.sh <the folder it saved them in> <version>`. Git then shows
+  what comments changed since the last pull.
 - **Edit the files in the folder**, look at them locally (the `design-page` launch
-  configuration serves `docs/design`; open `/window-layout/`), then publish the changed files
-  to the artifact (`file_path` index.html, `root` the folder, `files` the changed ones). A
-  publish over a version you have not pulled is refused: pull again and redo the change.
+  configuration serves `docs/design`; open `/window-layout/#<id>`), then publish only the files
+  you changed, in patch mode (never "replace"): a card, `list.json`, a mock part. Threads working
+  on different features then never touch the same file. A publish over a version that is no
+  longer live is refused: get the live version; if nobody else changed your files, publish
+  again with it, otherwise pull and redo your change.
 - After publishing, put the version in the folder's `README.md` and commit.
 
 A proposal big enough to stand alone has a page of its own, kept the same way (the artifact is
@@ -37,23 +55,22 @@ exported to `docs/design/pointer-gestures.html`, is that table as a page: a grid
 place against the gestures, and every line to filter. It is written from the table, never by
 hand: `tools/gestures.sh` writes the export and `target/tmp/gestures/artifact.html`, which is
 published to the artifact; the comment at the top of the export then gets the new version
-and date. The design page's section `interactions` has what follows from the list.
+and date. The design page's card `interactions` (and `details/interactions.md`) has what follows
+from the list.
 
 - Never let the folder and the artifact part: a change to the design page is published to
   the artifact and committed in the folder as the same files. A change to the gesture list
   goes to the table in the code, then `tools/gestures.sh` writes it; never edit
   `pointer-gestures.html` by hand. The comment at its top, and the design page's `README.md`,
   say which version each is and when it was taken.
-- Pull, publish and commit after each significant change to the page (a new section, a
-  decision that changes one), not on every small iteration. The commit message names the
-  sections that changed.
-- A brief for an agent that builds part of the window names the section by its id
-  (`<section id="takes">`) and the commit of the folder. The agent reads that section of
-  `index.html` (255 KB in all), not the whole file. A section ends with "In the code" (the
-  files and constants its numbers come from) and, for a proposal, "To build" (actions, what
-  the rig should assert, the mock's state that shows it).
-- Each section says what is "as built" and what is a "proposal". Where an "as built" part and
-  the app disagree, say so in the report instead of picking one.
+- Pull, publish and commit after each significant change to the page (a new card, a
+  decision), not on every small iteration. The commit message names the cards that changed.
+- A brief for an agent that builds part of the window names the feature by its id (`takes`)
+  and the commit of the folder. The agent reads `features/<id>.html`, `details/<id>.md` and its
+  row in `STATUS.md`. A details file ends with "In the code" (the files and constants its
+  numbers come from) and, for what is not built, "To build" (actions, what the rig should
+  assert, the mock's state that shows it).
+- Where `details/<id>.md` and the app disagree, say so in the report instead of picking one.
 
 ## Tests
 
@@ -143,7 +160,7 @@ To add a gesture or change what one does:
 2. Then the handler: `press_on` where the press is taken, `does` or `did` just before it acts.
 3. `tools/gestures.sh` writes the list from the table; publish it and commit the export
    with the change.
-4. Where the change touches what the design page's section `interactions` concludes (what a
+4. Where the change touches what the design page's `interactions` concludes (what a
    key means, where two meanings meet, what is free), change that section too.
 
 A `⌃`-press alone is a right click: in the timeline it reaches only an item, a take and
