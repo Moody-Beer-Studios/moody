@@ -169,10 +169,12 @@ impl App {
                 ids.iter().copied().filter(|id| project.track(*id).is_some()).collect()
             };
             let (hidden, folded, pitch) = (known(&view.hidden), known(&view.folded), known(&view.pitch));
+            let selected: std::collections::BTreeSet<TrackId> = known(&view.selected);
             let arrangement = view.arrangement.filter(|id| project.props.arrangements.iter().any(|a| a.id == *id));
             let shown = self.session.view_mut();
             (shown.hidden, shown.folded, shown.set) = (hidden, folded, view.set);
             shown.arrangement = arrangement;
+            shown.selection.tracks = selected;
             (shown.range, shown.range_off) = (view.range, view.range_off);
             self.looping = view.looping && view.range.is_some();
             self.mixer.shows = if view.mixer_path { crate::mixer::Shows::Path } else { crate::mixer::Shows::Shown };
@@ -221,6 +223,7 @@ impl App {
             cursor: self.cursor(),
             hidden: self.session.view().hidden.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
             folded: self.session.view().folded.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
+            selected: self.session.view().selection.tracks.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
             set: self.session.view().set,
             arrangement: self.session.view().arrangement,
             range: self.session.view().range,

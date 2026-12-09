@@ -28,7 +28,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Folders, groups and presets](details/groups.md) | `#groups` | Built |  |  |
 | [Items and their zones](details/items.md) | `#items` | Built | 68 |  |
 | [Recording](details/recording.md) | `#recording` | Built | 73 | The top bar saying the record state with a sign and a word (proposed). |
-| [Ruler and global lanes](details/ruler.md) | `#ruler` | Built |  |  |
+| [Ruler and global lanes](details/ruler.md) | `#ruler` | Built | PR TBD (grid-snapped range) |  |
 | [Take lanes and comps](details/takes.md) | `#takes` | Built |  |  |
 | [Zoom, scroll, follow](details/navigation.md) | `#navigation` | Built |  |  |
 | [Audio in the Editor](details/audio.md) | `#audio` | Built |  |  |
