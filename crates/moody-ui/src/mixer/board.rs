@@ -879,22 +879,14 @@ impl App {
         let round = 5.0 * z;
         painter.rect_filled(b.rect, round, if on { t.panel } else { t.bg });
         let edge = if selected { Stroke::new(2.0, t.accent) } else { Stroke::new(1.0, if plugin { t.faint } else { t.line }) };
-        // A stripe of its sort's colour along its top. A selected node's outline goes round
-        // it whole, drawn over it; another's thin edge goes under it, so the stripe is the
-        // node's top edge.
-        let stripe = |inset: f32| {
-            let r = Rect::from_min_size(b.rect.min + vec2(inset, inset), vec2(b.rect.width() - 2.0 * inset, 3.0 * z));
-            let c = (round - inset).max(0.0).round() as u8;
-            let corner = egui::CornerRadius { nw: c, ne: c, sw: 0, se: 0 };
-            painter.rect_filled(r, corner, if on { colour } else { colour.gamma_multiply(0.35) });
-        };
-        if node.is_some() && selected {
-            stripe(edge.width);
+        // A stripe of its sort's colour along its top: the node's own shape, cut to its top,
+        // so it has the node's corners; the edge, selected or not, is drawn over it.
+        if node.is_some() {
+            let top = Rect::from_min_size(b.rect.min, vec2(b.rect.width(), 4.0 * z));
+            let clipped = painter.with_clip_rect(top.intersect(painter.clip_rect()));
+            clipped.rect_filled(b.rect, round, if on { colour } else { colour.gamma_multiply(0.35) });
         }
         painter.rect_stroke(b.rect, round, edge, StrokeKind::Inside);
-        if node.is_some() && !selected {
-            stripe(0.0);
-        }
         let ink = if on { t.text } else { t.faint };
         let title = match b.id {
             IN => "In".to_string(),
