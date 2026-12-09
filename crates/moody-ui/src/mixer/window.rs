@@ -238,15 +238,19 @@ impl App {
     /// The windows take the pointer before what lies under them asks for it.
     pub(crate) fn fx_windows_pointer(&mut self, ctx: &egui::Context) {
         self.read_open_fx(ctx);
+        self.follow_ties(ctx.input(|i| i.time));
         // A window whose fx left the project goes with it.
         let gone: Vec<FxId> = self.fx_windows().into_iter().filter(|fx| self.find_fx(*fx).is_none()).collect();
         self.mixer.windows.open.retain(|w| !gone.contains(&w.fx));
         let count = self.mixer.windows.open.len();
         let screen = ctx.content_rect();
-        let (mut press, mut over, mut last) = (None, None, None);
+        let (mut press, mut over, mut last, mut right) = (None, None, None, None);
         for n in (0..count).rev() {
             let Some(layout) = self.fx_window_layout(n) else { continue };
             let pointer = self.pointer_in(Part::FxWindows, layout.rect);
+            if let Some(p) = pointer.over.filter(|_| pointer.secondary) {
+                right = Some((p, layout.params.clone()));
+            }
             if let Some(p) = pointer.press() {
                 press = Some((n, p, layout.clone()));
             }
@@ -268,6 +272,9 @@ impl App {
             if !pointer.hover.is_some_and(|p| field.is_some_and(|f| f.contains(p))) {
                 self.finish_level_edit(true);
             }
+        }
+        if let Some((p, params)) = right {
+            self.right_on_board(&params, p);
         }
         if let Some((n, p, layout)) = press {
             self.fx_window_press(n, p, &layout, pointer.now);

@@ -84,6 +84,10 @@ const SIM: [&str; 3] = ["sim.unplug", "sim.unplug_input", "sim.plug"];
 /// Opens the editor window of the plug-in in an fx slot: from the slot itself (a double
 /// click, its panel, its context menu), which names it, so the palette does not list it.
 pub(crate) const OPEN_EDITOR: &str = "fx.open_editor";
+const LEARN_PARAMS: &[Param] = &[
+    Param::text("fx", "A pedal board's id", None),
+    Param::text("key", "Its value that the next controller or note to come in plays", None),
+];
 const OPEN_EDITOR_PARAMS: &[Param] = &[Param::text("fx", "The fx slot whose plug-in's editor opens", None)];
 
 /// The item's menu shows the Properties window; the key shows it and closes it again.
@@ -889,6 +893,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     Command { id: "palette.open", title: "Command palette", also: "", params: &[], listed: false },
     Command { id: GLIDE, title: "Glide the playhead", also: "", params: GLIDE_PARAMS, listed: false },
     Command { id: crate::mixer::OPEN_WINDOW, title: "Open its window", also: "", params: OPEN_EDITOR_PARAMS, listed: false },
+    Command { id: crate::mixer::LEARN, title: "Control by MIDI", also: "", params: LEARN_PARAMS, listed: false },
     command(
         crate::mixer::TOGGLE_WINDOWS,
         "Show or hide the selected tracks' fx windows",

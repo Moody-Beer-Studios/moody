@@ -48,6 +48,7 @@ impl App {
                 None => self.message = format!("not an fx id: {}", args["fx"]),
             },
             crate::mixer::TOGGLE_WINDOWS => self.toggle_fx_windows(),
+            crate::mixer::LEARN => self.learn_midi(&args),
             "palette.open" => self.open_palette(),
             "settings.open" => self.open_settings(),
             "about.open" => self.open_about(),

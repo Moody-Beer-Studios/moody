@@ -29,12 +29,16 @@ pub struct Board {
     /// The values shown on the board's face, in the order they were exposed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exposed: Vec<Exposed>,
+    /// The values a MIDI controller or note plays, one tie each: kept with the board, so a
+    /// rig and its foot controller travel together.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ties: Vec<Tie>,
 }
 
 impl Default for Board {
     /// In straight to Out.
     fn default() -> Self {
-        Board { nodes: Vec::new(), cables: vec![Cable::new(IN, 0, OUT, 0)], exposed: Vec::new() }
+        Board { nodes: Vec::new(), cables: vec![Cable::new(IN, 0, OUT, 0)], exposed: Vec::new(), ties: Vec::new() }
     }
 }
 
@@ -92,6 +96,64 @@ pub struct Exposed {
     pub key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+}
+
+/// A value of the board played by MIDI: a controller moves it from `low` to `high` (parts
+/// of its range, 0 to 1); a note, or a controller on a switch, turns it over.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Tie {
+    pub key: String,
+    /// The port it comes in on; empty is any.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub port: String,
+    /// 1 to 16.
+    pub channel: u8,
+    pub control: Control,
+    #[serde(default, skip_serializing_if = "is_none_low")]
+    pub low: f64,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub high: f64,
+}
+
+/// What MIDI message a tie listens to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Control {
+    Cc(u8),
+    Note(u8),
+}
+
+impl Control {
+    /// "CC 11", "Note 60".
+    pub fn text(self) -> String {
+        match self {
+            Control::Cc(n) => format!("CC {n}"),
+            Control::Note(n) => format!("Note {n}"),
+        }
+    }
+
+    /// From "cc 11" or "note 60", as the board's actions take it.
+    pub fn parse(text: &str) -> Option<Control> {
+        let (kind, n) = text.trim().split_once(' ')?;
+        let n: u8 = n.trim().parse().ok().filter(|n| *n < 128)?;
+        match kind.to_ascii_lowercase().as_str() {
+            "cc" => Some(Control::Cc(n)),
+            "note" => Some(Control::Note(n)),
+            _ => None,
+        }
+    }
+}
+
+fn is_none_low(x: &f64) -> bool {
+    *x == 0.0
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+fn is_one(x: &f64) -> bool {
+    *x == 1.0
 }
 
 /// What a node's key says it is: a board's own value, or a node's.

@@ -9,7 +9,7 @@ use crate::args::{Args, Param};
 use crate::mix::{chain_of, find_fx, fx_kind, set_chain};
 use crate::session::Txn;
 use moody_dsp::fx::{ParamDesc, builtin, builtin_or_node};
-use moody_model::board::{BOARD, Board, Cable, Exposed, IN, MOST_EXPOSED, Node, OUT, ValueKey};
+use moody_model::board::{BOARD, Board, Cable, Control, Exposed, IN, MOST_EXPOSED, Node, OUT, Tie, ValueKey};
 use moody_model::{AutoTarget, FxKind, FxSlot};
 
 /// The grid nodes are placed on, points.
@@ -58,6 +58,19 @@ pub(crate) fn actions() -> Vec<ActionDef> {
     const EXPOSE: &[Param] = &[
         Param::text("fx", FX, None),
         Param::text("key", "The value: one of the board's own (\"in_gain\") or a node's (\"n3.drive\", \"n3.on\")", None),
+    ];
+    const TIE: &[Param] = &[
+        Param::text("fx", FX, None),
+        Param::text("key", "The value: one of the board's own (\"in_gain\") or a node's (\"n3.drive\", \"n3.on\")", None),
+        Param::text("control", "What plays it: \"cc 11\" or \"note 60\"", None),
+        Param::num("channel", "The MIDI channel, 1 to 16", Some(1.0)),
+        Param::text("port", "The port it comes in on; empty is any", Some("")),
+    ];
+    const RANGE: &[Param] = &[
+        Param::text("fx", FX, None),
+        Param::text("key", "A value played by MIDI", None),
+        Param::num("low", "Where a controller at 0 puts it, percent of its range", None),
+        Param::num("high", "Where a controller at 127 puts it, percent of its range", None),
     ];
     const RENAME: &[Param] = &[
         Param::text("fx", FX, None),
@@ -132,6 +145,47 @@ pub(crate) fn actions() -> Vec<ActionDef> {
                     return Err(Error::Refused(format!("a board shows {MOST_EXPOSED} values at most")));
                 }
                 board.exposed.push(Exposed { key, name: None });
+                Ok(())
+            })
+        }),
+        edit("board.tie_midi", "Play a value of the pedal board by MIDI", GLOBAL, TIE, always, |t, a| {
+            let key = a.text("key").trim().to_string();
+            let control = Control::parse(a.text("control"))
+                .ok_or_else(|| Error::Refused(format!("not a controller or a note: \"{}\"", a.text("control"))))?;
+            let channel = a.num("channel").round();
+            if !(1.0..=16.0).contains(&channel) {
+                return Err(Error::Refused("a MIDI channel is 1 to 16".into()));
+            }
+            let port = a.text("port").trim().to_string();
+            with_board(t, a, |board| {
+                desc_of(board, &key)?;
+                // One tie for a value, and one value for a message.
+                board.ties.retain(|t| t.key != key && !(t.control == control && t.channel == channel as u8 && t.port == port));
+                board.ties.push(Tie { key, port, channel: channel as u8, control, low: 0.0, high: 1.0 });
+                Ok(())
+            })
+        }),
+        edit("board.untie_midi", "Stop playing a value of the pedal board by MIDI", GLOBAL, EXPOSE, always, |t, a| {
+            let key = a.text("key").trim().to_string();
+            with_board(t, a, |board| {
+                let before = board.ties.len();
+                board.ties.retain(|t| t.key != key);
+                match board.ties.len() < before {
+                    true => Ok(()),
+                    false => Err(Error::Refused(format!("{key} is not played by MIDI"))),
+                }
+            })
+        }),
+        edit("board.set_midi_range", "Set how far MIDI moves a value of the pedal board", GLOBAL, RANGE, always, |t, a| {
+            let key = a.text("key").trim().to_string();
+            let (low, high) = ((a.num("low") / 100.0).clamp(0.0, 1.0), (a.num("high") / 100.0).clamp(0.0, 1.0));
+            with_board(t, a, |board| {
+                let tie = board
+                    .ties
+                    .iter_mut()
+                    .find(|t| t.key == key)
+                    .ok_or_else(|| Error::Refused(format!("{key} is not played by MIDI")))?;
+                (tie.low, tie.high) = (low, high);
                 Ok(())
             })
         }),
@@ -269,6 +323,7 @@ fn remove_node(t: &mut Txn, a: &Args) -> Result<(), Error> {
         }
         let prefix = format!("n{id}.");
         board.exposed.retain(|e| !e.key.starts_with(&prefix));
+        board.ties.retain(|t| !t.key.starts_with(&prefix));
         Ok(())
     })?;
     let prefix = format!("n{id}.");

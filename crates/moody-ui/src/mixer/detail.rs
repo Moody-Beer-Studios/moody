@@ -700,6 +700,14 @@ impl App {
                 true => State::Press,
                 false => State::hovered(*row, pointer),
             };
+            // A value played by MIDI says by what, after its name.
+            if (params.board.is_some() || params.open_board.is_some())
+                && let Some(tag) = self.tie_text(params.fx, desc.name)
+            {
+                let name_w = list.layout_no_wrap(desc.title.to_string(), FontId::proportional(11.0), t.dim).size().x;
+                let at = pos2(row.left() + name_w + 6.0, row.top() + 10.0);
+                list.text(at, Align2::LEFT_CENTER, tag, FontId::proportional(9.0), t.accent);
+            }
             if desc.unit.stepped() {
                 let on = desc.unit == Unit::Toggle && value >= 0.5;
                 let w = if desc.unit == Unit::Toggle { 40.0 } else { 96.0 };

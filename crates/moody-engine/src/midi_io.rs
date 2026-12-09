@@ -135,6 +135,16 @@ pub struct MidiTake {
     pub ended: Option<f64>,
 }
 
+/// A controller moved, or a note struck or let go, on a port: what plays the values tied
+/// to MIDI (a pedal board's), and what a learn ties.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControlIn {
+    pub port: String,
+    /// 0 to 15.
+    pub ch: u8,
+    pub bytes: [u8; 3],
+}
+
 /// A note struck for step input: when (nanoseconds on the device's clock), its channel
 /// from 0, its pitch and its velocity; `pad` when the trackpad struck it, whose chord ends
 /// when every finger has lifted rather than after a while.
@@ -218,6 +228,9 @@ pub(crate) struct MidiIo {
     /// were last opened.
     outputs_wanted: Vec<String>,
     outputs_seen: Vec<String>,
+    /// While values are tied to MIDI or one is being learnt: the controllers and notes heard
+    /// since last asked.
+    controls: Option<Vec<ControlIn>>,
 }
 
 impl MidiIo {
@@ -243,7 +256,21 @@ impl MidiIo {
             moves: 0,
             last: None,
             stand: None,
+            controls: None,
         }
+    }
+
+    /// Starts or stops keeping the controllers and notes heard, for `take_controls`.
+    pub(crate) fn set_controls(&mut self, on: bool) {
+        if on != self.controls.is_some() {
+            self.controls = on.then(Vec::new);
+        }
+    }
+
+    /// The controllers and notes heard since the last call, oldest first.
+    pub(crate) fn take_controls(&mut self) -> Vec<ControlIn> {
+        self.pump();
+        self.controls.as_mut().map(std::mem::take).unwrap_or_default()
     }
 
     pub(crate) fn set_heard(&mut self, heard: Option<rtrb::Consumer<Heard>>) {
@@ -403,6 +430,12 @@ impl MidiIo {
             }
             let port = self.open.get(e.port as usize).map_or("", String::as_str);
             let ch = e.bytes[0] & 15;
+            if let Some(controls) = &mut self.controls
+                && matches!(e.bytes[0] & 0xf0, 0x80 | 0x90 | 0xb0)
+                && controls.len() < 1024
+            {
+                controls.push(ControlIn { port: port.to_string(), ch, bytes: e.bytes });
+            }
             // Played while stopped: at the playhead, a stretch from the first message.
             let key = (e.run, self.moves);
             let e = if e.playing {
