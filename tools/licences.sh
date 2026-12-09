@@ -37,6 +37,11 @@ if ! cargo about --version >/dev/null 2>&1; then
     echo "cargo-about is not installed: cargo install --locked cargo-about --features cli" >&2
     exit 1
 fi
+# cargo-about reads the crates offline, every target's: download any it lacks first (a new
+# dependency, or one only another platform uses), or it stops at "--offline was specified".
+if ! cargo fetch --locked; then
+    exit 1
+fi
 tmp=$(mktemp)
 if ! cargo about generate --offline --locked --fail -c tools/about.toml tools/about.hbs -o "$tmp"; then
     rm -f "$tmp"
