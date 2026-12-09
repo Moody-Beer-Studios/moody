@@ -279,3 +279,53 @@ fn a_reverb_switched_back_in_on_a_rendered_track_sounds_as_it_does_live() {
         assert!(live < CLEAN && ahead < CLEAN, "switched back in after {gap} s: live {live:.1} dB, ahead {ahead:.1} dB");
     }
 }
+
+/// One track whose instrument holds a note from the start to 2 s.
+fn one_held_note() -> Song {
+    let mut song = Song::new(0);
+    song.project.tracks.clear();
+    let keys = song.track(None, None, |t| t.props.fx = vec![crate::midi::synth_slot()]);
+    let lane = song.project.track(keys).unwrap().lanes[0].id;
+    let clip = Clip::new(vec![Note::new(0, 4 * PPQ, 60, 100)], vec![]);
+    Op::InsertItem { lane, item: Item::new_midi(clip, 0.0, 2.0) }.apply(&mut song.project).unwrap();
+    song
+}
+
+/// A stop ends the notes an instrument has sounding, whoever runs it: live, rendered ahead
+/// and stopped at once or rung out, or rendered ahead and taken live (its editor opened)
+/// while playing. Nothing rings on, now or once the window plays it again.
+#[test]
+fn a_stop_ends_the_notes_of_an_instrument_rendered_ahead_or_live() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let cases = [
+        (0, StopMode::Instant, false),
+        (HORIZON_MS, StopMode::Instant, false),
+        (HORIZON_MS, StopMode::RingOut, false),
+        (HORIZON_MS, StopMode::Instant, true),
+        (HORIZON_MS, StopMode::RingOut, true),
+    ];
+    for (ms, mode, opened) in cases {
+        let case = format!("{ms} ms, {mode:?}, editor opened while playing: {opened}");
+        let song = one_held_note();
+        let track = song.project.tracks[0].id;
+        let mut e = engine(&song, ms);
+        e.set_stop_mode(mode);
+        e.play();
+        e.advance(0.5);
+        assert_eq!(song.heard.sounding.load(Relaxed), 1, "{case}: the note sounds");
+        assert_eq!(e.load().ahead > 0.0, ms > 0, "{case}: rendered ahead with anticipation");
+        if opened {
+            e.set_live_tracks(vec![track]);
+            e.advance(0.3);
+            assert_eq!(song.heard.sounding.load(Relaxed), 1, "{case}: the note sounds on, live");
+        }
+        e.stop();
+        e.advance(0.5);
+        assert!(!e.playing(), "{case}");
+        // The window plays the track while the transport stands: it is live from here on.
+        e.set_live_tracks(vec![track]);
+        e.advance(0.1);
+        assert_eq!(song.heard.sounding.load(Relaxed), 0, "{case}: the stop ended the note");
+        assert_eq!(loudest(&e.advance_heard(0.2)), 0.0, "{case}: nothing rings on");
+    }
+}

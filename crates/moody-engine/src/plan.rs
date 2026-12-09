@@ -238,6 +238,9 @@ pub(crate) struct PlanFx {
     /// How much of it is heard, from 0 (bypassed) to 1: where the audio thread has got to
     /// in switching it in or out, the instance's own across plans.
     pub wet: Arc<Reached<1>>,
+    /// The notes the plans started on it and have not ended, the instance's own across
+    /// plans and across the processors that run it (`midi.rs`).
+    pub held: Arc<Held>,
     /// The parameters set in the document, but for those automated.
     pub params: Vec<(u32, f64)>,
     /// Its automated parameters (X-7).
@@ -293,6 +296,29 @@ impl<const N: usize> Reached<N> {
 
     pub fn forget(&self) {
         self.set([f32::NAN; N]);
+    }
+}
+
+/// The notes, by channel and pitch, that the plans started on an instrument and that have
+/// not ended. Kept with the instance, not with the processor that ran it, because an
+/// instrument rendered ahead goes over to the device's processor (`ahead.rs`): the one that
+/// runs it next ends what the other left sounding.
+#[derive(Default)]
+pub(crate) struct Held([AtomicU64; 32]);
+
+impl Held {
+    pub fn get(&self) -> [u128; 16] {
+        std::array::from_fn(|ch| {
+            let (lo, hi) = (self.0[2 * ch].load(Relaxed), self.0[2 * ch + 1].load(Relaxed));
+            lo as u128 | (hi as u128) << 64
+        })
+    }
+
+    pub fn set(&self, bits: &[u128; 16]) {
+        for (ch, b) in bits.iter().enumerate() {
+            self.0[2 * ch].store(*b as u64, Relaxed);
+            self.0[2 * ch + 1].store((*b >> 64) as u64, Relaxed);
+        }
     }
 }
 
@@ -938,8 +964,8 @@ fn chain(
         }
         // An automated parameter is the lane's: the document's value would fight it.
         let params = made.params.into_iter().filter(|(id, _)| autos.iter().all(|a| a.id != *id)).collect();
-        let (cell, wet, notes, meter) = (made.cell, made.wet, made.notes, made.meter);
-        out.push(PlanFx { cell, bypass: slot.bypass, wet, params, autos, notes, meter });
+        let (cell, wet, held, notes, meter) = (made.cell, made.wet, made.held, made.notes, made.meter);
+        out.push(PlanFx { cell, bypass: slot.bypass, wet, held, params, autos, notes, meter });
     }
     (out, latency)
 }

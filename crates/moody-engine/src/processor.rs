@@ -1338,6 +1338,14 @@ impl Processor {
                     }
                     RELEASED => {
                         session.set_live(slot);
+                        // The transport stood or is stopping: what the renderer left
+                        // sounding ends as the track goes live.
+                        let track = &self.plan.tracks[i];
+                        if !self.playing
+                            && let Some(key) = track.midi.as_ref().and_then(|m| crate::midi::instrument_key(track, m))
+                        {
+                            self.midi.end_played(key);
+                        }
                         // Taken over while the transport stands: what the renderer left
                         // sounding is long past.
                         if !reading {
@@ -1758,7 +1766,8 @@ impl Processor {
             counts[k] = EMPTY;
             let Some(m) = track.midi.as_ref().filter(|_| runs) else { continue };
             let Some(key) = crate::midi::instrument_key(track, m) else { continue };
-            let got = midi.feed(m, key, t0 - track.shift, n, plan.rate, items && playing, until, jumped);
+            let Some(held) = m.instrument.and_then(|i| track.fx.get(i)).map(|f| &f.held) else { continue };
+            let got = midi.feed(m, key, held, t0 - track.shift, n, plan.rate, items && playing, until, jumped);
             let got = &got[..got.len().min(MOST_EVENTS)];
             events[k * MOST_EVENTS..k * MOST_EVENTS + got.len()].copy_from_slice(got);
             counts[k] = got.len();

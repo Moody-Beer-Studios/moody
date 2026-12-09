@@ -7,7 +7,7 @@
 //! factory: a plug-in must be made, activated and destroyed on the thread it calls its
 //! main thread.
 
-use crate::plan::Reached;
+use crate::plan::{Held, Reached};
 use crate::processor::MAX_BLOCK;
 use moody_dsp::fx::{Fx, Readout, board as dsp_board, builtin, builtin_or_node};
 use moody_model::board::{BOARD, Board, IN, OUT, ValueKey};
@@ -230,6 +230,8 @@ struct Instance {
     cell: FxCell,
     /// How far it is switched in (`PlanFx::wet`).
     wet: Arc<Reached<1>>,
+    /// The notes the plans started on it (`PlanFx::held`).
+    held: Arc<Held>,
     latency: usize,
     /// What it shows the window, taken when it was made; a board's nodes' too.
     readout: Option<Arc<Readout>>,
@@ -262,6 +264,7 @@ fn layout(channels: usize, can: [bool; 2]) -> usize {
 pub(crate) struct Made {
     pub cell: FxCell,
     pub wet: Arc<Reached<1>>,
+    pub held: Arc<Held>,
     pub latency: usize,
     pub params: Vec<(u32, f64)>,
     pub notes: bool,
@@ -504,9 +507,9 @@ impl Rack {
                 return None;
             }
             instance.relayout = None;
-            let (cell, wet) = (instance.cell.clone(), instance.wet.clone());
+            let (cell, wet, held) = (instance.cell.clone(), instance.wet.clone(), instance.held.clone());
             let (latency, notes, meter) = (instance.latency, instance.notes, instance.meter);
-            return Some(Made { cell, wet, latency, params, notes, meter });
+            return Some(Made { cell, wet, held, latency, params, notes, meter });
         }
         let mut fx = match &slot.board {
             Some(board) if slot.kind.name() == BOARD => make_board(board, &|id, node| match node.kind {
@@ -535,15 +538,16 @@ impl Rack {
         let readout = fx.readout();
         let nodes = fx.node_readouts();
         let (notes, meter) = (fx.takes_notes(), fx.only_measures());
-        let (cell, wet) = (Arc::new(Rt::new(fx)), Arc::new(Reached::default()));
+        let (cell, wet, held) = (Arc::new(Rt::new(fx)), Arc::new(Reached::default()), Arc::new(Held::default()));
         if !twice {
-            let (kind, cell, wet) = (slot.kind.clone(), cell.clone(), wet.clone());
+            let (kind, cell, wet, held) = (slot.kind.clone(), cell.clone(), wet.clone(), held.clone());
             let file = slot.file.clone();
             let instance = Instance {
                 kind,
                 file,
                 cell,
                 wet,
+                held,
                 latency,
                 readout,
                 nodes,
@@ -556,7 +560,7 @@ impl Rack {
             };
             self.fx.insert(slot.id, instance);
         }
-        Some(Made { cell, wet, latency, params, notes, meter })
+        Some(Made { cell, wet, held, latency, params, notes, meter })
     }
 
     /// The delay line on `edge`, long enough for `frames`; none when nothing is delayed.
