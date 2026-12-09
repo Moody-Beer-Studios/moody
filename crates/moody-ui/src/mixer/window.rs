@@ -283,8 +283,10 @@ impl App {
             }
         }
         self.take_chosen();
-        // A press anywhere but a board's graph gives Backspace and Delete back.
-        if self.hand.went_down() {
+        // A press anywhere but a board's graph gives Backspace and Delete back. A press in a
+        // board's window of its own reaches this window as one elsewhere: that window has
+        // said already whether it was on the graph.
+        if self.hand.went_down() && !self.pressed_in_board_window() {
             self.mixer.board_keys = None;
             self.mixer.board_cable = None;
         }

@@ -388,7 +388,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Split and Mix have no light"),
     on(&[BOARD_OUTPUT], Drag, ANY, "Draws a cable from the output; let go on an input, or on a node's box (its first free input), it joins them as one undo step. Let go on the ground or a cable: opens the palette, and the fx chosen goes there with the cable into it, one undo step. A cable that would go round in a loop is refused with a message. An output can feed many inputs.")
         .cursor("Crosshair"),
-    on(&[BOARD_INPUT], Drag, ANY, "Pulls the last cable plugged into the input off it: let go on another input or a node's box, it is plugged in there; on the ground or a cable, the palette opens and the fx chosen goes there with the cable into it; off the board, it is taken away. One undo step each, none when let go where it was or the palette is closed.")
+    on(&[BOARD_INPUT], Drag, ANY, "Pulls the last cable plugged into the input off it: let go on another input or a node's box, it is plugged in there; let go anywhere else, it is taken away. One undo step either way, none when let go where it was.")
         .when("An input with a cable in it")
         .cursor("Crosshair"),
     nothing(&[BOARD_OUTPUT, BOARD_INPUT], Click, ANY, "a port is wired by a drag; its node is selected by a click on the box"),

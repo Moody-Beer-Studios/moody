@@ -314,6 +314,11 @@ impl App {
         self.out.was_over = over;
     }
 
+    /// Whether the last press was in a board's window of its own.
+    pub(crate) fn pressed_in_board_window(&self) -> bool {
+        matches!(self.out.press_in, Some(Second::Board(_)))
+    }
+
     /// The hand just read is that of `window` (none: the main one): its own press is told
     /// to the others, and one of another window since it last looked is a press elsewhere.
     fn told_of_presses(&mut self, window: Option<Second>) {

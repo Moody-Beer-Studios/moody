@@ -3,8 +3,8 @@
 //! and its ports, cables drawn from an output to an input; under it a line of buttons (+ Add,
 //! Split, Mix) and the selected node's rows. A click on a node selects it; a drag moves it on
 //! a grid of 8; a drag from an output draws a cable to an input; a drag from an input pulls
-//! its cable off, to plug it in elsewhere; a cable let go on the ground opens the palette for
-//! a node to go there, wired. A click on a light switches the node; a click on a cable
+//! its cable off, to plug it in elsewhere or let it go; a new cable let go on the ground opens
+//! the palette for a node to go there, wired. A click on a light switches the node; a click on a cable
 //! selects it, and ⌫ takes it away.
 
 use super::*;
@@ -585,17 +585,16 @@ impl App {
                     // Back where it was: nothing changes.
                     (Some(to), _, Some(c)) if (c.to, c.input) == to => {}
                     (Some(to), ..) => self.act("board.connect", args(to)),
-                    // On the ground, or on a cable: a new node goes there, the cable into it.
-                    (None, Some(BoardHit::Ground | BoardHit::Cable(_)), _) => {
+                    // A new cable on the ground, or on a cable: a new node goes there, the
+                    // cable into it.
+                    (None, Some(BoardHit::Ground | BoardHit::Cable(_)), None) => {
                         let (x, y) = drop_place(&layout, at.expect("a hit has a point"));
-                        let mut given = json!({ "fx": fx.to_string(), "x": x, "y": y, "from": port_text(from.0, from.1) });
-                        if let Some(c) = unplug {
-                            given["unplug"] = json!(cable_text(c));
-                        }
-                        self.choose_board_node(given);
+                        self.choose_board_node(
+                            json!({ "fx": fx.to_string(), "x": x, "y": y, "from": port_text(from.0, from.1) }),
+                        );
                     }
-                    // Off the board: a cable pulled off its input is taken away.
-                    (None, None, Some(c)) => self.act(
+                    // A cable pulled off its input and let go on no input: taken away.
+                    (None, _, Some(c)) => self.act(
                         "board.disconnect",
                         json!({ "fx": fx.to_string(), "from": port_text(c.from, c.out), "to": port_text(c.to, c.input) }),
                     ),
