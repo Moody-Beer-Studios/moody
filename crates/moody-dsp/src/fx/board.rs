@@ -46,6 +46,23 @@ pub const IN_LEVEL: usize = 0;
 pub const GATE_OPEN: usize = 1;
 pub const OUT_LEFT: usize = 2;
 pub const OUT_RIGHT: usize = 3;
+/// What In's gate takes off now (dB, 0 or below; 0 while it is off).
+pub const GATE_GAIN: usize = 4;
+/// Then, for each node in the order it plays, In and Out too: its id, the peak of what
+/// comes into it and of each of its outputs (dB), as `ports` reads them.
+const PORTS: usize = 5;
+const PER_NODE: usize = 4;
+
+/// The ports' levels a board's readout holds: each node's id, the peak in, the peaks out (dB).
+pub fn ports(r: &Readout) -> Vec<(u32, [f32; 3])> {
+    let mut found = Vec::new();
+    let mut at = PORTS;
+    while at + PER_NODE <= r.len() {
+        found.push((r.get(at) as u32, [r.get(at + 1), r.get(at + 2), r.get(at + 3)]));
+        at += PER_NODE;
+    }
+    found
+}
 
 /// A node's value as the board numbers it, and its light's.
 pub const NODE_SHIFT: u32 = 12;
@@ -222,13 +239,34 @@ struct Running {
     coefs: (Coefs, Coefs),
     /// When it arrives at its input, and leaves, frames after In.
     arrives: usize,
+    /// The peaks of what came in (all inputs) and of each output, falling between blocks:
+    /// the board draws the sound going through its ports.
+    peaks: [f32; 3],
 }
 
 impl Running {
     fn value(&self, id: u32) -> f64 {
         self.values.get(id as usize).copied().unwrap_or(0.0)
     }
+
+    /// The peak of `bufs` over the first `n` samples.
+    fn peak(bufs: &[[Vec<f32>; 2]], n: usize) -> f32 {
+        bufs.iter().flat_map(|[l, r]| l[..n].iter().chain(&r[..n])).fold(0.0f32, |m, x| m.max(x.abs()))
+    }
+
+    fn measure_in(&mut self, n: usize) {
+        self.peaks[0] = Self::peak(&self.ins, n).max(self.peaks[0] * FALL);
+    }
+
+    fn measure_out(&mut self, n: usize) {
+        for (k, out) in self.outs.iter().enumerate().take(2) {
+            self.peaks[1 + k] = Self::peak(std::slice::from_ref(out), n).max(self.peaks[1 + k] * FALL);
+        }
+    }
 }
+
+/// How much a port's peak keeps from one block to the next.
+const FALL: f32 = 0.9;
 
 pub struct Board {
     rate: f64,
@@ -288,6 +326,7 @@ impl Board {
                 filters: [[Svf::default(); 4]; 2],
                 coefs: (Coefs::THROUGH, Coefs::THROUGH),
                 arrives: 0,
+                peaks: [0.0; 3],
             });
         }
         let index = |id: u32| nodes.iter().position(|n| n.id == id);
@@ -315,8 +354,9 @@ impl Board {
             out_level: Glide::new(1.0),
             latency: 0,
             level: (0.0, 0.0, 0.0),
-            readout: Arc::new(Readout::new(4, 0)),
+            readout: Arc::new(Readout::new(PORTS, 0)),
         };
+        b.readout = Arc::new(Readout::new(PORTS + PER_NODE * b.nodes.len(), 0));
         b.gate.set_param(gate::RANGE, -80.0);
         b
     }
@@ -406,6 +446,7 @@ impl Board {
                 }
             }
         }
+        self.nodes[0].measure_out(n);
         for t in 1..self.nodes.len() {
             // What arrives: every cable in, summed per input.
             let (done, rest) = self.nodes.split_at_mut(t);
@@ -419,6 +460,7 @@ impl Board {
                 let [il, ir] = &mut node.ins[c.input];
                 c.line.add([&src[0][..n], &src[1][..n]], [&mut il[..n], &mut ir[..n]]);
             }
+            node.measure_in(n);
             if t == last {
                 break;
             }
@@ -522,6 +564,7 @@ impl Board {
                     }
                 }
             }
+            node.measure_out(n);
         }
         // Out: its channels, width, pan and level.
         let chans = self.values[OUT_CHANNELS as usize].round() as usize;
@@ -607,6 +650,18 @@ impl Fx for Board {
         );
         self.readout.set(OUT_LEFT, db(self.level.1));
         self.readout.set(OUT_RIGHT, db(self.level.2));
+        let gain = match self.values[GATE as usize] >= 0.5 {
+            true => self.gate.readout().map_or(0.0, |r| r.get(gate::GAIN)),
+            false => 0.0,
+        };
+        self.readout.set(GATE_GAIN, gain);
+        for (i, node) in self.nodes.iter().enumerate() {
+            let at = PORTS + PER_NODE * i;
+            self.readout.set(at, node.id as f32);
+            for k in 0..3 {
+                self.readout.set(at + 1 + k, db(node.peaks[k]));
+            }
+        }
     }
 
     fn latency(&self) -> usize {

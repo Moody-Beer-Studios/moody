@@ -963,7 +963,7 @@ fn the_amp_draws_its_voice_and_tone_and_takes_a_nam_file_dropped_as_its_capture(
     let params = rig.mixer().params.unwrap();
     rig.look_at("amp", params.rect);
     let texts = rig.texts_in(params.rect);
-    for want in ["Moody Crunch", "Moody's own · drop a .nam file here", "Presence", "Sag"] {
+    for want in ["Moody Crunch", "Moody's own · click for a .nam capture", "Presence", "Sag"] {
         assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
     }
     // A capture of the simplest kind: an impulse response, as a .nam file.
@@ -1009,4 +1009,38 @@ fn the_wah_the_octaver_and_the_synth_draw_their_pictures() {
             assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
         }
     }
+}
+
+#[test]
+fn a_pedal_board_shows_the_sound_going_through_its_ports_and_what_its_dynamics_turn_down() {
+    let mut rig = Rig::simulated("look-board-flow", vec![wav("look-board-flow-one.wav")]);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "board" }));
+    let fx = rig.tracks()[0].props.fx[0].id.to_string();
+    let run = |rig: &mut Rig, id: &str, args: serde_json::Value| rig.app.session_mut().run(id, args).unwrap();
+    run(
+        &mut rig,
+        "board.add_node",
+        serde_json::json!({ "fx": fx, "kind": "compressor", "x": 80.0, "y": 120.0, "into": "in>out" }),
+    );
+    run(
+        &mut rig,
+        "board.add_node",
+        serde_json::json!({ "fx": fx, "kind": "overdrive", "x": 320.0, "y": 120.0, "into": "2>out" }),
+    );
+    run(&mut rig, "board.add_node", serde_json::json!({ "fx": fx, "kind": "chorus", "x": 320.0, "y": 24.0, "into": "" }));
+    run(
+        &mut rig,
+        "fx.set_params",
+        serde_json::json!({ "fx": fx, "values": "gate=1 gate_threshold=-30 n2.threshold=-20 n2.ratio=3" }),
+    );
+    rig.open_mixer();
+    rig.click(rig.strip(0).fx[0].1.center(), Modifiers::NONE);
+    rig.click(rig.mixer().params.unwrap().to_window.unwrap().center(), Modifiers::NONE);
+    rig.key(Key::Space, Modifiers::NONE);
+    rig.wait(0.6);
+    let id: moody_model::FxId = fx.parse().unwrap();
+    let canvas = rig.app.fx_window(id).unwrap().params.board.unwrap().canvas;
+    rig.look_at("flow", canvas);
+    let close = Rect::from_min_size(canvas.min + vec2(0.0, 90.0), vec2(500.0, 110.0));
+    rig.look_at("ports", close);
 }

@@ -250,7 +250,15 @@ impl Board {
                 }
             }
         }
-        (out.len() == ids.len()).then_some(out)
+        if out.len() != ids.len() {
+            return None;
+        }
+        // In plays first and Out last, as the board runs them, even beside a node that
+        // nothing feeds: In takes nothing in and Out gives nothing out, so both are free to.
+        out.retain(|id| *id != IN && *id != OUT);
+        out.insert(0, IN);
+        out.push(OUT);
+        Some(out)
     }
 
     /// A board's cables join nodes it has, at ports they have, once each, without a loop;

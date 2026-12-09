@@ -1,7 +1,8 @@
 //! A built-in's window (the design page's `plugins`): the panel the detail column draws,
 //! under a host bar with a bypass switch, the track it is on and a cross. It is drawn inside
 //! the main window, so it is never lost behind it, stays open until it is closed, and does
-//! not follow the selection. A double click on a built-in in the mixer opens one, and so
+//! not follow the selection. A pedal board's is a window of the system's instead, as a
+//! plug-in's editor is (`panelwindow.rs` runs it), where the system gives them. A double click on a built-in in the mixer opens one, and so
 //! do an fx's menu and V; the column stays for going through the mix strip by strip.
 //!
 //! It is the same panel in two places: the rows, the picture and the presses on them are
@@ -24,6 +25,9 @@ struct FxWindow {
     pos: Pos2,
     /// How far its rows are scrolled.
     scroll: f32,
+    /// A pedal board's is a window of the system's, as a plug-in's editor is: the rect its
+    /// panel had there in the last frame, in that window's own points.
+    own: Option<Rect>,
 }
 
 /// The windows open, the last on top.
@@ -64,6 +68,16 @@ impl App {
     fn fx_window_layout(&self, n: usize) -> Option<FxWindowLayout> {
         let window = self.mixer.windows.open.get(n)?;
         let (fx, pos) = (window.fx, window.pos);
+        if let Some(room) = window.own {
+            // As big as the window of its own is: its bar at the top, the panel under it.
+            let params =
+                self.params_layout_at(fx, Rect::from_min_max(room.min + vec2(0.0, HOST_H), room.max), window.scroll, true);
+            let bar = Rect::from_min_size(room.min, vec2(room.width(), HOST_H));
+            let bypass = Rect::from_min_size(room.min + vec2(4.0, 2.0), vec2(18.0, 18.0));
+            // The system's frame closes it: no cross of its own.
+            let close = Rect::from_min_size(pos2(bar.right() - 4.0, bar.top()), Vec2::ZERO);
+            return Some(FxWindowLayout { fx, rect: room, bar, bypass, close, params });
+        }
         let board = self.find_fx(fx).is_some_and(|(_, slot)| moody_core::board::is_board(&slot));
         let (w, most) = match board {
             true => (board::BOARD_W, board::BOARD_MOST_H),
@@ -136,6 +150,7 @@ impl App {
             Some(n) => {
                 let window = windows.remove(n);
                 windows.push(window);
+                self.out.raise_board = Some(fx);
             }
             None => {
                 // Each new one a step down and right of the last, from the lanes' corner.
@@ -145,7 +160,8 @@ impl App {
                 // A wide one (a pedal board's) is kept within the lanes where it can be.
                 let w = if moody_core::board::is_board(&slot) { board::BOARD_W } else { self.panel_w(fx) };
                 pos.x = pos.x.min(lanes.right() - w).max(8.0);
-                self.mixer.windows.open.push(FxWindow { fx, pos, scroll: 0.0 });
+                self.mixer.windows.open.push(FxWindow { fx, pos, scroll: 0.0, own: None });
+                self.out.raise_board = Some(fx);
             }
         }
     }
@@ -163,7 +179,7 @@ impl App {
         for kept in built_ins {
             if self.find_fx(kept.fx).is_some_and(|(_, slot)| !is_plugin(&slot)) {
                 let pos = kept.pos.map_or(pos2(200.0, 160.0), |(x, y)| pos2(x as f32, y as f32));
-                self.mixer.windows.open.push(FxWindow { fx: kept.fx, pos, scroll: 0.0 });
+                self.mixer.windows.open.push(FxWindow { fx: kept.fx, pos, scroll: 0.0, own: None });
             }
         }
         self.editors_due = editors.iter().map(|kept| (kept.fx, kept.pos)).collect();
@@ -242,10 +258,37 @@ impl App {
         // A window whose fx left the project goes with it.
         let gone: Vec<FxId> = self.fx_windows().into_iter().filter(|fx| self.find_fx(*fx).is_none()).collect();
         self.mixer.windows.open.retain(|w| !gone.contains(&w.fx));
+        // A pedal board's window is one of the system's where it gives them, else inside.
+        let windows = self.out.windows;
+        let boards: Vec<bool> = self
+            .mixer
+            .windows
+            .open
+            .iter()
+            .map(|w| self.find_fx(w.fx).is_some_and(|(_, s)| moody_core::board::is_board(&s)))
+            .collect();
+        for (window, board) in self.mixer.windows.open.iter_mut().zip(boards) {
+            match (board && windows, window.own) {
+                (true, None) => window.own = Some(Rect::from_min_size(Pos2::ZERO, vec2(board::BOARD_W, board::BOARD_MOST_H))),
+                (false, Some(_)) => window.own = None,
+                _ => {}
+            }
+        }
+        self.take_chosen();
+        self.fx_windows_pointer_in(ctx, None);
+    }
+
+    /// The built-ins' windows inside the main one (`own` none), or the window of its own of
+    /// the board `own`, take the pointer of the window they are in.
+    pub(crate) fn fx_windows_pointer_in(&mut self, ctx: &egui::Context, own: Option<FxId>) {
         let count = self.mixer.windows.open.len();
         let screen = ctx.content_rect();
         let (mut press, mut over, mut last, mut right) = (None, None, None, None);
         for n in (0..count).rev() {
+            let window = &self.mixer.windows.open[n];
+            if window.own.map(|_| window.fx) != own {
+                continue;
+            }
             let Some(layout) = self.fx_window_layout(n) else { continue };
             let pointer = self.pointer_in(Part::FxWindows, layout.rect);
             if let Some(p) = pointer.over.filter(|_| pointer.secondary) {
@@ -263,6 +306,17 @@ impl App {
         }
         self.mixer.windows.over = over.as_ref().map(|(_, p, layout)| (layout.fx, *p));
         let Some(pointer) = last else { return };
+        // A file dropped on a convolution's, a cab's or an amp's picture is what it plays.
+        if let Some((fx, node, place)) = over.as_ref().and_then(|(_, p, layout)| self.file_taker_in(&layout.params, *p))
+            && self.files_dropped()
+        {
+            let dropped = self.take_dropped(Part::FxWindows);
+            if let Some(path) = dropped.first().map(|f| f.path().to_path_buf()) {
+                self.did(place, Kind::Drop);
+                let args = json!({ "fx": fx.to_string(), "path": path.to_string_lossy(), "node": node });
+                self.run_command("fx.set_file", args);
+            }
+        }
         self.mixer.windows.hover = pointer.hover;
         // A press anywhere but in the value being typed sets it.
         let typing = self.mixer.edit.as_ref().and_then(|e| e.param).filter(|(fx, _)| self.fx_window(*fx).is_some());
@@ -278,6 +332,11 @@ impl App {
         }
         if let Some((n, p, layout)) = press {
             self.fx_window_press(n, p, &layout, pointer.now);
+            // A window of its own is moved by the system, as by its title bar.
+            if own.is_some() && self.mixer.windows.held.take().is_some() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                self.hand.hand_over();
+            }
             self.mixer.finer = crate::finer::Finer::new(p, pointer.mods.shift);
         }
         if let (true, Some(p)) = (pointer.down, pointer.hover) {
@@ -354,34 +413,73 @@ impl App {
     /// Draws the windows over the main window's parts, the last on top.
     pub(crate) fn fx_windows_ui(&mut self, ctx: &egui::Context) {
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("fx-windows")));
-        let hover = self.mixer.windows.hover;
         for n in 0..self.mixer.windows.open.len() {
-            let Some(layout) = self.fx_window_layout(n) else { continue };
-            let Some((chain, slot)) = self.find_fx(layout.fx) else { continue };
-            let t = self.theme.clone();
+            if self.mixer.windows.open[n].own.is_none() {
+                self.draw_fx_window(&painter, n);
+            }
+        }
+    }
+
+    /// Draws window `n`: inside the main window, or filling one of its own.
+    pub(crate) fn draw_fx_window(&mut self, painter: &Painter, n: usize) {
+        let hover = self.mixer.windows.hover;
+        let Some(layout) = self.fx_window_layout(n) else { return };
+        let Some((chain, slot)) = self.find_fx(layout.fx) else { return };
+        let t = self.theme.clone();
+        if self.mixer.windows.open[n].own.is_none() {
             // A shade under it sets it off from what it lies on.
             painter.rect_filled(layout.rect.translate(vec2(0.0, 3.0)).expand(3.0), 7.0, t.scrim);
-            painter.rect_filled(layout.rect, 4.0, t.panel);
-            self.in_fx_window(n, |app| app.draw_params(&painter, &layout.params));
-            painter.rect_filled(layout.bar, egui::CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }, t.line);
-            // The switch: full while the fx works, a ring while it is bypassed.
-            let dot = layout.bypass.center();
-            crate::kit::button::bypass(&painter, &t, dot, crate::kit::button::Bypass::Window, !slot.bypass);
-            // The fx's name after it, and the track it is on as a chip before the cross.
-            let (owner, colour) = (self.fx_place_name(chain, layout.fx), self.fx_place_colour(chain));
-            let chip_w = crate::kit::button::track_chip_width(&painter, &owner, colour.is_some());
-            let chip_h = crate::kit::button::TRACK_CHIP_H.min(layout.bar.height() - 2.0);
-            let chip = Rect::from_min_size(
-                pos2(layout.close.left() - 4.0 - chip_w, layout.bar.center().y - chip_h * 0.5),
-                vec2(chip_w, chip_h),
-            );
-            crate::kit::button::track_chip(&painter, &t, chip, &owner, colour);
-            let left = layout.bypass.right() + 4.0;
-            let room = chip.left() - 6.0 - left;
-            let title = super::fx_title(self, layout.fx).unwrap_or_else(|| slot.kind.name().to_string());
-            let galley = crate::scroll::fitted(&painter, title, FontId::proportional(12.0), t.text, room);
-            painter.galley(pos2(left, layout.bar.center().y - galley.size().y * 0.5), galley, t.text);
-            crate::kit::button::close(&painter, &t, layout.close, crate::kit::State::hovered(layout.close, hover));
         }
+        painter.rect_filled(layout.rect, 4.0, t.panel);
+        self.in_fx_window(n, |app| app.draw_params(painter, &layout.params));
+        painter.rect_filled(layout.bar, egui::CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }, t.line);
+        // The switch: full while the fx works, a ring while it is bypassed.
+        let dot = layout.bypass.center();
+        crate::kit::button::bypass(painter, &t, dot, crate::kit::button::Bypass::Window, !slot.bypass);
+        // The fx's name after it, and the track it is on as a chip before the cross.
+        let (owner, colour) = (self.fx_place_name(chain, layout.fx), self.fx_place_colour(chain));
+        let chip_w = crate::kit::button::track_chip_width(painter, &owner, colour.is_some());
+        let chip_h = crate::kit::button::TRACK_CHIP_H.min(layout.bar.height() - 2.0);
+        let chip = Rect::from_min_size(
+            pos2(layout.close.left() - 4.0 - chip_w, layout.bar.center().y - chip_h * 0.5),
+            vec2(chip_w, chip_h),
+        );
+        crate::kit::button::track_chip(painter, &t, chip, &owner, colour);
+        let left = layout.bypass.right() + 4.0;
+        let room = chip.left() - 6.0 - left;
+        let title = super::fx_title(self, layout.fx).unwrap_or_else(|| slot.kind.name().to_string());
+        let galley = crate::scroll::fitted(painter, title, FontId::proportional(12.0), t.text, room);
+        painter.galley(pos2(left, layout.bar.center().y - galley.size().y * 0.5), galley, t.text);
+        if self.mixer.windows.open[n].own.is_none() {
+            crate::kit::button::close(painter, &t, layout.close, crate::kit::State::hovered(layout.close, hover));
+        }
+    }
+}
+
+impl Mixer {
+    /// The pedal boards whose windows are windows of their own.
+    pub(crate) fn own_windows(&self) -> Vec<FxId> {
+        self.windows.open.iter().filter(|w| w.own.is_some()).map(|w| w.fx).collect()
+    }
+
+    pub(crate) fn close_fx_window(&mut self, fx: FxId) {
+        self.windows.open.retain(|w| w.fx != fx);
+    }
+}
+
+impl App {
+    /// The frame of a pedal board's window of its own: the board's window fills it, and
+    /// takes that window's pointer.
+    pub(crate) fn board_window(&mut self, ui: &mut egui::Ui, fx: FxId) {
+        let room = ui.available_rect_before_wrap();
+        ui.painter().rect_filled(ui.ctx().content_rect(), 0.0, self.theme.panel);
+        let Some(n) = self.mixer.windows.open.iter().position(|w| w.fx == fx) else { return };
+        self.mixer.windows.open[n].own = Some(room);
+        let ctx = ui.ctx().clone();
+        self.fx_windows_pointer_in(&ctx, Some(fx));
+        // The press may have closed it or moved it in the list.
+        let Some(n) = self.mixer.windows.open.iter().position(|w| w.fx == fx) else { return };
+        let painter = ui.painter().clone();
+        self.draw_fx_window(&painter, n);
     }
 }

@@ -28,6 +28,15 @@ impl Readout {
         self.values[at].store(value.to_bits(), Relaxed);
     }
 
+    /// How many numbers it holds.
+    pub fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.values.is_empty()
+    }
+
     pub fn get(&self, at: usize) -> f32 {
         f32::from_bits(self.values[at].load(Relaxed))
     }

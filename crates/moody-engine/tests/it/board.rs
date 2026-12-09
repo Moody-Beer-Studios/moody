@@ -248,3 +248,36 @@ fn a_plug_in_on_the_board_is_an_instance_of_the_racks_made_once_and_waited_for()
     assert_eq!(again, loaded);
     assert_eq!(made.get(), 1, "the plug-in is made once and kept");
 }
+
+#[test]
+fn the_board_measures_the_sound_at_each_node_s_ports_and_a_way_not_taken_is_silent() {
+    // A Split by sides: the left goes through a utility at −12 dB, the right is not wired
+    // past the split; a sine on the left only.
+    let nodes = vec![node(2, "split", &[("mode", 2.0)]), node(3, "utility", &[("gain", -12.0)])];
+    let (mut fx, _) = board(nodes, &[(IN, 0, 2, 0), (2, 0, 3, 0), (3, 0, OUT, 0)], &[]);
+    let l: Vec<f32> = (0..9600).map(|k| 0.5 * (TAU * 440.0 * k as f64 / RATE).sin() as f32).collect();
+    let r = vec![0.0; l.len()];
+    play(fx.as_mut(), &l, &r);
+    let ports = moody_dsp::fx::board::ports(&fx.readout().unwrap());
+    let at = |id: u32| ports.iter().find(|(n, _)| *n == id).unwrap().1;
+    let half = 20.0 * 0.5f32.log10();
+    assert!((at(IN)[1] - half).abs() < 0.5, "In's output: {:?}", at(IN));
+    assert!((at(2)[0] - half).abs() < 0.5, "into the split: {:?}", at(2));
+    assert!((at(2)[1] - half).abs() < 0.5 && at(2)[2] < -90.0, "its left way loud, its right silent: {:?}", at(2));
+    assert!((at(3)[1] - (half - 12.0)).abs() < 0.5, "the utility gives 12 dB less: {:?}", at(3));
+    assert!((at(OUT)[0] - (half - 12.0)).abs() < 0.5, "into Out: {:?}", at(OUT));
+}
+
+#[test]
+fn a_node_that_nothing_feeds_does_not_take_in_s_place() {
+    // A chorus on the board wired to nothing: In still plays first, and the sound reaches Out.
+    let nodes = vec![node(2, "utility", &[]), node(3, "chorus", &[])];
+    let (mut fx, g) = board(nodes, &[(IN, 0, 2, 0), (2, 0, OUT, 0)], &[]);
+    let order = g.order().unwrap();
+    assert_eq!((order[0], *order.last().unwrap()), (IN, OUT), "{order:?}");
+    let l: Vec<f32> = (0..9600).map(|k| 0.5 * (TAU * 440.0 * k as f64 / RATE).sin() as f32).collect();
+    let (a, _) = play(fx.as_mut(), &l, &l.clone());
+    assert_eq!(a, l, "the sound, sample for sample");
+    let ports = moody_dsp::fx::board::ports(&fx.readout().unwrap());
+    assert!(ports.iter().find(|(n, _)| *n == 3).unwrap().1.iter().all(|db| *db < -90.0), "the chorus hears nothing");
+}

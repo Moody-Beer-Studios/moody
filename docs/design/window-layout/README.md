@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 226 on 2026-12-09 (`#guitar`: as built, with what is not built yet).
+Pulled from Version 227 on 2026-12-09 (`#guitar`: the board's window of its own, double click on its ground, sound through its ports).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
