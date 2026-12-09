@@ -1043,4 +1043,29 @@ fn a_pedal_board_shows_the_sound_going_through_its_ports_and_what_its_dynamics_t
     rig.look_at("flow", canvas);
     let close = Rect::from_min_size(canvas.min + vec2(0.0, 90.0), vec2(500.0, 110.0));
     rig.look_at("ports", close);
+    // In pushed up: its port and what follows go over to the meter's hot and clip colours.
+    run(&mut rig, "fx.set_params", serde_json::json!({ "fx": fx, "values": "in_gain=12" }));
+    rig.wait(0.6);
+    rig.look_at("hot", close);
+}
+
+#[test]
+fn a_pedal_board_s_window_of_its_own_has_one_bar_as_a_plug_in_s_has() {
+    let mut rig = Rig::new("look-board-bar");
+    rig.app.set_title_bar(true);
+    rig.own_windows();
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "board" }));
+    rig.open_mixer();
+    rig.click(rig.strip(0).fx[0].1.center(), Modifiers::NONE);
+    rig.click(rig.mixer().params.unwrap().to_window.unwrap().center(), Modifiers::NONE);
+    let title = rig.windows().into_iter().find(|w| w.starts_with("Pedal board")).unwrap();
+    rig.enter(&title);
+    let fx = rig.tracks()[0].props.fx[0].id;
+    let window = rig.app.fx_window(fx).unwrap();
+    let top = Rect::from_min_size(window.rect.min, vec2(window.rect.width(), 90.0));
+    // The name and the track once each, in the bar.
+    let said = rig.texts_in(top);
+    assert_eq!(said.iter().filter(|t| t.as_str() == "Pedal board").count(), 1, "{said:?}");
+    assert_eq!(said.iter().filter(|t| t.starts_with("look-board-bar")).count(), 1, "{said:?}");
+    rig.look_at("bar", top);
 }

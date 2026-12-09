@@ -19,6 +19,8 @@ pub(crate) const TOGGLE_WINDOWS: &str = "fx.toggle_windows";
 const HOST_H: f32 = 22.0;
 /// The tallest a window is: an EQ's rows scroll under its picture.
 const MOST_H: f32 = 420.0;
+/// Room at the left of a window of its own's bar for the system's lights.
+const OWN_LIGHTS_W: f32 = 76.0;
 
 struct FxWindow {
     fx: FxId,
@@ -69,11 +71,17 @@ impl App {
         let window = self.mixer.windows.open.get(n)?;
         let (fx, pos) = (window.fx, window.pos);
         if let Some(room) = window.own {
-            // As big as the window of its own is: its bar at the top, the panel under it.
-            let params =
-                self.params_layout_at(fx, Rect::from_min_max(room.min + vec2(0.0, HOST_H), room.max), window.scroll, true);
-            let bar = Rect::from_min_size(room.min, vec2(room.width(), HOST_H));
-            let bypass = Rect::from_min_size(room.min + vec2(4.0, 2.0), vec2(18.0, 18.0));
+            // As big as the window of its own is. Its bar is the window's title bar, as a
+            // plug-in's editor has it: the system's lights, the switch, the name and the
+            // track. The panel's own head, which would say the same, lies under it.
+            let (bar_h, lights) = match self.title_bar {
+                true => (crate::titlebar::HEIGHT, OWN_LIGHTS_W),
+                false => (HOST_H, 4.0),
+            };
+            let panel = Rect::from_min_max(room.min + vec2(0.0, bar_h - PARAMS_HEAD), room.max);
+            let params = self.params_layout_at(fx, panel, window.scroll, true);
+            let bar = Rect::from_min_size(room.min, vec2(room.width(), bar_h));
+            let bypass = Rect::from_center_size(pos2(room.left() + lights + 9.0, bar.center().y), vec2(18.0, 18.0));
             // The system's frame closes it: no cross of its own.
             let close = Rect::from_min_size(pos2(bar.right() - 4.0, bar.top()), Vec2::ZERO);
             return Some(FxWindowLayout { fx, rect: room, bar, bypass, close, params });
@@ -275,6 +283,10 @@ impl App {
             }
         }
         self.take_chosen();
+        // A press anywhere but a board's graph gives Backspace and Delete back.
+        if self.hand.went_down() {
+            self.mixer.board_keys = None;
+        }
         self.fx_windows_pointer_in(ctx, None);
     }
 
@@ -331,6 +343,7 @@ impl App {
             self.right_on_board(&params, p);
         }
         if let Some((n, p, layout)) = press {
+            self.mixer.board_keys = None;
             self.fx_window_press(n, p, &layout, pointer.now);
             // A window of its own is moved by the system, as by its title bar.
             if own.is_some() && self.mixer.windows.held.take().is_some() {
@@ -430,9 +443,16 @@ impl App {
             // A shade under it sets it off from what it lies on.
             painter.rect_filled(layout.rect.translate(vec2(0.0, 3.0)).expand(3.0), 7.0, t.scrim);
         }
-        painter.rect_filled(layout.rect, 4.0, t.panel);
+        let own = self.mixer.windows.open[n].own.is_some();
+        painter.rect_filled(layout.rect, if own { 0.0 } else { 4.0 }, t.panel);
         self.in_fx_window(n, |app| app.draw_params(painter, &layout.params));
-        painter.rect_filled(layout.bar, egui::CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }, t.line);
+        if own {
+            // The window's title bar, in the bar's colours as every window of Moody's.
+            painter.rect_filled(layout.bar, 0.0, t.panel);
+            painter.hline(layout.bar.x_range(), layout.bar.bottom() - 0.5, Stroke::new(1.0, t.line));
+        } else {
+            painter.rect_filled(layout.bar, egui::CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }, t.line);
+        }
         // The switch: full while the fx works, a ring while it is bypassed.
         let dot = layout.bypass.center();
         crate::kit::button::bypass(painter, &t, dot, crate::kit::button::Bypass::Window, !slot.bypass);
@@ -468,6 +488,11 @@ impl Mixer {
 }
 
 impl App {
+    /// Whether `params` is the panel of a window of its own, whose bar names it.
+    pub(crate) fn own_window_panel(&self, params: &ParamsLayout) -> bool {
+        self.mixer.own_windows().contains(&params.fx) && self.fx_window(params.fx).is_some_and(|w| w.params.rect == params.rect)
+    }
+
     /// The frame of a pedal board's window of its own: the board's window fills it, and
     /// takes that window's pointer.
     pub(crate) fn board_window(&mut self, ui: &mut egui::Ui, fx: FxId) {

@@ -648,9 +648,16 @@ impl App {
             words.push(("bypassed".to_string(), small.clone(), t.faint));
         }
         words.push((owner, small.clone(), t.dim));
-        let title = crate::scroll::fitted(painter, slot_title(&slot), FontId::proportional(12.0), t.text, right - head.x - 60.0);
-        let mut x = head.x + title.size().x + 8.0;
-        painter.galley(pos2(head.x, head.y - title.size().y * 0.5), title, t.text);
+        // A window of its own says both in its bar: its head is not drawn.
+        let mut x = head.x;
+        if self.own_window_panel(params) {
+            words.clear();
+        } else {
+            let title =
+                crate::scroll::fitted(painter, slot_title(&slot), FontId::proportional(12.0), t.text, right - head.x - 60.0);
+            x += title.size().x + 8.0;
+            painter.galley(pos2(head.x, head.y - title.size().y * 0.5), title, t.text);
+        }
         for (text, font, ink) in words {
             if right - x < 24.0 || text.is_empty() {
                 break;

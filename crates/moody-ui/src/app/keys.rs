@@ -345,7 +345,7 @@ impl App {
                 if matches!(key, Key::Backspace | Key::Delete)
                     && !repeat
                     && !modifiers.shift
-                    && (self.delete_picked() || self.delete_auto_points())
+                    && (self.delete_board_node() || self.delete_picked() || self.delete_auto_points())
                 {
                     continue;
                 }

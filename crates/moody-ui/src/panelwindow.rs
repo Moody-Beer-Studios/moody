@@ -126,6 +126,9 @@ pub(crate) struct Outs {
     boards: Vec<BoardOut>,
     /// The board whose window is to come to the front.
     pub(crate) raise_board: Option<FxId>,
+    /// The window the palette was opened from and is drawn in, where it is not the main
+    /// one: a pedal board's, so that choosing an fx there keeps that window in front.
+    pub(crate) palette_in: Option<Second>,
 }
 
 struct BoardOut {
@@ -300,7 +303,11 @@ impl App {
     /// The palette, the settings and the About window open over the main window: it comes
     /// forward for them.
     pub(crate) fn panel_windows_after_keys(&mut self, ctx: &egui::Context) {
-        let over = self.palette.is_some() || self.settings_window.is_some() || self.about.is_some();
+        if self.palette.is_none() {
+            self.out.palette_in = None;
+        }
+        let over =
+            (self.palette.is_some() && self.out.palette_in.is_none()) || self.settings_window.is_some() || self.about.is_some();
         if over && !self.out.was_over && self.out.focused {
             ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
         }
@@ -465,7 +472,8 @@ impl App {
             }
         }
         let had_menu = self.context.is_some();
-        if self.title_bar_shown(&ctx) {
+        // A board's window draws its own bar, with its switch and track, as a plug-in's has.
+        if self.title_bar_shown(&ctx) && !matches!(window, Second::Board(_)) {
             let title = match window {
                 Second::Panel(lower) => title(lower).to_string(),
                 Second::Comments => "Comments".to_string(),
@@ -483,6 +491,9 @@ impl App {
         }
         if self.out.menu_in == Some(window) {
             self.context_ui(&ctx);
+        }
+        if self.palette.is_some() && self.out.palette_in == Some(window) {
+            self.palette_ui(&ctx);
         }
         self.press_is_placed();
         self.swap_hand(window);
