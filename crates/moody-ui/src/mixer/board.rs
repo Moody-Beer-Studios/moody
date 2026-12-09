@@ -43,6 +43,8 @@ pub struct BoardLayout {
     pub remove: Rect,
     pub head: Rect,
     pub nodes: Vec<NodeBox>,
+    /// The mark before each row, by its value's key: a click shows it on the board's face.
+    pub marks: Vec<(&'static str, Rect)>,
 }
 
 /// A node as drawn: its box, its light, its ports.
@@ -102,6 +104,52 @@ pub(crate) fn node_params(slot: &FxSlot, node: u32) -> Option<PanelParams<'_>> {
             let values = params.iter().map(|(k, v)| (Board::value_key(id, k), *v)).collect();
             Some((node_descs(id, name), Cow::Owned(values), known.name))
         }
+    }
+}
+
+/// The values shown on a board's face as rows, under the names they were given, with what
+/// they are set to. Made once for each set of keys and names, and kept.
+pub(crate) fn face_params(slot: &FxSlot) -> Option<PanelParams<'_>> {
+    type Faces = BTreeMap<Vec<(String, String)>, &'static [ParamDesc]>;
+    static MADE: Mutex<Faces> = Mutex::new(BTreeMap::new());
+    let board = slot.board();
+    let titles: BTreeMap<String, String> = moody_core::board::keys(slot).into_iter().collect();
+    let mut shown = Vec::new();
+    let mut values = BTreeMap::new();
+    let mut found = Vec::new();
+    for e in &board.exposed {
+        let Some((desc, value)) = moody_core::board::value(slot, &e.key) else { continue };
+        let title = match e.name.clone().filter(|n| !n.is_empty()) {
+            Some(name) => name,
+            None => titles.get(&e.key).cloned().unwrap_or_else(|| desc.title.to_string()),
+        };
+        values.insert(e.key.clone(), value);
+        found.push(*desc);
+        shown.push((e.key.clone(), title));
+    }
+    let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+    let descs = *made.entry(shown.clone()).or_insert_with(|| {
+        let descs: Vec<ParamDesc> = shown
+            .iter()
+            .zip(&found)
+            .map(|((key, title), d)| ParamDesc {
+                name: Box::leak(key.clone().into_boxed_str()),
+                title: Box::leak(title.clone().into_boxed_str()),
+                group: "On its face",
+                ..*d
+            })
+            .collect();
+        Box::leak(descs.into_boxed_slice())
+    });
+    Some((descs, Cow::Owned(values), BOARD))
+}
+
+/// The built-in a board's value is of: a node's own, for how it is written.
+pub(crate) fn key_builtin(slot: &FxSlot, key: &str) -> Option<&'static str> {
+    let moody_model::board::ValueKey::Node(id, _) = Board::parse_key(key) else { return None };
+    match &slot.board().node(id)?.kind {
+        FxKind::Builtin { name, .. } => builtin_or_node(name).map(|b| b.name),
+        FxKind::Plugin { .. } => None,
     }
 }
 
@@ -191,6 +239,7 @@ impl App {
             remove: button(3, 58.0),
             head,
             nodes,
+            marks: Vec::new(),
         }
     }
 
@@ -229,6 +278,9 @@ impl App {
     /// The place of the gestures' table a point of a board's window is on, where it is on
     /// the board's own parts.
     pub(super) fn board_place(&self, layout: &BoardLayout, p: Pos2) -> Option<crate::gestures::Place> {
+        if layout.marks.iter().any(|(_, r)| r.contains(p)) {
+            return Some(places::BOARD_MARK);
+        }
         if [layout.add, layout.split, layout.mix, layout.remove].iter().any(|r| r.contains(p)) {
             return Some(places::BOARD_BUTTON);
         }
@@ -246,6 +298,11 @@ impl App {
         let Some((_, slot)) = self.find_fx(fx) else { return false };
         let board = slot.board().into_owned();
         let sel = self.board_node(fx);
+        if let Some((key, _)) = layout.marks.iter().find(|(_, r)| r.contains(p)) {
+            self.does(Kind::Click);
+            self.act("board.toggle_exposed", json!({ "fx": fx.to_string(), "key": key }));
+            return true;
+        }
         if [layout.add, layout.split, layout.mix, layout.remove].iter().any(|r| r.contains(p)) {
             self.does(Kind::Click);
             return self.board_button(fx, &board, sel, layout, p);
@@ -468,6 +525,23 @@ impl App {
             painter.text(pos2(head.left() + 2.0, head.center().y), Align2::LEFT_CENTER, name, FontId::proportional(12.0), t.text);
         painter.text(pos2(g.right() + 10.0, head.center().y), Align2::LEFT_CENTER, about, small, t.dim);
         painter.line_segment([pos2(head.left(), head.bottom()), pos2(head.right(), head.bottom())], Stroke::new(1.0, t.line));
+        // Each row's mark: full when the value is on the board's face.
+        for (key, rect) in &layout.marks {
+            let shown = board.exposed.iter().any(|e| e.key == *key);
+            let hovered = pointer.is_some_and(|p| rect.contains(p));
+            let ink = if shown {
+                t.accent
+            } else if hovered {
+                t.dim
+            } else {
+                t.faint
+            };
+            if shown {
+                painter.circle_filled(rect.center(), 3.5, ink);
+            } else {
+                painter.circle_stroke(rect.center(), 3.5, Stroke::new(1.2, ink));
+            }
+        }
     }
 
     fn draw_node(&self, painter: &Painter, fx: FxId, board: &Board, b: &NodeBox, selected: bool, readout: Option<&Readout>) {
