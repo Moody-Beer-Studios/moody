@@ -29,7 +29,7 @@ mod layout;
 mod press;
 mod ties;
 mod window;
-pub use board::{BoardLayout, NodeBox};
+pub use board::{BoardLayout, BoardView, NodeBox};
 pub(crate) use ties::LEARN;
 pub use window::FxWindowLayout;
 pub(crate) use window::{OPEN_WINDOW, TOGGLE_WINDOWS};
@@ -499,6 +499,13 @@ pub(crate) enum MixPress {
         moved: bool,
         movable: bool,
     },
+    /// The ground of a pedal board's graph: dragged, it moves the view from `from`.
+    BoardPan {
+        fx: FxId,
+        at: Pos2,
+        from: egui::Vec2,
+        moved: bool,
+    },
     /// A cable being drawn from an output (`from`, node and port) to where the pointer is
     /// (`now`); `unplug` the cable it was pulled off an input as, when it was.
     BoardWire {
@@ -574,6 +581,8 @@ pub(crate) struct Mixer {
     monitor_scroll: f32,
     /// The node each pedal board's window shows the rows of.
     pub(crate) board_sel: HashMap<FxId, u32>,
+    /// How each board's graph is seen in its window: moved and zoomed.
+    pub(crate) board_view: HashMap<FxId, board::BoardView>,
     /// A board's value waiting for the controller or note to tie it to (`ties.rs`); whether
     /// the engine keeps what comes in; what MIDI moved in the preview, and when last.
     learning: Option<(FxId, String)>,
@@ -616,6 +625,7 @@ impl Default for Mixer {
             reveal: false,
             monitor_scroll: 0.0,
             board_sel: HashMap::new(),
+            board_view: HashMap::new(),
             learning: None,
             listening: false,
             midi_moved: None,
@@ -1058,6 +1068,12 @@ impl App {
             MixPress::PluginParam { fx, id, orig, value, .. } => {
                 if value != orig {
                     self.plugins.set_param(fx, id, orig);
+                }
+                true
+            }
+            MixPress::BoardPan { fx, from, .. } => {
+                if let Some(view) = self.mixer.board_view.get_mut(&fx) {
+                    view.pan = from;
                 }
                 true
             }

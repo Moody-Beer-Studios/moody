@@ -110,7 +110,8 @@ pub use mediapanel::{MediaLayout, MediaRow, OfferLine as MediaOffer, State as Me
 pub use menu::{APP, HELP, IN_PLACE, Menu, MenuItem};
 pub use meter::MeterReading;
 pub use mixer::{
-    BoardLayout, FxWindowLayout, MixerLayout, NodeBox, ParamsLayout, StripLayout, bypass_switch, fader_db, fader_pos, value_rect,
+    BoardLayout, BoardView, FxWindowLayout, MixerLayout, NodeBox, ParamsLayout, StripLayout, bypass_switch, fader_db, fader_pos,
+    value_rect,
 };
 pub use relink::How;
 pub use render::{Control, Field, Named, RenderLayout};

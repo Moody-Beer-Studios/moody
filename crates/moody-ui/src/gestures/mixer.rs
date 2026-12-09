@@ -2,7 +2,7 @@
 //! `App::mixer_place` (mixer/press.rs)
 //! says which place a point is on.
 
-use super::Kind::{Click, Double, Drag, Drop, Escape, Hover, Right, Wheel};
+use super::Kind::{Click, Double, Drag, Drop, Escape, Hover, Pinch, Right, Wheel};
 use super::{ALT, CMD, CTRL, Gesture, Keys, Place, SHIFT, Zone, nothing, on};
 
 const M: Zone = Zone::Mixer;
@@ -68,6 +68,7 @@ pub(crate) const BOARD_OPEN: Place = Place(D, "Open the board button of a pedal 
 pub(crate) const BOARD_MARK: Place = Place(P, "The mark before a row of a pedal board's window");
 pub(crate) const BOARD_VALUE: Place = Place(P, "A value of a pedal board: a row of its window or of its face, a node's light");
 pub(crate) const BOARD_GROUND: Place = Place(P, "A pedal board's ground between its nodes");
+pub(crate) const BOARD_HELP: Place = Place(P, "The ? under a pedal board's graph");
 pub(crate) const BOARD_CABLE: Place = Place(P, "A cable of a pedal board, between an output and an input");
 
 pub(crate) const PICKER: Place = Place(Zone::PluginPicker, "Fx chooser");
@@ -117,9 +118,8 @@ const AT_ONCE: &[Place] = &[
 ];
 /// Where a press does nothing at all.
 const DEAD: &[Place] = &[MASTER_REST, AROUND, LINE, MONITOR_REST, PANEL_HEAD, LIST_REST, PICTURE];
-/// A pedal board's graph.
-const BOARD: &[Place] =
-    &[BOARD_MARK, BOARD_NODE, BOARD_LIGHT, BOARD_OUTPUT, BOARD_INPUT, BOARD_BUTTON, BOARD_GROUND, BOARD_CABLE];
+/// A pedal board's graph, which the wheel moves and a pinch zooms.
+const GRAPH: &[Place] = &[BOARD_NODE, BOARD_LIGHT, BOARD_OUTPUT, BOARD_INPUT, BOARD_GROUND, BOARD_CABLE];
 /// The rows of the detail column's list.
 const LIST: &[Place] = &[PARAM_ROW, PARAM_VALUE, TOGGLE_ROW, CHOICE_ROW, LIST_REST, PLUGIN_ROW];
 const NO_MENU: &[Place] = &[
@@ -132,6 +132,7 @@ const NO_MENU: &[Place] = &[
     BOARD_BUTTON,
     BOARD_GROUND,
     BOARD_CABLE,
+    BOARD_HELP,
     WINDOW_BAR,
     WINDOW_BYPASS,
     WINDOW_CLOSE,
@@ -171,8 +172,8 @@ const OVER: &[Place] = &[
     BOARD_MARK,
     BOARD_LIGHT,
     BOARD_BUTTON,
-    BOARD_GROUND,
     BOARD_CABLE,
+    BOARD_HELP,
     WINDOW_BYPASS,
     WINDOW_CLOSE,
     COLUMN_WINDOW,
@@ -392,16 +393,21 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("An input with a cable in it")
         .cursor("Crosshair"),
     nothing(&[BOARD_OUTPUT, BOARD_INPUT], Click, ANY, "a port is wired by a drag; its node is selected by a click on the box"),
-    on(&[BOARD_BUTTON], Click, ANY, "On the press. + Add: opens the palette to choose an fx, which goes after the selected node in its cable out. Split: a Split goes there. Mix: a Mix goes before the selected node, in its cable in. Each one undo step, placed in a free spot of the grid. Remove: takes the selected node away, its way kept whole, one undo step; In and Out stay."),
-    on(&[BOARD_NODE, BOARD_OUTPUT, BOARD_INPUT], Escape, ANY, "Takes the drag back: the node stays where it was, or the cable is as it was."),
+    on(&[BOARD_BUTTON], Click, ANY, "On the press. Fit: zooms and moves the view so the whole graph shows, at most as large as it first opens. + Add: opens the palette to choose an fx, which goes after the selected node in its cable out. Split: a Split goes there. Mix: a Mix goes before the selected node, in its cable in. Each one undo step, placed in a free spot of the grid. Remove: takes the selected node away, its way kept whole, one undo step; In and Out stay."),
+    on(&[BOARD_NODE, BOARD_OUTPUT, BOARD_INPUT, BOARD_GROUND], Escape, ANY, "Takes the drag back: the node stays where it was, the cable is as it was, or the view is where it was."),
     on(&[BOARD_GROUND], Click, ANY, "Lets go of the selected cable."),
+    on(&[BOARD_GROUND], Drag, ANY, "Moves the view of the graph with the pointer; not an undo step.").cursor("Grab"),
+    on(GRAPH, Wheel, ANY, "Moves the view of the graph; with ⌘ zooms it about the pointer, from 40 % to 200 %. Not an undo step."),
+    on(GRAPH, Pinch, ANY, "Zooms the view of the graph about the pointer, from 40 % to 200 %."),
+    nothing(&[BOARD_HELP], Click, ANY, "the ? says how the board is played while the pointer is on it"),
+    on(&[BOARD_HELP], Hover, ANY, "Shows how the board is played, over the graph."),
     on(&[BOARD_GROUND], Double, ANY, "Opens the palette to choose an fx, built-in or plug-in, placed where the board was pressed, on the grid, joined to nothing. One undo step.")
         .when("Second press within 0.5 s on the ground"),
     on(&[BOARD_CABLE], Click, ANY, "Selects the cable, on the press: it is drawn thicker, and Backspace or Delete then takes it away as one undo step. A press anywhere else lets go of it.")
         .when("The cable passes within 7 points of the press; a node's box and its ports come first"),
     on(&[BOARD_CABLE], Double, ANY, "Opens the palette to choose an fx, which goes into the cable where it was pressed, on the grid. One undo step.")
         .when("Second press within 0.5 s on a cable"),
-    nothing(BOARD, Wheel, ANY, "the board's graph fits its window and does not scroll"),
+    nothing(&[BOARD_MARK, BOARD_BUTTON, BOARD_HELP], Wheel, ANY, "the line under the graph does not scroll"),
     // The plug-in picker.
     nothing(&[PICKER], Click, ANY, "there is no picker of its own: the + rows open the palette, with Moody's built-ins, then the effects by name with vendor and format, then the instruments, and its gestures are the palette's"),
     // Typed values. A press outside a field goes on to its own place, which claims it.

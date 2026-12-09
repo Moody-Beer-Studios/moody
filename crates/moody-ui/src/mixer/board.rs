@@ -10,6 +10,7 @@
 use super::*;
 use crate::gestures::Kind;
 use crate::gestures::mixer as places;
+use eframe::egui::Vec2;
 use moody_dsp::fx::{Readout, board as dsp_board, builtin_or_node};
 use moody_model::board::{BOARD, Board, Cable, IN, OUT};
 use std::borrow::Cow;
@@ -37,16 +38,60 @@ const PORT_REACH: f32 = 13.0;
 const CABLE_REACH: f32 = 7.0;
 /// The room In takes at the left: nodes are placed from its right.
 const LEFT: f32 = 16.0 + JACK_W + 24.0;
+/// Where Out stands on the graph at the least, from where nodes are placed: the right end
+/// of the board as its window first opens. A node placed further right pushes it on.
+const OUT_X: f32 = BOARD_W - 32.0 - 16.0 - JACK_W - LEFT;
+/// How far the graph zooms out and in.
+const LEAST_ZOOM: f32 = 0.4;
+const MOST_ZOOM: f32 = 2.0;
+
+/// How a board's graph is seen in its window: moved by `pan` points, and zoomed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BoardView {
+    pub pan: Vec2,
+    pub zoom: f32,
+}
+
+impl Default for BoardView {
+    fn default() -> Self {
+        BoardView { pan: Vec2::ZERO, zoom: 1.0 }
+    }
+}
+
+impl BoardView {
+    /// Where the graph's (0, 0), where nodes are placed from, is in the window.
+    fn origin(self, canvas: Rect) -> Pos2 {
+        canvas.min + vec2(LEFT, 12.0) + self.pan
+    }
+
+    /// The point of the graph under `p`.
+    fn to_graph(self, canvas: Rect, p: Pos2) -> Vec2 {
+        (p - self.origin(canvas)) / self.zoom
+    }
+
+    /// Zoomed by `factor` about `p`, which stays where it is.
+    fn zoomed(self, canvas: Rect, p: Pos2, factor: f32) -> Self {
+        let zoom = (self.zoom * factor).clamp(LEAST_ZOOM, MOST_ZOOM);
+        let at = self.to_graph(canvas, p);
+        let pan = p - (canvas.min + vec2(LEFT, 12.0)) - at * zoom;
+        BoardView { pan, zoom }
+    }
+}
 
 /// Where a board's parts are in its window.
 #[derive(Clone, Debug)]
 pub struct BoardLayout {
+    pub fx: FxId,
     pub canvas: Rect,
     pub add: Rect,
     pub split: Rect,
     pub mix: Rect,
     pub remove: Rect,
     pub head: Rect,
+    /// Fits the whole graph in the window; the ? that shows how the board is played.
+    pub fit: Rect,
+    pub help: Rect,
+    pub view: BoardView,
     pub nodes: Vec<NodeBox>,
     /// Each cable with the points of its line.
     pub cables: Vec<(Cable, Vec<Pos2>)>,
@@ -171,22 +216,31 @@ fn node_w(board: &Board, id: u32) -> f32 {
     }
 }
 
-/// Where each node is drawn in `canvas`: In and Out at its ends, the rest where they were
-/// put, `moving` drawn where a drag has it.
-pub(crate) fn node_boxes(board: &Board, canvas: Rect, moving: Option<(u32, Pos2)>) -> Vec<NodeBox> {
-    let mid = canvas.center().y - NODE_H * 0.5;
-    let mut ids = vec![(IN, pos2(canvas.left() + 16.0, mid)), (OUT, pos2(canvas.right() - 16.0 - JACK_W, mid))];
-    ids.extend(board.nodes.iter().map(|n| (n.id, canvas.min + vec2(LEFT + n.x, 12.0 + n.y))));
+/// Where In and Out stand on the graph: In left of where nodes are placed, Out right of
+/// them all; both halfway down the board as it first opens.
+fn jacks(board: &Board) -> [(u32, Vec2); 2] {
+    let mid = (CANVAS_H - NODE_H) * 0.5 - 12.0;
+    let right = board.nodes.iter().map(|n| n.x + node_w(board, n.id) + 40.0).fold(OUT_X, f32::max);
+    [(IN, vec2(16.0 - LEFT, mid)), (OUT, vec2(right, mid))]
+}
+
+/// Where each node is drawn in `canvas` seen through `view`: In and Out at the graph's ends,
+/// the rest where they were put, `moving` drawn where a drag has it.
+pub(crate) fn node_boxes(board: &Board, canvas: Rect, view: BoardView, moving: Option<(u32, Pos2)>) -> Vec<NodeBox> {
+    let (origin, z) = (view.origin(canvas), view.zoom);
+    let mut ids: Vec<(u32, Pos2)> = jacks(board).iter().map(|(id, at)| (*id, origin + *at * z)).collect();
+    ids.extend(board.nodes.iter().map(|n| (n.id, origin + vec2(n.x, n.y) * z)));
     ids.into_iter()
         .map(|(id, at)| {
             let at = moving.filter(|(m, _)| *m == id).map_or(at, |(_, to)| to);
-            let rect = Rect::from_min_size(at, vec2(node_w(board, id), NODE_H));
+            let rect = Rect::from_min_size(at, vec2(node_w(board, id), NODE_H) * z);
             let (outs, ins) = board.ports(id);
             let side = |x: f32, n: u8| -> Vec<Pos2> {
                 (0..n).map(|k| pos2(x, rect.top() + rect.height() * (k as f32 + 1.0) / (n as f32 + 1.0))).collect()
             };
             let named = board.node(id).is_some_and(|n| !matches!(n.kind.name(), "split" | "mix"));
-            let light = named.then(|| Rect::from_center_size(pos2(rect.right() - 14.0, rect.top() + 12.0), vec2(12.0, 12.0)));
+            let light =
+                named.then(|| Rect::from_center_size(pos2(rect.right() - 14.0 * z, rect.top() + 12.0 * z), vec2(12.0, 12.0) * z));
             NodeBox { id, rect, light, outs: side(rect.right(), outs), ins: side(rect.left(), ins) }
         })
         .collect()
@@ -248,9 +302,8 @@ fn cable_at(layout: &BoardLayout, p: Pos2) -> Option<Cable> {
 
 /// Where a node goes that is put down at `p`: centred on it, on the grid.
 fn drop_place(layout: &BoardLayout, p: Pos2) -> (f32, f32) {
-    let at = p - (layout.canvas.min + vec2(LEFT, 12.0)) - vec2(NODE_W, NODE_H) * 0.5;
-    let most_y = CANVAS_H - NODE_H - 24.0;
-    (((at.x / 8.0).round() * 8.0).max(0.0), ((at.y / 8.0).round() * 8.0).clamp(0.0, most_y))
+    let at = layout.view.to_graph(layout.canvas, p) - vec2(NODE_W, NODE_H) * 0.5;
+    (((at.x / 8.0).round() * 8.0).max(0.0), ((at.y / 8.0).round() * 8.0).max(0.0))
 }
 
 impl App {
@@ -268,7 +321,8 @@ impl App {
             _ => None,
         };
         let board = slot.board();
-        let nodes = node_boxes(&board, canvas, moving);
+        let view = self.board_view(slot.id);
+        let nodes = node_boxes(&board, canvas, view, moving);
         let cables = board
             .cables
             .iter()
@@ -278,16 +332,68 @@ impl App {
             })
             .collect();
         BoardLayout {
+            fx: slot.id,
             canvas,
             add: button(0, 58.0),
             split: button(1, 58.0),
             mix: button(2, 58.0),
             remove: button(3, 58.0),
             head,
+            fit: Rect::from_min_size(pos2(tools.left(), tools.top()), vec2(40.0, 20.0)),
+            help: Rect::from_min_size(pos2(tools.left() + 46.0, tools.top()), vec2(20.0, 20.0)),
+            view,
             nodes,
             cables,
             marks: Vec::new(),
         }
+    }
+
+    /// How the graph of the board `fx` is seen: as it first opens until it is moved.
+    pub(crate) fn board_view(&self, fx: FxId) -> BoardView {
+        self.mixer.board_view.get(&fx).copied().unwrap_or_default()
+    }
+
+    /// The view of the board `fx` that shows its whole graph in `canvas`, no larger than
+    /// as it first opens.
+    fn fitted_view(&self, fx: FxId, canvas: Rect) -> BoardView {
+        let Some((_, slot)) = self.find_fx(fx) else { return BoardView::default() };
+        let board = slot.board();
+        let mut all = Rect::NOTHING;
+        for b in node_boxes(&board, canvas, BoardView::default(), None) {
+            all = all.union(b.rect);
+        }
+        let room = canvas.shrink(16.0);
+        let zoom = (room.width() / all.width()).min(room.height() / all.height()).clamp(LEAST_ZOOM, 1.0);
+        // Where the graph's box would be at that zoom, put in the middle of the room.
+        let start = BoardView { pan: Vec2::ZERO, zoom };
+        let from = start.origin(canvas) + (all.min - BoardView::default().origin(canvas)) * zoom;
+        let pan = room.center() - (from + all.size() * zoom * 0.5);
+        BoardView { pan, zoom }
+    }
+
+    /// The wheel or a pinch over the graph of a board: the wheel moves it, with ⌘ it zooms
+    /// about the pointer, as a pinch does.
+    pub(super) fn turn_board(&mut self, layout: &BoardLayout, p: Pos2, event: &egui::Event) {
+        let Some(place) = self.board_place(layout, p) else { return };
+        let fx = layout.fx;
+        let view = self.board_view(fx);
+        let view = match event {
+            egui::Event::Zoom(z) => {
+                self.did(place, Kind::Pinch);
+                view.zoomed(layout.canvas, p, *z)
+            }
+            egui::Event::MouseWheel { modifiers, .. } => {
+                self.did(place, Kind::Wheel);
+                let d = crate::scroll::wheel(std::slice::from_ref(event));
+                if modifiers.command {
+                    view.zoomed(layout.canvas, p, (d.y * 0.004).exp())
+                } else {
+                    BoardView { pan: view.pan + d, ..view }
+                }
+            }
+            _ => return,
+        };
+        self.mixer.board_view.insert(fx, view);
     }
 
     /// The node whose rows a board's window shows: In until another is clicked.
@@ -337,8 +443,11 @@ impl App {
         if layout.marks.iter().any(|(_, r)| r.contains(p)) {
             return Some(places::BOARD_MARK);
         }
-        if [layout.add, layout.split, layout.mix, layout.remove].iter().any(|r| r.contains(p)) {
+        if [layout.add, layout.split, layout.mix, layout.remove, layout.fit].iter().any(|r| r.contains(p)) {
             return Some(places::BOARD_BUTTON);
+        }
+        if layout.help.contains(p) {
+            return Some(places::BOARD_HELP);
         }
         Some(match self.board_hit(layout, p)? {
             BoardHit::Out(..) => places::BOARD_OUTPUT,
@@ -360,6 +469,15 @@ impl App {
         if let Some((key, _)) = layout.marks.iter().find(|(_, r)| r.contains(p)) {
             self.does(Kind::Click);
             self.act("board.toggle_exposed", json!({ "fx": fx.to_string(), "key": key }));
+            return true;
+        }
+        if layout.fit.contains(p) {
+            self.does(Kind::Click);
+            let view = self.fitted_view(fx, layout.canvas);
+            self.mixer.board_view.insert(fx, view);
+            return true;
+        }
+        if layout.help.contains(p) {
             return true;
         }
         if [layout.add, layout.split, layout.mix, layout.remove].iter().any(|r| r.contains(p)) {
@@ -415,7 +533,10 @@ impl App {
                 let (x, y) = drop_place(layout, p);
                 self.choose_board_node(json!({ "fx": fx.to_string(), "x": x, "y": y }));
             }
-            BoardHit::Ground => self.does(Kind::Click),
+            // Dragged, the ground moves the view; let go where it was, it is a click.
+            BoardHit::Ground => {
+                self.mixer.press = MixPress::BoardPan { fx, at: p, from: self.board_view(fx).pan, moved: false };
+            }
         }
         true
     }
@@ -469,7 +590,7 @@ impl App {
         let out = board.cables.iter().find(|c| c.from == sel).copied();
         let into = board.cables.iter().find(|c| c.to == sel).copied();
         let text = cable_text;
-        let (x, y) = self.free_place(board, layout, sel);
+        let (x, y) = self.free_place(board, sel);
         let mut given = json!({ "fx": fx.to_string(), "x": x, "y": y, "into": out.map(text).unwrap_or_default() });
         if layout.remove.contains(p) {
             match sel {
@@ -495,17 +616,17 @@ impl App {
 
     /// A place on the board for a new node: right of the selected one, or the first free
     /// one along the middle, on the grid.
-    fn free_place(&self, board: &Board, layout: &BoardLayout, sel: u32) -> (f32, f32) {
+    fn free_place(&self, board: &Board, sel: u32) -> (f32, f32) {
         let start = match board.node(sel) {
             Some(n) => (n.x + NODE_W + 24.0, n.y),
-            None if sel == OUT => ((layout.canvas.width() - LEFT - NODE_W - JACK_W - 40.0).max(0.0), 120.0),
+            None if sel == OUT => ((jacks(board)[1].1.x - NODE_W - 40.0).max(0.0), 120.0),
             None => (0.0, 120.0),
         };
         let free = |x: f32, y: f32| {
             let r = Rect::from_min_size(pos2(x, y), vec2(NODE_W, NODE_H)).expand(6.0);
             board.nodes.iter().all(|n| !r.intersects(Rect::from_min_size(pos2(n.x, n.y), vec2(NODE_W, NODE_H))))
         };
-        let most_x = (layout.canvas.width() - LEFT - NODE_W - JACK_W - 40.0).max(0.0);
+        let most_x = (jacks(board)[1].1.x - NODE_W - 40.0).max(0.0);
         for dy in [0.0, 72.0, -72.0, 144.0, -144.0] {
             let y = (start.1 + dy).clamp(0.0, CANVAS_H - NODE_H - 24.0);
             let mut x = start.0.min(most_x);
@@ -534,6 +655,15 @@ impl App {
                 *to = raw;
             }
             MixPress::BoardWire { now, .. } => *now = p,
+            MixPress::BoardPan { fx, at, from, moved } => {
+                if !*moved && (p - *at).length() <= 3.0 {
+                    return;
+                }
+                *moved = true;
+                let (fx, pan) = (*fx, *from + (p - *at));
+                let view = self.board_view(fx);
+                self.mixer.board_view.insert(fx, BoardView { pan, ..view });
+            }
             _ => return,
         }
         self.does(Kind::Drag);
@@ -548,10 +678,11 @@ impl App {
                     self.scroll_fx_window(fx, 0.0);
                 }
             }
+            MixPress::BoardPan { moved: false, .. } => self.does(Kind::Click),
             MixPress::BoardNode { fx, node, to, .. } => {
                 let Some(layout) = self.fx_window(fx).and_then(|w| w.params.board) else { return };
-                let origin = layout.canvas.min + vec2(LEFT, 12.0);
-                let (x, y) = ((to.x - origin.x).max(0.0), (to.y - origin.y).max(0.0));
+                let at = layout.view.to_graph(layout.canvas, to);
+                let (x, y) = (at.x.max(0.0), at.y.max(0.0));
                 self.act("board.move_node", json!({ "fx": fx.to_string(), "node": node, "x": x, "y": y }));
                 self.mixer.board_sel.insert(fx, node);
             }
@@ -610,16 +741,24 @@ impl App {
         let t = &self.theme;
         let board = slot.board();
         let canvas = layout.canvas;
-        painter.rect_filled(canvas, 4.0, t.bg);
-        // The dotted ground, on the grid's every fourth point.
-        let mut y = canvas.top() + 8.0;
+        let whole = painter;
+        whole.rect_filled(canvas, 4.0, t.bg);
+        // What is moved or zoomed past the board's edge is cut off there.
+        let clipped = painter.with_clip_rect(canvas.shrink(1.0).intersect(painter.clip_rect()));
+        let painter = &clipped;
+        let view = layout.view;
+        // The dotted ground, on the grid's every fourth point, moving with the graph.
+        let step = 32.0 * view.zoom;
+        let first = view.origin(canvas) + vec2(-8.0, -4.0) * view.zoom;
+        let start = |from: f32, at: f32| at - ((at - from) / step).floor() * step;
+        let mut y = start(canvas.top(), first.y);
         while y < canvas.bottom() {
-            let mut x = canvas.left() + 8.0;
+            let mut x = start(canvas.left(), first.x);
             while x < canvas.right() {
                 painter.circle_filled(pos2(x, y), 0.8, t.line);
-                x += 32.0;
+                x += step;
             }
-            y += 32.0;
+            y += step;
         }
         let sel = self.board_node(fx);
         let boxes = &layout.nodes;
@@ -656,15 +795,29 @@ impl App {
         }
         let readout = self.engine.fx_readout(fx);
         for b in boxes {
-            self.draw_node(painter, fx, &board, b, b.id == sel, readout.as_deref());
+            self.draw_node(painter, fx, &board, b, b.id == sel, view.zoom, readout.as_deref());
         }
+        let painter = whole;
         painter.rect_stroke(canvas, 4.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
-        // The line under the board: what to do, and the buttons.
-        let hint = "drag a node to move it · drag from an output ● to an input to wire it, or to the ground for a new node · click a light to switch it · click a cable or a node, ⌫ removes it · double-click to add";
+        // The line under the board: Fit, the ? that says how it is played, and the buttons.
         let small = FontId::proportional(10.0);
-        painter.text(pos2(canvas.left() + 2.0, layout.add.center().y), Align2::LEFT_CENTER, hint, small.clone(), t.faint);
-        for (rect, word) in [(layout.add, "+ Add"), (layout.split, "Split"), (layout.mix, "Mix"), (layout.remove, "Remove")] {
+        let buttons = [
+            (layout.fit, "Fit"),
+            (layout.help, "?"),
+            (layout.add, "+ Add"),
+            (layout.split, "Split"),
+            (layout.mix, "Mix"),
+            (layout.remove, "Remove"),
+        ];
+        for (rect, word) in buttons {
             crate::kit::button::text(painter, t, rect, word, State::hovered(rect, pointer), false);
+        }
+        if (view.zoom - 1.0).abs() > 0.01 {
+            let at = pos2(layout.help.right() + 8.0, layout.help.center().y);
+            painter.text(at, Align2::LEFT_CENTER, format!("{:.0} %", view.zoom * 100.0), small.clone(), t.faint);
+        }
+        if pointer.is_some_and(|p| layout.help.contains(p)) {
+            draw_help(painter, t, canvas);
         }
         // The selected node's head: its name, what it is, and whether it is on.
         let (name, about) = match sel {
@@ -703,7 +856,17 @@ impl App {
         }
     }
 
-    fn draw_node(&self, painter: &Painter, fx: FxId, board: &Board, b: &NodeBox, selected: bool, readout: Option<&Readout>) {
+    #[allow(clippy::too_many_arguments)]
+    fn draw_node(
+        &self,
+        painter: &Painter,
+        fx: FxId,
+        board: &Board,
+        b: &NodeBox,
+        selected: bool,
+        z: f32,
+        readout: Option<&Readout>,
+    ) {
         let t = &self.theme;
         let node = board.node(b.id);
         let on = node.is_none_or(|n| n.on);
@@ -713,24 +876,29 @@ impl App {
             Some(FxKind::Builtin { name, .. }) => sort_colour(t, name),
             _ => t.faint,
         };
-        painter.rect_filled(b.rect, 5.0, if on { t.panel } else { t.bg });
+        let round = 5.0 * z;
+        painter.rect_filled(b.rect, round, if on { t.panel } else { t.bg });
         let edge = if selected { Stroke::new(2.0, t.accent) } else { Stroke::new(1.0, if plugin { t.faint } else { t.line }) };
-        painter.rect_stroke(b.rect, 5.0, edge, StrokeKind::Inside);
-        // A stripe of its sort's colour along its top.
+        // A stripe of its sort's colour along its top, inside the edge, which is drawn over
+        // it: a selected node's outline goes round it whole.
         if node.is_some() {
-            let stripe = Rect::from_min_size(b.rect.min + vec2(1.0, 1.0), vec2(b.rect.width() - 2.0, 3.0));
-            painter.rect_filled(stripe, 2.0, if on { colour } else { colour.gamma_multiply(0.35) });
+            let inset = edge.width;
+            let stripe = Rect::from_min_size(b.rect.min + vec2(inset, inset), vec2(b.rect.width() - 2.0 * inset, 3.0 * z));
+            let corner =
+                egui::CornerRadius { nw: (round - inset).max(0.0) as u8, ne: (round - inset).max(0.0) as u8, sw: 0, se: 0 };
+            painter.rect_filled(stripe, corner, if on { colour } else { colour.gamma_multiply(0.35) });
         }
+        painter.rect_stroke(b.rect, round, edge, StrokeKind::Inside);
         let ink = if on { t.text } else { t.faint };
         let title = match b.id {
             IN => "In".to_string(),
             OUT => "Out".to_string(),
             _ => kind.map(node_title).unwrap_or_default(),
         };
-        let room = b.rect.width() - if b.light.is_some() { 30.0 } else { 12.0 };
-        let galley = crate::scroll::fitted(painter, title, FontId::proportional(11.5), ink, room);
-        painter.galley(b.rect.min + vec2(7.0, 8.0), galley, ink);
-        let small = FontId::proportional(9.5);
+        let room = b.rect.width() - if b.light.is_some() { 30.0 } else { 12.0 } * z;
+        let galley = crate::scroll::fitted(painter, title, FontId::proportional(11.5 * z), ink, room);
+        painter.galley(b.rect.min + vec2(7.0, 8.0) * z, galley, ink);
+        let small = FontId::proportional(9.5 * z);
         let sub = match (b.id, kind) {
             (IN, _) => readout.map(|r| format!("{:.0} dB", r.get(dsp_board::IN_LEVEL).max(-99.0))),
             (OUT, _) => {
@@ -742,8 +910,8 @@ impl App {
         };
         if let Some(sub) = sub {
             let sub = sub.replace('-', "−");
-            let galley = crate::scroll::fitted(painter, sub, small.clone(), t.dim, b.rect.width() - 12.0);
-            painter.galley(pos2(b.rect.left() + 7.0, b.rect.bottom() - 8.0 - galley.size().y), galley, t.dim);
+            let galley = crate::scroll::fitted(painter, sub, small.clone(), t.dim, b.rect.width() - 12.0 * z);
+            painter.galley(pos2(b.rect.left() + 7.0 * z, b.rect.bottom() - 8.0 * z - galley.size().y), galley, t.dim);
         }
         if let Some(light) = b.light {
             crate::kit::button::bypass(painter, t, light.center(), crate::kit::button::Bypass::Window, on);
@@ -753,15 +921,16 @@ impl App {
         let levels = readout.map(dsp_board::ports).unwrap_or_default();
         let level = levels.iter().find(|(id, _)| *id == b.id).map(|(_, l)| *l);
         let ports = b.ins.iter().map(|p| (*p, 0)).chain(b.outs.iter().enumerate().map(|(k, p)| (*p, 1 + k.min(1))));
+        let r = PORT_R * z.max(0.7);
         for (p, at) in ports {
-            painter.circle_filled(p, PORT_R, t.bg);
+            painter.circle_filled(p, r, t.bg);
             if let Some(ink) = level.and_then(|l| port_ink(t, l[at])) {
-                painter.circle_filled(p, PORT_R - 0.6, ink);
+                painter.circle_filled(p, r - 0.6, ink);
             }
-            painter.circle_stroke(p, PORT_R, Stroke::new(1.4, if selected { t.accent } else { t.dim }));
+            painter.circle_stroke(p, r, Stroke::new(1.4, if selected { t.accent } else { t.dim }));
         }
         if let (Some(out), Some((open, cut))) = (b.outs.first(), self.node_dynamics(fx, b.id, kind, readout)) {
-            draw_reduction(painter, t, *out, open, cut);
+            draw_reduction(painter, t, *out, r, open, cut);
         }
     }
 
@@ -875,24 +1044,46 @@ fn port_ink(t: &crate::theme::Theme, db: f32) -> Option<Color32> {
 /// The ring around an output port: green while a gate lets the sound through, and an arc
 /// in the accent, clockwise from the top, as far round as the sound is turned down (all
 /// the way at 24 dB).
-fn draw_reduction(painter: &Painter, t: &crate::theme::Theme, at: Pos2, open: Option<bool>, cut: f32) {
-    const RING: f32 = PORT_R + 3.2;
+fn draw_reduction(painter: &Painter, t: &crate::theme::Theme, at: Pos2, port: f32, open: Option<bool>, cut: f32) {
+    let ring = port + 3.2;
     const MOST_DB: f32 = 24.0;
     let track = match open {
         Some(true) => t.meter,
         _ => t.line,
     };
-    painter.circle_stroke(at, RING, Stroke::new(1.4, track));
+    painter.circle_stroke(at, ring, Stroke::new(1.4, track));
     let turn = (cut.max(0.0) / MOST_DB).min(1.0);
     if turn > 0.02 {
         let steps = (48.0 * turn).ceil().max(2.0) as usize;
         let points: Vec<Pos2> = (0..=steps)
             .map(|i| {
                 let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * turn * i as f32 / steps as f32;
-                at + vec2(a.cos(), a.sin()) * RING
+                at + vec2(a.cos(), a.sin()) * ring
             })
             .collect();
         painter.add(egui::Shape::line(points, Stroke::new(2.2, t.accent)));
+    }
+}
+
+/// How a board is played, shown over its graph while the pointer is on its ?.
+fn draw_help(painter: &Painter, t: &crate::theme::Theme, canvas: Rect) {
+    const LINES: &[&str] = &[
+        "Drag a node to move it; click it to see its rows; ⌫ removes it",
+        "Drag from an output ● to an input to wire them, or to the ground for a new node",
+        "Pull a cable off an input to plug it in elsewhere, or let it go to remove it",
+        "Click a cable to select it; ⌫ removes it",
+        "Click a light to switch a node; double-click the ground or a cable to add one",
+        "Scroll or drag the ground to move around; pinch or ⌘-scroll to zoom; Fit shows it all",
+    ];
+    let font = FontId::proportional(11.0);
+    let line_h = 17.0;
+    let size = vec2(470.0, LINES.len() as f32 * line_h + 16.0);
+    let rect = Rect::from_min_size(pos2(canvas.left() + 8.0, canvas.bottom() - size.y - 8.0), size);
+    painter.rect_filled(rect, 5.0, t.panel);
+    painter.rect_stroke(rect, 5.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    for (n, line) in LINES.iter().enumerate() {
+        let at = pos2(rect.left() + 10.0, rect.top() + 8.0 + line_h * (n as f32 + 0.5));
+        painter.text(at, Align2::LEFT_CENTER, *line, font.clone(), t.text);
     }
 }
 
