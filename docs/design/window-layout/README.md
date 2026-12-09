@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 227 on 2026-12-09 (`#guitar`: the board's window of its own, double click on its ground, sound through its ports).
+Pulled from Version 228 on 2026-12-09 (`#trackpad-notes`: a proposal, trackpad playing for melodic notes; `#guitar` as Version 227 had it).
 
 The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
 so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

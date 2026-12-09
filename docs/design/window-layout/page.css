@@ -798,6 +798,9 @@ td.k { white-space: nowrap; }
 .tpside .flchips { display: flex; flex-wrap: wrap; gap: 4px; }
 .tpside .tplays .sbt { padding: 0 6px; }
 .tpside .tpnote { font-size: 10px; color: var(--faint); line-height: 1.35; margin-top: auto; }
+.tnrow { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text); }
+.tnrow span { color: var(--dim); font-size: 10px; }
+.lbody.tpbody > canvas#tnpad { position: static; inset: auto; flex: none; width: 300px; height: 100%; cursor: pointer; }
 .tpgrid { flex: 1; min-width: 0; position: relative; border-left: 1px solid var(--line); }
 /* templates (#templates): the palette's rows that tick */
 .pal .pq .tplh { flex: none; color: var(--text); font-weight: 600; }

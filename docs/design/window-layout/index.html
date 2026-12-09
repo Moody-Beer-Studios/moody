@@ -59,6 +59,9 @@
     <button class="chipbtn" data-demo="trackpad1">Trackpad drums</button>
     <button class="chipbtn" data-demo="trackpad2">Trackpad: step input</button>
     <button class="chipbtn" data-demo="trackpad3">Trackpad: set pads</button>
+    <button class="chipbtn" data-demo="notes1">Trackpad notes: strip</button>
+    <button class="chipbtn" data-demo="notes2">Trackpad notes: chords</button>
+    <button class="chipbtn" data-demo="notes3">Trackpad notes: step input</button>
     <button class="chipbtn" data-demo="tplnew">New project from a template</button>
     <button class="chipbtn" data-demo="tplimport">Import tracks from a template</button>
     <button class="chipbtn" data-demo="tplsave">Save as template</button>
@@ -114,6 +117,7 @@
             <tr><td>Editor: piano roll, drum grid, velocity, a grid chosen by hand, tuplets too</td><td class="k"><a href="#editor"><code>#editor</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Drums that follow a track: a part made from its hits, a pad per section</td><td class="k"><a href="#follow"><code>#follow</code></a></td><td><span class="tag new">proposal 2026-12-06</span></td></tr>
             <tr><td>Trackpad drums: fingers on the trackpad play the drum track's kit</td><td class="k"><a href="#trackpad"><code>#trackpad</code></a></td><td><span class="tag built">as built 2026-12-07</span></td></tr>
+            <tr><td>Trackpad notes: any MIDI track played on the trackpad, in key (strip, octaves, fourths, chords)</td><td class="k"><a href="#trackpad-notes"><code>#trackpad-notes</code></a></td><td><span class="tag new">proposal 2026-12-09</span></td></tr>
             <tr><td>Arrangements</td><td class="k"><a href="#arrangements"><code>#arrangements</code></a></td><td><span class="tag built">as built, in a window of its own, with the top bar's chip; editing one that is not playing and stepping by hand too; no recording while one plays</span></td></tr>
             <tr><td>Comments: conversations on items, tracks, sections and bars</td><td class="k"><a href="#comments"><code>#comments</code></a></td><td><span class="tag new">the file, the model, the actions, the pins, the conversation, the Comments lane, the list, a message's menu, the top bar's switch and names as built; the assistant: its connections to local and hosted models, asking it, its tools and proposals, the ghost and moody mcp as built; reading a conversation in the window, and what the assistant is sent of it, proposed</span></td></tr>
             <tr><td>Render, the click and its regions, Media files</td><td class="k"><a href="#panels"><code>#panels</code></a></td><td><span class="tag built">MP3, Render and Media files in windows of their own, and the click's bars in the Editor, as built</span></td></tr>
@@ -1666,6 +1670,76 @@
       </div>
     </section>
 
+    <section class="sec" id="trackpad-notes">
+      <header><span class="eyebrow">16d · Trackpad notes</span><h2>Fingers on the trackpad play any MIDI track, in key</h2><p>What <a href="#trackpad">Trackpad drums</a> does for a kit, for notes and chords: the trackpad cut into pads that play only the song's key, so there is no wrong note. Unlike a drum, a note lasts as long as the finger stays, and the finger moving while it is down shapes it.</p><span class="tag new">proposal 2026-12-09, a spike</span></header>
+      <div class="body">
+        <p>Try <i>Trackpad notes: strip</i>, <i>chords</i> and <i>step input</i> above. A press stands in for a finger (louder in a pad's middle); hold it and move up for the mod wheel, or slide sideways along a row for the next note. The mock sounds a plain synth; the app plays the track's own instrument.</p>
+
+        <h3>Where it comes from</h3>
+        <ul>
+          <li><b>Figure</b> (Propellerhead, iOS, 2012): bass and lead each have one big box where left to right is the pitch, kept in a preset scale with an adjustable range, and up and down is a sound parameter; holding a finger plays a rhythm chosen on its Rhythm wheel (<a href="https://www.cultofmac.com/news/figure-music-making-app-brings-out-the-unknown-composer-within-review">Cult of Mac</a>, <a href="https://www.musicradar.com/news/tech/propellerhead-software-figure-ios-app-hands-on-review-538280">MusicRadar</a>, <a href="https://ask.audio/articles/review-propellerhead-figure-for-ios">Ask.Audio</a>). Taken here: pitch across, in key; a held finger shapes the sound; holding can make a rhythm.</li>
+          <li><b>Grid controllers</b> (Push's in-key mode, Launchpad, LinnStrument): rows a fourth apart so a shape plays the same chord or line from any pad, the root pads lit, and the same note found in several places. Taken here as the <i>Fourths</i> layout.</li>
+          <li><b>What the trackpad adds</b> over both: the drums' spike found that the private framework gives every finger's place and contact about 100 times a second with no click. For drums only the landing counted; for notes the rest of the touch counts too: how long it stays, where it moves, how hard it presses on.</li>
+        </ul>
+
+        <h3>The view</h3>
+        <ul>
+          <li><b>The same Trackpad button</b>, in the Piano roll's line, with <i>Fingers play</i> and <i>Pointer</i> after it (<code>trackpad.view</code>, now on any MIDI track; the palette has <i>Play notes on the trackpad</i>, found by scale, chords, figure). The body holds the pads, the settings and the roll, as the Drum grid's view does. Esc, the pointer state and the held pointer are as for the drums.</li>
+          <li><b>The key is the song's</b>: the one in force at the playhead, as the Key lane and the Piano roll's lit rows have it, so a key change in the song changes the pads as it plays past. Without a key: C major, and the view says so. No scale to set here: change the key in the Key lane.</li>
+          <li><b>Pads</b>, four ways (each played in the mock):
+            <ul>
+              <li><i>Strip</i> (the first): one row, the scale from the root to the root an octave up, 8 wide pads in a seven-note scale. Figure's box; the easiest to play a line on.</li>
+              <li><i>2 octaves</i>: the near row the scale, the far row the same an octave up.</li>
+              <li><i>Fourths</i>: 6 × 4, each row three scale steps above the one nearer you (a fourth). The most notes, shapes that carry; for playing on it as on a grid controller.</li>
+              <li><i>Chords</i>: a column per step of the scale, the near row its bass note an octave down, then its triad, then its seventh, built from the key's own notes (Em, F♯dim, G … in E minor). The thumb takes the bass, a finger the chord.</li>
+            </ul></li>
+          <li><b>Each pad</b> names its note and octave, or its chord; the root pads are tinted in the track's colour; a held pad is lit, brighter the louder, while the finger stays.</li>
+          <li><b>From</b> <kbd>−</kbd> <kbd>+</kbd>: the octave of the lowest pad (a bass track starts at 2, others at 4).</li>
+          <li><b>Kept with the track</b> (layout, octave, what holding and moving do): a bass and a pad track keep theirs. How hard is yours, in Settings › Trackpad, shared with the drums.</li>
+        </ul>
+
+        <h3>Playing</h3>
+        <ul>
+          <li><b>A finger lands</b>: the pad's note (or chord) starts, at the velocity of the contact, as a drum hit does. <b>It lifts</b>: the note ends. Recorded as a keyboard's notes are, on an armed track while recording; stopped without Step input it only sounds.</li>
+          <li><b>Moved up while held</b>, from where it landed, a pad's height for the whole range: <i>Mod wheel</i> (the first), <i>Bright</i> (CC 74), <i>Bend</i> (up to 2 semitones; back down when it returns), or <i>Off</i>. Recorded into the item's controller lane, as a keyboard's wheel is.</li>
+          <li><b>Slid along a row</b> (single notes): the next pad plays, legato, the old note ending as the new starts; a glide is the instrument's portamento. A chord stays where it landed.</li>
+          <li><b>A held finger</b>: <i>Sustains</i> (the first), <i>Repeats</i> its note on the Editor's grid in time with the song (Figure's rhythm), or <i>Arpeggiates</i> a chord's notes up one per step. Repeats and arpeggios are written as the notes they played, never as a setting: the part is plain MIDI to edit.</li>
+          <li><b>Step input</b>: as for the drums, every finger down together is one step, a grid step long, and the cursor moves on when every finger has lifted. So a chord can be made from a Strip a finger at a time.</li>
+        </ul>
+        <div class="tbl"><table>
+          <thead><tr><th>Input</th><th>Does</th></tr></thead>
+          <tbody>
+            <tr><td class="k">A finger lands on a pad</td><td>Its note or chord starts, as loud as the finger lands.</td></tr>
+            <tr><td class="k">The finger stays</td><td>Holds it; or repeats or arpeggiates it on the grid, as chosen.</td></tr>
+            <tr><td class="k">The finger moves up or back</td><td>The mod wheel, brightness or bend, as chosen.</td></tr>
+            <tr><td class="k">The finger slides into the next pad of its row</td><td>That note, legato (not in Chords, not with Step input).</td></tr>
+            <tr><td class="k">The finger lifts</td><td>The note ends; with Step input, once every finger is up, the cursor moves on.</td></tr>
+            <tr><td class="k"><kbd>Esc</kbd></td><td>Gives the trackpad back (Pointer), as for the drums.</td></tr>
+          </tbody></table></div>
+
+        <div class="here"><b>For Beer to decide</b><ul>
+          <li>Which layouts first: all four, or the Strip and Chords alone.</li>
+          <li>What moving a held finger does by default (the mod wheel here), and whether pressing in harder, the contact growing while held, should send pressure (aftertouch). The framework reports it; whether a finger can hold it steady is for hands to say.</li>
+          <li>Whether Repeats and Arpeggiates come now or after.</li>
+          <li>A spike first, as for the drums: the held, moving finger is new, and how it feels on the real trackpad decides the rest (how far up is the whole range, whether sliding across rows should play).</li>
+        </ul></div>
+        <div class="here"><b>Open</b><ul>
+          <li>Per-note expression (MPE): each finger its own bend and pressure, on a channel of its own. Only instruments that take MPE would hear it; Moody's MIDI is one channel at a time (<a href="#channels">#channels</a>).</li>
+          <li>A key that is not in the song (a borrowed chord, a blues note): a <i>Chromatic</i> strip, 13 pads, is easy to add.</li>
+          <li>A track with no instrument: a small synth of Moody's own would let the pads sound out of the box, as the drums ask for a kit.</li>
+        </ul></div>
+        <div class="here build"><b>To build</b><ul>
+          <li><b>Fingers, not hits</b> (<code>moody-ui/src/trackpad/mod.rs</code>): the frames already carry each finger's id, place and size; beside <code>Pads::frame</code>'s hits comes a finger's life: landed (after the listen window, with its velocity), moved (its height above where it landed, sent when it changes a step of 127), slid into another pad, lifted. The rig feeds frames and asserts: a held finger gives one note as long as it stays; moving up gives rising CC 1 and nothing else; a slide gives the next note's on before the old one's off; a resting finger that never landed in the window never sounds.</li>
+          <li><b>To the engine</b>: <code>TrackpadIn::send</code> already takes any three bytes, so note-offs, CC and bend go the same way; nothing new in the engine. Repeats and arpeggios are made on the UI side, on the engine's beat clock, as notes.</li>
+          <li><b>The view</b>: <code>editor/trackpad.rs</code> on a Piano roll; the pads from the key at the playhead (<code>moody_model::key</code>); the layouts in <code>kit/trackpad.rs</code> (a pad with a note's name, a chord's, the root's tint); the settings kept on the track. In the table of gestures, the Pointer state's click on a pad (sounds it).</li>
+          <li>In the mock: <code>mock/23-trackpad-notes.js</code>, the three states above.</li>
+        </ul></div>
+        <div class="here build"><b>In the code</b><ul>
+          <li>Used as built: the trackpad's detector and framework in <code>crates/moody-ui/src/trackpad/</code>, the view in <code>editor/trackpad.rs</code>, <code>TrackpadIn</code> in <code>moody-engine/src/midi_io.rs</code>, <code>Scale</code> in <code>moody-model/src/key.rs</code>, step input in <code>editor/step.rs</code>, the spike in <code>spikes/drumpad</code>.</li>
+        </ul></div>
+      </div>
+    </section>
+
     <section class="sec" id="arrangements">
       <header><span class="eyebrow">17 · Arrangements</span><h2>Play the sections in another order without moving them</h2><p>An arrangement is a list of sections with a count each. The timeline stays as it lies.</p><span class="tag built">as built, the window and the top bar's chip too</span> <span class="tag built">editing one that is not playing, stepping by hand: as built; recording while one plays: off</span></header>
       <div class="body">
@@ -2848,3 +2922,4 @@
 <script src="mock/20-trackpad.js"></script>
 <script src="mock/21-templates.js"></script>
 <script src="mock/22-guitar.js"></script>
+<script src="mock/23-trackpad-notes.js"></script>
