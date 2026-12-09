@@ -22,7 +22,7 @@ use moody_plugins::ParamInfo;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-mod board;
+pub(crate) mod board;
 mod detail;
 mod draw;
 mod layout;
@@ -72,6 +72,8 @@ const PARAM_H: f32 = crate::kit::param::HEIGHT;
 /// A plug-in's panel: the row of its tools under the head, a parameter's row, and the
 /// heading of a module of parameters.
 const TOOLS_H: f32 = 26.0;
+/// A line of small type under the tools.
+const HINT_H: f32 = 14.0;
 const PLUGIN_ROW_H: f32 = crate::kit::param::HEIGHT;
 const HEADING_H: f32 = 20.0;
 /// The dot that heads an EQ band's rows, its radius, and how strong the band's colour is in
@@ -387,6 +389,7 @@ enum Clicked {
     Thumbnail(Option<TrackId>),
     Name(TrackId),
     BoardNode(FxId, u32),
+    BoardGround(FxId),
     Monitor,
 }
 
@@ -575,6 +578,10 @@ pub(crate) struct Mixer {
     learning: Option<(FxId, String)>,
     listening: bool,
     midi_moved: Option<(FxId, BTreeMap<String, f64>, f64)>,
+    /// The fx (and node of a board, or 0) the system's chooser is choosing a file for, and
+    /// what it chose, taken on the next frame.
+    choosing: Option<(FxId, u32)>,
+    pub(crate) chosen: std::rc::Rc<std::cell::RefCell<Vec<std::path::PathBuf>>>,
 }
 
 impl Default for Mixer {
@@ -607,6 +614,8 @@ impl Default for Mixer {
             learning: None,
             listening: false,
             midi_moved: None,
+            choosing: None,
+            chosen: Default::default(),
         }
     }
 }
@@ -738,14 +747,66 @@ impl App {
     /// file dropped there is its response, not a track.
     pub(crate) fn file_taker_at(&self, p: Pos2) -> Option<(FxId, crate::gestures::Place)> {
         let params = self.mixer_layout()?.params?;
-        let (_, slot) = self.find_fx(params.fx)?;
+        let (fx, _, place) = self.file_taker_in(&params, p)?;
+        Some((fx, place))
+    }
+
+    /// The convolution, cab or amp whose picture in `params` is at `p`: the fx, the node of
+    /// a board it is (0 for none), and its place.
+    pub(crate) fn file_taker_in(&self, params: &ParamsLayout, p: Pos2) -> Option<(FxId, u32, crate::gestures::Place)> {
+        if !params.view.is_some_and(|v| v.contains(p)) {
+            return None;
+        }
+        let (slot, node) = self.pictured(params)?;
         let place = match builtin_name(&slot) {
             Some("convolution") => crate::gestures::mixer::CONVOLUTION,
             Some("cab") => crate::gestures::mixer::CAB,
             Some("amp") => crate::gestures::mixer::AMP,
             _ => return None,
         };
-        params.view.is_some_and(|v| v.contains(p)).then_some((params.fx, place))
+        Some((params.fx, node, place))
+    }
+
+    /// The fx whose picture `params` shows: a board's selected node (and its number), or the fx.
+    pub(crate) fn pictured(&self, params: &ParamsLayout) -> Option<(FxSlot, u32)> {
+        let (_, slot) = self.find_fx(params.fx)?;
+        if params.board.is_some() {
+            let node = slot.board().node(params.node).map(|n| slot.node_slot(n))?;
+            return Some((node, params.node));
+        }
+        Some((slot, 0))
+    }
+
+    /// Opens the system's chooser for the file the convolution, cab or amp `fx` (its node
+    /// `node` on a board) plays; what is chosen is set on a later frame (`take_chosen`).
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+    pub(crate) fn choose_fx_file(&mut self, fx: FxId, node: u32, place: crate::gestures::Place) {
+        let amp = place == crate::gestures::mixer::AMP;
+        if self.finder {
+            #[cfg(target_os = "macos")]
+            if let Some(ctx) = self.imports_ctx() {
+                let (message, extensions): (&str, &[&str]) = match amp {
+                    true => ("Choose a .nam capture for the amp", &["nam"]),
+                    false => ("Choose a WAV file for the impulse response", &["wav", "wave"]),
+                };
+                self.mixer.chosen.borrow_mut().clear();
+                if crate::picker::choose_files(&ctx, message, "Choose", extensions, self.mixer.chosen.clone()) {
+                    self.mixer.choosing = Some((fx, node));
+                    return;
+                }
+            }
+        }
+        self.message = match amp {
+            true => "drop a .nam file on the amp's picture".into(),
+            false => "drop a WAV file on the picture".into(),
+        };
+    }
+
+    /// What the chooser chose, set as the file of the fx it was opened for.
+    pub(crate) fn take_chosen(&mut self) {
+        let Some(path) = self.mixer.chosen.borrow_mut().drain(..).next() else { return };
+        let Some((fx, node)) = self.mixer.choosing.take() else { return };
+        self.run_command("fx.set_file", json!({ "fx": fx.to_string(), "path": path.to_string_lossy(), "node": node }));
     }
 
     /// Whether the lower zone shows the mixer.

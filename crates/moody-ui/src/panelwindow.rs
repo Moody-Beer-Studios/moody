@@ -20,6 +20,7 @@ use crate::mixer::MIN_LOWER_H;
 use crate::panel::Lower;
 use crate::pointer::Hand;
 use eframe::egui::{self, Pos2, Vec2, vec2};
+use moody_model::FxId;
 
 pub(crate) const UNDOCK: &str = "view.undock_panel";
 pub(crate) const DOCK: &str = "view.dock_panel";
@@ -71,6 +72,8 @@ pub(crate) struct Out {
 pub(crate) enum Second {
     Panel(Lower),
     Comments,
+    /// A pedal board's window (`mixer/window.rs`), as a plug-in's editor has one.
+    Board(FxId),
 }
 
 impl Second {
@@ -78,7 +81,7 @@ impl Second {
     fn slot(self) -> usize {
         match self {
             Second::Panel(lower) => lower.slot().unwrap_or_default(),
-            Second::Comments => SLOTS,
+            Second::Comments | Second::Board(_) => SLOTS,
         }
     }
 }
@@ -118,6 +121,18 @@ pub(crate) struct Outs {
     pub(crate) windows: bool,
     pub(crate) focused: bool,
     was_over: bool,
+    /// The pedal boards' windows: each one's hand, the presses it was told of, and where
+    /// and how big it was asked to be.
+    boards: Vec<BoardOut>,
+    /// The board whose window is to come to the front.
+    pub(crate) raise_board: Option<FxId>,
+}
+
+struct BoardOut {
+    fx: FxId,
+    hand: Hand,
+    told: u64,
+    built: bool,
 }
 
 impl Outs {
@@ -139,6 +154,7 @@ impl Outs {
     /// Gestures that are not in the table fail in the panels' windows too: the tests'.
     pub(crate) fn strict(&mut self) {
         self.hands.iter_mut().for_each(|hand| hand.strict = true);
+        self.boards.iter_mut().for_each(|b| b.hand.strict = true);
     }
 
     /// As the view file keeps them: the panel's name, whether its window is shown, where
@@ -295,17 +311,28 @@ impl App {
     /// to the others, and one of another window since it last looked is a press elsewhere.
     fn told_of_presses(&mut self, window: Option<Second>) {
         let me = window.map_or(0, |window| window.slot() + 1);
+        let told = match window {
+            Some(Second::Board(fx)) => self.out.boards.iter().find(|b| b.fx == fx).map_or(0, |b| b.told),
+            _ => self.out.told[me],
+        };
         if self.hand.went_down() {
             self.out.presses += 1;
             self.out.press_in = window;
-        } else if self.out.told[me] < self.out.presses && self.out.press_in != window {
+        } else if told < self.out.presses && self.out.press_in != window {
             self.hand.pressed_elsewhere();
             // A menu is drawn in one window: a press in another closes it.
             if self.out.menu_in == window {
                 self.context = None;
             }
         }
-        self.out.told[me] = self.out.presses;
+        match window {
+            Some(Second::Board(fx)) => {
+                if let Some(b) = self.out.boards.iter_mut().find(|b| b.fx == fx) {
+                    b.told = self.out.presses;
+                }
+            }
+            _ => self.out.told[me] = self.out.presses,
+        }
     }
 
     /// The windows of the panels that live in one and are shown, after the main window's
@@ -358,13 +385,62 @@ impl App {
                 ctx.show_viewport_immediate(id, builder, |ui, _| self.second_window(ui, Second::Comments));
             }
         }
+        self.board_windows_ui(ctx);
+    }
+
+    /// The pedal boards' windows of their own, each named after its board and track.
+    fn board_windows_ui(&mut self, ctx: &egui::Context) {
+        let shown = self.mixer.own_windows();
+        self.out.boards.retain(|b| shown.contains(&b.fx));
+        for fx in shown {
+            if !self.out.boards.iter().any(|b| b.fx == fx) {
+                let mut hand = Hand::default();
+                hand.strict = self.hand.strict;
+                self.out.boards.push(BoardOut { fx, hand, told: self.out.presses, built: false });
+            }
+            let Some(at) = self.out.boards.iter().position(|b| b.fx == fx) else { continue };
+            let bar_h = if self.title_bar { crate::titlebar::HEIGHT } else { 0.0 };
+            let mut builder = self
+                .dressed(egui::ViewportBuilder::default())
+                .with_title(self.board_window_title(fx))
+                .with_min_inner_size([crate::mixer::board::BOARD_LEAST_W, 360.0]);
+            if !self.out.boards[at].built {
+                self.out.boards[at].built = true;
+                builder = builder.with_inner_size([crate::mixer::board::BOARD_W, crate::mixer::board::BOARD_MOST_H + bar_h]);
+            }
+            let id = egui::ViewportId::from_hash_of(("board", fx));
+            if self.out.raise_board == Some(fx) {
+                self.out.raise_board = None;
+                ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
+            }
+            ctx.show_viewport_immediate(id, builder, |ui, _| self.second_window(ui, Second::Board(fx)));
+        }
+    }
+
+    /// A board's window's title: the board's name and its track's, which tells two apart.
+    pub(crate) fn board_window_title(&self, fx: FxId) -> String {
+        let name = crate::mixer::fx_title(self, fx).unwrap_or_else(|| "Pedal board".into());
+        let owner = self.find_fx(fx).map_or(String::new(), |(chain, _)| self.fx_place_name(chain, fx));
+        if owner.is_empty() { name } else { format!("{name} — {owner}") }
+    }
+
+    /// The hand of `window` stands in for the main one's, or goes back.
+    fn swap_hand(&mut self, window: Second) {
+        match window {
+            Second::Board(fx) => {
+                if let Some(b) = self.out.boards.iter_mut().find(|b| b.fx == fx) {
+                    std::mem::swap(&mut self.hand, &mut b.hand);
+                }
+            }
+            _ => std::mem::swap(&mut self.hand, &mut self.out.hands[window.slot()]),
+        }
     }
 
     /// The frame of a window of its own: a panel's, or the Comments window.
     fn second_window(&mut self, ui: &mut egui::Ui, window: Second) {
         let slot = window.slot();
         let ctx = ui.ctx().clone();
-        std::mem::swap(&mut self.hand, &mut self.out.hands[slot]);
+        self.swap_hand(window);
         self.hand.read(&ctx);
         self.told_of_presses(Some(window));
         let typed = |event: &&egui::Event| {
@@ -391,14 +467,16 @@ impl App {
         let had_menu = self.context.is_some();
         if self.title_bar_shown(&ctx) {
             let title = match window {
-                Second::Panel(lower) => title(lower),
-                Second::Comments => "Comments",
+                Second::Panel(lower) => title(lower).to_string(),
+                Second::Comments => "Comments".to_string(),
+                Second::Board(fx) => self.board_window_title(fx),
             };
-            self.second_title_bar(ui, title);
+            self.second_title_bar(ui, &title);
         }
         match window {
             Second::Panel(lower) => self.lower_panel(ui, lower),
             Second::Comments => self.comment_window(ui),
+            Second::Board(fx) => self.board_window(ui, fx),
         }
         if self.context.is_some() && !had_menu {
             self.out.menu_in = Some(window);
@@ -407,10 +485,17 @@ impl App {
             self.context_ui(&ctx);
         }
         self.press_is_placed();
-        std::mem::swap(&mut self.hand, &mut self.out.hands[slot]);
+        self.swap_hand(window);
         let out = match window {
             Second::Panel(_) => &mut self.out.panels[slot],
             Second::Comments => &mut self.out.comments,
+            Second::Board(fx) => {
+                // Its own close button closes the board's window.
+                if close {
+                    self.mixer.close_fx_window(fx);
+                }
+                return;
+            }
         };
         if let Some(out) = out {
             out.pos = place.0.or(out.pos);

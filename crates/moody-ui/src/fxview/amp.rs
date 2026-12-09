@@ -85,10 +85,10 @@ pub(crate) fn draw_amp(
                 )
             }
             (Some(name), None) => (name, "could not be read".to_string()),
-            (None, _) => ("Capture".to_string(), "drop a .nam file here".to_string()),
+            (None, _) => ("Capture".to_string(), "click to choose a .nam file, or drop one".to_string()),
         }
     } else {
-        (amp::MODELS[model].to_string(), "Moody's own · drop a .nam file here".to_string())
+        (amp::MODELS[model].to_string(), "Moody's own · click for a .nam capture".to_string())
     };
     painter.text(pos2(area.left() + 6.0, area.top() + 4.0), Align2::LEFT_TOP, name, FontId::proportional(11.0), t.text);
     let ink = if model == amp::CAPTURE && !has { t.accent } else { t.faint };

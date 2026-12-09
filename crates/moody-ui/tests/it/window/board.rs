@@ -6,7 +6,10 @@ use moody_model::board::{Board, Cable, IN, OUT};
 
 /// A track with a pedal board holding an overdrive and a chorus in a row, its window open.
 fn board_rig(test: &str) -> (Rig, FxId) {
-    let mut rig = Rig::new(test);
+    board_rig_on(Rig::new(test))
+}
+
+fn board_rig_on(mut rig: Rig) -> (Rig, FxId) {
     rig.on_track(0, "fx.add", serde_json::json!({ "kind": "board" }));
     let fx = rig.tracks()[0].props.fx[0].id;
     let add = |rig: &mut Rig, kind: &str, x: f64, into: &str| {
@@ -237,4 +240,110 @@ fn control_by_midi_ties_a_row_to_the_next_controller_and_a_light_to_a_note() {
     assert!(board_of(&rig).node(3).unwrap().on, "tying it does not turn it over");
     send(&mut rig, [0x90, 60, 100]);
     assert!(!board_of(&rig).node(3).unwrap().on, "the note turns it off");
+}
+
+#[test]
+fn a_pedal_board_opens_in_a_window_of_its_own_where_the_system_gives_windows() {
+    let mut rig = Rig::new("board-own-window");
+    rig.own_windows();
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "board" }));
+    let fx = rig.tracks()[0].props.fx[0].id;
+    let args = serde_json::json!({ "fx": fx.to_string(), "kind": "overdrive", "x": 80.0, "y": 120.0, "into": "in>out" });
+    rig.app.session_mut().run("board.add_node", args).unwrap();
+    rig.open_mixer();
+    rig.click(rig.strip(0).fx[0].1.center(), NONE);
+    rig.click(rig.mixer().params.unwrap().to_window.unwrap().center(), NONE);
+    let title = rig.windows().into_iter().find(|w| w.starts_with("Pedal board")).expect("a window of its own");
+    assert!(title.ends_with("Track 1") || title.contains('—'), "named after its track: {title}");
+    // Nothing of it is drawn inside the main window.
+    let window = rig.app.fx_window(fx).unwrap();
+    assert!(rig.texts_in(window.rect).iter().all(|t| t != "Overdrive"), "{:?}", rig.texts_in(window.rect));
+    rig.enter(&title);
+    let window = rig.app.fx_window(fx).unwrap();
+    let said = rig.texts_in(window.params.board.as_ref().unwrap().canvas);
+    assert!(said.contains(&"Overdrive".to_string()), "{said:?}");
+    // Its nodes answer that window's pointer.
+    rig.click(node(&rig, fx, 2).rect.center(), NONE);
+    assert_eq!(rig.app.fx_window(fx).unwrap().params.rows[0].0, "n2.drive");
+    let light = node(&rig, fx, 2).light.unwrap().center();
+    rig.click(light, NONE);
+    assert!(!board_of(&rig).node(2).unwrap().on, "the overdrive is off");
+    rig.look("own");
+}
+
+#[test]
+fn a_double_click_on_the_board_s_ground_adds_an_fx_there_and_on_a_cable_into_it() {
+    let (mut rig, fx) = board_rig("board-double-ground");
+    let canvas = rig.app.fx_window(fx).unwrap().params.board.unwrap().canvas;
+    // Off every cable: the fx goes where the board was pressed, joined to nothing.
+    let free = pos2(canvas.left() + 400.0, canvas.bottom() - 40.0);
+    rig.double_click(free);
+    assert!(rig.app.palette_choices().is_some(), "the palette asks which fx");
+    rig.text("Tremolo");
+    rig.key(Key::Enter, NONE);
+    let board = board_of(&rig);
+    let added = board.nodes.iter().find(|n| n.kind.name() == "tremolo").expect("a tremolo").id;
+    assert!(board.cables.iter().all(|c| c.from != added && c.to != added), "joined to nothing: {:?}", board.cables);
+    let drawn = node(&rig, fx, added).rect;
+    assert!(drawn.contains(free) || (drawn.center() - free).length() < 12.0, "where it was pressed: {drawn:?} {free:?}");
+    // On the cable between the overdrive and the chorus: into it.
+    let (a, b) = (node(&rig, fx, 2).outs[0], node(&rig, fx, 3).ins[0]);
+    rig.double_click(pos2((a.x + b.x) * 0.5, (a.y + b.y) * 0.5));
+    rig.text("Phaser");
+    rig.key(Key::Enter, NONE);
+    let board = board_of(&rig);
+    let phaser = board.nodes.iter().find(|n| n.kind.name() == "phaser").expect("a phaser").id;
+    assert!(board.cables.contains(&Cable::new(2, 0, phaser, 0)) && board.cables.contains(&Cable::new(phaser, 0, 3, 0)));
+    assert!(!board.cables.contains(&Cable::new(2, 0, 3, 0)));
+}
+
+#[test]
+fn a_node_s_picture_is_under_the_board_and_an_amp_s_takes_a_nam_file() {
+    let (mut rig, fx) = board_rig_on(Rig::simulated("board-picture", vec![wav("board-picture-one.wav")]));
+    let args = serde_json::json!({ "fx": fx.to_string(), "kind": "amp", "x": 560.0, "y": 120.0, "into": "3>out" });
+    rig.app.session_mut().run("board.add_node", args).unwrap();
+    rig.frame(vec![], NONE);
+    let amp = board_of(&rig).nodes.iter().find(|n| n.kind.name() == "amp").unwrap().id;
+    rig.click(node(&rig, fx, amp).rect.center(), NONE);
+    let window = rig.app.fx_window(fx).unwrap();
+    let view = window.params.view.expect("the amp's picture");
+    let rows = window.params.rows.iter().map(|(_, r)| *r).fold(eframe::egui::Rect::NOTHING, |a, r| a.union(r));
+    assert!(view.right() < rows.left(), "at the left of its rows: {view:?} {rows:?}");
+    let texts = rig.texts_in(view);
+    assert!(texts.iter().any(|t| t == "Moody's own · click for a .nam capture"), "{texts:?}");
+    // A click asks for the file; the rig has no chooser, so it says to drop one.
+    rig.click(view.center(), NONE);
+    assert!(rig.app.message().contains(".nam"), "{}", rig.app.message());
+    let file = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("board-picture-plexi.nam");
+    let nam = r#"{"version":"0.5.4","architecture":"Linear","config":{"receptive_field":2,"bias":false},"weights":[0.5,0.25],"sample_rate":48000}"#;
+    std::fs::write(&file, nam).unwrap();
+    let tracks = rig.tracks().len();
+    rig.drop_file(&file, view.center());
+    let board = board_of(&rig);
+    let n = board.node(amp).unwrap();
+    assert_eq!(n.file.as_deref(), Some(file.to_string_lossy().as_ref()));
+    let moody_model::FxKind::Builtin { params, .. } = &n.kind else { panic!() };
+    assert_eq!(params.get("model"), Some(&(moody_dsp::fx::amp::CAPTURE as f64)));
+    assert_eq!(rig.tracks().len(), tracks, "the file is not a track");
+    rig.key(Key::Space, NONE);
+    rig.wait(0.5);
+    let view = rig.app.fx_window(fx).unwrap().params.view.unwrap();
+    let texts = rig.texts_in(view);
+    assert!(texts.iter().any(|t| t == "board-picture-plexi.nam"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "neural capture · Linear · 48 kHz"), "the board's amp plays it: {texts:?}");
+    rig.look_at("amp", rig.app.fx_window(fx).unwrap().rect);
+}
+
+#[test]
+fn the_board_s_face_says_how_a_value_comes_there_within_the_column() {
+    let mut rig = Rig::new("board-face-hint");
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "board" }));
+    rig.open_mixer();
+    rig.click(rig.strip(0).fx[0].1.center(), NONE);
+    let params = rig.mixer().params.unwrap();
+    let (rect, text) = rig.texts().into_iter().find(|(_, t)| t.starts_with("right-click a row")).expect("the hint");
+    assert_eq!(text, "right-click a row to keep it here", "whole");
+    assert!(params.rect.contains_rect(rect), "{rect:?} in {:?}", params.rect);
+    assert!(params.rows.iter().all(|(_, r)| !r.intersects(rect)), "clear of the rows");
+    rig.look_at("face", params.rect.expand(4.0));
 }
