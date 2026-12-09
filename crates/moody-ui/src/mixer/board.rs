@@ -3,8 +3,9 @@
 //! and its ports, cables drawn from an output to an input; under it a line of buttons (+ Add,
 //! Split, Mix) and the selected node's rows. A click on a node selects it; a drag moves it on
 //! a grid of 8; a drag from an output draws a cable to an input; a drag from an input pulls
-//! its cable off, to plug it in elsewhere or let it go; a click on a light switches the node,
-//! and with ⌘ leaves it on alone with the amps, cabs and tuner.
+//! its cable off, to plug it in elsewhere; a cable let go on the ground opens the palette for
+//! a node to go there, wired. A click on a light switches the node; a click on a cable
+//! selects it, and ⌫ takes it away.
 
 use super::*;
 use crate::gestures::Kind;
@@ -30,8 +31,10 @@ const ROUTE_W: f32 = 72.0;
 const JACK_W: f32 = 64.0;
 const NODE_H: f32 = 58.0;
 const PORT_R: f32 = 5.0;
-/// What a port answers within, points from its centre.
-const PORT_REACH: f32 = 9.0;
+/// What a port answers within, points from its centre: the nearest port within it.
+const PORT_REACH: f32 = 13.0;
+/// What a cable answers within, points from its line.
+const CABLE_REACH: f32 = 7.0;
 /// The room In takes at the left: nodes are placed from its right.
 const LEFT: f32 = 16.0 + JACK_W + 24.0;
 
@@ -45,6 +48,8 @@ pub struct BoardLayout {
     pub remove: Rect,
     pub head: Rect,
     pub nodes: Vec<NodeBox>,
+    /// Each cable with the points of its line.
+    pub cables: Vec<(Cable, Vec<Pos2>)>,
     /// The mark before each row, by its value's key: a click shows it on the board's face.
     pub marks: Vec<(&'static str, Rect)>,
 }
@@ -69,6 +74,7 @@ pub(crate) enum BoardHit {
     In(u32, u8),
     Light(u32),
     Node(u32),
+    Cable(Cable),
     Ground,
 }
 
@@ -224,6 +230,29 @@ fn port_text(node: u32, port: u8) -> String {
     if port == 0 { node } else { format!("{node}.{port}") }
 }
 
+/// "2.1>5", as the board's actions take a cable.
+fn cable_text(c: Cable) -> String {
+    format!("{}>{}", port_text(c.from, c.out), port_text(c.to, c.input))
+}
+
+/// The cable whose line passes within reach of `p`: the nearest.
+fn cable_at(layout: &BoardLayout, p: Pos2) -> Option<Cable> {
+    layout
+        .cables
+        .iter()
+        .map(|(c, points)| (*c, points.windows(2).map(|w| distance_to_segment(p, w[0], w[1])).fold(f32::INFINITY, f32::min)))
+        .filter(|(_, d)| *d < CABLE_REACH)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(c, _)| c)
+}
+
+/// Where a node goes that is put down at `p`: centred on it, on the grid.
+fn drop_place(layout: &BoardLayout, p: Pos2) -> (f32, f32) {
+    let at = p - (layout.canvas.min + vec2(LEFT, 12.0)) - vec2(NODE_W, NODE_H) * 0.5;
+    let most_y = CANVAS_H - NODE_H - 24.0;
+    (((at.x / 8.0).round() * 8.0).max(0.0), ((at.y / 8.0).round() * 8.0).clamp(0.0, most_y))
+}
+
 impl App {
     /// The board's parts in its window's panel, with rows below them in `list`.
     pub(super) fn board_layout(&self, slot: &FxSlot, rect: Rect) -> BoardLayout {
@@ -238,7 +267,16 @@ impl App {
             MixPress::BoardNode { fx, node, to, moved: true, .. } if *fx == slot.id => Some((*node, *to)),
             _ => None,
         };
-        let nodes = node_boxes(&slot.board(), canvas, moving);
+        let board = slot.board();
+        let nodes = node_boxes(&board, canvas, moving);
+        let cables = board
+            .cables
+            .iter()
+            .filter_map(|c| {
+                let (a, b) = (port_of(&nodes, c.from, true, c.out)?, port_of(&nodes, c.to, false, c.input)?);
+                Some((*c, cable_points(a, b)))
+            })
+            .collect();
         BoardLayout {
             canvas,
             add: button(0, 58.0),
@@ -247,6 +285,7 @@ impl App {
             remove: button(3, 58.0),
             head,
             nodes,
+            cables,
             marks: Vec::new(),
         }
     }
@@ -264,13 +303,19 @@ impl App {
         if !layout.canvas.contains(p) {
             return None;
         }
-        for b in layout.nodes.iter().rev() {
-            if let Some(k) = b.outs.iter().position(|q| (*q - p).length() < PORT_REACH) {
-                return Some(BoardHit::Out(b.id, k as u8));
-            }
-            if let Some(k) = b.ins.iter().position(|q| (*q - p).length() < PORT_REACH) {
-                return Some(BoardHit::In(b.id, k as u8));
-            }
+        // The nearest port within reach: a Mix's inputs lie closer together than that.
+        let port = layout
+            .nodes
+            .iter()
+            .flat_map(|b| {
+                let outs = b.outs.iter().enumerate().map(|(k, q)| (BoardHit::Out(b.id, k as u8), *q));
+                outs.chain(b.ins.iter().enumerate().map(|(k, q)| (BoardHit::In(b.id, k as u8), *q)))
+            })
+            .map(|(hit, q)| (hit, (q - p).length()))
+            .filter(|(_, d)| *d < PORT_REACH)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((hit, _)) = port {
+            return Some(hit);
         }
         for b in layout.nodes.iter().rev() {
             if b.light.is_some_and(|l| l.expand(2.0).contains(p)) {
@@ -279,6 +324,9 @@ impl App {
             if b.rect.contains(p) {
                 return Some(BoardHit::Node(b.id));
             }
+        }
+        if let Some(c) = cable_at(layout, p) {
+            return Some(BoardHit::Cable(c));
         }
         Some(BoardHit::Ground)
     }
@@ -297,6 +345,7 @@ impl App {
             BoardHit::In(..) => places::BOARD_INPUT,
             BoardHit::Light(_) => places::BOARD_LIGHT,
             BoardHit::Node(_) => places::BOARD_NODE,
+            BoardHit::Cable(_) => places::BOARD_CABLE,
             BoardHit::Ground => places::BOARD_GROUND,
         })
     }
@@ -318,11 +367,14 @@ impl App {
             return self.board_button(fx, &board, sel, layout, p);
         }
         let Some(hit) = self.board_hit(layout, p) else { return false };
+        // A cable stays selected only while it is clicked again.
+        if !matches!(hit, BoardHit::Cable(_)) {
+            self.mixer.board_cable = None;
+        }
         match hit {
             BoardHit::Light(node) => {
                 self.does(Kind::Click);
-                let only = self.hand.mods_at_press().command;
-                self.act("board.toggle_node", json!({ "fx": fx.to_string(), "node": node, "only": only }));
+                self.act("board.toggle_node", json!({ "fx": fx.to_string(), "node": node }));
             }
             BoardHit::Node(node) if self.double(Clicked::BoardNode(fx, node), now) => {
                 // A plug-in's node opens its own editor.
@@ -346,23 +398,36 @@ impl App {
                 };
                 self.mixer.press = MixPress::BoardWire { fx, from: (cable.from, cable.out), unplug: Some(cable), now: p };
             }
-            BoardHit::Ground if self.double(Clicked::BoardGround(fx), now) => {
-                // The palette chooses an fx to go there: into the cable under the pointer,
-                // where there is one.
+            BoardHit::Cable(c) if self.double(Clicked::BoardCable(fx), now) => {
+                // The palette chooses an fx to go into the cable, where it was pressed.
                 self.does(Kind::Double);
-                let origin = layout.canvas.min + vec2(LEFT, 12.0);
-                let at = p - origin - vec2(NODE_W, NODE_H) * 0.5;
-                let into = self
-                    .cable_at(&board, layout, p)
-                    .map(|c| format!("{}>{}", port_text(c.from, c.out), port_text(c.to, c.input)));
-                let (x, y) = (((at.x / 8.0).round() * 8.0).max(0.0), ((at.y / 8.0).round() * 8.0).max(0.0));
-                let given = json!({ "fx": fx.to_string(), "x": x, "y": y, "into": into.unwrap_or_default() });
-                self.run_menu_with("board.add_node", given);
-                self.palette_in_board(fx);
+                self.mixer.board_cable = None;
+                let (x, y) = drop_place(layout, p);
+                self.choose_board_node(json!({ "fx": fx.to_string(), "x": x, "y": y, "into": cable_text(c) }));
             }
-            BoardHit::Ground => {}
+            BoardHit::Cable(c) => {
+                self.does(Kind::Click);
+                self.mixer.board_cable = Some((fx, c));
+            }
+            BoardHit::Ground if self.double(Clicked::BoardGround(fx), now) => {
+                // The palette chooses an fx to go there, joined to nothing.
+                self.does(Kind::Double);
+                let (x, y) = drop_place(layout, p);
+                self.choose_board_node(json!({ "fx": fx.to_string(), "x": x, "y": y }));
+            }
+            BoardHit::Ground => self.does(Kind::Click),
         }
         true
+    }
+
+    /// The palette, to choose a node for the board with `given` (its place, and what it is
+    /// wired to), drawn in the board's own window where it has one.
+    fn choose_board_node(&mut self, given: serde_json::Value) {
+        let fx = given["fx"].as_str().and_then(|f| f.parse::<FxId>().ok());
+        self.run_menu_with("board.add_node", given);
+        if let Some(fx) = fx {
+            self.palette_in_board(fx);
+        }
     }
 
     /// A palette just opened from the window of the board `fx` is drawn in that window,
@@ -374,12 +439,18 @@ impl App {
     }
 
     /// Backspace or Delete while the board `keys` names was pressed last: the selected
-    /// node goes, as Remove takes it. Whether there was such a board.
+    /// cable goes, or else the selected node, as Remove takes it. Whether there was such a
+    /// board.
     pub(crate) fn delete_board_node(&mut self) -> bool {
         let Some(fx) = self.mixer.board_keys else { return false };
         if self.fx_window(fx).is_none() {
             self.mixer.board_keys = None;
             return false;
+        }
+        if let Some((_, c)) = self.mixer.board_cable.take().filter(|(f, _)| *f == fx) {
+            let (from, to) = (port_text(c.from, c.out), port_text(c.to, c.input));
+            self.act("board.disconnect", json!({ "fx": fx.to_string(), "from": from, "to": to }));
+            return true;
         }
         match self.board_node(fx) {
             IN | OUT => self.message = "In and Out stay on the board".into(),
@@ -391,30 +462,13 @@ impl App {
         true
     }
 
-    /// The cable that passes within a few points of `p`: the nearest.
-    fn cable_at(&self, board: &Board, layout: &BoardLayout, p: Pos2) -> Option<Cable> {
-        const NEAR: f32 = 10.0;
-        let boxes = &layout.nodes;
-        board
-            .cables
-            .iter()
-            .filter_map(|c| {
-                let (a, b) = (port_of(boxes, c.from, true, c.out)?, port_of(boxes, c.to, false, c.input)?);
-                let points = cable_points(a, b);
-                let d = points.windows(2).map(|w| distance_to_segment(p, w[0], w[1])).fold(f32::INFINITY, f32::min);
-                (d < NEAR).then_some((*c, d))
-            })
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(c, _)| c)
-    }
-
     /// The buttons under the board. Add: an fx chosen in the palette, after the selected
     /// node in its first cable out, as Split puts a Split; Mix puts a Mix before it, in its
     /// first cable in; Remove takes it away.
     fn board_button(&mut self, fx: FxId, board: &Board, sel: u32, layout: &BoardLayout, p: Pos2) -> bool {
         let out = board.cables.iter().find(|c| c.from == sel).copied();
         let into = board.cables.iter().find(|c| c.to == sel).copied();
-        let text = |c: Cable| format!("{}>{}", port_text(c.from, c.out), port_text(c.to, c.input));
+        let text = cable_text;
         let (x, y) = self.free_place(board, layout, sel);
         let mut given = json!({ "fx": fx.to_string(), "x": x, "y": y, "into": out.map(text).unwrap_or_default() });
         if layout.remove.contains(p) {
@@ -503,27 +557,49 @@ impl App {
             }
             MixPress::BoardWire { fx, from, unplug, .. } => {
                 let Some(layout) = self.fx_window(fx).and_then(|w| w.params.board) else { return };
-                let onto = at.and_then(|p| match self.board_hit(&layout, p) {
+                let Some((_, slot)) = self.find_fx(fx) else { return };
+                let board = slot.board().into_owned();
+                let hit = at.and_then(|p| self.board_hit(&layout, p));
+                // On a node's box: its first input with nothing in it, else its first.
+                let free_input = |node: u32| {
+                    let ins = board.ports(node).1;
+                    (ins > 0).then(|| {
+                        let taken = |k: u8| board.cables.iter().any(|c| c.to == node && c.input == k && Some(*c) != unplug);
+                        (node, (0..ins).find(|k| !taken(*k)).unwrap_or(0))
+                    })
+                };
+                let onto = match hit {
                     Some(BoardHit::In(node, input)) => Some((node, input)),
+                    Some(BoardHit::Node(node) | BoardHit::Light(node)) if node != from.0 => free_input(node),
                     _ => None,
-                });
+                };
                 let args = |to: (u32, u8)| {
                     let mut args =
                         json!({ "fx": fx.to_string(), "from": port_text(from.0, from.1), "to": port_text(to.0, to.1) });
                     if let Some(c) = unplug {
-                        args["unplug"] = json!(format!("{}>{}", port_text(c.from, c.out), port_text(c.to, c.input)));
+                        args["unplug"] = json!(cable_text(c));
                     }
                     args
                 };
-                match (onto, unplug) {
+                match (onto, hit, unplug) {
                     // Back where it was: nothing changes.
-                    (Some(to), Some(c)) if (c.to, c.input) == to => {}
-                    (Some(to), _) => self.act("board.connect", args(to)),
-                    (None, Some(c)) => self.act(
+                    (Some(to), _, Some(c)) if (c.to, c.input) == to => {}
+                    (Some(to), ..) => self.act("board.connect", args(to)),
+                    // On the ground, or on a cable: a new node goes there, the cable into it.
+                    (None, Some(BoardHit::Ground | BoardHit::Cable(_)), _) => {
+                        let (x, y) = drop_place(&layout, at.expect("a hit has a point"));
+                        let mut given = json!({ "fx": fx.to_string(), "x": x, "y": y, "from": port_text(from.0, from.1) });
+                        if let Some(c) = unplug {
+                            given["unplug"] = json!(cable_text(c));
+                        }
+                        self.choose_board_node(given);
+                    }
+                    // Off the board: a cable pulled off its input is taken away.
+                    (None, None, Some(c)) => self.act(
                         "board.disconnect",
                         json!({ "fx": fx.to_string(), "from": port_text(c.from, c.out), "to": port_text(c.to, c.input) }),
                     ),
-                    (None, None) => {}
+                    _ => {}
                 }
             }
             _ => {}
@@ -548,20 +624,30 @@ impl App {
         }
         let sel = self.board_node(fx);
         let boxes = &layout.nodes;
-        // Cables first, under the nodes; those of the selected node lit.
-        for c in &board.cables {
-            let (Some(a), Some(b)) = (port_of(boxes, c.from, true, c.out), port_of(boxes, c.to, false, c.input)) else {
-                continue;
-            };
+        let chosen = self.mixer.board_cable.filter(|(f, _)| *f == fx).map(|(_, c)| c);
+        let pointer = self.mixer.windows.over.filter(|(f, _)| *f == fx).map(|(_, p)| p);
+        let under = pointer.filter(|_| matches!(self.mixer.press, MixPress::None)).and_then(|p| cable_at(layout, p));
+        // Cables first, under the nodes; those of the selected node lit, the selected cable
+        // thicker with a glow, the one under the pointer a little brighter.
+        for (c, points) in &layout.cables {
             if let MixPress::BoardWire { fx: f, unplug: Some(u), .. } = &self.mixer.press
                 && *f == fx
                 && u == c
             {
                 continue;
             }
+            if chosen == Some(*c) {
+                painter.add(egui::Shape::line(points.clone(), Stroke::new(7.0, t.accent.gamma_multiply(0.25))));
+                painter.add(egui::Shape::line(points.clone(), Stroke::new(3.0, t.accent)));
+                continue;
+            }
             let hot = c.from == sel || c.to == sel;
-            let ink = if hot { t.accent } else { t.dim.gamma_multiply(0.8) };
-            painter.add(egui::Shape::line(cable_points(a, b), Stroke::new(if hot { 2.2 } else { 1.6 }, ink)));
+            let ink = match (hot, under == Some(*c)) {
+                (true, _) => t.accent,
+                (false, true) => t.text,
+                (false, false) => t.dim.gamma_multiply(0.8),
+            };
+            painter.add(egui::Shape::line(points.clone(), Stroke::new(if hot { 2.2 } else { 1.6 }, ink)));
         }
         if let MixPress::BoardWire { fx: f, from, now, .. } = &self.mixer.press
             && *f == fx
@@ -575,10 +661,9 @@ impl App {
         }
         painter.rect_stroke(canvas, 4.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
         // The line under the board: what to do, and the buttons.
-        let hint = "drag a node to move it · drag from an output ● to an input to wire it · click a light to switch it, ⌘ to hear it alone · double-click to add · ⌫ removes";
+        let hint = "drag a node to move it · drag from an output ● to an input to wire it, or to the ground for a new node · click a light to switch it · click a cable or a node, ⌫ removes it · double-click to add";
         let small = FontId::proportional(10.0);
         painter.text(pos2(canvas.left() + 2.0, layout.add.center().y), Align2::LEFT_CENTER, hint, small.clone(), t.faint);
-        let pointer = self.mixer.windows.over.filter(|(f, _)| *f == fx).map(|(_, p)| p);
         for (rect, word) in [(layout.add, "+ Add"), (layout.split, "Split"), (layout.mix, "Mix"), (layout.remove, "Remove")] {
             crate::kit::button::text(painter, t, rect, word, State::hovered(rect, pointer), false);
         }
@@ -589,7 +674,7 @@ impl App {
             id => match board.node(id) {
                 Some(n) => {
                     let title = node_title(&n.kind);
-                    let state = if n.on { "on · ⌘-click its light to hear it alone" } else { "off" };
+                    let state = if n.on { "on" } else { "off" };
                     (title, state.to_string())
                 }
                 None => (String::new(), String::new()),
