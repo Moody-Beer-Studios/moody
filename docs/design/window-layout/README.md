@@ -2,14 +2,22 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 230 on 2026-12-09 (`#trackpad-notes`: as built; `#guitar` as Version 229 had it).
+Pulled from Version 231 on 2026-12-09 (the board: a card per feature, designs only).
 
-The artifact is the source of truth. Comments made on it in Claude Desktop fix it there,
-so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
+The artifact is the source of truth for the design. Comments made on it in Claude Desktop fix it
+there, so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
 see CLAUDE.md, "The design page").
 
-- `index.html`: the written sections, section by section (`<section id="audio">`).
-- `page.css`: the styles of the page and of the mock.
+It holds designs only. What is built of each feature is in `../STATUS.md`; the details for whoever
+builds it (sizes, the code, gestures, tests) in `../details/<id>.md`.
+
+- `index.html`: the frame: the board, a card or the log is drawn into it by `board.js`, and the mock
+  sits under it (or in a card, under its title). `board.css` styles the board, `page.css` the mock.
+- `features/<id>.html`: a card per feature, `<article data-area data-status data-date>`. Status is
+  `proposal` (waiting on the user), `part` (decided, a part still proposed) or `decided`. The card
+  has its title, a line, `.tries` (the mock's states, `DEMOS` names), `.what`, `ul.decided` (each
+  `li` with `data-date`: the decision log is made of these) and `ul.todo` (open design questions).
+  `features/list.json` lists the ids.
 - `mock/`: the mock's script, in parts loaded in order by `index.html`. They share one scope:
   a name declared in one part is seen in the others. Each part starts with what it holds.
 
@@ -18,4 +26,4 @@ this browser": claude.ai's viewer does not serve an artifact of several files th
 2026-11-25). Locally every browser shows it.
 
 To look at it locally, serve `docs/design` (the `design-page` launch configuration) and open
-`/window-layout/`.
+`/window-layout/`. A card is `/window-layout/#<id>`, the log `#log`.

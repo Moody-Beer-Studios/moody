@@ -43,10 +43,11 @@ These are the tie-breakers for every later decision.
 
 One window, four zones.
 
-**How the window looks is drawn in the design page**, `docs/design/window-layout/index.html` (a
-pulled copy of the artifact named in `CLAUDE.md`). The page has the sizes, the visual states,
-the tables of gestures and the defaults, section by section (`<section id="items">`), and
-says for each part whether it is as built or a proposal. Every pointer gesture, place by
+**How the window looks is drawn in the design page**, `docs/design/window-layout/` (a pulled
+copy of the artifact named in `CLAUDE.md`): a card per feature with its design and decisions.
+The sizes, the visual states, the tables of gestures and the defaults are in
+`docs/design/details/<id>.md` (`details/items.md`), and what of each is built in
+`docs/design/STATUS.md`. Every pointer gesture, place by
 place, is a line of the table in `crates/moody-ui/src/gestures`, which the window goes by;
 `docs/design/pointer-gestures.html` is that table as a page, written from it. This document has the rules and
 the reasons for them. Where the two disagree about what the app does today, the code
