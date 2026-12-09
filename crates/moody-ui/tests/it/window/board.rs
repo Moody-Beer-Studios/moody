@@ -565,4 +565,10 @@ fn a_narrow_board_window_keeps_its_buttons_clear_and_shows_how_it_is_played_on_i
     rig.click(node(&rig, fx, 2).rect.center(), NONE);
     rig.look_at("selected", node(&rig, fx, 2).rect.expand(8.0));
     rig.look_at("unselected", node(&rig, fx, 3).rect.expand(8.0));
+    // Zoomed in, the corners show.
+    let under = node(&rig, fx, 3).rect.center();
+    turn(&mut rig, under, vec2(0.0, 400.0), CMD);
+    assert!(board_layout(&rig, fx).view.zoom > 1.9);
+    rig.look_at("selected-zoomed", node(&rig, fx, 2).rect.expand(8.0));
+    rig.look_at("unselected-zoomed", node(&rig, fx, 3).rect.expand(8.0));
 }
