@@ -238,3 +238,28 @@ fn a_second_render_that_reuses_the_playing_instances_waits_for_the_first_and_one
     let heard = left(&s.wait(0.5));
     assert!(heard[RATE as usize / 4..].iter().all(|x| (x - 0.5).abs() < 1e-5), "it plays through it again");
 }
+
+/// A render that reuses the playing instances, started while another plug-in still loads: the
+/// engine's compile that lending sets off asks the factory for the loading one (MOODY-3, "RefCell
+/// already borrowed" when the plug-ins lent with their own state held).
+#[test]
+fn a_render_that_reuses_the_playing_instances_while_another_plugin_loads_does_not_panic() {
+    let mut s = Studio::new();
+    let track = s.track(s.dc, |_| {});
+    let fx = s.add_gain(track);
+    s.plugins.set_param(fx, PARAM_GAIN, 0.5);
+    s.wait(0.01);
+    s.act_now("fx.add", serde_json::json!({ "kind": CLAP.key, "track": track.to_string() }));
+    let dir = tempfile::tempdir().unwrap();
+    let cells = [(From::Track(track), Range::Song)];
+    let mut task = RenderTask::start(&s.plugins, job_with(&s, Instances::Playing, &cells, dir.path()), false);
+    let hung = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while !task.is_done() {
+        task.tick(true);
+        s.wait(0.005);
+        assert!(std::time::Instant::now() < hung, "the render never ended");
+    }
+    assert_eq!(task.results()[0].as_ref().unwrap().outcome, Outcome::Wrote);
+    s.wait(0.005);
+    assert!(!s.engine.lending());
+}

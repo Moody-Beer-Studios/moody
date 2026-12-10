@@ -359,7 +359,9 @@ fn pick_up(dir: &Path, reports: &Path, previous_log: Option<&Path>) -> usize {
 }
 
 /// What a macOS crash report says went wrong, in a line: the exception, and the function and
-/// library it happened in ("EXC_BAD_ACCESS (SIGSEGV) in process_block, Surge XT").
+/// library it happened in ("EXC_BAD_ACCESS (SIGSEGV) in process_block, Surge XT"). A helper
+/// that hosts a plug-in is the same program as Moody: said as one, as Moody went on without it,
+/// and so is a crash while it let go of its plug-in, when nothing was lost (MOODY-2).
 fn ips_summary(text: &str) -> String {
     // The first line is a header of its own; the rest is the report.
     let mut parts = text.splitn(2, '\n');
@@ -382,6 +384,13 @@ fn ips_summary(text: &str) -> String {
             (Some(symbol), None) => what += &format!(" in {symbol}"),
             (None, None) => {}
         }
+    }
+    // The helper's main thread serves Moody's asks; `Helper::quit` lets go of its plug-in.
+    let main = body["threads"].get(0).and_then(|t| t["frames"].as_array()).cloned().unwrap_or_default();
+    let on_main = |name: &str| main.iter().any(|f| f["symbol"].as_str().is_some_and(|s| s.contains(name)));
+    if on_main("serve_host_if_asked") {
+        let when = if on_main("6Helper4quit") { " as it let go of its plug-in" } else { "" };
+        return format!("a plug-in helper crashed{when} (Moody went on): {what}");
     }
     format!("{app} crashed: {what}")
 }
@@ -512,6 +521,25 @@ mod tests {
     fn a_system_crash_report_says_what_crashed_where() {
         assert_eq!(ips_summary(IPS), "moody crashed: EXC_BAD_ACCESS (SIGSEGV) in process_block, Surge XT");
         assert_eq!(ips_summary("not a report"), "moody crashed: a crash");
+    }
+
+    #[test]
+    fn a_crash_of_a_plugin_helper_is_told_from_one_of_moody() {
+        let main = |frames: &str| {
+            let body = format!(
+                r#"{{"procName":"moody","exception":{{"type":"EXC_BAD_ACCESS","signal":"SIGSEGV"}},"faultingThread":1,"threads":[{{"frames":[{frames}]}},{{"frames":[{{"imageIndex":1}}]}}],"usedImages":[{{"name":"moody"}},{{"name":"Helix Native"}}]}}"#
+            );
+            ips_summary(&format!("{{\"app_name\":\"moody\"}}\n{body}"))
+        };
+        let serving = r#"{"symbol":"_RNvNtNtCslrB6n0zlYj8_13moody_plugins6remote6helper5serve"},{"symbol":"_RNvNtCslrB6n0zlYj8_13moody_plugins6remote19serve_host_if_asked"}"#;
+        let quitting =
+            format!(r#"{{"symbol":"_RNvMNtNtCslrB6n0zlYj8_13moody_plugins6remote6helperNtB2_6Helper4quit"}},{serving}"#);
+        assert_eq!(main(serving), "a plug-in helper crashed (Moody went on): EXC_BAD_ACCESS (SIGSEGV) in Helix Native");
+        assert_eq!(
+            main(&quitting),
+            "a plug-in helper crashed as it let go of its plug-in (Moody went on): EXC_BAD_ACCESS (SIGSEGV) in Helix Native"
+        );
+        assert_eq!(main(r#"{"symbol":"_main"}"#), "moody crashed: EXC_BAD_ACCESS (SIGSEGV) in Helix Native");
     }
 
     #[test]
