@@ -606,79 +606,94 @@ impl Inner {
         self.workgroup_serial = self.workgroup_serial.wrapping_add(1).max(1);
         self.workgroup_serial
     }
+}
 
-    /// Gives back to the engine what the renders are done with, lets go of what those that
-    /// are over still ask for, and asks the engine for what the first loan wants.
-    fn serve_loans(&mut self, engine: &mut Engine) {
-        let mut loans = std::mem::take(&mut self.loans);
-        loans.retain(|loan| {
-            let loan = &mut *loan.borrow_mut();
-            for (id, fx) in std::mem::take(&mut loan.back) {
-                loan.out.retain(|out| *out != id);
-                self.give_back(engine, id, fx);
-            }
-            if !loan.over {
-                return true;
-            }
-            for (id, fx, _) in std::mem::take(&mut loan.lent) {
-                loan.out.retain(|out| *out != id);
-                self.give_back(engine, id, fx);
-            }
-            for id in std::mem::take(&mut loan.asked) {
-                engine.return_fx(id, None);
-            }
-            // One the render lost: the engine lets go of it, and its slot is made again.
-            for id in std::mem::take(&mut loan.out) {
-                engine.forget_fx(id);
-                engine.rebuild();
-            }
-            false
-        });
-        if let Some(loan) = loans.first() {
-            let loan = &mut *loan.borrow_mut();
-            for id in std::mem::take(&mut loan.asked) {
-                match engine.lend_fx(id) {
-                    Lend::Lent(fx, layout) => match self.live.get_mut(&id).filter(|l| l.handle.failure().is_none()) {
-                        Some(live) => {
-                            // Not told it renders offline: that activates it again, and it
-                            // renders as it plays.
-                            live.handle.set_rendering(true);
-                            loan.watches.extend(live.handle.watch());
-                            if live.handle.helper_pid().is_some() {
-                                let news = self.workgroup_news();
-                                let live = self.live.get_mut(&id).expect("just found");
-                                live.handle.join_workgroup(None, news);
+/// Gives back to the engine what the renders are done with, lets go of what those that are
+/// over still ask for, and asks the engine for what the first loan wants. `inner` is never
+/// borrowed across a call to the engine: one that compiles asks the factory for the slots it
+/// has no instance of, and the factory borrows it (MOODY-3).
+fn serve_loans(inner: &RefCell<Inner>, engine: &mut Engine) {
+    let mut loans = std::mem::take(&mut inner.borrow_mut().loans);
+    loans.retain(|loan| {
+        let loan = &mut *loan.borrow_mut();
+        for (id, fx) in std::mem::take(&mut loan.back) {
+            loan.out.retain(|out| *out != id);
+            give_back(inner, engine, id, fx);
+        }
+        if !loan.over {
+            return true;
+        }
+        for (id, fx, _) in std::mem::take(&mut loan.lent) {
+            loan.out.retain(|out| *out != id);
+            give_back(inner, engine, id, fx);
+        }
+        for id in std::mem::take(&mut loan.asked) {
+            engine.return_fx(id, None);
+        }
+        // One the render lost: the engine lets go of it, and its slot is made again.
+        for id in std::mem::take(&mut loan.out) {
+            engine.forget_fx(id);
+            engine.rebuild();
+        }
+        false
+    });
+    if let Some(loan) = loans.first() {
+        let loan = &mut *loan.borrow_mut();
+        for id in std::mem::take(&mut loan.asked) {
+            match engine.lend_fx(id) {
+                Lend::Lent(fx, layout) => {
+                    let lent = {
+                        let inner = &mut *inner.borrow_mut();
+                        match inner.live.get_mut(&id).filter(|l| l.handle.failure().is_none()) {
+                            Some(live) => {
+                                // Not told it renders offline: that activates it again, and
+                                // it renders as it plays.
+                                live.handle.set_rendering(true);
+                                loan.watches.extend(live.handle.watch());
+                                if live.handle.helper_pid().is_some() {
+                                    let news = inner.workgroup_news();
+                                    let live = inner.live.get_mut(&id).expect("just found");
+                                    live.handle.join_workgroup(None, news);
+                                }
+                                true
                             }
-                            loan.out.push(id);
-                            loan.lent.push((id, fx, layout));
+                            None => false,
                         }
+                    };
+                    if lent {
+                        loan.out.push(id);
+                        loan.lent.push((id, fx, layout));
+                    } else {
                         // Its helper is gone: the render makes its own.
-                        None => {
-                            engine.return_fx(id, Some(fx));
-                            loan.absent.push(id);
-                        }
-                    },
-                    Lend::Absent => loan.absent.push(id),
-                    Lend::Waiting => loan.asked.push(id),
+                        engine.return_fx(id, Some(fx));
+                        loan.absent.push(id);
+                    }
                 }
+                Lend::Absent => loan.absent.push(id),
+                Lend::Waiting => loan.asked.push(id),
             }
         }
-        // Loans asked for meanwhile go after these.
-        loans.append(&mut self.loans);
-        self.loans = loans;
     }
+    // Loans asked for meanwhile go after these.
+    let inner = &mut *inner.borrow_mut();
+    loans.append(&mut inner.loans);
+    inner.loans = loans;
+}
 
-    /// An instance back from a render: waited for as the device allows again, back in the
-    /// device's workgroup, and back in the engine's plans.
-    fn give_back(&mut self, engine: &mut Engine, id: FxId, fx: Box<dyn Fx>) {
-        if let Some(live) = self.live.get_mut(&id) {
-            live.handle.set_rendering(false);
-        }
-        if engine.return_fx(id, Some(fx)) && self.live.get(&id).is_some_and(|l| l.handle.helper_pid().is_some()) {
-            let (news, group) = (self.workgroup_news(), self.workgroup.clone());
-            let live = self.live.get_mut(&id).expect("just found");
-            live.handle.join_workgroup(group.as_ref(), news);
-        }
+/// An instance back from a render: waited for as the device allows again, back in the
+/// device's workgroup, and back in the engine's plans.
+fn give_back(inner: &RefCell<Inner>, engine: &mut Engine, id: FxId, fx: Box<dyn Fx>) {
+    if let Some(live) = inner.borrow_mut().live.get_mut(&id) {
+        live.handle.set_rendering(false);
+    }
+    if !engine.return_fx(id, Some(fx)) {
+        return;
+    }
+    let inner = &mut *inner.borrow_mut();
+    if inner.live.get(&id).is_some_and(|l| l.handle.helper_pid().is_some()) {
+        let (news, group) = (inner.workgroup_news(), inner.workgroup.clone());
+        let live = inner.live.get_mut(&id).expect("just found");
+        live.handle.join_workgroup(group.as_ref(), news);
     }
 }
 
@@ -1284,7 +1299,7 @@ impl Plugins {
         if rebuild {
             engine.rebuild();
         }
-        self.inner.borrow_mut().serve_loans(engine);
+        serve_loans(&self.inner, engine);
         self.load(session, engine);
         if self.logged.is_some_and(|at| at.elapsed() >= Duration::from_secs(1)) {
             self.logged = Some(Instant::now());
