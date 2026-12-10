@@ -214,7 +214,8 @@ impl App {
             .collect()
     }
 
-    /// The slot of the instrument plug-in the track plays: the first of its chain.
+    /// The slot of the instrument the track plays, a plug-in or a Modular: the first of its
+    /// chain.
     pub(crate) fn instrument_of(&self, track: TrackId) -> Option<FxId> {
         let installed = self.session.installed();
         let slots = &self.session.project().track(track)?.props.fx;
@@ -222,7 +223,7 @@ impl App {
             moody_model::FxKind::Plugin { format, id, .. } => {
                 installed.iter().any(|p| p.format == *format && p.id == *id && p.instrument)
             }
-            moody_model::FxKind::Builtin { .. } => false,
+            moody_model::FxKind::Builtin { .. } => is_modular(slot),
         };
         slots.iter().find(plays).map(|slot| slot.id)
     }
@@ -241,7 +242,7 @@ impl App {
             }
         };
         match fx {
-            Some(fx) => self.open_editor_of(fx),
+            Some(fx) => self.open_fx_window(fx),
             None => self.message = "select a track with an instrument plug-in".into(),
         }
     }
@@ -254,7 +255,9 @@ impl App {
         track: TrackId,
         quiet: egui::Color32,
     ) {
-        let open = self.instrument_of(track).and_then(|fx| self.plugins.with_handle(fx, |h| h.editor_is_open())) == Some(true);
+        let open = self.instrument_of(track).is_some_and(|fx| {
+            self.plugins.with_handle(fx, |h| h.editor_is_open()) == Some(true) || self.fx_windows().contains(&fx)
+        });
         let ink = if open { self.theme.accent } else { self.theme.dim };
         painter.rect_filled(button, 3.0, quiet);
         let keys = egui::Rect::from_center_size(button.center(), egui::vec2(12.0, 9.0));
@@ -286,4 +289,9 @@ impl App {
         self.act("fx.add", json!({ "kind": kind }));
         true
     }
+}
+
+/// Whether a slot is a Modular: a pedal board that takes notes.
+pub(crate) fn is_modular(slot: &moody_model::FxSlot) -> bool {
+    moody_core::board::is_board(slot) && slot.board.as_ref().is_some_and(|b| b.takes_notes())
 }

@@ -134,7 +134,7 @@ impl App {
                     && installed.iter().any(|p| p.format == *format && p.id == *id && p.instrument)
                     && self.plugins.why_missing(slot).is_none()
             }
-            moody_model::FxKind::Builtin { .. } => false,
+            moody_model::FxKind::Builtin { .. } => !slot.bypass && crate::plugins::is_modular(slot),
         };
         let tracks = self.session.project().all_tracks();
         // A track that other tracks send to, or that holds tracks, and has no MIDI of its

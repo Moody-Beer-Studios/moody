@@ -104,6 +104,10 @@ pub(crate) const GESTURES: &[&str] = &[
     "board.move_node",
     "board.connect",
     "board.disconnect",
+    "board.wire",
+    "board.unwire",
+    "board.connect_midi",
+    "board.disconnect_midi",
     "board.toggle_node",
     // A learn ties it, on a value's menu (`ties.rs`).
     "board.tie_midi",
@@ -514,6 +518,24 @@ pub(crate) enum MixPress {
         unplug: Option<moody_model::board::Cable>,
         now: Pos2,
     },
+    /// A control cable (from a node's control out) or a MIDI cable (from its MIDI out) being
+    /// drawn; `unplug` the one it was pulled off as, when it was.
+    BoardLead {
+        fx: FxId,
+        from: (u32, u8),
+        midi: bool,
+        unplug: Option<board::Lead>,
+        now: Pos2,
+    },
+    /// A control cable pressed: dragged up or down, its amount goes from `from` to `to`.
+    BoardAmount {
+        fx: FxId,
+        place: usize,
+        at: Pos2,
+        from: f64,
+        to: f64,
+        moved: bool,
+    },
 }
 
 /// Where a dragged fx would go: the chain (a track's, or the master's) and the place in it
@@ -594,7 +616,7 @@ pub(crate) struct Mixer {
     /// The board whose graph was pressed last: Backspace and Delete remove its node.
     pub(crate) board_keys: Option<FxId>,
     /// The cable of a board that was clicked: Backspace and Delete take it away.
-    pub(crate) board_cable: Option<(FxId, moody_model::board::Cable)>,
+    pub(crate) board_cable: Option<(FxId, board::Lead)>,
     pub(crate) chosen: std::rc::Rc<std::cell::RefCell<Vec<std::path::PathBuf>>>,
 }
 
@@ -748,6 +770,25 @@ fn effect_choice(e: moody_plugins::Effect) -> Choice {
     Choice { title: e.name, note, value: e.key }
 }
 
+/// What a node of the Modular's own does, in the palette.
+fn module_note(name: &str) -> &'static str {
+    match name {
+        "osc" => "Modular · a saw, square, triangle or sine",
+        "noise" => "Modular · white or pink",
+        "filter" => "Modular · low, band or high pass",
+        "vca" => "Modular · as loud as its level, an envelope wired to it",
+        "env" => "Modular · control: attack, decay, sustain, release",
+        "lfo" => "Modular · control: a slow wave, or a note of the tempo",
+        "random" => "Modular · control: sample and hold, or smooth",
+        "slew" => "Modular · control: a value that glides",
+        "follower" => "Modular · control: the level of the sound through it",
+        "voices" => "Modular · sums the voices before it",
+        "midi_in" => "Modular · the notes the track plays",
+        "midi_cv" => "Modular · notes into pitch, gate and velocity",
+        _ => "Modular",
+    }
+}
+
 /// A line for an instrument, its note led by `lead`.
 fn instrument_choice(e: moody_plugins::Effect, lead: &str) -> Choice {
     let format = e.format.map_or("", |f| f.title());
@@ -896,7 +937,20 @@ impl App {
                 ];
                 let effects =
                     self.plugins.effects().into_iter().map(effect_choice).filter(|c| c.value != moody_model::board::BOARD);
-                Some(effects.chain(routes).collect())
+                // The Modular's own nodes, last.
+                let modules =
+                    moody_dsp::fx::modular::NODES.iter().map(|b| Choice::new(b.title, b.name).noted(module_note(b.name)));
+                Some(effects.chain(routes).chain(modules).collect())
+            }
+            // The value of a node a control cable moves.
+            ("board.wire", "value") => {
+                let fx = given.get("fx").and_then(Value::as_str).and_then(|f| f.parse::<FxId>().ok())?;
+                let to = given.get("to").and_then(Value::as_f64)? as u32;
+                let (_, slot) = self.find_fx(fx)?;
+                let board = slot.board();
+                let FxKind::Builtin { name, .. } = &board.node(to)?.kind else { return Some(Vec::new()) };
+                let known = moody_dsp::fx::builtin_or_node(name)?;
+                Some(known.params.iter().map(|d| Choice::new(d.title, d.name).noted(&format!("of {}", known.title))).collect())
             }
             // An instrument track: an instrument, or none for one that only records MIDI.
             (crate::midi::GIVE_INSTRUMENT, "kind") => {
@@ -904,7 +958,8 @@ impl App {
             }
             ("track.add_instrument", "kind") => {
                 let none = Choice { title: "No instrument".into(), note: "records MIDI, silent".into(), value: String::new() };
-                Some(self.plugins.instruments().into_iter().map(|e| instrument_choice(e, "")).chain([none]).collect())
+                let modular = Choice::new("Modular", moody_core::board::MODULAR).noted("Moody's own: a synth patched from nodes");
+                Some(self.plugins.instruments().into_iter().map(|e| instrument_choice(e, "")).chain([modular, none]).collect())
             }
             ("automation.add", "target") => Some(self.automation_choices()),
             ("track.add_from_preset" | "track.apply_preset" | "track.remove_preset", "preset") => {

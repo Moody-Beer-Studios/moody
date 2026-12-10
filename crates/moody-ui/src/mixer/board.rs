@@ -6,13 +6,18 @@
 //! its cable off, to plug it in elsewhere or let it go; a new cable let go on the ground opens
 //! the palette for a node to go there, wired. A click on a light switches the node; a click on a cable
 //! selects it, and ⌫ takes it away.
+//!
+//! A Modular (design page `#modular`) is a board too: a node's controls are ◆ on its right
+//! edge, the values control cables move ◆ on its top edge, its MIDI ■ on its top (in) and
+//! bottom (out) edges. A control cable is drawn from a ◆ out onto a node and lands on one of
+//! its values; a drag on it sets its amount.
 
 use super::*;
 use crate::gestures::Kind;
 use crate::gestures::mixer as places;
 use eframe::egui::Vec2;
 use moody_dsp::fx::{Readout, board as dsp_board, builtin_or_node};
-use moody_model::board::{BOARD, Board, Cable, IN, OUT};
+use moody_model::board::{BOARD, Board, Cable, IN, MidiCable, OUT};
 use std::borrow::Cow;
 use std::sync::Mutex;
 
@@ -32,6 +37,10 @@ const ROUTE_W: f32 = 72.0;
 const JACK_W: f32 = 64.0;
 const NODE_H: f32 = 58.0;
 const PORT_R: f32 = 5.0;
+/// How far apart a node's control outs are at the least: a node with many is taller.
+const CONTROL_STEP: f32 = 14.0;
+/// Points of a drag along a control cable for its whole range.
+const AMOUNT_DRAG: f32 = 100.0;
 /// What a port answers within, points from its centre: the nearest port within it.
 const PORT_REACH: f32 = 13.0;
 /// What a cable answers within, points from its line.
@@ -95,6 +104,9 @@ pub struct BoardLayout {
     pub nodes: Vec<NodeBox>,
     /// Each cable with the points of its line.
     pub cables: Vec<(Cable, Vec<Pos2>)>,
+    /// Each control cable by its place among the board's, and each MIDI cable.
+    pub wires: Vec<(usize, Vec<Pos2>)>,
+    pub midis: Vec<(MidiCable, Vec<Pos2>)>,
     /// The mark before each row, by its value's key: a click shows it on the board's face.
     pub marks: Vec<(&'static str, Rect)>,
 }
@@ -107,6 +119,21 @@ pub struct NodeBox {
     pub light: Option<Rect>,
     pub outs: Vec<Pos2>,
     pub ins: Vec<Pos2>,
+    /// Its controls out, on its right edge.
+    pub controls: Vec<Pos2>,
+    /// The values control cables move, on its top edge, by name.
+    pub cins: Vec<(String, Pos2)>,
+    pub midi_in: Option<Pos2>,
+    pub midi_out: Option<Pos2>,
+}
+
+/// A cable of any kind, as it is selected: a sound one, a control one by its place among the
+/// board's, or a MIDI one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Lead {
+    Sound(Cable),
+    Control(usize),
+    Midi(MidiCable),
 }
 
 /// A panel's rows, what they are set to, and the built-in they are of.
@@ -120,6 +147,13 @@ pub(crate) enum BoardHit {
     Light(u32),
     Node(u32),
     Cable(Cable),
+    /// A control out, and a value a control cable moves (by its place in `cins`).
+    ControlOut(u32, u8),
+    ControlIn(u32, u8),
+    MidiOut(u32),
+    MidiIn(u32),
+    Wire(usize),
+    Midi(MidiCable),
     Ground,
 }
 
@@ -206,6 +240,23 @@ pub(crate) fn key_builtin(slot: &FxSlot, key: &str) -> Option<&'static str> {
     }
 }
 
+/// A node's height: taller for many controls out.
+fn node_h(board: &Board, id: u32) -> f32 {
+    let n = board.all_ports(id).controls.len() as f32;
+    NODE_H.max((n + 1.0) * CONTROL_STEP + if n > 1.0 { 22.0 } else { 0.0 })
+}
+
+/// The values of node `id` that control cables move, in the order they were first wired.
+fn moved_values(board: &Board, id: u32) -> Vec<String> {
+    let mut values: Vec<String> = Vec::new();
+    for w in board.wires.iter().filter(|w| w.to == id) {
+        if !values.contains(&w.value) {
+            values.push(w.value.clone());
+        }
+    }
+    values
+}
+
 fn node_w(board: &Board, id: u32) -> f32 {
     match id {
         IN | OUT => JACK_W,
@@ -233,23 +284,80 @@ pub(crate) fn node_boxes(board: &Board, canvas: Rect, view: BoardView, moving: O
     ids.into_iter()
         .map(|(id, at)| {
             let at = moving.filter(|(m, _)| *m == id).map_or(at, |(_, to)| to);
-            let rect = Rect::from_min_size(at, vec2(node_w(board, id), NODE_H) * z);
-            let (outs, ins) = board.ports(id);
+            let rect = Rect::from_min_size(at, vec2(node_w(board, id), node_h(board, id)) * z);
+            let ports = board.all_ports(id);
+            let (outs, ins) = (ports.outs, ports.ins);
             let side = |x: f32, n: u8| -> Vec<Pos2> {
                 (0..n).map(|k| pos2(x, rect.top() + rect.height() * (k as f32 + 1.0) / (n as f32 + 1.0))).collect()
             };
             let named = board.node(id).is_some_and(|n| !matches!(n.kind.name(), "split" | "mix"));
             let light =
                 named.then(|| Rect::from_center_size(pos2(rect.right() - 14.0 * z, rect.top() + 12.0 * z), vec2(12.0, 12.0) * z));
-            NodeBox { id, rect, light, outs: side(rect.right(), outs), ins: side(rect.left(), ins) }
+            // Controls below a sound out, or down the whole edge on a node of controls only.
+            let n = ports.controls.len();
+            // Many go below the node's title and light.
+            let top = if n > 1 { 22.0 * z } else { 0.0 };
+            let (from, span) = if outs > 0 { (0.5, 0.5) } else { (0.0, 1.0) };
+            let room = rect.height() - top;
+            let controls = (0..n)
+                .map(|k| pos2(rect.right(), rect.top() + top + room * (from + span * (k as f32 + 1.0) / (n as f32 + 1.0))))
+                .collect();
+            // The values moved along the top.
+            let start = 0.0;
+            let moved = moved_values(board, id);
+            let room = rect.width() - start - if light.is_some() { 28.0 * z } else { 0.0 };
+            let cins = moved
+                .into_iter()
+                .enumerate()
+                .map(|(k, v)| {
+                    let x = rect.left() + start + room * (k as f32 + 1.0) / (n_of(board, id) as f32 + 1.0);
+                    (v, pos2(x, rect.top()))
+                })
+                .collect();
+            // MIDI comes in at the left, high, and goes out at the right, low: below a sound in
+            // or out where it has one.
+            let midi_in = ports.midi_in.then(|| pos2(rect.left(), rect.top() + rect.height() * 0.3));
+            let midi_out = ports.midi_out.then(|| pos2(rect.right(), rect.top() + rect.height() * 0.75));
+            NodeBox {
+                id,
+                rect,
+                light,
+                outs: side(rect.right(), outs),
+                ins: side(rect.left(), ins),
+                controls,
+                cins,
+                midi_in,
+                midi_out,
+            }
         })
         .collect()
+}
+
+/// How many values of node `id` control cables move.
+fn n_of(board: &Board, id: u32) -> usize {
+    moved_values(board, id).len()
 }
 
 /// A cable's line from `a` to `b`, as points.
 fn cable_points(a: Pos2, b: Pos2) -> Vec<Pos2> {
     let dx = ((b.x - a.x).abs() * 0.5).max(30.0);
-    let (c1, c2) = (a + vec2(dx, 0.0), b - vec2(dx, 0.0));
+    curve(a, a + vec2(dx, 0.0), b - vec2(dx, 0.0), b)
+}
+
+/// A control cable's line: out of a right edge, down into a top edge.
+fn control_points(a: Pos2, b: Pos2) -> Vec<Pos2> {
+    let dx = ((b.x - a.x).abs() * 0.5).max(30.0);
+    // From below, it turns over the top in a short hook rather than a tall loop.
+    let dy = if a.y > b.y { 16.0 } else { ((b.y - a.y) * 0.5).max(30.0) };
+    curve(a, a + vec2(dx, 0.0), b - vec2(0.0, dy), b)
+}
+
+/// A MIDI cable's line: out of a right edge into a left one, as a sound cable.
+fn midi_points(a: Pos2, b: Pos2) -> Vec<Pos2> {
+    cable_points(a, b)
+}
+
+fn curve(a: Pos2, c1: Pos2, c2: Pos2, b: Pos2) -> Vec<Pos2> {
     (0..=24)
         .map(|i| {
             let t = i as f32 / 24.0;
@@ -289,15 +397,25 @@ fn cable_text(c: Cable) -> String {
     format!("{}>{}", port_text(c.from, c.out), port_text(c.to, c.input))
 }
 
-/// The cable whose line passes within reach of `p`: the nearest.
-fn cable_at(layout: &BoardLayout, p: Pos2) -> Option<Cable> {
-    layout
-        .cables
-        .iter()
-        .map(|(c, points)| (*c, points.windows(2).map(|w| distance_to_segment(p, w[0], w[1])).fold(f32::INFINITY, f32::min)))
-        .filter(|(_, d)| *d < CABLE_REACH)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(c, _)| c)
+/// The cable of any kind whose line passes within reach of `p`: the nearest.
+fn cable_at(layout: &BoardLayout, p: Pos2) -> Option<Lead> {
+    let near = |points: &[Pos2]| points.windows(2).map(|w| distance_to_segment(p, w[0], w[1])).fold(f32::INFINITY, f32::min);
+    let sound = layout.cables.iter().map(|(c, points)| (Lead::Sound(*c), near(points)));
+    let control = layout.wires.iter().map(|(n, points)| (Lead::Control(*n), near(points)));
+    let midi = layout.midis.iter().map(|(m, points)| (Lead::Midi(*m), near(points)));
+    sound.chain(control).chain(midi).filter(|(_, d)| *d < CABLE_REACH).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(c, _)| c)
+}
+
+/// A control cable's amount as it reads on the cable: octaves for a pitch, else percent.
+fn amount_text(board: &Board, place: usize, amount: f64) -> String {
+    let w = &board.wires[place];
+    let pitch = board
+        .node(w.to)
+        .and_then(|n| builtin_or_node(n.kind.name()))
+        .and_then(|b| b.param(&w.value))
+        .is_some_and(|d| d.unit == moody_dsp::fx::Unit::Semitones);
+    let text = if pitch { format!("{amount:+.2} oct") } else { format!("{:+.0} %", amount * 100.0) };
+    text.replace('-', "−")
 }
 
 /// Where a node goes that is put down at `p`: centred on it, on the grid.
@@ -331,6 +449,25 @@ impl App {
                 Some((*c, cable_points(a, b)))
             })
             .collect();
+        let wires = board
+            .wires
+            .iter()
+            .enumerate()
+            .filter_map(|(n, w)| {
+                let a = *nodes.iter().find(|b| b.id == w.from)?.controls.get(w.out as usize)?;
+                let b = nodes.iter().find(|b| b.id == w.to)?.cins.iter().find(|(v, _)| *v == w.value)?.1;
+                Some((n, control_points(a, b)))
+            })
+            .collect();
+        let midis = board
+            .midi
+            .iter()
+            .filter_map(|m| {
+                let a = nodes.iter().find(|b| b.id == m.from)?.midi_out?;
+                let b = nodes.iter().find(|b| b.id == m.to)?.midi_in?;
+                Some((*m, midi_points(a, b)))
+            })
+            .collect();
         BoardLayout {
             fx: slot.id,
             canvas,
@@ -344,6 +481,8 @@ impl App {
             view,
             nodes,
             cables,
+            wires,
+            midis,
             marks: Vec::new(),
         }
     }
@@ -415,7 +554,12 @@ impl App {
             .iter()
             .flat_map(|b| {
                 let outs = b.outs.iter().enumerate().map(|(k, q)| (BoardHit::Out(b.id, k as u8), *q));
-                outs.chain(b.ins.iter().enumerate().map(|(k, q)| (BoardHit::In(b.id, k as u8), *q)))
+                let ins = b.ins.iter().enumerate().map(|(k, q)| (BoardHit::In(b.id, k as u8), *q));
+                let controls = b.controls.iter().enumerate().map(|(k, q)| (BoardHit::ControlOut(b.id, k as u8), *q));
+                let cins = b.cins.iter().enumerate().map(|(k, (_, q))| (BoardHit::ControlIn(b.id, k as u8), *q));
+                let midi = b.midi_in.map(|q| (BoardHit::MidiIn(b.id), q)).into_iter();
+                let midi = midi.chain(b.midi_out.map(|q| (BoardHit::MidiOut(b.id), q)));
+                outs.chain(ins).chain(controls).chain(cins).chain(midi).collect::<Vec<_>>()
             })
             .map(|(hit, q)| (hit, (q - p).length()))
             .filter(|(_, d)| *d < PORT_REACH)
@@ -431,10 +575,12 @@ impl App {
                 return Some(BoardHit::Node(b.id));
             }
         }
-        if let Some(c) = cable_at(layout, p) {
-            return Some(BoardHit::Cable(c));
+        match cable_at(layout, p) {
+            Some(Lead::Sound(c)) => Some(BoardHit::Cable(c)),
+            Some(Lead::Control(n)) => Some(BoardHit::Wire(n)),
+            Some(Lead::Midi(m)) => Some(BoardHit::Midi(m)),
+            None => Some(BoardHit::Ground),
         }
-        Some(BoardHit::Ground)
     }
 
     /// The place of the gestures' table a point of a board's window is on, where it is on
@@ -455,6 +601,11 @@ impl App {
             BoardHit::Light(_) => places::BOARD_LIGHT,
             BoardHit::Node(_) => places::BOARD_NODE,
             BoardHit::Cable(_) => places::BOARD_CABLE,
+            BoardHit::ControlOut(..) => places::BOARD_CONTROL_OUT,
+            BoardHit::ControlIn(..) => places::BOARD_CONTROL_IN,
+            BoardHit::MidiOut(_) | BoardHit::MidiIn(_) => places::BOARD_MIDI_PORT,
+            BoardHit::Wire(_) => places::BOARD_CONTROL_CABLE,
+            BoardHit::Midi(_) => places::BOARD_MIDI_CABLE,
             BoardHit::Ground => places::BOARD_GROUND,
         })
     }
@@ -486,7 +637,7 @@ impl App {
         }
         let Some(hit) = self.board_hit(layout, p) else { return false };
         // A cable stays selected only while it is clicked again.
-        if !matches!(hit, BoardHit::Cable(_)) {
+        if !matches!(hit, BoardHit::Cable(_) | BoardHit::Wire(_) | BoardHit::Midi(_)) {
             self.mixer.board_cable = None;
         }
         match hit {
@@ -525,7 +676,35 @@ impl App {
             }
             BoardHit::Cable(c) => {
                 self.does(Kind::Click);
-                self.mixer.board_cable = Some((fx, c));
+                self.mixer.board_cable = Some((fx, Lead::Sound(c)));
+            }
+            BoardHit::ControlOut(node, out) => {
+                self.mixer.press = MixPress::BoardLead { fx, from: (node, out), midi: false, unplug: None, now: p };
+            }
+            BoardHit::MidiOut(node) => {
+                self.mixer.press = MixPress::BoardLead { fx, from: (node, 0), midi: true, unplug: None, now: p };
+            }
+            // The last cable in comes off with the pointer.
+            BoardHit::ControlIn(node, k) => {
+                let value = layout.nodes.iter().find(|b| b.id == node).and_then(|b| b.cins.get(k as usize)).map(|(v, _)| v);
+                let Some(place) = board.wires.iter().rposition(|w| w.to == node && Some(&w.value) == value) else { return true };
+                let w = &board.wires[place];
+                self.mixer.press =
+                    MixPress::BoardLead { fx, from: (w.from, w.out), midi: false, unplug: Some(Lead::Control(place)), now: p };
+            }
+            BoardHit::MidiIn(node) => {
+                let Some(m) = board.midi.iter().rev().find(|m| m.to == node).copied() else { return true };
+                self.mixer.press = MixPress::BoardLead { fx, from: (m.from, 0), midi: true, unplug: Some(Lead::Midi(m)), now: p };
+            }
+            // Selected at once; dragged, its amount follows the pointer.
+            BoardHit::Wire(place) => {
+                self.mixer.board_cable = Some((fx, Lead::Control(place)));
+                let from = board.wires.get(place).map_or(0.0, |w| w.amount);
+                self.mixer.press = MixPress::BoardAmount { fx, place, at: p, from, to: from, moved: false };
+            }
+            BoardHit::Midi(m) => {
+                self.does(Kind::Click);
+                self.mixer.board_cable = Some((fx, Lead::Midi(m)));
             }
             BoardHit::Ground if self.double(Clicked::BoardGround(fx), now) => {
                 // The palette chooses an fx to go there, joined to nothing.
@@ -568,9 +747,8 @@ impl App {
             self.mixer.board_keys = None;
             return false;
         }
-        if let Some((_, c)) = self.mixer.board_cable.take().filter(|(f, _)| *f == fx) {
-            let (from, to) = (port_text(c.from, c.out), port_text(c.to, c.input));
-            self.act("board.disconnect", json!({ "fx": fx.to_string(), "from": from, "to": to }));
+        if let Some((_, lead)) = self.mixer.board_cable.take().filter(|(f, _)| *f == fx) {
+            self.unplug_lead(fx, lead);
             return true;
         }
         match self.board_node(fx) {
@@ -581,6 +759,23 @@ impl App {
             }
         }
         true
+    }
+
+    /// Takes a cable of any kind away, as one undo step.
+    fn unplug_lead(&mut self, fx: FxId, lead: Lead) {
+        let fxs = fx.to_string();
+        match lead {
+            Lead::Sound(c) => {
+                let (from, to) = (port_text(c.from, c.out), port_text(c.to, c.input));
+                self.act("board.disconnect", json!({ "fx": fxs, "from": from, "to": to }));
+            }
+            Lead::Control(place) => {
+                let Some(w) = self.find_fx(fx).and_then(|(_, s)| s.board().wires.get(place).cloned()) else { return };
+                let from = port_text(w.from, w.out);
+                self.act("board.unwire", json!({ "fx": fxs, "from": from, "to": w.to, "value": w.value }));
+            }
+            Lead::Midi(m) => self.act("board.disconnect_midi", json!({ "fx": fxs, "from": m.from, "to": m.to })),
+        }
     }
 
     /// The buttons under the board. Add: an fx chosen in the palette, after the selected
@@ -654,7 +849,14 @@ impl App {
                 let raw = p - *grab;
                 *to = raw;
             }
-            MixPress::BoardWire { now, .. } => *now = p,
+            MixPress::BoardWire { now, .. } | MixPress::BoardLead { now, .. } => *now = p,
+            MixPress::BoardAmount { at, from, to, moved, .. } => {
+                if !*moved && (p.y - at.y).abs() <= 2.0 {
+                    return;
+                }
+                *moved = true;
+                *to = (*from + ((at.y - p.y) / AMOUNT_DRAG) as f64).clamp(-1.0, 1.0);
+            }
             MixPress::BoardPan { fx, at, from, moved } => {
                 if !*moved && (p - *at).length() <= 3.0 {
                     return;
@@ -678,7 +880,14 @@ impl App {
                     self.scroll_fx_window(fx, 0.0);
                 }
             }
-            MixPress::BoardPan { moved: false, .. } => self.does(Kind::Click),
+            MixPress::BoardPan { moved: false, .. } | MixPress::BoardAmount { moved: false, .. } => self.does(Kind::Click),
+            MixPress::BoardAmount { fx, place, to, .. } => {
+                let Some(w) = self.find_fx(fx).and_then(|(_, s)| s.board().wires.get(place).cloned()) else { return };
+                let amount = (to * 100.0).round();
+                let args = json!({ "fx": fx.to_string(), "from": port_text(w.from, w.out), "to": w.to, "value": w.value, "amount": amount });
+                self.act("board.wire", args);
+            }
+            MixPress::BoardLead { fx, from, midi, unplug, .. } => self.release_lead(fx, from, midi, unplug, at),
             MixPress::BoardNode { fx, node, to, .. } => {
                 let Some(layout) = self.fx_window(fx).and_then(|w| w.params.board) else { return };
                 let at = layout.view.to_graph(layout.canvas, to);
@@ -736,6 +945,70 @@ impl App {
         }
     }
 
+    /// A control or MIDI cable let go at `at`: onto a value or a node that takes MIDI it joins
+    /// them; one pulled off and let go anywhere else is taken away.
+    fn release_lead(&mut self, fx: FxId, from: (u32, u8), midi: bool, unplug: Option<Lead>, at: Option<Pos2>) {
+        let Some(layout) = self.fx_window(fx).and_then(|w| w.params.board) else { return };
+        let Some((_, slot)) = self.find_fx(fx) else { return };
+        let board = slot.board().into_owned();
+        let hit = at.and_then(|p| self.board_hit(&layout, p));
+        let fxs = fx.to_string();
+        let node_of = |hit: Option<BoardHit>| match hit? {
+            BoardHit::Node(n) | BoardHit::Light(n) | BoardHit::ControlIn(n, _) | BoardHit::MidiIn(n) => Some(n),
+            BoardHit::In(n, _) | BoardHit::Out(n, _) | BoardHit::ControlOut(n, _) | BoardHit::MidiOut(n) => Some(n),
+            _ => None,
+        };
+        if midi {
+            let onto = node_of(hit).filter(|n| *n != from.0 && board.all_ports(*n).midi_in);
+            match (onto, unplug) {
+                (Some(to), Some(Lead::Midi(m))) if m.to == to => {}
+                (Some(to), unplug) => {
+                    if let Some(lead) = unplug {
+                        self.unplug_lead(fx, lead);
+                    }
+                    self.act("board.connect_midi", json!({ "fx": fxs, "from": from.0, "to": to }));
+                }
+                (None, Some(lead)) => self.unplug_lead(fx, lead),
+                (None, None) => {}
+            }
+            return;
+        }
+        let was = unplug.and_then(|l| match l {
+            Lead::Control(place) => board.wires.get(place).cloned(),
+            _ => None,
+        });
+        let onto = node_of(hit).filter(|n| *n != from.0 && *n != IN && *n != OUT);
+        let value = match hit {
+            Some(BoardHit::ControlIn(n, k)) => {
+                layout.nodes.iter().find(|b| b.id == n).and_then(|b| b.cins.get(k as usize)).map(|(v, _)| v.clone())
+            }
+            _ => None,
+        };
+        if let (Some(w), Some(to), Some(v)) = (&was, onto, &value)
+            && w.to == to
+            && w.value == *v
+        {
+            return;
+        }
+        if let Some(w) = &was {
+            self.unplug_lead(fx, Lead::Control(board.wires.iter().position(|o| o == w).unwrap_or(0)));
+        }
+        let Some(to) = onto else { return };
+        let amount = was.as_ref().map_or(50.0, |w| (w.amount * 100.0).round());
+        let mut given = json!({ "fx": fxs, "from": port_text(from.0, from.1), "to": to, "amount": amount });
+        match value {
+            Some(v) => {
+                given["value"] = json!(v);
+                self.act("board.wire", given);
+            }
+            // On a box: the palette chooses which of its values it moves.
+            None => {
+                self.run_menu_with("board.wire", given);
+                self.palette_in_board(fx);
+            }
+        }
+    }
+
     /// The board: its ground, cables, nodes and the line under it.
     pub(super) fn draw_board(&self, painter: &Painter, fx: FxId, slot: &FxSlot, layout: &BoardLayout) {
         let t = &self.theme;
@@ -762,9 +1035,17 @@ impl App {
         }
         let sel = self.board_node(fx);
         let boxes = &layout.nodes;
-        let chosen = self.mixer.board_cable.filter(|(f, _)| *f == fx).map(|(_, c)| c);
+        let lead = self.mixer.board_cable.filter(|(f, _)| *f == fx).map(|(_, c)| c);
+        let chosen = match lead {
+            Some(Lead::Sound(c)) => Some(c),
+            _ => None,
+        };
         let pointer = self.mixer.windows.over.filter(|(f, _)| *f == fx).map(|(_, p)| p);
-        let under = pointer.filter(|_| matches!(self.mixer.press, MixPress::None)).and_then(|p| cable_at(layout, p));
+        let near = pointer.filter(|_| matches!(self.mixer.press, MixPress::None)).and_then(|p| cable_at(layout, p));
+        let under = match near {
+            Some(Lead::Sound(c)) => Some(c),
+            _ => None,
+        };
         // Cables first, under the nodes; those of the selected node lit, the selected cable
         // thicker with a glow, the one under the pointer a little brighter.
         for (c, points) in &layout.cables {
@@ -793,10 +1074,12 @@ impl App {
         {
             painter.extend(egui::Shape::dashed_line(&cable_points(a, *now), Stroke::new(2.0, t.accent), 4.0, 3.0));
         }
+        self.draw_leads(painter, fx, layout, lead, near);
         let readout = self.engine.fx_readout(fx);
         for b in boxes {
             self.draw_node(painter, fx, &board, b, b.id == sel, view.zoom, readout.as_deref());
         }
+        self.draw_amounts(painter, fx, &board, layout, lead);
         let painter = whole;
         painter.rect_stroke(canvas, 4.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
         // The line under the board: Fit, the ? that says how it is played, and the buttons.
@@ -853,6 +1136,96 @@ impl App {
             } else {
                 painter.circle_stroke(rect.center(), 3.5, Stroke::new(1.2, ink));
             }
+        }
+    }
+
+    /// The control cables, thin in the control colour, and the MIDI cables, dotted; the one
+    /// selected thicker, the one under the pointer brighter; and one being drawn.
+    fn draw_leads(&self, painter: &Painter, fx: FxId, layout: &BoardLayout, chosen: Option<Lead>, near: Option<Lead>) {
+        let t = &self.theme;
+        let pulled = match &self.mixer.press {
+            MixPress::BoardLead { fx: f, unplug, .. } if *f == fx => *unplug,
+            _ => None,
+        };
+        for (place, points) in &layout.wires {
+            let me = Lead::Control(*place);
+            if pulled == Some(me) {
+                continue;
+            }
+            let (width, ink) = match (chosen == Some(me), near == Some(me)) {
+                (true, _) => (2.6, t.control),
+                (false, true) => (1.8, t.control),
+                _ => (1.3, t.control.gamma_multiply(0.75)),
+            };
+            if chosen == Some(me) {
+                painter.add(egui::Shape::line(points.clone(), Stroke::new(6.0, t.control.gamma_multiply(0.25))));
+            }
+            painter.add(egui::Shape::line(points.clone(), Stroke::new(width, ink)));
+        }
+        for (m, points) in &layout.midis {
+            let me = Lead::Midi(*m);
+            if pulled == Some(me) {
+                continue;
+            }
+            let width = if chosen == Some(me) {
+                2.6
+            } else if near == Some(me) {
+                2.0
+            } else {
+                1.6
+            };
+            painter.extend(egui::Shape::dashed_line(points, Stroke::new(width, t.midi), 3.0, 3.0));
+        }
+        if let MixPress::BoardLead { fx: f, from, midi, now, .. } = &self.mixer.press
+            && *f == fx
+            && let Some(b) = layout.nodes.iter().find(|b| b.id == from.0)
+        {
+            if *midi {
+                if let Some(a) = b.midi_out {
+                    painter.extend(egui::Shape::dashed_line(&midi_points(a, *now), Stroke::new(2.0, t.midi), 3.0, 3.0));
+                }
+            } else if let Some(a) = b.controls.get(from.1 as usize) {
+                painter.extend(egui::Shape::dashed_line(&control_points(*a, *now), Stroke::new(1.8, t.control), 4.0, 3.0));
+            }
+        }
+    }
+
+    /// Each control cable's amount in a tag on it, over the nodes: where the cable is seen
+    /// nearest its middle, the tag clear of every node where it can be.
+    fn draw_amounts(&self, painter: &Painter, fx: FxId, board: &Board, layout: &BoardLayout, chosen: Option<Lead>) {
+        let t = &self.theme;
+        let (pulled, dragged) = match &self.mixer.press {
+            MixPress::BoardLead { fx: f, unplug, .. } if *f == fx => (*unplug, None),
+            MixPress::BoardAmount { fx: f, place, to, .. } if *f == fx => (None, Some((*place, *to))),
+            _ => (None, None),
+        };
+        let small = FontId::proportional(9.5 * layout.view.zoom.max(0.8));
+        for (place, points) in &layout.wires {
+            if pulled == Some(Lead::Control(*place)) {
+                continue;
+            }
+            let amount = match dragged {
+                Some((p, to)) if p == *place => to,
+                _ => board.wires.get(*place).map_or(0.0, |w| w.amount),
+            };
+            let galley = painter.layout_no_wrap(amount_text(board, *place, amount), small.clone(), t.control);
+            let size = galley.size() + vec2(8.0, 2.0);
+            let free = |p: &Pos2| {
+                let tag = Rect::from_center_size(*p, size);
+                layout.nodes.iter().all(|b| !b.rect.expand(2.0).intersects(tag))
+            };
+            let half = points.len() / 2;
+            let mid = (0..points.len())
+                .map(|k| if k % 2 == 0 { half + k / 2 } else { half.saturating_sub(k / 2 + 1) })
+                .filter_map(|k| points.get(k))
+                .find(|p| free(p))
+                .copied()
+                .unwrap_or(points[half]);
+            let tag = Rect::from_center_size(mid, size);
+            let edge = if chosen == Some(Lead::Control(*place)) { t.control } else { t.control.gamma_multiply(0.5) };
+            painter.rect_filled(tag, 3.0, t.bg);
+            painter.rect_stroke(tag, 3.0, Stroke::new(1.0, edge), StrokeKind::Inside);
+            painter.galley(tag.center() - galley.size() * 0.5, galley, t.control);
         }
     }
 
@@ -929,6 +1302,37 @@ impl App {
         }
         if let (Some(out), Some((open, cut))) = (b.outs.first(), self.node_dynamics(fx, b.id, kind, readout)) {
             draw_reduction(painter, t, *out, r, open, cut);
+        }
+        // Controls ◆, filled where they go out, hollow where they come in; MIDI ■ likewise.
+        let edge = if selected { t.accent } else { t.control };
+        let d = r * 0.95;
+        let diamond = |p: Pos2, filled: bool| {
+            let points = vec![p + vec2(0.0, -d), p + vec2(d, 0.0), p + vec2(0.0, d), p + vec2(-d, 0.0)];
+            let fill = if filled { t.control } else { t.bg };
+            painter.add(egui::Shape::convex_polygon(points, fill, Stroke::new(1.4, edge)));
+        };
+        // A node with more than one control names each beside its ◆.
+        let names = board.all_ports(b.id).controls;
+        for (k, p) in b.controls.iter().enumerate() {
+            diamond(*p, true);
+            if names.len() > 1 {
+                let name = names[k].to_string();
+                painter.text(*p - vec2(8.0 * z, 0.0), Align2::RIGHT_CENTER, name, FontId::proportional(9.0 * z), t.dim);
+            }
+        }
+        for (_, p) in &b.cins {
+            diamond(*p, false);
+        }
+        let square = |p: Pos2, filled: bool| {
+            let rect = Rect::from_center_size(p, vec2(d, d) * 1.6);
+            painter.rect_filled(rect, 1.5, if filled { t.midi } else { t.bg });
+            painter.rect_stroke(rect, 1.5, Stroke::new(1.4, if selected { t.accent } else { t.midi }), StrokeKind::Inside);
+        };
+        if let Some(p) = b.midi_in {
+            square(p, false);
+        }
+        if let Some(p) = b.midi_out {
+            square(p, true);
         }
     }
 
@@ -1070,12 +1474,14 @@ fn draw_help(painter: &Painter, t: &crate::theme::Theme, canvas: Rect) {
         "Drag from an output ● to an input to wire them, or to the ground for a new node",
         "Pull a cable off an input to plug it in elsewhere, or let it go to remove it",
         "Click a cable to select it; ⌫ removes it",
+        "Drag from a ◆ onto a node to move one of its values; drag a ◆ cable up or down for its amount",
+        "Drag from a MIDI out ■ to a node that takes MIDI",
         "Click a light to switch a node; double-click the ground or a cable to add one",
         "Scroll or drag the ground to move around; pinch or ⌘-scroll to zoom; Fit shows it all",
     ];
     let font = FontId::proportional(11.0);
     let line_h = 17.0;
-    let size = vec2(470.0, LINES.len() as f32 * line_h + 16.0);
+    let size = vec2(520.0, LINES.len() as f32 * line_h + 16.0);
     let rect = Rect::from_min_size(pos2(canvas.left() + 8.0, canvas.bottom() - size.y - 8.0), size);
     painter.rect_filled(rect, 5.0, t.panel);
     painter.rect_stroke(rect, 5.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
@@ -1095,6 +1501,17 @@ fn node_title(kind: &FxKind) -> String {
 
 /// The colour of a built-in's sort, as its pedal on the board.
 fn sort_colour(t: &crate::theme::Theme, name: &str) -> Color32 {
+    // The Modular's own: by what they give.
+    if let Some(ports) = moody_model::board::module_ports(name) {
+        return if ports.midi_in || ports.midi_out {
+            t.midi
+        } else if ports.outs == 0 {
+            t.control
+        } else {
+            let [r, g, b] = t.palette(3);
+            Color32::from_rgb(r, g, b)
+        };
+    }
     let sort = moody_dsp::fx::builtin(name).map_or("Route", |b| b.sort());
     let n = match sort {
         "Drive" => 0,

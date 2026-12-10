@@ -145,3 +145,62 @@ fn a_node_added_from_a_cable_is_wired_from_its_output_and_takes_a_cable_pulled_o
     assert!(s.run("board.add_node", json!({ "fx": fx, "kind": "tremolo", "from": "3", "unplug": "2>out" })).is_err());
     assert_eq!(board(&s, track).nodes.len(), 2);
 }
+
+#[test]
+fn a_control_cable_moves_a_value_by_an_amount_wired_again_changes_it_and_never_loops() {
+    let (mut s, track, fx) = session();
+    let fx = fx.to_string();
+    for kind in ["lfo", "filter", "env"] {
+        s.run("board.add_node", json!({ "fx": fx, "kind": kind })).unwrap();
+    }
+    // 2 LFO, 3 Filter, 4 Env.
+    step(&mut s, "board.wire", json!({ "fx": fx, "from": "2", "to": 3, "value": "cutoff", "amount": 30 }));
+    let wire =
+        |s: &Session| board(s, track).wires.iter().map(|w| (w.from, w.out, w.to, w.value.clone(), w.amount)).collect::<Vec<_>>();
+    assert_eq!(wire(&s), [(2, 0, 3, "cutoff".to_string(), 0.3)]);
+    step(&mut s, "board.wire", json!({ "fx": fx, "from": "2", "to": 3, "value": "cutoff", "amount": -250 }));
+    assert_eq!(wire(&s), [(2, 0, 3, "cutoff".to_string(), -1.0)], "one cable, its amount held to −100 %");
+    assert!(refused(&mut s, "board.wire", json!({ "fx": fx, "from": "3", "to": 2, "value": "rate" })).contains("no control"));
+    assert!(
+        refused(&mut s, "board.wire", json!({ "fx": fx, "from": "2.1", "to": 3, "value": "cutoff" })).contains("one control")
+    );
+    assert!(refused(&mut s, "board.wire", json!({ "fx": fx, "from": "2", "to": 3, "value": "colour" })).contains("Filter has"));
+    s.run("board.wire", json!({ "fx": fx, "from": "4", "to": 2, "value": "rate" })).unwrap();
+    assert!(refused(&mut s, "board.wire", json!({ "fx": fx, "from": "2", "to": 4, "value": "attack" })).contains("loop"));
+    step(&mut s, "board.unwire", json!({ "fx": fx, "from": "2", "to": 3, "value": "cutoff" }));
+    // A node taken away takes its control cables.
+    step(&mut s, "board.remove_node", json!({ "fx": fx, "node": 4 }));
+    assert!(board(&s, track).wires.is_empty());
+}
+
+#[test]
+fn midi_goes_by_its_own_cables_from_a_node_that_gives_it_to_one_that_takes_it() {
+    let (mut s, track, fx) = session();
+    let fx = fx.to_string();
+    for kind in ["midi_in", "midi_cv", "osc"] {
+        s.run("board.add_node", json!({ "fx": fx, "kind": kind })).unwrap();
+    }
+    step(&mut s, "board.connect_midi", json!({ "fx": fx, "from": 2, "to": 3 }));
+    assert_eq!(board(&s, track).midi, [moody_model::board::MidiCable { from: 2, to: 3 }]);
+    assert!(board(&s, track).takes_notes());
+    assert!(refused(&mut s, "board.connect_midi", json!({ "fx": fx, "from": 2, "to": 3 })).contains("already"));
+    assert!(refused(&mut s, "board.connect_midi", json!({ "fx": fx, "from": 2, "to": 4 })).contains("takes it"));
+    assert!(
+        refused(&mut s, "board.connect", json!({ "fx": fx, "from": "in", "to": "4" })).contains("port"),
+        "an osc takes no sound"
+    );
+    step(&mut s, "board.disconnect_midi", json!({ "fx": fx, "from": 2, "to": 3 }));
+}
+
+#[test]
+fn an_instrument_track_can_start_from_the_modular_which_takes_notes() {
+    let mut s = Session::new(Project::new());
+    s.run("track.add_instrument", json!({ "kind": "modular" })).unwrap();
+    let track = &s.project().tracks[0];
+    assert_eq!(track.props.name, "Modular");
+    assert!(track.props.midi_in.is_some());
+    let b = track.props.fx[0].board().into_owned();
+    b.check().unwrap();
+    assert!(b.takes_notes());
+    assert!(!b.wires.is_empty() && b.cables.iter().any(|c| c.to == OUT));
+}

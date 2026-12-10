@@ -63,6 +63,10 @@ piano_black = "#262626"
 piano_ink = "#464646"
 piano_root = "#141414"
 
+# A Modular's control cables and ports, and its MIDI ones.
+control = "#3fb6c9"
+midi = "#b07ad8"
+
 wave_ink = 0.0
 
 # Colours of new tracks, in the order they are handed out.

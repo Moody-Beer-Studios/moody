@@ -147,7 +147,14 @@ pick is a cable. A board's Mod out works as a Modular's.
   board has wires or modules; nodes after MIDI to CV and before Voices run once per voice; an fx's value a
   cable moves is set at each stretch's start from its base; voice allocation in `Notes`).
 - Engine: `rack.rs` `make_board` (modules by `Part::of`, wires with the target's `ParamDesc`).
-- Tests: `crates/moody-engine/tests/it/modular.rs`; listening case `listen::a_modular_synth_plays_a_line_and_its_chords`.
+- Core: `crates/moody-core/src/board.rs` (`board.wire` sets or changes an amount, `unwire`, `connect_midi`,
+  `disconnect_midi`; `modular_patch`, `MODULAR`), `track.add_instrument` with kind `modular`.
+- Window: `crates/moody-ui/src/mixer/board.rs` (`NodeBox::controls/cins/midi_in/midi_out`, `Lead`,
+  `MixPress::BoardLead/BoardAmount`, `draw_leads`, `draw_amounts`; a cable dropped on a box asks the palette for
+  the value, not a list under the pointer as the mock has it; MIDI ports on the left/right edges, not top/bottom);
+  theme tokens `control`, `midi`; places `BOARD_CONTROL_OUT/IN`, `BOARD_MIDI_PORT`, `BOARD_CONTROL_CABLE`,
+  `BOARD_MIDI_CABLE`. A Modular counts as the track's instrument (`plugins::is_modular`).
+- Tests: `crates/moody-engine/tests/it/modular.rs`, `moody-ui/tests/it/window/board.rs` (`modular_rig`); listening case `listen::a_modular_synth_plays_a_line_and_its_chords`.
 
 ## To build (once decided)
 

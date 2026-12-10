@@ -70,6 +70,11 @@ pub(crate) const BOARD_VALUE: Place = Place(P, "A value of a pedal board: a row 
 pub(crate) const BOARD_GROUND: Place = Place(P, "A pedal board's ground between its nodes");
 pub(crate) const BOARD_HELP: Place = Place(P, "The ? under a pedal board's graph");
 pub(crate) const BOARD_CABLE: Place = Place(P, "A cable of a pedal board, between an output and an input");
+pub(crate) const BOARD_CONTROL_OUT: Place = Place(P, "A control out ◆ on the right edge of a node of a pedal board or Modular");
+pub(crate) const BOARD_CONTROL_IN: Place = Place(P, "A control in ◆ on the top edge of a node: a value control cables move");
+pub(crate) const BOARD_MIDI_PORT: Place = Place(P, "A MIDI port ■ of a node: its in on the top edge, its out on the bottom");
+pub(crate) const BOARD_CONTROL_CABLE: Place = Place(P, "A control cable of a pedal board or Modular, from a ◆ out to a ◆ in");
+pub(crate) const BOARD_MIDI_CABLE: Place = Place(P, "A MIDI cable of a pedal board or Modular, dotted, from a ■ out to a ■ in");
 
 pub(crate) const PICKER: Place = Place(Zone::PluginPicker, "Fx chooser");
 
@@ -119,7 +124,19 @@ const AT_ONCE: &[Place] = &[
 /// Where a press does nothing at all.
 const DEAD: &[Place] = &[MASTER_REST, AROUND, LINE, MONITOR_REST, PANEL_HEAD, LIST_REST, PICTURE];
 /// A pedal board's graph, which the wheel moves and a pinch zooms.
-const GRAPH: &[Place] = &[BOARD_NODE, BOARD_LIGHT, BOARD_OUTPUT, BOARD_INPUT, BOARD_GROUND, BOARD_CABLE];
+const GRAPH: &[Place] = &[
+    BOARD_NODE,
+    BOARD_LIGHT,
+    BOARD_OUTPUT,
+    BOARD_INPUT,
+    BOARD_GROUND,
+    BOARD_CABLE,
+    BOARD_CONTROL_OUT,
+    BOARD_CONTROL_IN,
+    BOARD_MIDI_PORT,
+    BOARD_CONTROL_CABLE,
+    BOARD_MIDI_CABLE,
+];
 /// The rows of the detail column's list.
 const LIST: &[Place] = &[PARAM_ROW, PARAM_VALUE, TOGGLE_ROW, CHOICE_ROW, LIST_REST, PLUGIN_ROW];
 const NO_MENU: &[Place] = &[
@@ -133,6 +150,11 @@ const NO_MENU: &[Place] = &[
     BOARD_GROUND,
     BOARD_CABLE,
     BOARD_HELP,
+    BOARD_CONTROL_OUT,
+    BOARD_CONTROL_IN,
+    BOARD_MIDI_PORT,
+    BOARD_CONTROL_CABLE,
+    BOARD_MIDI_CABLE,
     WINDOW_BAR,
     WINDOW_BYPASS,
     WINDOW_CLOSE,
@@ -174,6 +196,7 @@ const OVER: &[Place] = &[
     BOARD_BUTTON,
     BOARD_CABLE,
     BOARD_HELP,
+    BOARD_MIDI_CABLE,
     WINDOW_BYPASS,
     WINDOW_CLOSE,
     COLUMN_WINDOW,
@@ -394,7 +417,21 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("Crosshair"),
     nothing(&[BOARD_OUTPUT, BOARD_INPUT], Click, ANY, "a port is wired by a drag; its node is selected by a click on the box"),
     on(&[BOARD_BUTTON], Click, ANY, "On the press. Fit: zooms and moves the view so the whole graph shows, at most as large as it first opens. + Add: opens the palette to choose an fx, which goes after the selected node in its cable out. Split: a Split goes there. Mix: a Mix goes before the selected node, in its cable in. Each one undo step, placed in a free spot of the grid. Remove: takes the selected node away, its way kept whole, one undo step; In and Out stay."),
-    on(&[BOARD_NODE, BOARD_OUTPUT, BOARD_INPUT, BOARD_GROUND], Escape, ANY, "Takes the drag back: the node stays where it was, the cable is as it was, or the view is where it was."),
+    on(&[BOARD_CONTROL_OUT], Drag, ANY, "Draws a control cable from the ◆: let go on a node's ◆ in, it moves that value at 50 %; let go on a node's box, the palette chooses which of its values it moves. One undo step. A cable that would go round in a loop is refused with a message.")
+        .cursor("Crosshair"),
+    on(&[BOARD_CONTROL_IN], Drag, ANY, "Pulls the last control cable onto that value off: let go anywhere but there, it is taken away, one undo step; let go there, nothing changes.")
+        .cursor("Crosshair"),
+    on(&[BOARD_MIDI_PORT], Drag, ANY, "From a MIDI out ■: draws a MIDI cable; let go on a node that takes MIDI (its ■ or its box), they are joined, one undo step. From a MIDI in ■: pulls its last MIDI cable off, and let go anywhere but there it is taken away.")
+        .cursor("Crosshair"),
+    nothing(&[BOARD_CONTROL_OUT, BOARD_CONTROL_IN, BOARD_MIDI_PORT], Click, ANY, "a port is wired by a drag; its node is selected by a click on the box"),
+    nothing(&[BOARD_CONTROL_OUT, BOARD_CONTROL_IN, BOARD_MIDI_PORT], Double, ANY, "two presses: each starts a cable"),
+    on(&[BOARD_CONTROL_CABLE, BOARD_MIDI_CABLE], Click, ANY, "Selects the cable, on the press: it is drawn thicker, and Backspace or Delete then takes it away as one undo step. A press anywhere else lets go of it.")
+        .when("The cable passes within 7 points of the press; a node's box and its ports come first"),
+    on(&[BOARD_CONTROL_CABLE], Drag, ANY, "Sets the cable's amount, from −100 % to 100 %: up is more, 100 points a whole range; the cable shows it as it goes, and it is one undo step when let go.")
+        .cursor("ResizeVertical"),
+    nothing(&[BOARD_MIDI_CABLE], Drag, ANY, "a MIDI cable has no amount"),
+    nothing(&[BOARD_CONTROL_CABLE, BOARD_MIDI_CABLE], Double, ANY, "two clicks: no fx goes into a control or MIDI cable"),
+    on(&[BOARD_NODE, BOARD_OUTPUT, BOARD_INPUT, BOARD_GROUND, BOARD_CONTROL_OUT, BOARD_CONTROL_IN, BOARD_MIDI_PORT, BOARD_CONTROL_CABLE], Escape, ANY, "Takes the drag back: the node stays where it was, the cable is as it was, or the view is where it was."),
     on(&[BOARD_GROUND], Click, ANY, "Lets go of the selected cable."),
     on(&[BOARD_GROUND], Drag, ANY, "Moves the view of the graph with the pointer; not an undo step.").cursor("Grab"),
     on(GRAPH, Wheel, ANY, "Moves the view of the graph; with ⌘ zooms it about the pointer, from 40 % to 200 %. Not an undo step."),
