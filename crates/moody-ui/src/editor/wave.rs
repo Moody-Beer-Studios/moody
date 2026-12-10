@@ -8,7 +8,7 @@
 //! points up and down and selects a stretch of time off it, which `⌥↑` `⌥↓` and `⌫` then
 //! change the line over; the stretch selects the points inside it too, and a click selects a
 //! point, so that a drag on one moves them all (`#audio-gainsel`). `⌥` draws the line and
-//! takes its points away; `⌘⌥` adds and moves warp markers. Every change is one of the core's gain line
+//! takes its points away; a drag on a warp marker moves it, and `⌘⌥` adds and removes them. Every change is one of the core's gain line
 //! actions, previewed while dragged and one undo step when let go.
 //!
 //! Pitch: the notes found in the sound, on the piano roll's rows (`pitch.rs`).
@@ -341,6 +341,9 @@ impl App {
         if let Some(icon) = self.wave_handle_icon(layout, p) {
             return Some(icon);
         }
+        if !matches!(self.gain_hit(layout, item, p), GainHit::Point(_)) && self.wave_marker_at(layout, item, p.x).is_some() {
+            return Some(CursorIcon::ResizeHorizontal);
+        }
         match self.gain_hit(layout, item, p) {
             GainHit::Wave => None,
             _ => Some(CursorIcon::ResizeVertical),
@@ -393,6 +396,17 @@ impl App {
             return self.wave_warp_press(p, layout, item);
         }
         let hit = self.gain_hit(layout, item, p);
+        // A warp marker is taken hold of anywhere down its line, without keys or with `⌘`
+        // (not snapped), as the timeline takes it by its foot: the Editor is the close view.
+        // A gain point under it wins.
+        if !mods.alt
+            && !mods.shift
+            && !mods.ctrl
+            && !matches!(hit, GainHit::Point(_))
+            && let Some(t) = self.wave_marker_at(layout, item, p.x)
+        {
+            return self.wave_marker_grab(p, item, t);
+        }
         self.press_on(match hit {
             GainHit::Point(_) => places::GAIN_POINT,
             GainHit::Line { .. } => places::GAIN_LINE,

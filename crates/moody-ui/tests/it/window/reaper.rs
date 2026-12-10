@@ -121,6 +121,27 @@ fn with_reaper_s_modifiers_alt_on_an_edge_stretches_the_item() {
 }
 
 #[test]
+fn with_reaper_s_modifiers_command_option_still_adds_moves_and_removes_warp_markers() {
+    let mut rig = reaper_hands("reaper-hands-warp");
+    let stretch = Modifiers { alt: true, ..CMD };
+    let markers = |rig: &Rig| moody_core::warp::markers(&rig.items(0)[0]);
+    rig.click(rig.at(2.0, 0, 0.5), stretch);
+    assert_eq!(markers(&rig).len(), 1, "{}", rig.app.message());
+    assert_eq!(rig.items(0).len(), 1, "not copied or slipped");
+    let t = markers(&rig)[0].0;
+    rig.wait(1.0);
+    rig.drag(rig.at(t, 0, 0.5), rig.at(t + 0.5, 0, 0.5), stretch);
+    assert!((markers(&rig)[0].0 - (t + 0.5)).abs() < 0.02, "{:?}", markers(&rig));
+    rig.wait(1.0);
+    rig.drag(rig.at(3.0, 0, 0.5), rig.at(3.2, 0, 0.5), stretch);
+    assert_eq!(markers(&rig).len(), 2, "a drag in the body adds one");
+    assert_eq!(rig.items(0)[0].start, 0.0, "and the item stayed");
+    rig.wait(1.0);
+    rig.click(rig.at(t + 0.5, 0, 0.5), stretch);
+    assert_eq!(markers(&rig).len(), 1);
+}
+
+#[test]
 fn moody_s_own_modifiers_stay_as_they_were_without_the_setting() {
     let mut rig = Rig::new("reaper-mods-off");
     let original = rig.items(0)[0].clone();

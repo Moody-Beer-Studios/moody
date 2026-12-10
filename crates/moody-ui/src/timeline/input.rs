@@ -406,6 +406,10 @@ impl App {
         } else if take_choose || matches!(self.press, Press::Swipe { .. }) {
             // The pointing hand, wherever a swipe can begin.
             ctx.set_cursor_icon(CursorIcon::PointingHand);
+        } else if over.is_some_and(|p| self.stretch_grip(f, p)) {
+            // An edge or a warp marker a press would take hold of: before the item's zone, as
+            // a marker's foot lies in its body.
+            ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if let Some(zone) = z.active_zone {
             ctx.set_cursor_icon(match zone {
                 Zone::Body => CursorIcon::Grab,
@@ -413,9 +417,6 @@ impl App {
                 Zone::FadeIn | Zone::FadeOut => CursorIcon::Crosshair,
                 Zone::Gain => CursorIcon::ResizeVertical,
             });
-        } else if over.is_some_and(|p| self.stretch_grip(f, p)) {
-            // An edge or a warp marker a press would take hold of.
-            ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if over.is_some_and(|p| self.marker_at(p, lanes).is_some())
             || (matches!(self.press, Press::Range { click_clears: false, .. }) && over.is_some_and(|p| p.y < lanes.top()))
         {

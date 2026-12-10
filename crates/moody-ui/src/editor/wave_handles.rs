@@ -3,11 +3,12 @@
 //! where it ends, sets its length sideways and bends it once pulled 6 points up or down; a
 //! double click there cycles its shape. The gain handle, a tab at the top in the middle of
 //! the item in sight with its level written in it, changes the item's gain by 0.1 dB a
-//! point, the tab saying the level as it goes; a double click puts it back to 0 dB. With `⌘⌥` a click adds a warp
-//! marker (on a transient when one is near: here they are always shown), a drag on a marker
-//! moves it and the sound under it, a drag where there is none adds one and drags it, and a
-//! click on one removes it. Each is the timeline's action, one undo step; the item is the one
-//! selected from the press, as on its ends.
+//! point, the tab saying the level as it goes; a double click puts it back to 0 dB. A drag on
+//! a warp marker moves it and the sound under it, snapped (`⌘`: not). With `⌘⌥` a click adds
+//! one (on a transient when one is near: here they are always shown), a drag where there is
+//! none adds one and drags it, a drag on one moves it, and a click on one removes it. Each is
+//! the timeline's action, one undo step; the item is the one selected from the press, as on
+//! its ends.
 
 use super::EditorLayout;
 use super::press::EdPress;
@@ -218,19 +219,31 @@ impl App {
                 self.session.transients(item).unwrap_or_default().into_iter().filter(|q| (q - t).abs() * layout.pps <= reach);
             near.min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs())).unwrap_or(t)
         });
-        self.editor.press = EdPress::Warp { at: p, item: id, from, marker: marker.is_some(), moved: false };
+        self.editor.press = EdPress::Warp { at: p, item: id, from, marker: marker.is_some(), stretch: true, moved: false };
+    }
+
+    /// A press without `⌘⌥` on the warp marker at `t`: taken hold of, to be dragged.
+    pub(super) fn wave_marker_grab(&mut self, p: Pos2, item: &Item, t: f64) {
+        self.press_on(places::WAVE_MARKER);
+        self.session.view_mut().selection.items = [item.id].into();
+        self.editor.press = EdPress::Warp { at: p, item: item.id, from: t, marker: true, stretch: false, moved: false };
     }
 
     /// A warp marker dragged to `p`, snapped as an end of the item is (`⌘`, read every
-    /// frame: not); one pressed for in the body is made as it starts.
+    /// frame: not); one pressed for in the body is made as it starts. A plain click on one
+    /// changes nothing.
     pub(super) fn wave_warp_drag(&mut self, p: Pos2, layout: &EditorLayout, snap: bool) {
-        let EdPress::Warp { at, item, from, moved, .. } = &mut self.editor.press else { return };
+        let EdPress::Warp { at, item, from, moved, stretch, .. } = &mut self.editor.press else { return };
         if !*moved && (p - *at).length() < 3.0 {
             return;
         }
         *moved = true;
-        let (item, from, dt) = (*item, *from, (p.x - at.x) as f64 / layout.pps);
-        self.does_live(Kind::Drag, CMD);
+        let (item, from, dt, stretch) = (*item, *from, (p.x - at.x) as f64 / layout.pps, *stretch);
+        match stretch {
+            // A `⌘⌥`-drag stays one when `⌘` is let go to snap it.
+            true => self.does(Kind::Drag),
+            false => self.does_live(Kind::Drag, CMD),
+        }
         let to = self.editor_place_end(layout, from + dt, snap);
         self.editor.label = Some(format!("Marker · {}", self.editor_position(to)));
         self.editor_preview("item.move_warp_marker", json!({ "item": item.to_string(), "from": from, "to": to }));
@@ -244,7 +257,7 @@ impl App {
                 self.does(Kind::Click);
                 self.act("item.add_warp_marker", json!({ "item": item.to_string(), "at": from }));
             }
-            EdPress::Warp { moved: false, marker: true, item, from, .. } => {
+            EdPress::Warp { moved: false, marker: true, stretch: true, item, from, .. } => {
                 self.does(Kind::Click);
                 self.act("item.remove_warp_marker", json!({ "item": item.to_string(), "at": from }));
             }

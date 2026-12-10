@@ -249,13 +249,15 @@ pub(super) enum EdPress {
         bent: bool,
         moved: bool,
     },
-    /// A warp marker taken hold of with `⌘⌥` in the Waveform view, at `from` (seconds),
-    /// or one to be added there when `marker` is false.
+    /// A warp marker taken hold of in the Waveform view, at `from` (seconds), or one to be
+    /// added there when `marker` is false; `stretch` when pressed with `⌘⌥`, where a click
+    /// on a marker removes it.
     Warp {
         at: Pos2,
         item: ItemId,
         from: f64,
         marker: bool,
+        stretch: bool,
         moved: bool,
     },
     /// A stretch of time dragged out over the waveform from `from` (seconds): selected, with
@@ -587,10 +589,15 @@ impl App {
     /// What a press with `⌥` alone would do at `p`, for the badge beside the pointer (`kit::pencil`): as the press handlers decide it.
     fn editor_pencil_at(&self, layout: &EditorLayout, p: Pos2, mods: Modifiers) -> Option<crate::kit::pencil::Does> {
         use crate::kit::pencil::Does;
-        if !mods.alt || mods.ctrl || mods.shift || mods.command {
+        if !mods.alt || mods.ctrl || mods.shift {
             return None;
         }
         let item = self.session.project().item(layout.item?)?.item.clone();
+        // `⌘⌥` in the Waveform view adds, moves or removes a warp marker, as on the item in the lanes.
+        if mods.command {
+            let wave = layout.audio.as_ref().is_some_and(|w| w.view == super::wave::AudioView::Waveform);
+            return (wave && layout.notes.contains(p)).then_some(Does::Stretch);
+        }
         if let Some(lane) = layout.lanes.iter().find(|l| l.rect.contains(p)) {
             let shows_control = matches!(lane.shows, super::LaneShows::Control(_)) && lane.control.kind.is_some();
             let on_event = lane.control.events.iter().any(|(_, at, _)| (*at - p).length() <= 6.0);

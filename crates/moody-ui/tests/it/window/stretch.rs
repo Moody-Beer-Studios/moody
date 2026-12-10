@@ -1,7 +1,7 @@
 //! Stretching (D-10, design page `#tools`): with `⌘⌥` an edge dragged stretches the whole
 //! item with its ratio written beside the pointer, a click adds a warp marker, a drag in
-//! the body adds one and drags it, a click on one removes it; a drag on a marker's foot
-//! takes the audio under it along; each one undo step. The waveform is drawn through the
+//! the body adds one and drags it, a drag on one moves it, a click on one removes it; a drag
+//! on a marker's foot takes the audio under it along; each one undo step. The waveform is drawn through the
 //! map.
 
 use super::*;
@@ -84,6 +84,41 @@ fn a_click_adds_a_marker_and_a_drag_on_it_takes_the_audio_along() {
     rig.click(rig.at(m, 0, 0.5), STRETCH);
     assert_eq!(rig.undo_title().as_deref(), Some("Remove warp marker"));
     assert!(rig.items(0)[0].warp.is_empty());
+}
+
+#[test]
+fn a_command_option_drag_on_a_marker_moves_it_where_a_click_on_it_removes_it() {
+    let mut rig = stretch("stretch-marker-cmd-alt");
+    rig.click(rig.at(2.0, 0, 0.5), STRETCH);
+    let t = markers(&rig.items(0)[0])[0].0;
+    // Taken hold of halfway up the item, not only by its foot: the press does not remove it.
+    rig.wait(1.0);
+    rig.drag(rig.at(t, 0, 0.5), rig.at(t + 0.5, 0, 0.5), STRETCH);
+    let item = rig.items(0)[0].clone();
+    let at = markers(&item);
+    assert_eq!(at.len(), 1, "moved, not removed: {at:?}");
+    assert!((at[0].0 - (t + 0.5)).abs() < 0.02, "{at:?}");
+    assert!((item.source_at(t + 0.5).unwrap() - t).abs() < 0.02, "the audio under it went along");
+    assert_eq!(rig.undo_title().as_deref(), Some("Move warp marker"));
+    // Let go where it was pressed, it is removed.
+    rig.wait(1.0);
+    rig.click(rig.at(at[0].0, 0, 0.5), STRETCH);
+    assert!(rig.items(0)[0].warp.is_empty());
+    assert_eq!(rig.undo_title().as_deref(), Some("Remove warp marker"));
+}
+
+#[test]
+fn the_pointer_shows_a_marker_can_be_moved_over_its_foot_and_with_command_option_down_it() {
+    let mut rig = stretch("stretch-marker-cursor");
+    rig.click(rig.at(2.0, 0, 0.5), STRETCH);
+    let t = markers(&rig.items(0)[0])[0].0;
+    rig.wait(1.0);
+    rig.move_to(foot(&rig, t), NONE);
+    assert_eq!(rig.pointer_shape(), egui::CursorIcon::ResizeHorizontal, "the foot, not the item's body");
+    rig.move_to(rig.at(t, 0, 0.5), NONE);
+    assert_eq!(rig.pointer_shape(), egui::CursorIcon::Grab, "above the foot the item moves");
+    rig.move_to(rig.at(t, 0, 0.5), STRETCH);
+    assert_eq!(rig.pointer_shape(), egui::CursorIcon::ResizeHorizontal, "⌘⌥ takes it anywhere down");
 }
 
 #[test]

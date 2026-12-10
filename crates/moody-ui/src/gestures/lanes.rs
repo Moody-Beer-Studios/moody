@@ -90,9 +90,10 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[ITEM_BODY, FADE, GAIN], Drag, Keys::held(CMD | ALT), "Adds a warp marker where pressed and drags it, as one undo step, snapped."),
     on(&[ITEM_EDGE], Drag, Keys::held(CMD | ALT), "Stretches the whole item from that edge (and as ⌃ does)."),
     nothing(&[ITEM_EDGE], Click, Keys::held(CMD | ALT), "a press on an edge that is let go where it was stretches nothing"),
-    on(&[WARP_MARKER], Click, Keys::held(CMD | ALT), "Removes the marker, on the press.")
-        .when("Within 4 points of a marker of an audio item"),
-    nothing(&[WARP_MARKER], Drag, Keys::held(CMD | ALT), "the press has removed the marker"),
+    on(&[WARP_MARKER], Click, Keys::held(CMD | ALT), "Removes the marker, when let go where it was.")
+        .when("Within 4 points of a marker of an audio item, anywhere down the item"),
+    on(&[WARP_MARKER], Drag, Keys::held(CMD | ALT), "Moves the marker and the audio under it, the markers beside it staying, as one undo step; snapped once ⌘ is let go, read every frame.")
+        .cursor("ResizeHorizontal"),
     // A warp marker's handle: the square at its foot.
     nothing(&[WARP_MARKER], Click, PLAIN, "a marker is only taken hold of; the item is selected alone"),
     on(&[WARP_MARKER], Drag, PLAIN.free(CMD), "Moves the marker and the audio under it, the markers beside it staying. ⌘: not snapped.")
