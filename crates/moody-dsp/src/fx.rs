@@ -20,6 +20,7 @@ pub mod granular_delay;
 pub mod lfo;
 pub mod limiter;
 pub mod loudness;
+pub mod modular;
 pub mod multi_tap;
 pub mod octaver;
 pub mod oversample;
@@ -136,6 +137,8 @@ pub enum Unit {
     Q,
     /// A slope, in dB per octave.
     DbPerOctave,
+    /// A pitch, in semitones: a control moves it by octaves.
+    Semitones,
     /// One of these, by its place from 0.
     Choice(&'static [&'static str]),
 }
@@ -347,7 +350,9 @@ pub fn builtin(name: &str) -> Option<&'static Builtin> {
 
 /// A built-in, or a node only a pedal board has (a Split, a Mix).
 pub fn builtin_or_node(name: &str) -> Option<&'static Builtin> {
-    builtin(name).or_else(|| board::NODES.iter().find(|b| b.name == name))
+    builtin(name)
+        .or_else(|| board::NODES.iter().find(|b| b.name == name))
+        .or_else(|| modular::NODES.iter().find(|b| b.name == name))
 }
 
 /// How long a level change takes, so that moving a fader does not click.

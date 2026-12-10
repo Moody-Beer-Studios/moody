@@ -11,9 +11,11 @@
 //! that they are set and automated as any built-in's are.
 
 use super::gate::{self, Gate};
+use super::modular::{self, Io, Module};
 use super::svf::{Coefs, FilterKind, Svf};
 use super::{Builtin, Fx, Glide, ParamDesc, Readout, Unit};
 use crate::db_to_gain;
+use crate::midi::{MidiEvent, Transport};
 use std::sync::Arc;
 
 pub const IN_GAIN: u32 = 0;
@@ -67,6 +69,10 @@ pub fn ports(r: &Readout) -> Vec<(u32, [f32; 3])> {
 /// A node's value as the board numbers it, and its light's.
 pub const NODE_SHIFT: u32 = 12;
 pub const ON: u32 = (1 << NODE_SHIFT) - 1;
+
+/// The node number under which the control cables' amounts are set, by their place in
+/// `Spec::wires`: an amount changes without making the board again.
+pub const WIRES: u32 = (1 << (32 - NODE_SHIFT)) - 1;
 
 pub fn node_param(node: u32, value: u32) -> u32 {
     (node << NODE_SHIFT) | value
@@ -129,11 +135,11 @@ pub mod mix {
     ];
 }
 
-/// Passes its input: what a Split's or a Mix's `Builtin::make` gives, as the board runs them
-/// itself.
-struct Through;
+/// Passes its input: what a node the board runs itself gives as its `Builtin::make` (a
+/// Split, a Mix, the Modular's nodes).
+pub(crate) struct Inert;
 
-impl Fx for Through {
+impl Fx for Inert {
     fn prepare(&mut self, _: f64, _: usize) {}
     fn process(&mut self, _: &mut [f32], _: &mut [f32]) {}
     fn reset(&mut self) {}
@@ -142,8 +148,8 @@ impl Fx for Through {
 
 /// The nodes only a board has: not offered in the chooser.
 pub const NODES: &[Builtin] = &[
-    Builtin { name: "split", title: "Split", params: split::PARAMS, make: || Box::new(Through) },
-    Builtin { name: "mix", title: "Mix", params: mix::PARAMS, make: || Box::new(Through) },
+    Builtin { name: "split", title: "Split", params: split::PARAMS, make: || Box::new(Inert) },
+    Builtin { name: "mix", title: "Mix", params: mix::PARAMS, make: || Box::new(Inert) },
 ];
 
 /// What a node runs.
@@ -153,6 +159,26 @@ pub enum Part {
     Mix,
     /// A node that could not be made (a plug-in that is missing): it passes what comes in.
     Missing,
+    /// One of the Modular's own (`modular::module`); the board makes its other voices.
+    Module(Box<dyn Module>),
+    /// MIDI in: what the board is given to play, on a channel or all.
+    MidiIn,
+    /// MIDI to CV: notes made into pitch, gate and velocity, a voice or many.
+    MidiCv,
+    /// Where the voices are summed, spread across the sides.
+    Voices,
+}
+
+impl Part {
+    /// What a node of the Modular's own called `name` runs.
+    pub fn of(name: &str) -> Option<Part> {
+        match name {
+            "midi_in" => Some(Part::MidiIn),
+            "midi_cv" => Some(Part::MidiCv),
+            "voices" => Some(Part::Voices),
+            _ => modular::module(name).map(Part::Module),
+        }
+    }
 }
 
 /// A node as the board is given it: its values already set, its file taken.
@@ -164,12 +190,36 @@ pub struct NodeSpec {
     pub values: Vec<(u32, f64)>,
 }
 
+/// A control cable: control `out` of node `from` moving value `value` of node `to`, by
+/// `amount` (−1 to 1: of its range, or octaves of a pitch). `desc` is the value's, for an fx.
+#[derive(Clone, Copy, Debug)]
+pub struct WireSpec {
+    pub from: u32,
+    pub out: u8,
+    pub to: u32,
+    pub value: u32,
+    pub amount: f32,
+    pub desc: Option<ParamDesc>,
+}
+
 /// The graph: In is node 0 and Out node 1; `order` runs each node after those feeding it.
 pub struct Spec {
     pub nodes: Vec<NodeSpec>,
     /// (from, output, to, input).
     pub cables: Vec<(u32, u8, u32, u8)>,
     pub order: Vec<u32>,
+    pub wires: Vec<WireSpec>,
+    /// MIDI cables: (from, to).
+    pub midi: Vec<(u32, u32)>,
+    /// How many controls out each node has, by id.
+    pub controls: Vec<(u32, u8)>,
+}
+
+impl Spec {
+    /// A graph of sound cables only, as a pedal board of fx is.
+    pub fn sound(nodes: Vec<NodeSpec>, cables: Vec<(u32, u8, u32, u8)>, order: Vec<u32>) -> Self {
+        Spec { nodes, cables, order, wires: Vec::new(), midi: Vec::new(), controls: Vec::new() }
+    }
 }
 
 const IN: u32 = 0;
@@ -222,16 +272,50 @@ struct Cable {
     line: Line,
 }
 
+/// A control cable into a node: from node index `from`'s control `out`.
+struct WireIn {
+    from: usize,
+    out: usize,
+    value: u32,
+    amount: f32,
+    /// Its place in `Spec::wires`, which numbers its amount.
+    index: usize,
+}
+
+/// A value of an fx that control cables move: as set, and its range.
+struct Moved {
+    value: u32,
+    base: f64,
+    desc: ParamDesc,
+}
+
+/// Sound buffers, a pair per port.
+type Ports = Vec<[Vec<f32>; 2]>;
+
 struct Running {
     id: u32,
     part: Part,
+    /// Its other voices (a Module's, when it plays once per voice).
+    more: Vec<Box<dyn Module>>,
     values: Vec<f64>,
     on: Glide,
     latency: usize,
-    /// What arrives, per input (a Mix has four), and what it gives, per output.
-    ins: Vec<[Vec<f32>; 2]>,
-    outs: Vec<[Vec<f32>; 2]>,
+    /// Voices it plays: 1, or the board's when it lies between MIDI to CV and Voices.
+    voices: usize,
+    /// What arrives, per voice and input (a Mix has four), and what it gives, per voice and
+    /// output; its controls out, per voice.
+    ins: Vec<Ports>,
+    outs: Vec<Ports>,
+    ctl: Vec<Vec<Vec<f32>>>,
     cables: Vec<Cable>,
+    wires: Vec<WireIn>,
+    /// What the control cables bring each value they move, per voice.
+    mods: Vec<Vec<(u32, Vec<f32>)>>,
+    /// An fx's values the cables move.
+    moved: Vec<Moved>,
+    /// Nodes it takes MIDI from, and the MIDI it gives this stretch.
+    midi_from: Vec<usize>,
+    midi: Vec<MidiEvent>,
     /// The way it passes while off, held back by its latency.
     dry: Line,
     /// A Split's crossover: four sections a side.
@@ -255,18 +339,144 @@ impl Running {
     }
 
     fn measure_in(&mut self, n: usize) {
-        self.peaks[0] = Self::peak(&self.ins, n).max(self.peaks[0] * FALL);
+        self.peaks[0] = Self::peak(&self.ins[0], n).max(self.peaks[0] * FALL);
     }
 
     fn measure_out(&mut self, n: usize) {
-        for (k, out) in self.outs.iter().enumerate().take(2) {
+        for (k, out) in self.outs[0].iter().enumerate().take(2) {
             self.peaks[1 + k] = Self::peak(std::slice::from_ref(out), n).max(self.peaks[1 + k] * FALL);
+        }
+    }
+
+    fn module(&mut self, v: usize) -> Option<&mut Box<dyn Module>> {
+        match (&mut self.part, v) {
+            (Part::Module(m), 0) => Some(m),
+            (Part::Module(_), v) => self.more.get_mut(v - 1),
+            _ => None,
         }
     }
 }
 
 /// How much a port's peak keeps from one block to the next.
 const FALL: f32 = 0.9;
+
+/// Frames a board with control cables runs at a time: an fx's moved values are set at the
+/// start of each.
+const STRETCH: usize = 32;
+
+/// The most MIDI events a board takes for a block, and a node gives for a stretch.
+/// The MIDI cables a node takes in: cursors on the audio thread are an array.
+const MOST_MIDI_IN: usize = 8;
+const MOST_EVENTS: usize = 512;
+
+/// One voice of MIDI to CV: the note it plays, as a pitch that glides, and its gate.
+#[derive(Clone, Copy, Default)]
+struct Voice {
+    note: Option<u8>,
+    velocity: f32,
+    pitch: f32,
+    target: f32,
+    /// When it last started, for taking the oldest.
+    started: u64,
+    /// Its gate closes for a frame first, so an envelope starts again on a stolen voice.
+    retrigger: bool,
+}
+
+/// What MIDI to CV keeps: its voices, the notes held (for one voice, the last wins and a
+/// note let go hands back to the one before), and the controllers.
+struct Notes {
+    voices: [Voice; modular::midi_cv::MOST_VOICES],
+    held: Vec<(u8, f32)>,
+    count: u64,
+    wheel: f32,
+    pressure: f32,
+    bend: f32,
+}
+
+impl Default for Notes {
+    fn default() -> Self {
+        Notes {
+            voices: [Voice::default(); modular::midi_cv::MOST_VOICES],
+            held: Vec::with_capacity(128),
+            count: 0,
+            wheel: 0.0,
+            pressure: 0.0,
+            bend: 0.0,
+        }
+    }
+}
+
+impl Notes {
+    fn pitch_of(note: u8) -> f32 {
+        (note as f32 - 60.0) / 12.0
+    }
+
+    fn take(&mut self, ev: &MidiEvent, voices: usize) {
+        let [status, a, b] = ev.bytes;
+        let (kind, vel) = (status & 0xf0, b as f32 / 127.0);
+        match (kind, b) {
+            (0x90, 1..) => {
+                self.count += 1;
+                if voices == 1 {
+                    self.held.retain(|(n, _)| *n != a);
+                    if self.held.len() < self.held.capacity() {
+                        self.held.push((a, vel));
+                    }
+                    let v = &mut self.voices[0];
+                    v.target = Self::pitch_of(a);
+                    if v.note.is_none() {
+                        v.pitch = v.target;
+                        v.velocity = vel;
+                    }
+                    v.note = Some(a);
+                    return;
+                }
+                let live = &mut self.voices[..voices];
+                let at = live
+                    .iter()
+                    .position(|v| v.note == Some(a))
+                    .or_else(|| (0..voices).filter(|k| live[*k].note.is_none()).min_by_key(|k| live[*k].started))
+                    .unwrap_or_else(|| (0..voices).min_by_key(|k| live[*k].started).unwrap_or(0));
+                let v = &mut live[at];
+                v.retrigger = v.note.is_some();
+                v.note = Some(a);
+                v.velocity = vel;
+                v.target = Self::pitch_of(a);
+                if v.started == 0 {
+                    v.pitch = v.target;
+                }
+                v.started = self.count;
+            }
+            (0x80, _) | (0x90, 0) => {
+                if voices == 1 {
+                    self.held.retain(|(n, _)| *n != a);
+                    let v = &mut self.voices[0];
+                    match self.held.last() {
+                        Some((n, _)) => {
+                            v.target = Self::pitch_of(*n);
+                            v.note = Some(*n);
+                        }
+                        None => v.note = None,
+                    }
+                    return;
+                }
+                for v in self.voices[..voices].iter_mut().filter(|v| v.note == Some(a)) {
+                    v.note = None;
+                }
+            }
+            (0xb0, 1) => self.wheel = vel,
+            (0xb0, _) if a == 123 || a == 120 => {
+                for v in &mut self.voices {
+                    v.note = None;
+                }
+                self.held.clear();
+            }
+            (0xd0, _) => self.pressure = a as f32 / 127.0,
+            (0xe0, _) => self.bend = ((((b as u16) << 7) | a as u16) as f32 - 8192.0) / 8192.0,
+            _ => {}
+        }
+    }
+}
 
 pub struct Board {
     rate: f64,
@@ -283,6 +493,17 @@ pub struct Board {
     latency: usize,
     level: (f32, f32, f32),
     readout: Arc<Readout>,
+    /// The voices the nodes between MIDI to CV and Voices are made for (1 without a Voices).
+    voices: usize,
+    /// MIDI to CV's state, values and the voices it plays now.
+    notes: Notes,
+    cv_values: [f64; 3],
+    /// The MIDI given for this block (frames from its start) and where the stretch starts.
+    events: Vec<MidiEvent>,
+    stretch_at: usize,
+    /// Whether it runs a stretch at a time (it has control cables or its own nodes).
+    modular: bool,
+    transport: Transport,
 }
 
 impl Board {
@@ -303,6 +524,9 @@ impl Board {
             let defaults: &[ParamDesc] = match part {
                 Part::Split => split::PARAMS,
                 Part::Mix => mix::PARAMS,
+                Part::Voices => modular::voices::PARAMS,
+                Part::MidiIn => modular::midi_in::PARAMS,
+                Part::MidiCv => modular::midi_cv::PARAMS,
                 _ => &[],
             };
             let mut values: Vec<f64> = defaults.iter().map(|p| p.default).collect();
@@ -311,17 +535,37 @@ impl Board {
                     *slot = v;
                 }
             }
-            let inputs = if matches!(part, Part::Mix) { 4 } else { 1 };
-            let outputs = if matches!(part, Part::Split) { 2 } else { 1 };
+            let inputs = match part {
+                Part::Mix => 4,
+                Part::MidiIn | Part::MidiCv => 0,
+                _ => 1,
+            };
+            let outputs = match part {
+                Part::Split => 2,
+                Part::MidiIn | Part::MidiCv => 0,
+                _ => 1,
+            };
+            let controls = match part {
+                Part::MidiCv => 5,
+                _ => spec.controls.iter().find(|(n, _)| n == id).map_or(0, |(_, c)| *c as usize),
+            };
             nodes.push(Running {
                 id: *id,
                 part,
+                more: Vec::new(),
                 values,
                 on: Glide::new(if on { 1.0 } else { 0.0 }),
                 latency: 0,
-                ins: (0..inputs).map(|_| [Vec::new(), Vec::new()]).collect(),
-                outs: (0..outputs).map(|_| [Vec::new(), Vec::new()]).collect(),
+                voices: 1,
+                ins: vec![(0..inputs).map(|_| [Vec::new(), Vec::new()]).collect()],
+                outs: vec![(0..outputs).map(|_| [Vec::new(), Vec::new()]).collect()],
+                ctl: vec![(0..controls).map(|_| Vec::new()).collect()],
                 cables: Vec::new(),
+                wires: Vec::new(),
+                mods: vec![Vec::new()],
+                moved: Vec::new(),
+                midi_from: Vec::new(),
+                midi: Vec::with_capacity(MOST_EVENTS),
                 dry: Line::new(0),
                 filters: [[Svf::default(); 4]; 2],
                 coefs: (Coefs::THROUGH, Coefs::THROUGH),
@@ -329,7 +573,8 @@ impl Board {
                 peaks: [0.0; 3],
             });
         }
-        let index = |id: u32| nodes.iter().position(|n| n.id == id);
+        let ids: Vec<u32> = nodes.iter().map(|n| n.id).collect();
+        let index = |id: u32| ids.iter().position(|n| *n == id);
         let mut wiring = Vec::new();
         for (from, out, to, input) in spec.cables {
             if let (Some(f), Some(t)) = (index(from), index(to)) {
@@ -337,10 +582,94 @@ impl Board {
             }
         }
         for (t, cable) in wiring {
-            if cable.from < t && cable.out < nodes[cable.from].outs.len() && cable.input < nodes[t].ins.len() {
+            if cable.from < t && cable.out < nodes[cable.from].outs[0].len() && cable.input < nodes[t].ins[0].len() {
                 nodes[t].cables.push(cable);
             }
         }
+        let mut wires = Vec::new();
+        for (place, w) in spec.wires.iter().enumerate() {
+            if let (Some(f), Some(t)) = (index(w.from), index(w.to))
+                && f < t
+                && (w.out as usize) < nodes[f].ctl[0].len()
+            {
+                wires.push((t, WireIn { from: f, out: w.out as usize, value: w.value, amount: w.amount, index: place }, w.desc));
+            }
+        }
+        for (t, wire, desc) in wires {
+            let node = &mut nodes[t];
+            if !node.mods[0].iter().any(|(v, _)| *v == wire.value) {
+                node.mods[0].push((wire.value, Vec::new()));
+                if let (Part::Fx(_), Some(desc)) = (&node.part, desc) {
+                    node.moved.push(Moved { value: wire.value, base: desc.default, desc });
+                }
+            }
+            node.wires.push(wire);
+        }
+        for (from, to) in spec.midi {
+            if let (Some(f), Some(t)) = (index(from), index(to))
+                && f < t
+            {
+                nodes[t].midi_from.push(f);
+            }
+        }
+        // The nodes that play once per voice: after MIDI to CV, before Voices.
+        let has_voices = nodes.iter().any(|n| matches!(n.part, Part::Voices));
+        let voices =
+            if has_voices && nodes.iter().any(|n| matches!(n.part, Part::MidiCv)) { modular::midi_cv::MOST_VOICES } else { 1 };
+        if voices > 1 {
+            let feeds =
+                |n: &Running| -> Vec<usize> { n.cables.iter().map(|c| c.from).chain(n.wires.iter().map(|w| w.from)).collect() };
+            let count = nodes.len();
+            // Reached from MIDI to CV, going forward.
+            let mut after = vec![false; count];
+            for t in 0..count {
+                after[t] = matches!(nodes[t].part, Part::MidiCv) || feeds(&nodes[t]).iter().any(|f| after[*f]);
+            }
+            // Reaching Voices, going back.
+            let mut before = vec![false; count];
+            for t in (0..count).rev() {
+                if matches!(nodes[t].part, Part::Voices) {
+                    for f in feeds(&nodes[t]) {
+                        before[f] = true;
+                    }
+                }
+                if before[t] {
+                    for f in feeds(&nodes[t]) {
+                        before[f] = true;
+                    }
+                }
+            }
+            // A node fed by one before it in the same pass marks it late: go round again.
+            for _ in 0..count {
+                for t in (0..count).rev() {
+                    if before[t] {
+                        for f in feeds(&nodes[t]) {
+                            before[f] = true;
+                        }
+                    }
+                }
+            }
+            for t in 0..count {
+                let node = &mut nodes[t];
+                let per_voice =
+                    matches!(node.part, Part::MidiCv) || (after[t] && before[t] && matches!(node.part, Part::Module(_)));
+                if per_voice {
+                    node.voices = voices;
+                    if let Part::Module(m) = &node.part {
+                        node.more = (1..voices).map(|_| m.voice()).collect();
+                    }
+                }
+            }
+        }
+        for node in &mut nodes {
+            let v = node.voices;
+            node.ins = (0..v).map(|_| node.ins[0].iter().map(|_| [Vec::new(), Vec::new()]).collect()).collect();
+            node.outs = (0..v).map(|_| node.outs[0].iter().map(|_| [Vec::new(), Vec::new()]).collect()).collect();
+            node.ctl = (0..v).map(|_| node.ctl[0].iter().map(|_| Vec::new()).collect()).collect();
+            node.mods = (0..v).map(|_| node.mods[0].iter().map(|(id, _)| (*id, Vec::new())).collect()).collect();
+        }
+        let modular =
+            nodes.iter().any(|n| !n.wires.is_empty() || !matches!(n.part, Part::Fx(_) | Part::Split | Part::Mix | Part::Missing));
         let values = std::array::from_fn(|i| PARAMS[i].default);
         let mut b = Board {
             rate: 48_000.0,
@@ -355,15 +684,29 @@ impl Board {
             latency: 0,
             level: (0.0, 0.0, 0.0),
             readout: Arc::new(Readout::new(PORTS, 0)),
+            voices,
+            notes: Notes::default(),
+            cv_values: [0.0, 0.0, 2.0],
+            events: Vec::with_capacity(MOST_EVENTS),
+            stretch_at: 0,
+            modular,
+            transport: Transport::default(),
         };
         b.readout = Arc::new(Readout::new(PORTS + PER_NODE * b.nodes.len(), 0));
         b.gate.set_param(gate::RANGE, -80.0);
+        for n in &b.nodes {
+            if matches!(n.part, Part::MidiCv) {
+                for (k, v) in n.values.iter().enumerate() {
+                    b.cv_values[k] = *v;
+                }
+            }
+        }
         b
     }
 
     /// In straight to Out.
     pub fn empty() -> Self {
-        Board::new(Spec { nodes: Vec::new(), cables: vec![(IN, 0, OUT, 0)], order: vec![IN, OUT] })
+        Board::new(Spec::sound(Vec::new(), vec![(IN, 0, OUT, 0)], vec![IN, OUT]))
     }
 
     /// Each node's readout, for its picture on the board.
@@ -375,6 +718,11 @@ impl Board {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The voices MIDI to CV plays now.
+    fn live_voices(&self) -> usize {
+        if self.voices == 1 { 1 } else { (self.cv_values[0].round() as usize + 1).clamp(1, self.voices) }
     }
 
     fn split_coefs(&mut self, at: usize) {
@@ -410,14 +758,49 @@ impl Board {
         self.gate.set_param(gate::RELEASE, self.values[GATE_RELEASE as usize]);
     }
 
+    /// MIDI to CV through a stretch: each live voice's pitch, gate and velocity, the
+    /// controllers, frame by frame, taking each event on its frame.
+    fn midi_cv(&mut self, t: usize, n: usize) {
+        let live = self.live_voices();
+        let (done, rest) = self.nodes.split_at_mut(t);
+        let node = &mut rest[0];
+        let glide = self.cv_values[1];
+        let step = if glide <= 0.0 { 1.0 } else { (1.0 - super::pole(glide * 0.001, self.rate)).max(1e-6) };
+        let bend_oct = (self.cv_values[2] / 12.0) as f32;
+        let notes = &mut self.notes;
+        // The events of every MIDI cable in, in order of frame.
+        let mut at = [0usize; MOST_MIDI_IN];
+        for k in 0..n {
+            for (s, src) in node.midi_from.iter().take(MOST_MIDI_IN).enumerate() {
+                let evs = &done[*src].midi;
+                while at[s] < evs.len() && evs[at[s]].frame as usize <= k {
+                    notes.take(&evs[at[s]], live);
+                    at[s] += 1;
+                }
+            }
+            for (v, ctl) in node.ctl.iter_mut().enumerate().take(live) {
+                let voice = &mut notes.voices[v];
+                voice.pitch += step * (voice.target - voice.pitch);
+                let gate = voice.note.is_some() && !voice.retrigger;
+                voice.retrigger = false;
+                ctl[modular::midi_cv::PITCH][k] = voice.pitch + notes.bend * bend_oct;
+                ctl[modular::midi_cv::GATE][k] = if gate { 1.0 } else { 0.0 };
+                ctl[modular::midi_cv::VELOCITY][k] = voice.velocity;
+                ctl[modular::midi_cv::WHEEL][k] = notes.wheel;
+                ctl[modular::midi_cv::PRESSURE][k] = notes.pressure;
+            }
+        }
+    }
+
     fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
         let n = l.len();
         let last = self.nodes.len() - 1;
+        let live = self.live_voices();
         // In: its channels, its gain, its gate.
         {
             let chans = self.values[IN_CHANNELS as usize].round() as usize;
             let mut level = 0.0f32;
-            let [ol, or] = &mut self.nodes[0].outs[0];
+            let [ol, or] = &mut self.nodes[0].outs[0][0];
             for k in 0..n {
                 let (a, b) = (l[k], r[k]);
                 let (a, b) = match chans {
@@ -447,18 +830,76 @@ impl Board {
             }
         }
         self.nodes[0].measure_out(n);
+        let spread_of = |node: &Running| (node.value(modular::voices::SPREAD) / 100.0) as f32;
         for t in 1..self.nodes.len() {
-            // What arrives: every cable in, summed per input.
+            // MIDI first: what MIDI in passes, and what MIDI to CV makes of it.
+            match self.nodes[t].part {
+                Part::MidiIn => {
+                    let channel = self.nodes[t].value(modular::midi_in::CHANNEL).round() as u8;
+                    let (from, to) = (self.stretch_at as u32, (self.stretch_at + n) as u32);
+                    let node = &mut self.nodes[t];
+                    node.midi.clear();
+                    for ev in self.events.iter().filter(|e| e.frame >= from && e.frame < to) {
+                        let ch = (ev.bytes[0] & 15) + 1;
+                        if (channel == 0 || ch == channel) && node.midi.len() < MOST_EVENTS {
+                            node.midi.push(MidiEvent { frame: ev.frame - from, bytes: ev.bytes });
+                        }
+                    }
+                    continue;
+                }
+                Part::MidiCv => {
+                    self.midi_cv(t, n);
+                    continue;
+                }
+                _ => {}
+            }
+            // What arrives: every cable in, summed per input, and what the control cables
+            // bring the values they move, for each voice it plays.
             let (done, rest) = self.nodes.split_at_mut(t);
             let node = &mut rest[0];
-            for input in node.ins.iter_mut() {
-                input[0][..n].fill(0.0);
-                input[1][..n].fill(0.0);
-            }
-            for c in node.cables.iter_mut() {
-                let src = &done[c.from].outs[c.out];
-                let [il, ir] = &mut node.ins[c.input];
-                c.line.add([&src[0][..n], &src[1][..n]], [&mut il[..n], &mut ir[..n]]);
+            let voices = if node.voices > 1 { live } else { 1 };
+            let is_voices = matches!(node.part, Part::Voices);
+            let spread = spread_of(node);
+            for v in 0..voices {
+                for input in node.ins[v].iter_mut() {
+                    input[0][..n].fill(0.0);
+                    input[1][..n].fill(0.0);
+                }
+                for c in node.cables.iter_mut() {
+                    let src = &done[c.from];
+                    let [il, ir] = &mut node.ins[v][c.input];
+                    if src.voices > 1 && node.voices == 1 {
+                        // Voices summed: spread across the sides by Voices.
+                        for sv in 0..live {
+                            let pan =
+                                if is_voices && live > 1 { spread * (2.0 * sv as f32 / (live - 1) as f32 - 1.0) } else { 0.0 };
+                            let (gl, gr) = ((1.0 - pan).min(1.0), (1.0 + pan).min(1.0));
+                            let [sl, sr] = &src.outs[sv][c.out];
+                            for k in 0..n {
+                                il[k] += gl * sl[k];
+                                ir[k] += gr * sr[k];
+                            }
+                        }
+                    } else {
+                        let sv = if src.voices > 1 { v } else { 0 };
+                        let s = &src.outs[sv][c.out];
+                        if node.voices > 1 {
+                            il[..n].iter_mut().zip(&s[0][..n]).for_each(|(t, x)| *t += x);
+                            ir[..n].iter_mut().zip(&s[1][..n]).for_each(|(t, x)| *t += x);
+                        } else {
+                            c.line.add([&s[0][..n], &s[1][..n]], [&mut il[..n], &mut ir[..n]]);
+                        }
+                    }
+                }
+                for (value, m) in node.mods[v].iter_mut() {
+                    m[..n].fill(0.0);
+                    for w in node.wires.iter().filter(|w| w.value == *value) {
+                        let src = &done[w.from];
+                        let sv = if src.voices > 1 && node.voices > 1 { v } else { 0 };
+                        let ctl = &src.ctl[sv][w.out];
+                        m[..n].iter_mut().zip(&ctl[..n]).for_each(|(m, c)| *m += w.amount * c);
+                    }
+                }
             }
             node.measure_in(n);
             if t == last {
@@ -472,7 +913,12 @@ impl Board {
             let none = steady && on_from <= 0.0;
             match &mut node.part {
                 Part::Fx(fx) => {
-                    let ([il, ir], [ol, or]) = (&node.ins[0], &mut node.outs[0]);
+                    // Its values the control cables move, where they are at the stretch's start.
+                    for m in &node.moved {
+                        let by = node.mods[0].iter().find(|(v, _)| *v == m.value).map_or(0.0, |(_, b)| b[0]);
+                        fx.set_param(m.value, modular::moved(&m.desc, m.base, by));
+                    }
+                    let ([il, ir], [ol, or]) = (&node.ins[0][0], &mut node.outs[0][0]);
                     ol[..n].copy_from_slice(&il[..n]);
                     or[..n].copy_from_slice(&ir[..n]);
                     if !none {
@@ -492,8 +938,33 @@ impl Board {
                         }
                     }
                 }
-                Part::Missing => {
-                    let ([il, ir], [ol, or]) = (&node.ins[0], &mut node.outs[0]);
+                Part::Module(_) => {
+                    for v in 0..voices {
+                        let (ins, outs, ctl, mods) = (&node.ins[v], &mut node.outs[v], &mut node.ctl[v], &node.mods[v]);
+                        let [il, ir] = &ins[0];
+                        let [ol, or] = &mut outs[0];
+                        let m = match (&mut node.part, v) {
+                            (Part::Module(m), 0) => m,
+                            (_, v) => &mut node.more[v - 1],
+                        };
+                        if none {
+                            ol[..n].copy_from_slice(&il[..n]);
+                            or[..n].copy_from_slice(&ir[..n]);
+                            ctl.iter_mut().for_each(|c| c[..n].fill(0.0));
+                            continue;
+                        }
+                        m.run(Io { n, input: [&il[..n], &ir[..n]], out: [&mut ol[..n], &mut or[..n]], ctl, mods });
+                        if !full {
+                            for k in 0..n {
+                                let w = fade[k];
+                                ol[k] = il[k] + w * (ol[k] - il[k]);
+                                or[k] = ir[k] + w * (or[k] - ir[k]);
+                            }
+                        }
+                    }
+                }
+                Part::Missing | Part::Voices | Part::MidiIn | Part::MidiCv => {
+                    let ([il, ir], [ol, or]) = (&node.ins[0][0], &mut node.outs[0][0]);
                     ol[..n].copy_from_slice(&il[..n]);
                     or[..n].copy_from_slice(&ir[..n]);
                 }
@@ -504,8 +975,8 @@ impl Board {
                     let steep = node.values[split::SLOPE as usize] >= 0.5;
                     let off = node.on.now < 0.5;
                     let (ga, gb) = if off { (1.0, 1.0) } else { (ga, gb) };
-                    let [il, ir] = &node.ins[0];
-                    let (a, b) = node.outs.split_at_mut(1);
+                    let [il, ir] = &node.ins[0][0];
+                    let (a, b) = node.outs[0].split_at_mut(1);
                     let ([al, ar], [bl, br]) = (&mut a[0], &mut b[0]);
                     for k in 0..n {
                         let (x, y) = (il[k], ir[k]);
@@ -540,10 +1011,10 @@ impl Board {
                 Part::Mix => {
                     let off = node.on.now < 0.5;
                     let out_gain = if off { 1.0 } else { db_to_gain(node.values[mix::OUTPUT as usize]) };
-                    let [ol, or] = &mut node.outs[0];
+                    let [ol, or] = &mut node.outs[0][0];
                     ol[..n].fill(0.0);
                     or[..n].fill(0.0);
-                    for (i, [il, ir]) in node.ins.iter().enumerate() {
+                    for (i, [il, ir]) in node.ins[0].iter().enumerate() {
                         let (gain, pan, flip) = if off {
                             (1.0, 0.0, 1.0)
                         } else {
@@ -571,7 +1042,7 @@ impl Board {
         let width = (self.values[WIDTH as usize] / 100.0) as f32;
         let pan = (self.values[PAN as usize] / 100.0) as f32;
         let (pl, pr) = ((1.0 - pan).min(1.0), (1.0 + pan).min(1.0));
-        let [il, ir] = &self.nodes[last].ins[0];
+        let [il, ir] = &self.nodes[last].ins[0][0];
         let (mut peak_l, mut peak_r) = (0.0f32, 0.0f32);
         for k in 0..n {
             let (a, b) = match (chans, width == 1.0) {
@@ -601,7 +1072,7 @@ fn db(x: f32) -> f32 {
 impl Fx for Board {
     fn prepare(&mut self, rate: f64, max_block: usize) {
         self.rate = rate;
-        self.block = max_block.max(1);
+        self.block = if self.modular { max_block.clamp(1, STRETCH) } else { max_block.max(1) };
         self.fade = vec![0.0; self.block];
         self.gate.prepare(rate, max_block);
         self.update_gate();
@@ -609,6 +1080,7 @@ impl Fx for Board {
             g.prepare(rate);
         }
         let mut most = 0;
+        let block = self.block;
         for t in 0..self.nodes.len() {
             let node = &mut self.nodes[t];
             node.on.prepare(rate);
@@ -616,9 +1088,22 @@ impl Fx for Board {
                 fx.prepare(rate, max_block);
                 node.latency = fx.latency();
             }
+            for v in 0..node.voices {
+                if let Some(m) = node.module(v) {
+                    m.prepare(rate);
+                }
+            }
             most += node.latency;
-            for buf in node.ins.iter_mut().chain(node.outs.iter_mut()) {
-                *buf = [vec![0.0; self.block], vec![0.0; self.block]];
+            for ports in node.ins.iter_mut().chain(node.outs.iter_mut()) {
+                for buf in ports.iter_mut() {
+                    *buf = [vec![0.0; block], vec![0.0; block]];
+                }
+            }
+            for c in node.ctl.iter_mut().flatten() {
+                *c = vec![0.0; block];
+            }
+            for (_, m) in node.mods.iter_mut().flatten() {
+                *m = vec![0.0; block];
             }
             node.dry = Line::new(node.latency);
             if matches!(node.part, Part::Split) {
@@ -637,12 +1122,28 @@ impl Fx for Board {
     fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
         let block = self.block.max(1);
         let mut at = 0;
+        let transport = self.transport;
         while at < l.len() {
             let end = (at + block).min(l.len());
             let (a, b) = (&mut l[at..end], &mut r[at..end]);
+            self.stretch_at = at;
+            if self.modular && at > 0 {
+                // Each stretch where the song is then, for a node locked to it.
+                let secs = (at as f64) / self.rate;
+                let moved =
+                    Transport { beat: transport.beat + secs * transport.bpm / 60.0, secs: transport.secs + secs, ..transport };
+                for node in &mut self.nodes {
+                    for v in 0..node.voices {
+                        if let Some(m) = node.module(v) {
+                            m.transport(&moved);
+                        }
+                    }
+                }
+            }
             self.run(a, b);
             at = end;
         }
+        self.events.clear();
         self.readout.set(IN_LEVEL, db(self.level.0));
         self.readout.set(
             GATE_OPEN,
@@ -669,7 +1170,8 @@ impl Fx for Board {
     }
 
     fn tail(&self) -> f64 {
-        self.nodes.iter().map(|n| if let Part::Fx(fx) = &n.part { fx.tail() } else { 0.0 }).sum()
+        let release = if self.nodes.iter().any(|n| matches!(n.part, Part::Module(_))) { 10.0 } else { 0.0 };
+        release + self.nodes.iter().map(|n| if let Part::Fx(fx) = &n.part { fx.tail() } else { 0.0 }).sum::<f64>()
     }
 
     // A plug-in node takes what was set on it while nothing plays.
@@ -690,6 +1192,11 @@ impl Fx for Board {
             if let Part::Fx(fx) = &mut node.part {
                 fx.reset();
             }
+            for v in 0..node.voices {
+                if let Some(m) = node.module(v) {
+                    m.reset();
+                }
+            }
             node.on.snap();
             node.dry.clear();
             node.filters = [[Svf::default(); 4]; 2];
@@ -697,6 +1204,8 @@ impl Fx for Board {
                 c.line.clear();
             }
         }
+        self.notes.voices = Default::default();
+        self.notes.held.clear();
         self.level = (0.0, 0.0, 0.0);
     }
 
@@ -716,6 +1225,12 @@ impl Fx for Board {
             return;
         }
         let value_id = id & ON;
+        if node == WIRES {
+            for w in self.nodes.iter_mut().flat_map(|n| n.wires.iter_mut()).filter(|w| w.index == value_id as usize) {
+                w.amount = value as f32;
+            }
+            return;
+        }
         let Some(at) = self.nodes.iter().position(|n| n.id == node) else { return };
         if value_id == ON {
             self.nodes[at].on.set(if value >= 0.5 { 1.0 } else { 0.0 });
@@ -723,13 +1238,29 @@ impl Fx for Board {
         }
         let n = &mut self.nodes[at];
         match &mut n.part {
-            Part::Fx(fx) => fx.set_param(value_id, value),
-            Part::Split | Part::Mix => {
+            Part::Fx(fx) => match n.moved.iter_mut().find(|m| m.value == value_id) {
+                // A value a cable moves is set where the cable has it, stretch by stretch.
+                Some(m) => m.base = value,
+                None => fx.set_param(value_id, value),
+            },
+            Part::Module(_) => {
+                for v in 0..n.voices {
+                    if let Some(m) = n.module(v) {
+                        m.set(value_id, value);
+                    }
+                }
+            }
+            Part::Split | Part::Mix | Part::Voices | Part::MidiIn | Part::MidiCv => {
                 if let Some(v) = n.values.get_mut(value_id as usize) {
                     *v = value;
                 }
                 if matches!(n.part, Part::Split) && matches!(value_id, split::CROSSOVER | split::SLOPE) {
                     self.split_coefs(at);
+                }
+                if matches!(self.nodes[at].part, Part::MidiCv)
+                    && let Some(v) = self.cv_values.get_mut(value_id as usize)
+                {
+                    *v = value;
                 }
             }
             Part::Missing => {}
@@ -737,9 +1268,36 @@ impl Fx for Board {
     }
 
     fn transport(&mut self, transport: &crate::midi::Transport) {
+        self.transport = *transport;
         for node in &mut self.nodes {
             if let Part::Fx(fx) = &mut node.part {
                 fx.transport(transport);
+            }
+            for v in 0..node.voices {
+                if let Some(m) = node.module(v) {
+                    m.transport(transport);
+                }
+            }
+        }
+    }
+
+    fn takes_notes(&self) -> bool {
+        self.nodes.iter().any(|n| matches!(n.part, Part::MidiIn))
+    }
+
+    fn notes(&mut self, events: &[MidiEvent], from: u32) {
+        self.events.clear();
+        for ev in events.iter().filter(|e| e.frame >= from) {
+            if self.events.len() < MOST_EVENTS {
+                self.events.push(MidiEvent { frame: ev.frame - from, bytes: ev.bytes });
+            }
+        }
+        // A plug-in instrument on the board hears them too.
+        for node in &mut self.nodes {
+            if let Part::Fx(fx) = &mut node.part
+                && fx.takes_notes()
+            {
+                fx.notes(events, from);
             }
         }
     }

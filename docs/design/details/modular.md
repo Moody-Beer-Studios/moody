@@ -136,6 +136,19 @@ pick is a cable. A board's Mod out works as a Modular's.
   (`instrument` in `crates/moody-core/src/midi.rs`).
 - The mock: `docs/design/window-layout/mock/24-modular.js` (`modular1`, `modular2`, `modauto`, `modsrc`).
 
+## As built (engine)
+
+- Model: `Board::wires` (`Wire`: from, out, to, value name, amount) and `Board::midi` (`MidiCable`);
+  `MODULES` and `module_ports` give each node of the Modular's own its sound ins/outs, controls by name and
+  MIDI in/out (`Board::all_ports`); `order`, `reaches` and `check` take all three kinds of cable. A cable's
+  amount is not in `shape`: it is a value, set as `node_param(WIRES, place)` (place among `Board::wires`).
+- DSP: `crates/moody-dsp/src/fx/modular.rs` (the `Module` trait, `moved`, each node's values and its code;
+  `Unit::Semitones` for pitch, moved by octaves), the runner in `fx/board.rs` (stretches of 32 frames when a
+  board has wires or modules; nodes after MIDI to CV and before Voices run once per voice; an fx's value a
+  cable moves is set at each stretch's start from its base; voice allocation in `Notes`).
+- Engine: `rack.rs` `make_board` (modules by `Part::of`, wires with the target's `ParamDesc`).
+- Tests: `crates/moody-engine/tests/it/modular.rs`; listening case `listen::a_modular_synth_plays_a_line_and_its_chords`.
+
 ## To build (once decided)
 
 1. Control signals in the board's DSP (control ports, cables with amounts, rows read per frame or per step);

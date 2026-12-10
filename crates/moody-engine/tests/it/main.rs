@@ -27,6 +27,7 @@ mod midi_out;
 mod midi_takes;
 mod midifile;
 mod mix;
+mod modular;
 mod outputs;
 mod parallel;
 mod quantize;

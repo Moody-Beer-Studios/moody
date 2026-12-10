@@ -105,6 +105,9 @@ pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String 
         Unit::Ratio => format!("{value:.1}:1"),
         Unit::Q => format!("{value:.2}"),
         Unit::DbPerOctave => format!("{value:.1} dB/oct"),
+        // Whole semitones as such, a fine tuning with its cents.
+        Unit::Semitones if (value - value.round()).abs() < 0.005 => format!("{:+.0} st", value.round()).replace('-', "−"),
+        Unit::Semitones => format!("{value:+.2} st").replace('-', "−"),
         Unit::Choice(names) => names.get(value.round().max(0.0) as usize).unwrap_or(&"?").to_string(),
     }
 }
@@ -165,6 +168,7 @@ pub(crate) fn parse_value(desc: &ParamDesc, text: &str) -> Option<f64> {
         (Unit::Seconds, "s") => 1.0,
         (Unit::Seconds, "ms") => 0.001,
         (Unit::Db, "db") | (Unit::Percent, "%") | (Unit::Ratio, ":1") | (Unit::DbPerOctave, "db/oct") => 1.0,
+        (Unit::Semitones, "st") => 1.0,
         _ => return None,
     };
     Some((number * scale).clamp(desc.min, desc.max))

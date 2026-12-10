@@ -59,20 +59,40 @@ pub fn make_board(board: &Board, make: &MakeNode) -> Box<dyn Fx> {
         .nodes
         .iter()
         .map(|n| {
+            let own = matches!(n.kind, FxKind::Builtin { .. });
             let part = match n.kind.name() {
-                "split" if matches!(n.kind, FxKind::Builtin { .. }) => dsp_board::Part::Split,
-                "mix" if matches!(n.kind, FxKind::Builtin { .. }) => dsp_board::Part::Mix,
-                _ => {
-                    let slot = FxSlot { file: n.file.clone(), ..FxSlot::new(n.kind.clone()) };
-                    make(n.id, &slot).map_or(dsp_board::Part::Missing, dsp_board::Part::Fx)
-                }
+                "split" if own => dsp_board::Part::Split,
+                "mix" if own => dsp_board::Part::Mix,
+                name => match own.then(|| dsp_board::Part::of(name)).flatten() {
+                    Some(module) => module,
+                    None => {
+                        let slot = FxSlot { file: n.file.clone(), ..FxSlot::new(n.kind.clone()) };
+                        make(n.id, &slot).map_or(dsp_board::Part::Missing, dsp_board::Part::Fx)
+                    }
+                },
             };
             dsp_board::NodeSpec { id: n.id, part, on: n.on, values: Vec::new() }
         })
         .collect();
     let cables = board.cables.iter().map(|c| (c.from, c.out, c.to, c.input)).collect();
     let order = board.order().unwrap_or_else(|| vec![IN, OUT]);
-    Box::new(dsp_board::Board::new(dsp_board::Spec { nodes, cables, order }))
+    // Every cable keeps its place, which numbers its amount; one onto a value the node does
+    // not have (a plug-in's, for now) moves nothing.
+    let wires = board
+        .wires
+        .iter()
+        .map(|w| {
+            let desc = match board.node(w.to).map(|n| &n.kind) {
+                Some(FxKind::Builtin { name, .. }) => builtin_or_node(name).and_then(|b| b.param(&w.value)).copied(),
+                _ => None,
+            };
+            let value = desc.map_or(u32::MAX, |d| d.id);
+            dsp_board::WireSpec { from: w.from, out: w.out, to: w.to, value, amount: w.amount as f32, desc }
+        })
+        .collect();
+    let midi = board.midi.iter().map(|m| (m.from, m.to)).collect();
+    let controls = board.nodes.iter().map(|n| (n.id, board.all_ports(n.id).controls.len() as u8)).collect();
+    Box::new(dsp_board::Board::new(dsp_board::Spec { nodes, cables, order, wires, midi, controls }))
 }
 
 /// A built-in processor, or `None` for a plug-in or a built-in this build does not have.
@@ -597,6 +617,10 @@ pub(crate) fn param_ids(slot: &FxSlot) -> Vec<(u32, f64)> {
                             all.extend(b.params.iter().map(|p| {
                                 (dsp_board::node_param(node.id, p.id), params.get(p.name).copied().unwrap_or(p.default))
                             }));
+                        }
+                        // The control cables' amounts, by their place among the board's.
+                        for (place, w) in slot.board().wires.iter().enumerate() {
+                            all.push((dsp_board::node_param(dsp_board::WIRES, place as u32), w.amount));
                         }
                     }
                     all

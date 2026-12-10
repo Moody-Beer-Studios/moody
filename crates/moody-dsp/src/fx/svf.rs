@@ -13,6 +13,7 @@ use crate::complex::Complex;
 pub enum FilterKind {
     Lowpass,
     Highpass,
+    Bandpass,
     Bell,
     LowShelf,
     HighShelf,
@@ -42,6 +43,7 @@ impl Coefs {
         let a = 10f64.powf(db / 40.0);
         let (g, k, m) = match kind {
             FilterKind::Lowpass => (w, 1.0 / q, [0.0, 0.0, 1.0]),
+            FilterKind::Bandpass => (w, 1.0 / q, [0.0, 1.0 / q, 0.0]),
             FilterKind::Highpass => (w, 1.0 / q, [1.0, -1.0 / q, -1.0]),
             FilterKind::Notch => (w, 1.0 / q, [1.0, -1.0 / q, 0.0]),
             FilterKind::Bell => {
