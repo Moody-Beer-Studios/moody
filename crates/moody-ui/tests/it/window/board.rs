@@ -572,3 +572,92 @@ fn a_narrow_board_window_keeps_its_buttons_clear_and_shows_how_it_is_played_on_i
     rig.look_at("selected-zoomed", node(&rig, fx, 2).rect.expand(8.0));
     rig.look_at("unselected-zoomed", node(&rig, fx, 3).rect.expand(8.0));
 }
+
+/// A Modular instrument track, as the palette starts one, its window open.
+fn modular_rig(test: &str) -> (Rig, FxId, usize) {
+    let mut rig = Rig::new(test);
+    rig.app.session_mut().run("track.add_instrument", serde_json::json!({ "kind": "modular" })).unwrap();
+    let row = rig.tracks().iter().position(|t| t.props.fx.first().is_some_and(|s| s.board.is_some())).unwrap();
+    let fx = rig.tracks()[row].props.fx[0].id;
+    rig.open_mixer();
+    rig.app.run_menu_with("fx.open_window", serde_json::json!({ "fx": fx.to_string() }));
+    rig.frame(vec![], NONE);
+    assert!(rig.app.fx_window(fx).is_some(), "its window is open");
+    (rig, fx, row)
+}
+
+fn modular_of(rig: &Rig, row: usize) -> Board {
+    rig.tracks()[row].props.fx[0].board().into_owned()
+}
+
+#[test]
+fn a_modular_shows_its_nodes_its_control_and_midi_ports_and_the_amounts_on_its_cables() {
+    let (mut rig, fx, _) = modular_rig("modular-window");
+    let layout = board_layout(&rig, fx);
+    let said = rig.texts_in(layout.canvas);
+    for name in ["MIDI in", "MIDI to CV", "Osc", "Filter", "VCA", "Env", "+1.00 oct", "+40 %", "+100 %"] {
+        assert!(said.iter().any(|s| s == name), "{name} in {said:?}");
+    }
+    let cv = node(&rig, fx, 3);
+    assert_eq!(cv.controls.len(), 5, "pitch, gate, velocity, wheel, pressure");
+    assert!(cv.midi_in.is_some() && node(&rig, fx, 2).midi_out.is_some());
+    assert_eq!(node(&rig, fx, 5).cins.iter().map(|(v, _)| v.as_str()).collect::<Vec<_>>(), ["cutoff"]);
+    assert_eq!((layout.wires.len(), layout.midis.len()), (5, 1));
+    rig.look_at("modular", layout.canvas.expand(4.0));
+}
+
+#[test]
+fn a_control_cable_drawn_onto_a_value_moves_it_and_onto_a_box_the_palette_asks_which() {
+    let (mut rig, fx, row) = modular_rig("modular-wire");
+    let args = serde_json::json!({ "fx": fx.to_string(), "kind": "lfo", "x": 712.0, "y": 200.0 });
+    rig.app.session_mut().run("board.add_node", args).unwrap();
+    rig.frame(vec![], NONE);
+    let lfo = modular_of(&rig, row).nodes.iter().find(|n| n.kind.name() == "lfo").unwrap().id;
+    // Onto the filter's cutoff, which a cable moves already: at 50 %.
+    let cutoff = node(&rig, fx, 5).cins[0].1;
+    rig.drag(node(&rig, fx, lfo).controls[0], cutoff, NONE);
+    let w = modular_of(&rig, row).wires.into_iter().find(|w| w.from == lfo).expect("wired");
+    assert_eq!((w.to, w.value.as_str(), w.amount), (5, "cutoff", 0.5));
+    rig.key(Key::Z, CMD);
+    assert!(modular_of(&rig, row).wires.iter().all(|w| w.from != lfo), "one undo step");
+    // Onto the VCA's box: the palette chooses its pan.
+    rig.drag(node(&rig, fx, lfo).controls[0], node(&rig, fx, 6).rect.center(), NONE);
+    assert!(rig.app.palette_choices().is_some(), "the palette asks which value");
+    rig.text("Pan");
+    rig.key(Key::Enter, NONE);
+    let w = modular_of(&rig, row).wires.into_iter().find(|w| w.from == lfo).expect("wired");
+    assert_eq!((w.to, w.value.as_str()), (6, "pan"));
+    assert!(node(&rig, fx, 6).cins.iter().any(|(v, _)| v == "pan"), "a ◆ in for it on the VCA's top");
+    rig.look_at("lfo-on-pan", board_layout(&rig, fx).canvas.expand(4.0));
+    // A loop is refused: the VCA's... nothing feeds back here, so wire the LFO from itself.
+    rig.drag(node(&rig, fx, lfo).controls[0], node(&rig, fx, lfo).rect.center(), NONE);
+    assert_eq!(modular_of(&rig, row).wires.iter().filter(|w| w.from == lfo).count(), 1, "not onto itself");
+}
+
+#[test]
+fn a_drag_on_a_control_cable_sets_its_amount_and_a_clicked_midi_cable_goes_with_backspace() {
+    let (mut rig, fx, row) = modular_rig("modular-amount");
+    let layout = board_layout(&rig, fx);
+    // The envelope's cable onto the cutoff, at 40 %: 30 points up is 30 % more.
+    let place = modular_of(&rig, row).wires.iter().position(|w| w.value == "cutoff").unwrap();
+    let points = &layout.wires.iter().find(|(n, _)| *n == place).unwrap().1;
+    let at = points[points.len() / 3];
+    rig.drag(at, at - vec2(0.0, 30.0), NONE);
+    let amount = modular_of(&rig, row).wires[place].amount;
+    assert!((amount - 0.7).abs() < 1e-9, "{amount}");
+    rig.key(Key::Z, CMD);
+    assert!((modular_of(&rig, row).wires[place].amount - 0.4).abs() < 1e-9, "one undo step");
+    // The MIDI cable, clicked, is selected; Backspace takes it away.
+    let midi = &board_layout(&rig, fx).midis[0].1;
+    let at = midi[midi.len() / 2];
+    rig.click(at, NONE);
+    rig.look_at("midi-selected", board_layout(&rig, fx).canvas.expand(4.0));
+    rig.key(Key::Backspace, NONE);
+    assert!(modular_of(&rig, row).midi.is_empty());
+    assert!(!modular_of(&rig, row).takes_notes() || modular_of(&rig, row).nodes.iter().any(|n| n.kind.name() == "midi_in"));
+    // Pulled off MIDI to CV's ■ in and let go on the ground, a MIDI cable goes too.
+    rig.key(Key::Z, CMD);
+    let into = node(&rig, fx, 3).midi_in.unwrap();
+    rig.drag(into, into + vec2(0.0, -12.0) + vec2(300.0, 200.0), NONE);
+    assert!(modular_of(&rig, row).midi.is_empty(), "pulled off");
+}

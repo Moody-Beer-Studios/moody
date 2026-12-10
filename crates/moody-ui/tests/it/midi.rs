@@ -42,8 +42,15 @@ fn the_palette_makes_an_instrument_track_whose_header_says_it_hears_midi() {
     rig.key(Key::K, CMD);
     rig.text("Add instrument track");
     rig.key(Key::Enter, NONE);
-    assert_eq!(rig.app.palette_choices().unwrap(), ["Test Synth", "No instrument"], "the instruments, and none");
-    assert_eq!(rig.app.palette_notes().unwrap(), ["Moody · CLAP", "records MIDI, silent"]);
+    assert_eq!(
+        rig.app.palette_choices().unwrap(),
+        ["Test Synth", "Modular", "No instrument"],
+        "the instruments, Moody's own, and none"
+    );
+    assert_eq!(
+        rig.app.palette_notes().unwrap(),
+        ["Moody · CLAP", "Moody's own: a synth patched from nodes", "records MIDI, silent"]
+    );
     rig.key(Key::Enter, NONE);
     rig.loaded();
     let track = rig.tracks()[1].clone();

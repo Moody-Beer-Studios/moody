@@ -582,6 +582,19 @@ pub(crate) const ALWAYS_MUSICAL: &str = "MIDI items always follow the tempo";
 /// every MIDI port and channel, selected. With no instrument it records MIDI and is silent.
 fn add_instrument(t: &mut Txn, a: &Args) -> Result<(), Error> {
     let kind = a.text("kind").trim();
+    // Moody's own Modular is a pedal board that takes notes, started from a patch.
+    if kind == crate::board::MODULAR {
+        let mut track = Track::new(match a.text("name").trim() {
+            "" => "Modular",
+            name => name,
+        });
+        track.props.midi_in = Some(MidiIn::default());
+        let board = Some(Box::new(crate::board::modular_patch()));
+        track.props.fx = vec![FxSlot { board, ..FxSlot::new(FxKind::builtin(moody_model::board::BOARD)) }];
+        let slot = new_track_slot(t);
+        t.view.selection.tracks = [track.id].into();
+        return t.apply(Op::InsertTrack { slot, track });
+    }
     let fx = match kind {
         "" => None,
         kind => Some(instrument(t, kind)?),

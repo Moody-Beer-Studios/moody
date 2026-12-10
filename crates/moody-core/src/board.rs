@@ -2,6 +2,10 @@
 //! the cables between them, their lights, and the values shown on its face. A node's values
 //! are set as the board's (`fx.set_params` with `n3.drive=40`), so they are automated and
 //! tied to MIDI as any other value is.
+//!
+//! A board is a Modular too (`#modular`): control cables carry a node's control onto a value
+//! of another by an amount, MIDI cables carry notes, and a track can start from one as its
+//! instrument (`modular_patch`).
 
 use crate::Error;
 use crate::actions::{ActionDef, GLOBAL, always, edit};
@@ -9,8 +13,13 @@ use crate::args::{Args, Param};
 use crate::mix::{chain_of, find_fx, fx_kind, set_chain};
 use crate::session::Txn;
 use moody_dsp::fx::{ParamDesc, builtin, builtin_or_node};
-use moody_model::board::{BOARD, Board, Cable, Control, Exposed, IN, MOST_EXPOSED, Node, OUT, Tie, ValueKey};
+use moody_model::board::{
+    BOARD, Board, Cable, Control, Exposed, IN, MOST_EXPOSED, MidiCable, Node, OUT, Tie, ValueKey, Wire, module_ports,
+};
 use moody_model::{AutoTarget, FxKind, FxSlot};
+
+/// What `track.add_instrument` calls Moody's own Modular.
+pub const MODULAR: &str = "modular";
 
 /// The grid nodes are placed on, points.
 pub const GRID: f32 = 8.0;
@@ -78,6 +87,24 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("low", "Where a controller at 0 puts it, percent of its range", None),
         Param::num("high", "Where a controller at 127 puts it, percent of its range", None),
     ];
+    const WIRE: &[Param] = &[
+        Param::text("fx", FX, None),
+        Param::text("from", "A control: a node's number, and \".1\" for its second (MIDI to CV's gate)", None),
+        Param::num("to", "The node whose value it moves", None),
+        Param::text("value", "The value it moves (\"cutoff\", \"pitch\")", None),
+        Param::num("amount", "How far, percent of the value's range (of octaves for a pitch), −100 to 100", Some(50.0)),
+    ];
+    const UNWIRE: &[Param] = &[
+        Param::text("fx", FX, None),
+        Param::text("from", "A control: a node's number, and \".1\" for its second", None),
+        Param::num("to", "The node whose value it moves", None),
+        Param::text("value", "The value it moves", None),
+    ];
+    const MIDI: &[Param] = &[
+        Param::text("fx", FX, None),
+        Param::num("from", "The node the MIDI comes from", None),
+        Param::num("to", "The node it goes to", None),
+    ];
     const RENAME: &[Param] = &[
         Param::text("fx", FX, None),
         Param::text("key", "An exposed value", None),
@@ -121,6 +148,59 @@ pub(crate) fn actions() -> Vec<ActionDef> {
                 match board.cables.len() < before {
                     true => Ok(()),
                     false => Err(Error::Refused("no such cable on the board".into())),
+                }
+            })
+        }),
+        edit("board.wire", "Wire a control onto a value on the pedal board", GLOBAL, WIRE, always, |t, a| {
+            let amount = amount_of(a)?;
+            with_board(t, a, |board| {
+                let w = wire_of(board, a)?;
+                if let Some(old) = board.wires.iter_mut().find(|o| same_wire(o, &w)) {
+                    old.amount = amount;
+                    return Ok(());
+                }
+                if w.from == w.to || board.reaches(w.to, w.from) {
+                    return Err(Error::Refused("that cable would go round in a loop".into()));
+                }
+                board.wires.push(Wire { amount, ..w });
+                Ok(())
+            })
+        }),
+        edit("board.unwire", "Unplug a control cable on the pedal board", GLOBAL, UNWIRE, always, |t, a| {
+            with_board(t, a, |board| {
+                let w = wire_of(board, a)?;
+                let before = board.wires.len();
+                board.wires.retain(|o| !same_wire(o, &w));
+                match board.wires.len() < before {
+                    true => Ok(()),
+                    false => Err(Error::Refused("no such control cable on the board".into())),
+                }
+            })
+        }),
+        edit("board.connect_midi", "Send MIDI from one node of the pedal board to another", GLOBAL, MIDI, always, |t, a| {
+            let cable = MidiCable { from: a.num("from") as u32, to: a.num("to") as u32 };
+            with_board(t, a, |board| {
+                if board.midi.contains(&cable) {
+                    return Err(Error::Refused("those two are joined already".into()));
+                }
+                if cable.from == cable.to || board.reaches(cable.to, cable.from) {
+                    return Err(Error::Refused("that cable would go round in a loop".into()));
+                }
+                if !board.all_ports(cable.from).midi_out || !board.all_ports(cable.to).midi_in {
+                    return Err(Error::Refused("MIDI goes from a node that gives it to one that takes it".into()));
+                }
+                board.midi.push(cable);
+                Ok(())
+            })
+        }),
+        edit("board.disconnect_midi", "Unplug a MIDI cable on the pedal board", GLOBAL, MIDI, always, |t, a| {
+            let cable = MidiCable { from: a.num("from") as u32, to: a.num("to") as u32 };
+            with_board(t, a, |board| {
+                let before = board.midi.len();
+                board.midi.retain(|m| *m != cable);
+                match board.midi.len() < before {
+                    true => Ok(()),
+                    false => Err(Error::Refused("no such MIDI cable on the board".into())),
                 }
             })
         }),
@@ -203,6 +283,71 @@ pub(crate) fn actions() -> Vec<ActionDef> {
     ]
 }
 
+/// A control cable's amount from percent, held to −100 to 100.
+fn amount_of(a: &Args) -> Result<f64, Error> {
+    let amount = a.num("amount");
+    if !amount.is_finite() {
+        return Err(Error::Refused("an amount is a number".into()));
+    }
+    Ok(amount.clamp(-100.0, 100.0) / 100.0)
+}
+
+/// The control cable `a` names (its amount 0): from a control the node has, onto a value of
+/// a built-in or one of the Modular's own.
+fn wire_of(board: &Board, a: &Args) -> Result<Wire, Error> {
+    let (from, out) = port(a.text("from"))?;
+    let to = a.num("to") as u32;
+    let value = a.text("value").trim().to_string();
+    let controls = board.all_ports(from).controls;
+    if board.node(from).is_none() || controls.is_empty() {
+        return Err(Error::Refused(format!("node {from} gives no control")));
+    }
+    if out as usize >= controls.len() {
+        let has = if controls.len() == 1 { "one control".to_string() } else { format!("{} controls", controls.len()) };
+        return Err(Error::Refused(format!("node {from} has {has}")));
+    }
+    if value == "on" {
+        return Err(Error::Refused("a light is switched, not moved".into()));
+    }
+    desc_of(board, &Board::value_key(to, &value))?;
+    Ok(Wire { from, out, to, value, amount: 0.0 })
+}
+
+fn same_wire(a: &Wire, b: &Wire) -> bool {
+    (a.from, a.out, a.to, &a.value) == (b.from, b.out, b.to, &b.value)
+}
+
+/// The Modular a new instrument track starts from: MIDI in, MIDI to CV, a saw through a low
+/// pass into a VCA, each opened by an envelope the gate starts.
+pub fn modular_patch() -> Board {
+    let node = |id: u32, name: &str, params: &[(&str, f64)], x: f32, y: f32| {
+        let params = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
+        Node { id, kind: FxKind::Builtin { name: name.into(), params }, on: true, x, y, file: None }
+    };
+    let wire = |from: u32, out: u8, to: u32, value: &str, amount: f64| Wire { from, out, to, value: value.into(), amount };
+    Board {
+        nodes: vec![
+            node(2, "midi_in", &[], 24.0, 24.0),
+            node(3, "midi_cv", &[], 184.0, 24.0),
+            node(4, "osc", &[], 392.0, 24.0),
+            node(5, "filter", &[("cutoff", 400.0), ("resonance", 25.0)], 552.0, 24.0),
+            node(6, "vca", &[], 712.0, 24.0),
+            node(7, "env", &[("decay", 400.0), ("sustain", 20.0)], 392.0, 200.0),
+            node(8, "env", &[], 552.0, 200.0),
+        ],
+        cables: vec![Cable::new(4, 0, 5, 0), Cable::new(5, 0, 6, 0), Cable::new(6, 0, OUT, 0)],
+        wires: vec![
+            wire(3, 0, 4, "pitch", 1.0),
+            wire(3, 1, 7, "gate", 1.0),
+            wire(3, 1, 8, "gate", 1.0),
+            wire(7, 0, 5, "cutoff", 0.4),
+            wire(8, 0, 6, "level", 1.0),
+        ],
+        midi: vec![MidiCable { from: 2, to: 3 }],
+        ..Board::default()
+    }
+}
+
 fn snap(v: f64) -> f32 {
     ((v.max(0.0) as f32) / GRID).round() * GRID
 }
@@ -271,6 +416,7 @@ fn add_node(t: &mut Txn, a: &Args) -> Result<(), Error> {
     let text = a.text("kind").trim();
     let kind = match text {
         "split" | "mix" => FxKind::builtin(text),
+        _ if module_ports(text).is_some() => FxKind::builtin(text),
         BOARD => return Err(Error::Refused("a board does not go inside a board".into())),
         _ => fx_kind(t, text)?,
     };
@@ -323,6 +469,8 @@ fn remove_node(t: &mut Txn, a: &Args) -> Result<(), Error> {
         let outs: Vec<(u32, u8)> = board.cables.iter().filter(|c| c.from == id).map(|c| (c.to, c.input)).collect();
         board.nodes.retain(|n| n.id != id);
         board.cables.retain(|c| c.from != id && c.to != id);
+        board.wires.retain(|w| w.from != id && w.to != id);
+        board.midi.retain(|m| m.from != id && m.to != id);
         // A Split's two ways or a Mix's many make no single way to keep.
         if ins.len() == 1 && !outs.is_empty() {
             for (to, input) in outs {
