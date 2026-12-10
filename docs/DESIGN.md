@@ -493,7 +493,9 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   drop out: it goes round the range, a take a pass, until it is stopped ("Loop
   recording" under Takes).
 - **Stopping** (`Space`) puts the playhead back where playback or the recording started,
-  ready for the next attempt; `Enter` stops where the playhead is. The setting *Stop
+  ready for the next attempt; `Enter` stops where the playhead is. Moving the playhead
+  while playing (a click in the ruler, a key, a glide) makes that the place Space returns
+  to (Beer, 2026-12-10). The setting *Stop
   returns the playhead* (`stop_returns`, on) turns the two round. A recording ends the
   same way with either.
 - **Pre-roll** defaults to 2 bars and applies to every recording, punched or not.

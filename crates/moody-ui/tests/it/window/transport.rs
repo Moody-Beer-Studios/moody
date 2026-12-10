@@ -200,21 +200,23 @@ fn r_punches_in_at_the_playhead_or_the_range_with_the_pre_roll_before_it() {
 
 #[test]
 fn space_stops_and_puts_the_playhead_back_where_playback_started_and_enter_stops_in_place() {
-    let mut rig = Rig::new("stop-return");
+    let mut rig = Rig::simulated("stop-return", vec![wav("stop-return.wav")]);
     assert_eq!(rig.app.shortcut("transport.stop_and_return").as_deref().map(str::is_empty), Some(false));
     rig.playhead_to(1.0);
     rig.key(Key::Space, NONE);
     assert!(rig.app.playing());
-    rig.playhead_to(3.0);
+    run(&mut rig, 1.0);
+    assert!(rig.cursor() > 1.2, "{}", rig.cursor());
     rig.key(Key::Space, NONE);
     assert!(!rig.app.playing());
     assert_eq!(rig.cursor(), 1.0);
     // Enter stops the other way: where the playhead is.
     rig.key(Key::Space, NONE);
-    rig.playhead_to(3.0);
+    run(&mut rig, 0.5);
+    let played = rig.cursor();
     rig.key(Key::Enter, NONE);
     assert!(!rig.app.playing());
-    assert!((rig.cursor() - 3.0).abs() < 0.06, "{}", rig.cursor());
+    assert!((rig.cursor() - played).abs() < 0.06, "{}", rig.cursor());
     // Stopped, Enter does nothing: the playhead stays where it was put.
     rig.playhead_to(2.0);
     rig.key(Key::Enter, NONE);
@@ -222,26 +224,59 @@ fn space_stops_and_puts_the_playhead_back_where_playback_started_and_enter_stops
     // Starting again remembers the new place.
     rig.playhead_to(0.5);
     rig.key(Key::Space, NONE);
-    rig.playhead_to(3.5);
+    run(&mut rig, 0.5);
     rig.key(Key::Space, NONE);
     assert_eq!(rig.cursor(), 0.5);
 }
 
 #[test]
+fn a_click_in_the_ruler_while_playing_is_where_space_stops_and_returns_to() {
+    let mut rig = Rig::simulated("stop-return-to-click", vec![wav("stop-return-to-click.wav")]);
+    rig.playhead_to(1.0);
+    rig.key(Key::Space, NONE);
+    let clicked = jump_while_playing(&mut rig, 3.0);
+    assert!(rig.app.playing(), "the click plays on from where it was put");
+    run(&mut rig, 0.5);
+    assert!(rig.cursor() > clicked + 0.3, "{}", rig.cursor());
+    rig.key(Key::Space, NONE);
+    assert!(!rig.app.playing());
+    assert_eq!(rig.cursor(), clicked);
+    // Enter still stops where the playhead is.
+    rig.key(Key::Space, NONE);
+    jump_while_playing(&mut rig, 2.0);
+    run(&mut rig, 0.5);
+    let played = rig.cursor();
+    rig.key(Key::Enter, NONE);
+    assert!((rig.cursor() - played).abs() < 0.06, "{}", rig.cursor());
+}
+
+#[test]
 fn with_the_setting_off_space_stops_in_place_and_enter_returns() {
     let test = "stop-stays";
-    let mut rig = Rig::open_with_files(test, vec![wav(&format!("{test}.wav"))], None, Some("stop_returns = \"off\"\n"));
+    let settings = Some("stop_returns = \"off\"\n");
+    let mut rig = Rig::open_on(test, vec![wav(&format!("{test}.wav"))], None, settings, Some(moody_engine::Drive::Stepped));
     rig.playhead_to(1.0);
     rig.key(Key::Space, NONE);
-    rig.playhead_to(3.0);
+    run(&mut rig, 0.5);
+    let played = rig.cursor();
     rig.key(Key::Space, NONE);
-    assert!(!rig.app.playing() && (rig.cursor() - 3.0).abs() < 0.06, "{}", rig.cursor());
+    assert!(!rig.app.playing() && (rig.cursor() - played).abs() < 0.06, "{}", rig.cursor());
     rig.playhead_to(1.0);
     rig.key(Key::Space, NONE);
-    rig.playhead_to(3.0);
+    let clicked = jump_while_playing(&mut rig, 3.0);
+    run(&mut rig, 0.5);
     rig.key(Key::Enter, NONE);
     assert!(!rig.app.playing());
-    assert_eq!(rig.cursor(), 1.0);
+    assert_eq!(rig.cursor(), clicked, "Enter returns to the place clicked while playing");
+}
+
+/// Clicks the playhead to `secs` in the ruler while playing, and gives the stepped device
+/// a moment to take the jump: until then the playhead shows where the device was.
+fn jump_while_playing(rig: &mut Rig, secs: f64) -> f64 {
+    rig.click(rig.on_ruler(secs, 0.15), CMD);
+    rig.wait(0.05);
+    assert!((rig.cursor() - secs - 0.05).abs() < 0.02, "{}", rig.cursor());
+    secs
 }
 
 #[test]

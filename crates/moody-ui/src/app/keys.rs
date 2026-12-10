@@ -422,6 +422,7 @@ impl App {
             self.gliding = false;
             if self.playing {
                 self.seek(self.cursor());
+                self.play_origin = Some(self.cursor());
             }
         }
     }
