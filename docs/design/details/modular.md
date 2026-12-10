@@ -111,8 +111,8 @@ pick is a cable. A board's Mod out works as a Modular's.
 
 ## Decided
 
-- Modulation lives on the automation row (Beer, 2026-12-10).
-- LFOs are also mod devices in the chain (Beer, 2026-12-10), each moving several values together.
+- Build the Modular first (Beer, 2026-12-10). How an LFO reaches automation (the row, a device in the chain, a Mod
+  out) is decided after it: Beer is not sure about the row. The sections on those below are proposals.
 - MIDI in and out, audio in and out, and converters between MIDI and controls (Beer, 2026-12-10).
 
 ## Open
