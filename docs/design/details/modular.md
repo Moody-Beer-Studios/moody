@@ -73,6 +73,26 @@ and nothing to learn. MIDI is kept for notes (Notes out).
   row's menu): adds or changes it. Adding modulation to a value with no row adds the row.
 - Undo: every change to a modulation is one step.
 
+## Mod devices in the chain
+
+- A device in `TrackProps::fx` (an `FxSlot` whose kind is a modulator: LFO first; then an envelope follower of the
+  track's own sound, Random, a Sequencer) that passes sound through untouched and keeps a list of targets:
+  `Vec<ModTarget { target: AutoTarget, amount: f64 }>`, amount −1 to 1 of the value's range. Any `AutoTarget`
+  of the same track: a value of any fx in the chain (before or after the device), a plug-in parameter, the
+  fader, pan, a send.
+- Its window: its picture (the shape over two bars, where it is now), its rows (shape, note or Hz, phase,
+  restart, fade in, bipolar), then *Moves*: a line per target with a ± amount bar (drag; past the middle turns
+  it over) and ×. A target is added by dragging the ◆ out of the window onto a value (a row of a built-in's
+  panel, a plug-in's last touched parameter, the fader or pan in a header or the mixer), or from *+ Add*, the
+  automation target list.
+- On the target: a built-in panel's row says *◆ LFO +20 %*; an automation row of that value shows the device
+  as its source (`ModSource::Device(FxId)`), band and line as for any source. A row can have one source; a
+  value moved by a device and by its row's own LFO sums both (open: or refuse the second).
+- Engine: the device's value is taken at the automation nodes (`auto::STEP`), and added to each target's
+  curve there, as a row's own source is. Bypassing the device stops it moving anything.
+- Undo: adding, removing a target and every amount change are one step each.
+- The mock: state `modchain` (an LFO in the Bass's chain moving cutoff, drive, pan and a send).
+
 ## On the Pedal board
 
 The board gets the same control cables and the control nodes (LFO, Env, Random, Math, Slew, and an envelope
@@ -81,7 +101,8 @@ pick is a cable. A board's Mod out works as a Modular's.
 
 ## Decided
 
-- Modulation lives on the automation row (Beer, 2026-12-10), not as chips in the chain or only in a Modular.
+- Modulation lives on the automation row (Beer, 2026-12-10).
+- LFOs are also mod devices in the chain (Beer, 2026-12-10), each moving several values together.
 
 ## Open
 
