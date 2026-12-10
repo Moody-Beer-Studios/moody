@@ -969,9 +969,11 @@ impl App {
         if cursor != cursor_before {
             self.reveal = true;
             self.sought += 1;
-            // A recording is placed by where the transport is, so it is left alone.
+            // A recording is placed by where the transport is, so it is left alone. A jump
+            // while playing is where playback now starts: Space returns there.
             if self.playing && !self.gliding && self.recording.is_none() {
                 self.seek(cursor);
+                self.play_origin = Some(cursor);
             }
         }
     }
