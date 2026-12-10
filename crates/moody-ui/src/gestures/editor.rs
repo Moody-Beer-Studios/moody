@@ -525,7 +525,15 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[WAVEFORM], Drag, Keys::held(CMD | ALT), "Adds a warp marker where pressed and drags it, not snapped, as one undo step. A label says where: Marker · 2.1.1."),
     on(&[WAVE_MARKER], Click, Keys::held(CMD | ALT), "Removes the marker when let go where it was, as one undo step.")
         .when("⌘⌥ at the press, on a marker"),
-    on(&[WAVE_MARKER], Drag, Keys::held(CMD | ALT), "Moves the marker and the sound under it, the markers beside it staying, not snapped, as one undo step. A label says where.")
+    on(&[WAVE_MARKER], Drag, Keys::held(CMD | ALT), "Moves the marker and the sound under it, the markers beside it staying, as one undo step; snapped once ⌘ is let go, read every frame. A label says where.")
+        .cursor("ResizeHorizontal"),
+    on(&[WAVEFORM, WAVE_MARKER], Hover, Keys::held(CMD | ALT), "A badge beside the pointer shows the stretch arrows: a click adds a warp marker, or removes the one there (`kit::pencil`)."),
+    // A warp marker taken hold of without the stretch's keys, anywhere down its line: the timeline takes it by its foot.
+    nothing(&[WAVE_MARKER], Click, Keys::PLAIN.free(CMD), "a marker is only taken hold of; the item is selected alone"),
+    on(&[WAVE_MARKER], Drag, Keys::PLAIN.free(CMD), "Moves the marker and the sound under it, the markers beside it staying, as one undo step: onto an edge of another item or the playhead within the snap distance, else onto the Editor's grid; ⌘, read every frame: not snapped. A label says where: Marker · 2.1.1.")
+        .when("Within 4 points of a marker, anywhere down the waveform; a gain point wins over it, and it wins over the gain line")
+        .cursor("ResizeHorizontal"),
+    on(&[WAVE_MARKER], Hover, Keys::PLAIN.free(CMD), "The pointer shows that the marker moves sideways.")
         .cursor("ResizeHorizontal"),
     on(&[GAIN_LINE, WAVEFORM], Click, Keys::held(ALT).free(CTRL), "Adds a gain point at the pointer, at the level of its height, on the press.")
         .when("⌥ alone at the press, inside the item"),

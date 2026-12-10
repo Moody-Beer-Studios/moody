@@ -3,7 +3,8 @@
 //! edge does that too); a click adds a warp marker there (on a transient when transients are
 //! shown and one is near), a drag on a marker takes the audio under it along while its
 //! neighbours stay, a drag in the body where there is no marker adds one there and drags it,
-//! and a click on a marker removes it. A marker's foot is taken hold of without `⌘`. Each
+//! and a click on a marker, let go where it was, removes it. A marker's foot is taken hold
+//! of without `⌘`, and `⌥` alone there removes it at once. Each
 //! gesture is one action, one undo step. The markers are drawn whenever an item has them,
 //! as lines in the accent colour with a handle at the foot: unlike transients, which are
 //! thin, in the text colour, with a notch at the top.
@@ -23,8 +24,9 @@ const GRAB: f32 = 4.0;
 /// What a stretch's press took hold of.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum WarpGrab {
-    /// The warp marker that was at this time.
-    Marker(f64),
+    /// The warp marker that was at this time; `click_removes` when it was a `⌘⌥`-press,
+    /// which takes it away if let go where it was.
+    Marker { at: f64, click_removes: bool },
     /// The item's left edge (`true`) or right edge.
     Edge(bool),
     /// The body, at this time, where there is no marker.
@@ -62,16 +64,24 @@ impl App {
             return;
         }
         let marker = self.marker_near(f.lanes, &item, p.x);
-        self.press_on(if marker.is_some() { lanes::WARP_MARKER } else { super::items::item_place(zone) });
+        // `⌘⌥` is Moody's own stretch, not a drag REAPER's keys would turn into a copy or a slip.
+        let stretch = f.mods.alt && f.mods.command;
+        match (marker, stretch) {
+            (Some(_), _) => self.press_on(lanes::WARP_MARKER),
+            (None, true) => self.press_on_as_pressed(super::items::item_place(zone)),
+            (None, false) => self.press_on(super::items::item_place(zone)),
+        }
         let selection = &mut self.session.view_mut().selection;
         selection.items = [id].into();
         let grab = match (marker, zone) {
-            (Some(t), _) if f.mods.alt => {
+            // `⌥` alone on its foot takes it away at once; `⌘⌥` takes hold of it, so that it
+            // can be dragged, and removes it only when let go where it was.
+            (Some(t), _) if f.mods.alt && !stretch => {
                 self.does(Kind::Click);
                 self.act("item.remove_warp_marker", json!({ "item": id.to_string(), "at": t }));
                 return;
             }
-            (Some(t), _) => WarpGrab::Marker(t),
+            (Some(t), _) => WarpGrab::Marker { at: t, click_removes: stretch },
             (None, Zone::TrimL) => WarpGrab::Edge(true),
             (None, Zone::TrimR) => WarpGrab::Edge(false),
             (None, _) => {
@@ -93,10 +103,14 @@ impl App {
         }
         *moved = true;
         let (id, orig, grab, dt) = (id.to_string(), orig.clone(), *grab, (p.x - at.x) as f64 / pps);
-        self.does_live(Kind::Drag, CMD);
+        match grab {
+            // Taken hold of with `⌘⌥`: it stays that drag when `⌘` is let go to snap it.
+            WarpGrab::Marker { click_removes: true, .. } => self.does(Kind::Drag),
+            _ => self.does_live(Kind::Drag, CMD),
+        }
         let points = self.snap_points(true, true);
         match grab {
-            WarpGrab::Marker(from) | WarpGrab::Body(from) => {
+            WarpGrab::Marker { at: from, .. } | WarpGrab::Body(from) => {
                 let to = self.place_near(from + dt, snap, &points);
                 self.preview("item.move_warp_marker", json!({ "item": id, "from": from, "to": to }));
             }
@@ -111,24 +125,37 @@ impl App {
     }
 
     /// Lets go of a stretch's press that never became a drag: a click in the
-    /// body adds a marker there.
+    /// body adds a marker there, a `⌘⌥`-click on one removes it.
     pub(super) fn release_stretch(&mut self, press: &Press) {
-        if let Press::Warp { id, grab: WarpGrab::Body(t), moved: false, .. } = press {
-            self.does(Kind::Click);
-            self.act("item.add_warp_marker", json!({ "item": id.to_string(), "at": t }));
+        match press {
+            Press::Warp { id, grab: WarpGrab::Body(t), moved: false, .. } => {
+                self.does(Kind::Click);
+                self.act("item.add_warp_marker", json!({ "item": id.to_string(), "at": t }));
+            }
+            Press::Warp { id, grab: WarpGrab::Marker { at, click_removes: true }, moved: false, .. } => {
+                self.does(Kind::Click);
+                self.act("item.remove_warp_marker", json!({ "item": id.to_string(), "at": at }));
+            }
+            _ => {}
         }
     }
 
-    /// Whether a press at `p` would take hold of a warp marker by its foot, or is holding
-    /// a marker or an edge.
+    /// Whether a press at `p` would take hold of a warp marker (by its foot, or anywhere
+    /// down it with `⌘⌥`), or is holding a marker or an edge.
     pub(super) fn stretch_grip(&self, f: &Frame, p: Pos2) -> bool {
+        let m = f.mods;
         if matches!(self.press, Press::None)
             && let Some(hit) = &f.hits.item
             && let Some(found) = self.session.project().item(hit.item)
             && found.item.source().is_some()
-            && !f.mods.alt
+            && !m.shift
+            && !m.ctrl
         {
-            return self.marker_foot(f.lanes, found.item, p).is_some();
+            return match (m.alt, m.command) {
+                (false, _) => self.marker_foot(f.lanes, found.item, p).is_some(),
+                (true, true) => self.marker_near(f.lanes, found.item, p.x).is_some(),
+                (true, false) => false,
+            };
         }
         matches!(self.press, Press::Warp { .. })
     }

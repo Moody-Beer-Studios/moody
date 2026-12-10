@@ -378,6 +378,16 @@ impl App {
         }
     }
 
+    /// As `press_on`, keeping the keys as pressed whatever modifier set is chosen: for a
+    /// gesture that is Moody's own on a place where REAPER's keys are otherwise turned
+    /// (`⌘⌥`, the stretch, on an item).
+    pub(crate) fn press_on_as_pressed(&mut self, place: Place) {
+        if let Some(other) = self.hand.on().filter(|other| *other != place) {
+            self.refuse(format!("two places took one press: {} and {}", other.1, place.1));
+        }
+        self.hand.set_on(place);
+    }
+
     /// The press is answered as a click, a double click or a drag of the place it went down
     /// on, with the keys down at the press. Each frame of a drag may say
     /// it again.
@@ -400,7 +410,8 @@ impl App {
     }
 
     fn claim(&mut self, place: Place, kind: Kind, live: u8) {
-        if kind.of_a_press() {
+        // A place already named keeps its keys as it took them (`press_on_as_pressed`).
+        if kind.of_a_press() && self.hand.on() != Some(place) {
             self.press_on(place);
         }
         // What is not of a press has no keys but those down now.

@@ -31,7 +31,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Ruler and global lanes](details/ruler.md) | `#ruler` | Built | 214 |  |
 | [Take lanes and comps](details/takes.md) | `#takes` | Built |  |  |
 | [Zoom, scroll, follow](details/navigation.md) | `#navigation` | Built |  |  |
-| [Audio in the Editor](details/audio.md) | `#audio` | Built |  |  |
+| [Audio in the Editor](details/audio.md) | `#audio` | Built | 219 |  |
 | [Editor: piano roll and drum grid](details/editor.md) | `#editor` | Built | 25, 29, 37, 70, 154 | Controller lanes: more lanes and heights, rename, program lane (check details).<br>A note's right-click Set channel…; pitch by pad in the drum grid. |
 | [Drums that follow a track](details/follow.md) | `#follow` | Built | 158, 159, 160 | The link mark before the name in the lane.<br>A promo movie from the real app (Beer asked). |
 | [Playing free, the grid follows](details/free.md) | `#free` | Built |  |  |
@@ -48,7 +48,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [How things answer the mouse](details/mouse.md) | `#mouse` | Built, a proposed part not |  | The five states and gestures on the rest of the controls (proposed). |
 | [Icons](details/icons.md) | `#icons` | Built, a proposed part not |  | The icons everywhere else (proposed). |
 | [Menu bar and right-click menus](details/menus.md) | `#menus` | Built |  |  |
-| [One pointer: no tools to pick](details/tools.md) | `#tools` | Built | 149–152 |  |
+| [One pointer: no tools to pick](details/tools.md) | `#tools` | Built | 149–152, 219 |  |
 | [Palette](details/palette.md) | `#palette` | Built |  |  |
 | [Pointer shapes](details/pointers.md) | `#pointers` | Built |  |  |
 | [Open questions](details/open.md) | `#open` | Reference |  |  |

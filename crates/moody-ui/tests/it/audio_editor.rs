@@ -329,6 +329,41 @@ fn command_option_click_adds_a_warp_marker_a_drag_moves_it_and_the_sound_and_ano
     assert_eq!(markers(&rig).len(), 1, "{:?}", markers(&rig));
 }
 
+#[test]
+fn a_warp_marker_is_dragged_without_keys_anywhere_down_it_and_command_takes_it_off_the_grid() {
+    let (mut rig, _) = opened("audio-editor-warp-plain");
+    let pps = rig.editor().pps as f32;
+    // With ⌘⌥ held the badge says a click stretches, and the click adds a marker.
+    rig.move_to(off_line(&rig, 1.0), STRETCH);
+    assert_eq!(rig.app.pencil(), Some(moody_ui::Pencil::Stretch));
+    rig.click(off_line(&rig, 1.0), STRETCH);
+    let (at, src) = markers(&rig)[0];
+    // Without keys the pointer shows it moves sideways, at its foot and halfway up.
+    rig.wait(1.0);
+    let x = rig.editor().x_of(at);
+    let half = pos2(x, rig.editor().notes.center().y + 20.0);
+    rig.move_to(half, NONE);
+    assert_eq!(rig.pointer_shape(), egui::CursorIcon::ResizeHorizontal);
+    // A plain click takes hold of it and changes nothing.
+    rig.click(half, NONE);
+    assert_eq!(markers(&rig), [(at, src)]);
+    // A ⌘-drag moves it and the sound under it exactly with the pointer.
+    rig.wait(1.0);
+    rig.drag(half, half + vec2(0.237 * pps, 0.0), CMD);
+    let (to, kept) = markers(&rig)[0];
+    assert!((to - (at + 0.237)).abs() < 2e-3, "{to} from {at}");
+    assert_eq!(kept, src, "the sound under it went along");
+    assert_eq!(rig.undo_title().as_deref(), Some("Move warp marker"));
+    // A plain drag lands it on the Editor's grid: on a sixteenth at 120 bpm or finer.
+    rig.wait(1.0);
+    let x = rig.editor().x_of(to);
+    rig.drag(pos2(x, off_line(&rig, to).y), pos2(x + 0.3 * pps, off_line(&rig, to).y), NONE);
+    let (snapped, _) = markers(&rig)[0];
+    assert!((snapped * 16.0 - (snapped * 16.0).round()).abs() < 0.02, "on the grid: {snapped}");
+    assert!((snapped - (to + 0.3)).abs() < 0.13, "near the pointer: {snapped}");
+    assert_eq!(markers(&rig).len(), 1, "and no second marker");
+}
+
 fn wheel(rig: &mut Rig, at: Pos2, delta: egui::Vec2, modifiers: egui::Modifiers) {
     rig.move_to(at, modifiers);
     let event = egui::Event::MouseWheel {
