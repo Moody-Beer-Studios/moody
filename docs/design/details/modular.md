@@ -79,10 +79,12 @@ The board gets the same control cables and the control nodes (LFO, Env, Random, 
 follower that listens to the board's input), so a tremolo on an amp's gain or a delay time that follows the
 pick is a cable. A board's Mod out works as a Modular's.
 
+## Decided
+
+- Modulation lives on the automation row (Beer, 2026-12-10), not as chips in the chain or only in a Modular.
+
 ## Open
 
-- Whether modulation lives on the row (proposed), as chips in the chain dragged onto values, or only in a
-  Modular (decision asked of Beer, 2026-12-10).
 - One name for the board and the Modular.
 - The depth as a curve of its own; a modulated value's bar showing where the modulation has it.
 - Patches to start from (bass, pad, pluck, drone, random melody) as presets.
