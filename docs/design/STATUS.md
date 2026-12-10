@@ -20,7 +20,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [What a new install shows](details/defaults.md) | `#defaults` | Not built |  | A deliberate first-run state, with a test on a fresh settings folder. |
 | [Gate, delay, saturator, tuner](details/builtins.md) | `#builtins` | Built |  |  |
 | [Guitar fx and a pedal board](details/guitar.md) | `#guitar` | Built, waiting for Beer to try it | 171, 176, 186–197, 201, 203, 204, 212, 213, 215 | A plug-in's own parameters as rows under the board.<br>MIDI learn beyond the board. |
-| [A modular synth, and LFOs on any value](details/modular.md) | `#modular` | Being built | | The Modular (approved 2026-12-10). LFOs outside a Modular wait for a decision. |
+| [A modular synth, and LFOs on any value](details/modular.md) | `#modular` | Being built | PR 225 | Built: control cables (amounts are values) and MIDI cables on a board; nodes MIDI in, MIDI to CV (mono or up to 16 voices, glide, bend), Osc, Noise, Filter, VCA, Env, LFO, Random, Slew, Follower, Voices; a board with MIDI in is an instrument. To build: the window (ports, cables, amounts, palette), core actions, Sequencer, Quantize, Math, Pitch, CV to MIDI, MIDI out and Audio in/out to other tracks. LFOs outside a Modular wait for a decision. |
 | [Plug-in and built-in windows](details/plugins.md) | `#plugins` | Built |  |  |
 | [Special delays](details/delays.md) | `#delays` | Built | 83–89 |  |
 | [Special reverbs](details/reverbs.md) | `#reverbs` | Built |  | A click on the Convolution's picture to choose its file (a drop works). |

@@ -1355,12 +1355,7 @@ fn a_riff_and_strums_through_a_pedal_board_rig() {
         (7, 0, 8, 1),
         (8, 0, OUT, 0),
     ];
-    let board = Board {
-        nodes,
-        cables: cables.iter().map(|&(f, o, t, i)| Cable::new(f, o, t, i)).collect(),
-        exposed: Vec::new(),
-        ties: Vec::new(),
-    };
+    let board = Board { nodes, cables: cables.iter().map(|&(f, o, t, i)| Cable::new(f, o, t, i)).collect(), ..Board::default() };
     board.check().unwrap();
     for (name, dry) in [("board-riff", riff(6.0)), ("board-strums", strums(6.0))] {
         let slot = FxSlot { board: Some(Box::new(board.clone())), ..fx("board", &[("out_level", -8.0)]) };
@@ -1374,4 +1369,58 @@ fn a_riff_and_strums_through_a_pedal_board_rig() {
         let level = rms_db(&mono(&heard));
         assert!(peak < 1.0 && level > -40.0, "{name}: peak {peak}, {level:.1} dB");
     }
+}
+
+#[test]
+fn a_modular_synth_plays_a_line_and_its_chords() {
+    use moody_model::board::{Board, Cable, MidiCable, OUT, Wire};
+    // MIDI in → MIDI to CV (four voices, a little glide) → two saws a cent apart → a low pass
+    // that its envelope opens → a VCA its envelope opens → Voices; a slow LFO on the cutoff.
+    let wire = |from: u32, out: u8, to: u32, value: &str, amount: f64| Wire { from, out, to, value: value.into(), amount };
+    let nodes = vec![
+        node(2, "midi_in", &[], 0.0),
+        node(3, "midi_cv", &[("voices", 3.0), ("glide", 20.0)], 140.0),
+        node(4, "osc", &[("wave", 0.0), ("level", -6.0)], 280.0),
+        node(5, "osc", &[("wave", 0.0), ("pitch", 0.07), ("level", -6.0)], 280.0),
+        node(6, "filter", &[("cutoff", 300.0), ("resonance", 30.0), ("slope", 1.0)], 420.0),
+        node(7, "env", &[("attack", 3.0), ("decay", 350.0), ("sustain", 30.0), ("release", 250.0)], 420.0),
+        node(8, "env", &[("attack", 5.0), ("decay", 600.0), ("sustain", 70.0), ("release", 300.0)], 420.0),
+        node(9, "vca", &[("output", -9.0)], 560.0),
+        node(10, "voices", &[("spread", 60.0)], 700.0),
+        node(11, "lfo", &[("rate", 0.3)], 280.0),
+    ];
+    let cables = [(4, 0, 6, 0), (5, 0, 6, 0), (6, 0, 9, 0), (9, 0, 10, 0), (10, 0, OUT, 0)];
+    let board = Board {
+        nodes,
+        cables: cables.iter().map(|&(f, o, t, i)| Cable::new(f, o, t, i)).collect(),
+        wires: vec![
+            wire(3, 0, 4, "pitch", 1.0),
+            wire(3, 0, 5, "pitch", 1.0),
+            wire(3, 1, 7, "gate", 1.0),
+            wire(3, 1, 8, "gate", 1.0),
+            wire(7, 0, 6, "cutoff", 0.45),
+            wire(11, 0, 6, "cutoff", 0.05),
+            wire(8, 0, 9, "level", 1.0),
+        ],
+        midi: vec![MidiCable { from: 2, to: 3 }],
+        ..Board::default()
+    };
+    board.check().unwrap();
+    let mut song = crate::midi::Song::new();
+    song.project.tracks[0].props.fx = vec![FxSlot { board: Some(Box::new(board)), ..FxSlot::new(FxKind::builtin("board")) }];
+    // A bass line in eighths, then a chord held.
+    let eighth = PPQ / 2;
+    let mut notes: Vec<Note> = [36u8, 36, 48, 36, 39, 36, 46, 43]
+        .iter()
+        .enumerate()
+        .map(|(i, p)| Note::new(i as i64 * eighth, eighth - 60, *p, 100))
+        .collect();
+    notes.extend([60u8, 63, 67].iter().map(|p| Note::new(4 * PPQ, 3 * PPQ, *p, 90)));
+    song.item(Clip::new(notes, vec![]), 0.0, 4.5);
+    let out =
+        moody_engine::render(song.plan_in(&mut moody_engine::Rack::new(crate::midi::factory(song.heard.clone()))), 0.0, 4.5);
+    hear("listen-modular", "line-and-chord", &out, RATE);
+    let peak = out.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+    let level = rms_db(&mono(&out));
+    assert!(peak < 1.0 && level > -40.0, "peak {peak}, {level:.1} dB");
 }
