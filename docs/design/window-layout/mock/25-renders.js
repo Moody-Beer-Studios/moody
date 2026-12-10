@@ -1,7 +1,8 @@
 // The mock of the window, 25: Render, more (proposal, #renders). Two rows more in Render's settings: Stem fx
 // (On: as heard; Off: each stem without its track's fx, its instrument still playing) and Normalize (Off,
 // Peak, Loudness, with a target, each file or the stems as a set). Each written file shows its waveform, red
-// where it clips, with how loud it is; a job says how fast it renders (× real time) and how long it took.
+// where it clips, with how loud it is; a job says how fast it renders (× real time) and how long it took. While it renders, the files' waveforms
+// draw in as they are written: they are its progress (Beer, 2026-12-10).
 'use strict';
 
 // its own styles, kept here so that the proposal is one file
@@ -17,7 +18,7 @@ const RSET_PLUS = [['Stem fx', ['On', 'Off']], ['Normalize', ['Off', 'Peak', 'Lo
 const R_TARGET = { 1: ['−1.0 dBTP', 'the highest true peak'], 2: ['−14 LUFS', 'integrated loudness'] };
 
 // a file's waveform: 120 columns of peaks, from its name (the same file, the same picture), its highest at `tp` dB
-function rWave(name, tp) {
+function rWave(name, tp, upto = 1) {
   let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   const rnd = () => (h = (h * 1103515245 + 12345) >>> 0) / 4294967296;
   const n = 120, kind = /drum|kick|snare/i.test(name) ? 'hits' : /Vocal/.test(name) ? 'phrases' : 'steady';
@@ -30,9 +31,9 @@ function rWave(name, tp) {
   const top = Math.max(...cols), peak = Math.pow(10, tp / 20);
   cols.forEach((p, i) => { cols[i] = peak > 1 && i % 23 === 7 && p > .1 ? 1.05 : p / top * Math.min(peak, .97); });
   const H = 26, mid = H / 2, w = 300 / n;
-  const bars = cols.map((p, i) => { const a = Math.min(1, p) * mid; const clip = p >= 1;
+  const bars = cols.map((p, i) => { if (i / n >= upto) return ''; const a = Math.min(1, p) * mid; const clip = p >= 1;
     return `<rect x="${(i * w).toFixed(1)}" y="${(mid - a).toFixed(1)}" width="${(w * .8).toFixed(1)}" height="${Math.max(.6, 2 * a).toFixed(1)}" fill="${clip ? 'var(--clip)' : 'currentColor'}"/>`; }).join('');
-  return `<svg class="rwave" viewBox="0 0 300 ${H}" preserveAspectRatio="none" aria-label="The file's waveform">${bars}<line x1="0" x2="300" y1="${mid}" y2="${mid}" stroke="currentColor" stroke-opacity=".25" stroke-width=".5"/></svg>`;
+  return `<svg class="rwave" viewBox="0 0 300 ${H}" preserveAspectRatio="none" aria-label="The file's waveform">${bars}<line x1="0" x2="300" y1="${mid}" y2="${mid}" stroke="currentColor" stroke-opacity=".25" stroke-width=".5"/>${upto < 1 ? `<line x1="${300 * upto}" x2="${300 * upto}" y1="0" y2="${H}" stroke="var(--text)" stroke-width="1"/>` : ''}</svg>`;
 }
 
 function renderRenderPlus() {
@@ -55,9 +56,11 @@ function renderRenderPlus() {
      <div class="rrow"><span>Preset</span><div>${sbt('Load…', false, 'toast', 'Loads a render preset')}${sbt('Save as…', false, 'toast', 'Saves these settings as a preset')}</div></div>
      <button class="rgo" data-act="rgo" ${ok ? '' : 'aria-disabled="true"'}>Render ${ok} file${ok === 1 ? '' : 's'}</button>`;
   const job = j => {
-    const head = j.p >= 1 ? `done in ${j.secs.toFixed(1)} s · ${j.speed}× real time` : `${Math.floor(j.p * j.files.length) + 1} of ${j.files.length} · ${j.speed}× real time`;
-    const files = j.p >= 1 ? j.files.map(f => `<div class="rdone"><div class="rfile"><i class="dot"></i><span class="nm">${esc(f.n)}</span><a data-act="toast" data-v="Reveals the file in the Finder">Reveal</a></div>${rWave(f.n, f.tp)}<div class="rfile mono"><span>${f.lufs}</span><span class="${f.tp > 0 ? 'bad' : ''}">${f.tp > 0 ? '+' : '−'}${Math.abs(f.tp).toFixed(1)} dBTP</span>${f.norm ? `<span style="color:var(--faint)">${f.norm}</span>` : ''}</div></div>`).join('') : '';
-    return `<div style="margin-top:6px;display:grid;gap:3px"><div class="rfile"><span class="nm" style="color:var(--dim)">Job ${j.id}</span><span>${head}</span>${j.p < 1 ? `<a data-act="rcancel" data-v="${j.id}">Cancel</a>` : ''}</div><div class="rbar"><i style="width:${j.p * 100}%"></i></div>${files}</div>`;
+    const head = j.p >= 1 ? `done in ${j.secs.toFixed(1)} s · ${j.speed}× real time` : `${Math.round(j.p * 100)} % · ${j.speed}× real time`;
+    // the master and the stems of a range are one pass: their waveforms draw in together, as the progress
+    const pass = j.p >= 1 ? 1 : j.p;
+    const files = j.files.map(f => `<div class="rdone"><div class="rfile"><i class="dot"></i><span class="nm">${esc(f.n)}</span>${pass >= 1 ? '<a data-act="toast" data-v="Reveals the file in the Finder">Reveal</a>' : ''}</div>${rWave(f.n, f.tp, pass)}<div class="rfile mono">${pass >= 1 ? `<span>${f.lufs}</span><span class="${f.tp > 0 ? 'bad' : ''}">${f.tp > 0 ? '+' : '−'}${Math.abs(f.tp).toFixed(1)} dBTP</span>${f.norm ? `<span style="color:var(--faint)">${f.norm}</span>` : ''}` : `<span style="color:var(--faint)">${mss(pass * 214)} of ${mss(214)}</span>`}</div></div>`).join('');
+    return `<div style="margin-top:6px;display:grid;gap:3px"><div class="rfile"><span class="nm" style="color:var(--dim)">Job ${j.id}</span><span>${head}</span>${j.p < 1 ? `<a data-act="rcancel" data-v="${j.id}">Cancel</a>` : ''}</div>${files}</div>`;
   };
   const out = `<div>Into <span style="color:var(--text)">~/Music/Moody/Idea/Renders</span></div>${names.map(n => `<div class="rfile"><span class="nm" style="color:${n.why ? 'var(--armed)' : ''}">${esc(n.name)}</span>${n.why ? `<span style="color:var(--armed)">${n.why}</span>` : ''}</div>`).join('')}
     ${S.rjobs.slice().reverse().map(job).join('')}`;
@@ -75,8 +78,8 @@ renderRender = () => S.rplus ? renderRenderPlus() : renderRenderBuilt();
     const files = renderNames().filter(n => !n.why).map((n, i) => rFile(n.name, nz, set, i));
     const job = { id: S.rjobs.length + 1, p: 0, files, speed: 0, secs: 0 };
     S.rjobs.push(job); S.msg = `Rendering ${files.length} file${files.length === 1 ? '' : 's'}`; render();
-    const t0 = performance.now(), len = 1600 * files.length;
-    const step = () => { if (!S.rjobs.includes(job)) return; const t = performance.now() - t0; job.p = Math.min(1, t / len); job.speed = 26 + Math.round(4 * Math.sin(t / 300)); job.secs = 4.2 * job.p * files.length / 2;
+    const t0 = performance.now(), len = 4000;
+    const step = () => { if (!S.rjobs.includes(job)) return; const t = performance.now() - t0; job.p = Math.min(1, t / len); job.speed = 26 + Math.round(4 * Math.sin(t / 300)); job.secs = 7.9 * job.p;
       if (job.p >= 1) { job.speed = 27; S.msg = `Rendered ${files.length} file${files.length === 1 ? '' : 's'} in ${job.secs.toFixed(1)} s, 27× real time`; } render(); if (job.p < 1) setTimeout(step, 120); };
     setTimeout(step, 120);
   };

@@ -26,7 +26,12 @@ the efficiency cores. They now run user-initiated, still below the window and fa
   column (min/max per column, the accent at 70 %, red where a sample is at or over 0 dBFS), its LUFS, its true
   peak (red over 0, over −1 for MP3) and the gain Normalize gave it. The peaks are taken while the file is
   written (a column per 1/300 of its length), so no file is read back.
-- **A job's speed**: its line reads *2 of 4 · 27× real time* while it runs and *done in 7.4 s · 27× real time*
+- **The waveforms are the progress** (Beer, 2026-12-10): while a job runs, each file of the pass being
+  rendered draws its waveform in from the left as its frames are written (the column peaks sent to the window
+  with `Progress`), a line at the edge, the time written under it; files of later passes wait with their
+  names only. The job's line keeps the percentage. The master and stems of a range draw in together, since
+  one pass writes them.
+- **A job's speed**: its line reads *45 % · 26× real time* while it runs and *done in 7.4 s · 27× real time*
   after (seconds of sound written a second, over all its files).
 
 **To build**, each step useful alone
