@@ -10,20 +10,20 @@ to set the output of that to the input of another track or plugin or automation 
 The proposal takes that as three pieces that share one idea, a control signal:
 
 1. **Modular**: the Pedal board's graph (`#guitar`) as an instrument, with synth nodes and control cables.
-2. **Notes out and Mod out**: what a Modular sends elsewhere. Notes go to another track's MIDI input; a Mod
+2. **MIDI out and Mod out**: what a Modular sends elsewhere. MIDI goes to another track's MIDI input; a Mod
    out is a control that any automation row can follow.
 3. **Modulation on an automation row**: any value Moody can automate (fader, pan, send, a built-in's value, a
    plug-in's parameter) moved around its curve by an LFO of its own, a track's level, or a Mod out.
 
 Rather than turning a control into MIDI CC to reach another track (Beer's first thought), a control stays a
 control: it reaches a plug-in's parameter straight away, at the automation grid's rate, with no 0–127 steps
-and nothing to learn. MIDI is kept for notes (Notes out).
+and nothing to learn. MIDI stays MIDI, converted by MIDI to CV and CV to MIDI.
 
 ## The Modular
 
 - One built-in with the board's model (`moody_model::board`) and window (`mixer/board.rs`): the same nodes,
   cables, palette, port lights, exposed rows and ties to MIDI. As an fx it starts In → Out (the Pedal board);
-  as an instrument it starts Keys → Osc → Filter → Amp → Out. Whether both carry one name is open.
+  as an instrument it starts MIDI in → MIDI to CV → Osc → Filter → Amp → Audio out. Whether both carry one name is open.
 - **Control cables.** A node may have control outs (◆, on its right edge) and its rows may take control ins
   (◆ along its top edge; on a node of controls only, on its left edge where sound would come in). A cable
   from a control out is let go on a node; a small list of its rows shows the one under the pointer, and the
@@ -32,24 +32,34 @@ and nothing to learn. MIDI is kept for notes (Notes out).
   row are summed, around the row's own value. Controls are signals at the sound's rate in the graph's
   buffers, so FM and audio-rate modulation work, and a row reads its control per frame where its DSP can
   (cutoff, pitch, level) or per `auto::STEP` where it cannot (a built-in's other values glide as now).
-- **Nodes** (first set): Keys (outs pitch, gate, velocity, wheel, pressure; rows voices 1–16 or mono, glide,
-  legato, bend range, priority), Osc (saw, square with width, triangle, sine; octave, tune, fine; PolyBLEP as
+- **Three kinds of cable and port**: sound (thick, round), control (thin cyan, diamond) and MIDI (dotted
+  violet, square). A cable joins ports of one kind only; a control may also go into a sound input (both are
+  buffers at the sound's rate).
+- **In and out**: *MIDI in* (from the track's input, a port, or another track's MIDI out; channel), *MIDI out*
+  (to another track, a hardware port, or a plug-in instrument node on the patch), *Audio in* (the track's own
+  sound, another track before or after its fader as a sidechain, or a device input; the board's In is this
+  node), *Audio out* (the track's sound, the board's Out; or another track's input, like a send). Several of
+  each may be on one patch.
+- **Converters**: *MIDI to CV* (MIDI in, controls out: pitch, gate, velocity, wheel, pressure, bend, a chosen
+  CC, the clock; rows voices 1–16 or mono, glide, legato, bend range, priority), *CV to MIDI* (controls in: a
+  pitch and a gate become notes with a velocity, a value a CC, bend or pressure; MIDI out), *Follower* (sound
+  in, its level as a control) and *Pitch* (sound in, the note it hears as pitch and gate, the Tuner's detector).
+- **Nodes** (first set): Osc (saw, square with width, triangle, sine; octave, tune, fine; PolyBLEP as
   `fx/synth.rs`), Noise (white, pink), Filter (`fx/svf.rs`: low, band, high, 12 or 24 dB; cutoff, resonance,
   drive, key follow), Amp (level, pan, curve), Env (ADSR, velocity), LFO (`fx/lfo.rs`: shapes, note or Hz,
   phase, restart each note or bar or free, fade in, bipolar), Random (sample and hold, smooth), Sequencer (up
   to 32 steps on the song's grid, note, gate and value per step, swing, direction, reset), Quantize (to the
-  song's key, `moody_model::key`), Slew, Math (add, multiply, invert, offset, min, max), Voices, Notes out,
+  song's key, `moody_model::key`), Slew, Math (add, multiply, invert, offset, min, max), Voices,
   Mod out; and every built-in and plug-in fx, as on the board.
-- **Voices.** The nodes between Keys and the Voices node are played once per voice (a copy of their state
+- **Voices.** The nodes between MIDI to CV and the Voices node are played once per voice (a copy of their state
   per voice, up to 16); the Voices node sums them (spread, detune, steal oldest or quietest); what comes after
   plays once. A plug-in can only be placed after Voices (one instance). Without a Voices node the patch is
   mono.
-- **Notes out** (rows: to which track, channel, length from the gate, velocity) sends notes made from a pitch
-  and a gate to a track. That track's MIDI input (`TrackProps::midi_in`) gets a second kind beside a port:
-  another track (`MidiIn::Track(TrackId)`), listed as *Seq Lab › Notes*. The engine plays the sending track
+- **MIDI out to a track**: that track's MIDI input (`TrackProps::midi_in`) gets a second kind beside a port:
+  another track (`MidiIn::Track(TrackId)`), listed as *Seq Lab › MIDI*. The engine plays the sending track
   first in a block, as it does a send's source. A cycle (two tracks feeding each other) is refused.
 - **Mod out** (Mod 1, Mod 2…, renamable; range bipolar or unipolar; smooth) is a control published by the
-  track, read by modulation on any row (below). The sending track plays first, as for Notes out.
+  track, read by modulation on any row (below). The sending track plays first, as for MIDI out.
 - A Modular with no Out wired makes no sound: a track kept for what it sends. Such a track needs no items.
 
 ## Modulation on an automation row
@@ -103,6 +113,7 @@ pick is a cable. A board's Mod out works as a Modular's.
 
 - Modulation lives on the automation row (Beer, 2026-12-10).
 - LFOs are also mod devices in the chain (Beer, 2026-12-10), each moving several values together.
+- MIDI in and out, audio in and out, and converters between MIDI and controls (Beer, 2026-12-10).
 
 ## Open
 
@@ -131,9 +142,9 @@ pick is a cable. A board's Mod out works as a Modular's.
    LFO, Env, Random, Math, Slew nodes; the window's diamonds and amounts. Rig: a cable dropped on a node
    lands on the row under the pointer; the amount drags; an LFO on a Tremolo's depth is heard (a measure of
    the level's swing in `hear.rs`).
-2. The Modular as an instrument: Keys, Osc, Noise, Filter, Amp, Voices; per-voice state. Listening case: a
+2. The Modular as an instrument: MIDI in, MIDI to CV, Osc, Noise, Filter, Amp, Voices; per-voice state. Listening case: a
    mono acid bass and a six-voice pad from the same patch; `splatter_db` on the saw for aliasing.
-3. Notes out and `MidiIn::Track`; the engine's order of tracks. Rig: a Sequencer on one track plays notes on
+3. MIDI out, Audio in and out to other tracks, CV to MIDI, Follower, Pitch, and `MidiIn::Track`; the engine's order of tracks. Rig: a Sequencer on one track plays notes on
    another; a cycle is refused.
 4. Modulation on automation rows: model, engine (`auto.rs`), the row's chip, band and panel; Mod out and Level
    as sources. Rig: the value at a node equals curve plus depth times the LFO at that song position, in a

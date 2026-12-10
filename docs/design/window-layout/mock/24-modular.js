@@ -1,6 +1,7 @@
 // The mock of the window, 24: a modular synth and modulation (proposal, #modular). The Pedal board's graph made an
 // instrument: synth nodes (oscillators, filter, envelopes, LFO, sequencer…) and control cables, thin and diamond-ended,
-// that land on a node's row and move it. A Modular's Notes out plays another track; its Mod outs, an LFO of a row's own,
+// that land on a node's row and move it; MIDI and audio in and out, and nodes that turn MIDI into controls and back. A
+// Modular's MIDI out plays another track; its Mod outs, an LFO of a row's own,
 // or another track's level move any automation row, plug-in values too, drawn as a band around the row's curve.
 'use strict';
 
@@ -48,7 +49,10 @@
 .moddev .mv .v { font: 10px var(--f-mono); color: var(--ctl); text-align: right; } .moddev .mv b { font-weight: 400; color: var(--faint); cursor: pointer; }
 .moddev .mvadd { display: flex; gap: 6px; align-items: center; margin-top: 8px; font-size: 10.5px; color: var(--faint); }
 .moddev .mvadd .mport { position: static; transform: rotate(45deg); flex: none; }
-.win { --ctl: #3fb6c9; }`;
+.qport { position: absolute; width: 9px; height: 9px; box-sizing: border-box; border-radius: 1.5px; background: var(--panel); border: 2px solid var(--midi); cursor: crosshair; z-index: 1; }
+.qport.o { background: var(--midi); } .qport:hover { background: var(--accent); border-color: var(--accent); }
+.mcanvas .bnode.io { background: var(--panel); border-color: color-mix(in srgb, var(--io) 60%, var(--line)); } .mcanvas .bnode.io .bsub { color: var(--dim); }
+.win { --ctl: #3fb6c9; --midi: #b07ad8; }`;
   document.head.appendChild(st);
 }
 
@@ -59,7 +63,8 @@ const MCOL = i => 130 + i * 128, MROW = [14, 94, 174], MID = 134;
 const mn = (id, n, x, y, o) => ({ id, n, x, y, w: 104, h: 62, kind: 'snd', ins: 1, outs: 1, cin: [], cout: [], ...(o.kind === 'ctl' ? { ins: 0, outs: 0 } : {}), ...o });
 function PATCH_ACID() {
   return { name: 'Acid bass', sel: 'flt', nodes: [
-    mn('keys', 'Keys', 8, 96, { kind: 'jack', w: 78, h: 118, ins: 0, outs: 0, sub: 'Mono', cout: ['Pitch', 'Gate', 'Velocity', 'Wheel'] }),
+    mn('midiin', 'MIDI in', 8, 14, { kind: 'io', io: 'var(--midi)', w: 96, h: 50, ins: 0, outs: 0, sub: 'the track’s input', mo: [48, 50] }),
+    mn('keys', 'MIDI to CV', 8, 100, { kind: 'jack', w: 96, h: 118, ins: 0, outs: 0, sub: 'Mono', cout: ['Pitch', 'Gate', 'Velocity', 'Wheel'], mi: [48, 0] }),
     mn('env1', 'Env 1', MCOL(0), MROW[0], { kind: 'ctl', ins: 0, outs: 0, sub: 'A 2 · D 180 · S 20 %', g: 'adsr', cin: ['gate'], cout: ['Out'] }),
     mn('lfo', 'LFO', MCOL(1), MROW[0], { kind: 'ctl', ins: 0, outs: 0, sub: 'Triangle · 1/8', g: 'tri', cin: ['rate'], cout: ['Out'] }),
     mn('env2', 'Env 2', MCOL(3), MROW[0], { kind: 'ctl', ins: 0, outs: 0, sub: 'A 1 · D 300 · S 70 %', g: 'adsr2', cin: ['gate'], cout: ['Out'] }),
@@ -72,31 +77,33 @@ function PATCH_ACID() {
     mn('voices', 'Voices', MCOL(4), MID, { kind: 'route', w: 84, sub: 'Mono · 1 voice' }),
     mn('sat', 'Saturator', MCOL(5), MID, { sub: 'Tape · 40 %', g: 'sat', builtin: true }),
     mn('echo', 'Tape echo', MCOL(6), MID, { sub: '3/16 · 35 %', g: 'echo', builtin: true }),
-    mn('out', 'Out', MCOL(7) - 6, MID, { kind: 'jack', w: 62, outs: 0, sub: '−3.2 dB' }),
-  ], snd: [['osca', 0, 'mix', 0], ['oscb', 0, 'mix', 1], ['mix', 0, 'flt', 0], ['flt', 0, 'amp', 0], ['amp', 0, 'voices', 0], ['voices', 0, 'sat', 0], ['sat', 0, 'echo', 0], ['echo', 0, 'out', 0]],
+    mn('out', 'Audio out', MCOL(7) - 6, MID, { kind: 'jack', w: 84, outs: 0, sub: '−3.2 dB' }),
+  ], midi: [['midiin', 'keys']], snd: [['osca', 0, 'mix', 0], ['oscb', 0, 'mix', 1], ['mix', 0, 'flt', 0], ['flt', 0, 'amp', 0], ['amp', 0, 'voices', 0], ['voices', 0, 'sat', 0], ['sat', 0, 'echo', 0], ['echo', 0, 'out', 0]],
   ctl: [{ f: 'keys', o: 0, t: 'osca', r: 'pitch' }, { f: 'keys', o: 0, t: 'oscb', r: 'pitch' }, { f: 'keys', o: 1, t: 'env1', r: 'gate' }, { f: 'keys', o: 1, t: 'env2', r: 'gate' },
     { f: 'keys', o: 2, t: 'amp', r: 'level' }, { f: 'env1', o: 0, t: 'flt', r: 'cutoff', a: '+60 %' }, { f: 'lfo', o: 0, t: 'flt', r: 'cutoff', a: '+20 %' },
     { f: 'env2', o: 0, t: 'amp', r: 'level', a: '100 %' }, { f: 'lfo', o: 0, t: 'mod1', r: 'in' }] };
 }
 // a track that makes no sound: a sequencer kept in the song's key plays the Bass; two Mod outs move rows elsewhere
 function PATCH_SEQ() {
-  return { name: 'Seq Lab', sel: 'seq', nodes: [
-    mn('seq', 'Sequencer', MCOL(0) - 110, MROW[0] + 30, { kind: 'ctl', w: 232, h: 92, sub: '16 steps · 1/16 · follows the song', g: 'seq', cin: ['reset'], cout: ['Note', 'Gate', 'Value'] }),
-    mn('q', 'Quantize', MCOL(2), MROW[0] + 30, { kind: 'ctl', sub: 'E minor · the song’s key', g: 'stairs', cin: ['in'], cout: ['Note'] }),
-    mn('sh', 'Random', MCOL(0) - 110, MROW[2] + 20, { kind: 'ctl', sub: 'Sample and hold · 1/2', g: 'sh', cin: ['rate'], cout: ['Out'] }),
-    mn('lfo', 'LFO', MCOL(1) + 20, MROW[2] + 20, { kind: 'ctl', sub: 'Sine · 2 bars', g: 'sine', cin: ['rate'], cout: ['Out'] }),
-    mn('notes', 'Notes out', MCOL(4), MROW[0] + 40, { kind: 'ctl', w: 120, sub: '→ Bass (Surge XT)', g: 'out', cin: ['note', 'gate', 'velocity'], cout: [] }),
-    mn('mod1', 'Mod 1', MCOL(4), MROW[2] + 10, { kind: 'ctl', w: 120, sub: '→ Bass · Saturator drive', g: 'out', cin: ['in'], cout: [] }),
-    mn('mod2', 'Mod 2', MCOL(6), MROW[2] + 10, { kind: 'ctl', w: 120, sub: 'not used yet', g: 'out', cin: ['in'], cout: [] }),
-  ], snd: [],
-  ctl: [{ f: 'seq', o: 0, t: 'q', r: 'in' }, { f: 'q', o: 0, t: 'notes', r: 'note' }, { f: 'seq', o: 1, t: 'notes', r: 'gate' }, { f: 'seq', o: 2, t: 'notes', r: 'velocity', a: '+80 %' },
-    { f: 'sh', o: 0, t: 'mod1', r: 'in' }, { f: 'lfo', o: 0, t: 'mod2', r: 'in' }] };
+  return { name: 'Seq Lab', sel: 'cv2m', nodes: [
+    mn('seq', 'Sequencer', 20, 24, { kind: 'ctl', w: 232, h: 92, sub: '16 steps · 1/16 · follows the song', g: 'seq', cin: ['reset'], cout: ['Note', 'Gate', 'Value'] }),
+    mn('q', 'Quantize', MCOL(2), 12, { kind: 'ctl', h: 52, sub: 'E minor · the song’s key', g: 'stairs', cin: ['in'], cout: ['Note'] }),
+    mn('cv2m', 'CV to MIDI', MCOL(4) - 40, 24, { kind: 'ctl', w: 116, h: 92, sub: 'notes · channel 1', g: 'stairs', cin: ['note', 'gate', 'velocity'], cout: [], mo: [116, 46] }),
+    mn('midiout', 'MIDI out', MCOL(6) - 40, 46, { kind: 'io', io: 'var(--midi)', w: 140, h: 50, ins: 0, outs: 0, sub: '→ Bass (Surge XT)', mi: [0, 25] }),
+    mn('ain', 'Audio in', 20, 172, { kind: 'io', io: 'var(--dim)', w: 120, h: 54, ins: 0, outs: 1, sub: 'EZdrummer 3, as a sidechain' }),
+    mn('fol', 'Follower', 196, 168, { kind: 'conv', ins: 1, outs: 0, sub: 'audio to CV · 5 / 120 ms', g: 'adsr', cout: ['Level'] }),
+    mn('mod1', 'Mod 1', 376, 168, { kind: 'ctl', w: 120, sub: '→ Bass · Volume (duck)', g: 'out', cin: ['in'], cout: [] }),
+    mn('sh', 'Random', MCOL(4) + 20, 172, { kind: 'ctl', sub: 'Sample and hold · 1/2', g: 'sh', cin: ['rate'], cout: ['Out'] }),
+    mn('mod2', 'Mod 2', MCOL(6), 172, { kind: 'ctl', w: 120, sub: '→ Bass · Saturator drive', g: 'out', cin: ['in'], cout: [] }),
+  ], midi: [['cv2m', 'midiout']], snd: [['ain', 0, 'fol', 0]],
+  ctl: [{ f: 'seq', o: 0, t: 'q', r: 'in' }, { f: 'q', o: 0, t: 'cv2m', r: 'note' }, { f: 'seq', o: 1, t: 'cv2m', r: 'gate' }, { f: 'seq', o: 2, t: 'cv2m', r: 'velocity', a: '+80 %' },
+    { f: 'fol', o: 0, t: 'mod1', r: 'in' }, { f: 'sh', o: 0, t: 'mod2', r: 'in' }] };
 }
 
 // ---------- drawing the patch ----------
 const MOD_H = 280;
 const mOf = (g, id) => g.nodes.find(d => d.id === id);
-const leftIns = d => d.kind === 'ctl' || d.kind === 'jack';
+const leftIns = d => d.kind === 'ctl' || d.kind === 'jack' || d.kind === 'conv';
 const mSnd = (d, out, k) => { const n = out ? d.outs : d.ins; return [d.x + (out ? d.w : 0), d.y + (d.kind === 'snd' || d.kind === 'route' ? 31 : d.h / 2) + (n > 1 ? (k - (n - 1) / 2) * 20 : 0)]; };
 const mCout = (d, k) => { const n = d.cout.length; return d.kind === 'snd' ? [d.x + d.w, d.y + d.h - 9] : [d.x + d.w, d.y + (d.kind === 'jack' ? 30 : 0) + (d.h - (d.kind === 'jack' ? 30 : 0)) * (k + 1) / (n + 1)]; };
 const mCin = (d, r) => { const k = d.cin.indexOf(r), n = d.cin.length;
@@ -114,16 +121,17 @@ function glyph(k, w = 92, h = 16) {
 }
 const SEQ = [[.8, 1], [.3, 1], [.5, 0], [.8, 1], [.6, 1], [.3, 0], [.9, 1], [.4, 1], [.8, 1], [.3, 1], [.5, 1], [.7, 0], [.6, 1], [.2, 1], [.95, 1], [.4, 0]];
 function mNode(g, d) {
-  const sel = g.sel === d.id, isJack = d.kind === 'jack', ctl = d.kind === 'ctl';
+  const sel = g.sel === d.id, isJack = d.kind === 'jack', ctl = d.kind === 'ctl' || d.kind === 'conv', io = d.kind === 'io';
   const sp = (out, k) => { const [x, y] = mSnd(d, out, k); return `<span class="bport ${out ? 'o' : 'i'}" style="left:${x - d.x - 5}px;top:${y - d.y - 5}px" ${tip(out ? 'Sound out — drag to an input' : 'Sound in — several cables are summed')}></span>`; };
   const cp = [...d.cout.map((n, k) => { const [x, y] = mCout(d, k); return `<span class="mport o" style="left:${x - d.x - 4.5}px;top:${y - d.y - 4.5}px" ${tip(`${n}: a control out — drag it onto any node; let go on the row it moves`)}></span>`; }),
     ...d.cin.map(r => { const [x, y] = mCin(d, r); return `<span class="mport" style="left:${x - d.x - 4.5}px;top:${y - d.y - 4.5}px" ${tip(`${r}: a control in — what lands here moves the row; several are summed`)}></span>`; })].join('');
-  const labs = d.cin.map(r => { const [x, y] = mCin(d, r); return leftIns(d) ? '' : `<span class="mlab" style="left:${x - d.x}px;top:${y - d.y - 11}px">${r}</span>`; }).join('')
+  const qp = (p, out) => p ? `<span class="qport${out ? ' o' : ''}" style="left:${p[0] - 4.5}px;top:${p[1] - 4.5}px" ${tip(out ? 'MIDI out — drag to a MIDI in' : 'MIDI in — notes and controllers')}></span>` : '';
+  const labs = qp(d.mi, false) + qp(d.mo, true) + d.cin.map(r => { const [x, y] = mCin(d, r); return leftIns(d) ? '' : `<span class="mlab" style="left:${x - d.x}px;top:${y - d.y - 11}px">${r}</span>`; }).join('')
     + (isJack && d.cout.length ? d.cout.map((n, k) => { const [, y] = mCout(d, k); return `<span class="mlab" style="left:auto;right:8px;transform:none;top:${y - d.y - 5}px">${n}</span>`; }).join('') : '');
   const body = d.g === 'seq' ? `<span class="mseq">${SEQ.map(([v, on], k) => `<i class="${on ? '' : 'off'}${k === 6 ? ' now' : ''}" style="height:${Math.round(v * 100)}%"></i>`).join('')}</span>`
     : d.g ? glyph(d.g, d.w - 14) : isJack && d.id === 'out' ? '<span class="jm"><i style="width:72%"></i><i style="width:66%"></i></span>' : '';
   const pc = d.builtin ? 'var(--t1)' : ctl ? 'var(--ctl)' : 'var(--t3)';
-  return `<div class="bnode${isJack ? ' jackn' : ''}${d.kind === 'route' ? ' route' : ''}${ctl ? ' ctl' : ''}${sel ? ' sel' : ''}" style="left:${d.x}px;top:${d.y}px;width:${d.w}px;height:${d.h}px;--pc:${pc}" data-mnode="${d.id}"
+  return `<div class="bnode${isJack ? ' jackn' : ''}${io ? ' io' : ''}${d.kind === 'route' ? ' route' : ''}${ctl ? ' ctl' : ''}${sel ? ' sel' : ''}" style="left:${d.x}px;top:${d.y}px;width:${d.w}px;height:${d.h}px;--pc:${pc};--io:${d.io || 'var(--line)'}" data-mnode="${d.id}"
     ${tip(`${d.n} — click for its rows below; drag to move it`)}><span class="bn">${esc(d.n)}</span>${d.sub ? `<span class="bsub"${ctl ? ' style="color:var(--ctl)"' : ''}>${esc(d.sub)}</span>` : ''}${body}${labs}
     ${Array.from({ length: d.ins }, (_, k) => sp(false, k)).join('')}${Array.from({ length: d.outs }, (_, k) => sp(true, k)).join('')}${cp}</div>`;
 }
@@ -137,23 +145,30 @@ function mCanvas(g) {
   const ctl = g.ctl.map(c => { const f = mOf(g, c.f), t = mOf(g, c.t), [x1, y1] = mCout(f, c.o), [x2, y2] = mCin(t, c.r), b = bez(x1, y1, x2, y2, !leftIns(t)), hot = c.f === g.sel || c.t === g.sel;
     if (c.a) { const [ax, ay] = b.at(.6); amts += `<span class="mamt" style="left:${ax}px;top:${ay}px" ${tip(`How far ${f.n} moves ${t.n} › ${c.r} — drag up or down; ⌥-click turns it over`)}>${c.a}</span>`; }
     return `<path d="${b.d}" fill="none" stroke="var(--ctl)" stroke-width="${hot ? 1.8 : 1.2}" stroke-dasharray="${hot ? '' : '5 3'}" opacity="${hot ? 1 : .75}"/>`; }).join('');
-  return `<svg class="bcables" width="100%" height="${MOD_H}">${snd}${ctl}</svg>${g.nodes.map(d => mNode(g, d)).join('')}${amts}`;
+  const midi = (g.midi || []).map(([a, b]) => { const f = mOf(g, a), t = mOf(g, b), x1 = f.x + f.mo[0], y1 = f.y + f.mo[1], x2 = t.x + t.mi[0], y2 = t.y + t.mi[1], v = t.mi[1] === 0;
+    const d = v ? `M${x1} ${y1} C${x1} ${y1 + 24} ${x2} ${y2 - 24} ${x2} ${y2}` : bez(x1, y1, x2, y2).d;
+    return `<path d="${d}" fill="none" stroke="var(--midi)" stroke-width="${a === g.sel || b === g.sel ? 2.4 : 1.8}" stroke-dasharray="1 3" stroke-linecap="round"/>`; }).join('');
+  return `<svg class="bcables" width="100%" height="${MOD_H}">${snd}${ctl}${midi}</svg>${g.nodes.map(d => mNode(g, d)).join('')}${amts}`;
 }
 // the selected node's rows: a row a control moves says what moves it and how far
 const MROWS = {
   flt: [['Mode', 'Low pass 24', 0], ['Cutoff', '320 Hz', .3, 'Env 1 +60 % · LFO +20 %'], ['Resonance', '70 %', .7], ['Drive', '20 %', .2], ['Key follow', '50 %', .5]],
-  osca: [['Wave', 'Saw', 0], ['Octave', '0', .5], ['Tune', '0 st', .5], ['Fine', '+3 ct', .52], ['Pitch', 'from Keys', .5, 'Keys › Pitch 1 V/oct'], ['Level', '0.0 dB', .75]],
-  oscb: [['Wave', 'Square', .33], ['Octave', '−1', .33], ['Tune', '0 st', .5], ['Width', '50 %', .5], ['Pitch', 'from Keys', .5, 'Keys › Pitch 1 V/oct'], ['Level', '−4.0 dB', .6]],
-  env1: [['Attack', '2 ms', .05], ['Decay', '180 ms', .3], ['Sustain', '20 %', .2], ['Release', '90 ms', .2], ['Velocity', '50 %', .5], ['Gate', 'Keys', 0, 'Keys › Gate']],
-  env2: [['Attack', '1 ms', .03], ['Decay', '300 ms', .4], ['Sustain', '70 %', .7], ['Release', '120 ms', .25], ['Velocity', '0 %', 0], ['Gate', 'Keys', 0, 'Keys › Gate']],
+  osca: [['Wave', 'Saw', 0], ['Octave', '0', .5], ['Tune', '0 st', .5], ['Fine', '+3 ct', .52], ['Pitch', 'from Keys', .5, 'MIDI to CV › Pitch 1 V/oct'], ['Level', '0.0 dB', .75]],
+  oscb: [['Wave', 'Square', .33], ['Octave', '−1', .33], ['Tune', '0 st', .5], ['Width', '50 %', .5], ['Pitch', 'from Keys', .5, 'MIDI to CV › Pitch 1 V/oct'], ['Level', '−4.0 dB', .6]],
+  env1: [['Attack', '2 ms', .05], ['Decay', '180 ms', .3], ['Sustain', '20 %', .2], ['Release', '90 ms', .2], ['Velocity', '50 %', .5], ['Gate', 'MIDI to CV', 0, 'MIDI to CV › Gate']],
+  env2: [['Attack', '1 ms', .03], ['Decay', '300 ms', .4], ['Sustain', '70 %', .7], ['Release', '120 ms', .25], ['Velocity', '0 %', 0], ['Gate', 'MIDI to CV', 0, 'MIDI to CV › Gate']],
   lfo: [['Shape', 'Triangle', .25], ['Note', '1/8', .45], ['Rate', '—', 0], ['Phase', '0°', 0], ['Restart', 'Each note', .5], ['Fade in', '0 ms', 0], ['Bipolar', 'On', 1]],
-  amp: [['Level', '−6.0 dB', .6, 'Env 2 100 % · Keys › Velocity +40 %'], ['Pan', 'C', .5], ['Curve', 'Exponential', 1]],
+  amp: [['Level', '−6.0 dB', .6, 'Env 2 100 % · MIDI to CV › Velocity +40 %'], ['Pan', 'C', .5], ['Curve', 'Exponential', 1]],
   keys: [['Voices', 'Mono', 0], ['Glide', '40 ms', .3], ['Legato', 'On', 1], ['Bend range', '±2 st', .2], ['Priority', 'Last', 0]],
   voices: [['Voices', '1 (mono)', 0], ['Spread', '0 %', 0], ['Detune', '0 ct', 0], ['Steal', 'Oldest', 0]],
   mod1: [['Range', 'Bipolar', 1], ['Smooth', '5 ms', .1], ['Name', 'Mod 1', 0]],
   seq: [['Steps', '16', .5], ['Note', '1/16', .4], ['Swing', '12 %', .12], ['Gate', '60 %', .6], ['Direction', 'Forward', 0], ['Reset', 'Each bar', 0], ['Range', '2 octaves', .5]],
   q: [['Key', 'The song’s (E minor)', 0], ['Notes', 'Scale', 0], ['Octave', '0', .5]],
-  notes: [['To', 'Bass', 0], ['Channel', '1', 0], ['Length', 'From the gate', 0], ['Velocity', 'from Sequencer', .8, 'Sequencer › Value +80 %']],
+  cv2m: [['Makes', 'Notes', 0], ['Channel', '1', 0], ['Length', 'From the gate', 0], ['Note', 'from Quantize', .5, 'Quantize › Note'], ['Velocity', 'from Sequencer', .8, 'Sequencer › Value +80 %'], ['Gate', 'from Sequencer', 0, 'Sequencer › Gate']],
+  midiout: [['To', 'Bass', 0], ['Or', 'a port, or a plug-in on this patch', 0], ['Channel', 'As sent', 0]],
+  midiin: [['From', 'The track’s MIDI input', 0], ['Channel', 'All', 0]],
+  ain: [['From', 'EZdrummer 3 (sidechain)', 0], ['Before or after', 'Its fader', 1], ['Gain', '0.0 dB', .75]],
+  fol: [['Attack', '5 ms', .1], ['Release', '120 ms', .3], ['Range', '−40 to 0 dB', .5], ['Listens to', 'Level', 0]],
   sh: [['Note', '1/2', .3], ['Smooth', '15 %', .15], ['Range', 'Unipolar', 0]],
 };
 function mPanel(t, g) {
@@ -163,7 +178,7 @@ function mPanel(t, g) {
   const row = ([n, v, a, by]) => `<div class="param"><span>${n}${by ? `<i class="md">${esc(by)}</i>` : ''}</span><span class="v">${v}</span><div class="g" data-drag="param"><i style="width:${a * 100}%"></i></div></div>`;
   const half = Math.ceil(rows.length / 2);
   return `<div class="bsel"><div class="bsh"><b>${esc(d.n)}</b><span class="k">${d.kind === 'ctl' ? 'control' : d.builtin ? 'built-in' : d.kind === 'jack' ? '' : 'sound'}</span><span class="sp"></span>
-    <span class="k">${d.id === 'voices' ? 'everything before it plays once per voice; everything after it, once' : d.id.startsWith('mod') ? 'a Mod out: any automation row in the song can follow it' : d.id === 'notes' ? 'notes out: any track can take them as its MIDI input' : 'a row with ◆ is moved by a control cable'}</span></div>
+    <span class="k">${d.id === 'voices' ? 'everything before it plays once per voice; everything after it, once' : d.id.startsWith('mod') ? 'a Mod out: any automation row in the song can follow it' : d.id === 'midiout' ? 'MIDI out: another track takes it as its MIDI input' : d.id === 'cv2m' ? 'controls in, MIDI out: a pitch and a gate become notes, a value a controller' : d.id === 'keys' ? 'MIDI in, controls out' : d.id === 'fol' ? 'sound in, a control out' : d.kind === 'io' ? 'where the patch meets the track and the song' : 'a row with ◆ is moved by a control cable'}</span></div>
     <div class="mpanel">${pic}<div>${rows.slice(0, half).map(row).join('')}</div><div>${rows.slice(half).map(row).join('')}</div></div></div>`;
 }
 // the filter: its response, and how far the envelope and the LFO swing the cutoff (the band)
@@ -177,8 +192,8 @@ function mFilterPic() {
 const MOD_W = 1180;
 function modInner(t) {
   const g = t.patch;
-  return `<div class="mcanvas" style="height:${MOD_H}px" data-mcanvas="${t.id}">${mCanvas(g)}<div class="bhint"><button class="sbt" data-act="toast" data-v="Adds a node from the palette: Osc, Noise, Filter, Amp, Env, LFO, Random, Sequencer, Quantize, Slew, Math, Voices, Notes out, Mod out, any built-in or plug-in">+ Add</button>
-    <button class="sbt" data-act="toast" data-v="Fits the whole patch in view">Fit</button><span ${tip('Sound cables are thick and end in circles; control cables are thin, cyan, and end in diamonds on the row they move')}>?</span></div></div>${mPanel(t, g)}`;
+  return `<div class="mcanvas" style="height:${MOD_H}px" data-mcanvas="${t.id}">${mCanvas(g)}<div class="bhint"><button class="sbt" data-act="toast" data-v="Adds a node from the palette: Osc, Noise, Filter, Amp, Env, LFO, Random, Sequencer, Quantize, Slew, Math, Voices; MIDI in and out, Audio in and out, MIDI to CV, CV to MIDI, Follower, Pitch; Mod out; any built-in or plug-in">+ Add</button>
+    <button class="sbt" data-act="toast" data-v="Fits the whole patch in view">Fit</button><span ${tip('Sound cables are thick and end in circles; control cables are thin, cyan, and end in diamonds on the row they move; MIDI cables are dotted, violet, and end in squares')}>?</span></div></div>${mPanel(t, g)}`;
 }
 const drawPlugWinBeforeModular = drawPlugWin;
 drawPlugWin = p => { drawPlugWinBeforeModular(p); const t = byId(p.t); if (p.v !== 'inst' || !t.patch) return; // eslint-disable-line no-func-assign
@@ -279,8 +294,8 @@ DEMOS.modular1 = () => { modReset(); calm(); S.lower = false; const b = byId('ba
   modWin('bass', 'A Modular on the Bass: two oscillators, a filter swept by an envelope and an LFO, an amp, then a saturator and an echo after the voices. Click a node; drag it'); };
 DEMOS.modular2 = () => { modReset(); calm(); S.lower = false; const bi = T.findIndex(t => t.id === 'bass');
   T.splice(bi, 0, { id: 'seqlab', name: 'Seq Lab', c: 5, kind: 'midi', parent: null, input: 'MIDI', inst: 'Modular', vol: 0, pan: 0, fmt: 'stereo', fx: [], sends: [], out: 'master', patch: PATCH_SEQ() });
-  levels.seqlab = levels.seqlab || { l: 0, r: 0, tl: 0 }; byId('bass').input = 'Seq Lab › Notes';
-  modWin('seqlab', 'Seq Lab makes no sound: its sequencer, kept in the song’s key, plays the Bass (the Bass’s input reads “Seq Lab › Notes”); Mod 1 moves a row on the Bass'); };
+  levels.seqlab = levels.seqlab || { l: 0, r: 0, tl: 0 }; byId('bass').input = 'Seq Lab › MIDI';
+  modWin('seqlab', 'Seq Lab makes no sound: its sequencer, kept in the song’s key, becomes notes (CV to MIDI) sent out to the Bass; the drums come in as audio and a follower turns them into Mod 1, which ducks the Bass'); };
 DEMOS.modauto = () => { modReset(); calm(); S.lower = false; S.autoShown = true; AUTO.bass = AUTO_BASS(); S.sel = new Set(['bass']); S.modPick = 'bass:0';
   S.msg = 'Three rows on the Bass, each moved around its curve: an LFO of its own, the drums’ level (the volume ducks on every kick), and Seq Lab’s Mod 1'; };
 DEMOS.modsrc = () => { DEMOS.modauto(); S.modPick = 'bass:2'; S.msg = 'Any Mod out of any Modular in the song can move a row: here Seq Lab’s random steps drive the Saturator'; };
