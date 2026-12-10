@@ -58,6 +58,38 @@ impl Job {
         compile_in(&project, &self.media, self.rate as f64, Quality::Offline, &mut kernels, rack)
     }
 
+    /// The tracks whose sound reaches a file of the job, when that is not all of them: a
+    /// job of stems alone, before the master, needs the stems, the tracks under them and
+    /// those that send to them, however far back (the passes leave the rest idle, see
+    /// `Processor::start_render_stems`), so the plug-ins of the others need not be made.
+    /// `None`: every track.
+    pub fn tracks_needed(&self) -> Option<Vec<TrackId>> {
+        let audio = self.files.iter().filter(|f| !f.is_midi());
+        let mut todo = Vec::new();
+        for file in audio {
+            match file.source {
+                Source::Track(id) if !self.settings.through_master => todo.push(id),
+                _ => return None,
+            }
+        }
+        let flat = self.project.tracks_flat();
+        let mut needed: Vec<TrackId> = Vec::new();
+        while let Some(id) = todo.pop() {
+            if needed.contains(&id) {
+                continue;
+            }
+            needed.push(id);
+            if let Some(at) = flat.iter().position(|(t, _)| t.id == id) {
+                let depth = flat[at].1;
+                let under = flat[at + 1..].iter().take_while(|(_, d)| *d > depth);
+                todo.extend(under.map(|(t, _)| t.id));
+            }
+            let senders = flat.iter().filter(|(t, _)| t.props.sends.iter().any(|s| s.to == id));
+            todo.extend(senders.map(|(t, _)| t.id));
+        }
+        Some(needed)
+    }
+
     /// The project as the job hears it. A job of nothing but click tracks (the "Click"
     /// preset, M-6) hears them whether they are muted or another track is soloed: the
     /// click is switched off in the room far more often than it is meant to be left out

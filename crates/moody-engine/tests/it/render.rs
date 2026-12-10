@@ -99,6 +99,20 @@ impl Fx for Cold {
     fn set_param(&mut self, _: u32, _: f64) {}
 }
 
+/// Counts the blocks it is given in `COUNTED`, and passes them on.
+struct Count;
+
+static COUNTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+impl Fx for Count {
+    fn prepare(&mut self, _: f64, _: usize) {}
+    fn process(&mut self, _: &mut [f32], _: &mut [f32]) {
+        COUNTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    fn reset(&mut self) {}
+    fn set_param(&mut self, _: u32, _: f64) {}
+}
+
 fn factory() -> FxFactory {
     Rc::new(|slot: &FxSlot| {
         let FxKind::Builtin { name, params } = &slot.kind else { return None };
@@ -107,6 +121,7 @@ fn factory() -> FxFactory {
             "test.late" => Box::new(Late { line: vec![[0.0; 2]; params["frames"] as usize], at: 0 }),
             "test.clip" => Box::new(Clip),
             "test.echo" => Box::new(Echo { line: vec![[0.0; 2]; ECHO], at: 0 }),
+            "test.count" => Box::new(Count),
             _ => return builtin(name).map(|b| b.make()),
         };
         Some(fx)
@@ -1141,6 +1156,41 @@ fn the_master_and_every_stem_of_a_range_from_one_pass_are_what_each_is_rendered_
             assert!(x.len() > 1000 && x == y, "{} with {settings:?}", result.name);
         }
     }
+}
+
+#[test]
+fn stems_rendered_without_the_master_leave_out_the_fx_of_tracks_that_feed_none_of_them() {
+    // The Sketch tracks' stems: the drums' fx have nothing to do with them and do not run.
+    // With the master in the same pass, everything runs.
+    use std::sync::atomic::Ordering::Relaxed;
+    let mut song = Song::new();
+    let source = song.source(RATE, vec![noise(1.0, 7)]);
+    let verb = song.track("Verb", None, None, |p| p.fx = vec![fx("utility", &[("width", 50.0)])]);
+    let sketch = song.track("Sketch", None, Some((source, 1.0)), |_| {});
+    song.send(sketch, verb, -6.0, false);
+    let drums = song.track("Drums", None, Some((source, 1.0)), |p| p.fx = vec![fx("test.count", &[])]);
+    song.track("Kick", Some(drums), Some((source, 1.0)), |p| p.fx = vec![fx("test.count", &[])]);
+    let dir = tempfile::tempdir().unwrap();
+    let stems = [(From::Track(sketch), Range::Song), (From::Track(verb), Range::Song)];
+    // Nor are their plug-ins made: the job says which tracks it hears.
+    let job = song.job(&float(0.2), &stems, dir.path(), None);
+    let mut needed = job.tracks_needed().unwrap();
+    needed.sort();
+    let mut want = vec![sketch, verb];
+    want.sort();
+    assert_eq!(needed, want);
+    COUNTED.store(0, Relaxed);
+    let results = song.render(&job);
+    assert!(results.iter().all(|r| r.outcome == Outcome::Wrote), "{results:?}");
+    assert_eq!(COUNTED.load(Relaxed), 0, "the drums ran for stems they do not reach");
+    let (l, _, _) = read(&results[1].path);
+    assert!(l.iter().any(|x| x.abs() > 0.01), "the return hears the Sketch's send");
+    let with_master = [(From::Master, Range::Song), (From::Track(sketch), Range::Song)];
+    let job = song.job(&float(0.2), &with_master, dir.path(), None);
+    assert_eq!(job.tracks_needed(), None);
+    let results = song.render(&job);
+    assert!(results.iter().all(|r| r.outcome == Outcome::Wrote), "{results:?}");
+    assert!(COUNTED.load(Relaxed) > 0, "the master hears the drums");
 }
 
 #[test]
