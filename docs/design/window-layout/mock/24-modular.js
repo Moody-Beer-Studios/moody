@@ -21,8 +21,8 @@
 .mseq i { flex: 1; background: var(--ctl); opacity: .8; border-radius: 1px; } .mseq i.off { opacity: .18; } .mseq i.now { background: var(--accent); opacity: 1; }
 .mpanel { display: grid; grid-template-columns: 300px 1fr 1fr; gap: 0 14px; align-items: start; }
 .mpanel .bipic { grid-row: span 6; }
-.mpanel .param .md { display: block; font: 9.5px var(--f-mono); color: var(--ctl); margin-top: 1px; }
-.mpanel .param .md::before { content: '◆ '; font-size: 7px; }
+.param .md { display: block; font: 9.5px var(--f-mono); color: var(--ctl); margin-top: 1px; }
+.param .md::before { content: '◆ '; font-size: 7px; }
 .hdr.sub .modchip { flex: none; height: 16px; padding: 0 5px; border-radius: 8px; font: 9.5px var(--f-mono); color: var(--ctl); background: color-mix(in srgb, var(--ctl) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--ctl) 50%, var(--line)); cursor: pointer; white-space: nowrap; }
 .hdr.sub .modchip.on { background: var(--ctl); color: var(--bg); }
@@ -39,6 +39,15 @@
 .modpop .src:hover { background: var(--line); } .modpop .src.on { box-shadow: inset 0 0 0 1px var(--ctl); }
 .modpop .src .k { margin-left: auto; color: var(--faint); font: 10px var(--f-mono); }
 .modpop .foot { display: flex; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.plugwin.moddev .pbody { padding: 8px 10px 10px; max-height: none; overflow: visible; display: block; }
+.moddev .mvh { display: flex; align-items: baseline; gap: 6px; margin: 10px 0 4px; font-size: 11px; font-weight: 600; } .moddev .mvh small { font-weight: 400; color: var(--faint); }
+.moddev .mv { display: grid; grid-template-columns: 1fr 64px 46px 14px; gap: 6px; align-items: center; height: 24px; font-size: 11px; border-bottom: 1px solid var(--line); }
+.moddev .mv .a { position: relative; height: 6px; border-radius: 3px; background: var(--groove); }
+.moddev .mv .a i { position: absolute; top: 0; height: 6px; border-radius: 3px; background: var(--ctl); }
+.moddev .mv .a::after { content: ''; position: absolute; left: 50%; top: -2px; width: 1px; height: 10px; background: var(--faint); }
+.moddev .mv .v { font: 10px var(--f-mono); color: var(--ctl); text-align: right; } .moddev .mv b { font-weight: 400; color: var(--faint); cursor: pointer; }
+.moddev .mvadd { display: flex; gap: 6px; align-items: center; margin-top: 8px; font-size: 10.5px; color: var(--faint); }
+.moddev .mvadd .mport { position: static; transform: rotate(45deg); flex: none; }
 .win { --ctl: #3fb6c9; }`;
   document.head.appendChild(st);
 }
@@ -196,6 +205,7 @@ window.addEventListener('pointerup', () => { if (!mdrag) return; const m = mdrag
 const MODS = {
   lfo: { chip: '∿ 1/2', title: 'an LFO of its own', m: b => 1 - Math.abs(((b * 2) % 1) * 2 - 1) * 2 },
   duck: { chip: '⤓ Drums', title: 'the level of EZdrummer 3', m: b => -Math.exp(-((b * 4) % 1) * 7) },
+  chain: { chip: '◆ LFO', title: 'the LFO in the Bass’s chain', m: b => 1 - Math.abs(((b * 4) % 1) * 2 - 1) * 2 },
   sh: { chip: '◆ Mod 1', title: 'Seq Lab › Mod 1', m: b => [.3, -.6, .8, -.2, .5, -.9, .1, .6][Math.floor(b * 2) % 8] },
 };
 const AUTO_BASS = () => [
@@ -223,12 +233,12 @@ function drawModPop() {
   const lfo = k === 'lfo', src = (v, n, note) => `<div class="src${k === v ? ' on' : ''}" data-act="modsrc" data-v="${v}">${n}<span class="k">${note}</span></div>`;
   const d = document.createElement('div'); d.className = 'pop modpop'; d.style.left = ((r.left - wr.left) / sc) + 'px'; d.style.top = ((r.bottom - wr.top) / sc + 4) + 'px';
   d.innerHTML = `<h4>${esc(au.name)}<small>moved around its curve</small></h4>
-    <div class="seg"><button class="${lfo ? 'on' : ''}" data-act="modsrc" data-v="lfo">LFO</button><button class="${k === 'duck' ? 'on' : ''}" data-act="modsrc" data-v="duck">A track’s level</button><button class="${k === 'sh' ? 'on' : ''}" data-act="modsrc" data-v="sh">A Mod out</button></div>
+    <div class="seg"><button class="${lfo ? 'on' : ''}" data-act="modsrc" data-v="lfo">LFO</button><button class="${k === 'duck' ? 'on' : ''}" data-act="modsrc" data-v="duck">A track’s level</button><button class="${k === 'sh' || k === 'chain' ? 'on' : ''}" data-act="modsrc" data-v="sh">A mod device</button></div>
     ${lfo ? `<div class="shapes">${Object.entries(SHAPE_ICONS).map(([n, g]) => `<button class="${n === 'Triangle' ? 'on' : ''}" data-act="toast" data-v="${n}" ${tip(n)}>${glyph(g, 26, 14).replace('class="mg"', '')}</button>`).join('')}</div>
       <div class="param"><span>Note</span><span class="v">1/2</span><div class="g"><i style="width:30%"></i></div></div><div class="param"><span>Phase</span><span class="v">0°</span><div class="g"><i style="width:0%"></i></div></div>
       <div class="param"><span>Restart</span><span class="v">Each bar</span><div class="g"><i style="width:50%"></i></div></div>`
     : k === 'duck' ? `${src('duck', 'EZdrummer 3', 'level')}${src('duck2', 'Bass', 'level')}<div class="param"><span>Attack</span><span class="v">5 ms</span><div class="g"><i style="width:10%"></i></div></div><div class="param"><span>Release</span><span class="v">180 ms</span><div class="g"><i style="width:40%"></i></div></div>`
-    : `${src('sh', 'Seq Lab › Mod 1', 'Random 1/2')}${src('sh2', 'Seq Lab › Mod 2', 'Sine 2 bars')}${src('sh3', 'Bass › Mod 1', 'not on this track')}`}
+    : `${src('chain', 'Bass › LFO', 'in its chain')}${src('sh', 'Seq Lab › Mod 1', 'Random 1/2')}${src('sh2', 'Seq Lab › Mod 2', 'Sine 2 bars')}${src('sh3', 'Bass › Mod 1', 'not on this track')}`}
     <div class="param"><span>Depth</span><span class="v">± ${au.mod.depth}${au.unit}</span><div class="g" data-drag="param"><i style="width:${au.mod.depth / (au.max - au.min) * 200}%"></i></div></div>
     <div class="foot"><button class="sbt" data-act="toast" data-v="Draws the modulation into the row as points (one undo step)">Write as points</button><button class="sbt" data-act="toast" data-v="Takes the modulation away; the curve stays">Remove</button></div>`;
   d.querySelectorAll('[data-v="duck2"],[data-v="sh2"],[data-v="sh3"]').forEach(el => { el.dataset.act = 'toast'; el.dataset.v = 'Another source of the same kind'; });
@@ -237,9 +247,31 @@ function drawModPop() {
 const drawOverlaysBeforeModular = drawOverlays;
 drawOverlays = () => { drawOverlaysBeforeModular(); drawModPop(); }; // eslint-disable-line no-func-assign
 
+// ---------- a mod device in the chain ----------
+// an LFO (or an envelope follower, a Random, a Sequencer) as a device in a track's chain: no sound of its own, it moves any
+// values of the track's chain, its fader, pan and sends; each target with an amount. A row it moves shows it as its source.
+const MODDEV_TARGETS = [['Surge XT › Cutoff', '+30 %', .5, .65], ['Saturator › Drive', '+20 %', .5, .6], ['Pan', '−40 %', .3, .5], ['Send → FX', '+15 %', .5, .575]];
+function modDevInner(t, i) {
+  const W = 280, H = 96, x = b => 8 + b / 2 * (W - 16), y = v => H / 2 - v * (H / 2 - 16);
+  let d = ''; for (let k = 0; k <= 160; k++) { const b = k / 80, v = 1 - Math.abs(((b * 4) % 1) * 2 - 1) * 2; d += (k ? 'L' : 'M') + x(b).toFixed(1) + ' ' + y(v).toFixed(1); }
+  const pic = `<svg class="bipic" viewBox="0 0 ${W} ${H}"><line class="gl" x1="8" x2="${W - 8}" y1="${H / 2}" y2="${H / 2}" stroke-dasharray="2 3"/><line class="gl" x1="${x(1)}" x2="${x(1)}" y1="10" y2="${H - 12}"/>
+    <path d="${d}" fill="none" stroke="var(--ctl)" stroke-width="1.6"/><circle cx="${x(.62)}" cy="${y(1 - Math.abs(((.62 * 4) % 1) * 2 - 1) * 2)}" r="3.5" fill="var(--accent)"/>
+    <text class="gt" x="${W - 6}" y="12" text-anchor="end">Triangle · 1/4 · restarts each bar</text>${axis(W, H, '', '2 bars')}</svg>`;
+  const rows = [['Shape', 'Triangle', .25], ['Note', '1/4', .55], ['Phase', '0°', 0], ['Restart', 'Each bar', .5], ['Fade in', '0 ms', 0], ['Bipolar', 'On', 1]]
+    .map(([n, v, a]) => `<div class="param"><span>${n}</span><span class="v">${v}</span><div class="g" data-drag="param"><i style="width:${a * 100}%"></i></div></div>`).join('');
+  const mv = MODDEV_TARGETS.map(([n, v, a, b]) => `<div class="mv"><span>${esc(n)}</span><span class="a" ${tip('How far it moves this value — drag; past the middle turns it over')}><i style="left:${Math.min(a, b) * 100}%;width:${Math.abs(b - a) * 100}%"></i></span><span class="v">${v}</span><b data-act="toast" data-v="Stops moving ${esc(n)}" ${tip('Remove')}>×</b></div>`).join('');
+  return `${pic}${rows}<div class="mvh">Moves<small>4 values, in step with each other</small></div>${mv}
+    <div class="mvadd"><span class="mport o"></span>drag the ◆ onto any value (a panel's row, a plug-in's knob, the fader) <button class="sbt" data-act="toast" data-v="Lists the chain's values, the fader, pan and sends, as automation does">+ Add</button></div>`;
+}
+const builtinInnerBeforeModDev = builtinInner;
+builtinInner = (t, i) => { const f = t.fx[i]; if (f.mod) return modDevInner(t, i); let h = builtinInnerBeforeModDev(t, i); // eslint-disable-line no-func-assign
+  if (S.modChain && t.id === 'bass' && f.n === 'Saturator') h = h.replace('<span>Drive</span>', '<span>Drive<i class="md">LFO +20 %</i></span>'); return h; };
+const drawPlugWinBeforeModDev = drawPlugWin;
+drawPlugWin = p => { drawPlugWinBeforeModDev(p); const t = byId(p.t), f = p.v !== 'inst' && t.fx[p.v]; if (f && f.mod) { const d = win.lastElementChild; d.classList.add('moddev'); d.style.width = '300px'; } }; // eslint-disable-line no-func-assign
+
 // ---------- states to jump to ----------
-const BASS_INST = byId('bass').inst, BASS_INPUT = byId('bass').input;
-function modReset() { const b = byId('bass'); b.inst = BASS_INST; b.input = BASS_INPUT; delete b.patch; delete AUTO.bass; S.modPick = null;
+const BASS_INST = byId('bass').inst, BASS_INPUT = byId('bass').input, BASS_FX = byId('bass').fx;
+function modReset() { const b = byId('bass'); b.inst = BASS_INST; b.input = BASS_INPUT; b.fx = BASS_FX; delete b.patch; delete AUTO.bass; S.modPick = null; S.modChain = false;
   const k = T.findIndex(t => t.id === 'seqlab'); if (k >= 0) T.splice(k, 1); }
 for (const k of Object.keys(DEMOS)) { const d = DEMOS[k]; DEMOS[k] = () => { modReset(); d(); }; }
 function modWin(tid, msg) { const t = byId(tid); openPlug(tid, 'inst'); S.plugwins[0].x = 40; S.plugwins[0].y = 80; S.sel = new Set([tid]); S.pathSel = new Set([tid]); S.msg = msg; void t; }
@@ -252,3 +284,7 @@ DEMOS.modular2 = () => { modReset(); calm(); S.lower = false; const bi = T.findI
 DEMOS.modauto = () => { modReset(); calm(); S.lower = false; S.autoShown = true; AUTO.bass = AUTO_BASS(); S.sel = new Set(['bass']); S.modPick = 'bass:0';
   S.msg = 'Three rows on the Bass, each moved around its curve: an LFO of its own, the drums’ level (the volume ducks on every kick), and Seq Lab’s Mod 1'; };
 DEMOS.modsrc = () => { DEMOS.modauto(); S.modPick = 'bass:2'; S.msg = 'Any Mod out of any Modular in the song can move a row: here Seq Lab’s random steps drive the Saturator'; };
+DEMOS.modchain = () => { modReset(); calm(); S.lower = false; S.autoShown = true; S.modChain = true; const b = byId('bass'); b.fx = [{ n: 'LFO', on: true, mod: true }, { n: 'Saturator', on: true }];
+  AUTO.bass = AUTO_BASS(); AUTO.bass[0].mod.k = 'chain'; AUTO.bass.length = 1; S.sel = new Set(['bass']);
+  openPlug('bass', 0); openPlug('bass', 1); S.plugwins[0].x = 560; S.plugwins[0].y = 70; S.plugwins[1].x = 880; S.plugwins[1].y = 70;
+  S.msg = 'An LFO as a device in the Bass’s chain: it moves the cutoff, the drive, the pan and a send together. The Cutoff row shows it as its source, around its own curve'; };
