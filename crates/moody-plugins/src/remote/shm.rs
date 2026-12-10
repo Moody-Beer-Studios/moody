@@ -350,12 +350,12 @@ impl Futex {
     }
 }
 
-/// Gives this thread the class a render's thread has (`moody_engine::render`): for a plug-in
-/// that renders offline, at no deadline and behind the audio and the window.
+/// Gives this thread the class a render's thread has (`moody_engine::render::render_class`):
+/// for a plug-in that renders offline, at no deadline and behind the audio and the window.
 pub fn background() {
     // SAFETY: sets the class of the calling thread only.
     unsafe {
-        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
+        libc::pthread_set_qos_class_self_np(moody_engine::render::render_class(), 0);
     }
 }
 

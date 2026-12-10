@@ -130,6 +130,9 @@ pub struct Progress {
     total: AtomicU64,
     file: AtomicUsize,
     cancel: AtomicBool,
+    /// The rate the frames are at, and when the first pass began: for `speed`.
+    rate: AtomicU64,
+    began: std::sync::OnceLock<std::time::Instant>,
 }
 
 impl Progress {
@@ -142,6 +145,20 @@ impl Progress {
     /// The file being rendered, counted from 0.
     pub fn file(&self) -> usize {
         self.file.load(Relaxed)
+    }
+
+    /// How many seconds of sound it renders in a second, once it has begun: the frames
+    /// written to every file count, so a pass of a master and three stems counts four times.
+    pub fn speed(&self) -> Option<f64> {
+        let began = self.began.get()?;
+        let secs = began.elapsed().as_secs_f64();
+        let rate = self.rate.load(Relaxed);
+        (secs > 0.0 && rate > 0).then(|| self.frames.load(Relaxed) as f64 / rate as f64 / secs)
+    }
+
+    /// Seconds since the first pass began.
+    pub fn elapsed(&self) -> Option<std::time::Duration> {
+        self.began.get().map(|b| b.elapsed())
     }
 
     pub fn cancel(&self) {
@@ -229,6 +246,8 @@ pub fn run_on(
     let tail = job.settings.tail.unwrap_or_else(|| fx_tail(plan)).max(0.0);
     let lengths: Vec<usize> = job.files.iter().map(|f| ((f.to - f.from + tail) * rate).round().max(0.0) as usize).collect();
     progress.total.store(lengths.iter().sum::<usize>() as u64, Relaxed);
+    progress.rate.store(job.rate as u64, Relaxed);
+    let _ = progress.began.set(std::time::Instant::now());
     let (mut processor, _control) = Processor::new(plan.clone());
     let pool = Pool::new(threads);
     if let Some(pool) = &pool {
@@ -594,12 +613,24 @@ impl Drop for Running {
     }
 }
 
-/// Below the window and far below the audio, whose thread the system runs in real time: a
-/// render takes what is left over.
+/// Below the window and far below the audio, whose thread the system runs in real time;
+/// but not in the background: someone waits for a render. On Apple silicon the utility
+/// class keeps a thread to the efficiency cores, at a fraction of a performance core's
+/// speed, and the render's workers and helpers with it (`render_class`).
 fn lower_priority() {
     #[cfg(target_os = "macos")]
     // SAFETY: sets the class of the calling thread only.
     unsafe {
-        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
+        libc::pthread_set_qos_class_self_np(render_class(), 0);
+    }
+}
+
+/// The class a render's threads run in: user-initiated, or utility when
+/// `MOODY_RENDER_QOS=utility` (to compare).
+#[cfg(target_os = "macos")]
+pub fn render_class() -> libc::qos_class_t {
+    match std::env::var("MOODY_RENDER_QOS").as_deref() {
+        Ok("utility") => libc::qos_class_t::QOS_CLASS_UTILITY,
+        _ => libc::qos_class_t::QOS_CLASS_USER_INITIATED,
     }
 }

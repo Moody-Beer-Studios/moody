@@ -44,6 +44,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Project templates](details/templates.md) | `#templates` | Built, waiting for Beer to try it | 169, 187 | The templates folder as a setting (always ~/Music/Moody/Templates now).<br>An imported song keeps items in seconds, not bars. |
 | [Properties and missing files](details/info.md) | `#info` | Built, a proposed part not | 114 | Editing values in the Properties window; Used by as a link (proposed). |
 | [Render, click and Media files](details/panels.md) | `#panels` | Built | 24, 111 |  |
+| [Render: dry stems, normalize, the file you made](details/renders.md) | `#renders` | Speed built; the rest a proposal | 229 | Stem fx, Normalize, waveforms and the speed readout, once Beer decides. |
 | [Undo history](details/history.md) | `#history` | Built | 99, 101, 110, 112 | The window's foot shows the size in memory, not on disk.<br>Lines taken back alone are not kept after reopening.<br>Tried with Helix Native: does it drop out while loading a state? |
 | [Every pointer gesture, by place](details/interactions.md) | `#interactions` | Built |  |  |
 | [How things answer the mouse](details/mouse.md) | `#mouse` | Built, a proposed part not |  | The five states and gestures on the rest of the controls (proposed). |
