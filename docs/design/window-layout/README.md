@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Pulled from Version 235 on 2026-12-09 (#guitar: the board view moves and zooms, help behind ?).
+Pulled from Version 236 on 2026-12-10 (#modular: a modular synth and LFOs on any value, proposed).
 
 The artifact is the source of truth for the design. Comments made on it in Claude Desktop fix it
 there, so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
