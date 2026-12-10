@@ -442,6 +442,8 @@ pub struct RenderTask {
     strict: bool,
     /// The plug-ins that are not in the render, with why.
     missing: Vec<String>,
+    /// How fast it renders (`Progress::speed`) and for how long it has, as last seen.
+    speed: Option<(f64, Duration)>,
 }
 
 impl RenderTask {
@@ -453,7 +455,7 @@ impl RenderTask {
         };
         let names = job.files.iter().map(|f| (f.name.clone(), f.path.clone())).collect();
         let results = vec![None; job.files.len()];
-        RenderTask { task: Task::Preparing(Box::new(job), made), names, results, strict, missing: Vec::new() }
+        RenderTask { task: Task::Preparing(Box::new(job), made), names, results, strict, missing: Vec::new(), speed: None }
     }
 
     /// Moves it on: a phase of a plug-in's load when `may_load` (the window gives it frames
@@ -483,6 +485,10 @@ impl RenderTask {
             }
             Task::Running(mut running, mut made, rack) => {
                 made.tick();
+                let progress = running.progress();
+                if let (Some(speed), Some(elapsed)) = (progress.speed(), progress.elapsed()) {
+                    self.speed = Some((speed, elapsed));
+                }
                 for (n, result) in running.poll() {
                     self.results[n] = Some(result);
                 }
@@ -562,6 +568,12 @@ impl RenderTask {
             Task::Preparing(_, made) => Some(made.count()),
             _ => None,
         }
+    }
+
+    /// Seconds of sound rendered in a second, over every file, and how long it has run: as
+    /// last seen by `tick`, and kept once it is done.
+    pub fn speed(&self) -> Option<(f64, Duration)> {
+        self.speed
     }
 
     /// The plug-ins that are not in the render, with why.
@@ -814,6 +826,9 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
             said = percent;
         }
         std::thread::sleep(Duration::from_millis(5));
+    }
+    if let Some((speed, elapsed)) = task.speed() {
+        say(&format!("rendered in {:.1} s: {speed:.1}× real time", elapsed.as_secs_f64()));
     }
     results.extend(task.results().iter().flatten().cloned());
     Ok(results)
