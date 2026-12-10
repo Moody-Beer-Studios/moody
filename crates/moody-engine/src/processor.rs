@@ -367,6 +367,9 @@ pub struct Processor {
     /// master and every stem of a range come from one pass.
     stems: Vec<usize>,
     stem_buf: Vec<f32>,
+    /// Offline, for a pass that writes stems alone: the tracks that neither are one of them
+    /// nor feed one, which are not run at all (empty: every track runs).
+    idle: Vec<bool>,
     listen: Listen,
     /// The monitor gain reached at the end of the last block, which the next glides on from.
     listen_gain: f32,
@@ -564,6 +567,7 @@ impl Processor {
             items_until: f64::INFINITY,
             stems: Vec::new(),
             stem_buf: Vec::new(),
+            idle: Vec::new(),
             listen: Listen::default(),
             listen_gain: 1.0,
             master_gain: f32::NAN,
@@ -759,6 +763,7 @@ impl Processor {
         self.tap = tap;
         self.items_until = until;
         self.stems.clear();
+        self.idle.clear();
         self.midi.jumped();
         self.reset_graph();
     }
@@ -771,6 +776,11 @@ impl Processor {
         self.start_render(from, until, tap);
         self.stems = stems.to_vec();
         self.stem_buf = vec![0.0; stems.len() * 2 * MAX_BLOCK];
+        // Stems alone, no mix written: what reaches none of them need not run. A track's
+        // fx are its own (rendering a stem of a guitar never waits for the drums' reverb).
+        if tap == (Tap { track: None, master: false }) && !stems.is_empty() {
+            self.idle = idle_for(&self.plan.graph, stems);
+        }
     }
 
     /// The `n` frames of the last block of the `k`th of the stems kept.
@@ -835,7 +845,14 @@ impl Processor {
         let transport = crate::midi::transport(&self.plan.tempo, self.pos(), false, None);
         let (l, r) = (&mut self.l[..n], &mut self.r[..n]);
         for _ in 0..blocks {
-            let tracks = self.plan.tracks.iter().map(|t| (&t.fx, t.mono));
+            let idle = &self.idle;
+            let tracks = self
+                .plan
+                .tracks
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| !idle.get(*i).copied().unwrap_or(false))
+                .map(|(_, t)| (&t.fx, t.mono));
             for (chain, mono) in tracks.chain([(&self.plan.master.fx, false)]) {
                 for fx in chain.iter().filter(|fx| !fx.bypass) {
                     // SAFETY: the processor's thread runs the plan, one cell at a time.
@@ -1728,6 +1745,7 @@ impl Processor {
             master_gain,
             stems,
             stem_buf,
+            idle,
             shared,
             ahead,
             ..
@@ -1786,7 +1804,7 @@ impl Processor {
             frame: ahead.got,
             cut: ahead.cut,
         });
-        let block = Block { plan, n, items, until, playing, input, edge, clock, step, ringing, tap, stems, mem, rings };
+        let block = Block { plan, n, items, until, playing, input, edge, clock, step, ringing, tap, stems, idle, mem, rings };
         match pool.as_deref().filter(|w| count >= 2 && w.worth(*work_ns)) {
             Some(workers) => {
                 let graph = &plan.graph;
@@ -1882,6 +1900,25 @@ impl Processor {
     }
 }
 
+/// The tracks a pass of `stems` alone can leave out: all but the stems and what feeds them,
+/// through sends and folders, however far back.
+fn idle_for(graph: &crate::plan::Graph, stems: &[usize]) -> Vec<bool> {
+    let n = graph.feeds.len();
+    let mut needed = vec![false; n];
+    let mut todo: Vec<usize> = stems.iter().copied().filter(|&s| s < n).collect();
+    while let Some(t) = todo.pop() {
+        if std::mem::replace(&mut needed[t], true) {
+            continue;
+        }
+        for input in &graph.inputs[t] {
+            if !needed[input.from] {
+                todo.push(input.from);
+            }
+        }
+    }
+    needed.into_iter().map(|x| !x).collect()
+}
+
 /// The buffers the tracks of a block write: each track only its own bus, its own slots and
 /// its own stem, and reads the slots of those that feed it once they are done. Pointers, so
 /// that several threads can hold them; `run_track` cuts out the parts of one track.
@@ -1975,6 +2012,8 @@ struct Block<'a> {
     ringing: bool,
     tap: Tap,
     stems: &'a [usize],
+    /// Tracks a render leaves out (`Processor::idle`).
+    idle: &'a [bool],
     mem: Mem,
     rings: Option<Rings<'a>>,
 }
@@ -2066,6 +2105,16 @@ unsafe fn run_track(index: usize, b: &Block, lane: &mut Lane) -> u64 {
         return 0;
     }
     let track = &plan.tracks[index];
+    if b.idle.get(index).copied().unwrap_or(false) {
+        // Nothing written reads it, but what it gives stays silence.
+        for slot in plan.graph.base[index]..=plan.graph.base[index] + track.sends.len() {
+            // SAFETY: the track's own slots.
+            let (l, r) = unsafe { Mem::pair(b.mem.slots, slot, n) };
+            l.fill(0.0);
+            r.fill(0.0);
+        }
+        return 0;
+    }
     let graph = &plan.graph;
     // What the track costs, for the window: two reads of the clock a track a block.
     let started = Instant::now();
