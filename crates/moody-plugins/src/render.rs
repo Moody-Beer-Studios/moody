@@ -34,7 +34,7 @@ use moody_engine::render::{
     SourceSpec, Watch, global_presets_dir, output_dir, prepare, presets_in, project_presets_dir, project_rate, today,
 };
 use moody_engine::{FxFactory, Layout, Media, Rack, make_builtin_slot};
-use moody_model::{FxId, FxKind, FxSlot, Project};
+use moody_model::{FxId, FxKind, FxSlot, Project, TrackId};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -143,7 +143,7 @@ impl Plugins {
     /// Starts getting a render an instance of every plug-in that `project` runs (not the
     /// bypassed ones): lent by the engine where one plays and `instances` says so, else its
     /// own, with the settings the playing one has now.
-    pub fn render_plugins(&self, project: &Project, instances: Instances) -> RenderPlugins {
+    pub fn render_plugins(&self, project: &Project, instances: Instances, only: Option<&[TrackId]>) -> RenderPlugins {
         let report = self.report();
         let states = self.render_states();
         let helper = self.render_helper();
@@ -151,8 +151,11 @@ impl Plugins {
         out.settle = self.render_settle();
         let tracks = project.tracks_flat();
         // A frozen track plays its file: its plug-ins are not made.
-        let tracks = tracks.iter().filter(|(t, _)| t.props.freeze.is_none());
-        let chains = tracks.map(|(t, _)| &t.props.fx).chain([&project.props.master.fx]);
+        // Nor are those of a track no file hears (`Job::tracks_needed`), nor the master's then.
+        let heard = |id: TrackId| only.is_none_or(|ids| ids.contains(&id));
+        let tracks = tracks.iter().filter(|(t, _)| t.props.freeze.is_none() && heard(t.id));
+        let master = only.is_none().then_some(&project.props.master.fx);
+        let chains = tracks.map(|(t, _)| &t.props.fx).chain(master);
         let mut seen = Vec::new();
         let mut lend = Vec::new();
         for slot in chains.flatten().filter(|s| !s.bypass) {
@@ -451,7 +454,7 @@ impl RenderTask {
         // A job of nothing but `.mid` files runs no graph: no plug-in is made for it.
         let made = match job.files.iter().all(|f| f.is_midi()) {
             true => RenderPlugins::none(),
-            false => plugins.render_plugins(&job.project, job.settings.plugins),
+            false => plugins.render_plugins(&job.project, job.settings.plugins, job.tracks_needed().as_deref()),
         };
         let names = job.files.iter().map(|f| (f.name.clone(), f.path.clone())).collect();
         let results = vec![None; job.files.len()];

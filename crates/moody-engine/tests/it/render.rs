@@ -1172,14 +1172,23 @@ fn stems_rendered_without_the_master_leave_out_the_fx_of_tracks_that_feed_none_o
     song.track("Kick", Some(drums), Some((source, 1.0)), |p| p.fx = vec![fx("test.count", &[])]);
     let dir = tempfile::tempdir().unwrap();
     let stems = [(From::Track(sketch), Range::Song), (From::Track(verb), Range::Song)];
+    // Nor are their plug-ins made: the job says which tracks it hears.
+    let job = song.job(&float(0.2), &stems, dir.path(), None);
+    let mut needed = job.tracks_needed().unwrap();
+    needed.sort();
+    let mut want = vec![sketch, verb];
+    want.sort();
+    assert_eq!(needed, want);
     COUNTED.store(0, Relaxed);
-    let results = song.render(&song.job(&float(0.2), &stems, dir.path(), None));
+    let results = song.render(&job);
     assert!(results.iter().all(|r| r.outcome == Outcome::Wrote), "{results:?}");
     assert_eq!(COUNTED.load(Relaxed), 0, "the drums ran for stems they do not reach");
     let (l, _, _) = read(&results[1].path);
     assert!(l.iter().any(|x| x.abs() > 0.01), "the return hears the Sketch's send");
     let with_master = [(From::Master, Range::Song), (From::Track(sketch), Range::Song)];
-    let results = song.render(&song.job(&float(0.2), &with_master, dir.path(), None));
+    let job = song.job(&float(0.2), &with_master, dir.path(), None);
+    assert_eq!(job.tracks_needed(), None);
+    let results = song.render(&job);
     assert!(results.iter().all(|r| r.outcome == Outcome::Wrote), "{results:?}");
     assert!(COUNTED.load(Relaxed) > 0, "the master hears the drums");
 }
