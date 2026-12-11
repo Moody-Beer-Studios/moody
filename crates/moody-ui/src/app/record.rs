@@ -106,7 +106,7 @@ impl App {
         let midi = self.session.project().track(track).filter(|t| t.takes_midi());
         let choices = match midi {
             Some(t) => {
-                let ins = self.midi_choices().into_iter().map(InputChoice::Midi);
+                let ins = self.midi_choices(track).into_iter().map(InputChoice::Midi);
                 ins.chain(self.midi_out_choices(t)).collect()
             }
             None => self.input_choices().into_iter().map(InputChoice::Audio).collect(),
@@ -135,6 +135,9 @@ impl App {
         self.session.view_mut().selection.tracks = [menu.track].into();
         match chosen {
             Some(InputChoice::Audio(input)) => self.act("track.set_input", json!({ "first": input.first, "count": input.count })),
+            Some(InputChoice::Midi(moody_model::MidiIn { track: Some(from), .. })) => {
+                self.act("track.set_midi_input", json!({ "port": format!("{}{from}", moody_model::TRACK_PORT_PREFIX) }))
+            }
             Some(InputChoice::Midi(input)) => {
                 let channel = input.channel.map_or(0, |c| c + 1);
                 self.act("track.set_midi_input", json!({ "port": input.port.unwrap_or_default(), "channel": channel }))

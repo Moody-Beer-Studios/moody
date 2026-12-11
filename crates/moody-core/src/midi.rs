@@ -14,7 +14,7 @@ use crate::args::{Args, Param};
 use crate::session::{Session, Txn};
 use moody_model::{
     Clip, Content, FxKind, FxSlot, Item, ItemId, Key, KeyChange, Midi, MidiIn, Note, Op, PPQ, PluginFormat, Project, Scale,
-    TempoMap, Track, TrackId,
+    TempoMap, Track, TrackId, TrackSlot,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -582,6 +582,25 @@ pub(crate) const ALWAYS_MUSICAL: &str = "MIDI items always follow the tempo";
 /// every MIDI port and channel, selected. With no instrument it records MIDI and is silent.
 fn add_instrument(t: &mut Txn, a: &Args) -> Result<(), Error> {
     let kind = a.text("kind").trim();
+    // A Modular that plays itself, and a second it plays, hearing its MIDI out.
+    if kind == crate::board::MODULAR_SEQUENCER {
+        let board = |patch: moody_model::board::Board| FxSlot {
+            board: Some(Box::new(patch)),
+            ..FxSlot::new(FxKind::builtin(moody_model::board::BOARD))
+        };
+        let mut sequencer = Track::new("Sequencer");
+        sequencer.props.midi_in = Some(MidiIn::default());
+        sequencer.props.fx = vec![board(crate::board::sequencer_patch())];
+        let mut played = Track::new("Bass");
+        played.props.midi_in = Some(MidiIn { track: Some(sequencer.id), ..MidiIn::default() });
+        played.props.fx = vec![board(crate::board::modular_patch())];
+        let slot = new_track_slot(t);
+        let (first, second) = (sequencer.id, played.id);
+        t.apply(Op::InsertTrack { slot, track: sequencer })?;
+        t.apply(Op::InsertTrack { slot: TrackSlot { index: slot.index + 1, ..slot }, track: played })?;
+        t.view.selection.tracks = [first, second].into();
+        return Ok(());
+    }
     // Moody's own Modular is a pedal board that takes notes, started from a patch.
     if kind == crate::board::MODULAR {
         let mut track = Track::new(match a.text("name").trim() {
@@ -642,7 +661,26 @@ fn set_midi_input(t: &mut Txn, a: &Args) -> Result<(), Error> {
         return Err(Error::Refused("a MIDI channel is 1 to 16, or 0 for every channel".into()));
     }
     let port = Some(a.text("port").trim()).filter(|p| !p.is_empty()).map(String::from);
-    let input = MidiIn { port, channel: (channel > 0.0).then(|| channel as u8 - 1) };
+    // Another track's MIDI out, named as `track:<id>`.
+    let from = match port.as_deref().and_then(|p| p.strip_prefix(moody_model::TRACK_PORT_PREFIX)) {
+        Some(id) => {
+            let id: TrackId = id.parse().map_err(|_| Error::Refused(format!("not a track: \"{id}\"")))?;
+            let sends = t
+                .project()
+                .track(id)
+                .is_some_and(|tr| tr.props.fx.iter().any(|f| f.board.as_ref().is_some_and(|b| b.sends_midi())));
+            if !sends {
+                return Err(Error::Refused("that track has no Modular with a MIDI out".into()));
+            }
+            if t.view.selection.tracks.contains(&id) {
+                return Err(Error::Refused("a track does not hear its own MIDI out".into()));
+            }
+            Some(id)
+        }
+        None => None,
+    };
+    let port = if from.is_some() { None } else { port };
+    let input = MidiIn { port, channel: (channel > 0.0).then(|| channel as u8 - 1), track: from };
     let tracks: Vec<TrackId> = t.view.selection.tracks.iter().copied().collect();
     for id in tracks {
         let Some(track) = t.project().track(id) else { continue };

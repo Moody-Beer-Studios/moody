@@ -575,8 +575,12 @@ fn a_narrow_board_window_keeps_its_buttons_clear_and_shows_how_it_is_played_on_i
 
 /// A Modular instrument track, as the palette starts one, its window open.
 fn modular_rig(test: &str) -> (Rig, FxId, usize) {
+    modular_rig_of(test, "modular")
+}
+
+fn modular_rig_of(test: &str, kind: &str) -> (Rig, FxId, usize) {
     let mut rig = Rig::new(test);
-    rig.app.session_mut().run("track.add_instrument", serde_json::json!({ "kind": "modular" })).unwrap();
+    rig.app.session_mut().run("track.add_instrument", serde_json::json!({ "kind": kind })).unwrap();
     let row = rig.tracks().iter().position(|t| t.props.fx.first().is_some_and(|s| s.board.is_some())).unwrap();
     let fx = rig.tracks()[row].props.fx[0].id;
     rig.open_mixer();
@@ -604,6 +608,20 @@ fn a_modular_shows_its_nodes_its_control_and_midi_ports_and_the_amounts_on_its_c
     assert_eq!(node(&rig, fx, 5).cins.iter().map(|(v, _)| v.as_str()).collect::<Vec<_>>(), ["cutoff"]);
     assert_eq!((layout.wires.len(), layout.midis.len()), (5, 1));
     rig.look_at("modular", layout.canvas.expand(4.0));
+}
+
+#[test]
+fn the_modular_sequencer_shows_its_sequencer_quantize_and_midi_out_and_the_bass_says_what_it_hears() {
+    let (mut rig, fx, row) = modular_rig_of("modular-sequencer", "modular_sequencer");
+    let layout = board_layout(&rig, fx);
+    let said = rig.texts_in(layout.canvas);
+    for name in ["Sequencer", "Quantize", "CV to MIDI", "MIDI out", "Osc", "Filter", "VCA"] {
+        assert!(said.iter().any(|s| s == name), "{name} in {said:?}");
+    }
+    assert_eq!(layout.midis.len(), 1, "CV to MIDI into MIDI out");
+    rig.look_at("sequencer", layout.canvas.expand(4.0));
+    assert_eq!(rig.tracks()[row + 1].props.midi_in.as_ref().and_then(|m| m.track), Some(rig.tracks()[row].id));
+    assert!(rig.texts().iter().any(|(_, s)| s.starts_with("← Seq")), "the Bass header says it hears the Sequencer");
 }
 
 #[test]

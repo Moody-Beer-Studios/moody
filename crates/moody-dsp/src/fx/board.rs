@@ -167,6 +167,14 @@ pub enum Part {
     MidiCv,
     /// Where the voices are summed, spread across the sides.
     Voices,
+    /// CV to MIDI: a pitch and a gate made into notes, the note it plays and whether its
+    /// gate is open.
+    CvMidi {
+        note: Option<(u8, u8)>,
+        open: bool,
+    },
+    /// MIDI out: what comes to it leaves the board, for another track (`Fx::midi_out`).
+    MidiOut,
 }
 
 impl Part {
@@ -176,6 +184,8 @@ impl Part {
             "midi_in" => Some(Part::MidiIn),
             "midi_cv" => Some(Part::MidiCv),
             "voices" => Some(Part::Voices),
+            "cv_midi" => Some(Part::CvMidi { note: None, open: false }),
+            "midi_out" => Some(Part::MidiOut),
             _ => modular::module(name).map(Part::Module),
         }
     }
@@ -500,6 +510,8 @@ pub struct Board {
     cv_values: [f64; 3],
     /// The MIDI given for this block (frames from its start) and where the stretch starts.
     events: Vec<MidiEvent>,
+    /// What its MIDI outs gave this block, frames from its start.
+    sent: Vec<MidiEvent>,
     stretch_at: usize,
     /// Whether it runs a stretch at a time (it has control cables or its own nodes).
     modular: bool,
@@ -527,6 +539,7 @@ impl Board {
                 Part::Voices => modular::voices::PARAMS,
                 Part::MidiIn => modular::midi_in::PARAMS,
                 Part::MidiCv => modular::midi_cv::PARAMS,
+                Part::CvMidi { .. } => modular::cv_midi::PARAMS,
                 _ => &[],
             };
             let mut values: Vec<f64> = defaults.iter().map(|p| p.default).collect();
@@ -537,12 +550,12 @@ impl Board {
             }
             let inputs = match part {
                 Part::Mix => 4,
-                Part::MidiIn | Part::MidiCv => 0,
+                Part::MidiIn | Part::MidiCv | Part::CvMidi { .. } | Part::MidiOut => 0,
                 _ => 1,
             };
             let outputs = match part {
                 Part::Split => 2,
-                Part::MidiIn | Part::MidiCv => 0,
+                Part::MidiIn | Part::MidiCv | Part::CvMidi { .. } | Part::MidiOut => 0,
                 _ => 1,
             };
             let controls = match part {
@@ -688,6 +701,7 @@ impl Board {
             notes: Notes::default(),
             cv_values: [0.0, 0.0, 2.0],
             events: Vec::with_capacity(MOST_EVENTS),
+            sent: Vec::with_capacity(MOST_EVENTS),
             stretch_at: 0,
             modular,
             transport: Transport::default(),
@@ -851,6 +865,18 @@ impl Board {
                     self.midi_cv(t, n);
                     continue;
                 }
+                Part::MidiOut => {
+                    let (done, rest) = self.nodes.split_at(t);
+                    let at = self.stretch_at as u32;
+                    for src in &rest[0].midi_from {
+                        for ev in &done[*src].midi {
+                            if self.sent.len() < MOST_EVENTS {
+                                self.sent.push(MidiEvent { frame: ev.frame + at, bytes: ev.bytes });
+                            }
+                        }
+                    }
+                    continue;
+                }
                 _ => {}
             }
             // What arrives: every cable in, summed per input, and what the control cables
@@ -963,7 +989,39 @@ impl Board {
                         }
                     }
                 }
-                Part::Missing | Part::Voices | Part::MidiIn | Part::MidiCv => {
+                Part::CvMidi { note, open } => {
+                    use modular::cv_midi::*;
+                    node.midi.clear();
+                    let value = |id: u32, k: usize| {
+                        let base = node.values[id as usize];
+                        match node.mods[0].iter().find(|(v, _)| *v == id) {
+                            Some((_, m)) => modular::moved(&PARAMS[id as usize], base, m[k]),
+                            None => base,
+                        }
+                    };
+                    let channel = node.values[CHANNEL as usize].round().clamp(0.0, 15.0) as u8;
+                    let velocity = node.values[VELOCITY as usize].round().clamp(1.0, 127.0) as u8;
+                    for k in 0..n {
+                        let gate = !none && value(GATE, k) > modular::GATE_ON;
+                        let pitch = (60.0 + value(PITCH, k)).round().clamp(0.0, 127.0) as u8;
+                        let off = |note: &mut Option<(u8, u8)>, midi: &mut Vec<MidiEvent>| {
+                            if let Some((p, ch)) = note.take() {
+                                midi.push(MidiEvent::note_off(k as u32, ch, p, 0));
+                            }
+                        };
+                        if gate && (!*open || note.is_some_and(|(p, _)| p != pitch)) {
+                            off(note, &mut node.midi);
+                            if node.midi.len() < MOST_EVENTS - 1 {
+                                node.midi.push(MidiEvent::note_on(k as u32, channel, pitch, velocity));
+                                *note = Some((pitch, channel));
+                            }
+                        } else if !gate && *open {
+                            off(note, &mut node.midi);
+                        }
+                        *open = gate;
+                    }
+                }
+                Part::Missing | Part::Voices | Part::MidiIn | Part::MidiCv | Part::MidiOut => {
                     let ([il, ir], [ol, or]) = (&node.ins[0][0], &mut node.outs[0][0]);
                     ol[..n].copy_from_slice(&il[..n]);
                     or[..n].copy_from_slice(&ir[..n]);
@@ -1120,6 +1178,7 @@ impl Fx for Board {
     }
 
     fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
+        self.sent.clear();
         let block = self.block.max(1);
         let mut at = 0;
         let transport = self.transport;
@@ -1250,7 +1309,7 @@ impl Fx for Board {
                     }
                 }
             }
-            Part::Split | Part::Mix | Part::Voices | Part::MidiIn | Part::MidiCv => {
+            Part::Split | Part::Mix | Part::Voices | Part::MidiIn | Part::MidiCv | Part::CvMidi { .. } | Part::MidiOut => {
                 if let Some(v) = n.values.get_mut(value_id as usize) {
                     *v = value;
                 }
@@ -1283,6 +1342,10 @@ impl Fx for Board {
 
     fn takes_notes(&self) -> bool {
         self.nodes.iter().any(|n| matches!(n.part, Part::MidiIn))
+    }
+
+    fn midi_out(&self) -> &[MidiEvent] {
+        &self.sent
     }
 
     fn notes(&mut self, events: &[MidiEvent], from: u32) {

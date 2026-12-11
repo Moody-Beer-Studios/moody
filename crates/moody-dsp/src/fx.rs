@@ -117,6 +117,11 @@ pub trait Fx: Send {
     /// The MIDI for the next `process`, in order, frames counted from `from` (the place
     /// of the next block in the one the events were placed in). Never allocates.
     fn notes(&mut self, _events: &[crate::midi::MidiEvent], _from: u32) {}
+    /// The MIDI it gave in its last `process`, frames from that block's start: a Modular's
+    /// MIDI out, for another track to play.
+    fn midi_out(&self) -> &[crate::midi::MidiEvent] {
+        &[]
+    }
     /// Where the transport is at the start of the next block.
     fn transport(&mut self, _transport: &crate::midi::Transport) {}
 }

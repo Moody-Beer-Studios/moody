@@ -417,7 +417,7 @@ fn track(chunk: &Chunk, index: usize, cx: &mut Cx) -> Track {
             _ => None,
         };
         if input >= 4096 {
-            p.midi_in = Some(MidiIn { port: None, channel: None });
+            p.midi_in = Some(MidiIn::default());
         }
     }
     if chunk.get("NCHAN").is_some_and(|v| int(&v, 0) > 2) {
@@ -528,7 +528,7 @@ fn items(chunk: &Chunk, held: &Chunk, t: &mut Track, cx: &mut Cx) {
         lane.items.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
     }
     if midi && t.props.midi_in.is_none() {
-        t.props.midi_in = Some(MidiIn { port: None, channel: None });
+        t.props.midi_in = Some(MidiIn::default());
     }
 }
 

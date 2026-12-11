@@ -29,7 +29,7 @@ pub const DIFFUSE: u32 = 9;
 pub const NOTES: &[&str] =
     &["Off", "1/32", "1/16 T", "1/16", "1/16 D", "1/8 T", "1/8", "1/8 D", "1/4 T", "1/4", "1/4 D", "1/2", "1/1"];
 /// Each note's length in quarter notes, by its place in `NOTES` (0 for Off).
-const QUARTERS: [f64; 13] = [0.0, 0.125, 1.0 / 6.0, 0.25, 0.375, 1.0 / 3.0, 0.5, 0.75, 2.0 / 3.0, 1.0, 1.5, 2.0, 4.0];
+pub(crate) const QUARTERS: [f64; 13] = [0.0, 0.125, 1.0 / 6.0, 0.25, 0.375, 1.0 / 3.0, 0.5, 0.75, 2.0 / 3.0, 1.0, 1.5, 2.0, 4.0];
 pub const MODES: &[&str] = &["Stereo", "Ping-pong", "Mono"];
 /// The right side's time: the left's, or a note of its own (the places of `NOTES`).
 pub const RIGHTS: &[&str] =

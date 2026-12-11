@@ -20,6 +20,9 @@ use moody_model::{AutoTarget, FxKind, FxSlot};
 
 /// What `track.add_instrument` calls Moody's own Modular.
 pub const MODULAR: &str = "modular";
+/// What it calls a Modular that plays itself: a sequencer in the song's key, sending its
+/// notes on to a second Modular, which hears it.
+pub const MODULAR_SEQUENCER: &str = "modular_sequencer";
 
 /// The grid nodes are placed on, points.
 pub const GRID: f32 = 8.0;
@@ -331,7 +334,7 @@ pub fn modular_patch() -> Board {
             node(3, "midi_cv", &[], 184.0, 24.0),
             node(4, "osc", &[], 392.0, 24.0),
             node(5, "filter", &[("cutoff", 400.0), ("resonance", 25.0)], 552.0, 24.0),
-            node(6, "vca", &[], 712.0, 24.0),
+            node(6, "vca", &[("output", -12.0)], 712.0, 24.0),
             node(7, "env", &[("decay", 400.0), ("sustain", 20.0)], 392.0, 200.0),
             node(8, "env", &[], 552.0, 200.0),
         ],
@@ -344,6 +347,50 @@ pub fn modular_patch() -> Board {
             wire(8, 0, 6, "level", 1.0),
         ],
         midi: vec![MidiCable { from: 2, to: 3 }],
+        ..Board::default()
+    }
+}
+
+/// The Modular of `MODULAR_SEQUENCER`: a sequencer's pitch put on the song's key plays a
+/// saw through a low pass and a VCA, each opened by an envelope its gate starts; the same
+/// pitch and gate, an octave down, leave as notes for another track.
+pub fn sequencer_patch() -> Board {
+    let node = |id: u32, name: &str, params: &[(&str, f64)], x: f32, y: f32| {
+        let params = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
+        Node { id, kind: FxKind::Builtin { name: name.into(), params }, on: true, x, y, file: None }
+    };
+    let wire = |from: u32, out: u8, to: u32, value: &str, amount: f64| Wire { from, out, to, value: value.into(), amount };
+    // A line over two bars of 1/16s that Quantize keeps in key, whatever the key is.
+    const LINE: [f64; 16] = [0.0, 7.0, 12.0, 3.0, 10.0, 7.0, 15.0, 12.0, 0.0, 7.0, 14.0, 5.0, 12.0, 10.0, 7.0, 3.0];
+    let mut steps: Vec<(String, f64)> = vec![("steps".into(), 15.0), ("gate".into(), 45.0), ("swing".into(), 12.0)];
+    steps.extend(LINE.iter().enumerate().map(|(k, p)| (format!("pitch_{}", k + 1), *p)));
+    // Two rests make it breathe.
+    steps.extend([("on_6".to_string(), 0.0), ("on_14".to_string(), 0.0)]);
+    let steps: Vec<(&str, f64)> = steps.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    Board {
+        nodes: vec![
+            node(2, "sequencer", &steps, 24.0, 24.0),
+            node(3, "quantize", &[], 24.0, 200.0),
+            node(4, "osc", &[("pitch", -12.0)], 392.0, 24.0),
+            node(5, "filter", &[("cutoff", 500.0), ("resonance", 45.0)], 552.0, 24.0),
+            node(6, "vca", &[("output", -14.0)], 712.0, 24.0),
+            node(7, "env", &[("attack", 2.0), ("decay", 180.0), ("sustain", 0.0)], 552.0, 200.0),
+            node(8, "env", &[("attack", 2.0), ("decay", 220.0), ("sustain", 30.0), ("release", 80.0)], 712.0, 200.0),
+            node(9, "cv_midi", &[("pitch", -12.0)], 200.0, 200.0),
+            node(10, "midi_out", &[], 392.0, 200.0),
+        ],
+        cables: vec![Cable::new(4, 0, 5, 0), Cable::new(5, 0, 6, 0), Cable::new(6, 0, OUT, 0)],
+        wires: vec![
+            wire(2, 0, 3, "input", 1.0),
+            wire(3, 0, 4, "pitch", 1.0),
+            wire(2, 1, 7, "gate", 1.0),
+            wire(2, 1, 8, "gate", 1.0),
+            wire(7, 0, 5, "cutoff", 0.5),
+            wire(8, 0, 6, "level", 1.0),
+            wire(3, 0, 9, "pitch", 1.0),
+            wire(2, 1, 9, "gate", 1.0),
+        ],
+        midi: vec![MidiCable { from: 9, to: 10 }],
         ..Board::default()
     }
 }

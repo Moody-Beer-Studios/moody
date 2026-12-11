@@ -223,3 +223,18 @@ fn a_control_cable_s_amount_is_not_part_of_the_shape_but_where_it_goes_is() {
     b.wires[0].value = "fm".into();
     assert_ne!(a.shape(), b.shape());
 }
+
+#[test]
+fn quantize_s_scales_are_the_song_s_and_a_pitch_goes_to_the_nearest_note_the_lower_of_two() {
+    use moody_dsp::fx::modular::{quantize, quantized};
+    for (name, mask) in quantize::SCALES[1..].iter().zip(quantize::MASKS) {
+        let Some(scale) = moody_model::Scale::parse(name) else { continue };
+        let steps = scale.steps().iter().fold(0u16, |m, s| m | 1 << s);
+        assert_eq!(steps, mask, "{name}");
+    }
+    let minor = quantize::MASKS[1];
+    // D minor: D E F G A B♭ C.
+    let d = |s: f64| quantized(s, 2, minor);
+    assert_eq!([d(0.0), d(1.0), d(2.0), d(3.0), d(6.0), d(11.0), d(-1.0)], [0.0, 0.0, 2.0, 2.0, 5.0, 10.0, -2.0]);
+    assert_eq!(quantized(1.0, 0, 0), 1.0, "no notes is every note");
+}

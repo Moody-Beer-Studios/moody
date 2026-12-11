@@ -825,6 +825,219 @@ pub mod midi_cv {
     pub const PRESSURE: usize = 4;
 }
 
+pub mod sequencer {
+    use super::{ParamDesc, Unit};
+    pub const STEPS: u32 = 0;
+    pub const NOTE: u32 = 1;
+    pub const GATE: u32 = 2;
+    pub const SWING: u32 = 3;
+    /// The steps' pitches from here, then whether each plays.
+    pub const PITCH_1: u32 = 4;
+    pub const ON_1: u32 = PITCH_1 + MOST_STEPS as u32;
+    pub const MOST_STEPS: usize = 16;
+    pub const STEP_COUNTS: &[&str] = &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"];
+    macro_rules! steps {
+        ($($n:literal),*) => {
+            &[
+                ParamDesc::new(STEPS, "steps", "Steps", 0.0, 15.0, 7.0, Unit::Choice(STEP_COUNTS)),
+                ParamDesc::new(NOTE, "note", "Each", 1.0, 12.0, 3.0, Unit::Choice(crate::fx::delay::NOTES)),
+                ParamDesc::new(GATE, "gate", "Gate", 5.0, 100.0, 50.0, Unit::Percent),
+                ParamDesc::new(SWING, "swing", "Swing", 0.0, 75.0, 0.0, Unit::Percent),
+                $(ParamDesc { group: "Pitch", ..ParamDesc::new(PITCH_1 + $n - 1, concat!("pitch_", $n), concat!("Step ", $n), -24.0, 24.0, 0.0, Unit::Semitones) },)*
+                $(ParamDesc { group: "Plays", ..ParamDesc::new(ON_1 + $n - 1, concat!("on_", $n), concat!("Step ", $n), 0.0, 1.0, 1.0, Unit::Toggle) },)*
+            ]
+        };
+    }
+    pub const PARAMS: &[ParamDesc] = steps!(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16);
+}
+
+/// A step sequencer on the song's grid: a pitch (octaves from middle C) and a gate out, a
+/// step each note value. While the song plays it follows its beat, so it starts with the
+/// bar; while it stands it runs on at the tempo.
+#[derive(Clone)]
+pub struct Sequencer {
+    v: Values,
+    rate: f64,
+    transport: Transport,
+    /// Quarter notes since the stretch began, while it stands.
+    free: f64,
+    at: f64,
+}
+
+impl Default for Sequencer {
+    fn default() -> Self {
+        Sequencer { v: Values::new(sequencer::PARAMS), rate: 48_000.0, transport: Transport::default(), free: 0.0, at: 0.0 }
+    }
+}
+
+impl Module for Sequencer {
+    fn prepare(&mut self, rate: f64) {
+        self.rate = rate;
+    }
+    fn reset(&mut self) {
+        self.free = 0.0;
+    }
+    fn set(&mut self, id: u32, value: f64) {
+        self.v.set(id, value);
+    }
+    fn transport(&mut self, transport: &Transport) {
+        self.transport = *transport;
+    }
+    fn run(&mut self, io: Io) {
+        use sequencer::*;
+        let steps = (self.v.get(STEPS).round() as usize + 1).clamp(1, MOST_STEPS);
+        let note = crate::fx::delay::QUARTERS[(self.v.get(NOTE).round().max(1.0) as usize).min(12)];
+        let swing = self.v.get(SWING) / 100.0;
+        let per_frame = self.transport.bpm / 60.0 / self.rate;
+        let start = if self.transport.playing { self.transport.beat } else { self.free };
+        for k in 0..io.n {
+            let beat = start + k as f64 * per_frame;
+            // Swing holds back every second step by part of a step.
+            let pair = (beat / (2.0 * note)).floor();
+            let into = beat - pair * 2.0 * note;
+            let late = note * (1.0 + swing * 0.5);
+            let (second, from) = if into >= late { (1.0, late) } else { (0.0, 0.0) };
+            let len = if second > 0.0 { 2.0 * note - late } else { late };
+            let n = (pair * 2.0 + second) as i64;
+            let step = n.rem_euclid(steps as i64) as u32;
+            let frac = (into - from) / len.max(1e-9);
+            let gate = self.v.at(io.mods, GATE, k) / 100.0;
+            let on = self.v.get(ON_1 + step) >= 0.5 && frac < gate;
+            io.ctl[0][k] = (self.v.at(io.mods, PITCH_1 + step, k) / 12.0) as f32;
+            io.ctl[1][k] = if on { 1.0 } else { 0.0 };
+            self.at = beat;
+        }
+        self.free = if self.transport.playing { self.at } else { start + io.n as f64 * per_frame };
+        // The next stretch, while playing, is told where the song is.
+        if self.transport.playing {
+            self.transport.beat = start + io.n as f64 * per_frame;
+        }
+    }
+    fn voice(&self) -> Box<dyn Module> {
+        Box::new(self.clone())
+    }
+}
+
+pub mod quantize {
+    use super::{ParamDesc, Unit};
+    pub const INPUT: u32 = 0;
+    pub const ROOT: u32 = 1;
+    pub const SCALE: u32 = 2;
+    pub const ROOTS: &[&str] = &["The song's", "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+    pub const SCALES: &[&str] = &[
+        "The song's",
+        "Major",
+        "Minor",
+        "Dorian",
+        "Phrygian",
+        "Lydian",
+        "Mixolydian",
+        "Harmonic minor",
+        "Major pentatonic",
+        "Minor pentatonic",
+        "Blues",
+        "Chromatic",
+    ];
+    /// The pitch classes above the root of each of `SCALES` but the song's, a bit each.
+    pub const MASKS: [u16; 11] = [
+        0b1010_1011_0101,
+        0b0101_1010_1101,
+        0b0110_1010_1101,
+        0b0101_1010_1011,
+        0b1010_1101_0101,
+        0b0110_1011_0101,
+        0b1001_1010_1101,
+        0b0010_1001_0101,
+        0b0100_1010_1001,
+        0b0100_1110_1001,
+        0b1111_1111_1111,
+    ];
+    pub const PARAMS: &[ParamDesc] = &[
+        ParamDesc::new(INPUT, "input", "Input", -48.0, 48.0, 0.0, Unit::Semitones),
+        ParamDesc::new(ROOT, "root", "Root", 0.0, 12.0, 0.0, Unit::Choice(ROOTS)),
+        ParamDesc::new(SCALE, "scale", "Scale", 0.0, 11.0, 0.0, Unit::Choice(SCALES)),
+    ];
+}
+
+/// A pitch in (its Input, moved by a pitch cable) put on the nearest note of a key: the
+/// song's where it has one (C major where it has none), or one chosen. Out in octaves.
+#[derive(Clone)]
+pub struct Quantize {
+    v: Values,
+    key: Option<(u8, u16)>,
+}
+
+impl Default for Quantize {
+    fn default() -> Self {
+        Quantize { v: Values::new(quantize::PARAMS), key: None }
+    }
+}
+
+/// `semitones` (from middle C) on the nearest pitch whose class is in `mask` above `root`;
+/// the lower of two as near.
+pub fn quantized(semitones: f64, root: u8, mask: u16) -> f64 {
+    let mask = if mask & 0xfff == 0 { 0xfff } else { mask };
+    let near = semitones.round() as i64;
+    for d in 0..12i64 {
+        for p in [near - d, near + d] {
+            let class = (p - root as i64).rem_euclid(12);
+            if mask & (1 << class) != 0 {
+                return p as f64;
+            }
+        }
+    }
+    near as f64
+}
+
+impl Module for Quantize {
+    fn prepare(&mut self, _: f64) {}
+    fn reset(&mut self) {}
+    fn set(&mut self, id: u32, value: f64) {
+        self.v.set(id, value);
+    }
+    fn transport(&mut self, transport: &Transport) {
+        self.key = transport.key;
+    }
+    fn run(&mut self, io: Io) {
+        use quantize::*;
+        let (song_root, song_mask) = self.key.unwrap_or((0, MASKS[0]));
+        let root = match self.v.get(ROOT).round() as u8 {
+            0 => song_root,
+            r => r - 1,
+        };
+        let mask = match self.v.get(SCALE).round() as usize {
+            0 => song_mask,
+            s => MASKS[(s - 1).min(MASKS.len() - 1)],
+        };
+        for k in 0..io.n {
+            io.ctl[0][k] = (quantized(self.v.at(io.mods, INPUT, k), root, mask) / 12.0) as f32;
+        }
+    }
+    fn voice(&self) -> Box<dyn Module> {
+        Box::new(self.clone())
+    }
+}
+
+pub mod cv_midi {
+    use super::{ParamDesc, Unit};
+    pub const PITCH: u32 = 0;
+    pub const GATE: u32 = 1;
+    pub const VELOCITY: u32 = 2;
+    pub const CHANNEL: u32 = 3;
+    pub const CHANNELS: &[&str] = &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"];
+    pub const PARAMS: &[ParamDesc] = &[
+        ParamDesc::new(PITCH, "pitch", "Pitch", -48.0, 48.0, 0.0, Unit::Semitones),
+        ParamDesc::new(GATE, "gate", "Gate", 0.0, 100.0, 0.0, Unit::Percent),
+        ParamDesc::new(VELOCITY, "velocity", "Velocity", 1.0, 127.0, 100.0, Unit::Q),
+        ParamDesc::new(CHANNEL, "channel", "Channel", 0.0, 15.0, 0.0, Unit::Choice(CHANNELS)),
+    ];
+}
+
+pub mod midi_out {
+    use super::ParamDesc;
+    pub const PARAMS: &[ParamDesc] = &[];
+}
+
 /// The Modular's nodes, offered on a board and by the palette; the board runs MIDI in, MIDI
 /// to CV and Voices itself.
 pub const NODES: &[Builtin] = &[
@@ -840,6 +1053,10 @@ pub const NODES: &[Builtin] = &[
     Builtin { name: "voices", title: "Voices", params: voices::PARAMS, make: || Box::new(super::board::Inert) },
     Builtin { name: "midi_in", title: "MIDI in", params: midi_in::PARAMS, make: || Box::new(super::board::Inert) },
     Builtin { name: "midi_cv", title: "MIDI to CV", params: midi_cv::PARAMS, make: || Box::new(super::board::Inert) },
+    Builtin { name: "sequencer", title: "Sequencer", params: sequencer::PARAMS, make: || Box::new(super::board::Inert) },
+    Builtin { name: "quantize", title: "Quantize", params: quantize::PARAMS, make: || Box::new(super::board::Inert) },
+    Builtin { name: "cv_midi", title: "CV to MIDI", params: cv_midi::PARAMS, make: || Box::new(super::board::Inert) },
+    Builtin { name: "midi_out", title: "MIDI out", params: midi_out::PARAMS, make: || Box::new(super::board::Inert) },
 ];
 
 /// A node of these by its name, to run.
@@ -854,6 +1071,8 @@ pub fn module(name: &str) -> Option<Box<dyn Module>> {
         "random" => Box::new(Random::default()),
         "slew" => Box::new(Slew::default()),
         "follower" => Box::new(Follower::default()),
+        "sequencer" => Box::new(Sequencer::default()),
+        "quantize" => Box::new(Quantize::default()),
         _ => return None,
     })
 }
