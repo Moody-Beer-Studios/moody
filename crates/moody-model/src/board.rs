@@ -107,6 +107,10 @@ pub const MODULES: &[(&str, Ports)] = &[
     ("voices", Ports::sound(1, 1)),
     ("midi_in", Ports { midi_out: true, ..Ports::sound(0, 0) }),
     ("midi_cv", Ports { controls: &["pitch", "gate", "velocity", "wheel", "pressure"], midi_in: true, ..Ports::sound(0, 0) }),
+    ("sequencer", Ports { controls: &["pitch", "gate"], ..Ports::sound(0, 0) }),
+    ("quantize", Ports { controls: &["out"], ..Ports::sound(0, 0) }),
+    ("cv_midi", Ports { midi_out: true, ..Ports::sound(0, 0) }),
+    ("midi_out", Ports { midi_in: true, ..Ports::sound(0, 0) }),
 ];
 
 /// The ports of a Modular's own node called `name`.
@@ -293,6 +297,11 @@ impl Board {
         let sound = self.cables.iter().map(|c| (c.from, c.to));
         let wires = self.wires.iter().map(|w| (w.from, w.to));
         sound.chain(wires).chain(self.midi.iter().map(|m| (m.from, m.to)))
+    }
+
+    /// Whether the board sends MIDI out of it, for another track to play.
+    pub fn sends_midi(&self) -> bool {
+        self.nodes.iter().any(|n| n.kind.name() == "midi_out" && matches!(n.kind, FxKind::Builtin { .. }))
     }
 
     /// Whether the board plays notes: it has a MIDI in.

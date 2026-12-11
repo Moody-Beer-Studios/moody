@@ -53,6 +53,8 @@ pub(crate) struct PlanMidi {
     pub thru: Option<MidiIn>,
     /// `track_key` of its track: whom a note sounded from the window is for.
     pub track: u64,
+    /// `track_key` of the track whose Modular's MIDI out it plays, a block late.
+    pub from: Option<u64>,
 }
 
 /// What tells a track apart on the audio thread.
@@ -160,11 +162,18 @@ pub(crate) fn plan(
         }
     }
     let thru = track.props.midi_in.clone().filter(|_| track.props.armed && track.props.freeze.is_none());
-    Some(PlanMidi { instrument, port, events, hash, thru, track: track_key(track.id) })
+    let from = track.props.midi_in.as_ref().and_then(|m| m.track).map(track_key);
+    Some(PlanMidi { instrument, port, events, hash, thru, track: track_key(track.id), from })
 }
 
 /// The transport as a plug-in is told it at `secs`.
-pub(crate) fn transport(tempo: &TempoMap, secs: f64, playing: bool, looping: Option<(f64, f64)>) -> Transport {
+pub(crate) fn transport(
+    tempo: &TempoMap,
+    keys: &[moody_model::KeyChange],
+    secs: f64,
+    playing: bool,
+    looping: Option<(f64, f64)>,
+) -> Transport {
     let beat = tempo.beat_at(secs);
     let (bar, within) = tempo.bar_at(beat);
     let sig = tempo.signature_at_bar(bar);
@@ -177,6 +186,7 @@ pub(crate) fn transport(tempo: &TempoMap, secs: f64, playing: bool, looping: Opt
         bar,
         signature: (sig.beats_per_bar, sig.beat_unit),
         looping: looping.map(|(a, b)| (tempo.beat_at(a), tempo.beat_at(b))),
+        key: moody_model::key_at_bar(keys, bar).map(|c| (c.key.root, c.key.scale.steps().iter().fold(0, |m, s| m | 1 << s))),
     }
 }
 
@@ -272,6 +282,8 @@ pub(crate) struct MidiRt {
     /// `track_key` of the track the trackpad plays (`#trackpad`), 0 for none: it plays the
     /// trackpad's port through its instrument whether or not it is armed.
     pad: u64,
+    /// What the tracks' Modulars sent out of them in the last block, by `track_key`.
+    sent: Vec<(u64, MidiEvent)>,
 }
 
 /// A port's message at the time it is to leave.
@@ -298,6 +310,7 @@ impl MidiRt {
             out,
             clock: None,
             pad: 0,
+            sent: Vec::with_capacity(LIVE),
         };
         (rt, taken, sent)
     }
@@ -424,6 +437,21 @@ impl MidiRt {
     }
 
     /// Whether the jump flag is up, lowering it: once per mixed block, before the tracks.
+    /// Forgets what the Modulars sent: the block that played it is over.
+    pub(crate) fn clear_sent(&mut self) {
+        self.sent.clear();
+    }
+
+    /// Keeps what the track `track`'s fx sent in this block, for the tracks that hear it in
+    /// the next. Never allocates.
+    pub(crate) fn send_out(&mut self, track: u64, events: &[MidiEvent]) {
+        for e in events {
+            if self.sent.len() < self.sent.capacity() {
+                self.sent.push((track, *e));
+            }
+        }
+    }
+
     pub(crate) fn begin_block(&mut self) -> bool {
         std::mem::take(&mut self.jump)
     }
@@ -521,7 +549,7 @@ impl MidiRt {
         jumped: bool,
     ) -> std::ops::Range<usize> {
         let pad = self.pad != 0 && self.pad == midi.track;
-        let Self { buf, live, input, chase, sounding, tried, .. } = self;
+        let Self { buf, live, input, chase, sounding, tried, sent, .. } = self;
         buf.clear();
         let ports = input.as_ref().map(|i| i.ports.as_slice()).unwrap_or(&[]);
         let port = to.map_or(0, |p| p.port);
@@ -598,6 +626,19 @@ impl MidiRt {
             // A render's range ends here: so does every note it began.
             if (0.0..n as f64).contains(&end) {
                 offs(buf, &mut s.played, end as u32);
+            }
+        }
+        // Another track's Modular, on the frames it sent them: in order among the rest, after
+        // what is at the block's start. Its notes end as the window's do, at a stop or a jump.
+        if let Some(from) = midi.from {
+            for (_, e) in sent.iter().filter(|(k, _)| *k == from) {
+                if buf.len() >= EVENTS {
+                    break;
+                }
+                let e = MidiEvent { frame: e.frame.min(n.saturating_sub(1) as u32), ..*e };
+                let at = buf.partition_point(|b| b.frame <= e.frame);
+                mark(&mut s.played, e);
+                buf.insert(at, e);
             }
         }
         if let Some(held) = held {

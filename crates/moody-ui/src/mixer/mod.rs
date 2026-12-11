@@ -785,6 +785,10 @@ fn module_note(name: &str) -> &'static str {
         "voices" => "Modular · sums the voices before it",
         "midi_in" => "Modular · the notes the track plays",
         "midi_cv" => "Modular · notes into pitch, gate and velocity",
+        "sequencer" => "Modular · control: up to 16 steps of pitch and gate, on the tempo",
+        "quantize" => "Modular · control: a pitch put on the song's key, or one chosen",
+        "cv_midi" => "Modular · pitch and gate into notes",
+        "midi_out" => "Modular · notes for other tracks to hear",
         _ => "Modular",
     }
 }
@@ -959,7 +963,10 @@ impl App {
             ("track.add_instrument", "kind") => {
                 let none = Choice { title: "No instrument".into(), note: "records MIDI, silent".into(), value: String::new() };
                 let modular = Choice::new("Modular", moody_core::board::MODULAR).noted("Moody's own: a synth patched from nodes");
-                Some(self.plugins.instruments().into_iter().map(|e| instrument_choice(e, "")).chain([modular, none]).collect())
+                let sequencer = Choice::new("Modular sequencer", moody_core::board::MODULAR_SEQUENCER)
+                    .noted("plays itself in the song's key, and a second Modular");
+                let own = [modular, sequencer, none];
+                Some(self.plugins.instruments().into_iter().map(|e| instrument_choice(e, "")).chain(own).collect())
             }
             ("automation.add", "target") => Some(self.automation_choices()),
             ("track.add_from_preset" | "track.apply_preset" | "track.remove_preset", "preset") => {

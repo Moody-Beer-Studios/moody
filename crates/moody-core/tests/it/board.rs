@@ -204,3 +204,36 @@ fn an_instrument_track_can_start_from_the_modular_which_takes_notes() {
     assert!(b.takes_notes());
     assert!(!b.wires.is_empty() && b.cables.iter().any(|c| c.to == OUT));
 }
+
+#[test]
+fn the_modular_sequencer_starts_two_tracks_the_second_hearing_the_first_s_midi_out() {
+    let mut s = Session::new(Project::new());
+    s.run("track.add_instrument", json!({ "kind": "modular_sequencer" })).unwrap();
+    let (sequencer, bass) = (&s.project().tracks[0], &s.project().tracks[1]);
+    assert_eq!((sequencer.props.name.as_str(), bass.props.name.as_str()), ("Sequencer", "Bass"));
+    let b = sequencer.props.fx[0].board().into_owned();
+    b.check().unwrap();
+    assert!(b.sends_midi());
+    assert_eq!(bass.props.midi_in.as_ref().unwrap().track, Some(sequencer.id));
+    assert!(s.undo());
+    assert!(s.project().tracks.is_empty(), "one undo step");
+}
+
+#[test]
+fn a_track_hears_another_s_midi_out_but_not_one_without_it_nor_its_own() {
+    let mut s = Session::new(Project::new());
+    s.run("track.add_instrument", json!({ "kind": "modular_sequencer" })).unwrap();
+    s.run("track.add_instrument", json!({ "kind": "modular" })).unwrap();
+    let ids: Vec<TrackId> = s.project().tracks.iter().map(|t| t.id).collect();
+    let port = |id: TrackId| format!("{}{id}", moody_model::TRACK_PORT_PREFIX);
+    s.view_mut().selection.tracks = [ids[2]].into();
+    s.run("track.set_midi_input", json!({ "port": port(ids[0]) })).unwrap();
+    assert_eq!(s.project().tracks[2].props.midi_in.as_ref().unwrap().track, Some(ids[0]));
+    assert!(matches!(s.run("track.set_midi_input", json!({ "port": port(ids[1]) })), Err(Error::Refused(_))));
+    s.view_mut().selection.tracks = [ids[0]].into();
+    assert!(matches!(s.run("track.set_midi_input", json!({ "port": port(ids[0]) })), Err(Error::Refused(_))));
+    // A port again.
+    s.view_mut().selection.tracks = [ids[2]].into();
+    s.run("track.set_midi_input", json!({ "port": "" })).unwrap();
+    assert_eq!(s.project().tracks[2].props.midi_in.as_ref().unwrap().track, None);
+}

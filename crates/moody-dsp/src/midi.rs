@@ -72,11 +72,24 @@ pub struct Transport {
     pub signature: (u32, u32),
     /// The loop, in quarter notes, while one is on.
     pub looping: Option<(f64, f64)>,
+    /// The song's key here: its root (0 is C) and the pitch classes above the root in it, a
+    /// bit each (bit 0 the root). None where the song has no key.
+    pub key: Option<(u8, u16)>,
 }
 
 impl Default for Transport {
     fn default() -> Self {
-        Self { playing: false, bpm: 120.0, beat: 0.0, secs: 0.0, bar_beat: 0.0, bar: 0, signature: (4, 4), looping: None }
+        Self {
+            playing: false,
+            bpm: 120.0,
+            beat: 0.0,
+            secs: 0.0,
+            bar_beat: 0.0,
+            bar: 0,
+            signature: (4, 4),
+            looping: None,
+            key: None,
+        }
     }
 }
 

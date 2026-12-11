@@ -768,7 +768,10 @@ impl App {
                     crate::app::InputChoice::Audio(input) => {
                         format!("Inputs {}–{} (stereo)", input.first, input.first + input.count - 1)
                     }
-                    crate::app::InputChoice::Midi(midi) => midi.label(),
+                    crate::app::InputChoice::Midi(midi) => match midi.track {
+                        Some(_) => format!("From {}", self.midi_in_label(midi).trim_start_matches("← ")),
+                        None => midi.label(),
+                    },
                     other => self.midi_menu_text(other),
                 };
                 let now = current.as_ref() == Some(input) || track.is_some_and(|t| self.midi_menu_current(t, input));

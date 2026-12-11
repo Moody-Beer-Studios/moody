@@ -1040,7 +1040,7 @@ impl App {
             };
             // A track that takes MIDI says what it hears, cut to the room with "…".
             let text = match &props.midi_in {
-                Some(midi) => midi_label(midi),
+                Some(midi) => self.midi_in_label(midi),
                 None => input_name(props.input.unwrap_or(DEFAULT_INPUT)),
             };
             kit::button::chip(head_clip, label, Chip::Edged, &text, colour, quiet);

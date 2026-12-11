@@ -111,6 +111,7 @@ impl From<&Place> for Transport {
             bar: p.bar,
             signature: (p.beats, p.beat_note),
             looping: (p.looping != 0).then_some((p.loop_start, p.loop_end)),
+            key: None,
         }
     }
 }

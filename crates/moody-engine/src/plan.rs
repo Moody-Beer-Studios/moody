@@ -53,6 +53,8 @@ pub struct Plan {
     pub(crate) listen_fx: Vec<PlanFx>,
     /// The project's tempo, for what plug-ins are told of the transport.
     pub(crate) tempo: TempoMap,
+    /// The song's keys, for what a Modular's Quantize is told of the transport.
+    pub(crate) keys: Vec<moody_model::KeyChange>,
     /// Whether an armed track plays the live MIDI through its instrument, so that a
     /// stopped transport still mixes (`midi.rs`).
     pub(crate) thru: bool,
@@ -230,6 +232,8 @@ pub(crate) struct PlanTrack {
     /// It answers what happens now: it is armed, hears the input, plays live MIDI or to a
     /// port, or is recorded over. Never rendered ahead (`ahead.rs`).
     pub live: bool,
+    /// `track_key` of it, where a Modular in its chain sends MIDI out to other tracks.
+    pub midi_key: Option<u64>,
 }
 
 pub(crate) struct PlanFx {
@@ -553,6 +557,7 @@ impl Plan {
             monitoring: false,
             listen_fx: Vec::new(),
             tempo: TempoMap::default(),
+            keys: Vec::new(),
             thru: false,
             instruments: false,
             graph: Graph::of(&[], 1),
@@ -928,6 +933,7 @@ pub(crate) fn compile_metered(
     let compiler =
         Compiler { media, rate, quality, kernels, audition, mutes, monitors, tempo, sounds, channels, partners, track: None };
     let mut plan = build(project, compiler, meters, &mut Lanes { touches, rate }, rack);
+    plan.keys = project.props.keys.clone();
     // The monitor fx (X-8): the rack's own, never a render's.
     plan.listen_fx = chain(rack, &rack.listen.clone(), 2, None).0;
     rack.end();
@@ -1112,6 +1118,9 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
             let delay = rack.delay(Edge::Send(send.id), frames).map(|d| (d, frames));
             plan_sends.push(PlanSend { to: bus[*to], gain: level, auto: curve, pre: send.pre, delay });
         }
+        let midi_key = (props.freeze.is_none()
+            && props.fx.iter().any(|f| !f.bypass && f.board.as_ref().is_some_and(|b| b.sends_midi())))
+        .then(|| crate::midi::track_key(node.track.id));
         tracks.push(PlanTrack {
             id: node.track.id,
             out_latency: target_arrive,
@@ -1130,9 +1139,11 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
             out_delay,
             meter: tree_meters[i].clone(),
             auto,
+            midi_key,
             live: props.armed
                 || monitor.is_some()
-                || midi.as_ref().is_some_and(|m| m.thru.is_some() || m.port.is_some())
+                || midi_key.is_some()
+                || midi.as_ref().is_some_and(|m| m.thru.is_some() || m.port.is_some() || m.from.is_some())
                 || compiler.mutes.iter().any(|m| m.track == node.track.id),
             midi,
         });
@@ -1148,5 +1159,20 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
     let end = project.end();
     let listen_fx = Vec::new();
     let graph = Graph::of(&tracks, tracks.len() + 1 + hardware.len());
-    Plan { rate, end, latency, master_latency, tracks, master, hardware, monitoring, listen_fx, tempo, thru, instruments, graph }
+    Plan {
+        rate,
+        end,
+        latency,
+        master_latency,
+        tracks,
+        master,
+        hardware,
+        monitoring,
+        listen_fx,
+        tempo,
+        keys: Vec::new(),
+        thru,
+        instruments,
+        graph,
+    }
 }

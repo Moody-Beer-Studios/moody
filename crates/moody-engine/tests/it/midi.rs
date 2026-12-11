@@ -534,3 +534,63 @@ fn a_muted_note_is_not_played_frozen_or_exported_and_muting_it_is_another_freeze
     song.render(2.5);
     assert_eq!(pitches(&song), [69, 69, 76, 76]);
 }
+
+/// The song with a second track whose Modular sequences in `key` and sends its notes out;
+/// the test instrument's track hears it.
+fn sequenced(key: Option<Key>) -> Live {
+    let mut song = Song::new();
+    let mut sequencer = Track::new("Sequencer");
+    sequencer.props.midi_in = Some(MidiIn::default());
+    let board = moody_core::board::sequencer_patch();
+    sequencer.props.fx = vec![FxSlot { board: Some(Box::new(board)), ..FxSlot::new(FxKind::builtin("board")) }];
+    let from = sequencer.id;
+    Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index: 1 }, track: sequencer }.apply(&mut song.project).unwrap();
+    let mut props = song.project.track(song.track).unwrap().props.clone();
+    props.midi_in = Some(MidiIn { track: Some(from), ..MidiIn::default() });
+    Op::SetTrack { id: song.track, props }.apply(&mut song.project).unwrap();
+    song.project.props.keys = key.map(|key| KeyChange { bar: 0, key }).into_iter().collect();
+    Live::new(song)
+}
+
+fn note_ons(live: &Live) -> Vec<(u64, u8)> {
+    live.song.log().into_iter().filter(|(_, b)| b[0] & 0xf0 == 0x90 && b[2] > 0).map(|(f, b)| (f, b[1])).collect()
+}
+
+#[test]
+fn a_modular_s_midi_out_plays_another_track_a_note_each_sixteenth_in_the_song_s_key() {
+    let key = Key::new(2, Scale::Minor);
+    let mut live = sequenced(Some(key));
+    live.send(Cmd::Play);
+    live.run(2.0);
+    let ons = note_ons(&live);
+    // 120 bpm: a sixteenth is 0.125 s; two of the first sixteen steps rest.
+    assert!(ons.len() >= 12, "{ons:?}");
+    assert!(ons.iter().all(|(_, p)| key.has(*p)), "{ons:?}");
+    let sixteenth = RATE as u64 / 8;
+    // Swing puts every second step late, by under half a step; each pair takes two steps.
+    for pair in ons.windows(2) {
+        let gap = pair[1].0 - pair[0].0;
+        assert!(gap > sixteenth / 2 && gap < 3 * sixteenth, "{gap} {ons:?}");
+    }
+    assert!(ons[0].0 < sixteenth / 4, "the first step starts with the song: {ons:?}");
+}
+
+#[test]
+fn a_song_in_another_key_moves_the_sequenced_notes_onto_it() {
+    let ons = |key: Option<Key>| {
+        let mut live = sequenced(key);
+        live.send(Cmd::Play);
+        live.run(2.0);
+        note_ons(&live).into_iter().map(|(_, p)| p).collect::<Vec<_>>()
+    };
+    let (c_major, f_sharp) = (ons(None), ons(Some(Key::new(6, Scale::Major))));
+    assert!(c_major.iter().all(|p| Key::new(0, Scale::Major).has(*p)), "{c_major:?}");
+    assert!(f_sharp.iter().all(|p| Key::new(6, Scale::Major).has(*p)), "{f_sharp:?}");
+    assert_ne!(c_major, f_sharp);
+}
+
+#[test]
+fn a_track_that_hears_a_modular_hears_nothing_from_the_midi_ports() {
+    let midi = MidiIn { track: Some(TrackId::new()), ..MidiIn::default() };
+    assert!(!midi.hears("Keys", 0));
+}

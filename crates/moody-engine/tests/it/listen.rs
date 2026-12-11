@@ -1424,3 +1424,29 @@ fn a_modular_synth_plays_a_line_and_its_chords() {
     let level = rms_db(&mono(&out));
     assert!(peak < 1.0 && level > -40.0, "peak {peak}, {level:.1} dB");
 }
+
+#[test]
+fn a_modular_sequencer_plays_itself_in_key_and_a_second_modular_an_octave_down() {
+    // As `track.add_instrument` makes it: Sequencer → Quantize → a saw, and its MIDI out
+    // playing the Bass track's own Modular; the song in A minor at 112 bpm.
+    let mut s = moody_core::Session::new(Project::new());
+    s.run("track.add_instrument", serde_json::json!({ "kind": "modular_sequencer" })).unwrap();
+    let mut project = s.project().clone();
+    project.props.keys = vec![KeyChange { bar: 0, key: Key::new(9, Scale::Minor) }];
+    project.props.tempo = moody_model::TempoMap::constant(112.0, 4, 4).unwrap();
+    let mut kernels = moody_engine::KernelCache::default();
+    let rack = &mut moody_engine::Rack::new(crate::midi::factory(Default::default()));
+    let plan = moody_engine::compile_in(
+        &project,
+        &moody_engine::Media::new(),
+        RATE as f64,
+        moody_engine::Quality::Offline,
+        &mut kernels,
+        rack,
+    );
+    let out = moody_engine::render(std::sync::Arc::new(plan), 0.0, 8.6);
+    hear("listen-modular", "sequencer-and-bass", &out, RATE);
+    let peak = out.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+    let level = rms_db(&mono(&out));
+    assert!(peak < 1.0 && level > -40.0, "peak {peak}, {level:.1} dB");
+}

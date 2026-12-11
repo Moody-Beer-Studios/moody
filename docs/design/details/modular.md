@@ -155,6 +155,19 @@ pick is a cable. A board's Mod out works as a Modular's.
   theme tokens `control`, `midi`; places `BOARD_CONTROL_OUT/IN`, `BOARD_MIDI_PORT`, `BOARD_CONTROL_CABLE`,
   `BOARD_MIDI_CABLE`. A Modular counts as the track's instrument (`plugins::is_modular`).
 - Tests: `crates/moody-engine/tests/it/modular.rs`, `moody-ui/tests/it/window/board.rs` (`modular_rig`); listening case `listen::a_modular_synth_plays_a_line_and_its_chords`.
+- Sequencer (up to 16 steps: pitch and on per step, note value, gate, swing; follows the song's beat while it
+  plays, runs on at the tempo while it stands), Quantize (the song's key from `Transport::key`, C major where
+  the song has none, or a root and scale chosen; `quantized`), CV to MIDI (pitch and gate in, a note per gate,
+  again when the pitch changes) and MIDI out (`Fx::midi_out`; `Board::sent`).
+- MIDI from a track: `MidiIn::track` (port `track:<id>` in `track.set_midi_input`, refused unless that track's
+  board has a MIDI out). The engine collects each sending track's `midi_out` after the block
+  (`MidiRt::send_out`, `PlanTrack::midi_key`) and the hearing track plays it in the next block (one block late);
+  both tracks are live, not rendered ahead. The input menu lists "From ‹track›"; the header says "← ‹track›".
+- The song's key: `Plan::keys`, told in `Transport::key` (root and a mask of pitch classes).
+- "Modular sequencer" in Add instrument track (`MODULAR_SEQUENCER`, `sequencer_patch`): a Sequencer track
+  (sequencer → quantize → saw, filter, VCA; CV to MIDI an octave down → MIDI out) and a "Bass" Modular hearing
+  it. Tests: `midi::a_modular_s_midi_out_plays_another_track…`, `board::the_modular_sequencer_starts_two_tracks…`,
+  window `the_modular_sequencer_shows…`; listening case `listen::a_modular_sequencer_plays_itself_in_key…`.
 
 ## To build (once decided)
 

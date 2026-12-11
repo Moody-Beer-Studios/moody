@@ -381,17 +381,30 @@ pub struct MidiIn {
     /// 0–15; none is every channel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel: Option<u8>,
+    /// Another track whose Modular sends MIDI out (`Board::sends_midi`): it hears that
+    /// instead of any port.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<crate::TrackId>,
 }
+
+/// How `track.set_midi_input` names another track as a port: `track:<id>`.
+pub const TRACK_PORT_PREFIX: &str = "track:";
 
 impl MidiIn {
     /// Whether an event from `port` on channel `ch` is heard.
     pub fn hears(&self, port: &str, ch: u8) -> bool {
+        if self.track.is_some() {
+            return false;
+        }
         let every = port != TRACKPAD_PORT;
         self.port.as_deref().map_or(every, |p| p == port) && self.channel.is_none_or(|c| c == ch)
     }
 
     /// As the header and menus say it: "All MIDI", "Keys", "Keys · ch 2".
     pub fn label(&self) -> String {
+        if self.track.is_some() {
+            return "From a track".into();
+        }
         match (&self.port, self.channel) {
             (None, None) => "All MIDI".into(),
             (None, Some(c)) => format!("MIDI ch {}", c + 1),

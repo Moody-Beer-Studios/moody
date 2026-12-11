@@ -842,7 +842,7 @@ impl Processor {
     /// 1024 frames late; one that had been playing was on time). The position does not move.
     pub(crate) fn warm(&mut self, blocks: usize, n: usize) {
         let n = n.min(MAX_BLOCK);
-        let transport = crate::midi::transport(&self.plan.tempo, self.pos(), false, None);
+        let transport = crate::midi::transport(&self.plan.tempo, &self.plan.keys, self.pos(), false, None);
         let (l, r) = (&mut self.l[..n], &mut self.r[..n]);
         for _ in 0..blocks {
             let idle = &self.idle;
@@ -1754,7 +1754,7 @@ impl Processor {
         let step = SLEW / plan.rate as f32;
         let jumped = midi.begin_block();
         midi.end_ports(false);
-        let transport = crate::midi::transport(&plan.tempo, t0, playing, looping);
+        let transport = crate::midi::transport(&plan.tempo, &plan.keys, t0, playing, looping);
         let count = plan.tracks.len();
         let runs = |mode: u8| mode == MODE_LIVE || mode == MODE_RENDER || mode == MODE_SPLIT;
         let renderer = ahead.role == Role::Renderer;
@@ -1841,6 +1841,15 @@ impl Processor {
                     work += unsafe { run_track(index, &block, lane) };
                 }
                 *work_ns = work;
+            }
+        }
+        // What the Modulars sent out, for the tracks that play it in the next block.
+        midi.clear_sent();
+        for (index, track) in plan.tracks.iter().enumerate() {
+            let Some(key) = track.midi_key.filter(|_| runs(modes[index])) else { continue };
+            for fx in &track.fx {
+                // SAFETY: every track is done, and this thread runs the plan.
+                midi.send_out(key, unsafe { fx.cell.get() }.midi_out());
             }
         }
         // A renderer's tracks are in the rings: what follows them is the device's.

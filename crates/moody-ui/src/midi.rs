@@ -108,10 +108,23 @@ fn recorded(take: MidiTake, from: f64, until: f64) -> RecordedMidi {
 }
 
 impl App {
-    /// What a track that takes MIDI can hear: every port, then each port there is.
-    pub(crate) fn midi_choices(&self) -> Vec<MidiIn> {
-        let ports = self.engine.midi_ports().inputs.iter().map(|p| MidiIn { port: Some(p.clone()), channel: None });
-        std::iter::once(MidiIn::default()).chain(ports).collect()
+    /// What `track` can hear: every port, then each port there is, then each other track
+    /// whose Modular sends MIDI out.
+    pub(crate) fn midi_choices(&self, track: TrackId) -> Vec<MidiIn> {
+        let ports = self.engine.midi_ports().inputs.iter().map(|p| MidiIn { port: Some(p.clone()), ..MidiIn::default() });
+        let tracks = self.session.project().all_tracks();
+        let sends = |t: &moody_model::Track| t.props.fx.iter().any(|f| f.board.as_ref().is_some_and(|b| b.sends_midi()));
+        let senders =
+            tracks.into_iter().filter(|t| t.id != track && sends(t)).map(|t| MidiIn { track: Some(t.id), ..MidiIn::default() });
+        std::iter::once(MidiIn::default()).chain(ports).chain(senders).collect()
+    }
+
+    /// What a track hears, as its header says it: a track's name for MIDI from a track.
+    pub(crate) fn midi_in_label(&self, midi: &MidiIn) -> String {
+        match midi.track {
+            Some(id) => format!("← {}", self.session.project().track(id).map_or("a track", |t| &t.props.name)),
+            None => crate::timeline::header::midi_label(midi),
+        }
     }
 }
 

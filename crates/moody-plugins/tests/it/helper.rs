@@ -400,6 +400,7 @@ fn play_synth(fx: &mut PluginFx) -> Vec<f32> {
         bar: 0,
         signature: (3, 4),
         looping: None,
+        key: None,
     });
     run(fx, 600, Some((&[MidiEvent::note_on(10, 0, 69, 127), MidiEvent::note_on(300, 0, 76, 64)], 0)));
     run(fx, 200, Some((&[], 0)));
