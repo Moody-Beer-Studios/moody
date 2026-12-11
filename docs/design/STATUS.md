@@ -29,10 +29,12 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Folders, groups and presets](details/groups.md) | `#groups` | Built |  |  |
 | [Items and their zones](details/items.md) | `#items` | Built | 68 |  |
 | [Recording](details/recording.md) | `#recording` | Built | 73 | The top bar saying the record state with a sign and a word (proposed). |
+| [Drop the take, record again](details/retry.md) | `#retry` | Not built |  | All of it, once Beer decides (proposal 2026-12-11). |
 | [Ruler and global lanes](details/ruler.md) | `#ruler` | Built | 214 |  |
 | [Take lanes and comps](details/takes.md) | `#takes` | Built |  |  |
 | [Zoom, scroll, follow](details/navigation.md) | `#navigation` | Built |  |  |
 | [Audio in the Editor](details/audio.md) | `#audio` | Built | 219 |  |
+| [An audio item's notes to MIDI](details/tomidi.md) | `#tomidi` | Not built |  | All of it, once Beer decides (proposal 2026-12-11). |
 | [Editor: piano roll and drum grid](details/editor.md) | `#editor` | Built | 25, 29, 37, 70, 154 | Controller lanes: more lanes and heights, rename, program lane (check details).<br>A note's right-click Set channel…; pitch by pad in the drum grid. |
 | [Drums that follow a track](details/follow.md) | `#follow` | Built | 158, 159, 160 | The link mark before the name in the lane.<br>A promo movie from the real app (Beer asked). |
 | [Playing free, the grid follows](details/free.md) | `#free` | Built |  |  |
@@ -46,6 +48,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Render, click and Media files](details/panels.md) | `#panels` | Built | 24, 111 |  |
 | [Render: dry stems, normalize, the file you made](details/renders.md) | `#renders` | Speed built; the rest a proposal | 229 | Stem fx, Normalize, waveforms and the speed readout, once Beer decides. |
 | [Undo history](details/history.md) | `#history` | Built | 99, 101, 110, 112 | The window's foot shows the size in memory, not on disk.<br>Lines taken back alone are not kept after reopening.<br>Tried with Helix Native: does it drop out while loading a state? |
+| [Versions of the project](details/versions.md) | `#versions` | Not built |  | All of it, once Beer decides (proposal 2026-12-11). |
 | [Every pointer gesture, by place](details/interactions.md) | `#interactions` | Built |  |  |
 | [How things answer the mouse](details/mouse.md) | `#mouse` | Built, a proposed part not |  | The five states and gestures on the rest of the controls (proposed). |
 | [Icons](details/icons.md) | `#icons` | Built, a proposed part not |  | The icons everywhere else (proposed). |
