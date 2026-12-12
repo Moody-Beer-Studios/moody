@@ -441,6 +441,42 @@ fn a_start_without_a_project_gives_what_the_setting_says() {
 }
 
 #[test]
+fn a_start_with_the_project_of_last_time_gone_opens_the_latest_still_there_and_says_so() {
+    let test = "start-with-gone";
+    let mut rig = Rig::new(test);
+    rig.wait(1.5);
+    let older = rig.app.store().expect("saved after a second").clone();
+    drop(rig);
+    let mut rig = Rig::restart(test, vec![]);
+    rig.key(Key::T, CMD);
+    rig.wait(1.5);
+    let latest = rig.app.store().expect("a second idea, saved").clone();
+    assert_ne!(real(latest.dir()), real(older.dir()));
+    drop(rig);
+    let settings = Rig::home(test).join("settings.toml");
+    std::fs::write(&settings, "start_with = \"last\"\n").unwrap();
+    std::fs::remove_dir_all(latest.dir()).unwrap();
+
+    let rig = Rig::restart(test, vec![]);
+    assert_eq!(real(rig.app.store().expect("the latest still there").dir()), real(older.dir()));
+    let said = rig.app.message();
+    assert!(said.starts_with(&format!("{} is no longer in", latest.name())), "{said}");
+    assert!(said.ends_with(&format!("opened {} instead", older.name())), "{said}");
+    drop(rig);
+
+    let rig = Rig::restart(test, vec![]);
+    assert_eq!(real(rig.app.store().unwrap().dir()), real(older.dir()));
+    assert!(rig.app.message().is_empty(), "said once: {}", rig.app.message());
+    drop(rig);
+
+    std::fs::remove_dir_all(older.dir()).unwrap();
+    let rig = Rig::restart(test, vec![]);
+    assert!(rig.app.store().is_none(), "a new idea");
+    assert!(rig.app.message().ends_with("a new idea instead"), "{}", rig.app.message());
+    let _ = std::fs::remove_file(&settings);
+}
+
+#[test]
 fn the_tracks_selected_are_kept_with_the_project() {
     let test = "selection-kept";
     let mut rig = Rig::with_tracks(test, &["a", "b", "c"]);

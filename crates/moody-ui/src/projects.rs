@@ -272,12 +272,25 @@ impl App {
     }
 
     /// What a start without a project gives (S-10), on the first frame: a new idea, the
-    /// project of last time, or the recent projects to choose from over a new idea.
+    /// project of last time, or the recent projects to choose from over a new idea. When
+    /// the project of last time has gone, the latest one still there, and a note saying so.
     pub(crate) fn start_without_project(&mut self) {
         match self.settings.text("start_with") {
             "last" => {
-                if let Some(last) = self.machine.recent().into_iter().next() {
-                    self.open(&last);
+                let latest = self.machine.recent().into_iter().next();
+                let gone = self.machine.last_opened().filter(|dir| !Store::is_project(dir)).map(Path::to_path_buf);
+                if let Some(latest) = &latest {
+                    self.open(latest);
+                }
+                // Said once: the project opened now is the last one from here on. What the
+                // open itself said goes first.
+                if let Some(gone) = gone.filter(|_| self.message.is_empty()) {
+                    let name = |dir: &Path| dir.file_name().map_or_else(|| shown(dir), |n| n.to_string_lossy().to_string());
+                    let place = gone.parent().map(shown).unwrap_or_default();
+                    self.message = match &latest {
+                        Some(latest) => format!("{} is no longer in {place}: opened {} instead", name(&gone), name(latest)),
+                        None => format!("{} is no longer in {place}: a new idea instead", name(&gone)),
+                    };
                 }
             }
             "recent" => {

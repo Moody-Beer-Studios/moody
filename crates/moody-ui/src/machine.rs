@@ -185,6 +185,11 @@ impl Machine {
         self.recent.iter().filter(|dir| moody_core::Store::is_project(dir)).cloned().collect()
     }
 
+    /// The project folder opened last, whether or not it is still there.
+    pub fn last_opened(&self) -> Option<&Path> {
+        self.recent.first().map(PathBuf::as_path)
+    }
+
     /// Puts `dir` first among the recent projects; writes the file.
     pub fn opened(&mut self, dir: &Path) -> Result<(), String> {
         self.moved(dir, dir)
