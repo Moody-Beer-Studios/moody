@@ -679,3 +679,31 @@ fn a_drag_on_a_control_cable_sets_its_amount_and_a_clicked_midi_cable_goes_with_
     rig.drag(into, into + vec2(0.0, -12.0) + vec2(300.0, 200.0), NONE);
     assert!(modular_of(&rig, row).midi.is_empty(), "pulled off");
 }
+
+/// Beer (2026-12-13): unplugging Out in the demo did not stop the sound. It does stop the
+/// Sequencer's own; what still plays is the Bass track, which its MIDI out plays.
+#[test]
+fn unplugging_the_sequencer_s_out_silences_it_and_the_bass_it_plays_goes_on() {
+    let mut rig = Rig::simulated("modular-sequencer-unplugged", vec![]);
+    rig.app.session_mut().run("track.add_instrument", serde_json::json!({ "kind": "modular_sequencer" })).unwrap();
+    rig.frame(vec![], NONE);
+    let row = |rig: &Rig, name: &str| rig.tracks().iter().position(|t| t.props.name == name).unwrap();
+    let (seq, bass) = (row(&rig, "Sequencer"), row(&rig, "Bass"));
+    let heard = |rig: &mut Rig| {
+        rig.listen(1.0);
+        rig.listen(1.0).iter().fold(0.0f32, |a, b| a.max(b.abs()))
+    };
+    let toggle_mute = |rig: &mut Rig, row: usize| {
+        let id = rig.tracks()[row].id;
+        rig.app.session_mut().view_mut().selection.tracks = [id].into();
+        rig.app.session_mut().run("track.toggle_mute", serde_json::json!({})).unwrap();
+    };
+    rig.key(Key::Space, NONE);
+    toggle_mute(&mut rig, bass);
+    assert!(heard(&mut rig) > 0.05, "the Sequencer alone plays");
+    let fx = rig.tracks()[seq].props.fx[0].id;
+    rig.app.session_mut().run("board.disconnect", serde_json::json!({ "fx": fx.to_string(), "to": "out" })).unwrap();
+    assert_eq!(heard(&mut rig), 0.0, "unplugged, it is silent");
+    toggle_mute(&mut rig, bass);
+    assert!(heard(&mut rig) > 0.05, "the Bass it plays by MIDI goes on");
+}
