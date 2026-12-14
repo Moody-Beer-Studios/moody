@@ -16,6 +16,7 @@ use crate::kit::{State, form};
 use crate::palette::Choice;
 use crate::scroll::{self, Spans};
 use crate::settings::{self, SECTIONS, SETTINGS, SettingDef, Shape};
+use crate::templates;
 use crate::timeline::Press;
 use crate::visibility::SET_LINE;
 use eframe::egui::{self, Align2, FontId, Key, Modifiers, Rect, Stroke, pos2, vec2};
@@ -467,6 +468,17 @@ impl App {
                 editor: false,
                 kind: Kind::Setting,
             }
+        };
+        // The template to start from is chosen from those there are, not typed.
+        let line = |def: &'static SettingDef| match def.id {
+            templates::START_TEMPLATE => {
+                let line = line(def);
+                let raw = line.value.clone();
+                let value = if raw.is_empty() { templates::ASK_WHICH.to_string() } else { raw.clone() };
+                let kind = Kind::Pick { command: def.id, param: "value", reset: "", with: None };
+                Line { value, raw, default: templates::ASK_WHICH.into(), kind, ..line }
+            }
+            _ => line(def),
         };
         SETTINGS.iter().filter(|def| def.section == section).map(line).collect()
     }
@@ -1020,8 +1032,10 @@ impl App {
             }
             Kind::Pick { command, param, .. } => {
                 // The list the palette gives for the same command.
-                let choices =
-                    self.audio_choices(command, param).or_else(|| self.assistant_choices(command, param)).unwrap_or_default();
+                let choices = (self.audio_choices(command, param))
+                    .or_else(|| self.assistant_choices(command, param))
+                    .or_else(|| self.template_name_choices(command, param))
+                    .unwrap_or_default();
                 let current = choices.iter().position(|choice| choice.value == line.raw);
                 window.note.clear();
                 window.mode = Mode::Pick {
