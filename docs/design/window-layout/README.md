@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Published as Version 243 on 2026-12-11 (#versions, #retry, #tomidi proposed; ideas from Nota, nothing of its code).
+Published as Version 244 on 2026-12-14 (#menufilter proposed: typing filters a right-click menu).
 
 The artifact is the source of truth for the design. Comments made on it in Claude Desktop fix it
 there, so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
