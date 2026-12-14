@@ -300,7 +300,30 @@ impl App {
                     self.ask_choice("project.open_recent", json!({}), "path", choices, question);
                 }
             }
+            "template" => self.start_from_template(),
             _ => {}
+        }
+    }
+
+    /// A start from the template the settings name, with all its tracks and its song, asking
+    /// nothing; with none named, the templates to choose from as ⌘N gives them. A template
+    /// that has gone gives a new idea, and says so.
+    fn start_from_template(&mut self) {
+        let named = self.settings.text("start_template").trim().to_string();
+        let templates = self.templates();
+        if templates.is_empty() {
+            self.message = "There are no templates yet: a new idea instead".into();
+            return;
+        }
+        if named.is_empty() {
+            return self.new_project_command(&json!({}));
+        }
+        match templates.iter().find(|(name, _)| name.eq_ignore_ascii_case(&named)) {
+            Some((name, _)) => self.new_project_command(&json!({ "template": name, "tracks": "all" })),
+            None => {
+                let place = shown(&self.templates_dir());
+                self.message = format!("The template “{named}” is no longer in {place}: a new idea instead");
+            }
         }
     }
 

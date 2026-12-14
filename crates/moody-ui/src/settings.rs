@@ -115,9 +115,17 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         "Files",
         "start_with",
         "A start without a project",
-        "What Moody opens when started without a project: a new idea, the project open last time, or the recent projects \
-         to choose from over a new idea",
-        one of &["idea", "last", "recent"], "idea"
+        "What Moody opens when started without a project: a new idea, the project open last time, the recent projects \
+         to choose from over a new idea, or a new song from a template",
+        one of &["idea", "last", "recent", "template"], "idea"
+    ),
+    setting!(
+        "Files",
+        "start_template",
+        "Template to start from",
+        "The template a start without a project begins a new song from, with all its tracks and its song, when that \
+         start is a template; empty asks which",
+        text ""
     ),
     setting!(
         "Files",

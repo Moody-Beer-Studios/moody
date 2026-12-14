@@ -22,6 +22,10 @@ pub(crate) const OPEN: &str = "project.open_template";
 pub(crate) const REMOVE: &str = "project.remove_template";
 pub(crate) const REVEAL: &str = "project.reveal_templates";
 pub(crate) const IMPORT: &str = "track.import";
+/// The setting naming the template a start without a project begins from.
+pub(crate) const START_TEMPLATE: &str = "setting.start_template";
+/// How that setting left empty is shown: the templates are asked for.
+pub(crate) const ASK_WHICH: &str = "Ask which";
 
 /// What *New project* offers before the templates: an empty idea, as without any.
 const EMPTY: &str = "-";
@@ -431,11 +435,17 @@ impl App {
         }
     }
 
-    /// The templates to choose from, for opening and removing one.
+    /// The templates to choose from, for opening and removing one, and for the one a start
+    /// begins from (after "Ask which", the setting left empty).
     pub(crate) fn template_name_choices(&self, id: &str, param: &str) -> Option<Vec<Choice>> {
-        if !matches!((id, param), (OPEN | REMOVE, "name")) {
-            return None;
+        let names = self.templates().into_iter().map(|(name, _)| Choice::new(name.clone(), name));
+        match (id, param) {
+            (OPEN | REMOVE, "name") => Some(names.collect()),
+            (START_TEMPLATE, "value") => {
+                let ask = Choice::new(ASK_WHICH, "").noted("the templates to choose from, as ⌘N asks");
+                Some(std::iter::once(ask).chain(names).collect())
+            }
+            _ => None,
         }
-        Some(self.templates().into_iter().map(|(name, _)| Choice::new(name.clone(), name)).collect())
     }
 }

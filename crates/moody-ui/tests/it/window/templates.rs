@@ -184,3 +184,59 @@ fn tracks_are_imported_from_a_template_below_the_selection_as_one_undo_step() {
     assert!(here.resolve(&source.path).is_file());
     assert_eq!(rig.app.session().project().props.tempo.bpm_at(0.0), 132.0);
 }
+
+#[test]
+fn a_start_without_a_project_begins_from_the_template_the_settings_name() {
+    let test = "template-start";
+    let mut rig = band(test);
+    // Chosen in the settings window from the templates there are, after "Ask which".
+    rig.key(Key::Comma, CMD);
+    rig.settings_show("Files");
+    assert_eq!(rig.settings_row("start_template").value, "Ask which");
+    rig.click(rig.settings_row("start_template").control.center(), NONE);
+    let offered: Vec<String> = rig.app.settings_layout().unwrap().menu.iter().map(|(_, said)| said.clone()).collect();
+    assert_eq!(offered, ["Ask which", "Band"]);
+    rig.key(Key::Escape, NONE);
+    rig.settings_choose("start_template", "Band");
+    let row = rig.settings_row("start_template");
+    assert!(row.value == "Band" && row.changed && row.reset.is_some());
+    let settings = Rig::home(test).join("settings.toml");
+    assert!(std::fs::read_to_string(&settings).unwrap().contains("start_template = \"Band\""));
+    drop(rig);
+
+    // Without "template" as the start, the template waits.
+    let rig = Rig::restart(test, vec![]);
+    assert!(rig.app.store().is_none() && rig.tracks().is_empty(), "a new idea");
+    drop(rig);
+
+    // With it: every track and the song, asking nothing.
+    std::fs::write(&settings, "start_with = \"template\"\nstart_template = \"band\"\n").unwrap();
+    let mut rig = Rig::restart(test, vec![]);
+    rig.settle();
+    assert!(rig.app.palette().is_none(), "nothing asked");
+    assert_eq!(rig.app.message(), "A new idea from “Band”: 3 of 3 tracks, its song");
+    assert_eq!(names(&rig, test), ["Kick", "Bass", "Vocal"]);
+    assert_eq!(rig.app.session().project().props.tempo.bpm_at(0.0), 132.0);
+    drop(rig);
+
+    // None named asks, as ⌘N does.
+    std::fs::write(&settings, "start_with = \"template\"\n").unwrap();
+    let mut rig = Rig::restart(test, vec![]);
+    assert_eq!(rig.app.palette_choices(), Some(vec!["Empty".to_string(), "Band".to_string()]));
+    rig.key(Key::Escape, NONE);
+    drop(rig);
+
+    // One that has gone is a new idea, and said.
+    std::fs::write(&settings, "start_with = \"template\"\nstart_template = \"Duo\"\n").unwrap();
+    let rig = Rig::restart(test, vec![]);
+    assert!(rig.tracks().is_empty());
+    assert!(rig.app.message().starts_with("The template “Duo” is no longer in"), "{}", rig.app.message());
+    assert!(rig.app.message().ends_with(": a new idea instead"), "{}", rig.app.message());
+    let templates = rig.app.templates_dir();
+    drop(rig);
+    std::fs::remove_dir_all(templates).unwrap();
+    let rig = Rig::restart(test, vec![]);
+    assert_eq!(rig.app.message(), "There are no templates yet: a new idea instead");
+    drop(rig);
+    let _ = std::fs::remove_file(&settings);
+}
