@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Published as Version 244 on 2026-12-14 (#menufilter proposed: typing filters a right-click menu).
+Published as Version 246 on 2026-12-14 (#menufilter: the menu bar stays; nothing remembered; a long press opens a menu on a phone).
 
 The artifact is the source of truth for the design. Comments made on it in Claude Desktop fix it
 there, so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

@@ -11,7 +11,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 @keyframes mqblink { 50% { opacity: 0; } }
 .menu .mi.hi { background: var(--line); }
 .menu .mi .in { color: var(--faint); margin-right: -6px; white-space: nowrap; }
-.menu .mi b.m { font-weight: 600; color: var(--text); }
+.menu .mi b.m { font-weight: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .menu .mnone { padding: 4px 8px 6px; color: var(--faint); font-size: 11px; }
 </style>`);
 
@@ -43,7 +43,7 @@ const menuRunnable = items => items.flatMap(i => i === '-' || i.h ? [] : i.sub ?
 const menuWas = menu;
 menu = function (x, y, items) {
   menuWas(x, y, items);
-  const m = win.querySelector('.menu:last-of-type'); if (!m) return;
+  const m = win.querySelector(':scope > .menu'); if (!m) return;
   m._items = items; m._q = ''; m._at = { x, y };
 };
 
@@ -96,3 +96,50 @@ Object.assign(DEMOS, {
   menufilterinit: () => { menuFilterDemo('sic'); S.msg = 'Typed “sic”: initials work as in the palette, Split Items at Cursor first'; },
   menufilternone: () => { menuFilterDemo('loop'); S.msg = 'Nothing in this menu matches “loop”: Enter carries it to the palette'; },
 });
+
+// ---------- a phone: a long press is a right click, and the filter line is a field to tap ----------
+// A long press (half a second, the finger still) sends the right click where it is. A phone has no keys
+// until a field is tapped, so a menu opened by a finger shows its filter line empty, "Type to filter":
+// a tap there brings up the keyboard, and what is typed filters as keys would.
+let menuTouch = null, menuByFinger = false;
+win.style.webkitTouchCallout = 'none'; // no system callout over a long press
+const menuFingered = () => { const m = win.querySelector(':scope > .menu'); if (m && m._items) { m._finger = true; menuFingerField(m); } };
+win.addEventListener('touchstart', e => {
+  if (e.touches.length !== 1 || e.target.closest('.menu')) return;
+  const t = e.touches[0], target = e.target;
+  menuTouch = { x: t.clientX, y: t.clientY, timer: setTimeout(() => {
+    menuTouch = null; menuByFinger = true;
+    target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: t.clientX, clientY: t.clientY }));
+    menuByFinger = false; menuFingered();
+  }, 500) };
+}, { passive: true, capture: true });
+const menuTouchEnd = () => { if (menuTouch) clearTimeout(menuTouch.timer); menuTouch = null; };
+win.addEventListener('touchmove', e => { const t = e.touches[0]; if (menuTouch && Math.hypot(t.clientX - menuTouch.x, t.clientY - menuTouch.y) > 8) menuTouchEnd(); }, { passive: true, capture: true });
+win.addEventListener('touchend', menuTouchEnd, true); win.addEventListener('touchcancel', menuTouchEnd, true);
+// A browser that says a long press is a right click itself (Android) opens it once: its own, then the field.
+win.addEventListener('contextmenu', () => { if (menuTouch && !menuByFinger) { menuTouchEnd(); setTimeout(menuFingered, 0); } }, true);
+
+// The field a finger types in: over the filter line, its text the filter's.
+function menuFingerField(m) {
+  if (!m._finger || m.querySelector('.mfield')) return;
+  let line = m.querySelector('.mq');
+  if (!line) { line = document.createElement('div'); line.className = 'mq'; line.innerHTML = `${ic('search', 's12')}`; const h = m.querySelector('.mh'); h ? h.after(line) : m.prepend(line); }
+  line.querySelectorAll('span, .caret').forEach(x => x.remove());
+  const f = document.createElement('input'); f.className = 'mfield'; f.placeholder = 'Type to filter'; f.value = m._q || '';
+  f.setAttribute('autocomplete', 'off'); f.setAttribute('autocapitalize', 'off'); f.setAttribute('aria-label', 'Filter the menu');
+  line.appendChild(f);
+  f.addEventListener('input', () => { m._q = f.value.trimStart() ? f.value : ''; m._hi = 0; menuFilterDraw(m); });
+  f.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); m.querySelector('.mi.hi')?.click(); } });
+}
+const menuDrawWas = menuFilterDraw;
+menuFilterDraw = function (m) {
+  const had = m.querySelector('.mfield'), focused = had && document.activeElement === had;
+  menuDrawWas(m);
+  if (!m._finger) return;
+  menuFingerField(m); const f = m.querySelector('.mfield'); if (focused) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+};
+document.head.insertAdjacentHTML('beforeend', `<style>
+.menu .mfield { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: 16px var(--f-ui); padding: 0; }
+.menu .mfield::placeholder { color: var(--faint); }
+@media (pointer: coarse) { .menu .mq { height: 32px; } .menu .mi { height: 34px; } }
+</style>`);
