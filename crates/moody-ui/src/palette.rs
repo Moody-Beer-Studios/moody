@@ -189,6 +189,14 @@ impl App {
         });
     }
 
+    /// Opens the palette with `query` typed: what a menu's filter found nothing for.
+    pub(crate) fn open_palette_with(&mut self, query: &str) {
+        self.open_palette();
+        if let Some(palette) = &mut self.palette {
+            palette.query = TextField::new(query);
+        }
+    }
+
     /// Asks a question in the palette: `question` over `choices`, the one chosen running
     /// `id` with `given` and it as `param`. Escape answers nothing, and nothing runs.
     pub(crate) fn ask_choice(&mut self, id: &str, given: Value, param: &'static str, choices: Vec<Choice>, question: String) {

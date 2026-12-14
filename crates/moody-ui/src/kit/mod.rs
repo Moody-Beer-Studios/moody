@@ -37,6 +37,7 @@
 //! | labelled value, a value being typed, a filter | `value.rs` | `top`, `hiding` | as built |
 //! | menu: frame, line, lit line, separator, heading | `menu.rs` | `rest` | as built, but see `menu.rs` on the lit line |
 //! | menu: a line that opens a submenu (`more`), the submenu beside it | `menu.rs` | `menus` | as built |
+//! | menu: the filter typed at its top (`query`), a line it found (`found`) | `menu.rs` | `menufilter` | as built |
 //! | tooltip | `tooltip.rs` | `mouse` | as built |
 //! | a comment's pin | `comment.rs` | `comments` | as built |
 //! | what `⌥` will do, a badge beside the pointer | `pencil.rs` | `tools` | as built |

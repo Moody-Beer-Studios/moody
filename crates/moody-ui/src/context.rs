@@ -4,6 +4,7 @@
 //! thing, run through the same path as the palette (`App::run_menu_with`).
 
 use crate::app::App;
+use crate::field::TextField;
 use crate::gestures::Kind;
 use crate::gestures::overlays as places;
 use crate::kit;
@@ -505,7 +506,21 @@ pub(crate) struct ContextMenu {
     sub_frame: Rect,
     /// The line the pointer rests on, and since when: resting `REST` opens its submenu.
     rest: Option<(usize, f64)>,
+    /// What was typed to filter it, and where the whole menu stood when the typing began:
+    /// filtered, it keeps that top-left corner and at least that width.
+    query: TextField,
+    whole: Option<Rect>,
 }
+
+/// A line the filter found: the line, the submenu it is in, and the letters that matched.
+struct Found {
+    line: (MenuItem, Value),
+    within: Option<&'static str>,
+    hits: Vec<usize>,
+}
+
+/// The line that offers the palette when the filter finds nothing in the menu.
+const SEARCH: &str = "menu.search_everywhere";
 
 /// How long the pointer rests on a line before its submenu opens, or another closes.
 const REST: f64 = 0.15;
@@ -513,7 +528,9 @@ const REST: f64 = 0.15;
 impl ContextMenu {
     fn new(at: Pos2, target: Target) -> Self {
         let (open, sub_selected, rest) = (None, None, None);
-        Self { at, target, selected: None, fresh: true, frame: Rect::NOTHING, open, sub_selected, sub_frame: Rect::NOTHING, rest }
+        let (query, whole) = (TextField::default(), None);
+        let sub_frame = Rect::NOTHING;
+        Self { at, target, selected: None, fresh: true, frame: Rect::NOTHING, open, sub_selected, sub_frame, rest, query, whole }
     }
 }
 
@@ -585,6 +602,52 @@ impl App {
         lines
     }
 
+    /// What the filter finds in the menu and its submenus, best first; what cannot be
+    /// chosen now last. When it finds nothing, a line saying so and one that carries what
+    /// was typed to the palette.
+    fn found_lines(&self, menu: &ContextMenu) -> Vec<Found> {
+        let query = menu.query.text().trim().to_lowercase();
+        let mut all: Vec<((MenuItem, Value), Option<&'static str>)> = Vec::new();
+        for line in self.context_lines(menu) {
+            match line.0 {
+                MenuItem::Sub { title, .. } => {
+                    all.extend(self.sub_lines(menu, &line).into_iter().map(|inner| (inner, Some(title))))
+                }
+                MenuItem::Action { .. } => all.push((line, None)),
+                MenuItem::Separator => {}
+            }
+        }
+        let mut found: Vec<(i32, Found)> = (all.into_iter())
+            .filter_map(|(line, within)| {
+                let MenuItem::Action { title, enabled, .. } = &line.0 else { return None };
+                let (score, hits) = crate::commands::fuzzy_at(&query, title.strip_prefix(TICK).unwrap_or(title))?;
+                Some((score - if *enabled { 0 } else { 10_000 }, Found { line, within, hits }))
+            })
+            .collect();
+        // Of two as good, the one higher in the menu first.
+        found.sort_by_key(|(score, _)| -score);
+        let mut found: Vec<Found> = found.into_iter().map(|(_, found)| found).collect();
+        if found.is_empty() {
+            let line = |id, title: String, shortcut: Option<&str>, enabled| Found {
+                line: (MenuItem::Action { id, title, shortcut: shortcut.map(str::to_string), enabled }, Value::Null),
+                within: None,
+                hits: Vec::new(),
+            };
+            found.push(line("", "Nothing in this menu matches".into(), None, false));
+            let typed = menu.query.text().trim();
+            found.push(line(SEARCH, format!("Search every action for \u{201c}{typed}\u{201d}"), Some("⌘K"), true));
+        }
+        found
+    }
+
+    /// The lines the menu shows: those the filter found while one is typed.
+    fn shown_lines(&self, menu: &ContextMenu) -> Vec<(MenuItem, Value)> {
+        match menu.query.is_empty() {
+            true => self.context_lines(menu),
+            false => self.found_lines(menu).into_iter().map(|found| found.line).collect(),
+        }
+    }
+
     /// Of the arguments the target gives, those `entry` has: the others are not for it.
     fn context_args(&self, given: &Value, entry: &crate::commands::Entry) -> Value {
         let own: serde_json::Map<String, Value> = match given {
@@ -630,7 +693,7 @@ impl App {
     /// What the open context menu lists, as the menu bar's lines are.
     pub fn context_menu(&self) -> Option<Vec<MenuItem>> {
         let menu = self.context.as_ref()?;
-        Some(self.context_lines(menu).into_iter().map(|(item, _)| item).collect())
+        Some(self.shown_lines(menu).into_iter().map(|(item, _)| item).collect())
     }
 
     /// Where the open context menu was drawn.
@@ -754,9 +817,12 @@ impl App {
     }
 
     /// Keys while the menu is open: they move in it, and nothing else reacts. With a
-    /// submenu open they move in that, and `←` or Escape close it.
+    /// submenu open they move in that, and `←` or Escape close it. Typing filters it.
     pub(crate) fn context_input(&mut self, events: &[egui::Event]) {
         for event in events {
+            if self.context_filter_input(event) {
+                continue;
+            }
             let egui::Event::Key { key, physical_key, pressed: true, .. } = event else { continue };
             let Some(menu) = &self.context else { return };
             let lines = self.context_lines(menu);
@@ -802,11 +868,76 @@ impl App {
         }
     }
 
+    /// The keys of the filter: a letter begins it (a space only goes on with it), and
+    /// while it is typed ↑↓ move among what it found, Enter runs the lit line, and Escape
+    /// or emptying it gives the whole menu back. Returns whether the event was the filter's.
+    fn context_filter_input(&mut self, event: &egui::Event) -> bool {
+        let Some(menu) = &mut self.context else { return false };
+        let filtering = !menu.query.is_empty();
+        match event {
+            egui::Event::Text(text) if filtering || !text.trim().is_empty() => {
+                menu.query.insert(text);
+                (menu.open, menu.sub_selected) = (None, None);
+                menu.whole.get_or_insert(menu.frame);
+            }
+            egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } if filtering => {
+                match physical_key.unwrap_or(*key) {
+                    Key::Escape => menu.query = TextField::default(),
+                    Key::ArrowDown | Key::ArrowUp => {
+                        let forward = physical_key.unwrap_or(*key) == Key::ArrowDown;
+                        let menu = self.context.as_ref().unwrap();
+                        let lines = self.shown_lines(menu);
+                        let order: Vec<usize> = match (forward, menu.selected) {
+                            (true, Some(at)) => (at + 1..lines.len()).collect(),
+                            (false, Some(at)) => (0..at).rev().collect(),
+                            (true, None) => (0..lines.len()).collect(),
+                            (false, None) => (0..lines.len()).rev().collect(),
+                        };
+                        let next = order.into_iter().find(|n| usable(&lines, *n)).or(menu.selected);
+                        self.context.as_mut().unwrap().selected = next;
+                        return true;
+                    }
+                    Key::Enter => {
+                        let menu = self.context.as_ref().unwrap();
+                        let lines = self.shown_lines(menu);
+                        if let Some(n) = menu.selected.filter(|n| *n < lines.len() && usable(&lines, *n)) {
+                            let (line, at) = (lines[n].clone(), menu.at);
+                            self.choose_context(&line, at);
+                        }
+                        return true;
+                    }
+                    key => {
+                        menu.query.key(key, *modifiers);
+                    }
+                }
+            }
+            _ => return false,
+        }
+        // What was typed changed: the best line is lit, or the whole menu is back.
+        let menu = self.context.as_ref().unwrap();
+        let selected = match menu.query.is_empty() {
+            true => None,
+            false => {
+                let lines = self.shown_lines(menu);
+                (0..lines.len()).find(|n| usable(&lines, *n))
+            }
+        };
+        let menu = self.context.as_mut().unwrap();
+        menu.selected = selected;
+        if menu.query.is_empty() {
+            menu.whole = None;
+        }
+        true
+    }
+
     /// Runs a line of the menu that hung from `at`. "Set track colour…" opens the colour
     /// picker there rather than asking for a colour as text.
     fn choose_context(&mut self, (item, args): &(MenuItem, Value), at: Pos2) {
-        self.context = None;
+        let typed = self.context.take().map(|menu| menu.query.text().trim().to_string());
         if let MenuItem::Action { id, .. } = item {
+            if *id == SEARCH {
+                return self.open_palette_with(&typed.unwrap_or_default());
+            }
             if *id == "track.set_colour" && args.get("colour").is_none() {
                 return self.toggle_colour_picker(at);
             }
@@ -835,21 +966,45 @@ impl App {
         let screen = ctx.content_rect();
         let now = ctx.input(|i| i.time);
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("context")));
-        let lines = self.context_lines(&menu);
+        let found = (!menu.query.is_empty()).then(|| self.found_lines(&menu));
+        let lines = match &found {
+            Some(found) => found.iter().map(|found| found.line.clone()).collect(),
+            None => self.context_lines(&menu),
+        };
         let width_of = |text: &str, font: FontId| painter.layout_no_wrap(text.to_string(), font, Color32::WHITE).size().x;
-        // Hanging from the pointer; where it would run out of the window it goes to the
-        // other side of the pointer, and then no further than the window's edge.
-        let (width, height) = size_of(&lines, &width_of);
-        let (mut x, mut y) = (menu.at.x, menu.at.y);
-        if x + width > screen.right() - MARGIN {
-            x = menu.at.x - width;
-        }
-        if y + height > screen.bottom() - MARGIN {
-            y = menu.at.y - height;
-        }
-        let frame = place(screen, pos2(x, y), vec2(width, height));
+        let (frame, rows) = match (&found, menu.whole) {
+            // Filtered, it keeps the whole menu's top-left corner and width, the filter
+            // over its lines: only its foot moves.
+            (Some(found), Some(whole)) => {
+                let titled: Vec<(MenuItem, Value)> = (found.iter())
+                    .map(|found| match (&found.line.0, found.within) {
+                        (MenuItem::Action { id, title, shortcut, enabled }, Some(within)) => {
+                            let title = format!("{within}{}{title}", kit::menu::WITHIN);
+                            (MenuItem::Action { id, title, shortcut: shortcut.clone(), enabled: *enabled }, Value::Null)
+                        }
+                        (line, _) => (line.clone(), Value::Null),
+                    })
+                    .collect();
+                let (width, height) = size_of(&titled, &width_of);
+                let frame = place(screen, whole.min, vec2(width.max(whole.width()), height + kit::menu::QUERY_H));
+                (frame, rows_of(&lines, frame.with_min_y(frame.top() + kit::menu::QUERY_H)))
+            }
+            // Hanging from the pointer; where it would run out of the window it goes to the
+            // other side of the pointer, and then no further than the window's edge.
+            _ => {
+                let (width, height) = size_of(&lines, &width_of);
+                let (mut x, mut y) = (menu.at.x, menu.at.y);
+                if x + width > screen.right() - MARGIN {
+                    x = menu.at.x - width;
+                }
+                if y + height > screen.bottom() - MARGIN {
+                    y = menu.at.y - height;
+                }
+                let frame = place(screen, pos2(x, y), vec2(width, height));
+                (frame, rows_of(&lines, frame))
+            }
+        };
         menu.frame = frame;
-        let rows = rows_of(&lines, frame);
         if menu.open.is_some_and(|n| !matches!(lines.get(n), Some((MenuItem::Sub { .. }, _)))) {
             menu.open = None;
         }
@@ -927,7 +1082,14 @@ impl App {
         // What was pressed or rested on may have opened or closed it.
         let (sub, sub_rows) = submenu(self, &mut menu);
         kit::menu::frame(&painter, &t, frame);
-        draw_lines(&painter, &t, &lines, &rows, menu.selected, menu.open);
+        match &found {
+            Some(found) => {
+                let field = Rect::from_min_size(frame.min + vec2(0.0, PAD), vec2(frame.width(), ROW_H));
+                kit::menu::query(&painter, &t, field, &menu.query);
+                draw_found(&painter, &t, found, &rows, menu.selected);
+            }
+            None => draw_lines(&painter, &t, &lines, &rows, menu.selected, menu.open),
+        }
         if let (Some(sub), Some(sub_rows)) = (&sub, &sub_rows) {
             kit::menu::frame(&painter, &t, menu.sub_frame);
             draw_lines(&painter, &t, sub, sub_rows, menu.sub_selected, None);
@@ -989,6 +1151,20 @@ fn rows_of(lines: &[(MenuItem, Value)], frame: Rect) -> Vec<Rect> {
             Rect::from_min_size(pos2(frame.left(), top - h), vec2(frame.width(), h))
         })
         .collect()
+}
+
+/// The lines the filter found in their rows; `selected` is lit.
+fn draw_found(painter: &egui::Painter, t: &crate::theme::Theme, found: &[Found], rows: &[Rect], selected: Option<usize>) {
+    for (n, (found, row)) in found.iter().zip(rows).enumerate() {
+        let MenuItem::Action { id, title, shortcut, enabled } = &found.line.0 else { continue };
+        let column = matches!(*id, crate::lanes::TOGGLE_LANE | crate::layouts::CHOOSE);
+        let (title, tick) = match (column, title.strip_prefix(TICK)) {
+            (true, ticked) => (ticked.unwrap_or(title), Some(ticked.is_some())),
+            (false, _) => (title.as_str(), None),
+        };
+        let line = kit::menu::Line { title, key: shortcut.as_deref(), enabled: *enabled, tick };
+        kit::menu::found(painter, t, *row, line, found.within, &found.hits, selected == Some(n));
+    }
 }
 
 /// The lines in their rows; `selected` is lit, and so is `open`, whose submenu shows.
