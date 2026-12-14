@@ -1035,12 +1035,17 @@ pub(crate) fn words(query: &str, text: &str) -> Option<i32> {
 /// How well `query` (lower case) matches `text`: its letters must appear in order. More
 /// is better; None is no match.
 pub(crate) fn fuzzy(query: &str, text: &str) -> Option<i32> {
+    fuzzy_at(query, text).map(|(score, _)| score)
+}
+
+/// As `fuzzy`, with where in `text` (counted in chars) the letters were found.
+pub(crate) fn fuzzy_at(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
     let text: Vec<char> = text.to_lowercase().chars().collect();
     let starts_word = |i: usize| i == 0 || !text[i - 1].is_alphanumeric();
     // Letters are taken where they come first, or where they next begin a word ("sic"
     // for "Split items at cursor"); the better reading counts.
     let read = |initials: bool| {
-        let (mut score, mut at, mut last) = (0, 0, None);
+        let (mut score, mut at, mut last, mut hits) = (0, 0, None, Vec::new());
         for letter in query.chars().filter(|c| !c.is_whitespace()) {
             let is = |i: &usize| text[*i] == letter;
             let initial = (at..text.len()).filter(|_| initials).find(|i| is(i) && starts_word(*i));
@@ -1048,11 +1053,15 @@ pub(crate) fn fuzzy(query: &str, text: &str) -> Option<i32> {
             let follows = last.is_some_and(|last| last + 1 == found);
             score += 10 + if starts_word(found) { 8 } else { 0 } + if follows { 6 } else { 0 } - (found - at).min(6) as i32;
             (at, last) = (found + 1, Some(found));
+            hits.push(found);
         }
         // Of two that match as well, the shorter is the closer.
-        Some(score - text.len() as i32 / 8)
+        Some((score - text.len() as i32 / 8, hits))
     };
-    read(false).max(read(true))
+    match (read(false), read(true)) {
+        (Some(a), Some(b)) => Some(if b.0 > a.0 { b } else { a }),
+        (a, b) => a.or(b),
+    }
 }
 
 #[cfg(test)]

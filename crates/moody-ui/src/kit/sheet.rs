@@ -545,6 +545,23 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         menu::line(p, &t, row, menu::Line { title, key: None, enabled: true, tick: None }, false);
     }
 
+    // A menu filtered by typing: the filter, and the lines it found, one from a submenu.
+    let at = rows.row("menu::query, found", "kit/menu.rs", menu::QUERY_H + 4.0 * menu::LINE_H);
+    let frame = Rect::from_min_size(at, vec2(menu::width(230.0, 20.0), menu::QUERY_H + 3.0 * menu::LINE_H + 2.0 * menu::PAD));
+    menu::frame(p, &t, frame);
+    let row = |n: f32| {
+        Rect::from_min_size(pos2(frame.left(), frame.top() + menu::PAD + n * menu::LINE_H), vec2(frame.width(), menu::LINE_H))
+    };
+    menu::query(p, &t, row(0.0), &TextField::new("fade"));
+    let below = |n: f32| row(n).translate(vec2(0.0, menu::PAD));
+    let fade_in = menu::Line { title: "Set fade in…", key: None, enabled: true, tick: None };
+    menu::found(p, &t, below(1.0), fade_in, Some("Gain and fades"), &[4, 5, 6, 7], true);
+    let fades = menu::Line { title: "Remove fades", key: Some("⌥F"), enabled: true, tick: None };
+    menu::found(p, &t, below(2.0), fades, None, &[7, 8, 9, 10], false);
+    let greyed = menu::Line { title: "Set fade length", key: None, enabled: false, tick: None };
+    menu::found(p, &t, below(3.0), greyed, None, &[4, 5, 6, 7], false);
+    rows.caption(frame, "typed “fade”: lit, found, greyed");
+
     // A check in its states, and a box of several lines: empty with its hint, and typed in.
     let at = rows.row("form::check, text_box", "kit/form.rs", 64.0);
     let ground = Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(760.0, 72.0));

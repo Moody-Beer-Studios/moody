@@ -53,7 +53,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [How things answer the mouse](details/mouse.md) | `#mouse` | Built, a proposed part not |  | The five states and gestures on the rest of the controls (proposed). |
 | [Icons](details/icons.md) | `#icons` | Built, a proposed part not |  | The icons everywhere else (proposed). |
 | [Menu bar and right-click menus](details/menus.md) | `#menus` | Built |  |  |
-| [Type to filter a right-click menu](details/menufilter.md) | `#menufilter` | Not built |  | All of it, once Beer decides. |
+| [Type to filter a right-click menu](details/menufilter.md) | `#menufilter` | Built | 237 |  |
 | [One pointer: no tools to pick](details/tools.md) | `#tools` | Built | 149–152, 219 |  |
 | [Palette](details/palette.md) | `#palette` | Built |  |  |
 | [Pointer shapes](details/pointers.md) | `#pointers` | Built |  |  |

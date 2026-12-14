@@ -603,3 +603,89 @@ fn a_strips_and_a_takes_menus_have_the_submenus_of_the_headers_and_the_items() {
     rig.choose("Set fade in…");
     assert!(rig.app.context_menu().is_none());
 }
+
+// ---- typing filters an open menu (#menufilter) --------------------------------------------
+
+/// The titles of the lines the open menu shows, in order.
+fn menu_titles(rig: &Rig) -> Vec<String> {
+    let lines = rig.app.context_menu().expect("a menu");
+    lines
+        .iter()
+        .filter_map(|line| if let moody_ui::MenuItem::Action { title, .. } = line { Some(title.clone()) } else { None })
+        .collect()
+}
+
+#[test]
+fn typing_in_an_open_menu_filters_it_and_finds_the_lines_of_its_submenus() {
+    let mut rig = Rig::new("menu-filter");
+    rig.right_click(rig.at(2.0, 1, 0.6), NONE);
+    let whole = rig.app.context_menu_rect().unwrap();
+    rig.text("fade");
+    // Best first: the fades of the submenu; a line whose letters only lie scattered comes after.
+    assert_eq!(menu_titles(&rig)[..2], ["Set fade in…", "Set fade out…"], "{:?}", menu_titles(&rig));
+    assert!(!menu_titles(&rig).contains(&"Delete items".to_string()));
+    let menu = rig.app.context_menu_rect().unwrap();
+    let texts = rig.texts_in(menu);
+    assert!(texts.contains(&"fade".to_string()), "the filter shows what was typed: {texts:?}");
+    assert!(texts.contains(&"Gain and fades › Set fade in…".to_string()), "a submenu's line says where it is: {texts:?}");
+    assert!(!texts.contains(&"Delete items".to_string()));
+    assert_eq!(menu.min, whole.min, "it keeps its top-left corner");
+    assert!(menu.width() >= whole.width() && menu.height() < whole.height(), "only its foot moves: {whole:?} {menu:?}");
+    rig.look_at("fade", menu.union(whole).expand(8.0));
+    // Emptying the filter gives the whole menu back, where it was.
+    for _ in 0..4 {
+        rig.key(Key::Backspace, NONE);
+    }
+    assert!(rig.texts_in(whole).contains(&"Gain and fades".to_string()));
+    assert_eq!(rig.app.context_menu_rect().unwrap(), whole);
+}
+
+#[test]
+fn initials_find_a_line_as_in_the_palette_and_enter_runs_the_lit_one() {
+    let mut rig = Rig::new("menu-filter-run");
+    rig.right_click(rig.at(2.0, 1, 0.6), NONE);
+    let (revision, count) = (rig.app.session().revision(), rig.items(1).len());
+    // S would split: in an open menu it is typed, and nothing else happens.
+    rig.text("sic");
+    assert_eq!((rig.app.session().revision(), rig.items(1).len()), (revision, count));
+    // The cursor is not over the item, so the split is greyed: found, but last.
+    assert_eq!(menu_titles(&rig).last().map(String::as_str), Some("Split items at cursor"), "{:?}", menu_titles(&rig));
+    rig.key(Key::Backspace, ALT);
+    rig.text("rip");
+    assert_eq!(menu_titles(&rig).first().map(String::as_str), Some("Render items in place"), "initials: {:?}", menu_titles(&rig));
+    rig.key(Key::Backspace, ALT);
+    rig.text("mute");
+    assert_eq!(menu_titles(&rig).first().map(String::as_str), Some("Mute or unmute items"));
+    rig.key(Key::Enter, NONE);
+    assert!(rig.app.context_menu().is_none());
+    assert_eq!(rig.undo_title(), Some("Mute or unmute items".into()));
+}
+
+#[test]
+fn escape_empties_the_filter_first_and_closes_the_menu_second() {
+    let mut rig = Rig::new("menu-filter-escape");
+    rig.right_click(rig.at(2.0, 1, 0.6), NONE);
+    let whole = menu_titles(&rig);
+    // A space alone does not start a filter.
+    rig.text(" ");
+    assert_eq!(menu_titles(&rig), whole);
+    rig.text("rev");
+    assert_ne!(menu_titles(&rig), whole);
+    rig.key(Key::Escape, NONE);
+    assert_eq!(menu_titles(&rig), whole);
+    rig.key(Key::Escape, NONE);
+    assert!(rig.app.context_menu().is_none());
+}
+
+#[test]
+fn a_filter_that_finds_nothing_in_the_menu_carries_what_was_typed_to_the_palette() {
+    let mut rig = Rig::new("menu-filter-palette");
+    rig.right_click(rig.at(2.0, 1, 0.6), NONE);
+    rig.text("loop");
+    assert_eq!(menu_titles(&rig), ["Nothing in this menu matches", "Search every action for “loop”"]);
+    rig.look_at("nothing", rig.app.context_menu_rect().unwrap().expand(8.0));
+    rig.key(Key::Enter, NONE);
+    assert!(rig.app.context_menu().is_none());
+    assert_eq!(rig.app.palette_field(), Some(("loop", 4)));
+    assert!(rig.app.palette().unwrap().contains(&"transport.toggle_loop"), "{:?}", rig.app.palette());
+}
