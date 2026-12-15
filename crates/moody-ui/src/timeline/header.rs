@@ -1344,7 +1344,9 @@ impl App {
 
     /// Every button of the header names itself after a rest, with its key and action.
     fn header_tips(&self, pointer: &Pointer, track: &moody_model::Track, layout: &HeaderLayout) {
-        if let Some(rect) = layout.io {
+        // A button whose list is open says nothing: its tip would lie over the list.
+        let shut = |open: Option<TrackId>| open != Some(track.id);
+        if let Some(rect) = layout.io.filter(|_| shut(self.io_list_of())) {
             self.tip(pointer, rect, "Io: its input, its sends and where it plays to", "");
         }
         let [mute, solo] = layout.buttons.map(Some);
@@ -1392,7 +1394,7 @@ impl App {
             let name = self.instrument_of(track.id).and_then(|fx| crate::mixer::fx_title(self, fx));
             self.tip(pointer, rect, name.unwrap_or_else(|| "Instrument".into()), "track.open_instrument");
         }
-        if let Some(rect) = layout.fx {
+        if let Some(rect) = layout.fx.filter(|_| shut(self.fx_list_of())) {
             // The rack lights a bar for each of the first three; the tip counts them all.
             let name = match track.props.fx.len() {
                 0 => "No fx: add one".to_string(),
@@ -1412,7 +1414,7 @@ impl App {
             };
             self.tip(pointer, rect, says, if chain == button::Chain::Frozen { "" } else { CHAIN });
         }
-        if let Some(rect) = layout.input {
+        if let Some(rect) = layout.input.filter(|_| shut(self.input_menu.as_ref().map(|m| m.track))) {
             self.tip(pointer, rect, "Input: choose another", "");
         }
         if let Some((rect, n)) = layout.more {

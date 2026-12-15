@@ -103,8 +103,9 @@ fn the_cross_at_the_end_of_a_line_in_the_headers_list_removes_that_fx_and_the_li
     assert_eq!(chain(&rig), [before[1]]);
     let list = rig.app.fx_list_layout().expect("the list stays open");
     assert_eq!(list.rows.len(), 1);
+    // The button's tip stays away while its list is open (it would lie over the list).
     let tip = rig.tip_at(rig.head(0).fx.unwrap().center());
-    assert!(tip.iter().any(|t| t == "1 fx: open the chain"), "{tip:?}");
+    assert!(!tip.iter().any(|t| t.ends_with("open the chain")), "{tip:?}");
     rig.move_to(list.rect.center(), NONE);
     // One undo step brings it back.
     rig.key(Key::Z, CMD);
@@ -166,38 +167,29 @@ fn a_line_of_the_headers_list_is_dragged_to_another_place_in_the_chain() {
 }
 
 #[test]
-fn the_headers_list_shows_the_tracks_sends_under_the_chain_and_their_cross_removes_one() {
+fn the_headers_fx_list_has_the_chain_alone_and_a_tracks_sends_are_in_its_io_list() {
     let mut rig = Rig::with_tracks("fx-list-sends", &["vocal", "verb"]);
     let ids = rig.track_ids();
-    let chip = |rig: &Rig| rig.head(0).fx.expect("the header has no fx chip");
-    rig.click(chip(&rig).center(), NONE);
-    let list = rig.app.fx_list_layout().unwrap();
-    assert!(list.sends_heading.is_none() && list.sends.is_empty(), "no sends, no part for them");
-    rig.key(Key::Escape, NONE);
-
     rig.on_track(0, "send.add", json!({ "to": ids[1].to_string() }));
-    rig.click(chip(&rig).center(), NONE);
+    let before = {
+        rig.on_track(1, "fx.add", json!({ "kind": "eq" }));
+        rig.click(rig.head(1).fx.unwrap().center(), NONE);
+        let rect = rig.app.fx_list_layout().unwrap().rect;
+        rig.key(Key::Escape, NONE);
+        rect.height()
+    };
+    // The track that sends: its list is no longer than that of one with as many fx and no send.
+    rig.on_track(0, "fx.add", json!({ "kind": "eq" }));
+    rig.click(rig.head(0).fx.expect("the header has no fx button").center(), NONE);
     let list = rig.app.fx_list_layout().unwrap();
-    assert_eq!(list.sends.len(), 1);
+    assert_eq!(list.rect.height(), before);
     let texts = rig.texts_in(list.rect);
-    for line in ["Sends", "fx-list-sends-verb", "0.0 dB"] {
-        assert!(texts.iter().any(|t| t == line), "{line}: {texts:?}");
-    }
-    rig.move_to(list.sends[0].rect.center(), NONE);
-    rig.look_at("sends", list.rect.expand(4.0));
-
-    // A right click opens the send's menu, and the list goes.
-    rig.right_click(list.sends[0].rect.center(), NONE);
-    assert_eq!(rig.menu_ids(), ["send.toggle_pre", "send.toggle_mute", "send.remove"]);
+    assert!(!texts.iter().any(|t| t == "Sends" || t.ends_with(" dB")), "{texts:?}");
+    rig.look_at("no-sends", list.rect.expand(4.0));
     rig.key(Key::Escape, NONE);
-
-    // The cross removes it, and the list stays.
-    rig.click(chip(&rig).center(), NONE);
-    let list = rig.app.fx_list_layout().unwrap();
-    rig.move_to(list.sends[0].rect.center(), NONE);
-    rig.click(list.sends[0].remove.center(), NONE);
-    assert!(rig.tracks()[0].props.sends.is_empty());
-    assert!(rig.app.fx_list_layout().is_some_and(|l| l.sends.is_empty()));
+    // The io list has it.
+    rig.click(rig.head(0).io.expect("the header has no io button").center(), NONE);
+    assert_eq!(rig.app.io_list_layout().unwrap().sends.len(), 1);
 }
 
 #[test]
@@ -272,4 +264,24 @@ fn the_switch_at_the_top_of_the_headers_list_bypasses_the_whole_chain_and_the_li
     rig.key(Key::Escape, NONE);
     rig.click(rig.head(0).fx_dot.unwrap().center(), NONE);
     assert!(!rig.tracks()[0].props.fx_bypass);
+}
+
+#[test]
+fn a_header_button_whose_list_is_open_shows_no_tooltip_over_it() {
+    let mut rig = Rig::with_tracks("fx-list-tip", &["vocal"]);
+    rig.on_track(0, "fx.add", json!({ "kind": "eq" }));
+    let fx = rig.head(0).fx.unwrap().center();
+    let tip = "1 fx: open the chain";
+    assert!(rig.tip_at(fx).iter().any(|t| t == tip), "the button at rest has its tip");
+    rig.click(fx, NONE);
+    assert!(rig.app.fx_list_layout().is_some());
+    assert!(!rig.tip_at(fx).iter().any(|t| t == tip), "no tip over the open list");
+    rig.look("open-no-tip");
+    rig.key(Key::Escape, NONE);
+    // The io button too.
+    let io = rig.head(0).io.unwrap().center();
+    assert!(rig.tip_at(io).iter().any(|t| t.starts_with("Io:")));
+    rig.click(io, NONE);
+    assert!(rig.app.io_list_layout().is_some());
+    assert!(!rig.tip_at(io).iter().any(|t| t.starts_with("Io:")));
 }
