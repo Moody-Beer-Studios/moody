@@ -350,7 +350,7 @@ pub(crate) fn set_alone(solo: &mut Project, project: &Project, track: TrackId, o
 /// lanes, for a render of `track` alone (freeze, render in place): they make no sound, but
 /// the warped items they share a plan with are there to make it, so the render hears the
 /// grains playback does.
-fn guides(project: &Project, track: TrackId) -> Vec<moody_model::Track> {
+pub(crate) fn guides(project: &Project, track: TrackId) -> Vec<moody_model::Track> {
     let Some((_, group)) = project.edit_group_of(track) else { return Vec::new() };
     let flat = project.tracks_flat();
     let warped = |t: &moody_model::Track| t.lanes.iter().any(|l| l.items.iter().any(|i| !i.warp.is_empty()));

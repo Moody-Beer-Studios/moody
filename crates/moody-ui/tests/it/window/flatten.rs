@@ -170,7 +170,7 @@ fn a_frozen_track_refuses_a_flatten() {
     let mut rig = comped("flatten-frozen");
     let track = rig.tracks()[0].clone();
     let mut props = track.props.clone();
-    props.freeze = Some(moody_model::Freeze { id: moody_model::SourceId::new(), key: "k".into() });
+    props.freeze = Some(moody_model::Freeze::new(moody_model::SourceId::new(), "k"));
     rig.app.session_mut().edit("Freeze", |t| t.apply(moody_model::Op::SetTrack { id: track.id, props })).unwrap();
     select_track(&mut rig, 0);
     rig.app.run_menu("item.flatten");

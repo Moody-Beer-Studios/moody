@@ -120,6 +120,66 @@ Every line is in `gestures/headers.rs`: the places `FX`, `IO`, `LEVEL`, `CLIP`, 
 - Frozen, the button is in the frozen colour on a tint of it, as the mock's `.tq.frz.on`. A frozen track whose
   freeze is thawed (it plays live: `FreezeState::Thawed`) has a red edge instead, which the mock has no state
   for.
+- The tooltip says what a press does, in the mock's words: *Freeze: render the chain to audio to save CPU*,
+  *Freeze the folder: render its tracks and their fx, with its own, to audio*, *Frozen: the chain is rendered
+  to audio and its fx are off. Click to unfreeze*, *Frozen: the folder's whole sub-mix plays as rendered audio.
+  Click to unfreeze*, with the key of `track.toggle_freeze`.
+
+### Freeze on folders (decided 2026-12-15, built as stage 4)
+
+A folder is a track that sums the tracks inside it. Freezing it leaves the mix as it was.
+
+- **What is rendered**, in one pass of the offline render: the folder's **own file**, the sum of everything
+  inside it through the folder's polarity and fx, taken where a track's is (before the folder's fader, pan and
+  sends); and a **tap** for every track inside, at any depth, that has a send to a track outside the folder: that
+  track's output before its fader (`Freeze::taps`, a file a track, however many sends it has).
+- **While it is frozen** nothing inside is computed: no items, no fx, no instruments, no input. The folder plays
+  its file through its fader, pan and sends, as a frozen track. A tapped track plays its file through its own
+  fader, pan and mute into the sends that leave the folder, and nowhere else: so a send before the fader and one
+  after it each take their signal where they did, and the send's level, its mute, its lane and all it feeds stay
+  live. Sends between tracks inside are in the folder's file. Its plug-ins go, as a frozen track's.
+- **What is locked**: everything inside. An edit of an item, a lane, an fx, the polarity, the format, the fader,
+  the pan, the mute, the solo, the arming or a send of a track inside is refused as a whole: *“Kick” is frozen
+  with “Drums”: unfreeze it there*. So are a track moved into the folder, out of it or deleted from it, any
+  automation of a track inside, and a send from anywhere turned to a track inside. A solo inside cannot be
+  honoured (the tracks beside it are in the same file), so it is refused as the rest. Free: the folder's own
+  fader, pan, mute, solo, sends, name and colour; of a send that leaves the folder its level, its mute and its
+  automation lane; names and colours inside; removing the folder.
+- **The key** covers every track inside: what a track's key covers, and its place in the tree, format, fader,
+  pan, mute, solo, a freeze of its own, its automation and its sends (of a send that leaves only where it is
+  taken and where it goes). A stale folder, or one with any of its files lost, plays live whole until it is
+  frozen again.
+- **A track inside that is frozen on its own** plays its file in the folder's render, and keeps its freeze: it
+  is not unfrozen while the folder is, and is as it was when the folder is unfrozen.
+- **A send into the folder from outside** (to the folder or to a track inside it) refuses the freeze: *“Drums”
+  has a track fed from outside it (“Bass” sends to “Snare”): it cannot be frozen*. The decision was to bake
+  what came in into the folder's file; that is not built, because the file would then depend on tracks outside
+  the folder (their items, fx, fader, mute, solo and all that feeds them), which the key does not cover and the
+  folder cannot keep still. See "To build".
+- **Not frozen either**: a folder with an armed track inside (*“Kick” is armed: disarm it to freeze “Drums”*; one
+  armed only by being selected is disarmed), with a track that plays to a MIDI port, or with no item in it.
+- **Latency and tails** are a track's: the render drops the latency of every file's way out, so each file lies
+  on the timeline, and a tapped track's send is delayed as a send from a track without latency is. Each file
+  runs ten seconds past the last item and is cut back to where it falls silent.
+- **Progress and cancel** are a track's: the folder's button fills, a press on it cancels, and the folder is
+  frozen as one undo step (*Freeze “Drums”*) when the last of its files is read.
+
+In the header:
+
+- **The folder**: its snowflake lit, its rack dim and its chain's dot grey, R gone with its gap kept.
+- **A track inside**: a pale snowflake (`FreezeState::With`, 0.6 of the lit one, the mock's `.tq.frz.on.up`)
+  whose press only selects and whose tooltip says *Frozen with Drums: unfreeze it there*; R gone, its gap kept;
+  the rack dim and the dot grey (*Frozen with Drums: the chain plays as rendered audio. Unfreeze it there*);
+  the level block and the pan do not answer a press, and say the same in their tooltip and the status line. M
+  and S are drawn as ever and refused in words.
+- **Its fx list**: *Frozen with Drums: the chain plays as rendered audio. Unfreeze it there.* at its top, the
+  lines dim, no *Add fx*.
+- **Its io list**: the dot and the level block of a send that leaves the folder act as ever; every other press
+  in the list does nothing and the status line says where to unfreeze (`IOLIST_FROZEN`); no cross on its sends.
+- **Automation rows**: every row of a track inside is frozen, Volume and Pan too, but the level of a send that
+  leaves the folder; the tooltip is *Frozen with Drums: this row is baked into the render. Unfreeze it there*.
+  Of the folder itself the chain's rows are frozen and Volume, Pan, Mute and its sends stay live.
+- **Items** of the tracks inside are edged in the frozen colour and named *· frozen*, as a frozen track's.
 
 ### The io list (`iolist.rs`)
 
@@ -214,6 +274,21 @@ lane's colour, the name (12 points, *Take n* unless renamed), S in the tracks' S
 - `crates/moody-ui/src/timeline/input.rs` (`PRESS_ORDER`: the edge before the grips; the pointer's shapes),
   `app/keys.rs` (Escape), `viewfile.rs` and `app/project.rs` (the width kept), `freeze.rs`
   (`draw_freeze_button`), `takes.rs` (`take_header`), `timeline/auto.rs` (`row_layout`).
+- Stage 4, freeze on folders: `moody-model/src/project.rs` (`Freeze::taps`, `FreezeTap`, `Freeze::files`,
+  `Project::frozen_above`); `moody-engine/src/freeze.rs` (`key`, `within`, `leaving`, `planned`, `refusal`,
+  `with`, `job_of`, `load`, `iced`), `plan.rs` (`compile_metered` plays `iced`'s project; `Compiler::nowhere`,
+  the bus no one sums); `moody-core/src/frozen.rs` (`Inside`, `Frozen::check`), `store.rs` (a copy takes every
+  file); `moody-plugins/src/render.rs` (no plug-ins for tracks inside); `moody-ui/src/freeze.rs` (`Freezing`,
+  `FreezeState::With`, `frozen_with`, `frozen_in`, `take_frozen`), `timeline/header.rs` (`Facts::frozen`,
+  `chain_of`, `header_tips`), `timeline/auto.rs` (`auto_layout`), `timeline/draw.rs`, `fxlist.rs`, `iolist.rs`
+  (`sends_leaving`), `app/record.rs`; `gestures/headers.rs`, `automation.rs`, `overlays.rs`, `iolist.rs`
+  (`IOLIST_FROZEN`).
+- Stage 4's tests: `moody-engine/tests/it/freeze.rs` (a frozen folder nulls against the live one, the mix and
+  what reaches the bus; the send's level and mute and the folder's fader, pan and sends still act; no fx inside
+  is made and nothing inside plays; latency inside still lines up; the key; the refusals; a track frozen on its
+  own inside), `listen.rs` (`listen-frozen-folder`); `moody-core/tests/it/freeze.rs` (the refusals with their
+  words, what stays free, undo and redo, the document); `moody-ui/tests/it/freeze.rs` (the button on a folder,
+  a track inside, the rows).
 - Tests: `tests/it/window/headers.rs` (wrap and *+n* at 48 and 68, the width trades at 196, 232, 236 and 300,
   the edge and its limits, the heights' snaps, the level's drag, double click and Escape, the thin meter, the
   frozen track without R, the track armed by its R without freeze, the clip mark),
@@ -284,8 +359,19 @@ lane's colour, the name (12 points, *Take n* unless renamed), S in the tracks' S
   folder's row shows when its tracks' lanes differ in number. With those, the button is `Slot::Lanes` on the
   folder, its rows `take_header` with the tracks' names after the take's; the rig asserts one row a pass, S
   hearing the pass on every track, and a comp made on the folder's row cutting every track.
-- **Freeze on folders**: the button on a folder freezes what plays through it. The rig asserts one file for the
-  folder and its tracks' plug-ins gone.
+- **A send into a frozen folder from outside**, baked into its file as decided on 2026-12-15: today it refuses
+  the freeze. What is missing: the job renders the folder alone, so what a track outside sends in is not there;
+  with the senders in the job, the file depends on them and on all that feeds them, at the mute and solo they
+  have then. So the key must cover those tracks (a change to any of them makes the folder stale, since they
+  cannot be locked for the folder's sake), and the design must say what a solo outside does to the render. The
+  rig would assert a folder with a return inside fed from outside nulling against live, and going stale on a
+  change of the sender.
+- **The io list of a track inside a frozen folder** draws its inert lines (the input, *Add a send*, the output
+  with the polarity and the level, a send to a track of the same folder) as live ones; only the press and the
+  tooltip say they are not. A dim state for them wants a design.
+- **A track inside with a mute lane and a send out of the folder**: the tap is taken through the lane's gate and
+  played through it again, so the few milliseconds of the gate's ramp are squared. The engine would need a tap
+  that is not gated (a kind of send a render alone has).
 - **A row with points moved to another parameter**: needs the core to say what the points become (kept by
   position between the old range and the new, or refused by kind).
 - **Arming a row to write** on its own, if the design keeps a W a row: a lane's own switch in the model and

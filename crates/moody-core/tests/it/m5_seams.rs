@@ -230,10 +230,7 @@ fn frozen_keys() -> (Session, TrackId, ItemId) {
         t.apply(Op::SetAutomation { owner: AutoOwner::Track(id), automation })
     })
     .unwrap();
-    let props = TrackProps {
-        freeze: Some(Freeze { id: SourceId::new(), key: "k".into() }),
-        ..s.project().track(id).unwrap().props.clone()
-    };
+    let props = TrackProps { freeze: Some(Freeze::new(SourceId::new(), "k")), ..s.project().track(id).unwrap().props.clone() };
     s.edit("Freeze “Keys”", |t| t.apply(Op::SetTrack { id, props })).unwrap();
     s.view_mut().selection.tracks = [id].into();
     s.view_mut().selection.items = [item_id].into();

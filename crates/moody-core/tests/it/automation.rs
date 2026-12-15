@@ -345,7 +345,7 @@ fn a_lane_is_bypassed_and_read_again_in_one_step_each_and_a_frozen_tracks_fx_lan
 
     // Frozen: the lanes of its fx are in the file, its fader's play after it.
     let mut props = s.project().track(a).unwrap().props.clone();
-    props.freeze = Some(Freeze { id: SourceId::new(), key: "k".into() });
+    props.freeze = Some(Freeze::new(SourceId::new(), "k"));
     s.edit("Freeze", |t| t.apply(Op::SetTrack { id: a, props })).unwrap();
     let why = refused(&mut s, "automation.toggle_bypass", json!({ "lane": param }));
     assert!(why.contains("frozen"), "{why}");
@@ -357,7 +357,7 @@ fn a_frozen_track_refuses_changes_to_its_fx_lanes_but_not_its_fader_lanes() {
     let (mut s, a, _, fx, _) = session();
     s.run("automation.add", json!({ "target": format!("fx:{fx}:gain") })).unwrap();
     let mut props = s.project().track(a).unwrap().props.clone();
-    props.freeze = Some(Freeze { id: SourceId::new(), key: "k".into() });
+    props.freeze = Some(Freeze::new(SourceId::new(), "k"));
     s.edit("Freeze", |t| t.apply(Op::SetTrack { id: a, props })).unwrap();
     let fx_lane = lane(&s, a, 0).id.to_string();
     let why = refused(&mut s, "automation.add_point", json!({ "lane": fx_lane, "seconds": 1.0, "value": -6.0 }));

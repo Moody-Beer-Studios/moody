@@ -146,7 +146,7 @@ fn hiding_the_track_of_the_edited_item_closes_it_and_a_frozen_track_s_notes_are_
     assert_eq!(rig.app.editor_item(), Some(id));
     // Frozen: every gesture and key of the editor is refused, saying why.
     let track = rig.tracks()[1].clone();
-    let props = TrackProps { freeze: Some(Freeze { id: SourceId::new(), key: "k".into() }), ..track.props.clone() };
+    let props = TrackProps { freeze: Some(Freeze::new(SourceId::new(), "k")), ..track.props.clone() };
     rig.app.session_mut().edit("Freeze", |t| t.apply(Op::SetTrack { id: track.id, props })).unwrap();
     rig.frame(vec![], NONE);
     let notes = rig.notes_of(id);

@@ -169,12 +169,43 @@ impl TrackProps {
 /// plays before its fader, pan and sends, so the mix still works on it. The file is the
 /// project's cache (`.moody/freeze/<id>.wav`): when it is lost or no longer fits the
 /// track (`key`), the track plays live until it is frozen again.
+///
+/// A frozen folder is the same with everything inside it in the file: the tracks in it,
+/// through their chains, faders and pans, summed through the folder's polarity and fx.
+/// Nothing inside it is computed while it is frozen. A track inside whose sends leave the
+/// folder has a file of its own (`taps`), which it plays into those sends alone.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Freeze {
     /// Names the file; not a source of the project's, so no item, relink or collect sees it.
     pub id: SourceId,
     /// What the track was when it was frozen, as `moody_engine::freeze::key` puts it.
     pub key: String,
+    /// On a folder: the tracks inside it whose sends leave it, each with its file. Written
+    /// only when there are, so documents from before folders froze read and write unchanged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub taps: Vec<FreezeTap>,
+}
+
+impl Freeze {
+    /// A freeze of a track, or of a folder nothing leaves but through its own output.
+    pub fn new(id: SourceId, key: impl Into<String>) -> Self {
+        Self { id, key: key.into(), taps: Vec::new() }
+    }
+
+    /// Every file of the freeze: its own, then its taps'.
+    pub fn files(&self) -> impl Iterator<Item = SourceId> + '_ {
+        std::iter::once(self.id).chain(self.taps.iter().map(|t| t.id))
+    }
+}
+
+/// What a track inside a frozen folder plays into the sends that leave the folder: its own
+/// output as it was before its fader, rendered to a file with the folder's. Its fader, pan
+/// and those sends then act on the file as they did on the track, so a send's level, its
+/// mute and all it feeds stay live.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FreezeTap {
+    pub track: TrackId,
+    pub id: SourceId,
 }
 
 /// The device inputs a track records from: `count` channels starting at `first` (1-based).
@@ -612,6 +643,20 @@ impl Project {
 
     pub fn track(&self, id: TrackId) -> Option<&Track> {
         self.all_tracks().into_iter().find(|t| t.id == id)
+    }
+
+    /// The frozen folder `id` is inside, if it is in one: the outermost, whose files hold
+    /// everything below it. Never the track itself.
+    pub fn frozen_above(&self, id: TrackId) -> Option<&Track> {
+        fn search<'a>(tracks: &'a [Track], id: TrackId, above: Option<&'a Track>) -> Option<Option<&'a Track>> {
+            tracks.iter().find_map(|t| {
+                if t.id == id {
+                    return Some(above);
+                }
+                search(&t.children, id, above.or(t.props.freeze.as_ref().map(|_| t)))
+            })
+        }
+        search(&self.tracks, id, None).flatten()
     }
 
     pub fn lane(&self, id: LaneId) -> Option<(&Track, &Lane)> {

@@ -5,6 +5,11 @@
 //! track become frozen, one undo step: from that frame it plays the file and its plug-ins
 //! go. A track changed while it was frozen is not frozen, and the file goes.
 //!
+//! A folder is frozen with all inside it (`moody_engine::freeze`): one render writes its
+//! file and one for each track inside whose sends leave it, and the folder is frozen when
+//! all of them are read. The tracks inside then show a pale snowflake that names the
+//! folder (`FreezeState::With`): they are unfrozen there.
+//!
 //! A frozen track whose file is lost or unreadable, or no longer fits it, plays live (its
 //! plug-ins load again) and says so in its header and the status line: freezing it again
 //! or unfreezing it settles it.
@@ -23,9 +28,8 @@ use std::time::Duration;
 /// A freeze under way: rendering, then reading the file it wrote.
 pub(crate) struct Freezing {
     pub track: TrackId,
-    id: SourceId,
-    /// The track as it was when the freeze began.
-    key: String,
+    /// What the track becomes: its files' names, and its key as it was when the freeze began.
+    freeze: Freeze,
     /// While it renders; none once the file is being read.
     task: Option<RenderTask>,
 }
@@ -52,6 +56,8 @@ pub enum FreezeState {
     Frozen,
     /// Frozen, but playing live, with why.
     Thawed(String),
+    /// Inside a frozen folder of this name: in its files, and unfrozen there.
+    With(String),
 }
 
 impl App {
@@ -70,6 +76,12 @@ impl App {
         };
         if tracks.is_empty() {
             self.message = "select a track, or name one".into();
+            return;
+        }
+        // A track inside a frozen folder is in its files: the folder is the one to unfreeze.
+        let (inside, tracks): (Vec<TrackId>, Vec<TrackId>) = tracks.into_iter().partition(|t| self.frozen_with(*t).is_some());
+        if let (Some(why), true) = (inside.first().and_then(|t| self.frozen_with(*t)), tracks.is_empty()) {
+            self.message = why;
             return;
         }
         match id {
@@ -93,6 +105,18 @@ impl App {
         }
     }
 
+    /// What a track inside a frozen folder says of itself, when `track` is one.
+    pub(crate) fn frozen_with(&self, track: TrackId) -> Option<String> {
+        let project = self.session.project();
+        let folder = project.frozen_above(track)?;
+        Some(freeze::with(&project.track(track)?.props.name, &folder.props.name))
+    }
+
+    /// The frozen folder `track` is inside, by its name.
+    pub(crate) fn frozen_in(&self, track: TrackId) -> Option<String> {
+        self.session.project().frozen_above(track).map(|folder| folder.props.name.clone())
+    }
+
     fn is_frozen(&self, track: TrackId) -> bool {
         self.session.project().track(track).is_some_and(|t| t.props.freeze.is_some())
     }
@@ -105,6 +129,9 @@ impl App {
     pub fn freeze_state(&self, track: TrackId) -> FreezeState {
         if let Some(job) = self.freezing(track) {
             return FreezeState::Freezing(job.task.as_ref().map_or(1.0, |t| t.fraction() as f32));
+        }
+        if let Some(folder) = self.frozen_in(track) {
+            return FreezeState::With(folder);
         }
         match (self.is_frozen(track), self.freezes.live.get(&track)) {
             (true, Some(why)) => FreezeState::Thawed(why.clone()),
@@ -128,7 +155,13 @@ impl App {
             return;
         }
         // Armed only by being selected, as the track to freeze is: that is not in the way.
-        self.disarm_selected(track);
+        // Nor on the tracks inside a folder, which freeze with it.
+        let project = self.session.project();
+        let inside: Vec<TrackId> =
+            project.track(track).map_or(Vec::new(), |t| freeze::within(t).iter().map(|(t, _)| t.id).collect());
+        for id in std::iter::once(track).chain(inside) {
+            self.disarm_selected(id);
+        }
         if let Some(why) = freeze::refusal(self.session.project(), track) {
             self.message = why;
             return;
@@ -137,14 +170,17 @@ impl App {
         self.store_plugin_states();
         let project = self.session.project();
         let Some(t) = project.track(track) else { return };
-        let key = freeze::key(project, t);
-        let id = SourceId::new();
+        let planned = freeze::planned(project, t);
         // The rate it plays at, so that it plays back without a resampler.
         let rate = self.engine.rate().or(project.record_rate).unwrap_or(48_000);
-        match freeze::job(project, track, id, &store.freeze_dir(), rate, &self.media) {
+        // As it is heard: a track inside frozen on its own plays its file, or live when
+        // that is lost.
+        let live: Vec<TrackId> = self.freezes.live.keys().copied().collect();
+        let heard = freeze::heard(project, &live);
+        match freeze::job_of(&heard, track, &planned, &store.freeze_dir(), rate, &self.media) {
             Ok(job) => {
                 let task = RenderTask::start(&self.plugins, job, true);
-                self.freezes.jobs.push(Freezing { track, id, key, task: Some(task) });
+                self.freezes.jobs.push(Freezing { track, freeze: planned, task: Some(task) });
             }
             Err(why) => self.message = why,
         }
@@ -158,7 +194,7 @@ impl App {
                 // Written and being read: it is let go when it is in.
                 None => {
                     if let Some(store) = &store {
-                        let _ = std::fs::remove_file(freeze::path(&store.freeze_dir(), job.id));
+                        job.freeze.files().for_each(|id| _ = std::fs::remove_file(freeze::path(&store.freeze_dir(), id)));
                     }
                 }
             }
@@ -178,30 +214,46 @@ impl App {
             let Some(task) = &mut job.task else { continue };
             task.tick(may_load);
             if task.is_done() {
-                let outcome = task.results().first().cloned().flatten().map(|r| (r.outcome, r.path));
+                // Every file of it, the first that was not written saying how it ended.
+                let results: Option<Vec<_>> = task.results().iter().cloned().collect();
+                let outcome = results.map(|all| {
+                    let failed = all.iter().find(|r| r.outcome != Outcome::Wrote).map(|r| r.outcome.clone());
+                    (failed.unwrap_or(Outcome::Wrote), all.into_iter().map(|r| r.path).collect::<Vec<_>>())
+                });
                 ended.push((n, outcome));
             }
         }
         for (n, outcome) in ended.into_iter().rev() {
             let name = self.track_name(self.freezes.jobs[n].track);
             match outcome {
-                Some((Outcome::Wrote, path)) => {
+                Some((Outcome::Wrote, paths)) => {
                     let job = &mut self.freezes.jobs[n];
                     job.task = None;
-                    self.freezes.reading.insert(job.id);
-                    self.loader.load(job.id, path, job.id.to_string());
+                    for (id, path) in job.freeze.files().zip(paths) {
+                        self.freezes.reading.insert(id);
+                        self.loader.load(id, path, id.to_string());
+                    }
                 }
                 Some((Outcome::Failed(why), _)) => {
-                    self.freezes.jobs.remove(n);
+                    self.drop_freeze(n);
                     self.message = format!("“{name}” is not frozen: {why}");
                 }
                 Some((Outcome::Cancelled, _)) | None => {
-                    self.freezes.jobs.remove(n);
+                    self.drop_freeze(n);
                     self.message = format!("Freezing “{name}” cancelled");
                 }
             }
         }
         ctx.request_repaint_after(Duration::from_millis(50));
+    }
+
+    /// Forgets job `n`, which did not end well, with the files it did write: of a folder's
+    /// several, some may be whole.
+    fn drop_freeze(&mut self, n: usize) {
+        let job = self.freezes.jobs.remove(n);
+        if let Some(store) = self.store() {
+            job.freeze.files().for_each(|id| _ = std::fs::remove_file(freeze::path(&store.freeze_dir(), id)));
+        }
     }
 
     fn track_name(&self, track: TrackId) -> String {
@@ -215,7 +267,11 @@ impl App {
             return Err(loaded);
         }
         let id = loaded.id;
-        let job = self.freezes.jobs.iter().position(|j| j.id == id && j.task.is_none()).map(|n| self.freezes.jobs.remove(n));
+        // The freeze it is a file of, taken once the last of its files is in.
+        let of = self.freezes.jobs.iter().position(|j| j.task.is_none() && j.freeze.files().any(|f| f == id));
+        let failed = loaded.result.is_err();
+        let last = of.is_some_and(|n| self.freezes.jobs[n].freeze.files().all(|f| f == id || !self.freezes.reading.contains(&f)));
+        let job = of.filter(|_| last || failed).map(|n| self.freezes.jobs.remove(n));
         match loaded.result {
             Ok((mut audio, peaks)) => {
                 freeze::trim(&mut audio);
@@ -225,7 +281,7 @@ impl App {
                 self.synced = None;
             }
             Err(why) => {
-                if job.is_none() {
+                if of.is_none() {
                     self.freezes.lost.insert(id, why);
                     self.synced = None;
                     return Ok(());
@@ -243,18 +299,19 @@ impl App {
         let name = self.track_name(job.track);
         let project = self.session.project();
         let now = project.track(job.track);
-        let fits = self.media.get(job.id).is_some() && now.is_some_and(|t| freeze::key(project, t) == job.key);
+        let read = job.freeze.files().all(|id| self.media.get(id).is_some());
+        let fits = read && now.is_some_and(|t| freeze::key(project, t) == job.freeze.key);
         let frozen = now.is_some_and(|t| t.props.freeze.is_some()) && !self.freezes.live.contains_key(&job.track);
         if !fits || frozen {
             if let Some(store) = self.store() {
-                let _ = std::fs::remove_file(freeze::path(&store.freeze_dir(), job.id));
+                job.freeze.files().for_each(|id| _ = std::fs::remove_file(freeze::path(&store.freeze_dir(), id)));
             }
             if now.is_some() && !fits {
                 self.message = format!("“{name}” changed while it was being frozen: it is not frozen");
             }
             return;
         }
-        let props = TrackProps { freeze: Some(Freeze { id: job.id, key: job.key }), ..now.expect("checked").props.clone() };
+        let props = TrackProps { freeze: Some(job.freeze), ..now.expect("checked").props.clone() };
         let title = format!("Freeze “{name}”");
         if let Err(e) = self.session.edit(&title, |t| t.apply(Op::SetTrack { id: job.track, props })) {
             self.message = e.to_string();
@@ -266,8 +323,13 @@ impl App {
     /// says once which tracks play live and why.
     pub(crate) fn heard_project(&mut self) -> Option<Project> {
         let project = self.session.project();
-        let frozen: Vec<(TrackId, SourceId)> =
-            project.all_tracks().iter().filter_map(|t| Some((t.id, t.props.freeze.as_ref()?.id))).collect();
+        // Every file of every freeze: a folder with one of its files lost plays live whole.
+        let frozen: Vec<(TrackId, SourceId)> = project
+            .all_tracks()
+            .iter()
+            .filter_map(|t| Some((t.id, t.props.freeze.as_ref()?)))
+            .flat_map(|(t, f)| f.files().map(move |id| (t, id)))
+            .collect();
         if frozen.is_empty() {
             self.freezes.live.clear();
             return None;
@@ -326,6 +388,11 @@ impl App {
             FreezeState::Thawed(_) => {
                 button::head_icon(painter, rect, HeadIcon::Freeze, Look { fill: live.fill, ink: t.frozen });
                 button::edge(painter, rect, 4.0, t.armed);
+            }
+            // Pale: frozen, but not here (`.tq.frz.on.up`).
+            FreezeState::With(_) => {
+                let pale = Look { fill: frost.fill.gamma_multiply(0.6), ink: frost.ink.gamma_multiply(0.6) };
+                button::head_icon(painter, rect, HeadIcon::Freeze, pale)
             }
         }
     }

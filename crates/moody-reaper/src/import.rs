@@ -442,7 +442,7 @@ fn track(chunk: &Chunk, index: usize, cx: &mut Cx) -> Track {
     }
     items(chunk, kept, &mut t, cx);
     if let Some(f) = frozen {
-        t.props.freeze = Some(Freeze { id: SourceId::new(), key: String::new() });
+        t.props.freeze = Some(Freeze::new(SourceId::new(), ""));
         cx.renders.push(Render { track: t.id, file: cx.path(&f.file), at: f.at });
     }
     t

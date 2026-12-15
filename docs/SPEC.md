@@ -45,7 +45,7 @@ marked *(UI)*.
 | T-4 | Per-track phase invert | 3 |
 | T-5 | Per-track hardware output assignment | 3 |
 | T-6 | Duplicate track with and without content | 2 |
-| T-7 | Freeze / unfreeze from the track header; frozen tracks unload their plugins | 3 |
+| T-7 | Freeze / unfreeze from the track header, a folder with the tracks inside it; frozen tracks unload their plugins | 3 |
 | T-8 | Visibility sets: save, recall, bind to keys; mixer follows | 4 |
 | T-9 | Track colour, name, and a height of its own set by dragging the header's lower edge; multi-select edits apply to all selected | 2 |
 | T-10 | Hide and show single tracks; hidden tracks keep playing, and the track list says how many are hidden and brings them back | 4 |

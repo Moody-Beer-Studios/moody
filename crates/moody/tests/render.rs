@@ -286,7 +286,7 @@ fn moody_render_plays_a_frozen_track_from_its_file_without_its_plugins_and_live_
     run(&job, &plan, &Progress::default(), &[], |_, r| results.push(r));
     assert_eq!(results[0].outcome, Outcome::Wrote);
     let key = moody_engine::freeze::key(&project, project.track(keys).unwrap());
-    props.freeze = Some(Freeze { id, key });
+    props.freeze = Some(Freeze::new(id, key));
     Op::SetTrack { id: keys, props }.apply(&mut project).unwrap();
     song.store.save(&project).unwrap();
 

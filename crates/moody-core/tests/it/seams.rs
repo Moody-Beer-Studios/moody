@@ -240,7 +240,7 @@ fn a_folder_holding_items_of_its_own_is_edited_with_its_group() {
     assert_eq!(items(&k.s, k.drums).len(), 2, "the folder's own item was split with its group");
     // Frozen tracks are refused by name; a folder cannot be frozen, so this is all it needs.
     let mut props = track(&k.s, k.oh).props.clone();
-    props.freeze = Some(Freeze { id: SourceId::new(), key: "k".into() });
+    props.freeze = Some(Freeze::new(SourceId::new(), "k"));
     k.s.edit("Freeze", |t| t.apply(Op::SetTrack { id: k.oh, props })).unwrap();
     select(&mut k.s, k.drums, 0);
     let refused = k.s.run("item.toggle_mute", Value::Null).unwrap_err().to_string();

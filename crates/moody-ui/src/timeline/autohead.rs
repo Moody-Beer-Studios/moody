@@ -474,8 +474,13 @@ impl App {
     fn auto_head_tips(&self, pointer: &crate::pointer::Pointer, row: &AutoRowLayout, lane: &AutoLane, mode: AutoMode) {
         const FROZEN: &str = "Frozen: this row is baked into the render. Unfreeze to change it";
         if row.frozen {
+            // Inside a frozen folder it is the folder that is unfrozen.
+            let says = match self.frozen_in(row.track) {
+                Some(folder) => format!("Frozen with {folder}: this row is baked into the render. Unfreeze it there"),
+                None => FROZEN.into(),
+            };
             for rect in [row.dot, row.name, row.write, row.bar.expand2(vec2(0.0, 4.0))] {
-                self.tip(pointer, rect, FROZEN, "");
+                self.tip(pointer, rect, says.clone(), "");
             }
         } else {
             let dot = if lane.bypass { "Switch this row on" } else { "Bypass this row: the parameter stays where it is" };

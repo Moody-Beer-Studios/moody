@@ -42,7 +42,9 @@ pub struct Run {
 pub fn refusal(project: &Project, track: TrackId) -> Option<String> {
     let Some(t) = project.track(track) else { return Some("the track is gone".into()) };
     let name = &t.props.name;
-    if t.props.freeze.is_some() {
+    if let Some(above) = project.frozen_above(track) {
+        Some(freeze::with(name, &above.props.name))
+    } else if t.props.freeze.is_some() {
         Some(format!("“{name}” is frozen: unfreeze it to render its items in place"))
     } else if t.is_click() {
         Some(format!("“{name}” is a click track: its clicks are the song's, not rendered in place"))

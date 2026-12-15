@@ -4,7 +4,7 @@
 //! it frozen without loading its plug-ins, unfreezing brings them back with their settings,
 //! and a lost file leaves the track playing live.
 
-use eframe::egui::{Key, Rect};
+use eframe::egui::{self, Key, Rect};
 use moody_model::{FxKind, TrackId};
 
 use crate::rig::*;
@@ -322,4 +322,187 @@ fn a_frozen_tracks_chain_cannot_be_switched_from_its_dot_nor_its_list_and_both_s
     assert!(!rig.tracks()[0].props.fx_bypass && rig.app.fx_list_layout().is_some());
     assert_eq!(rig.undo_title(), undo);
     rig.look_at("frozen-list", list.rect.union(rig.head(0).rect).expand(6.0));
+}
+
+/// A window with a folder to freeze: "drums" (a limiter) with "kick" (an eq, and a row for its volume)
+/// and "snare" (which sends to "room") inside it, and "room" beside it. Rows 0 to 3; the
+/// folder's own volume has a row too. Every row tall enough for its second line.
+fn kit(test: &str) -> (Rig, [TrackId; 4]) {
+    let names = ["drums", "kick", "snare", "room"];
+    let mut rig = Rig::simulated(test, names.iter().map(|n| wav(&format!("{test}-{n}.wav"))).collect());
+    let ids: [TrackId; 4] = rig.track_ids().try_into().unwrap();
+    let [drums, kick, snare, room] = ids;
+    let run = |rig: &mut Rig, tracks: &[TrackId], action: &str, args: serde_json::Value| {
+        rig.app.session_mut().view_mut().selection.tracks = tracks.iter().copied().collect();
+        rig.app.session_mut().run(action, args).unwrap();
+    };
+    run(&mut rig, &[kick, snare], "track.move_into", serde_json::json!({ "parent": drums.to_string() }));
+    run(&mut rig, &[kick], "fx.add", serde_json::json!({ "kind": "eq" }));
+    run(&mut rig, &[drums], "fx.add", serde_json::json!({ "kind": "limiter" }));
+    run(&mut rig, &[snare], "send.add", serde_json::json!({ "to": room.to_string(), "db": -6.0 }));
+    run(&mut rig, &[kick], "automation.add", serde_json::json!({ "target": "gain" }));
+    run(&mut rig, &[drums], "automation.add", serde_json::json!({ "target": "gain" }));
+    rig.select_no_tracks();
+    assert_eq!(rig.track_ids(), ids, "the folder first, its tracks under it");
+    (rig, ids)
+}
+
+#[test]
+fn the_freeze_button_on_a_folder_freezes_it_with_its_tracks_and_unfreezes_it() {
+    let (mut rig, [drums, kick, snare, room]) = kit("freeze-folder");
+    let name = |rig: &Rig, row: usize| rig.tracks()[row].props.name.clone();
+    let live = listen(&mut rig);
+    let tip = rig.tip_at(rig.head(0).freeze.unwrap().center());
+    assert!(tip.iter().any(|t| t.starts_with("Freeze the folder: render its tracks and their fx")), "{tip:?}");
+    let button = freeze_button(&mut rig, 0);
+    rig.click(button.center(), NONE);
+    assert!(matches!(rig.app.freeze_state(drums), moody_ui::FreezeState::Freezing(_)), "{}", rig.app.message());
+    until_frozen(&mut rig, drums);
+    assert_eq!(rig.undo_title(), Some(format!("Freeze “{}”", name(&rig, 0))));
+    let freeze = rig.tracks()[0].props.freeze.clone().unwrap();
+    assert_eq!(freeze.taps.iter().map(|t| t.track).collect::<Vec<_>>(), [snare], "a file for the track that sends out");
+    let with = moody_ui::FreezeState::With(name(&rig, 0));
+    assert_eq!((rig.app.freeze_state(kick), rig.app.freeze_state(snare)), (with.clone(), with));
+    assert_eq!(rig.app.freeze_state(room), moody_ui::FreezeState::Live);
+    // It sounds as it did, the send to the bus with it.
+    let frozen = listen(&mut rig);
+    let (a, b) = (peak(&live), peak(&frozen));
+    assert!(a > 0.1 && (a - b).abs() < 1e-3, "it sounds as it did: {a} then {b}");
+    let tip = rig.tip_at(rig.head(0).freeze.unwrap().center());
+    assert!(tip.iter().any(|t| t.starts_with("Frozen: the folder's whole sub-mix plays as rendered audio")), "{tip:?}");
+
+    // Unfrozen from the same button: all of it is live again, as one undo step.
+    let button = freeze_button(&mut rig, 0);
+    rig.click(button.center(), NONE);
+    rig.wait(0.05);
+    assert!(rig.tracks()[0].props.freeze.is_none(), "{}", rig.app.message());
+    assert_eq!(rig.app.freeze_state(kick), moody_ui::FreezeState::Live);
+    assert!(rig.head(1).arm.is_some());
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.tracks()[0].props.freeze, Some(freeze), "undo freezes it again, with its files");
+}
+
+#[test]
+fn a_track_inside_a_frozen_folder_shows_that_it_is_frozen_there_and_only_its_send_out_still_answers() {
+    let (mut rig, [drums, kick, snare, _]) = kit("freeze-inside");
+    let folder = rig.tracks()[0].props.name.clone();
+    let live = (rig.head(0), rig.head(1));
+    assert!(live.1.arm.is_some());
+    let button = freeze_button(&mut rig, 0);
+    rig.click(button.center(), NONE);
+    until_frozen(&mut rig, drums);
+    rig.select_no_tracks();
+    let said = format!("Frozen with {folder}: unfreeze it there");
+
+    // The header: R goes and its gap stays, the snowflake stays and its press does nothing.
+    let head = rig.head(1);
+    let xs = |r: Rect| (r.left(), r.right());
+    assert!(head.arm.is_none(), "{head:?}");
+    assert_eq!(
+        (head.buttons.map(xs), xs(head.level)),
+        (live.1.buttons.map(xs), xs(live.1.level)),
+        "the columns keep their place"
+    );
+    let snowflake = head.freeze.expect("a track inside keeps its snowflake");
+    assert!(rig.tip_at(snowflake.center()).contains(&said));
+    let before = rig.app.session().project().clone();
+    rig.click(snowflake.center(), NONE);
+    rig.wait(0.05);
+    assert_eq!(rig.app.freeze_state(kick), moody_ui::FreezeState::With(folder.clone()));
+    assert!(rig.app.message().ends_with(&format!("is frozen with “{folder}”: unfreeze it there")), "{}", rig.app.message());
+    // Its rack is dim and its chain's dot grey, as the folder's own: neither switches.
+    for (row, says) in [
+        (0, "Frozen: the chain plays as rendered audio. Unfreeze to switch it".to_string()),
+        (1, format!("Frozen with {folder}: the chain plays as rendered audio. Unfreeze it there")),
+    ] {
+        let dot = rig.head(row).fx_dot.expect("a chain with an fx has its dot");
+        assert!(rig.tip_at(dot.center()).contains(&says), "row {row}");
+        rig.click(dot.center(), NONE);
+        assert!(!rig.tracks()[row].props.fx_bypass, "row {row}");
+    }
+    rig.select_no_tracks();
+    // Its level block and its pan do not answer a drag, and say why.
+    let head = rig.head(1);
+    rig.drag(head.level.center(), head.level.center() + egui::vec2(-30.0, 0.0), NONE);
+    if let Some(pan) = head.pan {
+        rig.drag(pan.center(), pan.center() + egui::vec2(0.0, -20.0), NONE);
+        assert!(rig.tip_at(pan.center()).contains(&said));
+    }
+    assert!(rig.tip_at(head.level.center()).contains(&said));
+    // M and S are refused in words: a solo inside cannot be honoured.
+    for button in head.buttons {
+        rig.click(button.center(), NONE);
+        assert!(rig.app.message().contains("is frozen with"), "{}", rig.app.message());
+    }
+    assert_eq!(*rig.app.session().project(), before, "nothing of it changed");
+    rig.select_no_tracks();
+
+    // Its items are drawn as a frozen track's.
+    assert!(rig.texts_in(rig.item_rect(1, 0)).iter().any(|t| t.ends_with("· frozen")), "{:?}", rig.texts_in(rig.item_rect(1, 0)));
+    assert!(!rig.texts_in(rig.item_rect(3, 0)).iter().any(|t| t.ends_with("· frozen")));
+
+    // Its fx list says where it is frozen and offers no "Add fx".
+    rig.click(rig.head(1).fx.unwrap().center(), NONE);
+    let list = rig.app.fx_list_layout().expect("the fx list is open");
+    assert!(list.frozen.is_some() && list.add.is_none(), "{list:?}");
+    let texts = rig.texts_in(list.rect).join(" ");
+    assert!(texts.contains(&format!("Frozen with {folder}: the chain plays as rendered")), "{texts}");
+    assert!(!texts.contains("Add fx"), "{texts}");
+    rig.key(Key::Escape, NONE);
+
+    // The io list of the track that sends out: the send's dot and level still act.
+    rig.click(rig.head(2).io.unwrap().center(), NONE);
+    let list = rig.app.io_list_layout().expect("the io list is open");
+    let send = |rig: &Rig| rig.tracks()[2].props.sends[0].clone();
+    assert_eq!((send(&rig).gain_db, send(&rig).mute), (-6.0, false));
+    let level = list.sends[0].level;
+    rig.drag(level.center(), level.center() + egui::vec2(20.0, 0.0), NONE);
+    assert!(send(&rig).gain_db > -6.0, "the level of a send that leaves the folder is free: {}", send(&rig).gain_db);
+    rig.click(list.sends[0].dot.center(), NONE);
+    assert!(send(&rig).mute, "and so is its mute: {}", rig.app.message());
+    rig.click(list.sends[0].dot.center(), NONE);
+    // Everything else in it is inert, and says why.
+    let before = rig.app.session().project().clone();
+    let list = rig.app.io_list_layout().unwrap();
+    rig.click(list.phase.center(), NONE);
+    rig.drag(list.level.center(), list.level.center() + egui::vec2(-20.0, 0.0), NONE);
+    rig.click(list.add.unwrap().center(), NONE);
+    let list = rig.app.io_list_layout().expect("the list stays open");
+    assert!(list.dests.is_empty(), "no send is added from inside a frozen folder");
+    assert_eq!(*rig.app.session().project(), before, "{}", rig.app.message());
+    assert!(rig.tip_at(list.phase.center()).contains(&said));
+    rig.key(Key::Escape, NONE);
+    let _ = snare;
+}
+
+#[test]
+fn the_automation_rows_inside_a_frozen_folder_are_frozen_and_the_folders_own_volume_stays_live() {
+    let (mut rig, [drums, kick, ..]) = kit("freeze-rows");
+    let folder = rig.tracks()[0].props.name.clone();
+    for id in [drums, kick] {
+        if !rig.auto_rows().iter().any(|r| r.track == id) {
+            rig.app.session_mut().run("automation.toggle", serde_json::json!({ "track": id.to_string() })).unwrap();
+            rig.wait(0.05);
+        }
+    }
+    let row_of = |rig: &Rig, track: TrackId| rig.auto_rows().into_iter().find(|r| r.track == track).expect("its row is shown");
+    assert!(!row_of(&rig, kick).frozen && !row_of(&rig, drums).frozen);
+    let button = freeze_button(&mut rig, 0);
+    rig.click(button.center(), NONE);
+    until_frozen(&mut rig, drums);
+    rig.select_no_tracks();
+    // Volume of a track inside is in the folder's files; the folder's own plays after them.
+    let (inside, own) = (row_of(&rig, kick), row_of(&rig, drums));
+    assert!(inside.frozen, "{inside:?}");
+    assert!(!own.frozen, "{own:?}");
+    let tip = rig.tip_at(inside.name.center());
+    let said = format!("Frozen with {folder}: this row is baked into the render. Unfreeze it there");
+    assert!(tip.contains(&said), "{tip:?}");
+    // A press on its dot switches nothing; the folder's own row still takes a point.
+    let before = rig.app.session().project().clone();
+    rig.click(inside.dot.center(), NONE);
+    rig.double_click(inside.plot.center());
+    assert_eq!(*rig.app.session().project(), before, "{}", rig.app.message());
+    rig.click(own.dot.center(), NONE);
+    assert!(rig.tracks()[0].automation.lanes[0].bypass, "{}", rig.app.message());
 }

@@ -447,11 +447,28 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   track. An edit of what the file holds (items, takes, comps, fx and their parameters,
   polarity, arming) is refused as a whole, in the status line: "“Bass” is frozen: unfreeze
   it to change it". Unfreezing is one undo step; the plug-ins load with the settings they
-  had. Folders, tracks fed by sends (heard twice), armed tracks and empty ones are not
+  had. Tracks fed by sends (heard twice), armed tracks and empty ones are not
   frozen, saying why. A frozen track whose file is lost, unreadable or no longer fits it
   plays live (its plug-ins load), its button edged in the record colour, and the status
   line says so; the button then freezes it again. Frozen tracks stay frozen through a save,
   an open and *Open a copy* (their files linked across).
+
+  **A folder** (2026-12-15) freezes with every track inside it, at any depth, and leaves
+  the mix as it was. One render writes a file for the folder's own output (the sum of what
+  is inside through the folder's polarity and fx, before its fader, pan and sends) and one
+  for every track inside that sends to a track outside the folder: that track's output
+  before its fader. Frozen, nothing inside is computed and its plug-ins are unloaded; the
+  folder plays its file as a frozen track does, and a track that sends out plays its own
+  through its fader and pan into those sends alone, so each takes its signal where it did
+  and its level, its mute and what it feeds stay live. Everything inside is locked, fader,
+  pan, mute and solo too (a solo inside cannot be honoured: the tracks beside it are in
+  the same file), and no track comes into the folder or leaves it: "“Kick” is frozen with
+  “Drums”: unfreeze it there". The tracks inside show a pale snowflake that names the
+  folder. Free are the folder's own fader, pan, mute, solo and sends, and the level, mute
+  and lane of a send that leaves it. A track inside frozen on its own plays its file in
+  the folder's and is as it was when the folder is unfrozen. Not frozen: a folder with an
+  armed track inside, and one that a track outside sends into (what came in would be in
+  the file, and its sender is not the folder's to keep still).
 - **Folder overview** (built; a rubber band does not take blocks). A folder's row shows what is inside it: a
   block wherever a track under it, at any depth, has an item. A block is in the folder's
   colour, dimmer than an item and without a name, and in it each track inside is one thin

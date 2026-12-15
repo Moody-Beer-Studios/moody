@@ -18,6 +18,7 @@ pub(crate) const IOLIST_PHASE: Place = Place(Z, "Polarity button before the outp
 pub(crate) const IOLIST_OUT: Place = Place(Z, "Where the track plays to");
 pub(crate) const IOLIST_LEVEL: Place = Place(Z, "The track's own level block");
 pub(crate) const IOLIST_REST: Place = Place(Z, "Io list elsewhere");
+pub(crate) const IOLIST_FROZEN: Place = Place(Z, "Line of a track inside a frozen folder");
 
 /// The two kinds of level block.
 const LEVELS: &[Place] = &[IOLIST_SEND_LEVEL, IOLIST_LEVEL];
@@ -33,6 +34,7 @@ const ACTED: &[Place] = &[
     IOLIST_PHASE,
     IOLIST_OUT,
     IOLIST_REST,
+    IOLIST_FROZEN,
 ];
 const ALL: &[Place] = &[
     IOLIST_INPUT,
@@ -47,6 +49,7 @@ const ALL: &[Place] = &[
     IOLIST_OUT,
     IOLIST_LEVEL,
     IOLIST_REST,
+    IOLIST_FROZEN,
 ];
 
 const PLAIN: Keys = Keys::PLAIN.free(CMD | ALT | CTRL);
@@ -60,12 +63,12 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("While the choice is open; the input it has is in the accent and ticked"),
     // The sends.
     on(&[IOLIST_SEND_DOT], Click, Keys::ANY, "Switches that send off, or back on, as one undo step. On the press; the list stays open.")
-        .when("Full while the send is on; a ring while it is off, its name struck through and its level dim"),
+        .when("Full while the send is on; a ring while it is off, its name struck through and its level dim. On a track inside a frozen folder only the dot of a send that leaves the folder"),
     nothing(&[IOLIST_SEND_NAME], Click, Keys::ANY, "the name only says where the send goes; the press stays the list's"),
     on(&[IOLIST_SEND_NAME, IOLIST_OUT], Hover, Keys::ANY, "The name goes amber and the header of the track it goes to is outlined in amber.")
         .when("A send's target; the folder a track plays through. A top-level track's output outlines nothing"),
     on(&[IOLIST_SEND_LEVEL], Drag, PLAIN, "Sets the level of that send, as one undo step, to a tenth of a dB: right is louder, on the level block's law over its 96 points, measured from the press; written to its automation lane when that is being written.")
-        .when("After the send's name: a level block as the track's own, its fill what the send passes on")
+        .when("After the send's name: a level block as the track's own, its fill what the send passes on. On a track inside a frozen folder only the level of a send that leaves the folder")
         .cursor("ResizeHorizontal"),
     on(&[IOLIST_LEVEL], Drag, PLAIN, "Sets the volume of the track, which becomes the selection, as one undo step, to a tenth of a dB: the same value as the level block of its header, dragged the same way.")
         .when("At the end of the output's line")
@@ -90,6 +93,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[IOLIST_OUT], Click, Keys::ANY, "On a top-level track: closes the list and asks in the palette for the device outputs the track plays to, or the master. On a track in a folder nothing: it plays through the folder.")
         .when("'→ Master', the outputs of its own, or the folder's name"),
     nothing(&[IOLIST_REST], Click, Keys::ANY, "the heading, the words and what the track gets only say; the press stays the list's. A press beside the list closes it and goes to what it lands on"),
+    nothing(&[IOLIST_FROZEN], Click, Keys::ANY, "on a track inside a frozen folder its input, its polarity, its own level, its output, Add a send and the sends to tracks of the same folder are in the folder's files: the press stays the list's and the status line says where to unfreeze. The dot and the level of a send that leaves the folder act as ever"),
     // What holds for all of them.
     on(ACTED, Escape, Keys::ANY, "Takes nothing back, as the press has acted or does nothing: Escape closes the list."),
     nothing(ALL, Right, Keys::ANY, "the right button is not read there; it goes no further"),

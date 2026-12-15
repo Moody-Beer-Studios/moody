@@ -30,6 +30,8 @@ Header's freeze
 
 The button is its own progress bar: it fills in the frost colour while a track freezes and in the accent while items render in place, and a click on it cancels. A frozen track whose file was lost is outlined in the record colour.
 
+A folder freezes too (2026-12-15), with every track inside it: its button fills the same way, and the tracks inside then show a pale snowflake that names the folder and does nothing when pressed. What is rendered, what stays live and what is refused is in [the track header's details](strips.md), "Freeze on folders".
+
 **Decided here**
 
 - The mock still uses a toast for things it cannot act out. The app has none and this design adds none.

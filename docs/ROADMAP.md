@@ -506,7 +506,8 @@ returns on the next open.
 **Known gaps (channel formats)**: no tracks wider than stereo; a plug-in passes its input
 through for a frame or two while it is laid out again.
 
-**Known gaps (freeze)**: folders, tracks fed by sends and armed tracks are not frozen; a
+**Known gaps (freeze)**: tracks fed by sends, folders a track outside sends into and armed
+tracks are not frozen (folders freeze since 2026-12-15, DESIGN §6); a
 frozen file is rendered from 0 and holds up to ten seconds of tail, cut back to where it
 falls silent; a render of a range past which a frozen track has audio plays its file on
 into the tail rather than only its fx's tails; frozen files no track uses are never

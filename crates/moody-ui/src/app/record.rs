@@ -517,8 +517,9 @@ impl App {
         if self.arm_seen.as_ref() == Some(&selected) {
             return;
         }
-        let takes =
-            |id: &TrackId| project.track(*id).is_some_and(|t| t.children.is_empty() && !t.is_click() && t.props.freeze.is_none());
+        // Nor a track inside a frozen folder, which is in the folder's files.
+        let live = |t: &moody_model::Track| t.props.freeze.is_none() && project.frozen_above(t.id).is_none();
+        let takes = |id: &TrackId| project.track(*id).is_some_and(|t| t.children.is_empty() && !t.is_click() && live(t));
         let want: Vec<TrackId> = self.session.armed_with(selected.iter().copied().collect()).into_iter().filter(takes).collect();
         let mut changes: Vec<(TrackId, bool)> =
             self.arm_selected.iter().filter(|id| !want.contains(id)).map(|id| (*id, false)).collect();

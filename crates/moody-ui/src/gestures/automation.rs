@@ -39,16 +39,16 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[HEAD, ADD_ROW], Click, Keys::ANY, "Selects the row's track alone and makes it the one a ⇧-click extends from, on the press.")
         .when("Where none of the header's controls is; ⌘ and ⇧ do not add as they do on a track's header. The row under a track's automation rows, header and lane alike"),
     nothing(&[HEAD, ADD_ROW], Drag, Keys::ANY, "an automation row's header is not dragged"),
-    on(&[DOT], Click, Keys::ANY, "Bypasses that row, or switches it back on, as one undo step: bypassed, the parameter stays where its control has it and the points wait. Its track becomes the selection. On a frozen track a row of the chain's parameters only selects: it is baked into the render, and the tooltip says so.")
+    on(&[DOT], Click, Keys::ANY, "Bypasses that row, or switches it back on, as one undo step: bypassed, the parameter stays where its control has it and the points wait. Its track becomes the selection. On a frozen track a row of the chain's parameters only selects: it is baked into the render, and the tooltip says so. So does every row of a track inside a frozen folder, its volume and pan too, but the level of a send that leaves the folder.")
         .when("The 8-point dot before the name, in a room of 16; on the press"),
-    on(&[NAME], Click, Keys::ANY, "Opens the list of what the row can move instead, with Delete this row and its points at its foot; its track becomes the selection. Only a row without points moves to another parameter: with points the list says so and offers the deletion alone. On a frozen track a row of the chain's parameters only selects.")
+    on(&[NAME], Click, Keys::ANY, "Opens the list of what the row can move instead, with Delete this row and its points at its foot; its track becomes the selection. Only a row without points moves to another parameter: with points the list says so and offers the deletion alone. On a frozen track a row of the chain's parameters only selects, as does every row of a track inside a frozen folder but the level of a send that leaves it.")
         .when("The name and the triangle after it; on the press"),
     on(&[WRITE], Click, Keys::ANY, "Switches its track between reading and writing its automation: to touch when it reads or is off, to read when it writes. The mode is the track's, so every row's W lights with it; its track becomes the selection.")
-        .when("Not on a frozen track's row of the chain's parameters, which has a snowflake there; on the press"),
+        .when("Not on a frozen track's row of the chain's parameters, nor on a row of a track inside a frozen folder, which have a snowflake there; on the press"),
     on(&[HIDE], Click, Keys::ANY, "Hides that row, points and all, until Show all or the automation icon brings it back; hiding a track's last row hides its rows, and none of them stays hidden. No undo step: it is the view's.")
         .when("Drawn while the pointer is on the row; on the press"),
     on(&[VALUE], Drag, PLAIN.free(CMD | ALT | CTRL), "Sets the parameter, along its control's law over the bar's width (never less than 40 points), measured from the press: as its own control does, one undo step, written to the row while its track writes and plays, and left where the automation has it while the row plays points and nothing writes.")
-        .when("The bar in the level's column; its track becomes the selection. Not on a frozen track's row of the chain's parameters")
+        .when("The bar in the level's column; its track becomes the selection. Not on a frozen track's row of the chain's parameters, nor on a row of a track inside a frozen folder")
         .cursor("ResizeHorizontal"),
     on(&[VALUE], Drag, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Ten times finer. ⇧ is read every frame: what was dragged before it went down or up stays."),
     nothing(&[VALUE], Click, Keys::ANY, "a single click changes nothing but the selection"),

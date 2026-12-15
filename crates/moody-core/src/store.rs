@@ -344,9 +344,9 @@ impl Store {
         }
         // Frozen tracks stay frozen in the copy: their files are linked as recordings
         // are, or copied; one that is missing is made again there by freezing again.
-        for track in project.all_tracks() {
-            let Some(freeze) = &track.props.freeze else { continue };
-            let name = format!("{}.wav", freeze.id);
+        let frozen = project.all_tracks().into_iter().filter_map(|t| t.props.freeze.as_ref());
+        for id in frozen.flat_map(|f| f.files()) {
+            let name = format!("{id}.wav");
             let (from, to) = (self.freeze_dir().join(&name), copy.freeze_dir().join(&name));
             if from.is_file() {
                 fs::create_dir_all(copy.freeze_dir()).map_err(io(&to))?;
