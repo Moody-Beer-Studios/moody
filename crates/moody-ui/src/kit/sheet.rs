@@ -16,7 +16,7 @@ use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 2970.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 3210.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -802,5 +802,57 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         let r = small(at.x + 4.0 + n as f32 * STEP, at.y + 2.0, swatch::SIDE, swatch::SIDE);
         swatch::swatch(p, &t, r, t.palette(n), current, state);
         rows.caption(r, caption);
+    }
+
+    // An automation row's header: its dot, the mark after its name, W's stand-in on a frozen
+    // row, the cross, the value's bar with its text, a name on three lines, the add row's words.
+    let at = rows.row("an automation row's header", "kit/button.rs row_dot… · kit/value.rs bar, wrapped", 72.0);
+    p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(760.0, 76.0)), 0.0, t.panel);
+    let dots = [
+        (button::RowDot::On, State::Rest, "on"),
+        (button::RowDot::On, State::Hover, "hover"),
+        (button::RowDot::Bypassed, State::Rest, "bypassed"),
+        (button::RowDot::Frozen, State::Rest, "frozen"),
+    ];
+    for (n, (dot, state, caption)) in dots.into_iter().enumerate() {
+        let r = small(at.x + n as f32 * 44.0, at.y, 16.0, 16.0);
+        button::row_dot(p, &t, r.center(), dot, state);
+        rows.caption(r, caption);
+    }
+    let r = small(at.x + 180.0, at.y, 16.0, 16.0);
+    button::row_mark(p, r.center(), t.faint);
+    rows.caption(r, "mark");
+    let r = small(at.x + 224.0, at.y, 19.0, 16.0);
+    button::frozen_mark(p, &t, r);
+    rows.caption(r, "frozen");
+    for (n, (state, caption)) in [(State::Rest, "cross"), (State::Hover, "hover")].into_iter().enumerate() {
+        let r = small(at.x + 268.0 + n as f32 * 44.0, at.y, 17.0, 18.0);
+        button::row_cross(p, &t, r, state);
+        rows.caption(r, caption);
+    }
+    let bars = [
+        (value::Bar::Read, State::Rest, "read"),
+        (value::Bar::Read, State::Hover, "hover"),
+        (value::Bar::Quiet, State::Rest, "off or bypassed"),
+        (value::Bar::Frozen, State::Rest, "frozen"),
+    ];
+    for (n, (bar, state, caption)) in bars.into_iter().enumerate() {
+        let r = small(at.x + 370.0 + n as f32 * 96.0, at.y + 5.0, 72.0, value::BAR_H);
+        value::bar(p, &t, r, 0.6, accent, bar, state);
+        value::bar_text(p, &t, pos2(r.right(), r.bottom() + 4.0), "-4.4 dB", bar, false);
+        rows.caption(Rect::from_min_size(r.min, vec2(r.width(), 26.0)), caption);
+    }
+    let lines = value::wrapped(p, "Helix Native · Amp 2 · Presence and more", 120.0, 3);
+    for (n, line) in lines.iter().enumerate() {
+        let at = pos2(at.x, at.y + 32.0 + n as f32 * 13.0);
+        p.text(at, Align2::LEFT_TOP, line, FontId::proportional(value::WRAP_FONT), t.dim);
+    }
+    for (n, (state, text)) in
+        [(State::Rest, "+ Add automation"), (State::Hover, "Show all · 2 hidden"), (State::NotNow, "Show all")]
+            .into_iter()
+            .enumerate()
+    {
+        let r = small(at.x + 180.0 + n as f32 * 150.0, at.y + 46.0, button::words_width(p, text), 16.0);
+        button::words(p, &t, r, text, state);
     }
 }

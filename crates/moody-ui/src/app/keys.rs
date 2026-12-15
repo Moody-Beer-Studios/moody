@@ -228,7 +228,10 @@ impl App {
             self.mixer.press = crate::mixer::MixPress::None;
             self.editor_escape();
         } else if self.zone_grip_escape() || self.arrangement_escape() || self.mixer_escape() || self.editor_escape() {
-        } else if matches!(self.press, Press::Header { .. } | Press::Pan { .. }) {
+        } else if matches!(self.press, Press::Header { .. } | Press::Pan { .. } | Press::AutoValue { .. }) {
+            self.press = Press::None;
+        } else if let Press::RowEdge { row, before, .. } = self.press {
+            self.set_own_height(row, before);
             self.press = Press::None;
         } else if let Press::Grip { before, .. } = &self.press {
             // The heights the drag started from.

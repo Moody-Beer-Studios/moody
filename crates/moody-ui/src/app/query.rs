@@ -67,6 +67,8 @@ impl App {
             headers: self.track_rows().iter().map(|r| self.header_layout(self.lanes, r)).collect(),
             routed: self.routing(),
             automation: self.auto_rows(self.lanes),
+            automation_adds: self.auto_adds(self.lanes),
+            take_rows: self.take_rows(self.lanes),
             foot: self.foot_rect(),
             editor: self.editor_layout(),
             status: self.status,

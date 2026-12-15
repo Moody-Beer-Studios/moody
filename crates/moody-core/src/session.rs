@@ -44,8 +44,11 @@ pub struct View {
     /// The longest overlap that is a crossfade's and not a piece, seconds: the setting
     /// `crossfade_max`, which the window keeps here for what lands (a recording, a choice).
     pub crossfade_max: f64,
-    /// Whether automation lanes are shown under the tracks that have them (`A`, X-7).
-    pub automation_shown: bool,
+    /// The tracks whose automation rows are shown under them (X-7): each its own, by the
+    /// icon of its header; `A` shows or hides them all.
+    pub auto_shown: BTreeSet<TrackId>,
+    /// Automation rows hidden one by one, while the rows of their track show.
+    pub auto_hidden: BTreeSet<moody_model::AutoId>,
     /// What the last action wants said besides what it did: a bar a range operation gave a
     /// signature of its own, say. The frontend takes it.
     pub note: Option<String>,
@@ -479,7 +482,8 @@ impl Session {
                 takes_shown: BTreeSet::new(),
                 audition: None,
                 crossfade_max: crate::crossfade::CROSSFADE_MAX,
-                automation_shown: false,
+                auto_shown: BTreeSet::new(),
+                auto_hidden: BTreeSet::new(),
                 note: None,
                 hidden: BTreeSet::new(),
                 set: None,

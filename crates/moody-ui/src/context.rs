@@ -62,6 +62,12 @@ pub(crate) enum Target {
     Send(SendId),
     /// An automation row, header or lane.
     Automation(AutoId),
+    /// A click on an automation row's name: what it can move instead, and deleting it
+    /// (`App::auto_param_lines`).
+    AutoParam(AutoId),
+    /// "Add automation" under a track's rows: its hidden rows, and what has no row yet
+    /// (`App::auto_add_lines`).
+    AutoAdd(moody_model::TrackId),
     /// The foot of the track list (T-10).
     Foot,
     /// A note or a hit in the Editor, which is selected first; and the notes' empty space.
@@ -378,6 +384,7 @@ const AUTOMATION: &[&str] = &[
     "-",
     "automation.rename",
     "automation.toggle_bypass",
+    "automation.hide",
     "automation.to_items",
     "automation.remove",
 ];
@@ -452,6 +459,8 @@ impl Target {
             Target::GlobalLanes => GLOBAL_LANES,
             Target::GainLine => GAIN_LINE,
             Target::Message(..)
+            | Target::AutoParam(_)
+            | Target::AutoAdd(_)
             | Target::EditorGrid
             | Target::EditorChannel
             | Target::FollowSource
@@ -568,6 +577,8 @@ impl App {
             lines = self.layout_lines();
         }
         match menu.target {
+            Target::AutoParam(lane) => lines = self.auto_param_lines(lane),
+            Target::AutoAdd(track) => lines = self.auto_add_lines(track),
             Target::Messages => lines = self.message_history_lines(),
             Target::UndoHistory => lines = self.undo_lines(),
             Target::Loading => lines = self.loading_lines(),
@@ -694,6 +705,11 @@ impl App {
     pub fn context_menu(&self) -> Option<Vec<MenuItem>> {
         let menu = self.context.as_ref()?;
         Some(self.shown_lines(menu).into_iter().map(|(item, _)| item).collect())
+    }
+
+    /// What the open context menu was opened on.
+    pub(crate) fn context_target(&self) -> Option<Target> {
+        self.context.as_ref().map(|menu| menu.target)
     }
 
     /// Where the open context menu was drawn.

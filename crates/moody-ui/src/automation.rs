@@ -353,9 +353,14 @@ impl App {
     /// What `automation.add` can add to the selected tracks, or `track` when it is named:
     /// the fader, pan and mute, each send's level and every parameter of each fx.
     pub(crate) fn automation_choices(&self) -> Vec<Choice> {
+        let selected = self.session.view().selection.tracks.clone();
+        self.automation_choices_of(&selected)
+    }
+
+    /// As `automation_choices`, for `of` in place of the selected tracks.
+    pub(crate) fn automation_choices_of(&self, of: &BTreeSet<TrackId>) -> Vec<Choice> {
         let project = self.session.project();
-        let selected = &self.session.view().selection.tracks;
-        let tracks: Vec<_> = project.tracks_flat().into_iter().map(|(t, _)| t).filter(|t| selected.contains(&t.id)).collect();
+        let tracks: Vec<_> = project.tracks_flat().into_iter().map(|(t, _)| t).filter(|t| of.contains(&t.id)).collect();
         let one = tracks.len() == 1;
         let mut out = vec![
             Choice::new("Gain", "gain").noted("the fader"),
@@ -496,6 +501,40 @@ impl App {
         }
         self.act("automation.delete_points", serde_json::json!({ "picks": Self::picks_arg(picked) }));
         true
+    }
+
+    /// Sets the control of `target` on `owner` itself, as a preview: what a drag of an
+    /// automation row's value does where its automation has no say (`automate`). A
+    /// controller has no control of its own.
+    pub(crate) fn set_control(&mut self, owner: AutoOwner, target: &AutoTarget, value: f64) {
+        let AutoOwner::Track(track) = owner else { return };
+        match target {
+            AutoTarget::Gain => {
+                self.only_track(track);
+                self.preview("track.set_gain", serde_json::json!({ "db": value }));
+            }
+            AutoTarget::Pan => {
+                self.only_track(track);
+                self.preview("track.set_pan", serde_json::json!({ "pan": value }));
+            }
+            AutoTarget::Mute => {
+                self.preview("track.set_mute", serde_json::json!({ "on": value >= 0.5, "tracks": track.to_string() }))
+            }
+            AutoTarget::Send { send } => {
+                self.preview("send.set_level", serde_json::json!({ "send": send.to_string(), "db": value }))
+            }
+            AutoTarget::Param { fx, param } => {
+                let plugin = self.find_fx(*fx).is_some_and(|(_, slot)| matches!(slot.kind, FxKind::Plugin { .. }));
+                match (plugin, param.parse()) {
+                    (true, Ok(id)) => _ = self.plugins.set_param(*fx, id, value),
+                    (true, Err(_)) => {}
+                    (false, _) => {
+                        self.preview("fx.set_param", serde_json::json!({ "fx": fx.to_string(), "param": param, "value": value }))
+                    }
+                }
+            }
+            AutoTarget::Cc { .. } | AutoTarget::Bend | AutoTarget::Pressure | AutoTarget::Program => {}
+        }
     }
 
     /// The lanes a pass writes now, and the values held: for tests.

@@ -20,6 +20,7 @@ pub(crate) const LANE_NAME: Place = Place(Z, "Take row's name");
 pub(crate) const LANE_SOLO: Place = Place(Z, "Take row's S button");
 pub(crate) const LANE_HEAD: Place = Place(Z, "Rest of a take row's header");
 pub(crate) const NEW_HEAD: Place = Place(Z, "New take row's header");
+pub(crate) const LANE_EDGE: Place = Place(Z, "Take row's lower edge");
 
 /// Every zone of a take.
 const TAKE: &[Place] = &[TAKE_BODY, TAKE_EDGE, TAKE_FADE, TAKE_GAIN];
@@ -100,6 +101,14 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(&[LANE_NAME], Click, Keys::ANY, "a single click on the name only waits for a second"),
     nothing(&[LANE_HEAD, NEW_HEAD], Click, Keys::ANY, "nothing is on that part of the header"),
     nothing(HEADS, Drag, Keys::ANY, "a take row's header is not dragged: a lane is moved from its menu"),
+    // The lower edge of a take's row.
+    on(&[LANE_EDGE], Drag, Keys::ANY, "Sets that take row's height, 18 to 120 points; within 6 of 24, 48 and 68 it lands on them. No undo step: it is the view's, kept with it.")
+        .when("The lowest 4 points of a take's row, across the header; it wins over the name and S. Not on the New take row. It holds from the press")
+        .cursor("ResizeVertical"),
+    on(&[LANE_EDGE], Double, Keys::ANY, "Gives the row the height it has by its track's again, six tenths of it, at the second press.")
+        .when("Second press on the same row's edge within 0.5 s"),
+    on(&[LANE_EDGE], Escape, Keys::ANY, "Puts the row's height back to what it was at the press."),
+    on(&[LANE_EDGE], Hover, Keys::ANY, "The pointer says that the edge is dragged up and down.").cursor("ResizeVertical"),
     // Escape while the button is down.
     on(&[TAKE_BODY, TAKE_EDGE, TAKE_FADE, TAKE_GAIN, ROW_EMPTY, CUT], Escape, Keys::ANY, "Takes the drag back: nothing is changed, there is no undo step and the press is over. Before the drag has begun it does what Escape does with no button down (deselects all, or clears the range when nothing is selected)."),
     on(&[DISCLOSURE, LANE_NAME, LANE_SOLO, LANE_HEAD, NEW_HEAD], Escape, Keys::ANY, "Does what Escape does with no button down: deselects all, or clears the range when nothing is selected."),

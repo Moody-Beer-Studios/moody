@@ -44,6 +44,7 @@ mod ranges;
 mod reaper;
 mod reports;
 mod reverse;
+mod rows;
 mod scenarios;
 mod seams;
 mod settings;

@@ -20,6 +20,17 @@ pub(crate) struct Takes {
     pub audition_sent: Option<LaneId>,
 }
 
+/// The height of an automation row: what it has until its lower edge is dragged, the
+/// least and the most a drag gives it, and the row under them where one is added.
+pub(crate) const AUTO_H: f32 = 48.0;
+pub(crate) const MIN_AUTO_H: f32 = 24.0;
+pub(crate) const ADD_H: f32 = 24.0;
+/// A take row: the part of its track's height it has until its lower edge is dragged, and
+/// the least it has. The most a row under a track has is `MAX_SUB_H`.
+const TAKE_PART: f32 = 0.6;
+pub(crate) const MIN_TAKE_H: f32 = 18.0;
+pub(crate) const MAX_SUB_H: f32 = 120.0;
+
 /// Where a track is in the lanes.
 #[derive(Clone)]
 pub(crate) struct Row {
@@ -27,8 +38,8 @@ pub(crate) struct Row {
     pub depth: usize,
     /// From the top of the first track, before scrolling.
     pub top: f32,
-    /// The height of the track's own row, and of each lane row under it: both follow the
-    /// track's own height (`App::height_of`).
+    /// The height of the track's own row (`App::height_of`), and of a lane row under it
+    /// that has none of its own: it follows the track's.
     pub h: f32,
     pub sub: f32,
     /// The lanes drawn as rows under the track's own row; none while they are hidden.
@@ -39,24 +50,56 @@ pub(crate) struct Row {
     /// Whether the empty row is drawn under them: not while a drag has put a lane in its
     /// place.
     pub spare: bool,
-    /// The automation lanes drawn as rows under those, while automation is shown (X-7).
+    /// How high each of those rows is, the empty one included.
+    pub lane_hs: Vec<f32>,
+    /// The automation lanes drawn as rows under those, while the track's automation is
+    /// shown (X-7) and the row is not hidden, and how high each is.
     pub autos: Vec<AutoId>,
+    pub auto_hs: Vec<f32>,
+    /// The row under them where one is added, while the track's automation is shown.
+    pub add: bool,
 }
 
 impl Row {
-    /// The height of the track's own row and the lane rows under it.
+    /// The height of the track's own row and the rows under it.
     pub fn total(&self) -> f32 {
-        self.h + (self.sub_rows() + self.autos.len()) as f32 * self.sub
+        self.add_top() - self.top + if self.add { ADD_H } else { 0.0 }
     }
 
     /// The top of automation row `n`, from the top of the first track: under the take rows.
     pub fn auto_top(&self, n: usize) -> f32 {
-        self.lane_top(self.sub_rows() + n)
+        self.lane_top(self.sub_rows()) + self.auto_hs.iter().take(n).sum::<f32>()
+    }
+
+    /// How high automation row `n` is.
+    pub fn auto_h(&self, n: usize) -> f32 {
+        self.auto_hs.get(n).copied().unwrap_or(AUTO_H)
+    }
+
+    /// The top of the row where an automation row is added, under the last of them.
+    pub fn add_top(&self) -> f32 {
+        self.auto_top(self.autos.len())
     }
 
     /// The top of lane row `n`, from the top of the first track.
     pub fn lane_top(&self, n: usize) -> f32 {
-        self.top + self.h + n as f32 * self.sub
+        self.top + self.h + self.lane_hs.iter().take(n).sum::<f32>()
+    }
+
+    /// How high lane row `n` is, the empty one under them included.
+    pub fn lane_h(&self, n: usize) -> f32 {
+        self.lane_hs.get(n).copied().unwrap_or(self.sub)
+    }
+
+    /// The lane row at `below` points under the track's own row: the last one when it is
+    /// further down.
+    pub fn lane_at(&self, below: f32) -> usize {
+        let mut y = 0.0;
+        let found = self.lane_hs.iter().position(|h| {
+            y += h;
+            below < y
+        });
+        found.unwrap_or(self.sub_rows().saturating_sub(1))
     }
 
     /// How many rows are drawn under the track's own: one per lane and, below them, an
@@ -65,6 +108,28 @@ impl Row {
         if self.lanes.is_empty() { 0 } else { self.lanes.len() + self.spare as usize }
     }
 }
+
+/// Where a take's row is on screen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TakeRowLayout {
+    pub track: TrackId,
+    pub lane: LaneId,
+    /// The row's header, left of the lanes.
+    pub head: Rect,
+    /// The swatch of the lane's colour, before its name.
+    pub swatch: Rect,
+    pub name: Rect,
+    /// S, under its track's: hears the lane alone.
+    pub solo: Rect,
+    /// The row in the lanes, as wide as they are.
+    pub rect: Rect,
+}
+
+/// A take row's S, as a track's letters, and the swatch before its name.
+const LETTER: egui::Vec2 = egui::vec2(19.0, 16.0);
+const SWATCH: f32 = 8.0;
+/// The size of a take's name.
+const NAME_FONT: f32 = 12.0;
 
 /// What a height in the lanes is over: a track's own row, or one of its lane rows, the
 /// empty one under them included.
@@ -100,10 +165,10 @@ pub(crate) fn spot_in(rows: &[Row], y: f32) -> Option<Spot> {
     }
     let below = y - r.top - r.h;
     // The automation rows are not lanes of takes: what is there is `auto_spot_in`'s.
-    if below >= r.sub_rows() as f32 * r.sub {
+    if y >= r.auto_top(0) {
         return None;
     }
-    let lane = (below >= 0.0).then(|| ((below / r.sub) as usize).min(r.sub_rows().saturating_sub(1)));
+    let lane = (below >= 0.0).then(|| r.lane_at(below));
     Some(Spot { row, lane })
 }
 
@@ -112,15 +177,24 @@ pub(crate) fn spot_in(rows: &[Row], y: f32) -> Option<Spot> {
 pub(crate) fn auto_spot_in(rows: &[Row], y: f32) -> Option<(usize, usize)> {
     let row = rows.iter().rposition(|r| r.top <= y.max(0.0))?;
     let r = &rows[row];
-    let below = y - r.auto_top(0);
-    let n = (below / r.sub).floor();
-    (below >= 0.0 && (n as usize) < r.autos.len()).then_some((row, n as usize))
+    if y < r.auto_top(0) {
+        return None;
+    }
+    let n = (0..r.autos.len()).find(|n| y < r.auto_top(*n) + r.auto_h(*n))?;
+    Some((row, n))
+}
+
+/// The track of `rows` whose row for adding automation is at `y`, by its place.
+pub(crate) fn add_spot_in(rows: &[Row], y: f32) -> Option<usize> {
+    let row = rows.iter().rposition(|r| r.top <= y.max(0.0))?;
+    let r = &rows[row];
+    (r.add && y >= r.add_top() && y < r.add_top() + ADD_H).then_some(row)
 }
 
 impl App {
-    /// The height of a lane row under a track row `h` high: a little lower than the track's.
+    /// The height of a lane row under a track row `h` high, until it is given its own.
     pub(crate) fn sub_of(h: f32) -> f32 {
-        (h * 0.7).round().max(14.0)
+        (h * TAKE_PART).round().max(MIN_TAKE_H)
     }
 
     /// The height of a lane row under a track of the default height.
@@ -155,12 +229,18 @@ impl App {
                 lanes.extend(track.lanes.iter().map(|l| l.id).filter(|id| was.lane(*id).is_none()));
             }
             let spare = lanes.len() == before;
-            let autos = match view.automation_shown {
-                true => track.automation.lanes.iter().map(|l| l.id).collect(),
-                false => Vec::new(),
-            };
+            let add = view.auto_shown.contains(&track.id);
+            let shown = track.automation.lanes.iter().filter(|l| add && !view.auto_hidden.contains(&l.id));
+            let autos: Vec<AutoId> = shown.map(|l| l.id).collect();
+            let auto_hs = autos.iter().map(|id| self.auto_h.get(id).copied().unwrap_or(AUTO_H)).collect();
             let h = self.height_of(track.id);
-            let row = Row { track: track.id, depth, top, h, sub: Self::sub_of(h), lanes, spare, autos };
+            let sub = Self::sub_of(h);
+            let own = |id: &LaneId| self.take_h.get(id).copied().unwrap_or(sub);
+            let mut lane_hs: Vec<f32> = lanes.iter().map(own).collect();
+            if !lanes.is_empty() && spare {
+                lane_hs.push(sub);
+            }
+            let row = Row { track: track.id, depth, top, h, sub, lanes, spare, lane_hs, autos, auto_hs, add };
             top += row.total();
             out.push(row);
         }
@@ -201,25 +281,47 @@ impl App {
         palette[track.lane_colour(index) % palette.len()]
     }
 
-    /// The name of a lane row whose top is at `top`, and its button for hearing the lane
-    /// alone.
-    fn take_header(&self, lanes: Rect, top: f32, row: &Row) -> (Rect, Rect) {
-        let (bottom, head) = (top + row.sub - 1.0, lanes.left() - self.header_w);
-        let cy = ((top + bottom) * 0.5).round();
+    /// The parts of the header of a lane row `h` high whose top is at `top`: the swatch
+    /// of its colour, its name and its button for hearing the lane alone.
+    fn take_header(&self, lanes: Rect, top: f32, h: f32, depth: usize) -> [Rect; 3] {
+        let (top, head) = (top.round(), (lanes.left() - self.header_w).round());
+        // At the row's top, as a track's line 1; a row too low for that has it in its middle.
+        let y = top + ((h - 1.0 - LETTER.y) * 0.5).floor().clamp(0.0, 3.0);
         // Its S under the track's, and its name a level further in than the track's.
-        let (_, [_, solo, _]) = crate::timeline::header::columns(head, self.header_w);
-        let h = (row.sub - 6.0).clamp(8.0, 14.0);
-        let button = Rect::from_min_size(pos2(solo, cy - h * 0.5), vec2(19.0, h));
-        let left = crate::timeline::header::indent(head, row.depth + 1) + 4.0;
-        (Rect::from_min_max(pos2(left, top), pos2((button.left() - 4.0).max(left), bottom)), button)
+        let (_, [_, solo, _]) = crate::timeline::header::columns(head, self.header_w.round());
+        let button = Rect::from_min_size(pos2(solo, y), LETTER);
+        let left = crate::timeline::header::indent(head, depth + 1) + 4.0;
+        let swatch = Rect::from_min_size(pos2(left, y + 4.0), vec2(SWATCH, SWATCH));
+        let name_left = swatch.right() + 6.0;
+        let name = Rect::from_min_max(pos2(name_left, y - 1.0), pos2((button.left() - 4.0).max(name_left), y + LETTER.y + 1.0));
+        [swatch, name, button]
+    }
+
+    /// Lane row `n` of `row`, on screen.
+    fn take_row(&self, lanes: Rect, row: &Row, n: usize) -> Option<TakeRowLayout> {
+        let lane = *row.lanes.get(n)?;
+        let (top, h) = (lanes.top() + row.lane_top(n) - self.scroll_y, row.lane_h(n));
+        let [swatch, name, solo] = self.take_header(lanes, top, h, row.depth);
+        Some(TakeRowLayout {
+            track: row.track,
+            lane,
+            head: Rect::from_min_max(pos2(lanes.left() - self.header_w, top), pos2(lanes.left() - 1.0, top + h - 1.0)),
+            swatch,
+            name,
+            solo,
+            rect: Rect::from_min_max(pos2(lanes.left(), top), pos2(lanes.right(), top + h - 1.0)),
+        })
+    }
+
+    /// Every take row shown, on screen, in the order of the tracks.
+    pub(crate) fn take_rows(&self, lanes: Rect) -> Vec<TakeRowLayout> {
+        let rows = self.track_rows();
+        rows.iter().flat_map(|row| (0..row.lanes.len()).filter_map(|n| self.take_row(lanes, row, n))).collect()
     }
 
     /// Where the name of the lane `id` is drawn, when its row is shown.
     pub(crate) fn take_name_rect(&self, lanes: Rect, id: LaneId) -> Option<Rect> {
-        let rows = self.track_rows();
-        let (row, n) = rows.iter().find_map(|r| r.lanes.iter().position(|l| *l == id).map(|n| (r, n)))?;
-        let top = lanes.top() + row.lane_top(n) - self.scroll_y;
-        Some(self.take_header(lanes, top, row).0)
+        self.take_rows(lanes).into_iter().find(|row| row.lane == id).map(|row| row.name)
     }
 
     /// The zone of an item in a lane row that `p` is in, as on a track's own row: an edge
@@ -243,7 +345,7 @@ impl App {
         // The item is drawn from 2 points under the top of its row, 5 short of it.
         let top = row.lane_top(n) + 2.0;
         let y = p.y - lanes.top() + self.scroll_y - top;
-        Some((item.id, zone_at(x, y, w, row.sub - 5.0)))
+        Some((item.id, zone_at(x, y, w, row.lane_h(n) - 5.0)))
     }
 
     /// A press in the header column on a track's disclosure control or on the header of
@@ -269,8 +371,8 @@ impl App {
             return true;
         };
         let name = track.lane(lane).map(|l| l.name.clone()).unwrap_or_default();
-        let top = y0 + row.h + n as f32 * row.sub;
-        let (name_rect, audition) = self.take_header(lanes, top, row);
+        let top = y0 + row.lane_top(n) - row.top;
+        let [_, name_rect, audition] = self.take_header(lanes, top, row.lane_h(n), row.depth);
         if audition.contains(p) {
             self.did(on::LANE_SOLO, Kind::Click);
             self.act("lane.audition", json!({ "lane": lane.to_string() }));
@@ -445,7 +547,8 @@ impl App {
         let over = spot_in(&rows, y).map(|spot| &rows[spot.row]).filter(|r| r.track != track);
         let row = over.unwrap_or(own);
         let below = y - row.top - row.h;
-        let n = (below / row.sub).floor().max(0.0) as usize;
+        // Under the last of them it is past them all: a lane of its own.
+        let n = if below >= row.lane_hs.iter().sum::<f32>() { usize::MAX } else { row.lane_at(below.max(0.0)) };
         let lane = match (row.lanes.get(n), below < 0.0 || row.lanes.is_empty()) {
             // On another track's own row it lands as a recording does (R-5).
             (_, true) if over.is_some() => "free".to_string(),
@@ -482,11 +585,10 @@ impl App {
         // With what the edit groups reach (D-7).
         let selected = self.session.group_selection();
         let audition = self.session.view().audition;
-        let sub_h = row.sub;
         let to_x = |t: f64| self.x_of(c.lanes, t);
         let (t_left, t_right) = (self.scroll_t, self.scroll_t + c.lanes.width() as f64 / self.pps);
         for (n, id) in row.lanes.iter().enumerate() {
-            let top = y0 + row.h + n as f32 * sub_h;
+            let (top, sub_h) = (y0 + row.lane_top(n) - row.top, row.lane_h(n));
             let bottom = top + sub_h;
             if bottom < c.lanes.top() || top > c.lanes.bottom() {
                 continue;
@@ -494,24 +596,31 @@ impl App {
             let (left, right) = (c.lanes.left(), c.lanes.right());
             c.lane_clip.line_segment([pos2(left, top), pos2(right, top)], Stroke::new(1.0, self.theme.line));
             let head = Rect::from_min_max(pos2(left - self.header_w, top), pos2(left - 1.0, bottom - 1.0));
-            c.head_clip.rect_filled(head, 0.0, self.theme.panel);
-            c.head_clip.line_segment([pos2(head.left(), top), pos2(head.right(), top)], Stroke::new(1.0, self.theme.line));
+            self.draw_sub_head(c.head_clip, head, (track.id, row.depth, colour), 0.7);
             // A lane the drag in progress has emptied keeps its row, bare, until it is let go.
             let Some(lane) = track.lane(*id) else { continue };
             let colour = self.lane_colour(track, colour, lane.id);
-            let (name_rect, button) = self.take_header(c.lanes, top, row);
+            let [swatch, name_rect, button] = self.take_header(c.lanes, top, sub_h, row.depth);
+            let head_clip = &c.head_clip.with_clip_rect(head.intersect(c.head_clip.clip_rect()));
+            head_clip.rect_filled(swatch, 2.0, tint(colour, 1.0, self.theme.bg));
             match self.rename.as_ref().filter(|r| r.lane == Some(lane.id)) {
                 Some(rename) => {
-                    let field = name_rect.shrink2(vec2(0.0, 2.0));
-                    let at = pos2(field.left() + 4.0, field.center().y);
-                    crate::kit::value::typing(c.head_clip, &self.theme, field, &rename.text, at, FontId::proportional(11.0));
+                    let at = pos2(name_rect.left() + 4.0, name_rect.center().y);
+                    crate::kit::value::typing(
+                        head_clip,
+                        &self.theme,
+                        name_rect,
+                        &rename.text,
+                        at,
+                        FontId::proportional(NAME_FONT),
+                    );
                 }
                 None => {
-                    c.head_clip.with_clip_rect(name_rect).text(
+                    head_clip.with_clip_rect(name_rect.intersect(head_clip.clip_rect())).text(
                         pos2(name_rect.left(), name_rect.center().y),
                         Align2::LEFT_CENTER,
                         lane.name.as_str(),
-                        FontId::proportional(11.0),
+                        FontId::proportional(NAME_FONT),
                         self.theme.dim,
                     );
                 }
@@ -519,7 +628,7 @@ impl App {
             // Hearing the lane alone (C-6): all of it, in place of what plays.
             let alone = audition == Some(lane.id);
             let look = self.theme.letter_button(crate::kit::State::Rest, alone.then_some(self.theme.solo));
-            crate::kit::button::letter(c.head_clip, button, "S", look);
+            crate::kit::button::letter(head_clip, button, "S", look);
 
             for item in lane.items.iter().filter(|i| i.end() > t_left && i.start < t_right) {
                 // A piece plays or it does not: the one flag (DESIGN §7).
@@ -554,7 +663,7 @@ impl App {
                 }
             }
         }
-        self.draw_drop_row(c, row, y0);
+        self.draw_drop_row(c, row, y0, (track.id, colour));
         outlines
     }
 }
@@ -562,27 +671,27 @@ impl App {
 impl App {
     /// The empty row under a track's lanes, where a take dropped gets a lane of its own:
     /// the background only, fainter than a lane, with a quiet hint in its header.
-    fn draw_drop_row(&self, c: &Canvas, row: &Row, y0: f32) {
+    fn draw_drop_row(&self, c: &Canvas, row: &Row, y0: f32, (track, colour): (TrackId, [u8; 3])) {
         if row.lanes.is_empty() || !row.spare {
             return;
         }
-        let top = y0 + row.h + row.lanes.len() as f32 * row.sub;
-        let bottom = top + row.sub;
+        let top = y0 + row.lane_top(row.lanes.len()) - row.top;
+        let bottom = top + row.lane_h(row.lanes.len());
         if bottom < c.lanes.top() || top > c.lanes.bottom() {
             return;
         }
         let (left, right) = (c.lanes.left(), c.lanes.right());
         c.lane_clip.line_segment([pos2(left, top), pos2(right, top)], Stroke::new(1.0, self.theme.line));
         let head = Rect::from_min_max(pos2(left - self.header_w, top), pos2(left - 1.0, bottom - 1.0));
-        c.head_clip.rect_filled(head, 0.0, self.theme.bg);
-        c.head_clip.line_segment([pos2(head.left(), top), pos2(head.right(), top)], Stroke::new(1.0, self.theme.line));
-        let (name, _) = self.take_header(c.lanes, top, row);
+        // Fainter than a lane's: the plain background, with the track's bars as the others.
+        self.draw_sub_head(c.head_clip, head, (track, row.depth, colour), 0.0);
+        let [_, name, _] = self.take_header(c.lanes, top, bottom - top, row.depth);
         let text = pos2(name.left(), name.center().y);
-        c.head_clip.with_clip_rect(name).text(
+        c.head_clip.with_clip_rect(name.intersect(head)).text(
             text,
             Align2::LEFT_CENTER,
             "New take",
-            FontId::proportional(11.0),
+            FontId::proportional(NAME_FONT),
             self.theme.faint,
         );
     }

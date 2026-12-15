@@ -24,8 +24,8 @@ impl App {
         let top = lanes.top() + place.top - self.scroll_y;
         let (y0, y1) = match place.lanes.iter().position(|l| *l == g.lane) {
             Some(k) => {
-                let y = top + place.h + k as f32 * place.sub;
-                (y, y + place.sub)
+                let y = top + place.lane_top(k) - place.top;
+                (y, y + place.lane_h(k))
             }
             None => {
                 let drop = self.session.project().track(g.track).map_or(0.0, super::own_drop);

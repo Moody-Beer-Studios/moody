@@ -968,7 +968,7 @@ impl App {
                 let own = [modular, sequencer, none];
                 Some(self.plugins.instruments().into_iter().map(|e| instrument_choice(e, "")).chain(own).collect())
             }
-            ("automation.add", "target") => Some(self.automation_choices()),
+            ("automation.add" | "automation.set_target", "target") => Some(self.automation_choices()),
             ("track.add_from_preset" | "track.apply_preset" | "track.remove_preset", "preset") => {
                 Some(self.track_preset_choices())
             }

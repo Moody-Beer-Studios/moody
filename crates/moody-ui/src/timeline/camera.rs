@@ -336,6 +336,8 @@ impl App {
             | Press::Pan { .. }
             | Press::Switch(_)
             | Press::Grip { .. }
+            | Press::RowEdge { .. }
+            | Press::AutoValue { .. }
             | Press::HeaderEdge { .. }
             | Press::TempoGrip { .. } => {}
         }

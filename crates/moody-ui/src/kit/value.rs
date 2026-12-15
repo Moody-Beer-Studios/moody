@@ -7,7 +7,7 @@
 use super::state::State;
 use crate::field::TextField;
 use crate::theme::Theme;
-use eframe::egui::{Align2, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2};
+use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2};
 
 /// A labelled value: its corner, the label's size above the middle and the value's below.
 pub(crate) const LABELLED_R: f32 = 5.0;
@@ -73,4 +73,88 @@ pub(crate) fn filter(
 pub(crate) fn typing(painter: &Painter, t: &Theme, rect: Rect, field: &TextField, at: Pos2, font: FontId) {
     typing_box(painter, t, rect);
     field.paint(&painter.with_clip_rect(rect), at, font, t.text, t.accent, t.selection());
+}
+
+/// The value of an automation row at the playhead, as a bar in the level's column
+/// (`.tav`): how high it is, and the bar, filled to `pos` (0 to 1) in `colour`. `Quiet`
+/// is a row that is not read (bypassed, or its track's automation off), `Frozen` one
+/// baked into a frozen track's render.
+pub(crate) const BAR_H: f32 = 6.0;
+/// The size of the value written under the bar, and the row height from which it is.
+pub(crate) const BAR_FONT: f32 = 10.0;
+pub(crate) const BAR_TEXT_FROM: f32 = 40.0;
+/// The least width a drag of the bar is measured over.
+pub(crate) const BAR_LEAST_SPAN: f32 = 40.0;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Bar {
+    Read,
+    Quiet,
+    Frozen,
+}
+
+pub(crate) fn bar(painter: &Painter, t: &Theme, rect: Rect, pos: f64, colour: Color32, bar: Bar, state: State) {
+    let lit = matches!(state, State::Hover | State::Press) && bar != Bar::Frozen;
+    painter.rect_filled(rect, BAR_H * 0.5, if lit { t.button_hover } else { t.button });
+    let fill = match bar {
+        Bar::Read => colour.gamma_multiply(if state == State::Press { 1.0 } else { 0.8 }),
+        Bar::Quiet => colour.gamma_multiply(0.3),
+        Bar::Frozen => t.faint.gamma_multiply(0.5),
+    };
+    let w = (rect.width() * pos.clamp(0.0, 1.0) as f32).round();
+    if w > 0.0 {
+        let part = Rect::from_min_size(rect.min, eframe::egui::vec2(w, rect.height()));
+        painter.with_clip_rect(part.intersect(painter.clip_rect())).rect_filled(rect, BAR_H * 0.5, fill);
+    }
+}
+
+/// The value under the bar, its right end at `right_top`: dim, the accent while a pass
+/// writes it, and at half strength on a row that is not read.
+pub(crate) fn bar_text(painter: &Painter, t: &Theme, right_top: Pos2, text: &str, bar: Bar, writing: bool) {
+    let ink = match (bar, writing) {
+        (Bar::Read, true) => t.accent,
+        (Bar::Read, false) => t.dim,
+        _ => t.dim.gamma_multiply(0.45),
+    };
+    painter.text(right_top, eframe::egui::Align2::RIGHT_TOP, text, FontId::monospace(BAR_FONT), ink);
+}
+
+/// A name on as many lines as its row has room for (`.tpn`): the size of its text and
+/// how far apart its lines are.
+pub(crate) const WRAP_FONT: f32 = 12.0;
+pub(crate) const WRAP_LINE: f32 = 19.0;
+
+/// `text` broken into at most `lines` lines no wider than `width`, at the character, as
+/// a parameter's name has no good place to break; what is left over ends the last line
+/// in "…".
+pub(crate) fn wrapped(painter: &Painter, text: &str, width: f32, lines: usize) -> Vec<String> {
+    let font = FontId::proportional(WRAP_FONT);
+    let wide = |s: &str| painter.layout_no_wrap(s.to_string(), font.clone(), eframe::egui::Color32::WHITE).size().x;
+    let mut out: Vec<String> = Vec::new();
+    let mut rest: Vec<char> = text.trim().chars().collect();
+    while !rest.is_empty() && out.len() < lines.max(1) {
+        let last = out.len() + 1 == lines.max(1);
+        let whole: String = rest.iter().collect();
+        if wide(&whole) <= width {
+            out.push(whole);
+            rest.clear();
+            break;
+        }
+        // The most characters that fit, with the "…" after them on the last line.
+        let mut n = rest.len();
+        let line = |n: usize| {
+            let cut: String = rest[..n].iter().collect();
+            if last { format!("{}…", cut.trim_end()) } else { cut }
+        };
+        while n > 1 && wide(&line(n)) > width {
+            n -= 1;
+        }
+        out.push(line(n));
+        rest.drain(..n);
+        // A line does not begin with the space it was broken at.
+        while rest.first() == Some(&' ') {
+            rest.remove(0);
+        }
+    }
+    out
 }
