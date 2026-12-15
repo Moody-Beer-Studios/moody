@@ -71,9 +71,15 @@ pub(crate) struct Theme {
     pub header_selected: Color32,
     pub header_folder: Color32,
     pub lane_selected: Color32,
-    /// A header's level block: its ground and the line around it.
+    /// A header's level block: its ground and the line around it, a rail's peak-hold line,
+    /// and the fader's bar at rest, while pointed at or held, and the halo that keeps it
+    /// apart from the fill.
     pub level_back: Color32,
     pub level_edge: Color32,
+    pub level_peak: Color32,
+    pub level_handle: Color32,
+    pub level_handle_lit: Color32,
+    pub level_halo: Color32,
     /// The editor's piano keys, and the names on the white ones: a C, and a root of the key.
     pub piano_white: Color32,
     pub piano_black: Color32,
@@ -91,7 +97,7 @@ pub(crate) struct Theme {
 
 /// The tokens that are colours, in the order of the built-in files.
 #[cfg(test)]
-const COLOURS: [&str; 45] = [
+const COLOURS: [&str; 49] = [
     "bg",
     "panel",
     "lane",
@@ -131,6 +137,10 @@ const COLOURS: [&str; 45] = [
     "lane_selected",
     "level_back",
     "level_edge",
+    "level_peak",
+    "level_handle",
+    "level_handle_lit",
+    "level_halo",
     "piano_white",
     "piano_black",
     "piano_ink",
@@ -217,6 +227,10 @@ impl Theme {
             "lane_selected" => &mut self.lane_selected,
             "level_back" => &mut self.level_back,
             "level_edge" => &mut self.level_edge,
+            "level_peak" => &mut self.level_peak,
+            "level_handle" => &mut self.level_handle,
+            "level_handle_lit" => &mut self.level_handle_lit,
+            "level_halo" => &mut self.level_halo,
             "piano_white" => &mut self.piano_white,
             "piano_black" => &mut self.piano_black,
             "piano_ink" => &mut self.piano_ink,
@@ -390,6 +404,10 @@ pub(crate) fn builtin(name: &str) -> Option<Theme> {
         lane_selected: Color32::TRANSPARENT,
         level_back: Color32::TRANSPARENT,
         level_edge: Color32::TRANSPARENT,
+        level_peak: Color32::TRANSPARENT,
+        level_handle: Color32::TRANSPARENT,
+        level_handle_lit: Color32::TRANSPARENT,
+        level_halo: Color32::TRANSPARENT,
         piano_white: Color32::TRANSPARENT,
         piano_black: Color32::TRANSPARENT,
         piano_ink: Color32::TRANSPARENT,

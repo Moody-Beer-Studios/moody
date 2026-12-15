@@ -16,7 +16,7 @@ use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 3312.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 3368.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -208,7 +208,7 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(760.0, 26.0)), 0.0, t.panel);
     for (n, (state, caption)) in [(State::Hover, "value, hover"), (State::Press, "held")].into_iter().enumerate() {
         let r = small(at.x + n as f32 * 116.0, at.y + 1.0, 96.0, level::H);
-        let shows = level::Level { now: -20.0, hold: -14.0, clip: false, volume: -9.0 };
+        let shows = level::Level { now: [-20.0; 2], hold: [-14.0; 2], rails: level::Rails::Band, clip: false, volume: -9.0 };
         level::draw(p, &t, r, &shows, state);
         level::value_in(p, &t, r, shows.volume, state == State::Press);
         rows.caption(r, caption);
@@ -447,34 +447,52 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         knob::pan(p, &t, r, Knob::Strip, pan, state, false);
     }
 
-    // The level block, on a header's ground: at its two widths, then its thin form.
-    let at = rows.row("level::draw, value", "kit/level.rs", 70.0);
-    p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(760.0, 78.0)), 0.0, t.panel);
-    let shown = |now: f32, hold: f32, clip: bool, volume: f64| level::Level { now, hold, clip, volume };
+    // The level block, on a header's ground: at its two widths, mono and stereo, then its
+    // thin form.
+    let at = rows.row("level::draw, value", "kit/level.rs", 126.0);
+    p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(760.0, 134.0)), 0.0, t.panel);
+    let mono = |now: f32, hold: f32, clip, volume| level::Level {
+        now: [now; 2],
+        hold: [hold; 2],
+        rails: level::Rails::One,
+        clip,
+        volume,
+    };
+    let stereo = |now: [f32; 2], hold: [f32; 2], clip, volume| level::Level { now, hold, rails: level::Rails::Two, clip, volume };
     let blocks = [
-        (level::WIDE, shown(-60.0, -60.0, false, 0.0), State::Rest, "silent, 0 dB"),
-        (level::WIDE, shown(-18.0, -12.0, false, -4.0), State::Rest, "playing, −4"),
-        (level::WIDE, shown(-3.0, -1.0, true, -4.0), State::Hover, "hot, clipped, hover"),
-        (level::WIDE, shown(-18.0, -12.0, false, 6.0), State::Press, "held"),
-        (level::MID, shown(-9.0, -5.0, false, -12.0), State::Rest, "40 wide"),
-        (level::MID, shown(-18.0, -12.0, false, -150.0), State::NotNow, "−∞, not now"),
+        (level::WIDE, mono(-60.0, -60.0, false, 0.0), State::Rest, "silent, 0 dB"),
+        (level::WIDE, mono(-18.0, -12.0, false, -4.0), State::Rest, "playing, −4"),
+        (level::WIDE, mono(-3.0, -1.0, true, -4.0), State::Hover, "hot, clipped, hover"),
+        (level::WIDE, mono(-18.0, -12.0, false, 6.0), State::Press, "held"),
+        (level::MID, mono(-9.0, -5.0, false, -12.0), State::Rest, "40 wide"),
+        (level::MID, mono(-18.0, -12.0, false, -150.0), State::NotNow, "−∞, not now"),
+        (level::WIDE, stereo([-60.0; 2], [-60.0; 2], false, 0.0), State::Rest, "stereo, silent"),
+        (level::WIDE, stereo([-18.0, -26.0], [-12.0, -20.0], false, -4.0), State::Rest, "L above R"),
+        (level::WIDE, stereo([-3.0, -8.0], [-1.0, -5.0], true, -4.0), State::Hover, "hot, clipped, hover"),
+        (level::WIDE, stereo([-18.0, -14.0], [-12.0, -9.0], false, 6.0), State::Press, "held"),
+        (level::MID, stereo([-9.0, -12.0], [-5.0, -7.0], false, -12.0), State::Rest, "40 wide"),
+        (level::MID, stereo([-18.0, -20.0], [-12.0, -12.0], false, -150.0), State::NotNow, "−∞, not now"),
     ];
     for (n, (w, shows, state, caption)) in blocks.into_iter().enumerate() {
-        let r = small(at.x + n as f32 * 84.0, at.y, w, level::H);
+        let y = at.y + (n / 6) as f32 * 56.0;
+        let r = small(at.x + (n % 6) as f32 * 84.0, y, w, level::H);
         level::draw(p, &t, r, &shows, state);
         if matches!(state, State::Hover | State::Press) {
-            level::value(p, &t, pos2(r.right(), at.y + 24.0), shows.volume, state == State::Press);
+            level::value(p, &t, pos2(r.right(), y + 24.0), shows.volume, state == State::Press);
         }
-        rows.caption(Rect::from_min_size(pos2(r.left(), at.y + 28.0), vec2(w, 10.0)), caption);
+        rows.caption(Rect::from_min_size(pos2(r.left(), y + 28.0), vec2(w, 10.0)), caption);
     }
     let thins = [
-        (60.0, shown(-60.0, -60.0, false, 0.0), State::Rest, "silent"),
-        (60.0, shown(-14.0, -8.0, false, -4.0), State::Rest, "playing"),
-        (60.0, shown(-2.0, 0.0, true, -9.0), State::Press, "clipped, held"),
-        (16.0, shown(-14.0, -8.0, false, -4.0), State::Rest, "24 high"),
+        (60.0, mono(-60.0, -60.0, false, 0.0), State::Rest, "silent"),
+        (60.0, mono(-14.0, -8.0, false, -4.0), State::Rest, "playing"),
+        (60.0, mono(-2.0, 0.0, true, -9.0), State::Press, "held"),
+        (16.0, mono(-14.0, -8.0, false, -4.0), State::Rest, "24 high"),
+        (60.0, stereo([-14.0, -22.0], [-8.0, -15.0], false, -4.0), State::Rest, "L R"),
+        (60.0, stereo([-2.0, -6.0], [0.0, -3.0], true, -9.0), State::Hover, "hover"),
+        (16.0, stereo([-14.0, -22.0], [-8.0, -15.0], false, -4.0), State::Rest, "24"),
     ];
     for (n, (h, shows, state, caption)) in thins.into_iter().enumerate() {
-        let r = small(at.x + 520.0 + n as f32 * 60.0, at.y, level::THIN, h);
+        let r = small(at.x + 520.0 + n as f32 * 34.0, at.y, level::THIN, h);
         level::draw(p, &t, r, &shows, state);
         rows.caption(Rect::from_min_size(pos2(r.left(), at.y + 56.0), vec2(level::THIN, 4.0)), caption);
     }

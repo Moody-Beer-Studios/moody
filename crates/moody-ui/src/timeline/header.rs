@@ -166,6 +166,9 @@ pub struct HeaderLayout {
     pub level: Rect,
     /// The clip mark in the level block; a click clears it.
     pub clip: Rect,
+    /// The rails in the level block, a channel each: one on a mono track, the left and
+    /// under it (beside it in the thin meter) the right on a stereo one.
+    pub rails: [Option<Rect>; 2],
     /// Where the volume is written under the level while it is pointed at or held, in a
     /// row of two lines whose level is a block.
     pub value: Option<Rect>,
@@ -257,6 +260,8 @@ pub(crate) struct Facts {
     pub audio: bool,
     /// Its chain has an fx.
     pub chain: bool,
+    /// Its format is stereo: the level block has a rail a channel.
+    pub stereo: bool,
     /// Frozen, or inside a frozen folder: it cannot be armed.
     pub frozen: bool,
     /// How wide the automation's mode word is; none on a track without automation lanes.
@@ -369,6 +374,7 @@ fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f32, facts: 
         pan,
         level,
         clip: level::clip_mark(level),
+        rails: level::rails(level, level::Rails::of(facts.stereo)),
         value,
         fx: None,
         fx_dot: None,
@@ -498,6 +504,7 @@ impl App {
             by_hand: !self.armed_by_selection(row.track),
             audio: track.is_some_and(|t| !t.takes_midi()),
             chain: track.is_some_and(|t| !t.props.fx.is_empty()),
+            stereo: track.is_some_and(|t| t.props.format.is_stereo()),
             frozen: track.is_some_and(|t| t.props.freeze.is_some()) || self.frozen_in(row.track).is_some(),
             mode_w: track.filter(|t| !t.automation.lanes.is_empty()).map(|t| button::head_word_width(t.automation.mode.name())),
             instrument: self.instrument_of(row.track).is_some(),
@@ -1171,10 +1178,11 @@ impl App {
             _ => kit::State::Rest,
         };
         let volume = self.shown_value(AutoOwner::Track(track.id), &AutoTarget::Gain).unwrap_or(track.props.gain_db);
-        let loudest = |db: [f32; 2]| db[0].max(db[1]);
-        let (now, hold) =
-            self.meter(track.id).map_or((crate::meter::FLOOR, crate::meter::FLOOR), |m| (loudest(m.db), loudest(m.hold)));
-        let shown = level::Level { now, hold, clip: self.clipped.contains(&track.id), volume };
+        // A rail a channel of the track's format, whatever the meter reads: an armed track's
+        // one input shows on both rails of a stereo track.
+        let (now, hold) = self.meter(track.id).map_or(([crate::meter::FLOOR; 2], [crate::meter::FLOOR; 2]), |m| (m.db, m.hold));
+        let rails = level::Rails::of(track.props.format.is_stereo());
+        let shown = level::Level { now, hold, rails, clip: self.clipped.contains(&track.id), volume };
         level::draw(head_clip, &self.theme, layout.level, &shown, state);
         if let (Some(value), true) = (layout.value, held || pointed) {
             level::value(head_clip, &self.theme, value.right_top(), volume, held);

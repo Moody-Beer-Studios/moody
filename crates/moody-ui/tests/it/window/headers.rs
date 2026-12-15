@@ -259,6 +259,39 @@ fn the_thin_meter_is_dragged_up_and_down_and_a_one_line_row_has_no_room_for_the_
 }
 
 #[test]
+fn the_level_block_has_a_rail_a_channel_and_each_shows_its_own_side() {
+    let paths = vec![flat("header-rails-a.wav", 0.5), flat("header-rails-b.wav", 0.5)];
+    let mut rig = Rig::simulated("header-rails", paths);
+    rig.widen_headers(320.0);
+    rig.on_track(0, "track.set_format", serde_json::json!({ "format": "mono" }));
+    rig.on_track(1, "track.set_pan", serde_json::json!({ "pan": -1.0 }));
+    rig.select_no_tracks();
+    let (mono, stereo) = (rig.head(0), rig.head(1));
+    // One rail of 6 in the middle of the block, or two of 4 with 2 between, to the clip mark.
+    let rail = |head: &moody_ui::HeaderLayout, top: f32, h: f32| {
+        let level = head.level;
+        Some(egui::Rect::from_min_max(pos2(level.left(), level.top() + top), pos2(head.clip.left(), level.top() + top + h)))
+    };
+    assert_eq!(mono.rails, [rail(&mono, 5.0, 6.0), None]);
+    assert_eq!(stereo.rails, [rail(&stereo, 3.0, 4.0), rail(&stereo, 9.0, 4.0)]);
+    rig.key(Key::Space, NONE);
+    rig.wait(0.3);
+    rig.wait(0.3);
+    // Panned hard left: the upper rail has the level, the lower one nothing.
+    let reads = rig.meter(1);
+    assert!(reads.db[0] > -12.0 && reads.db[1] <= -60.0, "{reads:?}");
+    assert_eq!(rig.meter(0).channels, 1);
+    // The thin meter has them upright, side by side under its clip mark.
+    rig.widen_headers(196.0);
+    let (mono, stereo) = (rig.head(0), rig.head(1));
+    let widths = |head: &moody_ui::HeaderLayout| head.rails.map(|r| r.map(|r| (r.width(), r.top() - head.clip.bottom())));
+    assert_eq!(widths(&mono), [Some((5.0, 0.0)), None]);
+    assert_eq!(widths(&stereo), [Some((3.0, 0.0)), Some((3.0, 0.0))]);
+    let [Some(l), Some(r)] = stereo.rails else { unreachable!() };
+    assert_eq!(r.left() - l.right(), 2.0);
+}
+
+#[test]
 fn a_frozen_track_has_no_r_and_keeps_its_gap_and_its_freeze_button() {
     let mut rig = Rig::with_tracks("header-frozen", &["a", "b"]);
     let id = rig.tracks()[0].id;

@@ -75,6 +75,11 @@ lane_selected = "#527caa19"
 # A header's level block: its ground, and the line around it.
 level_back = "#10151c"
 level_edge = "#808da24d"
+# A rail's peak-hold line; the fader's bar at rest and while pointed at or held, and its halo.
+level_peak = "#c3e6dc"
+level_handle = "#ffffff"
+level_handle_lit = "#ffcb6b"
+level_halo = "#10151cb3"
 
 # The editor's piano: its white and black keys, the name of a C on a white key, and of a
 # root of the key in force.

@@ -535,7 +535,8 @@ impl App {
                 self.shown_value(AutoOwner::Track(track.id), &AutoTarget::Send { send: send.id }).unwrap_or(send.gain_db);
             // What the send passes on: the track's level by its own, nothing while it is off.
             let through = |db: f32| if send.mute || db <= crate::meter::FLOOR { crate::meter::FLOOR } else { db + volume as f32 };
-            let shown = level::Level { now: through(now), hold: through(hold), clip: false, volume };
+            let shown =
+                level::Level { now: [through(now); 2], hold: [through(hold); 2], rails: level::Rails::Band, clip: false, volume };
             let mut dimmed = painter.clone();
             if send.mute {
                 dimmed.multiply_opacity(0.5);
@@ -570,7 +571,13 @@ impl App {
         let name = crate::scroll::fitted(&painter, &says, body, ink, layout.out_name.width());
         painter.galley(pos2(layout.out_name.left(), layout.out.center().y - name.size().y * 0.5), name, ink);
         let volume = self.shown_value(AutoOwner::Track(track.id), &AutoTarget::Gain).unwrap_or(track.props.gain_db);
-        let shown = level::Level { now, hold, clip: self.header_clipped(track.id), volume };
+        let shown = level::Level {
+            now: [now; 2],
+            hold: [hold; 2],
+            rails: level::Rails::Band,
+            clip: self.header_clipped(track.id),
+            volume,
+        };
         block(&painter, layout.level, Which::Own, shown);
     }
 

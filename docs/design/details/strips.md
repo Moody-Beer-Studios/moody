@@ -295,6 +295,11 @@ lane's colour, the name (12 points, *Take n* unless renamed), S in the tracks' S
   `header_layout`, `draw_header`), `timeline/draw.rs` (`draw_row_backs`), `takes.rs` and
   `timeline/autohead.rs` (`LETTER`). Tests: `theme.rs`, `kit/state.rs`, `tests/it/window/headers.rs`
   (line 1's place at 24, 34, 48 and 68), `tests/it/kit.rs`.
+- The refinement's stage 2: `kit/level.rs` (`Rails`, `Level`, `rails`, `bar`, `RAIL*`, `BAR*`, `fill`),
+  `kit/sheet.rs` (the rows `level::draw, value` and `level::value_in`), `theme.rs` and the two themes
+  (`level_peak`, `level_handle`, `level_handle_lit`, `level_halo`), `timeline/header.rs` (`Facts::stereo`,
+  `HeaderLayout::rails`, `draw_level`), `iolist.rs` (`Rails::Band`). Tests: `kit/level.rs`,
+  `tests/it/window/headers.rs` (a rail a channel, each its own side, the thin meter's).
 - Stage 4, freeze on folders: `moody-model/src/project.rs` (`Freeze::taps`, `FreezeTap`, `Freeze::files`,
   `Project::frozen_above`); `moody-engine/src/freeze.rs` (`key`, `within`, `leaving`, `planned`, `refusal`,
   `with`, `job_of`, `load`, `iced`), `plan.rs` (`compile_metered` plays `iced`'s project; `Compiler::nowhere`,
@@ -378,7 +383,32 @@ No control does anything it did not do before.
   lanes is no longer at 0.55. The dot's halo under the pointer is its green at 24%.
 - **The pan** (`Knob::Header`): the ring in `faint` whole, the pointer's stroke 2.
 - **The level block** stands on `level_back` (`#10151c`, `#c1ccd7`) with a line in `level_edge` (`#808da24d`),
-  `dim` under the pointer; its inside is still the header's above.
+  `dim` under the pointer; its inside is stage 2's, below.
+
+### Built: stage 2, the level block's inside (2026-12-15)
+
+The kit's `level::draw`, as the Proposal's `.new .channels`, `.rail`, `levelControl` and `updateChannel`.
+
+- **A rail a channel** (`level::rails`, `HeaderLayout::rails`): a mono track has one, 6 high (`RAIL`); a stereo
+  one two of 4 with 2 between (`RAIL_OF_TWO`, `RAIL_GAP`), the left above the right; in the middle of the
+  block's 16, from its left to 4 short of its right, where the clip mark is. A rail's ground is `meter_back`,
+  its fill the meter's colours over the rail's whole length at full strength, its peak hold a line of 1 in
+  `level_peak` (`#c3e6dc`, light `#293642`), each channel's own.
+- **Mono or stereo** is the track's format (`props.format`), not what the meter reads: an armed stereo track
+  with one input shows that input on both rails, and one rail shows the louder side (`Level::channel`).
+- **The thin meter** (under 20 wide) stands on `level_back` too, with its line; its rails are upright side by
+  side under the clip mark, 3 wide with 2 between, or one of 5 (`RAIL_UP_OF_TWO`, `RAIL_UP`), the peak a line
+  of 1 across each.
+- **The fader** (`level::bar`) is a bar 3 wide (`BAR`), 1 inside the block at its top and bottom, corner 1, at
+  `round((width − 7) × pos)` from the block's left, in `level_handle` (white on both themes) on a halo of 1 in
+  `level_halo` (`#10151cb3`); `level_handle_lit` (`#ffcb6b`) while the level is pointed at or held. In the thin
+  meter a bar 2 high across (`BAR_THIN`), its foot at `round((inner height − 5) × pos)` from the inside's foot.
+  On a track frozen with its folder it is at 0.35, as the triangles were.
+- **A list's block** (`Rails::Band`: a send's and *Out* in the io list): no rail; the fill is a band 6 high in
+  the middle over the block's whole width at 0.8, the hold a line in it, the handle still the two triangles.
+- **Per channel**: the engine already metered each track's left and right (`Engine::take_track_peaks`, `[f32;
+  2]`) and `meter.rs` already kept a level and a hold a channel (`MeterReading::db`, `hold`); the header drew
+  the louder of the two. Nothing was added to the engine.
 
 ### Where the app differs from the Proposal
 
@@ -389,14 +419,16 @@ No control does anything it did not do before.
 - The io's ink at rest is `dim` on every row; the page has it `faint` on a row that is neither pointed at nor
   selected and connected to nothing.
 - The fx group is 35 wide (the rack, 1, the dot's 12); the page's is 32.
+- The peak hold is the meter's: held 1.5 s and then falling at the meter's 20 dB a second; the page holds 2 s.
+- A list's level block keeps its peak-hold line (in the band, in `level_peak`) and, on *Out*, the clip mark
+  once lit; the page's has neither.
+- The thin meter's one rail of 5 stands on a half point (1.5 from the inside's left), as the page's does; all
+  else is on whole points.
 - `bg`, behind the rows, is not the Proposal's to say and keeps its warm grey on the light theme, beside cool
   lanes.
 
 ### To build
 
-- **The level block's inside**: a rail a channel (6 high alone, two of 4 with 2 between; upright in the thin
-  meter), the peak's line, the fader as a bar of 3 in white, amber while pointed at or held (`.new .channels`,
-  `.rail`, `.tlv s`). The rig should assert the layout's rects for mono and stereo and look at both.
 - **Freeze** out of line 2 and into the header's right-click menu, a snowflake before the name of a frozen
   track that unfreezes (`snowflake`, `.track-menu`): its lines in `gestures/headers.rs` first.
 - **Format and polarity** in the io list's heading (`trackFormat`), out of line 2.
