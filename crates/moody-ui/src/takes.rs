@@ -6,7 +6,7 @@ use crate::app::{App, MAX_TRACK_H, MIN_TRACK_H, Rename};
 use crate::gestures::{CMD, CTRL};
 use crate::gestures::{Kind, Place, takes as on};
 use crate::theme::tint;
-use crate::timeline::{HEADER_W, Press, Release, Zone, zone_at};
+use crate::timeline::{Press, Release, Zone, zone_at};
 use eframe::egui::{self, Align2, FontId, Mesh, Painter, Pos2, Rect, Stroke, pos2, vec2};
 use moody_model::{AutoId, Item, ItemId, LaneId, Track, TrackId};
 use serde_json::{Value, json};
@@ -204,11 +204,13 @@ impl App {
     /// The name of a lane row whose top is at `top`, and its button for hearing the lane
     /// alone.
     fn take_header(&self, lanes: Rect, top: f32, row: &Row) -> (Rect, Rect) {
-        let (bottom, right, depth) = (top + row.sub - 1.0, lanes.left() - 1.0, row.depth);
-        let cy = (top + bottom) * 0.5;
-        let size = vec2(18.0, (row.sub - 6.0).clamp(8.0, 14.0));
-        let button = Rect::from_center_size(pos2(right - 18.0, cy), size);
-        let left = lanes.left() - HEADER_W + 32.0 + depth as f32 * 12.0;
+        let (bottom, head) = (top + row.sub - 1.0, lanes.left() - self.header_w);
+        let cy = ((top + bottom) * 0.5).round();
+        // Its S under the track's, and its name a level further in than the track's.
+        let (_, [_, solo, _]) = crate::timeline::header::columns(head, self.header_w);
+        let h = (row.sub - 6.0).clamp(8.0, 14.0);
+        let button = Rect::from_min_size(pos2(solo, cy - h * 0.5), vec2(19.0, h));
+        let left = crate::timeline::header::indent(head, row.depth + 1) + 4.0;
         (Rect::from_min_max(pos2(left, top), pos2((button.left() - 4.0).max(left), bottom)), button)
     }
 
@@ -458,18 +460,6 @@ impl App {
         self.preview(action, json!({ "item": id.to_string(), "lane": lane, "seconds": seconds, "track": row.track.to_string() }));
     }
 
-    /// The disclosure control of a track with takes: a triangle, with how many lanes
-    /// there are while they are hidden.
-    pub(crate) fn draw_disclosure(&self, c: &Canvas, track: &Track, row: &Row, at: Option<Rect>) {
-        let Some(r) = at else { return };
-        let shown = !row.lanes.is_empty();
-        crate::kit::button::disclosure(c.head_clip, pos2(r.left() + 5.0, r.center().y), shown, self.theme.dim);
-        if !shown {
-            let badge = Rect::from_min_size(pos2(r.left() + 12.0, r.top()), vec2(18.0, r.height()));
-            crate::kit::button::badge(c.head_clip, &self.theme, badge, track.lanes.len());
-        }
-    }
-
     /// The rows of a track's lanes under its own: each lane's items, at full strength
     /// where they play and dimmed where they are muted, and a header with the lane's name
     /// and a button for hearing it alone. An item under the pointer or being dragged is left in
@@ -503,7 +493,7 @@ impl App {
             }
             let (left, right) = (c.lanes.left(), c.lanes.right());
             c.lane_clip.line_segment([pos2(left, top), pos2(right, top)], Stroke::new(1.0, self.theme.line));
-            let head = Rect::from_min_max(pos2(left - HEADER_W, top), pos2(left - 1.0, bottom - 1.0));
+            let head = Rect::from_min_max(pos2(left - self.header_w, top), pos2(left - 1.0, bottom - 1.0));
             c.head_clip.rect_filled(head, 0.0, self.theme.panel);
             c.head_clip.line_segment([pos2(head.left(), top), pos2(head.right(), top)], Stroke::new(1.0, self.theme.line));
             // A lane the drag in progress has emptied keeps its row, bare, until it is let go.
@@ -583,7 +573,7 @@ impl App {
         }
         let (left, right) = (c.lanes.left(), c.lanes.right());
         c.lane_clip.line_segment([pos2(left, top), pos2(right, top)], Stroke::new(1.0, self.theme.line));
-        let head = Rect::from_min_max(pos2(left - HEADER_W, top), pos2(left - 1.0, bottom - 1.0));
+        let head = Rect::from_min_max(pos2(left - self.header_w, top), pos2(left - 1.0, bottom - 1.0));
         c.head_clip.rect_filled(head, 0.0, self.theme.bg);
         c.head_clip.line_segment([pos2(head.left(), top), pos2(head.right(), top)], Stroke::new(1.0, self.theme.line));
         let (name, _) = self.take_header(c.lanes, top, row);

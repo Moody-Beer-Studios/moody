@@ -1,7 +1,7 @@
 //! Files dragged over the timeline and dropped on it: while they hover, a ghost of what
 //! each would bring in and where, found as the drop finds it (`import::Landing`).
 
-use super::{Frame, HEADER_W};
+use super::Frame;
 use crate::app::App;
 use crate::gestures::{Kind, lanes};
 use crate::import::{Ghost, Onto, Probe, UNKNOWN_SECS};
@@ -111,8 +111,8 @@ impl App {
             };
             let y0 = lanes.top() + top - self.scroll_y;
             let item = Rect::from_min_max(pos2(x(landing.start), y0), pos2(x(landing.start + landing.len), y0 + h));
-            let row =
-                row_name.map(|name| (Rect::from_min_max(pos2(lanes.left() - HEADER_W, y0), pos2(lanes.right(), y0 + h)), name));
+            let row = row_name
+                .map(|name| (Rect::from_min_max(pos2(lanes.left() - self.header_w, y0), pos2(lanes.right(), y0 + h)), name));
             self.imports.ghosts.push(Ghost { name: name.clone(), item, row });
         }
     }

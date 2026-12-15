@@ -15,11 +15,13 @@ type PressZone = fn(&mut App, &Frame, Pos2) -> bool;
 
 /// Where a press goes: to the first of these that takes it, so that where zones overlap
 /// the earlier one wins. A new kind of press goes in here, in its place.
-const PRESS_ORDER: [PressZone; 16] = [
+const PRESS_ORDER: [PressZone; 17] = [
     // The foot of the track list, over the headers it is drawn over.
     App::press_foot,
     // The ruler: the range's markers and band, the playhead.
     App::press_ruler,
+    // The headers' right edge, over the lower edges and the lanes' left end.
+    App::press_header_edge,
     // The lower edges of the Tempo lane's header and of the tracks' headers.
     App::press_tempo_grip_zone,
     App::press_track_grip,
@@ -88,6 +90,7 @@ impl App {
         self.drag_draw_midi(p, lanes, snap);
         self.drag_header(p, lanes, &f.rows);
         self.drag_grip(p);
+        self.drag_header_edge(p);
         self.drag_pan(p, mods.shift);
         self.drag_switch(f, p);
         self.drag_tempo_grip(p);
@@ -167,7 +170,7 @@ impl App {
             Press::Header { drop: Some(drop), .. } => self.drop_headers(drop),
             // A lane the pan wrote in touch goes back to its curve.
             Press::Pan { track, gain, .. } => {
-                let target = if gain { AutoTarget::Gain } else { AutoTarget::Pan };
+                let target = if gain.is_some() { AutoTarget::Gain } else { AutoTarget::Pan };
                 self.let_go(AutoOwner::Track(track), &target)
             }
             // An `⌥`-click beside the takes of a lane row places the playhead.
@@ -374,27 +377,34 @@ impl App {
         let grip = matches!(self.press, Press::Grip { .. } | Press::TempoGrip { .. })
             || (matches!(self.press, Press::None)
                 && over.is_some_and(|p| self.grip_at(lanes, p).is_some() || self.tempo_grip_at(lanes, p)));
-        let pan = matches!(self.press, Press::Pan { gain: false, .. })
+        let edge = matches!(self.press, Press::HeaderEdge { .. })
+            || (matches!(self.press, Press::None) && over.is_some_and(|p| self.edge_at(lanes, p)));
+        let pan = matches!(self.press, Press::Pan { gain: None, .. })
             || (matches!(self.press, Press::None) && over.is_some_and(|p| self.pan_at(f, p).is_some()));
-        let volume = matches!(self.press, Press::Pan { gain: true, .. })
-            || (matches!(self.press, Press::None) && over.is_some_and(|p| self.volume_at(f, p)));
+        // The level is dragged sideways, its thin meter up and down; its clip mark is clicked.
+        let level = match self.press {
+            Press::Pan { gain: Some(drag), .. } => Some(drag.up),
+            Press::None => over.and_then(|p| self.level_at(f, p).filter(|h| !h.clip.contains(p))).map(|h| h.thin()),
+            _ => None,
+        };
         // On an automation lane: a point to grab, or the curve that `⌥` bends.
         let auto = over.filter(|p| lanes.contains(*p) && matches!(self.press, Press::None)).and_then(|p| {
             let row = self.auto_row_at(lanes, p)?;
             Some((self.auto_point_at(&row, p).is_some(), f.mods.alt && self.auto_segment_at(&row, p).is_some()))
         });
-        if matches!(self.press, Press::AutoPoints { moved: true, .. }) {
+        if edge {
+            ctx.set_cursor_icon(CursorIcon::ResizeColumn);
+        } else if matches!(self.press, Press::AutoPoints { moved: true, .. }) {
             ctx.set_cursor_icon(CursorIcon::Grabbing);
         } else if matches!(self.press, Press::AutoBend { .. }) || matches!(auto, Some((false, true))) {
             // `⌥` on the curve between two points bends it.
             ctx.set_cursor_icon(CursorIcon::ResizeVertical);
         } else if matches!(auto, Some((true, _))) {
             ctx.set_cursor_icon(CursorIcon::Grab);
-        } else if grip || pan {
+        } else if grip || pan || level == Some(true) {
             // The pan is a knob, which turns up as well as right.
             ctx.set_cursor_icon(CursorIcon::ResizeVertical);
-        } else if volume {
-            // The Mix headers' volume is a fader on its side.
+        } else if level == Some(false) {
             ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if let Some(zone) = z.x_zone {
             ctx.set_cursor_icon(if zone == XZone::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });

@@ -303,3 +303,77 @@ pub(crate) fn format(painter: &Painter, t: &Theme, rect: Rect, mono: bool) {
         painter.circle_stroke(rect.center() + vec2(side, 0.0), 4.0, Stroke::new(1.0, ink));
     }
 }
+
+/// A track header's buttons on lines 2 and 3 (Track Headers Compared, `#try`): 22 by 20
+/// around a 16-point drawing, 3 apart.
+pub(crate) const HEAD_W: f32 = 22.0;
+pub(crate) const HEAD_H: f32 = 20.0;
+pub(crate) const HEAD_GAP: f32 = 3.0;
+const HEAD_R: f32 = 4.0;
+const HEAD_FONT: f32 = 11.0;
+const MORE_FONT: f32 = 10.0;
+/// The room a character takes in the header's 11-point mono, and in its 11-point words:
+/// a layout is worked out without the fonts, so that a test can ask for it.
+const HEAD_MONO_W: f32 = 6.7;
+const HEAD_WORD_W: f32 = 5.6;
+
+/// A header's button with one of its drawings, painted with `look` (`Theme::head_button`).
+pub(crate) fn head_icon(painter: &Painter, rect: Rect, icon: super::icon::HeadIcon, look: Look) {
+    painter.rect_filled(rect, HEAD_R, look.fill);
+    icon.draw(painter, rect.center(), look.ink);
+}
+
+/// What a header's button stands on, for a drawing the caller paints (the rack, the io).
+pub(crate) fn head_ground(painter: &Painter, rect: Rect, look: Look) {
+    painter.rect_filled(rect, HEAD_R, look.fill);
+}
+
+/// How wide the input of an armed track is for `name`: the drawing, the name, and air.
+pub(crate) fn head_input_width(name: &str) -> f32 {
+    3.0 + GRID + 3.0 + (name.chars().count() as f32 * HEAD_MONO_W).ceil() + 5.0
+}
+
+/// The input an armed track records from, in the record colour on a tint of it: the
+/// signal into a jack, then the input's name.
+pub(crate) fn head_input(painter: &Painter, t: &Theme, rect: Rect, name: &str, state: State) {
+    let tint = match state {
+        State::Hover | State::Press => 0.2,
+        State::Rest | State::NotNow => 0.12,
+    };
+    painter.rect_filled(rect, HEAD_R, t.armed.gamma_multiply(tint));
+    super::icon::HeadIcon::Input.draw(painter, pos2(rect.left() + 3.0 + GRID * 0.5, rect.center().y), t.armed);
+    let text = Rect::from_min_max(pos2(rect.left() + GRID + 6.0, rect.top()), pos2(rect.right() - 2.0, rect.bottom()));
+    let at = pos2(text.left(), text.center().y);
+    painter.with_clip_rect(text).text(at, Align2::LEFT_CENTER, name, FontId::monospace(HEAD_FONT), t.armed);
+}
+
+/// How wide a word after a header's button is: the automation's mode.
+pub(crate) fn head_word_width(word: &str) -> f32 {
+    1.0 + (word.chars().count() as f32 * HEAD_WORD_W).ceil() + 3.0
+}
+
+/// A word after a header's button, `struck` through while what it names is off.
+pub(crate) fn head_word(painter: &Painter, rect: Rect, word: &str, look: Look, struck: bool) {
+    painter.rect_filled(rect, HEAD_R, look.fill);
+    let at = pos2(rect.left() + 1.0, rect.center().y);
+    let drawn = painter.text(at, Align2::LEFT_CENTER, word, FontId::proportional(HEAD_FONT), look.ink);
+    if struck {
+        let y = drawn.center().y.round() + 0.5;
+        painter.line_segment([pos2(drawn.left(), y), pos2(drawn.right(), y)], Stroke::new(1.0, look.ink));
+    }
+}
+
+/// How wide the end of a full line is for `n` buttons more.
+pub(crate) fn head_more_width(n: usize) -> f32 {
+    if n < 10 { HEAD_W } else { HEAD_W + 6.0 }
+}
+
+/// What a line of a header that hides wrapped buttons ends in: how many more there are.
+pub(crate) fn head_more(painter: &Painter, t: &Theme, rect: Rect, n: usize, state: State) {
+    let look = match state {
+        State::Hover | State::Press => Look { fill: t.button_hover, ink: t.text },
+        State::Rest | State::NotNow => Look { fill: t.button, ink: t.dim },
+    };
+    painter.rect_filled(rect, HEAD_R, look.fill);
+    painter.text(rect.center(), Align2::CENTER_CENTER, format!("+{n}"), FontId::monospace(MORE_FONT), look.ink);
+}

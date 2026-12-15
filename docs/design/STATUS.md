@@ -8,7 +8,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | Feature | Page | State | PRs | Still to build |
 |---|---|---|---|---|
 | [About window](details/about.md) | `#about` | Built |  |  |
-| [Headers in place of the mixer](details/strips.md) | `#strips` | Not built | 65, 79 (design) | All of it, once Beer decides. Design: Moody Track Strips. |
+| [The track header](details/strips.md) | `#strips` | Part | 65, 79 (design) | Design: now Track Headers Compared `#try` (settled 2026-12-14), in place of Moody Track Strips. Built, stage 1: the kit's header icons, buttons, level block and knob; the header in three lines that wrap, with *+n*; the width traded for the pan and the level's width; the headers' width dragged (196 to 520) and kept; heights landing on 24, 48 and 68; the level block as the volume, with its value, peak hold and a clip mark that stays. The path (io) button is a stopgap: it shows the track's path in the mixer. To build: the chain's bypass dot, the path's list, the monitor button, the automation and take rows redesigned, freeze on folders, the automation's icon for one track; the mixer panel stays until then. |
 | [Layouts and the three sets of headers](details/model.md) | `#model` | Built | 34 | Putting back the built-in layouts the app had. |
 | [Left zone: inspector and track list](details/hiding.md) | `#hiding` | Built |  |  |
 | [Mixer and Path](details/mixer.md) | `#mixer` | Built |  |  |
@@ -16,7 +16,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Settings, drops and notices](details/rest.md) | `#rest` | Built |  |  |
 | [Status line](details/status.md) | `#status` | Built |  |  |
 | [Top bar](details/top.md) | `#top` | Built | 71 |  |
-| [Track headers](details/headers.md) | `#headers` | Built | 34 | The Mix header's volume, sends and output (left from PR 34; check). |
+| [Track headers](details/headers.md) | `#headers` | Built, then replaced | 34 | Replaced on 2026-12-15 by the header of `#strips` (see its row): the Mix header's volume, sends chip and output are gone with it, and the three sets show the same header until it is decided whether they stay. |
 | [What a new install shows](details/defaults.md) | `#defaults` | Not built |  | A deliberate first-run state, with a test on a fresh settings folder. |
 | [Gate, delay, saturator, tuner](details/builtins.md) | `#builtins` | Built |  |  |
 | [Guitar fx and a pedal board](details/guitar.md) | `#guitar` | Built, waiting for Beer to try it | 171, 176, 186–197, 201, 203, 204, 212, 213, 215 | A plug-in's own parameters as rows under the board.<br>MIDI learn beyond the board. |

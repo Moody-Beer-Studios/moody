@@ -46,6 +46,7 @@ fn a_pedal_track_draws_its_program_and_snapshot_as_named_blocks_under_the_sectio
     rig.look_at("pedal", crate::controllers::pedal_area(&rig, expression));
     assert_eq!(rig.texts_in(rig.auto_row(snapshot).rect), ["Clean", "Crunch", "Lead"]);
     // The header's menu: inputs, where the MIDI goes, the maps.
+    rig.click(rig.head(row).name.center(), NONE);
     rig.click(rig.head(row).input.unwrap().center(), NONE);
     let rows = rig.app.input_menu();
     rig.look_at("menu", Rect::from_min_max(rows[0].min - vec2(10.0, 10.0), rows[rows.len() - 1].max + vec2(10.0, 10.0)));
@@ -308,14 +309,13 @@ fn automation_lanes_draw_under_their_track_beside_take_lanes() {
     rig.look_at("pan", rig.auto_row(pan).head.union(rig.auto_row(pan).rect));
     assert_eq!(rig.texts_in(rig.auto_row(gain).head), ["Gain", "0.0 dB"]);
     assert_eq!(rig.texts_in(rig.auto_row(pan).head), ["Pan", "L100"]);
-    // The second track has no takes: its mode control has room on line 2.
-    assert_eq!(rig.texts_in(rig.head(1).automation.unwrap()), ["read"]);
-    // The first has its takes control there too, and the mode takes the format's place.
+    // A track with lanes says its mode beside the automation's icon; one without has the
+    // icon alone.
     let head = rig.head(0);
     rig.look_at("line-2-with-takes", head.rect);
-    assert_eq!(head.format, None);
     assert_eq!(rig.texts_in(head.automation.unwrap()), ["read"]);
-    assert!(head.automation.unwrap().right() + 4.0 <= head.takes.unwrap().left(), "{head:?}");
+    assert_eq!(head.automation.unwrap().left(), head.auto_rows.unwrap().right(), "{head:?}");
+    assert!(head.automation.unwrap().right() < head.takes.unwrap().left(), "{head:?}");
 }
 
 #[test]
@@ -431,7 +431,7 @@ fn a_track_with_takes_draws_what_plays_in_lane_colours_shown_and_in_its_own_hidd
         assert_eq!(rig.tracks()[0].stacked(), [(1.0, 5.0)]);
         rig.key(Key::T, NONE);
         rig.look_at("hidden", lanes_rect(&rig, 6.5));
-        assert_eq!(rig.texts_in(rig.head(0).takes.unwrap()), ["3"], "the count of lanes on the folded track");
+        assert!(rig.head(0).takes.is_some(), "the folded track keeps its lanes button");
     }
 }
 
@@ -596,7 +596,7 @@ fn the_headers_the_strips_and_the_panels_buttons_name_themselves_in_a_tooltip() 
             assert!(texts.iter().any(|t| t == part), "{part:?} is not in the tooltip: {texts:?}");
         }
     };
-    let mute = rig.head(0).buttons.expect("the header has buttons")[0];
+    let mute = rig.head(0).buttons[0];
     says(&tip(&mut rig, mute.center()), &["Mute or unmute tracks", "track.toggle_mute"]);
     rig.wait(0.5);
     rig.look_at("header", mute.expand2(vec2(40.0, 10.0)).with_max_y(mute.bottom() + 60.0).with_max_x(mute.right() + 200.0));

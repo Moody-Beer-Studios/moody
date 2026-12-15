@@ -234,6 +234,9 @@ impl App {
             // The heights the drag started from.
             self.track_scale = before.clone();
             self.press = Press::None;
+        } else if let Press::HeaderEdge { base, .. } = self.press {
+            self.header_w = base;
+            self.press = Press::None;
         } else if let Press::TempoGrip { base, .. } = self.press {
             self.tempo_h = base;
             self.press = Press::None;

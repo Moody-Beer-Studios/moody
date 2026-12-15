@@ -734,8 +734,7 @@ impl App {
             app.act("cursor.set", json!({ "seconds": secs }));
         };
         // The labels of the global lanes and the corner above the headers: the lanes.
-        let heads =
-            Rect::from_min_max(pos2(lanes.left() - crate::timeline::HEADER_W, window.top()), pos2(lanes.left(), lanes.top()));
+        let heads = Rect::from_min_max(pos2(lanes.left() - self.header_w, window.top()), pos2(lanes.left(), lanes.top()));
         if heads.contains(p) && p.x < lanes.left() && p.y < lanes.top() {
             self.did(places::ON_LANE_HEADS, Kind::Right);
             return Some(Target::GlobalLanes);

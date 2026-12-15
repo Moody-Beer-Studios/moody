@@ -156,6 +156,7 @@ impl App {
             self.scroll_y = view.scroll_y as f32;
             self.track_h = view.track_h as f32;
             self.tempo_h = view.tempo_h as f32;
+            self.header_w = view.header_w as f32;
             (self.shown_lanes, self.lanes_before) = (view.lanes, None);
             self.out.restore(&view.windows);
             // A task kept as the lower zone's by an older view is a window now, and not opened.
@@ -210,6 +211,7 @@ impl App {
             scroll_y: self.scroll_y as f64,
             track_h: self.track_h as f64,
             tempo_h: self.tempo_h as f64,
+            header_w: self.header_w as f64,
             lanes: self.shown_lanes,
             lower: self.lower.map_or("", Lower::name).to_string(),
             lower_h: self.lower_h as f64,

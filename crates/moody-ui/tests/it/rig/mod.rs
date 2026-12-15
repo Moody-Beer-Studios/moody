@@ -303,6 +303,15 @@ impl Rig {
         self.texts().iter().any(|(_, t)| t == text)
     }
 
+    /// Every text drawn once the pointer has rested on `at`: the tooltip's among them.
+    pub fn tip_at(&mut self, at: Pos2) -> Vec<String> {
+        self.move_to(at, NONE);
+        self.wait(1.0);
+        self.frame(vec![], NONE);
+        self.frame(vec![], NONE);
+        self.texts().into_iter().map(|(_, text)| text).collect()
+    }
+
     /// The pointer's shape the last frame asked for.
     pub fn pointer_shape(&self) -> egui::CursorIcon {
         self.output.platform_output.cursor_icon
@@ -369,6 +378,31 @@ impl Rig {
     pub fn grip(&self, row: usize) -> Pos2 {
         let l = self.app.layout();
         pos2(self.header_x(), l.lanes.top() + self.down(row, 1.0) - 2.0)
+    }
+
+    /// A point on the headers' right edge, where their width is dragged from.
+    pub fn headers_edge(&self) -> Pos2 {
+        let l = self.app.layout();
+        pos2(l.lanes.left() - 2.0, l.lanes.top() + self.down(0, 0.5))
+    }
+
+    /// Drags the headers' right edge until they are `width` wide (or as near as it goes).
+    pub fn widen_headers(&mut self, width: f32) {
+        // Not a second press of a double click, which would put the width back.
+        self.wait(1.0);
+        let from = self.headers_edge();
+        let by = width - self.app.header_width();
+        self.drag(from, from + vec2(by, 0.0), NONE);
+    }
+
+    /// Drags the lower edge of the header of track `row` until the row is `h` high (or
+    /// where the drag snaps to).
+    pub fn set_height(&mut self, row: usize, h: f32) {
+        // Not a second press of a double click, which would put the height back.
+        self.wait(1.0);
+        let from = self.grip(row);
+        let by = h - self.app.layout().rows[row].1;
+        self.drag(from, from + vec2(0.0, by), NONE);
     }
 
     pub fn press(&mut self, pos: Pos2, modifiers: Modifiers) {

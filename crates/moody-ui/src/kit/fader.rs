@@ -181,37 +181,3 @@ impl Fader {
         painter.add(grip(rect.right() - GRIP, rect.right()));
     }
 }
-
-/// How far a header's volume is dragged sideways from the foot of the law to its top, as a
-/// header's pan knob is 52 points from hard left to hard right.
-pub(crate) const HEADER_SPAN: f32 = 120.0;
-/// A header's volume: as wide as its value in 10-point figures with a little room.
-pub(crate) const HEADER_W: f32 = 36.0;
-
-/// The gain a sideways drag of a header's volume has come to: begun at `orig`, gone
-/// `right` points (what ⇧ made of them). Back where it began is `orig` itself.
-pub(crate) fn header_dragged(orig: f64, right: f32) -> f64 {
-    if right == 0.0 { orig } else { crate::mixer::fader_db(fader_pos(orig) + (right / HEADER_SPAN) as f64) }
-}
-
-/// A header's volume (the design page's `headers`, Mix): the strip's fader in small, laid
-/// on its side. The travel is filled to where the gain stands on the fader's law and the
-/// value is written over it. At 0 dB on a `quiet` row it is faint, as the pan at the centre.
-pub(crate) fn header(painter: &Painter, t: &Theme, rect: Rect, db: f64, state: State, quiet: bool) {
-    let lifted = matches!(state, State::Hover | State::Press);
-    let ink = match (db.abs() < 0.05, quiet, lifted) {
-        (_, _, true) | (false, _, _) => t.text,
-        (true, true, false) => t.faint,
-        (true, false, false) => t.dim,
-    };
-    let ground = if lifted { t.button_hover } else { t.groove };
-    painter.rect_filled(rect, super::button::CHIP_R, ground);
-    let full = fader_pos(db).clamp(0.0, 1.0) as f32;
-    if full > 0.0 {
-        let fill = Rect::from_min_size(rect.min, vec2(rect.width() * full, rect.height()));
-        let colour = if state == State::Press { t.accent } else { ink };
-        painter.rect_filled(fill, super::button::CHIP_R, colour.gamma_multiply(0.28));
-    }
-    let text = crate::mixer::db_text(db);
-    painter.text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(super::button::CHIP_FONT), ink);
-}

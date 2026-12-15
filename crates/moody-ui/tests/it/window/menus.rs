@@ -379,7 +379,7 @@ fn a_ctrl_click_opens_the_menu_when_let_go_and_a_ctrl_drag_still_slips() {
 #[test]
 fn a_ctrl_click_on_a_headers_button_opens_the_menu_and_does_not_press_the_button() {
     let mut rig = Rig::new("context-ctrl-button");
-    let [mute, solo] = rig.head(1).buttons.expect("the row is tall enough for buttons");
+    let [mute, solo] = rig.head(1).buttons;
     let state = |rig: &Rig| (rig.tracks()[1].props.mute, rig.tracks()[1].props.solo);
     let undo = rig.undo_title();
     for button in [mute, solo] {

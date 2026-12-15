@@ -458,37 +458,173 @@ fn prims(icon: Icon) -> &'static [Prim] {
 impl Icon {
     /// Draws the icon `size` points wide and high around `centre`, in `ink`.
     pub(crate) fn draw(self, painter: &egui::Painter, centre: Pos2, size: f32, ink: Color32) {
-        let scale = size / GRID;
-        let to = |p: Pos2| centre + (p - pos2(GRID * 0.5, GRID * 0.5)) * scale;
-        for prim in prims(self) {
-            let (Prim::Path { opacity, .. } | Prim::Circle { opacity, .. } | Prim::Rect { opacity, .. }) = prim;
-            let ink = if *opacity < 1.0 { ink.gamma_multiply(*opacity) } else { ink };
-            let stroke = Stroke::new(STROKE * scale, ink);
-            match prim {
-                Prim::Path { points, closed, fill, dashed, .. } => {
-                    let points: Vec<Pos2> = points.iter().map(|p| to(*p)).collect();
-                    if *fill {
-                        painter.add(Shape::convex_polygon(points, ink, Stroke::NONE));
-                    } else if *dashed {
-                        painter.extend(Shape::dashed_line(&points, stroke, 1.5 * scale, 1.5 * scale));
-                    } else if *closed {
-                        painter.add(Shape::closed_line(points, stroke));
-                    } else {
-                        painter.add(Shape::line(points, stroke));
-                    }
+        paint(prims(self), painter, centre, size, STROKE, ink);
+    }
+}
+
+/// Draws `prims` `size` points wide and high around `centre`, in `ink`, their strokes `width`
+/// on the grid.
+fn paint(prims: &[Prim], painter: &egui::Painter, centre: Pos2, size: f32, width: f32, ink: Color32) {
+    let scale = size / GRID;
+    let to = |p: Pos2| centre + (p - pos2(GRID * 0.5, GRID * 0.5)) * scale;
+    for prim in prims {
+        let (Prim::Path { opacity, .. } | Prim::Circle { opacity, .. } | Prim::Rect { opacity, .. }) = prim;
+        let ink = if *opacity < 1.0 { ink.gamma_multiply(*opacity) } else { ink };
+        let stroke = Stroke::new(width * scale, ink);
+        match prim {
+            Prim::Path { points, closed, fill, dashed, .. } => {
+                let points: Vec<Pos2> = points.iter().map(|p| to(*p)).collect();
+                if *fill {
+                    painter.add(Shape::convex_polygon(points, ink, Stroke::NONE));
+                } else if *dashed {
+                    painter.extend(Shape::dashed_line(&points, stroke, 1.5 * scale, 1.5 * scale));
+                } else if *closed {
+                    painter.add(Shape::closed_line(points, stroke));
+                } else {
+                    painter.add(Shape::line(points, stroke));
                 }
-                Prim::Circle { centre, r, fill: true, .. } => _ = painter.circle_filled(to(*centre), r * scale, ink),
-                Prim::Circle { centre, r, .. } => _ = painter.circle_stroke(to(*centre), r * scale, stroke),
-                Prim::Rect { rect, rx, fill, .. } => {
-                    let rect = Rect::from_min_max(to(rect.min), to(rect.max));
-                    match fill {
-                        true => _ = painter.rect_filled(rect, rx * scale, ink),
-                        false => _ = painter.rect_stroke(rect, rx * scale, stroke, StrokeKind::Middle),
-                    }
+            }
+            Prim::Circle { centre, r, fill: true, .. } => _ = painter.circle_filled(to(*centre), r * scale, ink),
+            Prim::Circle { centre, r, .. } => _ = painter.circle_stroke(to(*centre), r * scale, stroke),
+            Prim::Rect { rect, rx, fill, .. } => {
+                let rect = Rect::from_min_max(to(rect.min), to(rect.max));
+                match fill {
+                    true => _ = painter.rect_filled(rect, rx * scale, ink),
+                    false => _ = painter.rect_stroke(rect, rx * scale, stroke, StrokeKind::Middle),
                 }
             }
         }
     }
+}
+
+/// The track header's own drawings (Track Headers Compared, `#try`): the same 16-point grid
+/// with a 1.3-point stroke, lighter than the window's, as many of them stand in a row. The
+/// fx rack and the io arrows carry a state, so they have a function of their own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum HeadIcon {
+    Fx,
+    Io,
+    Auto,
+    Lanes,
+    Mon,
+    Input,
+    Freeze,
+    Inst,
+    Mono,
+    Stereo,
+    Pin,
+    Group,
+}
+
+pub(crate) const HEAD: [HeadIcon; 12] = [
+    HeadIcon::Fx,
+    HeadIcon::Io,
+    HeadIcon::Auto,
+    HeadIcon::Lanes,
+    HeadIcon::Mon,
+    HeadIcon::Input,
+    HeadIcon::Freeze,
+    HeadIcon::Inst,
+    HeadIcon::Mono,
+    HeadIcon::Stereo,
+    HeadIcon::Pin,
+    HeadIcon::Group,
+];
+
+const HEAD_STROKE: f32 = 1.3;
+/// A unit of the fx rack: heavier than the frame, and barely there while it is empty.
+const SLOT_STROKE: f32 = 1.8;
+const SLOT_EMPTY: f32 = 0.22;
+/// The io's lower arrow, what the track sends; `HeadIcon::Io`'s own markup is the upper.
+const IO_OUT: &str = r#"<path d="M14 11H2.5M5 8.6 2.5 11 5 13.4"/>"#;
+
+impl HeadIcon {
+    /// The drawing, as the page's mock has it (`IC` in its script).
+    fn markup(self) -> &'static str {
+        match self {
+            // The frame; its units are `fx_rack`'s.
+            HeadIcon::Fx => r#"<rect x="2" y="2" width="12" height="12" rx="2.2"/>"#,
+            // What comes in; what goes out is `IO_OUT`.
+            HeadIcon::Io => r#"<path d="M2 5h11.5M11 2.6 13.5 5 11 7.4"/>"#,
+            HeadIcon::Auto => {
+                r#"<path d="M1.5 11.5h3l3-6.5 3 3.5 4-4"/><circle class="f" cx="4.5" cy="11.5" r="1.3"/><circle class="f" cx="7.5" cy="5" r="1.3"/><circle class="f" cx="10.5" cy="8.5" r="1.3"/>"#
+            }
+            HeadIcon::Lanes => r#"<path d="M2 4h9M4.5 8h9.5M2 12h7"/>"#,
+            HeadIcon::Mon => {
+                r#"<path d="M3 10.5V8a5 5 0 0110 0v2.5"/><rect class="f" x="2" y="9.5" width="3" height="4.5" rx="1"/><rect class="f" x="11" y="9.5" width="3" height="4.5" rx="1"/>"#
+            }
+            HeadIcon::Input => {
+                r#"<path d="M1.5 8h7M6.2 5.6 8.6 8l-2.4 2.4"/><path d="M11.5 3.5v9"/><circle cx="11.5" cy="8" r="2.6"/>"#
+            }
+            HeadIcon::Freeze => {
+                r#"<path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6.2 2.7 8 4.3l1.8-1.6M6.2 13.3 8 11.7l1.8 1.6"/>"#
+            }
+            HeadIcon::Inst => {
+                r#"<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 8.5V13M10 8.5V13"/><rect class="f" x="4.6" y="3" width="2.8" height="5.5" rx=".5"/><rect class="f" x="8.6" y="3" width="2.8" height="5.5" rx=".5"/>"#
+            }
+            HeadIcon::Mono => r#"<circle cx="8" cy="8" r="4.5"/>"#,
+            HeadIcon::Stereo => r#"<circle cx="6" cy="8" r="4"/><circle cx="10" cy="8" r="4"/>"#,
+            HeadIcon::Pin => r#"<path d="M2.5 3h11v7.5h-6.5L4 13v-2.5H2.5z"/>"#,
+            HeadIcon::Group => {
+                r#"<rect class="f" x="2" y="3.5" width="4.5" height="3" rx=".6"/><rect class="f" x="9.5" y="3.5" width="4.5" height="3" rx=".6"/><rect class="f" x="2" y="9.5" width="4.5" height="3" rx=".6"/><rect class="f" x="9.5" y="9.5" width="4.5" height="3" rx=".6"/>"#
+            }
+        }
+    }
+
+    fn prims(self) -> &'static [Prim] {
+        static PARSED: OnceLock<Vec<Vec<Prim>>> = OnceLock::new();
+        &PARSED.get_or_init(|| HEAD.iter().map(|icon| parse(icon.markup())).collect())[self as usize]
+    }
+
+    /// Draws the icon 16 points wide and high around `centre`, in `ink`: the rack with all
+    /// three units lit, the io with both arrows alike.
+    pub(crate) fn draw(self, painter: &egui::Painter, centre: Pos2, ink: Color32) {
+        match self {
+            HeadIcon::Fx => fx_rack(painter, centre, ink, 3),
+            HeadIcon::Io => io(painter, centre, ink, ink),
+            _ => paint_head(self.prims(), painter, centre, ink),
+        }
+    }
+}
+
+/// A header's drawing: the light stroke, with round ends where a line stops.
+fn paint_head(prims: &[Prim], painter: &egui::Painter, centre: Pos2, ink: Color32) {
+    paint(prims, painter, centre, GRID, HEAD_STROKE, ink);
+    // A see-through ink would show its ends twice as strong: those lines end square.
+    if ink.a() < 255 {
+        return;
+    }
+    let to = |p: Pos2| centre + (p - pos2(GRID * 0.5, GRID * 0.5));
+    for prim in prims {
+        if let Prim::Path { points, closed: false, fill: false, .. } = prim {
+            for end in [points.first(), points.last()].into_iter().flatten() {
+                painter.circle_filled(to(*end), HEAD_STROKE * 0.5, ink);
+            }
+        }
+    }
+}
+
+/// The fx button's rack: a unit lit for each fx that runs, `lit` of its three.
+pub(crate) fn fx_rack(painter: &egui::Painter, centre: Pos2, ink: Color32, lit: usize) {
+    paint_head(HeadIcon::Fx.prims(), painter, centre, ink);
+    for unit in 0..3 {
+        let y = centre.y - 3.0 + unit as f32 * 3.0;
+        let ink = if unit < lit { ink } else { ink.gamma_multiply(SLOT_EMPTY) };
+        painter.line_segment([pos2(centre.x - 3.0, y), pos2(centre.x + 3.0, y)], Stroke::new(SLOT_STROKE, ink));
+        if ink.a() == 255 {
+            for x in [centre.x - 3.0, centre.x + 3.0] {
+                painter.circle_filled(pos2(x, y), SLOT_STROKE * 0.5, ink);
+            }
+        }
+    }
+}
+
+/// The io button's two arrows, in above and out below, each in a colour of its own: what
+/// the track gets and what it sends are read without opening a list.
+pub(crate) fn io(painter: &egui::Painter, centre: Pos2, input: Color32, output: Color32) {
+    static OUT: OnceLock<Vec<Prim>> = OnceLock::new();
+    paint_head(HeadIcon::Io.prims(), painter, centre, input);
+    paint_head(OUT.get_or_init(|| parse(IO_OUT)), painter, centre, output);
 }
 
 #[cfg(test)]
@@ -510,6 +646,21 @@ mod tests {
                 for p in points {
                     assert!((0.0..=GRID).contains(&p.x) && (0.0..=GRID).contains(&p.y), "{icon:?} leaves its grid at {p:?}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn every_drawing_of_the_header_parses_and_stays_on_its_grid() {
+        for prims in HEAD.iter().map(|icon| icon.prims().to_vec()).chain([parse(IO_OUT)]) {
+            assert!(!prims.is_empty());
+            for prim in prims {
+                let points: Vec<Pos2> = match prim {
+                    Prim::Path { points, .. } => points,
+                    Prim::Circle { centre, r, .. } => vec![centre - vec2(r, r), centre + vec2(r, r)],
+                    Prim::Rect { rect, .. } => vec![rect.min, rect.max],
+                };
+                assert!(points.iter().all(|p| (0.0..=GRID).contains(&p.x) && (0.0..=GRID).contains(&p.y)), "{points:?}");
             }
         }
     }

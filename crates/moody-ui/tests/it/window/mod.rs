@@ -22,6 +22,7 @@ mod flatten;
 mod free;
 mod fxlist;
 mod groups;
+mod headers;
 mod history;
 mod inspector;
 mod items;

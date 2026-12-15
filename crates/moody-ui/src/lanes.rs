@@ -415,10 +415,7 @@ impl App {
     /// The heads of the lanes shown, left of them in the headers' column.
     pub(crate) fn lane_heads(&self, lanes: Rect) -> Vec<(GlobalLane, Rect)> {
         let head = |lane: Rect| {
-            Rect::from_min_max(
-                pos2(lanes.left() - crate::timeline::HEADER_W, lane.top()),
-                pos2(lanes.left() - 1.0, lane.bottom()),
-            )
+            Rect::from_min_max(pos2(lanes.left() - self.header_w, lane.top()), pos2(lanes.left() - 1.0, lane.bottom()))
         };
         GlobalLane::ALL.into_iter().filter(|l| self.shown_lanes.has(*l)).map(|l| (l, head(self.lane_rect(lanes, l)))).collect()
     }
@@ -437,10 +434,8 @@ impl App {
     /// many, and a click there lists them.
     pub(crate) fn hidden_lanes_rect(&self, lanes: Rect) -> Option<Rect> {
         let ruler = self.ruler_rect(lanes);
-        let corner = Rect::from_min_max(
-            pos2(lanes.left() - crate::timeline::HEADER_W, ruler.top()),
-            pos2(lanes.left() - 1.0, ruler.bottom()),
-        );
+        let corner =
+            Rect::from_min_max(pos2(lanes.left() - self.header_w, ruler.top()), pos2(lanes.left() - 1.0, ruler.bottom()));
         (self.shown_lanes.hidden() > 0).then_some(corner)
     }
 
@@ -450,7 +445,7 @@ impl App {
         let lane = self.tempo_rect(lanes);
         self.shown_lanes.has(GlobalLane::Tempo)
             && p.x < lanes.left()
-            && p.x >= lanes.left() - crate::timeline::HEADER_W
+            && p.x >= lanes.left() - self.header_w
             && p.y >= lane.bottom() - GRIP
             && p.y < lane.bottom()
     }

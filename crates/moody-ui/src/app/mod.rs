@@ -550,6 +550,12 @@ pub struct App {
     /// Tracks of a height of their own: the factor of `track_h` each has. View state, not
     /// the document, kept with the rest of the view.
     pub(crate) track_scale: BTreeMap<TrackId, f32>,
+    /// How wide the track headers are, set by dragging their right edge. View state too.
+    pub(crate) header_w: f32,
+    /// When the headers' right edge was last pressed, for the double click that resets it.
+    pub(crate) edge_click: Option<f64>,
+    /// The tracks that have clipped since their header's clip mark was last clicked.
+    pub(crate) clipped: std::collections::BTreeSet<TrackId>,
     pub(crate) scroll_y: f32,
     pub(crate) wave_zoom: f32,
     /// A listening press in the ruler, held (`timeline/listen.rs`).
@@ -795,6 +801,9 @@ impl App {
             scroll_t: 0.0,
             track_h: 72.0,
             track_scale: BTreeMap::new(),
+            header_w: crate::timeline::HEADER_W,
+            edge_click: None,
+            clipped: Default::default(),
             scroll_y: 0.0,
             wave_zoom: 1.0,
             listen: None,
@@ -1011,7 +1020,12 @@ impl App {
                 *meter = Meter::new(is_input, channels, now);
             }
             meter.feed(peaks, now);
+            // A header's clip mark stays lit until it is clicked.
+            if meter.reading(now).clip {
+                self.clipped.insert(id);
+            }
         }
+        self.clipped.retain(|id| self.meters.contains_key(id));
         self.master_meter.feed(self.engine.take_peak(), now);
         self.meter_at = now;
         self.meters_lit = self.meters.values().any(|m| m.lit(now)) || self.master_meter.lit(now);

@@ -45,7 +45,7 @@ use moody_model::{AutoId, AutoPoint, Crossfade, Cut, Item, ItemId, LaneId, Tempo
 use std::collections::{BTreeMap, BTreeSet};
 use zones::Hit;
 
-pub(crate) const HEADER_W: f32 = 248.0;
+pub(crate) use header::{HEADER_W, MAX_HEADER_W, MIN_HEADER_W};
 /// How far up from the foot of a track's header its grip for the height reaches.
 const GRIP: f32 = 4.0;
 pub(crate) const RULER_H: f32 = 28.0;
@@ -140,13 +140,19 @@ pub(crate) enum Press {
         tracks: Vec<TrackId>,
         before: BTreeMap<TrackId, f32>,
     },
-    /// A drag of a header's pan, or with `gain` of its volume (the Mix headers): `at` is
-    /// where the press was and `orig` where the value stood.
+    /// A drag of a header's pan, or with `gain` of its level block: `at` is where the press
+    /// was and `orig` where the value stood.
     Pan {
         track: TrackId,
         at: Pos2,
         orig: f64,
-        gain: bool,
+        gain: Option<header::LevelDrag>,
+    },
+    /// A drag of the headers' right edge: `at` is where the press was and `base` how wide
+    /// the headers were then, which Escape puts back.
+    HeaderEdge {
+        at: f32,
+        base: f32,
     },
     /// A drag of the lower edge of the Tempo lane's header: `at` is where the press was
     /// and `base` how tall the lane was then, which Escape puts back.
@@ -408,7 +414,7 @@ impl App {
     /// Reads the frame's input and where the parts of the timeline are. The input menu
     /// takes a press while it is open, wherever it lands.
     fn begin_frame(&mut self, window: Rect, rect: Rect) -> Frame {
-        let lanes = Rect::from_min_max(pos2(rect.left() + HEADER_W, rect.top() + RULER_H + self.global_h()), rect.max);
+        let lanes = Rect::from_min_max(pos2(rect.left() + self.header_w, rect.top() + RULER_H + self.global_h()), rect.max);
         // A press with the input menu open belongs to the menu, wherever it lands.
         if self.input_menu.is_some()
             && let Some(p) = self.pointer_in(Part::InputMenu, window).press()

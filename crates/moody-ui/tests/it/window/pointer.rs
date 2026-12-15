@@ -9,6 +9,8 @@ const NONE: Modifiers = Modifiers::NONE;
 #[test]
 fn a_press_with_the_input_menu_open_closes_it_and_presses_no_button_under_it() {
     let mut rig = Rig::with_tracks("pointer-input-menu", &["Kick"]);
+    // The input is on the header of an armed track, as a selected one is.
+    rig.click(rig.head(0).name.center(), NONE);
     rig.click(rig.head(0).input.unwrap().center(), NONE);
     assert!(!rig.app.input_menu().is_empty());
     let snap = rig.app.layout().bar.snap.center();

@@ -94,6 +94,18 @@ impl Theme {
         }
     }
 
+    /// A button on a track header's lines 2 and 3: no ground and faint at rest, dim on a
+    /// row that is selected or under the pointer (`row_lit`), so that a list of rows at
+    /// rest is quiet; `on`, the text's colour on the button's ground.
+    pub(crate) fn head_button(&self, state: State, on: bool, row_lit: bool) -> Look {
+        match (on, state) {
+            (true, State::Hover | State::Press) => Look { fill: self.button_hover, ink: self.text },
+            (true, State::Rest) => Look { fill: self.button, ink: self.text },
+            (true, State::NotNow) => Look { fill: self.button.gamma_multiply(NOT_NOW), ink: self.text.gamma_multiply(NOT_NOW) },
+            (false, _) => self.quiet(state, Color32::TRANSPARENT, if row_lit { self.dim } else { self.faint }),
+        }
+    }
+
     /// A button that is on: `ink` over a tint of itself, a stronger one under the pointer.
     fn tinted(state: State, ink: Color32) -> Look {
         match state {

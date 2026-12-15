@@ -8,12 +8,17 @@ use serde_json::json;
 fn the_headers_chip_counts_the_fx_and_its_list_bypasses_them_opens_their_windows_and_adds_one() {
     let mut rig = Rig::with_tracks("fx-list", &["vocal", "keys"]);
     let ids = rig.track_ids();
-    let chip = |rig: &Rig, row: usize| rig.head(row).fx.expect("the header has no fx chip");
-    assert_eq!(rig.texts_in(chip(&rig, 0)), ["fx+"]);
+    let chip = |rig: &Rig, row: usize| rig.head(row).fx.expect("the header has no fx button");
+    // The button is a drawing of a rack, a bar lit for each fx: its tip says the count.
+    let says = |rig: &mut Rig, row: usize, tip: &str| {
+        let texts = rig.tip_at(chip(rig, row).center());
+        assert!(texts.iter().any(|t| t == tip), "{tip:?}: {texts:?}");
+    };
+    says(&mut rig, 0, "No fx: add one");
     rig.on_track(0, "fx.add", json!({ "kind": "compressor" }));
     rig.on_track(0, "fx.add", json!({ "kind": "eq" }));
-    assert_eq!(rig.texts_in(chip(&rig, 0)), ["fx2"]);
-    assert_eq!(rig.texts_in(chip(&rig, 1)), ["fx+"]);
+    says(&mut rig, 0, "2 fx: open the chain");
+    says(&mut rig, 1, "No fx: add one");
     let fx = |rig: &Rig, n: usize| rig.tracks()[0].props.fx[n].clone();
 
     // The chip of a track that is not selected selects it and opens its list: empty, but for Add fx.
@@ -56,7 +61,8 @@ fn the_headers_chip_counts_the_fx_and_its_list_bypasses_them_opens_their_windows
     assert!(rig.app.fx_list_layout().is_none());
     assert_eq!(rig.selected_track_ids(), [ids[0]], "Escape closed the list and nothing more");
     rig.click(chip(&rig, 0).center(), NONE);
-    let beside = rig.head(1).name.left_center() + vec2(6.0, 0.0);
+    // Left of the list, which hangs over most of the next header.
+    let beside = rig.head(1).rect.left_center() + vec2(5.0, 0.0);
     assert!(!rig.app.fx_list_layout().unwrap().rect.contains(beside));
     rig.click(beside, NONE);
     assert!(rig.app.fx_list_layout().is_none());
@@ -72,7 +78,7 @@ fn the_headers_chip_counts_the_fx_and_its_list_bypasses_them_opens_their_windows
     rig.text("Reverb");
     rig.key(Key::Enter, NONE);
     assert_eq!(rig.tracks()[0].props.fx.len(), 3);
-    assert_eq!(rig.texts_in(chip(&rig, 0)), ["fx3"]);
+    says(&mut rig, 0, "3 fx: open the chain");
     assert_eq!(rig.tracks()[1].props.fx.len(), 0);
 }
 
@@ -97,7 +103,9 @@ fn the_cross_at_the_end_of_a_line_in_the_headers_list_removes_that_fx_and_the_li
     assert_eq!(chain(&rig), [before[1]]);
     let list = rig.app.fx_list_layout().expect("the list stays open");
     assert_eq!(list.rows.len(), 1);
-    assert_eq!(rig.texts_in(rig.head(0).fx.unwrap()), ["fx1"]);
+    let tip = rig.tip_at(rig.head(0).fx.unwrap().center());
+    assert!(tip.iter().any(|t| t == "1 fx: open the chain"), "{tip:?}");
+    rig.move_to(list.rect.center(), NONE);
     // One undo step brings it back.
     rig.key(Key::Z, CMD);
     assert_eq!(chain(&rig), before);

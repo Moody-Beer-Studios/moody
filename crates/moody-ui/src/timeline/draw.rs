@@ -138,6 +138,7 @@ impl App {
         self.draw_lanes(painter, rect, lanes, f.over);
         self.draw_comment_lane(painter, lanes, f.over);
         self.draw_header_drop(painter, lanes, &f.rows);
+        self.draw_header_edge(painter, f);
         self.draw_playhead(&d);
         self.draw_borders(&d);
         self.draw_foot(painter, f.hover);
@@ -282,7 +283,6 @@ impl App {
             let t = TrackRow { track, place, depth: *depth, colour, y0, y1 };
             let layout = self.header_layout(f.lanes, place);
             self.draw_header(d, &t, &layout);
-            self.draw_disclosure(&d.canvas(), track, place, layout.takes);
             self.draw_track_rows(d, &t, later);
         }
     }

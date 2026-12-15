@@ -322,7 +322,7 @@ fn the_header_steps_through_the_modes_and_says_which() {
         assert_eq!(rig.tracks()[0].automation.mode, mode);
         assert_eq!(rig.texts_in(control), [want]);
     }
-    assert!(control.right() <= rig.head(0).meter.left(), "clear of the meter");
+    assert!(control.right() <= rig.head(0).level.left(), "clear of the level");
 }
 
 #[test]
