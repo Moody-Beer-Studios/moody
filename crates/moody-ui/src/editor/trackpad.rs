@@ -511,8 +511,7 @@ impl App {
         let t = &self.theme;
         let view = &self.editor.trackpad;
         let now = painter.ctx().input(|i| i.time);
-        let n = self.session.project().tracks.iter().position(|x| x.id == placed.track.id).unwrap_or(0);
-        let [r, g, b] = t.own_or_palette(placed.track.props.colour, n);
+        let [r, g, b] = t.track_colour_of(&self.session.project().tracks_flat(), placed.track.id);
         let accent = eframe::egui::Color32::from_rgb(r, g, b);
         let pitches = plays.pitches();
         // What each pad says: a drum's name; a note and its octave; a chord.

@@ -57,13 +57,26 @@ left and the row's top.
 - **The value's place** (`value`): under the level at `y` 28, in a row of two lines and a level of 40 or more.
   The volume shows there while the level is pointed at or held, and the pan's position (*L30*) while the pan is.
 
+### Colours
+
+- **A track's colour** is its own (`props.colour`, set in the colour picker), else its folder's, and so on
+  outwards; a track at the top with none takes the palette's by its place among the tracks at the top
+  (`Theme::track_colour`; decided 2026-12-15). Every place that shows a track's colour asks that one
+  function. A new track (recorded onto, or made from a dropped file) is given no colour of its own.
+- **A selected header** leans 7% to the accent over the panel (`SELECTED_TINT`), as the mock, not the grey
+  `selected` of a list's line.
+- **M S R at rest** are `dim` on the button's ground (`Theme::letter_button`): `faint` read as disabled.
+- **The line under a row**, header and lane, is the theme's `line`.
+
 ### The width and the heights
 
 - **The width** is the app's (`App::header_w`, `HEADER_W` 248, `MIN_HEADER_W` 196, `MAX_HEADER_W` 520), kept
   with the view's sizes (`viewfile.rs`, `header_w` in `.moody/view.json`). The last 4 points of the headers
   (`EDGE`) are its grip: a drag sets it, Escape puts it back, a double click gives 248; the pointer is the
   column one and the edge is lit in the accent. Take rows, automation rows, the global lanes' labels, the foot
-  and the input menu follow it.
+  and the input menu follow it. A dragged width is taken at the start of the next frame (`header_w_dragged`):
+  the frame's rects are made before the pointer is read, and a width changed in between drew the headers a
+  step against the drag.
 - **Heights**: a dragged lower edge lands on 24, 48 and 68 when within 6 points (`SNAPS`, `SNAP`), after the
   tracks' common height within 2 as before.
 - **Take rows and automation rows** only follow the width and line up: a take's S under the track's S, its name

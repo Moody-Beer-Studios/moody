@@ -32,6 +32,8 @@ pub(crate) const INDENT: f32 = 10.0;
 
 /// The colour bar's width.
 pub(super) const BAR_W: f32 = 4.0;
+/// How far a selected header's ground leans to the accent.
+const SELECTED_TINT: f32 = 0.07;
 
 /// The x of the colour bar of a header that begins at `left`, for a track `depth` down.
 pub(super) fn bar_x(left: f32, depth: usize) -> f32 {
@@ -530,7 +532,7 @@ impl App {
         match self.edge_click.take() {
             Some(at) if f.now - at < 0.5 => {
                 self.does(Kind::Double);
-                self.header_w = HEADER_W;
+                self.header_w_dragged = Some(HEADER_W);
             }
             _ => {
                 self.edge_click = Some(f.now);
@@ -545,7 +547,7 @@ impl App {
         let Press::HeaderEdge { at, base } = self.press else { return };
         // It holds from the press: there is no distance to start it.
         self.does(Kind::Drag);
-        self.header_w = (base + p.x - at).round().clamp(MIN_HEADER_W, MAX_HEADER_W);
+        self.header_w_dragged = Some((base + p.x - at).round().clamp(MIN_HEADER_W, MAX_HEADER_W));
         if (p.x - at).abs() > 2.0 {
             self.edge_click = None;
         }
@@ -559,7 +561,7 @@ impl App {
 
     /// How wide the track headers are.
     pub fn header_width(&self) -> f32 {
-        self.header_w
+        self.header_w_dragged.unwrap_or(self.header_w)
     }
 
     /// As `header_layout`, for the row at `row` in the track list.
@@ -1202,9 +1204,18 @@ impl App {
         let (rect, lanes) = (d.f.rect, d.f.lanes);
         let (track, props, (y0, y1)) = (t.track, &t.track.props, (t.y0, t.y1));
         let track_selected = self.session.view().selection.tracks.contains(&track.id);
-        let head = if track_selected { self.theme.selected } else { self.theme.panel };
+        // A selected header leans to the accent, warm, as the design's: not the grey of a
+        // selected line of a list.
+        let head =
+            if track_selected { self.theme.panel.lerp_to_gamma(self.theme.accent, SELECTED_TINT) } else { self.theme.panel };
         let ground = Rect::from_min_max(pos2(rect.left(), y0), pos2(lanes.left() - 1.0, y1 - 1.0));
         d.head_clip.rect_filled(ground, 0.0, head);
+        // The line under the row, or the window's ground would show there, near black.
+        d.head_clip.rect_filled(
+            Rect::from_min_max(pos2(rect.left(), y1 - 1.0), pos2(lanes.left() - 1.0, y1)),
+            0.0,
+            self.theme.line,
+        );
         // A line of the History window under the pointer lights the tracks it touched.
         if self.history_shown() && self.history.lit.contains(&track.id) {
             d.head_clip.rect_stroke(ground, 0.0, egui::Stroke::new(1.5, self.theme.accent), egui::StrokeKind::Inside);

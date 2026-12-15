@@ -10,7 +10,7 @@ use crate::palette::Choice;
 use crate::ticks::Tick;
 use moody_core::templates::{self as core, drop_items, drop_song, drop_unused_sources, has_song, item_count, keep_tracks};
 use moody_core::{Store, new_idea_dir};
-use moody_model::{Colour, Project, Track, TrackId};
+use moody_model::{Project, Track, TrackId};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs;
@@ -146,16 +146,12 @@ impl App {
     fn track_ticks(&self, project: &Project, on: bool) -> Vec<Tick> {
         // A bus is a track that others send to.
         let fed: HashSet<TrackId> = project.all_tracks().iter().flat_map(|t| t.props.sends.iter().map(|s| s.to)).collect();
-        let rows = project.tracks_flat().into_iter().enumerate().map(|(n, (track, depth))| {
+        let flat = project.tracks_flat();
+        let rows = flat.iter().copied().enumerate().map(|(n, (track, depth))| {
             let mut tick =
                 Tick::member(track.props.name.clone(), track.id.to_string(), depth).noted(kind(track, &fed)).ticked(on);
-            tick.colour = Some(match track.props.colour {
-                Some(Colour(r, g, b)) => eframe::egui::Color32::from_rgb(r, g, b),
-                None => {
-                    let [r, g, b] = self.theme.palette(n);
-                    eframe::egui::Color32::from_rgb(r, g, b)
-                }
-            });
+            let [r, g, b] = self.theme.track_colour(&flat, n);
+            tick.colour = Some(eframe::egui::Color32::from_rgb(r, g, b));
             tick
         });
         let mut rows: Vec<Tick> = rows.collect();

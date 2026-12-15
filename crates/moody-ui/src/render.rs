@@ -1346,10 +1346,7 @@ impl App {
         let scope = self.render_scope("", "");
         let project = self.session.project();
         let flat = project.tracks_flat();
-        let colour_of = |id: TrackId| {
-            let n = flat.iter().position(|(tr, _)| tr.id == id).unwrap_or(0);
-            t.own_or_palette(flat.get(n).and_then(|(tr, _)| tr.props.colour), n)
-        };
+        let colour_of = |id: TrackId| t.track_colour_of(&flat, id);
         let heads = scroll::view(
             painter,
             Rect::from_min_max(pos2(m.left() + NAME_W, m.top()), pos2(m.right(), m.top() + HEAD_H)),

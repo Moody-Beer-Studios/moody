@@ -211,8 +211,6 @@ impl App {
             let result = self.session.edit("Add armed track", |t| {
                 let index = t.project().tracks.len();
                 let mut track = Track::new(format!("Audio {}", t.project().tracks_flat().len() + 1));
-                let [r, g, b] = self.theme.palette(index);
-                track.props.colour = Some(Colour(r, g, b));
                 track.props.armed = true;
                 t.view.selection.tracks = [track.id].into();
                 t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index }, track })

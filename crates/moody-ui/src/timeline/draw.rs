@@ -162,6 +162,9 @@ impl App {
                 if y1 >= lanes.top() && y0 <= lanes.bottom() {
                     let r = Rect::from_min_max(pos2(lanes.left(), y0), pos2(lanes.right(), y1 - 1.0));
                     d.lane_clip.rect_filled(r, 0.0, self.theme.lane);
+                    // The line under it, as under its header.
+                    let under = Rect::from_min_max(pos2(lanes.left(), y1 - 1.0), pos2(lanes.right(), y1));
+                    d.lane_clip.rect_filled(under, 0.0, self.theme.line);
                 }
             };
             fill(top, top + place.h);
@@ -287,12 +290,9 @@ impl App {
         }
     }
 
-    /// `track`'s colour, its own or else the palette's. The palette's goes by its place in
-    /// `flat`, all the tracks, as in the mixer, so that folding or hiding others does not
-    /// change it.
+    /// `track`'s colour: its own, its folder's, or else the palette's (`Theme::track_colour`).
     pub(crate) fn track_colour(&self, flat: &[(&Track, usize)], track: &Track) -> [u8; 3] {
-        let n = flat.iter().position(|(t, _)| t.id == track.id).unwrap_or(0);
-        self.theme.own_or_palette(track.props.colour, n)
+        self.theme.track_colour_of(flat, track.id)
     }
 
     /// What is in a track's own row, over it, and in its take rows.

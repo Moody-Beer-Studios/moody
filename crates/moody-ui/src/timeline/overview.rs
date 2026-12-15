@@ -226,11 +226,8 @@ impl App {
             return;
         }
         let flat = self.session.project().tracks_flat();
-        // As a track's own row has it: by its place among all tracks.
-        let colour_of = |track: &Track| {
-            let n = flat.iter().position(|(other, _)| other.id == track.id).unwrap_or(0);
-            self.theme.own_or_palette(track.props.colour, n)
-        };
+        // As a track's own row has it.
+        let colour_of = |track: &Track| self.theme.track_colour_of(&flat, track.id);
         let content: Vec<Vec<(f64, f64)>> = tracks.iter().map(|track| self.content_of(track)).collect();
         let (top, foot) = (t.y0 + 2.0, t.y1 - 3.0);
         let strength = if t.track.props.mute { 0.4 } else { 1.0 };

@@ -66,13 +66,14 @@ impl Theme {
         }
     }
 
-    /// A button with a letter (M, S, R): quiet at rest, a faint letter on a ground that is
-    /// barely there, and filled with its own colour, `on`, when it is on.
+    /// A button with a letter (M, S, R): quiet at rest, a dim letter on a ground that is
+    /// barely there (a faint one read as a button that cannot be pressed), and filled with
+    /// its own colour, `on`, when it is on.
     pub(crate) fn letter_button(&self, state: State, on: Option<Color32>) -> Look {
         match on {
             Some(fill) if state == State::NotNow => Look { fill: fill.gamma_multiply(NOT_NOW), ink: self.ink_on(fill) },
             Some(fill) => Look { fill: self.lifted(fill, state), ink: self.ink_on(fill) },
-            None => self.quiet(state, self.button, self.faint),
+            None => self.quiet(state, self.button, self.dim),
         }
     }
 
@@ -154,7 +155,7 @@ mod tests {
     fn a_button_that_is_on_is_read_on_its_colour_and_one_that_does_not_apply_is_at_a_third() {
         let theme = crate::theme::builtin("dark").unwrap();
         let rest = theme.letter_button(State::Rest, None);
-        assert_eq!((rest.fill, rest.ink), (theme.button, theme.faint));
+        assert_eq!((rest.fill, rest.ink), (theme.button, theme.dim));
         assert_eq!(theme.letter_button(State::Hover, None), Look { fill: theme.button_hover, ink: theme.text });
         assert_eq!(theme.letter_button(State::Rest, Some(theme.muted)).ink, Color32::WHITE);
         assert_eq!(theme.letter_button(State::Rest, Some(theme.armed)).ink, Color32::WHITE);

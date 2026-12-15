@@ -462,14 +462,16 @@ impl App {
         // The rows: the colour, the name set in by its depth, faint when out of sight, the eye.
         let flat = project.tracks_flat();
         for row in &layout.rows {
-            let Some((n, (track, _))) = flat.iter().enumerate().find(|(_, (tr, _))| tr.id == row.track) else { continue };
+            let Some((n, (track, _))) = flat.iter().copied().enumerate().find(|(_, (tr, _))| tr.id == row.track) else {
+                continue;
+            };
             // Lit as its header is while selected; only what is in sight can be.
             if self.session.view().selection.tracks.contains(&row.track) {
                 painter.rect_filled(row.rect, 0.0, t.selected);
             } else if over(row.rect) {
                 painter.rect_filled(row.rect, 0.0, t.button);
             }
-            let colour = t.own_or_palette(track.props.colour, n);
+            let colour = t.track_colour(&flat, n);
             let x = row.rect.left() + 10.0 + INDENT * row.depth as f32;
             let bar = Rect::from_center_size(pos2(x + 2.0, row.rect.center().y), vec2(4.0, 14.0));
             let colour = egui::Color32::from_rgb(colour[0], colour[1], colour[2]);

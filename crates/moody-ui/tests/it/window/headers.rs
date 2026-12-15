@@ -426,3 +426,24 @@ fn zooming_the_tracks_out_stops_at_a_headers_one_line_of_24_points() {
     assert!(head.rect.contains_rect(head.arm.unwrap()), "{head:?}");
     rig.look_at("lowest", head.rect.union(rig.head(1).rect));
 }
+
+#[test]
+fn what_is_at_the_left_of_a_header_stays_where_it_is_in_every_frame_of_a_drag_of_the_edge() {
+    let mut rig = Rig::with_tracks("header-edge-still", &["kick"]);
+    // The name in the first header, as the frame drew it.
+    let name = |rig: &Rig| {
+        let line = rig.head(0).rect;
+        let found =
+            rig.texts().into_iter().find(|(r, text)| text.contains("kick") && line.intersects(*r) && r.left() < line.center().x);
+        found.unwrap().0.left()
+    };
+    let (edge, at) = (rig.headers_edge(), name(&rig));
+    rig.press(edge, NONE);
+    for step in 1..=6 {
+        // The frame that reads the pointer is the one that once drew the headers shifted.
+        rig.move_to(edge + vec2(step as f32 * 17.0, 0.0), NONE);
+        assert_eq!(name(&rig), at, "the name moved in frame {step} of the drag");
+    }
+    rig.release(edge + vec2(102.0, 0.0), NONE);
+    assert_eq!((rig.app.header_width(), name(&rig)), (350.0, at));
+}

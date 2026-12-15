@@ -224,7 +224,7 @@ impl App {
             scroll_y: self.scroll_y as f64,
             track_h: self.track_h as f64,
             tempo_h: self.tempo_h as f64,
-            header_w: self.header_w as f64,
+            header_w: self.header_width() as f64,
             lanes: self.shown_lanes,
             lower: self.lower.map_or("", Lower::name).to_string(),
             lower_h: self.lower_h as f64,
@@ -446,9 +446,7 @@ impl App {
                 Onto::Track(id) => return moody_core::land(t, id, item),
                 Onto::New { name, .. } => {
                     let index = t.project().tracks.len();
-                    let mut track = Track::new(name);
-                    let [r, g, b] = self.theme.palette(index);
-                    track.props.colour = Some(Colour(r, g, b));
+                    let track = Track::new(name);
                     let lane = track.lanes[0].id;
                     t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index }, track })?;
                     lane
