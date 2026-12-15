@@ -105,7 +105,7 @@ fn a_click_track_header_has_no_record_arm_or_input_and_its_place_does_nothing() 
     assert_eq!(rig.texts_in(header(&rig, 0)), ["Click", "M", "S"]);
     assert_eq!(rig.texts_in(header(&rig, 1)), ["click-header-one", "M", "S", "R"]);
     // It has no fx and no path either; what it keeps of line 1 lines up with the other tracks.
-    assert!(click.fx.is_none() && click.io.is_none() && click.freeze.is_some() && click.format.is_some(), "{click:?}");
+    assert!(click.fx.is_none() && click.io.is_none() && click.auto_rows.is_some(), "{click:?}");
     let xs = |r: Option<egui::Rect>| r.map(|r| (r.left(), r.right()));
     for n in 0..2 {
         assert_eq!(xs(Some(click.buttons[n])), xs(Some(other.buttons[n])));

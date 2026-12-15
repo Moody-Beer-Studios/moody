@@ -3,7 +3,8 @@
 //! which a click opens the choice of in place; the tracks it gets a send from; its sends,
 //! each with a dot that switches it off, where it goes, a level block as the track's own
 //! and a cross that removes it, and "Add a send", which lists what it can reach; and its
-//! output, with the polarity before it and the track's own level after it.
+//! output, with the track's own level after it. Its heading is the track's name, and at
+//! its right what its signal is: the format (mono, stereo) and the polarity.
 //!
 //! It hangs as the fx list does (`fxlist::Hung`): under its button until that is pressed
 //! again, Escape, or a press beside it. A name under the pointer, a send's or the output's,
@@ -29,10 +30,14 @@ const PICK_H: f32 = 20.0;
 /// The column of the words In, Gets, Sends and Out, and the room at the list's ends.
 const LABEL: f32 = 44.0;
 const SIDE: f32 = 10.0;
-/// A send's dot and the polarity's button, at the start of their lines.
+/// A send's dot, at the start of its line; the output's arrow begins there too.
 const LEAD: f32 = 20.0;
 /// A level block in the list: the mock's 96 points.
 const LEVEL_W: f32 = 96.0;
+/// Between the two buttons of the heading.
+const TITLE_GAP: f32 = 3.0;
+/// How much is left of them on a frozen track, where they do nothing.
+const TITLE_OFF: f32 = 0.55;
 
 /// A level block of the list: a send's, or the track's own.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,6 +88,9 @@ pub struct IoListLayout {
     pub track: TrackId,
     pub rect: Rect,
     pub heading: Rect,
+    /// At the heading's right: the track's format, one ring or two, and then its polarity.
+    pub format: Rect,
+    pub phase: Rect,
     /// The input's line; none on a click track.
     pub input: Option<Rect>,
     /// The choice of inputs, while it is open: a line each.
@@ -96,9 +104,8 @@ pub struct IoListLayout {
     pub dests: Vec<(TrackId, Rect)>,
     /// In their place when there is nothing left to send to.
     pub none_left: Option<Rect>,
-    /// The output's line: the polarity, where the track plays to, and its own level.
+    /// The output's line: where the track plays to, and its own level.
     pub out: Rect,
-    pub phase: Rect,
     pub out_name: Rect,
     /// The folder the track plays through: what its output's name outlines.
     pub out_to: Option<TrackId>,
@@ -184,6 +191,10 @@ impl App {
         let name_of =
             |row: Rect| Rect::from_min_max(pos2(left + LEAD, row.top()), pos2(level_of(row).left() - 6.0, row.bottom()));
         let heading = line(ROW_H);
+        let title = |n: f32| {
+            let right = heading.right() - SIDE - n * (button::TITLE.x + TITLE_GAP);
+            Rect::from_min_size(pos2(right - button::TITLE.x, heading.top() + 2.0), button::TITLE)
+        };
         let input = input.then(|| line(ROW_H));
         let inputs = (0..inputs).map(|_| line(PICK_H)).collect();
         let gets = gets.then(|| line(ROW_H));
@@ -217,6 +228,8 @@ impl App {
             track: id,
             rect,
             heading,
+            format: title(1.0),
+            phase: title(0.0),
             input,
             inputs,
             gets,
@@ -225,8 +238,7 @@ impl App {
             dests,
             none_left,
             out,
-            phase: lead(out),
-            out_name: name_of(out),
+            out_name: Rect::from_min_max(pos2(left, out.top()), pos2(level_of(out).left() - 6.0, out.bottom())),
             out_to,
             level: level_of(out),
         })
@@ -308,7 +320,22 @@ impl App {
                 return;
             }
         }
-        if layout.input.is_some_and(|row| row.contains(p)) {
+        let title = layout.format.contains(p) || layout.phase.contains(p);
+        let frozen = self.session.project().track(track).filter(|t| title && t.props.freeze.is_some());
+        if let Some(name) = frozen.map(|t| t.props.name.clone()) {
+            // In its file: the format and the polarity are what was rendered.
+            self.press_on(places::IOLIST_FROZEN);
+            self.message = format!("“{name}” is frozen: unfreeze it to change its format or its polarity");
+        } else if layout.format.contains(p) {
+            self.did(places::IOLIST_FORMAT, Kind::Click);
+            self.only_track(track);
+            let mono = self.session.project().track(track).is_some_and(|t| !t.props.format.is_stereo());
+            self.act("track.set_format", json!({ "format": if mono { "stereo" } else { "mono" } }));
+        } else if layout.phase.contains(p) {
+            self.did(places::IOLIST_PHASE, Kind::Click);
+            self.only_track(track);
+            self.act("track.toggle_phase", serde_json::Value::Null);
+        } else if layout.input.is_some_and(|row| row.contains(p)) {
             self.did(places::IOLIST_INPUT, Kind::Click);
             (self.io_list.choosing, self.io_list.adding) = (!self.io_list.choosing, false);
         } else if let Some(n) = layout.inputs.iter().position(|row| row.contains(p)) {
@@ -342,10 +369,6 @@ impl App {
             self.only_track(track);
             self.act("send.add", json!({ "to": to.to_string() }));
             self.io_list.adding = false;
-        } else if layout.phase.contains(p) {
-            self.did(places::IOLIST_PHASE, Kind::Click);
-            self.only_track(track);
-            self.act("track.toggle_phase", serde_json::Value::Null);
         } else if layout.level.contains(p) {
             self.press_on(places::IOLIST_LEVEL);
             self.press_io_level(track, Which::Own, p, &pointer);
@@ -449,9 +472,20 @@ impl App {
         };
         // A line's ground, from the column of the words to the list's end.
         let line = |row: Rect| Rect::from_min_max(pos2(left - PAD, row.top()), row.max);
-        let heading = format!("{} · io", track.props.name);
-        let galley = crate::scroll::fitted(&painter, &heading, small.clone(), t.dim, WIDTH - 2.0 * SIDE);
+        let heading = format!("{} · I/O", track.props.name);
+        let galley = crate::scroll::fitted(&painter, &heading, small.clone(), t.dim, layout.format.left() - 6.0 - side);
         painter.galley(pos2(side, layout.heading.center().y - galley.size().y * 0.5), galley, t.dim);
+        // What the signal is, at the heading's end: on a frozen track it is what was
+        // rendered, and neither answers.
+        let frozen = track.props.freeze.is_some() || self.frozen_in(track.id).is_some();
+        let mut title = painter.clone();
+        if frozen {
+            title.multiply_opacity(TITLE_OFF);
+        }
+        let state = |rect: Rect| if frozen { State::Rest } else { State::hovered(rect, hover) };
+        let sign = if track.props.format.is_stereo() { HeadIcon::Stereo } else { HeadIcon::Mono };
+        button::head_icon(&title, layout.format, sign, t.head_button(state(layout.format), false, false));
+        button::phase(&title, t, layout.phase, track.props.phase, state(layout.phase));
 
         if let Some(row) = layout.input {
             word(row, "In");
@@ -535,7 +569,8 @@ impl App {
                 self.shown_value(AutoOwner::Track(track.id), &AutoTarget::Send { send: send.id }).unwrap_or(send.gain_db);
             // What the send passes on: the track's level by its own, nothing while it is off.
             let through = |db: f32| if send.mute || db <= crate::meter::FLOOR { crate::meter::FLOOR } else { db + volume as f32 };
-            let shown = level::Level { now: through(now), hold: through(hold), clip: false, volume };
+            let shown =
+                level::Level { now: [through(now); 2], hold: [through(hold); 2], rails: level::Rails::Band, clip: false, volume };
             let mut dimmed = painter.clone();
             if send.mute {
                 dimmed.multiply_opacity(0.5);
@@ -563,22 +598,43 @@ impl App {
         }
         word(layout.out, "Out");
         kit::menu::rest(&painter, t, line(layout.out));
-        button::phase(&painter, t, layout.phase, track.props.phase, State::hovered(layout.phase, hover));
         let aimed = layout.out_to.is_some() && hover.is_some_and(|p| layout.out_name.contains(p));
         let ink = if aimed { t.accent } else { t.text };
         let (says, _) = self.output_label(Some(track));
-        let name = crate::scroll::fitted(&painter, &says, body, ink, layout.out_name.width());
-        painter.galley(pos2(layout.out_name.left(), layout.out.center().y - name.size().y * 0.5), name, ink);
+        let name = crate::scroll::fitted(&painter, &says, body, ink, layout.out_name.width() - 6.0);
+        painter.galley(pos2(layout.out_name.left() + 6.0, layout.out.center().y - name.size().y * 0.5), name, ink);
         let volume = self.shown_value(AutoOwner::Track(track.id), &AutoTarget::Gain).unwrap_or(track.props.gain_db);
-        let shown = level::Level { now, hold, clip: self.header_clipped(track.id), volume };
+        let shown = level::Level {
+            now: [now; 2],
+            hold: [hold; 2],
+            rails: level::Rails::Band,
+            clip: self.header_clipped(track.id),
+            volume,
+        };
         block(&painter, layout.level, Which::Own, shown);
     }
 
     /// What the list's small controls are, after a rest on them.
     fn io_list_tips(&self, layout: &IoListLayout, pointer: &Pointer) {
         let Some(track) = self.session.project().track(layout.track) else { return };
-        let phase = if track.props.phase { "Polarity inverted: put it back" } else { "Invert the polarity" };
-        self.tip(pointer, layout.phase, phase, "track.toggle_phase");
+        // Inside a frozen folder they say where to unfreeze, below.
+        if self.frozen_in(layout.track).is_none() {
+            let frozen = track.props.freeze.is_some();
+            let phase = match (frozen, track.props.phase) {
+                (true, true) => "Polarity inverted. Frozen: unfreeze to change it",
+                (true, false) => "Polarity. Frozen: unfreeze to change it",
+                (false, true) => "Polarity inverted: put it back",
+                (false, false) => "Invert the polarity",
+            };
+            self.tip(pointer, layout.phase, phase, if frozen { "" } else { "track.toggle_phase" });
+            let format = match (frozen, track.props.format.is_stereo()) {
+                (true, true) => "Stereo. Frozen: unfreeze to change it",
+                (true, false) => "Mono. Frozen: unfreeze to change it",
+                (false, true) => "Stereo: make it mono",
+                (false, false) => "Mono: make it stereo",
+            };
+            self.tip(pointer, layout.format, format, if frozen { "" } else { "track.set_format" });
+        }
         for row in &layout.sends {
             let off = track.props.sends.iter().any(|send| send.id == row.send && send.mute);
             self.tip(pointer, row.dot, if off { "Switch the send back on" } else { "Switch the send off" }, "send.toggle_mute");
@@ -591,7 +647,8 @@ impl App {
             let held =
                 layout.sends.iter().filter(|row| !leaves.contains(&row.send)).flat_map(|row| [row.dot, row.level, row.remove]);
             let gone = layout.sends.iter().filter(|row| leaves.contains(&row.send)).map(|row| row.remove);
-            let own = [Some(layout.phase), Some(layout.level), layout.input, layout.add].into_iter().flatten();
+            let own =
+                [Some(layout.format), Some(layout.phase), Some(layout.level), layout.input, layout.add].into_iter().flatten();
             for rect in held.chain(gone).chain(own) {
                 self.tip(pointer, rect, says.clone(), "");
             }

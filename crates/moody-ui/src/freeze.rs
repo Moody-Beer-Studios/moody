@@ -47,7 +47,7 @@ pub(crate) struct Freezes {
     pub live: BTreeMap<TrackId, String>,
 }
 
-/// How a track's freeze button shows it.
+/// How a track's header shows its freeze.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FreezeState {
     Live,
@@ -61,7 +61,7 @@ pub enum FreezeState {
 }
 
 impl App {
-    /// The freeze commands: `track.freeze`, `track.toggle_freeze` (the header's button)
+    /// The freeze commands: `track.freeze`, `track.toggle_freeze` (the header's snowflake and its menu's line)
     /// and `freeze.cancel`, each on the track named or the selected tracks.
     pub(crate) fn freeze_command(&mut self, id: &str, args: &Value) {
         let named = args.get("track").and_then(Value::as_str).filter(|t| !t.is_empty()).and_then(|t| t.parse().ok());
@@ -361,39 +361,70 @@ impl App {
 }
 
 impl App {
-    /// The freeze button of a track's header: the snowflake, `live` while the track plays
-    /// live, in the frost colour on a tint of it when frozen, filling with it while it
-    /// freezes, and edged in the record colour when it is frozen but plays live.
-    pub(crate) fn draw_freeze_button(&self, painter: &egui::Painter, rect: egui::Rect, track: TrackId, live: crate::kit::Look) {
-        use crate::kit::icon::HeadIcon;
-        use crate::kit::{Look, button};
+    /// Whether the header of `track` has the snowflake before its name: it is itself frozen
+    /// (not one frozen with its folder), or a freeze or a render in place of it is under
+    /// way, which fills the button.
+    pub(crate) fn snowflake_of(&self, track: TrackId) -> bool {
+        self.is_frozen(track) || self.freezing(track).is_some() || self.in_place_progress(track).is_some()
+    }
+
+    /// What the header's right-click menu says of freezing the selected tracks, and
+    /// whether the line can be chosen: frozen with a folder and armed by hand it cannot.
+    pub(crate) fn freeze_line(&self) -> (String, bool) {
+        let project = self.session.project();
+        let selected = &self.session.view().selection.tracks;
+        let tracks: Vec<&moody_model::Track> =
+            project.tracks_flat().into_iter().map(|(t, _)| t).filter(|t| selected.contains(&t.id)).collect();
+        let many = if tracks.len() > 1 { "s" } else { "" };
+        let own: Vec<&&moody_model::Track> = tracks.iter().filter(|t| self.frozen_in(t.id).is_none()).collect();
+        if let (Some(folder), true) = (tracks.first().and_then(|t| self.frozen_in(t.id)), own.is_empty()) {
+            return (format!("Frozen with {folder}"), false);
+        }
+        if own.iter().any(|t| self.freezing(t.id).is_some() || self.in_place_progress(t.id).is_some()) {
+            return ("Stop freezing".into(), true);
+        }
+        if !own.is_empty() && own.iter().all(|t| self.is_frozen(t.id) && !self.freezes.live.contains_key(&t.id)) {
+            return (format!("Unfreeze track{many}"), true);
+        }
+        // One armed only by being selected is disarmed by the freeze; one armed by its R is not.
+        if own.iter().any(|t| t.props.armed && !self.armed_by_selection(t.id)) {
+            return ("Disarm to freeze".into(), false);
+        }
+        (format!("Freeze track{many}"), true)
+    }
+
+    /// The snowflake before a frozen track's name: in the frost colour on a tint of it,
+    /// filling while a freeze (or, in the accent, a render in place) is under way, and
+    /// edged in the record colour when the track is frozen but plays live.
+    pub(crate) fn draw_freeze_button(&self, painter: &egui::Painter, rect: egui::Rect, track: TrackId, state: crate::kit::State) {
+        use crate::kit::{Look, State, button};
         let t = &self.theme;
-        let frost = Look::new(t.frozen.gamma_multiply(0.16), t.frozen);
+        let lifted = matches!(state, State::Hover | State::Press);
+        let frost = Look {
+            fill: t.frozen.gamma_multiply(0.16),
+            ink: if lifted { t.text } else { t.frozen },
+            edge: if lifted { t.dim } else { egui::Color32::TRANSPARENT },
+        };
         // How far a job has come, in `colour`: the button fills from the left.
         let filling = |done: f32, colour: egui::Color32| {
-            button::head_icon(painter, rect, HeadIcon::Freeze, Look::new(t.button, t.text));
+            button::snowflake(painter, rect, Look { fill: t.button, ink: t.text, edge: frost.edge });
             let mut part = rect;
             part.set_right(rect.left() + rect.width() * done.clamp(0.0, 1.0));
             let look = Look::new(colour.gamma_multiply(0.7), t.text);
-            button::head_icon(&painter.with_clip_rect(part.intersect(painter.clip_rect())), rect, HeadIcon::Freeze, look);
+            button::snowflake(&painter.with_clip_rect(part.intersect(painter.clip_rect())), rect, look);
         };
         // A render in place shows here too (D-12), in the accent colour.
         if let Some(done) = self.in_place_progress(track) {
             return filling(done, t.accent);
         }
         match self.freeze_state(track) {
-            FreezeState::Live => button::head_icon(painter, rect, HeadIcon::Freeze, live),
-            FreezeState::Frozen => button::head_icon(painter, rect, HeadIcon::Freeze, frost),
             FreezeState::Freezing(done) => filling(done, t.frozen),
             FreezeState::Thawed(_) => {
-                button::head_icon(painter, rect, HeadIcon::Freeze, Look::new(live.fill, t.frozen));
+                button::snowflake(painter, rect, frost);
                 button::edge(painter, rect, button::HEAD_R, t.armed);
             }
-            // Pale: frozen, but not here (`.tq.frz.on.up`).
-            FreezeState::With(_) => {
-                let pale = Look::new(frost.fill.gamma_multiply(0.6), frost.ink.gamma_multiply(0.6));
-                button::head_icon(painter, rect, HeadIcon::Freeze, pale)
-            }
+            // One frozen with its folder has no snowflake: it is unfrozen there.
+            FreezeState::Frozen | FreezeState::Live | FreezeState::With(_) => button::snowflake(painter, rect, frost),
         }
     }
 }

@@ -603,6 +603,15 @@ impl App {
         while lines.last().is_some_and(|(item, _)| *item == MenuItem::Separator) {
             lines.pop();
         }
+        // A header's line says what freezing would do to its tracks, and why it cannot.
+        if menu.target == Target::TrackHeader {
+            let (says, can) = self.freeze_line();
+            for (item, _) in &mut lines {
+                if let MenuItem::Action { id: "track.toggle_freeze", title, enabled, .. } = item {
+                    (*title, *enabled) = (says.clone(), can && *enabled);
+                }
+            }
+        }
         // `⌃G` says what it will do.
         let any = crate::lanes::GlobalLane::ALL.into_iter().any(|lane| self.shown_lanes().has(lane));
         for (item, _) in &mut lines {

@@ -59,6 +59,11 @@ lane_selected = "#b5d4fb42"
 
 level_back = "#c1ccd7"
 level_edge = "#808da24d"
+# A rail's peak-hold line; the fader's bar at rest and while pointed at or held, and its halo.
+level_peak = "#293642"
+level_handle = "#ffffff"
+level_handle_lit = "#ffcb6b"
+level_halo = "#10151cb3"
 
 # The editor's piano: its white and black keys, the name of a C on a white key, and of a
 # root of the key in force.

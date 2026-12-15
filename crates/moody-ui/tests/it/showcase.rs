@@ -1186,10 +1186,17 @@ fn storyboard(s: &mut Show) {
     s.cmd(Key::Num1, "⌘1");
     s.hold(0.3);
     let guitar = s.id("Guitar");
-    // The freeze button is among the header's buttons under the name, while the track is
-    // not armed: selected it would be.
+    // Freezing is in the header's right-click menu.
     s.rig.select_no_tracks();
-    let freeze = s.rig.head(s.row("Guitar")).freeze.expect("the header has its freeze button").center();
+    let name = s.rig.head(s.row("Guitar")).name.center();
+    s.glide(name);
+    s.hold(0.12);
+    for pressed in [true, false] {
+        let button = PointerButton::Secondary;
+        s.step(vec![Event::PointerButton { pos: name, button, pressed, modifiers: s.mods }]);
+    }
+    s.hold(0.5);
+    let freeze = s.rig.menu_row("Freeze track");
     s.click(freeze);
     s.glide(freeze + vec2(40.0, 30.0));
     s.until(1.5, |rig| rig.app.freeze_state(guitar) == moody_ui::FreezeState::Frozen);

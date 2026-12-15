@@ -39,7 +39,7 @@ fn the_io_button_opens_a_list_of_the_tracks_input_sends_and_output_and_closes_it
     assert!(io.rect.top() > rig.head(0).io.unwrap().bottom(), "it hangs under its button");
     let texts = rig.texts_in(io.rect);
     // The rig's tracks are named after the test.
-    for says in ["io-list-vocal · io", "In", "Input 1 · armed", "Sends", "→ io-list-verb", "→ io-list-delay", "pre"] {
+    for says in ["io-list-vocal · I/O", "In", "Input 1 · armed", "Sends", "→ io-list-verb", "→ io-list-delay", "pre"] {
         assert!(texts.iter().any(|t| t == says), "{says}: {texts:?}");
     }
     for says in ["Add a send", "Out", "→ Master"] {
@@ -223,4 +223,36 @@ fn the_io_button_and_the_names_in_its_list_outline_the_headers_they_are_connecte
     let io = open(&mut rig, 4);
     rig.move_to(io.out_name.left_center() + vec2(8.0, 0.0), NONE);
     assert_eq!(rig.app.layout().routed, [(ids[3], Routed::To)]);
+}
+
+#[test]
+fn the_format_and_the_polarity_stand_in_the_heading_and_do_nothing_on_a_frozen_track() {
+    let (mut rig, _) = routed("io-list-title");
+    let io = open(&mut rig, 0);
+    // The polarity is the last thing of the heading, the format before it: neither is on
+    // the output's line, which begins with where the track plays to.
+    assert!(io.heading.contains_rect(io.format) && io.heading.contains_rect(io.phase), "{io:?}");
+    assert!(io.format.right() < io.phase.left() && io.phase.right() <= io.rect.right() - 10.0, "{io:?}");
+    assert_eq!(rig.texts_in(io.heading), ["io-list-title-vocal · I/O"]);
+    assert_eq!(rig.texts_in(io.out)[..2], ["Out".to_string(), "→ Master".to_string()]);
+    rig.click(io.format.center(), NONE);
+    rig.click(io.phase.center(), NONE);
+    let props = rig.tracks()[0].props.clone();
+    assert!(props.phase && props.format == moody_model::ChannelFormat::Mono);
+    assert!(rig.tip_at(io.format.center()).iter().any(|line| line.contains("Mono: make it stereo")));
+    assert!(rig.tip_at(io.phase.center()).iter().any(|line| line.contains("Polarity inverted: put it back")));
+
+    // Frozen, they are what was rendered: a press changes nothing and says why.
+    let id = rig.tracks()[0].id;
+    let mut frozen = props.clone();
+    frozen.freeze = Some(moody_model::Freeze::new(moody_model::SourceId::new(), "stale"));
+    rig.app.session_mut().edit("Freeze", |t| t.apply(moody_model::Op::SetTrack { id, props: frozen.clone() })).unwrap();
+    rig.frame(vec![], NONE);
+    let io = list(&rig);
+    rig.click(io.format.center(), NONE);
+    rig.click(io.phase.center(), NONE);
+    assert_eq!(rig.tracks()[0].props, frozen, "{}", rig.app.message());
+    assert!(rig.app.message().contains("is frozen: unfreeze it to change its format or its polarity"), "{}", rig.app.message());
+    assert!(rig.tip_at(io.format.center()).iter().any(|line| line.contains("Mono. Frozen: unfreeze to change it")));
+    assert!(rig.app.io_list_layout().is_some(), "the list stays open");
 }

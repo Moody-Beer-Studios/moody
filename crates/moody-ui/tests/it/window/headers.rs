@@ -12,18 +12,7 @@ fn high(rig: &mut Rig, row: usize, h: f32) {
 
 /// Every button of the lines under line 1 that the header shows, left to right and down.
 fn line_buttons(head: &moody_ui::HeaderLayout) -> Vec<egui::Rect> {
-    let all = [
-        head.fx,
-        head.io,
-        head.input,
-        head.monitor,
-        head.instrument,
-        head.auto_rows,
-        head.takes,
-        head.as_one,
-        head.freeze,
-        head.format,
-    ];
+    let all = [head.fx, head.io, head.input, head.monitor, head.instrument, head.auto_rows, head.takes, head.as_one];
     all.into_iter().flatten().collect()
 }
 
@@ -32,9 +21,10 @@ fn a_row_shows_the_lines_its_height_has_room_for_and_counts_the_rest_in_a_button
     let mut rig = Rig::with_tracks("header-wrap", &["a", "b"]);
     rig.record(0, 1.0, 3.0);
     rig.automate(0, "gain");
-    rig.select_no_tracks();
     rig.widen_headers(196.0);
-    // At 196 wide the six buttons of this track need two lines.
+    // Selected, so armed: with its input and the monitor button this track has six buttons,
+    // which need two lines at 196 wide.
+    rig.click(rig.head(0).name.center(), NONE);
     high(&mut rig, 0, 24.0);
     let head = rig.head(0);
     assert!(line_buttons(&head).is_empty() && head.more.is_none() && head.full_h == 68.0, "{head:?}");
@@ -46,24 +36,24 @@ fn a_row_shows_the_lines_its_height_has_room_for_and_counts_the_rest_in_a_button
     let head = rig.head(0);
     let (more, n) = head.more.expect("the buttons that do not fit are counted");
     assert_eq!((n, rig.texts_in(more)), (2, vec!["+2".to_string()]));
-    assert!(head.freeze.is_none() && head.format.is_none(), "{head:?}");
+    assert!(head.auto_rows.is_none() && head.takes.is_none(), "{head:?}");
     let shown = line_buttons(&head);
     assert_eq!(shown.len(), 4, "{head:?}");
     let top = head.rect.top() + 24.0;
     assert!(shown.iter().chain([&more]).all(|r| r.top() == top && r.bottom() <= head.rect.bottom()), "{head:?}");
     assert!(shown.last().unwrap().right() < more.left() && more.right() <= head.pan.map_or(head.level.left(), |p| p.left()));
-    assert_eq!(rig.texts_in(head.automation.unwrap()), ["read"]);
 
     // The count makes the row as high as all of them need.
     rig.click(more.center(), NONE);
     let head = rig.head(0);
     assert_eq!(rig.app.layout().rows[0].1, 68.0);
-    // The press selected the track, which arms it: its input and the monitor button come,
-    // and the freeze button stays.
-    assert!(head.more.is_none() && line_buttons(&head).len() == 8, "{head:?}");
-    assert!(head.input.is_some() && head.monitor.is_some() && head.freeze.is_some(), "{head:?}");
-    assert_eq!(head.format.unwrap().top(), head.rect.top() + 45.0, "the third line");
+    assert!(head.more.is_none() && line_buttons(&head).len() == 6, "{head:?}");
+    assert!(head.input.is_some() && head.monitor.is_some(), "{head:?}");
+    assert_eq!(rig.texts_in(head.automation.unwrap()), ["read"]);
+    assert_eq!(head.takes.unwrap().top(), head.rect.top() + 45.0, "the third line");
     assert_eq!(rig.app.layout().rows[1].1, rig.app.layout().track_h, "the other row keeps its height");
+    // Neither freeze nor the format is among them: the menu and the io list have those.
+    assert_eq!(head.freeze, None);
 }
 
 #[test]
@@ -88,12 +78,12 @@ fn a_row_of_68_points_counts_what_a_third_line_would_hold() {
     let (more, n) = head.more.expect("the third line's buttons are counted");
     assert_eq!(rig.texts_in(more), [format!("+{n}")]);
     assert_eq!(more.top(), head.rect.top() + 45.0, "at the end of the second line");
-    assert_eq!(line_buttons(&head).len() + n, 8, "{head:?}");
+    assert_eq!(line_buttons(&head).len() + n, 6, "{head:?}");
     rig.click(more.center(), NONE);
     let head = rig.head(8);
     assert_eq!(rig.app.layout().rows[8].1, head.full_h);
-    assert!(head.more.is_none() && line_buttons(&head).len() == 8, "{head:?}");
-    assert!(head.format.unwrap().bottom() <= head.rect.bottom(), "{head:?}");
+    assert!(head.more.is_none() && line_buttons(&head).len() == 6, "{head:?}");
+    assert!(head.takes.unwrap().bottom() <= head.rect.bottom(), "{head:?}");
 }
 
 #[test]
@@ -259,19 +249,61 @@ fn the_thin_meter_is_dragged_up_and_down_and_a_one_line_row_has_no_room_for_the_
 }
 
 #[test]
-fn a_frozen_track_has_no_r_and_keeps_its_gap_and_its_freeze_button() {
-    let mut rig = Rig::with_tracks("header-frozen", &["a", "b"]);
-    let id = rig.tracks()[0].id;
-    let mut props = rig.tracks()[0].props.clone();
+fn the_level_block_has_a_rail_a_channel_and_each_shows_its_own_side() {
+    let paths = vec![flat("header-rails-a.wav", 0.5), flat("header-rails-b.wav", 0.5)];
+    let mut rig = Rig::simulated("header-rails", paths);
+    rig.widen_headers(320.0);
+    rig.on_track(0, "track.set_format", serde_json::json!({ "format": "mono" }));
+    rig.on_track(1, "track.set_pan", serde_json::json!({ "pan": -1.0 }));
+    rig.select_no_tracks();
+    let (mono, stereo) = (rig.head(0), rig.head(1));
+    // One rail of 6 in the middle of the block, or two of 4 with 2 between, to the clip mark.
+    let rail = |head: &moody_ui::HeaderLayout, top: f32, h: f32| {
+        let level = head.level;
+        Some(egui::Rect::from_min_max(pos2(level.left(), level.top() + top), pos2(head.clip.left(), level.top() + top + h)))
+    };
+    assert_eq!(mono.rails, [rail(&mono, 5.0, 6.0), None]);
+    assert_eq!(stereo.rails, [rail(&stereo, 3.0, 4.0), rail(&stereo, 9.0, 4.0)]);
+    rig.key(Key::Space, NONE);
+    rig.wait(0.3);
+    rig.wait(0.3);
+    // Panned hard left: the upper rail has the level, the lower one nothing.
+    let reads = rig.meter(1);
+    assert!(reads.db[0] > -12.0 && reads.db[1] <= -60.0, "{reads:?}");
+    assert_eq!(rig.meter(0).channels, 1);
+    // The thin meter has them upright, side by side under its clip mark.
+    rig.widen_headers(196.0);
+    let (mono, stereo) = (rig.head(0), rig.head(1));
+    let widths = |head: &moody_ui::HeaderLayout| head.rails.map(|r| r.map(|r| (r.width(), r.top() - head.clip.bottom())));
+    assert_eq!(widths(&mono), [Some((5.0, 0.0)), None]);
+    assert_eq!(widths(&stereo), [Some((3.0, 0.0)), Some((3.0, 0.0))]);
+    let [Some(l), Some(r)] = stereo.rails else { unreachable!() };
+    assert_eq!(r.left() - l.right(), 2.0);
+}
+
+/// Freezes the track on `row` without a render, with a file that is not there.
+fn frozen(rig: &mut Rig, row: usize) {
+    let id = rig.tracks()[row].id;
+    let mut props = rig.tracks()[row].props.clone();
     props.freeze = Some(moody_model::Freeze::new(moody_model::SourceId::new(), "stale"));
     rig.app.session_mut().edit("Freeze", |t| t.apply(moody_model::Op::SetTrack { id, props })).unwrap();
     rig.select_no_tracks();
+}
+
+#[test]
+fn a_frozen_track_has_no_r_and_keeps_its_gap_and_has_a_snowflake_before_its_name() {
+    let mut rig = Rig::with_tracks("header-frozen", &["a", "b"]);
+    frozen(&mut rig, 0);
     let (frozen, live) = (rig.head(0), rig.head(1));
     assert!(frozen.arm.is_none() && live.arm.is_some());
     let xs = |r: egui::Rect| (r.left(), r.right());
     assert_eq!(frozen.buttons.map(xs), live.buttons.map(xs), "M and S stay in their columns");
     assert_eq!((frozen.pan.map(xs), xs(frozen.level)), (live.pan.map(xs), xs(live.level)));
-    assert!(frozen.freeze.is_some());
+    // The snowflake stands on line 1 where the name began, 18 wide, and the name 3 after it.
+    let snow = frozen.freeze.expect("a frozen track has its snowflake");
+    assert_eq!(live.freeze, None);
+    assert_eq!((snow.left(), snow.size()), (live.name.left(), vec2(18.0, 18.0)));
+    assert_eq!((snow.top(), frozen.name.left()), (frozen.name.top(), snow.right() + 3.0));
     let header = rig.row_rect(0).with_max_x(rig.app.layout().lanes.left());
     assert_eq!(rig.texts_in(header), ["header-frozen-a", "M", "S"]);
     // A press where R would be arms nothing.
@@ -281,14 +313,31 @@ fn a_frozen_track_has_no_r_and_keeps_its_gap_and_its_freeze_button() {
 }
 
 #[test]
-fn an_armed_track_has_its_input_and_no_freeze_button() {
+fn a_folder_s_snowflake_stands_after_its_triangle_and_line_2_has_neither_freeze_nor_format() {
+    let mut rig = Rig::with_tracks("header-frozen-folder", &["drums", "kick", "c"]);
+    let ids = rig.track_ids();
+    rig.app.session_mut().view_mut().selection.tracks = [ids[1]].into();
+    rig.app.session_mut().run("track.move_into", serde_json::json!({ "parent": ids[0].to_string() })).unwrap();
+    frozen(&mut rig, 0);
+    let (folder, inside, other) = (rig.head(0), rig.head(1), rig.head(2));
+    let snow = folder.freeze.expect("a frozen folder has its snowflake");
+    assert_eq!(snow.left(), folder.triangle.right() + 5.0);
+    assert_eq!(folder.name.left(), snow.right() + 3.0);
+    // A track frozen with its folder has none: it is unfrozen there.
+    assert_eq!((inside.freeze, other.freeze), (None, None));
+    // Line 2 of a plain track: fx, io and the automation's icon.
+    assert_eq!(line_buttons(&other), [other.fx.unwrap(), other.io.unwrap(), other.auto_rows.unwrap()]);
+    assert_eq!(other.full_h, 46.0);
+}
+
+#[test]
+fn an_armed_track_has_its_input_after_the_io_button() {
     let mut rig = Rig::with_tracks("header-armed", &["a", "b"]);
     rig.select_no_tracks();
     let head = rig.head(0);
-    assert!(head.input.is_none() && head.freeze.is_some(), "{head:?}");
+    assert!(head.input.is_none(), "{head:?}");
     rig.arm(0, 2);
-    let (armed, other) = (rig.head(0), rig.head(1));
-    assert!(armed.freeze.is_none() && other.freeze.is_some(), "{armed:?}");
+    let armed = rig.head(0);
     let input = armed.input.expect("an armed track shows its input");
     assert_eq!(rig.texts_in(input), ["2"]);
     assert!(armed.io.unwrap().right() < input.left() && input.right() < armed.auto_rows.unwrap().left(), "{armed:?}");
@@ -296,9 +345,8 @@ fn an_armed_track_has_its_input_and_no_freeze_button() {
     rig.click(input.center(), NONE);
     assert!(!rig.app.input_menu().is_empty());
     rig.key(Key::Escape, NONE);
-    // Disarmed, the freeze button is back.
     rig.toggle_arm(0);
-    assert!(rig.head(0).freeze.is_some() && rig.head(0).input.is_none());
+    assert!(rig.head(0).input.is_none());
 }
 
 #[test]
@@ -373,19 +421,50 @@ fn the_monitor_button_comes_with_arming_switches_what_the_track_hears_and_goes_w
     assert!(rig.head(row).input.is_some() && rig.head(row).monitor.is_none(), "{:?}", rig.head(row));
 }
 
+/// The line of the open menu that freezes: what it says and whether it can be chosen.
+fn freeze_line(rig: &Rig) -> (String, bool) {
+    let lines = rig.app.context_menu().expect("no context menu is open");
+    let found = lines.iter().find_map(|line| match line {
+        moody_ui::MenuItem::Action { id: "track.toggle_freeze", title, enabled, .. } => Some((title.clone(), *enabled)),
+        _ => None,
+    });
+    found.expect("the header's menu has a line that freezes")
+}
+
 #[test]
-fn a_track_armed_by_being_selected_keeps_its_freeze_button_and_one_armed_by_its_r_does_not() {
-    let mut rig = Rig::with_tracks("header-freeze-armed", &["a", "b"]);
-    rig.click(rig.head(0).name.center(), NONE);
-    let head = rig.head(0);
-    assert!(rig.tracks()[0].props.armed && head.input.is_some() && head.freeze.is_some(), "{head:?}");
-    // Its R arms it by hand: the freeze button goes, and stays away wherever the selection is.
-    rig.toggle_arm(0);
-    rig.toggle_arm(0);
-    assert!(rig.tracks()[0].props.armed && rig.head(0).freeze.is_none(), "{:?}", rig.head(0));
-    rig.click(rig.head(1).name.center(), NONE);
-    assert!(rig.tracks()[0].props.armed && rig.head(0).freeze.is_none(), "{:?}", rig.head(0));
-    assert!(rig.head(1).freeze.is_some());
+fn the_header_s_menu_freezes_and_says_why_it_cannot() {
+    let mut rig = Rig::with_tracks("header-freeze-menu", &["drums", "kick", "c", "d"]);
+    let ids = rig.track_ids();
+    rig.app.session_mut().view_mut().selection.tracks = [ids[1]].into();
+    rig.app.session_mut().run("track.move_into", serde_json::json!({ "parent": ids[0].to_string() })).unwrap();
+    rig.select_no_tracks();
+    let menu = |rig: &mut Rig, row: usize| {
+        rig.key(Key::Escape, NONE);
+        rig.right_click(rig.head(row).name.center(), NONE);
+        freeze_line(rig)
+    };
+    // The right click selects the track, which arms it: that is not in the way.
+    assert_eq!(menu(&mut rig, 2), ("Freeze track".to_string(), true));
+    assert!(rig.tracks()[2].props.armed);
+    // Armed by its R it would have to be disarmed first.
+    rig.key(Key::Escape, NONE);
+    rig.toggle_arm(2);
+    rig.toggle_arm(2);
+    assert!(rig.tracks()[2].props.armed);
+    assert_eq!(menu(&mut rig, 2), ("Disarm to freeze".to_string(), false));
+    let at = rig.menu_row("Disarm to freeze");
+    rig.click(at, NONE);
+    assert!(rig.app.freeze_state(ids[2]) == moody_ui::FreezeState::Live && rig.tracks()[2].props.freeze.is_none());
+    rig.toggle_arm(2);
+    // A track inside a frozen folder names the folder, and the line cannot be chosen.
+    frozen(&mut rig, 0);
+    assert_eq!(menu(&mut rig, 1), ("Frozen with header-freeze-menu-drums".to_string(), false));
+    // Several selected tracks are said as several.
+    rig.key(Key::Escape, NONE);
+    rig.app.session_mut().view_mut().selection.tracks = [ids[2], ids[3]].into();
+    rig.frame(vec![], NONE);
+    rig.right_click(rig.head(2).name.center(), NONE);
+    assert_eq!(freeze_line(&rig), ("Freeze tracks".to_string(), true));
 }
 
 #[test]

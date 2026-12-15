@@ -55,12 +55,19 @@ fn the_palette_offers_mono_and_stereo_for_the_selected_tracks() {
 }
 
 #[test]
-fn the_format_sign_in_a_header_switches_its_track_as_one_undo_step() {
+fn the_format_sign_in_the_io_list_s_heading_switches_its_track_as_one_undo_step() {
     let mut rig = Rig::with_tracks("formats-header", &["Kick", "Bass"]);
-    let format = rig.head(0).format.expect("a header of the default height has its second line");
+    rig.click(rig.head(0).io.expect("a header of the default height has its second line").center(), NONE);
+    let list = rig.app.io_list_layout().expect("the io list is open");
+    // At the heading's right, before the polarity, each 22 by 19.
+    assert_eq!((list.format.size(), list.phase.size()), (eframe::egui::vec2(22.0, 19.0), eframe::egui::vec2(22.0, 19.0)));
+    assert!(list.heading.contains_rect(list.format) && list.format.right() + 3.0 == list.phase.left(), "{list:?}");
+    assert_eq!(rig.texts_in(list.heading), ["formats-header-Kick · I/O"]);
     // A sign, not a word: one circle for mono, two for stereo.
-    assert!(rig.texts_in(format).is_empty());
+    let format = list.format;
+    assert!(rig.tip_at(format.center()).iter().any(|line| line.contains("Stereo: make it mono")));
     rig.click(format.center(), NONE);
+    assert!(rig.app.io_list_layout().is_some(), "the list stays open");
     assert_eq!(rig.tracks()[0].props.format, ChannelFormat::Mono);
     assert_eq!(rig.tracks()[1].props.format, ChannelFormat::Stereo, "only the track clicked");
     assert_eq!(rig.undo_title(), Some("Set track channel format".into()));

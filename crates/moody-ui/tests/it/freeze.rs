@@ -9,11 +9,18 @@ use moody_model::{FxKind, TrackId};
 
 use crate::rig::*;
 
-/// The freeze button of the header of track `row`, among its lines of buttons. The track is
-/// let go of first: selected it is armed, and an armed track has its input there instead.
-fn freeze_button(rig: &mut Rig, row: usize) -> Rect {
+/// Freezes or unfreezes the track on `row` as its header offers it: the snowflake before
+/// its name where it has one (it unfreezes, or stops a freeze under way), else the line of
+/// its right-click menu.
+fn press_freeze(rig: &mut Rig, row: usize) {
     rig.select_no_tracks();
-    rig.head(row).freeze.expect("the header has no freeze button")
+    match rig.head(row).freeze {
+        Some(snowflake) => rig.click(snowflake.center(), NONE),
+        None => {
+            rig.right_click(rig.head(row).name.center(), NONE);
+            rig.choose("Freeze track");
+        }
+    }
 }
 
 /// Adds the test gain plug-in to the first track, at `gain`, and waits for it to run.
@@ -45,7 +52,7 @@ fn until_frozen(rig: &mut Rig, track: TrackId) {
     }
 }
 
-/// Whether the header of track `row` draws its freeze button as the window stands.
+/// Whether the header of track `row` has the snowflake before its name as the window stands.
 fn shows_freeze(rig: &Rig, row: usize) -> bool {
     rig.head(row).freeze.is_some()
 }
@@ -63,7 +70,7 @@ fn listen(rig: &mut Rig) -> Vec<f32> {
 }
 
 #[test]
-fn the_freeze_button_freezes_a_track_and_its_plugins_go_while_it_sounds_the_same() {
+fn the_header_s_menu_freezes_a_track_and_its_plugins_go_while_it_sounds_the_same() {
     let mut rig = Rig::with_plugins("freeze-button", true, None);
     let fx = with_gain(&mut rig, 0.5);
     let track = rig.tracks()[0].id;
@@ -71,18 +78,14 @@ fn the_freeze_button_freezes_a_track_and_its_plugins_go_while_it_sounds_the_same
     let live = listen(&mut rig);
     assert_eq!(rig.app.freeze_state(track), moody_ui::FreezeState::Live);
 
-    // A live track shows the button, with the pointer elsewhere: armed by being selected,
-    // beside its input, and not selected.
-    assert!(shows_freeze(&rig, 0) && rig.head(0).input.is_some(), "{:?}", rig.head(0));
-    rig.select_no_tracks();
-    rig.move_to(rig.at(1.0, 0, 0.5), NONE);
-    assert!(shows_freeze(&rig, 0), "{:?}", rig.texts_in(rig.row_rect(0)));
+    // A live track has no snowflake: freezing is in its header's menu.
+    assert!(!shows_freeze(&rig, 0) && rig.head(0).input.is_some(), "{:?}", rig.head(0));
 
     rig.app.plugins().pause_loads(true);
-    let button = freeze_button(&mut rig, 0);
-    rig.click(button.center(), NONE);
+    press_freeze(&mut rig, 0);
     assert!(matches!(rig.app.freeze_state(track), moody_ui::FreezeState::Freezing(_)), "{}", rig.app.message());
     assert!(rig.tracks()[0].props.freeze.is_none(), "not frozen before its file is in");
+    assert!(shows_freeze(&rig, 0), "the freeze under way fills the snowflake's place");
     rig.app.plugins().pause_loads(false);
     until_frozen(&mut rig, track);
     assert_eq!(rig.undo_title(), Some(format!("Freeze “{}”", rig.tracks()[0].props.name)));
@@ -102,9 +105,8 @@ fn the_freeze_button_freezes_a_track_and_its_plugins_go_while_it_sounds_the_same
     rig.app.session_mut().run("track.set_gain", serde_json::json!({ "db": -6.0 })).unwrap();
     assert_eq!(rig.tracks()[0].props.gain_db, -6.0);
 
-    // Unfrozen from the same button: the plug-in comes back with its settings.
-    let button = freeze_button(&mut rig, 0);
-    rig.click(button.center(), NONE);
+    // Unfrozen from the snowflake: the plug-in comes back with its settings.
+    press_freeze(&mut rig, 0);
     rig.wait(0.05);
     rig.loaded();
     assert!(rig.tracks()[0].props.freeze.is_none());
@@ -123,8 +125,7 @@ fn a_freeze_is_cancelled_from_its_button_and_the_track_stays_live() {
     rig.app.plugins().pause_loads(true);
     rig.app.run_menu("track.freeze");
     assert!(matches!(rig.app.freeze_state(track), moody_ui::FreezeState::Freezing(_)));
-    let button = freeze_button(&mut rig, 0);
-    rig.click(button.center(), NONE);
+    press_freeze(&mut rig, 0);
     rig.wait(0.05);
     assert_eq!(rig.app.freeze_state(track), moody_ui::FreezeState::Live);
     assert!(rig.app.message().contains("cancelled"), "{}", rig.app.message());
@@ -195,8 +196,7 @@ fn a_frozen_track_whose_file_is_lost_plays_live_and_says_so() {
     let heard = listen(&mut rig);
     assert!((peak(&live) - peak(&heard)).abs() < 1e-3, "{} then {}", peak(&live), peak(&heard));
     // Edits stay refused: it is still frozen in the document. The button freezes it again.
-    let button = freeze_button(&mut rig, 0);
-    rig.click(button.center(), NONE);
+    press_freeze(&mut rig, 0);
     until_frozen(&mut rig, track);
     assert!(!rig.app.plugins().is_running(fx));
     assert!(store.freeze_dir().read_dir().unwrap().count() == 1, "the new file is there");
@@ -348,14 +348,11 @@ fn kit(test: &str) -> (Rig, [TrackId; 4]) {
 }
 
 #[test]
-fn the_freeze_button_on_a_folder_freezes_it_with_its_tracks_and_unfreezes_it() {
+fn the_menu_on_a_folder_freezes_it_with_its_tracks_and_its_snowflake_unfreezes_it() {
     let (mut rig, [drums, kick, snare, room]) = kit("freeze-folder");
     let name = |rig: &Rig, row: usize| rig.tracks()[row].props.name.clone();
     let live = listen(&mut rig);
-    let tip = rig.tip_at(rig.head(0).freeze.unwrap().center());
-    assert!(tip.iter().any(|t| t.starts_with("Freeze the folder: render its tracks and their fx")), "{tip:?}");
-    let button = freeze_button(&mut rig, 0);
-    rig.click(button.center(), NONE);
+    press_freeze(&mut rig, 0);
     assert!(matches!(rig.app.freeze_state(drums), moody_ui::FreezeState::Freezing(_)), "{}", rig.app.message());
     until_frozen(&mut rig, drums);
     assert_eq!(rig.undo_title(), Some(format!("Freeze “{}”", name(&rig, 0))));
@@ -370,10 +367,13 @@ fn the_freeze_button_on_a_folder_freezes_it_with_its_tracks_and_unfreezes_it() {
     assert!(a > 0.1 && (a - b).abs() < 1e-3, "it sounds as it did: {a} then {b}");
     let tip = rig.tip_at(rig.head(0).freeze.unwrap().center());
     assert!(tip.iter().any(|t| t.starts_with("Frozen: the folder's whole sub-mix plays as rendered audio")), "{tip:?}");
+    // Its menu offers the way back too, and a track inside is sent to the folder.
+    rig.right_click(rig.head(0).name.center(), NONE);
+    rig.menu_row("Unfreeze track");
+    rig.key(Key::Escape, NONE);
 
-    // Unfrozen from the same button: all of it is live again, as one undo step.
-    let button = freeze_button(&mut rig, 0);
-    rig.click(button.center(), NONE);
+    // Unfrozen from the snowflake: all of it is live again, as one undo step.
+    press_freeze(&mut rig, 0);
     rig.wait(0.05);
     assert!(rig.tracks()[0].props.freeze.is_none(), "{}", rig.app.message());
     assert_eq!(rig.app.freeze_state(kick), moody_ui::FreezeState::Live);
@@ -388,13 +388,12 @@ fn a_track_inside_a_frozen_folder_shows_that_it_is_frozen_there_and_only_its_sen
     let folder = rig.tracks()[0].props.name.clone();
     let live = (rig.head(0), rig.head(1));
     assert!(live.1.arm.is_some());
-    let button = freeze_button(&mut rig, 0);
-    rig.click(button.center(), NONE);
+    press_freeze(&mut rig, 0);
     until_frozen(&mut rig, drums);
     rig.select_no_tracks();
     let said = format!("Frozen with {folder}: unfreeze it there");
 
-    // The header: R goes and its gap stays, the snowflake stays and its press does nothing.
+    // The header: R goes and its gap stays, and it has no snowflake: the folder has it.
     let head = rig.head(1);
     let xs = |r: Rect| (r.left(), r.right());
     assert!(head.arm.is_none(), "{head:?}");
@@ -403,13 +402,16 @@ fn a_track_inside_a_frozen_folder_shows_that_it_is_frozen_there_and_only_its_sen
         (live.1.buttons.map(xs), xs(live.1.level)),
         "the columns keep their place"
     );
-    let snowflake = head.freeze.expect("a track inside keeps its snowflake");
-    assert!(rig.tip_at(snowflake.center()).contains(&said));
+    assert!(head.freeze.is_none() && rig.head(0).freeze.is_some(), "{head:?}");
     let before = rig.app.session().project().clone();
-    rig.click(snowflake.center(), NONE);
+    // Its menu names the folder, and the line cannot be chosen.
+    rig.right_click(head.name.center(), NONE);
+    let at = rig.menu_row(&format!("Frozen with {folder}"));
+    rig.click(at, NONE);
+    rig.key(Key::Escape, NONE);
     rig.wait(0.05);
     assert_eq!(rig.app.freeze_state(kick), moody_ui::FreezeState::With(folder.clone()));
-    assert!(rig.app.message().ends_with(&format!("is frozen with “{folder}”: unfreeze it there")), "{}", rig.app.message());
+    rig.select_no_tracks();
     // Its rack is dim and its chain's dot grey, as the folder's own: neither switches.
     for (row, says) in [
         (0, "Frozen: the chain plays as rendered audio. Unfreeze to switch it".to_string()),
@@ -465,12 +467,13 @@ fn a_track_inside_a_frozen_folder_shows_that_it_is_frozen_there_and_only_its_sen
     let before = rig.app.session().project().clone();
     let list = rig.app.io_list_layout().unwrap();
     rig.click(list.phase.center(), NONE);
+    rig.click(list.format.center(), NONE);
     rig.drag(list.level.center(), list.level.center() + egui::vec2(-20.0, 0.0), NONE);
     rig.click(list.add.unwrap().center(), NONE);
     let list = rig.app.io_list_layout().expect("the list stays open");
     assert!(list.dests.is_empty(), "no send is added from inside a frozen folder");
     assert_eq!(*rig.app.session().project(), before, "{}", rig.app.message());
-    assert!(rig.tip_at(list.phase.center()).contains(&said));
+    assert!(rig.tip_at(list.phase.center()).contains(&said) && rig.tip_at(list.format.center()).contains(&said));
     rig.key(Key::Escape, NONE);
     let _ = snare;
 }
@@ -487,8 +490,7 @@ fn the_automation_rows_inside_a_frozen_folder_are_frozen_and_the_folders_own_vol
     }
     let row_of = |rig: &Rig, track: TrackId| rig.auto_rows().into_iter().find(|r| r.track == track).expect("its row is shown");
     assert!(!row_of(&rig, kick).frozen && !row_of(&rig, drums).frozen);
-    let button = freeze_button(&mut rig, 0);
-    rig.click(button.center(), NONE);
+    press_freeze(&mut rig, 0);
     until_frozen(&mut rig, drums);
     rig.select_no_tracks();
     // Volume of a track inside is in the folder's files; the folder's own plays after them.
