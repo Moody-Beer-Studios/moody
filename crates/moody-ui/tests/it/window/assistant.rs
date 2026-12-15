@@ -571,3 +571,38 @@ fn moody_is_sent_what_was_asked_before_a_connection_and_its_earlier_proposals_an
     let me = rig.app.session().author().name.clone();
     assert!(told.contains(&format!("You (Moody): Lower it by 3 dB\n(Proposed: Lower it by 3 dB; applied by {me}.)")), "{told}");
 }
+
+#[test]
+fn searching_settings_never_reads_a_key_from_the_keychain_only_sending_does() {
+    let test = "assistant-key-unread";
+    let mut rig = Rig::new(test);
+    let (service, keys) = (Arc::new(StandIn::new(|_| Ok(json!({ "data": [{ "id": "m" }] })))), Arc::new(MemoryKeys::default()));
+    rig.app.use_assistant(Client::new(service.clone(), keys.clone()));
+    open_assistant(&mut rig);
+    rig.settings_choose("assistant.new", "Anthropic");
+    let written = file(test);
+    let (id, _) = written.split_once("id = \"").and_then(|(_, rest)| rest.split_once('"')).unwrap();
+    // A key kept in an earlier run: in the keychain, unknown to this one.
+    keys.set(id, "sk-earlier-9876").unwrap();
+    rig.app.use_assistant(Client::new(service.clone(), keys.clone()));
+
+    // Typed letter by letter into the search, as a person does: every frame makes the lines.
+    for typed in ["k", "e", "y"] {
+        rig.text(typed);
+    }
+    assert!(line(&rig, "assistant.key").contains(&"Not read yet".to_string()));
+    for _ in 0..3 {
+        rig.key(Key::Backspace, NONE);
+    }
+    rig.settings_show("Assistant");
+    assert_eq!(keys.reads(), 0, "neither the search nor the page asked the keychain");
+
+    // Test sends it: read once, then shown as it was sent.
+    rig.click(rig.settings_row("assistant.test").control.center(), NONE);
+    until(&mut rig, "the models", |rig| line(rig, "assistant.test").iter().any(|said| said.starts_with("1 model")));
+    assert_eq!(service.requests()[0].header("x-api-key"), Some("sk-earlier-9876"));
+    assert!(line(&rig, "assistant.key").contains(&"••••9876".to_string()));
+    rig.click(rig.settings_row("assistant.test").control.center(), NONE);
+    until(&mut rig, "a second answer", |_| service.requests().len() == 2);
+    assert_eq!(keys.reads(), 1, "the keychain asks once a run");
+}

@@ -19,5 +19,5 @@ pub mod wire;
 
 pub use connection::{Connection, Connections, Format, KNOWN, Known, host_of, is_local};
 pub use http::{Client, Failure, Http, Method, Pending, Request, StandIn, Transport};
-pub use keys::{Keychain, Keys, MemoryKeys, shown};
+pub use keys::{Keychain, Keys, MemoryKeys, Remembered, shown};
 pub use wire::{Call, Chat, Reply, Tool};
