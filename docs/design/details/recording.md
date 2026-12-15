@@ -17,7 +17,7 @@ as built top bar: proposal
 - **There is no count-in.** The click plays during pre-roll like any track.
 - **Over an existing item** a recording lands on a second lane and opens the lanes ([Takes](takes.md)).
 - **Capture** (⇧R) keeps the last minutes of input as a take, without having pressed record. The status line says how much it holds.
-- **Monitoring** is a setting: off, tape or always.
+- **Monitoring** is a switch on each track (`track.toggle_monitor`): an armed track whose monitor is on plays its input, and disarming it by hand switches the monitor off. The setting `monitoring` says only when: tape (the default: while stopped and once punched in) or always. An armed MIDI track plays through its instrument whatever the switch.
 
 **Decided here**
 

@@ -84,7 +84,7 @@ fn command_comma_opens_the_settings_window_on_every_setting_and_escape_closes_it
     assert_eq!(rig.app.shortcut("settings.open").as_deref(), Some(keys("⌘,").as_str()));
     rig.key(Key::Comma, CMD);
     // Every setting is in one of the sections, which a walk through them with Tab shows.
-    assert_eq!((place(&rig), found(&rig)), ("Appearance", vec!["theme", "headers", "track_height"]));
+    assert_eq!((place(&rig), found(&rig)), ("Appearance", vec!["theme", "track_height"]));
     let mut listed = Vec::new();
     while matches!(rig.app.settings_layout().unwrap().place, moody_ui::Place::Section(_)) {
         listed.extend(found(&rig));
@@ -224,12 +224,12 @@ fn a_setting_is_changed_in_place_written_to_the_file_and_applied_at_once() {
     rig.key(Key::Backspace, CMD);
     rig.text("input monitoring");
     let choices = row(&rig, "monitoring").choices;
-    assert_eq!(choices.iter().map(|(_, choice)| *choice).collect::<Vec<_>>(), ["off", "tape", "always"]);
+    assert_eq!(choices.iter().map(|(_, choice)| *choice).collect::<Vec<_>>(), ["tape", "always"]);
     rig.click(choices[1].0.center(), NONE);
-    assert_eq!(rig.app.setting("monitoring").as_deref(), Some("tape"));
-    assert!(file(test, "settings.toml").ends_with("\nmonitoring = \"tape\"\n"), "{}", file(test, "settings.toml"));
-    rig.key(Key::Enter, NONE);
     assert_eq!(rig.app.setting("monitoring").as_deref(), Some("always"));
+    assert!(file(test, "settings.toml").ends_with("\nmonitoring = \"always\"\n"), "{}", file(test, "settings.toml"));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.setting("monitoring").as_deref(), Some("tape"));
 
     // A click on a field opens it; the window is in the new theme the moment it is kept.
     rig.key(Key::Backspace, CMD);

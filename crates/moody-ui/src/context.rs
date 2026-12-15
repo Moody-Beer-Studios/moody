@@ -217,7 +217,6 @@ const TRACK_HEADER: &[&str] = &[
     "group.toggle",
     "group.toggle_suspended",
     "‹",
-    crate::layouts::HEADERS,
     "-",
     "track.hide",
     "track.show_only",
@@ -378,6 +377,7 @@ const AUTOMATION: &[&str] = &[
     "automation.toggle",
     "-",
     "automation.rename",
+    "automation.toggle_bypass",
     "automation.to_items",
     "automation.remove",
 ];
@@ -1240,7 +1240,8 @@ mod tests {
             let listed = LISTS.iter().any(|list| list.contains(id));
             let gesture = crate::mixer::GESTURES.contains(id)
                 || crate::timeline::AUTO_GESTURES.contains(id)
-                || crate::timeline::header::SWITCHES.contains(id);
+                || crate::timeline::header::SWITCHES.contains(id)
+                || crate::timeline::header::MONITORS == *id;
             assert!(listed || gesture, "{id} cannot be reached from where it works");
         }
     }

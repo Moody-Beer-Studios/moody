@@ -131,6 +131,7 @@ pub(crate) const FXLIST_DOT: Place = Place(Zone::FxList, "Dot before an fx");
 pub(crate) const FXLIST_NAME: Place = Place(Zone::FxList, "Line of an fx or of the instrument");
 pub(crate) const FXLIST_REMOVE: Place = Place(Zone::FxList, "Cross at the end of an fx's line");
 pub(crate) const FXLIST_ADD: Place = Place(Zone::FxList, "The line Add fx");
+pub(crate) const FXLIST_CHAIN: Place = Place(Zone::FxList, "Chain switch at the top of the list");
 pub(crate) const FXLIST_SEND: Place = Place(Zone::FxList, "Line of a send");
 pub(crate) const FXLIST_SEND_REMOVE: Place = Place(Zone::FxList, "Cross at the end of a send's line");
 pub(crate) const FXLIST_REST: Place = Place(Zone::FxList, "Fx list elsewhere");
@@ -230,6 +231,7 @@ const ACTED: &[Place] = &[
     FXLIST_DOT,
     FXLIST_REMOVE,
     FXLIST_ADD,
+    FXLIST_CHAIN,
     FXLIST_SEND,
     FXLIST_SEND_REMOVE,
     FXLIST_REST,
@@ -313,6 +315,7 @@ const LEFT_ONLY: &[Place] = &[
     PROPS_REVEAL,
     PROPS_REST,
     FXLIST_ADD,
+    FXLIST_CHAIN,
     FXLIST_REST,
     CONVERSATION_RESOLVE,
     CONVERSATION_CLOSE,
@@ -495,7 +498,10 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[FXLIST_REMOVE], Click, Keys::ANY, "Removes that fx from the chain, its window and its automation with it, as one undo step. On the press; the list stays open.")
         .when("Drawn while the pointer is on the line"),
     on(&[FXLIST_DOT, FXLIST_NAME, FXLIST_REMOVE], Right, Keys::ANY, "Opens the menu of that fx, as on a mixer strip: the Fx menu, or the Plug-in menu for a plug-in. The list closes; the track is not selected."),
-    on(&[FXLIST_ADD], Click, Keys::ANY, "Asks for an fx in the palette, which is added at the end of the track's chain, and closes the list. On the press."),
+    on(&[FXLIST_ADD], Click, Keys::ANY, "Asks for an fx in the palette, which is added at the end of the track's chain, and closes the list. On the press.")
+        .when("Not on a frozen track, whose list says at its top that it is frozen"),
+    on(&[FXLIST_CHAIN], Click, Keys::ANY, "Bypasses the track's whole chain, or switches it back on, as one undo step, as the dot beside the header's fx button: each fx keeps its own switch. On the press; the list stays open. On a frozen track the press does nothing: its chain plays as rendered audio.")
+        .when("At the end of the heading, while the chain has an fx: 'chain on' with a green dot, 'all bypassed' in amber with a ring. The chain's lines are dim while it is bypassed or the track is frozen"),
     on(&[FXLIST_SEND], Click, Keys::ANY, "Asks for the send's level in the palette, and closes the list. On the press.")
         .when("Under the chain, while the track has sends"),
     on(&[FXLIST_SEND_REMOVE], Click, Keys::ANY, "Removes that send, and its automation with it, as one undo step. On the press; the list stays open.")

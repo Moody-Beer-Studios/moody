@@ -70,6 +70,8 @@ const LEVEL_WIDE_FROM: f32 = 300.0;
 /// Not actions: the button's press opens the list of the track's fx, and `+n` makes the
 /// row taller.
 const FX_LIST: &str = "the fx list";
+const IO_LIST: &str = "the io list";
+const CHAIN: &str = "fx.toggle_chain_bypass";
 const MORE_LINES: &str = "more lines";
 /// The most of an input's name a header writes.
 const INPUT_CHARS: usize = 10;
@@ -113,10 +115,19 @@ fn height_for(lines: usize) -> f32 {
     }
 }
 
+/// Which way a route to an outlined header goes, from the track pointed at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Routed {
+    /// It sends there: amber.
+    To,
+    /// It gets a send from there: green.
+    From,
+}
+
 /// Where the parts of a track's header are. Line 1 holds, left to right, a folder's
 /// triangle, the name, the pins of its comments, mute, solo and record-arm, the pan and, at
 /// the right end, the level block. From 46 points a second line holds the buttons, in this
-/// order: fx, io, the input of an armed track, the instrument, the automation's icon and
+/// order: fx with its chain's dot, io, the input and the monitor of an armed track, the instrument, the automation's icon and
 /// its mode, the takes control, a folder's switch for editing its tracks as one, freeze
 /// and the format. What does not fit wraps to the next line, of which a row of 68 points
 /// shows a second and every 21 more another; a row that hides wrapped buttons ends its
@@ -151,10 +162,14 @@ pub struct HeaderLayout {
     pub value: Option<Rect>,
     /// Opens the list of the track's fx (`fxlist.rs`); none on a click track.
     pub fx: Option<Rect>,
+    /// Beside it on a track whose chain is not empty: bypasses the whole chain.
+    pub fx_dot: Option<Rect>,
     /// What the track gets and sends; none on a click track.
     pub io: Option<Rect>,
     /// The input an armed track records from, which opens the menu of inputs.
     pub input: Option<Rect>,
+    /// After the input, on an armed track that records audio: whether it hears its input.
+    pub monitor: Option<Rect>,
     /// On a track with an instrument plug-in: opens the instrument's window.
     pub instrument: Option<Rect>,
     /// Shows and hides the automation rows.
@@ -166,7 +181,7 @@ pub struct HeaderLayout {
     pub takes: Option<Rect>,
     /// On a folder: whether the tracks inside it are edited as one (D-7).
     pub as_one: Option<Rect>,
-    /// Not on an armed track.
+    /// Not on a track armed by its R; one armed only by being selected keeps it.
     pub freeze: Option<Rect>,
     /// The channel format as a sign, one circle or two; a click switches it.
     pub format: Option<Rect>,
@@ -198,8 +213,10 @@ impl HeaderLayout {
             (self.more.map(|(r, _)| r), headers::MORE),
             (self.freeze, headers::FREEZE),
             (self.instrument, headers::INSTRUMENT),
+            (self.fx_dot, headers::FX_DOT),
             (self.fx, headers::FX),
             (self.io, headers::IO),
+            (self.monitor, headers::MONITOR),
             (self.as_one, headers::AS_ONE),
             (mute, headers::MUTE),
             (solo, headers::SOLO),
@@ -214,44 +231,6 @@ impl HeaderLayout {
     }
 }
 
-/// The pieces a header shows (the design page, section `headers`): one of three sets, the
-/// setting `headers`, which a layout holds too. The header of Track Headers Compared
-/// (`#try`) is one for all three, laid out by the row's height and the headers' width;
-/// whether the sets stay is asked, and until it is answered the setting is kept and
-/// changes nothing.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum HeaderSet {
-    #[default]
-    Record,
-    Mix,
-    Compact,
-}
-
-impl HeaderSet {
-    pub const ALL: [HeaderSet; 3] = [HeaderSet::Record, HeaderSet::Mix, HeaderSet::Compact];
-
-    /// As the setting and the layouts file write it.
-    pub fn name(self) -> &'static str {
-        match self {
-            HeaderSet::Record => "record",
-            HeaderSet::Mix => "mix",
-            HeaderSet::Compact => "compact",
-        }
-    }
-
-    pub fn title(self) -> &'static str {
-        match self {
-            HeaderSet::Record => "Record",
-            HeaderSet::Mix => "Mix",
-            HeaderSet::Compact => "Compact",
-        }
-    }
-
-    pub fn named(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|set| set.name() == name)
-    }
-}
-
 /// What the layout of a header goes by, of its track.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Facts {
@@ -263,6 +242,12 @@ pub(crate) struct Facts {
     /// It can record: it is not a click track.
     pub records: bool,
     pub armed: bool,
+    /// Armed by its R, or by an action: not only because it is selected.
+    pub by_hand: bool,
+    /// It records audio, whose input can be heard: not a track that takes MIDI.
+    pub audio: bool,
+    /// Its chain has an fx.
+    pub chain: bool,
     pub frozen: bool,
     /// How wide the automation's mode word is; none on a track without automation lanes.
     pub mode_w: Option<f32>,
@@ -277,6 +262,7 @@ enum Slot {
     Fx,
     Io,
     Input,
+    Monitor,
     Instrument,
     Auto,
     Takes,
@@ -347,8 +333,10 @@ fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f32, facts: 
         clip: level::clip_mark(level),
         value,
         fx: None,
+        fx_dot: None,
         io: None,
         input: None,
+        monitor: None,
         instrument: None,
         auto_rows: None,
         automation: None,
@@ -362,16 +350,22 @@ fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f32, facts: 
     };
     // The buttons, in the order the lines hold them. A click track has neither fx nor io.
     let auto_w = button::HEAD_W + facts.mode_w.unwrap_or(0.0);
+    // The chain's dot wraps with the rack, as the mode word with its icon.
+    let fx_w = button::HEAD_W + if facts.chain { button::CHAIN_GAP + button::CHAIN_W } else { 0.0 };
+    let armed = facts.records && facts.armed;
     let slots: Vec<(Slot, f32)> = [
-        (facts.records, Slot::Fx, button::HEAD_W),
+        (facts.records, Slot::Fx, fx_w),
         (facts.records, Slot::Io, button::HEAD_W),
-        (facts.records && facts.armed, Slot::Input, facts.input_w),
+        (armed, Slot::Input, facts.input_w),
+        (armed && facts.audio, Slot::Monitor, button::HEAD_W),
         (facts.instrument, Slot::Instrument, button::HEAD_W),
         (true, Slot::Auto, auto_w),
         (facts.takes, Slot::Takes, button::HEAD_W),
         (facts.folder, Slot::AsOne, button::HEAD_W),
-        // A frozen track keeps it whatever else: it is the way back.
-        (!facts.armed || facts.frozen, Slot::Freeze, button::HEAD_W),
+        // Gone while the track is armed by its R: it would have to be disarmed first. One
+        // armed only because it is selected keeps it (freezing disarms that), and so does a
+        // frozen track whatever else: it is the way back.
+        (!(facts.armed && facts.by_hand) || facts.frozen, Slot::Freeze, button::HEAD_W),
         (true, Slot::Format, button::HEAD_W),
     ]
     .into_iter()
@@ -404,9 +398,14 @@ fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f32, facts: 
         let min = pos2(lines_left + x, y0 + LINE_2 + line as f32 * LINE_STEP);
         let rect = Rect::from_min_size(min, egui::vec2(w, button::HEAD_H));
         match slot {
-            Slot::Fx => layout.fx = Some(rect),
+            Slot::Fx => {
+                let rack = Rect::from_min_size(min, egui::vec2(button::HEAD_W, button::HEAD_H));
+                layout.fx = Some(rack);
+                layout.fx_dot = facts.chain.then(|| Rect::from_min_max(pos2(rack.right() + button::CHAIN_GAP, min.y), rect.max));
+            }
             Slot::Io => layout.io = Some(rect),
             Slot::Input => layout.input = Some(rect),
+            Slot::Monitor => layout.monitor = Some(rect),
             Slot::Instrument => layout.instrument = Some(rect),
             Slot::Auto => {
                 let icon = Rect::from_min_size(min, egui::vec2(button::HEAD_W, button::HEAD_H));
@@ -483,6 +482,9 @@ impl App {
             takes: track.is_some_and(|t| t.has_takes()),
             records: track.is_none_or(|t| !t.is_click()),
             armed: track.is_some_and(|t| t.props.armed),
+            by_hand: !self.armed_by_selection(row.track),
+            audio: track.is_some_and(|t| !t.takes_midi()),
+            chain: track.is_some_and(|t| !t.props.fx.is_empty()),
             frozen: track.is_some_and(|t| t.props.freeze.is_some()),
             mode_w: track.filter(|t| !t.automation.lanes.is_empty()).map(|t| button::head_word_width(t.automation.mode.name())),
             instrument: self.instrument_of(row.track).is_some(),
@@ -557,11 +559,6 @@ impl App {
     /// How wide the track headers are.
     pub fn header_width(&self) -> f32 {
         self.header_w
-    }
-
-    /// The set of pieces the headers show: the setting `headers`.
-    pub fn header_set(&self) -> HeaderSet {
-        HeaderSet::named(self.settings.text("headers")).unwrap_or_default()
     }
 
     /// As `header_layout`, for the row at `row` in the track list.
@@ -842,6 +839,13 @@ impl App {
         if head.level.contains(p) {
             return self.press_pan(track, p, f.now, Some(&head));
         }
+        // The monitor is its own track's whatever is held, and selects nothing, as R: a
+        // track armed only by being selected would be disarmed by selecting another.
+        if head.monitor.is_some_and(|r| r.contains(p)) {
+            self.does(Kind::Click);
+            let on = self.session.project().track(track).is_some_and(|t| !t.props.monitor);
+            return self.act(MONITORS, json!({ "tracks": track.to_string(), "on": on }));
+        }
         // M, S and R switch at the press, and a swipe carries the state over others of their
         // kind. ⌘ on S solos the track alone; on M and R it is a plain press (⇧ selects).
         let [mute, solo] = head.buttons.map(Some);
@@ -861,6 +865,7 @@ impl App {
         let buttons = [
             (head.freeze, "track.toggle_freeze"),
             (head.instrument, "track.open_instrument"),
+            (head.fx_dot, CHAIN),
             (head.fx, FX_LIST),
             (head.as_one, "track.toggle_edit_as_one"),
             (mute, "track.toggle_mute"),
@@ -869,8 +874,7 @@ impl App {
             (head.format, "track.set_format"),
             (head.auto_rows, "automation.toggle"),
             (head.automation, "automation.set_mode"),
-            // Until the io list is built: what the track sends to, in the mixer.
-            (head.io, crate::commands::SHOW_PATH),
+            (head.io, IO_LIST),
             (head.more.map(|(r, _)| r), MORE_LINES),
         ];
         let button = buttons.iter().find(|(r, _)| r.is_some_and(|r| r.contains(p))).map(|(_, action)| *action);
@@ -907,8 +911,13 @@ impl App {
                 self.run_command("track.open_instrument", json!({ "track": track.to_string() }))
             }
             Some(FX_LIST) if plain => self.toggle_fx_list(track, head.fx.unwrap_or(Rect::NOTHING)),
-            // A command of the window.
-            Some(crate::commands::SHOW_PATH) if plain => self.run_menu_with(crate::commands::SHOW_PATH, Value::Null),
+            // Its own track's chain. A frozen track plays its rendered audio: nothing to switch.
+            Some(CHAIN) if plain => {
+                if self.session.project().track(track).is_some_and(|t| t.props.freeze.is_none()) {
+                    self.act(CHAIN, json!({ "track": track.to_string() }));
+                }
+            }
+            Some(IO_LIST) if plain => self.toggle_io_list(track, head.io.unwrap_or(Rect::NOTHING)),
             // The view's, as a drag of the lower edge: its own row, tall enough for every line.
             Some(MORE_LINES) if plain => {
                 self.track_scale.insert(track, head.full_h.max(self.height_of(track)) / self.track_h);
@@ -1007,6 +1016,28 @@ impl App {
         self.header_at(f.lanes, row).filter(|h| h.pan.is_some_and(|r| r.contains(p))).map(|h| h.track)
     }
 
+    /// The track whose io button is under `p`.
+    pub(super) fn io_at(&self, f: &Frame, p: Pos2) -> Option<TrackId> {
+        if p.x >= f.lanes.left() || p.y < f.lanes.top() {
+            return None;
+        }
+        let row = f.track_at(self, p).and_then(|track| f.rows.iter().position(|r| r.0 == track))?;
+        self.header_at(f.lanes, row).filter(|h| h.io.is_some_and(|r| r.contains(p))).map(|h| h.track)
+    }
+
+    /// The headers to outline: where the name under the pointer in the io list goes; else
+    /// what the track whose io button is pointed at sends to, and what sends to it, by
+    /// sends that are on.
+    pub(crate) fn routing(&self) -> Vec<(TrackId, Routed)> {
+        if let Some(to) = self.io_list_aim() {
+            return vec![(to, Routed::To)];
+        }
+        let Some(track) = self.io_pointed.and_then(|id| self.session.project().track(id)) else { return Vec::new() };
+        let to = track.props.sends.iter().filter(|send| !send.mute).map(|send| (send.to, Routed::To));
+        let from = self.senders_to(track.id).into_iter().filter(|id| *id != track.id).map(|id| (id, Routed::From));
+        to.chain(from).collect()
+    }
+
     /// The header whose level block is under `p`.
     pub(super) fn level_at(&self, f: &Frame, p: Pos2) -> Option<HeaderLayout> {
         if p.x >= f.lanes.left() || p.y < f.lanes.top() {
@@ -1019,6 +1050,11 @@ impl App {
     /// The pan works on `track` alone, as the mixer's does: several tracks dragged to one
     /// place would undo what they were panned apart for.
     fn pan_only(&mut self, track: TrackId) {
+        self.only_track(track);
+    }
+
+    /// Makes `track` the selection: what an action of the selected tracks then works on.
+    pub(crate) fn only_track(&mut self, track: TrackId) {
         self.session.view_mut().selection.tracks = [track].into();
         self.track_anchor = Some(track);
     }
@@ -1163,6 +1199,14 @@ impl App {
         if self.history_shown() && self.history.lit.contains(&track.id) {
             d.head_clip.rect_stroke(ground, 0.0, egui::Stroke::new(1.5, self.theme.accent), egui::StrokeKind::Inside);
         }
+        // What the io button under the pointer, or a name in the io list, is connected to.
+        if let Some((_, way)) = self.routing().iter().find(|(id, _)| *id == track.id) {
+            let ink = match way {
+                Routed::To => self.theme.accent,
+                Routed::From => self.theme.meter,
+            };
+            d.head_clip.rect_stroke(ground, 0.0, egui::Stroke::new(2.0, ink), egui::StrokeKind::Inside);
+        }
         // At the header's edge, square and the row's full height, as the header's background.
         let x = bar_x(rect.left(), t.depth);
         d.head_clip.rect_filled(
@@ -1193,16 +1237,20 @@ impl App {
         let row_lit = track_selected || pointer.is_some_and(|p| ground.contains(p));
         let state = |r: Rect| State::at(r, pointer, d.f.down);
         let look = |r: Rect, on: bool| self.theme.head_button(state(r), on, row_lit);
-        let frozen = props.freeze.is_some();
         if let Some(r) = layout.fx {
             // A unit for each fx that runs, up to three; dark while none does, and while
             // the track is frozen and plays its rendered audio instead.
             let runs = props.fx.iter().filter(|slot| !slot.bypass).count();
             let look = look(r, self.fx_list_of() == Some(track.id));
-            let asleep = frozen || (runs == 0 && !props.fx.is_empty());
+            let chain = chain_of(props);
+            // Dim, border and all, while nothing of it is heard.
+            let asleep = chain != button::Chain::On || (runs == 0 && !props.fx.is_empty());
             let ink = if asleep { self.theme.faint.gamma_multiply(0.45) } else { look.ink };
             button::head_ground(head_clip, r, look);
-            kit::icon::fx_rack(head_clip, r.center(), ink, if frozen { 0 } else { runs.min(3) });
+            kit::icon::fx_rack(head_clip, r.center(), ink, if chain == button::Chain::On { runs.min(3) } else { 0 });
+            if let Some(dot) = layout.fx_dot {
+                button::chain_dot(head_clip, &self.theme, dot, chain, state(dot));
+            }
         }
         if let Some(r) = layout.io {
             // In above and out below: the upper green while the track gets a send, else red
@@ -1212,7 +1260,7 @@ impl App {
             let gets =
                 project.tracks_flat().iter().any(|(other, _)| other.props.sends.iter().any(|s| s.to == track.id && !s.mute));
             let live = props.armed && !track.is_click();
-            let look = look(r, false);
+            let look = look(r, self.io_list_of() == Some(track.id));
             // A track that is connected to something is not faint, wherever the pointer is.
             let rest = if (sends || gets || live) && look.ink == self.theme.faint { self.theme.dim } else { look.ink };
             let input = if gets {
@@ -1229,6 +1277,10 @@ impl App {
             let open = self.input_menu.as_ref().is_some_and(|m| m.track == track.id);
             let state = if open { State::Press } else { state(r) };
             button::head_input(head_clip, &self.theme, r, &self.input_shown(track), state);
+        }
+        if let Some(r) = layout.monitor {
+            let look = if props.monitor { self.theme.head_lit(state(r), self.theme.accent) } else { look(r, false) };
+            button::head_icon(head_clip, r, HeadIcon::Mon, look);
         }
         if let Some(r) = layout.instrument {
             button::head_icon(head_clip, r, HeadIcon::Inst, look(r, self.instrument_open(track.id)));
@@ -1282,6 +1334,9 @@ impl App {
 
     /// Every button of the header names itself after a rest, with its key and action.
     fn header_tips(&self, pointer: &Pointer, track: &moody_model::Track, layout: &HeaderLayout) {
+        if let Some(rect) = layout.io {
+            self.tip(pointer, rect, "Io: its input, its sends and where it plays to", "");
+        }
         let [mute, solo] = layout.buttons.map(Some);
         let named = [
             (mute, "track.toggle_mute"),
@@ -1289,9 +1344,9 @@ impl App {
             (layout.arm, "track.toggle_arm"),
             (layout.as_one, "track.toggle_edit_as_one"),
             (layout.freeze, "track.toggle_freeze"),
-            (layout.io, crate::commands::SHOW_PATH),
             (layout.auto_rows, "automation.toggle"),
             (layout.takes, "lanes.toggle"),
+            (layout.monitor, "track.toggle_monitor"),
         ];
         for (rect, action) in named {
             if let Some(rect) = rect {
@@ -1309,6 +1364,14 @@ impl App {
                 n => format!("{n} fx: open the chain"),
             };
             self.tip(pointer, rect, name, "");
+        }
+        if let Some(rect) = layout.fx_dot {
+            let says = match chain_of(&track.props) {
+                button::Chain::Frozen => "Frozen: the chain plays as rendered audio. Unfreeze to switch it",
+                button::Chain::Bypassed => "Switch the chain back on",
+                button::Chain::On => "Bypass the whole chain",
+            };
+            self.tip(pointer, rect, says, if track.props.freeze.is_some() { "" } else { CHAIN });
         }
         if let Some(rect) = layout.input {
             self.tip(pointer, rect, "Input: choose another", "");
@@ -1445,6 +1508,15 @@ pub(crate) struct LevelDrag {
     pub up: bool,
 }
 
+/// How the chain of a track with `props` stands: a frozen track's cannot be switched.
+pub(crate) fn chain_of(props: &moody_model::TrackProps) -> button::Chain {
+    match (props.freeze.is_some(), props.fx_bypass && !props.fx.is_empty()) {
+        (true, _) => button::Chain::Frozen,
+        (false, true) => button::Chain::Bypassed,
+        (false, false) => button::Chain::On,
+    }
+}
+
 /// Whether `track` has the switch that `action` sets.
 fn switch_of(track: &moody_model::Track, action: &str) -> bool {
     match action {
@@ -1456,6 +1528,8 @@ fn switch_of(track: &moody_model::Track, action: &str) -> bool {
 
 /// What a press and a swipe over M, S and R run, on a header and a strip.
 pub(crate) const SWITCHES: &[&str] = &["track.set_mute", "track.set_solo", "track.set_arm"];
+/// What the monitor button of an armed track runs, to the opposite of what it shows.
+pub(crate) const MONITORS: &str = "track.set_monitor";
 
 /// A press on M, S or R and the swipe from it: `action` sets the switch, `on` is the state
 /// every track passed gets, `tracks` what has it so far.

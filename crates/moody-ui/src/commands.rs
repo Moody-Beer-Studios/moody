@@ -108,7 +108,6 @@ const PANEL_PARAMS: &[Param] = &[Param::text("panel", "\"mixer\" or \"editor\"",
 /// A layout by its name (`layouts.rs`); the palette offers them.
 const LAYOUT_PARAMS: &[Param] = &[Param::text("layout", "A layout, by its name", None)];
 const SAVE_LAYOUT_PARAMS: &[Param] = &[Param::text("name", "The layout's name: one of that name is replaced", None)];
-const HEADERS_PARAMS: &[Param] = &[Param::text("headers", "record, mix or compact", None)];
 
 /// The path of the tracks selected, as a line of a track's and a strip's menu.
 pub(crate) const SHOW_PATH: &str = "view.show_path";
@@ -436,13 +435,6 @@ pub(crate) const COMMANDS: &[Command] = &[
         "Put back the built-in layouts",
         "restore layouts, reset layouts, record, edit, mix, workspace, screenset, defaults",
     ),
-    Command {
-        id: crate::layouts::HEADERS,
-        title: "Headers show",
-        also: "track headers, header set, record, mix, compact, track controls, configure track header",
-        params: HEADERS_PARAMS,
-        listed: true,
-    },
     Command {
         id: crate::panelwindow::UNDOCK,
         title: "Panel in a window of its own",

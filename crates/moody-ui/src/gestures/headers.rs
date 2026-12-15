@@ -19,7 +19,9 @@ pub(crate) const INPUT: Place = Place(Z, "Input label");
 pub(crate) const FREEZE: Place = Place(Z, "Freeze button");
 pub(crate) const INSTRUMENT: Place = Place(Z, "Instrument button");
 pub(crate) const FX: Place = Place(Z, "Fx button");
+pub(crate) const FX_DOT: Place = Place(Z, "Chain dot beside the fx button");
 pub(crate) const IO: Place = Place(Z, "Io button");
+pub(crate) const MONITOR: Place = Place(Z, "Monitor button");
 pub(crate) const PAN: Place = Place(Z, "Pan bar");
 pub(crate) const FORMAT: Place = Place(Z, "Channel format sign");
 pub(crate) const LEVEL: Place = Place(Z, "Level block");
@@ -38,12 +40,13 @@ pub(crate) const COMMENT_PIN: Place = Place(Z, "Comment's pin after the name");
 /// What a drag moves the track by.
 const BODY: &[Place] = &[BACKGROUND, NAME];
 /// What acts at the press and is not dragged.
-const NOT_SWIPED: &[Place] = &[AS_ONE, INPUT, FREEZE, INSTRUMENT, FX, IO, FORMAT, AUTO_ROWS, AUTO_MODE, MORE];
+const NOT_SWIPED: &[Place] = &[AS_ONE, INPUT, MONITOR, FREEZE, INSTRUMENT, FX, FX_DOT, IO, FORMAT, AUTO_ROWS, AUTO_MODE, MORE];
 /// Where `⇧` works on the selection of tracks. A `⌃`-press alone reaches no header (`overlays::CTRL_PRESS`).
 const SELECTS: &[Place] =
-    &[BACKGROUND, NAME, AS_ONE, MUTE, SOLO, ARM, INPUT, FREEZE, INSTRUMENT, FX, IO, FORMAT, AUTO_ROWS, AUTO_MODE, MORE];
+    &[BACKGROUND, NAME, AS_ONE, MUTE, SOLO, ARM, INPUT, FREEZE, INSTRUMENT, FX, FX_DOT, IO, FORMAT, AUTO_ROWS, AUTO_MODE, MORE];
 /// Where `⌘` does: M, S and R have a meaning of their own for it.
-const CMD_SELECTS: &[Place] = &[BACKGROUND, NAME, AS_ONE, INPUT, FREEZE, INSTRUMENT, FX, IO, FORMAT, AUTO_ROWS, AUTO_MODE, MORE];
+const CMD_SELECTS: &[Place] =
+    &[BACKGROUND, NAME, AS_ONE, INPUT, FREEZE, INSTRUMENT, FX, FX_DOT, IO, FORMAT, AUTO_ROWS, AUTO_MODE, MORE];
 
 /// No `⌘` and no `⇧`.
 const PLAIN: Keys = Keys::PLAIN.free(ALT | CTRL);
@@ -75,12 +78,14 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[AS_ONE], Click, PLAIN, "Toggles whether the tracks inside the folder are edited as one, on all selected tracks when it is one of them; an unselected folder becomes the selection first.")
         .when("On a folder, among the buttons of line 2"),
     on(&[FREEZE], Click, PLAIN, "Freezes the selected tracks, thaws them when all are frozen, or stops a freeze or a render in place that is under way; an unselected track becomes the selection first.")
-        .when("Among the buttons of line 2, in a row at least 46 points high; not while the track is armed"),
+        .when("Among the buttons of line 2, in a row at least 46 points high; not while the track is armed by its R. A track armed only because it is selected keeps it, and freezing disarms it"),
     on(&[INSTRUMENT], Click, PLAIN, "Opens the window of that track's instrument plug-in; an unselected track becomes the selection first.")
         .when("Among the buttons of line 2, on a track with an instrument plug-in"),
     on(&[FX], Click, PLAIN, "Opens the list of that track's fx under the button, or closes it when it is that track's that is open; an unselected track becomes the selection first.")
-        .when("First of the buttons of line 2; not on a click track. Its rack lights a unit for each fx that runs, up to three"),
-    on(&[IO], Click, PLAIN, "Shows the path of the selected tracks in the mixer, what they send to with them, and opens the mixer; an unselected track becomes the selection first. A stopgap until the io list is built.")
+        .when("First of the buttons of line 2; not on a click track. Its rack lights a unit for each fx that runs, up to three, and is dim, border and all, while the chain is bypassed or the track is frozen"),
+    on(&[FX_DOT], Click, PLAIN, "Bypasses that track's whole fx chain, or switches it back on, as one undo step: each fx keeps its own switch for when the chain comes back. An unselected track becomes the selection first. On a frozen track the press only selects: its chain plays as rendered audio, and the tooltip says so.")
+        .when("Right after the fx button, on a track whose chain is not empty; it wraps with the button. Green while the chain is on, an amber ring while it is bypassed, grey on a frozen track"),
+    on(&[IO], Click, PLAIN, "Opens the io list under the button: the track's input, what it gets, its sends and its output. A press on the button of the open list closes it; an unselected track becomes the selection first.")
         .when("Line 2, after fx; not on a click track. Its lower arrow is amber while the track sends, its upper green while it gets a send and red while it is armed"),
     on(&[FORMAT], Click, PLAIN, "Switches the selected tracks between mono and stereo, to the opposite of this track's format; an unselected track becomes the selection first.")
         .when("Last of the buttons of line 2"),
@@ -91,6 +96,8 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("At the end of the last line shown, in a row whose buttons wrap past the lines it has room for; it says how many are hidden"),
     on(&[INPUT], Click, PLAIN, "Selects just that track and opens the menu of its inputs under the name.")
         .when("Among the buttons of line 2, on an armed track"),
+    on(&[MONITOR], Click, Keys::ANY, "Switches whether that track hears its input, on that track alone and whatever is held, as one undo step; the selection of tracks stays as it is, as with R.")
+        .when("After the input, on an armed track that records audio: not on a track that takes MIDI, nor on a click track. Lit in the accent while it is on; disarming the track by hand switches it off"),
     on(&[MUTE, SOLO, ARM], Escape, Keys::ANY, "Takes the press and its swipe back: every switch is as it was and there is no undo step."),
     on(NOT_SWIPED, Escape, Keys::ANY, "On a button held: what Escape does with no button down (deselects all, or clears the range when nothing is selected)."),
     // The menu of inputs, which has every press while it is open.
@@ -99,7 +106,9 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[INPUT_BESIDE], Click, Keys::ANY, "Closes the menu and selects its track alone; the press goes no further.")
         .when("Anywhere in the window but on a row of the menu"),
     on(&[INPUT_ROW], Hover, Keys::ANY, "The row under the pointer lights up."),
-    on(&[MUTE, SOLO, ARM, AS_ONE, FREEZE, INSTRUMENT, FX, IO, FORMAT, AUTO_ROWS, AUTO_MODE, MORE, INPUT], Hover, Keys::ANY, "The button lifts. After a rest a tooltip gives its name, its key and its action."),
+    on(&[IO], Hover, Keys::ANY, "The button lifts, and the headers of the tracks it is connected to are outlined: amber where it sends to, green where it gets a send from, by sends that are on. After a rest a tooltip gives its name.")
+        .when("While nothing is held"),
+    on(&[MUTE, SOLO, ARM, AS_ONE, FREEZE, INSTRUMENT, FX, FX_DOT, FORMAT, AUTO_ROWS, AUTO_MODE, MORE, INPUT, MONITOR], Hover, Keys::ANY, "The button lifts. After a rest a tooltip gives its name, its key and its action."),
     // The pan.
     on(&[PAN], Drag, Keys::PLAIN.free(CMD | ALT | CTRL), "Turns the pan knob of that track alone, which becomes the selection, as one undo step: up or right turns it right, 52 points from hard left to hard right, measured from the press; written to its automation lane when that is being written.")
         .when("Line 1, between R and the level, in a header at least 232 points wide. ⌘ and ⇧ do not select here")

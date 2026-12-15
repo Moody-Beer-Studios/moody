@@ -25,7 +25,7 @@ pub fn path(dir: &Path, id: SourceId) -> PathBuf {
 /// What a frozen file depends on, as a short text: the track's lanes with every item on
 /// them, playing or muted (a choice of take changes it; so does an edit to a take that is
 /// not heard, which only costs a freeze), polarity,
-/// fx and the automation of its fx (plug-ins' settings left out: they cannot change while it is frozen, and a plug-in
+/// fx (each as it is heard: bypassed by its own switch or the chain's) and the automation of its fx (plug-ins' settings left out: they cannot change while it is frozen, and a plug-in
 /// may write the same settings in other bytes), the files its items play by content, and
 /// the tempo when it has clicks or notes. Two keys alike mean the file still fits.
 pub fn key(project: &Project, track: &Track) -> String {
@@ -34,6 +34,8 @@ pub fn key(project: &Project, track: &Track) -> String {
         if let FxKind::Plugin { state, .. } = &mut slot.kind {
             *state = None;
         }
+        // The chain's bypass is each fx's in the file; a track without it keys as before.
+        slot.bypass = track.props.fx_out(slot);
     }
     let files: Vec<&str> =
         track.items().filter_map(|i| i.source()).filter_map(|s| project.source(s)).map(|s| s.hash.as_str()).collect();

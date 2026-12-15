@@ -75,6 +75,7 @@ fn fx_lanes(automation: &Automation) -> (Option<AutoMode>, Vec<&AutoLane>) {
 fn changes(was: &TrackProps, now: &TrackProps) -> bool {
     // Sent to a port, its MIDI would be heard there and in the file.
     was.fx != now.fx
+        || was.fx_bypass != now.fx_bypass
         || was.phase != now.phase
         || was.format != now.format
         || (now.armed && !was.armed)

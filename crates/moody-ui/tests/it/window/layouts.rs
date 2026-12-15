@@ -1,6 +1,5 @@
-//! Layouts and the headers' sets (the design page's `model` and `headers`): a layout is a
-//! name for what is open and where, chosen from the status line's chip; the headers show
-//! one of three sets of pieces.
+//! Layouts (the design page's `model`): a layout is a name for what is open and where,
+//! chosen from the status line's chip.
 
 use crate::rig::*;
 use eframe::egui::Key;
@@ -45,14 +44,12 @@ fn a_layout_puts_the_panels_where_it_says_says_changed_once_they_move_and_update
     assert_eq!(rig.chip(), ["Edit"]);
     assert_eq!(rig.app.message(), "Updated the layout “Edit”");
     let file = std::fs::read_to_string(rig.app.layouts_path()).expect("the layouts are written");
-    assert!(file.contains("name = \"Edit\"\nheaders = \"record\"\nleft = \"inspector\"\nbelow = \"mixer\""), "{file}");
+    assert!(file.contains("name = \"Edit\"\nleft = \"inspector\"\nbelow = \"mixer\""), "{file}");
 
     rig.choose_layout("Mix");
     assert!(rig.app.mixer_shown() && rig.app.inspector_layout().is_none());
-    assert_eq!(rig.app.header_set(), moody_ui::HeaderSet::Mix, "Mix has the mix headers");
     rig.choose_layout("Edit");
     assert!(rig.app.mixer_shown() && rig.app.inspector_layout().is_some());
-    assert_eq!(rig.app.header_set(), moody_ui::HeaderSet::Record);
     assert_eq!(rig.chip(), ["Edit"]);
 }
 
@@ -83,39 +80,38 @@ fn save_layout_as_keeps_a_mixer_in_a_window_of_its_own_and_choosing_it_again_bri
     assert!(!file.contains("Two screens") && file.contains("name = \"Mix\""), "{file}");
 }
 
-// Whether the three sets (Record, Mix, Compact) stay is asked. Until it is answered the
-// setting, its menu line and its palette command are kept, and the header of Track Headers
-// Compared (`#try`) is the same in all three: it is laid out by height and width alone.
+// The three sets of headers (Record, Mix, Compact) went on 2026-12-15: one header for every
+// track. Nothing offers them any more, and a layouts file that still names one is read.
 #[test]
-fn the_three_header_sets_are_still_chosen_from_a_headers_menu_and_show_the_same_header() {
-    let mut rig = Rig::with_tracks("header-sets", &["bass", "keys"]);
-    rig.record(0, 1.0, 3.0);
-    // The menu's track is selected from the start: selected it is armed, which a header shows.
-    rig.click(rig.head(1).name.center(), NONE);
-    let heads = |rig: &Rig| [rig.head(0), rig.head(1)];
-    let record = heads(&rig);
-    let head = record[0];
-    assert!(head.fx.is_some() && head.io.is_some() && head.freeze.is_some() && head.pan.is_some(), "{head:?}");
-    assert!(head.format.is_some() && record[0].takes.is_some(), "{head:?}");
-
+fn the_header_sets_are_gone_and_files_that_still_name_one_load_without_a_problem() {
+    let test = "header-sets";
+    let mut rig = Rig::with_tracks(test, &["bass", "keys"]);
     rig.right_click(rig.head(1).name.center(), NONE);
-    rig.choose("Headers show…");
-    rig.text("mix");
-    rig.key(Key::Enter, NONE);
-    assert_eq!(rig.app.header_set(), moody_ui::HeaderSet::Mix);
-    assert_eq!(heads(&rig), record, "Mix has the same header");
+    assert!(!rig.menu_ids().contains(&"view.header_preset"), "{:?}", rig.menu_ids());
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::K, CMD);
+    rig.text("headers show");
+    let found = rig.app.palette().unwrap();
+    assert!(!found.contains(&"view.header_preset") && !found.contains(&"setting.headers"), "{found:?}");
+    rig.key(Key::Escape, NONE);
 
-    rig.palette("Headers show", &["compact"]);
-    assert_eq!(rig.app.header_set(), moody_ui::HeaderSet::Compact);
-    assert_eq!(heads(&rig), record, "Compact has the same header, and a set never changes a row's height");
-
-    // It is a setting, kept as the others are.
-    rig.right_click(rig.head(1).name.center(), NONE);
-    rig.choose("Headers show…");
-    rig.text("record");
-    rig.key(Key::Enter, NONE);
-    assert_eq!(rig.app.header_set(), moody_ui::HeaderSet::Record);
-    assert_eq!(heads(&rig), record);
+    // What a Moody from before wrote: a set of headers in the settings and in a layout.
+    let old = "[[layout]]\nname = \"Stage\"\nheaders = \"compact\"\nleft = \"tracks\"\nbelow = \"mixer\"\nheight = 300\n";
+    std::fs::write(Rig::home(test).join("layouts.toml"), old).unwrap();
+    std::fs::write(Rig::home(test).join("settings.toml"), "headers = \"mix\"\nsnap_distance = 20\n").unwrap();
+    drop(rig);
+    let mut rig = Rig::restart(test, vec![]);
+    assert_eq!(rig.app.settings_problems(), [""; 0]);
+    assert_eq!(rig.app.layout_problems(), [""; 0]);
+    assert_eq!(rig.app.setting("snap_distance").as_deref(), Some("20"));
+    rig.choose_layout("Stage");
+    assert!(rig.app.mixer_shown() && rig.app.track_list_layout().is_some());
+    assert_eq!(rig.chip(), ["Stage"]);
+    // Kept again, it no longer says so.
+    rig.key(Key::E, NONE);
+    rig.palette("Update the layout", &[]);
+    let file = std::fs::read_to_string(rig.app.layouts_path()).unwrap();
+    assert!(file.contains("name = \"Stage\"") && !file.contains("headers"), "{file}");
 }
 
 #[test]

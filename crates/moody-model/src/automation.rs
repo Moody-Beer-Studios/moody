@@ -301,6 +301,10 @@ pub struct AutoLane {
     /// value plays.
     #[serde(default)]
     pub points: Vec<AutoPoint>,
+    /// Not read and not written by a pass: the control's own value plays, and the points
+    /// stay for when it is read again. Written only when on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bypass: bool,
 }
 
 /// A track's lanes and how it plays them. Not written while it has no lanes and reads,
@@ -327,10 +331,16 @@ impl Automation {
         self.lanes.iter().find(|l| l.target == *target)
     }
 
-    /// What `target` is at `t` as the track plays it: the lane's value while the track
-    /// reads and the lane has points, else none (the control's own value).
+    /// The lane that moves `target` as the track plays: none while the track does not read
+    /// or the lane is bypassed. Whatever plays, sends or writes a lane asks here.
+    pub fn read(&self, target: &AutoTarget) -> Option<&AutoLane> {
+        self.of(target).filter(|l| self.mode.reads() && !l.bypass)
+    }
+
+    /// What `target` is at `t` as the track plays it: the lane's value while the lane is
+    /// read and has points, else none (the control's own value).
     pub fn value_at(&self, target: &AutoTarget, t: f64) -> Option<f64> {
-        self.mode.reads().then(|| self.of(target)?.value_at(t)).flatten()
+        self.read(target)?.value_at(t)
     }
 }
 
@@ -344,7 +354,7 @@ pub enum AutoOwner {
 
 impl AutoLane {
     pub fn new(target: AutoTarget, name: impl Into<String>, law: Law, min: f64, max: f64) -> Self {
-        Self { id: AutoId::new(), target, name: name.into(), law, min, max, points: Vec::new() }
+        Self { id: AutoId::new(), target, name: name.into(), law, min, max, points: Vec::new(), bypass: false }
     }
 
     /// A lane of a track's (or the master's) gain, pan or mute, or of a send's level.

@@ -467,6 +467,27 @@ fn a_control_whose_lane_reads_stays_with_its_lane_and_says_why() {
 }
 
 #[test]
+fn a_touch_pass_leaves_a_bypassed_lane_alone_and_the_fader_sets_the_volume() {
+    let (mut rig, gain) = playing("auto-touch-bypassed", "touch");
+    add_point(&mut rig, gain, 0.0, -6.0);
+    rig.app.session_mut().run("automation.toggle_bypass", serde_json::json!({ "lane": gain.to_string() })).unwrap();
+    rig.frame(vec![], NONE);
+    rig.key(Key::Space, NONE);
+    rig.wait(0.25);
+    let strip = rig.strip(0);
+    // The fader stands at its own value: the lane does not move it.
+    let cap = rig.fader_cap(&strip, 0.0);
+    rig.drag(cap, rig.fader_cap(&strip, -12.0), NONE);
+    rig.wait(0.1);
+    assert!(rig.app.held_automation().is_empty(), "no pass on a bypassed lane");
+    rig.key(Key::Space, NONE);
+    rig.wait(0.1);
+    assert_eq!(rig.auto_points(gain), [(0.0, -6.0)], "its points stay as they were");
+    assert!((rig.tracks()[0].props.gain_db + 12.0).abs() < 0.5, "{}", rig.tracks()[0].props.gain_db);
+    assert_eq!(rig.undo_title(), Some("Set track gain".into()));
+}
+
+#[test]
 fn a_band_from_a_track_row_with_no_item_in_it_selects_the_points_it_holds() {
     let mut rig = Rig::new("auto-band-from-row");
     let pan = rig.automate(0, "pan");

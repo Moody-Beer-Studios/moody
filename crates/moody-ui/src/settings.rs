@@ -91,13 +91,6 @@ macro_rules! setting {
 pub(crate) const SETTINGS: &[SettingDef] = &[
     setting!("Appearance", "theme", "Theme", "The colours of the window: dark, light, or the name of a file in the themes folder", text "dark"),
     setting!(
-        "Appearance",
-        "headers",
-        "Track headers",
-        "Which pieces a track's header shows: record (the input first), mix (the sound first) or compact (M, S and R alone)",
-        one of &["record", "mix", "compact"], "record"
-    ),
-    setting!(
         "Timeline",
         "snap",
         "Snap",
@@ -208,8 +201,8 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         "Recording",
         "monitoring",
         "Input monitoring",
-        "Whether an armed track plays its input: off (the default; many listen to their interface's direct output), tape (while stopped and once punched in) or always",
-        one of &["off", "tape", "always"], "off"
+        "When an armed track whose monitor is on plays its input: tape (the default: while stopped and once punched in) or always. Which tracks is each track's own switch",
+        one of &["tape", "always"], "tape"
     ),
     setting!(
         "Recording",
@@ -336,6 +329,8 @@ impl SettingDef {
     /// An item of the file.
     fn read(&self, item: &Item) -> Result<Value, String> {
         let value = match self.shape {
+            // Off was a choice until monitoring became each track's own switch.
+            Shape::Choice(_) if self.key == "monitoring" && item.as_str() == Some("off") => Value::Text("tape".into()),
             Shape::Text | Shape::Choice(_) => Value::Text(item.as_str().ok_or("it must be text, in quotes")?.to_string()),
             Shape::Number { .. } => {
                 Value::Num(item.as_float().or_else(|| item.as_integer().map(|n| n as f64)).ok_or("it must be a number")?)
@@ -344,6 +339,10 @@ impl SettingDef {
         self.accept(value)
     }
 }
+
+/// Settings there once were: the three sets of headers went on 2026-12-15, when one header
+/// became every track's.
+const RETIRED: &[&str] = &["headers"];
 
 pub(crate) struct Settings {
     values: HashMap<&'static str, Value>,
@@ -376,6 +375,10 @@ impl Settings {
             }
         };
         for (key, item) in doc.iter() {
+            // What a file of an earlier Moody may still say, and nothing reads any more.
+            if RETIRED.contains(&key) {
+                continue;
+            }
             let Some(def) = def(key) else {
                 settings.problems.push(format!("\"{key}\" is not a setting (the palette lists them all under Setting)"));
                 continue;
@@ -467,6 +470,17 @@ mod tests {
     }
 
     #[test]
+    fn monitoring_is_tape_unless_always_and_a_file_that_says_off_reads_as_tape_without_a_problem() {
+        assert_eq!(Settings::load(&file("monitoring-default", None)).text("monitoring"), "tape");
+        for (stored, read) in [("off", "tape"), ("tape", "tape"), ("always", "always")] {
+            let settings = Settings::load(&file("monitoring", Some(&format!("monitoring = \"{stored}\"\n"))));
+            assert_eq!((settings.text("monitoring"), settings.problems.len()), (read, 0), "{stored}");
+        }
+        let def = def("monitoring").unwrap();
+        assert!(def.parse("off").is_err(), "off is no longer a choice");
+    }
+
+    #[test]
     fn the_settle_before_rendering_is_the_plugins_own_until_the_file_says_otherwise() {
         let path = file("settle", None);
         let dir = path.parent().unwrap();
@@ -500,6 +514,14 @@ mod tests {
         assert_eq!(settings.num("glide_grace"), 0.5);
         let missing = Settings::load(&path.with_file_name("none.toml"));
         assert_eq!((missing.problems.len(), missing.text("theme")), (0, "dark"));
+    }
+
+    #[test]
+    fn a_file_that_still_sets_the_headers_reads_without_a_problem() {
+        let path = file("retired", Some("headers = \"mix\"\ntheme = \"light\"\n"));
+        let settings = Settings::load(&path);
+        assert_eq!((settings.problems.len(), settings.text("theme")), (0, "light"));
+        assert!(def("headers").is_none());
     }
 
     #[test]

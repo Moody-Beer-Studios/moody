@@ -25,6 +25,7 @@ mod groups;
 mod headers;
 mod history;
 mod inspector;
+mod iolist;
 mod items;
 mod lanes;
 mod layouts;
@@ -105,8 +106,15 @@ fn monitored(test: &str, settings: &str) -> Rig {
     let drive = Some(moody_engine::Drive::Stepped);
     let mut rig = Rig::open_on(test, vec![flat(&format!("{test}.wav"), 0.1)], None, Some(settings), drive);
     rig.arm(0, 1);
+    monitor(&mut rig, 0);
     rig.wait(0.1);
     rig
+}
+
+/// Switches the monitor of track `row`, which is armed, with the button of its header.
+fn monitor(rig: &mut Rig, row: usize) {
+    let button = rig.head(row).monitor.expect("an armed track has its monitor button");
+    rig.click(button.center(), NONE);
 }
 
 /// Tracks a, b, c, d, e with c and d put inside b, and b folded: shown are a, b and e.

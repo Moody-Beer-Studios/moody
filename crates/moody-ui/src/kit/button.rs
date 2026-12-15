@@ -328,6 +328,89 @@ pub(crate) fn head_ground(painter: &Painter, rect: Rect, look: Look) {
     painter.rect_filled(rect, HEAD_R, look.fill);
 }
 
+/// The switch of a whole fx chain, beside a header's fx button (the mock's `.tpow`): its
+/// room, which begins `CHAIN_GAP` after the button, and the dot's radius.
+pub(crate) const CHAIN_W: f32 = 12.0;
+pub(crate) const CHAIN_GAP: f32 = 1.0;
+const CHAIN_DOT: f32 = 3.0;
+
+/// How a track's chain stands.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Chain {
+    On,
+    /// Every fx is passed over, each keeping its own switch.
+    Bypassed,
+    /// The track plays its rendered audio: the chain cannot be switched.
+    Frozen,
+}
+
+/// The chain's dot in `rect`: green while the chain is on, an amber ring while it is
+/// bypassed, grey on a frozen track, where it does not react.
+pub(crate) fn chain_dot(painter: &Painter, t: &Theme, rect: Rect, chain: Chain, state: State) {
+    let c = pos2(rect.left() + CHAIN_W * 0.5, rect.center().y);
+    let lifted = matches!(state, State::Hover | State::Press) && chain != Chain::Frozen;
+    if lifted {
+        painter.circle_filled(c, CHAIN_DOT + 2.0, t.button_hover);
+    }
+    match chain {
+        Chain::On => _ = painter.circle_filled(c, CHAIN_DOT, t.meter.gamma_multiply(if lifted { 1.0 } else { 0.7 })),
+        Chain::Bypassed => _ = painter.circle_stroke(c, CHAIN_DOT - 0.35, Stroke::new(1.3, t.accent)),
+        Chain::Frozen => _ = painter.circle_filled(c, CHAIN_DOT, t.faint.gamma_multiply(0.45)),
+    }
+}
+
+/// The same switch at the top of the chain's list, with its word (the mock's `.tall`):
+/// how wide it is, and the switch.
+pub(crate) fn chain_switch_width(chain: Chain) -> f32 {
+    6.0 + 8.0 + 5.0 + (chain_word(chain).chars().count() as f32 * HEAD_WORD_W).ceil() + 6.0
+}
+
+fn chain_word(chain: Chain) -> &'static str {
+    match chain {
+        Chain::Bypassed => "all bypassed",
+        Chain::On | Chain::Frozen => "chain on",
+    }
+}
+
+pub(crate) fn chain_switch(painter: &Painter, t: &Theme, rect: Rect, chain: Chain, state: State) {
+    let lifted = matches!(state, State::Hover | State::Press) && chain != Chain::Frozen;
+    painter.rect_filled(rect, HEAD_R, if lifted { t.button_hover } else { t.button });
+    let c = pos2(rect.left() + 6.0 + 4.0, rect.center().y);
+    let ink = match chain {
+        Chain::On => t.dim,
+        Chain::Bypassed => t.accent,
+        Chain::Frozen => t.dim.gamma_multiply(super::state::NOT_NOW),
+    };
+    match chain {
+        Chain::On => _ = painter.circle_filled(c, 4.0, t.meter),
+        Chain::Bypassed => _ = painter.circle_stroke(c, 3.5, Stroke::new(1.0, t.accent)),
+        Chain::Frozen => _ = painter.circle_filled(c, 4.0, t.faint.gamma_multiply(0.45)),
+    }
+    painter.text(
+        pos2(c.x + 4.0 + 5.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        chain_word(chain),
+        FontId::proportional(HEAD_FONT),
+        ink,
+    );
+}
+
+/// The polarity's button, Ø, in `rect`: faint, in the accent while the polarity is inverted.
+pub(crate) fn phase(painter: &Painter, t: &Theme, rect: Rect, on: bool, state: State) {
+    let c = rect.center();
+    if matches!(state, State::Hover | State::Press) {
+        painter.rect_filled(Rect::from_center_size(c, vec2(HEAD_W, HEAD_H)), HEAD_R, t.button_hover);
+    }
+    let ink = match (on, state) {
+        (true, _) => t.accent,
+        (false, State::Hover | State::Press) => t.text,
+        (false, _) => t.faint,
+    };
+    let stroke = Stroke::new(1.3, ink);
+    painter.circle_stroke(c, 4.2, stroke);
+    painter.line_segment([c + vec2(-4.5, 5.5), c + vec2(4.5, -5.5)], stroke);
+}
+
 /// How wide the input of an armed track is for `name`: the drawing, the name, and air.
 pub(crate) fn head_input_width(name: &str) -> f32 {
     3.0 + GRID + 3.0 + (name.chars().count() as f32 * HEAD_MONO_W).ceil() + 5.0

@@ -30,6 +30,7 @@ pub(crate) mod automation;
 pub(crate) mod editor;
 pub(crate) mod headers;
 pub(crate) mod inspector;
+pub(crate) mod iolist;
 pub(crate) mod lanes;
 pub(crate) mod mixer;
 pub(crate) mod navigation;
@@ -74,6 +75,7 @@ pub(crate) enum Zone {
     Feedback,
     Properties,
     FxList,
+    IoList,
     ColourPicker,
     Conversation,
     CommentsWindow,
@@ -114,6 +116,7 @@ impl Zone {
             Zone::Feedback => "Feedback window",
             Zone::Properties => "Properties window",
             Zone::FxList => "Header's fx list",
+            Zone::IoList => "Header's io list",
             Zone::ColourPicker => "Track colour picker",
             Zone::Conversation => "Conversation",
             Zone::CommentsWindow => "Comments window",
@@ -317,6 +320,7 @@ pub(crate) fn all() -> impl Iterator<Item = &'static Gesture> {
         inspector::LINES,
         tracklist::LINES,
         overlays::LINES,
+        iolist::LINES,
     ];
     zones.into_iter().flatten()
 }

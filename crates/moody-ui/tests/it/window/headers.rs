@@ -12,7 +12,18 @@ fn high(rig: &mut Rig, row: usize, h: f32) {
 
 /// Every button of the lines under line 1 that the header shows, left to right and down.
 fn line_buttons(head: &moody_ui::HeaderLayout) -> Vec<egui::Rect> {
-    let all = [head.fx, head.io, head.input, head.instrument, head.auto_rows, head.takes, head.as_one, head.freeze, head.format];
+    let all = [
+        head.fx,
+        head.io,
+        head.input,
+        head.monitor,
+        head.instrument,
+        head.auto_rows,
+        head.takes,
+        head.as_one,
+        head.freeze,
+        head.format,
+    ];
     all.into_iter().flatten().collect()
 }
 
@@ -47,7 +58,10 @@ fn a_row_shows_the_lines_its_height_has_room_for_and_counts_the_rest_in_a_button
     rig.click(more.center(), NONE);
     let head = rig.head(0);
     assert_eq!(rig.app.layout().rows[0].1, 68.0);
-    assert!(head.more.is_none() && line_buttons(&head).len() == 6, "{head:?}");
+    // The press selected the track, which arms it: its input and the monitor button come,
+    // and the freeze button stays.
+    assert!(head.more.is_none() && line_buttons(&head).len() == 8, "{head:?}");
+    assert!(head.input.is_some() && head.monitor.is_some() && head.freeze.is_some(), "{head:?}");
     assert_eq!(head.format.unwrap().top(), head.rect.top() + 45.0, "the third line");
     assert_eq!(rig.app.layout().rows[1].1, rig.app.layout().track_h, "the other row keeps its height");
 }
@@ -67,18 +81,18 @@ fn a_row_of_68_points_counts_what_a_third_line_would_hold() {
     rig.automate(8, "gain");
     rig.widen_headers(196.0);
     high(&mut rig, 8, 68.0);
-    // Selected, so armed: its input is one of the buttons.
+    // Selected, so armed: its input and the monitor button are among the buttons.
     rig.click(rig.head(8).name.center(), NONE);
     let head = rig.head(8);
     assert!(head.full_h > 68.0 && rig.tracks()[8].props.armed, "{head:?}");
     let (more, n) = head.more.expect("the third line's buttons are counted");
     assert_eq!(rig.texts_in(more), [format!("+{n}")]);
     assert_eq!(more.top(), head.rect.top() + 45.0, "at the end of the second line");
-    assert_eq!(line_buttons(&head).len() + n, 6, "{head:?}");
+    assert_eq!(line_buttons(&head).len() + n, 8, "{head:?}");
     rig.click(more.center(), NONE);
     let head = rig.head(8);
     assert_eq!(rig.app.layout().rows[8].1, head.full_h);
-    assert!(head.more.is_none() && line_buttons(&head).len() == 6, "{head:?}");
+    assert!(head.more.is_none() && line_buttons(&head).len() == 8, "{head:?}");
     assert!(head.format.unwrap().bottom() <= head.rect.bottom(), "{head:?}");
 }
 
@@ -288,13 +302,90 @@ fn an_armed_track_has_its_input_and_no_freeze_button() {
 }
 
 #[test]
-fn the_io_button_shows_the_tracks_path_in_the_mixer_for_now() {
+fn the_io_button_opens_the_io_list_and_no_longer_the_tracks_path_in_the_mixer() {
     let mut rig = Rig::with_tracks("header-io", &["bass", "keys"]);
     let ids = rig.track_ids();
     rig.click(rig.head(1).io.unwrap().center(), NONE);
-    assert!(rig.app.mixer_shown(), "the mixer opens");
-    let strips: Vec<_> = rig.mixer().strips.iter().map(|s| s.track).collect();
-    assert_eq!(strips, [Some(ids[1]), None], "the path of keys: itself and the master");
+    assert!(!rig.app.mixer_shown(), "the stopgap is gone");
+    assert_eq!(rig.app.io_list_layout().map(|list| list.track), Some(ids[1]));
+    assert_eq!(rig.selected_track_ids(), [ids[1]]);
+}
+
+#[test]
+fn the_dot_beside_fx_bypasses_the_whole_chain_as_one_undo_step_and_an_empty_chain_has_none() {
+    let mut rig = Rig::with_tracks("header-chain", &["vocal", "bass"]);
+    let ids = rig.track_ids();
+    assert!(rig.head(0).fx_dot.is_none(), "no chain, no switch");
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "compressor" }));
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "eq" }));
+    rig.click(rig.head(1).name.center(), NONE);
+    let head = rig.head(0);
+    let (fx, dot) = (head.fx.unwrap(), head.fx_dot.expect("a chain has its switch"));
+    assert!(fx.right() < dot.left() && dot.right() < head.io.unwrap().left() && rig.head(1).fx_dot.is_none(), "{head:?}");
+    let tip = rig.tip_at(dot.center());
+    assert!(tip.iter().any(|t| t == "Bypass the whole chain"), "{tip:?}");
+
+    // Its own track's chain, which becomes the selection; each fx keeps its own switch.
+    let own = |rig: &Rig| rig.tracks()[0].props.fx.iter().map(|slot| slot.bypass).collect::<Vec<_>>();
+    rig.click(dot.center(), NONE);
+    assert!(rig.tracks()[0].props.fx_bypass && own(&rig) == [false, false]);
+    assert_eq!(rig.selected_track_ids(), [ids[0]]);
+    assert!(rig.app.fx_list_layout().is_none(), "the dot is not the fx button");
+    let tip = rig.tip_at(dot.center());
+    assert!(tip.iter().any(|t| t == "Switch the chain back on"), "{tip:?}");
+    rig.key(Key::Z, CMD);
+    assert!(!rig.tracks()[0].props.fx_bypass, "one undo step");
+    rig.click(dot.center(), NONE);
+    rig.click(dot.center(), NONE);
+    assert!(!rig.tracks()[0].props.fx_bypass, "and back on");
+}
+
+#[test]
+fn the_monitor_button_comes_with_arming_switches_what_the_track_hears_and_goes_when_it_is_disarmed() {
+    let mut rig = Rig::with_tracks("header-monitor", &["a", "b"]);
+    let ids = rig.track_ids();
+    rig.select_no_tracks();
+    assert!(rig.head(0).monitor.is_none(), "not on a track that is not armed");
+    rig.arm(0, 1);
+    let head = rig.head(0);
+    let (input, monitor) = (head.input.unwrap(), head.monitor.expect("an armed track has it"));
+    assert!(input.right() < monitor.left() && monitor.right() < head.auto_rows.unwrap().left(), "{head:?}");
+    assert!(rig.head(1).monitor.is_none());
+    // On its own track, and the selection stays as it was.
+    rig.click(rig.head(1).name.center(), NONE);
+    rig.click(monitor.center(), NONE);
+    assert!(rig.tracks()[0].props.monitor && !rig.tracks()[1].props.monitor);
+    assert_eq!(rig.selected_track_ids(), [ids[1]]);
+    rig.key(Key::Z, CMD);
+    assert!(!rig.tracks()[0].props.monitor, "one undo step");
+    rig.click(monitor.center(), NONE);
+    assert!(rig.tracks()[0].props.monitor);
+    // Disarmed, the button is gone, and the monitor with it.
+    rig.toggle_arm(0);
+    assert!(rig.head(0).monitor.is_none() && rig.head(0).input.is_none() && !rig.tracks()[0].props.monitor);
+    // A track that takes MIDI is armed with its input and without it: there is no audio to hear.
+    rig.app.session_mut().run("track.add_instrument", serde_json::json!({ "kind": "", "name": "Keys" })).unwrap();
+    rig.select_no_tracks();
+    let row = rig.tracks().iter().position(|t| t.takes_midi()).expect("a track that takes MIDI");
+    if !rig.tracks()[row].props.armed {
+        rig.toggle_arm(row);
+    }
+    assert!(rig.head(row).input.is_some() && rig.head(row).monitor.is_none(), "{:?}", rig.head(row));
+}
+
+#[test]
+fn a_track_armed_by_being_selected_keeps_its_freeze_button_and_one_armed_by_its_r_does_not() {
+    let mut rig = Rig::with_tracks("header-freeze-armed", &["a", "b"]);
+    rig.click(rig.head(0).name.center(), NONE);
+    let head = rig.head(0);
+    assert!(rig.tracks()[0].props.armed && head.input.is_some() && head.freeze.is_some(), "{head:?}");
+    // Its R arms it by hand: the freeze button goes, and stays away wherever the selection is.
+    rig.toggle_arm(0);
+    rig.toggle_arm(0);
+    assert!(rig.tracks()[0].props.armed && rig.head(0).freeze.is_none(), "{:?}", rig.head(0));
+    rig.click(rig.head(1).name.center(), NONE);
+    assert!(rig.tracks()[0].props.armed && rig.head(0).freeze.is_none(), "{:?}", rig.head(0));
+    assert!(rig.head(1).freeze.is_some());
 }
 
 #[test]

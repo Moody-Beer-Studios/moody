@@ -3,13 +3,18 @@
 //! chain a dot that bypasses it and its name, which opens its window, and "Add fx" at the
 //! end. The cross at the end of a line, shown while the pointer is on it, removes the fx.
 //! Under the chain, while the track has any, are its sends, as the inspector's.
+//! At its top is the switch of the whole chain ("chain on", "all bypassed"), the same as the
+//! dot beside the header's button; while the chain is off, or the track frozen, its lines
+//! are dim, and a frozen track's list says so at its top and offers no "Add fx".
 //! It lies over the window under the chip until a line is chosen, the chip is
-//! pressed again, Escape, or a press beside it.
+//! pressed again, Escape, or a press beside it. `Hung` is that much of it, which the io
+//! list (`iolist.rs`) hangs by too.
 
 use crate::app::App;
 use crate::commands::Entry;
 use crate::gestures::overlays as places;
 use crate::gestures::{Kind, Place};
+use crate::kit::button::{self, Chain};
 use crate::plugins::keep;
 use crate::pointer::{Part, Pointer};
 use crate::theme::Theme;
@@ -21,16 +26,68 @@ use serde_json::json;
 pub(crate) const FX_WINDOW_LINE: &str = "fxwin:";
 
 const WIDTH: f32 = 220.0;
-const ROW_H: f32 = 22.0;
-const PAD: f32 = 4.0;
+pub(crate) const ROW_H: f32 = 22.0;
+pub(crate) const PAD: f32 = 4.0;
+/// The room of what a frozen track's list says at its top: two lines.
+const NOTE_H: f32 = 30.0;
+const FROZEN: &str = "Frozen: the chain plays as rendered audio. Unfreeze to change it.";
+
+/// A list hanging from a button of a track's header, over the window: the fx list and the
+/// io list. It stays until its button is pressed again, Escape, or a press beside it.
+#[derive(Default)]
+pub(crate) struct Hung {
+    /// The track whose list is open, and the corner it hangs from.
+    open: Option<(TrackId, Pos2)>,
+    pub hover: Option<Pos2>,
+    /// The track whose list a press closed this frame: its button, pressed, leaves it closed.
+    closed: Option<TrackId>,
+}
+
+impl Hung {
+    /// The button of `track`, pressed: its list opens under it, or stays closed when it
+    /// was the one open. Whether it opened.
+    pub(crate) fn toggle(&mut self, track: TrackId, button: Rect) -> bool {
+        let opens = self.closed.take() != Some(track);
+        if opens {
+            self.open = Some((track, button.left_bottom() + vec2(0.0, 4.0)));
+        }
+        opens
+    }
+
+    pub(crate) fn track(&self) -> Option<TrackId> {
+        self.open.map(|(track, _)| track)
+    }
+
+    /// A new frame: what a press closed in the last one is forgotten.
+    pub(crate) fn begin(&mut self) {
+        self.closed = None;
+    }
+
+    /// Where a list of `size` lies in `window`: under its button; where it would run out
+    /// of the window, as far in as it fits.
+    pub(crate) fn rect(&self, window: Rect, size: egui::Vec2) -> Option<Rect> {
+        let (_, at) = self.open?;
+        let x = at.x.min(window.right() - 6.0 - size.x).max(window.left() + 6.0);
+        let y = at.y.min(window.bottom() - 6.0 - size.y).max(window.top() + 6.0);
+        Some(Rect::from_min_size(pos2(x, y), size))
+    }
+
+    /// A press beside the list closes it: the button of `track`, if that is what was
+    /// pressed, leaves it closed.
+    pub(crate) fn close_beside(&mut self, track: TrackId) {
+        (self.open, self.closed) = (None, Some(track));
+    }
+
+    /// Closes it; whether it was open.
+    pub(crate) fn close(&mut self) -> bool {
+        self.hover = None;
+        self.open.take().is_some()
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct FxList {
-    /// The track whose list is open, and the corner it hangs from.
-    open: Option<(TrackId, Pos2)>,
-    hover: Option<Pos2>,
-    /// The track whose list a press closed this frame: its chip, pressed, leaves it closed.
-    closed: Option<TrackId>,
+    hung: Hung,
     /// The name of a line, held since its press.
     held: Option<Held>,
 }
@@ -109,9 +166,9 @@ pub struct FxListRow {
 }
 
 /// The side of the cross at the end of a line.
-const CROSS: f32 = 18.0;
+pub(crate) const CROSS: f32 = 18.0;
 /// How far in from a line's end its cross is.
-const CROSS_INSET: f32 = 4.0;
+pub(crate) const CROSS_INSET: f32 = 4.0;
 
 /// Where the tags of a chain's lines end, Add fx's too: before the cross, whether it is
 /// drawn or not, so the tags stay put and in one column.
@@ -133,9 +190,14 @@ impl FxListRow {
 pub struct FxListLayout {
     pub track: TrackId,
     pub rect: Rect,
+    /// What a frozen track's list says at its top.
+    pub frozen: Option<Rect>,
     pub heading: Rect,
+    /// The switch of the whole chain at the heading's end, while the chain has an fx.
+    pub chain: Option<Rect>,
     pub rows: Vec<FxListRow>,
-    pub add: Rect,
+    /// "Add fx"; none on a frozen track.
+    pub add: Option<Rect>,
     /// The heading of the sends and their lines, while the track has any.
     pub sends_heading: Option<Rect>,
     pub sends: Vec<SendRow>,
@@ -166,27 +228,38 @@ pub(crate) struct SendLinePlaces {
 impl App {
     /// Where the open list's parts are; none while none is open.
     pub fn fx_list_layout(&self) -> Option<FxListLayout> {
-        let (track, at) = self.fx_list.open?;
+        let track = self.fx_list.hung.track()?;
         let props = &self.session.project().track(track)?.props;
         let (chain, sends) = (&props.fx, &props.sends);
+        let frozen = props.freeze.is_some();
         let below = if sends.is_empty() { 0 } else { sends.len() + 1 };
-        let height = 2.0 * PAD + (chain.len() + 2 + below) as f32 * ROW_H;
-        // Under the chip; where it would run out of the window, as far in as it fits.
-        let window = self.window;
-        let x = at.x.min(window.right() - 6.0 - WIDTH).max(window.left() + 6.0);
-        let y = at.y.min(window.bottom() - 6.0 - height).max(window.top() + 6.0);
-        let rect = Rect::from_min_size(pos2(x, y), vec2(WIDTH, height));
-        let row = |n: usize| Rect::from_min_size(pos2(rect.left(), rect.top() + PAD + n as f32 * ROW_H), vec2(WIDTH, ROW_H));
+        let note = if frozen { NOTE_H } else { 0.0 };
+        let lines = chain.len() + 1 + usize::from(!frozen) + below;
+        let rect = self.fx_list.hung.rect(self.window, vec2(WIDTH, 2.0 * PAD + note + lines as f32 * ROW_H))?;
+        let top = rect.top() + PAD + note;
+        let row = |n: usize| Rect::from_min_size(pos2(rect.left(), top + n as f32 * ROW_H), vec2(WIDTH, ROW_H));
         let rows = chain.iter().enumerate().map(|(n, slot)| FxListRow::new(slot.id, row(n + 1), 24.0));
-        let first = chain.len() + 3;
+        // The lines after the chain: Add fx, unless the track is frozen, then the sends.
+        let after = chain.len() + 1;
+        let first = after + usize::from(!frozen) + 1;
         let send_rows = sends.iter().enumerate().map(|(n, send)| SendRow::new(send.id, row(first + n)));
+        let heading = row(0);
+        let switch = |state: Chain| {
+            let w = button::chain_switch_width(state);
+            Rect::from_min_max(
+                pos2(heading.right() - 8.0 - w, heading.top() + 2.0),
+                pos2(heading.right() - 8.0, heading.bottom() - 2.0),
+            )
+        };
         Some(FxListLayout {
             track,
             rect,
-            heading: row(0),
+            frozen: frozen.then(|| Rect::from_min_size(rect.min + vec2(0.0, PAD), vec2(WIDTH, NOTE_H))),
+            heading,
+            chain: (!chain.is_empty()).then(|| switch(crate::timeline::chain_of(props))),
             rows: rows.collect(),
-            add: row(chain.len() + 1),
-            sends_heading: (!sends.is_empty()).then(|| row(chain.len() + 2)),
+            add: (!frozen).then(|| row(after)),
+            sends_heading: (!sends.is_empty()).then(|| row(first - 1)),
             sends: send_rows.collect(),
         })
     }
@@ -194,31 +267,32 @@ impl App {
     /// The chip of `track`, pressed: its list opens under it, or stays closed when it was
     /// the one open.
     pub(crate) fn toggle_fx_list(&mut self, track: TrackId, chip: Rect) {
-        if self.fx_list.closed.take() != Some(track) {
-            self.fx_list.open = Some((track, chip.left_bottom() + vec2(0.0, 4.0)));
+        if self.fx_list.hung.toggle(track, chip) {
+            // One list hangs from a header at a time.
+            self.close_io_list();
         }
     }
 
     pub(crate) fn fx_list_of(&self) -> Option<TrackId> {
-        self.fx_list.open.map(|(track, _)| track)
+        self.fx_list.hung.track()
     }
 
     /// Closes the list, and lets go of a line held in it; whether one was open.
     pub(crate) fn close_fx_list(&mut self) -> bool {
         self.fx_list.held = None;
-        self.fx_list.open.take().is_some()
+        self.fx_list.hung.close()
     }
 
     /// Takes the pointer in the list, before the parts under it: a press on a line acts,
     /// one beside the list closes it and goes on to what it lands on.
     pub(crate) fn fx_list_pointer(&mut self) {
-        self.fx_list.closed = None;
+        self.fx_list.hung.begin();
         let Some(layout) = self.fx_list_layout() else {
-            (self.fx_list.open, self.fx_list.hover) = (None, None);
+            self.fx_list.hung.close();
             return;
         };
         let pointer = self.pointer_in(Part::FxList, layout.rect);
-        self.fx_list.hover = pointer.over;
+        self.fx_list.hung.hover = pointer.over;
         if let Some(held) = self.fx_list.held.take() {
             let clicked = self.hold_list_line(&layout, held, &pointer);
             // A press in the frame the line was let go in: where frames come slowly (one
@@ -245,21 +319,27 @@ impl App {
         if let Some(p) = pointer.over.filter(|_| pointer.secondary) {
             // The menu's lines need no list under them: it goes.
             if let Some(row) = layout.rows.iter().find(|row| row.rect.contains(p)) {
-                self.fx_list.open = None;
+                self.fx_list.hung.close();
                 self.right_on_fx_line(&LINE, row, p);
             } else if let Some(row) = layout.sends.iter().find(|row| row.rect.contains(p)) {
-                self.fx_list.open = None;
+                self.fx_list.hung.close();
                 self.right_on_send_line(&SEND, row, p);
             }
             return;
         }
         let Some(p) = pointer.press() else {
             if pointer.pressed {
-                (self.fx_list.open, self.fx_list.closed) = (None, Some(layout.track));
+                self.fx_list.hung.close_beside(layout.track);
             }
             return;
         };
-        if let Some(row) = layout.rows.iter().find(|row| row.rect.contains(p)) {
+        if layout.chain.is_some_and(|switch| switch.contains(p)) {
+            // A frozen track's chain plays as rendered audio: nothing to switch.
+            self.did(places::FXLIST_CHAIN, Kind::Click);
+            if layout.frozen.is_none() {
+                self.act("fx.toggle_chain_bypass", json!({ "track": layout.track.to_string() }));
+            }
+        } else if let Some(row) = layout.rows.iter().find(|row| row.rect.contains(p)) {
             // The list goes once a window is opened, when the name is let go: in this frame
             // too, where frames come slowly and one has both the press and the release.
             match self.press_fx_line(&LINE, row, p) {
@@ -268,13 +348,13 @@ impl App {
                 }
                 held => self.fx_list.held = held,
             }
-        } else if layout.add.contains(p) {
-            self.fx_list.open = None;
+        } else if layout.add.is_some_and(|add| add.contains(p)) {
+            self.fx_list.hung.close();
             self.press_add_fx(&LINE, layout.track);
         } else if let Some(row) = layout.sends.iter().find(|row| row.rect.contains(p)) {
             // Its cross leaves the list; its level is asked in the palette, over it.
             if !row.remove.contains(p) {
-                self.fx_list.open = None;
+                self.fx_list.hung.close();
             }
             self.press_send_line(&SEND, row, p);
         } else {
@@ -292,7 +372,7 @@ impl App {
                 false
             }
             Let::Clicked(fx) => {
-                self.fx_list.open = None;
+                self.fx_list.hung.close();
                 self.open_fx_window(fx);
                 true
             }
@@ -308,34 +388,58 @@ impl App {
         let t = &self.theme;
         let small = FontId::proportional(10.0);
         crate::kit::menu::frame(&painter, t, layout.rect);
+        let hover = self.fx_list.hung.hover;
         let lift = |rect: Rect| {
-            if self.fx_list.hover.is_some_and(|p| rect.contains(p)) {
+            if hover.is_some_and(|p| rect.contains(p)) {
                 crate::kit::menu::lit(&painter, t, rect);
             }
         };
+        // An fx and a send stand on a ground of their own; Add fx is only a line.
+        let thing = |rect: Rect| {
+            crate::kit::menu::rest(&painter, t, rect);
+            lift(rect);
+        };
         let left = layout.rect.left() + 10.0;
-        let heading = format!("{} · fx chain", track.props.name);
-        let galley = crate::scroll::fitted(&painter, &heading, small, t.dim, WIDTH - 20.0);
+        if let Some(note) = layout.frozen {
+            let mut job = egui::text::LayoutJob::simple(FROZEN.into(), small.clone(), t.dim, WIDTH - 20.0);
+            job.wrap.max_rows = 2;
+            let galley = painter.layout_job(job);
+            painter.galley(pos2(left, note.center().y - galley.size().y * 0.5), galley, t.dim);
+        }
+        let state = crate::timeline::chain_of(&track.props);
+        let heading = format!("{} · fx", track.props.name);
+        let room = layout.chain.map_or(layout.heading.right() - 10.0, |switch| switch.left() - 6.0) - left;
+        let galley = crate::scroll::fitted(&painter, &heading, small, t.dim, room);
         painter.galley(pos2(left, layout.heading.center().y - galley.size().y * 0.5), galley, t.dim);
+        if let Some(switch) = layout.chain {
+            button::chain_switch(&painter, t, switch, state, crate::kit::State::hovered(switch, hover));
+        }
+        // Dim while none of the chain is heard as it stands: bypassed whole, or frozen.
+        let mut lines = painter.clone();
+        if state != Chain::On {
+            lines.multiply_opacity(0.5);
+        }
         let instrument = self.instrument_of(layout.track);
         let held = self.fx_list.held.and_then(|held| held.moving());
         for (row, slot) in layout.rows.iter().zip(&track.props.fx) {
-            lift(row.rect);
+            thing(row.rect);
             if held == Some(row.fx) {
                 crate::kit::menu::lit(&painter, t, row.rect);
             }
-            draw_fx_line(&painter, t, row, left, slot, fx_tag(slot, instrument), self.fx_list.hover.filter(|_| held.is_none()));
+            draw_fx_line(&lines, t, row, left, slot, fx_tag(slot, instrument), hover.filter(|_| held.is_none()));
         }
         draw_gap(&painter, t, &self.movable_lines(layout.track, &layout.rows).0, self.fx_list.held);
-        lift(layout.add);
-        draw_add_fx(&painter, t, layout.add, left, tag_end(layout.add));
+        if let Some(add) = layout.add {
+            lift(add);
+            draw_add_fx(&painter, t, add, left, tag_end(add));
+        }
         if let Some(heading) = layout.sends_heading {
             painter.text(pos2(left, heading.center().y), Align2::LEFT_CENTER, "Sends", FontId::proportional(10.0), t.dim);
         }
         for row in &layout.sends {
             let Some(send) = track.props.sends.iter().find(|s| s.id == row.send) else { continue };
-            lift(row.rect);
-            self.draw_send_line(&painter, row, left, track.id, send, self.fx_list.hover);
+            thing(row.rect);
+            self.draw_send_line(&painter, row, left, track.id, send, hover);
         }
     }
 

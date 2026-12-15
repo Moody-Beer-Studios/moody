@@ -82,7 +82,12 @@ pub(super) fn actions() -> Vec<ActionDef> {
                 tracks.into_iter().filter(|id| t.project().track(*id).is_some_and(|track| !track.is_click())).collect();
             let tracks = crate::groups::armed_with(t, tracks);
             let on = a.flag("on");
-            each_of(t, &tracks, |p| p.armed = on)
+            each_of(t, &tracks, |p| arm(p, on))
+        }),
+        edit("track.set_monitor", "Monitor tracks' input or stop", GLOBAL, SET_SWITCH, always, |t, a| {
+            let tracks = monitoring_tracks(t, named_tracks(t, a)?)?;
+            let on = a.flag("on");
+            each_of(t, &tracks, |p| p.monitor = on)
         }),
         edit("track.solo_alone", "Solo tracks alone", GLOBAL, TRACK_OPT, always, |t, a| {
             let alone = match a.text("track").trim() {
@@ -144,9 +149,41 @@ pub(super) fn actions() -> Vec<ActionDef> {
             };
             let all_on = tracks.iter().filter_map(|id| t.project().track(*id)).all(|track| track.props.armed);
             let tracks = crate::groups::armed_with(t, tracks);
-            each_of(t, &tracks, |props| props.armed = !all_on)
+            each_of(t, &tracks, |props| arm(props, !all_on))
+        }),
+        edit("track.toggle_monitor", "Monitor tracks' input or stop", GLOBAL, ARM, always, |t, a| {
+            let named = match a.text("track") {
+                "" => t.view.selection.tracks.iter().copied().collect(),
+                text => vec![parse_track(t, text)?],
+            };
+            let tracks = monitoring_tracks(t, named)?;
+            let all_on = tracks.iter().filter_map(|id| t.project().track(*id)).all(|track| track.props.monitor);
+            each_of(t, &tracks, |props| props.monitor = !all_on)
         }),
     ]
+}
+
+/// Arms or disarms a track by hand. Disarmed, it stops monitoring too: armed again, it
+/// does not play its input before that is asked for.
+fn arm(props: &mut TrackProps, on: bool) {
+    props.armed = on;
+    props.monitor &= on;
+}
+
+/// Those of `tracks` whose input can be monitored: the armed ones. A click track has no
+/// input and one that is not armed hears none: they are passed over, and refused when
+/// they are all there is.
+fn monitoring_tracks(t: &Txn, tracks: Vec<TrackId>) -> Result<Vec<TrackId>, Error> {
+    let named: Vec<&Track> = tracks.iter().filter_map(|id| t.project().track(*id)).collect();
+    let armed: Vec<TrackId> = named.iter().filter(|track| track.props.armed && !track.is_click()).map(|track| track.id).collect();
+    match named.first() {
+        _ if !armed.is_empty() => Ok(armed),
+        Some(track) if track.is_click() => {
+            Err(Error::Refused(format!("“{}” is a click track: it has no input to monitor", track.props.name)))
+        }
+        Some(track) => Err(Error::Refused(format!("“{}” is not armed: arm it to monitor its input", track.props.name))),
+        None => Err(Error::Refused("select a track, or name one".into())),
+    }
 }
 
 /// What `track.set_mute` and its kind take: the state, and the tracks it goes to.
@@ -330,7 +367,7 @@ pub(super) fn duplicate_tracks(t: &mut Txn, content: bool) -> Result<(), Error> 
         let (Some(track), Some(slot)) = (t.project().track(id), t.project().slot_of(id)) else { continue };
         let mut copy = copy_track(track, content);
         if !content {
-            copy.props.armed = false;
+            arm(&mut copy.props, false);
         }
         copies.push(copy.id);
         t.apply(Op::InsertTrack { slot: TrackSlot { index: slot.index + 1, ..slot }, track: copy })?;

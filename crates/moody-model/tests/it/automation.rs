@@ -27,6 +27,22 @@ fn a_bent_segment_passes_through_both_points_and_never_turns_back() {
 }
 
 #[test]
+fn a_bypassed_lane_is_not_read_keeps_its_points_and_is_written_only_when_on() {
+    let lane = pan(&[(0.0, -1.0, 0.0), (2.0, 1.0, 0.0)]);
+    let mut automation = Automation { mode: AutoMode::Read, lanes: vec![lane] };
+    let text = serde_json::to_string(&automation).unwrap();
+    assert!(!text.contains("bypass"), "off, it is not written: {text}");
+    assert_eq!(automation.value_at(&AutoTarget::Pan, 1.0), Some(0.0));
+    automation.lanes[0].bypass = true;
+    assert_eq!(automation.value_at(&AutoTarget::Pan, 1.0), None, "the control's own value plays");
+    assert!(automation.read(&AutoTarget::Pan).is_none() && automation.of(&AutoTarget::Pan).is_some());
+    assert_eq!(automation.lanes[0].value_at(1.0), Some(0.0), "its curve is still there to show");
+    let text = serde_json::to_string(&automation).unwrap();
+    assert!(text.contains(r#""bypass":true"#), "{text}");
+    assert_eq!(serde_json::from_str::<Automation>(&text).unwrap(), automation);
+}
+
+#[test]
 fn a_positive_bend_moves_sooner_and_a_negative_one_later() {
     let at = |bend: f64| pan(&[(0.0, -1.0, bend), (2.0, 1.0, 0.0)]).value_at(1.0).unwrap();
     assert_eq!(at(0.0), 0.0);

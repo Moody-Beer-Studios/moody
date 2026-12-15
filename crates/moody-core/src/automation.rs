@@ -77,6 +77,11 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("end", "Where it ends, seconds; absent is the time range's", Some(f64::NAN)),
     ];
     vec![
+        edit("automation.toggle_bypass", "Bypass automation lane or turn it back on", GLOBAL, LANE, always, |t, a| {
+            let (owner, mut automation, at) = lane_arg(t, a.text("lane"))?;
+            automation.lanes[at].bypass = !automation.lanes[at].bypass;
+            set(t, owner, automation)
+        }),
         edit("automation.toggle", "Show or hide automation lanes", TIMELINE, &[], always, |t, _| {
             t.view.automation_shown = !t.view.automation_shown;
             Ok(())

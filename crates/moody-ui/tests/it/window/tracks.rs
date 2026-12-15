@@ -21,7 +21,7 @@ fn a_long_track_name_is_drawn_in_full_at_the_default_height() {
     // the input of the track, armed by being selected.
     let line = egui::Rect::from_min_max(head.fx.unwrap().min, head.format.unwrap().max);
     assert_eq!(rig.texts_in(line), ["1"]);
-    assert!(line.contains_rect(head.input.unwrap()) && head.freeze.is_none(), "{head:?}");
+    assert!(line.contains_rect(head.input.unwrap()) && line.contains_rect(head.freeze.unwrap()), "{head:?}");
     assert!(line.top() > name.visual_bounding_rect().bottom());
 }
 
@@ -163,7 +163,7 @@ fn a_folder_and_a_track_with_takes_and_automation_keep_the_pan_on_their_first_li
     assert!(head.takes.is_some() && head.automation.is_some() && head.format.is_some(), "{head:?}");
     let (pan, mode) = (head.pan.expect("the pan has room"), head.automation.unwrap());
     assert!(head.arm.unwrap().right() < pan.left() && pan.right() < head.level.left(), "{head:?}");
-    assert!(pan.bottom() < mode.top() && mode.right() < head.takes.unwrap().left(), "{head:?}");
+    assert!(pan.bottom() < mode.top() && pan.bottom() < head.takes.unwrap().top(), "{head:?}");
     // A plain track has it in the same place.
     let plain = rig.head(1);
     assert_eq!((plain.pan.unwrap().left(), plain.pan.unwrap().right()), (pan.left(), pan.right()));

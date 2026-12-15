@@ -150,6 +150,59 @@ fn an_fx_bypassed_by_hand_is_crossfaded() {
 }
 
 #[test]
+fn a_whole_chain_bypassed_by_hand_is_crossfaded_and_plays_the_track_dry() {
+    let mut doc = Doc::of(sine(3.0));
+    let chain = vec![fx("utility", &[("gain", -12.0)]), fx("reverb", &[("mix", 60.0)])];
+    let track = doc.track(None, true, |p| p.fx = chain);
+    let mut engine = doc.engine();
+    let heard = play(
+        &mut doc,
+        &mut engine,
+        vec![
+            Box::new(move |d, e| set(d, e, track, |p| p.fx_bypass = true)),
+            Box::new(move |d, e| set(d, e, track, |p| p.fx_bypass = false)),
+        ],
+    );
+    hear("listen-bypass", "bypass-chain", &heard, RATE);
+    let x = mono(&heard);
+    assert!(splatter_db(&x, RATE, ABOVE) < CLEAN, "bypassing the chain clicks: {:.1} dB", splatter_db(&x, RATE, ABOVE));
+    // Once the glide is over, the sine as the item has it: a sine of 0.5 is −9 dB.
+    let (dry, wet) = (rms_db(&x[RATE as usize * 3 / 4..RATE as usize]), rms_db(&x[RATE as usize / 4..RATE as usize / 2]));
+    assert!((dry + 9.03).abs() < 0.1, "bypassed, the track is not dry: {dry:.2} dB");
+    assert!(wet < dry - 6.0, "through the chain it is lower: {wet:.2} dB");
+}
+
+#[test]
+fn an_automation_lane_bypassed_by_hand_glides_to_the_fader_and_comes_back_without_a_hard_cut() {
+    let mut doc = Doc::of(sine(3.0));
+    let mut lane = AutoLane::mix(AutoTarget::Gain, "Gain");
+    lane.points = vec![AutoPoint::new(0.0, -12.0)];
+    let track = doc.track(None, true, |_| {});
+    let bypass = move |d: &mut Doc, e: &mut Engine, on: bool| {
+        let mut automation = d.project.track(track).unwrap().automation.clone();
+        automation.lanes[0].bypass = on;
+        Op::SetAutomation { owner: AutoOwner::Track(track), automation }.apply(&mut d.project).unwrap();
+        e.set_project(&d.project, &d.media);
+    };
+    let automation = Automation { lanes: vec![lane], ..Automation::default() };
+    Op::SetAutomation { owner: AutoOwner::Track(track), automation }.apply(&mut doc.project).unwrap();
+    let mut engine = doc.engine();
+    let heard =
+        play(&mut doc, &mut engine, vec![Box::new(move |d, e| bypass(d, e, true)), Box::new(move |d, e| bypass(d, e, false))]);
+    hear("listen-bypass", "bypass-automation-lane", &heard, RATE);
+    let x = mono(&heard);
+    // To the fader it glides as a fader moved by hand; back, the lane takes over within a
+    // node of its grid, as when a track's mode is set to read by hand: short of a hard
+    // cut, not as clean as a glide.
+    assert!(splatter_db(&x, RATE, ABOVE) < CLICK - 5.0, "bypassing the lane clicks: {:.1} dB", splatter_db(&x, RATE, ABOVE));
+    let out = &x[RATE as usize / 4..RATE as usize * 3 / 4];
+    assert!(splatter_db(out, RATE, ABOVE) < CLEAN, "bypassing it clicks: {:.1} dB", splatter_db(out, RATE, ABOVE));
+    // The lane holds the fader 12 dB down; bypassed, the fader's own 0 dB plays.
+    let (read, own) = (rms_db(&x[RATE as usize / 4..RATE as usize / 2]), rms_db(&x[RATE as usize * 3 / 4..RATE as usize]));
+    assert!((read + 21.03).abs() < 0.1 && (own + 9.03).abs() < 0.1, "read {read:.2} dB, bypassed {own:.2} dB");
+}
+
+#[test]
 fn a_reverb_rings_out_after_a_stop() {
     let mut doc = Doc::of(plucks(3.0));
     doc.track(None, true, |p| p.fx = vec![fx("reverb", &[("decay", 2.0), ("mix", 40.0)])]);

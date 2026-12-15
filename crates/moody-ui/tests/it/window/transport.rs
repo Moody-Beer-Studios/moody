@@ -668,12 +668,28 @@ fn the_simulated_device_has_commands_to_unplug_it_only_when_it_is_simulated() {
 }
 
 #[test]
-fn monitoring_is_off_by_default() {
-    let mut rig = monitored("monitor-off", "");
-    assert_eq!(rig.app.setting("monitoring").as_deref(), Some("off"));
-    assert_eq!(loudest(&rig.listen(1.0)), 0.0, "stopped, nothing is heard");
+fn an_armed_track_hears_its_input_only_with_its_monitor_on_and_tape_style_by_default() {
+    // A file from when monitoring was off, tape or always for all armed tracks.
+    let mut rig = monitored("monitor-off", "monitoring = \"off\"\n");
+    assert_eq!(rig.app.setting("monitoring").as_deref(), Some("tape"), "off reads as tape");
+    assert!(within(loudest(&rig.listen(1.0)), 0.5, 0.02), "armed and monitoring: stopped, the input");
+    monitor(&mut rig, 0);
+    rig.wait(0.1);
+    assert_eq!(loudest(&rig.listen(1.0)), 0.0, "armed alone, nothing is heard");
     rig.key(Key::Space, NONE);
     assert!(within(loudest(&rig.listen(1.0)), 0.1, 0.001), "only the item");
+    rig.key(Key::Space, NONE);
+
+    // Disarmed by hand the monitor goes too: armed again, the track is silent.
+    monitor(&mut rig, 0);
+    rig.toggle_arm(0);
+    rig.toggle_arm(0);
+    rig.wait(0.1);
+    assert!(!rig.tracks()[0].props.monitor);
+    assert_eq!(loudest(&rig.listen(1.0)), 0.0);
+    let mut fresh = monitored("monitor-default", "");
+    assert_eq!(fresh.app.setting("monitoring").as_deref(), Some("tape"));
+    assert!(within(loudest(&fresh.listen(1.0)), 0.5, 0.02));
 }
 
 #[test]
@@ -715,9 +731,9 @@ fn tape_monitoring_hears_the_input_stopped_and_punched_in_and_the_track_otherwis
 }
 
 #[test]
-fn the_monitoring_setting_takes_only_its_three_modes() {
+fn the_monitoring_setting_takes_only_its_two_modes() {
     let rig = Rig::open_with_files("monitor-setting", vec![wav("monitor-setting.wav")], None, Some("monitoring = \"loud\"\n"));
-    assert_eq!(rig.app.settings_problems(), ["monitoring: it must be one of off, tape, always; off is used"]);
+    assert_eq!(rig.app.settings_problems(), ["monitoring: it must be one of tape, always; tape is used"]);
 }
 
 /// The start is counted to the first frame shown after the project and the audio output

@@ -503,9 +503,11 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   pre-roll audio sits hidden behind the new item's left edge: drag the edge left to reveal a
   pickup note you played early. Same for a short post-roll on the right.
 - **Monitoring** — hearing an armed track's input through its fader, pan and mute — is
-  **off by default**: many record while listening to their interface's direct output, and
-  a laptop's microphone next to its speakers would feed back the moment a track is armed.
-  The `monitoring` setting turns it on: *tape* hears the input while stopped and, while
+  each track's own switch, **off until asked for**: many record while listening to their
+  interface's direct output, and a laptop's microphone next to its speakers would feed
+  back the moment a track is armed. A track hears its input when it is armed and its
+  monitor is on; disarming it by hand switches the monitor off.
+  The `monitoring` setting says when: *tape* (the default) hears the input while stopped and, while
   recording, from the punch-in to the punch-out point, exactly where the track's existing
   audio is silenced; during pre-roll, post-roll and plain playback you hear the existing
   take. *Always* hears the input whenever the track is armed. Monitoring is never rendered
@@ -2087,8 +2089,8 @@ thread: the window says "Opening…" meanwhile. A device chosen that fails to op
 gives way to the system's default and is not tried again until it is chosen again or goes
 and comes back; one that is not connected does the same, and Moody goes back to it, paused,
 when it is plugged in again. Changing the device while playing plays on, on the new device;
-while recording it is refused. Input monitoring stays a setting (*Recording*) and stays
-off by default.
+while recording it is refused. Input monitoring is each track's switch, off until asked
+for; how it hears stays a setting (*Recording*).
 
 ## 12. Actions, palette, keys, settings
 

@@ -57,6 +57,7 @@ fn what_a_frozen_tracks_file_holds_cannot_be_edited_by_accident() {
         ("item.delete", json!({})),
         ("fx.add", json!({ "kind": "eq" })),
         ("track.toggle_phase", json!({})),
+        ("fx.toggle_chain_bypass", json!({})),
         ("track.set_format", json!({ "format": "mono" })),
         ("track.toggle_arm", json!({})),
     ] {

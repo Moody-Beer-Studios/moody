@@ -765,16 +765,15 @@ fn own_mute(track: &Track) -> bool {
     track.props.mute && !automated(&track.automation, &AutoTarget::Mute)
 }
 
-/// Whether `target` plays from a lane: the owner reads, and the lane has points or may be
-/// written (touch, latch).
+/// Whether `target` plays from a lane: the owner reads, the lane is not bypassed, and it
+/// has points or may be written (touch, latch).
 fn automated(automation: &Automation, target: &AutoTarget) -> bool {
     lane_of(automation, target).is_some()
 }
 
 /// The lane of `target` that plays, if it does.
 fn lane_of<'a>(automation: &'a Automation, target: &AutoTarget) -> Option<&'a AutoLane> {
-    let mode = automation.mode;
-    automation.of(target).filter(|l| mode.reads() && (!l.points.is_empty() || mode.writes()))
+    automation.read(target).filter(|l| !l.points.is_empty() || automation.mode.writes())
 }
 
 /// The sends that are followed, as (from, send, to) in tree order: those to a track of
@@ -935,7 +934,7 @@ pub(crate) fn compile_metered(
     let mut plan = build(project, compiler, meters, &mut Lanes { touches, rate }, rack);
     plan.keys = project.props.keys.clone();
     // The monitor fx (X-8): the rack's own, never a render's.
-    plan.listen_fx = chain(rack, &rack.listen.clone(), 2, None).0;
+    plan.listen_fx = chain(rack, &rack.listen.clone(), false, 2, None).0;
     rack.end();
     // Forget the tracks that are gone.
     let Meters { by_id, order } = meters;
@@ -944,12 +943,14 @@ pub(crate) fn compile_metered(
 }
 
 /// The chain of `slots` on a bus of `channels` as a plan runs it, and the latency it
-/// adds. A bypassed slot, or one that could not be made, adds none.
+/// adds. A bypassed slot, or one that could not be made, adds none. With `off` the whole
+/// chain is bypassed, each slot as by its own switch: no latency, its tail faded out.
 /// With `auto`, its owner's automation, the lanes that play it and how late (frames) its
 /// signal reaches the chain: each fx's parameters are automated as the signal reaches it.
 fn chain(
     rack: &mut Rack,
     slots: &[FxSlot],
+    off: bool,
     channels: usize,
     mut auto: Option<(&Automation, &mut Lanes, usize)>,
 ) -> (Vec<PlanFx>, usize) {
@@ -965,13 +966,14 @@ fn chain(
                 autos.push(ParamAuto::new(id, lanes.curve(lane, *arrive + latency)));
             }
         }
-        if !slot.bypass {
+        let bypass = off || slot.bypass;
+        if !bypass {
             latency += made.latency;
         }
         // An automated parameter is the lane's: the document's value would fight it.
         let params = made.params.into_iter().filter(|(id, _)| autos.iter().all(|a| a.id != *id)).collect();
         let (cell, wet, held, notes, meter) = (made.cell, made.wet, made.held, made.notes, made.meter);
-        out.push(PlanFx { cell, bypass: slot.bypass, wet, held, params, autos, notes, meter });
+        out.push(PlanFx { cell, bypass, wet, held, params, autos, notes, meter });
     }
     (out, latency)
 }
@@ -1032,8 +1034,10 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
         open[i] = pass && (!any_solo || live[i]);
         // A frozen track's fx are in its file, and are not made: their plug-ins go.
         let auto = Some((&node.track.automation, &mut *lanes, arrive[i]));
-        let (fx, latency) =
-            if props.freeze.is_some() { (Vec::new(), 0) } else { chain(rack, &props.fx, props.format.channels(), auto) };
+        let (fx, latency) = match props.freeze {
+            Some(_) => (Vec::new(), 0),
+            None => chain(rack, &props.fx, props.fx_bypass, props.format.channels(), auto),
+        };
         leave[i] = arrive[i] + latency;
         chains[i] = Some((fx, latency));
         // What it feeds sums later; each input is delayed up to the latest.
@@ -1045,7 +1049,8 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
     }
     let master_arrive = nodes.iter().enumerate().filter(|(_, n)| n.parent.is_none()).map(|(i, _)| leave[i]).max().unwrap_or(0);
     let master_auto = &project.props.master.automation;
-    let (master_fx, master_latency) = chain(rack, &project.props.master.fx, 2, Some((master_auto, &mut *lanes, master_arrive)));
+    let (master_fx, master_latency) =
+        chain(rack, &project.props.master.fx, false, 2, Some((master_auto, &mut *lanes, master_arrive)));
     // Top-level tracks with outputs of their own that the device has, and those outputs:
     // a bus each, after the master's, reached as late as the master's output so that
     // every output plays in time.
@@ -1119,7 +1124,7 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
             plan_sends.push(PlanSend { to: bus[*to], gain: level, auto: curve, pre: send.pre, delay });
         }
         let midi_key = (props.freeze.is_none()
-            && props.fx.iter().any(|f| !f.bypass && f.board.as_ref().is_some_and(|b| b.sends_midi())))
+            && props.fx.iter().any(|f| !props.fx_out(f) && f.board.as_ref().is_some_and(|b| b.sends_midi())))
         .then(|| crate::midi::track_key(node.track.id));
         tracks.push(PlanTrack {
             id: node.track.id,

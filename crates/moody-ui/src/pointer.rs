@@ -36,6 +36,8 @@ pub(crate) enum Part {
     Comments,
     /// The list of a track's fx that its header's chip opens: it covers a part of the window.
     FxList,
+    /// The list its io button opens (`iolist.rs`), which lies over the window the same way.
+    IoList,
     /// A track's colour picker, opened from the inspector's swatch or a header's menu.
     ColourPicker,
     /// The Properties window while it is drawn inside the main one: it covers a part of it.

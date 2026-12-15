@@ -218,6 +218,23 @@ fn a_midi_item_rendered_through_an_instrument_has_its_pitches_where_its_notes_ar
 }
 
 #[test]
+fn an_instrument_in_a_bypassed_chain_is_sent_nothing_and_makes_no_sound() {
+    let mut song = Song::new();
+    song.item(Clip::new(vec![Note::new(0, PPQ, 69, 127)], vec![]), 0.5, 2.0);
+    assert!(onset(&song.render(3.0), 0).is_some());
+    let key = moody_engine::freeze::key(&song.project, song.project.track(song.track).unwrap());
+    song.clear_log();
+    let mut props = song.project.track(song.track).unwrap().props.clone();
+    props.fx_bypass = true;
+    Op::SetTrack { id: song.track, props }.apply(&mut song.project).unwrap();
+    // As with the instrument's own bypass: nothing plays the notes.
+    assert_eq!(onset(&song.render(3.0), 0), None);
+    assert!(song.log().is_empty(), "{:?}", song.log());
+    // A file frozen with the chain on no longer fits.
+    assert_ne!(moody_engine::freeze::key(&song.project, song.project.track(song.track).unwrap()), key);
+}
+
+#[test]
 fn a_note_past_the_item_end_is_cut_there_and_one_before_its_start_is_not_heard() {
     let mut song = Song::new();
     // Origin at 0, the item shows beats 1 to 3: the first note started before, the second
@@ -464,6 +481,32 @@ fn an_instrument_track_freezes_and_renders_in_place_through_its_instrument() {
     let x = run_job(&job, song.heard.clone()).remove(0);
     assert_eq!(onset(&x, 0), Some(0), "a run's file starts with the run");
     assert!(x[frame(0.5) + 1..].iter().all(|s| *s == 0.0), "and the note ends with the item");
+}
+
+#[test]
+fn a_bypassed_controller_lane_sends_nothing_and_is_not_exported() {
+    let mut song = Song::new();
+    song.item(Clip::new(vec![Note::new(0, PPQ, 69, 127)], vec![]), 1.0, 1.0);
+    let mut bend = AutoLane::controller(AutoTarget::Bend, "Pitch bend", true, 0.0, 16383.0);
+    bend.points = vec![AutoPoint::new(0.0, 8192.0), AutoPoint::new(1.25, 12000.0)];
+    let bends = |song: &Song| song.log().into_iter().filter(|(_, b)| b[0] == 0xe0).count();
+    let set = |song: &mut Song, bypass: bool| {
+        let lanes = vec![AutoLane { bypass, ..bend.clone() }];
+        let automation = Automation { lanes, ..Automation::default() };
+        Op::SetAutomation { owner: AutoOwner::Track(song.track), automation }.apply(&mut song.project).unwrap();
+        song.clear_log();
+        song.render(2.0);
+    };
+    set(&mut song, false);
+    assert_eq!(bends(&song), 2);
+    set(&mut song, true);
+    assert_eq!(bends(&song), 0, "the instrument stays where it is");
+    // Alone on a track, it leaves nothing to write as MIDI.
+    let mut alone = song.project.track(song.track).unwrap().clone();
+    alone.lanes[0].items.clear();
+    assert!(!moody_engine::render::midifile::has_midi(&alone));
+    alone.automation.lanes[0].bypass = false;
+    assert!(moody_engine::render::midifile::has_midi(&alone));
 }
 
 #[test]
