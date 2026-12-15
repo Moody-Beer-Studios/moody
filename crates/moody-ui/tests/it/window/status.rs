@@ -17,8 +17,8 @@ fn titles(rig: &Rig) -> Vec<String> {
 #[test]
 fn a_click_on_the_message_lists_the_last_messages_newest_first() {
     let mut rig = Rig::with_tracks("status-messages", &["vocal"]);
-    // Loop with no range says so; so does a click on the loop button.
-    rig.key(Key::L, NONE);
+    // Snap off says so, and on again.
+    rig.key(Key::N, NONE);
     let first = rig.app.message().to_string();
     assert!(!first.is_empty());
     rig.key(Key::N, NONE);

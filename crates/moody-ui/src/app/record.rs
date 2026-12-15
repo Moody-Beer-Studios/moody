@@ -262,7 +262,9 @@ impl App {
         let midi = self.start_midi_recording();
         self.live.clear();
         let mut punch = self.record_plan();
-        // Round a loop there is no punch-out: every pass is a take, until it is stopped.
+        // Round a loop there is no punch-out: every pass is a take, until it is stopped. Only
+        // a range is recorded round: the whole song's loop would wrap a take that should run
+        // on past the song's end.
         let looped = self.session.view().range.filter(|(_, end)| self.looping && punch.from < *end);
         if looped.is_some() {
             punch.to = None;

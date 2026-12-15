@@ -34,9 +34,10 @@ fn reaper_s_keys_come_over_and_what_does_not_is_reported() {
     let file = std::fs::read_to_string(Rig::keymap_path(test)).unwrap();
     assert!(!file.contains("\"edit.undo\""), "{file}");
 
-    // R now repeats, where it was Moody's record key: with no range there is nothing to loop.
+    // R now repeats, where it was Moody's record key: with no range, round the whole song.
     rig.key(Key::R, NONE);
-    assert_eq!(rig.app.message(), "no range to loop");
+    assert!(rig.app.looping() && !rig.app.recording());
+    rig.key(Key::R, NONE);
 
     // The number keys go to the markers, counted from the start.
     for at in [3.0, 1.0] {
