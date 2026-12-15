@@ -146,7 +146,7 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         "track_height",
         "Track height",
         "How tall tracks are in a project that has not been zoomed yet, in points",
-        number 16.0 to 260.0, 72.0
+        number 24.0 to 260.0, 72.0
     ),
     setting!(
         "Playback",

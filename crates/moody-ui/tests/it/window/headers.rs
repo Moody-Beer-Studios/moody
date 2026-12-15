@@ -410,3 +410,19 @@ fn a_track_that_clipped_keeps_its_clip_mark_until_it_is_clicked() {
     assert!(!rig.app.header_clipped(id));
     assert_eq!(rig.gain(0), gain, "the click is the mark's, not the level's");
 }
+
+#[test]
+fn zooming_the_tracks_out_stops_at_a_headers_one_line_of_24_points() {
+    let mut rig = Rig::with_tracks("zoom-floor", &["a", "b"]);
+    for _ in 0..20 {
+        rig.app.run_menu_with("view.zoom_tracks_out", serde_json::json!({}));
+        rig.frame(vec![], NONE);
+    }
+    let layout = rig.app.layout();
+    assert_eq!(layout.track_h, 24.0);
+    assert!(layout.rows.iter().all(|row| row.1 == 24.0), "{:?}", layout.rows);
+    // M, S and R still fit whole.
+    let head = rig.head(0);
+    assert!(head.rect.contains_rect(head.arm.unwrap()), "{head:?}");
+    rig.look_at("lowest", head.rect.union(rig.head(1).rect));
+}
