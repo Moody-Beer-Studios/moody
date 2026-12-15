@@ -588,6 +588,7 @@ impl Band {
         let ctx = egui::Context::default();
         ctx.add_font_provider(std::sync::Arc::new(egui_system_font_provider::SystemFontProvider::new()));
         ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Panic);
+        moody_ui::add_fonts(&ctx);
         Band { ctx, renderer: Default::default(), output: Default::default() }
     }
 

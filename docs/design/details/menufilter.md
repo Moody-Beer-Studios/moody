@@ -8,7 +8,7 @@ states are in `window-layout/mock/29-menufilter.js`.
 - The filter line sits under the menu's title, a line high, on the groove colour, with a search icon and a caret.
 - The lines are every runnable line of the menu and of its submenus (flat), ranked by `commands::fuzzy`, best first,
   ties in menu order. A submenu's line shows `‹submenu› ›` before its title, faint. Matched letters underlined
-  (the window has no bold face). Letters that lie scattered match too, as in the palette, and come after.
+  (as built; the window has a bold face since 2026-12-15, `kit::font`). Letters that lie scattered match too, as in the palette, and come after.
   Separators and the submenu lines themselves are left out. A greyed line stays greyed and goes last.
 - The first is lit. ↑↓ move (stopping at the ends, as in the whole menu), Enter runs the lit line with its own args (as a click in its submenu
   would), the pointer still lights and clicks. ⌫ drops a letter, ⌥⌫ a word; an empty filter or Esc gives the

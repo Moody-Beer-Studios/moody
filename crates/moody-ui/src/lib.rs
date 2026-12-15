@@ -130,10 +130,12 @@ pub use trackpad::Layout as PadLayout;
 
 use eframe::egui;
 
-/// Fonts beyond the system's fallback, which the window and the tests' rig both add. On
-/// Windows that fallback asks only the generic families (Segoe UI, its emoji, Cambria Math),
-/// none of which has ⌫ or ♩: Segoe UI Symbol does. Elsewhere it adds nothing.
+/// Fonts beyond egui's own, which the window and the tests' rig both add before the first
+/// frame: the bold and the italic (`kit::font`), and on Windows Segoe UI Symbol. There the
+/// system's fallback asks only the generic families (Segoe UI, its emoji, Cambria Math),
+/// none of which has ⌫ or ♩.
 pub fn add_fonts(ctx: &egui::Context) {
+    ctx.set_fonts(kit::font::definitions());
     if cfg!(windows) {
         let fonts = std::env::var_os("WINDIR").map_or_else(|| "C:\\Windows".into(), std::path::PathBuf::from).join("Fonts");
         if let Ok(data) = std::fs::read(fonts.join("seguisym.ttf")) {
@@ -141,7 +143,7 @@ pub fn add_fonts(ctx: &egui::Context) {
             ctx.add_font(egui::FontInsert::new(
                 "Segoe UI Symbol",
                 egui::FontData::from_owned(data),
-                vec![lowest(egui::FontFamily::Proportional), lowest(egui::FontFamily::Monospace)],
+                kit::font::families().into_iter().map(lowest).collect(),
             ));
         }
     }

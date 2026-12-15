@@ -56,16 +56,16 @@ pub(crate) fn icon_label_width(text_width: f32) -> f32 {
     if text_width <= 0.0 { ICON_BUTTON } else { LABEL_PAD + LABEL_ICON + LABEL_GAP + text_width + LABEL_PAD * 2.0 }
 }
 
-/// A lettered button (M S R ø F), painted with `look` (`Theme::letter_button`).
+/// A lettered button (M S R ø F), its letter in the bold as the design has it, painted with `look` (`Theme::letter_button`).
 pub(crate) fn letter(painter: &Painter, rect: Rect, letter: &str, look: Look) {
     painter.rect_filled(rect, LETTER_R, look.fill);
     lined(painter, rect, LETTER_R, look);
-    let font = match rect.height() {
+    let size = match rect.height() {
         h if h < 16.0 => LETTER_FONT - 1.0,
         h if h < 18.0 => LETTER_FONT,
         _ => LETTER_FONT_HEAD,
     };
-    painter.text(rect.center(), Align2::CENTER_CENTER, letter, FontId::proportional(font), look.ink);
+    painter.text(rect.center(), Align2::CENTER_CENTER, letter, super::font::bold(size), look.ink);
 }
 
 /// A lettered button that fills from the left as a job comes along (freezing, rendering in

@@ -15,6 +15,7 @@ fn sheet(theme: &'static str) -> Harness<'static> {
         .with_context_setup(|ctx| {
             ctx.add_font_provider(std::sync::Arc::new(egui_system_font_provider::SystemFontProvider::new()));
             ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Panic);
+            moody_ui::add_fonts(ctx);
         })
         .wgpu()
         .build_ui(move |ui| moody_ui::kit_sheet(ui, theme));
@@ -64,6 +65,7 @@ fn the_kit_draws_every_component_in_both_themes() {
         for row in [
             "Icon",
             "button::icon",
+            "font::bold, italic",
             "button::letter (header 19 × 18)",
             "button::head_ground (a group)",
             "knob::pan",

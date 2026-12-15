@@ -16,7 +16,7 @@ use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 3246.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 3312.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -259,6 +259,17 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let r = small(at.x + 430.0, at.y, 24.0, 24.0);
     button::icon_label(p, r, Icon::Arrangement, "", chip, t.icon_button(State::Rest, Some(t.accent)));
     rows.caption(r, "given way");
+
+    // The faces: egui's Light, the bold, the italic, at the sizes a header uses.
+    let at = rows.row("font::bold, italic", "kit/font.rs", 48.0);
+    for (n, size) in [9.0, 10.0, 11.0, 12.5].into_iter().enumerate() {
+        let x = at.x + n as f32 * 190.0;
+        let faces = [FontId::proportional(size), super::font::bold(size), super::font::italic(size)];
+        for (line, (font, text)) in faces.into_iter().zip(["Light: Guitar 2", "Bold: M S R ø F", "Italic: Drum bus"]).enumerate()
+        {
+            p.text(pos2(x, at.y + line as f32 * 16.0), Align2::LEFT_TOP, text, font, t.text);
+        }
+    }
 
     // Letter buttons: a header's size, then a strip's.
     for (name, h, w) in [("button::letter (header 19 × 18)", 18.0, 19.0), ("button::letter (strip, 15 high)", 15.0, 15.0)] {
