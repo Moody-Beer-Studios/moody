@@ -319,6 +319,40 @@ fn a_duplicated_track_automates_its_own_fx_and_sends() {
 }
 
 #[test]
+fn a_lane_is_bypassed_and_read_again_in_one_step_each_and_a_frozen_tracks_fx_lane_is_not() {
+    let (mut s, a, _, fx, _) = session();
+    s.run("automation.add", json!({ "target": "gain" })).unwrap();
+    s.run("automation.add", json!({ "target": format!("fx:{fx}:gain") })).unwrap();
+    let (gain, param) = (lane(&s, a, 0).id.to_string(), lane(&s, a, 1).id.to_string());
+    s.run("automation.add_point", json!({ "lane": gain, "seconds": 1.0, "value": -6.0 })).unwrap();
+    assert_eq!(automation(&s, a).value_at(&AutoTarget::Gain, 1.0), Some(-6.0));
+
+    step(&mut s, "automation.toggle_bypass", json!({ "lane": gain }));
+    assert_eq!(s.undo_title(), Some("Bypass automation lane or turn it back on"));
+    assert!(lane(&s, a, 0).bypass && !lane(&s, a, 1).bypass, "that lane alone");
+    assert_eq!(automation(&s, a).value_at(&AutoTarget::Gain, 1.0), None, "the fader's own value plays");
+    assert_eq!(points(&s, a, 0), [(1.0, -6.0)], "its points stay");
+    // Through the file.
+    let text = s.project().to_json();
+    assert!(text.contains(r#""bypass": true"#));
+    let back = Project::from_json(&text).unwrap();
+    assert_eq!((&back, back.to_json()), (s.project(), text));
+    step(&mut s, "automation.toggle_bypass", json!({ "lane": gain }));
+    assert!(!lane(&s, a, 0).bypass);
+    assert!(!s.project().to_json().contains("\"bypass\""), "off, it is not written");
+    let why = refused(&mut s, "automation.toggle_bypass", json!({ "lane": AutoId::new().to_string() }));
+    assert!(why.contains("lane"), "{why}");
+
+    // Frozen: the lanes of its fx are in the file, its fader's play after it.
+    let mut props = s.project().track(a).unwrap().props.clone();
+    props.freeze = Some(Freeze { id: SourceId::new(), key: "k".into() });
+    s.edit("Freeze", |t| t.apply(Op::SetTrack { id: a, props })).unwrap();
+    let why = refused(&mut s, "automation.toggle_bypass", json!({ "lane": param }));
+    assert!(why.contains("frozen"), "{why}");
+    step(&mut s, "automation.toggle_bypass", json!({ "lane": gain }));
+}
+
+#[test]
 fn a_frozen_track_refuses_changes_to_its_fx_lanes_but_not_its_fader_lanes() {
     let (mut s, a, _, fx, _) = session();
     s.run("automation.add", json!({ "target": format!("fx:{fx}:gain") })).unwrap();

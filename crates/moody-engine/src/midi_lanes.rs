@@ -24,13 +24,13 @@ pub(crate) fn events(automation: &Automation, out: &mut Vec<PlanEvent>) {
 
 /// What `automation`'s controller lanes send, lane by lane, each in order: when, which
 /// message and its whole value (a program's with its bank, `midi::program_value`). None
-/// while the automation is off. Playback and the `.mid` export both read this.
+/// while the automation is off, and of a bypassed lane. Playback and the `.mid` export both read this.
 pub(crate) fn values(automation: &Automation) -> Vec<(f64, ControlKind, u32)> {
     let mut out = Vec::new();
     if !automation.mode.reads() {
         return out;
     }
-    for lane in automation.lanes.iter().filter(|l| !l.points.is_empty()) {
+    for lane in automation.lanes.iter().filter(|l| !l.points.is_empty() && !l.bypass) {
         if let Some(kind) = lane.target.control() {
             lane_values(lane, kind, &mut out);
         }

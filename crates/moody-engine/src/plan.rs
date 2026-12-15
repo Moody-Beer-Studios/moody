@@ -765,16 +765,15 @@ fn own_mute(track: &Track) -> bool {
     track.props.mute && !automated(&track.automation, &AutoTarget::Mute)
 }
 
-/// Whether `target` plays from a lane: the owner reads, and the lane has points or may be
-/// written (touch, latch).
+/// Whether `target` plays from a lane: the owner reads, the lane is not bypassed, and it
+/// has points or may be written (touch, latch).
 fn automated(automation: &Automation, target: &AutoTarget) -> bool {
     lane_of(automation, target).is_some()
 }
 
 /// The lane of `target` that plays, if it does.
 fn lane_of<'a>(automation: &'a Automation, target: &AutoTarget) -> Option<&'a AutoLane> {
-    let mode = automation.mode;
-    automation.of(target).filter(|l| mode.reads() && (!l.points.is_empty() || mode.writes()))
+    automation.read(target).filter(|l| !l.points.is_empty() || automation.mode.writes())
 }
 
 /// The sends that are followed, as (from, send, to) in tree order: those to a track of

@@ -389,6 +389,7 @@ const ALSO: &[(&str, &str)] = &[
     ("send.toggle_mute", "silence send, disable send, enable send"),
     ("master.set_gain", "master volume, master fader, output level, main out"),
     ("automation.toggle", "show automation, hide automation, envelopes, lanes, a"),
+    ("automation.toggle_bypass", "disable automation lane, enable envelope, automation off for one parameter, ignore lane"),
     ("automation.add", "automate, envelope, new automation lane, volume automation, pan automation, parameter"),
     ("automation.remove", "delete automation lane, delete envelope"),
     ("automation.set_mode", "read, touch, latch, off, write automation, automation mode"),

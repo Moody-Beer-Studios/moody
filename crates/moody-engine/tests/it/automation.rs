@@ -160,6 +160,58 @@ fn a_lane_that_is_off_plays_the_fader_instead() {
 }
 
 #[test]
+fn a_bypassed_lane_plays_the_controls_own_value_and_a_touch_does_not_reach_it() {
+    // The fader's lane.
+    let mut song = Song::new();
+    let mut curve = lane(AutoTarget::Gain, &[(0.0, -20.0)]);
+    curve.bypass = true;
+    let id = curve.id;
+    let track = song.track(|t| {
+        t.props.gain_db = -6.0;
+        t.automation.mode = AutoMode::Touch;
+        t.automation.lanes.push(curve);
+    });
+    let (l, _) = song.render();
+    assert!((l[frame(1.0)] - gain(-6.0)).abs() < 1e-5, "{}", l[frame(1.0)]);
+    let mut engine = Engine::simulated(Drive::Stepped);
+    engine.set_project(&song.project, &song.media);
+    engine.open().unwrap();
+    engine.play();
+    engine.touch(id, Some(-40.0));
+    let heard = engine.advance_heard(0.1);
+    assert!((heard[heard.len() - 2] - gain(-6.0)).abs() < 1e-5, "a pass does not write it: {}", heard[heard.len() - 2]);
+    // Read again, it plays its points.
+    let mut automation = song.project.track(track).unwrap().automation.clone();
+    automation.lanes[0].bypass = false;
+    Op::SetAutomation { owner: AutoOwner::Track(track), automation }.apply(&mut song.project).unwrap();
+    let (l, _) = song.render();
+    assert!((l[frame(1.0)] - gain(-20.0)).abs() < 1e-5, "{}", l[frame(1.0)]);
+
+    // An fx's parameter stays where the document has it, and the file frozen with the
+    // lane read no longer fits.
+    let mut song = Song::new();
+    let mut utility = FxSlot::new(FxKind::builtin("utility"));
+    let FxKind::Builtin { params, .. } = &mut utility.kind else { unreachable!() };
+    params.insert("gain".into(), -3.0);
+    let target = AutoTarget::Param { fx: utility.id, param: "gain".into() };
+    let track = song.track(|t| {
+        t.props.fx.push(utility.clone());
+        let mut lane = AutoLane::new(target, "Utility · Gain", Law::Linear, -60.0, 24.0);
+        lane.points = vec![AutoPoint::new(0.0, -12.0)];
+        t.automation.lanes.push(lane);
+    });
+    let key = moody_engine::freeze::key(&song.project, song.project.track(track).unwrap());
+    let (l, _) = song.render();
+    assert!((l[frame(1.0)] - gain(-12.0)).abs() < 1e-4, "{}", l[frame(1.0)]);
+    let mut automation = song.project.track(track).unwrap().automation.clone();
+    automation.lanes[0].bypass = true;
+    Op::SetAutomation { owner: AutoOwner::Track(track), automation }.apply(&mut song.project).unwrap();
+    let (l, _) = song.render();
+    assert!((l[frame(1.0)] - gain(-3.0)).abs() < 1e-4, "{}", l[frame(1.0)]);
+    assert_ne!(moody_engine::freeze::key(&song.project, song.project.track(track).unwrap()), key);
+}
+
+#[test]
 fn pan_moves_the_sound_from_left_to_right() {
     let mut song = Song::new();
     song.track(|t| t.automation.lanes.push(lane(AutoTarget::Pan, &[(0.5, -1.0), (1.5, 1.0)])));

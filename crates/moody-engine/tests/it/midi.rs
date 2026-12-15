@@ -484,6 +484,32 @@ fn an_instrument_track_freezes_and_renders_in_place_through_its_instrument() {
 }
 
 #[test]
+fn a_bypassed_controller_lane_sends_nothing_and_is_not_exported() {
+    let mut song = Song::new();
+    song.item(Clip::new(vec![Note::new(0, PPQ, 69, 127)], vec![]), 1.0, 1.0);
+    let mut bend = AutoLane::controller(AutoTarget::Bend, "Pitch bend", true, 0.0, 16383.0);
+    bend.points = vec![AutoPoint::new(0.0, 8192.0), AutoPoint::new(1.25, 12000.0)];
+    let bends = |song: &Song| song.log().into_iter().filter(|(_, b)| b[0] == 0xe0).count();
+    let mut set = |song: &mut Song, bypass: bool| {
+        let lanes = vec![AutoLane { bypass, ..bend.clone() }];
+        let automation = Automation { lanes, ..Automation::default() };
+        Op::SetAutomation { owner: AutoOwner::Track(song.track), automation }.apply(&mut song.project).unwrap();
+        song.clear_log();
+        song.render(2.0);
+    };
+    set(&mut song, false);
+    assert_eq!(bends(&song), 2);
+    set(&mut song, true);
+    assert_eq!(bends(&song), 0, "the instrument stays where it is");
+    // Alone on a track, it leaves nothing to write as MIDI.
+    let mut alone = song.project.track(song.track).unwrap().clone();
+    alone.lanes[0].items.clear();
+    assert!(!moody_engine::render::midifile::has_midi(&alone));
+    alone.automation.lanes[0].bypass = false;
+    assert!(moody_engine::render::midifile::has_midi(&alone));
+}
+
+#[test]
 fn a_frozen_or_rendered_instrument_hears_the_controller_lanes_of_its_track() {
     let mut song = Song::new();
     song.item(Clip::new(vec![Note::new(0, PPQ, 69, 127)], vec![]), 1.0, 1.0);
