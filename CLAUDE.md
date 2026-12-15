@@ -51,6 +51,10 @@ the source of truth, its folder a copy, its `README.md` the version):
   `docs/design/track-headers/`: a study of other DAWs' headers, and in `#try` the track header
   as settled on 2026-12-14, which replaces the strips page's header. `details/strips.md` has
   what is built of it.
+- `docs/design/track-controls/` (no artifact: Beer edits its `index.html` on his Mac): the
+  refinement of that header of 2026-12-15, *Original* against *Proposal* in one page. The
+  Proposal (the `.new` styles and the functions they go with) is the reference for the
+  header's look from then on; `details/strips.md` has what is built of it.
 
 Every pointer gesture the app answers is a line of one table in the code,
 `crates/moody-ui/src/gestures` (see "The pointer and the table of gestures" below). A second
