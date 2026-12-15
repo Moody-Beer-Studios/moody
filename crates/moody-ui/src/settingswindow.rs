@@ -933,7 +933,8 @@ impl App {
             "assistant.key",
             "",
             "Key",
-            "Kept in the system's keychain, never in a file. A local server needs none".into(),
+            "Kept in the system's keychain, never in a file, and read from it only to be sent (Test reads it). A local server needs none"
+                .into(),
             assistant.key_shown(&c.id),
             typed("assistant.set_key", "key", true),
         );

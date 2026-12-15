@@ -3,7 +3,7 @@
 //! tests'). What goes wrong is said in words someone can act on (`Failure`).
 
 use crate::connection::{Connection, Format};
-use crate::keys::Keys;
+use crate::keys::{Keys, Remembered};
 use crate::wire::{self, ANTHROPIC_VERSION, Chat, Reply};
 use serde_json::Value;
 use std::fmt;
@@ -177,8 +177,9 @@ pub struct Client {
 }
 
 impl Client {
+    /// The keys are remembered once read (`Remembered`): the keychain asks once a run.
     pub fn new(transport: Arc<dyn Transport>, keys: Arc<dyn Keys>) -> Self {
-        Client { transport, keys }
+        Client { transport, keys: Arc::new(Remembered::new(keys)) }
     }
 
     fn request(&self, connection: &Connection, method: Method, path: &str, body: Option<Value>) -> Result<Request, Failure> {

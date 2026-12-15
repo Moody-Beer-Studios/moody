@@ -168,12 +168,13 @@ impl Assistant {
         self.testing.is_some() || self.asks.values().any(|ask| matches!(ask, Ask::Working { .. }))
     }
 
-    /// The key as Settings shows it.
+    /// The key as Settings shows it: as it was last kept or sent, never read for it, since
+    /// the keychain asks the user each time it is read (and the lines are made every frame).
     pub fn key_shown(&self, id: &str) -> String {
-        match self.client.keys.get(id) {
-            Ok(Some(key)) if !key.is_empty() => shown(&key),
-            Ok(_) => "None".into(),
-            Err(why) => why,
+        match self.client.keys.known(id) {
+            Some(Some(key)) if !key.is_empty() => shown(&key),
+            Some(_) => "None".into(),
+            None => "Not read yet".into(),
         }
     }
 
