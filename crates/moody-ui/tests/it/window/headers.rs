@@ -1,0 +1,321 @@
+//! The track header of Track Headers Compared (`#try`, `details/strips.md`): what a height
+//! and a width show of it, the headers' right edge, the heights a row lands on, and the
+//! level block.
+
+use super::*;
+
+/// Sets the height of the row of track `row`, which is `h` after it.
+fn high(rig: &mut Rig, row: usize, h: f32) {
+    rig.set_height(row, h);
+    assert_eq!(rig.app.layout().rows[row].1, h);
+}
+
+/// Every button of the lines under line 1 that the header shows, left to right and down.
+fn line_buttons(head: &moody_ui::HeaderLayout) -> Vec<egui::Rect> {
+    let all = [head.fx, head.io, head.input, head.instrument, head.auto_rows, head.takes, head.as_one, head.freeze, head.format];
+    all.into_iter().flatten().collect()
+}
+
+#[test]
+fn a_row_shows_the_lines_its_height_has_room_for_and_counts_the_rest_in_a_button_that_makes_room() {
+    let mut rig = Rig::with_tracks("header-wrap", &["a", "b"]);
+    rig.record(0, 1.0, 3.0);
+    rig.automate(0, "gain");
+    rig.select_no_tracks();
+    rig.widen_headers(196.0);
+    // At 196 wide the six buttons of this track need two lines.
+    high(&mut rig, 0, 24.0);
+    let head = rig.head(0);
+    assert!(line_buttons(&head).is_empty() && head.more.is_none() && head.full_h == 68.0, "{head:?}");
+    high(&mut rig, 0, 34.0);
+    assert!(line_buttons(&rig.head(0)).is_empty(), "the second line begins at 46");
+
+    // 48 has one line: the first buttons, and the count of the others at its end.
+    high(&mut rig, 0, 48.0);
+    let head = rig.head(0);
+    let (more, n) = head.more.expect("the buttons that do not fit are counted");
+    assert_eq!((n, rig.texts_in(more)), (2, vec!["+2".to_string()]));
+    assert!(head.freeze.is_none() && head.format.is_none(), "{head:?}");
+    let shown = line_buttons(&head);
+    assert_eq!(shown.len(), 4, "{head:?}");
+    let top = head.rect.top() + 24.0;
+    assert!(shown.iter().chain([&more]).all(|r| r.top() == top && r.bottom() <= head.rect.bottom()), "{head:?}");
+    assert!(shown.last().unwrap().right() < more.left() && more.right() <= head.pan.map_or(head.level.left(), |p| p.left()));
+    assert_eq!(rig.texts_in(head.automation.unwrap()), ["read"]);
+
+    // The count makes the row as high as all of them need.
+    rig.click(more.center(), NONE);
+    let head = rig.head(0);
+    assert_eq!(rig.app.layout().rows[0].1, 68.0);
+    assert!(head.more.is_none() && line_buttons(&head).len() == 6, "{head:?}");
+    assert_eq!(head.format.unwrap().top(), head.rect.top() + 45.0, "the third line");
+    assert_eq!(rig.app.layout().rows[1].1, rig.app.layout().track_h, "the other row keeps its height");
+}
+
+#[test]
+fn a_row_of_68_points_counts_what_a_third_line_would_hold() {
+    // Eight folders deep the lines are short: this track's buttons need three.
+    let names = ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "leaf"];
+    let mut rig = Rig::with_tracks("header-wrap-deep", &names);
+    let ids = rig.track_ids();
+    for n in 1..ids.len() {
+        rig.app.session_mut().view_mut().selection.tracks = [ids[n]].into();
+        rig.app.session_mut().run("track.move_into", serde_json::json!({ "parent": ids[n - 1].to_string() })).unwrap();
+    }
+    rig.frame(vec![], NONE);
+    rig.record(8, 1.0, 3.0);
+    rig.automate(8, "gain");
+    rig.widen_headers(196.0);
+    high(&mut rig, 8, 68.0);
+    // Selected, so armed: its input is one of the buttons.
+    rig.click(rig.head(8).name.center(), NONE);
+    let head = rig.head(8);
+    assert!(head.full_h > 68.0 && rig.tracks()[8].props.armed, "{head:?}");
+    let (more, n) = head.more.expect("the third line's buttons are counted");
+    assert_eq!(rig.texts_in(more), [format!("+{n}")]);
+    assert_eq!(more.top(), head.rect.top() + 45.0, "at the end of the second line");
+    assert_eq!(line_buttons(&head).len() + n, 6, "{head:?}");
+    rig.click(more.center(), NONE);
+    let head = rig.head(8);
+    assert_eq!(rig.app.layout().rows[8].1, head.full_h);
+    assert!(head.more.is_none() && line_buttons(&head).len() == 6, "{head:?}");
+    assert!(head.format.unwrap().bottom() <= head.rect.bottom(), "{head:?}");
+}
+
+#[test]
+fn a_narrow_header_gives_up_the_pan_and_then_the_width_of_its_level() {
+    let mut rig = Rig::with_tracks("header-trades", &["a"]);
+    let at = |rig: &mut Rig, width: f32| {
+        rig.widen_headers(width);
+        let head = rig.head(0);
+        assert_eq!(rig.app.header_width(), width);
+        (head.pan.is_some(), head.level.width(), head.thin())
+    };
+    assert_eq!(at(&mut rig, 196.0), (false, 10.0, true), "the least: no pan, the thin meter");
+    assert_eq!(at(&mut rig, 231.0), (false, 10.0, true));
+    assert_eq!(at(&mut rig, 232.0), (true, 10.0, true), "the pan comes back first");
+    assert_eq!(at(&mut rig, 235.0), (true, 10.0, true));
+    assert_eq!(at(&mut rig, 236.0), (true, 40.0, false), "then the level as a block");
+    assert_eq!(at(&mut rig, 299.0), (true, 40.0, false));
+    assert_eq!(at(&mut rig, 300.0), (true, 64.0, false), "and from 300 the block at its full width");
+    // The thin meter is as high as its row, and M, S and R keep to the first line.
+    rig.widen_headers(196.0);
+    let head = rig.head(0);
+    assert!(head.level.height() > 60.0 && head.level.bottom() < head.rect.bottom(), "{head:?}");
+    assert!(head.arm.unwrap().right() < head.level.left() && head.arm.unwrap().height() == 16.0, "{head:?}");
+    assert!(head.value.is_none(), "the thin meter has no room for its value");
+}
+
+#[test]
+fn the_right_edge_of_the_headers_is_dragged_between_196_and_520_points_and_everything_left_of_the_lanes_follows() {
+    let mut rig = Rig::with_tracks("header-edge", &["a", "b"]);
+    rig.record(0, 1.0, 3.0);
+    let lane = rig.automate(0, "gain");
+    assert_eq!(rig.app.header_width(), 248.0);
+    let left = rig.head(0).rect.left();
+    rig.move_to(rig.headers_edge(), NONE);
+    assert_eq!(rig.pointer_shape(), egui::CursorIcon::ResizeColumn);
+
+    let undo = rig.undo_title();
+    rig.widen_headers(320.0);
+    assert_eq!(rig.app.header_width(), 320.0);
+    assert_eq!(rig.undo_title(), undo, "it is the view's: no undo step");
+    let l = rig.app.layout();
+    assert_eq!(l.lanes.left(), left + 320.0);
+    assert_eq!(rig.head(0).rect.right(), l.lanes.left() - 1.0);
+    // The take rows and the automation rows end where the headers do, and the take's S
+    // stands under the track's.
+    let row = rig.auto_row(lane);
+    assert_eq!(row.head.right(), rig.head(0).rect.right());
+    assert!(row.value.right() <= row.head.right() && row.value.left() > row.name.left(), "{row:?}");
+    let solo = rig.in_take_head(1, "S");
+    assert!(rig.head(0).buttons[1].contains(pos2(solo.x, rig.head(0).buttons[1].center().y)), "{solo:?}");
+
+    // It stops at 196 and at 520.
+    rig.widen_headers(100.0);
+    assert_eq!(rig.app.header_width(), 196.0);
+    rig.widen_headers(900.0);
+    assert_eq!(rig.app.header_width(), 520.0);
+
+    // Escape during the drag puts it back; a double click on the edge makes it 248.
+    let edge = rig.headers_edge();
+    rig.press(edge, NONE);
+    rig.move_to(edge - vec2(150.0, 0.0), NONE);
+    assert_eq!(rig.app.header_width(), 370.0);
+    rig.key(Key::Escape, NONE);
+    rig.release(edge - vec2(150.0, 0.0), NONE);
+    assert_eq!(rig.app.header_width(), 520.0);
+    rig.wait(1.0);
+    rig.double_click(rig.headers_edge());
+    assert_eq!(rig.app.header_width(), 248.0);
+}
+
+#[test]
+fn the_width_of_the_headers_comes_back_when_the_project_is_reopened() {
+    let mut rig = Rig::with_tracks("header-width-reopen", &["a"]);
+    rig.widen_headers(300.0);
+    rig.app.write();
+    rig.wait(0.5);
+    rig.wait(1.5);
+    let store = rig.app.store().unwrap().clone();
+    assert!(std::fs::read_to_string(store.view_file()).unwrap().contains("header_w"));
+    let reopened = Rig::open("header-width-reopened", vec![store.dir().to_path_buf()]);
+    assert_eq!(reopened.app.header_width(), 300.0);
+}
+
+#[test]
+fn a_dragged_height_lands_on_one_two_and_three_lines_when_it_comes_within_6_points() {
+    let mut rig = Rig::with_tracks("header-snaps", &["a", "b"]);
+    for (to, lands) in [(27.0, 24.0), (43.0, 48.0), (53.0, 48.0), (63.0, 68.0), (34.0, 34.0), (58.0, 58.0), (90.0, 90.0)] {
+        rig.set_height(0, to);
+        assert_eq!(rig.app.layout().rows[0].1, lands, "dragged to {to}");
+    }
+    // Within 2 points of the tracks' own height it lands on that, as it did: the track then
+    // has no height of its own.
+    rig.set_height(0, 73.5);
+    assert_eq!(rig.app.layout().rows[0].1, rig.app.layout().track_h);
+    assert_eq!(rig.app.layout().rows[1].1, rig.app.layout().track_h);
+}
+
+#[test]
+fn the_level_block_is_dragged_to_set_the_volume_as_one_undo_step() {
+    let mut rig = Rig::with_tracks("header-level", &["a", "b"]);
+    let (level, value) = (rig.head(1).level, rig.head(1).value.unwrap());
+    assert_eq!(level.width(), 40.0);
+    // The volume in figures only while the pointer is on the block or holds it.
+    assert_eq!(rig.texts_in(value), Vec::<String>::new());
+    rig.move_to(level.center(), NONE);
+    assert_eq!(rig.texts_in(value), ["0.0 dB"]);
+    assert_eq!(rig.pointer_shape(), egui::CursorIcon::ResizeHorizontal);
+
+    // Right is louder, on the law of the meter: a fifth of the block's 60 points of travel
+    // from 0 dB is +10.8 dB.
+    rig.press(level.center(), NONE);
+    rig.move_to(level.center() + vec2(6.0, 0.0), NONE);
+    rig.move_to(level.center() + vec2(12.0, 0.0), NONE);
+    assert_eq!(rig.texts_in(value), ["+10.8 dB"]);
+    rig.release(level.center() + vec2(12.0, 0.0), NONE);
+    assert!((rig.gain(1) - 10.8).abs() < 1e-6, "{}", rig.gain(1));
+    assert_eq!(rig.gain(0), 0.0);
+    assert_eq!(rig.undo_title(), Some("Set track gain".into()));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.gain(1), 0.0, "the drag was one step");
+
+    // Left is quieter; ⇧ is finer.
+    rig.drag(level.center(), level.center() - vec2(12.0, 0.0), NONE);
+    let quieter = rig.gain(1);
+    assert!(quieter < -6.0, "{quieter}");
+    rig.key(Key::Z, CMD);
+    rig.drag(level.center(), level.center() - vec2(12.0, 0.0), SHIFT);
+    let fine = rig.gain(1);
+    assert!(fine < 0.0 && fine > -2.0, "{fine} against {quieter}");
+
+    // Escape during a drag puts it back; a double click makes it 0 dB.
+    rig.press(level.center(), NONE);
+    rig.move_to(level.center() + vec2(12.0, 0.0), NONE);
+    assert!(rig.gain(1) > fine);
+    rig.key(Key::Escape, NONE);
+    rig.release(level.center() + vec2(12.0, 0.0), NONE);
+    assert_eq!(rig.gain(1), fine);
+    rig.wait(1.0);
+    rig.double_click(level.center());
+    assert_eq!(rig.gain(1), 0.0);
+}
+
+#[test]
+fn the_thin_meter_is_dragged_up_and_down_and_a_one_line_row_has_no_room_for_the_value() {
+    let mut rig = Rig::with_tracks("header-level-thin", &["a"]);
+    rig.widen_headers(196.0);
+    let level = rig.head(0).level;
+    rig.move_to(level.center(), NONE);
+    assert_eq!(rig.pointer_shape(), egui::CursorIcon::ResizeVertical);
+    rig.drag(level.center(), level.center() - vec2(0.0, 6.0), NONE);
+    let louder = rig.gain(0);
+    assert!(louder > 0.0, "up is louder: {louder}");
+    rig.drag(level.center(), level.center() + vec2(0.0, 20.0), NONE);
+    assert!(rig.gain(0) < louder);
+    // A block again, on a row of one line: dragged the same, with nowhere to say the value.
+    rig.widen_headers(248.0);
+    high(&mut rig, 0, 24.0);
+    let head = rig.head(0);
+    assert!(head.value.is_none() && !head.thin(), "{head:?}");
+    rig.wait(1.0);
+    rig.double_click(head.level.center());
+    assert_eq!(rig.gain(0), 0.0);
+}
+
+#[test]
+fn a_frozen_track_has_no_r_and_keeps_its_gap_and_its_freeze_button() {
+    let mut rig = Rig::with_tracks("header-frozen", &["a", "b"]);
+    let id = rig.tracks()[0].id;
+    let mut props = rig.tracks()[0].props.clone();
+    props.freeze = Some(moody_model::Freeze { id: moody_model::SourceId::new(), key: "stale".into() });
+    rig.app.session_mut().edit("Freeze", |t| t.apply(moody_model::Op::SetTrack { id, props })).unwrap();
+    rig.select_no_tracks();
+    let (frozen, live) = (rig.head(0), rig.head(1));
+    assert!(frozen.arm.is_none() && live.arm.is_some());
+    let xs = |r: egui::Rect| (r.left(), r.right());
+    assert_eq!(frozen.buttons.map(xs), live.buttons.map(xs), "M and S stay in their columns");
+    assert_eq!((frozen.pan.map(xs), xs(frozen.level)), (live.pan.map(xs), xs(live.level)));
+    assert!(frozen.freeze.is_some());
+    let header = rig.row_rect(0).with_max_x(rig.app.layout().lanes.left());
+    assert_eq!(rig.texts_in(header), ["header-frozen-a", "M", "S"]);
+    // A press where R would be arms nothing.
+    let r = live.arm.unwrap();
+    rig.click(pos2(r.center().x, frozen.buttons[0].center().y), NONE);
+    assert!(!rig.tracks()[0].props.armed);
+}
+
+#[test]
+fn an_armed_track_has_its_input_and_no_freeze_button() {
+    let mut rig = Rig::with_tracks("header-armed", &["a", "b"]);
+    rig.select_no_tracks();
+    let head = rig.head(0);
+    assert!(head.input.is_none() && head.freeze.is_some(), "{head:?}");
+    rig.arm(0, 2);
+    let (armed, other) = (rig.head(0), rig.head(1));
+    assert!(armed.freeze.is_none() && other.freeze.is_some(), "{armed:?}");
+    let input = armed.input.expect("an armed track shows its input");
+    assert_eq!(rig.texts_in(input), ["2"]);
+    assert!(armed.io.unwrap().right() < input.left() && input.right() < armed.auto_rows.unwrap().left(), "{armed:?}");
+    // The input opens its menu, as it did.
+    rig.click(input.center(), NONE);
+    assert!(!rig.app.input_menu().is_empty());
+    rig.key(Key::Escape, NONE);
+    // Disarmed, the freeze button is back.
+    rig.toggle_arm(0);
+    assert!(rig.head(0).freeze.is_some() && rig.head(0).input.is_none());
+}
+
+#[test]
+fn the_io_button_shows_the_tracks_path_in_the_mixer_for_now() {
+    let mut rig = Rig::with_tracks("header-io", &["bass", "keys"]);
+    let ids = rig.track_ids();
+    rig.click(rig.head(1).io.unwrap().center(), NONE);
+    assert!(rig.app.mixer_shown(), "the mixer opens");
+    let strips: Vec<_> = rig.mixer().strips.iter().map(|s| s.track).collect();
+    assert_eq!(strips, [Some(ids[1]), None], "the path of keys: itself and the master");
+}
+
+#[test]
+fn a_track_that_clipped_keeps_its_clip_mark_until_it_is_clicked() {
+    let mut rig = Rig::simulated("header-clip", vec![flat("header-clip.wav", 0.9)]);
+    let id = rig.tracks()[0].id;
+    rig.on_track(0, "track.set_gain", serde_json::json!({ "db": 6.0 }));
+    rig.select_no_tracks();
+    assert!(!rig.app.header_clipped(id));
+    rig.key(Key::Space, NONE);
+    rig.wait(0.5);
+    rig.wait(0.5);
+    assert!(rig.app.header_clipped(id), "{:?}", rig.meter(0));
+    rig.key(Key::Space, NONE);
+    // The meter's own mark goes out after a while; the header's stays.
+    for _ in 0..6 {
+        rig.wait(0.5);
+    }
+    assert!(!rig.meter(0).clip && rig.app.header_clipped(id));
+    let gain = rig.gain(0);
+    rig.click(rig.head(0).clip.center(), NONE);
+    assert!(!rig.app.header_clipped(id));
+    assert_eq!(rig.gain(0), gain, "the click is the mark's, not the level's");
+}

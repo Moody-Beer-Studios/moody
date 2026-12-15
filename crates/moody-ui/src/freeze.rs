@@ -299,32 +299,33 @@ impl App {
 }
 
 impl App {
-    /// The freeze button of a track's header: "F" as the other buttons are lettered, lit in
-    /// the frost colour when frozen, filling with it while it freezes, and edged in the
-    /// record colour when it is frozen but plays live.
-    pub(crate) fn draw_freeze_button(
-        &self,
-        painter: &egui::Painter,
-        rect: egui::Rect,
-        track: TrackId,
-        quiet: egui::Color32,
-        state: crate::kit::State,
-    ) {
+    /// The freeze button of a track's header: the snowflake, `live` while the track plays
+    /// live, in the frost colour on a tint of it when frozen, filling with it while it
+    /// freezes, and edged in the record colour when it is frozen but plays live.
+    pub(crate) fn draw_freeze_button(&self, painter: &egui::Painter, rect: egui::Rect, track: TrackId, live: crate::kit::Look) {
+        use crate::kit::icon::HeadIcon;
         use crate::kit::{Look, button};
         let t = &self.theme;
+        let frost = Look { fill: t.frozen.gamma_multiply(0.16), ink: t.frozen };
+        // How far a job has come, in `colour`: the button fills from the left.
+        let filling = |done: f32, colour: egui::Color32| {
+            button::head_icon(painter, rect, HeadIcon::Freeze, Look { fill: t.button, ink: t.text });
+            let mut part = rect;
+            part.set_right(rect.left() + rect.width() * done.clamp(0.0, 1.0));
+            let look = Look { fill: colour.gamma_multiply(0.7), ink: t.text };
+            button::head_icon(&painter.with_clip_rect(part.intersect(painter.clip_rect())), rect, HeadIcon::Freeze, look);
+        };
         // A render in place shows here too (D-12), in the accent colour.
         if let Some(done) = self.in_place_progress(track) {
-            return button::letter_filling(painter, t, rect, "F", done, t.accent, quiet);
+            return filling(done, t.accent);
         }
         match self.freeze_state(track) {
-            // As the header's other lettered buttons: quiet, lifted by the pointer, and
-            // filled with its own colour when it is on.
-            FreezeState::Live => button::letter(painter, rect, "F", t.letter_button(state, None)),
-            FreezeState::Frozen => button::letter(painter, rect, "F", t.letter_button(state, Some(t.frozen))),
-            FreezeState::Freezing(done) => button::letter_filling(painter, t, rect, "F", done, t.frozen, quiet),
+            FreezeState::Live => button::head_icon(painter, rect, HeadIcon::Freeze, live),
+            FreezeState::Frozen => button::head_icon(painter, rect, HeadIcon::Freeze, frost),
+            FreezeState::Freezing(done) => filling(done, t.frozen),
             FreezeState::Thawed(_) => {
-                button::letter(painter, rect, "F", Look { fill: quiet, ink: t.frozen });
-                button::edge(painter, rect, button::LETTER_R, t.armed);
+                button::head_icon(painter, rect, HeadIcon::Freeze, Look { fill: live.fill, ink: t.frozen });
+                button::edge(painter, rect, 4.0, t.armed);
             }
         }
     }

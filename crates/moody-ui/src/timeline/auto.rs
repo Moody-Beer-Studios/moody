@@ -73,15 +73,17 @@ impl AutoRowLayout {
 }
 
 /// Lays out automation row `n` of `row`, whose top is at `top` on screen.
-fn row_layout(lanes: Rect, row: &Row, n: usize, top: f32) -> AutoRowLayout {
+fn row_layout(lanes: Rect, header_w: f32, row: &Row, n: usize, top: f32) -> AutoRowLayout {
     let bottom = top + row.sub - 1.0;
     let right = lanes.left() - 1.0;
-    let left = lanes.left() - super::HEADER_W + 32.0 + row.depth as f32 * 12.0;
-    let value = Rect::from_min_max(pos2((right - 64.0).max(left), top), pos2(right - 8.0, bottom));
+    // Its name a level further in than its track's, as a take row's; its value in the
+    // level's column, which ends 5 points before the headers do.
+    let left = super::header::indent(lanes.left() - header_w, row.depth + 1) + 4.0;
+    let value = Rect::from_min_max(pos2((right - 60.0).max(left), top), pos2(right - 4.0, bottom));
     AutoRowLayout {
         track: row.track,
         lane: row.autos[n],
-        head: Rect::from_min_max(pos2(lanes.left() - super::HEADER_W, top), pos2(right, bottom)),
+        head: Rect::from_min_max(pos2(lanes.left() - header_w, top), pos2(right, bottom)),
         name: Rect::from_min_max(pos2(left, top), pos2((value.left() - 4.0).max(left), bottom)),
         value,
         rect: Rect::from_min_max(pos2(lanes.left(), top), pos2(lanes.right(), bottom)),
@@ -96,7 +98,7 @@ impl App {
         for row in self.track_rows() {
             for n in 0..row.autos.len() {
                 let top = lanes.top() + row.auto_top(n) - self.scroll_y;
-                out.push(row_layout(lanes, &row, n, top));
+                out.push(row_layout(lanes, self.header_w, &row, n, top));
             }
         }
         out
@@ -110,7 +112,7 @@ impl App {
         let rows = self.track_rows();
         let (row, n) = crate::takes::auto_spot_in(&rows, p.y - lanes.top() + self.scroll_y)?;
         let top = lanes.top() + rows[row].auto_top(n) - self.scroll_y;
-        Some(row_layout(lanes, &rows[row], n, top))
+        Some(row_layout(lanes, self.header_w, &rows[row], n, top))
     }
 
     /// Where point `point` of `lane` is drawn in `row`.
@@ -481,7 +483,7 @@ impl App {
             if top + place.sub < lanes.top() || top > lanes.bottom() {
                 continue;
             }
-            let row = row_layout(lanes, place, n, top);
+            let row = row_layout(lanes, self.header_w, place, n, top);
             let Some(lane) = t.track.automation.lane(row.lane) else { continue };
             self.draw_auto_head(d, &row, lane, mode);
             self.draw_auto_lane(d, t, &row, lane, mode);

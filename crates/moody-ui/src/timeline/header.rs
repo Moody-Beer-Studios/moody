@@ -1,15 +1,15 @@
 //! The track headers: where their parts are (`HeaderLayout`), what a press on them does,
-//! dragging them to move tracks and their lower edge to set a track's height, and drawing
-//! them.
+//! dragging them to move tracks, their lower edge to set a track's height and their right
+//! edge to set the width of them all, and drawing them.
 
 use super::draw::{Paint, TrackRow};
-use super::{Frame, GRIP, HEADER_W, Press};
+use super::{Frame, GRIP, Press};
 use crate::app::{App, DEFAULT_INPUT, MAX_TRACK_H, MIN_TRACK_H, Rename};
 use crate::field::TextField;
 use crate::gestures::SHIFT;
 use crate::gestures::{Kind, Place, headers};
-use crate::kit::button::Chip;
-use crate::kit::{self, State};
+use crate::kit::icon::HeadIcon;
+use crate::kit::{self, Look, State, button, level};
 use crate::pointer::Pointer;
 use crate::takes::Row;
 use crate::theme::tint;
@@ -17,35 +17,111 @@ use eframe::egui::{self, FontId, Pos2, Rect, Stroke, pos2};
 use moody_model::{AutoMode, AutoOwner, AutoTarget, ChannelFormat, Input, Parent, TrackId, TrackSlot};
 use serde_json::{Value, json};
 
-/// How far a header's colour bar steps in for each level of folders: a track inside a
-/// folder has its bar 10 points in from the folder's, which stands at the header's edge.
-const BAR_STEP: f32 = 10.0;
+/// The headers' width: what a drag of their right edge keeps it within, and what a double
+/// click on the edge puts it back to.
+pub(crate) const MIN_HEADER_W: f32 = 196.0;
+pub(crate) const MAX_HEADER_W: f32 = 520.0;
+pub(crate) const HEADER_W: f32 = 248.0;
+/// How far into the headers the grip of their right edge reaches. It stays out of the lanes:
+/// an item that starts at the left end is trimmed there.
+const EDGE: f32 = 4.0;
+
+/// How far a header steps in for each level of folders: its colour bar, its triangle, its
+/// name and its lines of buttons. The columns of M S R, the pan and the level never move.
+pub(crate) const INDENT: f32 = 10.0;
 
 /// The colour bar's width.
 const BAR_W: f32 = 4.0;
 
 /// The x of the colour bar of a header that begins at `left`, for a track `depth` down.
 fn bar_x(left: f32, depth: usize) -> f32 {
-    left + depth as f32 * BAR_STEP
+    left + depth as f32 * INDENT
 }
 
-/// What the meter at the right edge of a header takes: two bars of 3 points, a point
-/// between, and some air before the buttons and the edge.
-const METER_ROOM: f32 = 5.0;
-
-/// The meter strip of a header whose row spans `y0..y1` and ends at `right`: clear of the
-/// grip at the lower edge, with the clip mark in its top three points.
-fn meter_strip(right: f32, y0: f32, y1: f32) -> Rect {
-    Rect::from_min_max(pos2(right - 10.0, y0 + 4.0), pos2(right - 3.0, y1 - GRIP - 3.0))
+/// Where the first thing of a row's header stands, `depth` down, in a column of headers
+/// that begins at `left`: a folder's triangle, and the lines of buttons under it.
+pub(crate) fn indent(left: f32, depth: usize) -> f32 {
+    left + 8.0 + depth as f32 * INDENT
 }
 
-/// Where the parts of a track's header are. Line 1 holds the fold triangle, the name, on a
-/// folder the switch that has its tracks edited as one, the mute, solo and record-arm
-/// buttons and, at the right edge over the whole row, the meter.
-/// In a row of `TWO_LINES` or more a second line under the name holds the input, the freeze
-/// button, the pan and the channel format, laid left to right, and the takes control under
-/// the buttons; what does not fit before the meter is left out. A click track records nothing,
-/// so it has no record-arm button and no input; the rest stay where they are on any track.
+/// Line 1: M S R and the level block are 16 tall, 4 from the row's top; the name and the
+/// pan, 18 tall, are centred on them.
+const LINE_1: f32 = 4.0;
+const LETTER: egui::Vec2 = egui::vec2(19.0, 16.0);
+const LETTER_GAP: f32 = 3.0;
+/// Line 2 begins 24 from the row's top, and each line after it 21 further.
+const LINE_2: f32 = 24.0;
+const LINE_STEP: f32 = 21.0;
+/// The height from which a track's header has its second line, and its third.
+pub(crate) const TWO_LINES: f32 = 46.0;
+pub(crate) const THREE_LINES: f32 = 68.0;
+/// The heights a drag of a row's lower edge lands on when within `SNAP` of them: one, two
+/// and three whole lines.
+const SNAPS: [f32; 3] = [24.0, 48.0, 68.0];
+const SNAP: f32 = 6.0;
+/// From the level's left edge to where line 1's last control and the lines of buttons end,
+/// and from the level's right edge to the header's.
+const BEFORE_LEVEL: f32 = 6.0;
+const AFTER_LEVEL: f32 = 5.0;
+/// The width from which the pan shows, and from which the level is its two wider forms.
+const PAN_FROM: f32 = 232.0;
+const LEVEL_MID_FROM: f32 = 236.0;
+const LEVEL_WIDE_FROM: f32 = 300.0;
+/// Not actions: the button's press opens the list of the track's fx, and `+n` makes the
+/// row taller.
+const FX_LIST: &str = "the fx list";
+const MORE_LINES: &str = "more lines";
+/// The most of an input's name a header writes.
+const INPUT_CHARS: usize = 10;
+
+/// What a header's width leaves room for: how wide the level is (under 20 it is the thin
+/// meter), and whether the pan shows. M, S and R never go.
+pub(crate) fn fit(width: f32) -> (f32, bool) {
+    let level = match width {
+        w if w >= LEVEL_WIDE_FROM => level::WIDE,
+        w if w >= LEVEL_MID_FROM => level::MID,
+        _ => level::THIN,
+    };
+    (level, width >= PAN_FROM)
+}
+
+/// Where line 1's controls end in a column of headers `width` wide that begins at `left`,
+/// and the left edges of M, S and R: the same at every depth, so that a take's S stands
+/// under its track's.
+pub(crate) fn columns(left: f32, width: f32) -> (f32, [f32; 3]) {
+    let (level, pan) = fit(width);
+    let end = left + width - AFTER_LEVEL - level - BEFORE_LEVEL;
+    let letters = if pan { end - 18.0 - 5.0 } else { end };
+    (end, [2.0, 1.0, 0.0].map(|n| letters - LETTER.x - n * (LETTER.x + LETTER_GAP)))
+}
+
+/// How many lines of buttons a row `h` high shows under line 1.
+fn lines_in(h: f32) -> usize {
+    match h {
+        h if h < TWO_LINES => 0,
+        h if h < THREE_LINES => 1,
+        h => 2 + ((h - THREE_LINES) / LINE_STEP) as usize,
+    }
+}
+
+/// The least height that shows `lines` lines of buttons.
+fn height_for(lines: usize) -> f32 {
+    match lines {
+        0 => MIN_TRACK_H,
+        1 => TWO_LINES,
+        n => THREE_LINES + (n - 2) as f32 * LINE_STEP,
+    }
+}
+
+/// Where the parts of a track's header are. Line 1 holds, left to right, a folder's
+/// triangle, the name, the pins of its comments, mute, solo and record-arm, the pan and, at
+/// the right end, the level block. From 46 points a second line holds the buttons, in this
+/// order: fx, io, the input of an armed track, the instrument, the automation's icon and
+/// its mode, the takes control, a folder's switch for editing its tracks as one, freeze
+/// and the format. What does not fit wraps to the next line, of which a row of 68 points
+/// shows a second and every 21 more another; a row that hides wrapped buttons ends its
+/// last line in `more`. The width trades too (`fit`): a narrow header drops the pan, then
+/// thins the level to a meter. Every rect is on whole points.
 /// Drawing, pressing and the tests all go by this, so they cannot drift apart.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HeaderLayout {
@@ -58,62 +134,78 @@ pub struct HeaderLayout {
     pub triangle: Rect,
     /// Where the name is drawn, edited, and clicked to edit.
     pub name: Rect,
-    /// On a folder, left of mute: whether the tracks inside it are edited as one (D-7).
-    pub as_one: Option<Rect>,
-    /// Mute and solo, when the row is tall enough for buttons.
-    pub buttons: Option<[Rect; 2]>,
-    /// Record-arm, right of solo, on a track that can record.
+    /// Mute and solo: in the same columns at every depth.
+    pub buttons: [Rect; 2],
+    /// Record-arm, right of solo, on a track that can record and is not frozen; its room
+    /// stays empty on the others.
     pub arm: Option<Rect>,
-    pub meter: Rect,
-    /// Line 2: the input the track records from, which opens the menu of inputs.
+    /// The pan's knob, between R and the level: dragged, a double click centres it.
+    pub pan: Option<Rect>,
+    /// The level block, the meter and the volume in one; under 20 points wide it is the
+    /// thin meter, the row's height.
+    pub level: Rect,
+    /// The clip mark in the level block; a click clears it.
+    pub clip: Rect,
+    /// Where the volume is written under the level while it is pointed at or held, in a
+    /// row of two lines whose level is a block.
+    pub value: Option<Rect>,
+    /// Opens the list of the track's fx (`fxlist.rs`); none on a click track.
+    pub fx: Option<Rect>,
+    /// What the track gets and sends; none on a click track.
+    pub io: Option<Rect>,
+    /// The input an armed track records from, which opens the menu of inputs.
     pub input: Option<Rect>,
-    pub freeze: Option<Rect>,
     /// On a track with an instrument plug-in: opens the instrument's window.
     pub instrument: Option<Rect>,
-    /// The chip that counts the track's fx and opens their list (`fxlist.rs`); none on a
-    /// click track.
-    pub fx: Option<Rect>,
-    /// The pan, as on the mixer strip in small: dragged sideways, a double click centres it.
-    pub pan: Option<Rect>,
-    /// The channel format as a sign, one circle or two; a click switches it.
-    pub format: Option<Rect>,
-    /// Mix's volume: the strip's fader on its side, dragged sideways; a double click puts it
-    /// back to 0 dB.
-    pub volume: Option<Rect>,
-    /// Mix's sends: a chip that counts them; a click shows the track's path in the mixer.
-    pub sends: Option<Rect>,
-    /// Mix's output, on a track at the top of the tree: where it goes, the master or
-    /// outputs of its own; a click asks in the palette.
-    pub output: Option<Rect>,
+    /// Shows and hides the automation rows.
+    pub auto_rows: Option<Rect>,
     /// How the track plays its automation (off, read, touch, latch), when it has lanes; a
     /// click steps on to the next (X-7).
     pub automation: Option<Rect>,
     /// The control that shows and hides a track's take lanes, when it has takes.
     pub takes: Option<Rect>,
+    /// On a folder: whether the tracks inside it are edited as one (D-7).
+    pub as_one: Option<Rect>,
+    /// Not on an armed track.
+    pub freeze: Option<Rect>,
+    /// The channel format as a sign, one circle or two; a click switches it.
+    pub format: Option<Rect>,
+    /// At the end of the last line shown, while buttons are wrapped out of sight: where it
+    /// is and how many they are.
+    pub more: Option<(Rect, usize)>,
+    /// The least height at which the row shows every button.
+    pub full_h: f32,
     /// After the name, the pins of the conversations on the track (`comments.rs`), when
     /// it has any: the name gives way to them.
     pub comments: Option<Rect>,
 }
 
 impl HeaderLayout {
+    /// Whether the level is the thin meter, dragged up and down.
+    pub fn thin(&self) -> bool {
+        self.level.width() < 20.0
+    }
+
     /// The place of the table of gestures at `p` in this header, in the order a press is
     /// given out: the takes control, which is not in this list, is asked before.
     fn place_at(&self, p: Pos2) -> Place {
         let on = |r: Option<Rect>| r.is_some_and(|r| r.contains(p));
-        let [mute, solo] = self.buttons.map_or([None; 2], |b| b.map(Some));
+        let [mute, solo] = self.buttons.map(Some);
         let parts = [
             (self.pan, headers::PAN),
-            (self.volume, headers::VOLUME),
-            (self.sends, headers::SENDS),
-            (self.output, headers::OUTPUT),
+            (Some(self.clip), headers::CLIP),
+            (Some(self.level), headers::LEVEL),
+            (self.more.map(|(r, _)| r), headers::MORE),
             (self.freeze, headers::FREEZE),
             (self.instrument, headers::INSTRUMENT),
-            (self.fx, headers::FX_CHIP),
+            (self.fx, headers::FX),
+            (self.io, headers::IO),
             (self.as_one, headers::AS_ONE),
             (mute, headers::MUTE),
             (solo, headers::SOLO),
             (self.arm, headers::ARM),
             (self.format, headers::FORMAT),
+            (self.auto_rows, headers::AUTO_ROWS),
             (self.automation, headers::AUTO_MODE),
             (self.input, headers::INPUT),
             (Some(self.name), headers::NAME),
@@ -122,43 +214,16 @@ impl HeaderLayout {
     }
 }
 
-/// The height from which a track's header has its second line: two lines of 16 points, 4
-/// apart, 3 clear of the top and of the grip at the lower edge.
-pub(crate) const TWO_LINES: f32 = 46.0;
-const BUTTON: egui::Vec2 = egui::vec2(18.0, 16.0);
-const INPUT_W: f32 = 44.0;
-/// The pan's knob with its position beside it, and its ring alone where the line is short.
-const PAN_W: f32 = kit::knob::Knob::Header.width();
-const PAN_RING_W: f32 = kit::knob::Knob::Header.ring() + 2.0;
-/// Not an action: the chip's press opens the list of the track's fx.
-const FX_LIST: &str = "the fx list";
-/// The fx chip: "fx" and how many. As wide as leaves the pan and the format their room
-/// after it in a header of a track at the top of the tree.
-const FX_W: f32 = 20.0;
-/// How far the pointer goes from hard left to hard right: the length of the groove on a
-/// mixer strip, so that the pan moves under the hand as it does there.
-/// Room for the format's sign: one circle for mono, two through each other for stereo.
-const FORMAT_W: f32 = 16.0;
-const TAKES_W: f32 = 30.0;
-/// Room for "touch" and "latch", in the 10-point type they are drawn in.
-const AUTO_W: f32 = 30.0;
-/// Mix's sends chip, as the fx chip: the path icon and "2", or "+" while there are none.
-const SENDS_W: f32 = 24.0;
-/// Mix's output: "→ Master", or the outputs of its own.
-const OUTPUT_W: f32 = 44.0;
-/// How much wider the output grows where the line has room.
-const OUTPUT_GROWS: f32 = 32.0;
-
 /// The pieces a header shows (the design page, section `headers`): one of three sets, the
-/// setting `headers`, which a layout holds too.
+/// setting `headers`, which a layout holds too. The header of Track Headers Compared
+/// (`#try`) is one for all three, laid out by the row's height and the headers' width;
+/// whether the sets stay is asked, and until it is answered the setting is kept and
+/// changes nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HeaderSet {
-    /// What a track is connected to: the input, freeze, the instrument, fx, pan, format.
     #[default]
     Record,
-    /// How it sounds: the instrument, fx and pan, without the input, freeze or format.
     Mix,
-    /// One line, M, S and R alone, for many low rows.
     Compact,
 }
 
@@ -187,171 +252,191 @@ impl HeaderSet {
     }
 }
 
-/// The layout of the header of a row spanning `y0..y0 + h` whose header ends at `right`,
-/// at `depth` in the tree. `folder` says whether it has tracks inside, `takes` whether the
-/// track has takes, `records` whether it can record (it is not a click track), `autos`
-/// whether it has automation lanes, `instrument` whether its chain has an instrument
-/// plug-in.
-#[allow(clippy::too_many_arguments)]
-fn header_layout(
-    track: TrackId,
-    right: f32,
-    y0: f32,
-    h: f32,
-    depth: usize,
-    folder: bool,
-    takes: bool,
-    records: bool,
-    autos: bool,
-    instrument: bool,
-    set: HeaderSet,
-) -> HeaderLayout {
-    let left = right + 1.0 - HEADER_W;
-    let y1 = y0 + h - 1.0;
-    // Compact keeps to one line however tall the row is: a set never changes a height.
-    let two_lines = h >= TWO_LINES && set != HeaderSet::Compact;
-    // The two lines sit together in the middle of the row above the grip.
-    let middle = y0 + (h - GRIP) * 0.5;
-    let cy = if two_lines { middle - 10.0 } else { (y0 + y1) * 0.5 };
-    let indent = left + 8.0 + depth as f32 * 12.0;
-    let triangle = Rect::from_center_size(pos2(indent + 11.0, cy), egui::vec2(14.0, 20.0));
-    let at = |x: f32, cy: f32| Rect::from_center_size(pos2(right - METER_ROOM - 18.0 - x, cy), BUTTON);
-    let buttons = (h >= 20.0).then(|| [at(44.0, cy), at(22.0, cy)]);
-    let arm = buttons.filter(|_| records).map(|_| at(0.0, cy));
-    let as_one = buttons.filter(|_| folder && set != HeaderSet::Compact).map(|_| at(66.0, cy));
-    let name_left = indent + 18.0;
-    let name_right = as_one.or(buttons.map(|b| b[0])).map_or(right - 7.0, |b| b.left() - 4.0);
-    let (top, bottom) = if two_lines { (cy - 11.0, cy + 11.0) } else { (y0, y1) };
-    let name = Rect::from_min_max(pos2(name_left, top), pos2(name_right.max(name_left), bottom));
-    let meter = meter_strip(right, y0, y1);
+/// What the layout of a header goes by, of its track.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Facts {
+    /// How deep in folders it is.
+    pub depth: usize,
+    /// It has tracks inside it.
+    pub folder: bool,
+    pub takes: bool,
+    /// It can record: it is not a click track.
+    pub records: bool,
+    pub armed: bool,
+    pub frozen: bool,
+    /// How wide the automation's mode word is; none on a track without automation lanes.
+    pub mode_w: Option<f32>,
+    pub instrument: bool,
+    /// How wide the input is, with its name.
+    pub input_w: f32,
+}
+
+/// A button of the lines under line 1, or the automation's two as one: they wrap together.
+#[derive(Clone, Copy, PartialEq)]
+enum Slot {
+    Fx,
+    Io,
+    Input,
+    Instrument,
+    Auto,
+    Takes,
+    AsOne,
+    Freeze,
+    Format,
+    More(usize),
+}
+
+/// Where buttons of `widths` stand in lines `room` wide, each as its line and how far
+/// along it: one that does not fit after another begins the next line.
+fn flow(widths: impl Iterator<Item = f32>, room: f32) -> Vec<(usize, f32)> {
+    let (mut line, mut x) = (0, 0.0);
+    widths
+        .map(|w| {
+            if x > 0.0 && x + w > room {
+                (line, x) = (line + 1, 0.0);
+            }
+            let at = (line, x);
+            x += w + button::HEAD_GAP;
+            at
+        })
+        .collect()
+}
+
+/// The layout of the header of a row spanning `y0..y0 + h`, in a column of headers `width`
+/// wide that begins at `left`.
+fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f32, facts: Facts) -> HeaderLayout {
+    let (left, width, y0) = (left.round(), width.round(), y0.round());
+    let right = left + width;
+    // A row lower than a line has it in its middle.
+    let top = y0 + if h >= MIN_TRACK_H { LINE_1 } else { ((h - 1.0 - LETTER.y) * 0.5).floor().max(0.0) };
+    let (level_w, pan) = fit(width);
+    let level = match level_w < 20.0 {
+        // The thin meter is the row's height, clear of the grip at the lower edge.
+        true => Rect::from_min_max(
+            pos2(right - AFTER_LEVEL - level_w, top),
+            pos2(right - AFTER_LEVEL, (y0 + h - 4.0).max(top + LETTER.y)),
+        ),
+        false => Rect::from_min_size(pos2(right - AFTER_LEVEL - level_w, top), egui::vec2(level_w, level::H)),
+    };
+    // Where line 1's controls and the lines of buttons end.
+    let (end, letters) = columns(left, width);
+    let pan = pan.then(|| Rect::from_min_max(pos2(end - 18.0, top - 1.0), pos2(end, top + LETTER.y + 1.0)));
+    let letter = |n: usize| Rect::from_min_size(pos2(letters[n], top), LETTER);
+    let buttons = [letter(0), letter(1)];
+    let arm = (facts.records && !facts.frozen).then(|| letter(2));
+    let start = indent(left, facts.depth);
+    let triangle = Rect::from_min_size(pos2(start, top), egui::vec2(16.0, 16.0));
+    // A folder's lines begin under its triangle; another track's a little further in.
+    let lines_left = if facts.folder { start } else { start + 4.0 };
+    let name_left = if facts.folder { triangle.right() + 5.0 } else { lines_left };
+    let name_right = (buttons[0].left() - LETTER_GAP).max(name_left);
+    let name = Rect::from_min_max(pos2(name_left, top - 1.0), pos2(name_right, top + LETTER.y + 1.0));
+    let two_lines = h >= TWO_LINES;
+    let value = (two_lines && level_w >= level::MID)
+        .then(|| Rect::from_min_size(pos2(level.left(), y0 + LINE_2 + 4.0), egui::vec2(level_w, level::VALUE_H)));
     let mut layout = HeaderLayout {
         track,
-        rect: Rect::from_min_max(pos2(left, y0), pos2(right, y1)),
+        rect: Rect::from_min_max(pos2(left, y0), pos2(right - 1.0, y0 + h - 1.0)),
         two_lines,
         triangle,
         name,
-        as_one,
         buttons,
         arm,
-        meter,
-        input: None,
-        freeze: None,
-        instrument: None,
+        pan,
+        level,
+        clip: level::clip_mark(level),
+        value,
         fx: None,
-        pan: None,
-        format: None,
-        volume: None,
-        sends: None,
-        output: None,
+        io: None,
+        input: None,
+        instrument: None,
+        auto_rows: None,
         automation: None,
         takes: None,
+        as_one: None,
+        freeze: None,
+        format: None,
+        more: None,
+        full_h: MIN_TRACK_H,
         comments: None,
     };
-    if !two_lines {
+    // The buttons, in the order the lines hold them. A click track has neither fx nor io.
+    let auto_w = button::HEAD_W + facts.mode_w.unwrap_or(0.0);
+    let slots: Vec<(Slot, f32)> = [
+        (facts.records, Slot::Fx, button::HEAD_W),
+        (facts.records, Slot::Io, button::HEAD_W),
+        (facts.records && facts.armed, Slot::Input, facts.input_w),
+        (facts.instrument, Slot::Instrument, button::HEAD_W),
+        (true, Slot::Auto, auto_w),
+        (facts.takes, Slot::Takes, button::HEAD_W),
+        (facts.folder, Slot::AsOne, button::HEAD_W),
+        // A frozen track keeps it whatever else: it is the way back.
+        (!facts.armed || facts.frozen, Slot::Freeze, button::HEAD_W),
+        (true, Slot::Format, button::HEAD_W),
+    ]
+    .into_iter()
+    .filter(|(there, ..)| *there)
+    .map(|(_, slot, w)| (slot, w))
+    .collect();
+    let room = end - lines_left;
+    let all = flow(slots.iter().map(|(_, w)| *w), room);
+    let lines = all.last().map_or(0, |(line, _)| line + 1);
+    layout.full_h = height_for(lines);
+    let shown = lines_in(h);
+    if shown == 0 {
         return layout;
     }
-    let cy = middle + 10.0;
-    let mut end = meter.left() - 4.0;
-    // The takes control is under the buttons, and the rest makes way for it.
-    if takes {
-        let r = Rect::from_min_max(pos2(right - METER_ROOM - 9.0 - TAKES_W, cy - 6.0), pos2(right - METER_ROOM - 9.0, cy + 6.0));
-        layout.takes = Some(r);
-        end = r.left() - 4.0;
-    }
-    // Left to right under the name; more controls go in this list.
-    let x = std::cell::Cell::new(name_left);
-    let place = |w: f32| {
-        let r = Rect::from_min_max(pos2(x.get(), cy - BUTTON.y * 0.5), pos2(x.get() + w, cy + BUTTON.y * 0.5));
-        x.set(r.right() + 4.0);
-        (r.right() <= end).then_some(r)
+    // A row that hides lines ends its last one in "+n": as many buttons give way as it
+    // takes for that to stand on a line that shows.
+    let (slots, places) = match lines <= shown {
+        true => (slots, all),
+        false => (0..slots.len())
+            .rev()
+            .find_map(|kept| {
+                let more = (Slot::More(slots.len() - kept), button::head_more_width(slots.len() - kept));
+                let with: Vec<(Slot, f32)> = slots[..kept].iter().copied().chain([more]).collect();
+                let places = flow(with.iter().map(|(_, w)| *w), room);
+                places.last().is_some_and(|(line, _)| *line < shown).then_some((with, places))
+            })
+            .unwrap_or_default(),
     };
-    // A click track keeps the input's room empty, so that F and the pan line up.
-    // Mix leaves out what a track is connected to; it starts with what it sounds through.
-    let record = set == HeaderSet::Record;
-    if record {
-        layout.input = place(INPUT_W).filter(|_| records);
-        layout.freeze = place(BUTTON.x);
+    for ((slot, w), (line, x)) in slots.into_iter().zip(places) {
+        let min = pos2(lines_left + x, y0 + LINE_2 + line as f32 * LINE_STEP);
+        let rect = Rect::from_min_size(min, egui::vec2(w, button::HEAD_H));
+        match slot {
+            Slot::Fx => layout.fx = Some(rect),
+            Slot::Io => layout.io = Some(rect),
+            Slot::Input => layout.input = Some(rect),
+            Slot::Instrument => layout.instrument = Some(rect),
+            Slot::Auto => {
+                let icon = Rect::from_min_size(min, egui::vec2(button::HEAD_W, button::HEAD_H));
+                layout.auto_rows = Some(icon);
+                layout.automation = facts.mode_w.map(|_| Rect::from_min_max(icon.right_top(), rect.max));
+            }
+            Slot::Takes => layout.takes = Some(rect),
+            Slot::AsOne => layout.as_one = Some(rect),
+            Slot::Freeze => layout.freeze = Some(rect),
+            Slot::Format => layout.format = Some(rect),
+            Slot::More(n) => layout.more = Some((rect, n)),
+        }
     }
-    if instrument {
-        layout.instrument = place(BUTTON.x);
-    }
-    if set == HeaderSet::Mix {
-        mix_line(&mut layout, &place, x.get(), end, records, autos, depth == 0);
-        return layout;
-    }
-    // Then the fx chip, the pan, the format and the automation mode. Where they do not all
-    // fit, the format, which is set once (and is in the Track menu), goes first; then the
-    // chip, whose list the mixer has too; then the pan's text, its ring staying; then the
-    // pan; the mode, used while playing, stays longest.
-    let fits = |widths: &[f32]| x.get() + widths.iter().map(|w| w + 4.0).sum::<f32>() - 4.0 <= end;
-    let mode: &[f32] = if autos { &[AUTO_W] } else { &[] };
-    let all = |first: &[f32]| fits(&[first, mode].concat());
-    // The chip goes before the pan does; where not even the ring has room, the chip takes
-    // what is left before the mode.
-    // A click track keeps its room empty, as the input's.
-    if all(&[FX_W, PAN_W]) || (!all(&[PAN_RING_W]) && all(&[FX_W])) {
-        layout.fx = place(FX_W).filter(|_| records);
-    }
-    let pan_w = [PAN_W, PAN_RING_W].into_iter().find(|w| all(&[*w]));
-    let format = record && pan_w == Some(PAN_W) && all(&[PAN_W, FORMAT_W]);
-    layout.pan = pan_w.and_then(&place);
-    layout.format = format.then(|| place(FORMAT_W)).flatten();
-    layout.automation = autos.then(|| place(AUTO_W)).flatten();
     layout
 }
 
-/// Mix's second line from `x`, after the instrument: the fx chip, the volume, the pan, the
-/// sends, the automation mode and, on a track at the top of the tree (`top`), the output.
-/// What does not fit before `end` gives way: the sends, then the output, the volume, the
-/// pan's text, the pan and the fx chip; the mode stays longest. A click track keeps the
-/// room of the chip and the sends empty, as Record keeps the input's.
-fn mix_line(
-    layout: &mut HeaderLayout,
-    place: &dyn Fn(f32) -> Option<Rect>,
-    x: f32,
-    end: f32,
-    records: bool,
-    autos: bool,
-    top: bool,
-) {
-    let (mut fx, mut volume, mut sends, mut output) = (true, true, true, top);
-    let mut pan_w = Some(PAN_W);
-    let widths = |fx: bool, volume: bool, pan_w: Option<f32>, sends: bool, output: bool| {
-        let all = [
-            fx.then_some(FX_W),
-            volume.then_some(kit::fader::HEADER_W),
-            pan_w,
-            sends.then_some(SENDS_W),
-            autos.then_some(AUTO_W),
-            output.then_some(OUTPUT_W),
-        ];
-        all.into_iter().flatten().map(|w| w + 4.0).sum::<f32>() - 4.0
-    };
-    while x + widths(fx, volume, pan_w, sends, output) > end {
-        if sends {
-            sends = false;
-        } else if output {
-            output = false;
-        } else if volume {
-            volume = false;
-        } else if pan_w == Some(PAN_W) {
-            pan_w = Some(PAN_RING_W);
-        } else if pan_w.is_some() {
-            pan_w = None;
-        } else if fx {
-            fx = false;
-        } else {
-            break;
-        }
+/// The input of an audio track as its header has room for it: "2", "7–8".
+fn input_short(input: Input) -> String {
+    match input.count {
+        1 => input.first.to_string(),
+        n => format!("{}–{}", input.first, input.first + n - 1),
     }
-    // The output takes what room is left, up to a name the length of "Bus 12".
-    let output_w = OUTPUT_W + (end - x - widths(fx, volume, pan_w, sends, output)).clamp(0.0, OUTPUT_GROWS);
-    layout.fx = fx.then(|| place(FX_W)).flatten().filter(|_| records);
-    layout.volume = volume.then(|| place(kit::fader::HEADER_W)).flatten();
-    layout.pan = pan_w.and_then(place);
-    layout.sends = sends.then(|| place(SENDS_W)).flatten().filter(|_| records);
-    layout.automation = autos.then(|| place(AUTO_W)).flatten();
-    layout.output = output.then(|| place(output_w)).flatten();
+}
+
+/// `name` cut to what a header writes of an input, ending in "…" where it is longer.
+fn cut_short(name: &str) -> String {
+    match name.chars().count() > INPUT_CHARS {
+        true => name.chars().take(INPUT_CHARS - 1).chain(['…']).collect(),
+        false => name.to_string(),
+    }
 }
 
 /// A MIDI input as the header has room for it: "MIDI", "MIDI 2" for a channel, or the port.
@@ -392,23 +477,18 @@ impl App {
     pub(crate) fn header_layout(&self, lanes: Rect, row: &Row) -> HeaderLayout {
         let y0 = lanes.top() + row.top - self.scroll_y;
         let track = self.session.project().track(row.track);
-        let (takes, records) = track.map_or((false, true), |t| (t.has_takes(), !t.is_click()));
-        let folder = track.is_some_and(|t| !t.children.is_empty());
-        let autos = track.is_some_and(|t| !t.automation.lanes.is_empty());
-        let instrument = self.instrument_of(row.track).is_some();
-        let mut layout = header_layout(
-            row.track,
-            lanes.left() - 1.0,
-            y0,
-            row.h,
-            row.depth,
-            folder,
-            takes,
-            records,
-            autos,
-            instrument,
-            self.header_set(),
-        );
+        let facts = Facts {
+            depth: row.depth,
+            folder: track.is_some_and(|t| !t.children.is_empty()),
+            takes: track.is_some_and(|t| t.has_takes()),
+            records: track.is_none_or(|t| !t.is_click()),
+            armed: track.is_some_and(|t| t.props.armed),
+            frozen: track.is_some_and(|t| t.props.freeze.is_some()),
+            mode_w: track.filter(|t| !t.automation.lanes.is_empty()).map(|t| button::head_word_width(t.automation.mode.name())),
+            instrument: self.instrument_of(row.track).is_some(),
+            input_w: track.map_or(0.0, |t| button::head_input_width(&self.input_shown(t))),
+        };
+        let mut layout = header_layout(row.track, lanes.left() - self.header_w, self.header_w, y0, row.h, facts);
         let pins = self.header_pins(row.track);
         if pins > 0 {
             let room = pins as f32 * kit::comment::STEP + 1.0;
@@ -419,6 +499,64 @@ impl App {
             layout.comments = Some(Rect::from_min_size(pos2(left, top), egui::vec2(room, kit::comment::ROOM.y)));
         }
         layout
+    }
+
+    /// What a header writes of the input `track` records from: the channels of an audio
+    /// input, or what a track that takes MIDI hears, cut to the header's room.
+    fn input_shown(&self, track: &moody_model::Track) -> String {
+        match &track.props.midi_in {
+            Some(midi) => cut_short(&self.midi_in_label(midi)),
+            None => input_short(track.props.input.unwrap_or(DEFAULT_INPUT)),
+        }
+    }
+
+    /// The headers' right edge when `p` is on it: the grip that sets their width, beside
+    /// the tracks' rows.
+    pub(crate) fn edge_at(&self, lanes: Rect, p: Pos2) -> bool {
+        let rows = lanes.top() + self.rows_height() - self.scroll_y;
+        p.x >= lanes.left() - EDGE && p.x < lanes.left() && p.y >= lanes.top() && p.y < rows.min(lanes.bottom())
+    }
+
+    /// A press on the headers' right edge: a second one soon after the first puts the
+    /// width back to the default; else it begins a drag.
+    pub(super) fn press_header_edge(&mut self, f: &Frame, p: Pos2) -> bool {
+        if !self.edge_at(f.lanes, p) || self.rename.is_some() {
+            return false;
+        }
+        self.press_on(headers::EDGE);
+        match self.edge_click.take() {
+            Some(at) if f.now - at < 0.5 => {
+                self.does(Kind::Double);
+                self.header_w = HEADER_W;
+            }
+            _ => {
+                self.edge_click = Some(f.now);
+                self.press = Press::HeaderEdge { at: p.x, base: self.header_w };
+            }
+        }
+        true
+    }
+
+    /// Follows a drag of the headers' right edge.
+    pub(super) fn drag_header_edge(&mut self, p: Pos2) {
+        let Press::HeaderEdge { at, base } = self.press else { return };
+        // It holds from the press: there is no distance to start it.
+        self.does(Kind::Drag);
+        self.header_w = (base + p.x - at).round().clamp(MIN_HEADER_W, MAX_HEADER_W);
+        if (p.x - at).abs() > 2.0 {
+            self.edge_click = None;
+        }
+    }
+
+    /// Whether the clip mark of the header of `track` is lit: it has clipped since the mark
+    /// was last clicked.
+    pub fn header_clipped(&self, track: TrackId) -> bool {
+        self.clipped.contains(&track)
+    }
+
+    /// How wide the track headers are.
+    pub fn header_width(&self) -> f32 {
+        self.header_w
     }
 
     /// The set of pieces the headers show: the setting `headers`.
@@ -438,7 +576,7 @@ impl App {
 
     /// The track whose header's lower edge is under `p`: the grip that sets its height.
     pub(crate) fn grip_at(&self, lanes: Rect, p: Pos2) -> Option<TrackId> {
-        if p.x >= lanes.left() || p.x < lanes.left() - HEADER_W || p.y < lanes.top() {
+        if p.x >= lanes.left() || p.x < lanes.left() - self.header_w || p.y < lanes.top() {
             return None;
         }
         let y = p.y - lanes.top() + self.scroll_y;
@@ -484,8 +622,10 @@ impl App {
         let tracks = tracks.clone();
         // It holds from the press: there is no distance to start it.
         self.does(Kind::Drag);
-        // Near the default it lands on it, and the tracks have no height of their own.
+        // Near the default it lands on it, and the tracks have no height of their own; near
+        // one, two and three whole lines it lands on those.
         let default = (h - self.track_h).abs() < 2.0;
+        let h = SNAPS.into_iter().find(|snap| (h - snap).abs() < SNAP).unwrap_or(h);
         for id in tracks {
             match default {
                 true => self.track_scale.remove(&id),
@@ -689,17 +829,22 @@ impl App {
         };
         let track = head.track;
         self.press_on(head.place_at(p));
-        // The pan and the volume are their own whatever is held: ⇧ makes a drag finer, as on
-        // the strip.
+        // The pan, the level and its clip mark are their own whatever is held: ⇧ makes a
+        // drag finer, as on the strip.
         if head.pan.is_some_and(|r| r.contains(p)) {
-            return self.press_pan(track, p, f.now, false);
+            return self.press_pan(track, p, f.now, None);
         }
-        if head.volume.is_some_and(|r| r.contains(p)) {
-            return self.press_pan(track, p, f.now, true);
+        if head.clip.contains(p) {
+            self.does(Kind::Click);
+            self.clipped.remove(&track);
+            return;
+        }
+        if head.level.contains(p) {
+            return self.press_pan(track, p, f.now, Some(&head));
         }
         // M, S and R switch at the press, and a swipe carries the state over others of their
         // kind. ⌘ on S solos the track alone; on M and R it is a plain press (⇧ selects).
-        let [mute, solo] = head.buttons.map_or([None; 2], |b| b.map(Some));
+        let [mute, solo] = head.buttons.map(Some);
         let on = |r: Option<Rect>| r.is_some_and(|r| r.contains(p));
         if on(solo) && mods.command && !mods.shift {
             self.does(Kind::Click);
@@ -722,9 +867,11 @@ impl App {
             (solo, "track.toggle_solo"),
             (head.arm, "track.toggle_arm"),
             (head.format, "track.set_format"),
+            (head.auto_rows, "automation.toggle"),
             (head.automation, "automation.set_mode"),
-            (head.sends, crate::commands::SHOW_PATH),
-            (head.output, "track.set_output"),
+            // Until the io list is built: what the track sends to, in the mixer.
+            (head.io, crate::commands::SHOW_PATH),
+            (head.more.map(|(r, _)| r), MORE_LINES),
         ];
         let button = buttons.iter().find(|(r, _)| r.is_some_and(|r| r.contains(p))).map(|(_, action)| *action);
         let on_input = head.input.is_some_and(|r| r.contains(p));
@@ -760,9 +907,11 @@ impl App {
                 self.run_command("track.open_instrument", json!({ "track": track.to_string() }))
             }
             Some(FX_LIST) if plain => self.toggle_fx_list(track, head.fx.unwrap_or(Rect::NOTHING)),
-            // Commands of the window, or asked in the palette.
-            Some(command @ (crate::commands::SHOW_PATH | "track.set_output")) if plain => {
-                self.run_menu_with(command, Value::Null)
+            // A command of the window.
+            Some(crate::commands::SHOW_PATH) if plain => self.run_menu_with(crate::commands::SHOW_PATH, Value::Null),
+            // The view's, as a drag of the lower edge: its own row, tall enough for every line.
+            Some(MORE_LINES) if plain => {
+                self.track_scale.insert(track, head.full_h.max(self.height_of(track)) / self.track_h);
             }
             Some("automation.set_mode") if plain => {
                 let mode = self.session.project().track(track).map_or(AutoMode::Read, |t| t.automation.mode.next());
@@ -839,7 +988,7 @@ impl App {
         }
         let row = f.track_at(self, p).and_then(|track| f.rows.iter().position(|r| r.0 == track))?;
         let head = self.header_at(f.lanes, row)?;
-        let [mute, solo] = head.buttons.map_or([None; 2], |b| b.map(Some));
+        let [mute, solo] = head.buttons.map(Some);
         let button = match action {
             "track.set_mute" => mute,
             "track.set_solo" => solo,
@@ -858,13 +1007,13 @@ impl App {
         self.header_at(f.lanes, row).filter(|h| h.pan.is_some_and(|r| r.contains(p))).map(|h| h.track)
     }
 
-    /// Whether `p` is on a header's volume (the Mix headers).
-    pub(super) fn volume_at(&self, f: &Frame, p: Pos2) -> bool {
+    /// The header whose level block is under `p`.
+    pub(super) fn level_at(&self, f: &Frame, p: Pos2) -> Option<HeaderLayout> {
         if p.x >= f.lanes.left() || p.y < f.lanes.top() {
-            return false;
+            return None;
         }
-        let row = f.track_at(self, p).and_then(|track| f.rows.iter().position(|r| r.0 == track));
-        row.and_then(|row| self.header_at(f.lanes, row)).is_some_and(|h| h.volume.is_some_and(|r| r.contains(p)))
+        let row = f.track_at(self, p).and_then(|track| f.rows.iter().position(|r| r.0 == track))?;
+        self.header_at(f.lanes, row).filter(|h| h.level.contains(p))
     }
 
     /// The pan works on `track` alone, as the mixer's does: several tracks dragged to one
@@ -874,10 +1023,11 @@ impl App {
         self.track_anchor = Some(track);
     }
 
-    /// A press on a header's pan, or with `gain` its volume: a second one soon after the
-    /// first centres it or puts it back to 0 dB, as on the mixer strip; else a drag begins
-    /// from where it stands, or where its automation has it.
-    fn press_pan(&mut self, track: TrackId, p: Pos2, now: f64, gain: bool) {
+    /// A press on a header's pan, or on the level block of `level`: a second one soon after
+    /// the first centres it or puts the volume back to 0 dB, as on the mixer strip; else a
+    /// drag begins from where it stands, or where its automation has it.
+    fn press_pan(&mut self, track: TrackId, p: Pos2, now: f64, level: Option<&HeaderLayout>) {
+        let gain = level.is_some();
         let (owner, target) = (AutoOwner::Track(track), if gain { AutoTarget::Gain } else { AutoTarget::Pan });
         if self.pan_click.second((track, gain), now) {
             self.does(Kind::Double);
@@ -890,11 +1040,16 @@ impl App {
             }
         } else {
             let orig = self.shown_value(owner, &target).unwrap_or(0.0);
+            // The whole law over the block's width, or up the thin meter's height.
+            let gain = level.map(|head| match head.thin() {
+                true => LevelDrag { span: head.level.height().max(level::LEAST_RISE), up: true },
+                false => LevelDrag { span: head.level.width().max(level::LEAST_SPAN), up: false },
+            });
             self.press = Press::Pan { track, at: p, orig, gain };
         }
     }
 
-    /// Follows a drag of a header's pan or volume: one undo step, finer while ⇧ is held,
+    /// Follows a drag of a header's pan or level: one undo step, finer while ⇧ is held,
     /// written to its lane in a pass or kept where its automation has it (X-7).
     pub(super) fn drag_pan(&mut self, p: Pos2, fine: bool) {
         let Press::Pan { track, at, orig, gain } = self.press else { return };
@@ -910,9 +1065,9 @@ impl App {
         self.does_live(Kind::Drag, SHIFT);
         self.pan_only(track);
         let owner = AutoOwner::Track(track);
-        if gain {
-            // Right is louder, on the fader's law.
-            let db = kit::fader::header_dragged(orig, d.x);
+        if let Some(LevelDrag { span, up }) = gain {
+            // Right is louder on the block, up on the thin meter.
+            let db = level::dragged(orig, if up { -d.y } else { d.x }, span);
             if !self.automate(owner, &AutoTarget::Gain, db) {
                 self.preview("track.set_gain", json!({ "db": db }));
             }
@@ -926,35 +1081,46 @@ impl App {
     }
 
     /// The pan's knob, lit from the top to where the track stands, or where its automation
-    /// has it, with the position beside it in the strip's words. Centred, it is faint on a
-    /// row that is neither under the pointer nor selected: a row says what is unusual.
-    fn draw_pan(&self, d: &Paint, pan: Rect, row: Rect, track: &moody_model::Track) {
-        let held = matches!(self.press, Press::Pan { track: id, gain: false, .. } if id == track.id);
+    /// has it.
+    fn draw_pan(&self, d: &Paint, head_clip: &egui::Painter, layout: &HeaderLayout, track: &moody_model::Track) {
+        let Some(pan) = layout.pan else { return };
+        let held = matches!(self.press, Press::Pan { track: id, gain: None, .. } if id == track.id);
         let pointed = matches!(self.press, Press::None) && d.f.over.is_some_and(|p| pan.contains(p));
         let state = match (held, pointed) {
             (true, _) => kit::State::Press,
             (false, true) => kit::State::Hover,
             _ => kit::State::Rest,
         };
-        let selected = self.session.view().selection.tracks.contains(&track.id);
-        let quiet = !selected && !d.f.over.is_some_and(|p| row.contains(p));
         let at = self.shown_value(AutoOwner::Track(track.id), &AutoTarget::Pan).unwrap_or(track.props.pan);
-        kit::knob::pan(&d.head_clip, &self.theme, pan, kit::knob::Knob::Header, at as f32, state, quiet);
+        kit::knob::pan(head_clip, &self.theme, pan, kit::knob::Knob::Header, at as f32, state, false);
+        // Its position where the level's value shows: beside the knob it would push M, S
+        // and R out of their columns.
+        if let (Some(value), true) = (layout.value, held || pointed) {
+            let ink = if held { self.theme.text } else { self.theme.dim };
+            let font = FontId::monospace(level::VALUE_FONT);
+            head_clip.text(value.right_top(), egui::Align2::RIGHT_TOP, kit::knob::pan_text(at as f32), font, ink);
+        }
     }
 
-    /// Mix's volume: where the track's fader stands, or where its automation has it.
-    fn draw_volume(&self, d: &Paint, volume: Rect, row: Rect, track: &moody_model::Track) {
-        let held = matches!(self.press, Press::Pan { track: id, gain: true, .. } if id == track.id);
-        let pointed = matches!(self.press, Press::None) && d.f.over.is_some_and(|p| volume.contains(p));
+    /// The level block: the track's meter, its volume where the fader stands or where its
+    /// automation has it, and the volume in figures under it while it is pointed at or held.
+    fn draw_level(&self, d: &Paint, head_clip: &egui::Painter, layout: &HeaderLayout, track: &moody_model::Track) {
+        let held = matches!(self.press, Press::Pan { track: id, gain: Some(_), .. } if id == track.id);
+        let pointed = matches!(self.press, Press::None) && d.f.over.is_some_and(|p| layout.level.contains(p));
         let state = match (held, pointed) {
             (true, _) => kit::State::Press,
             (false, true) => kit::State::Hover,
             _ => kit::State::Rest,
         };
-        let selected = self.session.view().selection.tracks.contains(&track.id);
-        let quiet = !selected && !d.f.over.is_some_and(|p| row.contains(p));
-        let db = self.shown_value(AutoOwner::Track(track.id), &AutoTarget::Gain).unwrap_or(track.props.gain_db);
-        kit::fader::header(&d.head_clip, &self.theme, volume, db, state, quiet);
+        let volume = self.shown_value(AutoOwner::Track(track.id), &AutoTarget::Gain).unwrap_or(track.props.gain_db);
+        let loudest = |db: [f32; 2]| db[0].max(db[1]);
+        let (now, hold) =
+            self.meter(track.id).map_or((crate::meter::FLOOR, crate::meter::FLOOR), |m| (loudest(m.db), loudest(m.hold)));
+        let shown = level::Level { now, hold, clip: self.clipped.contains(&track.id), volume };
+        level::draw(head_clip, &self.theme, layout.level, &shown, state);
+        if let (Some(value), true) = (layout.value, held || pointed) {
+            level::value(head_clip, &self.theme, value.right_top(), volume, held);
+        }
     }
 
     /// A click on a header, let go without a drag: it selects just that track, and a
@@ -984,119 +1150,130 @@ impl App {
         self.act("track.move_to", json!({ "parent": parent, "index": drop.index }));
     }
 
-    /// A track's header: its background, colour, fold triangle, name, buttons, meter and
-    /// line 2.
+    /// A track's header: its background, colour, fold triangle, name, M S R, the pan, the
+    /// level and the lines of buttons.
     pub(super) fn draw_header(&self, d: &Paint, t: &TrackRow, layout: &HeaderLayout) {
-        let (head_clip, rect, lanes) = (&d.head_clip, d.f.rect, d.f.lanes);
+        let (rect, lanes) = (d.f.rect, d.f.lanes);
         let (track, props, (y0, y1)) = (t.track, &t.track.props, (t.y0, t.y1));
         let track_selected = self.session.view().selection.tracks.contains(&track.id);
         let head = if track_selected { self.theme.selected } else { self.theme.panel };
-        // What an unlit button is filled with: the line colour is the selected header's own.
-        let quiet = self.theme.quiet_on(track_selected);
-        head_clip.rect_filled(Rect::from_min_max(pos2(rect.left(), y0), pos2(lanes.left() - 1.0, y1 - 1.0)), 0.0, head);
+        let ground = Rect::from_min_max(pos2(rect.left(), y0), pos2(lanes.left() - 1.0, y1 - 1.0));
+        d.head_clip.rect_filled(ground, 0.0, head);
         // A line of the History window under the pointer lights the tracks it touched.
         if self.history_shown() && self.history.lit.contains(&track.id) {
-            let ring = Rect::from_min_max(pos2(rect.left(), y0), pos2(lanes.left() - 1.0, y1 - 1.0));
-            head_clip.rect_stroke(ring, 0.0, egui::Stroke::new(1.5, self.theme.accent), egui::StrokeKind::Inside);
+            d.head_clip.rect_stroke(ground, 0.0, egui::Stroke::new(1.5, self.theme.accent), egui::StrokeKind::Inside);
         }
         // At the header's edge, square and the row's full height, as the header's background.
         let x = bar_x(rect.left(), t.depth);
-        head_clip.rect_filled(
+        d.head_clip.rect_filled(
             Rect::from_min_max(pos2(x, y0), pos2(x + BAR_W, y1 - 1.0)),
             0.0,
             tint(t.colour, 1.0, self.theme.bg),
         );
-        self.draw_group_mark(head_clip, rect.left(), t);
+        self.draw_group_mark(&d.head_clip, rect.left(), t);
+        // The controls keep to their row: a low one cuts its lines off, and never draws
+        // them over the row below.
+        let head_clip = &d.head_clip.with_clip_rect(ground.intersect(d.head_clip.clip_rect()));
         if !track.children.is_empty() {
             let open = !self.session.view().folded.contains(&track.id);
-            kit::button::disclosure(head_clip, layout.triangle.center(), open, self.theme.dim);
+            button::disclosure(head_clip, layout.triangle.center(), open, self.theme.dim);
         }
         self.draw_header_name(head_clip, t, layout.name);
-        if let Some(buttons) = layout.buttons {
-            let states = [("M", props.mute, self.theme.muted), ("S", props.solo, self.theme.solo)];
-            let arm = layout.arm.map(|r| (r, ("R", props.armed, self.theme.armed)));
-            // The pointer lifts a button only while nothing is held: not in passing with a drag.
-            let pointer = d.f.hover.filter(|_| matches!(self.press, Press::None));
-            for (button, (label, on, lit)) in buttons.into_iter().zip(states).chain(arm) {
-                let look = self.theme.letter_button(State::at(button, pointer, d.f.down), on.then_some(lit));
-                kit::button::letter(head_clip, button, label, look);
-            }
-            if let Some(button) = layout.as_one {
-                self.draw_as_one(head_clip, button, track, quiet);
-            }
-            if let (Some(reading), true) = (self.meter(track.id), layout.meter.height() > 14.0) {
-                crate::kit::meter::draw(head_clip, layout.meter, &reading, &self.theme);
-            }
+        // The pointer lifts a button only while nothing is held: not in passing with a drag.
+        let pointer = d.f.hover.filter(|_| matches!(self.press, Press::None));
+        let states = [("M", props.mute, self.theme.muted), ("S", props.solo, self.theme.solo)];
+        let arm = layout.arm.map(|r| (r, ("R", props.armed, self.theme.armed)));
+        for (letter, (label, on, lit)) in layout.buttons.into_iter().zip(states).chain(arm) {
+            let look = self.theme.letter_button(State::at(letter, pointer, d.f.down), on.then_some(lit));
+            button::letter(head_clip, letter, label, look);
         }
-        // Line 2. The input the track records from; a click on it opens the menu of inputs.
-        if let Some(label) = layout.input {
-            let open = self.input_menu.as_ref().is_some_and(|m| m.track == track.id);
-            let colour = if open {
-                self.theme.accent
-            } else if props.armed {
-                self.theme.text
+        self.draw_pan(d, head_clip, layout, track);
+        self.draw_level(d, head_clip, layout, track);
+        // The lines of buttons: faint at rest, dim on a row that is selected or pointed at.
+        let row_lit = track_selected || pointer.is_some_and(|p| ground.contains(p));
+        let state = |r: Rect| State::at(r, pointer, d.f.down);
+        let look = |r: Rect, on: bool| self.theme.head_button(state(r), on, row_lit);
+        let frozen = props.freeze.is_some();
+        if let Some(r) = layout.fx {
+            // A unit for each fx that runs, up to three; dark while none does, and while
+            // the track is frozen and plays its rendered audio instead.
+            let runs = props.fx.iter().filter(|slot| !slot.bypass).count();
+            let look = look(r, self.fx_list_of() == Some(track.id));
+            let asleep = frozen || (runs == 0 && !props.fx.is_empty());
+            let ink = if asleep { self.theme.faint.gamma_multiply(0.45) } else { look.ink };
+            button::head_ground(head_clip, r, look);
+            kit::icon::fx_rack(head_clip, r.center(), ink, if frozen { 0 } else { runs.min(3) });
+        }
+        if let Some(r) = layout.io {
+            // In above and out below: the upper green while the track gets a send, else red
+            // while it is armed and its input is live; the lower amber while it sends.
+            let project = self.session.project();
+            let sends = props.sends.iter().any(|send| !send.mute);
+            let gets =
+                project.tracks_flat().iter().any(|(other, _)| other.props.sends.iter().any(|s| s.to == track.id && !s.mute));
+            let live = props.armed && !track.is_click();
+            let look = look(r, false);
+            // A track that is connected to something is not faint, wherever the pointer is.
+            let rest = if (sends || gets || live) && look.ink == self.theme.faint { self.theme.dim } else { look.ink };
+            let input = if gets {
+                self.theme.meter
+            } else if live {
+                self.theme.armed
             } else {
-                self.theme.dim
+                rest
             };
-            // A track that takes MIDI says what it hears, cut to the room with "…".
-            let text = match &props.midi_in {
-                Some(midi) => self.midi_in_label(midi),
-                None => input_name(props.input.unwrap_or(DEFAULT_INPUT)),
-            };
-            kit::button::chip(head_clip, label, Chip::Edged, &text, colour, quiet);
+            button::head_ground(head_clip, r, look);
+            kit::icon::io(head_clip, r.center(), input, if sends { self.theme.accent } else { rest });
         }
-        if let Some(button) = layout.freeze {
-            let pointer = d.f.hover.filter(|_| matches!(self.press, Press::None));
-            self.draw_freeze_button(head_clip, button, track.id, quiet, State::at(button, pointer, d.f.down));
+        if let Some(r) = layout.input {
+            let open = self.input_menu.as_ref().is_some_and(|m| m.track == track.id);
+            let state = if open { State::Press } else { state(r) };
+            button::head_input(head_clip, &self.theme, r, &self.input_shown(track), state);
         }
-        if let Some(button) = layout.instrument {
-            self.draw_instrument_button(head_clip, button, track.id, quiet);
+        if let Some(r) = layout.instrument {
+            button::head_icon(head_clip, r, HeadIcon::Inst, look(r, self.instrument_open(track.id)));
         }
-        if let Some(chip) = layout.fx {
-            // The instrument has its own button: the chip counts what comes after it.
-            let instrument = self.instrument_of(track.id);
-            let count = props.fx.iter().filter(|slot| Some(slot.id) != instrument).count();
-            let ink = match (self.fx_list_of() == Some(track.id), count) {
-                (true, _) => self.theme.accent,
-                (false, 0) => self.theme.faint,
-                (false, _) => self.theme.dim,
-            };
-            let text = if count == 0 { "fx+".to_string() } else { format!("fx{count}") };
-            kit::button::chip(head_clip, chip, Chip::Filled, &text, ink, quiet);
+        if let Some(r) = layout.auto_rows {
+            // The icon and the mode word are one thing, lit together while the rows show.
+            // A track without lanes shows no rows, so its icon is not lit by the others'.
+            let shown = self.session.view().automation_shown && !track.automation.lanes.is_empty();
+            let both = layout.automation.map_or(r, |word| r.union(word));
+            let mut icon = look(r, false);
+            if shown {
+                button::head_ground(head_clip, both, self.theme.head_button(State::Rest, true, row_lit));
+                icon.ink = self.theme.text;
+            } else if track.automation.lanes.is_empty() {
+                icon.ink = icon.ink.gamma_multiply(0.55);
+            }
+            button::head_icon(head_clip, r, HeadIcon::Auto, icon);
+            if let Some(word) = layout.automation {
+                // Quiet while it reads, lit while it may write, struck through while off.
+                let now = track.automation.mode;
+                let mut look = look(word, false);
+                look.ink = match now {
+                    AutoMode::Touch | AutoMode::Latch => self.theme.accent,
+                    _ if shown => self.theme.text,
+                    _ => look.ink,
+                };
+                button::head_word(head_clip, word, now.name(), look, now == AutoMode::Off);
+            }
         }
-        if let Some(volume) = layout.volume {
-            self.draw_volume(d, volume, layout.rect, track);
+        if let Some(r) = layout.takes {
+            let shown = self.session.view().takes_shown.contains(&track.id);
+            button::head_icon(head_clip, r, HeadIcon::Lanes, look(r, shown));
         }
-        if let Some(pan) = layout.pan {
-            self.draw_pan(d, pan, layout.rect, track);
+        if let Some(r) = layout.as_one {
+            self.draw_as_one(head_clip, r, track, look(r, false));
         }
-        // What it sends to and where it goes, faint while there is nothing out of the usual.
-        if let Some(chip) = layout.sends {
-            let n = props.sends.len();
-            let ink = if n == 0 { self.theme.faint } else { self.theme.dim };
-            let text = if n == 0 { "+".to_string() } else { n.to_string() };
-            kit::button::icon_chip(head_clip, chip, kit::Icon::Path, &text, ink, quiet);
+        if let Some(r) = layout.freeze {
+            self.draw_freeze_button(head_clip, r, track.id, look(r, false));
         }
-        if let Some(chip) = layout.output {
-            let (text, ink) = match props.output {
-                None => ("→ Master".to_string(), self.theme.faint),
-                Some(out) => (format!("→ {}", out.label()), self.theme.dim),
-            };
-            kit::button::chip(head_clip, chip, Chip::Edged, &text, ink, quiet);
+        if let Some(r) = layout.format {
+            let sign = if props.format == ChannelFormat::Mono { HeadIcon::Mono } else { HeadIcon::Stereo };
+            button::head_icon(head_clip, r, sign, look(r, false));
         }
-        // As on the mixer strip: mono in the text's colour; stereo, what most tracks are, quiet.
-        if let Some(format) = layout.format {
-            kit::button::format(head_clip, &self.theme, format, props.format == ChannelFormat::Mono);
-        }
-        // How it plays its automation: quiet while it reads, lit while it may write.
-        if let Some(mode) = layout.automation {
-            let now = track.automation.mode;
-            let ink = match now {
-                AutoMode::Off => self.theme.faint,
-                AutoMode::Read => self.theme.dim,
-                AutoMode::Touch | AutoMode::Latch => self.theme.accent,
-            };
-            kit::button::chip(head_clip, mode, Chip::Edged, now.name(), ink, quiet);
+        if let Some((r, n)) = layout.more {
+            button::head_more(head_clip, &self.theme, r, n, state(r));
         }
         if matches!(self.press, Press::None) {
             self.header_tips(&d.f.pointer, track, layout);
@@ -1105,15 +1282,15 @@ impl App {
 
     /// Every button of the header names itself after a rest, with its key and action.
     fn header_tips(&self, pointer: &Pointer, track: &moody_model::Track, layout: &HeaderLayout) {
-        let [mute, solo] = layout.buttons.map_or([None; 2], |b| b.map(Some));
+        let [mute, solo] = layout.buttons.map(Some);
         let named = [
             (mute, "track.toggle_mute"),
             (solo, "track.toggle_solo"),
             (layout.arm, "track.toggle_arm"),
             (layout.as_one, "track.toggle_edit_as_one"),
             (layout.freeze, "track.toggle_freeze"),
-            (layout.sends, crate::commands::SHOW_PATH),
-            (layout.output, "track.set_output"),
+            (layout.io, crate::commands::SHOW_PATH),
+            (layout.auto_rows, "automation.toggle"),
             (layout.takes, "lanes.toggle"),
         ];
         for (rect, action) in named {
@@ -1126,7 +1303,18 @@ impl App {
             self.tip(pointer, rect, name.unwrap_or_else(|| "Instrument".into()), "track.open_instrument");
         }
         if let Some(rect) = layout.fx {
-            self.tip(pointer, rect, "Fx: open the chain", "");
+            // The rack lights a bar for each of the first three; the tip counts them all.
+            let name = match track.props.fx.len() {
+                0 => "No fx: add one".to_string(),
+                n => format!("{n} fx: open the chain"),
+            };
+            self.tip(pointer, rect, name, "");
+        }
+        if let Some(rect) = layout.input {
+            self.tip(pointer, rect, "Input: choose another", "");
+        }
+        if let Some((rect, n)) = layout.more {
+            self.tip(pointer, rect, format!("{n} more: make the row taller"), "");
         }
         if let Some(rect) = layout.format {
             let mono = track.props.format == ChannelFormat::Mono;
@@ -1167,40 +1355,22 @@ impl App {
         tint(palette[(n * 3 + 1) % palette.len().max(1)], 1.0, self.theme.bg)
     }
 
-    /// A folder's switch for editing its tracks as one: two items, one above the other,
-    /// and a cut through both. Lit in the folder's colour, of the bar that runs on down its tracks, so
-    /// the two are seen to belong together; hollow, as the bar is, while groups are
-    /// suspended; quiet when off.
-    fn draw_as_one(&self, head_clip: &egui::Painter, button: Rect, folder: &moody_model::Track, quiet: egui::Color32) {
+    /// A folder's switch for editing its tracks as one: four blocks. Lit in the folder's
+    /// colour, of the bar that runs on down its tracks, so the two are seen to belong
+    /// together; hollow, as the bar is, while groups are suspended; `off` when it is.
+    fn draw_as_one(&self, head_clip: &egui::Painter, button: Rect, folder: &moody_model::Track, off: Look) {
         let on = folder.props.edit_as_one;
         let suspended = self.session.view().groups_suspended;
         let lit = tint(self.track_colour(&self.session.project().tracks_flat(), folder), 1.0, self.theme.bg);
-        let ink = match (on, suspended) {
-            (true, false) => {
-                head_clip.rect_filled(button, 3.0, lit);
-                self.theme.bg
-            }
-            (true, true) => {
-                head_clip.rect_stroke(button, 3.0, Stroke::new(1.0, lit), egui::StrokeKind::Inside);
-                lit
-            }
-            (false, _) => {
-                head_clip.rect_filled(button, 3.0, quiet);
-                self.theme.dim
-            }
+        let look = match (on, suspended) {
+            (true, false) => Look { fill: lit, ink: self.theme.panel },
+            (true, true) => Look { fill: egui::Color32::TRANSPARENT, ink: lit },
+            (false, _) => off,
         };
-        let c = button.center();
-        for y in [c.y - 3.0, c.y + 3.0] {
-            let item = Rect::from_center_size(pos2(c.x, y), egui::vec2(12.0, 3.0));
-            // The cut is a gap, so that it shows on either fill.
-            for half in [
-                Rect::from_min_max(item.min, pos2(c.x - 1.5, item.bottom())),
-                Rect::from_min_max(pos2(c.x + 1.5, item.top()), item.max),
-            ] {
-                head_clip.rect_filled(half, 0.5, ink);
-            }
+        button::head_icon(head_clip, button, HeadIcon::Group, look);
+        if on && suspended {
+            button::edge(head_clip, button, 4.0, lit);
         }
-        head_clip.line_segment([pos2(c.x, button.top() + 2.5), pos2(c.x, button.bottom() - 2.5)], Stroke::new(1.0, ink));
     }
 
     /// The track's name in `name`, or the field it is being edited in.
@@ -1212,7 +1382,7 @@ impl App {
             .filter(|r| r.track == t.track.id && r.lane.is_none() && r.control.is_none() && r.drum.is_none())
         {
             Some(rename) => {
-                let field = Rect::from_center_size(name.center(), egui::vec2(name.width(), (name.height() - 8.0).min(18.0)));
+                let field = name;
                 let at = pos2(field.left() + 4.0, field.center().y);
                 crate::kit::value::typing(head_clip, &self.theme, field, &rename.text, at, FontId::proportional(12.0));
             }
@@ -1220,7 +1390,8 @@ impl App {
                 // A name too long for the room before the buttons ends in "…".
                 let colour = if props.mute { self.theme.dim } else { self.theme.text };
                 let mut job = egui::text::LayoutJob::simple_singleline(props.name.clone(), FontId::proportional(12.0), colour);
-                job.wrap = egui::text::TextWrapping::truncate_at_width(name.width());
+                // With air before M, as the mock's name has.
+                job.wrap = egui::text::TextWrapping::truncate_at_width((name.width() - 6.0).max(0.0));
                 let galley = head_clip.layout_job(job);
                 let at = pos2(name.left(), name.center().y - galley.size().y * 0.5);
                 head_clip.galley(at, galley, colour);
@@ -1231,7 +1402,7 @@ impl App {
     /// The line or the lit header of the drop being aimed at, among the frame's `rows`.
     pub(super) fn draw_header_drop(&self, painter: &egui::Painter, lanes: Rect, rows: &[(TrackId, usize)]) {
         let Press::Header { drop: Some(drop), .. } = &self.press else { return };
-        let left = lanes.left() - HEADER_W;
+        let left = lanes.left() - self.header_w;
         let painter = painter.with_clip_rect(Rect::from_min_max(pos2(left, lanes.top()), pos2(lanes.left(), lanes.bottom())));
         match drop.shown {
             DropShown::Onto(id) => {
@@ -1244,11 +1415,34 @@ impl App {
             DropShown::Line { row, below, depth } => {
                 let (y0, y1) = self.row_span(lanes, row);
                 let y = if below { y1 - 1.0 } else { y0 };
-                let from = left + 8.0 + depth as f32 * 12.0;
+                let from = indent(left, depth);
                 painter.line_segment([pos2(from, y), pos2(lanes.left() - 1.0, y)], Stroke::new(2.0, self.theme.accent));
             }
         }
     }
+}
+
+impl App {
+    /// The headers' right edge, lit while the pointer is on it or it is dragged.
+    pub(super) fn draw_header_edge(&self, painter: &egui::Painter, f: &Frame) {
+        let held = matches!(self.press, Press::HeaderEdge { .. });
+        let pointed = matches!(self.press, Press::None) && f.over.is_some_and(|p| self.edge_at(f.lanes, p));
+        if !(held || pointed) {
+            return;
+        }
+        let (x, lanes) = (f.lanes.left(), f.lanes);
+        let bottom = (lanes.top() + self.rows_height() - self.scroll_y).min(lanes.bottom());
+        let edge = Rect::from_min_max(pos2(x - EDGE, lanes.top()), pos2(x, bottom));
+        painter.rect_filled(edge, 0.0, self.theme.accent.gamma_multiply(0.45));
+    }
+}
+
+/// How a drag of a level block goes: over `span` points for the whole of its law, sideways
+/// or, on the thin meter, `up`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LevelDrag {
+    pub span: f32,
+    pub up: bool,
 }
 
 /// Whether `track` has the switch that `action` sets.

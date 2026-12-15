@@ -183,7 +183,8 @@ fn the_switch_on_a_folders_header_has_its_tracks_edited_as_one_in_one_undo_step(
     assert_eq!(heads, [true, false, false, false], "only the folder has the switch");
     let head = rig.head(0);
     let switch = head.as_one.unwrap();
-    assert!(switch.right() <= head.buttons.unwrap()[0].left() && head.name.right() <= switch.left(), "{head:?}");
+    // Among the buttons under the name, after the automation's.
+    assert!(switch.top() >= head.name.bottom() && head.auto_rows.unwrap().right() < switch.left(), "{head:?}");
     assert!(rig.texts_in(head.name).contains(&"as-one-switch-guitar".to_string()), "the name is whole beside it");
     rig.click(switch.center(), NONE);
     assert!(rig.tracks()[0].props.edit_as_one);

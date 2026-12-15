@@ -16,11 +16,12 @@ fn a_long_track_name_is_drawn_in_full_at_the_default_height() {
     });
     let name = name.expect("the name is drawn");
     assert!(!name.galley.elided, "the name is cut short");
-    assert!(name.visual_bounding_rect().right() <= head.buttons.unwrap()[0].left());
-    // Under it, the second line: the input, the freeze button, the fx chip, the pan knob
-    // with its position, and the channel format.
-    let line = egui::Rect::from_min_max(head.input.unwrap().min, head.format.unwrap().max);
-    assert_eq!(rig.texts_in(line), ["in 1", "F", "fx+", "C"]);
+    assert!(name.visual_bounding_rect().right() <= head.buttons[0].left());
+    // Under it, the line of buttons, from the fx to the channel format: drawings, but for
+    // the input of the track, armed by being selected.
+    let line = egui::Rect::from_min_max(head.fx.unwrap().min, head.format.unwrap().max);
+    assert_eq!(rig.texts_in(line), ["1"]);
+    assert!(line.contains_rect(head.input.unwrap()) && head.freeze.is_none(), "{head:?}");
     assert!(line.top() > name.visual_bounding_rect().bottom());
 }
 
@@ -31,7 +32,7 @@ fn a_squeezed_row_shows_only_its_first_line_and_its_second_cannot_be_clicked() {
     rig.drag(rig.grip(0), rig.grip(0) - vec2(0.0, h - 40.0), NONE);
     let head = rig.head(0);
     assert_eq!(head.rect.height(), 39.0, "{head:?}");
-    assert!(!head.two_lines && head.input.is_none() && head.freeze.is_none() && head.format.is_none());
+    assert!(!head.two_lines && head.fx.is_none() && head.freeze.is_none() && head.format.is_none());
     let header = rig.row_rect(0).with_max_x(rig.app.layout().lanes.left());
     // In any order: the name and the buttons are a point apart in height, on one line.
     let mut texts = rig.texts_in(header);
@@ -39,14 +40,14 @@ fn a_squeezed_row_shows_only_its_first_line_and_its_second_cannot_be_clicked() {
     assert_eq!(texts, ["M", "R", "S", "header-squeezed-Kick"]);
     // Where the second line was is now the next row, or nothing of this one.
     rig.click(was.format.unwrap().center(), NONE);
-    rig.click(was.input.unwrap().center(), NONE);
-    assert!(rig.app.input_menu().is_empty());
+    rig.click(was.fx.unwrap().center(), NONE);
+    assert!(rig.app.fx_list_layout().is_none());
     assert!(rig.tracks().iter().all(|t| t.props.format == moody_model::ChannelFormat::Stereo));
-    // The pan is of the second line too.
-    assert!(head.pan.is_none());
-    let pan = was.pan.unwrap().center();
+    // The pan and the level are of the first line: they stay, where they were.
+    assert_eq!((head.pan, head.level), (was.pan, was.level));
+    let pan = head.pan.unwrap().center();
     rig.drag(pan, pan - vec2(13.0, 0.0), NONE);
-    assert!(rig.tracks().iter().all(|t| t.props.pan == 0.0));
+    assert!((pan_of(&rig, 0) + 0.5).abs() < 0.01, "{}", pan_of(&rig, 0));
     assert!(rig.head(1).two_lines, "the other track keeps its height");
 }
 
@@ -57,21 +58,22 @@ fn pan_of(rig: &Rig, row: usize) -> f64 {
 #[test]
 fn dragging_the_pan_of_a_header_pans_its_track_as_one_undo_step_and_the_strip_says_the_same() {
     let mut rig = Rig::with_tracks("header-pan", &["a", "b"]);
-    let pan = rig.head(0).pan.unwrap();
-    // A knob with its position beside it.
-    assert_eq!(rig.texts_in(pan), ["C"]);
+    let (pan, value) = (rig.head(0).pan.unwrap(), rig.head(0).value.unwrap());
+    // A knob alone: its position is said where the level's value is, under the level, while
+    // the pointer is on it or it is dragged.
+    assert_eq!(rig.texts_in(pan.union(value)), Vec::<String>::new());
     // As far as on the mixer strip: 13 points left, or up, are half the way to hard left.
     rig.press(pan.center(), NONE);
     rig.move_to(pan.center() - vec2(6.0, 0.0), NONE);
     rig.move_to(pan.center() - vec2(13.0, 0.0), NONE);
-    assert_eq!(rig.texts_in(pan), ["L50"], "it says where it is while it is dragged");
+    assert_eq!(rig.texts_in(value), ["L50"], "it says where it is while it is dragged");
     rig.release(pan.center() - vec2(13.0, 0.0), NONE);
     assert!((pan_of(&rig, 0) + 0.5).abs() < 0.01, "{}", pan_of(&rig, 0));
     assert_eq!(pan_of(&rig, 1), 0.0);
     assert_eq!(rig.undo_title(), Some("Set track pan".into()));
     // Under the pointer it says it too, in the strip's words; and the strip says the same.
     rig.move_to(pan.center(), NONE);
-    assert_eq!(rig.texts_in(pan), ["L50"]);
+    assert_eq!(rig.texts_in(value), ["L50"]);
     rig.open_mixer();
     assert!(rig.texts_in(rig.strip(0).pan.unwrap()).contains(&"L50".to_string()));
     rig.key(Key::Z, CMD);
@@ -152,21 +154,21 @@ fn escape_during_a_drag_of_a_headers_pan_puts_it_back() {
 }
 
 #[test]
-fn a_folder_and_a_track_with_takes_and_automation_keep_the_pan_on_their_second_line() {
+fn a_folder_and_a_track_with_takes_and_automation_keep_the_pan_on_their_first_line() {
     let mut rig = Rig::with_tracks("header-pan-room", &["a", "b"]);
-    // Beside the takes control and the automation mode the format makes way, not the pan.
+    // The pan is on line 1 between R and the level, whatever the lines under it hold.
     rig.record(0, 1.0, 3.0);
     rig.automate(0, "gain");
     let head = rig.head(0);
-    assert!(head.takes.is_some() && head.automation.is_some() && head.format.is_none(), "{head:?}");
+    assert!(head.takes.is_some() && head.automation.is_some() && head.format.is_some(), "{head:?}");
     let (pan, mode) = (head.pan.expect("the pan has room"), head.automation.unwrap());
-    assert!(head.freeze.unwrap().right() < pan.left() && pan.right() < mode.left());
-    assert!(mode.right() < head.takes.unwrap().left());
-    // A plain track has all of it, the pan before the format.
+    assert!(head.arm.unwrap().right() < pan.left() && pan.right() < head.level.left(), "{head:?}");
+    assert!(pan.bottom() < mode.top() && mode.right() < head.takes.unwrap().left(), "{head:?}");
+    // A plain track has it in the same place.
     let plain = rig.head(1);
-    assert!(plain.pan.unwrap().right() < plain.format.unwrap().left());
-    // A folder pans what plays through it. Inside it there is a step less room, and at 248
-    // points still enough for the pan beside the mode and the takes control.
+    assert_eq!((plain.pan.unwrap().left(), plain.pan.unwrap().right()), (pan.left(), pan.right()));
+    // A folder pans what plays through it. Inside it the name has a step less room, and the
+    // pan stays in its column.
     let ids = rig.track_ids();
     rig.press(rig.header(0, 0.5), NONE);
     rig.move_to(rig.header(0, 0.9), NONE);
@@ -176,7 +178,8 @@ fn a_folder_and_a_track_with_takes_and_automation_keep_the_pan_on_their_second_l
     let (folder, inside) = (rig.head(0), rig.head(1));
     assert_eq!((folder.track, inside.track), (ids[1], ids[0]));
     assert!(folder.as_one.is_some() && folder.pan.is_some());
-    assert!(inside.pan.is_some() && inside.automation.is_some() && inside.format.is_none(), "{inside:?}");
+    assert_eq!(inside.pan.map(|r| r.left()), folder.pan.map(|r| r.left()), "{inside:?}");
+    assert!(inside.automation.is_some() && inside.takes.is_some(), "{inside:?}");
     let pan = folder.pan.unwrap().center();
     rig.drag(pan, pan + vec2(26.0, 0.0), NONE);
     let folder = rig.app.session().project().track(ids[1]).unwrap().props.pan;
@@ -190,14 +193,14 @@ fn the_pan_of_a_header_shows_where_its_automation_has_it_and_stays_there_when_dr
     let point = serde_json::json!({ "lane": lane.to_string(), "seconds": 0.0, "value": -0.3 });
     rig.app.session_mut().run("automation.add_point", point).unwrap();
     rig.frame(vec![], NONE);
-    let pan = rig.head(0).pan.unwrap();
+    let (pan, value) = (rig.head(0).pan.unwrap(), rig.head(0).value.unwrap());
     rig.move_to(pan.center(), NONE);
-    assert_eq!(rig.texts_in(pan), ["L30"]);
+    assert_eq!(rig.texts_in(value), ["L30"]);
     // Not playing, the lane has the say, as on the strip: the drag changes nothing.
     rig.drag(pan.center(), pan.center() + vec2(13.0, 0.0), NONE);
     rig.move_to(pan.center(), NONE);
     assert_eq!(pan_of(&rig, 0), 0.0);
-    assert_eq!(rig.texts_in(pan), ["L30"]);
+    assert_eq!(rig.texts_in(value), ["L30"]);
     assert!(rig.app.message().contains("follows its automation"), "{}", rig.app.message());
 }
 
@@ -205,9 +208,8 @@ fn the_pan_of_a_header_shows_where_its_automation_has_it_and_stays_there_when_dr
 fn header_buttons_and_track_keys() {
     let mut rig = Rig::new("headers");
     // Mute, solo and arm sit at the right of the header, in that order.
-    let button = |rig: &Rig, n: usize, row: usize| {
-        if n == 2 { rig.head(row).arm.unwrap() } else { rig.head(row).buttons.unwrap()[n] }.center()
-    };
+    let button =
+        |rig: &Rig, n: usize, row: usize| if n == 2 { rig.head(row).arm.unwrap() } else { rig.head(row).buttons[n] }.center();
     rig.click(button(&rig, 0, 1), NONE);
     rig.click(button(&rig, 1, 0), NONE);
     rig.click(button(&rig, 2, 0), NONE);
@@ -300,7 +302,7 @@ fn shift_and_cmd_click_extend_and_toggle_the_track_selection() {
     assert_eq!(rig.app.renaming(), None);
 
     // A header button works on every selected track.
-    let mute = rig.head(0).buttons.unwrap()[0].center();
+    let mute = rig.head(0).buttons[0].center();
     rig.click(mute, NONE);
     assert!(rig.tracks().iter().all(|t| t.props.mute));
     rig.click(rig.name_of(1), NONE);
@@ -896,7 +898,7 @@ fn dragging_a_pan_knob_up_turns_it_right_on_a_header_and_on_a_strip() {
 #[test]
 fn a_swipe_over_m_s_or_r_sets_every_track_passed_as_one_undo_step() {
     let mut rig = Rig::with_tracks("swipe", &["a", "b", "c", "d"]);
-    let mute = |rig: &Rig, row: usize| rig.head(row).buttons.unwrap()[0].center();
+    let mute = |rig: &Rig, row: usize| rig.head(row).buttons[0].center();
     let muted = |rig: &Rig| rig.tracks().iter().map(|t| t.props.mute).collect::<Vec<_>>();
     // Mute switches at the press; the swipe gives the tracks passed the same state.
     rig.press(mute(&rig, 0), NONE);
@@ -931,7 +933,7 @@ fn a_swipe_over_m_s_or_r_sets_every_track_passed_as_one_undo_step() {
 #[test]
 fn cmd_click_on_s_solos_one_track_and_unsolo_and_unmute_all_clear_every_track() {
     let mut rig = Rig::with_tracks("solo-alone", &["a", "b", "c"]);
-    let solo = |rig: &Rig, row: usize| rig.head(row).buttons.unwrap()[1].center();
+    let solo = |rig: &Rig, row: usize| rig.head(row).buttons[1].center();
     let soloed = |rig: &Rig| rig.tracks().iter().map(|t| t.props.solo).collect::<Vec<_>>();
     rig.drag(solo(&rig, 0), solo(&rig, 1), NONE);
     assert_eq!(soloed(&rig), [true, true, false]);
@@ -941,7 +943,7 @@ fn cmd_click_on_s_solos_one_track_and_unsolo_and_unmute_all_clear_every_track() 
     assert_eq!(rig.app.session().view().selection.tracks, selected, "⌘ on S selects nothing");
     assert_eq!(rig.app.session().undo_title(), Some("Solo tracks alone"));
     // ⌘ on M is a plain press.
-    rig.click(rig.head(0).buttons.unwrap()[0].center(), CMD);
+    rig.click(rig.head(0).buttons[0].center(), CMD);
     assert!(rig.tracks()[0].props.mute);
     for title in ["Unsolo all", "Unmute all"] {
         rig.key(Key::K, CMD);

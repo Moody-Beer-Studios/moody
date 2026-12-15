@@ -14,7 +14,7 @@ as built (2026-11-27): layouts, the left zone and what the mixer shows in them
 - **Each zone is designed once.** The top bar, the status line and a mixer strip show what their sections say, in that order. Nothing in them is ticked or dragged.
 - **Headers come in three sets:** Record, Mix and Compact ([Track headers](headers.md)). One action chooses (`view.header_preset`): a right click on any header, the palette, or *Settings › Appearance*.
 - **Pieces that do not apply leave their place empty**, so columns line up down the list. A click track has no input and no R; an audio track has no instrument. This is already how the click track works.
-- **What does not fit is left out by rank.** On a header’s second line: sends, output and volume first, then the format, then the pan; the automation mode stays longest, as built.
+- **What does not fit wraps, and is counted.** Since 2026-12-15 a header's buttons under line 1 wrap to further lines, and a row too low for them ends its last line in *+n* ([the header as built](strips.md)); nothing is left out by rank any more, and the three sets show the same header.
 
 ### A layout is a name for what is open
 

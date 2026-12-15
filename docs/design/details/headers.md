@@ -5,6 +5,16 @@ the full text it had up to Version 230 (2026-12-09), with "In the code" and "To 
 
 3 · Track headers
 
+> **Superseded on 2026-12-15.** The header drawn in the window is now the one of Track Headers Compared
+> (`#try`): [the header as built](strips.md) has its layout, sizes, gestures and code. What follows is the
+> header as it was up to then, kept for the reasoning. Of it there is no longer: the table of pieces per set (the
+> three sets show the same header), the second line's order and its giving way by rank (the buttons wrap and are
+> counted in *+n*), the fx chip's *fx2* (a drawing of a rack), the pan on the second line with its position
+> beside it (the knob alone, on line 1), the Mix header's volume bar, sends chip and output (the level block is
+> the volume; the path button stands in for sends; the output has no place yet), `F` on the freeze button (a
+> snowflake) and the count on the takes control. Still as written: the colour bar, the instrument's button, and
+> the setting, palette command and menu line of the three sets.
+
 ## Two lines, in one of three sets
 
 Cubase's *Track Controls Settings* and Logic's *Configure Track Header* let every control be ticked. Three sets cover what they are used for: recording, mixing, and seeing many tracks.

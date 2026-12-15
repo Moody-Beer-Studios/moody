@@ -336,6 +336,7 @@ impl App {
             | Press::Pan { .. }
             | Press::Switch(_)
             | Press::Grip { .. }
+            | Press::HeaderEdge { .. }
             | Press::TempoGrip { .. } => {}
         }
         self.remap_lane_drags(x);

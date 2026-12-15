@@ -910,18 +910,6 @@ impl Show {
         self.rig.mixer().strip(Some(id)).cloned().unwrap_or_else(|| panic!("no strip for {name}"))
     }
 
-    /// The text `label` drawn inside `rect`, its rect.
-    fn text_in(&self, rect: Rect, label: &str) -> Rect {
-        let found = self.rig.texts().into_iter().find(|(r, t)| t == label && rect.contains(r.center()));
-        found.unwrap_or_else(|| panic!("no {label:?} in {:?}", self.rig.texts_in(rect))).0
-    }
-
-    /// The button `label` (F, M, S, R) of the header of `name`.
-    fn header_button(&self, name: &str, label: &str) -> Pos2 {
-        let row = self.rig.row_rect(self.row(name)).with_max_x(self.rig.app.layout().lanes.left());
-        self.text_in(row, label).center()
-    }
-
     fn param_row(&self, name: &str) -> Rect {
         let params = self.rig.mixer().params.expect("no fx panel is open");
         params.rows.iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no row {name}: {:?}", params.rows)).1
@@ -1197,9 +1185,12 @@ fn storyboard(s: &mut Show) {
     s.cmd(Key::Num1, "⌘1");
     s.hold(0.3);
     let guitar = s.id("Guitar");
-    // The freeze button is on the header's second line, under the name.
-    s.click(s.header_button("Guitar", "F"));
-    s.glide(s.header_button("Guitar", "F") + vec2(40.0, 30.0));
+    // The freeze button is among the header's buttons under the name, while the track is
+    // not armed: selected it would be.
+    s.rig.select_no_tracks();
+    let freeze = s.rig.head(s.row("Guitar")).freeze.expect("the header has its freeze button").center();
+    s.click(freeze);
+    s.glide(freeze + vec2(40.0, 30.0));
     s.until(1.5, |rig| rig.app.freeze_state(guitar) == moody_ui::FreezeState::Frozen);
     s.say("Frozen, it plays its file and sounds the same: its plug-in is unloaded");
     s.hold(1.5);

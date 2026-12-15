@@ -17,6 +17,8 @@ pub(crate) struct ViewState {
     pub scroll_y: f64,
     pub track_h: f64,
     pub tempo_h: f64,
+    /// How wide the track headers are.
+    pub header_w: f64,
     /// Which global lanes are shown.
     pub lanes: crate::lanes::ShownLanes,
     pub scales: BTreeMap<TrackId, f64>,
@@ -140,6 +142,7 @@ impl ViewState {
             && within(self.scroll_y, 0.0, 1e7)
             && within(self.track_h, 16.0, 260.0)
             && within(self.tempo_h, 20.0, 240.0)
+            && within(self.header_w, crate::timeline::MIN_HEADER_W as f64, crate::timeline::MAX_HEADER_W as f64)
             && within(self.lower_h, 100.0, 4000.0)
             && within(self.cursor, 0.0, 1e7)
     }
@@ -155,6 +158,8 @@ impl ViewState {
             track_h: get("track_h")?,
             // Missing in files from before the lane could be resized: the default.
             tempo_h: get("tempo_h").unwrap_or(crate::lanes::TEMPO_H as f64),
+            // Missing in files from before the headers' edge could be dragged: the default.
+            header_w: get("header_w").unwrap_or(crate::timeline::HEADER_W as f64),
             // Missing in files from before the global lanes could be hidden: the default.
             lanes: value
                 .get("lanes")
@@ -259,7 +264,7 @@ impl ViewState {
             .collect();
         let text = json!({
             "pps": self.pps, "scroll_t": self.scroll_t, "scroll_y": self.scroll_y,
-            "track_h": self.track_h, "tempo_h": self.tempo_h, "lanes": self.lanes.names(), "track_scales": scales,
+            "track_h": self.track_h, "tempo_h": self.tempo_h, "header_w": self.header_w, "lanes": self.lanes.names(), "track_scales": scales,
             "lower": self.lower, "lower_h": self.lower_h, "cursor": self.cursor,
             "hidden": self.hidden.iter().map(TrackId::to_string).collect::<Vec<_>>(),
             "folded": self.folded.iter().map(TrackId::to_string).collect::<Vec<_>>(),
@@ -316,6 +321,7 @@ mod tests {
             scroll_y: 10.0,
             track_h: 90.0,
             tempo_h: 120.0,
+            header_w: 320.0,
             lanes: crate::lanes::ShownLanes::from_names(["key", "tempo"]),
             scales,
             lower,

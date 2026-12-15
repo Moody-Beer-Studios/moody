@@ -21,10 +21,12 @@ fn instrument(test: &str) -> Rig {
 fn an_instrument_track_opens_its_instruments_window_from_its_header() {
     let mut rig = instrument("midi-open-instrument");
     assert_eq!(rig.head(0).instrument, None, "an audio track has no instrument to open");
-    let button = rig.head(1).instrument.expect("the instrument track's button");
     rig.look_at("button", rig.head(1).rect);
-    // The test synth has no window, so the status line names what was asked to open.
+    // The test synth has no window, so the status line names what was asked to open. The
+    // button is looked up once the track is no longer armed by being selected: its line of
+    // buttons changes with that.
     rig.click(rig.head(0).name.center(), NONE);
+    let button = rig.head(1).instrument.expect("the instrument track's button");
     rig.click(button.center(), NONE);
     assert_eq!(rig.app.message(), "“Test Synth” has no editor window to open");
     // From the menu, on the selected track; an audio track has none.
@@ -73,9 +75,10 @@ fn the_palette_makes_an_instrument_track_whose_header_says_it_hears_midi() {
     assert_eq!(rig.tracks()[1].props.midi_in.as_ref().and_then(|m| m.port.as_deref()), Some(KEYS));
     assert_eq!(rig.undo_title().as_deref(), Some("Set the MIDI tracks hear"));
     let input = rig.head(1).input.unwrap();
+    let cut = |t: &str| t.ends_with('…') && KEYS.starts_with(t.trim_end_matches('…'));
     let drawn: Vec<Rect> =
-        rig.texts().into_iter().filter(|(r, t)| input.contains(r.center()) && t == KEYS).map(|(r, _)| r).collect();
-    assert!(drawn.len() == 1 && drawn[0].width() <= input.width(), "a port's name cut to the room: {drawn:?}");
+        rig.texts().into_iter().filter(|(r, t)| input.contains(r.center()) && cut(t)).map(|(r, _)| r).collect();
+    assert!(drawn.len() == 1 && drawn[0].right() <= input.right(), "a port's name cut to the room: {drawn:?} in {input:?}");
 }
 
 #[test]

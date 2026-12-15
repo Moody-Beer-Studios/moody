@@ -9,14 +9,14 @@ use super::knob::{self, Knob};
 use super::pencil::{self, Does};
 use super::state::{Look, State};
 use super::status::{self, Part};
-use super::{Icon, comment, icon, menu, meter, pad, param, swatch, trackpad, value};
+use super::{Icon, comment, icon, level, menu, meter, pad, param, swatch, trackpad, value};
 use crate::field::TextField;
 use crate::meter::MeterReading;
 use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 2610.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 2860.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -70,7 +70,7 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let small = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(pos2(x, y), vec2(w, h));
 
     // Icons, by name.
-    let at = rows.row("Icon", "kit/icon.rs", 4.0 * 40.0);
+    let at = rows.row("Icon", "kit/icon.rs", 5.0 * 40.0);
     for (n, icon) in icon::ALL.iter().enumerate() {
         let (col, line) = ((n % 15) as f32, (n / 15) as f32);
         let c = pos2(at.x + 12.0 + col * 50.0, at.y + 10.0 + line * 40.0);
@@ -78,6 +78,69 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         let name = format!("{icon:?}");
         p.text(c + vec2(0.0, 12.0), Align2::CENTER_TOP, name, FontId::proportional(8.0), t.faint);
     }
+
+    // A track header's own drawings, then the rack by how many fx run and the io by what
+    // the track gets and sends.
+    let at = rows.row("icon::HeadIcon, fx_rack, io", "kit/icon.rs", 2.0 * 40.0);
+    p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(760.0, 78.0)), 0.0, t.panel);
+    for (n, icon) in icon::HEAD.iter().enumerate() {
+        let c = pos2(at.x + 12.0 + n as f32 * 50.0, at.y + 10.0);
+        icon.draw(p, c, t.text);
+        p.text(c + vec2(0.0, 12.0), Align2::CENTER_TOP, format!("{icon:?}"), FontId::proportional(8.0), t.faint);
+    }
+    let racks = [
+        (0, t.dim, "none runs"),
+        (1, t.dim, "1"),
+        (2, t.dim, "2"),
+        (3, t.dim, "3 or more"),
+        (0, t.faint.gamma_multiply(0.45), "frozen"),
+    ];
+    for (n, (lit, ink, caption)) in racks.into_iter().enumerate() {
+        let c = pos2(at.x + 12.0 + n as f32 * 50.0, at.y + 50.0);
+        icon::fx_rack(p, c, ink, lit);
+        p.text(c + vec2(0.0, 12.0), Align2::CENTER_TOP, caption, FontId::proportional(8.0), t.faint);
+    }
+    let ios = [
+        (t.faint, t.faint, "rest"),
+        (t.dim, t.accent, "sends"),
+        (t.meter, t.dim, "gets"),
+        (t.armed, t.dim, "armed"),
+        (t.meter, t.accent, "both"),
+    ];
+    for (n, (input, output, caption)) in ios.into_iter().enumerate() {
+        let c = pos2(at.x + 300.0 + n as f32 * 50.0, at.y + 50.0);
+        icon::io(p, c, input, output);
+        p.text(c + vec2(0.0, 12.0), Align2::CENTER_TOP, caption, FontId::proportional(8.0), t.faint);
+    }
+
+    // A header's buttons on lines 2 and 3: an icon in each state, the input of an armed
+    // track, the automation's mode word, and what a full line ends in.
+    let at = rows.row("button::head_icon, _input, _word, _more", "kit/button.rs · Theme::head_button", 36.0);
+    p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(760.0, 28.0)), 0.0, t.panel);
+    let heads = [
+        ("rest", State::Rest, false, false),
+        ("row lit", State::Rest, false, true),
+        ("hover", State::Hover, false, false),
+        ("press", State::Press, false, false),
+        ("on", State::Rest, true, false),
+        ("not now", State::NotNow, false, false),
+    ];
+    for (n, (name, state, on, lit)) in heads.into_iter().enumerate() {
+        let r = small(at.x + n as f32 * STEP, at.y, button::HEAD_W, button::HEAD_H);
+        button::head_icon(p, r, icon::HeadIcon::Lanes, t.head_button(state, on, lit));
+        rows.caption(r, name);
+    }
+    let r = small(at.x + 6.0 * STEP, at.y, button::head_input_width("7–8"), button::HEAD_H);
+    button::head_input(p, &t, r, "7–8", State::Rest);
+    rows.caption(r, "input");
+    for (n, (word, struck)) in [("read", false), ("touch", false), ("off", true)].into_iter().enumerate() {
+        let r = small(at.x + (7.2 + n as f32 * 0.8) * STEP, at.y, button::head_word_width(word), button::HEAD_H);
+        button::head_word(p, r, word, t.head_button(State::Rest, false, true), struck);
+        rows.caption(r, if struck { "off" } else { "word" });
+    }
+    let r = small(at.x + 10.0 * STEP, at.y, button::HEAD_W, button::HEAD_H);
+    button::head_more(p, &t, r, 2, State::Rest);
+    rows.caption(r, "more");
 
     // Icon buttons, in each state, then record as it records and with a range.
     let at = rows.row("button::icon", "kit/button.rs · Theme::icon_button", 36.0);
@@ -282,16 +345,16 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let header = Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(500.0, 26.0));
     p.rect_filled(header, 0.0, t.panel);
     let header_knobs = [
-        (0.0, State::Rest, true, "centre, quiet"),
-        (0.0, State::Rest, false, "centre, row lit"),
-        (-0.3, State::Rest, true, "L30"),
-        (1.0, State::Rest, true, "R100"),
-        (-1.0, State::Hover, true, "hover"),
-        (0.5, State::NotNow, true, "not now"),
+        (0.0, State::Rest, "centre"),
+        (-0.3, State::Rest, "L30"),
+        (1.0, State::Rest, "R100"),
+        (-1.0, State::Hover, "hover"),
+        (0.45, State::Press, "held"),
+        (0.5, State::NotNow, "not now"),
     ];
-    for (n, (pan, state, quiet, caption)) in header_knobs.into_iter().enumerate() {
+    for (n, (pan, state, caption)) in header_knobs.into_iter().enumerate() {
         let r = small(at.x + n as f32 * 76.0, at.y, Knob::Header.width(), Knob::Header.height());
-        knob::pan(p, &t, r, Knob::Header, pan, state, quiet);
+        knob::pan(p, &t, r, Knob::Header, pan, state, false);
         rows.caption(r, caption);
     }
     let strip = Rect::from_min_size(pos2(at.x - 6.0, at.y + 32.0), vec2(500.0, 30.0));
@@ -301,21 +364,36 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         knob::pan(p, &t, r, Knob::Strip, pan, state, false);
     }
 
-    // A header's volume, on a header's ground.
-    let at = rows.row("fader::header", "kit/fader.rs", 34.0);
-    p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(500.0, 26.0)), 0.0, t.panel);
-    let volumes = [
-        (0.0, State::Rest, true, "0 dB, quiet"),
-        (-6.0, State::Rest, true, "−6"),
-        (4.5, State::Rest, false, "+4.5, row lit"),
-        (-12.0, State::Hover, true, "hover"),
-        (-3.0, State::Press, true, "held"),
-        (crate::mixer::FLOOR_DB, State::Rest, true, "−∞"),
+    // The level block, on a header's ground: at its two widths, then its thin form.
+    let at = rows.row("level::draw, value", "kit/level.rs", 70.0);
+    p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(760.0, 78.0)), 0.0, t.panel);
+    let shown = |now: f32, hold: f32, clip: bool, volume: f64| level::Level { now, hold, clip, volume };
+    let blocks = [
+        (level::WIDE, shown(-60.0, -60.0, false, 0.0), State::Rest, "silent, 0 dB"),
+        (level::WIDE, shown(-18.0, -12.0, false, -4.0), State::Rest, "playing, −4"),
+        (level::WIDE, shown(-3.0, -1.0, true, -4.0), State::Hover, "hot, clipped, hover"),
+        (level::WIDE, shown(-18.0, -12.0, false, 6.0), State::Press, "held"),
+        (level::MID, shown(-9.0, -5.0, false, -12.0), State::Rest, "40 wide"),
+        (level::MID, shown(-18.0, -12.0, false, -150.0), State::NotNow, "−∞, not now"),
     ];
-    for (n, (db, state, quiet, caption)) in volumes.into_iter().enumerate() {
-        let r = small(at.x + n as f32 * 76.0, at.y, fader::HEADER_W, 16.0);
-        fader::header(p, &t, r, db, state, quiet);
-        rows.caption(r, caption);
+    for (n, (w, shows, state, caption)) in blocks.into_iter().enumerate() {
+        let r = small(at.x + n as f32 * 84.0, at.y, w, level::H);
+        level::draw(p, &t, r, &shows, state);
+        if matches!(state, State::Hover | State::Press) {
+            level::value(p, &t, pos2(r.right(), at.y + 24.0), shows.volume, state == State::Press);
+        }
+        rows.caption(Rect::from_min_size(pos2(r.left(), at.y + 28.0), vec2(w, 10.0)), caption);
+    }
+    let thins = [
+        (60.0, shown(-60.0, -60.0, false, 0.0), State::Rest, "silent"),
+        (60.0, shown(-14.0, -8.0, false, -4.0), State::Rest, "playing"),
+        (60.0, shown(-2.0, 0.0, true, -9.0), State::Press, "clipped, held"),
+        (16.0, shown(-14.0, -8.0, false, -4.0), State::Rest, "24 high"),
+    ];
+    for (n, (h, shows, state, caption)) in thins.into_iter().enumerate() {
+        let r = small(at.x + 520.0 + n as f32 * 60.0, at.y, level::THIN, h);
+        level::draw(p, &t, r, &shows, state);
+        rows.caption(Rect::from_min_size(pos2(r.left(), at.y + 56.0), vec2(level::THIN, 4.0)), caption);
     }
 
     // Faders: as built, at rest and held; proposed, one column with its meter.

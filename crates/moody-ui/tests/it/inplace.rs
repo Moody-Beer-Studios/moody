@@ -125,8 +125,9 @@ fn a_render_in_place_cancelled_from_the_f_button_leaves_nothing_behind() {
     // The render's instance waits to be made, so the render is still under way.
     rig.app.plugins().pause_loads(true);
     rig.app.run_menu("item.render_in_place");
-    let button = rig.head(0).freeze.expect("the header has its second line");
-    assert_eq!(rig.texts_in(button), ["F"]);
+    // Selected, the track is armed and has no freeze button.
+    rig.select_no_tracks();
+    let button = rig.head(0).freeze.expect("the header has its freeze button");
     rig.click(button.center(), NONE);
     rig.wait(0.05);
     assert!(!rig.app.rendering_in_place());

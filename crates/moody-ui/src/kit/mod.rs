@@ -24,16 +24,19 @@
 //! | Component | File | Section | Status |
 //! |---|---|---|---|
 //! | `Icon` | `icon.rs` | `icons` | as built |
+//! | `HeadIcon`, the fx rack, the io arrows: a track header's own drawings | `icon.rs` | Track Headers Compared `#try` | as built; `Mon` and `Pin` ready to adopt |
 //! | `State`, `Look` | `state.rs` | `mouse` | as built |
 //! | icon button, letter button (M S R ø F), icon with a label, a group's ground | `button.rs` | `mouse`, `top`, `headers` | as built |
-//! | chip (fx2, the input, the automation mode), icon_chip (the sends) | `button.rs` | `headers` | as built |
+//! | chip, icon_chip (a word or a count on a ground) | `button.rs` | `headers` | ready to adopt: the headers that used them are gone |
+//! | a header's buttons: an icon, the input of an armed track, the automation's mode word, `+n` | `button.rs` | Track Headers Compared `#try` | as built |
 //! | eye, fold triangle, count, close, window, cancel, bypass switch | `button.rs` | `hiding`, `takes`, `lower`, `plugins` | as built |
 //! | track chip (an fx window's bar: the track's dot and name) | `button.rs` | `plugins` | as built |
 //! | word on a panel's line (Render's settings, the Editor's keys); in a group (Shown and Path, the click's sounds); a count (the click's splits) | `button.rs` | `lower`, `panels` | as built |
 //! | form: a box, choices, push buttons, a panel's primary button | `form.rs` | `rest`, `panels` | as built |
-//! | pan knob | `knob.rs` | `headers`, `mixer` | as built |
-//! | fader with its meter in the travel (a strip); a groove and a cap (the monitor strip); a header's volume on its side | `fader.rs` | `mixer`, `headers` | as built |
-//! | level meter | `meter.rs` | `headers`, `mixer` | as built |
+//! | pan knob | `knob.rs` | Track Headers Compared `#try`, `mixer` | as built |
+//! | fader with its meter in the travel (a strip); a groove and a cap (the monitor strip) | `fader.rs` | `mixer` | as built |
+//! | level block: a header's meter and volume in one, and its thin form | `level.rs` | Track Headers Compared `#try` | as built |
+//! | level meter | `meter.rs` | `mixer` | as built |
 //! | labelled value, a value being typed, a filter | `value.rs` | `top`, `hiding` | as built |
 //! | menu: frame, line, lit line, separator, heading | `menu.rs` | `rest` | as built, but see `menu.rs` on the lit line |
 //! | menu: a line that opens a submenu (`more`), the submenu beside it | `menu.rs` | `menus` | as built |
@@ -53,6 +56,7 @@ pub(crate) mod fader;
 pub(crate) mod form;
 pub(crate) mod icon;
 pub(crate) mod knob;
+pub(crate) mod level;
 pub(crate) mod menu;
 pub(crate) mod meter;
 pub(crate) mod pad;

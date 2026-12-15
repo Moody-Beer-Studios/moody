@@ -102,22 +102,27 @@ fn a_click_track_header_has_no_record_arm_or_input_and_its_place_does_nothing() 
     assert!(rig.tracks()[0].is_click() && click.two_lines);
     assert!(click.arm.is_none() && click.input.is_none());
     let header = |rig: &Rig, row| rig.row_rect(row).with_max_x(rig.app.layout().lanes.left());
-    assert_eq!(rig.texts_in(header(&rig, 0)), ["Click", "M", "S", "F", "C"]);
-    assert_eq!(rig.texts_in(header(&rig, 1)), ["click-header-one", "M", "S", "R", "in 1", "F", "fx+", "C"]);
-    // What it keeps lines up with the other tracks.
+    assert_eq!(rig.texts_in(header(&rig, 0)), ["Click", "M", "S"]);
+    assert_eq!(rig.texts_in(header(&rig, 1)), ["click-header-one", "M", "S", "R"]);
+    // It has no fx and no path either; what it keeps of line 1 lines up with the other tracks.
+    assert!(click.fx.is_none() && click.io.is_none() && click.freeze.is_some() && click.format.is_some(), "{click:?}");
     let xs = |r: Option<egui::Rect>| r.map(|r| (r.left(), r.right()));
     for n in 0..2 {
-        assert_eq!(xs(click.buttons.map(|b| b[n])), xs(other.buttons.map(|b| b[n])));
+        assert_eq!(xs(Some(click.buttons[n])), xs(Some(other.buttons[n])));
     }
-    assert_eq!((xs(click.freeze), xs(click.format)), (xs(other.freeze), xs(other.format)));
+    assert_eq!((xs(click.pan), xs(Some(click.level))), (xs(other.pan), xs(Some(other.level))));
+    // The other track armed has its input among its buttons.
+    rig.arm(1, 1);
+    let other = rig.head(1);
 
     // A press where R and the input would be arms nothing and opens no menu.
-    let y = |r: egui::Rect| click.buttons.unwrap()[0].center().y + r.center().y - other.buttons.unwrap()[0].center().y;
+    let y = |r: egui::Rect| click.buttons[0].center().y + r.center().y - other.buttons[0].center().y;
     let (arm, input) = (other.arm.unwrap(), other.input.unwrap());
     rig.click(pos2(arm.center().x, y(arm)), NONE);
     rig.click(pos2(input.center().x, y(input)), NONE);
     assert!(rig.app.input_menu().is_empty());
-    assert!(rig.tracks().iter().all(|t| !t.props.armed));
+    assert!(!rig.tracks()[0].props.armed);
+    rig.toggle_arm(1);
 
     // Its mixer strip has no R either, and a press in its place says nothing.
     rig.key(Key::Num1, CMD);

@@ -247,28 +247,11 @@ impl App {
         }
     }
 
-    /// The header's button for its instrument's window: a few keys, lit while it is open.
-    pub(crate) fn draw_instrument_button(
-        &self,
-        painter: &egui::Painter,
-        button: egui::Rect,
-        track: TrackId,
-        quiet: egui::Color32,
-    ) {
-        let open = self.instrument_of(track).is_some_and(|fx| {
+    /// Whether the window of `track`'s instrument is open: its header's button is lit.
+    pub(crate) fn instrument_open(&self, track: TrackId) -> bool {
+        self.instrument_of(track).is_some_and(|fx| {
             self.plugins.with_handle(fx, |h| h.editor_is_open()) == Some(true) || self.fx_windows().contains(&fx)
-        });
-        let ink = if open { self.theme.accent } else { self.theme.dim };
-        painter.rect_filled(button, 3.0, quiet);
-        let keys = egui::Rect::from_center_size(button.center(), egui::vec2(12.0, 9.0));
-        painter.rect_stroke(keys, 1.0, egui::Stroke::new(1.0, ink), egui::StrokeKind::Inside);
-        for k in 1..3 {
-            let x = keys.left() + k as f32 * 4.0;
-            painter.line_segment([egui::pos2(x, keys.top()), egui::pos2(x, keys.bottom())], egui::Stroke::new(1.0, ink));
-            // The black key over the line between two white ones.
-            let black = egui::Rect::from_min_max(egui::pos2(x - 1.0, keys.top()), egui::pos2(x + 1.0, keys.top() + 5.0));
-            painter.rect_filled(black, 0.0, ink);
-        }
+        })
     }
 
     /// Opens the plug-in's editor, or says why it did not open.
