@@ -2,7 +2,7 @@
 //! `plugins`): a way to an fx without the mixer. It stays a list: for each fx of the
 //! chain a dot that bypasses it and its name, which opens its window, and "Add fx" at the
 //! end. The cross at the end of a line, shown while the pointer is on it, removes the fx.
-//! Under the chain, while the track has any, are its sends, as the inspector's.
+//! A track's sends are in the io list (`iolist.rs`), not here.
 //! At its top is the switch of the whole chain ("chain on", "all bypassed"), the same as the
 //! dot beside the header's button; while the chain is off, or the track frozen, its lines
 //! are dim, and a frozen track's list says so at its top and offers no "Add fx"; so does
@@ -199,9 +199,6 @@ pub struct FxListLayout {
     pub rows: Vec<FxListRow>,
     /// "Add fx"; none on a frozen track.
     pub add: Option<Rect>,
-    /// The heading of the sends and their lines, while the track has any.
-    pub sends_heading: Option<Rect>,
-    pub sends: Vec<SendRow>,
 }
 
 /// A line of a track's sends: where to and how loud, and the cross at its end that
@@ -231,21 +228,18 @@ impl App {
     pub fn fx_list_layout(&self) -> Option<FxListLayout> {
         let track = self.fx_list.hung.track()?;
         let props = &self.session.project().track(track)?.props;
-        let (chain, sends) = (&props.fx, &props.sends);
+        let chain = &props.fx;
         // In a file of its own, or of the frozen folder it is inside.
         let inside = self.frozen_in(track).is_some();
         let frozen = props.freeze.is_some() || inside;
-        let below = if sends.is_empty() { 0 } else { sends.len() + 1 };
         let note = if frozen { NOTE_H } else { 0.0 };
-        let lines = chain.len() + 1 + usize::from(!frozen) + below;
+        let lines = chain.len() + 1 + usize::from(!frozen);
         let rect = self.fx_list.hung.rect(self.window, vec2(WIDTH, 2.0 * PAD + note + lines as f32 * ROW_H))?;
         let top = rect.top() + PAD + note;
         let row = |n: usize| Rect::from_min_size(pos2(rect.left(), top + n as f32 * ROW_H), vec2(WIDTH, ROW_H));
         let rows = chain.iter().enumerate().map(|(n, slot)| FxListRow::new(slot.id, row(n + 1), 24.0));
-        // The lines after the chain: Add fx, unless the track is frozen, then the sends.
+        // After the chain: Add fx, unless the track is frozen.
         let after = chain.len() + 1;
-        let first = after + usize::from(!frozen) + 1;
-        let send_rows = sends.iter().enumerate().map(|(n, send)| SendRow::new(send.id, row(first + n)));
         let heading = row(0);
         let switch = |state: Chain| {
             let w = button::chain_switch_width(state);
@@ -262,8 +256,6 @@ impl App {
             chain: (!chain.is_empty()).then(|| switch(crate::timeline::chain_of(props, inside))),
             rows: rows.collect(),
             add: (!frozen).then(|| row(after)),
-            sends_heading: (!sends.is_empty()).then(|| row(first - 1)),
-            sends: send_rows.collect(),
         })
     }
 
@@ -318,15 +310,11 @@ impl App {
             remove: places::FXLIST_REMOVE,
             add: places::FXLIST_ADD,
         };
-        const SEND: SendLinePlaces = SendLinePlaces { line: places::FXLIST_SEND, remove: places::FXLIST_SEND_REMOVE };
         if let Some(p) = pointer.over.filter(|_| pointer.secondary) {
             // The menu's lines need no list under them: it goes.
             if let Some(row) = layout.rows.iter().find(|row| row.rect.contains(p)) {
                 self.fx_list.hung.close();
                 self.right_on_fx_line(&LINE, row, p);
-            } else if let Some(row) = layout.sends.iter().find(|row| row.rect.contains(p)) {
-                self.fx_list.hung.close();
-                self.right_on_send_line(&SEND, row, p);
             }
             return;
         }
@@ -354,12 +342,6 @@ impl App {
         } else if layout.add.is_some_and(|add| add.contains(p)) {
             self.fx_list.hung.close();
             self.press_add_fx(&LINE, layout.track);
-        } else if let Some(row) = layout.sends.iter().find(|row| row.rect.contains(p)) {
-            // Its cross leaves the list; its level is asked in the palette, over it.
-            if !row.remove.contains(p) {
-                self.fx_list.hung.close();
-            }
-            self.press_send_line(&SEND, row, p);
         } else {
             self.press_on(places::FXLIST_REST);
         }
@@ -440,14 +422,6 @@ impl App {
         if let Some(add) = layout.add {
             lift(add);
             draw_add_fx(&painter, t, add, left, tag_end(add));
-        }
-        if let Some(heading) = layout.sends_heading {
-            painter.text(pos2(left, heading.center().y), Align2::LEFT_CENTER, "Sends", FontId::proportional(10.0), t.dim);
-        }
-        for row in &layout.sends {
-            let Some(send) = track.props.sends.iter().find(|s| s.id == row.send) else { continue };
-            thing(row.rect);
-            self.draw_send_line(&painter, row, left, track.id, send, hover);
         }
     }
 

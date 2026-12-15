@@ -334,7 +334,7 @@ lane's colour, the name (12 points, *Take n* unless renamed), S in the tracks' S
 - A send before the fader only says *pre*: there is no switch for it in the list (the mixer and the fx list's
   right click have it).
 - The switch at the top of a frozen track's fx list is grey, as the dot; the mock draws it as on.
-- The fx list keeps its section of sends from stage 1; the mock's has none.
+- The fx list has the chain alone, as the mock's: the section of sends it kept from the old header went on 2026-12-15, and a track's sends are in its io list.
 - The rows' lists (a row's parameters, *Add automation*) are the app's menus, with a first line that says whose
   they are; the mock's are its own popovers with a box to filter in.
 - A row with points cannot move to another parameter (the core keeps a lane's points in its parameter's

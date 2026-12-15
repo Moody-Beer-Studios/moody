@@ -132,8 +132,6 @@ pub(crate) const FXLIST_NAME: Place = Place(Zone::FxList, "Line of an fx or of t
 pub(crate) const FXLIST_REMOVE: Place = Place(Zone::FxList, "Cross at the end of an fx's line");
 pub(crate) const FXLIST_ADD: Place = Place(Zone::FxList, "The line Add fx");
 pub(crate) const FXLIST_CHAIN: Place = Place(Zone::FxList, "Chain switch at the top of the list");
-pub(crate) const FXLIST_SEND: Place = Place(Zone::FxList, "Line of a send");
-pub(crate) const FXLIST_SEND_REMOVE: Place = Place(Zone::FxList, "Cross at the end of a send's line");
 pub(crate) const FXLIST_REST: Place = Place(Zone::FxList, "Fx list elsewhere");
 
 // A track's colour picker (`colourpicker.rs`).
@@ -232,8 +230,6 @@ const ACTED: &[Place] = &[
     FXLIST_REMOVE,
     FXLIST_ADD,
     FXLIST_CHAIN,
-    FXLIST_SEND,
-    FXLIST_SEND_REMOVE,
     FXLIST_REST,
     CONVERSATION_RESOLVE,
     CONVERSATION_CLOSE,
@@ -502,11 +498,6 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Not on a frozen track, nor on a track inside a frozen folder, whose list says at its top that it is frozen, and with which folder"),
     on(&[FXLIST_CHAIN], Click, Keys::ANY, "Bypasses the track's whole chain, or switches it back on, as one undo step, as the dot beside the header's fx button: each fx keeps its own switch. On the press; the list stays open. On a frozen track, and on a track inside a frozen folder, the press does nothing: its chain plays as rendered audio.")
         .when("At the end of the heading, while the chain has an fx: 'chain on' with a green dot, 'all bypassed' in amber with a ring. The chain's lines are dim while it is bypassed, the track is frozen or it is inside a frozen folder"),
-    on(&[FXLIST_SEND], Click, Keys::ANY, "Asks for the send's level in the palette, and closes the list. On the press.")
-        .when("Under the chain, while the track has sends"),
-    on(&[FXLIST_SEND_REMOVE], Click, Keys::ANY, "Removes that send, and its automation with it, as one undo step. On the press; the list stays open.")
-        .when("Drawn while the pointer is on the line"),
-    on(&[FXLIST_SEND, FXLIST_SEND_REMOVE], Right, Keys::ANY, "Opens the menu of that send, as on a mixer strip: before or after the fader, mute, remove. The list closes."),
     nothing(&[FXLIST_REST], Click, Keys::ANY, "the headings and the margins only say; the press stays the list's. A press beside the list closes it and goes to what it lands on"),
     // A track's colour picker.
     on(&[COLOURS_SWATCH], Click, Keys::ANY, "Gives the selected tracks that colour, as one undo step, and closes the picker. On the press.")
