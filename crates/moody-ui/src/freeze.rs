@@ -254,7 +254,7 @@ impl App {
             }
             return;
         }
-        let props = TrackProps { freeze: Some(Freeze { id: job.id, key: job.key }), ..now.expect("checked").props.clone() };
+        let props = TrackProps { freeze: Some(Freeze::new(job.id, job.key)), ..now.expect("checked").props.clone() };
         let title = format!("Freeze “{name}”");
         if let Err(e) = self.session.edit(&title, |t| t.apply(Op::SetTrack { id: job.track, props })) {
             self.message = e.to_string();

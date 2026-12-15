@@ -150,10 +150,12 @@ impl Plugins {
         let mut out = RenderPlugins::none();
         out.settle = self.render_settle();
         let tracks = project.tracks_flat();
-        // A frozen track plays its file: its plug-ins are not made.
+        // A frozen track plays its file: its plug-ins are not made, nor those of the tracks
+        // inside a frozen folder.
         // Nor are those of a track no file hears (`Job::tracks_needed`), nor the master's then.
         let heard = |id: TrackId| only.is_none_or(|ids| ids.contains(&id));
-        let tracks = tracks.iter().filter(|(t, _)| t.props.freeze.is_none() && heard(t.id));
+        let live = |t: &moody_model::Track| t.props.freeze.is_none() && project.frozen_above(t.id).is_none();
+        let tracks = tracks.iter().filter(|(t, _)| live(t) && heard(t.id));
         let master = only.is_none().then_some(&project.props.master.fx);
         let chains = tracks.map(|(t, _)| &t.props.fx).chain(master);
         let mut seen = Vec::new();

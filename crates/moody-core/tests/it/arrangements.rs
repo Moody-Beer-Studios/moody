@@ -344,7 +344,7 @@ fn an_arrangement_with_nothing_to_play_or_a_frozen_track_is_not_applied() {
     song.s
         .edit("Freeze", |t| {
             let mut props = t.project().track(gtr).unwrap().props.clone();
-            props.freeze = Some(Freeze { id: SourceId::new(), key: "k".into() });
+            props.freeze = Some(Freeze::new(SourceId::new(), "k"));
             t.apply(Op::SetTrack { id: gtr, props })
         })
         .unwrap();

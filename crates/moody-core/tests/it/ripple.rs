@@ -331,10 +331,8 @@ fn bars_of_their_own_in_a_click_region_ripple_with_the_bars() {
 fn a_frozen_track_the_edit_reaches_refuses_it_and_says_which() {
     let mut song = song();
     for (id, name) in [(song.keys, "Keys"), (song.gtr, "Gtr")] {
-        let props = TrackProps {
-            freeze: Some(Freeze { id: SourceId::new(), key: "k".into() }),
-            ..song.s.project().track(id).unwrap().props.clone()
-        };
+        let props =
+            TrackProps { freeze: Some(Freeze::new(SourceId::new(), "k")), ..song.s.project().track(id).unwrap().props.clone() };
         song.s.edit(&format!("Freeze {name}"), |t| t.apply(Op::SetTrack { id, props })).unwrap();
     }
     let before = song.s.project().clone();
@@ -724,7 +722,7 @@ fn hidden_tracks_ripple_too_and_the_note_says_how_many_changed() {
 fn a_hidden_frozen_track_the_edit_reaches_is_named_in_the_refusal() {
     let mut song = song();
     let props = TrackProps {
-        freeze: Some(Freeze { id: SourceId::new(), key: "k".into() }),
+        freeze: Some(Freeze::new(SourceId::new(), "k")),
         ..song.s.project().track(song.keys).unwrap().props.clone()
     };
     let keys = song.keys;
@@ -774,7 +772,7 @@ fn with_frozen_bus(more: Option<AutoLane>) -> (Song, TrackId) {
     gain.points = vec![AutoPoint::new(9.0, -6.0), AutoPoint::new(12.0, 0.0)];
     bus.automation.lanes.push(gain);
     bus.automation.lanes.extend(more);
-    bus.props.freeze = Some(Freeze { id: SourceId::new(), key: "k".into() });
+    bus.props.freeze = Some(Freeze::new(SourceId::new(), "k"));
     let id = bus.id;
     song.s.edit("Bus", |t| t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 2 }, track: bus })).unwrap();
     (song, id)

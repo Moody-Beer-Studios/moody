@@ -263,7 +263,7 @@ fn a_frozen_track_has_no_r_and_keeps_its_gap_and_its_freeze_button() {
     let mut rig = Rig::with_tracks("header-frozen", &["a", "b"]);
     let id = rig.tracks()[0].id;
     let mut props = rig.tracks()[0].props.clone();
-    props.freeze = Some(moody_model::Freeze { id: moody_model::SourceId::new(), key: "stale".into() });
+    props.freeze = Some(moody_model::Freeze::new(moody_model::SourceId::new(), "stale"));
     rig.app.session_mut().edit("Freeze", |t| t.apply(moody_model::Op::SetTrack { id, props })).unwrap();
     rig.select_no_tracks();
     let (frozen, live) = (rig.head(0), rig.head(1));

@@ -43,20 +43,37 @@ impl Song {
 
     /// A top-level track playing `secs` of noise from `at`, its props as `change` makes them.
     fn track(&mut self, name: &str, at: f64, secs: f64, seed: u32, change: impl FnOnce(&mut TrackProps)) -> TrackId {
-        let source = SourceId::new();
-        let channels = vec![noise(secs, seed), noise(secs, seed + 1)];
-        let frames = channels[0].len() as u64;
-        Op::AddSource(Source { id: source, path: String::new(), hash: format!("h{seed}"), rate: RATE, channels: 2, frames })
-            .apply(&mut self.project)
-            .unwrap();
-        self.media.insert(source, Audio::new(RATE, channels));
+        self.track_in(Parent::Root, name, at, secs, seed, change)
+    }
+
+    /// As `track`, the last under `parent`. With no `secs` it has no item: a folder, a bus.
+    fn track_in(
+        &mut self,
+        parent: Parent,
+        name: &str,
+        at: f64,
+        secs: f64,
+        seed: u32,
+        change: impl FnOnce(&mut TrackProps),
+    ) -> TrackId {
         let mut track = Track::new(name);
         change(&mut track.props);
         let (id, lane) = (track.id, track.lanes[0].id);
-        let project = &self.project;
-        let slot = TrackSlot { parent: Parent::Root, index: project.tracks.len() };
-        Op::InsertTrack { slot, track }.apply(&mut self.project).unwrap();
-        Op::InsertItem { lane, item: Item::new(source, at, secs, 0.0) }.apply(&mut self.project).unwrap();
+        let index = match parent {
+            Parent::Root => self.project.tracks.len(),
+            Parent::Track(p) => self.project.track(p).unwrap().children.len(),
+        };
+        Op::InsertTrack { slot: TrackSlot { parent, index }, track }.apply(&mut self.project).unwrap();
+        if secs > 0.0 {
+            let source = SourceId::new();
+            let channels = vec![noise(secs, seed), noise(secs, seed + 1)];
+            let frames = channels[0].len() as u64;
+            Op::AddSource(Source { id: source, path: String::new(), hash: format!("h{seed}"), rate: RATE, channels: 2, frames })
+                .apply(&mut self.project)
+                .unwrap();
+            self.media.insert(source, Audio::new(RATE, channels));
+            Op::InsertItem { lane, item: Item::new(source, at, secs, 0.0) }.apply(&mut self.project).unwrap();
+        }
         id
     }
 
@@ -68,28 +85,44 @@ impl Song {
 
     /// Renders the master over the song, with `factory`'s fx: left and right.
     fn master(&self, factory: FxFactory) -> (Vec<f32>, Vec<f32>) {
+        self.heard(From::Master, factory)
+    }
+
+    /// Renders `from` (the master, or a track's stem before the master) over the song.
+    fn heard(&self, from: From, factory: FxFactory) -> (Vec<f32>, Vec<f32>) {
         let dir = tempfile::tempdir().unwrap();
-        let settings = Settings { depth: moody_engine::render::Depth::Float32, tail: Some(0.5), ..Settings::default() };
+        let settings = Settings {
+            depth: moody_engine::render::Depth::Float32,
+            tail: Some(0.5),
+            through_master: false,
+            ..Settings::default()
+        };
         let scope = Scope { project: &self.project, selection: None, name: "Freeze", date: "2026-11-13", rate: RATE };
-        let files = file_names(&scope, &settings, &[(From::Master, Range::Song)], dir.path()).remove(0);
+        let files = file_names(&scope, &settings, &[(from, Range::Song)], dir.path()).remove(0);
         let job =
             Job { project: self.project.clone(), media: self.media.clone(), settings, rate: RATE, files: vec![files.unwrap()] };
         let path = render(&job, factory);
         read(&path)
     }
 
-    /// Freezes `track` as the window does: renders its file into `dir`, reads it into the
-    /// media, and marks the track frozen.
+    /// Freezes `track` as the window does: renders its files into `dir`, reads them into
+    /// the media, and marks the track frozen.
     fn freeze(&mut self, track: TrackId, dir: &Path) -> SourceId {
-        let id = SourceId::new();
-        let job = freeze::job(&self.project, track, id, dir, RATE, &self.media).unwrap();
-        let path = render(&job, builtins());
-        assert_eq!(path, freeze::path(dir, id));
-        let mut audio = Audio::load_wav(&path).unwrap();
-        freeze::trim(&mut audio);
-        self.media.insert(id, audio);
-        let key = freeze::key(&self.project, self.project.track(track).unwrap());
-        self.set(track, |p| p.freeze = Some(Freeze { id, key }));
+        let planned = freeze::planned(&self.project, self.project.track(track).unwrap());
+        let job = freeze::job_of(&self.project, track, &planned, dir, RATE, &self.media).unwrap();
+        let plan = Arc::new(job.compile(&mut Rack::new(builtins())));
+        let mut out = Vec::new();
+        run(&job, &plan, &Progress::default(), &[], |_, r| out.push(r));
+        assert_eq!(out.len(), 1 + planned.taps.len());
+        for (result, id) in out.iter().zip(planned.files()) {
+            assert_eq!(result.outcome, Outcome::Wrote, "{result:?}");
+            assert_eq!(result.path, freeze::path(dir, id));
+            let mut audio = Audio::load_wav(&result.path).unwrap();
+            freeze::trim(&mut audio);
+            self.media.insert(id, audio);
+        }
+        let id = planned.id;
+        self.set(track, |p| p.freeze = Some(planned));
         id
     }
 }
@@ -211,7 +244,7 @@ fn a_frozen_file_that_is_lost_or_stale_leaves_the_track_live() {
 }
 
 #[test]
-fn a_folder_a_track_fed_by_sends_an_armed_or_empty_track_is_not_frozen() {
+fn a_track_fed_by_sends_an_armed_or_empty_track_is_not_frozen() {
     let mut song = Song::new();
     let a = song.track("A", 0.0, 0.5, 1, |_| {});
     let b = song.track("B", 0.0, 0.5, 2, |_| {});
@@ -227,8 +260,9 @@ fn a_folder_a_track_fed_by_sends_an_armed_or_empty_track_is_not_frozen() {
     Op::InsertTrack { slot, track: empty }.apply(&mut song.project).unwrap();
     assert!(freeze::refusal(&song.project, id).unwrap().contains("nothing to freeze"));
     let child = Track::new("Child");
+    // A folder is frozen with what is inside it: an empty one has nothing either.
     Op::InsertTrack { slot: TrackSlot { parent: Parent::Track(id), index: 0 }, track: child }.apply(&mut song.project).unwrap();
-    assert!(freeze::refusal(&song.project, id).unwrap().contains("folder"));
+    assert!(freeze::refusal(&song.project, id).unwrap().contains("nothing to freeze"));
 }
 
 #[test]
@@ -413,4 +447,303 @@ fn a_choice_of_take_on_any_lane_makes_the_frozen_file_stale() {
     // The lanes change places: nothing else is heard, and the key says so all the same.
     Op::MoveLane { id, index: 0 }.apply(&mut song.project).unwrap();
     assert_ne!(key(&song), chosen);
+}
+
+/// A counting factory of Moody's own fx: `made` says which were made, by name.
+fn counting() -> (FxFactory, Rc<std::cell::RefCell<Vec<String>>>) {
+    let made = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let factory: FxFactory = {
+        let made = made.clone();
+        Rc::new(move |slot: &FxSlot| match &slot.kind {
+            FxKind::Builtin { name, .. } => {
+                made.borrow_mut().push(name.clone());
+                builtin(name).map(|b| b.make() as Box<dyn Fx>)
+            }
+            FxKind::Plugin { .. } => None,
+        })
+    };
+    (factory, made)
+}
+
+/// A song with a folder to freeze: Drums (a limiter, fader, pan) with Kick (an eq) and
+/// Snare (a limiter, so latency inside the folder; a send after its fader and one before
+/// it to Room) and, in a folder of its own inside, Hat sending to Room too. Outside it:
+/// Room, a bus with a reverb, and Bass with a latency of its own.
+struct Kit {
+    song: Song,
+    drums: TrackId,
+    kick: TrackId,
+    snare: TrackId,
+    room: TrackId,
+    /// Snare's send to Room after its fader.
+    send: SendId,
+}
+
+fn kit() -> Kit {
+    let mut song = Song::new();
+    let room = song.track_in(Parent::Root, "Room", 0.0, 0.0, 0, |p| {
+        p.fx = vec![fx("reverb", &[("decay", 0.6), ("mix", 100.0)])];
+        p.gain_db = -3.0;
+    });
+    let drums = song.track_in(Parent::Root, "Drums", 0.0, 0.0, 0, |p| {
+        p.fx = vec![fx("limiter", &[("input", 9.0), ("ceiling", -2.0)])];
+        (p.gain_db, p.pan) = (-2.0, -0.2);
+    });
+    let inside = Parent::Track(drums);
+    let kick = song.track_in(inside, "Kick", 0.1, 1.0, 11, |p| {
+        p.fx = vec![fx("eq", &[("gain_2", 5.0)])];
+        (p.gain_db, p.pan) = (-4.0, 0.3);
+    });
+    let post = Send::new(room, -8.0);
+    let pre = Send { pre: true, ..Send::new(room, -14.0) };
+    let send = post.id;
+    let snare = song.track_in(inside, "Snare", 0.3, 0.9, 13, |p| {
+        p.fx = vec![fx("limiter", &[("input", 6.0)])];
+        (p.gain_db, p.pan, p.phase) = (-6.0, -0.4, true);
+        p.sends = vec![post, pre];
+    });
+    let cymbals = song.track_in(inside, "Cymbals", 0.0, 0.0, 0, |p| p.gain_db = -1.5);
+    let out = Send::new(room, -10.0);
+    song.track_in(Parent::Track(cymbals), "Hat", 0.0, 1.2, 17, |p| {
+        p.fx = vec![fx("eq", &[("gain_3", -3.0)])];
+        p.sends = vec![out, Send::new(kick, -12.0)];
+    });
+    song.track("Bass", 0.0, 1.4, 19, |p| p.fx = vec![fx("limiter", &[("input", 4.0)])]);
+    Kit { song, drums, kick, snare, room, send }
+}
+
+/// How far `b` is from `a` at its worst, dB under `a`'s peak.
+fn residual_db(a: &(Vec<f32>, Vec<f32>), b: &(Vec<f32>, Vec<f32>)) -> f64 {
+    let (diff, peak) = residue(a, b);
+    assert!(peak > 0.05, "something is heard: {peak}");
+    20.0 * (diff.max(1e-12) / peak).log10() as f64
+}
+
+/// The most a frozen folder may differ from the live one, dB under the peak: both are the
+/// same sums in 32-bit float, in another order.
+const NULL_DB: f64 = -100.0;
+
+#[test]
+fn a_frozen_folder_nulls_against_the_live_one_and_its_bus_gets_the_same_signal() {
+    let Kit { mut song, drums, room, .. } = kit();
+    let live = (song.master(builtins()), song.heard(From::Track(room), builtins()));
+    let dir = tempfile::tempdir().unwrap();
+    song.freeze(drums, dir.path());
+    let freeze = song.project.track(drums).unwrap().props.freeze.clone().unwrap();
+    assert_eq!(freeze.taps.len(), 2, "a file for each track inside that sends out, whatever the number of its sends");
+    let frozen = (song.master(builtins()), song.heard(From::Track(room), builtins()));
+    let (mix, bus) = (residual_db(&live.0, &frozen.0), residual_db(&live.1, &frozen.1));
+    println!("frozen folder against live: the mix {mix:.1} dB, the bus {bus:.1} dB under the peak");
+    assert!(mix < NULL_DB, "the mix differs by {mix:.1} dB");
+    assert!(bus < NULL_DB, "what reaches the bus differs by {bus:.1} dB");
+    assert!(live.0.0.len().abs_diff(frozen.0.0.len()) <= RATE as usize, "both run to their tails");
+}
+
+#[test]
+fn a_leaving_sends_level_and_mute_and_the_folders_fader_pan_and_sends_still_act_on_a_frozen_folder() {
+    let Kit { mut song, drums, snare, room, send, .. } = kit();
+    let dir = tempfile::tempdir().unwrap();
+    let mut live = Song { project: song.project.clone(), media: song.media.clone() };
+    song.freeze(drums, dir.path());
+    let before = (song.master(builtins()), song.heard(From::Track(room), builtins()));
+    // The same changes to both: they null again, and neither sounds as it did.
+    let other = song.track_in(Parent::Root, "Plate", 0.0, 0.0, 0, |p| p.fx = vec![fx("eq", &[("gain_1", 3.0)])]);
+    let plate = song.project.track(other).unwrap().clone();
+    Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index: live.project.tracks.len() }, track: plate }
+        .apply(&mut live.project)
+        .unwrap();
+    for song in [&mut song, &mut live] {
+        song.set(snare, |p| p.sends.iter_mut().find(|s| s.id == send).unwrap().gain_db = 2.0);
+        song.set(drums, |p| {
+            (p.gain_db, p.pan) = (-9.0, 0.5);
+            p.sends.push(Send::new(other, -3.0));
+        });
+    }
+    let (now, want) = (song.master(builtins()), live.master(builtins()));
+    let (bus, bus_want) = (song.heard(From::Track(room), builtins()), live.heard(From::Track(room), builtins()));
+    let (mix, to_bus) = (residual_db(&want, &now), residual_db(&bus_want, &bus));
+    println!("after a change of send level, fader, pan and a new send: the mix {mix:.1} dB, the bus {to_bus:.1} dB");
+    assert!(mix < NULL_DB && to_bus < NULL_DB, "frozen and live differ: {mix:.1} dB, {to_bus:.1} dB");
+    assert!(residual_db(&before.0, &now) > -20.0, "the folder's fader and pan are heard");
+    assert!(residual_db(&before.1, &bus) > -20.0, "the send's level is heard on the bus");
+    // The send muted: only the other sends reach the bus, as they do live.
+    for song in [&mut song, &mut live] {
+        song.set(snare, |p| p.sends.iter_mut().find(|s| s.id == send).unwrap().mute = true);
+    }
+    let (muted, want) = (song.heard(From::Track(room), builtins()), live.heard(From::Track(room), builtins()));
+    let db = residual_db(&want, &muted);
+    println!("with the send muted: the bus {db:.1} dB");
+    assert!(db < NULL_DB, "muted, frozen and live differ by {db:.1} dB");
+    assert!(residual_db(&bus, &muted) > -20.0, "the mute is heard on the bus");
+}
+
+#[test]
+fn nothing_inside_a_frozen_folder_is_made_or_played() {
+    let Kit { mut song, drums, .. } = kit();
+    let (factory, made) = counting();
+    song.master(factory);
+    let mut live = made.borrow().clone();
+    live.sort();
+    assert_eq!(live, ["eq", "eq", "limiter", "limiter", "limiter", "reverb"]);
+    let dir = tempfile::tempdir().unwrap();
+    let sources = song.media.clone();
+    song.freeze(drums, dir.path());
+    let (factory, made) = counting();
+    let frozen = song.master(factory.clone());
+    let mut now = made.borrow().clone();
+    now.sort();
+    assert_eq!(now, ["limiter", "reverb"], "only Bass's limiter and Room's reverb are made");
+    // Nor are its items played: with the files gone from the media the folder is silent,
+    // and so is what it sent.
+    let silent = Song { project: song.project.clone(), media: sources };
+    let bass_only = silent.master(builtins());
+    let mut alone = Song { project: song.project.clone(), media: silent.media.clone() };
+    let ids: Vec<TrackId> = alone.project.tracks.iter().filter(|t| t.props.name != "Bass").map(|t| t.id).collect();
+    for id in ids {
+        Op::RemoveTrack(id).apply(&mut alone.project).unwrap();
+    }
+    let db = residual_db(&alone.master(builtins()), &bass_only);
+    assert!(db < NULL_DB, "without its files a frozen folder plays nothing: {db:.1} dB");
+    assert!(residual_db(&frozen, &bass_only) > -20.0);
+}
+
+#[test]
+fn a_chain_with_latency_inside_a_frozen_folder_still_lines_up() {
+    // A click on Snare (a limiter: it looks ahead) and the same click on a track outside,
+    // polarity turned: live they cancel, since the latency is compensated. Frozen they
+    // still do, to the frame, and so does what Snare sends out.
+    let mut song = Song::new();
+    let drums = song.track_in(Parent::Root, "Drums", 0.0, 0.0, 0, |_| {});
+    let snare = song.track_in(Parent::Track(drums), "Snare", 0.2, 0.5, 31, |p| p.fx = vec![fx("limiter", &[("ceiling", 0.0)])]);
+    let twin = song.track("Twin", 0.2, 0.5, 31, |p| p.fx = vec![fx("limiter", &[("ceiling", 0.0)])]);
+    song.set(twin, |p| p.phase = true);
+    let bus = song.track_in(Parent::Root, "Bus", 0.0, 0.0, 0, |_| {});
+    song.set(snare, |p| p.sends = vec![Send::new(bus, 0.0)]);
+    let solo = Song { project: song.project.clone(), media: song.media.clone() };
+    let live = song.master(builtins());
+    let dir = tempfile::tempdir().unwrap();
+    song.freeze(drums, dir.path());
+    let frozen = song.master(builtins());
+    // Drums and its send (twice the click) less the twin: the click once, in both.
+    let db = residual_db(&live, &frozen);
+    println!("latency inside a frozen folder: {db:.1} dB");
+    assert!(db < NULL_DB, "frozen and live differ by {db:.1} dB");
+    // And against the click where it lies on the timeline: Twin alone is as late as it.
+    let mut twin_only = solo;
+    twin_only.set(drums, |p| p.mute = true);
+    twin_only.set(twin, |p| p.phase = false);
+    let want = twin_only.master(builtins());
+    let db = residual_db(&want, &frozen);
+    println!("against the same chain outside the folder: {db:.1} dB");
+    assert!(db < NULL_DB, "the frozen folder is off the timeline: {db:.1} dB");
+}
+
+#[test]
+fn a_change_inside_a_folder_makes_its_freeze_stale_and_what_stays_live_does_not() {
+    let Kit { mut song, drums, kick, snare, send, .. } = kit();
+    let dir = tempfile::tempdir().unwrap();
+    song.freeze(drums, dir.path());
+    assert!(freeze::stale(&song.project).is_empty());
+    // Live after the files: the folder's fader, pan, mute, solo and sends, a leaving
+    // send's level and mute, and anything outside.
+    song.set(drums, |p| (p.gain_db, p.pan, p.mute, p.solo) = (-20.0, 1.0, true, true));
+    song.set(snare, |p| {
+        let s = p.sends.iter_mut().find(|s| s.id == send).unwrap();
+        (s.gain_db, s.mute) = (0.0, true);
+    });
+    assert!(freeze::stale(&song.project).is_empty());
+    // In the files: each of these alone makes it stale.
+    let fresh = song.project.clone();
+    let changes: [(&str, Box<dyn Fn(&mut Song)>); 6] = [
+        ("a fader inside", Box::new(move |s| s.set(kick, |p| p.gain_db = -1.0))),
+        ("a pan inside", Box::new(move |s| s.set(kick, |p| p.pan = -1.0))),
+        ("a mute inside", Box::new(move |s| s.set(kick, |p| p.mute = true))),
+        ("an fx inside", Box::new(move |s| s.set(kick, |p| p.fx[0].bypass = true))),
+        ("a send inside turned to before the fader", Box::new(move |s| s.set(snare, |p| p.sends[0].pre = true))),
+        (
+            "an item inside",
+            Box::new(move |s| {
+                let item = s.project.track(kick).unwrap().lanes[0].items[0].clone();
+                Op::SetItem(Item { gain_db: -3.0, ..item }).apply(&mut s.project).unwrap();
+            }),
+        ),
+    ];
+    for (what, change) in changes {
+        song.project = fresh.clone();
+        change(&mut song);
+        assert_eq!(freeze::stale(&song.project).len(), 1, "{what} makes it stale");
+        assert_eq!(freeze::stale(&song.project)[0].0, drums);
+    }
+    // Stale, it plays live: its tracks' fx are made again.
+    let heard = freeze::heard(&song.project, &[drums]).into_owned();
+    let (factory, made) = counting();
+    Song { project: heard, media: song.media.clone() }.master(factory);
+    assert_eq!(made.borrow().len(), 6);
+    // A file of a tap lost: the folder plays live whole.
+    song.project = fresh;
+    let tap = song.project.track(drums).unwrap().props.freeze.as_ref().unwrap().taps[0].id;
+    std::fs::remove_file(freeze::path(dir.path(), tap)).unwrap();
+    let mut media = Media::new();
+    let live = freeze::load(&song.project, dir.path(), &mut media);
+    assert_eq!(live.len(), 1);
+    assert!(live[0].0 == drums && live[0].1.contains("cannot be read"), "{live:?}");
+}
+
+#[test]
+fn a_folder_is_not_frozen_while_a_track_in_it_is_armed_or_fed_from_outside_and_a_track_in_a_frozen_folder_is_not_frozen() {
+    let Kit { mut song, drums, kick, snare, .. } = kit();
+    assert_eq!(freeze::refusal(&song.project, drums), None);
+    song.set(kick, |p| p.armed = true);
+    assert_eq!(freeze::refusal(&song.project, drums).unwrap(), "“Kick” is armed: disarm it to freeze “Drums”");
+    song.set(kick, |p| p.armed = false);
+    let bass = song.project.tracks.iter().find(|t| t.props.name == "Bass").unwrap().id;
+    song.set(bass, |p| p.sends = vec![Send::new(snare, -6.0)]);
+    assert_eq!(
+        freeze::refusal(&song.project, drums).unwrap(),
+        "“Drums” has a track fed from outside it (“Bass” sends to “Snare”): it cannot be frozen"
+    );
+    song.set(bass, |p| p.sends = vec![Send::new(drums, -6.0)]);
+    assert!(freeze::refusal(&song.project, drums).unwrap().contains("fed by sends"));
+    song.set(bass, |p| p.sends.clear());
+    // Sends between the tracks inside are in its file: they are not in the way.
+    let dir = tempfile::tempdir().unwrap();
+    song.freeze(drums, dir.path());
+    assert_eq!(freeze::refusal(&song.project, kick).unwrap(), "“Kick” is frozen with “Drums”: unfreeze it there");
+}
+
+#[test]
+fn a_track_frozen_on_its_own_inside_a_folder_plays_its_file_in_the_folders_and_is_left_as_it_was() {
+    let Kit { mut song, drums, snare, .. } = kit();
+    let live = song.master(builtins());
+    let dir = tempfile::tempdir().unwrap();
+    // Snare, which sends out of the folder, is frozen on its own first.
+    song.freeze(snare, dir.path());
+    let own = song.project.track(snare).unwrap().props.freeze.clone();
+    assert!(own.is_some());
+    let (factory, made) = counting();
+    song.freeze(drums, dir.path());
+    let frozen = song.master(factory);
+    assert_eq!(made.borrow().len(), 2);
+    let db = residual_db(&live, &frozen);
+    println!("a folder frozen over a frozen track: {db:.1} dB");
+    assert!(db < NULL_DB, "frozen and live differ by {db:.1} dB");
+    // Unfrozen, the tracks inside are frozen as they were, and it still nulls.
+    song.set(drums, |p| p.freeze = None);
+    assert_eq!(song.project.track(snare).unwrap().props.freeze, own);
+    assert!(freeze::stale(&song.project).is_empty());
+    let db = residual_db(&live, &song.master(builtins()));
+    assert!(db < NULL_DB, "unfrozen, it differs by {db:.1} dB");
+}
+
+#[test]
+fn a_frozen_folder_plays_on_the_engine_without_allocating() {
+    let Kit { mut song, drums, .. } = kit();
+    let dir = tempfile::tempdir().unwrap();
+    song.freeze(drums, dir.path());
+    let mut engine = Engine::simulated(moody_engine::Drive::Stepped);
+    engine.set_project(&song.project, &song.media);
+    engine.open().unwrap();
+    engine.play();
+    let heard = engine.advance_heard(0.4);
+    assert!(heard.iter().any(|x| x.abs() > 0.01), "the frozen files are heard");
 }

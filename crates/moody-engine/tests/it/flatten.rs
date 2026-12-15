@@ -294,7 +294,7 @@ fn a_flatten_is_refused_where_something_else_plays_among_the_selected_pieces() {
 fn a_frozen_track_refuses_to_be_flattened() {
     let mut rig = Rig::comped();
     let mut props = rig.track().props.clone();
-    props.freeze = Some(Freeze { id: SourceId::new(), key: "k".into() });
+    props.freeze = Some(Freeze::new(SourceId::new(), "k"));
     let id = rig.track;
     rig.s.edit("Freeze", |t| t.apply(Op::SetTrack { id, props })).unwrap();
     rig.select_all();

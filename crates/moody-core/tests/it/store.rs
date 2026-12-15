@@ -249,7 +249,7 @@ fn a_copy_keeps_frozen_tracks_frozen_with_their_files_linked() {
     let mut project = sample(&store);
     let id = SourceId::new();
     let guitar = project.tracks[0].id;
-    let props = TrackProps { freeze: Some(Freeze { id, key: "k".into() }), ..project.track(guitar).unwrap().props.clone() };
+    let props = TrackProps { freeze: Some(Freeze::new(id, "k")), ..project.track(guitar).unwrap().props.clone() };
     Op::SetTrack { id: guitar, props }.apply(&mut project).unwrap();
     fs::create_dir_all(store.freeze_dir()).unwrap();
     fs::write(store.freeze_dir().join(format!("{id}.wav")), b"frozen").unwrap();

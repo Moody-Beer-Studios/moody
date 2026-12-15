@@ -91,7 +91,7 @@ fn a_rendered_item_is_written_with_its_flag_and_read_back() {
 fn a_frozen_track_refuses_a_rendered_item() {
     let (mut s, vox, _) = fixture();
     let mut props = s.project().track(vox).unwrap().props.clone();
-    props.freeze = Some(Freeze { id: SourceId::new(), key: "k".into() });
+    props.freeze = Some(Freeze::new(SourceId::new(), "k"));
     s.edit("Freeze", |t| t.apply(Op::SetTrack { id: vox, props })).unwrap();
     let why = add_rendered(&mut s, "Render", vec![rendered(vox, 1.0, 3.0)]).unwrap_err().to_string();
     assert!(why.contains("is frozen"), "{why}");

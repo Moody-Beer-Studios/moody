@@ -1503,3 +1503,80 @@ fn a_modular_sequencer_plays_itself_in_key_and_a_second_modular_an_octave_down()
     let level = rms_db(&mono(&out));
     assert!(peak < 1.0 && level > -40.0, "peak {peak}, {level:.1} dB");
 }
+
+#[test]
+fn a_frozen_folder_sounds_as_the_live_one_and_its_send_and_fader_still_act() {
+    // Plucks on two tracks of a folder, one through a delay, one through a saturator and
+    // sending to a reverb outside the folder; the folder itself has a limiter. Live, then
+    // frozen: the same to the ear and to the measure. Then, frozen still, the send turned
+    // up 10 dB and the folder's fader down 12: more reverb, less of the folder.
+    let mut doc = Doc::of(plucks(2.0));
+    let room = doc.track(None, false, |p| p.fx = vec![fx("reverb", &[("decay", 1.5), ("mix", 100.0)])]);
+    let folder = doc.track(None, false, |p| p.fx = vec![fx("limiter", &[("input", 6.0)])]);
+    doc.track(Some(folder), true, |p| {
+        p.fx = vec![fx("delay", &[("time", 0.18), ("feedback", 40.0), ("mix", 40.0)])];
+        p.pan = -0.6;
+    });
+    let send = Send::new(room, -12.0);
+    let id = send.id;
+    let sender = doc.track(Some(folder), true, |p| {
+        p.fx = vec![fx("saturator", &[("drive", 12.0)])];
+        (p.pan, p.gain_db) = (0.6, -6.0);
+        p.sends = vec![send];
+    });
+    let play = |doc: &Doc| {
+        let mut engine = doc.engine();
+        engine.play();
+        engine.advance_heard(5.0)
+    };
+    let live = play(&doc);
+    // Frozen as the window does it: the files rendered, read, then the folder marked.
+    let dir = tempfile::tempdir().unwrap();
+    let planned = moody_engine::freeze::planned(&doc.project, doc.project.track(folder).unwrap());
+    let job = moody_engine::freeze::job_of(&doc.project, folder, &planned, dir.path(), RATE, &doc.media).unwrap();
+    let plan = std::sync::Arc::new(job.compile(&mut moody_engine::Rack::new(moody_engine::builtins())));
+    moody_engine::render::run(&job, &plan, &Default::default(), &[], |_, r| {
+        assert_eq!(r.outcome, moody_engine::render::Outcome::Wrote)
+    });
+    assert_eq!(planned.taps.len(), 1, "the sender's file beside the folder's");
+    for id in planned.files() {
+        let mut audio = moody_engine::Audio::load_wav(&moody_engine::freeze::path(dir.path(), id)).unwrap();
+        moody_engine::freeze::trim(&mut audio);
+        doc.media.insert(id, audio);
+    }
+    let mut props = doc.project.track(folder).unwrap().props.clone();
+    props.freeze = Some(planned);
+    Op::SetTrack { id: folder, props }.apply(&mut doc.project).unwrap();
+    let frozen = play(&doc);
+    // Live, the device hears the folder as late as its limiter looks ahead; the file has
+    // that latency dropped, as a render does. Lined up by the frame where each begins.
+    let begins = |x: &[f32]| x.iter().position(|s| s.abs() > 1e-4).unwrap() / 2;
+    let late = begins(&live) - begins(&frozen);
+    assert!(late > 0 && late < RATE as usize / 50, "live is the limiter's latency late: {late} frames");
+    let diff: Vec<f32> = live[2 * late..].iter().zip(&frozen).map(|(a, b)| a - b).collect();
+    hear("listen-frozen-folder", "live", &live, RATE);
+    hear("listen-frozen-folder", "frozen", &frozen, RATE);
+    hear("listen-frozen-folder", "difference", &diff, RATE);
+    let under = rms_db(&mono(&diff)) - rms_db(&mono(&live));
+    println!("frozen folder against live on the engine: the difference is {under:.1} dB under the music");
+    assert!(under < -100.0, "frozen and live differ: {under:.1} dB under the music");
+    // With the folder's fader all the way down only the reverb is left: the send alone.
+    let with = |doc: &mut Doc, send_db: f64, fader_db: f64| {
+        let mut props = doc.project.track(sender).unwrap().props.clone();
+        props.sends.iter_mut().find(|s| s.id == id).unwrap().gain_db = send_db;
+        Op::SetTrack { id: sender, props }.apply(&mut doc.project).unwrap();
+        let mut props = doc.project.track(folder).unwrap().props.clone();
+        props.gain_db = fader_db;
+        Op::SetTrack { id: folder, props }.apply(&mut doc.project).unwrap();
+        play(doc)
+    };
+    let (quiet, louder) = (with(&mut doc, -12.0, -120.0), with(&mut doc, -2.0, -120.0));
+    let more = rms_db(&mono(&louder)) - rms_db(&mono(&quiet));
+    let moved = with(&mut doc, -2.0, -12.0);
+    hear("listen-frozen-folder", "frozen-send-up-10-fader-down-12", &moved, RATE);
+    let head = |x: &[f32]| rms_db(&mono(x)[..RATE as usize / 20]);
+    let less = head(&moved) - head(&frozen);
+    println!("frozen, the send up 10 dB: the reverb {more:+.1} dB; the fader down 12: the first pluck {less:+.1} dB");
+    assert!((more - 10.0).abs() < 0.1, "the send's level acts on the frozen folder: {more:+.1} dB");
+    assert!(less < -6.0 && less > -12.5, "the folder's fader acts on it: {less:+.1} dB");
+}

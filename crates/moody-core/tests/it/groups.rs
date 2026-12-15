@@ -271,7 +271,7 @@ fn an_edit_one_track_cannot_follow_is_refused_on_all_of_them() {
 fn a_frozen_track_of_the_group_refuses_the_edit_naming_it() {
     let mut k = grouped();
     let mut props = track(&k.s, k.snare).props.clone();
-    props.freeze = Some(Freeze { id: SourceId::new(), key: "k".into() });
+    props.freeze = Some(Freeze::new(SourceId::new(), "k"));
     k.s.edit("Freeze", |t| t.apply(Op::SetTrack { id: k.snare, props })).unwrap();
     select(&mut k.s, k.kick, 0);
     let refused = k.s.run("item.split_at", json!({ "seconds": 3.0 })).unwrap_err().to_string();

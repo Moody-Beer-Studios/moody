@@ -625,6 +625,8 @@ struct Compiler<'a> {
     partners: Partners,
     /// The track whose items are being compiled.
     track: Option<TrackId>,
+    /// The tracks inside frozen folders (`freeze::iced`): their way out goes nowhere.
+    nowhere: Option<&'a std::collections::HashSet<TrackId>>,
 }
 
 impl Compiler<'_> {
@@ -926,11 +928,30 @@ pub(crate) fn compile_metered(
 ) -> Plan {
     meters.order.clear();
     rack.begin(rate);
+    // Under a frozen folder nothing is computed (T-7): the tracks in it play at most a file.
+    let iced = crate::freeze::iced(project);
+    let (project, nowhere) = match &iced {
+        Some((project, inside)) => (project, Some(inside)),
+        None => (project, None),
+    };
     let tempo = &project.props.tempo;
     let partners = Partners::new(project, audition);
     let sounds = HashMap::new();
-    let compiler =
-        Compiler { media, rate, quality, kernels, audition, mutes, monitors, tempo, sounds, channels, partners, track: None };
+    let compiler = Compiler {
+        media,
+        rate,
+        quality,
+        kernels,
+        audition,
+        mutes,
+        monitors,
+        tempo,
+        sounds,
+        channels,
+        partners,
+        track: None,
+        nowhere,
+    };
     let mut plan = build(project, compiler, meters, &mut Lanes { touches, rate }, rack);
     plan.keys = project.props.keys.clone();
     // The monitor fx (X-8): the rack's own, never a render's.
@@ -1101,7 +1122,10 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
         } else {
             [0.0; 2]
         };
+        let inside = compiler.nowhere.is_some_and(|ids| ids.contains(&node.track.id));
         let (out, target_arrive) = match (node.parent, routed(node)) {
+            // In the frozen folder's file already: no bus sums it.
+            (Some(_), _) if inside => (n + 1 + hardware.len(), leave[i]),
             (Some(p), _) => (bus[p], arrive[p]),
             (None, Some(output)) => {
                 let at = hardware.iter().position(|h| *h == PlanOut::of(output)).expect("every output has its bus");
@@ -1163,7 +1187,8 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
     let instruments = tracks.iter().any(|t| t.midi.as_ref().is_some_and(|m| m.instrument.is_some()));
     let end = project.end();
     let listen_fx = Vec::new();
-    let graph = Graph::of(&tracks, tracks.len() + 1 + hardware.len());
+    // One bus more than is run: where the tracks inside frozen folders go.
+    let graph = Graph::of(&tracks, tracks.len() + 2 + hardware.len());
     Plan {
         rate,
         end,

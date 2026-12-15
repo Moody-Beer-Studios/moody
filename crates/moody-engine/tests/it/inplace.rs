@@ -268,8 +268,7 @@ fn rendering_again_does_not_put_the_fx_on_twice() {
 #[test]
 fn a_frozen_track_or_a_click_track_is_refused_in_words() {
     let mut song = Song::new();
-    let (bass, _) =
-        song.track("Bass", &[(0.0, 1.0)], |t| t.props.freeze = Some(Freeze { id: SourceId::new(), key: String::new() }));
+    let (bass, _) = song.track("Bass", &[(0.0, 1.0)], |t| t.props.freeze = Some(Freeze::new(SourceId::new(), "")));
     let why = inplace::refusal(&song.project, bass).unwrap();
     assert!(why.contains("“Bass” is frozen"), "{why}");
     let (click, _) = song.track("Click", &[], |t| {
@@ -321,7 +320,7 @@ fn a_track_holding_a_rendered_item_freezes_and_renders_as_a_stem_as_it_plays() {
     song.media.insert(id, audio);
     let key = freeze::key(&song.project, song.project.track(vox).unwrap());
     let mut props = song.project.track(vox).unwrap().props.clone();
-    props.freeze = Some(Freeze { id, key: key.clone() });
+    props.freeze = Some(Freeze::new(id, key.clone()));
     Op::SetTrack { id: vox, props }.apply(&mut song.project).unwrap();
     let (diff, peak) = residue(&live, &song.master(3.0));
     assert!(peak > 0.01 && diff < 2e-6, "frozen, it plays as it did live: {diff} (peak {peak})");

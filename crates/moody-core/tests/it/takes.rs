@@ -444,7 +444,7 @@ fn a_new_lane_has_a_colour_of_its_own_which_is_kept_with_the_project() {
 fn a_frozen_track_refuses_a_recording_and_a_choice() {
     let (mut s, id, [_, under, _], _) = punched();
     let mut props = track(&s, id).props.clone();
-    props.freeze = Some(Freeze { id: SourceId::new(), key: "k".into() });
+    props.freeze = Some(Freeze::new(SourceId::new(), "k"));
     s.edit("Freeze", |t| t.apply(Op::SetTrack { id, props })).unwrap();
     assert!(refused(&mut s, "lanes.choose", json!({ "item": under.to_string() })).contains("frozen"));
     let args = json!({ "lane": lane(&s, id, 0), "start": 2.0, "end": 6.0 });

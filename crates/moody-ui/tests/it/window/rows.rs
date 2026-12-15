@@ -18,7 +18,7 @@ fn high(head: egui::Rect) -> f32 {
 fn freeze(rig: &mut Rig, row: usize) {
     let id = rig.tracks()[row].id;
     let mut props = rig.tracks()[row].props.clone();
-    props.freeze = Some(moody_model::Freeze { id: moody_model::SourceId::new(), key: "stale".into() });
+    props.freeze = Some(moody_model::Freeze::new(moody_model::SourceId::new(), "stale"));
     rig.app.session_mut().edit("Freeze", |t| t.apply(moody_model::Op::SetTrack { id, props })).unwrap();
     rig.frame(vec![], NONE);
 }

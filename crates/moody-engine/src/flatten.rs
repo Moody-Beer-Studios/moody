@@ -24,6 +24,9 @@ const NO_EDGE: f64 = 1e-9;
 pub fn refusal(project: &Project, track: TrackId) -> Option<String> {
     let Some(t) = project.track(track) else { return Some("the track is gone".into()) };
     let name = &t.props.name;
+    if let Some(above) = project.frozen_above(track) {
+        return Some(crate::freeze::with(name, &above.props.name));
+    }
     t.props.freeze.is_some().then(|| format!("“{name}” is frozen: unfreeze it to flatten its items"))
 }
 
