@@ -153,22 +153,34 @@ fn a_click_track_armed_in_its_file_does_not_record() {
 }
 
 #[test]
-fn l_loops_the_range_and_stops_when_there_is_none() {
+fn l_loops_the_range_else_the_whole_song() {
     let mut rig = Rig::new("loop");
+    // No range: the song, from its start to where its last item ends.
+    let end = rig.app.session().project().end();
+    rig.key(Key::L, NONE);
+    assert!(rig.app.looping());
+    assert_eq!(rig.app.loop_span(), Some((0.0, end)));
     rig.key(Key::L, NONE);
     assert!(!rig.app.looping());
-    assert_eq!(rig.app.message(), "no range to loop");
+    // A range is looped instead, and the song again once it is cleared.
     rig.drag(rig.at(1.0, 0, 0.6), rig.at(2.0, 0, 0.6), PEN);
     rig.key(Key::L, NONE);
-    assert!(rig.app.looping());
+    assert!(near(rig.app.loop_span(), Some((1.0, 2.0))), "{:?}", rig.app.loop_span());
     rig.key(Key::L, NONE);
     assert!(!rig.app.looping());
     rig.key(Key::L, NONE);
-    assert!(rig.app.looping());
-    // No range, no loop.
     rig.click(rig.at(3.0, 0, 0.6), PEN);
     rig.wait(0.05);
+    assert!(rig.app.looping());
+    assert_eq!(rig.app.loop_span(), Some((0.0, end)));
+}
+
+#[test]
+fn l_says_there_is_nothing_to_loop_in_an_empty_song() {
+    let mut rig = Rig::open("loop-empty", vec![]);
+    rig.key(Key::L, NONE);
     assert!(!rig.app.looping());
+    assert_eq!(rig.app.message(), "nothing to loop");
 }
 
 #[test]

@@ -341,8 +341,8 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Lit in the accent while playing"),
     on(&[RECORD], Click, Keys::ANY, "Starts a recording, or stops one, as R does. On the press.")
         .when("Filled red while it records; outlined red while a range is selected, which R would punch into"),
-    on(&[LOOP], Click, Keys::ANY, "Loops the range or stops looping it, as L does. On the press.")
-        .when("Lit while looping; without a range it says there is none"),
+    on(&[LOOP], Click, Keys::ANY, "Loops the range, else the whole song, or stops looping, as L does. On the press.")
+        .when("Lit while looping; with no range the song loops from its start to where its last item ends, and a recording is not looped"),
     on(&[PRE_ROLL], Click, Keys::ANY, "Sets the pre-roll to 0 bars, or back to the bars it had before (2 when it had none), written to the settings file. On the press.")
         .when("Lit while the pre-roll is more than 0 bars; red while it runs before a take"),
     on(&[POSITION], Click, Keys::ANY, "Puts the other of the bar and the time in front: large on the left. On the press."),

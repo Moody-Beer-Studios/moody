@@ -189,7 +189,7 @@ impl App {
             shown.arrangement = arrangement;
             shown.selection.tracks = selected;
             (shown.range, shown.range_off) = (view.range, view.range_off);
-            self.looping = view.looping && view.range.is_some();
+            self.looping = view.looping;
             self.mixer.shows = if view.mixer_path { crate::mixer::Shows::Path } else { crate::mixer::Shows::Shown };
             self.inspector.shows = crate::inspector::Left::from_name(&view.left);
             self.layouts.in_use = Some(view.layout).filter(|name| !name.is_empty());

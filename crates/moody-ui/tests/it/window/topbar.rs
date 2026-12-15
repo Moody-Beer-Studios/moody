@@ -45,10 +45,11 @@ fn play_and_record_start_and_stop_the_transport_and_stop_ends_a_recording() {
 #[test]
 fn loop_and_pre_roll_are_toggles_and_pre_roll_goes_back_to_its_bars() {
     let mut rig = Rig::new("bar-toggles");
-    // Without a range there is nothing to loop, and it says so.
+    // Without a range the whole song loops.
+    rig.click(bar(&rig).looping.center(), NONE);
+    assert!(rig.app.looping());
     rig.click(bar(&rig).looping.center(), NONE);
     assert!(!rig.app.looping());
-    assert_eq!(rig.app.message(), "no range to loop");
     rig.app.session_mut().run("range.set", json!({ "start": 1.0, "end": 3.0 })).unwrap();
     rig.click(bar(&rig).looping.center(), NONE);
     assert!(rig.app.looping());

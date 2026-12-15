@@ -15,7 +15,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Panels, docks and windows](details/lower.md) | `#lower` | Built | 111 |  |
 | [Settings, drops and notices](details/rest.md) | `#rest` | Built |  |  |
 | [Status line](details/status.md) | `#status` | Built |  |  |
-| [Top bar](details/top.md) | `#top` | Built | 71 |  |
+| [Top bar](details/top.md) | `#top` | Built | 71, this PR: loop without a range loops the whole song |  |
 | [Track headers](details/headers.md) | `#headers` | Built, then replaced | 34 | Replaced on 2026-12-15 by the header of `#strips` (see its row): the Mix header's volume, sends chip and output are gone with it, and the three sets were retired on the same day. |
 | [What a new install shows](details/defaults.md) | `#defaults` | Not built |  | A deliberate first-run state, with a test on a fresh settings folder. |
 | [Gate, delay, saturator, tuner](details/builtins.md) | `#builtins` | Built |  |  |

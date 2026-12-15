@@ -54,9 +54,16 @@ impl App {
         }
     }
 
-    /// Whether the range is looped: then the timeline plays as it lies, round it.
+    /// Whether a loop is on: then the timeline plays as it lies, round it.
     pub(crate) fn loop_on(&self) -> bool {
-        self.looping && self.session.view().range.is_some()
+        self.loop_span().is_some()
+    }
+
+    /// What the loop goes round while it is on: the range, else the whole song, from its
+    /// start to where its last item ends. None for a song with nothing in it.
+    pub fn loop_span(&self) -> Option<(f64, f64)> {
+        let song = || Some((0.0, self.session.project().end())).filter(|(_, end)| *end > 0.0);
+        self.looping.then(|| self.session.view().range.or_else(song)).flatten()
     }
 
     /// Follows an arrangement as it plays: which entry it is in, by the stretch the engine
@@ -116,19 +123,20 @@ impl App {
         self.playing
     }
 
-    /// Whether the range is being looped.
+    /// Whether the loop is on: round the range, else round the whole song.
     pub fn looping(&self) -> bool {
         self.looping
     }
 
-    /// `L`: loops playback over the range, or stops looping. Not while recording: a
-    /// recording begun with the loop on goes round it until it is stopped (R-6).
+    /// `L`: loops playback over the range, else over the whole song, or stops looping. Not
+    /// while recording: a recording begun with the loop on goes round it until it is
+    /// stopped (R-6).
     pub(super) fn toggle_loop(&mut self) {
         if self.recording.is_some() {
             return;
         }
-        if !self.looping && self.session.view().range.is_none() {
-            return self.message = "no range to loop".into();
+        if !self.looping && self.session.view().range.is_none() && self.session.project().end() <= 0.0 {
+            return self.message = "nothing to loop".into();
         }
         self.looping = !self.looping;
     }

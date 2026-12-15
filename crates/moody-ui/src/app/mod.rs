@@ -1275,12 +1275,11 @@ impl App {
         // What is played while stopped is captured at the playhead, which the stopped
         // transport does not follow.
         self.engine.set_playhead(self.cursor());
-        // The loop is the range; a recording keeps the one it began with, or none.
-        let range = self.session.view().range;
-        self.looping &= range.is_some();
+        // The loop is the range, else the whole song; a recording keeps the one it began
+        // with, or none.
         let wanted = match &self.recording {
             Some(recording) => recording.looped,
-            None => range.filter(|_| self.looping),
+            None => self.loop_span(),
         };
         if wanted != self.loop_sent {
             self.engine.set_loop(wanted);
