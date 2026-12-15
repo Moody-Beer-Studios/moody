@@ -6,22 +6,22 @@ name = "dark"
 
 # Surfaces: the canvas behind the lanes, the bars and header panels, and the lanes.
 bg = "#13141a"
-panel = "#1b1d25"
-lane = "#181a21"
-line = "#2d303c"
-# A selected track's header.
+panel = "#242933"
+lane = "#151920"
+line = "#10141b"
+# A selected line of a list.
 selected = "#2d303e"
 
 # Text: normal, secondary, and what is switched off or only a hint.
-text = "#e9eaf1"
-dim = "#a3a7b9"
-faint = "#5a5e70"
+text = "#f4f6fb"
+dim = "#c5cfdd"
+faint = "#a6b3c5"
 
 # Amber marks the playhead, the selection and what is active. Red is for recording.
 accent = "#f4b63f"
 muted = "#e06c5a"
 solo = "#e3bd55"
-armed = "#e5484d"
+armed = "#ff7985"
 
 # The zone of an item that lights up under the pointer.
 lit = "#f4b63f96"
@@ -37,10 +37,10 @@ crossfade = "#8fd3ff"
 
 # Level meters on track headers: the bar, the part of it from -6 dB up, the mark for a
 # sample at 0 dBFS, and the empty scale behind the bar.
-meter = "#52c28a"
+meter = "#67dfa7"
 meter_hot = "#f2c14e"
 clip = "#e5484d"
-meter_back = "#ffffff16"
+meter_back = "#29303b"
 
 # The mixer: a strip's surface, the groove a fader or pan runs in, and the fader's cap.
 strip = "#1f2129"
@@ -52,9 +52,29 @@ frozen = "#8fc8ff"
 
 # Buttons: what one stands on at rest, under the pointer, and while it is pressed. One
 # that is on is filled with its own colour (mute, solo, armed) or tinted with the accent.
-button = "#ffffff12"
-button_hover = "#ffffff20"
-button_press = "#ffffff2e"
+button = "#3c4554"
+button_hover = "#485265"
+button_press = "#546073"
+# The line around a lettered button (M S R) at rest, and what a group of a header's
+# buttons rests on (the fx with its dot, the io, the automation with its mode).
+button_edge = "#546073"
+button_faint = "#ffffff0d"
+# M, S and R while on: the letter's colour, and what each is filled with. `armed` above
+# stays the ink of what is armed (an input, a notice).
+on_ink = "#19141b"
+mute_fill = "#ff986a"
+solo_fill = "#ffda69"
+arm_fill = "#ff6677"
+
+# A track's header when it is selected, and a folder's; what a selected track's lane is
+# washed with.
+header_selected = "#303e50"
+header_folder = "#303744"
+lane_selected = "#527caa19"
+
+# A header's level block: its ground, and the line around it.
+level_back = "#10151c"
+level_edge = "#808da24d"
 
 # The editor's piano: its white and black keys, the name of a C on a white key, and of a
 # root of the key in force.
@@ -70,4 +90,4 @@ midi = "#b07ad8"
 wave_ink = 0.0
 
 # Colours of new tracks, in the order they are handed out.
-tracks = ["#f0876a", "#6aa9f2", "#e3bd55", "#a690f2", "#56c7b6", "#e889b6"]
+tracks = ["#f0876a", "#6aa9f2", "#eec16a", "#b49bf6", "#56c7b6", "#e889b6"]

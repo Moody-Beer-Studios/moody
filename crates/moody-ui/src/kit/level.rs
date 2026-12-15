@@ -189,7 +189,8 @@ pub(crate) fn draw(painter: &Painter, t: &Theme, rect: Rect, level: &Level, stat
         painter.add(Shape::convex_polygon(tip(inner.right(), inner.right() - HANDLE_THIN), handle, Stroke::NONE));
         return;
     }
-    painter.rect_filled(rect, R, t.button);
+    // Its own ground, darker than a button's, and a line around it: a control, not a button.
+    painter.rect_filled(rect, R, t.level_back);
     if now > 0.0 {
         painter.add(Shape::mesh(fill(rect, now, &stops)));
     }
@@ -199,6 +200,8 @@ pub(crate) fn draw(painter: &Painter, t: &Theme, rect: Rect, level: &Level, stat
     }
     let corners = CornerRadius { nw: 0, sw: 0, ne: R as u8, se: R as u8 };
     painter.rect_filled(clip, corners, if level.clip { t.clip } else { off });
+    let edge = if state == State::Hover { t.dim } else { t.level_edge };
+    painter.rect_stroke(rect, R, Stroke::new(1.0, edge), eframe::egui::StrokeKind::Inside);
     let x = rect.left() + (at * rect.width()).round();
     let tip = |from: f32, to: f32| vec![pos2(x - HANDLE, from), pos2(x + HANDLE, from), pos2(x, to)];
     painter.add(Shape::convex_polygon(tip(rect.top(), rect.top() + HANDLE), handle, Stroke::NONE));

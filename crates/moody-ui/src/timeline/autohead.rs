@@ -30,7 +30,7 @@ const SNAPS: [f32; 3] = [24.0, 48.0, 68.0];
 const SNAP: f32 = 6.0;
 /// From a row's top to its W and to its other controls, and how high W and the cross are.
 const TOP: f32 = 3.0;
-const LETTER: egui::Vec2 = egui::vec2(19.0, 16.0);
+const LETTER: egui::Vec2 = super::header::LETTER;
 const CROSS: egui::Vec2 = egui::vec2(17.0, 18.0);
 /// The value bar's top in its row, and the top of the text under it.
 const BAR_TOP: f32 = 9.0;
@@ -441,7 +441,7 @@ impl App {
             true => button::frozen_mark(head, &self.theme, row.write),
             false => {
                 let lit = mode.writes() && !lane.bypass;
-                let look = self.theme.letter_button(state(row.write), lit.then_some(self.theme.armed));
+                let look = self.theme.letter_button(state(row.write), lit.then_some(self.theme.arm_fill));
                 button::letter(head, row.write, "W", look);
             }
         }

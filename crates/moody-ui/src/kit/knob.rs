@@ -27,6 +27,8 @@ const TURN: f32 = 135.0;
 /// The ring's stroke in its box.
 const STROKE: f32 = 2.0;
 const HEADER_STROKE: f32 = 1.6;
+/// A header's pointer is heavier than its ring, so that where it stands is read first.
+const HEADER_POINTER: f32 = 2.0;
 /// The text's size and its room, wide enough for "R100" in mono.
 pub(crate) const TEXT_FONT: f32 = 9.5;
 pub(crate) const TEXT_W: f32 = 22.0;
@@ -111,13 +113,14 @@ pub(crate) fn pan(painter: &Painter, t: &Theme, rect: Rect, knob: Knob, pan: f32
     let (on, ring, pointer, width) = knob.drawing();
     let scale = side / on;
     let c = if header { rect.center() } else { pos2(rect.left() + 1.0 + side * 0.5, rect.center().y) };
-    let track = fade(t.faint.gamma_multiply(if header { 0.6 } else { 0.55 }));
+    // A header's ring is the faint colour whole, as the refined header draws it.
+    let track = fade(if header { t.faint } else { t.faint.gamma_multiply(0.55) });
     painter.add(Shape::line(arc(c, ring * scale, -TURN, TURN), Stroke::new(width * scale, track)));
     let a = pan.clamp(-1.0, 1.0) * TURN;
     if !centred {
         painter.add(Shape::line(arc(c, ring * scale, 0.0, a), Stroke::new(width * scale, ink)));
     }
-    let stroke = Stroke::new(if header { width } else { 1.6 } * scale, ink);
+    let stroke = Stroke::new(if header { HEADER_POINTER } else { 1.6 } * scale, ink);
     painter.line_segment([at(c, pointer.0 * scale, a), at(c, pointer.1 * scale, a)], stroke);
     // Round ends, as the design page draws them.
     for p in [at(c, ring * scale, -TURN), at(c, ring * scale, TURN)] {

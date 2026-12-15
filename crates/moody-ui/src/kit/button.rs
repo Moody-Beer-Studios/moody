@@ -10,10 +10,13 @@ use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect, Stroke, StrokeK
 /// The side of a button with an icon on a bar, its corner, and the side of its icon.
 pub(crate) const ICON_BUTTON: f32 = 24.0;
 pub(crate) const ICON_BUTTON_R: f32 = 5.0;
-/// A lettered button: a track header's is 18 × 16, a strip's as high and narrower. One
-/// corner for both, as on the design page (`.tb`).
-pub(crate) const LETTER_R: f32 = 4.0;
+/// A lettered button: a track header's is 19 × 18, a strip's lower and narrower. One
+/// corner for both, as the refined header has it (`docs/design/track-controls`, `.new .tl`).
+pub(crate) const LETTER_R: f32 = 3.0;
 pub(crate) const LETTER_FONT: f32 = 10.0;
+/// A header's letter, from 18 points of height. The Proposal's is bold; the window has
+/// one face, so it is the regular one.
+const LETTER_FONT_HEAD: f32 = 11.0;
 /// A word on a panel's line (Shown, Path, the Editor's keys, Render's settings).
 pub(crate) const TEXT_BUTTON_R: f32 = 3.0;
 pub(crate) const TEXT_BUTTON_FONT: f32 = 10.0;
@@ -56,8 +59,13 @@ pub(crate) fn icon_label_width(text_width: f32) -> f32 {
 /// A lettered button (M S R ø F), its letter in the bold as the design has it, painted with `look` (`Theme::letter_button`).
 pub(crate) fn letter(painter: &Painter, rect: Rect, letter: &str, look: Look) {
     painter.rect_filled(rect, LETTER_R, look.fill);
-    let font = super::font::bold(if rect.height() < 16.0 { LETTER_FONT - 1.0 } else { LETTER_FONT });
-    painter.text(rect.center(), Align2::CENTER_CENTER, letter, font, look.ink);
+    lined(painter, rect, LETTER_R, look);
+    let size = match rect.height() {
+        h if h < 16.0 => LETTER_FONT - 1.0,
+        h if h < 18.0 => LETTER_FONT,
+        _ => LETTER_FONT_HEAD,
+    };
+    painter.text(rect.center(), Align2::CENTER_CENTER, letter, super::font::bold(size), look.ink);
 }
 
 /// A lettered button that fills from the left as a job comes along (freezing, rendering in
@@ -75,7 +83,14 @@ pub(crate) fn letter_filling(
     let mut part = rect;
     part.set_right(rect.left() + rect.width() * done.clamp(0.0, 1.0));
     painter.with_clip_rect(part).rect_filled(rect, LETTER_R, colour.gamma_multiply(0.7));
-    self::letter(painter, rect, letter, Look { fill: Color32::TRANSPARENT, ink: t.text });
+    self::letter(painter, rect, letter, Look::new(Color32::TRANSPARENT, t.text));
+}
+
+/// The line of a look that has one, a point wide inside `rect`.
+fn lined(painter: &Painter, rect: Rect, corner: f32, look: Look) {
+    if look.edge != Color32::TRANSPARENT {
+        edge(painter, rect, corner, look.edge);
+    }
 }
 
 /// A button edged in `colour`, over what was painted: record with a range to punch into,
@@ -305,11 +320,13 @@ pub(crate) fn format(painter: &Painter, t: &Theme, rect: Rect, mono: bool) {
 }
 
 /// A track header's buttons on lines 2 and 3 (Track Headers Compared, `#try`): 22 by 20
-/// around a 16-point drawing, 3 apart.
+/// around a 16-point drawing, 3 apart. Their corner is the refinement's of 2026-12-15; the
+/// input's and what stands in a list keep the wider one.
 pub(crate) const HEAD_W: f32 = 22.0;
 pub(crate) const HEAD_H: f32 = 20.0;
 pub(crate) const HEAD_GAP: f32 = 3.0;
-const HEAD_R: f32 = 4.0;
+pub(crate) const HEAD_R: f32 = 3.0;
+const LIST_R: f32 = 4.0;
 const HEAD_FONT: f32 = 11.0;
 const MORE_FONT: f32 = 10.0;
 /// The room a character takes in the header's 11-point mono, and in its 11-point words:
@@ -319,13 +336,14 @@ const HEAD_WORD_W: f32 = 5.6;
 
 /// A header's button with one of its drawings, painted with `look` (`Theme::head_button`).
 pub(crate) fn head_icon(painter: &Painter, rect: Rect, icon: super::icon::HeadIcon, look: Look) {
-    painter.rect_filled(rect, HEAD_R, look.fill);
+    head_ground(painter, rect, look);
     icon.draw(painter, rect.center(), look.ink);
 }
 
 /// What a header's button stands on, for a drawing the caller paints (the rack, the io).
 pub(crate) fn head_ground(painter: &Painter, rect: Rect, look: Look) {
     painter.rect_filled(rect, HEAD_R, look.fill);
+    lined(painter, rect, HEAD_R, look);
 }
 
 /// The switch of a whole fx chain, beside a header's fx button (the mock's `.tpow`): its
@@ -349,8 +367,10 @@ pub(crate) enum Chain {
 pub(crate) fn chain_dot(painter: &Painter, t: &Theme, rect: Rect, chain: Chain, state: State) {
     let c = pos2(rect.left() + CHAIN_W * 0.5, rect.center().y);
     let lifted = matches!(state, State::Hover | State::Press) && chain != Chain::Frozen;
+    // A halo of its own colour: the group it stands in is what the pointer lifts.
     if lifted {
-        painter.circle_filled(c, CHAIN_DOT + 2.0, t.button_hover);
+        let halo = if chain == Chain::On { t.meter.gamma_multiply(0.24) } else { t.button_hover };
+        painter.circle_filled(c, CHAIN_DOT + 2.0, halo);
     }
     match chain {
         Chain::On => _ = painter.circle_filled(c, CHAIN_DOT, t.meter.gamma_multiply(if lifted { 1.0 } else { 0.7 })),
@@ -374,7 +394,7 @@ fn chain_word(chain: Chain) -> &'static str {
 
 pub(crate) fn chain_switch(painter: &Painter, t: &Theme, rect: Rect, chain: Chain, state: State) {
     let lifted = matches!(state, State::Hover | State::Press) && chain != Chain::Frozen;
-    painter.rect_filled(rect, HEAD_R, if lifted { t.button_hover } else { t.button });
+    painter.rect_filled(rect, LIST_R, if lifted { t.button_hover } else { t.button });
     let c = pos2(rect.left() + 6.0 + 4.0, rect.center().y);
     let ink = match chain {
         Chain::On => t.dim,
@@ -399,7 +419,7 @@ pub(crate) fn chain_switch(painter: &Painter, t: &Theme, rect: Rect, chain: Chai
 pub(crate) fn phase(painter: &Painter, t: &Theme, rect: Rect, on: bool, state: State) {
     let c = rect.center();
     if matches!(state, State::Hover | State::Press) {
-        painter.rect_filled(Rect::from_center_size(c, vec2(HEAD_W, HEAD_H)), HEAD_R, t.button_hover);
+        painter.rect_filled(Rect::from_center_size(c, vec2(HEAD_W, HEAD_H)), LIST_R, t.button_hover);
     }
     let ink = match (on, state) {
         (true, _) => t.accent,
@@ -423,7 +443,7 @@ pub(crate) fn head_input(painter: &Painter, t: &Theme, rect: Rect, name: &str, s
         State::Hover | State::Press => 0.2,
         State::Rest | State::NotNow => 0.12,
     };
-    painter.rect_filled(rect, HEAD_R, t.armed.gamma_multiply(tint));
+    painter.rect_filled(rect, LIST_R, t.armed.gamma_multiply(tint));
     super::icon::HeadIcon::Input.draw(painter, pos2(rect.left() + 3.0 + GRID * 0.5, rect.center().y), t.armed);
     let text = Rect::from_min_max(pos2(rect.left() + GRID + 6.0, rect.top()), pos2(rect.right() - 2.0, rect.bottom()));
     let at = pos2(text.left(), text.center().y);
@@ -437,7 +457,7 @@ pub(crate) fn head_word_width(word: &str) -> f32 {
 
 /// A word after a header's button, `struck` through while what it names is off.
 pub(crate) fn head_word(painter: &Painter, rect: Rect, word: &str, look: Look, struck: bool) {
-    painter.rect_filled(rect, HEAD_R, look.fill);
+    head_ground(painter, rect, look);
     let at = pos2(rect.left() + 1.0, rect.center().y);
     let drawn = painter.text(at, Align2::LEFT_CENTER, word, FontId::proportional(HEAD_FONT), look.ink);
     if struck {
@@ -454,8 +474,8 @@ pub(crate) fn head_more_width(n: usize) -> f32 {
 /// What a line of a header that hides wrapped buttons ends in: how many more there are.
 pub(crate) fn head_more(painter: &Painter, t: &Theme, rect: Rect, n: usize, state: State) {
     let look = match state {
-        State::Hover | State::Press => Look { fill: t.button_hover, ink: t.text },
-        State::Rest | State::NotNow => Look { fill: t.button, ink: t.dim },
+        State::Hover | State::Press => Look::new(t.button_hover, t.text),
+        State::Rest | State::NotNow => Look::new(t.button, t.dim),
     };
     painter.rect_filled(rect, HEAD_R, look.fill);
     painter.text(rect.center(), Align2::CENTER_CENTER, format!("+{n}"), FontId::monospace(MORE_FONT), look.ink);

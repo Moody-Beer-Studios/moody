@@ -368,13 +368,13 @@ impl App {
         use crate::kit::icon::HeadIcon;
         use crate::kit::{Look, button};
         let t = &self.theme;
-        let frost = Look { fill: t.frozen.gamma_multiply(0.16), ink: t.frozen };
+        let frost = Look::new(t.frozen.gamma_multiply(0.16), t.frozen);
         // How far a job has come, in `colour`: the button fills from the left.
         let filling = |done: f32, colour: egui::Color32| {
-            button::head_icon(painter, rect, HeadIcon::Freeze, Look { fill: t.button, ink: t.text });
+            button::head_icon(painter, rect, HeadIcon::Freeze, Look::new(t.button, t.text));
             let mut part = rect;
             part.set_right(rect.left() + rect.width() * done.clamp(0.0, 1.0));
-            let look = Look { fill: colour.gamma_multiply(0.7), ink: t.text };
+            let look = Look::new(colour.gamma_multiply(0.7), t.text);
             button::head_icon(&painter.with_clip_rect(part.intersect(painter.clip_rect())), rect, HeadIcon::Freeze, look);
         };
         // A render in place shows here too (D-12), in the accent colour.
@@ -386,12 +386,12 @@ impl App {
             FreezeState::Frozen => button::head_icon(painter, rect, HeadIcon::Freeze, frost),
             FreezeState::Freezing(done) => filling(done, t.frozen),
             FreezeState::Thawed(_) => {
-                button::head_icon(painter, rect, HeadIcon::Freeze, Look { fill: live.fill, ink: t.frozen });
-                button::edge(painter, rect, 4.0, t.armed);
+                button::head_icon(painter, rect, HeadIcon::Freeze, Look::new(live.fill, t.frozen));
+                button::edge(painter, rect, button::HEAD_R, t.armed);
             }
             // Pale: frozen, but not here (`.tq.frz.on.up`).
             FreezeState::With(_) => {
-                let pale = Look { fill: frost.fill.gamma_multiply(0.6), ink: frost.ink.gamma_multiply(0.6) };
+                let pale = Look::new(frost.fill.gamma_multiply(0.6), frost.ink.gamma_multiply(0.6));
                 button::head_icon(painter, rect, HeadIcon::Freeze, pale)
             }
         }

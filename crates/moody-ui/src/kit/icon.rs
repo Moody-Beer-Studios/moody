@@ -498,7 +498,7 @@ fn paint(prims: &[Prim], painter: &egui::Painter, centre: Pos2, size: f32, width
 }
 
 /// The track header's own drawings (Track Headers Compared, `#try`): the same 16-point grid
-/// with a 1.3-point stroke, lighter than the window's, as many of them stand in a row. The
+/// with a 1.55-point stroke, about the window's, since the refinement of 2026-12-15. The
 /// fx rack and the io arrows carry a state, so they have a function of their own.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum HeadIcon {
@@ -531,7 +531,8 @@ pub(crate) const HEAD: [HeadIcon; 12] = [
     HeadIcon::Group,
 ];
 
-const HEAD_STROKE: f32 = 1.3;
+/// The stroke of a header's drawings, as the refinement of 2026-12-15 has it (`.new .ti`).
+const HEAD_STROKE: f32 = 1.55;
 /// A unit of the fx rack: heavier than the frame, and barely there while it is empty.
 const SLOT_STROKE: f32 = 1.8;
 const SLOT_EMPTY: f32 = 0.22;

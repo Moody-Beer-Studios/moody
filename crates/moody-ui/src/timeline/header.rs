@@ -32,8 +32,6 @@ pub(crate) const INDENT: f32 = 10.0;
 
 /// The colour bar's width.
 pub(super) const BAR_W: f32 = 4.0;
-/// How far a selected header's ground leans to the accent.
-const SELECTED_TINT: f32 = 0.07;
 
 /// The x of the colour bar of a header that begins at `left`, for a track `depth` down.
 pub(super) fn bar_x(left: f32, depth: usize) -> f32 {
@@ -46,10 +44,13 @@ pub(crate) fn indent(left: f32, depth: usize) -> f32 {
     left + 8.0 + depth as f32 * INDENT
 }
 
-/// Line 1: M S R and the level block are 16 tall, 4 from the row's top; the name and the
-/// pan, 18 tall, are centred on them.
-const LINE_1: f32 = 4.0;
-const LETTER: egui::Vec2 = egui::vec2(19.0, 16.0);
+/// Line 1, 18 tall, 3 from the top of a row that has lines of buttons under it: the name, M
+/// S R and the pan fill it, and the level block, 16 tall, stands 1 further down. In a row
+/// with that line alone it is in the middle of the row's height (`line_1`).
+const LINE_1: f32 = 3.0;
+pub(crate) const LETTER: egui::Vec2 = egui::vec2(19.0, 18.0);
+/// The line's box the middle is reckoned by, as the Proposal's `--offset`.
+const LINE_BOX: f32 = 19.0;
 const LETTER_GAP: f32 = 3.0;
 /// Line 2 begins 24 from the row's top, and each line after it 21 further.
 const LINE_2: f32 = 24.0;
@@ -97,6 +98,12 @@ pub(crate) fn columns(left: f32, width: f32) -> (f32, [f32; 3]) {
     let end = left + width - AFTER_LEVEL - level - BEFORE_LEVEL;
     let letters = if pan { end - 18.0 - 5.0 } else { end };
     (end, [2.0, 1.0, 0.0].map(|n| letters - LETTER.x - n * (LETTER.x + LETTER_GAP)))
+}
+
+/// Where line 1 begins in a row `h` high, from the row's top: `alone`, without a line of
+/// buttons under it, it is centred in the row's height.
+pub(crate) fn line_1(h: f32, alone: bool) -> f32 {
+    if alone { ((h - LINE_BOX) * 0.5).floor().max(0.0) } else { LINE_1 }
 }
 
 /// How many lines of buttons a row `h` high shows under line 1.
@@ -296,30 +303,58 @@ fn flow(widths: impl Iterator<Item = f32>, room: f32) -> Vec<(usize, f32)> {
 fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f32, facts: Facts) -> HeaderLayout {
     let (left, width, y0) = (left.round(), width.round(), y0.round());
     let right = left + width;
-    // A row lower than a line has it in its middle.
-    let top = y0 + if h >= MIN_TRACK_H { LINE_1 } else { ((h - 1.0 - LETTER.y) * 0.5).floor().max(0.0) };
+    // The buttons, in the order the lines hold them. A click track has neither fx nor io.
+    let auto_w = button::HEAD_W + facts.mode_w.unwrap_or(0.0);
+    // The chain's dot wraps with the rack, as the mode word with its icon.
+    let fx_w = button::HEAD_W + if facts.chain { button::CHAIN_GAP + button::CHAIN_W } else { 0.0 };
+    let armed = facts.records && facts.armed;
+    let slots: Vec<(Slot, f32)> = [
+        (facts.records, Slot::Fx, fx_w),
+        (facts.records, Slot::Io, button::HEAD_W),
+        (armed, Slot::Input, facts.input_w),
+        (armed && facts.audio, Slot::Monitor, button::HEAD_W),
+        (facts.instrument, Slot::Instrument, button::HEAD_W),
+        (true, Slot::Auto, auto_w),
+        (facts.takes, Slot::Takes, button::HEAD_W),
+        (facts.folder, Slot::AsOne, button::HEAD_W),
+        // Gone while the track is armed by its R: it would have to be disarmed first. One
+        // armed only because it is selected keeps it (freezing disarms that), and so does a
+        // frozen track whatever else: it is the way back.
+        (!(facts.armed && facts.by_hand) || facts.frozen, Slot::Freeze, button::HEAD_W),
+        (true, Slot::Format, button::HEAD_W),
+    ]
+    .into_iter()
+    .filter(|(there, ..)| *there)
+    .map(|(_, slot, w)| (slot, w))
+    .collect();
+    let shown = lines_in(h);
+    // A row with line 1 alone has it in the middle of its height.
+    let top = y0 + line_1(h, shown == 0 || slots.is_empty());
     let (level_w, pan) = fit(width);
     let level = match level_w < 20.0 {
         // The thin meter is the row's height, clear of the grip at the lower edge.
-        true => Rect::from_min_max(
-            pos2(right - AFTER_LEVEL - level_w, top),
-            pos2(right - AFTER_LEVEL, (y0 + h - 4.0).max(top + LETTER.y)),
-        ),
-        false => Rect::from_min_size(pos2(right - AFTER_LEVEL - level_w, top), egui::vec2(level_w, level::H)),
+        true => {
+            let from = if h >= MIN_TRACK_H { y0 + LINE_1 + 1.0 } else { top + 1.0 };
+            Rect::from_min_max(
+                pos2(right - AFTER_LEVEL - level_w, from),
+                pos2(right - AFTER_LEVEL, (y0 + h - 4.0).max(from + level::H)),
+            )
+        }
+        false => Rect::from_min_size(pos2(right - AFTER_LEVEL - level_w, top + 1.0), egui::vec2(level_w, level::H)),
     };
     // Where line 1's controls and the lines of buttons end.
     let (end, letters) = columns(left, width);
-    let pan = pan.then(|| Rect::from_min_max(pos2(end - 18.0, top - 1.0), pos2(end, top + LETTER.y + 1.0)));
+    let pan = pan.then(|| Rect::from_min_max(pos2(end - 18.0, top), pos2(end, top + LETTER.y)));
     let letter = |n: usize| Rect::from_min_size(pos2(letters[n], top), LETTER);
     let buttons = [letter(0), letter(1)];
     let arm = (facts.records && !facts.frozen).then(|| letter(2));
     let start = indent(left, facts.depth);
-    let triangle = Rect::from_min_size(pos2(start, top), egui::vec2(16.0, 16.0));
+    let triangle = Rect::from_min_size(pos2(start, top + 1.0), egui::vec2(16.0, 16.0));
     // A folder's lines begin under its triangle; another track's a little further in.
     let lines_left = if facts.folder { start } else { start + 4.0 };
     let name_left = if facts.folder { triangle.right() + 5.0 } else { lines_left };
     let name_right = (buttons[0].left() - LETTER_GAP).max(name_left);
-    let name = Rect::from_min_max(pos2(name_left, top - 1.0), pos2(name_right, top + LETTER.y + 1.0));
+    let name = Rect::from_min_max(pos2(name_left, top), pos2(name_right, top + LETTER.y));
     let two_lines = h >= TWO_LINES;
     let value = (two_lines && level_w >= level::MID)
         .then(|| Rect::from_min_size(pos2(level.left(), y0 + LINE_2 + 4.0), egui::vec2(level_w, level::VALUE_H)));
@@ -351,35 +386,10 @@ fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f32, facts: 
         full_h: MIN_TRACK_H,
         comments: None,
     };
-    // The buttons, in the order the lines hold them. A click track has neither fx nor io.
-    let auto_w = button::HEAD_W + facts.mode_w.unwrap_or(0.0);
-    // The chain's dot wraps with the rack, as the mode word with its icon.
-    let fx_w = button::HEAD_W + if facts.chain { button::CHAIN_GAP + button::CHAIN_W } else { 0.0 };
-    let armed = facts.records && facts.armed;
-    let slots: Vec<(Slot, f32)> = [
-        (facts.records, Slot::Fx, fx_w),
-        (facts.records, Slot::Io, button::HEAD_W),
-        (armed, Slot::Input, facts.input_w),
-        (armed && facts.audio, Slot::Monitor, button::HEAD_W),
-        (facts.instrument, Slot::Instrument, button::HEAD_W),
-        (true, Slot::Auto, auto_w),
-        (facts.takes, Slot::Takes, button::HEAD_W),
-        (facts.folder, Slot::AsOne, button::HEAD_W),
-        // Gone while the track is armed by its R: it would have to be disarmed first. One
-        // armed only because it is selected keeps it (freezing disarms that), and so does a
-        // frozen track whatever else: it is the way back.
-        (!(facts.armed && facts.by_hand) || facts.frozen, Slot::Freeze, button::HEAD_W),
-        (true, Slot::Format, button::HEAD_W),
-    ]
-    .into_iter()
-    .filter(|(there, ..)| *there)
-    .map(|(_, slot, w)| (slot, w))
-    .collect();
     let room = end - lines_left;
     let all = flow(slots.iter().map(|(_, w)| *w), room);
     let lines = all.last().map_or(0, |(line, _)| line + 1);
     layout.full_h = height_for(lines);
-    let shown = lines_in(h);
     if shown == 0 {
         return layout;
     }
@@ -1204,10 +1214,13 @@ impl App {
         let (rect, lanes) = (d.f.rect, d.f.lanes);
         let (track, props, (y0, y1)) = (t.track, &t.track.props, (t.y0, t.y1));
         let track_selected = self.session.view().selection.tracks.contains(&track.id);
-        // A selected header leans to the accent, warm, as the design's: not the grey of a
-        // selected line of a list.
-        let head =
-            if track_selected { self.theme.panel.lerp_to_gamma(self.theme.accent, SELECTED_TINT) } else { self.theme.panel };
+        // A selected header is a cool blue, not the grey of a selected line of a list; a
+        // folder's is a step lighter than a track's, so that the tree is read in the grounds.
+        let head = match (track_selected, track.children.is_empty()) {
+            (true, _) => self.theme.header_selected,
+            (false, false) => self.theme.header_folder,
+            (false, true) => self.theme.panel,
+        };
         let ground = Rect::from_min_max(pos2(rect.left(), y0), pos2(lanes.left() - 1.0, y1 - 1.0));
         d.head_clip.rect_filled(ground, 0.0, head);
         // The line under the row, or the window's ground would show there, near black.
@@ -1246,8 +1259,8 @@ impl App {
         self.draw_header_name(head_clip, t, layout.name);
         // The pointer lifts a button only while nothing is held: not in passing with a drag.
         let pointer = d.f.hover.filter(|_| matches!(self.press, Press::None));
-        let states = [("M", props.mute, self.theme.muted), ("S", props.solo, self.theme.solo)];
-        let arm = layout.arm.map(|r| (r, ("R", props.armed, self.theme.armed)));
+        let states = [("M", props.mute, self.theme.mute_fill), ("S", props.solo, self.theme.solo_fill)];
+        let arm = layout.arm.map(|r| (r, ("R", props.armed, self.theme.arm_fill)));
         for (letter, (label, on, lit)) in layout.buttons.into_iter().zip(states).chain(arm) {
             let look = self.theme.letter_button(State::at(letter, pointer, d.f.down), on.then_some(lit));
             button::letter(head_clip, letter, label, look);
@@ -1258,12 +1271,21 @@ impl App {
         let row_lit = track_selected || pointer.is_some_and(|p| ground.contains(p));
         let state = |r: Rect| State::at(r, pointer, d.f.down);
         let look = |r: Rect, on: bool| self.theme.head_button(state(r), on, row_lit);
+        // What a group's own button adds to the group's ground: nothing at rest.
+        let within = |r: Rect, on: bool, group: Look| match (on, state(r)) {
+            (false, State::Rest | State::NotNow) => Look::new(egui::Color32::TRANSPARENT, group.ink),
+            (on, state) => self.theme.head_button(state, on, row_lit),
+        };
         if let Some(r) = layout.fx {
             // A unit for each fx that runs, up to three; dark while none does, and while
             // the track is frozen and plays its rendered audio instead.
             let runs = props.fx.iter().filter(|slot| !slot.bypass).count();
-            let look = look(r, self.fx_list_of() == Some(track.id));
             let chain = chain_of(props, self.frozen_in(track.id).is_some());
+            // The rack and its dot rest on one ground, lifted whole by the pointer on the dot.
+            let on_dot = layout.fx_dot.is_some_and(|dot| state(dot) != State::Rest) && chain != button::Chain::Frozen;
+            let group = self.theme.head_group(on_dot);
+            button::head_ground(head_clip, layout.fx_dot.map_or(r, |dot| r.union(dot)), group);
+            let look = within(r, self.fx_list_of() == Some(track.id), group);
             // Dim, border and all, while nothing of it is heard.
             let asleep = chain != button::Chain::On || (runs == 0 && !props.fx.is_empty());
             let ink = if asleep { self.theme.faint.gamma_multiply(0.45) } else { look.ink };
@@ -1281,9 +1303,11 @@ impl App {
             let gets =
                 project.tracks_flat().iter().any(|(other, _)| other.props.sends.iter().any(|s| s.to == track.id && !s.mute));
             let live = props.armed && !track.is_click();
-            let look = look(r, self.io_list_of() == Some(track.id));
-            // A track that is connected to something is not faint, wherever the pointer is.
-            let rest = if (sends || gets || live) && look.ink == self.theme.faint { self.theme.dim } else { look.ink };
+            // On a ground of its own, dim, on every row: what it says is read at rest.
+            let group = self.theme.head_group(false);
+            button::head_ground(head_clip, r, group);
+            let look = within(r, self.io_list_of() == Some(track.id), group);
+            let rest = look.ink;
             let input = if gets {
                 self.theme.meter
             } else if live {
@@ -1310,30 +1334,34 @@ impl App {
             // The icon and the mode word are one thing, lit together while the track's
             // rows show: its own, whatever the others'.
             let shown = self.session.view().auto_shown.contains(&track.id);
-            let both = layout.automation.map_or(r, |word| r.union(word));
-            let mut icon = look(r, false);
+            // With rows, the icon and the mode are a group on one ground, lifted whole by the
+            // pointer on the mode; without, the icon is a button as the others.
+            let mut icon = match layout.automation {
+                Some(word) => {
+                    let group = self.theme.head_group(state(word) != State::Rest);
+                    button::head_ground(head_clip, r.union(word), group);
+                    // Quiet while it reads, lit while it may write, struck through while off.
+                    let now = track.automation.mode;
+                    let ink = if matches!(now, AutoMode::Touch | AutoMode::Latch) { self.theme.accent } else { group.ink };
+                    let look = Look::new(egui::Color32::TRANSPARENT, ink);
+                    button::head_word(head_clip, word, now.name(), look, now == AutoMode::Off);
+                    within(r, false, group)
+                }
+                None => look(r, shown),
+            };
+            // What is open under the row is said in the accent.
             if shown {
-                button::head_ground(head_clip, both, self.theme.head_button(State::Rest, true, row_lit));
-                icon.ink = self.theme.text;
-            } else if track.automation.lanes.is_empty() {
-                icon.ink = icon.ink.gamma_multiply(0.55);
+                icon.ink = self.theme.accent;
             }
             button::head_icon(head_clip, r, HeadIcon::Auto, icon);
-            if let Some(word) = layout.automation {
-                // Quiet while it reads, lit while it may write, struck through while off.
-                let now = track.automation.mode;
-                let mut look = look(word, false);
-                look.ink = match now {
-                    AutoMode::Touch | AutoMode::Latch => self.theme.accent,
-                    _ if shown => self.theme.text,
-                    _ => look.ink,
-                };
-                button::head_word(head_clip, word, now.name(), look, now == AutoMode::Off);
-            }
         }
         if let Some(r) = layout.takes {
             let shown = self.session.view().takes_shown.contains(&track.id);
-            button::head_icon(head_clip, r, HeadIcon::Lanes, look(r, shown));
+            let mut look = look(r, shown);
+            if shown {
+                look.ink = self.theme.accent;
+            }
+            button::head_icon(head_clip, r, HeadIcon::Lanes, look);
         }
         if let Some(r) = layout.as_one {
             self.draw_as_one(head_clip, r, track, look(r, false));
@@ -1485,13 +1513,13 @@ impl App {
         let suspended = self.session.view().groups_suspended;
         let lit = tint(self.track_colour(&self.session.project().tracks_flat(), folder), 1.0, self.theme.bg);
         let look = match (on, suspended) {
-            (true, false) => Look { fill: lit, ink: self.theme.panel },
-            (true, true) => Look { fill: egui::Color32::TRANSPARENT, ink: lit },
+            (true, false) => Look::new(lit, self.theme.panel),
+            (true, true) => Look::new(egui::Color32::TRANSPARENT, lit),
             (false, _) => off,
         };
         button::head_icon(head_clip, button, HeadIcon::Group, look);
         if on && suspended {
-            button::edge(head_clip, button, 4.0, lit);
+            button::edge(head_clip, button, button::HEAD_R, lit);
         }
     }
 

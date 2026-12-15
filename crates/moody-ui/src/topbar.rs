@@ -362,7 +362,7 @@ impl App {
         let r = l.record;
         let mut look = t.icon_button(state(r), None);
         if recording {
-            look = Look { fill: t.armed, ink: Color32::WHITE };
+            look = Look::new(t.armed, Color32::WHITE);
         } else {
             look.ink = t.armed;
         }

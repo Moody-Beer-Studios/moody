@@ -168,6 +168,15 @@ impl App {
                 }
             };
             fill(top, top + place.h);
+            // A selected track's own lane is washed faintly, so that the selection is read
+            // across the window; its takes and automation rows are not.
+            if self.session.view().selection.tracks.contains(&place.track)
+                && top + place.h >= lanes.top()
+                && top <= lanes.bottom()
+            {
+                let r = Rect::from_min_max(pos2(lanes.left(), top), pos2(lanes.right(), top + place.h - 1.0));
+                d.lane_clip.rect_filled(r, 0.0, self.theme.lane_selected);
+            }
             for n in 0..place.lanes.len() {
                 let y = top + place.lane_top(n) - place.top;
                 fill(y, y + place.lane_h(n));
