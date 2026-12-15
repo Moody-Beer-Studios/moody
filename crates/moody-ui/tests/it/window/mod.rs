@@ -105,8 +105,16 @@ fn monitored(test: &str, settings: &str) -> Rig {
     let drive = Some(moody_engine::Drive::Stepped);
     let mut rig = Rig::open_on(test, vec![flat(&format!("{test}.wav"), 0.1)], None, Some(settings), drive);
     rig.arm(0, 1);
+    monitor(&mut rig, 0);
     rig.wait(0.1);
     rig
+}
+
+/// Switches the monitor of track `row`, which is armed, as its button will.
+fn monitor(rig: &mut Rig, row: usize) {
+    let id = rig.tracks()[row].id;
+    rig.app.session_mut().run("track.toggle_monitor", serde_json::json!({ "track": id.to_string() })).unwrap();
+    rig.frame(vec![], NONE);
 }
 
 /// Tracks a, b, c, d, e with c and d put inside b, and b folded: shown are a, b and e.

@@ -136,7 +136,9 @@ fn monitoring_set_to_always_after_a_take_hears_an_input_at_another_rate() {
     rig.settings_choose("audio.input", "Jam");
     rig.key(Key::Escape, NONE);
     rig.wait(0.5);
-    assert_eq!(loudest(&rig.listen(1.0)), 0.0, "monitoring is off");
+    assert_eq!(loudest(&rig.listen(1.0)), 0.0, "the track's monitor is off");
+    let id = rig.tracks()[0].id;
+    rig.app.session_mut().run("track.toggle_monitor", serde_json::json!({ "track": id.to_string() })).unwrap();
 
     rig.palette("Setting: Input monitoring", &["always"]);
     assert_eq!(rig.app.setting("monitoring").as_deref(), Some("always"));

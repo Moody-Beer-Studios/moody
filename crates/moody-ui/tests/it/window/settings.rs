@@ -224,12 +224,12 @@ fn a_setting_is_changed_in_place_written_to_the_file_and_applied_at_once() {
     rig.key(Key::Backspace, CMD);
     rig.text("input monitoring");
     let choices = row(&rig, "monitoring").choices;
-    assert_eq!(choices.iter().map(|(_, choice)| *choice).collect::<Vec<_>>(), ["off", "tape", "always"]);
+    assert_eq!(choices.iter().map(|(_, choice)| *choice).collect::<Vec<_>>(), ["tape", "always"]);
     rig.click(choices[1].0.center(), NONE);
-    assert_eq!(rig.app.setting("monitoring").as_deref(), Some("tape"));
-    assert!(file(test, "settings.toml").ends_with("\nmonitoring = \"tape\"\n"), "{}", file(test, "settings.toml"));
-    rig.key(Key::Enter, NONE);
     assert_eq!(rig.app.setting("monitoring").as_deref(), Some("always"));
+    assert!(file(test, "settings.toml").ends_with("\nmonitoring = \"always\"\n"), "{}", file(test, "settings.toml"));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.setting("monitoring").as_deref(), Some("tape"));
 
     // A click on a field opens it; the window is in the new theme the moment it is kept.
     rig.key(Key::Backspace, CMD);

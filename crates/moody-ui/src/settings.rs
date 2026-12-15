@@ -208,8 +208,8 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         "Recording",
         "monitoring",
         "Input monitoring",
-        "Whether an armed track plays its input: off (the default; many listen to their interface's direct output), tape (while stopped and once punched in) or always",
-        one of &["off", "tape", "always"], "off"
+        "When an armed track whose monitor is on plays its input: tape (the default: while stopped and once punched in) or always. Which tracks is each track's own switch",
+        one of &["tape", "always"], "tape"
     ),
     setting!(
         "Recording",
@@ -336,6 +336,8 @@ impl SettingDef {
     /// An item of the file.
     fn read(&self, item: &Item) -> Result<Value, String> {
         let value = match self.shape {
+            // Off was a choice until monitoring became each track's own switch.
+            Shape::Choice(_) if self.key == "monitoring" && item.as_str() == Some("off") => Value::Text("tape".into()),
             Shape::Text | Shape::Choice(_) => Value::Text(item.as_str().ok_or("it must be text, in quotes")?.to_string()),
             Shape::Number { .. } => {
                 Value::Num(item.as_float().or_else(|| item.as_integer().map(|n| n as f64)).ok_or("it must be a number")?)
@@ -464,6 +466,17 @@ mod tests {
             std::fs::write(&path, text).unwrap();
         }
         path
+    }
+
+    #[test]
+    fn monitoring_is_tape_unless_always_and_a_file_that_says_off_reads_as_tape_without_a_problem() {
+        assert_eq!(Settings::load(&file("monitoring-default", None)).text("monitoring"), "tape");
+        for (stored, read) in [("off", "tape"), ("tape", "tape"), ("always", "always")] {
+            let settings = Settings::load(&file("monitoring", Some(&format!("monitoring = \"{stored}\"\n"))));
+            assert_eq!((settings.text("monitoring"), settings.problems.len()), (read, 0), "{stored}");
+        }
+        let def = def("monitoring").unwrap();
+        assert!(def.parse("off").is_err(), "off is no longer a choice");
     }
 
     #[test]

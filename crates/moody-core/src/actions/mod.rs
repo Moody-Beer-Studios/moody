@@ -350,6 +350,7 @@ const ALSO: &[(&str, &str)] = &[
     ("track.set_output", "hardware output, route, destination, headphones, cue, monitor mix, outputs 3-4"),
     ("track.set_format", "mono, stereo, channels, channel format, sum to mono, width"),
     ("track.toggle_arm", "record enable, rec"),
+    ("track.toggle_monitor", "input monitoring, hear input, listen to input, software monitoring, thru"),
     ("click.toggle", "metronome, click track, tick, beat"),
     ("click.add_region", "metronome, click track, tick"),
     ("click.set_pattern", "metronome, subdivision, accents, click sound, eighths"),

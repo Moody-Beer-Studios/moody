@@ -100,6 +100,10 @@ pub struct TrackProps {
     pub mute: bool,
     pub solo: bool,
     pub armed: bool,
+    /// Hears its input while armed (R-8); how is the `monitoring` setting's to say. Means
+    /// nothing on a track that is not armed or takes MIDI. Written only when on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub monitor: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<Input>,
     /// Inverts the polarity of what the track hears, before its fx.
@@ -717,6 +721,7 @@ impl Track {
                 mute: false,
                 solo: false,
                 armed: false,
+                monitor: false,
                 input: None,
                 phase: false,
                 fx: Vec::new(),

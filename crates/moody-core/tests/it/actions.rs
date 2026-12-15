@@ -887,6 +887,66 @@ fn click_toggle_adds_a_click_track_at_the_top_and_then_mutes_it() {
 }
 
 #[test]
+fn a_tracks_monitor_is_switched_only_while_it_is_armed_and_goes_off_when_it_is_disarmed() {
+    let mut f = fixture();
+    let on = |s: &Session, id| (s.project().track(id).unwrap().props.armed, s.project().track(id).unwrap().props.monitor);
+    let (first, second) = (f.first.to_string(), f.second.to_string());
+    f.s.view_mut().selection.tracks = [f.first].into();
+
+    // Not armed, it has no input to hear.
+    let before = f.s.project().clone();
+    let Err(Error::Refused(why)) = f.s.run("track.toggle_monitor", Value::Null) else { panic!("not refused") };
+    assert_eq!(why, "“Guitar” is not armed: arm it to monitor its input");
+    assert!(matches!(f.s.run("track.set_monitor", json!({ "on": true, "tracks": second })), Err(Error::Refused(_))));
+    assert_eq!(*f.s.project(), before);
+    assert!(!f.s.project().to_json().contains("\"monitor\""), "off, it is not written");
+
+    // Armed: one undo step each way, the selected tracks or a named one.
+    f.s.run("track.toggle_arm", Value::Null).unwrap();
+    f.s.run("track.toggle_monitor", Value::Null).unwrap();
+    assert_eq!(f.s.undo_title(), Some("Monitor tracks' input or stop"));
+    assert_eq!((on(&f.s, f.first), on(&f.s, f.second)), ((true, true), (false, false)));
+    assert!(f.s.undo());
+    assert_eq!(on(&f.s, f.first), (true, false));
+    assert!(f.s.redo());
+    let text = f.s.project().to_json();
+    assert!(text.contains(r#""monitor": true"#));
+    let back = Project::from_json(&text).unwrap();
+    assert_eq!((&back, back.to_json()), (f.s.project(), text));
+    f.s.run("track.toggle_monitor", json!({ "track": first })).unwrap();
+    assert_eq!(on(&f.s, f.first), (true, false));
+
+    // A swipe sets the armed ones among those it names and passes over the rest.
+    let both = format!("{first} {second}");
+    f.s.run("track.set_monitor", json!({ "on": true, "tracks": both })).unwrap();
+    assert_eq!((on(&f.s, f.first), on(&f.s, f.second)), ((true, true), (false, false)));
+
+    // Disarmed by hand, the monitor goes off in the same step; undo brings both back.
+    f.s.run("track.toggle_arm", json!({ "track": first })).unwrap();
+    assert_eq!(on(&f.s, f.first), (false, false));
+    assert!(f.s.undo());
+    assert_eq!(on(&f.s, f.first), (true, true));
+    f.s.run("track.set_arm", json!({ "on": false, "tracks": both })).unwrap();
+    assert_eq!(on(&f.s, f.first), (false, false));
+    f.s.run("track.set_arm", json!({ "on": true, "tracks": first })).unwrap();
+    assert_eq!(on(&f.s, f.first), (true, false), "armed again, it does not play its input unasked");
+
+    // Arming that follows the selection is no edit: it leaves the switch for when the
+    // track is selected again.
+    f.s.run("track.toggle_monitor", json!({ "track": first })).unwrap();
+    assert!(f.s.set_armed(&[(f.first, false)]));
+    assert_eq!(on(&f.s, f.first), (false, true));
+
+    // A click track has no input.
+    f.s.run("click.toggle", Value::Null).unwrap();
+    let click = click_track(&f.s).unwrap().id;
+    let Err(Error::Refused(why)) = f.s.run("track.toggle_monitor", json!({ "track": click.to_string() })) else {
+        panic!("monitoring the click was not refused")
+    };
+    assert_eq!(why, "“Click” is a click track: it has no input to monitor");
+}
+
+#[test]
 fn a_click_track_is_never_armed_and_takes_no_input() {
     let mut f = fixture();
     f.s.run("click.toggle", Value::Null).unwrap();
