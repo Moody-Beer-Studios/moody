@@ -194,7 +194,8 @@ impl App {
 
     pub(crate) fn zoom_tracks(&mut self, factor: f32, anchor_px: f32) {
         let y = (self.scroll_y + anchor_px) / self.track_h;
-        self.track_h = (self.track_h * factor).clamp(16.0, 260.0);
+        // No lower than a header's one line (the design's 24): under it the buttons do not fit.
+        self.track_h = (self.track_h * factor).clamp(crate::app::MIN_TRACK_H, 260.0);
         self.scroll_y = (y * self.track_h - anchor_px).max(0.0);
     }
 

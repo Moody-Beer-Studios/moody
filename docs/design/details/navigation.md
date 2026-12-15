@@ -24,7 +24,7 @@ as built
 | ⌘⌥0                            | The selected tracks share the height the others, at 24 points, leave; again, back (`view.track_heights`, which also has every track small or tall). As built 2026-11-30.              | The selected track kept in sight                                |
 | A header's lower edge, dragged | That track's own height, 24 to 520; all the selected tracks if it is one of them. It lands on the common height within 2 points. A second press within half a second goes back to it. | —                                                               |
 
-- **Limits.** Time zooms in to 20 000 points a second, and out until the song fills 0.7 of the lanes, a song counting as at least 30 seconds. The common track height is 16 to 260 and starts at 72. Scrolling stops at the start, and where 30% of the view would be empty past the end, both ways.
+- **Limits.** Time zooms in to 20 000 points a second, and out until the song fills 0.7 of the lanes, a song counting as at least 30 seconds. The common track height is 24 to 260 (24 is a header's one line, the design's lowest; 16 until 2026-12-15) and starts at 72. Scrolling stops at the start, and where 30% of the view would be empty past the end, both ways.
 - **A drag near an edge scrolls.** From 24 points inside the lanes' edge, faster the nearer, up to 1200 points a second.
 - **Following is by pages, never a glide.** While playing, when the playhead passes 95% of the width it is back at 5%. Scrolling or zooming so that the playhead is out of sight stops the following; bringing it back in sight, starting play, or any action that moves the playhead starts it again. A held press holds the page still, and for half a second after.
 

@@ -15,7 +15,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[TIMELINE], Wheel, Keys::held(SHIFT).free(CTRL), "A wheel with no sideways axis scrolls time instead of the rows; two fingers scroll as without ⇧."),
     on(&[TIMELINE], Wheel, Keys::held(CMD).free(SHIFT), "Zooms time about the pointer; up or away zooms out, as far as the song filling 0.7 of the lanes.")
         .when("Once ⌘ is let go the rest of the gesture, its momentum too, is swallowed"),
-    on(&[TIMELINE], Wheel, Keys::held(CMD | ALT).free(SHIFT), "Zooms the common track height, 16 to 260 points, about the selected track when it is in sight, else about the pointer. Tracks with a height of their own scale with it."),
+    on(&[TIMELINE], Wheel, Keys::held(CMD | ALT).free(SHIFT), "Zooms the common track height, 24 to 260 points, about the selected track when it is in sight, else about the pointer. Tracks with a height of their own scale with it."),
     on(&[TIMELINE], Wheel, Keys::held(ALT | SHIFT).free(CTRL), "Changes how tall waveforms are drawn, 0.25 to 8 times: a look, not a level."),
     on(&[TIMELINE], Pinch, Keys::PLAIN.free(CMD | SHIFT | CTRL), "Zooms time about the pointer.")
         .when("The pointer anywhere in the timeline, not while the palette or a menu is open"),
