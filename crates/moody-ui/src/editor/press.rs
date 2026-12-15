@@ -1352,7 +1352,7 @@ impl App {
                         egui::MouseWheelUnit::Page => *delta * 400.0,
                     };
                     if modifiers.command {
-                        let f = (-(d.x + d.y) / 200.0).exp();
+                        let f = self.wheel_zoom(d, modifiers.alt);
                         changed |= match modifiers.alt {
                             true if layout.waveform() => self.zoom_wave(f),
                             true => self.zoom_rows(layout, f, p.y),

@@ -1441,6 +1441,23 @@ fn the_head_s_quantize_button_works_at_the_strength_chosen_and_keys_add_rows_wit
 }
 
 #[test]
+fn the_invert_settings_turn_the_editor_s_cmd_wheel_round_but_never_a_pinch() {
+    let settings = "invert_zoom_vertical = \"on\"\ninvert_zoom_horizontal = \"on\"\n";
+    let rig = Rig::open_with_files("editor-invert-zoom", vec![wav("editor-invert-zoom-audio.wav")], None, Some(settings));
+    let (mut rig, _) = keys_on(rig, chords(), 4.0 * BAR);
+    let e = rig.editor();
+    let at = e.notes.center();
+    wheel(&mut rig, at, vec2(0.0, 60.0), CMD | ALT);
+    let taller = rig.editor();
+    assert!(taller.row_h > e.row_h && taller.pps == e.pps, "up makes the rows taller: {} to {}", e.row_h, taller.row_h);
+    wheel(&mut rig, at, vec2(0.0, 60.0), CMD);
+    let zoomed = rig.editor();
+    assert!(zoomed.pps > taller.pps, "up zooms time in: {} to {}", taller.pps, zoomed.pps);
+    rig.frame(vec![egui::Event::PointerMoved(at), egui::Event::Zoom(1.25)], NONE);
+    assert!((rig.editor().pps - zoomed.pps * 1.25).abs() < 1e-6, "a pinch goes as the fingers do");
+}
+
+#[test]
 fn shift_turns_the_wheel_sideways_and_option_zooms_the_rows_with_the_wheel_and_the_pinch() {
     let (mut rig, _) = keys("editor-wheel-keys", chords());
     let e = rig.editor();

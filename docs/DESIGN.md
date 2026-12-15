@@ -303,6 +303,10 @@ Rules that make it feel right:
   scrolling stops with at most 30% of the view empty past the content.
 - A `⌘`-scroll zoom ends the moment `⌘` is released; the rest of that scroll gesture,
   including its momentum, is discarded.
+- Up or away on a `⌘`-wheel zooms out, in time and in height alike. The settings *Invert
+  horizontal zoom* (`invert_zoom_horizontal`) and *Invert vertical zoom*
+  (`invert_zoom_vertical`), both off, turn one axis round, in the timeline and the Editor.
+  A pinch is never turned round: it goes as the fingers do.
 - Zoom level and scroll position are per project and restored on open.
 
 ## 5. Tools

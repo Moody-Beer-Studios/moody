@@ -200,6 +200,14 @@ impl App {
     }
 
     /// One scroll step, already in points. Returns false when it was swallowed.
+    /// The factor a `⌘`-wheel of `d` zooms by: up or away zooms out unless the setting for
+    /// that axis (`vertical` for heights, else time) inverts it.
+    pub(crate) fn wheel_zoom(&self, d: egui::Vec2, vertical: bool) -> f32 {
+        let key = if vertical { "invert_zoom_vertical" } else { "invert_zoom_horizontal" };
+        let sign = if self.settings.text(key) == "on" { 1.0 } else { -1.0 };
+        (sign * (d.x + d.y) / 200.0).exp()
+    }
+
     fn apply_wheel(&mut self, d: egui::Vec2, modifiers: egui::Modifiers, ax: f32, ay: f32) -> bool {
         // All but the tail of a zoom, which is swallowed below.
         if modifiers.command || !self.cmd_gesture {
@@ -207,8 +215,7 @@ impl App {
         }
         if modifiers.command {
             self.cmd_gesture = true;
-            // Scroll up / away = zoom out.
-            let f = (-(d.x + d.y) / 200.0).exp();
+            let f = self.wheel_zoom(d, modifiers.alt);
             if modifiers.alt {
                 self.zoom_tracks(f, self.track_zoom_anchor(ay));
             } else {

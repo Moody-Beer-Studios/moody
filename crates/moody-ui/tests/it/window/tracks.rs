@@ -967,3 +967,42 @@ fn t_folds_and_unfolds_the_selected_folder() {
     rig.key(Key::T, NONE);
     assert!(rig.app.session().view().folded.is_empty());
 }
+
+/// The common track height and the pixels a second after a `⌘`-wheel of `up` points over the
+/// lanes, `with` the settings file given and `alt` for the height.
+fn wheel_zoomed(test: &str, settings: Option<&str>, alt: bool, up: f32) -> ((f32, f64), (f32, f64)) {
+    let mut rig = Rig::open_with_files(test, vec![wav(&format!("{test}-a.wav")), wav(&format!("{test}-b.wav"))], None, settings);
+    let mods = Modifiers { alt, ..CMD };
+    let l = rig.app.layout();
+    let at = l.lanes.center();
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, up),
+        modifiers: mods,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    };
+    rig.move_to(at, mods);
+    rig.frame(vec![egui::Event::PointerMoved(at), wheel], mods);
+    // A wheel's first notch is held back a moment, in case the middle button goes down.
+    rig.wait(0.2);
+    let after = rig.app.layout();
+    ((l.track_h, l.pps), (after.track_h, after.pps))
+}
+
+#[test]
+fn a_cmd_wheel_up_zooms_out_unless_the_settings_invert_that_axis() {
+    let ((h0, _), (h1, _)) = wheel_zoomed("invert-off-height", None, true, 40.0);
+    assert!(h1 < h0, "up makes the tracks lower: {h0} to {h1}");
+    let ((_, p0), (_, p1)) = wheel_zoomed("invert-off-time", None, false, 40.0);
+    assert!(p1 < p0, "up zooms time out: {p0} to {p1}");
+    // Each setting turns its own axis round and leaves the other.
+    let vertical = Some("invert_zoom_vertical = \"on\"\n");
+    let ((h0, _), (h1, _)) = wheel_zoomed("invert-on-height", vertical, true, 40.0);
+    assert!(h1 > h0, "up makes the tracks taller: {h0} to {h1}");
+    let ((_, p0), (_, p1)) = wheel_zoomed("invert-on-time-kept", vertical, false, 40.0);
+    assert!(p1 < p0, "time is as ever: {p0} to {p1}");
+    let horizontal = Some("invert_zoom_horizontal = \"on\"\n");
+    let ((_, p0), (_, p1)) = wheel_zoomed("invert-on-time", horizontal, false, 40.0);
+    assert!(p1 > p0, "up zooms time in: {p0} to {p1}");
+}
