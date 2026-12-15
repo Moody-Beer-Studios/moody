@@ -40,7 +40,7 @@ use moody_core::{
     add_loop_recordings, new_idea_dir, passes, placement,
 };
 use moody_engine::{Audio, CaptureSpec, Drive, Engine, Event, Hear, Media, Monitor, RecordMute, TakeSpec};
-use moody_model::{Colour, Input, Item, LaneId, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
+use moody_model::{Input, Item, LaneId, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -560,6 +560,10 @@ pub struct App {
     pub(crate) take_h: BTreeMap<moody_model::LaneId, f32>,
     /// How wide the track headers are, set by dragging their right edge. View state too.
     pub(crate) header_w: f32,
+    /// The width a drag of the headers' edge asked for, taken at the start of the next
+    /// frame: the frame's rects are made from the width before the pointer is read, and a
+    /// width changed between the two drew the headers shifted against the drag.
+    pub(crate) header_w_dragged: Option<f32>,
     /// When the headers' right edge was last pressed, for the double click that resets it.
     pub(crate) edge_click: Option<f64>,
     /// The tracks that have clipped since their header's clip mark was last clicked.
@@ -819,6 +823,7 @@ impl App {
             auto_h: BTreeMap::new(),
             take_h: BTreeMap::new(),
             header_w: crate::timeline::HEADER_W,
+            header_w_dragged: None,
             edge_click: None,
             clipped: Default::default(),
             scroll_y: 0.0,

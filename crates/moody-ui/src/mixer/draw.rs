@@ -50,7 +50,7 @@ impl App {
         let area = crate::scroll::view(painter, layout.area.intersect(zone), crate::scroll::Axis::Across);
         let project = self.session.project();
         let flat: Vec<(&Track, usize)> = project.tracks_flat();
-        let colour_of = |n: usize, track: &Track| t.own_or_palette(track.props.colour, n);
+        let colour_of = |n: usize, _: &Track| t.track_colour(&flat, n);
         for (folder, rect) in &layout.groups {
             let Some(n) = flat.iter().position(|(track, _)| track.id == *folder) else { continue };
             let colour = colour_of(n, flat[n].0);

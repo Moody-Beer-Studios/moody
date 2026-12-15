@@ -8,7 +8,8 @@ fn files_become_tracks_with_waveforms() {
     let names: Vec<&str> = rig.tracks().iter().map(|t| t.props.name.as_str()).collect();
     assert_eq!(names, ["files-one", "files-two"]);
     assert_eq!((rig.items(0)[0].start, rig.items(0)[0].len), (0.0, 4.0));
-    assert!(rig.tracks().iter().all(|t| t.props.colour.is_some()));
+    // None of its own: the colour stays automatic, so that a folder's reaches a track moved into it.
+    assert!(rig.tracks().iter().all(|t| t.props.colour.is_none()));
     // Two items of 4 s at 60 points per second, two vertices per point.
     assert!(rig.vertices > 800, "only {} waveform vertices were drawn", rig.vertices);
     assert_eq!(rig.app.session().undo_title(), Some("Import audio"));

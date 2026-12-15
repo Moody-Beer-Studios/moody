@@ -239,6 +239,7 @@ impl App {
             self.press = Press::None;
         } else if let Press::HeaderEdge { base, .. } = self.press {
             self.header_w = base;
+            self.header_w_dragged = None;
             self.press = Press::None;
         } else if let Press::TempoGrip { base, .. } = self.press {
             self.tempo_h = base;

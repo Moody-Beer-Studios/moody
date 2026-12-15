@@ -319,7 +319,7 @@ impl App {
         // The title: the track's colour, its name and what kind of track it is.
         let flat = self.session.project().tracks_flat();
         let n = flat.iter().position(|(tr, _)| tr.id == track.id).unwrap_or(0);
-        let colour = t.own_or_palette(track.props.colour, n);
+        let colour = t.track_colour(&flat, n);
         let mid = layout.title.center().y;
         let swatch = layout.swatch.unwrap_or(Rect::from_center_size(pos2(rect.left() + 16.0, mid), vec2(SWATCH, SWATCH)));
         // A button to the colour picker: ringed under the pointer, and while the picker is open.

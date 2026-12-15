@@ -437,6 +437,9 @@ impl App {
     /// Reads the frame's input and where the parts of the timeline are. The input menu
     /// takes a press while it is open, wherever it lands.
     fn begin_frame(&mut self, window: Rect, rect: Rect) -> Frame {
+        if let Some(w) = self.header_w_dragged.take() {
+            self.header_w = w;
+        }
         let lanes = Rect::from_min_max(pos2(rect.left() + self.header_w, rect.top() + RULER_H + self.global_h()), rect.max);
         // A press with the input menu open belongs to the menu, wherever it lands.
         if self.input_menu.is_some()

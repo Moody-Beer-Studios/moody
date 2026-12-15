@@ -122,6 +122,32 @@ impl Theme {
         own.map_or(self.palette(n), |c| [c.0, c.1, c.2])
     }
 
+    /// The colour of the track at `n` of `flat`, every track with its depth: its own, or
+    /// else its folder's, and so on outwards. A track at the top with none takes the
+    /// palette's by its place among the tracks at the top, so that neighbours differ and
+    /// folding or hiding others changes nothing.
+    pub fn track_colour(&self, flat: &[(&moody_model::Track, usize)], n: usize) -> [u8; 3] {
+        let Some(&(mut track, mut depth)) = flat.get(n) else { return self.palette(0) };
+        let mut at = n;
+        loop {
+            if let Some(c) = track.props.colour {
+                return [c.0, c.1, c.2];
+            }
+            if depth == 0 {
+                return self.palette(flat[..at].iter().filter(|(_, d)| *d == 0).count());
+            }
+            // The folder: the nearest row above that is less deep.
+            let Some(up) = flat[..at].iter().rposition(|(_, d)| *d < depth) else { return self.palette(0) };
+            at = up;
+            (track, depth) = flat[up];
+        }
+    }
+
+    /// As `track_colour`, of the track `id`.
+    pub fn track_colour_of(&self, flat: &[(&moody_model::Track, usize)], id: moody_model::TrackId) -> [u8; 3] {
+        self.track_colour(flat, flat.iter().position(|(t, _)| t.id == id).unwrap_or(0))
+    }
+
     fn colour_mut(&mut self, token: &str) -> Option<&mut Color32> {
         Some(match token {
             "bg" => &mut self.bg,
@@ -523,6 +549,22 @@ mod tests {
         assert_eq!(dark.palette(n + 1), dark.tracks[1]);
         assert_eq!(dark.own_or_palette(None, n), dark.tracks[0]);
         assert_eq!(dark.own_or_palette(Some(moody_model::Colour(1, 2, 3)), 4), [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_track_takes_its_folder_s_colour_unless_it_has_its_own() {
+        use moody_model::{Colour, Track};
+        let dark = builtin("dark").unwrap();
+        let named = |name: &str| Track::new(name.to_string());
+        let (drums, kick, mut snare, bass, mut keys, pad) =
+            (named("Drums"), named("Kick"), named("Snare"), named("Bass"), named("Keys"), named("Pad"));
+        snare.props.colour = Some(Colour(1, 2, 3));
+        keys.props.colour = Some(Colour(4, 5, 6));
+        let flat = [(&drums, 0), (&kick, 1), (&snare, 1), (&bass, 0), (&keys, 0), (&pad, 1)];
+        let colours: Vec<_> = (0..flat.len()).map(|n| dark.track_colour(&flat, n)).collect();
+        // Kick as Drums; Snare its own; Bass the next of the palette, not the fourth; Pad as Keys.
+        assert_eq!(colours, [dark.tracks[0], dark.tracks[0], [1, 2, 3], dark.tracks[1], [4, 5, 6], [4, 5, 6]]);
+        assert_eq!(dark.track_colour_of(&flat, pad.id), [4, 5, 6]);
     }
 
     #[test]
