@@ -244,7 +244,7 @@ pub fn tracks_under(root: &[Track]) -> Vec<&Track> {
 /// of silence.
 pub fn no_audio(project: &Project, track: &Track) -> bool {
     let plugin = track.props.midi_out.is_none()
-        && track.props.fx.iter().any(|s| !s.bypass && matches!(s.kind, moody_model::FxKind::Plugin { .. }));
+        && track.props.fx.iter().any(|s| !track.props.fx_out(s) && matches!(s.kind, moody_model::FxKind::Plugin { .. }));
     let sound = track.items().any(|i| !i.is_midi());
     let fed = project.tracks_flat().iter().any(|(t, _)| t.props.sends.iter().any(|s| s.to == track.id));
     has_midi(track) && !plugin && !sound && track.children.is_empty() && !fed && track.props.freeze.is_none()

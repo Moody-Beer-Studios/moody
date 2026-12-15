@@ -103,6 +103,25 @@ fn fx_sends_polarity_and_the_master_are_written_and_read_back() {
 }
 
 #[test]
+fn a_chains_bypass_is_written_only_when_on_and_keeps_each_fxs_own() {
+    let (mut p, [a, ..]) = tracks();
+    let own = FxSlot { bypass: true, ..FxSlot::new(FxKind::builtin("utility")) };
+    set(&mut p, a, |props| props.fx = vec![FxSlot::new(FxKind::builtin("utility")), own]).unwrap();
+    assert!(!p.to_json().contains("fx_bypass"), "off, it is not written");
+    let props = &p.track(a).unwrap().props;
+    assert!(!props.fx_out(&props.fx[0]) && props.fx_out(&props.fx[1]));
+    set(&mut p, a, |props| props.fx_bypass = true).unwrap();
+    let text = p.to_json();
+    assert!(text.contains(r#""fx_bypass": true"#));
+    let back = Project::from_json(&text).unwrap();
+    assert_eq!(back, p);
+    assert_eq!(back.to_json(), text);
+    let props = &back.track(a).unwrap().props;
+    assert!(props.fx.iter().all(|slot| props.fx_out(slot)), "every fx is out");
+    assert_eq!([props.fx[0].bypass, props.fx[1].bypass], [false, true], "each keeps its own switch");
+}
+
+#[test]
 fn a_plugin_slot_is_written_with_its_name_and_state_and_read_back() {
     let (mut p, [a, ..]) = tracks();
     let mut kind = FxKind::plugin(PluginFormat::Clap, "com.vendor.verb", "Verb");

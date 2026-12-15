@@ -296,6 +296,25 @@ fn a_latent_fx_still_nulls_against_an_inverted_copy_and_the_render_starts_on_tim
 }
 
 #[test]
+fn a_bypassed_chain_plays_the_track_dry_adds_no_latency_and_keeps_each_fxs_own_switch() {
+    let mut mix = Mix::new();
+    let chain = vec![fx("test.late", &[("frames", 100.0)]), fx("utility", &[("gain", -12.0)])];
+    let wet = mix.track(None, Some(mix.noise), |p| p.fx = chain);
+    // Its inverted copy, dry: the two null only when the chain is out, and on time.
+    mix.track(None, Some(mix.noise), |p| p.phase = true);
+    assert_eq!(mix.plan().latency, 100);
+    assert!(loudest(&mix.render()) > 0.1, "through its chain it is 12 dB down: nothing nulls");
+    mix.set(wet, |p| p.fx_bypass = true);
+    assert_eq!(mix.plan().latency, 0, "nothing to make up");
+    assert_eq!(loudest(&mix.render()), 0.0);
+    assert!(mix.project.track(wet).unwrap().props.fx.iter().all(|slot| !slot.bypass), "no fx's own switch moved");
+    // Back on, an fx bypassed by its own switch is still out.
+    mix.set(wet, |p| (p.fx_bypass, p.fx[1].bypass) = (false, true));
+    assert_eq!(mix.plan().latency, 100);
+    assert_eq!(loudest(&mix.render()), 0.0, "the delay alone is made up for");
+}
+
+#[test]
 fn delay_compensation_lines_up_children_inside_a_folder_and_the_folder_with_the_rest() {
     let mut mix = Mix::new();
     let folder = mix.track(None, None, |p| p.fx = vec![fx("test.late", &[("frames", 50.0)])]);

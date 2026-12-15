@@ -94,6 +94,46 @@ fn fx_are_added_set_bypassed_moved_and_removed_by_id() {
 }
 
 #[test]
+fn a_whole_chain_is_bypassed_in_one_step_and_each_fx_keeps_its_own_switch() {
+    let (mut s, [a, b, ..]) = session();
+    let why = refused(&mut s, "fx.toggle_chain_bypass", json!({}));
+    assert!(why.contains("no fx"), "{why}");
+    step(&mut s, "fx.add", json!({ "kind": "utility" }));
+    step(&mut s, "fx.add", json!({ "kind": "eq" }));
+    let first = props(&s, a).fx[0].id.to_string();
+    step(&mut s, "fx.toggle_bypass", json!({ "fx": first }));
+
+    step(&mut s, "fx.toggle_chain_bypass", json!({}));
+    assert_eq!(s.undo_title(), Some("Bypass a track's whole fx chain or turn it back on"));
+    let p = props(&s, a);
+    assert!(p.fx_bypass && p.fx.iter().all(|slot| p.fx_out(slot)));
+    assert_eq!([p.fx[0].bypass, p.fx[1].bypass], [true, false], "each as it was, for when the chain comes back");
+    // An fx's own switch still works under it.
+    step(&mut s, "fx.toggle_bypass", json!({ "fx": first }));
+    step(&mut s, "fx.toggle_chain_bypass", json!({ "track": a.to_string() }));
+    let p = props(&s, a);
+    assert!(!p.fx_bypass && !p.fx_out(&p.fx[0]));
+
+    // With several tracks: on for all unless all are on; one without fx is passed over.
+    s.run("fx.add", json!({ "kind": "utility", "track": b.to_string() })).unwrap();
+    s.run("fx.toggle_chain_bypass", json!({ "track": b.to_string() })).unwrap();
+    s.view_mut().selection.tracks = s.project().all_tracks().iter().map(|t| t.id).collect();
+    step(&mut s, "fx.toggle_chain_bypass", json!({}));
+    assert!(props(&s, a).fx_bypass && props(&s, b).fx_bypass);
+    assert!(s.project().all_tracks().iter().filter(|t| t.props.fx.is_empty()).all(|t| !t.props.fx_bypass));
+    step(&mut s, "fx.toggle_chain_bypass", json!({}));
+    assert!(!props(&s, a).fx_bypass && !props(&s, b).fx_bypass);
+    let why = refused(&mut s, "fx.toggle_chain_bypass", json!({ "track": "master" }));
+    assert!(why.contains("no fx"), "{why}");
+
+    // Saved and opened again, it is as it was.
+    step(&mut s, "fx.toggle_chain_bypass", json!({ "track": a.to_string() }));
+    let back = Project::from_json(&s.project().to_json()).unwrap();
+    assert_eq!(back, *s.project());
+    assert!(back.track(a).unwrap().props.fx_bypass);
+}
+
+#[test]
 fn an_fx_is_copied_as_it_stands_into_its_chain_or_another_and_its_lanes_stay_with_the_source() {
     let (mut s, [a, b, ..]) = session();
     step(&mut s, "fx.add", json!({ "kind": "utility" }));

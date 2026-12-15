@@ -88,6 +88,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             fx[at].bypass = !fx[at].bypass;
             set_chain(t, chain, fx)
         }),
+        edit("fx.toggle_chain_bypass", "Bypass a track's whole fx chain or turn it back on", GLOBAL, TRACK, always, bypass_chain),
         edit("fx.set_param", "Set fx parameter", GLOBAL, PARAM, always, set_param),
         edit("fx.set_params", "Set fx parameters", GLOBAL, PARAMS, always, set_param_list),
         edit("fx.set_file", "Set the file an fx plays", GLOBAL, FILE, always, set_file),
@@ -139,6 +140,24 @@ fn unfreeze(t: &mut Txn, a: &Args) -> Result<(), Error> {
         true => Ok(()),
         false => Err(Error::Refused("no track to unfreeze: none of them is frozen".into())),
     }
+}
+
+/// Takes the whole chain of each track named out of the sound, or puts it back when all
+/// of them are out. Each fx keeps its own bypass. A track without fx has nothing to bypass.
+fn bypass_chain(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let tracks: Vec<TrackId> = chains(t, a.text("track"))?
+        .into_iter()
+        .filter_map(|chain| if let Chain::Track(id) = chain { Some(id) } else { None })
+        .filter(|id| t.project().track(*id).is_some_and(|track| !track.props.fx.is_empty()))
+        .collect();
+    if tracks.is_empty() {
+        return Err(Error::Refused("no fx to bypass: the chain is empty".into()));
+    }
+    let all_on = tracks.iter().filter_map(|id| t.project().track(*id)).all(|track| track.props.fx_bypass);
+    for id in tracks {
+        each_one(t, id, |props| props.fx_bypass = !all_on)?;
+    }
+    Ok(())
 }
 
 /// An fx chain: a track's, or the master's.

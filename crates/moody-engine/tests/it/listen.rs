@@ -150,6 +150,29 @@ fn an_fx_bypassed_by_hand_is_crossfaded() {
 }
 
 #[test]
+fn a_whole_chain_bypassed_by_hand_is_crossfaded_and_plays_the_track_dry() {
+    let mut doc = Doc::of(sine(3.0));
+    let chain = vec![fx("utility", &[("gain", -12.0)]), fx("reverb", &[("mix", 60.0)])];
+    let track = doc.track(None, true, |p| p.fx = chain);
+    let mut engine = doc.engine();
+    let heard = play(
+        &mut doc,
+        &mut engine,
+        vec![
+            Box::new(move |d, e| set(d, e, track, |p| p.fx_bypass = true)),
+            Box::new(move |d, e| set(d, e, track, |p| p.fx_bypass = false)),
+        ],
+    );
+    hear("listen-bypass", "bypass-chain", &heard, RATE);
+    let x = mono(&heard);
+    assert!(splatter_db(&x, RATE, ABOVE) < CLEAN, "bypassing the chain clicks: {:.1} dB", splatter_db(&x, RATE, ABOVE));
+    // Once the glide is over, the sine as the item has it: a sine of 0.5 is −9 dB.
+    let (dry, wet) = (rms_db(&x[RATE as usize * 3 / 4..RATE as usize]), rms_db(&x[RATE as usize / 4..RATE as usize / 2]));
+    assert!((dry + 9.03).abs() < 0.1, "bypassed, the track is not dry: {dry:.2} dB");
+    assert!(wet < dry - 6.0, "through the chain it is lower: {wet:.2} dB");
+}
+
+#[test]
 fn a_reverb_rings_out_after_a_stop() {
     let mut doc = Doc::of(plucks(3.0));
     doc.track(None, true, |p| p.fx = vec![fx("reverb", &[("decay", 2.0), ("mix", 40.0)])]);

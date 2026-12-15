@@ -107,6 +107,10 @@ pub struct TrackProps {
     pub phase: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fx: Vec<FxSlot>,
+    /// The whole chain is out of the sound, each fx keeping its own bypass for when the
+    /// chain comes back (`TrackProps::fx_out`). Written only when on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fx_bypass: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sends: Vec<Send>,
     /// Device outputs of its own, in place of the master; only a top-level track has them
@@ -148,6 +152,13 @@ pub struct TrackProps {
     /// changed, which starts from `NotePads::for_track`. Written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pads: Option<crate::NotePads>,
+}
+
+impl TrackProps {
+    /// Whether `slot` of its chain is out of the sound: by its own bypass or the chain's.
+    pub fn fx_out(&self, slot: &FxSlot) -> bool {
+        self.fx_bypass || slot.bypass
+    }
 }
 
 /// A frozen track: its items through its polarity and fx, rendered once to a file, which
@@ -709,6 +720,7 @@ impl Track {
                 input: None,
                 phase: false,
                 fx: Vec::new(),
+                fx_bypass: false,
                 sends: Vec::new(),
                 output: None,
                 freeze: None,

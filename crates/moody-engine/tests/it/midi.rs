@@ -218,6 +218,23 @@ fn a_midi_item_rendered_through_an_instrument_has_its_pitches_where_its_notes_ar
 }
 
 #[test]
+fn an_instrument_in_a_bypassed_chain_is_sent_nothing_and_makes_no_sound() {
+    let mut song = Song::new();
+    song.item(Clip::new(vec![Note::new(0, PPQ, 69, 127)], vec![]), 0.5, 2.0);
+    assert!(onset(&song.render(3.0), 0).is_some());
+    let key = moody_engine::freeze::key(&song.project, song.project.track(song.track).unwrap());
+    song.clear_log();
+    let mut props = song.project.track(song.track).unwrap().props.clone();
+    props.fx_bypass = true;
+    Op::SetTrack { id: song.track, props }.apply(&mut song.project).unwrap();
+    // As with the instrument's own bypass: nothing plays the notes.
+    assert_eq!(onset(&song.render(3.0), 0), None);
+    assert!(song.log().is_empty(), "{:?}", song.log());
+    // A file frozen with the chain on no longer fits.
+    assert_ne!(moody_engine::freeze::key(&song.project, song.project.track(song.track).unwrap()), key);
+}
+
+#[test]
 fn a_note_past_the_item_end_is_cut_there_and_one_before_its_start_is_not_heard() {
     let mut song = Song::new();
     // Origin at 0, the item shows beats 1 to 3: the first note started before, the second
