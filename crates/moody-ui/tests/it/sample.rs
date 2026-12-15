@@ -1,6 +1,6 @@
 //! A sample project shaped like the mock of the track header (Track Headers Compared,
-//! `#try`): folders three deep, a bus fed by sends, fx, takes, automation, an edit group
-//! and a hidden track, on the showcase's synthesised song. Not a test of anything: it is
+//! `#try`): folders three deep, a bus fed by sends, fx, takes, automation, an edit group,
+//! a hidden track and the Keys as MIDI through the Modular, on the showcase's synthesised song. Not a test of anything: it is
 //! ignored, and run on its own with
 //!
 //! ```text
@@ -33,7 +33,6 @@ fn files(dir: &Path) -> Vec<PathBuf> {
         ("Lead", from("Lead")),
         ("Bass", from("Bass")),
         ("Vocal", dir.join("song/Lead take 2.wav")),
-        ("Keys", from("Keys")),
         ("Scratch vocal", dir.join("song/Lead take 3.wav")),
     ];
     let media = dir.join("media");
@@ -74,6 +73,17 @@ fn sample() {
     ] {
         let parent = id(&rig, parent);
         run_on(&mut rig, &[name], "track.move_into", json!({ "parent": parent }));
+    }
+    // The Keys are MIDI through Moody's own instrument, the Modular: the song's chords, a bar each.
+    run(&mut rig, "track.add_instrument", json!({ "kind": "modular", "name": "Keys" }));
+    let keys = id_of(&rig, "Keys").to_string();
+    run(&mut rig, "item.add_midi", json!({ "track": keys, "start": 8.0, "len": 24.0 }));
+    let item = rig.app.session().project().track(id_of(&rig, "Keys")).unwrap().lanes[0].items[0].id.to_string();
+    let chords = [[57, 60, 64], [53, 57, 60], [55, 60, 64], [55, 59, 62]];
+    for pitch in [53, 55, 57, 59, 60, 62, 64] {
+        let bars = (0..12).filter(|bar| chords[bar % 4].contains(&pitch));
+        let beats = bars.map(|bar| (bar * 4).to_string()).collect::<Vec<_>>().join(",");
+        run(&mut rig, "note.add_many", json!({ "item": item, "beats": beats, "pitch": pitch, "len": 3.5, "velocity": 90 }));
     }
     for (at, name) in ["Drums", "Guitars", "Bass", "Vocal", "Keys", "Scratch vocal", "Room"].iter().enumerate() {
         run_on(&mut rig, &[name], "track.move_to", json!({ "index": at }));
