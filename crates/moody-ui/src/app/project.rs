@@ -60,6 +60,8 @@ impl App {
         self.files.clear();
         self.freezes = Default::default();
         self.track_scale.clear();
+        self.auto_h.clear();
+        self.take_h.clear();
         self.meters.clear();
         self.press = Press::None;
         self.rest = None;
@@ -166,6 +168,16 @@ impl App {
             let project = self.session.project();
             self.track_scale =
                 view.scales.iter().filter(|(id, _)| project.track(**id).is_some()).map(|(id, f)| (*id, *f as f32)).collect();
+            // A row that is gone takes its height with it.
+            self.auto_h = view
+                .auto_heights
+                .iter()
+                .filter(|(id, _)| self.auto_lane(**id).is_some())
+                .map(|(id, h)| (*id, *h as f32))
+                .collect();
+            let lanes: std::collections::BTreeSet<moody_model::LaneId> =
+                project.tracks_flat().iter().flat_map(|(t, _)| t.lanes.iter().map(|l| l.id)).collect();
+            self.take_h = view.take_heights.iter().filter(|(id, _)| lanes.contains(id)).map(|(id, h)| (*id, *h as f32)).collect();
             let known = |ids: &std::collections::BTreeSet<TrackId>| {
                 ids.iter().copied().filter(|id| project.track(*id).is_some()).collect()
             };
@@ -222,6 +234,13 @@ impl App {
                 .filter(|(id, _)| project.track(**id).is_some())
                 .map(|(id, f)| (*id, *f as f64))
                 .collect(),
+            auto_heights: self
+                .auto_h
+                .iter()
+                .filter(|(id, _)| self.auto_lane(**id).is_some())
+                .map(|(id, h)| (*id, *h as f64))
+                .collect(),
+            take_heights: self.take_h.iter().map(|(id, h)| (*id, *h as f64)).collect(),
             cursor: self.cursor(),
             hidden: self.session.view().hidden.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
             folded: self.session.view().folded.iter().copied().filter(|id| project.track(*id).is_some()).collect(),

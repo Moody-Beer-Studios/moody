@@ -276,7 +276,7 @@ fn a_click_on_an_automation_rows_header_selects_its_track_alone_whatever_is_held
     let pan = rig.automate(0, "pan");
     let track = rig.tracks()[0].id;
     rig.click(rig.at(8.0, 0, 0.5), NONE);
-    rig.click(rig.auto_row(pan).name.center(), CMD);
+    rig.click(rig.auto_row(pan).value.center(), CMD);
     assert_eq!(rig.app.session().view().selection.tracks, [track].into());
     rig.click(rig.auto_row(pan).value.center(), SHIFT);
     assert_eq!(rig.app.session().view().selection.tracks, [track].into());

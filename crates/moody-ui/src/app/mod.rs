@@ -402,6 +402,9 @@ pub struct App {
     /// The header's pan last pressed, for the double click that centres it.
     /// The last press on a header's pan (false) or volume (true), for a double click.
     pub(crate) pan_click: crate::panel::DoubleClick<(TrackId, bool)>,
+    /// The lower edge of an automation row or a take row last pressed: a second press
+    /// soon after puts its height back.
+    pub(crate) row_edge_click: crate::panel::DoubleClick<crate::timeline::SubRow>,
     /// When the grip of the Tempo lane was last pressed, to tell a double click.
     pub(crate) tempo_grip_click: Option<f64>,
     /// The crossfade last clicked (by its earlier item) and when: a second click soon
@@ -551,6 +554,10 @@ pub struct App {
     /// Tracks of a height of their own: the factor of `track_h` each has. View state, not
     /// the document, kept with the rest of the view.
     pub(crate) track_scale: BTreeMap<TrackId, f32>,
+    /// Automation rows and take rows of a height of their own, in points, set by dragging
+    /// their lower edge. View state, kept as the tracks' heights are.
+    pub(crate) auto_h: BTreeMap<moody_model::AutoId, f32>,
+    pub(crate) take_h: BTreeMap<moody_model::LaneId, f32>,
     /// How wide the track headers are, set by dragging their right edge. View state too.
     pub(crate) header_w: f32,
     /// When the headers' right edge was last pressed, for the double click that resets it.
@@ -712,6 +719,7 @@ impl App {
             header_click: None,
             grip_click: None,
             pan_click: Default::default(),
+            row_edge_click: Default::default(),
             tempo_grip_click: None,
             tempo_h: crate::lanes::TEMPO_H,
             shown_lanes: Default::default(),
@@ -808,6 +816,8 @@ impl App {
             scroll_t: 0.0,
             track_h: 72.0,
             track_scale: BTreeMap::new(),
+            auto_h: BTreeMap::new(),
+            take_h: BTreeMap::new(),
             header_w: crate::timeline::HEADER_W,
             edge_click: None,
             clipped: Default::default(),
@@ -911,7 +921,7 @@ impl App {
             args
         };
         self.store_plugin_states();
-        if id == "automation.add" {
+        if id == "automation.add" || id == "automation.set_target" {
             self.describe_plugins();
         }
         let result = self.session.run(id, args);
@@ -1458,6 +1468,10 @@ pub struct Layout {
     pub routed: Vec<(moody_model::TrackId, crate::timeline::Routed)>,
     /// Where each automation row shown is, in the order of the tracks (X-7).
     pub automation: Vec<crate::timeline::AutoRowLayout>,
+    /// The row under each track's automation rows where one is added, while they show.
+    pub automation_adds: Vec<crate::timeline::AutoAddLayout>,
+    /// Where each take row shown is, in the order of the tracks, the empty one left out.
+    pub take_rows: Vec<crate::takes::TakeRowLayout>,
     /// The foot of the track list, while tracks are hidden or a visibility set is shown
     /// (T-10, T-8): a click on it shows them all.
     pub foot: Option<egui::Rect>,

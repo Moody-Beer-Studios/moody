@@ -15,7 +15,7 @@ type PressZone = fn(&mut App, &Frame, Pos2) -> bool;
 
 /// Where a press goes: to the first of these that takes it, so that where zones overlap
 /// the earlier one wins. A new kind of press goes in here, in its place.
-const PRESS_ORDER: [PressZone; 17] = [
+const PRESS_ORDER: [PressZone; 18] = [
     // The foot of the track list, over the headers it is drawn over.
     App::press_foot,
     // The ruler: the range's markers and band, the playhead.
@@ -25,6 +25,8 @@ const PRESS_ORDER: [PressZone; 17] = [
     // The lower edges of the Tempo lane's header and of the tracks' headers.
     App::press_tempo_grip_zone,
     App::press_track_grip,
+    // The lower edges of the automation rows and the take rows, over their controls.
+    App::press_row_edge,
     // A comment's pin, over the item or the header it is on (`comments.rs`).
     |app: &mut App, f: &Frame, p: Pos2| app.press_comment_pin(p, f.lanes, f.mods),
     App::press_folder,
@@ -90,6 +92,8 @@ impl App {
         self.drag_draw_midi(p, lanes, snap);
         self.drag_header(p, lanes, &f.rows);
         self.drag_grip(p);
+        self.drag_row_edge(p);
+        self.drag_auto_value(p, mods.shift);
         self.drag_header_edge(p);
         self.drag_pan(p, mods.shift);
         self.drag_switch(f, p);
@@ -374,9 +378,20 @@ impl App {
         let lifted = matches!(self.press, Press::TakeMove { moved: true, .. } | Press::TakeMove { copy: true, .. });
         let take_grab = lifted || (moves && (on_take || matches!(self.press, Press::TakeMove { .. })));
         let take_choose = !take_grab && (on_take || matches!(self.press, Press::TakeMove { .. }));
-        let grip = matches!(self.press, Press::Grip { .. } | Press::TempoGrip { .. })
+        let grip = matches!(self.press, Press::Grip { .. } | Press::TempoGrip { .. } | Press::RowEdge { .. })
             || (matches!(self.press, Press::None)
-                && over.is_some_and(|p| self.grip_at(lanes, p).is_some() || self.tempo_grip_at(lanes, p)));
+                && over.is_some_and(|p| {
+                    self.grip_at(lanes, p).is_some() || self.tempo_grip_at(lanes, p) || self.row_edge_at(lanes, p).is_some()
+                }));
+        // An automation row's value bar is dragged sideways.
+        let bar = matches!(self.press, Press::AutoValue { .. })
+            || (matches!(self.press, Press::None)
+                && over
+                    .filter(|p| p.x < lanes.left())
+                    .and_then(|p| {
+                        self.auto_row_at(lanes, p).filter(|r| !r.frozen && r.bar.expand2(egui::vec2(0.0, 4.0)).contains(p))
+                    })
+                    .is_some());
         let edge = matches!(self.press, Press::HeaderEdge { .. })
             || (matches!(self.press, Press::None) && over.is_some_and(|p| self.edge_at(lanes, p)));
         let pan = matches!(self.press, Press::Pan { gain: None, .. })
@@ -404,7 +419,7 @@ impl App {
         } else if grip || pan || level == Some(true) {
             // The pan is a knob, which turns up as well as right.
             ctx.set_cursor_icon(CursorIcon::ResizeVertical);
-        } else if level == Some(false) {
+        } else if level == Some(false) || bar {
             ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if let Some(zone) = z.x_zone {
             ctx.set_cursor_icon(if zone == XZone::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });

@@ -275,7 +275,7 @@ impl App {
             }
             for (n, lane) in row.lanes.iter().enumerate() {
                 if let Some(item) = track.lane(*lane).and_then(|l| l.items.iter().find(|i| i.id == id)) {
-                    return Some(span(item, lanes.top() + row.lane_top(n) - self.scroll_y, row.sub));
+                    return Some(span(item, lanes.top() + row.lane_top(n) - self.scroll_y, row.lane_h(n)));
                 }
             }
         }

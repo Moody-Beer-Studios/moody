@@ -460,3 +460,70 @@ pub(crate) fn head_more(painter: &Painter, t: &Theme, rect: Rect, n: usize, stat
     painter.rect_filled(rect, HEAD_R, look.fill);
     painter.text(rect.center(), Align2::CENTER_CENTER, format!("+{n}"), FontId::monospace(MORE_FONT), look.ink);
 }
+
+/// The dot before an automation row's name (the mock's `.tadot`): its room, which the
+/// press goes by, and the dot's size.
+pub(crate) const ROW_DOT_ROOM: f32 = 16.0;
+const ROW_DOT: f32 = 4.0;
+
+/// How an automation row stands.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum RowDot {
+    On,
+    /// Not read: the parameter stays where its control has it.
+    Bypassed,
+    /// A row of the chain's parameters on a frozen track: baked into the render.
+    Frozen,
+}
+
+/// The dot of an automation row around `centre`: green while the row is read, a faint
+/// ring while it is bypassed, grey on a frozen row, where it does not react.
+pub(crate) fn row_dot(painter: &Painter, t: &Theme, centre: egui::Pos2, dot: RowDot, state: State) {
+    if matches!(state, State::Hover | State::Press) && dot != RowDot::Frozen {
+        painter.circle_filled(centre, ROW_DOT + 3.0, t.button_hover);
+    }
+    match dot {
+        RowDot::On => _ = painter.circle_filled(centre, ROW_DOT, t.meter),
+        RowDot::Bypassed => _ = painter.circle_stroke(centre, ROW_DOT - 0.65, Stroke::new(1.3, t.faint)),
+        RowDot::Frozen => _ = painter.circle_filled(centre, ROW_DOT, t.faint.gamma_multiply(0.45)),
+    }
+}
+
+/// In place of a frozen row's W: a small snowflake in the frozen colour (`.tl.afz`).
+pub(crate) fn frozen_mark(painter: &Painter, t: &Theme, rect: Rect) {
+    super::icon::HeadIcon::Freeze.draw_sized(painter, rect.center(), 12.0, t.frozen.gamma_multiply(0.6));
+}
+
+/// The cross that hides a row (`.tk.ahide`): faint, in the record colour under the pointer.
+pub(crate) fn row_cross(painter: &Painter, t: &Theme, rect: Rect, state: State) {
+    let lit = matches!(state, State::Hover | State::Press);
+    let c = Rect::from_center_size(rect.center(), vec2(7.0, 7.0));
+    let stroke = Stroke::new(1.2, if lit { t.armed } else { t.faint });
+    painter.line_segment([c.left_top(), c.right_bottom()], stroke);
+    painter.line_segment([c.right_top(), c.left_bottom()], stroke);
+}
+
+/// The small filled triangle after an automation row's name (`.tpar .ti.s`): a list opens there.
+pub(crate) fn row_mark(painter: &Painter, centre: egui::Pos2, ink: Color32) {
+    let (w, h) = (3.5, 2.0);
+    let points = vec![centre + vec2(-w, -h), centre + vec2(w, -h), centre + vec2(0.0, h + 0.5)];
+    painter.add(egui::Shape::convex_polygon(points, ink, Stroke::NONE));
+}
+
+/// Words that are a button, with no ground (`.tadd2`: "+ Add automation", "Show all"):
+/// how wide they are, and the words, faint, in the accent under the pointer, and at less
+/// than half strength while there is nothing for them to do (`NotNow`).
+pub(crate) const WORDS_FONT: f32 = 11.5;
+
+pub(crate) fn words_width(painter: &Painter, text: &str) -> f32 {
+    painter.layout_no_wrap(text.to_string(), FontId::proportional(WORDS_FONT), Color32::WHITE).size().x.ceil()
+}
+
+pub(crate) fn words(painter: &Painter, t: &Theme, rect: Rect, text: &str, state: State) {
+    let ink = match state {
+        State::Hover | State::Press => t.accent,
+        State::Rest => t.faint,
+        State::NotNow => t.faint.gamma_multiply(0.45),
+    };
+    painter.text(pos2(rect.left(), rect.center().y), Align2::LEFT_CENTER, text, FontId::proportional(WORDS_FONT), ink);
+}

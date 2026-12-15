@@ -31,10 +31,10 @@ const EDGE: f32 = 4.0;
 pub(crate) const INDENT: f32 = 10.0;
 
 /// The colour bar's width.
-const BAR_W: f32 = 4.0;
+pub(super) const BAR_W: f32 = 4.0;
 
 /// The x of the colour bar of a header that begins at `left`, for a track `depth` down.
-fn bar_x(left: f32, depth: usize) -> f32 {
+pub(super) fn bar_x(left: f32, depth: usize) -> f32 {
     left + depth as f32 * INDENT
 }
 
@@ -922,6 +922,8 @@ impl App {
             Some(MORE_LINES) if plain => {
                 self.track_scale.insert(track, head.full_h.max(self.height_of(track)) / self.track_h);
             }
+            // Its own track's rows, whatever else is selected.
+            Some("automation.toggle") if plain => self.act("automation.toggle", json!({ "track": track.to_string() })),
             Some("automation.set_mode") if plain => {
                 let mode = self.session.project().track(track).map_or(AutoMode::Read, |t| t.automation.mode.next());
                 self.act("automation.set_mode", json!({ "mode": mode.name() }));
@@ -1214,7 +1216,7 @@ impl App {
             0.0,
             tint(t.colour, 1.0, self.theme.bg),
         );
-        self.draw_group_mark(&d.head_clip, rect.left(), t);
+        self.draw_group_mark(&d.head_clip, rect.left(), track.id, t.depth, (y0, y1));
         // The controls keep to their row: a low one cuts its lines off, and never draws
         // them over the row below.
         let head_clip = &d.head_clip.with_clip_rect(ground.intersect(d.head_clip.clip_rect()));
@@ -1286,9 +1288,9 @@ impl App {
             button::head_icon(head_clip, r, HeadIcon::Inst, look(r, self.instrument_open(track.id)));
         }
         if let Some(r) = layout.auto_rows {
-            // The icon and the mode word are one thing, lit together while the rows show.
-            // A track without lanes shows no rows, so its icon is not lit by the others'.
-            let shown = self.session.view().automation_shown && !track.automation.lanes.is_empty();
+            // The icon and the mode word are one thing, lit together while the track's
+            // rows show: its own, whatever the others'.
+            let shown = self.session.view().auto_shown.contains(&track.id);
             let both = layout.automation.map_or(r, |word| r.union(word));
             let mut icon = look(r, false);
             if shown {
@@ -1344,7 +1346,6 @@ impl App {
             (layout.arm, "track.toggle_arm"),
             (layout.as_one, "track.toggle_edit_as_one"),
             (layout.freeze, "track.toggle_freeze"),
-            (layout.auto_rows, "automation.toggle"),
             (layout.takes, "lanes.toggle"),
             (layout.monitor, "track.toggle_monitor"),
         ];
@@ -1352,6 +1353,12 @@ impl App {
             if let Some(rect) = rect {
                 self.tip_of(pointer, rect, action);
             }
+        }
+        if let Some(rect) = layout.auto_rows {
+            // Its own track's: the key shows and hides every track's.
+            let shown = self.session.view().auto_shown.contains(&track.id);
+            let n = track.automation.lanes.len();
+            self.tip(pointer, rect, format!("{} its automation rows ({n})", if shown { "Hide" } else { "Show" }), "");
         }
         if let Some(rect) = layout.instrument {
             let name = self.instrument_of(track.id).and_then(|fx| crate::mixer::fx_title(self, fx));
@@ -1394,17 +1401,24 @@ impl App {
     /// switch on its header is what made them one. A group made by hand is a line in the
     /// group's own colour just right of each track's bar. Either is unbroken from row to row,
     /// and hollow while groups are suspended.
-    fn draw_group_mark(&self, head_clip: &egui::Painter, left: f32, t: &TrackRow) {
-        let Some((group, n)) = self.session.group_of(t.track.id) else { return };
+    pub(super) fn draw_group_mark(
+        &self,
+        head_clip: &egui::Painter,
+        left: f32,
+        track: TrackId,
+        depth: usize,
+        (y0, y1): (f32, f32),
+    ) {
+        let Some((group, n)) = self.session.group_of(track) else { return };
         let flat = self.session.project().tracks_flat();
         let folder = group.folder.and_then(|id| flat.iter().find(|(f, _)| f.id == id));
         let (x, w, colour) = match folder {
             Some((folder, depth)) => (bar_x(left, *depth), BAR_W, tint(self.track_colour(&flat, folder), 1.0, self.theme.bg)),
-            None => (bar_x(left, t.depth) + BAR_W + 1.0, 3.0, self.group_colour(n)),
+            None => (bar_x(left, depth) + BAR_W + 1.0, 3.0, self.group_colour(n)),
         };
         let faint = colour.gamma_multiply(0.4);
         // From the line above the row, so that it joins the bar or the line of the row above.
-        let mark = Rect::from_min_max(pos2(x, t.y0 - 1.0), pos2(x + w, t.y1 - 1.0));
+        let mark = Rect::from_min_max(pos2(x, y0 - 1.0), pos2(x + w, y1 - 1.0));
         if self.session.view().groups_suspended {
             head_clip.rect_stroke(mark.shrink2(egui::vec2(0.0, 2.0)), 1.0, Stroke::new(1.0, faint), egui::StrokeKind::Inside);
         } else {

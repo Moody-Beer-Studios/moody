@@ -22,6 +22,9 @@ pub(crate) struct ViewState {
     /// Which global lanes are shown.
     pub lanes: crate::lanes::ShownLanes,
     pub scales: BTreeMap<TrackId, f64>,
+    /// The automation rows and the take rows of a height of their own, in points.
+    pub auto_heights: BTreeMap<moody_model::AutoId, f64>,
+    pub take_heights: BTreeMap<moody_model::LaneId, f64>,
     /// What the lower zone shows, by name ("mixer"); empty while it is closed.
     pub lower: String,
     pub lower_h: f64,
@@ -134,6 +137,14 @@ impl PanelWindow {
     }
 }
 
+/// The heights kept under `key`, by the row's id: an entry that cannot be read, or is no
+/// height a row can have, is left out, and the row has its default.
+fn heights<Id: std::str::FromStr + Ord>(value: &Value, key: &str) -> BTreeMap<Id, f64> {
+    let entry = |(id, v): (&String, &Value)| Some((id.parse().ok()?, v.as_f64()?));
+    let kept = value.get(key).and_then(Value::as_object).map(|map| map.iter().filter_map(entry).collect::<Vec<(Id, f64)>>());
+    kept.unwrap_or_default().into_iter().filter(|(_, h)| h.is_finite() && (8.0..=400.0).contains(h)).collect()
+}
+
 impl ViewState {
     fn in_range(&self) -> bool {
         let within = |v: f64, lo: f64, hi: f64| v.is_finite() && (lo..=hi).contains(&v);
@@ -176,6 +187,9 @@ impl ViewState {
                     map.iter().filter_map(entry).filter(|(_, f)| f.is_finite() && (0.05..=20.0).contains(f)).collect()
                 })
                 .unwrap_or_default(),
+            // Missing in files from before these rows had heights of their own.
+            auto_heights: heights(&value, "auto_heights"),
+            take_heights: heights(&value, "take_heights"),
             // Missing in files from before the lower zone: closed, at its default height.
             lower: value.get("lower").and_then(Value::as_str).unwrap_or_default().to_string(),
             lower_h: get("lower_h").unwrap_or(crate::mixer::LOWER_H as f64),
@@ -262,9 +276,13 @@ impl ViewState {
             .iter()
             .map(|w| json!({ "panel": w.panel, "open": w.open, "pos": w.pos.map(|(x, y)| [x, y]), "size": [w.size.0, w.size.1] }))
             .collect();
+        let heights = |of: Vec<(String, f64)>| of.into_iter().collect::<BTreeMap<String, f64>>();
+        let auto_heights = heights(self.auto_heights.iter().map(|(id, h)| (id.to_string(), *h)).collect());
+        let take_heights = heights(self.take_heights.iter().map(|(id, h)| (id.to_string(), *h)).collect());
         let text = json!({
             "pps": self.pps, "scroll_t": self.scroll_t, "scroll_y": self.scroll_y,
             "track_h": self.track_h, "tempo_h": self.tempo_h, "header_w": self.header_w, "lanes": self.lanes.names(), "track_scales": scales,
+            "auto_heights": auto_heights, "take_heights": take_heights,
             "lower": self.lower, "lower_h": self.lower_h, "cursor": self.cursor,
             "hidden": self.hidden.iter().map(TrackId::to_string).collect::<Vec<_>>(),
             "folded": self.folded.iter().map(TrackId::to_string).collect::<Vec<_>>(),
@@ -324,6 +342,8 @@ mod tests {
             header_w: 320.0,
             lanes: crate::lanes::ShownLanes::from_names(["key", "tempo"]),
             scales,
+            auto_heights: BTreeMap::from([(moody_model::AutoId::new(), 96.0)]),
+            take_heights: BTreeMap::from([(moody_model::LaneId::new(), 18.0)]),
             lower,
             lower_h,
             windows: vec![

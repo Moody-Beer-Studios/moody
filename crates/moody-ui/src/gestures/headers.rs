@@ -89,7 +89,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Line 2, after fx; not on a click track. Its lower arrow is amber while the track sends, its upper green while it gets a send and red while it is armed"),
     on(&[FORMAT], Click, PLAIN, "Switches the selected tracks between mono and stereo, to the opposite of this track's format; an unselected track becomes the selection first.")
         .when("Last of the buttons of line 2"),
-    on(&[AUTO_ROWS], Click, PLAIN, "Shows or hides the automation rows, of every track as the key does, until rows are shown per track; an unselected track becomes the selection first."),
+    on(&[AUTO_ROWS], Click, PLAIN, "Shows or hides that track's own automation rows and, under them, the row where one is added: a track without automation shows that row alone. Showing them brings back the rows hidden one by one. The key shows or hides every track's. An unselected track becomes the selection first."),
     on(&[AUTO_MODE], Click, PLAIN, "Steps the automation mode of the selected tracks on to the one after this track's: off, read, touch, latch; an unselected track becomes the selection first.")
         .when("The word after the automation icon, on a track with automation lanes"),
     on(&[MORE], Click, PLAIN, "Makes that track's row tall enough to show every button: 68 points from 48, or taller. No undo step: it is the view's. An unselected track becomes the selection first.")

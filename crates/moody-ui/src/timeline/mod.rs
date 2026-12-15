@@ -9,6 +9,7 @@
 //! gestures, the cursor and the drawing all read that.
 
 mod auto;
+mod autohead;
 mod camera;
 mod controllers;
 mod draw;
@@ -32,6 +33,8 @@ mod zones;
 #[cfg(test)]
 pub(crate) use auto::AUTO_GESTURES;
 pub use auto::AutoRowLayout;
+pub use autohead::AutoAddLayout;
+pub(crate) use autohead::SubRow;
 pub(crate) use camera::{DragView, PAGE_AFTER_DRAG};
 pub(crate) use header::chain_of;
 pub use header::{HeaderLayout, Routed};
@@ -148,6 +151,23 @@ pub(crate) enum Press {
         at: Pos2,
         orig: f64,
         gain: Option<header::LevelDrag>,
+    },
+    /// A drag of the lower edge of an automation row or a take row: `at` is where the
+    /// press was and `base` how high the row was then; `before` is the height of its own
+    /// it had, which Escape puts back, and `least` the least it can have.
+    RowEdge {
+        row: autohead::SubRow,
+        at: f32,
+        base: f32,
+        before: Option<f32>,
+        least: f32,
+    },
+    /// A drag of an automation row's value bar: `orig` is where the value stood along
+    /// its control at the press, and `span` the points the whole way takes.
+    AutoValue {
+        lane: moody_model::AutoId,
+        orig: f64,
+        span: f32,
     },
     /// A drag of the headers' right edge: `at` is where the press was and `base` how wide
     /// the headers were then, which Escape puts back.

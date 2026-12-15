@@ -587,6 +587,13 @@ impl HeadIcon {
     }
 }
 
+impl HeadIcon {
+    /// The drawing `size` points wide and high: a frozen row's snowflake is 12.
+    pub(crate) fn draw_sized(self, painter: &egui::Painter, centre: Pos2, size: f32, ink: Color32) {
+        paint(self.prims(), painter, centre, size, HEAD_STROKE, ink);
+    }
+}
+
 /// A header's drawing: the light stroke, with round ends where a line stops.
 fn paint_head(prims: &[Prim], painter: &egui::Painter, centre: Pos2, ink: Color32) {
     paint(prims, painter, centre, GRID, HEAD_STROKE, ink);

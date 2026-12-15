@@ -166,12 +166,12 @@ impl App {
             };
             fill(top, top + place.h);
             for n in 0..place.lanes.len() {
-                let y = top + place.h + n as f32 * place.sub;
-                fill(y, y + place.sub);
+                let y = top + place.lane_top(n) - place.top;
+                fill(y, y + place.lane_h(n));
             }
             for n in 0..place.autos.len() {
                 let y = top + place.auto_top(n) - place.top;
-                fill(y, y + place.sub);
+                fill(y, y + place.auto_h(n));
             }
         }
     }
@@ -400,7 +400,7 @@ impl App {
                 self.draw_crossfade(&d.lane_clip, [out, into], span, (t.y0 + 2.0, t.y1 - 3.0), hot, None);
             }
             if hot {
-                let foot = t.y1 + t.place.lanes.len() as f32 * t.place.sub;
+                let foot = t.y1 + t.place.lane_top(t.place.lanes.len()) - t.place.lane_top(0);
                 later.cut = Some((d.to_x(cut.at).round(), t.y0 + 1.0, t.y1 - 2.0, foot));
             }
         }
@@ -442,11 +442,11 @@ impl App {
                 let drop = self.session.project().track(row.track).map_or(0.0, super::overview::own_drop);
                 let (y0, y1) = (top + drop + 1.0, top + row.h - 2.0);
                 let takes = d.f.hits.item.as_ref().is_some_and(|h| h.takes.is_some());
-                (x, y0, y1, if takes { y1 + 2.0 + row.lanes.len() as f32 * row.sub } else { y1 })
+                (x, y0, y1, if takes { y1 + 2.0 + row.lane_top(row.lanes.len()) - row.lane_top(0) } else { y1 })
             }
             Some(n) => {
-                let y0 = top + row.h + n as f32 * row.sub + 1.0;
-                (x, y0, y0 + row.sub - 3.0, 0.0)
+                let y0 = top + row.lane_top(n) - row.top + 1.0;
+                (x, y0, y0 + row.lane_h(n) - 3.0, 0.0)
             }
         })
     }

@@ -1,7 +1,7 @@
-//! Automation rows in the timeline (X-7): under a track's take rows while automation is
-//! shown (`A`), one row per lane with a quieter header that names it and says its value at
-//! the playhead. Where a row and its points are is `AutoRowLayout`, which drawing, pressing
-//! and the tests share. A press picks points (`⇧` adds), drags them, and draws a rubber
+//! Automation rows in the timeline (X-7): under a track's take rows while the track's
+//! automation is shown (its header's icon; `A` for every track), one row per lane that is
+//! not hidden, with a header of its own (`autohead.rs`). Where a row and its points are is
+//! `AutoRowLayout`, which drawing, pressing and the tests share. A press picks points (`⇧` adds), drags them, and draws a rubber
 //! band over them from empty space. `⌥` is the pencil: it adds a point with a click and
 //! draws a stretch with a drag: a point on each grid line the hand passed (`⌘`: wherever
 //! it went), less those a straight line between the others gives back, so that a ramp is
@@ -17,7 +17,6 @@ use crate::app::App;
 use crate::gestures::{CMD, SHIFT};
 use crate::gestures::{Kind, automation as on};
 use crate::takes::Row;
-use crate::theme::tint;
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Stroke, pos2};
 use moody_model::{AutoId, AutoLane, AutoMode, AutoPoint, TrackId, automation::thin};
 use serde_json::json;
@@ -32,6 +31,9 @@ pub(crate) const AUTO_GESTURES: &[&str] = &[
     "automation.set_bend",
     "automation.delete_points",
     "automation.write",
+    // The rows' own buttons, and the lists their name and "Add automation" open.
+    "automation.show",
+    "automation.set_target",
 ];
 
 /// How near a point a press takes it, points.
@@ -51,9 +53,22 @@ pub struct AutoRowLayout {
     pub lane: AutoId,
     /// The row's header, left of the lanes.
     pub head: Rect,
+    /// The room of the dot that bypasses the row.
+    pub dot: Rect,
+    /// The name's room and the triangle's after it: a press opens the list of parameters.
     pub name: Rect,
-    /// Where the value at the playhead is written in the header.
+    /// How many lines of the name the row has room for.
+    pub lines: usize,
+    /// W; on a frozen row the snowflake's place.
+    pub write: Rect,
+    /// The cross that hides the row, drawn while the pointer is on the row.
+    pub hide: Rect,
+    /// The value at the playhead as a bar, in the level's column.
+    pub bar: Rect,
+    /// Where the value is written under the bar, in a row of 40 points or more.
     pub value: Rect,
+    /// A row of the chain's parameters on a frozen track: baked into the render.
+    pub frozen: bool,
     /// The row in the lanes, as wide as they are.
     pub rect: Rect,
     /// Where values are drawn in `rect`: the least at its foot, the most at its top.
@@ -73,19 +88,23 @@ impl AutoRowLayout {
 }
 
 /// Lays out automation row `n` of `row`, whose top is at `top` on screen.
-fn row_layout(lanes: Rect, header_w: f32, row: &Row, n: usize, top: f32) -> AutoRowLayout {
-    let bottom = top + row.sub - 1.0;
+fn row_layout(lanes: Rect, header_w: f32, row: &Row, n: usize, top: f32, frozen: bool) -> AutoRowLayout {
+    let h = row.auto_h(n);
+    let bottom = top + h - 1.0;
     let right = lanes.left() - 1.0;
-    // Its name a level further in than its track's, as a take row's; its value in the
-    // level's column, which ends 5 points before the headers do.
-    let left = super::header::indent(lanes.left() - header_w, row.depth + 1) + 4.0;
-    let value = Rect::from_min_max(pos2((right - 60.0).max(left), top), pos2(right - 4.0, bottom));
+    let [dot, name, write, hide, bar, value] = super::autohead::head_parts(lanes, header_w, row.depth, top, h);
     AutoRowLayout {
         track: row.track,
         lane: row.autos[n],
         head: Rect::from_min_max(pos2(lanes.left() - header_w, top), pos2(right, bottom)),
-        name: Rect::from_min_max(pos2(left, top), pos2((value.left() - 4.0).max(left), bottom)),
+        dot,
+        name,
+        lines: super::autohead::name_lines(h),
+        write,
+        hide,
+        bar,
         value,
+        frozen,
         rect: Rect::from_min_max(pos2(lanes.left(), top), pos2(lanes.right(), bottom)),
         plot: Rect::from_min_max(pos2(lanes.left(), top + 5.0), pos2(lanes.right(), bottom - 4.0)),
     }
@@ -97,11 +116,20 @@ impl App {
         let mut out = Vec::new();
         for row in self.track_rows() {
             for n in 0..row.autos.len() {
-                let top = lanes.top() + row.auto_top(n) - self.scroll_y;
-                out.push(row_layout(lanes, self.header_w, &row, n, top));
+                out.push(self.auto_layout(lanes, &row, n));
             }
         }
         out
+    }
+
+    /// Automation row `n` of `row`, on screen.
+    pub(super) fn auto_layout(&self, lanes: Rect, row: &Row, n: usize) -> AutoRowLayout {
+        let top = lanes.top() + row.auto_top(n) - self.scroll_y;
+        // A frozen track's file holds what its chain's lanes did: those rows are baked in.
+        let track = self.session.project().track(row.track);
+        let chain = |t: &moody_model::Track| t.automation.lane(row.autos[n]).is_some_and(|l| l.target.in_chain());
+        let frozen = track.is_some_and(|t| t.props.freeze.is_some() && chain(t));
+        row_layout(lanes, self.header_w, row, n, top, frozen)
     }
 
     /// The automation row under `p`, header or lane, when it is on screen.
@@ -111,8 +139,7 @@ impl App {
         }
         let rows = self.track_rows();
         let (row, n) = crate::takes::auto_spot_in(&rows, p.y - lanes.top() + self.scroll_y)?;
-        let top = lanes.top() + rows[row].auto_top(n) - self.scroll_y;
-        Some(row_layout(lanes, self.header_w, &rows[row], n, top))
+        Some(self.auto_layout(lanes, &rows[row], n))
     }
 
     /// Where point `point` of `lane` is drawn in `row`.
@@ -156,14 +183,13 @@ impl App {
         AutoPoint::new(t, lane.value(row.pos_at(p.y)))
     }
 
-    /// A press on an automation row: its header selects the track; in the lane, a point,
-    /// the curve or empty space. Whether it was one.
+    /// A press on an automation row: its header's controls (`autohead.rs`); in the lane,
+    /// a point, the curve or empty space. Or on the row under them where one is added.
+    /// Whether it was one.
     pub(super) fn press_automation(&mut self, f: &Frame, p: Pos2) -> bool {
-        let Some(row) = self.auto_row_at(f.lanes, p) else { return false };
+        let Some(row) = self.auto_row_at(f.lanes, p) else { return self.press_auto_add(f, p) };
         if p.x < f.lanes.left() {
-            self.did(on::HEAD, Kind::Click);
-            self.session.view_mut().selection.tracks = [row.track].into();
-            self.track_anchor = Some(row.track);
+            self.press_auto_head(&row, p);
             return true;
         }
         let hit = self.auto_point_at(&row, p);
@@ -416,6 +442,7 @@ impl App {
     /// Lets go of a press on an automation row.
     pub(super) fn release_automation(&mut self, press: &Press, f: &Frame) {
         match press {
+            Press::AutoValue { lane, .. } => self.release_auto_value(*lane),
             Press::AutoEmpty { at, moved: false, .. } => {
                 self.does(Kind::Click);
                 let t = self.place_near(self.time_of(f.lanes, at.x), f.snap, &self.snap_points(false, false));
@@ -480,67 +507,34 @@ impl App {
         let mode = t.track.automation.mode;
         for n in 0..place.autos.len() {
             let top = lanes.top() + place.auto_top(n) - self.scroll_y;
-            if top + place.sub < lanes.top() || top > lanes.bottom() {
+            if top + place.auto_h(n) < lanes.top() || top > lanes.bottom() {
                 continue;
             }
-            let row = row_layout(lanes, self.header_w, place, n, top);
+            let row = self.auto_layout(lanes, place, n);
             let Some(lane) = t.track.automation.lane(row.lane) else { continue };
-            self.draw_auto_head(d, &row, lane, mode);
+            self.draw_auto_head(d, t, &row, lane, mode);
             self.draw_auto_lane(d, t, &row, lane, mode);
         }
+        self.draw_auto_add(d, t);
     }
 
     /// Whether a MIDI item of `track` has events of controller `kind`.
-    fn items_have(&self, track: moody_model::TrackId, kind: moody_model::ControlKind) -> bool {
+    pub(super) fn items_have(&self, track: moody_model::TrackId, kind: moody_model::ControlKind) -> bool {
         let Some(track) = self.session.project().track(track) else { return false };
         let mut items = track.items().filter_map(|i| i.midi());
         items.any(|m| m.clip.controls.iter().any(|c| moody_core::of_kind(c.kind, kind)))
     }
 
-    fn draw_auto_head(&self, d: &Paint, row: &AutoRowLayout, lane: &AutoLane, mode: AutoMode) {
-        let head = &d.head_clip;
-        head.rect_filled(row.head, 0.0, self.theme.panel);
-        head.line_segment([row.head.left_top(), row.head.right_top()], Stroke::new(1.0, self.theme.line));
-        let font = FontId::proportional(11.0);
-        let ink = if mode.reads() { self.theme.dim } else { self.theme.faint };
-        let named = head.with_clip_rect(row.name).text(
-            pos2(row.name.left(), row.name.center().y),
-            Align2::LEFT_CENTER,
-            &lane.name,
-            font,
-            ink,
-        );
-        // A controller the track's items have events of too: both are sent.
-        if let Some(kind) = lane.target.control()
-            && self.items_have(row.track, kind)
-        {
-            head.with_clip_rect(row.name).text(
-                pos2(named.right() + 6.0, row.name.center().y),
-                Align2::LEFT_CENTER,
-                "also in items",
-                FontId::proportional(10.0),
-                self.theme.faint,
-            );
-        }
-        let owner = moody_model::AutoOwner::Track(row.track);
-        let value = self.shown_value(owner, &lane.target);
-        if let Some(v) = value {
-            let ink = if self.writing(lane.id) { self.theme.accent } else { self.theme.faint };
-            let text = self.auto_text(lane, v);
-            head.with_clip_rect(row.value).text(
-                pos2(row.value.right(), row.value.center().y),
-                Align2::RIGHT_CENTER,
-                text,
-                FontId::proportional(10.0),
-                ink,
-            );
-        }
-    }
-
     fn draw_auto_lane(&self, d: &Paint, t: &TrackRow, row: &AutoRowLayout, lane: &AutoLane, mode: AutoMode) {
         let clip = &d.lane_clip;
         clip.line_segment([row.rect.left_top(), row.rect.right_top()], Stroke::new(1.0, self.theme.line));
-        let colour = tint(t.colour, if mode.reads() { 0.9 } else { 0.35 }, self.theme.lane);
+        // A row that is not read, bypassed or its track's automation off, goes dim and
+        // dashed; a frozen one grey under the frost.
+        let read = mode.reads() && !lane.bypass;
+        let colour = super::autohead::curve_colour(self, t, read, row.frozen);
+        if row.frozen {
+            crate::mediapanel::hatch(clip, row.rect, self.theme.frozen.gamma_multiply(0.14));
+        }
         let (left, right) = (row.rect.left().max(clip.clip_rect().left()), row.rect.right().min(clip.clip_rect().right()));
         if lane.points.is_empty() {
             // No points: the control's own value plays, a quiet line where it stands.
@@ -572,7 +566,10 @@ impl App {
                 }
                 x += 1.0;
             }
-            clip.add(egui::Shape::line(line, Stroke::new(1.5, colour)));
+            match read || row.frozen {
+                true => _ = clip.add(egui::Shape::line(line, Stroke::new(1.5, colour))),
+                false => clip.extend(egui::Shape::dashed_line(&line, Stroke::new(1.5, colour), 3.0, 3.0)),
+            }
         }
         // A pass being written, over the curve.
         for stretch in self.pass_points(lane.id) {

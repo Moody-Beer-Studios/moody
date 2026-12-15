@@ -39,6 +39,7 @@
 //! | level block: a header's meter and volume in one, its thin form, and in a list with its value in it (`value_in`) | `level.rs` | Track Headers Compared `#try` | as built |
 //! | level meter | `meter.rs` | `mixer` | as built |
 //! | labelled value, a value being typed, a filter | `value.rs` | `top`, `hiding` | as built |
+//! | an automation row's header: its dot, the mark after its name, the snowflake of a frozen row, the cross, the words of the add row; the value's bar with its text; a name on as many lines as fit | `button.rs`, `value.rs` | Track Headers Compared `#try` (`autoRows`) | as built |
 //! | menu: frame, line, lit line, separator, heading | `menu.rs` | `rest` | as built, but see `menu.rs` on the lit line |
 //! | menu: a line that opens a submenu (`more`), the submenu beside it | `menu.rs` | `menus` | as built |
 //! | menu: the filter typed at its top (`query`), a line it found (`found`) | `menu.rs` | `menufilter` | as built |

@@ -307,8 +307,8 @@ fn automation_lanes_draw_under_their_track_beside_take_lanes() {
     rig.frame(vec![], Modifiers::NONE);
     rig.look("window");
     rig.look_at("pan", rig.auto_row(pan).head.union(rig.auto_row(pan).rect));
-    assert_eq!(rig.texts_in(rig.auto_row(gain).head), ["Gain", "0.0 dB"]);
-    assert_eq!(rig.texts_in(rig.auto_row(pan).head), ["Pan", "L100"]);
+    assert_eq!(rig.texts_in(rig.auto_row(gain).head), ["Gain", "W", "0.0 dB"]);
+    assert_eq!(rig.texts_in(rig.auto_row(pan).head), ["Pan", "W", "L100"]);
     // A track with lanes says its mode beside the automation's icon; one without has the
     // icon alone.
     let head = rig.head(0);

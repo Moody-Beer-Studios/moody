@@ -1543,6 +1543,30 @@ impl Rig {
         pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, row.y_of(part))
     }
 
+    /// The row under the automation rows of the track on `row`, where a row is added.
+    pub fn auto_add(&self, row: usize) -> moody_ui::AutoAddLayout {
+        let track = self.tracks()[row].id;
+        self.app.layout().automation_adds.into_iter().find(|a| a.track == track).expect("the track's automation is not shown")
+    }
+
+    /// Where every take row shown is, the empty one left out.
+    pub fn take_rows(&self) -> Vec<moody_ui::TakeRowLayout> {
+        self.app.layout().take_rows
+    }
+
+    /// The lower edge of the header `head` of a row under a track: the grip of its height.
+    pub fn sub_edge(&self, head: egui::Rect) -> Pos2 {
+        pos2(head.center().x, head.bottom() - 2.0)
+    }
+
+    /// Drags the lower edge of the row with header `head` by `by` points.
+    pub fn drag_sub_edge(&mut self, head: egui::Rect, by: f32) {
+        // Not a second press of a double click, which would put the height back.
+        self.wait(1.0);
+        let from = self.sub_edge(head);
+        self.drag(from, from + vec2(0.0, by), NONE);
+    }
+
     /// The lane `id` as the document has it.
     pub fn auto_lane(&self, id: moody_model::AutoId) -> moody_model::AutoLane {
         let found = self.tracks().iter().find_map(|t| t.automation.lane(id).cloned());

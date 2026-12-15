@@ -295,7 +295,7 @@ impl App {
             }
             for (n, id) in row.lanes.iter().enumerate() {
                 let Some(lane) = track.lane(*id) else { continue };
-                if over(row.lane_top(n), row.sub) {
+                if over(row.lane_top(n), row.lane_h(n)) {
                     items.extend(lane.items.iter().filter(|i| across(i)).map(|i| i.id));
                 }
             }
