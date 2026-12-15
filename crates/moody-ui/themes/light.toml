@@ -1,22 +1,22 @@
 # Moody's light theme: the same tokens as the dark one (see dark.toml for what each is),
-# with quiet warm-grey chrome, an amber accent dark enough to read on white, and red only
+# with quiet cool-grey chrome, an amber accent dark enough to read on white, and red only
 # for recording.
 name = "light"
 
 bg = "#e9e8e4"
-panel = "#f9f8f6"
-lane = "#f1f0ec"
-line = "#d2d0c9"
+panel = "#f7f8fa"
+lane = "#e2e5e9"
+line = "#bfc6cf"
 selected = "#e3e1da"
 
-text = "#1d1f27"
-dim = "#555a6b"
-faint = "#8a8e9d"
+text = "#171c24"
+dim = "#394658"
+faint = "#526073"
 
 accent = "#b86e00"
 muted = "#c0402c"
 solo = "#98690a"
-armed = "#d03a3f"
+armed = "#b32638"
 
 lit = "#b86e0096"
 bar_line = "#00000016"
@@ -28,10 +28,10 @@ crossfade = "#0a74b8"
 
 # Level meters on track headers: the bar, the part of it from -6 dB up, the mark for a
 # sample at 0 dBFS, and the empty scale behind the bar.
-meter = "#2a9d6a"
+meter = "#107553"
 meter_hot = "#d99a1c"
 clip = "#d93a40"
-meter_back = "#0000001a"
+meter_back = "#a6b4c3"
 
 # The mixer: a strip's surface, the groove a fader or pan runs in, and the fader's cap.
 strip = "#fbfaf8"
@@ -43,9 +43,22 @@ frozen = "#2f78c4"
 
 # Buttons: what one stands on at rest, under the pointer, and while it is pressed. One
 # that is on is filled with its own colour (mute, solo, armed) or tinted with the accent.
-button = "#00000012"
-button_hover = "#0000001d"
-button_press = "#0000002b"
+button = "#dce1e8"
+button_hover = "#cfd6df"
+button_press = "#bec7d3"
+button_edge = "#bec7d3"
+button_faint = "#0000000c"
+on_ink = "#19141b"
+mute_fill = "#ff986a"
+solo_fill = "#ffda69"
+arm_fill = "#ff6677"
+
+header_selected = "#e2ecf8"
+header_folder = "#e3e7ed"
+lane_selected = "#b5d4fb42"
+
+level_back = "#c1ccd7"
+level_edge = "#808da24d"
 
 # The editor's piano: its white and black keys, the name of a C on a white key, and of a
 # root of the key in force.
@@ -60,4 +73,4 @@ midi = "#8a4fbf"
 
 wave_ink = 0.3
 
-tracks = ["#d8603f", "#3f82d6", "#c79a1f", "#7f66d6", "#1f9d8c", "#cf5c92"]
+tracks = ["#d8603f", "#3f82d6", "#ad7512", "#7556be", "#1f9d8c", "#cf5c92"]

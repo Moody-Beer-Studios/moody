@@ -275,7 +275,8 @@ impl App {
 
         if let (Some(buttons), Some(track)) = (strip.buttons, track) {
             let p = &track.props;
-            let states = [("ø", p.phase, t.accent), ("M", p.mute, t.muted), ("S", p.solo, t.solo), ("R", p.armed, t.armed)];
+            let states =
+                [("ø", p.phase, t.accent), ("M", p.mute, t.mute_fill), ("S", p.solo, t.solo_fill), ("R", p.armed, t.arm_fill)];
             // A click track records nothing: its arm button's place stays empty.
             let shown = if track.is_click() { 3 } else { 4 };
             // As in a track's header: lifted by the pointer while nothing is held.

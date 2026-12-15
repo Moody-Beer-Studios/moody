@@ -126,7 +126,7 @@ pub struct TakeRowLayout {
 }
 
 /// A take row's S, as a track's letters, and the swatch before its name.
-const LETTER: egui::Vec2 = egui::vec2(19.0, 16.0);
+const LETTER: egui::Vec2 = crate::timeline::header::LETTER;
 const SWATCH: f32 = 8.0;
 /// The size of a take's name.
 const NAME_FONT: f32 = 12.0;
@@ -291,9 +291,9 @@ impl App {
         let (_, [_, solo, _]) = crate::timeline::header::columns(head, self.header_w.round());
         let button = Rect::from_min_size(pos2(solo, y), LETTER);
         let left = crate::timeline::header::indent(head, depth + 1) + 4.0;
-        let swatch = Rect::from_min_size(pos2(left, y + 4.0), vec2(SWATCH, SWATCH));
+        let swatch = Rect::from_min_size(pos2(left, y + 5.0), vec2(SWATCH, SWATCH));
         let name_left = swatch.right() + 6.0;
-        let name = Rect::from_min_max(pos2(name_left, y - 1.0), pos2((button.left() - 4.0).max(name_left), y + LETTER.y + 1.0));
+        let name = Rect::from_min_max(pos2(name_left, y), pos2((button.left() - 4.0).max(name_left), y + LETTER.y));
         [swatch, name, button]
     }
 
@@ -627,7 +627,7 @@ impl App {
             }
             // Hearing the lane alone (C-6): all of it, in place of what plays.
             let alone = audition == Some(lane.id);
-            let look = self.theme.letter_button(crate::kit::State::Rest, alone.then_some(self.theme.solo));
+            let look = self.theme.letter_button(crate::kit::State::Rest, alone.then_some(self.theme.solo_fill));
             crate::kit::button::letter(head_clip, button, "S", look);
 
             for item in lane.items.iter().filter(|i| i.end() > t_left && i.start < t_right) {

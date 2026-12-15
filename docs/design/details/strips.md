@@ -287,6 +287,14 @@ lane's colour, the name (12 points, *Take n* unless renamed), S in the tracks' S
 - `crates/moody-ui/src/timeline/input.rs` (`PRESS_ORDER`: the edge before the grips; the pointer's shapes),
   `app/keys.rs` (Escape), `viewfile.rs` and `app/project.rs` (the width kept), `freeze.rs`
   (`draw_freeze_button`), `takes.rs` (`take_header`), `timeline/auto.rs` (`row_layout`).
+- The refinement's stage 1: `themes/dark.toml`, `light.toml`, `theme.rs` (the new tokens); `kit/state.rs`
+  (`Look::edge`, `Look::new`, `letter_button`, `head_button`, `head_group`), `kit/button.rs` (`LETTER_R`,
+  `HEAD_R`, `letter`, `head_ground`, `chain_dot`), `kit/icon.rs` (`HEAD_STROKE`), `kit/knob.rs`
+  (`HEADER_POINTER`), `kit/level.rs` (the ground and its line), `kit/sheet.rs` (the rows `button::letter` and
+  `button::head_ground (a group)`); `timeline/header.rs` (`LINE_1`, `LETTER`, `LINE_BOX`, `line_1`,
+  `header_layout`, `draw_header`), `timeline/draw.rs` (`draw_row_backs`), `takes.rs` and
+  `timeline/autohead.rs` (`LETTER`). Tests: `theme.rs`, `kit/state.rs`, `tests/it/window/headers.rs`
+  (line 1's place at 24, 34, 48 and 68), `tests/it/kit.rs`.
 - Stage 4, freeze on folders: `moody-model/src/project.rs` (`Freeze::taps`, `FreezeTap`, `Freeze::files`,
   `Project::frozen_above`); `moody-engine/src/freeze.rs` (`key`, `within`, `leaving`, `planned`, `refusal`,
   `with`, `job_of`, `load`, `iced`), `plan.rs` (`compile_metered` plays `iced`'s project; `Compiler::nowhere`,
@@ -327,6 +335,74 @@ lane's colour, the name (12 points, *Take n* unless renamed), S in the tracks' S
   `tests/it/window/rows.rs` (the icon and A, the dot with undo, the cross and *Show all*, adding and deleting
   from the lists, the heights with their limits, double click and Escape, what is kept, the name's lines and
   *…*, a frozen track's rows, W, the bar); the rig's `auto_add`, `take_rows`, `sub_edge`, `drag_sub_edge`.
+
+## The refinement of 2026-12-15 (`docs/design/track-controls`, the Proposal)
+
+Beer's page has two views of the header: *Original* (the header above) and *Proposal*, everything its CSS scopes
+by `.new` with the functions those rules go with. The Proposal is the reference for the header's look from then
+on; where it says nothing, the header above stands. Where this section and the sections above differ, this one is
+right (the letters' height, line 1's place, the grounds, the selected header).
+
+### Built: stage 1, the look (2026-12-15)
+
+No control does anything it did not do before.
+
+- **The themes** (`themes/dark.toml`, `light.toml`) take the Proposal's tokens, so the whole window changes:
+  `panel`, `lane`, `line`, `text`, `dim`, `faint`, `armed`, `meter`, `button` (opaque now) and the third and
+  fourth of `tracks`. Following from the button's ground: `button_hover` (`#485265`, light `#cfd6df`),
+  `button_press` (`#546073`, `#bec7d3`: the line of a button at rest) and `meter_back` (the Proposal's rail,
+  `#29303b`, `#a6b4c3`). New tokens: `button_edge`, `button_faint`, `on_ink`, `mute_fill`, `solo_fill`,
+  `arm_fill`, `header_selected`, `header_folder`, `lane_selected`, `level_back`, `level_edge`. `bg`, `accent`,
+  `selected` (a list's line), `muted` and `solo` (inks elsewhere) are as they were.
+- **M S R** (`button::letter`, `Theme::letter_button`): 19 × 18 (`header::LETTER`), corner 3 (`LETTER_R`), the
+  letter 11 points from 18 of height in the text's colour, on `button` with a line of 1 inside in `button_edge`;
+  under the pointer the line is `dim`; pressed, `button_press`. On: `mute_fill` `#ff986a`, `solo_fill`
+  `#ffda69`, `arm_fill` `#ff6677` (the same on both themes), the letter in `on_ink` `#19141b`, no line; under
+  the pointer a line in the text's colour. `armed` stays the ink of armed things (the input, the io's arrow,
+  notices). A strip's M S R, a take's S and an automation row's W are the same button, the last two 18 high too.
+- **Line 1** is 18 high at `y` 3 (`LINE_1`) in a row with lines of buttons: the name, M S R and the pan fill it,
+  the triangle and the level block (16 high) stand 1 lower. **A row with that line alone** (under 46 high) has
+  it at `floor((h − 19) / 2)` (`line_1`, the page's `--offset`: 2 in a row of 24, 7 in one of 34), the level
+  block 1 lower. The thin meter still runs from `y` 4 to `h − 4`. Line 2 stays at 24.
+- **Grounds** (`draw_header`): a selected header is `header_selected` (`#303e50`, light `#e2ecf8`), in place of
+  the 7% lean to the accent; a folder's, open or folded, is `header_folder` (`#303744`, `#e3e7ed`); the lane of
+  a selected track's own row is washed with `lane_selected` (`#527caa19`, `#b5d4fb42`; `draw_row_backs`), its
+  take and automation rows are not.
+- **Line-2 buttons**: drawings stroked 1.55 (`icon::HEAD_STROKE`; a rack's units stay 1.8), corner 3
+  (`button::HEAD_R`; the input and what stands in a list keep 4). The fx with its dot, the io, and the
+  automation's icon with its mode (a track with automation lanes) each rest on `button_faint` (`#ffffff0d`,
+  `#0000000c`) with `dim` ink (`Theme::head_group`). The pointer on the dot or on the mode lifts the group
+  whole: a line in `dim` around it, a ground of 9% of the text's colour, text ink. The pointer on any one
+  button puts it on `button` with a line in `dim` (`Theme::head_button`). The automation's icon while its rows
+  show, and the lanes button while the takes show, are in the accent. The automation's icon of a track without
+  lanes is no longer at 0.55. The dot's halo under the pointer is its green at 24%.
+- **The pan** (`Knob::Header`): the ring in `faint` whole, the pointer's stroke 2.
+- **The level block** stands on `level_back` (`#10151c`, `#c1ccd7`) with a line in `level_edge` (`#808da24d`),
+  `dim` under the pointer; its inside is still the header's above.
+
+### Where the app differs from the Proposal
+
+- **No bold**: the window has one face, so the names (600 in the page) and M S R (700) are regular.
+- The fx button of an open fx list and the io button of an open io list stand on `button` in the text's colour,
+  as the page's `.tq.on`; the page's accent (`aria-expanded`) is only on the automation's icon and the lanes
+  button, whose rows open under the track.
+- The io's ink at rest is `dim` on every row; the page has it `faint` on a row that is neither pointed at nor
+  selected and connected to nothing.
+- The fx group is 35 wide (the rack, 1, the dot's 12); the page's is 32.
+- `bg`, behind the rows, is not the Proposal's to say and keeps its warm grey on the light theme, beside cool
+  lanes.
+
+### To build
+
+- **The level block's inside**: a rail a channel (6 high alone, two of 4 with 2 between; upright in the thin
+  meter), the peak's line, the fader as a bar of 3 in white, amber while pointed at or held (`.new .channels`,
+  `.rail`, `.tlv s`). The rig should assert the layout's rects for mono and stereo and look at both.
+- **Freeze** out of line 2 and into the header's right-click menu, a snowflake before the name of a frozen
+  track that unfreezes (`snowflake`, `.track-menu`): its lines in `gestures/headers.rs` first.
+- **Format and polarity** in the io list's heading (`trackFormat`), out of line 2.
+- **Items and lanes**: the title strip, the grid's lines, a folder's summary, a muted track's items grey
+  (`.new .tit`, `.new .tlane`).
+- **A bold face** for the names and M S R, once the window has one.
 
 ## Where the app differs from the mock
 

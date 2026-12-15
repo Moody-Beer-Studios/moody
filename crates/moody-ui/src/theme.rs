@@ -23,7 +23,7 @@ pub(crate) struct Theme {
     pub panel: Color32,
     pub lane: Color32,
     pub line: Color32,
-    /// A selected track's header.
+    /// A selected line of a list.
     pub selected: Color32,
     pub text: Color32,
     pub dim: Color32,
@@ -57,6 +57,23 @@ pub(crate) struct Theme {
     pub button: Color32,
     pub button_hover: Color32,
     pub button_press: Color32,
+    /// The line around a lettered button at rest, and what a group of a header's buttons
+    /// rests on.
+    pub button_edge: Color32,
+    pub button_faint: Color32,
+    /// M, S and R while on: the letter, and what each is filled with. `armed` stays the
+    /// ink of what is armed.
+    pub on_ink: Color32,
+    pub mute_fill: Color32,
+    pub solo_fill: Color32,
+    pub arm_fill: Color32,
+    /// A track's header: selected, and a folder's. What a selected track's lane is washed with.
+    pub header_selected: Color32,
+    pub header_folder: Color32,
+    pub lane_selected: Color32,
+    /// A header's level block: its ground and the line around it.
+    pub level_back: Color32,
+    pub level_edge: Color32,
     /// The editor's piano keys, and the names on the white ones: a C, and a root of the key.
     pub piano_white: Color32,
     pub piano_black: Color32,
@@ -74,7 +91,7 @@ pub(crate) struct Theme {
 
 /// The tokens that are colours, in the order of the built-in files.
 #[cfg(test)]
-const COLOURS: [&str; 34] = [
+const COLOURS: [&str; 45] = [
     "bg",
     "panel",
     "lane",
@@ -103,6 +120,17 @@ const COLOURS: [&str; 34] = [
     "button",
     "button_hover",
     "button_press",
+    "button_edge",
+    "button_faint",
+    "on_ink",
+    "mute_fill",
+    "solo_fill",
+    "arm_fill",
+    "header_selected",
+    "header_folder",
+    "lane_selected",
+    "level_back",
+    "level_edge",
     "piano_white",
     "piano_black",
     "piano_ink",
@@ -178,6 +206,17 @@ impl Theme {
             "button" => &mut self.button,
             "button_hover" => &mut self.button_hover,
             "button_press" => &mut self.button_press,
+            "button_edge" => &mut self.button_edge,
+            "button_faint" => &mut self.button_faint,
+            "on_ink" => &mut self.on_ink,
+            "mute_fill" => &mut self.mute_fill,
+            "solo_fill" => &mut self.solo_fill,
+            "arm_fill" => &mut self.arm_fill,
+            "header_selected" => &mut self.header_selected,
+            "header_folder" => &mut self.header_folder,
+            "lane_selected" => &mut self.lane_selected,
+            "level_back" => &mut self.level_back,
+            "level_edge" => &mut self.level_edge,
             "piano_white" => &mut self.piano_white,
             "piano_black" => &mut self.piano_black,
             "piano_ink" => &mut self.piano_ink,
@@ -340,6 +379,17 @@ pub(crate) fn builtin(name: &str) -> Option<Theme> {
         button: Color32::TRANSPARENT,
         button_hover: Color32::TRANSPARENT,
         button_press: Color32::TRANSPARENT,
+        button_edge: Color32::TRANSPARENT,
+        button_faint: Color32::TRANSPARENT,
+        on_ink: Color32::TRANSPARENT,
+        mute_fill: Color32::TRANSPARENT,
+        solo_fill: Color32::TRANSPARENT,
+        arm_fill: Color32::TRANSPARENT,
+        header_selected: Color32::TRANSPARENT,
+        header_folder: Color32::TRANSPARENT,
+        lane_selected: Color32::TRANSPARENT,
+        level_back: Color32::TRANSPARENT,
+        level_edge: Color32::TRANSPARENT,
         piano_white: Color32::TRANSPARENT,
         piano_black: Color32::TRANSPARENT,
         piano_ink: Color32::TRANSPARENT,
@@ -454,13 +504,14 @@ mod tests {
     }
 
     #[test]
-    fn the_dark_theme_is_what_the_constants_were() {
+    fn the_dark_theme_is_the_refined_header_s() {
         let dark = builtin("dark").unwrap();
         let tokens: Vec<_> = ["bg", "panel", "lane", "line", "text", "dim", "faint", "accent", "muted", "solo", "armed"]
             .iter()
             .map(|token| dark.token(token).unwrap())
             .collect();
-        let was = ["13141a", "1b1d25", "181a21", "2d303c", "e9eaf1", "a3a7b9", "5a5e70", "f4b63f", "e06c5a", "e3bd55", "e5484d"];
+        // The surfaces, the text and the armed ink are the Proposal's of 2026-12-15 (`docs/design/track-controls`).
+        let was = ["13141a", "242933", "151920", "10141b", "f4f6fb", "c5cfdd", "a6b3c5", "f4b63f", "e06c5a", "e3bd55", "ff7985"];
         assert_eq!(tokens, was.iter().map(|hex| format!("#{hex}")).collect::<Vec<_>>());
         assert_eq!(dark.tracks[0], [0xf0, 0x87, 0x6a]);
         // What used to be written into the drawing code.
@@ -468,7 +519,13 @@ mod tests {
         assert_eq!(dark.beat_line, Color32::from_white_alpha(7));
         assert_eq!(dark.scrim, Color32::from_black_alpha(110));
         assert_eq!(dark.lit, Color32::from_rgba_unmultiplied(0xf4, 0xb6, 0x3f, 150));
-        assert_eq!(dark.selected, tint([0x3a, 0x3e, 0x50], 0.6, dark.panel));
+        assert_eq!(dark.selected, Color32::from_rgb(0x2d, 0x30, 0x3e));
+        // M, S and R are lit alike on both themes, and read in one ink.
+        let light = builtin("light").unwrap();
+        for token in ["mute_fill", "solo_fill", "arm_fill", "on_ink"] {
+            assert_eq!(dark.token(token), light.token(token), "{token}");
+        }
+        assert_eq!(dark.token("arm_fill").as_deref(), Some("#ff6677"));
     }
 
     #[test]

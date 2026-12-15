@@ -64,7 +64,8 @@ fn the_kit_draws_every_component_in_both_themes() {
         for row in [
             "Icon",
             "button::icon",
-            "button::letter (header 18 × 16)",
+            "button::letter (header 19 × 18)",
+            "button::head_ground (a group)",
             "knob::pan",
             "fader::Fader",
             "param::row, choice",

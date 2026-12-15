@@ -16,7 +16,7 @@ use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 3210.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 3246.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -142,6 +142,38 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     button::head_more(p, &t, r, 2, State::Rest);
     rows.caption(r, "more");
 
+    // A group of a header's buttons on its one ground: the fx with its chain's dot, and the
+    // automation with its mode; at rest, lifted whole, a button of it under the pointer,
+    // and what is open in the accent.
+    let at = rows.row("button::head_ground (a group)", "kit/button.rs · Theme::head_group", 36.0);
+    p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(760.0, 28.0)), 0.0, t.panel);
+    let groups =
+        [("rest", false, State::Rest, false), ("lifted", true, State::Rest, false), ("its button", false, State::Hover, false)];
+    for (n, (name, lifted, state, _)) in groups.into_iter().enumerate() {
+        let r = small(at.x + n as f32 * STEP, at.y, button::HEAD_W, button::HEAD_H);
+        let dot = small(r.right() + button::CHAIN_GAP, at.y, button::CHAIN_W, button::HEAD_H);
+        let group = t.head_group(lifted);
+        button::head_ground(p, r.union(dot), group);
+        let look =
+            if state == State::Rest { Look::new(Color32::TRANSPARENT, group.ink) } else { t.head_button(state, false, true) };
+        button::head_ground(p, r, look);
+        icon::fx_rack(p, r.center(), look.ink, 2);
+        button::chain_dot(p, &t, dot, button::Chain::On, if lifted { State::Hover } else { State::Rest });
+        rows.caption(r.union(dot), name);
+    }
+    for (n, (name, lifted, shown)) in
+        [("rest", false, false), ("lifted", true, false), ("open", false, true)].into_iter().enumerate()
+    {
+        let r = small(at.x + (3.4 + n as f32) * STEP, at.y, button::HEAD_W, button::HEAD_H);
+        let word = small(r.right(), at.y, button::head_word_width("read"), button::HEAD_H);
+        let group = t.head_group(lifted);
+        button::head_ground(p, r.union(word), group);
+        button::head_word(p, word, "read", Look::new(Color32::TRANSPARENT, group.ink), false);
+        let ink = if shown { t.accent } else { group.ink };
+        button::head_icon(p, r, icon::HeadIcon::Auto, Look::new(Color32::TRANSPARENT, ink));
+        rows.caption(r.union(word), name);
+    }
+
     // The chain's switch beside a header's fx button and at the top of its list, and the
     // polarity's button of the io list.
     let at = rows.row("button::chain_dot, chain_switch, phase", "kit/button.rs", 36.0);
@@ -190,7 +222,7 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         rows.caption(r, name);
     }
     let r = small(at.x + 6.0 * STEP, at.y, button::ICON_BUTTON, button::ICON_BUTTON);
-    button::icon(p, r, Icon::Record, Look { fill: t.armed, ink: Color32::WHITE });
+    button::icon(p, r, Icon::Record, Look::new(t.armed, Color32::WHITE));
     rows.caption(r, "recording");
     let r = small(at.x + 7.0 * STEP, at.y, button::ICON_BUTTON, button::ICON_BUTTON);
     button::icon(p, r, Icon::Record, Look { ink: t.armed, ..t.icon_button(State::Rest, None) });
@@ -229,14 +261,14 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     rows.caption(r, "given way");
 
     // Letter buttons: a header's size, then a strip's.
-    for (name, h, w) in [("button::letter (header 18 × 16)", 16.0, 18.0), ("button::letter (strip, 15 high)", 15.0, 15.0)] {
+    for (name, h, w) in [("button::letter (header 19 × 18)", 18.0, 19.0), ("button::letter (strip, 15 high)", 15.0, 15.0)] {
         let at = rows.row(name, "kit/button.rs · Theme::letter_button", 30.0);
         for (n, (caption, state, on)) in STATES.into_iter().enumerate() {
             let r = small(at.x + n as f32 * STEP, at.y + 4.0, w, h);
-            button::letter(p, r, "M", t.letter_button(state, on.then_some(t.muted)));
+            button::letter(p, r, "M", t.letter_button(state, on.then_some(t.mute_fill)));
             rows.caption(r, caption);
         }
-        let more = [("S", t.solo, "solo"), ("R", t.armed, "armed"), ("ø", t.accent, "phase"), ("F", t.frozen, "frozen")];
+        let more = [("S", t.solo_fill, "solo"), ("R", t.arm_fill, "armed"), ("ø", t.accent, "phase"), ("F", t.frozen, "frozen")];
         for (n, (letter, colour, caption)) in more.into_iter().enumerate() {
             let r = small(at.x + (6.0 + n as f32 * 0.75) * STEP, at.y + 4.0, w, h);
             button::letter(p, r, letter, t.letter_button(State::Rest, Some(colour)));
@@ -246,7 +278,7 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         button::letter_filling(p, &t, r, "F", 0.4, t.frozen, t.quiet_on(false));
         rows.caption(r, "freezing");
         let r = small(at.x + 9.75 * STEP, at.y + 4.0, w, h);
-        button::letter(p, r, "F", Look { fill: t.quiet_on(false), ink: t.frozen });
+        button::letter(p, r, "F", Look::new(t.quiet_on(false), t.frozen));
         button::edge(p, r, button::LETTER_R, t.armed);
         rows.caption(r, "thawed");
     }

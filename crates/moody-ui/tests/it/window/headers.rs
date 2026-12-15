@@ -116,7 +116,7 @@ fn a_narrow_header_gives_up_the_pan_and_then_the_width_of_its_level() {
     rig.widen_headers(196.0);
     let head = rig.head(0);
     assert!(head.level.height() > 60.0 && head.level.bottom() < head.rect.bottom(), "{head:?}");
-    assert!(head.arm.unwrap().right() < head.level.left() && head.arm.unwrap().height() == 16.0, "{head:?}");
+    assert!(head.arm.unwrap().right() < head.level.left() && head.arm.unwrap().height() == 18.0, "{head:?}");
     assert!(head.value.is_none(), "the thin meter has no room for its value");
 }
 
@@ -446,4 +446,26 @@ fn what_is_at_the_left_of_a_header_stays_where_it_is_in_every_frame_of_a_drag_of
     }
     rig.release(edge + vec2(102.0, 0.0), NONE);
     assert_eq!((rig.app.header_width(), name(&rig)), (350.0, at));
+}
+
+#[test]
+fn a_row_with_line_1_alone_has_it_in_the_middle_of_its_height_and_one_with_buttons_under_it_at_its_top() {
+    let mut rig = Rig::with_tracks("headers-line-1", &["a", "b"]);
+    // (the row's height, where M begins, where the level block begins), from the row's top.
+    for (h, letters, level) in [(48.0, 3.0, 4.0), (24.0, 2.0, 3.0), (34.0, 7.0, 8.0), (68.0, 3.0, 4.0)] {
+        high(&mut rig, 0, h);
+        let head = rig.head(0);
+        let top = head.rect.top();
+        let [mute, solo] = head.buttons;
+        let (arm, pan) = (head.arm.unwrap(), head.pan.unwrap());
+        // M, S and R are 19 by 18, and the name and the pan are as high as they are.
+        for letter in [mute, solo, arm] {
+            assert_eq!((letter.top() - top, letter.size()), (letters, egui::vec2(19.0, 18.0)), "{h}");
+        }
+        assert_eq!((head.name.top(), head.name.bottom()), (mute.top(), mute.bottom()), "{h}");
+        assert_eq!((pan.top(), pan.bottom()), (mute.top(), mute.bottom()), "{h}");
+        assert_eq!((head.level.top() - top, head.level.height()), (level, 16.0), "{h}");
+        // The lines of buttons, where there are any, still begin 24 down.
+        assert_eq!(head.fx.map(|fx| fx.top() - top), (h >= 46.0).then_some(24.0), "{h}");
+    }
 }

@@ -43,9 +43,12 @@ fn a_squeezed_row_shows_only_its_first_line_and_its_second_cannot_be_clicked() {
     rig.click(was.fx.unwrap().center(), NONE);
     assert!(rig.app.fx_list_layout().is_none());
     assert!(rig.tracks().iter().all(|t| t.props.format == moody_model::ChannelFormat::Stereo));
-    // The pan and the level are of the first line: they stay, where they were.
-    assert_eq!((head.pan, head.level), (was.pan, was.level));
-    let pan = head.pan.unwrap().center();
+    // The pan and the level are of the first line: they stay, in their columns, and the
+    // line that is now alone moves to the middle of the row.
+    let (pan, was_pan) = (head.pan.unwrap(), was.pan.unwrap());
+    assert_eq!((pan.x_range(), head.level.x_range()), (was_pan.x_range(), was.level.x_range()));
+    assert_eq!((pan.top() - head.rect.top(), head.level.top() - head.rect.top()), (10.0, 11.0));
+    let pan = pan.center();
     rig.drag(pan, pan - vec2(13.0, 0.0), NONE);
     assert!((pan_of(&rig, 0) + 0.5).abs() < 0.01, "{}", pan_of(&rig, 0));
     assert!(rig.head(1).two_lines, "the other track keeps its height");
