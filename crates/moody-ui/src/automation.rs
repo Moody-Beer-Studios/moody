@@ -179,7 +179,8 @@ impl App {
     pub(crate) fn automate(&mut self, owner: AutoOwner, target: &AutoTarget, value: f64) -> bool {
         let Some(automation) = self.automation_of(owner) else { return false };
         let mode = automation.mode;
-        let Some(lane) = automation.of(target).filter(|_| mode.reads()) else { return false };
+        // A bypassed lane is not read: the control is its own again, and a pass leaves it be.
+        let Some(lane) = automation.read(target) else { return false };
         let (id, playing_points) = (lane.id, !lane.points.is_empty());
         if self.playing && mode.writes() {
             let value = lane.clamp(value);

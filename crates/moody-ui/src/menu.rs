@@ -404,6 +404,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &[
                 "›Inputs and outputs",
                 "track.set_input",
+                "track.toggle_monitor",
                 "track.set_midi_input",
                 "track.set_drum_map",
                 "track.set_pads",
@@ -416,6 +417,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "‹",
                 "›Fx and plug-ins",
                 "fx.add",
+                "fx.toggle_chain_bypass",
                 crate::midi::GIVE_INSTRUMENT,
                 "send.add",
                 "master.set_gain",
@@ -762,6 +764,7 @@ pub const IN_PLACE: &[&str] = &[
     // its context menu and the palette.
     "automation.remove",
     "automation.rename",
+    "automation.toggle_bypass",
     "automation.to_items",
     "automation.add_point",
     "automation.set_point",
@@ -774,6 +777,7 @@ pub const IN_PLACE: &[&str] = &[
     "track.set_mute",
     "track.set_solo",
     "track.set_arm",
+    "track.set_monitor",
 ];
 
 /// Titles that would read the same as another line of the menus.

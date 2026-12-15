@@ -378,6 +378,7 @@ const AUTOMATION: &[&str] = &[
     "automation.toggle",
     "-",
     "automation.rename",
+    "automation.toggle_bypass",
     "automation.to_items",
     "automation.remove",
 ];
