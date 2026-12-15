@@ -47,6 +47,10 @@ the source of truth, its folder a copy, its `README.md` the version):
 - "Moody Track Strips" (https://claude.ai/artifact/GGfS3PZ1MnUPUTMtuw2Ro9), copy in
   `docs/design/track-strips/`: track headers that do the mixer's work, so that the mixer panel
   can go. A proposal, not built. The Window Layout page's `#strips` points to it.
+- "Track Headers Compared" (https://claude.ai/artifact/Squy5BtkA9NgVvpzYeZAjn), copy in
+  `docs/design/track-headers/`: a study of other DAWs' headers, and in `#try` the track header
+  as settled on 2026-12-14, which replaces the strips page's header. `details/strips.md` has
+  what is built of it.
 
 Every pointer gesture the app answers is a line of one table in the code,
 `crates/moody-ui/src/gestures` (see "The pointer and the table of gestures" below). A second

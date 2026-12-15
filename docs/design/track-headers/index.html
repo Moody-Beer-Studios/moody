@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Track Headers Compared</title>
+<meta name="claude:search" content="A study of the track header controls in Cubase, REAPER and Logic Pro (all three checked by hand): what each shows, how track height and header width change what is visible, the keys and gestures for resizing, and how each lets you choose controls, layouts and themes. Schematic headers drawn at three heights, a comparison table, and what Moody's track strips proposal could take from each.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Instrument+Sans:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE work: a design study for one builder, read once and then used to decide
+   IDEA the DAW's own track list: headers drawn at real row heights, in Moody's dark window tokens
+   PICTURE a ladder of headers, four DAWs side by side at 24, 46 and 90 pt, showing what height uncovers
+   COLOUR Moody's window: near-black ground, amber accent, track colours for the four columns
+   TYPE Instrument Sans for heads, Inter for text, JetBrains Mono for keys and numbers
+   LAYOUT finding and ladder in the first screen; then table, one band per DAW, then what Moody takes */
+:root{color-scheme:light dark;
+--bg:light-dark(#f3f2ef,#0e0f13);--surface:light-dark(#fbfaf8,#15161c);--raise:light-dark(#fff,#1b1c24);--ink:light-dark(#1d1f27,#e6e7ee);--dim:light-dark(#555a6b,#9ea2b3);--faint:light-dark(#8a8e9d,#5f6375);--line:light-dark(#dcdad3,#252731);--accent:light-dark(#b86e00,#f4b63f);
+--panel:light-dark(#f9f8f6,#1b1d25);--lane:light-dark(#f1f0ec,#181a21);--btn:light-dark(#0000000c,#ffffff0d);--meter:light-dark(#2a9d6a,#52c28a);--armed:light-dark(#d03a3f,#e5484d);
+--t0:light-dark(#d8603f,#f0876a);--t1:light-dark(#3f82d6,#6aa9f2);--t2:light-dark(#c79a1f,#e3bd55);--t3:light-dark(#7f66d6,#a690f2);
+--f-ui:"Inter",-apple-system,"Helvetica Neue",sans-serif;--f-head:"Instrument Sans","Inter",-apple-system,sans-serif;--f-mono:"JetBrains Mono",ui-monospace,Menlo,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--f-ui);overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(16px,4vw)}
+.band{padding-block:clamp(28px,4vw,56px);border-top:1px solid var(--line)}
+h1,h2,h3{font-family:var(--f-head);text-wrap:balance;letter-spacing:-.02em;margin:0}
+h1{font-size:clamp(32px,4.4vw,50px);line-height:1.05;font-weight:600}
+h2{font-size:clamp(24px,2.6vw,32px);line-height:1.15;font-weight:600;margin-bottom:14px}
+h3{font-size:17px;font-weight:600;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:72ch}
+a{color:var(--accent)}
+code,kbd,.num{font-family:var(--f-mono);font-size:.86em}
+kbd{padding:1px 6px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;background:var(--raise);white-space:nowrap}
+.lede{font-size:18px;color:var(--dim);max-width:64ch;margin-top:16px}
+.nav{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;padding-block:14px;border-bottom:1px solid var(--line)}
+.nav a{color:var(--dim);text-decoration:none}.nav a:hover{color:var(--accent)}
+.top{padding-block:32px 8px}
+.top .grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,4fr);gap:32px;align-items:end}
+.keyfig{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.keyfig div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.keyfig b{display:block;font:600 15px/1.25 var(--f-head)}
+.keyfig span{font-size:13px;color:var(--dim);line-height:1.4;display:block;margin-top:4px}
+/* the ladder */
+.ladder{margin-top:28px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;overflow-x:auto}
+.lgrid{display:grid;grid-template-columns:54px repeat(4,minmax(220px,1fr));gap:10px 14px;min-width:980px}
+.lhead{font:600 15px/1.2 var(--f-head);padding-bottom:4px;border-bottom:2px solid var(--c)}
+.lhead small{display:block;font:400 12px/1.4 var(--f-ui);color:var(--dim);margin-top:3px}
+.lh{font:500 12px/1 var(--f-mono);color:var(--faint);align-self:center;text-align:right}
+.hd{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:4px;display:flex;flex-direction:column;justify-content:flex-start;gap:4px;padding:3px 6px;overflow:hidden;position:relative}
+.ln{display:flex;gap:3px;align-items:center;flex-wrap:nowrap;white-space:nowrap}
+.ch{font:500 11px/16px var(--f-ui);padding:0 5px;border-radius:3px;background:var(--btn);color:var(--dim)}
+.ch.n{background:none;color:var(--ink);font-weight:600;padding-left:0;margin-right:auto}
+.ch.m{font-family:var(--f-mono);font-size:10px;width:16px;padding:0;text-align:center}
+.ch.r{color:var(--armed)}
+.ch.f{background:none;padding:0;width:54px;height:6px;border-radius:3px;background:linear-gradient(90deg,var(--meter) 62%,var(--btn) 62%)}
+.ch.k{width:16px;height:16px;border-radius:50%;padding:0;border:2px solid var(--dim);background:none}
+.ch.lv{position:absolute;right:4px;top:3px;bottom:3px;width:7px;padding:0;background:linear-gradient(0deg,var(--meter) 55%,var(--btn) 55%)}
+.ch.ghost{opacity:.45;border:1px dashed var(--faint);background:none}
+.hd.pad{padding-right:18px}
+.stack{display:flex;flex-direction:column;gap:2px}
+.hd.sub{margin-left:14px;border-left-width:2px;justify-content:center}
+.lanecol{position:absolute;right:16px;top:0;bottom:0;width:34px;background:var(--btn);opacity:.9;display:flex;flex-direction:column;align-items:center;justify-content:space-around;padding:2px 0}
+.lanecol .ch{background:var(--panel);font-size:10px}
+.ch.on{color:var(--ink);background:var(--line)}
+.ch.i{display:inline-flex;align-items:center;gap:2px;padding:0 2px;height:16px}.ch.i .ti{width:14px;height:14px}.ch.i.w{padding-right:5px}
+.lanecol .ch.on{color:var(--meter)}
+.hd.wide{padding-right:56px}
+.lnote{grid-column:2/-1;font-size:13px;color:var(--dim);margin-top:6px}
+.cap{font-size:13px;color:var(--dim);line-height:1.45}
+/* tables */
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font:600 14px/1.3 var(--f-head);color:var(--dim)}
+td:first-child{font-weight:600;white-space:nowrap}
+.cmp td{min-width:200px}.cmp td:first-child{min-width:150px}
+/* DAW bands */
+.daw{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 40px}
+.daw .side{border-left:3px solid var(--c);padding-left:18px}
+.daw ul{margin:0 0 12px;padding-left:18px}.daw li{margin-bottom:6px;max-width:68ch}
+.src{font-size:13px;color:var(--faint)}
+.tag{display:inline-block;font:500 12px/1 var(--f-ui);padding:4px 8px;border-radius:20px;background:var(--btn);color:var(--dim);margin-right:6px}
+/* takes */
+.takes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.take{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.take h3{margin-top:0}
+.take .from{font-size:13px;color:var(--dim);margin-bottom:8px}
+.take p{font-size:15px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-right:6px}
+.q li{margin-bottom:10px;max-width:72ch}
+@media(max-width:900px){.top .grid,.daw{grid-template-columns:minmax(0,1fr)}.keyfig{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){.takes{grid-template-columns:minmax(0,1fr)}table{font-size:14px}th,td{padding:8px 6px}}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:3px 0;white-space:normal}.stack td::before{content:attr(data-l);display:block;font:600 12px/1.4 var(--f-head);color:var(--faint)}}
+/* the proposal to try */
+.tp{margin-top:20px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px}
+.tpbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px;margin-bottom:12px}
+.tpbar button{font:500 12px/1 var(--f-ui);padding:6px 9px;border-radius:6px;border:1px solid var(--line);background:var(--raise);color:var(--ink);cursor:pointer}
+.tpbar button:hover{border-color:var(--accent)}
+.tpl{color:var(--dim);margin-left:8px}.tpl:first-child{margin-left:0}
+.tpchk{display:flex;align-items:center;gap:5px;color:var(--dim);margin-left:10px}
+.tpread{margin-left:auto;font:500 12px var(--f-mono);color:var(--faint)}
+.tpstage{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--lane)}
+.tpin{position:relative;width:1000px;min-height:40px;user-select:none;-webkit-user-select:none;touch-action:none}
+.trow{position:absolute;left:0;right:0;border-bottom:1px solid var(--line)}
+.thd{position:absolute;left:0;top:0;bottom:0;background:var(--panel);border-right:1px solid var(--line);padding:3px 0 0 12px;overflow:hidden;font:12px/1 var(--f-ui)}
+.thd.sel{background:color-mix(in srgb,var(--accent) 7%,var(--panel))}
+.tbar{position:absolute;left:0;top:0;bottom:0;width:4px}.tgbar{position:absolute;top:0;bottom:0;width:3px;background:#c98ad8;opacity:.9}.tgbar.sus{background:none;box-shadow:inset 0 0 0 1px #c98ad8}.tnm.pinned{margin-right:0}.tpinb{margin-right:4px}.tnm.pinned:not(.fix)+.tpinb{margin-right:auto}.tfmt{border:0;background:var(--btn);color:var(--dim);border-radius:4px;height:18px;padding:0 6px;font:500 11px var(--f-ui);cursor:pointer}.tfmt.on{color:var(--accent)}.tfoot .thd{display:flex;align-items:center}.tbar.anc{opacity:.4}
+.tln{display:flex;align-items:center;gap:3px;height:19px;white-space:nowrap}
+.tln.two{margin-top:3px;height:auto;max-height:20px;overflow:hidden;flex-wrap:wrap;row-gap:1px;align-content:flex-start}.tln.two.three{max-height:41px}.tmore{font:600 10px var(--f-mono);color:var(--dim);background:var(--btn);min-width:0;padding:0 4px}.tmore:hover{color:var(--ink)}.tln.two .tin{height:20px}.tln.two>*,.tfxg>*,.tab>*{flex-shrink:0}.tln.two .tq,.tln.two .tpow{height:20px}.tln:not(.two) .tq,.tln:not(.two) .tpow{height:18px}.tfxg{flex:none}.tfxg.icy .tpow::after{background:var(--faint);border:0;opacity:.45;width:6px;height:6px;filter:grayscale(1)}.tfxg.icy .tpow{cursor:default}.tfxg.icy .tpow:hover::after{box-shadow:none}.tpop{line-height:20px}.tpop .tr>span.tsend{gap:6px}.tfold{display:inline-flex;align-items:center;justify-content:center}.trm{width:12px;text-align:center;flex:none}.tln:not(.two){height:18px}
+.tnm{font-weight:600;color:var(--ink);margin-right:auto;overflow:hidden;text-overflow:ellipsis;padding-right:6px;min-width:30px}
+.tnm.tkn{font-weight:500;color:var(--dim);display:flex;align-items:center;gap:6px}.tnm.tkn i{width:8px;height:8px;border-radius:2px;flex:none}
+.tdoors{display:flex;gap:3px;margin-right:auto}
+.tnm.fix{flex:none;width:96px;margin-right:0}
+.tl{flex:none;width:19px;height:16px;border:0;border-radius:4px;background:var(--btn);color:var(--dim);font:600 10px/16px var(--f-mono);padding:0;cursor:pointer;text-align:center}
+.tl.gap{background:none}
+.tl.m.on{background:#e06c5a;color:#fff}.tl.s.on{background:#e3bd55;color:#1d1f27}.tl.r.on{background:var(--armed);color:#fff}
+.tl:hover{color:var(--ink)}
+.tq{flex:none;display:inline-flex;align-items:center;gap:3px;height:19px;min-width:22px;padding:0 3px;border:0;border-radius:4px;background:none;color:var(--faint);cursor:pointer;font:500 11px var(--f-ui)}
+.thd.sel .tq,.thd:hover .tq,.tq.on{color:var(--dim)}
+.tq:hover{background:var(--btn);color:var(--ink)}
+.tq.on{background:var(--btn);color:var(--ink)}.tq.mon.on{color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,transparent)}
+.tq.armed{color:var(--armed)}
+.tin{border:0;cursor:pointer;display:inline-flex;align-items:center;gap:3px;height:19px;padding:0 5px 0 3px;border-radius:4px;color:var(--armed);background:color-mix(in srgb,var(--armed) 12%,transparent);font:500 11px var(--f-mono)}
+.ti{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ti .f{fill:currentColor;stroke:none}.ti .fs{fill:currentColor}.ti .slot{stroke-width:1.8}.ti .slot.e{opacity:.22}
+.tk{flex:none;display:inline-flex;align-items:center;gap:2px;height:18px;cursor:ns-resize;color:var(--dim);margin-left:2px}
+.tk svg{width:18px;height:18px}.tk .kt{fill:none;stroke:color-mix(in srgb,var(--faint) 60%,transparent);stroke-width:1.6;stroke-linecap:round}.tk .kv,.tk .kp{fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linecap:round}
+.tk b{font:500 10px var(--f-mono);width:24px}
+.tlv{position:absolute;right:4px;top:4px;height:16px;border-radius:3px;background:var(--btn);overflow:hidden;cursor:ew-resize}
+.tlv i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--meter) 0 52%,#e3bd55 64%,#f08a3c 76%,#e5484d 92%);background-repeat:no-repeat;opacity:.8}
+.tclip{position:absolute;right:0;top:0;bottom:0;width:4px;background:color-mix(in srgb,var(--faint) 30%,transparent);cursor:pointer}.tclip.on{background:#e5484d}
+.tlv.thin .tclip{left:0;right:0;width:auto;height:3px;bottom:auto}
+.tlv s{position:absolute;top:0;bottom:0;width:0;opacity:.7;color:var(--ink)}.tlv s::before,.tlv s::after{content:"";position:absolute;left:-4px;border:4px solid transparent;border-bottom:0;border-top:4px solid currentColor}.tlv s::before{top:0}.tlv s::after{bottom:0;border-top:0;border-bottom:4px solid currentColor}.tpk{position:absolute;top:0;bottom:0;left:var(--k,0);width:1px;margin-left:-1px;opacity:0;pointer-events:none}.tlv.thin .tpk{left:0;right:0;width:auto;height:1px;margin:0;top:auto;bottom:var(--k,0)}
+.tlvv{position:absolute;right:4px;top:28px;font:500 10px/12px var(--f-mono);color:var(--dim);text-align:right;pointer-events:none;opacity:0;transition:opacity .12s}.tlv:hover+.tlvv,.tlvv.held{opacity:1}.tlvv.held{color:var(--ink)}
+.tlv b{position:absolute;right:3px;top:2px;font:500 9.5px var(--f-mono);color:var(--dim);opacity:0}
+.thd:hover .tlv b,.tlv.held b{opacity:1}.tlv.held s{color:var(--accent);opacity:1}
+.tlv.thin{background:none;height:auto;bottom:3px;cursor:ns-resize}.tlv.thin s{left:0!important;right:0;width:auto;margin:0;height:0;top:auto;bottom:var(--p)}.tlv.thin s::before,.tlv.thin s::after{left:auto;top:-4px;bottom:auto;border:4px solid transparent}.tlv.thin s::before{left:0;border-right:0;border-left:3px solid currentColor}.tlv.thin s::after{right:0;border-left:0;border-right:3px solid currentColor}.tlv.thin i{top:auto;bottom:0;left:0;right:0;width:100%!important;height:var(--h,40%);background:linear-gradient(0deg,var(--meter) 0 52%,#e3bd55 64%,#f08a3c 76%,#e5484d 92%);background-position:bottom;background-repeat:no-repeat;opacity:.8}
+.tlv.thin{border:1px solid var(--line)}
+.trow.sub .thd{background:color-mix(in srgb,var(--panel) 70%,var(--lane))}.subh{padding-left:24px;display:flex;flex-wrap:wrap;align-content:flex-start;align-items:center;gap:3px;padding-top:3px}
+.tlane{position:absolute;top:0;bottom:0;right:0}
+.tit{position:absolute;top:3px;bottom:3px;border-radius:4px;background:color-mix(in srgb,var(--c) 28%,transparent);border:1px solid color-mix(in srgb,var(--c) 60%,transparent);font:600 10.5px/1 var(--f-ui);color:var(--ink);padding:4px 6px;overflow:hidden}
+.tit.faint{opacity:.45}
+.tq.frz.up{opacity:.6;cursor:default}.tq.frz.on{color:#4f9fd8;background:color-mix(in srgb,#4f9fd8 16%,transparent)}.tq.grp.on,.thd .tq.grp.on{color:var(--panel);background:var(--gc);opacity:1}
+.tit.frz{background-image:repeating-linear-gradient(135deg,color-mix(in srgb,#4f9fd8 22%,transparent) 0 2px,transparent 2px 7px);border-color:color-mix(in srgb,#4f9fd8 70%,transparent)}
+.frzn{color:#4f9fd8;font-style:normal}
+.tgrip{position:absolute;left:0;bottom:-3px;height:6px;z-index:3;cursor:ns-resize;width:var(--gw,100%)}
+.tgrip:hover{background:color-mix(in srgb,var(--accent) 40%,transparent)}
+.tedge{position:absolute;top:0;width:6px;z-index:4;cursor:ew-resize}
+.tedge:hover,.tedge.on{background:color-mix(in srgb,var(--accent) 45%,transparent)}
+.tpop{position:absolute;z-index:9;min-width:180px;background:var(--raise);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0003;padding:8px;display:grid;gap:3px;font-size:12px}
+.tpop b{font:600 12px var(--f-head);margin-bottom:3px}.tpop>span{padding:4px 6px;border-radius:4px;background:var(--btn)}.tpop small{color:var(--faint);margin-right:6px}
+.tpop em{font-style:normal;color:var(--dim);padding:4px 6px}
+.tptry{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--dim);margin-top:12px}
+.tptry span:first-child{font-weight:600;color:var(--ink)}
+.tpicons{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin:8px 0 12px}
+.tpicons div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:center}
+.tpicons .big .ti{width:40px;height:40px;color:var(--ink)}.tpicons .big{grid-row:span 2}
+.tpicons .sm{display:none}
+.tpicons b{font-size:13px;line-height:1.3}.tpicons small{color:var(--dim);font-size:12px}
+.tfold{flex:none;border:0;background:none;color:var(--dim);padding:0;width:16px;height:16px;cursor:pointer;margin-right:2px}.tfold .ti{width:12px;height:12px}
+.trow.fold .thd{background:color-mix(in srgb,var(--panel) 85%,var(--btn))}
+.tnm.bus{font-style:italic}
+.tnm.tkn small{font-weight:400;color:var(--faint);margin-left:4px;overflow:hidden;text-overflow:ellipsis}
+.tq.io.live .in{stroke:var(--armed)}
+.tq.io.rx .in{stroke:var(--meter)}
+.tq.io.tx .out{stroke:var(--accent)}
+.tq.io.rx,.tq.io.tx,.tq.io.live{color:var(--dim)}
+.tq.byp{color:var(--accent)}
+.tab{display:inline-flex;align-items:center;border-radius:4px}.tab .tq.wide{padding-left:1px;font:500 11px var(--f-ui)}
+.tab.on{background:var(--btn)}.tab.on .tq{color:var(--ink)}.tab.aoff .tq.wide{text-decoration:line-through}
+.trow.auto .thd{background:color-mix(in srgb,var(--panel) 60%,var(--lane))}
+.tnm.tkn .ti.s{width:12px;height:12px;color:var(--faint)}
+.tval{position:absolute;right:4px;top:22px;font:500 10px var(--f-mono);color:var(--dim);text-align:right;white-space:nowrap}
+.tpar{border:0;background:none;cursor:pointer;font:500 12px var(--f-ui);padding:0 6px 0 0;text-align:left}.tnm.tkn.tpar{display:flex;align-items:flex-start;gap:3px;flex:1 1 0;min-width:0;padding-right:2px}.tpar .tpn{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--lc,1);overflow:hidden;white-space:normal;word-break:break-all;line-height:19px;min-width:0}.tpar .ti.s{flex:none;margin-top:4px}
+.trow.auto:not(.add) .subh{flex-wrap:nowrap;align-items:flex-start}.trow.auto .subh>.tadot{margin-top:5px}.trow.auto .subh>.tl{margin-top:1px}.tpar:hover{color:var(--ink)}
+.tadot{flex:none;width:8px;height:8px;border-radius:50%;border:0;padding:0;margin-right:7px;background:var(--meter);cursor:pointer}.trow.auto.frz .tadot{background:var(--faint);opacity:.45;cursor:default;box-shadow:none}.trow.auto.frz .tpar,.trow.auto.frz .tav{cursor:default}.trow.auto.frz .tav i{background:var(--faint)!important;opacity:.5}.trow.auto.frz .tval{opacity:.5}.trow.auto.frz .tauto path{stroke:var(--faint)}.trow.auto.frz .tpt{filter:grayscale(1);opacity:.5}.trow.auto.frz .tstep{filter:grayscale(1);opacity:.6}.trow.auto.frz .tlane{background-image:repeating-linear-gradient(135deg,color-mix(in srgb,#4f9fd8 14%,transparent) 0 2px,transparent 2px 7px)}.tl.afz{background:none;display:inline-flex;align-items:center;justify-content:center;color:#4f9fd8;opacity:.6}.tl.afz .ti{width:12px;height:12px}.tadot.off{background:none;box-shadow:inset 0 0 0 1.3px var(--faint)}.tadot:hover{box-shadow:0 0 0 3px var(--btn)}
+.tl.ab{position:relative}.tl.ab i{position:absolute;left:6px;top:5px;width:7px;height:7px;border-radius:50%;border:1.3px solid var(--faint)}.tl.ab.on i{background:var(--meter);border-color:var(--meter)}
+.tk.ahide{border:0;background:none;width:17px;justify-content:center;font:500 13px var(--f-ui);color:var(--faint);opacity:0;cursor:pointer}.trow.auto:hover .tk.ahide{opacity:1}.tk.ahide:hover{color:var(--armed)}
+.tav{position:absolute;right:4px;top:9px;height:6px;border-radius:3px;background:var(--btn);cursor:ew-resize;overflow:hidden}.tav i{position:absolute;left:0;top:0;bottom:0;background:var(--c);opacity:.8}.tav.off i{opacity:.3}
+.tpick{cursor:pointer}.tpick.on{color:var(--accent)}.tpick small{color:var(--faint)}.tpick .ti{width:12px;height:12px;vertical-align:-2px}.tpick:hover{color:var(--accent)}
+.tab.none .tq{opacity:.55}
+.tshow{margin-left:auto;margin-right:8px}.tshow.none{opacity:.45;cursor:default}.tadd2{border:0;background:none;color:var(--faint);font:500 11.5px var(--f-ui);cursor:pointer;padding:0}.tadd2:hover{color:var(--accent)}
+.tdel{cursor:pointer;color:var(--armed)!important;border-top:1px solid var(--line);margin-top:4px;padding-top:6px!important}.tdel:hover{text-decoration:underline}.tval.off{opacity:.45}
+.tauto{position:absolute;left:0;top:0;height:100%;overflow:visible}.tauto path{fill:none;stroke:var(--c);stroke-width:1.6;vector-effect:non-scaling-stroke}.tauto.off path{opacity:.35;stroke-dasharray:3 3}
+.tpt{position:absolute;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:var(--panel);border:1.5px solid var(--c)}
+.tstep{position:absolute;top:4px;bottom:4px;border-radius:3px;background:color-mix(in srgb,var(--c) 18%,transparent);border-left:2px solid var(--c);font:500 10.5px/1 var(--f-ui);padding:4px 6px;color:var(--ink);overflow:hidden;white-space:nowrap}
+.tfxg{display:inline-flex;align-items:center}
+.tpow{width:12px;height:19px;border:0;padding:0;background:none;cursor:pointer;position:relative;margin-left:-2px}
+.tpow::after{content:"";position:absolute;left:3px;top:7px;width:6px;height:6px;border-radius:50%;background:var(--meter);opacity:.7}
+.tpow:hover::after{opacity:1;box-shadow:0 0 0 2px var(--btn)}
+.alloff .tpow::after{background:none;border:1.3px solid var(--accent);opacity:1;width:4px;height:4px}
+.tfxg.alloff .tq.tq,.tfxg.icy .tq.tq,.tq.byp.byp{color:var(--faint);opacity:.45}
+.thead{display:flex;align-items:center;justify-content:space-between}
+.tall{display:inline-flex;align-items:center;gap:5px;font:500 11px var(--f-ui);color:var(--dim);cursor:pointer;padding:2px 6px;border-radius:4px;background:var(--btn)}
+.tall.off{color:var(--accent)}.tall.off .tdot{background:none;border:1px solid var(--accent)}
+.tfx.dim{opacity:.5}
+.thd.dest,.thd.aim{box-shadow:inset 0 0 0 2px var(--accent)}.tto[data-to]{cursor:default}.tto[data-to]:hover{color:var(--accent)}.thd.src{box-shadow:inset 0 0 0 2px var(--meter)}
+.thd.drop{box-shadow:inset 0 0 0 2px var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--panel))}
+.tpop{width:240px}.tpop:has(.tsends){width:280px}
+.tpop .tr{display:grid;grid-template-columns:44px 1fr;gap:6px;align-items:start;margin-top:4px}.tpop .tr>small{padding-top:5px}
+.tpop .tr>span{background:var(--btn);padding:4px 6px;border-radius:4px;display:flex;align-items:center;gap:4px}
+.tpop .tr>span.live{color:var(--armed)}.tpop .rxl{color:var(--meter)}
+.tsends{display:grid;gap:3px}
+.tfx,.tsend{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:4px;background:var(--btn);cursor:grab}
+.tfx span,.tsend>span:not(.tlv){flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:40px}.tlv.slv{position:relative;right:auto;top:auto;flex:none;display:block;width:96px;cursor:ew-resize}.tlv.slv:hover b,.tlv.slv.held b{opacity:1}.tsend.off .tlv.slv{opacity:.5}.tfx.off span,.tsend.off span{opacity:.45;text-decoration:line-through}
+.tfx.mark{box-shadow:inset 0 2px 0 var(--accent)}
+.tsend code{font-size:10px;color:var(--dim)}
+.tdot{width:8px;height:8px;border-radius:50%;background:var(--meter);flex:none;cursor:pointer}.tdot[data-k]{position:relative}.tph{flex:none;width:8px;height:14px;padding:0;border:0;background:none;display:flex;justify-content:center;align-items:center;color:var(--faint);cursor:pointer;position:relative;overflow:visible}.tph svg{flex:none;width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round}.tph::before{content:"";position:absolute;inset:-4px -6px;border-radius:5px}.tph:hover::before{background:color-mix(in srgb,var(--faint) 20%,transparent)}.tph.on{color:var(--accent)}.tdot[data-k]::before{content:"";position:absolute;inset:-7px;border-radius:6px}.tdot[data-k]:hover{box-shadow:0 0 0 4px color-mix(in srgb,var(--faint) 25%,transparent)}.off .tdot{background:none;border:1px solid var(--faint)}
+.trm{font-style:normal;color:var(--faint);cursor:pointer;opacity:0;padding:0 2px}.tfx:hover .trm,.tsend:hover .trm{opacity:1}.trm:hover{color:var(--armed)}
+.tadd{cursor:pointer}.tadd:hover{color:var(--accent)}
+.tsearch{font:12px var(--f-ui);padding:5px 7px;border:1px solid var(--accent);border-radius:5px;background:var(--surface);color:var(--ink);margin-top:2px}
+.tres{display:grid;gap:2px}.tres span{cursor:pointer;padding:3px 6px;border-radius:4px}.tres span:hover{background:var(--btn);color:var(--accent)}
+.tghost{position:absolute;z-index:12;pointer-events:none;background:var(--raise);border:1px solid var(--accent);border-radius:4px;padding:3px 7px;font-size:12px;box-shadow:0 6px 16px #0003}
+.tpop span.tfx,.tpop span.tsend{padding:4px 6px}
+.tdesign{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:18px}
+.tdesign div{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px}.tdesign h3{margin-top:0}.tdesign p{font-size:15px}
+@media (max-width:760px){.tdesign{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="nav scroll" aria-label="Sections"><a href="#ladder">The ladder</a><a href="#compare">Side by side</a><a href="#cubase">Cubase</a><a href="#reaper">REAPER</a><a href="#logic">Logic Pro</a><a href="#moody">What Moody could take</a><a href="#try">Try the proposal</a><a href="#questions">Questions for Beer</a><a href="#sources">Sources</a></nav>
+
+<header class="top">
+<div class="grid">
+<div>
+<h1>All three uncover controls with height; Logic also trades them for width</h1>
+<p class="lede">A study of the track headers in Cubase 14 (and what 15 adds), REAPER 7.86 and Logic Pro 13: what they show, how resizing changes that, and how the user chooses. It sets each against Moody's track strips proposal. Logic Pro, Cubase Pro 14 and REAPER 7.86 (the versions on Beer's Mac) were checked by hand on 7 December, REAPER in Beer's own theme.</p>
+</div>
+<div class="keyfig">
+<div><b>Cubase</b><span>Controls wrap into rows of a set width; each row of height shows one more, then a track picture fills the rest. Narrowing clips the last controls.</span></div>
+<div><b>REAPER</b><span>The theme decides, by height, width, arming and whether the mixer is open. A narrow panel rewraps into more lines.</span></div>
+<div><b>Logic Pro</b><span>One line when low, two from a medium height, then the icon grows into the space below. Narrowing drops pan, then shrinks the volume to a dot.</span></div>
+</div>
+</div>
+
+<div class="ladder" id="ladder" role="img" aria-label="Schematic track headers of Cubase, REAPER, Logic Pro and Moody's proposal at 24, 46 and 90 point row heights">
+<div class="lgrid" id="lgrid"></div>
+<p class="cap" style="margin:12px 0 0">Schematic, drawn at true row height in points. Cubase its Standard preset for audio tracks, as seen in Cubase Pro 14 on 7 December (with more controls or a narrower controls area, a third row wraps in and shows on taller tracks); REAPER the theme on Beer's Mac, global layout, mixer closed, track not armed, as seen in REAPER 7.86 on 7 December; Logic its default header for an audio track (M, S, record arm R, input monitoring I, volume, pan, icon), as seen in Logic Pro on 7 December; Moody the strips mock as of today. In all of them the lines stay at the top of the row and extra height is left below. Cubase and REAPER show a level meter as tall as the row at the header's right end, like the proposal's level block. The last row shows a track with two take lanes: Cubase opens them with the lanes button as rows of their own under the track, each with S and a name; REAPER's fixed item lanes stay inside the track's row, with a column right of the panel holding a lanes menu (▾) and a numbered play button per lane (both seen by hand on 8 December); Moody's take lanes as built are sub rows with S. Each DAW's exact contents shift with version, settings and header width. Dashed chips show only once the track is armed (REAPER: monitor, input, input FX) or mark space given to the track picture (Cubase) or icon (Logic).</p>
+</div>
+</header>
+</div>
+
+<section class="band" id="compare"><div class="wrap">
+<h2>Side by side</h2>
+<div class="scroll">
+<table class="cmp stack">
+<thead><tr><th></th><th>Cubase 14</th><th>REAPER 7</th><th>Logic Pro 13</th></tr></thead>
+<tbody>
+<tr><td data-l="">What decides what shows</td><td data-l="Cubase">The track type's list of visible controls, in order, flowing into rows as wide as its controls area (counted in cells; 7 by default). A one-row track shows only M, S and the name; each row of height shows one more wrapped row; past that, a track picture box grows. Narrowing the track list clips controls off the right end rather than rewrapping them.</td><td data-l="REAPER">The theme's layout rules (WALTER): each control is placed or hidden by the panel's width, height and state. Seen by hand: two lines by default (arm, name, volume, M S, route, FX; then pan, trim, phase); the lowest height keeps line one only; taller adds nothing. A narrower panel rewraps into three lines; narrow and low leaves only arm and volume. Arming brings in monitor, input and input FX and pushes the rest down; opening the mixer hides route, pan and phase.</td><td data-l="Logic">One configuration of buttons and controls for every track, laid out by both height and width. Low rows put everything in one line; from a medium height the name sits above the buttons; taller still, the track icon grows into the space below. A narrower header drops pan first, then shortens volume to a dot; buttons are never dropped.</td></tr>
+<tr><td data-l="">Height of one track</td><td data-l="Cubase">Drag its lower edge; selected tracks change together. Optional snapping to row heights.</td><td data-l="REAPER">Drag the lower edge. <kbd>Alt</kbd>-drag changes selected tracks, <kbd>Ctrl</kbd>-drag all tracks.</td><td data-l="Logic">Drag the bottom-left corner: an individual zoom factor over the window's zoom, shown while dragging. <kbd>⌘</kbd>-drag: all; <kbd>⇧</kbd>-drag: reset all.</td></tr>
+<tr><td data-l="">All tracks</td><td data-l="Cubase">Vertical zoom slider and its menu; Zoom In / Out Vertically.</td><td data-l="REAPER"><kbd>PgUp</kbd> / <kbd>PgDn</kbd> all tracks to one height, larger or smaller. Drag between + and − on the scrollbar.</td><td data-l="Logic">Vertical zoom slider; Vertical Auto Zoom fits every track in the window and keeps fitting as tracks come and go.</td></tr>
+<tr><td data-l="">Toggles</td><td data-l="Cubase">Zoom Selected Tracks (<kbd>Z</kbd> in many setups) enlarges the selection and drops all others to one row; users report the others don't come back. Enlarge Selected Track, a preference, follows the selection and restores.</td><td data-l="REAPER"><kbd>`</kbd> all to minimum, again to restore; <kbd>~</kbd> all to maximum, again to restore; <kbd>!</kbd> selected large, others minimum, again to restore; <kbd>@</kbd> minimise all. Double-click the scrollbar: minimum, normal, maximum.</td><td data-l="Logic">Zoom Focused Track <kbd>⌃Z</kbd> follows the selection. <kbd>⌥⌘↓</kbd>/<kbd>⌥⌘↑</kbd> individual zoom in/out, <kbd>⌥⌘Z</kbd> toggle individual zoom, <kbd>⌥⌘⌫</kbd> reset, <kbd>⌥⇧⌘⌫</kbd> reset all. Save/Recall Zoom 1–3.</td></tr>
+<tr><td data-l="">Exceptions</td><td data-l="Cubase">The track list can be divided in two, each part scrolling on its own.</td><td data-l="REAPER">Lock track height: a track ignores the height keys and zoom. Folders cycle normal, small, collapsed (and hidden, by preference).</td><td data-l="Logic">Track heights are relative to the window zoom, so a zoomed track stays larger as the window zooms.</td></tr>
+<tr><td data-l="">Header width</td><td data-l="Cubase">Drag the track list's edge. Too narrow clips the last controls; wider only adds empty space, as the controls area keeps its width. The dialog sets each type's controls area width and the name width.</td><td data-l="REAPER">Drag the edge; double-click it to hide the panel. The panel can sit right of the arrangement. Narrowing rewraps controls into more lines rather than clipping them; widening past the default didn't visibly change the layout in my try.</td><td data-l="Logic">Drag the divider between headers and tracks; one width for all. It stops at a minimum that fits the buttons, and at a maximum. Adding buttons in the popover widens the header by itself.</td></tr>
+<tr><td data-l="">Choosing controls</td><td data-l="Cubase">Track Controls Settings, per track type (Audio, Instrument, Sampler, Drum, MIDI, Group/Effect/VCA, Marker, Chord, Video, Folder): hidden and visible lists, order, groups that stay together when wrapping, widths, a live grid preview, presets. Mute and Solo can't be removed. Cubase 15 adds volume and pan; Cubase 14 has neither in the header.</td><td data-l="REAPER">Theme Adjuster: drag controls to reorder, a visibility grid per layout, where inserts, sends and embedded plug-in panels go, alignment in folders. Or write the theme.</td><td data-l="Logic">Track Header Components submenu, or the Configure Track Header popover (<kbd>⌥T</kbd>): buttons, volume, pan (or a send's level), an extra name column, numbers, colour bars, icons, alternatives. Store as default, apply to all, revert.</td></tr>
+<tr><td data-l="">Several looks</td><td data-l="Cubase">Presets Simple, Standard, Recording and Mixing (and your own), switched from a menu at the track list's bottom right, beside Hide Track Pictures.</td><td data-l="REAPER">Layouts A, B, C, each at 50, 75, 100, 150 or 200 %, chosen per track (the track's menu, Track layout › Track Panel) or as the global default (Options › Layouts), or by up to 20 assigned actions. On Beer's Mac, B shows volume and pan as labelled values with an input row; C swaps the volume knob for a horizontal fader. SWS can pick a layout from the track's name.</td><td data-l="Logic">One configuration; nothing per track except Hide.</td></tr>
+<tr><td data-l="">Mixer in the main window</td><td data-l="Cubase">The Inspector: a column of sections for the selected track (sends, inserts, EQ, a fader), chosen and pinned in its own setup.</td><td data-l="REAPER">The panel itself: Options › <i>Show FX inserts in TCP (when size permits)</i> and <i>Show sends in TCP (when size permits)</i> put them in the track panel once a track is tall enough (both off on Beer's Mac, not tried).</td><td data-l="Logic">The inspector's two channel strips: the selected track and its output (or a send's aux, or the VCA).</td></tr>
+</tbody></table>
+</div>
+</div></section>
+
+<section class="band" id="cubase"><div class="wrap">
+<h2><span class="dot" style="--c:var(--t1)"></span>Cubase: a list per track type, wrapped into rows</h2>
+<div class="daw" style="--c:var(--t1)">
+<div>
+<p>Checked in Cubase Pro 14 on Beer's Mac, on an empty scratch project with four audio tracks. Each track type has its own ordered list of controls, laid out left to right in a grid as wide as the type's <i>Controls Area Width</i> (7 cells by default), wrapping into another row when one is full. Controls joined in a <i>Group</i> never split across rows.</p>
+<ol>
+<li><b>One row high:</b> M, S and the name only.</li>
+<li><b>Two rows (the default):</b> the second row too; in the Standard preset that is a small track picture, record, monitor, edit, channel configuration, R, W and the lanes button.</li>
+<li><b>Taller:</b> any further wrapped rows appear (with the Mixing preset at a width of 3, a third row of insert, EQ and send buttons appeared only on the tall track); beyond the controls, the track picture grows into a large box below. <i>Hide Track Pictures</i> turns that off.</li>
+</ol>
+<p>Width does not reflow anything. Narrowing the track list clips controls off the right end (R, W and the lanes button went first); widening leaves the controls block at its width and adds empty space.</p>
+<h3>Resizing</h3>
+<ul>
+<li>Drag a track's lower edge; all selected tracks follow. Users select a folder with its tracks to set them in one go.</li>
+<li><i>Snap Track Heights</i>, in the menu under the vertical scrollbar, makes heights jump to whole rows, so the wrapping always lands on a full row.</li>
+<li>Edit › Zoom (as in Cubase 14): Zoom In/Out Vertically for all, Zoom In/Out Tracks for the selection, Zoom Selected Tracks to enlarge the selection and minimise the rest, Undo and Redo Zoom, plus waveform zoom.</li>
+<li>The forums have years of complaints that Zoom Selected Tracks does not return the other tracks to their heights. The preference <i>Enlarge Selected Track</i> is the gentler one: the selected track grows while selected and shrinks back when left.</li>
+</ul>
+</div>
+<div class="side">
+<h3 style="margin-top:0">Configuring</h3>
+<ul>
+<li>Right-click a track, or the gear at the track list's bottom right: <i>Track Controls Settings</i>. Pick the track type from a row of icons; move controls between <i>Hidden</i> and <i>Visible</i> (for audio: Record Enable, Monitor, Listen, Lock, Lane Display Type, time base, Freeze, Name, Read/Write, Edit Channel Settings, Channel Configuration, Modulators/Inserts/EQs/Sends); order and group them; set the controls area width and name width in cells, with a live grid preview of the wrapping.</li>
+<li>Four presets come with it, Simple, Standard, Recording and Mixing, switched from a small menu at the track list's bottom right; the gear beside it opens the dialog. Mixing swaps record and monitor for buttons to the channel's inserts, EQ and sends. Much like Moody's Record and Mix sets.</li>
+<li>Mute and Solo can't be removed.</li>
+<li>Cubase 15 (late 2025) added a volume fader and pan to the header, a long-standing request from users who wanted to mix without the MixConsole. They are off for anyone upgrading from 14 and must be turned on per track type. Beer has Cubase 14, so this part is from Steinberg's forums only.</li>
+<li>The Inspector, left of the track list, is the other half: sections for the selected track, chosen, ordered and pinned open in its own setup.</li>
+</ul>
+<p class="src">Checked by hand in Cubase Pro 14 on 7 December 2026; Steinberg Cubase Pro 15 help; Steinberg forums for snapping, Z and Cubase 15 faders (not checked).</p>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="reaper"><div class="wrap">
+<h2><span class="dot" style="--c:var(--t4,#56c7b6)"></span>REAPER: the theme decides, by size and by state, and wraps rather than clips</h2>
+<div class="daw" style="--c:#56c7b6">
+<div>
+<p>REAPER does not lay out the track panel itself: the theme does, in its layout language, WALTER. Every control gets a rectangle by rules that can test the panel's width and height (<code>w&lt;100</code>, <code>h&lt;…</code>), so a control can move, shrink or vanish at a size. A theme declares its named heights (super-collapsed, small, medium, full; for example <span class="num">24, 49, 72</span>), and the height keys and folder buttons step through those.</p>
+<p><b>Tried by hand</b> (REAPER 7.86, the theme on Beer's Mac, a scratch project with five tracks):</p>
+<ul>
+<li>At the default height a track shows two lines: arm, name, volume knob, M, S, ROUTE, FX with its bypass; then pan, TRIM (automation mode) and phase.</li>
+<li><kbd>`</kbd> (or <kbd>PgDn</kbd>) to the lowest height keeps line one only. Taller than the default adds nothing: the theme has no third line for an unarmed track.</li>
+<li>Arming the track reflows the panel: a monitor button, the input, input FX and the input's number come in, FX moves down, and phase wraps to a third line.</li>
+<li>A narrower panel rewraps: arm, name, volume; then M S ROUTE FX pan; then TRIM and phase. Nothing is clipped. Narrow <i>and</i> low leaves only arm and volume.</li>
+<li>Opening the mixer hides ROUTE, pan and phase from the panel (the mixer shows them), leaving M S FX TRIM on line two.</li>
+<li>Per track, the track's menu › Track layout › Track Panel offers the global default or A, B, C at 50 to 200 %. B gave volume and pan as labelled values (0.00dB, center) and an input row; C a horizontal volume fader in place of the knob.</li>
+</ul>
+<h3>Resizing</h3>
+<ul>
+<li>Drag a track's lower edge; <kbd>Alt</kbd>-drag for the selected tracks; <kbd>Ctrl</kbd>-drag for all.</li>
+<li><kbd>PgUp</kbd>/<kbd>PgDn</kbd>: all tracks to one height, a step larger or smaller.</li>
+<li><kbd>`</kbd>: all tracks to minimum, again back. <kbd>~</kbd>: all to maximum, again back. <kbd>!</kbd>: the selection large and the rest minimum, again back. <kbd>@</kbd>: minimise all.</li>
+<li>Double-click the vertical scrollbar to cycle all tracks through minimum, normal and maximum.</li>
+<li><i>Lock track height</i> on a track's menu keeps it out of all of that.</li>
+<li>Panel width: drag the edge; double-click it to hide the panel; or put the panel on the right of the arrangement.</li>
+</ul>
+</div>
+<div class="side">
+<h3 style="margin-top:0">Configuring</h3>
+<ul>
+<li>The <i>Theme Adjuster</i> (Options › Themes) edits the default theme live: drag controls into a new order; set spacing, folder indent and how buttons align in folders ("stretch name" or "balance all"); colour strength.</li>
+<li>Its <i>visibility programmer</i> hides each control, per layout, under any mix of: mixer visible, track not selected, track not armed, or always. Out of the box the pan hides while the mixer is open.</li>
+<li>Its <i>section assignment</i> places FX inserts, sends and plug-ins' embedded panels (ReaEQ's curve, for instance) at the panel's left or right, with minimum and maximum widths, pinned even when empty. People who mix without the mixer use this.</li>
+<li>Layouts are applied per track: from the track's menu, Options › Layouts, or one of 20 assignable layout actions. The SWS extension can choose a layout from a track's name.</li>
+<li>Everything else is a different theme: a whole culture of shared themes, some with adjusters of their own.</li>
+</ul>
+<p class="src">Checked by hand in REAPER 7.86 on Beer's Mac, 7 December. REAPER user guide 7.86 (November 2026), WALTER reference and theme structure at reaper.fm, Reapertips' guide to the REAPER 7 Theme Adjuster.</p>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="logic"><div class="wrap">
+<h2><span class="dot" style="--c:var(--t3)"></span>Logic Pro: one header for all, laid out by height and width</h2>
+<div class="daw" style="--c:var(--t3)">
+<div>
+<p>Checked in Logic Pro on Beer's Mac, on a new project with four audio tracks and the default header (number, icon, name, M, S, volume, pan). Logic changes the header's layout in steps as the row grows:</p>
+<ol>
+<li><b>Lowest:</b> one line: small icon, M S, then the name; the volume is only a dot, and there is no pan.</li>
+<li><b>A step up:</b> still one line; the volume becomes a short slider, still no pan.</li>
+<li><b>Medium (the default):</b> two lines: the name on top, M S under it; a full volume slider and the pan knob beside them.</li>
+<li><b>Tall:</b> the two lines stay at the top and the track icon grows into a large tile filling the space below, a third row of sorts.</li>
+</ol>
+<p>Width trades controls the other way. Narrowing the headers drops the pan knob first, then shortens the volume slider, then shrinks it to a dot. Buttons are never dropped: the header will not get narrower than its buttons. Widening only adds space between the name and the controls; the slider keeps its length, and there is a maximum width. Ticking more buttons in the popover (Protect, Freeze) widened the header by itself and put them on the M S line.</p>
+<h3>Resizing</h3>
+<ul>
+<li>A track's height is a factor over the window's vertical zoom. Drag a track's bottom-left corner; the help tag shows the factor. <kbd>⌘</kbd>-drag sets all tracks, <kbd>⇧</kbd>-drag puts them all back.</li>
+<li>The Tracks area's vertical zoom slider changes every track at once, keeping each track's factor. <i>Vertical Auto Zoom</i> fits all tracks into the window and refits as tracks are added or deleted.</li>
+<li><i>Zoom Focused Track</i> (<kbd>⌃Z</kbd>) enlarges whichever track is focused, and follows the selection.</li>
+<li>Keys: <kbd>⌥⌘↓</kbd>/<kbd>⌥⌘↑</kbd> step the selected track's factor; <kbd>⌥⌘Z</kbd> toggles between its own zoom and the window's (Apple's example: zoom in to edit automation, then back); <kbd>⌥⌘⌫</kbd> resets it; <kbd>⌥⇧⌘⌫</kbd> resets all. Save and Recall Zoom 1–3 keep whole views.</li>
+<li>Header width: drag the line between the headers and the tracks; one width for all, with a minimum that fits the buttons and a maximum.</li>
+</ul>
+</div>
+<div class="side">
+<h3 style="margin-top:0">Configuring</h3>
+<ul>
+<li>Control-click a header › <i>Track Header Components</i> to tick items on and off, or open the <i>Configure Track Header</i> popover (<kbd>⌥T</kbd>).</li>
+<li>The popover, as it is in Logic Pro now: <i>Buttons</i> On/Off, Mute, Solo, Protect, Freeze, Record Enable, Input Monitoring; <i>Controls</i> Volume, and Pan with a menu that turns the knob into Send 1 to 8; <i>Additional Name Column</i>; <i>Other View Options</i> Control Surface Bars, Track Numbers, Color Bars, Groove Track, Track Icons, Track Alternatives; a menu and Revert. Record Enable and Input Monitoring were ticked but did not show on the test tracks, which had no input device.</li>
+<li><i>Store User Configuration</i> makes it the default, <i>Apply User Configuration</i> puts it on all tracks, <i>Revert to Defaults</i> undoes. There is one configuration for the whole project, not per track or type.</li>
+<li>The inspector, left of the tracks, carries two channel strips: the selected track and, by default, its output; ⇧-click a send or the VCA slot to show that aux or VCA instead. Apple pitches it as level, pan, sends and inserts "without opening the Mixer".</li>
+</ul>
+<p class="src">Logic Pro User Guide for Mac 13.0 (Track header overview, Zoom tracks, Zoom windows, Automatically zoom the Tracks area, Inspector interface, key commands for tracks); checked by hand in Logic Pro on 7 December 2026.</p>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="moody"><div class="wrap">
+<h2>What Moody could take</h2>
+<p>Moody today: headers 248 pt wide; rows from 24 to 520 pt; a second line from 46 pt; header sets Record, Mix and Compact (Compact stays one line at any height), held by layouts; <i>track heights</i> sets every row small, every row tall, or gives the selection the room, and the same again goes back. Each track's height is the base height times a factor of its own, as in Logic. The strips proposal keeps one width and lets height alone uncover: the channel on line one, <b>fx</b>, <b>io</b>, automation and takes from 48 pt. Width stays an open option: Logic shows a way to use it that does not grow the header sideways on its own (see the first card).</p>
+<div class="takes">
+<div class="take" style="--c:var(--t3)"><h3>Let width trade controls too</h3><div class="from"><span class="dot"></span>From Logic, as tried by hand</div><p>Logic lays the same controls out by height and by width: low rows go to one line, a narrow header drops pan and shrinks volume to a dot, and buttons never go. For Moody that could mean one header width the user drags (as today), where the pan and the level block give way first and M S R stay; the second line still comes with height. Logic also moves the name above the buttons once two lines fit, which frees line one's width.</p></div>
+<div class="take" style="--c:#56c7b6"><h3>Show by state, not only by size</h3><div class="from"><span class="dot"></span>From REAPER's visibility programmer</div><p>The proposal already quiets <b>fx</b> and <b>io</b> until hover or selection. Writing that as a rule per control (hide unless selected, unless armed, unless the mixer is open) is what REAPER does: the input control only on an armed track would free line one of a low row. Moody would ship the rules fixed, not as a programmer.</p></div>
+<div class="take" style="--c:var(--t3)"><h3>Heights as a factor, kept through zoom</h3><div class="from"><span class="dot"></span>From Logic</div><p>Moody already stores a factor per track. Logic's keys around it are worth matching: step the selected track's factor, toggle it between its own and the base, reset one, reset all. The mock's <kbd>⌥⌘</kbd>-wheel already changes every row, and double-click puts one row back.</p></div>
+<div class="take" style="--c:#56c7b6"><h3>Every enlarge comes back</h3><div class="from"><span class="dot"></span>From REAPER's keys, and Cubase's complaints</div><p>REAPER's <kbd>`</kbd>, <kbd>~</kbd> and <kbd>!</kbd> all restore on the second press; Cubase's Zoom Selected Tracks doesn't, and users have complained for a decade. Moody's <i>track heights</i> already restores. Keep it so for anything new, and consider REAPER's <i>Lock track height</i> for a track (a video or a reference) that zooms should leave alone.</p></div>
+<div class="take" style="--c:var(--t1)"><h3>Steps that land on whole lines</h3><div class="from"><span class="dot"></span>From Cubase's Snap Track Heights and REAPER's named heights</div><p>Both DAWs make heights fall on a step where a row of controls appears. Moody has one such step (46). Snapping a drag near 46, and giving the steps names (low, two lines, tall), would make the keys predictable and the line never half-shown.</p></div>
+<div class="take" style="--c:var(--t3)"><h3>One knob, chosen</h3><div class="from"><span class="dot"></span>From Logic's pan that can drive a send</div><p>A header that replaces the mixer needs sends without a sends line. Logic's answer is a header knob whose target the user picks: pan, or one send. For Moody that could be the pan knob or the level block switching to a send while a send is chosen in <b>io</b>.</p></div>
+<div class="take" style="--c:var(--t3)"><h3>A strip for the selected track</h3><div class="from"><span class="dot"></span>From Logic's inspector strips and Cubase's Inspector</div><p>Both keep a full channel strip for the selected track beside the track list. That is the fallback the proposal's <b>fx</b> and <b>io</b> lists play: if those lists grow long, one tall strip in Moody's left zone, for the selection and its output, might do the mixer's last work.</p></div>
+<div class="take" style="--c:var(--t1)"><h3>Header sets per kind of track</h3><div class="from"><span class="dot"></span>From Cubase's per-type settings and presets</div><p>Cubase's presets switched from the track list are Moody's header sets held by layouts. What Moody lacks is the per-type part: a bus or folder needs no arm or input. Moody decides that in code today (no arm on a click track, no as-one button off folders); keep it there rather than a dialog.</p></div>
+<div class="take" style="--c:var(--t1)"><h3>Leave the configuration dialogs out</h3><div class="from"><span class="dot"></span>Against all three</div><p>Cubase's lists, REAPER's adjuster and Logic's popover exist because each DAW shows too much by default. The proposal's direction, few controls, uncovered by height and state, needs no dialog; Moody's three header sets are already as much choice as it needs.</p></div>
+</div>
+</div></section>
+
+<section class="band" id="try"><div class="wrap">
+<h2>The proposal, to try, with what the study suggests</h2>
+<p>The track header as Beer settled it on 14 December 2026, ready to build: two lines (three from 68 pt), the level a block at the right end, everything aligned to the top. It takes four ideas from the study: <b>width trades controls</b> (from Logic: narrow drops the pan, then thins the level to a meter, and M S R never go; wide lifts line two onto line one), <b>state shows controls</b> (from REAPER: arming brings in the input and monitoring, and freezing takes R away), <b>drags snap to whole lines</b> (from Cubase and REAPER), and <b>take and automation lanes as rows of their own</b> under the track, as Cubase and Moody do. Everything Moody's header has today is here too. The icons are drawn for this. M, S, R and W stay letters, as in every DAW. Where the text and the mock differ, the mock is right.</p>
+<div class="tp" id="tp">
+ <div class="tpbar">
+  <span class="tpl">All rows</span><button data-h="24">24</button><button data-h="34">34</button><button data-h="48">48</button><button data-h="68">68</button>
+  <span class="tpl">Width</span><button data-w="196">narrow</button><button data-w="248">248, today</button><button data-w="320">320</button><button data-w="460">wide</button>
+  <span class="tpl">Automation</span><button data-a="1">show all rows</button><button data-a="0">hide all</button>
+  <label class="tpchk"><input type="checkbox" id="tpSnap" checked> snap drags to whole lines</label>
+  <span class="tpread" id="tpRead"></span>
+ </div>
+ <div class="tpstage"><div class="tpin" id="tpIn"></div></div>
+ <div class="tptry"><span>Try</span><span>the triangles fold a folder; <kbd>⌥</kbd>-click folds the folders inside too</span><span>the lanes button on Drums: takes of the whole kit; on Guitar L: its own</span><span>hover an <b>io</b> button: where it sends lights amber, what it gets from lights green</span><span><b>io</b>: add a send, switch one off, remove one (×)</span><span><b>R</b>: the input and monitoring come in and the in-arrow turns red; click the input for another (Keys lists MIDI ports)</span><span>freeze a track or a folder (snowflake): its fx go dark and R goes, and automation rows of the chain (EQ, Helix…) freeze with it while Volume and Pan stay live; tracks inside a frozen folder show a pale snowflake</span><span>a row at 48 whose line 2 is full shows <b>+n</b>: click it for the third line</span><span>the format button switches mono and stereo; Ø before Out in the io list inverts the polarity</span><span>the grid button on a folder edits its tracks as one; Vocal and Keys share a ⌘G edit group (the pink line)</span><span>the bubble after Vocal opens its comments; Show all under the list brings back a hidden track</span><span><b>fx</b>: the dot beside it bypasses the whole chain; in the list + Add fx and type, a dot bypasses one, × removes</span><span>drag an fx in its list to reorder, or onto another track to move it (<kbd>⌥</kbd> copies)</span><span>the automation icon shows a track’s rows; the mode word beside it (only on tracks with automation) steps the mode; Show all brings back hidden rows that have points</span><span>on a row: its name picks the parameter (or deletes the row), the dot before its name bypasses it, W arms it, drag the bar for its value, × hides it; + Add automation under the rows adds one, on any track</span><span>drag the header's right edge, and a row's lower edge</span></div>
+</div>
+<div class="tdesign">
+<div><h3>Folders, three deep</h3><p>A folder is a track that sums the tracks inside it, with its own fx, io and level, as folder and group tracks do elsewhere. Each level indents the name by 10 pt and keeps a thin bar in its colour at the left. A folder edited as one also runs its faint bar down all its tracks, as Moody draws it today. Nothing else moves: M, S, R, the pan and the level stay in their columns at every depth, so a column of mutes can be swept down the whole list. At three levels the name loses 30 pt, which a 248 pt header can spare. A folder has no R (it has no input of its own) and, folded, its lane shows its tracks' items faintly.</p></div>
+<div><h3>Takes in a nested track, and in a folder</h3><p>A track's take lanes open as rows directly under it, one level further in, before the next track; folding any folder above hides them, and opening it brings them back as they were. A folder can have takes too: tracks recorded together (a drum kit's mics) share takes, so the folder's lanes pick a take for all of them at once, as grouped takes are comped in other DAWs (how they show it was not checked by hand). Each lane row names the tracks it covers.</p></div>
+<div><h3>Sends: added and removed in io</h3><p><b>io</b> opens one list: the input, what the track gets, its sends and its output. <i>+ Add a send</i> lists the buses and folders it can reach (never itself or a folder it is already inside); a send's dot switches it off, × removes it, and each has a level block like the track’s own, dragged the same way. Out is the folder the track is in, or the Master, with the track’s level beside it. Values show only on hover or while dragging. Dragging the io button onto another track to make a send is the obvious gesture to add next.</p></div>
+<div><h3>Inputs and routing seen at rest, by colour</h3><p>Like REAPER's route button, the io icon carries the state in its two arrows, in above and out below, read left to right: the upper turns green while the track gets a send, red when the track is armed and its input is live (and the input's name comes in beside it); the lower turns amber while it sends. Hovering any io button outlines the tracks it sends to in amber and those it gets from in green, so routing can be read without opening a list.</p></div>
+<div><h3>Fx: added, bypassed, moved, removed</h3><p><b>fx</b> opens the chain as a list. <i>+ Add fx</i> turns into a search field (type, Enter takes the first); each fx has a dot to bypass it and × to remove it; dragging reorders, or moves it onto another track's header (<kbd>⌥</kbd> copies), as the strips mock already does. The dot beside the fx button bypasses the whole chain in one click (the list has the same switch at its top), keeping each fx's own state for when it comes back on. At rest the icon is a small rack that lights a unit for each fx that runs, up to three, and goes dim, border and all, while the chain is bypassed (its dot becomes an amber ring) or the track is frozen (its dot goes grey and cannot be switched: a frozen track’s fx are not bypassed).</p></div>
+<div><h3>What is left open</h3><p>Not decided, so not to be built from this page: where the <b>master</b> goes once the mixer panel is gone (it has gain and fx today); pre and post fader sends; sidechains; whether a folder’s takes should also open per track; whether the header presets (Record, Mix, Compact) stay; how a freeze in progress shows; the click track’s header. The wide option (line two on line one from 430 pt) stays open too.</p></div>
+<div><h3>Numbers for whoever builds this</h3><p>Heights snap to 24, 48 and 68 (a drag goes from 24 to 120, and 34 in the bar shows a height between snaps). Line 1: the level block and M S R are 16 tall at 4 from the top; the name and the pan are centred on them. Line 2 runs from 24 to 44 and line 3 from 45 to 65, with their icons 16 tall in the middle. Every box sits on whole points, for non-Retina screens. Width: 196 to 520, 248 by default; the pan shows from 232, the level is 64 wide from 300, 40 from 236, below that a meter the row’s height. Line 2 holds, in this order: fx and its chain dot, io, the input and monitor when armed, the instrument, automation and its mode word, lanes, edit as one, freeze, format. What does not fit wraps to the next line, never drops; a line that hides wrapped buttons ends in +n. The volume value shows under the level on line 2, on hover, on two-line rows. Folders indent 10 per level. Take rows: 60% of the track’s height by default, at least 18. Automation rows: 48 by default, at least 24; the dot, then the name (it wraps, then ends in “…” at the character), ▾ on its top line, W; the value text under the bar from 40.</p></div>
+</div>
+<h3>The icons</h3>
+<div class="tpicons" id="tpIcons"></div>
+<p class="cap">Drawn on Moody's 16-point grid with the window's stroke (1.3 pt, round ends), to sit beside the icons the mock takes from the design page. Words are kept where a word reads faster than a picture would (<b>read</b>, the input's name). Nothing here is built yet. The Moody Track Strips page is older than this one; this mock replaces its header.</p>
+</div></section>
+
+<section class="band" id="questions"><div class="wrap">
+<h2>Questions for Beer</h2>
+<ol class="q">
+<li>Should a selected track show its second line (<b>fx</b>, <b>io</b>) even on a low row, as REAPER's "if not selected" and Cubase's Enlarge Selected Track do in their ways?</li>
+<li>Should a drag of a row's edge snap to 46 pt, so line two is never half-shown?</li>
+<li>Do you want Logic's track zoom keys (step, toggle, reset one, reset all) and REAPER's lock, or is <i>track heights</i> enough?</li>
+<li>For sends without a mixer: a header knob that can be set to a send, or one strip for the selected track in the left zone?</li>
+</ol>
+<p class="cap">Nothing in the design page or the code was changed for this study.</p>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+<h2>Sources</h2>
+<ul class="cap">
+<li><a href="https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/tracks_about/tracks_about_customizing_track_controls_r.html">Cubase Pro 15 help: Track Controls Settings dialog</a>; <a href="https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/project_window/project_window_zoom_submenu_r.html">Zoom submenu</a></li>
+<li>Steinberg forums: <a href="https://forums.steinberg.net/t/new-volume-faders-in-cubase-15-pro/1014752">Cubase 15 header faders</a>, <a href="https://forums.steinberg.net/t/after-using-z-for-zoom-why-do-all-tracks-shrink/679994">Z shrinking other tracks</a>, <a href="https://forums.steinberg.net/t/cubase-track-height-is-there-a-place-to-set-a-default/1019204">snap track heights and Enlarge Selected Track</a></li>
+<li><a href="https://dlx.reaper.fm/userguide/html/">Up and Running: A REAPER User Guide v7.86</a> (track height, panel width, layouts, Theme Adjuster, preferences)</li>
+<li><a href="https://www.reaper.fm/sdk/walter/walter.php">WALTER reference</a> and <a href="https://www.reaper.fm/sdk/walter/images.php">REAPER theme structure (tcp_heights)</a></li>
+<li><a href="https://reapertips.com/post/the-theme-adjuster-for-reaper-7-a-comprehensive-guide">Reapertips: the Theme Adjuster for REAPER 7</a></li>
+<li>Logic Pro User Guide for Mac 13.0: <a href="https://support.apple.com/guide/logicpro/track-header-overview-lgcpe53c68af/mac">Track header overview</a>, <a href="https://support.apple.com/guide/logicpro/zoom-tracks-lgcpc79f5bcd/mac">Zoom tracks</a>, <a href="https://support.apple.com/guide/logicpro/zoom-windows-lgcp5cbf2096/mac">Zoom windows</a>, <a href="https://support.apple.com/guide/logicpro/automatically-zoom-the-tracks-area-lgcpf0ff2737/mac">Automatically zoom</a>, <a href="https://support.apple.com/guide/logicpro/inspector-interface-lgcpe9cc3b1d/mac">Inspector</a></li>
+<li><a href="https://discussions.apple.com/thread/251347884">Apple Community: pan knob gone on low tracks</a></li>
+</ul>
+<p class="cap">Read on 7 December 2026. Where a point rests on a forum rather than the maker's documentation, the text says so.</p>
+</div></section>
+
+<script>
+// The proposal to try: one header, laid out by its width and each row's height, with the study's takes put in.
+// Folders nest three deep; the columns of M S R, the pan and the level never move with depth, only the name's room shrinks.
+{
+const IC={
+ fx:n=>`<rect x="2" y="2" width="12" height="12" rx="2.2"/>`+[0,1,2].map(i=>`<path class="${i<n?"slot":"slot e"}" d="M5 ${5+i*3}h6"/>`).join(""),
+ io:'<path class="in" d="M2 5h11.5M11 2.6 13.5 5 11 7.4"/><path class="out" d="M14 11H2.5M5 8.6 2.5 11 5 13.4"/>',
+ auto:'<path d="M1.5 11.5h3l3-6.5 3 3.5 4-4"/><circle class="f" cx="4.5" cy="11.5" r="1.3"/><circle class="f" cx="7.5" cy="5" r="1.3"/><circle class="f" cx="10.5" cy="8.5" r="1.3"/>',
+ lanes:'<path d="M2 4h9M4.5 8h9.5M2 12h7"/>',
+ mon:'<path d="M3 10.5V8a5 5 0 0110 0v2.5"/><rect class="f" x="2" y="9.5" width="3" height="4.5" rx="1"/><rect class="f" x="11" y="9.5" width="3" height="4.5" rx="1"/>',
+ input:'<path d="M1.5 8h7M6.2 5.6 8.6 8l-2.4 2.4"/><path d="M11.5 3.5v9"/><circle cx="11.5" cy="8" r="2.6"/>',
+ down:'<path class="f" d="M4 6l4 4.5L12 6z"/>',right:'<path class="f" d="M6 4l4.5 4L6 12z"/>',
+ folder:'<path d="M1.5 4.5h4.5l1.5 1.5h7v6.5h-13z"/>',
+ freeze:'<path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6.2 2.7 8 4.3l1.8-1.6M6.2 13.3 8 11.7l1.8 1.6"/>',
+ inst:'<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 8.5V13M10 8.5V13"/><rect class="f" x="4.6" y="3" width="2.8" height="5.5" rx=".5"/><rect class="f" x="8.6" y="3" width="2.8" height="5.5" rx=".5"/>',
+ mono:'<circle cx="8" cy="8" r="4.5"/>',stereo:'<circle cx="6" cy="8" r="4"/><circle cx="10" cy="8" r="4"/>',
+ pin:'<path d="M2.5 3h11v7.5h-6.5L4 13v-2.5H2.5z"/>',
+ group:'<g class="f" stroke="none"><rect x="2" y="3.5" width="4.5" height="3" rx=".6"/><rect x="9.5" y="3.5" width="4.5" height="3" rx=".6"/><rect x="2" y="9.5" width="4.5" height="3" rx=".6"/><rect x="9.5" y="9.5" width="4.5" height="3" rx=".6"/></g>',
+};
+const ic=(n,c="",a)=>`<svg class="ti ${c}" viewBox="0 0 16 16" aria-hidden="true">${typeof IC[n]==="function"?IC[n](a):IC[n]}</svg>`;window.moodyIcon=(n,c)=>ic(n,c,n==="fx"?3:undefined);
+const LAW=[[-150,0],[-60,.04],[-48,.1],[-36,.2],[-24,.34],[-12,.54],[-6,.66],[0,.78],[6,.9],[12,1]];
+const toPos=db=>{for(let i=1;i<LAW.length;i++)if(db<=LAW[i][0]){const[a,pa]=LAW[i-1],[b,pb]=LAW[i];return pa+(pb-pa)*(db-a)/(b-a)}return 1};
+const toDb=p=>{p=Math.max(0,Math.min(1,p));for(let i=1;i<LAW.length;i++)if(p<=LAW[i][1]){const[a,pa]=LAW[i-1],[b,pb]=LAW[i];return a+(b-a)*(p-pa)/((pb-pa)||1)}return 12};
+const dbT=d=>d<=-100?"-∞":(d>0?"+":"")+d.toFixed(1),panT=p=>Math.abs(p)<1?"C":(p<0?"L":"R")+Math.round(Math.abs(p));
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const F=(n,on=true)=>({n,on});
+const tr=(id,name,c,o={})=>({id,name,c,vol:-4,pan:0,fx:[],sends:[],...o});
+const T=[
+ tr("drums","Drums",3,{folder:1,open:1,fx:[F("Bus Compressor")],takes:2,group:1,vol:-1}),
+ tr("kick","Kick",3,{par:"drums",input:"in 5",fx:[F("Gate"),F("EQ")],it:[[0,8]],base:-8}),
+ tr("snare","Snare",3,{par:"drums",input:"in 6",fx:[F("Gate"),F("EQ"),F("Compressor")],sends:[{to:"room",lvl:-12,on:true}],it:[[0,8]],base:-9}),
+ tr("oh","Overheads",3,{par:"drums",stereo:1,input:"in 7–8",fx:[F("EQ")],sends:[{to:"room",lvl:-18,on:true}],it:[[0,8]],base:-12}),
+ tr("gtrs","Guitars",2,{folder:1,open:1,fx:[F("EQ")]}),
+ tr("rhy","Rhythm",2,{par:"gtrs",folder:1,open:1}),
+ tr("gl","Guitar L",2,{par:"rhy",input:"in 3",fx:[F("Helix Native")],sends:[{to:"room",lvl:-14,on:true}],takes:3,it:[[1,8]],base:-9,pan:-80,auto:"read",rows:[{n:"Helix · Snapshot",steps:[[1,"Clean"],[3.5,"Crunch"],[6,"Lead"]]}]}),
+ tr("gr","Guitar R",2,{par:"rhy",input:"in 4",fx:[F("Helix Native")],sends:[{to:"room",lvl:-14,on:false}],it:[[1,8]],base:-9,pan:80}),
+ tr("lead","Lead",2,{par:"gtrs",input:"in 3",fx:[F("Helix Native"),F("Delay")],it:[[4,7]],base:-10}),
+ tr("vox","Vocal",0,{input:"in 2",eg:1,pins:1,auto:"read",fx:[F("EQ"),F("Compressor"),F("De-esser"),F("Limiter")],sends:[{to:"room",lvl:-9,on:true}],it:[[1,4],[5,8]],base:-12,vol:-2.5,rows:[{n:"Volume",gain:1,pts:[[0,-4],[2,-4],[2.6,0],[4.5,0],[5.2,-9],[6.5,-3],[8,-4]]},{n:"EQ · Low cut",lo:20,hi:400,pts:[[0,.3],[3,.55],[4.6,.2],[8,.3]]}]}),
+ tr("keys","Keys",1,{input:"Keystation · all",midi:1,inst:"Moody Synth",eg:1,stereo:1,fx:[F("Moody Synth"),F("Chorus")],sends:[{to:"room",lvl:-16,on:true}],it:[[2,6]],base:-11,vol:-6}),
+ tr("scratch","Scratch vocal",0,{input:"in 2",hidden:1,fx:[F("EQ")],it:[[1,4]],base:-14}),
+ tr("room","Room",1,{bus:1,stereo:1,fx:[F("Reverb"),F("EQ")],base:-14,vol:-10}),
+];
+const PLUGS=["EQ","Compressor","Bus Compressor","Gate","De-esser","Limiter","Saturator","Delay","Reverb","Chorus","Tuner","Helix Native","Surge XT","Transient Shaper","Tape","Pitch Correct"];
+const by=id=>T.find(t=>t.id===id),anc=t=>{const a=[];let p=t.par&&by(t.par);while(p){a.unshift(p);p=p.par&&by(p.par)}return a};
+T.forEach(t=>{t.d=anc(t).length;t.auto=t.auto||"read";t.rows=t.rows||[]});
+const icy=t=>!!(t.frozen||anc(t).some(a=>a.frozen)),icyBy=t=>anc(t).find(a=>a.frozen);
+const gRoot=t=>t?(t.folder&&t.group?t:anc(t).find(a=>a.group)||null):null;
+const kids=t=>T.filter(x=>x.par===t.id),desc=t=>kids(t).flatMap(k=>[k,...desc(k)]);
+const visible=t=>!t.hidden&&anc(t).every(a=>a.open);
+const rx=t=>T.filter(x=>x.sends.some(s=>s.to===t.id&&s.on)),tx=t=>t.sends.some(s=>s.on);
+const outOf=t=>t.par?by(t.par).name:"Master";
+const L={},CL={};T.forEach(t=>L[t.id]=-150);
+const S={H:34,W:320,snap:true,pop:null,sel:"vox",drag:null,hov:null,q:null};
+const MIN_W=196,MAX_W=520,steps=[24,48,68],IND=10;
+const rowH=t=>t.own||S.H,subH=t=>Math.max(18,Math.round(rowH(t)*.6));
+const snapH=h=>{if(!S.snap)return h;for(const s of steps)if(Math.abs(h-s)<6)return s;return h};
+const root=document.getElementById("tpIn"),read=document.getElementById("tpRead");
+function fit(W){const lv=W>=300?64:W>=236?40:10,pan=W>=232,up=W>=430;return{lv,pan,up}}
+function ioState(t){const r=rx(t).length,live=t.arm&&t.input;return `${tx(t)?"tx":""} ${r?"rx":""} ${live?"live":""}`}
+function doors(t){const p=S.pop&&S.pop.t===t.id?S.pop.k:"",n=t.fx.filter(f=>f.on).length;
+ const off=t.fxoff&&t.fx.length;let h=`<span class="tfxg ${off?"alloff":""} ${icy(t)?"icy":""}"><button class="tq ${p==="fx"?"on":""} ${t.fx.length&&!n?"byp":""}" data-k="fx" title="fx: ${t.fx.length} in the chain">${ic("fx","",off||icy(t)?0:Math.min(3,n))}</button>${t.fx.length?`<button class="tpow" data-drop="4" data-k="fxall" title="${icy(t)?"frozen: the chain plays as rendered audio. Unfreeze to switch it":off?"switch the chain back on":"bypass the whole chain"}"></button>`:""}</span><button class="tq io ${ioState(t)} ${p==="io"?"on":""}" data-k="io" title="io: input, sends, output">${ic("io")}</button>`;
+ if(t.arm&&t.input)h+=`<button class="tin ${p==="in"?"on":""}" data-k="in" title="input ${t.input}: click to pick another">${ic("input")}<span>${t.input.replace(/^in /,"").replace(/ · all$/,"")}</span></button><button class="tq ${t.mon?"on mon":""}" data-k="mon" title="monitor the input">${ic("mon")}</button>`;
+ h+=(t.inst?`<button class="tq ${t.instw?"on":""}" data-k="inst" title="${esc(t.inst)}: open the instrument's window">${ic("inst")}</button>`:"");
+ if(t.auto)h+=`<span class="tab ${t.ashow?"on":""} ${t.auto==="off"?"aoff":""} ${t.rows.length?"":"none"}"><button class="tq" data-k="arows" title="${t.ashow?"hide":"show"} its automation rows (${(t.rows||[]).length})">${ic("auto")}</button>${t.rows.length?`<button class="tq wide" data-drop="1" data-k="auto" title="automation mode: click to step">${t.auto}</button>`:""}</span>`;
+ if(t.takes)h+=`<button class="tq ${t.lanes?"on":""}" data-drop="3" data-k="lanes" title="${t.group?"takes of the whole folder":"take lanes"}: ${t.takes}">${ic("lanes")}</button>`;
+ if(t.folder)h+=`<button class="tq grp ${t.group?"on":""}" data-drop="3" style="--gc:var(--t${t.c})" data-k="group" title="${t.group?"edited as one: an edit to an item is made the same on the lined-up items of the other tracks, and they arm together. Click to edit them apart":"edit as one: make edits on one track happen the same on the folder's other tracks"}">${ic("group")}</button>`;
+ if(!t.arm){const up=icyBy(t);h+=up?`<button class="tq frz on up" data-drop="2" title="frozen with ${esc(up.name)}: unfreeze it there">${ic("freeze")}</button>`:`<button class="tq frz ${t.frozen?"on":""}" data-drop="2" data-k="freeze" title="${t.frozen?(t.folder?"frozen: the folder's whole sub-mix plays as rendered audio. Click to unfreeze":"frozen: the chain is rendered to audio and its fx are off. Click to unfreeze"):(t.folder?"freeze the folder: render its tracks and their fx, with its own, to audio":"freeze: render the chain to audio to save CPU")}">${ic("freeze")}</button>`}
+ h+=`<button class="tq fmt" data-k="fmt" title="${t.stereo?"stereo":"mono"}: click to switch">${ic(t.stereo?"stereo":"mono")}</button>`;
+ return h}
+const bars=(t,faint)=>anc(t).filter(a=>a.group).map(a=>`<i class="tbar anc" style="left:${a.d*IND}px;background:var(--t${a.c})"></i>`).join("")+`<i class="tbar" style="left:${t.d*IND}px;background:var(--t${t.c});${faint?"opacity:.45":""}"></i>`+(t.eg?`<i class="tgbar ${S.gsus?"sus":""}" style="left:${t.d*IND+5}px" title="edit group 1 (⌘G): Vocal, Keys"></i>`:"");
+function header(t,h){const p0=S.pop&&S.pop.t===t.id?S.pop.k:"",f=fit(S.W),two=h>=46,gr=gRoot(t),sel=S.sel===t.id,ind=8+t.d*IND;
+ const hl=S.hov&&S.hov!==t.id?(by(S.hov).sends.some(s=>s.to===t.id&&s.on)?"dest":t.sends.some(s=>s.to===S.hov&&s.on)?"src":""):"";
+ let l1=(t.folder?`<button class="tfold" data-k="fold" title="⌥-click: all folders inside too">${ic(t.open?"down":"right")}</button>`:"")+`<span class="tnm ${f.up?"fix":""} ${t.bus?"bus":""} ${t.pins?"pinned":""}">${esc(t.name)}</span>`+(t.pins?`<button class="tq tpinb ${p0==="pin"?"on":""}" data-k="pin" title="1 conversation on this track">${ic("pin")}</button>`:"");
+ if(f.up)l1+=`<span class="tdoors">${doors(t)}</span>`;
+ l1+=`<button class="tl m ${t.mute?"on":""}" data-k="mute">M</button><button class="tl s ${t.solo?"on":""}" data-k="solo">S</button>${t.input&&!icy(t)?`<button class="tl r ${t.arm?"on":""}" data-k="arm">R</button>`:`<span class="tl gap" ${t.input?`title="frozen: unfreeze to record"`:""}></span>`}`;
+ if(f.pan)l1+=`<span class="tk" data-k="pan" title="pan ${panT(t.pan)}">${knob(t.pan)}${S.drag&&S.drag.k==="pan"&&S.drag.t===t?`<b>${panT(t.pan)}</b>`:""}</span>`;
+ const held=S.drag&&S.drag.k==="vol"&&S.drag.t===t;
+ const lvl=`<span class="tlv ${f.lv<20?"thin":""} ${held?"held":""}" data-k="vol" style="width:${f.lv}px" title="${dbT(t.vol)} dB"><i data-m="${t.id}" style="width:${(toPos(L[t.id]??-150)*100).toFixed(1)}%;--h:${(toPos(L[t.id]??-150)*100).toFixed(1)}%;background-size:${f.lv<20?`100% ${rowH(t)-6}px`:f.lv+"px 100%"}"></i><u class="tpk" data-p="${t.id}"></u><u class="tclip ${CL[t.id]?"on":""}" data-k="clip" data-c="${t.id}" title="${CL[t.id]?"clipped: click to clear":"clip"}"></u><s style="left:${Math.round(toPos(t.vol)*f.lv)}px;--p:${Math.round(toPos(t.vol)*(rowH(t)-9))}px"></s></span>${f.lv>=40&&two?`<span class="tlvv ${held?"held":""}" style="width:${f.lv}px">${dbT(t.vol)} dB</span>`:""}`;
+ const l2=!f.up&&two?`<div class="tln two ${h>=68?"three":""}">${doors(t)}</div>`:"";
+ return `<div class="thd ${sel?"sel":""} ${hl} ${S.drop===t.id?"drop":""}" style="width:${S.W}px;padding-left:${ind+(t.folder?0:4)}px;padding-right:${f.lv+10}px">${bars(t)}<div class="tln">${l1}</div>${l2}${lvl}</div>`}
+function knob(p){const r=6,pt=(d,rr)=>{const a=d*Math.PI/180;return[(8+rr*Math.sin(a)).toFixed(2),(8-rr*Math.cos(a)).toFixed(2)]};const a=p/100*135,[sx,sy]=pt(-135,r),[ex,ey]=pt(135,r),[vx,vy]=pt(a,r),[qx,qy]=pt(a,2),[px,py]=pt(a,5.5);
+ return `<svg viewBox="0 0 16 16"><path class="kt" d="M${sx} ${sy}A${r} ${r} 0 1 1 ${ex} ${ey}"/>${Math.abs(p)<1?"":`<path class="kv" d="M8 2A${r} ${r} 0 0 ${a>0?1:0} ${vx} ${vy}"/>`}<path class="kp" d="M${qx} ${qy}L${px} ${py}"/></svg>`}
+const its=t=>t.folder?desc(t).flatMap(k=>k.it||[]):t.it||[];
+function lane(t,rh,faint){return `<div class="tlane" style="left:${S.W}px">${its(t).map(([a,b])=>`<span class="tit ${t.folder||faint?"faint":""} ${icy(t)?"frz":""}" style="left:${a*60}px;width:${(b-a)*60-2}px;--c:var(--t${t.c})">${rh>=34&&!t.folder?`<b>${esc(t.name)}</b>`:""}</span>`).join("")}</div>`}
+function takeRows(t,y){let h="";if(!(t.takes&&t.lanes))return[h,y];const sh=subH(t),who=t.group?desc(t).filter(k=>!k.folder).map(k=>k.name).join(", "):"";
+ for(let i=0;i<t.takes;i++){const c=(t.c+i+1)%4,sh=(t.th||{})[i]??subH(t);
+  h+=`<div class="trow sub" data-t="${t.id}" style="top:${y}px;height:${sh}px"><div class="thd subh" style="width:${S.W}px;padding-left:${8+(t.d+1)*IND+4}px;padding-right:${fit(S.W).lv+10}px">${bars(t,1)}<span class="tnm tkn"><i style="background:var(--t${c})"></i>Take ${i+1}${who?`<small>${esc(who)}</small>`:""}</span><button class="tl s ${t.heard===i?"on":""}" data-k="lsolo" data-i="${i}">S</button><span class="tl gap"></span></div><i class="tgrip" data-k="sgrip" data-w="take" data-i="${i}"></i>
+  <div class="tlane" style="left:${S.W}px">${(t.group?desc(t).flatMap(k=>k.it||[]):t.it).map(([a,b])=>`<span class="tit faint" style="left:${a*60}px;width:${(b-a)*60-2}px;--c:var(--t${c})"></span>`).join("")}</div></div>`;y+=sh}
+ return[h,y]}
+const PARS={"Volume":{gain:1,pts:[[0,-4],[2,-4],[2.6,0],[4.5,0],[5.2,-9],[6.5,-3],[8,-4]]},"Pan":{lo:1,hi:1,pan:1,pts:[[0,.5],[3,.2],[5,.8],[8,.5]]},"EQ · Low cut":{lo:20,hi:400,pts:[[0,.3],[3,.55],[4.6,.2],[8,.3]]},"Compressor · Threshold":{lo:1,hi:1,db:1,pts:[[0,.6],[4,.4],[8,.6]]},"Delay · Mix":{lo:1,hi:1,pct:1,pts:[[0,.1],[5,.1],[5.5,.6],[8,.2]]},"Helix · Snapshot":{steps:[[1,"Clean"],[3.5,"Crunch"],[6,"Lead"]]}};
+const INS=["in 1","in 2","in 3","in 4","in 5","in 6","in 7","in 8","in 1–2","in 3–4","in 5–6","in 7–8"];
+const MINS=["All MIDI","Keystation · all","Keystation · ch 1","Keystation · ch 2","Helix · all","Trackpad"];
+const inList=t=>(t.midi?MINS:INS).map(n=>`<span class="tpick ${n===t.input?"on":""}" data-k="inpick" data-n="${n}">${ic("input")} ${n}${n===t.input?" ✓":""}</span>`).join("");
+const fzr=(t,r)=>icy(t)&&!r.gain&&!r.pan;// a row of the chain is baked into the freeze; volume and pan play after it and stay live
+const has=r=>!!(r.steps?r.steps.length:r.pts&&r.pts.length);
+const plotY=(r,v)=>r.gain?clamp((v+18)/24,0,1):v,valT=(r,v)=>r.steps?v:r.gain?dbT(v)+" dB":r.pan?panT((v-.5)*200):r.db?Math.round(-40+v*40)+" dB":r.pct?Math.round(v*100)+" %":Math.round(r.lo*(r.hi/r.lo)**v)+" Hz";
+function autoRows(t,y){let h="";if(!t.ashow)return[h,y];const sh=Math.max(40,subH(t)),off=t.auto==="off",W=480;
+ t.rows.forEach((r,i)=>{const v0=r.steps?r.steps[0][1]:r.pts[0][1];
+  if(r.hid)return;const sh=r.h??48,fz=fzr(t,r);const lane=r.steps?r.steps.map((st,k)=>{const b=r.steps[k+1]?r.steps[k+1][0]:8;return `<span class="tstep" style="left:${st[0]*60}px;width:${(b-st[0])*60-2}px;--c:var(--t${t.c})">${esc(st[1])}</span>`}).join("")
+   :`<svg class="tauto ${off||r.byp?"off":""}" viewBox="0 0 ${W} 100" preserveAspectRatio="none" style="width:${W}px;--c:var(--t${t.c})"><path d="${r.pts.map(([x,v],k)=>`${k?"L":"M"}${x*60} ${(10+(1-plotY(r,v))*80).toFixed(1)}`).join("")}"/></svg>`+r.pts.map(([x,v])=>`<i class="tpt" style="left:${x*60}px;top:${Math.round((10+(1-plotY(r,v))*80)/100*sh)}px;--c:var(--t${t.c})"></i>`).join("");
+  h+=`<div class="trow sub auto ${fz?"frz":""}" data-t="${t.id}" style="top:${y}px;height:${sh}px"><div class="thd subh" style="width:${S.W}px;padding-left:${8+(t.d+1)*IND+4}px;padding-right:${fit(S.W).lv+10}px">${bars(t,1)}<button class="tadot ${r.byp?"off":""}" data-k="abyp" data-i="${i}" title="${fz?"frozen: this row is baked into the render. Unfreeze to change it":r.byp?"switch this row on":"bypass this row: the parameter stays where it is"}"></button><button class="tnm tkn tpar" data-k="apar" data-i="${i}" title="${esc(r.n)}: choose the parameter" style="--lc:${Math.max(1,Math.floor((sh-2)/20))}"><span class="tpn">${esc(r.n)}</span>${ic("down","s")}</button>${fz?`<span class="tl gap afz" title="frozen: baked into the render">${ic("freeze")}</span>`:`<button class="tl r ${r.arm?"on":""}" data-k="aarm" data-i="${i}" title="arm this row for writing">W</button>`}<button class="tk ahide" data-k="ahide" data-i="${i}" title="hide this row">×</button><span class="tav ${r.byp?"off":""}" data-k="aval" data-i="${i}" style="width:${fit(S.W).lv}px" title="drag: the value at the playhead"><i style="width:${(plotY(r,r.cur??(r.steps?0.5:v0))*100).toFixed(0)}%;--c:var(--t${t.c})"></i></span>${sh>=40?`<span class="tval ${off||r.byp?"off":""}">${esc(valT(r,r.cur??v0))}</span>`:""}</div><i class="tgrip" data-k="sgrip" data-w="auto" data-i="${i}"></i><div class="tlane" style="left:${S.W}px">${lane}</div></div>`;y+=sh});
+ h+=`<div class="trow sub auto add" data-t="${t.id}" style="top:${y}px;height:24px"><div class="thd subh" style="width:${S.W}px;padding-left:${8+(t.d+1)*IND+4}px">${bars(t,1)}<button class="tadd2" data-k="aadd">+ Add automation</button>${(()=>{const n=t.rows.filter(r=>r.hid&&has(r)).length;return t.rows.length?`<button class="tadd2 tshow ${n?"":"none"}" data-k="ashowall" title="${n?"show every row of this track that has points":"every row with points is showing"}">Show all${n?` · ${n} hidden`:""}</button>`:""})()}</div></div>`;y+=24;
+ return[h,y]}
+function render(){const ae=document.activeElement;S.focus=S.focus||(ae&&ae.classList&&ae.classList.contains("tsearch"));let y=0,h="";
+ for(const t of T){if(!visible(t))continue;const rh=rowH(t);
+  h+=`<div class="trow ${t.folder?"fold":""}" data-t="${t.id}" style="top:${y}px;height:${rh}px">${header(t,rh)}${lane(t,rh)}<i class="tgrip" data-k="grip"></i></div>`;y+=rh;
+  const[th,ny]=takeRows(t,y);h+=th;y=ny;const[ah,ay]=autoRows(t,y);h+=ah;y=ay}
+ {const n=T.filter(t=>t.hidden).length;if(n){h+=`<div class="trow tfoot" style="top:${y}px;height:24px"><div class="thd" style="width:${S.W}px;padding-left:12px"><button class="tadd2" data-k="showall" title="show every hidden track again">Show all · ${n} hidden</button></div></div>`;y+=24}}
+ h+=`<i class="tedge ${S.drag&&S.drag.k==="width"?"on":""}" data-k="width" style="left:${S.W-3}px;height:${y}px"></i>`;
+ if(S.drag&&S.drag.k==="fxmove"&&S.drag.moved)h+=`<span class="tghost" style="left:${S.drag.x}px;top:${S.drag.y}px">${esc(S.drag.f.n)}${S.drag.copy?" +":""}</span>`;
+ root.style.height=y+"px";root.innerHTML=h;root.querySelectorAll(".tln.two").forEach(more);root.querySelectorAll(".tall,.tpn,.tq.wide,.tadd2,.tkn small,.tin>span,.tin,.tnm").forEach(e=>{e.style.flexBasis="";const w=e.getBoundingClientRect().width;if(w%1)e.style.flexBasis=Math.ceil(w)+"px"});pop();
+ const f=fit(S.W);read.textContent=`width ${S.W} · ${f.up?"line two on line one":f.pan?"pan shown":"pan gone"} · level ${f.lv<20?"a meter":f.lv+" pt"}`}
+// What wrapped past the lines the row shows gets a "+n" at the end of the last line shown; a click makes the row tall enough.
+function more(l){const kids=[...l.children],top=kids.length&&kids[0].getBoundingClientRect().top,lim=top+(l.classList.contains("three")?41:20);
+ const out=kids.findIndex(k=>k.getBoundingClientRect().bottom>lim+.5);if(out<0)return;
+ const m=document.createElement("button");m.className="tq tmore";m.dataset.k="more";let at=out;l.insertBefore(m,kids[at]);
+ while(at>0&&m.getBoundingClientRect().bottom>lim+.5){at--;l.insertBefore(m,kids[at])}
+ const n=kids.length-at;m.textContent="+"+n;m.title=`${n} more on the next line: click to make the row ${l.classList.contains("three")?"taller":"68 tall"}`;
+ while(at>0&&m.getBoundingClientRect().bottom>lim+.5){at--;l.insertBefore(m,kids[at]);m.textContent="+"+(kids.length-at)}}
+function pop(){if(!S.pop)return;const t=by(S.pop.t),b=S.pop.k==="add"?root.querySelector(`.trow.add[data-t="${t.id}"] [data-k="aadd"]`):S.pop.k==="par"?root.querySelectorAll(`.trow.auto[data-t="${t.id}"] [data-k="apar"]`)[S.pop.i]||root.querySelector(`.trow.auto[data-t="${t.id}"] [data-k="apar"]`):root.querySelector(`.trow[data-t="${t.id}"]:not(.sub) [data-k="${S.pop.k}"]`);if(!b){S.pop=null;return}
+ const d=document.createElement("div");d.className="tpop";d.dataset.t=t.id;const rr=root.getBoundingClientRect(),br=b.getBoundingClientRect();
+ if(S.pop.k==="par"){d.innerHTML=`<b>${esc(t.name)} · automate</b>${Object.keys(PARS).filter(n=>!t.rows.some((r,j)=>r.n===n&&j!==S.pop.i)).map(n=>`<span class="tpick" data-k="ppick" data-n="${esc(n)}">${esc(n)}</span>`).join("")}<em class="tdel" data-k="adel">Delete this row and its points</em>`}
+ else if(S.pop.k==="pin"){d.innerHTML=`<b>${esc(t.name)} · conversations</b><span class="tpick">Bar 5 · “Double this line in the last chorus?” <small>· 1 reply</small></span><em class="tadd">+ Add a comment</em>`}
+ else if(S.pop.k==="in"){d.innerHTML=`<b>${esc(t.name)} · input</b>${inList(t)}`}
+ else if(S.pop.k==="add"){const left=Object.keys(PARS).filter(n=>!t.rows.some(r=>r.n===n));const hid=t.rows.filter(r=>r.hid&&has(r));d.innerHTML=`${hid.length?`<b>${esc(t.name)} · hidden, with points</b>${hid.map(r=>`<span class="tpick" data-k="ashow1" data-i="${t.rows.indexOf(r)}">${esc(r.n)}</span>`).join("")}<span class="tpick" data-k="ashowall">Show all</span>`:""}<b>${esc(t.name)} · add automation</b>${left.map(n=>`<span class="tpick" data-k="apick" data-n="${esc(n)}">${esc(n)}</span>`).join("")||"<em>Everything is automated</em>"}`}
+ else if(S.pop.k==="fx"){d.innerHTML=`${icy(t)?`<em class="frzn">Frozen${icyBy(t)?` with ${esc(icyBy(t).name)}`:""}: the chain plays as rendered audio. Unfreeze to change it.</em>`:""}<b class="thead">${esc(t.name)} · fx${t.fx.length?`<span class="tall ${t.fxoff?"off":""}" data-k="fxall"><i class="tdot"></i>${t.fxoff?"all bypassed":"chain on"}</span>`:""}</b>${t.fx.length?"":`<em>No fx yet</em>`}${t.fx.map((f,i)=>`<span class="tfx ${f.on?"":"off"} ${t.fxoff||icy(t)?"dim":""} ${S.drag&&S.drag.k==="fxmove"&&S.drag.over===i&&S.drag.t===t?"mark":""}" data-k="fxitem" data-i="${i}"><i class="tdot" data-k="fxon" data-i="${i}" title="bypass"></i><span>${esc(f.n)}</span><i class="trm" data-k="fxrm" data-i="${i}" title="remove">×</i></span>`).join("")}${S.q!=null?`<input class="tsearch" placeholder="Find a plug-in" value="${esc(S.q)}"><div class="tres">${res(S.q)}</div>`:icy(t)?"":`<em class="tadd" data-k="fxadd">+ Add fx</em>`}`}
+ else{const r=rx(t);d.innerHTML=`<b>${esc(t.name)} · io</b>${t.input?`<div class="tr"><small>In</small><span class="${t.arm?"live":""} tpick" data-k="in2" title="click to pick another input">${ic("input")} ${esc(t.input)}${t.arm?" · armed":""}</span></div>${S.pop.sub==="in"?`<div class="tr"><small></small><div class="tres">${inList(t)}</div></div>`:""}`:""}${r.length?`<div class="tr"><small>Gets</small><span class="rxl">${r.map(x=>esc(x.name)).join(", ")}</span></div>`:""}
+  <div class="tr"><small>Sends</small><div class="tsends">${t.sends.map((s,i)=>`<span class="tsend ${s.on?"":"off"}"><i class="tdot" data-k="son" data-i="${i}"></i><span class="tto" data-to="${s.to}">→ ${esc(by(s.to).name)}</span><span class="tlv slv ${S.drag&&S.drag.k==="slvl"&&S.drag.t===t&&S.drag.i===i?"held":""}" data-k="slvl" data-i="${i}" title="${dbT(s.lvl)} dB: drag to set the send level"><i data-ms="${t.id}:${i}" style="width:${(toPos(s.on?(L[t.id]??-150)+s.lvl:-150)*100).toFixed(1)}%;background-size:96px 100%"></i><s style="left:${Math.round(toPos(s.lvl)*96)}px"></s><b>${dbT(s.lvl)}</b></span><i class="trm" data-k="srm" data-i="${i}" title="remove">×</i></span>`).join("")}${S.q!=null?`<div class="tres">${dests(t)}</div>`:`<em class="tadd" data-k="sadd">+ Add a send</em>`}</div></div>
+  <div class="tr"><small>Out</small><span class="tsend"><button class="tph ${t.phase?"on":""}" data-k="phase" title="${t.phase?"polarity inverted: click to put it back":"invert the polarity"}"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.2"/><path d="M10.2 1.8 1.8 10.2"/></svg></button><span class="tto" ${t.par?`data-to="${t.par}"`:""}>→ ${esc(outOf(t))}</span><span class="tlv slv ${S.drag&&S.drag.k==="vol"&&S.drag.t===t?"held":""}" data-k="vol" title="${dbT(t.vol)} dB: the track's level, the same as in its header"><i data-mo="${t.id}" style="width:${(toPos(L[t.id]??-150)*100).toFixed(1)}%;background-size:96px 100%"></i><s style="left:${Math.round(toPos(t.vol)*96)}px"></s><b>${dbT(t.vol)}</b></span><i class="trm" style="visibility:hidden">×</i></span></div>`}
+ const x=Math.min(br.left-rr.left,root.clientWidth-240);d.style.left=Math.max(0,x)+"px";root.appendChild(d);d.querySelectorAll(".tall,.tsend>span:not(.tlv),.tfmt").forEach(e=>{const w=e.getBoundingClientRect().width;if(w%1)e.style.flexBasis=Math.ceil(w)+"px"});let top=br.bottom-rr.top+4;if(top+d.offsetHeight>root.clientHeight)top=Math.max(0,br.top-rr.top-d.offsetHeight-4);d.style.top=top+"px";
+ const inp=d.querySelector(".tsearch");if(inp&&S.focus){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}S.focus=false}
+const res=q=>PLUGS.filter(n=>n.toLowerCase().includes(q.toLowerCase())).slice(0,6).map(n=>`<span data-k="fxpick" data-n="${esc(n)}">${esc(n)}</span>`).join("")||"<em>Nothing found</em>";
+const dests=t=>T.filter(x=>x!==t&&(x.bus||x.folder)&&!anc(t).includes(x)&&!t.sends.some(s=>s.to===x.id)).map(x=>`<span data-k="spick" data-id="${x.id}">→ ${esc(x.name)}</span>`).join("")||"<em>Nothing left to send to</em>";
+const tOf=el=>{const r=el.closest("[data-t]");return r&&by(r.dataset.t)};
+root.addEventListener("input",e=>{if(e.target.classList.contains("tsearch")){S.q=e.target.value;e.target.parentNode.querySelector(".tres").innerHTML=res(S.q)}});
+root.addEventListener("keydown",e=>{if(e.target.classList.contains("tsearch")){if(e.key==="Escape"){S.q=null;render()}if(e.key==="Enter"){const f=e.target.parentNode.querySelector("[data-k=fxpick]");if(f){by(S.pop.t).fx.push(F(f.dataset.n));S.q=null;S.focus=false;render()}}}});
+root.addEventListener("pointerover",e=>{const io=e.target.closest('[data-k="io"]'),id=io&&tOf(io).id;if(id!==S.hov&&!S.drag){S.hov=id||null;render()}});
+// In the io list, a send's or the output's name outlines the track it goes to.
+root.addEventListener("pointerover",e=>{const to=e.target.closest&&e.target.closest("[data-to]");root.querySelectorAll(".thd.aim").forEach(x=>x.classList.remove("aim"));if(to){const r=root.querySelector(`.trow[data-t="${to.dataset.to}"]:not(.sub) .thd`);if(r)r.classList.add("aim")}});
+root.addEventListener("pointerdown",e=>{if(e.target.classList.contains("tsearch"))return;const el=e.target.closest("[data-k]");
+ if(!el){if(!e.target.closest(".tpop")){S.pop=null;S.q=null;render()}return}const k=el.dataset.k,t=tOf(el),i=+el.dataset.i;S.focus=false;
+ if(t&&!el.closest(".tpop"))S.sel=t.id;
+ const cap=()=>{root.setPointerCapture(e.pointerId);e.preventDefault()};
+ if(k==="grip"){S.drag={k,t,y0:e.clientY,h0:rowH(t)};cap();return}
+ if(k==="sgrip"){const take=el.dataset.w==="take",get=take?()=>(t.th||{})[i]??subH(t):()=>t.rows[i].h??48,set=take?v=>{(t.th=t.th||{})[i]=v}:v=>{t.rows[i].h=v};S.drag={k,y0:e.clientY,h0:get(),set,lo:take?18:24};cap();return}
+ if(k==="width"){S.drag={k,x0:e.clientX,w0:S.W};cap();render();return}
+ if(t&&el.closest(".trow.auto.frz")&&["aval","abyp","aarm","apar"].includes(k)){render();return}
+ if(k==="aval"){const r=t.rows[i],w=el.getBoundingClientRect().width;S.drag={k,t,r,x0:e.clientX,p0:plotY(r,r.cur??(r.steps?.5:r.pts[0][1])),w:Math.max(w,40)};cap();render();return}
+ if(k==="slvl"){const r=el.getBoundingClientRect();S.drag={k,t,i,x0:e.clientX,p0:toPos(t.sends[i].lvl),w:Math.max(r.width,60)};cap();render();return}
+ if(k==="vol"){const r=el.getBoundingClientRect();S.drag={k,t,x0:e.clientX,y0:e.clientY,p0:toPos(t.vol),w:Math.max(r.width,60),thin:r.width<20,hh:Math.max(r.height,30)};cap();render();return}
+ if(k==="pan"){S.drag={k,t,y0:e.clientY,p0:t.pan};cap();render();return}
+ if(k==="fxitem"){S.drag={k:"fxmove",t,i,f:t.fx[i],x0:e.clientX,y0:e.clientY,copy:e.altKey};cap();return}
+ if(k==="mute")t.mute=!t.mute;else if(k==="solo")t.solo=!t.solo;else if(k==="arm"){t.arm=!t.arm;if(!t.arm)t.mon=false}
+ else if(k==="fold"){t.open=!t.open;if(e.altKey)desc(t).forEach(x=>{if(x.folder)x.open=t.open})}
+ else if(k==="mon")t.mon=!t.mon;else if(k==="lanes")t.lanes=!t.lanes;else if(k==="freeze")t.frozen=!t.frozen;else if(k==="group")t.group=!t.group;else if(k==="lsolo")t.heard=t.heard===i?null:i;
+ else if(k==="arows"){t.ashow=!t.ashow;if(t.ashow)(t.rows||[]).forEach(r=>delete r.hid)}else if(k==="abyp")t.rows[i].byp=!t.rows[i].byp;else if(k==="aarm")t.rows[i].arm=!t.rows[i].arm;else if(k==="ahide"){t.rows[i].hid=1;if(t.rows.every(r=>r.hid)){t.ashow=false;t.rows.forEach(r=>delete r.hid)}}else if(k==="ashowall"){t.rows.forEach(r=>{if(has(r))delete r.hid});S.pop=null}else if(k==="ashow1"){delete t.rows[i].hid;if(!t.rows.some(r=>r.hid))S.pop=null}else if(k==="in2"){S.pop={t:t.id,k:"io",sub:S.pop&&S.pop.sub==="in"?null:"in"};render();return}else if(k==="inpick"){t.input=el.dataset.n;S.pop=null}else if(k==="aadd"){S.pop={t:t.id,k:"add"};S.q=null;render();return}else if(k==="apick"){t.rows.push({n:el.dataset.n,...JSON.parse(JSON.stringify(PARS[el.dataset.n]))});S.pop=null;render();return}else if(k==="adel"){t.rows.splice(S.pop.i,1);S.pop=null;if(!t.rows.length)t.ashow=true;render();return}else if(k==="apar"){S.pop={t:t.id,k:"par",i};S.q=null;render();return}else if(k==="ppick"){const r=t.rows[S.pop.i],o=PARS[el.dataset.n];Object.keys(r).forEach(x=>{if(!["byp","arm"].includes(x))delete r[x]});Object.assign(r,JSON.parse(JSON.stringify(o)),{n:el.dataset.n});S.pop=null;render();return}else if(k==="auto")t.auto={read:"touch",touch:"write",write:"off",off:"read"}[t.auto];
+ else if(k==="more"){t.own=rowH(t)<68?68:rowH(t)+21}else if(k==="inst")t.instw=!t.instw;else if(k==="fmt")t.stereo=!t.stereo;else if(k==="phase")t.phase=!t.phase;else if(k==="showall")T.forEach(x=>delete x.hidden);
+ else if(k==="fx"||k==="io"||k==="in"||k==="pin"){S.pop=S.pop&&S.pop.t===t.id&&S.pop.k===k?null:{t:t.id,k};S.q=null}
+ else if(k==="clip")delete CL[t.id];else if(k==="fxall"){if(!icy(t))t.fxoff=!t.fxoff}else if(k==="fxon")t.fx[i].on=!t.fx[i].on;else if(k==="fxrm")t.fx.splice(i,1);
+ else if(k==="fxadd"){S.q="";S.focus=true;render();e.preventDefault();return}
+ else if(k==="fxpick"){t.fx.push(F(el.dataset.n));S.q=null}
+ else if(k==="son")t.sends[i].on=!t.sends[i].on;else if(k==="srm")t.sends.splice(i,1);
+ else if(k==="sadd")S.q="";else if(k==="spick"){t.sends.push({to:el.dataset.id,lvl:-12,on:true});S.q=null}
+ if(!el.closest(".tpop")&&k!=="fx"&&k!=="io"&&k!=="in"&&k!=="pin")S.pop=null;
+ render()});
+root.addEventListener("pointermove",e=>{const d=S.drag;if(!d)return;
+ if(d.k==="grip")d.t.own=snapH(clamp(Math.round(d.h0+e.clientY-d.y0),24,120));
+ else if(d.k==="sgrip")d.set(snapH(clamp(Math.round(d.h0+e.clientY-d.y0),d.lo,120)));
+ else if(d.k==="width")S.W=clamp(Math.round(d.w0+e.clientX-d.x0),MIN_W,MAX_W);
+ else if(d.k==="aval"){const q=clamp(d.p0+(e.clientX-d.x0)/d.w,0,1),r=d.r;r.cur=r.steps?r.steps[Math.min(r.steps.length-1,Math.floor(q*r.steps.length))][1]:r.gain?Math.round((q*24-18)*10)/10:q}
+ else if(d.k==="slvl")d.t.sends[d.i].lvl=Math.round(toDb(d.p0+(e.clientX-d.x0)/d.w)*10)/10;
+ else if(d.k==="vol")d.t.vol=Math.round(toDb(d.p0+(d.thin?(d.y0-e.clientY)/d.hh:(e.clientX-d.x0)/d.w))*10)/10;
+ else if(d.k==="pan")d.t.pan=clamp(Math.round(d.p0-(e.clientY-d.y0)),-100,100);
+ else if(d.k==="fxmove"){if(Math.hypot(e.clientX-d.x0,e.clientY-d.y0)<4&&!d.moved)return;d.moved=true;d.copy=e.altKey;const rr=root.getBoundingClientRect();d.x=e.clientX-rr.left+8;d.y=e.clientY-rr.top+8;
+  const under=document.elementsFromPoint(e.clientX,e.clientY),it=under.find(x=>x.dataset&&x.dataset.k==="fxitem"),row=under.find(x=>x.classList&&x.classList.contains("trow")&&!x.classList.contains("sub"));
+  d.over=it?+it.dataset.i:null;S.drop=!it&&row&&row.dataset.t!==d.t.id?row.dataset.t:null}
+ render()});
+root.addEventListener("pointerup",()=>{const d=S.drag;if(!d)return;
+ if(d.k==="fxmove"&&d.moved){if(S.drop){const to=by(S.drop);to.fx.push(F(d.f.n,d.f.on));if(!d.copy)d.t.fx.splice(d.i,1);S.sel=to.id}
+  else if(d.over!=null&&d.over!==d.i){const[f]=d.t.fx.splice(d.i,1);d.t.fx.splice(d.over,0,f)}}
+ S.drag=null;S.drop=null;render()});
+root.addEventListener("dblclick",e=>{const el=e.target.closest("[data-k=grip]");if(el){delete tOf(el).own;render()}});
+root.addEventListener("wheel",e=>{if(!e.altKey)return;e.preventDefault();S.H=clamp(S.H-Math.sign(e.deltaY)*2,24,120);T.forEach(t=>delete t.own);render()},{passive:false});
+document.querySelectorAll("#tp [data-h]").forEach(b=>b.onclick=()=>{S.H=+b.dataset.h;T.forEach(t=>delete t.own);render()});
+document.querySelectorAll("#tp [data-a]").forEach(b=>b.onclick=()=>{T.forEach(t=>{if(t.rows.length){t.ashow=b.dataset.a==="1";if(t.ashow)anc(t).forEach(a=>a.open=1)}});render()});
+document.querySelectorAll("#tp [data-w]").forEach(b=>b.onclick=()=>{S.W=+b.dataset.w;render()});
+document.getElementById("tpSnap").onchange=e=>S.snap=e.target.checked;
+const PK={};// the loudest of the last 2 s: it holds, then falls
+setInterval(()=>{for(const t of T){const src=t.folder?desc(t).filter(k=>!k.folder):[t];const live=src.some(k=>!k.mute&&k.base!=null)||t.bus;
+  const v=t.mute||!live?-150:(t.base??-9)+t.vol+Math.random()*6-3+(Math.random()<.004?12:0);L[t.id]=Math.max(v,L[t.id]-3);{const now=performance.now(),k=PK[t.id]||(PK[t.id]={db:-150,at:0});if(L[t.id]>=k.db){k.db=L[t.id];k.at=now}else if(now-k.at>2000)k.db=Math.max(L[t.id],k.db-1.35);const e=root.querySelector(`[data-p="${t.id}"]`);if(e){const q=toPos(k.db);e.style.setProperty("--k",(q*100).toFixed(1)+"%");e.style.background=q<.52?"var(--meter)":q<.7?"#e3bd55":q<.84?"#f08a3c":"#e5484d";e.style.opacity=k.db<=-100?0:1}}if(v>0&&!CL[t.id]){CL[t.id]=1;const c=root.querySelector(`[data-c="${t.id}"]`);if(c)c.classList.add("on")}const m=root.querySelector(`[data-m="${t.id}"]`);if(m){const q=(toPos(L[t.id])*100).toFixed(1)+"%";m.style.width=q;m.style.setProperty("--h",q)}{const o=root.querySelector(`[data-mo="${t.id}"]`);if(o)o.style.width=(toPos(L[t.id])*100).toFixed(1)+"%"}t.sends.forEach((s,i)=>{const e=root.querySelector(`[data-ms="${t.id}:${i}"]`);if(e)e.style.width=(toPos(s.on?L[t.id]+s.lvl:-150)*100).toFixed(1)+"%"})}},90);
+render();
+document.getElementById("tpIcons").innerHTML=[["fx","fx: the chain, opened as a list","a rack: one unit lit for each fx that runs, up to three; the whole rack dim while the chain is bypassed or the track is frozen",3],["io","io: input, sends and output","in above, out below: the upper arrow turns green when the track gets a send, red when armed; the lower one amber while it sends"],["auto","automation: its mode, its rows","a curve through points"],["lanes","take lanes","takes stacked, offset as recorded"],["input","the input, on an armed track","a signal into a jack"],["mon","monitor the input","headphones"],["folder","a folder (the triangle opens it)","for the menu and the track list"],["freeze","freeze: render the chain (or a folder’s sub-mix) to audio","a snowflake; pale on tracks inside a frozen folder"],["group","edit as one, on a folder","four blocks, filled in the folder’s colour when on"],["inst","the instrument’s window","keys"],["mono","format: mono","one circle"],["stereo","format: stereo","two circles through each other"],["pin","the track’s comments","a speech bubble"]].map(([n,a,b,x])=>`<div><span class="big">${ic(n,"",x)}</span><b>${a}</b><small>${b}</small></div>`).join("");
+}
+
+</script>
+<script>
+{
+const C={cu:"var(--t1)",re:"#56c7b6",lo:"var(--t3)",mo:"var(--accent)"};
+const ch=(t,c="")=>`<span class="ch ${c}">${t}</span>`;
+const nm=t=>ch(t,"n"),b=t=>ch(t,"m");
+const R=ch("R","m r"),fad=ch("","f"),knob=ch("","k"),lv=ch("","lv");
+const I=n=>ch(window.moodyIcon(n),"i");
+const g=(t,why)=>`<span class="ch ghost" title="${why}">${t}</span>`;
+// what each shows at 24, 46 and 90 pt: a list of lines
+const ladder={
+ cu:{h:"Cubase 14",s:"rows wrap; too narrow clips the end",at:{
+  24:[[b("M"),b("S"),nm("Bass DI")]],
+  46:[[b("M"),b("S"),nm("Bass DI")],[ch("pic"),R,ch("mon"),ch("e"),ch("io"),ch("R"),ch("W"),ch("lanes")]],
+  90:[[b("M"),b("S"),nm("Bass DI")],[ch("pic"),R,ch("mon"),ch("e"),ch("io"),ch("R"),ch("W"),ch("lanes")],[ch("track picture grows here","ghost")]]}},
+ re:{h:"REAPER 7",s:"theme rules; narrow rewraps",at:{
+  24:[[R,nm("Bass DI"),knob,b("M"),b("S"),ch("route"),ch("FX")]],
+  46:[[R,nm("Bass DI"),knob,b("M"),b("S"),ch("route"),ch("FX")],[knob,ch("trim"),ch("ø")]],
+  90:[[R,nm("Bass DI"),knob,b("M"),b("S"),ch("route"),ch("FX")],[knob,ch("trim"),ch("ø")],[g("monitor, input, input FX","only when armed")]]}},
+ lo:{h:"Logic Pro 13",s:"steps by height; width drops pan, then volume",at:{
+  24:[[ch("♪"),b("M"),b("S"),R,b("I"),nm("Bass DI"),ch("●")]],
+  46:[[ch("♪"),nm("Bass DI"),fad,knob],[ch("",""),b("M"),b("S"),R,b("I")]],
+  90:[[ch("♪"),nm("Bass DI"),fad,knob],[ch("",""),b("M"),b("S"),R,b("I")],[ch("icon grows into this space","ghost")]]}},
+ mo:{h:"Moody proposal",s:"height alone; level block at the end",at:{
+  24:[[nm("Bass DI"),b("M"),b("S"),R,knob]],
+  46:[[nm("Bass DI"),b("M"),b("S"),R,knob],[I("fx"),I("io"),ch(window.moodyIcon("auto")+"read","i w"),ch(window.moodyIcon("lanes")+"3","i w")]],
+  90:[[nm("Bass DI"),b("M"),b("S"),R,knob],[I("fx"),I("io"),ch(window.moodyIcon("auto")+"read","i w"),ch(window.moodyIcon("lanes")+"3","i w")]]}}
+};
+// with two take lanes shown
+const lanes={
+ cu:{stack:[{h:46,lines:ladder.cu.at[46].map(l=>l.map(c=>c===ch("lanes")?ch("lanes","on"):c))},{h:22,sub:1,lines:[[b("S"),nm("Lane 1")]]},{h:22,sub:1,lines:[[b("S"),nm("Lane 2")]]}]},
+ re:{stack:[{h:92,wide:1,lines:ladder.re.at[46],col:[ch("▾"),ch("1 ●"),ch("2 ●","on")]}]},
+ lo:{stack:[{h:92,lines:[[g("take folder: not checked","not checked in Logic")]]}]},
+ mo:{stack:[{h:46,lines:ladder.mo.at[46]},{h:22,sub:1,lines:[[nm("Take 1"),b("S")]]},{h:22,sub:1,lines:[[nm("Take 2"),b("S")]]}]}
+};
+const keys=["cu","re","lo","mo"];
+let h=`<div></div>`+keys.map(k=>`<div class="lhead" style="--c:${C[k]}">${ladder[k].h}<small>${ladder[k].s}</small></div>`).join("");
+for(const px of [24,46,90]){
+ h+=`<div class="lh">${px}</div>`;
+ h+=keys.map(k=>{const lines=ladder[k].at[px];const tight=px<30?"gap:0;padding-block:0;justify-content:center":"";
+  return `<div class="hd ${k!=="lo"?"pad":""}" style="--c:${C[k]};height:${px}px;${tight}">${lines.map(l=>`<div class="ln">${l.join("")}</div>`).join("")}${k!=="lo"?lv:""}</div>`}).join("");
+}
+h+=`<div class="lh">lanes</div>`;
+h+=keys.map(k=>`<div class="stack">${lanes[k].stack.map(e=>{const meter=k!=="lo"&&!e.sub;
+  return `<div class="hd ${meter?"pad":""} ${e.sub?"sub":""} ${e.wide?"wide":""}" style="--c:${C[k]};height:${e.h}px;${e.sub?"gap:0;padding-block:0":""}">${e.lines.map(l=>`<div class="ln">${l.join("")}</div>`).join("")}${e.col?`<div class="lanecol">${e.col.join("")}</div>`:""}${meter?lv:""}</div>`}).join("")}</div>`).join("");
+document.getElementById("lgrid").innerHTML=h;
+}
+</script>
+</body>
+</html>
