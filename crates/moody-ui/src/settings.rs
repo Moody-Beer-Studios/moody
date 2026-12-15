@@ -191,6 +191,20 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         one of &["on", "off"], "on"
     ),
     setting!(
+        "Timeline",
+        "invert_zoom_horizontal",
+        "Invert horizontal zoom",
+        "Whether ⌘-scrolling up zooms time in rather than out, in the timeline and the Editor; a pinch stays as the fingers go",
+        one of &["on", "off"], "off"
+    ),
+    setting!(
+        "Timeline",
+        "invert_zoom_vertical",
+        "Invert vertical zoom",
+        "Whether ⌥⌘-scrolling up makes the tracks, the Editor's rows or its waveform taller rather than shorter; a pinch stays as the fingers go",
+        one of &["on", "off"], "off"
+    ),
+    setting!(
         "Recording",
         "post_roll",
         "Post-roll",
