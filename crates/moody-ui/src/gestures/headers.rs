@@ -74,17 +74,17 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[SOLO], Click, PLAIN, "Toggles solo on the track, or on all selected tracks when it is one of them; an unselected track becomes the selection first. On the press, so a swipe can carry on."),
     on(&[SOLO], Click, Keys::held(CMD).free(ALT | CTRL), "Solos this track alone: every other track's solo goes off, as one undo step. The selection stays as it is."),
     on(&[ARM], Click, SWITCHED, "Toggles record-arm on that track alone and leaves the selection of tracks as it is. On the press, so a swipe can carry on; ⌘ is a plain press here.")
-        .when("Not on a click track, and not on a frozen one: its room stays empty, so the columns keep their place"),
+        .when("Not on a click track, not on a frozen one and not on a track inside a frozen folder: its room stays empty, so the columns keep their place"),
     on(&[AS_ONE], Click, PLAIN, "Toggles whether the tracks inside the folder are edited as one, on all selected tracks when it is one of them; an unselected folder becomes the selection first.")
         .when("On a folder, among the buttons of line 2"),
-    on(&[FREEZE], Click, PLAIN, "Freezes the selected tracks, thaws them when all are frozen, or stops a freeze or a render in place that is under way; an unselected track becomes the selection first.")
-        .when("Among the buttons of line 2, in a row at least 46 points high; not while the track is armed by its R. A track armed only because it is selected keeps it, and freezing disarms it"),
+    on(&[FREEZE], Click, PLAIN, "Freezes the selected tracks, thaws them when all are frozen, or stops a freeze or a render in place that is under way; an unselected track becomes the selection first. A folder freezes with every track inside it, and thaws with them. On a track inside a frozen folder the press only selects: its snowflake is pale, the folder is the one to unfreeze, and the tooltip and the status line name it.")
+        .when("Among the buttons of line 2, in a row at least 46 points high; not while the track is armed by its R. A track armed only because it is selected keeps it, and freezing disarms it, as it does the tracks inside a folder"),
     on(&[INSTRUMENT], Click, PLAIN, "Opens the window of that track's instrument plug-in; an unselected track becomes the selection first.")
         .when("Among the buttons of line 2, on a track with an instrument plug-in"),
     on(&[FX], Click, PLAIN, "Opens the list of that track's fx under the button, or closes it when it is that track's that is open; an unselected track becomes the selection first.")
-        .when("First of the buttons of line 2; not on a click track. Its rack lights a unit for each fx that runs, up to three, and is dim, border and all, while the chain is bypassed or the track is frozen"),
-    on(&[FX_DOT], Click, PLAIN, "Bypasses that track's whole fx chain, or switches it back on, as one undo step: each fx keeps its own switch for when the chain comes back. An unselected track becomes the selection first. On a frozen track the press only selects: its chain plays as rendered audio, and the tooltip says so.")
-        .when("Right after the fx button, on a track whose chain is not empty; it wraps with the button. Green while the chain is on, an amber ring while it is bypassed, grey on a frozen track"),
+        .when("First of the buttons of line 2; not on a click track. Its rack lights a unit for each fx that runs, up to three, and is dim, border and all, while the chain is bypassed, the track is frozen or it is inside a frozen folder"),
+    on(&[FX_DOT], Click, PLAIN, "Bypasses that track's whole fx chain, or switches it back on, as one undo step: each fx keeps its own switch for when the chain comes back. An unselected track becomes the selection first. On a frozen track, and on a track inside a frozen folder, the press only selects: its chain plays as rendered audio, and the tooltip says so.")
+        .when("Right after the fx button, on a track whose chain is not empty; it wraps with the button. Green while the chain is on, an amber ring while it is bypassed, grey on a frozen track and on a track inside a frozen folder"),
     on(&[IO], Click, PLAIN, "Opens the io list under the button: the track's input, what it gets, its sends and its output. A press on the button of the open list closes it; an unselected track becomes the selection first.")
         .when("Line 2, after fx; not on a click track. Its lower arrow is amber while the track sends, its upper green while it gets a send and red while it is armed"),
     on(&[FORMAT], Click, PLAIN, "Switches the selected tracks between mono and stereo, to the opposite of this track's format; an unselected track becomes the selection first.")
@@ -111,7 +111,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[MUTE, SOLO, ARM, AS_ONE, FREEZE, INSTRUMENT, FX, FX_DOT, FORMAT, AUTO_ROWS, AUTO_MODE, MORE, INPUT, MONITOR], Hover, Keys::ANY, "The button lifts. After a rest a tooltip gives its name, its key and its action."),
     // The pan.
     on(&[PAN], Drag, Keys::PLAIN.free(CMD | ALT | CTRL), "Turns the pan knob of that track alone, which becomes the selection, as one undo step: up or right turns it right, 52 points from hard left to hard right, measured from the press; written to its automation lane when that is being written.")
-        .when("Line 1, between R and the level, in a header at least 232 points wide. ⌘ and ⇧ do not select here")
+        .when("Line 1, between R and the level, in a header at least 232 points wide. ⌘ and ⇧ do not select here. Not on a track inside a frozen folder, whose pan is in the folder's files: the press does nothing there, and the tooltip and the status line say where to unfreeze")
         .cursor("ResizeVertical"),
     on(&[PAN], Drag, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Pans ten times finer. ⇧ is read every frame: what was dragged before it went down or up stays, and only what follows goes at the new rate, so the value never jumps."),
     on(&[PAN], Double, Keys::ANY, "Centres the pan of that track, which becomes the selection, at the second press.")
@@ -122,7 +122,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("ResizeVertical"),
     // The level block: the meter and the volume in one.
     on(&[LEVEL], Drag, Keys::PLAIN.free(CMD | ALT | CTRL), "Sets the volume of that track alone, which becomes the selection, as one undo step, to a tenth of a dB: right is louder on the block, up on the thin meter, on the block's law over its width (never less than 60 points; 30 up the meter), measured from the press; written to its automation lane when that is being written.")
-        .when("At the right end of line 1: 64 points wide in a header of 300 or more, 40 from 236, and below that a thin meter the row's height. ⌘ and ⇧ do not select here")
+        .when("At the right end of line 1: 64 points wide in a header of 300 or more, 40 from 236, and below that a thin meter the row's height. ⌘ and ⇧ do not select here. Not on a track inside a frozen folder, whose volume is in the folder's files: the press does nothing there, and the tooltip and the status line say where to unfreeze")
         .cursor("ResizeHorizontal; ResizeVertical on the thin meter"),
     on(&[LEVEL], Drag, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Ten times finer. ⇧ is read every frame: what was dragged before it went down or up stays."),
     on(&[LEVEL], Double, Keys::ANY, "Puts the volume of that track, which becomes the selection, back to 0 dB, at the second press.")

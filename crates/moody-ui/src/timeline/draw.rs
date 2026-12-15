@@ -345,7 +345,12 @@ impl App {
             // A drag that has left it one lane leaves its rows shown, and their colours, until it is let go.
             false => track.items().map(|item| (item.clone(), colour_of(track.lanes[0].id), false)).collect(),
         };
-        let frozen = track.props.freeze.is_some() && !self.freezes.live.contains_key(&track.id);
+        // In its own file, or in that of the frozen folder it is inside, while that plays.
+        let above = self.session.project().frozen_above(track.id).map(|folder| folder.id);
+        let frozen = match above {
+            Some(folder) => !self.freezes.live.contains_key(&folder),
+            None => track.props.freeze.is_some() && !self.freezes.live.contains_key(&track.id),
+        };
         // MIDI among takes is drawn as it plays: a note a cut ended is drawn cut (C-7).
         let played = self.played_for_drawing(track, alone);
         for (item, colour, dim) in &shown {

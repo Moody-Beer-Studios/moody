@@ -18,6 +18,10 @@ use moody_model::{
 };
 use std::collections::{HashMap, HashSet};
 
+/// A send as a frozen folder's files hold it: its id, where it goes, whether it is taken
+/// before the fader and, unless it leaves the folder, its level (as bits) and mute.
+type HeldSend = (SendId, TrackId, bool, Option<(u64, bool)>);
+
 /// A track inside a frozen folder as a transaction began.
 struct Inside {
     props: TrackProps,
@@ -145,7 +149,7 @@ impl Inside {
 
     /// Its sends as the files hold them: of one that leaves the folder, that it is there,
     /// where it is taken and where it goes; its level and mute play after the files.
-    fn held_sends(&self, props: &TrackProps) -> Vec<(SendId, TrackId, bool, Option<(u64, bool)>)> {
+    fn held_sends(&self, props: &TrackProps) -> Vec<HeldSend> {
         let free = |s: &Send| self.leaving.contains(&s.id);
         props.sends.iter().map(|s| (s.id, s.to, s.pre, (!free(s)).then_some((s.gain_db.to_bits(), s.mute)))).collect()
     }

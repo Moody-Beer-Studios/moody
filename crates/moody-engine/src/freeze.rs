@@ -148,7 +148,7 @@ pub fn refusal(project: &Project, track: TrackId) -> Option<String> {
     let senders = all.iter().filter(|o| !ids.contains(&o.id) || within.is_empty());
     let fed = senders.flat_map(|o| o.props.sends.iter().map(move |s| (o, s))).find(|(_, s)| ids.contains(&s.to));
     let every = || std::iter::once(t).chain(within.iter().map(|(t, _)| *t));
-    let other = |o: &Track| (o.id != track).then(|| format!(" to freeze “{name}”")).unwrap_or_else(|| " to freeze it".into());
+    let other = |o: &Track| if o.id != track { format!(" to freeze “{name}”") } else { " to freeze it".into() };
     if let Some((from, send)) = fed {
         if send.to == track {
             return Some(format!("“{name}” is fed by sends, which would be heard twice: it cannot be frozen"));

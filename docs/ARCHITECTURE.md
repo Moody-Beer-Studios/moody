@@ -318,6 +318,15 @@ Decisions:
   which the window hands the engine and renders, and `moody render` builds with
   `freeze::load`. A render's plug-ins (`RenderPlugins`) skip frozen tracks'. Edits are
   refused in `Session::transact` (`moody-core/src/frozen.rs`), from the transaction's ops.
+  A frozen folder (`Freeze::taps`) holds all inside it. Its job is the folder with its
+  tracks, every send that leaves it replaced by one send before the fader from each such
+  track to a track of the job's own; the folder and those tracks are the stems of one
+  pass, so each file has the latency of its own way out dropped. A plan is compiled from
+  `freeze::iced`'s copy of the project: a track inside is frozen to its tap's file (or to
+  none), keeps only its sends that leave the folder, loses every send that reaches it,
+  and its way out goes to a bus no one sums (`Compiler::nowhere`). So it runs no fx and
+  plays no item, and its fader, pan, mute and their lanes act on the tap as they did
+  live. The key of a folder adds, for each track inside, what else its files hold.
 - Devices (`devices.rs`): a `DeviceList` of outputs and inputs (name, channels, rates of
   the usual ones, buffer range, default) and a `Choice` (output, input, rate, buffer by
   name; `None` follows the system), resolved by `pick`, which falls back to the default
@@ -749,7 +758,8 @@ Night Bus/
   not, but for the files of frozen tracks (linked, or copied).
 - **Frozen files** (T-7) are `.moody/freeze/<id>.wav` (`Store::freeze_dir`): cache, as
   they can be made again from the document, which keeps the plug-ins' states. A lost one
-  leaves its track playing live until it is frozen again. Files no track uses any more are
+  leaves its track playing live until it is frozen again (a frozen folder has several, and
+  plays live whole when one is lost). Files no track uses any more are
   not cleaned up yet.
 - **Offline media, relink and collect (S-7, S-8), as built.** A source is offline when its
   file cannot be read, or reads with another rate, channel count or length than the

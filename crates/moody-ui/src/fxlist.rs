@@ -5,7 +5,8 @@
 //! Under the chain, while the track has any, are its sends, as the inspector's.
 //! At its top is the switch of the whole chain ("chain on", "all bypassed"), the same as the
 //! dot beside the header's button; while the chain is off, or the track frozen, its lines
-//! are dim, and a frozen track's list says so at its top and offers no "Add fx".
+//! are dim, and a frozen track's list says so at its top and offers no "Add fx"; so does
+//! the list of a track inside a frozen folder, naming the folder.
 //! It lies over the window under the chip until a line is chosen, the chip is
 //! pressed again, Escape, or a press beside it. `Hung` is that much of it, which the io
 //! list (`iolist.rs`) hangs by too.
@@ -231,7 +232,9 @@ impl App {
         let track = self.fx_list.hung.track()?;
         let props = &self.session.project().track(track)?.props;
         let (chain, sends) = (&props.fx, &props.sends);
-        let frozen = props.freeze.is_some();
+        // In a file of its own, or of the frozen folder it is inside.
+        let inside = self.frozen_in(track).is_some();
+        let frozen = props.freeze.is_some() || inside;
         let below = if sends.is_empty() { 0 } else { sends.len() + 1 };
         let note = if frozen { NOTE_H } else { 0.0 };
         let lines = chain.len() + 1 + usize::from(!frozen) + below;
@@ -256,7 +259,7 @@ impl App {
             rect,
             frozen: frozen.then(|| Rect::from_min_size(rect.min + vec2(0.0, PAD), vec2(WIDTH, NOTE_H))),
             heading,
-            chain: (!chain.is_empty()).then(|| switch(crate::timeline::chain_of(props))),
+            chain: (!chain.is_empty()).then(|| switch(crate::timeline::chain_of(props, inside))),
             rows: rows.collect(),
             add: (!frozen).then(|| row(after)),
             sends_heading: (!sends.is_empty()).then(|| row(first - 1)),
@@ -401,12 +404,17 @@ impl App {
         };
         let left = layout.rect.left() + 10.0;
         if let Some(note) = layout.frozen {
-            let mut job = egui::text::LayoutJob::simple(FROZEN.into(), small.clone(), t.dim, WIDTH - 20.0);
+            // A track inside a frozen folder names it: it is unfrozen there.
+            let says = match self.frozen_in(layout.track) {
+                Some(folder) => format!("Frozen with {folder}: the chain plays as rendered audio. Unfreeze it there."),
+                None => FROZEN.into(),
+            };
+            let mut job = egui::text::LayoutJob::simple(says, small.clone(), t.dim, WIDTH - 20.0);
             job.wrap.max_rows = 2;
             let galley = painter.layout_job(job);
             painter.galley(pos2(left, note.center().y - galley.size().y * 0.5), galley, t.dim);
         }
-        let state = crate::timeline::chain_of(&track.props);
+        let state = crate::timeline::chain_of(&track.props, self.frozen_in(layout.track).is_some());
         let heading = format!("{} · fx", track.props.name);
         let room = layout.chain.map_or(layout.heading.right() - 10.0, |switch| switch.left() - 6.0) - left;
         let galley = crate::scroll::fitted(&painter, &heading, small, t.dim, room);

@@ -248,6 +248,7 @@ pub(crate) struct Facts {
     pub audio: bool,
     /// Its chain has an fx.
     pub chain: bool,
+    /// Frozen, or inside a frozen folder: it cannot be armed.
     pub frozen: bool,
     /// How wide the automation's mode word is; none on a track without automation lanes.
     pub mode_w: Option<f32>,
@@ -485,7 +486,7 @@ impl App {
             by_hand: !self.armed_by_selection(row.track),
             audio: track.is_some_and(|t| !t.takes_midi()),
             chain: track.is_some_and(|t| !t.props.fx.is_empty()),
-            frozen: track.is_some_and(|t| t.props.freeze.is_some()),
+            frozen: track.is_some_and(|t| t.props.freeze.is_some()) || self.frozen_in(row.track).is_some(),
             mode_w: track.filter(|t| !t.automation.lanes.is_empty()).map(|t| button::head_word_width(t.automation.mode.name())),
             instrument: self.instrument_of(row.track).is_some(),
             input_w: track.map_or(0.0, |t| button::head_input_width(&self.input_shown(t))),
@@ -827,7 +828,13 @@ impl App {
         let track = head.track;
         self.press_on(head.place_at(p));
         // The pan, the level and its clip mark are their own whatever is held: ⇧ makes a
-        // drag finer, as on the strip.
+        // drag finer, as on the strip. Inside a frozen folder they are in its files and do
+        // not answer: the status line says where to unfreeze.
+        let mix = head.pan.is_some_and(|r| r.contains(p)) || (head.level.contains(p) && !head.clip.contains(p));
+        if let Some(why) = self.frozen_with(track).filter(|_| mix) {
+            self.message = why;
+            return;
+        }
         if head.pan.is_some_and(|r| r.contains(p)) {
             return self.press_pan(track, p, f.now, None);
         }
@@ -913,7 +920,8 @@ impl App {
             Some(FX_LIST) if plain => self.toggle_fx_list(track, head.fx.unwrap_or(Rect::NOTHING)),
             // Its own track's chain. A frozen track plays its rendered audio: nothing to switch.
             Some(CHAIN) if plain => {
-                if self.session.project().track(track).is_some_and(|t| t.props.freeze.is_none()) {
+                let live = self.frozen_in(track).is_none();
+                if live && self.session.project().track(track).is_some_and(|t| t.props.freeze.is_none()) {
                     self.act(CHAIN, json!({ "track": track.to_string() }));
                 }
             }
@@ -1244,7 +1252,7 @@ impl App {
             // the track is frozen and plays its rendered audio instead.
             let runs = props.fx.iter().filter(|slot| !slot.bypass).count();
             let look = look(r, self.fx_list_of() == Some(track.id));
-            let chain = chain_of(props);
+            let chain = chain_of(props, self.frozen_in(track.id).is_some());
             // Dim, border and all, while nothing of it is heard.
             let asleep = chain != button::Chain::On || (runs == 0 && !props.fx.is_empty());
             let ink = if asleep { self.theme.faint.gamma_multiply(0.45) } else { look.ink };
@@ -1345,13 +1353,33 @@ impl App {
             (solo, "track.toggle_solo"),
             (layout.arm, "track.toggle_arm"),
             (layout.as_one, "track.toggle_edit_as_one"),
-            (layout.freeze, "track.toggle_freeze"),
             (layout.takes, "lanes.toggle"),
             (layout.monitor, "track.toggle_monitor"),
         ];
         for (rect, action) in named {
             if let Some(rect) = rect {
                 self.tip_of(pointer, rect, action);
+            }
+        }
+        let inside = self.frozen_in(track.id);
+        if let Some(rect) = layout.freeze {
+            // What a press does to this track, as it stands.
+            let folder = !track.children.is_empty();
+            let says = match (&inside, track.props.freeze.is_some(), folder) {
+                (Some(above), ..) => format!("Frozen with {above}: unfreeze it there"),
+                (None, true, true) => "Frozen: the folder's whole sub-mix plays as rendered audio. Click to unfreeze".into(),
+                (None, true, false) => "Frozen: the chain is rendered to audio and its fx are off. Click to unfreeze".into(),
+                (None, false, true) => "Freeze the folder: render its tracks and their fx, with its own, to audio".into(),
+                (None, false, false) => "Freeze: render the chain to audio to save CPU".into(),
+            };
+            self.tip(pointer, rect, says, if inside.is_some() { "" } else { "track.toggle_freeze" });
+        }
+        if let Some(above) = &inside {
+            // Its fader and pan are in the folder's files.
+            let says = format!("Frozen with {above}: unfreeze it there");
+            self.tip(pointer, layout.level, says.clone(), "");
+            if let Some(rect) = layout.pan {
+                self.tip(pointer, rect, says, "");
             }
         }
         if let Some(rect) = layout.auto_rows {
@@ -1373,12 +1401,16 @@ impl App {
             self.tip(pointer, rect, name, "");
         }
         if let Some(rect) = layout.fx_dot {
-            let says = match chain_of(&track.props) {
-                button::Chain::Frozen => "Frozen: the chain plays as rendered audio. Unfreeze to switch it",
-                button::Chain::Bypassed => "Switch the chain back on",
-                button::Chain::On => "Bypass the whole chain",
+            let chain = chain_of(&track.props, inside.is_some());
+            let says = match (chain, &inside) {
+                (button::Chain::Frozen, Some(above)) => {
+                    format!("Frozen with {above}: the chain plays as rendered audio. Unfreeze it there")
+                }
+                (button::Chain::Frozen, None) => "Frozen: the chain plays as rendered audio. Unfreeze to switch it".into(),
+                (button::Chain::Bypassed, _) => "Switch the chain back on".to_string(),
+                (button::Chain::On, _) => "Bypass the whole chain".to_string(),
             };
-            self.tip(pointer, rect, says, if track.props.freeze.is_some() { "" } else { CHAIN });
+            self.tip(pointer, rect, says, if chain == button::Chain::Frozen { "" } else { CHAIN });
         }
         if let Some(rect) = layout.input {
             self.tip(pointer, rect, "Input: choose another", "");
@@ -1522,9 +1554,10 @@ pub(crate) struct LevelDrag {
     pub up: bool,
 }
 
-/// How the chain of a track with `props` stands: a frozen track's cannot be switched.
-pub(crate) fn chain_of(props: &moody_model::TrackProps) -> button::Chain {
-    match (props.freeze.is_some(), props.fx_bypass && !props.fx.is_empty()) {
+/// How the chain of a track with `props` stands: a frozen track's cannot be switched, nor
+/// that of a track `inside` a frozen folder.
+pub(crate) fn chain_of(props: &moody_model::TrackProps, inside: bool) -> button::Chain {
+    match (props.freeze.is_some() || inside, props.fx_bypass && !props.fx.is_empty()) {
         (true, _) => button::Chain::Frozen,
         (false, true) => button::Chain::Bypassed,
         (false, false) => button::Chain::On,

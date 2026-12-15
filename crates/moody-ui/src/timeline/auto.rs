@@ -128,7 +128,16 @@ impl App {
         // A frozen track's file holds what its chain's lanes did: those rows are baked in.
         let track = self.session.project().track(row.track);
         let chain = |t: &moody_model::Track| t.automation.lane(row.autos[n]).is_some_and(|l| l.target.in_chain());
-        let frozen = track.is_some_and(|t| t.props.freeze.is_some() && chain(t));
+        // Inside a frozen folder its fader and pan are in the folder's files too: every row
+        // but the level of a send that leaves the folder, which plays after them.
+        let project = self.session.project();
+        let leaves = |t: &moody_model::Track, above: &moody_model::Track| {
+            let target = t.automation.lane(row.autos[n]).map(|l| &l.target);
+            let Some(moody_model::AutoTarget::Send { send }) = target else { return false };
+            moody_engine::freeze::leaving(above).iter().any(|(_, s)| s.id == *send)
+        };
+        let inside = track.is_some_and(|t| project.frozen_above(t.id).is_some_and(|above| !leaves(t, above)));
+        let frozen = inside || track.is_some_and(|t| t.props.freeze.is_some() && chain(t));
         row_layout(lanes, self.header_w, row, n, top, frozen)
     }
 

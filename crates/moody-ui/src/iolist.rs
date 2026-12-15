@@ -139,6 +139,14 @@ impl App {
         project.tracks_flat().into_iter().map(|(t, _)| t.id).filter(|id| can(*id)).collect()
     }
 
+    /// The sends of `track` that leave the frozen folder it is inside: their level and mute
+    /// play after the folder's files. None when it is not inside one.
+    pub(crate) fn sends_leaving(&self, track: TrackId) -> Vec<SendId> {
+        let Some(above) = self.session.project().frozen_above(track) else { return Vec::new() };
+        let leaving = moody_engine::freeze::leaving(above);
+        leaving.into_iter().filter(|(from, _)| from.id == track).map(|(_, send)| send.id).collect()
+    }
+
     /// The tracks that send to `track`, by sends that are on.
     pub(crate) fn senders_to(&self, track: TrackId) -> Vec<TrackId> {
         let tracks = self.session.project().tracks_flat();
@@ -289,6 +297,17 @@ impl App {
             return;
         };
         let track = layout.track;
+        // Inside a frozen folder all of it is in the folder's files, but the dot and the
+        // level of a send that leaves the folder.
+        if let Some(why) = self.frozen_with(track) {
+            let leaves = self.sends_leaving(track);
+            let free = |row: &IoSendRow| leaves.contains(&row.send) && (row.dot.contains(p) || row.level.contains(p));
+            if !layout.sends.iter().any(free) {
+                self.press_on(places::IOLIST_FROZEN);
+                self.message = why;
+                return;
+            }
+        }
         if layout.input.is_some_and(|row| row.contains(p)) {
             self.did(places::IOLIST_INPUT, Kind::Click);
             (self.io_list.choosing, self.io_list.adding) = (!self.io_list.choosing, false);
@@ -487,7 +506,8 @@ impl App {
                 word(row.rect, "Sends");
             }
             thing(line(row.rect));
-            if hover.is_some_and(|p| row.rect.contains(p)) {
+            // No cross inside a frozen folder: no send goes while its files stand.
+            if hover.is_some_and(|p| row.rect.contains(p)) && self.frozen_in(track.id).is_none() {
                 button::close(&painter, t, row.remove, State::hovered(row.remove, hover));
             }
             button::bypass(&painter, t, row.dot.center(), button::Bypass::Line, !send.mute);
@@ -563,6 +583,18 @@ impl App {
             let off = track.props.sends.iter().any(|send| send.id == row.send && send.mute);
             self.tip(pointer, row.dot, if off { "Switch the send back on" } else { "Switch the send off" }, "send.toggle_mute");
             self.tip(pointer, row.remove, "Remove the send", "send.remove");
+        }
+        // Inside a frozen folder: what is in its files says so, over what it would say.
+        if let Some(folder) = self.frozen_in(layout.track) {
+            let leaves = self.sends_leaving(layout.track);
+            let says = format!("Frozen with {folder}: unfreeze it there");
+            let held =
+                layout.sends.iter().filter(|row| !leaves.contains(&row.send)).flat_map(|row| [row.dot, row.level, row.remove]);
+            let gone = layout.sends.iter().filter(|row| leaves.contains(&row.send)).map(|row| row.remove);
+            let own = [Some(layout.phase), Some(layout.level), layout.input, layout.add].into_iter().flatten();
+            for rect in held.chain(gone).chain(own) {
+                self.tip(pointer, rect, says.clone(), "");
+            }
         }
     }
 }

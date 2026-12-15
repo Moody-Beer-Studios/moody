@@ -499,9 +499,9 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Drawn while the pointer is on the line"),
     on(&[FXLIST_DOT, FXLIST_NAME, FXLIST_REMOVE], Right, Keys::ANY, "Opens the menu of that fx, as on a mixer strip: the Fx menu, or the Plug-in menu for a plug-in. The list closes; the track is not selected."),
     on(&[FXLIST_ADD], Click, Keys::ANY, "Asks for an fx in the palette, which is added at the end of the track's chain, and closes the list. On the press.")
-        .when("Not on a frozen track, whose list says at its top that it is frozen"),
-    on(&[FXLIST_CHAIN], Click, Keys::ANY, "Bypasses the track's whole chain, or switches it back on, as one undo step, as the dot beside the header's fx button: each fx keeps its own switch. On the press; the list stays open. On a frozen track the press does nothing: its chain plays as rendered audio.")
-        .when("At the end of the heading, while the chain has an fx: 'chain on' with a green dot, 'all bypassed' in amber with a ring. The chain's lines are dim while it is bypassed or the track is frozen"),
+        .when("Not on a frozen track, nor on a track inside a frozen folder, whose list says at its top that it is frozen, and with which folder"),
+    on(&[FXLIST_CHAIN], Click, Keys::ANY, "Bypasses the track's whole chain, or switches it back on, as one undo step, as the dot beside the header's fx button: each fx keeps its own switch. On the press; the list stays open. On a frozen track, and on a track inside a frozen folder, the press does nothing: its chain plays as rendered audio.")
+        .when("At the end of the heading, while the chain has an fx: 'chain on' with a green dot, 'all bypassed' in amber with a ring. The chain's lines are dim while it is bypassed, the track is frozen or it is inside a frozen folder"),
     on(&[FXLIST_SEND], Click, Keys::ANY, "Asks for the send's level in the palette, and closes the list. On the press.")
         .when("Under the chain, while the track has sends"),
     on(&[FXLIST_SEND_REMOVE], Click, Keys::ANY, "Removes that send, and its automation with it, as one undo step. On the press; the list stays open.")

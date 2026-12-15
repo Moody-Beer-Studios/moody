@@ -654,7 +654,8 @@ fn a_change_inside_a_folder_makes_its_freeze_stale_and_what_stays_live_does_not(
     assert!(freeze::stale(&song.project).is_empty());
     // In the files: each of these alone makes it stale.
     let fresh = song.project.clone();
-    let changes: [(&str, Box<dyn Fn(&mut Song)>); 6] = [
+    type Change = Box<dyn Fn(&mut Song)>;
+    let changes: [(&str, Change); 6] = [
         ("a fader inside", Box::new(move |s| s.set(kick, |p| p.gain_db = -1.0))),
         ("a pan inside", Box::new(move |s| s.set(kick, |p| p.pan = -1.0))),
         ("a mute inside", Box::new(move |s| s.set(kick, |p| p.mute = true))),
