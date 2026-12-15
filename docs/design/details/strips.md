@@ -300,6 +300,15 @@ lane's colour, the name (12 points, *Take n* unless renamed), S in the tracks' S
   (`level_peak`, `level_handle`, `level_handle_lit`, `level_halo`), `timeline/header.rs` (`Facts::stereo`,
   `HeaderLayout::rails`, `draw_level`), `iolist.rs` (`Rails::Band`). Tests: `kit/level.rs`,
   `tests/it/window/headers.rs` (a rail a channel, each its own side, the thin meter's).
+- The refinement's stage 3: `gestures/headers.rs` (`FREEZE` on line 1, `FORMAT` gone), `gestures/iolist.rs`
+  (`IOLIST_FORMAT`, `IOLIST_PHASE`, `IOLIST_FROZEN`); `timeline/header.rs` (`Slot`, `Facts::snow`,
+  `header_layout`, `press_track_header`, `draw_header`, `header_tips`); `freeze.rs` (`snowflake_of`,
+  `freeze_line`, `draw_freeze_button`); `context.rs` (`context_lines`); `iolist.rs` (`TITLE_GAP`, `TITLE_OFF`,
+  `io_list_layout`, `io_list_pointer`, `io_list_ui`, `io_list_tips`); `kit/button.rs` (`SNOW`, `snowflake`,
+  `TITLE`, `phase`), `kit/sheet.rs` (the row `button::chain_dot, chain_switch, phase, snowflake`). Tests:
+  `tests/it/window/headers.rs` (the flow with two buttons fewer, the snowflake's place on a track and a folder,
+  the menu's line), `window/iolist.rs` (the heading's buttons, frozen), `formats.rs`, `freeze.rs` (freezing
+  from the menu, unfreezing and stopping from the snowflake, a track inside), `inplace.rs`.
 - Stage 4, freeze on folders: `moody-model/src/project.rs` (`Freeze::taps`, `FreezeTap`, `Freeze::files`,
   `Project::frozen_above`); `moody-engine/src/freeze.rs` (`key`, `within`, `leaving`, `planned`, `refusal`,
   `with`, `job_of`, `load`, `iced`), `plan.rs` (`compile_metered` plays `iced`'s project; `Compiler::nowhere`,
@@ -346,7 +355,8 @@ lane's colour, the name (12 points, *Take n* unless renamed), S in the tracks' S
 Beer's page has two views of the header: *Original* (the header above) and *Proposal*, everything its CSS scopes
 by `.new` with the functions those rules go with. The Proposal is the reference for the header's look from then
 on; where it says nothing, the header above stands. Where this section and the sections above differ, this one is
-right (the letters' height, line 1's place, the grounds, the selected header).
+right (the letters' height, line 1's place, the grounds, the selected header, the level block's inside, where
+freeze, the format and the polarity are, and with them line 2's buttons and the io list's heading and *Out* line).
 
 ### Built: stage 1, the look (2026-12-15)
 
@@ -410,9 +420,49 @@ The kit's `level::draw`, as the Proposal's `.new .channels`, `.rail`, `levelCont
   2]`) and `meter.rs` already kept a level and a hold a channel (`MeterReading::db`, `hold`); the header drew
   the louder of the two. Nothing was added to the engine.
 
+### Built: stage 3, freeze, format and polarity move (2026-12-15)
+
+As the Proposal's `snowflake`, `.track-menu`, `trackFormat`, `formatButton` and `phaseButton`. Line 2 loses two
+buttons.
+
+- **Line 2** holds, in order: fx with its dot, io, the input and the monitor of an armed track, the instrument,
+  the automation's icon with its mode, lanes, edit as one (`Slot`). A plain track has three (fx, io, automation):
+  one line, `full_h` 46. A click track has the automation's icon alone. `flow`, `height_for` and *+n* are as
+  they were, with two buttons fewer to place.
+- **Freezing is in the header's right-click menu**, on the line the menu already had for `track.toggle_freeze`
+  (after *Open the instrument's window*; the menu's other lines stay). It works on the selected tracks, which
+  a right click on an unselected header makes that track alone, and reads (`App::freeze_line`): *Freeze track*
+  (*tracks* for several); *Unfreeze track* when all of them are frozen; *Stop freezing* while a freeze or a
+  render in place of one is under way; *Frozen with <folder>*, which cannot be chosen, when all are inside a
+  frozen folder; *Disarm to freeze*, which cannot be chosen, when one is armed by its R (one armed only by being
+  selected, as the right click makes it, is disarmed by the freeze and is not in the way). A frozen track that
+  plays live (its file lost or stale) reads *Freeze track*: the line freezes it again.
+- **The snowflake** (`button::snowflake`, `SNOW`; `HeaderLayout::freeze`, place `FREEZE`): 18 × 18 on line 1
+  where the name began (after a folder's triangle + 5; else at `indent + 4`), the name 3 after it; the drawing
+  at 14 in the frozen colour on 16% of it; under the pointer a line in `dim` and the drawing in the text's
+  colour. Only on a track or folder that is itself frozen (`App::snowflake_of`): a track frozen with its folder
+  has none. A click runs `track.toggle_freeze` as the button of line 2 did: it unfreezes (the selected tracks
+  when it is one of them), one undo step. Frozen but playing live it has a red edge, and the click freezes it
+  again.
+- **A freeze under way** shows in the snowflake's place: the button stands there from the moment the freeze
+  starts and fills from the left in the frozen colour (`draw_freeze_button`), the name moving 21 to the right
+  for as long; a click on it stops the freeze. A render in place fills the same place in the accent.
+- **The io list's heading** (`IoListLayout::format`, `phase`; places `IOLIST_FORMAT`, `IOLIST_PHASE`) reads
+  *name · I/O*, and at its right stand the format (one ring or two, `button::head_icon`) and then the polarity
+  (`button::phase`), each 22 × 19 (`button::TITLE`), 3 apart, the polarity ending 10 from the list's edge. A
+  click on the format switches the track between mono and stereo (`track.set_format`), on the polarity inverts
+  it (`track.toggle_phase`): the track alone, which becomes the selection, one undo step, the list stays open.
+  On a frozen track and on a track inside a frozen folder both are at 0.55 (`TITLE_OFF`) and do nothing: the
+  status line and the tooltip say to unfreeze (the folder, for a track inside).
+- **The *Out* line** begins with where the track plays to, in the polarity's place.
+- **Tooltips**: the snowflake says *Frozen: … Click to unfreeze* (a folder's and a track's as before),
+  *Freezing: click to stop*, *Rendering in place: click to stop* or, playing live, *Frozen, but it plays live
+  (why). Click to freeze it again*, with the key of `track.toggle_freeze`; the format *Stereo: make it mono* or
+  *Mono: make it stereo* with `track.set_format`'s. The palette and the menu bar run both as before.
+
 ### Where the app differs from the Proposal
 
-- **No bold**: the window has one face, so the names (600 in the page) and M S R (700) are regular.
+- **The names are regular** (600 in the page); M S R are in the window's bold (`kit/font.rs`).
 - The fx button of an open fx list and the io button of an open io list stand on `button` in the text's colour,
   as the page's `.tq.on`; the page's accent (`aria-expanded`) is only on the automation's icon and the lanes
   button, whose rows open under the track.
@@ -424,17 +474,21 @@ The kit's `level::draw`, as the Proposal's `.new .channels`, `.rail`, `levelCont
   once lit; the page's has neither.
 - The thin meter's one rail of 5 stands on a half point (1.5 from the inside's left), as the page's does; all
   else is on whole points.
+- The header's menu is the app's, with all its lines; the Proposal's has the one line that freezes, with a
+  snowflake before its words. The app's menus have no drawings.
+- The io list's heading keeps the app's small dim letters, as the fx list's; the Proposal's is 12 points, bold,
+  in the text's colour.
+- A click track has no io list, so its format is in the palette and the menu bar alone (`track.set_format`).
+- A track frozen with its folder has no mark of it in its header but the missing R, the dim rack and the grey
+  dot, as the Proposal; its items and its menu's line say it.
 - `bg`, behind the rows, is not the Proposal's to say and keeps its warm grey on the light theme, beside cool
   lanes.
 
 ### To build
 
-- **Freeze** out of line 2 and into the header's right-click menu, a snowflake before the name of a frozen
-  track that unfreezes (`snowflake`, `.track-menu`): its lines in `gestures/headers.rs` first.
-- **Format and polarity** in the io list's heading (`trackFormat`), out of line 2.
 - **Items and lanes**: the title strip, the grid's lines, a folder's summary, a muted track's items grey
   (`.new .tit`, `.new .tlane`).
-- **A bold face** for the names and M S R, once the window has one.
+- **The names in the bold** (`kit/font.rs` has the face; M S R use it).
 
 ## Where the app differs from the mock
 

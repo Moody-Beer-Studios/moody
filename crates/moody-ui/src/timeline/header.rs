@@ -14,7 +14,7 @@ use crate::pointer::Pointer;
 use crate::takes::Row;
 use crate::theme::tint;
 use eframe::egui::{self, FontId, Pos2, Rect, Stroke, pos2};
-use moody_model::{AutoMode, AutoOwner, AutoTarget, ChannelFormat, Input, Parent, TrackId, TrackSlot};
+use moody_model::{AutoMode, AutoOwner, AutoTarget, Input, Parent, TrackId, TrackSlot};
 use serde_json::{Value, json};
 
 /// The headers' width: what a drag of their right edge keeps it within, and what a double
@@ -137,8 +137,7 @@ pub enum Routed {
 /// triangle, the name, the pins of its comments, mute, solo and record-arm, the pan and, at
 /// the right end, the level block. From 46 points a second line holds the buttons, in this
 /// order: fx with its chain's dot, io, the input and the monitor of an armed track, the instrument, the automation's icon and
-/// its mode, the takes control, a folder's switch for editing its tracks as one, freeze
-/// and the format. What does not fit wraps to the next line, of which a row of 68 points
+/// its mode, the takes control and a folder's switch for editing its tracks as one. What does not fit wraps to the next line, of which a row of 68 points
 /// shows a second and every 21 more another; a row that hides wrapped buttons ends its
 /// last line in `more`. The width trades too (`fit`): a narrow header drops the pan, then
 /// thins the level to a meter. Every rect is on whole points.
@@ -193,10 +192,9 @@ pub struct HeaderLayout {
     pub takes: Option<Rect>,
     /// On a folder: whether the tracks inside it are edited as one (D-7).
     pub as_one: Option<Rect>,
-    /// Not on a track armed by its R; one armed only by being selected keeps it.
+    /// The snowflake on line 1, before the name, of a track or folder that is itself
+    /// frozen: a click unfreezes. A freeze or a render in place under way fills it.
     pub freeze: Option<Rect>,
-    /// The channel format as a sign, one circle or two; a click switches it.
-    pub format: Option<Rect>,
     /// At the end of the last line shown, while buttons are wrapped out of sight: where it
     /// is and how many they are.
     pub more: Option<(Rect, usize)>,
@@ -233,7 +231,6 @@ impl HeaderLayout {
             (mute, headers::MUTE),
             (solo, headers::SOLO),
             (self.arm, headers::ARM),
-            (self.format, headers::FORMAT),
             (self.auto_rows, headers::AUTO_ROWS),
             (self.automation, headers::AUTO_MODE),
             (self.input, headers::INPUT),
@@ -264,6 +261,9 @@ pub(crate) struct Facts {
     pub stereo: bool,
     /// Frozen, or inside a frozen folder: it cannot be armed.
     pub frozen: bool,
+    /// Itself frozen, or being frozen or rendered in place: the snowflake stands before
+    /// its name.
+    pub snow: bool,
     /// How wide the automation's mode word is; none on a track without automation lanes.
     pub mode_w: Option<f32>,
     pub instrument: bool,
@@ -282,8 +282,6 @@ enum Slot {
     Auto,
     Takes,
     AsOne,
-    Freeze,
-    Format,
     More(usize),
 }
 
@@ -322,11 +320,6 @@ fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f32, facts: 
         (true, Slot::Auto, auto_w),
         (facts.takes, Slot::Takes, button::HEAD_W),
         (facts.folder, Slot::AsOne, button::HEAD_W),
-        // Gone while the track is armed by its R: it would have to be disarmed first. One
-        // armed only because it is selected keeps it (freezing disarms that), and so does a
-        // frozen track whatever else: it is the way back.
-        (!(facts.armed && facts.by_hand) || facts.frozen, Slot::Freeze, button::HEAD_W),
-        (true, Slot::Format, button::HEAD_W),
     ]
     .into_iter()
     .filter(|(there, ..)| *there)
@@ -358,6 +351,9 @@ fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f32, facts: 
     // A folder's lines begin under its triangle; another track's a little further in.
     let lines_left = if facts.folder { start } else { start + 4.0 };
     let name_left = if facts.folder { triangle.right() + 5.0 } else { lines_left };
+    // The snowflake stands where the name began, and the name after it.
+    let freeze = facts.snow.then(|| Rect::from_min_size(pos2(name_left, top), button::SNOW));
+    let name_left = freeze.map_or(name_left, |snow| snow.right() + LETTER_GAP);
     let name_right = (buttons[0].left() - LETTER_GAP).max(name_left);
     let name = Rect::from_min_max(pos2(name_left, top), pos2(name_right, top + LETTER.y));
     let two_lines = h >= TWO_LINES;
@@ -386,8 +382,7 @@ fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f32, facts: 
         automation: None,
         takes: None,
         as_one: None,
-        freeze: None,
-        format: None,
+        freeze,
         more: None,
         full_h: MIN_TRACK_H,
         comments: None,
@@ -433,8 +428,6 @@ fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f32, facts: 
             }
             Slot::Takes => layout.takes = Some(rect),
             Slot::AsOne => layout.as_one = Some(rect),
-            Slot::Freeze => layout.freeze = Some(rect),
-            Slot::Format => layout.format = Some(rect),
             Slot::More(n) => layout.more = Some((rect, n)),
         }
     }
@@ -506,6 +499,7 @@ impl App {
             chain: track.is_some_and(|t| !t.props.fx.is_empty()),
             stereo: track.is_some_and(|t| t.props.format.is_stereo()),
             frozen: track.is_some_and(|t| t.props.freeze.is_some()) || self.frozen_in(row.track).is_some(),
+            snow: self.snowflake_of(row.track),
             mode_w: track.filter(|t| !t.automation.lanes.is_empty()).map(|t| button::head_word_width(t.automation.mode.name())),
             instrument: self.instrument_of(row.track).is_some(),
             input_w: track.map_or(0.0, |t| button::head_input_width(&self.input_shown(t))),
@@ -897,7 +891,6 @@ impl App {
             (mute, "track.toggle_mute"),
             (solo, "track.toggle_solo"),
             (head.arm, "track.toggle_arm"),
-            (head.format, "track.set_format"),
             (head.auto_rows, "automation.toggle"),
             (head.automation, "automation.set_mode"),
             (head.io, IO_LIST),
@@ -954,10 +947,6 @@ impl App {
             Some("automation.set_mode") if plain => {
                 let mode = self.session.project().track(track).map_or(AutoMode::Read, |t| t.automation.mode.next());
                 self.act("automation.set_mode", json!({ "mode": mode.name() }));
-            }
-            Some("track.set_format") if plain => {
-                let mono = self.session.project().track(track).is_some_and(|t| t.props.format == ChannelFormat::Mono);
-                self.act("track.set_format", json!({ "format": if mono { "stereo" } else { "mono" } }));
             }
             Some(action) if plain => self.act(action, Value::Null),
             None if plain && on_input => {
@@ -1264,6 +1253,10 @@ impl App {
             let open = !self.session.view().folded.contains(&track.id);
             button::disclosure(head_clip, layout.triangle.center(), open, self.theme.dim);
         }
+        if let Some(r) = layout.freeze {
+            let pointer = d.f.hover.filter(|_| matches!(self.press, Press::None));
+            self.draw_freeze_button(head_clip, r, track.id, State::at(r, pointer, d.f.down));
+        }
         self.draw_header_name(head_clip, t, layout.name);
         // The pointer lifts a button only while nothing is held: not in passing with a drag.
         let pointer = d.f.hover.filter(|_| matches!(self.press, Press::None));
@@ -1374,13 +1367,6 @@ impl App {
         if let Some(r) = layout.as_one {
             self.draw_as_one(head_clip, r, track, look(r, false));
         }
-        if let Some(r) = layout.freeze {
-            self.draw_freeze_button(head_clip, r, track.id, look(r, false));
-        }
-        if let Some(r) = layout.format {
-            let sign = if props.format == ChannelFormat::Mono { HeadIcon::Mono } else { HeadIcon::Stereo };
-            button::head_icon(head_clip, r, sign, look(r, false));
-        }
         if let Some((r, n)) = layout.more {
             button::head_more(head_clip, &self.theme, r, n, state(r));
         }
@@ -1414,14 +1400,20 @@ impl App {
         if let Some(rect) = layout.freeze {
             // What a press does to this track, as it stands.
             let folder = !track.children.is_empty();
-            let says = match (&inside, track.props.freeze.is_some(), folder) {
-                (Some(above), ..) => format!("Frozen with {above}: unfreeze it there"),
-                (None, true, true) => "Frozen: the folder's whole sub-mix plays as rendered audio. Click to unfreeze".into(),
-                (None, true, false) => "Frozen: the chain is rendered to audio and its fx are off. Click to unfreeze".into(),
-                (None, false, true) => "Freeze the folder: render its tracks and their fx, with its own, to audio".into(),
-                (None, false, false) => "Freeze: render the chain to audio to save CPU".into(),
+            let says = match (self.freeze_state(track.id), folder) {
+                (crate::freeze::FreezeState::Freezing(_), _) => "Freezing: click to stop".to_string(),
+                (crate::freeze::FreezeState::Thawed(why), _) => {
+                    format!("Frozen, but it plays live ({why}). Click to freeze it again")
+                }
+                (crate::freeze::FreezeState::Frozen, true) => {
+                    "Frozen: the folder's whole sub-mix plays as rendered audio. Click to unfreeze".into()
+                }
+                (crate::freeze::FreezeState::Frozen, false) => {
+                    "Frozen: the chain is rendered to audio and its fx are off. Click to unfreeze".into()
+                }
+                _ => "Rendering in place: click to stop".to_string(),
             };
-            self.tip(pointer, rect, says, if inside.is_some() { "" } else { "track.toggle_freeze" });
+            self.tip(pointer, rect, says, "track.toggle_freeze");
         }
         if let Some(above) = &inside {
             // Its fader and pan are in the folder's files.
@@ -1466,10 +1458,6 @@ impl App {
         }
         if let Some((rect, n)) = layout.more {
             self.tip(pointer, rect, format!("{n} more: make the row taller"), "");
-        }
-        if let Some(rect) = layout.format {
-            let mono = track.props.format == ChannelFormat::Mono;
-            self.tip(pointer, rect, if mono { "Mono: make it stereo" } else { "Stereo: make it mono" }, "track.set_format");
         }
         if let Some(rect) = layout.automation {
             let next = track.automation.mode.next().name();

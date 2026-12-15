@@ -176,7 +176,7 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
 
     // The chain's switch beside a header's fx button and at the top of its list, and the
     // polarity's button of the io list.
-    let at = rows.row("button::chain_dot, chain_switch, phase", "kit/button.rs", 36.0);
+    let at = rows.row("button::chain_dot, chain_switch, phase, snowflake", "kit/button.rs", 36.0);
     p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(760.0, 28.0)), 0.0, t.panel);
     let chains = [
         (button::Chain::On, State::Rest, "on"),
@@ -199,8 +199,16 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     for (n, (on, state, caption)) in
         [(false, State::Rest, "ø"), (false, State::Hover, "hover"), (true, State::Rest, "inverted")].into_iter().enumerate()
     {
-        let r = small(x + 10.0 + n as f32 * STEP, at.y, button::HEAD_W, button::HEAD_H);
+        let r = small(x + 10.0 + n as f32 * STEP, at.y, button::TITLE.x, button::TITLE.y);
         button::phase(p, &t, r, on, state);
+        rows.caption(r, caption);
+    }
+    // The snowflake before a frozen track's name: at rest, under the pointer, filling.
+    let frost = Look::new(t.frozen.gamma_multiply(0.16), t.frozen);
+    let snows = [(frost, "frozen"), (Look { fill: frost.fill, ink: t.text, edge: t.dim }, "hover")];
+    for (n, (look, caption)) in snows.into_iter().enumerate() {
+        let r = small(x + 10.0 + (3 + n) as f32 * STEP, at.y, button::SNOW.x, button::SNOW.y);
+        button::snowflake(p, r, look);
         rows.caption(r, caption);
     }
     // A level block of a list, which writes its value in itself.

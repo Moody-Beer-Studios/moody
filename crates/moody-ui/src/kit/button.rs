@@ -340,6 +340,16 @@ pub(crate) fn head_icon(painter: &Painter, rect: Rect, icon: super::icon::HeadIc
     icon.draw(painter, rect.center(), look.ink);
 }
 
+/// The snowflake before the name of a frozen track (the Proposal's `.tq.frz`): 18 by 18
+/// on line 1, its drawing at 14.
+pub(crate) const SNOW: egui::Vec2 = vec2(18.0, 18.0);
+const SNOW_ICON: f32 = 14.0;
+
+pub(crate) fn snowflake(painter: &Painter, rect: Rect, look: Look) {
+    head_ground(painter, rect, look);
+    super::icon::HeadIcon::Freeze.draw_sized(painter, rect.center(), SNOW_ICON, look.ink);
+}
+
 /// What a header's button stands on, for a drawing the caller paints (the rack, the io).
 pub(crate) fn head_ground(painter: &Painter, rect: Rect, look: Look) {
     painter.rect_filled(rect, HEAD_R, look.fill);
@@ -415,11 +425,14 @@ pub(crate) fn chain_switch(painter: &Painter, t: &Theme, rect: Rect, chain: Chai
     );
 }
 
+/// A button in the heading of a header's list, the format's and the polarity's: 22 by 19.
+pub(crate) const TITLE: egui::Vec2 = vec2(22.0, 19.0);
+
 /// The polarity's button, Ø, in `rect`: faint, in the accent while the polarity is inverted.
 pub(crate) fn phase(painter: &Painter, t: &Theme, rect: Rect, on: bool, state: State) {
     let c = rect.center();
     if matches!(state, State::Hover | State::Press) {
-        painter.rect_filled(Rect::from_center_size(c, vec2(HEAD_W, HEAD_H)), LIST_R, t.button_hover);
+        painter.rect_filled(rect, HEAD_R, t.button_hover);
     }
     let ink = match (on, state) {
         (true, _) => t.accent,

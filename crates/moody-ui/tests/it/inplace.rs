@@ -117,7 +117,7 @@ fn render_in_place_is_in_the_item_menu_and_the_items_context_menu() {
 }
 
 #[test]
-fn a_render_in_place_cancelled_from_the_f_button_leaves_nothing_behind() {
+fn a_render_in_place_cancelled_from_the_button_before_the_name_leaves_nothing_behind() {
     let mut rig = Rig::with_plugins("inplace-cancel", true, None);
     with_chain(&mut rig, 1.0);
     let original = rig.items(0);
@@ -125,9 +125,9 @@ fn a_render_in_place_cancelled_from_the_f_button_leaves_nothing_behind() {
     // The render's instance waits to be made, so the render is still under way.
     rig.app.plugins().pause_loads(true);
     rig.app.run_menu("item.render_in_place");
-    // Selected, the track is armed and has no freeze button.
+    // The render fills the snowflake's place before the name, and a press there stops it.
     rig.select_no_tracks();
-    let button = rig.head(0).freeze.expect("the header has its freeze button");
+    let button = rig.head(0).freeze.expect("a render in place shows before the name");
     rig.click(button.center(), NONE);
     rig.wait(0.05);
     assert!(!rig.app.rendering_in_place());

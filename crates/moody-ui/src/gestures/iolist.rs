@@ -14,11 +14,12 @@ pub(crate) const IOLIST_SEND_LEVEL: Place = Place(Z, "Level block of a send");
 pub(crate) const IOLIST_SEND_REMOVE: Place = Place(Z, "Cross at the end of a send's line");
 pub(crate) const IOLIST_ADD: Place = Place(Z, "The line Add a send");
 pub(crate) const IOLIST_DEST: Place = Place(Z, "Line of a track a send can go to");
-pub(crate) const IOLIST_PHASE: Place = Place(Z, "Polarity button before the output");
+pub(crate) const IOLIST_FORMAT: Place = Place(Z, "Format button in the heading");
+pub(crate) const IOLIST_PHASE: Place = Place(Z, "Polarity button in the heading");
 pub(crate) const IOLIST_OUT: Place = Place(Z, "Where the track plays to");
 pub(crate) const IOLIST_LEVEL: Place = Place(Z, "The track's own level block");
 pub(crate) const IOLIST_REST: Place = Place(Z, "Io list elsewhere");
-pub(crate) const IOLIST_FROZEN: Place = Place(Z, "Line of a track inside a frozen folder");
+pub(crate) const IOLIST_FROZEN: Place = Place(Z, "Line of a frozen track that is in its files");
 
 /// The two kinds of level block.
 const LEVELS: &[Place] = &[IOLIST_SEND_LEVEL, IOLIST_LEVEL];
@@ -31,6 +32,7 @@ const ACTED: &[Place] = &[
     IOLIST_SEND_REMOVE,
     IOLIST_ADD,
     IOLIST_DEST,
+    IOLIST_FORMAT,
     IOLIST_PHASE,
     IOLIST_OUT,
     IOLIST_REST,
@@ -45,6 +47,7 @@ const ALL: &[Place] = &[
     IOLIST_SEND_REMOVE,
     IOLIST_ADD,
     IOLIST_DEST,
+    IOLIST_FORMAT,
     IOLIST_PHASE,
     IOLIST_OUT,
     IOLIST_LEVEL,
@@ -88,12 +91,14 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Under the sends"),
     on(&[IOLIST_DEST], Click, Keys::ANY, "Adds a send to that track at 0 dB, after the fader, as one undo step; the track becomes the selection and 'Add a send' comes back. On the press; the list stays open."),
     // The output.
+    on(&[IOLIST_FORMAT], Click, Keys::ANY, "Switches the track between mono and stereo, as one undo step; the track becomes the selection. On the press; the list stays open.")
+        .when("In the heading, at its right, before the polarity: one ring for mono, two for stereo. At half strength on a frozen track, where the press does nothing"),
     on(&[IOLIST_PHASE], Click, Keys::ANY, "Inverts the polarity of the track, or puts it back, as one undo step; the track becomes the selection. On the press.")
-        .when("Before the output's name; in the accent while inverted"),
+        .when("Last in the heading; in the accent while inverted. At half strength on a frozen track, where the press does nothing"),
     on(&[IOLIST_OUT], Click, Keys::ANY, "On a top-level track: closes the list and asks in the palette for the device outputs the track plays to, or the master. On a track in a folder nothing: it plays through the folder.")
         .when("'→ Master', the outputs of its own, or the folder's name"),
     nothing(&[IOLIST_REST], Click, Keys::ANY, "the heading, the words and what the track gets only say; the press stays the list's. A press beside the list closes it and goes to what it lands on"),
-    nothing(&[IOLIST_FROZEN], Click, Keys::ANY, "on a track inside a frozen folder its input, its polarity, its own level, its output, Add a send and the sends to tracks of the same folder are in the folder's files: the press stays the list's and the status line says where to unfreeze. The dot and the level of a send that leaves the folder act as ever"),
+    nothing(&[IOLIST_FROZEN], Click, Keys::ANY, "on a track inside a frozen folder its input, its format, its polarity, its own level, its output, Add a send and the sends to tracks of the same folder are in the folder's files: the press stays the list's and the status line says where to unfreeze. The dot and the level of a send that leaves the folder act as ever. On a track that is itself frozen its format and its polarity are in its file: the press does nothing and the status line says to unfreeze it"),
     // What holds for all of them.
     on(ACTED, Escape, Keys::ANY, "Takes nothing back, as the press has acted or does nothing: Escape closes the list."),
     nothing(ALL, Right, Keys::ANY, "the right button is not read there; it goes no further"),

@@ -17,11 +17,11 @@ fn a_long_track_name_is_drawn_in_full_at_the_default_height() {
     let name = name.expect("the name is drawn");
     assert!(!name.galley.elided, "the name is cut short");
     assert!(name.visual_bounding_rect().right() <= head.buttons[0].left());
-    // Under it, the line of buttons, from the fx to the channel format: drawings, but for
-    // the input of the track, armed by being selected.
-    let line = egui::Rect::from_min_max(head.fx.unwrap().min, head.format.unwrap().max);
+    // Under it, the line of buttons, from the fx to the automation's icon: drawings, but
+    // for the input of the track, armed by being selected.
+    let line = egui::Rect::from_min_max(head.fx.unwrap().min, head.auto_rows.unwrap().max);
     assert_eq!(rig.texts_in(line), ["1"]);
-    assert!(line.contains_rect(head.input.unwrap()) && line.contains_rect(head.freeze.unwrap()), "{head:?}");
+    assert!(line.contains_rect(head.input.unwrap()) && line.contains_rect(head.monitor.unwrap()), "{head:?}");
     assert!(line.top() > name.visual_bounding_rect().bottom());
 }
 
@@ -32,17 +32,17 @@ fn a_squeezed_row_shows_only_its_first_line_and_its_second_cannot_be_clicked() {
     rig.drag(rig.grip(0), rig.grip(0) - vec2(0.0, h - 40.0), NONE);
     let head = rig.head(0);
     assert_eq!(head.rect.height(), 39.0, "{head:?}");
-    assert!(!head.two_lines && head.fx.is_none() && head.freeze.is_none() && head.format.is_none());
+    assert!(!head.two_lines && head.fx.is_none() && head.io.is_none() && head.auto_rows.is_none());
     let header = rig.row_rect(0).with_max_x(rig.app.layout().lanes.left());
     // In any order: the name and the buttons are a point apart in height, on one line.
     let mut texts = rig.texts_in(header);
     texts.sort();
     assert_eq!(texts, ["M", "R", "S", "header-squeezed-Kick"]);
     // Where the second line was is now the next row, or nothing of this one.
-    rig.click(was.format.unwrap().center(), NONE);
+    rig.click(was.io.unwrap().center(), NONE);
+    assert!(rig.app.io_list_layout().is_none());
     rig.click(was.fx.unwrap().center(), NONE);
     assert!(rig.app.fx_list_layout().is_none());
-    assert!(rig.tracks().iter().all(|t| t.props.format == moody_model::ChannelFormat::Stereo));
     // The pan and the level are of the first line: they stay, in their columns, and the
     // line that is now alone moves to the middle of the row.
     let (pan, was_pan) = (head.pan.unwrap(), was.pan.unwrap());
@@ -163,7 +163,7 @@ fn a_folder_and_a_track_with_takes_and_automation_keep_the_pan_on_their_first_li
     rig.record(0, 1.0, 3.0);
     rig.automate(0, "gain");
     let head = rig.head(0);
-    assert!(head.takes.is_some() && head.automation.is_some() && head.format.is_some(), "{head:?}");
+    assert!(head.takes.is_some() && head.automation.is_some(), "{head:?}");
     let (pan, mode) = (head.pan.expect("the pan has room"), head.automation.unwrap());
     assert!(head.arm.unwrap().right() < pan.left() && pan.right() < head.level.left(), "{head:?}");
     assert!(pan.bottom() < mode.top() && pan.bottom() < head.takes.unwrap().top(), "{head:?}");
