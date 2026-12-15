@@ -145,6 +145,63 @@ Every line is in `gestures/headers.rs`: the places `FX`, `IO`, `LEVEL`, `CLIP`, 
 - Gestures: `gestures/iolist.rs` (zone *Header's io list*), `FX_DOT`, `MONITOR` and `IO` in
   `gestures/headers.rs`, `FXLIST_CHAIN` in `gestures/overlays.rs`.
 
+## Built: stage 3 (2026-12-15)
+
+The rows under a track, as the mock's `autoRows` and `takeRows`. Every one stands a level in from its track
+(`indent(depth + 1)`), on a ground between the panel's and the lanes', with its track's bar at the left at 45 %.
+
+### The automation's icon
+
+It is its own track's: a click shows or hides that track's rows (`automation.toggle {track}`), lit while they
+show; showing brings back the rows hidden there. On a track with no lane it shows the row where one is added. A
+(`automation.toggle` with no track, the palette's line too) hides every track's rows while any shows, else shows
+those of every track that has lanes. Which tracks show them is the view's (`View.auto_shown`, `auto_hidden`), not
+undoable and not kept with the project. The mode's word stays on tracks with lanes only.
+
+### An automation row (`timeline/autohead.rs`, `head_parts`, `AutoRowLayout`)
+
+- **Height** 48 (`AUTO_H`), dragged at its lower edge (4 points, across its header) from 24 (`MIN_AUTO_H`) to
+  120, landing on 24, 48 and 68 within 6; a double click gives 48 back, Escape what the drag began with. A row's
+  height is the view's (`auto_heights` in the view's file, by the lane's id), as a track's.
+- **The dot** (8 across, centre 12 down, at `indent(depth + 1) + 4`): green when on, a ring when bypassed
+  (`automation.toggle_bypass`, an undo step), grey on a frozen row.
+- **The name**, 12 points, lines 19 apart, on `max(1, (h − 2) / 20)` lines, broken at the character
+  (`value::wrapped`), the last ending in *…*; after its first line the triangle. A click on either opens the
+  list of what the row can move instead, with *Delete this row and its points* (`automation.remove`).
+  `automation.set_target` moves only a row without points (same id, same place, its bypass kept): one with
+  points says so in the list and is offered its deletion alone.
+- **W** (19 × 16, 4 down): in R's column while the pan shows, else left of the cross's room. Arming to write is
+  the track's (its mode), so W is lit while the track's mode writes (touch, latch) and the row is not bypassed,
+  and a click switches the track between read and touch: every W of the track goes with it.
+- **The cross** (17 × 18, ending at the columns' end, drawn while the pointer is on the row) hides the row
+  (`automation.hide`); it still plays. Hiding the last one hides the track's rows and none stays hidden.
+- **The bar** in the level's column (6 high, 9 down): the value at the playhead; a drag sets the parameter as
+  its own control does (written in a pass, else the control is set; ⇧ finer; over the bar's width, never less
+  than 40 points). Under it, from 40 points of height, the value in the parameter's units (mono 10).
+- **Bypassed, or the track's mode off:** the bar's fill at 30 %, the text at 45 %, the curve at 35 % and dashed.
+- **Frozen** (a row of the chain's parameters on a frozen track): grey dot and bar, a snowflake in W's place,
+  a hatch over the lane; dot, name and W do nothing and the tooltip says *Frozen: this row is baked into the
+  render. Unfreeze to change it*. The rows of Volume, Pan, Mute and the sends stay live.
+
+### The add row (`AutoAddLayout`)
+
+Under a track's rows, 24 high (`ADD_H`): *+ Add automation* opens a list: the track's hidden rows (those with
+points first; a click shows one), *Show all*, then everything that has no row yet (`automation.add`). Past 24
+lines the fx' parameters and the bare controllers fold into *Other parameters…*, which asks in the palette.
+At the right *Show all*, or *Show all · n hidden* while n rows with points are hidden (`automation.show
+{track}`); faint while nothing is hidden.
+
+### A take row (`takes.rs`, `take_header`, `TakeRowLayout`)
+
+0.6 of its track's height (`TAKE_PART`), never under 18 (`MIN_TAKE_H`), each dragged at its lower edge as an
+automation row is (18 to 120; `take_heights` in the view's file, by the lane's id). Its head: a swatch of the
+lane's colour, the name (12 points, *Take n* unless renamed), S in the tracks' S column. All it did, it does.
+
+### Gestures
+
+`gestures/automation.rs` (`DOT`, `NAME`, `WRITE`, `HIDE`, `VALUE`, `ROW_EDGE`, `ADD`, `SHOW_ALL`, `ADD_ROW`,
+`HEAD` for the rest of the header), `gestures/takes.rs` (`LANE_EDGE`), `AUTO_ROWS` in `gestures/headers.rs`.
+
 ## In the code
 
 - `crates/moody-ui/src/kit/icon.rs` (`HeadIcon`, `HEAD_STROKE`, `fx_rack`, `io`), `kit/level.rs`,
@@ -172,6 +229,17 @@ Every line is in `gestures/headers.rs`: the places `FX`, `IO`, `LEVEL`, `CLIP`, 
   freeze button of a selected track; in `window/fxlist.rs` the list's switch; in `freeze.rs` the frozen chain;
   `window/mod.rs` (`monitor`: the monitoring tests of `window/transport.rs` press the button).
 
+- Stage 3: `moody-core/src/automation.rs` (`automation.toggle {track}`, `automation.hide`, `automation.show`,
+  `automation.set_target`, `retarget`), `session.rs` (`View.auto_shown`, `auto_hidden`); `kit/button.rs`
+  (`RowDot`, `row_dot`, `row_mark`, `frozen_mark`, `row_cross`, `words`), `kit/value.rs` (`Bar`, `bar`,
+  `bar_text`, `wrapped`); `timeline/autohead.rs` (all of it), `timeline/auto.rs` (`row_layout`, the curve of a
+  row that is bypassed or frozen); `takes.rs` (`Row`'s heights, `sub_of`, `take_header`, `take_rows`);
+  `context.rs` (`Target::AutoParam`, `AutoAdd`); `viewfile.rs` and `app/project.rs` (the heights kept).
+- Stage 3's tests: `moody-core/tests/it/automation.rs` (a track at a time, hiding, moving an empty lane);
+  `tests/it/window/rows.rs` (the icon and A, the dot with undo, the cross and *Show all*, adding and deleting
+  from the lists, the heights with their limits, double click and Escape, what is kept, the name's lines and
+  *…*, a frozen track's rows, W, the bar); the rig's `auto_add`, `take_rows`, `sub_edge`, `drag_sub_edge`.
+
 ## Where the app differs from the mock
 
 - The comment pin stands at the end of the name's room, not right after the name's text.
@@ -192,12 +260,33 @@ Every line is in `gestures/headers.rs`: the places `FX`, `IO`, `LEVEL`, `CLIP`, 
   right click have it).
 - The switch at the top of a frozen track's fx list is grey, as the dot; the mock draws it as on.
 - The fx list keeps its section of sends from stage 1; the mock's has none.
+- The rows' lists (a row's parameters, *Add automation*) are the app's menus, with a first line that says whose
+  they are; the mock's are its own popovers with a box to filter in.
+- A row with points cannot move to another parameter (the core keeps a lane's points in its parameter's
+  units); the mock's list moves any row.
+- W is the track's mode, not a row's own arming: the model has a mode a track, none a lane.
+- *Add automation* lists every hidden row of the track, those with points first; the mock's only those with
+  points. The count beside *Show all* counts those with points, as the mock's.
+- A take's S stands in the tracks' S column at every width; the mock's stands under R while the pan shows.
+- A controller the track's items have events of too still says *also in items* after a name of one line.
+- Which tracks show their automation is not kept with the project (it never was); the heights are.
 
 ## To build
 
-- **The automation and take rows, redesigned** as the mock has them (their own buttons and columns): now they
-  only follow the width.
+- **Takes of a folder** (the mock's rows under Drums, *Take 1 · Kick, Snare, Overheads*): not built, because the
+  core has no take that spans tracks. What it has: lanes a track (`Track.lanes`); the tracks of a folder edited
+  as one are armed together, and the comp's actions (`lanes.activate`, `lanes.choose`, `lanes.move_cut`,
+  `lane.move_item`) reach the counterparts by the lane's index and by items that line up. What is missing: (1)
+  a recording puts each track's take on *the first lane of that track that is free*, so lane k of one track
+  need not be the pass that lane k of another is: the core needs a pass's id on the lanes it made (or lanes
+  made at the same index on every track of the folder); (2) `lanes.toggle`, `lane.audition` (`View.audition` is
+  one lane) and `lane.rename` are one track's: the folder's lanes button needs them for the set; (3) what a
+  folder's row shows when its tracks' lanes differ in number. With those, the button is `Slot::Lanes` on the
+  folder, its rows `take_header` with the tracks' names after the take's; the rig asserts one row a pass, S
+  hearing the pass on every track, and a comp made on the folder's row cutting every track.
 - **Freeze on folders**: the button on a folder freezes what plays through it. The rig asserts one file for the
   folder and its tracks' plug-ins gone.
-- **The automation's icon for one track**: `automation.toggle` shows every track's rows; the mock's shows that
-  track's.
+- **A row with points moved to another parameter**: needs the core to say what the points become (kept by
+  position between the old range and the new, or refused by kind).
+- **Arming a row to write** on its own, if the design keeps a W a row: a lane's own switch in the model and
+  the engine's pass honouring it.

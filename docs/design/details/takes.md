@@ -13,7 +13,7 @@ as built
 
 Try *Take lanes* above, on Guitar Right. A track with more than one lane gets the takes control at the end of its header's second line: a triangle and the lane count while the lanes are hidden, a triangle pointing down while they are shown. T opens or closes what is selected: the lanes of the selected items' tracks, else of the selected tracks, and a selected folder folds or unfolds with the same key; when nothing selected has lanes or is a folder, every track's lanes. ⇧T always shows or hides every track's lanes (`track.toggle_open`, `lanes.toggle_all`; as built 2026-12-05).
 
-- **Rows, top to bottom:** the track's own row, a row a lane, an empty *New take* row, then the automation rows. Lane and automation rows are 0.7 of the track's height, never under 14 points.
+- **Rows, top to bottom:** the track's own row, a row a lane, an empty *New take* row, then the automation rows. A lane's row is 0.6 of the track's height, never under 18 points, and its lower edge is dragged for a height of its own (kept in the view); an automation row is 48.
 - **A lane's head** has its colour, its name (*Take 1* unless renamed by a second click on the name) and one button, **S**: hear this lane alone. While a lane is heard alone the row on top shows that lane and no cuts.
 - **Lane colours** come from the theme's track colours, leaving out the one nearest the track's own. While the lanes are shown, each piece of the comp wears its lane's colour, so the row on top reads as a map of where it came from. While they are hidden it is all the track's colour.
 - **In a lane,** a take is faint (0.10) and its waveform dim where it does not play, and lit (0.24) with a full waveform where it does. A muted piece is at half.
@@ -57,11 +57,11 @@ Swiping a comp used to need the Draw tool, and the same sideways drag in Select 
 **Decided here**
 
 - The takes control keeps its place at the right end of the second line and is lit while the lanes are shown, like every other toggle in the header.
-- A lane's head shows a swatch of its colour before the name. The app shows the colour only on the items.
+- A lane's head shows a swatch of its colour before the name (built 2026-12-15, with the track header's stage 3).
 
 **In the code** (`crates/moody-ui/src/`)
 
-- `takes.rs`: `sub_of` (0.7 of the height, at least 14), the fills (0.10, 0.24, half when muted), and `FREE` 8, the points sideways before a lifted take moves in time. `timeline/zones.rs`: `CUT_R` 5. `moody-core/src/takes.rs`: `MAX_FADE` 10 s.
+- `takes.rs`: `sub_of` (`TAKE_PART` 0.6 of the height, at least `MIN_TAKE_H` 18), `take_header`, `TakeRowLayout`, the fills (0.10, 0.24, half when muted), and `FREE` 8, the points sideways before a lifted take moves in time. `timeline/zones.rs`: `CUT_R` 5. `moody-core/src/takes.rs`: `MAX_FADE` 10 s.
 - Actions: `lanes.activate`, `lanes.choose`, `lanes.move_cut`.
 
 **Comping with Select** (built)

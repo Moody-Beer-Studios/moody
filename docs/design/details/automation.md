@@ -7,11 +7,11 @@ the full text it had up to Version 230 (2026-12-09), with "In the code" and "To 
 
 ## Rows under the track, in the track's colour
 
-A shows and hides them all. The mode is on the track's header, not on each lane.
+A shows and hides them all; a header's automation icon its own track's. The mode is on the track's header, not on each lane.
 
 as built
 
-Try *Automation* above. Automation rows sit under the take lanes at the same height. A row's head has the lane's name and, at the right, its value at the playhead in the parameter's own units.
+Try *Automation* above. Automation rows sit under the take lanes, 48 points high each unless dragged. A row's head is the one of the track header's stage 3 ([strips.md](strips.md)): a dot that bypasses it, its name, W, a cross that hides it, and its value at the playhead as a bar with the value in the parameter's own units under it.
 
 - **The curve** is 1.5 points in the track's colour: strong while the track reads, faint when automation is off. A lane with no points shows a dashed line at the control's own value. Points are small rings, accent when selected.
 - **Stepped controls** (a program, a snapshot, a switch) are drawn as named blocks, not a line: Guitar Left's Helix snapshot reads *Clean*, *Crunch*, *Big Lead*.
@@ -22,9 +22,9 @@ Try *Automation* above. Automation rows sit under the take lanes at the same hei
 
 ### Adding and removing a row
 
-- **One action adds a row,** `automation.add`: from the Automation menu, the palette, and the menu of a track's header or of an automation row. There is no button for it.
+- **One action adds a row,** `automation.add`: from the Automation menu, the palette, the menu of a track's header or of an automation row, and *+ Add automation* under a track's rows.
 - **It asks what to automate** in the palette's list. With one track selected: Gain (*the fader*), Pan and Mute, less the ones that have a row; then the named MIDI controllers; a line a send (*Send → FX*); a line for every parameter of every fx (*EQ · Low cut*), a plug-in's too where it can be automated; then the bare controllers (*CC 74*). With several tracks selected: Gain, Pan and Mute only.
-- **Adding one shows them all.** A is one switch for every track; a single track's rows, or a single row, cannot be hidden.
+- **Adding one shows its track's.** A is one switch for every track; a header's icon shows and hides one track's rows, a row's cross hides that row (`automation.hide`, `automation.show`).
 - **Removing and renaming** are in the row's menu and the palette (`automation.remove`, `automation.rename`).
 - **The mode's chip** is on the track's header only once the track has a row. The master can hold automation but has no row to show it.
 
@@ -41,4 +41,4 @@ Try *Automation* above. Automation rows sit under the take lanes at the same hei
 
 **In the code** (`crates/moody-ui/src/`)
 
-- `timeline/auto.rs`: the curve (1.5 points), the write pass (2 points), `GRAB` 6, `STROKE_THIN` 1.5, the plot inset 5 above and 4 below. `automation.rs`: the list of targets. `timeline/header.rs`: `AUTO_W` 30, the mode's chip. `takes.rs`: `sub_of`, the row's height.
+- `timeline/auto.rs`: the curve (1.5 points), the write pass (2 points), `GRAB` 6, `STROKE_THIN` 1.5, the plot inset 5 above and 4 below. `automation.rs`: the list of targets. `timeline/header.rs`: `AUTO_W` 30, the mode's chip. `timeline/autohead.rs`: a row's header and the add row. `takes.rs`: `AUTO_H` 48, `MIN_AUTO_H` 24, `ADD_H` 24.
