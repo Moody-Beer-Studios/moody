@@ -24,6 +24,7 @@
 //! | Component | File | Section | Status |
 //! |---|---|---|---|
 //! | `Icon` | `icon.rs` | `icons` | as built |
+//! | the bold and the italic faces (`font::bold`, `font::italic`) | `font.rs` | Track Headers Compared `#try` (M S R) | as built |
 //! | `HeadIcon`, the fx rack, the io arrows: a track header's own drawings | `icon.rs` | Track Headers Compared `#try` | as built; `Pin` ready to adopt |
 //! | `State`, `Look` | `state.rs` | `mouse` | as built |
 //! | icon button, letter button (M S R ø F), icon with a label, a group's ground | `button.rs` | `mouse`, `top`, `headers` | as built |
@@ -55,6 +56,7 @@
 pub(crate) mod button;
 pub(crate) mod comment;
 pub(crate) mod fader;
+pub(crate) mod font;
 pub(crate) mod form;
 pub(crate) mod icon;
 pub(crate) mod knob;

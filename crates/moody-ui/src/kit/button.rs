@@ -53,10 +53,10 @@ pub(crate) fn icon_label_width(text_width: f32) -> f32 {
     if text_width <= 0.0 { ICON_BUTTON } else { LABEL_PAD + LABEL_ICON + LABEL_GAP + text_width + LABEL_PAD * 2.0 }
 }
 
-/// A lettered button (M S R ø F), painted with `look` (`Theme::letter_button`).
+/// A lettered button (M S R ø F), its letter in the bold as the design has it, painted with `look` (`Theme::letter_button`).
 pub(crate) fn letter(painter: &Painter, rect: Rect, letter: &str, look: Look) {
     painter.rect_filled(rect, LETTER_R, look.fill);
-    let font = FontId::proportional(if rect.height() < 16.0 { LETTER_FONT - 1.0 } else { LETTER_FONT });
+    let font = super::font::bold(if rect.height() < 16.0 { LETTER_FONT - 1.0 } else { LETTER_FONT });
     painter.text(rect.center(), Align2::CENTER_CENTER, letter, font, look.ink);
 }
 
