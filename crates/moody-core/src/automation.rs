@@ -21,6 +21,15 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::text("name", "What the lane is called; empty names it after what it moves", Some("")),
     ];
     const LANE: &[Param] = &[Param::text("lane", "An automation lane's id", None)];
+    const TOGGLE: &[Param] = &[Param::text("track", "A track's id, for its rows alone; empty is every track's", Some(""))];
+    const SHOW: &[Param] = &[
+        Param::text("lane", "An automation lane's id; empty is every lane of the track", Some("")),
+        Param::text("track", "A track's id, when no lane is named; empty is the selected tracks", Some("")),
+    ];
+    const RETARGET: &[Param] = &[
+        Param::text("lane", "An automation lane's id", None),
+        Param::text("target", "What it moves from now on, as `automation.add` takes it", None),
+    ];
     const MODE: &[Param] =
         &[Param::text("mode", "\"off\", \"read\", \"touch\" or \"latch\"", None), Param::text("track", OWNER, Some(""))];
     const POINT: &[Param] = &[
@@ -82,10 +91,37 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             automation.lanes[at].bypass = !automation.lanes[at].bypass;
             set(t, owner, automation)
         }),
-        edit("automation.toggle", "Show or hide automation lanes", TIMELINE, &[], always, |t, _| {
-            t.view.automation_shown = !t.view.automation_shown;
+        edit("automation.toggle", "Show or hide automation lanes", TIMELINE, TOGGLE, always, toggle),
+        edit("automation.hide", "Hide automation lane", TIMELINE, LANE, always, |t, a| {
+            let (owner, automation, at) = lane_arg(t, a.text("lane"))?;
+            t.view.auto_hidden.insert(automation.lanes[at].id);
+            // The last one hidden hides the track's rows, and none of them stays hidden.
+            if automation.lanes.iter().all(|l| t.view.auto_hidden.contains(&l.id)) {
+                if let AutoOwner::Track(track) = owner {
+                    t.view.auto_shown.remove(&track);
+                }
+                unhide(t, &automation);
+            }
             Ok(())
         }),
+        edit("automation.show", "Show hidden automation lanes", TIMELINE, SHOW, always, |t, a| {
+            if !a.text("lane").trim().is_empty() {
+                let (owner, automation, at) = lane_arg(t, a.text("lane"))?;
+                t.view.auto_hidden.remove(&automation.lanes[at].id);
+                if let AutoOwner::Track(track) = owner {
+                    t.view.auto_shown.insert(track);
+                }
+                return Ok(());
+            }
+            for owner in owners(t, a.text("track"))? {
+                unhide(t, &automation_of(t, owner));
+                if let AutoOwner::Track(track) = owner {
+                    t.view.auto_shown.insert(track);
+                }
+            }
+            Ok(())
+        }),
+        edit("automation.set_target", "Move automation lane to another parameter", GLOBAL, RETARGET, always, retarget),
         edit("automation.add", "Add automation lane", GLOBAL, ADD, always, add),
         edit("automation.remove", "Remove automation lane", GLOBAL, LANE, always, |t, a| {
             let (owner, mut automation, at) = lane_arg(t, a.text("lane"))?;
@@ -451,9 +487,76 @@ fn add(t: &mut Txn, a: &Args) -> Result<(), Error> {
         }
         automation.lanes.push(lane);
         set(t, owner, automation)?;
+        // Adding one shows its track's rows.
+        if let AutoOwner::Track(track) = owner {
+            t.view.auto_shown.insert(track);
+        }
     }
-    t.view.automation_shown = true;
     Ok(())
+}
+
+/// No lane of `automation` is hidden any more.
+fn unhide(t: &mut Txn, automation: &Automation) {
+    for lane in &automation.lanes {
+        t.view.auto_hidden.remove(&lane.id);
+    }
+}
+
+/// Shows or hides the automation rows: of one track, and showing them brings back those
+/// hidden one by one; or of every track, all hidden while any shows, else all that have lanes.
+fn toggle(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    if a.text("track").trim().is_empty() {
+        let with_lanes: Vec<(TrackId, Automation)> = t
+            .project()
+            .tracks_flat()
+            .iter()
+            .filter(|(track, _)| !track.automation.lanes.is_empty())
+            .map(|(track, _)| (track.id, track.automation.clone()))
+            .collect();
+        if with_lanes.iter().any(|(id, _)| t.view.auto_shown.contains(id)) {
+            t.view.auto_shown.clear();
+            return Ok(());
+        }
+        for (id, automation) in with_lanes {
+            t.view.auto_shown.insert(id);
+            unhide(t, &automation);
+        }
+        return Ok(());
+    }
+    for owner in owners(t, a.text("track"))? {
+        let AutoOwner::Track(track) = owner else { continue };
+        if !t.view.auto_shown.remove(&track) {
+            t.view.auto_shown.insert(track);
+            unhide(t, &automation_of(t, owner));
+        }
+    }
+    Ok(())
+}
+
+/// Gives a lane another parameter to move, in its place among its track's lanes and with
+/// its switch. Only a lane without points: a point's value is in its parameter's unit, and
+/// what it would be in another's is not for this to guess.
+fn retarget(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let (owner, mut automation, at) = lane_arg(t, a.text("lane"))?;
+    let text = a.text("target");
+    let target =
+        AutoTarget::parse(text).ok_or_else(|| Error::Refused(format!("\"{}\" is not something a lane can move", text.trim())))?;
+    if automation.lanes[at].target == target {
+        return Ok(());
+    }
+    if !automation.lanes[at].points.is_empty() {
+        return Err(Error::Refused(format!(
+            "{} has points: only an empty lane moves to another parameter",
+            automation.lanes[at].name
+        )));
+    }
+    if let Some(other) = automation.of(&target) {
+        return Err(Error::Refused(format!("{} has a lane already", other.name)));
+    }
+    let lane = scale(t, owner, &target)?;
+    let was = &automation.lanes[at];
+    automation.lanes[at] = AutoLane { id: was.id, bypass: was.bypass, ..lane };
+    set(t, owner, automation)
 }
 
 /// The owner whose chain holds the fx.

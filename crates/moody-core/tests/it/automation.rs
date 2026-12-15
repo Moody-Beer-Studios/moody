@@ -69,9 +69,9 @@ fn refused(s: &mut Session, id: &str, args: Value) -> String {
 #[test]
 fn a_lane_is_added_by_what_it_moves_named_and_scaled_as_its_control_and_shown() {
     let (mut s, a, _, fx, send) = session();
-    assert!(!s.view().automation_shown);
+    assert!(s.view().auto_shown.is_empty());
     step(&mut s, "automation.add", json!({ "target": "gain" }));
-    assert!(s.view().automation_shown);
+    assert_eq!(s.view().auto_shown, [a].into(), "its track's rows show, no other's");
     let gain = lane(&s, a, 0);
     assert_eq!((gain.name.as_str(), gain.law, gain.min, gain.max), ("Gain", Law::Fader, FADER_FLOOR_DB, FADER_TOP_DB));
     s.run("automation.add", json!({ "target": "pan" })).unwrap();
@@ -400,4 +400,93 @@ fn points_of_several_lanes_move_and_are_deleted_in_one_step_and_stop_together_at
     assert_eq!((points(&s, a, 0), points(&s, a, 1)), (vec![(0.0, 0.0)], vec![(1.0, 0.0), (3.0, 0.0)]));
     step(&mut s, "automation.delete_points", json!({ "picks": picks }));
     assert_eq!((points(&s, a, 0), points(&s, a, 1)), (vec![], vec![(3.0, 0.0)]));
+}
+
+#[test]
+fn automation_rows_show_and_hide_a_track_at_a_time_and_all_at_once() {
+    let (mut s, a, b, _, _) = session();
+    s.run("automation.add", json!({ "target": "gain" })).unwrap();
+    s.run("automation.add", json!({ "target": "pan" })).unwrap();
+    s.run("automation.add", json!({ "target": "gain", "track": b.to_string() })).unwrap();
+    assert_eq!(s.view().auto_shown, [a, b].into());
+    let undo = s.undo_len();
+
+    // One track's, by its id: the other's stay.
+    s.run("automation.toggle", json!({ "track": a.to_string() })).unwrap();
+    assert_eq!(s.view().auto_shown, [b].into());
+    // Every track's: hidden while any shows, then all that have lanes.
+    s.run("automation.toggle", json!({})).unwrap();
+    assert!(s.view().auto_shown.is_empty());
+    s.run("automation.toggle", json!({})).unwrap();
+    assert_eq!(s.view().auto_shown, [a, b].into());
+    // A track without lanes shows its rows too, by its id: that is where one is added.
+    s.run("automation.remove", json!({ "lane": lane(&s, b, 0).id.to_string() })).unwrap();
+    s.run("automation.toggle", json!({})).unwrap();
+    s.run("automation.toggle", json!({})).unwrap();
+    assert_eq!(s.view().auto_shown, [a].into(), "all is those with lanes");
+    s.run("automation.toggle", json!({ "track": b.to_string() })).unwrap();
+    assert_eq!(s.view().auto_shown, [a, b].into());
+    assert_eq!(s.undo_len(), undo + 1, "showing and hiding is not a step: only the removal was");
+}
+
+#[test]
+fn a_row_is_hidden_alone_and_the_last_one_hides_the_track_s_rows_with_none_left_hidden() {
+    let (mut s, a, _, _, _) = session();
+    s.run("automation.add", json!({ "target": "gain" })).unwrap();
+    s.run("automation.add", json!({ "target": "pan" })).unwrap();
+    let (gain, pan) = (lane(&s, a, 0).id, lane(&s, a, 1).id);
+    let before = s.project().clone();
+
+    s.run("automation.hide", json!({ "lane": gain.to_string() })).unwrap();
+    assert_eq!(s.view().auto_hidden, [gain].into());
+    assert!(s.view().auto_shown.contains(&a));
+    s.run("automation.show", json!({ "lane": gain.to_string() })).unwrap();
+    assert!(s.view().auto_hidden.is_empty());
+
+    // Show all, by the track.
+    s.run("automation.hide", json!({ "lane": pan.to_string() })).unwrap();
+    s.run("automation.show", json!({ "track": a.to_string() })).unwrap();
+    assert!(s.view().auto_hidden.is_empty());
+
+    // The last one hidden: the rows go, and showing them again shows them all.
+    s.run("automation.hide", json!({ "lane": gain.to_string() })).unwrap();
+    s.run("automation.hide", json!({ "lane": pan.to_string() })).unwrap();
+    assert!(s.view().auto_hidden.is_empty() && !s.view().auto_shown.contains(&a));
+
+    // The icon brings back what was hidden.
+    s.run("automation.toggle", json!({ "track": a.to_string() })).unwrap();
+    s.run("automation.hide", json!({ "lane": gain.to_string() })).unwrap();
+    s.run("automation.toggle", json!({ "track": a.to_string() })).unwrap();
+    assert_eq!(s.view().auto_hidden, [gain].into(), "hidden, the rows keep what was hidden among them");
+    s.run("automation.toggle", json!({ "track": a.to_string() })).unwrap();
+    assert!(s.view().auto_hidden.is_empty() && s.view().auto_shown.contains(&a));
+    assert_eq!(*s.project(), before, "none of it is in the document");
+    let why = refused(&mut s, "automation.hide", json!({ "lane": AutoId::new().to_string() }));
+    assert!(why.contains("lane"), "{why}");
+}
+
+#[test]
+fn an_empty_lane_moves_to_another_parameter_in_its_place_and_one_with_points_does_not() {
+    let (mut s, a, _, fx, _) = session();
+    s.run("automation.add", json!({ "target": "gain" })).unwrap();
+    s.run("automation.add", json!({ "target": "pan" })).unwrap();
+    let (gain, pan) = (lane(&s, a, 0), lane(&s, a, 1));
+    s.run("automation.toggle_bypass", json!({ "lane": gain.id.to_string() })).unwrap();
+
+    step(&mut s, "automation.set_target", json!({ "lane": gain.id.to_string(), "target": format!("fx:{fx}:gain") }));
+    let moved = lane(&s, a, 0);
+    assert_eq!(moved.target, AutoTarget::Param { fx, param: "gain".into() });
+    assert_eq!((moved.id, moved.bypass), (gain.id, true), "the same lane, in its place, with its switch");
+    assert_ne!(moved.name, "Gain", "named after what it moves now");
+    assert_eq!(lane(&s, a, 1), pan);
+    assert_eq!(s.undo_title(), Some("Move automation lane to another parameter"));
+
+    // Not onto a parameter that has a lane, and not with points.
+    let why = refused(&mut s, "automation.set_target", json!({ "lane": moved.id.to_string(), "target": "pan" }));
+    assert!(why.contains("already"), "{why}");
+    s.run("automation.add_point", json!({ "lane": pan.id.to_string(), "seconds": 1.0, "value": 0.5 })).unwrap();
+    let why = refused(&mut s, "automation.set_target", json!({ "lane": pan.id.to_string(), "target": "gain" }));
+    assert!(why.contains("points"), "{why}");
+    let why = refused(&mut s, "automation.set_target", json!({ "lane": moved.id.to_string(), "target": "nothing" }));
+    assert!(why.contains("nothing"), "{why}");
 }
