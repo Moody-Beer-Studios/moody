@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Published as Version 248 on 2026-12-15 (#strips: the header of Track Headers Compared decided and built, PRs 239 to 242; the header sets go).
+Published as Version 249 on 2026-12-15 (buttons, their groups and the level's empty scale stand a step further from the background, as the themes now have them).
 
 The artifact is the source of truth for the design. Comments made on it in Claude Desktop fix it
 there, so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

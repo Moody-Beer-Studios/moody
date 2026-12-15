@@ -31,7 +31,7 @@ crossfade = "#0a74b8"
 meter = "#2a9d6a"
 meter_hot = "#d99a1c"
 clip = "#d93a40"
-meter_back = "#00000012"
+meter_back = "#0000001a"
 
 # The mixer: a strip's surface, the groove a fader or pan runs in, and the fader's cap.
 strip = "#fbfaf8"
@@ -43,9 +43,9 @@ frozen = "#2f78c4"
 
 # Buttons: what one stands on at rest, under the pointer, and while it is pressed. One
 # that is on is filled with its own colour (mute, solo, armed) or tinted with the accent.
-button = "#0000000a"
-button_hover = "#00000014"
-button_press = "#00000022"
+button = "#00000012"
+button_hover = "#0000001d"
+button_press = "#0000002b"
 
 # The editor's piano: its white and black keys, the name of a C on a white key, and of a
 # root of the key in force.
