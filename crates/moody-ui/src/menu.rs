@@ -657,8 +657,6 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 crate::layouts::SAVE,
                 crate::layouts::DELETE,
                 crate::layouts::RESTORE,
-                "-",
-                crate::layouts::HEADERS,
                 "‹",
                 "›Panels",
                 crate::panelwindow::UNDOCK,

@@ -214,44 +214,6 @@ impl HeaderLayout {
     }
 }
 
-/// The pieces a header shows (the design page, section `headers`): one of three sets, the
-/// setting `headers`, which a layout holds too. The header of Track Headers Compared
-/// (`#try`) is one for all three, laid out by the row's height and the headers' width;
-/// whether the sets stay is asked, and until it is answered the setting is kept and
-/// changes nothing.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum HeaderSet {
-    #[default]
-    Record,
-    Mix,
-    Compact,
-}
-
-impl HeaderSet {
-    pub const ALL: [HeaderSet; 3] = [HeaderSet::Record, HeaderSet::Mix, HeaderSet::Compact];
-
-    /// As the setting and the layouts file write it.
-    pub fn name(self) -> &'static str {
-        match self {
-            HeaderSet::Record => "record",
-            HeaderSet::Mix => "mix",
-            HeaderSet::Compact => "compact",
-        }
-    }
-
-    pub fn title(self) -> &'static str {
-        match self {
-            HeaderSet::Record => "Record",
-            HeaderSet::Mix => "Mix",
-            HeaderSet::Compact => "Compact",
-        }
-    }
-
-    pub fn named(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|set| set.name() == name)
-    }
-}
-
 /// What the layout of a header goes by, of its track.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Facts {
@@ -557,11 +519,6 @@ impl App {
     /// How wide the track headers are.
     pub fn header_width(&self) -> f32 {
         self.header_w
-    }
-
-    /// The set of pieces the headers show: the setting `headers`.
-    pub fn header_set(&self) -> HeaderSet {
-        HeaderSet::named(self.settings.text("headers")).unwrap_or_default()
     }
 
     /// As `header_layout`, for the row at `row` in the track list.

@@ -88,8 +88,7 @@ impl App {
             | crate::layouts::SAVE
             | crate::layouts::UPDATE
             | crate::layouts::DELETE
-            | crate::layouts::RESTORE
-            | crate::layouts::HEADERS => self.layout_command(id, &args),
+            | crate::layouts::RESTORE => self.layout_command(id, &args),
             crate::panelwindow::UNDOCK | crate::panelwindow::DOCK => self.panel_command(id, &args),
             "view.toggle_full_screen" => self.full_screen_asked = true,
             id if id.starts_with("editor.") || id.starts_with("drum_map.") => self.editor_command(id, &args),

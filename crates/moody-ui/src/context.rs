@@ -217,7 +217,6 @@ const TRACK_HEADER: &[&str] = &[
     "group.toggle",
     "group.toggle_suspended",
     "‹",
-    crate::layouts::HEADERS,
     "-",
     "track.hide",
     "track.show_only",

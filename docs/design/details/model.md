@@ -1,7 +1,14 @@
-# Layouts and the three sets of headers
+# Layouts (and the three sets of headers there were)
 
 Builder details for the design page's `#model` (Fixed zones, three sets of headers, and layouts you name). The page itself has the short card; this is
 the full text it had up to Version 230 (2026-12-09), with "In the code" and "To build".
+
+> **The three sets of headers were retired on 2026-12-15** (Beer's decision: one header for every track). Gone
+> with them: `HeaderSet`, the setting `headers`, the palette command `view.header_preset`, *Headers show…* in a
+> header's menu, and the field `headers` of a layout. A `settings.toml` or a `layouts.toml` that still says
+> `headers = …` is read without a problem line and the word is ignored; a layout written again no longer has it.
+> A layout now holds what the left zone shows, what is below and how high, the panels in windows of their own and
+> what the mixer shows. Where the text below speaks of sets, it is the reasoning as it was.
 
 1 · The model
 
@@ -14,7 +21,7 @@ as built (2026-11-27): layouts, the left zone and what the mixer shows in them
 - **Each zone is designed once.** The top bar, the status line and a mixer strip show what their sections say, in that order. Nothing in them is ticked or dragged.
 - **Headers come in three sets:** Record, Mix and Compact ([Track headers](headers.md)). One action chooses (`view.header_preset`): a right click on any header, the palette, or *Settings › Appearance*.
 - **Pieces that do not apply leave their place empty**, so columns line up down the list. A click track has no input and no R; an audio track has no instrument. This is already how the click track works.
-- **What does not fit wraps, and is counted.** Since 2026-12-15 a header's buttons under line 1 wrap to further lines, and a row too low for them ends its last line in *+n* ([the header as built](strips.md)); nothing is left out by rank any more, and the three sets show the same header.
+- **What does not fit wraps, and is counted.** Since 2026-12-15 a header's buttons under line 1 wrap to further lines, and a row too low for them ends its last line in *+n* ([the header as built](strips.md)); nothing is left out by rank any more, and there are no sets: one header for every track.
 
 ### A layout is a name for what is open
 
@@ -49,8 +56,8 @@ Layouts are the user's, kept in `layouts.toml` beside `keymap.toml` and `macros.
 
 **To build**
 
-- Actions: `view.layout` (a choice), `view.save_layout`, `view.update_layout`, `view.header_preset`.
+- Actions: `view.layout` (a choice), `view.save_layout`, `view.update_layout` (`view.header_preset` went with the sets on 2026-12-15).
 - The rig asserts: choosing *Edit* leaves the Editor in the lower dock and the Inspector at the left; opening the mixer afterwards makes the chip's text end in *changed* (`texts_in` the status line); *Update* then choosing another layout and coming back restores the mixer.
 - In the mock: the chips *Layout: Edit*, *Layout: Mix*, *Layout: Two screens*, and the chip in the status line.
 - **Built 2026-11-27** (`window::layouts`): the actions above and `view.delete_layout`, in the palette and the View menu; the chip after the panels' buttons, with the layout icon, the name and *· changed*, whose click lists the layouts (the one in use ticked), *Update “…”*, *Save layout as…* and *Delete “…”*, and *Put back Record, Edit and Mix* (`view.restore_layouts`, in the palette as *Put back the built-in layouts*: the three come back as they came, deleted or updated, and layouts of other names stay); `layouts.toml`, written by Moody, with Record, Edit and Mix built in while there is no file. The project's view keeps the name of the one chosen last; before one is chosen the chip says *Layout*. The rig asserts the three points above, a mixer in a window of its own saved as *Two screens* and brought back after *Record*, and Delete. **Differs:** the headers' set is one line of a header's menu, *Headers show…*, which asks in the palette; three lines made that menu taller than the window. Where the system gives no second windows a layout's window is drawn below instead. The rig asserts putting back too: a deleted Mix and an updated Edit come back as they came, and a layout of one's own stays.
-- **In the code:** `layouts.rs` (`Layout`, `built_in`, `holds`, `choose_layout`), `app/status.rs` (the chip), `panelwindow.rs` (`put_panel`), `context.rs` (`Target::Layouts`).
+- **In the code:** `layouts.rs` (`Layout`, `built_in`, `holds`, `choose_layout`, `read_layout`, which passes over a file's `headers`), `settings.rs` (`RETIRED`), `app/status.rs` (the chip), `panelwindow.rs` (`put_panel`), `context.rs` (`Target::Layouts`).

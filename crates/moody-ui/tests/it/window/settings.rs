@@ -84,7 +84,7 @@ fn command_comma_opens_the_settings_window_on_every_setting_and_escape_closes_it
     assert_eq!(rig.app.shortcut("settings.open").as_deref(), Some(keys("⌘,").as_str()));
     rig.key(Key::Comma, CMD);
     // Every setting is in one of the sections, which a walk through them with Tab shows.
-    assert_eq!((place(&rig), found(&rig)), ("Appearance", vec!["theme", "headers", "track_height"]));
+    assert_eq!((place(&rig), found(&rig)), ("Appearance", vec!["theme", "track_height"]));
     let mut listed = Vec::new();
     while matches!(rig.app.settings_layout().unwrap().place, moody_ui::Place::Section(_)) {
         listed.extend(found(&rig));

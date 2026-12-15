@@ -101,6 +101,11 @@ impl App {
         &self.settings.problems
     }
 
+    /// What in the layouts file could not be used.
+    pub fn layout_problems(&self) -> &[String] {
+        &self.layouts.problems
+    }
+
     /// What in the active theme could not be used.
     pub fn theme_problems(&self) -> &[String] {
         &self.theme_problems

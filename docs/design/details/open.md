@@ -23,4 +23,3 @@ Each step is useful alone.
 - **A lane has no mute of its own**, only *hear alone*. Is muting pieces enough?
 - **A notes panel** on the right is planned and not drawn anywhere yet.
 - **Should a layout hold which tracks are shown?** Here it does not: visibility sets do that, and a layout is yours across projects while tracks are a project's.
-- **Is one of the three sets of headers missing a control you reach for?** Say which, and the set changes here.

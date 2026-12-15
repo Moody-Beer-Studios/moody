@@ -1,5 +1,5 @@
 //! Layouts (the design page, section `model`): a name for what is open and where. A layout
-//! holds the headers' set, what the left zone shows, what the lower zone shows and how
+//! holds what the left zone shows, what the lower zone shows and how
 //! high, the Mixer and the Editor in windows of their own, and what the mixer shows; not
 //! the task windows, the zoom or anything of the project. Layouts are the user's, kept in
 //! `layouts.toml` in the config folder so that each member of a band keeps their own
@@ -12,7 +12,6 @@ use crate::inspector::Left;
 use crate::mixer::Shows;
 use crate::palette::Choice;
 use crate::panel::Lower;
-use crate::timeline::HeaderSet;
 use eframe::egui::{Pos2, Vec2, pos2, vec2};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -24,8 +23,6 @@ pub(crate) const UPDATE: &str = "view.update_layout";
 pub(crate) const DELETE: &str = "view.delete_layout";
 /// Puts Record, Edit and Mix back as they came, beside the layouts of one's own.
 pub(crate) const RESTORE: &str = "view.restore_layouts";
-/// The headers' set, which a layout holds too: the setting `headers`.
-pub(crate) const HEADERS: &str = "view.header_preset";
 
 /// What a new layouts file starts with, before the layouts.
 const HEADER: &str = "\
@@ -35,7 +32,6 @@ const HEADER: &str = "\
 #
 # [[layout]]
 # name = \"Edit\"
-# headers = \"record\"      # record, mix or compact
 # left = \"inspector\"      # \"\", inspector or tracks
 # below = \"editor\"        # \"\", mixer or editor
 # height = 360            # the lower zone's height in points
@@ -46,7 +42,6 @@ const HEADER: &str = "\
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Layout {
     pub name: String,
-    pub headers: HeaderSet,
     pub left: Option<Left>,
     pub below: Option<Lower>,
     pub below_h: f32,
@@ -61,20 +56,14 @@ impl Layout {
     fn holds(&self, now: &Layout) -> bool {
         let panels = |l: &Layout| l.windows.iter().map(|w| w.0).collect::<Vec<_>>();
         let height = self.below.is_none() || (self.below_h - now.below_h).abs() < 0.5;
-        self.headers == now.headers
-            && self.left == now.left
-            && self.below == now.below
-            && panels(self) == panels(now)
-            && self.shows == now.shows
-            && height
+        self.left == now.left && self.below == now.below && panels(self) == panels(now) && self.shows == now.shows && height
     }
 }
 
 /// The three Moody comes with, as the design page's table has them.
 pub(crate) fn built_in() -> Vec<Layout> {
-    let layout = |name: &str, headers, left, below, below_h| Layout {
+    let layout = |name: &str, left, below, below_h| Layout {
         name: name.into(),
-        headers,
         left,
         below: Some(below),
         below_h,
@@ -82,9 +71,9 @@ pub(crate) fn built_in() -> Vec<Layout> {
         shows: Shows::Shown,
     };
     vec![
-        layout("Record", HeaderSet::Record, None, Lower::Mixer, 360.0),
-        layout("Edit", HeaderSet::Record, Some(Left::Inspector), Lower::Editor, 360.0),
-        layout("Mix", HeaderSet::Mix, None, Lower::Mixer, 470.0),
+        layout("Record", None, Lower::Mixer, 360.0),
+        layout("Edit", Some(Left::Inspector), Lower::Editor, 360.0),
+        layout("Mix", None, Lower::Mixer, 470.0),
     ]
 }
 
@@ -120,15 +109,12 @@ fn read_window(value: &toml_edit::Value) -> Result<(Lower, Option<Pos2>, Vec2), 
 fn read_layout(table: &toml_edit::Table) -> Result<Layout, String> {
     let value = |key: &str| table.get(key).and_then(toml_edit::Item::as_value);
     let name = value("name").and_then(text).map(str::trim).filter(|n| !n.is_empty()).ok_or("a layout needs a name")?;
-    let known = ["name", "headers", "left", "below", "height", "mixer", "windows"];
-    if let Some((key, _)) = table.iter().find(|(key, _)| !known.contains(key)) {
+    let known = ["name", "left", "below", "height", "mixer", "windows"];
+    // A file written before 2026-12-15 names a set of headers: there are none any more.
+    if let Some((key, _)) = table.iter().find(|(key, _)| !known.contains(key) && *key != "headers") {
         return Err(format!("{name}: \"{key}\" is not part of a layout ({})", known.join(", ")));
     }
     let word = |key: &str| value(key).and_then(text).unwrap_or_default();
-    let headers = match word("headers") {
-        "" => HeaderSet::Record,
-        set => HeaderSet::named(set).ok_or(format!("{name}: headers are record, mix or compact, not \"{set}\""))?,
-    };
     let left = match word("left") {
         "" => None,
         left => Some(Left::from_name(left).ok_or(format!("{name}: left is \"\", inspector or tracks, not \"{left}\""))?),
@@ -153,7 +139,7 @@ fn read_layout(table: &toml_edit::Table) -> Result<Layout, String> {
         }
     };
     let below_h = value("height").and_then(number).unwrap_or(crate::panel::LOWER_H);
-    Ok(Layout { name: name.to_string(), headers, left, below, below_h, windows, shows })
+    Ok(Layout { name: name.to_string(), left, below, below_h, windows, shows })
 }
 
 /// The layouts of the file's text, and what in it could not be used. A file with none
@@ -186,7 +172,6 @@ fn write(list: &[Layout]) -> String {
     for layout in list {
         out.push_str("\n[[layout]]\n");
         out.push_str(&format!("name = {}\n", quoted(&layout.name)));
-        out.push_str(&format!("headers = \"{}\"\n", layout.headers.name()));
         out.push_str(&format!("left = \"{}\"\n", layout.left.map_or("", Left::name)));
         out.push_str(&format!("below = \"{}\"\n", layout.below.map_or("", Lower::name)));
         out.push_str(&format!("height = {}\n", layout.below_h.round()));
@@ -235,7 +220,6 @@ impl App {
         });
         Layout {
             name: name.to_string(),
-            headers: self.header_set(),
             left: self.inspector.shows,
             below: self.lower.filter(|lower| self.out.of(*lower).is_none() && !lower.task()),
             below_h: self.lower_h,
@@ -263,9 +247,6 @@ impl App {
         let Some(layout) = self.layouts.list.iter().find(|l| l.name == name).cloned() else {
             return self.message = format!("there is no layout \"{name}\"");
         };
-        if layout.headers != self.header_set() {
-            let _ = self.set_setting("headers", &Value::from(layout.headers.name()));
-        }
         if self.inspector.shows != layout.left {
             match layout.left {
                 Some(left) => self.toggle_left(left),
@@ -363,12 +344,11 @@ impl App {
             UPDATE => self.update_layout(),
             DELETE => self.delete_layout(&given("layout")),
             RESTORE => self.restore_layouts(),
-            HEADERS => self.change_setting("headers", &Value::from(given("headers"))),
             _ => {}
         }
     }
 
-    /// What the palette offers for a layout or a headers' set an action asks for.
+    /// What the palette offers for a layout an action asks for.
     pub(crate) fn layout_choices(&self, id: &str, param: &str) -> Option<Vec<Choice>> {
         match (id, param) {
             (CHOOSE | DELETE, "layout") => {
@@ -378,13 +358,6 @@ impl App {
                     Choice::new(l.name.clone(), l.name.clone()).noted(note)
                 };
                 Some(self.layouts.list.iter().map(line).collect())
-            }
-            (HEADERS, "headers") => {
-                let set = self.header_set();
-                let line = |s: HeaderSet| {
-                    Choice::new(s.title().to_string(), s.name().to_string()).noted(if s == set { "shown" } else { "" })
-                };
-                Some(HeaderSet::ALL.into_iter().map(line).collect())
             }
             _ => None,
         }
@@ -427,7 +400,6 @@ mod tests {
         let mut list = built_in();
         list.push(Layout {
             name: "Two \"screens\"".into(),
-            headers: HeaderSet::Compact,
             left: Some(Left::Tracks),
             below: Some(Lower::Editor),
             below_h: 300.0,
@@ -443,8 +415,17 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_still_names_a_set_of_headers_reads_without_a_problem_and_is_written_without_it() {
+        let text = "[[layout]]\nname = \"Old\"\nheaders = \"compact\"\nleft = \"tracks\"\nbelow = \"mixer\"\n";
+        let (list, problems) = read(text);
+        assert_eq!(problems, Vec::<String>::new());
+        assert_eq!((list[0].name.as_str(), list[0].left, list[0].below), ("Old", Some(Left::Tracks), Some(Lower::Mixer)));
+        assert!(!write(&list).contains("headers"), "{}", write(&list));
+    }
+
+    #[test]
     fn what_cannot_be_used_is_said_and_the_rest_is_kept() {
-        let text = "[[layout]]\nname = \"A\"\nbelow = \"render\"\n\n[[layout]]\nname = \"B\"\nheaders = \"mix\"\n\n[[layout]]\nheaders = \"mix\"\n";
+        let text = "[[layout]]\nname = \"A\"\nbelow = \"render\"\n\n[[layout]]\nname = \"B\"\nleft = \"tracks\"\n\n[[layout]]\nleft = \"tracks\"\n";
         let (list, problems) = read(text);
         assert_eq!(list.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["B"]);
         assert_eq!(problems, ["A: below is \"\", mixer or editor, not \"render\"", "a layout needs a name"]);

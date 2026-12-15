@@ -84,8 +84,8 @@ left and the row's top.
   click 0 dB, Escape puts it back; one undo step, or written to automation, as the strip's fader. A click on the
   clip mark clears it: the header's mark stays lit until then (`App::clipped`), where a strip's goes out by
   itself. The peak hold is the meter's (1.5 s; the mock holds 2 s).
-- **The three sets** (Record, Mix, Compact) keep their setting, palette command, menu line and place in a
-  layout, and show the same header: whether they stay is asked.
+- **The three sets** (Record, Mix, Compact) are gone since 2026-12-15: one header for every track
+  ([Layouts](model.md) says what went and how old files load).
 
 ### Gestures
 
@@ -139,4 +139,3 @@ Every line is in `gestures/headers.rs`: the places `FX`, `IO`, `LEVEL`, `CLIP`, 
   folder and its tracks' plug-ins gone.
 - **The automation's icon for one track**: `automation.toggle` shows every track's rows; the mock's shows that
   track's.
-- **The three sets**: go, or get a meaning again, once decided.

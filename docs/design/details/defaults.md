@@ -15,7 +15,7 @@ proposal
 |---------------|-------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------|
 | Layout        | Record                                                                                                      | Edit, Mix, and the ones you save                                                     |
 | Top bar       | Inspector and track list, transport, loop and pre-roll, position, tempo and signature, click, snap, palette | The arrangement's chip, when one is chosen                                           |
-| Track headers | The Record set                                                                                              | Mix, Compact                                                                         |
+| Track headers | One header for every track (the three sets went on 2026-12-15)                                              |                                                                                      |
 | Left zone     | Closed. Opens with I or ⌃T, or the buttons above it                                                         | Inspector or track list                                                              |
 | Mixer         | What the timeline shows, narrow strips                                                                      | Path; wide strips                                                                    |
 | Panels        | The mixer in the lower dock, 360 points high                                                                | The Editor below; either of the two in a window of its own; the Arrangement's window |

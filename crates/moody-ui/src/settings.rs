@@ -91,13 +91,6 @@ macro_rules! setting {
 pub(crate) const SETTINGS: &[SettingDef] = &[
     setting!("Appearance", "theme", "Theme", "The colours of the window: dark, light, or the name of a file in the themes folder", text "dark"),
     setting!(
-        "Appearance",
-        "headers",
-        "Track headers",
-        "Which pieces a track's header shows: record (the input first), mix (the sound first) or compact (M, S and R alone)",
-        one of &["record", "mix", "compact"], "record"
-    ),
-    setting!(
         "Timeline",
         "snap",
         "Snap",
@@ -347,6 +340,10 @@ impl SettingDef {
     }
 }
 
+/// Settings there once were: the three sets of headers went on 2026-12-15, when one header
+/// became every track's.
+const RETIRED: &[&str] = &["headers"];
+
 pub(crate) struct Settings {
     values: HashMap<&'static str, Value>,
     /// What in the file could not be used, and why.
@@ -378,6 +375,10 @@ impl Settings {
             }
         };
         for (key, item) in doc.iter() {
+            // What a file of an earlier Moody may still say, and nothing reads any more.
+            if RETIRED.contains(&key) {
+                continue;
+            }
             let Some(def) = def(key) else {
                 settings.problems.push(format!("\"{key}\" is not a setting (the palette lists them all under Setting)"));
                 continue;
@@ -513,6 +514,14 @@ mod tests {
         assert_eq!(settings.num("glide_grace"), 0.5);
         let missing = Settings::load(&path.with_file_name("none.toml"));
         assert_eq!((missing.problems.len(), missing.text("theme")), (0, "dark"));
+    }
+
+    #[test]
+    fn a_file_that_still_sets_the_headers_reads_without_a_problem() {
+        let path = file("retired", Some("headers = \"mix\"\ntheme = \"light\"\n"));
+        let settings = Settings::load(&path);
+        assert_eq!((settings.problems.len(), settings.text("theme")), (0, "light"));
+        assert!(def("headers").is_none());
     }
 
     #[test]
