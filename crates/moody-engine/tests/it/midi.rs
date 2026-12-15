@@ -490,7 +490,7 @@ fn a_bypassed_controller_lane_sends_nothing_and_is_not_exported() {
     let mut bend = AutoLane::controller(AutoTarget::Bend, "Pitch bend", true, 0.0, 16383.0);
     bend.points = vec![AutoPoint::new(0.0, 8192.0), AutoPoint::new(1.25, 12000.0)];
     let bends = |song: &Song| song.log().into_iter().filter(|(_, b)| b[0] == 0xe0).count();
-    let mut set = |song: &mut Song, bypass: bool| {
+    let set = |song: &mut Song, bypass: bool| {
         let lanes = vec![AutoLane { bypass, ..bend.clone() }];
         let automation = Automation { lanes, ..Automation::default() };
         Op::SetAutomation { owner: AutoOwner::Track(song.track), automation }.apply(&mut song.project).unwrap();
