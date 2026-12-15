@@ -71,9 +71,9 @@ fn the_freeze_button_freezes_a_track_and_its_plugins_go_while_it_sounds_the_same
     let live = listen(&mut rig);
     assert_eq!(rig.app.freeze_state(track), moody_ui::FreezeState::Live);
 
-    // A live track shows the button too, with the pointer elsewhere, once it is no longer
-    // armed by being selected.
-    assert!(!shows_freeze(&rig, 0), "armed, it has its input where the button was");
+    // A live track shows the button, with the pointer elsewhere: armed by being selected,
+    // beside its input, and not selected.
+    assert!(shows_freeze(&rig, 0) && rig.head(0).input.is_some(), "{:?}", rig.head(0));
     rig.select_no_tracks();
     rig.move_to(rig.at(1.0, 0, 0.5), NONE);
     assert!(shows_freeze(&rig, 0), "{:?}", rig.texts_in(rig.row_rect(0)));
@@ -290,4 +290,36 @@ fn a_frozen_tracks_plugin_panel_says_it_is_unloaded_and_how_to_bring_it_back() {
             "Unfreeze the track to load it again, with these settings."
         ]
     );
+}
+
+#[test]
+fn a_frozen_tracks_chain_cannot_be_switched_from_its_dot_nor_its_list_and_both_say_why() {
+    let mut rig = Rig::with_plugins("freeze-chain", true, None);
+    with_gain(&mut rig, 0.5);
+    let track = rig.tracks()[0].id;
+    rig.app.run_menu("track.freeze");
+    until_frozen(&mut rig, track);
+    rig.select_no_tracks();
+    let head = rig.head(0);
+    let dot = head.fx_dot.expect("a frozen chain keeps its dot, grey");
+    assert!(head.freeze.is_some(), "{head:?}");
+    let undo = rig.undo_title();
+    rig.click(dot.center(), NONE);
+    assert!(!rig.tracks()[0].props.fx_bypass && rig.tracks()[0].props.freeze.is_some());
+    assert_eq!(rig.undo_title(), undo, "the press changed nothing");
+    let tip = rig.tip_at(dot.center());
+    assert!(tip.iter().any(|t| t.starts_with("Frozen: the chain plays as rendered audio")), "{tip:?}");
+    rig.look_at("frozen-header", rig.head(0).rect.expand(4.0));
+
+    // Its list says so at the top, has no Add fx, and its switch does nothing.
+    rig.click(rig.head(0).fx.unwrap().center(), NONE);
+    let list = rig.app.fx_list_layout().expect("the list of a frozen track still opens");
+    let says = rig.texts_in(list.frozen.expect("it says it is frozen"));
+    assert!(says.iter().any(|t| t.starts_with("Frozen")), "{says:?}");
+    assert!(list.add.is_none() && !rig.texts_in(list.rect).iter().any(|t| t == "Add fx"), "{:?}", rig.texts_in(list.rect));
+    assert_eq!(list.rows.len(), 1);
+    rig.click(list.chain.unwrap().center(), NONE);
+    assert!(!rig.tracks()[0].props.fx_bypass && rig.app.fx_list_layout().is_some());
+    assert_eq!(rig.undo_title(), undo);
+    rig.look_at("frozen-list", list.rect.union(rig.head(0).rect).expand(6.0));
 }

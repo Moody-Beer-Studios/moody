@@ -25,6 +25,7 @@ mod groups;
 mod headers;
 mod history;
 mod inspector;
+mod iolist;
 mod items;
 mod lanes;
 mod layouts;
@@ -110,11 +111,10 @@ fn monitored(test: &str, settings: &str) -> Rig {
     rig
 }
 
-/// Switches the monitor of track `row`, which is armed, as its button will.
+/// Switches the monitor of track `row`, which is armed, with the button of its header.
 fn monitor(rig: &mut Rig, row: usize) {
-    let id = rig.tracks()[row].id;
-    rig.app.session_mut().run("track.toggle_monitor", serde_json::json!({ "track": id.to_string() })).unwrap();
-    rig.frame(vec![], NONE);
+    let button = rig.head(row).monitor.expect("an armed track has its monitor button");
+    rig.click(button.center(), NONE);
 }
 
 /// Tracks a, b, c, d, e with c and d put inside b, and b folded: shown are a, b and e.

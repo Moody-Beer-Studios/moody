@@ -244,6 +244,14 @@ pub(crate) fn value(painter: &Painter, t: &Theme, right_top: Pos2, db: f64, held
     painter.text(right_top, Align2::RIGHT_TOP, value_text(db), FontId::monospace(VALUE_FONT), ink);
 }
 
+/// The figure alone, written in the block at its right end: a block of a list, which has
+/// no line under it.
+pub(crate) fn value_in(painter: &Painter, t: &Theme, rect: Rect, db: f64, held: bool) {
+    let ink = if held { t.text } else { t.dim };
+    let at = pos2(rect.right() - 7.0, rect.center().y);
+    painter.text(at, Align2::RIGHT_CENTER, crate::mixer::db_text(db), FontId::monospace(9.5), ink);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

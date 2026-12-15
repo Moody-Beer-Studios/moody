@@ -28,7 +28,7 @@ fn the_headers_chip_counts_the_fx_and_its_list_bypasses_them_opens_their_windows
     assert_eq!((list.track, list.rows.len()), (ids[1], 0));
     let mut texts = rig.texts_in(list.rect);
     texts.sort();
-    assert_eq!(texts, ["+", "Add fx", "fx-list-keys · fx chain", "palette"]);
+    assert_eq!(texts, ["+", "Add fx", "fx-list-keys · fx", "palette"]);
     assert!(list.rect.top() > chip(&rig, 1).bottom(), "it hangs under the chip");
     // The chip again closes it.
     rig.click(chip(&rig, 1).center(), NONE);
@@ -40,7 +40,7 @@ fn the_headers_chip_counts_the_fx_and_its_list_bypasses_them_opens_their_windows
     assert_eq!(list.rows.iter().map(|row| row.fx).collect::<Vec<_>>(), [fx(&rig, 0).id, fx(&rig, 1).id]);
     // What is under the list is drawn too, and covered: only the list's own lines are asked for.
     let texts = rig.texts_in(list.rect);
-    for line in ["fx-list-vocal · fx chain", "Compressor", "EQ", "built-in", "Add fx", "palette"] {
+    for line in ["fx-list-vocal · fx", "Compressor", "EQ", "built-in", "Add fx", "palette"] {
         assert!(texts.iter().any(|t| t == line), "{line}: {texts:?}");
     }
     rig.look_at("list", list.rect.union(rig.head(0).rect).expand(6.0));
@@ -73,7 +73,7 @@ fn the_headers_chip_counts_the_fx_and_its_list_bypasses_them_opens_their_windows
     assert!(rig.app.fx_list_layout().is_none(), "with ⌘ the chip only selects");
     rig.click(chip(&rig, 0).center(), NONE);
     let list = rig.app.fx_list_layout().unwrap();
-    rig.click(list.add.center(), NONE);
+    rig.click(list.add.unwrap().center(), NONE);
     assert!(rig.app.fx_list_layout().is_none());
     rig.text("Reverb");
     rig.key(Key::Enter, NONE);
@@ -245,4 +245,31 @@ fn a_double_click_on_a_line_whose_second_press_comes_with_the_first_release_open
         assert_eq!(rig.app.fx_windows(), [fx], "{slow}");
         assert!(rig.app.fx_list_layout().is_none(), "{slow}");
     }
+}
+
+#[test]
+fn the_switch_at_the_top_of_the_headers_list_bypasses_the_whole_chain_and_the_list_stays() {
+    let mut rig = Rig::with_tracks("fx-list-chain", &["vocal", "bass"]);
+    rig.on_track(0, "fx.add", json!({ "kind": "compressor" }));
+    rig.on_track(0, "fx.add", json!({ "kind": "eq" }));
+    // An empty chain has no switch.
+    rig.click(rig.head(1).fx.unwrap().center(), NONE);
+    assert!(rig.app.fx_list_layout().unwrap().chain.is_none());
+    rig.click(rig.head(0).fx.unwrap().center(), NONE);
+    let list = rig.app.fx_list_layout().unwrap();
+    let switch = list.chain.expect("a chain has its switch");
+    assert!(list.heading.contains_rect(switch) && rig.texts_in(switch) == ["chain on"], "{:?}", rig.texts_in(switch));
+    rig.click(switch.center(), NONE);
+    assert!(rig.tracks()[0].props.fx_bypass);
+    assert!(rig.tracks()[0].props.fx.iter().all(|slot| !slot.bypass), "each fx keeps its own switch");
+    let list = rig.app.fx_list_layout().expect("the list stays open");
+    assert_eq!(rig.texts_in(list.chain.unwrap()), ["all bypassed"]);
+    rig.look_at("bypassed", list.rect.union(rig.head(0).rect).expand(6.0));
+    rig.key(Key::Z, CMD);
+    assert!(!rig.tracks()[0].props.fx_bypass, "one undo step");
+    // The dot of the header and the list's switch are the same switch.
+    rig.click(rig.app.fx_list_layout().unwrap().chain.unwrap().center(), NONE);
+    rig.key(Key::Escape, NONE);
+    rig.click(rig.head(0).fx_dot.unwrap().center(), NONE);
+    assert!(!rig.tracks()[0].props.fx_bypass);
 }

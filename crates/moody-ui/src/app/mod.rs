@@ -602,6 +602,10 @@ pub struct App {
     pub(crate) properties: crate::properties::Properties,
     /// The list of a track's fx that its header's chip opens (`fxlist.rs`).
     pub(crate) fx_list: crate::fxlist::FxList,
+    /// The list of what a track is connected to that its header's io button opens (`iolist.rs`).
+    pub(crate) io_list: crate::iolist::IoList,
+    /// The track whose io button the pointer is over, in a header: its routes are outlined.
+    pub(crate) io_pointed: Option<TrackId>,
     pub(crate) colour_picker: crate::colourpicker::ColourPicker,
     /// The comments' pins and the conversation open at one (`comments.rs`).
     pub(crate) comments: crate::comments::Comments,
@@ -716,6 +720,8 @@ impl App {
             lower_h: LOWER_H,
             out: Default::default(),
             fx_list: Default::default(),
+            io_list: Default::default(),
+            io_pointed: None,
             colour_picker: Default::default(),
             comments: Default::default(),
             comment_list: Default::default(),
@@ -1447,6 +1453,9 @@ pub struct Layout {
     pub range_markers: Option<(egui::Pos2, egui::Pos2)>,
     /// Where the parts of each shown track's header are, as `rows`.
     pub headers: Vec<crate::timeline::HeaderLayout>,
+    /// The headers outlined for a route: amber where the track pointed at sends to, green
+    /// where it gets a send from.
+    pub routed: Vec<(moody_model::TrackId, crate::timeline::Routed)>,
     /// Where each automation row shown is, in the order of the tracks (X-7).
     pub automation: Vec<crate::timeline::AutoRowLayout>,
     /// The foot of the track list, while tracks are hidden or a visibility set is shown
@@ -1519,6 +1528,7 @@ impl App {
         self.keys(ctx);
         self.panel_windows_after_keys(ctx);
         self.fx_list_pointer();
+        self.io_list_pointer();
         self.colour_picker_pointer();
         self.conversation_pointer();
         self.comment_list_pointer();
@@ -1580,6 +1590,7 @@ impl App {
         });
         self.fx_windows_ui(ctx);
         self.fx_list_ui(ctx);
+        self.io_list_ui(ctx);
         self.colour_picker_ui(ctx);
         self.comment_list_ui(ctx);
         self.conversation_ui(ctx);

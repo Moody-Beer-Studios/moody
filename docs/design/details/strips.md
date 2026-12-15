@@ -73,9 +73,8 @@ left and the row's top.
 ### What the buttons do
 
 - **fx** opens the chain's list under the header, as the chip did; its tooltip counts the chain.
-- **The path (io)** is a stopgap: it shows the track's path in the mixer (`view.show_path`), as the Mix
-  header's sends chip did. It is green while the track gets from another (a folder, a send's target), else red
-  while armed, and its lower arrow is in the accent while it sends.
+- **The io button** opens the io list (stage 2, below). It is green while the track gets from another (a
+  folder, a send's target), else red while armed, and its lower arrow is in the accent while it sends.
 - **The input** opens the menu of inputs. **The instrument** opens its window. **The automation's icon** shows
   or hides the automation rows (`automation.toggle`, which is every track's: the icon is lit on a track that has
   lanes while they show) and **its word** steps the mode. **Lanes** shows or hides the takes. **Edit as one**,
@@ -92,6 +91,60 @@ left and the row's top.
 Every line is in `gestures/headers.rs`: the places `FX`, `IO`, `LEVEL`, `CLIP`, `AUTO_ROWS`, `AUTO_MODE`,
 `MORE` and `EDGE` are new, `VOLUME`, `SENDS` and `OUTPUT` are gone. A single click on the level does nothing.
 
+## Built: stage 2 (2026-12-15)
+
+### The chain's dot (`.tpow`)
+
+- Beside the fx button of a track whose chain is not empty: 12 wide (`button::CHAIN_W`), 1 after the rack
+  (`CHAIN_GAP`); the two wrap as one (`Slot::Fx`). A dot of 6 in the meter's colour at 0.7 while the chain runs;
+  a ring in the accent while it is bypassed, the rack dim and its bars unlit; grey on a frozen track.
+- A click runs `fx.toggle_chain_bypass` for its own track (`HeaderLayout::fx_dot`, place `FX_DOT`): one undo
+  step, each fx keeps its own switch. On a frozen track the press only selects, and the tooltip says why.
+- The fx list has the same switch at the end of its heading (`button::chain_switch`: *chain on*, *all
+  bypassed*; `FxListLayout::chain`, place `FXLIST_CHAIN`). Its lines are at half strength while the chain is
+  off or the track frozen; a frozen track's list says so in two lines at its top (`FxListLayout::frozen`) and
+  has no *Add fx*. Its heading is *name · fx*. An fx and a send stand on a ground of their own (`menu::rest`).
+
+### The monitor button
+
+- The headphones (`HeadIcon::Mon`) after the input of an armed track that records audio (`Slot::Monitor`,
+  `HeaderLayout::monitor`, place `MONITOR`): not on a track that takes MIDI, nor on a click track. It wraps
+  as any button. On: the accent on a tint of it (`Theme::head_lit`).
+- A press runs `track.set_monitor` for its own track, to the opposite of what it shows, whatever is held, and leaves the selection as it is,
+  as R does. Disarming by hand switches the monitor off (the action's doing).
+
+### Freeze and arming
+
+- The freeze button is gone only on a track armed by its R (or an action). One armed because it is selected
+  (`App::armed_by_selection`) keeps it, beside its input: freezing disarms it.
+- Frozen, the button is in the frozen colour on a tint of it, as the mock's `.tq.frz.on`. A frozen track whose
+  freeze is thawed (it plays live: `FreezeState::Thawed`) has a red edge instead, which the mock has no state
+  for.
+
+### The io list (`iolist.rs`)
+
+- Hangs under the io button, 280 wide, as the fx list does (`fxlist::Hung`, shared): the button again, Escape
+  or a press beside it closes it, and only one of the two lists is open. Lines of 24; a column of 44 for the
+  words *In*, *Gets*, *Sends*, *Out*; heading *name · io*.
+- **In**: the input, red and marked *· armed* while armed. A click opens the choice under it, in the list
+  (lines of 20, the input it has in the accent and ticked; `App::io_inputs`, the header menu's audio inputs or
+  a MIDI track's ports); a line gives that input (`App::give_input`), selects the track and closes the list.
+  Not on a click track.
+- **Gets**: the tracks that send to it by sends that are on, in green; only while there are any.
+- **Sends**, a line each: a dot (`send.toggle_mute`; off, the name is struck through and the level dim), *→
+  name*, a quiet *pre* on one taken before the fader, a level block of 96 (`level::draw` with `value_in`: the
+  value in the block while it is pointed at or held; a drag `send.set_level` as one undo step or written to
+  its lane, ⇧ ten times finer, a double click 0 dB, Escape back), and a cross on the line under the pointer
+  (`send.remove`). *Add a send* lists in its place what the track can reach (`App::send_targets`).
+- **Out**: Ø (`button::phase`, `track.toggle_phase`), *→ folder* or *→ Master* (on a top-level track a click
+  closes the list and asks `track.set_output` in the palette), and the track's own level block, as the
+  header's.
+- **Routes** (`App::routing`, `Layout::routed`): the io button under the pointer outlines, 2 points inside,
+  the headers of the tracks it sends to in the accent and of those that send to it in the meter's green, by
+  sends that are on; in the list a send's name and a folder's outline that header in the accent.
+- Gestures: `gestures/iolist.rs` (zone *Header's io list*), `FX_DOT`, `MONITOR` and `IO` in
+  `gestures/headers.rs`, `FXLIST_CHAIN` in `gestures/overlays.rs`.
+
 ## In the code
 
 - `crates/moody-ui/src/kit/icon.rs` (`HeadIcon`, `HEAD_STROKE`, `fx_rack`, `io`), `kit/level.rs`,
@@ -106,9 +159,18 @@ Every line is in `gestures/headers.rs`: the places `FX`, `IO`, `LEVEL`, `CLIP`, 
   (`draw_freeze_button`), `takes.rs` (`take_header`), `timeline/auto.rs` (`row_layout`).
 - Tests: `tests/it/window/headers.rs` (wrap and *+n* at 48 and 68, the width trades at 196, 232, 236 and 300,
   the edge and its limits, the heights' snaps, the level's drag, double click and Escape, the thin meter, the
-  frozen track without R, the armed track without freeze, the path's stopgap, the clip mark),
+  frozen track without R, the track armed by its R without freeze, the clip mark),
   `window/tracks.rs`, `window/layouts.rs`, `window/fxlist.rs`; the rig's `headers_edge`, `widen_headers`,
   `set_height` and `tip_at`.
+- Stage 2: `kit/button.rs` (`Chain`, `chain_dot`, `chain_switch`, `phase`), `kit/level.rs` (`value_in`),
+  `kit/menu.rs` (`rest`), `kit/state.rs` (`Theme::head_lit`); `timeline/header.rs` (`Slot::Monitor`, `chain_of`,
+  `io_at`, `routing`, `Routed`, `only_track`); `fxlist.rs` (`Hung`, the chain's switch, the frozen note);
+  `iolist.rs` (`IoList`, `IoListLayout`, `IoSendRow`, `io_list_layout`, `send_targets`, `senders_to`,
+  `io_list_pointer`, `press_io_level`, `hold_io_level`, `io_list_ui`); `app/record.rs` (`armed_by_selection`,
+  `give_input`, `input_choice_label`, `input_now`).
+- Stage 2's tests: `tests/it/window/iolist.rs`; in `window/headers.rs` the dot, the monitor button and the
+  freeze button of a selected track; in `window/fxlist.rs` the list's switch; in `freeze.rs` the frozen chain;
+  `window/mod.rs` (`monitor`: the monitoring tests of `window/transport.rs` press the button).
 
 ## Where the app differs from the mock
 
@@ -120,19 +182,19 @@ Every line is in `gestures/headers.rs`: the places `FX`, `IO`, `LEVEL`, `CLIP`, 
 - The widths of the input's name and the mode word are reckoned from their letters, not measured.
 - The format's sign is no brighter for mono.
 - A fourth line and further show in a row high enough; the mock stops at three.
-- No dot beside the fx rack, no monitor button: stages to come.
+- A new send is at 0 dB, as `send.add` makes it; the mock's is at −12.
+- A send can go to any track but the track itself, one whose signal comes back to it, a folder it plays through
+  already and one it sends to already (the core refuses only the first two); the mock lists its buses, which
+  the model has no kind for.
+- The io list has an *In* line on every track but a click track, folders too: the app arms and records folders'
+  tracks through R on the folder, the mock gives a folder no input.
+- A send before the fader only says *pre*: there is no switch for it in the list (the mixer and the fx list's
+  right click have it).
+- The switch at the top of a frozen track's fx list is grey, as the dot; the mock draws it as on.
+- The fx list keeps its section of sends from stage 1; the mock's has none.
 
 ## To build
 
-- **The chain's bypass dot** beside the fx rack (the mock's green dot): a click bypasses the whole chain, grey
-  while bypassed. Needs an action that bypasses a chain; the rig asserts the dot's place after the rack, the
-  chain bypassed in one undo step, and the rack's bars unlit. Mock: any track with fx.
-- **The path's list**: the io button opens a list under the header (where it gets from, its input, its output,
-  its sends with their levels), in place of the stopgap. The rig asserts the list's lines for a track with a
-  send and for a folder, and that a line's click does what the mixer's does. Mock: the `io` button's popover.
-- **The monitor button** (the headphones, `HeadIcon::Mon`, drawn in the kit): on an armed track after its input.
-  It waits for monitoring per track in the model and the engine. The rig asserts it only on an armed track, and
-  what `monitors()` then says. Mock: the armed Vocal row.
 - **The automation and take rows, redesigned** as the mock has them (their own buttons and columns): now they
   only follow the width.
 - **Freeze on folders**: the button on a folder freezes what plays through it. The rig asserts one file for the

@@ -16,7 +16,7 @@ use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 2860.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 2970.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -141,6 +141,46 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let r = small(at.x + 10.0 * STEP, at.y, button::HEAD_W, button::HEAD_H);
     button::head_more(p, &t, r, 2, State::Rest);
     rows.caption(r, "more");
+
+    // The chain's switch beside a header's fx button and at the top of its list, and the
+    // polarity's button of the io list.
+    let at = rows.row("button::chain_dot, chain_switch, phase", "kit/button.rs", 36.0);
+    p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(760.0, 28.0)), 0.0, t.panel);
+    let chains = [
+        (button::Chain::On, State::Rest, "on"),
+        (button::Chain::On, State::Hover, "hover"),
+        (button::Chain::Bypassed, State::Rest, "bypassed"),
+        (button::Chain::Frozen, State::Rest, "frozen"),
+    ];
+    for (n, (chain, state, caption)) in chains.into_iter().enumerate() {
+        let r = small(at.x + n as f32 * STEP, at.y, button::CHAIN_W, button::HEAD_H);
+        button::chain_dot(p, &t, r, chain, state);
+        rows.caption(r, caption);
+    }
+    let mut x = at.x + 4.0 * STEP;
+    for chain in [button::Chain::On, button::Chain::Bypassed, button::Chain::Frozen] {
+        let r = small(x, at.y, button::chain_switch_width(chain), button::HEAD_H);
+        button::chain_switch(p, &t, r, chain, State::Rest);
+        rows.caption(r, if chain == button::Chain::Frozen { "frozen" } else { "switch" });
+        x += r.width() + 14.0;
+    }
+    for (n, (on, state, caption)) in
+        [(false, State::Rest, "ø"), (false, State::Hover, "hover"), (true, State::Rest, "inverted")].into_iter().enumerate()
+    {
+        let r = small(x + 10.0 + n as f32 * STEP, at.y, button::HEAD_W, button::HEAD_H);
+        button::phase(p, &t, r, on, state);
+        rows.caption(r, caption);
+    }
+    // A level block of a list, which writes its value in itself.
+    let at = rows.row("level::value_in", "kit/level.rs", 34.0);
+    p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(760.0, 26.0)), 0.0, t.panel);
+    for (n, (state, caption)) in [(State::Hover, "value, hover"), (State::Press, "held")].into_iter().enumerate() {
+        let r = small(at.x + n as f32 * 116.0, at.y + 1.0, 96.0, level::H);
+        let shows = level::Level { now: -20.0, hold: -14.0, clip: false, volume: -9.0 };
+        level::draw(p, &t, r, &shows, state);
+        level::value_in(p, &t, r, shows.volume, state == State::Press);
+        rows.caption(r, caption);
+    }
 
     // Icon buttons, in each state, then record as it records and with a range.
     let at = rows.row("button::icon", "kit/button.rs · Theme::icon_button", 36.0);

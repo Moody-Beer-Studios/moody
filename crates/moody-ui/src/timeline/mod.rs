@@ -33,7 +33,8 @@ mod zones;
 pub(crate) use auto::AUTO_GESTURES;
 pub use auto::AutoRowLayout;
 pub(crate) use camera::{DragView, PAGE_AFTER_DRAG};
-pub use header::HeaderLayout;
+pub(crate) use header::chain_of;
+pub use header::{HeaderLayout, Routed};
 pub(crate) use overview::own_drop;
 pub(crate) use zones::{XZone, Zone, zone_at, zone_rect};
 
@@ -407,6 +408,8 @@ impl App {
         if let (Some(does), Some(at)) = (self.pencil_at(&f), f.over) {
             self.pencil = Some((at, does));
         }
+        // The io button under the pointer shows its track's routes, while nothing is held.
+        self.io_pointed = f.over.filter(|_| matches!(self.press, Press::None)).and_then(|p| self.io_at(&f, p));
         // Nothing from here on changes any state.
         self.draw(&painter, &f, &pointed);
     }

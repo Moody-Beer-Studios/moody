@@ -106,6 +106,12 @@ impl Theme {
         }
     }
 
+    /// A header's button that is on in a colour of its own, over a tint of it: the monitor
+    /// of an armed track, in the accent.
+    pub(crate) fn head_lit(&self, state: State, ink: Color32) -> Look {
+        Self::tinted(state, ink)
+    }
+
     /// A button that is on: `ink` over a tint of itself, a stronger one under the pointer.
     fn tinted(state: State, ink: Color32) -> Look {
         match state {

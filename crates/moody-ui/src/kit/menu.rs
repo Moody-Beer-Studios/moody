@@ -52,6 +52,12 @@ pub(crate) fn lit(painter: &Painter, t: &Theme, row: Rect) {
     painter.rect_filled(row.shrink2(vec2(PAD, 1.0)), LIT_R, t.line);
 }
 
+/// The ground at rest of a line that is a thing of its own, not a choice: an fx of the fx
+/// list, a send of the io list (the mock's lines of a header's lists).
+pub(crate) fn rest(painter: &Painter, t: &Theme, row: Rect) {
+    painter.rect_filled(row.shrink2(vec2(PAD, 1.0)), LIT_R, t.button.gamma_multiply(0.55));
+}
+
 /// A line in `row`, the frame's full width, lit while it is the one chosen.
 pub(crate) fn line(painter: &Painter, t: &Theme, row: Rect, line: Line, lit: bool) {
     if lit && line.enabled {

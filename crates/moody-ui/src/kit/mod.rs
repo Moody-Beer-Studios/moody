@@ -24,18 +24,19 @@
 //! | Component | File | Section | Status |
 //! |---|---|---|---|
 //! | `Icon` | `icon.rs` | `icons` | as built |
-//! | `HeadIcon`, the fx rack, the io arrows: a track header's own drawings | `icon.rs` | Track Headers Compared `#try` | as built; `Mon` and `Pin` ready to adopt |
+//! | `HeadIcon`, the fx rack, the io arrows: a track header's own drawings | `icon.rs` | Track Headers Compared `#try` | as built; `Pin` ready to adopt |
 //! | `State`, `Look` | `state.rs` | `mouse` | as built |
 //! | icon button, letter button (M S R ø F), icon with a label, a group's ground | `button.rs` | `mouse`, `top`, `headers` | as built |
 //! | chip, icon_chip (a word or a count on a ground) | `button.rs` | `headers` | ready to adopt: the headers that used them are gone |
 //! | a header's buttons: an icon, the input of an armed track, the automation's mode word, `+n` | `button.rs` | Track Headers Compared `#try` | as built |
+//! | the chain's switch: the dot beside a header's fx button, and with its word at the top of the fx list; the polarity's button of the io list | `button.rs` | Track Headers Compared `#try` | as built |
 //! | eye, fold triangle, count, close, window, cancel, bypass switch | `button.rs` | `hiding`, `takes`, `lower`, `plugins` | as built |
 //! | track chip (an fx window's bar: the track's dot and name) | `button.rs` | `plugins` | as built |
 //! | word on a panel's line (Render's settings, the Editor's keys); in a group (Shown and Path, the click's sounds); a count (the click's splits) | `button.rs` | `lower`, `panels` | as built |
 //! | form: a box, choices, push buttons, a panel's primary button | `form.rs` | `rest`, `panels` | as built |
 //! | pan knob | `knob.rs` | Track Headers Compared `#try`, `mixer` | as built |
 //! | fader with its meter in the travel (a strip); a groove and a cap (the monitor strip) | `fader.rs` | `mixer` | as built |
-//! | level block: a header's meter and volume in one, and its thin form | `level.rs` | Track Headers Compared `#try` | as built |
+//! | level block: a header's meter and volume in one, its thin form, and in a list with its value in it (`value_in`) | `level.rs` | Track Headers Compared `#try` | as built |
 //! | level meter | `meter.rs` | `mixer` | as built |
 //! | labelled value, a value being typed, a filter | `value.rs` | `top`, `hiding` | as built |
 //! | menu: frame, line, lit line, separator, heading | `menu.rs` | `rest` | as built, but see `menu.rs` on the lit line |

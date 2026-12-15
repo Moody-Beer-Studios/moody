@@ -65,6 +65,7 @@ impl App {
             rows_height: self.rows_height(),
             range_markers: self.range_markers(self.lanes),
             headers: self.track_rows().iter().map(|r| self.header_layout(self.lanes, r)).collect(),
+            routed: self.routing(),
             automation: self.auto_rows(self.lanes),
             foot: self.foot_rect(),
             editor: self.editor_layout(),

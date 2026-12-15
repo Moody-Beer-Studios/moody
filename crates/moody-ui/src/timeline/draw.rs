@@ -3,7 +3,7 @@
 
 use super::wave::thin_clicks;
 use super::{Frame, Pointed, Press, Zone, zone_rect};
-use crate::app::{App, DEFAULT_INPUT};
+use crate::app::App;
 use crate::takes::{Canvas, Row};
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
@@ -753,27 +753,14 @@ impl App {
         let menu = self.input_menu_rows(d.f.rect);
         if let (Some(open), Some((first, _)), Some((last, _))) = (&self.input_menu, menu.first(), menu.last()) {
             let track = self.session.project().track(open.track);
-            let current = track.map(|t| match &t.props.midi_in {
-                Some(midi) => crate::app::InputChoice::Midi(midi.clone()),
-                None => crate::app::InputChoice::Audio(t.props.input.unwrap_or(DEFAULT_INPUT)),
-            });
+            let current = track.map(App::input_now);
             let frame = Rect::from_min_max(first.min, last.max).expand(3.0);
             crate::kit::menu::frame(painter, &self.theme, frame);
             for (row, input) in &menu {
                 if d.f.hover.is_some_and(|p| row.contains(p)) {
                     crate::kit::menu::lit(painter, &self.theme, *row);
                 }
-                let name = match input {
-                    crate::app::InputChoice::Audio(input) if input.count == 1 => format!("Input {}", input.first),
-                    crate::app::InputChoice::Audio(input) => {
-                        format!("Inputs {}–{} (stereo)", input.first, input.first + input.count - 1)
-                    }
-                    crate::app::InputChoice::Midi(midi) => match midi.track {
-                        Some(_) => format!("From {}", self.midi_in_label(midi).trim_start_matches("← ")),
-                        None => midi.label(),
-                    },
-                    other => self.midi_menu_text(other),
-                };
+                let name = self.input_choice_label(input);
                 let now = current.as_ref() == Some(input) || track.is_some_and(|t| self.midi_menu_current(t, input));
                 let colour = if now { self.theme.accent } else { self.theme.text };
                 painter.text(

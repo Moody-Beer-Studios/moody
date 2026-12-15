@@ -1240,7 +1240,8 @@ mod tests {
             let listed = LISTS.iter().any(|list| list.contains(id));
             let gesture = crate::mixer::GESTURES.contains(id)
                 || crate::timeline::AUTO_GESTURES.contains(id)
-                || crate::timeline::header::SWITCHES.contains(id);
+                || crate::timeline::header::SWITCHES.contains(id)
+                || crate::timeline::header::MONITORS == *id;
             assert!(listed || gesture, "{id} cannot be reached from where it works");
         }
     }

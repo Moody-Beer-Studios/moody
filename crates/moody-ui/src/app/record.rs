@@ -95,7 +95,7 @@ impl App {
 
     /// The inputs a track can be given: every channel of the input device on its own,
     /// then the stereo pairs.
-    pub(super) fn input_choices(&self) -> Vec<Input> {
+    pub(crate) fn input_choices(&self) -> Vec<Input> {
         let channels = if self.audio { self.engine.input_channels().unwrap_or(2) } else { 2 }.max(1);
         let mono = (1..=channels).map(|first| Input { first, count: 1 });
         mono.chain((1..channels).step_by(2).map(|first| Input { first, count: 2 })).collect()
@@ -134,14 +134,7 @@ impl App {
         self.did(place, crate::gestures::Kind::Click);
         self.session.view_mut().selection.tracks = [menu.track].into();
         match chosen {
-            Some(InputChoice::Audio(input)) => self.act("track.set_input", json!({ "first": input.first, "count": input.count })),
-            Some(InputChoice::Midi(moody_model::MidiIn { track: Some(from), .. })) => {
-                self.act("track.set_midi_input", json!({ "port": format!("{}{from}", moody_model::TRACK_PORT_PREFIX) }))
-            }
-            Some(InputChoice::Midi(input)) => {
-                let channel = input.channel.map_or(0, |c| c + 1);
-                self.act("track.set_midi_input", json!({ "port": input.port.unwrap_or_default(), "channel": channel }))
-            }
+            Some(input @ (InputChoice::Audio(_) | InputChoice::Midi(_))) => self.give_input(input),
             Some(InputChoice::Out(None)) => self.act("track.set_midi_output", json!({ "port": "" })),
             // A port: its channel next, in the same place.
             Some(InputChoice::Out(Some(port))) => {
@@ -153,6 +146,43 @@ impl App {
             }
             Some(InputChoice::Map(id)) => self.act("track.set_device_map", json!({ "map": id.unwrap_or_default() })),
             None => {}
+        }
+    }
+
+    /// Gives the selected tracks the input `choice` names: device inputs, or what a track
+    /// that takes MIDI hears. The header's menu and the io list choose with it.
+    pub(crate) fn give_input(&mut self, choice: InputChoice) {
+        match choice {
+            InputChoice::Audio(input) => self.act("track.set_input", json!({ "first": input.first, "count": input.count })),
+            InputChoice::Midi(moody_model::MidiIn { track: Some(from), .. }) => {
+                self.act("track.set_midi_input", json!({ "port": format!("{}{from}", moody_model::TRACK_PORT_PREFIX) }))
+            }
+            InputChoice::Midi(input) => {
+                let channel = input.channel.map_or(0, |c| c + 1);
+                self.act("track.set_midi_input", json!({ "port": input.port.unwrap_or_default(), "channel": channel }))
+            }
+            InputChoice::Out(_) | InputChoice::Channel(..) | InputChoice::Map(_) => {}
+        }
+    }
+
+    /// What a line of a choice of inputs says, in the header's menu and the io list.
+    pub(crate) fn input_choice_label(&self, choice: &InputChoice) -> String {
+        match choice {
+            InputChoice::Audio(input) if input.count == 1 => format!("Input {}", input.first),
+            InputChoice::Audio(input) => format!("Inputs {}–{} (stereo)", input.first, input.first + input.count - 1),
+            InputChoice::Midi(midi) => match midi.track {
+                Some(_) => format!("From {}", self.midi_in_label(midi).trim_start_matches("← ")),
+                None => midi.label(),
+            },
+            other => self.midi_menu_text(other),
+        }
+    }
+
+    /// The input `track` has, as a choice of its menu.
+    pub(crate) fn input_now(track: &Track) -> InputChoice {
+        match &track.props.midi_in {
+            Some(midi) => InputChoice::Midi(midi.clone()),
+            None => InputChoice::Audio(track.props.input.unwrap_or(DEFAULT_INPUT)),
         }
     }
 
@@ -453,6 +483,12 @@ impl App {
             }
         }
         self.message = notes.join(" · ");
+    }
+
+    /// Whether `track` is armed only because it is selected (`arm_the_selected`), not by
+    /// its R or an action.
+    pub(crate) fn armed_by_selection(&self, track: TrackId) -> bool {
+        self.arm_selected.contains(&track)
     }
 
     /// Disarms `track` when it is armed only by being selected.
