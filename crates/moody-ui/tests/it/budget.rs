@@ -124,6 +124,7 @@ fn a_sixty_track_project_shows_its_timeline_within_two_seconds() {
     // From launch to the frame after the project has been opened and drawn.
     let begin = Instant::now();
     let ctx = egui::Context::default();
+    moody_ui::add_fonts(&ctx);
     let mut app = App::new(options);
     app.set_mcp_enabled(false);
     for n in 0..3 {
