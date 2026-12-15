@@ -33,6 +33,7 @@ mod pace;
 mod plugins;
 mod rates;
 mod render;
+mod sample;
 mod setlist;
 mod showcase;
 mod trackpad;

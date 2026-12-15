@@ -285,7 +285,7 @@ fn lead_part(take: usize, from_bar: usize) -> Part {
 }
 
 /// Writes the song's parts to `dir`, one file per track, and returns them in track order.
-fn write_song(dir: &Path) -> Vec<PathBuf> {
+pub(crate) fn write_song(dir: &Path) -> Vec<PathBuf> {
     std::fs::create_dir_all(dir).unwrap();
     let mut noise = Noise(0x9E37_79B9_7F4A_7C15);
     let (k, s) = (kick(&mut noise), snare(&mut noise));
@@ -446,13 +446,13 @@ fn open_song(test: &str) -> Rig {
     rig
 }
 
-fn id_of(rig: &Rig, name: &str) -> moody_model::TrackId {
+pub(crate) fn id_of(rig: &Rig, name: &str) -> moody_model::TrackId {
     let project = rig.app.session().project();
     let tracks = project.tracks_flat();
     tracks.iter().find(|(t, _)| t.props.name == name).unwrap_or_else(|| panic!("no track {name}")).0.id
 }
 
-fn run_on(rig: &mut Rig, names: &[&str], action: &str, args: serde_json::Value) {
+pub(crate) fn run_on(rig: &mut Rig, names: &[&str], action: &str, args: serde_json::Value) {
     let ids: Vec<_> = names.iter().map(|n| id_of(rig, n)).collect();
     let session = rig.app.session_mut();
     session.view_mut().selection.tracks = ids.into_iter().collect();
@@ -965,7 +965,7 @@ impl Show {
 
 /// Adds a recording of `file` on track `name` from `from` to `until`, as the window does
 /// when the transport stops: the take lanes are made from it.
-fn take(rig: &mut Rig, name: &str, file: &Path, from: f64, until: f64) {
+pub(crate) fn take(rig: &mut Rig, name: &str, file: &Path, from: f64, until: f64) {
     let track = id_of(rig, name);
     let source = moody_model::Source {
         id: moody_model::SourceId::new(),
