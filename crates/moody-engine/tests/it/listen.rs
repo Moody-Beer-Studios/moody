@@ -1632,6 +1632,85 @@ fn the_drum_machine_plays_a_beat_on_the_moody_kit() {
     assert!(peak < 1.0 && level > -30.0, "peak {peak}, {level:.1} dB");
 }
 
+/// Each pad of a Drum machine with `kit` hit once, a beat apart, then `beat` (as
+/// `instrument_song` takes notes): what both sound like, and their levels asserted.
+fn kit_demo(kit: &str, beat: &[(i64, u8, u8, i64)]) {
+    let pads = moody_dsp::fx::drums::Kit::of(kit).unwrap().pads();
+    let tour: Vec<(i64, u8, u8, i64)> = pads.iter().enumerate().map(|(n, p)| (n as i64 * 4, p.0, 110, 1)).collect();
+    let kind = format!("drums:{kit}");
+    let out = instrument_song(&kind, |_| {}, &tour, pads.len() as f64 * 0.6 + 1.5);
+    hear("listen-instruments", &format!("{kit}-kit-tour"), &out, RATE);
+    let quiet = pads.iter().enumerate().map(|(n, p)| {
+        let from = (n as f64 * 0.6 * RATE as f64) as usize * 2;
+        (p.1, rms_db(&mono(&out[from..(from + RATE as usize / 5 * 2).min(out.len())])))
+    });
+    for (name, level) in quiet {
+        assert!(level > -40.0, "{kit}: {name} is heard, {level:.1} dB");
+    }
+    let out = instrument_song(&kind, |_| {}, beat, 5.2);
+    hear("listen-instruments", &format!("{kit}-kit-beat"), &out, RATE);
+    let peak = out.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+    let level = rms_db(&mono(&out));
+    assert!(peak < 1.0 && level > -30.0, "{kit}: peak {peak}, {level:.1} dB");
+}
+
+#[test]
+fn the_boom_kit_plays_its_pads_and_a_beat() {
+    // A slow-feeling groove: the long kick off the beat, clap and snare, eighth hats, the
+    // cowbell and clave, congas answering, the cymbal over the next downbeat.
+    let mut notes = Vec::new();
+    for bar in 0..2i64 {
+        let b = bar * 16;
+        notes.extend([(b, 36, 127, 1), (b + 7, 36, 100, 1), (b + 10, 36, 115, 1), (b + 4, 38, 110, 1), (b + 12, 39, 110, 1)]);
+        notes.extend((0..16).step_by(2).map(|k| (b + k, 42, if k % 4 == 0 { 100 } else { 65 }, 1)));
+        notes.extend([(b + 3, 75, 70, 1), (b + 11, 75, 70, 1), (b + 14, 46, 85, 1)]);
+    }
+    notes.extend([(6, 56, 60, 1), (22, 56, 60, 1), (26, 64, 100, 1), (27, 63, 100, 1), (29, 62, 100, 1), (30, 64, 110, 1)]);
+    notes.extend([(28, 50, 100, 1), (31, 45, 110, 1), (32, 49, 110, 1), (32, 36, 127, 1)]);
+    kit_demo("boom", &notes);
+}
+
+#[test]
+fn the_punch_kit_plays_its_pads_and_a_beat() {
+    // Four on the floor, clap on two and four, open hats on the offbeats, closed sixteenths,
+    // a ride in the second bar, a tom fill and a crash.
+    let mut notes = Vec::new();
+    for bar in 0..2i64 {
+        let b = bar * 16;
+        notes.extend((0..16).step_by(4).map(|k| (b + k, 36, 120, 1)));
+        notes.extend([(b + 4, 39, 110, 1), (b + 12, 39, 110, 1), (b + 12, 38, 90, 1)]);
+        notes.extend((2..16).step_by(4).map(|k| (b + k, 46, 90, 1)));
+        notes.extend([1, 3, 5, 7, 9, 11, 13, 15].map(|k| (b + k, 42, 60, 1)));
+    }
+    notes.retain(|n| !(n.0 >= 28 && n.0 < 32 && n.1 != 36));
+    notes.extend((16..28).step_by(2).map(|k| (k, 51, 70, 1)));
+    notes.extend([(28, 50, 110, 1), (29, 47, 110, 1), (30, 45, 115, 1), (31, 37, 90, 1), (32, 49, 120, 1), (32, 36, 127, 1)]);
+    kit_demo("punch", &notes);
+}
+
+#[test]
+fn the_tick_kit_plays_its_pads_and_a_beat() {
+    // A small, busy box: sixteenth hats with accents, snare on two and four, toms in the
+    // second bar, the cymbal at the end.
+    let mut notes = Vec::new();
+    for bar in 0..2i64 {
+        let b = bar * 16;
+        notes.extend([(b, 36, 120, 1), (b + 8, 36, 110, 1), (b + 11, 36, 90, 1), (b + 4, 38, 110, 1), (b + 12, 38, 110, 1)]);
+        notes.extend((0..16).map(|k| (b + k, 42, if k % 4 == 2 { 110 } else { 60 }, 1)));
+    }
+    notes.retain(|n| !(n.1 == 42 && (n.0 == 14 || n.0 == 30)));
+    notes.extend([
+        (14, 46, 90, 1),
+        (26, 50, 100, 1),
+        (27, 50, 90, 1),
+        (29, 45, 110, 1),
+        (30, 45, 110, 1),
+        (32, 49, 110, 1),
+        (32, 36, 120, 1),
+    ]);
+    kit_demo("tick", &notes);
+}
+
 #[test]
 fn the_sampler_plays_a_plucked_tone_over_the_keys() {
     // A pluck on A3 with a few harmonics, written as a WAV the sampler is given: a line and

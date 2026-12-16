@@ -765,6 +765,7 @@ pub const IN_PLACE: &[&str] = &[
     "drums.fill_pads",
     "drums.pad_to_track",
     "drums.pad_to_kit",
+    "drums.set_kit",
     "send.remove",
     "send.set_level",
     "send.toggle_pre",

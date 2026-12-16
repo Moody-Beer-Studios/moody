@@ -162,3 +162,23 @@ fn a_pad_sent_to_a_track_of_its_own_is_played_there_from_the_kits_midi_and_comes
     s.undo();
     assert_eq!(s.project().tracks.len(), 1, "one undo step");
 }
+
+#[test]
+fn a_kit_loaded_into_a_drum_machine_replaces_its_pads_and_values_and_a_track_can_start_with_one() {
+    let mut s = Session::new(Project::new());
+    s.run("track.add_instrument", json!({ "kind": "drums:boom" })).unwrap();
+    let pads = s.project().tracks[0].props.fx[0].pads.clone();
+    assert_eq!(pads[0].sound, Some(PadSound::Voice("boom_kick".into())));
+    assert_eq!(pads[15].name, "High conga");
+    let fx = s.project().tracks[0].props.fx[0].id.to_string();
+    s.run("fx.set_param", json!({ "fx": fx, "param": "pad1_tune", "value": 5.0 })).unwrap();
+    s.run("drums.set_kit", json!({ "fx": fx, "kit": "punch" })).unwrap();
+    let slot = &s.project().tracks[0].props.fx[0];
+    assert_eq!(slot.pads[0].sound, Some(PadSound::Voice("punch_kick".into())));
+    assert_eq!(slot.pads[11].sound, None, "the punch kit has 11 pads");
+    let moody_model::FxKind::Builtin { params, .. } = &slot.kind else { panic!() };
+    assert!(!params.contains_key("pad1_tune"), "the values start anew");
+    assert!(s.run("drums.set_kit", json!({ "fx": fx, "kit": "eight-oh-eight" })).is_err());
+    s.undo();
+    assert_eq!(s.project().tracks[0].props.fx[0].pads[0].sound, Some(PadSound::Voice("boom_kick".into())));
+}

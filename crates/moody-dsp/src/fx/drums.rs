@@ -7,6 +7,8 @@
 //! The pads themselves (key, sound, choke group) are not values but the document's: the
 //! rack makes a new instance when they change (`DrumMachine::new`).
 
+mod classic;
+
 use super::wah::Tpt;
 use super::{Fx, ParamDesc, Readout, Unit, flush};
 use crate::db_to_gain;
@@ -71,10 +73,37 @@ pub enum Voice {
     Ride,
     Cowbell,
     Shaker,
+    BoomKick,
+    BoomSnare,
+    BoomClap,
+    BoomTom,
+    BoomConga,
+    BoomRim,
+    BoomClave,
+    BoomHat,
+    BoomOpenHat,
+    BoomCymbal,
+    BoomCowbell,
+    BoomMaracas,
+    PunchKick,
+    PunchSnare,
+    PunchClap,
+    PunchTom,
+    PunchRim,
+    PunchHat,
+    PunchOpenHat,
+    PunchCrash,
+    PunchRide,
+    TickKick,
+    TickSnare,
+    TickTom,
+    TickHat,
+    TickOpenHat,
+    TickCymbal,
 }
 
 impl Voice {
-    pub const ALL: [Voice; 11] = [
+    pub const ALL: [Voice; 38] = [
         Voice::Kick,
         Voice::Rim,
         Voice::Snare,
@@ -86,6 +115,33 @@ impl Voice {
         Voice::Ride,
         Voice::Cowbell,
         Voice::Shaker,
+        Voice::BoomKick,
+        Voice::BoomSnare,
+        Voice::BoomClap,
+        Voice::BoomTom,
+        Voice::BoomConga,
+        Voice::BoomRim,
+        Voice::BoomClave,
+        Voice::BoomHat,
+        Voice::BoomOpenHat,
+        Voice::BoomCymbal,
+        Voice::BoomCowbell,
+        Voice::BoomMaracas,
+        Voice::PunchKick,
+        Voice::PunchSnare,
+        Voice::PunchClap,
+        Voice::PunchTom,
+        Voice::PunchRim,
+        Voice::PunchHat,
+        Voice::PunchOpenHat,
+        Voice::PunchCrash,
+        Voice::PunchRide,
+        Voice::TickKick,
+        Voice::TickSnare,
+        Voice::TickTom,
+        Voice::TickHat,
+        Voice::TickOpenHat,
+        Voice::TickCymbal,
     ];
 
     pub fn name(self) -> &'static str {
@@ -101,6 +157,33 @@ impl Voice {
             Voice::Ride => "ride",
             Voice::Cowbell => "cowbell",
             Voice::Shaker => "shaker",
+            Voice::BoomKick => "boom_kick",
+            Voice::BoomSnare => "boom_snare",
+            Voice::BoomClap => "boom_clap",
+            Voice::BoomTom => "boom_tom",
+            Voice::BoomConga => "boom_conga",
+            Voice::BoomRim => "boom_rim",
+            Voice::BoomClave => "boom_clave",
+            Voice::BoomHat => "boom_hat",
+            Voice::BoomOpenHat => "boom_open_hat",
+            Voice::BoomCymbal => "boom_cymbal",
+            Voice::BoomCowbell => "boom_cowbell",
+            Voice::BoomMaracas => "boom_maracas",
+            Voice::PunchKick => "punch_kick",
+            Voice::PunchSnare => "punch_snare",
+            Voice::PunchClap => "punch_clap",
+            Voice::PunchTom => "punch_tom",
+            Voice::PunchRim => "punch_rim",
+            Voice::PunchHat => "punch_hat",
+            Voice::PunchOpenHat => "punch_open_hat",
+            Voice::PunchCrash => "punch_crash",
+            Voice::PunchRide => "punch_ride",
+            Voice::TickKick => "tick_kick",
+            Voice::TickSnare => "tick_snare",
+            Voice::TickTom => "tick_tom",
+            Voice::TickHat => "tick_hat",
+            Voice::TickOpenHat => "tick_open_hat",
+            Voice::TickCymbal => "tick_cymbal",
         }
     }
 
@@ -118,6 +201,33 @@ impl Voice {
             Voice::Ride => "Ride",
             Voice::Cowbell => "Cowbell",
             Voice::Shaker => "Shaker",
+            Voice::BoomKick => "Boom kick",
+            Voice::BoomSnare => "Boom snare",
+            Voice::BoomClap => "Boom clap",
+            Voice::BoomTom => "Boom tom",
+            Voice::BoomConga => "Boom conga",
+            Voice::BoomRim => "Boom rim",
+            Voice::BoomClave => "Boom clave",
+            Voice::BoomHat => "Boom closed hat",
+            Voice::BoomOpenHat => "Boom open hat",
+            Voice::BoomCymbal => "Boom cymbal",
+            Voice::BoomCowbell => "Boom cowbell",
+            Voice::BoomMaracas => "Boom maracas",
+            Voice::PunchKick => "Punch kick",
+            Voice::PunchSnare => "Punch snare",
+            Voice::PunchClap => "Punch clap",
+            Voice::PunchTom => "Punch tom",
+            Voice::PunchRim => "Punch rim",
+            Voice::PunchHat => "Punch closed hat",
+            Voice::PunchOpenHat => "Punch open hat",
+            Voice::PunchCrash => "Punch crash",
+            Voice::PunchRide => "Punch ride",
+            Voice::TickKick => "Tick kick",
+            Voice::TickSnare => "Tick snare",
+            Voice::TickTom => "Tick tom",
+            Voice::TickHat => "Tick closed hat",
+            Voice::TickOpenHat => "Tick open hat",
+            Voice::TickCymbal => "Tick cymbal",
         }
     }
 
@@ -134,6 +244,33 @@ impl Voice {
             Voice::Clap => ("Tone", "Spread"),
             Voice::Hat | Voice::OpenHat | Voice::Crash | Voice::Ride | Voice::Shaker => ("Tone", "Metal"),
             Voice::Cowbell | Voice::Rim => ("Tone", "Body"),
+            Voice::BoomKick => ("Click", "Bend"),
+            Voice::BoomSnare => ("Tone", "Snappy"),
+            Voice::BoomClap => ("Tone", "Spread"),
+            Voice::BoomTom => ("Tone", "Skin"),
+            Voice::BoomConga => ("Tone", "Skin"),
+            Voice::BoomRim => ("Tone", "Body"),
+            Voice::BoomClave => ("Tone", "Body"),
+            Voice::BoomHat => ("Tone", "Metal"),
+            Voice::BoomOpenHat => ("Tone", "Metal"),
+            Voice::BoomCymbal => ("Tone", "Metal"),
+            Voice::BoomCowbell => ("Tone", "Body"),
+            Voice::BoomMaracas => ("Tone", "Metal"),
+            Voice::PunchKick => ("Attack", "Sweep"),
+            Voice::PunchSnare => ("Tone", "Snappy"),
+            Voice::PunchClap => ("Tone", "Spread"),
+            Voice::PunchTom => ("Tone", "Skin"),
+            Voice::PunchRim => ("Tone", "Body"),
+            Voice::PunchHat => ("Tone", "Metal"),
+            Voice::PunchOpenHat => ("Tone", "Metal"),
+            Voice::PunchCrash => ("Tone", "Metal"),
+            Voice::PunchRide => ("Tone", "Metal"),
+            Voice::TickKick => ("Click", "Sweep"),
+            Voice::TickSnare => ("Tone", "Snappy"),
+            Voice::TickTom => ("Tone", "Skin"),
+            Voice::TickHat => ("Tone", "Metal"),
+            Voice::TickOpenHat => ("Tone", "Metal"),
+            Voice::TickCymbal => ("Tone", "Metal"),
         }
     }
 
@@ -151,6 +288,33 @@ impl Voice {
             Voice::Ride => 1.3,
             Voice::Cowbell => 0.16,
             Voice::Shaker => 0.07,
+            Voice::BoomKick => 0.55,
+            Voice::BoomSnare => 0.11,
+            Voice::BoomClap => 0.18,
+            Voice::BoomTom => 0.35,
+            Voice::BoomConga => 0.17,
+            Voice::BoomRim => 0.009,
+            Voice::BoomClave => 0.028,
+            Voice::BoomHat => 0.05,
+            Voice::BoomOpenHat => 0.4,
+            Voice::BoomCymbal => 1.3,
+            Voice::BoomCowbell => 0.18,
+            Voice::BoomMaracas => 0.03,
+            Voice::PunchKick => 0.36,
+            Voice::PunchSnare => 0.12,
+            Voice::PunchClap => 0.22,
+            Voice::PunchTom => 0.3,
+            Voice::PunchRim => 0.011,
+            Voice::PunchHat => 0.06,
+            Voice::PunchOpenHat => 0.45,
+            Voice::PunchCrash => 1.2,
+            Voice::PunchRide => 1.1,
+            Voice::TickKick => 0.16,
+            Voice::TickSnare => 0.1,
+            Voice::TickTom => 0.22,
+            Voice::TickHat => 0.035,
+            Voice::TickOpenHat => 0.22,
+            Voice::TickCymbal => 0.9,
         }
     }
 }
@@ -174,6 +338,129 @@ pub const MOODY_KIT: [(u8, &str, Voice, u8); 13] = [
 
 /// The keys of the pads that are empty in the Moody kit, in pad order (13 to 16).
 pub const SPARE_KEYS: [u8; 3] = [40, 41, 43];
+
+/// The kits a Drum machine can be given whole: the Moody kit, and those made after the
+/// classic analog machines (`classic.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kit {
+    Moody,
+    Boom,
+    Punch,
+    Tick,
+}
+
+/// A kit's pads: (key, name, voice, choke group), in pad order; the rest empty.
+type KitPads = &'static [(u8, &'static str, Voice, u8)];
+
+const BOOM_KIT: KitPads = &[
+    (36, "Kick", Voice::BoomKick, 0),
+    (37, "Rim", Voice::BoomRim, 0),
+    (38, "Snare", Voice::BoomSnare, 0),
+    (39, "Clap", Voice::BoomClap, 0),
+    (45, "Low tom", Voice::BoomTom, 0),
+    (47, "Mid tom", Voice::BoomTom, 0),
+    (50, "High tom", Voice::BoomTom, 0),
+    (42, "Closed hat", Voice::BoomHat, 1),
+    (46, "Open hat", Voice::BoomOpenHat, 1),
+    (49, "Cymbal", Voice::BoomCymbal, 0),
+    (56, "Cowbell", Voice::BoomCowbell, 0),
+    (75, "Clave", Voice::BoomClave, 0),
+    (70, "Maracas", Voice::BoomMaracas, 0),
+    (64, "Low conga", Voice::BoomConga, 0),
+    (63, "Mid conga", Voice::BoomConga, 0),
+    (62, "High conga", Voice::BoomConga, 0),
+];
+
+const PUNCH_KIT: KitPads = &[
+    (36, "Kick", Voice::PunchKick, 0),
+    (37, "Rim", Voice::PunchRim, 0),
+    (38, "Snare", Voice::PunchSnare, 0),
+    (39, "Clap", Voice::PunchClap, 0),
+    (45, "Low tom", Voice::PunchTom, 0),
+    (47, "Mid tom", Voice::PunchTom, 0),
+    (50, "High tom", Voice::PunchTom, 0),
+    (42, "Closed hat", Voice::PunchHat, 1),
+    (46, "Open hat", Voice::PunchOpenHat, 1),
+    (49, "Crash", Voice::PunchCrash, 0),
+    (51, "Ride", Voice::PunchRide, 0),
+];
+
+const TICK_KIT: KitPads = &[
+    (36, "Kick", Voice::TickKick, 0),
+    (38, "Snare", Voice::TickSnare, 0),
+    (45, "Low tom", Voice::TickTom, 0),
+    (50, "High tom", Voice::TickTom, 0),
+    (42, "Closed hat", Voice::TickHat, 1),
+    (46, "Open hat", Voice::TickOpenHat, 1),
+    (49, "Cymbal", Voice::TickCymbal, 0),
+];
+
+impl Kit {
+    pub const ALL: [Kit; 4] = [Kit::Moody, Kit::Boom, Kit::Punch, Kit::Tick];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Kit::Moody => "moody",
+            Kit::Boom => "boom",
+            Kit::Punch => "punch",
+            Kit::Tick => "tick",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Kit::Moody => "Moody kit",
+            Kit::Boom => "Boom kit",
+            Kit::Punch => "Punch kit",
+            Kit::Tick => "Tick kit",
+        }
+    }
+
+    /// What it sounds like, for whoever chooses one.
+    pub fn about(self) -> &'static str {
+        match self {
+            Kit::Moody => "Moody's own: tight, clean, all-round",
+            Kit::Boom => "After the deep analog machine of the early eighties: long booming kick, congas, clave",
+            Kit::Punch => "After its harder successor: swept, driven kick, bright snappy snare",
+            Kit::Tick => "After the small, bright analog box: short kick, crisp hats",
+        }
+    }
+
+    pub fn of(name: &str) -> Option<Kit> {
+        Kit::ALL.into_iter().find(|k| k.name() == name)
+    }
+
+    /// Its pads: (key, name, voice, choke group), in pad order; the pads after them empty.
+    pub fn pads(self) -> Vec<(u8, &'static str, Voice, u8)> {
+        match self {
+            Kit::Moody => MOODY_KIT.to_vec(),
+            Kit::Boom => BOOM_KIT.to_vec(),
+            Kit::Punch => PUNCH_KIT.to_vec(),
+            Kit::Tick => TICK_KIT.to_vec(),
+        }
+    }
+
+    /// The keys its empty pads get: the first of the drum keys (35 up) no pad has.
+    pub fn spare_keys(self) -> Vec<u8> {
+        if self == Kit::Moody {
+            return SPARE_KEYS.to_vec();
+        }
+        let pads = self.pads();
+        (35..=81).filter(|k| !pads.iter().any(|p| p.0 == *k)).take(PADS.saturating_sub(pads.len())).collect()
+    }
+}
+
+impl Voice {
+    /// The kit it belongs to.
+    pub fn kit(self) -> Kit {
+        match self.name().split_once('_').map(|(head, _)| head) {
+            Some("boom") => Kit::Boom,
+            Some("punch") => Kit::Punch,
+            Some("tick") => Kit::Tick,
+            _ => Kit::Moody,
+        }
+    }
+}
 
 /// What a pad plays.
 #[derive(Clone, Debug, Default)]
@@ -335,6 +622,7 @@ impl DrumMachine {
                         Voice::Rim => 1700.0,
                         Voice::Cowbell => 540.0,
                         Voice::Clap => 1.0,
+                        v if v.kit() != Kit::Moody => classic::hz(*v, p.spec.key),
                         _ => 330.0,
                     };
                 hit.decay *= voice.decay();
@@ -458,7 +746,37 @@ fn voice(v: Voice, h: &mut Hit, rate: f64) -> f32 {
         Voice::Hat => 0.55,
         Voice::Shaker => 0.35,
         Voice::OpenHat | Voice::Crash | Voice::Ride => 0.5,
+        Voice::BoomKick => 1.0,
+        Voice::BoomSnare => 0.8,
+        Voice::BoomClap => 0.75,
+        Voice::BoomTom => 0.8,
+        Voice::BoomConga => 0.7,
+        Voice::BoomRim => 0.55,
+        Voice::BoomClave => 0.5,
+        Voice::BoomHat => 0.5,
+        Voice::BoomOpenHat => 0.45,
+        Voice::BoomCymbal => 0.45,
+        Voice::BoomCowbell => 0.3,
+        Voice::BoomMaracas => 0.35,
+        Voice::PunchKick => 1.0,
+        Voice::PunchSnare => 0.75,
+        Voice::PunchClap => 0.75,
+        Voice::PunchTom => 0.8,
+        Voice::PunchRim => 0.55,
+        Voice::PunchHat => 0.45,
+        Voice::PunchOpenHat => 0.42,
+        Voice::PunchCrash => 0.42,
+        Voice::PunchRide => 0.4,
+        Voice::TickKick => 1.0,
+        Voice::TickSnare => 0.9,
+        Voice::TickTom => 0.8,
+        Voice::TickHat => 0.45,
+        Voice::TickOpenHat => 0.42,
+        Voice::TickCymbal => 0.42,
     };
+    if v.kit() != Kit::Moody {
+        return gain * classic::sound(v, h, rate);
+    }
     gain * sound(v, h, rate)
 }
 
@@ -544,6 +862,7 @@ fn sound(v: Voice, h: &mut Hit, rate: f64) -> f32 {
             let attack = if v == Voice::Shaker { (t / 0.012).min(1.0) } else { 1.0 };
             high * (env * attack) as f32 * 2.2
         }
+        _ => 0.0,
     }
 }
 

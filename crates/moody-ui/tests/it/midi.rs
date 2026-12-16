@@ -46,7 +46,17 @@ fn the_palette_makes_an_instrument_track_whose_header_says_it_hears_midi() {
     rig.key(Key::Enter, NONE);
     assert_eq!(
         rig.app.palette_choices().unwrap(),
-        ["Test Synth", "Drum machine", "Sampler", "Modular", "Modular sequencer", "No instrument"],
+        [
+            "Test Synth",
+            "Drum machine",
+            "Drum machine, Boom kit",
+            "Drum machine, Punch kit",
+            "Drum machine, Tick kit",
+            "Sampler",
+            "Modular",
+            "Modular sequencer",
+            "No instrument"
+        ],
         "the instruments, Moody's own, and none"
     );
     assert_eq!(
@@ -54,6 +64,9 @@ fn the_palette_makes_an_instrument_track_whose_header_says_it_hears_midi() {
         [
             "Moody · CLAP",
             "Moody's own: 16 pads, the Moody kit or samples",
+            "After the deep analog machine of the early eighties: long booming kick, congas, clave",
+            "After its harder successor: swept, driven kick, bright snappy snare",
+            "After the small, bright analog box: short kick, crisp hats",
             "Moody's own: one sound over the keys",
             "Moody's own: a synth patched from nodes",
             "plays itself in the song's key, and a second Modular",

@@ -217,3 +217,19 @@ fn a_pads_outline_is_its_hit_falling_away_and_a_samples_lasts_as_long_as_the_sam
     assert!((half.secs - 0.5).abs() < 0.01, "{}", half.secs);
     assert!(drums::outline(Sound::None, &defaults(0), 48).peaks.is_empty());
 }
+
+#[test]
+fn every_sound_of_every_kit_is_heard_and_dies_away() {
+    let defaults: Vec<f64> = (0..drums::PER_PAD).map(|k| drums::PARAMS[drums::param(0, k) as usize].default).collect();
+    for voice in Voice::ALL {
+        let o = drums::outline(Sound::Voice(voice), &defaults, 32);
+        assert!(!o.peaks.is_empty() && o.peaks.iter().all(|p| p.is_finite()), "{voice:?} sounds");
+        assert!(*o.peaks.last().unwrap() < 0.2, "{voice:?} falls: {:?}", o.peaks);
+    }
+    for kit in drums::Kit::ALL {
+        let pads = kit.pads();
+        let keys: std::collections::BTreeSet<u8> = pads.iter().map(|p| p.0).chain(kit.spare_keys()).collect();
+        assert_eq!(keys.len(), drums::PADS.min(pads.len() + kit.spare_keys().len()), "{kit:?}: a key a pad");
+        assert!(pads.iter().all(|p| p.2.kit() == kit), "{kit:?}: its own voices");
+    }
+}

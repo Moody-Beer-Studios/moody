@@ -1007,7 +1007,7 @@ impl App {
             self.mixer.pointed.map(|(p, _)| p).or(self.mixer.windows.over.filter(|(f, _)| *f == params.fx).map(|(_, p)| p));
         for (tool, at) in &params.pad_tools {
             let label = match tool {
-                PadTool::Kit => "Moody kit…",
+                PadTool::Kit => "Sound…",
                 PadTool::Sample => "Sample…",
                 PadTool::Record if recording => "Stop",
                 PadTool::Record => "Record…",

@@ -72,6 +72,12 @@ Moody kit's sounds are made as it plays), and no new dependency.
   (`pad_sounds`). Drawn small on a pad 44 high or more (`draw_drums`) and as the selected pad's picture
   (`ParamsLayout::pad_picture`, `PAD_PICTURE_H` 52, `draw_pad_picture`): a made sound's level standing on the foot, a
   sample's waveform about the middle, with its length.
+- Kits: `drums::Kit` (Moody, Boom, Punch, Tick), `Kit::pads`/`spare_keys`; the classic voices (`Voice::Boom*`,
+  `Punch*`, `Tick*`, stored as `boom_kick` etc.) are made in `fx/drums/classic.rs` after how the analog circuits make
+  them (struck ringing filters, six squares for metal, noise through envelopes), under Moody's own names: no
+  machine's or maker's name appears. `track.add_instrument` kind `drums:<kit>`; `drums.set_kit` replaces every pad and
+  clears the pads' values (a pad's own track goes). The pad button *Sound…* lists every kit's voices.
+  Listening: `listen-instruments/<kit>-kit-tour` and `<kit>-kit-beat`.
 - A pad on its own track: `drums.pad_to_track` makes a track named after the pad under the kit's, `MidiIn::track` the
   kit, a Drum machine with that pad alone (its values copied); `Pad::out` names it. The kit's `PadSpec::out` pads
   are not played but their notes go out (`Fx::midi_out`; `plan.rs` gives such a track a MIDI key), one block late.

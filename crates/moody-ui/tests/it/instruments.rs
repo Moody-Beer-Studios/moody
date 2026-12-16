@@ -131,7 +131,7 @@ fn an_item_sliced_from_its_menu_fills_a_drum_machine_whose_part_plays_the_slices
     assert_eq!(rig.tracks().len(), 1);
 }
 
-/// The rect of the selected pad's button `n`: Moody kit…, Sample…, Record…, Own track.
+/// The rect of the selected pad's button `n`: Sound…, Sample…, Record…, Own track.
 fn pad_tool(rig: &Rig, n: usize) -> eframe::egui::Rect {
     rig.mixer().params.unwrap().pad_tools[n].1
 }
@@ -147,7 +147,7 @@ fn a_drum_machines_window_shows_its_pads_beside_the_selected_pads_values_and_its
     assert!(window.params.pad_tools.iter().all(|(_, r)| r.left() >= view.right()), "the buttons over the values");
     let texts = rig.texts_in(window.rect);
     assert!(texts.iter().any(|t| t.starts_with("level · ")), "the kick's picture: {texts:?}");
-    for want in ["Moody kit…", "Sample…", "Record…", "Own track", "Kick · C2", "Tune"] {
+    for want in ["Sound…", "Sample…", "Record…", "Own track", "Kick · C2", "Tune"] {
         assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
     }
     rig.look_at("window", window.rect.expand(6.0));
