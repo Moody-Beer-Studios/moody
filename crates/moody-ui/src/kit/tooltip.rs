@@ -18,21 +18,25 @@ pub(crate) fn tooltip(
     rect: Rect,
     (name, key, action): (&str, Option<&str>, &str),
 ) {
-    let id = ui.scope_id().with(("tooltip", name));
+    // Named by its control, not by what it says: a tip whose words a press changed ("Show"
+    // to "Hide") is the same tip, and changes in place.
+    let id = ui.scope_id().with(("tooltip", rect.min.x.to_bits(), rect.min.y.to_bits()));
     show(ui, pointer, rect, id, |ui| body(ui, theme, (name, key, action)));
 }
 
 /// `contents` in a tip under `rect` once the pointer has rested on it as long as the style's
-/// delay, from the zone's `pointer`: egui is not asked whether it hovers.
+/// delay, from the zone's `pointer`: egui is not asked whether it hovers. Once up it stays
+/// while the pointer is on `rect`, through a press and a move (`Pointer::tipped`).
 pub(crate) fn show(ui: &egui::Ui, pointer: &Pointer, rect: Rect, id: egui::Id, contents: impl FnOnce(&mut egui::Ui)) {
     if pointer.over.is_none_or(|p| !rect.contains(p)) {
         return;
     }
     let wait = ui.style().interaction.tooltip_delay as f64 - pointer.still;
-    if wait > 0.0 {
+    if wait > 0.0 && pointer.tipped != Some(rect) {
         ui.ctx().request_repaint_after_secs(wait as f32);
         return;
     }
+    crate::pointer::set_tip_up(ui.ctx(), Some(rect));
     egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), id, egui::PopupAnchor::ParentRect(rect)).show(contents);
 }
 

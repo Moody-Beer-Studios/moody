@@ -73,7 +73,10 @@ left and the row's top.
 - **The width** is the app's (`App::header_w`, `HEADER_W` 248, `MIN_HEADER_W` 196, `MAX_HEADER_W` 520), kept
   with the view's sizes (`viewfile.rs`, `header_w` in `.moody/view.json`). The last 4 points of the headers
   (`EDGE`) are its grip: a drag sets it, Escape puts it back, a double click gives 248; the pointer is the
-  column one and the edge is lit in the accent. Take rows, automation rows, the global lanes' labels, the foot
+  column one and the edge is lit in the accent. Since 2026-12-16 the grip is as high as the timeline: beside
+  the ruler and the global lanes' labels, the tracks, the empty space under the last of them and the foot, and
+  it is lit over that whole height; it is first in `PRESS_ORDER`, so within its 4 points it wins over the foot,
+  the lanes' labels and the Tempo lane's lower edge. Take rows, automation rows, the global lanes' labels, the foot
   and the input menu follow it. A dragged width is taken at the start of the next frame (`header_w_dragged`):
   the frame's rects are made before the pointer is read, and a width changed in between drew the headers a
   step against the drag.
@@ -503,7 +506,31 @@ no gesture changed: every zone of an item and of a folder's block is where it wa
 - **The names** in the header are in the bold at 12 (`draw_header_name`), the field a name is typed in too;
   take rows and automation rows keep the regular face.
 
+### After Beer tried it (2026-12-16)
+
+- **A lit M S R under the pointer** showed its fill around the line: the line was drawn half a point inside
+  the rect and the fill on the rect. `button::edge` now strokes inside the rect itself, and a look with a solid
+  line has its fill end half a point in (`ground` in `kit/button.rs`), so a button with a line and one without
+  cover the same pixels. The header's icons, the groups' grounds and the record button's punch line follow.
+- **The input of an armed track** (`button::head_input`) has the dim line of its neighbours under the pointer
+  and while its menu is open, over its own tint; a row on the kit's sheet.
+- **The input's drawing** (`HeadIcon::Input`): the arrow's tip ends on the outer side of the jack's circle
+  (tip at 7.85, the circle at 12 with a radius of 2.6, half the stroke 0.775), where the Proposal's ran half a
+  point into it. The io list's *In* line draws the same one.
+- **A tooltip stays through a press** (`kit/tooltip.rs`, `Pointer::tipped`): once up it stays while the pointer
+  is on its control, whatever is pressed or moved there, and says at once what the press made of it (*Show
+  comments* to *Hide comments*, in place). A drag past 6 points, the wheel and leaving the control take it down,
+  and it then waits its rest again. A header asks for its tips while M, S or R is held too. A button whose list
+  is open still has none.
+- The rig asserts (`window::headers`): the line of a lit M under the pointer starts at the rect's first pixel
+  and nothing is drawn outside it that is not there at rest; the tip of M through a press and gone in a swipe;
+  the edge taken hold of beside the ruler, the Tempo lane, its lower edge, a track, under the last track and
+  beside the foot, with Escape and the double click. (`window::topbar`): the comments button's tip through a
+  press, changing what it says.
+
 ### Where the app differs from the Proposal
+
+- The input's drawing is the app's since 2026-12-16 (above): its arrow touches the jack.
 
 - **A block ends where every track inside is cut**: two blocks that only touch are two bands, each with its
   ends, since each is pressed, selected and dragged on its own; the page merges spans that touch.

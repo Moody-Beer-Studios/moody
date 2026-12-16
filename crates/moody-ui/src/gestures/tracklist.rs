@@ -39,10 +39,10 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Lit while it is the set last shown; it says changed once a track has been hidden or shown on top of it"),
     on(&[SAVE], Click, Keys::ANY, "Saves a set of the selected tracks and shows it, as ⌥⌘V does. On the press.")
         .when("With no track selected it says so in the status line"),
-    on(&[ROW], Click, Keys::PLAIN.free(ALT), "Selects just that track, at the press, and makes it the anchor for ⇧-click, as a click on its header does.")
-        .when("Anywhere on the row but its eye. The row of a selected track is lit as its header is"),
-    on(&[ROW], Click, Keys::held(CMD).free(SHIFT | ALT), "Toggles that track in the selection of tracks, at the press, and makes it the anchor."),
-    on(&[ROW], Click, Keys::held(SHIFT).free(ALT), "Adds the shown tracks from the anchor (the track last clicked plain or with ⌘, here or on a header) to this one, in the order of the list, to the selection, at the press."),
+    on(&[ROW], Click, Keys::PLAIN.free(ALT), "Selects just that track, at the press, and makes it the anchor for ⇧-click, as a click on its header does. The timeline scrolls up or down just far enough that its row is in sight; not at all when it is.")
+        .when("Anywhere on the row but its eye. The row of a selected track is lit as its header is. A track inside a folded folder has no row to bring into sight: the folder stays folded"),
+    on(&[ROW], Click, Keys::held(CMD).free(SHIFT | ALT), "Toggles that track in the selection of tracks, at the press, and makes it the anchor. Added to the selection, its row is brought into sight in the timeline as a plain click does."),
+    on(&[ROW], Click, Keys::held(SHIFT).free(ALT), "Adds the shown tracks from the anchor (the track last clicked plain or with ⌘, here or on a header) to this one, in the order of the list, to the selection, at the press. The row of the track clicked is brought into sight in the timeline."),
     on(&[ROW], Double, Keys::PLAIN, "Opens the track's name for editing, all of it selected, in the row and in its header at once, as a double click on the header's name does. Return keeps it, Escape leaves it as it was, a press elsewhere keeps it.")
         .when("A second plain press on the same row within 0.5 s"),
     on(&[ROW], Drag, Keys::ANY, "Moves the track, or all selected tracks with the tracks inside them when it is one of them, to where it is let go, as one undo step, as a drag of its header does: onto the middle half of a row, into that folder (outlined); above or below it, beside it (a line set in to its depth). Let go where they are, nothing moves.")

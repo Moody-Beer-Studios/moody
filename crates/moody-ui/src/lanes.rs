@@ -717,7 +717,9 @@ impl App {
                         None => {
                             self.lane.picked = None;
                             // The labels left of the ruler and the lanes: no zone of the timeline's takes a press there.
-                            let labels = |p: &Pos2| p.x < lanes.left() && p.y < lanes.top() && !self.tempo_grip_at(lanes, *p);
+                            // Nor on their right edge, which sets the headers' width.
+                            let grip = |p: Pos2| self.tempo_grip_at(lanes, p) || self.edge_at(lanes, p);
+                            let labels = |p: &Pos2| p.x < lanes.left() && p.y < lanes.top() && !grip(*p);
                             if let Some(p) = over.filter(labels) {
                                 self.press_labels(lanes, p);
                             }

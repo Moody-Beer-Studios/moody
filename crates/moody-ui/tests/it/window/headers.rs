@@ -548,3 +548,104 @@ fn a_row_with_line_1_alone_has_it_in_the_middle_of_its_height_and_one_with_butto
         assert_eq!(head.fx.map(|fx| fx.top() - top), (h >= 46.0).then_some(24.0), "{h}");
     }
 }
+
+#[test]
+fn a_press_on_m_keeps_its_tooltip_up_and_a_swipe_from_it_hides_it() {
+    let mut rig = Rig::with_tracks("header-tip-press", &["vocal", "bass", "drums"]);
+    let mute = rig.head(0).buttons[0].center();
+    let tip = |rig: &Rig| rig.texts().iter().any(|(_, t)| t == "track.toggle_mute");
+    rig.tip_at(mute);
+    assert!(tip(&rig), "{:?}", rig.texts());
+    rig.press(mute, NONE);
+    assert!(rig.tracks()[0].props.mute && tip(&rig), "the tip is up while M is held");
+    rig.frame(vec![], NONE);
+    assert!(tip(&rig));
+    rig.release(mute, NONE);
+    assert!(tip(&rig), "and when it is let go");
+    rig.frame(vec![], NONE);
+    assert!(tip(&rig));
+    // A swipe down the Ms is a drag: no tip over it, and none at once where it ends.
+    rig.press(mute, NONE);
+    let below = rig.head(2).buttons[0].center();
+    rig.move_to(mute + (below - mute) * 0.5, NONE);
+    assert!(!tip(&rig), "no tip in a swipe");
+    rig.move_to(below, NONE);
+    rig.release(below, NONE);
+    assert!(!tip(&rig));
+}
+
+#[test]
+fn a_lit_letter_under_the_pointer_is_lined_at_its_very_edge_and_covers_what_it_covers_at_rest() {
+    let mut rig = Rig::with_tracks("header-letter-edge", &["vocal"]);
+    let m = rig.head(0).buttons[0];
+    rig.click(m.center(), NONE);
+    rig.move_to(m.center() + vec2(0.0, 300.0), NONE);
+    rig.frame(vec![], NONE);
+    let rest = rig.render();
+    rig.move_to(m.center(), NONE);
+    rig.frame(vec![], NONE);
+    let lit = rig.render();
+    let px = |p: egui::Pos2| ((p.x * PIXELS_PER_POINT) as u32, (p.y * PIXELS_PER_POINT) as u32);
+    // The first pixel inside the left edge is the line's, not the fill's showing around it.
+    let (x, y) = px(m.left_center());
+    assert_ne!(rest.get_pixel(x, y), lit.get_pixel(x, y), "no line at the edge");
+    // And nothing is drawn outside the button that is not there at rest.
+    let ((x0, y0), (x1, y1)) = (px(m.min), px(m.max));
+    for x in x0 - 2..x1 + 2 {
+        for y in [y0 - 1, y0 - 2, y1, y1 + 1] {
+            assert_eq!(rest.get_pixel(x, y), lit.get_pixel(x, y), "at {x}, {y}");
+        }
+    }
+}
+
+#[test]
+fn the_right_edge_of_the_headers_is_taken_hold_of_from_the_ruler_down_to_the_foot() {
+    let mut rig = Rig::with_tracks("header-edge-whole", &["a", "b", "c"]);
+    // A hidden track gives the track list its foot.
+    rig.on_track(2, "track.hide", serde_json::json!({}));
+    let l = rig.app.layout();
+    let tempo = l.tempo.height();
+    assert!(tempo > 0.0 && l.ruler.height() > 0.0, "{l:?}");
+    let places = [
+        ("beside the ruler", l.ruler.center().y),
+        ("beside the Tempo lane", l.tempo.center().y),
+        ("on the Tempo lane's lower edge", l.tempo.bottom() - 2.0),
+        ("beside a track", l.lanes.top() + rig.down(0, 0.5)),
+        ("under the last track", l.lanes.top() + l.rows_height + 40.0),
+        ("beside the foot", l.lanes.bottom() - 4.0),
+    ];
+    for (n, (place, y)) in places.into_iter().enumerate() {
+        let (at, wide) = (pos2(rig.app.layout().lanes.left() - 2.0, y), 260.0 + 10.0 * n as f32);
+        rig.wait(1.0);
+        rig.move_to(at, NONE);
+        assert_eq!(rig.pointer_shape(), egui::CursorIcon::ResizeColumn, "{place}");
+        rig.press(at, NONE);
+        let to = pos2(at.x + wide - rig.app.header_width(), y);
+        rig.move_to(to, NONE);
+        assert_eq!(rig.app.header_width(), wide, "{place}");
+        assert!(rig.app.gesture_said().is_some_and(|does| does.starts_with("Sets the width of the headers")), "{place}");
+        rig.release(to, NONE);
+        assert_eq!(rig.app.header_width(), wide, "{place}");
+    }
+    // Nothing else answered: the Tempo lane is as high, every lane is shown, the hidden
+    // track is hidden still.
+    let after = rig.app.layout();
+    assert_eq!((after.tempo.height(), after.lane_eyes.len(), rig.app.layout().headers.len()), (tempo, l.lane_eyes.len(), 2));
+    // Escape and the double click, beside the ruler.
+    let at = pos2(after.lanes.left() - 2.0, after.ruler.center().y);
+    let was = rig.app.header_width();
+    rig.wait(1.0);
+    rig.press(at, NONE);
+    rig.move_to(at + vec2(60.0, 0.0), NONE);
+    rig.key(Key::Escape, NONE);
+    rig.release(at + vec2(60.0, 0.0), NONE);
+    assert_eq!(rig.app.header_width(), was);
+    rig.wait(1.0);
+    rig.double_click(at);
+    assert_eq!(rig.app.header_width(), 248.0);
+    // Five points left of the lanes it is the Tempo lane's own lower edge again.
+    let l = rig.app.layout();
+    let grip = pos2(l.lanes.left() - 5.0, l.tempo.bottom() - 2.0);
+    rig.move_to(grip, NONE);
+    assert_eq!(rig.pointer_shape(), egui::CursorIcon::ResizeVertical);
+}

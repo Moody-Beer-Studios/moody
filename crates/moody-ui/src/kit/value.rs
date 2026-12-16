@@ -52,11 +52,30 @@ pub(crate) fn filter(
     t: &Theme,
     rect: Rect,
     corner: f32,
+    filter: (&TextField, bool),
+    placeholder: &str,
+    text: (Pos2, FontId),
+) {
+    filter_at(painter, t, rect, corner, filter, State::Rest, placeholder, text);
+}
+
+/// A filter that answers the pointer, `state`: under it its line is the dim one of a
+/// button's, until it has the keys and the accent's.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn filter_at(
+    painter: &Painter,
+    t: &Theme,
+    rect: Rect,
+    corner: f32,
     (field, typing): (&TextField, bool),
+    state: State,
     placeholder: &str,
     (at, font): (Pos2, FontId),
 ) {
     edged_box(painter, t, rect, corner, typing);
+    if !typing && matches!(state, State::Hover | State::Press) {
+        painter.rect_stroke(rect, corner, Stroke::new(1.0, t.dim), StrokeKind::Inside);
+    }
     if field.is_empty() && !typing {
         painter.text(at, Align2::LEFT_CENTER, placeholder, font, t.faint);
     } else {

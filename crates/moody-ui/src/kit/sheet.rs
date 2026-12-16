@@ -130,15 +130,17 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         button::head_icon(p, r, icon::HeadIcon::Lanes, t.head_button(state, on, lit));
         rows.caption(r, name);
     }
-    let r = small(at.x + 6.0 * STEP, at.y, button::head_input_width("7–8"), button::HEAD_H);
-    button::head_input(p, &t, r, "7–8", State::Rest);
-    rows.caption(r, "input");
+    for (n, (state, caption)) in [(State::Rest, "input"), (State::Hover, "input, hover")].into_iter().enumerate() {
+        let r = small(at.x + (6.0 + n as f32) * STEP, at.y, button::head_input_width("7–8"), button::HEAD_H);
+        button::head_input(p, &t, r, "7–8", state);
+        rows.caption(r, caption);
+    }
     for (n, (word, struck)) in [("read", false), ("touch", false), ("off", true)].into_iter().enumerate() {
-        let r = small(at.x + (7.2 + n as f32 * 0.8) * STEP, at.y, button::head_word_width(word), button::HEAD_H);
+        let r = small(at.x + (8.0 + n as f32 * 0.7) * STEP, at.y, button::head_word_width(word), button::HEAD_H);
         button::head_word(p, r, word, t.head_button(State::Rest, false, true), struck);
         rows.caption(r, if struck { "off" } else { "word" });
     }
-    let r = small(at.x + 10.0 * STEP, at.y, button::HEAD_W, button::HEAD_H);
+    let r = small(at.x + 10.2 * STEP, at.y, button::HEAD_W, button::HEAD_H);
     button::head_more(p, &t, r, 2, State::Rest);
     rows.caption(r, "more");
 
@@ -588,14 +590,18 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let ground = Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(760.0, 34.0));
     p.rect_filled(ground, 0.0, t.panel);
     let font = FontId::proportional(12.0);
-    let filters = [(TextField::new(""), false, "empty"), (TextField::new("gui"), true, "typing")];
-    for (n, (field, typing, caption)) in filters.iter().enumerate() {
-        let r = small(at.x + n as f32 * 130.0, at.y, 120.0, 22.0);
+    let filters = [
+        (TextField::new(""), false, State::Rest, "empty"),
+        (TextField::new(""), false, State::Hover, "hover"),
+        (TextField::new("gui"), true, State::Hover, "typing"),
+    ];
+    for (n, (field, typing, state, caption)) in filters.iter().enumerate() {
+        let r = small(at.x + n as f32 * 92.0, at.y, 84.0, 22.0);
         let text = (pos2(r.left() + 8.0, r.center().y), font.clone());
-        value::filter(p, &t, r, value::LIST_R, (field, *typing), "Filter tracks", text);
+        value::filter_at(p, &t, r, value::LIST_R, (field, *typing), *state, "Filter tracks", text);
         rows.caption(r, caption);
     }
-    let r = small(at.x + 270.0, at.y - 1.0, 150.0, 24.0);
+    let r = small(at.x + 280.0, at.y - 1.0, 150.0, 24.0);
     super::form::field_box(p, &t, r, false);
     let parts = [("Off", false), ("On", true), ("Auto", false)];
     for (n, (text, current)) in parts.into_iter().enumerate() {
