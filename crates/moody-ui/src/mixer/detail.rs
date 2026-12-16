@@ -5,7 +5,8 @@ use super::*;
 use crate::gestures::mixer as places;
 use crate::gestures::{Kind, Place};
 use moody_dsp::fx::drive::Kind as DriveKind;
-use moody_dsp::fx::tuner;
+use moody_dsp::fx::{drums, tuner};
+use moody_model::PadSound;
 
 /// A pitch heard less clearly than this is not shown; a note is held this long after the
 /// last heard, full for the first part of it and dimmed for the rest, seconds.
@@ -106,11 +107,21 @@ impl App {
         }
         let mut lines: Vec<(Option<&'static str>, &'static str, f32)> = Vec::new();
         let mut group = "";
+        // A Drum machine shows the selected pad's rows, then the kit's.
+        let pad = (kind == drums::NAME).then(|| self.selected_pad(layout.fx));
+        let shown = |d: &&ParamDesc| match pad {
+            Some(pad) => d.id >= drums::VELOCITY || (d.id / drums::PER_PAD) as usize == pad && drum_row_shown(slot, pad, d.id),
+            None => true,
+        };
         // A value set in the picture (a multi-tap's steps) is not a row.
-        for desc in descs.iter().filter(|d| !d.in_picture) {
-            if desc.group != group {
-                lines.push((None, desc.group, HEADING_H));
-                group = desc.group;
+        for desc in descs.iter().filter(|d| !d.in_picture).filter(shown) {
+            let heading = match (pad, desc.group) {
+                (Some(_), "") => "Kit",
+                (_, group) => group,
+            };
+            if heading != group {
+                lines.push((None, heading, HEADING_H));
+                group = heading;
             }
             lines.push((Some(desc.name), "", PARAM_H));
         }
@@ -128,6 +139,47 @@ impl App {
             }
         }
         layout.list = list;
+        // A pad's heading is its name and key.
+        if let Some(pad) = pad.and_then(|n| moody_core::drums::pads_of(slot).into_iter().nth(n)) {
+            for (heading, _) in layout.headings.iter_mut().filter(|(h, _)| h.starts_with("Pad ")) {
+                *heading = format!("{} · {}", pad.name, moody_model::pads::note_name(pad.key));
+            }
+        }
+    }
+
+    /// Shows the values of pad `pad` of Drum machine `fx`.
+    pub(crate) fn select_pad(&mut self, fx: FxId, pad: usize) {
+        if self.selected_pad(fx) != pad {
+            self.mixer.param_scroll = 0.0;
+        }
+        self.mixer.pad_sel.insert(fx, pad);
+    }
+
+    /// Sounds pad `pad` of Drum machine `fx` through its track, as a note clicked in the
+    /// Editor is heard.
+    pub(crate) fn play_pad(&mut self, fx: FxId, pad: usize) {
+        let Some((Some(track), slot)) = self.find_fx(fx) else { return };
+        let Some(key) = moody_core::drums::pads_of(&slot).get(pad).map(|p| p.key) else { return };
+        self.engine.try_note(track, 0, key, 100, 0.25);
+        if self.mixer.played.len() >= 32 {
+            self.mixer.played.remove(0);
+        }
+        self.mixer.played.push(key);
+    }
+
+    /// Where the pointer is over a picture while no button is down: the column's or a window's.
+    fn pointer_over_view(&self, fx: FxId, view: Rect) -> Option<Pos2> {
+        if !matches!(self.mixer.press, MixPress::None) {
+            return None;
+        }
+        let column = self.mixer.pointed.filter(|(_, down)| !down).map(|(p, _)| p);
+        let window = self.mixer.windows.over.filter(|(f, _)| *f == fx).map(|(_, p)| p);
+        column.into_iter().chain(window).find(|p| view.contains(*p))
+    }
+
+    /// The pad of Drum machine `fx` whose values are shown, from 0.
+    pub(crate) fn selected_pad(&self, fx: FxId) -> usize {
+        self.mixer.pad_sel.get(&fx).copied().unwrap_or(0).min(drums::PADS - 1)
     }
 
     /// The tools and the rows of a running plug-in's panel.
@@ -350,6 +402,7 @@ impl App {
                 Some("convolution") => places::CONVOLUTION,
                 Some("cab") => places::CAB,
                 Some("amp") => places::AMP,
+                Some(drums::NAME) if fxview::pad_at(view, p).is_some() => places::PAD,
                 Some("multi_tap") => match self.tap_in(params, p) {
                     Some(tap) if tap.level > 0.0 => places::TAP,
                     Some(_) => places::STEP,
@@ -475,6 +528,12 @@ impl App {
             Some("analyser") => {
                 self.does(Kind::Click);
                 self.clear_peaks(fx)
+            }
+            Some(drums::NAME) => {
+                let Some(pad) = fxview::pad_at(view, p) else { return };
+                self.does(Kind::Click);
+                self.select_pad(fx, pad);
+                self.play_pad(fx, pad);
             }
             Some("multi_tap") => {
                 let Some(tap) = self.tap_at_view(view, slot, p) else { return };
@@ -752,13 +811,13 @@ impl App {
             if desc.unit.stepped() {
                 let on = desc.unit == Unit::Toggle && value >= 0.5;
                 let w = if desc.unit == Unit::Toggle { 40.0 } else { 96.0 };
-                let choice = crate::kit::param::Choice { name: desc.title, text: &text, on, w };
+                let choice = crate::kit::param::Choice { name: drum_row_title(&slot, desc), text: &text, on, w };
                 crate::kit::param::choice(&list, t, *row, &choice, state);
                 continue;
             }
             let typed = editing.filter(|(n, _)| n == name_of_row).map(|(_, edit)| edit);
             let param = crate::kit::param::Param {
-                name: desc.title,
+                name: drum_row_title(&slot, desc),
                 value: typed.is_none().then_some(text.as_str()),
                 at: desc.position(value) as f32,
                 home: desc.position(desc.default) as f32,
@@ -848,6 +907,16 @@ impl App {
             "wah" => fxview::draw_wah(painter, t, view, &value, readout.as_deref()),
             "octaver" => fxview::draw_octaver(painter, t, view, &value),
             "synth" => fxview::draw_synth(painter, t, view, &value, readout.as_deref()),
+            drums::NAME => {
+                let pads = moody_core::drums::pads_of(slot);
+                let faces: Vec<fxview::PadFace> = pads
+                    .iter()
+                    .map(|p| fxview::PadFace { name: &p.name, key: p.key, choke: p.choke, empty: p.sound.is_none() })
+                    .collect();
+                let pointer = self.pointer_over_view(fx, view);
+                fxview::draw_drums(painter, t, view, &faces, self.selected_pad(fx), readout.as_deref(), pointer);
+            }
+            "sampler" => fxview::draw_sampler(painter, t, view, &value, readout.as_deref(), slot.file.as_deref()),
             "chorus" => fxview::draw_chorus(painter, t, view, &value),
             "flanger" => fxview::draw_flanger(painter, t, view, &value),
             "phaser" => fxview::draw_phaser(painter, t, view, &value),
@@ -1025,4 +1094,29 @@ fn board_rows(layout: &mut ParamsLayout, list: Rect, lines: &[(Option<&'static s
     }
     layout.list = list;
     layout.list_h = most;
+}
+
+/// Whether a pad's value `id` is a row: a sampled pad has no Character, which only the
+/// Moody kit's voices have.
+fn drum_row_shown(slot: &FxSlot, pad: usize, id: u32) -> bool {
+    let sampled = moody_core::drums::pads_of(slot).get(pad).is_some_and(|p| matches!(p.sound, Some(PadSound::File(_))));
+    !(sampled && id % drums::PER_PAD == drums::CHARACTER)
+}
+
+/// A row's name: a Drum machine's Tone and Character are named by the pad's voice (a kick's
+/// Click and Drive, a hat's Tone and Metal).
+fn drum_row_title(slot: &FxSlot, desc: &ParamDesc) -> &'static str {
+    if builtin_name(slot) != Some(drums::NAME) || desc.id >= drums::VELOCITY {
+        return desc.title;
+    }
+    let pad = (desc.id / drums::PER_PAD) as usize;
+    let voice = match moody_core::drums::pads_of(slot).get(pad).and_then(|p| p.sound.clone()) {
+        Some(PadSound::Voice(name)) => drums::Voice::of(&name),
+        _ => None,
+    };
+    match (voice, desc.id % drums::PER_PAD) {
+        (Some(v), drums::TONE) => v.knobs().0,
+        (Some(v), drums::CHARACTER) => v.knobs().1,
+        _ => desc.title,
+    }
 }

@@ -59,8 +59,9 @@ impl App {
         ui.ctx().request_repaint_after(Duration::from_millis(30));
         let pointer = self.drag_pointer(ui.ctx(), f);
         // Over the Media panel a file relinks: it imports nothing.
-        // Over a convolution's, a cab's or an amp's picture it is what it plays.
-        if pointer.is_some_and(|p| self.zone.of(Lower::Media).contains(p) || self.file_taker_at(p).is_some()) {
+        // Over a convolution's, a cab's, an amp's or a Sampler's picture, or a pad, it is what it plays.
+        let taken = |p: Pos2| self.file_taker_at(p).is_some() || self.pad_at(p).is_some();
+        if pointer.is_some_and(|p| self.zone.of(Lower::Media).contains(p) || taken(p)) {
             return;
         }
         let (at, track) = self.drop_place(f, pointer.filter(|p| f.rect.contains(*p)));

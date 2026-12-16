@@ -29,17 +29,24 @@ fn a_new_drum_machine_track_has_the_moody_kit_and_its_pads_for_a_drum_map() {
 #[test]
 fn a_pad_takes_a_sound_a_name_a_key_and_a_choke_group_and_refuses_a_key_another_pad_has() {
     let (mut s, fx) = with(DRUMS);
-    s.run("drums.set_pad", json!({ "fx": fx, "pad": 14, "sound": "clap", "name": "Clap 2", "key": 40, "choke": 2 })).unwrap();
+    for (id, arg, value) in [
+        ("drums.set_pad_sound", "sound", json!("clap")),
+        ("drums.rename_pad", "name", json!("Clap 2")),
+        ("drums.set_pad_key", "key", json!(40)),
+        ("drums.set_pad_choke", "choke", json!(2)),
+    ] {
+        s.run(id, json!({ "fx": fx, "pad": 14, arg: value })).unwrap();
+    }
     let pad = s.project().tracks[0].props.fx[0].pads[13].clone();
     assert_eq!((pad.key, pad.name.as_str(), pad.choke), (40, "Clap 2", 2));
     assert_eq!(pad.sound, Some(PadSound::Voice("clap".into())));
-    assert!(s.run("drums.set_pad", json!({ "fx": fx, "pad": 14, "key": 36 })).is_err(), "the kick has 36");
-    assert!(s.run("drums.set_pad", json!({ "fx": fx, "pad": 17 })).is_err());
-    assert!(s.run("drums.set_pad", json!({ "fx": fx, "pad": 1, "sound": "no/such/file.wav" })).is_err());
+    assert!(s.run("drums.set_pad_key", json!({ "fx": fx, "pad": 14, "key": 36 })).is_err(), "the kick has 36");
+    assert!(s.run("drums.clear_pad", json!({ "fx": fx, "pad": 17 })).is_err());
+    assert!(s.run("drums.set_pad_sound", json!({ "fx": fx, "pad": 1, "sound": "no/such/file.wav" })).is_err());
 }
 
 #[test]
-fn files_dropped_on_a_pad_fill_it_and_the_pads_after_it_each_named_after_its_file() {
+fn files_dropped_on_a_pad_fill_it_and_the_empty_pads_after_it_each_named_after_its_file() {
     let dir = std::env::temp_dir().join(format!("moody-core-drums-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let files: Vec<String> = ["Snap.wav", "Tamb.wav"]
@@ -58,6 +65,10 @@ fn files_dropped_on_a_pad_fill_it_and_the_pads_after_it_each_named_after_its_fil
     assert_eq!(pads[15].sound, None);
     s.undo();
     assert_eq!(s.project().tracks[0].props.fx[0].pads[13].sound, None, "one undo step");
+    // Dropped on the kick, the second file goes to the first empty pad: the kit's sounds stay.
+    s.run("drums.fill_pads", json!({ "fx": fx, "pad": 1, "paths": files.join("\n") })).unwrap();
+    let pads = &s.project().tracks[0].props.fx[0].pads;
+    assert_eq!((pads[0].name.as_str(), pads[1].name.as_str(), pads[13].name.as_str()), ("Snap", "Rim", "Tamb"));
 }
 
 #[test]

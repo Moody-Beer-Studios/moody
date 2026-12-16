@@ -54,12 +54,22 @@ Moody kit's sounds are made as it plays), and no new dependency.
   and `sampler`. A Sampler's sound is `fx.set_file`.
 - `moody-ui/src/drummap.rs`: `DrumMaps::kits`, the map of each track whose Drum machine names its pads
   (`sync_kits`, `of_track`).
-- Tests: `moody-dsp/tests/it/instruments.rs`, `moody-core/tests/it/drums.rs`, the listening pack's
+- `moody-ui/src/fxview/instruments.rs`: the faces. `pad_cells` (pad 1 bottom left), `draw_drums` (a pad lit by the
+  readout, the selected ringed, an empty one dashed), `draw_sampler` (the readout's `PEAKS` outline, start/end marks, the
+  loop's band, the playhead). `fxview::panel_width` 300 for both; `view_height` drums `(h − 150).clamp(104, 168)`,
+  sampler 96.
+- `moody-ui/src/mixer/detail.rs`: the selected pad (`Mixer::pad_sel`, `select_pad`, `play_pad` through
+  `Engine::try_note`), a Drum machine's rows (the pad's, headed by its name and key, then Kit), Tone/Character named by
+  the voice (`drum_row_title`), no Character on a sampled pad. `mixer/mod.rs` `pad_in`/`drop_on_pad`, the Sampler in
+  `file_taker_in` (place `SAMPLER`), palette choices for a pad's sound and choke group. `context.rs` `Target::Pad`.
+  Gestures `PAD` (click, drop, right) and `SAMPLER` (click, drop) in `gestures/mixer.rs`.
+- Tests: `moody-ui/tests/it/instruments.rs` (pads, drops, the pad's menu, the Sampler's sound),
+  `moody-dsp/tests/it/instruments.rs`, `moody-core/tests/it/drums.rs`, the listening pack's
   `listen-instruments/moody-kit-beat` and `sampler-pluck`.
 
 ## To build
 
-The faces: the pad grid (lit from the readout, a click plays its key, a selected pad's values below), the Sampler's
-sound with its marks. The rig should assert: a click on a pad plays its key; dropping a file on a pad sets it, on an
-empty pad several fill the following pads; *Slice to a drum machine…* makes one track, one item and a pad per onset, one
-undo step; a sampled note kept in length in the listening pack.
+The design's window has the pads and the selected pad's values side by side; the built face stacks them (the detail
+column's layout), in the column and in the fx's window alike. Still to build: *Slice to a drum machine…* (the rig: one
+track, one item and a pad per onset, one undo step), Sample…/Record… on a pad, per-pad out, a sampled note kept in
+length in the listening pack, the keyboard under the Sampler's sound.

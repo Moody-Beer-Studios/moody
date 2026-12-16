@@ -59,6 +59,8 @@ pub(crate) enum Target {
     Board(FxId),
     /// A value of a pedal board, by its key: a row, or a node's light.
     BoardValue(FxId, &'static str),
+    /// A pad of a Drum machine, from 0.
+    Pad(FxId, usize),
     Send(SendId),
     /// An automation row, header or lane.
     Automation(AutoId),
@@ -348,6 +350,8 @@ const BOARD: &[&str] =
     &[crate::mixer::OPEN_WINDOW, "-", "board.toggle_exposed", "board.rename_exposed", "-", "fx.toggle_bypass", "-", "fx.remove"];
 const BOARD_VALUE: &[&str] =
     &[crate::mixer::LEARN, "board.set_midi_range", "board.untie_midi", "-", "board.toggle_exposed", "board.rename_exposed"];
+const DRUM_PAD: &[&str] =
+    &["drums.set_pad_sound", "drums.rename_pad", "drums.set_pad_key", "drums.set_pad_choke", "-", "drums.clear_pad"];
 const PLUGIN: &[&str] = &[crate::commands::OPEN_EDITOR, "-", "fx.toggle_bypass", "-", "fx.remove"];
 /// What a selected note's menu does, the Editor menu's lines for notes.
 const NOTES: &[&str] = &[
@@ -394,6 +398,7 @@ const AUTOMATION: &[&str] = &[
 pub(crate) const LISTS: &[&[&str]] = &[
     BOARD,
     BOARD_VALUE,
+    DRUM_PAD,
     ITEM,
     CROSSFADE,
     TAKE_ITEM,
@@ -450,6 +455,7 @@ impl Target {
             Target::Plugin(_) => PLUGIN,
             Target::Board(_) => BOARD,
             Target::BoardValue(..) => BOARD_VALUE,
+            Target::Pad(..) => DRUM_PAD,
             Target::Send(_) => SEND,
             Target::Automation(_) => AUTOMATION,
             Target::Foot => FOOT,
@@ -491,6 +497,7 @@ impl Target {
             Target::CommentsLane => json!({ "on": "here" }),
             Target::Master => json!({ "track": "master" }),
             Target::BoardValue(id, key) => json!({ "fx": id.to_string(), "key": key }),
+            Target::Pad(id, pad) => json!({ "fx": id.to_string(), "pad": pad + 1 }),
             Target::Fx(id) | Target::Plugin(id) | Target::Board(id) => json!({ "fx": id.to_string() }),
             Target::Send(id) => json!({ "send": id.to_string() }),
             Target::Automation(id) => json!({ "lane": id.to_string() }),

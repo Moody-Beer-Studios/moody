@@ -322,6 +322,12 @@ impl App {
         self.mixer.windows.over = over.as_ref().map(|(_, p, layout)| (layout.fx, *p));
         let Some(pointer) = last else { return };
         // A file dropped on a convolution's, a cab's or an amp's picture is what it plays.
+        if let Some((fx, pad)) = over.as_ref().and_then(|(_, p, layout)| self.pad_in(&layout.params, *p))
+            && self.files_dropped()
+        {
+            let dropped = self.take_dropped(Part::FxWindows);
+            self.drop_on_pad(fx, pad, dropped.iter().map(|f| f.path().to_path_buf()).collect());
+        }
         if let Some((fx, node, place)) = over.as_ref().and_then(|(_, p, layout)| self.file_taker_in(&layout.params, *p))
             && self.files_dropped()
         {

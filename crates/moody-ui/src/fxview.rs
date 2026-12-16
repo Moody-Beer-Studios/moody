@@ -8,11 +8,13 @@
 
 mod amp;
 mod drives;
+mod instruments;
 mod modulation;
 mod pitch;
 
 pub(crate) use amp::{draw_amp, draw_cab};
 pub(crate) use drives::draw_drive;
+pub(crate) use instruments::{PadFace, draw_drums, draw_sampler, pad_at, pad_cells};
 pub(crate) use modulation::{draw_chorus, draw_flanger, draw_phaser, draw_tremolo, draw_vibrato};
 pub(crate) use pitch::{draw_octaver, draw_synth, draw_wah};
 
@@ -36,6 +38,8 @@ pub(crate) fn panel_width(name: &str) -> f32 {
         "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" | "granular_delay" | "stutter" => 220.0,
         "chorus" | "flanger" | "phaser" | "vibrato" | "tremolo" | "overdrive" | "distortion" | "fuzz" | "cab" | "amp" => 220.0,
         "wah" | "octaver" | "synth" => 220.0,
+        // Four pads across, each wide enough for its name.
+        "drums" | "sampler" => 300.0,
         _ => 196.0,
     }
 }
@@ -57,6 +61,9 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "overdrive" | "distortion" | "fuzz" => 88.0,
         "cab" | "amp" => 88.0,
         "wah" | "octaver" | "synth" => 80.0,
+        // The pads take what the rows leave, the pad's own rows and the kit's two.
+        "drums" => (height - 150.0).clamp(104.0, 168.0),
+        "sampler" => 96.0,
         "saturator" => (height - 100.0).clamp(80.0, 120.0),
         "tuner" => 112.0,
         // The analyser's spectrum takes what its three rows leave; the loudness meter has

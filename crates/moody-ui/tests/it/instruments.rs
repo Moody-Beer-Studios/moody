@@ -1,0 +1,108 @@
+//! Moody's own instruments in the window (design page `#sampler`): the Drum machine's pads
+//! and the Sampler's sound in the detail column.
+
+use crate::rig::*;
+use eframe::egui::{Key, Modifiers};
+use moody_model::PadSound;
+use serde_json::json;
+
+const NONE: Modifiers = Modifiers::NONE;
+
+/// A rig with an audio track and an instrument track of `kind` under it, its fx open in the
+/// mixer's detail column.
+fn with_instrument(test: &str, kind: &str) -> Rig {
+    let mut rig = Rig::simulated(test, vec![wav(&format!("{test}-one.wav"))]);
+    rig.app.session_mut().run("track.add_instrument", json!({ "kind": kind })).unwrap();
+    rig.frame(vec![], NONE);
+    rig.open_mixer();
+    rig.click(rig.strip(1).fx[0].1.center(), NONE);
+    rig.wait(0.3);
+    rig
+}
+
+fn pads(rig: &Rig) -> Vec<moody_model::Pad> {
+    rig.tracks()[1].props.fx[0].pads.clone()
+}
+
+#[test]
+fn a_drum_machine_shows_its_pads_and_a_click_selects_one_and_plays_its_key() {
+    let mut rig = with_instrument("instruments-pads", "drums");
+    let fx = rig.tracks()[1].props.fx[0].id;
+    let params = rig.mixer().params.unwrap();
+    let texts = rig.texts_in(params.rect);
+    for want in ["Kick", "Snare", "Closed hat", "Shaker", "Pad 16", "Kick · C2", "Tune"] {
+        assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+    }
+    assert!(!texts.iter().any(|t| t == "Snares"), "only the selected pad's rows: {texts:?}");
+    rig.look_at("kit", params.rect);
+    // Pad 3, the snare, is the third of the bottom row.
+    let snare = rig.app.pad_rect(2).unwrap();
+    rig.click(snare.center(), NONE);
+    assert_eq!(rig.app.pad_shown(fx), 2);
+    assert_eq!(rig.app.pads_played(), [38], "the snare's key is played");
+    let heard = rig.app.hear_device(0.2);
+    assert!(heard.iter().any(|x| x.abs() > 0.01), "the snare sounds through the track");
+    let texts = rig.texts_in(rig.mixer().params.unwrap().rect);
+    for want in ["Snare · D2", "Tune"] {
+        assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+    }
+    rig.look_at("snare", rig.mixer().params.unwrap().rect);
+}
+
+#[test]
+fn files_dropped_on_a_pad_are_its_sound_and_fill_the_empty_pads_after_it() {
+    let mut rig = with_instrument("instruments-drop", "drums");
+    let tracks = rig.tracks().len();
+    let one = wav("Snap.wav");
+    rig.drop_file(&one, rig.app.pad_rect(0).unwrap().center());
+    assert_eq!(rig.tracks().len(), tracks, "the file is not a track");
+    assert_eq!(pads(&rig)[0].sound, Some(PadSound::File(one.to_string_lossy().into_owned())));
+    assert_eq!(pads(&rig)[0].name, "Snap");
+    let texts = rig.texts_in(rig.mixer().params.unwrap().rect);
+    assert!(!texts.iter().any(|t| t == "Drive"), "a sampled pad has no Character row: {texts:?}");
+    rig.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(pads(&rig)[0].name, "Kick", "one undo step");
+}
+
+#[test]
+fn a_pads_menu_renames_it_and_its_drum_grid_row_follows() {
+    let mut rig = with_instrument("instruments-menu", "drums");
+    let fx = rig.tracks()[1].props.fx[0].id;
+    let pad = rig.app.pad_rect(12).unwrap();
+    rig.right_click(pad.center(), NONE);
+    assert_eq!(rig.app.pad_shown(fx), 12, "the pad is selected");
+    let ids = rig.menu_ids();
+    for want in ["drums.set_pad_sound", "drums.rename_pad", "drums.set_pad_key", "drums.set_pad_choke", "drums.clear_pad"] {
+        assert!(ids.contains(&want), "{want} in {ids:?}");
+    }
+    rig.choose("Rename a pad…");
+    rig.text("Shaker 2");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(pads(&rig)[12].name, "Shaker 2");
+    let map = rig.app.drum_map_of_track(rig.tracks()[1].id).unwrap();
+    assert!(map.iter().any(|name| name == "Shaker 2"), "{map:?}");
+    rig.right_click(rig.app.pad_rect(12).unwrap().center(), NONE);
+    rig.choose("Empty a pad");
+    assert_eq!(pads(&rig)[12].sound, None);
+}
+
+#[test]
+fn a_sound_dropped_on_the_samplers_picture_is_what_it_plays_over_the_keys() {
+    let mut rig = with_instrument("instruments-sampler", "sampler");
+    let params = rig.mixer().params.unwrap();
+    let texts = rig.texts_in(params.rect);
+    assert!(texts.iter().any(|t| t == "drop a sound here, or click to choose one"), "{texts:?}");
+    rig.look_at("empty", params.rect);
+    let file = wav("Rhodes C3.wav");
+    rig.drop_file(&file, params.view.unwrap().center());
+    assert_eq!(rig.tracks().len(), 2, "the file is not a track");
+    assert_eq!(rig.tracks()[1].props.fx[0].file.as_deref(), Some(file.to_string_lossy().as_ref()));
+    rig.wait(0.5);
+    let params = rig.mixer().params.unwrap();
+    let texts = rig.texts_in(params.rect);
+    assert!(texts.iter().any(|t| t.contains("Rhodes C3.wav · 4.00 s · root C4")), "{texts:?}");
+    for want in ["Root", "Plays", "While held", "Attack", "start", "end"] {
+        assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+    }
+    rig.look_at("sound", params.rect);
+}

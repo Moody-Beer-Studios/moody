@@ -15,6 +15,8 @@ use std::f64::consts::TAU;
 use std::sync::Arc;
 
 /// How many pads a kit has.
+/// The built-in's name.
+pub const NAME: &str = "drums";
 pub const PADS: usize = 16;
 /// The values each pad has, numbered `pad * PER_PAD + value`.
 pub const PER_PAD: u32 = 8;
