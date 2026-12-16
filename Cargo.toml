@@ -84,6 +84,14 @@ objc2-core-audio-types = { version = "0.3", default-features = false, features =
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std"] }
 
+# Linux only: a touchpad's pinch, which winit 0.30 does not hand on there (moody-ui's
+# `pinch.rs`). All in the build already, through winit; MIT or Apache-2.0.
+raw-window-handle = "0.6"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+x11rb = { version = "0.13", default-features = false, features = ["xinput"] }
+
 # Tests only.
 # Reads the FLAC files a render writes back, to check them: Apache-2.0, pure Rust.
 claxon = "0.4"

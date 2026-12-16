@@ -52,4 +52,5 @@ as built
 **In the code** (`crates/moody-ui/src/`)
 
 - `timeline/camera.rs`: all of it. `MIN_EXTENT` 30 s, `EDGE_MARGIN` 24, `EDGE_SPEED` 20, `EDGE_MAX` 1200, `PAGE_AFTER_DRAG` 0.5 s, `WHEEL_GUARD` 60 ms; the 95% and 5% of following are plain numbers there.
+- `pinch.rs`: a pinch on Linux, which winit 0.30 hands on only on macOS. Read beside winit, Wayland's pointer-gestures on its connection or XInput 2.4 (Xorg 21.1, Xwayland 22.1) on a second X connection, and given to the frame as egui's `Event::Zoom`, as a Mac's pinch is.
 - `app.rs`: `MIN_TRACK_H` 24, `MAX_TRACK_H` 520, the first zoom (60 points a second) and height (72). `timeline/mod.rs`: `GRIP` 4. `keymap.rs`: the keys. `moody-core/src/transients.rs`: what Tab looks at.

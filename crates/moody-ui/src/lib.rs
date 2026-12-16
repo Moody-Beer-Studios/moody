@@ -56,6 +56,7 @@ mod panel;
 mod panelwindow;
 #[cfg(target_os = "macos")]
 mod picker;
+mod pinch;
 mod plugins;
 mod pointer;
 mod presets;
@@ -171,6 +172,8 @@ pub fn run(options: Options) -> Result<(), String> {
         let mut app = App::new(options);
         // The trackpad's fingers are read in the real window only, once its drums play.
         app.trackpad.in_window(cc.egui_ctx.clone());
+        // A touchpad's pinch, which winit does not hand on outside macOS.
+        app.pinch = pinch::Pinch::listen(cc);
         // Each plug-in in a helper process of its own, which is this binary run again, unless
         // the environment asks for this process (`MOODY_PLUGIN_HOST=process`). Set here and
         // not in `App::new`, which the tests use: theirs host in process.

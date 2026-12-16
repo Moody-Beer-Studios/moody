@@ -362,6 +362,8 @@ pub struct App {
     pub(crate) midi_open: bool,
     /// The trackpad's drums (`trackpad/`), read only while the Trackpad view plays.
     pub(crate) trackpad: crate::trackpad::Trackpad,
+    /// A touchpad's pinch on Linux, read beside winit (`pinch.rs`).
+    pub(crate) pinch: crate::pinch::Pinch,
     /// The timeline's whole area last frame.
     pub(crate) window: egui::Rect,
     /// Where the lanes were drawn last frame.
@@ -711,6 +713,7 @@ impl App {
             audio,
             midi_open: false,
             trackpad: Default::default(),
+            pinch: Default::default(),
             window: egui::Rect::NOTHING,
             lanes: egui::Rect::NOTHING,
             split_shown: None,
@@ -1433,7 +1436,12 @@ impl eframe::App for App {
         self.frame(ui);
     }
 
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.pinch.add_to(raw);
+    }
+
     fn on_exit(&mut self) {
+        self.pinch.stop();
         self.finish_recording();
         if self.session.dirty() {
             self.write();

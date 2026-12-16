@@ -30,6 +30,15 @@ image.workspace = true
 # Asks the test plug-in how many instances it has. In the build already, for hosting.
 libloading.workspace = true
 
+# A touchpad's pinch (`pinch.rs`). In the build already, through winit.
+[target.'cfg(target_os = "linux")'.dependencies]
+raw-window-handle.workspace = true
+wayland-backend.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+x11rb.workspace = true
+libc.workspace = true
+
 # The menu bar. All four are in the build already, through winit.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
