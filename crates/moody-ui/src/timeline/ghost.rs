@@ -142,8 +142,8 @@ impl App {
     /// covers what it would lie over, outlined, with the file's name.
     pub(super) fn draw_import_ghosts(&self, painter: &egui::Painter, f: &Frame) {
         let lanes = painter.with_clip_rect(f.lanes);
-        let heads =
-            painter.with_clip_rect(Rect::from_min_max(pos2(f.rect.left(), f.lanes.top()), pos2(f.lanes.left(), f.rect.bottom())));
+        let heads = painter
+            .with_clip_rect(Rect::from_min_max(pos2(f.rect.left(), f.lanes.top()), pos2(f.lanes.left(), f.lanes.bottom())));
         let wash = self.theme.accent.gamma_multiply(0.1);
         for ghost in &self.imports.ghosts {
             if let Some((row, name)) = &ghost.row {

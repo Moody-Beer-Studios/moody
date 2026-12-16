@@ -3,7 +3,7 @@
 //! The header of a take's row, the takes control and the headers of automation rows are in
 //! `takes` and `automation`.
 
-use super::Kind::{Click, Double, Drag, Escape, Hover};
+use super::Kind::{Click, Double, Drag, Escape, Hover, Right};
 use super::{ALT, CMD, CTRL, Gesture, Keys, Place, SHIFT, Zone, nothing, on};
 
 const Z: Zone = Zone::Headers;
@@ -35,6 +35,17 @@ pub(crate) const FOOT: Place = Place(Z, "Foot of the track list");
 pub(crate) const INPUT_ROW: Place = Place(Z, "Input menu row");
 pub(crate) const INPUT_BESIDE: Place = Place(Z, "Beside the open input menu");
 pub(crate) const COMMENT_PIN: Place = Place(Z, "Comment's pin after the name");
+pub(crate) const PIN_MASTER: Place = Place(Z, "Name and background of the master's pinned row");
+pub(crate) const PIN_MASTER_LEVEL: Place = Place(Z, "Level block of the master's pinned row");
+pub(crate) const PIN_MASTER_FX: Place = Place(Z, "Fx button of the master's pinned row");
+pub(crate) const PIN_MONITOR: Place = Place(Z, "Name and background of the monitor's pinned row");
+pub(crate) const PIN_MONITOR_LEVEL: Place = Place(Z, "Level block of the monitor's pinned row");
+pub(crate) const PIN_MONITOR_BUTTON: Place = Place(Z, "Mute, Dim, Mono and Swap of the monitor's pinned row");
+pub(crate) const PIN_LANES: Place = Place(Z, "Beside the pinned rows, under the lanes");
+
+/// The pinned rows where nothing is held or pressed.
+const PIN_DEAD: &[Place] = &[PIN_MASTER, PIN_MONITOR, PIN_LANES];
+const PIN_LEVELS: &[Place] = &[PIN_MASTER_LEVEL, PIN_MONITOR_LEVEL];
 
 /// What a drag moves the track by.
 const BODY: &[Place] = &[BACKGROUND, NAME];
@@ -160,6 +171,36 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("A bar pinned under the headers while tracks are hidden or a visibility set is shown; it takes every press on it, and with no track hidden the press does nothing"),
     on(&[FOOT], Hover, Keys::ANY, "The foot lights up, and 'Show all' with it.")
         .when("While tracks are hidden"),
+    // The master and the monitor, pinned under the headers (`timeline/pinned.rs`): every
+    // press there is theirs, and none reaches a track scrolled beneath them.
+    on(&[PIN_MASTER_LEVEL], Drag, Keys::PLAIN.free(CMD | ALT | CTRL), "Sets the master's volume as one undo step, to a tenth of a dB, as its fader in the mixer: right is louder on the block, up on the thin meter; written to its lane while its automation writes.")
+        .when("The master's row, pinned under the tracks' headers with the monitor's under it: the tracks scroll beneath them. Its level block stands in the tracks' column and shows the master's meter")
+        .cursor("ResizeHorizontal; ResizeVertical on the thin meter"),
+    on(&[PIN_MONITOR_LEVEL], Drag, Keys::PLAIN.free(CMD | ALT | CTRL), "Sets the monitor level: this machine's, kept when let go, and not an undo step.")
+        .when("The monitor's row, the last: its block has the level and no meter, as its strip in the mixer")
+        .cursor("ResizeHorizontal; ResizeVertical on the thin meter"),
+    on(PIN_LEVELS, Drag, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Ten times finer. ⇧ is read every frame: what was dragged before it went down or up stays."),
+    on(&[PIN_MASTER_LEVEL], Double, Keys::ANY, "Puts the master's volume back to 0 dB, at the second press.")
+        .when("Two presses within 0.5 s; one that moved more than 2 points is not the first of two"),
+    on(&[PIN_MONITOR_LEVEL], Double, Keys::ANY, "Puts the monitor level back to 0 dB, at the second press."),
+    nothing(PIN_LEVELS, Click, Keys::ANY, "a press let go where it was leaves the value, and selects nothing"),
+    on(&[PIN_MASTER_LEVEL], Escape, Keys::ANY, "Puts the master's volume back where it was and ends the drag."),
+    on(&[PIN_MONITOR_LEVEL], Escape, Keys::ANY, "Takes the drag back: the monitor level is what it was at the press."),
+    on(PIN_LEVELS, Hover, Keys::ANY, "The level is written under the block, in a row of two lines and a block of 40 points or more; also while it is dragged.")
+        .cursor("ResizeHorizontal; ResizeVertical on the thin meter"),
+    on(&[PIN_MASTER_FX], Click, Keys::ANY, "Opens the list of the master's fx under the button, or closes it when it is open: the list a track's fx button opens, without the chain's switch. On the press.")
+        .when("Line 2 of the master's row, in a row of 48 points: the rows are 48 high while the tracks' common height is 48 or more, else 24"),
+    on(&[PIN_MONITOR_BUTTON], Click, Keys::ANY, "Toggles mute, dim, mono or swap of the monitor, on the press.")
+        .when("Mute is the M in the tracks' M column; Dim, Mono and Swap are words on line 2, in a row of 48 points"),
+    nothing(&[PIN_MASTER_FX, PIN_MONITOR_BUTTON], Drag, Keys::ANY, "a button acts at the press and is not dragged"),
+    on(&[PIN_MASTER_FX, PIN_MONITOR_BUTTON], Hover, Keys::ANY, "The button lifts. After a rest a tooltip gives its name."),
+    on(&[PIN_MASTER_FX, PIN_MONITOR_BUTTON], Escape, Keys::ANY, "On a button held: what Escape does with no button down (deselects all, or clears the range when nothing is selected)."),
+    nothing(PIN_DEAD, Click, Keys::ANY, "the master and the monitor are not tracks: a press selects nothing, as on their strips, and reaches no track scrolled beneath them"),
+    nothing(PIN_DEAD, Double, Keys::ANY, "their names are not edited, and no track is added from there"),
+    nothing(PIN_DEAD, Drag, Keys::ANY, "nothing is there to take hold of: the rows do not move, and no band is drawn from beside them"),
+    on(PIN_DEAD, Escape, Keys::ANY, "What Escape does with no button down: deselects all, or clears the range when nothing is selected."),
+    on(&[PIN_MASTER, PIN_MASTER_LEVEL, PIN_MASTER_FX], Right, Keys::ANY, "Opens the Master menu, as a right click on the master's strip."),
+    nothing(&[PIN_MONITOR, PIN_MONITOR_LEVEL, PIN_MONITOR_BUTTON, PIN_LANES], Right, Keys::ANY, "the right button is not read there: no track's menu opens from under the pinned rows"),
     // A comment's pin on the track, after its name (`comments.rs`).
     on(&[COMMENT_PIN], Click, Keys::PLAIN.free(CMD | SHIFT | ALT), "Opens its conversation under the pin: it selects nothing and moves nothing. On the press. A press on another pin opens that one instead.")
         .cursor("Stays an arrow"),

@@ -347,6 +347,7 @@ impl App {
             | Press::RowEdge { .. }
             | Press::AutoValue { .. }
             | Press::HeaderEdge { .. }
+            | Press::PinLevel(_)
             | Press::TempoGrip { .. } => {}
         }
         self.remap_lane_drags(x);
@@ -362,7 +363,8 @@ impl App {
         }
         let mut user_moved = false;
         let (mid_down, pointer_delta) = (f.middle, f.delta);
-        if let Some(p) = f.over {
+        // The wheel on the pinned rows scrolls the tracks beneath them.
+        if let Some(p) = f.over.or(f.below) {
             let ax = (p.x - f.lanes.left()).max(0.0);
             let ay = (p.y - f.lanes.top()).max(0.0);
             for ev in events {

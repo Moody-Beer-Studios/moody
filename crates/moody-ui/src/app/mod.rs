@@ -425,6 +425,10 @@ pub struct App {
     pub(crate) block_click: Option<(moody_model::TrackId, f64)>,
     /// The last click on the empty space under the last track, whose second adds one.
     pub(crate) below_click: crate::panel::DoubleClick<()>,
+    /// The last press on a pinned row's level block: the monitor's, or the master's.
+    pub(crate) pin_click: crate::panel::DoubleClick<bool>,
+    /// Whether the pinned level held has been dragged: the monitor's has no preview to say so.
+    pub(crate) pin_moved: bool,
     /// When the tempo in the top bar was tapped, in window time: the last eight of a run.
     taps: Vec<f64>,
     /// The top bar: where it was laid out, the position typed, which is in front.
@@ -772,6 +776,8 @@ impl App {
             crossfade_click: None,
             block_click: None,
             below_click: Default::default(),
+            pin_click: Default::default(),
+            pin_moved: false,
             taps: Vec::new(),
             top: Default::default(),
             hand: Default::default(),
@@ -1494,6 +1500,9 @@ pub struct Layout {
     /// The foot of the track list, while tracks are hidden or a visibility set is shown
     /// (T-10, T-8): a click on it shows them all.
     pub foot: Option<egui::Rect>,
+    /// The master's and the monitor's rows, pinned under the tracks' headers; none in a
+    /// timeline too short for them.
+    pub pinned: Option<crate::timeline::PinnedLayout>,
     /// Where the Editor's parts are, while the lower zone shows it.
     pub editor: Option<crate::editor::EditorLayout>,
     /// The status line at the foot of the window, and where it says what plays and what

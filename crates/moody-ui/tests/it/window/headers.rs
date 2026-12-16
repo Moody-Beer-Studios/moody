@@ -70,6 +70,9 @@ fn a_row_of_68_points_counts_what_a_third_line_would_hold() {
     rig.record(8, 1.0, 3.0);
     rig.automate(8, "gain");
     rig.widen_headers(196.0);
+    // The pinned rows are over the last row's edge until the rows above it are lower.
+    high(&mut rig, 0, 24.0);
+    high(&mut rig, 1, 24.0);
     high(&mut rig, 8, 68.0);
     // Selected, so armed: its input and the monitor button are among the buttons.
     rig.click(rig.head(8).name.center(), NONE);

@@ -25,7 +25,7 @@ fn the_headers_chip_counts_the_fx_and_its_list_bypasses_them_opens_their_windows
     rig.click(chip(&rig, 1).center(), NONE);
     assert_eq!(rig.selected_track_ids(), [ids[1]]);
     let list = rig.app.fx_list_layout().expect("the list is open");
-    assert_eq!((list.track, list.rows.len()), (ids[1], 0));
+    assert_eq!((list.track, list.rows.len()), (Some(ids[1]), 0));
     let mut texts = rig.texts_in(list.rect);
     texts.sort();
     assert_eq!(texts, ["+", "Add fx", "fx-list-keys · fx", "palette"]);

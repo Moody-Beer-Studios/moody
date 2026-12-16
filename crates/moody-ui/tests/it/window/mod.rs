@@ -36,6 +36,7 @@ mod moving;
 mod palette;
 mod panels;
 mod pencil;
+mod pinned;
 mod pointer;
 mod presets;
 mod project;

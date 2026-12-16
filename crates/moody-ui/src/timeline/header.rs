@@ -305,7 +305,7 @@ fn flow(widths: impl Iterator<Item = f32>, room: f32) -> Vec<(usize, f32)> {
 
 /// The layout of the header of a row spanning `y0..y0 + h`, in a column of headers `width`
 /// wide that begins at `left`.
-fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f32, facts: Facts) -> HeaderLayout {
+pub(super) fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f32, facts: Facts) -> HeaderLayout {
     let (left, width, y0) = (left.round(), width.round(), y0.round());
     let right = left + width;
     // The buttons, in the order the lines hold them. A click track has neither fx nor io.
@@ -531,10 +531,10 @@ impl App {
 
     /// The headers' right edge when `p` is on it: the grip that sets their width, as high
     /// as the timeline: beside the ruler and the global lanes, the tracks' rows, the empty
-    /// space under the last of them and the foot.
+    /// space under the last of them, the pinned rows and the foot.
     pub(crate) fn edge_at(&self, lanes: Rect, p: Pos2) -> bool {
         let top = lanes.top() - super::RULER_H - self.global_h();
-        p.x >= lanes.left() - EDGE && p.x < lanes.left() && p.y >= top && p.y < lanes.bottom()
+        p.x >= lanes.left() - EDGE && p.x < lanes.left() && p.y >= top && p.y < self.window.bottom()
     }
 
     /// A press on the headers' right edge: a second one soon after the first puts the
@@ -686,7 +686,9 @@ impl App {
     /// under the middle of `p`, or between rows near their edges. None where they would
     /// not move, or would put a track inside itself.
     fn header_drop(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)], dragged: &[TrackId]) -> Option<HeaderDrop> {
-        let row = self.row_at_y(lanes, p.y);
+        // Under the lanes are the pinned rows: a track let go there goes to the end of the
+        // list, never to a row scrolled beneath them.
+        let row = if p.y >= lanes.bottom() { rows.len() } else { self.row_at_y(lanes, p.y) };
         let at = rows.get(row).map(|_| {
             let (y0, y1) = self.row_span(lanes, row);
             (row, (p.y - y0) / (y1 - y0))
@@ -1578,11 +1580,11 @@ impl App {
     /// it is dragged.
     pub(super) fn draw_header_edge(&self, painter: &egui::Painter, f: &Frame) {
         let held = matches!(self.press, Press::HeaderEdge { .. });
-        let pointed = matches!(self.press, Press::None) && f.over.is_some_and(|p| self.edge_at(f.lanes, p));
+        let pointed = matches!(self.press, Press::None) && f.over.or(f.below).is_some_and(|p| self.edge_at(f.lanes, p));
         if !(held || pointed) {
             return;
         }
-        let edge = Rect::from_min_max(pos2(f.lanes.left() - EDGE, f.rect.top()), f.lanes.left_bottom());
+        let edge = Rect::from_min_max(pos2(f.lanes.left() - EDGE, f.rect.top()), pos2(f.lanes.left(), f.rect.bottom()));
         painter.rect_filled(edge, 0.0, self.theme.accent.gamma_multiply(0.45));
     }
 }
