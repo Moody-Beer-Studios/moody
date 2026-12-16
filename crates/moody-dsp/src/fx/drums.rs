@@ -547,6 +547,52 @@ fn sound(v: Voice, h: &mut Hit, rate: f64) -> f32 {
     }
 }
 
+/// What a pad's picture shows: the peaks of one hit at full velocity with the pad's values
+/// (`values`, as `PARAMS` has them, `PER_PAD` of them), `points` of them over `secs`, the
+/// loudest at 1. The tail under −50 dB of the loudest is left out. Empty for an empty pad.
+pub struct Outline {
+    pub peaks: Vec<f32>,
+    pub secs: f64,
+}
+
+/// The outline of one hit of `sound` played with `values`; made offline, a few
+/// milliseconds a pad, for the window.
+pub fn outline(sound: Sound, values: &[f64], points: usize) -> Outline {
+    const RATE: f64 = 24_000.0;
+    const LONGEST: f64 = 4.0;
+    const BLOCK: usize = 64;
+    let mut fx = DrumMachine::new(vec![PadSpec { key: 60, sound, ..PadSpec::default() }]);
+    fx.prepare(RATE, BLOCK);
+    fx.set_param(VELOCITY, 0.0);
+    fx.set_param(KIT_LEVEL, 0.0);
+    for (k, v) in values.iter().take(PER_PAD as usize).enumerate() {
+        fx.set_param(param(0, k as u32), *v);
+    }
+    // The picture is of the sound, wherever it is panned.
+    fx.set_param(param(0, PAN), 0.0);
+    fx.hit(0, 127);
+    let (mut l, mut r) = (vec![0.0f32; BLOCK], vec![0.0f32; BLOCK]);
+    let mut blocks = Vec::new();
+    while blocks.len() < (LONGEST * RATE) as usize / BLOCK && fx.pads[0].hits.iter().any(|h| h.on) {
+        l.fill(0.0);
+        r.fill(0.0);
+        fx.render(&mut l, &mut r);
+        blocks.push(l.iter().chain(&r).fold(0.0f32, |m, x| m.max(x.abs())));
+    }
+    let loudest = blocks.iter().copied().fold(0.0f32, f32::max);
+    if loudest <= 1e-6 {
+        return Outline { peaks: Vec::new(), secs: 0.0 };
+    }
+    let heard = blocks.iter().rposition(|b| *b > loudest * 0.003).map_or(1, |i| i + 1);
+    let peaks = (0..points)
+        .map(|p| {
+            let (from, to) = (p * heard / points, ((p + 1) * heard / points).max(p * heard / points + 1).min(heard));
+            blocks[from.min(heard - 1)..to.max(from.min(heard - 1) + 1)].iter().copied().fold(0.0f32, f32::max) / loudest
+        })
+        .collect();
+    Outline { peaks, secs: (heard * BLOCK) as f64 / RATE }
+}
+
 impl Fx for DrumMachine {
     fn prepare(&mut self, rate: f64, _max_block: usize) {
         self.rate = rate;

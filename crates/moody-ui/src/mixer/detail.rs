@@ -58,6 +58,7 @@ impl App {
             node: moody_model::board::IN,
             open_board: None,
             pad_tools: Vec::new(),
+            pad_picture: None,
         };
         if windowed && let Some(slot) = slot.as_ref().filter(|s| moody_core::board::is_board(s)) {
             layout.board = Some(self.board_layout(slot, rect));
@@ -112,7 +113,11 @@ impl App {
                 let at = Rect::from_min_size(pos2(row.left() + n as f32 * (w + 4.0), row.top()), vec2(w, row.height()));
                 layout.pad_tools.push((tool, at));
             }
-            top = row.bottom() + 2.0;
+            // The selected pad's sound, under its buttons.
+            let picture =
+                Rect::from_min_max(pos2(row.left(), row.bottom() + 6.0), pos2(row.right(), row.bottom() + 6.0 + PAD_PICTURE_H));
+            layout.pad_picture = Some(picture);
+            top = picture.bottom() + 2.0;
         }
         let mut list = Rect::from_min_max(pos2(left, top), pos2(rect.right() - 1.0, rect.bottom() - 4.0));
         // Under a pedal board, the selected node's picture is at the left of its rows.
@@ -243,6 +248,33 @@ impl App {
         }
         self.mixer.pad_recording = Some((fx, pad, path));
         self.message = "recording the pad: click Stop to keep it".into();
+    }
+
+    /// The picture of pad `pad`'s sound in Drum machine `fx` (`slot`), with its values: made
+    /// again only when those change, its file read once.
+    pub(crate) fn pad_outline(&self, fx: FxId, slot: &FxSlot, pad: usize) -> Option<std::rc::Rc<drums::Outline>> {
+        let spec = moody_core::drums::pads_of(slot).get(pad)?.clone();
+        spec.sound.as_ref()?;
+        let (descs, values) = slot_params(slot)?;
+        let value = value_of(descs, values);
+        let own: Vec<f64> = (0..drums::PER_PAD).map(|k| value(drums::param(pad, k))).collect();
+        let made_of = format!("{:?}|{own:?}", spec.sound);
+        if let Some((was, outline)) = self.mixer.pad_outlines.borrow().get(&(fx, pad))
+            && *was == made_of
+        {
+            return Some(outline.clone());
+        }
+        let sound_key = format!("{:?}", spec.sound);
+        let sound = self
+            .mixer
+            .pad_sounds
+            .borrow_mut()
+            .entry(sound_key)
+            .or_insert_with(|| moody_engine::pad_specs(std::slice::from_ref(&spec)).swap_remove(0).sound)
+            .clone();
+        let outline = std::rc::Rc::new(drums::outline(sound, &own, 48));
+        self.mixer.pad_outlines.borrow_mut().insert((fx, pad), (made_of, outline.clone()));
+        Some(outline)
     }
 
     /// The key of the Sampler's keys under `p`, in the picture of `params` (not a board's node).
@@ -961,8 +993,13 @@ impl App {
     }
 
     /// How far down the rows of a panel are, when they do not all fit.
-    /// The selected pad's buttons: what it plays, and where.
+    /// The selected pad's buttons: what it plays, and where; and the picture of its sound.
     fn draw_pad_tools(&self, painter: &Painter, params: &ParamsLayout, slot: &FxSlot) {
+        if let Some(rect) = params.pad_picture {
+            let pad = self.selected_pad(params.fx);
+            let sampled = moody_core::drums::pads_of(slot).get(pad).is_some_and(is_sampled);
+            fxview::draw_pad_picture(painter, &self.theme, rect, self.pad_outline(params.fx, slot, pad).as_deref(), sampled);
+        }
         let pad = self.selected_pad(params.fx);
         let out = slot.pads.get(pad).is_some_and(|p| p.out.is_some());
         let recording = self.mixer.pad_recording.as_ref().is_some_and(|(fx, n, _)| *fx == params.fx && *n == pad);
@@ -1045,7 +1082,15 @@ impl App {
                 let pads = moody_core::drums::pads_of(slot);
                 let faces: Vec<fxview::PadFace> = pads
                     .iter()
-                    .map(|p| fxview::PadFace { name: &p.name, key: p.key, choke: p.choke, empty: p.sound.is_none() })
+                    .enumerate()
+                    .map(|(n, p)| fxview::PadFace {
+                        name: &p.name,
+                        key: p.key,
+                        choke: p.choke,
+                        empty: p.sound.is_none(),
+                        outline: self.pad_outline(fx, slot, n),
+                        sampled: is_sampled(p),
+                    })
                     .collect();
                 let pointer = self.pointer_over_view(fx, view);
                 fxview::draw_drums(painter, t, view, &faces, self.selected_pad(fx), readout.as_deref(), pointer);
@@ -1258,4 +1303,9 @@ fn drum_row_title(slot: &FxSlot, desc: &ParamDesc) -> &'static str {
         (Some(v), drums::CHARACTER) => v.knobs().1,
         _ => desc.title,
     }
+}
+
+/// Whether a pad plays a sound file (or a stretch of one), not a sound Moody makes.
+fn is_sampled(pad: &moody_model::Pad) -> bool {
+    matches!(pad.sound, Some(PadSound::File(_) | PadSound::Slice { .. }))
 }

@@ -335,6 +335,8 @@ pub struct ParamsLayout {
     pub node: u32,
     /// A Drum machine's: the buttons of its selected pad, over its rows.
     pub pad_tools: Vec<(PadTool, Rect)>,
+    /// The selected pad's picture of its sound, under its buttons.
+    pub pad_picture: Option<Rect>,
 }
 
 /// The buttons of a Drum machine's selected pad: what it plays and where.
@@ -353,6 +355,12 @@ pub enum PadTool {
 impl PadTool {
     pub const ALL: [PadTool; 4] = [PadTool::Kit, PadTool::Sample, PadTool::Record, PadTool::Out];
 }
+
+/// A pad's picture, and what it was made from (its sound and values).
+pub(crate) type PadOutline = (String, std::rc::Rc<moody_dsp::fx::drums::Outline>);
+
+/// How tall the selected pad's picture is.
+pub(crate) const PAD_PICTURE_H: f32 = 52.0;
 
 /// How wide a Drum machine's window is: its pads beside the selected pad's values.
 pub(crate) const DRUMS_WINDOW_W: f32 = 620.0;
@@ -635,6 +643,10 @@ pub(crate) struct Mixer {
     pub(crate) pad_recording: Option<(FxId, usize, std::path::PathBuf)>,
     /// The pad the system's chooser is choosing a sound file for.
     choosing_pad: Option<(FxId, usize)>,
+    /// Each pad's picture, with what it was made from (its sound and values), and the
+    /// sound files read for them, by the pad's sound.
+    pub(crate) pad_outlines: std::cell::RefCell<HashMap<(FxId, usize), PadOutline>>,
+    pub(crate) pad_sounds: std::cell::RefCell<HashMap<String, moody_dsp::fx::drums::Sound>>,
     /// How each board's graph is seen in its window: moved and zoomed.
     pub(crate) board_view: HashMap<FxId, board::BoardView>,
     /// A board's value waiting for the controller or note to tie it to (`ties.rs`); whether
@@ -683,6 +695,8 @@ impl Default for Mixer {
             played: Vec::new(),
             pad_recording: None,
             choosing_pad: None,
+            pad_outlines: Default::default(),
+            pad_sounds: Default::default(),
             board_view: HashMap::new(),
             learning: None,
             listening: false,

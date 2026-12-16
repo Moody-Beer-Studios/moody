@@ -200,3 +200,20 @@ fn kept_in_length_an_octave_up_sounds_at_twice_the_pitch_for_as_long_as_the_root
     let jumps = up[2400..40_000].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
     assert!(jumps < 0.05, "a sine at 440 Hz moves at most 0.03 a frame: {jumps}");
 }
+
+#[test]
+fn a_pads_outline_is_its_hit_falling_away_and_a_samples_lasts_as_long_as_the_sample() {
+    let defaults =
+        |pad: usize| (0..drums::PER_PAD).map(|k| drums::PARAMS[drums::param(pad, k) as usize].default).collect::<Vec<_>>();
+    let kick = drums::outline(Sound::Voice(drums::Voice::Kick), &defaults(0), 48);
+    assert_eq!(kick.peaks.len(), 48);
+    assert!(kick.peaks[..4].iter().any(|p| *p > 0.9), "loudest at the start: {:?}", kick.peaks);
+    assert!(kick.peaks[47] < 0.1, "fallen away at the end: {:?}", kick.peaks);
+    let mut short = defaults(0);
+    short[drums::DECAY as usize] = 20.0;
+    assert!(drums::outline(Sound::Voice(drums::Voice::Kick), &short, 48).secs < kick.secs, "a shorter decay is shorter");
+    let sample = vec![0.5f32; 12_000];
+    let half = drums::outline(Sound::Sample { channels: vec![sample], rate: 24_000.0 }, &defaults(0), 48);
+    assert!((half.secs - 0.5).abs() < 0.01, "{}", half.secs);
+    assert!(drums::outline(Sound::None, &defaults(0), 48).peaks.is_empty());
+}
