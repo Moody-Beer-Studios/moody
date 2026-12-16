@@ -14,7 +14,7 @@ impl App {
     /// The armed tracks that take MIDI, with what they hear.
     pub(crate) fn armed_midi(&self) -> Vec<(TrackId, MidiIn)> {
         let tracks = self.session.project().all_tracks();
-        let armed = tracks.into_iter().filter(|t| t.props.armed && !t.is_click());
+        let armed = tracks.into_iter().filter(|t| t.props.armed && crate::app::can_arm(t));
         armed.filter_map(|t| Some((t.id, t.props.midi_in.clone()?))).collect()
     }
 

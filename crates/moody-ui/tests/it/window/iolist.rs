@@ -81,20 +81,58 @@ fn the_input_of_the_io_list_opens_its_choice_in_place_and_a_line_of_it_gives_tha
     assert!(io.inputs.is_empty());
     rig.click(io.input.unwrap().center(), NONE);
     let chosen = list(&rig);
-    assert!(chosen.inputs.len() >= 2, "{chosen:?}");
+    assert!(chosen.inputs.len() >= 3, "{chosen:?}");
     assert!(chosen.rect.height() > io.rect.height() && chosen.inputs[0].top() >= chosen.input.unwrap().bottom());
-    assert!(rig.texts_in(chosen.inputs[0]).iter().any(|t| t == "Input 1 ✓"), "{:?}", rig.texts_in(chosen.inputs[0]));
+    assert!(rig.texts_in(chosen.inputs[1]).iter().any(|t| t == "Input 1 ✓"), "{:?}", rig.texts_in(chosen.inputs[1]));
     assert!(rig.app.input_menu().is_empty(), "in the list, not in the header's menu");
     // The line again folds the choice away.
     rig.click(chosen.input.unwrap().center(), NONE);
     assert!(list(&rig).inputs.is_empty());
     rig.click(io.input.unwrap().center(), NONE);
-    rig.click(list(&rig).inputs[1].center(), NONE);
+    rig.click(list(&rig).inputs[2].center(), NONE);
     assert!(rig.app.io_list_layout().is_none(), "the list closes on a choice");
     assert_eq!(rig.tracks()[0].props.input.map(|i| (i.first, i.count)), Some((2, 1)));
     assert_eq!(rig.selected_track_ids(), [ids[0]]);
     rig.key(Key::Z, CMD);
     assert_eq!(rig.tracks()[0].props.input, None, "one undo step");
+}
+
+#[test]
+fn no_input_is_the_first_choice_of_the_io_list_and_its_line_gives_the_track_an_input_again() {
+    let (mut rig, ids) = routed("io-list-no-input");
+    let io = open(&mut rig, 0);
+    rig.click(io.input.unwrap().center(), NONE);
+    let chosen = list(&rig);
+    assert!(rig.texts_in(chosen.inputs[0]).iter().any(|t| t == "No input"));
+    assert!(rig.texts_in(chosen.inputs[1]).iter().any(|t| t == "Input 1 ✓"));
+    rig.click(chosen.inputs[0].center(), NONE);
+    assert!(rig.app.io_list_layout().is_none(), "the list closes on a choice");
+    let props = rig.tracks()[0].props.clone();
+    assert!(props.no_input && !props.armed, "{props:?}");
+    assert_eq!(rig.selected_track_ids(), [ids[0]]);
+    let head = rig.head(0);
+    assert!(head.arm.is_none() && head.input.is_none(), "selected, and still not armed: {head:?}");
+    // The line stays, reads No input, and says where an input comes from.
+    let io = open(&mut rig, 0);
+    let line = io.input.expect("the line stays");
+    let texts = rig.texts_in(line);
+    assert!(texts.ends_with(&["In".to_string(), "No input".to_string()]), "{texts:?}");
+    let tip = rig.tip_at(pos2(line.center().x, line.center().y));
+    assert!(tip.iter().any(|t| t.starts_with("No input:") && t.ends_with("Click to give it one")), "{tip:?}");
+    rig.click(line.center(), NONE);
+    let chosen = list(&rig);
+    assert!(rig.texts_in(chosen.inputs[0]).iter().any(|t| t == "No input ✓"), "{:?}", rig.texts_in(chosen.inputs[0]));
+    rig.click(chosen.inputs[2].center(), NONE);
+    let props = rig.tracks()[0].props.clone();
+    assert!(!props.no_input && props.input.map(|i| (i.first, i.count)) == Some((2, 1)), "{props:?}");
+    assert!(rig.head(0).arm.is_some());
+    rig.key(Key::Z, CMD);
+    assert!(rig.tracks()[0].props.no_input, "one undo step");
+    // A folder is given no input the same way.
+    let io = open(&mut rig, 3);
+    rig.click(io.input.unwrap().center(), NONE);
+    rig.click(list(&rig).inputs[0].center(), NONE);
+    assert!(rig.tracks()[3].props.no_input && rig.head(3).arm.is_none());
 }
 
 #[test]

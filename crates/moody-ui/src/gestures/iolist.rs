@@ -60,9 +60,9 @@ const FINE: Keys = Keys::held(SHIFT).free(CMD | ALT | CTRL);
 
 pub(crate) const LINES: &[Gesture] = &[
     // The input.
-    on(&[IOLIST_INPUT], Click, Keys::ANY, "Opens the choice of inputs under the line, or closes it: the device's inputs, or on a track that takes MIDI the ports it can hear. On the press; the list stays open.")
+    on(&[IOLIST_INPUT], Click, Keys::ANY, "Opens the choice of inputs under the line, or closes it: No input, then the device's inputs, or on a track that takes MIDI the ports it can hear. A track with no input is given one again here. On the press; the list stays open.")
         .when("First line, under In; not on a click track. Red and marked 'armed' while the track is armed"),
-    on(&[IOLIST_INPUT_CHOICE], Click, Keys::ANY, "Gives the track that input, as one undo step, selects it alone and closes the list. On the press.")
+    on(&[IOLIST_INPUT_CHOICE], Click, Keys::ANY, "Gives the track that input, or none (No input: no R, no input in its header, nothing recorded on it), as one undo step, selects it alone and closes the list. On the press.")
         .when("While the choice is open; the input it has is in the accent and ticked"),
     // The sends.
     on(&[IOLIST_SEND_DOT], Click, Keys::ANY, "Switches that send off, or back on, as one undo step. On the press; the list stays open.")

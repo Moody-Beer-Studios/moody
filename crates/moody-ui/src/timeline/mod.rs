@@ -23,6 +23,7 @@ pub(crate) mod listen;
 pub(crate) use items::fade_bend;
 pub(crate) mod notes;
 mod overview;
+mod pinned;
 mod proposal;
 mod range;
 mod snap;
@@ -39,6 +40,7 @@ pub(crate) use camera::{DragView, PAGE_AFTER_DRAG};
 pub(crate) use header::chain_of;
 pub use header::{HeaderLayout, Routed};
 pub(crate) use overview::own_drop;
+pub use pinned::{PinnedLayout, PinnedRow};
 pub(crate) use zones::{XZone, Zone, zone_at, zone_rect};
 
 use crate::app::App;
@@ -169,6 +171,8 @@ pub(crate) enum Press {
         orig: f64,
         span: f32,
     },
+    /// A drag of the level block of the master's or the monitor's pinned row.
+    PinLevel(pinned::PinLevel),
     /// A drag of the headers' right edge: `at` is where the press was and `base` how wide
     /// the headers were then, which Escape puts back.
     HeaderEdge {
@@ -305,8 +309,12 @@ struct Frame {
     mods: egui::Modifiers,
     /// The pointer, unless the palette or a context menu has it.
     hover: Option<Pos2>,
-    /// `hover` when it is in the timeline.
+    /// `hover` when it is in the timeline; not while it rests on the pinned rows, which
+    /// are over the tracks: nothing of a track answers it there.
     over: Option<Pos2>,
+    /// `hover` while it is on the pinned rows or beside them (`pinned.rs`), unless a press
+    /// from elsewhere is held.
+    below: Option<Pos2>,
     /// A press of the primary button that is the timeline's: not a menu's, nor one in the
     /// name being edited.
     pressed: bool,
@@ -330,8 +338,10 @@ struct Frame {
     hits: Hits,
     /// Where an `⌥`-click would cut, found after the press.
     split: Option<f64>,
-    /// The timeline's pointer, for the tooltips.
+    /// The timeline's pointer, for the tooltips: off the tracks while it is on the pinned rows.
     pointer: Pointer,
+    /// The pointer while it is on the pinned rows, for theirs.
+    pointer_below: Pointer,
 }
 
 impl Frame {
@@ -402,7 +412,7 @@ impl App {
         self.hover_imports(ui, &f);
         f.pressed = self.press_rename(&f);
         f.hits = self.hits(&f);
-        if let (true, Some(p)) = (f.pressed, f.over) {
+        if let (true, Some(p)) = (f.pressed, f.over.or(f.below)) {
             self.press(&f, p);
         }
         if let (true, Some(p)) = (f.down, f.hover) {
@@ -419,7 +429,10 @@ impl App {
         }
         self.lanes_pointer(ui.ctx(), f.lanes, f.over, f.pressed, f.down, f.released, f.snap, f.mods.alt, f.now);
         if let Some(p) = f.hover.filter(|p| (f.secondary || f.ctrl_click) && f.rect.contains(*p)) {
-            self.open_context_menu(p, f.snap);
+            match p.y >= f.lanes.bottom() && !self.foot_rect().is_some_and(|foot| foot.contains(p)) {
+                true => self.right_on_pinned(p),
+                false => self.open_context_menu(p, f.snap),
+            }
         }
         f.split = f.over.and_then(|p| self.split_preview(&f, p));
         self.split_shown = f.split;
@@ -440,7 +453,11 @@ impl App {
         if let Some(w) = self.header_w_dragged.take() {
             self.header_w = w;
         }
-        let lanes = Rect::from_min_max(pos2(rect.left() + self.header_w, rect.top() + RULER_H + self.global_h()), rect.max);
+        // The tracks' lanes end where the pinned rows begin, and the foot under those.
+        let lanes = Rect::from_min_max(
+            pos2(rect.left() + self.header_w, rect.top() + RULER_H + self.global_h()),
+            pos2(rect.right(), rect.bottom() - self.pinned_height(rect)),
+        );
         // A press with the input menu open belongs to the menu, wherever it lands.
         if self.input_menu.is_some()
             && let Some(p) = self.pointer_in(Part::InputMenu, window).press()
@@ -448,11 +465,19 @@ impl App {
             self.press_input_menu(p, rect);
         }
         // What lies over the timeline (the palette, a menu) has the pointer while it is open.
-        let pointer = self.pointer_in(Part::Timeline, rect);
-        let Pointer { mods, hover, over, down, released, secondary, now, .. } = pointer;
+        let mut pointer = self.pointer_in(Part::Timeline, rect);
+        let Pointer { mods, hover, down, released, secondary, now, .. } = pointer;
+        // Under the lanes the pointer is on the pinned rows, the edge or the foot: not on
+        // a track scrolled beneath them. A drag from elsewhere goes on over them.
+        let pointer_below = pointer;
+        let below = pointer.over.filter(|p| p.y >= lanes.bottom() && matches!(self.press, Press::None));
+        if below.is_some() {
+            pointer.over = None;
+        }
+        let over = pointer.over;
         // A press in the timeline, or one elsewhere in the window, which ends a name
         // being typed.
-        let pressed = pointer.pressed && (pointer.press().is_some() || over.is_none());
+        let pressed = pointer.pressed && (pointer_below.press().is_some() || pointer_below.over.is_none());
         // A `⌃`-press ends with its release, also one under the palette or a menu: else the
         // next click there would be taken for its end.
         let ctrl_press = if self.hand.let_go() { self.ctrl_press.take() } else { None };
@@ -469,13 +494,13 @@ impl App {
         // outside the automation rows (an item or a take slips, a band is drawn): nowhere
         // else does a button run or a grip take hold.
         let reaches = |app: &App, p: Pos2| lanes.contains(p) && app.auto_row_at(lanes, p).is_none();
-        let swallowed = ctrl_only && pointer.press().is_some_and(|p| !reaches(self, p));
+        let swallowed = ctrl_only && pointer_below.press().is_some_and(|p| !reaches(self, p));
         if swallowed {
             self.press_on(crate::gestures::overlays::CTRL_PRESS);
         }
         let pressed = pressed && !swallowed;
         self.window = rect;
-        let turned = self.turned(&pointer);
+        let turned = self.turned(&pointer_below);
         let rows = self.rows();
         self.lanes = lanes;
         Frame {
@@ -484,6 +509,7 @@ impl App {
             mods,
             hover,
             over,
+            below,
             pressed,
             down,
             released,
@@ -498,6 +524,7 @@ impl App {
             hits: Hits::default(),
             split: None,
             pointer,
+            pointer_below,
         }
     }
 }

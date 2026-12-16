@@ -11,7 +11,10 @@ fn cmd_1_shows_the_mixer_under_the_timeline_which_gives_up_the_space() {
     let zone = rig.mixer().zone;
     let after = rig.app.layout().lanes;
     assert!(after.bottom() < before.bottom() - 200.0, "{before:?} {after:?}");
-    assert!((zone.top() - after.bottom()).abs() < 2.0, "the zone is right under the lanes: {zone:?} {after:?}");
+    // Under the lanes are the master's and the monitor's pinned rows, then the zone.
+    let pins = rig.app.layout().pinned.expect("the pinned rows").rect;
+    assert_eq!(pins.top(), after.bottom());
+    assert!((zone.top() - pins.bottom()).abs() < 2.0, "the zone is right under the timeline: {zone:?} {pins:?}");
     assert_eq!(rig.mixer().strips.len(), 3, "two tracks and the master");
     assert!(rig.texts_in(zone).contains(&"Master".to_string()));
     rig.key(Key::Num1, CMD);

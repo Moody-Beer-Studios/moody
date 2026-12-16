@@ -347,6 +347,7 @@ const ALSO: &[(&str, &str)] = &[
     ("track.unmute_all", "clear mutes, reset mute"),
     ("track.unsolo_all", "clear solos, reset solo"),
     ("track.set_input", "source, channel, record from"),
+    ("track.set_no_input", "none, nothing to record, fx return, bus, never record, no arm, remove input"),
     ("track.set_output", "hardware output, route, destination, headphones, cue, monitor mix, outputs 3-4"),
     ("track.set_format", "mono, stereo, channels, channel format, sum to mono, width"),
     ("track.toggle_arm", "record enable, rec"),

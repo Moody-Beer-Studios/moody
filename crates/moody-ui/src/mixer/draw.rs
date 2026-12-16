@@ -277,8 +277,9 @@ impl App {
             let p = &track.props;
             let states =
                 [("ø", p.phase, t.accent), ("M", p.mute, t.mute_fill), ("S", p.solo, t.solo_fill), ("R", p.armed, t.arm_fill)];
-            // A click track records nothing: its arm button's place stays empty.
-            let shown = if track.is_click() { 3 } else { 4 };
+            // A click track records nothing, nor a track with no input: its arm button's
+            // place stays empty.
+            let shown = if crate::app::can_arm(track) { 4 } else { 3 };
             // As in a track's header: lifted by the pointer while nothing is held.
             let (pointer, down) = self.mixer.pointed.filter(|_| matches!(self.mixer.press, MixPress::None)).unzip();
             for (button, (label, on, lit)) in buttons.into_iter().zip(states).take(shown) {

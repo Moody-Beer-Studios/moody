@@ -528,6 +528,92 @@ no gesture changed: every zone of an item and of a folder's block is where it wa
   beside the foot, with Escape and the double click. (`window::topbar`): the comments button's tip through a
   press, changing what it says.
 
+### No input (2026-12-16)
+
+Beer: "select no input for a track, so that the input related controls will disappear. Handy for 'FX tracks',
+or when someone wants to make sure no recordings end up on a 'folder' track."
+
+- **The model**: `TrackProps.no_input`, a switch beside `input` and `midi_in`, written only when on (a project
+  from before it reads and writes unchanged). The input the track had is kept under it, so that an undo, or the
+  same input chosen again, finds it. A track preset keeps it too.
+- **The action** `track.set_no_input` (*Give tracks no input*; the palette, and the menu bar's *Inputs and
+  outputs*): the selected tracks, one undo step; it disarms them and stops their monitor. `track.set_input`
+  and `track.set_midi_input` give an input back and clear it.
+- **Never armed**: `track.toggle_arm` refuses it in words (*“Room” has no input: give it one to record on
+  it*) and passes it over among others, as a click track; `track.set_arm` (a swipe over R), the arming of a
+  folder edited as one (`groups::armed_in`) and the arming that follows the selection (`Session::set_armed`,
+  `App::arm_the_selected`) leave it out. So R with it selected records on a new track, as with a frozen track
+  selected, and nothing is ever recorded on it.
+- **The header** (`Facts::no_input`): no R, its room kept empty as on a frozen track, so M, S, the pan and the
+  level stay in their columns; no input and no monitor on line 2. The mixer's strip has no R either
+  (`app::can_arm`).
+- **Where it is chosen**: *No input* is the first line of the header's menu of inputs (of an armed track), of
+  the io list's choice and of the Inspector's menu (`InputChoice::None`), ticked and in the accent while it is
+  what the track has.
+- **Given an input again** in the io list: its *In* line stays, reads *No input* in `dim`, and a click opens
+  the choice as before. Its tooltip says so (*No input: it has no R and nothing is recorded on it. Click to
+  give it one*; on a track with an input, *Its input: click to choose another, or none*). The Inspector's *In*
+  line reads *No input* too.
+- A folder is given no input the same way.
+- In the code: `moody-model/src/project.rs` (`TrackProps::no_input`), `preset.rs`;
+  `moody-core/src/actions/tracks.rs` (`track.set_no_input`, `arming_tracks`, `no_input`), `groups.rs`
+  (`armed_in`), `session.rs` (`set_armed`), `midi.rs` (`set_midi_input`); `moody-ui/src/app/mod.rs`
+  (`can_arm`, `records`, `NO_INPUT`, `InputChoice::None`), `app/record.rs` (`open_input_menu`, `give_input`,
+  `input_now`, `arm_the_selected`), `timeline/header.rs` (`Facts::no_input`), `iolist.rs` (`io_inputs`, the
+  line's ink and tip), `inspector.rs`, `mixer/` (R's place). Tests: `moody-core/tests/it/actions.rs`
+  (`a_track_given_no_input…`), `groups.rs` (the folder's arming); `tests/it/window/headers.rs`
+  (`a_track_given_no_input_has_no_r…`), `window/iolist.rs` (`no_input_is_the_first_choice…`). The sample
+  project's *Room* bus has no input.
+
+### The master and the monitor, pinned (2026-12-16)
+
+Beer: "Maybe the master and monitor tracks should now also show up in the tracks on the side. I think I would
+like them to be just like in the mixer: at the bottom (end of the list) and the other tracks scroll beneath
+them."
+
+- **Where**: two rows at the end of the timeline's track area, the master's then the monitor's, over the foot
+  (the hidden tracks' count) when there is one. They do not scroll: the lanes and the headers end at the line
+  above them (1 point, the window's `line`), the tracks are cut off there, and the scroll's range is the
+  tracks' height against what is left, so the last track comes clear of them. The wheel over them scrolls the
+  tracks.
+- **Height**: 48 each (`PIN_H`) while the tracks' common height is 48 or more, 24 (`PIN_LOW`) while it is
+  lower; not dragged. In a timeline too short to leave the tracks 72 points (`LEAST_LANES`) they are 24, and
+  then gone.
+- **A row is a header in the tracks' columns** (`header_layout` gives them), as wide as the headers and
+  following their width: the name in the bold, where a track's is, with the room of the letters it lacks; the
+  level block in the tracks' level column; line 2 from where a track's begins. The ground is a folder's
+  header's (`header_folder`). No colour bar, no pan, no M S R of a track.
+- **The master**: its level block is the mixer's fader and meter in one, two rails with the master's level and
+  peak hold (`master_meter`); a drag sets `master.set_gain` as one undo step (⇧ ten times finer, Escape takes
+  it back, a second press is 0 dB, a press let go is no edit), written to its lane while its automation
+  writes, as a track's block. The value is written under the block while it is pointed at or held (a row of
+  48). Line 2 has the fx button: it opens the fx list of the master's chain under it (`fxlist.rs`, whose owner
+  is now a track or the master; headed *Master · fx*, no chain switch: the master's chain has none). A right
+  click on the row opens the Master menu, as on its strip. Nothing else: the master has no mute, solo, pan or
+  input, in the mixer either.
+- **The monitor** is this machine's section, not a bus: no meter, and nothing of it is an undo step. Its block
+  is its level on one empty rail (`set_monitor`; kept at the release). *M* in the tracks' M column is its Mute;
+  *Dim*, *Mono* and *Swap* are words on line 2, each on a faint ground, lit while on (`monitor.toggle_*`). A
+  row of 24 has the name, Mute and the level alone. Its fx are not in the row: they stay on its strip.
+- **Not tracks**: a press on a name or the ground selects nothing and renames nothing; they are not in the
+  track list, not hidden, not counted in *n hidden*; nothing is dropped on them, and a track dragged onto them
+  lands at the end of the list. Every press from the line down is theirs (`press_pinned`), so a header or an
+  item scrolled beneath takes none, and no tooltip of a button beneath shows.
+- **The lane side** is ground alone, a step darker than the lanes (`lane` at 0.55 over `bg`): no items, no
+  grid, the playhead ends at the line. The master's automation rows are not shown there (to build, below).
+- The headers' width is taken hold of beside them as beside the tracks; the grip runs to the timeline's end.
+- The mixer panel and its strips are as they were.
+- Gestures: `gestures/headers.rs`, places `PIN_MASTER`, `PIN_MASTER_LEVEL`, `PIN_MASTER_FX`, `PIN_MONITOR`,
+  `PIN_MONITOR_LEVEL`, `PIN_MONITOR_BUTTON`, `PIN_LANES`.
+- In the code: `timeline/pinned.rs` (`PinnedLayout`, `PinnedRow`, `pinned_layout`, `pinned_height`,
+  `press_pinned`, `drag_pinned`, `release_pinned`, `pinned_escape`, `right_on_pinned`, `draw_pinned`, `PIN_H`,
+  `PIN_LOW`, `LEAST_LANES`); `timeline/mod.rs` (`Frame::below`, `pointer_below`, `Press::PinLevel`, the lanes'
+  bottom), `timeline/input.rs` (`PRESS_ORDER`), `timeline/header.rs` (`edge_at`, `header_drop`), `fxlist.rs`
+  (`FxListLayout::track`, none for the master), `app/query.rs` (`Layout::pinned`). Tests:
+  `tests/it/window/pinned.rs`.
+- To build: the master's automation rows under its row; the monitor's fx from its row; a clip mark that stays
+  on the master's block (it is the meter's own, which goes out by itself).
+
 ### Where the app differs from the Proposal
 
 - The input's drawing is the app's since 2026-12-16 (above): its arrow touches the jack.
@@ -581,7 +667,8 @@ another's solo silences.
   already and one it sends to already (the core refuses only the first two); the mock lists its buses, which
   the model has no kind for.
 - The io list has an *In* line on every track but a click track, folders too: the app arms and records folders'
-  tracks through R on the folder, the mock gives a folder no input.
+  tracks through R on the folder, the mock gives a folder no input. Since 2026-12-16 a folder can be given no
+  input, as any track.
 - A send before the fader only says *pre*: there is no switch for it in the list (the mixer and the fx list's
   right click have it).
 - The switch at the top of a frozen track's fx list is grey, as the dot; the mock draws it as on.

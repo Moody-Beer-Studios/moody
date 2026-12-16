@@ -466,6 +466,59 @@ fn tracks_take_an_input() {
 }
 
 #[test]
+fn a_track_given_no_input_is_disarmed_and_cannot_be_armed_until_it_has_one_again() {
+    let mut f = fixture();
+    let props = |s: &Session, id| s.project().track(id).unwrap().props.clone();
+    f.s.view_mut().selection.tracks = [f.second].into();
+    f.s.run("track.set_input", json!({ "first": 3, "count": 2 })).unwrap();
+    f.s.run("track.toggle_arm", Value::Null).unwrap();
+    f.s.run("track.toggle_monitor", Value::Null).unwrap();
+    assert!(props(&f.s, f.second).armed && props(&f.s, f.second).monitor);
+
+    // No input disarms it and stops its monitor, in one step; the input it had is kept.
+    f.s.run("track.set_no_input", Value::Null).unwrap();
+    let now = props(&f.s, f.second);
+    assert!(now.no_input && !now.armed && !now.monitor);
+    assert_eq!(now.input, Some(Input { first: 3, count: 2 }));
+    assert_eq!(f.s.undo_title(), Some("Give tracks no input"));
+
+    // Its R, an action that names it and the selection's arming are all refused, in words.
+    let undo = f.s.undo_title().map(str::to_string);
+    let Err(Error::Refused(why)) = f.s.run("track.toggle_arm", Value::Null) else { panic!("arming it was not refused") };
+    assert_eq!(why, "“Bass” has no input: give it one to record on it");
+    let named = json!({ "track": f.second.to_string() });
+    assert!(matches!(f.s.run("track.toggle_arm", named), Err(Error::Refused(_))));
+    f.s.run("track.set_arm", json!({ "on": true, "tracks": f.second.to_string() })).unwrap();
+    assert!(!f.s.set_armed(&[(f.second, true)]));
+    assert!(!props(&f.s, f.second).armed);
+    assert_eq!(f.s.undo_title().map(str::to_string), undo);
+
+    // With others it is passed over, and does not count towards "all on".
+    f.s.view_mut().selection.tracks = [f.first, f.second].into();
+    f.s.run("track.toggle_arm", Value::Null).unwrap();
+    assert!(props(&f.s, f.first).armed && !props(&f.s, f.second).armed);
+    f.s.run("track.toggle_arm", Value::Null).unwrap();
+    assert!(!props(&f.s, f.first).armed);
+
+    // It is saved with the project, and a project from before it reads as it did.
+    let text = f.s.project().to_json();
+    assert!(text.contains("\"no_input\": true"), "{text}");
+    assert_eq!(text.matches("no_input").count(), 1, "written only where it is on");
+    assert!(moody_model::Project::from_json(&text).unwrap().track(f.second).unwrap().props.no_input);
+
+    // An input gives it its R back: armed again, it records from that input.
+    f.s.view_mut().selection.tracks = [f.second].into();
+    f.s.run("track.set_input", json!({ "first": 1 })).unwrap();
+    assert!(!props(&f.s, f.second).no_input);
+    f.s.run("track.toggle_arm", Value::Null).unwrap();
+    assert!(props(&f.s, f.second).armed);
+    // So does a MIDI input.
+    f.s.run("track.set_no_input", Value::Null).unwrap();
+    f.s.run("track.set_midi_input", json!({ "port": "Keys" })).unwrap();
+    assert!(!props(&f.s, f.second).no_input && props(&f.s, f.second).midi_in.is_some());
+}
+
+#[test]
 fn glue_is_the_reverse_of_split() {
     let mut f = fixture();
     let whole = f.s.project().item(f.item).unwrap().item.clone();

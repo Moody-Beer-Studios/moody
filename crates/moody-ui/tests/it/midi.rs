@@ -65,13 +65,14 @@ fn the_palette_makes_an_instrument_track_whose_header_says_it_hears_midi() {
     assert!(track.takes_midi());
     assert_eq!(rig.texts_in(rig.head(1).input.unwrap()), ["MIDI"], "its input says MIDI");
     assert!(rig.texts().iter().all(|(_, t)| !t.contains("no instrument")), "it has one");
-    // The input menu offers every port, and each, first (then the outputs and the maps).
+    // The input menu offers no input, then every port, and each (then the outputs and the maps).
     rig.click(rig.head(1).input.unwrap().center(), NONE);
     let rows = rig.app.input_menu();
-    assert!(rows.len() > 2 && rig.texts_in(rows[2]) == ["→ Instrument"]);
-    assert_eq!(rig.texts_in(rows[0]), ["All MIDI"]);
-    assert_eq!(rig.texts_in(rows[1]), [KEYS]);
-    rig.click(rows[1].center(), NONE);
+    assert!(rows.len() > 3 && rig.texts_in(rows[3]) == ["→ Instrument"]);
+    assert_eq!(rig.texts_in(rows[0]), ["No input"]);
+    assert_eq!(rig.texts_in(rows[1]), ["All MIDI"]);
+    assert_eq!(rig.texts_in(rows[2]), [KEYS]);
+    rig.click(rows[2].center(), NONE);
     assert_eq!(rig.tracks()[1].props.midi_in.as_ref().and_then(|m| m.port.as_deref()), Some(KEYS));
     assert_eq!(rig.undo_title().as_deref(), Some("Set the MIDI tracks hear"));
     let input = rig.head(1).input.unwrap();

@@ -21,6 +21,8 @@ pub struct TrackPreset {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<Input>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_input: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub phase: bool,
     #[serde(default, skip_serializing_if = "ChannelFormat::is_stereo")]
     pub format: ChannelFormat,
@@ -91,6 +93,7 @@ impl TrackPreset {
             track: p.name.clone(),
             colour: p.colour,
             input: p.input,
+            no_input: p.no_input,
             phase: p.phase,
             format: p.format,
             fx: p
@@ -137,6 +140,10 @@ impl TrackPreset {
         let props = TrackProps {
             colour: self.colour,
             input: self.input,
+            no_input: self.no_input,
+            // A track with no input is never armed.
+            armed: props.armed && !self.no_input,
+            monitor: props.monitor && !self.no_input,
             phase: self.phase,
             format: self.format,
             fx,

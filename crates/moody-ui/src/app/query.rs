@@ -70,6 +70,7 @@ impl App {
             automation_adds: self.auto_adds(self.lanes),
             take_rows: self.take_rows(self.lanes),
             foot: self.foot_rect(),
+            pinned: self.pinned_layout(),
             editor: self.editor_layout(),
             status: self.status,
             status_mixer: self.status_panels[0],

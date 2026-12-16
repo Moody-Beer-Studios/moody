@@ -3,7 +3,9 @@
 //! once a track has been hidden or shown on top of it), says how many tracks are hidden
 //! and of them how many are armed or soloed (they still record and play), and a click on it
 //! shows them all again. It stays in sight however far the list is scrolled, and is drawn
-//! as a bar of its own, not a track: no colour, no buttons, the background's colour.
+//! as a bar of its own, not a track: no colour, no buttons, the background's colour. The
+//! master's and the monitor's pinned rows (`pinned.rs`) stand over it, and the tracks'
+//! lanes end above those.
 
 use super::Frame;
 use crate::app::App;
@@ -34,6 +36,11 @@ impl App {
         let armed = hidden.iter().filter(|t| t.props.armed).count();
         let soloed = hidden.iter().filter(|t| t.props.solo).count();
         Some(Said { set, hidden: hidden.len(), armed, soloed })
+    }
+
+    /// How high the foot is; 0 while there is none.
+    pub(super) fn foot_height(&self) -> f32 {
+        self.foot_said().map_or(0.0, |said| if said.set.is_some() && said.hidden > 0 { 2.0 * FOOT_H } else { FOOT_H })
     }
 
     /// Where the foot of the track list is, while it is there: under the headers, at the

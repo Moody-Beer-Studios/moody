@@ -155,8 +155,8 @@ pub struct HeaderLayout {
     pub name: Rect,
     /// Mute and solo: in the same columns at every depth.
     pub buttons: [Rect; 2],
-    /// Record-arm, right of solo, on a track that can record and is not frozen; its room
-    /// stays empty on the others.
+    /// Record-arm, right of solo, on a track that can record, has an input and is not
+    /// frozen; its room stays empty on the others.
     pub arm: Option<Rect>,
     /// The pan's knob, between R and the level: dragged, a double click centres it.
     pub pan: Option<Rect>,
@@ -250,6 +250,8 @@ pub(crate) struct Facts {
     pub takes: bool,
     /// It can record: it is not a click track.
     pub records: bool,
+    /// It was given no input: no R, no input and no monitor.
+    pub no_input: bool,
     pub armed: bool,
     /// Armed by its R, or by an action: not only because it is selected.
     pub by_hand: bool,
@@ -303,14 +305,14 @@ fn flow(widths: impl Iterator<Item = f32>, room: f32) -> Vec<(usize, f32)> {
 
 /// The layout of the header of a row spanning `y0..y0 + h`, in a column of headers `width`
 /// wide that begins at `left`.
-fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f32, facts: Facts) -> HeaderLayout {
+pub(super) fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f32, facts: Facts) -> HeaderLayout {
     let (left, width, y0) = (left.round(), width.round(), y0.round());
     let right = left + width;
     // The buttons, in the order the lines hold them. A click track has neither fx nor io.
     let auto_w = button::HEAD_W + facts.mode_w.unwrap_or(0.0);
     // The chain's dot wraps with the rack, as the mode word with its icon.
     let fx_w = button::HEAD_W + if facts.chain { button::CHAIN_GAP + button::CHAIN_W } else { 0.0 };
-    let armed = facts.records && facts.armed;
+    let armed = facts.records && facts.armed && !facts.no_input;
     let slots: Vec<(Slot, f32)> = [
         (facts.records, Slot::Fx, fx_w),
         (facts.records, Slot::Io, button::HEAD_W),
@@ -345,7 +347,7 @@ fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f32, facts: 
     let pan = pan.then(|| Rect::from_min_max(pos2(end - 18.0, top), pos2(end, top + LETTER.y)));
     let letter = |n: usize| Rect::from_min_size(pos2(letters[n], top), LETTER);
     let buttons = [letter(0), letter(1)];
-    let arm = (facts.records && !facts.frozen).then(|| letter(2));
+    let arm = (facts.records && !facts.frozen && !facts.no_input).then(|| letter(2));
     let start = indent(left, facts.depth);
     let triangle = Rect::from_min_size(pos2(start, top + 1.0), egui::vec2(16.0, 16.0));
     // A folder's lines begin under its triangle; another track's a little further in.
@@ -493,6 +495,7 @@ impl App {
             folder: track.is_some_and(|t| !t.children.is_empty()),
             takes: track.is_some_and(|t| t.has_takes()),
             records: track.is_none_or(|t| !t.is_click()),
+            no_input: track.is_some_and(|t| t.props.no_input),
             armed: track.is_some_and(|t| t.props.armed),
             by_hand: !self.armed_by_selection(row.track),
             audio: track.is_some_and(|t| !t.takes_midi()),
@@ -528,10 +531,10 @@ impl App {
 
     /// The headers' right edge when `p` is on it: the grip that sets their width, as high
     /// as the timeline: beside the ruler and the global lanes, the tracks' rows, the empty
-    /// space under the last of them and the foot.
+    /// space under the last of them, the pinned rows and the foot.
     pub(crate) fn edge_at(&self, lanes: Rect, p: Pos2) -> bool {
         let top = lanes.top() - super::RULER_H - self.global_h();
-        p.x >= lanes.left() - EDGE && p.x < lanes.left() && p.y >= top && p.y < lanes.bottom()
+        p.x >= lanes.left() - EDGE && p.x < lanes.left() && p.y >= top && p.y < self.window.bottom()
     }
 
     /// A press on the headers' right edge: a second one soon after the first puts the
@@ -683,7 +686,9 @@ impl App {
     /// under the middle of `p`, or between rows near their edges. None where they would
     /// not move, or would put a track inside itself.
     fn header_drop(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)], dragged: &[TrackId]) -> Option<HeaderDrop> {
-        let row = self.row_at_y(lanes, p.y);
+        // Under the lanes are the pinned rows: a track let go there goes to the end of the
+        // list, never to a row scrolled beneath them.
+        let row = if p.y >= lanes.bottom() { rows.len() } else { self.row_at_y(lanes, p.y) };
         let at = rows.get(row).map(|_| {
             let (y0, y1) = self.row_span(lanes, row);
             (row, (p.y - y0) / (y1 - y0))
@@ -1022,8 +1027,8 @@ impl App {
             "track.set_solo" => solo,
             _ => head.arm,
         };
-        let click = self.session.project().track(head.track).is_some_and(|t| t.is_click());
-        (button.is_some_and(|r| r.contains(p)) && !(action == "track.set_arm" && click)).then_some(head.track)
+        let no_arm = self.session.project().track(head.track).is_some_and(|t| !crate::app::can_arm(t));
+        (button.is_some_and(|r| r.contains(p)) && !(action == "track.set_arm" && no_arm)).then_some(head.track)
     }
 
     /// The track whose header's pan is under `p`.
@@ -1304,7 +1309,7 @@ impl App {
             let sends = props.sends.iter().any(|send| !send.mute);
             let gets =
                 project.tracks_flat().iter().any(|(other, _)| other.props.sends.iter().any(|s| s.to == track.id && !s.mute));
-            let live = props.armed && !track.is_click();
+            let live = props.armed && crate::app::can_arm(track);
             // On a ground of its own, dim, on every row: what it says is read at rest.
             let group = self.theme.head_group(false);
             button::head_ground(head_clip, r, group);
@@ -1575,11 +1580,11 @@ impl App {
     /// it is dragged.
     pub(super) fn draw_header_edge(&self, painter: &egui::Painter, f: &Frame) {
         let held = matches!(self.press, Press::HeaderEdge { .. });
-        let pointed = matches!(self.press, Press::None) && f.over.is_some_and(|p| self.edge_at(f.lanes, p));
+        let pointed = matches!(self.press, Press::None) && f.over.or(f.below).is_some_and(|p| self.edge_at(f.lanes, p));
         if !(held || pointed) {
             return;
         }
-        let edge = Rect::from_min_max(pos2(f.lanes.left() - EDGE, f.rect.top()), f.lanes.left_bottom());
+        let edge = Rect::from_min_max(pos2(f.lanes.left() - EDGE, f.rect.top()), pos2(f.lanes.left(), f.rect.bottom()));
         painter.rect_filled(edge, 0.0, self.theme.accent.gamma_multiply(0.45));
     }
 }

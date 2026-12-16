@@ -688,7 +688,7 @@ fn set_midi_input(t: &mut Txn, a: &Args) -> Result<(), Error> {
             continue;
         }
         let mut props = track.props.clone();
-        props.midi_in = Some(input.clone());
+        (props.midi_in, props.no_input) = (Some(input.clone()), false);
         if props != track.props {
             t.apply(Op::SetTrack { id, props })?;
         }

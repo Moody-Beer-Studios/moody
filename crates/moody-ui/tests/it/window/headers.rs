@@ -70,6 +70,9 @@ fn a_row_of_68_points_counts_what_a_third_line_would_hold() {
     rig.record(8, 1.0, 3.0);
     rig.automate(8, "gain");
     rig.widen_headers(196.0);
+    // The pinned rows are over the last row's edge until the rows above it are lower.
+    high(&mut rig, 0, 24.0);
+    high(&mut rig, 1, 24.0);
     high(&mut rig, 8, 68.0);
     // Selected, so armed: its input and the monitor button are among the buttons.
     rig.click(rig.head(8).name.center(), NONE);
@@ -419,6 +422,55 @@ fn the_monitor_button_comes_with_arming_switches_what_the_track_hears_and_goes_w
         rig.toggle_arm(row);
     }
     assert!(rig.head(row).input.is_some() && rig.head(row).monitor.is_none(), "{:?}", rig.head(row));
+}
+
+#[test]
+fn a_track_given_no_input_has_no_r_no_input_and_no_monitor_and_is_never_armed() {
+    let mut rig = Rig::with_tracks("header-no-input", &["a", "b"]);
+    let ids = rig.track_ids();
+    rig.select_no_tracks();
+    rig.arm(0, 2);
+    let armed = rig.head(0);
+    assert!(armed.arm.is_some() && armed.monitor.is_some());
+    // No input is the first line of the menu of inputs.
+    rig.click(armed.input.unwrap().center(), NONE);
+    let menu = rig.app.input_menu();
+    // (The header under the menu is drawn too.)
+    assert_eq!(rig.texts_in(menu[0])[0], "No input");
+    assert_eq!(rig.texts_in(menu[1])[0], "Input 1");
+    rig.click(menu[0].center(), NONE);
+    assert!(rig.app.input_menu().is_empty());
+    let props = rig.tracks()[0].props.clone();
+    assert!(props.no_input && !props.armed && !props.monitor, "{props:?}");
+    // R, the input and the monitor are gone; M, S, the pan and the level keep their columns.
+    let (head, other) = (rig.head(0), rig.head(1));
+    assert!(head.arm.is_none() && head.input.is_none() && head.monitor.is_none(), "{head:?}");
+    let x = |r: egui::Rect| (r.left(), r.right());
+    assert_eq!(head.buttons.map(x), other.buttons.map(x));
+    assert_eq!((head.pan.map(x), x(head.level)), (other.pan.map(x), x(other.level)));
+    let room = other.arm.unwrap().translate(vec2(0.0, head.rect.top() - other.rect.top()));
+    assert!(rig.texts_in(room).is_empty(), "{:?}", rig.texts_in(room));
+    assert_eq!(line_buttons(&head), [head.fx.unwrap(), head.io.unwrap(), head.auto_rows.unwrap()]);
+    // Selected, it is not armed by the selection; a press where R was only selects.
+    rig.click(room.center(), NONE);
+    assert_eq!(rig.selected_track_ids(), [ids[0]]);
+    assert!(!rig.tracks()[0].props.armed);
+    // A swipe from the other track's R passes over it.
+    rig.select_no_tracks();
+    rig.drag(other.arm.unwrap().center(), room.center(), NONE);
+    assert!(rig.tracks()[1].props.armed && !rig.tracks()[0].props.armed);
+    rig.toggle_arm(1);
+    // R with it selected records on a new track, as with a frozen track selected.
+    rig.click(head.name.center(), NONE);
+    rig.key(Key::R, NONE);
+    assert_eq!(rig.tracks().len(), 3, "{}", rig.app.message());
+    assert!(rig.tracks()[2].props.armed && !rig.tracks()[0].props.armed);
+    // The choice was one undo step: past the new track and the two armings, it has its
+    // input again, and its R.
+    for _ in 0..4 {
+        rig.key(Key::Z, CMD);
+    }
+    assert!(!rig.tracks()[0].props.no_input && rig.head(0).arm.is_some());
 }
 
 /// The line of the open menu that freezes: what it says and whether it can be chosen.

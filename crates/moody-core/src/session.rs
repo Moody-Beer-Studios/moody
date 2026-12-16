@@ -638,7 +638,10 @@ impl Session {
     pub fn set_armed(&mut self, tracks: &[(TrackId, bool)]) -> bool {
         let mut ops = Vec::new();
         for &(id, armed) in tracks {
-            let Some(track) = self.project.track(id).filter(|t| t.props.armed != armed) else { continue };
+            // A track with no input is never armed.
+            let Some(track) = self.project.track(id).filter(|t| t.props.armed != armed && !(armed && t.props.no_input)) else {
+                continue;
+            };
             let op = Op::SetTrack { id, props: moody_model::TrackProps { armed, ..track.props.clone() } };
             if op.clone().apply(&mut self.project).is_ok() {
                 ops.push(op);

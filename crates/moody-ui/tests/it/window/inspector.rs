@@ -262,7 +262,8 @@ fn the_inspector_shows_routing_and_sends_and_their_lines_ask_remove_and_add() {
     assert!(!menu.is_empty(), "the input menu is open");
     assert!(menu[0].left() >= layout(&rig).rect.right(), "beside the inspector: {:?}", menu[0]);
     rig.look("input-menu");
-    rig.click(menu[1].center(), NONE);
+    // After its first line, No input.
+    rig.click(menu[2].center(), NONE);
     assert_eq!(rig.tracks()[0].props.input.map(|i| i.first), Some(2));
 }
 

@@ -135,6 +135,8 @@ fn sample() {
     ] {
         run_on(&mut rig, &[name], "track.set_input", json!({ "first": first, "count": count }));
     }
+    // The bus is a return: nothing is recorded on it.
+    run_on(&mut rig, &["Room"], "track.set_no_input", json!({}));
     for name in ["Kick", "Snare", "Guitar L", "Guitar R", "Lead", "Bass", "Vocal", "Scratch vocal"] {
         let track = id(&rig, name);
         run(&mut rig, "track.set_format", json!({ "format": "mono", "track": track }));

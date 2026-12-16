@@ -353,6 +353,7 @@ impl App {
         let in_folder =
             self.session.project().slot_of(track.id).is_some_and(|s| matches!(s.parent, moody_model::Parent::Track(_)));
         let input = match &track.props.midi_in {
+            _ if track.props.no_input => crate::app::NO_INPUT.to_string(),
             Some(midi) => self.midi_in_label(midi),
             None => crate::timeline::header::input_name(track.props.input.unwrap_or(crate::app::DEFAULT_INPUT)),
         };

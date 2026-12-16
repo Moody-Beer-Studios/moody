@@ -48,6 +48,7 @@ fn the_header_menu_chooses_the_port_then_its_channel_and_the_device_map() {
     assert_eq!(
         menu_texts(&rig),
         [
+            "No input",
             "All MIDI",
             moody_engine::SIM_INPUT,
             "→ Instrument",

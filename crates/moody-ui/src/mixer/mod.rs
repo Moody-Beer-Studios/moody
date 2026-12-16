@@ -1190,7 +1190,7 @@ impl App {
             };
             if let Some(buttons) = strip.buttons {
                 let actions = ["track.toggle_phase", "track.toggle_mute", "track.toggle_solo", "track.toggle_arm"];
-                let shown = if track.is_click() { 3 } else { 4 };
+                let shown = if crate::app::can_arm(track) { 4 } else { 3 };
                 for (rect, action) in buttons.into_iter().zip(actions).take(shown) {
                     self.tip_of(pointer, rect, action);
                 }

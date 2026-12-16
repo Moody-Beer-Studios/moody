@@ -621,6 +621,16 @@ fn the_modular_sequencer_shows_its_sequencer_quantize_and_midi_out_and_the_bass_
     assert_eq!(layout.midis.len(), 1, "CV to MIDI into MIDI out");
     rig.look_at("sequencer", layout.canvas.expand(4.0));
     assert_eq!(rig.tracks()[row + 1].props.midi_in.as_ref().and_then(|m| m.track), Some(rig.tracks()[row].id));
+    // Over the mixer and the pinned rows the Bass is in sight once the tracks are scrolled to their end.
+    let wheel = Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -500.0),
+        modifiers: NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    };
+    rig.frame(vec![Event::PointerMoved(rig.head(0).name.center()), wheel], NONE);
+    rig.wait(0.1);
     assert!(rig.texts().iter().any(|(_, s)| s.starts_with("← Seq")), "the Bass header says it hears the Sequencer");
 }
 

@@ -404,6 +404,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &[
                 "›Inputs and outputs",
                 "track.set_input",
+                "track.set_no_input",
                 "track.toggle_monitor",
                 "track.set_midi_input",
                 "track.set_drum_map",

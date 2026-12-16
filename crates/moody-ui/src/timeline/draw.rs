@@ -107,8 +107,9 @@ impl App {
             lane_clip: painter.with_clip_rect(lanes),
             ruler_clip: painter
                 .with_clip_rect(Rect::from_min_max(pos2(lanes.left(), rect.top()), pos2(rect.right(), lanes.top()))),
+            // The headers end with the lanes: the pinned rows are under them.
             head_clip: painter
-                .with_clip_rect(Rect::from_min_max(pos2(rect.left(), lanes.top()), pos2(lanes.left(), rect.bottom()))),
+                .with_clip_rect(Rect::from_min_max(pos2(rect.left(), lanes.top()), pos2(lanes.left(), lanes.bottom()))),
             geometry: self.track_rows(),
             tempo: self.tempo(),
             pps: self.pps,
@@ -145,6 +146,7 @@ impl App {
         self.draw_header_drop(painter, lanes, &f.rows);
         self.draw_playhead(&d);
         self.draw_borders(&d);
+        self.draw_pinned(painter, f);
         // The edge is the foot's last points too: the foot is not lit under it.
         self.draw_foot(painter, f.hover.filter(|p| !self.edge_at(lanes, *p)));
         self.draw_header_edge(painter, f);

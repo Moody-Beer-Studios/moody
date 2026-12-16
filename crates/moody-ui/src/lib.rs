@@ -124,7 +124,7 @@ pub use settings::crash_reports;
 pub use settings::render_settle;
 pub use settingswindow::{Place, PlaceTab, SettingsLayout, SettingsRow};
 pub use takes::TakeRowLayout;
-pub use timeline::{AutoAddLayout, AutoRowLayout, HeaderLayout, Routed};
+pub use timeline::{AutoAddLayout, AutoRowLayout, HeaderLayout, PinnedLayout, PinnedRow, Routed};
 pub use topbar::{BarLayout, GaveWay};
 pub use tracklist::{TrackListChip, TrackListLayout, TrackListRow};
 pub use trackpad::Layout as PadLayout;

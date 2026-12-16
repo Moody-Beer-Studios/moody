@@ -34,20 +34,26 @@ const NOTE_H: f32 = 30.0;
 const FROZEN: &str = "Frozen: the chain plays as rendered audio. Unfreeze to change it.";
 
 /// A list hanging from a button of a track's header, over the window: the fx list and the
-/// io list. It stays until its button is pressed again, Escape, or a press beside it.
-#[derive(Default)]
-pub(crate) struct Hung {
+/// io list. It stays until its button is pressed again, Escape, or a press beside it. `O`
+/// is whose it is: a track, or for the fx list a track or the master (none).
+pub(crate) struct Hung<O = TrackId> {
     /// The track whose list is open, and the corner it hangs from.
-    open: Option<(TrackId, Pos2)>,
+    open: Option<(O, Pos2)>,
     pub hover: Option<Pos2>,
     /// The track whose list a press closed this frame: its button, pressed, leaves it closed.
-    closed: Option<TrackId>,
+    closed: Option<O>,
 }
 
-impl Hung {
+impl<O> Default for Hung<O> {
+    fn default() -> Self {
+        Self { open: None, hover: None, closed: None }
+    }
+}
+
+impl<O: Copy + PartialEq> Hung<O> {
     /// The button of `track`, pressed: its list opens under it, or stays closed when it
     /// was the one open. Whether it opened.
-    pub(crate) fn toggle(&mut self, track: TrackId, button: Rect) -> bool {
+    pub(crate) fn toggle(&mut self, track: O, button: Rect) -> bool {
         let opens = self.closed.take() != Some(track);
         if opens {
             self.open = Some((track, button.left_bottom() + vec2(0.0, 4.0)));
@@ -55,7 +61,7 @@ impl Hung {
         opens
     }
 
-    pub(crate) fn track(&self) -> Option<TrackId> {
+    pub(crate) fn track(&self) -> Option<O> {
         self.open.map(|(track, _)| track)
     }
 
@@ -75,7 +81,7 @@ impl Hung {
 
     /// A press beside the list closes it: the button of `track`, if that is what was
     /// pressed, leaves it closed.
-    pub(crate) fn close_beside(&mut self, track: TrackId) {
+    pub(crate) fn close_beside(&mut self, track: O) {
         (self.open, self.closed) = (None, Some(track));
     }
 
@@ -88,7 +94,8 @@ impl Hung {
 
 #[derive(Default)]
 pub(crate) struct FxList {
-    hung: Hung,
+    /// Whose chain: a track's, or the master's (none), from its pinned row.
+    hung: Hung<Option<TrackId>>,
     /// The name of a line, held since its press.
     held: Option<Held>,
 }
@@ -189,7 +196,8 @@ impl FxListRow {
 /// Where the parts of the open list are.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FxListLayout {
-    pub track: TrackId,
+    /// Whose chain it is; none is the master's.
+    pub track: Option<TrackId>,
     pub rect: Rect,
     /// What a frozen track's list says at its top.
     pub frozen: Option<Rect>,
@@ -227,11 +235,15 @@ impl App {
     /// Where the open list's parts are; none while none is open.
     pub fn fx_list_layout(&self) -> Option<FxListLayout> {
         let track = self.fx_list.hung.track()?;
-        let props = &self.session.project().track(track)?.props;
-        let chain = &props.fx;
+        let project = self.session.project();
+        let props = match track {
+            Some(id) => Some(&project.track(id)?.props),
+            None => None,
+        };
+        let chain = props.map_or(&project.props.master.fx, |props| &props.fx);
         // In a file of its own, or of the frozen folder it is inside.
-        let inside = self.frozen_in(track).is_some();
-        let frozen = props.freeze.is_some() || inside;
+        let inside = track.is_some_and(|id| self.frozen_in(id).is_some());
+        let frozen = props.is_some_and(|props| props.freeze.is_some()) || inside;
         let note = if frozen { NOTE_H } else { 0.0 };
         let lines = chain.len() + 1 + usize::from(!frozen);
         let rect = self.fx_list.hung.rect(self.window, vec2(WIDTH, 2.0 * PAD + note + lines as f32 * ROW_H))?;
@@ -253,7 +265,8 @@ impl App {
             rect,
             frozen: frozen.then(|| Rect::from_min_size(rect.min + vec2(0.0, PAD), vec2(WIDTH, NOTE_H))),
             heading,
-            chain: (!chain.is_empty()).then(|| switch(crate::timeline::chain_of(props, inside))),
+            // The master's chain has no switch of its own.
+            chain: props.filter(|_| !chain.is_empty()).map(|props| switch(crate::timeline::chain_of(props, inside))),
             rows: rows.collect(),
             add: (!frozen).then(|| row(after)),
         })
@@ -261,7 +274,8 @@ impl App {
 
     /// The chip of `track`, pressed: its list opens under it, or stays closed when it was
     /// the one open.
-    pub(crate) fn toggle_fx_list(&mut self, track: TrackId, chip: Rect) {
+    pub(crate) fn toggle_fx_list(&mut self, track: impl Into<Option<TrackId>>, chip: Rect) {
+        let track = track.into();
         if self.fx_list.hung.toggle(track, chip) {
             // One list hangs from a header at a time.
             self.close_io_list();
@@ -269,6 +283,11 @@ impl App {
     }
 
     pub(crate) fn fx_list_of(&self) -> Option<TrackId> {
+        self.fx_list.hung.track().flatten()
+    }
+
+    /// Whose list is open: a track's, or the master's (`Some(None)`).
+    pub(crate) fn fx_list_owner(&self) -> Option<Option<TrackId>> {
         self.fx_list.hung.track()
     }
 
@@ -327,8 +346,8 @@ impl App {
         if layout.chain.is_some_and(|switch| switch.contains(p)) {
             // A frozen track's chain plays as rendered audio: nothing to switch.
             self.did(places::FXLIST_CHAIN, Kind::Click);
-            if layout.frozen.is_none() {
-                self.act("fx.toggle_chain_bypass", json!({ "track": layout.track.to_string() }));
+            if let Some(track) = layout.track.filter(|_| layout.frozen.is_none()) {
+                self.act("fx.toggle_chain_bypass", json!({ "track": track.to_string() }));
             }
         } else if let Some(row) = layout.rows.iter().find(|row| row.rect.contains(p)) {
             // The list goes once a window is opened, when the name is let go: in this frame
@@ -368,7 +387,12 @@ impl App {
     /// Draws the open list over the window's parts.
     pub(crate) fn fx_list_ui(&mut self, ctx: &egui::Context) {
         let Some(layout) = self.fx_list_layout() else { return };
-        let Some(track) = self.session.project().track(layout.track) else { return };
+        let project = self.session.project();
+        let track = layout.track.and_then(|id| project.track(id));
+        if layout.track.is_some() && track.is_none() {
+            return;
+        }
+        let chain = track.map_or(&project.props.master.fx, |track| &track.props.fx);
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("fx-list")));
         let t = &self.theme;
         let small = FontId::proportional(10.0);
@@ -387,7 +411,7 @@ impl App {
         let left = layout.rect.left() + 10.0;
         if let Some(note) = layout.frozen {
             // A track inside a frozen folder names it: it is unfrozen there.
-            let says = match self.frozen_in(layout.track) {
+            let says = match layout.track.and_then(|id| self.frozen_in(id)) {
                 Some(folder) => format!("Frozen with {folder}: the chain plays as rendered audio. Unfreeze it there."),
                 None => FROZEN.into(),
             };
@@ -396,8 +420,9 @@ impl App {
             let galley = painter.layout_job(job);
             painter.galley(pos2(left, note.center().y - galley.size().y * 0.5), galley, t.dim);
         }
-        let state = crate::timeline::chain_of(&track.props, self.frozen_in(layout.track).is_some());
-        let heading = format!("{} · fx", track.props.name);
+        let inside = layout.track.is_some_and(|id| self.frozen_in(id).is_some());
+        let state = track.map_or(Chain::On, |track| crate::timeline::chain_of(&track.props, inside));
+        let heading = format!("{} · fx", track.map_or("Master", |track| track.props.name.as_str()));
         let room = layout.chain.map_or(layout.heading.right() - 10.0, |switch| switch.left() - 6.0) - left;
         let galley = crate::scroll::fitted(&painter, &heading, small, t.dim, room);
         painter.galley(pos2(left, layout.heading.center().y - galley.size().y * 0.5), galley, t.dim);
@@ -409,9 +434,9 @@ impl App {
         if state != Chain::On {
             lines.multiply_opacity(0.5);
         }
-        let instrument = self.instrument_of(layout.track);
+        let instrument = layout.track.and_then(|id| self.instrument_of(id));
         let held = self.fx_list.held.and_then(|held| held.moving());
-        for (row, slot) in layout.rows.iter().zip(&track.props.fx) {
+        for (row, slot) in layout.rows.iter().zip(chain) {
             thing(row.rect);
             if held == Some(row.fx) {
                 crate::kit::menu::lit(&painter, t, row.rect);
@@ -443,10 +468,14 @@ impl App {
     }
 
     /// The lines of `track`'s chain that may move, all but the instrument's, and the chain.
-    pub(crate) fn movable_lines(&self, track: TrackId, rows: &[FxListRow]) -> (Vec<FxListRow>, Vec<FxId>) {
-        let instrument = self.instrument_of(track);
+    pub(crate) fn movable_lines(&self, track: impl Into<Option<TrackId>>, rows: &[FxListRow]) -> (Vec<FxListRow>, Vec<FxId>) {
+        let (track, project) = (track.into(), self.session.project());
+        let instrument = track.and_then(|id| self.instrument_of(id));
         let movable = rows.iter().filter(|row| Some(row.fx) != instrument).cloned().collect();
-        let chain = self.session.project().track(track).map(|t| t.props.fx.iter().map(|slot| slot.id).collect());
+        let chain = match track {
+            Some(id) => project.track(id).map(|t| t.props.fx.iter().map(|slot| slot.id).collect()),
+            None => Some(project.props.master.fx.iter().map(|slot| slot.id).collect()),
+        };
         (movable, chain.unwrap_or_default())
     }
 
@@ -522,9 +551,10 @@ impl App {
     }
 
     /// "Add fx": the palette asks which, and it goes at the end of `track`'s chain.
-    pub(crate) fn press_add_fx(&mut self, places: &FxLinePlaces, track: TrackId) {
+    pub(crate) fn press_add_fx(&mut self, places: &FxLinePlaces, track: impl Into<Option<TrackId>>) {
         self.did(places.add, Kind::Click);
-        self.run_menu_with("fx.add", json!({ "track": track.to_string() }));
+        let chain = track.into().map_or_else(|| "master".to_string(), |id| id.to_string());
+        self.run_menu_with("fx.add", json!({ "track": chain }));
     }
 
     /// A press on a line of a track's sends, in the header's list or the inspector: its

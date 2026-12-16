@@ -42,9 +42,10 @@ fn a_track_hidden_from_its_header_is_counted_at_the_foot_and_a_click_there_bring
     assert!(!rig.app.session().view().selection.tracks.contains(&ids[1]), "a hidden track is not selected");
     let foot = foot(&rig);
     assert_eq!((said(&rig), offers_all(&rig)), ("1 hidden".into(), true));
-    // Pinned under the headers, at the bottom of the timeline, clear of the lanes.
-    let lanes = rig.app.layout().lanes;
-    assert!(foot.right() < lanes.left() && (foot.bottom() - lanes.bottom()).abs() < 1.0);
+    // Pinned under the headers, at the bottom of the timeline, clear of the lanes: under the
+    // master's and the monitor's rows, where the lanes end.
+    let (lanes, pins) = (rig.app.layout().lanes, rig.app.layout().pinned.expect("the pinned rows").rect);
+    assert!(foot.right() < lanes.left() && foot.top() == pins.bottom() && pins.top() == lanes.bottom());
 
     rig.click(foot.center(), NONE);
     assert_eq!(rows(&rig), 4);

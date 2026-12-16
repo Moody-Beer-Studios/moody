@@ -15,12 +15,15 @@ type PressZone = fn(&mut App, &Frame, Pos2) -> bool;
 
 /// Where a press goes: to the first of these that takes it, so that where zones overlap
 /// the earlier one wins. A new kind of press goes in here, in its place.
-const PRESS_ORDER: [PressZone; 18] = [
+const PRESS_ORDER: [PressZone; 19] = [
     // The headers' right edge, from the ruler to the foot: over the foot's last points, the
     // lower edges and the lanes' labels, and never in the lanes.
     App::press_header_edge,
     // The foot of the track list, over the headers it is drawn over.
     App::press_foot,
+    // The master's and the monitor's rows, pinned over the tracks: every press under the
+    // tracks' area is theirs, so that none reaches a track scrolled beneath.
+    App::press_pinned,
     // The ruler: the range's markers and band, the playhead.
     App::press_ruler,
     // The lower edges of the Tempo lane's header and of the tracks' headers.
@@ -97,6 +100,7 @@ impl App {
         self.drag_auto_value(p, mods.shift);
         self.drag_header_edge(p);
         self.drag_pan(p, mods.shift);
+        self.drag_pinned(p, mods.shift);
         self.drag_switch(f, p);
         self.drag_tempo_grip(p);
         self.drag_takes(p, lanes, snap, mods.ctrl);
@@ -115,6 +119,7 @@ impl App {
         let press = std::mem::replace(&mut self.press, Press::None);
         self.release_automation(&press, f);
         self.release_stretch(&press);
+        self.release_pinned(&press);
         match press {
             // A rubber band has selected what it touched as it went.
             Press::Empty { moved: true, .. } => {}
@@ -394,7 +399,7 @@ impl App {
                     })
                     .is_some());
         let edge = matches!(self.press, Press::HeaderEdge { .. })
-            || (matches!(self.press, Press::None) && over.is_some_and(|p| self.edge_at(lanes, p)));
+            || (matches!(self.press, Press::None) && over.or(f.below).is_some_and(|p| self.edge_at(lanes, p)));
         let pan = matches!(self.press, Press::Pan { gain: None, .. })
             || (matches!(self.press, Press::None) && over.is_some_and(|p| self.pan_at(f, p).is_some()));
         // The level is dragged sideways, its thin meter up and down; its clip mark is clicked.
@@ -403,6 +408,12 @@ impl App {
             Press::None => over.and_then(|p| self.level_at(f, p).filter(|h| !h.clip.contains(p))).map(|h| h.thin()),
             _ => None,
         };
+        // A pinned level is dragged as a track's: sideways, or up and down on the thin meter.
+        let level = level.or(match self.press {
+            Press::PinLevel(held) => Some(held.drag.up),
+            Press::None => f.below.and_then(|p| self.pinned_level_at(p)),
+            _ => None,
+        });
         // On an automation lane: a point to grab, or the curve that `⌥` bends.
         let auto = over.filter(|p| lanes.contains(*p) && matches!(self.press, Press::None)).and_then(|p| {
             let row = self.auto_row_at(lanes, p)?;

@@ -217,6 +217,7 @@ impl App {
             || self.track_list.held.take().is_some()
             || self.input_menu.take().is_some()
             || self.cancel_section_drag()
+            || self.pinned_escape()
         {
         } else if self.session.previewing() {
             // The range a drag of automation moved goes back with it.
