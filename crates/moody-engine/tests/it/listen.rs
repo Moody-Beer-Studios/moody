@@ -1611,6 +1611,38 @@ fn instrument_song(kind: &str, change: impl FnOnce(&mut TrackProps), notes: &[(i
 }
 
 #[test]
+fn the_piano_repeats_a_note_and_rings_a_pedalled_chord() {
+    // At 100 bpm, in sixteenths: a note repeated in eighths over a held bass (each strike
+    // should differ a little), a chord let ring under the sustain pedal, then low octaves
+    // struck hard (where the wires' stretch and their phantom partials are heard most).
+    let mut notes: Vec<(i64, u8, u8, i64)> = vec![(0, 50, 70, 16)];
+    notes.extend((0..8).map(|k| (2 * k, 76, [74, 70, 78, 72, 76, 69, 75, 71][k as usize], 2)));
+    notes.extend([(18, 50, 80, 2), (19, 57, 76, 2), (20, 62, 78, 2), (21, 65, 82, 2), (22, 69, 90, 10)]);
+    notes.extend([(32, 38, 110, 8), (32, 50, 105, 8), (32, 57, 100, 8), (32, 62, 104, 8), (32, 65, 100, 8), (32, 69, 112, 8)]);
+    notes.extend([(44, 21, 120, 4), (44, 33, 120, 4), (48, 26, 124, 8), (48, 38, 124, 8)]);
+    let six = PPQ / 4;
+    let pedal = |at: i64, value: u16| Control { at: at * six, ch: 0, kind: ControlKind::Cc(64), value };
+    let controls = vec![pedal(17, 127), pedal(31, 0), pedal(32, 127), pedal(43, 0), pedal(48, 127)];
+    let secs = 12.0;
+    let mut s = moody_core::Session::new(Project::new());
+    s.run("track.add_instrument", serde_json::json!({ "kind": "piano" })).unwrap();
+    let mut project = s.project().clone();
+    project.props.tempo = moody_model::TempoMap::constant(100.0, 4, 4).unwrap();
+    let clip =
+        Clip::new(notes.iter().map(|&(at, key, vel, len)| Note::new(at * six, len * six - 10, key, vel)).collect(), controls);
+    let lane = project.tracks[0].lanes[0].id;
+    Op::InsertItem { lane, item: Item::new_midi(clip, 0.0, secs) }.apply(&mut project).unwrap();
+    let mut kernels = moody_engine::KernelCache::default();
+    let rack = &mut moody_engine::Rack::new(moody_engine::builtins());
+    let media = moody_engine::Media::new();
+    let plan = moody_engine::compile_in(&project, &media, RATE as f64, moody_engine::Quality::Offline, &mut kernels, rack);
+    let out = moody_engine::render(std::sync::Arc::new(plan), 0.0, secs);
+    hear("listen-instruments", "piano", &out, RATE);
+    let peak = out.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+    assert!(peak < 1.0 && rms_db(&mono(&out)) > -40.0, "peak {peak}");
+}
+
+#[test]
 fn the_drum_machine_plays_a_beat_on_the_moody_kit() {
     // Two bars at 100 bpm: kick, snare and clap, closed hats with an open one choked, a
     // fill on the toms, a crash over the next downbeat, a ride, the rim, cowbell and shaker.

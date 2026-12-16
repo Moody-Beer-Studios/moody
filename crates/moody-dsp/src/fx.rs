@@ -26,6 +26,7 @@ pub mod multi_tap;
 pub mod octaver;
 pub mod oversample;
 pub mod phaser;
+pub mod piano;
 pub mod pitch_delay;
 pub mod plate;
 mod readout;
@@ -251,7 +252,7 @@ impl Builtin {
             "amp" | "cab" => "Amp",
             "wah" => "Filter",
             "octaver" | "synth" => "Pitch",
-            "drums" | "sampler" => "Instrument",
+            "drums" | "sampler" | "piano" => "Instrument",
             "board" => "Guitar",
             "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "cloud" => "Reverb",
             "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" | "granular_delay" | "stutter" => "Delay",
@@ -344,6 +345,7 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin { name: "synth", title: "Synth", params: synth::PARAMS, make: || Box::new(synth::Synth::default()) },
     Builtin { name: "drums", title: "Drum machine", params: drums::PARAMS, make: || Box::new(drums::DrumMachine::default()) },
     Builtin { name: "sampler", title: "Sampler", params: sampler::PARAMS, make: || Box::new(sampler::Sampler::default()) },
+    Builtin { name: "piano", title: "Piano", params: piano::PARAMS, make: || Box::new(piano::Piano::default()) },
     Builtin { name: "board", title: "Pedal board", params: board::PARAMS, make: || Box::new(board::Board::empty()) },
     Builtin { name: "utility", title: "Utility", params: utility::PARAMS, make: || Box::new(utility::Utility::default()) },
     Builtin { name: "tuner", title: "Tuner", params: tuner::PARAMS, make: || Box::new(tuner::Tuner::default()) },

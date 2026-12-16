@@ -1,6 +1,7 @@
-//! The Drum machine and the Sampler, offline: notes in, sound out.
+//! The Drum machine, the Sampler and the Piano, offline: notes in, sound out.
 
 use moody_dsp::fx::drums::{self, DrumMachine, PadSpec, Sound, Voice};
+use moody_dsp::fx::piano;
 use moody_dsp::fx::sampler::{self, Sampler};
 use moody_dsp::fx::{Fx, builtin};
 use moody_dsp::midi::MidiEvent;
@@ -232,4 +233,153 @@ fn every_sound_of_every_kit_is_heard_and_dies_away() {
         assert_eq!(keys.len(), drums::PADS.min(pads.len() + kit.spare_keys().len()), "{kit:?}: a key a pad");
         assert!(pads.iter().all(|p| p.2.kit() == kit), "{kit:?}: its own voices");
     }
+}
+
+// ---- Piano ---------------------------------------------------------------------------
+
+fn piano(values: &[(u32, f64)]) -> piano::Piano {
+    let mut fx = piano::Piano::default();
+    fx.prepare(RATE, BLOCK);
+    for &(id, v) in values {
+        fx.set_param(id, v);
+    }
+    fx
+}
+
+/// Plays MIDI messages (seconds, bytes) on `fx` for `secs`.
+fn play_midi(fx: &mut dyn Fx, events: &[(f64, [u8; 3])], secs: f64) -> (Vec<f32>, Vec<f32>) {
+    let n = (secs * RATE) as usize;
+    let (mut l, mut r) = (vec![0.0f32; n], vec![0.0f32; n]);
+    let mut at = 0;
+    while at < n {
+        let len = BLOCK.min(n - at);
+        let block: Vec<MidiEvent> = events
+            .iter()
+            .filter(|(t, _)| ((t * RATE) as usize).wrapping_sub(at) < len)
+            .map(|&(t, bytes)| MidiEvent { frame: ((t * RATE) as usize - at) as u32, bytes })
+            .collect();
+        fx.notes(&block, 0);
+        fx.process(&mut l[at..at + len], &mut r[at..at + len]);
+        at += len;
+    }
+    (l, r)
+}
+
+fn mono(l: &[f32], r: &[f32]) -> Vec<f32> {
+    l.iter().zip(r).map(|(a, b)| 0.5 * (a + b)).collect()
+}
+
+/// The strongest frequency near `hz` (within 3 %), by a fine DFT over the slice.
+fn peak_near(x: &[f32], hz: f64) -> f64 {
+    let power = |f: f64| {
+        let (mut re, mut im) = (0.0, 0.0);
+        for (i, v) in x.iter().enumerate() {
+            let w = 0.5 - 0.5 * (TAU * i as f64 / x.len() as f64).cos();
+            let p = TAU * f * i as f64 / RATE;
+            re += w * *v as f64 * p.cos();
+            im += w * *v as f64 * p.sin();
+        }
+        re * re + im * im
+    };
+    (0..=240).map(|k| hz * (0.97 + 0.06 * k as f64 / 240.0)).max_by(|a, b| power(*a).total_cmp(&power(*b))).unwrap()
+}
+
+#[test]
+fn the_piano_plays_a_key_at_its_pitch_under_full_scale_and_is_silent_before() {
+    let mut fx = piano(&[(piano::ROOM, 0.0)]);
+    let (l, r) = play_midi(&mut fx, &[(0.1, [0x90, 69, 100])], 1.5);
+    assert_eq!(peak(&l[..4000]), 0.0);
+    let x = mono(&l, &r);
+    let p = peak(&x);
+    assert!(p > 0.02 && p < 0.9, "peak {p}");
+    let hz = peak_near(&x[(0.6 * RATE) as usize..(1.4 * RATE) as usize], 440.0);
+    assert!((hz - 440.0).abs() < 1.5, "{hz} Hz");
+}
+
+#[test]
+fn a_harder_strike_on_the_piano_is_louder_and_brighter() {
+    let level_and_brightness = |vel: u8| {
+        let mut fx = piano(&[(piano::ROOM, 0.0), (piano::VARIATION, 0.0)]);
+        let (l, r) = play_midi(&mut fx, &[(0.0, [0x90, 60, vel])], 0.4);
+        let x = mono(&l, &r);
+        let d: Vec<f32> = x.windows(2).map(|w| w[1] - w[0]).collect();
+        (rms(&x), rms(&d) / rms(&x))
+    };
+    let (soft, soft_bright) = level_and_brightness(40);
+    let (loud, loud_bright) = level_and_brightness(120);
+    assert!(loud > 3.0 * soft, "{soft} {loud}");
+    assert!(loud_bright > 1.3 * soft_bright, "{soft_bright} {loud_bright}");
+}
+
+#[test]
+fn the_sustain_pedal_keeps_a_released_key_sounding() {
+    let tail = |pedal: u8| {
+        let mut fx = piano(&[(piano::ROOM, 0.0)]);
+        let events = [(0.0, [0xb0, 64, pedal]), (0.01, [0x90, 55, 90]), (0.3, [0x80, 55, 64])];
+        let (l, r) = play_midi(&mut fx, &events, 1.5);
+        rms(&mono(&l, &r)[(1.0 * RATE) as usize..])
+    };
+    let (damped, held) = (tail(0), tail(127));
+    assert!(held > 20.0 * damped, "{damped} {held}");
+}
+
+#[test]
+fn the_pianos_repeated_strikes_differ_unless_variation_is_off() {
+    let strikes = |variation: f64| {
+        let mut fx = piano(&[(piano::ROOM, 0.0), (piano::NOISE, 0.0), (piano::VARIATION, variation)]);
+        let mut events = vec![];
+        for k in 0..3 {
+            let t = 0.5 * k as f64;
+            events.extend([(t, [0x90, 64, 70]), (t + 0.4, [0x80, 64, 64])]);
+        }
+        let (l, _) = play_midi(&mut fx, &events, 1.5);
+        let take = |k: usize| l[(0.5 * k as f64 * RATE) as usize..][..2400].to_vec();
+        (take(1), take(2))
+    };
+    let (a, b) = strikes(100.0);
+    assert_ne!(a, b);
+    let (a, b) = strikes(0.0);
+    // Without variation only what still rings of the last strike tells them apart.
+    let d: f32 = a.iter().zip(&b).map(|(x, y)| (x - y).abs()).sum::<f32>() / a.iter().map(|x| x.abs()).sum::<f32>();
+    assert!(d < 0.2, "{d}");
+}
+
+#[test]
+fn the_pianos_phantoms_grow_with_the_square_of_the_strike() {
+    // Longitudinal motion is driven by the square of the wires' slope: four times the
+    // amplitude gives sixteen times the force.
+    let share = |vel: u8| {
+        let render = |phantoms: f64| {
+            let mut fx = piano(&[(piano::ROOM, 0.0), (piano::NOISE, 0.0), (piano::VARIATION, 0.0), (piano::PHANTOMS, phantoms)]);
+            let (l, r) = play_midi(&mut fx, &[(0.0, [0x90, 33, vel])], 0.5);
+            mono(&l, &r)
+        };
+        let (on, off) = (render(100.0), render(0.0));
+        let d: Vec<f32> = on.iter().zip(&off).map(|(a, b)| a - b).collect();
+        20.0 * (rms(&d) / rms(&off)).log10()
+    };
+    let (soft, loud) = (share(40), share(115));
+    assert!(loud > -20.0 && loud < -6.0, "{loud} dB");
+    assert!(loud - soft > 6.0, "{soft} {loud}");
+}
+
+#[test]
+fn a_loud_piano_note_starts_sharp_when_its_wires_stretch() {
+    let start = |stretch: f64| {
+        let mut fx = piano(&[(piano::ROOM, 0.0), (piano::VARIATION, 0.0), (piano::STRETCH, stretch)]);
+        let (l, r) = play_midi(&mut fx, &[(0.0, [0x90, 48, 127])], 0.25);
+        peak_near(&mono(&l, &r)[600..], piano::key_hz(48).unwrap())
+    };
+    let cents = 1200.0 * (start(100.0) / start(0.0)).log2();
+    assert!(cents > 0.2 && cents < 10.0, "{cents} cents");
+}
+
+#[test]
+fn a_silent_piano_goes_to_sleep_and_wakes_for_the_next_key() {
+    let mut fx = piano(&[(piano::ROOM, 0.0)]);
+    let (l, _) = play_midi(&mut fx, &[(0.0, [0x90, 40, 80]), (0.2, [0x80, 40, 64])], 12.0);
+    assert!(peak(&l[..4800]) > 0.01);
+    assert_eq!(peak(&l[(11.0 * RATE) as usize..]), 0.0);
+    let (l, _) = play_midi(&mut fx, &[(0.1, [0x90, 72, 80])], 0.5);
+    assert!(peak(&l) > 0.01);
 }

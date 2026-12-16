@@ -451,7 +451,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
 pub(crate) const ALSO: &[(&str, &str)] = &[
     (
         "track.add_instrument",
-        "synth, instrument, midi track, new track, software instrument, vsti, keys, drums, drum machine, sampler",
+        "synth, instrument, midi track, new track, software instrument, vsti, keys, drums, drum machine, sampler, piano, grand piano",
     ),
     ("track.set_midi_input", "midi input, keyboard, controller, channel, midi port"),
     ("item.add_midi", "new midi item, empty item, pattern, part, region, clip"),
@@ -612,10 +612,11 @@ fn add_instrument(t: &mut Txn, a: &Args) -> Result<(), Error> {
         }
         _ => (kind == crate::drums::DRUMS).then_some(moody_dsp::fx::drums::Kit::Moody),
     };
-    if kit.is_some() || kind == crate::drums::SAMPLER {
+    if kit.is_some() || kind == crate::drums::SAMPLER || kind == crate::drums::PIANO {
         let drums = kit.is_some();
         let mut track = Track::new(match a.text("name").trim() {
             "" if drums => "Drums",
+            "" if kind == crate::drums::PIANO => "Piano",
             "" => "Sampler",
             name => name,
         });
@@ -624,7 +625,7 @@ fn add_instrument(t: &mut Txn, a: &Args) -> Result<(), Error> {
             track.props.fx = vec![crate::drums::drum_machine_with(kit.unwrap_or(moody_dsp::fx::drums::Kit::Moody))];
             track.props.drum_map = Some(crate::drums::KIT_MAP.to_string());
         } else {
-            track.props.fx = vec![FxSlot::new(FxKind::builtin(crate::drums::SAMPLER))];
+            track.props.fx = vec![FxSlot::new(FxKind::builtin(kind))];
         }
         let slot = new_track_slot(t);
         t.view.selection.tracks = [track.id].into();

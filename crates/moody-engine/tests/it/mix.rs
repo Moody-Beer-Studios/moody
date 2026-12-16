@@ -421,7 +421,7 @@ fn an_fx_keeps_its_state_across_edits_and_hears_a_new_setting_without_a_reset() 
 #[test]
 fn every_built_in_renders_in_a_chain() {
     // The Drum machine and the Sampler play notes only: the listening pack hears them.
-    for b in moody_engine::BUILTINS.iter().filter(|b| !matches!(b.name, "drums" | "sampler")) {
+    for b in moody_engine::BUILTINS.iter().filter(|b| !matches!(b.name, "drums" | "sampler" | "piano")) {
         let mut mix = Mix::new();
         // Noise has no pitch for the synth to play: its dry sound shows it passes.
         let params: &[(&str, f64)] = if b.name == "synth" { &[("dry", 100.0)] } else { &[] };

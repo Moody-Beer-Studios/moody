@@ -1106,11 +1106,13 @@ impl App {
                 let drums =
                     Choice::new("Drum machine", moody_core::drums::DRUMS).noted("Moody's own: 16 pads, the Moody kit or samples");
                 let sampler = Choice::new("Sampler", moody_core::drums::SAMPLER).noted("Moody's own: one sound over the keys");
+                let piano = Choice::new("Piano", moody_core::drums::PIANO)
+                    .noted("Moody's own: a grand modelled from its strings, no samples");
                 let kits = moody_dsp::fx::drums::Kit::ALL[1..].iter().map(|k| {
                     Choice::new(format!("Drum machine, {}", k.title()), format!("{}:{}", moody_core::drums::DRUMS, k.name()))
                         .noted(k.about())
                 });
-                let own = [drums].into_iter().chain(kits).chain([sampler, modular, sequencer, none]);
+                let own = [piano, drums].into_iter().chain(kits).chain([sampler, modular, sequencer, none]);
                 Some(self.plugins.instruments().into_iter().map(|e| instrument_choice(e, "")).chain(own).collect())
             }
             ("automation.add" | "automation.set_target", "target") => Some(self.automation_choices()),
