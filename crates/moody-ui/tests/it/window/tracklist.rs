@@ -353,3 +353,52 @@ fn a_row_is_dragged_into_a_folder_and_back_out_as_a_header_is() {
     rig.release(a.rect.left_top() + vec2(40.0, 1.0), NONE);
     assert_eq!(names(&rig), s(&[("c", 0), ("a", 0), ("b", 1), ("d", 0)]));
 }
+
+#[test]
+fn selecting_a_row_brings_its_track_into_sight_in_the_timeline_by_the_least_scroll() {
+    let names: Vec<String> = (1..=24).map(|n| format!("t{n}")).collect();
+    let mut rig = Rig::with_tracks("track-list-reveal", &names.iter().map(String::as_str).collect::<Vec<_>>());
+    rig.key(Key::T, CTRL);
+    // Where the row of track `n` is in the lanes, as scrolled: its top and its bottom.
+    let span = |rig: &Rig, n: usize| {
+        let l = rig.app.layout();
+        let (top, h) = l.rows[n];
+        (l.lanes.top() + top - l.scroll_y, l.lanes.top() + top + h - l.scroll_y)
+    };
+    let lanes = rig.app.layout().lanes;
+    assert!(span(&rig, 23).0 > lanes.bottom(), "the last track is out of sight");
+    // The last row: scrolled just far enough that its lower edge is the lanes'.
+    let row = layout(&rig).rows[23].rect;
+    assert!(layout(&rig).rect.contains(row.center()), "the list shows its last row");
+    rig.click(row.center(), NONE);
+    assert_eq!(selected(&rig), [rig.track_ids()[23]].into());
+    assert!((span(&rig, 23).1 - lanes.bottom()).abs() < 0.5, "{:?} {lanes:?}", span(&rig, 23));
+    // One in sight: nothing moves.
+    let scroll = rig.app.layout().scroll_y;
+    let in_sight = (0..24).find(|n| span(&rig, *n).0 > lanes.top() + 1.0).unwrap();
+    rig.wait(1.0);
+    rig.click(layout(&rig).rows[in_sight].rect.center(), NONE);
+    assert_eq!(rig.app.layout().scroll_y, scroll);
+    // One above: its top becomes the lanes'.
+    rig.wait(1.0);
+    rig.click(layout(&rig).rows[1].rect.center(), NONE);
+    assert!((span(&rig, 1).0 - lanes.top()).abs() < 0.5);
+    // With ⇧ the row clicked is the one brought into sight.
+    rig.wait(1.0);
+    rig.click(layout(&rig).rows[20].rect.center(), SHIFT);
+    assert_eq!(selected(&rig).len(), 20);
+    assert!((span(&rig, 20).1 - lanes.bottom()).abs() < 0.5);
+}
+
+#[test]
+fn a_row_inside_a_folded_folder_is_selected_without_scrolling_or_unfolding() {
+    let mut rig = tree("track-list-reveal-folded");
+    let ids = rig.track_ids();
+    rig.app.session_mut().run("track.toggle_folded", json!({ "track": ids[0].to_string() })).unwrap();
+    rig.key(Key::T, CTRL);
+    let (rows, scroll) = (shown(&rig), rig.app.layout().scroll_y);
+    assert_eq!(rows.len(), 2, "the folder is folded");
+    rig.click(layout(&rig).rows[1].rect.center(), NONE);
+    assert_eq!(selected(&rig), [ids[1]].into());
+    assert_eq!((shown(&rig), rig.app.layout().scroll_y), (rows, scroll));
+}

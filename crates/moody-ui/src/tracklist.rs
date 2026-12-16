@@ -9,7 +9,7 @@ use crate::app::App;
 use crate::field::{TextField, Typed};
 use crate::gestures::Kind;
 use crate::gestures::tracklist as places;
-use crate::kit::Icon;
+use crate::kit::{Icon, State};
 use crate::pointer::Part;
 use crate::scroll::Axis;
 use crate::timeline::header::{DropShown, HeaderDrop};
@@ -21,7 +21,8 @@ use std::collections::BTreeSet;
 pub(crate) const COMMAND: &str = "view.toggle_track_list";
 
 const TITLE_H: f32 = 36.0;
-const CHIP_H: f32 = 22.0;
+/// A chip is the kit's word button, as high as a panel's.
+const CHIP_H: f32 = crate::panel::BUTTON_H;
 const CHIP_GAP: f32 = 4.0;
 const HEAD_H: f32 = 24.0;
 const ROW_H: f32 = 24.0;
@@ -30,7 +31,9 @@ const PAD: f32 = 8.0;
 /// How far a track inside a folder is set in, a step a level.
 const INDENT: f32 = 14.0;
 const EYE: egui::Vec2 = vec2(22.0, 20.0);
-const CHIP_FONT: f32 = 11.0;
+const CHIP_FONT: f32 = crate::kit::button::TEXT_BUTTON_FONT;
+/// The colour bar before a name: as wide as a header's, and square as it is.
+const BAR: egui::Vec2 = vec2(4.0, 14.0);
 const FIELD_H: f32 = 24.0;
 
 pub(crate) struct TrackList {
@@ -38,6 +41,8 @@ pub(crate) struct TrackList {
     rect: Rect,
     scroll: f32,
     hover: Option<Pos2>,
+    /// The button is down since a press in the list: what is under the pointer is pressed.
+    down: bool,
     /// How wide each chip's text was drawn, by its text: the layout has no fonts to ask.
     widths: Vec<(String, f32)>,
     /// What the rows are narrowed to: the tracks whose name has it, and the folders above
@@ -72,6 +77,7 @@ impl Default for TrackList {
             rect: Rect::NOTHING,
             scroll: 0.0,
             hover: None,
+            down: false,
             widths: Vec::new(),
             filter: TextField::default(),
             filtering: false,
@@ -212,7 +218,7 @@ impl App {
         let rect = ui.max_rect();
         self.track_list.rect = rect;
         let pointer = self.pointer_in(Part::Left, rect);
-        self.track_list.hover = pointer.over;
+        (self.track_list.hover, self.track_list.down) = (pointer.over, pointer.down);
         let painter = ui.painter();
         self.track_list.widths = (self.track_list_chips().into_iter())
             .map(|(_, text)| {
@@ -375,6 +381,14 @@ impl App {
             self.session.view_mut().selection.tracks = [track].into();
             self.track_anchor = Some(track);
         }
+        // What was selected here is brought into sight in the timeline: its own row and the
+        // rows under it. A track inside a folded folder has no row there, and the folder
+        // stays folded.
+        if self.session.view().selection.tracks.contains(&track)
+            && let Some(row) = self.track_rows().into_iter().find(|row| row.track == track)
+        {
+            self.reveal_row(row.top, row.total());
+        }
     }
 
     /// While the filter has the keys, all typing goes to it and no key binding runs:
@@ -417,27 +431,21 @@ impl App {
             (n, h) => format!("{n} tracks · {h} hidden"),
         };
         painter.text(pos2(rect.right() - 10.0, mid), Align2::RIGHT_CENTER, count, FontId::proportional(11.0), t.faint);
-        // The chips: lit as the foot is, the one last shown.
+        // The chips: the kit's word buttons, the one last shown lit. A row held is no press
+        // on what it is dragged over.
+        let down = self.track_list.down && self.track_list.held.is_none();
+        let state = |r: Rect| State::at(r, self.track_list.hover, down);
         for (chip, text, r) in &layout.chips {
-            let lit = self.chip_lit(*chip);
-            let fill = match (lit, over(*r)) {
-                (true, _) => t.accent.gamma_multiply(0.22),
-                (false, true) => t.button_hover,
-                (false, false) => t.button,
-            };
-            painter.rect_filled(*r, CHIP_H * 0.5, fill);
-            let ink = if lit { t.accent } else { t.dim };
-            let room = r.width() - 12.0;
-            let galley = crate::scroll::fitted(&painter, text, FontId::proportional(CHIP_FONT), ink, room);
-            painter.galley(r.center() - galley.size() * 0.5, galley, ink);
+            crate::kit::button::text(&painter, t, *r, text, state(*r), self.chip_lit(*chip));
         }
-        // The filter: the accent's outline and a caret while it has the keys.
+        // The filter: a dim line under the pointer, the accent's and a caret while it has
+        // the keys.
         let (field, typing) = (layout.filter, self.track_list.filtering);
         let at = pos2(field.left() + 8.0, field.center().y);
         let clip = painter.with_clip_rect(rect);
         let filter = (&self.track_list.filter, typing);
         let text = (at, FontId::proportional(12.0));
-        crate::kit::value::filter(&clip, t, field, crate::kit::value::LIST_R, filter, "Filter tracks", text);
+        crate::kit::value::filter_at(&clip, t, field, crate::kit::value::LIST_R, filter, state(field), "Filter tracks", text);
         // The headings, over the global lanes and over the tracks with the eye's column.
         let small = FontId::proportional(10.0);
         let eye_x = rect.right() - PAD - EYE.x * 0.5;
@@ -451,13 +459,12 @@ impl App {
         let shown_lanes = self.shown_lanes();
         for (lane, row, eye) in &layout.lanes {
             let shown = shown_lanes.has(*lane);
-            let bar = Rect::from_center_size(pos2(row.left() + 12.0, row.center().y), vec2(4.0, 14.0));
-            painter.rect_filled(bar, 2.0, if shown { t.dim } else { t.line });
+            let bar = Rect::from_center_size(pos2(row.left() + 12.0, row.center().y), BAR);
+            painter.rect_filled(bar, 0.0, if shown { t.dim } else { t.line });
             let ink = if shown { t.text } else { t.faint };
             let at = pos2(bar.right() + 8.0, row.center().y);
             painter.text(at, Align2::LEFT_CENTER, lane.title(), FontId::proportional(12.0), ink);
-            let state = if over(*eye) { crate::kit::State::Hover } else { crate::kit::State::Rest };
-            crate::kit::button::eye(&painter, t, *eye, 14.0, shown, state);
+            crate::kit::button::eye(&painter, t, *eye, 14.0, shown, State::hovered(*eye, self.track_list.hover));
         }
         // The rows: the colour, the name set in by its depth, faint when out of sight, the eye.
         let flat = project.tracks_flat();
@@ -473,9 +480,9 @@ impl App {
             }
             let colour = t.track_colour(&flat, n);
             let x = row.rect.left() + 10.0 + INDENT * row.depth as f32;
-            let bar = Rect::from_center_size(pos2(x + 2.0, row.rect.center().y), vec2(4.0, 14.0));
+            let bar = Rect::from_center_size(pos2(x + 2.0, row.rect.center().y), BAR);
             let colour = egui::Color32::from_rgb(colour[0], colour[1], colour[2]);
-            painter.rect_filled(bar, 2.0, if row.shown { colour } else { colour.gamma_multiply(0.4) });
+            painter.rect_filled(bar, 0.0, if row.shown { colour } else { colour.gamma_multiply(0.4) });
             let ink = if row.shown { t.text } else { t.faint };
             let room = row.eye.left() - 6.0 - (bar.right() + 8.0);
             let renaming = self
@@ -491,8 +498,7 @@ impl App {
                 let name = crate::scroll::fitted(&painter, &track.props.name, FontId::proportional(12.0), ink, room);
                 painter.galley(pos2(bar.right() + 8.0, row.rect.center().y - name.size().y * 0.5), name, ink);
             }
-            let state = if over(row.eye) { crate::kit::State::Hover } else { crate::kit::State::Rest };
-            crate::kit::button::eye(&painter, t, row.eye, 14.0, row.shown, state);
+            crate::kit::button::eye(&painter, t, row.eye, 14.0, row.shown, State::hovered(row.eye, self.track_list.hover));
         }
         // Where a dragged row would go: a line between rows, set in to its depth, or the
         // folder it would go into, outlined.
