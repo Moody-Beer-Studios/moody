@@ -604,9 +604,16 @@ fn add_instrument(t: &mut Txn, a: &Args) -> Result<(), Error> {
         t.view.selection.tracks = [first, second].into();
         return Ok(());
     }
-    // Moody's own Drum machine, with the Moody kit; its pads are its drum map.
-    if kind == crate::drums::DRUMS || kind == crate::drums::SAMPLER {
-        let drums = kind == crate::drums::DRUMS;
+    // Moody's own Drum machine, with the Moody kit or another ("drums:boom"); its pads are
+    // its drum map.
+    let kit = match kind.split_once(':') {
+        Some((crate::drums::DRUMS, name)) => {
+            Some(moody_dsp::fx::drums::Kit::of(name).ok_or_else(|| Error::Refused(format!("there is no kit \"{name}\"")))?)
+        }
+        _ => (kind == crate::drums::DRUMS).then_some(moody_dsp::fx::drums::Kit::Moody),
+    };
+    if kit.is_some() || kind == crate::drums::SAMPLER {
+        let drums = kit.is_some();
         let mut track = Track::new(match a.text("name").trim() {
             "" if drums => "Drums",
             "" => "Sampler",
@@ -614,7 +621,7 @@ fn add_instrument(t: &mut Txn, a: &Args) -> Result<(), Error> {
         });
         track.props.midi_in = Some(MidiIn::default());
         if drums {
-            track.props.fx = vec![crate::drums::drum_machine()];
+            track.props.fx = vec![crate::drums::drum_machine_with(kit.unwrap_or(moody_dsp::fx::drums::Kit::Moody))];
             track.props.drum_map = Some(crate::drums::KIT_MAP.to_string());
         } else {
             track.props.fx = vec![FxSlot::new(FxKind::builtin(crate::drums::SAMPLER))];

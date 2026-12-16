@@ -6,7 +6,7 @@ use crate::actions::{ActionDef, GLOBAL, TIMELINE, always, edit};
 use crate::args::{Args, Param};
 use crate::mix::{chain_of, find_fx, set_chain};
 use crate::session::{Session, Txn};
-use moody_dsp::fx::drums::{MOODY_KIT, PADS, SPARE_KEYS, Voice};
+use moody_dsp::fx::drums::{Kit, PADS, Voice};
 use moody_model::{Clip, FxKind, FxSlot, Item, MidiIn, Note, Op, PPQ, Pad, PadSound, Track, TrackSlot};
 
 /// What `track.add_instrument` and the document call the Drum machine and the Sampler.
@@ -24,6 +24,7 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("drums.fill_pads", "drop samples, drum machine, pads, kit, load samples"),
     ("drums.pad_to_track", "multi out, separate out, own track, individual output, pad out, routing"),
     ("drums.pad_to_kit", "back to kit, multi out, own track, pad out"),
+    ("drums.set_kit", "kit, drum kit, load kit, analog, boom, punch, tick, classic drum machine, preset"),
     ("item.slice_to_pads", "slice, chop, drum machine, pads, beat, loop, transients, sampler, mpc"),
 ];
 
@@ -35,6 +36,8 @@ pub(crate) fn actions() -> Vec<ActionDef> {
     ];
     const SLICE: &[Param] =
         &[Param::text("folder", "The project's folder, where the paths of its files start; the window gives it", Some(""))];
+    const KIT: &[Param] =
+        &[Param::text("fx", "A Drum machine's id", None), Param::text("kit", "The kit: moody, boom, punch or tick", None)];
     const FX_PAD: [Param; 2] = [Param::text("fx", "A Drum machine's id", None), Param::num("pad", "The pad, from 1 to 16", None)];
     const SOUND: &[Param] = &[
         FX_PAD[0],
@@ -58,15 +61,22 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         edit("drums.fill_pads", "Put sound files on a drum machine's pads", GLOBAL, FILL, always, fill_pads),
         edit("drums.pad_to_track", "Play a pad on a track of its own", GLOBAL, &FX_PAD, always, pad_to_track),
         edit("drums.pad_to_kit", "Play a pad in its kit again", GLOBAL, &FX_PAD, always, pad_to_kit),
+        edit("drums.set_kit", "Load a kit into a drum machine", GLOBAL, KIT, always, set_kit),
         edit("item.slice_to_pads", "Slice to a drum machine", TIMELINE, SLICE, has_audio, slice_to_pads),
     ]
 }
 
 /// The pads a new Drum machine starts with: the Moody kit, then empty pads.
 pub fn moody_kit() -> Vec<Pad> {
-    let mut pads: Vec<Pad> = MOODY_KIT
-        .iter()
-        .map(|&(key, name, voice, choke)| Pad {
+    kit_pads(Kit::Moody)
+}
+
+/// The pads of `kit`, then empty pads to 16.
+pub fn kit_pads(kit: Kit) -> Vec<Pad> {
+    let mut pads: Vec<Pad> = kit
+        .pads()
+        .into_iter()
+        .map(|(key, name, voice, choke)| Pad {
             key,
             name: name.into(),
             sound: Some(PadSound::Voice(voice.name().into())),
@@ -75,7 +85,7 @@ pub fn moody_kit() -> Vec<Pad> {
         })
         .collect();
     let first = pads.len();
-    pads.extend(SPARE_KEYS.iter().enumerate().map(|(i, &key)| Pad {
+    pads.extend(kit.spare_keys().into_iter().enumerate().map(|(i, key)| Pad {
         key,
         name: format!("Pad {}", first + i + 1),
         sound: None,
@@ -102,7 +112,12 @@ pub fn pads_of(slot: &FxSlot) -> Vec<Pad> {
 
 /// A new slot of the Drum machine, with the Moody kit.
 pub fn drum_machine() -> FxSlot {
-    FxSlot { pads: moody_kit(), ..FxSlot::new(FxKind::builtin(DRUMS)) }
+    drum_machine_with(Kit::Moody)
+}
+
+/// A new slot of the Drum machine, with `kit`.
+pub fn drum_machine_with(kit: Kit) -> FxSlot {
+    FxSlot { pads: kit_pads(kit), ..FxSlot::new(FxKind::builtin(DRUMS)) }
 }
 
 /// The sound a pad's `sound` argument names.
@@ -319,6 +334,29 @@ fn slice_to_pads(t: &mut Txn, a: &Args) -> Result<(), Error> {
 /// kit's, which hears the kit's MIDI (`MidiIn::track`) and has a Drum machine of that pad
 /// alone, its values too: its own fader, fx and sends. The kit passes the pad's notes on
 /// instead of playing them.
+/// Every pad of the machine becomes the kit's, its values as new; a pad that played on a
+/// track of its own takes that track away. The drum grid's rows follow the pads' names.
+fn set_kit(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let name = a.text("kit").trim().to_lowercase();
+    let chosen = Kit::of(&name).ok_or_else(|| {
+        let kits: Vec<&str> = Kit::ALL.iter().map(|k| k.name()).collect();
+        Error::Refused(format!("there is no kit \"{name}\" ({})", kits.join(", ")))
+    })?;
+    let (chain, at, mut fx) = kit(t, a)?;
+    let own: Vec<_> = pads_of(&fx[at]).iter().filter_map(|p| p.out).collect();
+    fx[at].pads = kit_pads(chosen);
+    if let FxKind::Builtin { params, .. } = &mut fx[at].kind {
+        params.retain(|k, _| !k.starts_with("pad"));
+    }
+    set_chain(t, chain, fx)?;
+    for id in own {
+        if t.project().track(id).is_some() {
+            t.apply(Op::RemoveTrack(id))?;
+        }
+    }
+    Ok(())
+}
+
 /// The pad plays in its kit again, and the track it played on goes (undo brings it back).
 fn pad_to_kit(t: &mut Txn, a: &Args) -> Result<(), Error> {
     let mut out = None;

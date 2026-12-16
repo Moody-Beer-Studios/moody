@@ -342,7 +342,7 @@ pub struct ParamsLayout {
 /// The buttons of a Drum machine's selected pad: what it plays and where.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PadTool {
-    /// A sound of the Moody kit, chosen in the palette.
+    /// A sound one of Moody's kits makes, chosen in the palette.
     Kit,
     /// A sound file, chosen in the system's chooser.
     Sample,
@@ -1081,10 +1081,14 @@ impl App {
                 let known = moody_dsp::fx::builtin_or_node(name)?;
                 Some(known.params.iter().map(|d| Choice::new(d.title, d.name).noted(&format!("of {}", known.title))).collect())
             }
-            // What a pad plays: a voice of the Moody kit, or nothing. A file comes by a drop.
+            // What a pad plays: a voice of one of Moody's kits, or nothing. A file comes by a drop.
             ("drums.set_pad_sound", "sound") => {
-                let voices = moody_dsp::fx::drums::Voice::ALL.iter().map(|v| Choice::new(v.title(), v.name()).noted("Moody kit"));
+                let voices =
+                    moody_dsp::fx::drums::Voice::ALL.iter().map(|v| Choice::new(v.title(), v.name()).noted(v.kit().title()));
                 Some(voices.chain([Choice::new("None", "none").noted("an empty pad")]).collect())
+            }
+            ("drums.set_kit", "kit") => {
+                Some(moody_dsp::fx::drums::Kit::ALL.iter().map(|k| Choice::new(k.title(), k.name()).noted(k.about())).collect())
             }
             ("drums.set_pad_choke", "choke") => {
                 let groups = (1..=4).map(|n| Choice::new(format!("Group {n}"), n.to_string()).noted("a hit cuts the others"));
@@ -1102,7 +1106,11 @@ impl App {
                 let drums =
                     Choice::new("Drum machine", moody_core::drums::DRUMS).noted("Moody's own: 16 pads, the Moody kit or samples");
                 let sampler = Choice::new("Sampler", moody_core::drums::SAMPLER).noted("Moody's own: one sound over the keys");
-                let own = [drums, sampler, modular, sequencer, none];
+                let kits = moody_dsp::fx::drums::Kit::ALL[1..].iter().map(|k| {
+                    Choice::new(format!("Drum machine, {}", k.title()), format!("{}:{}", moody_core::drums::DRUMS, k.name()))
+                        .noted(k.about())
+                });
+                let own = [drums].into_iter().chain(kits).chain([sampler, modular, sequencer, none]);
                 Some(self.plugins.instruments().into_iter().map(|e| instrument_choice(e, "")).chain(own).collect())
             }
             ("automation.add" | "automation.set_target", "target") => Some(self.automation_choices()),

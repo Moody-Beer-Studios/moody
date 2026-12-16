@@ -361,6 +361,8 @@ const DRUM_PAD: &[&str] = &[
     "drums.pad_to_kit",
     "-",
     "drums.clear_pad",
+    "-",
+    "drums.set_kit",
 ];
 const PLUGIN: &[&str] = &[crate::commands::OPEN_EDITOR, "-", "fx.toggle_bypass", "-", "fx.remove"];
 /// What a selected note's menu does, the Editor menu's lines for notes.
