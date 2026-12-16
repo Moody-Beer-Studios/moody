@@ -475,6 +475,17 @@ fn an_item_opened_while_playing_stays_in_view_when_the_playhead_is_elsewhere() {
         let e = rig.editor();
         assert!(e.time_at(e.notes.left()) <= 0.0 + 1e-9, "the item is in view, not the playhead at {}", rig.cursor());
     }
+    // Once it plays into sight it is followed again.
+    rig.click(rig.on_ruler(0.5, 0.15), CMD);
+    rig.wait(0.05);
+    let e = rig.editor();
+    let past = e.time_at(e.notes.right()) + 0.5;
+    while rig.cursor() < past {
+        rig.wait(0.2);
+    }
+    let e = rig.editor();
+    let x = e.x_of(rig.cursor());
+    assert!(x >= e.notes.left() && x <= e.notes.right(), "the view paged on: the playhead is at {x} of {:?}", e.notes);
     // Put somewhere by hand, the playhead is followed again.
     rig.click(rig.on_ruler(6.0 * BAR, 0.15), CMD);
     rig.wait(0.05);
