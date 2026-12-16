@@ -21,12 +21,14 @@ pub struct Pinch {
 #[derive(Clone, Default)]
 struct Zoom {
     factor: Arc<Mutex<Option<f32>>>,
+    #[cfg(any(target_os = "linux", test))]
     repaint: Option<egui::Context>,
 }
 
 impl Zoom {
     /// The fingers' spread went from `from` to `to` (as the system says it, relative to where
     /// they started).
+    #[cfg(any(target_os = "linux", test))]
     fn spread(&self, from: f64, to: f64) {
         if from <= 0.0 || to <= 0.0 || from == to {
             return;
@@ -48,9 +50,9 @@ impl Zoom {
 impl Pinch {
     /// Starts reading pinches over the main window, where the system has them for us.
     pub fn listen(cc: &eframe::CreationContext<'_>) -> Self {
-        let zoom = Zoom { factor: Arc::default(), repaint: Some(cc.egui_ctx.clone()) };
         #[cfg(target_os = "linux")]
         {
+            let zoom = Zoom { factor: Arc::default(), repaint: Some(cc.egui_ctx.clone()) };
             let reader = match linux::Reader::start(cc, zoom.clone()) {
                 Ok(reader) => reader,
                 Err(why) => {
@@ -60,8 +62,12 @@ impl Pinch {
             };
             Self { zoom, reader }
         }
+        // Elsewhere winit hands a pinch on itself, or there is none.
         #[cfg(not(target_os = "linux"))]
-        Self { zoom }
+        {
+            let _ = cc;
+            Self::default()
+        }
     }
 
     /// Hands the frame what the fingers did since the last one.
