@@ -514,6 +514,10 @@ pub struct App {
     pub(crate) waiting: crate::reports::Waiting,
     /// Where the playhead was when playback or recording last started: Enter goes back to it.
     play_origin: Option<f64>,
+    /// `sought` as a stop that went back to `play_origin` left it: a view the playhead left
+    /// that way shows it near its left edge, ready to play again (not near the right one,
+    /// as for a step back).
+    pub(crate) returned: Option<u64>,
 
     // The camera and gesture state, as tuned in the feel spike.
     pub(crate) pps: f64,
@@ -815,6 +819,7 @@ impl App {
             heard: (0.0, Instant::now()),
             hold_until: None,
             play_origin: None,
+            returned: None,
             message: String::new(),
             pps: 60.0,
             scroll_t: 0.0,

@@ -336,6 +336,59 @@ fn a_playhead_leaving_the_view_to_the_left_pages_back_to_the_right_edge() {
 }
 
 #[test]
+fn a_stop_that_goes_back_out_of_sight_shows_the_playhead_near_the_left_edge() {
+    let mut rig = Rig::simulated("stop-back-left", vec![wav("stop-back-left.wav")]);
+    let share = |rig: &Rig| {
+        let l = rig.app.layout();
+        (rig.app.session().view().cursor - l.scroll_t) * l.pps / l.lanes.width() as f64
+    };
+    let l = rig.app.layout();
+    let from = l.scroll_t + 0.5 * l.lanes.width() as f64 / l.pps;
+    rig.playhead_to(from);
+    rig.key(Key::Space, NONE);
+    while rig.app.layout().scroll_t <= from {
+        rig.wait(0.2);
+    }
+    rig.key(Key::Space, NONE);
+    rig.frame(vec![], NONE);
+    assert!((rig.app.session().view().cursor - from).abs() < 1e-6);
+    assert!(share(&rig) > 0.0 && share(&rig) < 0.1, "near the left edge, at {}", share(&rig));
+}
+
+#[test]
+fn previous_section_while_playing_steps_back_past_the_section_it_is_in() {
+    let mut rig = Rig::simulated("section-back-playing", vec![wav("section-back-playing.wav")]);
+    for (name, bar) in [("A", 1), ("B", 3), ("C", 5)] {
+        rig.app.session_mut().run("section.add", serde_json::json!({ "name": name, "at_bar": bar, "bars": 2 })).unwrap();
+    }
+    let (a, b, c) = (section_start(&rig, 0), section_start(&rig, 1), section_start(&rig, 2));
+    // Each step a second after the last, well past the grace: the playhead has moved on.
+    let step = |rig: &mut Rig| {
+        rig.wait(1.0);
+        rig.key(Key::OpenBracket, ALT);
+        rig.wait(0.02);
+        rig.cursor() - 0.02
+    };
+    rig.playhead_to(c);
+    rig.key(Key::Space, NONE);
+    let at = step(&mut rig);
+    assert!((at - c).abs() < 0.01, "first to the start of the section it is in: {at}");
+    // Within the grace a step back counts the playhead as still on that start.
+    rig.key(Key::OpenBracket, ALT);
+    rig.wait(0.02);
+    assert!((rig.cursor() - 0.02 - b).abs() < 0.01, "then on to the one before: {}", rig.cursor());
+    rig.key(Key::OpenBracket, ALT);
+    rig.wait(0.02);
+    assert!((rig.cursor() - 0.02 - a).abs() < 0.01, "and the one before that: {}", rig.cursor());
+}
+
+fn section_start(rig: &Rig, n: usize) -> f64 {
+    let mut starts: Vec<f64> = rig.app.session().project().props.sections.iter().map(|s| s.start).collect();
+    starts.sort_by(f64::total_cmp);
+    starts[n]
+}
+
+#[test]
 fn a_playing_track_shows_its_output_level_and_a_muted_one_none() {
     let paths = vec![flat("meter-loud.wav", 0.25), flat("meter-muted.wav", 0.5)];
     let mut rig = Rig::simulated("meter-play", paths);

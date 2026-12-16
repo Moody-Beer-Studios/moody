@@ -292,8 +292,9 @@ Rules that make it feel right:
   adds to what was selected; without them the band replaces it.
 - During playback the view follows the playhead by **paging**: it stays still and jumps when
   the playhead nears the right edge, and the playhead comes in near the left one. Where the
-  playhead leaves to the left, it comes in near the right edge, never before time zero. It
-  never glides.
+  playhead leaves to the left, it comes in near the right edge, never before time zero; but
+  when a stop takes it back out of sight, near the left edge, so that playing again does not
+  page at once. It never glides.
 - Following stops only when a scroll or zoom *ends* with the playhead off screen or past the
   paging line, and resumes as soon as the playhead is back inside, or on play, or when the
   playhead is placed. Scrolling back to earlier material during playback is never fought.

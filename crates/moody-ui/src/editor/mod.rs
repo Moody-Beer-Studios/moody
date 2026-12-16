@@ -939,6 +939,10 @@ impl App {
         self.fit_editor_rows(&layout, item);
         self.editor.fitted = Some(item.id);
         self.editor.pitch_fitted = None;
+        // Opened on an item, the view stays on it: while playing it pages to the playhead
+        // only when the playhead is in sight, as after a scroll.
+        self.editor.scrolled = true;
+        self.editor.last = None;
     }
 
     /// Puts the item's pitches in the middle of a piano roll, and a drum grid at its first
@@ -1001,8 +1005,8 @@ impl App {
     /// playing when the playhead leaves it or passes the line near its right edge, and
     /// stopped when the playhead is moved out of sight. Scrolling or zooming the playhead
     /// out of sight switches that off, so that earlier notes can be looked at while the
-    /// song goes on; moving the playhead, starting to play or scrolling it back into sight
-    /// switches it on again.
+    /// song goes on, and so does opening an item elsewhere; moving the playhead, starting
+    /// to play or the playhead back in sight, by a scroll or as it plays, switches it on again.
     ///
     /// A press holds the view still, as the timeline's, and for a moment after it is let
     /// go; a page it held back is made then, if the playhead is still out of sight.
@@ -1019,7 +1023,8 @@ impl App {
         let width = layout.notes.width();
         let line = layout.notes.left() + width * 0.95;
         let out = x >= line || x < layout.notes.left();
-        if std::mem::take(&mut self.editor.scrolled) {
+        // Back in sight, the playhead is followed again, however it got there.
+        if std::mem::take(&mut self.editor.scrolled) || !out {
             self.editor.follow = !out;
         }
         // The user put the playhead somewhere, or set it going: that is where to look.
@@ -1034,7 +1039,9 @@ impl App {
         if wanted && !paused {
             // Leaving to the right the playhead comes in near the left edge; leaving to the
             // left, near the right one, and never before time zero.
-            let part = if x < layout.notes.left() && !self.playing { 0.9 } else { 0.05 };
+            // Gone back by a stop, near the left edge, where the next play would not page.
+            let stop = self.returned == Some(self.sought);
+            let part = if x < layout.notes.left() && !self.playing && !stop { 0.9 } else { 0.05 };
             self.editor.scroll_t = (now - part * width as f64 / self.editor.pps).max(0.0);
         }
         self.editor.last = Some((now, self.playing, self.sought));
