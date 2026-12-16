@@ -68,6 +68,9 @@ fn moved_files_open_offline_drawn_and_listed_so_and_a_folder_dropped_on_the_list
     let mut rig = Rig::reopen(&format!("{test}-reopened"), &document);
     assert_eq!(rig.app.offline().len(), 2);
     assert!(rig.app.message().starts_with("2 audio files are offline"), "{}", rig.app.message());
+    // The items say so, and are not drawn as silence.
+    let said = rig.texts_in(rig.item_rect(0, 0));
+    assert!(said.iter().any(|t| t == "kick · offline"), "{said:?}");
     // Media files is a window: it does not open by itself. The status line says how many
     // are offline, and a click there opens it.
     assert!(!rig.app.media_shown());
@@ -76,8 +79,6 @@ fn moved_files_open_offline_drawn_and_listed_so_and_a_folder_dropped_on_the_list
     rig.click(piece.center(), NONE);
     assert!(rig.app.media_shown());
     assert_eq!(rig.app.layout().status_piece("offline"), None, "said in the window while it is open");
-    // The items say so, and are not drawn as silence.
-    assert!(rig.texts_in(rig.item_rect(0, 0)).iter().any(|t| t == "kick · offline"), "{:?}", rig.texts_in(rig.item_rect(0, 0)));
     let list = rig.texts_in(rig.media().list);
     assert!(list.iter().filter(|t| t.contains("offline: not found")).count() == 2, "{list:?}");
 

@@ -51,8 +51,10 @@ pub(crate) struct Theme {
     pub strip: Color32,
     pub groove: Color32,
     pub cap: Color32,
-    /// A frozen track (T-7): its freeze button and the frost over its items.
+    /// A frozen track (T-7): its snowflake and its marks.
     pub frozen: Color32,
+    /// The stripes over a frozen track's items.
+    pub frozen_hatch: Color32,
     /// What a button stands on: at rest, under the pointer, and pressed (`kit/state.rs`).
     pub button: Color32,
     pub button_hover: Color32,
@@ -97,7 +99,7 @@ pub(crate) struct Theme {
 
 /// The tokens that are colours, in the order of the built-in files.
 #[cfg(test)]
-const COLOURS: [&str; 49] = [
+const COLOURS: [&str; 50] = [
     "bg",
     "panel",
     "lane",
@@ -123,6 +125,7 @@ const COLOURS: [&str; 49] = [
     "groove",
     "cap",
     "frozen",
+    "frozen_hatch",
     "button",
     "button_hover",
     "button_press",
@@ -213,6 +216,7 @@ impl Theme {
             "groove" => &mut self.groove,
             "cap" => &mut self.cap,
             "frozen" => &mut self.frozen,
+            "frozen_hatch" => &mut self.frozen_hatch,
             "button" => &mut self.button,
             "button_hover" => &mut self.button_hover,
             "button_press" => &mut self.button_press,
@@ -264,6 +268,26 @@ impl Theme {
     pub fn wave(&self, colour: Color32) -> Color32 {
         let mix = |a: u8, b: u8| (a as f32 * (1.0 - self.wave_ink) + b as f32 * self.wave_ink) as u8;
         Color32::from_rgb(mix(colour.r(), self.text.r()), mix(colour.g(), self.text.g()), mix(colour.b(), self.text.b()))
+    }
+
+    /// An item's colours in the lanes (the Proposal's `.tit`): the track's `colour` over the
+    /// lane. `quiet` is a muted item, or one on a muted track: grey and faint.
+    pub fn item(&self, colour: [u8; 3], selected: bool, quiet: bool) -> ItemLook {
+        let (colour, strength) = if quiet { (grey(colour, ITEM_QUIET_GREY), ITEM_QUIET) } else { (colour, 1.0) };
+        let lift = if selected { ITEM_SELECTED } else { 0.0 };
+        let over = |amount: f32| tint(colour, (amount + lift) * strength, self.lane);
+        let [r, g, b] = colour;
+        ItemLook {
+            colour,
+            strength,
+            body: over(ITEM_BODY),
+            strip: over(ITEM_STRIP_INK),
+            edge: Color32::from_rgba_unmultiplied(r, g, b, (ITEM_EDGE * strength * 255.0) as u8),
+            wave: self.wave(tint(colour, strength, self.lane)),
+            name: tint([self.text.r(), self.text.g(), self.text.b()], strength, over(ITEM_STRIP_INK)),
+            band: tint(colour, ITEM_BAND * strength, self.lane),
+            band_end: tint(colour, strength, self.lane),
+        }
     }
 
     /// What egui's own widgets, text and window background look like.
@@ -390,6 +414,7 @@ pub(crate) fn builtin(name: &str) -> Option<Theme> {
         groove: Color32::TRANSPARENT,
         cap: Color32::TRANSPARENT,
         frozen: Color32::TRANSPARENT,
+        frozen_hatch: Color32::TRANSPARENT,
         button: Color32::TRANSPARENT,
         button_hover: Color32::TRANSPARENT,
         button_press: Color32::TRANSPARENT,
@@ -495,6 +520,49 @@ pub(crate) fn load(name: &str, dir: &Path) -> (Theme, Vec<String>) {
     (theme, problems)
 }
 
+/// An item's corner, and the height of the strip its name stands in, which a row has from
+/// `ITEM_STRIP_FROM` of height on.
+pub const ITEM_R: f32 = 3.0;
+pub const ITEM_STRIP: f32 = 15.0;
+pub const ITEM_STRIP_FROM: f32 = 40.0;
+/// How much of the track's colour an item's body, its name's strip, the line inside it and a
+/// folder's band are; what a selected item's grounds gain.
+const ITEM_BODY: f32 = 0.22;
+const ITEM_STRIP_INK: f32 = 0.33;
+const ITEM_EDGE: f32 = 0.62;
+const ITEM_BAND: f32 = 0.47;
+const ITEM_SELECTED: f32 = 0.18;
+/// A muted item: how much of its colour goes, and how strong what is left is drawn.
+const ITEM_QUIET_GREY: f32 = 0.85;
+const ITEM_QUIET: f32 = 0.64;
+
+/// What an item is drawn in (`Theme::item`).
+#[derive(Clone, Copy)]
+pub struct ItemLook {
+    /// The track's colour as the item has it (grey when quiet) and how strong it is drawn:
+    /// for the marks that are mixes of their own.
+    pub colour: [u8; 3],
+    pub strength: f32,
+    pub body: Color32,
+    /// The strip the name stands in, and the name.
+    pub strip: Color32,
+    pub name: Color32,
+    /// The line inside the body.
+    pub edge: Color32,
+    /// Its waveform or notes.
+    pub wave: Color32,
+    /// A folder's band over the items inside it, and the band's two ends.
+    pub band: Color32,
+    pub band_end: Color32,
+}
+
+/// `colour` with `amount` of its saturation taken away, by its luminance (as CSS's `grayscale`).
+fn grey(colour: [u8; 3], amount: f32) -> [u8; 3] {
+    let [r, g, b] = colour.map(|c| c as f32);
+    let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    [r, g, b].map(|c| (c + (luma - c) * amount) as u8)
+}
+
 /// `colour` laid over `over` at `amount` opacity.
 pub fn tint(colour: [u8; 3], amount: f32, over: Color32) -> Color32 {
     let mix = |a: u8, b: u8| (a as f32 * amount + b as f32 * (1.0 - amount)) as u8;
@@ -533,8 +601,8 @@ mod tests {
         assert_eq!(tokens, was.iter().map(|hex| format!("#{hex}")).collect::<Vec<_>>());
         assert_eq!(dark.tracks[0], [0xf0, 0x87, 0x6a]);
         // What used to be written into the drawing code.
-        assert_eq!(dark.bar_line, Color32::from_white_alpha(16));
-        assert_eq!(dark.beat_line, Color32::from_white_alpha(7));
+        assert_eq!(dark.bar_line, Color32::from_rgba_unmultiplied(0x87, 0x95, 0xae, 0x30));
+        assert_eq!(dark.beat_line, Color32::from_rgba_unmultiplied(0x87, 0x95, 0xae, 0x15));
         assert_eq!(dark.scrim, Color32::from_black_alpha(110));
         assert_eq!(dark.lit, Color32::from_rgba_unmultiplied(0xf4, 0xb6, 0x3f, 150));
         assert_eq!(dark.selected, Color32::from_rgb(0x2d, 0x30, 0x3e));
@@ -613,8 +681,18 @@ mod tests {
     fn waveforms_take_ink_from_the_text_colour() {
         let (dark, light) = (builtin("dark").unwrap(), builtin("light").unwrap());
         let colour = Color32::from_rgb(200, 100, 50);
-        assert_eq!(dark.wave(colour), colour);
+        // The Proposal's: 12% towards white on the dark theme, 24% towards black on the light.
+        assert_eq!(dark.wave(colour), Color32::from_rgb(205, 117, 74));
         assert!(light.wave(colour).r() < colour.r());
+    }
+
+    #[test]
+    fn a_quiet_item_is_grey_and_faint() {
+        let dark = builtin("dark").unwrap();
+        let (quiet, loud) = (dark.item([200, 100, 50], false, true), dark.item([200, 100, 50], false, false));
+        let spread = |c: [u8; 3]| c.iter().max().unwrap() - c.iter().min().unwrap();
+        assert!(spread(quiet.colour) < 30 && spread(loud.colour) == 150, "{:?}", quiet.colour);
+        assert!(quiet.strength < 1.0 && quiet.edge.a() < loud.edge.a());
     }
 
     #[test]

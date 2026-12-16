@@ -4,8 +4,9 @@
 use super::wave::thin_clicks;
 use super::{Frame, Pointed, Press, Zone, zone_rect};
 use crate::app::App;
+use crate::kit::font;
 use crate::takes::{Canvas, Row};
-use crate::theme::tint;
+use crate::theme::{ITEM_R, ITEM_STRIP, ITEM_STRIP_FROM, tint};
 use eframe::egui::{self, Align2, Color32, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use moody_model::{Content, Cut, Fade, Item, TempoMap, Track};
 use std::path::Path;
@@ -18,6 +19,10 @@ const CLICK_BODY_SELECTED: f32 = 0.2;
 const CLICK_ACCENT: (f32, f32) = (0.44, 0.8);
 const CLICK_BEAT: (f32, f32) = (0.24, 0.35);
 const CLICK_TICK_W: f32 = 1.5;
+/// A frozen item's stripes: 2 thick, 6 apart across them (8.5 along the row).
+const FROZEN_STRIPE: (f32, f32) = (2.0, 8.5);
+/// The room at each end of the strip a name stands in.
+const STRIP_PAD: f32 = 6.0;
 
 /// What the layers of a frame draw with.
 pub(super) struct Paint<'a> {
@@ -484,32 +489,52 @@ impl App {
         let (y0, y1) = (t.y0, t.y1);
         let hit = &d.f.hits.item;
         let quiet = props.mute || item.mute;
-        let strength = if quiet { 0.4 } else { 1.0 };
         let selected = d.selected.items.contains(&item.id);
+        let look = self.theme.item(colour, selected, quiet);
+        let (colour, strength) = (look.colour, look.strength);
         let x0 = d.to_x(item.start);
         let x1 = d.to_x(item.end());
+        // 2 from the row's top and from the line under it.
         let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(x1 - 1.0, y1 - 3.0));
         // A click region is its ticks on the lane, as the design draws the click track: its
         // body only a breath of the colour, enough to show where it starts and ends.
-        let ground = match (item.click_pattern().is_some(), selected) {
-            (true, true) => CLICK_BODY_SELECTED,
-            (true, false) => CLICK_BODY,
-            (false, true) => 0.42,
-            (false, false) => 0.24,
+        let click = item.click_pattern().is_some();
+        let body = match (click, selected) {
+            (true, true) => tint(colour, CLICK_BODY_SELECTED * strength, self.theme.lane),
+            (true, false) => tint(colour, CLICK_BODY * strength, self.theme.lane),
+            (false, _) => look.body,
         };
-        let body = tint(colour, ground * strength, self.theme.lane);
-        lane_clip.rect_filled(r, 4.0, body);
+        lane_clip.rect_filled(r, ITEM_R, body);
+        if !click {
+            lane_clip.rect_stroke(r, ITEM_R, Stroke::new(1.0, look.edge), egui::StrokeKind::Inside);
+        }
         // Offline (S-7): hatched, so it never reads as an edit that left silence.
         let offline = item.source().is_some_and(|s| self.is_offline(s));
         if offline {
             let warn = self.theme.clip.gamma_multiply(0.55 * strength);
             crate::mediapanel::hatch(lane_clip, r.shrink(1.0), warn);
-            lane_clip.rect_stroke(r, 4.0, Stroke::new(1.0, self.theme.clip.gamma_multiply(strength)), egui::StrokeKind::Inside);
         }
-        // Frozen (T-7): edged in frost; what plays is the file, and edits are refused.
+        // Frozen (T-7): striped in frost; what plays is the file, and edits are refused.
         if frozen {
-            let frost = self.theme.frozen.gamma_multiply(strength);
-            lane_clip.rect_stroke(r, 4.0, Stroke::new(1.5, frost), egui::StrokeKind::Inside);
+            let frost = self.theme.frozen_hatch.gamma_multiply(strength);
+            crate::mediapanel::stripes(lane_clip, r.shrink(1.0), frost, FROZEN_STRIPE.0, FROZEN_STRIPE.1);
+        }
+        // The name's strip across the top, in a row with the room; what the item holds is
+        // drawn under it. A click region's ticks keep the whole height.
+        let strip = (!click && t.place.h >= ITEM_STRIP_FROM)
+            .then(|| Rect::from_min_max(r.min, pos2(r.right(), (r.top() + ITEM_STRIP).min(r.bottom()))));
+        let held = strip.map_or(r, |strip| Rect::from_min_max(pos2(r.left(), strip.bottom()), r.max));
+        if let Some(strip) = strip {
+            let top = egui::CornerRadius { nw: ITEM_R as u8, ne: ITEM_R as u8, sw: 0, se: 0 };
+            lane_clip.rect_filled(strip, top, look.strip);
+        }
+        if offline {
+            lane_clip.rect_stroke(
+                r,
+                ITEM_R,
+                Stroke::new(1.0, self.theme.clip.gamma_multiply(strength)),
+                egui::StrokeKind::Inside,
+            );
         }
         let pointed =
             hit.as_ref().is_some_and(|h| h.item == item.id) || matches!(&self.press, Press::Item { id, .. } if *id == item.id);
@@ -574,7 +599,7 @@ impl App {
             Content::Midi(_) => Some(()),
         };
         if audio.is_some() {
-            let wave = self.theme.wave(tint(colour, strength, self.theme.lane));
+            let wave = look.wave;
             let span = (x0.max(lanes.left()).floor(), (x1 - 1.0).min(lanes.right()));
             match played.filter(|_| item.is_midi()) {
                 // The notes of the played pieces that lie in this piece of the item.
@@ -586,16 +611,17 @@ impl App {
                     };
                     let notes = played.notes.iter().filter(here).map(|n| (n.on, n.off, n.note));
                     let notes = notes.chain(super::notes::held_into(played, item));
-                    self.draw_note_bars(&mut later.mesh, item, r, span, wave, notes);
+                    self.draw_note_bars(&mut later.mesh, item, held, span, wave, notes);
                 }
-                None => self.draw_wave(&mut later.mesh, item, r, span, wave),
+                None => self.draw_wave(&mut later.mesh, item, held, span, wave),
             }
-            self.draw_transients(&mut later.mesh, item, r, span);
-            self.draw_warp_markers(&mut later.mesh, item, r, span, self.theme.accent.gamma_multiply(strength));
-            self.draw_gain_line(&mut later.mesh, item, r, span);
+            self.draw_transients(&mut later.mesh, item, held, span);
+            self.draw_warp_markers(&mut later.mesh, item, held, span, self.theme.accent.gamma_multiply(strength));
+            self.draw_gain_line(&mut later.mesh, item, held, span);
         }
 
-        if r.width() > 48.0 && t.place.h > 30.0 {
+        // In the strip at any width; without one as it was: in an item wide enough, in a row over 30.
+        if strip.is_some() || (r.width() > 48.0 && t.place.h > 30.0) {
             let stem = || {
                 item.source()
                     .and_then(|id| self.session.project().source(id))
@@ -603,7 +629,7 @@ impl App {
             };
             let midi = item.is_midi().then(|| "MIDI".to_string());
             // On a track with takes the name is left out: every piece would say its file's,
-            // over the waveform that tells the takes apart. What was done to it is still said.
+            // beside the waveform that tells the takes apart. What was done to it is still said.
             let takes = t.track.lanes.len() > 1;
             let label = if takes { String::new() } else { item.name.clone().or_else(stem).or(midi).unwrap_or_default() };
             let label = if offline { format!("{label} · offline") } else { label };
@@ -627,14 +653,30 @@ impl App {
             // Its sung notes changed (16a): said, as warped is.
             let label = if item.pitch.is_empty() { label } else { format!("{label} · tuned") };
             let label = label.trim_start_matches(" · ").to_string();
-            let at = pos2(x0.max(lanes.left()) + 5.0, r.top() + 2.0);
-            if !label.is_empty() {
-                later.names.push((r, at, label, if quiet { self.theme.dim } else { self.theme.text }, body));
+            match strip {
+                // Cut with "…" at the item's width; it stays in sight while the item's start is not.
+                Some(strip) => {
+                    let at = x0.max(lanes.left()) + STRIP_PAD;
+                    let room = strip.right() - STRIP_PAD - at;
+                    if !label.is_empty() && room >= 10.0 {
+                        let mut job = egui::text::LayoutJob::simple_singleline(label, font::bold(10.0), look.name);
+                        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+                        let galley = lane_clip.layout_job(job);
+                        let y = strip.center().y - galley.size().y * 0.5;
+                        lane_clip.with_clip_rect(strip.intersect(lanes)).galley(pos2(at, y), galley, look.name);
+                    }
+                }
+                None => {
+                    let at = pos2(x0.max(lanes.left()) + 5.0, r.top() + 2.0);
+                    if !label.is_empty() {
+                        later.names.push((r, at, label, look.name, body));
+                    }
+                }
             }
         }
         if selected {
             // Outlined all round, along its rounded corners, over its waveform.
-            later.outlines.push((r, 4.0));
+            later.outlines.push((r, ITEM_R));
         }
     }
 
@@ -646,7 +688,7 @@ impl App {
             let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(d.to_x(until).max(x0 + 1.0), y1 - 3.0));
             d.lane_clip.rect_filled(
                 r,
-                4.0,
+                ITEM_R,
                 tint([self.theme.armed.r(), self.theme.armed.g(), self.theme.armed.b()], 0.5, self.theme.lane),
             );
         }
@@ -654,7 +696,7 @@ impl App {
         if let (Some((from, until)), Some(take)) = (self.recording_span(id), self.live_midi.iter().find(|m| m.track == id)) {
             let x0 = d.to_x(from);
             let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(d.to_x(until).max(x0 + 1.0), y1 - 3.0));
-            let ink = self.theme.wave(tint(t.colour, 1.0, self.theme.lane));
+            let ink = self.theme.item(t.colour, false, false).wave;
             let span = (x0.max(lanes.left()).floor(), r.right().min(lanes.right()));
             self.draw_live_notes(mesh, t.track, r, from, span, ink, &take.notes);
         }
@@ -665,7 +707,7 @@ impl App {
             let Some((from, until)) = span else { continue };
             let x0 = d.to_x(from);
             let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(d.to_x(until).max(x0 + 1.0), y1 - 3.0));
-            let ink = self.theme.wave(tint(t.colour, 1.0, self.theme.lane));
+            let ink = self.theme.item(t.colour, false, false).wave;
             self.draw_live_wave(mesh, wave, r, (x0.max(lanes.left()).floor(), r.right().min(lanes.right())), ink, from);
         }
     }
@@ -675,7 +717,7 @@ impl App {
         for (r, at, label, colour, body) in names {
             // On a backing of the item's colour, so the name reads over a loud waveform.
             let clip = d.lane_clip.with_clip_rect(r);
-            let galley = clip.layout_no_wrap(label, FontId::proportional(10.0), colour);
+            let galley = clip.layout_no_wrap(label, font::bold(10.0), colour);
             let backing = Rect::from_min_size(at, galley.size()).expand2(egui::vec2(3.0, 1.0));
             clip.rect_filled(backing, 2.0, body.gamma_multiply(0.85));
             clip.galley(at, galley, colour);

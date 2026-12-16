@@ -19,8 +19,8 @@ solo = "#98690a"
 armed = "#b32638"
 
 lit = "#b86e0096"
-bar_line = "#00000016"
-beat_line = "#0000000a"
+bar_line = "#8795ae30"
+beat_line = "#8795ae15"
 scrim = "#00000050"
 
 # Crossfades: the overlap of two items on one lane, tinted, with the fade curves drawn in it.
@@ -38,8 +38,9 @@ strip = "#fbfaf8"
 groove = "#d9d7d0"
 cap = "#4b4f5d"
 
-# A frozen track: its freeze button, and the frost laid over its items.
+# A frozen track: its snowflake and its marks, and the stripes over its items.
 frozen = "#2f78c4"
+frozen_hatch = "#66beff20"
 
 # Buttons: what one stands on at rest, under the pointer, and while it is pressed. One
 # that is on is filled with its own colour (mute, solo, armed) or tinted with the accent.
@@ -76,6 +77,6 @@ piano_root = "#141414"
 control = "#1f8a9c"
 midi = "#8a4fbf"
 
-wave_ink = 0.3
+wave_ink = 0.24
 
 tracks = ["#d8603f", "#3f82d6", "#ad7512", "#7556be", "#1f9d8c", "#cf5c92"]

@@ -192,7 +192,7 @@ In the header:
 - **Automation rows**: every row of a track inside is frozen, Volume and Pan too, but the level of a send that
   leaves the folder; the tooltip is *Frozen with Drums: this row is baked into the render. Unfreeze it there*.
   Of the folder itself the chain's rows are frozen and Volume, Pan, Mute and its sends stay live.
-- **Items** of the tracks inside are edged in the frozen colour and named *· frozen*, as a frozen track's.
+- **Items** of the tracks inside are striped in frost and named *· frozen*, as a frozen track's.
 
 ### The io list (`iolist.rs`)
 
@@ -309,6 +309,12 @@ lane's colour, the name (12 points, *Take n* unless renamed), S in the tracks' S
   `tests/it/window/headers.rs` (the flow with two buttons fewer, the snowflake's place on a track and a folder,
   the menu's line), `window/iolist.rs` (the heading's buttons, frozen), `formats.rs`, `freeze.rs` (freezing
   from the menu, unfreezing and stopping from the snowflake, a track inside), `inplace.rs`.
+- The refinement's stage 4: `theme.rs` (`Theme::item`, `ItemLook`, `ITEM_*`, `grey`, `frozen_hatch`) and the
+  two themes (`bar_line`, `beat_line`, `wave_ink`, `frozen_hatch`); `timeline/draw.rs` (`draw_item`,
+  `FROZEN_STRIPE`, `STRIP_PAD`, `draw_names`), `timeline/overview.rs` (`BAND*`, `LIT`, `HALF_LIT`,
+  `draw_overview`), `mediapanel.rs` (`stripes`), `timeline/header.rs` (`draw_header_name`). Tests: `theme.rs`,
+  `tests/it/look.rs` (the name in its strip over the waveform, none in a low row), `window/tracks.rs` (the
+  blocks' gestures, as they were).
 - Stage 4, freeze on folders: `moody-model/src/project.rs` (`Freeze::taps`, `FreezeTap`, `Freeze::files`,
   `Project::frozen_above`); `moody-engine/src/freeze.rs` (`key`, `within`, `leaving`, `planned`, `refusal`,
   `with`, `job_of`, `load`, `iced`), `plan.rs` (`compile_metered` plays `iced`'s project; `Compiler::nowhere`,
@@ -460,9 +466,52 @@ buttons.
   (why). Click to freeze it again*, with the key of `track.toggle_freeze`; the format *Stereo: make it mono* or
   *Mono: make it stereo* with `track.set_format`'s. The palette and the menu bar run both as before.
 
+### Built: stage 4, items, lanes and the names (2026-12-15)
+
+As the Proposal's `.new .tit`, `.tlane`, `.tnm`, `lane()` and `wave()`. Nothing an item showed or did went, and
+no gesture changed: every zone of an item and of a folder's block is where it was.
+
+- **An item's body** (`Theme::item`, `ItemLook`): the track's colour at 22% over the lane with a line of 1
+  inside it in the colour at 62%, corner 3 (`ITEM_R`), from 2 under the row's top to 2 over the line under the
+  row, as it was. Selected, body and strip gain 18% and the accent's outline of 1 is drawn over the waveform,
+  as before. A click region keeps its own breath of a body, with no line.
+- **The name's strip** in a row of 40 or more (`ITEM_STRIP_FROM`): 15 high (`ITEM_STRIP`) across the item's
+  top, the colour at 33%, the name in the bold at 10 in the text's colour, 6 from the strip's left (from the
+  lanes' left while the item's start is out of sight), cut with "…" 6 short of its right; under 10 of room no
+  name. It is drawn at any width. A piece of a track with takes has the strip without a name, as it had none before
+  (every piece would say its file's); what was done to it is still said there. What was appended stays (*· offline*, *· frozen*, *· reversed*,
+  *· rendered*, *· ×1.02*, *· varispeed*, *· +2.00 st*, *· tuned*). The waveform, the notes, the transients, the
+  warp markers and the gain line are drawn in what is left under the strip; the fades, the zones and the lit
+  handle keep the whole item, as the gestures do.
+- **A row over 30 and under 40** keeps the name it had: in an item wider than 48, on a backing over the
+  waveform, now in the bold. A row of 30 or less has none, as before.
+- **The waveform and the notes** (`Theme::wave`, the themes' `wave_ink`): the track's colour with 12% of the
+  text's colour on the dark theme and 24% on the light (they were 0 and 30%). The take rows, the recording
+  under way and the Editor's waveform go through the same and changed with it.
+- **A folder's row** (`timeline/overview.rs`): a band a block, from 40% to 60% of the lane's height (`BAND`,
+  at least 4), the folder's colour at 47% with an end of 2 in the colour at each side, corner 1; with items of
+  the folder's own on the row, in the strip of 10 above them (5 high). The lines of the tracks inside are gone.
+  A block is still pressed anywhere in the row over its span, and with everything under it selected it shows
+  whole as before: washed at 22% (it was 34%) with the accent's outline and its lit handle; with some selected
+  at 10% (22%); with none the band alone (it was a block at 12%).
+- **A muted item**, and any item of a muted track (a muted folder's band too): the colour with 85% of its
+  saturation gone, everything at 64% (it was the colour at 40% and a dim name).
+- **A frozen item** is striped: `frozen_hatch` (`#66beff20` on both themes), 2 thick and 6 apart at 135°
+  (`FROZEN_STRIPE`, `mediapanel::stripes`), in place of the frost edge of 1.5; *· frozen* stays.
+- **The grid**: `bar_line` is the Proposal's `#8795ae30` on both themes, `beat_line` the same at `15`, as
+  much fainter as it was. The Editor and the global lanes draw with the same tokens.
+- **The names** in the header are in the bold at 12 (`draw_header_name`), the field a name is typed in too;
+  take rows and automation rows keep the regular face.
+
 ### Where the app differs from the Proposal
 
-- **The names are regular** (600 in the page); M S R are in the window's bold (`kit/font.rs`).
+- **A block ends where every track inside is cut**: two blocks that only touch are two bands, each with its
+  ends, since each is pressed, selected and dragged on its own; the page merges spans that touch.
+- **A selected item and a selected block** have a look (above); the page has none.
+- **A track silenced by another's solo** is drawn as it plays alone: nothing in the lanes says it, as before.
+- **A fade's curve** runs over the whole item, the strip too, since its handle is at the item's top corner.
+- The bold is Ubuntu Medium (`kit/font.rs`), the page's 600 of Inter.
+- The light theme's waveform is mixed with the text's colour (`#171c24`), not with black.
 - The fx button of an open fx list and the io button of an open io list stand on `button` in the text's colour,
   as the page's `.tq.on`; the page's accent (`aria-expanded`) is only on the automation's icon and the lanes
   button, whose rows open under the track.
@@ -486,9 +535,9 @@ buttons.
 
 ### To build
 
-- **Items and lanes**: the title strip, the grid's lines, a folder's summary, a muted track's items grey
-  (`.new .tit`, `.new .tlane`).
-- **The names in the bold** (`kit/font.rs` has the face; M S R use it).
+Nothing of the Proposal is left to build. What stage 4 left as it was, for a design to say: a take row's items
+(0.10 and 0.24, no line and no strip), a muted item's name in a row under 40, and a look for a track that
+another's solo silences.
 
 ## Where the app differs from the mock
 
