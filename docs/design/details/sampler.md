@@ -60,7 +60,16 @@ Moody kit's sounds are made as it plays), and no new dependency.
 - `moody-ui/src/fxview/instruments.rs`: the faces. `pad_cells` (pad 1 bottom left), `draw_drums` (a pad lit by the
   readout, the selected ringed, an empty one dashed), `draw_sampler` (the readout's `PEAKS` outline, start/end marks, the
   loop's band, the playhead). `fxview::panel_width` 300 for both; `view_height` drums `(h − 150).clamp(104, 168)`,
-  sampler 96.
+  sampler 96 + `SAMPLER_KEYS_H` (34): the keys under the sound (`sampler_wave`, `sampler_keys`, `sampler_key_at`: two
+  octaves and a C from the C under the root's octave, the root dotted, the key under the pointer lit).
+- The pad's buttons (`mixer::PadTool`, `ParamsLayout::pad_tools`, place `PAD_TOOL`): *Moody kit…* (the palette asks
+  `drums.set_pad_sound`), *Sample…* (`choose_pad_file`), *Record…*/*Stop* (`toggle_pad_recording`: `Engine::record`
+  of inputs 1–2 to `recording_path(<pad name>)`, then `set_pad_sound`; R refuses while a pad records), *Own track*/*Back
+  to kit*. In the fx's window (`DRUMS_WINDOW_W` 620) the pads are left and the buttons and rows right of them.
+- A pad on its own track: `drums.pad_to_track` makes a track named after the pad under the kit's, `MidiIn::track` the
+  kit, a Drum machine with that pad alone (its values copied); `Pad::out` names it. The kit's `PadSpec::out` pads
+  are not played but their notes go out (`Fx::midi_out`; `plan.rs` gives such a track a MIDI key), one block late.
+  `drums.pad_to_kit` removes the track; `track.delete` of it clears `out`.
 - `moody-ui/src/mixer/detail.rs`: the selected pad (`Mixer::pad_sel`, `select_pad`, `play_pad` through
   `Engine::try_note`), a Drum machine's rows (the pad's, headed by its name and key, then Kit), Tone/Character named by
   the voice (`drum_row_title`), no Character on a sampled pad. `mixer/mod.rs` `pad_in`/`drop_on_pad`, the Sampler in
@@ -71,14 +80,18 @@ Moody kit's sounds are made as it plays), and no new dependency.
   the item's end) as `PadSound::Slice { file, from, to }` (frames of the file), keys from 36 up, on a track under the
   item's named "<item> slices"; a MIDI item over the item, a note of velocity 127 a slice; the item muted. One undo step.
   The engine cuts the stretch in `rack::pad_specs`.
-- Tests: `moody-ui/tests/it/instruments.rs` (pads, drops, the pad's menu, the Sampler's sound, slicing),
+- Tests: `moody-ui/tests/it/instruments.rs` (pads, drops, the pad's menu, the Sampler's sound, slicing, the window's
+  columns, Own track, Record…, the keys),
   `moody-dsp/tests/it/instruments.rs`, `moody-core/tests/it/drums.rs`, the listening pack's
   `listen-instruments/moody-kit-beat` and `sampler-pluck`.
 
 ## To build
 
-The design's window has the pads and the selected pad's values side by side; the built face stacks them (the detail
-column's layout), in the column and in the fx's window alike. The sliced item is muted (the design left it playing),
+The design's window has the pads and the selected pad's values side by side: so has the fx's window; the detail column
+stacks them, with the buttons between. The design names the buttons *Made by Moody* · *Sample* · *Record…*; built as
+*Moody kit…* · *Sample…* · *Record…* · *Own track*. The design's Record… takes the track's input from the next attack to
+its tail; built, it records the device's first inputs from the click until Stop. The design's keyboard runs C1 to C7
+with the range it plays; built, two octaves round the root, without the range. The sliced item is muted (the design left it playing),
 so that the song sounds the same. The Pitch row comes last of the Sampler's rows (its id is the last). Still to build:
-Sample…/Record… on a pad, per-pad out, the root found by the pitch detector, the keyboard under the Sampler's sound.
+the root found by the pitch detector.
 Listening: `listen-instruments/sampler-keep-length` (a phrase at the root, a fifth and an octave up, an octave down).

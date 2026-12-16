@@ -89,20 +89,31 @@ impl App {
         let board = self.find_fx(fx).is_some_and(|(_, slot)| moody_core::board::is_board(&slot));
         let (w, most) = match board {
             true => (board::BOARD_W, board::BOARD_MOST_H),
-            false => (self.panel_w(fx), MOST_H),
+            false => (self.fx_window_w(fx), MOST_H),
         };
         let panel = |h: f32| Rect::from_min_size(pos + vec2(0.0, HOST_H), vec2(w, h));
         // As tall as its picture and rows are, up to the most; its rows scrolled by its own
         // scroll, not the column's.
         let whole = self.params_layout_at(fx, panel(most - HOST_H), window.scroll, true);
         let above = whole.list.top() - whole.rect.top();
-        let h = (above + whole.list_h + 4.0).min(most - HOST_H);
+        // A picture beside the rows (a Drum machine's pads) is seen whole.
+        let beside = whole.view.filter(|v| v.right() < whole.list.left()).map_or(0.0, |v| v.bottom() + 8.0 - whole.rect.top());
+        let h = (above + whole.list_h + 4.0).max(beside).min(most - HOST_H);
         let params = if h < most - HOST_H { self.params_layout_at(fx, panel(h), window.scroll, true) } else { whole };
         let rect = Rect::from_min_max(pos, params.rect.max);
         let bar = Rect::from_min_size(pos, vec2(w, HOST_H));
         let bypass = Rect::from_min_size(pos + vec2(4.0, 2.0), vec2(18.0, 18.0));
         let close = Rect::from_min_size(pos2(bar.right() - 22.0, bar.top() + 2.0), vec2(18.0, 18.0));
         Some(FxWindowLayout { fx, rect, bar, bypass, close, params })
+    }
+
+    /// How wide the window of `fx` is: a pedal board's and a Drum machine's are wide.
+    pub(super) fn fx_window_w(&self, fx: FxId) -> f32 {
+        match self.find_fx(fx).and_then(|(_, slot)| builtin_name(&slot)) {
+            Some(moody_model::board::BOARD) => board::BOARD_W,
+            Some(moody_dsp::fx::drums::NAME) => DRUMS_WINDOW_W,
+            _ => self.panel_w(fx),
+        }
     }
 
     /// Scrolls the rows of the window of `fx` to `scroll`.
@@ -166,7 +177,7 @@ impl App {
                 let step = 28.0 * (self.mixer.windows.open.len() % 8) as f32;
                 let mut pos = lanes.left_top() + vec2(40.0 + step, 24.0 + step);
                 // A wide one (a pedal board's) is kept within the lanes where it can be.
-                let w = if moody_core::board::is_board(&slot) { board::BOARD_W } else { self.panel_w(fx) };
+                let w = self.fx_window_w(fx);
                 pos.x = pos.x.min(lanes.right() - w).max(8.0);
                 self.mixer.windows.open.push(FxWindow { fx, pos, scroll: 0.0, own: None });
                 self.out.raise_board = Some(fx);

@@ -203,6 +203,9 @@ impl App {
         if self.other.is_some() {
             return self.message = "cannot record: the project is read-only".into();
         }
+        if self.mixer.pad_recording.is_some() {
+            return self.message = "cannot record while a pad records: stop it first".into();
+        }
         // An arrangement plays sections out of the timeline's order: a take would not land
         // where it was played. Beer: recording is off while one is chosen.
         if let Some(arrangement) = self.arrangement() {

@@ -195,12 +195,15 @@ pub struct PadSpec {
     pub sound: Sound,
     /// 0 for none.
     pub choke: u8,
+    /// Played on a track of its own: its notes go out (`Fx::midi_out`) to the track that
+    /// hears this one, and are not played here.
+    pub out: bool,
 }
 
 /// The pads of the Moody kit, the others empty.
 pub fn moody_kit() -> Vec<PadSpec> {
     let mut pads: Vec<PadSpec> =
-        MOODY_KIT.iter().map(|&(key, _, voice, choke)| PadSpec { key, sound: Sound::Voice(voice), choke }).collect();
+        MOODY_KIT.iter().map(|&(key, _, voice, choke)| PadSpec { key, sound: Sound::Voice(voice), choke, out: false }).collect();
     pads.extend(SPARE_KEYS.iter().map(|&key| PadSpec { key, ..PadSpec::default() }));
     pads
 }
@@ -251,6 +254,8 @@ pub struct DrumMachine {
     velocity: f64,
     level: f32,
     events: Vec<MidiEvent>,
+    /// The notes of the pads played on tracks of their own, this block.
+    sent: Vec<MidiEvent>,
     seed: u32,
     readout: Arc<Readout>,
 }
@@ -281,6 +286,7 @@ impl DrumMachine {
             velocity: 0.7,
             level: db_to_gain(PARAMS[KIT_LEVEL as usize].default),
             events: Vec::with_capacity(crate::midi::MOST_EVENTS),
+            sent: Vec::with_capacity(crate::midi::MOST_EVENTS),
             seed: 0x9e37_79b9,
             readout: Arc::new(Readout::new(PADS, 0)),
         }
@@ -553,11 +559,20 @@ impl Fx for DrumMachine {
         r.fill(0.0);
         let mut at = 0usize;
         let mut events = std::mem::take(&mut self.events);
+        self.sent.clear();
         for ev in events.iter().filter(|e| (e.frame as usize) < n.max(1)) {
             let frame = (ev.frame as usize).min(n);
             if frame > at {
                 self.render(&mut l[at..frame], &mut r[at..frame]);
                 at = frame;
+            }
+            // A pad on a track of its own: its notes, on and off, go there.
+            let pad = self.pads.iter().find(|p| p.spec.key == ev.bytes[1]);
+            if (ev.is_note_on() || ev.is_note_off()) && pad.is_some_and(|p| p.spec.out) {
+                if self.sent.len() < crate::midi::MOST_EVENTS {
+                    self.sent.push(*ev);
+                }
+                continue;
             }
             if ev.is_note_on() {
                 let key = ev.bytes[1];
@@ -614,5 +629,9 @@ impl Fx for DrumMachine {
 
     fn readout(&self) -> Option<Arc<Readout>> {
         Some(self.readout.clone())
+    }
+
+    fn midi_out(&self) -> &[MidiEvent] {
+        &self.sent
     }
 }

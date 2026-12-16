@@ -59,6 +59,8 @@ pub(crate) const CAB: Place = Place(P, "A cab's picture");
 pub(crate) const AMP: Place = Place(P, "An amp's picture");
 pub(crate) const SAMPLER: Place = Place(P, "A Sampler's picture of its sound");
 pub(crate) const PAD: Place = Place(P, "A pad of a Drum machine");
+pub(crate) const PAD_TOOL: Place = Place(P, "Moody kit…, Sample…, Record… and Own track over a Drum machine's pad rows");
+pub(crate) const SAMPLER_KEY: Place = Place(P, "A key under a Sampler's sound");
 pub(crate) const TAP: Place = Place(P, "A tap in a multi-tap's pattern");
 pub(crate) const STEP: Place = Place(P, "An empty step of a multi-tap's pattern");
 pub(crate) const BOARD_NODE: Place = Place(P, "A node of a pedal board, In and Out too");
@@ -188,10 +190,14 @@ const NO_MENU: &[Place] = &[
     CAB,
     AMP,
     SAMPLER,
+    SAMPLER_KEY,
+    PAD_TOOL,
 ];
 
 /// Where the press is over once it has acted, or never was one.
 const OVER: &[Place] = &[
+    PAD_TOOL,
+    SAMPLER_KEY,
     STEP,
     BOARD_OPEN,
     BOARD_MARK,
@@ -229,7 +235,9 @@ const OVER: &[Place] = &[
     CAB,
     AMP,
     SAMPLER,
+    SAMPLER_KEY,
     PAD,
+    PAD_TOOL,
 ];
 
 const ANY: Keys = Keys::ANY;
@@ -390,7 +398,9 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[PAD], Click, ANY, "On the press: selects the pad, whose values the rows below then show, and sounds its key through the track.")
         .when("An empty pad too, which sounds nothing"),
     on(&[PAD], Drop, ANY, "Puts the first sound file dropped on the pad, an undo step; on an empty pad, several files fill it and the empty pads after it, one undo step. Nothing is imported as a track."),
-    on(&[PAD], Right, ANY, "Selects the pad and opens its menu: its sound (a voice of the Moody kit, or none), rename it, its key, its choke group, empty it."),
+    on(&[PAD], Right, ANY, "Selects the pad and opens its menu: its sound (a voice of the Moody kit, or none), rename it, its key, its choke group, play it on a track of its own or in the kit again, empty it."),
+    on(&[PAD_TOOL], Click, ANY, "On the press, for the selected pad: Moody kit… asks in the palette for a voice of the kit; Sample… opens the system's chooser for a sound file (where there is none, a message says to drop it on the pad); Record… records the device's first inputs, and Stop puts the take on the pad, an undo step; Own track plays the pad on a new track that hears the kit's MIDI, Back to kit removes it again, an undo step each."),
+    on(&[SAMPLER_KEY], Click, ANY, "On the press: sounds the key through the Sampler's track for a moment, as a note clicked in the Editor is heard. Nothing is recorded."),
     on(&[CONVOLUTION, CAB, AMP, SAMPLER], Click, ANY, "Opens the system's chooser for the file it plays (a WAV for the convolution and the cab, a .nam for the amp, a sound file for the Sampler), on the press; what is chosen is taken as a dropped file is, an undo step. Where there is no chooser, a message says to drop the file there.")
         .when("In the detail column, an fx's window, or under a pedal board for its node"),
     on(&[CAB], Drop, ANY, "Takes the first WAV file dropped as the cab's Response A (File), an undo step: a cab IR from a pack. Another kind of file is refused with a message, and is not imported as a track."),

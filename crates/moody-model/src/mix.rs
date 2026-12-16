@@ -37,6 +37,10 @@ pub struct Pad {
     /// Its choke group: one of the group played stops the others. 0 for none.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub choke: u8,
+    /// The track it plays on, a track of its own that hears this one's MIDI, instead of in
+    /// the kit; none in the kit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out: Option<crate::TrackId>,
 }
 
 fn is_zero(n: &u8) -> bool {

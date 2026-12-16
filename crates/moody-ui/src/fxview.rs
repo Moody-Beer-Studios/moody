@@ -14,7 +14,7 @@ mod pitch;
 
 pub(crate) use amp::{draw_amp, draw_cab};
 pub(crate) use drives::draw_drive;
-pub(crate) use instruments::{PadFace, draw_drums, draw_sampler, pad_at, pad_cells};
+pub(crate) use instruments::{PadFace, draw_drums, draw_sampler, pad_at, pad_cells, sampler_key_at};
 pub(crate) use modulation::{draw_chorus, draw_flanger, draw_phaser, draw_tremolo, draw_vibrato};
 pub(crate) use pitch::{draw_octaver, draw_synth, draw_wah};
 
@@ -45,6 +45,9 @@ pub(crate) fn panel_width(name: &str) -> f32 {
 }
 
 /// How tall a built-in's picture is in a panel of `height` below its head; 0 for none.
+/// How tall the keys under the Sampler's sound are.
+pub(crate) const SAMPLER_KEYS_H: f32 = 34.0;
+
 pub(crate) fn view_height(name: &str, height: f32) -> f32 {
     // A short zone takes from the picture before the rows: some of them stay in sight.
     match name {
@@ -63,7 +66,8 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "wah" | "octaver" | "synth" => 80.0,
         // The pads take what the rows leave, the pad's own rows and the kit's two.
         "drums" => (height - 150.0).clamp(104.0, 168.0),
-        "sampler" => 96.0,
+        // The sound, and the keys under it that play it.
+        "sampler" => 96.0 + SAMPLER_KEYS_H,
         "saturator" => (height - 100.0).clamp(80.0, 120.0),
         "tuner" => 112.0,
         // The analyser's spectrum takes what its three rows leave; the loudness meter has

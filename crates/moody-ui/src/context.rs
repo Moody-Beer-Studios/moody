@@ -351,8 +351,17 @@ const BOARD: &[&str] =
     &[crate::mixer::OPEN_WINDOW, "-", "board.toggle_exposed", "board.rename_exposed", "-", "fx.toggle_bypass", "-", "fx.remove"];
 const BOARD_VALUE: &[&str] =
     &[crate::mixer::LEARN, "board.set_midi_range", "board.untie_midi", "-", "board.toggle_exposed", "board.rename_exposed"];
-const DRUM_PAD: &[&str] =
-    &["drums.set_pad_sound", "drums.rename_pad", "drums.set_pad_key", "drums.set_pad_choke", "-", "drums.clear_pad"];
+const DRUM_PAD: &[&str] = &[
+    "drums.set_pad_sound",
+    "drums.rename_pad",
+    "drums.set_pad_key",
+    "drums.set_pad_choke",
+    "-",
+    "drums.pad_to_track",
+    "drums.pad_to_kit",
+    "-",
+    "drums.clear_pad",
+];
 const PLUGIN: &[&str] = &[crate::commands::OPEN_EDITOR, "-", "fx.toggle_bypass", "-", "fx.remove"];
 /// What a selected note's menu does, the Editor menu's lines for notes.
 const NOTES: &[&str] = &[

@@ -100,8 +100,12 @@ pub(crate) fn draw_sampler(
     value: &dyn Fn(u32) -> f64,
     readout: Option<&Readout>,
     file: Option<&str>,
+    pointed: Option<Pos2>,
 ) {
-    let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 2.0));
+    let root_key = value(sampler::ROOT).round().clamp(0.0, 127.0) as u8;
+    let under = pointed.and_then(|p| sampler_key_at(view, root_key, p));
+    draw_sampler_keys(painter, t, sampler_keys(view), root_key, under);
+    let area = sampler_wave(view);
     painter.rect_filled(area, 3.0, t.bg);
     let plot = Rect::from_min_max(area.min + vec2(6.0, 16.0), area.max - vec2(6.0, 13.0));
     let secs = readout.map_or(0.0, |r| r.get(sampler::SECS));
@@ -161,4 +165,91 @@ pub(crate) fn draw_sampler(
         }
     }
     painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+}
+
+/// Where the Sampler's sound is drawn in `view`: all of it but the keys.
+pub(crate) fn sampler_wave(view: Rect) -> Rect {
+    Rect::from_min_max(view.min + vec2(2.0, 2.0), pos2(view.right() - 2.0, sampler_keys(view).top() - 4.0))
+}
+
+/// The keys under the Sampler's sound.
+pub(crate) fn sampler_keys(view: Rect) -> Rect {
+    Rect::from_min_max(pos2(view.left() + 2.0, view.bottom() - 2.0 - super::SAMPLER_KEYS_H), view.max - vec2(2.0, 2.0))
+}
+
+/// The keys shown: two octaves and the C after them, from the C an octave under the root's.
+fn shown_keys(root: u8) -> std::ops::RangeInclusive<u8> {
+    let first = (root / 12 * 12).saturating_sub(12).min(127 - 24);
+    first..=first + 24
+}
+
+fn is_black(key: u8) -> bool {
+    matches!(key % 12, 1 | 3 | 6 | 8 | 10)
+}
+
+/// Each shown key and its rect, the white ones first so that the black are drawn over them.
+fn key_rects(keys: Rect, root: u8) -> Vec<(u8, Rect)> {
+    let range = shown_keys(root);
+    let whites = range.clone().filter(|k| !is_black(*k)).count() as f32;
+    let w = keys.width() / whites;
+    let mut out = Vec::new();
+    let mut x = keys.left();
+    for key in range.clone() {
+        if !is_black(key) {
+            out.push((key, Rect::from_min_size(pos2(x, keys.top()), vec2(w, keys.height()))));
+            x += w;
+        }
+    }
+    let mut x = keys.left();
+    for key in range {
+        if is_black(key) {
+            out.push((
+                key,
+                Rect::from_center_size(pos2(x, keys.top() + keys.height() * 0.3), vec2(w * 0.6, keys.height() * 0.6)),
+            ));
+        } else {
+            x += w;
+        }
+    }
+    out
+}
+
+/// The key under `p` on the Sampler's keys, a black one before the white under it.
+pub(crate) fn sampler_key_at(view: Rect, root: u8, p: Pos2) -> Option<u8> {
+    let keys = sampler_keys(view);
+    keys.contains(p).then_some(())?;
+    key_rects(keys, root).into_iter().rev().find(|(_, r)| r.contains(p)).map(|(k, _)| k)
+}
+
+/// The keys: the root marked with a dot, the key under the pointer lit.
+fn draw_sampler_keys(painter: &Painter, t: &Theme, keys: Rect, root: u8, playing: Option<u8>) {
+    for (key, rect) in key_rects(keys, root) {
+        let black = is_black(key);
+        let fill = match (playing == Some(key), black) {
+            (true, _) => t.accent,
+            (false, true) => t.bg,
+            (false, false) => t.text.gamma_multiply(0.85),
+        };
+        let rect = if black { rect } else { rect.shrink2(vec2(0.5, 0.0)) };
+        painter.rect_filled(rect, 1.5, fill);
+        if black {
+            painter.rect_stroke(rect, 1.5, Stroke::new(1.0, t.line), StrokeKind::Inside);
+        }
+        if key == root {
+            painter.circle_filled(
+                pos2(rect.center().x, rect.bottom() - 16.0),
+                2.5,
+                if playing == Some(key) { t.bg } else { t.accent },
+            );
+        }
+        if !black && key % 12 == 0 {
+            painter.text(
+                pos2(rect.center().x, rect.bottom() - 2.0),
+                Align2::CENTER_BOTTOM,
+                note_name(key),
+                FontId::proportional(7.0),
+                t.bg,
+            );
+        }
+    }
 }
