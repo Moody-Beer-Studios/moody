@@ -554,8 +554,10 @@ impl HeadIcon {
             HeadIcon::Mon => {
                 r#"<path d="M3 10.5V8a5 5 0 0110 0v2.5"/><rect class="f" x="2" y="9.5" width="3" height="4.5" rx="1"/><rect class="f" x="11" y="9.5" width="3" height="4.5" rx="1"/>"#
             }
+            // Not the mock's: the arrow's tip just touches the jack (the stroke's half, 0.775,
+            // past 7.85 is the circle's outer side), where the mock's ran into it.
             HeadIcon::Input => {
-                r#"<path d="M1.5 8h7M6.2 5.6 8.6 8l-2.4 2.4"/><path d="M11.5 3.5v9"/><circle cx="11.5" cy="8" r="2.6"/>"#
+                r#"<path d="M1 8h6.85M5.45 5.6 7.85 8l-2.4 2.4"/><path d="M12 3.5v9"/><circle cx="12" cy="8" r="2.6"/>"#
             }
             HeadIcon::Freeze => {
                 r#"<path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6.2 2.7 8 4.3l1.8-1.6M6.2 13.3 8 11.7l1.8 1.6"/>"#

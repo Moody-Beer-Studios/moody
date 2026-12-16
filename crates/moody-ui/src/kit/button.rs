@@ -58,8 +58,7 @@ pub(crate) fn icon_label_width(text_width: f32) -> f32 {
 
 /// A lettered button (M S R ø F), its letter in the bold as the design has it, painted with `look` (`Theme::letter_button`).
 pub(crate) fn letter(painter: &Painter, rect: Rect, letter: &str, look: Look) {
-    painter.rect_filled(rect, LETTER_R, look.fill);
-    lined(painter, rect, LETTER_R, look);
+    ground(painter, rect, LETTER_R, look);
     let size = match rect.height() {
         h if h < 16.0 => LETTER_FONT - 1.0,
         h if h < 18.0 => LETTER_FONT,
@@ -86,17 +85,25 @@ pub(crate) fn letter_filling(
     self::letter(painter, rect, letter, Look::new(Color32::TRANSPARENT, t.text));
 }
 
-/// The line of a look that has one, a point wide inside `rect`.
-fn lined(painter: &Painter, rect: Rect, corner: f32, look: Look) {
-    if look.edge != Color32::TRANSPARENT {
+/// A look's fill in `rect` and, where it has one, its line: a point wide inside `rect`, so
+/// that a button with a line and one without cover the same pixels. Under a solid line the
+/// fill ends half a point in: none of it shows around the line's corners.
+fn ground(painter: &Painter, rect: Rect, corner: f32, look: Look) {
+    if look.edge == Color32::TRANSPARENT {
+        painter.rect_filled(rect, corner, look.fill);
+    } else if look.edge.is_opaque() {
+        painter.rect_filled(rect.shrink(0.5), corner - 0.5, look.fill);
+        edge(painter, rect, corner, look.edge);
+    } else {
+        painter.rect_filled(rect, corner, look.fill);
         edge(painter, rect, corner, look.edge);
     }
 }
 
 /// A button edged in `colour`, over what was painted: record with a range to punch into,
-/// a frozen track that plays live.
+/// a frozen track that plays live. The line's outer side is `rect`'s.
 pub(crate) fn edge(painter: &Painter, rect: Rect, corner: f32, colour: Color32) {
-    painter.rect_stroke(rect.shrink(0.5), corner, Stroke::new(1.0, colour), StrokeKind::Inside);
+    painter.rect_stroke(rect, corner, Stroke::new(1.0, colour), StrokeKind::Inside);
 }
 
 /// A word on a panel's line: on its own faint ground, the accent over a tint of itself
@@ -352,8 +359,7 @@ pub(crate) fn snowflake(painter: &Painter, rect: Rect, look: Look) {
 
 /// What a header's button stands on, for a drawing the caller paints (the rack, the io).
 pub(crate) fn head_ground(painter: &Painter, rect: Rect, look: Look) {
-    painter.rect_filled(rect, HEAD_R, look.fill);
-    lined(painter, rect, HEAD_R, look);
+    ground(painter, rect, HEAD_R, look);
 }
 
 /// The switch of a whole fx chain, beside a header's fx button (the mock's `.tpow`): its
@@ -450,13 +456,14 @@ pub(crate) fn head_input_width(name: &str) -> f32 {
 }
 
 /// The input an armed track records from, in the record colour on a tint of it: the
-/// signal into a jack, then the input's name.
+/// signal into a jack, then the input's name. Lined under the pointer, as `Theme::head_button`.
 pub(crate) fn head_input(painter: &Painter, t: &Theme, rect: Rect, name: &str, state: State) {
-    let tint = match state {
-        State::Hover | State::Press => 0.2,
-        State::Rest | State::NotNow => 0.12,
+    // Its own colours, and under the pointer the dim line of the buttons beside it.
+    let look = match state {
+        State::Hover | State::Press => Look { fill: t.armed.gamma_multiply(0.2), ink: t.armed, edge: t.dim },
+        State::Rest | State::NotNow => Look::new(t.armed.gamma_multiply(0.12), t.armed),
     };
-    painter.rect_filled(rect, LIST_R, t.armed.gamma_multiply(tint));
+    ground(painter, rect, LIST_R, look);
     super::icon::HeadIcon::Input.draw(painter, pos2(rect.left() + 3.0 + GRID * 0.5, rect.center().y), t.armed);
     let text = Rect::from_min_max(pos2(rect.left() + GRID + 6.0, rect.top()), pos2(rect.right() - 2.0, rect.bottom()));
     let at = pos2(text.left(), text.center().y);
