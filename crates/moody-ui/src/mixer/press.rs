@@ -281,8 +281,8 @@ impl App {
             }
         } else if let (Some(buttons), Some(id)) = (strip.buttons, track)
             && let Some(n) = buttons.iter().position(|b| b.contains(p))
-            // A click track has no arm button, as on its header.
-            && !(n == 3 && self.session.project().track(id).is_some_and(|t| t.is_click()))
+            // A click track has no arm button, as on its header; nor a track with no input.
+            && !(n == 3 && self.session.project().track(id).is_some_and(|t| !crate::app::can_arm(t)))
         {
             self.does(Kind::Click);
             // ⌘ on S solos its track alone.
@@ -382,7 +382,7 @@ impl App {
             places::PAN
         } else if let (Some(buttons), Some(_)) = (strip.buttons, strip.track)
             && let Some(n) = buttons.iter().position(|b| b.contains(p))
-            && !(n == 3 && track.is_some_and(|t| t.is_click()))
+            && !(n == 3 && track.is_some_and(|t| !crate::app::can_arm(t)))
         {
             [places::PHASE, places::MUTE, places::SOLO, places::ARM][n]
         } else if strip.fader.contains(p) {
@@ -415,8 +415,8 @@ impl App {
         let on = |p: Pos2| {
             let strip = layout.strip_at(p)?;
             let track = strip.track.filter(|_| strip.buttons.is_some_and(|b| b[n].contains(p)))?;
-            let click = self.session.project().track(track).is_some_and(|t| t.is_click());
-            (!(n == 3 && click)).then_some(track)
+            let no_arm = self.session.project().track(track).is_some_and(|t| !crate::app::can_arm(t));
+            (!(n == 3 && no_arm)).then_some(track)
         };
         // Every point of the way since the last frame: a quick swipe skips no strip.
         let passed: Vec<TrackId> = swipe.path_to(p).into_iter().filter_map(on).collect();

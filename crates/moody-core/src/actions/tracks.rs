@@ -78,8 +78,8 @@ pub(super) fn actions() -> Vec<ActionDef> {
         }),
         edit("track.set_arm", "Arm or disarm tracks", GLOBAL, SET_SWITCH, always, |t, a| {
             let tracks = named_tracks(t, a)?;
-            let tracks: Vec<TrackId> =
-                tracks.into_iter().filter(|id| t.project().track(*id).is_some_and(|track| !track.is_click())).collect();
+            let records = |id: &TrackId| t.project().track(*id).is_some_and(|track| !track.is_click() && !track.props.no_input);
+            let tracks: Vec<TrackId> = tracks.into_iter().filter(records).collect();
             let tracks = crate::groups::armed_with(t, tracks);
             let on = a.flag("on");
             each_of(t, &tracks, |p| arm(p, on))
@@ -127,12 +127,20 @@ pub(super) fn actions() -> Vec<ActionDef> {
             }
             let input = Input { first: first as u16, count: count as u16 };
             let tracks = recording_tracks(t)?;
-            each_of(t, &tracks, |props| props.input = Some(input))
+            each_of(t, &tracks, |props| (props.input, props.no_input) = (Some(input), false))
+        }),
+        edit("track.set_no_input", "Give tracks no input", GLOBAL, &[], has_tracks, |t, _| {
+            let tracks = recording_tracks(t)?;
+            // With no input there is nothing to arm or to hear.
+            each_of(t, &tracks, |props| {
+                props.no_input = true;
+                arm(props, false);
+            })
         }),
         edit("track.toggle_arm", "Arm or disarm tracks", GLOBAL, ARM, always, |t, a| {
             // A named track alone, selected or not: its button does not select it.
             let tracks = match a.text("track") {
-                "" => recording_tracks(t)?,
+                "" => arming_tracks(t)?,
                 text => {
                     let id = text.parse::<TrackId>().map_err(|_| Error::Refused(format!("not a track id: \"{text}\"")))?;
                     match t.project().track(id) {
@@ -142,6 +150,7 @@ pub(super) fn actions() -> Vec<ActionDef> {
                                 track.props.name
                             )));
                         }
+                        Some(track) if track.props.no_input => return Err(no_input(track)),
                         Some(_) => vec![id],
                         None => return Err(Error::Refused(format!("there is no track {id} here"))),
                     }
@@ -243,6 +252,23 @@ pub(super) fn recording_tracks(t: &Txn) -> Result<Vec<TrackId>, Error> {
             Err(Error::Refused(format!("“{}” is a click track: it has nothing to record", click.props.name)))
         }
         _ => Ok(tracks),
+    }
+}
+
+/// What arming a track that was given no input is refused with.
+fn no_input(track: &Track) -> Error {
+    Error::Refused(format!("“{}” has no input: give it one to record on it", track.props.name))
+}
+
+/// The selected tracks that can be armed: those that can record and have an input. One
+/// with no input is passed over, and refused when there is nothing else.
+fn arming_tracks(t: &Txn) -> Result<Vec<TrackId>, Error> {
+    let tracks = recording_tracks(t)?;
+    let (without, with): (Vec<&Track>, Vec<&Track>) =
+        tracks.iter().filter_map(|id| t.project().track(*id)).partition(|track| track.props.no_input);
+    match without.first() {
+        Some(track) if with.is_empty() => Err(no_input(track)),
+        _ => Ok(with.into_iter().map(|track| track.id).collect()),
     }
 }
 

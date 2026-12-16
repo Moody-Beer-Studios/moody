@@ -759,6 +759,19 @@ fn arming_one_track_of_a_folder_edited_as_one_arms_them_all_in_one_step() {
     k.s.undo();
     assert!(armed(&k.s).is_empty(), "one step");
     k.s.redo();
+    // A track of the folder that was given no input stays out of it.
+    k.s.view_mut().selection.tracks = [k.oh].into();
+    k.s.run("track.set_no_input", Value::Null).unwrap();
+    k.s.view_mut().selection.tracks = [k.snare].into();
+    k.s.run("track.toggle_arm", Value::Null).unwrap();
+    assert!(armed(&k.s).is_empty());
+    k.s.run("track.toggle_arm", Value::Null).unwrap();
+    assert_eq!(armed(&k.s), [k.kick, k.snare, di], "not the one with no input");
+    // With an input again it is armed with the rest.
+    k.s.view_mut().selection.tracks = [k.oh].into();
+    k.s.run("track.set_input", json!({ "first": 1 })).unwrap();
+    k.s.run("track.toggle_arm", Value::Null).unwrap();
+    assert_eq!(armed(&k.s).len(), 4);
     // Disarming any one disarms all.
     k.s.view_mut().selection.tracks = [k.oh].into();
     k.s.run("track.toggle_arm", Value::Null).unwrap();

@@ -59,7 +59,7 @@ fn kind(track: &Track, fed: &HashSet<TrackId>) -> String {
         "click".into()
     } else if track.takes_midi() {
         "MIDI".into()
-    } else if let Some(input) = track.props.input {
+    } else if let Some(input) = track.props.input.filter(|_| !track.props.no_input) {
         match input.count {
             1 => format!("audio · in {}", input.first),
             n => format!("audio · in {}–{}", input.first, input.first + n - 1),

@@ -53,6 +53,8 @@ const WAITING: &str = "no audio output — waiting for a device";
 pub(crate) const LENT: &str = "a render is using the playing plug-ins: playback waits until it is done";
 
 pub(crate) const DEFAULT_INPUT: Input = Input { first: 1, count: 1 };
+/// What a track that was given no input reads, where its input is said and chosen.
+pub(crate) const NO_INPUT: &str = "No input";
 
 /// What a recording has written so far, to draw its waveform as it grows (from the
 /// engine's min/max bins), and for the moment after it ends until the new item's own
@@ -145,9 +147,15 @@ fn take_level(peak: f32) -> String {
 const QUIET_TAKE: f32 = 0.0316;
 
 /// Whether `track` records: it is armed and is not a click track, which a file may still
-/// have armed from before arming one was refused.
+/// have armed from before arming one was refused. Nor one that was given no input.
 fn records(track: &Track) -> bool {
-    track.props.armed && !track.is_click() && !track.takes_midi()
+    track.props.armed && can_arm(track) && !track.takes_midi()
+}
+
+/// Whether `track` has an R: a click track has nothing to record, and a track may have
+/// been given no input.
+pub(crate) fn can_arm(track: &Track) -> bool {
+    !track.is_click() && !track.props.no_input
 }
 
 /// Which tracks hear their input (R-8): the armed ones whose monitor is on. When is the
@@ -182,6 +190,8 @@ pub(crate) struct InputMenu {
 /// that takes MIDI (every port, or one).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum InputChoice {
+    /// No input: the track cannot be armed and nothing is recorded on it.
+    None,
     Audio(Input),
     Midi(moody_model::MidiIn),
     /// Where its MIDI goes (I-5): its instrument, or a port, whose channel is asked next.

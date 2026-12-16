@@ -39,19 +39,19 @@ fn r_always_has_a_track_to_record_on_and_the_header_picks_its_input() {
     rig.key(Key::R, NONE);
     assert_eq!(rig.tracks().len(), 1);
 
-    // The input shown left of the four buttons opens a menu: each input, then the stereo pairs.
-    // With no device to ask, there are two inputs.
+    // The input shown left of the four buttons opens a menu: no input, each input, then the
+    // stereo pairs. With no device to ask, there are two inputs.
     let label = rig.head(0).input.unwrap().center();
     let input = |rig: &Rig| rig.tracks()[0].props.input.map(|i| (i.first, i.count));
     assert_eq!(input(&rig), None);
     rig.click(label, NONE);
     let rows = rig.app.input_menu();
-    assert_eq!(rows.len(), 3);
-    rig.click(rows[1].center(), NONE);
+    assert_eq!(rows.len(), 4);
+    rig.click(rows[2].center(), NONE);
     assert_eq!(input(&rig), Some((2, 1)));
     assert!(rig.app.input_menu().is_empty(), "choosing closes the menu");
     rig.click(label, NONE);
-    rig.click(rig.app.input_menu()[2].center(), NONE);
+    rig.click(rig.app.input_menu()[3].center(), NONE);
     assert_eq!(input(&rig), Some((1, 2)));
     assert_eq!(rig.app.session().undo_title(), Some("Set the input tracks record from"));
 

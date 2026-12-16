@@ -528,6 +528,43 @@ no gesture changed: every zone of an item and of a folder's block is where it wa
   beside the foot, with Escape and the double click. (`window::topbar`): the comments button's tip through a
   press, changing what it says.
 
+### No input (2026-12-16)
+
+Beer: "select no input for a track, so that the input related controls will disappear. Handy for 'FX tracks',
+or when someone wants to make sure no recordings end up on a 'folder' track."
+
+- **The model**: `TrackProps.no_input`, a switch beside `input` and `midi_in`, written only when on (a project
+  from before it reads and writes unchanged). The input the track had is kept under it, so that an undo, or the
+  same input chosen again, finds it. A track preset keeps it too.
+- **The action** `track.set_no_input` (*Give tracks no input*; the palette, and the menu bar's *Inputs and
+  outputs*): the selected tracks, one undo step; it disarms them and stops their monitor. `track.set_input`
+  and `track.set_midi_input` give an input back and clear it.
+- **Never armed**: `track.toggle_arm` refuses it in words (*“Room” has no input: give it one to record on
+  it*) and passes it over among others, as a click track; `track.set_arm` (a swipe over R), the arming of a
+  folder edited as one (`groups::armed_in`) and the arming that follows the selection (`Session::set_armed`,
+  `App::arm_the_selected`) leave it out. So R with it selected records on a new track, as with a frozen track
+  selected, and nothing is ever recorded on it.
+- **The header** (`Facts::no_input`): no R, its room kept empty as on a frozen track, so M, S, the pan and the
+  level stay in their columns; no input and no monitor on line 2. The mixer's strip has no R either
+  (`app::can_arm`).
+- **Where it is chosen**: *No input* is the first line of the header's menu of inputs (of an armed track), of
+  the io list's choice and of the Inspector's menu (`InputChoice::None`), ticked and in the accent while it is
+  what the track has.
+- **Given an input again** in the io list: its *In* line stays, reads *No input* in `dim`, and a click opens
+  the choice as before. Its tooltip says so (*No input: it has no R and nothing is recorded on it. Click to
+  give it one*; on a track with an input, *Its input: click to choose another, or none*). The Inspector's *In*
+  line reads *No input* too.
+- A folder is given no input the same way.
+- In the code: `moody-model/src/project.rs` (`TrackProps::no_input`), `preset.rs`;
+  `moody-core/src/actions/tracks.rs` (`track.set_no_input`, `arming_tracks`, `no_input`), `groups.rs`
+  (`armed_in`), `session.rs` (`set_armed`), `midi.rs` (`set_midi_input`); `moody-ui/src/app/mod.rs`
+  (`can_arm`, `records`, `NO_INPUT`, `InputChoice::None`), `app/record.rs` (`open_input_menu`, `give_input`,
+  `input_now`, `arm_the_selected`), `timeline/header.rs` (`Facts::no_input`), `iolist.rs` (`io_inputs`, the
+  line's ink and tip), `inspector.rs`, `mixer/` (R's place). Tests: `moody-core/tests/it/actions.rs`
+  (`a_track_given_no_input…`), `groups.rs` (the folder's arming); `tests/it/window/headers.rs`
+  (`a_track_given_no_input_has_no_r…`), `window/iolist.rs` (`no_input_is_the_first_choice…`). The sample
+  project's *Room* bus has no input.
+
 ### Where the app differs from the Proposal
 
 - The input's drawing is the app's since 2026-12-16 (above): its arrow touches the jack.
@@ -581,7 +618,8 @@ another's solo silences.
   already and one it sends to already (the core refuses only the first two); the mock lists its buses, which
   the model has no kind for.
 - The io list has an *In* line on every track but a click track, folders too: the app arms and records folders'
-  tracks through R on the folder, the mock gives a folder no input.
+  tracks through R on the folder, the mock gives a folder no input. Since 2026-12-16 a folder can be given no
+  input, as any track.
 - A send before the fader only says *pre*: there is no switch for it in the list (the mixer and the fx list's
   right click have it).
 - The switch at the top of a frozen track's fx list is grey, as the dot; the mock draws it as on.

@@ -104,12 +104,14 @@ impl App {
     /// Opens the menu of inputs for `track`, hanging from `at`.
     pub(crate) fn open_input_menu(&mut self, track: TrackId, at: egui::Pos2) {
         let midi = self.session.project().track(track).filter(|t| t.takes_midi());
+        // No input is the first line of every choice of inputs.
+        let none = std::iter::once(InputChoice::None);
         let choices = match midi {
             Some(t) => {
                 let ins = self.midi_choices(track).into_iter().map(InputChoice::Midi);
-                ins.chain(self.midi_out_choices(t)).collect()
+                none.chain(ins).chain(self.midi_out_choices(t)).collect()
             }
-            None => self.input_choices().into_iter().map(InputChoice::Audio).collect(),
+            None => none.chain(self.input_choices().into_iter().map(InputChoice::Audio)).collect(),
         };
         self.input_menu = Some(InputMenu { track, at, choices });
     }
@@ -117,7 +119,7 @@ impl App {
     /// The rows of the open input menu, kept inside `within`.
     pub(crate) fn input_menu_rows(&self, within: egui::Rect) -> Vec<(egui::Rect, InputChoice)> {
         let Some(menu) = &self.input_menu else { return Vec::new() };
-        let audio = menu.choices.iter().all(|c| matches!(c, InputChoice::Audio(_)));
+        let audio = menu.choices.iter().all(|c| matches!(c, InputChoice::Audio(_) | InputChoice::None));
         let size = egui::vec2(if audio { 120.0 } else { 210.0 }, 20.0);
         let top = menu.at.y.min(within.bottom() - size.y * menu.choices.len() as f32 - 4.0).max(within.top());
         let left = menu.at.x.min(within.right() - size.x - 4.0);
@@ -134,7 +136,7 @@ impl App {
         self.did(place, crate::gestures::Kind::Click);
         self.session.view_mut().selection.tracks = [menu.track].into();
         match chosen {
-            Some(input @ (InputChoice::Audio(_) | InputChoice::Midi(_))) => self.give_input(input),
+            Some(input @ (InputChoice::None | InputChoice::Audio(_) | InputChoice::Midi(_))) => self.give_input(input),
             Some(InputChoice::Out(None)) => self.act("track.set_midi_output", json!({ "port": "" })),
             // A port: its channel next, in the same place.
             Some(InputChoice::Out(Some(port))) => {
@@ -153,6 +155,7 @@ impl App {
     /// that takes MIDI hears. The header's menu and the io list choose with it.
     pub(crate) fn give_input(&mut self, choice: InputChoice) {
         match choice {
+            InputChoice::None => self.act("track.set_no_input", serde_json::Value::Null),
             InputChoice::Audio(input) => self.act("track.set_input", json!({ "first": input.first, "count": input.count })),
             InputChoice::Midi(moody_model::MidiIn { track: Some(from), .. }) => {
                 self.act("track.set_midi_input", json!({ "port": format!("{}{from}", moody_model::TRACK_PORT_PREFIX) }))
@@ -168,6 +171,7 @@ impl App {
     /// What a line of a choice of inputs says, in the header's menu and the io list.
     pub(crate) fn input_choice_label(&self, choice: &InputChoice) -> String {
         match choice {
+            InputChoice::None => NO_INPUT.into(),
             InputChoice::Audio(input) if input.count == 1 => format!("Input {}", input.first),
             InputChoice::Audio(input) => format!("Inputs {}–{} (stereo)", input.first, input.first + input.count - 1),
             InputChoice::Midi(midi) => match midi.track {
@@ -181,6 +185,7 @@ impl App {
     /// The input `track` has, as a choice of its menu.
     pub(crate) fn input_now(track: &Track) -> InputChoice {
         match &track.props.midi_in {
+            _ if track.props.no_input => InputChoice::None,
             Some(midi) => InputChoice::Midi(midi.clone()),
             None => InputChoice::Audio(track.props.input.unwrap_or(DEFAULT_INPUT)),
         }
@@ -519,7 +524,8 @@ impl App {
         }
         // Nor a track inside a frozen folder, which is in the folder's files.
         let live = |t: &moody_model::Track| t.props.freeze.is_none() && project.frozen_above(t.id).is_none();
-        let takes = |id: &TrackId| project.track(*id).is_some_and(|t| t.children.is_empty() && !t.is_click() && live(t));
+        // Nor one that was given no input.
+        let takes = |id: &TrackId| project.track(*id).is_some_and(|t| t.children.is_empty() && super::can_arm(t) && live(t));
         let want: Vec<TrackId> = self.session.armed_with(selected.iter().copied().collect()).into_iter().filter(takes).collect();
         let mut changes: Vec<(TrackId, bool)> =
             self.arm_selected.iter().filter(|id| !want.contains(id)).map(|id| (*id, false)).collect();

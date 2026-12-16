@@ -825,7 +825,9 @@ pub(crate) fn armed_in(project: &Project, view: &View, tracks: Vec<TrackId>) -> 
     let groups = active(project, view);
     let mut all = tracks.clone();
     for group in groups.iter().filter(|g| g.folder.is_some() && g.tracks.iter().any(|id| tracks.contains(id))) {
-        let records = |id: &&TrackId| project.track(**id).is_some_and(|t| t.children.is_empty() && !t.is_click());
+        // Nor one that was given no input.
+        let records =
+            |id: &&TrackId| project.track(**id).is_some_and(|t| t.children.is_empty() && !t.is_click() && !t.props.no_input);
         all.extend(group.tracks.iter().filter(records).filter(|id| !tracks.contains(id)));
     }
     all

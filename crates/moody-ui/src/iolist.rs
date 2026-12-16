@@ -123,9 +123,10 @@ impl App {
     /// The choices of the input of `track`, as its header's menu has them: device inputs,
     /// or what a track that takes MIDI can hear.
     fn io_inputs(&self, track: &moody_model::Track) -> Vec<InputChoice> {
+        let none = std::iter::once(InputChoice::None);
         match track.takes_midi() {
-            true => self.midi_choices(track.id).into_iter().map(InputChoice::Midi).collect(),
-            false => self.input_choices().into_iter().map(InputChoice::Audio).collect(),
+            true => none.chain(self.midi_choices(track.id).into_iter().map(InputChoice::Midi)).collect(),
+            false => none.chain(self.input_choices().into_iter().map(InputChoice::Audio)).collect(),
         }
     }
 
@@ -490,10 +491,16 @@ impl App {
         if let Some(row) = layout.input {
             word(row, "In");
             thing(line(row));
-            let ink = if track.props.armed { t.armed } else { t.text };
+            // Dim while it has none: the line is where it is given one again.
+            let armed = track.props.armed && !track.props.no_input;
+            let ink = match (armed, track.props.no_input) {
+                (true, _) => t.armed,
+                (false, true) => t.dim,
+                (false, false) => t.text,
+            };
             HeadIcon::Input.draw(&painter, pos2(left + LEAD * 0.5, row.center().y), ink);
             let now = self.input_choice_label(&App::input_now(track));
-            let says = if track.props.armed { format!("{now} · armed") } else { now };
+            let says = if armed { format!("{now} · armed") } else { now };
             let name = crate::scroll::fitted(&painter, &says, body.clone(), ink, row.right() - SIDE - (left + LEAD));
             painter.galley(pos2(left + LEAD, row.center().y - name.size().y * 0.5), name, ink);
         }
@@ -634,6 +641,13 @@ impl App {
                 (false, false) => "Mono: make it stereo",
             };
             self.tip(pointer, layout.format, format, if frozen { "" } else { "track.set_format" });
+        }
+        if let Some(row) = layout.input.filter(|_| self.frozen_in(layout.track).is_none()) {
+            let says = match track.props.no_input {
+                true => "No input: it has no R and nothing is recorded on it. Click to give it one",
+                false => "Its input: click to choose another, or none",
+            };
+            self.tip(pointer, row, says, "");
         }
         for row in &layout.sends {
             let off = track.props.sends.iter().any(|send| send.id == row.send && send.mute);

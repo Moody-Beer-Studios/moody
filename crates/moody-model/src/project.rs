@@ -106,6 +106,12 @@ pub struct TrackProps {
     pub monitor: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<Input>,
+    /// It has no input: it cannot be armed and nothing is recorded on it (an fx return, a
+    /// folder that is a bus). `input` and `midi_in` keep what it had, for when it is given
+    /// an input again. Written only when on, so documents from before it read and write
+    /// unchanged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_input: bool,
     /// Inverts the polarity of what the track hears, before its fx.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub phase: bool,
@@ -768,6 +774,7 @@ impl Track {
                 armed: false,
                 monitor: false,
                 input: None,
+                no_input: false,
                 phase: false,
                 fx: Vec::new(),
                 fx_bypass: false,
