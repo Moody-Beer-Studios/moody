@@ -2681,6 +2681,7 @@ dependencies = [
  "egui_kittest",
  "egui_system_font_provider",
  "image",
+ "libc",
  "libloading 0.8.9",
  "log",
  "moody-analysis",
@@ -2696,8 +2697,13 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "png",
+ "raw-window-handle",
  "serde_json",
  "toml_edit",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "x11rb",
 ]
 
 [[package]]
