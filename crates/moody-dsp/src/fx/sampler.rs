@@ -1,6 +1,9 @@
 //! The Sampler: one sound over the keys. A key plays it faster or slower by how far it is
-//! from the root (as tape does), through an envelope and a low pass. It plays once whatever
-//! the note's length, while the key is held, or round a loop while held.
+//! from the root (as tape does), or at its own length with its pitch moved (Keep length:
+//! two overlapping grains, each read at the key's speed, laid along the sound as it plays
+//! at its own pace, each begun where it best matches the one it takes over from, so that
+//! the two add up in phase), through an envelope and a low pass. It plays once whatever the note's
+//! length, while the key is held, or round a loop while held.
 
 use super::wah::Tpt;
 use super::{Fx, ParamDesc, Readout, Unit, flush, pole};
@@ -25,12 +28,25 @@ pub const GLIDE: u32 = 13;
 pub const VOICES: u32 = 14;
 pub const VELOCITY: u32 = 15;
 pub const LEVEL: u32 = 16;
+pub const PITCH: u32 = 17;
 
 pub const PLAYS_AS: &[&str] = &["One shot", "While held", "Loop"];
 pub const ONE_SHOT: usize = 0;
 pub const HELD: usize = 1;
 pub const LOOP: usize = 2;
 pub const VOICE_COUNTS: &[&str] = &["1", "2", "4", "8", "16"];
+pub const PITCH_AS: &[&str] = &["Repitch", "Keep length"];
+pub const KEEP_LENGTH: usize = 1;
+/// How long a grain of Keep length lasts, seconds: two overlap at any time.
+const GRAIN_SECS: f64 = 0.03;
+/// How far a grain may start from where the sound is to match the grain it takes over
+/// from, seconds: half the period of the lowest note kept in phase (about 80 Hz), as the
+/// stretcher's (`stretch::TOLERANCE`).
+const SLIDE_SECS: f64 = crate::stretch::TOLERANCE;
+/// How much of the two grains is compared to find that start, source frames, and how
+/// sparsely.
+const MATCH_FRAMES: usize = 384;
+const MATCH_STRIDE: usize = 4;
 
 pub const PARAMS: &[ParamDesc] = &[
     ParamDesc::new(ROOT, "root", "Root", 0.0, 127.0, 60.0, Unit::Note),
@@ -50,6 +66,7 @@ pub const PARAMS: &[ParamDesc] = &[
     ParamDesc::new(VOICES, "voices", "Voices", 0.0, 4.0, 4.0, Unit::Choice(VOICE_COUNTS)),
     ParamDesc::new(VELOCITY, "velocity", "Velocity", 0.0, 100.0, 60.0, Unit::Percent),
     ParamDesc::new(LEVEL, "level", "Level", -24.0, 12.0, 0.0, Unit::Db),
+    ParamDesc::new(PITCH, "pitch", "Pitch", 0.0, 1.0, 0.0, Unit::Choice(PITCH_AS)),
 ];
 
 /// The readout: where the latest voice reads, 0 to 1 of the sample (−1 while silent), the
@@ -87,11 +104,16 @@ struct Voice {
     stolen: bool,
     filters: [Tpt; 2],
     age: u64,
+    /// Frames played, for the grains of Keep length; where each of its two grains began
+    /// reading, source frames, and which of its turns it is on.
+    played: u64,
+    grains: [f64; 2],
+    turns: [u64; 2],
 }
 
 pub struct Sampler {
     rate: f64,
-    values: [f64; 17],
+    values: [f64; 18],
     channels: Vec<Vec<f32>>,
     from: f64,
     voices: [Voice; MOST_VOICES],
@@ -102,7 +124,7 @@ pub struct Sampler {
 
 impl Default for Sampler {
     fn default() -> Self {
-        let mut values = [0.0; 17];
+        let mut values = [0.0; 18];
         for d in PARAMS {
             values[d.id as usize] = d.default;
         }
@@ -181,6 +203,9 @@ impl Sampler {
                 stolen: false,
                 filters: [Tpt::default(); 2],
                 age: at,
+                played: 0,
+                grains: [start; 2],
+                turns: [0; 2],
             };
         }
     }
@@ -215,6 +240,18 @@ impl Sampler {
         let steal = (1.0 / (STEAL_SECS * rate)) as f32;
         let level = db_to_gain(self.values[LEVEL as usize]);
         let (left, right) = (&self.channels[0], self.channels.get(1).unwrap_or(&self.channels[0]));
+        let keep = self.values[PITCH as usize].round() as usize == KEEP_LENGTH;
+        // The sound's own pace, source frames an output frame.
+        let base = self.from / rate;
+        let grain = (GRAIN_SECS * rate).max(2.0);
+        let read = |p: f64| {
+            if p < 0.0 || p >= left.len() as f64 - 1.0 {
+                return (0.0, 0.0);
+            }
+            let i = p as usize;
+            let f = (p - i as f64) as f32;
+            (left[i] + (left[i + 1] - left[i]) * f, right[i] + (right[i + 1] - right[i]) * f)
+        };
         let mut newest = (0u64, -1.0f32);
         for v in self.voices.iter_mut().filter(|v| v.stage != Stage::Off) {
             for (a, b) in l.iter_mut().zip(r.iter_mut()) {
@@ -250,13 +287,38 @@ impl Sampler {
                     v.stage = Stage::Off;
                     break;
                 }
-                let i = v.pos as usize;
-                let f = (v.pos - i as f64) as f32;
-                let j = (i + 1).min(left.len() - 1);
-                let mut x = left[i] + (left[j] - left[i]) * f;
-                let mut y = right[i] + (right[j] - right[i]) * f;
+                let (mut x, mut y) = match keep {
+                    // Two grains half a grain apart, each begun where the sound was and read
+                    // at the key's speed since; their windows add up to one.
+                    true => {
+                        let mut sum = (0.0, 0.0);
+                        for g in 0..2 {
+                            let at = v.played as f64 / grain + 0.5 * g as f64;
+                            let elapsed = at.fract() * grain;
+                            if at as u64 != v.turns[g] || v.played == 0 {
+                                // A new turn: begun near where the sound is now, where it best
+                                // matches what the other grain reads on with.
+                                let other = 1 - g;
+                                let theirs =
+                                    v.grains[other] + ((v.played as f64 / grain + 0.5 * other as f64).fract() * grain) * v.step;
+                                v.grains[g] = match v.played {
+                                    // Both start on the note's first frame.
+                                    0 => (v.pos - elapsed * v.step).max(0.0),
+                                    _ => matched(left, v.pos, theirs, SLIDE_SECS * self.from),
+                                };
+                                v.turns[g] = at as u64;
+                            }
+                            let w = (std::f64::consts::PI * at.fract()).sin().powi(2) as f32;
+                            let (gx, gy) = read(v.grains[g] + elapsed * v.step);
+                            sum = (sum.0 + gx * w, sum.1 + gy * w);
+                        }
+                        sum
+                    }
+                    false => read(v.pos),
+                };
+                let pace = if keep { base } else { v.step };
                 // A short fade before the end, so that a stop there does not click.
-                let near = ((end - v.pos) / (0.003 * rate * v.step.max(1e-6))).min(1.0) as f32;
+                let near = ((end - v.pos) / (0.003 * rate * pace.max(1e-6))).min(1.0) as f32;
                 if filtered {
                     x = v.filters[0].tick(x, cutoff, k, rate).0;
                     y = v.filters[1].tick(y, cutoff, k, rate).0;
@@ -265,7 +327,8 @@ impl Sampler {
                 *a += x * g;
                 *b += y * g;
                 v.step = v.target + (v.step - v.target) * glide;
-                v.pos += v.step;
+                v.pos += pace;
+                v.played += 1;
             }
             if v.stage != Stage::Off && v.age >= newest.0 {
                 newest = (v.age, (v.pos / self.channels[0].len() as f64) as f32);
@@ -358,4 +421,22 @@ impl Fx for Sampler {
     fn readout(&self) -> Option<Arc<Readout>> {
         Some(self.readout.clone())
     }
+}
+
+/// Where near `near` (within `slide` frames) the sound in `x` best matches what it holds
+/// from `theirs` on: the start of a grain that adds up in phase with the one it takes over
+/// from. Compared sparsely and over a short stretch, as it runs on the audio thread.
+fn matched(x: &[f32], near: f64, theirs: f64, slide: f64) -> f64 {
+    let n = x.len() as i64;
+    let at = |i: i64| if (0..n).contains(&i) { x[i as usize] } else { 0.0 };
+    let (centre, theirs) = (near.round() as i64, theirs.round() as i64);
+    let slide = slide.round() as i64;
+    let mut best = (f32::MIN, centre);
+    for s in (centre - slide..=centre + slide).step_by(2) {
+        let score: f32 = (0..MATCH_FRAMES).step_by(MATCH_STRIDE).map(|m| at(s + m as i64) * at(theirs + m as i64)).sum();
+        if score > best.0 {
+            best = (score, s);
+        }
+    }
+    best.1.max(0) as f64
 }

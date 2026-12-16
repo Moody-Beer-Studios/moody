@@ -1668,3 +1668,42 @@ fn the_sampler_plays_a_plucked_tone_over_the_keys() {
     let level = rms_db(&mono(&out));
     assert!(peak < 1.0 && level > -35.0, "peak {peak}, {level:.1} dB");
 }
+
+#[test]
+fn the_sampler_keeps_a_phrase_in_length_over_the_keys() {
+    // A rising tone with vibrato, 1.2 s, played as recorded, a fifth and an octave up and an
+    // octave down, each as long as the root: Keep length moves the pitch, never the length.
+    let dir = std::env::temp_dir().join(format!("moody-listen-keep-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("phrase.wav");
+    let rate = RATE as f64;
+    let mut phase = 0.0f64;
+    let phrase: Vec<f32> = (0..(1.2 * rate) as usize)
+        .map(|i| {
+            let t = i as f64 / rate;
+            let hz = 220.0 * (1.0 + 0.12 * t) * (1.0 + 0.01 * (std::f64::consts::TAU * 5.5 * t).sin());
+            phase += std::f64::consts::TAU * hz / rate;
+            let tone: f64 = (1..8).map(|h| (phase * h as f64).sin() / h as f64).sum();
+            (0.25 * tone * (t / 0.01).min(1.0) * ((1.2 - t) / 0.05).min(1.0)) as f32
+        })
+        .collect();
+    moody_engine::save_wav(&file, RATE, &phrase.iter().flat_map(|x| [*x, *x]).collect::<Vec<_>>()).unwrap();
+    let path = file.to_string_lossy().into_owned();
+    let notes = [(0, 57, 110, 8), (8, 64, 110, 8), (16, 69, 110, 8), (24, 45, 110, 8)];
+    let out = instrument_song(
+        "sampler",
+        |p| {
+            p.fx[0].file = Some(path.clone());
+            if let FxKind::Builtin { params, .. } = &mut p.fx[0].kind {
+                params.insert("root".into(), 57.0);
+                params.insert("plays".into(), 0.0);
+                params.insert("pitch".into(), 1.0);
+            }
+        },
+        &notes,
+        5.2,
+    );
+    hear("listen-instruments", "sampler-keep-length", &out, RATE);
+    let peak = out.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+    assert!(peak < 1.0 && rms_db(&mono(&out)) > -35.0, "peak {peak}");
+}
