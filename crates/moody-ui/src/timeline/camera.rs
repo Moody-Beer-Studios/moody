@@ -469,8 +469,10 @@ impl App {
         let paging = (self.playing && !paused) || self.reveal;
         if paging && self.follow && !self.mid_pan && (playhead_x > view_w * 0.95 || playhead_x < 0.0) {
             // Leaving to the right the playhead comes in near the left edge; leaving to the
-            // left, near the right one, and never before time zero.
-            self.scroll_t = match playhead_x < 0.0 {
+            // left, near the right one, and never before time zero. Gone back by a stop, it
+            // comes in near the left edge, where the next play would not page at once.
+            let back = playhead_x < 0.0 && self.returned != Some(self.sought);
+            self.scroll_t = match back {
                 true => (self.cursor() - 0.95 * self.view_dur).max(0.0),
                 false => (self.cursor() - 0.05 * self.view_dur).clamp(0.0, max_t.max(self.cursor() - 0.9 * self.view_dur)),
             };

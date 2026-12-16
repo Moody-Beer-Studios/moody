@@ -154,10 +154,14 @@ pub(super) fn actions() -> Vec<ActionDef> {
             title: "Move cursor to previous section",
             also: "",
             contexts: TIMELINE,
-            params: &[],
+            params: SECTION_GRACE,
             enabled: |s| section_stop(s, false).is_some(),
-            run: Run::Edit(|t, _| {
-                t.view.cursor = section_stop_from(&t.project().props.sections, t.view.cursor, false).unwrap_or(t.view.cursor);
+            run: Run::Edit(|t, a| {
+                // Within the grace time after a section's start the cursor counts as on it:
+                // during playback it has always moved on a little, and a step back would
+                // otherwise never get past the section it is in.
+                let from = t.view.cursor - a.num("grace").max(0.0);
+                t.view.cursor = section_stop_from(&t.project().props.sections, from, false).unwrap_or(t.view.cursor);
                 Ok(())
             }),
         },
@@ -176,6 +180,9 @@ pub(super) fn bar_and_beat(typed: &str) -> Result<(u32, u32), Error> {
         _ => Err(refused()),
     }
 }
+
+const SECTION_GRACE: &[Param] =
+    &[Param::num("grace", "Moving back, how many seconds past the start of a section still count as on it", Some(0.0))];
 
 /// Positions closer than this are the same place.
 pub(super) const NEAR: f64 = 1e-9;
