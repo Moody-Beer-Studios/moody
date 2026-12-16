@@ -1,4 +1,4 @@
-<article data-area="Sound and fx" data-status="proposal" data-date="2026-12-16">
+<article data-area="Sound and fx" data-status="decided" data-date="2026-12-16">
 <h1>A Drum machine and a Sampler</h1>
 <p class="line">Moody's own instruments that play sounds: 16 pads that are the rows of the drum grid, and one sound played over the keys. A new kit makes its sounds itself, so nothing has to ship with Moody.</p>
 <div class="tries"><button class="chipbtn" data-demo="kit">Drum machine: Moody kit</button><button class="chipbtn" data-demo="kitsample">Samples on pads</button><button class="chipbtn" data-demo="kitgrid">The pads are the drum grid</button><button class="chipbtn" data-demo="slice">An item sliced to pads</button><button class="chipbtn" data-demo="sampler">Sampler</button><button class="chipbtn" data-demo="samplerloop">Sampler: loop, keep length</button></div>
@@ -13,6 +13,7 @@
 <li><b>Sampler</b>: one sound over the keys. Drop a file or an item on it; its root key is found with the pitch the Editor's Pitch view finds. <b>Pitch</b>: <i>Repitch</i> (higher is faster, like tape) or <i>Keep length</i> (stretched as Moody stretches items). <b>Plays</b>: <i>One shot</i>, <i>While held</i> or <i>Loop</i> (between two marks on the waveform). Then an envelope, a low-pass filter, glide, voices and velocity.</li>
 <li>Both are one engine (a pad is a small Sampler), with no new dependency: Moody's own decoders, stretch and transient detection.</li>
 </ul></div>
+<h2>Decided</h2><ul class="decided"><li data-date="2026-12-16">The Drum machine and the Sampler as proposed are to be built. The open questions stay open: the first version has 16 pads, one sound per Sampler, Moody's own presets, no fx per pad, and slices by transients. <i>Beer</i></li></ul>
 <h2>Open questions</h2><ul class="todo">
 <li>More than 16 pads: banks (A to D, 64 pads) or one longer list, scrolled?</li>
 <li>Several samples in one Sampler (key and velocity zones, round robin), or one sound only for now?</li>

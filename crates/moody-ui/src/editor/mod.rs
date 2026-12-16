@@ -646,8 +646,7 @@ impl App {
     /// The drum map the track of `item` names, when it names one: its grid has rows of drums.
     pub(crate) fn drum_map_of(&self, item: ItemId) -> Option<&DrumMap> {
         let placed = self.session.project().item(item)?;
-        let name = placed.track.props.drum_map.as_deref()?;
-        Some(self.editor.maps.named(name))
+        self.editor.maps.of_track(placed.track)
     }
 
     /// Every row of the editor for `item`, top to bottom, as (pitch, name, black key): the
@@ -1330,7 +1329,8 @@ impl App {
     fn map_label(&self, item: ItemId) -> Option<(String, bool)> {
         let placed = self.session.project().item(item)?;
         let name = placed.track.props.drum_map.as_deref()?;
-        let found = self.editor.maps.list.iter().any(|m| m.name == name);
+        let found = self.editor.maps.list.iter().any(|m| m.name == name)
+            || self.editor.maps.kits.iter().any(|(id, _)| *id == placed.track.id);
         Some(if found { (name.to_string(), false) } else { (format!("“{name}” is missing: {GENERAL_MIDI}"), true) })
     }
 }

@@ -223,7 +223,7 @@ impl App {
             moody_model::FxKind::Plugin { format, id, .. } => {
                 installed.iter().any(|p| p.format == *format && p.id == *id && p.instrument)
             }
-            moody_model::FxKind::Builtin { .. } => is_modular(slot),
+            moody_model::FxKind::Builtin { .. } => is_own_instrument(slot),
         };
         slots.iter().find(plays).map(|slot| slot.id)
     }
@@ -272,6 +272,11 @@ impl App {
         self.act("fx.add", json!({ "kind": kind }));
         true
     }
+}
+
+/// Whether a slot is one of Moody's own instruments: a Modular, a Drum machine, a Sampler.
+pub(crate) fn is_own_instrument(slot: &moody_model::FxSlot) -> bool {
+    is_modular(slot) || moody_core::drums::is_drums(slot) || moody_core::drums::is_sampler(slot)
 }
 
 /// Whether a slot is a Modular: a pedal board that takes notes.

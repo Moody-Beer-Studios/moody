@@ -52,6 +52,8 @@ pub struct PresetFx {
     pub file: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub board: Option<Box<crate::Board>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pads: Vec<crate::Pad>,
 }
 
 /// A send of a preset, to a track by its name: ids are a project's own.
@@ -99,7 +101,13 @@ impl TrackPreset {
             fx: p
                 .fx
                 .iter()
-                .map(|s| PresetFx { kind: s.kind.clone(), bypass: s.bypass, file: s.file.clone(), board: s.board.clone() })
+                .map(|s| PresetFx {
+                    kind: s.kind.clone(),
+                    bypass: s.bypass,
+                    file: s.file.clone(),
+                    board: s.board.clone(),
+                    pads: s.pads.clone(),
+                })
                 .collect(),
             sends: sends.collect(),
             output: p.output,
@@ -135,6 +143,7 @@ impl TrackPreset {
                 bypass: f.bypass,
                 file: f.file.clone(),
                 board: f.board.clone(),
+                pads: f.pads.clone(),
             })
             .collect();
         let props = TrackProps {

@@ -544,11 +544,14 @@ fn the_highlight_follows_the_pointer_over_the_lines_as_it_does_the_arrows() {
     rig.key(Key::K, CMD);
     rig.text("Add instrument track");
     rig.key(Key::Enter, NONE);
-    assert_eq!(rig.app.palette_choices().unwrap(), ["Test Synth", "Modular", "Modular sequencer", "No instrument"]);
+    assert_eq!(
+        rig.app.palette_choices().unwrap(),
+        ["Test Synth", "Drum machine", "Sampler", "Modular", "Modular sequencer", "No instrument"]
+    );
     let rows = rig.app.palette_rows();
-    rig.move_to(rows[3].center() + vec2(0.0, 1.0), NONE);
+    rig.move_to(rows[5].center() + vec2(0.0, 1.0), NONE);
     rig.frame(vec![], NONE);
-    assert_eq!(rig.app.palette_selected(), Some(3));
+    assert_eq!(rig.app.palette_selected(), Some(5));
     rig.key(Key::Enter, NONE);
     let tracks = rig.tracks();
     let last = tracks.last().unwrap();

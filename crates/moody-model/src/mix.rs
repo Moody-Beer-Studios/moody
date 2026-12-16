@@ -19,6 +19,38 @@ pub struct FxSlot {
     /// A pedal board's graph: only a "board" has one, and one without is In straight to Out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub board: Option<Box<Board>>,
+    /// A Drum machine's pads, in order: what each plays and the key that plays it. Only a
+    /// "drums" has them, and one without plays the Moody kit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pads: Vec<Pad>,
+}
+
+/// A pad of a Drum machine. Its key and name are the track's drum map: the rows of the drum
+/// grid are the pads.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Pad {
+    pub key: u8,
+    pub name: String,
+    /// None for an empty pad.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<PadSound>,
+    /// Its choke group: one of the group played stops the others. 0 for none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub choke: u8,
+}
+
+fn is_zero(n: &u8) -> bool {
+    *n == 0
+}
+
+/// What a pad plays.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PadSound {
+    /// A sound Moody makes as it plays, by its name ("kick", "open_hat").
+    Voice(String),
+    /// A sound file, by its path.
+    File(String),
 }
 
 /// What a slot runs. Externally tagged, so that a plug-in is another kind and the files
@@ -119,7 +151,7 @@ impl FxKind {
 
 impl FxSlot {
     pub fn new(kind: FxKind) -> Self {
-        Self { id: FxId::new(), kind, bypass: false, file: None, board: None }
+        Self { id: FxId::new(), kind, bypass: false, file: None, board: None, pads: Vec::new() }
     }
 
     /// A board's graph, In straight to Out where it has none.
@@ -134,7 +166,7 @@ impl FxSlot {
     /// node's (`FxId::of_node`), so that a plug-in there is loaded, kept and has its
     /// settings stored as one in a chain is.
     pub fn node_slot(&self, node: &crate::board::Node) -> FxSlot {
-        FxSlot { id: self.id.of_node(node.id), kind: node.kind.clone(), bypass: false, file: node.file.clone(), board: None }
+        FxSlot { file: node.file.clone(), ..FxSlot { id: self.id.of_node(node.id), ..FxSlot::new(node.kind.clone()) } }
     }
 
     /// The plug-ins this slot runs, by the id each is loaded under, with its stored

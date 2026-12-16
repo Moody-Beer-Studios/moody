@@ -43,7 +43,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
     ];
     const FILE: &[Param] = &[
         Param::text("fx", "An fx's id", None),
-        Param::text("path", "A WAV file's path; empty takes the file away", None),
+        Param::text("path", "A sound file's path (a WAV file, a .nam capture for an amp); empty takes the file away", None),
         Param::num("node", "On a pedal board: the node's number (0: the fx itself)", Some(0.0)),
     ];
     const SEND_ADD: &[Param] = &[
@@ -434,8 +434,17 @@ fn set_file(t: &mut Txn, a: &Args) -> Result<(), Error> {
 
 /// Sets the file `slot` plays from `path`, or takes it away when `path` is empty.
 fn set_file_of(slot: &mut FxSlot, path: &str) -> Result<(), Error> {
-    let refused = || Error::Refused("only a convolution, a cab or an amp plays a file".into());
+    let refused = || Error::Refused("only a convolution, a cab, an amp or a sampler plays a file".into());
     let FxKind::Builtin { name, params } = &mut slot.kind else { return Err(refused()) };
+    // A sampler plays any sound file Moody reads.
+    if name == crate::drums::SAMPLER {
+        let path = path.trim();
+        if !path.is_empty() && !std::path::Path::new(path).is_file() {
+            return Err(Error::Refused(format!("there is no file \"{path}\"")));
+        }
+        slot.file = (!path.is_empty()).then(|| path.to_string());
+        return Ok(());
+    }
     // The values that can be the file, the one a file dropped sets, and what it is.
     let (choices, file_value, what, kind): (&[&str], usize, &str, &str) = match name.as_str() {
         "convolution" => (&["response"], convolution::FILE, "a convolution reads its response from", "wav"),

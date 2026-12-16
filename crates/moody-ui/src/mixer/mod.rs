@@ -965,7 +965,10 @@ impl App {
                 let modular = Choice::new("Modular", moody_core::board::MODULAR).noted("Moody's own: a synth patched from nodes");
                 let sequencer = Choice::new("Modular sequencer", moody_core::board::MODULAR_SEQUENCER)
                     .noted("plays itself in the song's key, and a second Modular");
-                let own = [modular, sequencer, none];
+                let drums =
+                    Choice::new("Drum machine", moody_core::drums::DRUMS).noted("Moody's own: 16 pads, the Moody kit or samples");
+                let sampler = Choice::new("Sampler", moody_core::drums::SAMPLER).noted("Moody's own: one sound over the keys");
+                let own = [drums, sampler, modular, sequencer, none];
                 Some(self.plugins.instruments().into_iter().map(|e| instrument_choice(e, "")).chain(own).collect())
             }
             ("automation.add" | "automation.set_target", "target") => Some(self.automation_choices()),

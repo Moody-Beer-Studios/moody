@@ -449,7 +449,10 @@ pub(crate) fn actions() -> Vec<ActionDef> {
 
 /// The other names of the MIDI actions (see `ActionDef::also`).
 pub(crate) const ALSO: &[(&str, &str)] = &[
-    ("track.add_instrument", "synth, instrument, midi track, new track, software instrument, vsti, keys, drums"),
+    (
+        "track.add_instrument",
+        "synth, instrument, midi track, new track, software instrument, vsti, keys, drums, drum machine, sampler",
+    ),
     ("track.set_midi_input", "midi input, keyboard, controller, channel, midi port"),
     ("item.add_midi", "new midi item, empty item, pattern, part, region, clip"),
     ("note.add", "draw note, insert note, midi"),
@@ -600,6 +603,25 @@ fn add_instrument(t: &mut Txn, a: &Args) -> Result<(), Error> {
         t.apply(Op::InsertTrack { slot: TrackSlot { index: slot.index + 1, ..slot }, track: played })?;
         t.view.selection.tracks = [first, second].into();
         return Ok(());
+    }
+    // Moody's own Drum machine, with the Moody kit; its pads are its drum map.
+    if kind == crate::drums::DRUMS || kind == crate::drums::SAMPLER {
+        let drums = kind == crate::drums::DRUMS;
+        let mut track = Track::new(match a.text("name").trim() {
+            "" if drums => "Drums",
+            "" => "Sampler",
+            name => name,
+        });
+        track.props.midi_in = Some(MidiIn::default());
+        if drums {
+            track.props.fx = vec![crate::drums::drum_machine()];
+            track.props.drum_map = Some(crate::drums::KIT_MAP.to_string());
+        } else {
+            track.props.fx = vec![FxSlot::new(FxKind::builtin(crate::drums::SAMPLER))];
+        }
+        let slot = new_track_slot(t);
+        t.view.selection.tracks = [track.id].into();
+        return t.apply(Op::InsertTrack { slot, track });
     }
     // Moody's own Modular is a pedal board that takes notes, started from a patch.
     if kind == crate::board::MODULAR {

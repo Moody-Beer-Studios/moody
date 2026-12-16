@@ -333,6 +333,9 @@ pub(crate) fn new_file(dir: &Path, name: &str) -> PathBuf {
 /// once one changes.
 pub(crate) struct DrumMaps {
     pub list: Vec<DrumMap>,
+    /// The maps of the tracks that play a Drum machine: its pads, the last first, as the
+    /// grid lists rows top to bottom. Made again each frame from the project (`sync_kits`).
+    pub kits: Vec<(moody_model::TrackId, DrumMap)>,
     pub problems: Vec<String>,
     seen: Option<Vec<(PathBuf, Option<SystemTime>)>>,
     checked: f64,
@@ -341,7 +344,7 @@ pub(crate) struct DrumMaps {
 impl Default for DrumMaps {
     /// General MIDI's alone, until the folder is read.
     fn default() -> Self {
-        DrumMaps { list: vec![general_midi()], problems: Vec::new(), seen: None, checked: 0.0 }
+        DrumMaps { list: vec![general_midi()], kits: Vec::new(), problems: Vec::new(), seen: None, checked: 0.0 }
     }
 }
 
@@ -393,7 +396,7 @@ impl DrumMaps {
         if !list.iter().any(|m| m.name == GENERAL_MIDI) {
             list.insert(0, general_midi());
         }
-        DrumMaps { list, problems, seen: Some(seen), checked: 0.0 }
+        DrumMaps { list, kits: Vec::new(), problems, seen: Some(seen), checked: 0.0 }
     }
 
     /// Reads the maps again when a file in `dir` was added, changed or taken away; looked at
@@ -406,8 +409,35 @@ impl DrumMaps {
         if self.seen.as_ref() == Some(&files(dir)) {
             return false;
         }
-        *self = DrumMaps { checked: now, ..DrumMaps::load(dir) };
+        let kits = std::mem::take(&mut self.kits);
+        *self = DrumMaps { checked: now, kits, ..DrumMaps::load(dir) };
         true
+    }
+
+    /// Makes the maps of the tracks that play a Drum machine and name its map, from their
+    /// pads: an empty pad has no row.
+    pub fn sync_kits(&mut self, project: &moody_model::Project) {
+        self.kits.clear();
+        for track in project.all_tracks() {
+            if track.props.drum_map.as_deref() != Some(moody_core::drums::KIT_MAP) {
+                continue;
+            }
+            let Some(slot) = track.props.fx.iter().find(|s| moody_core::drums::is_drums(s)) else { continue };
+            let pads = moody_core::drums::pads_of(slot);
+            let notes = pads.iter().rev().filter(|p| p.sound.is_some()).map(|p| (p.key, p.name.clone())).collect();
+            self.kits.push((track.id, DrumMap::new(moody_core::drums::KIT_MAP, notes, None)));
+        }
+    }
+
+    /// The map `track` is edited with: its Drum machine's pads, or the map it names.
+    pub fn of_track(&self, track: &moody_model::Track) -> Option<&DrumMap> {
+        let name = track.props.drum_map.as_deref()?;
+        if name == moody_core::drums::KIT_MAP
+            && let Some((_, map)) = self.kits.iter().find(|(id, _)| *id == track.id)
+        {
+            return Some(map);
+        }
+        Some(self.named(name))
     }
 
     /// The map called `name`, or General MIDI's when there is none of that name.

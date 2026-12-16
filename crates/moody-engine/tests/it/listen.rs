@@ -1580,3 +1580,91 @@ fn a_frozen_folder_sounds_as_the_live_one_and_its_send_and_fader_still_act() {
     assert!((more - 10.0).abs() < 0.1, "the send's level acts on the frozen folder: {more:+.1} dB");
     assert!(less < -6.0 && less > -12.5, "the folder's fader acts on it: {less:+.1} dB");
 }
+
+/// A project with `track.add_instrument`'s track of `kind`, playing `notes` (start in
+/// sixteenths, key, velocity, length in sixteenths) at 100 bpm; and what it plays.
+fn instrument_song(kind: &str, change: impl FnOnce(&mut TrackProps), notes: &[(i64, u8, u8, i64)], secs: f64) -> Vec<f32> {
+    let mut s = moody_core::Session::new(Project::new());
+    s.run("track.add_instrument", serde_json::json!({ "kind": kind })).unwrap();
+    let mut project = s.project().clone();
+    project.props.tempo = moody_model::TempoMap::constant(100.0, 4, 4).unwrap();
+    let id = project.tracks[0].id;
+    let mut props = project.track(id).unwrap().props.clone();
+    change(&mut props);
+    Op::SetTrack { id, props }.apply(&mut project).unwrap();
+    let six = PPQ / 4;
+    let clip =
+        Clip::new(notes.iter().map(|&(at, key, vel, len)| Note::new(at * six, len * six - 10, key, vel)).collect(), vec![]);
+    let lane = project.tracks[0].lanes[0].id;
+    Op::InsertItem { lane, item: Item::new_midi(clip, 0.0, secs) }.apply(&mut project).unwrap();
+    let mut kernels = moody_engine::KernelCache::default();
+    let rack = &mut moody_engine::Rack::new(moody_engine::builtins());
+    let plan = moody_engine::compile_in(
+        &project,
+        &moody_engine::Media::new(),
+        RATE as f64,
+        moody_engine::Quality::Offline,
+        &mut kernels,
+        rack,
+    );
+    moody_engine::render(std::sync::Arc::new(plan), 0.0, secs)
+}
+
+#[test]
+fn the_drum_machine_plays_a_beat_on_the_moody_kit() {
+    // Two bars at 100 bpm: kick, snare and clap, closed hats with an open one choked, a
+    // fill on the toms, a crash over the next downbeat, a ride, the rim, cowbell and shaker.
+    let mut notes = Vec::new();
+    for bar in 0..2i64 {
+        let b = bar * 16;
+        notes.extend([(b, 36, 120, 1), (b + 6, 36, 100, 1), (b + 10, 36, 110, 1), (b + 4, 38, 115, 1), (b + 12, 38, 115, 1)]);
+        notes.extend((0..16).step_by(2).map(|k| (b + k, 42, if k % 4 == 0 { 100 } else { 70 }, 1)));
+        notes.push((b + 14, 46, 90, 1));
+    }
+    notes.retain(|n| !(n.0 >= 28 && n.1 == 42));
+    notes.extend([(12, 39, 90, 1), (2, 37, 70, 1), (9, 56, 60, 1), (24, 70, 60, 1), (26, 70, 50, 1)]);
+    notes.extend([(28, 50, 110, 1), (29, 47, 110, 1), (30, 45, 115, 1), (31, 45, 120, 1), (32, 49, 120, 1), (32, 36, 127, 1)]);
+    notes.extend((16..28).step_by(2).map(|k| (k, 51, 70, 1)));
+    let out = instrument_song("drums", |_| {}, &notes, 5.2);
+    hear("listen-instruments", "moody-kit-beat", &out, RATE);
+    let peak = out.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+    let level = rms_db(&mono(&out));
+    assert!(peak < 1.0 && level > -30.0, "peak {peak}, {level:.1} dB");
+}
+
+#[test]
+fn the_sampler_plays_a_plucked_tone_over_the_keys() {
+    // A pluck on A3 with a few harmonics, written as a WAV the sampler is given: a line and
+    // a chord, the root found nowhere but set to A3.
+    let dir = std::env::temp_dir().join(format!("moody-listen-sampler-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("pluck.wav");
+    let pluck: Vec<f32> = (0..(1.5 * RATE as f64) as usize)
+        .map(|i| {
+            let t = i as f64 / RATE as f64;
+            let tone: f64 = (1..6).map(|h| (std::f64::consts::TAU * 220.0 * h as f64 * t).sin() / (h * h) as f64).sum();
+            (0.4 * tone * (-t * 3.0).exp() * (t / 0.002).min(1.0)) as f32
+        })
+        .collect();
+    moody_engine::save_wav(&file, RATE, &pluck.iter().flat_map(|x| [*x, *x]).collect::<Vec<_>>()).unwrap();
+    let path = file.to_string_lossy().into_owned();
+    let notes = [(0, 57, 110, 2), (2, 60, 90, 2), (4, 64, 100, 2), (6, 69, 110, 4), (10, 67, 90, 2), (12, 64, 100, 4)];
+    let mut all = notes.to_vec();
+    all.extend([(16, 57, 100, 8), (16, 60, 90, 8), (16, 64, 90, 8)]);
+    let out = instrument_song(
+        "sampler",
+        |p| {
+            p.fx[0].file = Some(path.clone());
+            if let FxKind::Builtin { params, .. } = &mut p.fx[0].kind {
+                params.insert("root".into(), 57.0);
+                params.insert("release".into(), 400.0);
+            }
+        },
+        &all,
+        4.0,
+    );
+    hear("listen-instruments", "sampler-pluck", &out, RATE);
+    let peak = out.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+    let level = rms_db(&mono(&out));
+    assert!(peak < 1.0 && level > -35.0, "peak {peak}, {level:.1} dB");
+}

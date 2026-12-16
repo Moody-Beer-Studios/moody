@@ -1,0 +1,73 @@
+//! The Drum machine's pads and the Sampler's sound, as actions set them.
+
+use moody_core::Session;
+use moody_core::drums::{DRUMS, KIT_MAP, SAMPLER};
+use moody_model::{FxKind, PadSound, Project};
+use serde_json::json;
+
+fn with(kind: &str) -> (Session, String) {
+    let mut s = Session::new(Project::new());
+    s.run("track.add_instrument", json!({ "kind": kind })).unwrap();
+    let fx = s.project().tracks[0].props.fx[0].id.to_string();
+    (s, fx)
+}
+
+#[test]
+fn a_new_drum_machine_track_has_the_moody_kit_and_its_pads_for_a_drum_map() {
+    let (s, _) = with(DRUMS);
+    let track = &s.project().tracks[0];
+    assert_eq!(track.props.name, "Drums");
+    assert_eq!(track.props.drum_map.as_deref(), Some(KIT_MAP));
+    let pads = &track.props.fx[0].pads;
+    assert_eq!(pads.len(), 16);
+    assert_eq!((pads[0].key, pads[0].name.as_str()), (36, "Kick"));
+    assert_eq!(pads[0].sound, Some(PadSound::Voice("kick".into())));
+    assert_eq!(pads[8].choke, 1, "the open hat is choked by the closed one");
+    assert_eq!((pads[15].name.as_str(), &pads[15].sound), ("Pad 16", &None));
+}
+
+#[test]
+fn a_pad_takes_a_sound_a_name_a_key_and_a_choke_group_and_refuses_a_key_another_pad_has() {
+    let (mut s, fx) = with(DRUMS);
+    s.run("drums.set_pad", json!({ "fx": fx, "pad": 14, "sound": "clap", "name": "Clap 2", "key": 40, "choke": 2 })).unwrap();
+    let pad = s.project().tracks[0].props.fx[0].pads[13].clone();
+    assert_eq!((pad.key, pad.name.as_str(), pad.choke), (40, "Clap 2", 2));
+    assert_eq!(pad.sound, Some(PadSound::Voice("clap".into())));
+    assert!(s.run("drums.set_pad", json!({ "fx": fx, "pad": 14, "key": 36 })).is_err(), "the kick has 36");
+    assert!(s.run("drums.set_pad", json!({ "fx": fx, "pad": 17 })).is_err());
+    assert!(s.run("drums.set_pad", json!({ "fx": fx, "pad": 1, "sound": "no/such/file.wav" })).is_err());
+}
+
+#[test]
+fn files_dropped_on_a_pad_fill_it_and_the_pads_after_it_each_named_after_its_file() {
+    let dir = std::env::temp_dir().join(format!("moody-core-drums-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let files: Vec<String> = ["Snap.wav", "Tamb.wav"]
+        .iter()
+        .map(|n| {
+            let p = dir.join(n);
+            std::fs::write(&p, b"").unwrap();
+            p.to_string_lossy().into_owned()
+        })
+        .collect();
+    let (mut s, fx) = with(DRUMS);
+    s.run("drums.fill_pads", json!({ "fx": fx, "pad": 14, "paths": files.join("\n") })).unwrap();
+    let pads = &s.project().tracks[0].props.fx[0].pads;
+    assert_eq!(pads[13].name, "Snap");
+    assert_eq!(pads[14].sound, Some(PadSound::File(files[1].clone())));
+    assert_eq!(pads[15].sound, None);
+    s.undo();
+    assert_eq!(s.project().tracks[0].props.fx[0].pads[13].sound, None, "one undo step");
+}
+
+#[test]
+fn a_sampler_track_plays_the_file_it_is_given() {
+    let (mut s, fx) = with(SAMPLER);
+    let track = &s.project().tracks[0];
+    assert!(matches!(&track.props.fx[0].kind, FxKind::Builtin { name, .. } if name == SAMPLER));
+    assert_eq!(track.props.drum_map, None);
+    let file = std::env::temp_dir().join(format!("moody-core-sampler-{}.wav", std::process::id()));
+    std::fs::write(&file, b"").unwrap();
+    s.run("fx.set_file", json!({ "fx": fx, "path": file.to_string_lossy() })).unwrap();
+    assert_eq!(s.project().tracks[0].props.fx[0].file.as_deref(), Some(&*file.to_string_lossy()));
+}

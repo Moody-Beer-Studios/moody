@@ -933,6 +933,8 @@ mod tests {
                     "follow.",
                     // A pedal board is an fx: its graph is the board's own.
                     "board.",
+                    // A drum machine's pads are its own, as a board's graph is.
+                    "drums.",
                 ])
                 .any(|prefix| id.starts_with(prefix))
         };

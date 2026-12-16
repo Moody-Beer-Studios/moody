@@ -109,7 +109,37 @@ pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String 
         Unit::Semitones if (value - value.round()).abs() < 0.005 => format!("{:+.0} st", value.round()).replace('-', "−"),
         Unit::Semitones => format!("{value:+.2} st").replace('-', "−"),
         Unit::Choice(names) => names.get(value.round().max(0.0) as usize).unwrap_or(&"?").to_string(),
+        Unit::Note => moody_model::pads::note_name(value.round().clamp(0.0, 127.0) as u8),
     }
+}
+
+/// The key a note's name ("c4", "f#2", "bb1") says, as MIDI numbers it (middle C is C4).
+pub(crate) fn note_of(text: &str) -> Option<u8> {
+    let text = text.trim().to_lowercase().replace('♯', "#").replace('♭', "b");
+    let mut chars = text.chars().peekable();
+    let base = match chars.next()? {
+        'c' => 0,
+        'd' => 2,
+        'e' => 4,
+        'f' => 5,
+        'g' => 7,
+        'a' => 9,
+        'b' => 11,
+        _ => return None,
+    };
+    let shift = match chars.peek() {
+        Some('#') => {
+            chars.next();
+            1
+        }
+        Some('b') => {
+            chars.next();
+            -1
+        }
+        _ => 0,
+    };
+    let octave: i32 = chars.collect::<String>().parse().ok()?;
+    u8::try_from((octave + 1) * 12 + base + shift).ok().filter(|n| *n <= 127)
 }
 
 fn hz_text(hz: f64) -> String {
@@ -149,6 +179,13 @@ pub(crate) fn parse_value(desc: &ParamDesc, text: &str) -> Option<f64> {
             }
             let n: f64 = text.parse().ok()?;
             return (n >= 0.0 && (n as usize) < names.len()).then_some(n.round());
+        }
+        // A key by its name ("C3", "f#2") or its number.
+        Unit::Note => {
+            if let Ok(n) = text.parse::<f64>() {
+                return Some(n.round().clamp(desc.min, desc.max));
+            }
+            return note_of(&text).map(|n| (n as f64).clamp(desc.min, desc.max));
         }
         _ => {}
     }
