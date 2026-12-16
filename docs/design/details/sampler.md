@@ -63,13 +63,18 @@ Moody kit's sounds are made as it plays), and no new dependency.
   the voice (`drum_row_title`), no Character on a sampled pad. `mixer/mod.rs` `pad_in`/`drop_on_pad`, the Sampler in
   `file_taker_in` (place `SAMPLER`), palette choices for a pad's sound and choke group. `context.rs` `Target::Pad`.
   Gestures `PAD` (click, drop, right) and `SAMPLER` (click, drop) in `gestures/mixer.rs`.
-- Tests: `moody-ui/tests/it/instruments.rs` (pads, drops, the pad's menu, the Sampler's sound),
+- Slicing: `moody-core/src/drums.rs` `item.slice_to_pads` (the window gives `folder`, `app/keys.rs`, for a source's
+  relative path): the strongest 16 of `transients::hits_of_item`, in order, each from its hit to the next (the last to
+  the item's end) as `PadSound::Slice { file, from, to }` (frames of the file), keys from 36 up, on a track under the
+  item's named "<item> slices"; a MIDI item over the item, a note of velocity 127 a slice; the item muted. One undo step.
+  The engine cuts the stretch in `rack::pad_specs`.
+- Tests: `moody-ui/tests/it/instruments.rs` (pads, drops, the pad's menu, the Sampler's sound, slicing),
   `moody-dsp/tests/it/instruments.rs`, `moody-core/tests/it/drums.rs`, the listening pack's
   `listen-instruments/moody-kit-beat` and `sampler-pluck`.
 
 ## To build
 
 The design's window has the pads and the selected pad's values side by side; the built face stacks them (the detail
-column's layout), in the column and in the fx's window alike. Still to build: *Slice to a drum machine…* (the rig: one
-track, one item and a pad per onset, one undo step), Sample…/Record… on a pad, per-pad out, a sampled note kept in
-length in the listening pack, the keyboard under the Sampler's sound.
+column's layout), in the column and in the fx's window alike. The sliced item is muted (the design left it playing),
+so that the song sounds the same. Still to build: Sample…/Record… on a pad, per-pad out, a sampled note kept in length
+(*Keep length*) in the listening pack, the keyboard under the Sampler's sound.

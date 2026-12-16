@@ -2,12 +2,12 @@
 //! key and name are the track's drum map: the drum grid's rows are the pads.
 
 use crate::Error;
-use crate::actions::{ActionDef, GLOBAL, always, edit};
+use crate::actions::{ActionDef, GLOBAL, TIMELINE, always, edit};
 use crate::args::{Args, Param};
 use crate::mix::{chain_of, find_fx, set_chain};
-use crate::session::Txn;
+use crate::session::{Session, Txn};
 use moody_dsp::fx::drums::{MOODY_KIT, PADS, SPARE_KEYS, Voice};
-use moody_model::{FxKind, FxSlot, Pad, PadSound};
+use moody_model::{Clip, FxKind, FxSlot, Item, MidiIn, Note, Op, PPQ, Pad, PadSound, Track, TrackSlot};
 
 /// What `track.add_instrument` and the document call the Drum machine and the Sampler.
 pub const DRUMS: &str = "drums";
@@ -22,6 +22,7 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("drums.set_pad_choke", "pad, drum machine, choke, hi-hat, mute group"),
     ("drums.clear_pad", "pad, drum machine, empty, remove sound"),
     ("drums.fill_pads", "drop samples, drum machine, pads, kit, load samples"),
+    ("item.slice_to_pads", "slice, chop, drum machine, pads, beat, loop, transients, sampler, mpc"),
 ];
 
 pub(crate) fn actions() -> Vec<ActionDef> {
@@ -30,6 +31,8 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("pad", "The first pad, from 1 to 16", None),
         Param::text("paths", "Sound files' paths, a line each: the first on that pad, the rest on the empty pads after it", None),
     ];
+    const SLICE: &[Param] =
+        &[Param::text("folder", "The project's folder, where the paths of its files start; the window gives it", Some(""))];
     const FX_PAD: [Param; 2] = [Param::text("fx", "A Drum machine's id", None), Param::num("pad", "The pad, from 1 to 16", None)];
     const SOUND: &[Param] = &[
         FX_PAD[0],
@@ -51,6 +54,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             })
         }),
         edit("drums.fill_pads", "Put sound files on a drum machine's pads", GLOBAL, FILL, always, fill_pads),
+        edit("item.slice_to_pads", "Slice to a drum machine", TIMELINE, SLICE, has_audio, slice_to_pads),
     ]
 }
 
@@ -212,4 +216,95 @@ fn fill_pads(t: &mut Txn, a: &Args) -> Result<(), Error> {
     }
     fx[at].pads = pads;
     set_chain(t, chain, fx)
+}
+
+/// The key of a slice's pad: up from the kick's, one a pad.
+const FIRST_SLICE_KEY: u8 = 36;
+
+fn has_audio(s: &Session) -> bool {
+    let selected = &s.view().selection.items;
+    s.project()
+        .all_tracks()
+        .iter()
+        .flat_map(|t| &t.lanes)
+        .flat_map(|l| &l.items)
+        .any(|i| selected.contains(&i.id) && i.source().is_some())
+}
+
+/// `item.slice_to_pads`: the earliest selected audio item cut at its transients (the
+/// strongest 16), each slice a pad of a new Drum machine on a track under the item's, with a
+/// MIDI item where the item is that plays them as recorded. The item is muted, so the song
+/// sounds the same until a note is moved. One undo step.
+fn slice_to_pads(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let placed =
+        t.selected_items().into_iter().filter(|p| p.item.source().is_some()).min_by(|x, y| x.item.start.total_cmp(&y.item.start));
+    let Some(placed) = placed else { return Err(Error::Refused("select an audio item to slice".into())) };
+    let item = placed.item.clone();
+    if item.reversed {
+        return Err(Error::Refused("a reversed item has no attacks to slice at".into()));
+    }
+    let source = item.source().expect("filtered above");
+    let analysis =
+        t.analysis.get(&source).ok_or_else(|| Error::Refused("its file is still being looked at for its hits".into()))?;
+    let file = t.project().source(source).ok_or_else(|| Error::Refused("its file is not in the project".into()))?.clone();
+    let path = match std::path::Path::new(&file.path) {
+        p if p.is_absolute() => p.to_path_buf(),
+        p if !a.text("folder").trim().is_empty() => std::path::Path::new(a.text("folder").trim()).join(p),
+        _ => return Err(Error::Refused("the project's folder is needed to find the item's file".into())),
+    };
+    // The strongest 16 attacks, in order.
+    let mut hits = crate::transients::hits_of_item(analysis, &item);
+    hits.sort_by(|x, y| y.1.total_cmp(&x.1));
+    hits.truncate(PADS);
+    let mut starts: Vec<f64> = hits.into_iter().map(|(at, _)| at).collect();
+    starts.sort_by(f64::total_cmp);
+    if starts.is_empty() {
+        return Err(Error::Refused("the item has no transients to slice at; lower its sensitivity".into()));
+    }
+    let end = item.end();
+    let rate = file.rate as f64;
+    let frame = |at: f64| (item.source_at(at).unwrap_or(0.0) * rate).round().max(0.0) as u64;
+    let name = item.name.clone().unwrap_or_else(|| file_name(&file.path));
+    let pads: Vec<Pad> = (0..PADS)
+        .map(|n| {
+            let key = FIRST_SLICE_KEY + n as u8;
+            match starts.get(n) {
+                Some(&from) => {
+                    let to = starts.get(n + 1).copied().unwrap_or(end);
+                    let sound = PadSound::Slice { file: path.to_string_lossy().into_owned(), from: frame(from), to: frame(to) };
+                    Pad { key, name: format!("Slice {}", n + 1), sound: Some(sound), choke: 0 }
+                }
+                None => Pad { key, name: format!("Pad {}", n + 1), sound: None, choke: 0 },
+            }
+        })
+        .collect();
+    let mut track = Track::new(format!("{name} slices"));
+    track.props.midi_in = Some(MidiIn::default());
+    track.props.fx = vec![FxSlot { pads, ..drum_machine() }];
+    track.props.drum_map = Some(KIT_MAP.to_string());
+    let id = track.id;
+    let slot = match t.project().slot_of(placed.track) {
+        Some(slot) => TrackSlot { index: slot.index + 1, ..slot },
+        None => crate::actions::new_track_slot(t),
+    };
+    t.apply(Op::InsertTrack { slot, track })?;
+    // The notes, on the beats the attacks are on: they follow the tempo as notes do.
+    let tempo = &t.project().props.tempo;
+    let tick = |at: f64| ((tempo.beat_at(at) - tempo.beat_at(item.start)) * PPQ as f64).round() as i64;
+    let notes = starts
+        .iter()
+        .enumerate()
+        .map(|(n, &at)| {
+            let to = starts.get(n + 1).copied().unwrap_or(end);
+            Note::new(tick(at), tick(to) - tick(at), FIRST_SLICE_KEY + n as u8, 127)
+        })
+        .collect();
+    let mut part = Item::new_midi(Clip::new(notes, Vec::new()), item.start, item.len);
+    part.name = Some(format!("{name} slices"));
+    let part_id = part.id;
+    crate::takes::land(t, id, part)?;
+    t.apply(Op::SetItem(Item { mute: true, ..item }))?;
+    t.view.selection.items = [part_id].into();
+    t.view.selection.tracks = [id].into();
+    Ok(())
 }

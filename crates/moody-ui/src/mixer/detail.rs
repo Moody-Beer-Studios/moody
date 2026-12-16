@@ -1099,7 +1099,9 @@ fn board_rows(layout: &mut ParamsLayout, list: Rect, lines: &[(Option<&'static s
 /// Whether a pad's value `id` is a row: a sampled pad has no Character, which only the
 /// Moody kit's voices have.
 fn drum_row_shown(slot: &FxSlot, pad: usize, id: u32) -> bool {
-    let sampled = moody_core::drums::pads_of(slot).get(pad).is_some_and(|p| matches!(p.sound, Some(PadSound::File(_))));
+    let sampled = moody_core::drums::pads_of(slot)
+        .get(pad)
+        .is_some_and(|p| matches!(p.sound, Some(PadSound::File(_) | PadSound::Slice { .. })));
     !(sampled && id % drums::PER_PAD == drums::CHARACTER)
 }
 

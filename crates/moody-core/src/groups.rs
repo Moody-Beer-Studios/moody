@@ -155,6 +155,8 @@ pub(crate) fn actions() -> Vec<ActionDef> {
 /// complete: every action that is not here is free, and must say so in `FREE`.
 #[cfg(test)]
 const FREE: &[&str] = &[
+    // Slices of one item to a new track of their own: the group's other items are not sliced.
+    "item.slice_to_pads",
     // An empty item for the Draw tool, on the one track it is drawn on.
     "item.add_midi",
     "item.set_gain",

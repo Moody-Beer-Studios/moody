@@ -141,6 +141,7 @@ const ITEM: &[&str] = &[
     "item.split_at_transients",
     "item.quantize_transients",
     "item.align_to_track",
+    "item.slice_to_pads",
     "‹",
     "›Stretch",
     "item.set_stretch",
