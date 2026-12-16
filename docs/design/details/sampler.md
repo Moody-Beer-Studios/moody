@@ -66,6 +66,12 @@ Moody kit's sounds are made as it plays), and no new dependency.
   `drums.set_pad_sound`), *Sample…* (`choose_pad_file`), *Record…*/*Stop* (`toggle_pad_recording`: `Engine::record`
   of inputs 1–2 to `recording_path(<pad name>)`, then `set_pad_sound`; R refuses while a pad records), *Own track*/*Back
   to kit*. In the fx's window (`DRUMS_WINDOW_W` 620) the pads are left and the buttons and rows right of them.
+- Pictures of the pads' sounds: `drums::outline` (moody-dsp) plays one hit offline at 24 kHz with the pad's values and
+  gives 48 peaks over what is heard (down to −50 dB of the loudest). `App::pad_outline` (mixer/detail.rs) keeps one a
+  pad in `Mixer::pad_outlines`, made again when the pad's sound or values change, the files read once
+  (`pad_sounds`). Drawn small on a pad 44 high or more (`draw_drums`) and as the selected pad's picture
+  (`ParamsLayout::pad_picture`, `PAD_PICTURE_H` 52, `draw_pad_picture`): a made sound's level standing on the foot, a
+  sample's waveform about the middle, with its length.
 - A pad on its own track: `drums.pad_to_track` makes a track named after the pad under the kit's, `MidiIn::track` the
   kit, a Drum machine with that pad alone (its values copied); `Pad::out` names it. The kit's `PadSpec::out` pads
   are not played but their notes go out (`Fx::midi_out`; `plan.rs` gives such a track a MIDI key), one block late.
@@ -90,7 +96,8 @@ Moody kit's sounds are made as it plays), and no new dependency.
 The design's window has the pads and the selected pad's values side by side: so has the fx's window; the detail column
 stacks them, with the buttons between. The design names the buttons *Made by Moody* · *Sample* · *Record…*; built as
 *Moody kit…* · *Sample…* · *Record…* · *Own track*. The design's Record… takes the track's input from the next attack to
-its tail; built, it records the device's first inputs from the click until Stop. The design's keyboard runs C1 to C7
+its tail; built, it records the device's first inputs from the click until Stop. The design's sample picture shows the whole file with its start marked; built, it shows what the pad plays, from
+its start. The design's keyboard runs C1 to C7
 with the range it plays; built, two octaves round the root, without the range. The sliced item is muted (the design left it playing),
 so that the song sounds the same. The Pitch row comes last of the Sampler's rows (its id is the last). Still to build:
 the root found by the pitch detector.

@@ -14,7 +14,7 @@ mod pitch;
 
 pub(crate) use amp::{draw_amp, draw_cab};
 pub(crate) use drives::draw_drive;
-pub(crate) use instruments::{PadFace, draw_drums, draw_sampler, pad_at, pad_cells, sampler_key_at};
+pub(crate) use instruments::{PadFace, draw_drums, draw_pad_picture, draw_sampler, pad_at, pad_cells, sampler_key_at};
 pub(crate) use modulation::{draw_chorus, draw_flanger, draw_phaser, draw_tremolo, draw_vibrato};
 pub(crate) use pitch::{draw_octaver, draw_synth, draw_wah};
 

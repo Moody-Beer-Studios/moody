@@ -18,6 +18,9 @@ pub(crate) struct PadFace<'a> {
     /// Its choke group, 0 for none.
     pub choke: u8,
     pub empty: bool,
+    /// The picture of its sound (`drums::outline`), and whether it is a sample's.
+    pub outline: Option<std::rc::Rc<drums::Outline>>,
+    pub sampled: bool,
 }
 
 /// The pads' cells in `view`, pad 1 at the bottom left and pad 16 at the top right, as a
@@ -69,6 +72,12 @@ pub(crate) fn draw_drums(
         let room = cell.width() - 10.0;
         let galley = crate::scroll::fitted(painter, pad.name, name_font.clone(), ink, room);
         painter.galley(pos2(cell.left() + 5.0, cell.top() + 4.0), galley, ink);
+        // A small picture of the sound between the name and the key, where there is room.
+        if let Some(outline) = pad.outline.as_ref().filter(|_| cell.height() >= 44.0) {
+            let band =
+                Rect::from_min_max(pos2(cell.left() + 5.0, cell.top() + 18.0), pos2(cell.right() - 5.0, cell.bottom() - 14.0));
+            draw_outline(painter, band, outline, pad.sampled, t.dim.gamma_multiply(0.8));
+        }
         let key = note_name(pad.key);
         painter.text(cell.right_bottom() + vec2(-4.0, -3.0), Align2::RIGHT_BOTTOM, key, FontId::monospace(8.0), t.faint);
         if pad.choke > 0 {
@@ -78,6 +87,58 @@ pub(crate) fn draw_drums(
             small(painter, t, pos2(cell.left() + 5.0, cell.bottom() - 3.0), Align2::LEFT_BOTTOM, "drop a sound");
         }
     }
+}
+
+/// A sound's outline in `rect`: a sample's waveform about the middle, a made sound's level
+/// standing on the foot.
+fn draw_outline(painter: &Painter, rect: Rect, outline: &drums::Outline, sampled: bool, ink: eframe::egui::Color32) {
+    let n = outline.peaks.len();
+    if n == 0 {
+        return;
+    }
+    let step = rect.width() / n as f32;
+    let (base, reach) = if sampled { (rect.center().y, rect.height() * 0.5) } else { (rect.bottom(), rect.height()) };
+    let top: Vec<Pos2> = outline
+        .peaks
+        .iter()
+        .enumerate()
+        .map(|(i, p)| pos2(rect.left() + step * (i as f32 + 0.5), base - p.clamp(0.0, 1.0) * reach))
+        .collect();
+    // Filled as one strip of triangles: a waveform's outline is not convex, and columns
+    // would show seams where they meet.
+    let mut mesh = eframe::egui::Mesh::default();
+    let fill = ink.gamma_multiply(0.35);
+    for (i, q) in top.iter().enumerate() {
+        let foot = if sampled { 2.0 * base - q.y } else { base };
+        mesh.colored_vertex(*q, fill);
+        mesh.colored_vertex(pos2(q.x, foot), fill);
+        if i > 0 {
+            let k = (2 * i) as u32;
+            mesh.add_triangle(k - 2, k - 1, k);
+            mesh.add_triangle(k - 1, k, k + 1);
+        }
+    }
+    painter.add(mesh);
+    if sampled {
+        painter.add(eframe::egui::Shape::line(top.iter().map(|q| pos2(q.x, 2.0 * base - q.y)).collect(), Stroke::new(1.0, ink)));
+    }
+    painter.add(eframe::egui::Shape::line(top, Stroke::new(1.0, ink)));
+}
+
+/// The selected pad's picture above its rows: its sound's outline, how long it lasts, and
+/// what it is.
+pub(crate) fn draw_pad_picture(painter: &Painter, t: &Theme, rect: Rect, outline: Option<&drums::Outline>, sampled: bool) {
+    painter.rect_filled(rect, 3.0, t.bg);
+    let plot = Rect::from_min_max(rect.min + vec2(6.0, 14.0), rect.max - vec2(6.0, 4.0));
+    match outline.filter(|o| !o.peaks.is_empty()) {
+        Some(o) => {
+            draw_outline(painter, plot, o, sampled, t.accent);
+            let words = format!("{} · {:.2} s", if sampled { "waveform" } else { "level" }, o.secs);
+            small(painter, t, pos2(rect.left() + 6.0, rect.top() + 2.0), Align2::LEFT_TOP, words);
+        }
+        None => small(painter, t, rect.center(), Align2::CENTER_CENTER, "no sound: drop one on the pad"),
+    }
+    painter.rect_stroke(rect, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
 }
 
 /// A rectangle drawn in dashes, as an empty pad is.

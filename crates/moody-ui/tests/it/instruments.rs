@@ -60,6 +60,8 @@ fn files_dropped_on_a_pad_are_its_sound_and_fill_the_empty_pads_after_it() {
     assert_eq!(pads(&rig)[0].name, "Snap");
     let texts = rig.texts_in(rig.mixer().params.unwrap().rect);
     assert!(!texts.iter().any(|t| t == "Drive"), "a sampled pad has no Character row: {texts:?}");
+    assert!(texts.iter().any(|t| t.starts_with("waveform · ")), "the pad's picture: {texts:?}");
+    rig.look_at("sample", rig.mixer().params.unwrap().rect);
     rig.key(Key::Z, Modifiers::COMMAND);
     assert_eq!(pads(&rig)[0].name, "Kick", "one undo step");
 }
@@ -144,6 +146,7 @@ fn a_drum_machines_window_shows_its_pads_beside_the_selected_pads_values_and_its
     assert!(view.right() < list.left(), "the pads beside the values: {view:?} {list:?}");
     assert!(window.params.pad_tools.iter().all(|(_, r)| r.left() >= view.right()), "the buttons over the values");
     let texts = rig.texts_in(window.rect);
+    assert!(texts.iter().any(|t| t.starts_with("level · ")), "the kick's picture: {texts:?}");
     for want in ["Moody kit…", "Sample…", "Record…", "Own track", "Kick · C2", "Tune"] {
         assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
     }
