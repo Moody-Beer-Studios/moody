@@ -756,7 +756,6 @@ pub const IN_PLACE: &[&str] = &[
     "board.untie_midi",
     "board.set_midi_range",
     // A drum machine's pads, named by its id: reached from its face and a pad's menu.
-    "drums.set_pad",
     "drums.set_pad_sound",
     "drums.rename_pad",
     "drums.set_pad_key",

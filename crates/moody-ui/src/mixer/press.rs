@@ -19,6 +19,12 @@ impl App {
         let layout = self.mixer_layout_in(zone);
         // A file dropped on a convolution's, a cab's or an amp's picture is what it plays,
         // and imports nothing.
+        if let Some((fx, pad)) = over.and_then(|p| self.pad_at(p))
+            && self.files_dropped()
+        {
+            let dropped = self.take_dropped(Part::Lower);
+            self.drop_on_pad(fx, pad, dropped.iter().map(|f| f.path().to_path_buf()).collect());
+        }
         if let Some((fx, place)) = over.and_then(|p| self.file_taker_at(p))
             && self.files_dropped()
         {

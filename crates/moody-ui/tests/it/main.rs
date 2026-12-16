@@ -22,6 +22,7 @@ mod freeze;
 mod ghost;
 mod import;
 mod inplace;
+mod instruments;
 mod kit;
 mod look;
 mod m5_seams;

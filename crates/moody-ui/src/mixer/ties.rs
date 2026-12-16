@@ -150,6 +150,12 @@ impl App {
 
     /// A right click in a panel: on a pedal board's row, mark or light, that value's menu.
     pub(super) fn right_on_board(&mut self, params: &ParamsLayout, p: Pos2) {
+        // A Drum machine's pad: its menu, the pad selected.
+        if let Some((fx, pad)) = self.pad_in(params, p) {
+            self.did(crate::gestures::mixer::PAD, crate::gestures::Kind::Right);
+            self.select_pad(fx, pad);
+            return self.open_context_on(p, crate::context::Target::Pad(fx, pad));
+        }
         let row = params.rows.iter().find(|(_, r)| r.contains(p)).map(|(k, _)| *k);
         let mark = params.board.as_ref().and_then(|b| b.marks.iter().find(|(_, r)| r.contains(p)).map(|(k, _)| *k));
         let light = params.board.as_ref().and_then(|b| {

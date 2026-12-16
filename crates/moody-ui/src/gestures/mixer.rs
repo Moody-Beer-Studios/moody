@@ -57,6 +57,8 @@ pub(crate) const PICTURE: Place = Place(P, "A built-in's picture elsewhere");
 pub(crate) const CONVOLUTION: Place = Place(P, "A convolution's picture");
 pub(crate) const CAB: Place = Place(P, "A cab's picture");
 pub(crate) const AMP: Place = Place(P, "An amp's picture");
+pub(crate) const SAMPLER: Place = Place(P, "A Sampler's picture of its sound");
+pub(crate) const PAD: Place = Place(P, "A pad of a Drum machine");
 pub(crate) const TAP: Place = Place(P, "A tap in a multi-tap's pattern");
 pub(crate) const STEP: Place = Place(P, "An empty step of a multi-tap's pattern");
 pub(crate) const BOARD_NODE: Place = Place(P, "A node of a pedal board, In and Out too");
@@ -185,6 +187,7 @@ const NO_MENU: &[Place] = &[
     CONVOLUTION,
     CAB,
     AMP,
+    SAMPLER,
 ];
 
 /// Where the press is over once it has acted, or never was one.
@@ -225,6 +228,8 @@ const OVER: &[Place] = &[
     CONVOLUTION,
     CAB,
     AMP,
+    SAMPLER,
+    PAD,
 ];
 
 const ANY: Keys = Keys::ANY;
@@ -381,7 +386,12 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[LOUDNESS_RESET], Click, ANY, "Starts the loudness meter's reading anew, on the press."),
     on(&[CONVOLUTION], Drop, ANY, "Takes the first WAV file dropped as the convolution's response (Response: File), an undo step. Another kind of file is refused with a message, and is not imported as a track."),
     on(&[AMP], Drop, ANY, "Takes the first .nam file dropped as the amp's capture (Model: Capture), an undo step. Another kind of file is refused with a message, and is not imported as a track."),
-    on(&[CONVOLUTION, CAB, AMP], Click, ANY, "Opens the system's chooser for the file it plays (a WAV for the convolution and the cab, a .nam for the amp), on the press; what is chosen is taken as a dropped file is, an undo step. Where there is no chooser, a message says to drop the file there.")
+    on(&[SAMPLER], Drop, ANY, "Takes the first file dropped as the sound the Sampler plays (any sound file Moody reads), an undo step. It is not imported as a track."),
+    on(&[PAD], Click, ANY, "On the press: selects the pad, whose values the rows below then show, and sounds its key through the track.")
+        .when("An empty pad too, which sounds nothing"),
+    on(&[PAD], Drop, ANY, "Puts the first sound file dropped on the pad, an undo step; on an empty pad, several files fill it and the empty pads after it, one undo step. Nothing is imported as a track."),
+    on(&[PAD], Right, ANY, "Selects the pad and opens its menu: its sound (a voice of the Moody kit, or none), rename it, its key, its choke group, empty it."),
+    on(&[CONVOLUTION, CAB, AMP, SAMPLER], Click, ANY, "Opens the system's chooser for the file it plays (a WAV for the convolution and the cab, a .nam for the amp, a sound file for the Sampler), on the press; what is chosen is taken as a dropped file is, an undo step. Where there is no chooser, a message says to drop the file there.")
         .when("In the detail column, an fx's window, or under a pedal board for its node"),
     on(&[CAB], Drop, ANY, "Takes the first WAV file dropped as the cab's Response A (File), an undo step: a cab IR from a pack. Another kind of file is refused with a message, and is not imported as a track."),
     // Escape while the button is down.

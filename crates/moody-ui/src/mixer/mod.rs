@@ -93,6 +93,8 @@ pub use moody_model::{fader_db, fader_pos};
 /// `menu::IN_PLACE`, how it is known that nothing is out of reach.
 #[cfg(test)]
 pub(crate) const GESTURES: &[&str] = &[
+    // Sound files dropped on a Drum machine's pad.
+    "drums.fill_pads",
     "fx.move",
     "fx.copy",
     "fx.set_param",
@@ -603,6 +605,10 @@ pub(crate) struct Mixer {
     monitor_scroll: f32,
     /// The node each pedal board's window shows the rows of.
     pub(crate) board_sel: HashMap<FxId, u32>,
+    /// The pad each Drum machine shows the values of, from 0.
+    pub(crate) pad_sel: HashMap<FxId, usize>,
+    /// The keys of the pads clicked, last 32, as the Editor keeps the notes it sounded.
+    pub(crate) played: Vec<u8>,
     /// How each board's graph is seen in its window: moved and zoomed.
     pub(crate) board_view: HashMap<FxId, board::BoardView>,
     /// A board's value waiting for the controller or note to tie it to (`ties.rs`); whether
@@ -647,6 +653,8 @@ impl Default for Mixer {
             reveal: false,
             monitor_scroll: 0.0,
             board_sel: HashMap::new(),
+            pad_sel: HashMap::new(),
+            played: Vec::new(),
             board_view: HashMap::new(),
             learning: None,
             listening: false,
@@ -824,9 +832,35 @@ impl App {
             Some("convolution") => crate::gestures::mixer::CONVOLUTION,
             Some("cab") => crate::gestures::mixer::CAB,
             Some("amp") => crate::gestures::mixer::AMP,
+            Some("sampler") => crate::gestures::mixer::SAMPLER,
             _ => return None,
         };
         Some((params.fx, node, place))
+    }
+
+    /// The Drum machine's pad under `p` in the picture of `params`: the fx and the pad, from 0.
+    pub(crate) fn pad_in(&self, params: &ParamsLayout, p: Pos2) -> Option<(FxId, usize)> {
+        let view = params.view.filter(|v| v.contains(p) && params.board.is_none())?;
+        let (_, slot) = self.find_fx(params.fx)?;
+        (builtin_name(&slot) == Some(moody_dsp::fx::drums::NAME)).then_some(())?;
+        Some((params.fx, fxview::pad_at(view, p)?))
+    }
+
+    /// The Drum machine's pad under `p` in the detail column.
+    pub(crate) fn pad_at(&self, p: Pos2) -> Option<(FxId, usize)> {
+        self.pad_in(&self.mixer_layout()?.params?, p)
+    }
+
+    /// Sound files dropped on pad `pad` of `fx`: the first is its sound, the rest go on the
+    /// empty pads after it, one undo step. The pad is selected.
+    pub(crate) fn drop_on_pad(&mut self, fx: FxId, pad: usize, paths: Vec<std::path::PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        self.did(crate::gestures::mixer::PAD, crate::gestures::Kind::Drop);
+        self.select_pad(fx, pad);
+        let paths = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>().join("\n");
+        self.run_command("drums.fill_pads", json!({ "fx": fx.to_string(), "pad": pad + 1, "paths": paths }));
     }
 
     /// The fx whose picture `params` shows: a board's selected node (and its number), or the fx.
@@ -844,12 +878,15 @@ impl App {
     #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
     pub(crate) fn choose_fx_file(&mut self, fx: FxId, node: u32, place: crate::gestures::Place) {
         let amp = place == crate::gestures::mixer::AMP;
+        let sampler = place == crate::gestures::mixer::SAMPLER;
         if self.finder {
             #[cfg(target_os = "macos")]
             if let Some(ctx) = self.imports_ctx() {
-                let (message, extensions): (&str, &[&str]) = match amp {
-                    true => ("Choose a .nam capture for the amp", &["nam"]),
-                    false => ("Choose a WAV file for the impulse response", &["wav", "wave"]),
+                let sounds = [&["wav", "wave"][..], &moody_engine::decode::extensions()].concat();
+                let (message, extensions): (&str, &[&str]) = match (amp, sampler) {
+                    (true, _) => ("Choose a .nam capture for the amp", &["nam"]),
+                    (_, true) => ("Choose the sound the Sampler plays", &sounds),
+                    _ => ("Choose a WAV file for the impulse response", &["wav", "wave"]),
                 };
                 self.mixer.chosen.borrow_mut().clear();
                 if crate::picker::choose_files(&ctx, message, "Choose", extensions, self.mixer.chosen.clone()) {
@@ -858,9 +895,10 @@ impl App {
                 }
             }
         }
-        self.message = match amp {
-            true => "drop a .nam file on the amp's picture".into(),
-            false => "drop a WAV file on the picture".into(),
+        self.message = match (amp, sampler) {
+            (true, _) => "drop a .nam file on the amp's picture".into(),
+            (_, true) => "drop a sound file on the Sampler's picture".into(),
+            _ => "drop a WAV file on the picture".into(),
         };
     }
 
@@ -879,6 +917,24 @@ impl App {
     /// The master's level meter.
     pub fn master_meter(&self) -> crate::MeterReading {
         self.master_meter.reading(self.meter_at)
+    }
+
+    /// The keys of the Drum machine's pads clicked, the last 32.
+    pub fn pads_played(&self) -> &[u8] {
+        &self.mixer.played
+    }
+
+    /// Where pad `pad` (from 0) of the Drum machine open in the detail column is.
+    pub fn pad_rect(&self, pad: usize) -> Option<Rect> {
+        let params = self.mixer_layout()?.params?;
+        let (_, slot) = self.find_fx(params.fx)?;
+        (builtin_name(&slot) == Some(moody_dsp::fx::drums::NAME) && params.board.is_none()).then_some(())?;
+        fxview::pad_cells(params.view?).get(pad).copied()
+    }
+
+    /// The pad of Drum machine `fx` whose values its panel shows, from 0.
+    pub fn pad_shown(&self, fx: FxId) -> usize {
+        self.selected_pad(fx)
     }
 
     /// The fx whose parameters are open in the mixer.
@@ -955,6 +1011,15 @@ impl App {
                 let FxKind::Builtin { name, .. } = &board.node(to)?.kind else { return Some(Vec::new()) };
                 let known = moody_dsp::fx::builtin_or_node(name)?;
                 Some(known.params.iter().map(|d| Choice::new(d.title, d.name).noted(&format!("of {}", known.title))).collect())
+            }
+            // What a pad plays: a voice of the Moody kit, or nothing. A file comes by a drop.
+            ("drums.set_pad_sound", "sound") => {
+                let voices = moody_dsp::fx::drums::Voice::ALL.iter().map(|v| Choice::new(v.title(), v.name()).noted("Moody kit"));
+                Some(voices.chain([Choice::new("None", "none").noted("an empty pad")]).collect())
+            }
+            ("drums.set_pad_choke", "choke") => {
+                let groups = (1..=4).map(|n| Choice::new(format!("Group {n}"), n.to_string()).noted("a hit cuts the others"));
+                Some([Choice::new("None", "0").noted("rings over the others")].into_iter().chain(groups).collect())
             }
             // An instrument track: an instrument, or none for one that only records MIDI.
             (crate::midi::GIVE_INSTRUMENT, "kind") => {

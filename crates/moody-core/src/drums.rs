@@ -16,7 +16,6 @@ pub const SAMPLER: &str = "sampler";
 pub const KIT_MAP: &str = "Drum machine";
 
 pub(crate) const ALSO: &[(&str, &str)] = &[
-    ("drums.set_pad", "pad, drum machine, sample, kit, drum sound, choke, rename pad"),
     ("drums.set_pad_sound", "pad, drum machine, sample, kit, drum sound, kick, snare, hat"),
     ("drums.rename_pad", "pad, drum machine, name, row"),
     ("drums.set_pad_key", "pad, drum machine, note, pitch, key"),
@@ -26,22 +25,10 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
 ];
 
 pub(crate) fn actions() -> Vec<ActionDef> {
-    const PAD: &[Param] = &[
-        Param::text("fx", "A Drum machine's id", None),
-        Param::num("pad", "The pad, from 1 to 16", None),
-        Param::text("name", "Its name, which is its row's in the drum grid; empty keeps it", Some("")),
-        Param::num("key", "The key that plays it, 0 to 127; −1 keeps it", Some(-1.0)),
-        Param::text(
-            "sound",
-            "What it plays: a sound Moody makes (\"kick\", \"snare\", \"open_hat\"…), a sound file's path, \"none\"; empty keeps it",
-            Some(""),
-        ),
-        Param::num("choke", "Its choke group, 1 to 4, 0 for none; −1 keeps it", Some(-1.0)),
-    ];
     const FILL: &[Param] = &[
         Param::text("fx", "A Drum machine's id", None),
         Param::num("pad", "The first pad, from 1 to 16", None),
-        Param::text("paths", "Sound files' paths, a line each: one a pad from the first on", None),
+        Param::text("paths", "Sound files' paths, a line each: the first on that pad, the rest on the empty pads after it", None),
     ];
     const FX_PAD: [Param; 2] = [Param::text("fx", "A Drum machine's id", None), Param::num("pad", "The pad, from 1 to 16", None)];
     const SOUND: &[Param] = &[
@@ -53,7 +40,6 @@ pub(crate) fn actions() -> Vec<ActionDef> {
     const KEY: &[Param] = &[FX_PAD[0], FX_PAD[1], Param::num("key", "The key that plays it, 0 to 127", None)];
     const CHOKE: &[Param] = &[FX_PAD[0], FX_PAD[1], Param::num("choke", "Its choke group, 1 to 4, 0 for none", None)];
     vec![
-        edit("drums.set_pad", "Set a drum machine's pad", GLOBAL, PAD, always, set_pad),
         edit("drums.set_pad_sound", "Set the sound of a pad", GLOBAL, SOUND, always, set_pad),
         edit("drums.rename_pad", "Rename a pad", GLOBAL, NAME, always, set_pad),
         edit("drums.set_pad_key", "Set the key of a pad", GLOBAL, KEY, always, set_pad),
@@ -218,7 +204,9 @@ fn fill_pads(t: &mut Txn, a: &Args) -> Result<(), Error> {
     if paths.is_empty() {
         return Err(Error::Refused("no sound files to put on the pads".into()));
     }
-    for (pad, path) in pads[first..].iter_mut().zip(&paths) {
+    // The pad first, then the empty pads after it: a kit's sounds are not replaced.
+    let free = pads[first..].iter_mut().enumerate().filter(|(n, p)| *n == 0 || p.sound.is_none()).map(|(_, p)| p);
+    for (pad, path) in free.zip(&paths) {
         pad.sound = sound_of(path)?;
         pad.name = file_name(path);
     }

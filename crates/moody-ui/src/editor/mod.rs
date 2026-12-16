@@ -524,6 +524,13 @@ impl App {
         self.editor.maps.list.iter().map(|m| m.name.clone()).collect()
     }
 
+    /// The names of the rows of the drum map track `id` plays, top to bottom: a Drum
+    /// machine's are its pads'.
+    pub fn drum_map_of_track(&self, id: moody_model::TrackId) -> Option<Vec<String>> {
+        let track = self.session.project().track(id)?;
+        Some(self.editor.maps.of_track(track)?.notes.iter().map(|(_, name)| name.clone()).collect())
+    }
+
     pub(crate) fn drum_maps_dir(&self) -> std::path::PathBuf {
         self.config_dir().join("drum-maps")
     }

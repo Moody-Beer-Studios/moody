@@ -52,8 +52,13 @@ pub const PARAMS: &[ParamDesc] = &[
     ParamDesc::new(LEVEL, "level", "Level", -24.0, 12.0, 0.0, Unit::Db),
 ];
 
-/// The readout: where the latest voice reads, 0 to 1 of the sample (−1 while silent).
+/// The readout: where the latest voice reads, 0 to 1 of the sample (−1 while silent), the
+/// sample's length in seconds (0 while it has none), then its peaks in `PEAKS` steps, the
+/// loudest 1, for its picture.
 pub const PLAYHEAD: usize = 0;
+pub const SECS: usize = 1;
+pub const PEAKS_AT: usize = 2;
+pub const PEAKS: usize = 128;
 
 const MOST_VOICES: usize = 16;
 /// Seconds over which a voice taken for a new note fades out.
@@ -109,7 +114,7 @@ impl Default for Sampler {
             voices: [Voice::default(); MOST_VOICES],
             events: Vec::with_capacity(crate::midi::MOST_EVENTS),
             age: 0,
-            readout: Arc::new(Readout::new(1, 0)),
+            readout: Arc::new(Readout::new(PEAKS_AT + PEAKS, 0)),
         }
     }
 }
@@ -278,6 +283,17 @@ impl Fx for Sampler {
     fn take_file(&mut self, mut channels: Vec<Vec<f32>>, rate: f64) {
         channels.truncate(2);
         if channels.first().is_some_and(|c| c.len() > 1) {
+            let len = channels[0].len();
+            let peak = |p: usize| {
+                let range = p * len / PEAKS..((p + 1) * len / PEAKS).max(p * len / PEAKS + 1).min(len);
+                channels.iter().flat_map(|c| c[range.clone()].iter()).fold(0.0f32, |m, x| m.max(x.abs()))
+            };
+            let peaks: Vec<f32> = (0..PEAKS).map(peak).collect();
+            let loudest = peaks.iter().copied().fold(1e-6f32, f32::max);
+            for (p, v) in peaks.iter().enumerate() {
+                self.readout.set(PEAKS_AT + p, v / loudest);
+            }
+            self.readout.set(SECS, (len as f64 / rate) as f32);
             self.channels = channels;
             self.from = rate;
         }
