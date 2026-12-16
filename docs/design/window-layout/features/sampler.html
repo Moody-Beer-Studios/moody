@@ -1,0 +1,24 @@
+<article data-area="Sound and fx" data-status="proposal" data-date="2026-12-16">
+<h1>A Drum machine and a Sampler</h1>
+<p class="line">Moody's own instruments that play sounds: 16 pads that are the rows of the drum grid, and one sound played over the keys. A new kit makes its sounds itself, so nothing has to ship with Moody.</p>
+<div class="tries"><button class="chipbtn" data-demo="kit">Drum machine: Moody kit</button><button class="chipbtn" data-demo="kitsample">Samples on pads</button><button class="chipbtn" data-demo="kitgrid">The pads are the drum grid</button><button class="chipbtn" data-demo="slice">An item sliced to pads</button><button class="chipbtn" data-demo="sampler">Sampler</button><button class="chipbtn" data-demo="samplerloop">Sampler: loop, keep length</button></div>
+<div class="what"><ul>
+<li><b>Drum machine</b>: a built-in instrument of 16 pads, four by four, pad 1 bottom left. <i>Add instrument track › Drum machine</i>. A click on a pad plays it and shows it on the right; the keys, the trackpad and the drum grid play it too.</li>
+<li><b>A pad is a row of the drum grid</b>: its name and key are the track's drum map, so the grid, the trackpad's pads and drums that follow know the sounds by name with nothing to set up. Rename a pad and the row follows.</li>
+<li><b>Made by Moody</b>: a new Drum machine starts with the <i>Moody kit</i>, sounds Moody makes as it plays (kick, rim, snare, clap, three toms, hats, crash, ride, cowbell, shaker), each with a few values of its own (a kick's tune, sweep, decay, click, drive). No samples in the app, so it stays small, and a sound can be any length or pitch.</li>
+<li><b>Samples</b>: a file dropped on a pad, or an item dragged from the lanes (the stretch it plays, with its fades), replaces the pad's sound. Several dropped on an empty pad fill the pads after it. <i>Record…</i> takes the next sound from the track's input, from its attack. A sample's pad has tune, fine, start, end, attack and decay.</li>
+<li><b>Every pad</b> has level, pan, velocity (how much it changes the level), a choke group (an open hat stopped by the closed one) and its out: the kit's, or a track of its own for its own fx.</li>
+<li><b>Kits are presets</b>: Moody kit, your own, or one saved from a song. The samples are kept in the project's folder like any recording.</li>
+<li><b>Slice to a drum machine…</b> in an audio item's menu: a pad per transient (the markers the item already shows, up to 16), on a new track with a MIDI item that plays the slices as recorded, so it sounds the same until notes are moved. Then a riff or a loop can be played in a new order, or at another tempo.</li>
+<li><b>Sampler</b>: one sound over the keys. Drop a file or an item on it; its root key is found with the pitch the Editor's Pitch view finds. <b>Pitch</b>: <i>Repitch</i> (higher is faster, like tape) or <i>Keep length</i> (stretched as Moody stretches items). <b>Plays</b>: <i>One shot</i>, <i>While held</i> or <i>Loop</i> (between two marks on the waveform). Then an envelope, a low-pass filter, glide, voices and velocity.</li>
+<li>Both are one engine (a pad is a small Sampler), with no new dependency: Moody's own decoders, stretch and transient detection.</li>
+</ul></div>
+<h2>Open questions</h2><ul class="todo">
+<li>More than 16 pads: banks (A to D, 64 pads) or one longer list, scrolled?</li>
+<li>Several samples in one Sampler (key and velocity zones, round robin), or one sound only for now?</li>
+<li>Opening kits and instruments made elsewhere (SFZ, Decent Sampler), or only Moody's own presets?</li>
+<li>A Sampler node and a drum voice in the Modular.</li>
+<li>A pad's fx of its own inside the kit (a little chain per pad), or only its own track when it needs one?</li>
+<li>Slices by the bar's grid as well as by transients, for a loop with soft attacks.</li>
+</ul>
+</article>

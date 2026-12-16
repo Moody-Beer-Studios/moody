@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Published as Version 249 on 2026-12-15 (buttons, their groups and the level's empty scale stand a step further from the background, as the themes now have them).
+Published as Version 250 on 2026-12-16 (a proposal: a Drum machine and a Sampler, `#sampler`).
 
 The artifact is the source of truth for the design. Comments made on it in Claude Desktop fix it
 there, so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
