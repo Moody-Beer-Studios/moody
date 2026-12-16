@@ -866,9 +866,8 @@ impl App {
                 "new" => None,
                 id => project.tracks_flat().into_iter().map(|(t, _)| t).find(|t| t.id.to_string() == id).map(|t| t.id),
             };
-            let map = target.and_then(|id| project.track(id)).and_then(|t| t.props.drum_map.clone());
-            if let Some(map) = map {
-                args["kit"] = json!(kit_of(self.editor.maps.named(&map)));
+            if let Some(map) = target.and_then(|id| project.track(id)).and_then(|t| self.editor.maps.of_track(t)) {
+                args["kit"] = json!(kit_of(map));
             }
         }
         Some(args)

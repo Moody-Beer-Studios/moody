@@ -1,0 +1,181 @@
+//! The Drum machine and the Sampler, offline: notes in, sound out.
+
+use moody_dsp::fx::drums::{self, DrumMachine, PadSpec, Sound, Voice};
+use moody_dsp::fx::sampler::{self, Sampler};
+use moody_dsp::fx::{Fx, builtin};
+use moody_dsp::midi::MidiEvent;
+use std::f64::consts::TAU;
+
+const RATE: f64 = 48_000.0;
+const BLOCK: usize = 512;
+
+/// Plays `fx` for `secs`, each note (seconds, key, velocity; velocity 0 a note-off) given in
+/// the block it falls in.
+fn play(fx: &mut dyn Fx, notes: &[(f64, u8, u8)], secs: f64) -> (Vec<f32>, Vec<f32>) {
+    let n = (secs * RATE) as usize;
+    let (mut l, mut r) = (vec![0.0f32; n], vec![0.0f32; n]);
+    let mut at = 0;
+    while at < n {
+        let len = BLOCK.min(n - at);
+        let events: Vec<MidiEvent> = notes
+            .iter()
+            .filter_map(|&(t, key, vel)| {
+                let frame = (t * RATE) as usize;
+                (frame >= at && frame < at + len).then(|| {
+                    let f = (frame - at) as u32;
+                    if vel > 0 { MidiEvent::note_on(f, 0, key, vel) } else { MidiEvent::note_off(f, 0, key, 0) }
+                })
+            })
+            .collect();
+        fx.notes(&events, 0);
+        fx.process(&mut l[at..at + len], &mut r[at..at + len]);
+        at += len;
+    }
+    (l, r)
+}
+
+fn peak(x: &[f32]) -> f32 {
+    x.iter().fold(0.0, |a, b| a.max(b.abs()))
+}
+
+fn rms(x: &[f32]) -> f32 {
+    (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
+}
+
+fn kit() -> DrumMachine {
+    let mut fx = DrumMachine::default();
+    fx.prepare(RATE, BLOCK);
+    fx.reset();
+    fx
+}
+
+#[test]
+fn every_sound_of_the_moody_kit_sounds_below_full_scale_and_dies_away() {
+    for &(key, name, _, _) in &drums::MOODY_KIT {
+        let mut fx = kit();
+        let (l, r) = play(&mut fx, &[(0.0, key, 127)], 17.0);
+        let p = peak(&l).max(peak(&r));
+        assert!(p > 0.05 && p < 0.95, "{name}: peak {p}");
+        // A hit ends: its last sample is silence, not a tail that never gets there.
+        let end = &l[(16.9 * RATE) as usize..];
+        assert!(peak(end) == 0.0, "{name} still sounds after 16.9 s: {}", peak(end));
+    }
+}
+
+#[test]
+fn a_key_with_no_pad_and_an_empty_pad_are_silent() {
+    let mut fx = kit();
+    let (l, _) = play(&mut fx, &[(0.0, 100, 127), (0.1, drums::SPARE_KEYS[0], 127)], 0.5);
+    assert_eq!(peak(&l), 0.0);
+}
+
+#[test]
+fn the_closed_hat_stops_the_open_hat_of_its_choke_group() {
+    let open = |choke: bool| {
+        let mut fx = kit();
+        let mut notes = vec![(0.0, 46, 127)];
+        if choke {
+            notes.push((0.1, 42, 1));
+        }
+        let (l, _) = play(&mut fx, &notes, 0.4);
+        rms(&l[(0.2 * RATE) as usize..])
+    };
+    let (rings, stopped) = (open(false), open(true));
+    assert!(stopped < rings * 0.05, "the open hat rings on: {stopped} against {rings}");
+}
+
+#[test]
+fn a_soft_hit_is_quieter_by_the_velocity_amount() {
+    let level = |vel: u8| {
+        let mut fx = kit();
+        peak(&play(&mut fx, &[(0.0, 38, vel)], 0.3).0)
+    };
+    let (loud, soft) = (level(127), level(32));
+    assert!(soft < loud * 0.6 && soft > loud * 0.2, "soft {soft}, loud {loud}");
+}
+
+#[test]
+fn a_pad_plays_its_sample_tuned_by_its_tune() {
+    // A click every 100 frames: an octave up halves the distance.
+    let sample: Vec<f32> = (0..4800).map(|i| if i % 100 == 0 { 0.8 } else { 0.0 }).collect();
+    let pads = vec![PadSpec { key: 36, sound: Sound::Sample { channels: vec![sample], rate: RATE }, choke: 0 }];
+    let mut fx = DrumMachine::new(pads);
+    fx.prepare(RATE, BLOCK);
+    fx.set_param(drums::param(0, drums::TUNE), 12.0);
+    fx.reset();
+    let (l, _) = play(&mut fx, &[(0.0, 36, 127)], 0.2);
+    let clicks: Vec<usize> = l.iter().enumerate().filter(|(_, v)| v.abs() > 0.3).map(|(i, _)| i).collect();
+    assert!(clicks.len() > 10, "{clicks:?}");
+    assert!(clicks.windows(2).all(|w| w[1] - w[0] == 50), "{:?}", &clicks[..10]);
+    // The whole sample, played at twice the speed, is over by 2 400 frames.
+    assert!(peak(&l[2450..]) == 0.0);
+}
+
+#[test]
+fn every_voice_has_a_name_it_is_found_by() {
+    for v in Voice::ALL {
+        assert_eq!(Voice::of(v.name()), Some(v));
+    }
+    assert!(builtin("drums").is_some() && builtin("sampler").is_some());
+}
+
+/// A sampler holding `secs` of a sine at `hz`, its root `root`, with `values` set.
+fn sampler_of(hz: f64, secs: f64, root: u8, values: &[(u32, f64)]) -> Sampler {
+    let tone: Vec<f32> = (0..(secs * RATE) as usize).map(|i| (0.5 * (TAU * hz * i as f64 / RATE).sin()) as f32).collect();
+    let mut fx = Sampler::default();
+    fx.take_file(vec![tone], RATE);
+    fx.prepare(RATE, BLOCK);
+    fx.set_param(sampler::ROOT, root as f64);
+    for (id, v) in values {
+        fx.set_param(*id, *v);
+    }
+    fx.reset();
+    fx
+}
+
+/// The pitch of `x` by its upward zero crossings, Hz.
+fn pitch(x: &[f32]) -> f64 {
+    let ups: Vec<usize> = x.windows(2).enumerate().filter(|(_, w)| w[0] <= 0.0 && w[1] > 0.0).map(|(i, _)| i).collect();
+    (ups.len() - 1) as f64 / ((ups[ups.len() - 1] - ups[0]) as f64 / RATE)
+}
+
+#[test]
+fn the_sampler_plays_its_root_as_recorded_and_an_octave_up_at_twice_the_pitch() {
+    let mut fx = sampler_of(220.0, 2.0, 57, &[]);
+    let (l, _) = play(&mut fx, &[(0.0, 57, 127)], 0.5);
+    assert!((pitch(&l[2400..]) - 220.0).abs() < 1.0, "{}", pitch(&l[2400..]));
+    let mut fx = sampler_of(220.0, 2.0, 57, &[]);
+    let (l, _) = play(&mut fx, &[(0.0, 69, 127)], 0.5);
+    assert!((pitch(&l[2400..]) - 440.0).abs() < 2.0, "{}", pitch(&l[2400..]));
+}
+
+#[test]
+fn held_it_stops_after_its_release_and_as_one_shot_it_plays_on() {
+    let release = (sampler::RELEASE, 50.0);
+    let mut held = sampler_of(220.0, 2.0, 57, &[release, (sampler::PLAYS, sampler::HELD as f64)]);
+    let (l, _) = play(&mut held, &[(0.0, 57, 127), (0.3, 57, 0)], 1.0);
+    assert!(rms(&l[(0.6 * RATE) as usize..]) < 1e-4);
+    let mut once = sampler_of(220.0, 2.0, 57, &[release, (sampler::PLAYS, sampler::ONE_SHOT as f64)]);
+    let (l, _) = play(&mut once, &[(0.0, 57, 127), (0.3, 57, 0)], 1.0);
+    assert!(rms(&l[(0.6 * RATE) as usize..]) > 0.1);
+}
+
+#[test]
+fn looped_it_sounds_while_held_past_the_end_of_the_sample() {
+    let mut fx = sampler_of(220.0, 0.5, 57, &[(sampler::PLAYS, sampler::LOOP as f64)]);
+    let (l, _) = play(&mut fx, &[(0.0, 57, 127)], 2.0);
+    assert!(rms(&l[(1.5 * RATE) as usize..]) > 0.1, "{}", rms(&l[(1.5 * RATE) as usize..]));
+    let mut fx = sampler_of(220.0, 0.5, 57, &[(sampler::PLAYS, sampler::HELD as f64)]);
+    let (l, _) = play(&mut fx, &[(0.0, 57, 127)], 2.0);
+    assert!(rms(&l[(1.0 * RATE) as usize..]) < 1e-4, "a sample held past its end stops");
+}
+
+#[test]
+fn with_one_voice_a_new_note_glides_from_the_last() {
+    let mut fx = sampler_of(220.0, 2.0, 57, &[(sampler::VOICES, 0.0), (sampler::GLIDE, 200.0)]);
+    let (l, _) = play(&mut fx, &[(0.0, 57, 127), (0.3, 69, 127)], 1.2);
+    let just_after = pitch(&l[(0.31 * RATE) as usize..(0.36 * RATE) as usize]);
+    let later = pitch(&l[(0.9 * RATE) as usize..]);
+    assert!(just_after > 225.0 && just_after < 400.0, "{just_after}");
+    assert!((later - 440.0).abs() < 3.0, "{later}");
+}

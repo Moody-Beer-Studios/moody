@@ -173,7 +173,7 @@ impl App {
             let galley = crate::scroll::fitted(painter, what, body.clone(), ink, room);
             painter.galley(pos2(inner.left(), head_y - galley.size().y * 0.5), galley, ink);
         }
-        let current = placed.track.props.drum_map.as_deref().map(|n| self.editor.maps.named(n).name.clone());
+        let current = self.editor.maps.of_track(placed.track).map(|m| m.name.clone());
         let button = |r: Rect, text: &str, on: bool| crate::kit::button::text(painter, t, r, text, State::hovered(r, hover), on);
         let grouped =
             |r: Rect, text: &str, on: bool| crate::kit::button::grouped(painter, t, r, text, State::hovered(r, hover), on);

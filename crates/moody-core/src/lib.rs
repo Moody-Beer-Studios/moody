@@ -21,6 +21,7 @@ mod inplace;
 mod item_controls;
 pub use item_controls::of_kind;
 pub mod board;
+pub mod drums;
 mod history;
 mod journal;
 mod levels;

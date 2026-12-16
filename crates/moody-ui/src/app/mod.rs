@@ -1280,6 +1280,7 @@ impl App {
         self.tick_outside(ctx);
         let drum_maps = self.drum_maps_dir();
         self.editor.maps.watch(&drum_maps, now);
+        self.editor.maps.sync_kits(self.session.project());
         if self.measuring.as_ref().is_some_and(|m| Instant::now() >= m.until) {
             self.finish_measuring();
         }

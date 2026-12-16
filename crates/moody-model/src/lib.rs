@@ -51,7 +51,7 @@ pub use id::{
 pub use key::{Key, KeyChange, Scale, key_at_bar, set_key};
 pub use lanes::{Crossfade, OVERLAP_MIN, PUNCH_FADE, Piece};
 pub use midi::{Clip, Control, ControlKind, Midi, MidiIn, MidiOut, Note, PPQ, TRACK_PORT_PREFIX, TRACKPAD_PORT};
-pub use mix::{ChannelFormat, FxKind, FxSlot, Master, Output, PluginFormat, Send, base64, reaches};
+pub use mix::{ChannelFormat, FxKind, FxSlot, Master, Output, Pad, PadSound, PluginFormat, Send, base64, reaches};
 pub use op::Op;
 pub use pads::{Held, Moves, NoteLayout, NotePads};
 pub use pitch::{End, NoteEdit, NoteValues, PitchEdits};

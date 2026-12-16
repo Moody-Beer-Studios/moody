@@ -9,9 +9,9 @@
 
 use crate::plan::{Held, Reached};
 use crate::processor::MAX_BLOCK;
-use moody_dsp::fx::{Fx, Readout, board as dsp_board, builtin, builtin_or_node};
+use moody_dsp::fx::{Fx, Readout, board as dsp_board, builtin, builtin_or_node, drums};
 use moody_model::board::{BOARD, Board, IN, OUT, ValueKey};
-use moody_model::{FxId, FxKind, FxSlot, SendId, TrackId};
+use moody_model::{FxId, FxKind, FxSlot, Pad, PadSound, SendId, TrackId};
 use std::cell::UnsafeCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -34,6 +34,9 @@ pub fn make_builtin_slot(slot: &FxSlot) -> Option<Box<dyn Fx>> {
     if slot.kind.name() == BOARD && matches!(slot.kind, FxKind::Builtin { .. }) {
         return Some(make_board(&slot.board(), &|_, node| make_builtin_slot(node)));
     }
+    if slot.kind.name() == DRUMS && matches!(slot.kind, FxKind::Builtin { .. }) {
+        return Some(Box::new(drums::DrumMachine::new(pad_specs(&slot.pads))));
+    }
     let mut fx = make_builtin(&slot.kind)?;
     if let Some(path) = &slot.file {
         let path = std::path::Path::new(path);
@@ -41,12 +44,39 @@ pub fn make_builtin_slot(slot: &FxSlot) -> Option<Box<dyn Fx>> {
             if let Ok(bytes) = std::fs::read(path) {
                 fx.take_bytes(bytes);
             }
-        } else if let Ok(audio) = crate::Audio::load_wav(path) {
+        } else if let Ok(audio) = crate::Audio::load(path) {
             let rate = audio.rate as f64;
             fx.take_file(audio.into_vecs(), rate);
         }
     }
     Some(fx)
+}
+
+/// What `track.add_instrument` and the document call the Drum machine.
+pub const DRUMS: &str = "drums";
+
+/// A Drum machine's pads as it plays them, each sample read here (off the audio thread). No
+/// pads is the Moody kit; a file that cannot be read leaves its pad silent.
+pub fn pad_specs(pads: &[Pad]) -> Vec<drums::PadSpec> {
+    if pads.is_empty() {
+        return drums::moody_kit();
+    }
+    pads.iter()
+        .map(|p| {
+            let sound = match &p.sound {
+                None => drums::Sound::None,
+                Some(PadSound::Voice(name)) => drums::Voice::of(name).map_or(drums::Sound::None, drums::Sound::Voice),
+                Some(PadSound::File(path)) => match crate::Audio::load(std::path::Path::new(path)) {
+                    Ok(audio) => {
+                        let rate = audio.rate as f64;
+                        drums::Sound::Sample { channels: audio.into_vecs(), rate }
+                    }
+                    Err(_) => drums::Sound::None,
+                },
+            };
+            drums::PadSpec { key: p.key, sound, choke: p.choke }
+        })
+        .collect()
 }
 
 /// What makes a board's node: from its id and a slot of its own.
@@ -247,6 +277,8 @@ struct Instance {
     kind: FxKind,
     /// The file it was made with: another is another instance.
     file: Option<String>,
+    /// A Drum machine's pads: others are another instance.
+    pads: Vec<Pad>,
     cell: FxCell,
     /// How far it is switched in (`PlanFx::wet`).
     wet: Arc<Reached<1>>,
@@ -517,8 +549,10 @@ impl Rack {
             return None;
         }
         if !twice
-            && let Some(instance) =
-                self.fx.get_mut(&slot.id).filter(|i| i.kind.same_processor(&slot.kind) && i.file == slot.file && i.shape == shape)
+            && let Some(instance) = self
+                .fx
+                .get_mut(&slot.id)
+                .filter(|i| i.kind.same_processor(&slot.kind) && i.file == slot.file && i.pads == slot.pads && i.shape == shape)
         {
             let want = layout(channels, instance.can);
             if want != instance.channels {
@@ -565,6 +599,7 @@ impl Rack {
             let instance = Instance {
                 kind,
                 file,
+                pads: slot.pads.clone(),
                 cell,
                 wet,
                 held,

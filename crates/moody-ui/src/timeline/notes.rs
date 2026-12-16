@@ -179,7 +179,7 @@ impl App {
         notes: &[(f64, f64, Note)],
     ) {
         let inner = r.shrink2(eframe::egui::vec2(0.0, 2.0));
-        let map = track.props.drum_map.as_deref().map(|name| self.editor.maps.named(name));
+        let map = self.editor.maps.of_track(track);
         let pitches: Vec<Note> = notes.iter().map(|n| n.2).collect();
         let Some(fit) = Fit::new(&pitches, map, inner) else { return };
         let to_x = |t: f64| r.left() + ((t - from) * self.pps) as f32;

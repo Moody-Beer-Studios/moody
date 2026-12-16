@@ -12,6 +12,7 @@ pub mod compressor;
 pub mod convolution;
 pub mod delay;
 pub mod drive;
+pub mod drums;
 pub mod eq;
 pub mod flanger;
 pub mod gate;
@@ -31,6 +32,7 @@ mod readout;
 pub mod reverb;
 pub mod reverse;
 pub mod reverse_delay;
+pub mod sampler;
 pub mod saturator;
 pub mod shimmer;
 pub mod spring;
@@ -146,6 +148,8 @@ pub enum Unit {
     Semitones,
     /// One of these, by its place from 0.
     Choice(&'static [&'static str]),
+    /// A key, as MIDI numbers it: 60 is middle C (C4).
+    Note,
 }
 
 impl Unit {
@@ -157,7 +161,7 @@ impl Unit {
 
     /// Whether it takes whole values only.
     pub fn stepped(self) -> bool {
-        matches!(self, Unit::Toggle | Unit::Choice(_))
+        matches!(self, Unit::Toggle | Unit::Choice(_) | Unit::Note)
     }
 }
 
@@ -247,6 +251,7 @@ impl Builtin {
             "amp" | "cab" => "Amp",
             "wah" => "Filter",
             "octaver" | "synth" => "Pitch",
+            "drums" | "sampler" => "Instrument",
             "board" => "Guitar",
             "reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution" | "cloud" => "Reverb",
             "delay" | "tape" | "pitch_delay" | "reverse_delay" | "multi_tap" | "granular_delay" | "stutter" => "Delay",
@@ -337,6 +342,8 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin { name: "wah", title: "Wah", params: wah::PARAMS, make: || Box::new(wah::Wah::default()) },
     Builtin { name: "octaver", title: "Octaver", params: octaver::PARAMS, make: || Box::new(octaver::Octaver::default()) },
     Builtin { name: "synth", title: "Synth", params: synth::PARAMS, make: || Box::new(synth::Synth::default()) },
+    Builtin { name: "drums", title: "Drum machine", params: drums::PARAMS, make: || Box::new(drums::DrumMachine::default()) },
+    Builtin { name: "sampler", title: "Sampler", params: sampler::PARAMS, make: || Box::new(sampler::Sampler::default()) },
     Builtin { name: "board", title: "Pedal board", params: board::PARAMS, make: || Box::new(board::Board::empty()) },
     Builtin { name: "utility", title: "Utility", params: utility::PARAMS, make: || Box::new(utility::Utility::default()) },
     Builtin { name: "tuner", title: "Tuner", params: tuner::PARAMS, make: || Box::new(tuner::Tuner::default()) },

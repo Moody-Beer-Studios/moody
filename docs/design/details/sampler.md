@@ -39,15 +39,27 @@ Moody kit's sounds are made as it plays), and no new dependency.
 
 ## In the code
 
-Nothing yet. The voices would sit beside the other built-ins in `crates/moody-dsp/src/fx/` (an instrument `Fx` with
-MIDI in, as `synth.rs` and `modular.rs`); samples read through `moody-engine`'s decoders (`decode/`) into memory at
-load, resampled with `moody_dsp::resample`; *Keep length* through `moody_dsp::stretch`; slices from
-`moody_analysis` onsets (`Analysis::onsets_in`); the root from the Pitch view's detector; the kit as the drum map
-in `moody-ui/src/drummap.rs` (a map from the instrument, not a file).
+- `moody-dsp/src/fx/drums.rs`: the Drum machine. 16 pads of `PER_PAD` (8) values each (`param(pad, value)`: tune,
+  decay, level, pan, tone, character, start), then velocity and the kit's level (−8 dB). `MOODY_KIT` lists the
+  synthesized voices (`Voice`) on their GM keys, hats in choke group 1. Two hits a pad, a retrigger or a choke fades the
+  old one in 4 ms. The readout is each pad's level now (for the lit pads).
+- `moody-dsp/src/fx/sampler.rs`: the Sampler. Root (`Unit::Note`), tune, plays (one shot / while held / loop), start,
+  end, loop start and end, ADSR, low pass and resonance, glide, voices (1–16), velocity, level. Readout 0 is where the
+  newest voice is in the sound (0–1). *Keep length* is not built.
+- `moody-model/src/mix.rs`: `FxSlot::pads` (`Pad`: key, name, `PadSound` voice or file, choke), saved with presets.
+- `moody-engine/src/rack.rs`: `pad_specs` turns pads into the instance's sounds (files through `Audio::load`); an
+  instance is rebuilt when its pads change.
+- `moody-core/src/drums.rs`: `drums.set_pad`, `set_pad_sound`, `rename_pad`, `set_pad_key`, `set_pad_choke`,
+  `clear_pad`, `fill_pads`; `midi.rs` `track.add_instrument` kinds `drums` (its track's drum map is "Drum machine")
+  and `sampler`. A Sampler's sound is `fx.set_file`.
+- `moody-ui/src/drummap.rs`: `DrumMaps::kits`, the map of each track whose Drum machine names its pads
+  (`sync_kits`, `of_track`).
+- Tests: `moody-dsp/tests/it/instruments.rs`, `moody-core/tests/it/drums.rs`, the listening pack's
+  `listen-instruments/moody-kit-beat` and `sampler-pluck`.
 
 ## To build
 
-Waiting for Beer's decisions (the card's open questions). The rig should assert: a new Drum machine's drum grid rows
-are the pads' names; a click on a pad plays its key (the engine's MIDI in); dropping a file on a pad sets it, on an empty
-pad several fill the following pads; *Slice to a drum machine…* makes one track, one item and a pad per onset, one undo
-step; the listening pack gets the Moody kit played as a beat, and a sampled note repitched and kept in length.
+The faces: the pad grid (lit from the readout, a click plays its key, a selected pad's values below), the Sampler's
+sound with its marks. The rig should assert: a click on a pad plays its key; dropping a file on a pad sets it, on an
+empty pad several fill the following pads; *Slice to a drum machine…* makes one track, one item and a pad per onset, one
+undo step; a sampled note kept in length in the listening pack.
