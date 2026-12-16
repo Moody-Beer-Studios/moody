@@ -44,8 +44,11 @@ Moody kit's sounds are made as it plays), and no new dependency.
   synthesized voices (`Voice`) on their GM keys, hats in choke group 1. Two hits a pad, a retrigger or a choke fades the
   old one in 4 ms. The readout is each pad's level now (for the lit pads).
 - `moody-dsp/src/fx/sampler.rs`: the Sampler. Root (`Unit::Note`), tune, plays (one shot / while held / loop), start,
-  end, loop start and end, ADSR, low pass and resonance, glide, voices (1–16), velocity, level. Readout 0 is where the
-  newest voice is in the sound (0–1). *Keep length* is not built.
+  end, loop start and end, ADSR, low pass and resonance, glide, voices (1–16), velocity, level, pitch (Repitch / Keep
+  length, id 17, last). Readout 0 is where the newest voice is in the sound (0–1), 1 its length, then `PEAKS` peaks.
+  *Keep length*: the voice moves through the sound at its own pace; two grains of `GRAIN_SECS` (30 ms), half a grain
+  apart, each read at the key's speed under a sin² window; a new grain starts within `SLIDE_SECS` of where the sound is,
+  where it best matches the grain it takes over from (`matched`, sparse correlation on the audio thread).
 - `moody-model/src/mix.rs`: `FxSlot::pads` (`Pad`: key, name, `PadSound` voice or file, choke), saved with presets.
 - `moody-engine/src/rack.rs`: `pad_specs` turns pads into the instance's sounds (files through `Audio::load`); an
   instance is rebuilt when its pads change.
@@ -76,5 +79,6 @@ Moody kit's sounds are made as it plays), and no new dependency.
 
 The design's window has the pads and the selected pad's values side by side; the built face stacks them (the detail
 column's layout), in the column and in the fx's window alike. The sliced item is muted (the design left it playing),
-so that the song sounds the same. Still to build: Sample…/Record… on a pad, per-pad out, a sampled note kept in length
-(*Keep length*) in the listening pack, the keyboard under the Sampler's sound.
+so that the song sounds the same. The Pitch row comes last of the Sampler's rows (its id is the last). Still to build:
+Sample…/Record… on a pad, per-pad out, the root found by the pitch detector, the keyboard under the Sampler's sound.
+Listening: `listen-instruments/sampler-keep-length` (a phrase at the root, a fifth and an octave up, an octave down).

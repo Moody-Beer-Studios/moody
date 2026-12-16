@@ -179,3 +179,24 @@ fn with_one_voice_a_new_note_glides_from_the_last() {
     assert!(just_after > 225.0 && just_after < 400.0, "{just_after}");
     assert!((later - 440.0).abs() < 3.0, "{later}");
 }
+
+#[test]
+fn kept_in_length_an_octave_up_sounds_at_twice_the_pitch_for_as_long_as_the_root() {
+    let keep = [(sampler::PITCH, sampler::KEEP_LENGTH as f64), (sampler::PLAYS, sampler::ONE_SHOT as f64)];
+    let sounding = |x: &[f32]| x.chunks(480).filter(|c| rms(c) > 0.01).count();
+    let mut fx = sampler_of(220.0, 1.0, 57, &keep);
+    let (root, _) = play(&mut fx, &[(0.0, 57, 127)], 2.0);
+    let mut fx = sampler_of(220.0, 1.0, 57, &keep);
+    let (up, _) = play(&mut fx, &[(0.0, 69, 127)], 2.0);
+    let (a, b) = (sounding(&root), sounding(&up));
+    assert!(a.abs_diff(b) <= 2, "as long: {a} and {b} tenths of a hundredth");
+    assert!((pitch(&up[2400..40_000]) - 440.0).abs() < 6.0, "{}", pitch(&up[2400..40_000]));
+    assert!((pitch(&root[2400..40_000]) - 220.0).abs() < 1.0, "the root plays as recorded");
+    // Repitched, the octave up is over in half the time.
+    let mut fx = sampler_of(220.0, 1.0, 57, &[(sampler::PLAYS, sampler::ONE_SHOT as f64)]);
+    let (tape, _) = play(&mut fx, &[(0.0, 69, 127)], 2.0);
+    assert!(sounding(&tape) < a * 6 / 10, "{} against {a}", sounding(&tape));
+    // The grains join without a click: nothing far above the note.
+    let jumps = up[2400..40_000].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+    assert!(jumps < 0.05, "a sine at 440 Hz moves at most 0.03 a frame: {jumps}");
+}
