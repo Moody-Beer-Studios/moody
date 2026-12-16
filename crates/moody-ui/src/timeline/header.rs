@@ -1370,7 +1370,8 @@ impl App {
         if let Some((r, n)) = layout.more {
             button::head_more(head_clip, &self.theme, r, n, state(r));
         }
-        if matches!(self.press, Press::None) {
+        // A press on M, S or R keeps the tip up; a swipe from it is a drag, which hides it.
+        if matches!(self.press, Press::None | Press::Switch(_)) {
             self.header_tips(&d.f.pointer, track, layout);
         }
     }

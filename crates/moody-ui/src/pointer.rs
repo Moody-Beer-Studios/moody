@@ -67,6 +67,8 @@ pub(crate) struct Hand {
     now: f64,
     /// Seconds since the pointer last moved, was pressed or turned the wheel.
     still: f64,
+    /// The control whose tooltip is up, until the pointer leaves it or drags (`tip_up`).
+    tipped: Option<Rect>,
     pressed: bool,
     down: bool,
     released: bool,
@@ -127,6 +129,9 @@ pub(crate) struct Pointer {
     pub now: f64,
     /// Seconds the pointer has rested: since it last moved, was pressed or turned the wheel.
     pub still: f64,
+    /// The control whose tooltip is up and that the pointer has not left since: its tip
+    /// stays through a press, and says at once what the press made of it.
+    pub tipped: Option<Rect>,
     /// The wheel and a pinch are the part's: it is over it, and no part over it took them.
     wheel: bool,
 }
@@ -136,6 +141,22 @@ impl Pointer {
     pub fn press(&self) -> Option<Pos2> {
         self.over.filter(|_| self.took)
     }
+}
+
+/// How far from its press the pointer is dragging: a tooltip is no longer held up.
+const DRAG_FROM: f32 = 6.0;
+
+fn tip_id() -> egui::Id {
+    egui::Id::unique("the control whose tip is up")
+}
+
+fn tip_up(ctx: &egui::Context) -> Option<Rect> {
+    ctx.data(|d| d.get_temp::<Option<Rect>>(tip_id())).flatten()
+}
+
+/// The tooltip of the control in `rect` is shown this frame (`kit::tooltip`).
+pub(crate) fn set_tip_up(ctx: &egui::Context, rect: Option<Rect>) {
+    ctx.data_mut(|d| d.insert_temp(tip_id(), rect));
 }
 
 /// Where the button went down this frame in a window of its own, which the main window's
@@ -181,6 +202,14 @@ impl Hand {
         self.said = said;
         self.turn = turn.filter(|_| !self.pressed);
         self.swallowing = swallowing;
+        // A tip that is up stays while the pointer is on its control: a press there neither
+        // hides it nor starts its rest again. A drag, the wheel and leaving take it down.
+        let dragged = ctx.input(|i| {
+            let far = |from: Pos2| i.pointer.hover_pos().is_none_or(|p| p.distance(from) > DRAG_FROM);
+            i.pointer.primary_down() && i.pointer.press_origin().is_some_and(far)
+        });
+        self.tipped = tip_up(ctx).filter(|r| self.pos.is_some_and(|p| r.contains(p)) && !dragged && self.turned.is_empty());
+        set_tip_up(ctx, self.tipped);
     }
 
     /// While the trackpad plays drums (`trackpad/`) a finger is down or just lifted: a
@@ -336,6 +365,7 @@ impl App {
             mods: hand.mods(),
             now: hand.now,
             still: hand.still,
+            tipped: hand.tipped,
             wheel,
         }
     }

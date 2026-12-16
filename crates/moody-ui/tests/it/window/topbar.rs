@@ -255,3 +255,35 @@ fn a_double_click_on_the_signature_types_it_from_the_playheads_bar_on() {
     rig.playhead_to(1.0);
     assert_eq!(rig.app.message(), "“soon” is not a signature: write it as 6/8");
 }
+
+/// Whether some text drawn in the last frame starts with `start`.
+fn says(rig: &Rig, start: &str) -> bool {
+    rig.texts().iter().any(|(_, t)| t.starts_with(start))
+}
+
+#[test]
+fn a_press_on_a_button_keeps_its_tooltip_up_and_changes_what_it_says_in_place() {
+    let mut rig = Rig::with_tracks("bar-tip-press", &["vocal"]);
+    let comments = bar(&rig).comments.unwrap().center();
+    let shown = rig.app.comments_shown();
+    let (before, after) = if shown { ("Hide comments", "Show comments") } else { ("Show comments", "Hide comments") };
+    assert!(rig.tip_at(comments).iter().any(|t| t.starts_with(before)));
+    // In every frame of the press and after it: never a frame without the tip.
+    rig.press(comments, NONE);
+    assert_ne!(rig.app.comments_shown(), shown);
+    assert!(says(&rig, before) || says(&rig, after), "the tip is up in the frame of the press");
+    rig.frame(vec![], NONE);
+    assert!(says(&rig, after) && !says(&rig, before), "and says what a press does now");
+    rig.release(comments, NONE);
+    assert!(says(&rig, after), "let go");
+    // A pixel's move of the hand in the press does not hide it either.
+    rig.move_to(comments + vec2(1.0, 0.0), NONE);
+    assert!(says(&rig, after));
+    // Off the button it goes, and back on it waits its rest again.
+    rig.move_to(comments + vec2(0.0, 200.0), NONE);
+    rig.frame(vec![], NONE);
+    assert!(!says(&rig, after));
+    rig.move_to(comments, NONE);
+    rig.frame(vec![], NONE);
+    assert!(!says(&rig, after), "a tip comes after a rest");
+}

@@ -548,3 +548,27 @@ fn a_row_with_line_1_alone_has_it_in_the_middle_of_its_height_and_one_with_butto
         assert_eq!(head.fx.map(|fx| fx.top() - top), (h >= 46.0).then_some(24.0), "{h}");
     }
 }
+#[test]
+fn a_press_on_m_keeps_its_tooltip_up_and_a_swipe_from_it_hides_it() {
+    let mut rig = Rig::with_tracks("header-tip-press", &["vocal", "bass", "drums"]);
+    let mute = rig.head(0).buttons[0].center();
+    let tip = |rig: &Rig| rig.texts().iter().any(|(_, t)| t == "track.toggle_mute");
+    rig.tip_at(mute);
+    assert!(tip(&rig), "{:?}", rig.texts());
+    rig.press(mute, NONE);
+    assert!(rig.tracks()[0].props.mute && tip(&rig), "the tip is up while M is held");
+    rig.frame(vec![], NONE);
+    assert!(tip(&rig));
+    rig.release(mute, NONE);
+    assert!(tip(&rig), "and when it is let go");
+    rig.frame(vec![], NONE);
+    assert!(tip(&rig));
+    // A swipe down the Ms is a drag: no tip over it, and none at once where it ends.
+    rig.press(mute, NONE);
+    let below = rig.head(2).buttons[0].center();
+    rig.move_to(mute + (below - mute) * 0.5, NONE);
+    assert!(!tip(&rig), "no tip in a swipe");
+    rig.move_to(below, NONE);
+    rig.release(below, NONE);
+    assert!(!tip(&rig));
+}
