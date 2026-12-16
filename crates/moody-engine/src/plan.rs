@@ -1148,7 +1148,10 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
             plan_sends.push(PlanSend { to: bus[*to], gain: level, auto: curve, pre: send.pre, delay });
         }
         let midi_key = (props.freeze.is_none()
-            && props.fx.iter().any(|f| !props.fx_out(f) && f.board.as_ref().is_some_and(|b| b.sends_midi())))
+            && props.fx.iter().any(|f| {
+                // A Modular's MIDI out, or a Drum machine's pads played on tracks of their own.
+                !props.fx_out(f) && (f.board.as_ref().is_some_and(|b| b.sends_midi()) || f.pads.iter().any(|p| p.out.is_some()))
+            }))
         .then(|| crate::midi::track_key(node.track.id));
         tracks.push(PlanTrack {
             id: node.track.id,

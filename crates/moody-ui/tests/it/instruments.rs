@@ -128,3 +128,72 @@ fn an_item_sliced_from_its_menu_fills_a_drum_machine_whose_part_plays_the_slices
     rig.key(Key::Z, Modifiers::COMMAND);
     assert_eq!(rig.tracks().len(), 1);
 }
+
+/// The rect of the selected pad's button `n`: Moody kit…, Sample…, Record…, Own track.
+fn pad_tool(rig: &Rig, n: usize) -> eframe::egui::Rect {
+    rig.mixer().params.unwrap().pad_tools[n].1
+}
+
+#[test]
+fn a_drum_machines_window_shows_its_pads_beside_the_selected_pads_values_and_its_buttons() {
+    let mut rig = with_instrument("instruments-window", "drums");
+    let fx = rig.tracks()[1].props.fx[0].id;
+    rig.click(rig.mixer().params.unwrap().to_window.unwrap().center(), NONE);
+    let window = rig.app.fx_window(fx).unwrap();
+    let (view, list) = (window.params.view.unwrap(), window.params.list);
+    assert!(view.right() < list.left(), "the pads beside the values: {view:?} {list:?}");
+    assert!(window.params.pad_tools.iter().all(|(_, r)| r.left() >= view.right()), "the buttons over the values");
+    let texts = rig.texts_in(window.rect);
+    for want in ["Moody kit…", "Sample…", "Record…", "Own track", "Kick · C2", "Tune"] {
+        assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+    }
+    rig.look_at("window", window.rect.expand(6.0));
+}
+
+#[test]
+fn own_track_plays_the_selected_pad_on_a_new_track_and_back_to_kit_takes_it_away() {
+    let mut rig = with_instrument("instruments-out", "drums");
+    let kit = rig.tracks()[1].id;
+    rig.click(rig.app.pad_rect(2).unwrap().center(), NONE);
+    rig.click(pad_tool(&rig, 3).center(), NONE);
+    let tracks = rig.tracks();
+    assert_eq!(tracks.len(), 3, "a track for the pad");
+    assert_eq!(tracks[2].props.name, "Snare");
+    assert_eq!(tracks[2].props.midi_in.as_ref().and_then(|m| m.track), Some(kit), "it hears the kit's MIDI");
+    assert_eq!(pads(&rig)[2].out, Some(tracks[2].id));
+    let texts = rig.texts_in(rig.mixer().params.unwrap().rect);
+    assert!(texts.iter().any(|t| t == "Back to kit"), "{texts:?}");
+    rig.look_at("out", rig.mixer().params.unwrap().rect);
+    rig.click(pad_tool(&rig, 3).center(), NONE);
+    assert_eq!(rig.tracks().len(), 2, "the pad's track is gone");
+    assert_eq!(pads(&rig)[2].out, None);
+}
+
+#[test]
+fn record_on_a_pad_records_the_inputs_until_stop_and_puts_the_take_on_the_pad() {
+    let mut rig = with_instrument("instruments-record", "drums");
+    rig.click(rig.app.pad_rect(5).unwrap().center(), NONE);
+    rig.click(pad_tool(&rig, 2).center(), NONE);
+    assert!(rig.texts_in(pad_tool(&rig, 2)).iter().any(|t| t == "Stop"), "{}", rig.app.message());
+    rig.wait(0.5);
+    rig.click(pad_tool(&rig, 2).center(), NONE);
+    let Some(PadSound::File(path)) = pads(&rig)[5].sound.clone() else { panic!("{:?} {}", pads(&rig)[5], rig.app.message()) };
+    assert!(std::path::Path::new(&path).exists(), "{path}");
+    assert!(rig.texts_in(pad_tool(&rig, 2)).iter().any(|t| t == "Record…"));
+}
+
+#[test]
+fn a_click_on_the_samplers_keys_plays_that_key_on_its_track() {
+    let mut rig = with_instrument("instruments-keys", "sampler");
+    rig.drop_file(&wav("Rhodes C3.wav"), rig.mixer().params.unwrap().view.unwrap().center());
+    rig.wait(0.5);
+    let view = rig.mixer().params.unwrap().view.unwrap();
+    // The keys span the view's width under the sound: the fifteen white keys from C3, the
+    // octave under the root's; G4 is the twelfth.
+    let white = (view.width() - 4.0) / 15.0;
+    rig.click(eframe::egui::pos2(view.left() + 2.0 + white * 11.5, view.bottom() - 8.0), NONE);
+    assert_eq!(rig.app.pads_played().last(), Some(&67));
+    let heard = rig.app.hear_device(0.3);
+    assert!(heard.iter().any(|x| x.abs() > 0.01), "it sounds through the track");
+    rig.look_at("keys", rig.mixer().params.unwrap().rect);
+}

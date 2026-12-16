@@ -130,3 +130,35 @@ fn an_item_sliced_to_a_drum_machine_gives_a_pad_and_a_note_per_hit_and_is_muted_
     assert_eq!(s.project().tracks.len(), 1);
     assert!(!s.project().tracks[0].lanes[0].items[0].mute);
 }
+
+#[test]
+fn a_pad_sent_to_a_track_of_its_own_is_played_there_from_the_kits_midi_and_comes_back() {
+    let (mut s, fx) = with(DRUMS);
+    s.run("fx.set_param", json!({ "fx": fx, "param": "pad3_tune", "value": -3.0 })).unwrap();
+    s.run("drums.pad_to_track", json!({ "fx": fx, "pad": 3 })).unwrap();
+    let tracks = &s.project().tracks;
+    let (kit, own) = (&tracks[0], &tracks[1]);
+    assert_eq!(own.props.name, "Snare");
+    assert_eq!(own.props.midi_in.as_ref().and_then(|m| m.track), Some(kit.id), "it hears the kit");
+    assert_eq!(kit.props.fx[0].pads[2].out, Some(own.id));
+    let pads = &own.props.fx[0].pads;
+    assert_eq!(pads.iter().filter(|p| p.sound.is_some()).count(), 1, "the snare alone");
+    assert_eq!((pads[2].key, pads[2].out), (38, None));
+    let moody_model::FxKind::Builtin { params, .. } = &own.props.fx[0].kind else { panic!() };
+    assert_eq!(params.get("pad3_tune"), Some(&-3.0), "with its values");
+    assert!(s.run("drums.pad_to_track", json!({ "fx": fx, "pad": 3 })).is_err(), "once");
+    assert!(s.run("drums.pad_to_track", json!({ "fx": fx, "pad": 16 })).is_err(), "an empty pad");
+    s.run("drums.pad_to_kit", json!({ "fx": fx, "pad": 3 })).unwrap();
+    assert_eq!(s.project().tracks[0].props.fx[0].pads[2].out, None);
+    assert_eq!(s.project().tracks.len(), 1, "its track goes");
+    s.undo();
+    // Deleting the pad's track by hand puts it back in its kit too.
+    let own = s.project().tracks[1].id;
+    s.view_mut().selection.tracks = [own].into();
+    s.run("track.delete", serde_json::Value::Null).unwrap();
+    assert_eq!(s.project().tracks[0].props.fx[0].pads[2].out, None);
+    s.undo();
+    s.undo();
+    s.undo();
+    assert_eq!(s.project().tracks.len(), 1, "one undo step");
+}

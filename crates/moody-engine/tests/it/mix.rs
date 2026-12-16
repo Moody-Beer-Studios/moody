@@ -481,7 +481,13 @@ fn a_slice_on_a_pad_plays_its_stretch_of_the_file_only() {
     let samples: Vec<f32> = (0..48_000).flat_map(|i| [i as f32 / 48_000.0; 2]).collect();
     moody_engine::save_wav(&path, 48_000, &samples).unwrap();
     let file = path.to_string_lossy().into_owned();
-    let pad = Pad { key: 36, name: "Slice 1".into(), sound: Some(PadSound::Slice { file, from: 12_000, to: 18_000 }), choke: 0 };
+    let pad = Pad {
+        key: 36,
+        name: "Slice 1".into(),
+        sound: Some(PadSound::Slice { file, from: 12_000, to: 18_000 }),
+        choke: 0,
+        out: None,
+    };
     let specs = moody_engine::pad_specs(&[pad]);
     let moody_dsp::fx::drums::Sound::Sample { channels, rate } = &specs[0].sound else { panic!("no sample") };
     assert_eq!((channels[0].len(), *rate), (6_000, 48_000.0));

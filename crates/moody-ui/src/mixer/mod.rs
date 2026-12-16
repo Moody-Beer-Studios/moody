@@ -333,7 +333,29 @@ pub struct ParamsLayout {
     /// the values shown on its face, or In's and Out's while it shows none.
     pub open_board: Option<Rect>,
     pub node: u32,
+    /// A Drum machine's: the buttons of its selected pad, over its rows.
+    pub pad_tools: Vec<(PadTool, Rect)>,
 }
+
+/// The buttons of a Drum machine's selected pad: what it plays and where.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PadTool {
+    /// A sound of the Moody kit, chosen in the palette.
+    Kit,
+    /// A sound file, chosen in the system's chooser.
+    Sample,
+    /// What comes in at the device's first inputs, until clicked again.
+    Record,
+    /// On a track of its own, or back in the kit.
+    Out,
+}
+
+impl PadTool {
+    pub const ALL: [PadTool; 4] = [PadTool::Kit, PadTool::Sample, PadTool::Record, PadTool::Out];
+}
+
+/// How wide a Drum machine's window is: its pads beside the selected pad's values.
+pub(crate) const DRUMS_WINDOW_W: f32 = 620.0;
 
 /// Where everything in the mixer is.
 #[derive(Clone, Debug)]
@@ -609,6 +631,10 @@ pub(crate) struct Mixer {
     pub(crate) pad_sel: HashMap<FxId, usize>,
     /// The keys of the pads clicked, last 32, as the Editor keeps the notes it sounded.
     pub(crate) played: Vec<u8>,
+    /// The pad recording what comes in, and the file it is written to.
+    pub(crate) pad_recording: Option<(FxId, usize, std::path::PathBuf)>,
+    /// The pad the system's chooser is choosing a sound file for.
+    choosing_pad: Option<(FxId, usize)>,
     /// How each board's graph is seen in its window: moved and zoomed.
     pub(crate) board_view: HashMap<FxId, board::BoardView>,
     /// A board's value waiting for the controller or note to tie it to (`ties.rs`); whether
@@ -655,6 +681,8 @@ impl Default for Mixer {
             board_sel: HashMap::new(),
             pad_sel: HashMap::new(),
             played: Vec::new(),
+            pad_recording: None,
+            choosing_pad: None,
             board_view: HashMap::new(),
             learning: None,
             listening: false,
@@ -905,8 +933,35 @@ impl App {
     /// What the chooser chose, set as the file of the fx it was opened for.
     pub(crate) fn take_chosen(&mut self) {
         let Some(path) = self.mixer.chosen.borrow_mut().drain(..).next() else { return };
+        if let Some((fx, pad)) = self.mixer.choosing_pad.take() {
+            let given = json!({ "fx": fx.to_string(), "pad": pad + 1, "sound": path.to_string_lossy() });
+            return self.run_command("drums.set_pad_sound", given);
+        }
         let Some((fx, node)) = self.mixer.choosing.take() else { return };
         self.run_command("fx.set_file", json!({ "fx": fx.to_string(), "path": path.to_string_lossy(), "node": node }));
+    }
+
+    /// Opens the system's chooser for the sound pad `pad` of Drum machine `fx` plays.
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+    pub(crate) fn choose_pad_file(&mut self, fx: FxId, pad: usize) {
+        if self.finder {
+            #[cfg(target_os = "macos")]
+            if let Some(ctx) = self.imports_ctx() {
+                let sounds = [&["wav", "wave"][..], &moody_engine::decode::extensions()].concat();
+                self.mixer.chosen.borrow_mut().clear();
+                if crate::picker::choose_files(
+                    &ctx,
+                    "Choose the sound the pad plays",
+                    "Choose",
+                    &sounds,
+                    self.mixer.chosen.clone(),
+                ) {
+                    self.mixer.choosing_pad = Some((fx, pad));
+                    return;
+                }
+            }
+        }
+        self.message = "drop a sound file on the pad".into();
     }
 
     /// Whether the lower zone shows the mixer.

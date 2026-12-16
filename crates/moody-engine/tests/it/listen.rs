@@ -1707,3 +1707,41 @@ fn the_sampler_keeps_a_phrase_in_length_over_the_keys() {
     let peak = out.iter().fold(0.0f32, |a, b| a.max(b.abs()));
     assert!(peak < 1.0 && rms_db(&mono(&out)) > -35.0, "peak {peak}");
 }
+
+#[test]
+fn a_pad_on_a_track_of_its_own_is_heard_there_and_not_in_the_kit() {
+    // The snare alone, four times, on a kit whose snare plays on a track of its own.
+    let render_with = |own_muted: bool| {
+        let mut s = moody_core::Session::new(Project::new());
+        s.run("track.add_instrument", serde_json::json!({ "kind": "drums" })).unwrap();
+        let fx = s.project().tracks[0].props.fx[0].id.to_string();
+        s.run("drums.pad_to_track", serde_json::json!({ "fx": fx, "pad": 3 })).unwrap();
+        let mut project = s.project().clone();
+        project.props.tempo = moody_model::TempoMap::constant(100.0, 4, 4).unwrap();
+        let notes = (0..4).map(|k| Note::new(k * PPQ, PPQ / 2, 38, 110)).collect();
+        let lane = project.tracks[0].lanes[0].id;
+        Op::InsertItem { lane, item: Item::new_midi(Clip::new(notes, vec![]), 0.0, 3.0) }.apply(&mut project).unwrap();
+        if own_muted {
+            let id = project.tracks[1].id;
+            let mut props = project.tracks[1].props.clone();
+            props.mute = true;
+            Op::SetTrack { id, props }.apply(&mut project).unwrap();
+        }
+        let mut kernels = moody_engine::KernelCache::default();
+        let rack = &mut moody_engine::Rack::new(moody_engine::builtins());
+        let plan = moody_engine::compile_in(
+            &project,
+            &moody_engine::Media::new(),
+            RATE as f64,
+            moody_engine::Quality::Offline,
+            &mut kernels,
+            rack,
+        );
+        moody_engine::render(std::sync::Arc::new(plan), 0.0, 3.0)
+    };
+    let heard = render_with(false);
+    hear("listen-instruments", "snare-on-its-own-track", &heard, RATE);
+    assert!(rms_db(&mono(&heard)) > -40.0, "the snare is heard: {:.1} dB", rms_db(&mono(&heard)));
+    let muted = render_with(true);
+    assert!(muted.iter().all(|x| x.abs() < 1e-4), "with its track muted, nothing: the kit does not play it");
+}

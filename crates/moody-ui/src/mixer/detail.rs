@@ -57,6 +57,7 @@ impl App {
             board: None,
             node: moody_model::board::IN,
             open_board: None,
+            pad_tools: Vec::new(),
         };
         if windowed && let Some(slot) = slot.as_ref().filter(|s| moody_core::board::is_board(s)) {
             layout.board = Some(self.board_layout(slot, rect));
@@ -68,14 +69,14 @@ impl App {
         if slot.as_ref().is_some_and(is_plugin) && self.plugins.is_running(fx) {
             self.plugin_layout(&mut layout, scroll);
         } else if let Some(slot) = &slot {
-            self.builtin_layout(&mut layout, slot, scroll);
+            self.builtin_layout(&mut layout, slot, scroll, windowed);
         }
         layout
     }
 
     /// A built-in's picture under the head, and its rows below it, with a heading where
     /// a group of them starts; the rows scroll under the wheel when they do not all fit.
-    fn builtin_layout(&self, layout: &mut ParamsLayout, slot: &FxSlot, scroll: f32) {
+    fn builtin_layout(&self, layout: &mut ParamsLayout, slot: &FxSlot, scroll: f32, windowed: bool) {
         let Some((descs, _, kind)) = panel_params(slot, layout) else { return };
         let rect = layout.rect;
         let mut top = match (&layout.board, layout.open_board) {
@@ -89,12 +90,31 @@ impl App {
             true => 0.0,
             false => builtin_name(slot).map_or(0.0, |name| fxview::view_height(name, rect.bottom() - top)),
         };
-        if view_h > 0.0 {
+        let drums = kind == drums::NAME && layout.board.is_none();
+        // In its window, a Drum machine's pads are beside the selected pad's values.
+        let beside = drums && windowed;
+        let mut left = rect.left() + 1.0;
+        if beside {
+            let w = fxview::panel_width(drums::NAME) - 16.0;
+            let view = Rect::from_min_size(pos2(rect.left() + 8.0, top + 4.0), vec2(w, w * 0.78));
+            layout.view = Some(view);
+            left = view.right() + 8.0;
+        } else if view_h > 0.0 {
             let view = Rect::from_min_max(pos2(rect.left() + 8.0, top + 2.0), pos2(rect.right() - 8.0, top + 2.0 + view_h));
             layout.view = Some(view);
             top = view.bottom() + 4.0;
         }
-        let mut list = Rect::from_min_max(pos2(rect.left() + 1.0, top), pos2(rect.right() - 1.0, rect.bottom() - 4.0));
+        if drums {
+            // The pad's buttons, a row of them across what is left.
+            let row = Rect::from_min_max(pos2(left + 7.0, top + 4.0), pos2(rect.right() - 8.0, top + 24.0));
+            let w = (row.width() - 4.0 * (PadTool::ALL.len() - 1) as f32) / PadTool::ALL.len() as f32;
+            for (n, tool) in PadTool::ALL.into_iter().enumerate() {
+                let at = Rect::from_min_size(pos2(row.left() + n as f32 * (w + 4.0), row.top()), vec2(w, row.height()));
+                layout.pad_tools.push((tool, at));
+            }
+            top = row.bottom() + 2.0;
+        }
+        let mut list = Rect::from_min_max(pos2(left, top), pos2(rect.right() - 1.0, rect.bottom() - 4.0));
         // Under a pedal board, the selected node's picture is at the left of its rows.
         if layout.board.is_some() && kind != moody_model::board::BOARD {
             let h = fxview::view_height(kind, list.height() - 8.0).min(list.height() - 8.0);
@@ -132,7 +152,7 @@ impl App {
         layout.list_h = spans.total;
         for ((name, heading, h), at) in lines.iter().zip(spans.place(list.height(), scroll)) {
             let Some(at) = at else { continue };
-            let row = Rect::from_min_max(pos2(rect.left() + 8.0, list.top() + at), pos2(rect.right() - 8.0, list.top() + at + h));
+            let row = Rect::from_min_max(pos2(list.left() + 7.0, list.top() + at), pos2(rect.right() - 8.0, list.top() + at + h));
             match name {
                 Some(name) => layout.rows.push((name, row)),
                 None => layout.headings.push((heading.to_string(), row)),
@@ -161,6 +181,84 @@ impl App {
         let Some((Some(track), slot)) = self.find_fx(fx) else { return };
         let Some(key) = moody_core::drums::pads_of(&slot).get(pad).map(|p| p.key) else { return };
         self.engine.try_note(track, 0, key, 100, 0.25);
+        if self.mixer.played.len() >= 32 {
+            self.mixer.played.remove(0);
+        }
+        self.mixer.played.push(key);
+    }
+
+    /// What a button of the selected pad does: a sound of the kit is chosen in the palette, a
+    /// file in the system's chooser; Record… records the inputs until it is clicked again;
+    /// the last sends the pad to a track of its own, or back to the kit.
+    fn press_pad_tool(&mut self, fx: FxId, tool: PadTool) {
+        let pad = self.selected_pad(fx);
+        let given = json!({ "fx": fx.to_string(), "pad": pad + 1 });
+        match tool {
+            PadTool::Kit => {
+                if let Some(entry) = self.entry_of("drums.set_pad_sound") {
+                    self.run_or_ask(entry, given);
+                }
+            }
+            PadTool::Sample => self.choose_pad_file(fx, pad),
+            PadTool::Record => self.toggle_pad_recording(fx, pad),
+            PadTool::Out => {
+                let out = self.find_fx(fx).and_then(|(_, slot)| slot.pads.get(pad).map(|p| p.out.is_some()));
+                let id = if out == Some(true) { "drums.pad_to_kit" } else { "drums.pad_to_track" };
+                self.run_command(id, given);
+            }
+        }
+    }
+
+    /// Starts recording the device's first inputs onto pad `pad` of Drum machine `fx`, or
+    /// stops the recording going on and puts its file on the pad it was for.
+    pub(crate) fn toggle_pad_recording(&mut self, fx: FxId, pad: usize) {
+        if let Some((fx, pad, _)) = self.mixer.pad_recording.take() {
+            let take = self.engine.finish().into_iter().next();
+            return match take {
+                Some(Ok(take)) => {
+                    let given = json!({ "fx": fx.to_string(), "pad": pad + 1, "sound": take.path.to_string_lossy() });
+                    self.run_command("drums.set_pad_sound", given)
+                }
+                Some(Err(e)) => self.message = format!("the pad's recording failed: {e}"),
+                None => self.message = "the pad's recording made no file".into(),
+            };
+        }
+        if self.recording() || self.engine.recording() {
+            return self.message = "cannot record a pad while recording: stop it first".into();
+        }
+        if !self.audio {
+            return self.message = "cannot record: audio is off".into();
+        }
+        let Some(store) = self.ensure_store() else { return };
+        let pads = self.find_fx(fx).map(|(_, slot)| moody_core::drums::pads_of(&slot)).unwrap_or_default();
+        let name = pads.get(pad).map_or_else(|| format!("Pad {}", pad + 1), |p| p.name.clone());
+        let path = match store.recording_path(&name) {
+            Ok(path) => path,
+            Err(e) => return self.message = format!("cannot record: {e}"),
+        };
+        let count = self.engine.input_channels().unwrap_or(1).clamp(1, 2);
+        let take = moody_engine::TakeSpec { path: path.clone(), first: 0, count };
+        if let Err(e) = self.engine.record(vec![take]) {
+            return self.message = format!("cannot record: {e}");
+        }
+        self.mixer.pad_recording = Some((fx, pad, path));
+        self.message = "recording the pad: click Stop to keep it".into();
+    }
+
+    /// The key of the Sampler's keys under `p`, in the picture of `params` (not a board's node).
+    pub(crate) fn sampler_key_in(&self, params: &ParamsLayout, p: Pos2) -> Option<u8> {
+        let view = params.view.filter(|v| v.contains(p) && params.board.is_none())?;
+        let (_, slot) = self.find_fx(params.fx)?;
+        (builtin_name(&slot) == Some("sampler")).then_some(())?;
+        let (descs, values) = slot_params(&slot)?;
+        let root = value_of(descs, values)(moody_dsp::fx::sampler::ROOT).round().clamp(0.0, 127.0) as u8;
+        fxview::sampler_key_at(view, root, p)
+    }
+
+    /// Sounds `key` on the Sampler `fx`'s track, as a note clicked in the Editor is heard.
+    fn play_sampler_key(&mut self, fx: FxId, key: u8) {
+        let Some((Some(track), _)) = self.find_fx(fx) else { return };
+        self.engine.try_note(track, 0, key, 100, 0.4);
         if self.mixer.played.len() >= 32 {
             self.mixer.played.remove(0);
         }
@@ -364,6 +462,9 @@ impl App {
         if params.open_board.is_some_and(|r| r.contains(p)) {
             return places::BOARD_OPEN;
         }
+        if params.pad_tools.iter().any(|(_, r)| r.contains(p)) {
+            return places::PAD_TOOL;
+        }
         let Some((_, slot)) = self.find_fx(params.fx) else { return places::PANEL_HEAD };
         let in_list = params.list.contains(p);
         if is_plugin(&slot) {
@@ -386,6 +487,9 @@ impl App {
         }
         let Some((descs, _, _)) = panel_params(&slot, params) else { return places::PANEL_HEAD };
         if let Some(view) = params.view.filter(|v| v.contains(p)) {
+            if self.sampler_key_in(params, p).is_some() {
+                return places::SAMPLER_KEY;
+            }
             if let Some((_, _, place)) = self.file_taker_in(params, p) {
                 return place;
             }
@@ -438,6 +542,10 @@ impl App {
             self.does(Kind::Click);
             return self.open_fx_window(params.fx);
         }
+        if let Some((tool, _)) = params.pad_tools.iter().find(|(_, r)| r.contains(p)) {
+            self.does(Kind::Click);
+            return self.press_pad_tool(params.fx, *tool);
+        }
         let Some((_, slot)) = self.find_fx(params.fx) else { return };
         if is_plugin(&slot) {
             return self.press_plugin_param(p, params, now);
@@ -450,6 +558,10 @@ impl App {
         }
         let Some((descs, values, _)) = panel_params(&slot, params) else { return };
         if let Some(view) = params.view.filter(|v| v.contains(p)) {
+            if let Some(key) = self.sampler_key_in(params, p) {
+                self.does(Kind::Click);
+                return self.play_sampler_key(params.fx, key);
+            }
             // A click on a convolution's, a cab's or an amp's picture chooses its file.
             if let Some((fx, node, place)) = self.file_taker_in(params, p) {
                 self.does(Kind::Click);
@@ -767,6 +879,7 @@ impl App {
                 None => self.draw_view(painter, view, params.fx, &slot, name),
             }
         }
+        self.draw_pad_tools(painter, params, &slot);
         let dragged = match &self.mixer.press {
             MixPress::Param { desc, .. } => Some(desc.name),
             _ => None,
@@ -848,6 +961,27 @@ impl App {
     }
 
     /// How far down the rows of a panel are, when they do not all fit.
+    /// The selected pad's buttons: what it plays, and where.
+    fn draw_pad_tools(&self, painter: &Painter, params: &ParamsLayout, slot: &FxSlot) {
+        let pad = self.selected_pad(params.fx);
+        let out = slot.pads.get(pad).is_some_and(|p| p.out.is_some());
+        let recording = self.mixer.pad_recording.as_ref().is_some_and(|(fx, n, _)| *fx == params.fx && *n == pad);
+        let pointer =
+            self.mixer.pointed.map(|(p, _)| p).or(self.mixer.windows.over.filter(|(f, _)| *f == params.fx).map(|(_, p)| p));
+        for (tool, at) in &params.pad_tools {
+            let label = match tool {
+                PadTool::Kit => "Moody kit…",
+                PadTool::Sample => "Sample…",
+                PadTool::Record if recording => "Stop",
+                PadTool::Record => "Record…",
+                PadTool::Out if out => "Back to kit",
+                PadTool::Out => "Own track",
+            };
+            let lit = recording && *tool == PadTool::Record || out && *tool == PadTool::Out;
+            crate::kit::button::text(painter, &self.theme, *at, label, crate::kit::State::hovered(*at, pointer), lit);
+        }
+    }
+
     fn draw_params_bar(&self, painter: &Painter, params: &ParamsLayout) {
         let (rect, list) = (params.rect, params.list);
         let track = Rect::from_min_max(pos2(rect.right() - 4.0, list.top() + 2.0), pos2(rect.right() - 2.5, list.bottom() - 2.0));
@@ -916,7 +1050,10 @@ impl App {
                 let pointer = self.pointer_over_view(fx, view);
                 fxview::draw_drums(painter, t, view, &faces, self.selected_pad(fx), readout.as_deref(), pointer);
             }
-            "sampler" => fxview::draw_sampler(painter, t, view, &value, readout.as_deref(), slot.file.as_deref()),
+            "sampler" => {
+                let pointer = self.pointer_over_view(fx, view);
+                fxview::draw_sampler(painter, t, view, &value, readout.as_deref(), slot.file.as_deref(), pointer)
+            }
             "chorus" => fxview::draw_chorus(painter, t, view, &value),
             "flanger" => fxview::draw_flanger(painter, t, view, &value),
             "phaser" => fxview::draw_phaser(painter, t, view, &value),

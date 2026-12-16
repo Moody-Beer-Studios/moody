@@ -85,7 +85,7 @@ pub fn pad_specs(pads: &[Pad]) -> Vec<drums::PadSpec> {
                     Err(_) => drums::Sound::None,
                 },
             };
-            drums::PadSpec { key: p.key, sound, choke: p.choke }
+            drums::PadSpec { key: p.key, sound, choke: p.choke, out: p.out.is_some() }
         })
         .collect()
 }

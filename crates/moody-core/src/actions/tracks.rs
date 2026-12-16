@@ -19,8 +19,13 @@ pub(super) fn actions() -> Vec<ActionDef> {
             let tracks: Vec<Track> = t.project().tracks_flat().into_iter().map(|(track, _)| track.clone()).collect();
             for track in tracks {
                 let sends: Vec<_> = track.props.sends.iter().filter(|s| t.project().track(s.to).is_some()).cloned().collect();
-                if sends != track.props.sends {
-                    t.apply(Op::SetTrack { id: track.id, props: TrackProps { sends, ..track.props } })?;
+                // A Drum machine's pad whose own track is gone plays in its kit again.
+                let mut fx = track.props.fx.clone();
+                for pad in fx.iter_mut().flat_map(|f| f.pads.iter_mut()) {
+                    pad.out = pad.out.filter(|id| t.project().track(*id).is_some());
+                }
+                if sends != track.props.sends || fx != track.props.fx {
+                    t.apply(Op::SetTrack { id: track.id, props: TrackProps { sends, fx, ..track.props } })?;
                 }
             }
             // So do they from the visibility sets.

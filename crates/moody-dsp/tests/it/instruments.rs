@@ -98,7 +98,7 @@ fn a_soft_hit_is_quieter_by_the_velocity_amount() {
 fn a_pad_plays_its_sample_tuned_by_its_tune() {
     // A click every 100 frames: an octave up halves the distance.
     let sample: Vec<f32> = (0..4800).map(|i| if i % 100 == 0 { 0.8 } else { 0.0 }).collect();
-    let pads = vec![PadSpec { key: 36, sound: Sound::Sample { channels: vec![sample], rate: RATE }, choke: 0 }];
+    let pads = vec![PadSpec { key: 36, sound: Sound::Sample { channels: vec![sample], rate: RATE }, choke: 0, out: false }];
     let mut fx = DrumMachine::new(pads);
     fx.prepare(RATE, BLOCK);
     fx.set_param(drums::param(0, drums::TUNE), 12.0);
