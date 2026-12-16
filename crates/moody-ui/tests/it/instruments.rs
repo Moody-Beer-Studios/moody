@@ -106,3 +106,25 @@ fn a_sound_dropped_on_the_samplers_picture_is_what_it_plays_over_the_keys() {
     }
     rig.look_at("sound", params.rect);
 }
+
+#[test]
+fn an_item_sliced_from_its_menu_fills_a_drum_machine_whose_part_plays_the_slices() {
+    let file = crate::window::transients::hits_wav("instruments-slice.wav", 0.6, 0.25);
+    let mut rig = Rig::open("instruments-slice", vec![file.clone()]);
+    rig.analysed();
+    rig.click(rig.at(1.0, 0, 0.6), NONE);
+    rig.right_click(rig.at(1.0, 0, 0.6), NONE);
+    rig.choose("Slice to a drum machine");
+    let tracks = rig.tracks();
+    assert_eq!(tracks.len(), 2, "a track of its own");
+    let pads = &tracks[1].props.fx[0].pads;
+    let sliced = pads.iter().filter(|p| matches!(&p.sound, Some(PadSound::Slice { .. }))).count();
+    assert_eq!(sliced, 14, "a pad a hit: {pads:?}");
+    let Some(PadSound::Slice { file: path, .. }) = &pads[0].sound else { panic!() };
+    assert_eq!(std::fs::canonicalize(path).unwrap(), std::fs::canonicalize(&file).unwrap(), "found from the project's folder");
+    assert!(rig.items(0)[0].mute);
+    assert_eq!(rig.undo_title().as_deref(), Some("Slice to a drum machine"));
+    rig.look("sliced");
+    rig.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(rig.tracks().len(), 1);
+}

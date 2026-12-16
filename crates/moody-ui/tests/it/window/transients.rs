@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 /// A 4 s, 48 kHz stereo file of noise hits at 0.3 s and every 0.25 s after it, alternately
 /// at `level` and half of it, or every `every` seconds when given.
-fn hits_wav(name: &str, level: f32, every: f64) -> PathBuf {
+pub(crate) fn hits_wav(name: &str, level: f32, every: f64) -> PathBuf {
     hits_from(name, level, 0.3, every)
 }
 

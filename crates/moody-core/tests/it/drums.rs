@@ -82,3 +82,51 @@ fn a_sampler_track_plays_the_file_it_is_given() {
     s.run("fx.set_file", json!({ "fx": fx, "path": file.to_string_lossy() })).unwrap();
     assert_eq!(s.project().tracks[0].props.fx[0].file.as_deref(), Some(&*file.to_string_lossy()));
 }
+
+#[test]
+fn an_item_sliced_to_a_drum_machine_gives_a_pad_and_a_note_per_hit_and_is_muted_in_one_undo_step() {
+    use moody_model::{Item, Op, Source, SourceId, Track, TrackSlot};
+    let mut s = Session::new(Project::new());
+    let source = Source {
+        id: SourceId::new(),
+        path: "audio/loop.wav".into(),
+        hash: "h".into(),
+        rate: 48_000,
+        channels: 1,
+        frames: 480_000,
+    };
+    let track = Track::new("Loop");
+    let (lane, source_id) = (track.lanes[0].id, source.id);
+    // The item plays seconds 2 to 6 of its file from second 1 of the song.
+    let item = Item::new(source.id, 1.0, 4.0, 2.0);
+    let item_id = item.id;
+    s.edit("Set up", |t| {
+        t.apply(Op::AddSource(source))?;
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: moody_model::Parent::Root, index: 0 }, track })?;
+        t.apply(Op::InsertItem { lane, item })
+    })
+    .unwrap();
+    s.view_mut().selection.items = [item_id].into();
+    let args = json!({ "folder": "/songs/one" });
+    assert!(s.run("item.slice_to_pads", args.clone()).is_err(), "not before its hits are known");
+    let onsets = [2.0, 3.0, 4.5].iter().map(|t| moody_analysis::Onset { frame: (t * 48_000.0) as u64, strength: 60.0 }).collect();
+    let levels = moody_analysis::Levels { step: 480, energies: Vec::new() };
+    s.set_analysis(source_id, std::sync::Arc::new(moody_analysis::Analysis { rate: 48_000, onsets, levels }));
+    s.run("item.slice_to_pads", args).unwrap();
+    let tracks = &s.project().tracks;
+    assert_eq!(tracks.len(), 2);
+    let new = &tracks[1];
+    assert_eq!((new.props.name.as_str(), new.props.drum_map.as_deref()), ("loop slices", Some(KIT_MAP)));
+    let pads = &new.props.fx[0].pads;
+    let file = "/songs/one/audio/loop.wav".to_string();
+    assert_eq!(pads[0].sound, Some(PadSound::Slice { file: file.clone(), from: 96_000, to: 144_000 }));
+    assert_eq!(pads[2].sound, Some(PadSound::Slice { file, from: 216_000, to: 288_000 }), "the last runs to the item's end");
+    assert_eq!((pads[0].name.as_str(), pads[3].sound.clone()), ("Slice 1", None));
+    let notes = &new.lanes[0].items[0].midi().unwrap().clip.notes;
+    assert_eq!(notes.iter().map(|n| n.pitch).collect::<Vec<_>>(), [36, 37, 38]);
+    assert_eq!(new.lanes[0].items[0].start, 1.0);
+    assert!(tracks[0].lanes[0].items[0].mute, "the item is muted: the slices play it");
+    s.undo();
+    assert_eq!(s.project().tracks.len(), 1);
+    assert!(!s.project().tracks[0].lanes[0].items[0].mute);
+}

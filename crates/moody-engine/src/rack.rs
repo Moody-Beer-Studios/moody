@@ -73,6 +73,17 @@ pub fn pad_specs(pads: &[Pad]) -> Vec<drums::PadSpec> {
                     }
                     Err(_) => drums::Sound::None,
                 },
+                Some(PadSound::Slice { file, from, to }) => match crate::Audio::load(std::path::Path::new(file)) {
+                    Ok(audio) => {
+                        let rate = audio.rate as f64;
+                        let cut = |c: Vec<f32>| {
+                            let end = (*to as usize).min(c.len());
+                            c[(*from as usize).min(end)..end].to_vec()
+                        };
+                        drums::Sound::Sample { channels: audio.into_vecs().into_iter().map(cut).collect(), rate }
+                    }
+                    Err(_) => drums::Sound::None,
+                },
             };
             drums::PadSpec { key: p.key, sound, choke: p.choke }
         })

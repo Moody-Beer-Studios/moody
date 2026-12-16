@@ -51,6 +51,8 @@ pub enum PadSound {
     Voice(String),
     /// A sound file, by its path.
     File(String),
+    /// A stretch of a sound file, from frame `from` to `to` of it: a slice of an item.
+    Slice { file: String, from: u64, to: u64 },
 }
 
 /// What a slot runs. Externally tagged, so that a plug-in is another kind and the files

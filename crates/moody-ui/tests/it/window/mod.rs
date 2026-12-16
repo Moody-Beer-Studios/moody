@@ -57,7 +57,7 @@ mod templates;
 mod topbar;
 mod tracklist;
 mod tracks;
-mod transients;
+pub(crate) mod transients;
 mod transport;
 mod view;
 mod visibility;
