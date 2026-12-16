@@ -138,7 +138,8 @@ impl App {
             _ => {
                 // A little grace while playing, so that repeated steps back
                 // walk back instead of landing on the same bar line each time.
-                if id == "cursor.move_by_bars" && self.playing && args.get("grace").is_none() {
+                let back = ["cursor.move_by_bars", "cursor.previous_section"].contains(&id);
+                if back && self.playing && args.get("grace").is_none() {
                     args["grace"] = json!(self.settings.num("glide_grace"));
                 }
                 self.act(id, args);

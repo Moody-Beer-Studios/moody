@@ -115,6 +115,7 @@ impl App {
         // the meters measured, which is read once the music has stopped.
         if let Some(origin) = self.play_origin.take().filter(|_| back) {
             self.act("cursor.set", json!({ "seconds": origin }));
+            self.returned = Some(self.sought);
         }
     }
 

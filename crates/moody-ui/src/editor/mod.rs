@@ -939,6 +939,10 @@ impl App {
         self.fit_editor_rows(&layout, item);
         self.editor.fitted = Some(item.id);
         self.editor.pitch_fitted = None;
+        // Opened on an item, the view stays on it: while playing it pages to the playhead
+        // only when the playhead is in sight, as after a scroll.
+        self.editor.scrolled = true;
+        self.editor.last = None;
     }
 
     /// Puts the item's pitches in the middle of a piano roll, and a drum grid at its first
@@ -1034,7 +1038,9 @@ impl App {
         if wanted && !paused {
             // Leaving to the right the playhead comes in near the left edge; leaving to the
             // left, near the right one, and never before time zero.
-            let part = if x < layout.notes.left() && !self.playing { 0.9 } else { 0.05 };
+            // Gone back by a stop, near the left edge, where the next play would not page.
+            let stop = self.returned == Some(self.sought);
+            let part = if x < layout.notes.left() && !self.playing && !stop { 0.9 } else { 0.05 };
             self.editor.scroll_t = (now - part * width as f64 / self.editor.pps).max(0.0);
         }
         self.editor.last = Some((now, self.playing, self.sought));

@@ -138,7 +138,7 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         "Playback",
         "glide_grace",
         "Bar move grace",
-        "Seconds past a bar line that still count as on it when stepping back by bars while playing",
+        "Seconds past a bar line or a section's start that still count as on it when stepping back while playing",
         number 0.0 to 5.0, 0.5
     ),
     setting!(

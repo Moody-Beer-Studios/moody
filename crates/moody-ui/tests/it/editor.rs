@@ -459,6 +459,52 @@ fn the_editor_follows_a_playing_playhead_until_it_is_scrolled_out_of_sight_and_a
 }
 
 #[test]
+fn an_item_opened_while_playing_stays_in_view_when_the_playhead_is_elsewhere() {
+    let test = "editor-open-playing";
+    let rig = Rig::simulated(test, vec![wav(&format!("{test}-audio.wav"))]);
+    let (mut rig, id) = keys_on(rig, Clip::new(vec![Note::new(0, PPQ, 60, 100)], vec![]), 2.0 * BAR);
+    rig.key(Key::Num2, CMD);
+    rig.app.session_mut().view_mut().selection.items.clear();
+    rig.playhead_to(4.0 * BAR);
+    rig.key(Key::Space, NONE);
+    rig.wait(0.1);
+    rig.double_click(rig.at(1.0, 1, 0.5));
+    assert_eq!(rig.app.editor_item(), Some(id));
+    for _ in 0..10 {
+        rig.wait(0.1);
+        let e = rig.editor();
+        assert!(e.time_at(e.notes.left()) <= 0.0 + 1e-9, "the item is in view, not the playhead at {}", rig.cursor());
+    }
+    // Put somewhere by hand, the playhead is followed again.
+    rig.click(rig.on_ruler(6.0 * BAR, 0.15), CMD);
+    rig.wait(0.05);
+    let e = rig.editor();
+    let x = e.x_of(rig.cursor());
+    assert!(x >= e.notes.left() && x <= e.notes.right(), "the playhead is at {x} of {:?}", e.notes);
+}
+
+#[test]
+fn a_stop_that_goes_back_shows_the_playhead_near_the_left_edge_of_the_editor() {
+    let test = "editor-stop-back";
+    let rig = Rig::simulated(test, vec![wav(&format!("{test}-audio.wav"))]);
+    let (mut rig, _) = keys_on(rig, Clip::new(vec![Note::new(0, PPQ, 60, 100)], vec![]), 4.0 * BAR);
+    let e = rig.editor();
+    let from = e.time_at(e.notes.left() + 0.5 * e.notes.width());
+    rig.playhead_to(from);
+    rig.key(Key::Space, NONE);
+    // Play on until the view has paged past where it started.
+    while rig.editor().time_at(rig.editor().notes.left()) <= from {
+        rig.wait(0.1);
+    }
+    rig.key(Key::Space, NONE);
+    rig.frame(vec![], NONE);
+    assert!((rig.cursor() - from).abs() < 1e-6, "Space went back to {from}: {}", rig.cursor());
+    let e = rig.editor();
+    let share = (e.x_of(from) - e.notes.left()) / e.notes.width();
+    assert!(share > 0.0 && share < 0.1, "the playhead is near the left edge, at {share}");
+}
+
+#[test]
 fn a_held_note_holds_the_roll_still_while_playing_until_it_is_let_go() {
     let test = "editor-hold";
     let (mut rig, _) = keys_on(Rig::simulated(test, vec![wav(&format!("{test}-audio.wav"))]), chords(), 4.0 * BAR);
