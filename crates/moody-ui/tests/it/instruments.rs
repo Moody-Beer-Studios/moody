@@ -200,3 +200,15 @@ fn a_click_on_the_samplers_keys_plays_that_key_on_its_track() {
     assert!(heard.iter().any(|x| x.abs() > 0.01), "it sounds through the track");
     rig.look_at("keys", rig.mixer().params.unwrap().rect);
 }
+
+#[test]
+fn a_piano_track_shows_the_pianos_settings_as_rows() {
+    let mut rig = with_instrument("instruments-piano", "piano");
+    assert_eq!(rig.tracks()[1].props.name, "Piano");
+    let params = rig.mixer().params.unwrap();
+    let texts = rig.texts_in(params.rect);
+    for want in ["Hardness", "Room", "Sympathetic", "Phantoms", "Stretch", "Variation", "Action noise", "Level"] {
+        assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+    }
+    rig.look_at("rows", params.rect);
+}

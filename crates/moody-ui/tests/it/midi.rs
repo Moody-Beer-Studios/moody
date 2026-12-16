@@ -48,6 +48,7 @@ fn the_palette_makes_an_instrument_track_whose_header_says_it_hears_midi() {
         rig.app.palette_choices().unwrap(),
         [
             "Test Synth",
+            "Piano",
             "Drum machine",
             "Drum machine, Boom kit",
             "Drum machine, Punch kit",
@@ -63,6 +64,7 @@ fn the_palette_makes_an_instrument_track_whose_header_says_it_hears_midi() {
         rig.app.palette_notes().unwrap(),
         [
             "Moody · CLAP",
+            "Moody's own: a grand modelled from its strings, no samples",
             "Moody's own: 16 pads, the Moody kit or samples",
             "After the deep analog machine of the early eighties: long booming kick, congas, clave",
             "After its harder successor: swept, driven kick, bright snappy snare",

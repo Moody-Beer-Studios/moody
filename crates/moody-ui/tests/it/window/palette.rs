@@ -548,6 +548,7 @@ fn the_highlight_follows_the_pointer_over_the_lines_as_it_does_the_arrows() {
         rig.app.palette_choices().unwrap(),
         [
             "Test Synth",
+            "Piano",
             "Drum machine",
             "Drum machine, Boom kit",
             "Drum machine, Punch kit",
@@ -559,9 +560,9 @@ fn the_highlight_follows_the_pointer_over_the_lines_as_it_does_the_arrows() {
         ]
     );
     let rows = rig.app.palette_rows();
-    rig.move_to(rows[8].center() + vec2(0.0, 1.0), NONE);
+    rig.move_to(rows[9].center() + vec2(0.0, 1.0), NONE);
     rig.frame(vec![], NONE);
-    assert_eq!(rig.app.palette_selected(), Some(8));
+    assert_eq!(rig.app.palette_selected(), Some(9));
     rig.key(Key::Enter, NONE);
     let tracks = rig.tracks();
     let last = tracks.last().unwrap();
