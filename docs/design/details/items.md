@@ -11,7 +11,7 @@ An item has no handles drawn on it. Where the pointer is decides what a drag doe
 
 as built
 
-Try *Items and their zones* above and move over the Vocal's first item. The body is the track's colour at about a quarter strength, stronger when selected, with a one-point accent outline. A muted item, or any item on a muted track, is drawn at 0.4 and its name goes dim.
+Try *Items and their zones* above and move over the Vocal's first item. The body is the track's colour at 22% over the lane with a line of 1 inside it in the colour at 62%, corner 3; selected it is at 40%, with a one-point accent outline. A muted item, or any item on a muted track, is grey (85% of its saturation gone) and at 64% of its strength, its name too (the look of 2026-12-15: [the track header](strips.md), stage 4 of the refinement).
 
 | Zone         | Where                                                                           | Drag                                                                                                                                                                    | Double click                                                                                                                                          | Pointer     |
 |--------------|---------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------|-------------|
@@ -24,10 +24,10 @@ Try *Items and their zones* above and move over the Vocal's first item. The body
 
 - **The fade corners and the gain zone shrink with the row.** They scale by `clamp(height / 40, 0.6, 1)`. Trim edges stay 6 points. What a small item still has is in the table below.
 - **A fade's curve shows only while the pointer is over its stretch.** The waveform already shows the fade. The lit zone is the accent at about 60% (`lit` in the theme).
-- **The name** is drawn when the item is wider than 48 and the row taller than 30, on a backing so the waveform never crosses it. After it, joined by a dot, comes what was done to the item: *offline*, *frozen*, *reversed*, *rendered*, *×1.02* or *warped*, *varispeed*.
-- **Marks.** An offline item is hatched in the clip colour with a border (the Vocal's second item). A frozen track's items get a 1.5-point frost outline and refuse edits. Warp markers are accent lines with a square at the foot. Transients (⌥T) are thin lines with a notch at the top.
+- **The name** stands in a strip across the item's top in a row of 40 or more: 15 high, the track's colour at 33%, the name bold 10, cut with "…" at the item's width; the waveform, the notes and the marks are drawn under the strip. In a row over 30 and under 40 it is drawn when the item is wider than 48, on a backing so the waveform never crosses it; in a lower row not at all. After it, joined by a dot, comes what was done to the item: *offline*, *frozen*, *reversed*, *rendered*, *×1.02* or *warped*, *varispeed*.
+- **Marks.** An offline item is hatched in the clip colour with a border (the Vocal's second item). A frozen track's items are striped in frost (`frozen_hatch`, 2 in 6 at 135°) and refuse edits. Warp markers are accent lines with a square at the foot. Transients (⌥T) are thin lines with a notch at the top.
 - **Content.** Audio is a min/max waveform, one band a channel when each gets 12 points. MIDI shows its notes as bars, brighter the harder they are played. On a track that names a drum map (a drum instrument's, or the Editor's *Drum grid*) it is a small drum grid instead: a row for each drum the item plays, in the grid's order, each hit a diamond where it starts, as in the Editor (`timeline/notes.rs`, `MIN_DRUM_ROWS` 4, a diamond 1.5 to 4.5 points either side of its middle; as built 2026-11-26). A click item is a tick a click, as the mock's click track draws it (as built 2026-12-08, `timeline/draw.rs`, `CLICK_ACCENT`, `CLICK_BEAT`): an accent 44% of the item's height at 80%, any other click 24% at 35%, less as its level falls, each 1.5 points wide and centred on the row; the region's body is only 8% of the track's colour (20% selected), enough to show where it starts and ends. A silent click is a gap.
-- **A folder's row** is an overview: a block wherever a track inside has something, with a thin line a track. A block can be selected and dragged, and a double click folds the folder.
+- **A folder's row** is an overview: a block wherever a track inside has something, drawn as a band across the row's middle (from 40% to 60% of its height, the folder's colour at 47% with an end of 2 at each side); a block with what is under it selected shows whole, washed and outlined. A block can be selected and dragged, and a double click folds the folder.
 - **Selecting.** A click selects, ⇧ toggles at once, ⌘ toggles on release. A drag from empty space is a rubber band; if it crosses no items it takes automation points instead. Esc first undoes a drag, then deselects, then clears the range.
 
 ### What gives way on a small item
@@ -74,7 +74,7 @@ A right click on an item gives the app's menu, word for word; so do a take, a la
 
 - `zones.rs`: `zone_at`, `zone_with_fades` and `zone_rect` go by named sizes: `TRIM_W` 6, `CORNER_W` 14, `CORNER_H` 12, `GAIN_H` 9, `GAIN_MIN_W` 60, `ZONES_MIN_W` 24, `FADES_MIN_H` 24, `FADES_MIN_W` 48, `FULL_H` 40, `SCALE_MIN` 0.6; `HANDLE_R` 6, `CUT_R` 5.
 - `items.rs`: `BEND_AFTER` 6, and the gain drag (0.1 dB a point, −60 to +24).
-- `draw.rs`: the fills (0.24, 0.42 selected, 0.4 muted), the name's rule (wider than 48, row taller than 30), the frost outline. `wave.rs`: `MIN_BAND_H` 12. `mod.rs`: `HEADER_W` 248. `theme.rs`: `lit`.
+- `theme.rs`: `Theme::item` and the `ITEM_*` constants (the fills 0.22, 0.40 selected, the strip's 0.33, the line's 0.62, a muted item's grey and 0.64). `draw.rs`: the name's strip (`ITEM_STRIP` 15 from `ITEM_STRIP_FROM` 40; else wider than 48 in a row taller than 30), the frost stripes (`FROZEN_STRIPE`). `overview.rs`: `BAND`. `wave.rs`: `MIN_BAND_H` 12. `mod.rs`: `HEADER_W` 248. `theme.rs`: `lit`.
 
 **Narrow items** (built)
 

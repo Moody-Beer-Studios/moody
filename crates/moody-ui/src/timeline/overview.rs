@@ -1,18 +1,25 @@
 //! The overview of a folder (DESIGN §6): on its own row, a block wherever a track inside
-//! it has an item, and in the block a thin line for each of those tracks.
+//! it has an item, drawn as a band across the row's middle.
 
 use super::draw::{Later, Paint, TrackRow};
 use super::{Frame, Press, Release, Zone, zone_rect, zones::zone_at};
 use crate::app::App;
 use crate::gestures::CMD;
 use crate::gestures::{Kind, lanes};
-use crate::theme::tint;
+use crate::theme::{ITEM_R, tint};
 use eframe::egui::{Pos2, Rect, pos2};
 use moody_model::{ItemId, Track, TrackId};
 use serde_json::json;
 
-/// The most room a track's line takes in a block, points: its line and the gap under it.
-const PITCH: f32 = 5.0;
+/// A block's band: from where to where of the row's height it runs, the least it is high,
+/// its corner and the width of its two ends (the Proposal's `.tit.summary`).
+const BAND: (f32, f32) = (0.4, 0.6);
+const BAND_MIN: f32 = 4.0;
+const BAND_R: f32 = 1.0;
+const BAND_END: f32 = 2.0;
+/// The ground of a block with all under it selected, and with some: the folder's colour over the lane.
+const LIT: f32 = 0.22;
+const HALF_LIT: f32 = 0.1;
 
 /// How far below the top of its row a folder's own items begin, points: the strip of the
 /// overview that stays in sight and in reach above them. None on a track with nothing inside.
@@ -219,20 +226,29 @@ impl App {
         blocks(inside(folder).into_iter().flat_map(|t| self.content_of(t)).collect())
     }
 
-    /// Draws the overview of the folder on row `t`, under whatever the folder itself holds.
+    /// Draws the overview of the folder on row `t`, under whatever the folder itself holds:
+    /// a band a block across the row's middle. A block with something under it selected
+    /// shows the whole of itself, which is what a press takes and where its handles are.
     pub(super) fn draw_overview(&self, d: &Paint, t: &TrackRow, later: &mut Later) {
         let tracks = inside(t.track);
         if tracks.is_empty() {
             return;
         }
-        let flat = self.session.project().tracks_flat();
-        // As a track's own row has it.
-        let colour_of = |track: &Track| self.theme.track_colour_of(&flat, track.id);
-        let content: Vec<Vec<(f64, f64)>> = tracks.iter().map(|track| self.content_of(track)).collect();
+        let content = tracks.iter().flat_map(|track| self.content_of(track)).collect();
         let (top, foot) = (t.y0 + 2.0, t.y1 - 3.0);
-        let strength = if t.track.props.mute { 0.4 } else { 1.0 };
+        let look = self.theme.item(t.colour, false, t.track.props.mute);
+        // The lane without the line under it. With items of the folder's own on the row the
+        // band keeps to the strip above them.
+        let h = t.y1 - 1.0 - t.y0;
+        let (y0, y1) = match t.track.items().next() {
+            Some(_) => (top + 1.0, top + own_drop(t.track) - 3.0),
+            None => {
+                let y0 = (t.y0 + h * BAND.0).round();
+                (y0, (t.y0 + h * BAND.1).round().max(y0 + BAND_MIN))
+            }
+        };
         let (t_left, t_right) = d.times();
-        for (start, end) in blocks(content.iter().flatten().copied().collect()) {
+        for (start, end) in blocks(content) {
             if end <= t_left || start >= t_right {
                 continue;
             }
@@ -241,36 +257,28 @@ impl App {
             let under = self.block_items(t.track.id, (start, end));
             let chosen = under.iter().filter(|id| d.selected().items.contains(id)).count();
             let lit = match chosen {
-                0 => 0.12,
-                n if n == under.len() => 0.34,
-                _ => 0.22,
+                0 => 0.0,
+                n if n == under.len() => LIT,
+                _ => HALF_LIT,
             };
-            d.lane_clip.rect_filled(r, 4.0, tint(t.colour, lit * strength, self.theme.lane));
+            if lit > 0.0 {
+                d.lane_clip.rect_filled(r, ITEM_R, tint(look.colour, lit * look.strength, self.theme.lane));
+            }
             if chosen > 0 && chosen == under.len() {
-                later.outlines.push((r, 4.0));
+                later.outlines.push((r, ITEM_R));
                 // Its handle under the pointer lights up, as an item's does.
                 let over = d.f.over.filter(|p| r.contains(*p) && d.f.hits.item.is_none());
                 if let Some(lit) = over.and(d.z.active_zone).and_then(|zone| zone_rect(zone, r)) {
                     d.lane_clip.rect_filled(lit, 2.0, self.theme.lit);
                 }
             }
-            // A line for each track inside, each at its own height in every block.
-            // With items of the folder's own on the row they keep to the strip above them.
-            let room = match t.track.items().next() {
-                Some(_) => Rect::from_min_max(pos2(r.left(), r.top() + 1.5), pos2(r.right(), r.top() + own_drop(t.track) - 2.0)),
-                None => r.shrink2(eframe::egui::vec2(0.0, 4.0)),
-            };
-            let pitch = (room.height() / tracks.len() as f32).min(PITCH);
-            let thick = (pitch - 1.5).clamp(1.0, 3.0);
-            let first = room.center().y - pitch * tracks.len() as f32 * 0.5 + (pitch - thick) * 0.5;
-            for (n, (track, spans)) in tracks.iter().zip(&content).enumerate() {
-                let ink = tint(colour_of(track), if track.props.mute { 0.3 } else { 0.85 } * strength, self.theme.lane);
-                let y = first + n as f32 * pitch;
-                for (a, b) in spans.iter().filter(|(a, b)| *a < end && *b > start && *b > t_left && *a < t_right) {
-                    let (x0, x1) = (d.to_x(*a).max(r.left()) + 2.0, d.to_x(*b).min(r.right() + 1.0) - 3.0);
-                    if x1 > x0 {
-                        d.lane_clip.rect_filled(Rect::from_min_max(pos2(x0, y), pos2(x1, y + thick)), 1.0, ink);
-                    }
+            let band = Rect::from_min_max(pos2(r.left(), y0), pos2(r.right(), y1));
+            d.lane_clip.rect_filled(band, BAND_R, look.band);
+            // An end at each side, where the block starts and stops.
+            if band.width() >= 3.0 * BAND_END {
+                for x in [band.left(), band.right() - BAND_END] {
+                    let end = Rect::from_min_max(pos2(x, y0), pos2(x + BAND_END, y1));
+                    d.lane_clip.rect_filled(end, BAND_R, look.band_end);
                 }
             }
         }

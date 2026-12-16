@@ -139,11 +139,12 @@ with all of its text selected, so typing replaces it and an arrow key keeps it.
 A header has two lines. The first is the colour bar, a folder's triangle, the name, which
 has all the room up to `M · S · R`, and the buttons; the meter stands at the right edge over
 the whole row. A folder has one button more, left of `M`: the switch that has its tracks
-edited as one (§8), two items with a cut through both, lit in the colour of the group's bar. The second, under the name, is the input, the freeze button (a first-class
-button, not a menu item, drawn in every state), the pan and the channel format as a sign, one
+edited as one (§8), two items with a cut through both, lit in the colour of the group's bar. The second, under the name, is the input, the pan and the channel format as a sign, one
 circle for mono (in the text's colour) and two through each other for stereo (quiet), which a
 click switches, as the same sign on the mixer strip does; a track with takes has the
-control that shows them under the buttons. A row too low for two lines (under 46 points)
+control that shows them under the buttons. Freezing is a line of the header's right-click
+menu (since 2026-12-15; it was a button of the second line), and a track or folder that is
+frozen has a snowflake before its name, which unfreezes it. A row too low for two lines (under 46 points)
 keeps the first line, centred, and the second is neither drawn nor clicked: its controls are
 in the context menu and the palette. What does not fit on the second line before the meter,
 deep in a tree, is left out the same way: the format first, then the pan, the automation

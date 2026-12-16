@@ -270,21 +270,24 @@ fn the_multi_tap_draws_its_pattern_with_the_taps_to_each_side() {
 }
 
 #[test]
-fn item_names_are_drawn_over_the_waveform_and_long_track_names_end_before_the_buttons() {
+fn item_names_stand_in_a_strip_over_the_waveform_and_long_track_names_end_before_the_buttons() {
     let name = "look-names-a-rather-long-name-for-a-track";
     let mut rig = Rig::open("look-names", vec![wav(&format!("{name}.wav"))]);
     let lanes = rig.app.layout().lanes;
     rig.look_at("header", rig.row_rect(0).with_max_x(lanes.left()));
     rig.look_at("item-start", rig.item_rect(0, 0).with_max_x(rig.at(1.0, 0, 0.0).x));
 
-    // The waveforms are one mesh; the item's name comes after it, so it is on top.
-    let shapes = &rig.output.shapes;
-    let mesh = shapes.iter().rposition(|c| matches!(&c.shape, Shape::Mesh(m) if !m.vertices.is_empty())).unwrap();
-    let label = shapes
-        .iter()
-        .position(|c| matches!(&c.shape, Shape::Text(t) if t.galley.text() == name && t.pos.x >= lanes.left()))
-        .expect("the item's name is drawn");
-    assert!(label > mesh, "the waveform is drawn over the item's name");
+    // The name stands in the strip across the item's top, which the waveform is drawn under.
+    let item = rig.item_rect(0, 0);
+    let label = rig.texts().into_iter().find(|(r, t)| t == name && r.left() >= lanes.left()).expect("the item's name is drawn").0;
+    // The strip is 15 high; `item_rect` has a margin of 4 round the item.
+    let strip = 15.0;
+    assert!(label.top() >= item.top() + 4.0 && label.bottom() <= item.top() + 4.0 + 2.0 + strip, "{label:?} in {item:?}");
+    let wave = rig.output.shapes.iter().find_map(|c| match &c.shape {
+        Shape::Mesh(m) if !m.vertices.is_empty() => m.vertices.iter().map(|v| v.pos.y).reduce(f32::min),
+        _ => None,
+    });
+    assert!(wave.unwrap() >= item.top() + 4.0 + 2.0 + strip, "the waveform is drawn over the item's name");
 
     // In the header the name is cut short with "…" before the mute button.
     let header: Vec<(Rect, String)> = rig.texts().into_iter().filter(|(r, _)| r.left() < lanes.left()).collect();
@@ -470,6 +473,16 @@ fn a_cut_lights_up_under_the_pointer_and_a_take_dragged_to_another_track_moves_n
     assert_eq!(rig.tracks().iter().map(|t| t.lanes.len()).collect::<Vec<_>>(), [1, 2]);
 }
 
+#[test]
+fn a_row_too_low_for_the_strip_draws_no_item_name() {
+    let name = "look-low-row";
+    let settings = "track_height = 24\n";
+    let mut rig = Rig::open_on(name, vec![wav(&format!("{name}.wav"))], None, Some(settings), None);
+    let lanes = rig.app.layout().lanes;
+    rig.look_at("row", rig.row_rect(0));
+    assert_eq!(rig.texts_in(rig.item_rect(0, 0).intersect(lanes)), Vec::<String>::new());
+}
+
 /// A lane heard alone (`S` in its header) is what the track's row shows, all of it, in
 /// place of what plays (DESIGN §7).
 #[test]
@@ -481,8 +494,9 @@ fn the_tracks_row_shows_the_lane_that_is_heard_alone() {
         let image = rig.render();
         *image.get_pixel((at.x * PIXELS_PER_POINT) as u32, (at.y * PIXELS_PER_POINT) as u32)
     };
-    // In the row at 2 s, a quarter down: the middle of the waveform's upper channel.
-    let (row, lane) = (rig.at(2.0, 0, 0.25), rig.on_lane(0.5, 0, 0.25));
+    // At 2 s, the middle of the waveform's upper channel: in the row under the name's strip,
+    // in the lane, which has no strip, a quarter down.
+    let (row, lane) = (rig.at(2.0, 0, 0.42), rig.on_lane(0.5, 0, 0.25));
     let wave = pixel(&mut rig, lane);
     let plays = pixel(&mut rig, row);
     assert_ne!(plays, wave, "take 2, which has no waveform to speak of, plays there");

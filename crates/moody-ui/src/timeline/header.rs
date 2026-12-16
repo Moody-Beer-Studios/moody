@@ -1530,12 +1530,12 @@ impl App {
             Some(rename) => {
                 let field = name;
                 let at = pos2(field.left() + 4.0, field.center().y);
-                crate::kit::value::typing(head_clip, &self.theme, field, &rename.text, at, FontId::proportional(12.0));
+                crate::kit::value::typing(head_clip, &self.theme, field, &rename.text, at, crate::kit::font::bold(12.0));
             }
             None => {
                 // A name too long for the room before the buttons ends in "…".
                 let colour = if props.mute { self.theme.dim } else { self.theme.text };
-                let mut job = egui::text::LayoutJob::simple_singleline(props.name.clone(), FontId::proportional(12.0), colour);
+                let mut job = egui::text::LayoutJob::simple_singleline(props.name.clone(), crate::kit::font::bold(12.0), colour);
                 // With air before M, as the mock's name has.
                 job.wrap = egui::text::TextWrapping::truncate_at_width((name.width() - 6.0).max(0.0));
                 let galley = head_clip.layout_job(job);

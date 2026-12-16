@@ -1107,11 +1107,22 @@ fn home_short(file: &Path) -> String {
 
 /// Diagonal stripes in `ink` over `r`: what offline is drawn as, never as quiet audio.
 pub(crate) fn hatch(painter: &Painter, r: Rect, ink: Color32) {
-    let painter = painter.with_clip_rect(r.intersect(painter.clip_rect()));
-    let step = 6.0;
-    let mut x = r.left() - r.height();
-    while x < r.right() {
-        painter.line_segment([pos2(x, r.bottom()), pos2(x + r.height(), r.top())], Stroke::new(1.5, ink));
+    stripes(painter, r, ink, 1.5, 6.0);
+}
+
+/// Stripes rising to the right over `r`, `width` thick and `step` apart along the row,
+/// counted from `r`'s left so that they stay on an item as the view scrolls.
+pub(crate) fn stripes(painter: &Painter, r: Rect, ink: Color32, width: f32, step: f32) {
+    let seen = r.intersect(painter.clip_rect());
+    if !seen.is_positive() {
+        return;
+    }
+    let painter = painter.with_clip_rect(seen);
+    let first = r.left() - r.height();
+    // Only those in sight: a long item scrolled far has thousands before them.
+    let mut x = first + ((seen.left() - r.height() - width - first) / step).floor().max(0.0) * step;
+    while x < seen.right() + width {
+        painter.line_segment([pos2(x, r.bottom()), pos2(x + r.height(), r.top())], Stroke::new(width, ink));
         x += step;
     }
 }

@@ -278,7 +278,7 @@ count_in_bars = 2
 | Peak files next to audio | S-2, S-3 |
 | Take lanes, numbered tools, bracket navigation | C-1, A-6, M-7 |
 | Shift double-click note selection | I-3 |
-| Freeze button | T-7 |
+| Freeze button (since 2026-12-15 a line of the header's menu, and a snowflake before a frozen track's name) | T-7 |
 | Mixer view | X-1 |
 | In-timeline pitch and stretch | D-10, D-15 |
 | Transient quantize, group editing | D-7…D-9 |
