@@ -143,12 +143,12 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[GRIP], Escape, Keys::ANY, "Puts every track's height back to what it was at the press."),
     // The right edge, which sets the width of every header.
     on(&[EDGE], Drag, Keys::ANY, "Sets the width of the headers, 196 to 520 points, and of the take rows', the automation rows' and the global lanes' headers with them. No undo step: it is the view's.")
-        .when("The last 4 points of the headers, at their right edge, beside the tracks' rows; it wins over the lower edge and leaves the lanes alone, where an item at the left end is trimmed. It holds from the press")
+        .when("The last 4 points of the headers, at their right edge, as high as the timeline: beside the ruler and the global lanes' labels, the tracks' rows, the empty space under the last of them and the foot. It wins over the lower edges (a track's, the Tempo lane's), the labels and the foot, and leaves the lanes alone, where an item at the left end is trimmed. It holds from the press")
         .cursor("ResizeColumn"),
     on(&[EDGE], Double, Keys::ANY, "Puts the width back to 248 points, at the second press.")
         .when("Second press on the edge within 0.5 s"),
     on(&[EDGE], Escape, Keys::ANY, "Puts the width back to what it was at the press."),
-    on(&[EDGE], Hover, Keys::ANY, "The edge lights up in the accent colour; also while it is dragged.")
+    on(&[EDGE], Hover, Keys::ANY, "The edge lights up in the accent colour from the ruler to the foot; also while it is dragged.")
         .cursor("ResizeColumn"),
     // Under the last header, and the foot.
     on(&[BELOW], Double, Keys::ANY, "Clears the selection of tracks and adds a track at the bottom of the list, at the second press.")

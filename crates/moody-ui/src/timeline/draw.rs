@@ -143,10 +143,11 @@ impl App {
         self.draw_lanes(painter, rect, lanes, f.over);
         self.draw_comment_lane(painter, lanes, f.over);
         self.draw_header_drop(painter, lanes, &f.rows);
-        self.draw_header_edge(painter, f);
         self.draw_playhead(&d);
         self.draw_borders(&d);
-        self.draw_foot(painter, f.hover);
+        // The edge is the foot's last points too: the foot is not lit under it.
+        self.draw_foot(painter, f.hover.filter(|p| !self.edge_at(lanes, *p)));
+        self.draw_header_edge(painter, f);
         self.draw_input_menu(&d);
     }
 
