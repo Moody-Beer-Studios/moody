@@ -10,8 +10,7 @@ directly: today it takes *Add fx*, a drag up the chain and the old one's cross).
   pointer shows *replace* (11 px, faint, the accent under the pointer) before its cross. A click turns the line into
   the list's search field in its place (`.tsearch`, placeholder *Replace EQ with…*), its results under it indented
   with a rule, the one in place marked *in its place now* and not chosen; Enter or a click on a result replaces it,
-  Esc puts the line back, *+ Add fx* hides meanwhile. A note at the list's top says *Replaced EQ with Saturator ·
-  ⌘Z brings EQ back*. A right click on a line opens its menu: *Open its window*, *Replace…* (the same field),
+  Esc puts the line back, *+ Add fx* hides meanwhile. No note follows (Beer, 2026-12-17: it need not show). A right click on a line opens its menu: *Open its window*, *Replace…* (the same field),
   *Bypass*/*Turn on*, *Remove*. The design page shows it in `window-layout/replace-in-controls.html` (a copy of the
   track-controls page with this added; `#search` and `#menu` open those states), framed on the card.
 - *Replace…* in every fx's right-click menu, after *Open its window*: the header's fx list, the inspector, a mixer
