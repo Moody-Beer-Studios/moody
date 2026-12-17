@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Published as Version 253 on 2026-12-17 (`#velocity` proposed; `#piano`: what is played while recording is kept).
+Published as Version 255 on 2026-12-17 (`#replace` proposed: replacing an fx where it stands; Version 254 was another thread's `#strum`, whose files that thread commits).
 
 The artifact is the source of truth for the design. Comments made on it in Claude Desktop fix it
 there, so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
