@@ -5,6 +5,7 @@ name = "light"
 
 bg = "#e9e8e4"
 panel = "#f7f8fa"
+raise = "#ffffff"
 lane = "#e2e5e9"
 line = "#bfc6cf"
 selected = "#e3e1da"

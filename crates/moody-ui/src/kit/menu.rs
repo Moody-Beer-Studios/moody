@@ -25,9 +25,19 @@ pub(crate) const HEADING_FONT: f32 = 10.0;
 
 /// The frame: a shadow, the panel's colour, and an edge in the line's.
 pub(crate) fn frame(painter: &Painter, t: &Theme, rect: Rect) {
+    framed(painter, t, rect, t.panel);
+}
+
+/// The frame of a list that opens from a track's header (its fx, its inputs and outputs),
+/// on the darker `raise` as the track controls' popovers have it.
+pub(crate) fn raised(painter: &Painter, t: &Theme, rect: Rect) {
+    framed(painter, t, rect, t.raise);
+}
+
+fn framed(painter: &Painter, t: &Theme, rect: Rect, fill: Color32) {
     let shadow = egui::Shadow { offset: [0, 3], blur: 10, spread: 0, color: Color32::from_black_alpha(70) };
     painter.add(shadow.as_shape(rect, FRAME_R));
-    painter.rect_filled(rect, FRAME_R, t.panel);
+    painter.rect_filled(rect, FRAME_R, fill);
     painter.rect_stroke(rect, FRAME_R, Stroke::new(1.0, t.line), StrokeKind::Outside);
 }
 
@@ -53,9 +63,15 @@ pub(crate) fn lit(painter: &Painter, t: &Theme, row: Rect) {
 }
 
 /// The ground at rest of a line that is a thing of its own, not a choice: an fx of the fx
-/// list, a send of the io list (the mock's lines of a header's lists).
+/// list, a send of the io list (the track controls' lines of a header's lists, on `raised`).
 pub(crate) fn rest(painter: &Painter, t: &Theme, row: Rect) {
-    painter.rect_filled(row.shrink2(vec2(PAD, 1.0)), LIT_R, t.button.gamma_multiply(0.55));
+    painter.rect_filled(row.shrink2(vec2(PAD, 1.0)), LIT_R, t.button);
+}
+
+/// The ground of a line under the pointer in a `raised` list: a button's under the pointer,
+/// since the dark `lit` would sink into the darker ground.
+pub(crate) fn raised_lit(painter: &Painter, t: &Theme, row: Rect) {
+    painter.rect_filled(row.shrink2(vec2(PAD, 1.0)), LIT_R, t.button_hover);
 }
 
 /// A line in `row`, the frame's full width, lit while it is the one chosen.

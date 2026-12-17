@@ -346,3 +346,49 @@ fn a_convolution_takes_a_wav_file_as_its_response_and_gives_it_back() {
     let FxKind::Builtin { params, .. } = &fx(&s, 0).kind else { panic!() };
     assert_eq!((params.get("response"), fx(&s, 0).file.as_deref()), (None, None));
 }
+
+#[test]
+fn an_fx_is_replaced_in_its_place_keeping_its_bypass_and_the_values_it_shares() {
+    let (mut s, [a, ..]) = session();
+    for kind in ["utility", "delay", "eq"] {
+        s.run("fx.add", json!({ "kind": kind })).unwrap();
+    }
+    let delay = props(&s, a).fx[1].id.to_string();
+    s.run("fx.set_params", json!({ "fx": delay, "values": "time=200 feedback=60 mode=1" })).unwrap();
+    s.run("fx.toggle_bypass", json!({ "fx": delay })).unwrap();
+    s.run("automation.add", json!({ "target": format!("fx:{delay}:feedback") })).unwrap();
+    s.run("automation.add", json!({ "target": format!("fx:{delay}:mode") })).unwrap();
+
+    step(&mut s, "fx.replace", json!({ "fx": delay, "kind": "tape" }));
+    let chain = props(&s, a).fx;
+    assert_eq!(chain.iter().map(|slot| slot.kind.key()).collect::<Vec<_>>(), ["utility", "tape", "eq"]);
+    let tape = &chain[1];
+    assert!(tape.bypass, "bypassed as the delay was");
+    let FxKind::Builtin { params, .. } = &tape.kind else { unreachable!() };
+    assert_eq!((params["time"], params["feedback"]), (200.0, 60.0), "time and feedback carried over");
+    assert!(!params.contains_key("mode"), "the tape echo has no mode");
+    let targets: Vec<String> = s.project().track(a).unwrap().automation.lanes.iter().map(|l| l.target.key()).collect();
+    assert_eq!(targets, [format!("fx:{}:feedback", tape.id)], "the feedback's lane moved over, the mode's went");
+
+    // The one in place changes nothing; an fx takes no instrument's place, nor the other way.
+    let tape = tape.id.to_string();
+    let before = s.project().clone();
+    s.run("fx.replace", json!({ "fx": tape, "kind": "tape" })).unwrap();
+    assert_eq!(*s.project(), before);
+    assert!(refused(&mut s, "fx.replace", json!({ "fx": tape, "kind": "piano" })).contains("instrument"));
+    assert!(refused(&mut s, "fx.replace", json!({ "fx": tape, "kind": "reverb 9000" })).contains("built-in"));
+}
+
+#[test]
+fn an_instrument_is_replaced_by_an_instrument_and_the_track_keeps_its_midi() {
+    let (mut s, ..) = session();
+    s.run("track.add_instrument", json!({ "kind": "piano" })).unwrap();
+    let id = *s.view().selection.tracks.iter().next().unwrap();
+    let piano = props(&s, id).fx[0].id.to_string();
+    assert!(refused(&mut s, "fx.replace", json!({ "fx": piano, "kind": "eq" })).contains("instrument"));
+    step(&mut s, "fx.replace", json!({ "fx": piano, "kind": "drums:boom" }));
+    let p = props(&s, id);
+    assert!(moody_core::drums::is_drums(&p.fx[0]));
+    assert!(p.midi_in.is_some(), "it still hears MIDI");
+    assert_eq!(p.drum_map.as_deref(), Some(moody_core::drums::KIT_MAP), "the pads are its drum map");
+}

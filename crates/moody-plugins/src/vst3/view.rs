@@ -185,6 +185,7 @@ impl Vst3Handle {
         }
         tick.space += editor.window.take_space();
         tick.bypass += editor.window.take_bypass();
+        tick.replace = editor.window.take_replace().or(tick.replace.take());
         tick.keys.extend(editor.window.take_keys());
         if let Some(size) = asks.resize {
             editor.window.resize(size);

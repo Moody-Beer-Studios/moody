@@ -177,6 +177,9 @@ pub enum News {
         space: u32,
         bypass: u32,
         keys: Vec<String>,
+        /// What was chosen under the host bar's name to take the plug-in's place.
+        #[serde(default)]
+        replace: Option<String>,
     },
     /// Whether the editor is open and shown, and where its window is, when either changed
     /// by itself: the user moved the window, the plug-in hid its editor.

@@ -42,6 +42,9 @@ pub(crate) enum Part {
     ColourPicker,
     /// The Properties window while it is drawn inside the main one: it covers a part of it.
     Properties,
+    /// The field that asks what replaces an fx, hanging from a built-in window's name
+    /// (`replacelist.rs`): it lies over the windows.
+    ReplaceList,
     /// The built-ins' windows, drawn inside the main one.
     FxWindows,
     /// A task's window (Render, Media files, the Arrangement) drawn inside the main one, by

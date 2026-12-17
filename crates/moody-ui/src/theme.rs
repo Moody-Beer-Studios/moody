@@ -21,6 +21,9 @@ pub(crate) struct Theme {
     pub name: String,
     pub bg: Color32,
     pub panel: Color32,
+    /// What lies over the panels and opens from them, darker than a panel in the dark
+    /// themes: the header's fx and io lists.
+    pub raise: Color32,
     pub lane: Color32,
     pub line: Color32,
     /// A selected line of a list.
@@ -99,9 +102,10 @@ pub(crate) struct Theme {
 
 /// The tokens that are colours, in the order of the built-in files.
 #[cfg(test)]
-const COLOURS: [&str; 50] = [
+const COLOURS: [&str; 51] = [
     "bg",
     "panel",
+    "raise",
     "lane",
     "line",
     "selected",
@@ -193,6 +197,7 @@ impl Theme {
         Some(match token {
             "bg" => &mut self.bg,
             "panel" => &mut self.panel,
+            "raise" => &mut self.raise,
             "lane" => &mut self.lane,
             "line" => &mut self.line,
             "selected" => &mut self.selected,
@@ -391,6 +396,7 @@ pub(crate) fn builtin(name: &str) -> Option<Theme> {
         name: name.to_string(),
         bg: Color32::TRANSPARENT,
         panel: Color32::TRANSPARENT,
+        raise: Color32::TRANSPARENT,
         lane: Color32::TRANSPARENT,
         line: Color32::TRANSPARENT,
         selected: Color32::TRANSPARENT,

@@ -509,7 +509,7 @@ fn an_fx_is_removed_and_bypassed_from_its_context_menu() {
     let (mut rig, a, b) = two_utilities("mixer-fx-menu");
     let row = rig.strip(0).fx[1].1;
     rig.right_click(row.center(), NONE);
-    assert_eq!(rig.menu_ids(), ["fx.open_window", "fx.toggle_bypass", "fx.remove"]);
+    assert_eq!(rig.menu_ids(), ["fx.open_window", "fx.replace", "fx.toggle_bypass", "fx.remove"]);
     rig.choose("Open its window");
     assert_eq!(rig.app.fx_windows(), [b]);
     rig.right_click(row.center(), NONE);

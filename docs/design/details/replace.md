@@ -36,20 +36,28 @@ directly: today it takes *Add fx*, a drag up the chain and the old one's cross).
 
 ## In the code
 
-Nothing yet. The actions are in `moody-core/src/mix.rs` (`fx.add` → `add_fx`/`insert_fx`, `fx.remove`, `find_fx`,
-`chain_of`, `set_chain`); the kinds offered are `Mixer::choices(("fx.add", "kind"))` in `moody-ui/src/mixer/mod.rs`.
-The fx menu is `FX`/`BOARD` in `moody-ui/src/context.rs`; the lines are drawn and pressed in `fxlist.rs` (header list
-and inspector) and `mixer/press.rs` (strips). A built-in window's bar is in `mixer/window.rs`, the plug-in host bar
-in `window/mac.rs`.
+- `moody-core/src/replace.rs`: `fx.replace` (`replace`), `plays_notes`, `instrument_slot` (the kinds
+  `track.add_instrument` takes: `piano`, `drums`, `drums:<kit>`, `sampler`, `modular`, instrument plug-ins),
+  `carry_values` (built-in to built-in, same name and `Unit`, clamped). Tests in `moody-core/tests/it/mix.rs`.
+- `moody-ui/src/fxlist.rs`: `FxListRow::replace` (`REPLACE_W` 46, 2 before the cross), drawn in place of the tag in
+  `draw_fx_line` (11 px, faint, the accent under the pointer); in the header's list it opens the field
+  (`fx_list_pointer`), in the inspector `press_fx_line` asks in the palette. Places `FXLIST_REPLACE` (`gestures/overlays.rs`) and `REPLACE` (`gestures/inspector.rs`).
+- `moody-ui/src/mixer/mod.rs`: `choices(("fx.replace", "kind"))`, `own_instruments`. `mixer/window.rs`:
+  `replacing` / `follow_replaced`, called around the action in `App::act`.
+- *Replace fx…* in `FX` and `BOARD` (`context.rs`); in `IN_PLACE` (`menu.rs`), not in the menu bar.
+- The darker list: theme token `raise` (dark `#1b1c24`, light `#ffffff`, the track controls' `--raise`),
+  `kit::menu::raised` and `raised_lit`; `rest` is now the full `button`. Used by `fxlist.rs` and `iolist.rs`.
 
-## To build
+- `moody-ui/src/replacelist.rs`: the field (`ReplaceList`, `Under::List` / `Under::Window`), its keys
+  (`replace_list_input`, before the palette in `app/keys.rs`), `MOST` 8 results, the list under a window's name
+  (230 wide, `Part::ReplaceList`, zone *Replace list*), `draw_replace_rows`. The fx list makes room for it in
+  `fx_list_layout` (`FxListLayout::replace`). A window's name button: `FxWindowLayout::name`, as wide as drawn
+  (`name_w`), place `WINDOW_NAME`.
+- The plug-in host bar: `EditorBar::replace` (`BarChoice`s, from `bar_replacements` in `moody-ui/src/plugins.rs`), a
+  press on the name pops an `NSMenu` (`offer_replacements` in `moody-plugins/src/window/mac.rs`); the choice comes
+  back as `Tick::replace`, through a helper's `News::Tick`, and `Plugins::take_editor_replaces`.
 
-- `fx.replace` (`fx`, `kind`): in one transaction, the slot at `fx`'s index becomes `FxSlot::new(kind)` with the old
-  `bypass`; `drop_targets` for the old id; refused when an effect would replace an instrument or the other way, and
-  for a frozen track (as `fx.add` is). The palette's `kind` choices for it are `fx.add`'s, filtered to the old
-  one's sort, the old one noted.
-- *Replace…* in `FX` and `BOARD`; the name in a window's bar a place in the table of gestures (`gestures/panels.rs`,
-  a click), opening the palette for `fx.replace` with `fx` given. The open window follows the new id.
-- The rig: replacing the second of three fx leaves three, the new kind second, its bypass as the old one's; the old
-  one's automation rows are gone and ⌘Z brings back the old slot with its parameters and rows; an instrument offered
-  only instruments, the track's MIDI input kept; the window's name opens the palette and the window shows the new fx.
+## Not built
+
+- The monitor's chain: `monitorfx.rs` refuses `fx.replace`.
+- The host bar's menu is AppKit's menu, not Moody's field: typing jumps to a line, no search by any part of the name.

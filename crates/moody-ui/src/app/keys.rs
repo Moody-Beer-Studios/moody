@@ -300,6 +300,9 @@ impl App {
         } else if self.editor.typing.is_some() {
             self.held.clear();
             self.control_value_input(&events);
+        } else if self.replace_list.is_some() {
+            self.held.clear();
+            self.replace_list_input(&events);
         } else if self.palette.is_some() {
             self.held.clear();
             self.palette_input(&events);

@@ -11,6 +11,7 @@ const I: Zone = Zone::Inspector;
 pub(crate) const DOT: Place = Place(I, "Dot before the instrument or an fx");
 pub(crate) const NAME: Place = Place(I, "Line of the instrument or of an fx");
 pub(crate) const REMOVE: Place = Place(I, "Cross at the end of the instrument's or an fx's line");
+pub(crate) const REPLACE: Place = Place(I, "The word replace before the cross of the instrument's or an fx's line");
 pub(crate) const ADD: Place = Place(I, "The line Add fx");
 pub(crate) const INPUT: Place = Place(I, "Routing's line In");
 pub(crate) const OUTPUT: Place = Place(I, "Routing's line Out");
@@ -41,6 +42,13 @@ pub(crate) const LINES: &[Gesture] = &[
         "Removes that fx from the chain, its window and its automation with it, as one undo step. On the press.",
     )
     .when("Drawn while the pointer is on the line"),
+    on(
+        &[REPLACE],
+        Click,
+        Keys::ANY,
+        "Asks in the palette for the fx to put in that one's place: it keeps the place and the bypass, and the values and automation a built-in shares with it by name; an instrument is replaced by an instrument. One undo step. On the press.",
+    )
+    .when("Drawn in place of the tag while the pointer is on the line"),
     on(
         &[ADD],
         Click,
@@ -76,13 +84,13 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[ANYWHERE], Wheel, Keys::ANY, "Scrolls the inspector by points, when what it shows is taller than the zone.")
         .when("Not while the palette, the settings window or a menu is open"),
     on(
-        &[DOT, REMOVE, ADD, INPUT, OUTPUT, SEND, SEND_REMOVE, ADD_SEND, HEADING, SWATCH, REST],
+        &[DOT, REMOVE, REPLACE, ADD, INPUT, OUTPUT, SEND, SEND_REMOVE, ADD_SEND, HEADING, SWATCH, REST],
         Escape,
         Keys::ANY,
         "Takes nothing back, as the press has acted or does nothing: Escape goes to what is open now, or does what it does with no button down.",
     ),
     on(
-        &[DOT, NAME, REMOVE],
+        &[DOT, NAME, REMOVE, REPLACE],
         Right,
         Keys::ANY,
         "Opens the menu of that fx, as on a mixer strip: the Fx menu, or the Plug-in menu for a plug-in. The inspector stays; the track is not selected.",

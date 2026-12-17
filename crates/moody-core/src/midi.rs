@@ -691,7 +691,7 @@ pub(crate) fn plays_drums(t: &Txn, kind: &FxKind) -> bool {
 }
 
 /// The installed instrument `kind` names.
-fn instrument(t: &Txn, kind: &str) -> Result<FxKind, Error> {
+pub(crate) fn instrument(t: &Txn, kind: &str) -> Result<FxKind, Error> {
     let found = kind
         .split_once(':')
         .and_then(|(format, id)| t.installed.iter().find(|p| p.format.prefix() == format && p.id == id && p.instrument));

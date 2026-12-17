@@ -717,6 +717,24 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         y += h;
     }
 
+    // A header's list on its raised ground: things at rest, one under the pointer.
+    let at = rows.row("menu::raised, rest, raised_lit", "kit/menu.rs", 3.0 * menu::LINE_H + 2.0 * menu::PAD);
+    let frame = Rect::from_min_size(at, vec2(220.0, 3.0 * menu::LINE_H + 2.0 * menu::PAD));
+    menu::raised(p, &t, frame);
+    for (n, title) in ["Tape", "Delay", "Add fx"].into_iter().enumerate() {
+        let row = Rect::from_min_size(
+            pos2(frame.left(), frame.top() + menu::PAD + n as f32 * menu::LINE_H),
+            vec2(frame.width(), menu::LINE_H),
+        );
+        match n {
+            0 => menu::rest(p, &t, row),
+            1 => menu::raised_lit(p, &t, row),
+            _ => {}
+        }
+        p.text(pos2(row.left() + 14.0, row.center().y), Align2::LEFT_CENTER, title, FontId::proportional(12.0), t.text);
+    }
+    rows.caption(frame, "at rest, under the pointer, a plain line");
+
     // A line that opens a submenu, lit while it is open, and the submenu beside it.
     let at = rows.row("menu::more, a submenu beside its line", "kit/menu.rs", 3.0 * menu::LINE_H + 2.0 * menu::PAD);
     let size = vec2(menu::width(120.0, 10.0), 2.0 * menu::LINE_H + 2.0 * menu::PAD);

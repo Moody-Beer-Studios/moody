@@ -102,6 +102,11 @@ impl App {
         for fx in self.plugins.take_editor_bypasses() {
             self.act("fx.toggle_bypass", json!({ "fx": fx.to_string() }));
         }
+        // What was chosen under an editor bar's name takes the plug-in's place; the new
+        // one's editor or window opens where the old one's was (`follow_replaced`).
+        for (fx, kind) in self.plugins.take_editor_replaces() {
+            self.act("fx.replace", json!({ "fx": fx.to_string(), "kind": kind }));
+        }
         for (fx, _) in self.plugins.open_editors() {
             self.tell_editor_bar(fx);
         }
@@ -183,8 +188,25 @@ impl App {
             text: rgba(t.text),
             dim: rgba(t.dim),
             on: rgba(t.meter),
+            replace: self.bar_replacements(fx),
         };
         self.plugins.set_editor_bar(fx, &bar);
+    }
+
+    /// What the menu under an editor bar's name offers to take the place of `fx`: what the
+    /// field under a built-in window's name offers, the one in place marked.
+    fn bar_replacements(&self, fx: FxId) -> Vec<moody_plugins::BarChoice> {
+        let choices = self.choices("fx.replace", "kind", &json!({ "fx": fx.to_string() })).unwrap_or_default();
+        let choice = |c: crate::palette::Choice| {
+            let current = c.note == crate::replacelist::IN_PLACE;
+            moody_plugins::BarChoice {
+                title: c.title,
+                note: if current { String::new() } else { c.note },
+                value: c.value,
+                current,
+            }
+        };
+        choices.into_iter().map(choice).collect()
     }
 
     /// Before an action runs or the project is saved: what the plug-ins hold now goes into
