@@ -43,6 +43,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Trackpad drums](details/trackpad.md) | `#trackpad` | Built, waiting for Beer to try it | 163 | Learn… and Reset for the pads.<br>Tried on a real Mac trackpad. |
 | [Trackpad notes](details/trackpad-notes.md) | `#trackpad-notes` | Built, waiting for Beer to try it | 202, 205 | Tried on a real Mac trackpad. |
 | [Velocity curves](details/velocity.md) | `#velocity` | Proposal |  | Everything: a curve per MIDI input, Settings › MIDI. |
+| [Spread and strum notes](details/strum.md) | `#strum` | Proposal |  | Everything: ⌘⌥-drag spreads the starts, ⇧-drag strums chords. |
 | [Coming from REAPER](details/reaper.md) | `#reaper` | Built | 90–97 |  |
 | [Comments and the assistant](details/comments.md) | `#comments` | Built, a proposed part not |  | Reading a conversation in the Comments window, and what the assistant is sent of it (proposed). |
 | [Feedback and crash reports](details/feedback.md) | `#feedback` | Built | 115, 116 |  |
