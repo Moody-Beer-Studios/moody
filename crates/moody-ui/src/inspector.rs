@@ -31,7 +31,8 @@ const SWATCH: f32 = 12.0;
 const DOT_W: f32 = 24.0;
 
 /// The places of the inspector's lines.
-const LINE: FxLinePlaces = FxLinePlaces { dot: places::DOT, name: places::NAME, remove: places::REMOVE, add: places::ADD };
+const LINE: FxLinePlaces =
+    FxLinePlaces { dot: places::DOT, name: places::NAME, remove: places::REMOVE, replace: places::REPLACE, add: places::ADD };
 const SEND: SendLinePlaces = SendLinePlaces { line: places::SEND, remove: places::SEND_REMOVE };
 
 /// The parts of the inspector, in the order it shows them, as the design page's mock has

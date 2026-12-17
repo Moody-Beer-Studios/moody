@@ -349,9 +349,18 @@ const FOOT: &[&str] = &["track.show_all", "track.show", "-", "set.recall", "set.
 const GLOBAL_LANES: &[&str] = &[crate::lanes::TOGGLE_ALL];
 const GAIN_LINE: &[&str] = &["item.clear_gain_line", "item.even_out_words"];
 const MASTER: &[&str] = &["master.set_gain", "fx.add", "track.set_output"];
-const FX: &[&str] = &[crate::mixer::OPEN_WINDOW, "-", "fx.toggle_bypass", "-", "fx.remove"];
-const BOARD: &[&str] =
-    &[crate::mixer::OPEN_WINDOW, "-", "board.toggle_exposed", "board.rename_exposed", "-", "fx.toggle_bypass", "-", "fx.remove"];
+const FX: &[&str] = &[crate::mixer::OPEN_WINDOW, "fx.replace", "-", "fx.toggle_bypass", "-", "fx.remove"];
+const BOARD: &[&str] = &[
+    crate::mixer::OPEN_WINDOW,
+    "fx.replace",
+    "-",
+    "board.toggle_exposed",
+    "board.rename_exposed",
+    "-",
+    "fx.toggle_bypass",
+    "-",
+    "fx.remove",
+];
 const BOARD_VALUE: &[&str] =
     &[crate::mixer::LEARN, "board.set_midi_range", "board.untie_midi", "-", "board.toggle_exposed", "board.rename_exposed"];
 const DRUM_PAD: &[&str] = &[

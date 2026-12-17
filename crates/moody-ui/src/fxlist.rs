@@ -171,7 +171,13 @@ pub struct FxListRow {
     pub dot: Rect,
     /// The cross at its end that removes it, drawn while the pointer is on the line.
     pub remove: Rect,
+    /// The word "replace" before the cross, drawn in place of the tag while the pointer is on
+    /// the line: it asks for another fx to stand where this one is.
+    pub replace: Rect,
 }
+
+/// The width of the word "replace" before a line's cross.
+pub(crate) const REPLACE_W: f32 = 46.0;
 
 /// The side of the cross at the end of a line.
 pub(crate) const CROSS: f32 = 18.0;
@@ -189,7 +195,9 @@ impl FxListRow {
     pub(crate) fn new(fx: FxId, rect: Rect, dot_w: f32) -> Self {
         let dot = Rect::from_min_size(rect.min, vec2(dot_w, rect.height()));
         let remove = Rect::from_center_size(pos2(rect.right() - CROSS_INSET - CROSS * 0.5, rect.center().y), vec2(CROSS, CROSS));
-        FxListRow { fx, rect, dot, remove }
+        let replace =
+            Rect::from_min_max(pos2(remove.left() - 2.0 - REPLACE_W, remove.top()), pos2(remove.left() - 2.0, remove.bottom()));
+        FxListRow { fx, rect, dot, remove, replace }
     }
 }
 
@@ -327,6 +335,7 @@ impl App {
             dot: places::FXLIST_DOT,
             name: places::FXLIST_NAME,
             remove: places::FXLIST_REMOVE,
+            replace: places::FXLIST_REPLACE,
             add: places::FXLIST_ADD,
         };
         if let Some(p) = pointer.over.filter(|_| pointer.secondary) {
@@ -350,6 +359,10 @@ impl App {
                 self.act("fx.toggle_chain_bypass", json!({ "track": track.to_string() }));
             }
         } else if let Some(row) = layout.rows.iter().find(|row| row.rect.contains(p)) {
+            if row.replace.contains(p) {
+                // The palette asks what goes in its place: the list goes, as for Add fx.
+                self.fx_list.hung.close();
+            }
             // The list goes once a window is opened, when the name is let go: in this frame
             // too, where frames come slowly and one has both the press and the release.
             match self.press_fx_line(&LINE, row, p) {
@@ -396,11 +409,11 @@ impl App {
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("fx-list")));
         let t = &self.theme;
         let small = FontId::proportional(10.0);
-        crate::kit::menu::frame(&painter, t, layout.rect);
+        crate::kit::menu::raised(&painter, t, layout.rect);
         let hover = self.fx_list.hung.hover;
         let lift = |rect: Rect| {
             if hover.is_some_and(|p| rect.contains(p)) {
-                crate::kit::menu::lit(&painter, t, rect);
+                crate::kit::menu::raised_lit(&painter, t, rect);
             }
         };
         // An fx and a send stand on a ground of their own; Add fx is only a line.
@@ -451,7 +464,8 @@ impl App {
     }
 
     /// A press on a line of a chain, in the header's list or the inspector: on its dot it
-    /// bypasses the fx, on its cross it removes it; on its name it holds the line, which
+    /// bypasses the fx, on its cross it removes it, on "replace" the palette asks what goes in
+    /// its place; on its name it holds the line, which
     /// `hold_fx_line` follows until it is let go.
     pub(crate) fn press_fx_line(&mut self, places: &FxLinePlaces, row: &FxListRow, p: Pos2) -> Option<Held> {
         if row.dot.contains(p) {
@@ -460,6 +474,9 @@ impl App {
         } else if row.remove.contains(p) {
             self.did(places.remove, Kind::Click);
             self.act("fx.remove", json!({ "fx": row.fx.to_string() }));
+        } else if row.replace.contains(p) {
+            self.did(places.replace, Kind::Click);
+            self.run_menu_with("fx.replace", json!({ "fx": row.fx.to_string() }));
         } else {
             self.press_on(places.name);
             return Some(Held { fx: row.fx, at: p, moved: None });
@@ -506,6 +523,7 @@ impl App {
         let place = match () {
             _ if row.dot.contains(p) => places.dot,
             _ if row.remove.contains(p) => places.remove,
+            _ if row.replace.contains(p) => places.replace,
             _ => places.name,
         };
         self.did(place, Kind::Right);
@@ -613,6 +631,7 @@ pub(crate) struct FxLinePlaces {
     pub dot: Place,
     pub name: Place,
     pub remove: Place,
+    pub replace: Place,
     pub add: Place,
 }
 
@@ -626,7 +645,7 @@ pub(crate) fn fx_tag(slot: &FxSlot, instrument: Option<FxId>) -> &'static str {
 }
 
 /// A line of a chain: the dot at `left`, the name after it, the tag before the cross, and
-/// the cross while `hover` is on the line.
+/// while `hover` is on the line, "replace" in the tag's place and the cross.
 pub(crate) fn draw_fx_line(
     painter: &Painter,
     t: &Theme,
@@ -637,14 +656,21 @@ pub(crate) fn draw_fx_line(
     hover: Option<Pos2>,
 ) {
     let (row, end) = (line.rect, tag_end(line.rect));
-    if hover.is_some_and(|p| row.contains(p)) {
+    let on = hover.is_some_and(|p| row.contains(p));
+    if on {
         crate::kit::button::close(painter, t, line.remove, crate::kit::State::hovered(line.remove, hover));
     }
     let (body, small) = (FontId::proportional(12.0), FontId::proportional(10.0));
     // The dot: full while the fx works, a ring while it is bypassed.
     let dot = pos2(left + 4.0, row.center().y);
     crate::kit::button::bypass(painter, t, dot, crate::kit::button::Bypass::Line, !slot.bypass);
-    let tagged = painter.text(pos2(end, row.center().y), Align2::RIGHT_CENTER, tag, small, t.faint);
+    let tagged = match on {
+        true => {
+            let ink = if hover.is_some_and(|p| line.replace.contains(p)) { t.accent } else { t.faint };
+            painter.text(pos2(end, row.center().y), Align2::RIGHT_CENTER, "replace", FontId::proportional(11.0), ink)
+        }
+        false => painter.text(pos2(end, row.center().y), Align2::RIGHT_CENTER, tag, small, t.faint),
+    };
     let ink = if slot.bypass { t.dim } else { t.text };
     let room = tagged.left() - 8.0 - (left + 14.0);
     let name = crate::scroll::fitted(painter, crate::mixer::slot_title(slot), body, ink, room);

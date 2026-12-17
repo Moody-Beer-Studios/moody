@@ -455,10 +455,10 @@ impl App {
         let (body, small) = (FontId::proportional(12.0), FontId::proportional(10.0));
         let hover = self.io_list.hung.hover.filter(|_| self.io_list.held.is_none());
         let held = self.io_list.held.map(|held| held.which);
-        kit::menu::frame(&painter, t, layout.rect);
+        kit::menu::raised(&painter, t, layout.rect);
         let lift = |rect: Rect| {
             if hover.is_some_and(|p| rect.contains(p)) {
-                kit::menu::lit(&painter, t, rect);
+                kit::menu::raised_lit(&painter, t, rect);
             }
         };
         let side = layout.rect.left() + SIDE;

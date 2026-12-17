@@ -172,7 +172,7 @@ fn a_right_click_on_an_inspectors_line_opens_that_fxs_menu_and_the_inspector_sta
     rig.key(Key::I, NONE);
     let lines = layout(&rig);
     rig.right_click(lines.fx[0].rect.center(), NONE);
-    assert_eq!(rig.menu_ids(), ["fx.open_window", "fx.toggle_bypass", "fx.remove"]);
+    assert_eq!(rig.menu_ids(), ["fx.open_window", "fx.replace", "fx.toggle_bypass", "fx.remove"]);
     rig.choose("Open its window");
     assert_eq!(rig.app.fx_windows(), [rig.tracks()[0].props.fx[0].id]);
     assert!(rig.app.inspector_layout().is_some());

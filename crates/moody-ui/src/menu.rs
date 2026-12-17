@@ -736,6 +736,7 @@ pub const IN_PLACE: &[&str] = &[
     // An offline item's file: its menu and its File block.
     crate::mediapanel::FIND_FILE,
     "fx.remove",
+    "fx.replace",
     "fx.move",
     "fx.copy",
     "fx.toggle_bypass",
