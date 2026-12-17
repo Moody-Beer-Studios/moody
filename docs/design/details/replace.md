@@ -17,7 +17,13 @@ directly: today it takes *Add fx*, a drag up the chain and the old one's cross).
   strip's slot, the master's and the monitor's chains (all share the menu `FX` in `context.rs`). An instrument's
   line says *Replace instrument…*. A pedal board's menu (`BOARD`) has it too.
 - The name in an fx window's bar (a built-in's window and the host bar over a plug-in's editor) is a button with a
-  small down arrow: a click opens the same choice. The window stays where it is and shows the new fx.
+  small down arrow. A click opens a list hanging from the bar (230 wide in the mock): a search field (*Replace
+  Compressor with…*) and up to eight results, the one in place marked; ↑↓, Enter or a click replaces, Esc or a press
+  beside it closes it. The window stays and shows the new fx. For a plug-in's own editor (VST/AU, a window of the
+  system in a helper process, `window/mac.rs`), the list is Moody's, laid over the editor under the host bar like the
+  bar itself; on a choice the editor closes and the new fx's window opens with the same top-left (a built-in's
+  window, or the new plug-in's editor at its own size). A plug-in with only a floating window and no bar is replaced
+  from its line in the fx list. Demos `replacewin` and `replaceplug`.
 - The choice is the palette in choose mode, headed *Replace Delay on Vocal with*: the list of `fx.add`'s `kind`
   (effects for an effect, instruments for an instrument), the one in place marked *in its place now* and
   highlighted to start with. Choosing it again changes nothing.
