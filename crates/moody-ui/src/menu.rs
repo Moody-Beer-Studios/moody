@@ -183,6 +183,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         "Item",
         &[
             &["item.split_at_cursor", "item.split_at", "item.split_at_range", "item.glue"],
+            &["item.remove_silence", "track.remove_silence"],
             &["item.duplicate", "item.duplicate_to"],
             &[
                 "›Move and trim",
@@ -278,6 +279,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "note.move",
                 "note.resize",
                 "note.stretch",
+                "note.strum",
                 "note.quantize",
                 "note.transpose",
                 "-",

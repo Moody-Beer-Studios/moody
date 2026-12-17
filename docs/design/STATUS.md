@@ -29,7 +29,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Special reverbs](details/reverbs.md) | `#reverbs` | Built |  | A click on the Convolution's picture to choose its file (a drop works). |
 | [Arrangements](details/arrangements.md) | `#arrangements` | Built | 73, 75, 76 |  |
 | [Automation rows](details/automation.md) | `#automation` | Built |  |  |
-| [Editing automation points](details/autoedit.md) | `#autoedit` | Proposal |  | Everything: the lift inside the range, the handles, the typed value in the head, the hover label. |
+| [Editing automation points](details/autoedit.md) | `#autoedit` | Proposal |  | Everything: the lift by the line, the handles, the typed value in the head, the hover label. |
 | [Folders, groups and presets](details/groups.md) | `#groups` | Built |  |  |
 | [Items and their zones](details/items.md) | `#items` | Built | 68 |  |
 | [Recording](details/recording.md) | `#recording` | Built | 73 | The top bar saying the record state with a sign and a word (proposed). |
@@ -45,7 +45,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Trackpad drums](details/trackpad.md) | `#trackpad` | Built, waiting for Beer to try it | 163 | Learn… and Reset for the pads.<br>Tried on a real Mac trackpad. |
 | [Trackpad notes](details/trackpad-notes.md) | `#trackpad-notes` | Built, waiting for Beer to try it | 202, 205 | Tried on a real Mac trackpad. |
 | [Velocity curves](details/velocity.md) | `#velocity` | Proposal |  | Everything: a curve per MIDI input, Settings › MIDI. |
-| [Spread and strum notes](details/strum.md) | `#strum` | Proposal |  | Everything: ⌘⌥-drag spreads the starts, ⇧-drag strums chords. |
+| [Strum selected notes](details/strum.md) | `#strum` | Built |  | Flams in the drum grid, a quicker-towards-the-end spacing (open questions). |
 | [Coming from REAPER](details/reaper.md) | `#reaper` | Built | 90–97 |  |
 | [Comments and the assistant](details/comments.md) | `#comments` | Built, a proposed part not |  | Reading a conversation in the Comments window, and what the assistant is sent of it (proposed). |
 | [Feedback and crash reports](details/feedback.md) | `#feedback` | Built | 115, 116 |  |

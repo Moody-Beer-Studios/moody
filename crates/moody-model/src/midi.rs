@@ -139,6 +139,34 @@ impl Clip {
         Clip::new(notes.collect(), controls.collect())
     }
 
+    /// The chords among `notes` (#strum): notes that start before the first of them ends, two at
+    /// least, each lowest pitch first.
+    pub fn chords(&self, notes: impl IntoIterator<Item = usize>) -> Vec<Vec<usize>> {
+        let mut by: Vec<usize> = notes.into_iter().filter(|n| *n < self.notes.len()).collect();
+        by.sort_by_key(|n| (self.notes[*n].at, self.notes[*n].pitch));
+        by.dedup();
+        let mut chords: Vec<Vec<usize>> = Vec::new();
+        for n in by {
+            match chords.last_mut() {
+                Some(chord) if self.notes[n].at < self.notes[chord[0]].end() => chord.push(n),
+                _ => chords.push(vec![n]),
+            }
+        }
+        chords.retain(|c| c.len() > 1);
+        chords.iter_mut().for_each(|c| c.sort_by_key(|n| self.notes[*n].pitch));
+        chords
+    }
+
+    /// A chord's strum, ticks: its earliest start (its earliest end with `ends`), and how long
+    /// from the first to the last, + when they climb with the pitch, − when they fall.
+    pub fn strum(&self, chord: &[usize], ends: bool) -> (i64, i64) {
+        let edge = |n: &usize| if ends { self.notes[*n].end() } else { self.notes[*n].at };
+        let from = chord.iter().map(edge).min().unwrap_or(0);
+        let wide = chord.iter().map(edge).max().unwrap_or(0) - from;
+        let (low, high) = (chord.first().map_or(0, edge), chord.last().map_or(0, edge));
+        (from, (high - low).signum() * wide)
+    }
+
     /// The lowest and highest pitch, if there are notes.
     pub fn pitch_range(&self) -> Option<(u8, u8)> {
         let lo = self.notes.iter().map(|n| n.pitch).min()?;
