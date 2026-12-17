@@ -173,7 +173,19 @@ struct Duplex {
     gain: f64,
 }
 
+/// SCRATCH: a line of the recorded note that is not one of the wire's partials (a phantom on a
+/// longitudinal resonance): rung by the blow, growing faster than the blow does.
+struct Extra {
+    x: f64,
+    v: f64,
+    rot: Rotation,
+    kick: f64,
+}
+
 pub(crate) struct Course {
+    extras: Vec<Extra>,
+    kick_pending: bool,
+    damp_now: f64,
     pub design: Scale,
     pub down: bool,
     pub latched: bool,
@@ -277,18 +289,21 @@ impl Course {
             let damper = 0.32 + 0.92 * ((0.159 + 0.011 * (k * 0.143).cos()) * a).sin().powi(2);
             let Response { loss, radiation, pickup, compliance } = voicing.partial(n, freq);
             // Only the first four bands participated in the coupled decay fit.
-            let (loss, radiation, pickup) = if n <= 4 {
+            let tab = scratch_table(design.midi, n);
+            let (loss, radiation, pickup) = if tab.is_some() {
+                // The table stands on the smooth voicing alone, so that it carries from key to key.
+                (loss, radiation, pickup)
+            } else if n <= 4 {
                 let damp = leakage_scale * if n == 1 { 1. } else { upper_scale };
                 (loss * intrinsic_scale, radiation * damp, pickup / damp.sqrt())
             } else {
                 (loss * 0.83, radiation * 0.74, pickup / 0.74_f64.sqrt())
             };
-            let gain = super::regulation::PICKUP[idx].get(n - 1).copied().unwrap_or(1.);
+            let gain = if tab.is_some() { 1. } else { super::regulation::PICKUP[idx].get(n - 1).copied().unwrap_or(1.) };
             // SCRATCH: per-partial table from PIANO_TABLE (midi n gain_db loss_scale)
             // SCRATCH: `tab` = gain dB, fast dB/s, slow dB/s, afterglow dB re the start.
-            let tab = scratch_table(design.midi, n);
             let pickup = pickup * gain;
-            let mut trim = super::trim::TRIM[idx].get(n - 1).copied().unwrap_or(1.);
+            let mut trim = if tab.is_some() { 1. } else { super::trim::TRIM[idx].get(n - 1).copied().unwrap_or(1.) };
             let (mut loss, mut radiation, mut pickup) = (loss, radiation, pickup);
             if let Some(t) = tab {
                 // The fast stage is all that leaves the wire: its own loss and what the bridge takes.
@@ -380,7 +395,9 @@ impl Course {
         let low = modes.len().min(design.wires * 8);
         let count = modes.len();
         // Longitudinal modes: wave speed from the steel core's stiffness and the whole wire's mass.
-        let fl = (ea / design.kg_per_m).sqrt() / (2. * design.length_m);
+        let envf = |n: &str, d: f64| std::env::var(n).ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(d);
+        let fl = envf("PIANO_LF", 1.) * (ea / design.kg_per_m).sqrt() / (2. * design.length_m);
+        let long_q = envf("PIANO_LQ", 380.);
         let fs = 1. / dt;
         let long = (1..=16)
             .map(|kk| kk as f64)
@@ -389,7 +406,7 @@ impl Course {
                 let hz = kk * fl;
                 let omega = TAU * hz;
                 // Q of a few hundred: the clank dies within a fraction of a second.
-                let loss = PI * hz / 380. + 3.;
+                let loss = PI * hz / long_q + 3.;
                 Longitudinal {
                     xi: 0.,
                     w: 0.,
@@ -430,6 +447,9 @@ impl Course {
             vec![]
         };
         Self {
+            extras: scratch_extras(design.midi).iter().map(|&(hz, db, rate)| Extra { x: 0., v: 0., rot: Rotation::new(hz, rate / 8.686, dt), kick: 10f64.powf(db / 20.) }).collect(),
+            kick_pending: false,
+            damp_now: 0.,
             ea,
             tension,
             stretch: cfg.tension_modulation,
@@ -511,6 +531,10 @@ impl Course {
             d.im = 0.;
         }
         self.long_active = false;
+        for e in &mut self.extras {
+            e.x = 0.;
+            e.v = 0.;
+        }
         self.mean = 0.;
         self.hp = [0.; 2];
         self.tick = 0;
@@ -585,6 +609,7 @@ impl Course {
         self.attack_gain = high * (1. - top) * (0.45 - 0.38 * touch.abs()).clamp(0., 0.45);
         self.attack_age = 0.;
         self.hammer.strike(velocity, self.dt, contacts, felt, scatter);
+        self.kick_pending = true;
         // Look at the stretch from the first sample of contact.
         self.tick = BEND_EVERY - 1;
     }
@@ -679,6 +704,14 @@ impl Course {
             return (0., knock);
         }
         self.still = false;
+        self.damp_now = damper;
+        if striking && self.kick_pending {
+            self.kick_pending = false;
+            let blow = (self.hammer.speed / 2.546).max(0.).powf(2.5);
+            for e in &mut self.extras {
+                e.v += e.kick * blow;
+            }
+        }
         if striking {
             for _ in 0..SUB {
                 impact += self.contact();
@@ -766,6 +799,13 @@ impl Course {
     fn finish(&mut self, sum: f64, shared: f64, mut output: f64, impact: f64, knock: f64) -> (f64, f64) {
         self.force = sum;
         self.shared = shared;
+        let r = 1. - self.damp_now * 0.8;
+        for e in &mut self.extras {
+            let x = r * (e.rot.c * e.x + e.rot.s * e.v);
+            e.v = r * (e.rot.c * e.v - e.rot.s * e.x);
+            e.x = x;
+            output += x;
+        }
         for d in &mut self.duplex {
             let re = d.c * d.re - d.s * d.im + d.feed * sum;
             d.im = d.s * d.re + d.c * d.im;
@@ -937,4 +977,16 @@ fn scratch_table(midi: u8, n: usize) -> Option<[f64; 4]> {
             .collect()
     });
     t.get(&(midi, n)).copied()
+}
+/// Lines `midi hz gain_db fade_db_per_s`.
+fn scratch_extras(midi: u8) -> Vec<(f64, f64, f64)> {
+    let Ok(p) = std::env::var("PIANO_EXTRAS") else { return vec![] };
+    std::fs::read_to_string(p)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| {
+            let v: Vec<f64> = l.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+            (v.len() >= 4 && v[0] as u8 == midi).then(|| (v[1], v[2], v[3]))
+        })
+        .collect()
 }
