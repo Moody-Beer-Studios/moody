@@ -1,21 +1,22 @@
 # Editing automation points
 
 Proposed on the design page, `#autoedit` (2026-12-17). Beer approved ideas 1 to 4 of the study "Cubase automation
-editing" (https://claude.ai/artifact/4a73xornjRtGRYgE24kD6U): lift a stretch inside the range, shape handles on a
+editing" (https://claude.ai/artifact/4a73xornjRtGRYgE24kD6U): lift a stretch (by the selection, since), shape handles on a
 selection, a typed value for the selected points, a value label on hover. Drawing shapes is left for later. Mock part
 `window-layout/mock/35-autoedit.js`, demos `aelift`, `aeshape`, `aetype` and `aehover` (the Vocal's volume; the
 mock draws its automation rows 72 high while they are shown, for room).
 
 ## What it is
 
-- **Lift**, a plain drag inside the time range on a row's curve (within 6 points of it, no point within 6): that
-  stretch of the row moves by the same amount in the parameter's own units, `dv` from the drag (⇧ a tenth), clamped to
-  the parameter's span. On the first move the points of the row inside `[a, b]` are replaced by: `(a, v(a))`,
-  `(a + r, v(a + r) + dv)`, the original points inside `(a + r, b − r)` each `+ dv`, `(b − r, v(b − r) + dv)`,
-  `(b, v(b))`, with `v` the curve at the press and `r` the ramp, 10 ms (no more than half the range). The stretch is
-  drawn in the accent, 2.5 points, while the pointer is on it and while it is dragged; the label beside the pointer
-  is `+3.0 dB · −2.5 dB → +0.5 dB` (the change, then the value at the press's time before and now). One undo step;
-  Esc takes it back. Only the pressed row.
+- **Lift by the line** (Beer, 2026-12-17: by the selection, not the time range), a plain drag on the line between
+  points `i` and `i + 1` (within 6 points of it, no point within 6). The points lifted are the row's selected points
+  when both `i` and `i + 1` are selected, else `i` and `i + 1` alone, which become the selection. They move by `dv`
+  in the parameter's own units (⇧ a tenth), clamped. On the first move a new point goes in at `first − r` and at
+  `last + r` (`r` the ramp, 10 ms), each with the curve's value there at the press, unless an unlifted point already
+  lies within `r` on that side. The lifted points stay selected. The line that a drag would lift is drawn in the
+  accent, 2.5 points, while pointed at (with the tag *Lift this line* or *Lift the 4 selected points*) and while
+  dragged; the label beside the pointer is `+3.0 dB · −2.5 dB → +0.5 dB`. One undo step; Esc takes it back. A drag
+  on a point is unchanged: it moves the selected points and adds none.
 - **Handles**, with two or more points selected on a row: a dashed box from 12 points before the first to 12 after
   the last selected point, 7 above the highest and below the lowest (22 high at least). Handles 7 × 7 drawn, 18 × 18
   to grab, taking the press before a point: `tl` tilts the left end (`v += dv · (t1 − t) / (t1 − t0)`), `tr` the right
@@ -35,22 +36,22 @@ mock draws its automation rows 72 high while they are shown, for room).
 
 ## In the code
 
-- The table: `crates/moody-ui/src/gestures/automation.rs`. The lift is a new place (the curve inside the range,
-  plain drag) taken before `BESIDE`'s rubber band; the four handles are places of their own, before `POINT`. `⇧⌥`
+- The table: `crates/moody-ui/src/gestures/automation.rs`. The lift is a plain drag on `SEGMENT` (today a place only
+  with ⌥, which bends it), taken before `BESIDE`'s rubber band; the four handles are places of their own, before `POINT`. `⇧⌥`
   inside the range (`ROW`, moves in time) is unchanged.
 - Drawing and presses: `timeline/auto.rs` (`GRAB` 6, the curve, the drag's value box), `timeline/autohead.rs`
   (`press_auto_head`, `on::VALUE`).
 - The actions: `moody-core/src/automation.rs`. The lift and the handles end in one undo step each; `move_points`
-  and `set_point` are the neighbours. Likely new: `automation.lift_range` (lane, range, delta, ramp) and
+  and `set_point` are the neighbours. Likely new: `automation.lift_points` (lane, points, delta, ramp) and
   `automation.shape_points` (lane, points, kind, amount), and `automation.set_values` (lane, points, value,
   relative) for typing.
 
 ## To build
 
-- Lift: a press on the curve inside the range and a drag of 20 points up on a 48-point row adds the four points at
-  `a`, `a + r`, `b − r`, `b`, lifts the inner points by the same amount and leaves the curve outside `[a, b]` as it
-  was; one undo step restores it. A press on a point inside the range still drags the point; off the curve it is
-  the rubber band. Mock: `aelift`.
+- Lift: with points 2 to 5 selected, a drag of 20 points up on the line between 3 and 4 moves 2 to 5 by the same
+  amount, adds a point 10 ms before 2 and after 5 at the curve's old values, and leaves every other point; one undo
+  step restores it. A drag on the line between two unselected points lifts those two alone, with the same two new
+  points. A drag on a selected point adds no points. Mock: `aelift`.
 - Handles: `tr` dragged down lowers the last selected point most and the first not at all; `tm` keeps every value
   above the floor and the floor's distances in proportion; `rm` keeps the middle. Mock: `aeshape`.
 - Typed: with three points selected, typing `-6` in the head moves the first to −6 dB and the other two by the same
