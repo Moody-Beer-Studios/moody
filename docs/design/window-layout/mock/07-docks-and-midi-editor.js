@@ -172,9 +172,11 @@ function drawEditor() {
       else { x.fillStyle = !drum && !inKey(n.p) ? armed : acc; x.globalAlpha = (.3 + .7 * n.v / 127) * (any ? .45 : 1); x.fillRect(nx, B - vh(n.v), 2, vh(n.v)); x.beginPath(); x.arc(nx + 1, B - vh(n.v), 2, 0, 7); x.fill(); x.globalAlpha = 1; } });
   });
 }
+// A note's ends are the 4 points inside each end of one at least 12 wide, the end first where both reach (as the app).
+function edEdge(G, n, mx) { if (G.drum) return null; const a = G.bxb(G.s0 + n.s), b = G.bxb(G.s0 + n.s + n.d); if (b - a < 12) return null; return b - mx <= 4 ? 'end' : mx - a <= 4 ? 'start' : null; }
 function edHover(e, cv) { if (auOn()) return auHover(e, cv); const G = edGeo(); if (!G) return; const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
   let cur = 'default';
-  if (my >= G.vy) cur = mx < G.KW ? 'pointer' : G.LK[G.laneAt(my)] === 'vel' ? 'ns-resize' : S.tool === 'draw' || e.altKey ? 'crosshair' : 'default'; else if (mx > G.KW && my > G.gy && !G.drum) { const p = G.pOf(Math.floor((my - G.gy) / G.rh)), rel = G.xb(mx) - G.s0, n = G.N.find(n => edOn(n) && n.p === p && rel >= n.s && rel < n.s + n.d); if (n) cur = G.bxb(G.s0 + n.s + n.d) - mx < 5 ? 'ew-resize' : 'grab'; else if (S.tool === 'draw' || e.altKey) cur = 'crosshair'; }
+  if (my >= G.vy) cur = mx < G.KW ? 'pointer' : G.LK[G.laneAt(my)] === 'vel' ? 'ns-resize' : S.tool === 'draw' || e.altKey ? 'crosshair' : 'default'; else if (mx > G.KW && my > G.gy && !G.drum) { const p = G.pOf(Math.floor((my - G.gy) / G.rh)), rel = G.xb(mx) - G.s0, n = G.N.find(n => edOn(n) && n.p === p && rel >= n.s && rel < n.s + n.d); if (n) cur = edEdge(G, n, mx) ? 'ew-resize' : 'grab'; else if (S.tool === 'draw' || e.altKey) cur = 'crosshair'; }
   cv.style.cursor = cur; }
 function edPress(mx, my, e) {
   if (auOn()) return auPress(mx, my, e);
@@ -203,8 +205,8 @@ function edPress(mx, my, e) {
     if (tool === 'mute') { n.mute = !n.mute; return drawEditor(); }
     if (tool === 'split') { if (G.drum) setMsg('hits have no length to split'); else { const at = Math.round(rel / grid) * grid; if (at > n.s && at < n.s + n.d) { N.push({ ...n, s: at, d: n.s + n.d - at, sel: false }); n.d = at - n.s; } } return drawEditor(); }
     if (e.metaKey && !e.shiftKey) n.sel = !n.sel; else if (e.shiftKey) n.sel = true; else if (!n.sel) { clear(); n.sel = true; } // ⇧ adds and keeps, ⌘ takes a selected one out
-    const end = !G.drum && G.bxb(G.s0 + n.s + n.d) - mx < 5;
-    drag = { kind: end ? 'nresize' : 'nmove', G, n, x: e.clientX, y: e.clientY, lx: mx, ly: my, o: N.filter(q => q.sel).map(q => [q, q.s, q.p, q.d]) };
+    const edge = edEdge(G, n, mx);
+    drag = { kind: edge === 'end' ? 'nresize' : edge === 'start' ? 'nstart' : 'nmove', G, n, x: e.clientX, y: e.clientY, lx: mx, ly: my, o: N.filter(q => q.sel).map(q => [q, q.s, q.p, q.d]) };
     return drawEditor();
   }
   if (tool === 'draw' || e.altKey) { const nn = { s: Math.floor(rel / grid) * grid, d: grid, p, v: 96, sel: true, ch: edCh() || 1 }; clear(); N.push(nn); setMsg(G.drum ? `Hit: ${GM[row][1]}` : `Note: ${pname(p)} · ${beatText(G.s0 + nn.s)}`); if (!G.drum) drag = { kind: 'nresize', G, n: nn, x: e.clientX, y: e.clientY, lx: mx, ly: my, o: [[nn, nn.s, nn.p, nn.d]] }; return drawEditor(); }
@@ -220,6 +222,7 @@ function edDrag(d, e) {
     for (let s = a; s <= b + 1e-6; s += grid) { const i = d.E.findIndex(ev => edOn(ev) && Math.abs(ev.s - s) < 1e-6); if (i >= 0) d.E[i].v = v; else d.E.push({ s, v, ch: edCh() || 1 }); }
     d.E.sort((p, q) => p.s - q.s); d.last = st; d.label = `${EDL[d.lk][0]} ${d.lk === 'bend' ? v - 8192 : v}`; d.ly = G.gy + G.gh - 4; }
   if (d.kind === 'nmove') { const ds = sn((e.clientX - d.x) / G.ppb), dp = G.drum ? 0 : -Math.round((e.clientY - d.y) / G.rh); d.o.forEach(([q, s, p]) => { q.s = Math.max(0, s + ds); q.p = clamp(p + dp, 0, 127); }); d.label = `${G.drum ? (GM.find(g => g[0] === d.n.p) || [0, ''])[1] : pname(d.n.p)} · ${beatText(G.s0 + d.n.s)}`; G.cv.style.cursor = 'grabbing'; }
+  if (d.kind === 'nstart') { const ds = sn((e.clientX - d.x) / G.ppb); d.o.forEach(([q, s, p, len]) => { q.s = Math.max(0, Math.min(s + len - grid, s + ds)); q.d = s + len - q.s; }); d.label = `${pname(d.n.p)} · ${beatText(G.s0 + d.n.s)}`; }
   if (d.kind === 'nresize') { const ds = sn((e.clientX - d.x) / G.ppb); d.o.forEach(([q, s, p, len]) => q.d = Math.max(grid, len + ds)); d.label = `${pname(d.n.p)} · ${d.n.d.toFixed(2)} beats`; }
   drawEditor();
 }

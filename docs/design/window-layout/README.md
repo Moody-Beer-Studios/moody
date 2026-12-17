@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Published as Version 255 on 2026-12-17 (`#replace` proposed: replacing an fx where it stands; Version 254: `#strum`).
+Published as Version 256 on 2026-12-17 (the Editor mock: a note's start takes a drag, as in the app; Version 255: `#replace`; 254: `#strum`).
 
 The artifact is the source of truth for the design. Comments made on it in Claude Desktop fix it
 there, so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
