@@ -238,7 +238,7 @@ impl Course {
         };
         // Unison spread in cents narrows towards the high treble.
         let width = (1. + 0.13 * (k * 2.39).sin()) * cfg.unison * spread * (310. / f).min(1.38);
-        let voicing = Voicing::new(design.midi, f);
+        let voicing = Voicing::new(design.midi, f, cfg.board_thickness_mm);
         let ratio = design.strike_fraction * (0.968 + 0.026 * (1.73 * k).cos());
         let b = design.inharmonicity;
         // No two wires are drawn exactly alike: a few percent of stiffness each,

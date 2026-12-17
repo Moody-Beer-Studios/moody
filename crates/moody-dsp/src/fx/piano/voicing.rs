@@ -2,8 +2,15 @@
 //! at initialisation. No recordings are used for synthesis or loaded at runtime.
 use super::scale::curve;
 
+/// How much of the board's peaks and dips the bass partials take on: in how fast each dies,
+/// and in how loud it starts (fitted to the spread of both in the Salamander Grand's bass).
+const DECAY_BUMPS: f64 = 3.;
+const LEVEL_BUMPS: f64 = 1.5;
+
 pub(super) struct Voicing {
     midi: u8,
+    /// The board's modes as the bass bridge feels them at this key: (Hz, Q, weight). Empty above B2.
+    board: Vec<(f64, f64, f64)>,
     f: f64,
     intrinsic: f64,
     leakage: f64,
@@ -18,8 +25,62 @@ pub(super) struct Response {
     pub compliance: f64,
 }
 
+/// The plate's modes (the same orthotropic plate as `acoustics::Board`), weighted by their shape
+/// squared where this key's string crosses the bass bridge: each key meets its own peaks and dips.
+fn board_modes(midi: u8, board_mm: f64) -> Vec<(f64, f64, f64)> {
+    use std::f64::consts::{PI, TAU};
+    let h = board_mm * 0.001;
+    let rigidity = h.powi(3) / 12.;
+    let (dx, dy) = (11.2e9 * rigidity, 2.1e9 * rigidity);
+    let shear = 0.73 * (dx * dy).sqrt();
+    let mass = 455. * h + 1.35;
+    // Along the bass bridge, A0 near the tail end, B2 towards the middle of the board.
+    let t = (f64::from(midi) - 21.) / 26.;
+    let (u, v) = (0.13 + 0.2 * t, 0.62 - 0.22 * t);
+    let mut modes = vec![];
+    for i in 1..=12 {
+        for j in 1..=10 {
+            let x = PI * i as f64 / 1.53;
+            let y = PI * j as f64 / 1.09;
+            let w2 = (dx * x.powi(4) + 2. * shear * x * x * y * y + dy * y.powi(4)) / mass;
+            let hz = (w2.sqrt() / TAU).hypot(73.);
+            if hz > 2400. {
+                continue;
+            }
+            let shape = (PI * i as f64 * u).sin() * (PI * j as f64 * v).sin();
+            modes.push((hz, 14. + 6. * (x + y).cos(), shape * shape));
+        }
+    }
+    modes
+}
+
 impl Voicing {
-    pub fn new(midi: u8, f: f64) -> Self {
+    /// The bridge's conductance at `freq` against its average over an octave around it: above one
+    /// a partial meets a mode of the board, radiates more and dies sooner. One elsewhere.
+    fn bumps(&self, freq: f64) -> f64 {
+        if self.board.is_empty() || freq > 1600. {
+            return 1.;
+        }
+        let g = |f: f64| {
+            self.board
+                .iter()
+                .map(|&(hz, q, w)| {
+                    let r = f / hz;
+                    // Re of j r / (1 - r^2 + j r / q).
+                    let (re, im) = (1. - r * r, r / q);
+                    w * r * im / (re * re + im * im)
+                })
+                .sum::<f64>()
+                .max(1e-12)
+        };
+        let mean = ((-6..=6).map(|k| g(freq * 2f64.powf(f64::from(k) / 12.)).ln()).sum::<f64>() / 13.).exp();
+        let ratio = (g(freq) / mean).clamp(0.1, 10.);
+        // Fade out above 1.2 kHz, where the partials meet many modes at once.
+        let fade = ((1600. - freq) / 400.).clamp(0., 1.);
+        ratio.powf(fade)
+    }
+
+    pub fn new(midi: u8, f: f64, board_mm: f64) -> Self {
         let lin = |data: &[(u8, f64)]| curve(midi, data);
         let leakage = lin(&[
             (21, 0.12),
@@ -50,6 +111,7 @@ impl Voicing {
 
         Self {
             midi,
+            board: if midi < 48 { board_modes(midi, board_mm) } else { vec![] },
             f,
             intrinsic,
             leakage,
@@ -64,9 +126,10 @@ impl Voicing {
         let khz = freq * 0.001;
         let loss = intrinsic + 0.075 * khz + 0.038 * khz.powi(2) + 0.05 * ((n as f64).sqrt() - 1.);
         let mobility = 1. + 0.16 * (freq * 0.036).sin();
-        let radiation = (leakage + 0.21 * khz + 0.018 * khz.powi(2)) * mobility;
+        let bumps = self.bumps(freq);
+        let radiation = (leakage + 0.21 * khz + 0.018 * khz.powi(2)) * mobility * bumps.powf(DECAY_BUMPS).clamp(0.2, 5.);
         // Keep spectral balance independent of the overall speed of radiation.
-        let nominal = (0.27 + 0.43 * khz + 0.085 * khz.powi(2)) * mobility;
+        let nominal = (0.27 + 0.43 * khz + 0.085 * khz.powi(2)) * mobility * bumps.powf(LEVEL_BUMPS);
         let treble = (f / 440.).powf(0.82).clamp(1., 5.8);
         let low_mode = 1. + 0.7 / (n as f64).powi(2) / (1. + (f / 300.).powi(4));
         let highpass = (1. + (60. / freq).powi(6)).sqrt().recip();
@@ -118,5 +181,23 @@ impl Voicing {
             * rolloff
             * (nominal / radiation).sqrt();
         Response { loss, radiation, pickup, compliance }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_bass_key_meets_the_boards_peaks_and_dips_its_own_way() {
+        let a0 = Voicing::new(21, 27.5, 8.5);
+        let bumps: Vec<f64> = (1..=15).map(|n| a0.bumps(27.5 * n as f64)).collect();
+        let (lo, hi) = bumps.iter().fold((f64::MAX, 0f64), |(l, h), &b| (l.min(b), h.max(b)));
+        assert!(lo < 0.8 && hi > 1.5, "A0 meets peaks and dips: {bumps:?}");
+        let d1 = Voicing::new(27, 38.9, 8.5);
+        assert!((1..=15).any(|n| (d1.bumps(38.9 * n as f64) - a0.bumps(38.9 * n as f64)).abs() > 0.2));
+        // Above the bass bridge, and high up, nothing changes.
+        assert_eq!(Voicing::new(48, 130.8, 8.5).bumps(261.6), 1.);
+        assert_eq!(a0.bumps(2000.), 1.);
     }
 }
