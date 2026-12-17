@@ -33,6 +33,11 @@ credits them.
 - The wound strings' bending stiffness is the core's times 2.7 at A0 falling to about 2 at B2 (`scale.rs`, `winding`): the
   core alone left them 2–3 times too harmonic against the recording, the plain strings matched. Measured B after it:
   A0 2.75e-4 (recording 2.74e-4), D♯1 1.66e-4 (1.75e-4), A1 1.05e-4 (0.93e-4), D♯2 0.81e-4 (0.91e-4), A2 0.80e-4 (0.82e-4).
+- Up to B2, each partial below 1.6 kHz takes on the board's peaks and dips where its string crosses the bass bridge
+  (`voicing.rs`, `board_modes`, `bumps`: the plate's modes weighted by their shape there, conductance against its
+  average over an octave): cubed in the radiation (how fast it dies), to the 1.5 in the level. Before, every partial
+  of A0 died at nearly the same rate; the spread across partials 1–14 is now A0 2.0 dB/s (recording 4.0), D♯1 2.7
+  (3.5), A1 4.9 (4.8), and of the levels A0 8.3 dB (8.0), D♯1 5.6 (7.1), A1 7.3 (7.3).
 - Pedals: CC 64 sustain (continuous), CC 66 sostenuto, CC 67 soft (una corda). Lifted dampers let open strings
   take up the sound of the others.
 
