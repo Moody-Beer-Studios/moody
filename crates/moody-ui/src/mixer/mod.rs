@@ -337,6 +337,9 @@ pub struct ParamsLayout {
     pub pad_tools: Vec<(PadTool, Rect)>,
     /// The selected pad's picture of its sound, under its buttons.
     pub pad_picture: Option<Rect>,
+    /// A Piano's: its pedals by their controller, and its presets' buttons (`view` is its keys).
+    pub pedals: Vec<(u8, Rect)>,
+    pub presets: Vec<(usize, Rect)>,
 }
 
 /// The buttons of a Drum machine's selected pad: what it plays and where.
@@ -364,6 +367,8 @@ pub(crate) const PAD_PICTURE_H: f32 = 52.0;
 
 /// How wide a Drum machine's window is: its pads beside the selected pad's values.
 pub(crate) const DRUMS_WINDOW_W: f32 = 620.0;
+/// A Piano's window: its 52 white keys a finger wide, and its rows in three columns under them.
+pub(crate) const PIANO_WINDOW_W: f32 = 680.0;
 
 /// Where everything in the mixer is.
 #[derive(Clone, Debug)]
@@ -481,6 +486,19 @@ pub(crate) enum MixPress {
         at: Pos2,
         orig: (f64, f64, f64),
         plot: fxview::Plot,
+    },
+    /// A key of a Piano's face, held down until let go; a drag plays the keys it passes.
+    PianoKey {
+        fx: FxId,
+        key: u8,
+        view: Rect,
+    },
+    /// A Piano's pedal, held down until let go.
+    PianoPedal {
+        fx: FxId,
+        cc: u8,
+        /// When it was pressed: let go sooner than `PEDAL_LATCH_SECS`, it stays down.
+        since: f64,
     },
     /// A multi-tap's tap, dragged up or down for its level as one step. `n` is its step
     /// from 0; `orig` its level when pressed, percent; `down` whether a drag down is louder
@@ -639,6 +657,14 @@ pub(crate) struct Mixer {
     pub(crate) pad_sel: HashMap<FxId, usize>,
     /// The keys of the pads clicked, last 32, as the Editor keeps the notes it sounded.
     pub(crate) played: Vec<u8>,
+    /// The Piano whose face was played last and its track, which hears Moody's own port
+    /// while the face is open; the track the engine was last told hears it (the trackpad's
+    /// first); the preset each Piano was last given.
+    pub(crate) piano_face: Option<(FxId, TrackId)>,
+    pub(crate) pad_routed: Option<TrackId>,
+    pub(crate) piano_preset: HashMap<FxId, usize>,
+    /// Piano pedals left down by a click, until the next press on them.
+    pub(crate) piano_latched: std::collections::HashSet<(FxId, u8)>,
     /// The pad recording what comes in, and the file it is written to.
     pub(crate) pad_recording: Option<(FxId, usize, std::path::PathBuf)>,
     /// The pad the system's chooser is choosing a sound file for.
@@ -693,6 +719,10 @@ impl Default for Mixer {
             board_sel: HashMap::new(),
             pad_sel: HashMap::new(),
             played: Vec::new(),
+            piano_face: None,
+            pad_routed: None,
+            piano_preset: HashMap::new(),
+            piano_latched: Default::default(),
             pad_recording: None,
             choosing_pad: None,
             pad_outlines: Default::default(),
@@ -1284,6 +1314,15 @@ impl App {
                 if let Some(view) = self.mixer.board_view.get_mut(&fx) {
                     view.pan = from;
                 }
+                true
+            }
+            // A key or pedal held is let go: nothing is left sounding.
+            MixPress::PianoKey { fx, key, .. } => {
+                self.piano_send(fx, [0x80, key, 64]);
+                true
+            }
+            MixPress::PianoPedal { fx, cc, .. } => {
+                self.piano_send(fx, [0xb0, cc, 0]);
                 true
             }
             // The monitor's level is this machine's and has no preview to take back.

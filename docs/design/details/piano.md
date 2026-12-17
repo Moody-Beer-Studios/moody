@@ -77,11 +77,20 @@ ten-note chord 23 % (26 %), pedalled 36 % (39 %); the opening minute of K. 397 r
   `wood.rs` the board, microphones and room, `trim.rs` the per-key trim).
 - `track.add_instrument` kind `piano` (`moody_core::drums::PIANO`, `midi.rs`); the choice in
   `moody-ui/src/mixer/mod.rs`.
-- Tests: `moody-dsp/tests/it/instruments.rs` (pitch, velocity, pedal, variation, phantoms, stretch, sleep),
-  `moody-ui/tests/it/instruments.rs` (its rows), the listening pack's `listen-instruments/piano.wav`, and the
+- The face: `moody-ui/src/fxview/piano.rs` (the keys, dampers, pedals, presets: `PRESETS`, `key_at`, `draw_keys`,
+  `draw_pedal`); the layout in `mixer/detail.rs` (`piano_face_layout`, `piano_rows`, `PIANO_KEYS_H`), the presses
+  there and in `mixer/press.rs` (`MixPress::PianoKey`, `PianoPedal`), `piano_send` and `route_pad`. What it shows
+  comes from the Piano's `Readout` (`fx/piano.rs`: `LEVELS` 88 ring levels 0–1 over 50 dB, `STATES` 1 key down + 2
+  damper up, `SUSTAIN`, `SOSTENUTO`, `SOFT`), the model's `take_keys` and `pedals`. Places `PIANO_KEY`,
+  `PIANO_PEDAL`, `PIANO_PRESET` in `gestures/mixer.rs`. The face plays through Moody's own port (`Trackpad`), as
+  the trackpad does: `Engine::set_trackpad` makes the track hear it armed or not, the trackpad playing first;
+  `Engine::keep_trackpad` (`MidiIo::keep_pad`) adds the track to a running recording, and
+  `start_midi_recording` starts one where any track has a Piano.
+- Tests: `moody-dsp/tests/it/instruments.rs` (pitch, velocity, pedal, variation, phantoms, stretch, sleep, readout),
+  `moody-ui/tests/it/instruments.rs` (rows, window, keys, glissando, presets, recording), the listening pack's `listen-instruments/piano.wav`, and the
   bridge's ring-down in `acoustics.rs`.
 
-## The face (proposal, `#piano`)
+## The face (`#piano`, built)
 
 The mock is `window-layout/mock/31-piano.js`, demos `piano`, `pianoplay`, `pianosost`. Its rows and presets are two
 tables at its top (`PIANO_ROWS`, `PIANO_PRESETS`): when the model's rows change, change them there, and the card's
@@ -109,7 +118,20 @@ tables at its top (`PIANO_ROWS`, `PIANO_PRESETS`): when the model's rows change,
 - The rows in three columns: Touch (Hardness, Variation, Action noise), Strings (Sympathetic, Phantoms, Stretch),
   Room (Room, Level). Double click: the preset's value.
 
+As built (2026-12-17), where it differs from the mock:
+
+- One pointer: egui gives the window one, so one key sounds at a time, and a pedal cannot be held while a key is
+  played. A quick click on a pedal (let go within 0.3 s) leaves it down until the next press on it; held longer,
+  it comes up when let go.
+- No *Save…* and no last-key readout in the preset bar: Moody has no fx presets of its own yet. A preset is set as
+  one undo step (`fx.set_params`); its button shows a dot (`Grand ·`) once a row differs.
+- Double click on a row gives its default, as on every built-in, not the preset's value.
+- In the mixer's column (300 wide) the face is the presets, the keys and a row of pedal buttons; the rows scroll
+  under them. The window (680) has the pedals on the left and the three groups beside them.
+- Lit: 0 dB peak and up is full, −50 dB is dark (the model's own level after the trim, so a key at velocity 64 starts
+  about two thirds lit).
+
 ## To build
 
-- The face above, once Beer has decided `#piano`.
-- Presets.
+- *Save…* (own presets), once Moody has fx presets.
+- Recording a MIDI keyboard on a track that is not armed (proposed with `#piano`, not decided).

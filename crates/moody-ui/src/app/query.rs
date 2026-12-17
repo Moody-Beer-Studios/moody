@@ -13,6 +13,11 @@ impl App {
         &mut self.session
     }
 
+    /// What a built-in shows of itself, as its face reads it: tests check a lit key with it.
+    pub fn fx_readout(&self, fx: moody_model::FxId) -> Option<std::sync::Arc<moody_dsp::fx::Readout>> {
+        self.engine.fx_readout(fx)
+    }
+
     /// The project's folder, once it has been saved for the first time.
     pub fn store(&self) -> Option<&Store> {
         self.store.as_ref()

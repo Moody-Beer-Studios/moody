@@ -20,11 +20,12 @@ mod trim;
 mod voicing;
 mod wood;
 
-use super::{Fx, ParamDesc, Unit};
+use super::{Fx, ParamDesc, Readout, Unit};
 use crate::db_to_gain;
 use crate::midi::MidiEvent;
 use model::{Config, Piano as Model};
 use scale::Scale;
+use std::sync::Arc;
 
 pub const HARDNESS: u32 = 0;
 pub const ROOM: u32 = 1;
@@ -35,16 +36,31 @@ pub const VARIATION: u32 = 5;
 pub const NOISE: u32 = 6;
 pub const LEVEL: u32 = 7;
 
+/// In the order the face shows them, under their group's heading (design page `#piano`).
 pub const PARAMS: &[ParamDesc] = &[
-    ParamDesc::new(HARDNESS, "hardness", "Hardness", 25.0, 200.0, 100.0, Unit::Percent),
-    ParamDesc::new(ROOM, "room", "Room", 0.0, 100.0, 84.0, Unit::Percent),
-    ParamDesc::new(SYMPATHETIC, "sympathetic", "Sympathetic", 0.0, 100.0, 19.0, Unit::Percent),
-    ParamDesc::new(PHANTOMS, "phantoms", "Phantoms", 0.0, 200.0, 100.0, Unit::Percent),
-    ParamDesc::new(STRETCH, "stretch", "Stretch", 0.0, 200.0, 100.0, Unit::Percent),
-    ParamDesc::new(VARIATION, "variation", "Variation", 0.0, 200.0, 100.0, Unit::Percent),
-    ParamDesc::new(NOISE, "noise", "Action noise", 0.0, 300.0, 100.0, Unit::Percent),
-    ParamDesc::new(LEVEL, "level", "Level", -24.0, 12.0, 0.0, Unit::Db),
+    ParamDesc::new(HARDNESS, "hardness", "Hardness", 25.0, 200.0, 100.0, Unit::Percent).in_group("Touch"),
+    ParamDesc::new(VARIATION, "variation", "Variation", 0.0, 200.0, 100.0, Unit::Percent).in_group("Touch"),
+    ParamDesc::new(NOISE, "noise", "Action noise", 0.0, 300.0, 100.0, Unit::Percent).in_group("Touch"),
+    ParamDesc::new(SYMPATHETIC, "sympathetic", "Sympathetic", 0.0, 100.0, 19.0, Unit::Percent).in_group("Strings"),
+    ParamDesc::new(PHANTOMS, "phantoms", "Phantoms", 0.0, 200.0, 100.0, Unit::Percent).in_group("Strings"),
+    ParamDesc::new(STRETCH, "stretch", "Stretch", 0.0, 200.0, 100.0, Unit::Percent).in_group("Strings"),
+    ParamDesc::new(ROOM, "room", "Room", 0.0, 100.0, 84.0, Unit::Percent).in_group("Room"),
+    ParamDesc::new(LEVEL, "level", "Level", -24.0, 12.0, 0.0, Unit::Db).in_group("Room"),
 ];
+
+/// The readout the face is drawn from: how loud each key's strings sound (0 to 1, a key's
+/// lit), each key's state (`KEY_DOWN` and `DAMPER_UP` added), the three pedals.
+pub const KEYS: usize = 88;
+pub const LEVELS: usize = 0;
+pub const STATES: usize = KEYS;
+pub const SUSTAIN: usize = 2 * KEYS;
+pub const SOSTENUTO: usize = SUSTAIN + 1;
+pub const SOFT: usize = SUSTAIN + 2;
+pub const KEY_DOWN: f32 = 1.0;
+pub const DAMPER_UP: f32 = 2.0;
+/// A course's bridge signal at this level lights its key fully; `LIT_RANGE` dB under it, not at all.
+const LIT_FULL_DB: f32 = 0.0;
+const LIT_RANGE_DB: f32 = 50.0;
 
 /// Frames rendered at a time between events.
 const CHUNK: usize = 256;
@@ -63,6 +79,7 @@ pub struct Piano {
     chunk: [[f32; 2]; CHUNK],
     quiet: usize,
     sleep_after: usize,
+    readout: Arc<Readout>,
 }
 
 impl Default for Piano {
@@ -78,6 +95,7 @@ impl Default for Piano {
             chunk: [[0.0; 2]; CHUNK],
             quiet: 0,
             sleep_after: 48_000,
+            readout: Arc::new(Readout::new(SOFT + 1, 0)),
         }
     }
 }
@@ -96,6 +114,22 @@ impl Piano {
             NOISE => m.set_mechanical(v / 100.0),
             _ => {}
         }
+    }
+
+    /// What the face shows, after each block: every key's level and state, the pedals.
+    fn publish(&mut self) {
+        let Some(m) = self.model.as_deref_mut() else { return };
+        let readout = &self.readout;
+        m.take_keys(|n, heard, down, open| {
+            let db = 20.0 * heard.max(1e-12).log10();
+            readout.set(LEVELS + n, ((db - LIT_FULL_DB + LIT_RANGE_DB) / LIT_RANGE_DB).clamp(0.0, 1.0));
+            let state = if down { KEY_DOWN } else { 0.0 } + if open { DAMPER_UP } else { 0.0 };
+            readout.set(STATES + n, state);
+        });
+        let (sustain, sostenuto, soft) = m.pedals();
+        readout.set(SUSTAIN, sustain as f32);
+        readout.set(SOSTENUTO, if sostenuto { 1.0 } else { 0.0 });
+        readout.set(SOFT, if soft { 1.0 } else { 0.0 });
     }
 
     fn render(&mut self, l: &mut [f32], r: &mut [f32]) {
@@ -162,6 +196,7 @@ impl Fx for Piano {
         self.render(&mut l[at..], &mut r[at..]);
         self.events = events;
         self.events.clear();
+        self.publish();
     }
 
     fn tail(&self) -> f64 {
@@ -175,6 +210,11 @@ impl Fx for Piano {
         }
         self.events.clear();
         self.quiet = 0;
+        self.publish();
+    }
+
+    fn readout(&self) -> Option<Arc<Readout>> {
+        Some(self.readout.clone())
     }
 
     fn set_param(&mut self, id: u32, value: f64) {
@@ -201,4 +241,9 @@ impl Fx for Piano {
 /// The pitch of each key as the model tunes it (stretched octaves), for a test or a picture.
 pub fn key_hz(key: u8) -> Option<f64> {
     Scale::grand(key, 440.0).map(|s| s.fundamental_hz)
+}
+
+/// Whether `key` has a damper: the top keys of a grand have none and ring on.
+pub fn has_damper(key: u8) -> bool {
+    Scale::grand(key, 440.0).is_some_and(|s| s.damper)
 }

@@ -329,13 +329,11 @@ impl MidiIo {
     }
 
     /// The input ports to open: those listed and Moody's own, the trackpad played as pads
-    /// (on the simulated device, and on a Mac where there is one to read). It is not listed:
-    /// only the Trackpad view plays it, to the Editor's track.
+    /// and a Piano's face played. It is not listed: only the Trackpad view and a Piano's
+    /// face play it, each to its own track.
     fn to_open(&self, listed: &[String]) -> Vec<String> {
         let mut names = listed.to_vec();
-        if self.sim.is_some() || cfg!(target_os = "macos") {
-            names.push(TRACKPAD_PORT.into());
-        }
+        names.push(TRACKPAD_PORT.into());
         names
     }
 
@@ -556,6 +554,17 @@ impl MidiIo {
 
     pub(crate) fn recording(&self) -> bool {
         self.recording.is_some()
+    }
+
+    /// While recording, the track the trackpad's port plays keeps what it plays, if it is not
+    /// being recorded already: by that port alone, as its input that names a track hears
+    /// no port.
+    pub(crate) fn keep_pad(&mut self) {
+        let (Some(track), Some(takes)) = (self.pad, &mut self.recording) else { return };
+        if !takes.iter().any(|t| t.track == track) {
+            let input = MidiIn { track: Some(track), ..MidiIn::default() };
+            takes.push(Taking { track, input, events: Vec::new() });
+        }
     }
 
     /// What the recording has heard so far, a take per track of the pass being played,

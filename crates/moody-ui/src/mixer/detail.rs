@@ -13,6 +13,8 @@ use moody_model::PadSound;
 const TUNER_CLEAR: f32 = 0.8;
 const TUNER_FRESH: f64 = 0.25;
 const TUNER_HOLD: f64 = 1.25;
+/// How tall a Piano's keys are in its window, the dampers over them and the names under them.
+const PIANO_KEYS_H: f32 = 114.0;
 
 /// What an open tuner or gate last showed.
 #[derive(Clone, Copy, Debug, Default)]
@@ -59,6 +61,8 @@ impl App {
             open_board: None,
             pad_tools: Vec::new(),
             pad_picture: None,
+            pedals: Vec::new(),
+            presets: Vec::new(),
         };
         if windowed && let Some(slot) = slot.as_ref().filter(|s| moody_core::board::is_board(s)) {
             layout.board = Some(self.board_layout(slot, rect));
@@ -92,6 +96,10 @@ impl App {
             false => builtin_name(slot).map_or(0.0, |name| fxview::view_height(name, rect.bottom() - top)),
         };
         let drums = kind == drums::NAME && layout.board.is_none();
+        let piano = kind == moody_core::drums::PIANO && layout.board.is_none();
+        if piano {
+            top = self.piano_face_layout(layout, top, windowed);
+        }
         // In its window, a Drum machine's pads are beside the selected pad's values.
         let beside = drums && windowed;
         let mut left = rect.left() + 1.0;
@@ -153,6 +161,10 @@ impl App {
         if layout.board.is_some() {
             return board_rows(layout, list, &lines);
         }
+        // In its window, a Piano's rows stand in a column a group, beside its pedals.
+        if piano && windowed {
+            return piano_rows(layout, list, &lines);
+        }
         let spans = crate::scroll::Spans::stacked(lines.iter().map(|l| l.2), 2.0, 0.0);
         layout.list_h = spans.total;
         for ((name, heading, h), at) in lines.iter().zip(spans.place(list.height(), scroll)) {
@@ -169,6 +181,129 @@ impl App {
             for (heading, _) in layout.headings.iter_mut().filter(|(h, _)| h.starts_with("Pad ")) {
                 *heading = format!("{} · {}", pad.name, moody_model::pads::note_name(pad.key));
             }
+        }
+    }
+
+    /// A Piano's presets in a line, its keys under them, and its pedals: under the keys in a
+    /// line in the column, at the left of the rows in its window. Where its rows start.
+    fn piano_face_layout(&self, layout: &mut ParamsLayout, top: f32, windowed: bool) -> f32 {
+        let rect = layout.rect;
+        let (left, right) = (rect.left() + 8.0, rect.right() - 8.0);
+        let n = fxview::piano::PRESETS.len();
+        let bar = Rect::from_min_max(pos2(left, top + 4.0), pos2(right, top + 24.0));
+        let w = match windowed {
+            true => 62.0,
+            false => (bar.width() - 4.0 * (n - 1) as f32) / n as f32,
+        };
+        for k in 0..n {
+            layout
+                .presets
+                .push((k, Rect::from_min_size(pos2(bar.left() + k as f32 * (w + 4.0), bar.top()), vec2(w, bar.height()))));
+        }
+        let keys_h = if windowed { PIANO_KEYS_H } else { PIANO_KEYS_H * 0.7 };
+        let view = Rect::from_min_max(pos2(left, bar.bottom() + 6.0), pos2(right, bar.bottom() + 6.0 + keys_h));
+        layout.view = Some(view);
+        let pedals = fxview::piano::PEDALS;
+        match windowed {
+            true => {
+                let (w, h) = (52.0, 82.0);
+                for (k, (_, cc)) in pedals.iter().enumerate() {
+                    let at = pos2(left + k as f32 * (w + 4.0), view.bottom() + 10.0);
+                    layout.pedals.push((*cc, Rect::from_min_size(at, vec2(w, h))));
+                }
+                view.bottom() + 8.0
+            }
+            false => {
+                let w = (view.width() - 8.0) / 3.0;
+                for (k, (_, cc)) in pedals.iter().enumerate() {
+                    let at = pos2(left + k as f32 * (w + 4.0), view.bottom() + 6.0);
+                    layout.pedals.push((*cc, Rect::from_min_size(at, vec2(w, 20.0))));
+                }
+                view.bottom() + 30.0
+            }
+        }
+    }
+
+    /// Plays `bytes` on Piano `fx`'s track as a keyboard would: through Moody's own port,
+    /// which its track hears while its face is open, so that what is played while Moody
+    /// records is recorded on it, armed or not (design page `#piano`).
+    pub(crate) fn piano_send(&mut self, fx: FxId, bytes: [u8; 3]) {
+        let Some((Some(track), _)) = self.find_fx(fx) else { return };
+        self.mixer.piano_face = Some((fx, track));
+        self.route_pad();
+        if self.recording() {
+            self.engine.keep_trackpad();
+        }
+        if !self.engine.trackpad_in().send(bytes) {
+            self.message = "the Piano cannot be played here: Moody's MIDI is not open".into();
+        }
+    }
+
+    /// Tells the engine which track hears Moody's own port: the trackpad's while it plays,
+    /// else the Piano's whose face was played last.
+    pub(crate) fn route_pad(&mut self) {
+        let want = self.editor.trackpad.playing.or(self.mixer.piano_face.map(|(_, track)| track));
+        if want != self.mixer.pad_routed {
+            self.mixer.pad_routed = want;
+            self.engine.set_trackpad(want);
+        }
+    }
+
+    /// Sets every row of Piano `fx` to preset `n`'s, one undo step.
+    fn set_piano_preset(&mut self, fx: FxId, n: usize) {
+        let values = moody_dsp::fx::piano::PARAMS
+            .iter()
+            .map(|d| format!("{}={}", d.name, fxview::piano::preset_value(n, d.id)))
+            .collect::<Vec<_>>()
+            .join(" ");
+        self.mixer.piano_preset.insert(fx, n);
+        self.act("fx.set_params", json!({ "fx": fx.to_string(), "values": values }));
+    }
+
+    /// The preset Piano `fx` was last given, or else the one its rows are, and whether a row
+    /// has been changed since.
+    pub(crate) fn piano_preset(&self, slot: &FxSlot, fx: FxId) -> Option<(usize, bool)> {
+        let (descs, values) = slot_params(slot)?;
+        let value = value_of(descs, values);
+        let differs = |n: usize| {
+            moody_dsp::fx::piano::PARAMS.iter().any(|d| (value(d.id) - fxview::piano::preset_value(n, d.id)).abs() > 1e-6)
+        };
+        match self.mixer.piano_preset.get(&fx) {
+            Some(&n) => Some((n, differs(n))),
+            None => (0..fxview::piano::PRESETS.len()).find(|n| !differs(*n)).map(|n| (n, false)),
+        }
+    }
+
+    /// A Piano's presets and pedals, over and beside its keys.
+    fn draw_piano_tools(&self, painter: &Painter, params: &ParamsLayout, slot: &FxSlot) {
+        if params.presets.is_empty() && params.pedals.is_empty() {
+            return;
+        }
+        let pointer =
+            self.mixer.pointed.map(|(p, _)| p).or(self.mixer.windows.over.filter(|(f, _)| *f == params.fx).map(|(_, p)| p));
+        let chosen = self.piano_preset(slot, params.fx);
+        for (n, at) in &params.presets {
+            let name = fxview::piano::PRESETS[*n].0;
+            let (lit, changed) = match chosen {
+                Some((c, changed)) if c == *n => (true, changed),
+                _ => (false, false),
+            };
+            let label = if changed { format!("{name} ·") } else { name.to_string() };
+            crate::kit::button::text(painter, &self.theme, *at, &label, crate::kit::State::hovered(*at, pointer), lit);
+        }
+        let readout = self.engine.fx_readout(params.fx);
+        let held = match self.mixer.press {
+            MixPress::PianoPedal { fx, cc, .. } if fx == params.fx => Some(cc),
+            _ => None,
+        };
+        for (cc, at) in &params.pedals {
+            let name = fxview::piano::PEDALS.iter().find(|(_, c)| c == cc).map_or("", |(n, _)| n);
+            let mut depth = fxview::piano::pedal_depth(readout.as_deref(), *cc);
+            if held == Some(*cc) || self.mixer.piano_latched.contains(&(params.fx, *cc)) {
+                depth = depth.max(1.0);
+            }
+            let hover = pointer.is_some_and(|p| at.contains(p));
+            fxview::piano::draw_pedal(painter, &self.theme, *at, name, *cc, depth, hover);
         }
     }
 
@@ -369,6 +504,11 @@ impl App {
         }
         // Of the fx in the column and of those in windows.
         let open: Vec<FxId> = self.mixer.open_fx.into_iter().chain(self.fx_windows()).collect();
+        // A Piano's track hears Moody's own port only while its face is open somewhere.
+        if self.mixer.piano_face.is_some_and(|(fx, _)| !open.contains(&fx)) {
+            self.mixer.piano_face = None;
+            self.route_pad();
+        }
         self.mixer.spectra.retain(|id, _| open.contains(id));
         self.mixer.watched.retain(|id, _| open.contains(id));
         for fx in open {
@@ -407,6 +547,11 @@ impl App {
                 let written = readout.written();
                 std::mem::replace(&mut watch.written, written) != written
             }
+            // A Piano's keys fade as long as one sounds or is held.
+            Some(moody_core::drums::PIANO) => (0..moody_dsp::fx::piano::KEYS).any(|n| {
+                readout.get(moody_dsp::fx::piano::LEVELS + n) > 0.005
+                    || readout.get(moody_dsp::fx::piano::STATES + n) % 2.0 >= 1.0
+            }),
             _ => false,
         };
         if moving {
@@ -497,6 +642,12 @@ impl App {
         if params.pad_tools.iter().any(|(_, r)| r.contains(p)) {
             return places::PAD_TOOL;
         }
+        if params.presets.iter().any(|(_, r)| r.contains(p)) {
+            return places::PIANO_PRESET;
+        }
+        if params.pedals.iter().any(|(_, r)| r.contains(p)) {
+            return places::PIANO_PEDAL;
+        }
         let Some((_, slot)) = self.find_fx(params.fx) else { return places::PANEL_HEAD };
         let in_list = params.list.contains(p);
         if is_plugin(&slot) {
@@ -539,6 +690,7 @@ impl App {
                 Some("cab") => places::CAB,
                 Some("amp") => places::AMP,
                 Some(drums::NAME) if fxview::pad_at(view, p).is_some() => places::PAD,
+                Some(moody_core::drums::PIANO) if fxview::piano::key_at(view, p).is_some() => places::PIANO_KEY,
                 Some("multi_tap") => match self.tap_in(params, p) {
                     Some(tap) if tap.level > 0.0 => places::TAP,
                     Some(_) => places::STEP,
@@ -577,6 +729,21 @@ impl App {
         if let Some((tool, _)) = params.pad_tools.iter().find(|(_, r)| r.contains(p)) {
             self.does(Kind::Click);
             return self.press_pad_tool(params.fx, *tool);
+        }
+        if let Some((n, _)) = params.presets.iter().find(|(_, r)| r.contains(p)) {
+            self.does(Kind::Click);
+            return self.set_piano_preset(params.fx, *n);
+        }
+        if let Some((cc, _)) = params.pedals.iter().find(|(_, r)| r.contains(p)) {
+            self.does(Kind::Click);
+            // A pedal a click left down comes up at the next press.
+            if self.mixer.piano_latched.remove(&(params.fx, *cc)) {
+                self.piano_send(params.fx, [0xb0, *cc, 0]);
+                return;
+            }
+            self.piano_send(params.fx, [0xb0, *cc, 127]);
+            self.mixer.press = MixPress::PianoPedal { fx: params.fx, cc: *cc, since: now };
+            return;
         }
         let Some((_, slot)) = self.find_fx(params.fx) else { return };
         if is_plugin(&slot) {
@@ -672,6 +839,12 @@ impl App {
             Some("analyser") => {
                 self.does(Kind::Click);
                 self.clear_peaks(fx)
+            }
+            Some(moody_core::drums::PIANO) => {
+                let Some((key, velocity)) = fxview::piano::key_at(view, p) else { return };
+                self.does(Kind::Click);
+                self.piano_send(fx, [0x90, key, velocity]);
+                self.mixer.press = MixPress::PianoKey { fx, key, view };
             }
             Some(drums::NAME) => {
                 let Some(pad) = fxview::pad_at(view, p) else { return };
@@ -912,6 +1085,7 @@ impl App {
             }
         }
         self.draw_pad_tools(painter, params, &slot);
+        self.draw_piano_tools(painter, params, &slot);
         let dragged = match &self.mixer.press {
             MixPress::Param { desc, .. } => Some(desc.name),
             _ => None,
@@ -1095,6 +1269,13 @@ impl App {
                 let pointer = self.pointer_over_view(fx, view);
                 fxview::draw_drums(painter, t, view, &faces, self.selected_pad(fx), readout.as_deref(), pointer);
             }
+            moody_core::drums::PIANO => {
+                let held = match self.mixer.press {
+                    MixPress::PianoKey { fx: f, key, .. } if f == fx => Some(key),
+                    _ => None,
+                };
+                fxview::piano::draw_keys(painter, t, view, readout.as_deref(), held)
+            }
             "sampler" => {
                 let pointer = self.pointer_over_view(fx, view);
                 fxview::draw_sampler(painter, t, view, &value, readout.as_deref(), slot.file.as_deref(), pointer)
@@ -1245,6 +1426,33 @@ pub(super) fn panel_params<'a>(slot: &'a FxSlot, layout: &ParamsLayout) -> Optio
 
 /// A pedal board's rows, in columns across its window's width, each as tall as the room
 /// under the graph; `list_h` the tallest column.
+/// A Piano window's rows, a column per group right of its pedals, each headed by its group;
+/// `list_h` the tallest, or the pedals' height where they are taller.
+fn piano_rows(layout: &mut ParamsLayout, list: Rect, lines: &[(Option<&'static str>, &'static str, f32)]) {
+    let pedals = layout.pedals.iter().fold(Rect::NOTHING, |all, (_, r)| all.union(*r));
+    let list = Rect::from_min_max(pos2(pedals.right() + 12.0, list.top()), list.max);
+    let groups = lines.iter().filter(|l| l.0.is_none()).count().max(1);
+    let gap = 12.0;
+    let w = (list.width() - 15.0 - gap * (groups - 1) as f32) / groups as f32;
+    let (mut column, mut y, mut tallest) = (-1i32, 0.0f32, pedals.bottom() + 4.0 - list.top());
+    for (name, heading, h) in lines {
+        if name.is_none() {
+            column += 1;
+            y = 0.0;
+        }
+        let x = list.left() + 7.0 + column.max(0) as f32 * (w + gap);
+        let row = Rect::from_min_size(pos2(x, list.top() + y), vec2(w, *h));
+        match name {
+            Some(name) => layout.rows.push((name, row)),
+            None => layout.headings.push((heading.to_string(), row)),
+        }
+        y += h + 2.0;
+        tallest = tallest.max(y);
+    }
+    layout.list = list;
+    layout.list_h = tallest;
+}
+
 fn board_rows(layout: &mut ParamsLayout, list: Rect, lines: &[(Option<&'static str>, &'static str, f32)]) {
     const COLUMNS: usize = 3;
     const GAP: f32 = 24.0;

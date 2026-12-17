@@ -1698,6 +1698,13 @@ impl Engine {
         self.control.send(Cmd::Trackpad(track.map_or(0, crate::midi::track_key)));
     }
 
+    /// While recording: the track Moody's own port plays (`set_trackpad`) keeps what it
+    /// plays from now on, armed or not, as a Piano's face is recorded (design page `#piano`).
+    pub fn keep_trackpad(&mut self) {
+        self.midi.pump();
+        self.midi.keep_pad();
+    }
+
     /// Where the trackpad's hits go in: the Trackpad port.
     pub fn trackpad_in(&self) -> crate::midi_io::TrackpadIn {
         self.midi.trackpad_in()
