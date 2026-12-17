@@ -97,6 +97,17 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         ITEM,
         NOTES,
     ];
+    // What the palette asks comes first.
+    const STRUM: &[Param] = &[
+        Param::num(
+            "by",
+            "Beats added to each chord's strum: positive plays it from low to high, negative from high to low",
+            None,
+        ),
+        ITEM,
+        NOTES,
+        Param::flag("ends", "Strums the notes' ends, the starts staying", Some(false)),
+    ];
     const QUANTIZE: &[Param] = &[
         ITEM,
         NOTES,
@@ -346,6 +357,13 @@ pub(crate) fn actions() -> Vec<ActionDef> {
                 })
             })
         }),
+        edit("note.strum", "Strum notes", TIMELINE, STRUM, has_notes, |t, a| {
+            let (by, ends) = (a.num("by"), a.flag("ends"));
+            if by.is_nan() || by.abs() > 16.0 {
+                return Err(Error::Refused("a strum is at most 16 beats either way".into()));
+            }
+            change(t, a, |_, clip, chosen| strum(clip, chosen, ticks(by), ends))
+        }),
         edit("note.quantize", "Quantize notes", TIMELINE, QUANTIZE, has_notes, |t, a| {
             let (grid, strength, ends) = (a.num("grid"), a.num("strength"), a.flag("ends"));
             if !(grid > 0.0 && grid <= 16.0) {
@@ -464,6 +482,7 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("note.level_velocity", "even out, flatten, same velocity, compress dynamics, average, midi"),
     ("note.tilt_velocity", "crescendo, diminuendo, ramp, slope, fade notes, dynamics, midi"),
     ("note.stretch", "scale notes, double time, half time, lengthen, shorten, compress, expand, midi"),
+    ("note.strum", "strum chord, arpeggiate, roll, spread chord, down strum, up strum, guitar, midi"),
     ("note.quantize", "snap notes, timing, fix timing, groove, grid, midi"),
     ("note.transpose", "pitch, octave, key, semitone, midi"),
     ("note.set_channel", "midi channel, move to channel, voice, part, midi"),
@@ -956,6 +975,38 @@ fn edit_notes(clip: &mut Clip, chosen: &BTreeSet<usize>, f: impl Fn(Note) -> Res
         out.push(*note);
     }
     Ok(out)
+}
+
+/// The chosen notes' chords (`Clip::chords`) strummed `by` ticks further (#strum): `by` is added
+/// to each chord's own strum (`Clip::strum`) and its notes spread evenly again from the earliest,
+/// by pitch. A start keeps the note's end and at least a 64th; an end stays after its start.
+fn strum(clip: &mut Clip, chosen: &BTreeSet<usize>, by: i64, ends: bool) -> Result<Vec<Note>, Error> {
+    let chords = clip.chords(chosen.iter().copied());
+    if chords.is_empty() {
+        return Err(Error::Refused("no chord is selected: notes that start together are strummed".into()));
+    }
+    for chord in chords {
+        let (from, now) = clip.strum(&chord, ends);
+        // Starts never pass the earliest end, less the shortest note a strum leaves.
+        let room = match ends {
+            true => i64::MAX / 4,
+            false => (chord.iter().map(|n| clip.notes[*n].end()).min().unwrap_or(0) - from - MIN_NOTE).max(0),
+        };
+        let to = (now + by).clamp(-room, room);
+        let last = chord.len() as i64 - 1;
+        for (k, n) in chord.iter().enumerate() {
+            let k = if to >= 0 { k as i64 } else { last - k as i64 };
+            let at = from + (to.abs() * k + last / 2) / last;
+            let note = &mut clip.notes[*n];
+            if ends {
+                note.len = (at - note.at).max(1);
+            } else {
+                note.len = note.end() - at;
+                note.at = at;
+            }
+        }
+    }
+    Ok(chosen.iter().filter_map(|n| clip.notes.get(*n).copied()).collect())
 }
 
 /// A note moved toward the grid (counted from the item's start, `first`) by `strength`;

@@ -393,8 +393,11 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[HIT], Drag, Keys::held(CMD | ALT).free(SHIFT | CTRL), "With several hits selected: spreads them in time, the first or the last staying put as the pressed hit is the first or another; a label says the factor. With one selected it copies, as ⌥ does.")
         .when("⌘⌥ at the press, as on a warp marker in the timeline")
         .cursor("Grabbing"),
-    on(&[NOTE_END], Drag, DRAGGED, "Resizes every selected note by that end, on the Editor's grid; each keeps its own other end. ⌘: not snapped.")
+    on(&[NOTE_END], Drag, Keys::PLAIN.free(CMD | CTRL), "Resizes every selected note by that end, on the Editor's grid; each keeps its own other end. ⌘: not snapped.")
         .when("The 4 points inside an end of a note at least 12 points wide, the end first where both reach; a narrower note is all body")
+        .cursor("ResizeHorizontal"),
+    on(&[NOTE_END], Drag, Keys::held(SHIFT).free(CMD | CTRL), "Strums each chord of the selection (#strum), the notes that start together, by that end: dragged right its notes start (by the end: let go) one after another from low to high, left from high to low, 2 ms a point at any zoom, evenly between, the first staying on its time; added to the strum it had. By a start the ends stay, by an end the starts. Not snapped; a label says how long; one undo step.")
+        .when("⇧ at the press, an unselected note added first; in the piano roll; a selection with no chord is refused and the status line says so")
         .cursor("ResizeHorizontal"),
     on(&[NOTE_END], Drag, WITH_ALT, "With several notes selected: stretches them together, the selection's other end staying; a label says the factor (1/64 to 64) and a line marks the end that stays. With one selected it is a plain resize. ⌘: not snapped.")
         .when("⌥ is read at the press only")
