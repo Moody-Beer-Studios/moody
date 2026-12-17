@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Published as Version 251 on 2026-12-16 (`#sampler` decided: Beer approved the Drum machine and the Sampler).
+Published as Version 252 on 2026-12-17 (`#piano` proposed: a face for the Piano).
 
 The artifact is the source of truth for the design. Comments made on it in Claude Desktop fix it
 there, so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
