@@ -71,6 +71,8 @@ const LOCKS: &[(&str, Lock)] = &[
     ("item.split_at_range", Sel),
     ("item.split_at", Sel),
     ("item.split_at_transients", Sel),
+    ("item.remove_silence", Sel),
+    ("track.remove_silence", Tracks),
     ("item.delete", Sel),
     ("item.move_by", Sel),
     ("item.duplicate", Sel),

@@ -102,6 +102,7 @@ marked *(UI)*.
 | D-15 | Monophonic pitch display and editing in the timeline | 7 |
 | D-16 | Fade curves bend continuously: dragging a fade handle up or down sets how strongly its shape curves. A fourth shape, the S-curve (ease in and out), whose amount of ease is set the same way | 2 |
 | D-17 | A split near where a note begins in an audio item cuts just before its attack (within half a sixteenth, either side), so no note is cut in two; the later piece keeps the point asked for as its anchor, so a snapped move keeps it on the grid. An unsnapped split (`⌘`) and `⌥S` cut exactly | 5 |
+| D-18 | Remove silence: the selected items, or every audio item of the selected tracks, are cut where they are quiet (40 dB under the item's loudness) for 0.3 s or more, and the quiet pieces are taken out; each piece keeps 20 ms before its sound and 100 ms after, faded. An edit group's tracks are cut alike, kept where any is heard. One undo step | 5 |
 
 ## 7. Time
 

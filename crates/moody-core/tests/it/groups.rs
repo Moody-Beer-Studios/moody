@@ -325,6 +325,37 @@ fn a_split_at_transients_cuts_every_track_where_the_selected_one_has_its_hits() 
     assert_eq!(starts, [1.0, 2.5, 3.5], "Kick's hits, at 2 and 3 s of its file, where the item plays them");
 }
 
+/// Levels of a file 10 s long, loud from `from` to `to` seconds and silent elsewhere.
+fn loud(from: f64, to: f64) -> std::sync::Arc<moody_analysis::Analysis> {
+    let energies = (0..1000).map(|n| if (from..to).contains(&(n as f64 / 100.0)) { 0.1 } else { 0.0 }).collect();
+    let levels = moody_analysis::Levels { step: 480, energies };
+    std::sync::Arc::new(moody_analysis::Analysis { rate: 48_000, onsets: Vec::new(), levels })
+}
+
+#[test]
+fn removing_silence_cuts_every_track_of_the_group_alike_keeping_where_any_is_heard() {
+    for by_tracks in [false, true] {
+        let mut k = grouped();
+        let sources: Vec<SourceId> = [k.kick, k.snare, k.oh].iter().map(|id| items(&k.s, *id)[0].source().unwrap()).collect();
+        // Kick is heard from 2 to 3 s of its file, Snare from 4 to 5, OH never.
+        k.s.set_analysis(sources[0], loud(2.0, 3.0));
+        k.s.set_analysis(sources[1], loud(4.0, 5.0));
+        k.s.set_analysis(sources[2], loud(0.0, 0.0));
+        match by_tracks {
+            false => {
+                select(&mut k.s, k.kick, 0);
+                k.s.run("item.remove_silence", Value::Null).unwrap();
+            }
+            true => {
+                k.s.view_mut().selection.tracks = [k.kick].into();
+                k.s.run("track.remove_silence", Value::Null).unwrap();
+            }
+        }
+        assert_locked(&k, "remove silence");
+        assert_eq!(items(&k.s, k.oh).len(), 2, "OH is kept where Kick and Snare are heard, though it is silent");
+    }
+}
+
 /// Kick, Snare and OH recorded over again from 3 to 7 s, all at once: each has its item on
 /// its first lane, cut and muted under the recording, which is on a second.
 fn with_takes() -> Kit {
