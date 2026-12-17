@@ -1,0 +1,17 @@
+<article data-area="Playing" data-status="proposal" data-date="2026-12-17">
+<h1>A velocity curve for each MIDI input</h1>
+<p class="line">How hard a keyboard has to be played for a loud note, set once for that keyboard in Settings › MIDI, and used by every track that hears it.</p>
+<div class="tries"><button class="chipbtn" data-demo="velocity">A light curve for a heavy keyboard</button><button class="chipbtn" data-demo="velocityfixed">Every note at one velocity</button></div>
+<div class="what"><ul>
+<li><b>Settings › MIDI</b>, a new place after Audio: the MIDI inputs Moody sees, and for the one chosen its <i>Velocity curve</i>: <i>Light</i> (loud notes come sooner, for a keyboard that feels heavy), <i>Even</i> (as played), <i>Heavy</i> (loud takes more) or <i>Fixed</i> (every note at one velocity).</li>
+<li><b>The picture</b>: velocity played along, heard up. The notes played show on it as dots, so a curve is set by playing. Drag its handle up or down to bend it to your own; <i>Softest</i> and <i>Loudest</i> are the velocities its ends reach. A press on the picture plays a note that hard, by mouse or finger.</li>
+<li><b>Where it applies</b>: as the notes come in, before anything else hears them: what is heard is what is recorded, so the item has the velocities heard and the instrument plays them back the same way. Note-offs and controllers pass as they are.</li>
+<li><b>Kept</b> with the input's name, in this machine's settings, so a keyboard keeps its curve on another day and another port. A new input starts <i>Even</i>.</li>
+<li>The Piano's keys on the screen and the trackpad are not inputs: they have their own touch.</li>
+</ul></div>
+<h2>Decided</h2><ul class="decided"></ul>
+<h2>Open questions</h2><ul class="todo">
+<li>A curve of a track's own as well (one keyboard, a piano that wants it lighter than the drums), or only the input's?</li>
+<li>Kept with the project as well, for a project opened on another computer with the same keyboard?</li>
+</ul>
+</article>
