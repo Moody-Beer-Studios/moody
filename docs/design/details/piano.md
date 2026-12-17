@@ -1,8 +1,8 @@
 # The Piano
 
-Builder details for Moody's modelled grand piano, a built-in instrument. It has no card on the design page: it
-uses the panel every built-in has (its rows), and *Add instrument track* lists it beside the Drum machine. A face
-of its own (a keyboard, the pedals) would start as a card.
+Builder details for Moody's modelled grand piano, a built-in instrument. It uses the panel every built-in has (its
+rows), and *Add instrument track* lists it beside the Drum machine. A face of its own is proposed on the design
+page, `#piano` (2026-12-17, waiting on Beer); see "The face" below.
 
 Beer asked for it on 2026-12-16, after trying v3 and v4 of the model outside Moody (thread "Build piano model v4").
 Nothing is sampled and nothing ships but code: the coefficients were fitted offline to measurements of recorded
@@ -59,7 +59,28 @@ the stretch is measured every 16 samples between them, and the loop over the par
 - Tests: `moody-dsp/tests/it/instruments.rs` (pitch, velocity, pedal, variation, phantoms, stretch, sleep),
   `moody-ui/tests/it/instruments.rs` (its rows), the listening pack's `listen-instruments/piano.wav`.
 
+## The face (proposal, `#piano`)
+
+The mock is `window-layout/mock/31-piano.js`, demos `piano`, `pianoplay`, `pianosost`. Its rows and presets are two
+tables at its top (`PIANO_ROWS`, `PIANO_PRESETS`): when the model's rows change, change them there, and the card's
+*Rows* line if a group changes.
+
+- Window 680 wide. A bar of preset buttons (Grand, Bright, Mellow, Close, Dry; a dot when a row differs from the
+  preset) and *Save…*; on the right the last key played and its velocity.
+- The keyboard: 88 keys from A0, 52 white, black keys 62 % as long; C1 to C8 named under it. A key is lit by its
+  ring level: struck at 0.35 + 0.65 · velocity/127, fading with a time constant of 1.5–10.5 s (low to high) while its
+  damper is up, about 70 ms when it is down, between the two by the square of the sustain's depth. The top 18 keys
+  (from F♯6) have no damper and always ring. In the app the level would come from the model's courses, not a
+  stand-in.
+- The dampers: a dash over each key with one, lifted and in the accent colour when up (key down, sustain ≥ 50 %,
+  or caught by the sostenuto), lifted part way by a part-way sustain.
+- Pressing a key plays it: velocity 30 at the top of the key to 127 at its front. A drag across the keys is a
+  glissando at velocity 80. Each pointer (finger) is its own key; a pedal pressed holds until let go.
+- Pedals, left to right: Soft (CC 67), Sostenuto (CC 66), Sustain (CC 64), filled as far as each is down.
+- The rows in three columns: Touch (Hardness, Variation, Action noise), Strings (Sympathetic, Phantoms, Stretch),
+  Room (Room, Level). Double click: the preset's value.
+
 ## To build
 
-- A face: a keyboard lit as it plays, the three pedals.
-- Presets (a brighter, a softer, a dry one).
+- The face above, once Beer has decided `#piano`.
+- Presets.
