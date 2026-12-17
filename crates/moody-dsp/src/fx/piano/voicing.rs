@@ -54,7 +54,7 @@ impl Voicing {
             intrinsic,
             leakage,
             level,
-            body_drive: lin(&[(21, 0.0015), (48, 0.003), (60, 0.0065), (72, 0.0105), (84, 0.020), (96, 0.016), (108, 0.013)]),
+            body_drive: lin(&[(21, 0.0015), (48, 0.0043), (60, 0.008), (72, 0.0085), (84, 0.013), (96, 0.016), (108, 0.013)]),
         }
     }
 
@@ -69,7 +69,7 @@ impl Voicing {
         let nominal = (0.27 + 0.43 * khz + 0.085 * khz.powi(2)) * mobility;
         let treble = (f / 440.).powf(0.82).clamp(1., 5.8);
         let low_mode = 1. + 0.7 / (n as f64).powi(2) / (1. + (f / 300.).powi(4));
-        let highpass = (1. + (79. / freq).powi(6)).sqrt().recip();
+        let highpass = (1. + (60. / freq).powi(6)).sqrt().recip();
         let rolloff = 1.
             / (1.
                 + (freq / lin(&[(21, 3760.), (42, 3650.), (55, 2760.), (69, 2460.), (80, 2200.), (96, 2450.), (108, 4200.)]))
