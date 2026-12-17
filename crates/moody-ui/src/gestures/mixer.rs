@@ -37,6 +37,7 @@ const D: Zone = Zone::MixerDetail;
 pub(crate) const PANEL_HEAD: Place = Place(D, "Head and frame of the panel");
 pub(crate) const WINDOW_BAR: Place = Place(D, "Bar of a built-in's window");
 pub(crate) const WINDOW_BYPASS: Place = Place(D, "Bypass switch in a window's bar");
+pub(crate) const WINDOW_NAME: Place = Place(D, "Name of the fx in a window's bar");
 pub(crate) const WINDOW_CLOSE: Place = Place(D, "Cross in a window's bar");
 pub(crate) const COLUMN_WINDOW: Place = Place(D, "Into a window, at the end of the column's head");
 pub(crate) const COLUMN_CLOSE: Place = Place(D, "Cross at the end of the column's head");
@@ -108,6 +109,7 @@ const AT_ONCE: &[Place] = &[
     BOARD_LIGHT,
     BOARD_BUTTON,
     WINDOW_BYPASS,
+    WINDOW_NAME,
     WINDOW_CLOSE,
     FX_SWITCH,
     FORMAT,
@@ -161,6 +163,7 @@ const NO_MENU: &[Place] = &[
     BOARD_MIDI_CABLE,
     WINDOW_BAR,
     WINDOW_BYPASS,
+    WINDOW_NAME,
     WINDOW_CLOSE,
     AROUND,
     SHOWS,
@@ -207,6 +210,7 @@ const OVER: &[Place] = &[
     BOARD_HELP,
     BOARD_MIDI_CABLE,
     WINDOW_BYPASS,
+    WINDOW_NAME,
     WINDOW_CLOSE,
     COLUMN_WINDOW,
     COLUMN_CLOSE,
@@ -270,6 +274,8 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[WINDOW_BAR], Click, ANY, "Brings the window to the front, as every press in it does."),
     on(&[WINDOW_BAR], Escape, ANY, "Leaves the window where it is: Escape does what it does with no button down."),
     on(&[WINDOW_BYPASS], Click, ANY, "Toggles the bypass of the window's fx, on the press."),
+    on(&[WINDOW_NAME], Click, ANY, "Opens the field under the name that asks what replaces the fx where it stands, *Replace Delay with…*, and what it finds under it; pressed again, lets it go. A pedal board in a window of its own asks in the palette. On the press.")
+        .when("Its arrow after the name says it opens a list"),
     on(&[WINDOW_CLOSE], Click, ANY, "Closes the window, on the press. The fx stays."),
     on(&[COLUMN_WINDOW], Click, ANY, "Opens the fx's window and closes the column, on the press: the same panel, kept open while you go elsewhere."),
     on(&[COLUMN_CLOSE], Click, ANY, "Closes the column, on the press, as Escape does. The fx stays."),

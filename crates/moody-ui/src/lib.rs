@@ -65,6 +65,7 @@ mod properties;
 mod reaper;
 mod relink;
 mod render;
+mod replacelist;
 mod reports;
 mod scroll;
 mod settings;
@@ -118,6 +119,7 @@ pub use mixer::{
 };
 pub use relink::How;
 pub use render::{Control, Field, Named, RenderLayout};
+pub use replacelist::ReplaceListLayout;
 pub use reports::Reports;
 pub use scroll::{Axis, scrolled_views};
 pub use settings::crash_reports;

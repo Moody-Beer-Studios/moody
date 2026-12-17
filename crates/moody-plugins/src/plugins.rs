@@ -176,6 +176,9 @@ pub struct Plugins {
     /// The slots whose editor's bypass switch was pressed, once a press, since
     /// `take_editor_bypasses`.
     bypassed: Vec<FxId>,
+    /// The slots whose editor's bar chose what takes their place, and what, since
+    /// `take_editor_replaces`.
+    replaced: Vec<(FxId, String)>,
     /// Keys with ⌘ that editors in helpers did not use, since `take_editor_keys`.
     keys: Vec<String>,
     /// Presses of ⌘` (⇧⌘` backwards) in the editors of plug-ins in helpers, since
@@ -787,6 +790,7 @@ impl Plugins {
             told: HashSet::new(),
             space: 0,
             bypassed: Vec::new(),
+            replaced: Vec::new(),
             keys: Vec::new(),
             cycles: Vec::new(),
             logged: std::env::var_os(HOST_LOG_ENV).map(|_| Instant::now()),
@@ -1100,6 +1104,9 @@ impl Plugins {
                 }
                 self.space += tick.space;
                 self.bypassed.extend(std::iter::repeat_n(*id, tick.bypass as usize));
+                if let Some(kind) = tick.replace {
+                    self.replaced.push((*id, kind));
+                }
                 if let Some(place) = live.handle.editor_place() {
                     inner.places.insert(*id, place);
                 }
@@ -1757,6 +1764,12 @@ impl Plugins {
     /// press: the window bypasses them, or has them work again, as one undo step each.
     pub fn take_editor_bypasses(&mut self) -> Vec<FxId> {
         std::mem::take(&mut self.bypassed)
+    }
+
+    /// The slots whose editor's bar chose what takes their place since the last call, and
+    /// the kind chosen: the window replaces them, as one undo step each.
+    pub fn take_editor_replaces(&mut self) -> Vec<(FxId, String)> {
+        std::mem::take(&mut self.replaced)
     }
 
     /// What the host bar over the editor of slot `fx` shows: kept for one yet to open, told

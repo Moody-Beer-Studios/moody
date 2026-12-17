@@ -87,6 +87,9 @@ pub struct Tick {
     pub space: u32,
     /// Presses of the bypass switch in its editor's host bar.
     pub bypass: u32,
+    /// What was chosen in the menu under the host bar's name to take the plug-in's place:
+    /// a kind for `fx.replace`.
+    pub replace: Option<String>,
     /// Keys pressed with ⌘ in its editor window that the plug-in did not use, as the keymap
     /// writes them (`cmd+s`): Moody's own. Only from an editor in a helper process; in this
     /// one they go on to the menu bar by themselves.
@@ -683,6 +686,7 @@ impl ClapHandle {
             space: 0,
             bypass: 0,
             keys: Vec::new(),
+            replace: None,
         };
         while let Ok(change) = self.flush_changes.pop().or_else(|_| self.changes.pop()) {
             tick.param_changes.push(change);
