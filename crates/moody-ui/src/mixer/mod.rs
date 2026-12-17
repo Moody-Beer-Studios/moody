@@ -843,6 +843,19 @@ fn module_note(name: &str) -> &'static str {
     }
 }
 
+/// Moody's own instruments, as `track.add_instrument` and `fx.replace` name them.
+fn own_instruments() -> Vec<Choice> {
+    let modular = Choice::new("Modular", moody_core::board::MODULAR).noted("Moody's own: a synth patched from nodes");
+    let drums = Choice::new("Drum machine", moody_core::drums::DRUMS).noted("Moody's own: 16 pads, the Moody kit or samples");
+    let sampler = Choice::new("Sampler", moody_core::drums::SAMPLER).noted("Moody's own: one sound over the keys");
+    let piano =
+        Choice::new("Piano", moody_core::drums::PIANO).noted("Moody's own: a grand modelled from its strings, no samples");
+    let kits = moody_dsp::fx::drums::Kit::ALL[1..].iter().map(|k| {
+        Choice::new(format!("Drum machine, {}", k.title()), format!("{}:{}", moody_core::drums::DRUMS, k.name())).noted(k.about())
+    });
+    [piano, drums].into_iter().chain(kits).chain([sampler, modular]).collect()
+}
+
 /// A line for an instrument, its note led by `lead`.
 fn instrument_choice(e: moody_plugins::Effect, lead: &str) -> Choice {
     let format = e.format.map_or("", |f| f.title());
@@ -1100,20 +1113,36 @@ impl App {
             }
             ("track.add_instrument", "kind") => {
                 let none = Choice { title: "No instrument".into(), note: "records MIDI, silent".into(), value: String::new() };
-                let modular = Choice::new("Modular", moody_core::board::MODULAR).noted("Moody's own: a synth patched from nodes");
                 let sequencer = Choice::new("Modular sequencer", moody_core::board::MODULAR_SEQUENCER)
                     .noted("plays itself in the song's key, and a second Modular");
-                let drums =
-                    Choice::new("Drum machine", moody_core::drums::DRUMS).noted("Moody's own: 16 pads, the Moody kit or samples");
-                let sampler = Choice::new("Sampler", moody_core::drums::SAMPLER).noted("Moody's own: one sound over the keys");
-                let piano = Choice::new("Piano", moody_core::drums::PIANO)
-                    .noted("Moody's own: a grand modelled from its strings, no samples");
-                let kits = moody_dsp::fx::drums::Kit::ALL[1..].iter().map(|k| {
-                    Choice::new(format!("Drum machine, {}", k.title()), format!("{}:{}", moody_core::drums::DRUMS, k.name()))
-                        .noted(k.about())
-                });
-                let own = [piano, drums].into_iter().chain(kits).chain([sampler, modular, sequencer, none]);
+                let own = own_instruments().into_iter().chain([sequencer, none]);
                 Some(self.plugins.instruments().into_iter().map(|e| instrument_choice(e, "")).chain(own).collect())
+            }
+            // What takes an fx's place: an fx for an fx, an instrument for an instrument
+            // (`fx.replace` refuses the rest), the one there now said to be so.
+            ("fx.replace", "kind") => {
+                let fx = given.get("fx").and_then(Value::as_str).and_then(|f| f.parse::<FxId>().ok())?;
+                let (_, slot) = self.find_fx(fx)?;
+                let now = slot.kind.key();
+                let choices: Vec<Choice> = match moody_core::replace::plays_notes(self.session.installed(), &slot) {
+                    true => self
+                        .plugins
+                        .instruments()
+                        .into_iter()
+                        .map(|e| instrument_choice(e, ""))
+                        .chain(own_instruments())
+                        .collect(),
+                    false => {
+                        let own = [moody_core::drums::DRUMS, moody_core::drums::SAMPLER, moody_core::drums::PIANO];
+                        self.plugins
+                            .effects()
+                            .into_iter()
+                            .map(effect_choice)
+                            .filter(|c| !own.contains(&c.value.as_str()))
+                            .collect()
+                    }
+                };
+                Some(choices.into_iter().map(|c| if c.value == now { c.noted("in its place now") } else { c }).collect())
             }
             ("automation.add" | "automation.set_target", "target") => Some(self.automation_choices()),
             ("track.add_from_preset" | "track.apply_preset" | "track.remove_preset", "preset") => {

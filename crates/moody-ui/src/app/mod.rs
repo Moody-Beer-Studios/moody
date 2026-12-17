@@ -953,7 +953,15 @@ impl App {
         if id == "automation.add" || id == "automation.set_target" {
             self.describe_plugins();
         }
+        // A replaced fx's window shows the one in its place.
+        let replacing = (id == "fx.replace")
+            .then(|| args.get("fx").and_then(Value::as_str).and_then(|f| f.parse().ok()))
+            .flatten()
+            .and_then(|fx| self.replacing(fx));
         let result = self.session.run(id, args);
+        if let Some(was) = replacing.filter(|_| result.is_ok()) {
+            self.follow_replaced(was);
+        }
         // A new part that follows is shown at once, in the Follow view (`#follow`).
         let made =
             (id == "follow.new" && result.is_ok()).then(|| self.session.view().selection.items.iter().next().copied()).flatten();

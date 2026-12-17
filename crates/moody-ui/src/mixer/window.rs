@@ -225,6 +225,39 @@ impl App {
         }
     }
 
+    /// Where `fx` stands, and whether its window or editor is open: what `follow_replaced`
+    /// needs once `fx.replace` has put another in its place.
+    pub(crate) fn replacing(&self, fx: FxId) -> Option<Replacing> {
+        let (track, _) = self.find_fx(fx)?;
+        let index = super::chain_of(self, track).iter().position(|s| s.id == fx)?;
+        let editor = self.plugins.with_handle(fx, |h| h.editor_is_open()) == Some(true);
+        Some(Replacing { fx, track, index, editor })
+    }
+
+    /// After `fx.replace`: a built-in's window shows the new fx where the old one's was; an
+    /// editor that was open opens the new one's, a plug-in's once it runs.
+    pub(crate) fn follow_replaced(&mut self, was: Replacing) {
+        let Some(new) = super::chain_of(self, was.track).get(was.index).map(|s| (s.id, is_plugin(s))) else { return };
+        if new.0 == was.fx {
+            return;
+        }
+        let window = self.mixer.windows.open.iter().position(|w| w.fx == was.fx);
+        match (window, new.1) {
+            (Some(n), false) => {
+                self.mixer.windows.open[n].fx = new.0;
+                self.mixer.windows.open[n].scroll = 0.0;
+                self.out.raise_board = Some(new.0);
+            }
+            (Some(n), true) => {
+                self.mixer.windows.open.remove(n);
+                self.editors_due.push((new.0, None));
+            }
+            (None, false) if was.editor => self.open_fx_window(new.0),
+            (None, true) if was.editor => self.editors_due.push((new.0, None)),
+            (None, _) => {}
+        }
+    }
+
     pub(crate) fn close_fx_windows(&mut self) {
         self.mixer.windows.open.clear();
         self.mixer.windows.held = None;
@@ -533,4 +566,12 @@ impl App {
         let painter = ui.painter().clone();
         self.draw_fx_window(&painter, n);
     }
+}
+
+/// An fx about to be replaced: where it stands and whether its editor is open.
+pub(crate) struct Replacing {
+    fx: FxId,
+    track: Option<TrackId>,
+    index: usize,
+    editor: bool,
 }

@@ -7,6 +7,8 @@ name = "dark"
 # Surfaces: the canvas behind the lanes, the bars and header panels, and the lanes.
 bg = "#13141a"
 panel = "#242933"
+# What opens over the panels: the header's fx and io lists.
+raise = "#1b1c24"
 lane = "#151920"
 line = "#10141b"
 # A selected line of a list.

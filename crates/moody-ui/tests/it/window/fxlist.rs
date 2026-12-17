@@ -121,7 +121,7 @@ fn a_right_click_on_a_line_of_the_headers_list_opens_that_fxs_menu_as_in_the_mix
     rig.click(rig.head(0).fx.unwrap().center(), NONE);
     let row = rig.app.fx_list_layout().unwrap().rows[1].rect;
     rig.right_click(row.center(), NONE);
-    assert_eq!(rig.menu_ids(), ["fx.open_window", "fx.toggle_bypass", "fx.remove"]);
+    assert_eq!(rig.menu_ids(), ["fx.open_window", "fx.replace", "fx.toggle_bypass", "fx.remove"]);
     assert!(rig.app.fx_list_layout().is_none(), "the list makes way for the menu");
     rig.look_at("menu", rig.app.context_menu_rect().unwrap().union(rig.head(0).rect).expand(6.0));
     rig.choose("Bypass fx or turn it back on");
@@ -284,4 +284,67 @@ fn a_header_button_whose_list_is_open_shows_no_tooltip_over_it() {
     rig.click(io, NONE);
     assert!(rig.app.io_list_layout().is_some());
     assert!(!rig.tip_at(io).iter().any(|t| t.starts_with("Io:")));
+}
+
+#[test]
+fn replace_on_a_line_of_the_headers_list_puts_the_fx_chosen_in_its_place_and_its_window_follows() {
+    let mut rig = Rig::with_tracks("fx-list-replace", &["vocal"]);
+    for kind in ["compressor", "delay", "eq"] {
+        rig.on_track(0, "fx.add", json!({ "kind": kind }));
+    }
+    let chain = |rig: &Rig| rig.tracks()[0].props.fx.clone();
+    let delay = chain(&rig)[1].id;
+    rig.on_track(0, "fx.toggle_bypass", json!({ "fx": delay.to_string() }));
+    // The delay's window is open.
+    rig.click(rig.head(0).fx.unwrap().center(), NONE);
+    rig.click(rig.app.fx_list_layout().unwrap().rows[1].rect.center(), NONE);
+    assert_eq!(rig.app.fx_windows(), [delay]);
+    rig.click(rig.head(0).fx.unwrap().center(), NONE);
+    let list = rig.app.fx_list_layout().unwrap();
+    let row = list.rows[1].clone();
+    // "replace" shows in the tag's place while the pointer is on the line, before the cross.
+    rig.move_to(list.rows[0].rect.center(), NONE);
+    assert!(!rig.texts_in(row.rect).iter().any(|t| t == "replace"));
+    rig.move_to(row.rect.center(), NONE);
+    assert!(rig.texts_in(row.rect).iter().any(|t| t == "replace"));
+    assert!(row.replace.right() < row.remove.left() && row.rect.contains_rect(row.replace));
+    rig.move_to(row.replace.center(), NONE);
+    rig.look_at("replace", list.rect.expand(6.0));
+
+    // It asks in the palette, the list makes way, and the choice takes the delay's place.
+    rig.click(row.replace.center(), NONE);
+    assert!(rig.app.fx_list_layout().is_none());
+    let notes = rig.app.palette_notes().expect("the palette asks");
+    let titles = rig.app.palette_choices().unwrap();
+    let delay_line = titles.iter().position(|t| t == "Delay").unwrap();
+    assert!(notes[delay_line].contains("in its place now"), "{:?}", notes[delay_line]);
+    assert!(!titles.iter().any(|t| t == "Piano"), "an fx is replaced by an fx");
+    rig.text("Tape");
+    rig.key(Key::Enter, NONE);
+    let after = chain(&rig);
+    let names: Vec<_> = after.iter().map(|s| s.kind.key()).collect();
+    assert_eq!(names, ["compressor", "tape", "eq"]);
+    assert!(after[1].bypass, "it keeps the bypass");
+    assert_eq!(rig.app.fx_windows(), [after[1].id], "the delay's window shows the tape");
+    // One undo step brings the delay back.
+    rig.key(Key::Z, CMD);
+    assert_eq!(chain(&rig)[1].id, delay);
+}
+
+#[test]
+fn an_instrument_is_offered_only_instruments_to_replace_it() {
+    let mut rig = Rig::with_tracks("fx-list-replace-instrument", &["keys"]);
+    rig.on_track(0, "fx.add", json!({ "kind": "piano" }));
+    let list = |rig: &mut Rig| {
+        rig.click(rig.head(0).fx.unwrap().center(), NONE);
+        rig.app.fx_list_layout().unwrap()
+    };
+    let row = list(&mut rig).rows[0].clone();
+    rig.move_to(row.rect.center(), NONE);
+    rig.click(row.replace.center(), NONE);
+    let titles = rig.app.palette_choices().expect("the palette asks");
+    assert!(titles.iter().any(|t| t == "Drum machine") && !titles.iter().any(|t| t == "EQ"), "{titles:?}");
+    rig.text("Drum machine");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.tracks()[0].props.fx[0].kind.key(), "drums");
 }
