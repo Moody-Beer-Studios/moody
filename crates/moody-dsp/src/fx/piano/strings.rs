@@ -53,9 +53,8 @@ impl Sweep<'_> {
                     q[usize::from(m.slot)] = slope;
                 }
             }
-            let b = m.x * m.bridge;
-            sum += b;
-            output += b * m.pickup;
+            sum += m.x * m.bridge;
+            output += m.x * m.out;
         }
         (sum, output)
     }
@@ -118,7 +117,8 @@ struct Mode {
     v: f64,
     full: Rotation,
     bridge: f64,
-    pickup: f64,
+    /// What is heard of the mode: for a mode at the bridge, its bridge force times its pickup.
+    out: f64,
     damper: f64,
     // v4: what the nonlinear string needs to know about each mode.
     wire: u8,
@@ -233,6 +233,11 @@ pub(crate) struct Course {
 
 impl Course {
     pub fn new(design: Scale, cfg: &Config) -> Self {
+        // SCRATCH: a line `midi 0 B ...` sets the inharmonicity.
+        let mut design = design;
+        if let Some(t) = scratch_table(design.midi, 0) {
+            design.inharmonicity = t[0];
+        }
         let k = f64::from(design.midi);
         let dt = 1. / cfg.sample_rate as f64;
         let mut modes = Vec::new();
@@ -280,11 +285,20 @@ impl Course {
             };
             let gain = super::regulation::PICKUP[idx].get(n - 1).copied().unwrap_or(1.);
             // SCRATCH: per-partial table from PIANO_TABLE (midi n gain_db loss_scale)
-            let (tg, tl) = scratch_table(design.midi, n);
-            let loss = loss * tl;
-            let radiation = radiation * tl;
+            // SCRATCH: `tab` = gain dB, fast dB/s, slow dB/s, afterglow dB re the start.
+            let tab = scratch_table(design.midi, n);
             let pickup = pickup * gain;
-            let trim = super::trim::TRIM[idx].get(n - 1).copied().unwrap_or(1.) * tg;
+            let mut trim = super::trim::TRIM[idx].get(n - 1).copied().unwrap_or(1.);
+            let (mut loss, mut radiation, mut pickup) = (loss, radiation, pickup);
+            if let Some(t) = tab {
+                // The fast stage is all that leaves the wire: its own loss and what the bridge takes.
+                let fast = t[1] / 8.686;
+                let keep = (0.8 * fast / radiation).min(1.);
+                pickup /= keep.sqrt();
+                radiation *= keep;
+                loss = fast - radiation;
+                trim *= 10f64.powf(t[0] / 20.);
+            }
             if (300.0..3000.).contains(&freq) || n == 1 {
                 // Output per metre of slope at the bridge, to scale the longitudinal force.
                 let per_q = (2. * radiation / design.wires as f64).sqrt() * pickup * mass.sqrt() * TAU * freq;
@@ -295,7 +309,7 @@ impl Course {
             // The first four partials have a second, more weakly radiating
             // transverse polarisation. Project the hammer onto both axes.
             // A small frequency split produces a slow transfer into the tail.
-            let axes = if n <= 4 { 2 } else { 1 };
+            let axes = if n <= 4 || tab.is_some() { 2 } else { 1 };
             let scatter = unison_scatter(design.midi, n, design.wires);
             let skew = 0.30 + 0.056 * (k * 1.7).sin();
             for axis in 0..axes {
@@ -307,12 +321,28 @@ impl Course {
                 } else {
                     skew.cos()
                 };
-                let bridge = if lateral { bridge * 0.32 } else { bridge };
-                let loss = if lateral { loss * 0.82 } else { loss };
-                let split = if lateral { split_scale * (0.68 + 0.05 * k.sin()) * (1731. / f).min(4.0) } else { 0. };
+                // With the table the second polarisation is the afterglow: it does not pull at
+                // the bridge, fades at its own slow rate and is heard at its own level.
+                let out = match tab {
+                    Some(t) if lateral => bridge * pickup * trim * 10f64.powf(t[3] / 20.) * skew.cos() / skew.sin(),
+                    _ => bridge * if lateral { 0.32 } else { 1. } * pickup * trim,
+                };
+                let bridge = match tab {
+                    Some(_) if lateral => 0.,
+                    _ if lateral => bridge * 0.32,
+                    _ => bridge,
+                };
+                let loss = match tab {
+                    Some(t) if lateral => t[2] / 8.686,
+                    _ if lateral => loss * 0.82,
+                    _ => loss,
+                };
+                // With the table the two stages stay in step: apart in pitch they would cancel where they cross.
+                let split = if lateral && tab.is_none() { split_scale * (0.68 + 0.05 * k.sin()) * (1731. / f).min(4.0) } else { 0. };
                 for (j, dev) in deviations.iter().take(design.wires).enumerate() {
                     let nn = (n * n) as f64;
-                    let stiff = ((1. + b * stiffness[j] * nn) / (1. + b * nn) * (1. + b) / (1. + b * stiffness[j])).sqrt();
+                    let wire_b = if tab.is_some() { 1. } else { stiffness[j] };
+                    let stiff = ((1. + b * wire_b * nn) / (1. + b * nn) * (1. + b) / (1. + b * wire_b)).sqrt();
                     let hz = freq * stiff * 2f64.powf((dev * width + split + cfg.unison * scatter[j]) / 1200.);
                     let reach = projection * (-0.5 * (a * footprint).powi(2)).exp() / mass.sqrt();
                     voices.push(Voice {
@@ -340,7 +370,7 @@ impl Course {
                         v: 0.,
                         full: Rotation::new(hz, loss, dt),
                         // The trim shapes what is heard of the partial, not the phantoms it drives.
-                        pickup: pickup * trim,
+                        out: out * (1. + 0.017 * (j as f64 - 1.)),
                         bridge: bridge * (1. + 0.017 * (j as f64 - 1.)),
                         damper,
                     });
@@ -891,19 +921,20 @@ mod tests {
 }
 
 // SCRATCH only, never committed.
-fn scratch_table(midi: u8, n: usize) -> (f64, f64) {
+/// Lines `midi n gain_db fast_db_per_s slow_db_per_s afterglow_db`.
+fn scratch_table(midi: u8, n: usize) -> Option<[f64; 4]> {
     use std::sync::OnceLock;
-    static T: OnceLock<Vec<(u8, usize, f64, f64)>> = OnceLock::new();
+    static T: OnceLock<std::collections::HashMap<(u8, usize), [f64; 4]>> = OnceLock::new();
     let t = T.get_or_init(|| {
-        let Ok(p) = std::env::var("PIANO_TABLE") else { return vec![] };
+        let Ok(p) = std::env::var("PIANO_TABLE") else { return Default::default() };
         std::fs::read_to_string(p)
             .unwrap_or_default()
             .lines()
             .filter_map(|l| {
-                let v: Vec<&str> = l.split_whitespace().collect();
-                Some((v.first()?.parse().ok()?, v.get(1)?.parse().ok()?, v.get(2)?.parse().ok()?, v.get(3)?.parse().ok()?))
+                let v: Vec<f64> = l.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+                (v.len() >= 6).then(|| ((v[0] as u8, v[1] as usize), [v[2], v[3], v[4], v[5]]))
             })
             .collect()
     });
-    t.iter().find(|e| e.0 == midi && e.1 == n).map_or((1., 1.), |e| (10f64.powf(e.2 / 20.), e.3))
+    t.get(&(midi, n)).copied()
 }

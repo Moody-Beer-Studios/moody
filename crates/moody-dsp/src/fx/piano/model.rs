@@ -51,7 +51,7 @@ impl Default for Config {
             sample_rate: 48000,
             a4: 440.,
             hardness: 1.,
-            unison: 1.0,
+            unison: std::env::var("PIANO_UNISON").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
             coupling: 0.19,
             board_thickness_mm: 8.5,
             mechanical: 1.,
