@@ -133,6 +133,7 @@ function render() {
       <div class="arrange" data-zone="arrange">
         ${globalsHTML()}
         <div class="rows" data-zone="arrange">${rowsHTML()}</div>
+        ${pinnedHTML()}
         ${hidden ? `<div class="foot" data-act="setall">${hidden} hidden${T.some(t => !isShown(t) && t.arm) ? ' · <span style="color:var(--armed)">armed</span>' : ''}${S.set ? ` · ${esc(S.set)}` : ''}<span class="r">Show all</span></div>` : ''}
         <div class="playhead"></div>
       </div>${renderSide()}</div>
@@ -182,4 +183,4 @@ function applyLayout(k) {
   S.msg = `Layout: ${L.name}`;
 }
 function layoutChip() { const L = LAYOUTS[S.layout]; return `<button class="pc lay" data-act="laymenu" ${tip('Layout — what is open, where, and which headers', '', 'view.layout')}>${ic('layout', 's12')}${L.name}${layChanged() ? '<small> · changed</small>' : ''}</button>`; }
-const headMenu = () => [{ h: 'Headers show' }, ...['record', 'mix', 'compact'].map(p => ({ n: (S.hpreset === p ? '✓ ' : '') + cap(p), act: 'hpreset', v: p }))];
+const headMenu = () => [{ h: 'Rows' }, ...[['record', 'Two lines (48)'], ['compact', 'One line (24)']].map(([p, n]) => ({ n: ((S.hpreset === p || (p === 'record' && S.hpreset === 'mix')) ? '✓ ' : '') + n, act: 'hpreset', v: p }))];

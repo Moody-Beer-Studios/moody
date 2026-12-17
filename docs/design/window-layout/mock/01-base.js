@@ -246,7 +246,7 @@ function rowsShown() { const out = []; for (const t of T) { if (!isShown(t)) con
 const firstSel = () => T.find(t => S.sel.has(t.id)) || null;
 const anySolo = () => T.some(t => t.solo);
 const audible = t => !t.mute && (!anySolo() || t.solo || children(t.id).some(c => c.solo) || (t.parent && byId(t.parent).solo) || t.id === 'fx');
-const rowH = () => S.hpreset === 'compact' || !S.header.second.some(p => p.on) ? 30 : 50;
+const rowH = () => S.hpreset === 'compact' ? 24 : 48; // the header's heights snap to 24, 48 and 68; 48 is two lines
 const on = (bucket, id) => bucket.some(p => p.id === id && p.on);
 function toast(msg) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg; win.appendChild(d); setTimeout(() => d.remove(), 1800); }
 function focusWin() { try { win.focus({ preventScroll: true }); } catch (e) { win.focus(); } }

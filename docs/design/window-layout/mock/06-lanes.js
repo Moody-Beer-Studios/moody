@@ -23,10 +23,12 @@ function xfade(x, C, a, b, y0, h, hot) {
 // One item: body, content, name with what was done to it, and the zone under the pointer
 function drawItem(x, C, it, a, b, y0, h, c, o = {}) {
   const X0 = C.bx(a), X1 = C.bx(b) - 1; if (X1 < 0 || X0 > C.W) return;
-  const T0 = y0 + 2, B0 = y0 + h - 3, w = X1 - X0, quiet = it.mute || o.muted ? .4 : 1, hot = S.hot && S.hot.it === it ? S.hot.zone : null, s = clamp(h / 40, .6, 1);
-  x.fillStyle = c; x.globalAlpha = (o.fill ?? (it.sel ? C.fill + .18 : C.fill)) * quiet; x.beginPath(); x.roundRect(X0, T0, w, B0 - T0, o.lane ? 3 : 4); x.fill(); x.globalAlpha = 1;
+  const T0 = y0 + 2, B0 = y0 + h - 3, w = X1 - X0, grey = !o.lane && (it.mute || o.muted), quiet = grey ? .64 : 1, hot = S.hot && S.hot.it === it ? S.hot.zone : null, s = clamp(h / 40, .6, 1);
+  if (grey) c = C.faint; // a muted item, or one on a muted track, goes grey (PR 258)
+  x.fillStyle = c; x.globalAlpha = (o.fill ?? (it.sel ? C.fill + .18 : C.fill)) * quiet; x.beginPath(); x.roundRect(X0, T0, w, B0 - T0, 3); x.fill(); x.globalAlpha = 1;
+  if (!o.lane) { x.strokeStyle = c; x.globalAlpha = .62 * quiet; x.lineWidth = 1; x.beginPath(); x.roundRect(X0 + .5, T0 + .5, w - 1, B0 - T0 - 1, 3); x.stroke(); x.globalAlpha = 1; }
   const marks = [it.label, it.offline && 'offline', o.frozen && 'frozen', it.rev && 'reversed', it.rendered && 'rendered', it.ratio && it.ratio !== 1 ? '×' + it.ratio.toFixed(2) : (it.warp && it.warp.length ? 'warped' : '')].filter(Boolean).join(' · ');
-  const label = !o.nolabel && w > 48 && h > 30 && marks, top = T0 + (label ? 12 : 2), bot = B0 - 1;
+  const strip = !o.lane && h >= 40, label = !o.nolabel && w > 48 && strip && marks, top = T0 + (strip ? 15 : 2), bot = B0 - 1;
   x.save(); x.beginPath(); x.rect(X0, T0, w, B0 - T0); x.clip();
   if (o.midi) { const N = notesOf(o.midi, it), ps = N.map(n => n.p), lo = Math.min(...ps), span = Math.max(12, Math.max(...ps) - lo + 1), nh = clamp((bot - top) / span, 1.5, 6);
     N.forEach(n => { if (n.s >= (b - a) * 4) return; x.fillStyle = c; x.globalAlpha = (.35 + .65 * n.v / 127) * quiet * (n.mute ? .35 : 1); x.fillRect(X0 + n.s / 4 * PXB, bot - nh - (n.p - lo) / span * (bot - top - nh), Math.max(2, n.d / 4 * PXB - 1), nh); }); x.globalAlpha = 1; }
@@ -34,7 +36,8 @@ function drawItem(x, C, it, a, b, y0, h, c, o = {}) {
   if (it.offline) { x.strokeStyle = C.clip; x.globalAlpha = .55; x.lineWidth = 1; x.beginPath(); for (let k = X0 - h; k < X1; k += 7) { x.moveTo(k, B0); x.lineTo(k + h, T0); } x.stroke(); x.globalAlpha = 1; }
   if (S.transients && !o.midi && !o.lane) for (let n = 1; n < (b - a) * 2; n++) { const tx = C.bx(a + n / 2 + (hsh(it.seed, n) - .5) * .12); x.fillStyle = C.text; x.globalAlpha = .55; x.fillRect(tx, T0, 1, B0 - T0); x.beginPath(); x.moveTo(tx - 3, T0); x.lineTo(tx + 3.5, T0); x.lineTo(tx + .5, T0 + 4); x.fill(); x.globalAlpha = 1; }
   (it.warp || []).forEach(wb => { const wx = C.bx(it.a + wb); x.fillStyle = C.acc; x.fillRect(wx - .75, T0, 1.5, B0 - T0); x.fillRect(wx - 3, B0 - 6, 6, 6); });
-  if (label) { x.font = '500 10px Inter, sans-serif'; const tw = Math.min(w - 8, x.measureText(marks).width + 6); x.fillStyle = C.lane; x.globalAlpha = .55; x.fillRect(X0 + 3, T0 + 1, tw, 12); x.globalAlpha = 1; x.fillStyle = it.mute ? C.dim : C.text; x.globalAlpha = .9; x.fillText(marks, X0 + 5, T0 + 10.5); x.globalAlpha = 1; }
+  if (strip) { x.fillStyle = c; x.globalAlpha = .33 * quiet; x.fillRect(X0, T0, w, 13); x.globalAlpha = 1; } // the name strip, from 40 high
+  if (label) { x.font = '600 10px Inter, sans-serif'; x.fillStyle = C.text; x.globalAlpha = grey ? .7 : 1; x.fillText(marks, X0 + 6, T0 + 10); x.globalAlpha = 1; }
   if (hot && hot !== 'body') { x.fillStyle = C.lit; const z = { trimL: [X0, T0, 6, B0 - T0], trimR: [X1 - 6, T0, 6, B0 - T0], fadeIn: [X0, T0, Math.max(14 * s, it.fi * PXB), 12 * s], fadeOut: [X1 - Math.max(14 * s, it.fo * PXB), T0, Math.max(14 * s, it.fo * PXB), 12 * s], gain: [X0 + w * .3, T0, w * .4, 9 * s] }[hot]; if (z) x.fillRect(...z); }
   if (hot === 'fadeIn' || hot === 'fadeOut' || (S.hot && S.hot.it === it && ((S.hot.b - it.a < it.fi) || (it.b - S.hot.b < it.fo)))) { // a fade's curve shows only while the pointer is over its stretch
     x.strokeStyle = C.text; x.globalAlpha = .7; x.lineWidth = 1; x.beginPath();
@@ -45,8 +48,8 @@ function drawItem(x, C, it, a, b, y0, h, c, o = {}) {
   }
   x.restore();
   if (it.offline) { x.strokeStyle = C.clip; x.lineWidth = 1; x.beginPath(); x.roundRect(X0 + .5, T0 + .5, w - 1, B0 - T0 - 1, 4); x.stroke(); }
-  if (o.frozen) { x.strokeStyle = C.frozen; x.lineWidth = 1.5; x.beginPath(); x.roundRect(X0 + .75, T0 + .75, w - 1.5, B0 - T0 - 1.5, 4); x.stroke(); }
-  if (it.sel) { x.strokeStyle = C.acc; x.lineWidth = 1; x.beginPath(); x.roundRect(X0 + .5, T0 + .5, w - 1, B0 - T0 - 1, o.lane ? 3 : 4); x.stroke(); }
+  if (o.frozen) { x.save(); x.beginPath(); x.roundRect(X0, T0, w, B0 - T0, 3); x.clip(); x.strokeStyle = C.hatch; x.lineWidth = 2; x.beginPath(); for (let k = X0 - h; k < X1; k += 6) { x.moveTo(k, B0); x.lineTo(k + (B0 - T0), T0); } x.stroke(); x.restore(); } // frozen: stripes
+  if (it.sel) { x.strokeStyle = C.acc; x.lineWidth = 1; x.beginPath(); x.roundRect(X0 + .5, T0 + .5, w - 1, B0 - T0 - 1, 3); x.stroke(); }
   cmItemPins(x, C, it, X0, X1, T0, B0, o.lane);
   if (drag && drag.kind === 'item' && drag.it === it && (drag.zone === 'gain' || drag.zone === 'stretch')) { const txt = drag.zone === 'gain' ? (it.gain > 0 ? '+' : it.gain < 0 ? '−' : '') + Math.abs(it.gain).toFixed(1) + ' dB' : '×' + (it.ratio || 1).toFixed(2);
     x.font = '500 11px "JetBrains Mono", monospace'; const tw = x.measureText(txt).width + 10, lx = drag.zone === 'gain' ? X0 + w / 2 - tw / 2 : X1 + 6; x.fillStyle = C.panel; x.fillRect(lx, T0 + 12, tw, 16); x.strokeStyle = C.acc; x.lineWidth = 1; x.strokeRect(lx + .5, T0 + 12.5, tw - 1, 15); x.fillStyle = C.text; x.fillText(txt, lx + 5, T0 + 24); }
@@ -62,9 +65,12 @@ function drawRow(x, C, r) {
     return;
   }
   if (t.kind === 'click') { x.fillStyle = c; for (let b = Math.floor(S.viewStart); bx(b) < W; b++) for (let q = 0; q < 4; q++) { x.globalAlpha = q ? .35 : .8; x.fillRect(Math.round(bx(b + q / 4)), y0 + h * (q ? .38 : .28), 1.5, h * (q ? .24 : .44)); } x.globalAlpha = 1; return; }
-  if (t.kind === 'folder') { // an overview: a line per track inside, wherever it has something
-    children(t.id).forEach((ch, k) => { x.fillStyle = col(`--t${ch.c}`); (LANES[ch.id] ? COMP[ch.id].map(p => [p[0], p[1]]) : (ITEMS[ch.id] || []).map(i => [i.a, i.b])).forEach(([a, b]) => x.fillRect(bx(a), y0 + h * .35 + k * 5, bx(b) - bx(a) - 2, 2)); });
-    x.fillStyle = c; x.globalAlpha = .08; x.fillRect(bx(2), y0 + 2, bx(26.2) - bx(2), h - 5); x.globalAlpha = 1; return; }
+  if (t.kind === 'folder') { // a band per block of what its tracks hold (PR 258); touching blocks stay apart
+    const spans = children(t.id).flatMap(ch => LANES[ch.id] ? COMP[ch.id].map(p => [p[0], p[1]]) : (ITEMS[ch.id] || []).map(i => [i.a, i.b])).sort((p, q) => p[0] - q[0]), m = [];
+    for (const [a, b] of spans) { const l = m[m.length - 1]; if (l && a < l[1] - 1e-6) l[1] = Math.max(l[1], b); else m.push([a, b]); }
+    const bh = Math.max(4, h * .2), by = y0 + (h - 1 - bh) / 2;
+    m.forEach(([a, b]) => { const X0 = bx(a), X1 = bx(b) - 2; x.fillStyle = c; x.globalAlpha = .47; x.fillRect(X0, by, X1 - X0, bh); x.globalAlpha = 1; x.fillRect(X0, by, 2, bh); x.fillRect(X1 - 2, by, 2, bh); });
+    return; }
   if (LANES[t.id]) { // the comp: what plays, a piece per stretch
     const L = LANES[t.id], open = S.lanesOpen.has(t.id), aud = L.find(l => l.aud);
     if (aud) { aud.items.forEach(it => drawItem(x, C, it, it.a, it.b, y0, h, open ? col(`--t${aud.c}`) : c, { nolabel: true, fill: C.fill })); return; }
@@ -97,10 +103,10 @@ function drawLanes() {
   const rowsEl = win.querySelector('.rows'), W = rowsEl.clientWidth - parseInt(getComputedStyle(win).getPropertyValue('--hw')), gh0 = S.ghost ? rowH() : 0, H = Math.max(L.total + gh0, rowsEl.clientHeight), dpr = window.devicePixelRatio || 1;
   cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px';
   const x = cv.getContext('2d'); x.scale(dpr, dpr);
-  const C = { W, lane: col('--lane'), bg: col('--bg'), line: col('--line'), bar: col('--barline'), beat: col('--beatline'), acc: col('--accent'), text: col('--text'), dim: col('--dim'), faint: col('--faint'), armed: col('--armed'), clip: col('--clip'), frozen: col('--frozen'), xf: col('--xfade'), lit: col('--lit'), panel: col('--panel'), fill: parseFloat(col('--itemfill')), bx: b => (b - S.viewStart) * PXB };
+  const C = { W, lane: col('--lane'), bg: col('--bg'), line: col('--line'), bar: col('--barline'), beat: col('--beatline'), acc: col('--accent'), text: col('--text'), dim: col('--dim'), faint: col('--faint'), armed: col('--armed'), clip: col('--clip'), frozen: col('--frozen'), xf: col('--xfade'), lit: col('--lit'), panel: col('--panel'), fill: parseFloat(col('--itemfill')), lanesel: col('--lanesel'), hatch: col('--hatch'), bx: b => (b - S.viewStart) * PXB };
   const bx = C.bx;
   x.fillStyle = C.bg; x.fillRect(0, 0, W, H);
-  L.forEach(r => { x.fillStyle = r.kind === 'newtake' ? C.bg : C.lane; x.fillRect(0, r.y, W, r.h - 1); x.fillStyle = C.line; x.fillRect(0, r.y + r.h - 1, W, 1); });
+  L.forEach(r => { x.fillStyle = r.kind === 'newtake' ? C.bg : C.lane; x.fillRect(0, r.y, W, r.h - 1); if (r.kind === 'track' && S.sel.has(r.t.id)) { x.fillStyle = C.lanesel; x.fillRect(0, r.y, W, r.h - 1); } x.fillStyle = C.line; x.fillRect(0, r.y + r.h - 1, W, 1); });
   for (let b = Math.floor(S.viewStart); bx(b) < W; b++) for (let q = 0; q < 4; q++) { x.fillStyle = q ? C.beat : C.bar; x.fillRect(Math.round(bx(b + q / 4)), 0, 1, L.total); }
   const R = S.range; if (R && R.on && R.b > R.a) { x.fillStyle = C.acc; x.globalAlpha = .12; x.fillRect(bx(R.a), 0, bx(R.b) - bx(R.a), L.total); x.globalAlpha = .6; x.fillRect(bx(R.a), 0, 1, L.total); x.fillRect(bx(R.b), 0, 1, L.total); x.globalAlpha = 1; }
   L.forEach(r => { x.save(); x.beginPath(); x.rect(0, r.y, W, r.h); x.clip(); drawRow(x, C, r); x.restore(); });

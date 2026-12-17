@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Published as Version 260 on 2026-12-17 (`#replace`: no note after a replace, in the track controls and the card; 257: `#replace` shown in the new track controls).
+Published as Version 261 on 2026-12-17 (every mock wears the track header as built: line one name, M S R, pan and level; line two fx, io, automation; Master and Monitor pinned; items, folders and the palette as the app has them; `#headers` rewritten; 260: `#replace` without the note after a replace; 258: `#autoedit`).
 
 The artifact is the source of truth for the design. Comments made on it in Claude Desktop fix it
 there, so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
