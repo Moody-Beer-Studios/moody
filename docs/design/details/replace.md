@@ -1,0 +1,42 @@
+# Replace an fx where it stands
+
+Proposed on the design page, `#replace` (2026-12-17, after Beer found there is no way to replace an existing fx
+directly: today it takes *Add fx*, a drag up the chain and the old one's cross). Mock part
+`window-layout/mock/34-replace.js`, demos `replacemenu`, `replacechoose`, `replacewin` and `replaceinst`.
+
+## What it is
+
+- *Replace…* in an fx's right-click menu, after *Open its window*: the header's fx list, the inspector, a mixer
+  strip's slot, the master's and the monitor's chains (all share the menu `FX` in `context.rs`). An instrument's
+  line says *Replace instrument…*. A pedal board's menu (`BOARD`) has it too.
+- The name in an fx window's bar (a built-in's window and the host bar over a plug-in's editor) is a button with a
+  small down arrow: a click opens the same choice. The window stays where it is and shows the new fx.
+- The choice is the palette in choose mode, headed *Replace Delay on Vocal with*: the list of `fx.add`'s `kind`
+  (effects for an effect, instruments for an instrument), the one in place marked *in its place now* and
+  highlighted to start with. Choosing it again changes nothing.
+- The new slot takes the old one's index and its `bypass`; it starts at its defaults (a new `FxId`). The old one's
+  automation rows go (`drop_targets`, as `fx.remove`). One undo step, *Replace Delay with Tape echo*; ⌘Z brings
+  back the old slot whole (kind, params, plug-in state, file, board, pads) and its automation.
+- An instrument is replaced only by an instrument: the track's `midi_in` and drum map stay (`insert_fx` sets them
+  only when there is none). A Drum machine replaced by another instrument: its pads go with it, the drum map stays.
+- The palette also has *Replace fx…* (`fx.replace`): which fx of the selected track, then what takes its place.
+
+## In the code
+
+Nothing yet. The actions are in `moody-core/src/mix.rs` (`fx.add` → `add_fx`/`insert_fx`, `fx.remove`, `find_fx`,
+`chain_of`, `set_chain`); the kinds offered are `Mixer::choices(("fx.add", "kind"))` in `moody-ui/src/mixer/mod.rs`.
+The fx menu is `FX`/`BOARD` in `moody-ui/src/context.rs`; the lines are drawn and pressed in `fxlist.rs` (header list
+and inspector) and `mixer/press.rs` (strips). A built-in window's bar is in `mixer/window.rs`, the plug-in host bar
+in `window/mac.rs`.
+
+## To build
+
+- `fx.replace` (`fx`, `kind`): in one transaction, the slot at `fx`'s index becomes `FxSlot::new(kind)` with the old
+  `bypass`; `drop_targets` for the old id; refused when an effect would replace an instrument or the other way, and
+  for a frozen track (as `fx.add` is). The palette's `kind` choices for it are `fx.add`'s, filtered to the old
+  one's sort, the old one noted.
+- *Replace…* in `FX` and `BOARD`; the name in a window's bar a place in the table of gestures (`gestures/panels.rs`,
+  a click), opening the palette for `fx.replace` with `fx` given. The open window follows the new id.
+- The rig: replacing the second of three fx leaves three, the new kind second, its bypass as the old one's; the old
+  one's automation rows are gone and ⌘Z brings back the old slot with its parameters and rows; an instrument offered
+  only instruments, the track's MIDI input kept; the window's name opens the palette and the window shows the new fx.

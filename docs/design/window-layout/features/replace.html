@@ -1,0 +1,19 @@
+<article data-area="Sound and fx" data-status="proposal" data-date="2026-12-17">
+<h1>Replace an fx where it stands</h1>
+<p class="line">Swap one fx for another in one go: the new one takes the old one's place in the chain, instead of adding it, dragging it up and removing the old.</p>
+<div class="tries"><button class="chipbtn" data-demo="replacemenu">Right click on an fx</button><button class="chipbtn" data-demo="replacechoose">Choosing what takes its place</button><button class="chipbtn" data-demo="replacewin">From the fx's window</button><button class="chipbtn" data-demo="replaceinst">An instrument</button></div>
+<div class="what"><ul>
+<li><b>Replace…</b> in the right-click menu of an fx, wherever a chain is listed: the header's fx list, the inspector and a mixer strip's slot (and the master's and the monitor's chains). An instrument's menu has <i>Replace instrument…</i>.</li>
+<li><b>In the fx's window</b>, its name in the bar is a button with a small arrow: a click opens the same choice. The window stays open and shows what took its place, so sounds can be tried one after another while listening.</li>
+<li><b>The choice</b> is the palette's, as <i>Add fx</i> has it: built-ins first, then the plug-ins, typed to narrow; the one in place now is marked and chosen to start with. An instrument is replaced only by an instrument, so the notes, the MIDI the track hears and the drum map stay.</li>
+<li><b>What the new fx keeps</b>: its place in the chain, and whether it is bypassed. It starts at its own defaults. The old one's automation rows go with it, as when it is removed.</li>
+<li><b>One undo step</b>, <i>Replace Delay with Tape echo</i>: ⌘Z brings back the old fx as it was, its settings, its plug-in's state and its automation.</li>
+<li>In the palette as <i>Replace fx…</i> too, for the selected track: which fx, then what takes its place.</li>
+</ul></div>
+<h2>Decided</h2><ul class="decided"></ul>
+<h2>Open questions</h2><ul class="todo">
+<li>Between built-ins that share a parameter (Delay to Tape echo: time, feedback, mix), carry its value and its automation over to the new one? Suggested: yes, where the name and the unit are the same; everything else starts at its defaults.</li>
+<li>A quicker gesture as well, such as ⌥ on a line's name opening the choice right there, or only the menu and the window's name?</li>
+<li>With several tracks selected, replace the same fx on all of them (an EQ by another EQ on every vocal), or always one at a time?</li>
+</ul>
+</article>
