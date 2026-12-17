@@ -37,6 +37,7 @@ pub mod retakes;
 mod reverse;
 mod ripple;
 mod session;
+mod silence;
 mod states;
 mod store;
 mod takes;

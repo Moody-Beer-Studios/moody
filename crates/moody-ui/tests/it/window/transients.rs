@@ -120,6 +120,36 @@ fn split_at_transients_from_the_items_menu() {
 }
 
 #[test]
+fn remove_silence_from_the_items_menu_and_the_tracks() {
+    // A hit every second from 0.3 s, each dying away within a tenth of one.
+    let mut rig = Rig::open("remove-silence", vec![hits_wav("remove-silence.wav", 0.6, 1.0)]);
+    rig.analysed();
+    let whole = rig.items(0)[0].clone();
+    rig.look_at("before", rig.row_rect(0));
+    rig.click(rig.at(whole.start + 1.0, 0, 0.6), NONE);
+    rig.right_click(rig.at(whole.start + 1.0, 0, 0.6), NONE);
+    rig.choose("Remove silence from items");
+    let pieces = rig.items(0);
+    let starts: Vec<f64> = pieces.iter().map(|i| i.start - whole.start).collect();
+    assert_eq!(pieces.len(), 4, "a piece for each hit: {starts:?}");
+    for (piece, hit) in pieces.iter().zip([0.3, 1.3, 2.3, 3.3]) {
+        let (from, to) = (piece.start - whole.start, piece.end() - whole.start);
+        assert!(from <= hit && hit - from < 0.05 && to - hit < 0.4, "{hit} s is kept, with little around it: {from}..{to}");
+    }
+    rig.look_at("after", rig.row_rect(0));
+    assert_eq!(rig.undo_title().as_deref(), Some("Remove silence from items"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.items(0).len(), 1);
+
+    // From the track's own menu, without an item selected.
+    rig.key(Key::Escape, NONE);
+    rig.right_click(rig.head(0).name.center(), NONE);
+    rig.choose("Remove silence from tracks");
+    assert_eq!(rig.items(0).len(), 4);
+    assert_eq!(rig.undo_title().as_deref(), Some("Remove silence from tracks"));
+}
+
+#[test]
 fn option_cuts_between_notes_and_with_snap_off_exactly_at_the_pointer() {
     // Hits every half second from 0.55 s: each 50 ms after a beat at 120 bpm.
     let mut rig = Rig::open("split-between-notes", vec![hits_from("split-between-notes.wav", 0.6, 0.55, 0.5)]);
