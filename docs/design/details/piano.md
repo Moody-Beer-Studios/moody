@@ -26,6 +26,10 @@ credits them.
   touch; soft treble blows lose less brightness; and the bridge return (`acoustics::Bridge`): the board's modes
   and the duplex drive the wires back, so open strings take up sound after a strike. Its wider sympathetic set
   (16 modes a wire), felt memory and hysteresis were left out: costly or under hearing.
+- The bass, against the Salamander Grand (issue #276, worked on with ChatGPT): in the wound pairs (G1–B2) each partial
+  from the second up has its own extra detune between the two wires (`unison_scatter`, ±0.35–0.9 cents, fixed per key
+  and partial, summing to zero), so the beats no longer sweep down through the partials like a flanger. Single wires
+  and the plain trichords are as before.
 - Pedals: CC 64 sustain (continuous), CC 66 sostenuto, CC 67 soft (una corda). Lifted dampers let open strings
   take up the sound of the others.
 
