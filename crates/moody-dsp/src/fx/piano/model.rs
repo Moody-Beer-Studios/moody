@@ -1,7 +1,7 @@
 //! The instrument: 88 courses of wires, the room and the microphones. Built off the audio
 //! thread; `midi` and `render` never allocate. The setters at the end change what can
 //! change while it plays.
-use super::acoustics::Acoustics;
+use super::acoustics::{Acoustics, Bridge};
 use super::scale::Scale;
 use super::strings::Course;
 
@@ -99,6 +99,7 @@ pub(super) struct Piano {
     soft: bool,
     sostenuto: bool,
     shared: f64,
+    bridge: Bridge,
 }
 impl Piano {
     pub fn new(config: Config) -> Result<Self, &'static str> {
@@ -106,13 +107,23 @@ impl Piano {
             return Err("invalid piano, microphone or room parameters");
         }
         let keys = (21..=108).map(|k| Course::new(Scale::grand(k, config.a4).expect("validated scale"), &config)).collect();
-        Ok(Self { config, keys, space: Acoustics::new(&config), sustain: 0., soft: false, sostenuto: false, shared: 0. })
+        Ok(Self {
+            config,
+            keys,
+            space: Acoustics::new(&config),
+            sustain: 0.,
+            soft: false,
+            sostenuto: false,
+            shared: 0.,
+            bridge: Bridge::new(&config),
+        })
     }
 
     /// Drop every voice and reflection, for example when seeking.
     /// No reallocation. This also resets controller positions.
     pub fn reset(&mut self) {
         self.shared = 0.;
+        self.bridge.clear();
         self.sustain = 0.;
         self.sostenuto = false;
         self.soft = false;
@@ -219,7 +230,9 @@ impl Piano {
                 input[0] += b * (1. - c.pan);
                 input[1] += b * c.pan;
             }
-            self.shared = self.config.coupling * next;
+            self.shared = self.config.coupling * self.bridge.step(next);
+            input[0] += self.bridge.radiation[0];
+            input[1] += self.bridge.radiation[1];
             *frame = self.space.step(input, reaction).map(|x| (x * 0.32) as f32);
         }
     }

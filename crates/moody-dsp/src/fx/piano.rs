@@ -16,6 +16,7 @@ mod model;
 mod regulation;
 mod scale;
 mod strings;
+mod trim;
 mod voicing;
 mod wood;
 

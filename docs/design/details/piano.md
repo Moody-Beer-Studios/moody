@@ -20,6 +20,12 @@ credits them.
   driven by pairs of partials add the phantom partials, each wire has its own stiffness, each strike its own small
   differences (hammer speed, felt, strike point, which wire first; repeatable from the key and started over by a
   reset, so a render and a seek give the same sound), and rear duplex segments ring from E3 up.
+- Taken from the other model's own v4 (2026-12-17, Beer kept our phantoms): the bass corner at 60 Hz instead of 79
+  and its body drive curve; a per-key trim of the first twelve partials (`trim.rs`, fitted by its calibration);
+  in the upper half the first partial leads and the upper ones come in over a quarter second, most at a medium
+  touch; soft treble blows lose less brightness; and the bridge return (`acoustics::Bridge`): the board's modes
+  and the duplex drive the wires back, so open strings take up sound after a strike. Its wider sympathetic set
+  (16 modes a wire), felt memory and hysteresis were left out: costly or under hearing.
 - Pedals: CC 64 sustain (continuous), CC 66 sostenuto, CC 67 soft (una corda). Lifted dampers let open strings
   take up the sound of the others.
 
@@ -45,7 +51,10 @@ core (after a second under −140 dBFS it stops until the next event), the pedal
 held note 9 %, a ten-note chord 34 %, the same with the pedal 49 %, eighths in both hands with the pedal 53 %. The
 wires' partials are most of it. What makes it cheaper than the first draft: damped keys at rest are skipped, open
 keys at rest are not stepped until something drives them, the pair sums stop once a wire's stretch has faded,
-the stretch is measured every 16 samples between them, and the loop over the partials chooses its branches once.
+the stretch is measured every 32 samples between them and the partials' rotations turned to follow it then
+(smoothed over 4 ms) rather than in every sample, and the loop over the partials chooses its branches once.
+The last two, with the bridge return added, measured on 10 s at velocity 90: one note 10 % (before 10 %), a
+ten-note chord 23 % (26 %), pedalled 36 % (39 %); the opening minute of K. 397 renders in 28 s (31 s).
 `Course::set_ceiling` leaves out partials above a frequency (8 kHz saves about a tenth); it is not a row.
 
 ## In the code
@@ -53,11 +62,12 @@ the stretch is measured every 16 samples between them, and the loop over the par
 - `crates/moody-dsp/src/fx/piano.rs`: the built-in (`Fx`), its rows, the trim, sleeping.
 - `crates/moody-dsp/src/fx/piano/`: the model (`model.rs` the instrument, `strings.rs` the wires, `action.rs` the
   hammer, `scale.rs` the string scale, `voicing.rs` and `regulation.rs` the fitted curves, `acoustics.rs` and
-  `wood.rs` the board, microphones and room).
+  `wood.rs` the board, microphones and room, `trim.rs` the per-key trim).
 - `track.add_instrument` kind `piano` (`moody_core::drums::PIANO`, `midi.rs`); the choice in
   `moody-ui/src/mixer/mod.rs`.
 - Tests: `moody-dsp/tests/it/instruments.rs` (pitch, velocity, pedal, variation, phantoms, stretch, sleep),
-  `moody-ui/tests/it/instruments.rs` (its rows), the listening pack's `listen-instruments/piano.wav`.
+  `moody-ui/tests/it/instruments.rs` (its rows), the listening pack's `listen-instruments/piano.wav`, and the
+  bridge's ring-down in `acoustics.rs`.
 
 ## The face (proposal, `#piano`)
 

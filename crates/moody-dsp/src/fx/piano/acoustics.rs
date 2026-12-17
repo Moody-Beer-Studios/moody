@@ -16,11 +16,54 @@ impl Band {
         let alpha = s / (2. * q);
         Self { b: gain * alpha / (1. + alpha), a1: 2. * c / (1. + alpha), a2: (alpha - 1.) / (1. + alpha), z1: 0., z2: 0., side }
     }
+    fn clear(&mut self) {
+        self.z1 = 0.;
+        self.z2 = 0.;
+    }
     fn run(&mut self, x: f64) -> f64 {
         let y = self.b * x + self.z1;
         self.z1 = self.a1 * y + self.z2;
         self.z2 = self.a2 * y - self.b * x;
         y
+    }
+}
+/// The bridge's own mobility: the plate's modes and the rear duplex, driven by the strings' force and read
+/// back into them, so the board keeps exciting open wires after a strike. From the other model's v4.
+pub(super) struct Bridge {
+    modes: Vec<Band>,
+    duplex: Vec<Band>,
+    pub radiation: [f64; 2],
+}
+impl Bridge {
+    pub fn new(cfg: &Config) -> Self {
+        let fs = cfg.sample_rate as f64;
+        let mut modes = Board::new(cfg).modes;
+        for b in &mut modes {
+            b.b *= 0.42;
+        }
+        let duplex = (55..=88)
+            .map(|k| {
+                let f = cfg.a4 * 2f64.powf((k as f64 - 69.) / 12.);
+                let ratio = 5.1 - 0.051 * (k - 55) as f64 + 0.065 * (k as f64 * 1.93).cos();
+                Band::new(f * ratio, 170., 0.17, if k % 2 == 0 { 1. } else { -1. }, fs)
+            })
+            .collect();
+        Self { modes, duplex, radiation: [0.; 2] }
+    }
+    pub fn clear(&mut self) {
+        self.modes.iter_mut().chain(&mut self.duplex).for_each(Band::clear);
+        self.radiation = [0.; 2];
+    }
+    /// The force the strings feel back for `force` from them.
+    pub fn step(&mut self, force: f64) -> f64 {
+        let (mut velocity, mut edge) = (0., 0.);
+        for b in self.modes.iter_mut().chain(&mut self.duplex) {
+            let v = b.run(force);
+            velocity += v;
+            edge += v * b.side;
+        }
+        self.radiation = [0.13 * (velocity + edge), 0.13 * (velocity - edge)];
+        0.70 * force + 0.60 * velocity
     }
 }
 struct Board {
@@ -301,5 +344,25 @@ impl Acoustics {
         let mut out = self.wood.radiate(out);
         self.field.step(board, &mut out);
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bridge_rings_on_after_its_drive_stops_and_a_clear_silences_it() {
+        let mut bridge = Bridge::new(&Config::default());
+        bridge.step(1.);
+        let first = (0..480).map(|_| bridge.step(0.).powi(2)).sum::<f64>();
+        for _ in 0..24000 {
+            bridge.step(0.);
+        }
+        let last = (0..480).map(|_| bridge.step(0.).powi(2)).sum::<f64>();
+        assert!(first > 1e-7 && last < 1e-4 * first, "{first} then {last}");
+        bridge.clear();
+        assert_eq!(bridge.step(0.), 0.);
+        assert_eq!(bridge.radiation, [0.; 2]);
     }
 }

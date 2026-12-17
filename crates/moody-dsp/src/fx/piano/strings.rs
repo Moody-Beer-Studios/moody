@@ -12,39 +12,29 @@ const NO_SLOT: u16 = u16::MAX;
 /// that the loop over the modes stays plain arithmetic.
 struct Sweep<'a> {
     damper: f64,
-    relative: [f64; 3],
     slope2: &'a mut [f64; 3],
     q: Option<&'a mut [f64]>,
 }
 
 impl Sweep<'_> {
     /// The bridge force and the output of `modes` after one step: (sum, output).
-    fn modes(&mut self, modes: &mut [Mode], drive: f64, striking: bool, gliding: bool, measure: bool) -> (f64, f64) {
-        match (striking, gliding, measure) {
-            (true, _, false) => self.run::<false, false, false>(modes, drive),
-            (true, _, true) => self.run::<false, false, true>(modes, drive),
-            (false, false, false) => self.run::<true, false, false>(modes, drive),
-            (false, false, true) => self.run::<true, false, true>(modes, drive),
-            (false, true, false) => self.run::<true, true, false>(modes, drive),
-            (false, true, true) => self.run::<true, true, true>(modes, drive),
+    fn modes(&mut self, modes: &mut [Mode], drive: f64, striking: bool, measure: bool) -> (f64, f64) {
+        match (striking, measure) {
+            (true, false) => self.run::<false, false>(modes, drive),
+            (true, true) => self.run::<false, true>(modes, drive),
+            (false, false) => self.run::<true, false>(modes, drive),
+            (false, true) => self.run::<true, true>(modes, drive),
         }
     }
 
     #[inline(always)]
-    fn run<const FREE: bool, const GLIDE: bool, const MEASURE: bool>(&mut self, modes: &mut [Mode], drive: f64) -> (f64, f64) {
+    fn run<const FREE: bool, const MEASURE: bool>(&mut self, modes: &mut [Mode], drive: f64) -> (f64, f64) {
         let (mut sum, mut output) = (0., 0.);
         for m in modes {
             let x = m.x - m.bridge * drive;
             let r = 1. - self.damper * m.damper;
             if FREE {
-                // Stretching raises the tension of the whole wire, and with it every partial:
-                // the rotation turns a little further (to first order in the small angle).
-                let (c, s) = if GLIDE {
-                    let d = m.glide * self.relative[m.wire as usize];
-                    (m.full.c - m.full.s * d, m.full.s + m.full.c * d)
-                } else {
-                    (m.full.c, m.full.s)
-                };
+                let Rotation { c, s } = m.full;
                 m.x = r * (c * x + s * m.v);
                 m.v = r * (c * m.v - s * x);
             } else {
@@ -69,6 +59,8 @@ impl Sweep<'_> {
     }
 }
 const STRETCH_FLOOR: f64 = 3e-6;
+/// Samples between measures of the stretch, and turns of the rotations to follow it.
+const BEND_EVERY: u8 = 32;
 const PAIR_PARTIALS_HZ: f64 = 3000.;
 fn seed(midi: u8) -> u64 {
     0x9e37_79b9_7f4a_7c15 ^ u64::from(midi).wrapping_mul(0xbf58_476d_1ce4_e5b9)
@@ -102,8 +94,6 @@ struct Mode {
     slot: u16,
     /// Converts x to the wire's slope at the bridge: (n pi / L) / (sqrt(m) omega).
     slope: f64,
-    /// Phase advance per sample for one unit of relative tension change.
-    glide: f64,
 }
 
 /// What a strike needs to re-voice a mode; kept apart from the state the sample loop walks.
@@ -122,6 +112,10 @@ struct Voice {
     reach: f64,
     lateral: bool,
     wire: u8,
+    /// The free step at the wire's rest tension; `Mode::full` is this turned by the stretch.
+    base: Rotation,
+    /// Phase advance per sample for one unit of relative tension change.
+    glide: f64,
 }
 
 /// One longitudinal mode of a wire, driven by the square of the transverse slope.
@@ -193,6 +187,15 @@ pub(crate) struct Course {
     mean: f64,
     /// The modes in play: those under the ceiling of `set_ceiling`, and never fewer than `low`.
     cut: usize,
+    /// The relative stretch each wire's rotations were last turned by, followed smoothly.
+    bent: [f64; 3],
+    /// How far `bent` moves towards the measured stretch at each turn.
+    bend_rate: f64,
+    /// The modes of the first partial, which lead `modes`.
+    first: usize,
+    /// How much of the upper partials a strike holds back at first, and for how long it has.
+    attack_gain: f64,
+    attack_age: f64,
 }
 
 impl Course {
@@ -244,6 +247,7 @@ impl Course {
             };
             let gain = super::regulation::PICKUP[idx].get(n - 1).copied().unwrap_or(1.);
             let pickup = pickup * gain;
+            let trim = super::trim::TRIM[idx].get(n - 1).copied().unwrap_or(1.);
             if (300.0..3000.).contains(&freq) || n == 1 {
                 // Output per metre of slope at the bridge, to scale the longitudinal force.
                 let per_q = (2. * radiation / design.wires as f64).sqrt() * pickup * mass.sqrt() * TAU * freq;
@@ -287,16 +291,18 @@ impl Course {
                         reach,
                         lateral,
                         wire: j as u8,
+                        base: Rotation::new(hz, loss, dt),
+                        glide: TAU * hz * dt / (2. * (1. + b * nn)),
                     });
                     modes.push(Mode {
                         wire: j as u8,
                         slot: NO_SLOT,
                         slope: n as f64 * pi_l / (mass.sqrt() * TAU * hz),
-                        glide: TAU * hz * dt / (2. * (1. + b * nn)),
                         x: 0.,
                         v: 0.,
                         full: Rotation::new(hz, loss, dt),
-                        pickup,
+                        // The trim shapes what is heard of the partial, not the phantoms it drives.
+                        pickup: pickup * trim,
                         bridge: bridge * (1. + 0.017 * (j as f64 - 1.)),
                         damper,
                     });
@@ -377,6 +383,11 @@ impl Course {
             still: true,
             mean: 0.,
             cut: count,
+            bent: [0.; 3],
+            bend_rate: 1. - (-f64::from(BEND_EVERY) * dt / 0.004).exp(),
+            first: voices.iter().position(|v| v.n > 1).unwrap_or(voices.len()),
+            attack_gain: 0.,
+            attack_age: 0.,
             design,
             voices,
             down: false,
@@ -434,6 +445,14 @@ impl Course {
         self.mean = 0.;
         self.hp = [0.; 2];
         self.tick = 0;
+        self.attack_gain = 0.;
+        self.attack_age = 0.;
+        if self.bent != [0.; 3] {
+            self.bent = [0.; 3];
+            for (m, v) in self.modes.iter_mut().zip(&self.voices) {
+                m.full = v.base;
+            }
+        }
     }
     /// Uniform in [-1, 1], repeatable from the key number.
     fn jitter(&mut self) -> f64 {
@@ -478,12 +497,11 @@ impl Course {
         // The loss branch stores the non-radiating part of this strike.
         // Squared projections sum to one, keeping total contact mobility
         // independent of brightness. Re-striking preserves the wire state.
+        // Soft blows lose less of the treble's brightness (the other model's v4).
+        let k = f64::from(self.design.midi);
+        let treble = ((k - 72.) / 15.).clamp(0., 1.);
         let loss = (0.72
-            - if touch < 0. {
-                (1.31 - 0.73 * ((f64::from(self.design.midi) - 52.) / 21.).clamp(0., 1.)) * touch
-            } else {
-                0.59 * touch
-            })
+            - if touch < 0. { (1.31 - 0.30 * treble - 0.73 * ((k - 52.) / 21.).clamp(0., 1.)) * touch } else { 0.59 * touch })
         .max(0.);
         for v in &mut self.voices {
             v.send = (-v.compliance * loss).exp();
@@ -491,9 +509,15 @@ impl Course {
             v.loss_x = 0.;
             v.loss_v = 0.;
         }
+        // In the upper half the first partial leads, and the upper ones come in over a quarter
+        // second, most at a medium touch (the other model's v4, from the recordings).
+        let high = ((k - 62.) / 14.).clamp(0., 1.);
+        let top = ((k - 89.) / 11.).clamp(0., 1.);
+        self.attack_gain = high * (1. - top) * (0.45 - 0.38 * touch.abs()).clamp(0., 0.45);
+        self.attack_age = 0.;
         self.hammer.strike(velocity, self.dt, contacts, felt, scatter);
         // Look at the stretch from the first sample of contact.
-        self.tick = 15;
+        self.tick = BEND_EVERY - 1;
     }
     /// Leaves out the partials above `hz`: they cost the most and are heard the least. The
     /// ones left out are put at rest, so that raising it again brings nothing stale back.
@@ -505,6 +529,7 @@ impl Course {
         for (m, v) in self.modes[self.cut..].iter_mut().zip(&mut self.voices[self.cut..]) {
             m.x = 0.;
             m.v = 0.;
+            m.full = v.base;
             v.loss_x = 0.;
             v.loss_v = 0.;
         }
@@ -594,30 +619,35 @@ impl Course {
         // Apply both to the same previous state, then compute the next force.
         let local = self.dt * self.force;
         let common = self.dt * global;
-        let relative = self.relative.map(|r| r * self.stretch);
         let most = self.relative.iter().fold(0f64, |a, &b| a.max(b));
-        // Under a thousandth of a cent the glide is not worth the rotation.
-        let gliding = self.stretch > 0. && most > 1e-9;
         // Below this stretch the phantoms have faded far under the note: skip the pair sums,
         // and let the longitudinal modes ring down on their own.
         let collect = self.long_out != 0. && !self.long.is_empty() && most > STRETCH_FLOOR;
         let ringing = collect || (self.long_out != 0. && self.long_active);
         // The stretch moves with the note's envelope, so between pair sums it is measured
-        // every 16 samples and the pitch follows that.
-        self.tick = (self.tick + 1) & 15;
+        // every BEND_EVERY samples and the pitch follows that.
+        self.tick = (self.tick + 1) % BEND_EVERY;
         let measure = collect || self.tick == 0;
         if collect {
             self.q.fill(0.);
         }
         let mut slope2 = [0.; 3];
         let q = if collect { Some(&mut self.q[..]) } else { None };
-        let mut run = Sweep { damper, relative, slope2: &mut slope2, q };
+        let mut run = Sweep { damper, slope2: &mut slope2, q };
         // The low modes also take the drive shared by every open course.
         let (low, high) = self.modes[..last].split_at_mut(self.low.min(last));
-        let (shared, low_out) = run.modes(low, local + common, striking, gliding, measure);
-        let (high_sum, high_out) = run.modes(high, local, striking, gliding, measure);
+        let (low_first, low_rest) = low.split_at_mut(self.first.min(low.len()));
+        let (first_sum, first_out) = run.modes(low_first, local + common, striking, measure);
+        let (rest_sum, rest_out) = run.modes(low_rest, local + common, striking, measure);
+        let (high_sum, high_out) = run.modes(high, local, striking, measure);
+        let shared = first_sum + rest_sum;
         let sum = shared + high_sum;
-        let mut output = low_out + high_out;
+        let mut upper = rest_out + high_out;
+        if self.full_steps > 0 && self.attack_gain > 0. {
+            self.attack_age += self.dt;
+            upper *= 1. - self.attack_gain * (-self.attack_age / 0.26).exp();
+        }
+        let mut output = first_out + upper;
         if !measure {
             if ringing {
                 output += self.longitudinal(self.mean, false);
@@ -632,10 +662,35 @@ impl Course {
             *r = dt_j / self.tension;
         }
         self.mean = stretch_force;
+        if self.tick == 0 {
+            self.bend();
+        }
         if ringing {
             output += self.longitudinal(stretch_force, collect);
         }
         self.finish(sum, shared, output, impact, knock)
+    }
+
+    /// Stretching raises the tension of the whole wire, and with it every partial: turns each
+    /// mode's rotation a little further (to first order in the small angle), following the
+    /// stretch smoothly. Only every BEND_EVERY samples: the glide is slow, the loop is not.
+    fn bend(&mut self) {
+        let mut moved = false;
+        for (b, r) in self.bent.iter_mut().zip(self.relative) {
+            let goal = r * self.stretch;
+            let next = *b + (goal - *b) * self.bend_rate;
+            // Under a thousandth of a cent the glide is not worth the turn.
+            let next = if next.abs() < 1e-9 && goal.abs() < 1e-9 { 0. } else { next };
+            moved |= next != *b;
+            *b = next;
+        }
+        if !moved {
+            return;
+        }
+        for (m, v) in self.modes[..self.cut].iter_mut().zip(&self.voices) {
+            let d = v.glide * self.bent[v.wire as usize];
+            m.full = Rotation { c: v.base.c - v.base.s * d, s: v.base.s + v.base.c * d };
+        }
     }
 
     fn finish(&mut self, sum: f64, shared: f64, mut output: f64, impact: f64, knock: f64) -> (f64, f64) {
