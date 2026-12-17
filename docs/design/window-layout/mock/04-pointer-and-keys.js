@@ -43,7 +43,7 @@ win.addEventListener('contextmenu', e => {
     const t = byId(tid);
     return menu(x, y, [{ h: t.name }, { n: 'Rename', k: '⏎', act: 'toast', v: 'Edits the name in place' }, { n: 'Colour…', act: 'toast', v: 'Chooses a colour' }, '-',
       { n: 'Hide track', k: '⌃H', act: 'eye', t: tid }, { n: 'Show only this track', act: 'only', t: tid }, { n: 'Show its path in the mixer', act: 'pathof', t: tid }, '-',
-      { n: 'Add comment', act: 'cadd', v: 'track', t: tid }, { n: 'Open in the inspector', k: 'I', act: 'left', v: 'inspector' }, ...(t.inst || t.fx.length ? [{ n: 'Show fx windows', k: 'V', act: 'vkey' }] : []), '-',
+      ...(t.kind === 'click' ? [] : [{ n: t.frozen ? 'Unfreeze' : 'Freeze', act: 'hfreeze', t: tid }]), { n: 'Add comment', act: 'cadd', v: 'track', t: tid }, { n: 'Open in the inspector', k: 'I', act: 'left', v: 'inspector' }, ...(t.inst || t.fx.length ? [{ n: 'Show fx windows', k: 'V', act: 'vkey' }] : []), '-',
       ...headMenu()]); }
   if (zone === 'status') return menu(x, y, [{ n: 'Message history', act: 'toast', v: 'Shows the last twenty messages' }]);
   if (zone === 'mixer') { if (tid && !S.sel.has(tid)) { S.sel = new Set([tid]); render(); }
@@ -133,7 +133,7 @@ function act(a, el, e) {
     case 'setall': S.hidden.clear(); S.set = null; closeFloats(); return render();
     case 'set': { const s = SETS[+v]; S.hidden = new Set(T.filter(t => !s.ids.includes(t.id)).map(t => t.id)); S.set = s.name; [...S.sel].forEach(id => S.hidden.has(id) && S.sel.delete(id)); return render(); }
     case 'vkey': return vKey();
-    case 'hpreset': S.hpreset = v; S.header = buckets(HPRESET[v]); S.msg = `Headers: ${cap(v)}`; closeFloats(); return render();
+    case 'hpreset': S.hpreset = v; S.header = buckets(HPRESET[v]); S.msg = v === 'compact' ? 'Rows of one line' : 'Rows of two lines'; closeFloats(); return render();
     case 'layout': applyLayout(v); closeFloats(); return render();
     case 'laymenu': { const wr = win.getBoundingClientRect(), r = el.getBoundingClientRect(), L = LAYOUTS[S.layout];
       menu(r.left - wr.left, r.top - wr.top - 150, [{ h: 'Layouts' }, ...Object.entries(LAYOUTS).map(([k, l]) => ({ n: (k === S.layout ? '✓ ' : '') + l.name, act: 'layout', v: k })), '-',
@@ -277,6 +277,8 @@ function syncValues(t) {
   win.querySelectorAll(`[data-cap="${id}"]`).forEach(c => c.style.top = (1 - dbToPos(t.vol)) * 100 + '%');
   win.querySelectorAll(`[data-vol-text="${id}"]`).forEach(c => c.textContent = dbText(t.vol) + (c.classList.contains('lvl') ? ' dB' : ''));
   win.querySelectorAll(`[data-vol-bar="${id}"]`).forEach(c => c.style.width = dbToPos(t.vol) * 40 + 'px');
+  win.querySelectorAll(`[data-gain="${id}"]`).forEach(c => c.style.setProperty('--gain', dbToPos(t.vol).toFixed(3)));
+  win.querySelectorAll(`[data-hknob="${id}"]`).forEach(c => { const k = document.createElement('div'); k.innerHTML = hknob(t); c.replaceWith(k.querySelector('svg')); });
   win.querySelectorAll(`[data-pan-text="${id}"]`).forEach(c => c.textContent = panText(t.pan));
   win.querySelectorAll(`[data-knob="${id}"]`).forEach(c => c.innerHTML = knobInner(t.pan));
 }
@@ -327,7 +329,11 @@ function tick(now) {
     mL = Math.max(mL, L.l * (t.kind === 'folder' ? 0 : 1));
   }
   levels.master.l = Math.max(mL * .95, levels.master.l - dt * .9); levels.master.r = levels.master.l * .97;
-  for (const id in levels) { const L = levels[id]; win.querySelectorAll(`[data-ml="${id}"]`).forEach(b => { b.style.height = L.l * 100 + '%'; b.style.background = L.l > .82 ? 'var(--hot)' : ''; }); win.querySelectorAll(`[data-mr="${id}"]`).forEach(b => { b.style.height = L.r * 100 + '%'; b.style.background = L.r > .82 ? 'var(--hot)' : ''; }); }
+  const M = S.monitor || {}; levels.monitor = levels.monitor || {}; levels.monitor.l = M.mute ? 0 : levels.master.l * (M.dim ? .7 : 1); levels.monitor.r = M.mute ? 0 : (M.mono ? levels.monitor.l : levels.master.r * (M.dim ? .7 : 1));
+  for (const id in levels) { const L = levels[id]; win.querySelectorAll(`[data-ml="${id}"]`).forEach(b => { b.style.height = L.l * 100 + '%'; b.style.background = L.l > .82 ? 'var(--hot)' : ''; }); win.querySelectorAll(`[data-mr="${id}"]`).forEach(b => { b.style.height = L.r * 100 + '%'; b.style.background = L.r > .82 ? 'var(--hot)' : ''; });
+    for (const ch of ['l', 'r']) { const v = L[ch] || 0, pk = L['p' + ch] = Math.max(v, (L['p' + ch] || 0) - dt * .12);
+      win.querySelectorAll(`[data-rail${ch}="${id}"]`).forEach(b => b.style.width = v * 100 + '%');
+      win.querySelectorAll(`[data-peak${ch}="${id}"]`).forEach(b => { b.style.left = pk * 100 + '%'; b.style.opacity = pk > .02 ? 1 : 0; }); } }
   const il = win.querySelector('#inlvl'); if (il) il.style.width = (T.some(t => t.arm) ? 25 + Math.random() * 15 : 5) + '%';
   const load = S.playing ? 18 + Math.random() * 8 : 3; ['#loadbar', '#loadbar2'].forEach(s => { const el = win.querySelector(s); if (el) el.style.width = load + '%'; }); const lt = win.querySelector('#loadtxt'); if (lt && Math.random() < .1) lt.textContent = Math.round(load) + '%';
   const md = win.querySelector('#mididot'); if (md) md.style.background = S.playing && Math.random() < .3 ? 'var(--meter)' : 'var(--faint)';
@@ -344,6 +350,6 @@ const DEMOS = {
   newfx: () => { S.sel = new Set(['gr']); S.pathSel = new Set(['gr']); S.sheet = null; S.plugwins = []; S.detail = null; openPlug('gr', 1); openPlug('vox', 2); openPlug('bass', 0); openPlug('gl', 1); S.plugwins.forEach((p, k) => { p.x = 150 + k * 250; p.y = 120 + (k % 2) * 30; }); },
   lrecord: () => applyLayout('record'), ledit: () => applyLayout('edit'), lmix: () => applyLayout('mix'), lscreens: () => applyLayout('screens'),
   tracks: () => { S.left = 'tracks'; S.sheet = null; S.hidden = new Set(['vox']); },
-  compact: () => { S.hpreset = 'compact'; S.header = buckets(HPRESET.compact); S.sheet = null; },
+  compact: () => { calm(); S.lower = false; S.hpreset = 'compact'; S.header = buckets(HPRESET.compact); S.sheet = null; },
 };
 document.querySelectorAll('[data-demo]').forEach(b => b.addEventListener('click', () => { DEMOS[b.dataset.demo](); render(); win.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' }); focusWin(); }));

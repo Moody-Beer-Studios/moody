@@ -147,7 +147,7 @@ const CMDS = [
   { n: 'About Moody', id: 'about.open', k: '', alias: 'licences, licenses, credits, version, open source', f: () => { S.settings = null; S.about = { q: '', i: 0 }; render(); } },
   { n: 'Layout…', id: 'view.layout', k: '', choose: () => Object.values(LAYOUTS).map(l => [l.name, l === LAYOUTS[S.layout] ? 'in use' : '']), pick: c => { applyLayout(Object.keys(LAYOUTS).find(k => LAYOUTS[k].name === c)); render(); } },
   { n: 'Save layout as…', id: 'view.save_layout', k: '', act: 'toast', v: 'Asks for a name, then keeps what is open now under it' },
-  { n: 'Headers show…', id: 'view.header_preset', k: '', choose: () => [['Record', 'input, freeze, instrument, fx, pan, format, automation'], ['Mix', 'instrument, fx, volume, pan, sends, automation, output'], ['Compact', 'M S R alone']], pick: c => { S.hpreset = c.toLowerCase(); S.header = buckets(HPRESET[S.hpreset]); render(); } },
+  { n: 'Row height…', id: 'view.row_height', k: '', choose: () => [['48', 'two lines: line two holds fx, io, automation'], ['24', 'one line: name, M S R, pan and level']], pick: c => { S.hpreset = c === '24' ? 'compact' : 'record'; S.header = buckets(HPRESET[S.hpreset]); render(); } },
   { n: 'Play arrangement “Live”', id: 'arrangement:live', k: '', note: '4 sections', f: () => run('arrchoose', 'live') },
   { n: 'Play arrangement “Short”', id: 'arrangement:short', k: '', note: '1 section', f: () => run('arrchoose', 'short') },
   { n: 'Show set “Guitars”', id: 'set.recall', k: '⌃2', f: () => run('set', '1') },

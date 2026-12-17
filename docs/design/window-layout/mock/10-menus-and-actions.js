@@ -49,6 +49,11 @@ function ctxExtra(e, x, y) {
 
 // ---------- the actions of all this ----------
 const ACT2 = {
+  // the track header's own (02): the fx chain's dot, the io list, freeze from the menu, the monitor's switches
+  fxall: (v, tid) => { const t = byId(tid); if (iced(t)) return toast('Frozen: the chain plays as rendered audio. Unfreeze to switch it'); t.fxoff = !t.fxoff; S.msg = `${t.fxoff ? 'Bypassed' : 'Switched on'} the fx chain of ${t.name}`; closeFloats(); render(); },
+  iopop: (v, tid, el) => ioPop(tid, el),
+  hfreeze: (v, tid) => { const t = byId(tid); t.frozen = !t.frozen; if (t.frozen) t.arm = false; S.msg = t.frozen ? `Freeze “${t.name}”` : `Unfreeze “${t.name}”`; closeFloats(); render(); },
+  monword: v => { const M = S.monitor || (S.monitor = {}); M[v] = !M[v]; S.msg = `Monitor: ${v} ${M[v] ? 'on' : 'off'}`; render(); },
   panel: v => { if (TASKS[v]) S.task[v] = S.task[v] ? null : TASK0(v);
     else if (v === 'click') { S.edClick = true; S.edWhy = null; showPanel('editor'); }
     else if (vis(v)) hidePanel(v); else { showPanel(v); if (v === 'editor') S.edWhy = null; }
@@ -196,3 +201,5 @@ function extraTick(dt) {
   if (S.playing) { win.querySelectorAll('[data-auval]').forEach(el => { const [id, i] = el.dataset.auval.split(':'); el.textContent = autoText(AUTO[id][+i], S.pos); }); if (vis('editor')) drawEditor(); }
   S.jobs.forEach(j => { if (j.p >= 1) return; j.p = Math.min(1, j.p + dt / (1.5 * j.files.length)); const bar = win.querySelector(`[data-jobbar="${j.id}"]`), tx = win.querySelector(`[data-job="${j.id}"]`); if (bar) bar.style.width = j.p * 100 + '%'; if (tx) tx.textContent = `${Math.min(j.files.length, Math.floor(j.p * j.files.length) + 1)} of ${j.files.length}`; if (j.p >= 1) { S.msg = `Rendered ${j.files.length} file${j.files.length === 1 ? '' : 's'}`; render(); } });
 }
+// #headers: the track headers with the lower zone closed, so every track shows
+DEMOS.headers = () => { calm(); S.lower = false; S.sel = new Set(['gl']); S.pathSel = new Set(['gl']); S.msg = 'Track headers: two lines, Master and Monitor pinned under them'; };
