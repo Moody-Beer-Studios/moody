@@ -87,6 +87,13 @@ tables at its top (`PIANO_ROWS`, `PIANO_PRESETS`): when the model's rows change,
 - Pressing a key plays it: velocity 30 at the top of the key to 127 at its front. A drag across the keys is a
   glissando at velocity 80. Each pointer (finger) is its own key; a pedal pressed holds until let go.
 - Pedals, left to right: Soft (CC 67), Sostenuto (CC 66), Sustain (CC 64), filled as far as each is down.
+- Recording (decided by Beer 2026-12-17 for the face): while Moody records, keys and pedals pressed on the face
+  go into the track's recording as a MIDI keyboard's would (notes; the pedals as CC 64, 66, 67). Proposed with it:
+  a MIDI track that hears an input but is not armed is recorded too while Moody records. Today only armed tracks
+  keep MIDI: `App::armed_midi` in `moody-ui/src/midi.rs` filters on `props.armed && can_arm`, and capture
+  (`set_midi_capture`) takes the same list. Such a track's R would show hollow while it records. The face's
+  notes have to reach the same capture as a port's, not only the instrument.
+- The velocity of a MIDI keyboard is the input's curve (`#velocity`), not the Piano's.
 - The rows in three columns: Touch (Hardness, Variation, Action noise), Strings (Sympathetic, Phantoms, Stretch),
   Room (Room, Level). Double click: the preset's value.
 

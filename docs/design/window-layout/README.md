@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Published as Version 252 on 2026-12-17 (`#piano` proposed: a face for the Piano).
+Published as Version 253 on 2026-12-17 (`#velocity` proposed; `#piano`: what is played while recording is kept).
 
 The artifact is the source of truth for the design. Comments made on it in Claude Desktop fix it
 there, so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
