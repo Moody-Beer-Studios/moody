@@ -1,0 +1,19 @@
+<article data-area="Editor" data-status="proposal" data-date="2026-12-17">
+<h1>Spread and strum selected notes</h1>
+<p class="line">Two drags on a selected note in the piano roll: ⌘⌥ moves the notes' starts apart or together, ⇧ strums each chord, low to high or high to low.</p>
+<div class="tries"><button class="chipbtn" data-demo="spreadnotes">⌘⌥-drag: spread the starts</button><button class="chipbtn" data-demo="strumnotes">⇧-drag: strum the chords</button><button class="chipbtn" data-demo="strummed">Strummed down, then up</button></div>
+<div class="what"><ul>
+<li><b>⌘⌥-drag on a selected note: spread.</b> The selected notes' starts move apart or together as the pressed note follows the pointer; each note keeps its length. The first start stays put, or the last when the pressed note is among the first: a dashed line marks it, as when an end is stretched. The label says the factor and where the pressed note is. It is what ⌘⌥ already does to hits in the drum grid, and ⌘⌥ is the stretch everywhere else.</li>
+<li><b>⇧-drag on a selected note: strum.</b> Each chord in the selection, the notes that start together, is played one note after another: dragged right, low to high (a down-strum); dragged left, high to low (an up-strum). How far is how long the strum takes, from the first note to the last, evenly between: 2 ms a point at any zoom, so a usual strum (20 to 80 ms) is a short flick; the label says it. The chord's first note stays on its time, and every note's end stays, so the later notes get shorter. A strummed chord dragged back to its start is together again.</li>
+<li>Neither is snapped: ⌘ is part of the spread (let go of it, ⌥ still down, and the pressed note's start goes on the grid), and a strum lasts milliseconds, finer than any grid.</li>
+<li><b>What they replace.</b> ⌘⌥ on a note was an ⌥ copy without snap; ⇧ on a note was a move that first adds the note to the selection (⇧-click it, then drag). The ⌥-drag by an end, which stretches starts and lengths together, stays.</li>
+<li>Each drag is one undo step. With one note selected the spread is an ⌥ copy, as with hits; a selection without a chord does not strum and the status line says so.</li>
+</ul></div>
+<h2>Decided</h2><ul class="decided"></ul>
+<h2>Open questions</h2><ul class="todo">
+<li>Strum on ⇧, or on ⇧⌘, keeping ⇧-drag as the move that adds?</li>
+<li>Evenly spaced, or quicker towards the end, as a hand strums?</li>
+<li>Do the strummed notes keep their ends (shorter), or their lengths (the chord ends spread too)?</li>
+<li>Strum hits in the drum grid too (flams), top row to bottom?</li>
+</ul>
+</article>
