@@ -298,7 +298,12 @@ impl App {
 
 /// Whether a slot is one of Moody's own instruments: a Modular, a Drum machine, a Sampler.
 pub(crate) fn is_own_instrument(slot: &moody_model::FxSlot) -> bool {
-    is_modular(slot) || moody_core::drums::is_drums(slot) || moody_core::drums::is_sampler(slot)
+    is_modular(slot) || moody_core::drums::is_drums(slot) || moody_core::drums::is_sampler(slot) || is_piano(slot)
+}
+
+/// Whether a slot is the built-in Piano.
+pub(crate) fn is_piano(slot: &moody_model::FxSlot) -> bool {
+    matches!(&slot.kind, moody_model::FxKind::Builtin { name, .. } if name == "piano")
 }
 
 /// Whether a slot is a Modular: a pedal board that takes notes.

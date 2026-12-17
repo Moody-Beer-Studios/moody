@@ -100,6 +100,9 @@ pub(super) struct Piano {
     sostenuto: bool,
     shared: f64,
     bridge: Bridge,
+    /// The loudest each course has put through its bridge since `take_keys` last read it:
+    /// the face's keys are lit by it.
+    heard: Vec<f32>,
 }
 impl Piano {
     pub fn new(config: Config) -> Result<Self, &'static str> {
@@ -116,6 +119,7 @@ impl Piano {
             sostenuto: false,
             shared: 0.,
             bridge: Bridge::new(&config),
+            heard: vec![0.; 88],
         })
     }
 
@@ -128,6 +132,7 @@ impl Piano {
         self.sostenuto = false;
         self.soft = false;
         self.space.clear();
+        self.heard.fill(0.);
         for c in &mut self.keys {
             c.clear();
         }
@@ -182,6 +187,20 @@ impl Piano {
         }
     }
 
+    /// Each key from A0, for the face: the loudest its course sounded since the last call
+    /// (then forgotten), whether the key is down, and whether its damper is off the strings
+    /// by the key or the sostenuto (or it has none). Allocates nothing.
+    pub fn take_keys(&mut self, mut each: impl FnMut(usize, f32, bool, bool)) {
+        for (n, (c, heard)) in self.keys.iter().zip(self.heard.iter_mut()).enumerate() {
+            each(n, std::mem::take(heard), c.down, c.down || c.latched || !c.design.damper);
+        }
+    }
+
+    /// The pedals as they stand: the sustain's depth from 0 to 1, the sostenuto, the soft.
+    pub fn pedals(&self) -> (f64, bool, bool) {
+        (self.sustain, self.sostenuto, self.soft)
+    }
+
     /// Felt hardness, from 0.25 to 2, for the next strikes.
     pub fn set_hardness(&mut self, v: f64) {
         self.config.hardness = v.clamp(0.25, 2.);
@@ -216,11 +235,12 @@ impl Piano {
             let mut input = [0.; 2];
             let mut reaction = [0.; 2];
             let mut next = 0.;
-            for c in &mut self.keys {
+            for (c, heard) in self.keys.iter_mut().zip(self.heard.iter_mut()) {
                 if c.dormant(self.sustain) {
                     continue;
                 }
                 let (b, knock) = c.step(self.sustain, self.shared);
+                *heard = heard.max(b.abs() as f32);
                 if knock != 0. {
                     self.space.noise(knock, c.pan);
                 }

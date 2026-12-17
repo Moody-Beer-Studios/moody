@@ -33,10 +33,12 @@ impl App {
         self.engine.set_midi_capture(secs, self.armed_midi());
     }
 
-    /// Starts recording the armed tracks that take MIDI; which they are.
+    /// Starts recording the armed tracks that take MIDI; which they are. With none armed it
+    /// still starts where a track has a Piano: what its face plays is recorded, armed or not.
     pub(crate) fn start_midi_recording(&mut self) -> Vec<TrackId> {
         let tracks = self.armed_midi();
-        if tracks.is_empty() {
+        let piano = || self.session.project().all_tracks().iter().any(|t| t.props.fx.iter().any(crate::plugins::is_piano));
+        if tracks.is_empty() && !piano() {
             return Vec::new();
         }
         self.engine.open_midi();

@@ -119,6 +119,7 @@ impl App {
         match self.find_fx(fx).and_then(|(_, slot)| builtin_name(&slot)) {
             Some(moody_model::board::BOARD) => board::BOARD_W,
             Some(moody_dsp::fx::drums::NAME) => DRUMS_WINDOW_W,
+            Some(moody_core::drums::PIANO) => PIANO_WINDOW_W,
             _ => self.panel_w(fx),
         }
     }
@@ -436,7 +437,7 @@ impl App {
         if pointer.released {
             match self.mixer.windows.held.take() {
                 Some(_) => {}
-                None => self.mixer_release(pointer.hover),
+                None => self.mixer_release(pointer.hover, pointer.now),
             }
         }
         // The wheel sets the Q of the band under it, or scrolls the rows.

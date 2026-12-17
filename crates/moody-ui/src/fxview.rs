@@ -10,6 +10,7 @@ mod amp;
 mod drives;
 mod instruments;
 mod modulation;
+pub(crate) mod piano;
 mod pitch;
 
 pub(crate) use amp::{draw_amp, draw_cab};
@@ -39,7 +40,7 @@ pub(crate) fn panel_width(name: &str) -> f32 {
         "chorus" | "flanger" | "phaser" | "vibrato" | "tremolo" | "overdrive" | "distortion" | "fuzz" | "cab" | "amp" => 220.0,
         "wah" | "octaver" | "synth" => 220.0,
         // Four pads across, each wide enough for its name.
-        "drums" | "sampler" => 300.0,
+        "drums" | "sampler" | "piano" => 300.0,
         _ => 196.0,
     }
 }

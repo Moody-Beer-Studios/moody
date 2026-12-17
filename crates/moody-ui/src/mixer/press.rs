@@ -64,7 +64,7 @@ impl App {
             self.mixer_drag(p, Some(&layout), mods);
         }
         if released {
-            self.mixer_release(hover);
+            self.mixer_release(hover, now);
         }
         if let Some(p) = over.filter(|_| secondary) {
             self.mixer_context(p, &layout);
@@ -457,7 +457,7 @@ impl App {
             self.mixer.clicked.forget();
         }
         match self.mixer.press {
-            MixPress::None | MixPress::Plus { .. } | MixPress::Rename(_) => {}
+            MixPress::None | MixPress::Plus { .. } | MixPress::Rename(_) | MixPress::PianoPedal { .. } => {}
             MixPress::BoardNode { .. }
             | MixPress::BoardWire { .. }
             | MixPress::BoardPan { .. }
@@ -536,6 +536,16 @@ impl App {
                     format!("freq_{n}={freq} gain_{n}={gain}")
                 };
                 self.preview("fx.set_params", json!({ "fx": fx.to_string(), "values": values }));
+            }
+            MixPress::PianoKey { fx, key, view } => {
+                // A glissando: each key passed is played, the one before let go.
+                let Some((next, _)) = fxview::piano::key_at(view, pos2(p.x, view.center().y)) else { return };
+                if next != key {
+                    self.does(Kind::Drag);
+                    self.piano_send(fx, [0x80, key, 64]);
+                    self.piano_send(fx, [0x90, next, fxview::piano::GLISSANDO]);
+                    self.mixer.press = MixPress::PianoKey { fx, key: next, view };
+                }
             }
             MixPress::Tap { fx, n, orig, down, reach, .. } => {
                 if d.y == 0.0 && !self.session.previewing() {
@@ -624,7 +634,7 @@ impl App {
         }
     }
 
-    pub(super) fn mixer_release(&mut self, at: Option<Pos2>) {
+    pub(super) fn mixer_release(&mut self, at: Option<Pos2>, now: f64) {
         self.mixer_let_go();
         match std::mem::replace(&mut self.mixer.press, MixPress::None) {
             MixPress::Plus { action, given, rect } => {
@@ -699,6 +709,13 @@ impl App {
                     self.mixer.edit = Some(LevelEdit { track, text: TextField::selected(text), param: Some((fx, desc)) });
                 }
             }
+            MixPress::PianoKey { fx, key, .. } => self.piano_send(fx, [0x80, key, 64]),
+            // A click leaves the pedal down, as a press held as long as a pedal is would not:
+            // one pointer cannot hold a pedal and play a key.
+            MixPress::PianoPedal { fx, cc, since } if now - since < fxview::piano::PEDAL_LATCH_SECS => {
+                self.mixer.piano_latched.insert((fx, cc));
+            }
+            MixPress::PianoPedal { fx, cc, .. } => self.piano_send(fx, [0xb0, cc, 0]),
             // A click on a tap, not a drag: it is taken away.
             MixPress::Tap { fx, n, .. } if !self.session.previewing() => {
                 self.does(Kind::Click);
