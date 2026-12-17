@@ -40,17 +40,24 @@ directly: today it takes *Add fx*, a drag up the chain and the old one's cross).
   `track.add_instrument` takes: `piano`, `drums`, `drums:<kit>`, `sampler`, `modular`, instrument plug-ins),
   `carry_values` (built-in to built-in, same name and `Unit`, clamped). Tests in `moody-core/tests/it/mix.rs`.
 - `moody-ui/src/fxlist.rs`: `FxListRow::replace` (`REPLACE_W` 46, 2 before the cross), drawn in place of the tag in
-  `draw_fx_line` (11 px, faint, the accent under the pointer); `press_fx_line` runs `fx.replace` with `fx` in the
-  palette. Places `FXLIST_REPLACE` (`gestures/overlays.rs`) and `REPLACE` (`gestures/inspector.rs`).
+  `draw_fx_line` (11 px, faint, the accent under the pointer); in the header's list it opens the field
+  (`fx_list_pointer`), in the inspector `press_fx_line` asks in the palette. Places `FXLIST_REPLACE` (`gestures/overlays.rs`) and `REPLACE` (`gestures/inspector.rs`).
 - `moody-ui/src/mixer/mod.rs`: `choices(("fx.replace", "kind"))`, `own_instruments`. `mixer/window.rs`:
   `replacing` / `follow_replaced`, called around the action in `App::act`.
 - *Replace fx…* in `FX` and `BOARD` (`context.rs`); in `IN_PLACE` (`menu.rs`), not in the menu bar.
 - The darker list: theme token `raise` (dark `#1b1c24`, light `#ffffff`, the track controls' `--raise`),
   `kit::menu::raised` and `raised_lit`; `rest` is now the full `button`. Used by `fxlist.rs` and `iolist.rs`.
 
-## To build
+- `moody-ui/src/replacelist.rs`: the field (`ReplaceList`, `Under::List` / `Under::Window`), its keys
+  (`replace_list_input`, before the palette in `app/keys.rs`), `MOST` 8 results, the list under a window's name
+  (230 wide, `Part::ReplaceList`, zone *Replace list*), `draw_replace_rows`. The fx list makes room for it in
+  `fx_list_layout` (`FxListLayout::replace`). A window's name button: `FxWindowLayout::name`, as wide as drawn
+  (`name_w`), place `WINDOW_NAME`.
+- The plug-in host bar: `EditorBar::replace` (`BarChoice`s, from `bar_replacements` in `moody-ui/src/plugins.rs`), a
+  press on the name pops an `NSMenu` (`offer_replacements` in `moody-plugins/src/window/mac.rs`); the choice comes
+  back as `Tick::replace`, through a helper's `News::Tick`, and `Plugins::take_editor_replaces`.
 
-- The inline search field in the line's place instead of the palette (the mock's `.tsearch.trep`).
-- The name in a built-in window's bar as a button with ▾ and its dropdown (`mixer/window.rs`, a place in
-  `gestures/panels.rs`); the same over a plug-in's editor (`window/mac.rs`).
-- *Replace instrument…* as the instrument's line title; the monitor's chain (`monitorfx.rs` refuses it today).
+## Not built
+
+- The monitor's chain: `monitorfx.rs` refuses `fx.replace`.
+- The host bar's menu is AppKit's menu, not Moody's field: typing jumps to a line, no search by any part of the name.

@@ -710,6 +710,7 @@ impl Backend for Vst3Handle {
             space: 0,
             bypass: 0,
             keys: Vec::new(),
+            replace: None,
         };
         let scaled = |meta: &Meta, change: ParamChange| match change {
             ParamChange::Value { id, value } => ParamChange::Value { id, value: value * meta.get(id).map_or(1.0, |m| m.0) },

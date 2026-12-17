@@ -131,6 +131,11 @@ pub(crate) const FXLIST_DOT: Place = Place(Zone::FxList, "Dot before an fx");
 pub(crate) const FXLIST_NAME: Place = Place(Zone::FxList, "Line of an fx or of the instrument");
 pub(crate) const FXLIST_REMOVE: Place = Place(Zone::FxList, "Cross at the end of an fx's line");
 pub(crate) const FXLIST_REPLACE: Place = Place(Zone::FxList, "The word replace before the cross of an fx's line");
+pub(crate) const FXLIST_FIELD: Place = Place(Zone::FxList, "Field in an fx's line, asking what replaces it");
+pub(crate) const FXLIST_RESULT: Place = Place(Zone::FxList, "A result under the field that asks what replaces an fx");
+pub(crate) const REPLACE_FIELD: Place = Place(Zone::ReplaceList, "Field under a window's name, asking what replaces its fx");
+pub(crate) const REPLACE_RESULT: Place = Place(Zone::ReplaceList, "A result under the field");
+pub(crate) const REPLACE_REST: Place = Place(Zone::ReplaceList, "Replace list elsewhere");
 pub(crate) const FXLIST_ADD: Place = Place(Zone::FxList, "The line Add fx");
 pub(crate) const FXLIST_CHAIN: Place = Place(Zone::FxList, "Chain switch at the top of the list");
 pub(crate) const FXLIST_REST: Place = Place(Zone::FxList, "Fx list elsewhere");
@@ -230,6 +235,11 @@ const ACTED: &[Place] = &[
     FXLIST_DOT,
     FXLIST_REMOVE,
     FXLIST_REPLACE,
+    FXLIST_FIELD,
+    FXLIST_RESULT,
+    REPLACE_FIELD,
+    REPLACE_RESULT,
+    REPLACE_REST,
     FXLIST_ADD,
     FXLIST_CHAIN,
     FXLIST_REST,
@@ -312,6 +322,11 @@ const LEFT_ONLY: &[Place] = &[
     PROPS_FIND,
     PROPS_REVEAL,
     PROPS_REST,
+    FXLIST_FIELD,
+    FXLIST_RESULT,
+    REPLACE_FIELD,
+    REPLACE_RESULT,
+    REPLACE_REST,
     FXLIST_ADD,
     FXLIST_CHAIN,
     FXLIST_REST,
@@ -495,8 +510,13 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[FXLIST_NAME], Escape, Keys::ANY, "Closes the list: a drag of the fx that was going on ends and nothing moves."),
     on(&[FXLIST_REMOVE], Click, Keys::ANY, "Removes that fx from the chain, its window and its automation with it, as one undo step. On the press; the list stays open.")
         .when("Drawn while the pointer is on the line"),
-    on(&[FXLIST_REPLACE], Click, Keys::ANY, "Asks in the palette for the fx to put in that one's place: it keeps the place and the bypass, and the values and automation a built-in shares with it by name; an instrument is replaced by an instrument. One undo step. On the press; the list closes.")
+    on(&[FXLIST_REPLACE], Click, Keys::ANY, "Turns the line into a field, *Replace EQ with…*, with what it finds under it: effects for an effect, instruments for an instrument, the one in place noted. Typing finds, ↑↓ choose, Enter replaces, Escape puts the line back. The new fx keeps the place and the bypass, and the values and automation a built-in shares with it by name; one undo step. On the press; the list stays open.")
         .when("Drawn in place of the tag while the pointer is on the line"),
+    nothing(&[FXLIST_FIELD], Click, Keys::ANY, "the field has the keys while it is open; the press keeps it"),
+    on(&[FXLIST_RESULT], Click, Keys::ANY, "Puts that fx in the place of the one whose line is the field, as one undo step; the line comes back with it. On the press; the list stays open."),
+    nothing(&[REPLACE_FIELD], Click, Keys::ANY, "the field has the keys while it is open; the press keeps it"),
+    on(&[REPLACE_RESULT], Click, Keys::ANY, "Puts that fx in the place of the window's, as one undo step; the window shows the new one and the list goes. On the press."),
+    nothing(&[REPLACE_REST], Click, Keys::ANY, "the margins only say; the press stays the list's. A press beside it lets it go and goes on to what it lands on"),
     on(&[FXLIST_DOT, FXLIST_NAME, FXLIST_REMOVE, FXLIST_REPLACE], Right, Keys::ANY, "Opens the menu of that fx, as on a mixer strip: the Fx menu, or the Plug-in menu for a plug-in. The list closes; the track is not selected."),
     on(&[FXLIST_ADD], Click, Keys::ANY, "Asks for an fx in the palette, which is added at the end of the track's chain, and closes the list. On the press.")
         .when("Not on a frozen track, nor on a track inside a frozen folder, whose list says at its top that it is frozen, and with which folder"),

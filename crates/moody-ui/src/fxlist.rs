@@ -213,6 +213,9 @@ pub struct FxListLayout {
     /// The switch of the whole chain at the heading's end, while the chain has an fx.
     pub chain: Option<Rect>,
     pub rows: Vec<FxListRow>,
+    /// The field that asks what replaces an fx, in that fx's line, and what it finds under
+    /// it: the lines after it make way.
+    pub replace: Option<crate::replacelist::ReplaceListLayout>,
     /// "Add fx"; none on a frozen track.
     pub add: Option<Rect>,
 }
@@ -253,11 +256,28 @@ impl App {
         let inside = track.is_some_and(|id| self.frozen_in(id).is_some());
         let frozen = props.is_some_and(|props| props.freeze.is_some()) || inside;
         let note = if frozen { NOTE_H } else { 0.0 };
-        let lines = chain.len() + 1 + usize::from(!frozen);
+        // The fx whose line is the field, its place in the chain and how many results hang under it.
+        let picking = self.replace_list.as_ref().filter(|l| l.under == crate::replacelist::Under::List);
+        let picked = picking.and_then(|l| Some((l.fx, chain.iter().position(|s| s.id == l.fx)?, l.found().len())));
+        let extra = picked.map_or(0, |(_, _, n)| n);
+        // Add fx makes way while the field is open.
+        let lines = chain.len() + 1 + usize::from(!frozen && picked.is_none()) + extra;
         let rect = self.fx_list.hung.rect(self.window, vec2(WIDTH, 2.0 * PAD + note + lines as f32 * ROW_H))?;
         let top = rect.top() + PAD + note;
         let row = |n: usize| Rect::from_min_size(pos2(rect.left(), top + n as f32 * ROW_H), vec2(WIDTH, ROW_H));
-        let rows = chain.iter().enumerate().map(|(n, slot)| FxListRow::new(slot.id, row(n + 1), 24.0));
+        let at = |n: usize| match picked {
+            Some((_, i, k)) if n > i => row(n + 1 + k),
+            _ => row(n + 1),
+        };
+        let rows = chain
+            .iter()
+            .enumerate()
+            .filter(|(n, _)| picked.is_none_or(|(_, i, _)| *n != i))
+            .map(|(n, slot)| FxListRow::new(slot.id, at(n), 24.0));
+        let replace = picked.map(|(fx, i, k)| {
+            let field = row(i + 1);
+            crate::replacelist::rows(fx, field.union(row(i + 1 + k)), field, k)
+        });
         // After the chain: Add fx, unless the track is frozen.
         let after = chain.len() + 1;
         let heading = row(0);
@@ -276,7 +296,8 @@ impl App {
             // The master's chain has no switch of its own.
             chain: props.filter(|_| !chain.is_empty()).map(|props| switch(crate::timeline::chain_of(props, inside))),
             rows: rows.collect(),
-            add: (!frozen).then(|| row(after)),
+            replace,
+            add: (!frozen && picked.is_none()).then(|| row(after)),
         })
     }
 
@@ -315,6 +336,9 @@ impl App {
         };
         let pointer = self.pointer_in(Part::FxList, layout.rect);
         self.fx_list.hung.hover = pointer.over;
+        if let Some(list) = self.replace_list.as_mut().filter(|l| l.under == crate::replacelist::Under::List) {
+            list.hover = pointer.over;
+        }
         if let Some(held) = self.fx_list.held.take() {
             let clicked = self.hold_list_line(&layout, held, &pointer);
             // A press in the frame the line was let go in: where frames come slowly (one
@@ -360,9 +384,13 @@ impl App {
             }
         } else if let Some(row) = layout.rows.iter().find(|row| row.rect.contains(p)) {
             if row.replace.contains(p) {
-                // The palette asks what goes in its place: the list goes, as for Add fx.
-                self.fx_list.hung.close();
+                // The line becomes the field that asks what goes in its place.
+                self.did(places::FXLIST_REPLACE, Kind::Click);
+                self.open_replace_list(row.fx, crate::replacelist::Under::List);
+                return;
             }
+            // A press on another line lets the field go.
+            self.replace_list = None;
             // The list goes once a window is opened, when the name is let go: in this frame
             // too, where frames come slowly and one has both the press and the release.
             match self.press_fx_line(&LINE, row, p) {
@@ -371,6 +399,8 @@ impl App {
                 }
                 held => self.fx_list.held = held,
             }
+        } else if let Some(replace) = layout.replace.as_ref().filter(|r| r.rect.contains(p)) {
+            self.press_replace_rows(replace, p, (places::FXLIST_RESULT, places::FXLIST_FIELD, places::FXLIST_REST));
         } else if layout.add.is_some_and(|add| add.contains(p)) {
             self.fx_list.hung.close();
             self.press_add_fx(&LINE, layout.track);
@@ -449,12 +479,16 @@ impl App {
         }
         let instrument = layout.track.and_then(|id| self.instrument_of(id));
         let held = self.fx_list.held.and_then(|held| held.moving());
-        for (row, slot) in layout.rows.iter().zip(chain) {
+        for row in &layout.rows {
+            let Some(slot) = chain.iter().find(|s| s.id == row.fx) else { continue };
             thing(row.rect);
             if held == Some(row.fx) {
                 crate::kit::menu::lit(&painter, t, row.rect);
             }
             draw_fx_line(&lines, t, row, left, slot, fx_tag(slot, instrument), hover.filter(|_| held.is_none()));
+        }
+        if let Some(replace) = &layout.replace {
+            self.draw_replace_rows(&painter, replace, left);
         }
         draw_gap(&painter, t, &self.movable_lines(layout.track, &layout.rows).0, self.fx_list.held);
         if let Some(add) = layout.add {

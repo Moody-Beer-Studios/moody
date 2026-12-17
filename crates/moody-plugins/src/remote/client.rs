@@ -405,6 +405,7 @@ impl Remote {
                 space,
                 bypass,
                 keys,
+                replace,
             } => {
                 if editor_closed {
                     (self.editor_open, self.editor_place) = (false, None);
@@ -412,6 +413,9 @@ impl Remote {
                 self.tick.editor_closed |= editor_closed;
                 self.tick.space += space;
                 self.tick.bypass += bypass;
+                if replace.is_some() {
+                    self.tick.replace = replace;
+                }
                 self.tick.keys.extend(keys);
                 self.restart |= restart;
                 self.tick.latency_changed |= latency_changed;
