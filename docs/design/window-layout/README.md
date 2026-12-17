@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Published as Version 257 on 2026-12-17 (`#replace` shown in the new track controls: `replace-in-controls.html`; 256: the Editor mock, a note's start takes a drag; 255: `#replace`; 254: `#strum`).
+Published as Version 258 on 2026-12-17 (`#autoedit` proposed: lifting a stretch in the range, handles on selected points, a typed value, a value on hover; 257: `#replace` shown in the new track controls: `replace-in-controls.html`; 256: the Editor mock, a note's start takes a drag).
 
 The artifact is the source of truth for the design. Comments made on it in Claude Desktop fix it
 there, so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
