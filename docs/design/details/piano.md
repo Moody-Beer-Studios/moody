@@ -30,6 +30,9 @@ credits them.
   from the second up has its own extra detune between the two wires (`unison_scatter`, ±0.35–0.9 cents, fixed per key
   and partial, summing to zero), so the beats no longer sweep down through the partials like a flanger. Single wires
   and the plain trichords are as before.
+- The wound strings' bending stiffness is the core's times 2.7 at A0 falling to about 2 at B2 (`scale.rs`, `winding`): the
+  core alone left them 2–3 times too harmonic against the recording, the plain strings matched. Measured B after it:
+  A0 2.75e-4 (recording 2.74e-4), D♯1 1.66e-4 (1.75e-4), A1 1.05e-4 (0.93e-4), D♯2 0.81e-4 (0.91e-4), A2 0.80e-4 (0.82e-4).
 - Pedals: CC 64 sustain (continuous), CC 66 sostenuto, CC 67 soft (una corda). Lifted dampers let open strings
   take up the sound of the others.
 

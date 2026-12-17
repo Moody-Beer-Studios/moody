@@ -72,7 +72,10 @@ impl Scale {
             let anchors = [(48, 1.245_f64), (60, 0.682), (72, 0.365), (84, 0.193), (96, 0.102), (108, 0.052)];
             curve(k, &anchors.map(|(n, l)| (n, l.ln()))).exp()
         };
-        let ei = 2.05e11 * PI * core_m.powi(4) / 64.;
+        // The core alone left the wound strings 2-3 times too harmonic against the Salamander
+        // Grand (issue #276), while the plain ones matched: the winding stiffens them too.
+        let winding = if k < 48 { curve(k, &[(21, 2.7), (30, 2.2), (36, 2.0), (47, 2.05)]) } else { 1. };
+        let ei = winding * 2.05e11 * PI * core_m.powi(4) / 64.;
         let flex = PI.powi(2) * ei / length_m.powi(2);
         // Solve the stiff-string fundamental for tension, including bending.
         let tension_n = kg_per_m * (2. * fundamental_hz * length_m).powi(2) - flex;
@@ -99,5 +102,20 @@ impl Scale {
     pub fn partial_hz(&self, n: usize) -> f64 {
         let n = n as f64;
         n * self.fundamental_hz * ((1. + self.inharmonicity * n * n) / (1. + self.inharmonicity)).sqrt()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_wound_strings_are_as_inharmonic_as_a_recorded_grand_and_meet_the_plain_ones() {
+        let b = |k| Scale::grand(k, 440.).unwrap().inharmonicity;
+        // Salamander Grand V3, fitted over partials 1-20: A0 2.7e-4, A2 8.2e-5 (issue #276).
+        assert!((2.3e-4..3.2e-4).contains(&b(21)), "A0 {}", b(21));
+        assert!((6.5e-5..1.0e-4).contains(&b(45)), "A2 {}", b(45));
+        let step = b(48) / b(47);
+        assert!((0.6..1.8).contains(&step), "B2 to C3 {step}");
     }
 }
