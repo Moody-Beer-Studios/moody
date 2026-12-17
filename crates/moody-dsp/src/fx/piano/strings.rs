@@ -65,6 +65,29 @@ const PAIR_PARTIALS_HZ: f64 = 3000.;
 fn seed(midi: u8) -> u64 {
     0x9e37_79b9_7f4a_7c15 ^ u64::from(midi).wrapping_mul(0xbf58_476d_1ce4_e5b9)
 }
+/// Uniform in [-1, 1], fixed by the key, the partial and `salt`.
+fn hash(midi: u8, n: usize, salt: u64) -> f64 {
+    let mut z = seed(midi) ^ (n as u64).wrapping_mul(0x94d0_49bb_1331_11eb) ^ salt.wrapping_mul(0xd6e8_feb8_6659_fd93);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^= z >> 31;
+    (z >> 11) as f64 / (1u64 << 52) as f64 - 1.
+}
+
+/// Extra detune of each wire of a unison at partial `n`, in cents, summing to zero so that the
+/// pair's pitch centre stays. Real wires differ in stiffness and in how they sit on the bridge,
+/// so their beats differ from partial to partial; one offset in cents for every partial makes
+/// the beats sweep down through the partials like a flanger.
+/// Only the wound pairs for now: in the plain trichords the recordings beat slowly and the
+/// same offsets made them beat faster.
+fn unison_scatter(midi: u8, n: usize, wires: usize) -> [f64; 3] {
+    if n < 2 || wires != 2 {
+        return [0.; 3];
+    }
+    let a = hash(midi, n, 1) * (0.35 + 0.03 * n as f64).min(0.9);
+    [a, -a, 0.]
+}
+
 #[derive(Clone, Copy)]
 struct Rotation {
     c: f64,
@@ -259,6 +282,7 @@ impl Course {
             // transverse polarisation. Project the hammer onto both axes.
             // A small frequency split produces a slow transfer into the tail.
             let axes = if n <= 4 { 2 } else { 1 };
+            let scatter = unison_scatter(design.midi, n, design.wires);
             let skew = 0.30 + 0.056 * (k * 1.7).sin();
             for axis in 0..axes {
                 let lateral = axis == 1;
@@ -275,7 +299,7 @@ impl Course {
                 for (j, dev) in deviations.iter().take(design.wires).enumerate() {
                     let nn = (n * n) as f64;
                     let stiff = ((1. + b * stiffness[j] * nn) / (1. + b * nn) * (1. + b) / (1. + b * stiffness[j])).sqrt();
-                    let hz = freq * stiff * 2f64.powf((dev * width + split) / 1200.);
+                    let hz = freq * stiff * 2f64.powf((dev * width + split + cfg.unison * scatter[j]) / 1200.);
                     let reach = projection * (-0.5 * (a * footprint).powi(2)).exp() / mass.sqrt();
                     voices.push(Voice {
                         sub: Rotation::new(hz, loss, dt / SUB as f64),
@@ -796,6 +820,22 @@ mod tests {
     fn energy(c: &Course) -> f64 {
         c.modes.iter().map(|m| 0.5 * (m.x * m.x + m.v * m.v)).sum()
     }
+    #[test]
+    fn a_wound_pair_detunes_each_partial_its_own_way_around_a_steady_centre() {
+        // D#2, two wires: the offsets cancel, leave the fundamental and differ between partials.
+        assert_eq!(unison_scatter(39, 1, 2), [0.; 3]);
+        let offsets: Vec<f64> = (2..20).map(|n| unison_scatter(39, n, 2)[0]).collect();
+        for n in 2..20 {
+            let [a, b, c] = unison_scatter(39, n, 2);
+            assert!((a + b + c).abs() < 1e-12 && a.abs() <= 0.9);
+        }
+        let flips = offsets.windows(2).filter(|w| w[0].signum() != w[1].signum()).count();
+        assert!(flips >= 4, "the sign changes along the partials: {offsets:?}");
+        // One wire, and the plain trichords, stay as they were.
+        assert_eq!(unison_scatter(27, 5, 1), [0.; 3]);
+        assert_eq!(unison_scatter(60, 5, 3), [0.; 3]);
+    }
+
     #[test]
     fn sympathetic_octave_rings_when_lifted() {
         let mut bass = course(48);
