@@ -6,7 +6,14 @@ directly: today it takes *Add fx*, a drag up the chain and the old one's cross).
 
 ## What it is
 
-- *Replace…* in an fx's right-click menu, after *Open its window*: the header's fx list, the inspector, a mixer
+- **In the track controls' fx list** (the header of `docs/design/track-controls`, the Proposal): a line under the
+  pointer shows *replace* (11 px, faint, the accent under the pointer) before its cross. A click turns the line into
+  the list's search field in its place (`.tsearch`, placeholder *Replace EQ with…*), its results under it indented
+  with a rule, the one in place marked *in its place now* and not chosen; Enter or a click on a result replaces it,
+  Esc puts the line back, *+ Add fx* hides meanwhile. No note follows (Beer, 2026-12-17: it need not show). A right click on a line opens its menu: *Open its window*, *Replace…* (the same field),
+  *Bypass*/*Turn on*, *Remove*. The design page shows it in `window-layout/replace-in-controls.html` (a copy of the
+  track-controls page with this added; `#search` and `#menu` open those states), framed on the card.
+- *Replace…* in every fx's right-click menu, after *Open its window*: the header's fx list, the inspector, a mixer
   strip's slot, the master's and the monitor's chains (all share the menu `FX` in `context.rs`). An instrument's
   line says *Replace instrument…*. A pedal board's menu (`BOARD`) has it too.
 - The name in an fx window's bar (a built-in's window and the host bar over a plug-in's editor) is a button with a
