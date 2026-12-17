@@ -937,6 +937,77 @@ fn option_on_an_end_stretches_toward_the_other_end_and_a_plain_drag_still_resize
     assert_eq!(rig.undo_title().as_deref(), Some("Resize notes"));
 }
 
+/// The start of note `n`, where a press takes its start.
+fn start_of(rig: &Rig, n: usize) -> Pos2 {
+    let r = rig.editor().note(n).unwrap();
+    Pos2::new(r.left() + 2.0, r.center().y)
+}
+
+/// The notes of `id` from the lowest pitch up, as (start, end, pitch), of those starting in
+/// bar `bar` (from 0).
+fn chord_in(rig: &Rig, id: ItemId, bar: i64) -> Vec<(i64, i64, u8)> {
+    let mut notes: Vec<_> =
+        rig.notes_of(id).into_iter().filter(|n| n.0 / (4 * PPQ) == bar).map(|(at, len, p, _)| (at, at + len, p)).collect();
+    notes.sort_by_key(|n| n.2);
+    notes
+}
+
+#[test]
+fn shift_on_a_note_s_start_strums_each_selected_chord_low_to_high_and_back() {
+    let (mut rig, id) = two_chords("editor-strum");
+    // 20 points right, 2 ms each: 40 ms is 0.08 of a beat at 120 bpm, 77 ticks.
+    let from = start_of(&rig, 0);
+    let to = from + vec2(20.0, 0.0);
+    rig.press(from, SHIFT);
+    rig.move_to(from + vec2(10.0, 0.0), SHIFT);
+    rig.move_to(to, SHIFT);
+    assert!(rig.shows("Strum low to high · 40 ms"), "the drag says how long: {:?}", rig.texts_in(rig.editor().notes));
+    rig.look_at("strumming", rig.editor().zone);
+    rig.release(to, SHIFT);
+    let bar = 4 * PPQ;
+    assert_eq!(chord_in(&rig, id, 0), [(0, bar, 60), (39, bar, 64), (77, bar, 67)], "from the lowest, the ends staying");
+    assert_eq!(chord_in(&rig, id, 1), [(bar, 2 * bar, 57), (bar + 39, 2 * bar, 60), (bar + 77, 2 * bar, 64)], "every chord");
+    assert_eq!(rig.selected_notes(id).len(), 6);
+    assert_eq!(rig.undo_title().as_deref(), Some("Strum notes"));
+    // Back past where it started: high to low. A ⇧-press on the same note within 0.5 s would be
+    // a ⇧ double click.
+    rig.wait(0.6);
+    let from = start_of(&rig, 0);
+    rig.press(from, SHIFT);
+    rig.move_to(from - vec2(20.0, 0.0), SHIFT);
+    rig.move_to(from - vec2(40.0, 0.0), SHIFT);
+    assert!(rig.shows("Strum high to low · 40 ms"), "{:?}", rig.texts_in(rig.editor().notes));
+    rig.release(from - vec2(40.0, 0.0), SHIFT);
+    assert_eq!(chord_in(&rig, id, 0), [(77, bar, 60), (39, bar, 64), (0, bar, 67)]);
+    rig.key(Key::Z, CMD);
+    rig.key(Key::Z, CMD);
+    assert_eq!(
+        rig.notes_of(id),
+        Clip::new(chords().notes[..6].to_vec(), Vec::new())
+            .notes
+            .iter()
+            .map(|n| (n.at, n.len, n.pitch, n.vel))
+            .collect::<Vec<_>>(),
+        "one step each"
+    );
+}
+
+#[test]
+fn shift_on_a_note_s_end_lets_the_chords_go_one_after_another_and_on_the_body_still_moves() {
+    let (mut rig, id) = two_chords("editor-strum-ends");
+    // 15 points left: the highest lets go first, 30 ms before the lowest.
+    let from = end_of(&rig, 3);
+    rig.drag(from, from - vec2(15.0, 0.0), SHIFT);
+    let bar = 4 * PPQ;
+    assert_eq!(chord_in(&rig, id, 1), [(bar, 2 * bar + 58, 57), (bar, 2 * bar + 29, 60), (bar, 2 * bar, 64)], "the starts stay");
+    assert_eq!(rig.undo_title().as_deref(), Some("Strum notes"));
+    rig.key(Key::Z, CMD);
+    // ⇧ on the body is the move it was.
+    let r = rig.editor().note(0).unwrap();
+    rig.drag(r.center(), Pos2::new(rig.editor().x_of(0.5 * BAR) + r.center().x - r.left(), r.center().y), SHIFT);
+    assert_eq!(rig.undo_title().as_deref(), Some("Move notes"));
+}
+
 #[test]
 fn command_option_spreads_selected_hits_of_the_drum_grid() {
     let hits = [0, PPQ, 2 * PPQ].map(|at| Note::new(at, PPQ / 4, 36, 100));

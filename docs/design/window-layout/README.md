@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Published as Version 262 on 2026-12-17 (`#replace`: replacing from a plug-in's own window, a list under the name in the bar; 261: the built header in the shared mock, from another thread, whose files that thread commits).
+Published as Version 263 on 2026-12-17 (`#strum` decided: strum on ⇧-drag at a note's start or end).
 
 The artifact is the source of truth for the design. Comments made on it in Claude Desktop fix it
 there, so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,

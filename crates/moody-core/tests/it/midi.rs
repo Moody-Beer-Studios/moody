@@ -669,3 +669,37 @@ fn velocities_of_the_selected_notes_are_raised_levelled_and_tilted() {
     let why = g.refused("note.tilt_velocity", json!({ "item": chord.to_string(), "notes": "all", "by": 10 }));
     assert!(why.contains("start together"), "{why}");
 }
+
+fn two_chords() -> Clip {
+    let chord = |at: i64| [60, 64, 67].map(|p| Note::new(at * PPQ, 2 * PPQ, p, 100));
+    Clip::new([chord(0), chord(2)].concat(), Vec::new())
+}
+
+#[test]
+fn chords_are_strummed_low_to_high_or_high_to_low_and_back_together() {
+    let mut g = Song::new();
+    let id = g.item(two_chords(), 0.0, 8.0 * BEAT);
+    g.s.run("note.strum", json!({ "notes": "all", "by": 0.25 })).unwrap();
+    let down = [(0.0, 2.0, 60), (0.125, 1.875, 64), (0.25, 1.75, 67)];
+    let again = down.map(|(at, len, p)| (at + 2.0, len, p));
+    assert_eq!(notes_of(&g, id), [down, again].concat(), "each chord from its lowest note, the ends staying");
+    assert_eq!(g.s.undo_title(), Some("Strum notes"));
+    // Added to the strum each has: a quarter back the other way is high to low.
+    g.s.run("note.strum", json!({ "notes": "all", "by": -0.5 })).unwrap();
+    assert_eq!(notes_of(&g, id)[..3], [(0.0, 2.0, 67), (0.125, 1.875, 64), (0.25, 1.75, 60)]);
+    g.s.run("note.strum", json!({ "notes": "all", "by": 0.25 })).unwrap();
+    assert_eq!(notes_of(&g, id), two_chords().notes.iter().map(|n| (n.at as f64 / PPQ as f64, 2.0, n.pitch)).collect::<Vec<_>>());
+    assert_eq!(selected(&g).len(), 6, "the notes stay selected");
+}
+
+#[test]
+fn strummed_ends_let_go_one_after_another_and_starts_keep_a_length() {
+    let mut g = Song::new();
+    let id = g.item(two_chords(), 0.0, 8.0 * BEAT);
+    g.s.run("note.strum", json!({ "notes": "0,1,2", "by": 0.5, "ends": true })).unwrap();
+    assert_eq!(notes_of(&g, id)[..3], [(0.0, 2.0, 60), (0.0, 2.25, 64), (0.0, 2.5, 67)], "the starts stay");
+    // A start strum stops a 64th before the chord's earliest end.
+    g.s.run("note.strum", json!({ "notes": "3,4,5", "by": 8.0 })).unwrap();
+    assert_eq!(notes_of(&g, id)[5], (3.9375, 0.0625, 67));
+    assert!(g.refused("note.strum", json!({ "notes": "0,3", "by": 0.25 })).contains("no chord"));
+}

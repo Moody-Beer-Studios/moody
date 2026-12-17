@@ -278,6 +278,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "note.move",
                 "note.resize",
                 "note.stretch",
+                "note.strum",
                 "note.quantize",
                 "note.transpose",
                 "-",
