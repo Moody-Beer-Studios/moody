@@ -431,3 +431,78 @@ fn varispeed_is_a_flag_on_the_item_that_one_undo_takes_back() {
     song.s.run("item.toggle_varispeed", Value::Null).unwrap();
     assert_eq!(song.s.project(), &before);
 }
+
+/// A 997 Hz tone at 0.5 from 0.5 to 1.5 s and from 3 to 4 s, and from 1.8 to 2 s, with a
+/// hiss 60 dB under it everywhere: a file 5 s long.
+fn phrases() -> Vec<f32> {
+    let mut x = hits(5.0, &[]);
+    let tone = sine(5.0, 0.5);
+    let mut seed = 0x9e37_79b9_u32;
+    for (i, s) in x.iter_mut().enumerate() {
+        let t = i as f64 / RATE as f64;
+        if (0.5..1.5).contains(&t) || (1.8..2.0).contains(&t) || (3.0..4.0).contains(&t) {
+            *s = tone[i];
+        }
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        *s += 0.0005 * ((seed as f32 / u32::MAX as f32) * 2.0 - 1.0);
+    }
+    x
+}
+
+#[track_caller]
+fn spans(items: &[Item], want: &[(f64, f64)]) {
+    let got: Vec<(f64, f64)> = items.iter().map(|i| (i.start, i.end())).collect();
+    assert_eq!(got.len(), want.len(), "{got:?} is not {want:?}");
+    for (g, w) in got.iter().zip(want) {
+        assert!((g.0 - w.0).abs() < 0.012 && (g.1 - w.1).abs() < 0.012, "{got:?} is not {want:?}");
+    }
+}
+
+#[test]
+fn removing_silence_from_an_item_keeps_only_where_it_is_played_as_one_step() {
+    let mut song = Song::new(1);
+    let source = song.source(phrases());
+    let id = song.item(0, Item::new(source, 0.0, 5.0, 0.0));
+    let before = song.s.project().clone();
+    song.select(&[id]);
+    song.s.run("item.remove_silence", Value::Null).unwrap();
+    let pieces = song.items(0);
+    // A little before each sound and a little after; the gap of 0.3 s from 1.5 s is too
+    // short to take out.
+    spans(&pieces, &[(0.48, 2.1), (2.98, 4.1)]);
+    assert_eq!(pieces[0].id, id, "the first piece is the item");
+    for piece in &pieces {
+        assert_eq!(piece.source_at(piece.start), Some(piece.start), "each piece plays its part of the file where it was");
+        assert!(piece.fade_in.len > 0.0 && piece.fade_out.len > 0.0, "and fades in and out where it was cut");
+    }
+    assert_eq!(song.s.view().selection.items.len(), 2, "every piece is selected");
+    assert_eq!(song.s.undo_title(), Some("Remove silence from items"));
+    song.s.undo();
+    assert_eq!(song.s.project(), &before);
+    // Asked to take out only silences of 0.8 s or more, the 0.5 s at its start stays too.
+    song.select(&[id]);
+    song.s.run("item.remove_silence", json!({ "shortest": 0.8 })).unwrap();
+    spans(&song.items(0), &[(0.0, 2.1), (2.98, 4.1)]);
+    // Once it is gone, there is none to remove.
+    assert!(matches!(song.s.run("item.remove_silence", json!({ "shortest": 0.8 })), Err(Error::Refused(_))));
+}
+
+#[test]
+fn removing_silence_from_a_track_cleans_every_audio_item_on_it_and_drops_a_silent_one() {
+    let mut song = Song::new(2);
+    let source = song.source(phrases());
+    let silent = song.source(vec![0.0; 5 * RATE as usize]);
+    song.item(0, Item::new(source, 0.0, 2.6, 0.0));
+    song.item(0, Item::new(source, 6.0, 2.0, 3.0));
+    let gone = song.item(0, Item::new(silent, 10.0, 2.0, 0.0));
+    let other = song.item(1, Item::new(source, 0.0, 5.0, 0.0));
+    song.s.view_mut().selection.tracks = [song.tracks[0].0].into_iter().collect();
+    song.s.run("track.remove_silence", Value::Null).unwrap();
+    spans(&song.items(0), &[(0.48, 2.1), (6.0, 7.1)]);
+    assert!(song.s.project().item(gone).is_none(), "an item that is silent throughout is taken out");
+    assert_eq!(song.items(1).len(), 1, "another track is left as it was");
+    assert_eq!(song.get(other).len, 5.0);
+    assert_eq!(song.s.undo_title(), Some("Remove silence from tracks"));
+}
