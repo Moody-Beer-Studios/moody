@@ -336,6 +336,9 @@ impl Acoustics {
             src[0] += v;
             src[1] += mode.side * v;
         }
+        if std::env::var("PIANO_TAP").is_ok() {
+            return src;
+        }
         let board = self.board.step(src);
         let mut out = [0.; 2];
         for (emitter, s) in self.emitters.iter_mut().zip(board) {

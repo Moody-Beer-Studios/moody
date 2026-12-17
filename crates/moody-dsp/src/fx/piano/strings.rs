@@ -12,6 +12,7 @@ const NO_SLOT: u16 = u16::MAX;
 /// that the loop over the modes stays plain arithmetic.
 struct Sweep<'a> {
     damper: f64,
+    react: f64,
     slope2: &'a mut [f64; 3],
     q: Option<&'a mut [f64]>,
 }
@@ -32,11 +33,12 @@ impl Sweep<'_> {
         let (mut sum, mut output) = (0., 0.);
         for m in modes {
             let x = m.x - m.bridge * drive;
+            let vv = m.v - m.bridge * self.react;
             let r = 1. - self.damper * m.damper;
             if FREE {
                 let Rotation { c, s } = m.full;
-                m.x = r * (c * x + s * m.v);
-                m.v = r * (c * m.v - s * x);
+                m.x = r * (c * x + s * vv);
+                m.v = r * (c * vv - s * x);
             } else {
                 // While the hammer is on the wires, the contact's substeps turned them.
                 m.x = x * r;
@@ -81,10 +83,17 @@ fn hash(midi: u8, n: usize, salt: u64) -> f64 {
 /// Only the wound pairs for now: in the plain trichords the recordings beat slowly and the
 /// same offsets made them beat faster.
 fn unison_scatter(midi: u8, n: usize, wires: usize) -> [f64; 3] {
-    if n < 2 || wires != 2 {
+    if n < 2 || wires < 2 {
         return [0.; 3];
     }
     let a = hash(midi, n, 1) * (0.35 + 0.03 * n as f64).min(0.9);
+    if wires == 3 && std::env::var("PIANO_SCATTER3").is_ok() {
+        let b = hash(midi, n, 2) * (0.35 + 0.03 * n as f64).min(0.9);
+        return [a, b - a, -b];
+    }
+    if wires != 2 {
+        return [0.; 3];
+    }
     [a, -a, 0.]
 }
 
@@ -219,6 +228,7 @@ pub(crate) struct Course {
     /// How much of the upper partials a strike holds back at first, and for how long it has.
     attack_gain: f64,
     attack_age: f64,
+    react_k: f64,
 }
 
 impl Course {
@@ -238,7 +248,7 @@ impl Course {
         };
         // Unison spread in cents narrows towards the high treble.
         let width = (1. + 0.13 * (k * 2.39).sin()) * cfg.unison * spread * (310. / f).min(1.38);
-        let voicing = Voicing::new(design.midi, f, cfg.board_thickness_mm);
+        let voicing = Voicing::new(design.midi, f);
         let ratio = design.strike_fraction * (0.968 + 0.026 * (1.73 * k).cos());
         let b = design.inharmonicity;
         // No two wires are drawn exactly alike: a few percent of stiffness each,
@@ -269,8 +279,12 @@ impl Course {
                 (loss * 0.83, radiation * 0.74, pickup / 0.74_f64.sqrt())
             };
             let gain = super::regulation::PICKUP[idx].get(n - 1).copied().unwrap_or(1.);
+            // SCRATCH: per-partial table from PIANO_TABLE (midi n gain_db loss_scale)
+            let (tg, tl) = scratch_table(design.midi, n);
+            let loss = loss * tl;
+            let radiation = radiation * tl;
             let pickup = pickup * gain;
-            let trim = super::trim::TRIM[idx].get(n - 1).copied().unwrap_or(1.);
+            let trim = super::trim::TRIM[idx].get(n - 1).copied().unwrap_or(1.) * tg;
             if (300.0..3000.).contains(&freq) || n == 1 {
                 // Output per metre of slope at the bridge, to scale the longitudinal force.
                 let per_q = (2. * radiation / design.wires as f64).sqrt() * pickup * mass.sqrt() * TAU * freq;
@@ -393,8 +407,8 @@ impl Course {
             nq,
             q: vec![0.; nq],
             long,
-            long_out: cfg.longitudinal * 0.3 * per_slope,
-            long_base: 0.3 * per_slope,
+            long_out: cfg.longitudinal * 0.3 * per_slope * std::env::var(format!("PIANO_LONG{}", design.midi)).ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(1.),
+            long_base: 0.3 * per_slope * std::env::var(format!("PIANO_LONG{}", design.midi)).ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(1.),
             long_active: false,
             hp: [0.; 2],
             hp_coef: (-TAU * 35. * dt).exp(),
@@ -412,6 +426,7 @@ impl Course {
             first: voices.iter().position(|v| v.n > 1).unwrap_or(voices.len()),
             attack_gain: 0.,
             attack_age: 0.,
+            react_k: std::env::var("PIANO_REACT").map(|v| v.parse().unwrap()).unwrap_or(0.),
             design,
             voices,
             down: false,
@@ -657,7 +672,8 @@ impl Course {
         }
         let mut slope2 = [0.; 3];
         let q = if collect { Some(&mut self.q[..]) } else { None };
-        let mut run = Sweep { damper, slope2: &mut slope2, q };
+        let react = self.dt * self.force * self.react_k;
+        let mut run = Sweep { damper, react, slope2: &mut slope2, q };
         // The low modes also take the drive shared by every open course.
         let (low, high) = self.modes[..last].split_at_mut(self.low.min(last));
         let (low_first, low_rest) = low.split_at_mut(self.first.min(low.len()));
@@ -872,4 +888,22 @@ mod tests {
             assert_eq!(energy(&c), e);
         }
     }
+}
+
+// SCRATCH only, never committed.
+fn scratch_table(midi: u8, n: usize) -> (f64, f64) {
+    use std::sync::OnceLock;
+    static T: OnceLock<Vec<(u8, usize, f64, f64)>> = OnceLock::new();
+    let t = T.get_or_init(|| {
+        let Ok(p) = std::env::var("PIANO_TABLE") else { return vec![] };
+        std::fs::read_to_string(p)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| {
+                let v: Vec<&str> = l.split_whitespace().collect();
+                Some((v.first()?.parse().ok()?, v.get(1)?.parse().ok()?, v.get(2)?.parse().ok()?, v.get(3)?.parse().ok()?))
+            })
+            .collect()
+    });
+    t.iter().find(|e| e.0 == midi && e.1 == n).map_or((1., 1.), |e| (10f64.powf(e.2 / 20.), e.3))
 }
