@@ -106,6 +106,7 @@ pub use historywindow::{HistoryLayout, HistoryRow};
 pub use import::Ghost;
 pub use inspector::{InspectorLayout, Section};
 pub use iolist::{IoListLayout, IoSendRow};
+pub use keymap::{WrittenKey, written as written_keys};
 pub use kit::pencil::Does as Pencil;
 /// The kit's sheet of components, for `tests/it/kit.rs` to render.
 pub use kit::sheet::{SIZE as KIT_SHEET_SIZE, sheet as kit_sheet};

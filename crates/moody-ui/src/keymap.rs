@@ -168,6 +168,30 @@ fn on_this_system(spec: &str) -> String {
 }
 
 fn builtin() -> Vec<Bind> {
+    written()
+        .into_iter()
+        .map(|key| Bind {
+            chord: Chord::parse(&on_this_system(&key.spec)).expect("the built-in keys are well formed"),
+            when: key.editor.then_some(Context::MidiEditor),
+            action: key.action,
+            args: key.args,
+        })
+        .collect()
+}
+
+/// A built-in key as it is written here, the Mac's way (`cmd+shift+s`, `ctrl` for ⌃), for
+/// the site's page of keys (`tests/it/site.rs`), which shows it the Mac's way and the others'.
+#[derive(Clone, Debug)]
+pub struct WrittenKey {
+    pub spec: String,
+    /// Only while the Editor has the keys.
+    pub editor: bool,
+    pub action: String,
+    pub args: Value,
+}
+
+/// Every built-in key, in the order written.
+pub fn written() -> Vec<WrittenKey> {
     let mut binds: Vec<(String, String, Value)> = Vec::new();
     let fixed = [
         ("space", "transport.toggle_play", Value::Null),
@@ -288,15 +312,8 @@ fn builtin() -> Vec<Bind> {
     // The visibility sets by their place (T-8).
     let sets = (1..=9).map(|n| (format!("ctrl+{n}"), "set.recall".to_string(), json!({ "set": n.to_string() })));
     binds.extend(sets);
-    let mut binds: Vec<Bind> = binds
-        .into_iter()
-        .map(|(key, action, args)| Bind {
-            chord: Chord::parse(&on_this_system(&key)).expect("the built-in keys are well formed"),
-            when: None,
-            action,
-            args,
-        })
-        .collect();
+    let mut binds: Vec<WrittenKey> =
+        binds.into_iter().map(|(spec, action, args)| WrittenKey { spec, editor: false, action, args }).collect();
     // In the editor, the keys that edit notes rather than items (DESIGN §10).
     let editor = [
         ("backspace", "note.delete", Value::Null),
@@ -341,9 +358,9 @@ fn builtin() -> Vec<Bind> {
         ("alt+n", crate::editor::NEXT_ITEM, Value::Null),
         ("alt+shift+n", crate::editor::PREVIOUS_ITEM, Value::Null),
     ];
-    binds.extend(editor.into_iter().map(|(key, action, args)| Bind {
-        chord: Chord::parse(&on_this_system(key)).expect("the built-in keys are well formed"),
-        when: Some(Context::MidiEditor),
+    binds.extend(editor.into_iter().map(|(spec, action, args)| WrittenKey {
+        spec: spec.to_string(),
+        editor: true,
         action: action.to_string(),
         args,
     }));

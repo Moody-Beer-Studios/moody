@@ -37,6 +37,7 @@ mod render;
 mod sample;
 mod setlist;
 mod showcase;
+mod site;
 mod trackpad;
 mod trackpad_notes;
 mod window;
