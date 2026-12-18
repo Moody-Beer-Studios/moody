@@ -1,6 +1,6 @@
 // The mock of the window, 36: new versions of Moody (proposal, #updates). At the first start one question:
 // keep Moody up to date? When yes, Moody asks GitHub once a day, downloads a new version in the background, checks
-// its signature, and puts it in place at the next restart. A quiet chip in the status line says one is ready.
+// its signature, and puts it in place at the next restart. An icon in the status line says one is ready.
 // After the update, What's changed opens once, from the CHANGELOG.md inside the app. Settings gains Updates.
 'use strict';
 
@@ -8,12 +8,20 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .upask { position: absolute; z-index: 40; right: 14px; bottom: 38px; width: 352px; box-sizing: border-box; padding: 14px 16px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); font-size: 12px; color: var(--dim); }
 .upask b { display: block; font: 600 13px var(--f-ui); color: var(--text); margin-bottom: 6px; }
 .upask p { margin: 0 0 8px; line-height: 1.45; }
-.upask .upbtns { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; }
+.upask .upbtns, .uppop .upbtns { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; }
 .upask .upbtns .sbt { height: 24px; font-size: 11.5px; }
 .upask small { display: block; color: var(--faint); font-size: 11px; }
-.status .pc.upc { color: var(--text); }
-.status .pc.upc i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-.status .pc.upc.out i { background: var(--faint); }
+.status .pc.upc { position: relative; padding: 0 5px; color: var(--accent); }
+.status .pc.upc.out { color: var(--dim); }
+.status .pc.upc i { position: absolute; right: 2px; top: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.status .pc.upc.out i { display: none; }
+.uppop { position: absolute; z-index: 40; width: 300px; box-sizing: border-box; padding: 12px 14px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); font-size: 12px; color: var(--dim); }
+.uppop b { display: block; font: 600 13px var(--f-ui); color: var(--text); margin-bottom: 4px; }
+.uppop p { margin: 0; line-height: 1.45; }
+.uppop .upbtns { display: flex; gap: 6px; justify-content: flex-end; align-items: center; margin-top: 10px; }
+.uppop .upbtns .sbt { height: 24px; font-size: 11.5px; }
+.uppop .upbtns .skip { margin-right: auto; font-size: 11px; color: var(--faint); cursor: default; }
+.uppop .upbtns .skip:hover { color: var(--text); }
 .upw { width: 600px; height: auto; max-height: 560px; }
 .upw .ahd .t { width: auto; }
 .upw .up-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 6px 22px 16px; }
@@ -37,7 +45,7 @@ const UP_LOG = [
   [UP_NOW, '20 December 2026', 'The first public alpha. Moody is the DAW I made for myself and my bands; it may be of use to you.', []],
 ];
 
-const up0 = () => ({ ask: false, ready: false, out: false, news: null, setting: 'day', how: 'restart' });
+const up0 = () => ({ pop: false, ask: false, ready: false, out: false, news: null, setting: 'day', how: 'restart' });
 S.up = up0();
 
 function upAskHTML() {
@@ -47,11 +55,20 @@ function upAskHTML() {
     <small>Settings → Updates can change this later.</small>
     <div class="upbtns">${sbt('Not now', false, 'upask', 'no')}${sbt('Keep Moody up to date', true, 'upask', 'yes')}</div>`;
 }
-// The chip: a dot and the version, beside the message, until the restart. Out (can't install itself): a grey dot.
+// The sign: an icon in the status line, no words, with a dot while a version waits. Its click opens a small card
+// over it: what is ready, What's new, Restart now. Out (this copy can't replace itself): the icon dims, no dot.
+IC.update = '<path d="M8 2.5v7.5M5 7l3 3 3-3"/><path d="M3 11.5v2h10v-2"/>';
 function upChip() {
   const U = S.up; if (!U.ready && !U.out) return '';
-  const t = U.out ? `Moody ${UP_NEXT} is out. This copy can’t replace itself: click to download it` : `Moody ${UP_NEXT} is downloaded and checked. It goes in when Moody restarts`;
-  return `<button class="pc upc ${U.out ? 'out' : ''}" data-act="upmenu" ${tip(t)}><i></i>${UP_NEXT}${U.out ? ' is out' : ' · restart to update'}</button>`;
+  const t = U.out ? `Moody ${UP_NEXT} is out` : `Moody ${UP_NEXT} is ready`;
+  return `<button class="pc upc ${U.out ? 'out' : ''}" data-act="upmenu" ${tip(t)}>${ic('update', 's14')}<i></i></button>`;
+}
+function upPopHTML() {
+  return S.up.out
+    ? `<b>Moody ${UP_NEXT} is out</b><p>This copy runs from the disk image, so it can’t replace itself. Drag Moody to Applications and later versions go in by themselves.</p>
+      <div class="upbtns"><span class="skip" data-act="upskip">Skip this version</span>${sbt('What’s new', false, 'upnews')}${sbt('Download…', true, 'toast', 'Opens the release on the website: the .dmg for this Mac')}</div>`
+    : `<b>Moody ${UP_NEXT} is ready</b><p>Downloaded and checked. It goes in when Moody restarts; your project opens again where you left it.</p>
+      <div class="upbtns"><span class="skip" data-act="upskip">Skip this version</span>${sbt('What’s new', false, 'upnews')}${sbt('Restart now', true, 'uprestart')}</div>`;
 }
 const renderStatusUp = renderStatus;
 renderStatus = () => renderStatusUp().replace(/(<span class="msg[^>]*>[\s\S]*?<\/span>)/, m => m + upChip()); // eslint-disable-line no-func-assign
@@ -64,8 +81,11 @@ function upNewsHTML() {
     <div class="abf"><span>Help → What’s changed shows this again · every version’s notes are on the website</span><span style="flex:1"></span>${sbt('Close', true, 'upclose')}</div>`;
 }
 function drawUpdates() {
-  win.querySelectorAll('.upask, .upw, .upscrim').forEach(el => el.remove());
+  win.querySelectorAll('.upask, .upw, .upscrim, .uppop').forEach(el => el.remove());
   const U = S.up;
+  const chip = win.querySelector('.upc');
+  if (U.pop && chip) { const wr = win.getBoundingClientRect(), r = chip.getBoundingClientRect(), d = document.createElement('div'); d.className = 'uppop'; d.dataset.zone = 'updates';
+    d.innerHTML = upPopHTML(); d.style.left = Math.max(8, r.left - wr.left - 150) + 'px'; d.style.bottom = (wr.bottom - r.top + 6) + 'px'; win.appendChild(d); }
   if (U.ask) { const d = document.createElement('div'); d.className = 'upask'; d.dataset.zone = 'updates'; d.innerHTML = upAskHTML(); win.appendChild(d); }
   if (U.news) {
     const sc = document.createElement('div'); sc.className = 'scrim upscrim'; sc.dataset.act = 'upclose'; win.appendChild(sc);
@@ -86,23 +106,21 @@ PLACES.Updates = ['Yours, on this computer: kept in settings.toml', [
 ]];
 (() => { ['Keys', 'Project'].forEach(k => { const v = PLACES[k]; delete PLACES[k]; PLACES[k] = v; }); })();
 
-function upRestart() { // what the restart looks like: the same project, the chip gone, What's changed on top
-  S.up.ready = false; S.up.news = [UP_NEXT]; S.msg = `Updated to ${UP_NEXT}. Idea 2026-11-17 21.06.10 is open where you left it`; closeFloats(); render();
+function upRestart() { // what the restart looks like: the same project, the sign gone, What's changed on top
+  S.up.ready = false; S.up.pop = false; S.up.news = [UP_NEXT]; S.msg = `Updated to ${UP_NEXT}. Idea 2026-11-17 21.06.10 is open where you left it`; closeFloats(); render();
 }
 Object.assign(ACT2, {
   upask: v => { S.up.ask = false; S.msg = v === 'yes' ? 'Moody will look for new versions once a day' : 'Moody won’t look for new versions. Settings → Updates can turn it on'; render(); focusWin(); },
   upclose: () => { S.up.news = null; render(); focusWin(); },
-  upmenu: (v, tid, el) => {
-    const wr = win.getBoundingClientRect(), r = el.getBoundingClientRect(), x = r.left - wr.left, y = r.top - wr.top;
-    if (S.up.out) return menu(x, y - 118, [{ h: `Moody ${UP_NEXT}` }, { n: 'Download…', act: 'toast', v: 'Opens the release on the website: the .dmg, the setup or the package for this system' }, { n: 'What’s new in it…', act: 'upnews' }, '-',
-      { n: 'Why not by itself?', act: 'toast', v: 'Moody is running from the disk image. Drag it to Applications and later versions go in by themselves' }]);
-    menu(x, y - 118, [{ h: `Moody ${UP_NEXT}` }, { n: 'Restart now', act: 'uprestart' }, { n: 'What’s new in it…', act: 'upnews' }, '-', { n: 'Skip this version', act: 'upskip' }]);
-  },
+  upmenu: () => { S.up.pop = !S.up.pop; drawUpdates(); },
   uprestart: () => upRestart(),
-  upnews: () => { closeFloats(); S.up.news = [UP_NEXT]; render(); },
-  upskip: () => { closeFloats(); S.up.ready = S.up.out = false; S.msg = `Skipped ${UP_NEXT}. The next version will be offered again`; render(); },
+  upnews: () => { closeFloats(); S.up.pop = false; S.up.news = [UP_NEXT]; render(); },
+  upskip: () => { closeFloats(); S.up.pop = false; S.up.ready = S.up.out = false; S.msg = `Skipped ${UP_NEXT}. The next version will be offered again`; render(); },
 });
+// a press beside the card, or Esc, folds it away
+win.addEventListener('pointerdown', e => { if (S.up?.pop && !e.target.closest('.uppop, .upc')) { S.up.pop = false; drawUpdates(); } }, true);
 win.addEventListener('keydown', e => {
+  if (S.up?.pop && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); S.up.pop = false; return drawUpdates(); }
   if (!S.up?.news) return;
   if (e.key === 'Escape' || (e.key === 'Enter' && !e.metaKey)) { e.preventDefault(); e.stopImmediatePropagation(); ACT2.upclose(); }
 }, true);
@@ -113,7 +131,8 @@ CMDS.push(
 Object.assign(DEMOS, {
   upask: () => { calm(); S.up.ask = true; S.msg = ''; },
   upready: () => { calm(); S.up.ready = true; S.msg = `Moody ${UP_NEXT} is ready: it goes in when you restart`; },
+  upreadyopen: () => { calm(); S.up.ready = true; S.up.pop = true; },
   upnews: () => { calm(); S.up.news = [UP_NEXT]; S.msg = `Updated to ${UP_NEXT}. Idea 2026-11-17 21.06.10 is open where you left it`; },
   upsettings: () => { calm(); S.up.ready = true; S.settings = 'Updates'; },
-  upout: () => { calm(); S.up.out = true; S.msg = `Moody ${UP_NEXT} is out`; },
+  upout: () => { calm(); S.up.out = true; S.up.pop = true; },
 });
