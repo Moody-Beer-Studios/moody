@@ -20,11 +20,15 @@ A proposal of 2026-12-18; nothing is built.
    `~/.cache/moody/update`). The signature is checked with ring's ed25519 against the public key compiled
    in (`crates/moody-update/src/key.rs`). A file that fails is deleted and logged; that version is not tried
    again.
-4. **Ready**: the status line's message says *Moody X is ready: it goes in when you restart* once, and a chip
-   stays beside the message: a 6-point accent dot and *X · restart to update*. Its menu: *Restart now*,
-   *What's new in it…* (What's changed on that version's notes, which come with the release's body),
-   *Skip this version* (`updates.skip = "X"`). *Restart now* is refused while recording, with the reason.
-5. **The swap**, at quit (whatever quits Moody: the chip, ⌘Q, the window's close), after the project is saved.
+4. **Ready**: the status line's message says *Moody X is ready: it goes in when you restart* once, and an
+   icon stays after the message: an arrow into a tray (14 points, the accent) with a 5-point accent dot at
+   its top right, no words; tooltip *Moody X is ready*. A click opens a card 300 wide over it (the floats'
+   panel, radius 8): *Moody X is ready* in 13-point 600, *Downloaded and checked. It goes in when Moody
+   restarts; your project opens again where you left it.*, then *Skip this version* (11-point faint, at the
+   left; `updates.skip = "X"`), *What's new* (What's changed on that version's notes, from the release's
+   body) and *Restart now* (lit). Esc or a press beside it folds it. *Restart now* is refused while
+   recording, with the reason. (Beer, 2026-12-18: an icon, not a line of text.)
+5. **The swap**, at quit (whatever quits Moody: *Restart now*, ⌘Q, the window's close), after the project is saved.
    Moody starts a small helper (the `moody` binary itself, `moody --apply-update <dir>`, copied to the cache
    first so it does not replace the file it runs from), quits, and the helper waits for its process to end:
    - **macOS**: the asset is `Moody-X-macos-universal.app.tar.gz` (the signed, notarised app). Unpacked next
@@ -36,7 +40,7 @@ A proposal of 2026-12-18; nothing is built.
      Inno Setup keeps the uninstaller right, so this is the install, not a copy.
    - **Linux**, an install from the `.tar.gz` under `~/.local`: the asset is that tarball. Its files are
      written beside the old ones and renamed over them (a running binary can be replaced on Linux). Under
-     `/usr` (the `.deb`) Moody can't write: the grey chip.
+     `/usr` (the `.deb`) Moody can't write: the dimmed icon.
 6. **The first start of the new version** writes `updates.last_run = "X"`; Moody then deletes the previous
    copy. A start that finds the previous copy and no `last_run` of the new one (it crashed before getting
    there twice) puts the previous one back and says *Went back to Y: X did not start. The log is in Help →
@@ -50,14 +54,14 @@ A proposal of 2026-12-18; nothing is built.
 
 **A copy that can't replace itself**: run from the disk image or translocated (macOS puts an app downloaded
 and opened in place under a random read-only path), installed by the `.deb`, or a folder Moody can't write.
-It still checks (if allowed) and shows a grey-dot chip, *X is out*, with *Download…* (the release page),
-*What's new in it…* and *Why not by itself?*, which says which of these it is and what to do (*Drag Moody to
-Applications*).
+It still checks (if allowed) and shows the icon dimmed, without the dot; its card says *Moody X is out*, why
+this copy can't replace itself and what to do (*Drag Moody to Applications*), with *What's new* and
+*Download…* (the release page).
 
 ## Settings → Updates
 
 `settings.toml`, section `[updates]`: `check = "daily" | "never"`, `install = "restart" | "ask"` (*Waits until
-I say*: the chip stays, the swap happens only from *Restart now*), `skip`, `last_run`, `last_check` (a time).
+I say*: the icon stays, the swap happens only from *Restart now*), `skip`, `last_run`, `last_check` (a time).
 Rows: *Look for new versions*, *A new version*, *Last looked* with *Look now* (`updates.check`), *This copy*
 (where it is and whether it can replace itself).
 
@@ -76,7 +80,7 @@ release that ships a new key by hand.
 ## In the code
 
 Nothing yet. A new crate `crates/moody-update` (no window code: check, download, verify, swap, the helper's
-entry), used by `crates/moody` (the `--apply-update` argument) and `crates/moody-ui` (the card, the chip, the
+entry), used by `crates/moody` (the `--apply-update` argument) and `crates/moody-ui` (the card, the icon and its card, the
 What's changed window, the settings). Already in the lock: `ureq`, `ring`, `flate2`. Unpacking the `.tar.gz` needs `tar` (MIT/Apache), a new
 dependency to ask Beer about, or the system's `tar`, which macOS and Linux both have.
 
@@ -85,7 +89,7 @@ dependency to ask Beer about, or the system's `tar`, which macOS and Linux both 
 - The crate, with tests that verify a signed file, refuse a changed byte and a wrong key, and order versions
   (`0.1.0-alpha.2` > `0.1.0-alpha.1`, `0.1.0` > `0.1.0-alpha.9`).
 - The swap per platform, tested on a fake install in a test folder (a fake `Moody.app`, a fake `~/.local`).
-- The rig: the first-start card on a fresh settings folder and its two answers; the chip from a ready update
+- The rig: the first-start card on a fresh settings folder and its two answers; the icon and its card from a ready update
   (a state the rig sets, no network); its menu; What's changed after a `last_run` that is older; Settings →
-  Updates. Mock states: `upask`, `upready`, `upnews`, `upsettings`, `upout`.
+  Updates. Mock states: `upask`, `upready`, `upreadyopen`, `upnews`, `upsettings`, `upout`.
 - The release workflow: the `.app.tar.gz`, the signatures, the notes from `CHANGELOG.md`; a dry run.
