@@ -32,6 +32,10 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .upw .up-ver p { margin: 4px 0 6px; font-size: 12px; line-height: 1.5; color: var(--dim); }
 .upw .up-ver h4 { margin: 8px 0 2px; font: 500 11px var(--f-ui); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
 .upw .up-ver ul { margin: 0 0 6px; padding-left: 16px; font-size: 12px; line-height: 1.5; color: var(--text); }
+.upw .up-ver a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.upw .up-ver figure { margin: 6px 0 10px; }
+.upw .up-ver figure svg { display: block; width: 100%; height: auto; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); }
+.upw .up-ver figcaption { margin-top: 4px; font-size: 11px; color: var(--faint); }
 .upw .abf .sbt { height: 20px; font-size: 11px; }
 </style>`);
 
@@ -39,12 +43,21 @@ const UP_NOW = '0.1.0-alpha.1', UP_NEXT = '0.1.0-alpha.2';
 // What CHANGELOG.md would hold: one section a version, newest first, written by hand at each release
 const UP_LOG = [
   [UP_NEXT, '8 January 2027', 'A quieter month: mostly things testers ran into.', [
-    ['New', ['The Piano has a soft pedal you can automate.', 'Help → What’s changed, which you are reading.']],
+    ['New', ['The Piano has a soft pedal you can automate: its row is under the sustain’s. [How the pedals work](docs/piano)', '![The soft pedal’s row, under the sustain’s](softpedal)', 'Help → What’s changed, which you are reading.']],
     ['Better', ['Take lanes open where the last take was recorded, not at the top.', 'Rendering a long song uses all the cores on Windows too.']],
-    ['Fixed', ['A fade dragged past the item’s middle could flip the item’s gain.', 'Opening a REAPER project with an empty folder track stopped the import.']]]],
+    ['Fixed', ['A fade dragged past the item’s middle could flip the item’s gain ([issue 14](issues/14)).', 'Opening a REAPER project with an empty folder track stopped the import.']]]],
   [UP_NOW, '20 December 2026', 'The first public alpha. Moody is the DAW I made for myself and my bands; it may be of use to you.', []],
 ];
 
+// A picture in the notes: a PNG beside CHANGELOG.md, rendered by the rig; drawn here as an SVG
+const UP_PICS = {
+  softpedal: () => { const W = 556, H = 120, row = (y, name, pts, c) => `<rect x="0" y="${y}" width="${W}" height="48" fill="var(--bg)"/><text x="10" y="${y + 18}" font-size="11" fill="var(--text)" font-family="Inter">${name}</text>
+    <polyline points="${pts.map(([x, v]) => `${130 + x * 4.2},${y + 42 - v * 34}`).join(' ')}" fill="none" stroke="${c}" stroke-width="1.6"/>${pts.map(([x, v]) => `<circle cx="${130 + x * 4.2}" cy="${y + 42 - v * 34}" r="2.6" fill="${c}"/>`).join('')}`;
+    return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg"><rect width="${W}" height="${H}" fill="var(--panel)"/>${row(8, 'Sustain', [[0, 0], [10, 0], [10, 1], [40, 1], [40, 0], [52, 0], [52, 1], [100, 1]], 'var(--accent)')}${row(62, 'Soft pedal', [[0, 0], [24, 0], [24, 1], [70, 1], [70, 0], [100, 0]], '#7a8fd6')}<line x1="120" y1="0" x2="120" y2="${H}" stroke="var(--line)"/></svg>`; },
+};
+// The notes are Markdown with links and pictures: [words](url) opens the browser, ![caption](name) is a picture
+const upMd = t => { const pic = t.match(/^!\[(.*)\]\((.*)\)$/); if (pic) return `<figure>${UP_PICS[pic[2]]()}<figcaption>${esc(pic[1])}</figcaption></figure>`;
+  return esc(t).replace(/\[([^\]]+)\]\(([^)]+)\)/g, (m, w, u) => `<a data-act="toast" data-v="Opens moody-beer-studios.github.io/${u} in the browser">${w}</a>`); };
 const up0 = () => ({ pop: false, ask: false, ready: false, out: false, news: null, setting: 'day', how: 'restart' });
 S.up = up0();
 
@@ -77,7 +90,7 @@ function upNewsHTML() {
   const vs = UP_LOG.filter(v => S.up.news.includes(v[0]));
   return `<div class="ahd"><div class="t">What’s changed<span class="mono">${S.up.news.length > 1 ? `${UP_NOW} → ${UP_NEXT}` : esc(S.up.news[0])}</span></div></div>
     <div class="up-body">${vs.map(([v, date, line, parts]) => `<div class="up-ver"><h3>${esc(v)}<small>${esc(date)}</small></h3>${line ? `<p>${esc(line)}</p>` : ''}
-      ${parts.map(([h, items]) => `<h4>${h}</h4><ul>${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>`).join('')}</div>`).join('')}</div>
+      ${parts.map(([h, items]) => `<h4>${h}</h4><ul>${items.map(i => i.startsWith('![') ? upMd(i) : `<li>${upMd(i)}</li>`).join('')}</ul>`).join('')}</div>`).join('')}</div>
     <div class="abf"><span>Help → What’s changed shows this again · every version’s notes are on the website</span><span style="flex:1"></span>${sbt('Close', true, 'upclose')}</div>`;
 }
 function drawUpdates() {

@@ -49,7 +49,13 @@ A proposal of 2026-12-18; nothing is built.
    `CHANGELOG.md` (compiled in with `include_str!`) from the running version down to, not including,
    `last_run`. The About window's frame, 600 wide, as tall as it needs up to 560; a version's heading in
    13-point 600 with its date faint beside it, its line, then *New*, *Better*, *Fixed* as 11-point faint
-   capitals over their lists. Foot: *Help → What's changed shows this again* and *Close*. Esc, ⏎ and a
+   capitals over their lists. The notes are a little Markdown: **bold**, `code`, `[words](url)` (accent,
+   underlined; a click opens the browser, a relative url is taken from the website,
+   `https://moody-beer-studios.github.io/`) and a list item that is only `![caption](changelog/X/name.png)`,
+   a picture the width of the text with its caption under it in 11-point faint (Beer, 2026-12-18: links and
+   images). The pictures sit in `changelog/<version>/` beside `CHANGELOG.md`, made with the rig
+   (`rig.look_at`) at 2× and kept under about 100 KB each; the build compiles in those of the last few
+   versions, and older notes show a link to the website for their pictures. Foot: *Help → What's changed shows this again* and *Close*. Esc, ⏎ and a
    click beside it close it. Help → *What's changed* (`updates.news`) shows the running version's.
 
 **A copy that can't replace itself**: run from the disk image or translocated (macOS puts an app downloaded
