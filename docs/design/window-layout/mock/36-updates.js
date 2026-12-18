@@ -129,10 +129,10 @@ PLACES.Updates = ['Yours, on this computer: kept in settings.toml', [
   ['After an update', 'Show what changed in it, once, at the first start. Help → What’s changed has it either way', ['Show what’s changed', 'Don’t show'], 0],
   ['Last looked', `Today at 09:12: ${UP_NEXT} is the latest, downloaded and ready`, ['Look now'], -1],
 ]];
-// What runs, at the top: plain text, not a field
+// What runs, at the top: plain text, not a field; where it is only when that stops it installing updates
 const drawSettingsUp = drawSettings;
 drawSettings = () => { drawSettingsUp(); if (S.settings !== 'Updates') return; // eslint-disable-line no-func-assign
-  win.querySelector('.setw .main .hd').insertAdjacentHTML('afterend', `<div class="up-this"><b>Moody ${UP_NOW}</b>Moody.app in /Applications: it can replace itself. The version before is kept until the new one has started once.</div>`); };
+  win.querySelector('.setw .main .hd').insertAdjacentHTML('afterend', `<div class="up-this"><b>Moody ${UP_NOW}</b>${S.up.out ? 'Moody is running from the disk image, so it can’t install updates itself. Drag it to Applications and they install by themselves again.' : ''}</div>`); };
 (() => { ['Keys', 'Project'].forEach(k => { const v = PLACES[k]; delete PLACES[k]; PLACES[k] = v; }); })();
 
 function upRestart() { // what the restart looks like: the same project, the sign gone, What's changed on top
@@ -175,6 +175,7 @@ Object.assign(DEMOS, {
   upask: () => { calm(); S.up.ask = true; S.msg = ''; },
   upready: () => { calm(); S.up.ready = true; S.msg = `Moody ${UP_NEXT} is ready: it installs when you restart`; },
   upreadyopen: () => { calm(); S.up.ready = true; S.up.pop = true; },
+  upsetout: () => { calm(); S.up.out = true; S.settings = 'Updates'; },
   upabout: () => { calm(); S.up.updated = true; S.about = { q: '', i: 0, notes: true }; },
   upahead: () => { calm(); S.up.ready = true; S.up.ahead = true; S.up.news = [UP_NEXT]; },
   upnews: () => { calm(); S.up.news = [UP_NEXT]; S.msg = `Updated to ${UP_NEXT}. Idea 2026-11-17 21.06.10 is open where you left it`; },
