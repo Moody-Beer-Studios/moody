@@ -45,7 +45,7 @@ A proposal of 2026-12-18; nothing is built.
    copy. A start that finds the previous copy and no `last_run` of the new one (it crashed before getting
    there twice) puts the previous one back and says *Went back to Y: X did not start. The log is in Help →
    Show Moody's logs*.
-7. **What's changed** opens once when `last_run` is older than the running version: the sections of
+7. **What's changed** opens once when `last_run` is older than the running version (and `show_notes` is on): the sections of
    `CHANGELOG.md` (compiled in with `include_str!`) from the running version down to, not including,
    `last_run`. The About window's frame, 600 wide, as tall as it needs up to 560; a version's heading in
    13-point 600 with its date faint beside it, its line, then *New*, *Better*, *Fixed* as 11-point faint
@@ -69,9 +69,10 @@ this copy can't replace itself and what to do (*Drag Moody to Applications*), wi
 
 ## Settings → Updates
 
-`settings.toml`, section `[updates]`: `check = "daily" | "never"`, `install = "restart" | "ask"` (*Only when I
+`settings.toml`, section `[updates]`: `check = "daily" | "never"`, `install = "restart" | "ask"`, `show_notes = true | false` (*Only when I
 say*: the icon stays, the swap happens only from *Restart now*), `skip`, `last_run`, `last_check` (a time).
-Rows: *Look for new versions*, *Install updates* (*When Moody restarts*, *Only when I say*; Beer, 2026-12-18: not "goes in"), *Last looked* with *Look now* (`updates.check`), *This copy*
+Rows: *Look for new versions*, *Install updates* (*When Moody restarts*, *Only when I say*; Beer, 2026-12-18: not "goes in"), *After an update* (*Show what's changed*, *Don't show*: `show_notes`, whether What's changed opens
+by itself after an update; Help still has it; Beer, 2026-12-18), *Last looked* with *Look now* (`updates.check`), *This copy*
 (where it is and whether it can replace itself).
 
 ## The release
