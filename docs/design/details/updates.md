@@ -57,6 +57,9 @@ A proposal of 2026-12-18; nothing is built.
    (`rig.look_at`) at 2× and kept under about 100 KB each; the build compiles in those of the last few
    versions, and older notes show a link to the website for their pictures. Foot: *Help → What's changed shows this again* and *Close*. Esc, ⏎ and a
    click beside it close it. Help → *What's changed* (`updates.news`) shows the running version's.
+   Opened from the update's card (*What's new*) before it is installed, the foot says *Not installed yet: Moody Y
+   is running* and has *Later* and *Restart and install* (lit; ⏎), or *Download…* for a copy that can't replace
+   itself (Beer, 2026-12-18).
 
 **A copy that can't replace itself**: run from the disk image or translocated (macOS puts an app downloaded
 and opened in place under a random read-only path), installed by the `.deb`, or a folder Moody can't write.
@@ -97,5 +100,5 @@ dependency to ask Beer about, or the system's `tar`, which macOS and Linux both 
 - The swap per platform, tested on a fake install in a test folder (a fake `Moody.app`, a fake `~/.local`).
 - The rig: the first-start card on a fresh settings folder and its two answers; the icon and its card from a ready update
   (a state the rig sets, no network); its menu; What's changed after a `last_run` that is older; Settings →
-  Updates. Mock states: `upask`, `upready`, `upreadyopen`, `upnews`, `upsettings`, `upout`.
+  Updates. Mock states: `upask`, `upready`, `upreadyopen`, `upahead`, `upnews`, `upsettings`, `upout`.
 - The release workflow: the `.app.tar.gz`, the signatures, the notes from `CHANGELOG.md`; a dry run.
