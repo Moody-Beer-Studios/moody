@@ -14,17 +14,33 @@ Change the drawing there, run it on a Mac (for `iconutil`), and commit what it w
 | Linux x86_64, glibc 2.35+ (Ubuntu 22.04, Debian 12, Arch and newer) | `moody_X.Y.Z_amd64.deb`, `moody-X.Y.Z-linux-x86_64.tar.gz` | no (checksums) |
 | Linux ARM64, glibc 2.35+ (Asahi Linux, Raspberry Pi OS 12) | `moody_X.Y.Z_arm64.deb`, `moody-X.Y.Z-linux-aarch64.tar.gz` | no (checksums) |
 
+## Two repositories
+
+The work happens in this repository, which is private. Releases are published in a public
+one, [Moody-Beer-Studios/moody](https://github.com/Moody-Beer-Studios/moody), as one commit per
+release with no history before it. `tools/publish.sh` makes that commit from `git archive`,
+so what `.gitattributes` marks `export-ignore` (notes, the design workflow, the spikes) stays
+here, and it is written by GitHub's no-reply address. The public repository takes issues;
+its pull requests are switched off (Settings → General → Features).
+
+The Release workflow runs in the public repository, where Actions minutes are free, so its
+secrets (below) are set there.
+
 ## Making a release
 
-1. Set the version in `Cargo.toml` (`[workspace.package] version`), and commit.
-2. Tag that commit `vX.Y.Z` and push the tag: `git tag v0.2.0 && git push origin v0.2.0`. A
-   suffix (`v0.2.0-rc.1`) makes a pre-release.
-3. The Release workflow builds everything and makes a **draft** release with the packages and
-   `SHA256SUMS.txt`. A tag that does not match `Cargo.toml` stops it, as do missing Apple
-   secrets: a release is never unsigned on macOS.
-4. Look the draft over on GitHub (Releases), edit the notes, and publish it.
+1. Set the version in `Cargo.toml` (`[workspace.package] version`), give it a section in
+   `CHANGELOG.md` (`## 0.2.0`, then what changed), and merge.
+2. On master, `tools/publish.sh` commits that tree to a clone of the public repository in
+   `target/publish` and tags it `vX.Y.Z`. Look it over (`git -C target/publish show --stat`),
+   then `tools/publish.sh --push`. A suffix (`v0.2.0-rc.1`, `v0.1.0-alpha.1`) makes a
+   pre-release.
+3. The tag starts the Release workflow there, which builds everything and makes a **draft**
+   release with the packages and `SHA256SUMS.txt`. A tag that does not match `Cargo.toml`
+   stops it, as do missing Apple secrets: a release is never unsigned on macOS.
+4. Look the draft over on GitHub (Releases), paste the version's part of `CHANGELOG.md` as
+   its notes, and publish it.
 
-The tag is the only push that starts the workflow. A dry run (the same builds, kept for 14 days
+The tag is the only push that starts the workflow. A dry run, here or in the public repository (the same builds, kept for 14 days
 as the run's artifacts, and no release) is run by hand from any branch: `gh workflow run
 release.yml --ref <branch>`, or **Run workflow** on its page.
 
@@ -90,6 +106,5 @@ Organization Tokens. Without it the step says so and the release goes on.
 
 ## Not yet
 
-- An icon: `packaging/moody.svg` is a placeholder, and the macOS and Windows builds have none.
 - An AppImage or Flatpak, a package for Arch, and Windows on ARM.
-- Notice of updates in the app.
+- Updates that install themselves, and What's changed after one (planned for the first alpha).
