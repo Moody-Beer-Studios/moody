@@ -105,7 +105,9 @@ jobs:
         if: runner.os == 'macOS'
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_PROJECT: rust
+          # The org token names the region; the organisation and project are named here.
+          SENTRY_ORG: moody-beer-studios
+          SENTRY_PROJECT: moody
         run: |
           if [ -z "$SENTRY_AUTH_TOKEN" ]; then
               echo "no SENTRY_AUTH_TOKEN: the debug info is not sent (docs/RELEASING.md)"
