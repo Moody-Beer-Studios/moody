@@ -20,10 +20,10 @@ A proposal of 2026-12-18; nothing is built.
    `~/.cache/moody/update`). The signature is checked with ring's ed25519 against the public key compiled
    in (`crates/moody-update/src/key.rs`). A file that fails is deleted and logged; that version is not tried
    again.
-4. **Ready**: the status line's message says *Moody X is ready: it goes in when you restart* once, and an
+4. **Ready**: the status line's message says *Moody X is ready: it installs when you restart* once, and an
    icon stays after the message: an arrow into a tray (14 points, the accent) with a 5-point accent dot at
    its top right, no words; tooltip *Moody X is ready*. A click opens a card 300 wide over it (the floats'
-   panel, radius 8): *Moody X is ready* in 13-point 600, *Downloaded and checked. It goes in when Moody
+   panel, radius 8): *Moody X is ready* in 13-point 600, *Downloaded and checked. It installs when Moody
    restarts; your project opens again where you left it.*, then *Skip this version* (11-point faint, at the
    left; `updates.skip = "X"`), *What's new* (What's changed on that version's notes, from the release's
    body) and *Restart now* (lit). Esc or a press beside it folds it. *Restart now* is refused while
@@ -66,9 +66,9 @@ this copy can't replace itself and what to do (*Drag Moody to Applications*), wi
 
 ## Settings → Updates
 
-`settings.toml`, section `[updates]`: `check = "daily" | "never"`, `install = "restart" | "ask"` (*Waits until
-I say*: the icon stays, the swap happens only from *Restart now*), `skip`, `last_run`, `last_check` (a time).
-Rows: *Look for new versions*, *A new version*, *Last looked* with *Look now* (`updates.check`), *This copy*
+`settings.toml`, section `[updates]`: `check = "daily" | "never"`, `install = "restart" | "ask"` (*Only when I
+say*: the icon stays, the swap happens only from *Restart now*), `skip`, `last_run`, `last_check` (a time).
+Rows: *Look for new versions*, *Install updates* (*When Moody restarts*, *Only when I say*; Beer, 2026-12-18: not "goes in"), *Last looked* with *Look now* (`updates.check`), *This copy*
 (where it is and whether it can replace itself).
 
 ## The release

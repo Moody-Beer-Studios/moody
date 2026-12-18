@@ -78,9 +78,9 @@ function upChip() {
 }
 function upPopHTML() {
   return S.up.out
-    ? `<b>Moody ${UP_NEXT} is out</b><p>This copy runs from the disk image, so it can’t replace itself. Drag Moody to Applications and later versions go in by themselves.</p>
+    ? `<b>Moody ${UP_NEXT} is out</b><p>This copy runs from the disk image, so it can’t replace itself. Drag Moody to Applications and later versions install by themselves.</p>
       <div class="upbtns"><span class="skip" data-act="upskip">Skip this version</span>${sbt('What’s new', false, 'upnews')}${sbt('Download…', true, 'toast', 'Opens the release on the website: the .dmg for this Mac')}</div>`
-    : `<b>Moody ${UP_NEXT} is ready</b><p>Downloaded and checked. It goes in when Moody restarts; your project opens again where you left it.</p>
+    : `<b>Moody ${UP_NEXT} is ready</b><p>Downloaded and checked. It installs when Moody restarts; your project opens again where you left it.</p>
       <div class="upbtns"><span class="skip" data-act="upskip">Skip this version</span>${sbt('What’s new', false, 'upnews')}${sbt('Restart now', true, 'uprestart')}</div>`;
 }
 const renderStatusUp = renderStatus;
@@ -113,7 +113,7 @@ resetExtras = () => { resetExtrasUp(); S.up = up0(); }; // eslint-disable-line n
 // Settings gains Updates, last but Keys and Project (they are not the machine's)
 PLACES.Updates = ['Yours, on this computer: kept in settings.toml', [
   ['Look for new versions', 'Once a day, at start and while Moody runs. One question to GitHub; nothing about you is sent', ['Once a day', 'Never'], 0],
-  ['A new version', 'Downloaded in the background and checked against Moody’s signature, then', ['Goes in at the next restart', 'Waits until I say'], 0],
+  ['Install updates', 'Each is downloaded in the background and checked against Moody’s signature first', ['When Moody restarts', 'Only when I say'], 0],
   ['Last looked', `Today at 09:12: ${UP_NEXT} is the latest, downloaded and ready`, ['Look now'], -1],
   ['This copy', 'Moody.app in /Applications: it can replace itself. The version before is kept until the new one has started once', 'Moody ' + UP_NOW],
 ]];
@@ -143,7 +143,7 @@ CMDS.push(
 );
 Object.assign(DEMOS, {
   upask: () => { calm(); S.up.ask = true; S.msg = ''; },
-  upready: () => { calm(); S.up.ready = true; S.msg = `Moody ${UP_NEXT} is ready: it goes in when you restart`; },
+  upready: () => { calm(); S.up.ready = true; S.msg = `Moody ${UP_NEXT} is ready: it installs when you restart`; },
   upreadyopen: () => { calm(); S.up.ready = true; S.up.pop = true; },
   upnews: () => { calm(); S.up.news = [UP_NEXT]; S.msg = `Updated to ${UP_NEXT}. Idea 2026-11-17 21.06.10 is open where you left it`; },
   upsettings: () => { calm(); S.up.ready = true; S.settings = 'Updates'; },
