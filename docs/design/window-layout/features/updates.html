@@ -1,0 +1,20 @@
+<article data-area="Project and files" data-status="proposal" data-date="2026-12-18">
+<h1>New versions of Moody</h1>
+<p class="line">Moody keeps itself up to date: a new version downloads in the background and goes in when you restart. Afterwards it tells you what changed.</p>
+<div class="tries"><button class="chipbtn" data-demo="upask">First start: the one question</button><button class="chipbtn" data-demo="upready">A new version is ready</button><button class="chipbtn" data-demo="upnews">After the restart: What’s changed</button><button class="chipbtn" data-demo="upsettings">Settings → Updates</button><button class="chipbtn" data-demo="upout">A copy that can’t replace itself</button></div>
+<div class="what"><ul>
+<li><b>One question at the first start</b>, in a small card over the corner of the window, not in the way: <i>Keep Moody up to date</i> or <i>Not now</i>. Off until you say yes. Settings → Updates can change it later.</li>
+<li><b>Once a day</b>, at start and then every 24 hours while Moody runs, it asks GitHub for the latest release. That one request is all: no id, no counting, nothing about you or your projects.</li>
+<li>A newer version <b>downloads in the background</b> and is checked against Moody’s own signature, a key built into the app. One that doesn’t pass is thrown away and never run; the log says why.</li>
+<li>Then a <b>quiet chip in the status line</b>: <i>0.1.0-alpha.2 · restart to update</i>. Its menu has <i>Restart now</i>, <i>What’s new in it…</i> and <i>Skip this version</i>. Nothing pops up and nothing interrupts playing or recording.</li>
+<li><b>It goes in when Moody restarts</b>, by the chip or the next time you start it. Moody saves as you go, so a restart opens the project where you left it. On macOS the app is swapped in place; on Windows the setup runs without its windows; on Linux the copy in <code>~/.local</code> is swapped.</li>
+<li>The version before is <b>kept until the new one has started once</b>. If the new one fails to start, the next start goes back to it and says so.</li>
+<li><b>What’s changed</b> opens once after an update, with the notes of every version since the one you had. It is the release’s section of <code>CHANGELOG.md</code>, inside the app, so it works offline. Help → <i>What’s changed</i> shows it again.</li>
+<li>A copy that <b>can’t replace itself</b> (run from the disk image, installed from the .deb, or in a folder Moody can’t write) gets a grey chip, <i>0.1.0-alpha.2 is out</i>, with <i>Download…</i> and why.</li>
+</ul></div>
+<h2>Open questions</h2><ul class="todo">
+<li>Ask at the first start (as drawn), or be on from the start with a line that says so? Asking is one more click; being on is less friction but sends a request nobody agreed to.</li>
+<li>Install at the restart without asking (as drawn), or ask at the restart each time? Settings → Updates has <i>Waits until I say</i> for whoever wants that.</li>
+<li>All versions are alphas for now. Later, a choice between <i>releases only</i> and <i>betas too</i>?</li>
+</ul>
+</article>
