@@ -49,7 +49,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Coming from REAPER](details/reaper.md) | `#reaper` | Built | 90–97 |  |
 | [Comments and the assistant](details/comments.md) | `#comments` | Built, a proposed part not |  | Reading a conversation in the Comments window, and what the assistant is sent of it (proposed). |
 | [Feedback and crash reports](details/feedback.md) | `#feedback` | Built | 115, 116 |  |
-| [New versions of Moody](details/updates.md) | `#updates` | Proposal; built, waiting for the user's yes |  | Pictures in the notes built into the app (a picture is a frame that opens it on the website); the key pair (`tools/update-key.sh`) and a release that tries a real update on each platform. |
+| [New versions of Moody](details/updates.md) | `#updates` | Decided; built | 314 | Pictures in the notes built into the app (a picture is a frame that opens it on the website); the key pair (`tools/update-key.sh`) and a release that tries a real update on each platform. |
 | [Project templates](details/templates.md) | `#templates` | Built, waiting for Beer to try it | 169, 187, 235 | The templates folder as a setting (always ~/Music/Moody/Templates now).<br>An imported song keeps items in seconds, not bars. |
 | [Properties and missing files](details/info.md) | `#info` | Built, a proposed part not | 114 | Editing values in the Properties window; Used by as a link (proposed). |
 | [Render, click and Media files](details/panels.md) | `#panels` | Built | 24, 111 |  |

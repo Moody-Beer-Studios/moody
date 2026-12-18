@@ -2,7 +2,7 @@
 
 Moody Window Layout: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
 
-Published as Version 274 on 2026-12-18 (`#updates`: where Moody is, only when it stops updates; 273: About's filter over its components; 272: the version at the top of Settings → Updates, every version's notes in About; 271: a setting for showing What's changed after an update; 270: *Restart and install* in What's new before the install; 269: *Install updates*, not "goes in"; 268: links and pictures in What's changed; 267: the status line's sign is an icon with a card; 266: `#updates` proposed: new versions of Moody, downloaded, checked and put in at a restart, then What's changed; 265: `#autoedit` decided; 264: the lift goes by the selection, a drag on a line; 263: `#strum` decided: strum on ⇧-drag at a note's start or end).
+Published as Version 275 on 2026-12-18 (`#updates` decided, as drawn; 274: where Moody is, only when it stops updates; 273: About's filter over its components; 272: the version at the top of Settings → Updates, every version's notes in About; 271: a setting for showing What's changed after an update; 270: *Restart and install* in What's new before the install; 269: *Install updates*, not "goes in"; 268: links and pictures in What's changed; 267: the status line's sign is an icon with a card; 266: `#updates` proposed: new versions of Moody, downloaded, checked and put in at a restart, then What's changed; 265: `#autoedit` decided; 264: the lift goes by the selection, a drag on a line; 263: `#strum` decided: strum on ⇧-drag at a note's start or end).
 
 The artifact is the source of truth for the design. Comments made on it in Claude Desktop fix it
 there, so it can be ahead of this folder. Pull before changing anything here (`tools/design-pull.sh`,
