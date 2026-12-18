@@ -13,6 +13,11 @@ with defaults that make sense.
 It is an alpha. I use it every day, and it will still surprise you now and then. Keep a copy
 of anything you care about.
 
+![Moody's window: a small song with drums, guitars with takes, bass, vocals and keys](site/img/window.png)
+
+There is more about it on [moody-beer-studios.github.io](https://moody-beer-studios.github.io/),
+and [the docs](https://moody-beer-studios.github.io/docs/) show how to record, edit and mix in it.
+
 ## What it does
 
 - Records audio and MIDI, with pre-roll, punch in and out, and takes in lanes to comp from.
