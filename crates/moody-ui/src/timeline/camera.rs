@@ -281,6 +281,8 @@ impl App {
             | Press::AutoPoints { moved: true, .. }
             | Press::AutoDraw { moved: true, .. }
             | Press::AutoRange { moved: true, .. }
+            | Press::AutoLift { moved: true, .. }
+            | Press::AutoShape { moved: true, .. }
             | Press::Warp { moved: true, .. } => (true, false),
             Press::None => (self.lane_held().1, false),
             _ => (false, false),
@@ -334,6 +336,8 @@ impl App {
             | Press::AutoDraw { at, .. }
             | Press::AutoRange { at, .. }
             | Press::AutoBend { at, .. }
+            | Press::AutoLift { at, .. }
+            | Press::AutoShape { at, .. }
             | Press::AutoEmpty { at, .. }
             | Press::Warp { at, .. } => both(at),
             // In the ruler, which does not scroll down.

@@ -8,8 +8,11 @@
 //! two points and a curve a handful; on a point it deletes it. `⇧⌥` inside the time range
 //! drags the automation there. On the curve between two points `⌥`-dragging up or
 //! down bends (as a fade's handle bends a fade: the curve follows the hand) and
-//! `⌥`-double-click straightens. Each gesture is an action, previewed while it lasts, and
-//! one undo step.
+//! `⌥`-double-click straightens. Without `⌥` a drag on the line lifts it (`#autoedit`): the
+//! selected points when both its ends are selected, else its two, with a new point just
+//! outside each edge. Two or more selected points get a box with four handles that tilt,
+//! scale and squeeze them. A point under the pointer has its bar and value written beside
+//! it. Each gesture is an action, previewed while it lasts, and one undo step.
 
 use super::draw::{Paint, TrackRow};
 use super::{Frame, Press, Release};
@@ -31,6 +34,9 @@ pub(crate) const AUTO_GESTURES: &[&str] = &[
     "automation.set_bend",
     "automation.delete_points",
     "automation.write",
+    "automation.lift_points",
+    "automation.shape_points",
+    "automation.set_values",
     // The rows' own buttons, and the lists their name and "Add automation" open.
     "automation.show",
     "automation.set_target",
@@ -45,6 +51,75 @@ const STROKE_THIN: f32 = 1.5;
 const STROKE_LEAST: f64 = 0.004;
 /// Grid lines a stroke puts points on, at most.
 const STROKE_LINES: usize = 4096;
+/// The box around selected points: how far it stands off them sideways and up and down,
+/// and the least height it has. Its handles, drawn this big, are taken this near.
+const BOX_PAD_X: f32 = 12.0;
+const BOX_PAD_Y: f32 = 7.0;
+const BOX_LEAST: f32 = 22.0;
+const HANDLE: f32 = 7.0;
+const HANDLE_GRAB: f32 = 9.0;
+
+/// A handle on the box around two or more selected points of a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Handle {
+    TiltLeft,
+    TiltRight,
+    Scale,
+    Squeeze,
+}
+
+impl Handle {
+    pub const ALL: [Handle; 4] = [Handle::TiltLeft, Handle::Scale, Handle::TiltRight, Handle::Squeeze];
+
+    fn place(self) -> crate::gestures::Place {
+        match self {
+            Handle::TiltLeft => on::TILT_LEFT,
+            Handle::TiltRight => on::TILT_RIGHT,
+            Handle::Scale => on::SCALE,
+            Handle::Squeeze => on::SQUEEZE,
+        }
+    }
+
+    /// What `automation.shape_points` calls it.
+    fn shape(self) -> &'static str {
+        match self {
+            Handle::TiltLeft => "tilt_left",
+            Handle::TiltRight => "tilt_right",
+            Handle::Scale => "scale",
+            Handle::Squeeze => "squeeze",
+        }
+    }
+
+    /// What its tag says.
+    pub fn says(self) -> &'static str {
+        match self {
+            Handle::TiltLeft => "Tilt the left end",
+            Handle::TiltRight => "Tilt the right end",
+            Handle::Scale => "Scale toward the floor",
+            Handle::Squeeze => "Squeeze around the middle",
+        }
+    }
+}
+
+/// The box around the selected points of a row, two or more: dashed, with its handles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShapeBox {
+    pub rect: Rect,
+    pub which: Vec<usize>,
+}
+
+impl ShapeBox {
+    /// Where handle `h` is drawn.
+    pub fn handle(&self, h: Handle) -> Pos2 {
+        let r = self.rect;
+        match h {
+            Handle::TiltLeft => r.left_top(),
+            Handle::TiltRight => r.right_top(),
+            Handle::Scale => r.center_top(),
+            Handle::Squeeze => r.right_center(),
+        }
+    }
+}
 
 /// Where an automation row is on screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -185,6 +260,71 @@ impl App {
         near.fold(f32::INFINITY, f32::min).le(&GRAB).then_some(n)
     }
 
+    /// The line of the lane in `row` under `p`, by the point it starts at: within `GRAB` of
+    /// the curve between two points, whatever way it goes. Not on a row drawn as blocks.
+    pub(crate) fn auto_line_at(&self, row: &AutoRowLayout, p: Pos2) -> Option<usize> {
+        let (_, lane) = self.auto_lane(row.lane)?;
+        if super::controllers::blocks(lane) {
+            return None;
+        }
+        let t = self.time_of(row.rect, p.x);
+        let n = lane.points.partition_point(|q| q.t <= t).checked_sub(1)?;
+        lane.points.get(n + 1)?;
+        let near = (-GRAB as i32..=GRAB as i32).filter_map(|dx| {
+            let x = p.x + dx as f32;
+            let v = lane.value_at(self.time_of(row.rect, x))?;
+            Some((pos2(x, row.y_of(lane.position(v))) - p).length())
+        });
+        near.fold(f32::INFINITY, f32::min).le(&GRAB).then_some(n)
+    }
+
+    /// What a drag on line `n` of `lane` lifts: the lane's selected points when both its
+    /// ends are among them, else its two.
+    pub(crate) fn auto_lift_set(&self, lane: AutoId, n: usize) -> Vec<usize> {
+        let chosen = self.auto_selected(lane);
+        match chosen.contains(&n) && chosen.contains(&(n + 1)) {
+            true => chosen.into_iter().collect(),
+            false => vec![n, n + 1],
+        }
+    }
+
+    /// The box around the selected points of the lane in `row`, when two or more are
+    /// selected and the row is not frozen or drawn as blocks.
+    pub(crate) fn auto_box(&self, row: &AutoRowLayout) -> Option<ShapeBox> {
+        let (_, lane) = self.auto_lane(row.lane)?;
+        let which: Vec<usize> = self.auto_selected(row.lane).into_iter().collect();
+        if which.len() < 2 || row.frozen || super::controllers::blocks(lane) {
+            return None;
+        }
+        let at: Vec<Pos2> = which.iter().map(|n| self.auto_point_pos(row, lane, lane.points[*n])).collect();
+        let (mut lo, mut hi) = (Pos2::new(f32::INFINITY, f32::INFINITY), Pos2::new(f32::NEG_INFINITY, f32::NEG_INFINITY));
+        for p in &at {
+            (lo, hi) = (lo.min(*p), hi.max(*p));
+        }
+        let (mut top, mut bottom) = (lo.y - BOX_PAD_Y, hi.y + BOX_PAD_Y);
+        if bottom - top < BOX_LEAST {
+            let mid = (top + bottom) / 2.0;
+            (top, bottom) = (mid - BOX_LEAST / 2.0, mid + BOX_LEAST / 2.0);
+        }
+        // The handles on its top stay in the row.
+        let top = top.max(row.rect.top() + HANDLE / 2.0 + 1.0);
+        let rect = Rect::from_min_max(pos2(lo.x - BOX_PAD_X, top), pos2(hi.x + BOX_PAD_X, bottom.max(top + 1.0)));
+        Some(ShapeBox { rect, which })
+    }
+
+    /// The box around the selected points of lane `id`, while its row shows.
+    pub fn auto_shape_box(&self, id: AutoId) -> Option<ShapeBox> {
+        let row = self.auto_rows(self.layout().lanes).into_iter().find(|r| r.lane == id)?;
+        self.auto_box(&row)
+    }
+
+    /// The handle of the box in `row` under `p`, with the box.
+    pub(crate) fn auto_handle_at(&self, row: &AutoRowLayout, p: Pos2) -> Option<(Handle, ShapeBox)> {
+        let b = self.auto_box(row)?;
+        let h = Handle::ALL.into_iter().find(|h| (b.handle(*h) - p).abs().max_elem() <= HANDLE_GRAB)?;
+        Some((h, b))
+    }
+
     /// A time and a value from where the pointer is in `row`: the time on the grid unless
     /// `snap` is off.
     fn auto_at(&self, row: &AutoRowLayout, lane: &AutoLane, p: Pos2, snap: bool) -> AutoPoint {
@@ -201,16 +341,24 @@ impl App {
             self.press_auto_head(&row, p);
             return true;
         }
+        // A handle of the box around the selected points, before a point.
+        if let Some((handle, b)) = self.auto_handle_at(&row, p) {
+            self.press_on(handle.place());
+            self.press = Press::AutoShape { lane: row.lane, at: p, handle, which: b.which, moved: false };
+            return true;
+        }
         let hit = self.auto_point_at(&row, p);
-        // The curve is a place of its own where it can be bent, though only `⌥` takes it.
+        let m = f.mods;
+        // The curve is the segment `⌥` bends where it can be bent, else the line a drag lifts.
+        let line = self.auto_line_at(&row, p).filter(|_| !m.alt);
         let place = match hit {
             Some(_) => on::POINT,
-            None if self.auto_segment_at(&row, p).is_some() => on::SEGMENT,
+            None if m.alt && self.auto_segment_at(&row, p).is_some() => on::SEGMENT,
+            None if line.is_some() => on::LINE,
             None => on::EMPTY,
         };
         // `⇧⌥` inside the range takes hold of the row's automation there, to move it with
         // the range; outside it, the range is drawn as anywhere in the lanes.
-        let m = f.mods;
         if m.shift && m.alt && !m.command && !m.ctrl {
             let t = self.time_of(f.lanes, p.x);
             let Some(range) = self.session.view().range.filter(|r| t >= r.0 && t <= r.1) else { return false };
@@ -220,6 +368,13 @@ impl App {
         }
         self.press_on(place);
         let Some((_, lane)) = self.auto_lane(row.lane).map(|(o, l)| (o, l.clone())) else { return true };
+        if let (None, Some(n)) = (hit, line) {
+            // What it lifts is known at the press; the selection becomes it once it moves.
+            let which = self.auto_lift_set(row.lane, n);
+            let from = self.time_of(row.rect, p.x);
+            self.press = Press::AutoLift { lane: row.lane, at: p, orig: lane.points.clone(), which, from, moved: false };
+            return true;
+        }
         match (hit, self.auto_segment_at(&row, p).filter(|_| m.alt)) {
             // `⌥` takes away what it would draw: the point goes, at the press.
             (Some(n), _) if m.alt && !m.shift => {
@@ -338,6 +493,8 @@ impl App {
             Press::AutoPoints { at, moved, .. }
             | Press::AutoDraw { at, moved, .. }
             | Press::AutoRange { at, moved, .. }
+            | Press::AutoLift { at, moved, .. }
+            | Press::AutoShape { at, moved, .. }
             | Press::AutoBend { at, moved, .. } => {
                 if !*moved && (p - *at).length() < 3.0 {
                     return;
@@ -351,6 +508,8 @@ impl App {
             Press::AutoPoints { lane, .. }
             | Press::AutoDraw { lane, .. }
             | Press::AutoRange { lane, .. }
+            | Press::AutoLift { lane, .. }
+            | Press::AutoShape { lane, .. }
             | Press::AutoBend { lane, .. } => *lane,
             _ => return,
         };
@@ -387,6 +546,25 @@ impl App {
                 let action =
                     if which.len() == 1 && others.is_empty() { "automation.set_point" } else { "automation.move_points" };
                 self.preview(action, args);
+            }
+            Press::AutoLift { orig, which, .. } => {
+                let (orig, which) = (orig.clone(), which.clone());
+                let by = rise / row.plot.height().max(1.0) as f64;
+                let list: Vec<String> = which.iter().map(|n| n.to_string()).collect();
+                self.preview("automation.lift_points", json!({ "lane": id.to_string(), "points": list.join(","), "by": by }));
+                // The lifted points are the selection, where the new point before them put them.
+                let first = orig[which[0]].t;
+                let now = self.auto_lane(id).map(|(_, l)| l.points.clone()).unwrap_or_default();
+                let before = |points: &[AutoPoint]| points.iter().filter(|q| q.t < first).count();
+                let shift = before(&now).saturating_sub(before(&orig));
+                self.autos.points.clear();
+                self.autos.points.insert(id, which.iter().map(|n| n + shift).collect());
+            }
+            Press::AutoShape { handle, which, .. } => {
+                let by = rise / row.plot.height().max(1.0) as f64;
+                let list: Vec<String> = which.iter().map(|n| n.to_string()).collect();
+                let args = json!({ "lane": id.to_string(), "points": list.join(","), "shape": handle.shape(), "by": by });
+                self.preview("automation.shape_points", args);
             }
             Press::AutoBend { point, orig, up, .. } => {
                 let by = rise / super::items::BEND_POINTS as f64;
@@ -451,7 +629,17 @@ impl App {
     /// Lets go of a press on an automation row.
     pub(super) fn release_automation(&mut self, press: &Press, f: &Frame) {
         match press {
-            Press::AutoValue { lane, .. } => self.release_auto_value(*lane),
+            Press::AutoValue { lane, moved, .. } => self.release_auto_value(*lane, *moved, f.lanes),
+            // A click on the line is a click beside the points: plain, it deselects them.
+            Press::AutoLift { at, moved: false, .. } => {
+                self.does(Kind::Click);
+                if !(f.mods.shift || f.mods.command) {
+                    self.autos.points.clear();
+                }
+                let t = self.place_near(self.time_of(f.lanes, at.x), f.snap, &self.snap_points(false, false));
+                self.act("cursor.set", json!({ "seconds": t }));
+            }
+            Press::AutoShape { moved: false, .. } => self.does(Kind::Click),
             Press::AutoEmpty { at, moved: false, .. } => {
                 self.does(Kind::Click);
                 let t = self.place_near(self.time_of(f.lanes, at.x), f.snap, &self.snap_points(false, false));
@@ -603,30 +791,170 @@ impl App {
             clip.circle_filled(at, r, if lit { self.theme.accent } else { self.theme.lane });
             clip.circle_stroke(at, r, Stroke::new(1.5, if lit { self.theme.accent } else { colour }));
         }
-        // The value as text while a point is dragged or a stroke drawn.
-        let shown = match &self.press {
-            Press::AutoPoints { lane: id, moved: true, .. } if *id == lane.id => {
-                held.and(d.f.hover).and_then(|p| self.nearest_point(row, lane, p))
-            }
-            Press::AutoDraw { lane: id, stroke, last, .. } if *id == lane.id => stroke.iter().find(|q| q.t == *last).copied(),
+        let pointer = d.f.hover.filter(|p| row.rect.contains(*p));
+        let idle = matches!(self.press, Press::None);
+        // The line a plain drag would lift, in the accent while pointed at and while lifted.
+        let lifting = match &self.press {
+            Press::AutoLift { lane: id, which, .. } if *id == lane.id => Some(which.clone()),
             _ => None,
         };
-        if let Some(point) = shown {
-            let at = self.auto_point_pos(row, lane, point);
-            let text = self.auto_text(lane, point.v);
-            let above = at.y - 8.0 > row.rect.top() + 10.0;
-            let (anchor, y) = if above { (Align2::CENTER_BOTTOM, at.y - 6.0) } else { (Align2::CENTER_TOP, at.y + 6.0) };
+        let pointed = pointer
+            .filter(|p| idle && !d.f.mods.alt && hover.is_none() && !row.frozen && self.auto_handle_at(row, *p).is_none())
+            .and_then(|p| Some((p, self.auto_line_at(row, p)?)));
+        let lit_line = match (&lifting, pointed) {
+            (Some(which), _) => self.lifted_now(lane, which),
+            (None, Some((_, n))) => Some(self.auto_lift_set(lane.id, n)),
+            _ => None,
+        };
+        if let Some(which) = lit_line.filter(|w| w.len() > 1) {
+            let (a, b) = (lane.points[which[0]], lane.points[which[which.len() - 1]]);
+            let (x0, x1) = (self.auto_point_pos(row, lane, a).x.max(left), self.auto_point_pos(row, lane, b).x.min(right));
+            let mut line = Vec::new();
+            let mut x = x0;
+            while x <= x1 {
+                if let Some(v) = lane.value_at(self.time_of(row.rect, x)) {
+                    line.push(pos2(x, row.y_of(lane.position(v))));
+                }
+                x += 1.0;
+            }
+            line.push(pos2(x1, row.y_of(lane.position(b.v))));
+            clip.add(egui::Shape::line(line, Stroke::new(2.5, self.theme.accent)));
+        }
+        // The box around the selected points, and its handles.
+        let shaping = matches!(&self.press, Press::AutoShape { lane: id, .. } if *id == lane.id);
+        let boxed = self.auto_box(row).filter(|_| idle || shaping);
+        let on_handle = pointer.and_then(|p| self.auto_handle_at(row, p)).map(|(h, _)| h);
+        if let Some(b) = &boxed {
+            let r = b.rect;
+            let edge = Stroke::new(1.0, self.theme.accent.gamma_multiply(0.7));
+            for (from, to) in [
+                (r.left_top(), r.right_top()),
+                (r.right_top(), r.right_bottom()),
+                (r.right_bottom(), r.left_bottom()),
+                (r.left_bottom(), r.left_top()),
+            ] {
+                clip.extend(egui::Shape::dashed_line(&[from, to], edge, 3.0, 3.0));
+            }
+            for h in Handle::ALL {
+                let held = matches!(&self.press, Press::AutoShape { handle, .. } if *handle == h);
+                let square = Rect::from_center_size(b.handle(h), egui::vec2(HANDLE, HANDLE));
+                let fill = if held || on_handle == Some(h) { self.theme.accent } else { self.theme.lane };
+                clip.rect_filled(square, 1.0, fill);
+                clip.rect_stroke(square, 1.0, Stroke::new(1.0, self.theme.accent), egui::StrokeKind::Inside);
+            }
+        }
+        // What is under the pointer or held, in a tag.
+        let (tag, by_pointer) = match &self.press {
+            Press::AutoPoints { lane: id, moved: true, .. } if *id == lane.id => (
+                held.and(d.f.hover).and_then(|p| self.nearest_point(row, lane, p)).map(|q| (self.point_tag(lane, q), Some(q))),
+                false,
+            ),
+            Press::AutoDraw { lane: id, stroke, last, .. } if *id == lane.id => {
+                (stroke.iter().find(|q| q.t == *last).map(|q| (self.auto_text(lane, q.v), Some(*q))), false)
+            }
+            Press::AutoLift { lane: id, orig, from, moved: true, .. } if *id == lane.id => {
+                let was = AutoLane { points: orig.clone(), ..lane.clone() };
+                let tag = was.value_at(*from).zip(lane.value_at(*from)).map(|(a, b)| {
+                    let (a_text, b_text) = (self.auto_text(lane, a), self.auto_text(lane, b));
+                    match auto_diff(lane, a, b) {
+                        Some(diff) => format!("{diff} · {a_text} → {b_text}"),
+                        None => format!("{a_text} → {b_text}"),
+                    }
+                });
+                (tag.map(|t| (t, None)), true)
+            }
+            Press::AutoShape { lane: id, handle, which, moved: true, .. } if *id == lane.id => {
+                (self.shape_tag(lane, *handle, which).map(|t| (t, None)), true)
+            }
+            Press::None => match (hover, on_handle, pointed) {
+                (_, Some(h), _) => (Some((h.says().to_string(), None)), true),
+                (Some(n), ..) => (Some((self.point_tag(lane, lane.points[n]), Some(lane.points[n]))), false),
+                (None, None, Some((_, n))) => {
+                    let which = self.auto_lift_set(lane.id, n);
+                    let says = match which.len() {
+                        2 => "Lift this line".to_string(),
+                        k => format!("Lift the {k} selected points"),
+                    };
+                    (Some((says, None)), true)
+                }
+                _ => (None, false),
+            },
+            _ => (None, false),
+        };
+        if let Some((text, point)) = tag {
             let font = FontId::proportional(10.0);
             let galley = clip.layout_no_wrap(text, font, self.theme.text);
-            let rect = anchor.anchor_size(pos2(at.x, y), galley.size()).expand(2.0);
-            clip.rect_filled(rect, 3.0, self.theme.panel);
-            clip.galley(rect.min + egui::vec2(2.0, 2.0), galley, self.theme.text);
+            let rect = match (point, by_pointer, pointer) {
+                // Beside the pointer, above it where there is room, off the curve.
+                (_, true, Some(p)) => {
+                    let above = p.y - 26.0 >= row.rect.top() + 1.0;
+                    let y = if above { p.y - 22.0 } else { (p.y + 12.0).min(row.rect.bottom() - galley.size().y - 3.0) };
+                    let x = (p.x + 10.0).min(right - galley.size().x - 6.0);
+                    Align2::LEFT_TOP.anchor_size(pos2(x, y), galley.size()).expand(2.0)
+                }
+                (Some(point), ..) => {
+                    let at = self.auto_point_pos(row, lane, point);
+                    let above = at.y - 8.0 > row.rect.top() + 10.0;
+                    let (anchor, y) = if above { (Align2::CENTER_BOTTOM, at.y - 6.0) } else { (Align2::CENTER_TOP, at.y + 6.0) };
+                    anchor.anchor_size(pos2(at.x, y), galley.size()).expand(2.0)
+                }
+                _ => Rect::NOTHING,
+            };
+            if rect.is_positive() {
+                clip.rect_filled(rect, 3.0, self.theme.panel);
+                clip.galley(rect.min + egui::vec2(2.0, 2.0), galley, self.theme.text);
+            }
         }
+    }
+
+    /// Where the points of a lift are now: the new point before them moves them one on.
+    fn lifted_now(&self, lane: &AutoLane, which: &[usize]) -> Option<Vec<usize>> {
+        let Press::AutoLift { orig, .. } = &self.press else { return None };
+        let first = orig.get(*which.first()?)?.t;
+        let before = |points: &[AutoPoint]| points.iter().filter(|q| q.t < first).count();
+        let shift = before(&lane.points).saturating_sub(before(orig));
+        let now: Vec<usize> = which.iter().map(|n| n + shift).filter(|n| *n < lane.points.len()).collect();
+        Some(now)
+    }
+
+    /// `bar.beat · value` of a point.
+    fn point_tag(&self, lane: &AutoLane, point: AutoPoint) -> String {
+        format!("{} · {}", self.ruler_position(point.t), self.auto_text(lane, point.v))
+    }
+
+    /// What a handle being dragged has done: the end tilted to, or how much it scaled.
+    fn shape_tag(&self, lane: &AutoLane, handle: Handle, which: &[usize]) -> Option<String> {
+        let rest = self.rest_lane(lane.id)?;
+        let was: Vec<f64> = which.iter().filter_map(|n| rest.points.get(*n)).map(|q| rest.position(q.v)).collect();
+        let now: Vec<f64> = which.iter().filter_map(|n| lane.points.get(*n)).map(|q| lane.position(q.v)).collect();
+        let (lo, hi) = was.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        let (now_lo, now_hi) = now.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        let times = |f: f64| format!("×{f:.2}");
+        Some(match handle {
+            Handle::TiltLeft => format!("{}: {} at the start", handle.says(), self.auto_text(lane, lane.value(*now.first()?))),
+            Handle::TiltRight => format!("{}: {} at the end", handle.says(), self.auto_text(lane, lane.value(*now.last()?))),
+            Handle::Scale => format!("{}: {}", handle.says(), times(if hi > 0.0 { now_hi / hi } else { 1.0 })),
+            Handle::Squeeze => {
+                let mid = lane.value((lo + hi) / 2.0);
+                let f = if hi > lo { (now_hi - now_lo) / (hi - lo) } else { 1.0 };
+                format!("Squeeze around {}: {}", self.auto_text(lane, mid), times(f))
+            }
+        })
     }
 
     /// The point of `lane` nearest the pointer in time: the one being dragged.
     fn nearest_point(&self, row: &AutoRowLayout, lane: &AutoLane, p: Pos2) -> Option<AutoPoint> {
         let t = self.time_of(row.rect, p.x);
         lane.points.iter().copied().min_by(|a, b| (a.t - t).abs().total_cmp(&(b.t - t).abs()))
+    }
+}
+
+/// How far a lift has moved a level, in dB; other values have no difference worth saying.
+fn auto_diff(lane: &AutoLane, a: f64, b: f64) -> Option<String> {
+    match lane.target {
+        moody_model::AutoTarget::Gain | moody_model::AutoTarget::Send { .. } if a.is_finite() && b.is_finite() => {
+            Some(format!("{:+.1} dB", b - a).replace('-', "−"))
+        }
+        _ => None,
     }
 }

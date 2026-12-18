@@ -57,6 +57,17 @@ impl App {
     /// A press at `p`, given to the first zone that takes it.
     pub(super) fn press(&mut self, f: &Frame, p: Pos2) {
         self.finer = crate::finer::Finer::new(p, f.mods.shift);
+        // The box a row's selected value is typed in keeps a press on it; one elsewhere ends
+        // the typing as Return does, and goes on to what it was on.
+        if let Some((id, _)) = &self.autos.typing {
+            let row = self.auto_rows(f.lanes).into_iter().find(|r| r.lane == *id);
+            if row.is_some_and(|row| self.auto_typing_rect(&row).contains(p)) {
+                self.press_on(crate::gestures::automation::TYPED);
+                self.does(crate::gestures::Kind::Click);
+                return;
+            }
+            self.finish_auto_value(true);
+        }
         PRESS_ORDER.iter().any(|zone| zone(self, f, p));
     }
 
@@ -414,17 +425,28 @@ impl App {
             Press::None => f.below.and_then(|p| self.pinned_level_at(p)),
             _ => None,
         });
-        // On an automation lane: a point to grab, or the curve that `⌥` bends.
+        // On an automation lane: a point to grab, or what goes up and down: the curve that
+        // `⌥` bends, the line a plain drag lifts, a handle of the box round the selected points.
         let auto = over.filter(|p| lanes.contains(*p) && matches!(self.press, Press::None)).and_then(|p| {
             let row = self.auto_row_at(lanes, p)?;
-            Some((self.auto_point_at(&row, p).is_some(), f.mods.alt && self.auto_segment_at(&row, p).is_some()))
+            if self.auto_handle_at(&row, p).is_some() {
+                return Some((false, true));
+            }
+            let point = self.auto_point_at(&row, p).is_some();
+            let vertical = match f.mods.alt {
+                true => self.auto_segment_at(&row, p).is_some(),
+                false => !point && !row.frozen && self.auto_line_at(&row, p).is_some(),
+            };
+            Some((point, vertical))
         });
         if edge {
             ctx.set_cursor_icon(CursorIcon::ResizeColumn);
         } else if matches!(self.press, Press::AutoPoints { moved: true, .. }) {
             ctx.set_cursor_icon(CursorIcon::Grabbing);
-        } else if matches!(self.press, Press::AutoBend { .. }) || matches!(auto, Some((false, true))) {
-            // `⌥` on the curve between two points bends it.
+        } else if matches!(self.press, Press::AutoBend { .. } | Press::AutoLift { .. } | Press::AutoShape { .. })
+            || matches!(auto, Some((false, true)))
+        {
+            // `⌥` on the curve between two points bends it; plain, the line lifts.
             ctx.set_cursor_icon(CursorIcon::ResizeVertical);
         } else if matches!(auto, Some((true, _))) {
             ctx.set_cursor_icon(CursorIcon::Grab);

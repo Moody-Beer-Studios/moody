@@ -35,6 +35,8 @@ pub(crate) struct Autos {
     /// The last `⌥`-click on a segment (its lane, its point, when): a second one soon
     /// after straightens it.
     pub bend_click: Option<(AutoId, usize, f64)>,
+    /// The value of a row's selected points being typed in its header.
+    pub typing: Option<(AutoId, crate::field::TextField)>,
     passes: Vec<Pass>,
 }
 
@@ -169,6 +171,53 @@ impl App {
                 }
             }
             _ => format!("{v:.0}"),
+        }
+    }
+
+    /// A value typed for `lane`, in the unit its text is written in: a level in dB, a pan
+    /// as C, L20 or R20 (or a number, a percent past 1), muted or not, a parameter as its
+    /// own box reads it, else a number.
+    pub(crate) fn parse_auto_value(&self, lane: &AutoLane, text: &str) -> Option<f64> {
+        let text = text.trim().to_lowercase().replace('−', "-");
+        let number = |t: &str| {
+            let end = t.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+')).unwrap_or(t.len());
+            t[..end].parse::<f64>().ok()
+        };
+        if lane.target.control().is_some() {
+            return number(&text);
+        }
+        match &lane.target {
+            AutoTarget::Gain | AutoTarget::Send { .. } => crate::mixer::parse_level(&text),
+            AutoTarget::Pan => {
+                let side = |t: &str, sign: f64| number(t.trim()).map(|n| sign * n / 100.0);
+                match text.as_str() {
+                    "c" | "centre" | "center" => Some(0.0),
+                    t if t.starts_with('l') => side(&t[1..], -1.0),
+                    t if t.starts_with('r') => side(&t[1..], 1.0),
+                    t => number(t).map(|n| if n.abs() > 1.0 { n / 100.0 } else { n }),
+                }
+            }
+            AutoTarget::Mute => match text.as_str() {
+                "muted" | "mute" | "on" | "1" | "yes" => Some(1.0),
+                "unmuted" | "unmute" | "off" | "0" | "no" => Some(0.0),
+                _ => None,
+            },
+            AutoTarget::Param { fx, param } => {
+                let slot = self.find_fx(*fx).map(|(_, slot)| slot);
+                if let Some((desc, _)) =
+                    slot.as_ref().filter(|s| moody_core::board::is_board(s)).and_then(|s| moody_core::board::value(s, param))
+                {
+                    return crate::fxview::parse_value(desc, &text);
+                }
+                match slot.as_ref().map(|s| &s.kind) {
+                    Some(FxKind::Builtin { name, .. }) => match builtin(name).and_then(|b| b.param(param)) {
+                        Some(desc) => crate::fxview::parse_value(desc, &text),
+                        None => number(&text),
+                    },
+                    _ => number(&text),
+                }
+            }
+            _ => number(&text),
         }
     }
 

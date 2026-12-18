@@ -230,6 +230,10 @@ impl App {
             if let Press::AutoRange { from, .. } = self.press {
                 self.session.view_mut().range = Some(from);
             }
+            // So do the lifted points, which the new point before them had moved on.
+            if let Press::AutoLift { lane, which, .. } = &self.press {
+                self.autos.points.insert(*lane, which.iter().copied().collect());
+            }
             self.session.cancel_preview();
             self.press = Press::None;
             self.mixer_let_go();
@@ -285,6 +289,9 @@ impl App {
         } else if self.top.signature.is_some() {
             self.held.clear();
             self.signature_input(&events);
+        } else if self.autos.typing.is_some() {
+            self.held.clear();
+            self.auto_value_input(&events);
         } else if self.mixer.edit.is_some() {
             self.held.clear();
             self.level_input(&events);

@@ -34,27 +34,31 @@ mock draws its automation rows 72 high while they are shown, for room).
   it, the same as while a point is dragged.
 - Selection as now: click, ⇧ and ⌘, the rubber band beside the points across rows.
 
+## Decided 2026-12-18
+
+Beer approved the card as the mock has it; the open questions went with these answers: the ramp is always 10 ms
+(`moody_core::automation::LIFT_RAMP`); a drag on a line lifts its own row's points only; a typed value for several
+points always moves them by the first one's difference; a drag on the head's value still sets the parameter.
+
 ## In the code
 
-- The table: `crates/moody-ui/src/gestures/automation.rs`. The lift is a plain drag on `SEGMENT` (today a place only
-  with ⌥, which bends it), taken before `BESIDE`'s rubber band; the four handles are places of their own, before `POINT`. `⇧⌥`
-  inside the range (`ROW`, moves in time) is unchanged.
-- Drawing and presses: `timeline/auto.rs` (`GRAB` 6, the curve, the drag's value box), `timeline/autohead.rs`
-  (`press_auto_head`, `on::VALUE`).
-- The actions: `moody-core/src/automation.rs`. The lift and the handles end in one undo step each; `move_points`
-  and `set_point` are the neighbours. Likely new: `automation.lift_points` (lane, points, delta, ramp) and
-  `automation.shape_points` (lane, points, kind, amount), and `automation.set_values` (lane, points, value,
-  relative) for typing.
+- The table: `crates/moody-ui/src/gestures/automation.rs`: `LINE` (plain drag lifts; `SEGMENT` is the curve with ⌥,
+  which bends), `TILT_LEFT`, `TILT_RIGHT`, `SCALE`, `SQUEEZE` (the handles, before `POINT`), `VALUE` (a click with
+  points selected types) and `TYPED` (the box).
+- `timeline/auto.rs`: `auto_line_at` (within `GRAB` 6 of the curve), `auto_lift_set`, `auto_box` (`BOX_PAD_X` 12,
+  `BOX_PAD_Y` 7, `BOX_LEAST` 22), `Handle`, `HANDLE` 7 drawn, `HANDLE_GRAB` 9 either way (18 square); `Press::AutoLift`
+  and `Press::AutoShape` preview the actions while dragged; the tags (`point_tag`, `shape_tag`, `auto_diff`) are drawn
+  in `draw_auto_lane`. Escape puts the lifted points' selection back (`app/keys.rs`).
+- `timeline/autohead.rs`: the head shows `selected_value` in the accent with `n pts`; `release_auto_value` opens the box
+  (`auto_typing_rect`, `TYPING_W` 66), `auto_value_input` and `finish_auto_value` set it; `App::parse_auto_value`
+  (`automation.rs`) reads a level, a pan (C, L20, R20), mute, a parameter as its box does. A press elsewhere in the
+  timeline sets it as Return does (`timeline/input.rs`).
+- The actions, `moody-core/src/automation.rs`: `automation.lift_points` (lane, points, by: part of the control's
+  travel, ramp), `automation.shape_points` (lane, points, shape `tilt_left`/`tilt_right`/`scale`/`squeeze`, by),
+  `automation.set_values` (lane, points, value). Tests: `moody-core/tests/it/automation.rs`, and in the window
+  `moody-ui/tests/it/window/automation.rs` (lift by a line and by the selection, handles, the typed value, the hover
+  label; each looked at with `look_at`).
 
 ## To build
 
-- Lift: with points 2 to 5 selected, a drag of 20 points up on the line between 3 and 4 moves 2 to 5 by the same
-  amount, adds a point 10 ms before 2 and after 5 at the curve's old values, and leaves every other point; one undo
-  step restores it. A drag on the line between two unselected points lifts those two alone, with the same two new
-  points. A drag on a selected point adds no points. Mock: `aelift`.
-- Handles: `tr` dragged down lowers the last selected point most and the first not at all; `tm` keeps every value
-  above the floor and the floor's distances in proportion; `rm` keeps the middle. Mock: `aeshape`.
-- Typed: with three points selected, typing `-6` in the head moves the first to −6 dB and the other two by the same
-  difference. Mock: `aetype`. Assert the head's text with `texts_in`.
-- Hover: the label's text near a hovered point (`texts_in`). Mock: `aehover`.
-- Look at each with `rig.look_at` on the row.
+- The palette line *Set the value of the selected points…*, asking the value.
