@@ -1560,7 +1560,9 @@ impl App {
         let heights = blocks.iter().map(|block| match block {
             Block::Head(_) => HEADING_H,
             Block::Group(_) => GROUP_H,
-            Block::Line(n) => docs[*n].as_ref().map_or(ROW_H, |doc| 10.0 + 18.0 + doc.size().y + 10.0),
+            // Under the explanation as much room as over the name: the name's glyphs sit low in
+            // their line, the explanation's last line has only its descenders below.
+            Block::Line(n) => docs[*n].as_ref().map_or(ROW_H, |doc| 10.0 + 18.0 + doc.size().y + 15.0),
         });
         let spans = Spans::stacked(heights, 0.0, 0.0);
         let room = list.height();
