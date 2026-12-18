@@ -36,6 +36,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .upw .up-ver figure { margin: 6px 0 10px; }
 .upw .up-ver figure svg { display: block; width: 100%; height: auto; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); }
 .upw .up-ver figcaption { margin-top: 4px; font-size: 11px; color: var(--faint); }
+.upw .abf { gap: 6px; }
 .upw .abf .sbt { height: 20px; font-size: 11px; }
 </style>`);
 
@@ -58,7 +59,7 @@ const UP_PICS = {
 // The notes are Markdown with links and pictures: [words](url) opens the browser, ![caption](name) is a picture
 const upMd = t => { const pic = t.match(/^!\[(.*)\]\((.*)\)$/); if (pic) return `<figure>${UP_PICS[pic[2]]()}<figcaption>${esc(pic[1])}</figcaption></figure>`;
   return esc(t).replace(/\[([^\]]+)\]\(([^)]+)\)/g, (m, w, u) => `<a data-act="toast" data-v="Opens moody-beer-studios.github.io/${u} in the browser">${w}</a>`); };
-const up0 = () => ({ pop: false, ask: false, ready: false, out: false, news: null, setting: 'day', how: 'restart' });
+const up0 = () => ({ ahead: false, pop: false, ask: false, ready: false, out: false, news: null, setting: 'day', how: 'restart' });
 S.up = up0();
 
 function upAskHTML() {
@@ -91,7 +92,9 @@ function upNewsHTML() {
   return `<div class="ahd"><div class="t">What’s changed<span class="mono">${S.up.news.length > 1 ? `${UP_NOW} → ${UP_NEXT}` : esc(S.up.news[0])}</span></div></div>
     <div class="up-body">${vs.map(([v, date, line, parts]) => `<div class="up-ver"><h3>${esc(v)}<small>${esc(date)}</small></h3>${line ? `<p>${esc(line)}</p>` : ''}
       ${parts.map(([h, items]) => `<h4>${h}</h4><ul>${items.map(i => i.startsWith('![') ? upMd(i) : `<li>${upMd(i)}</li>`).join('')}</ul>`).join('')}</div>`).join('')}</div>
-    <div class="abf"><span>Help → What’s changed shows this again · every version’s notes are on the website</span><span style="flex:1"></span>${sbt('Close', true, 'upclose')}</div>`;
+    <div class="abf">${S.up.ahead
+      ? `<span>Not installed yet: Moody ${UP_NOW} is running</span><span style="flex:1"></span>${sbt('Later', false, 'upclose')}${S.up.out ? sbt('Download…', true, 'toast', 'Opens the release on the website: the .dmg for this Mac') : sbt('Restart and install', true, 'uprestart')}`
+      : `<span>Help → What’s changed shows this again · every version’s notes are on the website</span><span style="flex:1"></span>${sbt('Close', true, 'upclose')}`}</div>`;
 }
 function drawUpdates() {
   win.querySelectorAll('.upask, .upw, .upscrim, .uppop').forEach(el => el.remove());
@@ -120,14 +123,14 @@ PLACES.Updates = ['Yours, on this computer: kept in settings.toml', [
 (() => { ['Keys', 'Project'].forEach(k => { const v = PLACES[k]; delete PLACES[k]; PLACES[k] = v; }); })();
 
 function upRestart() { // what the restart looks like: the same project, the sign gone, What's changed on top
-  S.up.ready = false; S.up.pop = false; S.up.news = [UP_NEXT]; S.msg = `Updated to ${UP_NEXT}. Idea 2026-11-17 21.06.10 is open where you left it`; closeFloats(); render();
+  S.up.ready = false; S.up.pop = false; S.up.ahead = false; S.up.news = [UP_NEXT]; S.msg = `Updated to ${UP_NEXT}. Idea 2026-11-17 21.06.10 is open where you left it`; closeFloats(); render();
 }
 Object.assign(ACT2, {
   upask: v => { S.up.ask = false; S.msg = v === 'yes' ? 'Moody will look for new versions once a day' : 'Moody won’t look for new versions. Settings → Updates can turn it on'; render(); focusWin(); },
-  upclose: () => { S.up.news = null; render(); focusWin(); },
+  upclose: () => { S.up.news = null; S.up.ahead = false; render(); focusWin(); },
   upmenu: () => { S.up.pop = !S.up.pop; drawUpdates(); },
   uprestart: () => upRestart(),
-  upnews: () => { closeFloats(); S.up.pop = false; S.up.news = [UP_NEXT]; render(); },
+  upnews: () => { closeFloats(); S.up.pop = false; S.up.ahead = true; S.up.news = [UP_NEXT]; render(); },
   upskip: () => { closeFloats(); S.up.pop = false; S.up.ready = S.up.out = false; S.msg = `Skipped ${UP_NEXT}. The next version will be offered again`; render(); },
 });
 // a press beside the card, or Esc, folds it away
@@ -135,7 +138,8 @@ win.addEventListener('pointerdown', e => { if (S.up?.pop && !e.target.closest('.
 win.addEventListener('keydown', e => {
   if (S.up?.pop && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); S.up.pop = false; return drawUpdates(); }
   if (!S.up?.news) return;
-  if (e.key === 'Escape' || (e.key === 'Enter' && !e.metaKey)) { e.preventDefault(); e.stopImmediatePropagation(); ACT2.upclose(); }
+  if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); ACT2.upclose(); }
+  else if (e.key === 'Enter' && !e.metaKey) { e.preventDefault(); e.stopImmediatePropagation(); if (S.up.ahead && S.up.ready) upRestart(); else ACT2.upclose(); }
 }, true);
 CMDS.push(
   { n: 'What’s changed', id: 'updates.news', k: '', alias: 'release notes, changelog, new, version', f: () => { S.settings = null; S.about = null; S.up.news = [UP_NOW]; render(); } },
@@ -145,6 +149,7 @@ Object.assign(DEMOS, {
   upask: () => { calm(); S.up.ask = true; S.msg = ''; },
   upready: () => { calm(); S.up.ready = true; S.msg = `Moody ${UP_NEXT} is ready: it installs when you restart`; },
   upreadyopen: () => { calm(); S.up.ready = true; S.up.pop = true; },
+  upahead: () => { calm(); S.up.ready = true; S.up.ahead = true; S.up.news = [UP_NEXT]; },
   upnews: () => { calm(); S.up.news = [UP_NEXT]; S.msg = `Updated to ${UP_NEXT}. Idea 2026-11-17 21.06.10 is open where you left it`; },
   upsettings: () => { calm(); S.up.ready = true; S.settings = 'Updates'; },
   upout: () => { calm(); S.up.out = true; S.up.pop = true; },
