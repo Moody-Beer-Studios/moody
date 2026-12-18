@@ -25,18 +25,23 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .upw { width: 600px; height: auto; max-height: 560px; }
 .upw .ahd .t { width: auto; }
 .upw .up-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 6px 22px 16px; }
-.upw .up-ver { padding: 12px 0 4px; border-bottom: 1px solid var(--line); }
-.upw .up-ver:last-child { border-bottom: 0; }
-.upw .up-ver h3 { margin: 0 0 2px; display: flex; align-items: baseline; gap: 8px; font: 600 13px var(--f-ui); color: var(--text); }
-.upw .up-ver h3 small { font: 400 11px var(--f-ui); color: var(--faint); }
-.upw .up-ver p { margin: 4px 0 6px; font-size: 12px; line-height: 1.5; color: var(--dim); }
-.upw .up-ver h4 { margin: 8px 0 2px; font: 500 11px var(--f-ui); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
-.upw .up-ver ul { margin: 0 0 6px; padding-left: 16px; font-size: 12px; line-height: 1.5; color: var(--text); }
-.upw .up-ver a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.upw .up-ver figure { margin: 6px 0 10px; }
-.upw .up-ver figure svg { display: block; width: 100%; height: auto; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); }
-.upw .up-ver figcaption { margin-top: 4px; font-size: 11px; color: var(--faint); }
+.up-ver { padding: 12px 0 4px; border-bottom: 1px solid var(--line); }
+.up-ver:last-child { border-bottom: 0; }
+.up-ver h3 { margin: 0 0 2px; display: flex; align-items: baseline; gap: 8px; font: 600 13px var(--f-ui); color: var(--text); }
+.up-ver h3 small { font: 400 11px var(--f-ui); color: var(--faint); }
+.up-ver p { margin: 4px 0 6px; font-size: 12px; line-height: 1.5; color: var(--dim); }
+.up-ver h4 { margin: 8px 0 2px; font: 500 11px var(--f-ui); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+.up-ver ul { margin: 0 0 6px; padding-left: 16px; font-size: 12px; line-height: 1.5; color: var(--text); }
+.up-ver a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.up-ver figure { margin: 6px 0 10px; }
+.up-ver figure svg { display: block; width: 100%; height: auto; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); }
+.up-ver figcaption { margin-top: 4px; font-size: 11px; color: var(--faint); }
 .upw .abf { gap: 6px; }
+.abw .ab-notes { margin: 8px 6px 6px; border-bottom: 1px solid var(--line); border-radius: 5px 5px 0 0; height: 40px; }
+.abw .ab-notes .l { color: var(--faint); }
+.abw .ab-pane .ab-notespane { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 6px 22px 16px; }
+.setw .up-this { margin: -4px 0 10px; font-size: 12px; color: var(--dim); }
+.setw .up-this b { display: block; font: 500 13px var(--f-ui); color: var(--text); margin-bottom: 2px; }
 .upw .abf .sbt { height: 20px; font-size: 11px; }
 </style>`);
 
@@ -87,11 +92,12 @@ function upPopHTML() {
 const renderStatusUp = renderStatus;
 renderStatus = () => renderStatusUp().replace(/(<span class="msg[^>]*>[\s\S]*?<\/span>)/, m => m + upChip()); // eslint-disable-line no-func-assign
 
+const upVersions = vs => vs.map(([v, date, line, parts]) => `<div class="up-ver"><h3>${esc(v)}<small>${esc(date)}</small></h3>${line ? `<p>${esc(line)}</p>` : ''}
+  ${parts.map(([h, items]) => `<h4>${h}</h4><ul>${items.map(i => i.startsWith('![') ? upMd(i) : `<li>${upMd(i)}</li>`).join('')}</ul>`).join('')}</div>`).join('');
 function upNewsHTML() {
   const vs = UP_LOG.filter(v => S.up.news.includes(v[0]));
   return `<div class="ahd"><div class="t">What’s changed<span class="mono">${S.up.news.length > 1 ? `${UP_NOW} → ${UP_NEXT}` : esc(S.up.news[0])}</span></div></div>
-    <div class="up-body">${vs.map(([v, date, line, parts]) => `<div class="up-ver"><h3>${esc(v)}<small>${esc(date)}</small></h3>${line ? `<p>${esc(line)}</p>` : ''}
-      ${parts.map(([h, items]) => `<h4>${h}</h4><ul>${items.map(i => i.startsWith('![') ? upMd(i) : `<li>${upMd(i)}</li>`).join('')}</ul>`).join('')}</div>`).join('')}</div>
+    <div class="up-body">${upVersions(vs)}</div>
     <div class="abf">${S.up.ahead
       ? `<span>Not installed yet: Moody ${UP_NOW} is running</span><span style="flex:1"></span>${sbt('Later', false, 'upclose')}${S.up.out ? sbt('Download…', true, 'toast', 'Opens the release on the website: the .dmg for this Mac') : sbt('Restart and install', true, 'uprestart')}`
       : `<span>Help → What’s changed shows this again · every version’s notes are on the website</span><span style="flex:1"></span>${sbt('Close', true, 'upclose')}`}</div>`;
@@ -119,14 +125,26 @@ PLACES.Updates = ['Yours, on this computer: kept in settings.toml', [
   ['Install updates', 'Each is downloaded in the background and checked against Moody’s signature first', ['When Moody restarts', 'Only when I say'], 0],
   ['After an update', 'Show what changed in it, once, at the first start. Help → What’s changed has it either way', ['Show what’s changed', 'Don’t show'], 0],
   ['Last looked', `Today at 09:12: ${UP_NEXT} is the latest, downloaded and ready`, ['Look now'], -1],
-  ['This copy', 'Moody.app in /Applications: it can replace itself. The version before is kept until the new one has started once', 'Moody ' + UP_NOW],
 ]];
+// What runs, at the top: plain text, not a field
+const drawSettingsUp = drawSettings;
+drawSettings = () => { drawSettingsUp(); if (S.settings !== 'Updates') return; // eslint-disable-line no-func-assign
+  win.querySelector('.setw .main .hd').insertAdjacentHTML('afterend', `<div class="up-this"><b>Moody ${UP_NOW}</b>Moody.app in /Applications: it can replace itself. The version before is kept until the new one has started once.</div>`); };
 (() => { ['Keys', 'Project'].forEach(k => { const v = PLACES[k]; delete PLACES[k]; PLACES[k] = v; }); })();
 
 function upRestart() { // what the restart looks like: the same project, the sign gone, What's changed on top
   S.up.ready = false; S.up.pop = false; S.up.ahead = false; S.up.news = [UP_NEXT]; S.msg = `Updated to ${UP_NEXT}. Idea 2026-11-17 21.06.10 is open where you left it`; closeFloats(); render();
 }
+const fillAboutUp = fillAbout;
+fillAbout = () => { fillAboutUp(); const A = S.about, d = win.querySelector('.abw'); if (!A || !d) return; // eslint-disable-line no-func-assign
+  const col = d.querySelector('.ab-col'); col.querySelector('.ab-notes')?.remove();
+  col.insertAdjacentHTML('afterbegin', `<div class="ab-row ab-notes ${A.notes ? 'on' : ''}" data-act="upaboutnotes"><span class="n">What’s changed</span><span class="l">every version’s notes</span></div>`);
+  if (A.notes) { d.querySelectorAll('.ab-rows .ab-row.on').forEach(r => r.classList.remove('on')); d.querySelector('.ab-pane').innerHTML = `<div class="ab-notespane">${upVersions(UP_LOG.slice(S.up.updated ? 0 : 1))}</div>`; } };
+const drawAboutUp = drawAbout;
+drawAbout = () => { drawAboutUp(); const t = win.querySelector('.abw .ahd .mono'); if (t) t.textContent = S.up.updated ? UP_NEXT : UP_NOW; }; // eslint-disable-line no-func-assign
 Object.assign(ACT2, {
+  upaboutnotes: () => { S.about.notes = true; fillAbout(); },
+  aboutpick: v => { S.about.notes = false; S.about.i = +v; fillAbout(); },
   upask: v => { S.up.ask = false; S.msg = v === 'yes' ? 'Moody will look for new versions once a day' : 'Moody won’t look for new versions. Settings → Updates can turn it on'; render(); focusWin(); },
   upclose: () => { S.up.news = null; S.up.ahead = false; render(); focusWin(); },
   upmenu: () => { S.up.pop = !S.up.pop; drawUpdates(); },
@@ -150,6 +168,7 @@ Object.assign(DEMOS, {
   upask: () => { calm(); S.up.ask = true; S.msg = ''; },
   upready: () => { calm(); S.up.ready = true; S.msg = `Moody ${UP_NEXT} is ready: it installs when you restart`; },
   upreadyopen: () => { calm(); S.up.ready = true; S.up.pop = true; },
+  upabout: () => { calm(); S.up.updated = true; S.about = { q: '', i: 0, notes: true }; },
   upahead: () => { calm(); S.up.ready = true; S.up.ahead = true; S.up.news = [UP_NEXT]; },
   upnews: () => { calm(); S.up.news = [UP_NEXT]; S.msg = `Updated to ${UP_NEXT}. Idea 2026-11-17 21.06.10 is open where you left it`; },
   upsettings: () => { calm(); S.up.ready = true; S.settings = 'Updates'; },
