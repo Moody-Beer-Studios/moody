@@ -29,7 +29,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Special reverbs](details/reverbs.md) | `#reverbs` | Built |  | A click on the Convolution's picture to choose its file (a drop works). |
 | [Arrangements](details/arrangements.md) | `#arrangements` | Built | 73, 75, 76 |  |
 | [Automation rows](details/automation.md) | `#automation` | Built |  |  |
-| [Editing automation points](details/autoedit.md) | `#autoedit` | Proposal |  | Everything: the lift by the line, the handles, the typed value in the head, the hover label. |
+| [Editing automation points](details/autoedit.md) | `#autoedit` | Built | (this PR) | The palette line *Set the value of the selected points…* (the action is there, `automation.set_values`). |
 | [Folders, groups and presets](details/groups.md) | `#groups` | Built |  |  |
 | [Items and their zones](details/items.md) | `#items` | Built | 68 |  |
 | [Recording](details/recording.md) | `#recording` | Built | 73 | The top bar saying the record state with a sign and a word (proposed). |

@@ -786,6 +786,9 @@ pub const IN_PLACE: &[&str] = &[
     "automation.set_point",
     "automation.move_points",
     "automation.set_bend",
+    "automation.lift_points",
+    "automation.shape_points",
+    "automation.set_values",
     "automation.delete_points",
     "automation.write",
     // What a press and a swipe over M, S and R set, named by their tracks: reached from

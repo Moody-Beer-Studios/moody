@@ -33,7 +33,7 @@ mod zones;
 
 #[cfg(test)]
 pub(crate) use auto::AUTO_GESTURES;
-pub use auto::AutoRowLayout;
+pub use auto::{AutoRowLayout, Handle as AutoHandle, ShapeBox};
 pub use autohead::AutoAddLayout;
 pub(crate) use autohead::SubRow;
 pub(crate) use camera::{DragView, PAGE_AFTER_DRAG};
@@ -170,6 +170,7 @@ pub(crate) enum Press {
         lane: moody_model::AutoId,
         orig: f64,
         span: f32,
+        moved: bool,
     },
     /// A drag of the level block of the master's or the monitor's pinned row.
     PinLevel(pinned::PinLevel),
@@ -279,6 +280,25 @@ pub(crate) enum Press {
         at: Pos2,
         orig: f64,
         up: f64,
+        moved: bool,
+    },
+    /// A plain press on the line between two points of an automation lane: `which` are
+    /// the points a drag lifts, `orig` the lane's points as they were, `from` the time
+    /// pressed, where the value is written as it was and is.
+    AutoLift {
+        lane: AutoId,
+        at: Pos2,
+        orig: Vec<AutoPoint>,
+        which: Vec<usize>,
+        from: f64,
+        moved: bool,
+    },
+    /// A press on a handle of the box around the selected points of an automation lane.
+    AutoShape {
+        lane: AutoId,
+        at: Pos2,
+        handle: auto::Handle,
+        which: Vec<usize>,
         moved: bool,
     },
     /// A press on an automation lane where there is no point: a

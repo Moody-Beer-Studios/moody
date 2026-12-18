@@ -490,3 +490,74 @@ fn an_empty_lane_moves_to_another_parameter_in_its_place_and_one_with_points_doe
     let why = refused(&mut s, "automation.set_target", json!({ "lane": moved.id.to_string(), "target": "nothing" }));
     assert!(why.contains("nothing"), "{why}");
 }
+
+/// Pan from 1 to 4 s: -0.5, 0, 0.5, 0 at each second.
+fn pan_curve() -> (Session, TrackId, String) {
+    let (mut s, a, ..) = session();
+    s.run("automation.add", json!({ "target": "pan" })).unwrap();
+    let id = lane(&s, a, 0).id.to_string();
+    let points = "1:-0.5 2:0 3:0.5 4:0";
+    s.run("automation.write", json!({ "lane": id, "start": 1.0, "end": 4.0, "points": points })).unwrap();
+    (s, a, id)
+}
+
+fn near(got: &[(f64, f64)], want: &[(f64, f64)]) {
+    assert_eq!(got.len(), want.len(), "{got:?} against {want:?}");
+    for (g, w) in got.iter().zip(want) {
+        assert!((g.0 - w.0).abs() < 1e-9 && (g.1 - w.1).abs() < 1e-9, "{got:?} against {want:?}");
+    }
+}
+
+#[test]
+fn lifted_points_move_together_and_a_new_point_at_each_edge_keeps_the_curve_beyond() {
+    let (mut s, a, id) = pan_curve();
+    // A quarter of pan's travel is 0.5.
+    step(&mut s, "automation.lift_points", json!({ "lane": id, "points": "1,2", "by": 0.25 }));
+    near(&points(&s, a, 0), &[(1.0, -0.5), (1.99, -0.005), (2.0, 0.5), (3.0, 1.0), (3.01, 0.495), (4.0, 0.0)]);
+    // A point that stays within the ramp already holds the edge: none is added there.
+    step(&mut s, "automation.lift_points", json!({ "lane": id, "points": "2,3", "by": -0.25 }));
+    near(&points(&s, a, 0), &[(1.0, -0.5), (1.99, -0.005), (2.0, 0.0), (3.0, 0.5), (3.01, 0.495), (4.0, 0.0)]);
+    // The first point, from time zero: nothing before it to hold.
+    let (mut s, a, id) = pan_curve();
+    s.run("automation.add_point", json!({ "lane": id, "seconds": 0.0, "value": 0.0 })).unwrap();
+    step(&mut s, "automation.lift_points", json!({ "lane": id, "points": "0", "by": 0.25, "ramp": 0.5 }));
+    near(&points(&s, a, 0), &[(0.0, 0.5), (0.5, -0.25), (1.0, -0.5), (2.0, 0.0), (3.0, 0.5), (4.0, 0.0)]);
+}
+
+#[test]
+fn points_tilt_from_one_end_scale_toward_the_foot_and_squeeze_toward_their_middle() {
+    let (mut s, a, id) = pan_curve();
+    // Pan from -1 to 1: -0.5 is at 0.25 of the travel, 0.5 at 0.75.
+    step(&mut s, "automation.shape_points", json!({ "lane": id, "points": "0,1,2", "shape": "tilt_right", "by": -0.25 }));
+    near(&points(&s, a, 0), &[(1.0, -0.5), (2.0, -0.25), (3.0, 0.0), (4.0, 0.0)]);
+    s.undo();
+    step(&mut s, "automation.shape_points", json!({ "lane": id, "points": "0,1,2", "shape": "tilt_left", "by": 0.25 }));
+    near(&points(&s, a, 0), &[(1.0, 0.0), (2.0, 0.25), (3.0, 0.5), (4.0, 0.0)]);
+    s.undo();
+    // The highest from 0.75 to 0.375 of the travel: everything halves toward the foot.
+    step(&mut s, "automation.shape_points", json!({ "lane": id, "points": "0,1,2", "shape": "scale", "by": -0.375 }));
+    near(&points(&s, a, 0), &[(1.0, -0.75), (2.0, -0.5), (3.0, -0.25), (4.0, 0.0)]);
+    s.undo();
+    // Squeezed to nothing: all at the middle of their span.
+    step(&mut s, "automation.shape_points", json!({ "lane": id, "points": "0,1,2", "shape": "squeeze", "by": -0.25 }));
+    near(&points(&s, a, 0), &[(1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (4.0, 0.0)]);
+    s.undo();
+    assert!(
+        refused(&mut s, "automation.shape_points", json!({ "lane": id, "points": "1", "shape": "scale", "by": 0.1 }))
+            .contains("two")
+    );
+    assert!(
+        refused(&mut s, "automation.shape_points", json!({ "lane": id, "points": "0,1", "shape": "bend", "by": 0.1 }))
+            .contains("tilt")
+    );
+}
+
+#[test]
+fn a_typed_value_sets_the_first_point_and_moves_the_others_by_the_same_difference() {
+    let (mut s, a, id) = pan_curve();
+    step(&mut s, "automation.set_values", json!({ "lane": id, "points": "1", "value": -0.25 }));
+    near(&points(&s, a, 0), &[(1.0, -0.5), (2.0, -0.25), (3.0, 0.5), (4.0, 0.0)]);
+    // Held to the lane's range, each on its own.
+    step(&mut s, "automation.set_values", json!({ "lane": id, "points": "0,2", "value": 0.0 }));
+    near(&points(&s, a, 0), &[(1.0, 0.0), (2.0, -0.25), (3.0, 1.0), (4.0, 0.0)]);
+}

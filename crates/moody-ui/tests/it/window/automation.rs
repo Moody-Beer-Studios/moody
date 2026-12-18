@@ -258,8 +258,10 @@ fn option_dragging_a_segment_bends_it_the_way_the_hand_goes_and_a_double_click_s
     assert!((bends(&rig)[1] + 0.5).abs() < 1e-6, "{:?}", bends(&rig));
     let lane = rig.auto_lane(pan);
     assert!(lane.value_at(4.0).unwrap() > 0.0, "above the line it was");
-    // Without ⌥ a drag there bends nothing.
+    // Without ⌥ a drag there lifts the line (`#autoedit`) and bends nothing.
     rig.drag(curve, curve + egui::vec2(0.0, 30.0), NONE);
+    assert_eq!(rig.undo_title(), Some("Lift automation points".into()));
+    rig.key(Key::Z, CMD);
     assert!((bends(&rig)[0] - 0.75).abs() < 1e-6);
     // Undo takes one bend back; ⌥-double-click on the curve straightens it.
     rig.key(Key::Z, CMD);
@@ -569,4 +571,128 @@ fn escape_while_the_fader_writes_in_touch_lets_the_lane_go_back_to_its_curve() {
     assert!(rig.app.held_automation().is_empty(), "Escape let the control go, as the button would");
     rig.release(down, NONE);
     rig.key(Key::Space, NONE);
+}
+
+/// A gain lane with points at 1 to 6 s, at −12, −6, −6, −6, −6 and −12 dB.
+fn plateau(test: &str) -> (Rig, moody_model::AutoId) {
+    let mut rig = Rig::new(test);
+    let gain = rig.automate(0, "gain");
+    for (t, v) in [(1.0, -12.0), (2.0, -6.0), (3.0, -6.0), (4.0, -6.0), (5.0, -6.0), (6.0, -12.0)] {
+        add_point(&mut rig, gain, t, v);
+    }
+    (rig, gain)
+}
+
+#[test]
+fn a_drag_on_the_line_lifts_its_two_points_with_a_new_point_just_outside_each_edge() {
+    let (mut rig, gain) = plateau("auto-lift-line");
+    let on = rig.on_auto(gain, 2.5, moody_ui::fader_pos(-6.0));
+    let row = rig.auto_row(gain);
+    rig.move_to(on, NONE);
+    assert!(rig.texts_in(row.rect).contains(&"Lift this line".to_string()), "{:?}", rig.texts_in(row.rect));
+    rig.look_at("hover", row.rect.with_max_x(rig.on_auto(gain, 7.0, 0.0).x));
+    rig.press(on, NONE);
+    rig.move_to(on - vec2(0.0, 4.0), NONE);
+    rig.move_to(on - vec2(0.0, 8.0), NONE);
+    let texts = rig.texts_in(row.rect);
+    assert!(texts.iter().any(|t| t.contains("−6.0 dB → ") && t.starts_with('+')), "the lift says by how much: {texts:?}");
+    rig.look_at("lifting", row.rect.with_max_x(rig.on_auto(gain, 7.0, 0.0).x));
+    rig.release(on - vec2(0.0, 8.0), NONE);
+    let points = points_of(&rig, gain);
+    assert_eq!(points.len(), 8, "{points:?}");
+    assert!((points[1].0 - 1.99).abs() < 1e-9 && (points[1].1 + 6.0).abs() < 0.1, "the edge before, on the ramp: {points:?}");
+    assert!((points[4].0 - 3.01).abs() < 1e-9 && (points[4].1 + 6.0).abs() < 1e-6, "the edge after: {points:?}");
+    assert!(points[2].1 > -6.0 && (points[2].1 - points[3].1).abs() < 1e-6, "both went up together: {points:?}");
+    assert_eq!(points[5].1, -6.0, "the rest stay");
+    assert_eq!(rig.app.auto_points_selected(gain), [2, 3], "the lifted points are selected");
+    assert_eq!(rig.undo_title(), Some("Lift automation points".into()));
+    rig.key(Key::Z, CMD);
+    assert_eq!(points_of(&rig, gain).len(), 6, "one undo step");
+}
+
+#[test]
+fn a_drag_on_a_line_between_selected_points_lifts_them_all_and_a_drag_on_a_point_adds_none() {
+    let (mut rig, gain) = plateau("auto-lift-selection");
+    for (n, t) in [2.0, 3.0, 4.0, 5.0].into_iter().enumerate() {
+        rig.click(rig.on_auto(gain, t, moody_ui::fader_pos(-6.0)), if n == 0 { NONE } else { SHIFT });
+    }
+    assert_eq!(rig.app.auto_points_selected(gain), [1, 2, 3, 4]);
+    let on = rig.on_auto(gain, 3.5, moody_ui::fader_pos(-6.0));
+    rig.move_to(on, NONE);
+    let row = rig.auto_row(gain);
+    assert!(rig.texts_in(row.rect).contains(&"Lift the 4 selected points".to_string()), "{:?}", rig.texts_in(row.rect));
+    rig.drag(on, on + vec2(0.0, 6.0), NONE);
+    let points = points_of(&rig, gain);
+    assert_eq!(points.len(), 8, "{points:?}");
+    assert!((2..6).all(|n| points[n].1 < -6.0 && (points[n].1 - points[2].1).abs() < 1e-6), "all four went down: {points:?}");
+    assert!((points[1].0 - 1.99).abs() < 1e-9 && (points[6].0 - 5.01).abs() < 1e-9, "{points:?}");
+    assert_eq!(rig.app.auto_points_selected(gain), [2, 3, 4, 5]);
+    // A drag on one of them moves the four and adds nothing.
+    let point = rig.on_auto(gain, 3.0, moody_ui::fader_pos(points[3].1));
+    rig.drag(point, point - vec2(0.0, 6.0), NONE);
+    assert_eq!(points_of(&rig, gain).len(), 8);
+    assert_eq!(rig.undo_title(), Some("Move automation points".into()));
+}
+
+#[test]
+fn the_handles_of_the_box_round_selected_points_tilt_and_scale_them() {
+    let (mut rig, gain) = plateau("auto-shape");
+    for (n, t) in [2.0, 3.0, 4.0, 5.0].into_iter().enumerate() {
+        rig.click(rig.on_auto(gain, t, moody_ui::fader_pos(-6.0)), if n == 0 { NONE } else { SHIFT });
+    }
+    let b = rig.app.auto_shape_box(gain).expect("a box round the four");
+    assert_eq!(b.which, [1, 2, 3, 4]);
+    let right = b.handle(moody_ui::AutoHandle::TiltRight);
+    rig.move_to(right, NONE);
+    let row = rig.auto_row(gain);
+    assert!(rig.texts_in(row.rect).contains(&"Tilt the right end".to_string()), "{:?}", rig.texts_in(row.rect));
+    rig.press(right, NONE);
+    rig.move_to(right + vec2(0.0, 5.0), NONE);
+    rig.move_to(right + vec2(0.0, 10.0), NONE);
+    let texts = rig.texts_in(row.rect);
+    assert!(texts.iter().any(|t| t.starts_with("Tilt the right end: ") && t.ends_with("at the end")), "{texts:?}");
+    rig.look_at("tilting", row.rect.with_max_x(rig.on_auto(gain, 7.0, 0.0).x));
+    rig.release(right + vec2(0.0, 10.0), NONE);
+    let points = points_of(&rig, gain);
+    assert_eq!(points.len(), 6, "a handle adds no points");
+    assert!((points[1].1 + 6.0).abs() < 1e-6, "the first stays: {points:?}");
+    assert!(points[4].1 < points[3].1 && points[3].1 < points[2].1 && points[2].1 < -6.0, "lower toward the end: {points:?}");
+    assert_eq!(rig.undo_title(), Some("Tilt or scale automation points".into()));
+    // The top middle scales toward the floor: lower, still in order.
+    let top = rig.app.auto_shape_box(gain).unwrap().handle(moody_ui::AutoHandle::Scale);
+    rig.drag(top, top + vec2(0.0, 6.0), NONE);
+    let scaled = points_of(&rig, gain);
+    assert!((1..5).all(|n| scaled[n].1 < points[n].1), "{scaled:?}");
+    assert!(scaled[4].1 < scaled[1].1);
+}
+
+#[test]
+fn the_rows_head_types_the_value_of_the_selected_points_and_the_others_move_with_the_first() {
+    let (mut rig, gain) = plateau("auto-typed");
+    rig.click(rig.on_auto(gain, 1.0, moody_ui::fader_pos(-12.0)), NONE);
+    rig.click(rig.on_auto(gain, 2.0, moody_ui::fader_pos(-6.0)), SHIFT);
+    rig.click(rig.on_auto(gain, 3.0, moody_ui::fader_pos(-6.0)), SHIFT);
+    let row = rig.auto_row(gain);
+    let texts = rig.texts_in(row.head);
+    assert!(texts.contains(&"−12.0 dB …".to_string()) && texts.contains(&"3 pts".to_string()), "{texts:?}");
+    rig.look_at("selected", row.head);
+    rig.click(row.value.center(), NONE);
+    rig.look_at("typing", row.head);
+    rig.text("-3");
+    rig.key(Key::Enter, NONE);
+    let points = points_of(&rig, gain);
+    let want = [-3.0, 3.0, 3.0, -6.0, -6.0, -12.0];
+    assert!(points.iter().zip(want).all(|(p, v)| (p.1 - v).abs() < 1e-6), "{points:?}");
+    assert_eq!(rig.undo_title(), Some("Set the value of automation points".into()));
+    assert_eq!(rig.app.auto_points_selected(gain), [0, 1, 2]);
+}
+
+#[test]
+fn a_point_under_the_pointer_says_its_bar_and_value() {
+    let (mut rig, gain) = plateau("auto-hover");
+    rig.move_to(rig.on_auto(gain, 2.0, moody_ui::fader_pos(-6.0)), NONE);
+    let texts = rig.texts_in(rig.auto_row(gain).rect);
+    // At 120 BPM in 4/4, 2 s is the second bar's first beat.
+    assert!(texts.contains(&"2.1 · −6.0 dB".to_string()), "{texts:?}");
+    rig.look_at("hover", rig.auto_row(gain).rect.with_max_x(rig.on_auto(gain, 4.0, 0.0).x));
 }
