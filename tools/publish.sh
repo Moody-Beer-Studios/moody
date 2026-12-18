@@ -47,7 +47,9 @@ checkout() {
     if git ls-remote --exit-code --heads "$1" "$branch" >/dev/null 2>&1; then
         git clone --quiet --branch "$branch" --single-branch "$1" "$2"
     else
-        git init --quiet --initial-branch="$branch" "$2"
+        # The public repositories were made with SHA-256 object names, which a SHA-1 first
+        # commit cannot be pushed into. A clone takes the remote's format by itself.
+        git init --quiet --object-format="${MOODY_OBJECT_FORMAT:-sha256}" --initial-branch="$branch" "$2"
         git -C "$2" remote add origin "$1"
     fi
 }
