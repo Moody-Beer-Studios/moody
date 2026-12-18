@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds Moody for macOS as one app for Apple silicon and Intel, packed as a .dmg in dist/.
+# Builds Moody for macOS as one app for Apple silicon and Intel, packed as a .dmg in dist/,
+# and as a .app.tar.gz, the file Moody's updater downloads and puts in place of the app.
 #
 #   packaging/macos/package.sh
 #
@@ -39,6 +40,11 @@ plutil -lint "$app/Contents/Info.plist" >/dev/null
 cp packaging/macos/Moody.icns "$app/Contents/Resources/"
 
 dmg="dist/Moody-$version-macos-universal.dmg"
+update="dist/Moody-$version-macos-universal.app.tar.gz"
+# The app alone for the updater, without the ._ files of extended attributes.
+make_update() {
+    COPYFILE_DISABLE=1 tar -C "$work" -czf "$update" Moody.app
+}
 make_dmg() {
     local staging="$work/dmg"
     rm -rf "$staging" "$dmg"
@@ -51,8 +57,9 @@ make_dmg() {
 if [ -z "${APPLE_CERTIFICATE:-}" ]; then
     echo "no APPLE_CERTIFICATE: signing ad hoc, not notarising"
     codesign --force --sign - "$app"
+    make_update
     make_dmg
-    ls -l "$dmg"
+    ls -l "$dmg" "$update"
     exit 0
 fi
 
@@ -103,6 +110,7 @@ codesign --verify --strict --verbose=2 "$app"
 ditto -c -k --keepParent "$app" "$work/Moody.zip"
 notarise "$work/Moody.zip"
 xcrun stapler staple "$app"
+make_update
 
 # The .dmg around it, signed, notarised and stapled as well.
 make_dmg
@@ -114,4 +122,4 @@ xcrun stapler staple "$dmg"
 spctl --assess --type execute --verbose=2 "$app"
 spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
 xcrun stapler validate "$dmg"
-ls -l "$dmg"
+ls -l "$dmg" "$update"

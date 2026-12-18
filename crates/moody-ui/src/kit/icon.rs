@@ -70,9 +70,11 @@ pub(crate) enum Icon {
     Arrangement,
     /// What is open and where: the status line's layout chip.
     Layout,
+    /// A new version of Moody, downloaded and waiting (`updates.rs`): an arrow into a tray.
+    Update,
 }
 
-pub(crate) const ALL: [Icon; 61] = [
+pub(crate) const ALL: [Icon; 62] = [
     Icon::Select,
     Icon::Comment,
     Icon::Range,
@@ -134,6 +136,7 @@ pub(crate) const ALL: [Icon; 61] = [
     Icon::Path,
     Icon::Arrangement,
     Icon::Layout,
+    Icon::Update,
 ];
 
 impl Icon {
@@ -245,6 +248,7 @@ impl Icon {
                 r#"<rect x="2" y="2.5" width="8" height="3" rx=".8"/><rect x="2" y="6.5" width="12" height="3" rx=".8"/><rect x="2" y="10.5" width="5" height="3" rx=".8"/>"#
             }
             Icon::Layout => r#"<rect x="2" y="2.5" width="12" height="11" rx="1.2"/><path d="M2 9.5h12M6 2.5v7"/>"#,
+            Icon::Update => r#"<path d="M8 2.5v7.5M5 7l3 3 3-3"/><path d="M3 11.5v2h10v-2"/>"#,
         }
     }
 }

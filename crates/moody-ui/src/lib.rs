@@ -80,6 +80,7 @@ mod titlebar;
 mod topbar;
 mod tracklist;
 mod trackpad;
+mod updates;
 mod viewfile;
 mod visibility;
 #[cfg(target_os = "macos")]
@@ -131,6 +132,7 @@ pub use timeline::{AutoAddLayout, AutoHandle, AutoRowLayout, HeaderLayout, Pinne
 pub use topbar::{BarLayout, GaveWay};
 pub use tracklist::{TrackListChip, TrackListLayout, TrackListRow};
 pub use trackpad::Layout as PadLayout;
+pub use updates::{Button as UpdateButton, NewsLayout, UpdateLayout, Updates};
 
 use eframe::egui;
 

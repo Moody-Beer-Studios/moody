@@ -2517,6 +2517,7 @@ dependencies = [
  "moody-reaper",
  "moody-report",
  "moody-ui",
+ "moody-update",
  "serde_json",
  "tempfile",
 ]
@@ -2693,6 +2694,7 @@ dependencies = [
  "moody-model",
  "moody-plugins",
  "moody-report",
+ "moody-update",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -2704,6 +2706,17 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "x11rb",
+]
+
+[[package]]
+name = "moody-update"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "ring",
+ "serde_json",
+ "tempfile",
+ "ureq",
 ]
 
 [[package]]

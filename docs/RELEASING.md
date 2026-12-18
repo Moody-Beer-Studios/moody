@@ -9,7 +9,7 @@ Change the drawing there, run it on a Mac (for `iconutil`), and commit what it w
 
 | Platform | Packages | Signed |
 |---|---|---|
-| macOS 11+, Apple silicon and Intel | `Moody-X.Y.Z-macos-universal.dmg` | Developer ID, notarised and stapled, when the secrets below are set |
+| macOS 11+, Apple silicon and Intel | `Moody-X.Y.Z-macos-universal.dmg`, `Moody-X.Y.Z-macos-universal.app.tar.gz` (for the updater) | Developer ID, notarised and stapled, when the secrets below are set |
 | Windows 10+, x64 | `Moody-X.Y.Z-windows-x64-setup.exe`, `Moody-X.Y.Z-windows-x64.zip` | no |
 | Linux x86_64, glibc 2.35+ (Ubuntu 22.04, Debian 12, Arch and newer) | `moody_X.Y.Z_amd64.deb`, `moody-X.Y.Z-linux-x86_64.tar.gz` | no (checksums) |
 | Linux ARM64, glibc 2.35+ (Asahi Linux, Raspberry Pi OS 12) | `moody_X.Y.Z_arm64.deb`, `moody-X.Y.Z-linux-aarch64.tar.gz` | no (checksums) |
@@ -42,8 +42,9 @@ secrets (below) are set there.
 3. The tag starts the Release workflow there, which builds everything and makes a **draft**
    release with the packages and `SHA256SUMS.txt`. A tag that does not match `Cargo.toml`
    stops it, as do missing Apple secrets: a release is never unsigned on macOS.
-4. Look the draft over on GitHub (Releases), paste the version's part of `CHANGELOG.md` as
-   its notes, and publish it.
+4. Look the draft over on GitHub (Releases), with the version's part of `CHANGELOG.md` as its
+   notes and a `.sig` beside each file the updater takes, and publish it. Copies of Moody that
+   look for new versions find it within a day.
 
 The tag is the only push that starts the workflow. A dry run, here or in the public repository (the same builds, kept for 14 days
 as the run's artifacts, and no release) is run by hand from any branch: `gh workflow run
@@ -84,6 +85,25 @@ loads in a build from `cargo run` but not in the signed app points at those enti
   `moody` (with `~/.local/bin` on the PATH). Both need ALSA (`libasound2`, `alsa-lib`; through
   PipeWire, `pipewire-alsa`) and a desktop with Vulkan or OpenGL.
 
+## Updates
+
+Moody installs its own updates (`crates/moody-update`, the design page's `#updates`). Once a day,
+when the person said yes on the first start, it asks GitHub for the public repository's releases
+list, downloads the newest release's file for its platform with its `.sig`, and checks the
+signature against the public key built into it (`crates/moody-update/src/key.hex`). One that does
+not verify is thrown away. The file goes in when Moody quits: the `.app` is swapped on macOS, the
+setup runs silently on Windows (per user, no UAC), and a `~/.local` install is unpacked over on
+Linux; a `.deb`, the disk image or a folder Moody can't write only says that the version is out.
+
+The release workflow signs the files with the secret `UPDATE_SIGNING_KEY` and refuses a release
+without it, or with a key that is not `key.hex`'s. The key pair is made once, on a Mac:
+
+1. `tools/update-key.sh` writes the public key into `key.hex` (commit and merge it) and the private
+   key to `~/moody-update-key.pk8`.
+2. `base64 <~/moody-update-key.pk8 | gh secret set UPDATE_SIGNING_KEY -R Moody-Beer-Studios/moody`.
+3. Keep the `.pk8` in a password manager and delete the file. Losing it means a release with a new
+   key, which people install by hand.
+
 ## When something goes wrong
 
 Each run of the window writes a log (`crates/moody-log`): `~/Library/Logs/Moody/moody.log` on
@@ -112,4 +132,3 @@ Organization Tokens. Without it the step says so and the release goes on.
 ## Not yet
 
 - An AppImage or Flatpak, a package for Arch, and Windows on ARM.
-- Updates that install themselves, and What's changed after one (planned for the first alpha).

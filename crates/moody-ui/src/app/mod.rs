@@ -269,6 +269,8 @@ pub struct Options {
     pub assistant: Option<moody_assistant::Client>,
     /// Where crash reports are kept and how they are sent; None keeps none.
     pub reports: Option<crate::Reports>,
+    /// How new versions are looked for and installed; None never looks (`updates.rs`).
+    pub updates: Option<crate::Updates>,
 }
 
 impl Options {
@@ -294,6 +296,7 @@ impl Options {
             title_bar: cfg!(target_os = "macos"),
             assistant: None,
             reports: Some(crate::Reports::standard()),
+            updates: None,
         }
     }
 }
@@ -528,6 +531,8 @@ pub struct App {
     /// Where crash reports are kept, and those that wait for a yes or no (`reports.rs`).
     pub(crate) reports: Option<crate::Reports>,
     pub(crate) waiting: crate::reports::Waiting,
+    /// New versions: the look, the cards, What's changed (`updates.rs`).
+    pub(crate) update: crate::updates::Update,
     /// Where the playhead was when playback or recording last started: Enter goes back to it.
     play_origin: Option<f64>,
     /// `sought` as a stop that went back to `play_origin` left it: a view the playhead left
@@ -628,7 +633,7 @@ pub struct App {
     /// longest, and how many were slow; said once the last file is in.
     load_frames: Option<LoadFrames>,
     /// Where the status line was drawn, and its pieces about the output and the input.
-    status: egui::Rect,
+    pub(crate) status: egui::Rect,
     /// Whether the Properties window is open, and where it was drawn (`properties.rs`).
     pub(crate) properties: crate::properties::Properties,
     /// The list of a track's fx that its header's chip opens (`fxlist.rs`).
@@ -689,6 +694,7 @@ impl App {
             title_bar,
             assistant,
             reports,
+            updates,
         } = options;
         let mut app = Self {
             store: None,
@@ -779,6 +785,7 @@ impl App {
             finder,
             reports,
             waiting: Default::default(),
+            update: crate::updates::Update::with(updates),
             crossfade_click: None,
             block_click: None,
             below_click: Default::default(),
@@ -1458,6 +1465,7 @@ impl eframe::App for App {
         if self.session.dirty() {
             self.write();
         }
+        self.quitting();
         self.keep_view(0.0, true);
         self.lock = None;
     }
@@ -1575,6 +1583,7 @@ impl App {
         self.share_author();
         self.poll_assistant();
         self.poll_reports(ctx);
+        self.updates_frame(ctx);
         if self.assistant.waiting() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
@@ -1592,6 +1601,7 @@ impl App {
         self.fx_list_pointer();
         self.io_list_pointer();
         self.colour_picker_pointer();
+        self.updates_pointer();
         self.conversation_pointer();
         self.comment_list_pointer();
         self.properties_pointer();
@@ -1665,6 +1675,7 @@ impl App {
         self.settings_ui(ctx);
         self.about_ui(ctx);
         self.feedback_ui(ctx);
+        self.updates_ui(ctx);
         self.properties_ui(ctx);
         // A menu opened in a panel's window is drawn there.
         if self.out.menu_in.is_none() {

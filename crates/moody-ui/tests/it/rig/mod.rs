@@ -217,6 +217,7 @@ impl Rig {
             title_bar: false,
             assistant: Some(stand_in()),
             reports: Some(reports_in(&dirs)),
+            updates: None,
         };
         let mut app = App::new(options);
         if let Some(devices) = devices {
@@ -1106,6 +1107,7 @@ impl Rig {
             title_bar: false,
             assistant: Some(stand_in()),
             reports: Some(reports_in(&dirs)),
+            updates: None,
         };
         let mut rig = Self::with_app(test, App::new(options));
         for _ in 0..3 {
@@ -1371,6 +1373,7 @@ impl Rig {
             title_bar: false,
             assistant: Some(stand_in()),
             reports: Some(reports_in(&home)),
+            updates: None,
         };
         let mut rig = Rig::with_app(test, App::new(options));
         let deadline = Instant::now() + HUNG;

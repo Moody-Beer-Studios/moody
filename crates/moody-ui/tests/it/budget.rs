@@ -119,6 +119,7 @@ fn a_sixty_track_project_shows_its_timeline_within_two_seconds() {
         title_bar: false,
         assistant: Some(crate::rig::stand_in()),
         reports: None,
+        updates: None,
     };
 
     // From launch to the frame after the project has been opened and drawn.

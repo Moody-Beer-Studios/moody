@@ -668,7 +668,8 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         ("Pan Guitar Left: L100, and a message long enough to be cut".to_string(), t.text),
     ];
     let line = Rect::from_min_size(pos2(at.x, at.y), vec2(SIZE.x - 16.0 - at.x, status::PIECE_H));
-    let pieces: [(Vec<Part>, State, &str); 4] = [
+    let pieces: [(Vec<Part>, State, &str); 5] = [
+        (vec![Part::Lit(Icon::Update)], State::Rest, "lit"),
         (vec![Part::Words { text: "1 dropout".into(), max: f32::INFINITY, ink: Some(t.armed) }], State::Rest, "comes and goes"),
         (vec![Part::Icon(Icon::Undo), Part::Name { text: "Pan Guitar Left".into(), room: status::NAME_W }], State::Rest, "undo"),
         (

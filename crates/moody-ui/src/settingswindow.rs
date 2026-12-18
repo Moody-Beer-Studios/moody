@@ -102,6 +102,7 @@ impl Place {
             "Files" => "autosave, start, open, save",
             "Comments" => "your name, notes, author",
             "Reports" => "crash reports, sentry, bugs",
+            "Updates" => "update, upgrade, new version, release notes, what's changed, version",
             "Assistant" => "model, ai, llm, connection, api key",
             "Audio" => "audio settings, interface, device, sample rate, buffer size, latency, render ahead, stop, tails",
             "Keys" => "shortcuts, key bindings, keyboard, hotkeys, keymap, reaper",
@@ -482,6 +483,26 @@ impl App {
             _ => line(def),
         };
         SETTINGS.iter().filter(|def| def.section == section).map(line).collect()
+    }
+
+    /// Updates: the version this is (and why it can't install updates, when it can't), the
+    /// settings, and when Moody last looked, with Look now.
+    fn update_lines(&self) -> Vec<Line> {
+        let place = Place::Section("Updates");
+        let (version, why, last) = self.update_told();
+        let doc = if why.is_empty() { "The version running".to_string() } else { why };
+        let mut lines = vec![Line::of(place, "updates.version", "", "Version", doc, version, Kind::Told)];
+        lines.extend(self.section_lines("Updates"));
+        lines.push(Line::of(
+            place,
+            "updates.last",
+            crate::updates::CHECK,
+            "Last looked",
+            "When Moody last asked GitHub for the newest version".into(),
+            last,
+            Kind::Run { command: crate::updates::CHECK, label: "Look now", hint: "Enter looks now" },
+        ));
+        lines
     }
 
     /// The actions and their keys that `query` finds; with `by_key`, only those that key
@@ -966,6 +987,7 @@ impl App {
     fn place_lines(&self, place: Place, query: &str, by_key: Option<Chord>) -> Vec<Line> {
         let lines = match place {
             Place::Keys => return self.key_lines(query, by_key),
+            Place::Section("Updates") => self.update_lines(),
             Place::Section(section) => self.section_lines(section),
             Place::Assistant => self.assistant_lines(),
             Place::Audio => self.audio_lines(),

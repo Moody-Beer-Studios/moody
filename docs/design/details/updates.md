@@ -100,17 +100,45 @@ release that ships a new key by hand.
 
 ## In the code
 
-Nothing yet. A new crate `crates/moody-update` (no window code: check, download, verify, swap, the helper's
-entry), used by `crates/moody` (the `--apply-update` argument) and `crates/moody-ui` (the card, the icon and its card, the
-What's changed window, the settings). Already in the lock: `ureq`, `ring`, `flate2`. Unpacking the `.tar.gz` needs `tar` (MIT/Apache), a new
-dependency to ask Beer about, or the system's `tar`, which macOS and Linux both have.
+Built on 2026-12-18 as drawn, before the user's decision (the card stays a proposal); where the build
+differs from the words above, it says so here.
+
+- `crates/moody-update` (no window code): `version.rs` (semver order), `sign.rs` (ring's ed25519; the key in
+  `key.hex`, empty until `tools/update-key.sh` makes it, and then no update is installed), `release.rs`
+  (`REPO`, the asset of each platform, `newest` over the releases list, drafts and those without a `.sig`
+  passed over), `notes.rs` (the changelog's sections and the little Markdown), `state.rs` (`state.json`:
+  `last_check`, `skip`, `last_run`, the `ready` download, the `trial` of a version just installed),
+  `install.rs` (`classify` where this copy is and whether it can replace itself; `hand_over` copies the
+  binary to the cache as `helper` and starts `helper --apply-update FILE --into EXE --pid N [--restart]`;
+  `apply` per platform with the system's `tar`, no new crate; `go_back`), `lib.rs` (`look`, `fetch`,
+  `on_start`, `started_fine`, `due`). `src/bin/moody-sign.rs` makes the key and signs the release's files.
+  The cache folder is `~/Library/Caches/Moody/Update`, `%LOCALAPPDATA%\Moody\Cache\Update`,
+  `$XDG_CACHE_HOME/moody/update`.
+- `crates/moody/src/main.rs`: the helper's `--apply-update` before anything else; `on_start` before the
+  window (the third start of a version that never opened its window puts the one before back and starts it).
+- `crates/moody-ui/src/updates.rs`: `Updates` (the rig gives stand-ins for `look` and `hand_over`), the
+  first start's card, the status line's piece `update` (`kit::status::Part::Lit`, icon `Icon::Update`), its
+  card, What's changed (`lay_out` and `paint`, shared with the About window), the hand-over at quit
+  (`App::quitting`, from `on_exit`). Help has `updates.news` (What's changed) and `updates.check` (Look now).
+- Settings are flat keys, as all of Moody's are: `updates` (`daily`, `never`, `ask`: the first start's
+  question while `ask`), `update_install` (`restart`, `ask`: *Only when I say*), `update_notes` (`show`,
+  `hide`), listed by their values as every setting is. The version is the first line of Updates, a line
+  that only tells; *Last looked* is the last, with *Look now*. Skipped version and last look are in
+  `state.json`, not in `settings.toml`.
+- About (`about.rs`): *What's changed* over the components, the filter under it (`ABOUT_NEWS`,
+  `ABOUT_LINK` in the table of gestures).
+- Pictures of the notes are not built in yet: a picture is a frame with its caption that opens it on the
+  website.
+- Release: `packaging/macos/package.sh` writes `Moody-X-macos-universal.app.tar.gz` beside the `.dmg`;
+  `release.yml` signs the four update files with `UPDATE_SIGNING_KEY`, refuses a key that is not
+  `key.hex`'s, and takes the release's notes from the version's section of `CHANGELOG.md`.
+- Tests: the crate's own (`cargo test -p moody-update`: signatures, versions, the Linux swap on a fake
+  `~/.local`); the rig's `window::updates` (the first start's card and both answers, the icon and its card,
+  Skip, Restart now, What's new with Restart and install and a link, quitting with either setting, What's
+  changed after an update, Settings › Updates, About).
 
 ## To build
 
-- The crate, with tests that verify a signed file, refuse a changed byte and a wrong key, and order versions
-  (`0.1.0-alpha.2` > `0.1.0-alpha.1`, `0.1.0` > `0.1.0-alpha.9`).
-- The swap per platform, tested on a fake install in a test folder (a fake `Moody.app`, a fake `~/.local`).
-- The rig: the first-start card on a fresh settings folder and its two answers; the icon and its card from a ready update
-  (a state the rig sets, no network); its menu; What's changed after a `last_run` that is older; Settings →
-  Updates. Mock states: `upask`, `upready`, `upreadyopen`, `upahead`, `upnews`, `upabout`, `upsetout`, `upsettings`, `upout`.
-- The release workflow: the `.app.tar.gz`, the signatures, the notes from `CHANGELOG.md`; a dry run.
+- Pictures compiled in (a build script over `changelog/<version>/`), once the first one lands.
+- Try a real update on each platform with the first two alphas: a macOS `.app` in `/Applications`, the
+  Windows setup, a Linux `~/.local` install.

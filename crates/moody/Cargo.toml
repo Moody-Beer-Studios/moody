@@ -13,6 +13,7 @@ moody-core.workspace = true
 moody-engine.workspace = true
 moody-log.workspace = true
 moody-report.workspace = true
+moody-update.workspace = true
 moody-model.workspace = true
 moody-plugins.workspace = true
 moody-reaper.workspace = true
