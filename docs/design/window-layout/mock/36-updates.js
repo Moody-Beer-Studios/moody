@@ -117,6 +117,7 @@ resetExtras = () => { resetExtrasUp(); S.up = up0(); }; // eslint-disable-line n
 PLACES.Updates = ['Yours, on this computer: kept in settings.toml', [
   ['Look for new versions', 'Once a day, at start and while Moody runs. One question to GitHub; nothing about you is sent', ['Once a day', 'Never'], 0],
   ['Install updates', 'Each is downloaded in the background and checked against Moody’s signature first', ['When Moody restarts', 'Only when I say'], 0],
+  ['After an update', 'Show what changed in it, once, at the first start. Help → What’s changed has it either way', ['Show what’s changed', 'Don’t show'], 0],
   ['Last looked', `Today at 09:12: ${UP_NEXT} is the latest, downloaded and ready`, ['Look now'], -1],
   ['This copy', 'Moody.app in /Applications: it can replace itself. The version before is kept until the new one has started once', 'Moody ' + UP_NOW],
 ]];
