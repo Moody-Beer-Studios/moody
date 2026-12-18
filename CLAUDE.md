@@ -264,8 +264,8 @@ files to listen to. `cargo test -p moody-engine --test it listen::` writes them 
   test's process: one that crashes takes the run with it. The app hosts each in a helper
   process of its own (`MOODY_PLUGIN_HOST=process` for its own process).
 - No new dependencies or installs without asking. A dependency must pass `cargo deny check
-  licenses` (`deny.toml`): Moody may yet be closed source, so copyleft (GPL, LGPL, MPL) is
-  not taken. After a change to Cargo.lock, `tools/licences.sh` writes the About window's
+  licenses` (`deny.toml`): Moody is GPL-3.0-or-later but keeps the freedom to license it otherwise,
+  so copyleft (GPL, LGPL, MPL) is not taken. After a change to Cargo.lock, `tools/licences.sh` writes the About window's
   notices again (`tools/check.sh` says when they are stale; it needs cargo-deny, and the
   script cargo-about).
 - Every dependency's version, and the reason it is taken, is said once, in the root
