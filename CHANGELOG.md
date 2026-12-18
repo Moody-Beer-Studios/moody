@@ -3,7 +3,7 @@
 Each release of Moody, newest first. Moody shows the part since your last version after an
 update.
 
-## 0.1.0-alpha.1 (not released yet)
+## 0.1.0-alpha.1
 
 The first version anyone besides me gets to try. It is an alpha: I make music with it every
 day, but expect rough edges, and keep a copy of projects you care about.
