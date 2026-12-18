@@ -71,9 +71,16 @@ this copy can't replace itself and what to do (*Drag Moody to Applications*), wi
 
 `settings.toml`, section `[updates]`: `check = "daily" | "never"`, `install = "restart" | "ask"`, `show_notes = true | false` (*Only when I
 say*: the icon stays, the swap happens only from *Restart now*), `skip`, `last_run`, `last_check` (a time).
+At the top, under the section's heading, plain text (not a field): *Moody Y* in 13-point 500, and under it
+where this copy is and whether it can replace itself (Beer, 2026-12-18: the version looked like a field).
 Rows: *Look for new versions*, *Install updates* (*When Moody restarts*, *Only when I say*; Beer, 2026-12-18: not "goes in"), *After an update* (*Show what's changed*, *Don't show*: `show_notes`, whether What's changed opens
-by itself after an update; Help still has it; Beer, 2026-12-18), *Last looked* with *Look now* (`updates.check`), *This copy*
-(where it is and whether it can replace itself).
+by itself after an update; Help still has it; Beer, 2026-12-18), *Last looked* with *Look now* (`updates.check`).
+
+## About Moody
+
+The About window's list gets a first row, over the components: *What's changed*, *every version's notes*
+in 11-point faint. Picked, the right pane shows every version's notes up to the running one, newest first,
+as What's changed draws them. The version in its head is the full one (*0.1.0-alpha.2*). (Beer, 2026-12-18.)
 
 ## The release
 
@@ -101,5 +108,5 @@ dependency to ask Beer about, or the system's `tar`, which macOS and Linux both 
 - The swap per platform, tested on a fake install in a test folder (a fake `Moody.app`, a fake `~/.local`).
 - The rig: the first-start card on a fresh settings folder and its two answers; the icon and its card from a ready update
   (a state the rig sets, no network); its menu; What's changed after a `last_run` that is older; Settings →
-  Updates. Mock states: `upask`, `upready`, `upreadyopen`, `upahead`, `upnews`, `upsettings`, `upout`.
+  Updates. Mock states: `upask`, `upready`, `upreadyopen`, `upahead`, `upnews`, `upabout`, `upsettings`, `upout`.
 - The release workflow: the `.app.tar.gz`, the signatures, the notes from `CHANGELOG.md`; a dry run.
