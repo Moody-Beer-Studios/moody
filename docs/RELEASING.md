@@ -23,6 +23,11 @@ so what `.gitattributes` marks `export-ignore` (notes, the design workflow, the 
 here, and it is written by GitHub's no-reply address. The public repository takes issues;
 its pull requests are switched off (Settings → General → Features).
 
+The site (`site/`: the landing page and the user docs) goes with each release to a second
+public repository, `Moody-Beer-Studios/moody-beer-studios.github.io`, whose main branch Pages
+serves at https://moody-beer-studios.github.io/. `tools/publish.sh` commits it there only when
+it changed.
+
 The Release workflow runs in the public repository, where Actions minutes are free, so its
 secrets (below) are set there.
 
