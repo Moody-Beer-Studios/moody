@@ -716,6 +716,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["palette.open"],
             &["settings.open_file", "keymap.open_file"],
             &[crate::reaper::FROM_REAPER, crate::reaper::SAVE_SCRIPT],
+            &[crate::updates::NEWS, crate::updates::CHECK],
             &[crate::feedback::OPEN, crate::about::SHOW_LOGS, crate::reports::SEND, crate::reports::DISCARD],
         ],
     ),

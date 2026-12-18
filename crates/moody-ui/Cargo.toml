@@ -14,6 +14,7 @@ moody-dsp.workspace = true
 moody-engine.workspace = true
 moody-log.workspace = true
 moody-report.workspace = true
+moody-update.workspace = true
 moody-model.workspace = true
 moody-plugins.workspace = true
 serde_json.workspace = true

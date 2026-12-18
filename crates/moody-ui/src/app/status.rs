@@ -206,6 +206,7 @@ impl App {
             Found,
             Undo,
             Loading,
+            Update,
         }
         struct Piece {
             id: &'static str,
@@ -214,6 +215,16 @@ impl App {
             tip: (String, Option<String>, &'static str),
         }
         let mut pieces = Vec::new();
+        // A new version: lit while it waits to be installed, dim when this copy can't install it.
+        if let Some((version, can)) = self.update_waiting() {
+            let (icon, said) = if can { (Bit::Lit(Icon::Update), "is ready") } else { (Bit::Icon(Icon::Update), "is out") };
+            pieces.push(Piece {
+                id: "update",
+                parts: vec![icon],
+                act: Act::Update,
+                tip: (format!("Moody {version} {said}"), None, ""),
+            });
+        }
         let load = self.engine.load();
         let dropouts = load.xruns.saturating_sub(self.xruns_seen);
         if dropouts > 0 {
@@ -415,6 +426,7 @@ impl App {
                 Act::Found => places::STATUS_FOUND,
                 Act::Undo => places::STATUS_UNDO,
                 Act::Loading => places::STATUS_LOADING,
+                Act::Update => places::STATUS_UPDATE,
             };
             if piece.act != Act::None && pointer.over.is_some_and(|p| rect.contains(p)) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -429,6 +441,9 @@ impl App {
                 }
             }
         }
+
+        let icon = self.status_pieces.iter().find(|(id, _)| *id == "update").map(|(_, r)| *r);
+        self.update_icon_at(icon);
 
         // The message, whole in a tip when it was cut.
         if status::message(&painter, &t, message, &said) && pointer.over.is_some_and(|p| message.contains(p)) {
@@ -458,6 +473,12 @@ impl App {
                 Act::Undo => self.open_status_menu("undo", crate::context::Target::UndoHistory),
                 Act::Loading => self.open_status_menu("plugins", crate::context::Target::Loading),
                 Act::Costs => self.open_status_menu("load", crate::context::Target::Costs),
+                Act::Update => {
+                    let icon = self.status_pieces.iter().find(|(id, _)| *id == "update").map(|(_, r)| *r);
+                    if let Some(icon) = icon {
+                        self.toggle_update_card(icon);
+                    }
+                }
                 Act::None => {
                     if pointer.press().is_some() && !named {
                         self.press_on(places::STATUS_REST);

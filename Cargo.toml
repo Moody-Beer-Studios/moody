@@ -26,6 +26,7 @@ moody-plugins = { path = "crates/moody-plugins" }
 moody-reaper = { path = "crates/moody-reaper" }
 moody-report = { path = "crates/moody-report" }
 moody-ui = { path = "crates/moody-ui" }
+moody-update = { path = "crates/moody-update" }
 
 assert_no_alloc = "1.1.2"
 blake3 = "1"
@@ -52,6 +53,9 @@ midir = "0.11"
 nam-rs = "0.5.1"
 # The picture of the window that feedback may carry. In the build already, through epaint.
 png = "0.18"
+# Ed25519, to check that an update is Moody's own before it is installed (moody-update). In the
+# build already, under rustls; ISC-style.
+ring = "0.17"
 rtrb = "0.4.1"
 # MP3 renders: a pure Rust encoder (and the decoder that measures what it wrote), Apache-2.0,
 # no dependencies. The same bytes on every machine, so `moody render` matches the window.

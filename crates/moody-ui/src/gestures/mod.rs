@@ -73,6 +73,8 @@ pub(crate) enum Zone {
     Settings,
     About,
     Feedback,
+    /// New versions of Moody: the cards over the status line and What's changed.
+    Updates,
     Properties,
     FxList,
     IoList,
@@ -115,6 +117,7 @@ impl Zone {
             Zone::Settings => "Settings",
             Zone::About => "About window",
             Zone::Feedback => "Feedback window",
+            Zone::Updates => "New versions and What's changed",
             Zone::Properties => "Properties window",
             Zone::FxList => "Header's fx list",
             Zone::IoList => "Header's io list",

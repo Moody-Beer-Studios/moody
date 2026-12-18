@@ -42,6 +42,7 @@ pub(crate) const STATUS_LOADING: Place = Place(Zone::StatusLine, "Plug-ins loadi
 pub(crate) const STATUS_PIECE: Place = Place(Zone::StatusLine, "Audio files loading");
 pub(crate) const STATUS_MESSAGE: Place = Place(Zone::StatusLine, "The message");
 pub(crate) const STATUS_REST: Place = Place(Zone::StatusLine, "The line elsewhere");
+pub(crate) const STATUS_UPDATE: Place = Place(Zone::StatusLine, "New version's icon");
 
 // The palette.
 const P: Zone = Zone::Palette;
@@ -105,6 +106,8 @@ pub(crate) const SET_LIST_OPEN: Place = Place(S, "Anywhere while a list is open"
 // The About window.
 const A: Zone = Zone::About;
 pub(crate) const ABOUT_ROW: Place = Place(A, "Line of a component");
+pub(crate) const ABOUT_NEWS: Place = Place(A, "What's changed, over the components");
+pub(crate) const ABOUT_LINK: Place = Place(A, "A link or picture of the notes");
 pub(crate) const ABOUT_REST: Place = Place(A, "About window elsewhere");
 pub(crate) const ABOUT_BESIDE: Place = Place(A, "Beside the About window");
 pub(crate) const ABOUT_OPEN: Place = Place(A, "Anywhere while the About window is open");
@@ -119,6 +122,17 @@ pub(crate) const FEEDBACK_WHAT: Place = Place(F, "What is sent");
 pub(crate) const FEEDBACK_BUTTON: Place = Place(F, "Send, Cancel or Don't send");
 pub(crate) const FEEDBACK_REST: Place = Place(F, "Feedback window elsewhere");
 pub(crate) const FEEDBACK_BESIDE: Place = Place(F, "Beside the feedback window");
+
+// New versions: the first start's card, the update's card over the status line, What's changed.
+const U: Zone = Zone::Updates;
+pub(crate) const UPDATE_ASK_BUTTON: Place = Place(U, "Not now or Keep Moody up to date, on the first start's card");
+pub(crate) const UPDATE_CARD_BUTTON: Place = Place(U, "Skip this version, What's new, Restart now or Download…");
+pub(crate) const UPDATE_CARD_REST: Place = Place(U, "A card elsewhere");
+pub(crate) const NEWS_LINK: Place = Place(U, "A link or picture of the notes");
+pub(crate) const NEWS_BUTTON: Place = Place(U, "Close, Later, Restart and install or Download…");
+pub(crate) const NEWS_REST: Place = Place(U, "What's changed elsewhere");
+pub(crate) const NEWS_BESIDE: Place = Place(U, "Beside What's changed");
+pub(crate) const NEWS_OPEN: Place = Place(U, "Anywhere while What's changed is open");
 
 // The Properties window.
 pub(crate) const PROPS_USED: Place = Place(Zone::Properties, "The line Used by of a file");
@@ -218,6 +232,8 @@ const ACTED: &[Place] = &[
     MENU_BESIDE,
     SET_BESIDE,
     ABOUT_ROW,
+    ABOUT_NEWS,
+    ABOUT_LINK,
     ABOUT_REST,
     ABOUT_BESIDE,
     FEEDBACK_KIND,
@@ -228,6 +244,14 @@ const ACTED: &[Place] = &[
     FEEDBACK_BUTTON,
     FEEDBACK_REST,
     FEEDBACK_BESIDE,
+    STATUS_UPDATE,
+    UPDATE_ASK_BUTTON,
+    UPDATE_CARD_BUTTON,
+    UPDATE_CARD_REST,
+    NEWS_LINK,
+    NEWS_BUTTON,
+    NEWS_REST,
+    NEWS_BESIDE,
     PROPS_USED,
     PROPS_FIND,
     PROPS_REVEAL,
@@ -308,6 +332,8 @@ const LEFT_ONLY: &[Place] = &[
     SET_BESIDE_LIST,
     SET_BESIDE,
     ABOUT_ROW,
+    ABOUT_NEWS,
+    ABOUT_LINK,
     ABOUT_REST,
     ABOUT_BESIDE,
     FEEDBACK_KIND,
@@ -318,6 +344,14 @@ const LEFT_ONLY: &[Place] = &[
     FEEDBACK_BUTTON,
     FEEDBACK_REST,
     FEEDBACK_BESIDE,
+    STATUS_UPDATE,
+    UPDATE_ASK_BUTTON,
+    UPDATE_CARD_BUTTON,
+    UPDATE_CARD_REST,
+    NEWS_LINK,
+    NEWS_BUTTON,
+    NEWS_REST,
+    NEWS_BESIDE,
     PROPS_USED,
     PROPS_FIND,
     PROPS_REVEAL,
@@ -414,7 +448,9 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Drawn while plug-ins load")
         .cursor("PointingHand"),
     on(&[STATUS_MESSAGE], Click, Keys::ANY, "Lists the last twenty messages, the newest first, each cut to the menu's width; while tracks' MIDI is silent, first a line for each to give it an instrument and one to hide that word until another goes silent. On the press."),
-    on(&[STATUS_AUDIO, STATUS_LOAD, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS, STATUS_TASK, STATUS_FOUND, STATUS_LAYOUT, STATUS_UNDO, STATUS_LOADING], Hover, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
+    on(&[STATUS_UPDATE], Click, Keys::ANY, "Opens the new version's card over it, or folds it: Skip this version, What's new and Restart now (or Download… for a copy that can't replace itself). On the press.")
+        .when("A new version is downloaded and waits, or is out"),
+    on(&[STATUS_AUDIO, STATUS_LOAD, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS, STATUS_TASK, STATUS_FOUND, STATUS_LAYOUT, STATUS_UNDO, STATUS_LOADING, STATUS_UPDATE], Hover, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
         .cursor("PointingHand"),
     on(&[STATUS_PIECE], Hover, Keys::ANY, "After a rest a tooltip names it."),
     nothing(&[STATUS_PIECE], Click, Keys::ANY, "the files load by themselves and there is nothing to choose"),
@@ -486,6 +522,9 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[SET_LIST_OPEN], Wheel, Keys::ANY, "Scrolls the open list in place of the lines, wherever the pointer is."),
     // The About window.
     on(&[ABOUT_ROW], Click, Keys::ANY, "Shows that component: what it is published under and the texts of its licence, from their top. On the press."),
+    on(&[ABOUT_NEWS], Click, Keys::ANY, "Shows every version's notes up to this one in place of a licence, newest first, as What's changed draws them. On the press."),
+    on(&[ABOUT_LINK], Click, Keys::ANY, "Opens the link in the browser; a relative one, or a picture, is the website's. On the press.")
+        .when("What's changed is shown"),
     nothing(&[ABOUT_REST], Click, Keys::ANY, "the head, the filter, the count and the texts only say; the press stays the window's, so nothing under it reacts. Typing goes to the filter wherever the pointer is"),
     on(&[ABOUT_BESIDE], Click, Keys::ANY, "Closes the About window. The press goes no further: nothing under it reacts."),
     on(&[ABOUT_OPEN], Wheel, Keys::ANY, "Scrolls the column of components or the licence's text, whichever the pointer is over, by points."),
@@ -499,6 +538,17 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Send does nothing while feedback has no words"),
     nothing(&[FEEDBACK_REST], Click, Keys::ANY, "the head, the lines under the checks and the foot only say; the press stays the window's, so nothing under it reacts"),
     nothing(&[FEEDBACK_BESIDE], Click, Keys::ANY, "a slip beside the window must not lose what was typed: Cancel and Esc close it. The press goes no further"),
+    // New versions.
+    on(&[UPDATE_ASK_BUTTON], Click, Keys::ANY, "Answers the first start's question: Keep Moody up to date looks for a new version once a day, Not now never; the card goes. On the press.")
+        .when("The first start, until it is answered; the window works around the card"),
+    on(&[UPDATE_CARD_BUTTON], Click, Keys::ANY, "Skip this version forgets the download and offers the next one; What's new opens What's changed on the new version's notes; Restart now hands over to the helper and quits, saving, to start the new version (refused while recording); Download… opens the release's page. On the press.")
+        .when("The new version's card is open"),
+    nothing(&[UPDATE_CARD_REST], Click, Keys::ANY, "the words only say; the press stays the card's, so nothing under it reacts. A press beside the update's card folds it and goes on, as does Escape"),
+    on(&[NEWS_LINK], Click, Keys::ANY, "Opens the link in the browser; a relative one, or a picture, is the website's. On the press."),
+    on(&[NEWS_BUTTON], Click, Keys::ANY, "Close and Later close What's changed; Restart and install hands over to the helper and quits, as Restart now; Download… opens the release's page. On the press."),
+    nothing(&[NEWS_REST], Click, Keys::ANY, "the notes and the foot only say; the press stays the window's, so nothing under it reacts"),
+    on(&[NEWS_BESIDE], Click, Keys::ANY, "Closes What's changed. The press goes no further: nothing under it reacts."),
+    on(&[NEWS_OPEN], Wheel, Keys::ANY, "Scrolls the notes by points, wherever the pointer is."),
     // The header's fx list.
     on(&[FXLIST_DOT], Click, Keys::ANY, "Bypasses that fx, or has it work again. On the press; the list stays open.")
         .when("Full while the fx works, a ring while it is bypassed. The instrument's dot is the same"),

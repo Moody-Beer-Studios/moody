@@ -25,12 +25,17 @@ pub(crate) enum Part {
     Settings,
     About,
     Feedback,
+    /// What's changed (`updates.rs`), which lies over the window as the About window does.
+    News,
     Menu,
     /// The menu of a track's inputs. It is drawn and pressed in the timeline, so it lies
     /// over every part but that.
     InputMenu,
     /// A conversation open at its pin (`comments.rs`): it covers a part of the window.
     Conversation,
+    /// The first start's card about updates, or the new version's card (`updates.rs`): each
+    /// covers a part of the window over the status line.
+    Updates,
     /// The list of comments while it is drawn inside the main window (`commentlist.rs`); in
     /// a window of its own it is that window's.
     Comments,
@@ -324,6 +329,7 @@ impl App {
             (Part::Settings, self.settings_window.is_some()),
             (Part::About, self.about.is_some()),
             (Part::Feedback, self.feedback.is_some()),
+            (Part::News, self.update_news_open()),
             (Part::Menu, self.context.is_some()),
             (Part::InputMenu, self.input_menu.is_some() && part != Part::Timeline),
         ];

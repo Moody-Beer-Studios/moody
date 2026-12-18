@@ -80,7 +80,7 @@ fn about_moody_lists_every_component_and_typing_filters_them_by_name_or_licence(
     let all = notices().components.len();
     let said = rig.texts_in(layout(&rig).frame);
     for text in
-        ["About Moody", env!("CARGO_PKG_VERSION"), &format!("{all} components"), "Filter the components by name or licence"]
+        ["About Moody", env!("CARGO_PKG_VERSION"), &format!("{all} components"), "Filter by name or licence", "What's changed"]
     {
         assert!(said.iter().any(|s| s == text), "{text} is not drawn: {said:?}");
     }

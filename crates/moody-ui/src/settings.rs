@@ -31,7 +31,7 @@ pub(crate) enum Shape {
 /// The sections the settings window lists the settings under, in its order. The file is
 /// flat and knows nothing of them.
 pub(crate) const SECTIONS: &[&str] =
-    &["Appearance", "Timeline", "Playback", "Recording", "Trackpad", "Plug-ins", "Files", "Comments", "Reports"];
+    &["Appearance", "Timeline", "Playback", "Recording", "Trackpad", "Plug-ins", "Files", "Comments", "Reports", "Updates"];
 
 pub(crate) struct SettingDef {
     /// One of `SECTIONS`.
@@ -259,6 +259,27 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         "Crash reports",
         "After a crash: ask whether to send its report to Moody's makers, send it without asking, or never keep one",
         one of &["ask", "send", "never"], "ask"
+    ),
+    setting!(
+        "Updates",
+        "updates",
+        "Look for new versions",
+        "Whether Moody asks GitHub once a day for a new version and downloads it: daily, never, or ask (the first start's question)",
+        one of &["daily", "never", "ask"], "ask"
+    ),
+    setting!(
+        "Updates",
+        "update_install",
+        "Install updates",
+        "When a downloaded version is installed: restart, whenever Moody quits; ask, only by Restart now on its card",
+        one of &["restart", "ask"], "restart"
+    ),
+    setting!(
+        "Updates",
+        "update_notes",
+        "After an update",
+        "Whether What's changed opens by itself after an update: show or hide; Help › What's changed shows it anyway",
+        one of &["show", "hide"], "show"
     ),
 ];
 

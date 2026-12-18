@@ -56,6 +56,8 @@ impl App {
             crate::feedback::OPEN => self.open_feedback(),
             crate::reports::SEND => self.send_reports(),
             crate::reports::DISCARD => self.discard_reports(),
+            crate::updates::NEWS => self.show_news(),
+            crate::updates::CHECK => self.look_now(),
             "keymap.open_file" => self.open_keymap_file(),
             crate::reaper::FROM_REAPER => self.keys_from_reaper(&args),
             crate::reaper::SAVE_SCRIPT => self.save_reaper_script(&args),
@@ -280,6 +282,7 @@ impl App {
                 (modifiers, focused) = (away.modifiers, true);
             }
         }
+        self.update_keys(&mut events);
         if self.lane.editing() {
             self.held.clear();
             self.lane_edit_input(&events);
@@ -322,6 +325,9 @@ impl App {
         } else if self.feedback.is_some() {
             self.held.clear();
             self.feedback_input(&events);
+        } else if self.update_news_open() {
+            self.held.clear();
+            self.news_input(&events);
         } else if self.context.is_some() {
             self.held.clear();
             self.context_input(&events);

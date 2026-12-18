@@ -882,6 +882,8 @@ pub(crate) const COMMANDS: &[Command] = &[
     command(crate::feedback::OPEN, "Send feedback…", "bug, idea, problem, report, suggestion, tell, contact, makers, tester"),
     command(crate::reports::SEND, "Send the crash report", "crash, bug, sentry, report, quit unexpectedly, problem"),
     command(crate::reports::DISCARD, "Discard the crash report", "crash, bug, sentry, report, throw away, delete"),
+    command(crate::updates::NEWS, "What's changed", "release notes, changelog, new version, update, news, what's new"),
+    command(crate::updates::CHECK, "Look for a new version of Moody", "update, upgrade, new version, check for updates"),
     command("keymap.open_file", "Edit key bindings", "shortcuts, keymap, keyboard, hotkeys"),
     with(
         crate::reaper::FROM_REAPER,

@@ -105,6 +105,10 @@ fn main() {
     moody_plugins::serve_host_if_asked();
     let started = Instant::now();
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    // Or as the helper that installs an update once the Moody that started it has quit.
+    if let Some(code) = moody_update::install::helper(&args, &moody_update::default_dir()) {
+        std::process::exit(code);
+    }
     match asked(&args) {
         Asked::Window => {}
         Asked::Help => {
@@ -125,8 +129,23 @@ fn main() {
     // Kept for the whole run: a panic from here on is kept as a report, unless the settings
     // say never.
     let _reports = (moody_ui::crash_reports(&moody_ui::config_dir()) != "never").then(start_reports);
+    // The first start of a version just installed, or the third that failed: then the one
+    // before is back, started in this one's place.
+    let had = match moody_update::on_start(&moody_update::default_dir()) {
+        moody_update::Start::WentBack => {
+            log::warn!("this version did not start twice: the one before is back");
+            return;
+        }
+        moody_update::Start::Updated { had } => {
+            log::info!("updated from {had}");
+            Some(had)
+        }
+        moody_update::Start::Plain => None,
+    };
     let paths: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
-    if let Err(e) = moody_ui::run(moody_ui::Options::standard(paths, started)) {
+    let options =
+        moody_ui::Options { updates: Some(moody_ui::Updates::standard(had)), ..moody_ui::Options::standard(paths, started) };
+    if let Err(e) = moody_ui::run(options) {
         log::error!("the window could not run: {e}");
         eprintln!("moody: {e}");
         std::process::exit(1);
