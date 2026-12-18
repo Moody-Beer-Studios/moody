@@ -1,7 +1,7 @@
 # New versions of Moody
 
 Builder details for the design page's `#updates` (Moody keeps itself up to date, and says what changed).
-A proposal of 2026-12-18; nothing is built.
+Decided 2026-12-18, as drawn; built in PR 314.
 
 ## The flow
 
@@ -100,7 +100,7 @@ release that ships a new key by hand.
 
 ## In the code
 
-Built on 2026-12-18 as drawn, before the user's decision (the card stays a proposal); where the build
+Built on 2026-12-18 as drawn (PR 314); where the build
 differs from the words above, it says so here.
 
 - `crates/moody-update` (no window code): `version.rs` (semver order), `sign.rs` (ring's ed25519; the key in
