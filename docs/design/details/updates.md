@@ -81,6 +81,9 @@ by itself after an update; Help still has it; Beer, 2026-12-18), *Last looked* w
 The About window's list gets a first row, over the components: *What's changed*, *every version's notes*
 in 11-point faint. Picked, the right pane shows every version's notes up to the running one, newest first,
 as What's changed draws them. The version in its head is the full one (*0.1.0-alpha.2*). (Beer, 2026-12-18.)
+The filter moves from the head into the left column, under that row and over the components it filters
+(*Filter by name or licence*, 26 high, 12 in from the column's sides); the head keeps only the title and
+the version (Beer, 2026-12-18).
 
 ## The release
 

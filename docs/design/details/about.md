@@ -38,3 +38,5 @@ as built
 **In the code**
 
 - `crates/moody-ui/src/about.rs`: `WIDTH`, `HEIGHT`, `HEAD_H`, `LIST_W`, `COUNT_H`, `ROW_H`, `HEADING_H`, `PART_H`, `FOOT_H`, `TEXT_FONT`. `gestures/overlays.rs`: `ABOUT_ROW`, `ABOUT_REST`, `ABOUT_BESIDE`, `ABOUT_OPEN`. `menubar.rs`: the system's About replaced. `menu.rs`.
+
+The About window's notes row and its filter in the left column are proposed with `#updates`: see `updates.md`, "About Moody".

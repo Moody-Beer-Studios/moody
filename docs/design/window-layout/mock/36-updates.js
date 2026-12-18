@@ -39,6 +39,9 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .upw .abf { gap: 6px; }
 .abw .ab-notes { margin: 8px 6px 6px; border-bottom: 1px solid var(--line); border-radius: 5px 5px 0 0; height: 40px; }
 .abw .ab-notes .l { color: var(--faint); }
+.abw .ab-filter { padding: 4px 12px 0; }
+.abw .ab-filter input { all: unset; display: block; width: 100%; height: 26px; box-sizing: border-box; padding: 0 8px; border-radius: 5px; background: var(--groove); box-shadow: inset 0 0 0 1px var(--line); font: 12px var(--f-ui); color: var(--text); caret-color: var(--accent); }
+.abw .ab-filter input::placeholder { color: var(--faint); }
 .abw .ab-pane .ab-notespane { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 6px 22px 16px; }
 .setw .up-this { margin: -4px 0 10px; font-size: 12px; color: var(--dim); }
 .setw .up-this b { display: block; font: 500 13px var(--f-ui); color: var(--text); margin-bottom: 2px; }
@@ -141,7 +144,11 @@ fillAbout = () => { fillAboutUp(); const A = S.about, d = win.querySelector('.ab
   col.insertAdjacentHTML('afterbegin', `<div class="ab-row ab-notes ${A.notes ? 'on' : ''}" data-act="upaboutnotes"><span class="n">What’s changed</span><span class="l">every version’s notes</span></div>`);
   if (A.notes) { d.querySelectorAll('.ab-rows .ab-row.on').forEach(r => r.classList.remove('on')); d.querySelector('.ab-pane').innerHTML = `<div class="ab-notespane">${upVersions(UP_LOG.slice(S.up.updated ? 0 : 1))}</div>`; } };
 const drawAboutUp = drawAbout;
-drawAbout = () => { drawAboutUp(); const t = win.querySelector('.abw .ahd .mono'); if (t) t.textContent = S.up.updated ? UP_NEXT : UP_NOW; }; // eslint-disable-line no-func-assign
+// the filter sits over the components it filters, in the left column (Beer, 2026-12-18)
+drawAbout = () => { drawAboutUp(); const d = win.querySelector('.abw'); if (!d) return; // eslint-disable-line no-func-assign
+  d.querySelector('.ahd .mono').textContent = S.up.updated ? UP_NEXT : UP_NOW;
+  const q = d.querySelector('#abq'), f = document.createElement('div'); f.className = 'ab-filter'; f.appendChild(q); q.placeholder = 'Filter by name or licence';
+  d.querySelector('.ab-count').before(f); q.focus({ preventScroll: true }); };
 Object.assign(ACT2, {
   upaboutnotes: () => { S.about.notes = true; fillAbout(); },
   aboutpick: v => { S.about.notes = false; S.about.i = +v; fillAbout(); },
