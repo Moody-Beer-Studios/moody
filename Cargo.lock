@@ -2693,6 +2693,7 @@ dependencies = [
  "moody-log",
  "moody-model",
  "moody-plugins",
+ "moody-reaper",
  "moody-report",
  "moody-update",
  "objc2 0.6.5",

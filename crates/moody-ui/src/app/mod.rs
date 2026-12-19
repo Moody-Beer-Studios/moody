@@ -1155,13 +1155,18 @@ impl App {
         }
         if self.frames == 1 {
             let paths = std::mem::take(&mut self.pending);
+            let reaper = |p: &PathBuf| crate::rpp::is_reaper_project(p);
             match paths.iter().find(|p| Store::is_project(p)) {
                 Some(project) => self.open(project),
-                None if paths.is_empty() => self.start_without_project(),
+                // A REAPER project opens in place of where the window starts, once brought over.
+                None if paths.iter().all(reaper) => self.start_without_project(),
                 None => {}
             }
             for path in paths.iter().filter(|p| !Store::is_project(p)) {
-                self.import(path, 0.0, None);
+                match reaper(path) {
+                    true => self.open_reaper(path),
+                    false => self.import(path, 0.0, None),
+                }
             }
             self.look_for_reports();
             self.mark("project");
