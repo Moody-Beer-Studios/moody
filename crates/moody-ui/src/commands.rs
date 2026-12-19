@@ -250,7 +250,8 @@ const FROM_REAPER_PARAMS: &[Param] =
     &[Param::text("path", "The file REAPER's script wrote: else the one on the Desktop", Some(""))];
 const SAVE_SCRIPT_PARAMS: &[Param] = &[Param::text("folder", "The folder the script goes into: else the Desktop", Some(""))];
 
-const OPEN_PARAMS: &[Param] = &[Param::text("path", "A project's folder or its document: else it is chosen", Some(""))];
+const OPEN_PARAMS: &[Param] =
+    &[Param::text("path", "A project's folder or its document, or a REAPER project (.rpp): else it is chosen", Some(""))];
 /// A recent project; without it the palette lists them (S-12).
 const RECENT_PARAMS: &[Param] = &[Param::text("path", "A recent project's folder: else they are listed", Some(""))];
 /// A new project from a template (`#templates`): what is not given is asked.
@@ -328,7 +329,13 @@ pub(crate) const COMMANDS: &[Command] = &[
         params: IMPORT_TRACKS_PARAMS,
         listed: true,
     },
-    Command { id: "project.open", title: "Open…", also: "open project, load, song, folder", params: OPEN_PARAMS, listed: true },
+    Command {
+        id: "project.open",
+        title: "Open…",
+        also: "open project, load, song, folder, reaper, rpp, convert",
+        params: OPEN_PARAMS,
+        listed: true,
+    },
     Command {
         id: "project.open_recent",
         title: "Open recent…",

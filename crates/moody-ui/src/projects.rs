@@ -18,6 +18,8 @@ pub(crate) struct Projects {
     /// What the system's choosers handed back: a project to open, a place for the idea.
     open: Rc<RefCell<Option<PathBuf>>>,
     place: Rc<RefCell<Option<PathBuf>>>,
+    /// A REAPER project being brought over, on a thread of its own: its `.rpp`, and the work.
+    bringing: Option<(PathBuf, std::thread::JoinHandle<Result<crate::Brought, String>>)>,
 }
 
 /// The folder as the file system has it, so two spellings of one folder are one.
@@ -136,8 +138,12 @@ impl App {
             .collect()
     }
 
-    /// Opens the project at `path` in place of this one, which is saved first.
+    /// Opens the project at `path` in place of this one, which is saved first. A REAPER
+    /// project is brought over first (`open_reaper`).
     pub(crate) fn open_project(&mut self, path: &Path) {
+        if crate::rpp::is_reaper_project(path) && path.is_file() {
+            return self.open_reaper(path);
+        }
         if !Store::is_project(path) {
             return self.message = format!("{} holds no project", path.display());
         }
@@ -327,11 +333,92 @@ impl App {
         }
     }
 
+    /// Opens the REAPER project at `rpp` as a Moody project: one made beside it, named after
+    /// it, on a thread of its own (hashing the audio takes a while), then opened in place of
+    /// this one. The audio stays where REAPER keeps it, and the REAPER file is only read.
+    /// One brought over before is opened as it is now, so that nothing done in it is lost.
+    pub(crate) fn open_reaper(&mut self, rpp: &Path) {
+        if self.projects.bringing.is_some() {
+            return self.message = "a REAPER project is being brought over already: wait for it".into();
+        }
+        let folder = crate::rpp::folder_beside(rpp);
+        let name = folder.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        if Store::is_project(&folder) {
+            self.open_project(&folder);
+            if self.store().is_some_and(|store| same(store.dir(), &folder)) {
+                self.message = format!(
+                    "{name} was brought over from REAPER before, beside it: that one is open. To bring it over again, move {} away first",
+                    shown(&folder)
+                );
+            }
+            return;
+        }
+        if folder.exists() {
+            return self.message = format!("cannot bring {name} over from REAPER: {} is there already", shown(&folder));
+        }
+        let ctx = self.projects.ctx.clone();
+        let from = rpp.to_path_buf();
+        let work = std::thread::Builder::new().name("reaper import".into()).spawn(move || {
+            let brought = crate::rpp::bring_over(&from, None);
+            if let Some(ctx) = ctx {
+                ctx.request_repaint();
+            }
+            brought
+        });
+        match work {
+            Ok(work) => {
+                self.projects.bringing = Some((rpp.to_path_buf(), work));
+                self.message = format!("bringing {name} over from REAPER…");
+            }
+            Err(e) => self.message = format!("cannot bring {name} over from REAPER: {e}"),
+        }
+    }
+
+    /// Whether a REAPER project is being brought over.
+    pub fn bringing_over(&self) -> bool {
+        self.projects.bringing.is_some()
+    }
+
+    /// Opens the REAPER project brought over, once it is, and says what did not come across.
+    fn tick_bringing(&mut self) {
+        if !self.projects.bringing.as_ref().is_some_and(|(_, work)| work.is_finished()) {
+            return;
+        }
+        let Some((rpp, work)) = self.projects.bringing.take() else { return };
+        let name = rpp.file_stem().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let brought = match work.join() {
+            Ok(Ok(brought)) => brought,
+            Ok(Err(e)) => return self.message = format!("cannot bring {name} over from REAPER: {e}"),
+            Err(_) => return self.message = format!("cannot bring {name} over from REAPER: the import failed"),
+        };
+        let folder = brought.document.parent().map(Path::to_path_buf).unwrap_or_default();
+        self.open_project(&brought.document);
+        if !self.store().is_some_and(|store| same(store.dir(), &folder)) {
+            // Said why already; the project is there to open later.
+            return;
+        }
+        let left = brought.report.len();
+        self.message = match left {
+            0 => format!("{name}, brought over from REAPER into {}: everything came across", shown(&folder)),
+            1 => format!(
+                "{name}, brought over from REAPER into {}: one thing did not come across, said in {}",
+                shown(&folder),
+                crate::rpp::REPORT
+            ),
+            n => format!(
+                "{name}, brought over from REAPER into {}: {n} things did not come across, listed in {}",
+                shown(&folder),
+                crate::rpp::REPORT
+            ),
+        };
+    }
+
     /// Takes what the choosers handed back.
     pub(crate) fn tick_projects(&mut self, ctx: &egui::Context) {
         if self.projects.ctx.is_none() {
             self.projects.ctx = Some(ctx.clone());
         }
+        self.tick_bringing();
         let open = self.projects.open.borrow_mut().take();
         if let Some(path) = open {
             self.open_project(&path);

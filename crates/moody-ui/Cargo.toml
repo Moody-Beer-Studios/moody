@@ -17,6 +17,7 @@ moody-report.workspace = true
 moody-update.workspace = true
 moody-model.workspace = true
 moody-plugins.workspace = true
+moody-reaper.workspace = true
 serde_json.workspace = true
 toml_edit.workspace = true
 log.workspace = true
