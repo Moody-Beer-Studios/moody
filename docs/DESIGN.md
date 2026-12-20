@@ -774,8 +774,10 @@ into `~/Music/Moody/Ideas/2026-11-10 2231/`. Name it later or never.
 before saved first, playback stopped and its plug-in editors closed. Refused, and said why,
 while something still writes into the folder: a recording, a freeze, a render, a relink or
 a collect.
-- *New project* (`project.new`, `⌘N`): an empty idea, with no folder until there is
-  something in it, as at a start.
+- *New project* (`project.new`, `⌘N`): a new idea, with no folder until there is
+  something in it, as at a start. A new idea holds one track, *Audio 1*, selected and so
+  armed (armed outright when selecting does not arm), so that R records at once (P1); the
+  track alone is not something in it.
 - *Open…* (`project.open`, `⌘O`): the system's chooser, for a project's folder or its
   document; or the `path` given.
 - *Open recent…* (`project.open_recent`, `⌘⇧O`): the recent projects in the palette, the
