@@ -6,7 +6,7 @@ use crate::app::App;
 use crate::palette::Choice;
 use eframe::egui;
 use moody_core::Store;
-use moody_model::Project;
+use moody_model::{Project, Track};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -87,8 +87,25 @@ impl App {
         if !self.put_away() {
             return;
         }
-        self.forget_project(Project::new());
+        self.new_idea();
         self.message = "A new idea: it is kept among the ideas once there is something in it".into();
+    }
+
+    /// A new idea, ready to record: one track, selected and so armed (or armed outright when
+    /// selecting does not arm). Not a change: the idea gets no folder for it.
+    pub(crate) fn new_idea(&mut self) {
+        let mut project = Project::new();
+        let mut track = Track::new("Audio 1");
+        let id = track.id;
+        track.props.armed = self.settings.text("arm_selected") == "off";
+        project.tracks.push(track);
+        self.forget_project(project);
+        self.session.view_mut().selection.tracks = [id].into();
+    }
+
+    /// An idea with no track at all, for tests that begin from nothing.
+    pub fn empty_idea(&mut self) {
+        self.forget_project(Project::new());
     }
 
     /// `project.open` (S-9): the project at `path`, or the system's chooser for one.
@@ -281,6 +298,7 @@ impl App {
     /// project of last time, or the recent projects to choose from over a new idea. When
     /// the project of last time has gone, the latest one still there, and a note saying so.
     pub(crate) fn start_without_project(&mut self) {
+        self.new_idea();
         match self.settings.text("start_with") {
             "last" => {
                 let latest = self.machine.recent().into_iter().next();
