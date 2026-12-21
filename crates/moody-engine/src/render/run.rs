@@ -176,6 +176,8 @@ pub struct Wave {
     pub columns: Vec<f32>,
     /// How long the file is, seconds.
     pub secs: f64,
+    /// How much of it is written, from 0 to 1: the columns past it are still to come.
+    pub reached: f64,
 }
 
 /// A stretch of a file that clipped, seconds from its start.
@@ -187,7 +189,7 @@ pub struct Clip {
 
 impl Wave {
     fn new(secs: f64) -> Wave {
-        Wave { columns: vec![0.0; COLUMNS], secs }
+        Wave { columns: vec![0.0; COLUMNS], secs, reached: 0.0 }
     }
 
     /// The stretches that clipped: runs of columns at full scale or over.
@@ -211,7 +213,7 @@ impl Wave {
     /// The waveform after a gain of `db`.
     fn scaled(&self, db: f64) -> Wave {
         let g = moody_dsp::db_to_gain(db);
-        Wave { columns: self.columns.iter().map(|c| c * g).collect(), secs: self.secs }
+        Wave { columns: self.columns.iter().map(|c| c * g).collect(), ..*self }
     }
 }
 
@@ -748,6 +750,7 @@ fn gather(progress: &Progress, member: &Member, len: usize, at: usize, l: &[f32]
         wave.columns[column] = wave.columns[column].max(peak);
         i = next;
     }
+    wave.reached = ((at + l.len()) as f64 / len.max(1) as f64).min(1.0);
 }
 
 /// Writes a `.mid` of `file` (N-6): what its source's MIDI tracks play over its range, as a
