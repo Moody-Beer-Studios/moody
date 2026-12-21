@@ -226,7 +226,9 @@ set is shown. It reads "3 hidden", then how many of them are armed (in the recor
 or soloed, which would otherwise surprise, and "Show all" at the right; a click anywhere on
 it shows all. With a set shown it has a second line above, the set's name, followed by
 "changed" once a track has been hidden or shown on top of it (or one added that the set
-does not name), so a long name never pushes the count out of sight. A right click offers
+does not name), so a long name never pushes the count out of sight. The master's and the
+monitor's rows under the tracks are hidden the same way, each on its own, and counted with
+the tracks. A right click offers
 show all, show a track, and the sets.
 
 ### Visibility sets
@@ -1244,7 +1246,12 @@ All editing is non-destructive: items are windows onto immutable source files.
   twentieths), one undo step per drag; the buttons under a bar split its beats in 1 to 4;
   a click on its number moves the playhead there and a double click gives the bar back to
   the region; the Editor's first line sets the region's sound and split. An own bar is outlined in
-  the accent. The actions are `click.set_bar` and `click.reset_bar`. In the lane a silent
+  the accent. Over the levels lies a pitch lane (`#clickpitch`, 2026-12-21): a drag there
+  gives each click it passes a pitch, whole semitones up to an octave from the sound's own,
+  and sounds it; an accent without one stays a fifth up, a double click takes a pitch away.
+  *Every bar like this one*, in a bar's right click, makes it the region's click. The
+  actions are `click.set_bar`, `click.spread_bar`, `click.reset_pitches` and
+  `click.reset_bar`. In the lane a silent
   click is a gap. The built-in render preset **Click** renders each click track over the
   song, mono and with no tail; a job of nothing but click tracks hears them even while
   muted (`C`) or while another track is soloed, as the click is switched off in the room

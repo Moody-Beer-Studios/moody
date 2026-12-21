@@ -560,6 +560,8 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "-",
                 "click.panel",
                 "click.set_bar",
+                "click.spread_bar",
+                "click.reset_pitches",
                 "click.reset_bar",
                 "‹",
             ],

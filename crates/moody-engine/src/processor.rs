@@ -144,6 +144,8 @@ pub enum Cmd {
         bytes: [u8; 3],
         frames: u32,
     },
+    /// A click sounded from the window, once, on the mix's outputs.
+    TryClick(Arc<Vec<f32>>),
     /// The track the trackpad plays (`midi::track_key`), or 0 for none: it hears the
     /// Trackpad port armed or not.
     Trackpad(u64),
@@ -180,6 +182,7 @@ pub(crate) enum Garbage {
     MidiIn(#[allow(dead_code)] Box<crate::midi::LiveIn>),
     Pool(#[allow(dead_code)] Arc<Workers>),
     Session(#[allow(dead_code)] Arc<crate::ahead::Session>),
+    Click(#[allow(dead_code)] Arc<Vec<f32>>),
 }
 
 /// The stretches of the song an arrangement plays, start and end in seconds, in order
@@ -377,6 +380,8 @@ pub struct Processor {
     master_gain: f32,
     /// What the instruments get, and which notes they have sounding (`midi.rs`).
     midi: crate::midi::MidiRt,
+    /// The last two clicks sounded from the window, and how much of each has been heard.
+    tried: [Option<(Arc<Vec<f32>>, usize)>; 2],
     /// Anticipative processing (`ahead.rs`).
     ahead: Ahead,
     /// A start or a seek waiting for the renderer's first blocks.
@@ -572,6 +577,7 @@ impl Processor {
             listen_gain: 1.0,
             master_gain: f32::NAN,
             midi,
+            tried: [None, None],
             ahead: Ahead::new(Role::Alone),
             held: None,
         };
@@ -1063,6 +1069,13 @@ impl Processor {
                     }
                 }
                 Cmd::Try { track, bytes, frames } => self.midi.try_note(track, bytes, frames),
+                Cmd::TryClick(samples) => {
+                    // The one before rings out beside it.
+                    let [last, before] = &mut self.tried;
+                    if let Some((old, _)) = std::mem::replace(before, last.replace((samples, 0))) {
+                        let _ = self.retired.push(Garbage::Click(old));
+                    }
+                }
                 Cmd::Trackpad(track) => self.midi.set_pad(track),
                 Cmd::StopMode(mode) => self.set_stop_mode(mode),
                 Cmd::Ahead(session) => match self.ahead.role {
@@ -1673,6 +1686,7 @@ impl Processor {
             }
             peak = [peak[0].max(here[0]), peak[1].max(here[1])];
             let mut loudest = here[0].max(here[1]);
+            self.play_tried(n);
             self.listen_gain = listen(self.listen, self.listen_gain, &mut self.l[..n], &mut self.r[..n]);
             if mixed {
                 let step = SLEW / self.plan.rate as f32;
@@ -1709,6 +1723,17 @@ impl Processor {
         for (slot, now) in self.shared.peak.iter().zip(peak) {
             let old = f32::from_bits(slot.load(Relaxed));
             slot.store(old.max(now).to_bits(), Relaxed);
+        }
+    }
+
+    /// Adds what is left of the clicks sounded from the window to the mix's outputs.
+    fn play_tried(&mut self, n: usize) {
+        for (samples, at) in self.tried.iter_mut().flatten() {
+            let rest = &samples[*at..];
+            let rest = &rest[..rest.len().min(n)];
+            add(&mut self.l, rest, 1.0);
+            add(&mut self.r, rest, 1.0);
+            *at += rest.len();
         }
     }
 
@@ -2718,12 +2743,11 @@ fn play(
             PlanContent::Audio { audio, kernel, offset, reversed, warp, speed, tune } => {
                 (audio, kernel, *offset, *reversed, warp, speed, tune)
             }
-            PlanContent::Click { clicks, sound } => {
+            PlanContent::Click { clicks, tail } => {
                 // The first click still sounding at the block's start.
-                let tail = sound.secs();
                 let first = clicks.partition_point(|c| c.secs + tail <= t0);
                 for click in clicks[first..].iter().take_while(|c| c.secs < t1) {
-                    let samples = if click.accent { &sound.accent } else { &sound.plain };
+                    let samples = &click.samples;
                     let rise = edge.and_then(|e| e.cuts(click.secs));
                     // Sample of the click at block frame 0, counted from the
                     // transport so that block sizes do not move it.
