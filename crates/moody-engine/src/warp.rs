@@ -9,16 +9,18 @@
 
 use crate::media::{Audio, Media};
 use crate::tune::TuneCache;
+use moody_analysis::{DEFAULT_SENSITIVITY, detect, threshold};
 use moody_dsp::stretch::{Grains, Input, Stretcher, Wsola};
 use moody_model::{Item, ItemId, LaneId, Piece, Project, SourceId, TrackId, Warp};
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 
 /// The stretcher every warped item is played with: one setting for playback and renders,
 /// so a render, a freeze and render in place hear what playback does.
 pub(crate) const STRETCHER: Wsola = Wsola;
 /// How far past what a tuned member's span reads its shifted sound is made for the plan,
-/// seconds: past where the stretcher looks for attacks around the span (`stretch::LOOK`).
+/// seconds: past the attacks around the span, where its chain of grains is held, unless the
+/// nearest is further than this.
 const GUIDE_MARGIN: f64 = 1.5;
 
 /// How a warped item is played: the grains, planned in the frame of the item that made
@@ -51,6 +53,94 @@ impl PlanWarp {
     }
 }
 
+/// The sum the attacks of a plan are found in: each source's frame 0 stands at the frame
+/// given. The sources as they were recorded, also of a tuned item: its attacks are where they
+/// were, and need not be looked for again when its tuning changes.
+type Heard = Vec<(Arc<Audio>, i64)>;
+/// Which sounds a `Heard` is.
+type HeardKey = Vec<(SourceId, usize, i64)>;
+
+/// Frames of a chunk that attacks are looked for in at a time, from where the sum begins, and
+/// how much around it is heard to find them. A chunk's attacks depend on the sound alone, not
+/// on what was asked for, so the halves of a split item are held at the same ones; and only
+/// the chunks an item plays are looked through. Whole steps of the finder's, so that two
+/// chunks see the hits near their border alike.
+const CHUNK: i64 = 1 << 19;
+const CHUNK_MARGIN: i64 = 1 << 15;
+
+/// The attacks found so far, by the sound and the chunk: a marker dragged about asks for the
+/// same ones every frame. In frames of the sum. Shared with the planner's thread.
+#[derive(Clone, Default)]
+struct Attacks(Arc<Mutex<HashMap<HeardKey, Chunks>>>);
+
+/// The attacks of each chunk looked through, by its number.
+type Chunks = HashMap<i64, Arc<Vec<i64>>>;
+
+impl Attacks {
+    /// The attacks of `heard`, at `rate`, between `from` and `to`, seconds, in order: those the
+    /// Editor shows as transients until an item is given a sensitivity of its own.
+    fn between(&self, key: &HeardKey, heard: &Heard, rate: u32, from: f64, to: f64) -> Vec<f64> {
+        let rate_hz = rate as f64;
+        let (start, end) = ends(heard);
+        let from_frame = ((from * rate_hz).floor() as i64).max(start);
+        let to_frame = ((to * rate_hz).ceil() as i64).min(end);
+        if from_frame > to_frame {
+            return Vec::new();
+        }
+        let mut out: Vec<i64> = Vec::new();
+        for n in (from_frame - start) / CHUNK..=(to_frame - start) / CHUNK {
+            let known = self.0.lock().unwrap().get(key).and_then(|chunks| chunks.get(&n)).cloned();
+            let found = known.unwrap_or_else(|| {
+                let found = Arc::new(attacks_of_chunk(heard, rate, n));
+                let mut all = self.0.lock().unwrap();
+                if all.len() > 256 {
+                    all.clear();
+                }
+                all.entry(key.clone()).or_default().insert(n, found.clone());
+                found
+            });
+            out.extend(found.iter());
+        }
+        out.retain(|u| (from_frame..=to_frame).contains(u));
+        out.into_iter().map(|u| u as f64 / rate_hz).collect()
+    }
+}
+
+/// The frames of the sum where `heard` begins and ends.
+fn ends(heard: &Heard) -> (i64, i64) {
+    let start = heard.iter().map(|(_, at)| *at).min().unwrap_or(0);
+    (start, heard.iter().map(|(a, at)| at + a.frames() as i64).max().unwrap_or(0))
+}
+
+/// The attacks in chunk `n` of the sum of `heard`, frames of the sum.
+fn attacks_of_chunk(heard: &Heard, rate: u32, n: i64) -> Vec<i64> {
+    let (start, end) = ends(heard);
+    let first = start + n * CHUNK;
+    // Where the sound itself begins and ends, the finder knows what an edge is.
+    let from = (first - CHUNK_MARGIN).max(start);
+    let to = (first + CHUNK + CHUNK_MARGIN).min(end);
+    if to <= from {
+        return Vec::new();
+    }
+    let mut sum = vec![0.0f32; (to - from) as usize];
+    for (audio, at) in heard {
+        let (a, b) = ((*at).max(from), (at + audio.frames() as i64).min(to));
+        if a >= b {
+            continue;
+        }
+        for channel in &audio.channels {
+            let part = &channel[(a - at) as usize..(b - at) as usize];
+            sum[(a - from) as usize..(b - from) as usize].iter_mut().zip(part).for_each(|(s, v)| *s += v);
+        }
+    }
+    let clear = threshold(DEFAULT_SENSITIVITY);
+    (detect(rate, &[sum]).into_iter())
+        .filter(|o| o.strength >= clear)
+        .map(|o| from + o.frame as i64)
+        .filter(|u| (first..first + CHUNK).contains(u))
+        .collect()
+}
+
 /// What a plan of grains depends on.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Key {
@@ -63,6 +153,7 @@ struct Key {
 #[derive(Default)]
 pub(crate) struct GrainCache {
     plans: HashMap<Key, Arc<Grains>>,
+    attacks: Attacks,
     /// Where plans not made yet are made, when not on the compiling thread.
     planner: Option<Planner>,
     /// The plan each item last played, which it plays on while its new one is made.
@@ -252,6 +343,7 @@ pub(crate) fn plan(
     let mut parts = Vec::new();
     let mut key = Key { guide: Vec::new(), numbers: Vec::new() };
     let mut tuned = Vec::new();
+    let (mut heard, mut heard_key) = (Heard::new(), HeardKey::new());
     for (member, d) in &members {
         let Some((source, a)) = member.source().and_then(|s| Some((s, media.get(s)?))) else { continue };
         if a.rate != audio.rate {
@@ -267,6 +359,8 @@ pub(crate) fn plan(
             }
             None => (0..a.channels.len()).for_each(|c| key.guide.push((source, Arc::as_ptr(a) as usize + c, at))),
         }
+        heard.push((a.clone(), at));
+        heard_key.push((source, Arc::as_ptr(a) as usize, at));
         parts.push((member.clone(), a.clone(), at, tune));
     }
     let warp = lead_item.warp.clone();
@@ -280,6 +374,7 @@ pub(crate) fn plan(
         .map(f64::to_bits)
         .chain(tuned)
         .collect();
+    let (attacks, frames_a_second) = (cache.attacks.clone(), audio.rate);
     let make = move || {
         // A tuned member's shifted sound over what its span reads, and a margin for
         // where the plan looks around it.
@@ -303,7 +398,8 @@ pub(crate) fn plan(
         let anchors: Vec<f64> = markers.iter().map(|m| m.at * ratio).collect();
         let map = |x: f64| if slip.is_some() { x / ratio } else { warp.source(x / ratio) };
         let inverse = |s: f64| if slip.is_some() { s * ratio } else { warp.position(s) * ratio };
-        let input = Input { guide: &guide, rate, map: &map, inverse: &inverse, anchors: &anchors, span };
+        let attacks = |from: f64, to: f64| attacks.between(&heard_key, &heard, frames_a_second, from, to);
+        let input = Input { guide: &guide, rate, map: &map, inverse: &inverse, anchors: &anchors, attacks: &attacks, span };
         STRETCHER.plan(&input)
     };
     let grains = match (cache.plans.get(&key), &mut cache.planner) {
@@ -368,4 +464,55 @@ pub(crate) fn guides(project: &Project, track: TrackId) -> Vec<moody_model::Trac
             quiet
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RATE: u32 = 48_000;
+
+    /// A low string (55 Hz) struck at each of `at`, seconds, ringing on under the next.
+    fn strings(secs: f64, at: &[f64]) -> Arc<Audio> {
+        let mut x = vec![0.0f32; (secs * RATE as f64) as usize];
+        for t in at {
+            for (i, v) in x[(t * RATE as f64) as usize..].iter_mut().enumerate().take(RATE as usize) {
+                let u = i as f64 / RATE as f64;
+                let partials: f64 = (1..16).map(|h| (std::f64::consts::TAU * 55.0 * h as f64 * u).sin() / h as f64).sum();
+                *v += (0.2 * partials * (1.0 - u).powi(2)) as f32;
+            }
+        }
+        Arc::new(Audio::new(RATE, vec![x]))
+    }
+
+    #[test]
+    fn a_low_string_struck_again_while_it_rings_is_an_attack_each_time_in_whatever_part_is_asked_for() {
+        // Past the first chunk's end (10.9 s), with a hit right by it.
+        let border = CHUNK as f64 / RATE as f64;
+        let mut at: Vec<f64> = (0..32).map(|n| 0.2 + 0.45 * n as f64).filter(|t| (t - border).abs() > 0.2).collect();
+        at.push(border + 0.001);
+        at.sort_by(f64::total_cmp);
+        let heard: Heard = vec![(strings(15.0, &at), 0)];
+        let key = vec![(SourceId::new(), 0, 0)];
+        let whole = Attacks::default().between(&key, &heard, RATE, 0.0, 15.0);
+        assert_eq!(whole.len(), at.len(), "{whole:?}");
+        assert!(whole.iter().zip(&at).all(|(f, a)| (f - a).abs() < 0.003), "{whole:?} for {at:?}");
+        for (from, to) in [(3.0, 5.0), (10.0, 12.0), (11.0, 14.0)] {
+            let part = Attacks::default().between(&key, &heard, RATE, from, to);
+            let theirs: Vec<f64> = whole.iter().copied().filter(|u| *u >= from && *u <= to).collect();
+            assert_eq!(part, theirs, "{from} to {to}");
+        }
+    }
+
+    #[test]
+    fn attacks_are_found_in_the_frame_of_the_sum_and_once_for_mics_that_hear_the_same() {
+        let near = strings(4.0, &[0.5, 1.5, 2.5]);
+        // The other mic's file starts half a second earlier, and hears each hit 3 ms late.
+        let far = strings(4.5, &[1.003, 2.003, 3.003]);
+        let heard: Heard = vec![(near, 0), (far, -24_000)];
+        let key = vec![(SourceId::new(), 0, 0), (SourceId::new(), 0, -24_000)];
+        let found = Attacks::default().between(&key, &heard, RATE, -1.0, 5.0);
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert!(found.iter().zip([0.5, 1.5, 2.5]).all(|(f, a)| (f - a).abs() < 0.004), "{found:?}");
+    }
 }
