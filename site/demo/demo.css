@@ -41,3 +41,10 @@ body:not(.hands) .win, body:not(.hands) .win * { touch-action: pan-x pan-y !impo
 .tipf { position: absolute; border-radius: 50%; background: radial-gradient(circle at 50% 42%, #fff6e0f0 0, #ffd98ac8 38%, #f4b63f80 68%, #f4b63f00 100%); transform: translate(-50%, -50%) scale(.55); opacity: 0; transition: transform .09s ease-out, opacity .09s; }
 .tipf.near { opacity: .35; transform: translate(-50%, -50%) scale(.72); }
 .tipf.down { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+/* The mixer's meters: hot from -6 dB up only, and a line for the loudest of the last seconds. */
+.smeter i { container-type: size; }
+.smeter i b { background: linear-gradient(to top, var(--meter) 0 66%, var(--hot) 66%) bottom / 100% 100cqh no-repeat; }
+.smeter i u { position: absolute; left: 0; right: 0; height: 1px; background: var(--meter); }
+.smeter i u.hot { background: var(--hot); }
+.smeter i u[hidden] { display: none; }

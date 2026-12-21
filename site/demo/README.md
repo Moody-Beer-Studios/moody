@@ -6,6 +6,7 @@ The windows in the docs that move, and that a reader can take over. Each is `ind
   without their comments. Written by `tools/site-demo.py`; never edit it here. Run the tool again when the design
   has changed, then look at the demos.
 - `song.js`: the docs' own song, and waveforms that look played. `song()` puts everything back.
+- `levels.js`: the meters. They follow the song and fall as the app's do, with a line that holds the loudest of the last seconds.
 - `hands.js`: what the app does and the mock does not: ⌥ cuts and copies, ⌃ stretches, time ranges, recording, undo.
   It follows the app's table of gestures (`crates/moody-ui/src/gestures`).
 - `sound.js`: a small kit and a plucked string, silent until the reader presses Sound.

@@ -60,7 +60,7 @@ function song() {
     lower: false, sel: new Set(), pathSel: new Set(), jobs: [], rjobs: [], rplus: true, rtick: new Set(['master:song']), focus: 'timeline', msg: 'Ready', monitor: {}, hot: null, autoShown: false, transients: false });
   S.ed = { tid: 'bass', i: 0, key: { root: 4, scale: 'Minor' }, q: 100 };
   Object.keys(TPM).forEach(k => delete TPM[k]); Object.keys(TNM).forEach(k => delete TNM[k]);
-  Object.values(levels).forEach(l => { l.l = l.r = 0; });
+  quiet();
 }
 const only = (...ids) => { S.hidden = new Set(T.filter(t => !ids.includes(t.id) && !(t.kind === 'folder' && ids.some(i => byId(i).parent === t.id))).map(t => t.id)); };
 
