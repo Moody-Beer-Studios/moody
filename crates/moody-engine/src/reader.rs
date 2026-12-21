@@ -319,7 +319,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("take.wav");
         crate::save_wav(&path, 48_000, &vec![0.25; 2 * 48_000 * 10]).unwrap();
-        let audio = Arc::new(crate::AudioCache::new(&dir.path().join("cache")).open(&path, "").unwrap());
+        let audio = Arc::new(crate::AudioCache::new(&dir.path().join("cache")).open(&path, "", true).unwrap());
         assert!(audio.mapped());
         let span = Span { start: 0.0, end: 10.0, audio, offset: 0.0, reversed: false, warp: None, speed: None };
         assert_eq!(span.frames(1.0, 2.0), Some(((0.9 * 48_000.0) as usize, (2.1 * 48_000.0) as usize)));

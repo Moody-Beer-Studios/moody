@@ -142,7 +142,7 @@ impl App {
             }
         }
         for (id, path, hash) in sources {
-            self.loader.load(id, path, hash);
+            self.loader.load(id, path, hash, self.store.as_ref().map(Store::dir));
         }
         self.title = Some(store.name());
         if self.other.is_none() {
@@ -437,7 +437,7 @@ impl App {
         let source = Source { id: SourceId::new(), path: source_path, hash: hash.clone(), rate, channels, frames };
         let landing = self.audio_landing(path, source.secs(), at, track);
         let item = Item::new(source.id, landing.start, landing.len, 0.0);
-        self.loader.load(source.id, file, hash);
+        self.loader.load(source.id, file, hash, self.store.as_ref().map(Store::dir));
         // Not an action of the session: the file is probed and loaded here, in the window.
         let result = self.session.edit("Import audio", |t| {
             t.apply(Op::AddSource(source))?;

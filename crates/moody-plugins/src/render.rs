@@ -780,7 +780,7 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
     let mut media = Media::new();
     let audio = moody_engine::AudioCache::new(&ask.cache_dir);
     for source in &project.sources {
-        match audio.open(&store.resolve(&source.path), &source.hash) {
+        match audio.open(&store.resolve(&source.path), &source.hash, moody_engine::own_source(&source.path)) {
             Ok(audio) => media.insert(source.id, audio),
             Err(e) if ask.strict => return Err(e.to_string()),
             Err(e) => say(&format!("{e}: it renders as silence")),

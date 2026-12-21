@@ -1,5 +1,7 @@
 //! Signal processing that knows nothing about projects or devices.
 
+#![forbid(unsafe_code)]
+
 pub mod complex;
 pub mod fx;
 pub mod loudness;
