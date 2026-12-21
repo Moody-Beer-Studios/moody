@@ -19,6 +19,8 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
 .rmatrix .rtick { box-shadow: inset 0 0 0 1px #6a6e80; }
 .rmatrix .rtick.on { box-shadow: none; }
 
+.win > .menu { max-height: calc(100% - 12px); box-sizing: border-box; overflow-y: auto; scrollbar-width: thin; }
+
 /* Until it is taken in hand a touch scrolls the page. */
 body:not(.hands) .win, body:not(.hands) .win * { touch-action: pan-x pan-y !important; }
 

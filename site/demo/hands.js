@@ -156,17 +156,61 @@ extraTick = dt => {
 const renderStatusMock = renderStatus;
 renderStatus = () => renderStatusMock().replace(/Recording 2 tracks: [^<]*/, `Recording ${T.filter(t => t.arm).map(t => t.name).join(', ')}`);
 
-const reverse = () => { let n = 0; lists().forEach(l => l.forEach(i => { if (i.sel) { i.rev = !i.rev; n++; } })); setMsg(n ? 'Reversed' : 'Select an item first'); drawLanes(); };
-CMDS.find(c => c.id === 'item.toggle_reverse').f = reverse;
+const picked = f => { let n = 0; lists().forEach(l => l.forEach(i => { if (i.sel) { f(i); n++; } })); return n; };
+const reverse = () => { setMsg(picked(i => { i.rev = !i.rev; }) ? 'Reversed' : 'Select an item first'); drawLanes(); };
+function silence(a, b) {
+  cutAll(a); const d = b - a;
+  for (const l of [...lists(), SECTIONS]) l.forEach(i => { if (i.a >= a - 1e-6) { i.a += d; i.b += d; } });
+  for (const P of Object.values(COMP)) P.forEach(p => { if (p[0] >= a - 1e-6) { p[0] += d; p[1] += d; } });
+  for (const au of Object.values(AUTO).flat()) if (au.pts) au.pts = au.pts.map(p => p[0] >= a ? [p[0] + d, p[1]] : p);
+  S.msg = `Inserted ${d} bars of silence`; render();
+}
+
+// ---------- menus and the palette: a line does what its key does; what these windows do not act out is left out ----------
+const byKey = (key, o = {}, focus = 'timeline') => () => { S.focus = focus; win.dispatchEvent(new KeyboardEvent('keydown', { key, code: 'Key' + key.toUpperCase(), bubbles: true, cancelable: true, metaKey: !!o.meta, altKey: !!o.alt, shiftKey: !!o.shift })); };
+const DOES = {
+  'Split items at cursor': byKey('s'), 'Glue items': byKey('g'), 'Duplicate items': byKey('d', { meta: true }), 'Reverse items': reverse,
+  'Clear warp': () => { picked(i => { i.warp = []; delete i.wm; delete i.we; i.ratio = 1; }); setMsg('Cleared the warp'); drawLanes(); },
+  'Select all items': () => { lists().forEach(l => l.forEach(i => { i.sel = true; })); setMsg('Selected every item'); drawLanes(); },
+  'Set range to selected items': () => { const q = lists().flat().filter(i => i.sel); if (!q.length) return setMsg('Select an item first'); S.range = { a: Math.min(...q.map(i => i.a)), b: Math.max(...q.map(i => i.b)), on: true }; render(); },
+  'Delete time': byKey('Backspace', { shift: true }), 'Duplicate time': byKey('d', { meta: true, alt: true }), 'Insert silence': byKey('e', { meta: true, shift: true }),
+  'Move cursor to range start': () => { if (S.range) S.pos = S.playFrom = S.range.a; render(); },
+  'Quantize notes': byKey('q', {}, 'editor'), 'Mute or unmute notes': byKey('m', {}, 'editor'), 'Duplicate notes': byKey('d', { meta: true }, 'editor'), 'Delete notes': byKey('Backspace', {}, 'editor'),
+};
+ACT2.does = n => { closeFloats(); DOES[n](); };
+const menuHTML = items => items.map(i => i === '-' ? '<hr>' : i.h ? `<div class="mh">${i.h}</div>` : `<div class="mi" data-act="${i.act}" data-v="${i.v || ''}" data-t="${i.t || ''}">${i.n}${i.k ? `<span class="k">${i.k}</span>` : ''}</div>`).join('');
+const placeSubs = () => {};
+const menuMock = menu;
+menu = (x, y, items) => {
+  const l = items.filter(i => i.act !== 'arradd2' && (i.act !== 'toast' || DOES[i.n])).map(i => i.act === 'toast' ? { ...i, act: 'does', v: i.n } : i), q = l.filter((i, n) => i !== '-' || n && l[n - 1] !== '-' && !l[n - 1].h && l.slice(n).some(j => j !== '-'));
+  if (q.some(i => i.act)) menuMock(x, y, q); else closeFloats();
+};
+const ctxExtraMock = ctxExtra;
+ctxExtra = (e, x, y) => {
+  if (ctxExtraMock(e, x, y)) return true;
+  if (e.target.id !== 'edcv' || auOn() || !edGeo()) return false;
+  const G = edGeo(), r = G.cv.getBoundingClientRect(), rel = G.xb(e.clientX - r.left) - G.s0, p = G.pOf(Math.floor((e.clientY - r.top - G.gy) / G.rh)), n = G.N.find(q => q.p === p && (G.drum ? Math.abs(rel - q.s) * G.ppb < 7 : rel >= q.s && rel < q.s + q.d));
+  if (n && !n.sel) { G.N.forEach(q => { q.sel = q === n; }); drawEditor(); }
+  return ctxMenu(x, y, 'note', 'Notes');
+};
+{
+  const add = CMDS.find(c => c.id === 'fx.add'), keep = CMDS.filter(c => (c.f || DOES[c.n] || c === add || c.id === 'view.row_height') && !/^(arrangement[.:]|comment\.(next|prev))/.test(c.id) && c.id !== 'set.recall');
+  keep.forEach(c => { if (!c.f && DOES[c.n]) c.f = DOES[c.n]; });
+  add.pick = n => { const t = T.find(q => S.sel.has(q.id)) || T.find(q => q.fx && !S.hidden.has(q.id) && q.kind !== 'click'); t.fx.push({ n, on: true }); setMsg(`Added ${n} to ${t.name}`); render(); };
+  CMDS.length = 0; CMDS.push(...keep);
+}
 
 // ---------- keys, before the mock reads them ----------
 win.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
   const k = e.key.toLowerCase(), c = e.code, R = S.range && S.range.on ? S.range : null, ed = S.focus === 'editor' && vis('editor'), take = f => { e.preventDefault(); e.stopImmediatePropagation(); f(); };
+  if (e.metaKey && k === '4') return take(() => {}); // the docs' song has no arrangements
   if (k === 'tab') return e.stopImmediatePropagation(); // Tab goes on through the page
   if (e.metaKey && k === 'z') return take(() => e.shiftKey ? undoStep(UNDO.next, UNDO.past, 'redo') : undoStep(UNDO.past, UNDO.next, 'undo'));
   if (e.metaKey && e.altKey && c === 'KeyD') return take(() => R ? timeAgain(R.a, R.b) : setMsg('Draw a time range first'));
   if (e.shiftKey && (k === 'backspace' || k === 'delete')) return take(() => R ? timeOut(R.a, R.b) : setMsg('Draw a time range first'));
+  if (e.metaKey && e.shiftKey && k === 'e') return take(() => R ? silence(R.a, R.b) : setMsg('Draw a time range first'));
+  if (e.metaKey && k === 'd' && ed) return take(() => { const N = notesOf(S.ed.tid, edItem()), q = N.filter(n => n.sel); if (!q.length) return; const d = Math.max(...q.map(n => n.s + n.d)) - Math.min(...q.map(n => n.s)); q.forEach(n => { n.sel = false; N.push({ ...n, s: n.s + d, sel: true }); }); setMsg('Duplicated the notes'); drawEditor(); drawLanes(); });
   if (e.metaKey && k === 'd') return take(() => { lists().forEach(l => l.filter(i => i.sel).forEach(i => { i.sel = false; l.push({ ...i, a: i.b, b: 2 * i.b - i.a, sel: true, ...(i.notes ? { notes: i.notes.map(n => ({ ...n })) } : {}) }); l.sort((p, q) => p.a - q.a); })); setMsg('Duplicated after itself'); drawLanes(); });
   if (e.altKey && !e.metaKey && !ed && c === 'KeyR') return take(reverse);
   if (e.metaKey || e.altKey || e.ctrlKey) return;

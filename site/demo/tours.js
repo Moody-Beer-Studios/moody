@@ -9,7 +9,7 @@ const at = handFor(-1).at;
 
 // ---------- the window ----------
 TOURS.window = {
-  shows: ' ', yours: 'Yours. Double-click the Keys part to open it, press Space to play, ⌘1 for the mixer.', keys: [], keeps: true,
+  shows: ' ', yours: 'Double-click the Keys part to open it, press Space to play, ⌘1 for the mixer.', keys: [], keeps: true,
   setup() { S.lowerH = 250; S.hidden = new Set(['click']); },
   steps: [
     ['Along the top: the transport, the position, the tempo and signature, and the snap.', async P => { await P.show('.topbar', 2400); }, 100],
@@ -30,7 +30,7 @@ TOURS.record = {
   steps: [
     ['Click a track’s header. Selecting it arms it: its R lights up.', async P => { await P.click(at.el('.hdr[data-t="gl"] .nm')); }],
     ['Press R. Two bars run in first, so you can find the beat.', async P => { await P.key('R', 'r'); await P.until(() => S.recording); }, 100],
-    ['From the bar you chose it records. What you played before it is kept too, behind the take’s edge.', async P => { await P.until(() => S.pos > 11.9 || !S.recording); }, 0],
+    ['It records from the bar you chose. The pre-roll is kept too: drag the take’s left edge out to get it.', async P => { await P.until(() => S.pos > 11.9 || !S.recording); }, 0],
     ['Space stops, and the playhead goes back for another go.', async P => { await P.key('Space', ' '); }, 1600],
   ],
 };
@@ -51,7 +51,7 @@ TOURS.takes = {
   steps: [
     ['Three takes. The track’s own row, at the top, shows what plays.', async P => { await P.to(at.lane('gr', 10, .5)); }, 1300],
     ['Drag along a take, and it plays over the stretch you dragged.', async P => { await P.drag(at.lane('gr', 8.5, .5, 'lane', 1), at.lane('gr', 10, .5, 'lane', 1), 1200); }],
-    ['Another line from another take.', async P => { await P.drag(at.lane('gr', 11, .5, 'lane', 0), at.lane('gr', 12, .5, 'lane', 0), 900); }],
+    ['Do the same on another take for the next line.', async P => { await P.drag(at.lane('gr', 11, .5, 'lane', 0), at.lane('gr', 12, .5, 'lane', 0), 900); }],
     ['The line between two pieces is a handle: drag it to move the cut. No audio moves.', async P => { await P.drag(at.lane('gr', 10, .6), at.lane('gr', 9.25, .6), 1000); }],
     ['Hold ⌥ and drag away from the cut for a crossfade.', async P => { await P.to(at.lane('gr', 9.25, .6)); await P.hold('alt'); await P.drag(null, at.lane('gr', 9.75, .6), 800); await P.free(); }],
     ['⌥-click a take to have all of it.', async P => { await P.to(at.lane('gr', 10.6, .5, 'lane', 2)); await P.hold('alt'); await P.click(at.lane('gr', 10.6, .5, 'lane', 2)); await P.free(); }],
@@ -98,7 +98,7 @@ TOURS.stretch = {
   setup() { twoTracks(); only('gl'); ITEMS.gl = [aud(1, 5, 'Riff', 11)]; },
   steps: [
     ['Hold ⌃ and drag an edge: the item is stretched as a whole. The pitch stays.', async P => { const e = at.by(at.lane('gl', 5, .7), -3, 0); await P.to(e); await P.hold('ctrl'); await P.drag(null, at.lane('gl', 7, .7), 1100); await P.free(); }],
-    ['And back again.', async P => { const e = at.by(at.lane('gl', 7, .7), -3, 0); await P.to(e); await P.hold('ctrl'); await P.drag(null, at.lane('gl', 5, .7), 800); await P.free(); }, 600],
+    ['Drag it back the same way.', async P => { const e = at.by(at.lane('gl', 7, .7), -3, 0); await P.to(e); await P.hold('ctrl'); await P.drag(null, at.lane('gl', 5, .7), 800); await P.free(); }, 600],
     ['With ⌘⌥ held, a click puts a warp marker on the sound.', async P => { await P.to(at.lane('gl', 2, .6)); await P.hold('meta', 'alt'); await P.click(at.lane('gl', 2, .6)); await P.click(at.lane('gl', 4, .6)); }],
     ['A drag takes hold of the sound and moves it. The markers beside it stay where they are.', async P => { await P.drag(at.lane('gl', 3, .6), at.lane('gl', 3.4, .6), 1200); await P.free(); }],
     ['A marker is moved later by the small flag at its foot.', async P => { const f = at.by(at.lane('gl', 3.4, 1), 0, -7); await P.drag(f, at.by(f, -PXB * .25, 0), 900); }],
@@ -148,17 +148,17 @@ TOURS.trackpad = {
   setup() { S.bpm = 104; ITEMS.drums = [mk(0, 2, 'Beat', 20, { notes: [] })]; S.ed.grid = { v: .25, n: 1, m: 1 }; editor('drums', 0); S.ed.tp = 'play'; S.range = { a: 0, b: 2, on: true }; S.loop = true; },
   steps: [
     ['The trackpad, cut into pads. A finger lands, and its drum plays.', async P => { for (const [i, h] of [[0, .9], [1, .8], [4, .6], [5, .7]]) { await P.finger(i, h, 130); await P.wait(330); } }, 500],
-    ['How hard it lands is how loud it is.', async P => { for (const h of [.2, .45, .7, 1]) { await P.finger(1, h, 130); await P.wait(300); } }, 500],
+    ['A harder tap is louder.', async P => { for (const h of [.2, .45, .7, 1]) { await P.finger(1, h, 130); await P.wait(300); } }, 500],
     ['With the song going round, every hit is written where you played it: kick and snare …', async P => { S.pos = S.playFrom = 0; play(false); await together(P, tap(P, [[0, 0, .95], [1, 1, .85], [2.5, 0, .75], [3, 1, .9], [4, 0, .95], [5, 1, .85], [5.5, 0, .6], [6.5, 0, .8], [7, 1, .95]])); }, 0],
     ['… then the hats on top, next time round.', async P => { await together(P, tap(P, Array.from({ length: 16 }, (_, i) => [i / 2, i === 15 ? 5 : 4, i % 2 ? .3 : .65]))); }, 0],
-    ['It is a beat. The notes are in the grid, to fix or to keep.', async P => { await P.until(() => S.pos > 1.9); await P.until(() => S.pos < .3); await P.until(() => S.pos > 1.95); play(); }, 800],
+    ['The notes are in the grid, so you can fix them afterwards.', async P => { await P.until(() => S.pos > 1.9); await P.until(() => S.pos < .3); await P.until(() => S.pos > 1.95); play(); }, 800],
   ],
 };
 TOURS.padnotes = {
-  lower: true, sound: true, shows: 'no-top no-pinned big-pad', yours: 'Press the pads. Every one is in the song’s key, so there are no wrong notes.',
+  lower: true, sound: true, shows: 'no-top no-pinned big-pad', yours: 'Press the pads, and drag the notes in the grid.',
   setup() { S.bpm = 100; ITEMS.bass = [mk(0, 2, 'Keys', 40, { notes: [] })]; S.ed.grid = { v: .5, n: 1, m: 1 }; editor('bass', 0); S.ed.tn = 'play'; Object.assign(tnSet(), { lay: 'strip', oct: 3, hold: 'sustain', move: 'cc1' }); S.range = { a: 0, b: 2, on: true }; S.loop = true; },
   steps: [
-    ['On a track with notes the pads are the song’s key: no wrong ones among them.', async P => { for (const i of [0, 2, 4, 7]) { await P.finger(i, .7, 260, '#tnpad'); await P.wait(120); } }, 600],
+    ['On a melodic track the pads are notes in the song’s key.', async P => { for (const i of [0, 2, 4, 7]) { await P.finger(i, .7, 260, '#tnpad'); await P.wait(120); } }, 600],
     ['A note lasts as long as the finger stays.', async P => { S.pos = S.playFrom = 0; play(false); await together(P, tap(P, [[0, 0, .8, 700], [1.5, 2, .6, 220], [2, 3, .7, 460], [3, 4, .8, 460], [4, 6, .85, 750], [5.5, 4, .6, 220], [6, 3, .7, 460], [7, 2, .7, 330]], '#tnpad')); play(); }, 800],
     ['Cut into chords: the bass in the row nearest you, the triads above it.', async P => { TND.last = ''; tnSet().lay = 'chords'; render(); await P.wait(700); for (const i of [7, 12, 9, 13]) { await P.finger(i, .75, 480, '#tnpad'); await P.wait(140); } }, 1000],
   ],
@@ -184,7 +184,7 @@ TOURS.fx = {
     ['A dot turns one off and on.', async P => { await P.click(at.el('.pop [data-act="bypass"]', .5, .5, 2)); await P.wait(700); await P.click(at.el('.pop [data-act="bypass"]', .5, .5, 2)); }],
     ['A click on a name opens its window.', async P => { await P.click(at.el('.pop .irow[data-act="plug"] .name', .3, .5, 0)); const p = S.plugwins[0]; if (p) { p.x = Math.min(innerWidth - 380, 330); p.y = 20; render(); } }],
     ['In the EQ each band is a handle: sideways for the pitch, up and down for how much.', async P => { const h = n => at.el('.plugwin g.h circle', .5, .5, n); await P.drag(h(2), at.by(h(2), 26, -16), 1000); await P.drag(h(1), at.by(h(1), -18, 14), 900); }],
-    ['Its name is a list as well: another effect can take its place in the chain.', async P => { await P.click(at.el('.plugwin .t.rp')); }, 2200],
+    ['Click its name to put another effect in its place.', async P => { await P.click(at.el('.plugwin .t.rp')); }, 2200],
   ],
 };
 
@@ -219,7 +219,7 @@ TOURS.render = {
     ['A tick is a file: what to render down the side, which stretch of the song along the top.', async P => { await P.to(at.el('[data-v="master:song"]')); }],
     ['The whole mix, and the chorus of the drums and the vocal by themselves.', async P => { for (const v of ['drums:sec:chorus', 'vox:sec:chorus']) await P.click(at.el(`[data-act="rtick"][data-v="${v}"]`)); }],
     ['Loudness brings every file to the same level.', async P => { await P.click(at.el('[data-act="rset"][data-v="Normalize:2"]')); }],
-    ['Render, and the files draw themselves as they are written. You can carry on meanwhile.', async P => { await P.click(at.el('.rgo')); await P.wait(4600); }, 1800],
+    ['Press Render. You can keep working while it runs.', async P => { await P.click(at.el('.rgo')); await P.wait(4600); }, 1800],
   ],
 };
 
@@ -230,7 +230,7 @@ TOURS.palette = {
   steps: [
     ['⌘K opens the palette.', async P => { await P.key('⌘ K', 'k', { meta: true }); }, 700],
     ['Type a few letters of what you want: here “rev”, for reverse.', async P => { for (const c of ['r', 're', 'rev', 'reve']) { const i = win.querySelector('#palq'); i.value = c; i.dispatchEvent(new Event('input', { bubbles: true })); await P.wait(260); } }, 1500],
-    ['Return does it. The key beside a name does the same without the palette.', async P => { await P.key('Return', 'Enter', { on: win.querySelector('#palq') }); }, 1800],
+    ['Return runs it. Next time you can use the key beside the name.', async P => { await P.key('Return', 'Enter', { on: win.querySelector('#palq') }); }, 1800],
   ],
 };
 
