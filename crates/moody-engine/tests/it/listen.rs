@@ -1856,3 +1856,64 @@ fn a_pad_on_a_track_of_its_own_is_heard_there_and_not_in_the_kit() {
     let muted = render_with(true);
     assert!(muted.iter().all(|x| x.abs() < 1e-4), "with its track muted, nothing: the kit does not play it");
 }
+
+#[test]
+fn clicks_pitched_one_by_one_sound_at_their_pitch_and_the_others_as_before() {
+    // A chord a bar, on the beep, the block and the rim: each click at its own pitch.
+    let tune = [[0, 4, 7, 12], [5, 9, 12, 9], [7, 11, 2, 11], [0, -5, -8, -12]];
+    let render = |sound: ClickSound, pitched: bool| {
+        let mut doc = Doc::of(vec![0.0; 100]);
+        let track = doc.track(None, false, |_| {});
+        let mut pattern = ClickPattern { sound, ..ClickPattern::default() };
+        if pitched {
+            for (bar, pitches) in tune.iter().enumerate() {
+                let bar = bar as u32;
+                let pitches = pitches.iter().map(|p| Some(*p as i8)).collect();
+                pattern.set_bar(bar, Some(BarClick { bar, subdivision: 1, levels: vec![1.0, 0.6, 0.6, 0.6], pitches }));
+            }
+        }
+        let lane = doc.project.track(track).unwrap().lanes[0].id;
+        Op::InsertItem { lane, item: Item::click(pattern, 0.0, 8.0) }.apply(&mut doc.project).unwrap();
+        let mut engine = doc.engine();
+        engine.play();
+        engine.advance_heard(8.0)
+    };
+    // The pitch of a click by its zero crossings upwards, over its loud first 10 ms.
+    let hz = |x: &[f32], at: f64| {
+        let from = (at * RATE as f64) as usize;
+        let to = from + RATE as usize / 100;
+        let ups: Vec<f64> = (from..to)
+            .filter(|i| x[*i] <= 0.0 && x[*i + 1] > 0.0)
+            .map(|i| i as f64 + x[i] as f64 / (x[i] - x[i + 1]) as f64)
+            .collect();
+        (ups.len() - 1) as f64 * RATE as f64 / (ups[ups.len() - 1] - ups[0])
+    };
+    let beep = render(ClickSound::Beep, true);
+    let heard = mono(&beep);
+    for (n, pitch) in tune.iter().flatten().enumerate() {
+        let (want, got) = (1000.0 * (*pitch as f64 / 12.0).exp2(), hz(&heard, n as f64 * 0.5));
+        assert!((got / want - 1.0).abs() < 0.02, "click {n}: {got:.0} Hz, not {want:.0}");
+    }
+    hear("click_pitches", "beep", &beep, RATE);
+    hear("click_pitches", "block", &render(ClickSound::Block, true), RATE);
+    hear("click_pitches", "rim", &render(ClickSound::Rim, true), RATE);
+    // Without pitches an accent is a fifth up, as it always was.
+    let plain = mono(&render(ClickSound::Beep, false));
+    assert!((hz(&plain, 0.0) / 1500.0 - 1.0).abs() < 0.02 && (hz(&plain, 0.5) / 1000.0 - 1.0).abs() < 0.02);
+}
+
+#[test]
+fn a_click_sounded_from_the_window_is_heard_once_while_the_transport_stands() {
+    let mut doc = Doc::of(vec![0.0; 100]);
+    doc.track(None, false, |_| {});
+    let mut engine = doc.engine();
+    engine.advance_heard(0.1);
+    engine.try_click(ClickSound::Beep, Some(12), 0.6, -6.0);
+    let heard = mono(&engine.advance_heard(0.5));
+    let last = heard.iter().rposition(|x| *x != 0.0).expect("nothing was heard");
+    let first = heard.iter().position(|x| *x != 0.0).unwrap();
+    assert!((0.02..0.031).contains(&((last - first) as f64 / RATE as f64)), "one click of 30 ms");
+    let peak = heard.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    assert!((peak - 0.55 * 0.6 * 0.501).abs() < 0.01, "{peak}");
+    assert!(!engine.playing());
+}

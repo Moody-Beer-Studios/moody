@@ -84,6 +84,8 @@ pub(crate) enum Target {
     GlobalLanes,
     /// The top bar's click button.
     Click,
+    /// A bar of the click's bars, counted from 1.
+    ClickBar(u32),
     /// The Editor's Grid button: its values and divisions, ticked (`App::grid_lines`).
     EditorGrid,
     /// The Editor's channel button: All channels, those the item uses, moving notes to
@@ -293,6 +295,7 @@ const KEY: &[&str] = &["key.set", "key.move", "key.remove"];
 const KEY_LANE: &[&str] = &["key.set"];
 const TEMPO_LANE: &[&str] = &["tempo.set", "-", "click.toggle", "click.add_region"];
 const CLICK: &[&str] = &["click.panel"];
+const CLICK_BAR: &[&str] = &["click.spread_bar", "click.reset_pitches", "-", "click.reset_bar"];
 const EMPTY_LANE: &[&str] = &[
     "select.all_items",
     "range.from_selection",
@@ -522,6 +525,7 @@ impl Target {
             | Target::Loading
             | Target::Costs => &[],
             Target::Click => CLICK,
+            Target::ClickBar(_) => CLICK_BAR,
         }
     }
 
@@ -536,7 +540,9 @@ impl Target {
             Target::TakeLane(id) => json!({ "lane": id.to_string() }),
             Target::Section(id) => json!({ "id": id.to_string(), "section": id.to_string(), "on": "section" }),
             Target::Marker(id) => json!({ "id": id.to_string() }),
-            Target::Tempo(bar) | Target::Signature(bar) | Target::Key(bar) => json!({ "at_bar": bar, "from_bar": bar }),
+            Target::Tempo(bar) | Target::Signature(bar) | Target::Key(bar) | Target::ClickBar(bar) => {
+                json!({ "at_bar": bar, "from_bar": bar })
+            }
             Target::CommentsLane => json!({ "on": "here" }),
             Target::Master => json!({ "track": "master", "only": false }),
             Target::Monitor => json!({ "track": "monitor", "only": false }),
