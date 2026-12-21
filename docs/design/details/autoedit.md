@@ -59,6 +59,7 @@ points always moves them by the first one's difference; a drag on the head's val
   `moody-ui/tests/it/window/automation.rs` (lift by a line and by the selection, handles, the typed value, the hover
   label; each looked at with `look_at`).
 
-## To build
-
-- The palette line *Set the value of the selected points…*, asking the value.
+- The palette line *Set the value of the selected points…* is the window's command `automation.set_selected_values`
+  (`commands.rs`, `App::set_selected_values`): it asks for `value`, filled in with the first selected point's
+  (`selected_value_text`, in `palette.rs`'s `ask`), and sets every row with selected points. It is in the Automation
+  menu, and a key bound to it in keymap.toml opens the palette asking.

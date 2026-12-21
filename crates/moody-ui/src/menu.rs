@@ -480,6 +480,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["automation.toggle"],
             &["automation.add", "automation.set_mode"],
             &["automation.clear_range", "automation.move_range"],
+            &[crate::commands::SET_POINT_VALUES],
         ],
     ),
     (
