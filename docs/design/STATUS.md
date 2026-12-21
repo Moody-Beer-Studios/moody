@@ -34,7 +34,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Items and their zones](details/items.md) | `#items` | Built | 68 |  |
 | [Recording](details/recording.md) | `#recording` | Built | 73 | The top bar saying the record state with a sign and a word (proposed). |
 | [Drop the take, record again](details/retry.md) | `#retry` | Not built |  | All of it, once Beer decides (proposal 2026-12-11). |
-| [Ruler and global lanes](details/ruler.md) | `#ruler` | Built | 214 |  |
+| [Ruler and global lanes](details/ruler.md) | `#ruler` | Built | 214, 333 |  |
 | [Take lanes and comps](details/takes.md) | `#takes` | Built |  |  |
 | [Zoom, scroll, follow](details/navigation.md) | `#navigation` | Built |  |  |
 | [Audio in the Editor](details/audio.md) | `#audio` | Built | 219 |  |
