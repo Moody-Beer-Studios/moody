@@ -1402,13 +1402,16 @@ impl App {
             (solo, "track.toggle_solo"),
             (layout.arm, "track.toggle_arm"),
             (layout.as_one, "track.toggle_edit_as_one"),
-            (layout.takes, "lanes.toggle"),
             (layout.monitor, "track.toggle_monitor"),
         ];
         for (rect, action) in named {
             if let Some(rect) = rect {
                 self.tip_of(pointer, rect, action);
             }
+        }
+        if let Some(rect) = layout.takes {
+            // T opens folders too, so it is another action's.
+            self.tip_or_key_of(pointer, rect, "lanes.toggle", "track.toggle_open");
         }
         let inside = self.frozen_in(track.id);
         if let Some(rect) = layout.freeze {
