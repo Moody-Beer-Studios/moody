@@ -1120,6 +1120,17 @@ marker (up to 20 ms, `local` on by default). Tests: a copy 1 234 samples late fo
 half a sample; wobbling hits pulled within 0.5 ms; a stray hit does not pull the offset; a
 group moves together; its own track and a track with nothing refused.
 
+**Done: the stretcher retuned (2026-12-21)**. Measured on Beer's guitar takes, a drum
+render and a band recording, the stretcher's own attack finder missed most hits (5 of the 16
+transients of a low guitar, 1 of 42 in 8 s of the band), and its ±6 ms search was too short
+for a guitar tuned down to A. Now: the transients of `moody-analysis` (found a chunk at a
+time by the engine, kept between plans, and the same for the halves of a split), grains of
+40 ms, a search of ±12 ms with a pull towards the map, and the first 20 ms after an attack at
+the source's speed. At ×1.25 the spectrum is 20 to 35 % nearer the source's on guitar, drums
+and band, and a synthetic bass wobbles by 0.05 dB (was 4.2); speech is about 10 % further
+off. Next, if wanted: a phase vocoder between the attacks for held chords (their partials
+still wobble by about 4 dB; a prototype had 2.3), which needs the sound made ahead and kept.
+
 **Known gaps (warp, quantize, align)**: WSOLA, not a phase vocoder: polyphonic material
 stretched far from 1 can warble, and a strong slow-down (toward ×2) can let a little of an
 attack sound early through the grain before a marker; a marker inside a held tone may make

@@ -1057,6 +1057,51 @@ fn a_sung_phrase_and_plucks_transposed_keep_their_length_and_do_not_click() {
     }
 }
 
+#[test]
+fn a_low_string_stretched_keeps_each_stroke_and_rings_without_a_wobble() {
+    use std::f64::consts::TAU;
+    // A guitar's string tuned down to A (55 Hz), struck every 0.6 s while it still rings.
+    let (rate, every) = (RATE as f64, 0.6);
+    let string = |t: f64| (1..16).map(|h| (TAU * 55.0 * h as f64 * t).sin() / h as f64).sum::<f64>() * 0.25;
+    let x: Vec<f32> = (0..(3.6 * rate) as usize)
+        .map(|i| {
+            let since = (i as f64 / rate) % every;
+            (string(since) * (-since * 1.5).exp()) as f32
+        })
+        .collect();
+    hear("listen-stretch", "low string", &stereo(&x), RATE);
+    for r in [0.8, 1.25, 1.5] {
+        let secs = 3.6 * r;
+        let mut doc = Doc::of(x.clone());
+        let track = doc.track(None, true, |_| {});
+        let mut item = doc.project.track(track).unwrap().lanes[0].items[0].clone();
+        item.len = secs;
+        item.warp = Warp(vec![WarpMarker { at: 0.0, src: 0.0 }, WarpMarker { at: secs, src: 3.6 }]);
+        Op::SetItem(item).apply(&mut doc.project).unwrap();
+        let mut engine = doc.engine();
+        engine.play();
+        let heard = engine.advance_heard(secs);
+        hear("listen-stretch", &format!("low string x{r}"), &heard, RATE);
+        let y = mono(&heard);
+        for n in 1..5 {
+            let stroke = n as f64 * every;
+            // The stroke as it was, to the bit, within a quarter of a millisecond of its place.
+            let (from, to) = ((stroke * rate).round() as usize, (stroke * r * rate).round() as usize);
+            let off = |to: usize| (8..900).map(|i| (y[to + i] - x[from + i]).abs()).fold(0.0, f32::max);
+            let worst = (to - 12..=to + 12).map(off).fold(f32::INFINITY, f32::min);
+            assert!(worst < 1e-6, "x{r}, stroke {n}: {worst} off the string's own");
+            // What rings on after it is as loud as the string was at that time, period by
+            // period: two grains out of step would cancel, and swell again.
+            let period = |x: &[f32], t: f64| rms_db(&x[(t * rate) as usize..((t + 2.0 / 55.0) * rate) as usize]);
+            for k in 1..10 {
+                let t = stroke + every * (0.15 + 0.07 * k as f64);
+                let off = period(&y, t * r) - period(&x, t);
+                assert!(off.abs() < 1.5, "x{r}, {t:.2} s: {off:.1} dB off the string");
+            }
+        }
+    }
+}
+
 /// Notes of `hz` at `at` seconds, each dying away in a tenth of a second, in `secs`.
 fn notes_at(hz: f64, secs: f64, at: &[f64]) -> Vec<f32> {
     let rate = RATE as f64;

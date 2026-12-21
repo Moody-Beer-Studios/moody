@@ -960,11 +960,14 @@ All editing is non-destructive: items are windows onto immutable source files.
 
   The stretcher is Moody's own (`moody-dsp` `stretch.rs`, behind the `Stretcher` trait):
   WSOLA, planned off the audio thread when the plan is compiled and cached between
-  compiles, then played statelessly, two grains of 24 ms overlapping at every output
+  compiles, then played statelessly, two grains of 40 ms overlapping at every output
   sample, so what is heard anywhere depends on that place alone (seeks, block sizes,
   renders, freeze and render in place hear the same samples; one setting for playback and
-  renders). Grains are held exactly to the map at its markers and at attacks it finds in
-  the source, which are played once, where the map puts them. An item whose map does not
+  renders). Grains are held exactly to the map at its markers and at the source's attacks
+  (the transients Moody finds at its default sensitivity), which are played once, where the
+  map puts them, and whose first 20 ms are played at the source's own speed: the sustain
+  after them takes up the stretch. Between them a grain slides up to 12 ms to line up with
+  its neighbours, which keeps notes down to about 42 Hz in phase. An item whose map does not
   stretch is not stretched at all: it plays as before, to the bit. Counterparts in an edit
   group share one plan, made from the sum of their files, so every mic is read at the same
   places and phase is kept; freeze and render in place take the group's other tracks
