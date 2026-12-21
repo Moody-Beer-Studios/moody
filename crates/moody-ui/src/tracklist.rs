@@ -12,6 +12,7 @@ use crate::gestures::tracklist as places;
 use crate::kit::{Icon, State};
 use crate::pointer::Part;
 use crate::scroll::Axis;
+use crate::timeline::EdgeScroll;
 use crate::timeline::header::{DropShown, HeaderDrop};
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Stroke, pos2, vec2};
 use moody_model::{SetId, TrackId};
@@ -65,6 +66,8 @@ pub(crate) struct RowHeld {
     rename: bool,
     /// Where the tracks would go if let go now.
     drop: Option<HeaderDrop>,
+    /// The drag scrolling the list at the zone's top and bottom.
+    edge: EdgeScroll,
 }
 
 /// How far a held row goes before it is a drag; how soon a second press renames.
@@ -235,6 +238,7 @@ impl App {
         // What it shows may have shrunk under the scroll: tracks deleted, a set less.
         let most = self.track_list_layout().map_or(0.0, |l| (l.height - rect.height()).max(0.0));
         self.track_list.scroll = self.track_list.scroll.min(most);
+        self.scroll_held_row(ui, &pointer, most);
         let Some(layout) = self.track_list_layout() else { return };
         // A press anywhere but in the filter leaves it, keeping what was typed.
         if pointer.pressed && self.track_list.filtering && !pointer.press().is_some_and(|p| layout.filter.contains(p)) {
@@ -253,12 +257,30 @@ impl App {
         self.draw_track_list(ui, &layout);
     }
 
+    /// A row dragged near or past the zone's top or bottom scrolls the list that way, as a
+    /// header's drag does the timeline: down as far as `most`, up to the first row and not on
+    /// to the chips above it.
+    fn scroll_held_row(&mut self, ui: &egui::Ui, pointer: &crate::pointer::Pointer, most: f32) {
+        let Some(layout) = self.track_list_layout() else { return };
+        let list = &mut self.track_list;
+        let Some(held) = list.held.as_mut().filter(|held| held.moved && pointer.down) else { return };
+        let (least, scroll) = ((layout.heading.top() - layout.title.top()).min(most), list.scroll);
+        let open =
+            |v: egui::Vec2| vec2(0.0, if (v.y < 0.0 && scroll > least) || (v.y > 0.0 && scroll < most) { v.y } else { 0.0 });
+        let Some((v, dt)) = held.edge.step(layout.rect, pointer.hover, pointer.now, false, true, open) else { return };
+        // It goes on while the pointer rests there, with no events to wake it.
+        ui.ctx().request_repaint();
+        list.scroll = (scroll + v.y * dt).clamp(least.min(scroll), most);
+    }
+
     /// A held row, each frame until it is let go: dragged, its track (or all the selected
     /// tracks, when it is one of them) goes where the header's drag would put them.
     fn hold_row(&mut self, mut held: RowHeld, pointer: &crate::pointer::Pointer, layout: &TrackListLayout) {
         let p = pointer.hover.unwrap_or(held.at);
         held.moved |= (p - held.at).length() > DRAG_START;
         if held.moved {
+            // Past the zone's top or bottom is the row in sight there, not one scrolled away.
+            let p = pos2(p.x, p.y.clamp(layout.rect.top(), layout.rect.bottom()));
             let rows: Vec<(TrackId, usize)> = layout.rows.iter().map(|row| (row.track, row.depth)).collect();
             let at = layout.rows.iter().position(|row| p.y < row.rect.bottom()).map(|n| {
                 let r = layout.rows[n].rect;
@@ -357,14 +379,16 @@ impl App {
         let plain = !mods.command && !mods.shift && !mods.alt;
         if self.track_list.clicked.take().is_some_and(|(last, at)| plain && last == track && now - at < DOUBLE) {
             self.did(places::ROW, Kind::Double);
-            self.track_list.held = Some(RowHeld { track, at: p, moved: false, rename: true, drop: None });
+            self.track_list.held =
+                Some(RowHeld { track, at: p, moved: false, rename: true, drop: None, edge: EdgeScroll::pressed_at(p) });
             return;
         }
         self.did(places::ROW, Kind::Click);
         if plain {
             self.track_list.clicked = Some((track, now));
         }
-        self.track_list.held = Some(RowHeld { track, at: p, moved: false, rename: false, drop: None });
+        self.track_list.held =
+            Some(RowHeld { track, at: p, moved: false, rename: false, drop: None, edge: EdgeScroll::pressed_at(p) });
         if mods.command {
             let tracks = &mut self.session.view_mut().selection.tracks;
             if !tracks.remove(&track) {
