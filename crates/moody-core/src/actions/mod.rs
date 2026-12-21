@@ -413,6 +413,7 @@ const ALSO: &[(&str, &str)] = &[
     ("automation.move_range", "shift automation, move envelope, range"),
     ("track.hide", "conceal, declutter, unclutter, visibility"),
     ("track.show", "unhide, reveal, bring back, hidden tracks, visibility"),
+    ("track.toggle_hidden", "conceal, unhide, reveal, eye, hide master, hide monitor, visibility"),
     ("track.show_only", "focus, hide others, hide the rest, visibility"),
     ("track.show_all", "unhide all, reveal, hidden tracks, visibility"),
     ("set.save", "visibility set, screenset, track view, store view, layout"),
