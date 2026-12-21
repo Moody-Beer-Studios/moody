@@ -128,6 +128,9 @@ pub struct TrackListLayout {
     /// A row for every track of the project, in the order of the tree; while the filter
     /// has text, for those whose name has it and the folders above them.
     pub rows: Vec<TrackListRow>,
+    /// Under them the master and the monitor by their ids (`visibility::ENDS`), each with its
+    /// eye, shown or not; the filter narrows them as it does the tracks.
+    pub ends: Vec<(&'static str, Rect, Rect)>,
     /// Where what it shows ends, unscrolled: more than the zone's height when it scrolls.
     pub height: f32,
 }
@@ -154,7 +157,9 @@ impl App {
         let project = self.session.project();
         let view = self.session.view();
         match chip {
-            TrackListChip::All => view.set_status(project).is_none() && view.hidden_tracks(project).is_empty(),
+            TrackListChip::All => {
+                view.set_status(project).is_none() && view.hidden_tracks(project).is_empty() && view.hidden_ends() == 0
+            }
             TrackListChip::Set(id) => view.set_status(project).is_some_and(|(set, _)| set.id == id),
             TrackListChip::Save => false,
         }
@@ -206,11 +211,18 @@ impl App {
             rows.push(TrackListRow { track: track.id, rect: row, eye, depth, shown: !out.contains(&track.id) });
             y += ROW_H;
         }
-        // Room to say that nothing has the filter's text.
-        if rows.is_empty() && !self.track_list.filter.is_empty() {
+        let typed = self.track_list.filter.text().trim().to_lowercase();
+        let mut ends = Vec::new();
+        for (id, _) in crate::visibility::ENDS.into_iter().filter(|(id, _)| id.contains(&typed)) {
+            let row = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), ROW_H));
+            ends.push((id, row, eye_of(row)));
             y += ROW_H;
         }
-        Some(TrackListLayout { rect, title, chips, filter, lanes_heading, lanes, heading, rows, height: y + PAD - top })
+        // Room to say that nothing has the filter's text.
+        if rows.is_empty() && ends.is_empty() && !self.track_list.filter.is_empty() {
+            y += ROW_H;
+        }
+        Some(TrackListLayout { rect, title, chips, filter, lanes_heading, lanes, heading, rows, ends, height: y + PAD - top })
     }
 
     /// The left zone, while the track list is shown: takes its pointer and draws it.
@@ -297,6 +309,11 @@ impl App {
     /// A right press on a shown row: the track's menu, as on its header, the track selected
     /// alone first when it was not selected.
     fn right_on_row(&mut self, layout: &TrackListLayout, p: Pos2) {
+        if let Some((id, _, _)) = layout.ends.iter().find(|(_, row, eye)| row.contains(p) && !eye.contains(p)) {
+            self.did(places::END_ROW, Kind::Right);
+            let target = if *id == "monitor" { crate::context::Target::Monitor } else { crate::context::Target::Master };
+            return self.open_context_on(p, target);
+        }
         let Some(row) = layout.rows.iter().find(|row| row.rect.contains(p) && !row.eye.contains(p) && row.shown) else { return };
         self.did(places::ROW, Kind::Right);
         if !self.session.view().selection.tracks.contains(&row.track) {
@@ -334,6 +351,11 @@ impl App {
         } else if let Some((lane, _, _)) = layout.lanes.iter().find(|(_, _, eye)| eye.contains(p)) {
             self.did(places::LANE_EYE, Kind::Click);
             self.toggle_lane(*lane);
+        } else if let Some((id, _, _)) = layout.ends.iter().find(|(_, _, eye)| eye.contains(p)) {
+            self.did(places::END_EYE, Kind::Click);
+            self.act("track.toggle_hidden", json!({ "track": id, "only": false }));
+        } else if layout.ends.iter().any(|(_, row, _)| row.contains(p)) {
+            self.press_on(places::END_ROW);
         } else if layout.filter.contains(p) {
             self.did(places::FILTER, Kind::Click);
             self.track_list.filtering = true;
@@ -500,6 +522,19 @@ impl App {
             }
             crate::kit::button::eye(&painter, t, row.eye, 14.0, row.shown, State::hovered(row.eye, self.track_list.hover));
         }
+        // The master and the monitor, a quiet bar where a track has its colour.
+        for (id, row, eye) in &layout.ends {
+            let shown = !self.end_hidden(id);
+            if over(*row) {
+                painter.rect_filled(*row, 0.0, t.button);
+            }
+            let bar = Rect::from_center_size(pos2(row.left() + 12.0, row.center().y), BAR);
+            painter.rect_filled(bar, 0.0, if shown { t.dim } else { t.line });
+            let name = crate::visibility::ENDS.iter().find(|(end, _)| end == id).map_or("", |(_, name)| name);
+            let ink = if shown { t.text } else { t.faint };
+            painter.text(pos2(bar.right() + 8.0, row.center().y), Align2::LEFT_CENTER, name, FontId::proportional(12.0), ink);
+            crate::kit::button::eye(&painter, t, *eye, 14.0, shown, State::hovered(*eye, self.track_list.hover));
+        }
         // Where a dragged row would go: a line between rows, set in to its depth, or the
         // folder it would go into, outlined.
         match self.track_list.held.as_ref().and_then(|held| held.drop.as_ref()).map(|drop| &drop.shown) {
@@ -517,7 +552,7 @@ impl App {
             }
             None => {}
         }
-        if layout.rows.is_empty() && !self.track_list.filter.is_empty() {
+        if layout.rows.is_empty() && layout.ends.is_empty() && !self.track_list.filter.is_empty() {
             let at = pos2(rect.left() + 10.0, head.bottom() + ROW_H * 0.5);
             let says = format!("No track's name has “{}”", self.track_list.filter.text());
             let galley = crate::scroll::fitted(&painter, &says, FontId::proportional(12.0), t.faint, rect.width() - 20.0);

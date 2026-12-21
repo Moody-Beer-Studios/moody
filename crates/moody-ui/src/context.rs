@@ -50,8 +50,10 @@ pub(crate) enum Target {
     EmptyLane,
     /// A mixer strip of a track, which is selected first, as a header is.
     Strip,
-    /// The master's strip.
+    /// The master's strip, or its row under the tracks.
     Master,
+    /// The monitor's row under the tracks.
+    Monitor,
     /// An fx and a send on a strip; a plug-in's fx offers its editor too.
     Fx(FxId),
     Plugin(FxId),
@@ -348,7 +350,22 @@ const FOOT: &[&str] = &["track.show_all", "track.show", "-", "set.recall", "set.
 /// After a line per lane, which `context_lines` puts first.
 const GLOBAL_LANES: &[&str] = &[crate::lanes::TOGGLE_ALL];
 const GAIN_LINE: &[&str] = &["item.clear_gain_line", "item.even_out_words"];
-const MASTER: &[&str] = &["master.set_gain", "fx.add", "track.set_output"];
+const MASTER: &[&str] = &["master.set_gain", "fx.add", "track.set_output", "-", TOGGLE_HIDDEN];
+const MONITOR: &[&str] = &[
+    "monitor.set_level",
+    "-",
+    "monitor.toggle_mute",
+    "monitor.toggle_dim",
+    "monitor.toggle_mono",
+    "monitor.toggle_swap",
+    "-",
+    "monitor.add_fx",
+    "monitor.toggle_fx_bypass",
+    "-",
+    TOGGLE_HIDDEN,
+];
+/// On the master and the monitor: hides or shows the row of that one under the tracks.
+const TOGGLE_HIDDEN: &str = "track.toggle_hidden";
 const FX: &[&str] = &[crate::mixer::OPEN_WINDOW, "fx.replace", "-", "fx.toggle_bypass", "-", "fx.remove"];
 const BOARD: &[&str] = &[
     crate::mixer::OPEN_WINDOW,
@@ -442,6 +459,7 @@ pub(crate) const LISTS: &[&[&str]] = &[
     EMPTY_LANE,
     STRIP,
     MASTER,
+    MONITOR,
     FX,
     PLUGIN,
     SEND,
@@ -475,6 +493,7 @@ impl Target {
             Target::EmptyLane => EMPTY_LANE,
             Target::Strip => STRIP,
             Target::Master => MASTER,
+            Target::Monitor => MONITOR,
             Target::Fx(_) => FX,
             Target::Plugin(_) => PLUGIN,
             Target::Board(_) => BOARD,
@@ -519,7 +538,8 @@ impl Target {
             Target::Marker(id) => json!({ "id": id.to_string() }),
             Target::Tempo(bar) | Target::Signature(bar) | Target::Key(bar) => json!({ "at_bar": bar, "from_bar": bar }),
             Target::CommentsLane => json!({ "on": "here" }),
-            Target::Master => json!({ "track": "master" }),
+            Target::Master => json!({ "track": "master", "only": false }),
+            Target::Monitor => json!({ "track": "monitor", "only": false }),
             Target::BoardValue(id, key) => json!({ "fx": id.to_string(), "key": key }),
             Target::Pad(id, pad) => json!({ "fx": id.to_string(), "pad": pad + 1 }),
             Target::Fx(id) | Target::Plugin(id) | Target::Board(id) => json!({ "fx": id.to_string() }),
@@ -641,6 +661,17 @@ impl App {
                 if let MenuItem::Action { id: "track.toggle_freeze", title, enabled, .. } = item {
                     (*title, *enabled) = (says.clone(), can && *enabled);
                 }
+            }
+        }
+        // So does the line that hides the master's or the monitor's row.
+        let end = match menu.target {
+            Target::Master => Some("master"),
+            Target::Monitor => Some("monitor"),
+            _ => None,
+        };
+        for (item, _) in &mut lines {
+            if let (Some(end), MenuItem::Action { id: TOGGLE_HIDDEN, title, .. }) = (end, item) {
+                *title = format!("{} {end} track", if self.end_hidden(end) { "Show" } else { "Hide" });
             }
         }
         // `⌃G` says what it will do.

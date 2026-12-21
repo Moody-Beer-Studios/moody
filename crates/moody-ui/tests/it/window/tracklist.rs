@@ -402,3 +402,28 @@ fn a_row_inside_a_folded_folder_is_selected_without_scrolling_or_unfolding() {
     assert_eq!(selected(&rig), [ids[1]].into());
     assert_eq!((shown(&rig), rig.app.layout().scroll_y), (rows, scroll));
 }
+
+#[test]
+fn the_master_and_the_monitor_end_the_list_with_an_eye_and_their_menus() {
+    let mut rig = tree("track-list-ends");
+    rig.key(Key::T, CTRL);
+    let ends = layout(&rig).ends;
+    assert_eq!(ends.iter().map(|(id, _, _)| *id).collect::<Vec<_>>(), ["master", "monitor"]);
+    assert_eq!(ends[0].1.top(), layout(&rig).rows[3].rect.bottom());
+    // Its eye hides the monitor's row, as the foot counts, and brings it back.
+    rig.click(ends[1].2.center(), NONE);
+    let pins = rig.app.layout().pinned.unwrap();
+    assert!(pins.master.is_some() && pins.monitor.is_none());
+    rig.look_at("list", layout(&rig).rect);
+    rig.click(ends[1].2.center(), NONE);
+    assert!(rig.app.layout().pinned.unwrap().monitor.is_some());
+    // A press on a row selects nothing; the right button opens its menu.
+    rig.click(ends[0].1.center(), NONE);
+    assert!(selected(&rig).is_empty());
+    rig.right_click(ends[1].1.center(), NONE);
+    rig.choose("Hide monitor track");
+    // All shows it again.
+    let all = layout(&rig).chips[0].2;
+    rig.click(all.center(), NONE);
+    assert!(rig.app.layout().pinned.unwrap().monitor.is_some());
+}

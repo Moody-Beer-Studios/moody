@@ -352,6 +352,7 @@ impl App {
             | Press::AutoValue { .. }
             | Press::HeaderEdge { .. }
             | Press::PinLevel(_)
+            | Press::PinGrip(_)
             | Press::TempoGrip { .. } => {}
         }
         self.remap_lane_drags(x);
