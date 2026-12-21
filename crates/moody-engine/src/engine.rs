@@ -328,6 +328,7 @@ impl Engine {
                 &mut self.touches,
                 &mut self.rack,
                 self.channels,
+                &[],
             ),
             None => Plan::empty(rate),
         })

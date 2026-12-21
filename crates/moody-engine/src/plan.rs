@@ -64,6 +64,9 @@ pub struct Plan {
     pub(crate) instruments: bool,
     /// How the tracks feed one another, for running them side by side.
     pub(crate) graph: Graph,
+    /// A render's stems without their fx (`Settings::stem_fx` off): the same graph with
+    /// the chains of those tracks bypassed but for their instruments (`Job::compile`).
+    pub(crate) dry: Option<Arc<Plan>>,
 }
 
 /// How the tracks of a plan feed one another, so that they can run on several threads
@@ -561,6 +564,7 @@ impl Plan {
             thru: false,
             instruments: false,
             graph: Graph::of(&[], 1),
+            dry: None,
         }
     }
 
@@ -627,6 +631,8 @@ struct Compiler<'a> {
     track: Option<TrackId>,
     /// The tracks inside frozen folders (`freeze::iced`): their way out goes nowhere.
     nowhere: Option<&'a std::collections::HashSet<TrackId>>,
+    /// Tracks whose fx are bypassed but for their instrument: stems without their fx.
+    dry: &'a [TrackId],
 }
 
 impl Compiler<'_> {
@@ -889,6 +895,7 @@ pub fn compile_with(
         &mut Touches::default(),
         &mut rack,
         None,
+        &[],
     )
 }
 
@@ -903,7 +910,23 @@ pub fn compile_in(
     rack: &mut Rack,
 ) -> Plan {
     let (meters, touches) = (&mut Meters::default(), &mut Touches::default());
-    compile_metered(project, media, rate, quality, kernels, None, &[], &[], meters, touches, rack, None)
+    compile_metered(project, media, rate, quality, kernels, None, &[], &[], meters, touches, rack, None, &[])
+}
+
+/// As `compile_in`, with the chains of the tracks of `dry` bypassed but for their
+/// instruments (the first fx that takes notes), and so without their latency: stems
+/// rendered without their fx, in time with the rest.
+pub fn compile_dry(
+    project: &Project,
+    media: &Media,
+    rate: f64,
+    quality: Quality,
+    kernels: &mut KernelCache,
+    rack: &mut Rack,
+    dry: &[TrackId],
+) -> Plan {
+    let (meters, touches) = (&mut Meters::default(), &mut Touches::default());
+    compile_metered(project, media, rate, quality, kernels, None, &[], &[], meters, touches, rack, None, dry)
 }
 
 /// As `compile_with`, with the tracks of `monitors` hearing the input (never in a render),
@@ -925,6 +948,7 @@ pub(crate) fn compile_metered(
     touches: &mut Touches,
     rack: &mut Rack,
     channels: Option<u16>,
+    dry: &[TrackId],
 ) -> Plan {
     meters.order.clear();
     rack.begin(rate);
@@ -951,11 +975,12 @@ pub(crate) fn compile_metered(
         partners,
         track: None,
         nowhere,
+        dry,
     };
     let mut plan = build(project, compiler, meters, &mut Lanes { touches, rate }, rack);
     plan.keys = project.props.keys.clone();
     // The monitor fx (X-8): the rack's own, never a render's.
-    plan.listen_fx = chain(rack, &rack.listen.clone(), false, 2, None).0;
+    plan.listen_fx = chain(rack, &rack.listen.clone(), false, false, 2, None).0;
     rack.end();
     // Forget the tracks that are gone.
     let Meters { by_id, order } = meters;
@@ -968,15 +993,18 @@ pub(crate) fn compile_metered(
 /// chain is bypassed, each slot as by its own switch: no latency, its tail faded out.
 /// With `auto`, its owner's automation, the lanes that play it and how late (frames) its
 /// signal reaches the chain: each fx's parameters are automated as the signal reaches it.
+/// With `dry` only its instrument, the first slot that takes notes, is not bypassed.
 fn chain(
     rack: &mut Rack,
     slots: &[FxSlot],
     off: bool,
+    dry: bool,
     channels: usize,
     mut auto: Option<(&Automation, &mut Lanes, usize)>,
 ) -> (Vec<PlanFx>, usize) {
     let mut latency = 0;
     let mut out = Vec::new();
+    let mut instrument = false;
     for slot in slots {
         let Some(made) = rack.fx(slot, channels) else { continue };
         let mut autos = Vec::new();
@@ -987,7 +1015,9 @@ fn chain(
                 autos.push(ParamAuto::new(id, lanes.curve(lane, *arrive + latency)));
             }
         }
-        let bypass = off || slot.bypass;
+        let played = made.notes && !instrument;
+        instrument |= made.notes;
+        let bypass = off || slot.bypass || (dry && !played);
         if !bypass {
             latency += made.latency;
         }
@@ -1057,7 +1087,10 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
         let auto = Some((&node.track.automation, &mut *lanes, arrive[i]));
         let (fx, latency) = match props.freeze {
             Some(_) => (Vec::new(), 0),
-            None => chain(rack, &props.fx, props.fx_bypass, props.format.channels(), auto),
+            None => {
+                let dry = compiler.dry.contains(&node.track.id);
+                chain(rack, &props.fx, props.fx_bypass, dry, props.format.channels(), auto)
+            }
         };
         leave[i] = arrive[i] + latency;
         chains[i] = Some((fx, latency));
@@ -1071,7 +1104,7 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
     let master_arrive = nodes.iter().enumerate().filter(|(_, n)| n.parent.is_none()).map(|(i, _)| leave[i]).max().unwrap_or(0);
     let master_auto = &project.props.master.automation;
     let (master_fx, master_latency) =
-        chain(rack, &project.props.master.fx, false, 2, Some((master_auto, &mut *lanes, master_arrive)));
+        chain(rack, &project.props.master.fx, false, false, 2, Some((master_auto, &mut *lanes, master_arrive)));
     // Top-level tracks with outputs of their own that the device has, and those outputs:
     // a bus each, after the master's, reached as late as the master's output so that
     // every output plays in time.
@@ -1207,5 +1240,6 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
         thru,
         instruments,
         graph,
+        dry: None,
     }
 }
