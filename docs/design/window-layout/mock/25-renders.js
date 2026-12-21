@@ -2,7 +2,8 @@
 // (On: as heard; Off: each stem without its track's fx, its instrument still playing) and Normalize (Off,
 // Peak, Loudness, with a target, each file or the stems as a set). Each written file shows its waveform, red
 // where it clips, with how loud it is; a job says how fast it renders (× real time) and how long it took. While it renders, the files' waveforms
-// draw in as they are written: they are its progress (Beer, 2026-12-10).
+// draw in as they are written: they are its progress (Beer, 2026-12-10). Where a file clips is red as it draws,
+// with a mark over it, and said under it with its times; the job's line counts the clips (Beer, 2026-12-21).
 'use strict';
 
 // its own styles, kept here so that the proposal is one file
@@ -17,23 +18,36 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 const RSET_PLUS = [['Stem fx', ['On', 'Off']], ['Normalize', ['Off', 'Peak', 'Loudness']]];
 const R_TARGET = { 1: ['−1.0 dBTP', 'the highest true peak'], 2: ['−14 LUFS', 'integrated loudness'] };
 
-// a file's waveform: 120 columns of peaks, from its name (the same file, the same picture), its highest at `tp` dB
-function rWave(name, tp, upto = 1) {
+// a file's waveform: 120 columns of peaks, from its name (the same file, the same picture), its highest at `tp` dB;
+// a column at 1 or over clipped
+function rCols(name, tp) {
   let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   const rnd = () => (h = (h * 1103515245 + 12345) >>> 0) / 4294967296;
   const n = 120, kind = /drum|kick|snare/i.test(name) ? 'hits' : /Vocal/.test(name) ? 'phrases' : 'steady';
   const cols = [];
   for (let i = 0; i < n; i++) {
     const x = i / n, env = x < .04 ? x / .04 : x > .9 ? Math.max(0, (1 - x) / .1) : 1; // in, the song, the tail
-    let p = kind === 'hits' ? (i % 6 === 0 ? .95 : .35 + rnd() * .25) : kind === 'phrases' ? ((Math.floor(x * 9) % 3 === 2) ? .06 : .45 + rnd() * .35) : .5 + rnd() * .25;
+    const p = kind === 'hits' ? (i % 6 === 0 ? .95 : .35 + rnd() * .25) : kind === 'phrases' ? ((Math.floor(x * 9) % 3 === 2) ? .06 : .45 + rnd() * .35) : .5 + rnd() * .25;
     cols.push(p * env);
   }
   const top = Math.max(...cols), peak = Math.pow(10, tp / 20);
-  cols.forEach((p, i) => { cols[i] = peak > 1 && i % 23 === 7 && p > .1 ? 1.05 : p / top * Math.min(peak, .97); });
+  return cols.map((p, i) => peak > 1 && i % 23 === 7 && p > .1 ? 1.05 : p / top * Math.min(peak, .97));
+}
+// where a file clipped, as the fraction of its length, up to `upto`
+const rClips = (name, tp, upto = 1) => rCols(name, tp).map((p, i) => [p, i / 120]).filter(([p, x]) => p >= 1 && x < upto).map(([, x]) => x);
+function rWave(name, tp, upto = 1) {
+  const cols = rCols(name, tp), n = cols.length;
   const H = 26, mid = H / 2, w = 300 / n;
   const bars = cols.map((p, i) => { if (i / n >= upto) return ''; const a = Math.min(1, p) * mid; const clip = p >= 1;
-    return `<rect x="${(i * w).toFixed(1)}" y="${(mid - a).toFixed(1)}" width="${(w * .8).toFixed(1)}" height="${Math.max(.6, 2 * a).toFixed(1)}" fill="${clip ? 'var(--clip)' : 'currentColor'}"/>`; }).join('');
+    return `<rect x="${(i * w).toFixed(1)}" y="${(mid - a).toFixed(1)}" width="${(w * .8).toFixed(1)}" height="${Math.max(.6, 2 * a).toFixed(1)}" fill="${clip ? 'var(--clip)' : 'currentColor'}"/>` +
+      (clip ? `<rect x="${(i * w - 1).toFixed(1)}" y="0" width="${(w * .8 + 2).toFixed(1)}" height="3" fill="var(--clip)"/>` : ''); }).join('');
   return `<svg class="rwave" viewBox="0 0 300 ${H}" preserveAspectRatio="none" aria-label="The file's waveform">${bars}<line x1="0" x2="300" y1="${mid}" y2="${mid}" stroke="currentColor" stroke-opacity=".25" stroke-width=".5"/>${upto < 1 ? `<line x1="${300 * upto}" x2="${300 * upto}" y1="0" y2="${H}" stroke="var(--text)" stroke-width="1"/>` : ''}</svg>`;
+}
+// "2 clips: 0:42, 1:10", red; nothing when it did not clip
+function rClipText(name, tp, upto, len = 214) {
+  const c = rClips(name, tp, upto); if (!c.length) return '';
+  const at = c.slice(0, 3).map(x => mss(x * len)).join(', ') + (c.length > 3 ? '…' : '');
+  return `<span class="bad" title="Clipped where the waveform is red">${c.length} clip${c.length === 1 ? '' : 's'}: ${at}</span>`;
 }
 
 function renderRenderPlus() {
@@ -56,10 +70,11 @@ function renderRenderPlus() {
      <div class="rrow"><span>Preset</span><div>${sbt('Load…', false, 'toast', 'Loads a render preset')}${sbt('Save as…', false, 'toast', 'Saves these settings as a preset')}</div></div>
      <button class="rgo" data-act="rgo" ${ok ? '' : 'aria-disabled="true"'}>Render ${ok} file${ok === 1 ? '' : 's'}</button>`;
   const job = j => {
-    const head = j.p >= 1 ? `done in ${j.secs.toFixed(1)} s · ${j.speed}× real time` : `${Math.round(j.p * 100)} % · ${j.speed}× real time`;
+    const clips = j.files.reduce((k, f) => k + rClips(f.n, f.tp, j.p >= 1 ? 1 : j.p).length, 0);
+    const head = (j.p >= 1 ? `done in ${j.secs.toFixed(1)} s · ${j.speed}× real time` : `${Math.round(j.p * 100)} % · ${j.speed}× real time`) + (clips ? ` · <span class="bad">${clips} clip${clips === 1 ? '' : 's'}</span>` : '');
     // the master and the stems of a range are one pass: their waveforms draw in together, as the progress
     const pass = j.p >= 1 ? 1 : j.p;
-    const files = j.files.map(f => `<div class="rdone"><div class="rfile"><i class="dot"></i><span class="nm">${esc(f.n)}</span>${pass >= 1 ? '<a data-act="toast" data-v="Reveals the file in the Finder">Reveal</a>' : ''}</div>${rWave(f.n, f.tp, pass)}<div class="rfile mono">${pass >= 1 ? `<span>${f.lufs}</span><span class="${f.tp > 0 ? 'bad' : ''}">${f.tp > 0 ? '+' : '−'}${Math.abs(f.tp).toFixed(1)} dBTP</span>${f.norm ? `<span style="color:var(--faint)">${f.norm}</span>` : ''}` : `<span style="color:var(--faint)">${mss(pass * 214)} of ${mss(214)}</span>`}</div></div>`).join('');
+    const files = j.files.map(f => `<div class="rdone"><div class="rfile"><i class="dot"></i><span class="nm">${esc(f.n)}</span>${pass >= 1 ? '<a data-act="toast" data-v="Reveals the file in the Finder">Reveal</a>' : ''}</div>${rWave(f.n, f.tp, pass)}<div class="rfile mono">${pass >= 1 ? `<span>${f.lufs}</span><span class="${f.tp > 0 ? 'bad' : ''}">${f.tp > 0 ? '+' : '−'}${Math.abs(f.tp).toFixed(1)} dBTP</span>${f.norm ? `<span style="color:var(--faint)">${f.norm}</span>` : ''}${rClipText(f.n, f.tp, 1)}` : `<span style="color:var(--faint)">${mss(pass * 214)} of ${mss(214)}</span>${rClipText(f.n, f.tp, pass)}`}</div></div>`).join('');
     return `<div style="margin-top:6px;display:grid;gap:3px"><div class="rfile"><span class="nm" style="color:var(--dim)">Job ${j.id}</span><span>${head}</span>${j.p < 1 ? `<a data-act="rcancel" data-v="${j.id}">Cancel</a>` : ''}</div>${files}</div>`;
   };
   const out = `<div>Into <span style="color:var(--text)">~/Music/Moody/Idea/Renders</span></div>${names.map(n => `<div class="rfile"><span class="nm" style="color:${n.why ? 'var(--armed)' : ''}">${esc(n.name)}</span>${n.why ? `<span style="color:var(--armed)">${n.why}</span>` : ''}</div>`).join('')}

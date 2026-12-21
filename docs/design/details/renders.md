@@ -1,6 +1,6 @@
 # Render: dry stems, normalize, the file you made
 
-`#renders` on the design page, a proposal (2026-12-10). Beer, rendering stems: no way to choose fx on or
+`#renders` on the design page, decided 2026-12-21 (proposed 2026-12-10). Beer, rendering stems: no way to choose fx on or
 off for stems; is it only 1×; REAPER shows the rendered waveform; a normalize control would help.
 
 **Speed (engine, built 2026-12-10).** A render never waited for real time: the graph runs block after block
@@ -31,6 +31,9 @@ the efficiency cores. They now run user-initiated, still below the window and fa
   with `Progress`), a line at the edge, the time written under it; files of later passes wait with their
   names only. The job's line keeps the percentage. The master and stems of a range draw in together, since
   one pass writes them.
+- **Clips while it renders** (Beer, 2026-12-21): a column of the waveform whose peak reaches 0 dBFS draws
+  red with a 3 px mark over it, the file's line names the clips (*2 clips: 0:12, 1:34*, three times at most,
+  a clip being a run of clipped columns), and the job's line counts them over all its files.
 - **A job's speed**: its line reads *45 % · 26× real time* while it runs and *done in 7.4 s · 27× real time*
   after (seconds of sound written a second, over all its files).
 
