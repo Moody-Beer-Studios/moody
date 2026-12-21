@@ -687,7 +687,9 @@ impl App {
     /// not move, or would put a track inside itself.
     fn header_drop(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)], dragged: &[TrackId]) -> Option<HeaderDrop> {
         // Under the lanes are the pinned rows: a track let go there goes to the end of the
-        // list, never to a row scrolled beneath them.
+        // list, never to a row scrolled beneath them. Above the lanes is the first row in sight,
+        // not one scrolled out of it.
+        let p = pos2(p.x, p.y.max(lanes.top()));
         let row = if p.y >= lanes.bottom() { rows.len() } else { self.row_at_y(lanes, p.y) };
         let at = rows.get(row).map(|_| {
             let (y0, y1) = self.row_span(lanes, row);

@@ -36,7 +36,7 @@ pub(crate) use auto::AUTO_GESTURES;
 pub use auto::{AutoRowLayout, Handle as AutoHandle, ShapeBox};
 pub use autohead::AutoAddLayout;
 pub(crate) use autohead::SubRow;
-pub(crate) use camera::{DragView, PAGE_AFTER_DRAG};
+pub(crate) use camera::{DragView, EdgeScroll, PAGE_AFTER_DRAG};
 pub(crate) use header::chain_of;
 pub use header::{HeaderLayout, Routed};
 pub(crate) use overview::own_drop;
