@@ -434,6 +434,9 @@ pub struct App {
     pub(crate) pin_click: crate::panel::DoubleClick<bool>,
     /// Whether the pinned level held has been dragged: the monitor's has no preview to say so.
     pub(crate) pin_moved: bool,
+    /// The upper edge of a pinned row last pressed: a second press soon after puts its
+    /// height back.
+    pub(crate) pin_grip_click: crate::panel::DoubleClick<bool>,
     /// When the tempo in the top bar was tapped, in window time: the last eight of a run.
     taps: Vec<f64>,
     /// The top bar: where it was laid out, the position typed, which is in front.
@@ -583,6 +586,11 @@ pub struct App {
     /// their lower edge. View state, kept as the tracks' heights are.
     pub(crate) auto_h: BTreeMap<moody_model::AutoId, f32>,
     pub(crate) take_h: BTreeMap<moody_model::LaneId, f32>,
+    /// The heights of their own of the master's and the monitor's pinned rows, in points, set
+    /// by dragging their upper edge; and the one a drag asked for (which row, how high),
+    /// taken at the start of the next frame as `header_w_dragged` is.
+    pub(crate) pin_h: [Option<f32>; 2],
+    pub(crate) pin_h_dragged: Option<(usize, Option<f32>)>,
     /// How wide the track headers are, set by dragging their right edge. View state too.
     pub(crate) header_w: f32,
     /// The width a drag of the headers' edge asked for, taken at the start of the next
@@ -791,6 +799,7 @@ impl App {
             below_click: Default::default(),
             pin_click: Default::default(),
             pin_moved: false,
+            pin_grip_click: Default::default(),
             taps: Vec::new(),
             top: Default::default(),
             hand: Default::default(),
@@ -856,6 +865,8 @@ impl App {
             track_scale: BTreeMap::new(),
             auto_h: BTreeMap::new(),
             take_h: BTreeMap::new(),
+            pin_h: [None; 2],
+            pin_h_dragged: None,
             header_w: crate::timeline::HEADER_W,
             header_w_dragged: None,
             edge_click: None,

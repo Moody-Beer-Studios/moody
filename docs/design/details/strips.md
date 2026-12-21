@@ -577,8 +577,18 @@ them."
   tracks' height against what is left, so the last track comes clear of them. The wheel over them scrolls the
   tracks.
 - **Height**: 48 each (`PIN_H`) while the tracks' common height is 48 or more, 24 (`PIN_LOW`) while it is
-  lower; not dragged. In a timeline too short to leave the tracks 72 points (`LEAST_LANES`) they are 24, and
-  then gone.
+  lower, until a row has a height of its own (`App::pin_h`, kept with the view): its upper edge is dragged
+  (the line over it and its highest 4 points, 24 to 520 points, landing on 24, 48 and 68), each row alone, and
+  a double click there puts it back (2026-12-21, Beer: "I can't resize the monitor/master tracks at the bottom
+  individually"). It is the upper edge, not the lower as a track's, because the rows stand on the timeline's
+  end. In a timeline too short to leave the tracks 72 points (`LEAST_LANES`) the higher row gives way first,
+  down to 48, then both are 24, and then gone.
+- **Hidden** each on its own (2026-12-21, Beer): *Hide master track* and *Hide monitor track* at the end of the
+  menu a right click on the row opens (the master's from its strip in the mixer too, *Show* while it is
+  hidden), or their eyes at the end of the track list. It is `track.toggle_hidden` with `master` or `monitor`
+  for the track, view state in `View::master_hidden` and `monitor_hidden`. The foot counts them in *n hidden*
+  and its click, or ⌃0, shows them again; sets and *Show only* leave them alone. The mixer's strips stay. With
+  the monitor muted out of sight the foot says *monitor muted*.
 - **A row is a header in the tracks' columns** (`header_layout` gives them), as wide as the headers and
   following their width: the name in the bold, where a track's is, with the room of the letters it lacks; the
   level block in the tracks' level column; line 2 from where a track's begins. The ground is a folder's
@@ -595,8 +605,7 @@ them."
   is its level on one empty rail (`set_monitor`; kept at the release). *M* in the tracks' M column is its Mute;
   *Dim*, *Mono* and *Swap* are words on line 2, each on a faint ground, lit while on (`monitor.toggle_*`). A
   row of 24 has the name, Mute and the level alone. Its fx are not in the row: they stay on its strip.
-- **Not tracks**: a press on a name or the ground selects nothing and renames nothing; they are not in the
-  track list, not hidden, not counted in *n hidden*; nothing is dropped on them, and a track dragged onto them
+- **Not tracks**: a press on a name or the ground selects nothing and renames nothing; nothing is dropped on them, and a track dragged onto them
   lands at the end of the list. Every press from the line down is theirs (`press_pinned`), so a header or an
   item scrolled beneath takes none, and no tooltip of a button beneath shows.
 - **The lane side** is ground alone, a step darker than the lanes (`lane` at 0.55 over `bg`): no items, no
@@ -604,8 +613,8 @@ them."
 - The headers' width is taken hold of beside them as beside the tracks; the grip runs to the timeline's end.
 - The mixer panel and its strips are as they were.
 - Gestures: `gestures/headers.rs`, places `PIN_MASTER`, `PIN_MASTER_LEVEL`, `PIN_MASTER_FX`, `PIN_MONITOR`,
-  `PIN_MONITOR_LEVEL`, `PIN_MONITOR_BUTTON`, `PIN_LANES`.
-- In the code: `timeline/pinned.rs` (`PinnedLayout`, `PinnedRow`, `pinned_layout`, `pinned_height`,
+  `PIN_MONITOR_LEVEL`, `PIN_MONITOR_BUTTON`, `PIN_GRIP`, `PIN_LANES`; `gestures/tracklist.rs`, `END_EYE`, `END_ROW`.
+- In the code: `timeline/pinned.rs` (`PinnedLayout`, `PinnedRow`, `pinned_layout`, `pinned_heights`, `drag_pinned_grip`,
   `press_pinned`, `drag_pinned`, `release_pinned`, `pinned_escape`, `right_on_pinned`, `draw_pinned`, `PIN_H`,
   `PIN_LOW`, `LEAST_LANES`); `timeline/mod.rs` (`Frame::below`, `pointer_below`, `Press::PinLevel`, the lanes'
   bottom), `timeline/input.rs` (`PRESS_ORDER`), `timeline/header.rs` (`edge_at`, `header_drop`), `fxlist.rs`

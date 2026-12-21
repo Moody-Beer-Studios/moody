@@ -62,6 +62,11 @@ pub(crate) const THREE_LINES: f32 = 68.0;
 /// and three whole lines.
 const SNAPS: [f32; 3] = [24.0, 48.0, 68.0];
 const SNAP: f32 = 6.0;
+
+/// `h`, or the height of one, two or three whole lines when it is near one.
+pub(super) fn snapped(h: f32) -> f32 {
+    SNAPS.into_iter().find(|snap| (h - snap).abs() < SNAP).unwrap_or(h)
+}
 /// From the level's left edge to where line 1's last control and the lines of buttons end,
 /// and from the level's right edge to the header's.
 const BEFORE_LEVEL: f32 = 6.0;
@@ -640,7 +645,7 @@ impl App {
         // Near the default it lands on it, and the tracks have no height of their own; near
         // one, two and three whole lines it lands on those.
         let default = (h - self.track_h).abs() < 2.0;
-        let h = SNAPS.into_iter().find(|snap| (h - snap).abs() < SNAP).unwrap_or(h);
+        let h = snapped(h);
         for id in tracks {
             match default {
                 true => self.track_scale.remove(&id),

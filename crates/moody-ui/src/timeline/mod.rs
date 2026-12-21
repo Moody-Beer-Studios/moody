@@ -174,6 +174,8 @@ pub(crate) enum Press {
     },
     /// A drag of the level block of the master's or the monitor's pinned row.
     PinLevel(pinned::PinLevel),
+    /// A drag of the upper edge of one of those rows, which sets its height.
+    PinGrip(pinned::PinGrip),
     /// A drag of the headers' right edge: `at` is where the press was and `base` how wide
     /// the headers were then, which Escape puts back.
     HeaderEdge {
@@ -472,6 +474,9 @@ impl App {
     fn begin_frame(&mut self, window: Rect, rect: Rect) -> Frame {
         if let Some(w) = self.header_w_dragged.take() {
             self.header_w = w;
+        }
+        if let Some((row, h)) = self.pin_h_dragged.take() {
+            self.pin_h[row] = h;
         }
         // The tracks' lanes end where the pinned rows begin, and the foot under those.
         let lanes = Rect::from_min_max(
