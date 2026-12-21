@@ -54,7 +54,10 @@ use zones::Hit;
 pub(crate) use header::{HEADER_W, MAX_HEADER_W, MIN_HEADER_W};
 /// How far up from the foot of a track's header its grip for the height reaches.
 const GRIP: f32 = 4.0;
-pub(crate) const RULER_H: f32 = 28.0;
+pub(crate) const RULER_H: f32 = 22.0;
+/// Where the range's band is in the ruler, from its top: under the numbers and the marks.
+const BAND_TOP: f32 = 10.0;
+const BAND_BOTTOM: f32 = RULER_H - 1.0;
 
 /// What letting go of a press that never became a drag does to the selection.
 #[derive(Clone, Copy, Debug, PartialEq)]
