@@ -50,7 +50,7 @@ impl Sweep<'_> {
                 if m.slot != NO_SLOT
                     && let Some(q) = self.q.as_deref_mut()
                 {
-                    q[usize::from(m.slot)] = slope;
+                    q[usize::from(m.slot)] = slope * m.pair;
                 }
             }
             sum += m.x * m.bridge;
@@ -126,6 +126,8 @@ struct Mode {
     slot: u16,
     /// Converts x to the wire's slope at the bridge: (n pi / L) / (sqrt(m) omega).
     slope: f64,
+    /// SCRATCH: weight of the mode in the pair sums (PIANO_PAIRW: the table's gain counts as the wire's own motion).
+    pair: f64,
 }
 
 /// What a strike needs to re-voice a mode; kept apart from the state the sample loop walks.
@@ -215,6 +217,8 @@ pub(crate) struct Course {
     long: Vec<Longitudinal>,
     long_out: f64,
     long_base: f64,
+    /// SCRATCH: weight of the resonant part of the longitudinal force.
+    long_res: f64,
     long_active: bool,
     hp: [f64; 2],
     hp_coef: f64,
@@ -278,6 +282,12 @@ impl Course {
         let tension = design.tension_n;
         let pi_l = PI / design.length_m;
         let mut pickups = vec![];
+        let pair_w = std::env::var("PIANO_PAIRW").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.);
+        let pair_ref = {
+            let mut g: Vec<f64> = (1..=144).filter(|&n| design.partial_hz(n) < 3000.).filter_map(|n| scratch_table(design.midi, n)).map(|t| t[0]).collect();
+            g.sort_by(f64::total_cmp);
+            g.get(g.len() / 2).copied().unwrap_or(0.)
+        };
         for n in 1..=144 {
             let freq = design.partial_hz(n);
             if freq > 14500. {
@@ -353,10 +363,11 @@ impl Course {
                     _ => loss,
                 };
                 // With the table the two stages stay in step: apart in pitch they would cancel where they cross.
-                let split = if lateral && tab.is_none() { split_scale * (0.68 + 0.05 * k.sin()) * (1731. / f).min(4.0) } else { 0. };
+                let split_amount = if tab.is_none() { 1. } else { std::env::var("PIANO_SPLIT").ok().and_then(|v| v.parse().ok()).unwrap_or(0.) };
+                let split = if lateral { split_amount * split_scale * (0.68 + 0.05 * k.sin()) * (1731. / f).min(4.0) } else { 0. };
                 for (j, dev) in deviations.iter().take(design.wires).enumerate() {
                     let nn = (n * n) as f64;
-                    let wire_b = if tab.is_some() { 1. } else { stiffness[j] };
+                    let wire_b = if tab.is_some() { 1. + (stiffness[j] - stiffness[..design.wires].iter().sum::<f64>() / design.wires as f64) * std::env::var("PIANO_WIREB").ok().and_then(|v| v.parse().ok()).unwrap_or(0.) } else { stiffness[j] };
                     let stiff = ((1. + b * wire_b * nn) / (1. + b * nn) * (1. + b) / (1. + b * wire_b)).sqrt();
                     let hz = freq * stiff * 2f64.powf((dev * width + split + cfg.unison * scatter[j]) / 1200.);
                     let reach = projection * (-0.5 * (a * footprint).powi(2)).exp() / mass.sqrt();
@@ -380,6 +391,7 @@ impl Course {
                     modes.push(Mode {
                         wire: j as u8,
                         slot: NO_SLOT,
+                        pair: tab.map_or(1., |t| 10f64.powf(pair_w * (t[0] - pair_ref).clamp(-30., 30.) / 20.)),
                         slope: n as f64 * pi_l / (mass.sqrt() * TAU * hz),
                         x: 0.,
                         v: 0.,
@@ -460,6 +472,7 @@ impl Course {
             long_out: cfg.longitudinal * 0.3 * per_slope * std::env::var(format!("PIANO_LONG{}", design.midi)).ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(1.),
             long_base: 0.3 * per_slope * std::env::var(format!("PIANO_LONG{}", design.midi)).ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(1.),
             long_active: false,
+            long_res: std::env::var("PIANO_LRES").ok().and_then(|v| v.parse().ok()).unwrap_or(1.),
             hp: [0.; 2],
             hp_coef: (-TAU * 35. * dt).exp(),
             duplex,
@@ -707,7 +720,7 @@ impl Course {
         self.damp_now = damper;
         if striking && self.kick_pending {
             self.kick_pending = false;
-            let blow = (self.hammer.speed / 2.546).max(0.).powf(2.5);
+            let blow = (self.hammer.speed / 2.546).max(0.).powf(std::env::var("PIANO_XEXP").ok().and_then(|v| v.parse().ok()).unwrap_or(2.5));
             for e in &mut self.extras {
                 e.v += e.kick * blow;
             }
@@ -846,7 +859,7 @@ impl Course {
             l.w = l.rot.c * l.w - l.rot.s * l.xi;
             l.xi = xi;
             // Only the dynamic part: the static part of every mode sums to the mean tension.
-            force += l.bridge * (l.xi - drive / (l.omega * l.omega));
+            force += self.long_res * l.bridge * (l.xi - drive / (l.omega * l.omega));
             energy += l.xi * l.xi + l.w * l.w;
         }
         self.long_active = energy > 1e-26;
