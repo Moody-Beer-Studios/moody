@@ -525,7 +525,7 @@ fn an_fx_is_removed_and_bypassed_from_its_context_menu() {
     assert_eq!(rig.selected_track_ids(), [rig.track_ids()[1]]);
     rig.key(Key::Escape, NONE);
     rig.right_click(rig.master().fader.center(), NONE);
-    assert_eq!(rig.menu_ids(), ["master.set_gain", "fx.add", "track.set_output"]);
+    assert_eq!(rig.menu_ids(), ["master.set_gain", "fx.add", "track.set_output", "track.toggle_hidden"]);
 }
 
 #[test]
@@ -798,7 +798,7 @@ fn escape_during_a_fader_drag_puts_the_gain_back_with_no_undo_step() {
     assert_eq!(rig.undo_title(), Some("Import audio".into()));
     // The master's name has the master's menu too.
     rig.right_click(rig.master().name.center(), NONE);
-    assert_eq!(rig.menu_ids(), ["master.set_gain", "fx.add", "track.set_output"]);
+    assert_eq!(rig.menu_ids(), ["master.set_gain", "fx.add", "track.set_output", "track.toggle_hidden"]);
 }
 
 #[test]

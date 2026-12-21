@@ -226,7 +226,9 @@ set is shown. It reads "3 hidden", then how many of them are armed (in the recor
 or soloed, which would otherwise surprise, and "Show all" at the right; a click anywhere on
 it shows all. With a set shown it has a second line above, the set's name, followed by
 "changed" once a track has been hidden or shown on top of it (or one added that the set
-does not name), so a long name never pushes the count out of sight. A right click offers
+does not name), so a long name never pushes the count out of sight. The master's and the
+monitor's rows under the tracks are hidden the same way, each on its own, and counted with
+the tracks. A right click offers
 show all, show a track, and the sets.
 
 ### Visibility sets
