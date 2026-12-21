@@ -1,6 +1,8 @@
 //! Moody's document model: the types a project is made of, their ids, the primitive edits
 //! that change them, and the text format they are stored in. No audio, no UI, no I/O.
 
+#![forbid(unsafe_code)]
+
 mod arrangement;
 pub mod automation;
 pub mod board;

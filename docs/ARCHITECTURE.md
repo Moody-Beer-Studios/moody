@@ -162,9 +162,12 @@ Decisions:
   are 32-bit floats in a file mapped into memory, a channel after the other, so that every
   reader (the resampler, a warp's grains, the tuner, the analysis) has a channel as one
   slice and reads anywhere in it; the system keeps resident only what is read. A mono
-  float WAV, as a mono take is recorded, is that already and is mapped as it lies. Anything
-  else (two channels frame by frame, samples as integers, MPEG audio) is decoded once
-  into the audio cache (§9) and that is mapped; opening the project again decodes nothing.
+  float WAV, as a mono take is recorded, is that already and is mapped as it lies when it
+  lies in the project's folder, which only Moody writes (S-2). One elsewhere (a REAPER
+  project's, opened in place) could be rewritten or cut short by another program while
+  mapped, which crashes the process, so it is treated as anything else: anything else (two
+  channels frame by frame, samples as integers, MPEG audio) is decoded once into the audio
+  cache (§9) and that is mapped; opening the project again decodes nothing.
   Twenty four-minute stereo files open in 1.6 s the first time and at once after that,
   with a few megabytes resident where decoding them held 1.9 GB. Sound made in memory (a
   generated one, a frozen file, a test's) is the same `Audio`. Not chosen: reading a

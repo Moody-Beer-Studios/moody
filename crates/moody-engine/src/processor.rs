@@ -2131,6 +2131,7 @@ unsafe fn run_track(index: usize, b: &Block, lane: &mut Lane) -> u64 {
     let kept = b.stems.iter().position(|s| *s == index);
     // SAFETY: the track's own bus, stem and slots, as the caller says.
     let (l, r) = unsafe { Mem::pair(b.mem.buses, index, n) };
+    // SAFETY: the track's own stem, as the caller says.
     let stem = || kept.map(|k| unsafe { Mem::pair(b.mem.stems, k, n) }).map(|(l, r)| (l, r, count));
     l.fill(0.0);
     r.fill(0.0);
@@ -2183,6 +2184,7 @@ unsafe fn run_track(index: usize, b: &Block, lane: &mut Lane) -> u64 {
         let notes = graph.midi[index].and_then(|k| {
             // SAFETY: gathered before the tracks ran, and only read since.
             let got = unsafe { *b.mem.counts.add(k) };
+            // SAFETY: as `got`: `got` events were gathered into this track's own stretch.
             let events = (got != EMPTY).then(|| unsafe { std::slice::from_raw_parts(b.mem.events.add(k * MOST_EVENTS), got) })?;
             Some((track.midi.as_ref()?.instrument?, events, from as u32))
         });
