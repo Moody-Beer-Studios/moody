@@ -37,7 +37,7 @@ pub use automation::{
     AutoLane, AutoMode, AutoOwner, AutoPoint, AutoTarget, Automation, FADER_FLOOR_DB, FADER_TOP_DB, Law, fader_db, fader_pos,
 };
 pub use board::{Board, Cable, Exposed, MidiCable, Node, Ports, ValueKey, Wire};
-pub use click::{BarClick, CLICK_LEVELS, Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
+pub use click::{BarClick, CLICK_LEVELS, Click, ClickPattern, ClickSound, MAX_CLICK_PITCH, MAX_SUBDIVISION, resplit};
 pub use comments::{
     ASSISTANT, ASSISTANT_NAME, Comments, Conversation, Event, Message, Proposal, Said, Target, What, mark_names, name_mark,
     named, pieces,

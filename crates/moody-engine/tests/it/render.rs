@@ -812,7 +812,7 @@ fn the_click_preset_renders_the_click_with_its_bars_even_when_the_click_is_muted
     let lane = song.project.track(click).unwrap().lanes[0].id;
     let mut pattern = ClickPattern::default();
     // The second bar (2 s to 4 s at 120 bpm) is silent.
-    pattern.set_bar(1, Some(BarClick { bar: 1, subdivision: 1, levels: vec![0.0; 4] }));
+    pattern.set_bar(1, Some(BarClick { bar: 1, subdivision: 1, levels: vec![0.0; 4], ..BarClick::default() }));
     Op::InsertItem { lane, item: Item::click(pattern, 0.0, 4.0) }.apply(&mut song.project).unwrap();
     let preset = Preset::builtins().into_iter().find(|p| p.name == "Click").unwrap();
     let cells = preset.cells_in(&song.scope(None)).unwrap();

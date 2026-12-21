@@ -1653,6 +1653,18 @@ impl Engine {
         self.control.send(Cmd::Try { track: crate::midi::track_key(track), bytes: [0x90 | (ch & 15), pitch & 127, vel], frames });
     }
 
+    /// Sounds one click, as its pitch is dragged in the click's bars: on the mix's outputs,
+    /// whatever the click track's fx and way out, and heard though it is muted (`C`).
+    /// Semitones from the sound's own pitch, None as an accent or a beat has it. Nothing
+    /// without a device.
+    pub fn try_click(&mut self, sound: moody_model::ClickSound, pitch: Option<i8>, level: f64, gain_db: f64) {
+        let Some(rate) = self.rate() else { return };
+        let voice = crate::click::Voice { sound, accent: level >= 1.0, pitch };
+        let gain = level as f32 * moody_dsp::db_to_gain(gain_db);
+        let samples = crate::click::synth(voice, rate as f64).iter().map(|x| x * gain).collect();
+        self.control.send(Cmd::TryClick(Arc::new(samples)));
+    }
+
     /// The MIDI ports there are, as last listed: none before `open_midi`.
     pub fn midi_ports(&self) -> &crate::midi_io::MidiPorts {
         &self.midi.ports
