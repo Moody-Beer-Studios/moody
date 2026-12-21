@@ -231,7 +231,7 @@ fn a_piano_track_shows_the_pianos_settings_as_rows() {
 /// Where white key `white` (from A0, 0 to 51) of a Piano's face in `view` is, low on the key
 /// where only the white keys are: the keys lie between a band for the dampers over them and
 /// one for the names under them.
-fn piano_white(view: eframe::egui::Rect, white: usize, part: f32) -> eframe::egui::Pos2 {
+pub(crate) fn piano_white(view: eframe::egui::Rect, white: usize, part: f32) -> eframe::egui::Pos2 {
     let (top, bottom) = (view.top() + 7.0, view.bottom() - 11.0);
     let w = view.width() / 52.0;
     eframe::egui::pos2(view.left() + (white as f32 + 0.5) * w, top + (bottom - top) * part)

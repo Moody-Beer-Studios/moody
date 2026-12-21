@@ -79,12 +79,12 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
     }
 }
 
-/// A parameter's value as a row shows it.
-pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String {
-    // Filters that are out of the way at the end of their range say so.
+/// Whether `value` puts a filter or a gate of a built-in out of the way, at the end of its
+/// range: its row says Off, and the site's tables.
+pub fn param_is_off(builtin: &str, desc: &ParamDesc, value: f64) -> bool {
     // A pedal board's node's value is named `n3.low_cut`: it reads as its own.
     let short = desc.name.split_once('.').map_or(desc.name, |(_, n)| n);
-    let off = match (builtin, short) {
+    match (builtin, short) {
         ("compressor", "sidechain_hp")
         | ("reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution", "low_cut")
         | ("delay" | "pitch_delay" | "reverse_delay" | "multi_tap", "low_cut")
@@ -96,8 +96,13 @@ pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String 
         | ("gate", "key_lp")
         | ("cab", "high_cut") => value >= desc.max - 0.5,
         _ => false,
-    };
-    if off {
+    }
+}
+
+/// A parameter's value as a row shows it.
+pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String {
+    let short = desc.name.split_once('.').map_or(desc.name, |(_, n)| n);
+    if param_is_off(builtin, desc, value) {
         return "Off".into();
     }
     match desc.unit {
