@@ -20,8 +20,23 @@ The work happens in this repository, which is private. Releases are published in
 one, [Moody-Beer-Studios/moody](https://github.com/Moody-Beer-Studios/moody), as one commit per
 release with no history before it. `tools/publish.sh` makes that commit from `git archive`,
 so what `.gitattributes` marks `export-ignore` (notes, the design workflow, the spikes) stays
-here, and it is written by GitHub's no-reply address. The public repository takes issues;
-its pull requests are switched off (Settings → General → Features).
+here, and it is written by GitHub's no-reply address. The public repository takes issues
+and pull requests (CONTRIBUTING.md); `publish.sh` also tags here, as `public/vX.Y.Z`, the
+commit each release came from.
+
+## Taking a pull request
+
+A pull request merged only in the public repository would be lost at the next release, which
+replaces its tree with this one's. So it comes here first:
+
+1. CI runs on it there (Linux and Windows; GitHub asks to approve the first run of someone new).
+2. `tools/take-pr.sh <number>` fetches it as patches (the public repository's object names are
+   SHA-256, these are SHA-1, so nothing can be fetched across), applies them, authors kept,
+   on a branch `public-pr/<number>` from the release it started from, and says whether that
+   merges into master cleanly. `--push` sends the branch to origin.
+3. A pull request of that branch into master, as any other: `tools/check.sh`, then merge.
+4. Squash-merge the public pull request, so its author sees it merged. The next release has
+   the same change, so nothing differs.
 
 The site (`site/`: the landing page and the user docs) goes with each release to a second
 public repository, `Moody-Beer-Studios/moody-beer-studios.github.io`, whose main branch Pages

@@ -14,8 +14,11 @@
 # repository, Moody-Beer-Studios/moody-beer-studios.github.io, served from its main branch at
 # https://moody-beer-studios.github.io/, with a commit only when it changed.
 #
+# Here it tags the commit public/vX, which tools/take-pr.sh starts a public pull request from.
+#
 # Without --push it stops before pushing and says how to look the commit over. With it, the
-# tag reaches the public repository and starts the Release workflow there (docs/RELEASING.md).
+# tag reaches the public repository and starts the Release workflow there (docs/RELEASING.md),
+# and public/vX reaches origin.
 set -euo pipefail
 
 commit=HEAD
@@ -79,6 +82,8 @@ message="Moody $version"
 
 as_publisher git -C "$work" commit --quiet --allow-empty -m "$message"
 as_publisher git -C "$work" tag -a "$tag" -m "Moody $version"
+# Here, the commit the release came from, where tools/take-pr.sh starts a public pull request.
+git tag -f "public/$tag" "$sha" >/dev/null
 
 # The site: what site/ holds at the commit, at the root of the Pages repository.
 site_work=target/publish-site
@@ -98,6 +103,7 @@ echo "Moody $version ($(git rev-parse --short "$sha")) is committed and tagged $
 if $push; then
     git -C "$work" push --quiet origin "$branch" "$tag"
     echo "Pushed to $public: the Release workflow there builds the packages into a draft release."
+    git push --quiet origin "public/$tag"
     if $site_changed; then
         git -C "$site_work" push --quiet origin "$branch"
         echo "Pushed the site to $site."

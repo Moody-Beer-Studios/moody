@@ -273,6 +273,10 @@ files to listen to. `cargo test -p moody-engine --test it listen::` writes them 
   `dep.workspace = true`, or `dep = { workspace = true, features = [..] }` for features of its
   own; never a version or a path in a crate's `Cargo.toml`.
 - Do not edit `docs/OBSERVATIONS.md`.
+- The public repository (Moody-Beer-Studios/moody) is written only by `tools/publish.sh`. A pull
+  request there comes here through `tools/take-pr.sh <number>` (docs/RELEASING.md), never by
+  merging it there first. Cloud sessions cannot reach that repository; the script runs on
+  Beer's Mac.
 - Commit messages end with a `Co-Authored-By:` line for the model that wrote the change. A
   subagent working under a Fable orchestrator uses `Co-Authored-By: Claude Fable 5.2
   <noreply@anthropic.com>`; an agent working on its own uses its own model's line.

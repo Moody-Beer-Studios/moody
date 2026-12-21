@@ -4,12 +4,17 @@
 # tools/check.sh before it is made, and a run is asked for only when another platform must be
 # seen. macOS runs only when asked: its minutes cost ten times Linux's.
 #
+# In the public repository (Moody-Beer-Studios/moody), where Actions minutes are free, a pull
+# request starts it too, on Linux and Windows: that is how an outside change is checked before
+# tools/take-pr.sh brings it here. Here a pull request starts a run whose job is skipped.
+#
 # A failed run keeps its logs and what the rig drew and wrote (target/tmp/look, target/tmp/listen)
 # as an artifact: how Windows draws a test's window, without a Windows machine.
 
 name: CI
 
 on:
+  pull_request:
   workflow_dispatch:
     inputs:
       macos:
@@ -38,6 +43,7 @@ env:
 jobs:
   check:
     name: ${{ matrix.name || 'macOS' }}
+    if: github.event_name == 'workflow_dispatch' || github.repository == 'Moody-Beer-Studios/moody'
     strategy:
       fail-fast: false
       matrix:
