@@ -838,9 +838,13 @@ impl App {
         let text = |at: egui::Pos2, align: Align2, text: &str, font: FontId, colour: Color32| {
             painter.text(at, align, text, font, colour)
         };
-        // The caret stands at `x`, as tall as the line `shown`.
+        // The caret stands at `x`, as tall as the line `shown`; none while the keys go to what
+        // lies over the palette.
+        let typing = self.above(crate::pointer::Part::Palette).is_none();
         let caret = |x: f32, shown: Rect| {
-            painter.line_segment([pos2(x, shown.top()), pos2(x, shown.bottom())], Stroke::new(1.0, t.accent))
+            if typing {
+                painter.line_segment([pos2(x, shown.top()), pos2(x, shown.bottom())], Stroke::new(1.0, t.accent));
+            }
         };
         let head = pos2(left + 14.0, top + QUERY_H * 0.5);
         painter.line_segment([pos2(left, top + QUERY_H), pos2(left + width, top + QUERY_H)], Stroke::new(1.0, t.line));

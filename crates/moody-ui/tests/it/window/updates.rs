@@ -206,6 +206,54 @@ fn the_first_start_after_an_update_shows_whats_changed_since_the_version_before(
 }
 
 #[test]
+fn whats_changed_has_the_wheel_the_press_and_the_keys_over_the_palette() {
+    let dir = folder("updates-over-palette");
+    let mut rig = Rig::open_with_files("updates-over-palette", vec![], None, Some("updates = \"never\"\n"));
+    rig.app.set_updates(Some(Updates { running: v("0.1.0-alpha.4"), ..updates(&dir, Some("0.0.1")) }));
+    rig.frame(vec![], NONE);
+    // The start asks which project to open once What's changed is up.
+    rig.app.run_menu("palette.open");
+    rig.frame(vec![], NONE);
+    rig.frame(vec![], NONE);
+    let layout = rig.app.news_layout().expect("What's changed opened by itself").clone();
+    let row = *rig.app.palette_rows().iter().find(|r| layout.body.contains(r.center())).expect("a row lies under the notes");
+    let heading = |rig: &Rig| {
+        let all = rig.texts();
+        all.iter().find(|(_, t)| t == "Moody 0.1.0-alpha.4").map(|(r, _)| r.top())
+    };
+    let before = heading(&rig).expect("the notes start with this version");
+    rig.look("over-palette");
+
+    rig.move_to(row.center(), NONE);
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -10.0),
+        modifiers: NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    };
+    rig.frame(vec![wheel], NONE);
+    rig.frame(vec![], NONE);
+    assert_eq!(heading(&rig), Some(before - 10.0), "the notes scroll");
+    assert_eq!(rig.app.palette_top(), Some(0), "the palette does not");
+
+    let selected = rig.app.palette_selected();
+    rig.click(row.center(), NONE);
+    rig.text("x");
+    rig.key(Key::ArrowDown, NONE);
+    assert!(rig.app.news_layout().is_some());
+    assert_eq!(rig.app.palette_field(), Some(("", 0)), "typing does not reach the palette");
+    assert_eq!(rig.app.palette_selected(), selected);
+
+    // Once it is closed the palette is there to choose from.
+    rig.key(Key::Escape, NONE);
+    assert!(rig.app.news_layout().is_none());
+    assert!(rig.app.palette().is_some(), "Escape closes What's changed alone");
+    rig.text("x");
+    assert_eq!(rig.app.palette_field(), Some(("x", 1)));
+}
+
+#[test]
 fn settings_updates_says_the_version_then_the_settings_then_the_last_look() {
     let dir = folder("updates-settings");
     let mut rig = Rig::open_with_files("updates-settings", vec![], None, Some("updates = \"never\"\n"));

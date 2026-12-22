@@ -284,8 +284,15 @@ impl App {
             }
         }
         self.update_keys(&mut events);
-        self.version_list_keys(&mut events);
-        if self.lane.editing() {
+        // What's changed lies over everything else, so its keys come first (`Part::News`).
+        let news = self.update_news_open();
+        if !news {
+            self.version_list_keys(&mut events);
+        }
+        if news {
+            self.held.clear();
+            self.news_input(&events);
+        } else if self.lane.editing() {
             self.held.clear();
             self.lane_edit_input(&events);
         } else if self.top.edit.is_some() {
@@ -327,9 +334,6 @@ impl App {
         } else if self.feedback.is_some() {
             self.held.clear();
             self.feedback_input(&events);
-        } else if self.update_news_open() {
-            self.held.clear();
-            self.news_input(&events);
         } else if self.context.is_some() {
             self.held.clear();
             self.context_input(&events);
