@@ -316,13 +316,13 @@ pub(crate) fn deselect_hidden(project: &Project, view: &mut View) {
 
 impl View {
     /// The tracks of `project` out of sight because they, or a folder above them, are
-    /// hidden, in display order: what the foot of the track list counts. Folding is not hiding.
+    /// hidden, in display order: what the track list counts. Folding is not hiding.
     pub fn hidden_tracks<'a>(&self, project: &'a Project) -> Vec<&'a Track> {
         let out = out_of_sight(project, &self.hidden);
         project.tracks_flat().into_iter().map(|(t, _)| t).filter(|t| out.contains(&t.id)).collect()
     }
 
-    /// How many of the master's and the monitor's rows are hidden, which the foot counts too.
+    /// How many of the master's and the monitor's rows are hidden.
     pub fn hidden_ends(&self) -> usize {
         usize::from(self.master_hidden) + usize::from(self.monitor_hidden)
     }

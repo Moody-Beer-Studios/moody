@@ -225,21 +225,3 @@ fn a_header_dragged_to_the_foot_and_the_top_of_the_lanes_scrolls_the_rows() {
     rig.release(top - vec2(0.0, 12.0), NONE);
     assert_eq!(rig.track_ids(), ids);
 }
-
-#[test]
-fn a_header_dragged_over_the_foot_scrolls_until_the_last_row_is_clear_of_it() {
-    let mut rig = many_tracks("edge-header-foot");
-    rig.click(rig.header(1, 0.5), NONE);
-    rig.app.session_mut().run("track.hide", serde_json::json!({})).unwrap();
-    rig.wait(0.1);
-    let foot = rig.app.layout().foot.expect("a track is hidden");
-    rig.press(rig.header(0, 0.5), NONE);
-    rig.move_to(rig.header(1, 0.5), NONE);
-    rig.move_to(pos2(rig.header(0, 0.5).x, foot.top() - 4.0), NONE);
-    rig.hold(5.0, NONE);
-    let end = rig.header(12, 1.0).y;
-    assert!(
-        (end - foot.top().min(rig.app.layout().lanes.bottom())).abs() < 1.0,
-        "the last row ends at {end}, the foot is {foot}"
-    );
-}

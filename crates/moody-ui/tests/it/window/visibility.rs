@@ -1,5 +1,5 @@
-//! Which tracks are shown (T-10, T-8): hiding from the header, the foot of the track list,
-//! visibility sets by key, palette and menu, the mixer following, and keeping it all.
+//! Which tracks are shown (T-10, T-8): hiding from the header and showing again from
+//! the track list, visibility sets by key, palette and menu, the mixer following, and keeping it all.
 
 use super::*;
 
@@ -9,19 +9,11 @@ fn rows(rig: &Rig) -> usize {
     rig.app.layout().rows.len()
 }
 
-fn foot(rig: &Rig) -> egui::Rect {
-    rig.app.layout().foot.expect("the foot of the track list is shown")
-}
-
-/// What the foot says, left of its "Show all", a line at a time: the set, then the count.
+/// The set shown, whether it is changed, and how many tracks are hidden.
 fn said(rig: &Rig) -> String {
-    let texts = rig.texts_in(foot(rig));
-    texts.into_iter().filter(|t| t != "Show all").collect::<Vec<_>>().join(" / ")
-}
-
-/// Whether the foot offers to show all.
-fn offers_all(rig: &Rig) -> bool {
-    rig.texts_in(foot(rig)).iter().any(|t| t == "Show all")
+    let (view, project) = (rig.app.session().view(), rig.app.session().project());
+    let set = view.set_status(project).map(|(set, same)| format!("{}{} / ", set.name, if same { "" } else { " · changed" }));
+    format!("{}{} hidden", set.unwrap_or_default(), view.hidden_tracks(project).len())
 }
 
 /// Selects the tracks on `rows` of the track list, as clicks on their headers do.
@@ -32,25 +24,22 @@ fn select_rows(rig: &mut Rig, rows: &[usize]) {
 }
 
 #[test]
-fn a_track_hidden_from_its_header_is_counted_at_the_foot_and_a_click_there_brings_it_back() {
+fn a_track_hidden_from_its_header_takes_no_room_and_its_eye_in_the_track_list_brings_it_back() {
     let mut rig = Rig::with_tracks("hide-header", &["a", "b", "c", "d"]);
     let ids = rig.track_ids();
-    assert_eq!(rig.app.layout().foot, None, "no foot while everything is shown");
+    let before = rig.app.layout();
     rig.right_click(rig.header(1, 0.5), NONE);
     rig.choose("Hide tracks");
     assert_eq!(rows(&rig), 3);
     assert!(!rig.app.session().view().selection.tracks.contains(&ids[1]), "a hidden track is not selected");
-    let foot = foot(&rig);
-    assert_eq!((said(&rig), offers_all(&rig)), ("1 hidden".into(), true));
-    // Pinned under the headers, at the bottom of the timeline, clear of the lanes: under the
-    // master's and the monitor's rows, where the lanes end.
-    let (lanes, pins) = (rig.app.layout().lanes, rig.app.layout().pinned.expect("the pinned rows").rect);
-    assert!(foot.right() < lanes.left() && foot.top() == pins.bottom() && pins.top() == lanes.bottom());
+    assert_eq!(said(&rig), "1 hidden");
+    let after = rig.app.layout();
+    assert_eq!((after.lanes, after.pinned), (before.lanes, before.pinned), "the lanes keep their room");
 
-    rig.click(foot.center(), NONE);
+    rig.key(Key::T, CTRL);
+    let eye = rig.app.track_list_layout().expect("the track list is shown").rows[1].eye;
+    rig.click(eye.center(), NONE);
     assert_eq!(rows(&rig), 4);
-    assert_eq!(rig.app.layout().foot, None);
-    assert!(rig.selected_track_ids().is_empty(), "the click selected nothing under the foot");
 }
 
 #[test]
@@ -70,12 +59,21 @@ fn keys_hide_the_selected_tracks_and_show_them_all() {
 }
 
 #[test]
-fn a_hidden_armed_track_is_said_at_the_foot() {
-    let mut rig = Rig::with_tracks("hide-armed", &["a", "b"]);
+fn a_hidden_track_that_is_armed_or_soloed_is_said_in_the_status_line() {
+    let mut rig = Rig::with_tracks("hide-armed", &["a", "b", "c"]);
     rig.toggle_arm(1);
+    assert!(!rig.shows("1 hidden track armed"), "its R is in sight");
     rig.on_track(1, "track.hide", serde_json::json!({}));
-    assert_eq!(said(&rig), "1 hidden · 1 armed");
+    assert!(rig.shows("1 hidden track armed"), "{:?}", rig.texts());
     assert!(rig.tracks()[1].props.armed, "it stays armed, and records");
+    for row in [1, 2] {
+        rig.on_track(row, "track.toggle_solo", serde_json::json!({}));
+    }
+    rig.on_track(2, "track.hide", serde_json::json!({}));
+    assert!(rig.shows("2 hidden tracks soloed"), "{:?}", rig.texts());
+    rig.app.session_mut().run("track.show_all", serde_json::json!({})).unwrap();
+    rig.frame(vec![], NONE);
+    assert!(!rig.texts().iter().any(|(_, t)| t.contains("hidden track")), "{:?}", rig.texts());
 }
 
 #[test]

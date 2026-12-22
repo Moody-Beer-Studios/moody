@@ -1554,9 +1554,6 @@ pub struct Layout {
     pub automation_adds: Vec<crate::timeline::AutoAddLayout>,
     /// Where each take row shown is, in the order of the tracks, the empty one left out.
     pub take_rows: Vec<crate::takes::TakeRowLayout>,
-    /// The foot of the track list, while tracks are hidden or a visibility set is shown
-    /// (T-10, T-8): a click on it shows them all.
-    pub foot: Option<egui::Rect>,
     /// The master's and the monitor's rows, pinned under the tracks' headers; none in a
     /// timeline too short for them.
     pub pinned: Option<crate::timeline::PinnedLayout>,

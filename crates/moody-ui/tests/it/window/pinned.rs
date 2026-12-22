@@ -203,19 +203,12 @@ fn the_monitor_s_row_switches_and_sets_the_level_of_this_machine_with_no_undo_st
 }
 
 #[test]
-fn the_foot_and_the_headers_width_are_as_they_were_beside_the_pinned_rows() {
-    let mut rig = Rig::with_tracks("pinned-foot", &["a", "b", "c"]);
+fn a_hidden_track_leaves_the_pinned_rows_alone_and_they_follow_the_headers_width() {
+    let mut rig = Rig::with_tracks("pinned-width", &["a", "b", "c"]);
     rig.select_no_tracks();
     let before = pinned(&rig);
-    assert!(rig.app.layout().foot.is_none());
-    // The foot counts the hidden track alone, under the pinned rows, which make room.
     rig.on_track(1, "track.hide", serde_json::json!({}));
-    let (pins, foot) = (pinned(&rig), rig.app.layout().foot.expect("a track is hidden"));
-    assert!(rig.texts_in(foot).iter().any(|t| t == "1 hidden"), "{:?}", rig.texts_in(foot));
-    assert_eq!((foot.top(), pins.rect.bottom()), (before.rect.bottom() - foot.height(), foot.top()));
-    assert_eq!(rig.app.layout().lanes.bottom(), pins.rect.top());
-    rig.click(foot.center(), NONE);
-    assert!(rig.app.layout().foot.is_none() && pinned(&rig) == before);
+    assert!(pinned(&rig) == before);
     // The headers' edge is taken hold of beside the pinned rows, and they follow the width.
     let width = rig.app.header_width();
     let edge = pos2(rig.app.layout().lanes.left() - 2.0, before.monitor.rect.center().y);
@@ -278,8 +271,9 @@ fn each_pinned_row_is_resized_alone_by_its_upper_edge() {
 }
 
 #[test]
-fn the_master_and_the_monitor_are_hidden_from_their_menus_and_shown_again_by_the_foot() {
+fn the_master_and_the_monitor_are_hidden_from_their_menus_and_shown_again_from_the_track_list() {
     let mut rig = Rig::with_tracks("pinned-hide", &["a", "b"]);
+    let bottom = pinned(&rig).rect.bottom();
     rig.right_click(pinned(&rig).monitor.name.center(), NONE);
     assert_eq!(rig.menu_ids().last(), Some(&"track.toggle_hidden"));
     rig.look("monitor-menu");
@@ -287,30 +281,29 @@ fn the_master_and_the_monitor_are_hidden_from_their_menus_and_shown_again_by_the
     rig.frame(vec![], NONE);
     assert_eq!(heights(&rig), [Some(48.0), None]);
     let layout = rig.app.layout();
-    let foot = layout.foot.expect("the foot counts it");
-    assert!(rig.texts_in(foot).iter().any(|t| t == "1 hidden"), "{:?}", rig.texts_in(foot));
-    assert_eq!(layout.pinned.unwrap().rect.bottom(), foot.top());
-    // Muted out of sight, the foot says why nothing is heard.
+    assert_eq!(layout.pinned.unwrap().rect.bottom(), bottom, "the master takes its place");
+    // Muted out of sight, the status line says why nothing is heard.
+    assert!(!rig.shows("monitor muted"));
     rig.palette("Mute the monitors or unmute them", &[]);
-    assert!(rig.texts_in(foot).iter().any(|t| t.contains("monitor muted")), "{:?}", rig.texts_in(foot));
+    assert!(rig.shows("monitor muted"), "{:?}", rig.texts());
     rig.right_click(layout.pinned.unwrap().master.unwrap().level.center(), NONE);
     rig.choose("Hide master track");
     rig.frame(vec![], NONE);
     let layout = rig.app.layout();
-    assert!(layout.pinned.is_none() && layout.lanes.bottom() == foot.top());
-    assert!(rig.texts_in(foot).iter().any(|t| t.starts_with("2 hidden")), "{:?}", rig.texts_in(foot));
+    assert!(layout.pinned.is_none() && layout.lanes.bottom() == bottom, "the lanes run to the end");
     rig.look("both-hidden");
-    // Beside the foot nothing is pressed.
-    rig.click(pos2(layout.lanes.center().x, foot.center().y), NONE);
-    // Kept with the project's view, and shown by a click on the foot.
+    // Kept with the project's view, and shown by their eyes in the track list.
     rig.app.write();
     rig.wait(0.5);
     rig.wait(1.5);
     let dir = rig.app.store().unwrap().dir().to_path_buf();
     let reopened = Rig::open("pinned-hide-reopened", vec![dir]);
     assert_eq!(heights(&reopened), [None; 2]);
-    rig.click(foot.center(), NONE);
+    rig.key(Key::T, CTRL);
+    for (_, _, eye) in rig.app.track_list_layout().unwrap().ends {
+        rig.click(eye.center(), NONE);
+    }
     rig.frame(vec![], NONE);
     assert_eq!(heights(&rig), [Some(48.0); 2]);
-    assert!(rig.app.layout().foot.is_none());
+    assert!(!rig.shows("monitor muted"), "its M is in sight again");
 }

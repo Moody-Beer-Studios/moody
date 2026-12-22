@@ -536,7 +536,7 @@ impl App {
 
     /// The headers' right edge when `p` is on it: the grip that sets their width, as high
     /// as the timeline: beside the ruler and the global lanes, the tracks' rows, the empty
-    /// space under the last of them, the pinned rows and the foot.
+    /// space under the last of them, and the pinned rows.
     pub(crate) fn edge_at(&self, lanes: Rect, p: Pos2) -> bool {
         let top = lanes.top() - super::RULER_H - self.global_h();
         p.x >= lanes.left() - EDGE && p.x < lanes.left() && p.y >= top && p.y < self.window.bottom()
@@ -1586,8 +1586,8 @@ impl App {
 }
 
 impl App {
-    /// The headers' right edge, lit from the ruler to the foot while the pointer is on it or
-    /// it is dragged.
+    /// The headers' right edge, lit from the ruler to the timeline's end while the pointer is on
+    /// it or it is dragged.
     pub(super) fn draw_header_edge(&self, painter: &egui::Painter, f: &Frame) {
         let held = matches!(self.press, Press::HeaderEdge { .. });
         let pointed = matches!(self.press, Press::None) && f.over.or(f.below).is_some_and(|p| self.edge_at(f.lanes, p));

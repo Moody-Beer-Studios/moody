@@ -14,7 +14,6 @@ mod camera;
 mod controllers;
 mod draw;
 pub(crate) mod fades;
-mod foot;
 mod ghost;
 pub(crate) mod header;
 mod input;
@@ -454,7 +453,7 @@ impl App {
         }
         self.lanes_pointer(ui.ctx(), f.lanes, f.over, f.pressed, f.down, f.released, f.snap, f.mods.alt, f.now);
         if let Some(p) = f.hover.filter(|p| (f.secondary || f.ctrl_click) && f.rect.contains(*p)) {
-            match p.y >= f.lanes.bottom() && !self.foot_rect().is_some_and(|foot| foot.contains(p)) {
+            match p.y >= f.lanes.bottom() {
                 true => self.right_on_pinned(p),
                 false => self.open_context_menu(p, f.snap),
             }
@@ -481,7 +480,7 @@ impl App {
         if let Some((row, h)) = self.pin_h_dragged.take() {
             self.pin_h[row] = h;
         }
-        // The tracks' lanes end where the pinned rows begin, and the foot under those.
+        // The tracks' lanes end where the pinned rows begin.
         let lanes = Rect::from_min_max(
             pos2(rect.left() + self.header_w, rect.top() + RULER_H + self.global_h()),
             pos2(rect.right(), rect.bottom() - self.pinned_height(rect)),
@@ -495,7 +494,7 @@ impl App {
         // What lies over the timeline (the palette, a menu) has the pointer while it is open.
         let mut pointer = self.pointer_in(Part::Timeline, rect);
         let Pointer { mods, hover, down, released, secondary, now, .. } = pointer;
-        // Under the lanes the pointer is on the pinned rows, the edge or the foot: not on
+        // Under the lanes the pointer is on the pinned rows or the edge: not on
         // a track scrolled beneath them. A drag from elsewhere goes on over them.
         let pointer_below = pointer;
         let below = pointer.over.filter(|p| p.y >= lanes.bottom() && matches!(self.press, Press::None));
