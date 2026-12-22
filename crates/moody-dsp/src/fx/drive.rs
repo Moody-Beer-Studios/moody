@@ -277,8 +277,8 @@ impl Drive {
         let curve = curve_of(self.kind, &|id| values[id as usize]);
         if curve.kind != self.curve.kind || curve.fold != self.curve.fold || curve.dead != self.curve.dead {
             // The integral the next sample is taken from is of the new curve.
-            for c in 0..2 {
-                self.last[c].1 = curve.integral(self.last[c].0);
+            for last in self.last.iter_mut() {
+                last.1 = curve.integral(last.0);
             }
         }
         self.curve = curve;
