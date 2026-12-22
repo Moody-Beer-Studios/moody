@@ -29,7 +29,7 @@
 //! | `State`, `Look` | `state.rs` | `mouse` | as built |
 //! | icon button, letter button (M S R ø F), icon with a label, a group's ground | `button.rs` | `mouse`, `top`, `headers` | as built |
 //! | chip, icon_chip (a word or a count on a ground) | `button.rs` | `headers` | ready to adopt: the headers that used them are gone |
-//! | a header's buttons: an icon, the input of an armed track, the automation's mode word, `+n`; the ground a group of them rests on (`Theme::head_group`) | `button.rs` | Track Headers Compared `#try`, refined in `docs/design/track-controls` | as built |
+//! | a header's buttons: an icon, the input of an armed track, there or not, the automation's mode word, `+n`; the ground a group of them rests on (`Theme::head_group`) | `button.rs` | Track Headers Compared `#try`, refined in `docs/design/track-controls` | as built |
 //! | the chain's switch: the dot beside a header's fx button, and with its word at the top of the fx list; the polarity's button of the io list | `button.rs` | Track Headers Compared `#try` | as built |
 //! | eye, fold triangle, count, close, window, cancel, bypass switch | `button.rs` | `hiding`, `takes`, `lower`, `plugins` | as built |
 //! | track chip (an fx window's bar: the track's dot and name) | `button.rs` | `plugins` | as built |

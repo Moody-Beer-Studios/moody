@@ -561,6 +561,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &[
                 "click.toggle",
                 "›Click",
+                "click.add_track",
                 "click.add_region",
                 "click.set_pattern",
                 "-",

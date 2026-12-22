@@ -442,7 +442,7 @@ pub(super) fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f
 }
 
 /// The input of an audio track as its header has room for it: "2", "7–8".
-fn input_short(input: Input) -> String {
+pub(crate) fn input_short(input: Input) -> String {
     match input.count {
         1 => input.first.to_string(),
         n => format!("{}–{}", input.first, input.first + n - 1),
@@ -1274,10 +1274,18 @@ impl App {
         // The pointer lifts a button only while nothing is held: not in passing with a drag.
         let pointer = d.f.hover.filter(|_| matches!(self.press, Press::None));
         let states = [("M", props.mute, self.theme.mute_fill), ("S", props.solo, self.theme.solo_fill)];
-        let arm = layout.arm.map(|r| (r, ("R", props.armed, self.theme.arm_fill)));
+        let away = self.away(track);
+        let arm = layout.arm.filter(|_| away.is_none()).map(|r| (r, ("R", props.armed, self.theme.arm_fill)));
         for (letter, (label, on, lit)) in layout.buttons.into_iter().zip(states).chain(arm) {
             let look = self.theme.letter_button(State::at(letter, pointer, d.f.down), on.then_some(lit));
             button::letter(head_clip, letter, label, look);
+        }
+        let flash = self.input_lit && props.armed && away.is_some();
+        if let (Some(r), Some(_)) = (layout.arm, &away) {
+            button::arm_away(head_clip, &self.theme, r, props.armed, State::at(r, pointer, d.f.down));
+            if flash {
+                button::flash(head_clip, &self.theme, r);
+            }
         }
         self.draw_pan(d, head_clip, layout, track);
         self.draw_level(d, head_clip, layout, track);
@@ -1316,7 +1324,7 @@ impl App {
             let sends = props.sends.iter().any(|send| !send.mute);
             let gets =
                 project.tracks_flat().iter().any(|(other, _)| other.props.sends.iter().any(|s| s.to == track.id && !s.mute));
-            let live = props.armed && crate::app::can_arm(track);
+            let live = props.armed && crate::app::can_arm(track) && away.is_none();
             // On a ground of its own, dim, on every row: what it says is read at rest.
             let group = self.theme.head_group(false);
             button::head_ground(head_clip, r, group);
@@ -1335,10 +1343,20 @@ impl App {
         if let Some(r) = layout.input {
             let open = self.input_menu.as_ref().is_some_and(|m| m.track == track.id);
             let state = if open { State::Press } else { state(r) };
-            button::head_input(head_clip, &self.theme, r, &self.input_shown(track), state);
+            let name = self.input_shown(track);
+            match &away {
+                Some(_) => button::head_input_away(head_clip, &self.theme, r, &name, state),
+                None => button::head_input(head_clip, &self.theme, r, &name, state),
+            }
+            if flash {
+                button::flash(head_clip, &self.theme, r);
+            }
         }
         if let Some(r) = layout.monitor {
-            let look = if props.monitor { self.theme.head_lit(state(r), self.theme.accent) } else { look(r, false) };
+            let mut look = if props.monitor { self.theme.head_lit(state(r), self.theme.accent) } else { look(r, false) };
+            if away.is_some() {
+                look.ink = look.ink.gamma_multiply(0.45);
+            }
             button::head_icon(head_clip, r, HeadIcon::Mon, look);
         }
         if let Some(r) = layout.instrument {
@@ -1404,8 +1422,14 @@ impl App {
             (layout.as_one, "track.toggle_edit_as_one"),
             (layout.monitor, "track.toggle_monitor"),
         ];
+        let away = self.away(track);
         for (rect, action) in named {
             if let Some(rect) = rect {
+                if let (Some(why), "track.toggle_arm") = (&away, action) {
+                    let what = if track.props.armed { "Armed, but nothing would be recorded" } else { "Nothing to record from" };
+                    self.tip(pointer, rect, format!("{what}: {}", why.says()), action);
+                    continue;
+                }
                 self.tip_of(pointer, rect, action);
             }
         }
@@ -1471,7 +1495,11 @@ impl App {
             self.tip(pointer, rect, says, if chain == button::Chain::Frozen { "" } else { CHAIN });
         }
         if let Some(rect) = layout.input.filter(|_| shut(self.input_menu.as_ref().map(|m| m.track))) {
-            self.tip(pointer, rect, "Input: choose another", "");
+            let says = match &away {
+                Some(why) => format!("Input: {}. Choose another", why.says()),
+                None => "Input: choose another".into(),
+            };
+            self.tip(pointer, rect, says, "");
         }
         if let Some((rect, n)) = layout.more {
             self.tip(pointer, rect, format!("{n} more: make the row taller"), "");
