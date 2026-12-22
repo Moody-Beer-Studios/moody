@@ -942,6 +942,19 @@ fn click_toggle_adds_a_click_track_at_the_top_and_then_mutes_it() {
 }
 
 #[test]
+fn a_click_track_can_be_added_off_and_only_once() {
+    let mut f = fixture();
+    f.s.run("click.add_track", Value::Null).unwrap();
+    assert!(click_track(&f.s).unwrap().props.mute);
+    assert!(matches!(f.s.run("click.add_track", Value::Null), Err(Error::Refused(_))));
+    f.s.run("click.toggle", Value::Null).unwrap();
+    assert!(!click_track(&f.s).unwrap().props.mute, "turned on, not added again");
+    f.s.undo();
+    f.s.undo();
+    assert!(click_track(&f.s).is_none());
+}
+
+#[test]
 fn a_tracks_monitor_is_switched_only_while_it_is_armed_and_goes_off_when_it_is_disarmed() {
     let mut f = fixture();
     let on = |s: &Session, id| (s.project().track(id).unwrap().props.armed, s.project().track(id).unwrap().props.monitor);
