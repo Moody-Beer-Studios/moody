@@ -505,13 +505,44 @@ impl Rig {
         self.click(rect.center(), NONE);
     }
 
-    /// In the open settings window: opens the list of a line and clicks the choice that
-    /// reads `title`.
+    /// In the open settings window: clicks the choice of a line that reads `title`, a button
+    /// of the line or one of the list it opens.
     pub fn settings_choose(&mut self, id: &str, title: &str) {
+        let shown = self.settings_row(id).choices;
+        if !shown.is_empty() {
+            let choice =
+                shown.iter().find(|(_, said)| said == title).unwrap_or_else(|| panic!("{title} is not there: {shown:?}"));
+            return self.click(choice.0.center(), NONE);
+        }
         self.click(self.settings_row(id).control.center(), NONE);
         let menu = self.app.settings_layout().unwrap().menu.clone();
         let choice = menu.iter().find(|(_, said)| said == title).unwrap_or_else(|| panic!("{title} is not offered: {menu:?}"));
         self.click(choice.0.center(), NONE);
+    }
+
+    /// In the open settings window: clicks a button beside the value of a line of Audio.
+    pub fn settings_push(&mut self, id: &str, label: &str) {
+        let shown = self.settings_row(id).buttons;
+        let button = shown.iter().find(|(_, said)| said == label).unwrap_or_else(|| panic!("{label} is not there: {shown:?}"));
+        self.click(button.0.center(), NONE);
+    }
+
+    /// In the open settings window: walks the highlight down until a line is in sight.
+    pub fn settings_reveal(&mut self, id: &str) {
+        let layout = |rig: &Self| rig.app.settings_layout().expect("the settings window is open").clone();
+        for _ in 0..layout(self).found.len() {
+            let whole = |row: &moody_ui::SettingsRow| row.id == id && row.rect.height() > 30.0;
+            if layout(self).rows.iter().any(whole) {
+                return;
+            }
+            self.key(Key::ArrowDown, NONE);
+        }
+        panic!("{id} does not come in sight: {:?}", layout(self).found);
+    }
+
+    /// In the open settings window: what a line says, name, value and all.
+    pub fn settings_says(&self, id: &str) -> Vec<String> {
+        self.texts_in(self.settings_row(id).rect)
     }
 
     /// What the status line at the foot of the window says, piece by piece from the left,

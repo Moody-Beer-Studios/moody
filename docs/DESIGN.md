@@ -2231,20 +2231,18 @@ for; how it hears stays a setting (*Recording*).
     a *Reset* beside it (`⌘R`). The sections are the window's alone: `settings.toml` stays
     flat, in the order it was written in.
   - *Audio* is this machine's (`settings.json`, never `settings.toml` or the project).
-    First **Now**, which only tells and is read again while the place shows: what plays
-    (device, rate, outputs, buffer), the load and the xruns, what is recorded from (device,
-    rate, inputs, level, the round trip once measured) and the window's own cost
-    (`ui … ms` a frame, `start … ms`). The status line has the short of it, and a click
-    there comes here (§3). Then **Devices**: the
-    output device, the input device, the sample rate, the buffer size, the measured
-    round-trip latency with *Measure*, and the MIDI inputs and outputs, which are listed
-    and not chosen (a track takes every port, or the one its input menu names). Under
-    the output device is what the status line says of a device that is not the one
-    chosen; under the input device, that it is not connected. A click or Enter on a value opens a list under it
+    A row a device, with what it does now (`#audioset`): the **Output** and the **Input**,
+    each naming the device *System default* is, its rate and channels, a meter a channel,
+    *Test sound* and *Check the levels*, and, when it is not there, what is used until it
+    is back; the sample rate. Then what a **buffer size** costs: a button a size, the
+    delay from playing to hearing, the load and the dropouts. Then the **round trip**,
+    measured or as the devices report, with *Measure*, rendering ahead, and the MIDI
+    inputs and outputs, which are listed and not chosen (a track takes every port, or the
+    one its input menu names). A click or Enter on a value opens a list under it
     (`↑` `↓`, Enter, a click; Escape closes it), which is the list the palette gives for
-    the line's command, written small beside its name (`audio.choose_output`,
-    `audio.choose_input`, `audio.set_rate`, `audio.set_buffer`, `audio.measure_latency`),
-    and choosing runs that command: there is one way of opening a device. *Reset* puts
+    the line's command, written small beside its name while the row is under the pointer or
+    highlighted, as in every place (`audio.choose_output`, `audio.choose_input`,
+    `audio.set_rate`, `audio.set_buffer`, `audio.measure_latency`), and choosing runs that command: there is one way of opening a device. `⌘R` puts
     back the system's default or the device's own. What the status line says of it (a
     device that would not open, the latency measured) is said at the window's foot too.
     `audio.panel` (*Audio devices…*) opens the window here; the lower zone has no Audio

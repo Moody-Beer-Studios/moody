@@ -5,6 +5,8 @@ use crate::menu::MenuItem;
 
 /// The least stretch, in seconds, over which what each track costs is said.
 const COSTS_OVER: f64 = 0.5;
+/// And over which the load is.
+const LOAD_OVER: f64 = 1.0;
 
 /// What each track costs, as the load's menu says it (`App::cost_lines`): shares of real
 /// time, and what is being gathered for the next reading.
@@ -367,8 +369,8 @@ impl App {
             pieces.push(Piece {
                 id: "load",
                 parts: vec![
-                    Bit::Bar { size: status::LOAD, full: load.average as f32 },
-                    Bit::Figures { text: load_text(load.average), room: "100%".into() },
+                    Bit::Bar { size: status::LOAD, full: self.load_now() as f32 },
+                    Bit::Figures { text: load_text(self.load_now()), room: "100%".into() },
                 ],
                 act: Act::Costs,
                 tip: ("DSP load — a click lists what each track costs".into(), None, ""),
@@ -588,12 +590,58 @@ impl App {
         costs.master = (sum.master / over) as f32;
     }
 
+    /// The load of the last second or so rather than since the device was opened, so that it
+    /// answers another buffer size; until there is one, what there is.
+    pub(crate) fn load_now(&self) -> f64 {
+        self.load_late.unwrap_or_else(|| self.engine.load().average)
+    }
+
+    /// Moves on what is kept of the devices, once a frame: the peaks of each output and input,
+    /// the load of late, and what the devices reported while they were open.
+    pub(super) fn watch_devices(&mut self, input: &[f32], now: f64) {
+        // 20 dB a second.
+        let fall = 10f64.powf(-(now - self.device_levels_at).clamp(0.0, 1.0)) as f32;
+        self.device_levels_at = now;
+        let output = self.engine.take_output_peaks();
+        let input = if self.engine.input().is_some() { input } else { &[] };
+        for (kept, peaks) in self.device_levels.iter_mut().zip([&output[..], input]) {
+            kept.resize(peaks.len(), 0.0);
+            kept.iter_mut().zip(peaks).for_each(|(k, p)| *k = p.max(*k * fall));
+        }
+        let load = self.engine.load();
+        match self.load_from {
+            // Another stream counts from the start again.
+            Some((_, played)) if load.played < played => (self.load_from, self.load_late) = (None, None),
+            Some((busy, played)) if load.played - played >= LOAD_OVER => {
+                self.load_late = Some((load.busy - busy) / (load.played - played));
+                self.load_from = Some((load.busy, load.played));
+            }
+            Some(_) => {}
+            None => self.load_from = Some((load.busy, load.played)),
+        }
+        if let (Some(pair), Some(secs)) = (self.device_pair(), self.engine.reported_round_trip()) {
+            self.reported.insert(pair, secs);
+        }
+        if self.engine.choice().buffer.is_none()
+            && load.buffer > 0
+            && let Some(device) = self.engine.device()
+            && self.own_buffers.get(device) != Some(&load.buffer)
+        {
+            self.own_buffers.insert(device.to_string(), load.buffer);
+        }
+    }
+
+    /// The buffer size the output device has of its own, once it ran at it.
+    pub(crate) fn own_buffer(&self) -> Option<u32> {
+        self.own_buffers.get(self.engine.device()?).copied()
+    }
+
     /// The input's level as the status line and the settings window say it, in dB.
     pub(crate) fn input_db(&self) -> f32 {
         20.0 * self.input_peak.max(1e-5).log10()
     }
 
-    /// What a frame costs and how long the start took, in ms: said in the settings window.
+    /// What a frame costs and how long the start took, in ms: for the log that goes with feedback.
     pub(crate) fn diagnostics(&self) -> (f32, f32) {
         (self.cpu_ms, self.startup_ms.unwrap_or(0.0))
     }

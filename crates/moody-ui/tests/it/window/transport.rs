@@ -808,20 +808,15 @@ fn the_monitoring_setting_takes_only_its_two_modes() {
 
 /// The start is counted to the first frame shown after the project and the audio output
 /// were opened, not to the first frame's beginning: the window once said 2 ms for a start
-/// that stayed blank far longer. It is told in the settings window's Audio.
+/// that stayed blank far longer.
 #[test]
 fn the_start_is_measured_to_the_first_frame_shown_after_opening() {
-    let mut rig = Rig::new("startup-steps");
+    let rig = Rig::new("startup-steps");
     let steps: Vec<&str> = rig.app.startup().iter().map(|s| s.0).collect();
     assert_eq!(steps, ["window", "settings", "first frame", "project", "audio", "built", "shown"]);
     let times: Vec<f32> = rig.app.startup().iter().map(|s| s.1).collect();
     assert!(times.windows(2).all(|w| w[0] <= w[1]), "{times:?}");
-    let shown = format!("start {:.0} ms", times[6]);
     assert!(!rig.texts().iter().any(|t| t.1.contains("start ")), "the status line does not say it");
-    rig.app.run_menu("audio.panel");
-    rig.frame(vec![], NONE);
-    let told = rig.settings_row("audio.now.window").value;
-    assert!(told.ends_with(&shown), "the settings window says {shown}: {told}");
 }
 
 #[test]

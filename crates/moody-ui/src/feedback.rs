@@ -197,6 +197,9 @@ impl App {
     /// `feedback.open`: the window for feedback.
     pub(crate) fn open_feedback(&mut self) {
         if self.feedback.is_none() {
+            // With the log, which goes along with what is sent.
+            let (ui, start) = self.diagnostics();
+            log::info!("the window: {ui:.1} ms a frame, {start:.0} ms to start");
             self.show_feedback(Vec::new());
         }
     }

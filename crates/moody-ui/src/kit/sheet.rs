@@ -586,6 +586,13 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         meter::draw(p, r, &level, &t);
         rows.caption(r, caption);
     }
+    for (n, (full, hot, caption)) in
+        [(0.0, false, "across, silent"), (0.55, false, "playing"), (0.92, true, "a load too high")].into_iter().enumerate()
+    {
+        let r = small(at.x + 290.0 + n as f32 * 130.0, at.y + 18.0, 110.0, 5.0);
+        meter::across(p, &t, r, full, hot);
+        rows.caption(r, caption);
+    }
 
     // Values.
     let at = rows.row("value::labelled, typing", "kit/value.rs", 40.0);

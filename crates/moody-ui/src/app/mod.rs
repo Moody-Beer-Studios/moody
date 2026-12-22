@@ -514,8 +514,21 @@ pub struct App {
     latency_pair: Option<String>,
     /// Whether the input is open, or was asked for and refused: it follows the arm buttons.
     input_wanted: bool,
+    /// The input is open for its levels to be looked at (Settings › Audio), armed or not.
+    pub(crate) check_levels: bool,
     /// The input level, for the status line.
     input_peak: f32,
+    /// The peak of each output and of each input of the devices, falling slowly enough to
+    /// read, and when they were last fed: for Settings › Audio.
+    pub(crate) device_levels: [Vec<f32>; 2],
+    device_levels_at: f64,
+    /// The load of late, and the reading it is counted from (`App::load_now`).
+    load_late: Option<f64>,
+    load_from: Option<(f64, f64)>,
+    /// The round trip each pair of devices was seen to report.
+    reported: HashMap<String, f64>,
+    /// The buffer each output device ran at when it was left its own.
+    own_buffers: HashMap<String, u32>,
     /// Whether the user has been told the output is gone, since it was last opened: told
     /// once, while the status line says that Moody is waiting for a device.
     told_gone: bool,
@@ -855,7 +868,14 @@ impl App {
             measuring: None,
             latency_pair: None,
             input_wanted: false,
+            check_levels: false,
             input_peak: 0.0,
+            device_levels: Default::default(),
+            device_levels_at: 0.0,
+            load_late: None,
+            load_from: None,
+            reported: HashMap::new(),
+            own_buffers: HashMap::new(),
             told_gone: false,
             meters: HashMap::new(),
             master_meter: Meter::new(false, 2, 0.0),
@@ -1078,6 +1098,7 @@ impl App {
         let output = self.engine.take_track_peaks();
         self.update_costs();
         let input = self.engine.take_input_peaks();
+        self.watch_devices(&input, now);
         let recorded = |t: &moody_model::Track| records(t).then(|| t.props.input.unwrap_or(DEFAULT_INPUT));
         let all = self.session.project().tracks_flat().into_iter();
         let tracks: Vec<(TrackId, Option<Input>, usize)> =
@@ -1371,15 +1392,17 @@ impl App {
                 None => self.engine.set_project(self.session.project(), &self.media),
             }
             self.synced = Some(self.session.revision());
-            // The input is open while a track is armed, so that `R` records at once.
-            let armed = !self.armed().is_empty();
-            if self.audio && armed != self.input_wanted && self.recording.is_none() {
-                self.input_wanted = armed;
-                if !armed {
-                    self.engine.close_input();
-                } else if let Err(e) = self.engine.open_input() {
-                    self.message = format!("no audio input: {e}");
-                }
+        }
+        // The input is open while a track is armed, so that `R` records at once, and while
+        // the settings window shows its levels.
+        self.check_levels &= self.settings_window.is_some();
+        let wanted = self.check_levels || !self.armed().is_empty();
+        if self.audio && wanted != self.input_wanted && self.recording.is_none() {
+            self.input_wanted = wanted;
+            if !wanted {
+                self.engine.close_input();
+            } else if let Err(e) = self.engine.open_input() {
+                self.message = format!("no audio input: {e}");
             }
         }
         if self.engine.input().is_some() {
