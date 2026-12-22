@@ -71,7 +71,7 @@ fn factory(made: Rc<Cell<u32>>) -> FxFactory {
 
 fn fx(name: &str, params: &[(&str, f64)]) -> FxSlot {
     let params: BTreeMap<String, f64> = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-    FxSlot::new(FxKind::Builtin { name: name.into(), params })
+    FxSlot::new(FxKind::Builtin { name: name.into(), version: 1, params })
 }
 
 /// A second of something that never repeats.

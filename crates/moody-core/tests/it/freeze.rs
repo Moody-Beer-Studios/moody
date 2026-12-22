@@ -12,7 +12,7 @@ fn session() -> (Session, TrackId, TrackId, ItemId) {
     let source =
         Source { id: SourceId::new(), path: "a.wav".into(), hash: "h".into(), rate: 48_000, channels: 2, frames: 96_000 };
     let (mut bass, keys) = (Track::new("Bass"), Track::new("Keys"));
-    bass.props.fx.push(FxSlot::new(FxKind::Builtin { name: "limiter".into(), params: Default::default() }));
+    bass.props.fx.push(FxSlot::new(FxKind::Builtin { name: "limiter".into(), version: 1, params: Default::default() }));
     let (b, k) = (bass.id, keys.id);
     let (bl, kl) = (bass.lanes[0].id, keys.lanes[0].id);
     let item = Item::new(source.id, 0.0, 2.0, 0.0);
@@ -136,7 +136,7 @@ fn folder() -> Folder {
     let mut s = Session::new(Project::new());
     let source =
         Source { id: SourceId::new(), path: "a.wav".into(), hash: "h".into(), rate: 48_000, channels: 2, frames: 96_000 };
-    let fx = |name: &str| FxSlot::new(FxKind::Builtin { name: name.into(), params: Default::default() });
+    let fx = |name: &str| FxSlot::new(FxKind::Builtin { name: name.into(), version: 1, params: Default::default() });
     let (mut drums, mut kick, mut snare, room, bass) =
         (Track::new("Drums"), Track::new("Kick"), Track::new("Snare"), Track::new("Room"), Track::new("Bass"));
     drums.props.fx.push(fx("limiter"));

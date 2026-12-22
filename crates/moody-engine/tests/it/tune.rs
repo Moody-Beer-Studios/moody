@@ -59,7 +59,7 @@ pub(crate) struct Song {
     pub s: Session,
     media: Media,
     lane: LaneId,
-    secs: f64,
+    pub secs: f64,
 }
 
 impl Song {
@@ -93,7 +93,7 @@ impl Song {
         Self { s, media, lane, secs }
     }
 
-    fn item(&self) -> Item {
+    pub fn item(&self) -> Item {
         self.s.project().lane(self.lane).unwrap().1.items[0].clone()
     }
 
@@ -313,6 +313,24 @@ fn a_tuned_item_that_is_warped_is_shifted_and_then_stretched() {
     let within = tuned.iter().filter(|c| **c < 3.0).count() as f64 / tuned.len() as f64;
     assert!(within > 0.97, "{:.1}% of the frames are within 3 cents", within * 100.0);
     assert!(worst(&tuned) < worst(&untuned) + 1.0, "at worst {:.2} cents, untuned {:.2}", worst(&tuned), worst(&untuned));
+}
+
+#[test]
+fn a_tuned_item_stretched_as_a_voice_or_chords_is_shifted_and_then_stretched() {
+    for mode in [StretchMode::Voice, StretchMode::Chords] {
+        let mut song = Song::new(sung(1.0, |_| hz(55.0)));
+        song.run("pitch.shift_notes", 0, json!({"by": 2.0}));
+        let mut item = song.item();
+        item.len = 1.5;
+        item.warp = Warp(vec![WarpMarker { at: 0.0, src: 0.0 }, WarpMarker { at: 1.5, src: 1.0 }]);
+        item.stretch_mode = mode;
+        song.s.edit("Stretch", |t| t.apply(Op::SetItem(item)).map(|_| ())).unwrap();
+        song.secs = 1.5;
+        let heard = pitches(&track(&left(&song.render())), 0.1, 1.4);
+        assert!(!heard.is_empty());
+        let within = heard.iter().filter(|(_, m)| (m - 57.0).abs() < 0.03).count() as f64 / heard.len() as f64;
+        assert!(within > 0.97, "{mode:?}: {:.1}% of the frames are within 3 cents", within * 100.0);
+    }
 }
 
 #[test]

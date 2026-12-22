@@ -259,7 +259,7 @@ mod tests {
         machine.set_devices(Choice { output: Some("Speakers".into()), ..Choice::default() }, Some("Speakers")).unwrap();
         let monitor = MonitorSection { level_db: -6.0, dim: true, mono: false, swap: true, mute: false };
         machine.set_monitor(monitor).unwrap();
-        let eq = FxSlot::new(FxKind::Builtin { name: "eq".into(), params: [("gain_2".to_string(), -3.0)].into() });
+        let eq = FxSlot::new(FxKind::Builtin { name: "eq".into(), version: 1, params: [("gain_2".to_string(), -3.0)].into() });
         let plugin = FxSlot::new(FxKind::plugin(moody_model::PluginFormat::Clap, "com.x", "X"));
         machine.set_monitor_fx(vec![eq.clone(), plugin]).unwrap();
         assert_eq!((machine.render_ahead, machine.stop_mode), (None, StopMode::Instant), "the engine's own");

@@ -11,7 +11,7 @@ use crate::{
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The version of the file format this build reads and writes.
-pub const FORMAT: u32 = 6;
+pub const FORMAT: u32 = 7;
 
 /// The shortest an item may be, in seconds.
 pub const MIN_ITEM_LEN: f64 = 0.001;
@@ -287,6 +287,16 @@ pub struct Item {
     /// whose pitch follows the speed instead. Written only when set.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub transpose: f64,
+    /// What it holds, for how its stretch and transpose are played (D-10): nothing to hear
+    /// without either, nor in a varispeed item. `Auto` in a new item; a file that says
+    /// nothing means `General`, which was all there was.
+    #[serde(default, skip_serializing_if = "StretchMode::is_general")]
+    pub stretch_mode: StretchMode,
+    /// The version of the stretching it is played with (`stretching.rs`): the newest when it
+    /// was first stretched. Written only when it is not the first, and the first when missing:
+    /// every document from before versions.
+    #[serde(default = "crate::mix::first", skip_serializing_if = "crate::mix::is_first")]
+    pub stretch_version: u32,
     /// Its level over time, in its source's seconds (16a, `gain`): played before its gain
     /// and fades. Written only when it has points.
     #[serde(default, skip_serializing_if = "GainLine::is_empty")]
@@ -337,6 +347,40 @@ pub enum Timebase {
     Musical,
     /// Stays at its time.
     Absolute,
+}
+
+/// What an item is stretched as (D-10).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StretchMode {
+    /// Anything: drums, a band, a riff.
+    #[default]
+    General,
+    /// One voice, or an instrument that plays one note at a time.
+    Voice,
+    /// Chords that ring.
+    Chords,
+    /// Whichever of these suits its source best, found by listening to it
+    /// (`moody_dsp::suits`).
+    Auto,
+}
+
+impl StretchMode {
+    pub const ALL: [Self; 4] = [Self::Auto, Self::General, Self::Voice, Self::Chords];
+
+    /// As a file and an action's argument have it, and people read it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::Voice => "voice",
+            Self::Chords => "chords",
+            Self::Auto => "auto",
+        }
+    }
+
+    pub fn is_general(&self) -> bool {
+        *self == Self::General
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -832,6 +876,8 @@ impl Item {
     }
 
     fn with(content: Content, start: f64, len: f64) -> Self {
+        // Only sound is stretched.
+        let stretch_mode = if matches!(content, Content::Audio { .. }) { StretchMode::Auto } else { StretchMode::General };
         Self {
             id: ItemId::new(),
             start,
@@ -849,12 +895,20 @@ impl Item {
             rendered: false,
             varispeed: false,
             transpose: 0.0,
+            stretch_mode,
+            stretch_version: crate::stretching::newest(),
             warp: Warp::default(),
             gain_line: GainLine::default(),
             pitch: PitchEdits::default(),
             anchor: None,
             follow: None,
         }
+    }
+
+    /// Whether the stretcher or the pitch shifter has a part in how it sounds, so that the
+    /// version of them it plays with matters.
+    pub fn is_stretched(&self) -> bool {
+        self.source().is_some() && (!self.warp.is_empty() || self.transpose != 0.0 || !self.pitch.is_empty())
     }
 
     pub fn end(&self) -> f64 {
@@ -1022,6 +1076,8 @@ impl Item {
                     && self.rendered == next.rendered
                     && self.varispeed == next.varispeed
                     && self.transpose == next.transpose
+                    && self.stretch_mode == next.stretch_mode
+                    && self.stretch_version == next.stretch_version
                     && self.warp == next.warp
                     && self.gain_line == next.gain_line
                     && self.pitch == next.pitch

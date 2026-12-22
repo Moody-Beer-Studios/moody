@@ -10,9 +10,9 @@
 use crate::Error;
 use crate::actions::{ActionDef, GLOBAL, always, edit};
 use crate::args::{Args, Param};
-use crate::mix::{chain_of, find_fx, fx_kind, set_chain};
+use crate::mix::{chain_of, find_fx, fx_kind, new_builtin, set_chain};
 use crate::session::Txn;
-use moody_dsp::fx::{ParamDesc, builtin, builtin_or_node};
+use moody_dsp::fx::{ParamDesc, builtin, builtin_or_node_at, newest};
 use moody_model::board::{
     BOARD, Board, Cable, Control, Exposed, IN, MOST_EXPOSED, MidiCable, Node, OUT, Tie, ValueKey, Wire, module_ports,
 };
@@ -325,7 +325,7 @@ fn same_wire(a: &Wire, b: &Wire) -> bool {
 pub fn modular_patch() -> Board {
     let node = |id: u32, name: &str, params: &[(&str, f64)], x: f32, y: f32| {
         let params = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-        Node { id, kind: FxKind::Builtin { name: name.into(), params }, on: true, x, y, file: None }
+        Node { id, kind: FxKind::Builtin { name: name.into(), version: newest(name), params }, on: true, x, y, file: None }
     };
     let wire = |from: u32, out: u8, to: u32, value: &str, amount: f64| Wire { from, out, to, value: value.into(), amount };
     Board {
@@ -357,7 +357,7 @@ pub fn modular_patch() -> Board {
 pub fn sequencer_patch() -> Board {
     let node = |id: u32, name: &str, params: &[(&str, f64)], x: f32, y: f32| {
         let params = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-        Node { id, kind: FxKind::Builtin { name: name.into(), params }, on: true, x, y, file: None }
+        Node { id, kind: FxKind::Builtin { name: name.into(), version: newest(name), params }, on: true, x, y, file: None }
     };
     let wire = |from: u32, out: u8, to: u32, value: &str, amount: f64| Wire { from, out, to, value: value.into(), amount };
     // A line over two bars of 1/16s that Quantize keeps in key, whatever the key is.
@@ -462,8 +462,8 @@ pub fn is_board(slot: &FxSlot) -> bool {
 fn add_node(t: &mut Txn, a: &Args) -> Result<(), Error> {
     let text = a.text("kind").trim();
     let kind = match text {
-        "split" | "mix" => FxKind::builtin(text),
-        _ if module_ports(text).is_some() => FxKind::builtin(text),
+        "split" | "mix" => new_builtin(text),
+        _ if module_ports(text).is_some() => new_builtin(text),
         BOARD => return Err(Error::Refused("a board does not go inside a board".into())),
         _ => fx_kind(t, text)?,
     };
@@ -550,10 +550,10 @@ pub fn desc_of(board: &Board, key: &str) -> Result<(&'static ParamDesc, String),
         }
         ValueKey::Node(id, value) => {
             let node = board.node(id).ok_or_else(|| Error::Refused(format!("the board has no node {id}")))?;
-            let FxKind::Builtin { name, .. } = &node.kind else {
+            let FxKind::Builtin { name, version, .. } = &node.kind else {
                 return Err(Error::Refused("a plug-in's values are set in the plug-in".into()));
             };
-            let known = builtin_or_node(name).ok_or_else(|| Error::Refused(format!("this Moody has no built-in \"{name}\"")))?;
+            let known = builtin_or_node_at(name, *version).ok_or_else(|| crate::versions::unknown(name, *version))?;
             if value == "on" {
                 return Ok((&ON, format!("{} › On", known.title)));
             }
@@ -626,7 +626,7 @@ pub fn keys(slot: &FxSlot) -> Vec<(String, String)> {
     let own = builtin(BOARD).map(|b| b.params).unwrap_or_default().iter().map(|d| d.name.to_string());
     let nodes = board.nodes.iter().flat_map(|n| {
         let values = match &n.kind {
-            FxKind::Builtin { name, .. } => builtin_or_node(name).map(|b| b.params).unwrap_or_default(),
+            FxKind::Builtin { name, version, .. } => builtin_or_node_at(name, *version).map(|b| b.params).unwrap_or_default(),
             FxKind::Plugin { .. } => &[],
         };
         std::iter::once(Board::value_key(n.id, "on")).chain(values.iter().map(|d| Board::value_key(n.id, d.name)))

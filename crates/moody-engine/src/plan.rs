@@ -2,7 +2,7 @@
 //! prepared for one engine rate. Built off the audio thread and swapped in whole.
 
 use crate::auto::{Curve, ParamAuto, Touches, TrackAuto};
-use crate::click::ClickSamples;
+use crate::click::Voice;
 use crate::media::{Audio, Media};
 use crate::monitor::{Hear, Monitor};
 use crate::rack::{DelayCell, Edge, FxCell, Rack};
@@ -11,8 +11,8 @@ use crate::warp::{GrainCache, Partners, PlanWarp};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
 use moody_model::{
-    AutoLane, AutoTarget, Automation, ChannelFormat, ClickSound, Content, Fade, FadeShape, FxSlot, GainLine, Item, LaneId,
-    Output, Piece, Project, TempoMap, Track, TrackId, Warp,
+    AutoLane, AutoTarget, Automation, ChannelFormat, Content, Fade, FadeShape, FxSlot, GainLine, Item, ItemId, LaneId, Output,
+    Piece, Project, StretchMode, TempoMap, Track, TrackId, Warp,
 };
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
@@ -460,14 +460,17 @@ pub(crate) enum PlanContent {
     /// The clicks the item lets through, in order. A click that starts before the item is
     /// kept when its tail reaches into it, so that a split does not cut it short. Only
     /// the times are listed: a long region costs bytes per click, not per sample.
-    Click { clicks: Vec<PlanClick>, sound: Arc<ClickSamples> },
+    Click {
+        clicks: Vec<PlanClick>,
+        /// How long a click sounds, seconds.
+        tail: f64,
+    },
 }
 
-#[derive(Clone, Copy)]
 pub(crate) struct PlanClick {
     pub secs: f64,
     pub level: f32,
-    pub accent: bool,
+    pub samples: Arc<Vec<f32>>,
 }
 
 /// The rate a source at `src_rate` seems to have read at `speed`, for its kernel: in steps
@@ -528,9 +531,18 @@ impl PlanSpeed {
 pub struct KernelCache(HashMap<(u32, u64, Quality), Arc<Kernel>>, GrainCache, TuneCache);
 
 impl KernelCache {
+    /// Lets go of what only items no longer in `project` played.
+    pub(crate) fn let_go_of_gone(&mut self, project: &Project) {
+        self.1.let_go_of_gone(project);
+    }
+
     /// Stretches are planned on a thread of their own from now on (`GrainCache`).
     pub(crate) fn plan_in_background(&mut self) {
         self.1.plan_in_background();
+    }
+
+    pub(crate) fn stretched_as(&self, item: ItemId) -> Option<StretchMode> {
+        self.1.stretched_as(item)
     }
 
     pub(crate) fn planning(&self) -> bool {
@@ -622,7 +634,7 @@ struct Compiler<'a> {
     monitors: &'a [Monitor],
     tempo: &'a TempoMap,
     /// The click sounds at this rate, made once per compile.
-    sounds: HashMap<ClickSound, Arc<ClickSamples>>,
+    sounds: HashMap<Voice, Arc<Vec<f32>>>,
     /// How many outputs the device has; `None` for a render, which has every output.
     channels: Option<u16>,
     /// The tracks of edit groups that play warped items, whose counterparts share a plan.
@@ -694,10 +706,15 @@ impl Compiler<'_> {
             }
             Content::Click(pattern) => {
                 let rate = self.rate;
-                let sound = self.sounds.entry(pattern.sound).or_insert_with(|| Arc::new(ClickSamples::new(pattern.sound, rate)));
-                let clicks = pattern.clicks(self.tempo, item.start - sound.secs(), item.end());
-                let clicks = clicks.iter().map(|c| PlanClick { secs: c.secs, level: c.level as f32, accent: c.accent }).collect();
-                PlanContent::Click { clicks, sound: sound.clone() }
+                let tail = crate::click::secs(rate);
+                let clicks = pattern.clicks(self.tempo, item.start - tail, item.end());
+                let mut samples = |c: &moody_model::Click| {
+                    let voice = Voice { sound: pattern.sound, accent: c.accent, pitch: c.pitch };
+                    self.sounds.entry(voice).or_insert_with(|| Arc::new(crate::click::synth(voice, rate))).clone()
+                };
+                let clicks =
+                    clicks.iter().map(|c| PlanClick { secs: c.secs, level: c.level as f32, samples: samples(c) }).collect();
+                PlanContent::Click { clicks, tail }
             }
             // Notes go to the track's instrument (`midi.rs`), not into its bus.
             Content::Midi(_) => return None,
@@ -1036,7 +1053,9 @@ fn param_id(slot: &FxSlot, param: &str) -> Option<u32> {
         moody_model::FxKind::Builtin { name, .. } if name == moody_model::board::BOARD => {
             crate::rack::board_param_id(&slot.board(), param)
         }
-        moody_model::FxKind::Builtin { name, .. } => moody_dsp::fx::builtin(name)?.param(param).map(|d| d.id),
+        moody_model::FxKind::Builtin { name, version, .. } => {
+            moody_dsp::fx::builtin_at(name, *version)?.param(param).map(|d| d.id)
+        }
         moody_model::FxKind::Plugin { .. } => param.parse().ok(),
     }
 }

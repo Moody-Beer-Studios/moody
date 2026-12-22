@@ -115,7 +115,7 @@ impl Fx for Count {
 
 fn factory() -> FxFactory {
     Rc::new(|slot: &FxSlot| {
-        let FxKind::Builtin { name, params } = &slot.kind else { return None };
+        let FxKind::Builtin { name, params, .. } = &slot.kind else { return None };
         let fx: Box<dyn Fx> = match name.as_str() {
             "test.cold" => Box::new(Cold { cold: params["blocks"] as usize }),
             "test.late" => Box::new(Late { line: vec![[0.0; 2]; params["frames"] as usize], at: 0 }),
@@ -130,7 +130,7 @@ fn factory() -> FxFactory {
 
 fn fx(name: &str, params: &[(&str, f64)]) -> FxSlot {
     let params: BTreeMap<String, f64> = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-    FxSlot::new(FxKind::Builtin { name: name.into(), params })
+    FxSlot::new(FxKind::Builtin { name: name.into(), version: 1, params })
 }
 
 /// Seconds of something that never repeats.
@@ -812,7 +812,7 @@ fn the_click_preset_renders_the_click_with_its_bars_even_when_the_click_is_muted
     let lane = song.project.track(click).unwrap().lanes[0].id;
     let mut pattern = ClickPattern::default();
     // The second bar (2 s to 4 s at 120 bpm) is silent.
-    pattern.set_bar(1, Some(BarClick { bar: 1, subdivision: 1, levels: vec![0.0; 4] }));
+    pattern.set_bar(1, Some(BarClick { bar: 1, subdivision: 1, levels: vec![0.0; 4], ..BarClick::default() }));
     Op::InsertItem { lane, item: Item::click(pattern, 0.0, 4.0) }.apply(&mut song.project).unwrap();
     let preset = Preset::builtins().into_iter().find(|p| p.name == "Click").unwrap();
     let cells = preset.cells_in(&song.scope(None)).unwrap();

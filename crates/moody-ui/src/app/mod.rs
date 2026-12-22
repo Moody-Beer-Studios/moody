@@ -123,6 +123,13 @@ struct Recording {
     last_pos: f64,
 }
 
+impl Recording {
+    /// Whether the loop went round since the last frame, the transport being at `pos` now.
+    fn went_round(&self, pos: f64) -> bool {
+        self.looped.is_some() && pos < self.last_pos - 1e-3
+    }
+}
+
 /// What is silent because it is being recorded over (DESIGN §7, tape-style): the tracks
 /// of a recording that has not been stopped, from the punch-in point to the punch-out
 /// point, or on to the end. Pre-roll and post-roll are heard. Derived afresh from the
@@ -434,6 +441,9 @@ pub struct App {
     pub(crate) pin_click: crate::panel::DoubleClick<bool>,
     /// Whether the pinned level held has been dragged: the monitor's has no preview to say so.
     pub(crate) pin_moved: bool,
+    /// The upper edge of a pinned row last pressed: a second press soon after puts its
+    /// height back.
+    pub(crate) pin_grip_click: crate::panel::DoubleClick<bool>,
     /// When the tempo in the top bar was tapped, in window time: the last eight of a run.
     taps: Vec<f64>,
     /// The top bar: where it was laid out, the position typed, which is in front.
@@ -583,6 +593,11 @@ pub struct App {
     /// their lower edge. View state, kept as the tracks' heights are.
     pub(crate) auto_h: BTreeMap<moody_model::AutoId, f32>,
     pub(crate) take_h: BTreeMap<moody_model::LaneId, f32>,
+    /// The heights of their own of the master's and the monitor's pinned rows, in points, set
+    /// by dragging their upper edge; and the one a drag asked for (which row, how high),
+    /// taken at the start of the next frame as `header_w_dragged` is.
+    pub(crate) pin_h: [Option<f32>; 2],
+    pub(crate) pin_h_dragged: Option<(usize, Option<f32>)>,
     /// How wide the track headers are, set by dragging their right edge. View state too.
     pub(crate) header_w: f32,
     /// The width a drag of the headers' edge asked for, taken at the start of the next
@@ -640,6 +655,8 @@ pub struct App {
     pub(crate) fx_list: crate::fxlist::FxList,
     /// The field that asks what takes an fx's place (`replacelist.rs`), while it is open.
     pub(crate) replace_list: Option<crate::replacelist::ReplaceList>,
+    /// The versions of a built-in (`versionlist.rs`), while their list is open.
+    pub(crate) version_list: Option<crate::versionlist::VersionList>,
     /// The list of what a track is connected to that its header's io button opens (`iolist.rs`).
     pub(crate) io_list: crate::iolist::IoList,
     /// The track whose io button the pointer is over, in a header: its routes are outlined.
@@ -762,6 +779,7 @@ impl App {
             out: Default::default(),
             fx_list: Default::default(),
             replace_list: None,
+            version_list: None,
             io_list: Default::default(),
             io_pointed: None,
             colour_picker: Default::default(),
@@ -791,6 +809,7 @@ impl App {
             below_click: Default::default(),
             pin_click: Default::default(),
             pin_moved: false,
+            pin_grip_click: Default::default(),
             taps: Vec::new(),
             top: Default::default(),
             hand: Default::default(),
@@ -856,6 +875,8 @@ impl App {
             track_scale: BTreeMap::new(),
             auto_h: BTreeMap::new(),
             take_h: BTreeMap::new(),
+            pin_h: [None; 2],
+            pin_h_dragged: None,
             header_w: crate::timeline::HEADER_W,
             header_w_dragged: None,
             edge_click: None,
@@ -1611,6 +1632,7 @@ impl App {
         self.comment_list_pointer();
         self.properties_pointer();
         self.replace_window_pointer();
+        self.version_list_pointer(ctx, None);
         self.fx_windows_pointer(ctx);
         self.tasks_inside(ctx);
         if self.shuttle != 0.0 || self.frames < 3 {
@@ -1669,6 +1691,7 @@ impl App {
         self.fx_windows_ui(ctx);
         self.fx_list_ui(ctx);
         self.replace_window_ui(ctx);
+        self.version_list_ui(ctx, None);
         self.io_list_ui(ctx);
         self.colour_picker_ui(ctx);
         self.comment_list_ui(ctx);

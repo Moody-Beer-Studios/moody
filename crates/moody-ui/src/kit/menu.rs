@@ -16,6 +16,9 @@ pub(crate) const PAD: f32 = 4.0;
 pub(crate) const MIN_WIDTH: f32 = 200.0;
 pub(crate) const FRAME_R: f32 = 6.0;
 pub(crate) const LIT_R: f32 = 4.0;
+/// Under everything that floats: the menus, and egui's tooltips (`Theme::visuals`).
+pub(crate) const SHADOW: egui::Shadow =
+    egui::Shadow { offset: [0, 3], blur: 10, spread: 0, color: Color32::from_black_alpha(70) };
 /// The text's room from the line's ends, and the tick's column.
 pub(crate) const TEXT_PAD: f32 = 14.0;
 pub(crate) const TICK_W: f32 = 16.0;
@@ -35,8 +38,7 @@ pub(crate) fn raised(painter: &Painter, t: &Theme, rect: Rect) {
 }
 
 fn framed(painter: &Painter, t: &Theme, rect: Rect, fill: Color32) {
-    let shadow = egui::Shadow { offset: [0, 3], blur: 10, spread: 0, color: Color32::from_black_alpha(70) };
-    painter.add(shadow.as_shape(rect, FRAME_R));
+    painter.add(SHADOW.as_shape(rect, FRAME_R));
     painter.rect_filled(rect, FRAME_R, fill);
     painter.rect_stroke(rect, FRAME_R, Stroke::new(1.0, t.line), StrokeKind::Outside);
 }
@@ -92,6 +94,44 @@ pub(crate) fn line(painter: &Painter, t: &Theme, row: Rect, line: Line, lit: boo
     if let Some(key) = line.key {
         painter.text(pos2(row.right() - TEXT_PAD, y), Align2::RIGHT_CENTER, key, FontId::proportional(KEY_FONT), dim);
     }
+}
+
+/// A version's line in the list of a built-in's versions: its height, and what it says.
+pub(crate) const VERSION_H: f32 = 39.0;
+/// The words under a list.
+pub(crate) const FOOT_H: f32 = 20.0;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct VersionLine<'a> {
+    pub title: &'a str,
+    /// At the line's end: the Moody it came with.
+    pub note: &'a str,
+    /// Under both: what is different to hear.
+    pub news: &'a str,
+    pub ticked: bool,
+}
+
+/// A version's line in `row`, on a raised list, the one that plays ticked; lit under the
+/// pointer and while it plays.
+pub(crate) fn version(painter: &Painter, t: &Theme, row: Rect, line: VersionLine, lit: bool) {
+    if lit {
+        raised_lit(painter, t, row);
+    }
+    let (left, right) = (row.left() + TEXT_PAD, row.right() - TEXT_PAD);
+    let y = row.top() + 12.0;
+    if line.ticked {
+        painter.text(pos2(left, y), Align2::LEFT_CENTER, "✓", FontId::proportional(12.0), t.accent);
+    }
+    let x = left + TICK_W;
+    painter.text(pos2(x, y), Align2::LEFT_CENTER, line.title, FontId::proportional(12.0), t.text);
+    painter.text(pos2(right, y), Align2::RIGHT_CENTER, line.note, FontId::proportional(10.5), t.faint);
+    let news = crate::scroll::fitted(painter, line.news.to_string(), FontId::proportional(11.0), t.dim, right - x);
+    painter.galley(pos2(x, row.top() + 27.0 - news.size().y * 0.5), news, t.dim);
+}
+
+/// The words under a raised list, in `row`.
+pub(crate) fn foot(painter: &Painter, t: &Theme, row: Rect, text: &str) {
+    painter.text(pos2(row.left() + TEXT_PAD, row.center().y), Align2::LEFT_CENTER, text, FontId::proportional(10.5), t.faint);
 }
 
 /// What a line that opens a submenu ends with, where a key would be.

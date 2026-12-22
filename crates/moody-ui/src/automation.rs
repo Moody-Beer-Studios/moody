@@ -12,7 +12,7 @@
 
 use crate::app::App;
 use crate::palette::Choice;
-use moody_dsp::fx::builtin;
+use moody_dsp::fx::builtin_at;
 use moody_model::{AutoId, AutoLane, AutoMode, AutoOwner, AutoPoint, AutoTarget, FxKind, TrackId, automation::thin};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -111,8 +111,8 @@ impl App {
                     return moody_core::board::value(slot, param).map(|(_, v)| v);
                 }
                 match &slot.kind {
-                    FxKind::Builtin { name, params } => {
-                        let desc = builtin(name)?.param(param)?;
+                    FxKind::Builtin { name, version, params } => {
+                        let desc = builtin_at(name, *version)?.param(param)?;
                         Some(params.get(param).copied().unwrap_or(desc.default))
                     }
                     FxKind::Plugin { .. } => self.plugins.param_value(*fx, param.parse().ok()?),
@@ -160,10 +160,12 @@ impl App {
                     return crate::fxview::param_text("board", desc, v);
                 }
                 match slot.as_ref().map(|s| &s.kind) {
-                    Some(FxKind::Builtin { name, .. }) => match builtin(name).and_then(|b| b.param(param)) {
-                        Some(desc) => crate::fxview::param_text(name, desc, v),
-                        None => format!("{v:.2}"),
-                    },
+                    Some(FxKind::Builtin { name, version, .. }) => {
+                        match builtin_at(name, *version).and_then(|b| b.param(param)) {
+                            Some(desc) => crate::fxview::param_text(name, desc, v),
+                            None => format!("{v:.2}"),
+                        }
+                    }
                     _ => {
                         let id = param.parse().ok();
                         id.and_then(|id| self.plugins.param_text(*fx, id, v)).unwrap_or_else(|| format!("{v:.2}"))
@@ -172,6 +174,37 @@ impl App {
             }
             _ => format!("{v:.0}"),
         }
+    }
+
+    /// Sets the selected points of every row that has some, from the palette or a key: the
+    /// first of each row to `value`, the others by the same difference.
+    pub(crate) fn set_selected_values(&mut self, args: &serde_json::Value) {
+        let typed = args.get("value").map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string)).unwrap_or_default();
+        let picked: Vec<(AutoId, Vec<usize>)> =
+            self.autos.points.keys().map(|id| (*id, self.auto_selected(*id).into_iter().collect::<Vec<_>>())).collect();
+        let picked: Vec<_> = picked.into_iter().filter(|(_, points)| !points.is_empty()).collect();
+        if picked.is_empty() {
+            self.message = "Select automation points first".into();
+            return;
+        }
+        for (id, points) in picked {
+            let Some(lane) = self.auto_lane(id).map(|(_, l)| l.clone()) else { continue };
+            let Some(value) = self.parse_auto_value(&lane, &typed) else {
+                self.message = format!("“{typed}” is not a value of {}", lane.name);
+                continue;
+            };
+            let list: Vec<String> = points.iter().map(|n| n.to_string()).collect();
+            self.act(
+                "automation.set_values",
+                serde_json::json!({ "lane": id.to_string(), "points": list.join(","), "value": value }),
+            );
+        }
+    }
+
+    /// What the palette puts in the value of the selected points before it is typed: the
+    /// first's, as its row writes it.
+    pub(crate) fn selected_value_text(&self) -> Option<String> {
+        self.autos.points.keys().find_map(|id| self.selected_value(*id)).map(|(text, _)| text)
     }
 
     /// A value typed for `lane`, in the unit its text is written in: a level in dB, a pan
@@ -210,10 +243,12 @@ impl App {
                     return crate::fxview::parse_value(desc, &text);
                 }
                 match slot.as_ref().map(|s| &s.kind) {
-                    Some(FxKind::Builtin { name, .. }) => match builtin(name).and_then(|b| b.param(param)) {
-                        Some(desc) => crate::fxview::parse_value(desc, &text),
-                        None => number(&text),
-                    },
+                    Some(FxKind::Builtin { name, version, .. }) => {
+                        match builtin_at(name, *version).and_then(|b| b.param(param)) {
+                            Some(desc) => crate::fxview::parse_value(desc, &text),
+                            None => number(&text),
+                        }
+                    }
                     _ => number(&text),
                 }
             }
@@ -447,8 +482,8 @@ impl App {
                 continue;
             }
             match &slot.kind {
-                FxKind::Builtin { name, .. } => {
-                    for desc in builtin(name).map(|b| b.params).unwrap_or_default() {
+                FxKind::Builtin { name, version, .. } => {
+                    for desc in builtin_at(name, *version).map(|b| b.params).unwrap_or_default() {
                         let target = AutoTarget::Param { fx: slot.id, param: desc.name.to_string() };
                         let what =
                             if desc.group.is_empty() { desc.title.to_string() } else { format!("{} {}", desc.group, desc.title) };

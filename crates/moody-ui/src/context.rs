@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 const ROW_H: f32 = kit::menu::LINE_H;
 /// What a line that is ticked begins with; its title is drawn after a column for it.
 const TICK: &str = "✓ ";
+const STRETCH_VERSION: &str = "item.set_stretch_version";
 const SEPARATOR_H: f32 = kit::menu::SEPARATOR_H;
 const PAD: f32 = kit::menu::PAD;
 /// The room kept between the menu and the window's edge.
@@ -50,8 +51,10 @@ pub(crate) enum Target {
     EmptyLane,
     /// A mixer strip of a track, which is selected first, as a header is.
     Strip,
-    /// The master's strip.
+    /// The master's strip, or its row under the tracks.
     Master,
+    /// The monitor's row under the tracks.
+    Monitor,
     /// An fx and a send on a strip; a plug-in's fx offers its editor too.
     Fx(FxId),
     Plugin(FxId),
@@ -82,6 +85,8 @@ pub(crate) enum Target {
     GlobalLanes,
     /// The top bar's click button.
     Click,
+    /// A bar of the click's bars, counted from 1.
+    ClickBar(u32),
     /// The Editor's Grid button: its values and divisions, ticked (`App::grid_lines`).
     EditorGrid,
     /// The Editor's channel button: All channels, those the item uses, moving notes to
@@ -147,6 +152,14 @@ const ITEM: &[&str] = &[
     "›Stretch",
     "item.set_stretch",
     "item.toggle_varispeed",
+    "-",
+    "item.stretch_as_auto",
+    "item.stretch_as_general",
+    "item.stretch_as_voice",
+    "item.stretch_as_chords",
+    "-",
+    "item.set_stretch_version",
+    "-",
     "item.clear_warp",
     "‹",
     "›Grid from this take",
@@ -291,6 +304,7 @@ const KEY: &[&str] = &["key.set", "key.move", "key.remove"];
 const KEY_LANE: &[&str] = &["key.set"];
 const TEMPO_LANE: &[&str] = &["tempo.set", "-", "click.toggle", "click.add_region"];
 const CLICK: &[&str] = &["click.panel"];
+const CLICK_BAR: &[&str] = &["click.spread_bar", "click.reset_pitches", "-", "click.reset_bar"];
 const EMPTY_LANE: &[&str] = &[
     "select.all_items",
     "range.from_selection",
@@ -348,7 +362,22 @@ const FOOT: &[&str] = &["track.show_all", "track.show", "-", "set.recall", "set.
 /// After a line per lane, which `context_lines` puts first.
 const GLOBAL_LANES: &[&str] = &[crate::lanes::TOGGLE_ALL];
 const GAIN_LINE: &[&str] = &["item.clear_gain_line", "item.even_out_words"];
-const MASTER: &[&str] = &["master.set_gain", "fx.add", "track.set_output"];
+const MASTER: &[&str] = &["master.set_gain", "fx.add", "track.set_output", "-", TOGGLE_HIDDEN];
+const MONITOR: &[&str] = &[
+    "monitor.set_level",
+    "-",
+    "monitor.toggle_mute",
+    "monitor.toggle_dim",
+    "monitor.toggle_mono",
+    "monitor.toggle_swap",
+    "-",
+    "monitor.add_fx",
+    "monitor.toggle_fx_bypass",
+    "-",
+    TOGGLE_HIDDEN,
+];
+/// On the master and the monitor: hides or shows the row of that one under the tracks.
+const TOGGLE_HIDDEN: &str = "track.toggle_hidden";
 const FX: &[&str] = &[crate::mixer::OPEN_WINDOW, "fx.replace", "-", "fx.toggle_bypass", "-", "fx.remove"];
 const BOARD: &[&str] = &[
     crate::mixer::OPEN_WINDOW,
@@ -442,6 +471,7 @@ pub(crate) const LISTS: &[&[&str]] = &[
     EMPTY_LANE,
     STRIP,
     MASTER,
+    MONITOR,
     FX,
     PLUGIN,
     SEND,
@@ -475,6 +505,7 @@ impl Target {
             Target::EmptyLane => EMPTY_LANE,
             Target::Strip => STRIP,
             Target::Master => MASTER,
+            Target::Monitor => MONITOR,
             Target::Fx(_) => FX,
             Target::Plugin(_) => PLUGIN,
             Target::Board(_) => BOARD,
@@ -503,6 +534,7 @@ impl Target {
             | Target::Loading
             | Target::Costs => &[],
             Target::Click => CLICK,
+            Target::ClickBar(_) => CLICK_BAR,
         }
     }
 
@@ -517,9 +549,12 @@ impl Target {
             Target::TakeLane(id) => json!({ "lane": id.to_string() }),
             Target::Section(id) => json!({ "id": id.to_string(), "section": id.to_string(), "on": "section" }),
             Target::Marker(id) => json!({ "id": id.to_string() }),
-            Target::Tempo(bar) | Target::Signature(bar) | Target::Key(bar) => json!({ "at_bar": bar, "from_bar": bar }),
+            Target::Tempo(bar) | Target::Signature(bar) | Target::Key(bar) | Target::ClickBar(bar) => {
+                json!({ "at_bar": bar, "from_bar": bar })
+            }
             Target::CommentsLane => json!({ "on": "here" }),
-            Target::Master => json!({ "track": "master" }),
+            Target::Master => json!({ "track": "master", "only": false }),
+            Target::Monitor => json!({ "track": "monitor", "only": false }),
             Target::BoardValue(id, key) => json!({ "fx": id.to_string(), "key": key }),
             Target::Pad(id, pad) => json!({ "fx": id.to_string(), "pad": pad + 1 }),
             Target::Fx(id) | Target::Plugin(id) | Target::Board(id) => json!({ "fx": id.to_string() }),
@@ -621,6 +656,10 @@ impl App {
             if id == crate::mediapanel::FIND_FILE && self.selected_offline().is_none() {
                 return Vec::new();
             }
+            // The stretching's versions, a line each, where there is more than one.
+            if id == STRETCH_VERSION {
+                return self.stretch_version_lines();
+            }
             // A command only menus reach is found too: the plug-in's editor.
             let Some(entry) = entries.iter().copied().find(|e| e.id == id).or_else(|| self.entry_of(id)) else {
                 return Vec::new();
@@ -641,6 +680,17 @@ impl App {
                 if let MenuItem::Action { id: "track.toggle_freeze", title, enabled, .. } = item {
                     (*title, *enabled) = (says.clone(), can && *enabled);
                 }
+            }
+        }
+        // So does the line that hides the master's or the monitor's row.
+        let end = match menu.target {
+            Target::Master => Some("master"),
+            Target::Monitor => Some("monitor"),
+            _ => None,
+        };
+        for (item, _) in &mut lines {
+            if let (Some(end), MenuItem::Action { id: TOGGLE_HIDDEN, title, .. }) = (end, item) {
+                *title = format!("{} {end} track", if self.end_hidden(end) { "Show" } else { "Hide" });
             }
         }
         // `⌃G` says what it will do.
@@ -714,9 +764,33 @@ impl App {
 
     /// What a line of a list is run with.
     fn line_args(&self, entries: &[crate::commands::Entry], given: &Value, item: &MenuItem) -> Value {
-        let MenuItem::Action { id, .. } = item else { return Value::Null };
+        let MenuItem::Action { id, title, .. } = item else { return Value::Null };
+        // The version its title ends in.
+        if *id == STRETCH_VERSION {
+            let version = title.rsplit(' ').next().and_then(|n| n.parse::<u32>().ok());
+            return version.map_or(Value::Null, |version| json!({ "version": version }));
+        }
         let entry = entries.iter().copied().find(|e| e.id == *id).or_else(|| self.entry_of(id));
         entry.map_or(Value::Null, |entry| self.context_args(given, &entry))
+    }
+
+    /// A line per version of the stretching, the newest first, ticked where every selected
+    /// audio item is stretched with it; none while there is only one.
+    fn stretch_version_lines(&self) -> Vec<MenuItem> {
+        let all = moody_model::stretching::versions();
+        let project = self.session.project();
+        let items = self.session.view().selection.items.iter().filter_map(|id| project.item(*id)).map(|f| f.item);
+        let used: Vec<u32> = items.filter(|i| i.source().is_some()).map(|i| i.stretch_version).collect();
+        if all.len() < 2 || used.is_empty() {
+            return Vec::new();
+        }
+        let line = |(n, v): (usize, &moody_model::stretching::StretchVersion)| MenuItem::Action {
+            id: STRETCH_VERSION,
+            title: format!("{}Stretching version {}", if used.iter().all(|u| *u == v.number) { TICK } else { "" }, v.number),
+            shortcut: (n == 0).then(|| "newest".to_string()),
+            enabled: true,
+        };
+        all.iter().enumerate().map(line).collect()
     }
 
     /// The lines of the submenu of `line`, with what each is run with.

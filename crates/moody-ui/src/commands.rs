@@ -40,6 +40,14 @@ const SELECT_STEP_PARAMS: &[Param] = &[
     Param::text("to", "left, right (along the row), up or down (the nearest row with an item)", Some("right")),
     Param::flag("add", "The one beside is added to the selection; with nothing selected, the range grows", Some(false)),
 ];
+/// Sets the selected automation points' value, as typing in a row's head does: the first
+/// selected point of each row to it, the others by the same difference.
+pub(crate) const SET_POINT_VALUES: &str = "automation.set_selected_values";
+const SET_POINT_VALUES_PARAMS: &[Param] = &[Param::text(
+    "value",
+    "The first selected point's value, in the parameter's unit (-3 dB, L20, 50); the others move by the same difference",
+    None,
+)];
 /// Goes to a section once the one playing ends (REAPER's smooth seek).
 pub(crate) const QUEUE: &str = "section.queue";
 const QUEUE_PARAMS: &[Param] = &[Param::num("n", "Which, counted from 1 at the start of the song", None)];
@@ -775,6 +783,13 @@ pub(crate) const COMMANDS: &[Command] = &[
         title: "Select the item beside",
         also: "arrow, next item, previous item, item above, item below, navigate items, automation point, envelope point",
         params: SELECT_STEP_PARAMS,
+        listed: true,
+    },
+    Command {
+        id: SET_POINT_VALUES,
+        title: "Set the value of the selected points…",
+        also: "type automation value, envelope point value, set point, automation level, numeric entry",
+        params: SET_POINT_VALUES_PARAMS,
         listed: true,
     },
     Command {

@@ -10,7 +10,7 @@
 
 use crate::app::App;
 use crate::palette::Choice;
-use moody_dsp::fx::{BUILTINS, builtin};
+use moody_dsp::fx::{BUILTINS, builtin, builtin_at};
 use moody_model::{FxId, FxKind, FxSlot};
 use serde_json::Value;
 
@@ -49,7 +49,7 @@ impl App {
                     self.message = format!("the monitor takes Moody's own fx ({}), not \"{kind}\"", names.join(", "));
                     return;
                 };
-                let slot = FxSlot::new(FxKind::Builtin { name: known.name.into(), params: Default::default() });
+                let slot = FxSlot::new(moody_core::new_builtin(known.name));
                 let fx = slot.id;
                 self.change_monitor_fx(|chain| {
                     chain.push(slot);
@@ -132,6 +132,13 @@ impl App {
                     set_params(&mut chain[n], &values)
                 });
             }
+            "fx.set_version" => {
+                let version = args["version"].as_f64().unwrap_or(0.0) as u32;
+                self.change_monitor_fx(|chain| {
+                    let n = at(chain);
+                    moody_core::versions::set_version(&mut chain[n], 0, version).map(|_| ()).map_err(|e| e.to_string())
+                });
+            }
             _ => self.message = "the monitor fx are this machine's: that is for a track's or the master's chain".into(),
         }
         true
@@ -153,8 +160,10 @@ impl App {
 
 /// Sets built-in parameters by name, each held to its range, as `fx.set_params` does.
 fn set_params(slot: &mut FxSlot, values: &[(String, f64)]) -> Result<(), String> {
-    let FxKind::Builtin { name, params } = &mut slot.kind else { return Err("the monitor takes Moody's own fx only".into()) };
-    let known = builtin(name).ok_or_else(|| format!("this Moody has no built-in “{name}”"))?;
+    let FxKind::Builtin { name, version, params } = &mut slot.kind else {
+        return Err("the monitor takes Moody's own fx only".into());
+    };
+    let known = builtin_at(name, *version).ok_or_else(|| moody_core::versions::unknown(name, *version).to_string())?;
     for (param, value) in values {
         if !value.is_finite() {
             return Err(format!("not a number for \"{param}\""));

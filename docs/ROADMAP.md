@@ -73,7 +73,8 @@ tested (`cargo test` at the repository root):
   back. The round trip is stored per pair of devices and rates in the settings file
   (`~/Library/Application Support/Moody/settings.json`) and used to place every recording
   from then on (B-7). Until a pair has been measured, the latency the devices report is
-  used, which the sound spike showed to be off by milliseconds.
+  used. (Since 2026-12-22 that is the device's and its stream's on macOS, within 0.7 ms on
+  a MacBook's speakers and headphones; before, cpal's figure put such takes 26 to 30 ms late.)
 
 Recording work still open: the transport cannot be moved while recording (it can loop:
 loop recording, R-6, came with takes as lanes). Input monitoring, the waveform while
@@ -168,7 +169,7 @@ handles. The rest of what is listed here has only been tested headless:
   ARCHITECTURE §9 says, because actions depend on the selection and cursor. A journal
   written by an older build with another item shape is not replayed.
 - Format (S-6): the document was at format 4 here, migrated on open with the original
-  kept as `<name>.v<n>.moody.bak`. It is at format 6 now, and older formats are not read
+  kept as `<name>.v<n>.moody.bak`. It is at format 7 now, and older formats are not read
   while Moody is unreleased (M6).
 - Settings (A-5): `settings.toml` next to the keymap, read again when it changes. Each
   setting has a one-line explanation, is listed in the palette as "Setting: …" and can be
@@ -1120,8 +1121,33 @@ marker (up to 20 ms, `local` on by default). Tests: a copy 1 234 samples late fo
 half a sample; wobbling hits pulled within 0.5 ms; a stray hit does not pull the offset; a
 group moves together; its own track and a track with nothing refused.
 
-**Known gaps (warp, quantize, align)**: WSOLA, not a phase vocoder: polyphonic material
-stretched far from 1 can warble, and a strong slow-down (toward ×2) can let a little of an
+**Done: the stretcher retuned (2026-12-21)**. Measured on Beer's guitar takes, a drum
+render and a band recording, the stretcher's own attack finder missed most hits (5 of the 16
+transients of a low guitar, 1 of 42 in 8 s of the band), and its ±6 ms search was too short
+for a guitar tuned down to A. Now: the transients of `moody-analysis` (found a chunk at a
+time by the engine, kept between plans, and the same for the halves of a split), grains of
+40 ms, a search of ±12 ms with a pull towards the map, and the first 20 ms after an attack at
+the source's speed. At ×1.25 the spectrum is 20 to 35 % nearer the source's on guitar, drums
+and band, and a synthetic bass wobbles by 0.05 dB (was 4.2); speech is about 10 % further
+off.
+
+**Done: stretched as a voice or as held chords (2026-12-22)**. A phase vocoder between the
+attacks (`moody-dsp` `vocoder.rs`, `item.stretch_as_…`; DESIGN has how). Over ×1.1 to ×1.6, a
+synthetic held chord wobbles by 0.4 dB (3.9 in grains) and a sung line's spectrum is half as
+far from the source's; speech is a third nearer over short frames. Strums, a low guitar and
+a mix are about as in grains, their attacks a little softer: *any sound* stays the default.
+Making it takes 30 to 40 ms a second of sound on two cores, so a five-minute take first
+stretched so is heard after about ten seconds (as it was before, meanwhile).
+
+**Done: Moody chooses how to stretch (2026-12-22)**. A new item is stretched *automatically*
+until it is told otherwise (`moody-dsp` `suits.rs`; DESIGN has how). Checked against stretching
+40 pieces all three ways: speech and a sung line come out as a voice, a piano, a synthetic bass
+and chord and two quiet passages of a jam as held chords, and guitar riffs, drums and the full
+band as any sound. All the speech is one reader's, and no recording of real singing was at
+hand. Format 7: an item stretched before keeps any sound, which it was heard with.
+
+**Known gaps (warp, quantize, align)**: stretched as any sound, polyphonic material
+stretched far from 1 can warble (stretch it as held chords), and a strong slow-down (toward ×2) can let a little of an
 attack sound early through the grain before a marker; a marker inside a held tone may make
 one small phase step there. A plan is made on the thread that compiles the plan: the first
 compile after a warp edit of a long item takes a moment (about a quarter second for a

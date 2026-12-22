@@ -4,6 +4,7 @@
 use super::*;
 use crate::gestures::mixer as places;
 use crate::gestures::{Kind, Place};
+use crate::kit::{State, button};
 use moody_dsp::fx::drive::Kind as DriveKind;
 use moody_dsp::fx::{drums, tuner};
 use moody_model::PadSound;
@@ -59,6 +60,7 @@ impl App {
             board: None,
             node: moody_model::board::IN,
             open_board: None,
+            version: None,
             pad_tools: Vec::new(),
             pad_picture: None,
             pedals: Vec::new(),
@@ -76,7 +78,33 @@ impl App {
         } else if let Some(slot) = &slot {
             self.builtin_layout(&mut layout, slot, scroll, windowed);
         }
+        layout.version = self.version_in(&layout, windowed);
         layout
+    }
+
+    /// The button of the version what a panel's rows are of plays: after the fx's name in the
+    /// column's head, after the selected node's in a board's. None where there is no choice.
+    fn version_in(&self, layout: &ParamsLayout, windowed: bool) -> Option<Rect> {
+        let (left, y) = match &layout.board {
+            Some(board) => (board.head.left() + 2.0, board.head.center().y),
+            None if windowed => return None,
+            None => (layout.rect.left() + 10.0, layout.rect.top() + PARAMS_HEAD * 0.5 + 2.0),
+        };
+        let (now, _) = self.version_of(layout.fx, layout.version_at())?;
+        let name = self.mixer.name_ends.borrow().get(&(layout.fx, windowed)).copied().unwrap_or(0.0);
+        let size = vec2(button::version_width(now), button::VERSION_H);
+        Some(Rect::from_min_size(pos2(left + name + 6.0, y - size.y * 0.5), size))
+    }
+
+    /// Draws a panel's version button, if it has one; where what follows the name starts.
+    pub(super) fn draw_version(&self, painter: &Painter, params: &ParamsLayout, from: f32) -> f32 {
+        let (at, Some(rect)) = (params.version_at(), params.version) else { return from };
+        let Some((now, all)) = self.version_of(params.fx, at) else { return from };
+        let hover = self.mixer.pointed.map(|(p, _)| p);
+        let older = all.first().is_some_and(|v| v.number != now);
+        let open = self.version_list_at(params.fx, at);
+        button::version(painter, &self.theme, rect, now, older, open, State::hovered(rect, hover));
+        rect.right() + 8.0
     }
 
     /// A built-in's picture under the head, and its rows below it, with a heading where
@@ -636,6 +664,9 @@ impl App {
         if params.close.is_some_and(|r| r.contains(p)) {
             return places::COLUMN_CLOSE;
         }
+        if params.version.is_some_and(|r| r.contains(p)) {
+            return places::VERSION;
+        }
         if params.open_board.is_some_and(|r| r.contains(p)) {
             return places::BOARD_OPEN;
         }
@@ -721,6 +752,10 @@ impl App {
         if params.close.is_some_and(|r| r.contains(p)) {
             self.does(Kind::Click);
             return self.open_params(None);
+        }
+        if params.version.is_some_and(|r| r.contains(p)) {
+            self.does(Kind::Click);
+            return self.toggle_version_list(params.fx, params.version_at());
         }
         if params.open_board.is_some_and(|r| r.contains(p)) {
             self.does(Kind::Click);
@@ -1031,7 +1066,13 @@ impl App {
         } else {
             let title =
                 crate::scroll::fitted(painter, slot_title(&slot), FontId::proportional(12.0), t.text, right - head.x - 60.0);
+            if !window {
+                self.mixer.name_ends.borrow_mut().insert((params.fx, false), title.size().x);
+            }
             x += title.size().x + 8.0;
+            if params.board.is_none() {
+                x = self.draw_version(painter, params, x);
+            }
             painter.galley(pos2(head.x, head.y - title.size().y * 0.5), title, t.text);
         }
         for (text, font, ink) in words {
@@ -1053,7 +1094,7 @@ impl App {
                 None => "no parameters Moody can show",
             };
             if let Some(board) = &params.board {
-                self.draw_board(painter, params.fx, &slot, board);
+                self.draw_board(painter, params, &slot, board);
                 let at = pos2(board.head.left() + 2.0, board.head.bottom() + 14.0);
                 painter.text(at, Align2::LEFT_CENTER, text, FontId::proportional(10.0), t.faint);
             } else {
@@ -1062,7 +1103,7 @@ impl App {
             return;
         };
         if let Some(board) = &params.board {
-            self.draw_board(painter, params.fx, &slot, board);
+            self.draw_board(painter, params, &slot, board);
         }
         if let Some(open) = params.open_board {
             let state = crate::kit::State::hovered(open, self.mixer.pointed.map(|(p, _)| p));

@@ -82,6 +82,7 @@ mod topbar;
 mod tracklist;
 mod trackpad;
 mod updates;
+mod versionlist;
 mod viewfile;
 mod visibility;
 #[cfg(target_os = "macos")]
@@ -135,6 +136,7 @@ pub use topbar::{BarLayout, GaveWay};
 pub use tracklist::{TrackListChip, TrackListLayout, TrackListRow};
 pub use trackpad::Layout as PadLayout;
 pub use updates::{Button as UpdateButton, NewsLayout, UpdateLayout, Updates};
+pub use versionlist::VersionListLayout;
 
 use eframe::egui;
 

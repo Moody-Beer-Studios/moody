@@ -16,7 +16,28 @@ type Step = fn(&mut Value) -> Result<(), String>;
 pub const OLDEST: u32 = 6;
 
 /// The step from format `n` to `n + 1` is `STEPS[n - OLDEST]`.
-const STEPS: &[Step] = &[];
+const STEPS: &[Step] = &[choose_stretching];
+
+/// Format 7 lets Moody choose what an item is stretched as. An item that is stretched keeps the
+/// one it was heard with, which is what a file that says nothing means; one that is not gets
+/// the choice made for it once it is.
+fn choose_stretching(doc: &mut Value) -> Result<(), String> {
+    match doc {
+        Value::Array(all) => all.iter_mut().try_for_each(choose_stretching),
+        Value::Object(fields) => {
+            if let Some(Value::Array(items)) = fields.get_mut("items") {
+                for item in items.iter_mut().filter_map(Value::as_object_mut) {
+                    let says = ["stretch_mode", "warp", "transpose", "pitch"].iter().any(|k| item.contains_key(*k));
+                    if !says && item.get("content").is_some_and(|c| c.get("audio").is_some()) {
+                        item.insert("stretch_mode".into(), json!("auto"));
+                    }
+                }
+            }
+            fields.values_mut().try_for_each(choose_stretching)
+        }
+        _ => Ok(()),
+    }
+}
 
 /// Migrates `doc` to `FORMAT` in place. Returns the format it was in when that was older,
 /// and refuses a format newer than this build knows or older than it reads.

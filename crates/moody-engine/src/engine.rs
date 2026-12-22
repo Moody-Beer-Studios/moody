@@ -22,7 +22,7 @@ use crate::recorder::{LiveTake, Recorder, Take, TakeSpec};
 use crate::sim::{self, Drive, SimDevice, SimSpec};
 use moody_dsp::fx::Fx;
 use moody_dsp::resample::Quality;
-use moody_model::{FxId, FxSlot, LaneId, Project, TrackId};
+use moody_model::{FxId, FxSlot, ItemId, LaneId, Project, StretchMode, TrackId};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -314,6 +314,9 @@ impl Engine {
     }
 
     fn compile_plan(&mut self, rate: f64) -> Arc<Plan> {
+        if let Some(doc) = &self.doc {
+            self.kernels.let_go_of_gone(&doc.project);
+        }
         Arc::new(match &self.doc {
             Some(doc) => compile_metered(
                 &doc.project,
@@ -487,6 +490,12 @@ impl Engine {
     /// that hears a warped item at once, plan where they compile.
     pub fn plan_in_background(&mut self) {
         self.kernels.plan_in_background();
+    }
+
+    /// What an item is heard stretched as: what Moody chose where it is left to choose. None
+    /// before that is known.
+    pub fn stretched_as(&self, item: ItemId) -> Option<StretchMode> {
+        self.kernels.stretched_as(item)
     }
 
     /// Whether a stretch is being planned (`plan_in_background`): `tick` should be called
@@ -1651,6 +1660,18 @@ impl Engine {
         // Played from the window: the track answers live from here on.
         self.ahead.want(track);
         self.control.send(Cmd::Try { track: crate::midi::track_key(track), bytes: [0x90 | (ch & 15), pitch & 127, vel], frames });
+    }
+
+    /// Sounds one click, as its pitch is dragged in the click's bars: on the mix's outputs,
+    /// whatever the click track's fx and way out, and heard though it is muted (`C`).
+    /// Semitones from the sound's own pitch, None as an accent or a beat has it. Nothing
+    /// without a device.
+    pub fn try_click(&mut self, sound: moody_model::ClickSound, pitch: Option<i8>, level: f64, gain_db: f64) {
+        let Some(rate) = self.rate() else { return };
+        let voice = crate::click::Voice { sound, accent: level >= 1.0, pitch };
+        let gain = level as f32 * moody_dsp::db_to_gain(gain_db);
+        let samples = crate::click::synth(voice, rate as f64).iter().map(|x| x * gain).collect();
+        self.control.send(Cmd::TryClick(Arc::new(samples)));
     }
 
     /// The MIDI ports there are, as last listed: none before `open_midi`.

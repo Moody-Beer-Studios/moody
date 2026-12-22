@@ -42,6 +42,7 @@ mod store;
 mod takes;
 mod templates;
 mod undo_states;
+mod versions;
 mod visibility;
 mod warp;
 
