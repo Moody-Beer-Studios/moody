@@ -580,3 +580,46 @@ fn an_item_split_while_it_plays_stretched_as_a_voice_has_nothing_left_to_make() 
     let from = RATE as usize / 5;
     assert!(worst(&whole[from..], &split[from..]) < 1e-6, "differs by {}", worst(&whole[from..], &split[from..]));
 }
+
+#[test]
+fn an_item_left_to_moody_plays_as_what_its_whole_source_is_best_stretched_as() {
+    use StretchMode::{Auto, Chords, General, Voice};
+    let chord = |t: f64| {
+        let since = t % 2.0;
+        let string = |hz: f64| (1..9).map(|h| (TAU * hz * h as f64 * since).sin() / (h * h) as f64).sum::<f64>();
+        [110.0, 138.59, 164.81, 207.65].map(string).iter().sum::<f64>() * 0.12 * (-since).exp()
+    };
+    let line = |t: f64| {
+        // 196 Hz with a vibrato of 40 cents at 5.5 Hz.
+        let phase = 196.0 * t - 196.0 * (40.0 / 1200.0 * 2f64.ln()) / (TAU * 5.5) * (TAU * 5.5 * t).cos();
+        (1..12).map(|h| (TAU * phase * h as f64).sin() / h as f64).sum::<f64>() * 0.2
+    };
+    let noise = |t: f64| ((t * 48_000.0).round() * 12.9898).sin() * 43_758.547 % 1.0 * (-(t % 0.25) * 25.0).exp() * 0.5;
+    let sounds: [(&dyn Fn(f64) -> f64, StretchMode); 3] = [(&chord, Chords), (&line, Voice), (&noise, General)];
+    for (sound, suits) in sounds {
+        let mut song = Song::new(RATE, 1, 1);
+        let x = (0..RATE as usize * 6).map(|i| sound(i as f64 / RATE as f64) as f32).collect();
+        song.media.insert(song.source, Audio::new(RATE, vec![x]));
+        let mut item = Item::new(song.source, 1.0, 3.0, 0.5);
+        assert_eq!(item.stretch_mode, Auto, "a new item is left to Moody");
+        item.warp = Warp(vec![WarpMarker { at: 0.0, src: 0.0 }, WarpMarker { at: 4.0, src: 3.0 }]);
+        song.put(0, item.clone());
+        let auto = song.render(0.0, 5.0);
+        let mut engine = playing(&song, true);
+        assert_eq!(engine.stretched_as(item.id), None, "not known before it is listened to");
+        planned(&mut engine);
+        assert_eq!(engine.stretched_as(item.id), Some(suits));
+        // A split changes nothing: it is the source that is listened to.
+        let (left, right) = item.split_at(1.4);
+        song.set(left);
+        song.put(0, right.clone());
+        assert_eq!(song.render(0.0, 5.0), auto, "{suits:?} split");
+        Op::RemoveItem(right.id).apply(&mut song.project).unwrap();
+        song.set(Item { stretch_mode: suits, ..item.clone() });
+        assert_eq!(song.render(0.0, 5.0), auto, "{suits:?}");
+        // Told something else, it is that.
+        let other = if suits == Chords { Voice } else { Chords };
+        song.set(Item { stretch_mode: other, ..item });
+        assert_eq!(playing(&song, false).stretched_as(song.project.tracks[0].lanes[0].items[0].id), Some(other));
+    }
+}

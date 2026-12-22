@@ -87,6 +87,7 @@ const LOCKS: &[(&str, Lock)] = &[
     ("item.toggle_mute", Sel),
     ("item.toggle_reverse", Sel),
     ("item.toggle_varispeed", Sel),
+    ("item.stretch_as_auto", Sel),
     ("item.stretch_as_general", Sel),
     ("item.stretch_as_voice", Sel),
     ("item.stretch_as_chords", Sel),

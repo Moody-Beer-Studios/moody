@@ -49,11 +49,11 @@ const BEFORE_THE_MIX: &str = r#"{
 #[test]
 fn a_document_from_before_the_mix_reads_with_a_plain_master_and_writes_back_unchanged() {
     let (project, migrated) = Project::from_json_reporting(BEFORE_THE_MIX).unwrap();
-    assert_eq!(migrated, None, "nothing to migrate");
+    assert_eq!(migrated, Some(6));
     assert_eq!(project.props.master, Master { gain_db: 0.0, fx: Vec::new(), output: None, automation: Automation::default() });
     let props = &project.tracks[0].props;
     assert!(!props.phase && props.fx.is_empty() && props.sends.is_empty());
-    assert_eq!(project.to_json(), BEFORE_THE_MIX);
+    assert_eq!(project.to_json(), BEFORE_THE_MIX.replace("\"format\": 6", "\"format\": 7"), "only its format is new");
 }
 
 /// Two top-level tracks and a folder with a child, in a new project.

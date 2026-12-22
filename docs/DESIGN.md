@@ -987,6 +987,16 @@ All editing is non-destructive: items are windows onto immutable source files.
   a channel at 48 kHz), then read as a source is; what is made at a place depends on the
   attacks around it alone, so a split or an inward trim plays on from what is made, to the
   bit. An edit group's channels are turned by the same angles, so phase is kept.
+
+  **Automatically.** A new audio item is stretched as what suits it (*Stretch automatically*,
+  `item.stretch_as_auto`), which Moody finds by listening to its source once (`suits.rs`, at
+  most four pieces of 6 s, in the background, under half a second): a voice has one pitch
+  over much of the sound that is never still, and held chords are what the vocoder brings
+  clearly nearer to the source's spectrum than the grains do when both are tried. All else is any
+  sound. It goes by the whole source (for an edit group, the sum of its members), so the
+  parts of a split are stretched alike. The item's name says what was found, as if it had
+  been told, and *Properties* adds "(automatic)". One of the other three chosen in the
+  menu always wins. Items stretched before this keep what they had.
 - **Range operations.** A range across all tracks can be cut, copied, deleted, duplicated or
   have silence inserted; tempo, signatures, sections, automation and notes ripple with it.
 

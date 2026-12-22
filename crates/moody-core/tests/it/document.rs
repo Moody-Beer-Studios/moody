@@ -1,5 +1,4 @@
-//! The document across M4: a project an older build wrote reads and writes back byte for
-//! byte, and a project using every feature M4 added to the document round-trips.
+//! The document across M4: a project an older build wrote reads and writes back as it was, and a project using every feature M4 added to the document round-trips.
 
 use moody_core::{Rendered, Session, Store, add_rendered};
 use moody_model::*;
@@ -11,16 +10,24 @@ use serde_json::json;
 /// and called format 6, which changed nothing it holds.
 const PRE_M4: &str = include_str!("pre-m4.json");
 
+/// As it is in format 7: its one audio item, never stretched, is left to Moody to stretch.
+fn now() -> String {
+    let named = "\"name\": \"Hit\",\n                  \"timebase\": \"musical\"";
+    assert!(PRE_M4.contains(named));
+    let left = format!("{named},\n                  \"stretch_mode\": \"auto\"");
+    PRE_M4.replace("\"format\": 6", "\"format\": 7").replace(named, &left)
+}
+
 #[test]
-fn a_project_written_before_m4_is_written_back_as_it_was() {
+fn a_project_written_before_m4_is_written_back_as_it_was_but_for_the_format() {
     let project = Project::from_json(PRE_M4).unwrap();
-    assert_eq!(project.to_json(), PRE_M4);
+    assert_eq!(project.to_json(), now());
     // And through the store, as the window saves it.
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("document-pre-m4");
     let _ = std::fs::remove_dir_all(&dir);
     let store = Store::create(&dir.join("Old")).unwrap();
     store.save(&project).unwrap();
-    assert_eq!(std::fs::read_to_string(store.document()).unwrap(), PRE_M4);
+    assert_eq!(std::fs::read_to_string(store.document()).unwrap(), now());
     let (_, opened) = Store::open(&store.document()).unwrap();
     assert_eq!(opened, project);
 }

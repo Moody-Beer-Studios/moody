@@ -130,6 +130,17 @@ fn made_span(input: &Input) -> (f64, f64) {
 }
 
 impl Vocoder {
+    /// Whether any of `input`'s span is long enough between two attacks for it: the grains
+    /// play all of it otherwise.
+    pub fn has_part(&self, input: &Input) -> bool {
+        strikes(input, made_span(input)).windows(2).any(|p| self.fits(p[0], p[1], input.rate))
+    }
+
+    /// Whether what is between two strikes is long enough for a frame to see it alone.
+    fn fits(&self, a: Strike, b: Strike, rate: f64) -> bool {
+        (b.s - a.s).min(b.x - a.x) >= self.len(rate) as i64 + (self.shortest * rate) as i64
+    }
+
     /// The frames of the source that are read to make `input`'s span: what the guide and the
     /// channels must hold, as far as the source goes.
     pub fn reads(&self, input: &Input) -> (i64, i64) {
@@ -157,8 +168,7 @@ impl Vocoder {
         // The sound between two strikes, and where it goes: each on its own.
         let between = |a: Strike, b: Strike| {
             let tail = if b.end { 0 } else { (self.tail * half as f64) as i64 };
-            let least = n as i64 + (self.shortest * rate) as i64;
-            if (b.s - a.s).min(b.x - a.x) < least {
+            if !self.fits(a, b, rate) {
                 return None;
             }
             // The source's frame heard at an output frame: its own speed first, then the
@@ -280,7 +290,7 @@ fn heard(channels: &[(&[f32], i64)], u: i64) -> f64 {
 }
 
 /// Frames `from..to` of the output as `grains` play them of a channel.
-fn play(grains: &Grains, channel: (&[f32], i64), rate: f64, from: i64, to: i64) -> Vec<f32> {
+pub(crate) fn play(grains: &Grains, channel: (&[f32], i64), rate: f64, from: i64, to: i64) -> Vec<f32> {
     let mut hint = 0;
     let read = |x: i64, shift: f64| heard(&[channel], x + shift as i64) as f32;
     (from..to)

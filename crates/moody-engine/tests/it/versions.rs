@@ -383,7 +383,7 @@ fn cases() -> Vec<Case> {
         }
     }
     for v in stretching::versions() {
-        for (mode, name) in [(StretchMode::General, "general"), (StretchMode::Voice, "voice"), (StretchMode::Chords, "chords")] {
+        for (mode, name) in StretchMode::ALL.map(|m| (m, m.name())) {
             for (what, r, semitones) in [("slower", 1.4, 0.0), ("faster", 0.8, 0.0), ("up", 1.0, 3.0), ("down", 1.0, -4.0)] {
                 let play = move || play_item(v.number, mode, r, semitones, false);
                 cases.push((format!("stretch:{name} v{} {what}", v.number), Box::new(play)));

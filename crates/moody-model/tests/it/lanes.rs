@@ -190,5 +190,5 @@ fn a_track_is_written_with_its_lanes_and_no_comp() {
     let written = &doc["tracks"][0];
     assert!(written.get("comp").is_none() && written.get("comps").is_none(), "{written}");
     assert!(written["lanes"][0].get("mute").is_none(), "a lane has a name and its items: {written}");
-    assert_eq!(doc["format"], 6);
+    assert_eq!(doc["format"], moody_model::FORMAT);
 }

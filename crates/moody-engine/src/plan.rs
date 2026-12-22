@@ -11,8 +11,8 @@ use crate::warp::{GrainCache, Partners, PlanWarp};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
 use moody_model::{
-    AutoLane, AutoTarget, Automation, ChannelFormat, Content, Fade, FadeShape, FxSlot, GainLine, Item, LaneId, Output, Piece,
-    Project, TempoMap, Track, TrackId, Warp,
+    AutoLane, AutoTarget, Automation, ChannelFormat, Content, Fade, FadeShape, FxSlot, GainLine, Item, ItemId, LaneId, Output,
+    Piece, Project, StretchMode, TempoMap, Track, TrackId, Warp,
 };
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
@@ -539,6 +539,10 @@ impl KernelCache {
     /// Stretches are planned on a thread of their own from now on (`GrainCache`).
     pub(crate) fn plan_in_background(&mut self) {
         self.1.plan_in_background();
+    }
+
+    pub(crate) fn stretched_as(&self, item: ItemId) -> Option<StretchMode> {
+        self.1.stretched_as(item)
     }
 
     pub(crate) fn planning(&self) -> bool {
