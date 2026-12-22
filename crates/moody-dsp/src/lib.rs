@@ -10,6 +10,7 @@ pub mod pitch;
 pub mod resample;
 pub mod spectrum;
 pub mod stretch;
+pub mod suits;
 pub mod vocoder;
 
 /// Decibels to a linear factor. Minus infinity is silence.

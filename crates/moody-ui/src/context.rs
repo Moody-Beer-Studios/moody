@@ -153,6 +153,7 @@ const ITEM: &[&str] = &[
     "item.set_stretch",
     "item.toggle_varispeed",
     "-",
+    "item.stretch_as_auto",
     "item.stretch_as_general",
     "item.stretch_as_voice",
     "item.stretch_as_chords",

@@ -80,3 +80,9 @@ A right click on an item gives the app's menu, word for word; so do a take, a la
 
 - An item under 48 points wide has no fade corners and no fade dot: its ends trim over their whole height (`has_fades` in `zones.rs`).
 - The rig holds it: on an item 40 points wide, a press 3 points in from the left edge and 3 from the top trims; on one 60 wide the same press sets the fade.
+
+**Stretched as** (built 2026-12-22)
+
+- The item menu's *Stretch* holds *Stretch automatically*, *as any sound*, *as a voice*, *as held chords*; the one it has is dim. A new audio item is automatic.
+- After the ratio the name says "voice" or "chords", for an automatic item what was found (`App::stretched_as`, from the engine's `stretched_as`); any sound is not said. *Properties* adds "(automatic)".
+- What is found: `moody-dsp/src/suits.rs`, kept per source in `GrainCache.kinds` (`moody-engine/src/warp.rs`).

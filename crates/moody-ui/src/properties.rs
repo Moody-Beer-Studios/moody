@@ -12,7 +12,7 @@ use crate::mixer::db_text;
 use crate::pointer::Part;
 use crate::theme::Theme;
 use eframe::egui::{self, Align2, FontId, Rect, pos2, vec2};
-use moody_model::{Fade, Item, ItemRef, Source, SourceId};
+use moody_model::{Fade, Item, ItemRef, Source, SourceId, StretchMode};
 use std::path::{Path, PathBuf};
 
 pub(crate) const PROPERTIES: &str = "item.properties";
@@ -246,6 +246,14 @@ impl App {
         item.name.clone().or_else(stem).unwrap_or_else(|| if item.is_midi() { "MIDI" } else { "Click" }.to_string())
     }
 
+    /// What `item` is stretched as: what it was told, or what Moody chose, once it is known.
+    pub(crate) fn stretched_as(&self, item: &Item) -> Option<StretchMode> {
+        match item.stretch_mode {
+            StretchMode::Auto => self.engine.stretched_as(item.id),
+            told => Some(told),
+        }
+    }
+
     fn one_item(&self, found: ItemRef) -> Vec<Line> {
         let item = found.item;
         let mut lines = vec![
@@ -292,8 +300,12 @@ impl App {
             if item.transpose != 0.0 {
                 lines.push(Line::Value("Pitch", format!("{:+.2} semitones, its length kept", item.transpose)));
             }
-            if !item.stretch_mode.is_general() {
-                lines.push(Line::Value("Stretched as", item.stretch_mode.name().into()));
+            let chosen = item.stretch_mode == StretchMode::Auto;
+            match self.stretched_as(item) {
+                Some(StretchMode::General) if chosen => lines.push(Line::Value("Stretched as", "any sound (automatic)".into())),
+                Some(mode) if chosen => lines.push(Line::Value("Stretched as", format!("{} (automatic)", mode.name()))),
+                Some(mode) if !mode.is_general() => lines.push(Line::Value("Stretched as", mode.name().into())),
+                _ => {}
             }
         }
         let done =

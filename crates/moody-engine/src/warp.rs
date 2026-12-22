@@ -11,6 +11,7 @@ use crate::media::{Audio, Media};
 use crate::tune::TuneCache;
 use moody_analysis::{DEFAULT_SENSITIVITY, detect, threshold};
 use moody_dsp::stretch::{Grains, Input, Stretcher, Wsola};
+use moody_dsp::suits::{Suits, suits};
 use moody_dsp::vocoder::{Made, Vocoder};
 use moody_model::{Item, ItemId, LaneId, Piece, Project, SourceId, StretchMode, TrackId, Warp};
 use std::borrow::Cow;
@@ -55,14 +56,15 @@ pub(crate) struct PlanWarp {
 #[derive(Clone)]
 pub(crate) enum Stretched {
     Grains(Arc<Grains>),
-    Made(Arc<Made>),
+    /// And what it was stretched as.
+    Made(Arc<Made>, StretchMode),
 }
 
 impl Stretched {
     fn bytes(&self) -> usize {
         match self {
             Self::Grains(_) => 0,
-            Self::Made(m) => m.channels.iter().map(|c| c.len() * size_of::<f32>()).sum(),
+            Self::Made(m, _) => m.channels.iter().map(|c| c.len() * size_of::<f32>()).sum(),
         }
     }
 
@@ -70,7 +72,7 @@ impl Stretched {
     fn in_use(&self) -> bool {
         match self {
             Self::Grains(g) => Arc::strong_count(g) > 1,
-            Self::Made(m) => Arc::strong_count(m) > 1,
+            Self::Made(m, _) => Arc::strong_count(m) > 1,
         }
     }
 }
@@ -80,15 +82,23 @@ impl PlanWarp {
     pub fn grains(&self) -> Option<&Grains> {
         match &self.sound {
             Stretched::Grains(g) => Some(g),
-            Stretched::Made(_) => None,
+            Stretched::Made(..) => None,
         }
     }
 
     #[inline]
     pub fn made(&self) -> Option<&Made> {
         match &self.sound {
-            Stretched::Made(m) => Some(m),
+            Stretched::Made(m, _) => Some(m),
             Stretched::Grains(_) => None,
+        }
+    }
+
+    /// What it is stretched as: never `Auto`, but what that came to.
+    pub fn mode(&self) -> StretchMode {
+        match self.sound {
+            Stretched::Grains(_) => StretchMode::General,
+            Stretched::Made(_, mode) => mode,
         }
     }
 
@@ -131,6 +141,34 @@ const CHUNK_MARGIN: i64 = 1 << 15;
 /// same ones every frame. In frames of the sum. Shared with the planner's thread.
 #[derive(Clone, Default)]
 struct Attacks(Arc<Mutex<HashMap<HeardKey, Chunks>>>);
+
+/// What each sound listened to is best stretched as (`StretchMode::Auto`), for as long as
+/// Moody runs: found once for all of it, so that its parts are stretched alike.
+#[derive(Clone, Default)]
+struct Kinds(Arc<Mutex<HashMap<HeardKey, StretchMode>>>);
+
+impl Kinds {
+    fn of(&self, key: &HeardKey, heard: &Heard, rate: u32, attacks: &Attacks) -> StretchMode {
+        if let Some(known) = self.0.lock().unwrap().get(key) {
+            return *known;
+        }
+        let (start, end) = ends(heard);
+        let secs = |frame: i64| frame as f64 / rate as f64;
+        let sound = |part: Range<usize>| sum(heard, start + part.start as i64, start + part.end as i64);
+        // Its attacks are in the time of the sum, which may begin before 0.
+        let hits = |from: f64, to: f64| {
+            let found = attacks.between(key, heard, rate, from + secs(start), to + secs(start));
+            found.into_iter().map(|t| t - secs(start)).collect()
+        };
+        let kind = match suits((end - start) as usize, rate as f64, &sound, &hits) {
+            Suits::Any => StretchMode::General,
+            Suits::Voice => StretchMode::Voice,
+            Suits::Chords => StretchMode::Chords,
+        };
+        self.0.lock().unwrap().insert(key.clone(), kind);
+        kind
+    }
+}
 
 /// The attacks of each chunk looked through, by its number.
 type Chunks = HashMap<i64, Arc<Vec<i64>>>;
@@ -181,6 +219,16 @@ fn attacks_of_chunk(heard: &Heard, rate: u32, n: i64) -> Vec<i64> {
     if to <= from {
         return Vec::new();
     }
+    let clear = threshold(DEFAULT_SENSITIVITY);
+    (detect(rate, &[sum(heard, from, to)]).into_iter())
+        .filter(|o| o.strength >= clear)
+        .map(|o| from + o.frame as i64)
+        .filter(|u| (first..first + CHUNK).contains(u))
+        .collect()
+}
+
+/// Frames `from..to` of the sum of `heard`.
+fn sum(heard: &Heard, from: i64, to: i64) -> Vec<f32> {
     let mut sum = vec![0.0f32; (to - from) as usize];
     for (audio, at) in heard {
         let (a, b) = ((*at).max(from), (at + audio.frames() as i64).min(to));
@@ -192,12 +240,7 @@ fn attacks_of_chunk(heard: &Heard, rate: u32, n: i64) -> Vec<i64> {
             sum[(a - from) as usize..(b - from) as usize].iter_mut().zip(part).for_each(|(s, v)| *s += v);
         }
     }
-    let clear = threshold(DEFAULT_SENSITIVITY);
-    (detect(rate, &[sum]).into_iter())
-        .filter(|o| o.strength >= clear)
-        .map(|o| from + o.frame as i64)
-        .filter(|u| (first..first + CHUNK).contains(u))
-        .collect()
+    sum
 }
 
 /// What a plan of grains depends on.
@@ -217,9 +260,11 @@ pub(crate) struct GrainCache {
     /// The keys of the sounds made ahead, the oldest first.
     made: VecDeque<Key>,
     attacks: Attacks,
+    kinds: Kinds,
     /// Where plans not made yet are made, when not on the compiling thread.
     planner: Option<Planner>,
-    /// The plan each item last played, which it plays on while its new one is made.
+    /// The plan each item last played, which it plays on while its new one is made, and which
+    /// says what it is stretched as.
     played: HashMap<ItemId, PlanWarp>,
 }
 
@@ -284,6 +329,11 @@ impl GrainCache {
         self.planner.get_or_insert_with(Planner::new);
     }
 
+    /// What `item` is heard stretched as, once it is planned: what `Auto` came to.
+    pub fn stretched_as(&self, item: ItemId) -> Option<StretchMode> {
+        self.played.get(&item).map(PlanWarp::mode)
+    }
+
     /// Whether a plan is being made.
     pub fn planning(&self) -> bool {
         self.planner.as_ref().is_some_and(|p| !p.asked.is_empty())
@@ -312,7 +362,7 @@ impl GrainCache {
             self.plans.clear();
             self.made.clear();
         }
-        if matches!(sound, Stretched::Made(_)) {
+        if matches!(sound, Stretched::Made(..)) {
             self.made.push_back(key.clone());
         }
         self.plans.insert(key, sound);
@@ -506,7 +556,7 @@ pub(crate) fn plan(
         .map(f64::to_bits)
         .chain(tuned)
         .collect();
-    let (attacks, frames_a_second) = (cache.attacks.clone(), audio.rate);
+    let (attacks, kinds, frames_a_second) = (cache.attacks.clone(), cache.kinds.clone(), audio.rate);
     let make = move || {
         let markers = if slip.is_some() { &[][..] } else { warp.markers() };
         let anchors: Vec<f64> = markers.iter().map(|m| m.at * ratio).collect();
@@ -514,10 +564,14 @@ pub(crate) fn plan(
         let inverse = |s: f64| if slip.is_some() { s * ratio } else { warp.position(s) * ratio };
         let (start, end) = ends(&heard);
         let ends = (start as f64 / rate, end as f64 / rate);
+        let mode = match mode {
+            StretchMode::Auto => kinds.of(&heard_key, &heard, frames_a_second, &attacks),
+            told => told,
+        };
         let attacks = |from: f64, to: f64| attacks.between(&heard_key, &heard, frames_a_second, from, to);
         let input = Input { guide: &[], rate, map: &map, inverse: &inverse, anchors: &anchors, attacks: &attacks, ends, span };
         let vocoder = match mode {
-            StretchMode::General => {
+            StretchMode::General | StretchMode::Auto => {
                 let guide = sounds(&parts, &|(member, a, ..), tune| {
                     // A tuned member's shifted sound over what its span reads, and a margin
                     // for where the plan looks around it.
@@ -540,7 +594,7 @@ pub(crate) fn plan(
             (crate::tune::shifted(tune, a, from, to), from)
         });
         let sound = slices(&sound);
-        Stretched::Made(Arc::new(vocoder.make(&Input { guide: &sound, ..input }, &sound)))
+        Stretched::Made(Arc::new(vocoder.make(&Input { guide: &sound, ..input }, &sound)), mode)
     };
     let warp = |sound: Stretched| PlanWarp { sound, channels: channels.clone(), ahead: lead, ratio };
     let known = cache.plans.get(&key).or_else(|| cache.covering(&key)).cloned();
@@ -561,12 +615,10 @@ pub(crate) fn plan(
         }
     };
     let warp = warp(sound);
-    if cache.planner.is_some() {
-        if cache.played.len() > 4096 {
-            cache.played.clear();
-        }
-        cache.played.insert(item.id, warp.clone());
+    if cache.played.len() > 4096 {
+        cache.played.clear();
     }
+    cache.played.insert(item.id, warp.clone());
     Ok(Some(warp))
 }
 
@@ -691,7 +743,7 @@ mod tests {
     }
 
     fn made(bytes: usize) -> Stretched {
-        Stretched::Made(Arc::new(Made { from: 0, channels: vec![vec![0.0; bytes / 4]] }))
+        Stretched::Made(Arc::new(Made { from: 0, channels: vec![vec![0.0; bytes / 4]] }), StretchMode::Voice)
     }
 
     #[test]

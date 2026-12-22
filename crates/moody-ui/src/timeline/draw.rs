@@ -700,8 +700,8 @@ impl App {
             };
             // What it is stretched as, where that is heard and is not the usual.
             let stretched = (!item.warp.is_empty() && !item.varispeed) || item.transpose != 0.0;
-            let label = match item.stretch_mode {
-                mode if stretched && !mode.is_general() => format!("{label} · {}", mode.name()),
+            let label = match self.stretched_as(item) {
+                Some(mode) if stretched && !mode.is_general() => format!("{label} · {}", mode.name()),
                 _ => label,
             };
             // Its sung notes changed (16a): said, as warped is.

@@ -466,7 +466,7 @@ fn no_menu_is_longer_than_a_screen_and_its_submenus_are_one_level_deep() {
         let mut seen = titles(&menu.items);
         for item in &menu.items {
             let moody_ui::MenuItem::Sub { title, items } = item else { continue };
-            assert!((1..=13).contains(&count(items)), "{} › {title} has {} lines", menu.title, count(items));
+            assert!((1..=14).contains(&count(items)), "{} › {title} has {} lines", menu.title, count(items));
             assert!(
                 items.iter().all(|i| !matches!(i, moody_ui::MenuItem::Sub { .. })),
                 "{} › {title} holds a submenu",
@@ -650,8 +650,10 @@ fn initials_find_a_line_as_in_the_palette_and_enter_runs_the_lit_one() {
     // S would split: in an open menu it is typed, and nothing else happens.
     rig.text("sic");
     assert_eq!((rig.app.session().revision(), rig.items(1).len()), (revision, count));
-    // The cursor is not over the item, so the split is greyed: found, but last.
-    assert_eq!(menu_titles(&rig).last().map(String::as_str), Some("Split items at cursor"), "{:?}", menu_titles(&rig));
+    // The cursor is not over the item, and it is stretched automatically already, so both lines
+    // are greyed: found, but last.
+    let titles = menu_titles(&rig);
+    assert!(titles.ends_with(&["Split items at cursor".into(), "Stretch automatically".into()]), "{titles:?}");
     rig.key(Key::Backspace, ALT);
     rig.text("rip");
     assert_eq!(menu_titles(&rig).first().map(String::as_str), Some("Render items in place"), "initials: {:?}", menu_titles(&rig));

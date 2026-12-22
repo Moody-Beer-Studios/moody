@@ -22,7 +22,7 @@ use crate::recorder::{LiveTake, Recorder, Take, TakeSpec};
 use crate::sim::{self, Drive, SimDevice, SimSpec};
 use moody_dsp::fx::Fx;
 use moody_dsp::resample::Quality;
-use moody_model::{FxId, FxSlot, LaneId, Project, TrackId};
+use moody_model::{FxId, FxSlot, ItemId, LaneId, Project, StretchMode, TrackId};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -490,6 +490,12 @@ impl Engine {
     /// that hears a warped item at once, plan where they compile.
     pub fn plan_in_background(&mut self) {
         self.kernels.plan_in_background();
+    }
+
+    /// What an item is heard stretched as: what Moody chose where it is left to choose. None
+    /// before that is known.
+    pub fn stretched_as(&self, item: ItemId) -> Option<StretchMode> {
+        self.kernels.stretched_as(item)
     }
 
     /// Whether a stretch is being planned (`plan_in_background`): `tick` should be called

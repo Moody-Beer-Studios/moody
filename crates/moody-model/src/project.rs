@@ -11,7 +11,7 @@ use crate::{
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The version of the file format this build reads and writes.
-pub const FORMAT: u32 = 6;
+pub const FORMAT: u32 = 7;
 
 /// The shortest an item may be, in seconds.
 pub const MIN_ITEM_LEN: f64 = 0.001;
@@ -288,7 +288,8 @@ pub struct Item {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub transpose: f64,
     /// What it holds, for how its stretch and transpose are played (D-10): nothing to hear
-    /// without either, nor in a varispeed item. Written only when set.
+    /// without either, nor in a varispeed item. `Auto` in a new item; a file that says
+    /// nothing means `General`, which was all there was.
     #[serde(default, skip_serializing_if = "StretchMode::is_general")]
     pub stretch_mode: StretchMode,
     /// The version of the stretching it is played with (`stretching.rs`): the newest when it
@@ -359,10 +360,13 @@ pub enum StretchMode {
     Voice,
     /// Chords that ring.
     Chords,
+    /// Whichever of these suits its source best, found by listening to it
+    /// (`moody_dsp::suits`).
+    Auto,
 }
 
 impl StretchMode {
-    pub const ALL: [Self; 3] = [Self::General, Self::Voice, Self::Chords];
+    pub const ALL: [Self; 4] = [Self::Auto, Self::General, Self::Voice, Self::Chords];
 
     /// As a file and an action's argument have it, and people read it.
     pub fn name(self) -> &'static str {
@@ -370,6 +374,7 @@ impl StretchMode {
             Self::General => "general",
             Self::Voice => "voice",
             Self::Chords => "chords",
+            Self::Auto => "auto",
         }
     }
 
@@ -871,6 +876,8 @@ impl Item {
     }
 
     fn with(content: Content, start: f64, len: f64) -> Self {
+        // Only sound is stretched.
+        let stretch_mode = if matches!(content, Content::Audio { .. }) { StretchMode::Auto } else { StretchMode::General };
         Self {
             id: ItemId::new(),
             start,
@@ -888,7 +895,7 @@ impl Item {
             rendered: false,
             varispeed: false,
             transpose: 0.0,
-            stretch_mode: StretchMode::General,
+            stretch_mode,
             stretch_version: crate::stretching::newest(),
             warp: Warp::default(),
             gain_line: GainLine::default(),

@@ -150,7 +150,8 @@ fn what_an_item_is_stretched_as_is_one_undo_step_kept_by_a_split_and_shared_by_i
     let mut k = two(true);
     let id = item(&k.s, k.a).id;
     k.s.view_mut().selection.items = [id].into();
-    assert!(!k.s.enabled("item.stretch_as_general"), "it is so already");
+    assert_eq!(item(&k.s, k.a).stretch_mode, StretchMode::Auto, "left to Moody until it is told");
+    assert!(!k.s.enabled("item.stretch_as_auto") && k.s.enabled("item.stretch_as_general"));
     k.s.run("item.stretch_as_voice", Value::Null).unwrap();
     assert!(k.s.enabled("item.stretch_as_general") && !k.s.enabled("item.stretch_as_voice"));
     for track in [k.a, k.b] {
@@ -165,7 +166,9 @@ fn what_an_item_is_stretched_as_is_one_undo_step_kept_by_a_split_and_shared_by_i
     assert_eq!(serde_json::from_str::<Item>(&text).unwrap(), item(&k.s, k.a));
     assert!(k.s.undo() && k.s.undo());
     for track in [k.a, k.b] {
-        assert!(!serde_json::to_string(&item(&k.s, track)).unwrap().contains("stretch_mode"));
+        assert_eq!(item(&k.s, track).stretch_mode, StretchMode::Auto);
+        let general = Item { stretch_mode: StretchMode::General, ..item(&k.s, track) };
+        assert!(!serde_json::to_string(&general).unwrap().contains("stretch_mode"));
     }
 }
 

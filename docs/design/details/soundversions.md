@@ -42,6 +42,8 @@ an update unless the user chooses the newer version, in the instrument or effect
   against the levels it had when released, to 0.5 dB. `MOODY_NEW_VERSIONS=1` adds the lines of a new one.
 - The feature `testing` of `moody-dsp` and `moody-model` (dev-dependencies only) has `test.two`, a built-in with two
   versions, and a second version of the stretching, for the tests while there is no real one.
+- What *Stretch automatically* chooses (`moody-dsp/src/suits.rs`, and `pitch::detect` at its defaults) is part of a
+  version of the stretching: another choice is another sound.
 - `moody-model/src/migrate.rs`: a document of a newer `FORMAT` is refused; an unknown field is ignored and lost at the
   next save. So the release with the first version 2 raises `FORMAT`; otherwise an older Moody would play version 1
   unnoticed. A preset has no format of its own.

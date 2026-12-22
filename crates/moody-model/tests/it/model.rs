@@ -486,3 +486,38 @@ fn a_click_has_a_pitch_from_its_bar_or_the_region_and_a_pattern_without_one_is_w
     assert_eq!(resplit(&[None, Some(2)], 2, 1), []);
     assert!(ClickPattern { pitches: vec![Some(13)], ..ClickPattern::default() }.problem().is_some());
 }
+
+/// A file of format 6 says nothing of what an item is stretched as where it is any sound, which
+/// is all that one from before the choice could be.
+#[test]
+fn a_song_from_before_moody_chose_how_to_stretch_sounds_as_it_did_and_the_next_stretch_is_chosen() {
+    let mut p = Project::new();
+    let track = Track::new("T");
+    let lane = track.lanes[0].id;
+    Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index: 0 }, track }.apply(&mut p).unwrap();
+    let source = SourceId::new();
+    let frames = 4_800_000;
+    let known = Source { id: source, path: "a.wav".into(), hash: String::new(), rate: 48_000, channels: 1, frames };
+    Op::AddSource(known).apply(&mut p).unwrap();
+    let plain = Item::new(source, 0.0, 2.0, 0.0);
+    let warp = Warp(vec![WarpMarker { at: 0.0, src: 0.0 }, WarpMarker { at: 2.0, src: 1.5 }]);
+    let warped = Item { warp, ..Item::new(source, 10.0, 2.0, 0.0) };
+    let transposed = Item { transpose: 2.0, ..Item::new(source, 20.0, 2.0, 0.0) };
+    let voice = Item { stretch_mode: StretchMode::Voice, ..Item::new(source, 30.0, 2.0, 0.0) };
+    let ids = [&plain, &warped, &transposed, &voice].map(|i| i.id);
+    for item in [plain, warped, transposed, voice] {
+        Op::InsertItem { lane, item }.apply(&mut p).unwrap();
+    }
+    let text = p.to_json();
+    assert_eq!(text.matches("\"stretch_mode\": \"auto\"").count(), 3, "a new item is left to Moody: {text}");
+    let mut old: serde_json::Value = serde_json::from_str(&text).unwrap();
+    old["format"] = 6.into();
+    for item in old["tracks"][0]["lanes"][0]["items"].as_array_mut().unwrap() {
+        if item["stretch_mode"] == "auto" {
+            item.as_object_mut().unwrap().remove("stretch_mode");
+        }
+    }
+    let p = Project::from_json(&old.to_string()).unwrap();
+    let modes = ids.map(|id| p.item(id).unwrap().item.stretch_mode);
+    assert_eq!(modes, [StretchMode::Auto, StretchMode::General, StretchMode::General, StretchMode::Voice]);
+}

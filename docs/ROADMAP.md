@@ -169,7 +169,7 @@ handles. The rest of what is listed here has only been tested headless:
   ARCHITECTURE §9 says, because actions depend on the selection and cursor. A journal
   written by an older build with another item shape is not replayed.
 - Format (S-6): the document was at format 4 here, migrated on open with the original
-  kept as `<name>.v<n>.moody.bak`. It is at format 6 now, and older formats are not read
+  kept as `<name>.v<n>.moody.bak`. It is at format 7 now, and older formats are not read
   while Moody is unreleased (M6).
 - Settings (A-5): `settings.toml` next to the keymap, read again when it changes. Each
   setting has a one-line explanation, is listed in the palette as "Setting: …" and can be
@@ -1138,6 +1138,13 @@ far from the source's; speech is a third nearer over short frames. Strums, a low
 a mix are about as in grains, their attacks a little softer: *any sound* stays the default.
 Making it takes 30 to 40 ms a second of sound on two cores, so a five-minute take first
 stretched so is heard after about ten seconds (as it was before, meanwhile).
+
+**Done: Moody chooses how to stretch (2026-12-22)**. A new item is stretched *automatically*
+until it is told otherwise (`moody-dsp` `suits.rs`; DESIGN has how). Checked against stretching
+40 pieces all three ways: speech and a sung line come out as a voice, a piano, a synthetic bass
+and chord and two quiet passages of a jam as held chords, and guitar riffs, drums and the full
+band as any sound. All the speech is one reader's, and no recording of real singing was at
+hand. Format 7: an item stretched before keeps any sound, which it was heard with.
 
 **Known gaps (warp, quantize, align)**: stretched as any sound, polyphonic material
 stretched far from 1 can warble (stretch it as held chords), and a strong slow-down (toward ×2) can let a little of an

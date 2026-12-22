@@ -30,6 +30,7 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("item.stretch_to", "time stretch edge, stretch tool, elastic audio, fit"),
     ("item.adjust_rate", "item rate, playback rate, tape speed, repitch, semitone, resample, faster, slower"),
     ("item.toggle_varispeed", "tape speed, pitch follows speed, repitch, resample, chipmunk, slow down, half speed"),
+    ("item.stretch_as_auto", "stretch mode, stretch algorithm, auto, detect, best, default, choose itself"),
     ("item.stretch_as_general", "stretch mode, stretch algorithm, default, drums, band, mix"),
     ("item.stretch_as_voice", "stretch mode, stretch algorithm, vocal, singing, speech, solo, monophonic, bass"),
     ("item.stretch_as_chords", "stretch mode, stretch algorithm, polyphonic, pad, piano, strum, sustained, phase vocoder"),
@@ -140,6 +141,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             }
             Ok(())
         }),
+        edit("item.stretch_as_auto", "Stretch automatically", TIMELINE, &[], |s| not_yet(s, Auto), |t, _| stretch_as(t, Auto)),
         edit(
             "item.stretch_as_general",
             "Stretch as any sound",

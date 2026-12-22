@@ -5,7 +5,8 @@
 //! A change of the stretching that can be heard is a new version: the old code stays, chosen
 //! by the item's `stretch_version` in `moody-engine`'s `warp.rs` (and `tune.rs` for the notes),
 //! a line is added here, and with the first of them `FORMAT` is raised, so that an older Moody
-//! refuses a song it would play with the wrong version.
+//! refuses a song it would play with the wrong version. What `StretchMode::Auto` finds
+//! (`moody_dsp::suits`) is part of a version too.
 
 /// One version of the stretching.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -221,6 +221,28 @@ fn a_stretched_item_says_what_it_is_stretched_as_and_its_menu_has_the_others() {
 }
 
 #[test]
+fn an_item_left_to_moody_says_what_it_was_found_to_be_and_what_it_is_told_wins() {
+    use moody_model::StretchMode::{Auto, General};
+    let mut rig = Rig::new("stretch-auto");
+    rig.click(rig.at(1.0, 0, 0.6), NONE);
+    let name = |rig: &mut Rig| rig.texts_in(rig.item_rect(0, 0)).into_iter().find(|t| t.starts_with("stretch-auto-one"));
+    assert_eq!(rig.items(0)[0].stretch_mode, Auto);
+    rig.app.session_mut().run("item.set_stretch", serde_json::json!({ "ratio": 1.5 })).unwrap();
+    rig.wait(0.1);
+    let found = name(&mut rig).unwrap();
+    assert!(found.starts_with("stretch-auto-one · ×1.50"), "{found}");
+    rig.palette("Stretch as any sound", &[]);
+    assert_eq!(rig.items(0)[0].stretch_mode, General);
+    assert_eq!(name(&mut rig).as_deref(), Some("stretch-auto-one · ×1.50"));
+    rig.right_click(rig.at(1.0, 0, 0.6), NONE);
+    rig.move_to(rig.menu_row("Stretch"), NONE);
+    rig.wait(0.2);
+    rig.choose("Stretch automatically");
+    assert_eq!(rig.items(0)[0].stretch_mode, Auto);
+    assert_eq!(name(&mut rig).as_deref(), Some(found.as_str()));
+}
+
+#[test]
 fn a_varispeed_item_says_so_beside_its_ratio() {
     let mut rig = Rig::new("stretch-varispeed");
     rig.click(rig.at(1.0, 0, 0.6), NONE);
