@@ -512,6 +512,8 @@ pub(crate) enum HeadIcon {
     Lanes,
     Mon,
     Input,
+    /// The same, the arrow short of the jack: the input is not there.
+    InputAway,
     Freeze,
     Inst,
     Mono,
@@ -520,13 +522,14 @@ pub(crate) enum HeadIcon {
     Group,
 }
 
-pub(crate) const HEAD: [HeadIcon; 12] = [
+pub(crate) const HEAD: [HeadIcon; 13] = [
     HeadIcon::Fx,
     HeadIcon::Io,
     HeadIcon::Auto,
     HeadIcon::Lanes,
     HeadIcon::Mon,
     HeadIcon::Input,
+    HeadIcon::InputAway,
     HeadIcon::Freeze,
     HeadIcon::Inst,
     HeadIcon::Mono,
@@ -563,6 +566,7 @@ impl HeadIcon {
             HeadIcon::Input => {
                 r#"<path d="M1 8h6.85M5.45 5.6 7.85 8l-2.4 2.4"/><path d="M12 3.5v9"/><circle cx="12" cy="8" r="2.6"/>"#
             }
+            HeadIcon::InputAway => r#"<path d="M1 8h4M3.2 6 5.2 8l-2 2"/><path d="M12 3.5v9"/><circle cx="12" cy="8" r="2.6"/>"#,
             HeadIcon::Freeze => {
                 r#"<path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6.2 2.7 8 4.3l1.8-1.6M6.2 13.3 8 11.7l1.8 1.6"/>"#
             }

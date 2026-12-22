@@ -206,6 +206,14 @@ pub(crate) enum InputChoice {
     Channel(String, u8),
     /// The device map that names its controllers (I-4), or none.
     Map(Option<String>),
+    /// What the inputs under it are of: it only says.
+    Heading(String),
+    /// The input the track has, which is not there.
+    Away(crate::inputs::Away),
+    /// Another device that is connected and has the track's input: it is recorded from.
+    Device(String),
+    /// Settings › Audio, where the input device is chosen.
+    Settings,
 }
 
 /// The least and the most a track's own row can be high when it has a height of its own:
@@ -520,6 +528,11 @@ pub struct App {
     latency_pair: Option<String>,
     /// Whether the input is open, or was asked for and refused: it follows the arm buttons.
     input_wanted: bool,
+    /// The device a recording would come from, looked up once a frame (`inputs.rs`).
+    pub(crate) input_device: Option<crate::inputs::InputDevice>,
+    /// When `R` was refused for tracks whose input is not there, and whether they are lit by it now.
+    pub(crate) input_flash: Option<std::time::Instant>,
+    pub(crate) input_lit: bool,
     /// The input level, for the status line.
     input_peak: f32,
     /// Whether the user has been told the output is gone, since it was last opened: told
@@ -865,6 +878,9 @@ impl App {
             measuring: None,
             latency_pair: None,
             input_wanted: false,
+            input_device: None,
+            input_flash: None,
+            input_lit: false,
             input_peak: 0.0,
             told_gone: false,
             meters: HashMap::new(),
@@ -1393,6 +1409,8 @@ impl App {
                 }
             }
         }
+        self.look_up_input();
+        self.flash_lit(ctx);
         if self.engine.input().is_some() {
             // The level falls back slowly enough to read.
             self.input_peak = self.engine.take_input_peak().max(self.input_peak * 0.9);

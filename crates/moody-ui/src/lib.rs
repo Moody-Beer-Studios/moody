@@ -30,6 +30,7 @@ mod gestures;
 mod historywindow;
 mod import;
 mod inplace;
+mod inputs;
 mod inspector;
 mod iolist;
 mod keymap;

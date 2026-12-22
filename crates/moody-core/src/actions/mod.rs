@@ -362,6 +362,7 @@ const ALSO: &[(&str, &str)] = &[
     ("track.toggle_arm", "record enable, rec"),
     ("track.toggle_monitor", "input monitoring, hear input, listen to input, software monitoring, thru"),
     ("click.toggle", "metronome, click track, tick, beat"),
+    ("click.add_track", "metronome, muted click, click track, tick"),
     ("click.add_region", "metronome, click track, tick"),
     ("click.set_pattern", "metronome, subdivision, accents, click sound, eighths, pitch"),
     ("click.set_bar", "metronome, per bar, accents, silent beats, subdivision, fill, click pattern, pitch, tune, melody"),

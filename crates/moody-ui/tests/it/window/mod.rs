@@ -24,6 +24,7 @@ mod fxlist;
 mod groups;
 mod headers;
 mod history;
+mod inputs;
 mod inspector;
 mod iolist;
 mod items;
