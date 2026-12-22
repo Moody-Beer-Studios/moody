@@ -531,6 +531,11 @@ impl PlanSpeed {
 pub struct KernelCache(HashMap<(u32, u64, Quality), Arc<Kernel>>, GrainCache, TuneCache);
 
 impl KernelCache {
+    /// Lets go of what only items no longer in `project` played.
+    pub(crate) fn let_go_of_gone(&mut self, project: &Project) {
+        self.1.let_go_of_gone(project);
+    }
+
     /// Stretches are planned on a thread of their own from now on (`GrainCache`).
     pub(crate) fn plan_in_background(&mut self) {
         self.1.plan_in_background();

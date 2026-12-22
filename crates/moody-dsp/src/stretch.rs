@@ -26,22 +26,14 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-/// The nominal distance between grain centres, seconds; a grain lasts twice as long.
-/// (12 ms, as it was at first, warbled more on everything but a voice.)
+/// The nominal distance between grain centres of `Wsola::GENERAL`, seconds.
 pub const HOP: f64 = 0.020;
-/// How far a grain may slide from where the map puts it to line up with its neighbours,
-/// seconds: half the period of the lowest note kept fully in phase (about 42 Hz, a bass's
-/// low E, and under the 55 Hz of a guitar tuned down to A).
-pub const TOLERANCE: f64 = 0.012;
-/// What a slide of the whole `TOLERANCE` costs against how well a grain lines up (1 is
-/// perfectly): without it a voice wanders off the map for a hair's better match.
-const PULL: f64 = 0.1;
 /// How long the source plays at its own speed after an attack, seconds of output.
 pub const HOLD: f64 = 0.020;
 /// The most of the way to the next anchor that takes, of the output and of the source.
 const HOLD_SHARE: f64 = 0.4;
 /// An attack this close to a point of the map is that point, seconds.
-const NEAR_ANCHOR: f64 = 0.02;
+pub(crate) const NEAR_ANCHOR: f64 = 0.02;
 /// Frames the guide holds past what the grains read.
 const MARGIN: i64 = 1024;
 /// The coarse search for a grain's place runs on the source averaged over this many frames.
@@ -57,7 +49,7 @@ pub struct Input<'a> {
     pub rate: f64,
     /// Output position (seconds, in the caller's frame) to source position (seconds):
     /// increasing, continuous.
-    pub map: &'a dyn Fn(f64) -> f64,
+    pub map: &'a (dyn Fn(f64) -> f64 + Sync),
     /// Its inverse.
     pub inverse: &'a dyn Fn(f64) -> f64,
     /// Output positions where the output must be exactly where the map says: its points.
@@ -65,6 +57,8 @@ pub struct Input<'a> {
     /// The attacks of the guide between two times of the source, seconds, in order: the
     /// same ones whatever stretch is asked for, or a part would not play as the whole does.
     pub attacks: &'a dyn Fn(f64, f64) -> Vec<f64>,
+    /// Where the source begins and ends, seconds: the guide may hold less of it.
+    pub ends: (f64, f64),
     /// The output positions that will be played, seconds.
     pub span: (f64, f64),
 }
@@ -144,8 +138,31 @@ pub trait Stretcher: Send + Sync {
 }
 
 /// Moody's own stretcher: WSOLA, held to the map at its points and at attacks.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Wsola;
+#[derive(Clone, Copy, Debug)]
+pub struct Wsola {
+    /// The nominal distance between grain centres, seconds; a grain lasts twice as long.
+    pub hop: f64,
+    /// How far a grain may slide from where the map puts it to line up with its neighbours,
+    /// seconds: half the period of the lowest note kept fully in phase.
+    pub tolerance: f64,
+    /// What a slide of the whole tolerance costs against how well a grain lines up (1 is
+    /// perfectly): without it a voice wanders off the map for a hair's better match.
+    pub pull: f64,
+}
+
+impl Wsola {
+    /// For anything: down to about 42 Hz, a bass's low E, and under the 55 Hz of a guitar
+    /// tuned down to A. (A hop of 12 ms, as it was at first, warbled more.)
+    pub const GENERAL: Self = Self { hop: HOP, tolerance: 0.012, pull: 0.1 };
+    /// For speech and singing, down to about 83 Hz: a syllable changes within a long grain.
+    pub const VOICE: Self = Self { hop: 0.012, tolerance: 0.006, pull: 0.3 };
+}
+
+impl Default for Wsola {
+    fn default() -> Self {
+        Self::GENERAL
+    }
+}
 
 impl Stretcher for Wsola {
     /// None: the source is in memory, so a grain can read ahead of where it is heard.
@@ -154,7 +171,7 @@ impl Stretcher for Wsola {
     }
 
     fn plan(&self, input: &Input) -> Grains {
-        plan(input)
+        plan(self, input)
     }
 }
 
@@ -210,10 +227,7 @@ impl Guide {
 /// The stretch of output whose anchors decide `span`: back to the map's last point before
 /// it, on to its first point after it, or to the ends of the source where there is none.
 fn region(input: &Input) -> (f64, f64) {
-    let (lo, hi) = input.span;
-    let rate = input.rate;
-    let start = input.guide.iter().map(|(_, at)| *at).min().unwrap_or(0) as f64 / rate;
-    let end = input.guide.iter().map(|(d, at)| at + d.len() as i64).max().unwrap_or(0) as f64 / rate;
+    let ((lo, hi), (start, end)) = (input.span, input.ends);
     let before = input.anchors.iter().copied().filter(|a| *a <= lo).fold(f64::NAN, f64::max);
     let after = input.anchors.iter().copied().filter(|a| *a >= hi).fold(f64::NAN, f64::min);
     let from = if before.is_nan() { (input.inverse)(start) } else { before };
@@ -286,7 +300,7 @@ struct Overlap {
 /// Where between `nominal - tolerance` and `nominal + tolerance` a grain reads most like
 /// its placed neighbours over `overlaps`: a coarse search on the averaged guide, then a
 /// fine one around the best. Ties, silence included, go to the nominal place.
-fn best_shift(guide: &Guide, nominal: i64, tolerance: i64, overlaps: &[Overlap], most: i64) -> i64 {
+fn best_shift(guide: &Guide, nominal: i64, (tolerance, pull): (i64, f64), overlaps: &[Overlap], most: i64) -> i64 {
     // Past `most` the grain would read what the next anchor plays (an attack, twice).
     if nominal - tolerance > most {
         return most;
@@ -304,7 +318,7 @@ fn best_shift(guide: &Guide, nominal: i64, tolerance: i64, overlaps: &[Overlap],
         }
         // The nearer the nominal place the better, which also settles equal scores (a
         // steady tone, silence).
-        total - (shift - nominal).abs() as f64 * PULL * overlaps.len() as f64 / tolerance.max(1) as f64
+        total - (shift - nominal).abs() as f64 * pull * overlaps.len() as f64 / tolerance.max(1) as f64
     };
     let reach = tolerance / COARSE;
     let start = if allowed(nominal) { nominal } else { most };
@@ -335,7 +349,7 @@ fn best_shift(guide: &Guide, nominal: i64, tolerance: i64, overlaps: &[Overlap],
 }
 
 /// Plans the grains for `input` (see the module's notes).
-pub fn plan(input: &Input) -> Grains {
+fn plan(&Wsola { hop, tolerance, pull }: &Wsola, input: &Input) -> Grains {
     let (lo, hi) = input.span;
     let rate = input.rate;
     if !(lo.is_finite() && hi.is_finite() && hi >= lo) {
@@ -350,12 +364,12 @@ pub fn plan(input: &Input) -> Grains {
     let first = all.iter().rposition(|a| a.x <= lo).unwrap_or(0);
     let last = all.iter().position(|a| a.x >= hi).unwrap_or(all.len() - 1);
     // The guide over all the grains between them read.
-    let pad = ((HOP * 2.0 + HOLD + TOLERANCE) * rate) as i64 + MARGIN;
-    let (s0, s1) = ((input.map)(all[first].x.min(lo - HOP)), (input.map)(all[last].x.max(hi + HOP)));
+    let pad = ((hop * 2.0 + HOLD + tolerance) * rate) as i64 + MARGIN;
+    let (s0, s1) = ((input.map)(all[first].x.min(lo - hop)), (input.map)(all[last].x.max(hi + hop)));
     let guide = Guide::new(input.guide, (s0 * rate).floor() as i64 - pad, (s1 * rate).ceil() as i64 + pad);
     let place = |x: f64, s: f64| ((s - x) * rate).round() as i64;
     let nominal = |x: f64| place(x, (input.map)(x));
-    let tolerance = (TOLERANCE * rate) as i64;
+    let tolerance = ((tolerance * rate) as i64, pull);
     let frame = |x: f64| (x * rate).round() as i64;
     let mut grains: Vec<(f64, i64)> = Vec::new();
     // Grains before the first anchor, each lined up with the one after it, back past the
@@ -363,9 +377,9 @@ pub fn plan(input: &Input) -> Grains {
     let a0 = all[first].x;
     let s_a0 = nominal(a0);
     let mut before = vec![(a0, s_a0)];
-    while before.last().unwrap().0 > lo - HOP {
+    while before.last().unwrap().0 > lo - hop {
         let (nx, ns) = *before.last().unwrap();
-        let x = nx - HOP;
+        let x = nx - hop;
         let next = Overlap { u: frame(x), len: frame(nx) - frame(x), shift: ns };
         before.push((x, best_shift(&guide, nominal(x), tolerance, &[next], s_a0 + frame(a0) - frame(nx))));
     }
@@ -382,7 +396,7 @@ pub fn plan(input: &Input) -> Grains {
             grains.push((from, nominal(a)));
         }
         let nominal = |x: f64| place(x, (input.map)(x) + ahead * (b - x) / (b - from));
-        let n = ((b - from) / HOP - 1e-9).ceil().max(1.0) as usize;
+        let n = ((b - from) / hop - 1e-9).ceil().max(1.0) as usize;
         let s_b = nominal(b);
         for i in 1..n {
             let x = from + (b - from) * i as f64 / n as f64;
@@ -406,9 +420,9 @@ pub fn plan(input: &Input) -> Grains {
     if end.hold > 0.0 {
         grains.push((end.x + end.hold, nominal(end.x)));
     }
-    while grains.last().unwrap().0 < hi + HOP {
+    while grains.last().unwrap().0 < hi + hop {
         let (px, ps) = *grains.last().unwrap();
-        let x = px + HOP;
+        let x = px + hop;
         let prev = Overlap { u: frame(px), len: frame(x) - frame(px), shift: ps };
         grains.push((x, best_shift(&guide, place(x, (input.map)(x) + ahead), tolerance, &[prev], i64::MAX)));
     }

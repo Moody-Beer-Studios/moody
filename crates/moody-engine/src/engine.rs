@@ -314,6 +314,9 @@ impl Engine {
     }
 
     fn compile_plan(&mut self, rate: f64) -> Arc<Plan> {
+        if let Some(doc) = &self.doc {
+            self.kernels.let_go_of_gone(&doc.project);
+        }
         Arc::new(match &self.doc {
             Some(doc) => compile_metered(
                 &doc.project,

@@ -1128,11 +1128,18 @@ time by the engine, kept between plans, and the same for the halves of a split),
 40 ms, a search of ±12 ms with a pull towards the map, and the first 20 ms after an attack at
 the source's speed. At ×1.25 the spectrum is 20 to 35 % nearer the source's on guitar, drums
 and band, and a synthetic bass wobbles by 0.05 dB (was 4.2); speech is about 10 % further
-off. Next, if wanted: a phase vocoder between the attacks for held chords (their partials
-still wobble by about 4 dB; a prototype had 2.3), which needs the sound made ahead and kept.
+off.
 
-**Known gaps (warp, quantize, align)**: WSOLA, not a phase vocoder: polyphonic material
-stretched far from 1 can warble, and a strong slow-down (toward ×2) can let a little of an
+**Done: stretched as a voice or as held chords (2026-12-22)**. A phase vocoder between the
+attacks (`moody-dsp` `vocoder.rs`, `item.stretch_as_…`; DESIGN has how). Over ×1.1 to ×1.6, a
+synthetic held chord wobbles by 0.4 dB (3.9 in grains) and a sung line's spectrum is half as
+far from the source's; speech is a third nearer over short frames. Strums, a low guitar and
+a mix are about as in grains, their attacks a little softer: *any sound* stays the default.
+Making it takes 30 to 40 ms a second of sound on two cores, so a five-minute take first
+stretched so is heard after about ten seconds (as it was before, meanwhile).
+
+**Known gaps (warp, quantize, align)**: stretched as any sound, polyphonic material
+stretched far from 1 can warble (stretch it as held chords), and a strong slow-down (toward ×2) can let a little of an
 attack sound early through the grain before a marker; a marker inside a held tone may make
 one small phase step there. A plan is made on the thread that compiles the plan: the first
 compile after a warp edit of a long item takes a moment (about a quarter second for a

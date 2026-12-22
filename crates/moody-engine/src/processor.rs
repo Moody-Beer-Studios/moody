@@ -2776,6 +2776,10 @@ fn play(
         };
         let Some(left) = audio.channels.first().map(|c| &c[..]) else { continue };
         let right = audio.channels.get(1).map(|c| &c[..]);
+        if let Some((warp, made)) = warp.as_ref().and_then(|w| Some((w, w.made()?))) {
+            play_made(warp, made, kernel.as_deref(), base, dir * src_rate / rate, src_rate, (a, b), g, l, r);
+            continue;
+        }
         if let Some(tune) = tune {
             let read = Read { kernel: kernel.as_deref(), left, right, base, step: dir * src_rate / rate };
             play_tuned(tune, warp.as_ref(), speed.as_ref(), &read, src_rate, (a, b), g, l, r);
@@ -2845,13 +2849,14 @@ fn play_warped(
     r: &mut [f32],
 ) {
     let mut hint = 0;
+    let Some(grains) = warp.grains() else { return };
     let direct = |data: &[f32], p: f64| {
         let p = p as isize;
         if p >= 0 && (p as usize) < data.len() { data[p as usize] } else { 0.0 }
     };
     for i in a..b {
         let p = base + i as f64 * step;
-        let Some(read) = warp.grains.at(warp.x(p, src_rate), &mut hint) else { continue };
+        let Some(read) = grains.at(warp.x(p, src_rate), &mut hint) else { continue };
         let (x, y) = match kernel {
             Some(k) => {
                 let (qa, qb) = (warp.frame(p, read.a, src_rate), warp.frame(p, read.b, src_rate));
@@ -2874,6 +2879,38 @@ fn play_warped(
         };
         l[i] += g[i] * x;
         r[i] += g[i] * y;
+    }
+}
+
+/// Adds the frames `a..b` of an item whose stretch was made ahead (`Vocoder`) into `l` and
+/// `r`: read as a source is, from where frame `(base + i * step)` of the item lies in it.
+#[allow(clippy::too_many_arguments)]
+fn play_made(
+    warp: &crate::warp::PlanWarp,
+    made: &moody_dsp::vocoder::Made,
+    kernel: Option<&moody_dsp::resample::Kernel>,
+    base: f64,
+    step: f64,
+    src_rate: f64,
+    (a, b): (usize, usize),
+    g: &[f32],
+    l: &mut [f32],
+    r: &mut [f32],
+) {
+    let Some(left) = made.channels.get(warp.channels.start).map(|c| &c[..]) else { return };
+    let right = (warp.channels.len() > 1).then(|| &made.channels[warp.channels.start + 1][..]);
+    for i in a..b {
+        let p = base + i as f64 * step;
+        let read = |data: &[f32]| match kernel {
+            Some(k) => k.sample(data, warp.made_frame(p, src_rate) - made.from as f64),
+            None => {
+                let q = warp.made_frame(p.round(), src_rate) as i64 - made.from;
+                if q >= 0 { data.get(q as usize).copied().unwrap_or(0.0) } else { 0.0 }
+            }
+        };
+        let x = read(left);
+        l[i] += g[i] * x;
+        r[i] += g[i] * right.map_or(x, read);
     }
 }
 
@@ -2910,7 +2947,7 @@ fn play_tuned(
     for i in a..b {
         let p = base + i as f64 * step;
         let (x, y) = if let Some(warp) = warp {
-            let Some(at) = warp.grains.at(warp.x(p, src_rate), &mut hint) else { continue };
+            let Some(at) = warp.grains().and_then(|g| g.at(warp.x(p, src_rate), &mut hint)) else { continue };
             let p = if kernel.is_some() { p } else { p.round() };
             let (qa, qb) = (warp.frame(p, at.a, src_rate), warp.frame(p, at.b, src_rate));
             let ta = tune.grains.taps(qa, &mut first);

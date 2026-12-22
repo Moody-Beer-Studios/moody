@@ -698,6 +698,12 @@ impl App {
                 0.0 => label,
                 st => format!("{label} · {st:+.2} st"),
             };
+            // What it is stretched as, where that is heard and is not the usual.
+            let stretched = (!item.warp.is_empty() && !item.varispeed) || item.transpose != 0.0;
+            let label = match item.stretch_mode {
+                mode if stretched && !mode.is_general() => format!("{label} · {}", mode.name()),
+                _ => label,
+            };
             // Its sung notes changed (16a): said, as warped is.
             let label = if item.pitch.is_empty() { label } else { format!("{label} · tuned") };
             let label = label.trim_start_matches(" · ").to_string();
