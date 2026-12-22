@@ -1102,6 +1102,74 @@ fn a_low_string_stretched_keeps_each_stroke_and_rings_without_a_wobble() {
     }
 }
 
+/// `x` in one item stretched to `r` times its length as `mode`, played.
+fn stretched(x: &[f32], r: f64, mode: StretchMode) -> Vec<f32> {
+    let secs = x.len() as f64 / RATE as f64;
+    let mut doc = Doc::of(x.to_vec());
+    let track = doc.track(None, true, |_| {});
+    let mut item = doc.project.track(track).unwrap().lanes[0].items[0].clone();
+    item.len = secs * r;
+    item.warp = Warp(vec![WarpMarker { at: 0.0, src: 0.0 }, WarpMarker { at: secs * r, src: secs }]);
+    item.stretch_mode = mode;
+    Op::SetItem(item).apply(&mut doc.project).unwrap();
+    let mut engine = doc.engine();
+    engine.play();
+    engine.advance_heard(secs * r)
+}
+
+#[test]
+fn a_held_chord_stretched_as_chords_and_a_sung_line_as_a_voice_ring_on_steadily() {
+    use std::f64::consts::TAU;
+    let rate = RATE as f64;
+    let notes = [110.0, 138.59, 164.81, 207.65];
+    // An A major seventh of plucked strings, struck twice.
+    let chord: Vec<f32> = (0..(4.0 * rate) as usize)
+        .map(|i| {
+            let since = (i as f64 / rate) % 2.0;
+            let string = |hz: f64| (1..10).map(|h| (TAU * hz * h as f64 * since).sin() / (h * h) as f64).sum::<f64>();
+            (notes.map(string).iter().sum::<f64>() * 0.12 * (-since * 0.8).exp()) as f32
+        })
+        .collect();
+    let line = sung(3.0, |t| 196.0 * 2f64.powf(0.35 * (TAU * 5.5 * t).sin() / 12.0));
+    hear("listen-stretch-as", "chord", &stereo(&chord), RATE);
+    hear("listen-stretch-as", "sung", &stereo(&line), RATE);
+    // How far a note's level strays from the source's, over 0.2 s at a time clear of the
+    // strokes: at its own pitch, as grains out of step shake each note while the whole
+    // stays about as loud; and the line's as a whole, as its pitch is never still.
+    let level = |x: &[f32], t: f64, hz: Option<f64>| {
+        let x = &x[(t * rate) as usize..][..(0.2 * rate) as usize];
+        let Some(hz) = hz else { return rms_db(x) };
+        let (mut re, mut im) = (0.0, 0.0);
+        for (i, v) in x.iter().enumerate() {
+            let hann = (0.5 - 0.5 * (TAU * i as f64 / x.len() as f64).cos()) * *v as f64;
+            let (s, c) = (TAU * hz * i as f64 / rate).sin_cos();
+            (re, im) = (re + hann * c, im + hann * s);
+        }
+        10.0 * (re * re + im * im).log10()
+    };
+    let r = 1.25;
+    let strays = |x: &[f32], y: &[f32], hz: Option<f64>, last: f64| {
+        let at = (0..).map(|n| 0.3 + n as f64 * 0.02).take_while(|t| *t < last).filter(|t| last < 3.0 || (t - 1.9).abs() > 0.4);
+        let off: Vec<f64> = at.map(|t| level(y, t * r, hz) - level(x, t, hz)).collect();
+        let mean = off.iter().sum::<f64>() / off.len() as f64;
+        (off.iter().map(|o| (o - mean).powi(2)).sum::<f64>() / off.len() as f64).sqrt()
+    };
+    let play = |name: &str, x: &[f32], mode: StretchMode| {
+        let heard = stretched(x, r, mode);
+        hear("listen-stretch-as", &format!("{name} x{r} {}", mode.name()), &heard, RATE);
+        mono(&heard)
+    };
+    let (general, chords) = (play("chord", &chord, StretchMode::General), play("chord", &chord, StretchMode::Chords));
+    for hz in notes {
+        let [own, grains] = [&chords, &general].map(|y| strays(&chord, y, Some(hz), 3.6));
+        println!("{hz} Hz strays {own:.2} dB as chords, {grains:.2} as general");
+        assert!(own < 0.5 && own < grains / 2.0, "{hz} Hz strays {own:.2} dB as chords, {grains:.2} as general");
+    }
+    play("sung", &line, StretchMode::General);
+    let own = strays(&line, &play("sung", &line, StretchMode::Voice), None, 2.6);
+    assert!(own < 0.5, "the line strays {own:.2} dB");
+}
+
 /// Notes of `hz` at `at` seconds, each dying away in a tenth of a second, in `secs`.
 fn notes_at(hz: f64, secs: f64, at: &[f64]) -> Vec<f32> {
     let rate = RATE as f64;

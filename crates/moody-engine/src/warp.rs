@@ -11,13 +11,21 @@ use crate::media::{Audio, Media};
 use crate::tune::TuneCache;
 use moody_analysis::{DEFAULT_SENSITIVITY, detect, threshold};
 use moody_dsp::stretch::{Grains, Input, Stretcher, Wsola};
-use moody_model::{Item, ItemId, LaneId, Piece, Project, SourceId, TrackId, Warp};
-use std::collections::{HashMap, HashSet};
+use moody_dsp::vocoder::{Made, Vocoder};
+use moody_model::{Item, ItemId, LaneId, Piece, Project, SourceId, StretchMode, TrackId, Warp};
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::ops::Range;
 use std::sync::{Arc, Mutex, mpsc};
 
 /// The stretcher every warped item is played with: one setting for playback and renders,
 /// so a render, a freeze and render in place hear what playback does.
-pub(crate) const STRETCHER: Wsola = Wsola;
+pub(crate) const STRETCHER: Wsola = Wsola::GENERAL;
+/// The most that stretches made ahead and played no more are kept for, bytes: an undo or a
+/// switch back is then heard at once.
+const KEPT: usize = 256 << 20;
+/// Where the span's two ends stand in a key's `numbers`.
+const SPAN: usize = 2;
 /// How far past what a tuned member's span reads its shifted sound is made for the plan,
 /// seconds: past the attacks around the span, where its chain of grains is held, unless the
 /// nearest is further than this.
@@ -31,14 +39,65 @@ const GUIDE_MARGIN: f64 = 1.5;
 /// frame times `ratio`, pitch kept) and read `ratio` times as fast: its length is kept and
 /// its pitch goes up by the ratio. Only a stretch of the source a grain long is read at
 /// the other speed, so the seams are WSOLA's own.
+///
+/// Stretched as a voice or as chords it has no grains: its sound is made ahead, in the lead's
+/// stretched frame, and read there at the ratio's speed.
 #[derive(Clone)]
 pub(crate) struct PlanWarp {
-    pub grains: Arc<Grains>,
+    pub sound: Stretched,
+    /// Which channels of a sound made for a whole group are this item's.
+    pub channels: Range<usize>,
     pub ahead: f64,
     pub ratio: f64,
 }
 
+/// What a stretch is played from.
+#[derive(Clone)]
+pub(crate) enum Stretched {
+    Grains(Arc<Grains>),
+    Made(Arc<Made>),
+}
+
+impl Stretched {
+    fn bytes(&self) -> usize {
+        match self {
+            Self::Grains(_) => 0,
+            Self::Made(m) => m.channels.iter().map(|c| c.len() * size_of::<f32>()).sum(),
+        }
+    }
+
+    /// Whether a plan of the engine or an item still holds it, besides the cache.
+    fn in_use(&self) -> bool {
+        match self {
+            Self::Grains(g) => Arc::strong_count(g) > 1,
+            Self::Made(m) => Arc::strong_count(m) > 1,
+        }
+    }
+}
+
 impl PlanWarp {
+    #[inline]
+    pub fn grains(&self) -> Option<&Grains> {
+        match &self.sound {
+            Stretched::Grains(g) => Some(g),
+            Stretched::Made(_) => None,
+        }
+    }
+
+    #[inline]
+    pub fn made(&self) -> Option<&Made> {
+        match &self.sound {
+            Stretched::Made(m) => Some(m),
+            Stretched::Grains(_) => None,
+        }
+    }
+
+    /// The frame of a sound made ahead that frame `p` of this item's unwarped frame hears.
+    #[inline]
+    pub fn made_frame(&self, p: f64, src_rate: f64) -> f64 {
+        p * self.ratio + (self.ahead * src_rate).round()
+    }
+
     /// The plan's position for frame `p` (source frames) of this item's unwarped frame.
     #[inline]
     pub fn x(&self, p: f64, src_rate: f64) -> f64 {
@@ -144,6 +203,7 @@ fn attacks_of_chunk(heard: &Heard, rate: u32, n: i64) -> Vec<i64> {
 /// What a plan of grains depends on.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Key {
+    mode: StretchMode,
     guide: Vec<(SourceId, usize, i64)>,
     numbers: Vec<u64>,
 }
@@ -152,12 +212,14 @@ struct Key {
 /// sources, the map and the stretch of it played.
 #[derive(Default)]
 pub(crate) struct GrainCache {
-    plans: HashMap<Key, Arc<Grains>>,
+    plans: HashMap<Key, Stretched>,
+    /// The keys of the sounds made ahead, the oldest first.
+    made: VecDeque<Key>,
     attacks: Attacks,
     /// Where plans not made yet are made, when not on the compiling thread.
     planner: Option<Planner>,
     /// The plan each item last played, which it plays on while its new one is made.
-    played: HashMap<ItemId, Arc<Grains>>,
+    played: HashMap<ItemId, PlanWarp>,
 }
 
 /// An item's stretch is being planned, and it has no plan to play meanwhile.
@@ -167,7 +229,7 @@ pub(crate) struct Planning;
 struct Job {
     key: Key,
     lead: ItemId,
-    make: Box<dyn FnOnce() -> Grains + Send>,
+    make: Box<dyn FnOnce() -> Stretched + Send>,
 }
 
 /// Makes plans on a thread of its own, so that a compile never waits for one: a song's
@@ -175,7 +237,7 @@ struct Job {
 struct Planner {
     jobs: mpsc::Sender<Job>,
     /// Each plan asked for, once made, or none when a later one for its item came first.
-    done: mpsc::Receiver<(Key, Option<Grains>)>,
+    done: mpsc::Receiver<(Key, Option<Stretched>)>,
     asked: HashSet<Key>,
 }
 
@@ -230,22 +292,80 @@ impl GrainCache {
     /// the engine should be compiled again to play them.
     pub fn take_planned(&mut self) -> bool {
         let Some(planner) = &mut self.planner else { return false };
+        let done: Vec<_> = planner.done.try_iter().collect();
         let mut any = false;
-        for (key, grains) in planner.done.try_iter() {
-            planner.asked.remove(&key);
-            if let Some(grains) = grains {
-                Self::keep(&mut self.plans, key, Arc::new(grains));
+        for (key, sound) in done {
+            if let Some(planner) = &mut self.planner {
+                planner.asked.remove(&key);
+            }
+            if let Some(sound) = sound {
+                self.keep(key, sound);
                 any = true;
             }
         }
         any
     }
 
-    fn keep(plans: &mut HashMap<Key, Arc<Grains>>, key: Key, grains: Arc<Grains>) {
-        if plans.len() > 512 {
-            plans.clear();
+    fn keep(&mut self, key: Key, sound: Stretched) {
+        if self.plans.len() > 512 {
+            self.plans.clear();
+            self.made.clear();
         }
-        plans.insert(key, grains);
+        if matches!(sound, Stretched::Made(_)) {
+            self.made.push_back(key.clone());
+        }
+        self.plans.insert(key, sound);
+        self.let_go();
+    }
+
+    /// A sound made ahead for `key` but for a longer span, which it is a part of: what a
+    /// split or a trim inwards leaves of an item plays on without being made again.
+    fn covering(&self, key: &Key) -> Option<&Stretched> {
+        const NEAR: f64 = 1e-6;
+        let span = |k: &Key| (f64::from_bits(k.numbers[SPAN]), f64::from_bits(k.numbers[SPAN + 1]));
+        let rest = |k: &Key| (k.numbers[..SPAN].to_vec(), k.numbers[SPAN + 2..].to_vec());
+        let (from, to) = span(key);
+        let covers = |k: &&Key| {
+            let (a, b) = span(k);
+            k.mode == key.mode && k.guide == key.guide && a <= from + NEAR && b >= to - NEAR && rest(k) == rest(key)
+        };
+        self.made.iter().rev().find(covers).and_then(|k| self.plans.get(k))
+    }
+
+    /// Lets go of the sounds made ahead that items deleted from `project`, or stretched no
+    /// more, played last.
+    pub fn let_go_of_gone(&mut self, project: &Project) {
+        if self.made.is_empty() {
+            return;
+        }
+        let stretched = |i: &&Item| !i.warp.is_empty() || i.transpose != 0.0;
+        let items: HashSet<ItemId> = project
+            .all_tracks()
+            .into_iter()
+            .flat_map(|t| t.items().filter(stretched).map(|i| i.id).collect::<Vec<_>>())
+            .collect();
+        self.played.retain(|id, _| items.contains(id));
+        self.let_go();
+    }
+
+    /// Drops the oldest sounds made ahead that nothing plays, down to `KEPT`: a marker
+    /// dragged about makes one at every place it rests. The last is not played yet.
+    fn let_go(&mut self) {
+        let idle = |plans: &HashMap<Key, Stretched>, k: &Key| plans.get(k).filter(|s| !s.in_use()).map(Stretched::bytes);
+        let before = self.made.len().saturating_sub(1);
+        let mut kept: usize = self.made.iter().take(before).filter_map(|k| idle(&self.plans, k)).sum();
+        let mut i = 0;
+        while kept > KEPT && i + 1 < self.made.len() {
+            match idle(&self.plans, &self.made[i]) {
+                Some(bytes) => {
+                    kept -= bytes;
+                    if let Some(key) = self.made.remove(i) {
+                        self.plans.remove(&key);
+                    }
+                }
+                None => i += 1,
+            }
+        }
     }
 }
 
@@ -298,6 +418,7 @@ impl Partners {
                     && i.reversed == item.reversed
                     && !i.varispeed
                     && i.transpose == 0.0
+                    && i.stretch_mode == item.stretch_mode
                     && !i.mute
                     && same_map(&item.warp.shifted(d), &i.warp);
                 if same {
@@ -341,7 +462,10 @@ pub(crate) fn plan(
     let rate = audio.rate as f64;
     // Each member's audio, where it stands in the lead's frame, and its tuning.
     let mut parts = Vec::new();
-    let mut key = Key { guide: Vec::new(), numbers: Vec::new() };
+    let mode = item.stretch_mode;
+    let mut channels = 0..0;
+    let mut count = 0;
+    let mut key = Key { mode, guide: Vec::new(), numbers: Vec::new() };
     let mut tuned = Vec::new();
     let (mut heard, mut heard_key) = (Heard::new(), HeardKey::new());
     for (member, d) in &members {
@@ -359,6 +483,10 @@ pub(crate) fn plan(
             }
             None => (0..a.channels.len()).for_each(|c| key.guide.push((source, Arc::as_ptr(a) as usize + c, at))),
         }
+        if member.id == item.id {
+            channels = count..count + a.channels.len();
+        }
+        count += a.channels.len();
         heard.push((a.clone(), at));
         heard_key.push((source, Arc::as_ptr(a) as usize, at));
         parts.push((member.clone(), a.clone(), at, tune));
@@ -376,38 +504,48 @@ pub(crate) fn plan(
         .collect();
     let (attacks, frames_a_second) = (cache.attacks.clone(), audio.rate);
     let make = move || {
-        // A tuned member's shifted sound over what its span reads, and a margin for
-        // where the plan looks around it.
-        let rendered: Vec<(Vec<f32>, i64)> = (parts.iter())
-            .filter_map(|(member, a, at, tune)| {
-                let tune = tune.as_ref()?;
-                let o = member.offset().unwrap_or(0.0);
-                let ends = [member.warp.source(o), member.warp.source(o + member.len)];
-                let frame = |s: f64| ((s * rate).max(0.0) as usize).min(a.frames());
-                let (from, to) = (frame(ends[0].min(ends[1]) - GUIDE_MARGIN), frame(ends[0].max(ends[1]) + GUIDE_MARGIN));
-                Some((crate::tune::guide(tune, a, from, to), at + from as i64))
-            })
-            .collect();
-        let mut guide: Vec<(&[f32], i64)> = rendered.iter().map(|(x, at)| (x.as_slice(), *at)).collect();
-        for (_, a, at, tune) in &parts {
-            if tune.is_none() {
-                guide.extend(a.channels.iter().map(|data| (&data[..], *at)));
-            }
-        }
         let markers = if slip.is_some() { &[][..] } else { warp.markers() };
         let anchors: Vec<f64> = markers.iter().map(|m| m.at * ratio).collect();
         let map = |x: f64| if slip.is_some() { x / ratio } else { warp.source(x / ratio) };
         let inverse = |s: f64| if slip.is_some() { s * ratio } else { warp.position(s) * ratio };
+        let (start, end) = ends(&heard);
+        let ends = (start as f64 / rate, end as f64 / rate);
         let attacks = |from: f64, to: f64| attacks.between(&heard_key, &heard, frames_a_second, from, to);
-        let input = Input { guide: &guide, rate, map: &map, inverse: &inverse, anchors: &anchors, attacks: &attacks, span };
-        STRETCHER.plan(&input)
+        let input = Input { guide: &[], rate, map: &map, inverse: &inverse, anchors: &anchors, attacks: &attacks, ends, span };
+        let vocoder = match mode {
+            StretchMode::General => {
+                let guide = sounds(&parts, &|(member, a, ..), tune| {
+                    // A tuned member's shifted sound over what its span reads, and a margin
+                    // for where the plan looks around it.
+                    let o = member.offset().unwrap_or(0.0);
+                    let ends = [member.warp.source(o), member.warp.source(o + member.len)];
+                    let frame = |s: f64| ((s * rate).max(0.0) as usize).min(a.frames());
+                    let (from, to) = (frame(ends[0].min(ends[1]) - GUIDE_MARGIN), frame(ends[0].max(ends[1]) + GUIDE_MARGIN));
+                    (vec![crate::tune::guide(tune, a, from, to)], from)
+                });
+                return Stretched::Grains(Arc::new(STRETCHER.plan(&Input { guide: &slices(&guide), ..input })));
+            }
+            StretchMode::Voice => Vocoder::VOICE,
+            StretchMode::Chords => Vocoder::CHORDS,
+        };
+        // Tuned members are stretched as they are tuned.
+        let reads = vocoder.reads(&input);
+        let sound = sounds(&parts, &|(_, a, at, _), tune| {
+            let frame = |u: i64| ((u - at).max(0) as usize).min(a.frames());
+            let (from, to) = (frame(reads.0), frame(reads.1));
+            (crate::tune::shifted(tune, a, from, to), from)
+        });
+        let sound = slices(&sound);
+        Stretched::Made(Arc::new(vocoder.make(&Input { guide: &sound, ..input }, &sound)))
     };
-    let grains = match (cache.plans.get(&key), &mut cache.planner) {
-        (Some(g), _) => g.clone(),
+    let warp = |sound: Stretched| PlanWarp { sound, channels: channels.clone(), ahead: lead, ratio };
+    let known = cache.plans.get(&key).or_else(|| cache.covering(&key)).cloned();
+    let sound = match (known, &mut cache.planner) {
+        (Some(s), _) => s,
         (None, None) => {
-            let g = Arc::new(make());
-            GrainCache::keep(&mut cache.plans, key, g.clone());
-            g
+            let sound = make();
+            cache.keep(key, sound.clone());
+            sound
         }
         (None, Some(planner)) => {
             if planner.asked.insert(key.clone()) {
@@ -415,16 +553,44 @@ pub(crate) fn plan(
             }
             // Played as before meanwhile, or not at all.
             let before = cache.played.get(&item.id).ok_or(Planning)?;
-            return Ok(Some(PlanWarp { grains: before.clone(), ahead: lead, ratio }));
+            return Ok(Some(PlanWarp { ahead: lead, ratio, ..before.clone() }));
         }
     };
+    let warp = warp(sound);
     if cache.planner.is_some() {
         if cache.played.len() > 4096 {
             cache.played.clear();
         }
-        cache.played.insert(item.id, grains.clone());
+        cache.played.insert(item.id, warp.clone());
     }
-    Ok(Some(PlanWarp { grains, ahead: lead, ratio }))
+    Ok(Some(warp))
+}
+
+/// A member of a stretch: the item, its audio, where that stands in the lead's frame, and how
+/// it is tuned.
+type Part = (Item, Arc<Audio>, i64, Option<Arc<crate::tune::Tune>>);
+
+/// The channels of a tuned member, and the frame of the source they begin at.
+type Shifted = (Vec<Vec<f32>>, usize);
+
+/// The channels of each of `parts`, and where their first sample stands: the source's own, or
+/// where it is tuned what `shifted` makes of it, from the frame of the source it says.
+fn sounds<'a>(parts: &'a [Part], shifted: &dyn Fn(&Part, &crate::tune::Tune) -> Shifted) -> Vec<(Cow<'a, [f32]>, i64)> {
+    let of = |part: &'a Part| -> Vec<(Cow<'a, [f32]>, i64)> {
+        let (_, audio, at, tune) = part;
+        match tune {
+            Some(tune) => {
+                let (channels, from) = shifted(part, tune);
+                channels.into_iter().map(|c| (Cow::Owned(c), at + from as i64)).collect()
+            }
+            None => audio.channels.iter().map(|c| (Cow::Borrowed(&c[..]), *at)).collect(),
+        }
+    };
+    parts.iter().flat_map(of).collect()
+}
+
+fn slices<'a>(sounds: &'a [(Cow<'_, [f32]>, i64)]) -> Vec<(&'a [f32], i64)> {
+    sounds.iter().map(|(c, at)| (&c[..], *at)).collect()
 }
 
 /// Makes `solo` the render of `track` of `project` alone: `own` (the track, or the layers
@@ -514,5 +680,30 @@ mod tests {
         let found = Attacks::default().between(&key, &heard, RATE, -1.0, 5.0);
         assert_eq!(found.len(), 3, "{found:?}");
         assert!(found.iter().zip([0.5, 1.5, 2.5]).all(|(f, a)| (f - a).abs() < 0.004), "{found:?}");
+    }
+
+    fn key(n: u64) -> Key {
+        Key { mode: StretchMode::Voice, guide: Vec::new(), numbers: vec![n; 4] }
+    }
+
+    fn made(bytes: usize) -> Stretched {
+        Stretched::Made(Arc::new(Made { from: 0, channels: vec![vec![0.0; bytes / 4]] }))
+    }
+
+    #[test]
+    fn sounds_made_ahead_are_kept_to_a_bound_but_for_those_an_item_plays_until_it_is_gone() {
+        let mut cache = GrainCache::default();
+        let played = made(KEPT / 2);
+        let warp = PlanWarp { sound: played.clone(), channels: 0..1, ahead: 0.0, ratio: 1.0 };
+        cache.played.insert(ItemId::new(), warp);
+        cache.keep(key(0), played);
+        for n in 1..6 {
+            cache.keep(key(n), made(KEPT / 2));
+        }
+        let kept = |cache: &GrainCache| (0..6).filter(|n| cache.plans.contains_key(&key(*n))).collect::<Vec<_>>();
+        assert_eq!(kept(&cache), [0, 3, 4, 5], "the one played, two of the rest and the last made");
+        cache.let_go_of_gone(&Project::new());
+        assert_eq!(kept(&cache), [3, 4, 5]);
+        assert_eq!(cache.made.len(), 3);
     }
 }

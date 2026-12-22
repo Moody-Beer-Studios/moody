@@ -10,6 +10,7 @@ pub mod pitch;
 pub mod resample;
 pub mod spectrum;
 pub mod stretch;
+pub mod vocoder;
 
 /// Decibels to a linear factor. Minus infinity is silence.
 pub fn db_to_gain(db: f64) -> f32 {

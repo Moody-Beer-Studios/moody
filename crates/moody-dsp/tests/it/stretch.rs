@@ -3,6 +3,7 @@
 //! input whatever part of it is asked for.
 
 use moody_dsp::stretch::{Grains, HOLD, HOP, Input, Stretcher, Wsola, play};
+use moody_dsp::vocoder::{Made, Vocoder};
 use std::f64::consts::TAU;
 
 const RATE: f64 = 48_000.0;
@@ -44,11 +45,22 @@ impl Map {
         Self::eval(&flipped, s)
     }
 
-    fn plan(&self, guide: &[(&[f32], i64)], span: (f64, f64)) -> Grains {
+    /// `then` with what a stretch of `span` is made from.
+    fn input<T>(&self, guide: &[(&[f32], i64)], span: (f64, f64), then: impl FnOnce(&Input) -> T) -> T {
         let anchors: Vec<f64> = self.0.iter().map(|p| p.0).collect();
         let (map, inverse) = (|x| self.source(x), |s| self.output(s));
         let attacks = |from: f64, to: f64| self.1.iter().copied().filter(|u| *u >= from && *u <= to).collect();
-        Wsola.plan(&Input { guide, rate: RATE, map: &map, inverse: &inverse, anchors: &anchors, attacks: &attacks, span })
+        let ends = (guide[0].1 as f64 / RATE, (guide[0].1 + guide[0].0.len() as i64) as f64 / RATE);
+        then(&Input { guide, rate: RATE, map: &map, inverse: &inverse, anchors: &anchors, attacks: &attacks, ends, span })
+    }
+
+    fn plan(&self, guide: &[(&[f32], i64)], span: (f64, f64)) -> Grains {
+        self.input(guide, span, |input| Wsola::GENERAL.plan(input))
+    }
+
+    /// `channels` stretched by `vocoder`, guided by themselves.
+    fn make(&self, vocoder: Vocoder, channels: &[(&[f32], i64)], span: (f64, f64)) -> Made {
+        self.input(channels, span, |input| vocoder.make(input, channels))
     }
 
     /// `secs` of output from 0 of the mono `data`.
@@ -250,5 +262,116 @@ fn the_start_of_a_hit_is_played_as_it_was_and_the_stretch_goes_after_it() {
             let worst = (2..held).map(|i| (out[to + i] - data[from + i]).abs()).fold(0.0, f32::max);
             assert!(worst < 1e-6, "×{r}, the hit at {a}: off by {worst}");
         }
+    }
+}
+
+const VOCODERS: [(&str, Vocoder); 2] = [("voice", Vocoder::VOICE), ("chords", Vocoder::CHORDS)];
+
+/// The output frames `from..to` of the first channel of `made`.
+fn cut(made: &Made, channel: usize, from: f64, to: f64) -> &[f32] {
+    let at = |x: f64| ((x * RATE).round() as i64 - made.from) as usize;
+    &made.channels[channel][at(from)..at(to)]
+}
+
+#[test]
+fn a_vocoder_keeps_a_tones_pitch_and_level_at_every_ratio() {
+    for (name, vocoder) in VOCODERS {
+        for hz in [110.0, 440.0, 2_000.0] {
+            let data = sine(hz, 4.0);
+            for r in [0.5, 0.8, 1.25, 2.0] {
+                let made = Map::ratio(r).make(vocoder, &[(&data, 0)], (0.0, 4.0 * r));
+                let mid = cut(&made, 0, 0.3, 4.0 * r - 0.3);
+                let f = frequency(mid);
+                assert!((f / hz - 1.0).abs() < 0.001, "{name}, {hz} Hz at ×{r}: {f:.2} Hz");
+                let l = levels(mid, (0.02 * hz).ceil() / hz * 1000.0);
+                let worst = l.iter().map(|l| (l + 9.03).abs()).fold(0.0, f64::max);
+                assert!(worst < 0.5, "{name}, {hz} Hz at ×{r}: {worst:.2} dB off");
+            }
+        }
+    }
+}
+
+/// A chord of three low notes with nothing in common, stretched, holds each as still as it
+/// was: the grains of the general stretch shake them.
+#[test]
+fn a_held_chord_stretched_as_chords_does_not_wobble() {
+    let notes = [110.0, 138.59, 164.81];
+    let mut data = vec![0.0; 4 * RATE as usize];
+    notes.iter().for_each(|hz| data.iter_mut().zip(sine(*hz, 4.0)).for_each(|(d, v)| *d += v * 0.5));
+    let map = Map::ratio(1.25);
+    // How much a note's level moves, measured over 0.2 s at a time.
+    let wobble = |x: &[f32], hz: f64| {
+        let n = (0.2 * RATE) as usize;
+        let level = |at: usize| {
+            let (mut re, mut im) = (0.0, 0.0);
+            for (i, v) in x[at..at + n].iter().enumerate() {
+                let w = (0.5 - 0.5 * (TAU * i as f64 / n as f64).cos()) * *v as f64;
+                let (s, c) = (TAU * hz * i as f64 / RATE).sin_cos();
+                (re, im) = (re + w * c, im + w * s);
+            }
+            10.0 * (re * re + im * im).log10()
+        };
+        let l: Vec<f64> = (0..x.len() - n).step_by(960).map(level).collect();
+        l.iter().copied().fold(f64::MIN, f64::max) - l.iter().copied().fold(f64::MAX, f64::min)
+    };
+    let made = map.make(Vocoder::CHORDS, &[(&data, 0)], (0.0, 5.0));
+    let general = map.render(&data, 5.0);
+    for hz in notes {
+        let (chords, grains) = (wobble(cut(&made, 0, 0.5, 4.5), hz), wobble(&general[24_000..216_000], hz));
+        assert!(chords < 0.3 && chords < grains / 3.0, "{hz} Hz moves {chords:.2} dB, {grains:.2} in grains");
+    }
+}
+
+#[test]
+fn a_vocoder_plays_the_start_of_a_hit_all_but_as_it_was_and_where_the_map_has_it() {
+    let (data, at) = clicks(4.0, 0.8);
+    for (name, vocoder) in VOCODERS {
+        for r in [0.8, 1.25, 1.5] {
+            let map = Map::ratio(r).struck(&at);
+            let made = map.make(vocoder, &[(&data, 0)], (0.0, 4.0 * r));
+            let n = (0.005 * RATE) as usize;
+            for s in &at {
+                let (x, u) = ((map.output(*s) * RATE).round() as i64, (s * RATE).round() as usize);
+                let out = &made.channels[0][(x - made.from) as usize..][..n];
+                let worst = out.iter().zip(&data[u..]).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+                assert!(worst < 0.03, "{name} at ×{r}: the hit at {s} s is {worst} off");
+            }
+            let found = hits(&made.channels[0][(-made.from) as usize..]);
+            assert_eq!(found.len(), at.len(), "{name} at ×{r}: {found:?}");
+        }
+    }
+}
+
+#[test]
+fn a_part_made_alone_is_the_wholes_to_the_bit() {
+    let (mut data, at) = clicks(4.0, 0.7);
+    data.iter_mut().zip(sine(220.0, 4.0)).for_each(|(d, v)| *d += 0.3 * v);
+    let map = Map(vec![(0.0, 0.0), (2.1, 1.5), (4.8, 4.0)], at);
+    for (name, vocoder) in VOCODERS {
+        let whole = map.make(vocoder, &[(&data, 0)], (0.0, 4.8));
+        for (from, to) in [(0.0, 1.3), (1.3, 3.017), (3.017, 4.8), (2.0, 2.01)] {
+            let part = map.make(vocoder, &[(&data, 0)], (from, to));
+            assert_eq!(cut(&part, 0, from, to), cut(&whole, 0, from, to), "{name}, {from} to {to} s");
+            // And made from no more of the source than it says it reads.
+            let reads = map.input(&[(&data, 0)], (from, to), |input| vocoder.reads(input));
+            let (lo, hi) = (reads.0.clamp(0, data.len() as i64), reads.1.clamp(0, data.len() as i64));
+            let some = [(&data[lo as usize..hi as usize], lo)];
+            let ends = (0.0, data.len() as f64 / RATE);
+            let less = map.input(&some, (from, to), |input| vocoder.make(&Input { ends, ..*input }, &some));
+            assert_eq!(less, part, "{name}, {from} to {to} s from {lo}..{hi}");
+        }
+    }
+}
+
+#[test]
+fn a_vocoder_keeps_the_channels_in_phase() {
+    let (a, b) = (sine(196.0, 4.0), sine(311.0, 4.0));
+    let mix = |x: f32, y: f32| a.iter().zip(&b).map(|(a, b)| x * a + y * b).collect::<Vec<f32>>();
+    // A microphone turned over, at half the level: twice it cancels the first.
+    let (one, two, three) = (mix(1.0, 0.5), mix(-0.5, -0.25), mix(0.2, 0.7));
+    for (name, vocoder) in VOCODERS {
+        let made = Map::ratio(1.3).make(vocoder, &[(&one, 0), (&three, 0), (&two, 0)], (0.0, 5.2));
+        let left = made.channels[0].iter().zip(&made.channels[2]).map(|(a, b)| (a + 2.0 * b).abs()).fold(0.0, f32::max);
+        assert!(left < 1e-4, "{name}: {left} is left");
     }
 }

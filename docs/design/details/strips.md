@@ -483,7 +483,7 @@ no gesture changed: every zone of an item and of a folder's block is where it wa
   lanes' left while the item's start is out of sight), cut with "…" 6 short of its right; under 10 of room no
   name. It is drawn at any width. A piece of a track with takes has the strip without a name, as it had none before
   (every piece would say its file's); what was done to it is still said there. What was appended stays (*· offline*, *· frozen*, *· reversed*,
-  *· rendered*, *· ×1.02*, *· varispeed*, *· +2.00 st*, *· tuned*). The waveform, the notes, the transients, the
+  *· rendered*, *· ×1.02*, *· varispeed*, *· voice*, *· +2.00 st*, *· tuned*). The waveform, the notes, the transients, the
   warp markers and the gain line are drawn in what is left under the strip; the fades, the zones and the lit
   handle keep the whole item, as the gestures do.
 - **A row over 30 and under 40** keeps the name it had: in an item wider than 48, on a backing over the

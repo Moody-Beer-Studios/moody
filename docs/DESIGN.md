@@ -972,6 +972,21 @@ All editing is non-destructive: items are windows onto immutable source files.
   group share one plan, made from the sum of their files, so every mic is read at the same
   places and phase is kept; freeze and render in place take the group's other tracks
   along, silent, to make the same plan.
+
+  **Stretched as.** What suits drums and riffs shakes a held chord, whose notes have no
+  period in common for a grain to slide by, and roughens a voice. So an item can be
+  *Stretch as a voice* (`item.stretch_as_voice`) or *Stretch as held chords*
+  (`item.stretch_as_chords`), and *Stretch as any sound* (`item.stretch_as_general`) again:
+  in the same menus, locked to edit groups, kept with the item and said after its name
+  ("· voice") where it is stretched or transposed. Both are one phase vocoder (`moody-dsp`
+  `vocoder.rs`) with frames of 43 ms for a voice and 171 ms for chords: it takes the sound
+  apart into partials and carries each on at its own pitch. It begins anew at every attack
+  as the source has it, plays the first of it at the source's speed, and hands over to
+  the grains just before the next; between attacks too close for a frame there are only
+  grains. Its sound is made ahead, off the audio thread, and kept in memory (11.5 MB a minute
+  a channel at 48 kHz), then read as a source is; what is made at a place depends on the
+  attacks around it alone, so a split or an inward trim plays on from what is made, to the
+  bit. An edit group's channels are turned by the same angles, so phase is kept.
 - **Range operations.** A range across all tracks can be cut, copied, deleted, duplicated or
   have silence inserted; tempo, signatures, sections, automation and notes ripple with it.
 

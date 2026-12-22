@@ -31,7 +31,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Automation rows](details/automation.md) | `#automation` | Built |  |  |
 | [Editing automation points](details/autoedit.md) | `#autoedit` | Built | 297, (this PR) |  |
 | [Folders, groups and presets](details/groups.md) | `#groups` | Built |  |  |
-| [Items and their zones](details/items.md) | `#items` | Built | 68 |  |
+| [Items and their zones](details/items.md) | `#items` | Built | 68 | Stretching as a voice or as held chords is built too (2026-12-22). |
 | [Recording](details/recording.md) | `#recording` | Built | 73 | The top bar saying the record state with a sign and a word (proposed). |
 | [Drop the take, record again](details/retry.md) | `#retry` | Not built |  | All of it, once Beer decides (proposal 2026-12-11). |
 | [Ruler and global lanes](details/ruler.md) | `#ruler` | Built | 214, 333 |  |
