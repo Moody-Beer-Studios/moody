@@ -186,30 +186,37 @@ impl App {
         self.session.project().props.tempo.clone()
     }
 
+    /// The first selected click region.
+    fn selected_click_region(&self) -> Option<ItemId> {
+        let selection = &self.session.view().selection.items;
+        let tracks = self.session.project().tracks_flat();
+        let mut items = tracks.iter().flat_map(|(t, _)| t.items());
+        items.find(|i| i.click_pattern().is_some() && selection.contains(&i.id)).map(|i| i.id)
+    }
+
     /// `click.panel` (the click's menu, the palette): shows the Editor on a click region's
     /// bars, or hides it when it shows them. The region is the first selected one, else the
     /// one under the cursor on the first click track, or that track's first, selected alone.
-    /// With no click it says how to get one.
+    /// With no click yet it adds one that is off, so that its bars can be set before it is heard.
     pub(crate) fn toggle_click_panel(&mut self) {
         if self.click_shown() {
             return self.toggle_editor();
         }
+        let none = !self.session.project().tracks_flat().iter().any(|(t, _)| t.is_click());
+        let selected = self.selected_click_region();
+        if none && selected.is_none() {
+            self.act("click.add_track", serde_json::Value::Null);
+            self.message = "added a click that is off: C turns it on".into();
+        }
         let cursor = self.cursor();
         let project = self.session.project();
         let tracks = project.tracks_flat();
-        let selection = &self.session.view().selection.items;
-        let selected =
-            tracks.iter().flat_map(|(t, _)| t.items()).find(|i| i.click_pattern().is_some() && selection.contains(&i.id));
-        let selected = selected.map(|i| i.id);
         let region = selected.or_else(|| {
             let (track, _) = tracks.iter().find(|(t, _)| t.is_click())?;
             let regions: Vec<&Item> = track.items().collect();
             regions.iter().find(|i| i.start <= cursor && cursor < i.end()).or(regions.first()).map(|i| i.id)
         });
-        let Some(id) = region else {
-            self.message = "there is no click yet: C adds a click track".into();
-            return;
-        };
+        let Some(id) = region else { return };
         if selected.is_none() {
             self.session.view_mut().selection.items = [id].into();
         }
