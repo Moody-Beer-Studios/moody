@@ -888,3 +888,58 @@ fn taps_on_the_field_of_a_tempo_point_set_that_point_and_the_field_says_so() {
     rig.key(Key::Enter, NONE);
     assert_eq!(rig.tempo().points()[1].bpm, points[1].bpm);
 }
+
+#[test]
+fn a_recording_stopped_just_after_the_loop_went_round_keeps_the_pass_it_ended() {
+    // R while the loop plays, half a second into it, and a stop before the input has heard
+    // the loop go round (12 ms): the transport is before the punch-in again.
+    for (n, post, late) in [(0, 0.0, 0.0), (1, 0.0, 0.008), (2, 0.5, 0.008)] {
+        let set = format!("pre_roll_bars = 0\npost_roll = {post}\n");
+        let name = format!("loop-stop-early-{n}");
+        let paths = vec![flat(&format!("{name}.wav"), 0.1)];
+        let mut rig = Rig::open_on(&name, paths, None, Some(&set), Some(moody_engine::Drive::Stepped));
+        rig.arm(0, 1);
+        rig.app.session_mut().view_mut().range = Some((1.0, 3.0));
+        rig.app.session_mut().view_mut().cursor = 1.0;
+        rig.frame(vec![], NONE);
+        rig.key(Key::L, NONE);
+        rig.key(Key::Space, NONE);
+        rig.wait(0.5);
+        rig.key(Key::R, NONE);
+        rig.wait(1.5);
+        rig.wait(late);
+        assert!(rig.cursor() < 1.1, "round once: {}", rig.cursor());
+        rig.key(Key::Space, NONE);
+        assert_eq!(rig.app.recording(), post > 0.0, "the input is kept for the post-roll");
+        if post > 0.0 {
+            rig.key(Key::R, NONE);
+        }
+        rig.settle();
+        assert!(!rig.app.recording());
+        let take = rig.tracks()[0].lanes[1].items[0].clone();
+        assert!(!take.mute && (take.start - 1.5).abs() < 0.02 && take.end() > 2.95, "{:?} {}", rig.shape(0), rig.app.message());
+    }
+}
+
+#[test]
+fn r_refuses_an_input_the_device_does_not_have_before_anything_is_played() {
+    // A track set up on an eight channel interface, opened with a microphone alone.
+    let devices = vec![moody_engine::SimSpec::new("Microphone", 2, 1)];
+    let paths = vec![flat("record-lacking.wav", 0.1)];
+    let drive = Some(moody_engine::Drive::Stepped);
+    let mut rig = Rig::open_full("record-lacking", paths, None, None, drive, Some(devices));
+    rig.arm(0, 5);
+    let name = rig.track_names()[0].clone();
+    rig.app.session_mut().view_mut().range = Some((1.0, 2.0));
+    rig.frame(vec![], NONE);
+    rig.key(Key::L, NONE);
+    rig.key(Key::R, NONE);
+    assert!(!rig.app.recording() && !rig.app.playing());
+    let says = format!("cannot record: “{name}” records Input 5, and Microphone has 1 input: choose another input or device");
+    assert_eq!(rig.app.message(), says);
+    // With an input there is, it records.
+    rig.toggle_arm(0);
+    rig.arm(0, 1);
+    rig.key(Key::R, NONE);
+    assert!(rig.app.recording(), "{}", rig.app.message());
+}

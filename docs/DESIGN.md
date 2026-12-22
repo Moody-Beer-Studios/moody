@@ -598,7 +598,11 @@ and every item says for itself whether it plays. The track's own row shows the r
 - **Loop recording** (R-6) makes one take per pass: with the loop on (`L`), `R` records
   round the range until it is stopped. Each pass overlaps the one before, so each gets a
   lane, and the last complete pass plays. The pass that was cut short by stopping is
-  kept as a take on a lane of its own, muted; if it is the only pass, it plays.
+  kept as a take on a lane of its own, muted; if it is the only pass, it plays. A pass
+  counts as complete once the loop has gone round, even when the recording is stopped
+  before the input has heard it.
+- **An input that is not there** (a track set to input 5, with the MacBook's microphone):
+  `R` does not start, and says which track, which input and which device.
 - **Hearing one lane** (`S` in the lane's header) plays all of that lane instead of what
   plays, until it is switched off. It is not saved.
 - **In the window.** `T` shows or hides the lanes of the selected tracks; a recording

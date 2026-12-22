@@ -93,6 +93,17 @@ impl App {
         self.session.project().tracks_flat().into_iter().map(|(t, _)| t).filter(|t| records(t)).collect()
     }
 
+    /// Why an armed track could not be recorded: its input is a channel the open device does
+    /// not have (another interface was used before). Said before the take, not after it.
+    fn input_lacking(&self) -> Option<String> {
+        let (device, _, channels) = self.engine.input()?;
+        let input = |t: &Track| t.props.input.unwrap_or(DEFAULT_INPUT);
+        let (track, input) = self.armed().into_iter().map(|t| (t, input(t))).find(|(_, i)| i.first + i.count > channels + 1)?;
+        let label = self.input_choice_label(&InputChoice::Audio(input));
+        let has = if channels == 1 { "1 input".to_string() } else { format!("{channels} inputs") };
+        Some(format!("“{}” records {label}, and {device} has {has}: choose another input or device", track.props.name))
+    }
+
     /// The inputs a track can be given: every channel of the input device on its own,
     /// then the stereo pairs.
     pub(crate) fn input_choices(&self) -> Vec<Input> {
@@ -239,6 +250,9 @@ impl App {
             return self.message = format!("cannot record: {e}");
         }
         self.input_wanted |= audio;
+        if let Some(why) = self.input_lacking().filter(|_| audio) {
+            return self.message = format!("cannot record: {why}");
+        }
         let Some(store) = self.ensure_store() else { return };
         let mut tracks = Vec::new();
         let mut takes = Vec::new();
@@ -296,7 +310,9 @@ impl App {
         let until = recording.punch.end_at(self.cursor());
         // Past a punch-out the input went on being kept: that much of the post-roll is had.
         let post = self.settings.num("post_roll") - (self.cursor() - until).max(0.0);
-        if recording.tail.is_some() || post <= 0.0 || until <= recording.punch.from {
+        // Round a loop the punch-in was passed, wherever in a later pass this is.
+        let begun = until > recording.punch.from || recording.wrapped || recording.went_round(self.cursor());
+        if recording.tail.is_some() || post <= 0.0 || !begun {
             return self.finish_recording();
         }
         self.begin_tail(until, post);
@@ -315,7 +331,7 @@ impl App {
     pub(super) fn follow_recording(&mut self, ctx: &egui::Context) {
         let pos = self.cursor();
         if let Some(recording) = self.recording.as_mut().filter(|r| r.tail.is_none()) {
-            recording.wrapped |= recording.looped.is_some() && pos < recording.last_pos - 1e-3;
+            recording.wrapped |= recording.went_round(pos);
             recording.last_pos = pos;
         }
         let Some(recording) = &self.recording else { return };
