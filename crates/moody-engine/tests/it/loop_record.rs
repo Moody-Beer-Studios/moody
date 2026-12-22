@@ -64,6 +64,13 @@ fn every_pass_of_a_loop_begins_a_loops_length_of_frames_after_the_one_before() {
     assert!(take.passes.len() >= 4, "{:?}", take.passes);
     assert!(take.passes.windows(2).all(|w| w[1].0 - w[0].0 == 1001 && w[1].1 == 10.0), "{:?}", take.passes);
 
+    // Stopped after the loop went round and before the input heard it: a pass all the same,
+    // which begins past the end of the file.
+    let (take, stopped) = record_round("early", (10.0, 10.7), 10.0, 0.705);
+    assert!(stopped < 10.01, "{stopped}");
+    assert_eq!(take.passes, [(frames(10.7 - take.start.unwrap()), 10.0)]);
+    assert!(take.passes[0].0 > take.frames);
+
     // Without a loop there are no passes.
     let mut engine = engine();
     engine.open_input().unwrap();

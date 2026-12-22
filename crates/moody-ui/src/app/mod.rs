@@ -123,6 +123,13 @@ struct Recording {
     last_pos: f64,
 }
 
+impl Recording {
+    /// Whether the loop went round since the last frame, the transport being at `pos` now.
+    fn went_round(&self, pos: f64) -> bool {
+        self.looped.is_some() && pos < self.last_pos - 1e-3
+    }
+}
+
 /// What is silent because it is being recorded over (DESIGN §7, tape-style): the tracks
 /// of a recording that has not been stopped, from the punch-in point to the punch-out
 /// point, or on to the end. Pre-roll and post-roll are heard. Derived afresh from the
