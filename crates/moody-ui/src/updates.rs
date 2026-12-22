@@ -832,7 +832,9 @@ impl App {
         let t = self.theme.clone();
         let screen = ctx.content_rect();
         let width = NEWS_W.min(screen.width() - 32.0);
-        let measure = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("news-window")));
+        // Over the other windows and the palette: egui does not say which of two layers of one
+        // order is on top.
+        let measure = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("news-window")));
         let sheet = lay_out(&measure, &t, &news.sections, width - 2.0 * PAD);
         let most = NEWS_MOST_H.min(screen.height() - 64.0);
         let height = (HEAD_H + 1.0 + sheet.height + 32.0 + FOOT_H).min(most);
