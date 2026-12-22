@@ -284,6 +284,7 @@ impl App {
             }
         }
         self.update_keys(&mut events);
+        self.version_list_keys(&mut events);
         if self.lane.editing() {
             self.held.clear();
             self.lane_edit_input(&events);

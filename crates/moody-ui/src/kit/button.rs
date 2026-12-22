@@ -206,6 +206,32 @@ pub(crate) fn track_chip(painter: &Painter, t: &Theme, rect: Rect, name: &str, c
     painter.galley(pos2(left, rect.center().y - galley.size().y * 0.5), galley, t.dim);
 }
 
+/// The button that shows the version a built-in plays and opens the list of them (the design
+/// page's `soundversions`): `v1` and an arrow, on a button's ground.
+pub(crate) const VERSION_H: f32 = 17.0;
+const VERSION_FONT: f32 = 10.0;
+/// How wide a character of it is: they are all one width.
+const VERSION_CHAR: f32 = 6.1;
+const VERSION_ARROW: f32 = 10.0;
+
+/// How wide the button of version `number` is.
+pub(crate) fn version_width(number: u32) -> f32 {
+    let text = format!("v{number}").len() as f32 * VERSION_CHAR;
+    (5.0 + text + 2.0 + VERSION_ARROW + 3.0).ceil()
+}
+
+/// The button of version `number` in `rect`: quiet on the newest, in the full ink on an
+/// `older` one, its arrow in the accent while its list is `open`.
+pub(crate) fn version(painter: &Painter, t: &Theme, rect: Rect, number: u32, older: bool, open: bool, state: State) {
+    let hover = open || state != State::Rest;
+    painter.rect_filled(rect, LETTER_R, if hover { t.button_hover } else { t.button });
+    let ink = if older || hover { t.text } else { t.dim };
+    let at = pos2(rect.left() + 5.0, rect.center().y);
+    painter.text(at, Align2::LEFT_CENTER, format!("v{number}"), FontId::monospace(VERSION_FONT), ink);
+    let arrow = pos2(rect.right() - 3.0 - VERSION_ARROW * 0.5, rect.center().y);
+    Icon::Down.draw(painter, arrow, VERSION_ARROW, if open { t.accent } else { t.dim });
+}
+
 /// The ground of a group of buttons, such as Shown and Path: one rounded field
 /// a little larger than the buttons in `first`..`last`.
 pub(crate) fn group(painter: &Painter, t: &Theme, first: Rect, last: Rect) {

@@ -291,6 +291,11 @@ pub struct Item {
     /// without either, nor in a varispeed item. Written only when set.
     #[serde(default, skip_serializing_if = "StretchMode::is_general")]
     pub stretch_mode: StretchMode,
+    /// The version of the stretching it is played with (`stretching.rs`): the newest when it
+    /// was first stretched. Written only when it is not the first, and the first when missing:
+    /// every document from before versions.
+    #[serde(default = "crate::mix::first", skip_serializing_if = "crate::mix::is_first")]
+    pub stretch_version: u32,
     /// Its level over time, in its source's seconds (16a, `gain`): played before its gain
     /// and fades. Written only when it has points.
     #[serde(default, skip_serializing_if = "GainLine::is_empty")]
@@ -884,12 +889,19 @@ impl Item {
             varispeed: false,
             transpose: 0.0,
             stretch_mode: StretchMode::General,
+            stretch_version: crate::stretching::newest(),
             warp: Warp::default(),
             gain_line: GainLine::default(),
             pitch: PitchEdits::default(),
             anchor: None,
             follow: None,
         }
+    }
+
+    /// Whether the stretcher or the pitch shifter has a part in how it sounds, so that the
+    /// version of them it plays with matters.
+    pub fn is_stretched(&self) -> bool {
+        self.source().is_some() && (!self.warp.is_empty() || self.transpose != 0.0 || !self.pitch.is_empty())
     }
 
     pub fn end(&self) -> f64 {
@@ -1058,6 +1070,7 @@ impl Item {
                     && self.varispeed == next.varispeed
                     && self.transpose == next.transpose
                     && self.stretch_mode == next.stretch_mode
+                    && self.stretch_version == next.stretch_version
                     && self.warp == next.warp
                     && self.gain_line == next.gain_line
                     && self.pitch == next.pitch

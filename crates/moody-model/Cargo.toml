@@ -9,6 +9,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# A second version of the stretching (`stretching::testing`), for tests only.
+testing = []
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true

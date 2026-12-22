@@ -60,6 +60,7 @@ mod tracks;
 pub(crate) mod transients;
 mod transport;
 mod updates;
+mod versions;
 mod view;
 mod visibility;
 

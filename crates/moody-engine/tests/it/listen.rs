@@ -31,7 +31,7 @@ fn plucks(secs: f64) -> Vec<f32> {
 
 pub(crate) fn fx(name: &str, params: &[(&str, f64)]) -> FxSlot {
     let params = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-    FxSlot::new(FxKind::Builtin { name: name.into(), params })
+    FxSlot::new(FxKind::Builtin { name: name.into(), version: 1, params })
 }
 
 /// Changes a track's properties as an edit by hand does, while the engine runs.
@@ -1493,7 +1493,14 @@ fn a_riff_and_strums_through_the_wah_the_octaver_and_the_synth() {
 /// A pedal board's node of `kind` with `params`.
 fn node(id: u32, kind: &str, params: &[(&str, f64)], x: f32) -> moody_model::board::Node {
     let params = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-    moody_model::board::Node { id, kind: FxKind::Builtin { name: kind.into(), params }, on: true, x, y: 0.0, file: None }
+    moody_model::board::Node {
+        id,
+        kind: FxKind::Builtin { name: kind.into(), version: 1, params },
+        on: true,
+        x,
+        y: 0.0,
+        file: None,
+    }
 }
 
 #[test]

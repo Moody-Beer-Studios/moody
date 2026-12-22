@@ -90,6 +90,7 @@ const LOCKS: &[(&str, Lock)] = &[
     ("item.stretch_as_general", Sel),
     ("item.stretch_as_voice", Sel),
     ("item.stretch_as_chords", Sel),
+    ("item.set_stretch_version", Sel),
     ("item.set_timebase", Sel),
     ("item.crossfade", Sel),
     ("crossfade.set_length", Sel),
@@ -591,8 +592,16 @@ fn tuples<'a>(group: &Group, tracks: &'a HashMap<TrackId, Held>) -> Vec<Tuple<'a
 }
 
 /// What an item's counterparts must share, besides its place: what is heard of it.
-fn heard(item: &Item) -> (Fade, Fade, bool, bool, bool, StretchMode, Timebase) {
-    (item.fade_in, item.fade_out, item.mute, item.reversed, item.varispeed, item.stretch_mode, item.timebase)
+fn heard(item: &Item) -> (Fade, Fade, bool, bool, bool, (StretchMode, u32), Timebase) {
+    (
+        item.fade_in,
+        item.fade_out,
+        item.mute,
+        item.reversed,
+        item.varispeed,
+        (item.stretch_mode, item.stretch_version),
+        item.timebase,
+    )
 }
 
 impl Snapshot {
@@ -717,6 +726,7 @@ fn same_heard(a: &Item, b: &Item) -> bool {
         && a.reversed == b.reversed
         && a.varispeed == b.varispeed
         && a.stretch_mode == b.stretch_mode
+        && a.stretch_version == b.stretch_version
         && a.timebase == b.timebase
 }
 

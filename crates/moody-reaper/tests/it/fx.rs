@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 fn params(slot: &FxSlot) -> (&str, &BTreeMap<String, f64>) {
     match &slot.kind {
-        FxKind::Builtin { name, params } => (name, params),
+        FxKind::Builtin { name, params, .. } => (name, params),
         other => panic!("not a built-in: {other:?}"),
     }
 }
@@ -102,7 +102,7 @@ fn every_parameter_the_import_sets_is_one_the_built_in_has_and_in_its_range() {
         let imported = open(name);
         for t in imported.project.all_tracks() {
             for slot in &t.props.fx {
-                let FxKind::Builtin { name, params } = &slot.kind else { continue };
+                let FxKind::Builtin { name, params, .. } = &slot.kind else { continue };
                 let builtin = moody_dsp::fx::builtin(name).unwrap_or_else(|| panic!("no built-in {name}"));
                 for (param, value) in params {
                     let desc = builtin.param(param).unwrap_or_else(|| panic!("{name} has no {param}"));

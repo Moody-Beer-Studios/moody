@@ -59,7 +59,7 @@ pub(crate) struct Song {
     pub s: Session,
     media: Media,
     lane: LaneId,
-    secs: f64,
+    pub secs: f64,
 }
 
 impl Song {
@@ -93,7 +93,7 @@ impl Song {
         Self { s, media, lane, secs }
     }
 
-    fn item(&self) -> Item {
+    pub fn item(&self) -> Item {
         self.s.project().lane(self.lane).unwrap().1.items[0].clone()
     }
 

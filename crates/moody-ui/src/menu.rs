@@ -752,6 +752,9 @@ pub const IN_PLACE: &[&str] = &[
     "fx.set_param",
     "fx.set_params",
     "fx.set_file",
+    "fx.set_version",
+    // A line per version in an item's own menu, once the stretching has more than one.
+    "item.set_stretch_version",
     // A pedal board's graph, named by the board's id: reached from the board's window.
     "board.add_node",
     "board.remove_node",

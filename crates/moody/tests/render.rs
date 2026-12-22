@@ -271,7 +271,8 @@ fn moody_render_plays_a_frozen_track_from_its_file_without_its_plugins_and_live_
     let song = song();
     let mut project = song.project.clone();
     let keys = project.tracks[1].id;
-    let limiter = FxSlot::new(FxKind::Builtin { name: "limiter".into(), params: [("input".to_string(), 12.0)].into() });
+    let limiter =
+        FxSlot::new(FxKind::Builtin { name: "limiter".into(), version: 1, params: [("input".to_string(), 12.0)].into() });
     let missing = FxSlot::new(FxKind::plugin(PluginFormat::Clap, "com.nowhere.verb", "Nowhere Verb"));
     let mut props = project.track(keys).unwrap().props.clone();
     props.fx = vec![limiter, missing];

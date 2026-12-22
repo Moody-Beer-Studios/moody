@@ -9,7 +9,7 @@
 
 use crate::plan::{Held, Reached};
 use crate::processor::MAX_BLOCK;
-use moody_dsp::fx::{Fx, Readout, board as dsp_board, builtin, builtin_or_node, drums};
+use moody_dsp::fx::{Fx, Readout, board as dsp_board, builtin, builtin_at, builtin_or_node_at, drums};
 use moody_model::board::{BOARD, Board, IN, OUT, ValueKey};
 use moody_model::{FxId, FxKind, FxSlot, Pad, PadSound, SendId, TrackId};
 use std::cell::UnsafeCell;
@@ -31,6 +31,9 @@ pub fn builtins() -> FxFactory {
 /// thread): a sound file, or the bytes of an amp's `.nam` capture. A file that cannot be
 /// read leaves it without one: a convolution, a cab or an amp then says so in its picture.
 pub fn make_builtin_slot(slot: &FxSlot) -> Option<Box<dyn Fx>> {
+    if !has_version(&slot.kind) {
+        return None;
+    }
     if slot.kind.name() == BOARD && matches!(slot.kind, FxKind::Builtin { .. }) {
         return Some(make_board(&slot.board(), &|_, node| make_builtin_slot(node)));
     }
@@ -50,6 +53,11 @@ pub fn make_builtin_slot(slot: &FxSlot) -> Option<Box<dyn Fx>> {
         }
     }
     Some(fx)
+}
+
+/// Whether this Moody has the built-in in `kind`, at the version it asks for.
+fn has_version(kind: &FxKind) -> bool {
+    matches!(kind, FxKind::Builtin { name, version, .. } if builtin_or_node_at(name, *version).is_some())
 }
 
 /// What `track.add_instrument` and the document call the Drum machine.
@@ -100,7 +108,7 @@ pub fn make_board(board: &Board, make: &MakeNode) -> Box<dyn Fx> {
         .nodes
         .iter()
         .map(|n| {
-            let own = matches!(n.kind, FxKind::Builtin { .. });
+            let own = has_version(&n.kind);
             let part = match n.kind.name() {
                 "split" if own => dsp_board::Part::Split,
                 "mix" if own => dsp_board::Part::Mix,
@@ -124,7 +132,9 @@ pub fn make_board(board: &Board, make: &MakeNode) -> Box<dyn Fx> {
         .iter()
         .map(|w| {
             let desc = match board.node(w.to).map(|n| &n.kind) {
-                Some(FxKind::Builtin { name, .. }) => builtin_or_node(name).and_then(|b| b.param(&w.value)).copied(),
+                Some(FxKind::Builtin { name, version, .. }) => {
+                    builtin_or_node_at(name, *version).and_then(|b| b.param(&w.value)).copied()
+                }
                 _ => None,
             };
             let value = desc.map_or(u32::MAX, |d| d.id);
@@ -139,7 +149,7 @@ pub fn make_board(board: &Board, make: &MakeNode) -> Box<dyn Fx> {
 /// A built-in processor, or `None` for a plug-in or a built-in this build does not have.
 pub fn make_builtin(kind: &FxKind) -> Option<Box<dyn Fx>> {
     match kind {
-        FxKind::Builtin { name, .. } => builtin(name).map(|b| b.make()),
+        FxKind::Builtin { name, version, .. } => builtin_at(name, *version).map(|b| b.make()),
         FxKind::Plugin { .. } => None,
     }
 }
@@ -650,16 +660,16 @@ impl Rack {
 /// test's) numbers its stored parameters in name order.
 pub(crate) fn param_ids(slot: &FxSlot) -> Vec<(u32, f64)> {
     match &slot.kind {
-        FxKind::Builtin { name, params } => {
-            match builtin(name) {
+        FxKind::Builtin { name, version, params } => {
+            match builtin_at(name, *version) {
                 Some(b) => {
                     let mut all: Vec<(u32, f64)> =
                         b.params.iter().map(|p| (p.id, params.get(p.name).copied().unwrap_or(p.default))).collect();
                     if name == BOARD {
                         for node in &slot.board().nodes {
                             all.push((dsp_board::node_param(node.id, dsp_board::ON), if node.on { 1.0 } else { 0.0 }));
-                            let FxKind::Builtin { name, params } = &node.kind else { continue };
-                            let Some(b) = builtin_or_node(name) else { continue };
+                            let FxKind::Builtin { name, version, params } = &node.kind else { continue };
+                            let Some(b) = builtin_or_node_at(name, *version) else { continue };
                             all.extend(b.params.iter().map(|p| {
                                 (dsp_board::node_param(node.id, p.id), params.get(p.name).copied().unwrap_or(p.default))
                             }));
@@ -686,8 +696,8 @@ pub fn board_param_id(board: &Board, key: &str) -> Option<u32> {
         ValueKey::Own(name) => builtin(BOARD)?.param(name).map(|d| d.id),
         ValueKey::Node(node, "on") => board.node(node).map(|_| dsp_board::node_param(node, dsp_board::ON)),
         ValueKey::Node(node, value) => {
-            let FxKind::Builtin { name, .. } = &board.node(node)?.kind else { return None };
-            builtin_or_node(name)?.param(value).map(|d| dsp_board::node_param(node, d.id))
+            let FxKind::Builtin { name, version, .. } = &board.node(node)?.kind else { return None };
+            builtin_or_node_at(name, *version)?.param(value).map(|d| dsp_board::node_param(node, d.id))
         }
     }
 }

@@ -150,6 +150,8 @@ pub(crate) const FXLIST_RESULT: Place = Place(Zone::FxList, "A result under the 
 pub(crate) const REPLACE_FIELD: Place = Place(Zone::ReplaceList, "Field under a window's name, asking what replaces its fx");
 pub(crate) const REPLACE_RESULT: Place = Place(Zone::ReplaceList, "A result under the field");
 pub(crate) const REPLACE_REST: Place = Place(Zone::ReplaceList, "Replace list elsewhere");
+pub(crate) const VERSION_LINE: Place = Place(Zone::VersionList, "A version in the list");
+pub(crate) const VERSION_REST: Place = Place(Zone::VersionList, "Versions list elsewhere");
 pub(crate) const FXLIST_ADD: Place = Place(Zone::FxList, "The line Add fx");
 pub(crate) const FXLIST_CHAIN: Place = Place(Zone::FxList, "Chain switch at the top of the list");
 pub(crate) const FXLIST_REST: Place = Place(Zone::FxList, "Fx list elsewhere");
@@ -264,6 +266,8 @@ const ACTED: &[Place] = &[
     REPLACE_FIELD,
     REPLACE_RESULT,
     REPLACE_REST,
+    VERSION_LINE,
+    VERSION_REST,
     FXLIST_ADD,
     FXLIST_CHAIN,
     FXLIST_REST,
@@ -361,6 +365,8 @@ const LEFT_ONLY: &[Place] = &[
     REPLACE_FIELD,
     REPLACE_RESULT,
     REPLACE_REST,
+    VERSION_LINE,
+    VERSION_REST,
     FXLIST_ADD,
     FXLIST_CHAIN,
     FXLIST_REST,
@@ -567,6 +573,8 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(&[REPLACE_FIELD], Click, Keys::ANY, "the field has the keys while it is open; the press keeps it"),
     on(&[REPLACE_RESULT], Click, Keys::ANY, "Puts that fx in the place of the window's, as one undo step; the window shows the new one and the list goes. On the press."),
     nothing(&[REPLACE_REST], Click, Keys::ANY, "the margins only say; the press stays the list's. A press beside it lets it go and goes on to what it lands on"),
+    on(&[VERSION_LINE], Click, Keys::ANY, "Plays that version of the instrument or effect from now on, its settings kept, heard at once. On the press; the list stays open to compare, ↑ ↓ go from one to the next, and Enter or Escape closes it. What was chosen while it was open is one undo step."),
+    nothing(&[VERSION_REST], Click, Keys::ANY, "the margins only say; the press stays the list's. A press beside it closes it and goes on to what it lands on"),
     on(&[FXLIST_DOT, FXLIST_NAME, FXLIST_REMOVE, FXLIST_REPLACE], Right, Keys::ANY, "Opens the menu of that fx, as on a mixer strip: the Fx menu, or the Plug-in menu for a plug-in. The list closes; the track is not selected."),
     on(&[FXLIST_ADD], Click, Keys::ANY, "Asks for an fx in the palette, which is added at the end of the track's chain, and closes the list. On the press.")
         .when("Not on a frozen track, nor on a track inside a frozen folder, whose list says at its top that it is frozen, and with which folder"),

@@ -119,7 +119,7 @@ pub fn drum_machine() -> FxSlot {
 
 /// A new slot of the Drum machine, with `kit`.
 pub fn drum_machine_with(kit: Kit) -> FxSlot {
-    FxSlot { pads: kit_pads(kit), ..FxSlot::new(FxKind::builtin(DRUMS)) }
+    FxSlot { pads: kit_pads(kit), ..FxSlot::new(crate::mix::new_builtin(DRUMS)) }
 }
 
 /// The sound a pad's `sound` argument names.

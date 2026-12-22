@@ -341,7 +341,15 @@ impl Txn<'_> {
         self.project
     }
 
-    pub fn apply(&mut self, op: Op) -> Result<(), Error> {
+    pub fn apply(&mut self, mut op: Op) -> Result<(), Error> {
+        // An item stretched for the first time takes the newest stretching, whichever was the
+        // newest when it was made.
+        if let Op::SetItem(item) = &mut op
+            && item.is_stretched()
+            && self.project.item(item.id).is_some_and(|was| !was.item.is_stretched())
+        {
+            item.stretch_version = moody_model::stretching::newest();
+        }
         let forward = op.clone();
         self.inverses.push(op.apply(self.project)?);
         self.forwards.push(forward);

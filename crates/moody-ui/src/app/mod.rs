@@ -648,6 +648,8 @@ pub struct App {
     pub(crate) fx_list: crate::fxlist::FxList,
     /// The field that asks what takes an fx's place (`replacelist.rs`), while it is open.
     pub(crate) replace_list: Option<crate::replacelist::ReplaceList>,
+    /// The versions of a built-in (`versionlist.rs`), while their list is open.
+    pub(crate) version_list: Option<crate::versionlist::VersionList>,
     /// The list of what a track is connected to that its header's io button opens (`iolist.rs`).
     pub(crate) io_list: crate::iolist::IoList,
     /// The track whose io button the pointer is over, in a header: its routes are outlined.
@@ -770,6 +772,7 @@ impl App {
             out: Default::default(),
             fx_list: Default::default(),
             replace_list: None,
+            version_list: None,
             io_list: Default::default(),
             io_pointed: None,
             colour_picker: Default::default(),
@@ -1622,6 +1625,7 @@ impl App {
         self.comment_list_pointer();
         self.properties_pointer();
         self.replace_window_pointer();
+        self.version_list_pointer(ctx, None);
         self.fx_windows_pointer(ctx);
         self.tasks_inside(ctx);
         if self.shuttle != 0.0 || self.frames < 3 {
@@ -1680,6 +1684,7 @@ impl App {
         self.fx_windows_ui(ctx);
         self.fx_list_ui(ctx);
         self.replace_window_ui(ctx);
+        self.version_list_ui(ctx, None);
         self.io_list_ui(ctx);
         self.colour_picker_ui(ctx);
         self.comment_list_ui(ctx);

@@ -608,7 +608,7 @@ fn add_instrument(t: &mut Txn, a: &Args) -> Result<(), Error> {
     if kind == crate::board::MODULAR_SEQUENCER {
         let board = |patch: moody_model::board::Board| FxSlot {
             board: Some(Box::new(patch)),
-            ..FxSlot::new(FxKind::builtin(moody_model::board::BOARD))
+            ..FxSlot::new(crate::mix::new_builtin(moody_model::board::BOARD))
         };
         let mut sequencer = Track::new("Sequencer");
         sequencer.props.midi_in = Some(MidiIn::default());
@@ -644,7 +644,7 @@ fn add_instrument(t: &mut Txn, a: &Args) -> Result<(), Error> {
             track.props.fx = vec![crate::drums::drum_machine_with(kit.unwrap_or(moody_dsp::fx::drums::Kit::Moody))];
             track.props.drum_map = Some(crate::drums::KIT_MAP.to_string());
         } else {
-            track.props.fx = vec![FxSlot::new(FxKind::builtin(kind))];
+            track.props.fx = vec![FxSlot::new(crate::mix::new_builtin(kind))];
         }
         let slot = new_track_slot(t);
         t.view.selection.tracks = [track.id].into();
@@ -658,7 +658,7 @@ fn add_instrument(t: &mut Txn, a: &Args) -> Result<(), Error> {
         });
         track.props.midi_in = Some(MidiIn::default());
         let board = Some(Box::new(crate::board::modular_patch()));
-        track.props.fx = vec![FxSlot { board, ..FxSlot::new(FxKind::builtin(moody_model::board::BOARD)) }];
+        track.props.fx = vec![FxSlot { board, ..FxSlot::new(crate::mix::new_builtin(moody_model::board::BOARD)) }];
         let slot = new_track_slot(t);
         t.view.selection.tracks = [track.id].into();
         return t.apply(Op::InsertTrack { slot, track });

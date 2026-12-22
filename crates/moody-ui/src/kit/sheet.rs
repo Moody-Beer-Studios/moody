@@ -433,6 +433,24 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         x += w + 40.0;
     }
 
+    // The version a built-in plays, on a window bar's ground.
+    let at = rows.row("button::version", "kit/button.rs", 34.0);
+    p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 6.0), vec2(500.0, 30.0)), 0.0, t.line);
+    for (n, (number, older, open, state, caption)) in [
+        (2, false, false, State::Rest, "newest"),
+        (1, true, false, State::Rest, "older"),
+        (2, false, false, State::Hover, "hover"),
+        (1, true, true, State::Rest, "open"),
+        (12, false, false, State::Rest, "wide"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = small(at.x + n as f32 * STEP, at.y, button::version_width(number), button::VERSION_H);
+        button::version(p, &t, r, number, older, open, state);
+        rows.caption(r, caption);
+    }
+
     // The pan knob: a header's size on a header's ground, then a strip's.
     let at = rows.row("knob::pan", "kit/knob.rs", 2.0 * 34.0);
     let header = Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(500.0, 26.0));
@@ -735,6 +753,24 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         p.text(pos2(row.left() + 14.0, row.center().y), Align2::LEFT_CENTER, title, FontId::proportional(12.0), t.text);
     }
     rows.caption(frame, "at rest, under the pointer, a plain line");
+
+    // The versions of a built-in, the one that plays ticked and lit, and the words under them.
+    let h = 2.0 * menu::VERSION_H + menu::FOOT_H + 2.0 * menu::PAD;
+    let at = rows.row("menu::version, foot", "kit/menu.rs", h);
+    let frame = Rect::from_min_size(at, vec2(264.0, h));
+    menu::raised(p, &t, frame);
+    let versions = [
+        ("Version 2", "newest · Moody 0.3.0", "A smoother tail; Shape is new"),
+        ("Version 1", "Moody 0.1.0", "The first, which this song was made with, cut here"),
+    ];
+    for (n, (title, note, news)) in versions.into_iter().enumerate() {
+        let top = frame.top() + menu::PAD + n as f32 * menu::VERSION_H;
+        let row = Rect::from_min_size(pos2(frame.left(), top), vec2(frame.width(), menu::VERSION_H));
+        menu::version(p, &t, row, menu::VersionLine { title, note, news, ticked: n == 1 }, n == 1);
+    }
+    let foot = Rect::from_min_max(pos2(frame.left(), frame.bottom() - menu::PAD - menu::FOOT_H), frame.max);
+    menu::foot(p, &t, foot, "Heard at once: ↑ ↓ to compare while it plays");
+    rows.caption(frame, "the older one plays");
 
     // A line that opens a submenu, lit while it is open, and the submenu beside it.
     let at = rows.row("menu::more, a submenu beside its line", "kit/menu.rs", 3.0 * menu::LINE_H + 2.0 * menu::PAD);

@@ -33,6 +33,7 @@
 //! | the chain's switch: the dot beside a header's fx button, and with its word at the top of the fx list; the polarity's button of the io list | `button.rs` | Track Headers Compared `#try` | as built |
 //! | eye, fold triangle, count, close, window, cancel, bypass switch | `button.rs` | `hiding`, `takes`, `lower`, `plugins` | as built |
 //! | track chip (an fx window's bar: the track's dot and name) | `button.rs` | `plugins` | as built |
+//! | the version a built-in plays, with an arrow (`version`) | `button.rs` | `soundversions` | as built |
 //! | word on a panel's line (Render's settings, the Editor's keys); in a group (Shown and Path, the click's sounds); a count (the click's splits) | `button.rs` | `lower`, `panels` | as built |
 //! | form: a box, choices, push buttons, a panel's primary button | `form.rs` | `rest`, `panels` | as built |
 //! | pan knob | `knob.rs` | Track Headers Compared `#try`, `mixer` | as built |
@@ -43,6 +44,7 @@
 //! | an automation row's header: its dot, the mark after its name, the snowflake of a frozen row, the cross, the words of the add row; the value's bar with its text; a name on as many lines as fit | `button.rs`, `value.rs` | Track Headers Compared `#try` (`autoRows`) | as built |
 //! | menu: frame, line, lit line, separator, heading | `menu.rs` | `rest` | as built, but see `menu.rs` on the lit line |
 //! | menu: a header's list on its darker ground (`raised`), its things (`rest`, `raised_lit`) | `menu.rs` | `replace` | as built |
+//! | menu: a version's line with what is new in it (`version`), the words under a list (`foot`) | `menu.rs` | `soundversions` | as built |
 //! | menu: a line that opens a submenu (`more`), the submenu beside it | `menu.rs` | `menus` | as built |
 //! | menu: the filter typed at its top (`query`), a line it found (`found`) | `menu.rs` | `menufilter` | as built |
 //! | tooltip | `tooltip.rs` | `mouse` | as built |

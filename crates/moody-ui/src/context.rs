@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 const ROW_H: f32 = kit::menu::LINE_H;
 /// What a line that is ticked begins with; its title is drawn after a column for it.
 const TICK: &str = "✓ ";
+const STRETCH_VERSION: &str = "item.set_stretch_version";
 const SEPARATOR_H: f32 = kit::menu::SEPARATOR_H;
 const PAD: f32 = kit::menu::PAD;
 /// The room kept between the menu and the window's edge.
@@ -155,6 +156,8 @@ const ITEM: &[&str] = &[
     "item.stretch_as_general",
     "item.stretch_as_voice",
     "item.stretch_as_chords",
+    "-",
+    "item.set_stretch_version",
     "-",
     "item.clear_warp",
     "‹",
@@ -652,6 +655,10 @@ impl App {
             if id == crate::mediapanel::FIND_FILE && self.selected_offline().is_none() {
                 return Vec::new();
             }
+            // The stretching's versions, a line each, where there is more than one.
+            if id == STRETCH_VERSION {
+                return self.stretch_version_lines();
+            }
             // A command only menus reach is found too: the plug-in's editor.
             let Some(entry) = entries.iter().copied().find(|e| e.id == id).or_else(|| self.entry_of(id)) else {
                 return Vec::new();
@@ -756,9 +763,33 @@ impl App {
 
     /// What a line of a list is run with.
     fn line_args(&self, entries: &[crate::commands::Entry], given: &Value, item: &MenuItem) -> Value {
-        let MenuItem::Action { id, .. } = item else { return Value::Null };
+        let MenuItem::Action { id, title, .. } = item else { return Value::Null };
+        // The version its title ends in.
+        if *id == STRETCH_VERSION {
+            let version = title.rsplit(' ').next().and_then(|n| n.parse::<u32>().ok());
+            return version.map_or(Value::Null, |version| json!({ "version": version }));
+        }
         let entry = entries.iter().copied().find(|e| e.id == *id).or_else(|| self.entry_of(id));
         entry.map_or(Value::Null, |entry| self.context_args(given, &entry))
+    }
+
+    /// A line per version of the stretching, the newest first, ticked where every selected
+    /// audio item is stretched with it; none while there is only one.
+    fn stretch_version_lines(&self) -> Vec<MenuItem> {
+        let all = moody_model::stretching::versions();
+        let project = self.session.project();
+        let items = self.session.view().selection.items.iter().filter_map(|id| project.item(*id)).map(|f| f.item);
+        let used: Vec<u32> = items.filter(|i| i.source().is_some()).map(|i| i.stretch_version).collect();
+        if all.len() < 2 || used.is_empty() {
+            return Vec::new();
+        }
+        let line = |(n, v): (usize, &moody_model::stretching::StretchVersion)| MenuItem::Action {
+            id: STRETCH_VERSION,
+            title: format!("{}Stretching version {}", if used.iter().all(|u| *u == v.number) { TICK } else { "" }, v.number),
+            shortcut: (n == 0).then(|| "newest".to_string()),
+            enabled: true,
+        };
+        all.iter().enumerate().map(line).collect()
     }
 
     /// The lines of the submenu of `line`, with what each is run with.
