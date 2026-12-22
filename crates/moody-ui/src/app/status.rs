@@ -155,7 +155,12 @@ impl App {
         if self.output_missing() {
             said.push((WAITING.to_string(), t.armed));
         }
-        if self.audio && self.engine.input_missing() {
+        // Armed tracks that would not be recorded, by name; the default input gone says it for all.
+        let missing = self.audio && self.engine.input_missing();
+        let unnamed = missing && self.engine.choice().input.is_none();
+        if let Some(says) = self.stuck_says().filter(|_| self.recording.is_none() && !unnamed) {
+            said.push((says, t.armed));
+        } else if missing {
             said.push(("no audio input — waiting for it".to_string(), t.armed));
         }
         if self.audio {

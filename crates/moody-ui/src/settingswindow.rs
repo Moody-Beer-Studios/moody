@@ -672,7 +672,7 @@ impl App {
         let count = |n: u16, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
         // A device's row: the one chosen, or the one the system's default is, and what is
         // the matter when it is not the one in use.
-        let row = |line: Line, chosen: &Option<String>, there: &[DeviceInfo], used: Option<&str>, missing: bool, on: &str| {
+        let row = |line: Line, chosen: &Option<String>, there: &[DeviceInfo], used: Option<&str>, missing: bool, input: bool| {
             let default = there.iter().find(|d| d.default).or(there.first()).map(|d| d.name.clone());
             let value = chosen.clone().or(default).unwrap_or_else(|| "None".into());
             let listed = there.iter().any(|d| d.name == value);
@@ -684,7 +684,9 @@ impl App {
                 (false, false) => "system default",
             };
             let doc = match (lost, used) {
-                (true, Some(used)) => format!("{on} {used} until it is back"),
+                // Another input is not recorded from in its place (`inputs.rs`).
+                (true, _) if input => "Nothing can be recorded until it is back".into(),
+                (true, Some(used)) => format!("Playing on {used} until it is back"),
                 _ if missing => "Moody waits for it".into(),
                 _ => line.doc.clone(),
             };
@@ -706,7 +708,7 @@ impl App {
         }
         let output = line("audio.output", "audio.choose_output", "Output", says, String::new(), "device", "default");
         let missing = self.engine.output_missing();
-        let mut output = row(output, &choice.output, &list.outputs, self.engine.device(), missing, "Playing on");
+        let mut output = row(output, &choice.output, &list.outputs, self.engine.device(), missing, false);
         output.also = "interface, speakers, headphones, playback, sound card, output device, test sound";
         if self.engine.rate().is_some() {
             output.meters = self.device_levels[0].clone();
@@ -721,11 +723,13 @@ impl App {
         let says = input.as_ref().map_or_else(String::new, |(_, rate, n)| format!("{} · {}", khz(*rate), count(*n, "input")));
         let used = input.as_ref().map(|(name, ..)| name.as_str());
         let input = line("audio.input", "audio.choose_input", "Input", says, String::new(), "device", "default");
-        let mut input = row(input, &choice.input, &list.inputs, used, self.engine.input_missing(), "Recording from");
+        let mut input = row(input, &choice.input, &list.inputs, used, self.engine.input_missing(), true);
         input.also = "interface, microphone, recording, sound card, input device, level, meter";
-        if open.is_some() {
+        if input.bad {
+            // The levels of what stands in for it would pass for its own.
+        } else if open.is_some() {
             input.meters = self.device_levels[1].clone();
-        } else if used.is_some() && !self.engine.input_missing() {
+        } else if used.is_some() {
             input.idle = "Closed until a track is armed";
             input.buttons.push(("Check the levels".into(), Act::CheckLevels));
         }
@@ -776,7 +780,7 @@ impl App {
         let raw = chosen.map_or_else(|| "own".to_string(), |frames| frames.to_string());
         let buffer = buffer.picked(raw, "Device's own", chosen.is_some());
 
-        let (measured, reported) = self.round_trips();
+        let (measured, reported) = self.trips_said();
         let frames = chosen.or(Some(load.buffer).filter(|frames| *frames > 0));
         let delay = match (measured.or(reported), frames, self.engine.rate()) {
             (Some(trip), Some(frames), Some(rate)) => Ok(trip + 2.0 * frames as f64 / rate as f64 + moody_engine::MONITOR_MARGIN),
@@ -821,9 +825,15 @@ impl App {
         vec![buffer, delay, costs]
     }
 
+    /// The round trips as `round_trips` has them, none while the input is not there.
+    fn trips_said(&self) -> (Option<f64>, Option<f64>) {
+        if matches!(self.input_device, Some(Err(_))) { (None, None) } else { self.round_trips() }
+    }
+
     /// Why no round trip is known, where one would be said.
     fn trip_unknown(&self) -> &'static str {
         match self.engine.input_channels() {
+            _ if matches!(self.input_device, Some(Err(_))) => "needs an input",
             None => "needs an input",
             Some(_) if self.engine.rate().is_none() => "needs an output",
             Some(_) => "known once the input is open",
@@ -854,7 +864,7 @@ impl App {
             group: "Recording and playback",
             ..Line::of(Place::Audio, id, id, title, doc.into(), value, kind)
         };
-        let (measured, reported) = self.round_trips();
+        let (measured, reported) = self.trips_said();
         let ms = |secs: f64| format!("{:.1} ms", secs * 1e3);
         let (value, aside) = match (self.round_trip_now().1, measured, reported) {
             (true, ..) => (String::new(), "listening for the noise…".to_string()),

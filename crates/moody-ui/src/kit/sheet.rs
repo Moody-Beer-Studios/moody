@@ -135,6 +135,9 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         button::head_input(p, &t, r, "7–8", state);
         rows.caption(r, caption);
     }
+    let r = small(at.x + 11.0 * STEP, at.y, button::head_input_width("7–8"), button::HEAD_H);
+    button::head_input_away(p, &t, r, "7–8", State::Rest);
+    rows.caption(r, "not there");
     for (n, (word, struck)) in [("read", false), ("touch", false), ("off", true)].into_iter().enumerate() {
         let r = small(at.x + (8.0 + n as f32 * 0.7) * STEP, at.y, button::head_word_width(word), button::HEAD_H);
         button::head_word(p, r, word, t.head_button(State::Rest, false, true), struck);
@@ -302,6 +305,11 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         button::letter(p, r, "F", Look::new(t.quiet_on(false), t.frozen));
         button::edge(p, r, button::LETTER_R, t.armed);
         rows.caption(r, "thawed");
+        for (n, (armed, caption)) in [(true, "no input"), (false, "unarmed")].into_iter().enumerate() {
+            let r = small(at.x + (10.5 + n as f32 * 0.75) * STEP, at.y + 4.0, w, h);
+            button::arm_away(p, &t, r, armed, State::Rest);
+            rows.caption(r, caption);
+        }
     }
 
     // Words on a panel's line.

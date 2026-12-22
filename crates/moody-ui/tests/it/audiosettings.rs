@@ -105,7 +105,8 @@ fn a_device_that_is_gone_says_so_in_its_row_until_it_is_back() {
     rig.wait(0.1);
     assert_eq!(rig.settings_row("audio.output").value, "Helix");
     assert!(says(&rig, "audio.output", "not connected") && says(&rig, "audio.output", "Playing on Speakers until it is back"));
-    assert!(says(&rig, "audio.input", "not connected") && says(&rig, "audio.input", "Recording from Speakers until it is back"));
+    assert!(says(&rig, "audio.input", "not connected") && says(&rig, "audio.input", "Nothing can be recorded until it is back"));
+    assert!(rig.settings_row("audio.input").meters.is_empty() && says(&rig, "audio.delay", "needs an input"));
     rig.app.simulate_adding(helix());
     rig.wait(0.1);
     rig.wait(0.1);

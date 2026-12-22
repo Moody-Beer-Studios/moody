@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// How wide the menu of inputs is.
+const MENU_W: f32 = 210.0;
+
 impl App {
     /// The stretch of the timeline the recording on `track` has taken so far, if one is
     /// running: from the punch-in point, growing with the playhead up to the punch-out.
@@ -93,17 +96,6 @@ impl App {
         self.session.project().tracks_flat().into_iter().map(|(t, _)| t).filter(|t| records(t)).collect()
     }
 
-    /// Why an armed track could not be recorded: its input is a channel the open device does
-    /// not have (another interface was used before). Said before the take, not after it.
-    fn input_lacking(&self) -> Option<String> {
-        let (device, _, channels) = self.engine.input()?;
-        let input = |t: &Track| t.props.input.unwrap_or(DEFAULT_INPUT);
-        let (track, input) = self.armed().into_iter().map(|t| (t, input(t))).find(|(_, i)| i.first + i.count > channels + 1)?;
-        let label = self.input_choice_label(&InputChoice::Audio(input));
-        let has = if channels == 1 { "1 input".to_string() } else { format!("{channels} inputs") };
-        Some(format!("“{}” records {label}, and {device} has {has}: choose another input or device", track.props.name))
-    }
-
     /// The inputs a track can be given: every channel of the input device on its own,
     /// then the stereo pairs.
     pub(crate) fn input_choices(&self) -> Vec<Input> {
@@ -115,14 +107,19 @@ impl App {
     /// Opens the menu of inputs for `track`, hanging from `at`.
     pub(crate) fn open_input_menu(&mut self, track: TrackId, at: egui::Pos2) {
         let midi = self.session.project().track(track).filter(|t| t.takes_midi());
-        // No input is the first line of every choice of inputs.
+        // No input is the first of what can be chosen.
         let none = std::iter::once(InputChoice::None);
         let choices = match midi {
             Some(t) => {
+                let away = self.away(t).map(InputChoice::Away);
                 let ins = self.midi_choices(track).into_iter().map(InputChoice::Midi);
-                none.chain(ins).chain(self.midi_out_choices(t)).collect()
+                away.into_iter().chain(none).chain(ins).chain(self.midi_out_choices(t)).collect()
             }
-            None => none.chain(self.input_choices().into_iter().map(InputChoice::Audio)).collect(),
+            None => {
+                let (before, after) = self.around_inputs(track);
+                let ins = self.input_choices().into_iter().map(InputChoice::Audio);
+                before.into_iter().chain(none).chain(ins).chain(after).collect()
+            }
         };
         self.input_menu = Some(InputMenu { track, at, choices });
     }
@@ -130,8 +127,7 @@ impl App {
     /// The rows of the open input menu, kept inside `within`.
     pub(crate) fn input_menu_rows(&self, within: egui::Rect) -> Vec<(egui::Rect, InputChoice)> {
         let Some(menu) = &self.input_menu else { return Vec::new() };
-        let audio = menu.choices.iter().all(|c| matches!(c, InputChoice::Audio(_) | InputChoice::None));
-        let size = egui::vec2(if audio { 120.0 } else { 210.0 }, 20.0);
+        let size = egui::vec2(MENU_W, 20.0);
         let top = menu.at.y.min(within.bottom() - size.y * menu.choices.len() as f32 - 4.0).max(within.top());
         let left = menu.at.x.min(within.right() - size.x - 4.0);
         let row = |n: usize| egui::Rect::from_min_size(egui::pos2(left, top + n as f32 * size.y), size);
@@ -157,8 +153,10 @@ impl App {
             Some(InputChoice::Channel(port, c)) => {
                 self.act("track.set_midi_output", json!({ "port": port, "channel": c as f64 + 1.0 }))
             }
+            Some(InputChoice::Device(name)) => self.run_command("audio.choose_input", json!({ "device": name })),
+            Some(InputChoice::Settings) => self.open_settings_at(crate::settingswindow::Place::Audio),
             Some(InputChoice::Map(id)) => self.act("track.set_device_map", json!({ "map": id.unwrap_or_default() })),
-            None => {}
+            None | Some(InputChoice::Heading(_) | InputChoice::Away(_)) => {}
         }
     }
 
@@ -175,7 +173,7 @@ impl App {
                 let channel = input.channel.map_or(0, |c| c + 1);
                 self.act("track.set_midi_input", json!({ "port": input.port.unwrap_or_default(), "channel": channel }))
             }
-            InputChoice::Out(_) | InputChoice::Channel(..) | InputChoice::Map(_) => {}
+            _ => {}
         }
     }
 
@@ -189,6 +187,9 @@ impl App {
                 Some(_) => format!("From {}", self.midi_in_label(midi).trim_start_matches("← ")),
                 None => midi.label(),
             },
+            InputChoice::Heading(says) => says.clone(),
+            InputChoice::Device(name) => format!("Record from {name}"),
+            InputChoice::Settings => "Input device…".into(),
             other => self.midi_menu_text(other),
         }
     }
@@ -244,15 +245,16 @@ impl App {
         if self.render_borrows() {
             return self.message = LENT.into();
         }
+        // Said before the take, not after it.
+        if self.refuse_stuck() {
+            return;
+        }
         // Tracks that take MIDI record it, and need no audio input.
         let audio = !self.armed().is_empty();
         if audio && let Err(e) = self.engine.open_input() {
             return self.message = format!("cannot record: {e}");
         }
         self.input_wanted |= audio;
-        if let Some(why) = self.input_lacking().filter(|_| audio) {
-            return self.message = format!("cannot record: {why}");
-        }
         let Some(store) = self.ensure_store() else { return };
         let mut tracks = Vec::new();
         let mut takes = Vec::new();

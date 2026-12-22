@@ -601,8 +601,11 @@ and every item says for itself whether it plays. The track's own row shows the r
   kept as a take on a lane of its own, muted; if it is the only pass, it plays. A pass
   counts as complete once the loop has gone round, even when the recording is stopped
   before the input has heard it.
-- **An input that is not there** (a track set to input 5, with the MacBook's microphone):
-  `R` does not start, and says which track, which input and which device.
+- **An input that is not there** (a track set to input 5, with the MacBook's microphone, or
+  the device or the MIDI keyboard chosen unplugged): the armed track's R is struck through and
+  the status line says what is missing, before `R` is pressed; `R` starts nothing and points at
+  the tracks in the way (`design/details/inputs.md`). An input device that stands in for the
+  one chosen is not recorded from; the chosen one is opened again once it is back.
 - **Hearing one lane** (`S` in the lane's header) plays all of that lane instead of what
   plays, until it is switched off. It is not saved.
 - **In the window.** `T` shows or hides the lanes of the selected tracks; a recording

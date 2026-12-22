@@ -246,10 +246,18 @@ impl App {
         out
     }
 
+    /// Why a device in use is not the one chosen. Left out for the input while armed tracks
+    /// wait for the one chosen: nothing is recorded from the other, and that is said.
+    fn device_fallback(&self) -> Option<String> {
+        let says = self.engine.fallback()?;
+        let waits = matches!(self.input_device, Some(Err(_))) && self.engine.input_fallback() == Some(says);
+        (!waits || self.stuck_says().is_none()).then(|| says.to_string())
+    }
+
     /// What the status line says about the devices, besides a lost one: a device not the
     /// one chosen, and outputs it does not have.
     pub(crate) fn audio_notices(&self) -> Vec<String> {
-        let mut out: Vec<String> = self.engine.fallback().map(str::to_string).into_iter().collect();
+        let mut out: Vec<String> = self.device_fallback().into_iter().collect();
         let missing = self.outputs_not_there();
         match missing.len() {
             0 => {}

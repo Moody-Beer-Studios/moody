@@ -11,7 +11,7 @@ meters and the buffer sizes; the other places keep theirs.
 | Row | Under its name | Its control |
 |---|---|---|
 | Output | rate · outputs, or *Playing on … until it is back* | the picker, naming the device that *System default* is; a meter an output; *Test sound* |
-| Input | rate · inputs, or *Recording from … until it is back* | the picker; a meter an input, four to a line, with its level in dB when there is one; closed: *Check the levels* |
+| Input | rate · inputs, or *Nothing can be recorded until it is back* | the picker; a meter an input, four to a line, with its level in dB when there is one; closed: *Check the levels* |
 | Sample rate | | the picker, *device's own* beside the rate it is |
 | Buffer size | one line on small against large | a button a size, those the device allows, first *Own · 512* |
 | From playing to hearing it | *Through Moody, on a track that is monitored* | *about 57 ms* |
@@ -35,9 +35,6 @@ meters and the buffer sizes; the other places keep theirs.
 
 ## Where the app differs from the mock
 
-- **An input that is gone** is not silence: the engine records from the system's default input until the chosen one is back,
-  so the row says *Recording from … until it is back* where the mock says *Nothing can be recorded*. `#inputs` may change
-  what the engine does.
 - The buffer sizes and *When playback stops* are drawn as the other settings' choices are: parts of one box, not buttons apart.
 
 ## In the code
