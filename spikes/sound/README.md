@@ -99,6 +99,10 @@ times with results within 0.1 sample:
   timestamps is precise.
 - No device's own figure is right: the built-in pair hides about 30 ms, the Helix
   over-reports by about 2 ms. B-7 needs a measured offset stored per device pair.
+  *Corrected 2026-12-22:* the "device reports" column is cpal's sum, device latency and
+  safety offset. The stream latency, which it leaves out, holds those 30 ms (1439 frames on
+  the microphone), and the timestamps have the safety offset already. Device and stream
+  latency give 1683 samples for the built-in pair. The Helix is still to be read this way.
 - `cpal` builds its capture and playback times by adding one buffer on each side to the
   callback timestamp. Used as given, the Helix take lands 1116 samples early, which is the
   −92 above plus two 512-frame buffers. The real engine should work from the callback
