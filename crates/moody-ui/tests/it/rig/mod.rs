@@ -1068,14 +1068,16 @@ impl Rig {
         self.output = output;
     }
 
-    /// Hovers `paths` at `at` until every one of them has been read, or a second has passed.
+    /// Hovers `paths` at `at` until every one of them has been read: on a thread of its own,
+    /// which a busy machine (CI's Windows) may keep waiting for more than a second.
     pub fn hover_read(&mut self, paths: &[&Path], at: Pos2) {
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
         loop {
             self.hover_files(paths, at);
-            if self.app.hovered_read() || std::time::Instant::now() > until {
+            if self.app.hovered_read() {
                 break;
             }
+            assert!(std::time::Instant::now() < until, "the hovered files were never read: {paths:?}");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
