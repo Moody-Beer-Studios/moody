@@ -500,7 +500,11 @@ impl App {
             };
             HeadIcon::Input.draw(&painter, pos2(left + LEAD * 0.5, row.center().y), ink);
             let now = self.input_choice_label(&App::input_now(track));
-            let says = if armed { format!("{now} · armed") } else { now };
+            let says = match (self.away(track), armed) {
+                (Some(why), _) => format!("{now}: {}", why.says()),
+                (None, true) => format!("{now} · armed"),
+                (None, false) => now,
+            };
             let name = crate::scroll::fitted(&painter, &says, body.clone(), ink, row.right() - SIDE - (left + LEAD));
             painter.galley(pos2(left + LEAD, row.center().y - name.size().y * 0.5), name, ink);
         }

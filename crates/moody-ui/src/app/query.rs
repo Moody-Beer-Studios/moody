@@ -89,10 +89,12 @@ impl App {
         }
     }
 
-    /// Where the rows of the open input menu are, top to bottom: each channel of the
-    /// input device, then the stereo pairs.
+    /// Where the rows of the open input menu are that can be chosen, top to bottom: the input
+    /// the track has when it is not there, no input, each channel of the input device, the
+    /// stereo pairs, and the devices to record from instead.
     pub fn input_menu(&self) -> Vec<egui::Rect> {
-        self.input_menu_rows(self.window).into_iter().map(|(row, _)| row).collect()
+        let only_says = |c: &super::InputChoice| matches!(c, super::InputChoice::Heading(_));
+        self.input_menu_rows(self.window).into_iter().filter(|(_, c)| !only_says(c)).map(|(row, _)| row).collect()
     }
 
     /// The name being edited in a track header, if any.
