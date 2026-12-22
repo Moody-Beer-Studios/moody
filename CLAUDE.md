@@ -90,12 +90,10 @@ clippy --workspace --all-targets`, and prints only the failures, the warnings an
 output and how long it took (CI's `verbose` input, for a manual run).
 
 CI (`.github/workflows/ci.yml`) runs on every push to master and every pull request, on Linux,
-Windows and macOS, once the repository is public (GitHub's standard runners are free there).
-While it is private, those runs skip their jobs, because the minutes are limited: `tools/check.sh`
-run locally is the check; with it clean, merge. Start CI by hand only when another platform really
-must be seen (Windows, or macOS with `-f macos=true`): `gh workflow run ci.yml --ref <branch>`,
-or where only `gh api` works, `gh api -X POST repos/berendkleinhaneveld/moody/actions/workflows/ci.yml/dispatches
--f ref=<branch> -f 'inputs[macos]=true'`.
+Windows and macOS (the repository is public, so GitHub's standard runners are free). Still run
+`tools/check.sh` locally before a commit; it is quicker than waiting for CI. By hand, from any
+branch: `gh workflow run ci.yml --ref <branch>`, or where only `gh api` works,
+`gh api -X POST repos/Moody-Beer-Studios/moody/actions/workflows/ci.yml/dispatches -f ref=<branch>`.
 The Release workflow starts only on a `v*` tag or by hand (`docs/RELEASING.md`).
 
 Each crate's integration tests are one binary, `tests/it/`: `main.rs` declares each file
@@ -274,9 +272,8 @@ files to listen to. `cargo test -p moody-engine --test it listen::` writes them 
   `dep.workspace = true`, or `dep = { workspace = true, features = [..] }` for features of its
   own; never a version or a path in a crate's `Cargo.toml`.
 - Do not edit `docs/OBSERVATIONS.md`.
-- This repository is meant to become the public one, Moody-Beer-Studios/moody (docs/RELEASING.md):
-  write nothing here that may not be read by anyone. Outside pull requests are welcome
-  (CONTRIBUTING.md) and are merged here like any other.
+- This repository is public (Moody-Beer-Studios/moody): write nothing here that may not be read
+  by anyone. Outside pull requests are welcome (CONTRIBUTING.md) and are merged like any other.
 - Commit messages end with a `Co-Authored-By:` line for the model that wrote the change. A
   subagent working under a Fable orchestrator uses `Co-Authored-By: Claude Fable 5.2
   <noreply@anthropic.com>`; an agent working on its own uses its own model's line.
