@@ -204,6 +204,7 @@ fn attacks_of_chunk(heard: &Heard, rate: u32, n: i64) -> Vec<i64> {
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Key {
     mode: StretchMode,
+    version: u32,
     guide: Vec<(SourceId, usize, i64)>,
     numbers: Vec<u64>,
 }
@@ -419,6 +420,7 @@ impl Partners {
                     && !i.varispeed
                     && i.transpose == 0.0
                     && i.stretch_mode == item.stretch_mode
+                    && i.stretch_version == item.stretch_version
                     && !i.mute
                     && same_map(&item.warp.shifted(d), &i.warp);
                 if same {
@@ -462,10 +464,12 @@ pub(crate) fn plan(
     let rate = audio.rate as f64;
     // Each member's audio, where it stands in the lead's frame, and its tuning.
     let mut parts = Vec::new();
+    // Every version there is is made the same way so far: the first that is not is told apart
+    // by the item's `stretch_version`, here and in `tune.rs`.
     let mode = item.stretch_mode;
     let mut channels = 0..0;
     let mut count = 0;
-    let mut key = Key { mode, guide: Vec::new(), numbers: Vec::new() };
+    let mut key = Key { mode, version: item.stretch_version, guide: Vec::new(), numbers: Vec::new() };
     let mut tuned = Vec::new();
     let (mut heard, mut heard_key) = (Heard::new(), HeardKey::new());
     for (member, d) in &members {
@@ -683,7 +687,7 @@ mod tests {
     }
 
     fn key(n: u64) -> Key {
-        Key { mode: StretchMode::Voice, guide: Vec::new(), numbers: vec![n; 4] }
+        Key { mode: StretchMode::Voice, version: 1, guide: Vec::new(), numbers: vec![n; 4] }
     }
 
     fn made(bytes: usize) -> Stretched {

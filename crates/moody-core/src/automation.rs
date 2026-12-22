@@ -6,7 +6,7 @@ use crate::Error;
 use crate::actions::{ActionDef, GLOBAL, TIMELINE, always, edit};
 use crate::args::{Args, Param};
 use crate::session::{Session, Txn};
-use moody_dsp::fx::builtin;
+use moody_dsp::fx::builtin_at;
 use moody_model::{AutoId, AutoLane, AutoMode, AutoOwner, AutoPoint, AutoTarget, Automation, FxKind, FxSlot, Law, Op, TrackId};
 
 pub(crate) fn actions() -> Vec<ActionDef> {
@@ -748,8 +748,8 @@ pub(crate) fn scale(t: &Txn, owner: AutoOwner, target: &AutoTarget) -> Result<Au
                     };
                     Ok(AutoLane::new(target.clone(), format!("Pedal board › {title}"), law, desc.min, desc.max))
                 }
-                FxKind::Builtin { name, .. } => {
-                    let known = builtin(name).ok_or_else(|| Error::Refused(format!("this Moody has no built-in \"{name}\"")))?;
+                FxKind::Builtin { name, version, .. } => {
+                    let known = builtin_at(name, *version).ok_or_else(|| crate::versions::unknown(name, *version))?;
                     let Some(desc) = known.param(param) else {
                         let names: Vec<&str> = known.params.iter().map(|p| p.name).collect();
                         return Err(Error::Refused(format!(

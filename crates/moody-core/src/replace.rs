@@ -7,10 +7,10 @@
 use crate::Error;
 use crate::actions::{ActionDef, GLOBAL, always, edit};
 use crate::args::{Args, Param};
-use crate::mix::{Chain, chain_of, find_fx, fx_kind, set_chain};
+use crate::mix::{Chain, chain_of, find_fx, fx_kind, new_builtin, set_chain};
 use crate::session::InstalledPlugin;
 use crate::session::Txn;
-use moody_dsp::fx::builtin;
+use moody_dsp::fx::builtin_at;
 use moody_model::{AutoOwner, AutoTarget, FxKind, FxSlot, Op};
 
 pub(crate) const ALSO: &[(&str, &str)] =
@@ -50,10 +50,10 @@ fn instrument_slot(t: &Txn, kind: &str) -> Result<FxSlot, Error> {
     }
     match kind {
         crate::drums::DRUMS => Ok(crate::drums::drum_machine_with(moody_dsp::fx::drums::Kit::Moody)),
-        crate::drums::SAMPLER | crate::drums::PIANO => Ok(FxSlot::new(FxKind::builtin(kind))),
+        crate::drums::SAMPLER | crate::drums::PIANO => Ok(FxSlot::new(new_builtin(kind))),
         crate::board::MODULAR => Ok(FxSlot {
             board: Some(Box::new(crate::board::modular_patch())),
-            ..FxSlot::new(FxKind::builtin(moody_model::board::BOARD))
+            ..FxSlot::new(new_builtin(moody_model::board::BOARD))
         }),
         kind => crate::midi::instrument(t, kind).map(FxSlot::new),
     }
@@ -121,10 +121,9 @@ fn replace(t: &mut Txn, a: &Args) -> Result<(), Error> {
 /// Between built-ins, the values of the parameters both have under one name and in one
 /// unit go over to `new`; the names that did.
 fn carry_values(old: &FxSlot, new: &mut FxSlot) -> Vec<String> {
-    let (FxKind::Builtin { name: from, params }, FxKind::Builtin { name: to, params: into }) = (&old.kind, &mut new.kind) else {
-        return Vec::new();
-    };
-    let (Some(from), Some(to)) = (builtin(from), builtin(to)) else { return Vec::new() };
+    let FxKind::Builtin { name: from, version: was, params } = &old.kind else { return Vec::new() };
+    let FxKind::Builtin { name: to, version, params: into } = &mut new.kind else { return Vec::new() };
+    let (Some(from), Some(to)) = (builtin_at(from, *was), builtin_at(to, *version)) else { return Vec::new() };
     let shared: Vec<String> =
         from.params.iter().filter(|p| to.param(p.name).is_some_and(|q| q.unit == p.unit)).map(|p| p.name.to_string()).collect();
     for name in &shared {

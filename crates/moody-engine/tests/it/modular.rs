@@ -14,7 +14,7 @@ const BLOCK: usize = 256;
 
 fn node(id: u32, name: &str, params: &[(&str, f64)]) -> Node {
     let params: BTreeMap<String, f64> = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-    Node { id, kind: FxKind::Builtin { name: name.into(), params }, on: true, x: 0.0, y: 0.0, file: None }
+    Node { id, kind: FxKind::Builtin { name: name.into(), version: 1, params }, on: true, x: 0.0, y: 0.0, file: None }
 }
 
 fn wire(from: u32, out: u8, to: u32, value: &str, amount: f64) -> Wire {

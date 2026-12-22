@@ -1,17 +1,18 @@
 # Versions of instruments and effects
 
-Proposed on the design page, `#soundversions` (2026-12-22), for Beer's wish that a song does not sound different after
+Design page `#soundversions`, decided and built 2026-12-22, for Beer's wish that a song does not sound different after
 an update unless the user chooses the newer version, in the instrument or effect itself. Mock part
 `window-layout/mock/38-soundversions.js`, demos `svold`, `svnew`, `svfx`, `svitem`; the versions in it are made up.
 
 ## What it is
 
-- **Version 1** of every built-in and of the stretching is how it sounds in the first release after 0.1.0-alpha.1. Songs
-  made in 0.1.0-alpha.1 or in builds between the two get version 1 as well, so they may sound a little different.
+- **Version 1** of every built-in and of the stretching is how it sounds in 0.1.0-alpha.3, the first release after
+  0.1.0-alpha.1. Songs made in 0.1.0-alpha.1 or in builds between the two get version 1 as well, so they may sound a
+  little different.
 - A version is a number per built-in, not Moody's own. A new one is made only when a release would sound different from
   the release before it; changes between two releases are one version.
 - The button `v1` in the window's bar, after the name (17 high, mono 10), only when the built-in has more than one
-  version; faint on the newest, full on an older one. Also in the mixer's fx panel and with a board node's rows. The
+  version; faint on the newest, full on an older one; in a narrow window the track's chip gives way to it. Also in the mixer's fx panel and with a board node's rows. The
   list (264 wide): newest first, version, the Moody it came with, one line on what is different, the one playing ticked.
 - A choice plays at once and the list stays; ↑↓ choose, Enter, Esc or a press beside it closes. One undo step per visit.
 - Values are kept by name. One the version does not have is not shown and stays stored; its automation row stays, unheard.
@@ -22,33 +23,40 @@ an update unless the user chooses the newer version, in the instrument or effect
   more than one.
 - A frozen track plays its file whatever the versions; choosing another version is a change of its fx like any other.
 
-## In the code (as it is, for whoever builds it)
+## In the code
 
-- `moody-model/src/mix.rs`: `FxKind::Builtin { name, params }` has no version. A chain, a board's node (`Node::kind`) and
-  a track preset (`PresetFx::kind`) all store an `FxKind`, so one field there covers them. `same_processor` compares
-  names only: it must compare versions too, or the rack keeps the old instance.
-- A parameter that is not stored has its default, so **a changed default is a changed sound**: `PARAMS` belong to a version.
-- `moody-dsp/src/fx.rs`: `BUILTINS`, `builtin(name)`, `builtin_or_node`, one `make` and one `params` each. Its callers
-  that look up a parameter by name (`plan.rs`, `rack.rs`, `automation.rs`, `mixer/mod.rs`) need the version as well.
-- `moody-model/src/project.rs`: `Item::stretch_mode`; `moody-engine/src/warp.rs`: the plan's `Key` needs the version;
-  `moody-dsp`: `stretch.rs`, `vocoder.rs`, and `pitch/` for edited notes.
+- `moody-dsp/src/fx/versions.rs`: `VERSIONS`, empty until something has a second version, and at its top how to make
+  one. `versions(name)`, `newest(name)`; `builtin(name)` is the newest, `builtin_at(name, version)` and
+  `builtin_or_node_at` any. `BUILTINS` has the newest of each, `Version::before` the older ones, each with its own
+  `PARAMS`: a value that is not stored has its default, so **a changed default is a changed sound**.
+- `moody-model/src/mix.rs`: `FxKind::Builtin { version }`, read as 1 when missing and not written when 1; it covers
+  chains, board nodes, presets and templates. `same_processor` compares it, so the rack makes a new instance.
+- `moody-model/src/stretching.rs`: the stretching's versions. `Item::stretch_version`; `Txn::apply` gives an item the
+  newest when it is first stretched. `moody-engine/src/warp.rs`: `Key::version`.
+- `moody-core/src/versions.rs`: `fx.set_version` (with `node` for one on a board) and `item.set_stretch_version`.
+  `mix.rs::new_builtin` is what every new instance is made with.
+- `moody-ui/src/versionlist.rs`: the list, its keys and its pointer; `kit/button.rs::version`, `kit/menu.rs::version`
+  and `foot`. The button: `FxWindowLayout::version`, `ParamsLayout::version` (column, node). The list is drawn in the
+  window its button is in, also a pedal board's own. A visit is a `Session::preview`, committed when the list closes.
+- `moody-engine/tests/it/versions.rs` and `versions.txt`: every version of every built-in, kit, module and stretch mode
+  against the levels it had when released, to 0.5 dB. `MOODY_NEW_VERSIONS=1` adds the lines of a new one.
+- The feature `testing` of `moody-dsp` and `moody-model` (dev-dependencies only) has `test.two`, a built-in with two
+  versions, and a second version of the stretching, for the tests while there is no real one.
 - `moody-model/src/migrate.rs`: a document of a newer `FORMAT` is refused; an unknown field is ignored and lost at the
   next save. So the release with the first version 2 raises `FORMAT`; otherwise an older Moody would play version 1
   unnoticed. A preset has no format of its own.
+- An import from Reaper uses version 1 of each effect: its values are worked out to match Reaper's with that one.
 
-## To build
+## Differences from the mock
 
-1. `version` on `FxKind::Builtin` and a stretch version on `Item`, read as 1 when missing and not written when 1. Nothing
-   to see yet, and no need for it to be in the release that defines version 1.
-2. A guard on the sound: each built-in (and node, and stretch mode) at each version, rendered from a fixed input at its
-   defaults and at a few settings, against a stored reference from the release's commit, within a tolerance that allows
-   for another CPU. An old version that changes fails the test and says to make a new version.
-3. With the first real change of a sound: the old code kept as its own module (`piano/v1`), shared helpers copied where
-   the change touches them, `FORMAT` raised, `fx.set_version`, `item.set_stretch_version`, and the button and its list.
+- Space and the other keys go on working while the list is open; only ↑, ↓, Enter and Escape are its own. Another edit or
+  ⌘Z meanwhile ends the undo step of the visit so far.
+- The monitor's own chain is this machine's and has no undo: a version chosen there is not a step.
 
-What the rig should assert: no button with one version; the list ticks the one playing; ↑ plays another and keeps the
-values; one ⌘Z after three choices gives the first back; a song without versions loads as 1 and a new instance is the
-newest; a copy, a preset and a template keep theirs.
+## Decided
+
+A plain fault (a click, a wrong pitch) that nobody would want back is mended in all versions, and its lines in
+`versions.txt` written again in the same commit, which says so. Old versions stay forever.
 
 ## Not covered
 

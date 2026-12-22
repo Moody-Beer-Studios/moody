@@ -36,6 +36,9 @@ objc2-core-audio-types = { workspace = true, features = ["CoreAudioBaseTypes"] }
 objc2-core-foundation = { workspace = true, features = ["CFURL"] }
 
 [dev-dependencies]
+# A built-in and a stretching with two versions, to test versions with.
+moody-dsp = { workspace = true, features = ["testing"] }
+moody-model = { workspace = true, features = ["testing"] }
 moody-core.workspace = true
 serde_json.workspace = true
 claxon.workspace = true

@@ -153,7 +153,8 @@ fn the_monitor_fx_play_on_the_master_s_outputs_alone_and_never_in_a_render() {
     let mut engine = doc.engine("Quad");
     engine.play();
     let utility = |db: f64| {
-        let mut slot = FxSlot::new(FxKind::Builtin { name: "utility".into(), params: [("gain".to_string(), db)].into() });
+        let mut slot =
+            FxSlot::new(FxKind::Builtin { name: "utility".into(), version: 1, params: [("gain".to_string(), db)].into() });
         slot.id = "00000000-0000-4000-8000-000000000001".parse().unwrap();
         slot
     };

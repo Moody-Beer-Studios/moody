@@ -1530,8 +1530,9 @@ impl Plugins {
     /// loading (also again, after its helper died), and for a built-in Moody has.
     pub fn why_missing(&self, slot: &FxSlot) -> Option<String> {
         let (format, id, name) = match &slot.kind {
-            FxKind::Builtin { name, .. } => {
-                return make_builtin(&slot.kind).is_none().then(|| format!("this Moody has no built-in “{name}”"));
+            FxKind::Builtin { name, version, .. } => {
+                let there = make_builtin(&slot.kind).is_some();
+                return (!there).then(|| moody_core::versions::unknown(name, *version).to_string());
             }
             FxKind::Plugin { format, id, name, .. } => (*format, id, name),
         };

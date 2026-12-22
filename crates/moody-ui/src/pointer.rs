@@ -50,6 +50,9 @@ pub(crate) enum Part {
     /// The field that asks what replaces an fx, hanging from a built-in window's name
     /// (`replacelist.rs`): it lies over the windows.
     ReplaceList,
+    /// The versions of a built-in, hanging from the button that shows the one it plays
+    /// (`versionlist.rs`): it lies over the windows and the mixer.
+    VersionList,
     /// The built-ins' windows, drawn inside the main one.
     FxWindows,
     /// A task's window (Render, Media files, the Arrangement) drawn inside the main one, by

@@ -78,7 +78,7 @@ impl Fx for Counter {
 /// The built-ins and the test processors above.
 fn factory() -> FxFactory {
     Rc::new(|slot: &FxSlot| {
-        let FxKind::Builtin { name, params } = &slot.kind else { return None };
+        let FxKind::Builtin { name, params, .. } = &slot.kind else { return None };
         let fx: Box<dyn Fx> = match name.as_str() {
             "test.late" => Box::new(Late { line: vec![[0.0; 2]; params["frames"] as usize], at: 0 }),
             "test.clip" => Box::new(Clip),
@@ -91,7 +91,7 @@ fn factory() -> FxFactory {
 
 fn fx(name: &str, params: &[(&str, f64)]) -> FxSlot {
     let params: BTreeMap<String, f64> = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-    FxSlot::new(FxKind::Builtin { name: name.into(), params })
+    FxSlot::new(FxKind::Builtin { name: name.into(), version: 1, params })
 }
 
 /// A second of something that never repeats, so that anything out of line shows.

@@ -11,8 +11,13 @@
 use super::*;
 use crate::gestures::Kind;
 use crate::gestures::mixer as places;
+use crate::kit::button;
 use crate::pointer::Part;
+use crate::versionlist::At;
 use eframe::egui::Vec2;
+
+/// The least the track's chip is cut to: its dot and a few letters.
+const CHIP_LEAST: f32 = 40.0;
 
 pub(crate) const OPEN_WINDOW: &str = "fx.open_window";
 pub(crate) const TOGGLE_WINDOWS: &str = "fx.toggle_windows";
@@ -57,6 +62,8 @@ pub struct FxWindowLayout {
     pub close: Rect,
     /// The fx's name and its arrow, which ask what replaces it.
     pub name: Rect,
+    /// The version it plays, after its name, where it has more than one.
+    pub version: Option<Rect>,
     pub params: ParamsLayout,
 }
 
@@ -90,7 +97,8 @@ impl App {
             // The system's frame closes it: no cross of its own.
             let close = Rect::from_min_size(pos2(bar.right() - 4.0, bar.top()), Vec2::ZERO);
             let name = name_of(bar, bypass, window.name_w);
-            return Some(FxWindowLayout { fx, rect: room, bar, bypass, close, name, params });
+            let version = self.version_after(fx, name);
+            return Some(FxWindowLayout { fx, rect: room, bar, bypass, close, name, version, params });
         }
         let board = self.find_fx(fx).is_some_and(|(_, slot)| moody_core::board::is_board(&slot));
         let (w, most) = match board {
@@ -111,7 +119,16 @@ impl App {
         let bypass = Rect::from_min_size(pos + vec2(4.0, 2.0), vec2(18.0, 18.0));
         let close = Rect::from_min_size(pos2(bar.right() - 22.0, bar.top() + 2.0), vec2(18.0, 18.0));
         let name = name_of(bar, bypass, window.name_w);
-        Some(FxWindowLayout { fx, rect, bar, bypass, close, name, params })
+        let version = self.version_after(fx, name);
+        Some(FxWindowLayout { fx, rect, bar, bypass, close, name, version, params })
+    }
+
+    /// The button of the version `fx` plays, after its `name` in a window's bar; none where
+    /// there is no choice.
+    fn version_after(&self, fx: FxId, name: Rect) -> Option<Rect> {
+        let (now, _) = self.version_of(fx, At::Window)?;
+        let size = vec2(button::version_width(now), button::VERSION_H);
+        Some(Rect::from_min_size(pos2(name.right() + 2.0, name.center().y - size.y * 0.5), size))
     }
 
     /// How wide the window of `fx` is: a pedal board's and a Drum machine's are wide.
@@ -392,6 +409,17 @@ impl App {
             }
         }
         self.mixer.windows.hover = pointer.hover;
+        // A tooltip is drawn by the main window only.
+        if let Some((_, _, layout)) = over.as_ref().filter(|_| own.is_none() && press.is_none()) {
+            let buttons = layout
+                .version
+                .map(|r| (At::Window, r))
+                .into_iter()
+                .chain(layout.params.version.map(|r| (layout.params.version_at(), r)));
+            for (at, rect) in buttons {
+                self.version_tip(&pointer, layout.fx, at, rect);
+            }
+        }
         // A press anywhere but in the value being typed sets it.
         let typing = self.mixer.edit.as_ref().and_then(|e| e.param).filter(|(fx, _)| self.fx_window(*fx).is_some());
         if let Some((fx, desc)) = typing.filter(|_| pointer.pressed || press.is_some()) {
@@ -492,6 +520,9 @@ impl App {
                 (false, true) => self.run_menu_with("fx.replace", json!({ "fx": layout.fx.to_string() })),
                 (false, false) => self.open_replace_list(layout.fx, crate::replacelist::Under::Window),
             }
+        } else if layout.version.is_some_and(|r| r.contains(p)) {
+            self.did(places::VERSION, Kind::Click);
+            self.toggle_version_list(layout.fx, At::Window);
         } else if layout.bar.contains(p) {
             self.press_on(places::WINDOW_BAR);
             self.mixer.windows.held = Some((layout.fx, p - layout.rect.min));
@@ -536,16 +567,24 @@ impl App {
         crate::kit::button::bypass(painter, &t, dot, crate::kit::button::Bypass::Window, !slot.bypass);
         // The fx's name after it, and the track it is on as a chip before the cross.
         let (owner, colour) = (self.fx_place_name(chain, layout.fx), self.fx_place_colour(chain));
-        let chip_w = crate::kit::button::track_chip_width(painter, &owner, colour.is_some());
+        let left = layout.bypass.right() + 4.0 - NAME_PAD;
+        let version = self.version_of(layout.fx, At::Window).zip(layout.version);
+        let version_w = version.map_or(0.0, |(_, r)| r.width() + 2.0);
+        let title = super::fx_title(self, layout.fx).unwrap_or_else(|| slot.kind.name().to_string());
+        let mut chip_w = crate::kit::button::track_chip_width(painter, &owner, colour.is_some());
+        if version.is_some() {
+            // In a narrow window the chip gives way to the name and its version.
+            let whole = painter.layout_no_wrap(title.clone(), FontId::proportional(12.0), t.text).size().x;
+            let taken = NAME_PAD + whole + ARROW_W + version_w + 6.0;
+            chip_w = chip_w.min((layout.close.left() - 4.0 - left - taken).max(CHIP_LEAST));
+        }
         let chip_h = crate::kit::button::TRACK_CHIP_H.min(layout.bar.height() - 2.0);
         let chip = Rect::from_min_size(
             pos2(layout.close.left() - 4.0 - chip_w, layout.bar.center().y - chip_h * 0.5),
             vec2(chip_w, chip_h),
         );
         crate::kit::button::track_chip(painter, &t, chip, &owner, colour);
-        let left = layout.bypass.right() + 4.0 - NAME_PAD;
-        let room = chip.left() - 6.0 - left;
-        let title = super::fx_title(self, layout.fx).unwrap_or_else(|| slot.kind.name().to_string());
+        let room = chip.left() - 6.0 - left - version_w;
         // The name is a button: a ground under the pointer or while its list is open, and
         // an arrow after it.
         let open = self.replace_list.as_ref().is_some_and(|l| l.fx == layout.fx && l.under == crate::replacelist::Under::Window);
@@ -559,6 +598,11 @@ impl App {
         painter.galley(pos2(left + NAME_PAD, mid - galley.size().y * 0.5), galley, t.text);
         crate::kit::icon::Icon::Down.draw(painter, arrow, 10.0, if open { t.accent } else { t.dim });
         self.mixer.windows.open[n].name_w = name_w;
+        if let Some(((now, all), rect)) = version {
+            let older = all.first().is_some_and(|v| v.number != now);
+            let open = self.version_list_at(layout.fx, At::Window);
+            button::version(painter, &t, rect, now, older, open, crate::kit::State::hovered(rect, hover));
+        }
         if self.mixer.windows.open[n].own.is_none() {
             crate::kit::button::close(painter, &t, layout.close, crate::kit::State::hovered(layout.close, hover));
         }

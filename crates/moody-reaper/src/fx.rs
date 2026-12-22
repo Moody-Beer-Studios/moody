@@ -257,7 +257,9 @@ impl Params {
         self.0.insert(name.to_owned(), value.clamp(min, max));
     }
     fn kind(self, name: &str) -> FxKind {
-        FxKind::Builtin { name: name.into(), params: self.0 }
+        // The values are worked out to match Reaper's fx with version 1 of each: a later one
+        // takes over here when they are worked out for it.
+        FxKind::Builtin { name: name.into(), version: 1, params: self.0 }
     }
 }
 

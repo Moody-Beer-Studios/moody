@@ -477,6 +477,8 @@ impl App {
             }
         }
         let had_menu = self.context.is_some();
+        let had_versions = self.version_list.is_some();
+        self.version_list_pointer(&ctx, Some(window));
         // A board's window draws its own bar, with its switch and track, as a plug-in's has.
         if self.title_bar_shown(&ctx) && !matches!(window, Second::Board(_)) {
             let title = match window {
@@ -494,6 +496,11 @@ impl App {
         if self.context.is_some() && !had_menu {
             self.out.menu_in = Some(window);
         }
+        // So is the list of a built-in's versions.
+        if let Some(list) = self.version_list.as_mut().filter(|_| !had_versions) {
+            list.window = Some(window);
+        }
+        self.version_list_ui(&ctx, Some(window));
         if self.out.menu_in == Some(window) {
             self.context_ui(&ctx);
         }

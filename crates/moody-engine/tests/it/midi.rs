@@ -644,7 +644,7 @@ fn a_stem_without_its_fx_still_plays_through_its_instrument() {
     song.item(Clip::new(vec![Note::new(0, PPQ, 69, 127)], vec![]), 1.0, 1.0);
     let mut props = song.project.track(song.track).unwrap().props.clone();
     let params = std::collections::BTreeMap::from([("gain".to_string(), -12.0)]);
-    props.fx.push(FxSlot::new(FxKind::Builtin { name: "utility".into(), params }));
+    props.fx.push(FxSlot::new(FxKind::Builtin { name: "utility".into(), version: 1, params }));
     Op::SetTrack { id: song.track, props }.apply(&mut song.project).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let mut job = moody_engine::freeze::job(&song.project, song.track, SourceId::new(), dir.path(), RATE, &Media::new()).unwrap();
