@@ -91,7 +91,9 @@ output and how long it took (CI's `verbose` input, for a manual run).
 
 CI (`.github/workflows/ci.yml`) runs on every push to master and every pull request, on Linux,
 Windows and macOS (the repository is public, so GitHub's standard runners are free). Still run
-`tools/check.sh` locally before a commit; it is quicker than waiting for CI. By hand, from any
+`tools/check.sh` locally before a commit; it is quicker than waiting for CI. Master takes changes only through a
+pull request, never a push or a force push (a ruleset), and a pull request merges once CI's Linux
+job has passed; Windows and macOS are not waited for, but a red one is still fixed. By hand, from any
 branch: `gh workflow run ci.yml --ref <branch>`, or where only `gh api` works,
 `gh api -X POST repos/Moody-Beer-Studios/moody/actions/workflows/ci.yml/dispatches -f ref=<branch>`.
 The Release workflow starts only on a `v*` tag or by hand (`docs/RELEASING.md`).
