@@ -1405,7 +1405,10 @@ impl App {
             if self.hold_until.is_none() && pos != self.heard.0 {
                 self.heard = (pos, now);
             }
-            let shown = self.heard.0 + now.duration_since(self.heard.1).as_secs_f64().min(0.05);
+            // Between a device's callbacks the playhead glides on by the clock; a stepped one
+            // moves only when stepped, and the clock (a slow test machine's) is not its time.
+            let glide = if self.engine.stepped() { 0.0 } else { now.duration_since(self.heard.1).as_secs_f64().min(0.05) };
+            let shown = self.heard.0 + glide;
             self.session.view_mut().cursor = shown;
             self.follow_route();
             self.repaint_moving(ctx);

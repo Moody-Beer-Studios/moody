@@ -118,7 +118,8 @@ fn an_item_sliced_to_a_drum_machine_gives_a_pad_and_a_note_per_hit_and_is_muted_
     let new = &tracks[1];
     assert_eq!((new.props.name.as_str(), new.props.drum_map.as_deref()), ("loop slices", Some(KIT_MAP)));
     let pads = &new.props.fx[0].pads;
-    let file = "/songs/one/audio/loop.wav".to_string();
+    // Joined as the system joins paths: on Windows with its own separator.
+    let file = std::path::Path::new("/songs/one").join("audio/loop.wav").to_string_lossy().into_owned();
     assert_eq!(pads[0].sound, Some(PadSound::Slice { file: file.clone(), from: 96_000, to: 144_000 }));
     assert_eq!(pads[2].sound, Some(PadSound::Slice { file, from: 216_000, to: 288_000 }), "the last runs to the item's end");
     assert_eq!((pads[0].name.as_str(), pads[3].sound.clone()), ("Slice 1", None));

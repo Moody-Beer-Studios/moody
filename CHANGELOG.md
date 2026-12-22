@@ -3,6 +3,31 @@
 Each release of Moody, newest first. Moody shows the part since your last version after an
 update.
 
+## 0.1.0-alpha.4
+
+Moody picks the way of stretching that suits a recording, and your songs keep the sound they were
+made with. Moody is also made in the open now: all of its code and history is on GitHub, and pull
+requests are welcome.
+
+One thing to know before you update: a song you save in this version no longer opens in alpha.3 or
+older. If you share songs with someone, update together.
+
+### New
+
+- Moody listens to a recording and stretches it as a voice, as held chords or as any other sound.
+  Choose one yourself under Stretch in the item's menu and that is what it uses. Items you
+  stretched before stay as they were.
+- A song remembers which version of every built-in effect, instrument and of the stretching it was
+  made with. When one of them gets a better sound in a later Moody, your song keeps the old one
+  until you choose the new one.
+
+### Fixed
+
+- Recording on a track whose input your audio device doesn't have now stops you right away and says
+  why. It used to look like it was recording, while nothing was written.
+- A recording started while a loop plays is no longer lost when you stop just after the loop goes
+  round.
+
 ## 0.1.0-alpha.3
 
 Stretching sounds better, rendering can do more, and REAPER projects open from inside Moody.

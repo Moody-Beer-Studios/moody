@@ -896,11 +896,11 @@ impl Board {
                     let [il, ir] = &mut node.ins[v][c.input];
                     if src.voices > 1 && node.voices == 1 {
                         // Voices summed: spread across the sides by Voices.
-                        for sv in 0..live {
+                        for (sv, outs) in src.outs.iter().enumerate().take(live) {
                             let pan =
                                 if is_voices && live > 1 { spread * (2.0 * sv as f32 / (live - 1) as f32 - 1.0) } else { 0.0 };
                             let (gl, gr) = ((1.0 - pan).min(1.0), (1.0 + pan).min(1.0));
-                            let [sl, sr] = &src.outs[sv][c.out];
+                            let [sl, sr] = &outs[c.out];
                             for k in 0..n {
                                 il[k] += gl * sl[k];
                                 ir[k] += gr * sr[k];
@@ -1218,8 +1218,8 @@ impl Fx for Board {
         for (i, node) in self.nodes.iter().enumerate() {
             let at = PORTS + PER_NODE * i;
             self.readout.set(at, node.id as f32);
-            for k in 0..3 {
-                self.readout.set(at + 1 + k, db(node.peaks[k]));
+            for (k, peak) in node.peaks.iter().enumerate() {
+                self.readout.set(at + 1 + k, db(*peak));
             }
         }
     }
