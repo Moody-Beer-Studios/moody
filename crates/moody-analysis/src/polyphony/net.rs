@@ -137,7 +137,7 @@ pub struct Net {
 
 impl Net {
     pub fn new() -> Self {
-        let mut numbers = WEIGHTS.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+        let mut numbers = WEIGHTS.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b));
         let mut take = |n: usize| -> Vec<f32> { numbers.by_ref().take(n).collect() };
         let halve = take(TAPS);
         let norm = take(2);
@@ -234,7 +234,7 @@ impl Net {
     /// The picture as the network sees it: for each bin the level there and at its harmonics.
     fn stacked(&self, picture: &[f32]) -> Stack {
         let mut out = Stack::new(HARMONICS.len(), SEEN);
-        for (i, row) in out.data.chunks_exact_mut(SEEN).enumerate() {
+        for (i, row) in out.data.as_chunks_mut::<SEEN>().0.iter_mut().enumerate() {
             let (away, frame) = (HARMONICS[i / FRAMES], i % FRAMES);
             let levels = &picture[frame * BINS..][..BINS];
             for (bin, v) in row.iter_mut().enumerate() {
@@ -248,7 +248,7 @@ impl Net {
 /// The sum of the products, in eight lanes so that it is as fast as the machine allows.
 fn dot(a: &[f32], b: &[f32]) -> f32 {
     let mut lanes = [0.0f32; 8];
-    for (a, b) in a.chunks_exact(8).zip(b.chunks_exact(8)) {
+    for (a, b) in a.as_chunks::<8>().0.iter().zip(b.as_chunks::<8>().0) {
         for ((l, a), b) in lanes.iter_mut().zip(a).zip(b) {
             *l += a * b;
         }
