@@ -196,7 +196,7 @@ rows have no meter. The colours are the `meter`, `meter_hot`, `clip` and `meter_
 While a take is recorded, its waveform grows in the recording area as it comes in. A stereo item, and a stereo take while it is recorded, is drawn as two waveforms, the left channel in the upper half and the right in the lower, each around its own centre line; a mono item is one, and a row too low for two readable bands draws the channels merged.
 
 A single track can be hidden and shown again without a visibility set. Hidden tracks keep
-playing, and the foot of the track list says how many are hidden and brings them back.
+playing, and the track list in the left zone shows them, each with an eye that brings it back.
 
 **As built (T-10).** *Hide tracks* (`track.hide`, `⌃H`) hides the selected tracks: in the
 header's and the strip's context menus, the View menu and the palette. The header has no
@@ -215,21 +215,17 @@ deselects it with its items and comps, so no action on "the selected" works on w
 be seen, and *Select all items* leaves hidden tracks out; a drag of items counts only the
 rows shown, and snapping ignores what is hidden. New tracks are shown. The Render panel
 still lists every track: hidden tracks are in the mix and have stems. Arming a hidden track
-is allowed (it records, as it plays), and the foot says so.
+is allowed (it records, as it plays), and the status line says so.
 Hidden tracks are not stepped to by `Tab` and `⇧Tab` (transients), and points picked in an
 automation lane whose track is then hidden or folded away are not deleted by Backspace.
 
-The **foot** is a bar pinned under the headers at the bottom of the timeline, so it stays
-in sight however the list is scrolled: the background's colour under a line, no colour
-bar, no buttons, so it is never taken for a track. It is there while tracks are hidden or a
-set is shown. It reads "3 hidden", then how many of them are armed (in the record colour)
-or soloed, which would otherwise surprise, and "Show all" at the right; a click anywhere on
-it shows all. With a set shown it has a second line above, the set's name, followed by
-"changed" once a track has been hidden or shown on top of it (or one added that the set
-does not name), so a long name never pushes the count out of sight. The master's and the
-monitor's rows under the tracks are hidden the same way, each on its own, and counted with
-the tracks. A right click offers
-show all, show a track, and the sets.
+Nothing in the timeline stands for what is hidden: a line that counted it under the headers
+was built and taken out again (2026-12-22, Beer), because it took a row for as long as
+anything was hidden. The track list (`⌃T`) lists every track, hidden ones faint, with an eye
+each, and *All* there or `⌃0` shows them all. The master's and the monitor's rows under the
+tracks are hidden the same way, each on its own. What a hidden track still does that would
+surprise is said in the status line while it lasts: *1 hidden track soloed*, *1 hidden track
+armed*, and *monitor muted* while the monitor's row is hidden with its Mute on.
 
 ### Visibility sets
 
@@ -250,7 +246,7 @@ each set has a line in the palette and in the View menu, "Show set “Vocals”"
 *Update*, *rename* and *delete* offer the sets to choose from. Recalling a set replaces
 what is hidden: the tracks it does not name are hidden, also tracks made since it was
 saved, and the folders above a track it names are shown with it, with their other tracks
-hidden. Hiding or showing a track afterwards is a change on top, which the foot shows as
+hidden. Hiding or showing a track afterwards is a change on top, which the set's chip shows as
 "changed"; *Update a visibility set to the tracks shown* takes it in. *Show all* leaves no
 set. Deleting a track takes it out of every set (undo puts it back). The mixer follows
 whatever is hidden, set or not; a folder's tinted group holds those of its tracks that are

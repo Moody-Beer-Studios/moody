@@ -73,8 +73,6 @@ pub(crate) enum Target {
     /// "Add automation" under a track's rows: its hidden rows, and what has no row yet
     /// (`App::auto_add_lines`).
     AutoAdd(moody_model::TrackId),
-    /// The foot of the track list (T-10).
-    Foot,
     /// A note or a hit in the Editor, which is selected first; and the notes' empty space.
     Notes,
     NotesEmpty,
@@ -357,8 +355,6 @@ const STRIP: &[&str] = &[
     "-",
     "track.delete",
 ];
-/// The foot of the track list, while tracks are hidden or a set is shown.
-const FOOT: &[&str] = &["track.show_all", "track.show", "-", "set.recall", "set.update", "set.save"];
 /// After a line per lane, which `context_lines` puts first.
 const GLOBAL_LANES: &[&str] = &[crate::lanes::TOGGLE_ALL];
 const GAIN_LINE: &[&str] = &["item.clear_gain_line", "item.even_out_words"];
@@ -476,7 +472,6 @@ pub(crate) const LISTS: &[&[&str]] = &[
     PLUGIN,
     SEND,
     AUTOMATION,
-    FOOT,
     GLOBAL_LANES,
     NOTES,
     NOTES_EMPTY,
@@ -513,7 +508,6 @@ impl Target {
             Target::Pad(..) => DRUM_PAD,
             Target::Send(_) => SEND,
             Target::Automation(_) => AUTOMATION,
-            Target::Foot => FOOT,
             Target::Notes => NOTES,
             Target::NotesEmpty => NOTES_EMPTY,
             Target::ControlEvents => CONTROL_EVENTS,
@@ -873,11 +867,6 @@ impl App {
             self.did(places::ON_RULER, Kind::Right);
             place(self);
             return Some(Target::Ruler);
-        }
-        // Over the headers it is drawn over, and selecting nothing.
-        if self.foot_rect().is_some_and(|r| r.contains(p)) {
-            self.did(places::ON_FOOT, Kind::Right);
-            return Some(Target::Foot);
         }
         if let Some(target) = self.lane_target(lanes, p, snap) {
             // Said once it is known what was found: the lanes find and pick in one step.

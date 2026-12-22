@@ -67,7 +67,7 @@ fn a_capture_during_a_latch_pass_disturbs_neither() {
 }
 
 #[test]
-fn an_armed_hidden_track_captures_over_its_reversed_item_and_the_foot_says_it_is_armed() {
+fn an_armed_hidden_track_captures_over_its_reversed_item_and_the_status_line_says_it_is_armed() {
     let test = "seam-capture-hidden";
     let paths = vec![flat(&format!("{test}-a.wav"), 0.5), flat(&format!("{test}-b.wav"), 0.5)];
     let mut rig = Rig::open_on(test, paths, None, Some("capture_minutes = 0.5\n"), Some(moody_engine::Drive::Stepped));
@@ -76,8 +76,7 @@ fn an_armed_hidden_track_captures_over_its_reversed_item_and_the_foot_says_it_is
     rig.app.session_mut().run("item.toggle_reverse", serde_json::json!({})).unwrap();
     rig.on_track(1, "track.hide", serde_json::json!({}));
     rig.frame(vec![], NONE);
-    let foot = rig.app.layout().foot.expect("the foot is shown");
-    assert!(rig.texts_in(foot).iter().any(|t| t.contains("1 armed")), "{:?}", rig.texts_in(foot));
+    assert!(rig.shows("1 hidden track armed"), "{:?}", rig.texts());
     rig.app.session_mut().view_mut().cursor = 1.0;
     rig.key(Key::Space, NONE);
     rig.wait(1.5);

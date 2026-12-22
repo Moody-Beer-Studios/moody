@@ -37,6 +37,27 @@ fn note(text: &str) -> (MenuItem, Value) {
 }
 
 impl App {
+    /// What a hidden track or the hidden monitor still does that would surprise: silencing
+    /// the rest, recording, muting everything. Its button is out of sight, so it is said here.
+    fn hidden_notices(&self) -> Vec<(String, egui::Color32)> {
+        let (view, t) = (self.session.view(), &self.theme);
+        let hidden = view.hidden_tracks(self.session.project());
+        let count = |n: usize, what: &str| format!("{n} hidden track{} {what}", if n == 1 { "" } else { "s" });
+        let mut said = Vec::new();
+        if view.monitor_hidden && self.monitor_section().mute {
+            said.push(("monitor muted".to_string(), t.mute_fill));
+        }
+        let soloed = hidden.iter().filter(|h| h.props.solo).count();
+        if soloed > 0 {
+            said.push((count(soloed, "soloed"), t.solo));
+        }
+        let armed = hidden.iter().filter(|h| h.props.armed).count();
+        if armed > 0 {
+            said.push((count(armed, "armed"), t.armed));
+        }
+        said
+    }
+
     /// `t` as the top bar shows the playhead: bar.beat, then minutes:seconds.
     pub(super) fn position_text(&self, t: f64) -> String {
         let tempo = self.tempo();
@@ -181,6 +202,7 @@ impl App {
             let key = self.key_label("group.toggle_suspended").map(|k| format!(" ({k})")).unwrap_or_default();
             said.push((format!("edit groups suspended{key}"), t.accent));
         }
+        said.extend(self.hidden_notices());
         if !self.message.is_empty() {
             said.push((self.message.clone(), t.text));
         }

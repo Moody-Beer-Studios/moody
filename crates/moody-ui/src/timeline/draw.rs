@@ -152,8 +152,6 @@ impl App {
         self.draw_playhead(&d);
         self.draw_borders(&d);
         self.draw_pinned(painter, f);
-        // The edge is the foot's last points too: the foot is not lit under it.
-        self.draw_foot(painter, f.hover.filter(|p| !self.edge_at(lanes, *p)));
         self.draw_header_edge(painter, f);
         self.draw_input_menu(&d);
     }
