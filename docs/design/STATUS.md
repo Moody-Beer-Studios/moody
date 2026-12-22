@@ -34,6 +34,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Folders, groups and presets](details/groups.md) | `#groups` | Built |  |  |
 | [Items and their zones](details/items.md) | `#items` | Built | 68 | Stretching as a voice, as held chords and automatically is built too (2026-12-22). |
 | [Recording](details/recording.md) | `#recording` | Built | 73 | The top bar saying the record state with a sign and a word (proposed). |
+| [An input that is not there](details/inputs.md) | `#inputs` | Proposal | 344 | Built: R refuses a channel the open device lacks, and says so. To build: everything it shows before R is pressed, the menu, MIDI. |
 | [Drop the take, record again](details/retry.md) | `#retry` | Not built |  | All of it, once Beer decides (proposal 2026-12-11). |
 | [Ruler and global lanes](details/ruler.md) | `#ruler` | Built | 214, 333 |  |
 | [Take lanes and comps](details/takes.md) | `#takes` | Built |  |  |
