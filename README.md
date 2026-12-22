@@ -98,7 +98,7 @@ any time. You can also send ideas and feedback direct from Moody this way, witho
 
 Pull requests are welcome too. Small fixes can just come in; for anything bigger, open an
 issue first so we can talk about it before you put in the work. [CONTRIBUTING.md](CONTRIBUTING.md)
-says how to build and check a change, and what you agree to when you send one.
+says how to build and check a change.
 
 ## Privacy
 

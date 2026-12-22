@@ -43,12 +43,4 @@ release.
 ## Licence
 
 Moody is free software under the GNU General Public License, version 3 or later (`LICENSE`).
-By sending a pull request you agree that:
-
-1. the change is your own work, or you have the right to send it under these terms;
-2. it is licensed to everyone under the GPL-3.0-or-later, like the rest of Moody; and
-3. you also license it to me, the maintainer of Moody, under the MIT licence, so that I keep
-   the freedom to license Moody under other terms later.
-
-The pull request form has a box for this. If you'd rather not agree to the third point, say
-so in the pull request and we'll find another way.
+What you send comes under the same licence, so make sure it is yours to send.
