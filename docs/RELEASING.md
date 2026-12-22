@@ -14,45 +14,38 @@ Change the drawing there, run it on a Mac (for `iconutil`), and commit what it w
 | Linux x86_64, glibc 2.35+ (Ubuntu 22.04, Debian 12, Arch and newer) | `moody_X.Y.Z_amd64.deb`, `moody-X.Y.Z-linux-x86_64.tar.gz` | no (checksums) |
 | Linux ARM64, glibc 2.35+ (Asahi Linux, Raspberry Pi OS 12) | `moody_X.Y.Z_arm64.deb`, `moody-X.Y.Z-linux-aarch64.tar.gz` | no (checksums) |
 
-## Two repositories
+## Where it happens
 
-The work happens in this repository, which is private. Releases are published in a public
-one, [Moody-Beer-Studios/moody](https://github.com/Moody-Beer-Studios/moody), as one commit per
-release with no history before it. `tools/publish.sh` makes that commit from `git archive`,
-so what `.gitattributes` marks `export-ignore` (notes, the design workflow, the spikes) stays
-here, and it is written by GitHub's no-reply address. The public repository takes issues;
-its pull requests are switched off (Settings → General → Features).
+Moody is worked on in the open, in [Moody-Beer-Studios/moody](https://github.com/Moody-Beer-Studios/moody):
+its issues, pull requests (CONTRIBUTING.md) and releases. The updater asks that repository for
+releases by name (`crates/moody-update/src/release.rs`), so it must keep that name.
 
 The site (`site/`: the landing page and the user docs) goes with each release to a second
-public repository, `Moody-Beer-Studios/moody-beer-studios.github.io`, whose main branch Pages
-serves at https://moody-beer-studios.github.io/. `tools/publish.sh` commits it there only when
-it changed.
-
-The Release workflow runs in the public repository, where Actions minutes are free, so its
-secrets (below) are set there.
+repository, `Moody-Beer-Studios/moody-beer-studios.github.io`, whose main branch Pages serves at
+https://moody-beer-studios.github.io/. `tools/publish-site.sh` commits it there when it changed.
 
 ## Making a release
 
 1. Set the version in `Cargo.toml` (`[workspace.package] version`), give it a section in
    `CHANGELOG.md` (`## 0.2.0`, then what changed), and merge.
-2. On master, `tools/publish.sh` commits that tree to a clone of the public repository in
-   `target/publish` and tags it `vX.Y.Z`. Look it over (`git -C target/publish show --stat`),
-   then `tools/publish.sh --push`. A suffix (`v0.2.0-rc.1`, `v0.1.0-alpha.1`) makes a
-   pre-release.
-3. The tag starts the Release workflow there, which builds everything and makes a **draft**
-   release with the packages and `SHA256SUMS.txt`. A tag that does not match `Cargo.toml`
-   stops it, as do missing Apple secrets: a release is never unsigned on macOS.
+2. On master, tag it and push the tag: `git tag -a v0.2.0 -m "Moody 0.2.0" && git push origin
+   v0.2.0`. A suffix (`v0.2.0-rc.1`, `v0.1.0-alpha.4`) makes a pre-release.
+3. The tag starts the Release workflow, which builds everything and makes a **draft** release
+   with the packages and `SHA256SUMS.txt`. A tag that does not match `Cargo.toml` stops it, as
+   do missing Apple secrets: a release is never unsigned on macOS.
 4. Look the draft over on GitHub (Releases), with the version's part of `CHANGELOG.md` as its
    notes and a `.sig` beside each file the updater takes, and publish it. Copies of Moody that
    look for new versions find it within a day.
+5. `tools/publish-site.sh v0.2.0`, look it over, then again with `--push`.
 
-The tag is the only push that starts the workflow. A dry run, here or in the public repository (the same builds, kept for 14 days
+The tag is the only push that starts the workflow. A dry run (the same builds, kept for 14 days
 as the run's artifacts, and no release) is run by hand from any branch: `gh workflow run
 release.yml --ref <branch>`, or **Run workflow** on its page.
 
 ## macOS signing
 
-The secrets go in the repository's Settings → Secrets and variables → Actions:
+The secrets go in the organisation's Settings → Secrets and variables → Actions (or the
+repository's):
 
 | Secret | What |
 |---|---|
@@ -88,7 +81,7 @@ loads in a build from `cargo run` but not in the signed app points at those enti
 ## Updates
 
 Moody installs its own updates (`crates/moody-update`, the design page's `#updates`). Once a day,
-when the person said yes on the first start, it asks GitHub for the public repository's releases
+when the person said yes on the first start, it asks GitHub for the repository's releases
 list, downloads the newest release's file for its platform with its `.sig`, and checks the
 signature against the public key built into it (`crates/moody-update/src/key.hex`). One that does
 not verify is thrown away. The file goes in when Moody quits: the `.app` is swapped on macOS, the

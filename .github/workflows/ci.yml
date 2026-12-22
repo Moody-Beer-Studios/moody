@@ -1,8 +1,8 @@
-# What tools/check.sh runs before every commit (rustfmt, the tests, clippy), on Linux and
-# Windows, only when run by hand (`gh workflow run ci.yml --ref <branch>`, from any branch). No
-# push or pull request starts it: the minutes are limited, every commit is checked with
-# tools/check.sh before it is made, and a run is asked for only when another platform must be
-# seen. macOS runs only when asked: its minutes cost ten times Linux's.
+# What tools/check.sh runs before every commit (rustfmt, the tests, clippy), on Linux, Windows
+# and macOS. In a public repository, where GitHub's standard runners cost nothing, every push to
+# master and every pull request starts it. While the repository is private (minutes are limited)
+# those runs skip their jobs, and it runs only by hand (`gh workflow run ci.yml --ref <branch>`),
+# macOS only when asked: its minutes cost ten times Linux's.
 #
 # A failed run keeps its logs and what the rig drew and wrote (target/tmp/look, target/tmp/listen)
 # as an artifact: how Windows draws a test's window, without a Windows machine.
@@ -10,6 +10,9 @@
 name: CI
 
 on:
+  push:
+    branches: [master]
+  pull_request:
   workflow_dispatch:
     inputs:
       macos:
@@ -38,13 +41,14 @@ env:
 jobs:
   check:
     name: ${{ matrix.name || 'macOS' }}
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-latest, macos-15]
-        # macOS only when asked for (a job's `if` cannot see the matrix).
+        # macOS only when asked for or free (a job's `if` cannot see the matrix).
         exclude:
-          - os: ${{ (github.event_name == 'workflow_dispatch' && inputs.macos) && 'none' || 'macos-15' }}
+          - os: ${{ ((github.event_name == 'workflow_dispatch' && inputs.macos) || !github.event.repository.private) && 'none' || 'macos-15' }}
         include:
           - { os: ubuntu-24.04, name: Linux }
           - { os: windows-latest, name: Windows }
