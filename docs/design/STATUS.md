@@ -53,7 +53,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Coming from REAPER](details/reaper.md) | `#reaper` | Built | 90–97 | Built (2026-12-19): *Open…* takes a REAPER project (chooser, palette, a drop, the command line), made into a Moody project beside it on REAPER's own audio. To build: *Import tracks from a REAPER project…* (a proposal first). |
 | [Comments and the assistant](details/comments.md) | `#comments` | Built, a proposed part not |  | Reading a conversation in the Comments window, and what the assistant is sent of it (proposed). |
 | [Feedback and crash reports](details/feedback.md) | `#feedback` | Built | 115, 116 |  |
-| [New versions of Moody](details/updates.md) | `#updates` | Decided; built | 314 | Pictures in the notes built into the app (a picture is a frame that opens it on the website); the key pair (`tools/update-key.sh`) and a release that tries a real update on each platform. |
+| [New versions of Moody](details/updates.md) | `#updates` | Decided; built | 314 | Pictures in the notes built into the app (a picture is a frame that opens it on the website); the key pair (`tools/update-key.sh`) and a real update tried on Windows and from a Linux release (the macOS build tries one on the signed app). |
 | [Project templates](details/templates.md) | `#templates` | Built, waiting for Beer to try it | 169, 187, 235 | The templates folder as a setting (always ~/Music/Moody/Templates now).<br>An imported song keeps items in seconds, not bars. |
 | [Properties and missing files](details/info.md) | `#info` | Built, a proposed part not | 114 | Editing values in the Properties window; Used by as a link (proposed). |
 | [Render, click and Media files](details/panels.md) | `#panels` | Built | 24, 111 |  |

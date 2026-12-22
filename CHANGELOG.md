@@ -3,6 +3,16 @@
 Each release of Moody, newest first. Moody shows the part since your last version after an
 update.
 
+## 0.1.0-alpha.5
+
+On a Mac, install this version by hand: download it, quit Moody and drag it to Applications over
+the old one. Updates after this one install by themselves.
+
+### Fixed
+
+- Restart now installs the update on a Mac and starts Moody again. It used to quit and leave the
+  old version in place. If an update can't be installed, Moody now says why.
+
 ## 0.1.0-alpha.4
 
 Moody picks the way of stretching that suits a recording, and your songs keep the sound they were
