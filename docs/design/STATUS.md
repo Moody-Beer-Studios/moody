@@ -39,7 +39,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Take lanes and comps](details/takes.md) | `#takes` | Built |  |  |
 | [Zoom, scroll, follow](details/navigation.md) | `#navigation` | Built |  |  |
 | [Audio in the Editor](details/audio.md) | `#audio` | Built | 219 |  |
-| [An audio item's notes to MIDI](details/tomidi.md) | `#tomidi` | Not built | NNN | What finds the notes of chords is built (`moody_analysis::played`), nothing uses it yet. To build: all the rest, once Beer decides (proposal 2026-12-11, chords 2026-12-22). |
+| [An audio item's notes to MIDI](details/tomidi.md) | `#tomidi` | Not built | 345 | What finds the notes of chords is built (`moody_analysis::played`), nothing uses it yet. To build: all the rest, once Beer decides (proposal 2026-12-11, chords 2026-12-22). |
 | [Editor: piano roll and drum grid](details/editor.md) | `#editor` | Built | 25, 29, 37, 70, 154 | Controller lanes: more lanes and heights, rename, program lane (check details).<br>A note's right-click Set channel…; pitch by pad in the drum grid. |
 | [Drums that follow a track](details/follow.md) | `#follow` | Built | 158, 159, 160 | The link mark before the name in the lane.<br>A promo movie from the real app (Beer asked). |
 | [Playing free, the grid follows](details/free.md) | `#free` | Built |  |  |
