@@ -56,7 +56,8 @@ Decided 2026-12-18, as drawn; built in PR 314.
    images). The pictures sit in `changelog/<version>/` beside `CHANGELOG.md`, made with the rig
    (`rig.look_at`) at 2× and kept under about 100 KB each; the build compiles in those of the last few
    versions, and older notes show a link to the website for their pictures. Foot: *Help → What's changed shows this again* and *Close*. Esc, ⏎ and a
-   click beside it close it. Help → *What's changed* (`updates.news`) shows the running version's.
+   click beside it close it. It lies over everything else, also the palette a start opens to ask for a
+   project: the wheel, the press and the keys are its own until it is closed. Help → *What's changed* (`updates.news`) shows the running version's.
    Opened from the update's card (*What's new*) before it is installed, the foot says *Not installed yet: Moody Y
    is running* and has *Later* and *Restart and install* (lit; ⏎), or *Download…* for a copy that can't replace
    itself (Beer, 2026-12-18).
