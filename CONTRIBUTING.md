@@ -36,15 +36,9 @@ A few things that keep the code the way it is:
 - British spelling, terse comments that say why, test names that are sentences.
 - `rustfmt.toml` sets the line width to 130.
 
-Your pull request should start from the latest `main`. It gets merged by squashing, so its
+Your pull request should start from the latest `master`. It gets merged by squashing, so its
 commits don't need to be tidy. You don't need to update `CHANGELOG.md`; I do that when I
 release.
-
-## How your change gets in
-
-Moody is worked on in a private repository, and each release lands here as a single commit.
-When I take your pull request, it goes into that repository with you as its author, and this
-pull request is marked merged. It ships with the next release.
 
 ## Licence
 

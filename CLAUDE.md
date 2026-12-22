@@ -89,9 +89,10 @@ clippy --workspace --all-targets`, and prints only the failures, the warnings an
 `tools/check.sh --quick moody-ui` tests and lints one crate. `--verbose` also prints each step's
 output and how long it took (CI's `verbose` input, for a manual run).
 
-CI (`.github/workflows/ci.yml`) never starts on its own: no push, branch or pull request runs
-it, because the minutes are limited and there are many pull requests. `tools/check.sh` run
-locally is the check; with it clean, merge. Start CI by hand only when another platform really
+CI (`.github/workflows/ci.yml`) runs on every push to master and every pull request, on Linux,
+Windows and macOS, once the repository is public (GitHub's standard runners are free there).
+While it is private, those runs skip their jobs, because the minutes are limited: `tools/check.sh`
+run locally is the check; with it clean, merge. Start CI by hand only when another platform really
 must be seen (Windows, or macOS with `-f macos=true`): `gh workflow run ci.yml --ref <branch>`,
 or where only `gh api` works, `gh api -X POST repos/berendkleinhaneveld/moody/actions/workflows/ci.yml/dispatches
 -f ref=<branch> -f 'inputs[macos]=true'`.
@@ -273,10 +274,9 @@ files to listen to. `cargo test -p moody-engine --test it listen::` writes them 
   `dep.workspace = true`, or `dep = { workspace = true, features = [..] }` for features of its
   own; never a version or a path in a crate's `Cargo.toml`.
 - Do not edit `docs/OBSERVATIONS.md`.
-- The public repository (Moody-Beer-Studios/moody) is written only by `tools/publish.sh`. A pull
-  request there comes here through `tools/take-pr.sh <number>` (docs/RELEASING.md), never by
-  merging it there first. Cloud sessions cannot reach that repository; the script runs on
-  Beer's Mac.
+- This repository is meant to become the public one, Moody-Beer-Studios/moody (docs/RELEASING.md):
+  write nothing here that may not be read by anyone. Outside pull requests are welcome
+  (CONTRIBUTING.md) and are merged here like any other.
 - Commit messages end with a `Co-Authored-By:` line for the model that wrote the change. A
   subagent working under a Fable orchestrator uses `Co-Authored-By: Claude Fable 5.2
   <noreply@anthropic.com>`; an agent working on its own uses its own model's line.

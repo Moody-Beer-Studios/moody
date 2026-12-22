@@ -9,4 +9,4 @@
 <!-- tools/check.sh, and what you tried in Moody itself (which system). -->
 
 - [ ] `tools/check.sh` passes
-- [ ] I agree to the licence terms in [CONTRIBUTING.md](https://github.com/Moody-Beer-Studios/moody/blob/main/CONTRIBUTING.md#licence): this change is mine to send, licensed under the GPL-3.0-or-later and also to the maintainer of Moody under the MIT licence
+- [ ] I agree to the licence terms in [CONTRIBUTING.md](https://github.com/Moody-Beer-Studios/moody/blob/master/CONTRIBUTING.md#licence): this change is mine to send, licensed under the GPL-3.0-or-later and also to the maintainer of Moody under the MIT licence
