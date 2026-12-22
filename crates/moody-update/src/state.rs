@@ -16,6 +16,8 @@ pub struct State {
     pub last_run: Option<Version>,
     pub ready: Option<Ready>,
     pub trial: Option<Trial>,
+    /// Why the helper could not install the last update, until the window has said it.
+    pub failed: Option<String>,
 }
 
 /// A downloaded, checked update, waiting for a restart.
@@ -68,6 +70,7 @@ impl State {
                     starts: t["starts"].as_u64().unwrap_or(0) as u32,
                 })
             })(),
+            failed: v["failed"].as_str().map(str::to_owned),
         }
     }
 
@@ -84,6 +87,7 @@ impl State {
                 "version": t.version.to_string(), "previous": t.previous, "place": t.place,
                 "was": t.was.to_string(), "starts": t.starts,
             })),
+            "failed": self.failed,
         });
         fs::create_dir_all(dir)?;
         let tmp = dir.join("state.json.new");
@@ -112,6 +116,7 @@ mod tests {
                 was: v("0.1.0-alpha.1"),
                 starts: 1,
             }),
+            failed: Some("the app cannot be moved aside".into()),
         };
         state.save(dir.path()).unwrap();
         assert_eq!(State::load(dir.path()), state);

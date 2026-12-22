@@ -183,6 +183,32 @@ fn quitting_installs_the_waiting_version_unless_the_person_said_only_when_i_say(
 }
 
 #[test]
+fn restart_now_keeps_moody_open_and_says_why_when_the_helper_does_not_start() {
+    let mut rig = waiting("updates-no-helper", "updates = \"never\"\n");
+    let dir = Rig::home("updates-no-helper").join("Update");
+    let refused = |_: &Path, _: &Path, _: &Place, _: bool| Err("the helper did not start (signal: 9)".to_owned());
+    rig.app.set_updates(Some(Updates { hand_over: refused, ..updates(&dir, None) }));
+    rig.frame(vec![], NONE);
+    rig.click(rig.app.layout().status_piece("update").unwrap().center(), NONE);
+    rig.click(button(&rig, UpdateButton::Restart), NONE);
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.update_handed(), None, "nothing was handed over, so Moody stays");
+    assert!(said(&rig, "Moody 9.0.0 cannot be installed: the helper did not start (signal: 9)"));
+}
+
+#[test]
+fn an_update_that_did_not_install_is_said_once_at_the_next_start() {
+    let dir = folder("updates-failed");
+    Kept { failed: Some("the app cannot be moved aside".into()), ..Default::default() }.save(&dir).unwrap();
+    let mut rig = Rig::open_with_files("updates-failed", vec![], None, Some("updates = \"never\"\n"));
+    rig.app.set_updates(Some(updates(&dir, None)));
+    rig.frame(vec![], NONE);
+    rig.frame(vec![], NONE);
+    assert!(said(&rig, "The update was not installed: the app cannot be moved aside"));
+    assert_eq!(Kept::load(&dir).failed, None);
+}
+
+#[test]
 fn the_first_start_after_an_update_shows_whats_changed_since_the_version_before() {
     let dir = folder("updates-after");
     let mut rig = Rig::open_with_files("updates-after", vec![], None, Some("updates = \"never\"\n"));
