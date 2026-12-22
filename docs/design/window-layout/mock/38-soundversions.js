@@ -1,4 +1,4 @@
-// The mock of the window, 38: versions of Moody's own instruments and effects (proposal, #soundversions). A built-in that
+// The mock of the window, 38: versions of Moody's own instruments and effects (#soundversions). A built-in that
 // has more than one version shows the one it plays in its window's bar, beside its name (and in the mixer's fx panel). A
 // press opens the list; a choice plays at once and the list stays, so versions can be compared while the song plays. A
 // built-in with one version shows nothing. An item's stretching has the same choice, in its menu under Stretch.
@@ -22,9 +22,9 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 
 // newest first: [version, the Moody it came with, what is different to hear]
 const SV = {
-  Piano: [[3, '0.4.0', 'A longer tail in the bass, a softer pedal'], [2, '0.3.0', 'Fuller below C3, less of the hammer'], [1, '0.1.0-alpha.2', 'The first']],
-  Reverb: [[2, '0.3.0', 'A smoother tail; Shape is new'], [1, '0.1.0-alpha.2', 'The first']],
-  stretch: [[2, '0.4.0', 'Cleaner low notes when slowed down'], [1, '0.1.0-alpha.2', 'The first']],
+  Piano: [[3, '0.4.0', 'A longer tail in the bass, a softer pedal'], [2, '0.3.0', 'Fuller below C3, less of the hammer'], [1, '0.1.0-alpha.3', 'The first']],
+  Reverb: [[2, '0.3.0', 'A smoother tail; Shape is new'], [1, '0.1.0-alpha.3', 'The first']],
+  stretch: [[2, '0.4.0', 'Cleaner low notes when slowed down'], [1, '0.1.0-alpha.3', 'The first']],
 };
 const SVS = { at: {}, open: null }; // the version each plays, by window key; the newest where none is kept
 const svName = key => { const [tid, v] = key.split(':'), t = byId(tid); return v === 'inst' ? t.inst : t.fx[+v] && t.fx[+v].n; };
