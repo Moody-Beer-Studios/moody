@@ -496,6 +496,49 @@ pub(crate) fn head_input(painter: &Painter, t: &Theme, rect: Rect, name: &str, s
     painter.with_clip_rect(text).text(at, Align2::LEFT_CENTER, name, FontId::monospace(HEAD_FONT), t.armed);
 }
 
+/// The input of an armed track when it is not there: no ground, a dashed line in the record
+/// colour, and the arrow short of the jack.
+pub(crate) fn head_input_away(painter: &Painter, t: &Theme, rect: Rect, name: &str, state: State) {
+    if matches!(state, State::Hover | State::Press) {
+        painter.rect_filled(rect, LIST_R, t.button);
+    }
+    let r = rect.shrink(0.5);
+    let corner = |c: egui::Pos2, from: f32| {
+        (0..=4).map(move |n| c + LIST_R * egui::Vec2::angled(from + n as f32 * std::f32::consts::FRAC_PI_8))
+    };
+    let (l, r) = (r.shrink(LIST_R), std::f32::consts::FRAC_PI_2);
+    let mut path: Vec<egui::Pos2> = corner(l.right_bottom(), 0.0)
+        .chain(corner(l.left_bottom(), r))
+        .chain(corner(l.left_top(), 2.0 * r))
+        .chain(corner(l.right_top(), 3.0 * r))
+        .collect();
+    path.push(path[0]);
+    painter.extend(egui::Shape::dashed_line(&path, Stroke::new(1.0, t.armed), 3.0, 2.0));
+    super::icon::HeadIcon::InputAway.draw(painter, pos2(rect.left() + 3.0 + GRID * 0.5, rect.center().y), t.armed);
+    let at = pos2(rect.left() + GRID + 6.0, rect.center().y);
+    painter.with_clip_rect(rect).text(at, Align2::LEFT_CENTER, name, FontId::monospace(HEAD_FONT), t.armed);
+}
+
+/// A header's R on a track whose input is not there: armed, an outline in the record colour
+/// struck through, because nothing would be recorded; else faint.
+pub(crate) fn arm_away(painter: &Painter, t: &Theme, rect: Rect, armed: bool, state: State) {
+    if !armed {
+        let fade = |c: Color32| c.gamma_multiply(0.55);
+        let edge = if state == State::Rest { fade(t.button_edge) } else { t.dim };
+        return letter(painter, rect, "R", Look::new(fade(t.button), fade(t.faint)).edged(edge));
+    }
+    letter(painter, rect, "R", Look::new(if state == State::Press { t.button_press } else { t.button }, t.dim));
+    let line = Stroke::new(1.5, t.armed);
+    let inner = rect.shrink(1.5);
+    painter.line_segment([inner.left_top(), inner.right_bottom()], line);
+    painter.rect_stroke(rect, LETTER_R, line, StrokeKind::Inside);
+}
+
+/// A flash around a header's button that is in the way of `R`.
+pub(crate) fn flash(painter: &Painter, t: &Theme, rect: Rect) {
+    painter.rect_stroke(rect, LETTER_R, Stroke::new(2.5, t.armed), StrokeKind::Outside);
+}
+
 /// How wide a word after a header's button is: the automation's mode.
 pub(crate) fn head_word_width(word: &str) -> f32 {
     1.0 + (word.chars().count() as f32 * HEAD_WORD_W).ceil() + 3.0
