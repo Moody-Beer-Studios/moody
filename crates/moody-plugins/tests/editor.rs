@@ -361,6 +361,12 @@ mod mac {
         s.plugins.open_editor(fx, "Test Editor — Track").unwrap();
         let again = s.plugins.with_handle(fx, |h| h.editor_place()).flatten().unwrap();
         assert_eq!(again, (120.0, 640.0));
+        // On a screen that is no longer there it opens in the middle of one that is.
+        s.plugins.close_editor(fx);
+        s.plugins.set_editor_place(fx, (-30_000.0, 640.0));
+        s.plugins.open_editor(fx, "Test Editor — Track").unwrap();
+        let (x, _) = s.plugins.with_handle(fx, |h| h.editor_place()).flatten().unwrap();
+        assert!(x > -10_000.0, "{x}");
     }
 
     fn no_editor() {

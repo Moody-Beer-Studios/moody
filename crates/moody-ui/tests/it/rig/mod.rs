@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 mod look;
-mod windows;
+pub mod windows;
 use egui_kittest::{LazyRenderer, TestRenderer};
 
 pub const CMD: Modifiers = Modifiers { alt: false, ctrl: false, shift: false, mac_cmd: true, command: true };
@@ -76,6 +76,8 @@ pub struct Rig {
     pub size: Vec2,
     /// Another app is the active one: no window of the rig's has the keys (`behind`).
     pub behind: bool,
+    /// Where the system says the main window is; none in a rig that does not care.
+    pub main_window: Option<windows::MainWindow>,
 }
 
 /// Points per pixel of the rig's window: a Retina screen, as on the machines Moody is
@@ -122,6 +124,7 @@ impl Rig {
             window: None,
             size: vec2(1440.0, 900.0),
             behind: false,
+            main_window: None,
         };
         if Self::starts_with_windows() {
             rig.own_windows();
@@ -192,6 +195,7 @@ impl Rig {
         let _ = std::fs::remove_file(dirs.join("settings.toml"));
         // What an earlier run chose for the machine (devices, monitor section) is not kept.
         let _ = std::fs::remove_file(dirs.join("settings.json"));
+        let _ = std::fs::remove_file(dirs.join("window.json"));
         let _ = std::fs::remove_dir_all(dirs.join("themes"));
         let _ = std::fs::remove_file(dirs.join("assistant.toml"));
         let _ = std::fs::remove_dir_all(dirs.join("Reports"));
@@ -343,6 +347,11 @@ impl Rig {
             ..Default::default()
         };
         input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(PIXELS_PER_POINT);
+        if let Some(main) = self.main_window {
+            let info = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            (info.inner_rect, info.outer_rect) = (Some(main.rect), Some(main.rect));
+            (info.fullscreen, info.maximized) = (Some(main.full_screen), Some(main.maximised));
+        }
         self.time += 1.0 / 60.0;
         let app = &mut self.app;
         let mut output = self.ctx.run_ui(input, |ui| app.frame(ui));

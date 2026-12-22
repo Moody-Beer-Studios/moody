@@ -274,7 +274,12 @@ impl App {
             comments_hidden: self.comment_list.hidden,
             comments_read: self.comment_list.read.clone(),
             fx_windows: self.kept_fx_windows(),
-            editors: self.plugins.open_editors().into_iter().map(|(fx, pos)| crate::viewfile::FxPlace { fx, pos }).collect(),
+            editors: self
+                .plugins
+                .open_editors()
+                .into_iter()
+                .map(|(fx, pos)| crate::viewfile::FxPlace { fx, pos, own: None })
+                .collect(),
         }
     }
 

@@ -374,6 +374,12 @@ pub struct App {
     pub(crate) trackpad: crate::trackpad::Trackpad,
     /// A touchpad's pinch on Linux, read beside winit (`pinch.rs`).
     pub(crate) pinch: crate::pinch::Pinch,
+    /// Where the main window is, kept for the next start (`windowplace.rs`).
+    pub(crate) main_window: crate::windowplace::MainWindow,
+    pub(crate) machine_path: PathBuf,
+    /// The screens there are, in points, and when they were asked for; none in a test.
+    pub(crate) screens: Vec<egui::Rect>,
+    pub(crate) screens_seen: f64,
     /// The timeline's whole area last frame.
     pub(crate) window: egui::Rect,
     /// Where the lanes were drawn last frame.
@@ -739,6 +745,9 @@ impl App {
             midi_open: false,
             trackpad: Default::default(),
             pinch: Default::default(),
+            main_window: Default::default(),
+            screens: Vec::new(),
+            screens_seen: 0.0,
             window: egui::Rect::NOTHING,
             lanes: egui::Rect::NOTHING,
             split_shown: None,
@@ -820,6 +829,7 @@ impl App {
             arm_seen: None,
             arm_selected: Default::default(),
             machine: Machine::load(&machine_path),
+            machine_path,
             settings: Settings::defaults(),
             assistant: crate::assistant::Assistant::new(
                 settings_path.parent().map_or_else(config_dir, Path::to_path_buf).join("assistant.toml"),
@@ -1315,6 +1325,7 @@ impl App {
         let now = ctx.input(|i| i.time);
         self.autosave(now);
         self.keep_view(now, false);
+        self.tick_main_window(ctx, now);
         self.watch_keymap(now);
         self.watch_macros(now);
         self.watch_device_maps(now);
@@ -1478,7 +1489,8 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.watch_screens(ui.ctx(), frame);
         #[cfg(target_os = "macos")]
         self.menu_bar(ui.ctx());
         self.frame(ui);
@@ -1496,6 +1508,7 @@ impl eframe::App for App {
         }
         self.quitting();
         self.keep_view(0.0, true);
+        self.keep_main_window();
         self.lock = None;
     }
 }

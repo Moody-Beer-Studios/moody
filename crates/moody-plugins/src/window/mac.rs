@@ -36,8 +36,8 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_app_kit::{
     NSApplication, NSAutoresizingMaskOptions, NSBackingStoreType, NSBezierPath, NSColor, NSEvent, NSEventModifierFlags, NSFont,
     NSFontAttributeName, NSForegroundColorAttributeName, NSMenu, NSMenuItem, NSPanel, NSResponder, NSRunningApplication,
-    NSStringDrawing, NSTitlebarSeparatorStyle, NSView, NSWindow, NSWindowButton, NSWindowCollectionBehavior, NSWindowDelegate,
-    NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility,
+    NSScreen, NSStringDrawing, NSTitlebarSeparatorStyle, NSView, NSWindow, NSWindowButton, NSWindowCollectionBehavior,
+    NSWindowDelegate, NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility,
 };
 use objc2_foundation::{NSDictionary, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use std::cell::{Cell, RefCell};
@@ -55,6 +55,19 @@ pub(crate) fn available() -> bool {
 
 pub(crate) fn app_active() -> Option<bool> {
     Some(NSApplication::sharedApplication(MainThreadMarker::new()?).isActive())
+}
+
+/// Whether a screen shows enough of the bar of a panel `width` wide, its top-left corner at
+/// `x`, `y`, to take it by: the screen it was on may be gone.
+fn on_a_screen(x: f64, y: f64, width: f64, mtm: MainThreadMarker) -> bool {
+    let screens = NSScreen::screens(mtm);
+    screens.is_empty()
+        || screens.iter().any(|screen| {
+            let f = screen.frame();
+            let across = (x + width).min(f.origin.x + f.size.width) - x.max(f.origin.x);
+            let down = y.min(f.origin.y + f.size.height) - (y - 28.0).max(f.origin.y);
+            across >= width.min(100.0) && down >= 14.0
+        })
 }
 
 /// The content view of Moody's own window, which a floating editor is kept above.
@@ -659,8 +672,10 @@ impl EditorWindow {
         let bar = host_bar(&panel, mtm, &shared);
         grey_zoom(&panel);
         match place {
-            Some((x, y)) => panel.setFrameTopLeftPoint(NSPoint::new(x, y)),
-            None => panel.center(),
+            Some((x, y)) if on_a_screen(x, y, panel.frame().size.width, mtm) => {
+                panel.setFrameTopLeftPoint(NSPoint::new(x, y));
+            }
+            _ => panel.center(),
         }
         Ok(EditorWindow { panel, _delegate: delegate, bar, shared })
     }
