@@ -3,7 +3,7 @@
 
 use super::wave::thin_clicks;
 use super::{Frame, Pointed, Press, Zone, zone_rect};
-use crate::app::App;
+use crate::app::{App, InputChoice};
 use crate::kit::font;
 use crate::takes::{Canvas, Row};
 use crate::theme::{ITEM_R, ITEM_STRIP, ITEM_STRIP_FROM, tint};
@@ -867,8 +867,29 @@ impl App {
             let frame = Rect::from_min_max(first.min, last.max).expand(3.0);
             crate::kit::menu::frame(painter, &self.theme, frame);
             for (row, input) in &menu {
+                if let InputChoice::Heading(says) = input {
+                    let ink = self.theme.faint;
+                    let says = crate::scroll::fitted(painter, says, FontId::proportional(10.0), ink, row.width() - 16.0);
+                    painter.galley(pos2(row.left() + 8.0, row.center().y - says.size().y * 0.5), says, ink);
+                    continue;
+                }
                 if d.f.hover.is_some_and(|p| row.contains(p)) {
                     crate::kit::menu::lit(painter, &self.theme, *row);
+                }
+                if let InputChoice::Away(why) = input {
+                    let name = current.as_ref().map(|now| self.input_choice_label(now)).unwrap_or_default();
+                    let word = match why {
+                        crate::inputs::Away::Channel { .. } => "not on this device",
+                        crate::inputs::Away::Shut(_) => "not available",
+                        _ => "not connected",
+                    };
+                    let at = pos2(row.left() + 8.0, row.center().y);
+                    let font = FontId::proportional(11.0);
+                    let drawn = painter.text(at, Align2::LEFT_CENTER, name, font.clone(), self.theme.armed);
+                    let y = drawn.center().y.round() + 0.5;
+                    painter.line_segment([pos2(drawn.left(), y), pos2(drawn.right(), y)], Stroke::new(1.0, self.theme.armed));
+                    painter.text(pos2(row.right() - 8.0, at.y), Align2::RIGHT_CENTER, word, font, self.theme.faint);
+                    continue;
                 }
                 let name = self.input_choice_label(input);
                 let now = current.as_ref() == Some(input) || track.is_some_and(|t| self.midi_menu_current(t, input));

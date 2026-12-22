@@ -1,4 +1,4 @@
-// The mock of the window, 39: an input that is not there (proposal, #inputs). A track records from an input by its number,
+// The mock of the window, 39: an input that is not there (#inputs). A track records from an input by its number,
 // and the device that is open may not have that many, or not be connected at all; a MIDI keyboard may be unplugged. An
 // armed track then loses its solid red: its R is an outline with a stroke through it, and its input a dashed chip, the
 // arrow short of the plug. One that is not armed has a faint R. The status line says which and why, and R in the top bar is dim. A click on

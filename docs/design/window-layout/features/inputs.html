@@ -1,17 +1,19 @@
-<article data-area="The window" data-status="proposal" data-date="2026-12-22">
+<article data-area="The window" data-status="decided" data-date="2026-12-22">
 <h1>An input that is not there</h1>
 <p class="line">Solid red means it will record. An armed track whose input is not there has its R as an outline, struck through.</p>
 <div class="tries"><button class="chipbtn" data-demo="inputs">Input 5, on a device with one</button><button class="chipbtn" data-demo="inputsmenu">Pick another input</button><button class="chipbtn" data-demo="inputsgone">The device is unplugged</button><button class="chipbtn" data-demo="inputslow">Rows of one line</button></div>
 <div class="what"><ul>
-<li><b>Armed, and the input is not there:</b> the R loses its fill for a red outline with a stroke through it, and the input beside it is a dashed outline, its arrow short of the plug. Its meter stays empty. The R alone says it in rows of one line. A hover says why: <i>MacBook Pro Microphone has 1 input, not input 5</i>.</li>
+<li><b>Armed, and the input is not there:</b> the R loses its fill for a red outline with a stroke through it, and the input beside it is a dashed outline, its arrow short of the plug. The R alone says it in rows of one line. A hover says why: <i>MacBook Pro Microphone has 1 input, not input 5</i>.</li>
 <li><b>Not armed:</b> its R is faint, so that it is seen before arming. Nothing more, because a song opened without the interface has this on every track.</li>
 <li><b>The status line</b> says what is missing and for which armed track, for as long as it is so: <i>No input 5 for “Guitar Left”: MacBook Pro Microphone has 1</i>. The record button is dim, and pressing it, or <b>R</b>, flashes the tracks in the way.</li>
 <li><b>A click on the input</b> lists what the open device has, with the track's own input struck out on top, and a line for a connected device that does have it: <i>Record from Helix</i>.</li>
 <li><b>It follows the cable:</b> plug the device in and the red is back. A MIDI keyboard that a track names shows the same way; <i>Every keyboard</i> is always there.</li>
 </ul></div>
 <p>To try it, the input at the right of the status line changes the device and pulls its cable.</p>
+<h2>Decided</h2><ul class="decided">
+<li data-date="2026-12-22">As drawn. A track goes on keeping only the number of its input, and R records nothing while one armed track is in the way. <i>Beer</i></li>
+</ul>
 <h2>Open questions</h2><ul class="todo">
-<li>A track keeps a number, not a device: input 5 of another interface counts as there. Should a track also remember which device it was set on, and show this sign on any other?</li>
-<li>With one of two armed tracks in the way, R records neither (as now). Or should it record the one that can?</li>
+<li>A track keeps a number, not a device: input 5 of another interface counts as there. Should a track also remember which device it was set on, and show this sign on any other? (Not now.)</li>
 </ul>
 </article>

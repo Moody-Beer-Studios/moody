@@ -5,6 +5,12 @@ use super::*;
 pub(super) fn actions() -> Vec<ActionDef> {
     vec![
         edit("click.toggle", "Click on or off", GLOBAL, &[], always, toggle_click),
+        edit("click.add_track", "Add a click track, off", GLOBAL, &[], always, |t, _| {
+            if t.project().tracks_flat().iter().any(|(track, _)| track.is_click()) {
+                return Err(Error::Refused("there is a click track already".into()));
+            }
+            insert_click_track(t, true)
+        }),
         edit("click.add_region", "Add click region", GLOBAL, CLICK_BARS, has_tracks, add_click_region),
         edit("click.set_pattern", "Set click pattern", TIMELINE, PATTERN, has_items, set_click_pattern),
         edit("click.set_bar", "Set the click of a bar", TIMELINE, CLICK_BAR, has_items, set_click_bar),
@@ -20,8 +26,7 @@ pub(super) fn actions() -> Vec<ActionDef> {
 /// The fewest bars a new click track's region covers.
 pub(super) const CLICK_MIN_BARS: u32 = 64;
 
-/// Adds a click track at the top when the project has none, with one region from the
-/// start to past the end of the song; otherwise mutes or unmutes the first click track.
+/// Adds a click track when the project has none; otherwise mutes or unmutes the first one.
 pub(super) fn toggle_click(t: &mut Txn, _: &Args) -> Result<(), Error> {
     let existing = t.project().tracks_flat().into_iter().map(|(track, _)| track).find(|track| track.is_click());
     if let Some(track) = existing {
@@ -29,10 +34,16 @@ pub(super) fn toggle_click(t: &mut Txn, _: &Args) -> Result<(), Error> {
         props.mute = !props.mute;
         return t.apply(Op::SetTrack { id, props });
     }
+    insert_click_track(t, false)
+}
+
+/// Adds a click track at the top, with one region from the start to past the end of the song.
+fn insert_click_track(t: &mut Txn, mute: bool) -> Result<(), Error> {
     let tempo = &t.project().props.tempo;
     let song = tempo.bar_at_secs(t.project().end()).ceil() as u32;
     let len = tempo.bar_start_secs(song.max(CLICK_MIN_BARS));
     let mut track = Track::new("Click");
+    track.props.mute = mute;
     track.lanes[0].items.push(Item::click(ClickPattern::default(), 0.0, len));
     let slot = TrackSlot { parent: Parent::Root, index: 0 };
     t.apply(Op::InsertTrack { slot, track })

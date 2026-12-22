@@ -853,6 +853,15 @@ impl Engine {
         self.input_wanted && self.input().is_none() && !pending
     }
 
+    /// Whether another input stands in for the one chosen while that one is there again. A
+    /// recording keeps the input it began with.
+    fn input_chosen_is_back(&self) -> bool {
+        let Some(chosen) = self.choice.input.as_ref().filter(|_| self.input_wanted && !self.recording) else { return false };
+        self.refused_input.as_ref() != Some(chosen)
+            && self.input().is_some_and(|(name, ..)| name != chosen)
+            && self.devices().is_some_and(|list| list.inputs.iter().any(|d| d.name == *chosen))
+    }
+
     /// The devices there are, as last listed. Real devices are listed on their thread,
     /// once a second while one is wanted; `refresh_devices` asks now.
     pub fn devices(&self) -> Option<DeviceList> {
@@ -910,6 +919,11 @@ impl Engine {
     /// Why the output, or the input, is not the device chosen, while it is not.
     pub fn fallback(&self) -> Option<&str> {
         self.fallback.as_deref().or(self.input_fallback.as_deref())
+    }
+
+    /// Why the input is not the device chosen, while it is not.
+    pub fn input_fallback(&self) -> Option<&str> {
+        self.input_fallback.as_deref()
     }
 
     /// How many outputs the running device has.
@@ -1104,6 +1118,14 @@ impl Engine {
         } else if !self.running() && self.wanted && !self.opening() {
             // An open that failed: keep trying.
             self.retry_at = Some(Instant::now() + self.retry_delay());
+        }
+        if self.input_chosen_is_back() {
+            self.drop_input();
+            if self.open_input().is_err() {
+                self.input_retry_at = Some(Instant::now() + self.retry_delay());
+            } else if let Some((device, rate, channels)) = self.input() {
+                events.push(Event::InputOpened { device: device.into(), rate, channels });
+            }
         }
         if self.input_missing() {
             match self.input_retry_at {

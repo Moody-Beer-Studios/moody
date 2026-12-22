@@ -14,9 +14,49 @@
 
 use super::{PIXELS_PER_POINT, Rig};
 use eframe::egui::{self, Rect, Shape};
-use egui_kittest::TestRenderer;
+use egui_kittest::{LazyRenderer, TestRenderer};
 use image::RgbaImage;
 use std::path::PathBuf;
+
+/// A software renderer on a busy machine (WARP on CI, with every test drawing) can outlast
+/// egui_kittest's 10 s wait for a frame: it gets two more. Inside the lazy renderer, which
+/// forgets how to make its renderer, and the textures, when its first frame fails.
+struct Patient<R>(R);
+
+impl<R: TestRenderer> TestRenderer for Patient<R> {
+    fn handle_delta(&mut self, delta: &mut egui::TexturesDelta) {
+        self.0.handle_delta(delta);
+    }
+
+    fn render(&mut self, ctx: &egui::Context, output: &egui::FullOutput) -> Result<RgbaImage, String> {
+        let mut tries = 0;
+        loop {
+            match self.0.render(ctx, output) {
+                Err(e) if e.contains("timed out") && tries < 2 => tries += 1,
+                rendered => return rendered,
+            }
+        }
+    }
+}
+
+/// The rig's renderer, made at the first picture.
+pub(super) fn renderer() -> LazyRenderer {
+    LazyRenderer::new(|| Patient(egui_kittest::wgpu::WgpuTestRenderer::new()))
+}
+
+#[test]
+fn a_first_picture_that_times_out_is_drawn_again() {
+    struct Slow(u32);
+    impl TestRenderer for Slow {
+        fn handle_delta(&mut self, _: &mut egui::TexturesDelta) {}
+        fn render(&mut self, _: &egui::Context, _: &egui::FullOutput) -> Result<RgbaImage, String> {
+            self.0 += 1;
+            if self.0 < 3 { Err("PollError: timed out".into()) } else { Ok(RgbaImage::new(1, 1)) }
+        }
+    }
+    let mut renderer = LazyRenderer::new(|| Patient(Slow(0)));
+    renderer.render(&egui::Context::default(), &egui::FullOutput::default()).unwrap();
+}
 
 impl Rig {
     /// Writes a picture of the whole window, scaled to one pixel per point (1440 × 900),
@@ -97,26 +137,16 @@ impl Rig {
 
     /// The last frame, drawn at `PIXELS_PER_POINT`.
     pub fn render(&mut self) -> RgbaImage {
-        // A software renderer on a busy machine (WARP on CI, with every test drawing) can
-        // outlast egui_kittest's 10 s wait for a frame; it gets two more.
-        let mut tries = 0;
-        loop {
-            let (ctx, renderer) = (&self.ctx, &mut self.renderer);
-            let rendered = match &self.window {
-                None => renderer.render(ctx, &self.output),
-                Some(_) => super::windows::render(ctx, renderer, self.window.as_deref()),
-            };
-            match rendered {
-                // A second window is drawn into the main one's picture, from its corner.
-                Ok(image) => {
-                    let size = self.window_size() * PIXELS_PER_POINT;
-                    let (w, h) = ((size.x as u32).min(image.width()), (size.y as u32).min(image.height()));
-                    return image::imageops::crop_imm(&image, 0, 0, w, h).to_image();
-                }
-                Err(e) if e.contains("timed out") && tries < 2 => tries += 1,
-                Err(e) => panic!("the frame could not be rendered: {e:?}"),
-            }
-        }
+        let (ctx, renderer) = (&self.ctx, &mut self.renderer);
+        let rendered = match &self.window {
+            None => renderer.render(ctx, &self.output),
+            Some(_) => super::windows::render(ctx, renderer, self.window.as_deref()),
+        };
+        // A second window is drawn into the main one's picture, from its corner.
+        let image = rendered.unwrap_or_else(|e| panic!("the frame could not be rendered: {e:?}"));
+        let size = self.window_size() * PIXELS_PER_POINT;
+        let (w, h) = ((size.x as u32).min(image.width()), (size.y as u32).min(image.height()));
+        image::imageops::crop_imm(&image, 0, 0, w, h).to_image()
     }
 
     fn save(&self, name: &str, image: &RgbaImage) -> PathBuf {

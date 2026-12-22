@@ -112,7 +112,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[MUTE, SOLO, ARM], Escape, Keys::ANY, "Takes the press and its swipe back: every switch is as it was and there is no undo step."),
     on(NOT_SWIPED, Escape, Keys::ANY, "On a button held: what Escape does with no button down (deselects all, or clears the range when nothing is selected)."),
     // The menu of inputs, which has every press while it is open.
-    on(&[INPUT_ROW], Click, Keys::ANY, "Gives the track that input (an audio input, or a MIDI port, channel or device map; the first line, No input, takes its R, its input and its monitor away), selects the track alone and closes the menu. A MIDI output's port shows its channels in the same place instead.")
+    on(&[INPUT_ROW], Click, Keys::ANY, "Gives the track that input (an audio input, or a MIDI port, channel or device map; No input takes its R, its input and its monitor away), records from another device that has its input, or opens Settings › Audio; selects the track alone and closes the menu. The line of what the inputs are of, and the track's input when it is not there, only close it. A MIDI output's port shows its channels in the same place instead.")
         .when("While the menu of inputs is open"),
     on(&[INPUT_BESIDE], Click, Keys::ANY, "Closes the menu and selects its track alone; the press goes no further.")
         .when("Anywhere in the window but on a row of the menu"),
