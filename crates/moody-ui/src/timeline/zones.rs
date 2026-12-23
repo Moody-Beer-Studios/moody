@@ -180,6 +180,20 @@ impl App {
         Some(Hit { item: item.id, zone, takes: track.has_takes().then_some(track.id) })
     }
 
+    /// The fade whose corner or handle is at `p`, in a track's own row or a lane of takes:
+    /// its item, and whether it is the fade in. A MIDI item has none.
+    pub(crate) fn fade_at(&self, p: Pos2) -> Option<(ItemId, bool)> {
+        let own = self.hit(self.lanes, p, &self.rows()).map(|hit| (hit.item, hit.zone));
+        let (id, zone) = own.or_else(|| self.lane_hit(p, self.lanes))?;
+        let inward = match zone {
+            Zone::FadeIn => true,
+            Zone::FadeOut => false,
+            _ => return None,
+        };
+        let item = self.session.project().item(id)?.item;
+        (!item.is_midi()).then_some((id, inward))
+    }
+
     /// The crossfade under `p`, and where on it: the overlap of two items on the lane of a
     /// track without takes. It takes precedence over the items' own zones.
     pub(crate) fn crossfade_at(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<(Crossfade, XZone)> {

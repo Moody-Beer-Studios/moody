@@ -31,6 +31,7 @@ Keys alone are not here (they are the palette's and the menu bar's, [Palette](pa
 
 - **A take's body.** With Select the first 6 points decide: sideways swipes the comp, as Draw does; up or down lifts the take ([Take lanes](takes.md)).
 - **Double click on a fade** only cycles its shape; a corner without a fade opens the Editor, as the rest of the item does.
+- **Right click on a fade** lists its shapes (`#fades`) in place of the item's menu; the item's menu has the same lists. A MIDI item has no fades, so its corners give the item's menu.
 - **Stretch, the top 12 points of an edge.** That is the fade corner's zone, which counts as body, so a click there adds a warp marker instead of taking hold of the edge.
 - **A header's name** is both the handle the track is dragged by and, on a second click, its rename. Its lower 4 points (the height grip) win over the fold triangle and the buttons, and the last 4 points at the headers' right edge (the grip of their width) win over that.
 - **The ruler's lower half** has three layers: the range's flags (6 points) over the range's band (a click toggles it, a drag redraws it) over "place the playhead, draw a range".

@@ -19,6 +19,7 @@ mod controllers;
 mod devicemaps;
 mod drummap;
 mod editor;
+mod fademenu;
 mod feedback;
 mod finer;
 mod flatten;

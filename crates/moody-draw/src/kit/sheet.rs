@@ -16,7 +16,7 @@ use crate::theme::Theme;
 use egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 3368.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 3520.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -798,7 +798,7 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let size = vec2(menu::width(120.0, 10.0), 2.0 * menu::LINE_H + 2.0 * menu::PAD);
     let frame = Rect::from_min_size(at, size);
     menu::frame(p, &t, frame);
-    for (n, title) in ["Gain and fades", "Transients"].into_iter().enumerate() {
+    for (n, title) in ["Gain", "Transients"].into_iter().enumerate() {
         let row = Rect::from_min_size(
             pos2(frame.left(), frame.top() + menu::PAD + n as f32 * menu::LINE_H),
             vec2(size.x, menu::LINE_H),
@@ -814,6 +814,26 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         menu::line(p, &t, row, menu::Line { title, key: None, enabled: true, tick: None }, false);
     }
 
+    // Lines that choose a curve, the one a fade has ticked, and one beside them without.
+    let at = rows.row("menu::curved", "kit/menu.rs", 5.0 * menu::LINE_H + 2.0 * menu::PAD + 14.0);
+    let frame = Rect::from_min_size(at, vec2(menu::width(130.0, 40.0), 5.0 * menu::LINE_H + 2.0 * menu::PAD));
+    menu::frame(p, &t, frame);
+    use moody_model::FadeShape as Shape;
+    let shapes = [Shape::Logarithmic, Shape::EqualPower, Shape::Linear, Shape::SCurve];
+    for (n, shape) in shapes.into_iter().map(Some).chain([None]).enumerate() {
+        let top = frame.top() + menu::PAD + n as f32 * menu::LINE_H;
+        let row = Rect::from_min_size(pos2(frame.left(), top), vec2(frame.width(), menu::LINE_H));
+        let tick = Some(n == 0);
+        match shape {
+            Some(shape) => {
+                let line = menu::Line { title: menu::shape_title(shape), key: None, enabled: true, tick };
+                menu::curved(p, &t, row, line, n == 1, &|u| shape.gain(1.0 - u) as f32);
+            }
+            None => menu::line(p, &t, row, menu::Line { title: "Length…", key: Some("0.50 s"), enabled: true, tick }, false),
+        }
+    }
+    rows.caption(frame, "a fade out’s shapes: ticked, under the pointer");
+
     // A menu filtered by typing: the filter, and the lines it found, one from a submenu.
     let at = rows.row("menu::query, found", "kit/menu.rs", menu::QUERY_H + 4.0 * menu::LINE_H);
     let frame = Rect::from_min_size(at, vec2(menu::width(230.0, 20.0), menu::QUERY_H + 3.0 * menu::LINE_H + 2.0 * menu::PAD));
@@ -823,8 +843,8 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     };
     menu::query(p, &t, row(0.0), &TextField::new("fade"));
     let below = |n: f32| row(n).translate(vec2(0.0, menu::PAD));
-    let fade_in = menu::Line { title: "Set fade in…", key: None, enabled: true, tick: None };
-    menu::found(p, &t, below(1.0), fade_in, Some("Gain and fades"), &[4, 5, 6, 7], true);
+    let fade_in = menu::Line { title: "Remove fade", key: None, enabled: true, tick: None };
+    menu::found(p, &t, below(1.0), fade_in, Some("Fade in"), &[7, 8, 9, 10], true);
     let fades = menu::Line { title: "Remove fades", key: Some("⌥F"), enabled: true, tick: None };
     menu::found(p, &t, below(2.0), fades, None, &[7, 8, 9, 10], false);
     let greyed = menu::Line { title: "Set fade length", key: None, enabled: false, tick: None };
