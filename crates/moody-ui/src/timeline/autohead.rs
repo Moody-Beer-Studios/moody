@@ -405,7 +405,7 @@ impl App {
         let Some((AutoOwner::Track(track), found)) = self.auto_lane(lane) else { return Vec::new() };
         let says = |title: String| (MenuItem::Action { id: NOTE, title, shortcut: None, enabled: false }, Value::Null);
         let name = self.session.project().track(track).map_or(String::new(), |t| t.props.name.clone());
-        let mut lines = vec![says(format!("{name} · automate"))];
+        let mut lines = vec![(MenuItem::Heading(format!("{name} · automate")), Value::Null)];
         if found.points.is_empty() {
             let choices = self.automation_choices_of(&[track].into());
             lines.extend(self.target_lines(choices, "automation.set_target", &json!({ "lane": lane.to_string() })));
@@ -434,7 +434,7 @@ impl App {
         rows.sort_by_key(|l| l.points.is_empty());
         let mut lines = Vec::new();
         if !rows.is_empty() {
-            lines.push(says(format!("{name} · hidden")));
+            lines.push((MenuItem::Heading(format!("{name} · hidden")), Value::Null));
             for lane in rows {
                 let show = MenuItem::Action { id: "automation.show", title: lane.name.clone(), shortcut: None, enabled: true };
                 lines.push((show, json!({ "lane": lane.id.to_string() })));
@@ -443,7 +443,7 @@ impl App {
             lines.push((all, json!({ "track": track.to_string() })));
             lines.push((MenuItem::Separator, Value::Null));
         }
-        lines.push(says(format!("{name} · add automation")));
+        lines.push((MenuItem::Heading(format!("{name} · add automation")), Value::Null));
         let choices = self.automation_choices_of(&[track].into());
         if choices.is_empty() {
             lines.push(says("Everything is automated".into()));

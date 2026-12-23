@@ -133,7 +133,7 @@ fn the_sets_are_chips_that_show_them_and_say_when_what_is_shown_has_changed() {
     assert_eq!(text, "track-list-sets-d");
     assert_eq!(rig.texts_in(rect), ["track-list-sets-d"]);
 
-    // Showing a track on top of it: the chip says the set has changed, as the foot does.
+    // Showing a track on top of it: the chip says the set has changed.
     rig.click(layout(&rig).rows[0].eye.center(), NONE);
     assert_eq!(chip(&rig, TrackListChip::Set(set)).unwrap().1, "track-list-sets-d · changed");
     // All, then the set's chip: the set again.
@@ -410,7 +410,7 @@ fn the_master_and_the_monitor_end_the_list_with_an_eye_and_their_menus() {
     let ends = layout(&rig).ends;
     assert_eq!(ends.iter().map(|(id, _, _)| *id).collect::<Vec<_>>(), ["master", "monitor"]);
     assert_eq!(ends[0].1.top(), layout(&rig).rows[3].rect.bottom());
-    // Its eye hides the monitor's row, as the foot counts, and brings it back.
+    // Its eye hides the monitor's row and brings it back.
     rig.click(ends[1].2.center(), NONE);
     let pins = rig.app.layout().pinned.unwrap();
     assert!(pins.master.is_some() && pins.monitor.is_none());

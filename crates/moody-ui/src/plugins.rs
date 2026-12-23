@@ -188,6 +188,7 @@ impl App {
             text: rgba(t.text),
             dim: rgba(t.dim),
             on: rgba(t.meter),
+            off: rgba(t.accent),
             replace: self.bar_replacements(fx),
         };
         self.plugins.set_editor_bar(fx, &bar);

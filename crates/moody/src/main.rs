@@ -109,6 +109,9 @@ fn main() {
     if let Some(code) = moody_update::install::helper(&args, &moody_update::default_dir()) {
         std::process::exit(code);
     }
+    if let Some(code) = moody_update::install::try_update(&args, &moody_update::default_dir()) {
+        std::process::exit(code);
+    }
     match asked(&args) {
         Asked::Window => {}
         Asked::Help => {

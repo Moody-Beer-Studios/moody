@@ -21,6 +21,7 @@ use crate::timeline::Press;
 use crate::visibility::SET_LINE;
 use eframe::egui::{self, Align2, FontId, Key, Modifiers, Rect, Stroke, pos2, vec2};
 use moody_core::Context;
+use moody_engine::{DeviceInfo, StopMode, pick};
 use moody_model::Output;
 use serde_json::{Value, json};
 
@@ -45,6 +46,26 @@ const PROBLEMS: usize = 3;
 const PAD: f32 = 16.0;
 /// The room at the right of a line for its value and what puts it back.
 const CONTROLS_W: f32 = 250.0;
+/// The height of a box at the right of a line.
+const BOX_H: f32 = 24.0;
+/// Audio's column at the right: the pickers, the meters and the buffer sizes; a picker's
+/// width elsewhere.
+const AUDIO_W: f32 = 372.0;
+const PICK_W: f32 = 190.0;
+/// The least height of a line of Audio, and how many letters of its ports stand at the right.
+const AUDIO_ROW_H: f32 = 38.0;
+const PORTS_AT_RIGHT: usize = 55;
+/// The meters under a device: how many to a line, how high a line is, the room for a
+/// number and for the level of a lone one, and the least height with a button beside them.
+const METERS_A_LINE: usize = 4;
+const METER_LINE_H: f32 = 19.0;
+const METER_NAME_W: f32 = 16.0;
+const METER_LEVEL_W: f32 = 50.0;
+const UNDER_H: f32 = 26.0;
+/// The load's bar.
+const LOAD_W: f32 = 120.0;
+/// From this share on the load is drawn as too high.
+const LOAD_HOT: f32 = 0.7;
 /// The room a line that only tells keeps for its name.
 const TOLD_NAME_W: f32 = 150.0;
 
@@ -85,7 +106,7 @@ impl Place {
         match self {
             Place::Section(_) => "Yours, in every project: kept in settings.toml",
             Place::Assistant => "Yours, on this computer: kept in assistant.toml, the keys in the system's keychain",
-            Place::Audio => "This machine's, in every project: kept in settings.json, apart from your settings",
+            Place::Audio => "Of this computer, the same in every project",
             Place::Keys => "Yours, in every project: kept in keymap.toml",
             Place::Project => "The open project's: saved with it, and every change is an undo step",
         }
@@ -104,7 +125,9 @@ impl Place {
             "Reports" => "crash reports, sentry, bugs",
             "Updates" => "update, upgrade, new version, release notes, what's changed, version",
             "Assistant" => "model, ai, llm, connection, api key",
-            "Audio" => "audio settings, interface, device, sample rate, buffer size, latency, render ahead, stop, tails",
+            "Audio" => {
+                "audio settings, interface, device, sample rate, buffer size, latency, load, dropouts, render ahead, stop, tails"
+            }
             "Keys" => "shortcuts, key bindings, keyboard, hotkeys, keymap, reaper",
             "Project" => "project settings, tempo, sample rate, this project",
             _ => "",
@@ -171,7 +194,11 @@ pub struct SettingsRow {
     /// a list to open or a button. Nothing for a line that only tells.
     pub control: Rect,
     /// What a setting of a few values can be, each to click.
-    pub choices: Vec<(Rect, &'static str)>,
+    pub choices: Vec<(Rect, String)>,
+    /// Other buttons of a line of Audio, by what they say.
+    pub buttons: Vec<(Rect, String)>,
+    /// A level of Audio's meters each, 0 to 1 as drawn: the outputs' or the inputs'.
+    pub meters: Vec<f32>,
     /// Whether it differs from the default.
     pub changed: bool,
     /// Puts the default back: there when it differs.
@@ -266,6 +293,16 @@ enum Kind {
     Told,
 }
 
+/// What another button of a line of Audio does.
+#[derive(Clone, Copy)]
+enum Act {
+    /// Plays the test sound, or stops it.
+    TestSound(bool),
+    /// Opens the input until the window leaves Audio.
+    CheckLevels,
+    Buffer(u32),
+}
+
 /// A line as it is drawn, whichever place it is of.
 #[derive(Clone)]
 struct Line {
@@ -291,6 +328,21 @@ struct Line {
     /// The key only works in the editor.
     editor: bool,
     kind: Kind,
+    /// What stands small in a list's box, before its mark, or left of what is told.
+    note: String,
+    aside: String,
+    /// The explanation, the note and the aside say what is wrong.
+    bad: bool,
+    /// The width of a list's box.
+    control_w: f32,
+    /// A list of few choices, shown as buttons: what each says and is to the command.
+    options: Vec<(String, String)>,
+    /// Under the box: the peak of each channel, or what to say in their place.
+    meters: Vec<f32>,
+    idle: &'static str,
+    /// A share, drawn as a bar.
+    bar: Option<f32>,
+    buttons: Vec<(String, Act)>,
 }
 
 impl Line {
@@ -305,15 +357,19 @@ impl Line {
         kind: Kind,
     ) -> Self {
         let also = COMMANDS.iter().find(|command| command.id == tag).map_or("", |command| command.also);
+        Line { doc, also, value, ..Line::bare(place, id, tag, title, kind) }
+    }
+
+    fn bare(place: Place, id: &'static str, tag: &'static str, title: &'static str, kind: Kind) -> Self {
         Line {
             place,
             id,
             tag,
             title,
-            doc,
-            also,
+            doc: String::new(),
+            also: "",
             group: "",
-            value,
+            value: String::new(),
             raw: String::new(),
             default: String::new(),
             changed: false,
@@ -321,7 +377,24 @@ impl Line {
             wide: true,
             editor: false,
             kind,
+            note: String::new(),
+            aside: String::new(),
+            bad: false,
+            control_w: PICK_W,
+            options: Vec::new(),
+            meters: Vec::new(),
+            idle: "",
+            bar: None,
+            buttons: Vec::new(),
         }
+    }
+
+    /// The height of what is under a device's box: its meters, and the button beside them.
+    fn under(&self) -> f32 {
+        if !matches!(self.kind, Kind::Pick { .. }) || (self.meters.is_empty() && self.buttons.is_empty()) {
+            return 0.0;
+        }
+        (self.meters.len().div_ceil(METERS_A_LINE) as f32 * METER_LINE_H).max(UNDER_H) + 2.0
     }
 
     /// With the value its command takes, and the one that is the default.
@@ -451,24 +524,16 @@ impl App {
             let value = self.settings.get(def.key).map_or_else(String::new, |value| value.show());
             let default = settings::Value::of(def.default).show();
             Line {
-                place: Place::Section(section),
-                id: def.key,
-                tag: def.key,
-                title: def.title(),
                 doc: def.doc.to_string(),
-                also: "",
-                group: "",
                 changed: value != default,
                 value,
-                raw: String::new(),
                 default,
                 choices: match def.shape {
                     Shape::Choice(choices) => choices,
                     _ => &[],
                 },
                 wide: matches!(def.shape, Shape::Text),
-                editor: false,
-                kind: Kind::Setting,
+                ..Line::bare(Place::Section(section), def.key, def.key, def.title(), Kind::Setting)
             }
         };
         // The template to start from is chosen from those there are, not typed.
@@ -513,21 +578,12 @@ impl App {
         let line = |entry: Entry| {
             let (now, default) = (self.keymap.shown(entry.id), defaults.shown(entry.id));
             Line {
-                place: Place::Keys,
-                id: entry.id,
-                tag: entry.id,
-                title: entry.title,
-                doc: String::new(),
-                also: "",
-                group: "",
                 value: shown(now).unwrap_or_default(),
-                raw: String::new(),
                 default: shown(default).unwrap_or_else(|| "no key".into()),
                 changed: now != default,
-                choices: &[],
                 wide: false,
                 editor: now.is_some_and(|(_, context)| context == Some(Context::MidiEditor)),
-                kind: Kind::Key,
+                ..Line::bare(Place::Keys, entry.id, entry.id, entry.title, Kind::Key)
             }
         };
         let runs: Vec<&str> = by_key
@@ -597,178 +653,264 @@ impl App {
         lines
     }
 
-    /// What runs now: the device that plays and what it costs, the input, and what the
-    /// window itself costs. Only told; it is read again every frame the place shows.
-    fn now_lines(&self) -> Vec<Line> {
-        let told = |id, title, value: String| Line {
-            group: "Now",
-            ..Line::of(Place::Audio, id, "", title, String::new(), value, Kind::Told)
+    /// The audio place, laid out as the design page has it (`#audioset`): a row a device with
+    /// what it does now, what a buffer size costs, and how takes are placed. Each choice is
+    /// changed by running its `audio.` command.
+    fn audio_lines(&self) -> Vec<Line> {
+        self.device_lines().into_iter().chain(self.delay_lines()).chain(self.playback_lines()).chain(self.port_lines()).collect()
+    }
+
+    /// The output, the input and the rate, with their meters.
+    fn device_lines(&self) -> Vec<Line> {
+        let choice = self.engine.choice().clone();
+        let list = self.engine.devices().unwrap_or_default();
+        let line = |id, tag, title, doc: String, value: String, param, reset| Line {
+            group: "Devices",
+            ..Line::of(Place::Audio, id, tag, title, doc, value, Kind::Pick { command: tag, param, reset, with: None })
         };
         let khz = |rate: u32| format!("{} kHz", rate_text(rate));
         let count = |n: u16, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
-        let load = self.engine.load();
-        let output = match (self.engine.device(), self.engine.rate(), self.engine.channels()) {
-            (Some(name), Some(rate), Some(channels)) => {
-                let buffer = if load.buffer > 0 { format!(" · buffer {} frames", load.buffer) } else { String::new() };
-                format!("{name} · {} · {}{buffer}", khz(rate), count(channels, "output"))
-            }
+        // A device's row: the one chosen, or the one the system's default is, and what is
+        // the matter when it is not the one in use.
+        let row = |line: Line, chosen: &Option<String>, there: &[DeviceInfo], used: Option<&str>, missing: bool, input: bool| {
+            let default = there.iter().find(|d| d.default).or(there.first()).map(|d| d.name.clone());
+            let value = chosen.clone().or(default).unwrap_or_else(|| "None".into());
+            let listed = there.iter().any(|d| d.name == value);
+            let lost = chosen.is_some() && !there.is_empty() && used.map_or(!listed, |used| used != value);
+            let note = match (lost || missing, chosen.is_some()) {
+                (true, _) if listed => "could not be opened",
+                (true, _) => "not connected",
+                (false, true) => "",
+                (false, false) => "system default",
+            };
+            let doc = match (lost, used) {
+                // Another input is not recorded from in its place (`inputs.rs`).
+                (true, _) if input => "Nothing can be recorded until it is back".into(),
+                (true, Some(used)) => format!("Playing on {used} until it is back"),
+                _ if missing => "Moody waits for it".into(),
+                _ => line.doc.clone(),
+            };
+            Line { value, doc, note: note.into(), bad: lost || missing, control_w: AUDIO_W, ..line }.picked(
+                chosen.clone().unwrap_or_else(|| "default".into()),
+                "System default",
+                chosen.is_some(),
+            )
+        };
+
+        let mut says = match (self.engine.rate(), self.engine.channels()) {
+            (Some(rate), Some(channels)) => format!("{} · {}", khz(rate), count(channels, "output")),
             _ if self.engine.opening() => "Opening…".into(),
-            _ if self.engine.output_missing() => "None: waiting for a device".into(),
-            _ => "None".into(),
+            _ => String::new(),
         };
-        let xruns = match load.xruns {
-            0 => "no xruns".to_string(),
-            1 => "1 xrun".to_string(),
-            n => format!("{n} xruns"),
+        // Where the project goes that the device has no outputs for.
+        for missing in self.outputs_not_there() {
+            says = format!("{says}\n{missing}");
+        }
+        let output = line("audio.output", "audio.choose_output", "Output", says, String::new(), "device", "default");
+        let missing = self.engine.output_missing();
+        let mut output = row(output, &choice.output, &list.outputs, self.engine.device(), missing, false);
+        output.also = "interface, speakers, headphones, playback, sound card, output device, test sound";
+        if self.engine.rate().is_some() {
+            output.meters = self.device_levels[0].clone();
+            let playing = self.engine.testing_sound();
+            output.buttons.push((if playing { "Playing…" } else { "Test sound" }.into(), Act::TestSound(!playing)));
+        }
+
+        // The input as it is, or as it would be opened: the page itself does not open it.
+        let open = self.engine.input().map(|(name, rate, channels)| (name.to_string(), rate, channels));
+        let would = || pick(&list.inputs, choice.input.as_deref(), None).map(|(d, _)| (d.name.clone(), d.rate, d.channels));
+        let input = open.clone().or_else(would);
+        let says = input.as_ref().map_or_else(String::new, |(_, rate, n)| format!("{} · {}", khz(*rate), count(*n, "input")));
+        let used = input.as_ref().map(|(name, ..)| name.as_str());
+        let input = line("audio.input", "audio.choose_input", "Input", says, String::new(), "device", "default");
+        let mut input = row(input, &choice.input, &list.inputs, used, self.engine.input_missing(), true);
+        input.also = "interface, microphone, recording, sound card, input device, level, meter";
+        if input.bad {
+            // The levels of what stands in for it would pass for its own.
+        } else if open.is_some() {
+            input.meters = self.device_levels[1].clone();
+        } else if used.is_some() {
+            input.idle = "Closed until a track is armed";
+            input.buttons.push(("Check the levels".into(), Act::CheckLevels));
+        }
+
+        let own = self.output_device().map(|d| d.rate);
+        let rate = self.engine.rate().or(choice.rate).or(own).map_or_else(|| "None".into(), khz);
+        let rate = Line {
+            control_w: AUDIO_W,
+            note: if choice.rate.is_none() { "device's own".into() } else { String::new() },
+            ..line("audio.rate", "audio.set_rate", "Sample rate", String::new(), rate, "rate", "own")
         };
-        let input = match self.engine.input() {
-            Some((name, rate, channels)) => {
-                let round_trip = self.round_trip_now().0.map(|secs| format!(" · round trip {:.1} ms", secs * 1e3));
-                let level = format!("{:.0} dB", self.input_db());
-                format!("{name} · {} · {} · {level}{}", khz(rate), count(channels, "input"), round_trip.unwrap_or_default())
-            }
-            None if self.engine.input_missing() => "Not connected: waiting for it".into(),
-            None => "Opens when a track is armed".into(),
-        };
-        let (ui, start) = self.diagnostics();
-        vec![
-            told("audio.now.output", "Playing on", output),
-            told("audio.now.load", "Load", format!("{:.0}% · {xruns}", load.average * 100.0)),
-            told("audio.now.input", "Recording from", input),
-            told("audio.now.window", "Window", format!("ui {ui:.1} ms · start {start:.0} ms")),
-        ]
+        let raw = choice.rate.map_or_else(|| "own".to_string(), |rate| rate.to_string());
+        vec![output, input, rate.picked(raw, "Device's own", choice.rate.is_some())]
     }
 
-    /// The audio devices as the `audio.` commands have them: each line is changed by
-    /// running its command. Before them, what runs now.
-    fn audio_lines(&self) -> Vec<Line> {
-        let choice = self.engine.choice().clone();
-        let pick = |command, param, reset| Kind::Pick { command, param, reset, with: None };
-        let line = |id, tag, title, doc: String, value: String, kind| Line {
-            group: "Devices",
-            ..Line::of(Place::Audio, id, tag, title, doc, value, kind)
+    /// What a buffer size costs and brings: the delay, the load and the dropouts.
+    fn delay_lines(&self) -> Vec<Line> {
+        let told = |id, title, doc: &str, value: String, also| Line {
+            group: "Delay and dropouts",
+            also,
+            ..Line::of(Place::Audio, id, "", title, doc.into(), value, Kind::Told)
         };
-        let device = |name: &Option<String>| name.clone().unwrap_or_else(|| "System default".into());
-        let own = |value: Option<String>| value.unwrap_or_else(|| "Device's own".into());
-        let raw = |value: Option<String>, none: &str| value.unwrap_or_else(|| none.to_string());
+        let load = self.engine.load();
+        let chosen = self.engine.choice().buffer;
+        let mut sizes = self.buffers();
+        if let Some(own) = chosen.filter(|frames| !sizes.contains(frames)) {
+            sizes.push(own);
+            sizes.sort_unstable();
+        }
+        let own = self.own_buffer().map_or_else(|| "Own".to_string(), |frames| format!("Own · {frames}"));
+        let value = chosen.map_or_else(|| own.clone(), |frames| frames.to_string());
+        let options =
+            std::iter::once((own.clone(), "own".to_string())).chain(sizes.iter().map(|b| (b.to_string(), b.to_string())));
+        let buffer = Line {
+            group: "Delay and dropouts",
+            options: options.collect(),
+            control_w: AUDIO_W,
+            ..Line::of(
+                Place::Audio,
+                "audio.buffer",
+                "audio.set_buffer",
+                "Buffer size",
+                "Smaller: you hear yourself sooner. Larger: fewer dropouts".into(),
+                value,
+                Kind::Pick { command: "audio.set_buffer", param: "frames", reset: "own", with: None },
+            )
+        };
+        let raw = chosen.map_or_else(|| "own".to_string(), |frames| frames.to_string());
+        let buffer = buffer.picked(raw, "Device's own", chosen.is_some());
 
-        // Why what plays is not what was chosen, under the choice.
-        let output = line(
-            "audio.output",
-            "audio.choose_output",
-            "Output device",
-            self.audio_notices().join("\n"),
-            device(&choice.output),
-            pick("audio.choose_output", "device", "default"),
-        );
-        let gone = if self.engine.input_missing() { "Not connected: Moody waits for it" } else { "" };
-        let input = line(
-            "audio.input",
-            "audio.choose_input",
-            "Input device",
-            gone.into(),
-            device(&choice.input),
-            pick("audio.choose_input", "device", "default"),
-        );
-        let rate = line(
-            "audio.rate",
-            "audio.set_rate",
-            "Sample rate",
-            "What the output device runs at; its own is what the system has it set to. Remembered for each output device".into(),
-            own(choice.rate.map(|rate| format!("{} kHz", rate_text(rate)))),
-            pick("audio.set_rate", "rate", "own"),
-        );
-        let buffer = line(
-            "audio.buffer",
-            "audio.set_buffer",
-            "Buffer size",
-            "Frames the device asks for at a time: fewer is less delay between playing and hearing, more is safer against \
-             dropouts. Remembered for each output device"
-                .into(),
-            own(choice.buffer.map(|frames| format!("{frames} frames"))),
-            pick("audio.set_buffer", "frames", "own"),
-        );
-        let (round_trip, measuring) = self.round_trip_now();
-        let measured = match (measuring, round_trip) {
-            (true, _) => "measuring…".to_string(),
-            (false, Some(secs)) => format!("{:.2} ms", secs * 1e3),
-            (false, None) if self.engine.input().is_some() => "not measured".to_string(),
-            (false, None) => "input not open".to_string(),
+        let (measured, reported) = self.trips_said();
+        let frames = chosen.or(Some(load.buffer).filter(|frames| *frames > 0));
+        let delay = match (measured.or(reported), frames, self.engine.rate()) {
+            (Some(trip), Some(frames), Some(rate)) => Ok(trip + 2.0 * frames as f64 / rate as f64 + moody_engine::MONITOR_MARGIN),
+            _ => Err(self.trip_unknown()),
         };
-        let latency = line(
-            "audio.latency",
-            "audio.measure_latency",
-            "Round-trip latency",
-            "How late the input hears the output, on this pair of devices at this rate: recordings are placed with it. \
-             Measuring plays bursts of noise and needs a cable from an output to the input, or a microphone near the speakers"
-                .into(),
-            measured,
-            Kind::Run { command: "audio.measure_latency", label: "Measure", hint: "Enter measures" },
-        );
-        // Listed, not chosen: a track takes every port, or the one its input menu names.
+        let delay = Line {
+            aside: delay.as_ref().err().copied().unwrap_or_default().into(),
+            ..told(
+                "audio.delay",
+                "From playing to hearing it",
+                "Through Moody, on a track that is monitored",
+                delay.map_or_else(|_| String::new(), |secs| format!("about {}", about_ms(secs))),
+                "latency, monitoring, delay, hear yourself",
+            )
+        };
+
+        let share = self.load_now();
+        let doc = if load.xruns > 0 { "Gaps in the sound since the device was opened" } else { "" };
+        let mut costs = Line {
+            aside: match load.xruns {
+                0 => "no dropouts".into(),
+                1 => "1 dropout".into(),
+                n => format!("{n} dropouts"),
+            },
+            bad: load.xruns > 0,
+            bar: Some(share as f32),
+            ..told(
+                "audio.load",
+                "Load",
+                doc,
+                format!("{:.0}%", share * 100.0),
+                "cpu, dsp, dropouts, xruns, clicks, crackles, glitches, gaps",
+            )
+        };
+        if self.engine.rate().is_none() {
+            (costs.aside, costs.value, costs.bar) = ("no audio output".into(), String::new(), None);
+        }
+        let larger = sizes.into_iter().find(|size| frames.is_some_and(|frames| *size > frames));
+        if let Some(larger) = larger.filter(|_| load.xruns > 0) {
+            costs.buttons.push((format!("Use {larger}"), Act::Buffer(larger)));
+        }
+        vec![buffer, delay, costs]
+    }
+
+    /// The round trips as `round_trips` has them, none while the input is not there.
+    fn trips_said(&self) -> (Option<f64>, Option<f64>) {
+        if matches!(self.input_device, Some(Err(_))) { (None, None) } else { self.round_trips() }
+    }
+
+    /// Why no round trip is known, where one would be said.
+    fn trip_unknown(&self) -> &'static str {
+        match self.engine.input_channels() {
+            _ if matches!(self.input_device, Some(Err(_))) => "needs an input",
+            None => "needs an input",
+            Some(_) if self.engine.rate().is_none() => "needs an output",
+            Some(_) => "known once the input is open",
+        }
+    }
+
+    /// The MIDI ports: listed, not chosen. A track takes every port, or the one its input
+    /// menu names.
+    fn port_lines(&self) -> Vec<Line> {
         let ports = self.engine.midi_ports();
-        let names = |ports: &[String]| match (ports.is_empty(), self.midi_open) {
-            (false, _) => ports.join(" · "),
-            (true, true) => "None found".to_string(),
-            (true, false) => "Opened when a track takes MIDI".to_string(),
+        let line = |id, title, ports: &[String]| {
+            let names = match (ports.is_empty(), self.midi_open) {
+                (false, _) => ports.join(" · "),
+                (true, true) => "none found".to_string(),
+                (true, false) => "opened when a track takes MIDI".to_string(),
+            };
+            // More than there is room for at the right goes under the name, where it wraps.
+            let (doc, aside) =
+                if names.chars().count() > PORTS_AT_RIGHT { (names, String::new()) } else { (String::new(), names) };
+            Line { group: "MIDI", aside, ..Line::of(Place::Audio, id, "", title, doc, String::new(), Kind::Told) }
         };
-        let midi_in = line("audio.midi_inputs", "", "MIDI inputs", names(&ports.inputs), String::new(), Kind::Told);
-        let midi_out = line("audio.midi_outputs", "", "MIDI outputs", names(&ports.outputs), String::new(), Kind::Told);
-        let devices = vec![
-            output.picked(raw(choice.output.clone(), "default"), "System default", choice.output.is_some()),
-            input.picked(raw(choice.input.clone(), "default"), "System default", choice.input.is_some()),
-            rate.picked(raw(choice.rate.map(|rate| rate.to_string()), "own"), "Device's own", choice.rate.is_some()),
-            buffer.picked(raw(choice.buffer.map(|frames| frames.to_string()), "own"), "Device's own", choice.buffer.is_some()),
-            latency,
-            midi_in,
-            midi_out,
-        ];
-        self.now_lines().into_iter().chain(devices).chain(self.playback_lines()).collect()
+        vec![line("audio.midi_inputs", "MIDI inputs", &ports.inputs), line("audio.midi_outputs", "MIDI outputs", &ports.outputs)]
     }
 
-    /// How playback renders ahead (ARCHITECTURE §7): this machine's, as what it keeps up with.
+    /// How a take is placed, and how playback renders ahead (ARCHITECTURE §7): this machine's.
     fn playback_lines(&self) -> Vec<Line> {
-        let line = |id, tag, title, doc: &str, value: String, command, param, reset| Line {
-            group: "Rendering ahead",
-            ..Line::of(Place::Audio, id, tag, title, doc.into(), value, Kind::Pick { command, param, reset, with: None })
+        let line = |id, title, doc: &str, value: String, kind| Line {
+            group: "Recording and playback",
+            ..Line::of(Place::Audio, id, id, title, doc.into(), value, kind)
+        };
+        let (measured, reported) = self.trips_said();
+        let ms = |secs: f64| format!("{:.1} ms", secs * 1e3);
+        let (value, aside) = match (self.round_trip_now().1, measured, reported) {
+            (true, ..) => (String::new(), "listening for the noise…".to_string()),
+            (false, Some(secs), Some(told)) => (ms(secs), format!("measured · the devices report {:.1}", told * 1e3)),
+            (false, Some(secs), None) => (ms(secs), "measured".into()),
+            (false, None, Some(told)) => (ms(told), "as the devices report".into()),
+            (false, None, None) => (String::new(), self.trip_unknown().into()),
+        };
+        let measure = Kind::Run {
+            command: "audio.measure_latency",
+            label: if measured.is_some() { "Measure again" } else { "Measure" },
+            hint: "Enter plays bursts of noise: the input must hear them, by a cable or a microphone near the speakers",
+        };
+        let trip = Line {
+            id: "audio.latency",
+            also: "round-trip latency, delay, calibrate, compensation, loopback, measure",
+            aside,
+            ..line("audio.measure_latency", "Round trip", "A take is moved back by this, to where you played it", value, measure)
         };
         let (chosen, own) = (self.machine.render_ahead, self.engine.own_anticipate());
         let ahead = line(
             "audio.render_ahead",
-            "audio.render_ahead",
             "Render ahead",
-            "Tracks that nothing live reaches are rendered this far ahead of the device, so that a small buffer has room for \
-             a big song. An edit to their effects is heard this much later; a track armed, played or with an effect's \
-             window open plays live. From the next start",
+            "Gives a small buffer room for a big song. Changes to effects are heard this much later",
             crate::audio::ahead_text(chosen.unwrap_or(own)),
-            "audio.render_ahead",
-            "ms",
-            "default",
+            Kind::Pick { command: "audio.render_ahead", param: "ms", reset: "default", with: None },
         );
-        let mode = self.machine.stop_mode;
-        let stop = line(
-            "audio.when_stopped",
+        let ring_out = self.machine.stop_mode == StopMode::RingOut;
+        let mut stop = line(
             "audio.when_stopped",
             "When playback stops",
-            "With rendering ahead: stop at once, cutting the tails of the effects rendered ahead, or let every effect ring \
-             out from what was heard, the stop heard up to the render-ahead time late",
-            crate::audio::stop_text(mode).to_string(),
-            "audio.when_stopped",
-            "mode",
-            "at_once",
+            "",
+            crate::audio::stop_text(self.machine.stop_mode).to_string(),
+            Kind::Pick { command: "audio.when_stopped", param: "mode", reset: "at_once", with: None },
         );
-        let ring_out = mode == moody_engine::StopMode::RingOut;
+        stop.options = [(StopMode::Instant, "at_once"), (StopMode::RingOut, "ring_out")]
+            .map(|(mode, raw)| (crate::audio::stop_text(mode).to_string(), raw.to_string()))
+            .to_vec();
         vec![
+            trip,
             ahead.picked(
                 chosen.map_or_else(|| "default".to_string(), |ms| if ms == 0 { "off".into() } else { ms.to_string() }),
                 &crate::audio::ahead_text(own),
                 chosen.is_some(),
             ),
-            stop.picked(
-                if ring_out { "ring_out" } else { "at_once" },
-                crate::audio::stop_text(moody_engine::StopMode::Instant),
-                ring_out,
-            ),
+            stop.picked(if ring_out { "ring_out" } else { "at_once" }, crate::audio::stop_text(StopMode::Instant), ring_out),
         ]
     }
 
@@ -1120,6 +1262,27 @@ impl App {
         window.listen = true;
     }
 
+    /// What another button of a line of Audio does.
+    fn settings_act(&mut self, window: &mut SettingsWindow, act: Option<Act>) {
+        window.note.clear();
+        match act {
+            Some(Act::TestSound(on)) => {
+                if let Err(e) = self.engine.test_sound(on) {
+                    window.note = e.to_string();
+                }
+            }
+            Some(Act::CheckLevels) => {
+                self.check_levels = true;
+                // An input that does not open is said here.
+                window.listen = true;
+            }
+            Some(Act::Buffer(frames)) => {
+                self.settings_run(window, "audio.set_buffer", pick_args("frames", &frames.to_string(), None))
+            }
+            None => {}
+        }
+    }
+
     /// Takes a choice of the open list.
     fn settings_pick(&mut self, window: &mut SettingsWindow, index: usize) {
         let Mode::Pick { kind, choices, .. } = std::mem::replace(&mut window.mode, Mode::Browse) else { return };
@@ -1445,6 +1608,7 @@ impl App {
         let on_value = match self.settings_lines(window).get(row.index).filter(|line| line.id == row.id).map(|line| line.kind) {
             _ if row.reset.is_some_and(|reset| reset.contains(p)) => places::SET_RESET,
             _ if row.remove.is_some_and(|remove| remove.contains(p)) => places::SET_REMOVE,
+            _ if row.buttons.iter().any(|(rect, _)| rect.contains(p)) => places::SET_RUN,
             _ if !row.control.contains(p) => places::SET_ROW,
             _ if !row.choices.is_empty() => places::SET_CHOICES,
             Some(Kind::Setting | Kind::Typed { .. }) => places::SET_TYPED,
@@ -1461,8 +1625,20 @@ impl App {
             self.settings_reset(window, line);
         } else if row.remove.is_some_and(|remove| remove.contains(p)) {
             self.settings_unbind(window, row.id);
-        } else if let Some((_, choice)) = row.choices.iter().find(|(rect, _)| rect.contains(p)) {
-            self.settings_set(window, row.id, &json!(choice));
+        } else if let Some(at) = row.buttons.iter().position(|(rect, _)| rect.contains(p)) {
+            let act = line.buttons.get(at).map(|(_, act)| *act);
+            self.settings_act(window, act);
+        } else if let Some(at) = row.choices.iter().position(|(rect, _)| rect.contains(p)) {
+            match (line.kind, line.options.get(at)) {
+                // Only another: choosing a device's settings again would open it again.
+                (Kind::Pick { command, param, with, .. }, Some((_, raw))) if *raw != line.raw => {
+                    self.settings_run(window, command, pick_args(param, raw, with))
+                }
+                (Kind::Pick { .. }, _) => {}
+                _ => {
+                    self.settings_set(window, row.id, &json!(row.choices[at].1));
+                }
+            }
         } else if row.control.contains(p) {
             self.settings_change(window, line);
         }
@@ -1513,7 +1689,7 @@ impl App {
 
         // The head: the window's name over the places, then the search.
         let head_y = frame.top() + HEAD_H * 0.5;
-        painter.text(pos2(frame.left() + 18.0, head_y), Align2::LEFT_CENTER, "Settings", body.clone(), t.text);
+        painter.text(pos2(frame.left() + 18.0, head_y), Align2::LEFT_CENTER, "Settings", crate::kit::font::bold(14.0), t.text);
         let search = Rect::from_min_max(pos2(left, head_y - 13.0), pos2(right, head_y + 13.0));
         // Edged quietly while browsing too: the search has the keys whenever nothing else does.
         form::field_box(&painter, &t, search, false);
@@ -1556,7 +1732,11 @@ impl App {
                 window.asked = now;
                 self.engine.refresh_devices();
             }
-            ctx.request_repaint_after(std::time::Duration::from_millis(500));
+            let moving = self.engine.testing_sound() || self.playing;
+            ctx.request_repaint_after(std::time::Duration::from_millis(if moving { 33 } else { 500 }));
+        } else {
+            // The input opened for its levels is let go with them.
+            self.check_levels = false;
         }
 
         // A heading over each place's lines, each as tall as it needs, scrolled by points.
@@ -1574,17 +1754,26 @@ impl App {
             }
             blocks.push(Block::Line(n));
         }
-        let text_w = list.width() - 2.0 * PAD - CONTROLS_W - 12.0;
+        let audio = |line: &Line| line.place == Place::Audio;
+        let text_w = |line: &Line| list.width() - 2.0 * PAD - if audio(line) { AUDIO_W } else { CONTROLS_W } - 12.0;
         let docs: Vec<Option<std::sync::Arc<egui::Galley>>> = lines
             .iter()
-            .map(|line| (!line.doc.is_empty()).then(|| painter.layout(line.doc.clone(), small.clone(), t.dim, text_w)))
+            .map(|line| {
+                let ink = if line.bad { t.armed } else { t.dim };
+                (!line.doc.is_empty()).then(|| painter.layout(line.doc.clone(), small.clone(), ink, text_w(line)))
+            })
             .collect();
         let heights = blocks.iter().map(|block| match block {
             Block::Head(_) => HEADING_H,
             Block::Group(_) => GROUP_H,
             // Under the explanation as much room as over the name: the name's glyphs sit low in
             // their line, the explanation's last line has only its descenders below.
-            Block::Line(n) => docs[*n].as_ref().map_or(ROW_H, |doc| 10.0 + 18.0 + doc.size().y + 15.0),
+            Block::Line(n) => {
+                let line = &lines[*n];
+                let least = if audio(line) { AUDIO_ROW_H } else { ROW_H };
+                let told = docs[*n].as_ref().map_or(least, |doc| 10.0 + 18.0 + doc.size().y + 15.0);
+                if audio(line) { told.max(BOX_H + line.under() + 16.0) } else { told }
+            }
         });
         let spans = Spans::stacked(heights, 0.0, 0.0);
         let room = list.height();
@@ -1610,6 +1799,7 @@ impl App {
             _ => None,
         };
         let (mut rows, mut heads) = (Vec::new(), Vec::new());
+        let p_over = pointer.over.unwrap_or(pos2(f32::NEG_INFINITY, f32::NEG_INFINITY));
         let (mut find_key, mut find_clear) = (None, None);
         // The lines are cut by the list's edges, and only what is in sight of one is clicked.
         let outer = painter.clone();
@@ -1627,7 +1817,7 @@ impl App {
                         pos2(left + 6.0, rect.top() + 24.0),
                         Align2::LEFT_CENTER,
                         place.name(),
-                        FontId::proportional(17.0),
+                        crate::kit::font::bold(15.0),
                         t.text,
                     );
                     painter.text(pos2(left + 6.0, rect.top() + 43.0), Align2::LEFT_CENTER, place.kept(), small.clone(), t.dim);
@@ -1665,9 +1855,10 @@ impl App {
                     continue;
                 }
                 Block::Group(name) => {
-                    let at = pos2(left + 6.0, rect.bottom() - 9.0);
-                    let name = painter.text(at, Align2::LEFT_CENTER, name, small.clone(), t.faint);
-                    painter.line_segment([pos2(name.right() + 8.0, at.y), pos2(right - 6.0, at.y)], Stroke::new(1.0, t.line));
+                    let foot = rect.bottom() - 1.0;
+                    let at = Rect::from_min_max(pos2(left + 6.0, foot - 18.0), pos2(right - 6.0, foot));
+                    crate::kit::menu::heading_at(&painter, at, name, t.faint);
+                    painter.line_segment([at.left_bottom(), at.right_bottom()], Stroke::new(1.0, t.line));
                     continue;
                 }
                 Block::Line(n) => n,
@@ -1679,17 +1870,27 @@ impl App {
             // The value and what puts it back, from the right edge leftwards.
             let mid = if line.doc.is_empty() { rect.center().y } else { rect.top() + 20.0 };
             let edge = right - 6.0;
-            let mut choices = Vec::new();
+            let (mut choices, mut buttons) = (Vec::new(), Vec::new());
             let boxed = |control: Rect, lit: bool| form::field_box(&painter, &t, control, lit);
-            let control = if !line.choices.is_empty() {
-                let widths: Vec<f32> = line.choices.iter().map(|choice| width_of(choice, &small) + 18.0).collect();
+            let control = if !line.choices.is_empty() || !line.options.is_empty() {
+                let named: Vec<&str> = match line.options.is_empty() {
+                    true => line.choices.to_vec(),
+                    false => line.options.iter().map(|(label, _)| label.as_str()).collect(),
+                };
+                let mut widths: Vec<f32> = named.iter().map(|choice| width_of(choice, &small) + 18.0).collect();
+                // The buffer sizes fill their column, each as much wider or narrower.
+                if line.control_w > PICK_W {
+                    let more = (line.control_w - widths.iter().sum::<f32>()) / widths.len() as f32;
+                    widths.iter_mut().for_each(|width| *width += more);
+                }
                 let control = Rect::from_min_max(pos2(edge - widths.iter().sum::<f32>(), mid - 12.0), pos2(edge, mid + 12.0));
-                boxed(control, false);
                 let mut x = control.left();
-                for (choice, width) in line.choices.iter().zip(widths) {
+                for (choice, width) in named.into_iter().zip(widths) {
                     let part = Rect::from_min_max(pos2(x, control.top()), pos2(x + width, control.bottom()));
-                    form::choice(&painter, &t, part, choice, *choice == line.value);
-                    choices.push((part, *choice));
+                    let button = part.shrink2(vec2(form::CHOICE_GAP / 2.0, 0.0));
+                    let state = State::hovered(button, pointer.over);
+                    form::choice(&painter, &t, button, choice, choice == line.value, state);
+                    choices.push((part, choice.to_string()));
                     x += width;
                 }
                 control
@@ -1750,9 +1951,13 @@ impl App {
                         control
                     }
                     Kind::Pick { .. } => {
-                        let control = Rect::from_min_max(pos2(edge - 190.0, mid - 12.0), pos2(edge, mid + 12.0));
+                        let control = Rect::from_min_max(pos2(edge - line.control_w, mid - 12.0), pos2(edge, mid + 12.0));
                         boxed(control, picking == Some(line.id));
-                        let value = scroll::fitted(&painter, &line.value, body.clone(), t.text, control.width() - 34.0);
+                        let ink = if line.bad { t.armed } else { t.faint };
+                        let note = pos2(control.right() - 26.0, mid);
+                        let note = painter.text(note, Align2::RIGHT_CENTER, &line.note, small.clone(), ink);
+                        let room = note.left() - control.left() - 17.0;
+                        let value = scroll::fitted(&painter, &line.value, body.clone(), t.text, room);
                         painter.galley(pos2(control.left() + 9.0, mid - 8.0), value, t.text);
                         // The mark of a list, drawn: not every font has one.
                         form::list_mark(&painter, &t, control);
@@ -1772,14 +1977,44 @@ impl App {
                 }
             };
             let mut x = if control.is_positive() { control.left() - 8.0 } else { edge };
+            let mut push = |label: &str, right: f32, y: f32| {
+                let rect = Rect::from_min_max(pos2(right - width_of(label, &small) - 24.0, y - 11.0), pos2(right, y + 11.0));
+                form::push(&painter, &t, rect, label, State::hovered(rect, pointer.over));
+                buttons.push((rect, label.to_string()));
+                rect.left()
+            };
+            if line.under() > 0.0 {
+                // The meters of a device under its box, a button at their right.
+                let area = Rect::from_min_size(control.left_bottom() + vec2(0.0, 4.0), vec2(control.width(), line.under() - 2.0));
+                let mut end = area.right();
+                for (label, _) in &line.buttons {
+                    end = push(label, end, area.center().y) - 14.0;
+                }
+                let area = area.with_max_x(end);
+                draw_meters(&painter, &t, area, line);
+            } else {
+                for (label, _) in &line.buttons {
+                    x = push(label, x, mid) - 10.0;
+                }
+            }
             // What a line only tells, or tells beside its button.
             if matches!(line.kind, Kind::Run { .. } | Kind::Told) && !line.value.is_empty() {
                 // What is only told has the line to itself, but for its name.
-                let room = if matches!(line.kind, Kind::Told) { right - left - TOLD_NAME_W } else { CONTROLS_W - 80.0 };
+                let told = matches!(line.kind, Kind::Told);
+                let room = if told { right - left - TOLD_NAME_W } else { CONTROLS_W - 80.0 };
                 let value = scroll::fitted(&painter, &line.value, body.clone(), t.text, room);
                 let at = pos2(x - 2.0 - value.size().x, mid - value.size().y * 0.5);
                 painter.galley(at, value, t.text);
                 x = at.x - 8.0;
+            }
+            if let Some(share) = line.bar {
+                let bar = Rect::from_min_max(pos2(x - LOAD_W, mid - 2.5), pos2(x, mid + 2.5));
+                crate::kit::meter::across(&painter, &t, bar, share, share > LOAD_HOT);
+                x = bar.left() - 10.0;
+            }
+            if !line.aside.is_empty() {
+                let ink = if line.bad { t.armed } else { t.dim };
+                x = painter.text(pos2(x, mid), Align2::RIGHT_CENTER, &line.aside, small.clone(), ink).left() - 8.0;
             }
             // A small button left of the value: what it says, where it is.
             let mut button = |label: &str| {
@@ -1789,7 +2024,8 @@ impl App {
                 rect
             };
             let remove = (matches!(line.kind, Kind::Key) && !line.value.is_empty()).then(|| button("Remove"));
-            let reset = line.changed.then(|| button("Reset"));
+            // Audio's column leaves no room for it: its lists have the default, and the key puts it back.
+            let reset = (line.changed && !audio(line)).then(|| button("Reset"));
             if line.editor {
                 let said = painter.text(pos2(x - 2.0, mid), Align2::RIGHT_CENTER, "in the editor", small.clone(), t.faint);
                 x = said.left() - 6.0;
@@ -1804,10 +2040,12 @@ impl App {
             }
             let title = names.text(at, Align2::LEFT_CENTER, line.title, body.clone(), t.text);
             let mut after = title.right();
-            if !line.tag.is_empty() {
+            // What it is called in the files and the palette: only on the row being looked at.
+            let looked = n == window.selected || (list.contains(p_over) && rect.contains(p_over));
+            if looked && !line.tag.is_empty() {
                 after = names.text(pos2(after + 10.0, mid + 1.0), Align2::LEFT_CENTER, line.tag, mono.clone(), t.faint).right();
             }
-            if line.changed {
+            if line.changed && !audio(line) {
                 let default = format!("default: {}", line.default);
                 names.text(pos2(after + 10.0, mid), Align2::LEFT_CENTER, default, small.clone(), t.dim);
             }
@@ -1822,6 +2060,8 @@ impl App {
                 value: line.value.clone(),
                 control,
                 choices,
+                buttons,
+                meters: line.meters.iter().map(|peak| level_part(*peak)).collect(),
                 changed: line.changed,
                 reset,
                 remove,
@@ -1855,7 +2095,7 @@ impl App {
             let found = searching.then(|| lines.iter().filter(|line| line.place == place).count());
             let lit = current == Some(place);
             if lit {
-                painter.rect_filled(rect, 5.0, t.line);
+                painter.rect_filled(rect, 5.0, t.selected);
             }
             let ink = match (lit, found) {
                 (true, _) | (false, Some(1..)) => t.text,
@@ -2051,6 +2291,48 @@ fn strict(query: &str, name: &str, id: &str, others: &[&str]) -> Option<i32> {
     let mut words = query.split_whitespace().peekable();
     words.peek()?;
     words.map(word).sum()
+}
+
+/// The meters of a device's channels in `area`, four to a line, each after its number; a lone
+/// one with its level in dB. Without any, what the line says in their place.
+fn draw_meters(painter: &egui::Painter, t: &crate::theme::Theme, area: Rect, line: &Line) {
+    let count = line.meters.len();
+    if count == 0 {
+        painter.text(area.left_center(), Align2::LEFT_CENTER, line.idle, FontId::proportional(11.0), t.dim);
+        return;
+    }
+    let mono = FontId::monospace(10.0);
+    let across = count.min(METERS_A_LINE);
+    let (gap, down) = (12.0, count.div_ceil(METERS_A_LINE));
+    let w = (area.width() - gap * (across - 1) as f32) / across as f32;
+    let top = area.center().y - down as f32 * METER_LINE_H * 0.5;
+    for (n, peak) in line.meters.iter().enumerate() {
+        let x = area.left() + (n % METERS_A_LINE) as f32 * (w + gap);
+        let y = top + ((n / METERS_A_LINE) as f32 + 0.5) * METER_LINE_H;
+        let full = level_part(*peak);
+        let ink = if full > 0.0 { t.text } else { t.faint };
+        painter.text(pos2(x, y), Align2::LEFT_CENTER, (n + 1).to_string(), mono.clone(), ink);
+        let mut end = x + w;
+        if count == 1 {
+            let db = 20.0 * peak.max(1e-6).log10();
+            let level = if full > 0.0 { format!("{db:.0} dB").replace('-', "−") } else { "−∞ dB".into() };
+            painter.text(pos2(end, y), Align2::RIGHT_CENTER, level, mono.clone(), t.dim);
+            end -= METER_LEVEL_W;
+        }
+        let bar = Rect::from_min_max(pos2(x + METER_NAME_W, y - 2.5), pos2(end, y + 2.5));
+        crate::kit::meter::across(painter, t, bar, full, false);
+    }
+}
+
+/// How far up its meter a peak stands, 0 to 1.
+fn level_part(peak: f32) -> f32 {
+    crate::kit::meter::part(20.0 * peak.max(1e-6).log10())
+}
+
+/// A delay as it is said when it is only about right: 9.7 ms, 57 ms.
+fn about_ms(secs: f64) -> String {
+    let ms = secs * 1e3;
+    if ms < 9.95 { format!("{ms:.1} ms") } else { format!("{ms:.0} ms") }
 }
 
 /// A heading, the name of a group or a line of the list.

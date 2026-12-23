@@ -48,14 +48,7 @@ impl App {
             painter.galley(pos2(from, layout.line.center().y - galley.size().y * 0.5), galley, t.dim);
         }
         let out = self.out.of(Lower::Mixer).is_some();
-        crate::panel::draw_line_ends(
-            painter,
-            t,
-            layout.close,
-            self.mixer.pointed.map(|(p, _)| p),
-            out,
-            self.cross_shown(crate::panel::Lower::Mixer),
-        );
+        crate::panel::draw_line_buttons(painter, t, layout.window, layout.close, self.mixer.pointed.map(|(p, _)| p), out);
         let area = crate::scroll::view(painter, layout.area.intersect(zone), crate::scroll::Axis::Across);
         let project = self.session.project();
         let flat: Vec<(&Track, usize)> = project.tracks_flat();
@@ -132,7 +125,8 @@ impl App {
         let first_eq = chain_of(self, strip.track).iter().find(|s| builtin_name(s) == Some("eq"));
         let bands = first_eq.and_then(|s| eq_bands(s).map(|b| (b, s.bypass)));
         if strip.eq.is_positive() {
-            fxview::draw_eq_thumbnail(painter, t, strip.eq, bands.as_ref().map(|(b, bypass)| (&b[..], *bypass)));
+            let ink = track.map_or(t.text, |_| Color32::from_rgb(colour[0], colour[1], colour[2]));
+            fxview::draw_eq_thumbnail(painter, t, strip.eq, ink, bands.as_ref().map(|(b, bypass)| (&b[..], *bypass)));
         }
         if strip.eq.is_positive() && first_eq.is_some_and(|s| self.mixer.open_fx == Some(s.id)) {
             painter.rect_stroke(strip.eq, 3.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
@@ -146,15 +140,19 @@ impl App {
             painter.galley(at, galley, colour);
         };
 
+        // Every fx and send on a ground of its own, as in the header's lists.
+        let idle = matches!(self.mixer.press, MixPress::None);
+        let slot_ground = |row: Rect, open: bool| {
+            let pointer = self.mixer.pointed.filter(|_| idle).map(|(p, _)| p);
+            crate::kit::button::slot(painter, t, row, State::hovered(row, pointer), open)
+        };
         // The fx list: a switch that bypasses, and the name, dimmed when bypassed.
         let chain = chain_of(self, strip.track);
         for (id, row) in &strip.fx {
             let Some(slot) = chain.iter().find(|s| s.id == *id) else { continue };
             let open = self.mixer.open_fx == Some(*id);
             let dragged = matches!(&self.mixer.press, MixPress::Fx { fx, moved: true, .. } if fx == id);
-            if open || dragged {
-                painter.rect_filled(*row, 3.0, t.line);
-            }
+            slot_ground(*row, open || dragged);
             let dot = pos2(row.left() + 6.0, row.center().y);
             crate::kit::button::bypass(painter, t, dot, crate::kit::button::Bypass::Strip, !slot.bypass);
             // A slot whose fx is missing passes the sound through: marked, calmly, at the end;
@@ -170,10 +168,17 @@ impl App {
             } else {
                 t.text
             };
-            let name = if missing || loading { row.with_max_x(row.right() - 10.0) } else { *row };
-            text_in(name, row.left() + 14.0, &slot_title(slot), &body, ink, Align2::LEFT_CENTER);
+            let name = row.with_max_x(row.right() - if missing || loading { 12.0 } else { 2.0 });
+            let room = name.right() - row.left() - 16.0;
+            let galley = crate::scroll::fitted(painter, slot_title(slot), body.clone(), ink, room);
+            let at = pos2(row.left() + 14.0, row.center().y - galley.size().y * 0.5);
+            if slot.bypass {
+                // Struck through, as a bypassed line of the fx list.
+                painter.hline(at.x..=at.x + galley.size().x, row.center().y, Stroke::new(1.0, ink));
+            }
+            painter.galley(at, galley, ink);
             if loading {
-                let mark = pos2(row.right() - 4.0, row.center().y);
+                let mark = pos2(row.right() - 7.0, row.center().y);
                 // The missing mark's ring, faint, with a quarter of it in the name's ink going
                 // round, slowly.
                 painter.circle_stroke(mark, 4.0, Stroke::new(1.0, t.faint));
@@ -185,7 +190,7 @@ impl App {
                 painter.add(egui::Shape::line(arc.collect(), Stroke::new(1.2, t.dim)));
             }
             if missing {
-                let mark = pos2(row.right() - 4.0, row.center().y);
+                let mark = pos2(row.right() - 7.0, row.center().y);
                 // In the meters' warning colour: worth seeing, not an alarm.
                 painter.circle_stroke(mark, 4.0, Stroke::new(1.0, t.meter_hot));
                 painter.line_segment([mark - vec2(0.0, 2.0), mark + vec2(0.0, 0.5)], Stroke::new(1.2, t.meter_hot));
@@ -219,15 +224,17 @@ impl App {
         let project = self.session.project();
         for (id, row) in &strip.sends {
             let Some(send) = track.and_then(|tr| tr.props.sends.iter().find(|s| s.id == *id)) else { continue };
-            let to = project.track(send.to).map_or("?".to_string(), |tr| tr.props.name.clone());
+            let to = project.track(send.to).map_or("?", |tr| tr.props.name.as_str());
+            let to = format!("→ {to}");
+            let ground = slot_ground(*row, false);
             let ink = if send.mute { t.faint } else { t.text };
             let owner = track.map(|t| AutoOwner::Track(t.id));
             let automated = owner.and_then(|o| self.automated_value(o, &AutoTarget::Send { send: send.id }));
             let gain_db = automated.unwrap_or(send.gain_db);
             let level = db_text(gain_db);
             let level_w = painter.layout_no_wrap(level.clone(), small.clone(), ink).size().x;
-            let name_room = Rect::from_min_max(row.min, pos2(row.right() - level_w - 4.0, row.bottom()));
-            text_in(name_room, row.left() + 2.0, &to, &small, ink, Align2::LEFT_CENTER);
+            let name_room = Rect::from_min_max(row.min, pos2(row.right() - level_w - 6.0, row.bottom()));
+            text_in(name_room, row.left() + 4.0, &to, &small, ink, Align2::LEFT_CENTER);
             // A send taken before the fader says so in the accent.
             let level_ink = if send.mute {
                 t.faint
@@ -237,11 +244,10 @@ impl App {
                 t.dim
             };
             let bar_ink = if send.pre && !send.mute { t.accent } else { t.faint };
-            painter.text(pos2(row.right() - 1.0, row.center().y), Align2::RIGHT_CENTER, level, small.clone(), level_ink);
-            let y = row.bottom() - 1.5;
-            let until = row.left() + row.width() * fader_pos(gain_db) as f32;
-            painter.line_segment([pos2(row.left(), y), pos2(row.right(), y)], Stroke::new(1.0, t.meter_back));
-            painter.line_segment([pos2(row.left(), y), pos2(until, y)], Stroke::new(1.0, bar_ink));
+            painter.text(pos2(row.right() - 4.0, row.center().y), Align2::RIGHT_CENTER, level, small.clone(), level_ink);
+            let until = ground.left() + ground.width() * fader_pos(gain_db) as f32;
+            let bar = Rect::from_min_max(pos2(ground.left(), ground.bottom() - 2.0), pos2(until, ground.bottom()));
+            painter.rect_filled(bar, 1.0, bar_ink);
         }
         // Folded in a short zone: how many there are, dimmed when they are all muted.
         if let (Some(line), Some(track)) = (strip.sends_summary, track) {
@@ -251,7 +257,10 @@ impl App {
             text_in(line, line.left() + 2.0, &text, &small, ink, Align2::LEFT_CENTER);
         }
         if let Some(add) = strip.send_add {
-            text_in(add, add.left(), "+", &body, t.faint, Align2::CENTER_CENTER);
+            // The first says what it adds, as the monitor's `+ fx` does.
+            let bare = strip.sends.is_empty() && strip.sends_summary.is_none();
+            let (text, font) = if bare { ("+ send", &small) } else { ("+", &body) };
+            text_in(add, add.left(), text, font, t.faint, Align2::CENTER_CENTER);
         }
 
         // Where it goes: in the record colour when the device does not have those outputs.

@@ -302,10 +302,7 @@ impl App {
         // this frame.
         let pressing = f.pressed || self.drag_view.held;
         let pointer = f.hover.filter(|_| (f.down || f.pressed) && pressing && !self.mid_pan);
-        // Headers go under the foot: a header's drag scrolls from above it, until the last
-        // row is clear of it.
-        let foot = self.foot_rect().filter(|_| matches!(self.press, Press::Header { .. }));
-        let rect = foot.map_or(f.lanes, |foot| f.lanes.with_max_y(f.lanes.bottom().min(foot.top())));
+        let rect = f.lanes;
         // Not before time zero, nor past the first or the last row.
         let rows_end = (self.rows_height() - rect.height()).max(0.0);
         let (t, y) = (self.scroll_t, self.scroll_y);

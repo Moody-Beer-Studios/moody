@@ -116,8 +116,11 @@ impl App {
         let params = if h < most - HOST_H { self.params_layout_at(fx, panel(h), window.scroll, true) } else { whole };
         let rect = Rect::from_min_max(pos, params.rect.max);
         let bar = Rect::from_min_size(pos, vec2(w, HOST_H));
-        let bypass = Rect::from_min_size(pos + vec2(4.0, 2.0), vec2(18.0, 18.0));
-        let close = Rect::from_min_size(pos2(bar.right() - 22.0, bar.top() + 2.0), vec2(18.0, 18.0));
+        let button = |x: f32| Rect::from_min_size(pos2(x, bar.top() + 2.0), vec2(18.0, 18.0));
+        let (close, bypass) = match self.closes_left() {
+            true => (button(bar.left() + 4.0), button(bar.left() + 26.0)),
+            false => (button(bar.right() - 22.0), button(bar.left() + 4.0)),
+        };
         let name = name_of(bar, bypass, window.name_w);
         let version = self.version_after(fx, name);
         Some(FxWindowLayout { fx, rect, bar, bypass, close, name, version, params })
@@ -212,7 +215,12 @@ impl App {
 
     /// The built-ins' windows open, bottom first, and where: for the view file.
     pub(crate) fn kept_fx_windows(&self) -> Vec<crate::viewfile::FxPlace> {
-        let place = |w: &FxWindow| crate::viewfile::FxPlace { fx: w.fx, pos: Some((w.pos.x as f64, w.pos.y as f64)) };
+        let own = |fx: FxId| {
+            let (pos, size) = self.out.board_places.get(&fx)?;
+            Some((pos.map(|p| (p.x as f64, p.y as f64)), (size.x as f64, size.y as f64)))
+        };
+        let place =
+            |w: &FxWindow| crate::viewfile::FxPlace { fx: w.fx, pos: Some((w.pos.x as f64, w.pos.y as f64)), own: own(w.fx) };
         self.mixer.windows.open.iter().map(place).collect()
     }
 
@@ -224,6 +232,10 @@ impl App {
             if self.find_fx(kept.fx).is_some_and(|(_, slot)| !is_plugin(&slot)) {
                 let pos = kept.pos.map_or(pos2(200.0, 160.0), |(x, y)| pos2(x as f32, y as f32));
                 self.mixer.windows.open.push(FxWindow { fx: kept.fx, pos, scroll: 0.0, own: None, name_w: 0.0 });
+                if let Some((pos, size)) = kept.own {
+                    let pos = pos.map(|(x, y)| pos2(x as f32, y as f32));
+                    self.out.board_places.insert(kept.fx, (pos, vec2(size.0 as f32, size.1 as f32)));
+                }
             }
         }
         self.editors_due = editors.iter().map(|kept| (kept.fx, kept.pos)).collect();
@@ -512,8 +524,10 @@ impl App {
             self.act("fx.toggle_bypass", json!({ "fx": layout.fx.to_string() }));
         } else if layout.name.contains(p) {
             self.did(places::WINDOW_NAME, Kind::Click);
-            let open =
-                self.replace_list.as_ref().is_some_and(|l| l.fx == layout.fx && l.under == crate::replacelist::Under::Window);
+            let open = self
+                .replace_list
+                .as_ref()
+                .is_some_and(|l| l.fx() == Some(layout.fx) && l.under == crate::replacelist::Under::Window);
             match (open, self.mixer.windows.open[top].own.is_some()) {
                 (true, _) => self.replace_list = None,
                 // A window of its own has no room over it for the list: the palette asks.
@@ -562,32 +576,29 @@ impl App {
         } else {
             painter.rect_filled(layout.bar, egui::CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }, t.line);
         }
-        // The switch: full while the fx works, a ring while it is bypassed.
+        // The switch: green while the fx works, a yellow ring while it is bypassed.
         let dot = layout.bypass.center();
         crate::kit::button::bypass(painter, &t, dot, crate::kit::button::Bypass::Window, !slot.bypass);
-        // The fx's name after it, and the track it is on as a chip before the cross.
+        // The fx's name after it, and the track it is on as a chip at the end, before a cross there.
         let (owner, colour) = (self.fx_place_name(chain, layout.fx), self.fx_place_colour(chain));
         let left = layout.bypass.right() + 4.0 - NAME_PAD;
+        let end = if self.closes_left() { layout.bar.right() } else { layout.close.left() } - 4.0;
         let version = self.version_of(layout.fx, At::Window).zip(layout.version);
         let version_w = version.map_or(0.0, |(_, r)| r.width() + 2.0);
         let title = super::fx_title(self, layout.fx).unwrap_or_else(|| slot.kind.name().to_string());
-        let mut chip_w = crate::kit::button::track_chip_width(painter, &owner, colour.is_some());
-        if version.is_some() {
-            // In a narrow window the chip gives way to the name and its version.
-            let whole = painter.layout_no_wrap(title.clone(), FontId::proportional(12.0), t.text).size().x;
-            let taken = NAME_PAD + whole + ARROW_W + version_w + 6.0;
-            chip_w = chip_w.min((layout.close.left() - 4.0 - left - taken).max(CHIP_LEAST));
-        }
+        // In a narrow window the chip gives way to the name and its version.
+        let whole = painter.layout_no_wrap(title.clone(), FontId::proportional(12.0), t.text).size().x;
+        let taken = NAME_PAD + whole + ARROW_W + version_w + 6.0;
+        let chip_w = crate::kit::button::track_chip_width(painter, &owner, colour.is_some());
+        let chip_w = chip_w.min((end - left - taken).max(CHIP_LEAST));
         let chip_h = crate::kit::button::TRACK_CHIP_H.min(layout.bar.height() - 2.0);
-        let chip = Rect::from_min_size(
-            pos2(layout.close.left() - 4.0 - chip_w, layout.bar.center().y - chip_h * 0.5),
-            vec2(chip_w, chip_h),
-        );
+        let chip = Rect::from_min_size(pos2(end - chip_w, layout.bar.center().y - chip_h * 0.5), vec2(chip_w, chip_h));
         crate::kit::button::track_chip(painter, &t, chip, &owner, colour);
         let room = chip.left() - 6.0 - left - version_w;
         // The name is a button: a ground under the pointer or while its list is open, and
         // an arrow after it.
-        let open = self.replace_list.as_ref().is_some_and(|l| l.fx == layout.fx && l.under == crate::replacelist::Under::Window);
+        let open =
+            self.replace_list.as_ref().is_some_and(|l| l.fx() == Some(layout.fx) && l.under == crate::replacelist::Under::Window);
         if open || hover.is_some_and(|p| layout.name.contains(p)) {
             painter.rect_filled(layout.name, 3.0, t.button);
         }

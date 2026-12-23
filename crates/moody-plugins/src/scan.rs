@@ -530,6 +530,20 @@ mod tests {
     }
 
     #[test]
+    fn a_poll_never_waits_for_the_scan() {
+        // A scan that says nothing until the polls are over: one that waited would never return.
+        let (scan_tx, rx) = channel();
+        let mut scan = Scan { rx, progress: Progress::default(), report: None };
+        let (tx, polled) = channel();
+        std::thread::spawn(move || {
+            let finished = scan.poll().finished || scan.report().is_some();
+            let _ = tx.send(finished);
+        });
+        assert_eq!(polled.recv_timeout(Duration::from_secs(30)), Ok(false), "a poll waited");
+        drop(scan_tx);
+    }
+
+    #[test]
     fn a_missing_helper_marks_the_bundle_bad_with_the_reason() {
         let outcome = run_helper(Path::new("/nonexistent/moody-scan"), &[], Path::new("/x.clap"), Duration::from_secs(1));
         assert!(matches!(outcome, Outcome::Bad(why) if why.contains("could not start")));

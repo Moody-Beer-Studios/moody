@@ -59,7 +59,8 @@ fn open(test: &str) -> Rig {
     rig.app.write();
     let project = rig.app.store().unwrap().dir().to_path_buf();
     drop(rig);
-    let devices = vec![SimSpec::new("MacBook Pro Speakers", 2, 1), SimSpec::new("Studio Interface", 8, 8)];
+    // The interface first, the one that opens: it has every input the song names, so no R is faint.
+    let devices = vec![SimSpec::new("Studio Interface", 2, 8), SimSpec::new("MacBook Pro Speakers", 2, 1)];
     let mut rig = Rig::with_devices(&format!("{test}-again"), vec![project], devices);
     // As the real window: ⌘- and ⌘= are the timeline's, not egui's zoom of everything.
     rig.ctx.options_mut(|o| o.zoom_with_keyboard = false);
@@ -289,7 +290,7 @@ fn titled(items: &[MenuItem], menu: &'static str, out: &mut HashMap<String, (Str
                 out.entry(id.to_string()).or_insert_with(|| (menu.to_string(), title.trim_end_matches('…').to_string()));
             }
             MenuItem::Sub { items, .. } => titled(items, menu, out),
-            MenuItem::Separator => {}
+            MenuItem::Separator | MenuItem::Heading(_) => {}
         }
     }
 }

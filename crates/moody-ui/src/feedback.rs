@@ -197,6 +197,9 @@ impl App {
     /// `feedback.open`: the window for feedback.
     pub(crate) fn open_feedback(&mut self) {
         if self.feedback.is_none() {
+            // With the log, which goes along with what is sent.
+            let (ui, start) = self.diagnostics();
+            log::info!("the window: {ui:.1} ms a frame, {start:.0} ms to start");
             self.show_feedback(Vec::new());
         }
     }
@@ -462,8 +465,7 @@ impl App {
             for (n, kind) in KINDS.iter().enumerate() {
                 let w = painter.layout_no_wrap((*kind).into(), FontId::proportional(form::FONT), t.text).size().x + 24.0;
                 let rect = Rect::from_min_size(pos2(x, y), vec2(w, KIND_H));
-                form::field_box(&painter, &t, rect, false);
-                form::choice(&painter, &t, rect, kind, window.kind == n);
+                form::choice(&painter, &t, rect, kind, window.kind == n, state(rect));
                 kinds.push(rect);
                 x += w + KIND_GAP;
             }

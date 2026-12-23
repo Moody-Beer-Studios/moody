@@ -39,7 +39,7 @@ renderEditor = () => {
   const h = renderEditorTp(), t = byId(S.ed.tid);
   if (!t || !t.drum || !edItem() || S.edClick || S.edWhy || auOn() || (typeof flOn === 'function' && flOn())) return h;
   const btn = sbt('Trackpad', !!S.ed.tp, 'tpview', '', tip('Play this track’s drums on the trackpad: fingers on pads', '', 'trackpad.view'));
-  let out = h.replace('<span style="flex:1"></span>', `<span style="flex:1"></span>${btn}${S.ed.tp ? tpHead() : ''}`);
+  let out = h.replace('Drum grid</button></div>', `Drum grid</button></div>${btn}${S.ed.tp ? tpHead() : ''}`);
   if (S.ed.tp) out = out.replace('<div class="lbody"><canvas id="edcv" data-act="edcv"></canvas></div>',
     `<div class="lbody tpbody"><canvas id="tppad"></canvas>${tpSide()}<div class="tpgrid"><canvas id="edcv" data-act="edcv"></canvas></div></div>`);
   return out;

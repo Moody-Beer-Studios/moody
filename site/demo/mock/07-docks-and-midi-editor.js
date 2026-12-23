@@ -16,9 +16,9 @@ function lowerButtons() { return `<span class="lz" data-piece="lower_zone">${PAN
 const panelHTML = k => k === 'mixer' ? renderMixer() : k === 'editor' ? renderEditor() : renderArr();
 function headed(html, k, inWin) {
   const key = PANELS.find(p => p[0] === k)[3];
-  const sw = '';
-  const ctl = `<span class="pctl"><button class="b" data-act="${inWin ? 'attach' : 'detach'}" data-v="${k}" ${tip(inWin ? 'Back into the main window' : 'Into a window of its own — or drag this line out of the window', '', inWin ? 'view.dock_panel' : 'view.undock_panel')}>${ic(inWin ? 'dock' : 'undock', 's12')}</button>${inWin ? '' : `<button class="b" data-act="panel" data-v="${k}" ${tip('Close', key)}>${ic('close', 's12')}</button>`}</span>`;
-  return html.replace(/<h5>[^<]*<\/h5>/, '').replace(/<div class="(mxbar|lhead)">/, m => m + sw).replace(/<\/div>\s*<div class="(mxbody|lbody)/, m => ctl + m);
+  const close = inWin ? '' : `<button class="b" data-act="panel" data-v="${k}" ${tip('Close', key)}>${ic('close', 's12')}</button>`;
+  const ctl = `<span class="pctl"><button class="b" data-act="${inWin ? 'attach' : 'detach'}" data-v="${k}" ${tip(inWin ? 'Back into the main window' : 'Into a window of its own — or drag this line out of the window', '', inWin ? 'view.dock_panel' : 'view.undock_panel')}>${ic(inWin ? 'dock' : 'undock', 's12')}</button></span>`;
+  return html.replace(/<h5>[^<]*<\/h5>/, '').replace(/<div class="(mxbar|lhead)">/, m => m + close).replace(/<\/div>\s*<div class="(mxbody|lbody)/, m => ctl + m);
 }
 function renderLower() {
   if (!S.lower || S.out[S.panel]) return '';
@@ -80,10 +80,10 @@ function renderEditor() {
   const it = S.edWhy ? null : edItem(), t = it && byId(S.ed.tid), drum = t && t.drum, k = S.ed.key;
   const head = it ? `<span class="sub">${esc(it.label || 'MIDI')} · ${drum ? 'drum grid' : 'piano roll'}${it.mute ? ' · muted: M unmutes' : ''}</span><span style="flex:1"></span>
       <div class="grp seg">${sbt('Piano roll', !drum, 'edmode', '0', tip('Rows are pitches', '', 'track.set_drum_map'))}${sbt('Drum grid', drum, 'edmode', '1', tip('Rows are the drums of a map; hits have no length', '', 'track.set_drum_map'))}</div>
-      ${drum ? sbt(esc(edMap()) + ' ▾', true, 'edmap', '', tip('The drum map of this track: choose one, make one, or change its rows in the grid', '', 'track.set_drum_map')) : sbt(k ? `Key: ${NOTE[k.root]} ${k.scale}` : 'Key: none', !!k, 'edkey', '', tip('The key in force at the playhead: its rows are lit, notes outside it are red', '', 'key.set'))}
+      ${drum ? sbt(esc(edMap()) + ' ▾', true, 'edmap', '', tip('The drum map of this track: choose one, make one, or change its rows in the grid', '', 'track.set_drum_map')) : sbt(k ? `Key: ${NOTE[k.root]} ${k.scale} ▾` : 'Key: none ▾', !!k, 'edkey', '', tip('The key in force at the playhead: its rows are lit, notes outside it are red', '', 'key.set'))}
       ${sbt((edCh() ? 'Channel ' + edCh() : 'All channels') + ' ▾', !!edCh(), 'edch', '', tip('The MIDI channel shown and edited: the others are faint and cannot be taken', '', 'editor.channel'))}
       ${sbt('Grid: ' + gridText(edGeo()) + ' ▾', edG().v !== 'auto' || edG().n !== 1, 'edgrid', '', tip('The grid notes are drawn, moved, nudged and quantized to: by hand, or following the zoom', '', 'editor.grid'))}
-      ${sbt('Quantize', false, 'edq', '', tip('Quantize the selected notes, or all', 'Q', 'note.quantize'))}<div class="grp seg">${[100, 75, 50].map(q => sbt(q + '%', S.ed.q === q, 'edqs', q, tip('How far a quantize moves a note towards the grid'))).join('')}</div>`
+      ${sbt('Quantize', false, 'edq', '', tip('Quantize the selected notes, or all', 'Q', 'note.quantize'))}<div class="grp seg">${[100, 75, 50].map(q => sbt(q + '%', S.ed.q === q, 'edqs', q, tip('How far a quantize moves a note towards the grid'))).join('')}</div>${sbt('Step', false, 'lit', '', tip('Step input: what you play goes in at the playhead, a grid step at a time', '', 'editor.toggle_step'))}`
     : `<span class="hint">${esc(S.edWhy || 'Select a MIDI item to edit its notes, or double-click one')}</span>`;
   return `<div class="lower" data-zone="editor"><div class="lhead"><h5>Editor</h5>${head}</div><div class="lbody">${it ? `<canvas id="edcv" data-act="edcv"></canvas>` : ''}</div></div>`;
 }

@@ -377,7 +377,7 @@ dragged out at a cut).
   device in the app, each output device's rate and buffer remembered, as measured latency
   is.
 - Done in M4, with visibility sets (T-8): hiding and showing single tracks (T-10), from the
-  context menus, the View menu, the palette and `⌃H`; the foot of the track list counts
+  context menus, the View menu, the palette and `⌃H`; the track list shows
   them and brings them back (DESIGN §3).
 
 - M4, with edit groups (D-7): tracks recorded together are grouped, so an edit to one
@@ -606,7 +606,7 @@ a long session, and at depth three where the format word gives way.
 **Done (which tracks are shown, T-8, T-10)**:
 
 - Hiding the selected tracks (`⌃H`, context menus, View menu, palette), showing one by name,
-  showing only the selected, showing all (`⌃0`, or a click on the foot of the track list).
+  showing only the selected, showing all (`⌃0`, or *All* in the track list).
   View state like folding: no undo step, kept in `.moody/view.json` with the folded folders,
   which are kept there now too. The engine compiles the document, which holds no view, so
   hidden tracks play, solo and record as before (the core test asserts the document and
@@ -620,15 +620,13 @@ a long session, and at depth three where the format word gives way.
   changes them.
 
 **Known gaps (which tracks are shown)**: the mixer does not say that strips are hidden (the
-foot of the track list does); on Windows and Linux `⌃1…9` and `⌃H` are the command key's and
+track list does); on Windows and Linux `⌃1…9` and `⌃H` are the command key's and
 lose to `⌘1`/`⌘3` where those are bound (M6); a set's place, not the set, has the key, so
-deleting the first set moves the keys of the others; in the shortest timeline a two-line
-foot can cover part of the last row's header when scrolled to the end.
+deleting the first set moves the keys of the others.
 
 **Needs trying by hand (which tracks are shown)**: `⌃1…9` with macOS's Mission Control
 shortcuts for desktops turned on (they take `⌃1…9` first); whether "changed" reads well
-enough, and whether a click anywhere on the foot showing all is too easy to hit while
-reaching for the last header.
+enough.
 
 **Done (automation, X-7)**, on the simulated device and with test plug-ins only:
 
@@ -1709,14 +1707,10 @@ What each stage says of the switch is how it was built:
 
 Not planned and not in the SPEC: worth a look once the rest is in, and only then decided.
 
-- Audio to MIDI (thought of 2026-11-20): a recording made into MIDI items beside it, in
-  its timing, the audio untouched; a guitar line into a synth, a demo's drums onto a kit
-  plug-in. [dettato](https://github.com/kobimusic/dettato) is one way (from its README,
-  not tried): offline, polyphonic, a track per instrument and drums of their own, with
-  velocity, no pitch bend; Apache-2.0 code and weights (part of the training data is
-  non-commercial). Four networks, 113 MB of weights in fp32 on Hugging Face, in Python
-  with PyTorch. Run as an external tool or brought into Rust (ONNX), or a smaller
-  one-line model in its place: all open.
+- Audio to MIDI (thought of 2026-11-20): built on 2026-12-23 for a line and for chords
+  (*Notes to MIDI…*, `docs/design/details/tomidi.md`), with a network of 68 KB in place of
+  the 113 MB of [dettato](https://github.com/kobimusic/dettato) first looked at. Open: a
+  demo's drums onto a kit, more than one instrument in a recording.
 - Undo history kept with the project (observed 2026-11-24): a choice of the user's whether
   a project is saved with its undo history, so a session can be reopened and stepped back.
   Today the history is not kept across sessions (a storage choice of M1). Where the choice

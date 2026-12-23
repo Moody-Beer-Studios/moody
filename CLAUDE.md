@@ -80,6 +80,25 @@ from the list.
   assert, the mock's state that shows it).
 - Where `details/<id>.md` and the app disagree, say so in the report instead of picking one.
 
+## The user docs
+
+`site/docs/` is what people who use Moody read: a page per job, published with each release.
+**A change that someone using Moody would notice updates these pages in the same pull request**:
+a new feature, a changed key, menu line, setting or default, something removed, a limit that is
+gone. A change that needs none (inside the code, a fix that makes the app do what the docs
+already say) says so in the pull request in one line.
+
+- Search all the pages for what changed (`grep -rn … site/`), not only the page you would
+  expect: a sentence that is now wrong is worse than one that is missing.
+- Write short and plain, in Beer's first person where someone speaks, with the names the app
+  shows. Describe what is built, never a proposal.
+- `tools/site.sh` makes the pictures in `site/img` and the tables in `keys.html` from the app: run
+  it when a key, a gesture or something in a picture changed, and look at what it wrote. The
+  live windows are a copy of the design page's mock (`site/demo/README.md`).
+- Look at the page (`python3 -m http.server -d site 8000`).
+- The site is published from the release's commit (`docs/RELEASING.md`), so master's pages may
+  describe what the next release brings.
+
 ## Tests
 
 `tools/check.sh` runs what runs before every commit: `cargo fmt --all --check`, `cargo deny
@@ -89,13 +108,16 @@ clippy --workspace --all-targets`, and prints only the failures, the warnings an
 `tools/check.sh --quick moody-ui` tests and lints one crate. `--verbose` also prints each step's
 output and how long it took (CI's `verbose` input, for a manual run).
 
-CI (`.github/workflows/ci.yml`) runs on every push to master and every pull request, on Linux,
-Windows and macOS (the repository is public, so GitHub's standard runners are free). Still run
-`tools/check.sh` locally before a commit; it is quicker than waiting for CI. Master takes changes only through a
-pull request, never a push or a force push (a ruleset), and a pull request merges once CI's Linux
-job has passed; Windows and macOS are not waited for, but a red one is still fixed. By hand, from any
-branch: `gh workflow run ci.yml --ref <branch>`, or where only `gh api` works,
-`gh api -X POST repos/Moody-Beer-Studios/moody/actions/workflows/ci.yml/dispatches -f ref=<branch>`.
+CI (`.github/workflows/ci.yml`) runs that on every push to master, on Linux, Windows and macOS,
+and on every pull request, on Linux. A pull request also gets Windows or macOS where its change
+can well behave differently there: `tools/ci-systems.sh origin/master` says which, and holds the
+lists. Only Linux has to pass to merge, but wait for the others where they run: they were asked
+for with reason. When a change may differ there in a way the script cannot see (paths and their
+slashes, a new symbol character, which Windows may have no font for), start all three by hand:
+`gh workflow run ci.yml --ref <branch>`, or where only `gh api` works, `gh api -X POST
+repos/Moody-Beer-Studios/moody/actions/workflows/ci.yml/dispatches -f ref=<branch>`.
+A red run on master is for whoever's merge broke it to fix, before the next release.
+Master takes changes only through a pull request, never a push or a force push (a ruleset).
 The Release workflow starts only on a `v*` tag or by hand (`docs/RELEASING.md`).
 
 Each crate's integration tests are one binary, `tests/it/`: `main.rs` declares each file

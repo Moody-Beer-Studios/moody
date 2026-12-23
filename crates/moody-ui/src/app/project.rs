@@ -80,6 +80,8 @@ impl App {
         let installed = self.session.installed().to_vec();
         self.session = Session::new(project);
         self.forget_pitch();
+        self.close_notes_to_midi();
+        self.analyser.forget_played();
         self.share_keys();
         self.session.set_device_maps(self.device_maps.list.clone());
         self.session.set_installed(installed);
@@ -274,7 +276,12 @@ impl App {
             comments_hidden: self.comment_list.hidden,
             comments_read: self.comment_list.read.clone(),
             fx_windows: self.kept_fx_windows(),
-            editors: self.plugins.open_editors().into_iter().map(|(fx, pos)| crate::viewfile::FxPlace { fx, pos }).collect(),
+            editors: self
+                .plugins
+                .open_editors()
+                .into_iter()
+                .map(|(fx, pos)| crate::viewfile::FxPlace { fx, pos, own: None })
+                .collect(),
         }
     }
 

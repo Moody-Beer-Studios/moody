@@ -43,7 +43,7 @@ pub(crate) const STRIP_W: f32 = 88.0;
 const GAP: f32 = 4.0;
 /// How far a folder's group reaches out around its strips, per level of nesting.
 const PAD: f32 = 4.0;
-const ROW_H: f32 = 18.0;
+const ROW_H: f32 = 20.0;
 /// The pan's knob, centred on the strip.
 const PAN_H: f32 = crate::kit::knob::Knob::Strip.height();
 const PAN_W: f32 = crate::kit::knob::Knob::Strip.width();
@@ -1446,7 +1446,7 @@ impl App {
 
     /// A strip's buttons name themselves after a rest, with their key and action.
     fn mixer_tips(&self, pointer: &crate::pointer::Pointer, layout: &MixerLayout) {
-        self.line_end_tips(pointer, crate::panel::Lower::Mixer, layout.close);
+        self.line_button_tips(pointer, crate::panel::Lower::Mixer, layout.window, layout.close);
         if let Some(params) = &layout.params
             && let Some(rect) = params.version
         {

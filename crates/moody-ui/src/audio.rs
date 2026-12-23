@@ -157,6 +157,11 @@ impl App {
         Some((self.engine.device()?.to_string(), self.engine.channels()?))
     }
 
+    /// The input device that is open.
+    pub fn input_open(&self) -> Option<String> {
+        self.engine.input().map(|(name, ..)| name.to_string())
+    }
+
     /// The monitor section as this machine has it.
     pub(crate) fn monitor_section(&self) -> MonitorSection {
         self.machine.monitor
@@ -215,7 +220,7 @@ impl App {
     }
 
     /// The output device that runs, or would: listed, with why it is not the one chosen.
-    fn output_device(&self) -> Option<DeviceInfo> {
+    pub(crate) fn output_device(&self) -> Option<DeviceInfo> {
         let list = self.engine.devices()?;
         let choice = self.engine.choice();
         match self.engine.device() {
@@ -241,10 +246,18 @@ impl App {
         out
     }
 
+    /// Why a device in use is not the one chosen. Left out for the input while armed tracks
+    /// wait for the one chosen: nothing is recorded from the other, and that is said.
+    fn device_fallback(&self) -> Option<String> {
+        let says = self.engine.fallback()?;
+        let waits = matches!(self.input_device, Some(Err(_))) && self.engine.input_fallback() == Some(says);
+        (!waits || self.stuck_says().is_none()).then(|| says.to_string())
+    }
+
     /// What the status line says about the devices, besides a lost one: a device not the
     /// one chosen, and outputs it does not have.
     pub(crate) fn audio_notices(&self) -> Vec<String> {
-        let mut out: Vec<String> = self.engine.fallback().map(str::to_string).into_iter().collect();
+        let mut out: Vec<String> = self.device_fallback().into_iter().collect();
         let missing = self.outputs_not_there();
         match missing.len() {
             0 => {}
@@ -370,7 +383,7 @@ impl App {
     }
 
     /// The buffer sizes the device allows, of those offered.
-    fn buffers(&self) -> Vec<u32> {
+    pub(crate) fn buffers(&self) -> Vec<u32> {
         let range = self.output_device().and_then(|d| d.buffers);
         BUFFERS.iter().copied().filter(|b| range.is_none_or(|(lo, hi)| (lo..=hi).contains(b))).collect()
     }
@@ -451,9 +464,7 @@ impl App {
         for (id, row) in &m.fx {
             let Some(slot) = self.monitor_slot(*id) else { continue };
             let open = self.mixer.open_fx == Some(*id);
-            if open {
-                painter.rect_filled(*row, 3.0, t.line);
-            }
+            crate::kit::button::slot(painter, t, *row, crate::kit::State::Rest, open);
             let dot = pos2(row.left() + 6.0, row.center().y);
             crate::kit::button::bypass(painter, t, dot, crate::kit::button::Bypass::Strip, !slot.bypass);
             let ink = if slot.bypass {

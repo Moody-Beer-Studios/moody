@@ -88,12 +88,18 @@ impl App {
         let (left, y) = match &layout.board {
             Some(board) => (board.head.left() + 2.0, board.head.center().y),
             None if windowed => return None,
-            None => (layout.rect.left() + 10.0, layout.rect.top() + PARAMS_HEAD * 0.5 + 2.0),
+            None => (self.column_name_left(layout.rect), layout.rect.top() + PARAMS_HEAD * 0.5 + 2.0),
         };
         let (now, _) = self.version_of(layout.fx, layout.version_at())?;
         let name = self.mixer.name_ends.borrow().get(&(layout.fx, windowed)).copied().unwrap_or(0.0);
         let size = vec2(button::version_width(now), button::VERSION_H);
         Some(Rect::from_min_size(pos2(left + name + 6.0, y - size.y * 0.5), size))
+    }
+
+    /// Where the fx's name starts in the head of the column in `rect`: after the cross where
+    /// that is at the left.
+    fn column_name_left(&self, rect: Rect) -> f32 {
+        rect.left() + if self.closes_left() { 32.0 } else { 10.0 }
     }
 
     /// Draws a panel's version button, if it has one; where what follows the name starts.
@@ -1037,14 +1043,15 @@ impl App {
         let window = self.fx_window(params.fx).is_some_and(|w| w.params.rect == params.rect);
         painter.rect_stroke(params.rect, 4.0, Stroke::new(1.0, if window { t.line } else { t.accent }), StrokeKind::Inside);
         let Some((chain, slot)) = self.find_fx(params.fx) else { return };
-        let head = pos2(params.rect.left() + 10.0, params.rect.top() + PARAMS_HEAD * 0.5 + 2.0);
+        let name_left = if window { params.rect.left() + 10.0 } else { self.column_name_left(params.rect) };
+        let head = pos2(name_left, params.rect.top() + PARAMS_HEAD * 0.5 + 2.0);
         // The column is not beside the strip, so the head says whose fx it is.
         let owner = match chain {
             Some(id) => self.session.project().track(id).map_or(String::new(), |t| t.props.name.clone()),
             None if self.monitor_slot(params.fx).is_some() => "Monitor".into(),
             None => "Master".into(),
         };
-        // The column's two buttons at the end of its head, as a panel's line has.
+        // The column's two buttons in its head, as a panel's line has.
         let pointer = self.mixer.pointed.map(|(p, _)| p);
         if let (Some(to_window), Some(close)) = (params.to_window, params.close) {
             let state = |r: Rect| crate::kit::State::hovered(r, pointer);
@@ -1088,7 +1095,7 @@ impl App {
             return self.draw_plugin_params(painter, params, &slot);
         }
         let Some((descs, values, name)) = panel_params(&slot, params) else {
-            let at = pos2(head.x, head.y + PARAMS_HEAD);
+            let at = pos2(params.rect.left() + 10.0, head.y + PARAMS_HEAD);
             let text = match params.board {
                 Some(_) => "a plug-in: a double click on its node opens its own editor",
                 None => "no parameters Moody can show",

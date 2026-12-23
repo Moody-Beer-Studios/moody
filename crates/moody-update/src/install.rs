@@ -1,15 +1,17 @@
 //! Where this copy of Moody is, whether it can replace itself there, and the replacing.
 //!
-//! The replacing is done by a helper: a copy of Moody's binary in the updater's folder, run as
-//! `moody --apply-update …` when Moody quits. It waits for Moody to end, puts the new version
-//! in place and, when asked, starts it. The copy before is kept until the new one has started
+//! The replacing is done by a helper: Moody's binary (a copy of it in the updater's folder, but
+//! on macOS the one in the bundle, see `helper_binary`), run as `moody --apply-update …` when
+//! Moody quits. Moody quits only once the helper said that it runs. It waits for Moody to end,
+//! puts the new version in place and, when asked, starts it. The copy before is kept until the new one has started
 //! once (`State::trial`): one that fails to start twice is replaced by it again.
 
 use crate::state::{State, Trial};
 use crate::version::Version;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /// What this copy is.
@@ -110,20 +112,76 @@ pub fn binary(place: &Place) -> PathBuf {
     }
 }
 
+/// What the helper prints once it runs.
+const READY: &str = "moody-update: ready";
+/// How long Moody waits for that: macOS may check a program at length on its first start.
+const START_LIMIT: Duration = Duration::from_secs(10);
+
 /// Starts the helper that installs `file` into `place` once this process has ended, and
-/// starts the new version when `restart`. Moody quits after this.
+/// starts the new version when `restart`. Moody quits after this: an error means that no helper
+/// runs, and that nothing would be installed.
 pub fn hand_over(dir: &Path, file: &Path, place: &Place, restart: bool) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let helper = dir.join(if cfg!(windows) { "helper.exe" } else { "helper" });
-    // A copy: the setup on Windows replaces the binary Moody runs from, and the bundle on macOS
-    // moves away.
-    fs::copy(&exe, &helper).map_err(|e| format!("the helper cannot be copied: {e}"))?;
-    let mut command = Command::new(&helper);
+    let mut command = Command::new(helper_binary(&exe, place, dir)?);
     command.arg("--apply-update").arg(file).arg("--into").arg(binary(place)).arg("--pid").arg(std::process::id().to_string());
     if restart {
         command.arg("--restart");
     }
-    command.spawn().map(|_| ()).map_err(|e| format!("the helper cannot start: {e}"))
+    start_helper(&mut command, START_LIMIT)
+}
+
+/// The binary to run as the helper.
+fn helper_binary(exe: &Path, place: &Place, dir: &Path) -> Result<PathBuf, String> {
+    // On macOS the binary's signature seals the bundle's Info.plist too: a copy of the binary
+    // alone is killed as it starts. The bundle can be moved aside while its binary runs.
+    if matches!(place, Place::MacApp(_)) {
+        return Ok(exe.to_owned());
+    }
+    // A copy: the setup on Windows can't replace a binary that runs.
+    let helper = dir.join(if cfg!(windows) { "helper.exe" } else { "helper" });
+    fs::create_dir_all(dir).and_then(|()| fs::copy(exe, &helper)).map_err(|e| format!("the helper cannot be copied: {e}"))?;
+    Ok(helper)
+}
+
+/// Starts `command` and waits until it says `READY`: a process the system kills as it starts
+/// was started all the same.
+fn start_helper(command: &mut Command, limit: Duration) -> Result<(), String> {
+    // A group of its own, so that what ends Moody's does not end the helper.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(command, 0);
+    let mut child =
+        command.stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("the helper cannot start: {e}"))?;
+    let out = child.stdout.take().ok_or("the helper has no output")?;
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        use std::io::BufRead;
+        let said = std::io::BufReader::new(out).lines().map_while(Result::ok).any(|line| line.trim_end() == READY);
+        let _ = tx.send(said);
+    });
+    if rx.recv_timeout(limit) == Ok(true) {
+        return Ok(());
+    }
+    // It ended without a word, or hangs: either way it must not install anything later.
+    let _ = child.kill();
+    let how = child.wait().map_or_else(|e| e.to_string(), |status| status.to_string());
+    Err(format!("the helper did not start ({how})"))
+}
+
+/// `moody --try-update FILE`: hands `FILE` over as Restart now does, without the window, so that
+/// a release's build can try a real update on the app as it is signed. None otherwise. Its exit code.
+pub fn try_update(args: &[String], dir: &Path) -> Option<i32> {
+    let [first, file] = args else { return None };
+    if first != "--try-update" {
+        return None;
+    }
+    let done = match Install::here() {
+        Install::Can(place) => hand_over(dir, Path::new(file), &place, false),
+        Install::Cannot(why) => Err(why),
+    };
+    if let Err(why) = &done {
+        eprintln!("moody: {why}");
+    }
+    Some(i32::from(done.is_err()))
 }
 
 /// The helper's `main`, when Moody is started as `moody --apply-update FILE --into EXE --pid N
@@ -134,25 +192,43 @@ pub fn helper(args: &[String], dir: &Path) -> Option<i32> {
     }
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
     let (Some(file), Some(exe)) = (value("--apply-update"), value("--into")) else { return Some(2) };
+    // Written, not printed: `println!` panics when nobody listens.
+    {
+        use std::io::Write;
+        let mut out = std::io::stdout();
+        let _ = writeln!(out, "{READY}").and_then(|()| out.flush());
+    }
     if let Some(pid) = value("--pid").and_then(|p| p.parse().ok()) {
         wait_for(pid, Duration::from_secs(60));
     }
     let restart = args.iter().any(|a| a == "--restart");
-    let Install::Can(place) = classify(Path::new(exe)) else { return Some(1) };
+    // The copy before and the log go there.
+    let _ = fs::create_dir_all(dir);
     let mut state = State::load(dir);
     let ready = state.ready.take();
-    let result = apply(Path::new(file), &place, dir, ready.as_ref().map(|r| &r.version));
+    let place = classify(Path::new(exe));
+    let result = match &place {
+        Install::Can(place) => apply(Path::new(file), place, dir, ready.as_ref().map(|r| &r.version)),
+        Install::Cannot(why) => Err(why.clone()),
+    };
     match &result {
         Ok(trial) => {
             state.trial = trial.clone();
             log(dir, &format!("installed {}", ready.as_ref().map_or_else(|| "the update".into(), |r| r.version.to_string())));
         }
-        Err(why) => log(dir, &format!("the update was not installed: {why}")),
+        Err(why) => {
+            log(dir, &format!("the update was not installed: {why}"));
+            state.failed = Some(why.clone());
+        }
     }
     let _ = state.save(dir);
     let _ = fs::remove_file(file);
     if restart {
-        let _ = start(&place);
+        // The version before, when the new one is not in place: Moody was to come back.
+        let _ = match &place {
+            Install::Can(place) => start(place),
+            Install::Cannot(_) => detached(&mut Command::new(exe)),
+        };
     }
     Some(if result.is_ok() { 0 } else { 1 })
 }
@@ -168,9 +244,14 @@ fn log(dir: &Path, line: &str) {
 /// Starts the copy at `place`.
 pub fn start(place: &Place) -> std::io::Result<()> {
     match place {
-        Place::MacApp(app) => Command::new("open").arg("-n").arg(app).spawn().map(|_| ()),
-        _ => Command::new(binary(place)).spawn().map(|_| ()),
+        Place::MacApp(app) => detached(Command::new("open").arg("-n").arg(app)),
+        _ => detached(&mut Command::new(binary(place))),
     }
+}
+
+/// Without the helper's output, a pipe to a Moody that has quit.
+fn detached(command: &mut Command) -> std::io::Result<()> {
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ())
 }
 
 /// Puts `file` in place. The copy before is kept (macOS and Linux) for `State::trial`.
@@ -327,6 +408,28 @@ mod tests {
         assert!(
             matches!(classify(Path::new("/home/x/moody/target/release/moody")), Install::Cannot(why) if why.contains("source"))
         );
+    }
+
+    fn shell(script: &str) -> Command {
+        let mut command = Command::new("sh");
+        command.arg("-c").arg(script);
+        command
+    }
+
+    #[test]
+    fn a_helper_killed_as_it_starts_is_an_error_and_not_a_restart() {
+        let why = start_helper(&mut shell("kill -9 $$"), Duration::from_secs(10)).unwrap_err();
+        assert!(why.contains("did not start") && why.contains('9'), "{why}");
+        assert!(start_helper(&mut shell("exit 0"), Duration::from_secs(10)).is_err(), "it ended without a word");
+        assert!(start_helper(&mut shell("exec sleep 30"), Duration::from_millis(200)).is_err(), "it hangs");
+        start_helper(&mut shell(&format!("echo '{READY}'; exec sleep 1")), Duration::from_secs(10)).unwrap();
+    }
+
+    #[test]
+    fn on_macos_the_helper_is_the_binary_in_its_bundle_which_its_signature_needs() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = Path::new("/Applications/Moody.app/Contents/MacOS/moody");
+        assert_eq!(helper_binary(exe, &Place::MacApp("/Applications/Moody.app".into()), dir.path()).unwrap(), exe);
     }
 
     #[cfg(target_os = "linux")]

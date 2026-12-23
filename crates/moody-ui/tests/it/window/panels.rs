@@ -11,7 +11,6 @@ fn the_mixer_in_a_window_of_its_own_is_the_same_panel_with_its_own_pointer_and_t
     assert!(rig.windows().is_empty());
 
     // The button before the cross: the mixer leaves, and the zone shows the Editor.
-    rig.look_at("TMPdocked", rig.mixer().close.expand2(vec2(30.0, 6.0)));
     rig.click(rig.mixer().window.center(), NONE);
     assert_eq!(rig.windows(), ["Mixer"]);
     assert!(rig.app.mixer_shown() && rig.app.editor_shown());
@@ -27,7 +26,6 @@ fn the_mixer_in_a_window_of_its_own_is_the_same_panel_with_its_own_pointer_and_t
     assert_eq!(rig.texts_in(mixer.line), ["Shown", "Path"]);
     assert_eq!(mixer.strips.len(), 3);
     rig.look("mixer-window");
-    rig.look_at("TMPout", mixer.close.expand2(vec2(30.0, 6.0)));
 
     // A fader dragged there is one edit, and ⌘Z typed there undoes it.
     let strip = rig.strip(0);
@@ -167,10 +165,89 @@ fn where_the_main_window_draws_its_title_bar_a_panels_window_has_the_same_bar_wi
     // window button takes its place at the end, putting the mixer back.
     rig.app.set_title_bar(true);
     rig.enter("Mixer");
-    let end = rig.mixer().close;
+    let end = rig.mixer().window;
+    assert!(!rig.mixer().close.is_positive() && rig.mixer().line.right() - end.right() < 1.0);
     rig.look_at("line-end", end.expand2(vec2(40.0, 6.0)));
     rig.click(end.center(), NONE);
     rig.leave();
     assert!(rig.windows().is_empty(), "{:?}", rig.windows());
     assert!(rig.app.mixer_shown());
+}
+
+/// The first text drawn in `line` right of its cross, which stands at its start.
+fn after_the_cross(rig: &Rig, line: Rect, close: Rect) -> f32 {
+    assert!(close.is_positive() && close.left() - line.left() < 10.0, "{close:?} starts {line:?}");
+    let texts = rig.texts().into_iter().filter(|(r, _)| line.contains(r.center()));
+    let first = texts.map(|(r, _)| r.left()).fold(f32::INFINITY, f32::min);
+    assert!(first >= close.right() + 2.0, "nothing lies under the cross: {first} and {close:?}");
+    first
+}
+
+#[test]
+fn where_the_close_light_is_on_the_left_so_is_the_cross_of_every_panel_inside_the_main_window() {
+    let mut rig = Rig::new("cross-left");
+    rig.app.set_title_bar(true);
+    let head = |zone: Rect| zone.with_max_y(zone.top() + 40.0);
+
+    // The mixer's line: the cross, Shown and Path, and the window button at the end.
+    rig.open_mixer();
+    let mixer = rig.mixer();
+    after_the_cross(&rig, mixer.line, mixer.close);
+    assert!(mixer.line.right() - mixer.window.right() < 1.0, "the window button stays at the end");
+    rig.look_at("mixer", head(mixer.zone));
+
+    // Its fx column, and the fx's window.
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "compressor" }));
+    let comp = rig.tracks()[0].props.fx[0].id;
+    rig.click(rig.strip(0).fx[0].1.center(), NONE);
+    let params = rig.mixer().params.expect("the column is open");
+    let top = params.rect.with_max_y(params.rect.top() + 28.0);
+    after_the_cross(&rig, top, params.close.unwrap());
+    rig.look_at("column", top.expand(4.0));
+    rig.click(params.to_window.unwrap().center(), NONE);
+    let window = rig.app.fx_window(comp).expect("its window is open");
+    after_the_cross(&rig, window.bar, window.close);
+    assert!(window.bypass.left() > window.close.right(), "the switch comes after the cross");
+    rig.look_at("fx-window", window.bar.expand(6.0));
+    rig.wait(0.6);
+    rig.click(window.close.center(), NONE);
+    assert!(rig.app.fx_windows().is_empty());
+    rig.click(rig.strip(0).fx[0].1.center(), NONE);
+    rig.click(rig.mixer().params.unwrap().close.unwrap().center(), NONE);
+    assert!(rig.mixer().params.is_none());
+    rig.click(rig.mixer().close.center(), NONE);
+    assert!(!rig.app.mixer_shown());
+
+    // The Editor's, with nothing in it and with an audio item.
+    rig.app.run_menu("view.toggle_editor");
+    rig.frame(vec![], NONE);
+    let empty = rig.editor();
+    after_the_cross(&rig, head(empty.zone), empty.close);
+    rig.look_at("editor-empty", head(empty.zone));
+    rig.click(rig.at(1.0, 0, 0.6), NONE);
+    rig.frame(vec![], NONE);
+    let wave = rig.editor();
+    assert!(wave.audio.is_some());
+    after_the_cross(&rig, head(wave.zone), wave.close);
+    rig.look_at("editor-audio", head(wave.zone));
+    rig.click(wave.close.center(), NONE);
+    assert!(!rig.app.editor_shown());
+
+    // A conversation's, with Resolve at the end of its line.
+    rig.key(Key::C, ALT);
+    rig.text("Too loud");
+    rig.key(Key::Enter, NONE);
+    let talk = rig.app.conversation_layout().expect("it stays open once sent");
+    after_the_cross(&rig, talk.head, talk.close);
+    assert!(talk.head.right() - talk.resolve.unwrap().right() < 12.0);
+    rig.look_at("conversation", talk.rect);
+    rig.click(talk.close.center(), NONE);
+    assert!(rig.app.conversation_layout().is_none());
+
+    // A task's window drawn inside the main one.
+    rig.key(Key::Num3, CMD);
+    let render = rig.task_window("Render");
+    rig.look_at("task", head(render));
+    rig.click(render.left_top() + vec2(13.0, 12.0), NONE);
+    assert!(rig.app.task_windows().is_empty());
 }

@@ -8,19 +8,21 @@ function stripHTML(t, opts = {}) {
   const vol = opts.master ? 0 : t.vol, pan = opts.master ? 0 : t.pan;
   const fxRows = opts.master ? `<div class="slot add">+</div>` :
     (t.inst ? `<div class="slot inst" data-act="plug" data-t="${t.id}" data-v="inst" ${tip('Open ' + t.inst, '', 'track.open_instrument')}><i class="dot"></i><span>${esc(t.inst)}</span></div>` : '') +
-    t.fx.slice(0, 3).map((f, i) => `<div class="slot ${S.detail && S.detail.t === t.id && S.detail.i === i ? 'on' : ''}" data-act="${f.plug ? 'plug' : 'params'}" data-t="${t.id}" data-v="${i}" ${tip(f.plug ? 'Open its window' : 'Click for its panel beside the strips, double click for its window', '', 'fx.open_editor')}><i class="dot ${f.on ? '' : 'off'}" data-act="bypass" data-t="${t.id}" data-v="${i}"></i><span>${esc(f.n)}</span></div>`).join('') +
+    t.fx.slice(0, 3).map((f, i) => `<div class="slot ${f.on ? '' : 'byp'} ${S.detail && S.detail.t === t.id && S.detail.i === i ? 'on' : ''}" data-act="${f.plug ? 'plug' : 'params'}" data-t="${t.id}" data-v="${i}" ${tip(f.plug ? 'Open its window' : 'Click for its panel beside the strips, double click for its window', '', 'fx.open_editor')}><i class="dot ${f.on ? '' : 'off'}" data-act="bypass" data-t="${t.id}" data-v="${i}"></i><span>${esc(f.n)}</span></div>`).join('') +
     `<div class="slot add" data-act="toast" data-v="Chooses an fx in the palette" ${tip('Add fx', '', 'fx.add')}>+</div>`;
-  const sends = opts.master ? '' : (t.sends.map(s => `<div class="send" ${tip('Send level — drag sideways', '', 'send.set_level')}><span>→ ${esc(byId(s.to).name)}</span><span class="mono">${s.lvl}</span><i style="width:${dbToPos(s.lvl) * 100}%"></i></div>`).join('') || `<div class="slot add">+ send</div>`);
+  const sends = opts.master ? '' : (t.sends.map(s => `<div class="send" ${tip('Send level — drag sideways', '', 'send.set_level')}><span>→ ${esc(byId(s.to).name)}</span><span class="mono">${s.lvl}</span><i style="width:${dbToPos(s.lvl) * 100}%"></i></div>`).join('') || '') + `<div class="slot add">${t.sends.length ? '+' : '+ send'}</div>`;
   const out = opts.master ? '→ 1–2' : '→ ' + (t.out === 'master' ? 'Master' : byId(t.out).name);
+  // Every section is as tall as the fullest strip's, so that the strips line up.
+  const rowsH = n => (Math.max(0, ...mixerList().map(e => n(e.t))) + 1) * 20 - 3;
   const SECS = { // the sections, drawn in the order the customise sheet gives them
     eq: (m.eq && opts.master ? `<svg class="eq" viewBox="0 0 60 22" preserveAspectRatio="none"><path d="M0 16 C10 16 12 9 20 11 S34 14 40 9 S52 6 60 7" fill="none" stroke="${c}" stroke-width="1.3" opacity=".8"/></svg>` : '') + (m.eq && !opts.master ? (() => { const e = t.fx.find(f => f.n === 'EQ'); return `<svg class="eq" viewBox="0 0 60 22" preserveAspectRatio="none" data-act="eqthumb" data-t="${opts.master ? '' : t.id}" ${tip(e ? 'Open the EQ' : 'Add an EQ and open it', '', 'fx.open_editor')}>${e ? `<path d="${eqPath(eqBands(e), 60, 22)}" fill="none" stroke="${c}" stroke-width="1.3" opacity=".8"/>` : `<text x="30" y="14" text-anchor="middle" font-size="8" fill="var(--faint)">+ EQ</text>`}</svg>`; })() : ''),
-    fx: (m.fx ? fxRows : ''),
-    sends: (m.sends ? sends : ''),
-    output: (m.output ? `<div class="out" ${tip('Output', '', 'track.set_output')}>${out}</div>` : ''),
+    fx: (m.fx ? `<div class="mrows fxs" style="min-height:${rowsH(x => (x.inst ? 1 : 0) + Math.min(3, x.fx.length))}px">${fxRows}</div>` : ''),
+    sends: (m.sends ? `<div class="mrows" style="min-height:${rowsH(x => x.sends.length)}px">${sends}</div>` : ''),
+    output: (m.output ? `<div class="out" ${tip('Output', '', 'track.set_output')}>${out}${opts.master ? '' : `<span class="fmtb">${ic(t.fmt === 'mono' ? 'mono' : 'stereo', 's12')}</span>`}</div>` : ''),
     pan: (m.pan ? `<div class="pan">${knobHTML(id, pan, false)}</div>` : ''),
     buttons: (m.buttons ? (opts.master ? `<div class="btns"><span class="tb">ø</span><span class="tb m">M</span><span class="tb empty"></span><span class="tb empty"></span></div>` : `<div class="btns"><button class="tb" data-tg="phase" data-t="${t.id}" ${tip('Polarity', '', 'track.toggle_phase')}>ø</button><button class="tb m ${t.mute ? 'on' : ''}" data-tg="mute" data-t="${t.id}" ${tip('Mute', '', 'track.toggle_mute')}>M</button><button class="tb s ${t.solo ? 'on' : ''}" data-tg="solo" data-t="${t.id}" ${tip('Solo', '', 'track.toggle_solo')}>S</button>${t.kind === 'click' ? '<span class="tb empty"></span>' : `<button class="tb r ${t.arm ? 'on' : ''}" data-tg="arm" data-t="${t.id}" ${tip('Arm', '', 'track.toggle_arm')}>R</button>`}</div>`) : ''),
   };
-  const ticks = [12, 6, 0, -6, -12, -24, -48].map(d => `<span style="top:${(1 - dbToPos(d)) * 100}%">${d > 0 ? d : d === 0 ? 0 : -d}</span>`).join('');
+  const ticks = [12, 6, 0, -6, -12, -18, -24, -40, -150].map(d => `<span class="${[0, -24, -150].includes(d) ? '' : [12, -12, -40].includes(d) ? 'mid' : 'fine'}" style="top:${(1 - dbToPos(d)) * 100}%">${d < -100 ? '∞' : Math.abs(d)}</span>`).join('');
   return `<div class="strip ${wide ? 'wide' : ''} ${sel ? 'sel' : ''} ${opts.dim ? 'dimmed' : ''} ${opts.why ? 'pathed' : ''}" ${opts.why ? `data-why="${opts.why}"` : ''} data-zone="mixer" data-t="${opts.master ? '' : t.id}" style="--tc:${c}">
     ${S.morder.map(k => SECS[k]).join('')}
     <div class="fz"><div class="scale">${ticks}</div><div class="fader" data-drag="fader" data-t="${id}" ${tip('Volume, over the level — drag, ⇧ finer, double click for 0 dB', '', 'track.set_gain')}><div class="smeter"><i><b data-ml="${id}"></b></i><i><b data-mr="${id}"></b></i></div><div class="cap" data-cap="${id}" style="top:${(1 - dbToPos(vol)) * 100}%"></div></div></div>
@@ -58,19 +60,19 @@ function renderMixer() {
 function detailHTML() {
   const d = S.detail, t = d && byId(d.t), f = t && t.fx[d.i];
   if (!f || f.plug) return '';
-  return `<div class="detail" style="width:${builtinWidth(f)}px"><div class="dh">${esc(f.n)}<small>${esc(t.name)}</small><button class="b" data-act="plug" data-t="${t.id}" data-v="${d.i}" ${tip('Open in a window', '', 'fx.open_editor')}>${ic('open', 's12')}</button><button class="b" data-act="closedetail" ${tip('Close', 'Esc')}>${ic('close', 's12')}</button></div><div class="db" data-bi="${t.id}:${d.i}">${builtinInner(t, d.i)}</div></div>`;
+  return `<div class="detail" style="width:${builtinWidth(f)}px"><div class="dh"><button class="b" data-act="closedetail" ${tip('Close', 'Esc')}>${ic('close', 's12')}</button>${esc(f.n)}<small>${esc(t.name)}</small><button class="b" data-act="plug" data-t="${t.id}" data-v="${d.i}" ${tip('Open in a window', '', 'fx.open_editor')}>${ic('open', 's12')}</button></div><div class="db" data-bi="${t.id}:${d.i}">${builtinInner(t, d.i)}</div></div>`;
 }
 
 // ---------- left zone ----------
-function isec(key, title, body) { const closed = S.isec[key]; return `<div class="isec ${closed ? 'closed' : ''}"><div class="ih" data-act="isec" data-v="${key}">${ic('down', 's12')}${title}</div><div class="ib">${body}</div></div>`; }
+function isec(key, title, body) { const closed = S.isec[key]; return `<div class="isec ${closed ? 'closed' : ''}"><div class="ih" data-act="isec" data-v="${key}"><span class="ic">▾</span>${title}</div><div class="ib">${body}</div></div>`; }
 function renderInspector() {
   const t = firstSel();
   if (!t) return `<div class="mxempty">Select a track to see its routing, instrument, fx and sends here.</div>`;
   const outT = t.out === 'master' ? null : byId(t.out);
   const fx = t.fx.map((f, i) => {
-    return `<div class="irow" data-act="plug" data-t="${t.id}" data-v="${i}" ${tip('Open its window', '', 'fx.open_editor')}><i class="dot ${f.on ? '' : 'off'}" data-act="bypass" data-t="${t.id}" data-v="${i}" ${tip('Bypass', '', 'fx.toggle_bypass')}></i><span class="name">${esc(f.n)}</span>${f.plug ? '' : `<span class="k">built-in</span>`}<button class="rm" data-act="rmfx" data-t="${t.id}" data-v="${i}" ${tip('Remove', '', 'fx.remove')}>${ic('close', 's12')}</button></div>`;
-  }).join('') + `<div class="irow add" data-act="toast" data-v="Chooses an fx in the palette">${ic('plus', 's12')}<span class="name">Add fx</span><span class="k">palette</span><span class="rm"></span></div>`;
-  const sends = t.sends.map(s => `<div class="irow" data-act="toast" data-v="Asks the send's level in the palette"><span class="name">→ ${esc(byId(s.to).name)}</span><span class="k mono">${s.lvl} dB</span><button class="rm" data-act="toast" data-v="Removes the send" ${tip('Remove', '', 'send.remove')}>${ic('close', 's12')}</button></div>`).join('') + `<div class="irow add" data-act="toast" data-v="Asks in the palette where it sends to">${ic('plus', 's12')}<span class="name">Add send</span><span class="k">palette</span><span class="rm"></span></div>`;
+    return `<div class="irow" data-act="plug" data-t="${t.id}" data-v="${i}" ${tip('Open its window', '', 'fx.open_editor')}><i class="dot ${f.on ? '' : 'off'}" data-act="bypass" data-t="${t.id}" data-v="${i}" ${tip('Bypass', '', 'fx.toggle_bypass')}></i><span class="name">${esc(f.n)}</span><button class="rm" data-act="rmfx" data-t="${t.id}" data-v="${i}" ${tip('Remove', '', 'fx.remove')}>${ic('close', 's12')}</button></div>`;
+  }).join('') + `<div class="irow add" data-act="toast" data-v="Chooses an fx in the palette"><span class="name">+ Add fx</span></div>`;
+  const sends = t.sends.map(s => `<div class="irow" data-act="toast" data-v="Asks the send's level in the palette"><span class="name">→ ${esc(byId(s.to).name)}</span><span class="k mono">${s.lvl} dB</span><button class="rm" data-act="toast" data-v="Removes the send" ${tip('Remove', '', 'send.remove')}>${ic('close', 's12')}</button></div>`).join('') + `<div class="irow add" data-act="toast" data-v="Asks in the palette where it sends to"><span class="name">+ Add a send</span></div>`;
   return `<div class="ititle"><i style="background:${tcol(t)}"></i>${esc(t.name)}<small>${t.kind === 'folder' ? 'folder' : t.kind === 'midi' ? 'MIDI' : t.kind === 'click' ? 'click' : 'audio'}</small></div>
     ${isec('routing', 'Routing', `<div class="irow"><span class="k">In</span><span class="name">${esc(t.input || '—')}</span>${ic('down', 's12')}</div><div class="irow"><span class="k">Out</span><span class="name">${outT ? esc(outT.name) : 'Master'}</span>${ic('down', 's12')}</div>`)}
     ${t.inst ? isec('inst', 'Instrument', `<div class="irow" data-act="plug" data-t="${t.id}" data-v="inst"><i class="dot"></i><span class="name">${esc(t.inst)}</span><button class="rm" data-act="rmfx" data-t="${t.id}" data-v="inst" ${tip('Remove', '', 'fx.remove')}>${ic('close', 's12')}</button></div>`) : ''}
@@ -88,7 +90,7 @@ function renderTrackList() {
   const nh = T.filter(t => !isShown(t)).length;
   return `<div class="ititle">Tracks<small>${T.length} tracks${nh ? ' · ' + nh + ' hidden' : ''}</small></div><div class="sets"><button class="chip ${!S.set && !S.hidden.size ? 'on' : ''}" data-act="setall" ${tip('Show all tracks', '⌃0', 'track.show_all')}>All</button>${SETS.map((s, i) => `<button class="chip ${S.set === s.name ? 'on' : ''}" data-act="set" data-v="${i}" ${tip('Show set “' + s.name + '”', '⌃' + (i + 1), 'set.recall')}>${esc(s.name)}${S.set === s.name && changed ? ' · changed' : ''}</button>`).join('')}<button class="chip" data-act="toast" data-v="Saves a set of the selected tracks (⌥⌘V)" ${tip('Save a set of the selected tracks', '⌥⌘V', 'set.save')}>${ic('plus', 's12')}</button></div>
     <input class="tfilter" id="tfilter" placeholder="Filter tracks" value="${esc(S.filter)}" aria-label="Filter tracks">
-    <div class="tlist"><div class="cols"><span>Global lanes</span></div>${GLANES.map(([k, n]) => `<div class="trow ${S.glanes[k] ? '' : 'hid'}" data-zone="globals"><i class="c" style="background:var(--line)"></i><span class="name">${n}</span><button class="eye ${S.glanes[k] ? '' : 'off'}" data-act="glane" data-v="${k}" ${tip((S.glanes[k] ? 'Hide' : 'Show') + ' the ' + n + ' lane', '⌃G for all', 'view.toggle_lane')}>${ic(S.glanes[k] ? 'eye' : 'eyeoff', 's14')}</button></div>`).join('')}
+    <div class="tlist"><div class="cols"><span>Global lanes</span><span ${tip('Shown')}>${ic('eye', 's12')}</span></div>${GLANES.map(([k, n]) => `<div class="trow ${S.glanes[k] ? '' : 'hid'}" data-zone="globals"><i class="c" style="background:var(${S.glanes[k] ? '--dim' : '--line'})"></i><span class="name">${n}</span><button class="eye ${S.glanes[k] ? '' : 'off'}" data-act="glane" data-v="${k}" ${tip((S.glanes[k] ? 'Hide' : 'Show') + ' the ' + n + ' lane', '⌃G for all', 'view.toggle_lane')}>${ic(S.glanes[k] ? 'eye' : 'eyeoff', 's14')}</button></div>`).join('')}
       <div class="cols"><span>Track</span><span ${tip('Shown')}>${ic('eye', 's12')}</span></div>${rows}</div>`;
 }
 function renderLeft() {
@@ -126,7 +128,6 @@ function render() {
   const sc = win.querySelector('.rows')?.scrollTop || 0;
   const toasts = [...win.querySelectorAll('.toast')];
   const rows = rowsShown(), h = rowH();
-  const hidden = T.filter(t => !isShown(t)).length;
   win.innerHTML = `<div class="titlebar"><span class="lights"><i></i><i></i><i></i></span>Idea 2026-11-17 21.06.10 — Moody</div>
     ${renderTop()}
     <div class="body">${renderLeft()}
@@ -134,7 +135,6 @@ function render() {
         ${globalsHTML()}
         <div class="rows" data-zone="arrange">${rowsHTML()}</div>
         ${pinnedHTML()}
-        ${hidden ? `<div class="foot" data-act="setall">${hidden} hidden${T.some(t => !isShown(t) && t.arm) ? ' · <span style="color:var(--armed)">armed</span>' : ''}${S.set ? ` · ${esc(S.set)}` : ''}<span class="r">Show all</span></div>` : ''}
         <div class="playhead"></div>
       </div>${renderSide()}</div>
     ${renderLower()}
@@ -155,7 +155,7 @@ function drawPlugWin(p) {
   const bi = p.v !== 'inst' && !f.plug;
   const d = document.createElement('div'); d.className = 'plugwin' + (bi ? ' bi' : ''); d.style.left = p.x + 'px'; d.style.top = p.y + 'px'; d.dataset.pw = p.key;
   if (bi) d.style.width = builtinWidth(f) + 'px';
-  d.innerHTML = `<div class="pt" data-drag="pw" data-k="${p.key}"><button class="b byp ${f.on ? 'on' : ''}" data-act="bypass" data-t="${t.id}" data-v="${p.v}" ${tip(f.on ? 'Bypass' : 'Turn on', '', 'fx.toggle_bypass')}>${ic('power')}</button><span class="t">${esc(name)}</span><span class="chip" ${tip('The track it is on')}><i class="dot" style="background:${tcol(t)}"></i>${esc(t.name)}</span><button class="b" data-act="closepw" data-v="${p.key}" ${tip('Close', '⌘W')}>${ic('close')}</button></div>
+  d.innerHTML = `<div class="pt" data-drag="pw" data-k="${p.key}"><button class="b" data-act="closepw" data-v="${p.key}" ${tip('Close', '⌘W')}>${ic('close')}</button><button class="b byp ${f.on ? 'on' : ''}" data-act="bypass" data-t="${t.id}" data-v="${p.v}" ${tip(f.on ? 'Bypass' : 'Turn on', '', 'fx.toggle_bypass')}><i class="dot ${f.on ? '' : 'off'}"></i></button><span class="t">${esc(name)}</span><span class="chip" ${tip('The track it is on')}><i class="dot" style="background:${tcol(t)}"></i>${esc(t.name)}</span></div>
     ${bi ? `<div class="pbody" data-bi="${t.id}:${p.v}">${builtinInner(t, p.v)}</div>` : `<div class="pbody"><div><div class="knobs"><span class="knob" style="--a:40%"></span><span class="knob" style="--a:62%"></span><span class="knob" style="--a:25%"></span></div>The plug-in’s own interface<br>Moody draws only the bar above it</div></div>`}`;
   win.appendChild(d);
 }

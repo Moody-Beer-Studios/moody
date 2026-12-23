@@ -73,8 +73,6 @@ pub(crate) enum Target {
     /// "Add automation" under a track's rows: its hidden rows, and what has no row yet
     /// (`App::auto_add_lines`).
     AutoAdd(moody_model::TrackId),
-    /// The foot of the track list (T-10).
-    Foot,
     /// A note or a hit in the Editor, which is selected first; and the notes' empty space.
     Notes,
     NotesEmpty,
@@ -172,6 +170,7 @@ const ITEM: &[&str] = &[
     "‹",
     "-",
     "item.render_in_place",
+    crate::tomidi::OPEN,
     "item.flatten",
     "-",
     "comment.add",
@@ -197,6 +196,7 @@ const TAKE_ITEM: &[&str] = &[
     "‹",
     "-",
     "item.render_in_place",
+    crate::tomidi::OPEN,
     "item.flatten",
     "-",
     "comment.add",
@@ -357,8 +357,6 @@ const STRIP: &[&str] = &[
     "-",
     "track.delete",
 ];
-/// The foot of the track list, while tracks are hidden or a set is shown.
-const FOOT: &[&str] = &["track.show_all", "track.show", "-", "set.recall", "set.update", "set.save"];
 /// After a line per lane, which `context_lines` puts first.
 const GLOBAL_LANES: &[&str] = &[crate::lanes::TOGGLE_ALL];
 const GAIN_LINE: &[&str] = &["item.clear_gain_line", "item.even_out_words"];
@@ -476,7 +474,6 @@ pub(crate) const LISTS: &[&[&str]] = &[
     PLUGIN,
     SEND,
     AUTOMATION,
-    FOOT,
     GLOBAL_LANES,
     NOTES,
     NOTES_EMPTY,
@@ -513,7 +510,6 @@ impl Target {
             Target::Pad(..) => DRUM_PAD,
             Target::Send(_) => SEND,
             Target::Automation(_) => AUTOMATION,
-            Target::Foot => FOOT,
             Target::Notes => NOTES,
             Target::NotesEmpty => NOTES_EMPTY,
             Target::ControlEvents => CONTROL_EVENTS,
@@ -612,6 +608,81 @@ impl ContextMenu {
 impl App {
     /// What the open menu lists, with the arguments each line is run with.
     fn context_lines(&self, menu: &ContextMenu) -> Vec<(MenuItem, Value)> {
+        let mut lines = self.target_menu(menu);
+        let heading = self.context_heading(menu.target).filter(|_| !lines.is_empty());
+        if let Some(heading) = heading {
+            lines.insert(0, (MenuItem::Heading(heading), Value::Null));
+        }
+        lines
+    }
+
+    /// What the menu of `target` is headed with: the thing's name, or what its lines are.
+    /// Nothing where it would only say where the pointer is: a track's empty lane, the ruler.
+    fn context_heading(&self, target: Target) -> Option<String> {
+        let (project, selection) = (self.session.project(), &self.session.view().selection);
+        let track = |id| project.track(id).map(|t| t.props.name.clone());
+        Some(match target {
+            Target::Item | Target::TakeItem => match selection.items.len() {
+                1 => self.item_name(project.item(*selection.items.first()?)?.item),
+                n => format!("{n} items"),
+            },
+            Target::Crossfade => "Crossfade".into(),
+            Target::TakeLane(id) => project.tracks_flat().into_iter().find_map(|(t, _)| t.lane(id).map(|l| l.name.clone()))?,
+            Target::TrackHeader | Target::Strip => match selection.tracks.len() {
+                1 => track(*selection.tracks.first()?)?,
+                n => format!("{n} tracks"),
+            },
+            Target::Section(id) | Target::Marker(id) => project.props.sections.iter().find(|s| s.id == id)?.name.clone(),
+            Target::Tempo(bar) => format!("Tempo at bar {bar}"),
+            Target::Signature(bar) => format!("Signature at bar {bar}"),
+            Target::Key(bar) => format!("Key at bar {bar}"),
+            Target::ClickBar(bar) => format!("Bar {bar}"),
+            Target::SectionsLane => "Sections lane".into(),
+            Target::CommentsLane => "Comments lane".into(),
+            Target::SignatureLane => "Signature lane".into(),
+            Target::KeyLane => "Key lane".into(),
+            Target::TempoLane => "Tempo lane".into(),
+            Target::Master => "Master".into(),
+            Target::Monitor => "Monitor".into(),
+            Target::Fx(id) | Target::Plugin(id) | Target::Board(id) => {
+                let (chain, _) = self.find_fx(id)?;
+                format!("{} · {}", crate::mixer::fx_title(self, id)?, self.fx_place_name(chain, id))
+            }
+            Target::Pad(_, pad) => format!("Pad {}", pad + 1),
+            Target::Send(id) => {
+                let sends = |t: &moody_model::Track| t.props.sends.iter().find(|s| s.id == id).map(|s| s.to);
+                let to = project.tracks_flat().into_iter().find_map(|(t, _)| sends(t))?;
+                format!("→ {}", track(to)?)
+            }
+            Target::Automation(id) => self.auto_lane(id)?.1.name.clone(),
+            Target::Notes => "Notes".into(),
+            Target::ControlEvents => "Controller events".into(),
+            Target::GlobalLanes => "Global lanes".into(),
+            Target::Click => "Click".into(),
+            Target::EditorGrid => "The Editor’s grid".into(),
+            Target::EditorChannel => "Channel shown and edited".into(),
+            Target::FollowSource => "Follows".into(),
+            Target::DrumMaps => "Drum map".into(),
+            Target::DrumRow(pitch) => {
+                let key = crate::editor::pitch_name(pitch);
+                self.drum_name(pitch).map_or(key.clone(), |name| format!("{name} · {key}"))
+            }
+            Target::EditorLane(_) => "This lane shows".into(),
+            Target::Layouts => "Layouts".into(),
+            Target::Messages => "Messages".into(),
+            Target::UndoHistory => "Undo".into(),
+            Target::Loading => "Plug-ins".into(),
+            Target::Costs => "What each track costs".into(),
+            Target::GainLine => "Gain line".into(),
+            Target::Ruler | Target::EmptyLane | Target::NotesEmpty => return None,
+            // They head their own lines.
+            Target::AutoParam(_) | Target::AutoAdd(_) => return None,
+            Target::BoardValue(..) | Target::Message(..) => return None,
+        })
+    }
+
+    /// The lines of the menu, its heading aside.
+    fn target_menu(&self, menu: &ContextMenu) -> Vec<(MenuItem, Value)> {
         let given = menu.target.given();
         let entries = self.entries();
         let mut lines: Vec<(MenuItem, Value)> = Vec::new();
@@ -715,7 +786,7 @@ impl App {
                     all.extend(self.sub_lines(menu, &line).into_iter().map(|inner| (inner, Some(title))))
                 }
                 MenuItem::Action { .. } => all.push((line, None)),
-                MenuItem::Separator => {}
+                MenuItem::Separator | MenuItem::Heading(_) => {}
             }
         }
         let mut found: Vec<(i32, Found)> = (all.into_iter())
@@ -873,11 +944,6 @@ impl App {
             self.did(places::ON_RULER, Kind::Right);
             place(self);
             return Some(Target::Ruler);
-        }
-        // Over the headers it is drawn over, and selecting nothing.
-        if self.foot_rect().is_some_and(|r| r.contains(p)) {
-            self.did(places::ON_FOOT, Kind::Right);
-            return Some(Target::Foot);
         }
         if let Some(target) = self.lane_target(lanes, p, snap) {
             // Said once it is known what was found: the lanes find and pick in one step.
@@ -1101,6 +1167,9 @@ impl App {
             None => self.context_lines(&menu),
         };
         let width_of = |text: &str, font: FontId| painter.layout_no_wrap(text.to_string(), font, Color32::WHITE).size().x;
+        // Filtered, the heading stays over the filter.
+        let heading = found.is_some().then(|| self.context_heading(menu.target)).flatten();
+        let headed = if heading.is_some() { kit::menu::HEADING_H } else { 0.0 };
         let (frame, rows) = match (&found, menu.whole) {
             // Filtered, it keeps the whole menu's top-left corner and width, the filter
             // over its lines: only its foot moves.
@@ -1115,8 +1184,9 @@ impl App {
                     })
                     .collect();
                 let (width, height) = size_of(&titled, &width_of);
-                let frame = place(screen, whole.min, vec2(width.max(whole.width()), height + kit::menu::QUERY_H));
-                (frame, rows_of(&lines, frame.with_min_y(frame.top() + kit::menu::QUERY_H)))
+                let above = headed + kit::menu::QUERY_H;
+                let frame = place(screen, whole.min, vec2(width.max(whole.width()), height + above));
+                (frame, rows_of(&lines, frame.with_min_y(frame.top() + above)))
             }
             // Hanging from the pointer; where it would run out of the window it goes to the
             // other side of the pointer, and then no further than the window's edge.
@@ -1213,7 +1283,11 @@ impl App {
         kit::menu::frame(&painter, &t, frame);
         match &found {
             Some(found) => {
-                let field = Rect::from_min_size(frame.min + vec2(0.0, PAD), vec2(frame.width(), ROW_H));
+                let head = Rect::from_min_size(frame.min + vec2(0.0, PAD), vec2(frame.width(), headed));
+                if let Some(heading) = &heading {
+                    kit::menu::heading(&painter, &t, head, heading);
+                }
+                let field = Rect::from_min_size(head.left_bottom(), vec2(frame.width(), ROW_H));
                 kit::menu::query(&painter, &t, field, &menu.query);
                 draw_found(&painter, &t, found, &rows, menu.selected);
             }
@@ -1232,25 +1306,53 @@ fn usable(lines: &[(MenuItem, Value)], n: usize) -> bool {
     matches!(&lines[n].0, MenuItem::Action { enabled: true, .. } | MenuItem::Sub { .. })
 }
 
+/// How high a line is.
+fn height_of(item: &MenuItem) -> f32 {
+    match item {
+        MenuItem::Separator => SEPARATOR_H,
+        MenuItem::Heading(_) => kit::menu::HEADING_H,
+        _ => ROW_H,
+    }
+}
+
+/// Whether the lines keep a column for a tick: where one is ticked, and in the lists of
+/// lanes and layouts also when none is, so that the titles stand in one line.
+fn ticks(lines: &[(MenuItem, Value)]) -> bool {
+    lines.iter().any(|(item, _)| match item {
+        MenuItem::Action { id, title, .. } => {
+            title.starts_with(TICK) || matches!(*id, crate::lanes::TOGGLE_LANE | crate::layouts::CHOOSE)
+        }
+        _ => false,
+    })
+}
+
+/// The title without its tick, and the tick for its column, where the lines keep one.
+fn ticked(title: &str, column: bool) -> (&str, Option<bool>) {
+    let bare = title.strip_prefix(TICK);
+    (bare.unwrap_or(title), column.then_some(bare.is_some()))
+}
+
 /// How wide and high a frame of `lines` is.
 fn size_of(lines: &[(MenuItem, Value)], width_of: &dyn Fn(&str, FontId) -> f32) -> (f32, f32) {
-    let (body, small) = (FontId::proportional(kit::menu::TITLE_FONT), FontId::proportional(kit::menu::KEY_FONT));
+    let (body, small) = (FontId::proportional(kit::menu::TITLE_FONT), FontId::monospace(kit::menu::KEY_FONT));
     let (mut title_w, mut key_w) = (0.0f32, 0.0f32);
+    let column = ticks(lines);
+    let tick_w = if column { kit::menu::TICK_W } else { 0.0 };
     for (item, _) in lines {
         match item {
             MenuItem::Action { title, shortcut, .. } => {
-                title_w = title_w.max(width_of(title, body.clone()));
+                title_w = title_w.max(tick_w + width_of(ticked(title, column).0, body.clone()));
                 key_w = key_w.max(shortcut.as_deref().map_or(0.0, |key| width_of(key, small.clone())));
             }
             MenuItem::Sub { title, .. } => {
-                title_w = title_w.max(width_of(title, body.clone()));
+                title_w = title_w.max(tick_w + width_of(title, body.clone()));
                 key_w = key_w.max(width_of(kit::menu::MORE, body.clone()));
             }
-            MenuItem::Separator => {}
+            // A heading takes the width its lines give it.
+            MenuItem::Separator | MenuItem::Heading(_) => {}
         }
     }
-    let height =
-        2.0 * PAD + lines.iter().map(|(item, _)| if *item == MenuItem::Separator { SEPARATOR_H } else { ROW_H }).sum::<f32>();
+    let height = 2.0 * PAD + lines.iter().map(|(item, _)| height_of(item)).sum::<f32>();
     (kit::menu::width(title_w, key_w), height)
 }
 
@@ -1275,7 +1377,7 @@ fn rows_of(lines: &[(MenuItem, Value)], frame: Rect) -> Vec<Rect> {
     lines
         .iter()
         .map(|(item, _)| {
-            let h = if *item == MenuItem::Separator { SEPARATOR_H } else { ROW_H };
+            let h = height_of(item);
             top += h;
             Rect::from_min_size(pos2(frame.left(), top - h), vec2(frame.width(), h))
         })
@@ -1285,12 +1387,8 @@ fn rows_of(lines: &[(MenuItem, Value)], frame: Rect) -> Vec<Rect> {
 /// The lines the filter found in their rows; `selected` is lit.
 fn draw_found(painter: &egui::Painter, t: &crate::theme::Theme, found: &[Found], rows: &[Rect], selected: Option<usize>) {
     for (n, (found, row)) in found.iter().zip(rows).enumerate() {
-        let MenuItem::Action { id, title, shortcut, enabled } = &found.line.0 else { continue };
-        let column = matches!(*id, crate::lanes::TOGGLE_LANE | crate::layouts::CHOOSE);
-        let (title, tick) = match (column, title.strip_prefix(TICK)) {
-            (true, ticked) => (ticked.unwrap_or(title), Some(ticked.is_some())),
-            (false, _) => (title.as_str(), None),
-        };
+        let MenuItem::Action { title, shortcut, enabled, .. } = &found.line.0 else { continue };
+        let (title, tick) = ticked(title, true);
         let line = kit::menu::Line { title, key: shortcut.as_deref(), enabled: *enabled, tick };
         kit::menu::found(painter, t, *row, line, found.within, &found.hits, selected == Some(n));
     }
@@ -1305,23 +1403,19 @@ fn draw_lines(
     selected: Option<usize>,
     open: Option<usize>,
 ) {
+    let column = ticks(lines);
     for (n, ((item, _), row)) in lines.iter().zip(rows).enumerate() {
         let lit = selected == Some(n) || open == Some(n);
         match item {
             MenuItem::Separator => kit::menu::separator(painter, t, *row),
+            MenuItem::Heading(text) => kit::menu::heading(painter, t, *row, text),
             MenuItem::Sub { title, .. } => {
-                let line = kit::menu::Line { title, key: None, enabled: true, tick: None };
+                let line = kit::menu::Line { title, key: None, enabled: true, tick: column.then_some(false) };
                 kit::menu::line(painter, t, *row, line, lit);
                 kit::menu::more(painter, t, *row);
             }
-            MenuItem::Action { id, title, shortcut, enabled } => {
-                // The lines of the lanes and the layouts keep a column for the tick,
-                // ticked or not.
-                let column = matches!(*id, crate::lanes::TOGGLE_LANE | crate::layouts::CHOOSE);
-                let (title, tick) = match (column, title.strip_prefix(TICK)) {
-                    (true, ticked) => (ticked.unwrap_or(title), Some(ticked.is_some())),
-                    (false, _) => (title.as_str(), None),
-                };
+            MenuItem::Action { title, shortcut, enabled, .. } => {
+                let (title, tick) = ticked(title, column);
                 let line = kit::menu::Line { title, key: shortcut.as_deref(), enabled: *enabled, tick };
                 kit::menu::line(painter, t, *row, line, lit);
             }

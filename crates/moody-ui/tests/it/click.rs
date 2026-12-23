@@ -94,12 +94,28 @@ fn the_click_panel_shows_the_bars_of_the_click_region_and_a_drag_sets_a_bar_in_o
 }
 
 #[test]
-fn without_a_click_the_clicks_menu_line_says_how_to_get_one() {
+fn without_a_click_the_clicks_right_click_line_adds_one_that_is_off_and_opens_its_bars() {
     let mut rig = Rig::new("click-none");
-    rig.app.run_menu("click.panel");
+    let button = rig.app.layout().bar.click.center();
+    rig.right_click(button, NONE);
+    rig.choose("Edit the click per bar");
     rig.frame(vec![], NONE);
-    assert!(!rig.app.editor_shown());
-    assert!(rig.shows("there is no click yet: C adds a click track"));
+    assert!(rig.app.click_shown());
+    let mutes = |rig: &Rig| rig.tracks().iter().filter(|t| t.is_click()).map(|t| t.props.mute).collect::<Vec<_>>();
+    assert_eq!(mutes(&rig), [true], "the click stays off");
+    assert!(rig.shows("added a click that is off: C turns it on"));
+    // Its bars are set while it is off, and the button then turns that same click on.
+    rig.click(rig.click_cell(1, 1, 0.95), NONE);
+    assert_eq!(rig.click_panel().bar(1).unwrap().levels[1], 1.0);
+    rig.click(button, NONE);
+    assert_eq!(mutes(&rig), [false]);
+    assert_eq!(rig.pattern().bars.len(), 1);
+    // One undo step each: on, the bar, the click track.
+    for _ in 0..3 {
+        rig.app.run_menu("edit.undo");
+    }
+    rig.frame(vec![], NONE);
+    assert!(mutes(&rig).is_empty());
 }
 
 #[test]
@@ -117,6 +133,15 @@ fn a_double_click_on_a_click_region_opens_its_bars_in_the_editor_until_another_i
     let line = rig.texts_in(bars.zone);
     assert!(line.iter().any(|t| t.starts_with("Click · bars 1–")), "{line:?}");
     rig.look_at("bars", bars.zone);
+
+    // On macOS the line starts with the cross, elsewhere it ends with it.
+    rig.app.set_title_bar(true);
+    rig.frame(vec![], NONE);
+    let left = rig.click_panel();
+    assert!(left.close.right() < left.sounds[0].1.left() && left.close.left() < left.zone.left() + 10.0);
+    rig.look_at("bars-cross-left", left.zone.with_max_y(left.zone.top() + 40.0));
+    rig.app.set_title_bar(false);
+    rig.frame(vec![], NONE);
 
     // The cross at the line's end hides the Editor, as on a MIDI item.
     rig.click(bars.close.center(), NONE);

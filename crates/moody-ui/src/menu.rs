@@ -31,6 +31,8 @@ pub enum MenuItem {
         items: Vec<MenuItem>,
     },
     Separator,
+    /// What the lines under it are of; it cannot be chosen.
+    Heading(String),
 }
 
 impl MenuItem {
@@ -242,7 +244,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "‹",
             ],
             &["item.toggle_mute", "item.toggle_reverse", "item.rename", "item.set_timebase", crate::properties::PROPERTIES],
-            &["item.render_in_place", "inplace.cancel"],
+            &["item.render_in_place", "inplace.cancel", crate::tomidi::OPEN, "item.make_notes_midi"],
             &["item.add_midi"],
             &["item.delete"],
         ],
@@ -561,6 +563,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &[
                 "click.toggle",
                 "›Click",
+                "click.add_track",
                 "click.add_region",
                 "click.set_pattern",
                 "-",

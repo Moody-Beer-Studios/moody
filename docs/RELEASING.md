@@ -30,7 +30,11 @@ https://moody-beer-studios.github.io/. `tools/publish-site.sh` commits it there 
 ## Making a release
 
 1. Set the version in `Cargo.toml` (`[workspace.package] version`), give it a section in
-   `CHANGELOG.md` (`## 0.2.0`, then what changed), and merge.
+   `CHANGELOG.md` (`## 0.2.0`, then what changed). Check each line of that section against
+   `site/docs`: pull requests bring their own lines, and this is where a missed one is caught
+   before the tag, which the site is published from. Merge once CI is green on Linux, Windows
+   and macOS. This pull request runs on all three; most others ran on Linux alone, so it is
+   where a break elsewhere has to show at the latest.
 2. On master, tag it and push the tag: `git tag -a v0.2.0 -m "Moody 0.2.0" && git push origin
    v0.2.0`. A suffix (`v0.2.0-rc.1`, `v0.1.0-alpha.4`) makes a pre-release.
 3. The tag starts the Release workflow, which builds everything and makes a **draft** release
@@ -90,6 +94,13 @@ signature against the public key built into it (`crates/moody-update/src/key.hex
 not verify is thrown away. The file goes in when Moody quits: the `.app` is swapped on macOS, the
 setup runs silently on Windows (per user, no UAC), and a `~/.local` install is unpacked over on
 Linux; a `.deb`, the disk image or a folder Moody can't write only says that the version is out.
+
+The helper that swaps it must run before Moody quits: Moody waits for its word, and stays open and
+says why without it. On macOS it runs from inside the bundle, because the signature covers
+`Info.plist` and macOS kills a copy of the binary alone (up to 0.1.0-alpha.4, which is why those
+copies can't update themselves on a Mac). `packaging/macos/package.sh` tries a real update on
+the signed app (`moody --try-update FILE`), and fails the build when the app is not replaced.
+`packaging/windows/package.sh` does the same on CI with the setup it made.
 
 The release workflow signs the files with the secret `UPDATE_SIGNING_KEY` and refuses a release
 without it, or with a key that is not `key.hex`'s. The key pair is made once, on a Mac:

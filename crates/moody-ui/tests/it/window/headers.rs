@@ -436,8 +436,8 @@ fn a_track_given_no_input_has_no_r_no_input_and_no_monitor_and_is_never_armed() 
     rig.click(armed.input.unwrap().center(), NONE);
     let menu = rig.app.input_menu();
     // (The header under the menu is drawn too.)
-    assert_eq!(rig.texts_in(menu[0])[0], "No input");
-    assert_eq!(rig.texts_in(menu[1])[0], "Input 1");
+    assert!(rig.texts_in(menu[0]).iter().any(|t| t == "No input"));
+    assert!(rig.texts_in(menu[1]).iter().any(|t| t == "Input 1"));
     rig.click(menu[0].center(), NONE);
     assert!(rig.app.input_menu().is_empty());
     let props = rig.tracks()[0].props.clone();
@@ -666,10 +666,8 @@ fn a_lit_letter_under_the_pointer_is_lined_at_its_very_edge_and_covers_what_it_c
 }
 
 #[test]
-fn the_right_edge_of_the_headers_is_taken_hold_of_from_the_ruler_down_to_the_foot() {
+fn the_right_edge_of_the_headers_is_taken_hold_of_from_the_ruler_down_to_the_last_track() {
     let mut rig = Rig::with_tracks("header-edge-whole", &["a", "b", "c"]);
-    // A hidden track gives the track list its foot.
-    rig.on_track(2, "track.hide", serde_json::json!({}));
     let l = rig.app.layout();
     let tempo = l.tempo.height();
     assert!(tempo > 0.0 && l.ruler.height() > 0.0, "{l:?}");
@@ -679,7 +677,7 @@ fn the_right_edge_of_the_headers_is_taken_hold_of_from_the_ruler_down_to_the_foo
         ("on the Tempo lane's lower edge", l.tempo.bottom() - 2.0),
         ("beside a track", l.lanes.top() + rig.down(0, 0.5)),
         ("under the last track", l.lanes.top() + l.rows_height + 40.0),
-        ("beside the foot", l.lanes.bottom() - 4.0),
+        ("at the lanes' end", l.lanes.bottom() - 4.0),
     ];
     for (n, (place, y)) in places.into_iter().enumerate() {
         let (at, wide) = (pos2(rig.app.layout().lanes.left() - 2.0, y), 260.0 + 10.0 * n as f32);
@@ -694,10 +692,9 @@ fn the_right_edge_of_the_headers_is_taken_hold_of_from_the_ruler_down_to_the_foo
         rig.release(to, NONE);
         assert_eq!(rig.app.header_width(), wide, "{place}");
     }
-    // Nothing else answered: the Tempo lane is as high, every lane is shown, the hidden
-    // track is hidden still.
+    // Nothing else answered: the Tempo lane is as high, every lane and track is shown.
     let after = rig.app.layout();
-    assert_eq!((after.tempo.height(), after.lane_eyes.len(), rig.app.layout().headers.len()), (tempo, l.lane_eyes.len(), 2));
+    assert_eq!((after.tempo.height(), after.lane_eyes.len(), rig.app.layout().headers.len()), (tempo, l.lane_eyes.len(), 3));
     // Escape and the double click, beside the ruler.
     let at = pos2(after.lanes.left() - 2.0, after.ruler.center().y);
     let was = rig.app.header_width();

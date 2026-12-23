@@ -1,7 +1,7 @@
 //! Which tracks are shown, as the window offers it (T-8, T-10): a palette line and a View
 //! menu line per visibility set, with its key (`⌃1…9`, the set's place); the hidden tracks
 //! and the sets to choose from where an action asks for one. The state and the actions are
-//! moody-core's (`visibility.rs`); the foot of the track list is `timeline/foot.rs`.
+//! moody-core's (`visibility.rs`); the track list is `tracklist.rs`.
 
 use crate::app::App;
 use crate::commands::Entry;

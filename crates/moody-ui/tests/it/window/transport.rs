@@ -51,7 +51,7 @@ fn r_always_has_a_track_to_record_on_and_the_header_picks_its_input() {
     assert_eq!(input(&rig), None);
     rig.click(label, NONE);
     let rows = rig.app.input_menu();
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 5);
     rig.click(rows[2].center(), NONE);
     assert_eq!(input(&rig), Some((2, 1)));
     assert!(rig.app.input_menu().is_empty(), "choosing closes the menu");
@@ -808,20 +808,15 @@ fn the_monitoring_setting_takes_only_its_two_modes() {
 
 /// The start is counted to the first frame shown after the project and the audio output
 /// were opened, not to the first frame's beginning: the window once said 2 ms for a start
-/// that stayed blank far longer. It is told in the settings window's Audio.
+/// that stayed blank far longer.
 #[test]
 fn the_start_is_measured_to_the_first_frame_shown_after_opening() {
-    let mut rig = Rig::new("startup-steps");
+    let rig = Rig::new("startup-steps");
     let steps: Vec<&str> = rig.app.startup().iter().map(|s| s.0).collect();
     assert_eq!(steps, ["window", "settings", "first frame", "project", "audio", "built", "shown"]);
     let times: Vec<f32> = rig.app.startup().iter().map(|s| s.1).collect();
     assert!(times.windows(2).all(|w| w[0] <= w[1]), "{times:?}");
-    let shown = format!("start {:.0} ms", times[6]);
     assert!(!rig.texts().iter().any(|t| t.1.contains("start ")), "the status line does not say it");
-    rig.app.run_menu("audio.panel");
-    rig.frame(vec![], NONE);
-    let told = rig.settings_row("audio.now.window").value;
-    assert!(told.ends_with(&shown), "the settings window says {shown}: {told}");
 }
 
 #[test]
@@ -919,27 +914,4 @@ fn a_recording_stopped_just_after_the_loop_went_round_keeps_the_pass_it_ended() 
         let take = rig.tracks()[0].lanes[1].items[0].clone();
         assert!(!take.mute && (take.start - 1.5).abs() < 0.02 && take.end() > 2.95, "{:?} {}", rig.shape(0), rig.app.message());
     }
-}
-
-#[test]
-fn r_refuses_an_input_the_device_does_not_have_before_anything_is_played() {
-    // A track set up on an eight channel interface, opened with a microphone alone.
-    let devices = vec![moody_engine::SimSpec::new("Microphone", 2, 1)];
-    let paths = vec![flat("record-lacking.wav", 0.1)];
-    let drive = Some(moody_engine::Drive::Stepped);
-    let mut rig = Rig::open_full("record-lacking", paths, None, None, drive, Some(devices));
-    rig.arm(0, 5);
-    let name = rig.track_names()[0].clone();
-    rig.app.session_mut().view_mut().range = Some((1.0, 2.0));
-    rig.frame(vec![], NONE);
-    rig.key(Key::L, NONE);
-    rig.key(Key::R, NONE);
-    assert!(!rig.app.recording() && !rig.app.playing());
-    let says = format!("cannot record: “{name}” records Input 5, and Microphone has 1 input: choose another input or device");
-    assert_eq!(rig.app.message(), says);
-    // With an input there is, it records.
-    rig.toggle_arm(0);
-    rig.arm(0, 1);
-    rig.key(Key::R, NONE);
-    assert!(rig.app.recording(), "{}", rig.app.message());
 }

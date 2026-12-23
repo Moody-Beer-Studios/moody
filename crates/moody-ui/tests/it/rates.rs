@@ -83,8 +83,8 @@ fn a_take_after_the_input_changed_to_another_rate_is_as_loud_as_its_meter_and_pl
     rig.frame(vec![], NONE);
     rig.settings_choose("audio.input", "Jam");
     assert_eq!(rig.app.devices_chosen().input.as_deref(), Some("Jam"));
-    let from = rig.settings_row("audio.now.input").value;
-    assert!(from.starts_with("Jam · 44.1 kHz · 1 input · "), "{from}");
+    let from = rig.settings_says("audio.input");
+    assert!(from.contains(&"44.1 kHz · 1 input".to_string()), "{from:?}");
     rig.key(Key::Escape, NONE);
     // The status line says the input's rate, as it is not the output's.
     let input = rig.app.layout().status_input.expect("the status line says the input");

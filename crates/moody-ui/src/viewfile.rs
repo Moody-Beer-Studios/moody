@@ -79,22 +79,48 @@ pub(crate) struct ViewState {
     pub editors: Vec<FxPlace>,
 }
 
+/// Where a window of the system's is on the screen, if that is known, and how big.
+type OwnPlace = (Option<(f64, f64)>, (f64, f64));
+
 /// An fx's window that was open, and where.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FxPlace {
     pub fx: FxId,
     pub pos: Option<(f64, f64)>,
+    /// A pedal board's window of its own: where it is on the screen, if that is known, and
+    /// how big. `pos` is where a built-in's is inside the main window.
+    pub own: Option<OwnPlace>,
+}
+
+/// The two numbers under `key`.
+fn pair(value: &Value, key: &str) -> Option<(f64, f64)> {
+    let list = value.get(key)?.as_array()?;
+    Some((list.first()?.as_f64()?, list.get(1)?.as_f64()?))
+}
+
+/// A place on the screens, and a window's size, that can be.
+fn place(value: &Value, key: &str) -> Option<(f64, f64)> {
+    pair(value, key).filter(|(x, y)| x.abs() <= 1e6 && y.abs() <= 1e6)
+}
+
+fn size(value: &Value, key: &str) -> Option<(f64, f64)> {
+    pair(value, key).filter(|(w, h)| (100.0..=20_000.0).contains(w) && (100.0..=20_000.0).contains(h))
 }
 
 impl FxPlace {
     fn read(value: &Value) -> Option<FxPlace> {
         let fx = value.get("fx")?.as_str()?.parse().ok()?;
-        let pos = value.get("pos").and_then(Value::as_array).and_then(|p| Some((p.first()?.as_f64()?, p.get(1)?.as_f64()?)));
-        Some(FxPlace { fx, pos: pos.filter(|(x, y)| x.abs() <= 1e6 && y.abs() <= 1e6) })
+        let own = size(value, "own_size").map(|size| (place(value, "own_pos"), size));
+        Some(FxPlace { fx, pos: place(value, "pos"), own })
     }
 
     fn json(&self) -> Value {
-        json!({ "fx": self.fx.to_string(), "pos": self.pos.map(|(x, y)| [x, y]) })
+        let mut json = json!({ "fx": self.fx.to_string(), "pos": self.pos.map(|(x, y)| [x, y]) });
+        if let Some((pos, size)) = self.own {
+            json["own_pos"] = json!(pos.map(|(x, y)| [x, y]));
+            json["own_size"] = json!([size.0, size.1]);
+        }
+        json
     }
 }
 
@@ -126,16 +152,11 @@ impl PanelWindow {
     }
 
     fn read(value: &Value) -> Option<PanelWindow> {
-        let pair = |key: &str| {
-            let list = value.get(key)?.as_array()?;
-            Some((list.first()?.as_f64()?, list.get(1)?.as_f64()?))
-        };
-        let size = pair("size").filter(|(w, h)| (100.0..=20_000.0).contains(w) && (100.0..=20_000.0).contains(h))?;
-        let pos = pair("pos").filter(|(x, y)| x.abs() <= 1e6 && y.abs() <= 1e6);
+        let size = size(value, "size")?;
         Some(PanelWindow {
             panel: value.get("panel")?.as_str()?.to_string(),
             open: value.get("open").and_then(Value::as_bool).unwrap_or(false),
-            pos,
+            pos: place(value, "pos"),
             size,
         })
     }
@@ -395,8 +416,15 @@ mod tests {
             comment_filter: "all".into(),
             comments_hidden: true,
             comments_read: [(ConversationId::new(), EventId::new())].into(),
-            fx_windows: vec![FxPlace { fx: FxId::new(), pos: Some((40.0, 60.0)) }],
-            editors: vec![FxPlace { fx: FxId::new(), pos: Some((-300.0, 200.0)) }, FxPlace { fx: FxId::new(), pos: None }],
+            fx_windows: vec![FxPlace {
+                fx: FxId::new(),
+                pos: Some((40.0, 60.0)),
+                own: Some((Some((-900.0, 20.0)), (800.0, 500.0))),
+            }],
+            editors: vec![
+                FxPlace { fx: FxId::new(), pos: Some((-300.0, 200.0)), own: None },
+                FxPlace { fx: FxId::new(), pos: None, own: None },
+            ],
         };
         view.write(&file);
         assert_eq!(ViewState::read(&file), Some(view.clone()));

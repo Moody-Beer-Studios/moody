@@ -297,3 +297,58 @@ fn the_input_chosen_is_opened_and_the_devices_cannot_change_while_recording() {
     let _ = engine.finish();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_test_sound_plays_softly_on_each_output_in_turn_past_a_muted_monitor() {
+    let mut engine = Doc::new().engine("Quad");
+    engine.set_listen(Listen { gain: 0.0, ..Listen::default() });
+    engine.test_sound(true).unwrap();
+    assert!(engine.testing_sound());
+    let turn = moody_engine::TEST_SECS;
+    for output in 0..4 {
+        engine.take_output_peaks();
+        let heard = engine.advance_heard_all(turn);
+        let heard = peaks(&heard, 4);
+        for (n, peak) in heard.iter().enumerate() {
+            let wanted = if n == output { 0.1 } else { 0.0 };
+            assert!((peak - wanted).abs() < 1e-3, "output {output}: {heard:?}");
+        }
+        let metered = engine.take_output_peaks();
+        assert_eq!(metered.len(), 4);
+        assert!((metered[output] - 0.1).abs() < 1e-3, "{metered:?}");
+    }
+    assert!(!engine.testing_sound(), "it ends after the last output");
+    assert!(peaks(&engine.advance_heard_all(0.5), 4).iter().all(|p| *p == 0.0));
+    // Stopped halfway, it is silent at once.
+    engine.test_sound(true).unwrap();
+    engine.advance(0.1);
+    engine.test_sound(false).unwrap();
+    assert!(peaks(&engine.advance_heard_all(0.5), 4).iter().all(|p| *p == 0.0));
+}
+
+#[test]
+fn the_test_sound_is_refused_while_recording_and_stops_when_one_starts() {
+    let mut engine = Doc::new().engine("Speakers");
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("test-sound-recording.wav");
+    engine.test_sound(true).unwrap();
+    engine.advance(0.1);
+    engine.record(vec![moody_engine::TakeSpec { path, first: 0, count: 1 }]).unwrap();
+    assert!(!engine.testing_sound());
+    assert!(peaks(&engine.advance_heard(0.5), 2).iter().all(|p| *p == 0.0));
+    assert!(engine.test_sound(true).is_err());
+    engine.finish();
+    engine.test_sound(true).unwrap();
+}
+
+#[test]
+fn the_round_trip_the_devices_report_is_known_while_both_are_open() {
+    let mut engine = Doc::new().engine("Speakers");
+    engine.advance(0.1);
+    assert_eq!(engine.reported_round_trip(), None, "the input is closed");
+    engine.open_input().unwrap();
+    engine.advance(0.1);
+    let reported = engine.reported_round_trip().unwrap();
+    assert!((reported - 0.012).abs() < 1e-9, "7 ms out and 5 ms in: {reported}");
+    engine.close_input();
+    assert_eq!(engine.reported_round_trip(), None);
+}
