@@ -33,6 +33,8 @@ A few things that keep the code the way it is:
   reason, in the root `Cargo.toml`, and must not be copyleft (see `deny.toml`).
 - Window changes come with a window test (`crates/moody-ui/tests/it`), engine changes with an
   engine test. Tests never open a real audio device.
+- A change people will notice comes with its lines in the docs (`site/docs`, plain HTML). If
+  you're not sure where they go, say so in the pull request and I'll help.
 - British spelling, terse comments that say why, test names that are sentences.
 - `rustfmt.toml` sets the line width to 130.
 

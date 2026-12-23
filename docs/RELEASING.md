@@ -27,7 +27,9 @@ https://moody-beer-studios.github.io/. `tools/publish-site.sh` commits it there 
 ## Making a release
 
 1. Set the version in `Cargo.toml` (`[workspace.package] version`), give it a section in
-   `CHANGELOG.md` (`## 0.2.0`, then what changed), and merge.
+   `CHANGELOG.md` (`## 0.2.0`, then what changed), and merge. Check each line of that section
+   against `site/docs`: pull requests bring their own lines, and this is where a missed one is
+   caught before the tag, which the site is published from.
 2. On master, tag it and push the tag: `git tag -a v0.2.0 -m "Moody 0.2.0" && git push origin
    v0.2.0`. A suffix (`v0.2.0-rc.1`, `v0.1.0-alpha.4`) makes a pre-release.
 3. The tag starts the Release workflow, which builds everything and makes a **draft** release

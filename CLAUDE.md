@@ -80,6 +80,25 @@ from the list.
   assert, the mock's state that shows it).
 - Where `details/<id>.md` and the app disagree, say so in the report instead of picking one.
 
+## The user docs
+
+`site/docs/` is what people who use Moody read: a page per job, published with each release.
+**A change that someone using Moody would notice updates these pages in the same pull request**:
+a new feature, a changed key, menu line, setting or default, something removed, a limit that is
+gone. A change that needs none (inside the code, a fix that makes the app do what the docs
+already say) says so in the pull request in one line.
+
+- Search all the pages for what changed (`grep -rn … site/`), not only the page you would
+  expect: a sentence that is now wrong is worse than one that is missing.
+- Write short and plain, in Beer's first person where someone speaks, with the names the app
+  shows. Describe what is built, never a proposal.
+- `tools/site.sh` makes the pictures in `site/img` and the tables in `keys.html` from the app: run
+  it when a key, a gesture or something in a picture changed, and look at what it wrote. The
+  live windows are a copy of the design page's mock (`site/demo/README.md`).
+- Look at the page (`python3 -m http.server -d site 8000`).
+- The site is published from the release's commit (`docs/RELEASING.md`), so master's pages may
+  describe what the next release brings.
+
 ## Tests
 
 `tools/check.sh` runs what runs before every commit: `cargo fmt --all --check`, `cargo deny

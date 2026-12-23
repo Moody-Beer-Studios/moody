@@ -30,7 +30,7 @@
 <p class="lead">Moody opens on an empty idea that is already saving itself. Press <kbd>R</kbd> and you are recording.</p>
 
 <h2>Getting it</h2>
-<p>Download the file for your system from the <a href="https://github.com/Moody-Beer-Studios/moody/releases/latest">latest release</a>.</p>
+<p>Download the file for your system from the <a href="https://github.com/Moody-Beer-Studios/moody/releases">newest release</a>.</p>
 <table>
 <thead><tr><th>System</th><th>File</th><th>To install</th></tr></thead>
 <tbody>
@@ -48,10 +48,11 @@
 <p>The window is one piece. Along the top are the transport, the position, the tempo and signature, and the snap. Under it are the song's own lanes (sections, signature, tempo), then the tracks: headers on the left, what they play on the right. The lower part of the window holds one panel at a time when you open one: the Mixer (<kbd>⌘1</kbd>), the Editor (<kbd>⌘2</kbd>), Render (<kbd>⌘3</kbd>) or Arrangements (<kbd>⌘4</kbd>). The status line at the bottom says what the last action did and what device is playing.</p>
 
 <h2>The audio device</h2>
-<p>Moody plays through the system's default output until you choose another. Open Settings with <kbd>⌘,</kbd> and go to <em>Audio</em>, or click the device's name at the right of the status line. There you choose the output and the input, the sample rate and the buffer size; each is remembered for that device.</p>
-<figure><img src="../img/settings.png" alt="The settings window open on Audio: the device playing, its load, and the output, input, sample rate, buffer and latency lines" width="2160" height="1350"><figcaption>Settings, on Audio.</figcaption></figure>
+<p>Moody plays through the system's default output until you choose another. Open Settings with <kbd>⌘,</kbd> and go to <em>Audio</em>, or click the device's name at the right of the status line. There you choose the output and the input, the sample rate and the buffer size; each is remembered for that device. The meters show what comes in and goes out: <em>Check the levels</em> opens the input to look before you record, and <em>Test sound</em> plays a short sound on each output.</p>
+<p>A smaller buffer means less delay between playing and hearing yourself through Moody, but more work for the computer. The page says how long that delay is, how hard your computer works, and whether the sound dropped out. If it did, take a larger buffer.</p>
+<figure><img src="../img/settings.png" alt="The settings window open on Audio: the output and input with their meters, the sample rate, the buffer sizes, the delay, the load and the round trip" width="2160" height="1350"><figcaption>Settings, on Audio.</figcaption></figure>
 <p>You can change the device, or its rate, with a song open. Nothing changes pitch and nothing moves. If the device goes away (a cable pulled), playback stops where it was, the song stays open, and Moody picks the device up again when it is back. It never starts playing by itself.</p>
-<p>Once, with an interface, measure the round trip so recordings land where you played them: <em>Measure round-trip latency</em> (<kbd>⇧⌘L</kbd>). It plays short bursts of noise and needs a cable from an output to an input, or a microphone near the speakers.</p>
+<p>Moody moves a recording back by the delay your devices report, so it lands where you played it. Not every interface reports the right number, so measure it once: <em>Measure round-trip latency</em> (<kbd>⇧⌘L</kbd>). It plays short bursts of noise and needs a cable from an output to an input, or a microphone near the speakers.</p>
 
 <h2>Projects</h2>
 <p>A project is a folder: the song's document, its recordings in <code>audio/</code>, and Moody's own state in <code>.moody/</code>. Moody never writes files next to audio you brought in from elsewhere.</p>
@@ -60,6 +61,7 @@
 <li><kbd>⌘S</kbd> on an idea asks where to keep it and moves the whole folder there. After that, Moody saves as you go.</li>
 <li><kbd>⌥⌘S</kbd> saves the project as the next numbered copy beside it, and carries on in the copy; the one before stays as it was.</li>
 <li>Drop audio or MIDI files on the window, or use File › Import…, to bring them in.</li>
+<li><kbd>⌘O</kbd> opens a REAPER project too: see <a href="reaper.html">Coming from REAPER</a>.</li>
 </ul>
 <p>What Moody does at a start without a project is a setting (Settings › Files): a new idea (the default), the project you had open last, the recent projects, or a template.</p>
 
@@ -68,6 +70,8 @@
 
 <h2>Updates</h2>
 <p>On the first start Moody asks whether it may check for new versions. If you say yes, it asks GitHub at most once a day, downloads a new version in the background and tells you in the window; it installs when you restart. After an update, a window says what changed; Help › <em>What’s changed</em> shows it again. Settings › Updates turns any of this off.</p>
+<p>On a Mac, alpha.4 and older can't install an update themselves. Download the newest version once, quit Moody and drag it to Applications over the old one.</p>
+<p>Your songs keep their sound after an update. A song remembers which version of each built-in effect, instrument and of the stretching it was made with. When one of them gets a better sound later, the song keeps the old one until you choose the new one. An older Moody can't always open a song saved in a newer one, so if you share songs with someone, update together.</p>
 <p class="next"><a href="./">← The docs</a><a href="recording.html">Recording, takes and comping →</a></p>
 </main>
 </div>
