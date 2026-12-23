@@ -169,12 +169,18 @@ pub(crate) fn separator(painter: &Painter, t: &Theme, row: Rect) {
 /// A heading over a group of lines, or over the whole menu, saying what it is of: small,
 /// in spaced capitals, no wider than the row.
 pub(crate) fn heading(painter: &Painter, t: &Theme, row: Rect, text: &str) {
-    let mut format = egui::TextFormat::simple(FontId::proportional(HEADING_FONT), t.faint);
+    heading_at(painter, row.shrink2(vec2(TEXT_PAD, 0.0)), text, t.faint);
+}
+
+/// The same heading over a group anywhere else, in a panel or a window: from the left of
+/// `rect`, in its middle, no wider than it.
+pub(crate) fn heading_at(painter: &Painter, rect: Rect, text: &str, ink: egui::Color32) {
+    let mut format = egui::TextFormat::simple(FontId::proportional(HEADING_FONT), ink);
     format.extra_letter_spacing = HEADING_SPACE;
     let mut job = egui::text::LayoutJob::single_section(text.to_uppercase(), format);
-    job.wrap = egui::text::TextWrapping::truncate_at_width(row.width() - 2.0 * TEXT_PAD);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width());
     let galley = painter.layout_job(job);
-    painter.galley(pos2(row.left() + TEXT_PAD, row.center().y - galley.size().y * 0.5), galley, t.faint);
+    painter.galley(pos2(rect.left(), rect.center().y - galley.size().y * 0.5), galley, ink);
 }
 
 /// The room a menu's filter takes at its top: a line, and a gap under it.

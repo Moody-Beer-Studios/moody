@@ -43,7 +43,7 @@ pub(crate) const STRIP_W: f32 = 88.0;
 const GAP: f32 = 4.0;
 /// How far a folder's group reaches out around its strips, per level of nesting.
 const PAD: f32 = 4.0;
-const ROW_H: f32 = 18.0;
+const ROW_H: f32 = 20.0;
 /// The pan's knob, centred on the strip.
 const PAN_H: f32 = crate::kit::knob::Knob::Strip.height();
 const PAN_W: f32 = crate::kit::knob::Knob::Strip.width();

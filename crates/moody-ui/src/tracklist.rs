@@ -468,7 +468,7 @@ impl App {
         // The title: what it is, and how many tracks there are and are hidden.
         let project = self.session.project();
         let mid = layout.title.center().y;
-        painter.text(pos2(rect.left() + 10.0, mid), Align2::LEFT_CENTER, "Tracks", FontId::proportional(14.0), t.text);
+        painter.text(pos2(rect.left() + 10.0, mid), Align2::LEFT_CENTER, "Tracks", crate::kit::font::bold(14.0), t.text);
         // Of all tracks, whatever the filter leaves.
         let hidden = self.session.view().hidden_tracks(project).len();
         let count = match (project.tracks_flat().len(), hidden) {
@@ -493,11 +493,10 @@ impl App {
         let text = (at, FontId::proportional(12.0));
         crate::kit::value::filter_at(&clip, t, field, crate::kit::value::LIST_R, filter, state(field), "Filter tracks", text);
         // The headings, over the global lanes and over the tracks with the eye's column.
-        let small = FontId::proportional(10.0);
         let eye_x = rect.right() - PAD - EYE.x * 0.5;
-        for (head, says) in [(layout.lanes_heading, "GLOBAL LANES"), (layout.heading, "TRACK")] {
+        for (head, says) in [(layout.lanes_heading, "Global lanes"), (layout.heading, "Track")] {
             painter.hline(head.x_range(), head.top(), Stroke::new(1.0, t.line));
-            painter.text(pos2(head.left() + 10.0, head.center().y), Align2::LEFT_CENTER, says, small.clone(), t.faint);
+            crate::kit::menu::heading_at(&painter, head.with_min_x(head.left() + 10.0), says, t.faint);
             Icon::Eye.draw(&painter, pos2(eye_x, head.center().y), 12.0, t.faint);
         }
         let head = layout.heading;

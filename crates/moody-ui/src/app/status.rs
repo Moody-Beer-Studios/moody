@@ -114,23 +114,24 @@ impl App {
 
         // The two panels of the lower zone: that they are there, and which is shown.
         let mut x = line.left() + status::EDGE;
-        let panels = [(Lower::Mixer, "Mixer", "view.toggle_mixer"), (Lower::Editor, "Editor", "view.toggle_editor")];
-        for (n, (lower, name, command)) in panels.into_iter().enumerate() {
-            let rect = egui::Rect::from_min_size(
-                egui::pos2(x, y - crate::panel::BUTTON_H / 2.0),
-                egui::vec2(46.0, crate::panel::BUTTON_H),
-            );
+        let panels = [
+            (Lower::Mixer, Icon::Mixer, "mixer", "view.toggle_mixer"),
+            (Lower::Editor, Icon::Editor, "editor", "view.toggle_editor"),
+        ];
+        for (n, (lower, icon, name, command)) in panels.into_iter().enumerate() {
+            let rect = egui::Rect::from_min_size(egui::pos2(x, y - status::PIECE_H / 2.0), egui::vec2(22.0, status::PIECE_H));
             x = rect.right() + 1.0;
             let shown = self.panel_shown(lower);
-            crate::kit::button::text(&painter, &t, rect, name, crate::kit::State::hovered(rect, pointer.over), shown);
+            let state = crate::kit::State::at(rect, pointer.over, pointer.down);
+            crate::kit::button::icon(&painter, rect, icon, t.icon_button(state, shown.then_some(t.accent)));
             // A dot: the panel lives in a window of its own.
             if self.out.of(lower).is_some() {
                 let ink = if shown { t.accent } else { t.dim };
-                painter.circle_filled(egui::pos2(rect.right() - 4.5, rect.top() + 4.5), 1.6, ink);
+                painter.circle_filled(egui::pos2(rect.right() - 3.0, rect.top() + 3.0), 2.0, ink);
             }
             self.status_panels[n] = Some(rect);
             let key = self.key_label(command);
-            let tip = format!("Show or hide the {}", name.to_lowercase());
+            let tip = format!("Show or hide the {}", name);
             crate::kit::tooltip(ui, &t, &pointer, rect, (&tip, key.as_deref(), command));
             if pointer.press().is_some_and(|p| rect.contains(p)) {
                 self.did(places::STATUS_PANEL, Kind::Click);
