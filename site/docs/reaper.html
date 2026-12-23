@@ -43,10 +43,10 @@
 <p>REAPER and Moody give the modifier keys different jobs on a drag. Settings › Timeline › <em>Modifiers on drags</em> set to <code>reaper</code> gives REAPER's: <kbd>⇧</kbd> not snapped, <kbd>⌘</kbd> copies, <kbd>⌥</kbd> slips the audio inside an item.</p>
 
 <h2>Your projects</h2>
-<p>A REAPER project becomes a Moody project from a terminal:</p>
-<p><code>moody import-reaper SONG.rpp</code></p>
-<p>On a Mac the <code>moody</code> program is inside the app: <code>/Applications/Moody.app/Contents/MacOS/moody</code>. It makes a Moody project beside the <code>.rpp</code> (or in a folder you name after it) with the tracks and folders, the items with their takes and lanes, fades, play rates and stretch markers, the mix with its sends and effects and their settings, the tempo map, markers and regions, MIDI, and frozen tracks. The audio stays where REAPER keeps it, and REAPER's project is only read. Whatever did not come across is listed in <code>reaper-import.txt</code> in the new project.</p>
-<p>REAPER's own fades come across with their own curves, so a song sounds the same in Moody as it did. Opening a REAPER project from the window itself is not there yet.</p>
+<p>Open the <code>.rpp</code> with <kbd>⌘O</kbd>, or drop it on the window. Moody makes its own project in a folder beside it and opens that, with the tracks and folders, the items with their takes and lanes, fades, play rates and stretch markers, the mix with its sends and effects and their settings, the tempo map, markers and regions, MIDI, and frozen tracks. The audio stays where REAPER keeps it, and REAPER's project is only read. Whatever did not come across is listed in <code>reaper-import.txt</code> in the new project.</p>
+<p>Open the same <code>.rpp</code> again and you get the Moody project you already made from it, with everything you did in it. To bring it over afresh, move that folder away first.</p>
+<p>REAPER's own fades come across with their own curves, so a song sounds the same in Moody as it did.</p>
+<p>It also works from a terminal: <code>moody import-reaper SONG.rpp</code>, with a folder after it if you want the project somewhere else. On a Mac the <code>moody</code> program is inside the app: <code>/Applications/Moody.app/Contents/MacOS/moody</code>.</p>
 <p class="next"><a href="keys.html">← Keys and the pointer</a><a href="settings.html">Settings, logs and reports →</a></p>
 </main>
 </div>
