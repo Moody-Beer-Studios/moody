@@ -43,6 +43,7 @@ pub mod synth;
 pub mod tape;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod text;
 pub mod tremolo;
 pub mod tuner;
 pub mod utility;
@@ -51,6 +52,7 @@ pub mod vibrato;
 pub mod wah;
 
 pub use readout::Readout;
+pub use text::{NOTE_NAMES, db_text, hz_text, note_name, note_of};
 pub use versions::{Version, newest, versions};
 
 use std::sync::Arc;

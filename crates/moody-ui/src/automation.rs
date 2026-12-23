@@ -157,12 +157,12 @@ impl App {
                 if let Some((desc, _)) =
                     slot.as_ref().filter(|s| moody_core::board::is_board(s)).and_then(|s| moody_core::board::value(s, param))
                 {
-                    return crate::fxview::param_text("board", desc, v);
+                    return desc.text("board", v);
                 }
                 match slot.as_ref().map(|s| &s.kind) {
                     Some(FxKind::Builtin { name, version, .. }) => {
                         match builtin_at(name, *version).and_then(|b| b.param(param)) {
-                            Some(desc) => crate::fxview::param_text(name, desc, v),
+                            Some(desc) => desc.text(name, v),
                             None => format!("{v:.2}"),
                         }
                     }
@@ -240,12 +240,12 @@ impl App {
                 if let Some((desc, _)) =
                     slot.as_ref().filter(|s| moody_core::board::is_board(s)).and_then(|s| moody_core::board::value(s, param))
                 {
-                    return crate::fxview::parse_value(desc, &text);
+                    return desc.parse(&text);
                 }
                 match slot.as_ref().map(|s| &s.kind) {
                     Some(FxKind::Builtin { name, version, .. }) => {
                         match builtin_at(name, *version).and_then(|b| b.param(param)) {
-                            Some(desc) => crate::fxview::parse_value(desc, &text),
+                            Some(desc) => desc.parse(&text),
                             None => number(&text),
                         }
                     }

@@ -704,7 +704,7 @@ impl App {
                 });
                 if let Some((name, value)) = value {
                     self.does(Kind::Click);
-                    let text = fxview::param_text(name, &desc, value).replace('−', "-");
+                    let text = desc.text(name, value).replace('−', "-");
                     let track = self.find_fx(fx).and_then(|(track, _)| track);
                     self.mixer.edit = Some(LevelEdit { track, text: TextField::selected(text), param: Some((fx, desc)) });
                 }

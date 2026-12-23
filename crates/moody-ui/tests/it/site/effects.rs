@@ -591,7 +591,7 @@ fn range(builtin: &str, p: &ParamDesc) -> String {
         }
         Unit::Choice(names) => names.join(", "),
         _ => {
-            let end = |v: f64| match moody_ui::param_is_off(builtin, p, v) {
+            let end = |v: f64| match p.is_off(builtin, v) {
                 true => format!("{} (off)", shown(p, v)),
                 false => shown(p, v),
             };
@@ -638,7 +638,7 @@ fn effect_tables() {
                 Some((key, Some(n))) => {
                     let p = wanted.remove(n).1;
                     let builtin = key.split('/').next().unwrap();
-                    let starts = match moody_ui::param_is_off(builtin, p, p.default) {
+                    let starts = match p.is_off(builtin, p.default) {
                         true => "off".into(),
                         false => shown(p, p.default),
                     };

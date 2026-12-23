@@ -120,13 +120,7 @@ pub(crate) const GESTURES: &[&str] = &[
 
 /// A level as the strips show it.
 pub(crate) fn db_text(db: f64) -> String {
-    if db <= FLOOR_DB + 1e-6 {
-        "−∞".into()
-    } else if db.abs() < 0.05 {
-        "0.0".into()
-    } else {
-        format!("{db:+.1}").replace('-', "−")
-    }
+    if db <= FLOOR_DB + 1e-6 { "−∞".into() } else { moody_dsp::fx::db_text(db) }
 }
 
 /// A level as typed: a number of dB ("-3", "−3,5 dB"), or "-inf" / "−∞" for silence.
@@ -1339,7 +1333,7 @@ impl App {
             return;
         }
         if let Some((fx, desc)) = edit.param {
-            match fxview::parse_value(&desc, edit.text.text()) {
+            match &desc.parse(edit.text.text()) {
                 Some(value) => self.act("fx.set_param", json!({ "fx": fx.to_string(), "param": desc.name, "value": value })),
                 None => self.message = format!("not a value for {}: \"{}\"", desc.title, edit.text.text()),
             }
