@@ -586,13 +586,11 @@ impl App {
         let version = self.version_of(layout.fx, At::Window).zip(layout.version);
         let version_w = version.map_or(0.0, |(_, r)| r.width() + 2.0);
         let title = super::fx_title(self, layout.fx).unwrap_or_else(|| slot.kind.name().to_string());
-        let mut chip_w = crate::kit::button::track_chip_width(painter, &owner, colour.is_some());
-        if version.is_some() {
-            // In a narrow window the chip gives way to the name and its version.
-            let whole = painter.layout_no_wrap(title.clone(), FontId::proportional(12.0), t.text).size().x;
-            let taken = NAME_PAD + whole + ARROW_W + version_w + 6.0;
-            chip_w = chip_w.min((end - left - taken).max(CHIP_LEAST));
-        }
+        // In a narrow window the chip gives way to the name and its version.
+        let whole = painter.layout_no_wrap(title.clone(), FontId::proportional(12.0), t.text).size().x;
+        let taken = NAME_PAD + whole + ARROW_W + version_w + 6.0;
+        let chip_w = crate::kit::button::track_chip_width(painter, &owner, colour.is_some());
+        let chip_w = chip_w.min((end - left - taken).max(CHIP_LEAST));
         let chip_h = crate::kit::button::TRACK_CHIP_H.min(layout.bar.height() - 2.0);
         let chip = Rect::from_min_size(pos2(end - chip_w, layout.bar.center().y - chip_h * 0.5), vec2(chip_w, chip_h));
         crate::kit::button::track_chip(painter, &t, chip, &owner, colour);
