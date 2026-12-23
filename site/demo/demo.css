@@ -10,6 +10,9 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
 .big-pad .win .lbody.tpbody > canvas#tppad, .big-pad .win .lbody.tpbody > canvas#tnpad { width: 400px; }
 .big-pad .win .tpside { display: none; }
 
+/* Outlined while a range is selected, which R would punch into. */
+.win .b.rec.punch { box-shadow: inset 0 0 0 1px var(--armed); }
+
 /* Narrower than the app would be. */
 .strip .send { white-space: nowrap; overflow: hidden; }
 .big-pad .win .lhead h5, .big-pad .win .lhead .sub { display: none; }
