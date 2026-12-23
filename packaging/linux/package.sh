@@ -50,7 +50,7 @@ Depends: libc6 (>= 2.35), libasound2t64 | libasound2
 Recommends: libvulkan1 | libgl1
 Section: sound
 Priority: optional
-Homepage: https://github.com/berendkleinhaneveld/moody
+Homepage: https://github.com/Moody-Beer-Studios/moody
 Description: Record, arrange and mix music
  Moody is a digital audio workstation: it records audio and MIDI, edits takes and comps,
  hosts CLAP and VST3 plug-ins and renders mixes and stems.

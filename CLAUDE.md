@@ -117,6 +117,7 @@ slashes, a new symbol character, which Windows may have no font for), start all 
 `gh workflow run ci.yml --ref <branch>`, or where only `gh api` works, `gh api -X POST
 repos/Moody-Beer-Studios/moody/actions/workflows/ci.yml/dispatches -f ref=<branch>`.
 A red run on master is for whoever's merge broke it to fix, before the next release.
+Master takes changes only through a pull request, never a push or a force push (a ruleset).
 The Release workflow starts only on a `v*` tag or by hand (`docs/RELEASING.md`).
 
 Each crate's integration tests are one binary, `tests/it/`: `main.rs` declares each file
@@ -295,9 +296,8 @@ files to listen to. `cargo test -p moody-engine --test it listen::` writes them 
   `dep.workspace = true`, or `dep = { workspace = true, features = [..] }` for features of its
   own; never a version or a path in a crate's `Cargo.toml`.
 - Do not edit `docs/OBSERVATIONS.md`.
-- This repository is meant to become the public one, Moody-Beer-Studios/moody (docs/RELEASING.md):
-  write nothing here that may not be read by anyone. Outside pull requests are welcome
-  (CONTRIBUTING.md) and are merged here like any other.
+- This repository is public (Moody-Beer-Studios/moody): write nothing here that may not be read
+  by anyone. Outside pull requests are welcome (CONTRIBUTING.md) and are merged like any other.
 - Commit messages end with a `Co-Authored-By:` line for the model that wrote the change. A
   subagent working under a Fable orchestrator uses `Co-Authored-By: Claude Fable 5.2
   <noreply@anthropic.com>`; an agent working on its own uses its own model's line.

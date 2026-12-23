@@ -17,7 +17,10 @@ Change the drawing there, run it on a Mac (for `iconutil`), and commit what it w
 ## Where it happens
 
 Moody is worked on in the open, in [Moody-Beer-Studios/moody](https://github.com/Moody-Beer-Studios/moody):
-its issues, pull requests (CONTRIBUTING.md) and releases. The updater asks that repository for
+its issues, pull requests (CONTRIBUTING.md) and releases. Master is protected by a ruleset
+(Settings → Rules): no force pushes or deleting it, changes only through a pull request, which
+merges once CI's Linux job has passed. `v*` tags are not covered, so a release is still a tag
+pushed from master. The updater asks that repository for
 releases by name (`crates/moody-update/src/release.rs`), so it must keep that name.
 
 The site (`site/`: the landing page and the user docs) goes with each release to a second
