@@ -58,7 +58,7 @@ function renderMixer() {
 function detailHTML() {
   const d = S.detail, t = d && byId(d.t), f = t && t.fx[d.i];
   if (!f || f.plug) return '';
-  return `<div class="detail" style="width:${builtinWidth(f)}px"><div class="dh">${esc(f.n)}<small>${esc(t.name)}</small><button class="b" data-act="plug" data-t="${t.id}" data-v="${d.i}" ${tip('Open in a window', '', 'fx.open_editor')}>${ic('open', 's12')}</button><button class="b" data-act="closedetail" ${tip('Close', 'Esc')}>${ic('close', 's12')}</button></div><div class="db" data-bi="${t.id}:${d.i}">${builtinInner(t, d.i)}</div></div>`;
+  return `<div class="detail" style="width:${builtinWidth(f)}px"><div class="dh"><button class="b" data-act="closedetail" ${tip('Close', 'Esc')}>${ic('close', 's12')}</button>${esc(f.n)}<small>${esc(t.name)}</small><button class="b" data-act="plug" data-t="${t.id}" data-v="${d.i}" ${tip('Open in a window', '', 'fx.open_editor')}>${ic('open', 's12')}</button></div><div class="db" data-bi="${t.id}:${d.i}">${builtinInner(t, d.i)}</div></div>`;
 }
 
 // ---------- left zone ----------
@@ -68,9 +68,9 @@ function renderInspector() {
   if (!t) return `<div class="mxempty">Select a track to see its routing, instrument, fx and sends here.</div>`;
   const outT = t.out === 'master' ? null : byId(t.out);
   const fx = t.fx.map((f, i) => {
-    return `<div class="irow" data-act="plug" data-t="${t.id}" data-v="${i}" ${tip('Open its window', '', 'fx.open_editor')}><i class="dot ${f.on ? '' : 'off'}" data-act="bypass" data-t="${t.id}" data-v="${i}" ${tip('Bypass', '', 'fx.toggle_bypass')}></i><span class="name">${esc(f.n)}</span>${f.plug ? '' : `<span class="k">built-in</span>`}<button class="rm" data-act="rmfx" data-t="${t.id}" data-v="${i}" ${tip('Remove', '', 'fx.remove')}>${ic('close', 's12')}</button></div>`;
-  }).join('') + `<div class="irow add" data-act="toast" data-v="Chooses an fx in the palette">${ic('plus', 's12')}<span class="name">Add fx</span><span class="k">palette</span><span class="rm"></span></div>`;
-  const sends = t.sends.map(s => `<div class="irow" data-act="toast" data-v="Asks the send's level in the palette"><span class="name">→ ${esc(byId(s.to).name)}</span><span class="k mono">${s.lvl} dB</span><button class="rm" data-act="toast" data-v="Removes the send" ${tip('Remove', '', 'send.remove')}>${ic('close', 's12')}</button></div>`).join('') + `<div class="irow add" data-act="toast" data-v="Asks in the palette where it sends to">${ic('plus', 's12')}<span class="name">Add send</span><span class="k">palette</span><span class="rm"></span></div>`;
+    return `<div class="irow" data-act="plug" data-t="${t.id}" data-v="${i}" ${tip('Open its window', '', 'fx.open_editor')}><i class="dot ${f.on ? '' : 'off'}" data-act="bypass" data-t="${t.id}" data-v="${i}" ${tip('Bypass', '', 'fx.toggle_bypass')}></i><span class="name">${esc(f.n)}</span><button class="rm" data-act="rmfx" data-t="${t.id}" data-v="${i}" ${tip('Remove', '', 'fx.remove')}>${ic('close', 's12')}</button></div>`;
+  }).join('') + `<div class="irow add" data-act="toast" data-v="Chooses an fx in the palette"><span class="name">+ Add fx</span></div>`;
+  const sends = t.sends.map(s => `<div class="irow" data-act="toast" data-v="Asks the send's level in the palette"><span class="name">→ ${esc(byId(s.to).name)}</span><span class="k mono">${s.lvl} dB</span><button class="rm" data-act="toast" data-v="Removes the send" ${tip('Remove', '', 'send.remove')}>${ic('close', 's12')}</button></div>`).join('') + `<div class="irow add" data-act="toast" data-v="Asks in the palette where it sends to"><span class="name">+ Add a send</span></div>`;
   return `<div class="ititle"><i style="background:${tcol(t)}"></i>${esc(t.name)}<small>${t.kind === 'folder' ? 'folder' : t.kind === 'midi' ? 'MIDI' : t.kind === 'click' ? 'click' : 'audio'}</small></div>
     ${isec('routing', 'Routing', `<div class="irow"><span class="k">In</span><span class="name">${esc(t.input || '—')}</span>${ic('down', 's12')}</div><div class="irow"><span class="k">Out</span><span class="name">${outT ? esc(outT.name) : 'Master'}</span>${ic('down', 's12')}</div>`)}
     ${t.inst ? isec('inst', 'Instrument', `<div class="irow" data-act="plug" data-t="${t.id}" data-v="inst"><i class="dot"></i><span class="name">${esc(t.inst)}</span><button class="rm" data-act="rmfx" data-t="${t.id}" data-v="inst" ${tip('Remove', '', 'fx.remove')}>${ic('close', 's12')}</button></div>`) : ''}
@@ -153,7 +153,7 @@ function drawPlugWin(p) {
   const bi = p.v !== 'inst' && !f.plug;
   const d = document.createElement('div'); d.className = 'plugwin' + (bi ? ' bi' : ''); d.style.left = p.x + 'px'; d.style.top = p.y + 'px'; d.dataset.pw = p.key;
   if (bi) d.style.width = builtinWidth(f) + 'px';
-  d.innerHTML = `<div class="pt" data-drag="pw" data-k="${p.key}"><button class="b byp ${f.on ? 'on' : ''}" data-act="bypass" data-t="${t.id}" data-v="${p.v}" ${tip(f.on ? 'Bypass' : 'Turn on', '', 'fx.toggle_bypass')}>${ic('power')}</button><span class="t">${esc(name)}</span><span class="chip" ${tip('The track it is on')}><i class="dot" style="background:${tcol(t)}"></i>${esc(t.name)}</span><button class="b" data-act="closepw" data-v="${p.key}" ${tip('Close', '⌘W')}>${ic('close')}</button></div>
+  d.innerHTML = `<div class="pt" data-drag="pw" data-k="${p.key}"><button class="b" data-act="closepw" data-v="${p.key}" ${tip('Close', '⌘W')}>${ic('close')}</button><button class="b byp ${f.on ? 'on' : ''}" data-act="bypass" data-t="${t.id}" data-v="${p.v}" ${tip(f.on ? 'Bypass' : 'Turn on', '', 'fx.toggle_bypass')}><i class="dot ${f.on ? '' : 'off'}"></i></button><span class="t">${esc(name)}</span><span class="chip" ${tip('The track it is on')}><i class="dot" style="background:${tcol(t)}"></i>${esc(t.name)}</span></div>
     ${bi ? `<div class="pbody" data-bi="${t.id}:${p.v}">${builtinInner(t, p.v)}</div>` : `<div class="pbody"><div><div class="knobs"><span class="knob" style="--a:40%"></span><span class="knob" style="--a:62%"></span><span class="knob" style="--a:25%"></span></div>The plug-in’s own interface<br>Moody draws only the bar above it</div></div>`}`;
   win.appendChild(d);
 }

@@ -92,7 +92,7 @@ impl App {
     /// the track has when it is not there, no input, each channel of the input device, the
     /// stereo pairs, and the devices to record from instead.
     pub fn input_menu(&self) -> Vec<egui::Rect> {
-        let only_says = |c: &super::InputChoice| matches!(c, super::InputChoice::Heading(_));
+        let only_says = |c: &super::InputChoice| matches!(c, super::InputChoice::Heading(_) | super::InputChoice::Separator);
         self.input_menu_rows(self.window).into_iter().filter(|(_, c)| !only_says(c)).map(|(row, _)| row).collect()
     }
 

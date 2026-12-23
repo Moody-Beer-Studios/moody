@@ -751,29 +751,36 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         y += h;
     }
 
-    // A header's list on its raised ground: things at rest, one under the pointer.
-    let at = rows.row("menu::raised, rest, raised_lit", "kit/menu.rs", 3.0 * menu::LINE_H + 2.0 * menu::PAD);
-    let frame = Rect::from_min_size(at, vec2(220.0, 3.0 * menu::LINE_H + 2.0 * menu::PAD));
-    menu::raised(p, &t, frame);
-    for (n, title) in ["Tape", "Delay", "Add fx"].into_iter().enumerate() {
-        let row = Rect::from_min_size(
-            pos2(frame.left(), frame.top() + menu::PAD + n as f32 * menu::LINE_H),
-            vec2(frame.width(), menu::LINE_H),
-        );
+    // A list that hangs from a header's button: its title, things at rest and under the
+    // pointer, a choice, and the line that adds one.
+    const LIST_ROW: f32 = menu::LIST_LINE_H + menu::LIST_GAP;
+    let h = 2.0 * menu::LIST_PAD + menu::LIST_HEAD_H + menu::LIST_HEAD_GAP + 4.0 * LIST_ROW;
+    let at = rows.row("menu::title, thing, choice, add", "kit/menu.rs", h);
+    let frame = Rect::from_min_size(at, vec2(240.0, h));
+    menu::frame(p, &t, frame);
+    let inside = frame.shrink(menu::LIST_PAD);
+    menu::title(p, &t, inside.with_max_y(inside.top() + menu::LIST_HEAD_H), "Vocal · fx");
+    for (n, title) in ["Tape", "Delay", "Reverb", "Add fx"].into_iter().enumerate() {
+        let top = inside.top() + menu::LIST_HEAD_H + menu::LIST_HEAD_GAP + n as f32 * LIST_ROW;
+        let row = Rect::from_min_size(pos2(inside.left(), top), vec2(inside.width(), menu::LIST_LINE_H));
         match n {
-            0 => menu::rest(p, &t, row),
-            1 => menu::raised_lit(p, &t, row),
-            _ => {}
+            0 | 1 => menu::thing(p, &t, row, n == 1),
+            2 => menu::choice(p, &t, row),
+            _ => {
+                menu::add(p, &t, row, title, false);
+                continue;
+            }
         }
-        p.text(pos2(row.left() + 14.0, row.center().y), Align2::LEFT_CENTER, title, FontId::proportional(12.0), t.text);
+        let at = pos2(row.left() + menu::LIST_SIDE, row.center().y);
+        p.text(at, Align2::LEFT_CENTER, title, FontId::proportional(12.0), t.text);
     }
-    rows.caption(frame, "at rest, under the pointer, a plain line");
+    rows.caption(frame, "at rest, under the pointer, a choice, one more");
 
     // The versions of a built-in, the one that plays ticked and lit, and the words under them.
     let h = 2.0 * menu::VERSION_H + menu::FOOT_H + 2.0 * menu::PAD;
     let at = rows.row("menu::version, foot", "kit/menu.rs", h);
     let frame = Rect::from_min_size(at, vec2(264.0, h));
-    menu::raised(p, &t, frame);
+    menu::frame(p, &t, frame);
     let versions = [
         ("Version 2", "newest · Moody 0.3.0", "A smoother tail; Shape is new"),
         ("Version 1", "Moody 0.1.0", "The first, which this song was made with, cut here"),

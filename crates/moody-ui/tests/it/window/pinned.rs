@@ -161,11 +161,14 @@ fn the_master_s_fx_button_opens_the_list_of_its_chain() {
     rig.click(fx.center(), NONE);
     let list = rig.app.fx_list_layout().unwrap();
     assert_eq!(list.rows.len(), 1);
-    // Its dot bypasses the fx, as on a track's list; Add fx asks which.
+    // Its dot bypasses the fx, as on a track's list; Add fx finds one.
     rig.click(list.rows[0].dot.center(), NONE);
     assert!(rig.app.session().project().props.master.fx[0].bypass);
     rig.click(list.add.unwrap().center(), NONE);
-    assert!(rig.app.palette_choices().is_some(), "the palette asks which fx");
+    rig.text("reverb");
+    rig.key(Key::Enter, NONE);
+    let chain = &rig.app.session().project().props.master.fx;
+    assert_eq!(chain.iter().map(|slot| slot.kind.key()).collect::<Vec<_>>(), ["eq", "reverb"]);
 }
 
 #[test]

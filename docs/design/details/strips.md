@@ -119,7 +119,7 @@ Every line is in `gestures/headers.rs`: the places `FX`, `IO`, `LEVEL`, `CLIP`, 
 - The fx list has the same switch at the end of its heading (`button::chain_switch`: *chain on*, *all
   bypassed*; `FxListLayout::chain`, place `FXLIST_CHAIN`). Its lines are at half strength while the chain is
   off or the track frozen; a frozen track's list says so in two lines at its top (`FxListLayout::frozen`) and
-  has no *Add fx*. Its heading is *name · fx*. An fx and a send stand on a ground of their own (`menu::rest`).
+  has no *Add fx*. Its heading is *name · fx*. An fx and a send stand on a ground of their own (`menu::thing`).
 
 ### The monitor button
 
@@ -200,10 +200,10 @@ In the header:
 ### The io list (`iolist.rs`)
 
 - Hangs under the io button, 280 wide, as the fx list does (`fxlist::Hung`, shared): the button again, Escape
-  or a press beside it closes it, and only one of the two lists is open. Lines of 24; a column of 44 for the
-  words *In*, *Gets*, *Sends*, *Out*; heading *name · io*.
+  or a press beside it closes it, and only one of the two lists is open. Lines of 28, 3 apart and 4 more between
+  the parts (`menu::LIST_*`); a column of 50 for the words *In*, *Gets*, *Sends*, *Out*; heading *name · I/O*.
 - **In**: the input, red and marked *· armed* while armed. A click opens the choice under it, in the list
-  (lines of 20, the input it has in the accent and ticked; `App::io_inputs`, the header menu's audio inputs or
+  (lines of 28, each with the input's icon, the input it has in the accent and ticked; `App::io_inputs`, the header menu's audio inputs or
   a MIDI track's ports); a line gives that input (`App::give_input`), selects the track and closes the list.
   Not on a click track.
 - **Gets**: the tracks that send to it by sends that are on, in green; only while there are any.
@@ -644,10 +644,8 @@ them."
   once lit; the page's has neither.
 - The thin meter's one rail of 5 stands on a half point (1.5 from the inside's left), as the page's does; all
   else is on whole points.
-- The header's menu is the app's, with all its lines; the Proposal's has the one line that freezes, with a
+- The header's menu is the app's, with all its lines, under the Proposal's heading (the track's name); the Proposal's has the one line that freezes, with a
   snowflake before its words. The app's menus have no drawings.
-- The io list's heading keeps the app's small dim letters, as the fx list's; the Proposal's is 12 points, bold,
-  in the text's colour.
 - A click track has no io list, so its format is in the palette and the menu bar alone (`track.set_format`).
 - A track frozen with its folder has no mark of it in its header but the missing R, the dim rack and the grey
   dot, as the Proposal; its items and its menu's line say it.

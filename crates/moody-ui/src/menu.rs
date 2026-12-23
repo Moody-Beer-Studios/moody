@@ -31,6 +31,8 @@ pub enum MenuItem {
         items: Vec<MenuItem>,
     },
     Separator,
+    /// What the lines under it are of; it cannot be chosen.
+    Heading(String),
 }
 
 impl MenuItem {

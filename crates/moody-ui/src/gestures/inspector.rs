@@ -25,7 +25,7 @@ pub(crate) const ANYWHERE: Place = Place(I, "Anywhere in the inspector");
 
 pub(crate) const LINES: &[Gesture] = &[
     on(&[DOT], Click, Keys::ANY, "Bypasses that fx, or has it work again, as one undo step. On the press.")
-        .when("Full while the fx works, a ring while it is bypassed"),
+        .when("A green circle while the fx works, a yellow ring while it is bypassed"),
     on(
         &[NAME],
         Click,

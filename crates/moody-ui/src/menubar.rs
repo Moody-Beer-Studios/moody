@@ -182,6 +182,7 @@ impl Bar {
                     menu.setSubmenu_forItem(Some(&inner), &line);
                 }
                 MenuItem::Separator => menu.addItem(&NSMenuItem::separatorItem(self.mtm)),
+                MenuItem::Heading(_) => {}
             }
         }
         menu

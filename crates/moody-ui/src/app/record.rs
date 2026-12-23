@@ -3,7 +3,7 @@
 use super::*;
 
 /// How wide the menu of inputs is.
-const MENU_W: f32 = 210.0;
+const MENU_W: f32 = 270.0;
 
 impl App {
     /// The stretch of the timeline the recording on `track` has taken so far, if one is
@@ -113,7 +113,8 @@ impl App {
             Some(t) => {
                 let away = self.away(t).map(InputChoice::Away);
                 let ins = self.midi_choices(track).into_iter().map(InputChoice::Midi);
-                away.into_iter().chain(none).chain(ins).chain(self.midi_out_choices(t)).collect()
+                let heading = InputChoice::Heading("MIDI".into());
+                std::iter::once(heading).chain(away).chain(none).chain(ins).chain(self.midi_out_choices(t)).collect()
             }
             None => {
                 let (before, after) = self.around_inputs(track);
@@ -126,12 +127,22 @@ impl App {
 
     /// The rows of the open input menu, kept inside `within`.
     pub(crate) fn input_menu_rows(&self, within: egui::Rect) -> Vec<(egui::Rect, InputChoice)> {
-        let Some(menu) = &self.input_menu else { return Vec::new() };
-        let size = egui::vec2(MENU_W, 20.0);
-        let top = menu.at.y.min(within.bottom() - size.y * menu.choices.len() as f32 - 4.0).max(within.top());
-        let left = menu.at.x.min(within.right() - size.x - 4.0);
-        let row = |n: usize| egui::Rect::from_min_size(egui::pos2(left, top + n as f32 * size.y), size);
-        menu.choices.iter().enumerate().map(|(n, input)| (row(n), input.clone())).collect()
+        use crate::kit::menu;
+        let Some(open) = &self.input_menu else { return Vec::new() };
+        let height = |choice: &InputChoice| match choice {
+            InputChoice::Heading(_) => menu::HEADING_H,
+            InputChoice::Separator => menu::SEPARATOR_H,
+            _ => menu::LINE_H,
+        };
+        let whole: f32 = open.choices.iter().map(height).sum();
+        let mut top = open.at.y.min(within.bottom() - whole - 2.0 * menu::PAD - 4.0).max(within.top()) + menu::PAD;
+        let left = open.at.x.min(within.right() - MENU_W - 4.0);
+        let row = |choice: &InputChoice| {
+            let row = egui::Rect::from_min_size(egui::pos2(left, top), egui::vec2(MENU_W, height(choice)));
+            top = row.bottom();
+            (row, choice.clone())
+        };
+        open.choices.iter().map(row).collect()
     }
 
     /// A press while the input menu is open: on a row it gives the track that input.
@@ -153,10 +164,10 @@ impl App {
             Some(InputChoice::Channel(port, c)) => {
                 self.act("track.set_midi_output", json!({ "port": port, "channel": c as f64 + 1.0 }))
             }
-            Some(InputChoice::Device(name)) => self.run_command("audio.choose_input", json!({ "device": name })),
+            Some(InputChoice::Device(name, _)) => self.run_command("audio.choose_input", json!({ "device": name })),
             Some(InputChoice::Settings) => self.open_settings_at(crate::settingswindow::Place::Audio),
             Some(InputChoice::Map(id)) => self.act("track.set_device_map", json!({ "map": id.unwrap_or_default() })),
-            None | Some(InputChoice::Heading(_) | InputChoice::Away(_)) => {}
+            None | Some(InputChoice::Heading(_) | InputChoice::Separator | InputChoice::Away(_)) => {}
         }
     }
 
@@ -188,7 +199,7 @@ impl App {
                 None => midi.label(),
             },
             InputChoice::Heading(says) => says.clone(),
-            InputChoice::Device(name) => format!("Record from {name}"),
+            InputChoice::Device(name, _) => format!("Record from {name}"),
             InputChoice::Settings => "Input device…".into(),
             other => self.midi_menu_text(other),
         }

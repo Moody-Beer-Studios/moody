@@ -63,6 +63,8 @@ Item has 120 lines, Song 61, Track 51 and View 45: on a laptop's screen Item scr
 - **The context menu** (`context.rs`): its lists take a submenu the same way; a line with one draws *›* where a key goes (`kit/menu.rs`, a row on the kit's sheet); the submenu is a second frame. The table of gestures has a place for a submenu's line (`MENU_SUB`): a press opens its submenu. The rig asserts: resting on *Transients ›* in an item's menu opens it with *Split items at transients*, and choosing that splits; → and ← open and close it; Esc closes the submenu and then the menu; a submenu by the window's right edge opens to the left and stays inside the window. Looked at: the item's menu with *Transients ›* open, in dark and light.
 - The mock's state: a right click on an item in the mock shows the proposed menu; the plan above shows every menu.
 
+- **One look for all that hangs** (2026-12-23, `kit/menu.rs`): menus, the fx and io lists, the input menu and the search under a window's name share a frame (`menu::frame`: the theme's `raise`, an edge in `line`, corners of 7), and the line under the pointer is `button`. Lines are 12 points, keys 11 mono and faint. A right-click menu is headed by what it is about (`MenuItem::Heading`, from `context_heading` in `context.rs`): the item's, the track's or the section's name, in small spaced capitals; the heading stays over the filter.
+
 **In the code** (`crates/moody-ui/src/`)
 
 - `menu.rs`: `MENUS`, the whole list as data; `IN_PLACE`, what is left out; `run_menu`. `menubar.rs`: the AppKit side and the key monitor. `commands.rs`, `moody-core/src/actions.rs`: the titles. `keymap.rs`: the keys.

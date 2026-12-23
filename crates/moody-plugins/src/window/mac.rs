@@ -417,7 +417,7 @@ impl BarView {
         let bar = shared.bar.borrow();
         colour(bar.ground).setFill();
         NSBezierPath::fillRect(self.bounds());
-        // The switch: full while it works, a ring while it is bypassed.
+        // The switch: a green circle while it works, a yellow ring while it is bypassed.
         let switch = self.switch();
         let c = NSPoint::new(switch.origin.x + PART / 2.0, switch.origin.y + PART / 2.0);
         let dot = |r: f64| {
@@ -427,8 +427,8 @@ impl BarView {
             colour(bar.on).setFill();
             dot(4.5).fill();
         } else {
-            colour(bar.dim).setStroke();
-            let ring = dot(4.0);
+            colour(bar.off).setStroke();
+            let ring = dot(3.85);
             ring.setLineWidth(1.3);
             ring.stroke();
         }

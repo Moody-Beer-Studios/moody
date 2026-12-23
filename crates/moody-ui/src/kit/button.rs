@@ -238,29 +238,47 @@ pub(crate) fn group(painter: &Painter, t: &Theme, first: Rect, last: Rect) {
     painter.rect_filled(first.union(last).expand(GROUP_PAD), GROUP_R, t.button);
 }
 
-/// Where a bypass switch is drawn, which decides its size: a strip's is the smallest. It
-/// is green wherever it is, as a meter that sees signal (the design page, section
-/// `plugins`): the accent is for what is selected and lit, not for what works.
+/// Where a bypass switch is drawn, which decides its size and nothing else: a strip's is
+/// the smallest. It is the one element wherever something is passed over (an fx, a whole
+/// chain, a send, an automation row, a node of a pedal board): a green circle while it
+/// works, a yellow ring while it is bypassed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Bypass {
     /// A line of a strip's fx, the mixer's or the monitor's.
     Strip,
-    /// A line of a chain in a list: the header's fx list, the inspector.
+    /// The whole chain's, beside the header's fx button.
+    Chain,
+    /// A line of a chain in a list: the header's fx list, the inspector; an automation row's.
     Line,
     /// The title bar of an fx's window.
     Window,
 }
 
-/// A bypass switch at `centre`: full while the fx works, a ring while it is bypassed.
+/// A bypass switch at `centre`: a green circle while the fx works, a yellow ring while it is
+/// bypassed.
 pub(crate) fn bypass(painter: &Painter, t: &Theme, centre: egui::Pos2, at: Bypass, works: bool) {
-    let (full, ring, width, on, off) = match at {
-        Bypass::Strip => (3.0, 2.5, 1.0, t.meter, t.faint),
-        Bypass::Line => (4.0, 3.5, 1.2, t.meter, t.dim),
-        Bypass::Window => (4.5, 4.0, 1.3, t.meter, t.dim),
-    };
+    let r = at.radius();
     match works {
-        true => _ = painter.circle_filled(centre, full, on),
-        false => _ = painter.circle_stroke(centre, ring, Stroke::new(width, off)),
+        true => _ = painter.circle_filled(centre, r, t.meter),
+        false => _ = painter.circle_stroke(centre, r - RING * 0.5, Stroke::new(RING, t.accent)),
+    }
+}
+
+/// The same place on a frozen track, where nothing is to be switched: a grey circle.
+fn bypass_frozen(painter: &Painter, t: &Theme, centre: egui::Pos2, at: Bypass) {
+    painter.circle_filled(centre, at.radius(), t.faint.gamma_multiply(0.45));
+}
+
+/// How wide the ring of what is bypassed is.
+const RING: f32 = 1.3;
+
+impl Bypass {
+    fn radius(self) -> f32 {
+        match self {
+            Bypass::Strip | Bypass::Chain => 3.0,
+            Bypass::Line => 4.0,
+            Bypass::Window => 4.5,
+        }
     }
 }
 
@@ -392,7 +410,6 @@ pub(crate) fn head_ground(painter: &Painter, rect: Rect, look: Look) {
 /// room, which begins `CHAIN_GAP` after the button, and the dot's radius.
 pub(crate) const CHAIN_W: f32 = 12.0;
 pub(crate) const CHAIN_GAP: f32 = 1.0;
-const CHAIN_DOT: f32 = 3.0;
 
 /// How a track's chain stands.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -404,20 +421,19 @@ pub(crate) enum Chain {
     Frozen,
 }
 
-/// The chain's dot in `rect`: green while the chain is on, an amber ring while it is
-/// bypassed, grey on a frozen track, where it does not react.
+/// The chain's dot in `rect`: the bypass switch of the whole chain, grey on a frozen track,
+/// where it does not react.
 pub(crate) fn chain_dot(painter: &Painter, t: &Theme, rect: Rect, chain: Chain, state: State) {
     let c = pos2(rect.left() + CHAIN_W * 0.5, rect.center().y);
     let lifted = matches!(state, State::Hover | State::Press) && chain != Chain::Frozen;
     // A halo of its own colour: the group it stands in is what the pointer lifts.
     if lifted {
         let halo = if chain == Chain::On { t.meter.gamma_multiply(0.24) } else { t.button_hover };
-        painter.circle_filled(c, CHAIN_DOT + 2.0, halo);
+        painter.circle_filled(c, Bypass::Chain.radius() + 2.0, halo);
     }
     match chain {
-        Chain::On => _ = painter.circle_filled(c, CHAIN_DOT, t.meter.gamma_multiply(if lifted { 1.0 } else { 0.7 })),
-        Chain::Bypassed => _ = painter.circle_stroke(c, CHAIN_DOT - 0.35, Stroke::new(1.3, t.accent)),
-        Chain::Frozen => _ = painter.circle_filled(c, CHAIN_DOT, t.faint.gamma_multiply(0.45)),
+        Chain::Frozen => bypass_frozen(painter, t, c, Bypass::Chain),
+        _ => bypass(painter, t, c, Bypass::Chain, chain == Chain::On),
     }
 }
 
@@ -444,9 +460,8 @@ pub(crate) fn chain_switch(painter: &Painter, t: &Theme, rect: Rect, chain: Chai
         Chain::Frozen => t.dim.gamma_multiply(super::state::NOT_NOW),
     };
     match chain {
-        Chain::On => _ = painter.circle_filled(c, 4.0, t.meter),
-        Chain::Bypassed => _ = painter.circle_stroke(c, 3.5, Stroke::new(1.0, t.accent)),
-        Chain::Frozen => _ = painter.circle_filled(c, 4.0, t.faint.gamma_multiply(0.45)),
+        Chain::Frozen => bypass_frozen(painter, t, c, Bypass::Line),
+        _ => bypass(painter, t, c, Bypass::Line, chain == Chain::On),
     }
     painter.text(
         pos2(c.x + 4.0 + 5.0, rect.center().y),
@@ -571,9 +586,8 @@ pub(crate) fn head_more(painter: &Painter, t: &Theme, rect: Rect, n: usize, stat
 }
 
 /// The dot before an automation row's name (the mock's `.tadot`): its room, which the
-/// press goes by, and the dot's size.
+/// press goes by.
 pub(crate) const ROW_DOT_ROOM: f32 = 16.0;
-const ROW_DOT: f32 = 4.0;
 
 /// How an automation row stands.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -585,16 +599,15 @@ pub(crate) enum RowDot {
     Frozen,
 }
 
-/// The dot of an automation row around `centre`: green while the row is read, a faint
-/// ring while it is bypassed, grey on a frozen row, where it does not react.
+/// The dot of an automation row around `centre`: the bypass switch, on while the row is
+/// read, grey on a frozen row, where it does not react.
 pub(crate) fn row_dot(painter: &Painter, t: &Theme, centre: egui::Pos2, dot: RowDot, state: State) {
     if matches!(state, State::Hover | State::Press) && dot != RowDot::Frozen {
-        painter.circle_filled(centre, ROW_DOT + 3.0, t.button_hover);
+        painter.circle_filled(centre, Bypass::Line.radius() + 3.0, t.button_hover);
     }
     match dot {
-        RowDot::On => _ = painter.circle_filled(centre, ROW_DOT, t.meter),
-        RowDot::Bypassed => _ = painter.circle_stroke(centre, ROW_DOT - 0.65, Stroke::new(1.3, t.faint)),
-        RowDot::Frozen => _ = painter.circle_filled(centre, ROW_DOT, t.faint.gamma_multiply(0.45)),
+        RowDot::Frozen => bypass_frozen(painter, t, centre, Bypass::Line),
+        _ => bypass(painter, t, centre, Bypass::Line, dot == RowDot::On),
     }
 }
 

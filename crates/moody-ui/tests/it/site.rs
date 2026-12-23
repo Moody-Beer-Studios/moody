@@ -289,7 +289,7 @@ fn titled(items: &[MenuItem], menu: &'static str, out: &mut HashMap<String, (Str
                 out.entry(id.to_string()).or_insert_with(|| (menu.to_string(), title.trim_end_matches('…').to_string()));
             }
             MenuItem::Sub { items, .. } => titled(items, menu, out),
-            MenuItem::Separator => {}
+            MenuItem::Separator | MenuItem::Heading(_) => {}
         }
     }
 }
