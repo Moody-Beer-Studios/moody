@@ -65,9 +65,17 @@ logs=target/check
 mkdir -p "$logs"
 failed=0
 
-# Loose object files once filled target/debug/deps until window tests timed out. Since
-# cargo 1.100 they gather in target/debug/build instead.
-files=$(find target/debug/deps target/debug/build -type f 2>/dev/null | wc -l | tr -d ' ')
+# Every link leaves its debug info beside the binary in loose files (Cargo.toml's profile.dev),
+# and never removes the last link's. They once filled target/debug/deps until window tests timed
+# out, so past a number they go: a build does not read them back, and a backtrace only lacks its
+# lines until the binary is linked again. Since cargo 1.100 they are in target/debug/build.
+loose() { find target/debug/{deps,build,examples} -type f \( -name '*.rcgu.o' -o -name '*.rcgu.dwo' \) "$@" 2>/dev/null; }
+files=$(loose | wc -l | tr -d ' ')
+if [ "$files" -gt 20000 ]; then
+    loose -delete
+    echo "note: cleared $files files of old debug info from target/debug"
+fi
+files=$(find target/debug/{deps,build,examples} -type f 2>/dev/null | wc -l | tr -d ' ')
 if [ "$files" -gt 20000 ]; then
     echo "note: target/debug holds $files build files; clear them with"
     echo "      rm -rf target/debug/{deps,incremental,.fingerprint,build}"
