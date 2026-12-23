@@ -87,6 +87,9 @@ pub struct Tick {
     pub space: u32,
     /// Presses of the bypass switch in its editor's host bar.
     pub bypass: u32,
+    /// What was chosen in the menu under the host bar's name to take the plug-in's place:
+    /// a kind for `fx.replace`.
+    pub replace: Option<String>,
     /// Keys pressed with ⌘ in its editor window that the plug-in did not use, as the keymap
     /// writes them (`cmd+s`): Moody's own. Only from an editor in a helper process; in this
     /// one they go on to the menu bar by themselves.
@@ -126,6 +129,7 @@ pub(crate) struct Instance {
 // crate keeps to which call is made where (main-thread calls only through the !Send handle and
 // `prepare`, audio-thread calls only through `ClapFx`). The host box is only read by the plug-in.
 unsafe impl Send for Instance {}
+// SAFETY: as for Send.
 unsafe impl Sync for Instance {}
 
 /// A plug-in its factory created and that is not initialised yet: the first of the two
@@ -221,6 +225,7 @@ impl Instance {
 
     /// Main thread.
     fn ports(&self, input: bool) -> Vec<PortInfo> {
+        // SAFETY: the extension table, null or the plug-in's, lives as long as the plug-in.
         let Some(ext) = (unsafe { self.ext.audio_ports.as_ref() }) else { return Vec::new() };
         let (Some(count), Some(get)) = (ext.count, ext.get) else { return Vec::new() };
         // SAFETY: the extension's functions on the live plug-in, from the main thread; `info`
@@ -683,6 +688,7 @@ impl ClapHandle {
             space: 0,
             bypass: 0,
             keys: Vec::new(),
+            replace: None,
         };
         while let Ok(change) = self.flush_changes.pop().or_else(|_| self.changes.pop()) {
             tick.param_changes.push(change);

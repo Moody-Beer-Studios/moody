@@ -6,7 +6,7 @@ use crate::Error;
 use crate::actions::{ActionDef, GLOBAL, TIMELINE, always, edit};
 use crate::args::{Args, Param};
 use crate::session::{Session, Txn};
-use moody_dsp::fx::builtin;
+use moody_dsp::fx::builtin_at;
 use moody_model::{AutoId, AutoLane, AutoMode, AutoOwner, AutoPoint, AutoTarget, Automation, FxKind, FxSlot, Law, Op, TrackId};
 
 pub(crate) fn actions() -> Vec<ActionDef> {
@@ -63,6 +63,35 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::text("picks", "Points of several lanes at once, in place of lane and points: \"<lane>:0,3;<lane>:1\"", Some("")),
         Param::num("seconds", "How far later; negative is earlier", Some(0.0)),
         Param::num("by", "How far up along the control, as a part of its travel from -1 to 1", Some(0.0)),
+    ];
+    const LIFT: &[Param] = &[
+        Param::text("lane", "An automation lane's id", None),
+        Param::text("points", "Which points, counted from 0 in time order, apart by commas: \"0,3,4\"", None),
+        Param::num("by", "How far up along the control, as a part of its travel from -1 to 1", None),
+        Param::num("ramp", "How far outside the first and the last point the new points go, seconds", Some(LIFT_RAMP)),
+    ];
+    const SHAPE: &[Param] = &[
+        Param::text("lane", "An automation lane's id", None),
+        Param::text("points", "Which points, counted from 0 in time order, apart by commas: \"0,3,4\"", None),
+        Param::text(
+            "shape",
+            "\"tilt_left\" or \"tilt_right\" (that end moves most, the other stays), \"scale\" (toward the foot of the control) or \"squeeze\" (toward the middle of the points' span)",
+            None,
+        ),
+        Param::num(
+            "by",
+            "How far the handle goes up along the control, as a part of its travel: the tilted end, the highest point when scaled, the highest point's distance from the middle when squeezed",
+            None,
+        ),
+    ];
+    const VALUES: &[Param] = &[
+        Param::text("lane", "An automation lane's id", None),
+        Param::text("points", "Which points, counted from 0 in time order, apart by commas: \"0,3,4\"", None),
+        Param::num(
+            "value",
+            "The first point's new value, in the parameter's unit; the others move by the same difference. Held to the lane's range",
+            None,
+        ),
     ];
     const WRITE: &[Param] = &[
         Param::text("lane", "An automation lane's id", None),
@@ -164,6 +193,9 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             set(t, owner, automation)
         }),
         edit("automation.move_points", "Move automation points", TIMELINE, MOVE_POINTS, always, move_points),
+        edit("automation.lift_points", "Lift automation points", TIMELINE, LIFT, always, lift_points),
+        edit("automation.shape_points", "Tilt or scale automation points", TIMELINE, SHAPE, always, shape_points),
+        edit("automation.set_values", "Set the value of automation points", TIMELINE, VALUES, always, set_values),
         edit("automation.set_bend", "Bend automation segment", TIMELINE, BEND, always, |t, a| {
             let (owner, mut automation, at) = lane_arg(t, a.text("lane"))?;
             let lane = &mut automation.lanes[at];
@@ -417,6 +449,110 @@ fn move_points(t: &mut Txn, a: &Args) -> Result<(), Error> {
     Ok(())
 }
 
+/// How far outside a lifted stretch its new points go: a step this short does not click.
+pub const LIFT_RAMP: f64 = 0.010;
+
+/// The points `points` of the lane `lane` names, sorted, with the owner and its automation.
+fn lane_points(t: &Txn, a: &Args) -> Result<(AutoOwner, Automation, usize, Vec<usize>), Error> {
+    let (owner, automation, at) = lane_arg(t, a.text("lane"))?;
+    let mut which = indices(a.text("points"), automation.lanes[at].points.len())?;
+    which.sort_unstable();
+    which.dedup();
+    if which.is_empty() {
+        return Err(Error::Refused("name the points: \"0,3,4\"".into()));
+    }
+    Ok((owner, automation, at, which))
+}
+
+/// `automation.lift_points`: the points go up along the control by the same part of its
+/// travel, and a new point just outside the first and the last of them holds the curve
+/// beyond where it was, so that the rest stays and the step at each edge is a short ramp.
+/// Where a point that stays lies that close already, it does that.
+fn lift_points(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let (owner, mut automation, at, which) = lane_points(t, a)?;
+    let (by, ramp) = (a.num("by"), a.num("ramp"));
+    if !by.is_finite() || !ramp.is_finite() || ramp < 0.0 {
+        return Err(Error::Refused("a lift is a number, and its ramp no shorter than none".into()));
+    }
+    let lane = &mut automation.lanes[at];
+    let was = lane.clone();
+    let (first, last) = (was.points[which[0]].t, was.points[which[which.len() - 1]].t);
+    let stays = |n: usize| !which.contains(&n);
+    let near_before = was.points.iter().enumerate().any(|(n, p)| stays(n) && p.t < first && p.t >= first - ramp);
+    let near_after = was.points.iter().enumerate().any(|(n, p)| stays(n) && p.t > last && p.t <= last + ramp);
+    for n in &which {
+        let p = &mut lane.points[*n];
+        p.v = was.value(was.position(p.v) + by);
+    }
+    // Before time zero there is nothing to hold.
+    let mut edges = Vec::new();
+    if !near_before && first - ramp >= 0.0 && ramp > 0.0 {
+        edges.extend(was.value_at(first - ramp).map(|v| AutoPoint::new(first - ramp, v).bent(was.bend_from(first - ramp))));
+    }
+    if !near_after && ramp > 0.0 {
+        edges.extend(was.value_at(last + ramp).map(|v| AutoPoint::new(last + ramp, v).bent(was.bend_from(last + ramp))));
+    }
+    for point in edges {
+        let place = lane.points.partition_point(|p| p.t <= point.t);
+        lane.points.insert(place, point);
+    }
+    set(t, owner, automation)
+}
+
+/// `automation.shape_points`: tilts the points from one end, scales them toward the foot
+/// of the control, or squeezes them toward the middle of their span, along the control.
+fn shape_points(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let (owner, mut automation, at, which) = lane_points(t, a)?;
+    let by = a.num("by");
+    if !by.is_finite() {
+        return Err(Error::Refused("how far is a number".into()));
+    }
+    if which.len() < 2 {
+        return Err(Error::Refused("shaping takes two points or more".into()));
+    }
+    let lane = &mut automation.lanes[at];
+    let was = lane.clone();
+    let pos: Vec<f64> = which.iter().map(|n| was.position(was.points[*n].v)).collect();
+    let (t0, t1) = (was.points[which[0]].t, was.points[which[which.len() - 1]].t);
+    let span = (t1 - t0).max(f64::EPSILON);
+    let (lo, hi) = pos.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    let mid = (lo + hi) / 2.0;
+    let shape = a.text("shape").trim();
+    let to = |n: usize, p: f64| -> Result<f64, Error> {
+        let along = (was.points[n].t - t0) / span;
+        Ok(match shape {
+            "tilt_right" => p + by * along,
+            "tilt_left" => p + by * (1.0 - along),
+            // The highest goes by `by`; the foot stays.
+            "scale" if hi > 0.0 => p * ((hi + by) / hi).max(0.0),
+            "scale" => p,
+            "squeeze" if hi > mid => mid + (p - mid) * ((hi - mid + by) / (hi - mid)).max(0.0),
+            "squeeze" => p,
+            other => return Err(Error::Refused(format!("a shape is tilt_left, tilt_right, scale or squeeze, not \"{other}\""))),
+        })
+    };
+    for (n, p) in which.iter().zip(&pos) {
+        lane.points[*n].v = was.value(to(*n, *p)?);
+    }
+    set(t, owner, automation)
+}
+
+/// `automation.set_values`: the first point takes the value, and the others move by the
+/// same difference in the parameter's unit, each held to the lane's range.
+fn set_values(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let (owner, mut automation, at, which) = lane_points(t, a)?;
+    let value = a.num("value");
+    if !value.is_finite() {
+        return Err(Error::Refused("a value is a number".into()));
+    }
+    let lane = &mut automation.lanes[at];
+    let by = lane.clamp(value) - lane.points[which[0]].v;
+    for n in &which {
+        lane.points[*n].v = lane.clamp(lane.points[*n].v + by);
+    }
+    set(t, owner, automation)
+}
+
 /// Moves (or copies, with `copy`) the points of `lane` from `start` to `end` by `seconds`,
 /// shape and all: where they land replaces what was there, and the curve on either side
 /// of where they were and where they land keeps its values. What a Range drag and the
@@ -612,8 +748,8 @@ pub(crate) fn scale(t: &Txn, owner: AutoOwner, target: &AutoTarget) -> Result<Au
                     };
                     Ok(AutoLane::new(target.clone(), format!("Pedal board › {title}"), law, desc.min, desc.max))
                 }
-                FxKind::Builtin { name, .. } => {
-                    let known = builtin(name).ok_or_else(|| Error::Refused(format!("this Moody has no built-in \"{name}\"")))?;
+                FxKind::Builtin { name, version, .. } => {
+                    let known = builtin_at(name, *version).ok_or_else(|| crate::versions::unknown(name, *version))?;
                     let Some(desc) = known.param(param) else {
                         let names: Vec<&str> = known.params.iter().map(|p| p.name).collect();
                         return Err(Error::Refused(format!(

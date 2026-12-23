@@ -159,6 +159,7 @@ impl App {
             lines.push(line(GRID, tick(grid.value == Some(beats), name), None, json!({ "value": name })));
         }
         lines.push((MenuItem::Separator, Value::Null));
+        lines.push((MenuItem::Heading("Each step".into()), Value::Null));
         for (n, m, name, _) in DIVISIONS {
             let key = (n != m).then(|| format!("{n} in the time of {m}"));
             lines.push(line(DIVISION, tick((grid.n, grid.m) == (n, m), name), key, json!({ "division": format!("{n}:{m}") })));

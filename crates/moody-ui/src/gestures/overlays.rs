@@ -42,6 +42,7 @@ pub(crate) const STATUS_LOADING: Place = Place(Zone::StatusLine, "Plug-ins loadi
 pub(crate) const STATUS_PIECE: Place = Place(Zone::StatusLine, "Audio files loading");
 pub(crate) const STATUS_MESSAGE: Place = Place(Zone::StatusLine, "The message");
 pub(crate) const STATUS_REST: Place = Place(Zone::StatusLine, "The line elsewhere");
+pub(crate) const STATUS_UPDATE: Place = Place(Zone::StatusLine, "New version's icon");
 
 // The palette.
 const P: Zone = Zone::Palette;
@@ -56,6 +57,7 @@ pub(crate) const PALETTE_OPEN: Place = Place(P, "Anywhere while the palette show
 // Context menus: what a right click in the timeline finds, and the open menu.
 const X: Zone = Zone::ContextMenus;
 pub(crate) const ON_ITEM: Place = Place(X, "Item");
+pub(crate) const ON_FADE: Place = Place(X, "Fade corner or handle of an item or a take");
 pub(crate) const ON_CROSSFADE: Place = Place(X, "Crossfade");
 pub(crate) const ON_TAKE_ITEM: Place = Place(X, "Item in a take's row");
 pub(crate) const ON_TAKE_LANE: Place = Place(X, "Header of a take's row");
@@ -73,7 +75,6 @@ pub(crate) const ON_KEY_LANE: Place = Place(X, "Key lane where it is empty");
 pub(crate) const ON_TEMPO_LANE: Place = Place(X, "Tempo lane where it is empty");
 pub(crate) const ON_EMPTY_LANE: Place = Place(X, "Empty lane");
 pub(crate) const ON_AUTOMATION: Place = Place(X, "Automation row");
-pub(crate) const ON_FOOT: Place = Place(X, "Foot of the track list");
 pub(crate) const ON_LANE_HEADS: Place = Place(X, "Labels of the global lanes and the corner above the headers");
 pub(crate) const ON_NOTHING: Place = Place(X, "Timeline where nothing has a menu");
 pub(crate) const MENU_LINE: Place = Place(X, "Line of the open menu");
@@ -105,6 +106,8 @@ pub(crate) const SET_LIST_OPEN: Place = Place(S, "Anywhere while a list is open"
 // The About window.
 const A: Zone = Zone::About;
 pub(crate) const ABOUT_ROW: Place = Place(A, "Line of a component");
+pub(crate) const ABOUT_NEWS: Place = Place(A, "What's changed, over the components");
+pub(crate) const ABOUT_LINK: Place = Place(A, "A link or picture of the notes");
 pub(crate) const ABOUT_REST: Place = Place(A, "About window elsewhere");
 pub(crate) const ABOUT_BESIDE: Place = Place(A, "Beside the About window");
 pub(crate) const ABOUT_OPEN: Place = Place(A, "Anywhere while the About window is open");
@@ -120,16 +123,41 @@ pub(crate) const FEEDBACK_BUTTON: Place = Place(F, "Send, Cancel or Don't send")
 pub(crate) const FEEDBACK_REST: Place = Place(F, "Feedback window elsewhere");
 pub(crate) const FEEDBACK_BESIDE: Place = Place(F, "Beside the feedback window");
 
+// New versions: the first start's card, the update's card over the status line, What's changed.
+const U: Zone = Zone::Updates;
+pub(crate) const UPDATE_ASK_BUTTON: Place = Place(U, "Not now or Keep Moody up to date, on the first start's card");
+pub(crate) const UPDATE_CARD_BUTTON: Place = Place(U, "Skip this version, What's new, Restart now or Download…");
+pub(crate) const UPDATE_CARD_REST: Place = Place(U, "A card elsewhere");
+pub(crate) const NEWS_LINK: Place = Place(U, "A link or picture of the notes");
+pub(crate) const NEWS_BUTTON: Place = Place(U, "Close, Later, Restart and install or Download…");
+pub(crate) const NEWS_REST: Place = Place(U, "What's changed elsewhere");
+pub(crate) const NEWS_BESIDE: Place = Place(U, "Beside What's changed");
+pub(crate) const NEWS_OPEN: Place = Place(U, "Anywhere while What's changed is open");
+
 // The Properties window.
 pub(crate) const PROPS_USED: Place = Place(Zone::Properties, "The line Used by of a file");
 pub(crate) const PROPS_FIND: Place = Place(Zone::Properties, "Find… of an offline file");
 pub(crate) const PROPS_REVEAL: Place = Place(Zone::Properties, "The button at the end of a file's folder");
 pub(crate) const PROPS_REST: Place = Place(Zone::Properties, "Properties window elsewhere");
 
+// The sheet of Notes to MIDI.
+pub(crate) const TOMIDI_CHOICE: Place = Place(Zone::ToMidi, "A choice in the sheet");
+pub(crate) const TOMIDI_PUSH: Place = Place(Zone::ToMidi, "Make the MIDI item, Cancel or its cross");
+pub(crate) const TOMIDI_REST: Place = Place(Zone::ToMidi, "The sheet elsewhere");
+
 // The list of a track's fx that its header's chip opens.
 pub(crate) const FXLIST_DOT: Place = Place(Zone::FxList, "Dot before an fx");
 pub(crate) const FXLIST_NAME: Place = Place(Zone::FxList, "Line of an fx or of the instrument");
 pub(crate) const FXLIST_REMOVE: Place = Place(Zone::FxList, "Cross at the end of an fx's line");
+pub(crate) const FXLIST_REPLACE: Place = Place(Zone::FxList, "The word replace before the cross of an fx's line");
+pub(crate) const FXLIST_FIELD: Place =
+    Place(Zone::FxList, "Field in the line of an fx, asking what replaces it, or of Add fx, finding what to add");
+pub(crate) const FXLIST_RESULT: Place = Place(Zone::FxList, "A result under the list's field");
+pub(crate) const REPLACE_FIELD: Place = Place(Zone::ReplaceList, "Field under a window's name, asking what replaces its fx");
+pub(crate) const REPLACE_RESULT: Place = Place(Zone::ReplaceList, "A result under the field");
+pub(crate) const REPLACE_REST: Place = Place(Zone::ReplaceList, "Replace list elsewhere");
+pub(crate) const VERSION_LINE: Place = Place(Zone::VersionList, "A version in the list");
+pub(crate) const VERSION_REST: Place = Place(Zone::VersionList, "Versions list elsewhere");
 pub(crate) const FXLIST_ADD: Place = Place(Zone::FxList, "The line Add fx");
 pub(crate) const FXLIST_CHAIN: Place = Place(Zone::FxList, "Chain switch at the top of the list");
 pub(crate) const FXLIST_REST: Place = Place(Zone::FxList, "Fx list elsewhere");
@@ -212,6 +240,8 @@ const ACTED: &[Place] = &[
     MENU_BESIDE,
     SET_BESIDE,
     ABOUT_ROW,
+    ABOUT_NEWS,
+    ABOUT_LINK,
     ABOUT_REST,
     ABOUT_BESIDE,
     FEEDBACK_KIND,
@@ -222,12 +252,31 @@ const ACTED: &[Place] = &[
     FEEDBACK_BUTTON,
     FEEDBACK_REST,
     FEEDBACK_BESIDE,
+    STATUS_UPDATE,
+    UPDATE_ASK_BUTTON,
+    UPDATE_CARD_BUTTON,
+    UPDATE_CARD_REST,
+    NEWS_LINK,
+    NEWS_BUTTON,
+    NEWS_REST,
+    NEWS_BESIDE,
     PROPS_USED,
     PROPS_FIND,
     PROPS_REVEAL,
     PROPS_REST,
+    TOMIDI_CHOICE,
+    TOMIDI_PUSH,
+    TOMIDI_REST,
     FXLIST_DOT,
     FXLIST_REMOVE,
+    FXLIST_REPLACE,
+    FXLIST_FIELD,
+    FXLIST_RESULT,
+    REPLACE_FIELD,
+    REPLACE_RESULT,
+    REPLACE_REST,
+    VERSION_LINE,
+    VERSION_REST,
     FXLIST_ADD,
     FXLIST_CHAIN,
     FXLIST_REST,
@@ -296,6 +345,8 @@ const LEFT_ONLY: &[Place] = &[
     SET_BESIDE_LIST,
     SET_BESIDE,
     ABOUT_ROW,
+    ABOUT_NEWS,
+    ABOUT_LINK,
     ABOUT_REST,
     ABOUT_BESIDE,
     FEEDBACK_KIND,
@@ -306,10 +357,28 @@ const LEFT_ONLY: &[Place] = &[
     FEEDBACK_BUTTON,
     FEEDBACK_REST,
     FEEDBACK_BESIDE,
+    STATUS_UPDATE,
+    UPDATE_ASK_BUTTON,
+    UPDATE_CARD_BUTTON,
+    UPDATE_CARD_REST,
+    NEWS_LINK,
+    NEWS_BUTTON,
+    NEWS_REST,
+    NEWS_BESIDE,
     PROPS_USED,
     PROPS_FIND,
     PROPS_REVEAL,
     PROPS_REST,
+    TOMIDI_CHOICE,
+    TOMIDI_PUSH,
+    TOMIDI_REST,
+    FXLIST_FIELD,
+    FXLIST_RESULT,
+    REPLACE_FIELD,
+    REPLACE_RESULT,
+    REPLACE_REST,
+    VERSION_LINE,
+    VERSION_REST,
     FXLIST_ADD,
     FXLIST_CHAIN,
     FXLIST_REST,
@@ -397,7 +466,9 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Drawn while plug-ins load")
         .cursor("PointingHand"),
     on(&[STATUS_MESSAGE], Click, Keys::ANY, "Lists the last twenty messages, the newest first, each cut to the menu's width; while tracks' MIDI is silent, first a line for each to give it an instrument and one to hide that word until another goes silent. On the press."),
-    on(&[STATUS_AUDIO, STATUS_LOAD, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS, STATUS_TASK, STATUS_FOUND, STATUS_LAYOUT, STATUS_UNDO, STATUS_LOADING], Hover, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
+    on(&[STATUS_UPDATE], Click, Keys::ANY, "Opens the new version's card over it, or folds it: Skip this version, What's new and Restart now (or Download… for a copy that can't replace itself). On the press.")
+        .when("A new version is downloaded and waits, or is out"),
+    on(&[STATUS_AUDIO, STATUS_LOAD, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS, STATUS_TASK, STATUS_FOUND, STATUS_LAYOUT, STATUS_UNDO, STATUS_LOADING, STATUS_UPDATE], Hover, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
         .cursor("PointingHand"),
     on(&[STATUS_PIECE], Hover, Keys::ANY, "After a rest a tooltip names it."),
     nothing(&[STATUS_PIECE], Click, Keys::ANY, "the files load by themselves and there is nothing to choose"),
@@ -416,7 +487,9 @@ pub(crate) const LINES: &[Gesture] = &[
     // What a right click in the timeline finds. A `⌃`-click let go where it was is one too.
     on(&[ON_ITEM, ON_TAKE_ITEM], Right, Keys::ANY, "Opens the item's menu. An item that was not selected is selected alone first; one of several selected keeps the selection.")
         .when("A ⌃-click opens it when let go within 3 points of the press"),
-    on(&[ON_CROSSFADE], Right, Keys::ANY, "Opens the crossfade's menu. Its two items are selected first, unless one of them was."),
+    on(&[ON_FADE], Right, Keys::ANY, "Lists the fade's shapes, each with its curve and the one it has ticked, its length and Remove fade, under the row. Resting on a shape draws it on the item. The selection goes as for the item's menu.")
+        .when("Where a drag takes the fade; not on a MIDI item, which has none"),
+    on(&[ON_CROSSFADE], Right, Keys::ANY, "Opens the crossfade's menu, its shapes first. Its two items are selected first, unless one of them was."),
     on(&[ON_TAKE_LANE], Right, Keys::ANY, "Opens the menu of that take's row. The selection stays."),
     on(&[ON_HEADER], Right, Keys::ANY, "Opens the track's menu. A track that was not selected is selected alone first.")
         .when("Left of the lanes, on a track's own row"),
@@ -426,7 +499,6 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[ON_EMPTY_LANE], Right, Keys::ANY, "Deselects all, puts the playhead there, snapped, and opens the menu of the empty lane. ⌘: not snapped."),
     on(&[ON_AUTOMATION], Right, Keys::ANY, "Selects the row's track alone and opens the menu of that automation.")
         .when("The row's header or its lane"),
-    on(&[ON_FOOT], Right, Keys::ANY, "Opens the menu of the foot of the track list. Nothing is selected by it."),
     on(&[ON_LANE_HEADS], Right, Keys::ANY, "Lists the four global lanes, a tick by each that is shown, and ⌃G: a line shows or hides its lane.")
         .when("Left of the ruler and of the global lanes, in the headers' column"),
     nothing(&[ON_NOTHING], Right, Keys::ANY, "the headers' column under the last track and what else is neither a lane nor a header have no menu"),
@@ -448,7 +520,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[SET_RESET], Click, Keys::ANY, "Puts the default back: a setting's value, an action's keys, or what a line of Audio or Project is when nothing is chosen.")
         .when("Drawn only on a line that is not at its default"),
     on(&[SET_REMOVE], Click, Keys::ANY, "Takes the action's key away."),
-    on(&[SET_CHOICES], Click, Keys::ANY, "Sets the value of the button pressed, written to the settings file and applied at once."),
+    on(&[SET_CHOICES], Click, Keys::ANY, "Sets the value of the button pressed, a buffer size among them: kept in the settings file, or with this computer's devices, and applied at once."),
     on(&[SET_TYPED], Click, Keys::ANY, "Opens the value for typing, its text selected.")
         .when("A press in the value being typed does nothing"),
     on(&[SET_KEY], Click, Keys::ANY, "Waits for a key: the next one pressed is the action's, and one in use is only taken when pressed again.")
@@ -457,7 +529,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Escape lets go of the key found before it closes the window"),
     on(&[SET_FIND_CLEAR], Click, Keys::ANY, "Lists every key again."),
     on(&[SET_LISTED], Click, Keys::ANY, "Opens the list of choices under the value: the devices, a rate, an output, as the palette lists them."),
-    on(&[SET_RUN], Click, Keys::ANY, "Runs the line's command, or shows the project's folder in the Finder."),
+    on(&[SET_RUN], Click, Keys::ANY, "Does what the button says: runs the line's command, plays the test sound or stops it, opens the input to check its levels, takes the next larger buffer, or shows the project's folder in the Finder."),
     on(&[SET_ROW], Click, Keys::ANY, "Puts the highlight on that row."),
     on(&[SET_REST], Click, Keys::ANY, "Keeps what was being typed in a value, and stops waiting for a key. So does every press in the window but one in the value being typed.")
         .when("The head, the search, the foot and the room between the rows"),
@@ -469,6 +541,9 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[SET_LIST_OPEN], Wheel, Keys::ANY, "Scrolls the open list in place of the lines, wherever the pointer is."),
     // The About window.
     on(&[ABOUT_ROW], Click, Keys::ANY, "Shows that component: what it is published under and the texts of its licence, from their top. On the press."),
+    on(&[ABOUT_NEWS], Click, Keys::ANY, "Shows every version's notes up to this one in place of a licence, newest first, as What's changed draws them. On the press."),
+    on(&[ABOUT_LINK], Click, Keys::ANY, "Opens the link in the browser; a relative one, or a picture, is the website's. On the press.")
+        .when("What's changed is shown"),
     nothing(&[ABOUT_REST], Click, Keys::ANY, "the head, the filter, the count and the texts only say; the press stays the window's, so nothing under it reacts. Typing goes to the filter wherever the pointer is"),
     on(&[ABOUT_BESIDE], Click, Keys::ANY, "Closes the About window. The press goes no further: nothing under it reacts."),
     on(&[ABOUT_OPEN], Wheel, Keys::ANY, "Scrolls the column of components or the licence's text, whichever the pointer is over, by points."),
@@ -482,9 +557,20 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Send does nothing while feedback has no words"),
     nothing(&[FEEDBACK_REST], Click, Keys::ANY, "the head, the lines under the checks and the foot only say; the press stays the window's, so nothing under it reacts"),
     nothing(&[FEEDBACK_BESIDE], Click, Keys::ANY, "a slip beside the window must not lose what was typed: Cancel and Esc close it. The press goes no further"),
+    // New versions.
+    on(&[UPDATE_ASK_BUTTON], Click, Keys::ANY, "Answers the first start's question: Keep Moody up to date looks for a new version once a day, Not now never; the card goes. On the press.")
+        .when("The first start, until it is answered; the window works around the card"),
+    on(&[UPDATE_CARD_BUTTON], Click, Keys::ANY, "Skip this version forgets the download and offers the next one; What's new opens What's changed on the new version's notes; Restart now hands over to the helper and quits, saving, to start the new version (refused while recording); Download… opens the release's page. On the press.")
+        .when("The new version's card is open"),
+    nothing(&[UPDATE_CARD_REST], Click, Keys::ANY, "the words only say; the press stays the card's, so nothing under it reacts. A press beside the update's card folds it and goes on, as does Escape"),
+    on(&[NEWS_LINK], Click, Keys::ANY, "Opens the link in the browser; a relative one, or a picture, is the website's. On the press."),
+    on(&[NEWS_BUTTON], Click, Keys::ANY, "Close and Later close What's changed; Restart and install hands over to the helper and quits, as Restart now; Download… opens the release's page. On the press."),
+    nothing(&[NEWS_REST], Click, Keys::ANY, "the notes and the foot only say; the press stays the window's, so nothing under it reacts"),
+    on(&[NEWS_BESIDE], Click, Keys::ANY, "Closes What's changed. The press goes no further: nothing under it reacts."),
+    on(&[NEWS_OPEN], Wheel, Keys::ANY, "Scrolls the notes by points, wherever the pointer is."),
     // The header's fx list.
     on(&[FXLIST_DOT], Click, Keys::ANY, "Bypasses that fx, or has it work again. On the press; the list stays open.")
-        .when("Full while the fx works, a ring while it is bypassed. The instrument's dot is the same"),
+        .when("A green circle while the fx works, a yellow ring while it is bypassed. The instrument's dot is the same"),
     on(&[FXLIST_NAME], Click, Keys::ANY, "Opens that fx's window, a built-in's inside the main window and a plug-in's own editor, and closes the list. On release, when it was not dragged."),
     on(&[FXLIST_NAME], Drag, Keys::ANY, "Moves the fx up or down the chain to the gap it is let go in, marked by a line in the accent, as one undo step; the list stays open. The instrument stays first.")
         .when("Past 4 points from the press"),
@@ -493,11 +579,20 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[FXLIST_NAME], Escape, Keys::ANY, "Closes the list: a drag of the fx that was going on ends and nothing moves."),
     on(&[FXLIST_REMOVE], Click, Keys::ANY, "Removes that fx from the chain, its window and its automation with it, as one undo step. On the press; the list stays open.")
         .when("Drawn while the pointer is on the line"),
-    on(&[FXLIST_DOT, FXLIST_NAME, FXLIST_REMOVE], Right, Keys::ANY, "Opens the menu of that fx, as on a mixer strip: the Fx menu, or the Plug-in menu for a plug-in. The list closes; the track is not selected."),
-    on(&[FXLIST_ADD], Click, Keys::ANY, "Asks for an fx in the palette, which is added at the end of the track's chain, and closes the list. On the press.")
+    on(&[FXLIST_REPLACE], Click, Keys::ANY, "Turns the line into a field, *Replace EQ with…*, with what it finds under it: effects for an effect, instruments for an instrument, the one in place noted. Typing finds, ↑↓ choose, Enter replaces, Escape puts the line back. The new fx keeps the place and the bypass, and the values and automation a built-in shares with it by name; one undo step. On the press; the list stays open.")
+        .when("Drawn while the pointer is on the line"),
+    nothing(&[FXLIST_FIELD], Click, Keys::ANY, "the field has the keys while it is open; the press keeps it"),
+    on(&[FXLIST_RESULT], Click, Keys::ANY, "Puts that fx in the place of the one whose line is the field, or at the end of the chain where Add fx is the field, as one undo step; the line comes back. On the press; the list stays open."),
+    nothing(&[REPLACE_FIELD], Click, Keys::ANY, "the field has the keys while it is open; the press keeps it"),
+    on(&[REPLACE_RESULT], Click, Keys::ANY, "Puts that fx in the place of the window's, as one undo step; the window shows the new one and the list goes. On the press."),
+    nothing(&[REPLACE_REST], Click, Keys::ANY, "the margins only say; the press stays the list's. A press beside it lets it go and goes on to what it lands on"),
+    on(&[VERSION_LINE], Click, Keys::ANY, "Plays that version of the instrument or effect from now on, its settings kept, heard at once. On the press; the list stays open to compare, ↑ ↓ go from one to the next, and Enter or Escape closes it. What was chosen while it was open is one undo step."),
+    nothing(&[VERSION_REST], Click, Keys::ANY, "the margins only say; the press stays the list's. A press beside it closes it and goes on to what it lands on"),
+    on(&[FXLIST_DOT, FXLIST_NAME, FXLIST_REMOVE, FXLIST_REPLACE], Right, Keys::ANY, "Opens the menu of that fx, as on a mixer strip: the Fx menu, or the Plug-in menu for a plug-in. The list closes; the track is not selected."),
+    on(&[FXLIST_ADD], Click, Keys::ANY, "Turns the line into a field, *Find a plug-in*, with what it finds under it. Typing finds, ↑↓ choose, Enter adds the fx at the end of the chain, as one undo step, Escape puts the line back. On the press; the list stays open.")
         .when("Not on a frozen track, nor on a track inside a frozen folder, whose list says at its top that it is frozen, and with which folder"),
     on(&[FXLIST_CHAIN], Click, Keys::ANY, "Bypasses the track's whole chain, or switches it back on, as one undo step, as the dot beside the header's fx button: each fx keeps its own switch. On the press; the list stays open. On a frozen track, and on a track inside a frozen folder, the press does nothing: its chain plays as rendered audio.")
-        .when("At the end of the heading, while the chain has an fx: 'chain on' with a green dot, 'all bypassed' in amber with a ring. The chain's lines are dim while it is bypassed, the track is frozen or it is inside a frozen folder"),
+        .when("At the end of the heading, while the chain has an fx: 'chain on' with a green dot, 'all bypassed' in yellow with a ring. The chain's lines are dim while it is bypassed, the track is frozen or it is inside a frozen folder"),
     nothing(&[FXLIST_REST], Click, Keys::ANY, "the headings and the margins only say; the press stays the list's. A press beside the list closes it and goes to what it lands on"),
     // A track's colour picker.
     on(&[COLOURS_SWATCH], Click, Keys::ANY, "Gives the selected tracks that colour, as one undo step, and closes the picker. On the press.")
@@ -532,6 +627,10 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("The file is offline")
         .cursor("PointingHand"),
     nothing(&[PROPS_REST], Click, Keys::ANY, "the lines only say; the press stays the window's, so nothing under it reacts, and its title moves it and its cross closes it as any window's do"),
+    // The sheet of Notes to MIDI.
+    on(&[TOMIDI_CHOICE], Click, Keys::ANY, "Takes the notes that way, and shows them so in the picture: one at a time or several at once, how sure a note must be, bends, loudness. On the press."),
+    on(&[TOMIDI_PUSH], Click, Keys::ANY, "Make puts the notes shown on a new MIDI track under the audio's, as one undo step, and closes the sheet; Cancel and the cross close it with nothing made. On the press."),
+    nothing(&[TOMIDI_REST], Click, Keys::ANY, "the picture and the words only say; the press stays the sheet's, so nothing under it reacts"),
     // The window.
     on(&[MENU_BAR], Click, Keys::ANY, "Runs the entry's action in the next frame. No key held changes an entry: the keys beside the entries are the keymap's.")
         .when("The system's own menus; no code of the window sees the pointer there"),

@@ -25,6 +25,10 @@ pub(crate) struct ViewState {
     /// The automation rows and the take rows of a height of their own, in points.
     pub auto_heights: BTreeMap<moody_model::AutoId, f64>,
     pub take_heights: BTreeMap<moody_model::LaneId, f64>,
+    /// The heights of their own of the master's and the monitor's rows under the tracks, and
+    /// whether each is hidden.
+    pub pin_heights: [Option<f64>; 2],
+    pub pins_hidden: [bool; 2],
     /// What the lower zone shows, by name ("mixer"); empty while it is closed.
     pub lower: String,
     pub lower_h: f64,
@@ -75,22 +79,48 @@ pub(crate) struct ViewState {
     pub editors: Vec<FxPlace>,
 }
 
+/// Where a window of the system's is on the screen, if that is known, and how big.
+type OwnPlace = (Option<(f64, f64)>, (f64, f64));
+
 /// An fx's window that was open, and where.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FxPlace {
     pub fx: FxId,
     pub pos: Option<(f64, f64)>,
+    /// A pedal board's window of its own: where it is on the screen, if that is known, and
+    /// how big. `pos` is where a built-in's is inside the main window.
+    pub own: Option<OwnPlace>,
+}
+
+/// The two numbers under `key`.
+fn pair(value: &Value, key: &str) -> Option<(f64, f64)> {
+    let list = value.get(key)?.as_array()?;
+    Some((list.first()?.as_f64()?, list.get(1)?.as_f64()?))
+}
+
+/// A place on the screens, and a window's size, that can be.
+fn place(value: &Value, key: &str) -> Option<(f64, f64)> {
+    pair(value, key).filter(|(x, y)| x.abs() <= 1e6 && y.abs() <= 1e6)
+}
+
+fn size(value: &Value, key: &str) -> Option<(f64, f64)> {
+    pair(value, key).filter(|(w, h)| (100.0..=20_000.0).contains(w) && (100.0..=20_000.0).contains(h))
 }
 
 impl FxPlace {
     fn read(value: &Value) -> Option<FxPlace> {
         let fx = value.get("fx")?.as_str()?.parse().ok()?;
-        let pos = value.get("pos").and_then(Value::as_array).and_then(|p| Some((p.first()?.as_f64()?, p.get(1)?.as_f64()?)));
-        Some(FxPlace { fx, pos: pos.filter(|(x, y)| x.abs() <= 1e6 && y.abs() <= 1e6) })
+        let own = size(value, "own_size").map(|size| (place(value, "own_pos"), size));
+        Some(FxPlace { fx, pos: place(value, "pos"), own })
     }
 
     fn json(&self) -> Value {
-        json!({ "fx": self.fx.to_string(), "pos": self.pos.map(|(x, y)| [x, y]) })
+        let mut json = json!({ "fx": self.fx.to_string(), "pos": self.pos.map(|(x, y)| [x, y]) });
+        if let Some((pos, size)) = self.own {
+            json["own_pos"] = json!(pos.map(|(x, y)| [x, y]));
+            json["own_size"] = json!([size.0, size.1]);
+        }
+        json
     }
 }
 
@@ -122,16 +152,11 @@ impl PanelWindow {
     }
 
     fn read(value: &Value) -> Option<PanelWindow> {
-        let pair = |key: &str| {
-            let list = value.get(key)?.as_array()?;
-            Some((list.first()?.as_f64()?, list.get(1)?.as_f64()?))
-        };
-        let size = pair("size").filter(|(w, h)| (100.0..=20_000.0).contains(w) && (100.0..=20_000.0).contains(h))?;
-        let pos = pair("pos").filter(|(x, y)| x.abs() <= 1e6 && y.abs() <= 1e6);
+        let size = size(value, "size")?;
         Some(PanelWindow {
             panel: value.get("panel")?.as_str()?.to_string(),
             open: value.get("open").and_then(Value::as_bool).unwrap_or(false),
-            pos,
+            pos: place(value, "pos"),
             size,
         })
     }
@@ -144,6 +169,9 @@ fn heights<Id: std::str::FromStr + Ord>(value: &Value, key: &str) -> BTreeMap<Id
     let kept = value.get(key).and_then(Value::as_object).map(|map| map.iter().filter_map(entry).collect::<Vec<(Id, f64)>>());
     kept.unwrap_or_default().into_iter().filter(|(_, h)| h.is_finite() && (8.0..=400.0).contains(h)).collect()
 }
+
+/// The pinned rows as the file names them.
+const PINS: [&str; 2] = ["master", "monitor"];
 
 impl ViewState {
     fn in_range(&self) -> bool {
@@ -190,6 +218,16 @@ impl ViewState {
             // Missing in files from before these rows had heights of their own.
             auto_heights: heights(&value, "auto_heights"),
             take_heights: heights(&value, "take_heights"),
+            // Missing in files from before the pinned rows could be dragged or hidden: the
+            // tracks' height, both shown.
+            pin_heights: PINS.map(|pin| {
+                let h = value.get("pin_heights")?.get(pin)?.as_f64()?;
+                (crate::app::MIN_TRACK_H as f64..=crate::app::MAX_TRACK_H as f64).contains(&h).then_some(h)
+            }),
+            pins_hidden: PINS.map(|pin| {
+                let hidden = value.get("pins_hidden").and_then(Value::as_array);
+                hidden.is_some_and(|names| names.iter().any(|name| name.as_str() == Some(pin)))
+            }),
             // Missing in files from before the lower zone: closed, at its default height.
             lower: value.get("lower").and_then(Value::as_str).unwrap_or_default().to_string(),
             lower_h: get("lower_h").unwrap_or(crate::mixer::LOWER_H as f64),
@@ -279,10 +317,15 @@ impl ViewState {
         let heights = |of: Vec<(String, f64)>| of.into_iter().collect::<BTreeMap<String, f64>>();
         let auto_heights = heights(self.auto_heights.iter().map(|(id, h)| (id.to_string(), *h)).collect());
         let take_heights = heights(self.take_heights.iter().map(|(id, h)| (id.to_string(), *h)).collect());
+        let pin_heights: BTreeMap<&str, f64> =
+            PINS.into_iter().zip(self.pin_heights).filter_map(|(pin, h)| Some((pin, h?))).collect();
+        let pins_hidden: Vec<&str> =
+            PINS.into_iter().zip(self.pins_hidden).filter_map(|(pin, hidden)| hidden.then_some(pin)).collect();
         let text = json!({
             "pps": self.pps, "scroll_t": self.scroll_t, "scroll_y": self.scroll_y,
             "track_h": self.track_h, "tempo_h": self.tempo_h, "header_w": self.header_w, "lanes": self.lanes.names(), "track_scales": scales,
             "auto_heights": auto_heights, "take_heights": take_heights,
+            "pin_heights": pin_heights, "pins_hidden": pins_hidden,
             "lower": self.lower, "lower_h": self.lower_h, "cursor": self.cursor,
             "hidden": self.hidden.iter().map(TrackId::to_string).collect::<Vec<_>>(),
             "folded": self.folded.iter().map(TrackId::to_string).collect::<Vec<_>>(),
@@ -344,6 +387,8 @@ mod tests {
             scales,
             auto_heights: BTreeMap::from([(moody_model::AutoId::new(), 96.0)]),
             take_heights: BTreeMap::from([(moody_model::LaneId::new(), 18.0)]),
+            pin_heights: [None, Some(68.0)],
+            pins_hidden: [true, false],
             lower,
             lower_h,
             windows: vec![
@@ -371,8 +416,15 @@ mod tests {
             comment_filter: "all".into(),
             comments_hidden: true,
             comments_read: [(ConversationId::new(), EventId::new())].into(),
-            fx_windows: vec![FxPlace { fx: FxId::new(), pos: Some((40.0, 60.0)) }],
-            editors: vec![FxPlace { fx: FxId::new(), pos: Some((-300.0, 200.0)) }, FxPlace { fx: FxId::new(), pos: None }],
+            fx_windows: vec![FxPlace {
+                fx: FxId::new(),
+                pos: Some((40.0, 60.0)),
+                own: Some((Some((-900.0, 20.0)), (800.0, 500.0))),
+            }],
+            editors: vec![
+                FxPlace { fx: FxId::new(), pos: Some((-300.0, 200.0)), own: None },
+                FxPlace { fx: FxId::new(), pos: None, own: None },
+            ],
         };
         view.write(&file);
         assert_eq!(ViewState::read(&file), Some(view.clone()));
@@ -386,6 +438,8 @@ mod tests {
         assert_eq!(ViewState::read(&file).map(|v| v.left), Some(String::new()), "a file from before the left zone has it closed");
         let lanes = ViewState::read(&file).map(|v| v.lanes);
         assert_eq!(lanes, Some(Default::default()), "a file from before hiding the global lanes shows all but Key");
+        let pins = ViewState::read(&file).map(|v| (v.pin_heights, v.pins_hidden));
+        assert_eq!(pins, Some(([None; 2], [false; 2])), "a file from before the pinned rows could be hidden shows both");
         let shown = ViewState::read(&file).map(|v| (v.hidden.is_empty(), v.folded.is_empty(), v.selected.is_empty(), v.set));
         assert_eq!(shown, Some((true, true, true, None)), "a file from before hiding shows everything");
         let mixed = format!(

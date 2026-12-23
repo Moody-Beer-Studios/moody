@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 mod look;
-mod windows;
+pub use look::renderer;
+pub mod windows;
 use egui_kittest::{LazyRenderer, TestRenderer};
 
 pub const CMD: Modifiers = Modifiers { alt: false, ctrl: false, shift: false, mac_cmd: true, command: true };
@@ -76,6 +77,8 @@ pub struct Rig {
     pub size: Vec2,
     /// Another app is the active one: no window of the rig's has the keys (`behind`).
     pub behind: bool,
+    /// Where the system says the main window is; none in a rig that does not care.
+    pub main_window: Option<windows::MainWindow>,
 }
 
 /// Points per pixel of the rig's window: a Retina screen, as on the machines Moody is
@@ -117,11 +120,12 @@ impl Rig {
             time: 0.0,
             vertices: 0,
             test: test.to_string(),
-            renderer: LazyRenderer::default(),
+            renderer: renderer(),
             output: Default::default(),
             window: None,
             size: vec2(1440.0, 900.0),
             behind: false,
+            main_window: None,
         };
         if Self::starts_with_windows() {
             rig.own_windows();
@@ -192,6 +196,7 @@ impl Rig {
         let _ = std::fs::remove_file(dirs.join("settings.toml"));
         // What an earlier run chose for the machine (devices, monitor section) is not kept.
         let _ = std::fs::remove_file(dirs.join("settings.json"));
+        let _ = std::fs::remove_file(dirs.join("window.json"));
         let _ = std::fs::remove_dir_all(dirs.join("themes"));
         let _ = std::fs::remove_file(dirs.join("assistant.toml"));
         let _ = std::fs::remove_dir_all(dirs.join("Reports"));
@@ -217,6 +222,7 @@ impl Rig {
             title_bar: false,
             assistant: Some(stand_in()),
             reports: Some(reports_in(&dirs)),
+            updates: None,
         };
         let mut app = App::new(options);
         if let Some(devices) = devices {
@@ -342,6 +348,11 @@ impl Rig {
             ..Default::default()
         };
         input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(PIXELS_PER_POINT);
+        if let Some(main) = self.main_window {
+            let info = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            (info.inner_rect, info.outer_rect) = (Some(main.rect), Some(main.rect));
+            (info.fullscreen, info.maximized) = (Some(main.full_screen), Some(main.maximised));
+        }
         self.time += 1.0 / 60.0;
         let app = &mut self.app;
         let mut output = self.ctx.run_ui(input, |ui| app.frame(ui));
@@ -504,13 +515,44 @@ impl Rig {
         self.click(rect.center(), NONE);
     }
 
-    /// In the open settings window: opens the list of a line and clicks the choice that
-    /// reads `title`.
+    /// In the open settings window: clicks the choice of a line that reads `title`, a button
+    /// of the line or one of the list it opens.
     pub fn settings_choose(&mut self, id: &str, title: &str) {
+        let shown = self.settings_row(id).choices;
+        if !shown.is_empty() {
+            let choice =
+                shown.iter().find(|(_, said)| said == title).unwrap_or_else(|| panic!("{title} is not there: {shown:?}"));
+            return self.click(choice.0.center(), NONE);
+        }
         self.click(self.settings_row(id).control.center(), NONE);
         let menu = self.app.settings_layout().unwrap().menu.clone();
         let choice = menu.iter().find(|(_, said)| said == title).unwrap_or_else(|| panic!("{title} is not offered: {menu:?}"));
         self.click(choice.0.center(), NONE);
+    }
+
+    /// In the open settings window: clicks a button beside the value of a line of Audio.
+    pub fn settings_push(&mut self, id: &str, label: &str) {
+        let shown = self.settings_row(id).buttons;
+        let button = shown.iter().find(|(_, said)| said == label).unwrap_or_else(|| panic!("{label} is not there: {shown:?}"));
+        self.click(button.0.center(), NONE);
+    }
+
+    /// In the open settings window: walks the highlight down until a line is in sight.
+    pub fn settings_reveal(&mut self, id: &str) {
+        let layout = |rig: &Self| rig.app.settings_layout().expect("the settings window is open").clone();
+        for _ in 0..layout(self).found.len() {
+            let whole = |row: &moody_ui::SettingsRow| row.id == id && row.rect.height() > 30.0;
+            if layout(self).rows.iter().any(whole) {
+                return;
+            }
+            self.key(Key::ArrowDown, NONE);
+        }
+        panic!("{id} does not come in sight: {:?}", layout(self).found);
+    }
+
+    /// In the open settings window: what a line says, name, value and all.
+    pub fn settings_says(&self, id: &str) -> Vec<String> {
+        self.texts_in(self.settings_row(id).rect)
     }
 
     /// What the status line at the foot of the window says, piece by piece from the left,
@@ -1067,14 +1109,16 @@ impl Rig {
         self.output = output;
     }
 
-    /// Hovers `paths` at `at` until every one of them has been read, or a second has passed.
+    /// Hovers `paths` at `at` until every one of them has been read: on a thread of its own,
+    /// which a busy machine (CI's Windows) may keep waiting for more than a second.
     pub fn hover_read(&mut self, paths: &[&Path], at: Pos2) {
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
         loop {
             self.hover_files(paths, at);
-            if self.app.hovered_read() || std::time::Instant::now() > until {
+            if self.app.hovered_read() {
                 break;
             }
+            assert!(std::time::Instant::now() < until, "the hovered files were never read: {paths:?}");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
@@ -1106,6 +1150,7 @@ impl Rig {
             title_bar: false,
             assistant: Some(stand_in()),
             reports: Some(reports_in(&dirs)),
+            updates: None,
         };
         let mut rig = Self::with_app(test, App::new(options));
         for _ in 0..3 {
@@ -1371,6 +1416,7 @@ impl Rig {
             title_bar: false,
             assistant: Some(stand_in()),
             reports: Some(reports_in(&home)),
+            updates: None,
         };
         let mut rig = Rig::with_app(test, App::new(options));
         let deadline = Instant::now() + HUNG;

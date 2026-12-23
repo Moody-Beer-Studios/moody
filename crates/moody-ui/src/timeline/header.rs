@@ -62,6 +62,11 @@ pub(crate) const THREE_LINES: f32 = 68.0;
 /// and three whole lines.
 const SNAPS: [f32; 3] = [24.0, 48.0, 68.0];
 const SNAP: f32 = 6.0;
+
+/// `h`, or the height of one, two or three whole lines when it is near one.
+pub(super) fn snapped(h: f32) -> f32 {
+    SNAPS.into_iter().find(|snap| (h - snap).abs() < SNAP).unwrap_or(h)
+}
 /// From the level's left edge to where line 1's last control and the lines of buttons end,
 /// and from the level's right edge to the header's.
 const BEFORE_LEVEL: f32 = 6.0;
@@ -437,7 +442,7 @@ pub(super) fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f
 }
 
 /// The input of an audio track as its header has room for it: "2", "7–8".
-fn input_short(input: Input) -> String {
+pub(crate) fn input_short(input: Input) -> String {
     match input.count {
         1 => input.first.to_string(),
         n => format!("{}–{}", input.first, input.first + n - 1),
@@ -531,7 +536,7 @@ impl App {
 
     /// The headers' right edge when `p` is on it: the grip that sets their width, as high
     /// as the timeline: beside the ruler and the global lanes, the tracks' rows, the empty
-    /// space under the last of them, the pinned rows and the foot.
+    /// space under the last of them, and the pinned rows.
     pub(crate) fn edge_at(&self, lanes: Rect, p: Pos2) -> bool {
         let top = lanes.top() - super::RULER_H - self.global_h();
         p.x >= lanes.left() - EDGE && p.x < lanes.left() && p.y >= top && p.y < self.window.bottom()
@@ -640,7 +645,7 @@ impl App {
         // Near the default it lands on it, and the tracks have no height of their own; near
         // one, two and three whole lines it lands on those.
         let default = (h - self.track_h).abs() < 2.0;
-        let h = SNAPS.into_iter().find(|snap| (h - snap).abs() < SNAP).unwrap_or(h);
+        let h = snapped(h);
         for id in tracks {
             match default {
                 true => self.track_scale.remove(&id),
@@ -687,7 +692,9 @@ impl App {
     /// not move, or would put a track inside itself.
     fn header_drop(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)], dragged: &[TrackId]) -> Option<HeaderDrop> {
         // Under the lanes are the pinned rows: a track let go there goes to the end of the
-        // list, never to a row scrolled beneath them.
+        // list, never to a row scrolled beneath them. Above the lanes is the first row in sight,
+        // not one scrolled out of it.
+        let p = pos2(p.x, p.y.max(lanes.top()));
         let row = if p.y >= lanes.bottom() { rows.len() } else { self.row_at_y(lanes, p.y) };
         let at = rows.get(row).map(|_| {
             let (y0, y1) = self.row_span(lanes, row);
@@ -1267,10 +1274,18 @@ impl App {
         // The pointer lifts a button only while nothing is held: not in passing with a drag.
         let pointer = d.f.hover.filter(|_| matches!(self.press, Press::None));
         let states = [("M", props.mute, self.theme.mute_fill), ("S", props.solo, self.theme.solo_fill)];
-        let arm = layout.arm.map(|r| (r, ("R", props.armed, self.theme.arm_fill)));
+        let away = self.away(track);
+        let arm = layout.arm.filter(|_| away.is_none()).map(|r| (r, ("R", props.armed, self.theme.arm_fill)));
         for (letter, (label, on, lit)) in layout.buttons.into_iter().zip(states).chain(arm) {
             let look = self.theme.letter_button(State::at(letter, pointer, d.f.down), on.then_some(lit));
             button::letter(head_clip, letter, label, look);
+        }
+        let flash = self.input_lit && props.armed && away.is_some();
+        if let (Some(r), Some(_)) = (layout.arm, &away) {
+            button::arm_away(head_clip, &self.theme, r, props.armed, State::at(r, pointer, d.f.down));
+            if flash {
+                button::flash(head_clip, &self.theme, r);
+            }
         }
         self.draw_pan(d, head_clip, layout, track);
         self.draw_level(d, head_clip, layout, track);
@@ -1309,7 +1324,7 @@ impl App {
             let sends = props.sends.iter().any(|send| !send.mute);
             let gets =
                 project.tracks_flat().iter().any(|(other, _)| other.props.sends.iter().any(|s| s.to == track.id && !s.mute));
-            let live = props.armed && crate::app::can_arm(track);
+            let live = props.armed && crate::app::can_arm(track) && away.is_none();
             // On a ground of its own, dim, on every row: what it says is read at rest.
             let group = self.theme.head_group(false);
             button::head_ground(head_clip, r, group);
@@ -1328,10 +1343,20 @@ impl App {
         if let Some(r) = layout.input {
             let open = self.input_menu.as_ref().is_some_and(|m| m.track == track.id);
             let state = if open { State::Press } else { state(r) };
-            button::head_input(head_clip, &self.theme, r, &self.input_shown(track), state);
+            let name = self.input_shown(track);
+            match &away {
+                Some(_) => button::head_input_away(head_clip, &self.theme, r, &name, state),
+                None => button::head_input(head_clip, &self.theme, r, &name, state),
+            }
+            if flash {
+                button::flash(head_clip, &self.theme, r);
+            }
         }
         if let Some(r) = layout.monitor {
-            let look = if props.monitor { self.theme.head_lit(state(r), self.theme.accent) } else { look(r, false) };
+            let mut look = if props.monitor { self.theme.head_lit(state(r), self.theme.accent) } else { look(r, false) };
+            if away.is_some() {
+                look.ink = look.ink.gamma_multiply(0.45);
+            }
             button::head_icon(head_clip, r, HeadIcon::Mon, look);
         }
         if let Some(r) = layout.instrument {
@@ -1395,13 +1420,22 @@ impl App {
             (solo, "track.toggle_solo"),
             (layout.arm, "track.toggle_arm"),
             (layout.as_one, "track.toggle_edit_as_one"),
-            (layout.takes, "lanes.toggle"),
             (layout.monitor, "track.toggle_monitor"),
         ];
+        let away = self.away(track);
         for (rect, action) in named {
             if let Some(rect) = rect {
+                if let (Some(why), "track.toggle_arm") = (&away, action) {
+                    let what = if track.props.armed { "Armed, but nothing would be recorded" } else { "Nothing to record from" };
+                    self.tip(pointer, rect, format!("{what}: {}", why.says()), action);
+                    continue;
+                }
                 self.tip_of(pointer, rect, action);
             }
+        }
+        if let Some(rect) = layout.takes {
+            // T opens folders too, so it is another action's.
+            self.tip_or_key_of(pointer, rect, "lanes.toggle", "track.toggle_open");
         }
         let inside = self.frozen_in(track.id);
         if let Some(rect) = layout.freeze {
@@ -1461,7 +1495,11 @@ impl App {
             self.tip(pointer, rect, says, if chain == button::Chain::Frozen { "" } else { CHAIN });
         }
         if let Some(rect) = layout.input.filter(|_| shut(self.input_menu.as_ref().map(|m| m.track))) {
-            self.tip(pointer, rect, "Input: choose another", "");
+            let says = match &away {
+                Some(why) => format!("Input: {}. Choose another", why.says()),
+                None => "Input: choose another".into(),
+            };
+            self.tip(pointer, rect, says, "");
         }
         if let Some((rect, n)) = layout.more {
             self.tip(pointer, rect, format!("{n} more: make the row taller"), "");
@@ -1576,8 +1614,8 @@ impl App {
 }
 
 impl App {
-    /// The headers' right edge, lit from the ruler to the foot while the pointer is on it or
-    /// it is dragged.
+    /// The headers' right edge, lit from the ruler to the timeline's end while the pointer is on
+    /// it or it is dragged.
     pub(super) fn draw_header_edge(&self, painter: &egui::Painter, f: &Frame) {
         let held = matches!(self.press, Press::HeaderEdge { .. });
         let pointed = matches!(self.press, Press::None) && f.over.or(f.below).is_some_and(|p| self.edge_at(f.lanes, p));

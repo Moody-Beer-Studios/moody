@@ -63,7 +63,7 @@ pub(crate) struct TrackpadView {
     /// The last hit, which the settings say.
     last: Option<Hit>,
     /// The track the engine was told the trackpad plays.
-    playing: Option<TrackId>,
+    pub(crate) playing: Option<TrackId>,
     /// The tests set the song's clock on their own times (`trackpad_clock`).
     clock_held: bool,
 }
@@ -227,7 +227,7 @@ impl App {
                 self.trackpad.connect(self.engine.trackpad_in());
                 self.trackpad.start();
             }
-            self.engine.set_trackpad(track);
+            self.route_pad();
         }
         let hold = track.is_some() && self.settings.text("trackpad_hold_pointer") == "on";
         self.trackpad.hold_pointer(hold);

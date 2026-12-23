@@ -38,7 +38,7 @@ fn the_inspector_shows_the_selected_tracks_chain_and_follows_the_selection() {
     assert_eq!(shown.fx.iter().map(|row| row.fx).collect::<Vec<_>>(), chain);
     assert_eq!(shown.instrument, None, "a built-in is no instrument");
     let texts = rig.texts_in(shown.rect);
-    for line in ["inspector-vocal", "audio", "FX", "Compressor", "EQ", "built-in", "Add fx", "palette"] {
+    for line in ["inspector-vocal", "audio", "FX", "Compressor", "EQ", "+ Add fx"] {
         assert!(texts.iter().any(|t| t == line), "{line}: {texts:?}");
     }
     assert!(!texts.iter().any(|t| t == "INSTRUMENT"), "no instrument, no part for it: {texts:?}");
@@ -172,7 +172,7 @@ fn a_right_click_on_an_inspectors_line_opens_that_fxs_menu_and_the_inspector_sta
     rig.key(Key::I, NONE);
     let lines = layout(&rig);
     rig.right_click(lines.fx[0].rect.center(), NONE);
-    assert_eq!(rig.menu_ids(), ["fx.open_window", "fx.toggle_bypass", "fx.remove"]);
+    assert_eq!(rig.menu_ids(), ["fx.open_window", "fx.replace", "fx.toggle_bypass", "fx.remove"]);
     rig.choose("Open its window");
     assert_eq!(rig.app.fx_windows(), [rig.tracks()[0].props.fx[0].id]);
     assert!(rig.app.inspector_layout().is_some());
@@ -212,7 +212,7 @@ fn the_inspector_shows_routing_and_sends_and_their_lines_ask_remove_and_add() {
     use moody_ui::Section::*;
     assert_eq!(sections, [Routing, Fx, Sends], "no instrument, no part for it");
     let texts = rig.texts_in(shown.rect);
-    for line in ["ROUTING", "In", "in 1", "Out", "Master", "SENDS", "inspector-sends-verb", "0.0 dB", "Add send"] {
+    for line in ["ROUTING", "In", "in 1", "Out", "Master", "SENDS", "inspector-sends-verb", "0.0 dB", "+ Add a send"] {
         assert!(texts.iter().any(|t| t == line), "{line}: {texts:?}");
     }
     assert_eq!(shown.sends.len(), 1);

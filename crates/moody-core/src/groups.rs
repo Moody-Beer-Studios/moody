@@ -32,7 +32,7 @@ use crate::Error;
 use crate::actions::{ActionDef, GLOBAL, edit, has_tracks};
 use crate::args::{Args, Param};
 use crate::session::{Selection, Session, Txn, View};
-use moody_model::{EditGroup, Fade, Item, ItemId, Lane, LaneId, Op, Project, Timebase, Track, TrackId};
+use moody_model::{EditGroup, Fade, Item, ItemId, Lane, LaneId, Op, Project, StretchMode, Timebase, Track, TrackId};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 
@@ -71,6 +71,8 @@ const LOCKS: &[(&str, Lock)] = &[
     ("item.split_at_range", Sel),
     ("item.split_at", Sel),
     ("item.split_at_transients", Sel),
+    ("item.remove_silence", Sel),
+    ("track.remove_silence", Tracks),
     ("item.delete", Sel),
     ("item.move_by", Sel),
     ("item.duplicate", Sel),
@@ -85,10 +87,17 @@ const LOCKS: &[(&str, Lock)] = &[
     ("item.toggle_mute", Sel),
     ("item.toggle_reverse", Sel),
     ("item.toggle_varispeed", Sel),
+    ("item.stretch_as_auto", Sel),
+    ("item.stretch_as_general", Sel),
+    ("item.stretch_as_voice", Sel),
+    ("item.stretch_as_chords", Sel),
+    ("item.set_stretch_version", Sel),
     ("item.set_timebase", Sel),
     ("item.crossfade", Sel),
     ("crossfade.set_length", Sel),
     ("crossfade.set_shape", Sel),
+    ("crossfade.set_bend", Sel),
+    ("crossfade.adjust_bend", Sel),
     ("crossfade.set", Ids(&["earlier"])),
     ("lanes.activate", Ids(&["lane"])),
     ("lanes.choose", Ids(&["item"])),
@@ -185,6 +194,8 @@ const FREE: &[&str] = &[
     // need not have.
     "pitch.stretch_note",
     "pitch.move_notes",
+    // Another item's notes, on a track of their own.
+    "item.make_notes_midi",
     "item.even_out_levels",
     "item.even_out_words",
     "item.rename",
@@ -586,8 +597,16 @@ fn tuples<'a>(group: &Group, tracks: &'a HashMap<TrackId, Held>) -> Vec<Tuple<'a
 }
 
 /// What an item's counterparts must share, besides its place: what is heard of it.
-fn heard(item: &Item) -> (Fade, Fade, bool, bool, bool, Timebase) {
-    (item.fade_in, item.fade_out, item.mute, item.reversed, item.varispeed, item.timebase)
+fn heard(item: &Item) -> (Fade, Fade, bool, bool, bool, (StretchMode, u32), Timebase) {
+    (
+        item.fade_in,
+        item.fade_out,
+        item.mute,
+        item.reversed,
+        item.varispeed,
+        (item.stretch_mode, item.stretch_version),
+        item.timebase,
+    )
 }
 
 impl Snapshot {
@@ -711,6 +730,8 @@ fn same_heard(a: &Item, b: &Item) -> bool {
         && a.mute == b.mute
         && a.reversed == b.reversed
         && a.varispeed == b.varispeed
+        && a.stretch_mode == b.stretch_mode
+        && a.stretch_version == b.stretch_version
         && a.timebase == b.timebase
 }
 

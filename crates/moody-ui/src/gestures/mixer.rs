@@ -37,9 +37,12 @@ const D: Zone = Zone::MixerDetail;
 pub(crate) const PANEL_HEAD: Place = Place(D, "Head and frame of the panel");
 pub(crate) const WINDOW_BAR: Place = Place(D, "Bar of a built-in's window");
 pub(crate) const WINDOW_BYPASS: Place = Place(D, "Bypass switch in a window's bar");
+pub(crate) const WINDOW_NAME: Place = Place(D, "Name of the fx in a window's bar");
+pub(crate) const VERSION: Place =
+    Place(D, "Version of a built-in, after its name in a window's bar, the column's head or by a board's node");
 pub(crate) const WINDOW_CLOSE: Place = Place(D, "Cross in a window's bar");
 pub(crate) const COLUMN_WINDOW: Place = Place(D, "Into a window, at the end of the column's head");
-pub(crate) const COLUMN_CLOSE: Place = Place(D, "Cross at the end of the column's head");
+pub(crate) const COLUMN_CLOSE: Place = Place(D, "Cross in the column's head");
 pub(crate) const PARAM_ROW: Place = Place(D, "Row of a built-in's parameter");
 pub(crate) const PARAM_VALUE: Place = Place(D, "Value in a built-in's row");
 pub(crate) const TOGGLE_ROW: Place = Place(D, "Row of a switch");
@@ -61,6 +64,9 @@ pub(crate) const SAMPLER: Place = Place(P, "A Sampler's picture of its sound");
 pub(crate) const PAD: Place = Place(P, "A pad of a Drum machine");
 pub(crate) const PAD_TOOL: Place = Place(P, "Sound…, Sample…, Record… and Own track over a Drum machine's pad rows");
 pub(crate) const SAMPLER_KEY: Place = Place(P, "A key under a Sampler's sound");
+pub(crate) const PIANO_KEY: Place = Place(P, "A key of a Piano's face");
+pub(crate) const PIANO_PEDAL: Place = Place(P, "A pedal of a Piano's face");
+pub(crate) const PIANO_PRESET: Place = Place(P, "A preset over a Piano's keys");
 pub(crate) const TAP: Place = Place(P, "A tap in a multi-tap's pattern");
 pub(crate) const STEP: Place = Place(P, "An empty step of a multi-tap's pattern");
 pub(crate) const BOARD_NODE: Place = Place(P, "A node of a pedal board, In and Out too");
@@ -108,6 +114,8 @@ const AT_ONCE: &[Place] = &[
     BOARD_LIGHT,
     BOARD_BUTTON,
     WINDOW_BYPASS,
+    WINDOW_NAME,
+    VERSION,
     WINDOW_CLOSE,
     FX_SWITCH,
     FORMAT,
@@ -124,6 +132,7 @@ const AT_ONCE: &[Place] = &[
     ANALYSER,
     LOUDNESS_RESET,
     STEP,
+    PIANO_PRESET,
 ];
 /// Where a press does nothing at all.
 const DEAD: &[Place] = &[MASTER_REST, AROUND, LINE, MONITOR_REST, PANEL_HEAD, LIST_REST, PICTURE];
@@ -161,6 +170,8 @@ const NO_MENU: &[Place] = &[
     BOARD_MIDI_CABLE,
     WINDOW_BAR,
     WINDOW_BYPASS,
+    WINDOW_NAME,
+    VERSION,
     WINDOW_CLOSE,
     AROUND,
     SHOWS,
@@ -192,11 +203,15 @@ const NO_MENU: &[Place] = &[
     SAMPLER,
     SAMPLER_KEY,
     PAD_TOOL,
+    PIANO_KEY,
+    PIANO_PEDAL,
+    PIANO_PRESET,
 ];
 
 /// Where the press is over once it has acted, or never was one.
 const OVER: &[Place] = &[
     PAD_TOOL,
+    PIANO_PRESET,
     SAMPLER_KEY,
     STEP,
     BOARD_OPEN,
@@ -207,6 +222,8 @@ const OVER: &[Place] = &[
     BOARD_HELP,
     BOARD_MIDI_CABLE,
     WINDOW_BYPASS,
+    WINDOW_NAME,
+    VERSION,
     WINDOW_CLOSE,
     COLUMN_WINDOW,
     COLUMN_CLOSE,
@@ -270,6 +287,10 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[WINDOW_BAR], Click, ANY, "Brings the window to the front, as every press in it does."),
     on(&[WINDOW_BAR], Escape, ANY, "Leaves the window where it is: Escape does what it does with no button down."),
     on(&[WINDOW_BYPASS], Click, ANY, "Toggles the bypass of the window's fx, on the press."),
+    on(&[WINDOW_NAME], Click, ANY, "Opens the field under the name that asks what replaces the fx where it stands, *Replace Delay with…*, and what it finds under it; pressed again, lets it go. A pedal board in a window of its own asks in the palette. On the press.")
+        .when("Its arrow after the name says it opens a list"),
+    on(&[VERSION], Click, ANY, "Opens the list of its versions, newest first, each with what is different to hear; pressed again, closes it. On the press.")
+        .when("Shown only on a built-in with more than one version; faint on the newest"),
     on(&[WINDOW_CLOSE], Click, ANY, "Closes the window, on the press. The fx stays."),
     on(&[COLUMN_WINDOW], Click, ANY, "Opens the fx's window and closes the column, on the press: the same panel, kept open while you go elsewhere."),
     on(&[COLUMN_CLOSE], Click, ANY, "Closes the column, on the press, as Escape does. The fx stays."),
@@ -400,6 +421,14 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[PAD], Drop, ANY, "Puts the first sound file dropped on the pad, an undo step; on an empty pad, several files fill it and the empty pads after it, one undo step. Nothing is imported as a track."),
     on(&[PAD], Right, ANY, "Selects the pad and opens its menu: its sound (a voice of the Moody kit, or none), rename it, its key, its choke group, play it on a track of its own or in the kit again, empty it; and load a whole kit into the machine."),
     on(&[PAD_TOOL], Click, ANY, "On the press, for the selected pad: Sound… asks in the palette for a sound one of Moody's kits makes; Sample… opens the system's chooser for a sound file (where there is none, a message says to drop it on the pad); Record… records the device's first inputs, and Stop puts the take on the pad, an undo step; Own track plays the pad on a new track that hears the kit's MIDI, Back to kit removes it again, an undo step each."),
+    on(&[PIANO_KEY], Click, ANY, "On the press: plays the key on the Piano's track until it is let go, softest pressed at the top of the key and loudest at its front. While Moody records it is recorded on that track, armed or not; stopped, it only sounds.")
+        .when("In the detail column or the Piano's window"),
+    on(&[PIANO_KEY], Drag, ANY, "A glissando: each key the pointer passes is played at an even velocity as the one before is let go; recorded as a key pressed is."),
+    on(&[PIANO_PEDAL], Click, ANY, "On the press: holds the pedal down on the Piano's track (Soft is CC 67, Sostenuto CC 66, Sustain CC 64) until it is let go; a quick click leaves it down until the next press on it. Recorded as a key is."),
+    nothing(&[PIANO_PEDAL], Drag, ANY, "the pedal stays down until it is let go"),
+    nothing(&[PIANO_KEY, PIANO_PEDAL], Double, ANY, "each press plays: two presses are two notes"),
+    on(&[PIANO_KEY, PIANO_PEDAL], Escape, ANY, "Lets the key or the pedal go, as letting go of the button does."),
+    on(&[PIANO_PRESET], Click, ANY, "On the press: sets every row of the Piano to the preset's values, one undo step. The preset is lit, with a dot after its name once a row is changed."),
     on(&[SAMPLER_KEY], Click, ANY, "On the press: sounds the key through the Sampler's track for a moment, as a note clicked in the Editor is heard. Nothing is recorded."),
     on(&[CONVOLUTION, CAB, AMP, SAMPLER], Click, ANY, "Opens the system's chooser for the file it plays (a WAV for the convolution and the cab, a .nam for the amp, a sound file for the Sampler), on the press; what is chosen is taken as a dropped file is, an undo step. Where there is no chooser, a message says to drop the file there.")
         .when("In the detail column, an fx's window, or under a pedal board for its node"),

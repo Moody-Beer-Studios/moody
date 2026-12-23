@@ -39,7 +39,7 @@ impl Fx for Late {
 
 fn factory() -> FxFactory {
     Rc::new(|slot: &FxSlot| {
-        let FxKind::Builtin { name, params } = &slot.kind else { return None };
+        let FxKind::Builtin { name, params, .. } = &slot.kind else { return None };
         match name.as_str() {
             "test.late" => Some(Box::new(Late { line: vec![[0.0; 2]; params["frames"] as usize], at: 0 }) as Box<dyn Fx>),
             _ => builtin(name).map(|b| b.make()),
@@ -292,7 +292,7 @@ fn a_point_moves_the_sound_it_is_drawn_over_though_an_fx_before_the_fader_is_lat
     // A tenth of a second late; the render drops it, so the song starts at its start.
     song.track(|t| {
         let late = BTreeMap::from([("frames".to_string(), (RATE / 10) as f64)]);
-        t.props.fx.push(FxSlot::new(FxKind::Builtin { name: "test.late".into(), params: late }));
+        t.props.fx.push(FxSlot::new(FxKind::Builtin { name: "test.late".into(), version: 1, params: late }));
         t.automation.lanes.push(lane(AutoTarget::Mute, &[(0.0, 0.0), (1.0, 1.0)]));
     });
     let (l, _) = song.render();

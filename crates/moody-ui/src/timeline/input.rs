@@ -16,11 +16,9 @@ type PressZone = fn(&mut App, &Frame, Pos2) -> bool;
 /// Where a press goes: to the first of these that takes it, so that where zones overlap
 /// the earlier one wins. A new kind of press goes in here, in its place.
 const PRESS_ORDER: [PressZone; 19] = [
-    // The headers' right edge, from the ruler to the foot: over the foot's last points, the
-    // lower edges and the lanes' labels, and never in the lanes.
+    // The headers' right edge, from the ruler to the timeline's end: over the lower edges and
+    // the lanes' labels, and never in the lanes.
     App::press_header_edge,
-    // The foot of the track list, over the headers it is drawn over.
-    App::press_foot,
     // The master's and the monitor's rows, pinned over the tracks: every press under the
     // tracks' area is theirs, so that none reaches a track scrolled beneath.
     App::press_pinned,
@@ -42,6 +40,8 @@ const PRESS_ORDER: [PressZone; 19] = [
     App::press_range_pencil,
     // Lane rows (`takes.rs`).
     App::press_take_zone,
+    // The dot on a fade's curve or where a crossfade's meet, before what it lies on (`bend.rs`).
+    App::press_bend,
     // The cut between two pieces in the row of a track with takes, before their edges.
     App::press_cut,
     App::press_crossfade,
@@ -57,6 +57,17 @@ impl App {
     /// A press at `p`, given to the first zone that takes it.
     pub(super) fn press(&mut self, f: &Frame, p: Pos2) {
         self.finer = crate::finer::Finer::new(p, f.mods.shift);
+        // The box a row's selected value is typed in keeps a press on it; one elsewhere ends
+        // the typing as Return does, and goes on to what it was on.
+        if let Some((id, _)) = &self.autos.typing {
+            let row = self.auto_rows(f.lanes).into_iter().find(|r| r.lane == *id);
+            if row.is_some_and(|row| self.auto_typing_rect(&row).contains(p)) {
+                self.press_on(crate::gestures::automation::TYPED);
+                self.does(crate::gestures::Kind::Click);
+                return;
+            }
+            self.finish_auto_value(true);
+        }
         PRESS_ORDER.iter().any(|zone| zone(self, f, p));
     }
 
@@ -92,6 +103,7 @@ impl App {
         self.drag_block(p, snap);
         self.drag_crossfade(p, snap);
         self.drag_cut(p, snap);
+        self.drag_bend(p, mods.shift);
         self.drag_range(p, lanes, snap);
         self.drag_draw_midi(p, lanes, snap);
         self.drag_header(p, lanes, &f.rows);
@@ -101,6 +113,7 @@ impl App {
         self.drag_header_edge(p);
         self.drag_pan(p, mods.shift);
         self.drag_pinned(p, mods.shift);
+        self.drag_pinned_grip(p);
         self.drag_switch(f, p);
         self.drag_tempo_grip(p);
         self.drag_takes(p, lanes, snap, mods.ctrl);
@@ -114,6 +127,8 @@ impl App {
     /// what a drag previewed is committed.
     pub(super) fn release(&mut self, f: &Frame) {
         let now = f.now;
+        // A click on a fade is one on its shape, so it counts for nothing towards opening the Editor.
+        let on_fade = self.clicked_fade().is_some();
         let cycle = self.fade_cycle(now);
         self.release_listen();
         let press = std::mem::replace(&mut self.press, Press::None);
@@ -200,6 +215,7 @@ impl App {
             }
             // The press selected the two pieces, and that is all a click on it does.
             Press::Cut { moved: false, .. } => self.does(Kind::Click),
+            Press::Bend { on, dot, moved: false, .. } => self.click_bend(on, &dot, now),
             // `⌥` alone, let go where it was pressed: the item is cut there; the later piece
             // stays selected.
             Press::Item { moved: false, cut: Some((at, items)), .. } => {
@@ -235,6 +251,8 @@ impl App {
                     if !f.mods.command {
                         self.act("lanes.choose", json!({ "item": id.to_string() }));
                     }
+                } else if on_fade {
+                    self.editor.item_click.forget();
                 } else if self.clicked_item(id, now) {
                     self.does_live(Kind::Double, ALT);
                 }
@@ -302,14 +320,7 @@ impl App {
     /// something that has a fade there, cycles the shape of that fade: the fade to cycle,
     /// when this release is that second click.
     fn fade_cycle(&mut self, now: f64) -> Option<(ItemId, bool, moody_model::Fade)> {
-        let fade_click = match &self.press {
-            Press::Item { id, zone: zone @ (Zone::FadeIn | Zone::FadeOut), moved: false, orig, cut: None, .. } => {
-                let inward = *zone == Zone::FadeIn;
-                Some((*id, inward, if inward { orig.fade_in } else { orig.fade_out }))
-            }
-            _ => None,
-        };
-        match (fade_click.filter(|(_, _, fade)| fade.len > 0.0), self.fade_click.take()) {
+        match (self.clicked_fade(), self.fade_click.take()) {
             (Some(click), Some((target, inward, at))) if (target, inward) == (click.0, click.1) && now - at < 0.5 => Some(click),
             (Some((target, inward, _)), _) => {
                 self.fade_click = Some((target, inward, now));
@@ -317,6 +328,19 @@ impl App {
             }
             (None, _) => None,
         }
+    }
+
+    /// The fade the press now held is a click on, if it has a length: its item and whether
+    /// it is the fade in.
+    fn clicked_fade(&self) -> Option<(ItemId, bool, moody_model::Fade)> {
+        let clicked = match &self.press {
+            Press::Item { id, zone: zone @ (Zone::FadeIn | Zone::FadeOut), moved: false, orig, cut: None, .. } => {
+                let inward = *zone == Zone::FadeIn;
+                Some((*id, inward, if inward { orig.fade_in } else { orig.fade_out }))
+            }
+            _ => None,
+        };
+        clicked.filter(|(_, _, fade)| fade.len > 0.0)
     }
 
     /// What a press with `⌥` (or `⌃` on an item) would do where the pointer rests, for the
@@ -384,7 +408,8 @@ impl App {
         let lifted = matches!(self.press, Press::TakeMove { moved: true, .. } | Press::TakeMove { copy: true, .. });
         let take_grab = lifted || (moves && (on_take || matches!(self.press, Press::TakeMove { .. })));
         let take_choose = !take_grab && (on_take || matches!(self.press, Press::TakeMove { .. }));
-        let grip = matches!(self.press, Press::Grip { .. } | Press::TempoGrip { .. } | Press::RowEdge { .. })
+        let grip = matches!(self.press, Press::Grip { .. } | Press::TempoGrip { .. } | Press::RowEdge { .. } | Press::PinGrip(_))
+            || (matches!(self.press, Press::None) && f.below.is_some_and(|p| self.on_pinned_grip(p)))
             || (matches!(self.press, Press::None)
                 && over.is_some_and(|p| {
                     self.grip_at(lanes, p).is_some() || self.tempo_grip_at(lanes, p) || self.row_edge_at(lanes, p).is_some()
@@ -414,17 +439,28 @@ impl App {
             Press::None => f.below.and_then(|p| self.pinned_level_at(p)),
             _ => None,
         });
-        // On an automation lane: a point to grab, or the curve that `⌥` bends.
+        // On an automation lane: a point to grab, or what goes up and down: the curve that
+        // `⌥` bends, the line a plain drag lifts, a handle of the box round the selected points.
         let auto = over.filter(|p| lanes.contains(*p) && matches!(self.press, Press::None)).and_then(|p| {
             let row = self.auto_row_at(lanes, p)?;
-            Some((self.auto_point_at(&row, p).is_some(), f.mods.alt && self.auto_segment_at(&row, p).is_some()))
+            if self.auto_handle_at(&row, p).is_some() {
+                return Some((false, true));
+            }
+            let point = self.auto_point_at(&row, p).is_some();
+            let vertical = match f.mods.alt {
+                true => self.auto_segment_at(&row, p).is_some(),
+                false => !point && !row.frozen && self.auto_line_at(&row, p).is_some(),
+            };
+            Some((point, vertical))
         });
         if edge {
             ctx.set_cursor_icon(CursorIcon::ResizeColumn);
         } else if matches!(self.press, Press::AutoPoints { moved: true, .. }) {
             ctx.set_cursor_icon(CursorIcon::Grabbing);
-        } else if matches!(self.press, Press::AutoBend { .. }) || matches!(auto, Some((false, true))) {
-            // `⌥` on the curve between two points bends it.
+        } else if matches!(self.press, Press::AutoBend { .. } | Press::AutoLift { .. } | Press::AutoShape { .. })
+            || matches!(auto, Some((false, true)))
+        {
+            // `⌥` on the curve between two points bends it; plain, the line lifts.
             ctx.set_cursor_icon(CursorIcon::ResizeVertical);
         } else if matches!(auto, Some((true, _))) {
             ctx.set_cursor_icon(CursorIcon::Grab);
@@ -433,6 +469,8 @@ impl App {
             ctx.set_cursor_icon(CursorIcon::ResizeVertical);
         } else if level == Some(false) || bar {
             ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
+        } else if matches!(self.press, Press::Bend { .. }) || (matches!(self.press, Press::None) && f.hits.bend.is_some()) {
+            ctx.set_cursor_icon(CursorIcon::ResizeVertical);
         } else if let Some(zone) = z.x_zone {
             ctx.set_cursor_icon(if zone == XZone::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });
         } else if z.cut.is_some() {

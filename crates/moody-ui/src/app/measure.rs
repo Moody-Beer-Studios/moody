@@ -14,6 +14,20 @@ impl App {
         (self.latency_pair.as_ref().and_then(|pair| self.machine.round_trip(pair)), self.measuring.is_some())
     }
 
+    /// The round trip of the devices in use, or of those that would be with the input opened:
+    /// the measured one and the one they reported, in seconds, each where it is known.
+    pub(crate) fn round_trips(&self) -> (Option<f64>, Option<f64>) {
+        let would = || {
+            let list = self.engine.devices()?;
+            let (input, _) = moody_engine::pick(&list.inputs, self.engine.choice().input.as_deref(), None)?;
+            Some(pair(self.engine.device()?, self.engine.rate()?, &input.name, input.rate))
+        };
+        match self.device_pair().or_else(would) {
+            Some(pair) => (self.machine.round_trip(&pair), self.reported.get(&pair).copied()),
+            None => (None, None),
+        }
+    }
+
     /// `⇧⌘L`: plays bursts of noise, records them, and from how late they come back
     /// works out the round trip of this pair of devices. Recordings are placed with it
     /// from then on (B-7). Needs the input to hear the output: a cable, or a microphone

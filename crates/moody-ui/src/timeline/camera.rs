@@ -51,6 +51,11 @@ pub(crate) struct EdgeScroll {
 }
 
 impl EdgeScroll {
+    /// For a press at `p` that is told to `step` only from a later frame on.
+    pub(crate) fn pressed_at(p: Pos2) -> Self {
+        EdgeScroll { origin: Some(p), last: None }
+    }
+
     /// For a press held at `p` in `rect`, whose drag may scroll `along` x and `across` y:
     /// the speed, points per second (to the right and down are positive) after `open` has
     /// kept what can still go that way, and the seconds since the last step. None while it
@@ -273,6 +278,7 @@ impl App {
             Press::Item { zone, moved: true, .. } => (*zone != Zone::Gain, *zone == Zone::Body),
             Press::Empty { moved: true, .. } => (true, true),
             Press::TakeMove { moved: true, .. } => (true, true),
+            Press::Header { moved: true, .. } => (false, true),
             Press::Crossfade { moved: true, .. }
             | Press::Block { moved: true, .. }
             | Press::Cut { moved: true, .. }
@@ -281,6 +287,8 @@ impl App {
             | Press::AutoPoints { moved: true, .. }
             | Press::AutoDraw { moved: true, .. }
             | Press::AutoRange { moved: true, .. }
+            | Press::AutoLift { moved: true, .. }
+            | Press::AutoShape { moved: true, .. }
             | Press::Warp { moved: true, .. } => (true, false),
             Press::None => (self.lane_held().1, false),
             _ => (false, false),
@@ -294,14 +302,15 @@ impl App {
         // this frame.
         let pressing = f.pressed || self.drag_view.held;
         let pointer = f.hover.filter(|_| (f.down || f.pressed) && pressing && !self.mid_pan);
+        let rect = f.lanes;
         // Not before time zero, nor past the first or the last row.
-        let rows_end = (self.rows_height() - f.lanes.height()).max(0.0);
+        let rows_end = (self.rows_height() - rect.height()).max(0.0);
         let (t, y) = (self.scroll_t, self.scroll_y);
         let open = |v: Vec2| {
             let (x_open, y_open) = (v.x > 0.0 || t > 0.0, if v.y < 0.0 { y > 0.0 } else { y < rows_end });
             vec2(if x_open { v.x } else { 0.0 }, if y_open { v.y } else { 0.0 })
         };
-        let Some((v, dt)) = self.drag_view.edge.step(f.lanes, pointer, f.now, along, across, open) else { return false };
+        let Some((v, dt)) = self.drag_view.edge.step(rect, pointer, f.now, along, across, open) else { return false };
         // It goes on while the pointer rests in the margin, with no events to wake it.
         ui.ctx().request_repaint();
         self.scroll_t = (self.scroll_t + (v.x * dt) as f64 / self.pps).max(0.0);
@@ -326,6 +335,7 @@ impl App {
             | Press::Block { at, .. }
             | Press::Crossfade { at, .. }
             | Press::Cut { at, .. }
+            | Press::Bend { at, .. }
             | Press::Empty { at, .. }
             | Press::TakeMove { at, .. }
             | Press::Swipe { at, .. }
@@ -334,6 +344,8 @@ impl App {
             | Press::AutoDraw { at, .. }
             | Press::AutoRange { at, .. }
             | Press::AutoBend { at, .. }
+            | Press::AutoLift { at, .. }
+            | Press::AutoShape { at, .. }
             | Press::AutoEmpty { at, .. }
             | Press::Warp { at, .. } => both(at),
             // In the ruler, which does not scroll down.
@@ -348,6 +360,7 @@ impl App {
             | Press::AutoValue { .. }
             | Press::HeaderEdge { .. }
             | Press::PinLevel(_)
+            | Press::PinGrip(_)
             | Press::TempoGrip { .. } => {}
         }
         self.remap_lane_drags(x);

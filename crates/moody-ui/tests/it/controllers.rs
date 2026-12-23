@@ -49,11 +49,11 @@ fn the_header_menu_chooses_the_port_then_its_channel_and_the_device_map() {
         menu_texts(&rig),
         [
             "No input",
-            "All MIDI",
+            "All MIDI✓",
             moody_engine::SIM_INPUT,
-            "→ Instrument",
+            "→ Instrument✓",
             &format!("→ {OUT} …"),
-            "No device map",
+            "No device map✓",
             "Map: General MIDI controllers",
             "Map: Example pedal"
         ]
@@ -104,6 +104,8 @@ fn a_lane_is_added_by_the_name_its_map_gives_it_and_draws_its_values_as_named_bl
     rig.click(rig.on_auto(lane.id, 8.0, 1.0), ALT);
     assert_eq!(rig.auto_points(lane.id), [(0.0, 0.0), (4.0, 1.0), (8.0, 2.0)]);
     let r = rig.auto_row(lane.id);
+    // Off the last point, which says its bar and value under the pointer.
+    rig.move_to(rig.on_auto(lane.id, 10.0, 0.5), NONE);
     let texts = rig.texts_in(r.rect);
     assert_eq!(texts, ["Clean", "Crunch", "Lead"], "a block each, named");
     // Each name inside its own block.
@@ -159,7 +161,7 @@ fn a_continuous_lane_is_a_curve_and_says_its_value_while_a_point_is_dragged() {
     rig.move_to(rig.on_auto(lane, 1.0, 0.5), NONE);
     rig.move_to(rig.on_auto(lane, 1.0, 0.75), NONE);
     let texts = rig.texts_in(rig.auto_row(lane).rect);
-    assert!(texts.contains(&"95".to_string()), "{texts:?}");
+    assert!(texts.iter().any(|t| t.ends_with(" · 95")), "bar and value: {texts:?}");
     rig.release(rig.on_auto(lane, 1.0, 0.75), NONE);
 }
 

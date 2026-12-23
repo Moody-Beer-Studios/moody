@@ -10,17 +10,16 @@
 
 mod auto;
 mod autohead;
+pub(crate) mod bend;
 mod camera;
 mod controllers;
 mod draw;
 pub(crate) mod fades;
-mod foot;
 mod ghost;
 pub(crate) mod header;
 mod input;
 mod items;
 pub(crate) mod listen;
-pub(crate) use items::fade_bend;
 pub(crate) mod notes;
 mod overview;
 mod pinned;
@@ -33,10 +32,10 @@ mod zones;
 
 #[cfg(test)]
 pub(crate) use auto::AUTO_GESTURES;
-pub use auto::AutoRowLayout;
+pub use auto::{AutoRowLayout, Handle as AutoHandle, ShapeBox};
 pub use autohead::AutoAddLayout;
 pub(crate) use autohead::SubRow;
-pub(crate) use camera::{DragView, PAGE_AFTER_DRAG};
+pub(crate) use camera::{DragView, EdgeScroll, PAGE_AFTER_DRAG};
 pub(crate) use header::chain_of;
 pub use header::{HeaderLayout, Routed};
 pub(crate) use overview::own_drop;
@@ -54,7 +53,10 @@ use zones::Hit;
 pub(crate) use header::{HEADER_W, MAX_HEADER_W, MIN_HEADER_W};
 /// How far up from the foot of a track's header its grip for the height reaches.
 const GRIP: f32 = 4.0;
-pub(crate) const RULER_H: f32 = 28.0;
+pub(crate) const RULER_H: f32 = 22.0;
+/// Where the range's band is in the ruler, from its top: under the numbers and the marks.
+const BAND_TOP: f32 = 10.0;
+const BAND_BOTTOM: f32 = RULER_H - 1.0;
 
 /// What letting go of a press that never became a drag does to the selection.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -88,6 +90,13 @@ pub(crate) enum Press {
         moved: bool,
         fade: bool,
     },
+    /// A press on the dot that bends a fade or a crossfade: `dot` as it was.
+    Bend {
+        on: bend::On,
+        dot: bend::Dot,
+        at: Pos2,
+        moved: bool,
+    },
     /// A press on an item. `orig` is the item as it was.
     Item {
         id: ItemId,
@@ -100,8 +109,6 @@ pub(crate) enum Press {
         /// ⌥ alone was held at the press: let go where it was, the press cuts these items at
         /// this time (`split_aim`).
         cut: Option<(f64, std::collections::BTreeSet<ItemId>)>,
-        /// A fade handle has been pulled up or down far enough to bend the fade.
-        bent: bool,
         release: Release,
     },
     /// A press on a block of a folder's overview: `items` are the
@@ -170,9 +177,12 @@ pub(crate) enum Press {
         lane: moody_model::AutoId,
         orig: f64,
         span: f32,
+        moved: bool,
     },
     /// A drag of the level block of the master's or the monitor's pinned row.
     PinLevel(pinned::PinLevel),
+    /// A drag of the upper edge of one of those rows, which sets its height.
+    PinGrip(pinned::PinGrip),
     /// A drag of the headers' right edge: `at` is where the press was and `base` how wide
     /// the headers were then, which Escape puts back.
     HeaderEdge {
@@ -281,6 +291,25 @@ pub(crate) enum Press {
         up: f64,
         moved: bool,
     },
+    /// A plain press on the line between two points of an automation lane: `which` are
+    /// the points a drag lifts, `orig` the lane's points as they were, `from` the time
+    /// pressed, where the value is written as it was and is.
+    AutoLift {
+        lane: AutoId,
+        at: Pos2,
+        orig: Vec<AutoPoint>,
+        which: Vec<usize>,
+        from: f64,
+        moved: bool,
+    },
+    /// A press on a handle of the box around the selected points of an automation lane.
+    AutoShape {
+        lane: AutoId,
+        at: Pos2,
+        handle: auto::Handle,
+        which: Vec<usize>,
+        moved: bool,
+    },
     /// A press on an automation lane where there is no point: a
     /// click, or a rubber band over the points of the lanes it crosses; `base` is what was
     /// selected at the press, which it adds to with `add`.
@@ -360,6 +389,8 @@ struct Hits {
     cut: Option<Cut>,
     /// The item of a track's own row.
     item: Option<Hit>,
+    /// The dot that bends a fade or a crossfade: a press takes it before what it lies on.
+    bend: Option<(bend::On, bend::Dot)>,
 }
 
 /// What the pointer is on once the input has been handled, for the cursor and the zone that
@@ -429,7 +460,7 @@ impl App {
         }
         self.lanes_pointer(ui.ctx(), f.lanes, f.over, f.pressed, f.down, f.released, f.snap, f.mods.alt, f.now);
         if let Some(p) = f.hover.filter(|p| (f.secondary || f.ctrl_click) && f.rect.contains(*p)) {
-            match p.y >= f.lanes.bottom() && !self.foot_rect().is_some_and(|foot| foot.contains(p)) {
+            match p.y >= f.lanes.bottom() {
                 true => self.right_on_pinned(p),
                 false => self.open_context_menu(p, f.snap),
             }
@@ -453,7 +484,10 @@ impl App {
         if let Some(w) = self.header_w_dragged.take() {
             self.header_w = w;
         }
-        // The tracks' lanes end where the pinned rows begin, and the foot under those.
+        if let Some((row, h)) = self.pin_h_dragged.take() {
+            self.pin_h[row] = h;
+        }
+        // The tracks' lanes end where the pinned rows begin.
         let lanes = Rect::from_min_max(
             pos2(rect.left() + self.header_w, rect.top() + RULER_H + self.global_h()),
             pos2(rect.right(), rect.bottom() - self.pinned_height(rect)),
@@ -467,7 +501,7 @@ impl App {
         // What lies over the timeline (the palette, a menu) has the pointer while it is open.
         let mut pointer = self.pointer_in(Part::Timeline, rect);
         let Pointer { mods, hover, down, released, secondary, now, .. } = pointer;
-        // Under the lanes the pointer is on the pinned rows, the edge or the foot: not on
+        // Under the lanes the pointer is on the pinned rows or the edge: not on
         // a track scrolled beneath them. A drag from elsewhere goes on over them.
         let pointer_below = pointer;
         let below = pointer.over.filter(|p| p.y >= lanes.bottom() && matches!(self.press, Press::None));

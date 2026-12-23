@@ -17,6 +17,17 @@ pub(crate) fn draw(painter: &egui::Painter, strip: Rect, reading: &MeterReading,
     draw_on(painter, strip, reading, theme, &part);
 }
 
+/// A level lying along `rect`, full at 1: an input's or an output's in the settings window,
+/// and the load, in the colour of what is wrong while it is `hot`.
+pub(crate) fn across(painter: &egui::Painter, theme: &crate::theme::Theme, rect: Rect, full: f32, hot: bool) {
+    let r = rect.height() / 2.0;
+    painter.rect_filled(rect, r, theme.meter_back);
+    let lit = Rect::from_min_size(rect.min, egui::vec2(rect.width() * full.clamp(0.0, 1.0), rect.height()));
+    if lit.width() > 0.0 {
+        painter.with_clip_rect(lit).rect_filled(rect, r, if hot { theme.armed } else { theme.meter });
+    }
+}
+
 /// As `draw`, with `part` saying how far up its scale a level is, from 0 to 1: the
 /// mixer draws its meters on the scale of the fader beside them.
 pub(crate) fn draw_on(

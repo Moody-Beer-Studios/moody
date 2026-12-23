@@ -383,3 +383,27 @@ fn a_silent_piano_goes_to_sleep_and_wakes_for_the_next_key() {
     let (l, _) = play_midi(&mut fx, &[(0.1, [0x90, 72, 80])], 0.5);
     assert!(peak(&l) > 0.01);
 }
+
+#[test]
+fn the_pianos_readout_lights_a_struck_key_and_shows_its_damper_and_the_pedals() {
+    let mut fx = piano(&[(piano::ROOM, 0.0)]);
+    let readout = fx.readout().expect("the piano has a readout");
+    let level = |k: u8| readout.get(piano::LEVELS + k as usize - 21);
+    let state = |k: u8| readout.get(piano::STATES + k as usize - 21);
+    play_midi(&mut fx, &[(0.0, [0x90, 60, 100]), (0.0, [0x90, 36, 30])], 0.1);
+    assert!(level(60) > 0.6, "a loud key lights brightly: {}", level(60));
+    assert!(level(36) > 0.2 && level(36) < 0.6, "a soft one less: {} against {}", level(36), level(60));
+    assert!(level(69) < 0.1, "a key not struck stays dark, sympathetic ringing aside: {}", level(69));
+    assert_eq!(state(60), piano::KEY_DOWN + piano::DAMPER_UP);
+    assert_eq!(state(69), 0.0, "its damper is on the strings");
+    assert_eq!(state(100), piano::DAMPER_UP, "the top keys have no damper");
+    // Let go, the damper falls and the key soon goes dark; under the pedal it stays lit.
+    play_midi(&mut fx, &[(0.0, [0x80, 60, 64])], 0.6);
+    assert_eq!(state(60), 0.0);
+    assert!(level(60) < 0.4, "a damped key fades: {}", level(60));
+    play_midi(&mut fx, &[(0.0, [0xb0, 64, 127]), (0.01, [0x90, 60, 100]), (0.05, [0x80, 60, 64])], 0.6);
+    assert_eq!(readout.get(piano::SUSTAIN), 1.0);
+    assert!(level(60) > 0.5, "under the pedal it rings on: {}", level(60));
+    play_midi(&mut fx, &[(0.0, [0xb0, 67, 127]), (0.0, [0xb0, 66, 127])], 0.05);
+    assert_eq!((readout.get(piano::SOSTENUTO), readout.get(piano::SOFT)), (1.0, 1.0));
+}

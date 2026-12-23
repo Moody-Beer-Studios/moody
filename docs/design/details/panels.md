@@ -31,7 +31,7 @@ Every file the project uses, with its length and where it is: in the project, ou
 
 - **Render's settings** are rows of small buttons, never menus: format, bits, rate, dither, stems before or through the master, channels, whether a `.mid` is written too, plug-ins reused or loaded as own copies, the tail, and the name as a pattern of tokens (`{project} {source} {range} {date} {rate} {bits} {format} {n}`). Presets load and save them.
 - **Render's third column** shows the names exactly as they will be written, and says in red why a tick cannot be rendered. Under them are the jobs, newest first: a bar, *2 of 5*, then each file with its loudness (red over 0 dBTP) and *Reveal*.
-- **In the click's bars** a bar with a pattern of its own has an accent outline and number, the bar under the playhead is lifted, and each bar has 1 to 4 clicks a beat. A drag sets levels and snaps to the four kinds; ⌘ gives any level.
+- **In the click's bars** a bar with a pattern of its own has an accent outline and number, the bar under the playhead is lifted, and each bar has 1 to 4 clicks a beat. A drag sets levels and snaps to the four kinds; ⌘ gives any level. Over the levels is a pitch lane ([A pitch for each click](clickpitch.md)).
 - **In Media files** *Relink…* looks for missing files in a folder and *Collect into project* copies in what lies outside. A file or folder dropped on the panel relinks; dropped on the lanes it is imported.
 - An offline file never stops the project opening. Its items are hatched, the status line says *X is offline: File › Media files relinks it* and, while Media files is closed, *2 offline*, which opens it on a click. This window is where it is mended; it does not open by itself. Opening, Moody looks near the project for it and offers what it finds ([Info and missing files](info.md)).
 
@@ -53,7 +53,7 @@ Every file the project uses, with its length and where it is: in the project, ou
 
 ### The click and its regions as built
 
-- **The click is a track** whose items are click regions. C with no click track adds one at the top, with one region from the start to the song's end and at least 64 bars; after that C mutes and unmutes it.
+- **The click is a track** whose items are click regions. C with no click track adds one at the top, with one region from the start to the song's end and at least 64 bars; after that C mutes and unmutes it. *Edit the click per bar* with no click track adds the same track muted (`click.add_track`), so its bars can be set while the click is off.
 - **A region** is an item: it is moved, trimmed and split like one. It has a pattern: clicks a beat (1 to 16), which are accents, and a sound (beep, block or rim). *Add click region* puts one of 8 bars at the playhead's bar on the selected track.
 - **The panel's line:** *Click*, *bars 1–64*, the sound as three buttons, *Per beat* as four (1 2 3 4). Changing the clicks a beat clears the accents.
 - **Under it,** every bar of the region side by side, at least 76 points each, scrolled by the wheel. A bar has its number at the top (with the signature where one begins) and its own four *per beat* buttons at the foot.

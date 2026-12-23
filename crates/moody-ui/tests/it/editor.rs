@@ -601,10 +601,10 @@ fn choose_key(rig: &mut Rig, root: u8, scale: Scale) {
 fn the_key_is_chosen_in_the_editor_s_head_and_marks_its_rows() {
     let (mut rig, _) = keys("editor-key", chords());
     let head = |rig: &Rig, text: &str| rig.texts_in(rig.editor().zone).iter().any(|t| t == text);
-    assert!(head(&rig, "Key: none"), "{:?}", rig.texts_in(rig.editor().zone));
+    assert!(head(&rig, "Key: none ▾"), "{:?}", rig.texts_in(rig.editor().zone));
     choose_key(&mut rig, 9, Scale::Minor);
     assert_eq!(rig.editor().key, Some(moody_model::Key::new(9, Scale::Minor)));
-    assert!(head(&rig, "Key: A Minor"));
+    assert!(head(&rig, "Key: A Minor ▾"));
     assert_eq!(rig.undo_title().as_deref(), Some("Set the key"));
     rig.look_at("chooser", rig.editor().zone);
     // A press beside the chooser closes it and does nothing else; its roots are named.
@@ -617,7 +617,7 @@ fn the_key_is_chosen_in_the_editor_s_head_and_marks_its_rows() {
     rig.click(rig.editor().key_button.unwrap().center(), NONE);
     rig.click(rig.editor().key_menu.unwrap().none.center(), NONE);
     assert_eq!(rig.editor().key, None);
-    assert!(rig.editor().key_menu.is_none() && head(&rig, "Key: none"));
+    assert!(rig.editor().key_menu.is_none() && head(&rig, "Key: none ▾"));
     // A change further on (the Key lane's): the keyboard and the button show the key at
     // the playhead, the notes are marked by the key where they start.
     choose_key(&mut rig, 9, Scale::Minor);
@@ -627,11 +627,11 @@ fn the_key_is_chosen_in_the_editor_s_head_and_marks_its_rows() {
     let e = rig.editor();
     assert_eq!(e.key_at(1.0).map(|k| k.name()).as_deref(), Some("A Minor"));
     assert_eq!(e.key_at(4.0).map(|k| k.name()).as_deref(), Some("E Major"));
-    assert!(head(&rig, "Key: A Minor"), "at the playhead, in bar 1");
+    assert!(head(&rig, "Key: A Minor ▾"), "at the playhead, in bar 1");
     rig.look_at("two-keys", rig.editor().zone);
     rig.app.session_mut().run("cursor.set", json!({ "seconds": 5.0 })).unwrap();
     rig.frame(vec![], NONE);
-    assert!(head(&rig, "Key: E Major") && head(&rig, "E4"), "{:?}", rig.texts_in(rig.editor().zone));
+    assert!(head(&rig, "Key: E Major ▾") && head(&rig, "E4"), "{:?}", rig.texts_in(rig.editor().zone));
     // The chooser changes the key in force at the playhead, from where it began.
     choose_key(&mut rig, 4, Scale::Lydian);
     let all: Vec<_> = rig.editor().key_changes.iter().map(|(at, k)| (*at, k.name())).collect();
@@ -935,6 +935,77 @@ fn option_on_an_end_stretches_toward_the_other_end_and_a_plain_drag_still_resize
     let notes: Vec<(i64, i64)> = rig.notes_of(id).iter().map(|n| (n.0, n.1)).collect();
     assert_eq!((notes[0], notes[3]), ((0, 2 * PPQ), (4 * PPQ, 2 * PPQ)), "each two beats shorter, none moved");
     assert_eq!(rig.undo_title().as_deref(), Some("Resize notes"));
+}
+
+/// The start of note `n`, where a press takes its start.
+fn start_of(rig: &Rig, n: usize) -> Pos2 {
+    let r = rig.editor().note(n).unwrap();
+    Pos2::new(r.left() + 2.0, r.center().y)
+}
+
+/// The notes of `id` from the lowest pitch up, as (start, end, pitch), of those starting in
+/// bar `bar` (from 0).
+fn chord_in(rig: &Rig, id: ItemId, bar: i64) -> Vec<(i64, i64, u8)> {
+    let mut notes: Vec<_> =
+        rig.notes_of(id).into_iter().filter(|n| n.0 / (4 * PPQ) == bar).map(|(at, len, p, _)| (at, at + len, p)).collect();
+    notes.sort_by_key(|n| n.2);
+    notes
+}
+
+#[test]
+fn shift_on_a_note_s_start_strums_each_selected_chord_low_to_high_and_back() {
+    let (mut rig, id) = two_chords("editor-strum");
+    // 20 points right, 2 ms each: 40 ms is 0.08 of a beat at 120 bpm, 77 ticks.
+    let from = start_of(&rig, 0);
+    let to = from + vec2(20.0, 0.0);
+    rig.press(from, SHIFT);
+    rig.move_to(from + vec2(10.0, 0.0), SHIFT);
+    rig.move_to(to, SHIFT);
+    assert!(rig.shows("Strum low to high · 40 ms"), "the drag says how long: {:?}", rig.texts_in(rig.editor().notes));
+    rig.look_at("strumming", rig.editor().zone);
+    rig.release(to, SHIFT);
+    let bar = 4 * PPQ;
+    assert_eq!(chord_in(&rig, id, 0), [(0, bar, 60), (39, bar, 64), (77, bar, 67)], "from the lowest, the ends staying");
+    assert_eq!(chord_in(&rig, id, 1), [(bar, 2 * bar, 57), (bar + 39, 2 * bar, 60), (bar + 77, 2 * bar, 64)], "every chord");
+    assert_eq!(rig.selected_notes(id).len(), 6);
+    assert_eq!(rig.undo_title().as_deref(), Some("Strum notes"));
+    // Back past where it started: high to low. A ⇧-press on the same note within 0.5 s would be
+    // a ⇧ double click.
+    rig.wait(0.6);
+    let from = start_of(&rig, 0);
+    rig.press(from, SHIFT);
+    rig.move_to(from - vec2(20.0, 0.0), SHIFT);
+    rig.move_to(from - vec2(40.0, 0.0), SHIFT);
+    assert!(rig.shows("Strum high to low · 40 ms"), "{:?}", rig.texts_in(rig.editor().notes));
+    rig.release(from - vec2(40.0, 0.0), SHIFT);
+    assert_eq!(chord_in(&rig, id, 0), [(77, bar, 60), (39, bar, 64), (0, bar, 67)]);
+    rig.key(Key::Z, CMD);
+    rig.key(Key::Z, CMD);
+    assert_eq!(
+        rig.notes_of(id),
+        Clip::new(chords().notes[..6].to_vec(), Vec::new())
+            .notes
+            .iter()
+            .map(|n| (n.at, n.len, n.pitch, n.vel))
+            .collect::<Vec<_>>(),
+        "one step each"
+    );
+}
+
+#[test]
+fn shift_on_a_note_s_end_lets_the_chords_go_one_after_another_and_on_the_body_still_moves() {
+    let (mut rig, id) = two_chords("editor-strum-ends");
+    // 15 points left: the highest lets go first, 30 ms before the lowest.
+    let from = end_of(&rig, 3);
+    rig.drag(from, from - vec2(15.0, 0.0), SHIFT);
+    let bar = 4 * PPQ;
+    assert_eq!(chord_in(&rig, id, 1), [(bar, 2 * bar + 58, 57), (bar, 2 * bar + 29, 60), (bar, 2 * bar, 64)], "the starts stay");
+    assert_eq!(rig.undo_title().as_deref(), Some("Strum notes"));
+    rig.key(Key::Z, CMD);
+    // ⇧ on the body is the move it was.
+    let r = rig.editor().note(0).unwrap();
+    rig.drag(r.center(), Pos2::new(rig.editor().x_of(0.5 * BAR) + r.center().x - r.left(), r.center().y), SHIFT);
+    assert_eq!(rig.undo_title().as_deref(), Some("Move notes"));
 }
 
 #[test]
@@ -1550,7 +1621,7 @@ fn shift_click_on_a_selected_note_keeps_the_others_and_the_piano_roll_button_doe
 /// The Grid button's text, as drawn in the head.
 fn grid_says(rig: &Rig) -> String {
     let r = rig.editor().grid_choice.expect("the Grid button fits");
-    rig.texts_in(r).join(" ")
+    rig.texts_in(r).join(" ").trim_end_matches(" ▾").to_string()
 }
 
 /// Opens the Grid button's menu and chooses `title` in it.

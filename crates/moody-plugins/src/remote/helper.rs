@@ -528,7 +528,7 @@ impl Helper {
         let restart = tick.restart && !self.restart_told;
         self.restart_told = tick.restart;
         let news = restart || tick.latency_changed || tick.params_changed || tick.state_dirty || !tick.param_changes.is_empty();
-        let editor = tick.editor_closed || tick.space > 0 || tick.bypass > 0 || !tick.keys.is_empty();
+        let editor = tick.editor_closed || tick.space > 0 || tick.bypass > 0 || !tick.keys.is_empty() || tick.replace.is_some();
         if news || editor || misbehaviour != self.misbehaviour {
             self.misbehaviour = misbehaviour;
             for change in &tick.param_changes {
@@ -547,6 +547,7 @@ impl Helper {
                 space: tick.space,
                 bypass: tick.bypass,
                 keys: tick.keys,
+                replace: tick.replace,
             }));
         }
         self.handle = Some(handle);

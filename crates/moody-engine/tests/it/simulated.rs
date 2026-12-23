@@ -280,7 +280,7 @@ fn reverberant() -> Doc {
     });
     doc.media.insert(doc.source, Audio::new(RATE, vec![noise.collect()]));
     let params = [("decay".to_string(), 0.5)].into_iter().collect();
-    doc.track(None, true, |p| p.fx = vec![FxSlot::new(FxKind::Builtin { name: "reverb".into(), params })]);
+    doc.track(None, true, |p| p.fx = vec![FxSlot::new(FxKind::Builtin { name: "reverb".into(), version: 1, params })]);
     doc
 }
 
@@ -398,7 +398,7 @@ fn an_fx_bypassed_by_hand_is_faded_out_and_in() {
     for mono in [false, true] {
         let mut doc = Doc::new();
         let params = [("gain".to_string(), -12.0)].into_iter().collect();
-        let utility = FxSlot::new(FxKind::Builtin { name: "utility".into(), params });
+        let utility = FxSlot::new(FxKind::Builtin { name: "utility".into(), version: 1, params });
         let track = doc.track(None, true, |p| {
             p.fx = vec![utility];
             p.format = if mono { ChannelFormat::Mono } else { ChannelFormat::Stereo };
@@ -777,7 +777,7 @@ fn the_mix_path_never_allocates_on_the_audio_thread() {
         }
         edit(&mut doc, all, &|p| {
             for slot in &mut p.fx {
-                let FxKind::Builtin { name, params } = &mut slot.kind else { unreachable!() };
+                let FxKind::Builtin { name, params, .. } = &mut slot.kind else { unreachable!() };
                 for desc in moody_engine::builtin(name).unwrap().params {
                     params.insert(desc.name.into(), desc.value_at((n as f64 * 0.37 + desc.id as f64 * 0.11).fract()));
                 }
@@ -791,7 +791,10 @@ fn the_mix_path_never_allocates_on_the_audio_thread() {
         }
         if let Content::Click(pattern) = &mut region.content {
             let levels = (0..16).map(|k| if (k + n) % 3 == 0 { 1.0 } else { 0.0 }).collect();
-            pattern.set_bar((n % 4) as u32, Some(BarClick { bar: 0, subdivision: 1 + (n % 4) as u32, levels }));
+            pattern.set_bar(
+                (n % 4) as u32,
+                Some(BarClick { bar: 0, subdivision: 1 + (n % 4) as u32, levels, ..BarClick::default() }),
+            );
         }
         Op::SetItem(region.clone()).apply(&mut doc.project).unwrap();
         engine.set_project(&doc.project, &doc.media);
@@ -808,7 +811,7 @@ fn an_fx_lent_to_a_render_leaves_the_mix_once_the_audio_thread_is_out_of_it_and_
     use moody_engine::Lend;
     let mut doc = Doc::new();
     let params = [("gain".to_string(), -12.0)].into_iter().collect();
-    let utility = FxSlot::new(FxKind::Builtin { name: "utility".into(), params });
+    let utility = FxSlot::new(FxKind::Builtin { name: "utility".into(), version: 1, params });
     let id = utility.id;
     doc.track(None, true, |p| p.fx = vec![utility]);
     let mut engine = doc.engine();

@@ -16,7 +16,7 @@ use super::*;
 use crate::gestures::Kind;
 use crate::gestures::mixer as places;
 use eframe::egui::Vec2;
-use moody_dsp::fx::{Readout, board as dsp_board, builtin_or_node};
+use moody_dsp::fx::{Readout, board as dsp_board, builtin_or_node, builtin_or_node_at};
 use moody_model::board::{BOARD, Board, Cable, IN, MidiCable, OUT};
 use std::borrow::Cow;
 use std::sync::Mutex;
@@ -158,21 +158,22 @@ pub(crate) enum BoardHit {
 }
 
 /// A node's values under keys of the board's: `n3.drive` for `drive`, made once for each
-/// node and kind and kept, as the panel's rows name their values by `&'static str`.
-pub(crate) fn node_descs(node: u32, kind: &str) -> &'static [ParamDesc] {
-    static MADE: Mutex<BTreeMap<(u32, String), &'static [ParamDesc]>> = Mutex::new(BTreeMap::new());
+/// node, kind and version and kept, as the panel's rows name their values by `&'static str`.
+pub(crate) fn node_descs(node: u32, kind: &str, version: u32) -> &'static [ParamDesc] {
+    type Made = BTreeMap<(u32, String, u32), &'static [ParamDesc]>;
+    static MADE: Mutex<Made> = Mutex::new(BTreeMap::new());
     let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(descs) = made.get(&(node, kind.to_string())) {
+    if let Some(descs) = made.get(&(node, kind.to_string(), version)) {
         return descs;
     }
-    let descs: Vec<ParamDesc> = builtin_or_node(kind)
+    let descs: Vec<ParamDesc> = builtin_or_node_at(kind, version)
         .map(|b| b.params)
         .unwrap_or_default()
         .iter()
         .map(|d| ParamDesc { name: Box::leak(Board::value_key(node, d.name).into_boxed_str()), ..*d })
         .collect();
     let descs: &'static [ParamDesc] = Box::leak(descs.into_boxed_slice());
-    made.insert((node, kind.to_string()), descs);
+    made.insert((node, kind.to_string(), version), descs);
     descs
 }
 
@@ -186,10 +187,10 @@ pub(crate) fn node_params(slot: &FxSlot, node: u32) -> Option<PanelParams<'_>> {
         id => {
             let board = slot.board();
             let n = board.node(id)?;
-            let FxKind::Builtin { name, params } = &n.kind else { return None };
-            let known = builtin_or_node(name)?;
+            let FxKind::Builtin { name, version, params } = &n.kind else { return None };
+            let known = builtin_or_node_at(name, *version)?;
             let values = params.iter().map(|(k, v)| (Board::value_key(id, k), *v)).collect();
-            Some((node_descs(id, name), Cow::Owned(values), known.name))
+            Some((node_descs(id, name, *version), Cow::Owned(values), known.name))
         }
     }
 }
@@ -411,7 +412,7 @@ fn amount_text(board: &Board, place: usize, amount: f64) -> String {
     let w = &board.wires[place];
     let pitch = board
         .node(w.to)
-        .and_then(|n| builtin_or_node(n.kind.name()))
+        .and_then(|n| builtin_or_node_at(n.kind.name(), n.kind.version()?))
         .and_then(|b| b.param(&w.value))
         .is_some_and(|d| d.unit == moody_dsp::fx::Unit::Semitones);
     let text = if pitch { format!("{amount:+.2} oct") } else { format!("{:+.0} %", amount * 100.0) };
@@ -1010,7 +1011,8 @@ impl App {
     }
 
     /// The board: its ground, cables, nodes and the line under it.
-    pub(super) fn draw_board(&self, painter: &Painter, fx: FxId, slot: &FxSlot, layout: &BoardLayout) {
+    pub(super) fn draw_board(&self, painter: &Painter, params: &ParamsLayout, slot: &FxSlot, layout: &BoardLayout) {
+        let fx = params.fx;
         let t = &self.theme;
         let board = slot.board();
         let canvas = layout.canvas;
@@ -1118,7 +1120,9 @@ impl App {
         let head = layout.head;
         let g =
             painter.text(pos2(head.left() + 2.0, head.center().y), Align2::LEFT_CENTER, name, FontId::proportional(12.0), t.text);
-        painter.text(pos2(g.right() + 10.0, head.center().y), Align2::LEFT_CENTER, about, small, t.dim);
+        self.mixer.name_ends.borrow_mut().insert((fx, true), g.width());
+        let x = self.draw_version(painter, params, g.right() + 10.0);
+        painter.text(pos2(x, head.center().y), Align2::LEFT_CENTER, about, small, t.dim);
         painter.line_segment([pos2(head.left(), head.bottom()), pos2(head.right(), head.bottom())], Stroke::new(1.0, t.line));
         // Each row's mark: full when the value is on the board's face.
         for (key, rect) in &layout.marks {
@@ -1391,11 +1395,11 @@ impl App {
         let readout = self.engine.fx_node_readout(fx, id);
         let value = |key: &str| {
             let n = board.node(id)?;
-            let FxKind::Builtin { params, .. } = &n.kind else { return None };
-            let d = builtin_or_node(name)?.param(key)?;
+            let FxKind::Builtin { version, params, .. } = &n.kind else { return None };
+            let d = builtin_or_node_at(name, *version)?.param(key)?;
             Some((d, params.get(key).copied().unwrap_or(d.default)))
         };
-        let choice = |key: &str| value(key).map(|(d, v)| fxview::param_text(name, d, v));
+        let choice = |key: &str| value(key).map(|(d, v)| d.text(name, v));
         match name {
             "tuner" => {
                 let r = readout?;
@@ -1416,12 +1420,12 @@ impl App {
             "octaver" | "wah" | "tremolo" => choice("mode"),
             "synth" => choice("wave"),
             // The first value that is not a switch or a choice: a chorus's rate, a drive's drive.
-            _ => builtin_or_node(name)?
+            _ => builtin_or_node_at(name, board.node(id)?.kind.version()?)?
                 .params
                 .iter()
                 .find(|d| !d.unit.stepped())
                 .and_then(|d| value(d.name))
-                .map(|(d, v)| format!("{} {}", d.title, fxview::param_text(name, d, v))),
+                .map(|(d, v)| format!("{} {}", d.title, d.text(name, v))),
         }
     }
 }

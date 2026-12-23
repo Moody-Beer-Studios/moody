@@ -33,6 +33,9 @@ pub(crate) const TIP_W: f32 = 560.0;
 #[derive(Clone, Debug)]
 pub(crate) enum Part {
     Icon(Icon),
+    /// An icon in the accent with a dot at its top right: something waits for the person
+    /// (a new version of Moody).
+    Lit(Icon),
     /// Words as long as they are, cut with an ellipsis past `max`, in `ink` or the piece's.
     Words {
         text: String,
@@ -63,7 +66,7 @@ impl Part {
 
     fn width(&self, painter: &Painter) -> f32 {
         match self {
-            Part::Icon(_) => ICON,
+            Part::Icon(_) | Part::Lit(_) => ICON,
             Part::Words { text, max, .. } => text_w(painter, text, words()).min(*max),
             Part::Figures { room, .. } => text_w(painter, room, figures()),
             Part::Name { room, .. } => *room,
@@ -114,6 +117,10 @@ pub(crate) fn piece(painter: &Painter, t: &Theme, rect: Rect, parts: &[Part], st
         let w = part.width(painter);
         match part {
             Part::Icon(icon) => icon.draw(painter, pos2(x + ICON / 2.0, y), ICON, ink),
+            Part::Lit(icon) => {
+                icon.draw(painter, pos2(x + ICON / 2.0, y), ICON, t.accent);
+                painter.circle_filled(pos2(x + ICON, y - ICON / 2.0), 2.5, t.accent);
+            }
             Part::Words { text, ink: own, .. } => cut(painter, pos2(x, y), w, text, words(), own.unwrap_or(ink)),
             Part::Figures { text, .. } => {
                 painter.text(pos2(x + w, y), Align2::RIGHT_CENTER, text, figures(), ink);
@@ -121,12 +128,7 @@ pub(crate) fn piece(painter: &Painter, t: &Theme, rect: Rect, parts: &[Part], st
             Part::Name { text, .. } => cut(painter, pos2(x, y), w, text, words(), ink),
             Part::Bar { size, full } => {
                 let bar = Rect::from_min_size(pos2(x, y - size.y / 2.0), *size);
-                painter.rect_filled(bar, size.y / 2.0, t.meter_back);
-                let mut lit = bar;
-                lit.set_right(bar.left() + bar.width() * full.clamp(0.0, 1.0));
-                if lit.width() > 0.0 {
-                    painter.with_clip_rect(lit).rect_filled(bar, size.y / 2.0, t.meter);
-                }
+                super::meter::across(painter, t, bar, *full, false);
             }
         }
         x += w + GAP;

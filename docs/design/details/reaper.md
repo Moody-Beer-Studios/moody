@@ -118,3 +118,22 @@ From REAPER 7.86's *Mouse modifier keys and action shortcuts* page, factory but 
 **In the code**
 
 - `crates/moody-ui/src/reaper/`: `export-keys.lua` (the script, `SCRIPT`), `mod.rs` (reading the file, `chord` for REAPER's names of keys, `translate`), `actions.rs` (`SAME`: REAPER's command and title to a Moody action and its arguments), `app.rs` (the commands `keymap.from_reaper` and `keymap.save_reaper_script`, the report `from-reaper.txt`), `factory-7.86.txt` (what the script writes on a factory REAPER 7.86, which the tests read). `keymap.rs`: `write_binds`.
+
+## A REAPER project, opened
+
+Beer's ask (2026-12-19): open or convert a REAPER project from within Moody, not only with `moody import-reaper`; the Moody project is put beside the REAPER one and uses the paths REAPER's project already has.
+
+**As built (2026-12-19).** *Open…* (`project.open`) takes a `.rpp` as well as a Moody project: the macOS chooser offers `.rpp` files, the palette's `path` takes one, a `.rpp` dropped on the window opens instead of being imported as audio, and `moody SONG.rpp` opens it at the start. A Moody project is made beside it in a folder named after it (`SONG/SONG.moody`), on a thread of its own while the window goes on (the status line says *bringing SONG over from REAPER…*), then opened in place of the project open. Every source points at REAPER's own audio where it is (an MPEG's sound alone is converted into the project's `audio/`, as the command does); the `.rpp` is only read. The status line says what came across: *SONG, brought over from REAPER into ~/…/SONG: 4 things did not come across, listed in reaper-import.txt*.
+
+- Opening the same `.rpp` again opens the Moody project made from it before, as it is now, so nothing done in it is lost; to bring it over again, the folder is moved away first. A folder of that name that is not a Moody project is refused.
+- One at a time: a second while one is being brought over is refused, saying so.
+
+**To build**
+
+- *Import tracks from a REAPER project…* (the plan's second way in: chosen tracks into the open project, with the tempo question). A proposal on the design page first.
+- A link from the status line to the whole report, in place of naming `reaper-import.txt`.
+
+**In the code**
+
+- `crates/moody-ui/src/rpp.rs`: `bring_over` (the import the window and `moody import-reaper` share, from `moody_reaper::import`), `folder_beside`, `REPORT`. `projects.rs`: `open_reaper` (the folder beside, the one made before, the thread), `tick_bringing` (opens it, the message), `bringing_over`. `open_project` and `import_files` hand a `.rpp` to `open_reaper`; so does the start (`App::frame`'s first frame). `picker.rs`: `choose_project` allows `rpp`.
+- The rig: `window::reaper::a_reaper_project_opens_as_a_moody_project_made_beside_it_on_reapers_own_audio` (by path, again, and dropped).

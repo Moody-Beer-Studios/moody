@@ -20,8 +20,10 @@
 //! left as the main window has them, and a view of Moody's lies over the rest with a bypass
 //! switch and the track's name. The light closes the panel; there is no cross of Moody's. It
 //! is in the title bar, not the content, so the content is still the plug-in's alone and its
-//! size the plug-in's. A press on the switch is counted (`take_bypass`), and a press
-//! anywhere else in the bar moves the panel.
+//! size the plug-in's. A press on the switch is counted (`take_bypass`); a press on the
+//! name, when Moody gave what may take the plug-in's place, opens them in a menu under it
+//! (the design page's `replace`), and the one chosen is kept for Moody (`take_replace`); a
+//! press anywhere else in the bar moves the panel.
 
 use super::{CYCLE, CYCLE_BACK, away, in_helper, off_screen};
 use crate::PluginError;
@@ -33,9 +35,9 @@ use objc2::runtime::ProtocolObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSAutoresizingMaskOptions, NSBackingStoreType, NSBezierPath, NSColor, NSEvent, NSEventModifierFlags, NSFont,
-    NSFontAttributeName, NSForegroundColorAttributeName, NSPanel, NSResponder, NSRunningApplication, NSStringDrawing,
-    NSTitlebarSeparatorStyle, NSView, NSWindow, NSWindowButton, NSWindowCollectionBehavior, NSWindowDelegate,
-    NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility,
+    NSFontAttributeName, NSForegroundColorAttributeName, NSMenu, NSMenuItem, NSPanel, NSResponder, NSRunningApplication,
+    NSScreen, NSStringDrawing, NSTitlebarSeparatorStyle, NSView, NSWindow, NSWindowButton, NSWindowCollectionBehavior,
+    NSWindowDelegate, NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility,
 };
 use objc2_foundation::{NSDictionary, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use std::cell::{Cell, RefCell};
@@ -53,6 +55,19 @@ pub(crate) fn available() -> bool {
 
 pub(crate) fn app_active() -> Option<bool> {
     Some(NSApplication::sharedApplication(MainThreadMarker::new()?).isActive())
+}
+
+/// Whether a screen shows enough of the bar of a panel `width` wide, its top-left corner at
+/// `x`, `y`, to take it by: the screen it was on may be gone.
+fn on_a_screen(x: f64, y: f64, width: f64, mtm: MainThreadMarker) -> bool {
+    let screens = NSScreen::screens(mtm);
+    screens.is_empty()
+        || screens.iter().any(|screen| {
+            let f = screen.frame();
+            let across = (x + width).min(f.origin.x + f.size.width) - x.max(f.origin.x);
+            let down = y.min(f.origin.y + f.size.height) - (y - 28.0).max(f.origin.y);
+            across >= width.min(100.0) && down >= 14.0
+        })
 }
 
 /// The content view of Moody's own window, which a floating editor is kept above.
@@ -114,6 +129,10 @@ struct Shared {
     /// What the host bar shows, and presses of its switch.
     bar: RefCell<EditorBar>,
     bypass: Cell<u32>,
+    /// What was chosen in the menu under the name, until Moody takes it.
+    replace: RefCell<Option<String>>,
+    /// Where the name and its arrow were drawn, left and right: what opens the menu.
+    name: Cell<(f64, f64)>,
     /// Where the bar's own parts start: after the system's lights.
     lead: Cell<f64>,
     waker: Option<Waker>,
@@ -271,6 +290,8 @@ const CHIP_DOT: f64 = 3.0;
 const CHIP_GAP: f64 = 5.0;
 const CHIP_SIZE: f64 = 11.0;
 const CHIP_MOST: f64 = 140.0;
+/// The room of the arrow after the name, when it opens the menu.
+const ARROW_W: f64 = 14.0;
 
 fn colour([r, g, b, a]: [u8; 4]) -> Retained<NSColor> {
     let c = |v: u8| v as f64 / 255.0;
@@ -313,12 +334,26 @@ define_class!(
         fn mouse_down(&self, event: &NSEvent) {
             let p = self.convertPoint_fromView(event.locationInWindow(), None);
             let Some(window) = self.window() else { return };
+            let (left, right) = self.ivars().name.get();
             if self.switch().contains(p) {
                 let shared = self.ivars();
                 shared.bypass.set(shared.bypass.get() + 1);
                 shared.wake();
+            } else if p.x >= left && p.x < right && !self.ivars().bar.borrow().replace.is_empty() {
+                self.offer_replacements(left);
             } else {
                 window.performWindowDragWithEvent(event);
+            }
+        }
+
+        /// A line of the menu under the name was chosen: its tag is its place in the list.
+        #[unsafe(method(chooseReplacement:))]
+        fn choose_replacement(&self, item: &NSMenuItem) {
+            let shared = self.ivars();
+            let chosen = shared.bar.borrow().replace.get(item.tag() as usize).map(|c| c.value.clone());
+            if let Some(kind) = chosen {
+                shared.replace.replace(Some(kind));
+                shared.wake();
             }
         }
     }
@@ -342,6 +377,36 @@ impl BarView {
         unsafe { msg_send![super(this), initWithFrame: frame] }
     }
 
+    /// The menu of what may take the plug-in's place, hanging from the name at `left`; the
+    /// one in place ticked and not to be chosen. AppKit's own type-select finds a line.
+    fn offer_replacements(&self, left: f64) {
+        let mtm = self.mtm();
+        let menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("Replace"));
+        menu.setAutoenablesItems(false);
+        for (n, choice) in self.ivars().bar.borrow().replace.iter().enumerate() {
+            let title = match choice.note.is_empty() {
+                true => choice.title.clone(),
+                false => format!("{} · {}", choice.title, choice.note),
+            };
+            // SAFETY: `chooseReplacement:` is a method of the target, which the item is given.
+            let line = unsafe {
+                let line = NSMenuItem::initWithTitle_action_keyEquivalent(
+                    mtm.alloc(),
+                    &NSString::from_str(&title),
+                    Some(objc2::sel!(chooseReplacement:)),
+                    &NSString::new(),
+                );
+                line.setTarget(Some(self));
+                line
+            };
+            line.setTag(n as isize);
+            line.setEnabled(!choice.current);
+            menu.addItem(&line);
+        }
+        let below = NSPoint::new(left, self.bounds().size.height);
+        menu.popUpMenuPositioningItem_atLocation_inView(None, below, Some(self));
+    }
+
     fn switch(&self) -> NSRect {
         let h = self.bounds().size.height;
         NSRect::new(NSPoint::new(self.ivars().lead.get() + INSET, (h - PART) / 2.0), NSSize::new(PART, PART))
@@ -352,7 +417,7 @@ impl BarView {
         let bar = shared.bar.borrow();
         colour(bar.ground).setFill();
         NSBezierPath::fillRect(self.bounds());
-        // The switch: full while it works, a ring while it is bypassed.
+        // The switch: a green circle while it works, a yellow ring while it is bypassed.
         let switch = self.switch();
         let c = NSPoint::new(switch.origin.x + PART / 2.0, switch.origin.y + PART / 2.0);
         let dot = |r: f64| {
@@ -362,8 +427,8 @@ impl BarView {
             colour(bar.on).setFill();
             dot(4.5).fill();
         } else {
-            colour(bar.dim).setStroke();
-            let ring = dot(4.0);
+            colour(bar.off).setStroke();
+            let ring = dot(3.85);
             ring.setLineWidth(1.3);
             ring.stroke();
         }
@@ -392,7 +457,23 @@ impl BarView {
         // The plug-in's name after the switch, cut short with an ellipsis where it does not fit.
         let left = switch.origin.x + PART + 4.0;
         let right = if bar.track.is_empty() { b.width - 2.0 * INSET } else { chip.origin.x - 8.0 };
-        Text::new(&name_font, bar.text).draw(&bar.name, left, mid, right - left);
+        // With what may replace it, the name is a button: an arrow after it opens the menu.
+        let arrow = if bar.replace.is_empty() { 0.0 } else { ARROW_W };
+        let name = Text::new(&name_font, bar.text);
+        let shown = name.width(&bar.name).min(right - left - arrow);
+        name.draw(&bar.name, left, mid, right - left - arrow);
+        shared.name.set((left, left + shown + arrow));
+        if arrow > 0.0 {
+            // A small chevron down, in the dim ink.
+            let x = left + shown + arrow / 2.0;
+            let path = NSBezierPath::bezierPath();
+            path.moveToPoint(NSPoint::new(x - 3.5, mid - 1.5));
+            path.lineToPoint(NSPoint::new(x, mid + 2.0));
+            path.lineToPoint(NSPoint::new(x + 3.5, mid - 1.5));
+            path.setLineWidth(1.4);
+            colour(bar.dim).setStroke();
+            path.stroke();
+        }
     }
 }
 
@@ -555,6 +636,8 @@ impl EditorWindow {
             keys: RefCell::new(Vec::new()),
             bar: RefCell::new(EditorBar::default()),
             bypass: Cell::new(0),
+            replace: RefCell::new(None),
+            name: Cell::new((0.0, 0.0)),
             lead: Cell::new(0.0),
             waker,
         });
@@ -589,8 +672,10 @@ impl EditorWindow {
         let bar = host_bar(&panel, mtm, &shared);
         grey_zoom(&panel);
         match place {
-            Some((x, y)) => panel.setFrameTopLeftPoint(NSPoint::new(x, y)),
-            None => panel.center(),
+            Some((x, y)) if on_a_screen(x, y, panel.frame().size.width, mtm) => {
+                panel.setFrameTopLeftPoint(NSPoint::new(x, y));
+            }
+            _ => panel.center(),
         }
         Ok(EditorWindow { panel, _delegate: delegate, bar, shared })
     }
@@ -610,6 +695,11 @@ impl EditorWindow {
     /// Presses of the bar's switch since the last call.
     pub fn take_bypass(&self) -> u32 {
         self.shared.bypass.replace(0)
+    }
+
+    /// What was chosen under the bar's name to take the plug-in's place, since the last call.
+    pub fn take_replace(&self) -> Option<String> {
+        self.shared.replace.take()
     }
 
     /// The `NSView*` the plug-in's view goes into.

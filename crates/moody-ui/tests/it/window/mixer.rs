@@ -509,7 +509,7 @@ fn an_fx_is_removed_and_bypassed_from_its_context_menu() {
     let (mut rig, a, b) = two_utilities("mixer-fx-menu");
     let row = rig.strip(0).fx[1].1;
     rig.right_click(row.center(), NONE);
-    assert_eq!(rig.menu_ids(), ["fx.open_window", "fx.toggle_bypass", "fx.remove"]);
+    assert_eq!(rig.menu_ids(), ["fx.open_window", "fx.replace", "fx.toggle_bypass", "fx.remove"]);
     rig.choose("Open its window");
     assert_eq!(rig.app.fx_windows(), [b]);
     rig.right_click(row.center(), NONE);
@@ -525,7 +525,7 @@ fn an_fx_is_removed_and_bypassed_from_its_context_menu() {
     assert_eq!(rig.selected_track_ids(), [rig.track_ids()[1]]);
     rig.key(Key::Escape, NONE);
     rig.right_click(rig.master().fader.center(), NONE);
-    assert_eq!(rig.menu_ids(), ["master.set_gain", "fx.add", "track.set_output"]);
+    assert_eq!(rig.menu_ids(), ["master.set_gain", "fx.add", "track.set_output", "track.toggle_hidden"]);
 }
 
 #[test]
@@ -578,7 +578,7 @@ fn a_send_is_added_from_the_plus_row_and_its_level_and_place_are_changed() {
     rig.key(Key::Enter, NONE);
     let sends = rig.tracks()[0].props.sends.clone();
     assert_eq!((sends.len(), sends[0].to, sends[0].gain_db, sends[0].pre), (1, ids[2], 0.0, false));
-    assert!(rig.texts_in(rig.strip(0).rect).contains(&"mixer-send-c".to_string()));
+    assert!(rig.texts_in(rig.strip(0).rect).iter().any(|t| t.starts_with("→ mixer-s")));
 
     let row = rig.strip(0).sends[0].1;
     rig.drag(row.center(), row.center() - vec2(20.0, 0.0), NONE);
@@ -754,6 +754,19 @@ fn a_strip_with_more_fx_than_fit_says_how_many_more_and_its_list_scrolls() {
 }
 
 #[test]
+fn the_monitor_s_name_stands_at_the_height_of_the_master_s() {
+    let mut rig = Rig::new("mixer-monitor-name");
+    rig.open_mixer();
+    let mixer = rig.mixer();
+    let master = mixer.strips.iter().find(|s| s.track.is_none()).unwrap().name;
+    let monitor = mixer.monitor.name;
+    let texts = rig.texts();
+    let y =
+        |name: &str, foot: egui::Rect| texts.iter().find(|(r, t)| t == name && foot.contains(r.center())).unwrap().0.center().y;
+    assert!((y("Master", master) - y("Monitor", monitor)).abs() < 1.0);
+}
+
+#[test]
 fn the_monitor_fx_list_scrolls_to_its_last_fx_however_many_are_not_in_sight() {
     let mut rig = Rig::new("mixer-monitor-fx-more");
     for _ in 0..16 {
@@ -798,7 +811,7 @@ fn escape_during_a_fader_drag_puts_the_gain_back_with_no_undo_step() {
     assert_eq!(rig.undo_title(), Some("Import audio".into()));
     // The master's name has the master's menu too.
     rig.right_click(rig.master().name.center(), NONE);
-    assert_eq!(rig.menu_ids(), ["master.set_gain", "fx.add", "track.set_output"]);
+    assert_eq!(rig.menu_ids(), ["master.set_gain", "fx.add", "track.set_output", "track.toggle_hidden"]);
 }
 
 #[test]
@@ -898,8 +911,6 @@ fn the_mixers_line_chooses_what_it_shows_and_its_cross_and_the_status_lines_butt
         let l = rig.app.layout();
         if name == "Mixer" { l.status_mixer } else { l.status_editor }.expect("the status line has no such button")
     };
-    assert_eq!(rig.texts_in(button(&rig, "Mixer")), ["Mixer"]);
-    assert_eq!(rig.texts_in(button(&rig, "Editor")), ["Editor"]);
 
     // The status line's buttons show a panel, put the other in its place, and hide it again.
     rig.click(button(&rig, "Mixer").center(), NONE);

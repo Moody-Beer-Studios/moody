@@ -233,6 +233,17 @@ fn items_in_lane_rows_have_fade_and_gain_handles() {
     assert_eq!(rig.app.session().undo_title(), Some("Set fade in"));
     rig.key(Key::Z, CMD);
     assert_eq!((rig.lane_item(1), rig.app.session().undo_title().map(str::to_string)), (take.clone(), title.clone()));
+    // A double click on it takes the shape round, and leaves the Editor closed.
+    rig.drag(corner, corner + vec2(30.0, 0.0), NONE);
+    rig.wait(1.0);
+    rig.click(corner, NONE);
+    rig.click(corner, NONE);
+    assert_eq!(rig.lane_item(1).fade_in.shape, FadeShape::SCurve);
+    rig.frame(vec![], NONE);
+    assert!(rig.app.editor_layout().is_none());
+    rig.key(Key::Z, CMD);
+    rig.key(Key::Z, CMD);
+    rig.wait(1.0);
     // The fade-out handle too.
     let corner = rig.on_lane(3.0, 1, 0.0) + vec2(-3.0, 5.0);
     rig.drag(corner, corner - vec2(30.0, 0.0), NONE);

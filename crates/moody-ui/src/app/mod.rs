@@ -123,6 +123,13 @@ struct Recording {
     last_pos: f64,
 }
 
+impl Recording {
+    /// Whether the loop went round since the last frame, the transport being at `pos` now.
+    fn went_round(&self, pos: f64) -> bool {
+        self.looped.is_some() && pos < self.last_pos - 1e-3
+    }
+}
+
 /// What is silent because it is being recorded over (DESIGN §7, tape-style): the tracks
 /// of a recording that has not been stopped, from the punch-in point to the punch-out
 /// point, or on to the end. Pre-roll and post-roll are heard. Derived afresh from the
@@ -199,6 +206,17 @@ pub(crate) enum InputChoice {
     Channel(String, u8),
     /// The device map that names its controllers (I-4), or none.
     Map(Option<String>),
+    /// What the inputs under it are of: it only says.
+    Heading(String),
+    /// A line between two groups.
+    Separator,
+    /// The input the track has, which is not there.
+    Away(crate::inputs::Away),
+    /// Another device that is connected and has the track's input, and how many it has: it
+    /// is recorded from.
+    Device(String, u16),
+    /// Settings › Audio, where the input device is chosen.
+    Settings,
 }
 
 /// The least and the most a track's own row can be high when it has a height of its own:
@@ -269,6 +287,8 @@ pub struct Options {
     pub assistant: Option<moody_assistant::Client>,
     /// Where crash reports are kept and how they are sent; None keeps none.
     pub reports: Option<crate::Reports>,
+    /// How new versions are looked for and installed; None never looks (`updates.rs`).
+    pub updates: Option<crate::Updates>,
 }
 
 impl Options {
@@ -294,6 +314,7 @@ impl Options {
             title_bar: cfg!(target_os = "macos"),
             assistant: None,
             reports: Some(crate::Reports::standard()),
+            updates: None,
         }
     }
 }
@@ -364,6 +385,12 @@ pub struct App {
     pub(crate) trackpad: crate::trackpad::Trackpad,
     /// A touchpad's pinch on Linux, read beside winit (`pinch.rs`).
     pub(crate) pinch: crate::pinch::Pinch,
+    /// Where the main window is, kept for the next start (`windowplace.rs`).
+    pub(crate) main_window: crate::windowplace::MainWindow,
+    pub(crate) machine_path: PathBuf,
+    /// The screens there are, in points, and when they were asked for; none in a test.
+    pub(crate) screens: Vec<egui::Rect>,
+    pub(crate) screens_seen: f64,
     /// The timeline's whole area last frame.
     pub(crate) window: egui::Rect,
     /// Where the lanes were drawn last frame.
@@ -431,6 +458,9 @@ pub struct App {
     pub(crate) pin_click: crate::panel::DoubleClick<bool>,
     /// Whether the pinned level held has been dragged: the monitor's has no preview to say so.
     pub(crate) pin_moved: bool,
+    /// The upper edge of a pinned row last pressed: a second press soon after puts its
+    /// height back.
+    pub(crate) pin_grip_click: crate::panel::DoubleClick<bool>,
     /// When the tempo in the top bar was tapped, in window time: the last eight of a run.
     taps: Vec<f64>,
     /// The top bar: where it was laid out, the position typed, which is in front.
@@ -444,6 +474,8 @@ pub struct App {
     /// The fade last clicked (of an item, and whether the one in) and when: a
     /// second click soon after cycles its shape.
     pub(crate) fade_click: Option<(moody_model::ItemId, bool, f64)>,
+    /// The dot last clicked that bends a fade or a crossfade: a second click makes it straight.
+    pub(crate) bend_click: crate::panel::DoubleClick<crate::timeline::bend::On>,
     /// Where ⇧-click on a header extends the selection from.
     pub(crate) track_anchor: Option<TrackId>,
     /// The track selection the arming last followed, and the tracks it armed: those are
@@ -501,8 +533,26 @@ pub struct App {
     latency_pair: Option<String>,
     /// Whether the input is open, or was asked for and refused: it follows the arm buttons.
     input_wanted: bool,
+    /// The input is open for its levels to be looked at (Settings › Audio), armed or not.
+    pub(crate) check_levels: bool,
+    /// The device a recording would come from, looked up once a frame (`inputs.rs`).
+    pub(crate) input_device: Option<crate::inputs::InputDevice>,
+    /// When `R` was refused for tracks whose input is not there, and whether they are lit by it now.
+    pub(crate) input_flash: Option<std::time::Instant>,
+    pub(crate) input_lit: bool,
     /// The input level, for the status line.
     input_peak: f32,
+    /// The peak of each output and of each input of the devices, falling slowly enough to
+    /// read, and when they were last fed: for Settings › Audio.
+    pub(crate) device_levels: [Vec<f32>; 2],
+    device_levels_at: f64,
+    /// The load of late, and the reading it is counted from (`App::load_now`).
+    load_late: Option<f64>,
+    load_from: Option<(f64, f64)>,
+    /// The round trip each pair of devices was seen to report.
+    reported: HashMap<String, f64>,
+    /// The buffer each output device ran at when it was left its own.
+    own_buffers: HashMap<String, u32>,
     /// Whether the user has been told the output is gone, since it was last opened: told
     /// once, while the status line says that Moody is waiting for a device.
     told_gone: bool,
@@ -528,6 +578,8 @@ pub struct App {
     /// Where crash reports are kept, and those that wait for a yes or no (`reports.rs`).
     pub(crate) reports: Option<crate::Reports>,
     pub(crate) waiting: crate::reports::Waiting,
+    /// New versions: the look, the cards, What's changed (`updates.rs`).
+    pub(crate) update: crate::updates::Update,
     /// Where the playhead was when playback or recording last started: Enter goes back to it.
     play_origin: Option<f64>,
     /// `sought` as a stop that went back to `play_origin` left it: a view the playhead left
@@ -578,6 +630,11 @@ pub struct App {
     /// their lower edge. View state, kept as the tracks' heights are.
     pub(crate) auto_h: BTreeMap<moody_model::AutoId, f32>,
     pub(crate) take_h: BTreeMap<moody_model::LaneId, f32>,
+    /// The heights of their own of the master's and the monitor's pinned rows, in points, set
+    /// by dragging their upper edge; and the one a drag asked for (which row, how high),
+    /// taken at the start of the next frame as `header_w_dragged` is.
+    pub(crate) pin_h: [Option<f32>; 2],
+    pub(crate) pin_h_dragged: Option<(usize, Option<f32>)>,
     /// How wide the track headers are, set by dragging their right edge. View state too.
     pub(crate) header_w: f32,
     /// The width a drag of the headers' edge asked for, taken at the start of the next
@@ -628,11 +685,17 @@ pub struct App {
     /// longest, and how many were slow; said once the last file is in.
     load_frames: Option<LoadFrames>,
     /// Where the status line was drawn, and its pieces about the output and the input.
-    status: egui::Rect,
+    pub(crate) status: egui::Rect,
     /// Whether the Properties window is open, and where it was drawn (`properties.rs`).
     pub(crate) properties: crate::properties::Properties,
+    /// The sheet of *Notes to MIDI…*, while it is open (`tomidi.rs`).
+    pub(crate) to_midi: Option<crate::tomidi::Sheet>,
     /// The list of a track's fx that its header's chip opens (`fxlist.rs`).
     pub(crate) fx_list: crate::fxlist::FxList,
+    /// The field that asks what takes an fx's place (`replacelist.rs`), while it is open.
+    pub(crate) replace_list: Option<crate::replacelist::ReplaceList>,
+    /// The versions of a built-in (`versionlist.rs`), while their list is open.
+    pub(crate) version_list: Option<crate::versionlist::VersionList>,
     /// The list of what a track is connected to that its header's io button opens (`iolist.rs`).
     pub(crate) io_list: crate::iolist::IoList,
     /// The track whose io button the pointer is over, in a header: its routes are outlined.
@@ -687,6 +750,7 @@ impl App {
             title_bar,
             assistant,
             reports,
+            updates,
         } = options;
         let mut app = Self {
             store: None,
@@ -714,6 +778,9 @@ impl App {
             midi_open: false,
             trackpad: Default::default(),
             pinch: Default::default(),
+            main_window: Default::default(),
+            screens: Vec::new(),
+            screens_seen: 0.0,
             window: egui::Rect::NOTHING,
             lanes: egui::Rect::NOTHING,
             split_shown: None,
@@ -753,6 +820,8 @@ impl App {
             lower_h: LOWER_H,
             out: Default::default(),
             fx_list: Default::default(),
+            replace_list: None,
+            version_list: None,
             io_list: Default::default(),
             io_pointed: None,
             colour_picker: Default::default(),
@@ -776,21 +845,25 @@ impl App {
             finder,
             reports,
             waiting: Default::default(),
+            update: crate::updates::Update::with(updates),
             crossfade_click: None,
             block_click: None,
             below_click: Default::default(),
             pin_click: Default::default(),
             pin_moved: false,
+            pin_grip_click: Default::default(),
             taps: Vec::new(),
             top: Default::default(),
             hand: Default::default(),
             tap_set: false,
             window_time: 0.0,
             fade_click: None,
+            bend_click: Default::default(),
             track_anchor: None,
             arm_seen: None,
             arm_selected: Default::default(),
             machine: Machine::load(&machine_path),
+            machine_path,
             settings: Settings::defaults(),
             assistant: crate::assistant::Assistant::new(
                 settings_path.parent().map_or_else(config_dir, Path::to_path_buf).join("assistant.toml"),
@@ -826,7 +899,17 @@ impl App {
             measuring: None,
             latency_pair: None,
             input_wanted: false,
+            check_levels: false,
+            input_device: None,
+            input_flash: None,
+            input_lit: false,
             input_peak: 0.0,
+            device_levels: Default::default(),
+            device_levels_at: 0.0,
+            load_late: None,
+            load_from: None,
+            reported: HashMap::new(),
+            own_buffers: HashMap::new(),
             told_gone: false,
             meters: HashMap::new(),
             master_meter: Meter::new(false, 2, 0.0),
@@ -846,6 +929,8 @@ impl App {
             track_scale: BTreeMap::new(),
             auto_h: BTreeMap::new(),
             take_h: BTreeMap::new(),
+            pin_h: [None; 2],
+            pin_h_dragged: None,
             header_w: crate::timeline::HEADER_W,
             header_w_dragged: None,
             edge_click: None,
@@ -878,6 +963,7 @@ impl App {
             load_frames: std::env::var_os("MOODY_STARTUP").map(|_| LoadFrames::default()),
             status: egui::Rect::NOTHING,
             properties: Default::default(),
+            to_midi: None,
             status_audio: [None; 3],
             status_capture: None,
             status_dropouts: None,
@@ -953,7 +1039,15 @@ impl App {
         if id == "automation.add" || id == "automation.set_target" {
             self.describe_plugins();
         }
+        // A replaced fx's window shows the one in its place.
+        let replacing = (id == "fx.replace")
+            .then(|| args.get("fx").and_then(Value::as_str).and_then(|f| f.parse().ok()))
+            .flatten()
+            .and_then(|fx| self.replacing(fx));
         let result = self.session.run(id, args);
+        if let Some(was) = replacing.filter(|_| result.is_ok()) {
+            self.follow_replaced(was);
+        }
         // A new part that follows is shown at once, in the Follow view (`#follow`).
         let made =
             (id == "follow.new" && result.is_ok()).then(|| self.session.view().selection.items.iter().next().copied()).flatten();
@@ -1039,6 +1133,7 @@ impl App {
         let output = self.engine.take_track_peaks();
         self.update_costs();
         let input = self.engine.take_input_peaks();
+        self.watch_devices(&input, now);
         let recorded = |t: &moody_model::Track| records(t).then(|| t.props.input.unwrap_or(DEFAULT_INPUT));
         let all = self.session.project().tracks_flat().into_iter();
         let tracks: Vec<(TrackId, Option<Input>, usize)> =
@@ -1137,13 +1232,18 @@ impl App {
         }
         if self.frames == 1 {
             let paths = std::mem::take(&mut self.pending);
+            let reaper = |p: &PathBuf| crate::rpp::is_reaper_project(p);
             match paths.iter().find(|p| Store::is_project(p)) {
                 Some(project) => self.open(project),
-                None if paths.is_empty() => self.start_without_project(),
+                // A REAPER project opens in place of where the window starts, once brought over.
+                None if paths.iter().all(reaper) => self.start_without_project(),
                 None => {}
             }
             for path in paths.iter().filter(|p| !Store::is_project(p)) {
-                self.import(path, 0.0, None);
+                match reaper(path) {
+                    true => self.open_reaper(path),
+                    false => self.import(path, 0.0, None),
+                }
             }
             self.look_for_reports();
             self.mark("project");
@@ -1248,6 +1348,7 @@ impl App {
             self.message = note;
         }
         self.tick_pitch();
+        self.tick_to_midi();
         if self.analyser.waiting > 0 {
             ctx.request_repaint_after(Duration::from_millis(50));
         }
@@ -1271,6 +1372,7 @@ impl App {
         let now = ctx.input(|i| i.time);
         self.autosave(now);
         self.keep_view(now, false);
+        self.tick_main_window(ctx, now);
         self.watch_keymap(now);
         self.watch_macros(now);
         self.watch_device_maps(now);
@@ -1327,17 +1429,21 @@ impl App {
                 None => self.engine.set_project(self.session.project(), &self.media),
             }
             self.synced = Some(self.session.revision());
-            // The input is open while a track is armed, so that `R` records at once.
-            let armed = !self.armed().is_empty();
-            if self.audio && armed != self.input_wanted && self.recording.is_none() {
-                self.input_wanted = armed;
-                if !armed {
-                    self.engine.close_input();
-                } else if let Err(e) = self.engine.open_input() {
-                    self.message = format!("no audio input: {e}");
-                }
+        }
+        // The input is open while a track is armed, so that `R` records at once, and while
+        // the settings window shows its levels.
+        self.check_levels &= self.settings_window.is_some();
+        let wanted = self.check_levels || !self.armed().is_empty();
+        if self.audio && wanted != self.input_wanted && self.recording.is_none() {
+            self.input_wanted = wanted;
+            if !wanted {
+                self.engine.close_input();
+            } else if let Err(e) = self.engine.open_input() {
+                self.message = format!("no audio input: {e}");
             }
         }
+        self.look_up_input();
+        self.flash_lit(ctx);
         if self.engine.input().is_some() {
             // The level falls back slowly enough to read.
             self.input_peak = self.engine.take_input_peak().max(self.input_peak * 0.9);
@@ -1361,7 +1467,10 @@ impl App {
             if self.hold_until.is_none() && pos != self.heard.0 {
                 self.heard = (pos, now);
             }
-            let shown = self.heard.0 + now.duration_since(self.heard.1).as_secs_f64().min(0.05);
+            // Between a device's callbacks the playhead glides on by the clock; a stepped one
+            // moves only when stepped, and the clock (a slow test machine's) is not its time.
+            let glide = if self.engine.stepped() { 0.0 } else { now.duration_since(self.heard.1).as_secs_f64().min(0.05) };
+            let shown = self.heard.0 + glide;
             self.session.view_mut().cursor = shown;
             self.follow_route();
             self.repaint_moving(ctx);
@@ -1431,7 +1540,8 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.watch_screens(ui.ctx(), frame);
         #[cfg(target_os = "macos")]
         self.menu_bar(ui.ctx());
         self.frame(ui);
@@ -1447,7 +1557,9 @@ impl eframe::App for App {
         if self.session.dirty() {
             self.write();
         }
+        self.quitting();
         self.keep_view(0.0, true);
+        self.keep_main_window();
         self.lock = None;
     }
 }
@@ -1506,9 +1618,6 @@ pub struct Layout {
     pub automation_adds: Vec<crate::timeline::AutoAddLayout>,
     /// Where each take row shown is, in the order of the tracks, the empty one left out.
     pub take_rows: Vec<crate::takes::TakeRowLayout>,
-    /// The foot of the track list, while tracks are hidden or a visibility set is shown
-    /// (T-10, T-8): a click on it shows them all.
-    pub foot: Option<egui::Rect>,
     /// The master's and the monitor's rows, pinned under the tracks' headers; none in a
     /// timeline too short for them.
     pub pinned: Option<crate::timeline::PinnedLayout>,
@@ -1564,6 +1673,7 @@ impl App {
         self.share_author();
         self.poll_assistant();
         self.poll_reports(ctx);
+        self.updates_frame(ctx);
         if self.assistant.waiting() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
@@ -1581,9 +1691,13 @@ impl App {
         self.fx_list_pointer();
         self.io_list_pointer();
         self.colour_picker_pointer();
+        self.updates_pointer();
         self.conversation_pointer();
         self.comment_list_pointer();
         self.properties_pointer();
+        self.tomidi_pointer();
+        self.replace_window_pointer();
+        self.version_list_pointer(ctx, None);
         self.fx_windows_pointer(ctx);
         self.tasks_inside(ctx);
         if self.shuttle != 0.0 || self.frames < 3 {
@@ -1641,6 +1755,8 @@ impl App {
         });
         self.fx_windows_ui(ctx);
         self.fx_list_ui(ctx);
+        self.replace_window_ui(ctx);
+        self.version_list_ui(ctx, None);
         self.io_list_ui(ctx);
         self.colour_picker_ui(ctx);
         self.comment_list_ui(ctx);
@@ -1652,7 +1768,9 @@ impl App {
         self.settings_ui(ctx);
         self.about_ui(ctx);
         self.feedback_ui(ctx);
+        self.updates_ui(ctx);
         self.properties_ui(ctx);
+        self.tomidi_ui(ctx);
         // A menu opened in a panel's window is drawn there.
         if self.out.menu_in.is_none() {
             self.context_ui(ctx);

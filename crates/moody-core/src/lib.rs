@@ -33,15 +33,19 @@ mod pitch;
 mod presets;
 pub mod quantize;
 mod record;
+pub mod replace;
 pub mod retakes;
 mod reverse;
 mod ripple;
 mod session;
+mod silence;
 mod states;
 mod store;
 mod takes;
 pub mod templates;
+pub mod tomidi;
 pub mod transients;
+pub mod versions;
 mod visibility;
 pub mod warp;
 
@@ -57,6 +61,7 @@ pub use journal::Journal;
 pub use levels::loudness;
 pub use lock::{Held, Lock, host_name};
 pub use macros::{MACRO_PREFIX, Macro, MacroStep, Macros, Planned};
+pub use mix::new_builtin;
 /// What `Session::set_analysis` takes, for those that analyse a file themselves (tests).
 pub use moody_analysis::Analysis;
 pub use record::{

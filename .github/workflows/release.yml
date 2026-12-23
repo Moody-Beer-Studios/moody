@@ -7,7 +7,9 @@
 #   release. Pushes to branches start nothing.
 #
 # The macOS app is signed and notarised when the Apple secrets are set (docs/RELEASING.md),
-# else signed ad hoc. Windows is not signed.
+# else signed ad hoc. Windows is not signed. The files Moody's updater downloads get an
+# ed25519 signature beside them (`.sig`), made with the secret UPDATE_SIGNING_KEY, without
+# which no release is made. The release's notes are the version's part of CHANGELOG.md.
 
 name: Release
 
@@ -105,7 +107,9 @@ jobs:
         if: runner.os == 'macOS'
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_PROJECT: rust
+          # The org token names the region; the organisation and project are named here.
+          SENTRY_ORG: moody-beer-studios
+          SENTRY_PROJECT: moody
         run: |
           if [ -z "$SENTRY_AUTH_TOKEN" ]; then
               echo "no SENTRY_AUTH_TOKEN: the debug info is not sent (docs/RELEASING.md)"
@@ -138,10 +142,45 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7.0.1
       - uses: actions/download-artifact@v8.0.2
         with:
           path: dist
           merge-multiple: true
+      # Each file the updater downloads, signed with the key whose public half the app holds
+      # (crates/moody-update/src/key.hex): an update signed with another is never installed.
+      - name: Sign the updates
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+              echo "::error::a release needs the secret UPDATE_SIGNING_KEY (docs/RELEASING.md)"
+              exit 1
+          fi
+          key="$RUNNER_TEMP/update.pk8"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$UPDATE_SIGNING_KEY" | base64 -d >"$key"
+          cargo build --release --locked -p moody-update --bin moody-sign
+          public=$(target/release/moody-sign public "$key")
+          if [ "$public" != "$(tr -d '[:space:]' <crates/moody-update/src/key.hex)" ]; then
+              echo "::error::UPDATE_SIGNING_KEY is not the key in crates/moody-update/src/key.hex"
+              exit 1
+          fi
+          shopt -s nullglob
+          files=(dist/*.app.tar.gz dist/*-setup.exe dist/moody-*-linux-*.tar.gz)
+          [ ${#files[@]} -eq 4 ] || { echo "::error::expected 4 update files, found: ${files[*]}"; exit 1; }
+          target/release/moody-sign "$key" "${files[@]}"
+          ls -l dist/*.sig
+      - name: Notes from CHANGELOG.md
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          # The version's section: from its heading to the next version's, without the heading.
+          awk -v v="$VERSION" '/^## / { on = ($2 == v); next } on' CHANGELOG.md >"$RUNNER_TEMP/notes.md"
+          if [ ! -s "$RUNNER_TEMP/notes.md" ]; then
+              echo "::error::CHANGELOG.md has no section ## $VERSION"
+              exit 1
+          fi
       - name: Checksums
         working-directory: dist
         run: sha256sum -- * | tee SHA256SUMS.txt
@@ -153,4 +192,4 @@ jobs:
           prerelease=()
           [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft \
-              --verify-tag --title "Moody $VERSION" --generate-notes "${prerelease[@]}"
+              --verify-tag --title "Moody $VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${prerelease[@]}"

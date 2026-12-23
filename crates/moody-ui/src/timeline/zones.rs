@@ -180,6 +180,23 @@ impl App {
         Some(Hit { item: item.id, zone, takes: track.has_takes().then_some(track.id) })
     }
 
+    /// The fade whose corner, handle or dot is at `p`, in a track's own row or a lane of takes:
+    /// its item, and whether it is the fade in. A MIDI item has none.
+    pub(crate) fn fade_at(&self, p: Pos2) -> Option<(ItemId, bool)> {
+        if let Some((super::bend::On::Fade { item, inward }, _)) = self.bend_at(self.lanes, p, &self.rows()) {
+            return Some((item, inward));
+        }
+        let own = self.hit(self.lanes, p, &self.rows()).map(|hit| (hit.item, hit.zone));
+        let (id, zone) = own.or_else(|| self.lane_hit(p, self.lanes))?;
+        let inward = match zone {
+            Zone::FadeIn => true,
+            Zone::FadeOut => false,
+            _ => return None,
+        };
+        let item = self.session.project().item(id)?.item;
+        (!item.is_midi()).then_some((id, inward))
+    }
+
     /// The crossfade under `p`, and where on it: the overlap of two items on the lane of a
     /// track without takes. It takes precedence over the items' own zones.
     pub(crate) fn crossfade_at(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<(Crossfade, XZone)> {
@@ -231,8 +248,12 @@ impl App {
         let (lanes, rows, over) = (f.lanes, &f.rows, f.over);
         let xhit = over.and_then(|p| self.crossfade_at(lanes, p, rows));
         let cut = over.and_then(|p| self.cut_at(lanes, p, rows));
-        let hit = over.and_then(|p| self.hit(lanes, p, rows)).filter(|_| xhit.is_none() && cut.is_none());
-        Hits { crossfade: xhit, cut, item: hit }
+        // `⌘`, `⌥` and `⌃` are for the item the dot lies on.
+        let own = !(f.mods.command || f.mods.alt || f.mods.ctrl);
+        let bend = over.filter(|_| own).and_then(|p| self.bend_at(lanes, p, rows));
+        let covered = xhit.is_some() || cut.is_some() || bend.is_some();
+        let hit = over.and_then(|p| self.hit(lanes, p, rows)).filter(|_| !covered);
+        Hits { crossfade: xhit, cut, item: hit, bend }
     }
 
     /// What the pointer is on once the input has been handled.

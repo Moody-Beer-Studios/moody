@@ -11,8 +11,13 @@
 use super::*;
 use crate::gestures::Kind;
 use crate::gestures::mixer as places;
+use crate::kit::button;
 use crate::pointer::Part;
+use crate::versionlist::At;
 use eframe::egui::Vec2;
+
+/// The least the track's chip is cut to: its dot and a few letters.
+const CHIP_LEAST: f32 = 40.0;
 
 pub(crate) const OPEN_WINDOW: &str = "fx.open_window";
 pub(crate) const TOGGLE_WINDOWS: &str = "fx.toggle_windows";
@@ -30,6 +35,9 @@ struct FxWindow {
     /// A pedal board's is a window of the system's, as a plug-in's editor is: the rect its
     /// panel had there in the last frame, in that window's own points.
     own: Option<Rect>,
+    /// How wide its name and the arrow after it were drawn: the button that asks what
+    /// replaces it.
+    name_w: f32,
 }
 
 /// The windows open, the last on top.
@@ -52,6 +60,10 @@ pub struct FxWindowLayout {
     pub bar: Rect,
     pub bypass: Rect,
     pub close: Rect,
+    /// The fx's name and its arrow, which ask what replaces it.
+    pub name: Rect,
+    /// The version it plays, after its name, where it has more than one.
+    pub version: Option<Rect>,
     pub params: ParamsLayout,
 }
 
@@ -84,7 +96,9 @@ impl App {
             let bypass = Rect::from_center_size(pos2(room.left() + lights + 9.0, bar.center().y), vec2(18.0, 18.0));
             // The system's frame closes it: no cross of its own.
             let close = Rect::from_min_size(pos2(bar.right() - 4.0, bar.top()), Vec2::ZERO);
-            return Some(FxWindowLayout { fx, rect: room, bar, bypass, close, params });
+            let name = name_of(bar, bypass, window.name_w);
+            let version = self.version_after(fx, name);
+            return Some(FxWindowLayout { fx, rect: room, bar, bypass, close, name, version, params });
         }
         let board = self.find_fx(fx).is_some_and(|(_, slot)| moody_core::board::is_board(&slot));
         let (w, most) = match board {
@@ -102,9 +116,22 @@ impl App {
         let params = if h < most - HOST_H { self.params_layout_at(fx, panel(h), window.scroll, true) } else { whole };
         let rect = Rect::from_min_max(pos, params.rect.max);
         let bar = Rect::from_min_size(pos, vec2(w, HOST_H));
-        let bypass = Rect::from_min_size(pos + vec2(4.0, 2.0), vec2(18.0, 18.0));
-        let close = Rect::from_min_size(pos2(bar.right() - 22.0, bar.top() + 2.0), vec2(18.0, 18.0));
-        Some(FxWindowLayout { fx, rect, bar, bypass, close, params })
+        let button = |x: f32| Rect::from_min_size(pos2(x, bar.top() + 2.0), vec2(18.0, 18.0));
+        let (close, bypass) = match self.closes_left() {
+            true => (button(bar.left() + 4.0), button(bar.left() + 26.0)),
+            false => (button(bar.right() - 22.0), button(bar.left() + 4.0)),
+        };
+        let name = name_of(bar, bypass, window.name_w);
+        let version = self.version_after(fx, name);
+        Some(FxWindowLayout { fx, rect, bar, bypass, close, name, version, params })
+    }
+
+    /// The button of the version `fx` plays, after its `name` in a window's bar; none where
+    /// there is no choice.
+    fn version_after(&self, fx: FxId, name: Rect) -> Option<Rect> {
+        let (now, _) = self.version_of(fx, At::Window)?;
+        let size = vec2(button::version_width(now), button::VERSION_H);
+        Some(Rect::from_min_size(pos2(name.right() + 2.0, name.center().y - size.y * 0.5), size))
     }
 
     /// How wide the window of `fx` is: a pedal board's and a Drum machine's are wide.
@@ -112,6 +139,7 @@ impl App {
         match self.find_fx(fx).and_then(|(_, slot)| builtin_name(&slot)) {
             Some(moody_model::board::BOARD) => board::BOARD_W,
             Some(moody_dsp::fx::drums::NAME) => DRUMS_WINDOW_W,
+            Some(moody_core::drums::PIANO) => PIANO_WINDOW_W,
             _ => self.panel_w(fx),
         }
     }
@@ -179,7 +207,7 @@ impl App {
                 // A wide one (a pedal board's) is kept within the lanes where it can be.
                 let w = self.fx_window_w(fx);
                 pos.x = pos.x.min(lanes.right() - w).max(8.0);
-                self.mixer.windows.open.push(FxWindow { fx, pos, scroll: 0.0, own: None });
+                self.mixer.windows.open.push(FxWindow { fx, pos, scroll: 0.0, own: None, name_w: 0.0 });
                 self.out.raise_board = Some(fx);
             }
         }
@@ -187,7 +215,12 @@ impl App {
 
     /// The built-ins' windows open, bottom first, and where: for the view file.
     pub(crate) fn kept_fx_windows(&self) -> Vec<crate::viewfile::FxPlace> {
-        let place = |w: &FxWindow| crate::viewfile::FxPlace { fx: w.fx, pos: Some((w.pos.x as f64, w.pos.y as f64)) };
+        let own = |fx: FxId| {
+            let (pos, size) = self.out.board_places.get(&fx)?;
+            Some((pos.map(|p| (p.x as f64, p.y as f64)), (size.x as f64, size.y as f64)))
+        };
+        let place =
+            |w: &FxWindow| crate::viewfile::FxPlace { fx: w.fx, pos: Some((w.pos.x as f64, w.pos.y as f64)), own: own(w.fx) };
         self.mixer.windows.open.iter().map(place).collect()
     }
 
@@ -198,7 +231,11 @@ impl App {
         for kept in built_ins {
             if self.find_fx(kept.fx).is_some_and(|(_, slot)| !is_plugin(&slot)) {
                 let pos = kept.pos.map_or(pos2(200.0, 160.0), |(x, y)| pos2(x as f32, y as f32));
-                self.mixer.windows.open.push(FxWindow { fx: kept.fx, pos, scroll: 0.0, own: None });
+                self.mixer.windows.open.push(FxWindow { fx: kept.fx, pos, scroll: 0.0, own: None, name_w: 0.0 });
+                if let Some((pos, size)) = kept.own {
+                    let pos = pos.map(|(x, y)| pos2(x as f32, y as f32));
+                    self.out.board_places.insert(kept.fx, (pos, vec2(size.0 as f32, size.1 as f32)));
+                }
             }
         }
         self.editors_due = editors.iter().map(|kept| (kept.fx, kept.pos)).collect();
@@ -222,6 +259,40 @@ impl App {
                 self.plugins.set_editor_place(fx, pos);
             }
             self.open_plugin_editor(fx);
+        }
+    }
+
+    /// Where `fx` stands, and whether its window or editor is open: what `follow_replaced`
+    /// needs once `fx.replace` has put another in its place.
+    pub(crate) fn replacing(&self, fx: FxId) -> Option<Replacing> {
+        let (track, _) = self.find_fx(fx)?;
+        let index = super::chain_of(self, track).iter().position(|s| s.id == fx)?;
+        let editor = self.plugins.with_handle(fx, |h| h.editor_is_open()) == Some(true);
+        let place = self.plugins.open_editors().into_iter().find(|(id, _)| *id == fx).and_then(|(_, place)| place);
+        Some(Replacing { fx, track, index, editor, place })
+    }
+
+    /// After `fx.replace`: a built-in's window shows the new fx where the old one's was; an
+    /// editor that was open opens the new one's, a plug-in's once it runs.
+    pub(crate) fn follow_replaced(&mut self, was: Replacing) {
+        let Some(new) = super::chain_of(self, was.track).get(was.index).map(|s| (s.id, is_plugin(s))) else { return };
+        if new.0 == was.fx {
+            return;
+        }
+        let window = self.mixer.windows.open.iter().position(|w| w.fx == was.fx);
+        match (window, new.1) {
+            (Some(n), false) => {
+                self.mixer.windows.open[n].fx = new.0;
+                self.mixer.windows.open[n].scroll = 0.0;
+                self.out.raise_board = Some(new.0);
+            }
+            (Some(n), true) => {
+                self.mixer.windows.open.remove(n);
+                self.editors_due.push((new.0, None));
+            }
+            (None, false) if was.editor => self.open_fx_window(new.0),
+            (None, true) if was.editor => self.editors_due.push((new.0, was.place)),
+            (None, _) => {}
         }
     }
 
@@ -350,6 +421,17 @@ impl App {
             }
         }
         self.mixer.windows.hover = pointer.hover;
+        // A tooltip is drawn by the main window only.
+        if let Some((_, _, layout)) = over.as_ref().filter(|_| own.is_none() && press.is_none()) {
+            let buttons = layout
+                .version
+                .map(|r| (At::Window, r))
+                .into_iter()
+                .chain(layout.params.version.map(|r| (layout.params.version_at(), r)));
+            for (at, rect) in buttons {
+                self.version_tip(&pointer, layout.fx, at, rect);
+            }
+        }
         // A press anywhere but in the value being typed sets it.
         let typing = self.mixer.edit.as_ref().and_then(|e| e.param).filter(|(fx, _)| self.fx_window(*fx).is_some());
         if let Some((fx, desc)) = typing.filter(|_| pointer.pressed || press.is_some()) {
@@ -395,7 +477,7 @@ impl App {
         if pointer.released {
             match self.mixer.windows.held.take() {
                 Some(_) => {}
-                None => self.mixer_release(pointer.hover),
+                None => self.mixer_release(pointer.hover, pointer.now),
             }
         }
         // The wheel sets the Q of the band under it, or scrolls the rows.
@@ -440,6 +522,21 @@ impl App {
         } else if layout.bypass.contains(p) {
             self.did(places::WINDOW_BYPASS, Kind::Click);
             self.act("fx.toggle_bypass", json!({ "fx": layout.fx.to_string() }));
+        } else if layout.name.contains(p) {
+            self.did(places::WINDOW_NAME, Kind::Click);
+            let open = self
+                .replace_list
+                .as_ref()
+                .is_some_and(|l| l.fx() == Some(layout.fx) && l.under == crate::replacelist::Under::Window);
+            match (open, self.mixer.windows.open[top].own.is_some()) {
+                (true, _) => self.replace_list = None,
+                // A window of its own has no room over it for the list: the palette asks.
+                (false, true) => self.run_menu_with("fx.replace", json!({ "fx": layout.fx.to_string() })),
+                (false, false) => self.open_replace_list(layout.fx, crate::replacelist::Under::Window),
+            }
+        } else if layout.version.is_some_and(|r| r.contains(p)) {
+            self.did(places::VERSION, Kind::Click);
+            self.toggle_version_list(layout.fx, At::Window);
         } else if layout.bar.contains(p) {
             self.press_on(places::WINDOW_BAR);
             self.mixer.windows.held = Some((layout.fx, p - layout.rect.min));
@@ -479,23 +576,44 @@ impl App {
         } else {
             painter.rect_filled(layout.bar, egui::CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }, t.line);
         }
-        // The switch: full while the fx works, a ring while it is bypassed.
+        // The switch: green while the fx works, a yellow ring while it is bypassed.
         let dot = layout.bypass.center();
         crate::kit::button::bypass(painter, &t, dot, crate::kit::button::Bypass::Window, !slot.bypass);
-        // The fx's name after it, and the track it is on as a chip before the cross.
+        // The fx's name after it, and the track it is on as a chip at the end, before a cross there.
         let (owner, colour) = (self.fx_place_name(chain, layout.fx), self.fx_place_colour(chain));
-        let chip_w = crate::kit::button::track_chip_width(painter, &owner, colour.is_some());
-        let chip_h = crate::kit::button::TRACK_CHIP_H.min(layout.bar.height() - 2.0);
-        let chip = Rect::from_min_size(
-            pos2(layout.close.left() - 4.0 - chip_w, layout.bar.center().y - chip_h * 0.5),
-            vec2(chip_w, chip_h),
-        );
-        crate::kit::button::track_chip(painter, &t, chip, &owner, colour);
-        let left = layout.bypass.right() + 4.0;
-        let room = chip.left() - 6.0 - left;
+        let left = layout.bypass.right() + 4.0 - NAME_PAD;
+        let end = if self.closes_left() { layout.bar.right() } else { layout.close.left() } - 4.0;
+        let version = self.version_of(layout.fx, At::Window).zip(layout.version);
+        let version_w = version.map_or(0.0, |(_, r)| r.width() + 2.0);
         let title = super::fx_title(self, layout.fx).unwrap_or_else(|| slot.kind.name().to_string());
-        let galley = crate::scroll::fitted(painter, title, FontId::proportional(12.0), t.text, room);
-        painter.galley(pos2(left, layout.bar.center().y - galley.size().y * 0.5), galley, t.text);
+        // In a narrow window the chip gives way to the name and its version.
+        let whole = painter.layout_no_wrap(title.clone(), FontId::proportional(12.0), t.text).size().x;
+        let taken = NAME_PAD + whole + ARROW_W + version_w + 6.0;
+        let chip_w = crate::kit::button::track_chip_width(painter, &owner, colour.is_some());
+        let chip_w = chip_w.min((end - left - taken).max(CHIP_LEAST));
+        let chip_h = crate::kit::button::TRACK_CHIP_H.min(layout.bar.height() - 2.0);
+        let chip = Rect::from_min_size(pos2(end - chip_w, layout.bar.center().y - chip_h * 0.5), vec2(chip_w, chip_h));
+        crate::kit::button::track_chip(painter, &t, chip, &owner, colour);
+        let room = chip.left() - 6.0 - left - version_w;
+        // The name is a button: a ground under the pointer or while its list is open, and
+        // an arrow after it.
+        let open =
+            self.replace_list.as_ref().is_some_and(|l| l.fx() == Some(layout.fx) && l.under == crate::replacelist::Under::Window);
+        if open || hover.is_some_and(|p| layout.name.contains(p)) {
+            painter.rect_filled(layout.name, 3.0, t.button);
+        }
+        let galley = crate::scroll::fitted(painter, title, FontId::proportional(12.0), t.text, room - ARROW_W);
+        let name_w = NAME_PAD + galley.size().x + ARROW_W;
+        let mid = layout.bar.center().y;
+        let arrow = pos2(left + NAME_PAD + galley.size().x + ARROW_W * 0.5, mid);
+        painter.galley(pos2(left + NAME_PAD, mid - galley.size().y * 0.5), galley, t.text);
+        crate::kit::icon::Icon::Down.draw(painter, arrow, 10.0, if open { t.accent } else { t.dim });
+        self.mixer.windows.open[n].name_w = name_w;
+        if let Some(((now, all), rect)) = version {
+            let older = all.first().is_some_and(|v| v.number != now);
+            let open = self.version_list_at(layout.fx, At::Window);
+            button::version(painter, &t, rect, now, older, open, crate::kit::State::hovered(rect, hover));
+        }
         if self.mixer.windows.open[n].own.is_none() {
             crate::kit::button::close(painter, &t, layout.close, crate::kit::State::hovered(layout.close, hover));
         }
@@ -533,4 +651,24 @@ impl App {
         let painter = ui.painter().clone();
         self.draw_fx_window(&painter, n);
     }
+}
+
+/// An fx about to be replaced: where it stands and whether its editor is open.
+pub(crate) struct Replacing {
+    fx: FxId,
+    track: Option<TrackId>,
+    index: usize,
+    editor: bool,
+    /// Where its editor's window was: the new one's opens there.
+    place: Option<moody_plugins::Place>,
+}
+
+/// Room before a window's name, inside its button, and for the arrow after it.
+const NAME_PAD: f32 = 4.0;
+const ARROW_W: f32 = 16.0;
+
+/// The button of a window's name in `bar`, after its switch, `w` wide as it was drawn.
+fn name_of(bar: Rect, bypass: Rect, w: f32) -> Rect {
+    let left = bypass.right() + 4.0 - NAME_PAD;
+    Rect::from_min_max(pos2(left, bar.top() + 2.0), pos2(left + w, bar.bottom() - 2.0))
 }

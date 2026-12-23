@@ -21,7 +21,7 @@ use moody_model::{Input, TrackId};
 /// The ramp at a start, a drop or a stop, in frames.
 const RAMP: usize = 64;
 /// The margin above one output buffer at first, and the most it grows to, in seconds.
-const MARGIN: f64 = 0.003;
+pub const MARGIN: f64 = 0.003;
 const MARGIN_MAX: f64 = 0.05;
 /// How far past the target the fill may grow before the oldest frames are dropped.
 const SLACK: f64 = 0.02;

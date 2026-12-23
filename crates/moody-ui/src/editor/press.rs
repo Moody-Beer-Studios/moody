@@ -14,9 +14,12 @@ use crate::app::App;
 use crate::gestures::CMD;
 use crate::gestures::{Kind, editor as places};
 use eframe::egui::{self, CursorIcon, Modifiers, Pos2, Rect};
-use moody_model::{GainLine, Item, ItemId, Key, Note, Scale};
+use moody_model::{GainLine, Item, ItemId, Key, Note, PPQ, Scale};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+
+/// How long a strum grows for each point the pointer moves (#strum): 20 to 80 ms is a flick.
+const STRUM_SECS_PER_POINT: f64 = 0.002;
 
 /// Which part of a note a press took: what its drag changes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,6 +52,8 @@ pub(super) enum EdPress {
         which: Vec<usize>,
         edge: Edge,
         stretch: bool,
+        /// `⇧` on an end: each chord of the selection strummed by that end (#strum).
+        strum: bool,
         copy: bool,
         /// `⌥` alone, as pressed: let go where it was, the note is deleted (`#tools`).
         erase: bool,
@@ -241,12 +246,11 @@ pub(super) enum EdPress {
         moved: bool,
     },
     /// A fade or the gain handle of the item dragged in the Waveform view: its fades and
-    /// gain as at the press; `bent` once pulled far enough up or down to bend the fade.
+    /// gain as at the press.
     WaveHandle {
         at: Pos2,
         handle: super::WaveHandle,
         orig: (moody_model::Fade, moody_model::Fade, f64),
-        bent: bool,
         moved: bool,
     },
     /// A warp marker taken hold of in the Waveform view, at `from` (seconds), or one to be
@@ -518,7 +522,7 @@ impl App {
         if let Some(p) = pointer.press() {
             self.editor.focused = true;
             if !self.press_zone_grip(layout.grip, p, pointer.now)
-                && !self.press_panel_close(crate::panel::Lower::Editor, layout.close, p)
+                && !self.press_line_buttons(crate::panel::Lower::Editor, layout.window, layout.close, p)
             {
                 self.editor_press(p, &layout, mods, pointer.now);
             }
@@ -564,7 +568,10 @@ impl App {
                 | EdPress::GainMove { .. }
                 | EdPress::PitchFormant { .. }
                 | EdPress::LaneHeight { .. } => Some(CursorIcon::ResizeVertical),
-                EdPress::WaveHandle { handle: super::WaveHandle::Gain, .. } => Some(CursorIcon::ResizeVertical),
+                EdPress::WaveHandle {
+                    handle: super::WaveHandle::Gain | super::WaveHandle::BendIn | super::WaveHandle::BendOut,
+                    ..
+                } => Some(CursorIcon::ResizeVertical),
                 EdPress::WaveHandle { .. } => Some(CursorIcon::Crosshair),
                 EdPress::Warp { moved: true, .. } => Some(CursorIcon::ResizeHorizontal),
                 EdPress::PitchMove { moved: true, .. } => Some(CursorIcon::Grabbing),
@@ -950,8 +957,10 @@ impl App {
             (false, Edge::Start | Edge::End) => (edge, several && mods.alt),
             _ => (edge, false),
         };
+        // ⇧ on an end strums the chords (#strum); ⇧ on the body still moves.
+        let strum = !layout.drums && edge != Edge::Body && mods.shift && !mods.alt;
         self.editor.press =
-            EdPress::Notes { at: p, grabbed: n, which, edge, stretch, copy: mods.alt, erase, moved: false, release };
+            EdPress::Notes { at: p, grabbed: n, which, edge, stretch, strum, copy: mods.alt, erase, moved: false, release };
     }
 
     fn press_draw(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, snap: bool) {
@@ -1156,7 +1165,7 @@ impl App {
             EdPress::PitchEnd { .. } => self.pitch_end_drag(p, mods.shift),
             EdPress::PitchFormant { .. } => self.pitch_formant_drag(p, mods.shift),
             EdPress::PitchCut { .. } | EdPress::PitchStretch { .. } => self.pitch_cut_drag(p, layout, snap),
-            EdPress::WaveHandle { .. } => self.wave_handle_drag(p, layout),
+            EdPress::WaveHandle { .. } => self.wave_handle_drag(p, layout, mods.shift),
             EdPress::Warp { .. } => self.wave_warp_drag(p, layout, snap),
             EdPress::GainMove { .. } | EdPress::GainDraw { .. } | EdPress::GainErase { .. } | EdPress::Stretch { .. } => {
                 self.wave_drag(p, layout, moved, mods.shift)
@@ -1184,19 +1193,24 @@ impl App {
     }
 
     fn drag_notes(&mut self, p: Pos2, layout: &EditorLayout, id: ItemId, snap: bool) {
-        let EdPress::Notes { at, grabbed, which, edge, stretch, copy, moved, .. } = &mut self.editor.press else { return };
+        let EdPress::Notes { at, grabbed, which, edge, stretch, strum, copy, moved, .. } = &mut self.editor.press else {
+            return;
+        };
         let started = !*moved && (p - *at).length() > 3.0;
         *moved |= started;
         if !*moved {
             return;
         }
-        let (at, grabbed, which, edge, stretch, copy) = (*at, *grabbed, which.clone(), *edge, *stretch, *copy);
+        let (at, grabbed, which, edge, stretch, strum, copy) = (*at, *grabbed, which.clone(), *edge, *stretch, *strum, *copy);
         if started {
             self.does_live(Kind::Drag, CMD);
         }
         let Some(item) = self.editor_rest_item(id) else { return };
         if stretch {
             return self.stretch_notes(p, layout, &item, (at, grabbed, edge), &which, snap);
+        }
+        if strum {
+            return self.strum_notes(p, &item, (at, grabbed, edge), &which);
         }
         let dt = layout.time_at(p.x) - layout.time_at(at.x);
         let notes = csv(&which);
@@ -1264,6 +1278,38 @@ impl App {
         let anchor = self.beats_in(item, anchor);
         let args = json!({ "item": item.id.to_string(), "notes": csv(which), "factor": factor, "anchor": anchor });
         self.editor_preview("note.stretch", args);
+    }
+
+    /// The selection's chords strummed by the end taken (#strum): 2 ms a point at any zoom,
+    /// right low to high, left high to low, added to the strum each chord had at the press.
+    /// Not snapped: a strum is milliseconds.
+    fn strum_notes(&mut self, p: Pos2, item: &Item, (at, grabbed, edge): (Pos2, Placed, Edge), which: &[usize]) {
+        let Some(midi) = item.midi() else { return };
+        let tempo = self.tempo();
+        let ends = edge == Edge::End;
+        let secs = (p.x - at.x) as f64 * STRUM_SECS_PER_POINT;
+        let by = tempo.beat_at(grabbed.on + secs) - tempo.beat_at(grabbed.on);
+        // The label: the strum of the pressed note's chord, as it will be.
+        let clip = &midi.clip;
+        let chord = clip.chords(which.iter().copied()).into_iter().find(|c| c.contains(&grabbed.index));
+        if let Some(chord) = &chord {
+            let (from, now) = clip.strum(chord, ends);
+            let secs_at = |tick: i64| midi.secs_of(item.start, tick as f64, &tempo);
+            let mut to = (secs_at(from + now.abs()) - secs_at(from)) * now.signum() as f64 + secs;
+            if !ends {
+                let end = chord.iter().map(|n| clip.notes[*n].end()).min().unwrap_or(0) - PPQ / 16;
+                let room = (secs_at(end) - secs_at(from)).max(0.0);
+                to = to.clamp(-room, room);
+            }
+            let ms = (to.abs() * 1000.0).round();
+            self.editor.label = Some(match (ms, to > 0.0) {
+                (0.0, _) => "Together".to_string(),
+                (_, true) => format!("Strum low to high · {ms} ms"),
+                (_, false) => format!("Strum high to low · {ms} ms"),
+            });
+        }
+        let args = json!({ "item": item.id.to_string(), "notes": csv(which), "by": by, "ends": ends });
+        self.editor_preview("note.strum", args);
     }
 
     /// How many semitones a drag from `at` to `p` moves notes whose grabbed one is on

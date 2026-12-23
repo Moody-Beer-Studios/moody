@@ -40,6 +40,14 @@ const SELECT_STEP_PARAMS: &[Param] = &[
     Param::text("to", "left, right (along the row), up or down (the nearest row with an item)", Some("right")),
     Param::flag("add", "The one beside is added to the selection; with nothing selected, the range grows", Some(false)),
 ];
+/// Sets the selected automation points' value, as typing in a row's head does: the first
+/// selected point of each row to it, the others by the same difference.
+pub(crate) const SET_POINT_VALUES: &str = "automation.set_selected_values";
+const SET_POINT_VALUES_PARAMS: &[Param] = &[Param::text(
+    "value",
+    "The first selected point's value, in the parameter's unit (-3 dB, L20, 50); the others move by the same difference",
+    None,
+)];
 /// Goes to a section once the one playing ends (REAPER's smooth seek).
 pub(crate) const QUEUE: &str = "section.queue";
 const QUEUE_PARAMS: &[Param] = &[Param::num("n", "Which, counted from 1 at the start of the song", None)];
@@ -250,7 +258,8 @@ const FROM_REAPER_PARAMS: &[Param] =
     &[Param::text("path", "The file REAPER's script wrote: else the one on the Desktop", Some(""))];
 const SAVE_SCRIPT_PARAMS: &[Param] = &[Param::text("folder", "The folder the script goes into: else the Desktop", Some(""))];
 
-const OPEN_PARAMS: &[Param] = &[Param::text("path", "A project's folder or its document: else it is chosen", Some(""))];
+const OPEN_PARAMS: &[Param] =
+    &[Param::text("path", "A project's folder or its document, or a REAPER project (.rpp): else it is chosen", Some(""))];
 /// A recent project; without it the palette lists them (S-12).
 const RECENT_PARAMS: &[Param] = &[Param::text("path", "A recent project's folder: else they are listed", Some(""))];
 /// A new project from a template (`#templates`): what is not given is asked.
@@ -328,7 +337,13 @@ pub(crate) const COMMANDS: &[Command] = &[
         params: IMPORT_TRACKS_PARAMS,
         listed: true,
     },
-    Command { id: "project.open", title: "Open…", also: "open project, load, song, folder", params: OPEN_PARAMS, listed: true },
+    Command {
+        id: "project.open",
+        title: "Open…",
+        also: "open project, load, song, folder, reaper, rpp, convert",
+        params: OPEN_PARAMS,
+        listed: true,
+    },
     Command {
         id: "project.open_recent",
         title: "Open recent…",
@@ -367,6 +382,11 @@ pub(crate) const COMMANDS: &[Command] = &[
         params: PROPERTIES_PARAMS,
         listed: true,
     },
+    command(
+        crate::tomidi::OPEN,
+        "Notes to MIDI…",
+        "audio to midi, convert, melody, chords, transcribe, hum, sing to midi, listen for notes",
+    ),
     Command {
         id: MIXER_SHOWS,
         title: "Mixer shows",
@@ -771,6 +791,13 @@ pub(crate) const COMMANDS: &[Command] = &[
         listed: true,
     },
     Command {
+        id: SET_POINT_VALUES,
+        title: "Set the value of the selected points…",
+        also: "type automation value, envelope point value, set point, automation level, numeric entry",
+        params: SET_POINT_VALUES_PARAMS,
+        listed: true,
+    },
+    Command {
         id: QUEUE,
         title: "Go to section number after this one",
         also: "smooth seek, queue section, region after current, jump at end, live, rehearsal",
@@ -882,6 +909,8 @@ pub(crate) const COMMANDS: &[Command] = &[
     command(crate::feedback::OPEN, "Send feedback…", "bug, idea, problem, report, suggestion, tell, contact, makers, tester"),
     command(crate::reports::SEND, "Send the crash report", "crash, bug, sentry, report, quit unexpectedly, problem"),
     command(crate::reports::DISCARD, "Discard the crash report", "crash, bug, sentry, report, throw away, delete"),
+    command(crate::updates::NEWS, "What's changed", "release notes, changelog, new version, update, news, what's new"),
+    command(crate::updates::CHECK, "Look for a new version of Moody", "update, upgrade, new version, check for updates"),
     command("keymap.open_file", "Edit key bindings", "shortcuts, keymap, keyboard, hotkeys"),
     with(
         crate::reaper::FROM_REAPER,
@@ -940,6 +969,18 @@ pub(crate) struct Entry {
     pub enabled: bool,
     /// The other name a search found it under, when it was not its title.
     pub via: Option<&'static str>,
+}
+
+/// Actions that can do without any one of their arguments but not without all of them:
+/// chosen with none, they ask.
+const ASKS_FOR_ANY: &[&str] = &["item.set_fade_in", "item.set_fade_out"];
+
+impl Entry {
+    /// Whether running it with `given` has to ask for more first.
+    pub(crate) fn asks(&self, given: &Value) -> bool {
+        self.params.iter().any(|p| p.default.is_none() && given.get(p.name).is_none())
+            || (ASKS_FOR_ANY.contains(&self.id) && self.params.iter().all(|p| given.get(p.name).is_none()))
+    }
 }
 
 impl App {

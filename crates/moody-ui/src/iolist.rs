@@ -12,11 +12,11 @@
 //! of a track's routes.
 
 use crate::app::{App, InputChoice};
-use crate::fxlist::{CROSS, CROSS_INSET, Hung, PAD};
+use crate::fxlist::{CROSS, CROSS_INSET, Hung};
 use crate::gestures::iolist as places;
 use crate::gestures::{Kind, SHIFT};
 use crate::kit::icon::HeadIcon;
-use crate::kit::{self, State, button, level};
+use crate::kit::{State, button, level, menu};
 use crate::panel::DoubleClick;
 use crate::pointer::{Part, Pointer};
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, pos2, vec2};
@@ -24,13 +24,14 @@ use moody_model::{AutoOwner, AutoTarget, Parent, SendId, TrackId};
 use serde_json::json;
 
 const WIDTH: f32 = 280.0;
-const ROW_H: f32 = 24.0;
-/// A line of the choice of inputs and of the tracks a send can go to.
-const PICK_H: f32 = 20.0;
-/// The column of the words In, Gets, Sends and Out, and the room at the list's ends.
-const LABEL: f32 = 44.0;
-const SIDE: f32 = 10.0;
-/// A send's dot, at the start of its line; the output's arrow begins there too.
+const ROW_H: f32 = menu::LIST_LINE_H;
+/// The least a choice of inputs is high, on a device of very many.
+const PICK_LEAST: f32 = 16.0;
+/// The column of the words In, Gets, Sends and Out, and the gap after it.
+const LABEL: f32 = 50.0;
+/// Over each of them, more than between two sends.
+const GROUP_GAP: f32 = 4.0;
+/// A send's dot, or the input's icon, at the start of its line.
 const LEAD: f32 = 20.0;
 /// A level block in the list: the mock's 96 points.
 const LEVEL_W: f32 = 96.0;
@@ -102,7 +103,7 @@ pub struct IoListLayout {
     pub add: Option<Rect>,
     /// What a send can be added to, while that is listed.
     pub dests: Vec<(TrackId, Rect)>,
-    /// In their place when there is nothing left to send to.
+    /// Said in their place when there is nothing left to send to.
     pub none_left: Option<Rect>,
     /// The output's line: where the track plays to, and its own level.
     pub out: Rect,
@@ -110,13 +111,6 @@ pub struct IoListLayout {
     /// The folder the track plays through: what its output's name outlines.
     pub out_to: Option<TrackId>,
     pub level: Rect,
-}
-
-impl IoListLayout {
-    /// Where the lines begin, after the column of their words.
-    fn lines_left(&self) -> f32 {
-        self.rect.left() + SIDE + LABEL
-    }
 }
 
 impl App {
@@ -172,55 +166,55 @@ impl App {
         let gets = !self.senders_to(id).is_empty();
         let sends = &track.props.sends;
         let dests = if self.io_list.adding { self.send_targets(id) } else { Vec::new() };
-        // Add a send, or what it can reach, or a line that says there is nothing left.
-        let picks = if self.io_list.adding { dests.len().max(1) as f32 * PICK_H } else { ROW_H };
-        let rows = 1 + usize::from(input) + usize::from(gets) + sends.len() + 1;
-        let height = 2.0 * PAD + rows as f32 * ROW_H + inputs as f32 * PICK_H + picks;
-        let rect = self.io_list.hung.rect(self.window, vec2(WIDTH, height))?;
-        let mut y = rect.top() + PAD;
-        let mut line = |h: f32| {
-            let row = Rect::from_min_size(pos2(rect.left(), y), vec2(WIDTH, h));
-            y += h;
+        // Laid out from the top of a list at the origin, then moved to where it hangs.
+        const LEFT: f32 = menu::LIST_PAD + LABEL;
+        const RIGHT: f32 = WIDTH - menu::LIST_PAD;
+        let mut y = menu::LIST_PAD;
+        let mut line = |h: f32, before: f32, after: f32| {
+            let row = Rect::from_min_max(pos2(LEFT, y + before), pos2(RIGHT, y + before + h));
+            y += before + h + after;
             row
         };
-        let left = rect.left() + SIDE + LABEL;
+        let heading = line(menu::LIST_HEAD_H, 0.0, menu::LIST_GAP).with_min_x(menu::LIST_PAD);
+        let title = |n: f32| {
+            let right = heading.right() - n * (button::TITLE.x + TITLE_GAP);
+            Rect::from_center_size(pos2(right - button::TITLE.x * 0.5, heading.center().y), button::TITLE)
+        };
+        // The rest of the list, and as much of the window as is left for the choice.
+        let others = usize::from(gets) + sends.len() + 3;
+        let left = self.window.height() - 12.0 - (others as f32 + 1.0) * (ROW_H + GROUP_GAP + menu::LIST_GAP);
+        let pick_h = (left / inputs.max(1) as f32).clamp(PICK_LEAST, ROW_H).floor();
         let level_of = |row: Rect| {
             let right = row.right() - CROSS_INSET - CROSS - 4.0;
             Rect::from_min_size(pos2(right - LEVEL_W, row.center().y - level::H * 0.5), vec2(LEVEL_W, level::H))
         };
-        let lead = |row: Rect| Rect::from_min_size(pos2(left, row.top()), vec2(LEAD, row.height()));
+        let lead = |row: Rect| row.with_max_x(row.left() + LEAD);
         let name_of =
-            |row: Rect| Rect::from_min_max(pos2(left + LEAD, row.top()), pos2(level_of(row).left() - 6.0, row.bottom()));
-        let heading = line(ROW_H);
-        let title = |n: f32| {
-            let right = heading.right() - SIDE - n * (button::TITLE.x + TITLE_GAP);
-            Rect::from_min_size(pos2(right - button::TITLE.x, heading.top() + 2.0), button::TITLE)
-        };
-        let input = input.then(|| line(ROW_H));
-        let inputs = (0..inputs).map(|_| line(PICK_H)).collect();
-        let gets = gets.then(|| line(ROW_H));
+            |row: Rect| Rect::from_min_max(pos2(row.left() + LEAD, row.top()), pos2(level_of(row).left() - 6.0, row.bottom()));
+        const GAP: f32 = menu::LIST_GAP;
+        let input = input.then(|| line(ROW_H, GROUP_GAP, GAP));
+        let inputs: Vec<Rect> = (0..inputs).map(|n| line(pick_h, if n == 0 { GROUP_GAP } else { 0.0 }, 0.0)).collect();
+        let gets = gets.then(|| line(ROW_H, GROUP_GAP, GAP));
+        let mut first = GROUP_GAP;
+        let mut line_of_sends = |after: f32| line(ROW_H, std::mem::take(&mut first), after);
+        let sends: Vec<(SendId, TrackId, Rect)> = sends.iter().map(|send| (send.id, send.to, line_of_sends(GAP))).collect();
+        let adding = self.io_list.adding;
+        let add = (!adding).then(|| line_of_sends(GAP));
+        let none_left = (adding && dests.is_empty()).then(|| line_of_sends(GAP));
+        let dests: Vec<(TrackId, Rect)> = dests.into_iter().map(|to| (to, line_of_sends(0.0))).collect();
+        let out = line(ROW_H, GROUP_GAP, menu::LIST_PAD);
+        let rect = self.io_list.hung.rect(self.window, vec2(WIDTH, y))?;
+        let here = |r: Rect| r.translate(rect.min.to_vec2());
         let sends = sends
-            .iter()
-            .map(|send| {
-                let row = line(ROW_H);
+            .into_iter()
+            .map(|(send, to, row)| {
+                let row = here(row);
                 let remove =
                     Rect::from_center_size(pos2(row.right() - CROSS_INSET - CROSS * 0.5, row.center().y), vec2(CROSS, CROSS));
-                IoSendRow {
-                    send: send.id,
-                    to: send.to,
-                    rect: row,
-                    dot: lead(row),
-                    name: name_of(row),
-                    level: level_of(row),
-                    remove,
-                }
+                IoSendRow { send, to, rect: row, dot: lead(row), name: name_of(row), level: level_of(row), remove }
             })
             .collect();
-        let adding = self.io_list.adding;
-        let add = (!adding).then(|| line(ROW_H));
-        let none_left = (adding && dests.is_empty()).then(|| line(PICK_H));
-        let dests = dests.into_iter().map(|to| (to, line(PICK_H))).collect();
-        let out = line(ROW_H);
+        let out = here(out);
         let out_to = match project.slot_of(id).map(|slot| slot.parent) {
             Some(Parent::Track(folder)) => Some(folder),
             _ => None,
@@ -228,18 +222,18 @@ impl App {
         Some(IoListLayout {
             track: id,
             rect,
-            heading,
-            format: title(1.0),
-            phase: title(0.0),
-            input,
-            inputs,
-            gets,
+            heading: here(heading),
+            format: here(title(1.0)),
+            phase: here(title(0.0)),
+            input: input.map(here),
+            inputs: inputs.into_iter().map(here).collect(),
+            gets: gets.map(here),
             sends,
-            add,
-            dests,
-            none_left,
+            add: add.map(here),
+            dests: dests.into_iter().map(|(to, row)| (to, here(row))).collect(),
+            none_left: none_left.map(here),
             out,
-            out_name: Rect::from_min_max(pos2(left, out.top()), pos2(level_of(out).left() - 6.0, out.bottom())),
+            out_name: out.with_max_x(level_of(out).left() - 6.0),
             out_to,
             level: level_of(out),
         })
@@ -455,27 +449,21 @@ impl App {
         let (body, small) = (FontId::proportional(12.0), FontId::proportional(10.0));
         let hover = self.io_list.hung.hover.filter(|_| self.io_list.held.is_none());
         let held = self.io_list.held.map(|held| held.which);
-        kit::menu::frame(&painter, t, layout.rect);
-        let lift = |rect: Rect| {
-            if hover.is_some_and(|p| rect.contains(p)) {
-                kit::menu::lit(&painter, t, rect);
-            }
-        };
-        let side = layout.rect.left() + SIDE;
-        let left = layout.lines_left();
-        // The input, a send and the output stand on a ground of their own.
-        let thing = |rect: Rect| {
-            kit::menu::rest(&painter, t, rect);
-            lift(rect);
-        };
+        menu::frame(&painter, t, layout.rect);
+        let pointed = |rect: Rect| hover.is_some_and(|p| rect.contains(p));
         let word = |row: Rect, word: &str| {
-            painter.text(pos2(side, row.center().y), Align2::LEFT_CENTER, word, small.clone(), t.faint);
+            let at = pos2(layout.rect.left() + menu::LIST_PAD, row.center().y);
+            painter.text(at, Align2::LEFT_CENTER, word, small.clone(), t.faint);
         };
-        // A line's ground, from the column of the words to the list's end.
-        let line = |row: Rect| Rect::from_min_max(pos2(left - PAD, row.top()), row.max);
+        // What a line says after its dot or its icon.
+        let say = |row: Rect, says: String, ink: egui::Color32| {
+            let left = row.left() + LEAD + 5.0;
+            let galley = crate::scroll::fitted(&painter, &says, body.clone(), ink, row.right() - menu::LIST_SIDE - left);
+            painter.galley(pos2(left, row.center().y - galley.size().y * 0.5), galley, ink);
+        };
+        let icon = |row: Rect, ink| HeadIcon::Input.draw(&painter, pos2(row.left() + 13.0, row.center().y), ink);
         let heading = format!("{} · I/O", track.props.name);
-        let galley = crate::scroll::fitted(&painter, &heading, small.clone(), t.dim, layout.format.left() - 6.0 - side);
-        painter.galley(pos2(side, layout.heading.center().y - galley.size().y * 0.5), galley, t.dim);
+        menu::title(&painter, t, layout.heading.with_max_x(layout.format.left() - 6.0), &heading);
         // What the signal is, at the heading's end: on a frozen track it is what was
         // rendered, and neither answers.
         let frozen = track.props.freeze.is_some() || self.frozen_in(track.id).is_some();
@@ -490,7 +478,7 @@ impl App {
 
         if let Some(row) = layout.input {
             word(row, "In");
-            thing(line(row));
+            menu::thing(&painter, t, row, pointed(row));
             // Dim while it has none: the line is where it is given one again.
             let armed = track.props.armed && !track.props.no_input;
             let ink = match (armed, track.props.no_input) {
@@ -498,20 +486,26 @@ impl App {
                 (false, true) => t.dim,
                 (false, false) => t.text,
             };
-            HeadIcon::Input.draw(&painter, pos2(left + LEAD * 0.5, row.center().y), ink);
+            icon(row, ink);
             let now = self.input_choice_label(&App::input_now(track));
-            let says = if armed { format!("{now} · armed") } else { now };
-            let name = crate::scroll::fitted(&painter, &says, body.clone(), ink, row.right() - SIDE - (left + LEAD));
-            painter.galley(pos2(left + LEAD, row.center().y - name.size().y * 0.5), name, ink);
+            let says = match (self.away(track), armed) {
+                (Some(why), _) => format!("{now}: {}", why.says()),
+                (None, true) => format!("{now} · armed"),
+                (None, false) => now,
+            };
+            say(row, says, ink);
         }
         let current = App::input_now(track);
         for (row, choice) in layout.inputs.iter().zip(self.io_inputs(track)) {
-            lift(line(*row));
+            if pointed(*row) {
+                menu::choice(&painter, t, *row);
+            }
             let now = choice == current;
             let ink = if now { t.accent } else { t.text };
             let says = self.input_choice_label(&choice);
             let says = if now { format!("{says} ✓") } else { says };
-            painter.text(pos2(left + LEAD, row.center().y), Align2::LEFT_CENTER, says, FontId::proportional(11.0), ink);
+            icon(*row, ink);
+            say(*row, says, ink);
         }
         if let Some(row) = layout.gets {
             word(row, "Gets");
@@ -520,7 +514,10 @@ impl App {
                 .into_iter()
                 .filter_map(|id| self.session.project().track(id).map(|t| t.props.name.as_str()))
                 .collect();
-            let names = crate::scroll::fitted(&painter, names.join(", "), body.clone(), t.meter, row.right() - SIDE - left);
+            let left = row.left() + menu::LIST_SIDE;
+            menu::thing(&painter, t, row, false);
+            let room = row.right() - menu::LIST_SIDE - left;
+            let names = crate::scroll::fitted(&painter, names.join(", "), body.clone(), t.meter, room);
             painter.galley(pos2(left, row.center().y - names.size().y * 0.5), names, t.meter);
         }
         let loudest = |db: [f32; 2]| db[0].max(db[1]);
@@ -546,12 +543,12 @@ impl App {
             if n == 0 {
                 word(row.rect, "Sends");
             }
-            thing(line(row.rect));
+            menu::thing(&painter, t, row.rect, pointed(row.rect));
             // No cross inside a frozen folder: no send goes while its files stand.
             if hover.is_some_and(|p| row.rect.contains(p)) && self.frozen_in(track.id).is_none() {
                 button::close(&painter, t, row.remove, State::hovered(row.remove, hover));
             }
-            button::bypass(&painter, t, row.dot.center(), button::Bypass::Line, !send.mute);
+            button::bypass(&painter, t, row.rect.left_center() + vec2(10.0, 0.0), button::Bypass::Line, !send.mute);
             let to = self.session.project().track(send.to).map_or("?", |to| to.props.name.as_str());
             let aimed = hover.is_some_and(|p| row.name.contains(p));
             let ink = match (send.mute, aimed) {
@@ -588,23 +585,30 @@ impl App {
             if layout.sends.is_empty() {
                 word(row, "Sends");
             }
-            lift(line(row));
-            painter.text(pos2(left + LEAD * 0.5, row.center().y), Align2::CENTER_CENTER, "+", body.clone(), t.dim);
-            painter.text(pos2(left + LEAD, row.center().y), Align2::LEFT_CENTER, "Add a send", body.clone(), t.dim);
+            menu::add(&painter, t, row, "Add a send", pointed(row));
         }
+        let picks = layout.dests.first().map(|(_, row)| *row).or(layout.none_left);
+        if let Some(row) = picks.filter(|_| layout.sends.is_empty()) {
+            word(row, "Sends");
+        }
+        // Where a send can go stands under the names of the sends there are.
+        let pick = |row: Rect, says: String, ink: egui::Color32| {
+            let left = row.left() + menu::LIST_SIDE;
+            let galley = crate::scroll::fitted(&painter, &says, body.clone(), ink, row.right() - menu::LIST_SIDE - left);
+            painter.galley(pos2(left, row.center().y - galley.size().y * 0.5), galley, ink);
+        };
         if let Some(row) = layout.none_left {
-            let at = pos2(left + LEAD, row.center().y);
-            painter.text(at, Align2::LEFT_CENTER, "Nothing left to send to", FontId::proportional(11.0), t.faint);
+            pick(row, "Nothing left to send to".into(), t.dim);
         }
         for (to, row) in &layout.dests {
-            lift(line(*row));
+            if pointed(*row) {
+                menu::choice(&painter, t, *row);
+            }
             let name = self.session.project().track(*to).map_or("?", |to| to.props.name.as_str());
-            let room = row.right() - SIDE - (left + LEAD);
-            let name = crate::scroll::fitted(&painter, format!("→ {name}"), FontId::proportional(11.0), t.text, room);
-            painter.galley(pos2(left + LEAD, row.center().y - name.size().y * 0.5), name, t.text);
+            pick(*row, format!("→ {name}"), t.text);
         }
         word(layout.out, "Out");
-        kit::menu::rest(&painter, t, line(layout.out));
+        menu::thing(&painter, t, layout.out, false);
         let aimed = layout.out_to.is_some() && hover.is_some_and(|p| layout.out_name.contains(p));
         let ink = if aimed { t.accent } else { t.text };
         let (says, _) = self.output_label(Some(track));

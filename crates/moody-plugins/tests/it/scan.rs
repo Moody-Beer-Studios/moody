@@ -25,14 +25,12 @@ const CRASH: &str = if cfg!(windows) { "0xC0000409 (abort)" } else { "signal 9" 
 /// How long a bundle may take to load before it is said to hang, in these tests.
 const HANGS: Duration = Duration::from_secs(15);
 
-/// Polls as the app would each frame, checking that a poll never waits.
+/// Polls as the app would each frame. That a poll never waits is a test in `src/scan.rs`: timed
+/// here, a busy machine that set this thread aside for a moment read as a poll that waited.
 fn poll_to_end(mut scan: Scan) -> ScanReport {
     let deadline = Instant::now() + HANGS * 8;
     loop {
-        let start = Instant::now();
-        let finished = scan.poll().finished;
-        assert!(start.elapsed() < Duration::from_millis(50), "a poll waited");
-        if finished {
+        if scan.poll().finished {
             return scan.report().unwrap().clone();
         }
         assert!(Instant::now() < deadline, "the scan did not finish");

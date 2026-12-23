@@ -41,7 +41,9 @@ mod sections;
 mod store;
 mod takes;
 mod templates;
+mod tomidi;
 mod undo_states;
+mod versions;
 mod visibility;
 mod warp;
 

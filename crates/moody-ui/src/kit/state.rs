@@ -58,7 +58,7 @@ impl Look {
         Look { fill, ink, edge: Color32::TRANSPARENT }
     }
 
-    fn edged(self, edge: Color32) -> Self {
+    pub(super) fn edged(self, edge: Color32) -> Self {
         Look { edge, ..self }
     }
 }

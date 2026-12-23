@@ -255,7 +255,7 @@ fn bars_of_their_own_are_written_only_when_there_are_some_and_checked_when_read(
     assert!(!p.to_json().contains("\"bars\""), "a pattern without them reads as before");
     let mut changed = item.clone();
     let Content::Click(pattern) = &mut changed.content else { unreachable!() };
-    pattern.set_bar(1, Some(BarClick { bar: 1, subdivision: 2, levels: vec![1.0, 0.0] }));
+    pattern.set_bar(1, Some(BarClick { bar: 1, subdivision: 2, levels: vec![1.0, 0.0], ..BarClick::default() }));
     assert_eq!(pattern.bar_levels(1, 4), (2, vec![1.0, 0.0, 0.6, 0.3, 0.6, 0.3, 0.6, 0.3]));
     assert_eq!(pattern.bar_levels(0, 3), (1, vec![1.0, 0.6, 0.6]));
     Op::SetItem(changed.clone()).apply(&mut p).unwrap();
@@ -264,10 +264,10 @@ fn bars_of_their_own_are_written_only_when_there_are_some_and_checked_when_read(
     assert_eq!(Project::from_json(&text).unwrap(), p);
 
     let Content::Click(pattern) = &mut changed.content else { unreachable!() };
-    pattern.bars.push(BarClick { bar: 0, subdivision: 1, levels: vec![] });
+    pattern.bars.push(BarClick { bar: 0, subdivision: 1, levels: vec![], ..BarClick::default() });
     assert!(Op::SetItem(changed.clone()).apply(&mut p).is_err(), "out of order");
     let Content::Click(pattern) = &mut changed.content else { unreachable!() };
-    pattern.bars = vec![BarClick { bar: 4, subdivision: 0, levels: vec![] }];
+    pattern.bars = vec![BarClick { bar: 4, subdivision: 0, levels: vec![], ..BarClick::default() }];
     assert!(Op::SetItem(changed).apply(&mut p).is_err(), "no clicks a beat");
 }
 
@@ -334,7 +334,7 @@ fn a_fade_stored_without_a_shape_is_equal_power_and_the_stored_shapes_are_kept()
     }
     assert_eq!(serde_json::to_string(&FadeShape::Logarithmic).unwrap(), "\"logarithmic\"");
     assert_eq!(Fade::default().shape, FadeShape::EqualPower, "what a file without one meant");
-    assert_eq!(FadeShape::ITEM, FadeShape::Logarithmic);
+    assert_eq!(FadeShape::ITEM, FadeShape::Linear, "what a new fade takes");
 }
 
 #[test]
@@ -455,4 +455,69 @@ fn reapers_equal_power_fades_cross_at_even_power_when_bent() {
             assert!((power - 1.0).abs() < 1e-9, "bent {bend} at {x}: {power}");
         }
     }
+}
+
+#[test]
+fn a_click_has_a_pitch_from_its_bar_or_the_region_and_a_pattern_without_one_is_written_as_before() {
+    let tempo = TempoMap::default();
+    let mut pattern = ClickPattern::default();
+    assert!(!serde_json::to_string(&pattern).unwrap().contains("pitches"));
+    pattern.set_bar(1, Some(BarClick { bar: 1, subdivision: 1, levels: vec![1.0; 4], pitches: vec![None; 4] }));
+    assert!(!serde_json::to_string(&pattern).unwrap().contains("pitches"), "none at all is none written");
+
+    pattern.pitches = vec![Some(12), None, Some(-3), None];
+    let pitches =
+        |p: &ClickPattern, bar: f64| p.clicks(&tempo, bar * 2.0, bar * 2.0 + 2.0).iter().map(|c| c.pitch).collect::<Vec<_>>();
+    assert_eq!(pitches(&pattern, 0.0), [Some(12), None, Some(-3), None]);
+    assert_eq!(pitches(&pattern, 1.0), [None; 4], "a bar of its own has its own pitches, here none");
+    let read: ClickPattern = serde_json::from_str(&serde_json::to_string(&pattern).unwrap()).unwrap();
+    assert_eq!(read, pattern);
+
+    // The second bar's click for the whole region: it has none of its own then.
+    pattern.set_bar(1, Some(BarClick { bar: 1, subdivision: 2, levels: vec![1.0, 0.3], pitches: vec![Some(5)] }));
+    pattern.set_bar(3, Some(BarClick { bar: 3, subdivision: 1, ..BarClick::default() }));
+    pattern.spread_bar(1, 4);
+    assert_eq!(pattern.bars.iter().map(|b| b.bar).collect::<Vec<_>>(), [3], "the fourth keeps its own");
+    assert_eq!(pattern.bar_levels(0, 4), (2, vec![1.0, 0.3, 0.6, 0.3, 0.6, 0.3, 0.6, 0.3]));
+    assert_eq!(pattern.bar_pitches(2, 4)[..2], [Some(5), None]);
+
+    // Another split keeps the pitches of the beats.
+    assert_eq!(resplit(&[Some(1), Some(2), Some(3), None], 2, 3), [Some(1), None, None, Some(3), None, None]);
+    assert_eq!(resplit(&[None, Some(2)], 2, 1), []);
+    assert!(ClickPattern { pitches: vec![Some(13)], ..ClickPattern::default() }.problem().is_some());
+}
+
+/// A file of format 6 says nothing of what an item is stretched as where it is any sound, which
+/// is all that one from before the choice could be.
+#[test]
+fn a_song_from_before_moody_chose_how_to_stretch_sounds_as_it_did_and_the_next_stretch_is_chosen() {
+    let mut p = Project::new();
+    let track = Track::new("T");
+    let lane = track.lanes[0].id;
+    Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index: 0 }, track }.apply(&mut p).unwrap();
+    let source = SourceId::new();
+    let frames = 4_800_000;
+    let known = Source { id: source, path: "a.wav".into(), hash: String::new(), rate: 48_000, channels: 1, frames };
+    Op::AddSource(known).apply(&mut p).unwrap();
+    let plain = Item::new(source, 0.0, 2.0, 0.0);
+    let warp = Warp(vec![WarpMarker { at: 0.0, src: 0.0 }, WarpMarker { at: 2.0, src: 1.5 }]);
+    let warped = Item { warp, ..Item::new(source, 10.0, 2.0, 0.0) };
+    let transposed = Item { transpose: 2.0, ..Item::new(source, 20.0, 2.0, 0.0) };
+    let voice = Item { stretch_mode: StretchMode::Voice, ..Item::new(source, 30.0, 2.0, 0.0) };
+    let ids = [&plain, &warped, &transposed, &voice].map(|i| i.id);
+    for item in [plain, warped, transposed, voice] {
+        Op::InsertItem { lane, item }.apply(&mut p).unwrap();
+    }
+    let text = p.to_json();
+    assert_eq!(text.matches("\"stretch_mode\": \"auto\"").count(), 3, "a new item is left to Moody: {text}");
+    let mut old: serde_json::Value = serde_json::from_str(&text).unwrap();
+    old["format"] = 6.into();
+    for item in old["tracks"][0]["lanes"][0]["items"].as_array_mut().unwrap() {
+        if item["stretch_mode"] == "auto" {
+            item.as_object_mut().unwrap().remove("stretch_mode");
+        }
+    }
+    let p = Project::from_json(&old.to_string()).unwrap();
+    let modes = ids.map(|id| p.item(id).unwrap().item.stretch_mode);
+    assert_eq!(modes, [StretchMode::Auto, StretchMode::General, StretchMode::General, StretchMode::Voice]);
 }

@@ -5,6 +5,8 @@ use crate::menu::MenuItem;
 
 /// The least stretch, in seconds, over which what each track costs is said.
 const COSTS_OVER: f64 = 0.5;
+/// And over which the load is.
+const LOAD_OVER: f64 = 1.0;
 
 /// What each track costs, as the load's menu says it (`App::cost_lines`): shares of real
 /// time, and what is being gathered for the next reading.
@@ -35,6 +37,27 @@ fn note(text: &str) -> (MenuItem, Value) {
 }
 
 impl App {
+    /// What a hidden track or the hidden monitor still does that would surprise: silencing
+    /// the rest, recording, muting everything. Its button is out of sight, so it is said here.
+    fn hidden_notices(&self) -> Vec<(String, egui::Color32)> {
+        let (view, t) = (self.session.view(), &self.theme);
+        let hidden = view.hidden_tracks(self.session.project());
+        let count = |n: usize, what: &str| format!("{n} hidden track{} {what}", if n == 1 { "" } else { "s" });
+        let mut said = Vec::new();
+        if view.monitor_hidden && self.monitor_section().mute {
+            said.push(("monitor muted".to_string(), t.mute_fill));
+        }
+        let soloed = hidden.iter().filter(|h| h.props.solo).count();
+        if soloed > 0 {
+            said.push((count(soloed, "soloed"), t.solo));
+        }
+        let armed = hidden.iter().filter(|h| h.props.armed).count();
+        if armed > 0 {
+            said.push((count(armed, "armed"), t.armed));
+        }
+        said
+    }
+
     /// `t` as the top bar shows the playhead: bar.beat, then minutes:seconds.
     pub(super) fn position_text(&self, t: f64) -> String {
         let tempo = self.tempo();
@@ -91,23 +114,24 @@ impl App {
 
         // The two panels of the lower zone: that they are there, and which is shown.
         let mut x = line.left() + status::EDGE;
-        let panels = [(Lower::Mixer, "Mixer", "view.toggle_mixer"), (Lower::Editor, "Editor", "view.toggle_editor")];
-        for (n, (lower, name, command)) in panels.into_iter().enumerate() {
-            let rect = egui::Rect::from_min_size(
-                egui::pos2(x, y - crate::panel::BUTTON_H / 2.0),
-                egui::vec2(46.0, crate::panel::BUTTON_H),
-            );
+        let panels = [
+            (Lower::Mixer, Icon::Mixer, "mixer", "view.toggle_mixer"),
+            (Lower::Editor, Icon::Editor, "editor", "view.toggle_editor"),
+        ];
+        for (n, (lower, icon, name, command)) in panels.into_iter().enumerate() {
+            let rect = egui::Rect::from_min_size(egui::pos2(x, y - status::PIECE_H / 2.0), egui::vec2(22.0, status::PIECE_H));
             x = rect.right() + 1.0;
             let shown = self.panel_shown(lower);
-            crate::kit::button::text(&painter, &t, rect, name, crate::kit::State::hovered(rect, pointer.over), shown);
+            let state = crate::kit::State::at(rect, pointer.over, pointer.down);
+            crate::kit::button::icon(&painter, rect, icon, t.icon_button(state, shown.then_some(t.accent)));
             // A dot: the panel lives in a window of its own.
             if self.out.of(lower).is_some() {
                 let ink = if shown { t.accent } else { t.dim };
-                painter.circle_filled(egui::pos2(rect.right() - 4.5, rect.top() + 4.5), 1.6, ink);
+                painter.circle_filled(egui::pos2(rect.right() - 3.0, rect.top() + 3.0), 2.0, ink);
             }
             self.status_panels[n] = Some(rect);
             let key = self.key_label(command);
-            let tip = format!("Show or hide the {}", name.to_lowercase());
+            let tip = format!("Show or hide the {}", name);
             crate::kit::tooltip(ui, &t, &pointer, rect, (&tip, key.as_deref(), command));
             if pointer.press().is_some_and(|p| rect.contains(p)) {
                 self.did(places::STATUS_PANEL, Kind::Click);
@@ -153,7 +177,12 @@ impl App {
         if self.output_missing() {
             said.push((WAITING.to_string(), t.armed));
         }
-        if self.audio && self.engine.input_missing() {
+        // Armed tracks that would not be recorded, by name; the default input gone says it for all.
+        let missing = self.audio && self.engine.input_missing();
+        let unnamed = missing && self.engine.choice().input.is_none();
+        if let Some(says) = self.stuck_says().filter(|_| self.recording.is_none() && !unnamed) {
+            said.push((says, t.armed));
+        } else if missing {
             said.push(("no audio input — waiting for it".to_string(), t.armed));
         }
         if self.audio {
@@ -174,6 +203,7 @@ impl App {
             let key = self.key_label("group.toggle_suspended").map(|k| format!(" ({k})")).unwrap_or_default();
             said.push((format!("edit groups suspended{key}"), t.accent));
         }
+        said.extend(self.hidden_notices());
         if !self.message.is_empty() {
             said.push((self.message.clone(), t.text));
         }
@@ -206,6 +236,7 @@ impl App {
             Found,
             Undo,
             Loading,
+            Update,
         }
         struct Piece {
             id: &'static str,
@@ -214,6 +245,16 @@ impl App {
             tip: (String, Option<String>, &'static str),
         }
         let mut pieces = Vec::new();
+        // A new version: lit while it waits to be installed, dim when this copy can't install it.
+        if let Some((version, can)) = self.update_waiting() {
+            let (icon, said) = if can { (Bit::Lit(Icon::Update), "is ready") } else { (Bit::Icon(Icon::Update), "is out") };
+            pieces.push(Piece {
+                id: "update",
+                parts: vec![icon],
+                act: Act::Update,
+                tip: (format!("Moody {version} {said}"), None, ""),
+            });
+        }
         let load = self.engine.load();
         let dropouts = load.xruns.saturating_sub(self.xruns_seen);
         if dropouts > 0 {
@@ -356,8 +397,8 @@ impl App {
             pieces.push(Piece {
                 id: "load",
                 parts: vec![
-                    Bit::Bar { size: status::LOAD, full: load.average as f32 },
-                    Bit::Figures { text: load_text(load.average), room: "100%".into() },
+                    Bit::Bar { size: status::LOAD, full: self.load_now() as f32 },
+                    Bit::Figures { text: load_text(self.load_now()), room: "100%".into() },
                 ],
                 act: Act::Costs,
                 tip: ("DSP load — a click lists what each track costs".into(), None, ""),
@@ -415,6 +456,7 @@ impl App {
                 Act::Found => places::STATUS_FOUND,
                 Act::Undo => places::STATUS_UNDO,
                 Act::Loading => places::STATUS_LOADING,
+                Act::Update => places::STATUS_UPDATE,
             };
             if piece.act != Act::None && pointer.over.is_some_and(|p| rect.contains(p)) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -429,6 +471,9 @@ impl App {
                 }
             }
         }
+
+        let icon = self.status_pieces.iter().find(|(id, _)| *id == "update").map(|(_, r)| *r);
+        self.update_icon_at(icon);
 
         // The message, whole in a tip when it was cut.
         if status::message(&painter, &t, message, &said) && pointer.over.is_some_and(|p| message.contains(p)) {
@@ -458,6 +503,12 @@ impl App {
                 Act::Undo => self.open_status_menu("undo", crate::context::Target::UndoHistory),
                 Act::Loading => self.open_status_menu("plugins", crate::context::Target::Loading),
                 Act::Costs => self.open_status_menu("load", crate::context::Target::Costs),
+                Act::Update => {
+                    let icon = self.status_pieces.iter().find(|(id, _)| *id == "update").map(|(_, r)| *r);
+                    if let Some(icon) = icon {
+                        self.toggle_update_card(icon);
+                    }
+                }
                 Act::None => {
                     if pointer.press().is_some() && !named {
                         self.press_on(places::STATUS_REST);
@@ -567,12 +618,58 @@ impl App {
         costs.master = (sum.master / over) as f32;
     }
 
+    /// The load of the last second or so rather than since the device was opened, so that it
+    /// answers another buffer size; until there is one, what there is.
+    pub(crate) fn load_now(&self) -> f64 {
+        self.load_late.unwrap_or_else(|| self.engine.load().average)
+    }
+
+    /// Moves on what is kept of the devices, once a frame: the peaks of each output and input,
+    /// the load of late, and what the devices reported while they were open.
+    pub(super) fn watch_devices(&mut self, input: &[f32], now: f64) {
+        // 20 dB a second.
+        let fall = 10f64.powf(-(now - self.device_levels_at).clamp(0.0, 1.0)) as f32;
+        self.device_levels_at = now;
+        let output = self.engine.take_output_peaks();
+        let input = if self.engine.input().is_some() { input } else { &[] };
+        for (kept, peaks) in self.device_levels.iter_mut().zip([&output[..], input]) {
+            kept.resize(peaks.len(), 0.0);
+            kept.iter_mut().zip(peaks).for_each(|(k, p)| *k = p.max(*k * fall));
+        }
+        let load = self.engine.load();
+        match self.load_from {
+            // Another stream counts from the start again.
+            Some((_, played)) if load.played < played => (self.load_from, self.load_late) = (None, None),
+            Some((busy, played)) if load.played - played >= LOAD_OVER => {
+                self.load_late = Some((load.busy - busy) / (load.played - played));
+                self.load_from = Some((load.busy, load.played));
+            }
+            Some(_) => {}
+            None => self.load_from = Some((load.busy, load.played)),
+        }
+        if let (Some(pair), Some(secs)) = (self.device_pair(), self.engine.reported_round_trip()) {
+            self.reported.insert(pair, secs);
+        }
+        if self.engine.choice().buffer.is_none()
+            && load.buffer > 0
+            && let Some(device) = self.engine.device()
+            && self.own_buffers.get(device) != Some(&load.buffer)
+        {
+            self.own_buffers.insert(device.to_string(), load.buffer);
+        }
+    }
+
+    /// The buffer size the output device has of its own, once it ran at it.
+    pub(crate) fn own_buffer(&self) -> Option<u32> {
+        self.own_buffers.get(self.engine.device()?).copied()
+    }
+
     /// The input's level as the status line and the settings window say it, in dB.
     pub(crate) fn input_db(&self) -> f32 {
         20.0 * self.input_peak.max(1e-5).log10()
     }
 
-    /// What a frame costs and how long the start took, in ms: said in the settings window.
+    /// What a frame costs and how long the start took, in ms: for the log that goes with feedback.
     pub(crate) fn diagnostics(&self) -> (f32, f32) {
         (self.cpu_ms, self.startup_ms.unwrap_or(0.0))
     }

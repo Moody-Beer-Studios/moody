@@ -47,7 +47,7 @@ fn files(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn run(rig: &mut Rig, action: &str, args: serde_json::Value) {
+pub(crate) fn run(rig: &mut Rig, action: &str, args: serde_json::Value) {
     rig.app.session_mut().run(action, args).unwrap_or_else(|e| panic!("{action}: {e}"));
 }
 
@@ -56,7 +56,49 @@ fn run(rig: &mut Rig, action: &str, args: serde_json::Value) {
 fn sample() {
     let dir = out();
     let _ = std::fs::remove_dir_all(&dir);
-    let mut rig = Rig::simulated("sample", files(&dir));
+    let mut rig = song("sample", &dir);
+    let media = dir.join("media");
+    rig.look("sample");
+    rig.app.write();
+    let idea = rig.app.store().unwrap().dir().to_path_buf();
+    drop(rig);
+    // The idea's folder under a name of its own, its audio inside it and named from there,
+    // so that the folder opens wherever it is copied to.
+    let project = dir.join(NAME);
+    std::fs::rename(&idea, &project).unwrap();
+    let file = project.join(format!("{NAME}.moody"));
+    std::fs::rename(project.join(format!("{}.moody", idea.file_name().unwrap().to_string_lossy())), &file).unwrap();
+    let mut text = std::fs::read_to_string(&file).unwrap();
+    for wav in std::fs::read_dir(&media).unwrap() {
+        let wav = wav.unwrap().path();
+        let name = wav.file_name().unwrap().to_string_lossy().into_owned();
+        std::fs::copy(&wav, project.join("audio").join(&name)).unwrap();
+        // Two spellings: the paths the window was opened with, and those the takes were given.
+        for at in [dir.canonicalize().unwrap().join("media"), media.clone()] {
+            text = text.replace(&format!("\"{}/{name}\"", at.display()), &format!("\"audio/{name}\""));
+        }
+    }
+    assert!(!text.contains("/target/"), "a path still leaves the project's folder");
+    std::fs::write(&file, text).unwrap();
+    // It opens from another place, with every track and all its audio.
+    let moved = scratch("sample-moved").join(NAME);
+    let _ = std::fs::remove_dir_all(&moved);
+    copy_dir(&project, &moved);
+    let mut rig = Rig::simulated("sample-moved", vec![moved]);
+    rig.wait(0.2);
+    assert_eq!(rig.app.session().project().tracks_flat().len(), 14);
+    assert!(rig.texts().iter().all(|t| !t.1.contains("missing")), "a file went missing");
+    rig.look("moved");
+    println!("the project is in {}", project.display());
+}
+
+/// The sample song open in a window on the simulated devices, its files written in `dir`:
+/// what `sample` saves, and what the site's pictures are taken of (`site.rs`).
+pub(crate) fn song(test: &str, dir: &Path) -> Rig {
+    // Devices with names a person would have, for the pictures.
+    let devices =
+        vec![moody_engine::SimSpec::new("MacBook Pro Speakers", 2, 1), moody_engine::SimSpec::new("Studio Interface", 8, 8)];
+    let mut rig = Rig::with_devices(test, files(dir), devices);
     // The folders and the bus, then everything into its place, top to bottom as the mock.
     for name in ["Drums", "Guitars", "Rhythm", "Room"] {
         run(&mut rig, "track.add", json!({ "name": name }));
@@ -169,39 +211,9 @@ fn sample() {
         run(&mut rig, "section.add", json!({ "name": name, "at_bar": bar, "bars": 4 }));
     }
     rig.app.session_mut().view_mut().selection = Default::default();
+    rig.analysed();
     rig.wait(0.2);
-    rig.look("sample");
-    rig.app.write();
-    let idea = rig.app.store().unwrap().dir().to_path_buf();
-    drop(rig);
-    // The idea's folder under a name of its own, its audio inside it and named from there,
-    // so that the folder opens wherever it is copied to.
-    let project = dir.join(NAME);
-    std::fs::rename(&idea, &project).unwrap();
-    let file = project.join(format!("{NAME}.moody"));
-    std::fs::rename(project.join(format!("{}.moody", idea.file_name().unwrap().to_string_lossy())), &file).unwrap();
-    let mut text = std::fs::read_to_string(&file).unwrap();
-    for wav in std::fs::read_dir(&media).unwrap() {
-        let wav = wav.unwrap().path();
-        let name = wav.file_name().unwrap().to_string_lossy().into_owned();
-        std::fs::copy(&wav, project.join("audio").join(&name)).unwrap();
-        // Two spellings: the paths the window was opened with, and those the takes were given.
-        for at in [dir.canonicalize().unwrap().join("media"), media.clone()] {
-            text = text.replace(&format!("\"{}/{name}\"", at.display()), &format!("\"audio/{name}\""));
-        }
-    }
-    assert!(!text.contains("/target/"), "a path still leaves the project's folder");
-    std::fs::write(&file, text).unwrap();
-    // It opens from another place, with every track and all its audio.
-    let moved = scratch("sample-moved").join(NAME);
-    let _ = std::fs::remove_dir_all(&moved);
-    copy_dir(&project, &moved);
-    let mut rig = Rig::simulated("sample-moved", vec![moved]);
-    rig.wait(0.2);
-    assert_eq!(rig.app.session().project().tracks_flat().len(), 14);
-    assert!(rig.texts().iter().all(|t| !t.1.contains("missing")), "a file went missing");
-    rig.look("moved");
-    println!("the project is in {}", project.display());
+    rig
 }
 
 const NAME: &str = "Header sample";

@@ -197,7 +197,7 @@ mod tests {
         let (guitar, verb) = (from.tracks[0].id, from.tracks[1].id);
         let mut props = from.tracks[0].props.clone();
         props.sends.push(Send::new(verb, -6.0));
-        props.fx.push(FxSlot::new(FxKind::Builtin { name: "utility".into(), params: Default::default() }));
+        props.fx.push(FxSlot::new(FxKind::Builtin { name: "utility".into(), version: 1, params: Default::default() }));
         crate::Op::SetTrack { id: guitar, props }.apply(&mut from).unwrap();
         let preset = TrackPreset::of("Amp", from.track(guitar).unwrap(), &from);
         let read = TrackPreset::from_json(&preset.to_json()).unwrap();

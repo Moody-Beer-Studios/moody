@@ -90,19 +90,19 @@ fn command_comma_opens_the_settings_window_on_every_setting_and_escape_closes_it
         listed.extend(found(&rig));
         rig.key(Key::Tab, NONE);
     }
-    assert!(listed.len() >= 11 && listed.iter().all(|key| rig.app.setting(key).is_some()), "{listed:?}");
+    // Updates also says the version and the last look, which are not settings.
+    let told = ["updates.version", "updates.last"];
+    assert!(
+        listed.len() >= 11 && listed.iter().filter(|key| !told.contains(key)).all(|key| rig.app.setting(key).is_some()),
+        "{listed:?}"
+    );
     assert_eq!(place(&rig), "Assistant");
     show(&mut rig, "Timeline");
-    // Its name, its key, its explanation, its value and what the default would be.
+    // Its name, its explanation, its value and what the default would be.
     let explanation = "How near in points an item edge or the playhead must be to pull a drag onto it";
-    assert_eq!(
-        line(&rig, "snap_distance"),
-        sorted(&["Snap distance", "snap_distance", "default: 8", "Reset", "12", explanation])
-    );
+    assert_eq!(line(&rig, "snap_distance"), sorted(&["Snap distance", "default: 8", "Reset", "12", explanation]));
     assert!(row(&rig, "snap_distance").changed && !row(&rig, "crossfade_max").changed);
-    assert!(
-        ["Crossfade maximum", "crossfade_max", "0.05"].iter().all(|text| line(&rig, "crossfade_max").contains(&text.to_string()))
-    );
+    assert!(["Crossfade maximum", "0.05"].iter().all(|text| line(&rig, "crossfade_max").contains(&text.to_string())));
     // The search has the focus: what is typed is searched for and runs nothing.
     assert_eq!(rig.app.settings_field(), Some(("", false)));
     rig.text("sm");
@@ -156,11 +156,11 @@ fn the_search_of_the_settings_window_wants_every_word_as_it_is_typed_and_ranks_n
     // The letters in a row, not scattered: "Group tracks recorded together" has them
     // only apart, "Move tempo change" not at all.
     assert_eq!(found_in(&rig, "Recording"), [""; 0]);
-    assert_eq!(found_in(&rig, "Audio"), ["audio.rate", "audio.latency"], "its name, then its explanation: \"at this rate\"");
+    assert_eq!(found_in(&rig, "Audio"), ["audio.rate"]);
     // A name before another name of an action ("sample rate", of Audio devices…).
     assert_eq!(found_in(&rig, "Keys"), ["audio.set_rate", "project.set_rate", "item.adjust_rate", "audio.panel"]);
     assert_eq!(found_in(&rig, "Project"), ["project.rate"]);
-    assert_eq!(found(&rig).len(), 7);
+    assert_eq!(found(&rig).len(), 6);
     // Inside a word of an explanation it is not found: "calibrate" is not a rate.
     assert!(!found(&rig).contains(&"audio.measure_latency") && !found(&rig).contains(&"tempo.move"));
 
@@ -224,7 +224,7 @@ fn a_setting_is_changed_in_place_written_to_the_file_and_applied_at_once() {
     rig.key(Key::Backspace, CMD);
     rig.text("input monitoring");
     let choices = row(&rig, "monitoring").choices;
-    assert_eq!(choices.iter().map(|(_, choice)| *choice).collect::<Vec<_>>(), ["tape", "always"]);
+    assert_eq!(choices.iter().map(|(_, choice)| choice.as_str()).collect::<Vec<_>>(), ["tape", "always"]);
     rig.click(choices[1].0.center(), NONE);
     assert_eq!(rig.app.setting("monitoring").as_deref(), Some("always"));
     assert!(file(test, "settings.toml").ends_with("\nmonitoring = \"always\"\n"), "{}", file(test, "settings.toml"));
@@ -443,6 +443,7 @@ fn the_places_are_listed_at_the_left_and_a_click_or_tab_shows_one_under_its_head
             "Files",
             "Comments",
             "Reports",
+            "Updates",
             "Assistant",
             "Audio",
             "Keys",
@@ -498,11 +499,22 @@ fn a_search_shows_what_it_finds_in_every_place_under_their_headings() {
     // The column says where the matches are, and how many.
     let counts: Vec<(&str, usize)> = layout.places.iter().map(|tab| (tab.place.name(), tab.found.unwrap())).collect();
     let none = |name| (name, 0);
-    let before =
-        ["Appearance", "Timeline", "Playback", "Recording", "Trackpad", "Plug-ins", "Files", "Comments", "Reports", "Assistant"]
-            .map(none);
-    assert_eq!(counts[..11], [&before[..], &[("Audio", 1)]].concat());
-    assert_eq!(counts[12], ("Project", 1));
+    let before = [
+        "Appearance",
+        "Timeline",
+        "Playback",
+        "Recording",
+        "Trackpad",
+        "Plug-ins",
+        "Files",
+        "Comments",
+        "Reports",
+        "Updates",
+        "Assistant",
+    ]
+    .map(none);
+    assert_eq!(counts[..12], [&before[..], &[("Audio", 1)]].concat());
+    assert_eq!(counts[13], ("Project", 1));
     assert_eq!(rig.texts_in(layout.place_rect("Audio").unwrap()), ["Audio", "1"]);
     assert_eq!(rig.texts_in(layout.place_rect("Files").unwrap()), ["Files"]);
     // A click on a place, or Tab, moves the highlight to what was found there; the
@@ -518,7 +530,7 @@ fn a_search_shows_what_it_finds_in_every_place_under_their_headings() {
     // The name of a place finds all of it.
     rig.key(Key::Backspace, CMD);
     rig.text("audio");
-    assert_eq!(found_in(&rig, "Audio").len(), 13);
+    assert_eq!(found_in(&rig, "Audio").len(), 11);
     // Without the search the place that was shown is shown again.
     rig.key(Key::Backspace, CMD);
     assert_eq!((place(&rig), heads(&rig)), ("Appearance", vec!["Appearance"]));
@@ -529,19 +541,21 @@ fn the_audio_place_chooses_the_devices_as_the_commands_do_and_this_machine_remem
     let test = "settings-window-audio";
     let devices = vec![SimSpec::new("Speakers", 2, 2), SimSpec::new("Quad", 4, 2), SimSpec::new("Helix", 8, 8)];
     let mut rig = Rig::with_devices(test, vec![], devices);
+    // With no armed track, so that the input stays closed.
+    rig.app.empty_idea();
     rig.key(Key::Comma, CMD);
     show(&mut rig, "Audio");
-    let devices =
-        ["audio.output", "audio.input", "audio.rate", "audio.buffer", "audio.latency", "audio.midi_inputs", "audio.midi_outputs"];
-    assert_eq!(found(&rig)[..4], ["audio.now.output", "audio.now.load", "audio.now.input", "audio.now.window"]);
-    assert_eq!(found(&rig)[4..11], devices);
-    assert_eq!(found(&rig)[11..], ["audio.render_ahead", "audio.when_stopped"], "then how playback renders ahead");
+    assert_eq!(found(&rig)[..3], ["audio.output", "audio.input", "audio.rate"]);
+    assert_eq!(found(&rig)[3..6], ["audio.buffer", "audio.delay", "audio.load"], "then what a buffer size costs");
+    assert_eq!(found(&rig)[6..9], ["audio.latency", "audio.render_ahead", "audio.when_stopped"]);
+    assert_eq!(found(&rig)[9..], ["audio.midi_inputs", "audio.midi_outputs"]);
     // The heading says whose these are.
     let heading = rig.texts_in(rig.app.settings_layout().unwrap().heads[0].1);
-    assert_eq!(heading, ["Audio", "This machine's, in every project: kept in settings.json, apart from your settings"]);
+    assert_eq!(heading, ["Audio", "Of this computer, the same in every project"]);
     let output = row(&rig, "audio.output");
-    assert!(output.value == "System default" && !output.changed);
-    assert!(row(&rig, "audio.now.output").value.starts_with("Speakers · 48 kHz · 2 outputs"));
+    assert!(output.value == "Speakers" && !output.changed, "the default is named");
+    let said = |rig: &Rig, id: &str, text: &str| line(rig, id).contains(&text.to_string());
+    assert!(said(&rig, "audio.output", "system default") && said(&rig, "audio.output", "48 kHz · 2 outputs"));
 
     // The list is the palette's for the command, and a click on a device takes it.
     rig.click(output.control.center(), NONE);
@@ -551,8 +565,8 @@ fn the_audio_place_chooses_the_devices_as_the_commands_do_and_this_machine_remem
     choose(&mut rig, "audio.output", "Helix");
     assert_eq!(rig.app.output_device_in_use(), Some(("Helix".into(), 8)));
     let output = row(&rig, "audio.output");
-    assert!(output.value == "Helix" && output.changed && output.reset.is_some());
-    assert!(row(&rig, "audio.now.output").value.starts_with("Helix · 48 kHz · 8 outputs"));
+    assert!(output.value == "Helix" && output.changed);
+    assert!(said(&rig, "audio.output", "48 kHz · 8 outputs") && !said(&rig, "audio.output", "system default"));
     choose(&mut rig, "audio.input", "Quad");
     choose(&mut rig, "audio.rate", "48 kHz");
     // From the keyboard: Enter opens the list of the highlighted line, the arrows move in
@@ -572,7 +586,7 @@ fn the_audio_place_chooses_the_devices_as_the_commands_do_and_this_machine_remem
         (chosen.output.as_deref(), chosen.input.as_deref(), chosen.rate, chosen.buffer),
         (Some("Helix"), Some("Quad"), Some(48_000), Some(512))
     );
-    assert_eq!((row(&rig, "audio.rate").value.as_str(), row(&rig, "audio.buffer").value.as_str()), ("48 kHz", "512 frames"));
+    assert_eq!((row(&rig, "audio.rate").value.as_str(), row(&rig, "audio.buffer").value.as_str()), ("48 kHz", "512"));
 
     // It is in this machine's file, as the command leaves it, and not in the settings.
     let kept: serde_json::Value = serde_json::from_str(&file(test, "settings.json")).unwrap();
@@ -581,17 +595,15 @@ fn the_audio_place_chooses_the_devices_as_the_commands_do_and_this_machine_remem
     assert!(!Rig::home(test).join("settings.toml").exists());
 
     // Reset puts the system's default back, which comes with its own rate and buffer.
-    rig.click(row(&rig, "audio.output").reset.unwrap().center(), NONE);
+    let output = row(&rig, "audio.output");
+    rig.click(pos2(output.rect.left() + 40.0, output.control.center().y), NONE);
+    rig.key(Key::R, CMD);
     assert_eq!(rig.app.output_device_in_use(), Some(("Speakers".into(), 2)));
     assert_eq!((rig.app.devices_chosen().output, rig.app.devices_chosen().buffer), (None, None));
-    assert!(row(&rig, "audio.output").reset.is_none() && row(&rig, "audio.buffer").value == "Device's own");
-    // The latency is said, with the button that measures it.
-    assert!(
-        ["Measure", "Round-trip latency", "input not open"]
-            .iter()
-            .all(|said| line(&rig, "audio.latency").contains(&said.to_string()))
-    );
-    assert_eq!(row(&rig, "audio.latency").value, "input not open");
+    assert!(!row(&rig, "audio.output").changed && row(&rig, "audio.buffer").value.starts_with("Own"));
+    // The round trip has its button; what the devices report is known once the input is open.
+    rig.settings_reveal("audio.latency");
+    assert!(["Measure", "Round trip", "known once the input is open"].iter().all(|text| said(&rig, "audio.latency", text)));
 }
 
 #[test]

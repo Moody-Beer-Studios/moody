@@ -42,7 +42,7 @@ pub(crate) fn draw_wah(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(
     let x = x_of(peak);
     painter.line_segment([pos2(x, plot.top()), pos2(x, plot.bottom())], Stroke::new(1.0, t.accent.gamma_multiply(0.5)));
     painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
-    let said = format!("{} · {}", wah::MODES[mode.min(wah::MODES.len() - 1)], super::hz_text(peak));
+    let said = format!("{} · {}", wah::MODES[mode.min(wah::MODES.len() - 1)], moody_dsp::fx::hz_text(peak));
     painter.text(pos2(area.left() + 4.0, area.top() + 3.0), Align2::LEFT_TOP, said, FontId::monospace(9.0), t.dim);
     small(painter, t, pos2(plot.left(), area.bottom() + 2.0), Align2::LEFT_TOP, "100 Hz");
     small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, "6 kHz");
@@ -70,7 +70,7 @@ pub(crate) fn draw_octaver(painter: &Painter, t: &Theme, view: Rect, value: &dyn
     let about = if mode == "Poly" { "Poly · chords too" } else { "Analog · one note at a time" };
     painter.text(pos2(area.left() + 4.0, area.top() + 3.0), Align2::LEFT_TOP, about, FontId::monospace(9.0), t.dim);
     small(painter, t, pos2(area.left(), area.bottom() + 2.0), Align2::LEFT_TOP, "subs through tone");
-    small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, super::hz_text(value(octaver::TONE)));
+    small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, moody_dsp::fx::hz_text(value(octaver::TONE)));
 }
 
 /// The synth: the note heard and the note played, and two cycles of its wave.
@@ -116,5 +116,5 @@ pub(crate) fn draw_synth(painter: &Painter, t: &Theme, view: Rect, value: &dyn F
     painter.add(Shape::line(points, Stroke::new(1.4, t.accent)));
     painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
     small(painter, t, pos2(area.left(), area.bottom() + 2.0), Align2::LEFT_TOP, "cutoff");
-    small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, super::hz_text(value(synth::CUTOFF)));
+    small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, moody_dsp::fx::hz_text(value(synth::CUTOFF)));
 }

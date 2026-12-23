@@ -1,7 +1,8 @@
 //! The list of a track's fx that the chip in its header opens (the design page's
 //! `plugins`): a way to an fx without the mixer. It stays a list: for each fx of the
 //! chain a dot that bypasses it and its name, which opens its window, and "Add fx" at the
-//! end. The cross at the end of a line, shown while the pointer is on it, removes the fx.
+//! end, which becomes the field that finds one. The cross at the end of a line, shown while
+//! the pointer is on it, removes the fx.
 //! A track's sends are in the io list (`iolist.rs`), not here.
 //! At its top is the switch of the whole chain ("chain on", "all bypassed"), the same as the
 //! dot beside the header's button; while the chain is off, or the track frozen, its lines
@@ -16,29 +17,31 @@ use crate::commands::Entry;
 use crate::gestures::overlays as places;
 use crate::gestures::{Kind, Place};
 use crate::kit::button::{self, Chain};
+use crate::kit::menu;
 use crate::plugins::keep;
 use crate::pointer::{Part, Pointer};
+use crate::replacelist::{Asks, Under};
 use crate::theme::Theme;
 use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, pos2, vec2};
-use moody_model::{AutoOwner, AutoTarget, FxId, FxKind, FxSlot, Send, SendId, TrackId};
+use moody_model::{AutoOwner, AutoTarget, FxId, FxSlot, Send, SendId, TrackId};
 use serde_json::json;
 
 /// The id of the palette line that opens an fx's window: this, then the fx's id.
 pub(crate) const FX_WINDOW_LINE: &str = "fxwin:";
 
-const WIDTH: f32 = 220.0;
-pub(crate) const ROW_H: f32 = 22.0;
-pub(crate) const PAD: f32 = 4.0;
+const WIDTH: f32 = 240.0;
 /// The room of what a frozen track's list says at its top: two lines.
 const NOTE_H: f32 = 30.0;
+/// The room of a line's dot, which the press goes by; the name stands after it.
+const DOT_W: f32 = 18.0;
 const FROZEN: &str = "Frozen: the chain plays as rendered audio. Unfreeze to change it.";
 
 /// A list hanging from a button of a track's header, over the window: the fx list and the
 /// io list. It stays until its button is pressed again, Escape, or a press beside it. `O`
 /// is whose it is: a track, or for the fx list a track or the master (none).
 pub(crate) struct Hung<O = TrackId> {
-    /// The track whose list is open, and the corner it hangs from.
-    open: Option<(O, Pos2)>,
+    /// The track whose list is open, and the button it hangs from.
+    open: Option<(O, Rect)>,
     pub hover: Option<Pos2>,
     /// The track whose list a press closed this frame: its button, pressed, leaves it closed.
     closed: Option<O>,
@@ -56,7 +59,7 @@ impl<O: Copy + PartialEq> Hung<O> {
     pub(crate) fn toggle(&mut self, track: O, button: Rect) -> bool {
         let opens = self.closed.take() != Some(track);
         if opens {
-            self.open = Some((track, button.left_bottom() + vec2(0.0, 4.0)));
+            self.open = Some((track, button));
         }
         opens
     }
@@ -70,12 +73,20 @@ impl<O: Copy + PartialEq> Hung<O> {
         self.closed = None;
     }
 
-    /// Where a list of `size` lies in `window`: under its button; where it would run out
-    /// of the window, as far in as it fits.
+    /// Where a list of `size` lies in `window`: under its button, or over it where it would
+    /// run out of the window below, so that the button stays to be pressed; where there is
+    /// room for neither, as far in as it fits.
     pub(crate) fn rect(&self, window: Rect, size: egui::Vec2) -> Option<Rect> {
-        let (_, at) = self.open?;
-        let x = at.x.min(window.right() - 6.0 - size.x).max(window.left() + 6.0);
-        let y = at.y.min(window.bottom() - 6.0 - size.y).max(window.top() + 6.0);
+        const GAP: f32 = 4.0;
+        const EDGE: f32 = 6.0;
+        let (_, button) = self.open?;
+        let x = button.left().min(window.right() - EDGE - size.x).max(window.left() + EDGE);
+        let (below, above) = (button.bottom() + GAP, button.top() - GAP - size.y);
+        let y = match (below + size.y <= window.bottom() - EDGE, above >= window.top() + EDGE) {
+            (true, _) => below,
+            (false, true) => above,
+            (false, false) => (window.bottom() - EDGE - size.y).max(window.top() + EDGE),
+        };
         Some(Rect::from_min_size(pos2(x, y), size))
     }
 
@@ -171,7 +182,12 @@ pub struct FxListRow {
     pub dot: Rect,
     /// The cross at its end that removes it, drawn while the pointer is on the line.
     pub remove: Rect,
+    /// The word "replace" before the cross, drawn while the pointer is on the line: it asks for another fx to stand where this one is.
+    pub replace: Rect,
 }
+
+/// The width of the word "replace" before a line's cross.
+pub(crate) const REPLACE_W: f32 = 46.0;
 
 /// The side of the cross at the end of a line.
 pub(crate) const CROSS: f32 = 18.0;
@@ -189,7 +205,9 @@ impl FxListRow {
     pub(crate) fn new(fx: FxId, rect: Rect, dot_w: f32) -> Self {
         let dot = Rect::from_min_size(rect.min, vec2(dot_w, rect.height()));
         let remove = Rect::from_center_size(pos2(rect.right() - CROSS_INSET - CROSS * 0.5, rect.center().y), vec2(CROSS, CROSS));
-        FxListRow { fx, rect, dot, remove }
+        let replace =
+            Rect::from_min_max(pos2(remove.left() - 2.0 - REPLACE_W, remove.top()), pos2(remove.left() - 2.0, remove.bottom()));
+        FxListRow { fx, rect, dot, remove, replace }
     }
 }
 
@@ -205,7 +223,12 @@ pub struct FxListLayout {
     /// The switch of the whole chain at the heading's end, while the chain has an fx.
     pub chain: Option<Rect>,
     pub rows: Vec<FxListRow>,
-    /// "Add fx"; none on a frozen track.
+    /// Said in the place of the lines while the chain has none.
+    pub empty: Option<Rect>,
+    /// The field that asks what replaces an fx, in that fx's line, or what to add, in Add
+    /// fx's, and what it finds under it: the lines after it make way.
+    pub field: Option<crate::replacelist::ReplaceListLayout>,
+    /// "Add fx"; none on a frozen track, nor while the field stands there.
     pub add: Option<Rect>,
 }
 
@@ -244,31 +267,57 @@ impl App {
         // In a file of its own, or of the frozen folder it is inside.
         let inside = track.is_some_and(|id| self.frozen_in(id).is_some());
         let frozen = props.is_some_and(|props| props.freeze.is_some()) || inside;
-        let note = if frozen { NOTE_H } else { 0.0 };
-        let lines = chain.len() + 1 + usize::from(!frozen);
-        let rect = self.fx_list.hung.rect(self.window, vec2(WIDTH, 2.0 * PAD + note + lines as f32 * ROW_H))?;
-        let top = rect.top() + PAD + note;
-        let row = |n: usize| Rect::from_min_size(pos2(rect.left(), top + n as f32 * ROW_H), vec2(WIDTH, ROW_H));
-        let rows = chain.iter().enumerate().map(|(n, slot)| FxListRow::new(slot.id, row(n + 1), 24.0));
-        // After the chain: Add fx, unless the track is frozen.
-        let after = chain.len() + 1;
-        let heading = row(0);
-        let switch = |state: Chain| {
-            let w = button::chain_switch_width(state);
-            Rect::from_min_max(
-                pos2(heading.right() - 8.0 - w, heading.top() + 2.0),
-                pos2(heading.right() - 8.0, heading.bottom() - 2.0),
-            )
+        // The field's place among the lines, the end for Add fx, and how many results hang
+        // under it.
+        let asked = self.replace_list.as_ref().filter(|l| l.under == Under::List).and_then(|l| {
+            let at = match l.asks {
+                Asks::Replace(fx) => chain.iter().position(|s| s.id == fx)?,
+                Asks::Add(_) => chain.len(),
+            };
+            Some((at, l.found().len()))
+        });
+        // Laid out from the top of a list at the origin, then moved to where it hangs.
+        let mut y = menu::LIST_PAD;
+        let mut line = |h: f32, gap: f32| {
+            let row = Rect::from_min_size(pos2(menu::LIST_PAD, y), vec2(WIDTH - 2.0 * menu::LIST_PAD, h));
+            y += h + gap;
+            row
         };
+        let note = frozen.then(|| line(NOTE_H, menu::LIST_GAP));
+        let heading = line(menu::LIST_HEAD_H, menu::LIST_HEAD_GAP);
+        let empty = chain.is_empty().then(|| line(menu::LIST_LINE_H, menu::LIST_GAP));
+        let (mut rows, mut field, mut add) = (Vec::new(), None, None);
+        for n in 0..=chain.len() {
+            let row = match asked.filter(|(at, _)| *at == n) {
+                Some((_, found)) => {
+                    let all = line(menu::LIST_LINE_H * (found + 1) as f32, menu::LIST_GAP);
+                    field = Some((all, all.with_max_y(all.top() + menu::LIST_LINE_H), found));
+                    continue;
+                }
+                // Add fx makes way while the field stands in a line above it.
+                None if n == chain.len() && (frozen || asked.is_some()) => continue,
+                None => line(menu::LIST_LINE_H, menu::LIST_GAP),
+            };
+            match chain.get(n) {
+                Some(slot) => rows.push((slot.id, row)),
+                None => add = Some(row),
+            }
+        }
+        let rect = self.fx_list.hung.rect(self.window, vec2(WIDTH, y - menu::LIST_GAP + menu::LIST_PAD))?;
+        let here = |r: Rect| r.translate(rect.min.to_vec2());
+        let heading = here(heading);
+        let switch = |state: Chain| heading.with_min_x(heading.right() - button::chain_switch_width(state));
         Some(FxListLayout {
             track,
             rect,
-            frozen: frozen.then(|| Rect::from_min_size(rect.min + vec2(0.0, PAD), vec2(WIDTH, NOTE_H))),
+            frozen: note.map(here),
             heading,
             // The master's chain has no switch of its own.
             chain: props.filter(|_| !chain.is_empty()).map(|props| switch(crate::timeline::chain_of(props, inside))),
-            rows: rows.collect(),
-            add: (!frozen).then(|| row(after)),
+            rows: rows.into_iter().map(|(fx, row)| FxListRow::new(fx, here(row), DOT_W)).collect(),
+            empty: empty.map(here),
+            field: field.map(|(all, field, found)| crate::replacelist::rows(here(all), here(field), found)),
+            add: add.map(here),
         })
     }
 
@@ -307,6 +356,9 @@ impl App {
         };
         let pointer = self.pointer_in(Part::FxList, layout.rect);
         self.fx_list.hung.hover = pointer.over;
+        if let Some(list) = self.replace_list.as_mut().filter(|l| l.under == Under::List) {
+            list.hover = pointer.over;
+        }
         if let Some(held) = self.fx_list.held.take() {
             let clicked = self.hold_list_line(&layout, held, &pointer);
             // A press in the frame the line was let go in: where frames come slowly (one
@@ -327,7 +379,7 @@ impl App {
             dot: places::FXLIST_DOT,
             name: places::FXLIST_NAME,
             remove: places::FXLIST_REMOVE,
-            add: places::FXLIST_ADD,
+            replace: places::FXLIST_REPLACE,
         };
         if let Some(p) = pointer.over.filter(|_| pointer.secondary) {
             // The menu's lines need no list under them: it goes.
@@ -350,6 +402,14 @@ impl App {
                 self.act("fx.toggle_chain_bypass", json!({ "track": track.to_string() }));
             }
         } else if let Some(row) = layout.rows.iter().find(|row| row.rect.contains(p)) {
+            // A press on another line lets the field go.
+            self.replace_list = None;
+            if row.replace.contains(p) {
+                // The line becomes the field that asks what goes in its place.
+                self.did(places::FXLIST_REPLACE, Kind::Click);
+                self.open_replace_list(row.fx, Under::List);
+                return;
+            }
             // The list goes once a window is opened, when the name is let go: in this frame
             // too, where frames come slowly and one has both the press and the release.
             match self.press_fx_line(&LINE, row, p) {
@@ -358,9 +418,12 @@ impl App {
                 }
                 held => self.fx_list.held = held,
             }
+        } else if let Some(field) = layout.field.as_ref().filter(|r| r.rect.contains(p)) {
+            self.press_replace_rows(field, p, (places::FXLIST_RESULT, places::FXLIST_FIELD, places::FXLIST_REST));
         } else if layout.add.is_some_and(|add| add.contains(p)) {
-            self.fx_list.hung.close();
-            self.press_add_fx(&LINE, layout.track);
+            // The line becomes the field that finds what to add.
+            self.did(places::FXLIST_ADD, Kind::Click);
+            self.open_add_list(layout.track);
         } else {
             self.press_on(places::FXLIST_REST);
         }
@@ -395,37 +458,25 @@ impl App {
         let chain = track.map_or(&project.props.master.fx, |track| &track.props.fx);
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("fx-list")));
         let t = &self.theme;
-        let small = FontId::proportional(10.0);
-        crate::kit::menu::frame(&painter, t, layout.rect);
+        menu::frame(&painter, t, layout.rect);
         let hover = self.fx_list.hung.hover;
-        let lift = |rect: Rect| {
-            if hover.is_some_and(|p| rect.contains(p)) {
-                crate::kit::menu::lit(&painter, t, rect);
-            }
-        };
-        // An fx and a send stand on a ground of their own; Add fx is only a line.
-        let thing = |rect: Rect| {
-            crate::kit::menu::rest(&painter, t, rect);
-            lift(rect);
-        };
-        let left = layout.rect.left() + 10.0;
+        let pointed = |rect: Rect| hover.is_some_and(|p| rect.contains(p));
         if let Some(note) = layout.frozen {
             // A track inside a frozen folder names it: it is unfrozen there.
             let says = match layout.track.and_then(|id| self.frozen_in(id)) {
                 Some(folder) => format!("Frozen with {folder}: the chain plays as rendered audio. Unfreeze it there."),
                 None => FROZEN.into(),
             };
-            let mut job = egui::text::LayoutJob::simple(says, small.clone(), t.dim, WIDTH - 20.0);
+            let mut job = egui::text::LayoutJob::simple(says, FontId::proportional(10.0), t.dim, note.width());
             job.wrap.max_rows = 2;
             let galley = painter.layout_job(job);
-            painter.galley(pos2(left, note.center().y - galley.size().y * 0.5), galley, t.dim);
+            painter.galley(pos2(note.left(), note.center().y - galley.size().y * 0.5), galley, t.dim);
         }
         let inside = layout.track.is_some_and(|id| self.frozen_in(id).is_some());
         let state = track.map_or(Chain::On, |track| crate::timeline::chain_of(&track.props, inside));
         let heading = format!("{} · fx", track.map_or("Master", |track| track.props.name.as_str()));
-        let room = layout.chain.map_or(layout.heading.right() - 10.0, |switch| switch.left() - 6.0) - left;
-        let galley = crate::scroll::fitted(&painter, &heading, small, t.dim, room);
-        painter.galley(pos2(left, layout.heading.center().y - galley.size().y * 0.5), galley, t.dim);
+        let room = layout.chain.map_or(layout.heading.right(), |switch| switch.left() - 6.0);
+        menu::title(&painter, t, layout.heading.with_max_x(room), &heading);
         if let Some(switch) = layout.chain {
             button::chain_switch(&painter, t, switch, state, crate::kit::State::hovered(switch, hover));
         }
@@ -436,22 +487,28 @@ impl App {
         }
         let instrument = layout.track.and_then(|id| self.instrument_of(id));
         let held = self.fx_list.held.and_then(|held| held.moving());
-        for (row, slot) in layout.rows.iter().zip(chain) {
-            thing(row.rect);
-            if held == Some(row.fx) {
-                crate::kit::menu::lit(&painter, t, row.rect);
-            }
+        for row in &layout.rows {
+            let Some(slot) = chain.iter().find(|s| s.id == row.fx) else { continue };
+            menu::thing(&painter, t, row.rect, pointed(row.rect) || held == Some(row.fx));
+            let left = row.rect.left() + menu::LIST_SIDE;
             draw_fx_line(&lines, t, row, left, slot, fx_tag(slot, instrument), hover.filter(|_| held.is_none()));
+        }
+        if let Some(row) = layout.empty {
+            let at = pos2(row.left() + menu::LIST_SIDE, row.center().y);
+            painter.text(at, Align2::LEFT_CENTER, "No fx yet", FontId::proportional(menu::TITLE_FONT), t.dim);
+        }
+        if let Some(field) = &layout.field {
+            self.draw_replace_rows(&painter, field);
         }
         draw_gap(&painter, t, &self.movable_lines(layout.track, &layout.rows).0, self.fx_list.held);
         if let Some(add) = layout.add {
-            lift(add);
-            draw_add_fx(&painter, t, add, left, tag_end(add));
+            menu::add(&painter, t, add, "Add fx", pointed(add));
         }
     }
 
     /// A press on a line of a chain, in the header's list or the inspector: on its dot it
-    /// bypasses the fx, on its cross it removes it; on its name it holds the line, which
+    /// bypasses the fx, on its cross it removes it, on "replace" the palette asks what goes in
+    /// its place; on its name it holds the line, which
     /// `hold_fx_line` follows until it is let go.
     pub(crate) fn press_fx_line(&mut self, places: &FxLinePlaces, row: &FxListRow, p: Pos2) -> Option<Held> {
         if row.dot.contains(p) {
@@ -460,6 +517,9 @@ impl App {
         } else if row.remove.contains(p) {
             self.did(places.remove, Kind::Click);
             self.act("fx.remove", json!({ "fx": row.fx.to_string() }));
+        } else if row.replace.contains(p) {
+            self.did(places.replace, Kind::Click);
+            self.run_menu_with("fx.replace", json!({ "fx": row.fx.to_string() }));
         } else {
             self.press_on(places.name);
             return Some(Held { fx: row.fx, at: p, moved: None });
@@ -506,6 +566,7 @@ impl App {
         let place = match () {
             _ if row.dot.contains(p) => places.dot,
             _ if row.remove.contains(p) => places.remove,
+            _ if row.replace.contains(p) => places.replace,
             _ => places.name,
         };
         self.did(place, Kind::Right);
@@ -550,9 +611,10 @@ impl App {
         true
     }
 
-    /// "Add fx": the palette asks which, and it goes at the end of `track`'s chain.
-    pub(crate) fn press_add_fx(&mut self, places: &FxLinePlaces, track: impl Into<Option<TrackId>>) {
-        self.did(places.add, Kind::Click);
+    /// "Add fx" of the inspector: the palette asks which, and it goes at the end of `track`'s
+    /// chain.
+    pub(crate) fn press_add_fx(&mut self, place: Place, track: impl Into<Option<TrackId>>) {
+        self.did(place, Kind::Click);
         let chain = track.into().map_or_else(|| "master".to_string(), |id| id.to_string());
         self.run_menu_with("fx.add", json!({ "track": chain }));
     }
@@ -613,20 +675,16 @@ pub(crate) struct FxLinePlaces {
     pub dot: Place,
     pub name: Place,
     pub remove: Place,
-    pub add: Place,
+    pub replace: Place,
 }
 
-/// What a line of a chain is tagged with: a built-in, or the track's instrument.
+/// What a line of a chain is tagged with: the track's instrument.
 pub(crate) fn fx_tag(slot: &FxSlot, instrument: Option<FxId>) -> &'static str {
-    match &slot.kind {
-        FxKind::Builtin { .. } => "built-in",
-        FxKind::Plugin { .. } if instrument == Some(slot.id) => "instrument",
-        FxKind::Plugin { .. } => "",
-    }
+    if instrument == Some(slot.id) { "instrument" } else { "" }
 }
 
 /// A line of a chain: the dot at `left`, the name after it, the tag before the cross, and
-/// the cross while `hover` is on the line.
+/// while `hover` is on the line, "replace" in the tag's place and the cross.
 pub(crate) fn draw_fx_line(
     painter: &Painter,
     t: &Theme,
@@ -637,25 +695,29 @@ pub(crate) fn draw_fx_line(
     hover: Option<Pos2>,
 ) {
     let (row, end) = (line.rect, tag_end(line.rect));
-    if hover.is_some_and(|p| row.contains(p)) {
+    let on = hover.is_some_and(|p| row.contains(p));
+    if on {
         crate::kit::button::close(painter, t, line.remove, crate::kit::State::hovered(line.remove, hover));
     }
     let (body, small) = (FontId::proportional(12.0), FontId::proportional(10.0));
-    // The dot: full while the fx works, a ring while it is bypassed.
+    // The dot: green while the fx works, a yellow ring while it is bypassed.
     let dot = pos2(left + 4.0, row.center().y);
     crate::kit::button::bypass(painter, t, dot, crate::kit::button::Bypass::Line, !slot.bypass);
-    let tagged = painter.text(pos2(end, row.center().y), Align2::RIGHT_CENTER, tag, small, t.faint);
-    let ink = if slot.bypass { t.dim } else { t.text };
+    let tagged = match on {
+        true => {
+            let ink = if hover.is_some_and(|p| line.replace.contains(p)) { t.accent } else { t.faint };
+            painter.text(pos2(end, row.center().y), Align2::RIGHT_CENTER, "replace", FontId::proportional(11.0), ink)
+        }
+        false => painter.text(pos2(end, row.center().y), Align2::RIGHT_CENTER, tag, small, t.faint),
+    };
+    // A bypassed one is struck through, as a send that is off.
+    let ink = if slot.bypass { t.text.gamma_multiply(0.45) } else { t.text };
     let room = tagged.left() - 8.0 - (left + 14.0);
     let name = crate::scroll::fitted(painter, crate::mixer::slot_title(slot), body, ink, room);
+    let width = name.size().x;
     painter.galley(pos2(left + 14.0, row.center().y - name.size().y * 0.5), name, ink);
-}
-
-/// The line "Add fx" at the end of a chain, laid out as its other lines.
-pub(crate) fn draw_add_fx(painter: &Painter, t: &Theme, row: Rect, left: f32, end: f32) {
-    let (body, small) = (FontId::proportional(12.0), FontId::proportional(10.0));
-    let mid = row.center().y;
-    painter.text(pos2(left + 4.0, mid), Align2::CENTER_CENTER, "+", body.clone(), t.dim);
-    painter.text(pos2(left + 14.0, mid), Align2::LEFT_CENTER, "Add fx", body, t.dim);
-    painter.text(pos2(end, mid), Align2::RIGHT_CENTER, "palette", small, t.faint);
+    if slot.bypass {
+        let y = row.center().y.round() + 0.5;
+        painter.hline(left + 14.0..=left + 14.0 + width, y, egui::Stroke::new(1.0, ink));
+    }
 }

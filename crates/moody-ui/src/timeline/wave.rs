@@ -56,6 +56,7 @@ impl App {
         let Content::Audio { source, offset } = &item.content else { return };
         let (Some(audio), Some(peaks)) = (self.media.get(*source), self.peaks.get(source)) else { return };
         let (pps, x0, offset) = (self.pps, r.left(), *offset);
+        let [fade_in, fade_out] = self.fades_seen(item);
         let (bands, band_h) = bands(r.height(), peaks.channel_count());
         let gain = self.wave_zoom * db_to_gain(item.gain_db);
         let amp = (band_h * 0.5 - 1.0) * gain;
@@ -82,11 +83,11 @@ impl App {
                 };
                 // Drawn through its gain line (16a): a dip shows as a smaller waveform.
                 let mut fade = if item.gain_line.is_empty() { 1.0 } else { item.gain_line.gain_at(t0) };
-                if local < item.fade_in.len {
-                    fade *= curve(&item.fade_in, local / item.fade_in.len);
+                if local < fade_in.len {
+                    fade *= curve(&fade_in, local / fade_in.len);
                 }
-                if item.len - local < item.fade_out.len {
-                    fade *= curve(&item.fade_out, (item.len - local) / item.fade_out.len);
+                if item.len - local < fade_out.len {
+                    fade *= curve(&fade_out, (item.len - local) / fade_out.len);
                 }
                 let top = (hi * amp * fade).clamp(0.5, limit);
                 let bottom = (-lo * amp * fade).clamp(0.5, limit);

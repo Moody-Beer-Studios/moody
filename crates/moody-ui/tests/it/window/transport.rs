@@ -27,9 +27,14 @@ fn a_glide_during_playback_moves_the_playhead_and_playback_follows_at_the_end() 
 
 #[test]
 fn r_always_has_a_track_to_record_on_and_the_header_picks_its_input() {
-    // In an empty project `R` makes an armed track. These tests have no audio, so the
-    // recording itself is refused, and said to be.
+    // A new idea starts with an armed track, and `R` takes it. These tests have no audio,
+    // so the recording itself is refused, and said to be.
     let mut rig = Rig::open("record-empty", vec![]);
+    assert!(a_new_idea(&rig));
+    rig.key(Key::R, NONE);
+    assert!(a_new_idea(&rig), "no other track");
+    // In an empty project `R` makes an armed track.
+    rig.app.empty_idea();
     rig.key(Key::R, NONE);
     let state: Vec<(&str, bool)> = rig.tracks().iter().map(|t| (t.props.name.as_str(), t.props.armed)).collect();
     assert_eq!(state, [("Audio 1", true)]);
@@ -46,7 +51,7 @@ fn r_always_has_a_track_to_record_on_and_the_header_picks_its_input() {
     assert_eq!(input(&rig), None);
     rig.click(label, NONE);
     let rows = rig.app.input_menu();
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 5);
     rig.click(rows[2].center(), NONE);
     assert_eq!(input(&rig), Some((2, 1)));
     assert!(rig.app.input_menu().is_empty(), "choosing closes the menu");
@@ -803,20 +808,15 @@ fn the_monitoring_setting_takes_only_its_two_modes() {
 
 /// The start is counted to the first frame shown after the project and the audio output
 /// were opened, not to the first frame's beginning: the window once said 2 ms for a start
-/// that stayed blank far longer. It is told in the settings window's Audio.
+/// that stayed blank far longer.
 #[test]
 fn the_start_is_measured_to_the_first_frame_shown_after_opening() {
-    let mut rig = Rig::new("startup-steps");
+    let rig = Rig::new("startup-steps");
     let steps: Vec<&str> = rig.app.startup().iter().map(|s| s.0).collect();
     assert_eq!(steps, ["window", "settings", "first frame", "project", "audio", "built", "shown"]);
     let times: Vec<f32> = rig.app.startup().iter().map(|s| s.1).collect();
     assert!(times.windows(2).all(|w| w[0] <= w[1]), "{times:?}");
-    let shown = format!("start {:.0} ms", times[6]);
     assert!(!rig.texts().iter().any(|t| t.1.contains("start ")), "the status line does not say it");
-    rig.app.run_menu("audio.panel");
-    rig.frame(vec![], NONE);
-    let told = rig.settings_row("audio.now.window").value;
-    assert!(told.ends_with(&shown), "the settings window says {shown}: {told}");
 }
 
 #[test]
@@ -882,4 +882,36 @@ fn taps_on_the_field_of_a_tempo_point_set_that_point_and_the_field_says_so() {
     // Enter keeps what was tapped.
     rig.key(Key::Enter, NONE);
     assert_eq!(rig.tempo().points()[1].bpm, points[1].bpm);
+}
+
+#[test]
+fn a_recording_stopped_just_after_the_loop_went_round_keeps_the_pass_it_ended() {
+    // R while the loop plays, half a second into it, and a stop before the input has heard
+    // the loop go round (12 ms): the transport is before the punch-in again.
+    for (n, post, late) in [(0, 0.0, 0.0), (1, 0.0, 0.008), (2, 0.5, 0.008)] {
+        let set = format!("pre_roll_bars = 0\npost_roll = {post}\n");
+        let name = format!("loop-stop-early-{n}");
+        let paths = vec![flat(&format!("{name}.wav"), 0.1)];
+        let mut rig = Rig::open_on(&name, paths, None, Some(&set), Some(moody_engine::Drive::Stepped));
+        rig.arm(0, 1);
+        rig.app.session_mut().view_mut().range = Some((1.0, 3.0));
+        rig.app.session_mut().view_mut().cursor = 1.0;
+        rig.frame(vec![], NONE);
+        rig.key(Key::L, NONE);
+        rig.key(Key::Space, NONE);
+        rig.wait(0.5);
+        rig.key(Key::R, NONE);
+        rig.wait(1.5);
+        rig.wait(late);
+        assert!(rig.cursor() < 1.1, "round once: {}", rig.cursor());
+        rig.key(Key::Space, NONE);
+        assert_eq!(rig.app.recording(), post > 0.0, "the input is kept for the post-roll");
+        if post > 0.0 {
+            rig.key(Key::R, NONE);
+        }
+        rig.settle();
+        assert!(!rig.app.recording());
+        let take = rig.tracks()[0].lanes[1].items[0].clone();
+        assert!(!take.mute && (take.start - 1.5).abs() < 0.02 && take.end() > 2.95, "{:?} {}", rig.shape(0), rig.app.message());
+    }
 }

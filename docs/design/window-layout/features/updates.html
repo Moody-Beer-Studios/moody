@@ -1,0 +1,20 @@
+<article data-area="Project and files" data-status="decided" data-date="2026-12-18">
+<h1>New versions of Moody</h1>
+<p class="line">Moody keeps itself up to date: a new version downloads in the background and installs when you restart. Afterwards it tells you what changed.</p>
+<div class="tries"><button class="chipbtn" data-demo="upask">First start: the one question</button><button class="chipbtn" data-demo="upready">A new version is ready</button><button class="chipbtn" data-demo="upreadyopen">Its card: restart now</button><button class="chipbtn" data-demo="upahead">What’s new, before installing</button><button class="chipbtn" data-demo="upnews">After the restart: What’s changed</button><button class="chipbtn" data-demo="upsettings">Settings → Updates</button><button class="chipbtn" data-demo="upabout">About: every version’s notes</button><button class="chipbtn" data-demo="upout">A copy that can’t replace itself</button><button class="chipbtn" data-demo="upsetout">Its Settings → Updates</button></div>
+<div class="what"><ul>
+<li><b>One question at the first start</b>, in a small card over the corner of the window, not in the way: <i>Keep Moody up to date</i> or <i>Not now</i>. Off until you say yes. Settings → Updates can change it later.</li>
+<li><b>Once a day</b>, at start and then every 24 hours while Moody runs, it asks GitHub for the latest release. That one request is all: no id, no counting, nothing about you or your projects.</li>
+<li>A newer version <b>downloads in the background</b> and is checked against Moody’s own signature, a key built into the app. One that doesn’t pass is thrown away and never run; the log says why.</li>
+<li>Then <b>an icon in the status line</b>, an arrow into a tray with an accent dot, and no words; its tooltip says <i>Moody 0.1.0-alpha.2 is ready</i>. A click opens a small card over it: what is ready, <i>What’s new</i>, <i>Restart now</i>, and a quieter <i>Skip this version</i>. Nothing pops up by itself and nothing interrupts playing or recording.</li>
+<li><b>It installs when Moody restarts</b>, by <i>Restart now</i> or the next time you start it. Moody saves as you go, so a restart opens the project where you left it. On macOS the app is swapped in place; on Windows the setup runs without its windows; on Linux the copy in <code>~/.local</code> is swapped.</li>
+<li>The version before is <b>kept until the new one has started once</b>. If the new one fails to start, the next start goes back to it and says so.</li>
+<li><b>What’s changed</b> opens once after an update, with the notes of every version since the one you had. It is the release’s section of <code>CHANGELOG.md</code>, inside the app, so it works offline. The notes can hold <b>links</b> (they open in the browser: the docs, an issue) and <b>pictures</b> (a PNG beside the changelog, made with the rig, inside the app too). Help → <i>What’s changed</i> shows it again. Settings → Updates, <i>After an update</i>, can turn its opening off. Opened from the update’s card, before it is installed, the same window ends with <i>Later</i> and <i>Restart and install</i>.</li>
+<li><b>About Moody</b> has the notes of every version so far, as the first row of its list, <i>What’s changed</i>, over the components. Settings → Updates says at its top which version runs, and why when this copy can’t install updates itself.</li>
+<li>A copy that <b>can’t replace itself</b> (run from the disk image, installed from the .deb, or in a folder Moody can’t write) gets the same icon dimmed, without the dot; its card says why and has <i>Download…</i>.</li>
+</ul></div>
+<h2>Decided</h2><ul class="decided"><li data-date="2026-12-18">As drawn: asked once at the first start; installs when Moody restarts, with <i>Install updates: Only when I say</i> in Settings → Updates; an icon on the status line, not words; links and pictures in the notes.</li></ul>
+<h2>Open questions</h2><ul class="todo">
+<li>All versions are alphas for now. Later, a choice between <i>releases only</i> and <i>betas too</i>?</li>
+</ul>
+</article>

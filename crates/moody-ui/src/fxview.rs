@@ -10,6 +10,7 @@ mod amp;
 mod drives;
 mod instruments;
 mod modulation;
+pub(crate) mod piano;
 mod pitch;
 
 pub(crate) use amp::{draw_amp, draw_cab};
@@ -22,8 +23,8 @@ use crate::mixer::db_text;
 use crate::theme::Theme;
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{
-    ParamDesc, Readout, Unit, analyser, cloud, compressor, convolution, delay, eq, gate, gated, granular_delay, limiter,
-    loudness, multi_tap, pitch_delay, plate, reverb, reverse, reverse_delay, saturator, shimmer, spring, stutter, tape, tuner,
+    Readout, analyser, cloud, compressor, convolution, delay, eq, gate, gated, granular_delay, limiter, loudness, multi_tap,
+    pitch_delay, plate, reverb, reverse, reverse_delay, saturator, shimmer, spring, stutter, tape, tuner,
 };
 use moody_dsp::spectrum::Spectrum;
 
@@ -39,7 +40,7 @@ pub(crate) fn panel_width(name: &str) -> f32 {
         "chorus" | "flanger" | "phaser" | "vibrato" | "tremolo" | "overdrive" | "distortion" | "fuzz" | "cab" | "amp" => 220.0,
         "wah" | "octaver" | "synth" => 220.0,
         // Four pads across, each wide enough for its name.
-        "drums" | "sampler" => 300.0,
+        "drums" | "sampler" | "piano" => 300.0,
         _ => 196.0,
     }
 }
@@ -76,150 +77,6 @@ pub(crate) fn view_height(name: &str, height: f32) -> f32 {
         "loudness" => height - 8.0,
         _ => 0.0,
     }
-}
-
-/// A parameter's value as a row shows it.
-pub(crate) fn param_text(builtin: &str, desc: &ParamDesc, value: f64) -> String {
-    // Filters that are out of the way at the end of their range say so.
-    // A pedal board's node's value is named `n3.low_cut`: it reads as its own.
-    let short = desc.name.split_once('.').map_or(desc.name, |(_, n)| n);
-    let off = match (builtin, short) {
-        ("compressor", "sidechain_hp")
-        | ("reverb" | "shimmer" | "plate" | "spring" | "gated" | "reverse" | "convolution", "low_cut")
-        | ("delay" | "pitch_delay" | "reverse_delay" | "multi_tap", "low_cut")
-        | ("gate", "key_hp")
-        | ("fuzz", "gate")
-        | ("cab", "low_cut") => value <= desc.min + 0.5,
-        ("reverb" | "shimmer" | "spring" | "gated" | "reverse" | "convolution", "high_cut")
-        | ("delay" | "pitch_delay" | "reverse_delay" | "multi_tap", "high_cut")
-        | ("gate", "key_lp")
-        | ("cab", "high_cut") => value >= desc.max - 0.5,
-        _ => false,
-    };
-    if off {
-        return "Off".into();
-    }
-    match desc.unit {
-        // A knee is a width, not a gain: it has no sign.
-        Unit::Db if short == "knee" || short == "hysteresis" => format!("{value:.1} dB"),
-        // A gate closed all the way is silent.
-        Unit::Db if builtin == "gate" && short == "range" && value <= desc.min + 0.05 => "−∞ dB".into(),
-        Unit::Db => format!("{} dB", db_text(value)),
-        Unit::Percent => format!("{value:.0} %").replace('-', "−"),
-        Unit::Toggle => if value >= 0.5 { "On" } else { "Off" }.into(),
-        Unit::Hz => hz_text(value),
-        Unit::Ms if value >= 1000.0 => format!("{:.2} s", value / 1000.0),
-        Unit::Ms if value < 10.0 => format!("{value:.1} ms"),
-        Unit::Ms => format!("{value:.0} ms"),
-        Unit::Seconds => format!("{value:.1} s"),
-        Unit::Ratio if value >= 10.0 => format!("{value:.0}:1"),
-        Unit::Ratio => format!("{value:.1}:1"),
-        Unit::Q => format!("{value:.2}"),
-        Unit::DbPerOctave => format!("{value:.1} dB/oct"),
-        // Whole semitones as such, a fine tuning with its cents.
-        Unit::Semitones if (value - value.round()).abs() < 0.005 => format!("{:+.0} st", value.round()).replace('-', "−"),
-        Unit::Semitones => format!("{value:+.2} st").replace('-', "−"),
-        Unit::Choice(names) => names.get(value.round().max(0.0) as usize).unwrap_or(&"?").to_string(),
-        Unit::Note => moody_model::pads::note_name(value.round().clamp(0.0, 127.0) as u8),
-    }
-}
-
-/// The key a note's name ("c4", "f#2", "bb1") says, as MIDI numbers it (middle C is C4).
-pub(crate) fn note_of(text: &str) -> Option<u8> {
-    let text = text.trim().to_lowercase().replace('♯', "#").replace('♭', "b");
-    let mut chars = text.chars().peekable();
-    let base = match chars.next()? {
-        'c' => 0,
-        'd' => 2,
-        'e' => 4,
-        'f' => 5,
-        'g' => 7,
-        'a' => 9,
-        'b' => 11,
-        _ => return None,
-    };
-    let shift = match chars.peek() {
-        Some('#') => {
-            chars.next();
-            1
-        }
-        Some('b') => {
-            chars.next();
-            -1
-        }
-        _ => 0,
-    };
-    let octave: i32 = chars.collect::<String>().parse().ok()?;
-    u8::try_from((octave + 1) * 12 + base + shift).ok().filter(|n| *n <= 127)
-}
-
-fn hz_text(hz: f64) -> String {
-    if hz >= 10_000.0 {
-        format!("{:.1} kHz", hz / 1000.0)
-    } else if hz >= 1000.0 {
-        format!("{:.2} kHz", hz / 1000.0)
-    } else if hz >= 100.0 {
-        format!("{hz:.0} Hz")
-    } else {
-        format!("{hz:.1} Hz")
-    }
-}
-
-/// A value typed for `desc`: a number in its unit, or with another unit said ("1.2k",
-/// "1.5 kHz", "1 s" for milliseconds, "4:1"), "on"/"off", or the start of a choice's name.
-pub(crate) fn parse_value(desc: &ParamDesc, text: &str) -> Option<f64> {
-    let text = text.trim().to_lowercase().replace('−', "-");
-    match desc.unit {
-        Unit::Toggle => {
-            return match text.as_str() {
-                "on" | "1" | "yes" => Some(1.0),
-                "off" | "0" | "no" => Some(0.0),
-                _ => None,
-            };
-        }
-        Unit::Choice(names) => {
-            // A note value may be said in words ("1/8 dotted", "1/16 triplet") and without
-            // its space; one said whole is taken before one it starts ("1/8" is not "1/8 T").
-            let plain = |name: &str| name.to_lowercase().replace("dotted", "d").replace("triplet", "t").replace(' ', "");
-            let typed = plain(&text);
-            if let Some(n) = names.iter().position(|name| plain(name) == typed) {
-                return Some(n as f64);
-            }
-            if let Some(n) = names.iter().position(|name| plain(name).starts_with(&typed) && !typed.is_empty()) {
-                return Some(n as f64);
-            }
-            let n: f64 = text.parse().ok()?;
-            return (n >= 0.0 && (n as usize) < names.len()).then_some(n.round());
-        }
-        // A key by its name ("C3", "f#2") or its number.
-        Unit::Note => {
-            if let Ok(n) = text.parse::<f64>() {
-                return Some(n.round().clamp(desc.min, desc.max));
-            }
-            return note_of(&text).map(|n| (n as f64).clamp(desc.min, desc.max));
-        }
-        _ => {}
-    }
-    if (desc.unit == Unit::Db && (text == "-inf" || text == "-∞")) || text == "off" {
-        return Some(desc.min);
-    }
-    let end = text.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+')).unwrap_or(text.len());
-    let (number, unit) = text.split_at(end);
-    let number: f64 = number.parse().ok()?;
-    let unit = unit.trim().trim_end_matches(":1");
-    let scale = match (desc.unit, unit) {
-        (_, "") => 1.0,
-        (Unit::Hz, "k" | "khz") => 1000.0,
-        (Unit::Hz, "hz") => 1.0,
-        (Unit::Ms, "s") => 1000.0,
-        (Unit::Ms, "ms") => 1.0,
-        (Unit::Seconds, "s") => 1.0,
-        (Unit::Seconds, "ms") => 0.001,
-        (Unit::Db, "db") | (Unit::Percent, "%") | (Unit::Ratio, ":1") | (Unit::DbPerOctave, "db/oct") => 1.0,
-        (Unit::Semitones, "st") => 1.0,
-        _ => return None,
-    };
-    Some((number * scale).clamp(desc.min, desc.max))
 }
 
 /// An EQ's picture: frequency left to right on octaves, gain up, ±`SPAN` dB.
@@ -405,16 +262,22 @@ pub(crate) fn draw_eq(
 }
 
 /// The thumbnail of a strip's first EQ, or a calm invitation to add one.
-pub(crate) fn draw_eq_thumbnail(painter: &Painter, t: &Theme, rect: Rect, bands: Option<(&[eq::BandSettings], bool)>) {
-    painter.rect_filled(rect, 3.0, t.meter_back);
+pub(crate) fn draw_eq_thumbnail(
+    painter: &Painter,
+    t: &Theme,
+    rect: Rect,
+    colour: Color32,
+    bands: Option<(&[eq::BandSettings], bool)>,
+) {
+    painter.rect_filled(rect, 3.0, t.groove);
     let plot = Plot { rect: rect.shrink2(vec2(2.0, 3.0)) };
     let zero = plot.y(0.0);
     match bands {
         Some((bands, bypassed)) => {
             painter.line_segment([pos2(plot.rect.left(), zero), pos2(plot.rect.right(), zero)], Stroke::new(1.0, t.line));
             let clip = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
-            let ink = if bypassed { t.faint } else { t.dim };
-            clip.add(Shape::line(curve(&plot, bands, 48_000.0), Stroke::new(1.2, ink)));
+            let ink = if bypassed { t.faint } else { colour.gamma_multiply(0.8) };
+            clip.add(Shape::line(curve(&plot, bands, 48_000.0), Stroke::new(1.3, ink)));
         }
         None => {
             painter.text(rect.center(), Align2::CENTER_CENTER, "+ EQ", FontId::proportional(9.0), t.faint);
@@ -1672,36 +1535,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn values_are_shown_in_their_units_and_read_back_as_typed() {
-        let eq = moody_dsp::fx::builtin("eq").unwrap();
-        let freq = eq.param("freq_1").unwrap();
-        assert_eq!(param_text("eq", freq, 1234.0), "1.23 kHz");
-        assert_eq!(param_text("eq", freq, 80.0), "80.0 Hz");
-        assert_eq!(parse_value(freq, "1.5k"), Some(1500.0));
-        assert_eq!(parse_value(freq, "2 kHz"), Some(2000.0));
-        assert_eq!(parse_value(freq, "300"), Some(300.0));
-        assert_eq!(parse_value(freq, "99999"), Some(20_000.0), "held to its range");
-        assert_eq!(parse_value(freq, "loud"), None);
-        let kind = eq.param("type_1").unwrap();
-        assert_eq!(param_text("eq", kind, 3.0), "Bell");
-        assert_eq!(parse_value(kind, "high s"), Some(4.0));
-        let comp = moody_dsp::fx::builtin("compressor").unwrap();
-        assert_eq!(parse_value(comp.param("release").unwrap(), "1.2 s"), Some(1200.0));
-        assert_eq!(parse_value(comp.param("ratio").unwrap(), "4:1"), Some(4.0));
-        assert_eq!(param_text("compressor", comp.param("ratio").unwrap(), 4.0), "4.0:1");
-        assert_eq!(param_text("compressor", comp.param("sidechain_hp").unwrap(), 20.0), "Off");
-        assert_eq!(parse_value(comp.param("threshold").unwrap(), "−12 dB"), Some(-12.0));
-        assert_eq!(parse_value(comp.param("auto_makeup").unwrap(), "on"), Some(1.0));
-        let delay = moody_dsp::fx::builtin("delay").unwrap();
-        let note = delay.param("note").unwrap();
-        assert_eq!(parse_value(note, "1/8"), Some(6.0), "whole before a start");
-        assert_eq!(parse_value(note, "1/8 dotted"), Some(7.0));
-        assert_eq!(parse_value(note, "1/16t"), Some(2.0));
-        assert_eq!(param_text("delay", delay.param("low_cut").unwrap(), 20.0), "Off");
-        let gate = moody_dsp::fx::builtin("gate").unwrap();
-        assert_eq!(param_text("gate", gate.param("range").unwrap(), -80.0), "−∞ dB");
-        assert_eq!(param_text("gate", gate.param("hysteresis").unwrap(), 4.0), "4.0 dB");
-        assert_eq!(param_text("gate", gate.param("key_lp").unwrap(), 20_000.0), "Off");
+    fn a_note_reads_the_same_in_a_row_as_in_the_rest_of_the_window() {
+        for n in 0..=127 {
+            assert_eq!(moody_dsp::fx::note_name(n), moody_model::pads::note_name(n));
+        }
     }
 
     #[test]

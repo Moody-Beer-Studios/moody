@@ -42,10 +42,34 @@ pub struct EditorBar {
     pub dim: [u8; 4],
     /// The switch while it works: green, as a meter that sees signal.
     pub on: [u8; 4],
+    /// Its ring while the plug-in is bypassed: yellow, the accent.
+    #[serde(default = "switch_off")]
+    pub off: [u8; 4],
+    /// What may take the plug-in's place (the design page's `replace`): a press on the name
+    /// offers them in a menu under it, and the one chosen comes back in `Tick::replace`.
+    /// None, and the name is only a name.
+    #[serde(default)]
+    pub replace: Vec<BarChoice>,
+}
+
+/// A line of the menu under the bar's name: what it says, the note after it, and the kind
+/// `fx.replace` takes. The one in place is `current`, ticked and not chosen.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BarChoice {
+    pub title: String,
+    #[serde(default)]
+    pub note: String,
+    pub value: String,
+    #[serde(default)]
+    pub current: bool,
 }
 
 fn chip_ground() -> [u8; 4] {
     [0x3a, 0x3e, 0x47, 0xff]
+}
+
+fn switch_off() -> [u8; 4] {
+    [0xf4, 0xb6, 0x3f, 0xff]
 }
 
 impl Default for EditorBar {
@@ -61,6 +85,8 @@ impl Default for EditorBar {
             text: [0xe6, 0xe6, 0xe6, 0xff],
             dim: [0x9a, 0x9e, 0xa6, 0xff],
             on: [0x4c, 0xc2, 0x6e, 0xff],
+            off: switch_off(),
+            replace: Vec::new(),
         }
     }
 }
@@ -355,6 +381,7 @@ impl ClapHandle {
         if let Some(window) = &editor.window {
             tick.space += window.take_space();
             tick.bypass += window.take_bypass();
+            tick.replace = window.take_replace().or(tick.replace.take());
             tick.keys.extend(window.take_keys());
             if asks.hints_changed {
                 let resizable = gui.can_resize();

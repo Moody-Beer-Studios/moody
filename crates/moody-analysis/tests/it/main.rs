@@ -6,4 +6,5 @@ mod levels;
 mod notes;
 mod onsets;
 mod pitch;
+mod polyphony;
 mod voice;

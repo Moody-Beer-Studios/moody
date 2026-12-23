@@ -18,12 +18,14 @@ mod automation;
 mod board;
 mod comments;
 mod editing;
+mod fades;
 mod flatten;
 mod free;
 mod fxlist;
 mod groups;
 mod headers;
 mod history;
+mod inputs;
 mod inspector;
 mod iolist;
 mod items;
@@ -37,6 +39,7 @@ mod palette;
 mod panels;
 mod pencil;
 mod pinned;
+mod place;
 mod pointer;
 mod presets;
 mod project;
@@ -54,11 +57,14 @@ mod stretch;
 mod takes;
 mod tasks;
 mod templates;
+mod tomidi;
 mod topbar;
 mod tracklist;
 mod tracks;
 pub(crate) mod transients;
 mod transport;
+mod updates;
+mod versions;
 mod view;
 mod visibility;
 
@@ -196,4 +202,11 @@ fn chain(rig: &Rig, row: usize) -> Vec<(moody_model::FxId, bool)> {
 fn param(rig: &Rig, name: &str) -> Option<f64> {
     let moody_model::FxKind::Builtin { params, .. } = &rig.tracks()[0].props.fx[0].kind else { panic!("not a built-in") };
     params.get(name).copied()
+}
+
+/// Whether the window holds a new idea as ⌘N and a start give it: no folder yet, and one
+/// track, selected and armed, to record on.
+pub fn a_new_idea(rig: &Rig) -> bool {
+    let tracks: Vec<(&str, bool)> = rig.tracks().iter().map(|t| (t.props.name.as_str(), t.props.armed)).collect();
+    rig.app.store().is_none() && tracks == [("Audio 1", true)] && rig.selected_track_ids() == rig.track_ids()
 }

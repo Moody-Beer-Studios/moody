@@ -6,7 +6,7 @@ use super::{ALT, CMD, CTRL, Gesture, Keys, Place, SHIFT, Zone, nothing, on};
 
 // The frame.
 pub(crate) const GRIP: Place = Place(Zone::LowerFrame, "Top edge of the lower zone");
-pub(crate) const CLOSE: Place = Place(Zone::LowerFrame, "Cross at the end of the mixer's and the Editor's line");
+pub(crate) const CLOSE: Place = Place(Zone::LowerFrame, "Cross in the mixer's and the Editor's line");
 pub(crate) const TO_WINDOW: Place = Place(Zone::LowerFrame, "Window button at the end of the mixer's and the Editor's line");
 // A task's window, where the system gives none and it is drawn inside the main one.
 pub(crate) const TASK_CLOSE: Place = Place(Zone::LowerFrame, "Cross of a task's window inside the main one");
@@ -52,6 +52,8 @@ pub(crate) const CLICK_SPLIT: Place = Place(C, "Split button of the region in th
 pub(crate) const CLICK_BAR_NUMBER: Place = Place(C, "Bar's number");
 pub(crate) const CLICK_BAR_SPLIT: Place = Place(C, "Split button of a bar");
 pub(crate) const CLICK_CELL: Place = Place(C, "Click of a bar");
+pub(crate) const CLICK_PITCH: Place = Place(C, "Pitch of a click");
+pub(crate) const CLICK_BAR: Place = Place(C, "Anywhere on a bar");
 pub(crate) const CLICK_PANEL: Place = Place(C, "Anywhere over the click's bars");
 pub(crate) const CLICK_REST: Place = Place(C, "The click's bars elsewhere");
 
@@ -160,9 +162,6 @@ const PRESSED: &[Place] = &[
     MEDIA_REST,
     CLICK_SOUND,
     CLICK_SPLIT,
-    CLICK_BAR_NUMBER,
-    CLICK_BAR_SPLIT,
-    CLICK_CELL,
     CLICK_REST,
     RENDER_CELL,
     RENDER_ROW,
@@ -200,7 +199,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("ResizeVertical"),
     on(&[CLOSE, TO_WINDOW], Hover, Keys::ANY, "The button lifts. After a rest a tooltip gives its name, its key and its action."),
     on(&[CLOSE], Click, Keys::ANY, "Hides the panel, as its key does: a panel in a window of its own stays there, and its key opens that window again. On the press.")
-        .when("The mixer and the Editor: the other four panels have no line of this kind. Not in a window of its own on macOS, whose close light on the left does it; the window button takes the cross's place"),
+        .when("The mixer and the Editor: the other four panels have no line of this kind. Not in a window of its own on macOS, whose close light on the left does it"),
     on(&[TO_WINDOW], Click, Keys::ANY, "Puts the panel in a window of its own, and the lower zone shows the other of the two. In that window: puts it back into the main window, in place of the other. On the press.")
         .when("Where the system gives a window; else it says that there is none"),
     on(&[TASK_CLOSE], Click, Keys::ANY, "Closes the window, as its key and the system's close button do. On the press.")
@@ -308,6 +307,15 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("PointingHand"),
     on(&[CLICK_CELL], Drag, EXACT, "As the plain drag, to any level in steps of a twentieth."),
     on(&[CLICK_CELL], Escape, Keys::ANY, "Takes the levels back as they were before the press, and ends the drag."),
+    on(&[CLICK_PITCH], Click, Keys::ANY, "Sets that click's pitch from the height of the press, by the semitone, an octave up or down of the sound's own, and sounds it. A silent click takes none. On the press.")
+        .cursor("PointingHand"),
+    on(&[CLICK_PITCH], Double, Keys::ANY, "Gives the click its own pitch again: an accent a fifth up, any other as the sound is.")
+        .when("Second press on the same click within 0.5 s"),
+    on(&[CLICK_PITCH], Drag, Keys::ANY, "Sets the pitch of each click of the bar that the pointer passes, by its height, and sounds each new pitch, as one undo step with the press.")
+        .when("The bar pressed in only")
+        .cursor("PointingHand"),
+    on(&[CLICK_PITCH], Escape, Keys::ANY, "Takes the pitches back as they were before the press, and ends the drag."),
+    on(&[CLICK_BAR], Right, Keys::ANY, "Opens the bar's menu: Every bar like this one, clearing its pitches, giving it back the region's click."),
     on(&[CLICK_PANEL], Wheel, Keys::ANY, "Scrolls the bars sideways: the wheel's greater axis counts, down as across.")
         .when("Anywhere in the Editor, not only over the bars"),
     nothing(&[CLICK_REST], Click, Keys::ANY, "what the first line says and the room around the bars take no press"),

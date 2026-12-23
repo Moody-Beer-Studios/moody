@@ -39,7 +39,7 @@ fn wheel(rig: &mut Rig, at: egui::Pos2, by: f32) {
 fn the_notices_have_a_licence_text_for_every_component_under_a_licence_moody_can_ship() {
     let all = notices();
     assert!(all.components.len() > 200, "the notices list {} components", all.components.len());
-    for name in ["egui", "cpal", "midir", "vst3", "clap-sys", "serde"] {
+    for name in ["basic-pitch", "egui", "cpal", "midir", "vst3", "clap-sys", "serde"] {
         assert!(all.components.iter().any(|c| c.name == name), "{name} is not in the notices");
     }
     // deny.toml's list: a closed-source Moody could ship all of them.
@@ -80,7 +80,7 @@ fn about_moody_lists_every_component_and_typing_filters_them_by_name_or_licence(
     let all = notices().components.len();
     let said = rig.texts_in(layout(&rig).frame);
     for text in
-        ["About Moody", env!("CARGO_PKG_VERSION"), &format!("{all} components"), "Filter the components by name or licence"]
+        ["About Moody", env!("CARGO_PKG_VERSION"), &format!("{all} components"), "Filter by name or licence", "What's changed"]
     {
         assert!(said.iter().any(|s| s == text), "{text} is not drawn: {said:?}");
     }

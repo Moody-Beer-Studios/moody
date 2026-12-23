@@ -19,6 +19,7 @@ mod controllers;
 mod devicemaps;
 mod drummap;
 mod editor;
+mod fademenu;
 mod feedback;
 mod field;
 mod finer;
@@ -30,6 +31,7 @@ mod gestures;
 mod historywindow;
 mod import;
 mod inplace;
+mod inputs;
 mod inspector;
 mod iolist;
 mod keymap;
@@ -65,7 +67,9 @@ mod properties;
 mod reaper;
 mod relink;
 mod render;
+mod replacelist;
 mod reports;
+mod rpp;
 mod scroll;
 mod settings;
 mod settingswindow;
@@ -76,13 +80,17 @@ mod ticks;
 mod timeline;
 mod tips;
 mod titlebar;
+mod tomidi;
 mod topbar;
 mod tracklist;
 mod trackpad;
+mod updates;
+mod versionlist;
 mod viewfile;
 mod visibility;
 #[cfg(target_os = "macos")]
 mod windowcycle;
+mod windowplace;
 
 pub use about::{AboutLayout, Component, Licence, Notices, notices, parse as parse_notices};
 pub use app::{App, Layout, Options, config_dir};
@@ -105,6 +113,7 @@ pub use historywindow::{HistoryLayout, HistoryRow};
 pub use import::Ghost;
 pub use inspector::{InspectorLayout, Section};
 pub use iolist::{IoListLayout, IoSendRow};
+pub use keymap::{WrittenKey, written as written_keys};
 pub use kit::pencil::Does as Pencil;
 /// The kit's sheet of components, for `tests/it/kit.rs` to render.
 pub use kit::sheet::{SIZE as KIT_SHEET_SIZE, sheet as kit_sheet};
@@ -118,16 +127,21 @@ pub use mixer::{
 };
 pub use relink::How;
 pub use render::{Control, Field, Named, RenderLayout};
+pub use replacelist::ReplaceListLayout;
 pub use reports::Reports;
+pub use rpp::{Brought, bring_over};
 pub use scroll::{Axis, scrolled_views};
 pub use settings::crash_reports;
 pub use settings::render_settle;
 pub use settingswindow::{Place, PlaceTab, SettingsLayout, SettingsRow};
 pub use takes::TakeRowLayout;
-pub use timeline::{AutoAddLayout, AutoRowLayout, HeaderLayout, PinnedLayout, PinnedRow, Routed};
+pub use timeline::{AutoAddLayout, AutoHandle, AutoRowLayout, HeaderLayout, PinnedLayout, PinnedRow, Routed, ShapeBox};
+pub use tomidi::{SheetButton, SheetLayout};
 pub use topbar::{BarLayout, GaveWay};
 pub use tracklist::{TrackListChip, TrackListLayout, TrackListRow};
 pub use trackpad::Layout as PadLayout;
+pub use updates::{Button as UpdateButton, NewsLayout, UpdateLayout, Updates};
+pub use versionlist::VersionListLayout;
 
 use eframe::egui;
 
@@ -153,8 +167,7 @@ pub fn add_fonts(ctx: &egui::Context) {
 /// Opens the window and runs until it is closed.
 pub fn run(options: Options) -> Result<(), String> {
     let native = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1440.0, 900.0])
+        viewport: windowplace::ask(egui::ViewportBuilder::default(), &options.machine_path)
             .with_min_inner_size(topbar::LEAST_WINDOW)
             .with_title("Moody")
             .with_icon(icon())
@@ -170,6 +183,7 @@ pub fn run(options: Options) -> Result<(), String> {
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         add_fonts(&cc.egui_ctx);
         let mut app = App::new(options);
+        app.place_main_window(cc);
         // The trackpad's fingers are read in the real window only, once its drums play.
         app.trackpad.in_window(cc.egui_ctx.clone());
         // A touchpad's pinch, which winit does not hand on outside macOS.

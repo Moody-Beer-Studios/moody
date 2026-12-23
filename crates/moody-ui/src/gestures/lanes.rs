@@ -10,6 +10,8 @@ pub(crate) const XFADE_EDGE: Place = Place(Z, "Crossfade edge");
 pub(crate) const ITEM_BODY: Place = Place(Z, "Item body");
 pub(crate) const ITEM_EDGE: Place = Place(Z, "Item edge");
 pub(crate) const FADE: Place = Place(Z, "Fade corner or handle");
+pub(crate) const FADE_BEND: Place = Place(Z, "Dot on a fade's curve");
+pub(crate) const XFADE_BEND: Place = Place(Z, "Dot where a crossfade's curves meet");
 pub(crate) const GAIN: Place = Place(Z, "Gain handle");
 pub(crate) const WARP_MARKER: Place = Place(Z, "Warp marker");
 pub(crate) const EMPTY: Place = Place(Z, "Empty lane");
@@ -30,6 +32,8 @@ const ITEM_BUT_GAIN: &[Place] = &[ITEM_BODY, ITEM_EDGE, FADE];
 const BLOCK: &[Place] = &[BLOCK_BODY, BLOCK_EDGE, BLOCK_GAIN];
 
 const PLAIN: Keys = Keys::PLAIN;
+/// `⇧` on a dot makes its drag finer.
+const DOT: Keys = Keys::PLAIN.free(SHIFT);
 /// `⌘` there only takes the snap away, and the line says so.
 const SNAPPED: Keys = Keys::PLAIN;
 const UNSNAPPED: Keys = Keys::held(CMD);
@@ -45,6 +49,21 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("Grab"),
     on(&[XFADE_EDGE], Drag, Keys::ANY, "Trims the one item whose edge it is, which changes the crossfade's length. ⌘: not snapped.")
         .cursor("ResizeHorizontal"),
+    // The dots that bend a fade and a crossfade.
+    on(&[FADE_BEND], Click, DOT, "Selects the item alone when it was not selected; nothing changes.")
+        .when("Within 8 points of the dot, in a row 40 points high or more, on a fade 30 wide or more. With ⌘, ⌥ or ⌃ the press is on the item under it"),
+    on(&[XFADE_BEND], Click, DOT, "Selects the two items of the crossfade, or the two pieces that meet at the cut; nothing changes.")
+        .when("Within 8 points of the dot, as on a fade"),
+    on(&[FADE_BEND, XFADE_BEND], Double, DOT, "Takes the bend away: the shape as it is, as one undo step.")
+        .when("Second click within 0.5 s"),
+    on(&[FADE_BEND], Drag, DOT, "Bends the fade, the curve staying under the pointer: up it rises sooner, down later. The fades at that end of the other selected items take the same bend. While ⇧ is held it goes ten times finer. The shape as it is stays dotted behind it, and a label says the bend: 0.50 s · Linear +40%.")
+        .when("Starts after 2 points up or down; ⇧ is read every frame")
+        .cursor("ResizeVertical"),
+    on(&[XFADE_BEND], Drag, DOT, "Bends both sides of the crossfade alike: up keeps more of both sounds through the middle, down less. ⇧, the dotted shape and the label as on a fade.")
+        .when("Starts after 2 points up or down; ⇧ is read every frame")
+        .cursor("ResizeVertical"),
+    on(&[FADE_BEND, XFADE_BEND], Hover, DOT, "The dot fills, the shape without its bend is dotted behind the curve, and the label says the bend. The dot shows while the pointer is over the fade or the crossfade.")
+        .cursor("ResizeVertical"),
     // Items.
     on(ITEM_BUT_GAIN, Click, PLAIN, "Selects only this item: at the press when it was not selected, on release when it was one of several.")
         .cursor("Grab on the body, ResizeHorizontal on an edge, Crosshair on a fade corner"),
@@ -57,7 +76,7 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(ITEM, Click, Keys::held(CTRL), "⌃ alone is a right click: the menu opens on release"),
     on(&[ITEM_BODY, ITEM_EDGE], Double, PLAIN.free(CMD), "Opens the Editor on the item: a MIDI item in its piano roll or drum grid, an audio item in the view last used on its track (Waveform the first time), fitted to it; a click region in its bars.")
         .when("Second click within 0.5 s on the same item"),
-    on(&[FADE], Double, PLAIN.free(CMD), "Cycles the fade's shape to the next one, as one undo step, selects only this item and opens the Editor on it as well.")
+    on(&[FADE], Double, PLAIN.free(CMD), "Cycles the fade's shape to the next one, as one undo step, and selects only this item.")
         .when("The fade has a length"),
     on(&[GAIN], Double, PLAIN.free(CMD), "Puts every selected item back to 0 dB; an unselected item is selected alone first."),
     on(&[ITEM_BODY], Drag, SNAPPED, "Moves the selected items in time and across tracks, by the rows crossed; either end snaps to item edges, shown transients, the standing playhead and the grid.")
@@ -73,7 +92,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("ResizeHorizontal"),
     on(&[ITEM_EDGE], Drag, Keys::held(CTRL).free(CMD | SHIFT | ALT), "Stretches the whole item from that edge, the other edge staying; the ratio is written beside the pointer. ⌘: not snapped.")
         .when("An audio item; a MIDI item's edge trims as without ⌃. REAPER's ⌥ on an edge with its modifiers"),
-    on(&[FADE], Drag, Keys::ANY, "Sets the fade's length; up or down past 6 points bends it, in the same undo step. Not snapped.")
+    on(&[FADE], Drag, Keys::ANY, "Sets the fade's length; its bend stays. Not snapped.")
         .when("The corner, 14 × 12 points at the top of an end of an item at least 48 points wide and 24 high, or the dot where a fade ends")
         .cursor("Crosshair"),
     on(&[GAIN], Drag, Keys::ANY, "Changes the level of every selected item by 0.1 dB a point, up louder.")
@@ -144,12 +163,12 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Within 5 points of the range's start or end"),
     nothing(&[RANGE_EDGE], Click, Keys::held(SHIFT | ALT).free(CMD), "a press on an edge that is let go where it was leaves the range"),
     // Escape while the button is down.
-    on(&[XFADE_BODY, XFADE_EDGE, ITEM_BODY, ITEM_EDGE, FADE, GAIN, WARP_MARKER, BLOCK_BODY, BLOCK_EDGE, BLOCK_GAIN], Escape, Keys::ANY, "Takes the drag back: nothing is changed and there is no undo step. The button may stay down without the drag starting again."),
+    on(&[XFADE_BODY, XFADE_EDGE, XFADE_BEND, ITEM_BODY, ITEM_EDGE, FADE, FADE_BEND, GAIN, WARP_MARKER, BLOCK_BODY, BLOCK_EDGE, BLOCK_GAIN], Escape, Keys::ANY, "Takes the drag back: nothing is changed and there is no undo step. The button may stay down without the drag starting again."),
     on(&[RANGED, RANGE_EDGE], Escape, Keys::ANY, "Puts the range back as it was before the drag, and ends the drag."),
     on(&[EMPTY], Escape, Keys::ANY, "Does not end a rubber band: it does what Escape does with no button down (deselects all, or clears the range when nothing is selected), and the band goes on at the next move."),
     // Files.
-    on(&[LANE_ROW], Drop, Keys::ANY, "Imports the files at the time under the pointer, snapped (⌘: not): audio as an item on the track under it, a MIDI file by its tracks. Under the last track, each onto a new track."),
-    on(&[OUTSIDE], Drop, Keys::ANY, "Imports the files at the playhead on new tracks.")
+    on(&[LANE_ROW], Drop, Keys::ANY, "Imports the files at the time under the pointer, snapped (⌘: not): audio as an item on the track under it, a MIDI file by its tracks. Under the last track, each onto a new track. A REAPER project opens instead, brought over beside it."),
+    on(&[OUTSIDE], Drop, Keys::ANY, "Imports the files at the playhead on new tracks. A REAPER project opens instead, brought over beside it.")
         .when("The pointer is in the timeline but not in the lanes, or is not known"),
     on(&[LANE_ROW], Hover, Keys::ANY, "While files are held over the window: a ghost of each where the drop would put it, and a ghost row for each new track."),
     // A comment's pin, in the item's lower right corner (`comments.rs`).

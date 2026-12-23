@@ -15,17 +15,18 @@ mod view;
 
 pub(crate) use items::source_secs;
 pub use sections::retime;
-pub(crate) use tracks::{each_track, new_track_slot, toggle_tracks};
+pub(crate) use tracks::{each_track, new_track_slot, parse_colour, toggle_tracks};
 
 // Used across the subjects.
 use items::each_item;
 pub(crate) use items::lands as split_lands;
 use sections::{bar_and_beat, section_target};
-use tracks::{parse_colour, step_track};
+use tracks::step_track;
 
 use moody_model::{
-    BarClick, ClickPattern, ClickSound, Colour, Content, Input, Item, ItemId, LaneId, MAX_SUBDIVISION, MIN_ITEM_LEN, Op, Parent,
-    Section, SectionId, Signature, TempoMap, TempoPoint, Timebase, Track, TrackId, TrackProps, TrackSlot,
+    BarClick, ClickPattern, ClickSound, Colour, Content, Input, Item, ItemId, LaneId, MAX_CLICK_PITCH, MAX_SUBDIVISION,
+    MIN_ITEM_LEN, Op, Parent, Section, SectionId, Signature, TempoMap, TempoPoint, Timebase, Track, TrackId, TrackProps,
+    TrackSlot,
 };
 
 /// Where an action makes sense. Key bindings are resolved per context.
@@ -95,6 +96,8 @@ const MODULES: &[(fn() -> Vec<ActionDef>, &[(&str, &str)])] = &[
     (crate::takes::actions, &[]),
     (crate::crossfade::actions, &[]),
     (crate::mix::actions, &[]),
+    (crate::replace::actions, crate::replace::ALSO),
+    (crate::versions::actions, crate::versions::ALSO),
     (crate::board::actions, &[]),
     (crate::drums::actions, crate::drums::ALSO),
     (crate::presets::actions, crate::presets::ALSO),
@@ -104,6 +107,7 @@ const MODULES: &[(fn() -> Vec<ActionDef>, &[(&str, &str)])] = &[
     (crate::arrangements::actions, crate::arrangements::ALSO),
     (crate::transients::actions, &[]),
     (crate::levels::actions, &[]),
+    (crate::silence::actions, crate::silence::ALSO),
     (crate::reverse::actions, &[]),
     (crate::groups::actions, crate::groups::ALSO),
     (crate::midi::actions, crate::midi::ALSO),
@@ -112,6 +116,7 @@ const MODULES: &[(fn() -> Vec<ActionDef>, &[(&str, &str)])] = &[
     (crate::warp::actions, crate::warp::ALSO),
     (crate::gain::actions, crate::gain::ALSO),
     (crate::pitch::actions, crate::pitch::ALSO),
+    (crate::tomidi::actions, crate::tomidi::ALSO),
     (crate::quantize::actions, crate::quantize::ALSO),
     (crate::align::actions, crate::align::ALSO),
     (crate::free::actions, crate::free::ALSO),
@@ -147,7 +152,7 @@ const SHIFT_RANGE: &[Param] = &[
 ];
 const ADD: &[Param] = &[Param::flag("add", "Keep the tracks selected so far", Some(false))];
 const FADE: &[Param] = &[
-    Param::num("seconds", "Fade length", None),
+    Param::num("seconds", "Fade length; empty keeps the one each item has", Some(f64::NAN)),
     Param::text(
         "shape",
         "\"logarithmic\", \"equal_power\", \"linear\", \"s_curve\" or one of Reaper's (\"reaper_linear\", \"reaper_fast_start\", \"reaper_slow_start\", \"reaper_s_curve\", \"reaper_steep\", \"reaper_equal_power\"); empty keeps the one it has, or takes logarithmic for a fade that had no length",
@@ -226,11 +231,15 @@ const PATTERN: &[Param] = &[
     Param::num("subdivision", "Clicks per beat: 1 on the beat, 2 for eighths in 4/4", Some(1.0)),
     Param::text("sound", "\"beep\", \"block\" or \"rim\"", Some("beep")),
     Param::text("accents", "Levels from 0 to 1 of the clicks in a bar, by commas; empty for the default", Some("")),
+    Param::text("pitches", PITCHES, Some("")),
 ];
+const PITCHES: &str =
+    "Semitones from the sound's own pitch, -12 to 12, of the clicks in a bar, by commas; - for none, empty for those they have";
 const CLICK_BAR: &[Param] = &[
     Param::num("at_bar", CURSOR_BAR, Some(0.0)),
     Param::num("subdivision", "Clicks per beat in this bar; 0 keeps what it has", Some(0.0)),
     Param::text("levels", "Levels from 0 (silent) to 1 (accent) of its clicks, by commas; empty for the default", Some("")),
+    Param::text("pitches", PITCHES, Some("")),
 ];
 const SECTION: &[Param] = &[Param::text("id", "A section's id; empty is the one under the cursor", Some(""))];
 const SECTION_NAME: &[Param] = &[
@@ -354,13 +363,18 @@ const ALSO: &[(&str, &str)] = &[
     ("track.toggle_arm", "record enable, rec"),
     ("track.toggle_monitor", "input monitoring, hear input, listen to input, software monitoring, thru"),
     ("click.toggle", "metronome, click track, tick, beat"),
+    ("click.add_track", "metronome, muted click, click track, tick"),
     ("click.add_region", "metronome, click track, tick"),
-    ("click.set_pattern", "metronome, subdivision, accents, click sound, eighths"),
-    ("click.set_bar", "metronome, per bar, accents, silent beats, subdivision, fill, click pattern"),
+    ("click.set_pattern", "metronome, subdivision, accents, click sound, eighths, pitch"),
+    ("click.set_bar", "metronome, per bar, accents, silent beats, subdivision, fill, click pattern, pitch, tune, melody"),
+    ("click.reset_pitches", "metronome, per bar, tuning, own pitch, default, clear"),
+    ("click.spread_bar", "metronome, whole region, copy bar, same click, everywhere, click pattern"),
     ("click.reset_bar", "metronome, per bar, click pattern, default, clear"),
     ("item.crossfade", "blend, overlap, join smoothly, fade between, dissolve"),
     ("crossfade.set_length", "crossfade length, overlap length, blend length"),
     ("crossfade.set_shape", "equal power, linear, logarithmic, crossfade curve, fade curve"),
+    ("crossfade.set_bend", "crossfade curve, bow, curvature, straighten"),
+    ("crossfade.adjust_bend", "crossfade curve, bow, curvature"),
     ("crossfade.set", "move crossfade, crossfade edges, slide crossfade"),
     ("lanes.activate", "swipe, comp, choose take, pick take, best take, play lane"),
     ("lanes.choose", "click take, choose take, pick take, play take, unmute take, glue take"),
@@ -401,6 +415,9 @@ const ALSO: &[(&str, &str)] = &[
     ("automation.add_point", "envelope point, breakpoint, node"),
     ("automation.set_point", "move envelope point, drag breakpoint"),
     ("automation.move_points", "move envelope points, shift breakpoints"),
+    ("automation.lift_points", "lift envelope segment, raise a stretch, move line up, offset breakpoints"),
+    ("automation.shape_points", "tilt envelope, scale envelope, compress envelope, squeeze, expand, ramp"),
+    ("automation.set_values", "type envelope value, exact value, set breakpoint value, info line"),
     ("automation.set_bend", "curve, envelope shape, tension, fast start, fast end, slow start, slow end, bezier, swell"),
     ("automation.delete_points", "remove envelope points, erase breakpoints"),
     ("automation.write", "draw automation, record automation, envelope"),
@@ -408,6 +425,7 @@ const ALSO: &[(&str, &str)] = &[
     ("automation.move_range", "shift automation, move envelope, range"),
     ("track.hide", "conceal, declutter, unclutter, visibility"),
     ("track.show", "unhide, reveal, bring back, hidden tracks, visibility"),
+    ("track.toggle_hidden", "conceal, unhide, reveal, eye, hide master, hide monitor, visibility"),
     ("track.show_only", "focus, hide others, hide the rest, visibility"),
     ("track.show_all", "unhide all, reveal, hidden tracks, visibility"),
     ("set.save", "visibility set, screenset, track view, store view, layout"),

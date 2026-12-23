@@ -20,15 +20,25 @@ pub(crate) const ADD: Place = Place(Z, "Add automation");
 pub(crate) const SHOW_ALL: Place = Place(Z, "Show all, in the row where automation is added");
 pub(crate) const ADD_ROW: Place = Place(Z, "Rest of the row where automation is added");
 pub(crate) const POINT: Place = Place(Z, "Automation point");
-pub(crate) const SEGMENT: Place = Place(Z, "Curve between two points");
+pub(crate) const SEGMENT: Place = Place(Z, "Curve between two points, with ⌥");
+pub(crate) const LINE: Place = Place(Z, "Line between two points");
+pub(crate) const TILT_LEFT: Place = Place(Z, "Selected points' handle at the box's top left");
+pub(crate) const TILT_RIGHT: Place = Place(Z, "Selected points' handle at the box's top right");
+pub(crate) const SCALE: Place = Place(Z, "Selected points' handle at the box's top middle");
+pub(crate) const SQUEEZE: Place = Place(Z, "Selected points' handle at the box's right middle");
+pub(crate) const TYPED: Place = Place(Z, "Box an automation row's selected value is typed in");
 pub(crate) const EMPTY: Place = Place(Z, "Empty space of an automation row");
 
 /// The buttons of a row's header and of the row under them: pressed, never dragged.
 const BUTTONS: &[Place] = &[DOT, NAME, WRITE, HIDE, ADD, SHOW_ALL];
 /// The row in the lanes.
-const ROW: &[Place] = &[POINT, SEGMENT, EMPTY];
-/// Where no point is: the curve is only a place of its own with `⌥`.
-const BESIDE: &[Place] = &[SEGMENT, EMPTY];
+const ROW: &[Place] = &[POINT, SEGMENT, LINE, EMPTY];
+/// Where no point is: the curve is the line without `⌥` and the segment with it.
+const BESIDE: &[Place] = &[SEGMENT, LINE, EMPTY];
+/// Off the curve, or on it with `⌥`: where a drag is a rubber band.
+const BAND: &[Place] = &[SEGMENT, EMPTY];
+/// The handles on the box around two or more selected points of a row.
+const HANDLES: &[Place] = &[TILT_LEFT, TILT_RIGHT, SCALE, SQUEEZE];
 
 const PLAIN: Keys = Keys::PLAIN;
 /// Whatever is down but `⌥`.
@@ -51,7 +61,11 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("The bar in the level's column; its track becomes the selection. Not on a frozen track's row of the chain's parameters, nor on a row of a track inside a frozen folder")
         .cursor("ResizeHorizontal"),
     on(&[VALUE], Drag, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Ten times finer. ⇧ is read every frame: what was dragged before it went down or up stays."),
-    nothing(&[VALUE], Click, Keys::ANY, "a single click changes nothing but the selection"),
+    on(&[VALUE], Click, Keys::ANY, "With points of the row selected, opens a box over the value to type the first one's in the parameter's unit: Return sets it and moves the others by the same difference, one undo step; Escape leaves it, a press elsewhere sets it as Return does. Without, changes nothing but the selection.")
+        .when("On the press; the bar and the value under it show the first selected point's, in the accent, while points of the row are selected"),
+    on(&[TYPED], Click, Keys::ANY, "Leaves the box open: the typing goes on."),
+    nothing(&[TYPED], Drag, Keys::ANY, "the box is typed in, not dragged"),
+    on(&[TYPED], Escape, Keys::ANY, "Does what Escape does with no button down."),
     on(&[VALUE], Escape, Keys::ANY, "Puts the value back where it was and ends the drag."),
     on(&[VALUE], Hover, Keys::ANY, "The pointer says that the bar is dragged sideways.").cursor("ResizeHorizontal"),
     on(&[ROW_EDGE], Drag, Keys::ANY, "Sets that row's height, 24 to 120 points; within 6 of 24, 48 and 68 it lands on them. No undo step: it is the view's, kept with it.")
@@ -90,27 +104,46 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[SEGMENT], Hover, Keys::held(ALT).free(CMD | SHIFT | CTRL), "The pointer says that a drag would bend the curve.").cursor("ResizeVertical"),
     // Beside the points.
     on(BESIDE, Click, PLAIN, "Deselects the points of every lane, on the press, and places the playhead there, snapped to the grid. The selected items stay selected.")
-        .when("Without ⌥ the curve is not a place of its own"),
+        .when("On the line too, as a click; with ⌥ the curve is the segment"),
     on(BESIDE, Click, Keys::held(SHIFT).free(CTRL), "Places the playhead there, snapped; the points stay selected."),
     on(BESIDE, Click, Keys::held(CMD).free(SHIFT), "Places the playhead there, not snapped; the points stay selected."),
     on(&[EMPTY], Click, Keys::held(ALT).free(CMD | SHIFT | CTRL), "Adds a point at the pointer's time and value, ⌘: not snapped.")
         .when("⌥ at the press; also on the curve of a stepped lane, which cannot be bent"),
-    on(BESIDE, Drag, PLAIN.free(CTRL), "A rubber band over the points of every automation row it crosses: they become the selection. The playhead stays.")
+    on(BAND, Drag, PLAIN.free(CTRL), "A rubber band over the points of every automation row it crosses: they become the selection. The playhead stays.")
         .when("Starts after 3 points"),
-    on(BESIDE, Drag, Keys::held(SHIFT).free(CMD | CTRL), "A rubber band that adds the points it holds to those selected at the press.")
+    on(BAND, Drag, Keys::held(SHIFT).free(CMD | CTRL), "A rubber band that adds the points it holds to those selected at the press.")
         .when("⇧ or ⌘ is read at the press only, unlike for the band over items"),
-    on(BESIDE, Drag, Keys::held(CMD).free(CTRL), "As with ⇧: here ⌘ adds, and has nothing to do with snap."),
+    on(BAND, Drag, Keys::held(CMD).free(CTRL), "As with ⇧: here ⌘ adds, and has nothing to do with snap."),
+    // The line, without `⌥`.
+    on(&[LINE], Drag, NOT_ALT, "Lifts the line up or down: the selected points of the row when both its ends are selected, else its two points, which become the selection; all by the same part of the control's travel, the change written beside the pointer as the value there before and now. A new point 10 ms before the first and after the last of them holds the curve beyond where it was, so the rest stays and each edge is a short ramp; where a point that stays lies that near already, it does that. One undo step; the lifted points stay selected. ⇧: a tenth as far, from where it is when ⇧ goes down, read every frame.")
+        .when("Within 6 points of the curve between two points, on no point and no handle; not on a row drawn as blocks. Starts after 3 points")
+        .cursor("ResizeVertical"),
+    on(&[LINE], Hover, NOT_ALT, "The line a drag would lift is drawn in the accent, with a tag that says what it lifts.").cursor("ResizeVertical"),
+    on(&[LINE], Escape, NOT_ALT, "Takes the lift back: nothing is changed, there is no undo step and the press is over. Before the drag has begun it does what Escape does with no button down."),
+    // The handles on the box around the selected points.
+    on(&[TILT_LEFT], Drag, Keys::ANY, "Tilts the selected points of the row from their right end: the first moves as far as the pointer, the last stays, those between in proportion to their time. One undo step. ⇧: a tenth as far, read every frame.")
+        .when("Drawn while two or more points of the row are selected, 7 points square on the corners and middles of the dashed box around them, taken within 9 points; before a point")
+        .cursor("ResizeVertical"),
+    on(&[TILT_RIGHT], Drag, Keys::ANY, "Tilts them from their left end: the last moves as far as the pointer, the first stays. One undo step. ⇧: a tenth as far.")
+        .cursor("ResizeVertical"),
+    on(&[SCALE], Drag, Keys::ANY, "Scales them toward the foot of the row: the highest follows the pointer, each keeps its part of the way down. One undo step. ⇧: a tenth as far.")
+        .cursor("ResizeVertical"),
+    on(&[SQUEEZE], Drag, Keys::ANY, "Squeezes them toward the middle of their span, down, or spreads them from it, up: a compressor for a curve. One undo step. ⇧: a tenth as far.")
+        .cursor("ResizeVertical"),
+    nothing(HANDLES, Click, Keys::ANY, "a handle is dragged; a click on it changes nothing"),
+    on(HANDLES, Hover, Keys::ANY, "The handle fills, and a tag says what it does.").cursor("ResizeVertical"),
+    on(HANDLES, Escape, Keys::ANY, "Takes the shaping back: nothing is changed, there is no undo step and the press is over."),
     on(&[EMPTY], Drag, Keys::held(ALT).free(CMD | SHIFT | CTRL), "Draws a stretch, ⌘: points wherever the hand went."),
     // `⇧⌥` inside the time range.
     on(ROW, Drag, Keys::held(SHIFT | ALT).free(CMD | CTRL), "Moves the automation of that row inside the time range, and the range with it, snapped to the grid. ⌘: not snapped.")
         .when("The press is at a time within the range, its ends included. Outside it ⇧⌥ draws the range as anywhere in the lanes"),
     nothing(ROW, Click, Keys::held(SHIFT | ALT).free(CMD | CTRL), "a ⇧⌥-click inside the range leaves it and the automation as they are"),
     on(ROW, Escape, Keys::held(SHIFT | ALT).free(CMD | CTRL), "Takes the move back and puts the range where it was."),
-    on(&[POINT], Hover, Keys::ANY, "The point's ring grows.")
+    on(&[POINT], Hover, Keys::ANY, "The point's ring grows, and its bar, beat and value are written beside it.")
         .cursor("Grab"),
     // Escape while the button is down.
     on(&[POINT], Escape, Keys::ANY, "Takes the move back: nothing is changed, there is no undo step and the press is over. Before the drag has begun it does what Escape does with no button down."),
-    on(BESIDE, Escape, NOT_ALT, "Does not end a rubber band: it does what Escape does with no button down (deselects all items, or clears the range when none is selected), and the band goes on at the next move."),
+    on(BAND, Escape, NOT_ALT, "Does not end a rubber band: it does what Escape does with no button down (deselects all items, or clears the range when none is selected), and the band goes on at the next move."),
     on(BESIDE, Escape, Keys::held(ALT).free(CMD | SHIFT | CTRL), "Takes the bend or the stretch drawn back, and the press is over. Before the drag has begun it does what Escape does with no button down."),
     on(&[HEAD, ADD_ROW], Escape, Keys::ANY, "Does what Escape does with no button down: deselects all, or clears the range when nothing is selected."),
 ];

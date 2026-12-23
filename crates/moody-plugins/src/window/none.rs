@@ -70,6 +70,10 @@ impl EditorWindow {
         0
     }
 
+    pub fn take_replace(&self) -> Option<String> {
+        None
+    }
+
     pub fn detach(&self) {}
 
     pub fn close(self) {}

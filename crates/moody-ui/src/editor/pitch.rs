@@ -228,7 +228,7 @@ impl App {
 
     /// Finds the pitch of `source` on the analyser's thread, once, when its sound is in:
     /// whether it has been asked for.
-    fn ask_pitch(&mut self, source: SourceId) -> bool {
+    pub(crate) fn ask_pitch(&mut self, source: SourceId) -> bool {
         if self.analyser.pitch_asked(source) {
             return true;
         }

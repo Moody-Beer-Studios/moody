@@ -144,6 +144,10 @@ pub enum Cmd {
         bytes: [u8; 3],
         frames: u32,
     },
+    /// A click sounded from the window, once, on the mix's outputs.
+    TryClick(Arc<Vec<f32>>),
+    /// The test sound: a soft tone on each of the device's outputs in turn, or none.
+    TestSound(bool),
     /// The track the trackpad plays (`midi::track_key`), or 0 for none: it hears the
     /// Trackpad port armed or not.
     Trackpad(u64),
@@ -180,6 +184,7 @@ pub(crate) enum Garbage {
     MidiIn(#[allow(dead_code)] Box<crate::midi::LiveIn>),
     Pool(#[allow(dead_code)] Arc<Workers>),
     Session(#[allow(dead_code)] Arc<crate::ahead::Session>),
+    Click(#[allow(dead_code)] Arc<Vec<f32>>),
 }
 
 /// The stretches of the song an arrangement plays, start and end in seconds, in order
@@ -250,6 +255,30 @@ pub struct Shared {
     /// (`take_mixed`): what each track's `Meter::busy` is a share of.
     mixed: AtomicU64,
     master_busy: AtomicU64,
+    /// The peak of each of the device's outputs, as it was handed over.
+    outs: [AtomicU32; METERED],
+    /// The output's own latency as last stamped, in nanoseconds; 0 before a device said.
+    latency_ns: AtomicU64,
+    /// The test sound is playing.
+    testing: AtomicBool,
+}
+
+/// How many of a device's outputs have a peak of their own.
+pub const METERED: usize = 32;
+
+/// The test sound: how long each output has it, its pitch, its level (-20 dBFS) and how long
+/// it takes to come and to go.
+pub const TEST_SECS: f64 = 0.5;
+const TEST_HZ: f64 = 440.0;
+const TEST_GAIN: f64 = 0.1;
+const TEST_RISE: f64 = 0.03;
+const TEST_FALL: f64 = 0.2;
+
+/// The test sound `t` seconds into its turn on an output.
+fn test_tone(t: f64) -> f32 {
+    let ease = |x: f64| 0.5 - 0.5 * (std::f64::consts::PI * x.clamp(0.0, 1.0)).cos();
+    let shape = ease(t / TEST_RISE) * ease((TEST_SECS - t) / TEST_FALL);
+    (TEST_GAIN * shape * (std::f64::consts::TAU * TEST_HZ * t).sin()) as f32
 }
 
 impl Shared {
@@ -270,6 +299,25 @@ impl Shared {
     /// Left and right output peak since the last call.
     pub fn take_peak(&self) -> [f32; 2] {
         [f32::from_bits(self.peak[0].swap(0, Relaxed)), f32::from_bits(self.peak[1].swap(0, Relaxed))]
+    }
+
+    /// The peak of each of the device's first `channels` outputs since the last call.
+    pub fn take_output_peaks(&self, channels: usize) -> Vec<f32> {
+        self.outs[..channels.min(METERED)].iter().map(|p| f32::from_bits(p.swap(0, Relaxed))).collect()
+    }
+
+    /// The output's own latency in seconds, once a device has said it.
+    pub fn output_latency(&self) -> Option<f64> {
+        Some(self.latency_ns.load(Relaxed)).filter(|ns| *ns > 0).map(|ns| ns as f64 / 1e9)
+    }
+
+    pub fn testing(&self) -> bool {
+        self.testing.load(Relaxed)
+    }
+
+    /// Said when the test sound is asked for, before the audio thread has taken it up.
+    pub(crate) fn set_testing(&self, on: bool) {
+        self.testing.store(on, Relaxed);
     }
 
     /// Seconds of sound mixed, and seconds spent on the master, since the last call.
@@ -377,6 +425,10 @@ pub struct Processor {
     master_gain: f32,
     /// What the instruments get, and which notes they have sounding (`midi.rs`).
     midi: crate::midi::MidiRt,
+    /// The last two clicks sounded from the window, and how much of each has been heard.
+    tried: [Option<(Arc<Vec<f32>>, usize)>; 2],
+    /// Frames into the test sound, while it plays.
+    test: Option<u64>,
     /// Anticipative processing (`ahead.rs`).
     ahead: Ahead,
     /// A start or a seek waiting for the renderer's first blocks.
@@ -572,6 +624,8 @@ impl Processor {
             listen_gain: 1.0,
             master_gain: f32::NAN,
             midi,
+            tried: [None, None],
+            test: None,
             ahead: Ahead::new(Role::Alone),
             held: None,
         };
@@ -924,6 +978,8 @@ impl Processor {
         self.drain_commands();
         self.stand();
         self.settle();
+        self.test = None;
+        self.shared.set_testing(false);
         self.shared.playing.store(false, Relaxed);
         self.shared.pos.store(self.pos().to_bits(), Relaxed);
     }
@@ -932,6 +988,7 @@ impl Processor {
     /// input shares) and the output device's latency, so recordings can be placed.
     pub fn stamp(&mut self, at_ns: u64, latency_ns: u64) {
         self.stamp = Some((at_ns, latency_ns));
+        self.shared.latency_ns.store(latency_ns, Relaxed);
     }
 
     /// Fills an interleaved buffer. Real-time safe.
@@ -1057,12 +1114,20 @@ impl Processor {
                     }
                 }
                 Cmd::Listen(listen) => self.listen = listen,
+                Cmd::TestSound(on) => self.test = on.then_some(0),
                 Cmd::MidiIn(input) => {
                     if let Some(old) = self.midi.set_input(input) {
                         let _ = self.retired.push(Garbage::MidiIn(old));
                     }
                 }
                 Cmd::Try { track, bytes, frames } => self.midi.try_note(track, bytes, frames),
+                Cmd::TryClick(samples) => {
+                    // The one before rings out beside it.
+                    let [last, before] = &mut self.tried;
+                    if let Some((old, _)) = std::mem::replace(before, last.replace((samples, 0))) {
+                        let _ = self.retired.push(Garbage::Click(old));
+                    }
+                }
                 Cmd::Trackpad(track) => self.midi.set_pad(track),
                 Cmd::StopMode(mode) => self.set_stop_mode(mode),
                 Cmd::Ahead(session) => match self.ahead.role {
@@ -1673,6 +1738,7 @@ impl Processor {
             }
             peak = [peak[0].max(here[0]), peak[1].max(here[1])];
             let mut loudest = here[0].max(here[1]);
+            self.play_tried(n);
             self.listen_gain = listen(self.listen, self.listen_gain, &mut self.l[..n], &mut self.r[..n]);
             if mixed {
                 let step = SLEW / self.plan.rate as f32;
@@ -1703,12 +1769,47 @@ impl Processor {
             done += n;
         }
         self.midi.set_clock(None);
+        self.play_test(out, channels);
+        for (c, slot) in self.shared.outs.iter().enumerate().take(channels) {
+            let peak = out.iter().skip(c).step_by(channels).fold(0.0f32, |m, x| m.max(x.abs()));
+            let old = f32::from_bits(slot.load(Relaxed));
+            slot.store(old.max(peak).to_bits(), Relaxed);
+        }
         self.shared.pos.store(self.heard().to_bits(), Relaxed);
         self.shared.playing.store(self.playing, Relaxed);
         self.shared.leg.store(self.leg.map_or(0, |n| n as u64 + 1), Relaxed);
         for (slot, now) in self.shared.peak.iter().zip(peak) {
             let old = f32::from_bits(slot.load(Relaxed));
             slot.store(old.max(now).to_bits(), Relaxed);
+        }
+    }
+
+    /// Adds the test sound to the outputs whose turn it is: past the monitor section, so that
+    /// a muted or quiet monitor does not make an output seem dead.
+    fn play_test(&mut self, out: &mut [f32], channels: usize) {
+        let Some(from) = self.test else { return };
+        let turn = (TEST_SECS * self.plan.rate) as u64;
+        let mut at = from;
+        for frame in out.chunks_exact_mut(channels) {
+            if let Some(x) = frame.get_mut((at / turn) as usize) {
+                *x += test_tone((at % turn) as f64 / self.plan.rate);
+            }
+            at += 1;
+        }
+        self.test = (at < turn * channels as u64).then_some(at);
+        if self.test.is_none() {
+            self.shared.set_testing(false);
+        }
+    }
+
+    /// Adds what is left of the clicks sounded from the window to the mix's outputs.
+    fn play_tried(&mut self, n: usize) {
+        for (samples, at) in self.tried.iter_mut().flatten() {
+            let rest = &samples[*at..];
+            let rest = &rest[..rest.len().min(n)];
+            add(&mut self.l, rest, 1.0);
+            add(&mut self.r, rest, 1.0);
+            *at += rest.len();
         }
     }
 
@@ -2131,6 +2232,7 @@ unsafe fn run_track(index: usize, b: &Block, lane: &mut Lane) -> u64 {
     let kept = b.stems.iter().position(|s| *s == index);
     // SAFETY: the track's own bus, stem and slots, as the caller says.
     let (l, r) = unsafe { Mem::pair(b.mem.buses, index, n) };
+    // SAFETY: the track's own stem, as the caller says.
     let stem = || kept.map(|k| unsafe { Mem::pair(b.mem.stems, k, n) }).map(|(l, r)| (l, r, count));
     l.fill(0.0);
     r.fill(0.0);
@@ -2183,6 +2285,7 @@ unsafe fn run_track(index: usize, b: &Block, lane: &mut Lane) -> u64 {
         let notes = graph.midi[index].and_then(|k| {
             // SAFETY: gathered before the tracks ran, and only read since.
             let got = unsafe { *b.mem.counts.add(k) };
+            // SAFETY: as `got`: `got` events were gathered into this track's own stretch.
             let events = (got != EMPTY).then(|| unsafe { std::slice::from_raw_parts(b.mem.events.add(k * MOST_EVENTS), got) })?;
             Some((track.midi.as_ref()?.instrument?, events, from as u32))
         });
@@ -2716,12 +2819,11 @@ fn play(
             PlanContent::Audio { audio, kernel, offset, reversed, warp, speed, tune } => {
                 (audio, kernel, *offset, *reversed, warp, speed, tune)
             }
-            PlanContent::Click { clicks, sound } => {
+            PlanContent::Click { clicks, tail } => {
                 // The first click still sounding at the block's start.
-                let tail = sound.secs();
                 let first = clicks.partition_point(|c| c.secs + tail <= t0);
                 for click in clicks[first..].iter().take_while(|c| c.secs < t1) {
-                    let samples = if click.accent { &sound.accent } else { &sound.plain };
+                    let samples = &click.samples;
                     let rise = edge.and_then(|e| e.cuts(click.secs));
                     // Sample of the click at block frame 0, counted from the
                     // transport so that block sizes do not move it.
@@ -2750,6 +2852,10 @@ fn play(
         };
         let Some(left) = audio.channels.first().map(|c| &c[..]) else { continue };
         let right = audio.channels.get(1).map(|c| &c[..]);
+        if let Some((warp, made)) = warp.as_ref().and_then(|w| Some((w, w.made()?))) {
+            play_made(warp, made, kernel.as_deref(), base, dir * src_rate / rate, src_rate, (a, b), g, l, r);
+            continue;
+        }
         if let Some(tune) = tune {
             let read = Read { kernel: kernel.as_deref(), left, right, base, step: dir * src_rate / rate };
             play_tuned(tune, warp.as_ref(), speed.as_ref(), &read, src_rate, (a, b), g, l, r);
@@ -2819,13 +2925,14 @@ fn play_warped(
     r: &mut [f32],
 ) {
     let mut hint = 0;
+    let Some(grains) = warp.grains() else { return };
     let direct = |data: &[f32], p: f64| {
         let p = p as isize;
         if p >= 0 && (p as usize) < data.len() { data[p as usize] } else { 0.0 }
     };
     for i in a..b {
         let p = base + i as f64 * step;
-        let Some(read) = warp.grains.at(warp.x(p, src_rate), &mut hint) else { continue };
+        let Some(read) = grains.at(warp.x(p, src_rate), &mut hint) else { continue };
         let (x, y) = match kernel {
             Some(k) => {
                 let (qa, qb) = (warp.frame(p, read.a, src_rate), warp.frame(p, read.b, src_rate));
@@ -2848,6 +2955,38 @@ fn play_warped(
         };
         l[i] += g[i] * x;
         r[i] += g[i] * y;
+    }
+}
+
+/// Adds the frames `a..b` of an item whose stretch was made ahead (`Vocoder`) into `l` and
+/// `r`: read as a source is, from where frame `(base + i * step)` of the item lies in it.
+#[allow(clippy::too_many_arguments)]
+fn play_made(
+    warp: &crate::warp::PlanWarp,
+    made: &moody_dsp::vocoder::Made,
+    kernel: Option<&moody_dsp::resample::Kernel>,
+    base: f64,
+    step: f64,
+    src_rate: f64,
+    (a, b): (usize, usize),
+    g: &[f32],
+    l: &mut [f32],
+    r: &mut [f32],
+) {
+    let Some(left) = made.channels.get(warp.channels.start).map(|c| &c[..]) else { return };
+    let right = (warp.channels.len() > 1).then(|| &made.channels[warp.channels.start + 1][..]);
+    for i in a..b {
+        let p = base + i as f64 * step;
+        let read = |data: &[f32]| match kernel {
+            Some(k) => k.sample(data, warp.made_frame(p, src_rate) - made.from as f64),
+            None => {
+                let q = warp.made_frame(p.round(), src_rate) as i64 - made.from;
+                if q >= 0 { data.get(q as usize).copied().unwrap_or(0.0) } else { 0.0 }
+            }
+        };
+        let x = read(left);
+        l[i] += g[i] * x;
+        r[i] += g[i] * right.map_or(x, read);
     }
 }
 
@@ -2884,7 +3023,7 @@ fn play_tuned(
     for i in a..b {
         let p = base + i as f64 * step;
         let (x, y) = if let Some(warp) = warp {
-            let Some(at) = warp.grains.at(warp.x(p, src_rate), &mut hint) else { continue };
+            let Some(at) = warp.grains().and_then(|g| g.at(warp.x(p, src_rate), &mut hint)) else { continue };
             let p = if kernel.is_some() { p } else { p.round() };
             let (qa, qb) = (warp.frame(p, at.a, src_rate), warp.frame(p, at.b, src_rate));
             let ta = tune.grains.taps(qa, &mut first);

@@ -9,20 +9,41 @@ Change the drawing there, run it on a Mac (for `iconutil`), and commit what it w
 
 | Platform | Packages | Signed |
 |---|---|---|
-| macOS 11+, Apple silicon and Intel | `Moody-X.Y.Z-macos-universal.dmg` | Developer ID, notarised and stapled, when the secrets below are set |
+| macOS 11+, Apple silicon and Intel | `Moody-X.Y.Z-macos-universal.dmg`, `Moody-X.Y.Z-macos-universal.app.tar.gz` (for the updater) | Developer ID, notarised and stapled, when the secrets below are set |
 | Windows 10+, x64 | `Moody-X.Y.Z-windows-x64-setup.exe`, `Moody-X.Y.Z-windows-x64.zip` | no |
 | Linux x86_64, glibc 2.35+ (Ubuntu 22.04, Debian 12, Arch and newer) | `moody_X.Y.Z_amd64.deb`, `moody-X.Y.Z-linux-x86_64.tar.gz` | no (checksums) |
 | Linux ARM64, glibc 2.35+ (Asahi Linux, Raspberry Pi OS 12) | `moody_X.Y.Z_arm64.deb`, `moody-X.Y.Z-linux-aarch64.tar.gz` | no (checksums) |
 
+## Where it happens
+
+Moody is worked on in the open, in [Moody-Beer-Studios/moody](https://github.com/Moody-Beer-Studios/moody):
+its issues, pull requests (CONTRIBUTING.md) and releases. Master is protected by a ruleset
+(Settings → Rules): no force pushes or deleting it, changes only through a pull request, which
+merges once CI's Linux job has passed. `v*` tags are not covered, so a release is still a tag
+pushed from master. The updater asks that repository for
+releases by name (`crates/moody-update/src/release.rs`), so it must keep that name.
+
+The site (`site/`: the landing page and the user docs) goes with each release to a second
+repository, `Moody-Beer-Studios/moody-beer-studios.github.io`, whose main branch Pages serves at
+https://moody-beer-studios.github.io/. `tools/publish-site.sh` commits it there when it changed.
+
 ## Making a release
 
-1. Set the version in `Cargo.toml` (`[workspace.package] version`), and commit.
-2. Tag that commit `vX.Y.Z` and push the tag: `git tag v0.2.0 && git push origin v0.2.0`. A
-   suffix (`v0.2.0-rc.1`) makes a pre-release.
-3. The Release workflow builds everything and makes a **draft** release with the packages and
-   `SHA256SUMS.txt`. A tag that does not match `Cargo.toml` stops it, as do missing Apple
-   secrets: a release is never unsigned on macOS.
-4. Look the draft over on GitHub (Releases), edit the notes, and publish it.
+1. Set the version in `Cargo.toml` (`[workspace.package] version`), give it a section in
+   `CHANGELOG.md` (`## 0.2.0`, then what changed). Check each line of that section against
+   `site/docs`: pull requests bring their own lines, and this is where a missed one is caught
+   before the tag, which the site is published from. Merge once CI is green on Linux, Windows
+   and macOS. This pull request runs on all three; most others ran on Linux alone, so it is
+   where a break elsewhere has to show at the latest.
+2. On master, tag it and push the tag: `git tag -a v0.2.0 -m "Moody 0.2.0" && git push origin
+   v0.2.0`. A suffix (`v0.2.0-rc.1`, `v0.1.0-alpha.4`) makes a pre-release.
+3. The tag starts the Release workflow, which builds everything and makes a **draft** release
+   with the packages and `SHA256SUMS.txt`. A tag that does not match `Cargo.toml` stops it, as
+   do missing Apple secrets: a release is never unsigned on macOS.
+4. Look the draft over on GitHub (Releases), with the version's part of `CHANGELOG.md` as its
+   notes and a `.sig` beside each file the updater takes, and publish it. Copies of Moody that
+   look for new versions find it within a day.
+5. `tools/publish-site.sh v0.2.0`, look it over, then again with `--push`.
 
 The tag is the only push that starts the workflow. A dry run (the same builds, kept for 14 days
 as the run's artifacts, and no release) is run by hand from any branch: `gh workflow run
@@ -30,7 +51,8 @@ release.yml --ref <branch>`, or **Run workflow** on its page.
 
 ## macOS signing
 
-The secrets go in the repository's Settings → Secrets and variables → Actions:
+The secrets go in the organisation's Settings → Secrets and variables → Actions (or the
+repository's):
 
 | Secret | What |
 |---|---|
@@ -63,6 +85,32 @@ loads in a build from `cargo run` but not in the signed app points at those enti
   `moody` (with `~/.local/bin` on the PATH). Both need ALSA (`libasound2`, `alsa-lib`; through
   PipeWire, `pipewire-alsa`) and a desktop with Vulkan or OpenGL.
 
+## Updates
+
+Moody installs its own updates (`crates/moody-update`, the design page's `#updates`). Once a day,
+when the person said yes on the first start, it asks GitHub for the repository's releases
+list, downloads the newest release's file for its platform with its `.sig`, and checks the
+signature against the public key built into it (`crates/moody-update/src/key.hex`). One that does
+not verify is thrown away. The file goes in when Moody quits: the `.app` is swapped on macOS, the
+setup runs silently on Windows (per user, no UAC), and a `~/.local` install is unpacked over on
+Linux; a `.deb`, the disk image or a folder Moody can't write only says that the version is out.
+
+The helper that swaps it must run before Moody quits: Moody waits for its word, and stays open and
+says why without it. On macOS it runs from inside the bundle, because the signature covers
+`Info.plist` and macOS kills a copy of the binary alone (up to 0.1.0-alpha.4, which is why those
+copies can't update themselves on a Mac). `packaging/macos/package.sh` tries a real update on
+the signed app (`moody --try-update FILE`), and fails the build when the app is not replaced.
+`packaging/windows/package.sh` does the same on CI with the setup it made.
+
+The release workflow signs the files with the secret `UPDATE_SIGNING_KEY` and refuses a release
+without it, or with a key that is not `key.hex`'s. The key pair is made once, on a Mac:
+
+1. `tools/update-key.sh` writes the public key into `key.hex` (commit and merge it) and the private
+   key to `~/moody-update-key.pk8`.
+2. `base64 <~/moody-update-key.pk8 | gh secret set UPDATE_SIGNING_KEY -R Moody-Beer-Studios/moody`.
+3. Keep the `.pk8` in a password manager and delete the file. Losing it means a release with a new
+   key, which people install by hand.
+
 ## When something goes wrong
 
 Each run of the window writes a log (`crates/moody-log`): `~/Library/Logs/Moody/moody.log` on
@@ -90,6 +138,4 @@ Organization Tokens. Without it the step says so and the release goes on.
 
 ## Not yet
 
-- An icon: `packaging/moody.svg` is a placeholder, and the macOS and Windows builds have none.
 - An AppImage or Flatpak, a package for Arch, and Windows on ARM.
-- Notice of updates in the app.

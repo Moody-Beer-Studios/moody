@@ -130,6 +130,8 @@ fn settings_is_in_the_application_s_own_menu_and_help_comes_last_with_the_palett
             "keymap.open_file",
             "keymap.from_reaper",
             "keymap.save_reaper_script",
+            "updates.news",
+            "updates.check",
             "feedback.open",
             "logs.show"
         ]
@@ -161,8 +163,8 @@ fn a_right_click_on_an_unselected_item_selects_it_and_opens_the_item_menu() {
     // Titles on the left, keys on the right, and "…" where an argument is wanted.
     let menu = rig.app.context_menu_rect().unwrap();
     let texts = rig.texts_in(menu);
-    assert!(texts.contains(&"Delete items".to_string()) && texts.contains(&"Gain and fades".to_string()), "{texts:?}");
-    assert!(!texts.contains(&"Set fade in…".to_string()), "a submenu's lines show only when it opens: {texts:?}");
+    assert!(texts.contains(&"Delete items".to_string()) && texts.contains(&"Fade in".to_string()), "{texts:?}");
+    assert!(!texts.contains(&"Logarithmic".to_string()), "a submenu's lines show only when it opens: {texts:?}");
     assert_eq!(rig.undo_title(), Some("Import audio".into()), "opening a menu is no edit");
 }
 
@@ -464,7 +466,7 @@ fn no_menu_is_longer_than_a_screen_and_its_submenus_are_one_level_deep() {
         let mut seen = titles(&menu.items);
         for item in &menu.items {
             let moody_ui::MenuItem::Sub { title, items } = item else { continue };
-            assert!((1..=13).contains(&count(items)), "{} › {title} has {} lines", menu.title, count(items));
+            assert!((1..=14).contains(&count(items)), "{} › {title} has {} lines", menu.title, count(items));
             assert!(
                 items.iter().all(|i| !matches!(i, moody_ui::MenuItem::Sub { .. })),
                 "{} › {title} holds a submenu",
@@ -530,7 +532,7 @@ fn the_arrow_keys_open_and_close_a_submenu_and_escape_closes_it_before_the_menu(
     let mut rig = Rig::new("context-sub-keys");
     rig.right_click(rig.at(2.0, 1, 0.6), NONE);
     // The pointer lights the line, without resting there long enough to open it.
-    rig.move_to(rig.menu_row("Gain and fades"), NONE);
+    rig.move_to(rig.menu_row("Fade in"), NONE);
     assert!(rig.app.context_submenu().is_none());
     rig.key(Key::ArrowRight, NONE);
     let sub = rig.app.context_submenu().expect("→ opens the submenu");
@@ -599,8 +601,8 @@ fn a_strips_and_a_takes_menus_have_the_submenus_of_the_headers_and_the_items() {
     rig.wait(1.0);
     rig.right_click(rig.on_lane(2.0, 0, 0.5), NONE);
     let take = top_lines(&rig);
-    assert!(take.contains(&"›Gain and fades".into()) && !take.contains(&"item.set_fade_in".into()), "{take:?}");
-    rig.choose("Set fade in…");
+    assert!(take.contains(&"›Fade in".into()) && !take.contains(&"item.set_fade_in".into()), "{take:?}");
+    rig.choose("Length…");
     assert!(rig.app.context_menu().is_none());
 }
 
@@ -621,13 +623,13 @@ fn typing_in_an_open_menu_filters_it_and_finds_the_lines_of_its_submenus() {
     rig.right_click(rig.at(2.0, 1, 0.6), NONE);
     let whole = rig.app.context_menu_rect().unwrap();
     rig.text("fade");
-    // Best first: the fades of the submenu; a line whose letters only lie scattered comes after.
-    assert_eq!(menu_titles(&rig)[..2], ["Set fade in…", "Set fade out…"], "{:?}", menu_titles(&rig));
+    // Best first: the lines of the fades' submenus, found by the submenu's name.
+    assert_eq!(menu_titles(&rig)[..2], ["Logarithmic", "Equal power"], "{:?}", menu_titles(&rig));
     assert!(!menu_titles(&rig).contains(&"Delete items".to_string()));
     let menu = rig.app.context_menu_rect().unwrap();
     let texts = rig.texts_in(menu);
     assert!(texts.contains(&"fade".to_string()), "the filter shows what was typed: {texts:?}");
-    assert!(texts.contains(&"Gain and fades › Set fade in…".to_string()), "a submenu's line says where it is: {texts:?}");
+    assert!(texts.contains(&"Fade in › Logarithmic".to_string()), "a submenu's line says where it is: {texts:?}");
     assert!(!texts.contains(&"Delete items".to_string()));
     assert_eq!(menu.min, whole.min, "it keeps its top-left corner");
     assert!(menu.width() >= whole.width() && menu.height() < whole.height(), "only its foot moves: {whole:?} {menu:?}");
@@ -636,7 +638,7 @@ fn typing_in_an_open_menu_filters_it_and_finds_the_lines_of_its_submenus() {
     for _ in 0..4 {
         rig.key(Key::Backspace, NONE);
     }
-    assert!(rig.texts_in(whole).contains(&"Gain and fades".to_string()));
+    assert!(rig.texts_in(whole).contains(&"Fade in".to_string()));
     assert_eq!(rig.app.context_menu_rect().unwrap(), whole);
 }
 
@@ -648,8 +650,10 @@ fn initials_find_a_line_as_in_the_palette_and_enter_runs_the_lit_one() {
     // S would split: in an open menu it is typed, and nothing else happens.
     rig.text("sic");
     assert_eq!((rig.app.session().revision(), rig.items(1).len()), (revision, count));
-    // The cursor is not over the item, so the split is greyed: found, but last.
-    assert_eq!(menu_titles(&rig).last().map(String::as_str), Some("Split items at cursor"), "{:?}", menu_titles(&rig));
+    // The cursor is not over the item, and it is stretched automatically already, so both lines
+    // are greyed: found, but last.
+    let titles = menu_titles(&rig);
+    assert!(titles.ends_with(&["Split items at cursor".into(), "Stretch automatically".into()]), "{titles:?}");
     rig.key(Key::Backspace, ALT);
     rig.text("rip");
     assert_eq!(menu_titles(&rig).first().map(String::as_str), Some("Render items in place"), "initials: {:?}", menu_titles(&rig));

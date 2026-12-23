@@ -4,11 +4,16 @@ members = ["crates/*"]
 exclude = ["spikes"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.0-alpha.5"
 edition = "2024"
 license = "GPL-3.0-or-later"
 # Not for crates.io: the crates are Moody's parts, and cargo-deny leaves them out (deny.toml).
 publish = false
+
+# Every crate takes these (`[lints] workspace = true`).
+[workspace.lints.clippy]
+# Each unsafe block says why it is sound, in a `// SAFETY:` comment above it.
+undocumented_unsafe_blocks = "warn"
 
 [workspace.dependencies]
 # Every dependency's version is said here, once; a crate names it with `workspace = true` and
@@ -26,6 +31,7 @@ moody-plugins = { path = "crates/moody-plugins" }
 moody-reaper = { path = "crates/moody-reaper" }
 moody-report = { path = "crates/moody-report" }
 moody-ui = { path = "crates/moody-ui" }
+moody-update = { path = "crates/moody-update" }
 
 assert_no_alloc = "1.1.2"
 blake3 = "1"
@@ -52,6 +58,9 @@ midir = "0.11"
 nam-rs = "0.5.1"
 # The picture of the window that feedback may carry. In the build already, through epaint.
 png = "0.18"
+# Ed25519, to check that an update is Moody's own before it is installed (moody-update). In the
+# build already, under rustls; ISC-style.
+ring = "0.17"
 rtrb = "0.4.1"
 # MP3 renders: a pure Rust encoder (and the decoder that measures what it wrote), Apache-2.0,
 # no dependencies. The same bytes on every machine, so `moody render` matches the window.
@@ -101,12 +110,13 @@ egui_system_font_provider = "0.37.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
 tempfile = "3.27.0"
 
-# macOS otherwise keeps every object file beside the binaries for their debug info: tens of
-# thousands of files in `target/debug/deps`, which a window test lists on its first frame.
-# Packed, with line tables only, backtraces keep their lines and the folder stays small.
+# Line tables only: a panic's backtrace names files and lines. Unpacked: packing is `dsymutil` on
+# macOS, 16 s for each test binary at every link, where compiling the edit takes 4. What stays
+# loose (`*.rcgu.o`, on Linux `*.rcgu.dwo`) piles up beside the binaries, a few hundred files a
+# build with plain cargo (mr-boxington keeps them down); `tools/check.sh` clears it.
 [profile.dev]
 debug = "line-tables-only"
-split-debuginfo = "packed"
+split-debuginfo = "unpacked"
 
 # The tests spend their time in code that is not being changed: decoding and laying out
 # text in the dependencies, and the arithmetic of these three crates. Optimised, the whole

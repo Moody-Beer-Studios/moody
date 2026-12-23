@@ -9,7 +9,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .menu .mq svg { color: var(--faint); flex: none; }
 .menu .mq .caret { width: 1px; height: 13px; background: var(--text); margin-left: -5px; animation: mqblink 1s steps(1) infinite; }
 @keyframes mqblink { 50% { opacity: 0; } }
-.menu .mi.hi { background: var(--line); }
+.menu .mi.hi { background: var(--btn); }
 .menu .mi .in { color: var(--faint); margin-right: -6px; white-space: nowrap; }
 .menu .mi b.m { font-weight: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .menu .mnone { padding: 4px 8px 6px; color: var(--faint); font-size: 11px; }
@@ -92,7 +92,7 @@ function menuFilterDemo(q) {
 }
 Object.assign(DEMOS, {
   menufilter: () => { menuFilterDemo(''); S.msg = 'A right click on an item: type, and the menu narrows to what you typed'; },
-  menufilterfade: () => { menuFilterDemo('fade'); S.msg = 'Typed “fade”: the fades come out of Gain and fades ›, Enter sets the fade in'; },
+  menufilterfade: () => { menuFilterDemo('fade'); S.msg = 'Typed “fade”: the lines of Fade in › and Fade out › come out of their submenus'; },
   menufilterinit: () => { menuFilterDemo('sic'); S.msg = 'Typed “sic”: initials work as in the palette, Split Items at Cursor first'; },
   menufilternone: () => { menuFilterDemo('loop'); S.msg = 'Nothing in this menu matches “loop”: Enter carries it to the palette'; },
 });

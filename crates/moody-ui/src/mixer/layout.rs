@@ -39,11 +39,10 @@ impl App {
             .map(|fx| Rect::from_min_max(pos2(before_master - GAP - self.panel_w(fx), top), pos2(before_master - GAP, bottom)));
         let params = open.zip(column).map(|(fx, rect)| {
             let mut params = self.params_layout(fx, rect);
-            let button = |n: f32| {
-                let centre = pos2(rect.right() - 16.0 - n * 22.0, rect.top() + PARAMS_HEAD * 0.5 + 2.0);
-                Rect::from_center_size(centre, vec2(20.0, 20.0))
-            };
-            (params.close, params.to_window) = (Some(button(0.0)), Some(button(1.0)));
+            let button = |x: f32| Rect::from_center_size(pos2(x, rect.top() + PARAMS_HEAD * 0.5 + 2.0), vec2(20.0, 20.0));
+            let end = rect.right() - 16.0;
+            let (close, to_window) = if self.closes_left() { (rect.left() + 16.0, end) } else { (end, end - 22.0) };
+            (params.close, params.to_window) = (Some(button(close)), Some(button(to_window)));
             params
         });
         // What scrolls stands apart from what does not, past a line.
@@ -124,17 +123,17 @@ impl App {
             &monitor_fx,
             self.mixer.monitor_scroll,
         );
+        let parts = self.line_of(Lower::Mixer, zone);
         let button =
-            |n: f32, w: f32| Rect::from_min_size(pos2(line.left() + n, line.top() + 1.0), vec2(w, crate::panel::BUTTON_H));
+            |n: f32, w: f32| Rect::from_min_size(pos2(parts.own.left() + n, line.top() + 1.0), vec2(w, crate::panel::BUTTON_H));
         let shows = [button(0.0, 52.0), button(55.0, 44.0)];
-        let close = crate::panel::close_rect(line);
         MixerLayout {
             zone,
             grip: self.grip_of(Lower::Mixer, zone),
             line,
             shows,
-            window: crate::panel::window_rect(line),
-            close,
+            window: parts.window,
+            close: parts.close,
             area,
             strips,
             groups,

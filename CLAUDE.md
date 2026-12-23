@@ -80,6 +80,25 @@ from the list.
   assert, the mock's state that shows it).
 - Where `details/<id>.md` and the app disagree, say so in the report instead of picking one.
 
+## The user docs
+
+`site/docs/` is what people who use Moody read: a page per job, published with each release.
+**A change that someone using Moody would notice updates these pages in the same pull request**:
+a new feature, a changed key, menu line, setting or default, something removed, a limit that is
+gone. A change that needs none (inside the code, a fix that makes the app do what the docs
+already say) says so in the pull request in one line.
+
+- Search all the pages for what changed (`grep -rn … site/`), not only the page you would
+  expect: a sentence that is now wrong is worse than one that is missing.
+- Write short and plain, in Beer's first person where someone speaks, with the names the app
+  shows. Describe what is built, never a proposal.
+- `tools/site.sh` makes the pictures in `site/img` and the tables in `keys.html` from the app: run
+  it when a key, a gesture or something in a picture changed, and look at what it wrote. The
+  live windows are a copy of the design page's mock (`site/demo/README.md`).
+- Look at the page (`python3 -m http.server -d site 8000`).
+- The site is published from the release's commit (`docs/RELEASING.md`), so master's pages may
+  describe what the next release brings.
+
 ## Tests
 
 `tools/check.sh` runs what runs before every commit: `cargo fmt --all --check`, `cargo deny
@@ -89,12 +108,16 @@ clippy --workspace --all-targets`, and prints only the failures, the warnings an
 `tools/check.sh --quick moody-ui` tests and lints one crate. `--verbose` also prints each step's
 output and how long it took (CI's `verbose` input, for a manual run).
 
-CI (`.github/workflows/ci.yml`) never starts on its own: no push, branch or pull request runs
-it, because the minutes are limited and there are many pull requests. `tools/check.sh` run
-locally is the check; with it clean, merge. Start CI by hand only when another platform really
-must be seen (Windows, or macOS with `-f macos=true`): `gh workflow run ci.yml --ref <branch>`,
-or where only `gh api` works, `gh api -X POST repos/berendkleinhaneveld/moody/actions/workflows/ci.yml/dispatches
--f ref=<branch> -f 'inputs[macos]=true'`.
+CI (`.github/workflows/ci.yml`) runs that on every push to master, on Linux, Windows and macOS,
+and on every pull request, on Linux. A pull request also gets Windows or macOS where its change
+can well behave differently there: `tools/ci-systems.sh origin/master` says which, and holds the
+lists. Only Linux has to pass to merge, but wait for the others where they run: they were asked
+for with reason. When a change may differ there in a way the script cannot see (paths and their
+slashes, a new symbol character, which Windows may have no font for), start all three by hand:
+`gh workflow run ci.yml --ref <branch>`, or where only `gh api` works, `gh api -X POST
+repos/Moody-Beer-Studios/moody/actions/workflows/ci.yml/dispatches -f ref=<branch>`.
+A red run on master is for whoever's merge broke it to fix, before the next release.
+Master takes changes only through a pull request, never a push or a force push (a ruleset).
 The Release workflow starts only on a `v*` tag or by hand (`docs/RELEASING.md`).
 
 Each crate's integration tests are one binary, `tests/it/`: `main.rs` declares each file
@@ -134,9 +157,10 @@ The dev profile optimises the dependencies and `moody-dsp`, `moody-engine` and
 any of them in a debugger, build without: `--config tools/debug.toml` on any cargo command,
 `tools/check.sh --debug`, or the `debug` input of the CI workflow.
 
-The dev profile packs debug info (see `Cargo.toml`): loose object files once filled
-`target/debug/deps` until window tests timed out with "the audio never finished loading".
-`tools/check.sh` says when the folder has grown too big again.
+The dev profile leaves debug info unpacked (see `Cargo.toml`): packing took most of a rebuild
+on macOS. The loose files pile up with every build, and once filled `target/debug/deps` until
+window tests timed out with "the audio never finished loading": `tools/check.sh` clears them
+past 20 000, and says when the folder has grown too big otherwise.
 
 ## The pointer and the table of gestures
 
@@ -264,8 +288,8 @@ files to listen to. `cargo test -p moody-engine --test it listen::` writes them 
   test's process: one that crashes takes the run with it. The app hosts each in a helper
   process of its own (`MOODY_PLUGIN_HOST=process` for its own process).
 - No new dependencies or installs without asking. A dependency must pass `cargo deny check
-  licenses` (`deny.toml`): Moody may yet be closed source, so copyleft (GPL, LGPL, MPL) is
-  not taken. After a change to Cargo.lock, `tools/licences.sh` writes the About window's
+  licenses` (`deny.toml`): Moody is GPL-3.0-or-later, contributions too, but its
+  dependencies stay permissive: copyleft (GPL, LGPL, MPL) is not taken. After a change to Cargo.lock, `tools/licences.sh` writes the About window's
   notices again (`tools/check.sh` says when they are stale; it needs cargo-deny, and the
   script cargo-about).
 - Every dependency's version, and the reason it is taken, is said once, in the root
@@ -273,6 +297,8 @@ files to listen to. `cargo test -p moody-engine --test it listen::` writes them 
   `dep.workspace = true`, or `dep = { workspace = true, features = [..] }` for features of its
   own; never a version or a path in a crate's `Cargo.toml`.
 - Do not edit `docs/OBSERVATIONS.md`.
+- This repository is public (Moody-Beer-Studios/moody): write nothing here that may not be read
+  by anyone. Outside pull requests are welcome (CONTRIBUTING.md) and are merged like any other.
 - Commit messages end with a `Co-Authored-By:` line for the model that wrote the change. A
   subagent working under a Fable orchestrator uses `Co-Authored-By: Claude Fable 5.2
   <noreply@anthropic.com>`; an agent working on its own uses its own model's line.

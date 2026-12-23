@@ -1,15 +1,21 @@
 //! Drawing the timeline, one layer at a time and bottom to top: `App::draw` is the order.
 //! Nothing here changes any state.
 
+use super::bend::{Curve, Dot, On, cross_dot};
 use super::wave::thin_clicks;
 use super::{Frame, Pointed, Press, Zone, zone_rect};
-use crate::app::App;
+use crate::app::{App, InputChoice};
 use crate::kit::font;
 use crate::takes::{Canvas, Row};
 use crate::theme::{ITEM_R, ITEM_STRIP, ITEM_STRIP_FROM, tint};
 use eframe::egui::{self, Align2, Color32, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use moody_model::{Content, Cut, Fade, Item, TempoMap, Track};
 use std::path::Path;
+
+/// The middle of the bar numbers in the ruler, from its top: clear of the range's band.
+const NUMBERS_Y: f32 = 5.5;
+/// The least room between two short marks in the ruler, in points.
+const MARKS_APART: f64 = 8.0;
 
 /// A click region's body, at rest and selected: a breath of the track's colour.
 const CLICK_BODY: f32 = 0.08;
@@ -75,6 +81,10 @@ pub(super) struct TrackRow<'a> {
     pub(super) y1: f32,
 }
 
+type FadesDrawn = (Rect, [Fade; 2], [bool; 2], [bool; 2], moody_model::ItemId);
+/// The dot of a crossfade: whose, how long it is, and the dot.
+type CrossDot = (On, f64, Dot);
+
 /// What the rows leave to be drawn over all of them.
 #[derive(Default)]
 pub(super) struct Later {
@@ -82,8 +92,10 @@ pub(super) struct Later {
     mesh: Mesh,
     /// The item under the pointer or being dragged, whose zone lights up.
     hot: Option<(Rect, Item)>,
-    /// The fades to draw over the waveforms: where, what, and which handle is lit.
-    fades: Vec<(Rect, [Fade; 2], [bool; 2])>,
+    /// The fades to draw over the waveforms: where, what, which handle is lit, and which a menu is open on.
+    fades: Vec<FadesDrawn>,
+    /// The dots of the crossfades under the pointer or held, over the waveforms.
+    bends: Vec<CrossDot>,
     /// The names of items, drawn after the waveforms so that no waveform covers them:
     /// the item's rect to clip to, where the text starts, the text, its colour and the
     /// item's own colour to put behind it.
@@ -129,6 +141,7 @@ impl App {
         }
         self.draw_names(&d, later.names);
         self.draw_item_fades(&d, later.fades);
+        self.draw_cross_dots(&d, later.bends);
         self.draw_lit_cut(&d, later.cut);
         self.draw_split_line(&d);
         // The range: a quiet band over the lanes, and in the ruler a band between two
@@ -147,8 +160,6 @@ impl App {
         self.draw_playhead(&d);
         self.draw_borders(&d);
         self.draw_pinned(painter, f);
-        // The edge is the foot's last points too: the foot is not lit under it.
-        self.draw_foot(painter, f.hover.filter(|p| !self.edge_at(lanes, *p)));
         self.draw_header_edge(painter, f);
         self.draw_input_menu(&d);
     }
@@ -196,7 +207,7 @@ impl App {
         }
     }
 
-    /// The bar lines with their numbers in the ruler, and the snap grid's lines between.
+    /// The bar lines with their numbers and marks in the ruler, and the snap grid's lines between.
     fn draw_grid(&self, d: &Paint) {
         let (rect, lanes, tempo, pps) = (d.f.rect, d.f.lanes, &d.tempo, d.pps);
         let first_bar = tempo.bar_at_secs(d.t_left.max(0.0)) as u32;
@@ -215,16 +226,18 @@ impl App {
             let x = d.to_x(t).round();
             d.lane_clip.line_segment([pos2(x, lanes.top()), pos2(x, lanes.bottom())], Stroke::new(1.0, self.theme.bar_line));
             let number = d.ruler_clip.text(
-                pos2(x + 4.0, rect.top() + 8.0),
-                Align2::LEFT_TOP,
+                pos2(x + 3.0, rect.top() + NUMBERS_Y),
+                Align2::LEFT_CENTER,
                 format!("{}", n + 1),
                 font.clone(),
                 self.theme.dim,
             );
             numbers.push((n, number.right()));
+            self.draw_ruler_mark(d, x, 2.0);
             n += step;
             t = tempo.bar_start_secs(n);
         }
+        self.draw_short_marks(d, first_bar, step, bar);
         self.draw_hidden_changes(d, &numbers);
         // The grid starts again at every bar line, as `place` does.
         let grid = self.snap_grid();
@@ -245,6 +258,44 @@ impl App {
                 }
                 n += 1;
             }
+        }
+    }
+
+    /// A mark in the ruler from `top` down to where the range's band begins.
+    fn draw_ruler_mark(&self, d: &Paint, x: f32, top: f32) {
+        let y = d.f.rect.top();
+        let mark = Rect::from_min_max(pos2(x, y + top), pos2(x + 1.0, y + super::BAND_TOP));
+        d.ruler_clip.rect_filled(mark, 0.0, self.theme.bar_line);
+    }
+
+    /// The short marks between the numbered bars: the other bars or, where every bar has
+    /// its number, the beats. Marks too close to tell apart are thinned out.
+    fn draw_short_marks(&self, d: &Paint, first_bar: u32, step: u32, bar_secs: f64) {
+        let tempo = &d.tempo;
+        if step > 1 {
+            let mut every = 1;
+            while every as f64 * bar_secs * d.pps < MARKS_APART {
+                every *= 2;
+            }
+            let mut n = first_bar / every * every;
+            while tempo.bar_start_secs(n) < d.t_right {
+                if !n.is_multiple_of(step) {
+                    self.draw_ruler_mark(d, d.to_x(tempo.bar_start_secs(n)).round(), 6.0);
+                }
+                n += every;
+            }
+            return;
+        }
+        let mut n = first_bar;
+        while tempo.bar_start_secs(n) < d.t_right {
+            let signature = tempo.signature_at_bar(n);
+            let (start, beat) = (tempo.beat_of_bar(n), signature.bar_beats() / signature.beats_per_bar as f64);
+            if (tempo.secs_at(start + beat) - tempo.secs_at(start)) * d.pps >= MARKS_APART {
+                for k in 1..signature.beats_per_bar {
+                    self.draw_ruler_mark(d, d.to_x(tempo.secs_at(start + k as f64 * beat)).round(), 6.0);
+                }
+            }
+            n += 1;
         }
     }
 
@@ -272,7 +323,7 @@ impl App {
         }
         marks.sort_by(|a, b| a.0.total_cmp(&b.0));
         let font = FontId::monospace(9.0);
-        let top = d.f.rect.top() + 8.5;
+        let y = d.f.rect.top() + NUMBERS_Y;
         let mut at = 0;
         while at < marks.len() {
             // Changes at one time are written together.
@@ -283,8 +334,8 @@ impl App {
             let x = d.to_x(secs).round();
             let bar = tempo.bar_at_secs(secs);
             let numbered = numbers.iter().find(|(n, _)| (*n as f64 - bar).abs() < 1e-6).map(|(_, right)| *right + 5.0);
-            let pos = pos2(numbered.unwrap_or(x + 4.0), top);
-            d.ruler_clip.text(pos, Align2::LEFT_TOP, together.join(" "), font.clone(), self.theme.accent);
+            let pos = pos2(numbered.unwrap_or(x + 4.0), y);
+            d.ruler_clip.text(pos, Align2::LEFT_CENTER, together.join(" "), font.clone(), self.theme.accent);
         }
     }
 
@@ -319,7 +370,7 @@ impl App {
         let whole = t;
         let t = &TrackRow { y0: t.y0 + super::overview::own_drop(t.track), ..*t };
         self.draw_items(d, t, later);
-        let fades_of = |id| t.track.items().find(|i| i.id == id).map(|i| (i.fade_in, i.fade_out));
+        let fades_of = |id| t.track.items().find(|i| i.id == id).map(|i| self.fades_seen(i).into());
         if !t.track.has_takes() {
             for x in super::zones::shown_crossfades(t.track) {
                 let (Some((_, out)), Some((into, _))) = (fades_of(x.earlier), fades_of(x.later)) else { continue };
@@ -330,7 +381,13 @@ impl App {
                     _ => None,
                 });
                 let span = (d.to_x(x.start), d.to_x(x.end));
-                self.draw_crossfade(&d.lane_clip, [out, into], span, (t.y0 + 2.0, t.y1 - 3.0), held || over.is_some(), zone);
+                let on = On::Cross { earlier: x.earlier, later: x.later };
+                let hot = held || over.is_some() || self.bend_lit(d, on) || self.fade_peeked(x.earlier, false);
+                let y = (t.y0 + 2.0, t.y1 - 3.0);
+                self.draw_crossfade(&d.lane_clip, [out, into], span, y, hot, zone);
+                if hot && !held {
+                    later.bends.extend(cross_dot([out, into], span, y).map(|dot| (on, x.end - x.start, dot)));
+                }
             }
         } else {
             self.draw_cuts(d, t, later);
@@ -410,7 +467,7 @@ impl App {
     /// held is left in `later` to be lit over the waveforms.
     fn draw_cuts(&self, d: &Paint, t: &TrackRow, later: &mut Later) {
         let lit = d.z.cut;
-        let fades_of = |id| t.track.items().find(|i| i.id == id).map(|i| (i.fade_in, i.fade_out));
+        let fades_of = |id| t.track.items().find(|i| i.id == id).map(|i| self.fades_seen(i).into());
         let same = |a: &Cut, b: &Cut| a.left == b.left && a.right == b.right;
         // The cuts are of what plays, which a lane heard alone has taken the place of.
         let cuts = if self.alone_on(t.track).is_some() { Vec::new() } else { t.track.cuts() };
@@ -419,7 +476,13 @@ impl App {
             if cut.fade > 0.0 {
                 let (Some((_, out)), Some((into, _))) = (fades_of(cut.left), fades_of(cut.right)) else { continue };
                 let span = (d.to_x(cut.at - cut.fade * 0.5), d.to_x(cut.at + cut.fade * 0.5));
-                self.draw_crossfade(&d.lane_clip, [out, into], span, (t.y0 + 2.0, t.y1 - 3.0), hot, None);
+                let y = (t.y0 + 2.0, t.y1 - 3.0);
+                let on = On::Cross { earlier: cut.left, later: cut.right };
+                let hot = hot || self.bend_lit(d, on);
+                self.draw_crossfade(&d.lane_clip, [out, into], span, y, hot, None);
+                if hot && !matches!(self.press, Press::Cut { .. }) {
+                    later.bends.extend(cross_dot([out, into], span, y).map(|dot| (on, cut.fade, dot)));
+                }
             }
             if hot {
                 let foot = t.y1 + t.place.lane_top(t.place.lanes.len()) - t.place.lane_top(0);
@@ -564,8 +627,10 @@ impl App {
             if !(track.has_takes() && later.fades.iter().any(|(fr, ..)| *fr == wr)) {
                 later.fades.push((
                     wr,
-                    [whole.fade_in, whole.fade_out],
+                    self.fades_seen(whole),
                     [zone == Some(Zone::FadeIn), zone == Some(Zone::FadeOut)],
+                    [true, false].map(|inward| self.fade_peeked(whole.id, inward)),
+                    whole.id,
                 ));
             }
         }
@@ -653,6 +718,12 @@ impl App {
                 0.0 => label,
                 st => format!("{label} · {st:+.2} st"),
             };
+            // What it is stretched as, where that is heard and is not the usual.
+            let stretched = (!item.warp.is_empty() && !item.varispeed) || item.transpose != 0.0;
+            let label = match self.stretched_as(item) {
+                Some(mode) if stretched && !mode.is_general() => format!("{label} · {}", mode.name()),
+                _ => label,
+            };
             // Its sung notes changed (16a): said, as warped is.
             let label = if item.pitch.is_empty() { label } else { format!("{label} · tuned") };
             let label = label.trim_start_matches(" · ").to_string();
@@ -728,10 +799,57 @@ impl App {
     }
 
     /// The fades of items.
-    fn draw_item_fades(&self, d: &Paint, fades: Vec<(Rect, [Fade; 2], [bool; 2])>) {
+    fn draw_item_fades(&self, d: &Paint, fades: Vec<FadesDrawn>) {
         let lanes = d.f.lanes;
-        for (r, pair, lit) in fades {
-            self.draw_fades(&d.lane_clip, r, pair, lit, d.f.hover, (lanes.left(), lanes.right()));
+        // The dots give way to a menu's preview, to a crossfade over them, and to other drags.
+        let free = matches!(self.press, Press::None) && self.peek().is_none();
+        let free = free && d.f.hits.crossfade.is_none() && d.f.hits.cut.is_none();
+        for (r, pair, lit, open, id) in fades {
+            let bends = [true, false].map(|inward| self.bend_lit(d, On::Fade { item: id, inward }));
+            let shown = [lit[0] || bends[0], lit[1] || bends[1]];
+            self.draw_fades(
+                &d.lane_clip,
+                r,
+                pair,
+                (lit, [open[0] || bends[0], open[1] || bends[1]]),
+                d.f.hover,
+                (lanes.left(), lanes.right()),
+            );
+            let over = self.fades_shown(r, pair, shown, d.f.hover);
+            for (n, fade) in pair.into_iter().enumerate() {
+                if !(bends[n] || (free && over[n])) {
+                    continue;
+                }
+                if let Some(dot) = self.fade_dot(fade, n == 0, r) {
+                    dot.draw(&d.lane_clip, &self.theme, bends[n]);
+                    if bends[n] {
+                        self.draw_fade_label(&d.lane_clip, r, &fade, n == 0, lanes);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The dots of the crossfades under the pointer, the one a press takes lit, with a label.
+    fn draw_cross_dots(&self, d: &Paint, bends: Vec<CrossDot>) {
+        if self.peek().is_some() {
+            return;
+        }
+        for (on, secs, dot) in bends {
+            let lit = self.bend_lit(d, on);
+            dot.draw(&d.lane_clip, &self.theme, lit);
+            if let (true, Curve::Cross([out, _])) = (lit, dot.curve) {
+                self.draw_label(&d.lane_clip, &out, secs, dot.at.x + 12.0, true, dot.area, d.f.lanes);
+            }
+        }
+    }
+
+    /// Whether the pointer is on that dot, or holds it.
+    fn bend_lit(&self, d: &Paint, on: On) -> bool {
+        match &self.press {
+            Press::Bend { on: held, .. } => *held == on,
+            Press::None => d.f.hits.bend.is_some_and(|(under, _)| under == on),
+            _ => false,
         }
     }
 
@@ -755,6 +873,11 @@ impl App {
             let y0 = r.top();
             if let Some(lit) = zone_rect(zone, *r) {
                 d.lane_clip.rect_filled(lit, 2.0, self.theme.lit);
+            }
+            if matches!(zone, Zone::FadeIn | Zone::FadeOut) {
+                let inward = zone == Zone::FadeIn;
+                let fade = if inward { item.fade_in } else { item.fade_out };
+                self.draw_fade_label(&d.lane_clip, *r, &fade, inward, d.f.lanes);
             }
             if d.z.dragged_zone == Some(Zone::Gain) {
                 d.lane_clip.text(
@@ -788,7 +911,7 @@ impl App {
         if px >= lanes.left() {
             painter.line_segment([pos2(px, rect.top()), pos2(px, rect.bottom())], Stroke::new(1.0, self.theme.accent));
             painter.add(Shape::convex_polygon(
-                vec![pos2(px - 5.0, rect.top()), pos2(px + 6.0, rect.top()), pos2(px + 0.5, rect.top() + 9.0)],
+                vec![pos2(px - 5.0, rect.top()), pos2(px + 5.0, rect.top()), pos2(px, rect.top() + 7.0)],
                 self.theme.accent,
                 Stroke::NONE,
             ));
@@ -806,30 +929,56 @@ impl App {
             .line_segment([pos2(rect.left(), lanes.top()), pos2(rect.right(), lanes.top())], Stroke::new(1.0, self.theme.line));
     }
 
-    /// The menu of inputs, over everything else.
+    /// The menu of inputs, over everything else: a menu as the others, what the track has
+    /// ticked at its right.
     fn draw_input_menu(&self, d: &Paint) {
-        let painter = d.painter;
-        let menu = self.input_menu_rows(d.f.rect);
-        if let (Some(open), Some((first, _)), Some((last, _))) = (&self.input_menu, menu.first(), menu.last()) {
-            let track = self.session.project().track(open.track);
-            let current = track.map(App::input_now);
-            let frame = Rect::from_min_max(first.min, last.max).expand(3.0);
-            crate::kit::menu::frame(painter, &self.theme, frame);
-            for (row, input) in &menu {
-                if d.f.hover.is_some_and(|p| row.contains(p)) {
-                    crate::kit::menu::lit(painter, &self.theme, *row);
+        use crate::kit::menu;
+        let (painter, t) = (d.painter, &self.theme);
+        let rows = self.input_menu_rows(d.f.rect);
+        let (Some(open), Some((first, _)), Some((last, _))) = (&self.input_menu, rows.first(), rows.last()) else { return };
+        let track = self.session.project().track(open.track);
+        let current = track.map(App::input_now);
+        menu::frame(painter, t, Rect::from_min_max(first.min, last.max).expand2(egui::vec2(0.0, menu::PAD)));
+        for (row, input) in &rows {
+            let (left, right) = (row.left() + menu::TEXT_PAD, row.right() - menu::TEXT_PAD);
+            let at_end = |says: &str| {
+                let font = FontId::monospace(menu::KEY_FONT);
+                painter.text(pos2(right, row.center().y), Align2::RIGHT_CENTER, says, font, t.faint)
+            };
+            match input {
+                InputChoice::Heading(says) => {
+                    menu::heading(painter, t, *row, says);
+                    continue;
                 }
-                let name = self.input_choice_label(input);
-                let now = current.as_ref() == Some(input) || track.is_some_and(|t| self.midi_menu_current(t, input));
-                let colour = if now { self.theme.accent } else { self.theme.text };
-                painter.text(
-                    pos2(row.left() + 8.0, row.center().y),
-                    Align2::LEFT_CENTER,
-                    name,
-                    FontId::proportional(11.0),
-                    colour,
-                );
+                InputChoice::Separator => {
+                    menu::separator(painter, t, *row);
+                    continue;
+                }
+                _ if d.f.hover.is_some_and(|p| row.contains(p)) => menu::lit(painter, t, *row),
+                _ => {}
             }
+            let font = FontId::proportional(menu::TITLE_FONT);
+            if let InputChoice::Away(why) = input {
+                let name = current.as_ref().map(|now| self.input_choice_label(now)).unwrap_or_default();
+                let drawn = painter.text(pos2(left, row.center().y), Align2::LEFT_CENTER, name, font, t.armed);
+                let y = drawn.center().y.round() + 0.5;
+                painter.line_segment([pos2(drawn.left(), y), pos2(drawn.right(), y)], Stroke::new(1.0, t.armed));
+                at_end(match why {
+                    crate::inputs::Away::Channel { .. } => "not on this device ✓",
+                    crate::inputs::Away::Shut(_) => "not available ✓",
+                    _ => "not connected ✓",
+                });
+                continue;
+            }
+            let now = current.as_ref() == Some(input) || track.is_some_and(|t| self.midi_menu_current(t, input));
+            let note = match input {
+                InputChoice::Device(_, inputs) => crate::inputs::count(*inputs),
+                _ if now => "✓".into(),
+                _ => String::new(),
+            };
+            let room = at_end(&note).left() - 8.0 - left;
+            let name = crate::scroll::fitted(painter, self.input_choice_label(input), font, t.text, room);
+            painter.galley(pos2(left, row.center().y - name.size().y * 0.5), name, t.text);
         }
     }
 }

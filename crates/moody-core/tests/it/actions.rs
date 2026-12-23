@@ -580,6 +580,8 @@ fn actions_can_be_found_under_other_names() {
         "track.toggle_folded",
         "item.duplicate_to",
         "click.set_pattern",
+        "click.spread_bar",
+        "click.reset_pitches",
     ] {
         assert!(!session.action(id).unwrap().also.is_empty(), "{id}");
     }
@@ -940,6 +942,19 @@ fn click_toggle_adds_a_click_track_at_the_top_and_then_mutes_it() {
 }
 
 #[test]
+fn a_click_track_can_be_added_off_and_only_once() {
+    let mut f = fixture();
+    f.s.run("click.add_track", Value::Null).unwrap();
+    assert!(click_track(&f.s).unwrap().props.mute);
+    assert!(matches!(f.s.run("click.add_track", Value::Null), Err(Error::Refused(_))));
+    f.s.run("click.toggle", Value::Null).unwrap();
+    assert!(!click_track(&f.s).unwrap().props.mute, "turned on, not added again");
+    f.s.undo();
+    f.s.undo();
+    assert!(click_track(&f.s).is_none());
+}
+
+#[test]
 fn a_tracks_monitor_is_switched_only_while_it_is_armed_and_goes_off_when_it_is_disarmed() {
     let mut f = fixture();
     let on = |s: &Session, id| (s.project().track(id).unwrap().props.armed, s.project().track(id).unwrap().props.monitor);
@@ -1039,7 +1054,8 @@ fn click_regions_are_added_at_the_cursor_bar_and_get_patterns() {
     assert!(matches!(f.s.run("click.add_region", json!({ "bars": 0.5 })), Err(Error::Refused(_))));
 
     f.s.run("click.set_pattern", json!({ "subdivision": 2, "sound": "rim", "accents": "1, 0.2,0.5" })).unwrap();
-    let pattern = ClickPattern { subdivision: 2, accents: vec![1.0, 0.2, 0.5], sound: ClickSound::Rim, bars: vec![] };
+    let pattern =
+        ClickPattern { subdivision: 2, accents: vec![1.0, 0.2, 0.5], pitches: vec![], sound: ClickSound::Rim, bars: vec![] };
     let second = f.s.view().selection.items.iter().next().copied().unwrap();
     assert_eq!(item(&f.s, second).click_pattern(), Some(&pattern));
     assert_eq!(item(&f.s, placed.id).click_pattern(), Some(&ClickPattern::default()), "only the selection changes");
@@ -1129,6 +1145,45 @@ fn a_bar_of_a_click_region_gets_its_own_pattern_as_one_undo_step_and_gives_it_ba
     assert_eq!(item(&f.s, id).click_pattern().unwrap().bars.iter().map(|b| b.bar).collect::<Vec<_>>(), [2]);
     f.s.undo();
     assert_eq!(item(&f.s, id).click_pattern().unwrap().bars.len(), 2, "undone");
+}
+
+#[test]
+fn the_clicks_of_a_bar_are_pitched_one_by_one_and_a_bar_is_spread_over_the_region() {
+    let mut f = fixture();
+    f.s.view_mut().selection.tracks = [f.second].into();
+    f.s.run("click.add_region", json!({ "bars": 4 })).unwrap();
+    let id = *f.s.view().selection.items.iter().next().unwrap();
+    let pitches = |s: &Session, bar: u32| item(s, id).click_pattern().unwrap().bar_pitches(bar, 4);
+    f.s.run("click.set_bar", json!({ "at_bar": 2, "pitches": "12, -, -5" })).unwrap();
+    assert_eq!(pitches(&f.s, 1), [Some(12), None, Some(-5), None]);
+    assert_eq!(pitches(&f.s, 0), [None; 4]);
+    // Its levels change: the pitches stay. Split in two: the beats keep theirs.
+    f.s.run("click.set_bar", json!({ "at_bar": 2, "levels": "1, 1, 1, 1" })).unwrap();
+    assert_eq!(pitches(&f.s, 1), [Some(12), None, Some(-5), None]);
+    f.s.run("click.set_bar", json!({ "at_bar": 2, "subdivision": 2 })).unwrap();
+    assert_eq!(pitches(&f.s, 1), [Some(12), None, None, None, Some(-5), None, None, None]);
+
+    // Spread over the region, but for a bar of its own.
+    f.s.run("click.set_bar", json!({ "at_bar": 4, "levels": "1, 0, 0, 0" })).unwrap();
+    f.s.run("click.spread_bar", json!({ "at_bar": 2 })).unwrap();
+    assert_eq!(f.s.undo_title(), Some("Every bar like this one"));
+    let pattern = item(&f.s, id).click_pattern().unwrap().clone();
+    assert_eq!((pattern.subdivision, pattern.bars.len()), (2, 1));
+    assert_eq!(pitches(&f.s, 0)[4], Some(-5));
+    assert_eq!(pitches(&f.s, 3), [None; 4]);
+    // A bar edited by its levels keeps the pitches it played, and gives them away alone.
+    f.s.run("click.set_bar", json!({ "at_bar": 1, "levels": "0.6" })).unwrap();
+    assert_eq!(pitches(&f.s, 0)[0], Some(12));
+    f.s.run("click.reset_pitches", json!({ "at_bar": 1 })).unwrap();
+    assert_eq!(pitches(&f.s, 0), [None; 8]);
+    assert_eq!(item(&f.s, id).click_pattern().unwrap().bar_levels(0, 4).1[0], 0.6);
+    // The region's sound changes: its pitches stay.
+    f.s.run("click.set_pattern", json!({ "subdivision": 2, "sound": "rim" })).unwrap();
+    assert_eq!(pitches(&f.s, 1)[0], Some(12));
+
+    for bad in ["13", "1.5", "x", "0,0,0,0,0,0,0,0,0"] {
+        assert!(matches!(f.s.run("click.set_bar", json!({ "at_bar": 1, "pitches": bad })), Err(Error::Refused(_))), "{bad}");
+    }
 }
 
 #[test]
@@ -1386,7 +1441,24 @@ fn a_split_leaves_the_later_piece_selected_and_the_items_not_cut_as_they_were() 
 }
 
 #[test]
-fn a_fade_that_gets_its_first_length_is_logarithmic_and_one_that_has_one_keeps_its_shape() {
+fn a_fade_set_without_a_length_keeps_the_one_it_has() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.item]);
+    f.s.run("item.set_fade_in", json!({ "shape": "linear" })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_in, Fade { len: 0.5, shape: FadeShape::Linear, ..Default::default() });
+    f.s.run("item.set_fade_in", json!({ "bend": 0.25 })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_in, Fade { len: 0.5, shape: FadeShape::Linear, bend: 0.25 });
+    // Nothing given, or no fade there to shape, is refused in words.
+    assert!(f.s.run("item.set_fade_in", Value::Null).is_err());
+    f.s.run("item.set_fade_in", json!({ "seconds": 0.0 })).unwrap();
+    let before = item(&f.s, f.item);
+    let Err(Error::Refused(why)) = f.s.run("item.set_fade_in", json!({ "shape": "s_curve" })) else { panic!("not refused") };
+    assert!(why.contains("no length"), "{why}");
+    assert_eq!(item(&f.s, f.item), before);
+}
+
+#[test]
+fn a_fade_that_gets_its_first_length_is_linear_and_one_that_has_one_keeps_its_shape() {
     let mut f = fixture();
     // The fixture's item has fades of 0.5 s in the shape files had before there was a choice.
     select(&mut f.s, &[f.item]);
@@ -1396,11 +1468,11 @@ fn a_fade_that_gets_its_first_length_is_logarithmic_and_one_that_has_one_keeps_i
     f.s.run("item.set_fade_in", json!({ "seconds": 0.75 })).unwrap();
     assert_eq!(
         item(&f.s, f.item).fade_in,
-        Fade { len: 0.75, shape: FadeShape::Logarithmic, ..Default::default() },
+        Fade { len: 0.75, shape: FadeShape::Linear, ..Default::default() },
         "a new fade takes the default"
     );
-    f.s.run("item.set_fade_out", json!({ "seconds": 1.0, "shape": "linear" })).unwrap();
-    assert_eq!(item(&f.s, f.item).fade_out, Fade { len: 1.0, shape: FadeShape::Linear, ..Default::default() });
+    f.s.run("item.set_fade_out", json!({ "seconds": 1.0, "shape": "s_curve" })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_out, Fade { len: 1.0, shape: FadeShape::SCurve, ..Default::default() });
     f.s.run("item.set_fade_out", json!({ "seconds": 2.0, "shape": "logarithmic" })).unwrap();
     f.s.run("item.set_fade_out", json!({ "seconds": 1.5 })).unwrap();
     assert_eq!(item(&f.s, f.item).fade_out, Fade { len: 1.5, shape: FadeShape::Logarithmic, ..Default::default() });

@@ -31,6 +31,8 @@ pub enum MenuItem {
         items: Vec<MenuItem>,
     },
     Separator,
+    /// What the lines under it are of; it cannot be chosen.
+    Heading(String),
 }
 
 impl MenuItem {
@@ -183,6 +185,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         "Item",
         &[
             &["item.split_at_cursor", "item.split_at", "item.split_at_range", "item.glue"],
+            &["item.remove_silence", "track.remove_silence"],
             &["item.duplicate", "item.duplicate_to"],
             &[
                 "›Move and trim",
@@ -206,6 +209,8 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "item.crossfade",
                 "crossfade.set_length",
                 "crossfade.set_shape",
+                "crossfade.set_bend",
+                "crossfade.adjust_bend",
                 "crossfade.set",
                 "‹",
                 "›Transients",
@@ -223,6 +228,12 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "›Stretch and warp",
                 "item.set_stretch",
                 "item.toggle_varispeed",
+                "-",
+                "item.stretch_as_auto",
+                "item.stretch_as_general",
+                "item.stretch_as_voice",
+                "item.stretch_as_chords",
+                "-",
                 "item.adjust_rate",
                 "item.adjust_pitch",
                 "item.set_pitch",
@@ -235,7 +246,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "‹",
             ],
             &["item.toggle_mute", "item.toggle_reverse", "item.rename", "item.set_timebase", crate::properties::PROPERTIES],
-            &["item.render_in_place", "inplace.cancel"],
+            &["item.render_in_place", "inplace.cancel", crate::tomidi::OPEN, "item.make_notes_midi"],
             &["item.add_midi"],
             &["item.delete"],
         ],
@@ -278,6 +289,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "note.move",
                 "note.resize",
                 "note.stretch",
+                "note.strum",
                 "note.quantize",
                 "note.transpose",
                 "-",
@@ -478,6 +490,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["automation.toggle"],
             &["automation.add", "automation.set_mode"],
             &["automation.clear_range", "automation.move_range"],
+            &[crate::commands::SET_POINT_VALUES],
         ],
     ),
     (
@@ -552,11 +565,14 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &[
                 "click.toggle",
                 "›Click",
+                "click.add_track",
                 "click.add_region",
                 "click.set_pattern",
                 "-",
                 "click.panel",
                 "click.set_bar",
+                "click.spread_bar",
+                "click.reset_pitches",
                 "click.reset_bar",
                 "‹",
             ],
@@ -714,6 +730,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["palette.open"],
             &["settings.open_file", "keymap.open_file"],
             &[crate::reaper::FROM_REAPER, crate::reaper::SAVE_SCRIPT],
+            &[crate::updates::NEWS, crate::updates::CHECK],
             &[crate::feedback::OPEN, crate::about::SHOW_LOGS, crate::reports::SEND, crate::reports::DISCARD],
         ],
     ),
@@ -734,12 +751,16 @@ pub const IN_PLACE: &[&str] = &[
     // An offline item's file: its menu and its File block.
     crate::mediapanel::FIND_FILE,
     "fx.remove",
+    "fx.replace",
     "fx.move",
     "fx.copy",
     "fx.toggle_bypass",
     "fx.set_param",
     "fx.set_params",
     "fx.set_file",
+    "fx.set_version",
+    // A line per version in an item's own menu, once the stretching has more than one.
+    "item.set_stretch_version",
     // A pedal board's graph, named by the board's id: reached from the board's window.
     "board.add_node",
     "board.remove_node",
@@ -783,6 +804,9 @@ pub const IN_PLACE: &[&str] = &[
     "automation.set_point",
     "automation.move_points",
     "automation.set_bend",
+    "automation.lift_points",
+    "automation.shape_points",
+    "automation.set_values",
     "automation.delete_points",
     "automation.write",
     // What a press and a swipe over M, S and R set, named by their tracks: reached from
@@ -815,7 +839,7 @@ impl App {
     /// The line of a menu that runs `entry` given `given`: its title says whether choosing
     /// it asks for more.
     pub(crate) fn menu_item(&self, entry: &Entry, given: &Value) -> MenuItem {
-        let asks = entry.params.iter().any(|p| p.default.is_none() && given.get(p.name).is_none());
+        let asks = entry.asks(given);
         let title = RETITLED.iter().find(|(id, _)| *id == entry.id).map_or(entry.title, |(_, title)| title);
         MenuItem::Action {
             id: entry.id,

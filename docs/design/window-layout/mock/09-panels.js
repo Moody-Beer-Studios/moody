@@ -166,7 +166,7 @@ function palRows() {
   return rows;
 }
 function fillPal() {
-  const P = S.pal, list = win.querySelector('.pal .plist'), hint = win.querySelector('.pal .phint'); if (!list) return;
+  const P = S.pal, list = win.querySelector('.pal .plist'), hint = win.querySelector('.pal .phint'); if (!list || P.mode === 'options') return;
   const rows = palRows(); P.hi = clamp(P.hi, 0, Math.max(0, rows.length - 1)); const from = clamp(P.hi - 9, 0, Math.max(0, rows.length - 10));
   if (P.mode === 'choose') { list.innerHTML = rows.slice(from, from + 10).map((r, i) => `<div class="prow ${i + from === P.hi ? 'hi' : ''}" data-act="palpick" data-v="${i + from}"><span class="t">${esc(r.n)}</span><span class="via">${esc(r.note)}</span></div>`).join(''); hint.textContent = rows.length ? `${rows.length} to choose from · Enter chooses · Esc goes back` : 'Nothing matches'; return; }
   list.innerHTML = rows.slice(from, from + 10).map((r, i) => `<div class="prow ${i + from === P.hi ? 'hi' : ''} ${cmdOff(r.c) ? 'no' : ''}" data-act="palpick" data-v="${i + from}"><span class="t">${esc(r.c.n)}</span>${r.m.via ? `<span class="via">via ${esc(r.m.via)}</span>` : ''}${r.c.note ? `<span class="via">${r.c.note}</span>` : ''}<span class="id">${r.c.id}</span><span class="k">${r.c.val || r.c.k || ''}</span></div>`).join('');

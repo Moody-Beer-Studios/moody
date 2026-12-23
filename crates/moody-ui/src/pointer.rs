@@ -21,6 +21,9 @@ use eframe::egui::{self, Modifiers, Pos2, Rect, Vec2};
 /// topmost first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Part {
+    /// What's changed (`updates.rs`): it opens by itself at a start, over the palette that
+    /// asks which project to open.
+    News,
     Palette,
     Settings,
     About,
@@ -31,6 +34,9 @@ pub(crate) enum Part {
     InputMenu,
     /// A conversation open at its pin (`comments.rs`): it covers a part of the window.
     Conversation,
+    /// The first start's card about updates, or the new version's card (`updates.rs`): each
+    /// covers a part of the window over the status line.
+    Updates,
     /// The list of comments while it is drawn inside the main window (`commentlist.rs`); in
     /// a window of its own it is that window's.
     Comments,
@@ -42,6 +48,15 @@ pub(crate) enum Part {
     ColourPicker,
     /// The Properties window while it is drawn inside the main one: it covers a part of it.
     Properties,
+    /// The sheet of *Notes to MIDI…* (`tomidi.rs`): inside the main window it covers a part of
+    /// it; in a window of its own it is that window's.
+    ToMidi,
+    /// The field that asks what replaces an fx, hanging from a built-in window's name
+    /// (`replacelist.rs`): it lies over the windows.
+    ReplaceList,
+    /// The versions of a built-in, hanging from the button that shows the one it plays
+    /// (`versionlist.rs`): it lies over the windows and the mixer.
+    VersionList,
     /// The built-ins' windows, drawn inside the main one.
     FxWindows,
     /// A task's window (Render, Media files, the Arrangement) drawn inside the main one, by
@@ -317,6 +332,7 @@ impl App {
     /// The part that lies over `part` and has the pointer in its stead.
     pub(crate) fn above(&self, part: Part) -> Option<Part> {
         let open = [
+            (Part::News, self.update_news_open()),
             (Part::Palette, self.palette.is_some()),
             (Part::Settings, self.settings_window.is_some()),
             (Part::About, self.about.is_some()),

@@ -11,3 +11,4 @@ mod pitch;
 mod resample;
 mod reverbs;
 mod stretch;
+mod suits;

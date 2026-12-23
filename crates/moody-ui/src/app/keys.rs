@@ -56,6 +56,8 @@ impl App {
             crate::feedback::OPEN => self.open_feedback(),
             crate::reports::SEND => self.send_reports(),
             crate::reports::DISCARD => self.discard_reports(),
+            crate::updates::NEWS => self.show_news(),
+            crate::updates::CHECK => self.look_now(),
             "keymap.open_file" => self.open_keymap_file(),
             crate::reaper::FROM_REAPER => self.keys_from_reaper(&args),
             crate::reaper::SAVE_SCRIPT => self.save_reaper_script(&args),
@@ -81,6 +83,7 @@ impl App {
             crate::lanes::TOGGLE_LANE => self.toggle_lane_named(args["lane"].as_str().unwrap_or_default()),
             crate::lanes::TOGGLE_ALL => self.toggle_global_lanes(),
             crate::properties::PROPERTIES => self.properties_command(args["open"].as_bool().unwrap_or(false)),
+            crate::tomidi::OPEN => self.open_notes_to_midi(),
             crate::commands::SHOW_PATH => self.mixer_shows("path"),
             crate::commands::MIXER_SHOWS => self.mixer_shows(args["what"].as_str().unwrap_or_default()),
             "view.toggle_editor" => self.toggle_editor(),
@@ -128,6 +131,7 @@ impl App {
             crate::commands::ZOOM_TO => self.zoom_to(&args),
             crate::commands::TRACK_HEIGHTS => self.track_heights(&args),
             crate::commands::QUEUE => self.queue_section(&args),
+            crate::commands::SET_POINT_VALUES => self.set_selected_values(&args),
             crate::commands::SCROLL => self.scroll_view(&args),
             crate::commands::NUDGE => self.nudge_range(&args),
             crate::commands::NEXT_ZERO => self.go_to_zero(true),
@@ -224,11 +228,16 @@ impl App {
             || self.input_menu.take().is_some()
             || self.cancel_section_drag()
             || self.pinned_escape()
+            || (!self.hand.holding() && self.to_midi.take().is_some())
         {
         } else if self.session.previewing() {
             // The range a drag of automation moved goes back with it.
             if let Press::AutoRange { from, .. } = self.press {
                 self.session.view_mut().range = Some(from);
+            }
+            // So do the lifted points, which the new point before them had moved on.
+            if let Press::AutoLift { lane, which, .. } = &self.press {
+                self.autos.points.insert(*lane, which.iter().copied().collect());
             }
             self.session.cancel_preview();
             self.press = Press::None;
@@ -276,7 +285,16 @@ impl App {
                 (modifiers, focused) = (away.modifiers, true);
             }
         }
-        if self.lane.editing() {
+        self.update_keys(&mut events);
+        // What's changed lies over everything else, so its keys come first (`Part::News`).
+        let news = self.update_news_open();
+        if !news {
+            self.version_list_keys(&mut events);
+        }
+        if news {
+            self.held.clear();
+            self.news_input(&events);
+        } else if self.lane.editing() {
             self.held.clear();
             self.lane_edit_input(&events);
         } else if self.top.edit.is_some() {
@@ -285,6 +303,9 @@ impl App {
         } else if self.top.signature.is_some() {
             self.held.clear();
             self.signature_input(&events);
+        } else if self.autos.typing.is_some() {
+            self.held.clear();
+            self.auto_value_input(&events);
         } else if self.mixer.edit.is_some() {
             self.held.clear();
             self.level_input(&events);
@@ -300,6 +321,9 @@ impl App {
         } else if self.editor.typing.is_some() {
             self.held.clear();
             self.control_value_input(&events);
+        } else if self.replace_list.is_some() {
+            self.held.clear();
+            self.replace_list_input(&events);
         } else if self.palette.is_some() {
             self.held.clear();
             self.palette_input(&events);
@@ -389,10 +413,7 @@ impl App {
                     Some(why) => self.message = why,
                     // An action bound with less than it needs asks for the rest, as the
                     // menu does (REAPER's ⌘J asks for a time).
-                    None => match self
-                        .entry_of(&id)
-                        .filter(|e| e.params.iter().any(|p| p.default.is_none() && args.get(p.name).is_none()))
-                    {
+                    None => match self.entry_of(&id).filter(|e| e.asks(&args)) {
                         Some(entry) => self.run_or_ask(entry, args),
                         None => self.run_command(&id, args),
                     },

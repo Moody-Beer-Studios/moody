@@ -24,6 +24,9 @@ const LIST_W: f32 = 320.0;
 /// How many there are, or found, over the column.
 const COUNT_H: f32 = 30.0;
 const ROW_H: f32 = 28.0;
+/// What's changed, over the components, and the filter under it.
+const NEWS_H: f32 = 40.0;
+const FILTER_H: f32 = 26.0;
 /// The chosen component's name, what it is under and where it comes from.
 const HEADING_H: f32 = 84.0;
 /// The name of a licence when a component has more than one.
@@ -143,6 +146,8 @@ pub(crate) struct AboutWindow {
     reveal: bool,
     /// The text scrolls by a page, up or down, in the next frame.
     page: f32,
+    /// What's changed is shown in place of a component's licence.
+    news: bool,
     layout: AboutLayout,
 }
 
@@ -160,6 +165,12 @@ pub struct AboutLayout {
     pub chosen: Option<usize>,
     /// How far the text is scrolled, and how far it can be.
     pub text_scroll: (f32, f32),
+    /// What's changed's line over the components, and the filter under it.
+    pub news: Rect,
+    pub filter: Rect,
+    /// Whether What's changed is shown, and its links in sight.
+    pub news_shown: bool,
+    pub links: Vec<(Rect, String)>,
 }
 
 impl AboutWindow {
@@ -175,6 +186,7 @@ impl AboutWindow {
     }
 
     fn choose(&mut self, chosen: Option<usize>) {
+        self.news = false;
         if self.chosen != chosen {
             (self.chosen, self.text_scroll, self.reveal) = (chosen, 0.0, true);
         }
@@ -184,6 +196,16 @@ impl AboutWindow {
     fn step(&mut self, by: isize) {
         let found = self.refilter();
         let at = self.chosen.and_then(|chosen| found.iter().position(|n| *n == chosen)).unwrap_or(0);
+        // What's changed is the line over the first.
+        if self.news || (by < 0 && at == 0) {
+            self.news = by < 0;
+            if by > 0 {
+                self.reveal = true;
+            } else {
+                self.text_scroll = 0.0;
+            }
+            return;
+        }
         let to = at.saturating_add_signed(by).min(found.len().saturating_sub(1));
         self.choose(found.get(to).copied());
         self.reveal = true;
@@ -222,6 +244,7 @@ impl App {
             text_scroll: 0.0,
             reveal: false,
             page: 0.0,
+            news: false,
             layout: AboutLayout {
                 frame: Rect::NOTHING,
                 list: Rect::NOTHING,
@@ -230,6 +253,10 @@ impl App {
                 found: Vec::new(),
                 chosen: None,
                 text_scroll: (0.0, 0.0),
+                news: Rect::NOTHING,
+                filter: Rect::NOTHING,
+                news_shown: false,
+                links: Vec::new(),
             },
         };
         window.refilter();
@@ -243,6 +270,7 @@ impl App {
             let open = match event {
                 egui::Event::Text(text) | egui::Event::Paste(text) => {
                     window.query.insert(&text.replace(['\n', '\r'], " "));
+                    window.news = false;
                     window.refilter();
                     true
                 }
@@ -275,6 +303,13 @@ impl App {
             } else if let Some(n) = on_row(layout, p) {
                 self.did(places::ABOUT_ROW, Gest::Click);
                 window.choose(Some(n));
+            } else if layout.news.contains(p) {
+                self.did(places::ABOUT_NEWS, Gest::Click);
+                (window.news, window.text_scroll) = (true, 0.0);
+            } else if let Some((_, url)) = layout.links.iter().find(|(r, _)| layout.news_shown && r.contains(p)) {
+                self.did(places::ABOUT_LINK, Gest::Click);
+                let url = url.clone();
+                self.open_link(url);
             } else {
                 self.press_on(places::ABOUT_REST);
             }
@@ -302,15 +337,6 @@ impl App {
         let name = painter.text(pos2(frame.left() + 18.0, head_y), Align2::LEFT_CENTER, "About Moody", body.clone(), t.text);
         let version = env!("CARGO_PKG_VERSION");
         painter.text(pos2(name.right() + 8.0, head_y + 0.5), Align2::LEFT_CENTER, version, mono.clone(), t.faint);
-        let filter = Rect::from_min_max(pos2(side + PAD, head_y - 13.0), pos2(frame.right() - PAD, head_y + 13.0));
-        form::field_box(&painter, &t, filter, false);
-        let at = pos2(filter.left() + 10.0, head_y);
-        if window.query.is_empty() {
-            painter.text(at, Align2::LEFT_CENTER, "Filter the components by name or licence", body.clone(), t.faint);
-            painter.line_segment([pos2(at.x - 2.0, head_y - 8.0), pos2(at.x - 2.0, head_y + 8.0)], Stroke::new(1.0, t.accent));
-        } else {
-            window.query.paint(&painter, at, body.clone(), t.text, t.accent, t.selection());
-        }
         let line = Stroke::new(1.0, t.line);
         painter.line_segment([pos2(frame.left(), frame.top() + HEAD_H), pos2(frame.right(), frame.top() + HEAD_H)], line);
         let foot = frame.bottom() - FOOT_H;
@@ -324,15 +350,37 @@ impl App {
         );
         painter.line_segment([pos2(side, frame.top() + HEAD_H), pos2(side, foot)], line);
 
-        // The column: how many are found, then a line for each.
+        // The column: What's changed, the filter, how many are found, then a line for each.
+        let news = Rect::from_min_size(pos2(frame.left(), frame.top() + HEAD_H + 6.0), vec2(LIST_W, NEWS_H));
+        if window.news {
+            painter.rect_filled(news.shrink2(vec2(6.0, 1.0)), 5.0, t.line);
+        }
+        let words =
+            painter.text(pos2(news.left() + 18.0, news.center().y), Align2::LEFT_CENTER, "What's changed", body.clone(), t.text);
+        painter.text(
+            pos2(words.right() + 8.0, news.center().y + 0.5),
+            Align2::LEFT_CENTER,
+            "every version's notes",
+            small.clone(),
+            t.faint,
+        );
+        let filter = Rect::from_min_size(pos2(frame.left() + 12.0, news.bottom() + 6.0), vec2(LIST_W - 24.0, FILTER_H));
+        form::field_box(&painter, &t, filter, false);
+        let at = pos2(filter.left() + 10.0, filter.center().y);
+        if window.query.is_empty() {
+            painter.text(at, Align2::LEFT_CENTER, "Filter by name or licence", body.clone(), t.faint);
+            painter.line_segment([pos2(at.x - 2.0, at.y - 8.0), pos2(at.x - 2.0, at.y + 8.0)], Stroke::new(1.0, t.accent));
+        } else {
+            window.query.paint(&painter.with_clip_rect(filter.shrink(1.0)), at, body.clone(), t.text, t.accent, t.selection());
+        }
         let all = notices();
         let count = match (found.len(), all.components.len()) {
             (found, all) if found == all => format!("{all} components"),
             (found, all) => format!("{found} of {all} components"),
         };
-        let count_y = frame.top() + HEAD_H + COUNT_H * 0.5 + 2.0;
+        let count_y = filter.bottom() + COUNT_H * 0.5;
         painter.text(pos2(frame.left() + 18.0, count_y), Align2::LEFT_CENTER, count, small.clone(), t.faint);
-        let list = Rect::from_min_max(pos2(frame.left(), frame.top() + HEAD_H + COUNT_H), pos2(side, foot));
+        let list = Rect::from_min_max(pos2(frame.left(), filter.bottom() + COUNT_H), pos2(side, foot));
         let spans = Spans::stacked(found.iter().map(|_| ROW_H), 0.0, 0.0);
         if over_list {
             window.list_scroll -= wheel.y;
@@ -351,7 +399,7 @@ impl App {
             let n = found[at];
             let component = &all.components[n];
             let rect = Rect::from_min_size(pos2(list.left(), list.top() + y), vec2(list.width(), ROW_H));
-            if window.chosen == Some(n) {
+            if window.chosen == Some(n) && !window.news {
                 view.rect_filled(rect.shrink2(vec2(6.0, 1.0)), 5.0, t.line);
             }
             let mid = rect.center().y;
@@ -383,7 +431,26 @@ impl App {
         let (left, right) = (pane.left() + PAD + 6.0, pane.right() - PAD - 6.0);
         let mut text_rect = Rect::NOTHING;
         let mut text_most = 0.0;
+        let mut links = Vec::new();
         match window.chosen.map(|n| &all.components[n]) {
+            _ if window.news => {
+                // Every version's notes up to this one, as What's changed draws them.
+                text_rect = pane;
+                let sections = crate::updates::all_notes(&self.running_version());
+                let sheet = crate::updates::lay_out(&painter, &t, &sections, right - left);
+                let room = text_rect.height();
+                window.text_scroll -= wheel.y;
+                window.text_scroll += std::mem::take(&mut window.page) * room * PAGE;
+                text_most = (sheet.height + 36.0 - room).max(0.0);
+                window.text_scroll = window.text_scroll.clamp(0.0, text_most);
+                let view = scroll::view(&painter, text_rect, scroll::Axis::Down);
+                links = crate::updates::paint(&view, &t, &sheet, pos2(left, text_rect.top() + 18.0 - window.text_scroll));
+                let track = Rect::from_min_max(
+                    pos2(pane.right() - 5.0, text_rect.top() + 4.0),
+                    pos2(pane.right() - 3.0, text_rect.bottom() - 4.0),
+                );
+                scroll::draw_bar(&painter, &t, track, room, sheet.height + 36.0, window.text_scroll);
+            }
             None => {
                 let said = format!("Nothing is called “{}”", window.query.text().trim());
                 painter.text(pane.center(), Align2::CENTER_CENTER, said, body.clone(), t.faint);
@@ -461,6 +528,10 @@ impl App {
             found,
             chosen: window.chosen,
             text_scroll: (window.text_scroll, text_most),
+            news,
+            filter,
+            news_shown: window.news,
+            links,
         };
         self.about = Some(window);
     }

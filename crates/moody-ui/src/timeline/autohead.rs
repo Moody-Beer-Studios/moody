@@ -44,6 +44,8 @@ const LIST_MOST: usize = 24;
 /// The room a character takes in the words of the row where automation is added: a
 /// layout is worked out without the fonts.
 const WORD_W: f32 = 6.0;
+/// How wide the box is that a row's selected value is typed in.
+const TYPING_W: f32 = 66.0;
 
 /// A row under a track's own that has a height of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,6 +116,8 @@ impl AutoRowLayout {
             (self.hide, on::HIDE, true),
             (self.write, on::WRITE, live),
             (self.bar.expand2(vec2(0.0, 4.0)), on::VALUE, live),
+            // The text under it, where a row is tall enough to have it.
+            (self.value, on::VALUE, live && self.head.height() + 1.0 >= value::BAR_TEXT_FROM),
             (self.name, on::NAME, true),
         ];
         parts.into_iter().find(|(r, _, there)| *there && r.contains(p)).map_or(on::HEAD, |(_, place, _)| place)
@@ -244,7 +248,8 @@ impl App {
         if place == on::VALUE {
             // The press holds the bar; only a drag says what it is.
             let orig = self.shown_value(owner, &lane.target).map_or(0.0, |v| lane.position(v));
-            self.press = Press::AutoValue { lane: row.lane, orig, span: row.bar.width().max(value::BAR_LEAST_SPAN) };
+            let span = row.bar.width().max(value::BAR_LEAST_SPAN);
+            self.press = Press::AutoValue { lane: row.lane, orig, span, moved: false };
             return;
         }
         self.does(Kind::Click);
@@ -288,12 +293,13 @@ impl App {
     /// Follows a drag of a row's value bar: the parameter is set as its own control sets
     /// it, written to the row in a pass or left where its automation has it (X-7).
     pub(super) fn drag_auto_value(&mut self, p: Pos2, fine: bool) {
-        let Press::AutoValue { lane, orig, span, .. } = self.press else { return };
+        let Press::AutoValue { lane, orig, span, ref mut moved } = self.press else { return };
         let d = self.finer.moved(p, fine, crate::finer::FINE);
         // Back where it was pressed is no edit: a click leaves no undo step.
         if d == egui::Vec2::ZERO && !self.session.previewing() {
             return;
         }
+        *moved = true;
         self.does_live(Kind::Drag, SHIFT);
         let Some((owner, lane)) = self.auto_lane(lane).map(|(owner, lane)| (owner, lane.clone())) else { return };
         let to = lane.value(orig + (d.x / span) as f64);
@@ -302,10 +308,72 @@ impl App {
         }
     }
 
-    /// Lets go of a row's value bar: a lane it wrote in touch goes back to its curve.
-    pub(super) fn release_auto_value(&mut self, lane: AutoId) {
+    /// Lets go of a row's value bar: a lane it wrote in touch goes back to its curve. A click
+    /// with points of the row selected opens the box their value is typed in (`#autoedit`).
+    pub(super) fn release_auto_value(&mut self, lane: AutoId, moved: bool, lanes: Rect) {
         if let Some((owner, target)) = self.auto_lane(lane).map(|(owner, lane)| (owner, lane.target.clone())) {
             self.let_go(owner, &target);
+        }
+        if moved {
+            return;
+        }
+        self.does(Kind::Click);
+        let live = self.auto_rows(lanes).into_iter().any(|r| r.lane == lane && !r.frozen);
+        if let Some((text, _)) = self.selected_value(lane).filter(|_| live) {
+            self.autos.typing = Some((lane, crate::field::TextField::selected(text)));
+        }
+    }
+
+    /// The value of the first selected point of `lane` as its row writes it, and whether
+    /// the others selected have other values.
+    pub(crate) fn selected_value(&self, lane: AutoId) -> Option<(String, bool)> {
+        let (_, l) = self.auto_lane(lane)?;
+        let chosen = self.auto_selected(lane);
+        let first = l.points.get(*chosen.first()?)?;
+        let differ = chosen.iter().filter_map(|n| l.points.get(*n)).any(|q| (q.v - first.v).abs() > 1e-9);
+        Some((self.auto_text(l, first.v), differ))
+    }
+
+    /// Where the box a row's selected value is typed in goes: over the text under the bar,
+    /// or on a row too low for it, over the bar's right end.
+    pub(crate) fn auto_typing_rect(&self, row: &AutoRowLayout) -> Rect {
+        let tall = row.head.height() + 1.0 >= value::BAR_TEXT_FROM;
+        let right = row.bar.right() + 2.0;
+        let (top, bottom) = match tall {
+            true => (row.value.top() - 2.0, row.value.bottom() + 2.0),
+            false => (row.bar.center().y - 8.0, row.bar.center().y + 8.0),
+        };
+        Rect::from_min_max(pos2(right - TYPING_W, top), pos2(right, bottom))
+    }
+
+    /// While a row's selected value is typed, all typing goes to it: Return sets it,
+    /// Escape leaves it.
+    pub(crate) fn auto_value_input(&mut self, events: &[egui::Event]) {
+        for event in events {
+            let Some((_, field)) = self.autos.typing.as_mut() else { return };
+            match field.feed(event) {
+                crate::field::Typed::Enter => self.finish_auto_value(true),
+                crate::field::Typed::Escape => self.finish_auto_value(false),
+                crate::field::Typed::Edited | crate::field::Typed::Nothing => {}
+            }
+        }
+    }
+
+    /// Ends the typing of a row's selected value: set, when `apply`, the first point to it
+    /// and the others by the same difference.
+    pub(crate) fn finish_auto_value(&mut self, apply: bool) {
+        let Some((id, field)) = self.autos.typing.take() else { return };
+        let typed = field.text().trim().to_string();
+        let Some((_, lane)) = self.auto_lane(id).map(|(o, l)| (o, l.clone())) else { return };
+        let points: Vec<String> = self.auto_selected(id).iter().map(|n| n.to_string()).collect();
+        if !apply || typed.is_empty() || points.is_empty() {
+            return;
+        }
+        match self.parse_auto_value(&lane, &typed) {
+            Some(v) => {
+                self.act("automation.set_values", json!({ "lane": id.to_string(), "points": points.join(","), "value": v }))
+            }
+            None => self.message = format!("“{typed}” is not a value of {}", lane.name),
         }
     }
 
@@ -337,7 +405,7 @@ impl App {
         let Some((AutoOwner::Track(track), found)) = self.auto_lane(lane) else { return Vec::new() };
         let says = |title: String| (MenuItem::Action { id: NOTE, title, shortcut: None, enabled: false }, Value::Null);
         let name = self.session.project().track(track).map_or(String::new(), |t| t.props.name.clone());
-        let mut lines = vec![says(format!("{name} · automate"))];
+        let mut lines = vec![(MenuItem::Heading(format!("{name} · automate")), Value::Null)];
         if found.points.is_empty() {
             let choices = self.automation_choices_of(&[track].into());
             lines.extend(self.target_lines(choices, "automation.set_target", &json!({ "lane": lane.to_string() })));
@@ -366,7 +434,7 @@ impl App {
         rows.sort_by_key(|l| l.points.is_empty());
         let mut lines = Vec::new();
         if !rows.is_empty() {
-            lines.push(says(format!("{name} · hidden")));
+            lines.push((MenuItem::Heading(format!("{name} · hidden")), Value::Null));
             for lane in rows {
                 let show = MenuItem::Action { id: "automation.show", title: lane.name.clone(), shortcut: None, enabled: true };
                 lines.push((show, json!({ "lane": lane.id.to_string() })));
@@ -375,7 +443,7 @@ impl App {
             lines.push((all, json!({ "track": track.to_string() })));
             lines.push((MenuItem::Separator, Value::Null));
         }
-        lines.push(says(format!("{name} · add automation")));
+        lines.push((MenuItem::Heading(format!("{name} · add automation")), Value::Null));
         let choices = self.automation_choices_of(&[track].into());
         if choices.is_empty() {
             lines.push(says("Everything is automated".into()));
@@ -451,7 +519,9 @@ impl App {
         }
 
         let owner = AutoOwner::Track(row.track);
-        let shown = self.shown_value(owner, &lane.target);
+        // With points of the row selected, their value stands in for the one at the playhead.
+        let chosen = self.auto_selected(lane.id).first().and_then(|n| lane.points.get(*n)).map(|q| q.v);
+        let shown = chosen.or(self.shown_value(owner, &lane.target));
         let held = matches!(self.press, Press::AutoValue { lane: id, .. } if id == lane.id);
         let look = match (row.frozen, read) {
             (true, _) => value::Bar::Frozen,
@@ -461,9 +531,34 @@ impl App {
         let bar_state = if held { State::Press } else { state(row.bar.expand2(vec2(0.0, 4.0))) };
         let colour = tint(t.colour, 1.0, self.theme.bg);
         value::bar(head, &self.theme, row.bar, shown.map_or(0.0, |v| lane.position(v)), colour, look, bar_state);
-        if let (Some(v), true) = (shown, row.head.height() + 1.0 >= value::BAR_TEXT_FROM) {
-            let text = self.auto_text(lane, v);
-            value::bar_text(head, &self.theme, row.value.right_top(), &text, look, self.writing(lane.id));
+        let typing = self.autos.typing.as_ref().filter(|(id, _)| *id == lane.id).map(|(_, field)| field);
+        let tall = row.head.height() + 1.0 >= value::BAR_TEXT_FROM;
+        match (typing, chosen, self.selected_value(lane.id)) {
+            (Some(field), ..) => {
+                let rect = self.auto_typing_rect(row);
+                let font = FontId::monospace(value::BAR_FONT);
+                value::typing(head, &self.theme, rect, field, pos2(rect.left() + 4.0, rect.center().y), font);
+            }
+            (None, Some(_), Some((text, differ))) if tall => {
+                // In the accent, underlined with dots: a click types it. How many before it.
+                let text = if differ { format!("{text} …") } else { text };
+                let font = FontId::monospace(value::BAR_FONT);
+                let drawn = head.text(row.value.right_top(), Align2::RIGHT_TOP, &text, font.clone(), self.theme.accent);
+                let mut x = drawn.left();
+                while x < drawn.right() {
+                    head.circle_filled(pos2(x + 0.5, drawn.bottom() + 0.5), 0.5, self.theme.accent);
+                    x += 3.0;
+                }
+                let n = self.auto_selected(lane.id).len();
+                let count = if n == 1 { "1 pt".to_string() } else { format!("{n} pts") };
+                head.text(pos2(drawn.left() - 6.0, drawn.top()), Align2::RIGHT_TOP, count, font, self.theme.faint);
+            }
+            (None, _, _) => {
+                if let (Some(v), true) = (shown, tall) {
+                    let text = self.auto_text(lane, v);
+                    value::bar_text(head, &self.theme, row.value.right_top(), &text, look, self.writing(lane.id));
+                }
+            }
         }
         if matches!(self.press, Press::None) {
             self.auto_head_tips(&d.f.pointer, row, lane, mode);
@@ -491,7 +586,17 @@ impl App {
                 false => "Write: set the track to touch, for all its rows".to_string(),
             };
             self.tip(pointer, row.write, write, "automation.set_mode");
-            self.tip(pointer, row.bar.expand2(vec2(0.0, 4.0)), "Drag: the value at the playhead", "");
+            let says = match self.auto_selected(lane.id).len() {
+                0 => "Drag: the value at the playhead".to_string(),
+                1 => "Click: type the selected point's value · drag: the value at the playhead".to_string(),
+                n => format!(
+                    "Click: type the value of the {n} selected points, the others move with the first · drag: the value at the playhead"
+                ),
+            };
+            self.tip(pointer, row.bar.expand2(vec2(0.0, 4.0)), says, "");
+            if !self.auto_selected(lane.id).is_empty() {
+                self.tip(pointer, row.value, "Click: type the value of the selected points", "");
+            }
         }
         self.tip(pointer, row.hide, "Hide this row", "automation.hide");
     }
