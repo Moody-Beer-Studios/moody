@@ -74,7 +74,7 @@ function renderToMidi() {
     ${tmPicture(o)}
     ${row('It plays', ['One note at a time', 'Several at once'], 'hear', ['A voice, a lead, a bass: the notes the Pitch view shows', 'Chords and picking: a guitar, a piano'])}
     ${o.hear ? row('Keep', ['Fewer', 'Normal', 'More'], 'keep', ['Only the notes heard most surely', 'What is right most often', 'Faint notes too: more to delete, less to add']) : row('Bends', ['Off', 'As pitch bend'], 'bend', ['Each note on its row, nothing between', 'Scoops, slides and vibrato as pitch bend, ±2 semitones'])}
-    ${row('Velocity', ['From how loud', 'All 96'], 'vel', ['Each note as loud as it was played: louder, higher velocity', 'Every note the same velocity'])}
+    ${row('Loudness', ['As played', 'All the same'], 'vel', ['Loud notes stay loud and soft notes soft: each MIDI velocity follows the recording', 'Every note equally strong: velocity 96'])}
     <div class="tmnote">${o.hear ? 'Found by listening for every key at once: expect a few wrong notes to fix in the Editor. Outlined notes were heard and are left out.' : 'The notes the Pitch view shows, with its cuts and corrections: fix one there first and it comes out fixed.'}</div>
     <div class="tmgo">${sbt('Cancel', false, 'tmclose')}${sbt('Make the MIDI item', true, 'tmmake')}</div></div>`;
 }

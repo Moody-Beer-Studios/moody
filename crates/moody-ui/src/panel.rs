@@ -342,6 +342,13 @@ impl App {
         self.title_bar
     }
 
+    /// The cross in `title`, the title line of a window drawn inside the main one.
+    pub(crate) fn title_cross(&self, title: Rect) -> Rect {
+        let inset = BUTTON_H / 2.0 + 4.0;
+        let x = if self.closes_left() { title.left() + inset } else { title.right() - inset };
+        Rect::from_center_size(pos2(x, title.center().y), vec2(BUTTON_H, BUTTON_H))
+    }
+
     /// The parts of the first line of `lower` in `zone`.
     pub(crate) fn line_of(&self, lower: Lower, zone: Rect) -> LineParts {
         line_parts(line(zone), self.cross_shown(lower), self.closes_left())
