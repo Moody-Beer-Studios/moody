@@ -157,6 +157,11 @@ impl App {
         Some((self.engine.device()?.to_string(), self.engine.channels()?))
     }
 
+    /// The input device that is open.
+    pub fn input_open(&self) -> Option<String> {
+        self.engine.input().map(|(name, ..)| name.to_string())
+    }
+
     /// The monitor section as this machine has it.
     pub(crate) fn monitor_section(&self) -> MonitorSection {
         self.machine.monitor
@@ -215,7 +220,7 @@ impl App {
     }
 
     /// The output device that runs, or would: listed, with why it is not the one chosen.
-    fn output_device(&self) -> Option<DeviceInfo> {
+    pub(crate) fn output_device(&self) -> Option<DeviceInfo> {
         let list = self.engine.devices()?;
         let choice = self.engine.choice();
         match self.engine.device() {
@@ -378,7 +383,7 @@ impl App {
     }
 
     /// The buffer sizes the device allows, of those offered.
-    fn buffers(&self) -> Vec<u32> {
+    pub(crate) fn buffers(&self) -> Vec<u32> {
         let range = self.output_device().and_then(|d| d.buffers);
         BUFFERS.iter().copied().filter(|b| range.is_none_or(|(lo, hi)| (lo..=hi).contains(b))).collect()
     }

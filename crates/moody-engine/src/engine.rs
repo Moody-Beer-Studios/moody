@@ -1523,6 +1523,40 @@ impl Engine {
         self.recorder.as_ref().map(|r| r.take_peaks()).unwrap_or_default()
     }
 
+    /// The peak of each output of the running device since the last call, as it was handed
+    /// over: past the monitor section. Empty while none runs.
+    pub fn take_output_peaks(&self) -> Vec<f32> {
+        let channels = self.channels().filter(|_| self.running()).unwrap_or(0);
+        self.control.shared.take_output_peaks(channels as usize)
+    }
+
+    /// The round trip the open output and input report, in seconds: what recordings are
+    /// placed with until one is measured. None while either is closed or has not said yet.
+    pub fn reported_round_trip(&self) -> Option<f64> {
+        self.input().filter(|_| self.running())?;
+        Some(self.control.shared.output_latency()? + self.recorder.as_ref()?.latency()?)
+    }
+
+    /// Plays a soft tone on each output of the device in turn, or stops it. Refused while
+    /// recording, and without a device to play it.
+    pub fn test_sound(&mut self, on: bool) -> Result<(), Error> {
+        if on && self.recording {
+            return Err(Error("stop recording before playing the test sound".into()));
+        }
+        if on && !self.running() {
+            return Err(Error("there is no audio output".into()));
+        }
+        if self.control.send(Cmd::TestSound(on)) {
+            self.control.shared.set_testing(on);
+        }
+        Ok(())
+    }
+
+    /// Whether the test sound is playing.
+    pub fn testing_sound(&self) -> bool {
+        self.running() && self.control.shared.testing()
+    }
+
     /// The round trip to compensate for when placing recordings, in seconds: a measured
     /// one, or `None` for what the devices report.
     pub fn set_round_trip(&mut self, secs: Option<f64>) {
@@ -1623,6 +1657,10 @@ impl Engine {
     /// Starts writing the input to these files, from now. The transport is not touched.
     pub fn record(&mut self, takes: Vec<TakeSpec>) -> Result<(), Error> {
         self.open_input()?;
+        if self.testing_sound() {
+            // A microphone would hear it.
+            self.test_sound(false)?;
+        }
         let recorder = self.recorder.as_ref().ok_or_else(|| Error("the recorder could not be started".into()))?;
         recorder.start(takes, self.round_trip);
         if self.stepped() {

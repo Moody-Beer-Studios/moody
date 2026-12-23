@@ -2037,3 +2037,14 @@ fn a_click_sounded_from_the_window_is_heard_once_while_the_transport_stands() {
     assert!((peak - 0.55 * 0.6 * 0.501).abs() < 0.01, "{peak}");
     assert!(!engine.playing());
 }
+
+#[test]
+fn the_test_sound_of_the_audio_settings_comes_and_goes_without_a_click() {
+    let mut engine = Engine::simulated(moody_engine::Drive::Stepped);
+    engine.open().unwrap();
+    engine.test_sound(true).unwrap();
+    let heard = engine.advance_heard(2.0 * moody_engine::TEST_SECS + 0.2);
+    hear("test_sound", "left_then_right", &heard, RATE);
+    let click = splatter_db(&mono(&heard), RATE, ABOVE);
+    assert!(click < CLEAN, "{click:.1} dB above {ABOVE} Hz");
+}

@@ -222,9 +222,9 @@ fn audio_devices_opens_the_settings_window_on_audio_which_lists_the_devices_and_
     rig.key(Key::Escape, NONE);
     rig.settings_choose("audio.output", "Helix");
     assert_eq!(rig.app.output_device_in_use(), Some(("Helix".into(), 8)));
-    assert!(rig.settings_row("audio.now.output").value.starts_with("Helix · 48 kHz · 8 outputs"));
+    assert!(rig.settings_says("audio.output").contains(&"48 kHz · 8 outputs".to_string()));
     // A buffer size, kept with the device it was chosen on.
-    rig.settings_choose("audio.buffer", "512 frames");
+    rig.settings_choose("audio.buffer", "512");
     assert_eq!(rig.app.devices_chosen().buffer, Some(512));
     rig.settings_choose("audio.input", "Quad");
     assert_eq!(rig.app.devices_chosen().input.as_deref(), Some("Quad"));
@@ -327,22 +327,20 @@ fn a_click_on_what_the_status_line_says_of_the_devices_opens_the_settings_window
         rig.click(piece.expect("the piece is drawn").center(), NONE);
         let layout = rig.app.settings_layout().expect("the settings window opens");
         assert_eq!(layout.place.name(), "Audio");
-        // What left the line is told there: what runs, what it costs, and the window's own cost.
-        let now = |id: &str| rig.settings_row(id).value;
-        assert!(now("audio.now.output").starts_with("Speakers · 48 kHz · 2 outputs"), "{}", now("audio.now.output"));
-        assert_eq!(steady(&now("audio.now.load")), "#% · no xruns");
-        assert!(now("audio.now.input").starts_with("Speakers · 48 kHz · 2 inputs · "), "{}", now("audio.now.input"));
-        let window = now("audio.now.window");
-        assert!(window.starts_with("ui ") && window.contains(" ms · start ") && window.ends_with(" ms"), "{window}");
+        // What left the line is told there: what runs, and what it costs.
+        let says = |id: &str| rig.settings_says(id);
+        assert!(says("audio.output").contains(&"48 kHz · 2 outputs".to_string()), "{:?}", says("audio.output"));
+        assert!(says("audio.input").contains(&"48 kHz · 2 inputs".to_string()), "{:?}", says("audio.input"));
+        rig.settings_reveal("audio.load");
+        assert!(rig.settings_says("audio.load").contains(&"no dropouts".to_string()));
         rig.key(Key::Escape, NONE);
     }
     // It is told as it is, while the window is open.
     rig.click(rig.app.layout().status_output.unwrap().center(), NONE);
     rig.app.simulate_xrun();
     rig.frame(vec![], NONE);
-    let load = rig.settings_row("audio.now.load");
-    assert_eq!(steady(&load.value), "#% · 1 xrun");
-    assert_eq!(rig.texts_in(load.rect), ["Load".to_string(), load.value.clone()]);
+    rig.settings_reveal("audio.load");
+    assert!(rig.settings_says("audio.load").contains(&"1 dropout".to_string()), "{:?}", rig.settings_says("audio.load"));
     // A click on the message, or the undo step, opens nothing.
     rig.key(Key::Escape, NONE);
     rig.click(rig.app.layout().status_editor.unwrap().right_center() + eframe::egui::vec2(16.0, 0.0), NONE);
@@ -359,10 +357,13 @@ fn a_device_that_fails_to_open_gives_way_to_the_default_and_the_window_says_so()
     rig.settings_choose("audio.output", "Broken");
     assert_eq!(rig.app.output_device_in_use(), Some(("Speakers".into(), 2)));
     let says = "Broken could not be opened; using Speakers";
+    let row = rig.settings_says("audio.output");
     assert!(rig.status().iter().any(|t| t == says), "{:?}", rig.status());
     // Under the choice, and what plays instead.
-    assert!(rig.texts_in(rig.settings_row("audio.output").rect).iter().any(|t| t == says));
-    assert!(rig.settings_row("audio.now.output").value.starts_with("Speakers · 48 kHz"));
+    assert_eq!(rig.settings_row("audio.output").value, "Broken");
+    for told in ["could not be opened", "Playing on Speakers until it is back"] {
+        assert!(row.iter().any(|t| t == told), "{row:?}");
+    }
     rig.key(Key::Escape, NONE);
     // It is not tried again and again: the window stays as it is.
     for _ in 0..3 {

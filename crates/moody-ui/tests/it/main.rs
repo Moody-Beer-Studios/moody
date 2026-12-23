@@ -7,6 +7,7 @@ mod rig;
 mod arrangement_panel;
 mod audio;
 mod audio_editor;
+mod audiosettings;
 mod budget;
 mod builtins;
 mod capture;

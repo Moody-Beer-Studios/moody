@@ -505,7 +505,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[SET_RESET], Click, Keys::ANY, "Puts the default back: a setting's value, an action's keys, or what a line of Audio or Project is when nothing is chosen.")
         .when("Drawn only on a line that is not at its default"),
     on(&[SET_REMOVE], Click, Keys::ANY, "Takes the action's key away."),
-    on(&[SET_CHOICES], Click, Keys::ANY, "Sets the value of the button pressed, written to the settings file and applied at once."),
+    on(&[SET_CHOICES], Click, Keys::ANY, "Sets the value of the button pressed, a buffer size among them: kept in the settings file, or with this computer's devices, and applied at once."),
     on(&[SET_TYPED], Click, Keys::ANY, "Opens the value for typing, its text selected.")
         .when("A press in the value being typed does nothing"),
     on(&[SET_KEY], Click, Keys::ANY, "Waits for a key: the next one pressed is the action's, and one in use is only taken when pressed again.")
@@ -514,7 +514,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Escape lets go of the key found before it closes the window"),
     on(&[SET_FIND_CLEAR], Click, Keys::ANY, "Lists every key again."),
     on(&[SET_LISTED], Click, Keys::ANY, "Opens the list of choices under the value: the devices, a rate, an output, as the palette lists them."),
-    on(&[SET_RUN], Click, Keys::ANY, "Runs the line's command, or shows the project's folder in the Finder."),
+    on(&[SET_RUN], Click, Keys::ANY, "Does what the button says: runs the line's command, plays the test sound or stops it, opens the input to check its levels, takes the next larger buffer, or shows the project's folder in the Finder."),
     on(&[SET_ROW], Click, Keys::ANY, "Puts the highlight on that row."),
     on(&[SET_REST], Click, Keys::ANY, "Keeps what was being typed in a value, and stops waiting for a key. So does every press in the window but one in the value being typed.")
         .when("The head, the search, the foot and the room between the rows"),

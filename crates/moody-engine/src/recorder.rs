@@ -49,6 +49,8 @@ pub struct Feed {
     peak: Arc<AtomicU32>,
     /// One per input channel.
     peaks: Arc<[AtomicU32]>,
+    /// The input's own latency as last pushed, in nanoseconds.
+    latency_ns: Arc<AtomicU64>,
     /// Where the output hears the input from, when it is monitored (R-8).
     monitor: Option<MonitorOut>,
 }
@@ -57,6 +59,7 @@ impl Feed {
     /// Hands over one input buffer, taken by the device at `at_ns`. `latency_ns` is the
     /// input device's own latency, without the buffer. Real-time safe.
     pub fn push(&mut self, interleaved: &[f32], at_ns: u64, latency_ns: u64) {
+        self.latency_ns.store(latency_ns, Relaxed);
         let frames = interleaved.len() / self.channels;
         let samples = &interleaved[..frames * self.channels];
         if let Some(monitor) = &mut self.monitor {
@@ -584,6 +587,8 @@ pub struct Recorder {
     peak: Arc<AtomicU32>,
     /// The per-channel peaks of the input opened last.
     peaks: Mutex<Arc<[AtomicU32]>>,
+    /// The latency of the input opened last; 0 until it has said it.
+    latency_ns: Arc<AtomicU64>,
     live: Arc<Mutex<Live>>,
     /// Seconds capture holds, as f64 bits.
     held: Arc<AtomicU64>,
@@ -600,7 +605,7 @@ impl Recorder {
         let worker =
             Worker { syncs, recent: VecDeque::new(), line: None, job: None, scratch: Vec::new(), live: live.clone(), capture };
         std::thread::spawn(move || worker.run(inbox));
-        Self { ctl, peak: Arc::new(AtomicU32::new(0)), peaks: Mutex::new(Arc::new([])), live, held }
+        Self { ctl, peak: Arc::new(AtomicU32::new(0)), peaks: Mutex::new(Arc::new([])), latency_ns: Arc::default(), live, held }
     }
 
     /// Connects an input of this format; the feed goes to its callback. Replaces the
@@ -613,6 +618,7 @@ impl Recorder {
         let _ = self.ctl.send(Msg::Open { samples, chunks, rate, channels });
         let peaks: Arc<[AtomicU32]> = (0..channels).map(|_| AtomicU32::new(0)).collect();
         *lock(&self.peaks) = peaks.clone();
+        self.latency_ns.store(0, Relaxed);
         Feed {
             samples: sample_tx,
             chunks: chunk_tx,
@@ -620,6 +626,7 @@ impl Recorder {
             lost: 0,
             peak: self.peak.clone(),
             peaks,
+            latency_ns: self.latency_ns.clone(),
             monitor: None,
         }
     }
@@ -674,6 +681,11 @@ impl Recorder {
     /// The peak of each input channel since the last call, counted from 0.
     pub fn take_peaks(&self) -> Vec<f32> {
         lock(&self.peaks).iter().map(|p| f32::from_bits(p.swap(0, Relaxed))).collect()
+    }
+
+    /// The open input's own latency in seconds, once its device has said it.
+    pub fn latency(&self) -> Option<f64> {
+        Some(self.latency_ns.load(Relaxed)).filter(|ns| *ns > 0).map(|ns| ns as f64 / 1e9)
     }
 
     /// Waits until the worker has taken in everything pushed so far and the messages sent

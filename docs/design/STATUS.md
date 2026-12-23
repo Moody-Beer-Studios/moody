@@ -35,7 +35,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Items and their zones](details/items.md) | `#items` | Built | 68 | Stretching as a voice, as held chords and automatically is built too (2026-12-22). |
 | [Recording](details/recording.md) | `#recording` | Built | 73 | The top bar saying the record state with a sign and a word (proposed). |
 | [An input that is not there](details/inputs.md) | `#inputs` | Built | 344, 348 (design), this PR | Built as drawn (2026-12-22). Nothing left to build. |
-| [Settings › Audio, laid out again](details/audioset.md) | `#audioset` | Proposal |  | Everything: a row a device with its meters, what a buffer size costs, the round trip measured or reported, less text. |
+| [Settings › Audio, laid out again](details/audioset.md) | `#audioset` | Built | 349 (design), this PR | Built as drawn (2026-12-22), with the differences in the details. Left: the MIDI ports move to Settings › MIDI with `#velocity`. |
 | [Drop the take, record again](details/retry.md) | `#retry` | Not built |  | All of it, once Beer decides (proposal 2026-12-11). |
 | [Ruler and global lanes](details/ruler.md) | `#ruler` | Built | 214, 333 |  |
 | [Take lanes and comps](details/takes.md) | `#takes` | Built |  |  |
