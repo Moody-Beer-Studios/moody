@@ -4,7 +4,7 @@
 // tools/web.sh.
 //
 //   const fx = await Moody.mount(canvas, { effect: 'plate', wasm: 'moody.wasm', worklet: 'worklet.js' });
-//   await fx.play(); fx.source('drums' | 'file'); await fx.file(file); fx.bypass(true); fx.stop();
+//   await fx.play(); fx.source('drums' | 'file'); await fx.file(file or url); fx.bypass(true); fx.stop();
 
 const Moody = (() => {
   const decoder = new TextDecoder();
@@ -250,9 +250,11 @@ const Moody = (() => {
         bypassed = on;
         node?.port.postMessage({ type: 'bypass', on });
       },
+      // A sound of the reader's (a File) or one of the docs' clips (its address), looped.
       async file(f) {
         if (!audio) await this.play();
-        const decoded = await audio.decodeAudioData(await f.arrayBuffer());
+        const bytes = typeof f === 'string' ? await (await fetch(f)).arrayBuffer() : await f.arrayBuffer();
+        const decoded = await audio.decodeAudioData(bytes);
         const l = decoded.getChannelData(0), r = decoded.numberOfChannels > 1 ? decoded.getChannelData(1) : l;
         file = [l, r];
         source = 'file';
