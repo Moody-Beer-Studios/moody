@@ -44,8 +44,10 @@ function ctxExtra(e, x, y) {
   return false;
 }
 const ACT2 = {
-  fxall: (v, tid) => { const t = byId(tid); if (iced(t)) return toast('Frozen: the chain plays as rendered audio. Unfreeze to switch it'); t.fxoff = !t.fxoff; S.msg = `${t.fxoff ? 'Bypassed' : 'Switched on'} the fx chain of ${t.name}`; closeFloats(); render(); },
+  fxall: (v, tid, el) => { const t = byId(tid); if (iced(t)) return toast('Frozen: the chain plays as rendered audio. Unfreeze to switch it'); t.fxoff = !t.fxoff; S.msg = `${t.fxoff ? 'Bypassed' : 'Switched on'} the fx chain of ${t.name}`; const list = el.closest('.pop'); closeFloats(); render(); if (list) fxPop(tid, win.querySelector(`.hdr[data-t="${tid}"] [data-act="fxpop"]`) || win); },
   iopop: (v, tid, el) => ioPop(tid, el),
+  iochoose: (v, tid) => ioPop(tid, win.querySelector(`.hdr[data-t="${tid}"] [data-act="iopop"]`) || win, !!v),
+  ioinput: (v, tid) => { closeFloats(); const t = byId(tid); t.input = v === 'No input' ? '' : v; if (!t.input) t.arm = false; S.msg = `Input of ${t.name}: ${v}`; render(); },
   hfreeze: (v, tid) => { const t = byId(tid); t.frozen = !t.frozen; if (t.frozen) t.arm = false; S.msg = t.frozen ? `Freeze “${t.name}”` : `Unfreeze “${t.name}”`; closeFloats(); render(); },
   monword: v => { const M = S.monitor || (S.monitor = {}); M[v] = !M[v]; S.msg = `Monitor: ${v} ${M[v] ? 'on' : 'off'}`; render(); },
   panel: v => { if (TASKS[v]) S.task[v] = S.task[v] ? null : TASK0(v);

@@ -81,7 +81,7 @@ fn the_cross_hides_a_row_and_show_all_brings_the_hidden_ones_back() {
     // The list of the add row has the hidden rows first: one comes back alone.
     rig.click(rig.auto_row(gain).hide.center(), NONE);
     rig.click(rig.auto_add(0).add.center(), NONE);
-    assert_eq!(rig.menu_ids()[1..3], ["automation.show", "automation.show"], "{:?}", rig.menu_ids());
+    assert_eq!(rig.menu_ids()[..2], ["automation.show", "automation.show"], "{:?}", rig.menu_ids());
     rig.choose("Gain");
     assert_eq!(rig.auto_rows().len(), 2);
     // Hiding the last row hides the track's rows, and none is left hidden.

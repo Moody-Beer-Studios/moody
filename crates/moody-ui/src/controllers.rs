@@ -84,12 +84,15 @@ impl App {
     /// where its MIDI goes (its instrument, or each output port, which then asks for the
     /// channel), and which device map names its controllers.
     pub(crate) fn midi_out_choices(&self, track: &Track) -> Vec<InputChoice> {
-        let mut out = vec![InputChoice::Out(None)];
+        let heading = |says: &str| [InputChoice::Separator, InputChoice::Heading(says.into())];
+        let mut out: Vec<InputChoice> = heading("Its MIDI goes to").into();
+        out.push(InputChoice::Out(None));
         out.extend(self.engine.midi_ports().outputs.iter().map(|p| InputChoice::Out(Some(p.clone()))));
         // A port no longer there is still the track's, and shown.
         if let Some(o) = track.props.midi_out.as_ref().filter(|o| !self.engine.midi_ports().outputs.contains(&o.port)) {
             out.push(InputChoice::Out(Some(o.port.clone())));
         }
+        out.extend(heading("Names of its controllers"));
         out.push(InputChoice::Map(None));
         out.extend(self.device_maps.list.iter().map(|m| InputChoice::Map(Some(m.id.clone()))));
         out
@@ -97,7 +100,8 @@ impl App {
 
     /// The channels of `port`, the second step of choosing an output.
     pub(crate) fn midi_channel_choices(&self, port: &str) -> Vec<InputChoice> {
-        (0..16).map(|c| InputChoice::Channel(port.to_string(), c)).collect()
+        let channels = (0..16).map(|c| InputChoice::Channel(port.to_string(), c));
+        std::iter::once(InputChoice::Heading("On channel".into())).chain(channels).collect()
     }
 
     /// What a line of the menu says.

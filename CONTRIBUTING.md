@@ -25,7 +25,7 @@ tools/check.sh
 It runs what every commit has to pass: `cargo fmt --all --check`, `cargo deny check licenses
 sources`, `cargo test --workspace` and `cargo clippy --workspace --all-targets`, and prints only
 what failed. `tools/check.sh --quick moody-ui` checks one crate. The same check runs on your
-pull request, on Linux and Windows.
+pull request, on Linux, and on Windows and macOS when the change may behave differently there.
 
 A few things that keep the code the way it is:
 
@@ -33,6 +33,8 @@ A few things that keep the code the way it is:
   reason, in the root `Cargo.toml`, and must not be copyleft (see `deny.toml`).
 - Window changes come with a window test (`crates/moody-ui/tests/it`), engine changes with an
   engine test. Tests never open a real audio device.
+- A change people will notice comes with its lines in the docs (`site/docs`, plain HTML). If
+  you're not sure where they go, say so in the pull request and I'll help.
 - British spelling, terse comments that say why, test names that are sentences.
 - `rustfmt.toml` sets the line width to 130.
 

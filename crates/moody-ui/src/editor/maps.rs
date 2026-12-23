@@ -408,6 +408,11 @@ impl App {
         lines
     }
 
+    /// What the map in use calls `pitch`.
+    pub(crate) fn drum_name(&self, pitch: u8) -> Option<String> {
+        self.map_in_use()?.1.name_of(pitch).map(|name| name.to_string())
+    }
+
     /// The right click menu of the row of `pitch`.
     pub(crate) fn row_lines(&self, pitch: u8) -> Vec<(MenuItem, Value)> {
         let Some((_, map)) = self.map_in_use() else { return Vec::new() };

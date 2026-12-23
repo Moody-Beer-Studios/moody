@@ -175,9 +175,8 @@ impl App {
     /// the device and the track's own input when it is not there; after them the connected
     /// devices that do have it, and the settings.
     pub(crate) fn around_inputs(&self, track: TrackId) -> (Vec<InputChoice>, Vec<InputChoice>) {
-        let after = |mut devices: Vec<InputChoice>| {
-            devices.push(InputChoice::Settings);
-            devices
+        let after = |devices: Vec<InputChoice>| {
+            std::iter::once(InputChoice::Separator).chain(devices).chain([InputChoice::Settings]).collect()
         };
         let Some(track) = self.session.project().track(track) else { return Default::default() };
         let away = self.away(track);
@@ -198,6 +197,6 @@ impl App {
         let list = self.engine.devices().unwrap_or_default().inputs;
         let has = list.into_iter().filter(|d| d.channels + 1 >= input.first + input.count);
         let others = has.filter(|d| Some(d.name.as_str()) != now && (now.is_some() || Some(&d.name) != refused.as_ref()));
-        (before, after(others.map(|d| InputChoice::Device(d.name)).collect()))
+        (before, after(others.map(|d| InputChoice::Device(d.name, d.channels)).collect()))
     }
 }

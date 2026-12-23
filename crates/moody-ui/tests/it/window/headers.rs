@@ -436,8 +436,8 @@ fn a_track_given_no_input_has_no_r_no_input_and_no_monitor_and_is_never_armed() 
     rig.click(armed.input.unwrap().center(), NONE);
     let menu = rig.app.input_menu();
     // (The header under the menu is drawn too.)
-    assert_eq!(rig.texts_in(menu[0])[0], "No input");
-    assert_eq!(rig.texts_in(menu[1])[0], "Input 1");
+    assert!(rig.texts_in(menu[0]).iter().any(|t| t == "No input"));
+    assert!(rig.texts_in(menu[1]).iter().any(|t| t == "Input 1"));
     rig.click(menu[0].center(), NONE);
     assert!(rig.app.input_menu().is_empty());
     let props = rig.tracks()[0].props.clone();

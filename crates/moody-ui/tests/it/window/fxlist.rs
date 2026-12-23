@@ -28,7 +28,7 @@ fn the_headers_chip_counts_the_fx_and_its_list_bypasses_them_opens_their_windows
     assert_eq!((list.track, list.rows.len()), (Some(ids[1]), 0));
     let mut texts = rig.texts_in(list.rect);
     texts.sort();
-    assert_eq!(texts, ["+", "Add fx", "fx-list-keys · fx", "palette"]);
+    assert_eq!(texts, ["+ Add fx", "No fx yet", "fx-list-keys · fx"]);
     assert!(list.rect.top() > chip(&rig, 1).bottom(), "it hangs under the chip");
     // The chip again closes it.
     rig.click(chip(&rig, 1).center(), NONE);
@@ -40,7 +40,7 @@ fn the_headers_chip_counts_the_fx_and_its_list_bypasses_them_opens_their_windows
     assert_eq!(list.rows.iter().map(|row| row.fx).collect::<Vec<_>>(), [fx(&rig, 0).id, fx(&rig, 1).id]);
     // What is under the list is drawn too, and covered: only the list's own lines are asked for.
     let texts = rig.texts_in(list.rect);
-    for line in ["fx-list-vocal · fx", "Compressor", "EQ", "built-in", "Add fx", "palette"] {
+    for line in ["fx-list-vocal · fx", "Compressor", "EQ", "+ Add fx"] {
         assert!(texts.iter().any(|t| t == line), "{line}: {texts:?}");
     }
     rig.look_at("list", list.rect.union(rig.head(0).rect).expand(6.0));
@@ -68,16 +68,28 @@ fn the_headers_chip_counts_the_fx_and_its_list_bypasses_them_opens_their_windows
     assert!(rig.app.fx_list_layout().is_none());
     assert_eq!(rig.selected_track_ids(), [ids[1]]);
 
-    // Add fx asks in the palette and adds to that track's chain, whatever is selected.
+    // Add fx becomes a field in its place, and adds to that track's chain.
     rig.click(chip(&rig, 0).center(), CMD);
     assert!(rig.app.fx_list_layout().is_none(), "with ⌘ the chip only selects");
     rig.click(chip(&rig, 0).center(), NONE);
     let list = rig.app.fx_list_layout().unwrap();
     rig.click(list.add.unwrap().center(), NONE);
-    assert!(rig.app.fx_list_layout().is_none());
+    let asked = rig.app.fx_list_layout().expect("the list stays open");
+    assert!(asked.add.is_none() && asked.field.as_ref().unwrap().field == list.add.unwrap());
+    assert!(rig.texts_in(asked.rect).iter().any(|t| t == "Find a plug-in"));
+    rig.text("Reverb");
+    assert_eq!(rig.app.replace_list_found().unwrap().0[0], "Reverb");
+    rig.look_at("adding", rig.app.fx_list_layout().unwrap().rect.expand(6.0));
+    // Escape puts the line back and adds nothing.
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.app.fx_list_layout().unwrap().add, list.add);
+    rig.click(list.add.unwrap().center(), NONE);
     rig.text("Reverb");
     rig.key(Key::Enter, NONE);
     assert_eq!(rig.tracks()[0].props.fx.len(), 3);
+    let after = rig.app.fx_list_layout().expect("the list stays open");
+    assert!(after.rows.len() == 3 && after.add.is_some());
+    rig.key(Key::Escape, NONE);
     says(&mut rig, 0, "3 fx: open the chain");
     assert_eq!(rig.tracks()[1].props.fx.len(), 0);
 }
@@ -91,11 +103,9 @@ fn the_cross_at_the_end_of_a_line_in_the_headers_list_removes_that_fx_and_the_li
     let before = chain(&rig);
     rig.click(rig.head(0).fx.unwrap().center(), NONE);
     let list = rig.app.fx_list_layout().unwrap();
-    // The cross sits at the end of the line, after its tag.
+    // The cross sits at the end of the line.
     let row = &list.rows[0];
     assert!(row.rect.contains_rect(row.remove) && row.remove.center().x > row.rect.center().x);
-    let tag = rig.texts_in(row.rect).into_iter().find(|t| t == "built-in");
-    assert!(tag.is_some());
     rig.move_to(row.rect.center(), NONE);
     rig.look_at("cross", list.rect.expand(6.0));
 
@@ -312,7 +322,7 @@ fn replace_on_a_line_of_the_headers_list_turns_it_into_a_field_and_the_fx_chosen
     // The line becomes the field, what it finds under it; Add fx makes way and the list stays.
     rig.click(row.replace.center(), NONE);
     let list = rig.app.fx_list_layout().expect("the list stays open");
-    let field = list.replace.clone().expect("the line is a field");
+    let field = list.field.clone().expect("the line is a field");
     assert_eq!(field.field, row.rect);
     assert!(list.add.is_none() && list.rows.len() == 2);
     assert!(rig.texts_in(field.field).iter().any(|t| t == "Replace Delay with…"), "{:?}", rig.texts_in(field.field));
@@ -328,7 +338,7 @@ fn replace_on_a_line_of_the_headers_list_turns_it_into_a_field_and_the_fx_chosen
     rig.key(Key::Escape, NONE);
     assert!(rig.app.replace_list_open().is_none());
     let list = rig.app.fx_list_layout().expect("Escape let the field go, not the list");
-    assert!(list.replace.is_none() && list.add.is_some());
+    assert!(list.field.is_none() && list.add.is_some());
 
     rig.move_to(list.rows[1].rect.center(), NONE);
     rig.click(list.rows[1].replace.center(), NONE);
@@ -340,7 +350,7 @@ fn replace_on_a_line_of_the_headers_list_turns_it_into_a_field_and_the_fx_chosen
     assert!(after[1].bypass, "it keeps the bypass");
     assert_eq!(rig.app.fx_windows(), [after[1].id], "the delay's window shows the tape");
     let list = rig.app.fx_list_layout().expect("the list stays open");
-    assert!(list.replace.is_none() && list.rows.len() == 3);
+    assert!(list.field.is_none() && list.rows.len() == 3);
     // One undo step brings the delay back.
     rig.key(Key::Z, CMD);
     assert_eq!(chain(&rig)[1].id, delay);
@@ -357,7 +367,7 @@ fn an_instrument_is_offered_only_instruments_to_replace_it_and_a_click_on_one_re
     let (found, _) = rig.app.replace_list_found().expect("the field is open");
     assert!(found.iter().any(|t| t == "Drum machine") && !found.iter().any(|t| t == "EQ"), "{found:?}");
     rig.text("Drum machine");
-    let results = rig.app.fx_list_layout().unwrap().replace.unwrap().results;
+    let results = rig.app.fx_list_layout().unwrap().field.unwrap().results;
     rig.click(results[0].center(), NONE);
     assert_eq!(rig.tracks()[0].props.fx[0].kind.key(), "drums");
 }
