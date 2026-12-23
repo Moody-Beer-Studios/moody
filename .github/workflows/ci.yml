@@ -80,13 +80,20 @@ jobs:
         with:
           tool: cargo-deny@0.22.1
 
+      # rust-cache hashes the lockfile and the crates' manifests but not the root one, where the
+      # dev profile is: without it a change of profile kept restoring the old build, and since a
+      # full match is never saved again, every run rebuilt the dependencies. Only the profiles
+      # count: with the whole file in the key, every new version of Moody started from nothing.
+      - name: The build profiles, for the cache's key
+        id: profiles
+        run: |
+          hash=$( (sed -n '/^\[profile/,$p' Cargo.toml; cat tools/debug.toml) | git hash-object --stdin)
+          echo "hash=$hash" >>"$GITHUB_OUTPUT"
+
       - uses: Swatinem/rust-cache@v2.9.3
         with:
-          # rust-cache hashes the lockfile and the crates' manifests but not the root one, where
-          # the dev profile is: without it a change of profile kept restoring the old build, and
-          # since a full match is never saved again, every run rebuilt the dependencies.
           # The unoptimised dependencies are another build, kept apart.
-          key: check-${{ hashFiles('Cargo.toml', 'tools/debug.toml') }}${{ inputs.debug && '-debug' || '' }}
+          key: check-${{ steps.profiles.outputs.hash }}${{ inputs.debug && '-debug' || '' }}
           # A red run still builds the dependencies, which the next run need not.
           cache-on-failure: true
 
