@@ -405,3 +405,23 @@ fn the_name_in_a_built_in_windows_bar_opens_a_field_under_it_and_the_window_show
     rig.click(window.rect.center(), NONE);
     assert!(rig.app.replace_list_open().is_none());
 }
+
+#[test]
+fn a_long_track_name_gives_way_to_the_name_of_the_fx_in_its_windows_bar() {
+    let mut rig = Rig::with_tracks("fx-window-long-name", &["vocal"]);
+    for (n, kind) in ["compressor", "multi_tap", "granular_delay", "convolution"].into_iter().enumerate() {
+        rig.on_track(0, "track.rename", json!({ "name": "V" }));
+        rig.on_track(0, "fx.add", json!({ "kind": kind }));
+        rig.click(rig.head(0).fx.unwrap().center(), NONE);
+        rig.click(rig.app.fx_list_layout().unwrap().rows[n].rect.center(), NONE);
+        rig.wait(0.1);
+        let fx = rig.tracks()[0].props.fx[n].id;
+        let whole = rig.app.fx_window(fx).expect("its window is open").name.width();
+        rig.on_track(0, "track.rename", json!({ "name": "Lead vocal, second chorus doubled" }));
+        rig.wait(0.1);
+        let window = rig.app.fx_window(fx).unwrap();
+        rig.look_at(kind, window.bar);
+        assert_eq!(window.name.width(), whole, "{kind} is cut");
+        rig.click(window.close.center(), NONE);
+    }
+}
