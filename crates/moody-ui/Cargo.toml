@@ -14,6 +14,7 @@ moody-analysis.workspace = true
 moody-assistant.workspace = true
 moody-core.workspace = true
 moody-dsp.workspace = true
+moody-draw.workspace = true
 moody-engine.workspace = true
 moody-log.workspace = true
 moody-report.workspace = true

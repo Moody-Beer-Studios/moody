@@ -24,6 +24,7 @@ moody-analysis = { path = "crates/moody-analysis" }
 moody-assistant = { path = "crates/moody-assistant" }
 moody-core = { path = "crates/moody-core" }
 moody-dsp = { path = "crates/moody-dsp" }
+moody-draw = { path = "crates/moody-draw" }
 moody-engine = { path = "crates/moody-engine" }
 moody-log = { path = "crates/moody-log" }
 moody-model = { path = "crates/moody-model" }
@@ -38,6 +39,9 @@ blake3 = "1"
 clap-sys = "0.5.0"
 cpal = "0.18.2"
 eframe = "0.37.0"
+# What moody-draw paints with: the same egui as eframe's, named alone so that the drawing builds
+# without a window behind it (for a page on the web).
+egui = "0.37.0"
 # FLAC renders: a pure Rust encoder, Apache-2.0. Single-threaded, so renders repeat exactly.
 flacenc = { version = "0.5.1", default-features = false }
 flate2 = "1"

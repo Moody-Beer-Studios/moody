@@ -57,7 +57,7 @@ Moody kit's sounds are made as it plays), and no new dependency.
   and `sampler`. A Sampler's sound is `fx.set_file`.
 - `moody-ui/src/drummap.rs`: `DrumMaps::kits`, the map of each track whose Drum machine names its pads
   (`sync_kits`, `of_track`).
-- `moody-ui/src/fxview/instruments.rs`: the faces. `pad_cells` (pad 1 bottom left), `draw_drums` (a pad lit by the
+- `moody-draw/src/fxview/instruments.rs`: the faces. `pad_cells` (pad 1 bottom left), `draw_drums` (a pad lit by the
   readout, the selected ringed, an empty one dashed), `draw_sampler` (the readout's `PEAKS` outline, start/end marks, the
   loop's band, the playhead). `fxview::panel_width` 300 for both; `view_height` drums `(h − 150).clamp(104, 168)`,
   sampler 96 + `SAMPLER_KEYS_H` (34): the keys under the sound (`sampler_wave`, `sampler_keys`, `sampler_key_at`: two

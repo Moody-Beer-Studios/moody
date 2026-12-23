@@ -1,5 +1,6 @@
 #!/bin/bash
-# What runs before every commit: rustfmt, the licences, the tests and clippy, with a short summary.
+# What runs before every commit: rustfmt, the licences, the tests, clippy, and moody-draw built for
+# the web, with a short summary.
 #
 #   tools/check.sh                 the whole workspace
 #   tools/check.sh --quick <crate> one crate's tests and clippy (rustfmt still checks all)
@@ -146,6 +147,23 @@ fi
 echo "$count warnings or errors"
 if [ "$clippy" -ne 0 ] || [ "$count" -ne 0 ]; then
     failed=1
+fi
+
+# moody-draw is what a page on the web draws with: it must go on building there.
+echo "== web (moody-draw)"
+if rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then
+    step=$SECONDS
+    run "$logs/web.log" cargo check -p moody-draw --target wasm32-unknown-unknown --message-format=short
+    web=$?
+    took $step
+    if [ "$web" -ne 0 ]; then
+        grep -E '^[^ ]+:[0-9]+:[0-9]+: error|^error' "$logs/web.log"
+        failed=1
+    else
+        echo "ok"
+    fi
+else
+    echo "skipped: rustup target add wasm32-unknown-unknown"
 fi
 
 if [ "$failed" -ne 0 ]; then

@@ -34,21 +34,8 @@ pub(crate) fn side(id: &str) -> Option<bool> {
     }
 }
 
-/// A shape as the window names it.
-pub(crate) fn title(shape: FadeShape) -> &'static str {
-    match shape {
-        FadeShape::Logarithmic => "Logarithmic",
-        FadeShape::EqualPower => "Equal power",
-        FadeShape::Linear => "Linear",
-        FadeShape::SCurve => "S-curve",
-        FadeShape::ReaperLinear => "REAPER's linear",
-        FadeShape::ReaperFastStart => "REAPER's fast start",
-        FadeShape::ReaperSlowStart => "REAPER's slow start",
-        FadeShape::ReaperSCurve => "REAPER's S-curve",
-        FadeShape::ReaperSteep => "REAPER's steep S-curve",
-        FadeShape::ReaperEqualPower => "REAPER's equal power",
-    }
-}
+/// A shape as the window names it (in the kit, whose sheet shows the lines).
+pub(crate) use crate::kit::menu::shape_title as title;
 
 /// A fade's length in words: hundredths of a second, or milliseconds where those say little.
 pub(crate) fn length(secs: f64) -> String {
