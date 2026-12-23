@@ -31,8 +31,8 @@ struct Demo {
     after: &'static [(&'static str, Params)],
     params: Params,
     on: On,
-    /// A value moved while the clip plays: (value, [(seconds, to)]), each a jump.
-    moved: Option<(&'static str, &'static [(f64, f64)])>,
+    /// Values moved while the clip plays, each with its (seconds, to) points, every one a jump.
+    moved: &'static [(&'static str, &'static [(f64, f64)])],
 }
 
 /// The dry sounds, each a mono file made here.
@@ -42,10 +42,15 @@ enum On {
     Riff,
     Melody,
     Drums,
+    /// A snare alone, with room between the hits to hear a reverb in. No kick: its low tail
+    /// would keep the gated reverb's gate from hearing the next hit.
+    Snare,
+    /// The drums and a riff, coming down together on a third bar.
+    Band,
 }
 
 impl On {
-    const ALL: [On; 4] = [On::Strums, On::Riff, On::Melody, On::Drums];
+    const ALL: [On; 6] = [On::Strums, On::Riff, On::Melody, On::Drums, On::Snare, On::Band];
 
     fn name(self) -> &'static str {
         match self {
@@ -53,6 +58,8 @@ impl On {
             On::Riff => "Riff",
             On::Melody => "Melody",
             On::Drums => "Drums",
+            On::Snare => "Snare",
+            On::Band => "Band",
         }
     }
 
@@ -79,19 +86,37 @@ impl On {
                 plucked(6.0, line.into_iter().map(|(at, key)| (at, key, 0.6, 0.4)))
             }
             On::Drums => {
-                let mut notes = Vec::new();
-                for bar in 0..2i64 {
-                    let b = bar * 16;
-                    notes.extend([(b, 36, 120, 1), (b + 7, 36, 95, 1), (b + 10, 36, 110, 1)]);
-                    notes.extend([(b + 4, 38, 118, 1), (b + 12, 38, 118, 1)]);
-                    notes.extend((0..16).step_by(2).map(|k| (b + k, 42, if k % 4 == 0 { 95 } else { 65 }, 1)));
-                }
+                let mut notes = beat();
                 notes.push((30, 46, 90, 1));
-                let heard = heard(&instrument("drums", &[], None, &notes, 4.4), 4.4);
-                heard.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect()
+                drums(&notes, 4.4)
+            }
+            On::Snare => drums(&[(0, 38, 120, 1), (8, 38, 120, 1), (14, 38, 95, 1), (16, 38, 115, 1), (24, 38, 122, 1)], 5.6),
+            On::Band => {
+                let mut notes = beat();
+                notes.extend([(32, 36, 120, 1), (32, 49, 100, 1)]);
+                let keys = [40u8, 40, 43, 45, 40, 47, 45, 43, 40, 40, 43, 45, 50, 47, 45, 43];
+                let riff = keys.iter().enumerate().map(|(n, key)| (n as f64 * 0.25, *key, 0.24, 0.3));
+                let last = [40u8, 47, 52].into_iter().map(|key| (4.0, key, 1.5, 0.25));
+                drums(&notes, 5.8).iter().zip(plucked(5.8, riff.chain(last))).map(|(d, g)| d + g).collect()
             }
         }
     }
+}
+
+/// Two bars of a plain beat, as `instrument` takes its notes.
+fn beat() -> Vec<(i64, u8, u8, i64)> {
+    let mut notes = Vec::new();
+    for b in [0, 16] {
+        notes.extend([(b, 36, 120, 1), (b + 7, 36, 95, 1), (b + 10, 36, 110, 1)]);
+        notes.extend([(b + 4, 38, 118, 1), (b + 12, 38, 118, 1)]);
+        notes.extend((0..16).step_by(2).map(|k| (b + k, 42, if k % 4 == 0 { 95 } else { 65 }, 1)));
+    }
+    notes
+}
+
+/// Moody's own kit playing `notes`, in mono.
+fn drums(notes: &[(i64, u8, u8, i64)], secs: f64) -> Vec<f32> {
+    heard(&instrument("drums", &[], None, notes, secs), secs).chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect()
 }
 
 const DEMOS: &[Demo] = &[
@@ -109,9 +134,9 @@ const DEMOS: &[Demo] = &[
     demo("fuzz", On::Riff, &[]),
     demo("reverb", On::Melody, &[]),
     demo("shimmer", On::Melody, &[]),
-    demo("plate", On::Drums, &[]),
+    demo("plate", On::Snare, &[("decay", 2.5), ("mix", 50.0)]),
     demo("spring", On::Melody, &[]),
-    demo("gated", On::Drums, &[]),
+    demo("gated", On::Snare, &[("length", 350.0), ("threshold", -24.0), ("mix", 70.0)]),
     demo("reverse", On::Melody, &[("note", 9.0)]),
     demo("convolution", On::Melody, &[("response", 2.0)]),
     demo("cloud", On::Melody, &[("pitch", 4.0), ("mix", 50.0)]),
@@ -121,9 +146,14 @@ const DEMOS: &[Demo] = &[
     demo("reverse_delay", On::Melody, &[]),
     demo("multi_tap", On::Drums, &[]),
     demo("granular_delay", On::Melody, &[("mix", 45.0)]),
+    // Each catch begins just after a snare, which is then what repeats: three times at the end of
+    // the first bar, slower into the last half bar, then as a roll up to the third bar.
     Demo {
-        moved: Some(("hold", &[(0.0, 0.0), (1.5, 1.0), (2.0, 0.0), (3.5, 1.0), (4.0, 0.0)])),
-        ..demo("stutter", On::Drums, &[("fall", 2.0)])
+        moved: &[
+            ("hold", &[(0.0, 0.0), (1.6, 1.0), (1.99, 0.0), (2.73, 1.0), (3.49, 0.0), (3.55, 1.0), (3.99, 0.0), (5.8, 0.0)]),
+            ("note", &[(0.0, 4.0), (2.2, 2.0), (3.51, 6.0), (5.8, 6.0)]),
+        ],
+        ..demo("stutter", On::Band, &[("fall", 2.0)])
     },
     demo("chorus", On::Strums, &[]),
     demo("flanger", On::Strums, &[]),
@@ -143,7 +173,7 @@ const DEMOS: &[Demo] = &[
 ];
 
 const fn demo(name: &'static str, on: On, params: Params) -> Demo {
-    Demo { name, before: &[], after: &[], params, on, moved: None }
+    Demo { name, before: &[], after: &[], params, on, moved: &[] }
 }
 
 /// Those that only measure, or have nothing of their own to hear.
@@ -227,8 +257,8 @@ fn rig_board() -> Board {
     board
 }
 
-/// A parameter that steps during a song: its fx, its name and the (seconds, value) points.
-type Moved<'a> = (FxId, &'a str, &'a [(f64, f64)]);
+/// Parameters that step during a song: the fx, and each one's name and (seconds, value) points.
+type Moved<'a> = (FxId, &'a [(&'a str, &'a [(f64, f64)])]);
 
 /// A song of one track at 120 bpm playing `samples` through `fx`.
 fn song(samples: &[f32], fx: Vec<FxSlot>, moved: Option<Moved>) -> (Project, Media) {
@@ -241,9 +271,10 @@ fn song(samples: &[f32], fx: Vec<FxSlot>, moved: Option<Moved>) -> (Project, Med
         .unwrap();
     media.insert(source, Audio::new(RATE, vec![samples.to_vec()]));
     let mut track = Track::new("Track");
-    if let Some((fx, param, points)) = moved {
+    for (fx, param, points) in moved.iter().flat_map(|(fx, all)| all.iter().map(|(param, points)| (*fx, *param, *points))) {
         let target = AutoTarget::Param { fx, param: param.into() };
-        let mut lane = AutoLane::new(target, param, Law::Linear, 0.0, 1.0);
+        let top = points.iter().fold(1.0f64, |top, p| top.max(p.1));
+        let mut lane = AutoLane::new(target, param, Law::Linear, 0.0, top);
         for pair in points.windows(2) {
             lane.points.extend([AutoPoint::new(pair[0].0, pair[0].1), AutoPoint::new(pair[1].0, pair[0].1)]);
         }
@@ -328,7 +359,7 @@ fn effect_sounds() {
         for d in DEMOS.iter().filter(|d| d.on == on && !SILENT.contains(&d.name)) {
             let chain = |of: &[(&str, Params)]| of.iter().map(|(n, p)| slot(n, p)).collect::<Vec<_>>();
             let own = slot(d.name, d.params);
-            let moved = d.moved.map(|(param, points)| (own.id, param, points));
+            let moved = (!d.moved.is_empty()).then_some((own.id, d.moved));
             write(song(&samples, [chain(d.before), vec![own], chain(d.after)].concat(), moved), d.name, secs);
         }
         if on == On::Riff {
@@ -424,7 +455,12 @@ fn effect_pictures() {
         rig.on_track(0, "fx.add", json!({ "kind": d.name }));
         let fx = rig.tracks()[0].props.fx[0].id;
         let mut values: Vec<String> = d.params.iter().map(|(k, v)| format!("{k}={v}")).collect();
-        values.extend(d.moved.map(|(param, _)| format!("{param}=1")));
+        // What moves is shown as it is first set to something.
+        values.extend(
+            d.moved
+                .iter()
+                .map(|(param, points)| format!("{param}={}", points.iter().map(|p| p.1).find(|v| *v != 0.0).unwrap_or(0.0))),
+        );
         if d.name == BOARD {
             lay_out(&mut rig, fx);
         }
