@@ -2732,6 +2732,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "moody-web"
+version = "0.1.0-alpha.5"
+dependencies = [
+ "egui",
+ "moody-draw",
+ "moody-dsp",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
