@@ -9,3 +9,4 @@
 <!-- tools/check.sh, and what you tried in Moody itself (which system). -->
 
 - [ ] `tools/check.sh` passes
+- [ ] `site/docs` says what changed, if someone using Moody would notice it
