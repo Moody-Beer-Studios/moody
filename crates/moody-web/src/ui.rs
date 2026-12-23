@@ -6,7 +6,8 @@
 use egui::{Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
 use moody_draw::fxview::{self, panel};
 use moody_draw::theme::Theme;
-use moody_dsp::fx::{Builtin, Readout};
+use moody_dsp::fx::{Builtin, Readout, analyser, eq, tuner};
+use moody_dsp::spectrum::Spectrum;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -38,6 +39,10 @@ struct Ui {
     meshes: Vec<u8>,
     textures: Vec<u8>,
     freed: Vec<u32>,
+    /// What an EQ or the analyser shows of the sound, and what the tuner heard, followed in
+    /// the page's time as the app follows them in the window's.
+    spectrum: Spectrum,
+    tuner: fxview::TunerWatch,
 }
 
 thread_local! {
@@ -78,6 +83,8 @@ pub extern "C" fn ui_init(n: u32, width: f32, height: f32, scale: f32, light: bo
             changes: Vec::new(),
             meshes: Vec::new(),
             textures: Vec::new(),
+            spectrum: Spectrum::default(),
+            tuner: fxview::TunerWatch::default(),
             freed: Vec::new(),
         })
     });
@@ -275,6 +282,32 @@ pub extern "C" fn ui_frame(time: f64) -> u32 {
                 values.get(&id).copied().unwrap_or_else(|| descs.iter().find(|d| d.id == id).map_or(0.0, |d| d.default))
             };
             let over = u.pointer.and_then(|p| u.row_at(p)).map(|(n, _)| n);
+            let name = u.builtin.name;
+            if let Some(r) = &u.readout {
+                match name {
+                    "eq" => _ = u.spectrum.update(r, analyser::average_secs(2.0), time),
+                    "analyser" => _ = u.spectrum.update(r, analyser::average_secs(value(analyser::AVERAGING)), time),
+                    "tuner" => u.tuner.hear(r, time),
+                    _ => {}
+                }
+            }
+            let (spectrum, heard, readout) = (&u.spectrum, u.tuner.heard(time), u.readout.as_deref());
+            // Until the worklet first says its rate, the readout holds 0: the browser's usual rate.
+            let rate = |at: usize| match readout.map_or(0.0, |r| r.get(at) as f64) {
+                0.0 => 48_000.0,
+                rate => rate.max(8000.0),
+            };
+            // The pictures that need what is followed here; the rest the panel draws itself.
+            let own = |painter: &egui::Painter, t: &Theme, view: Rect| {
+                match name {
+                    "eq" => fxview::draw_eq(painter, t, view, &eq::settings(value), rate(eq::RATE), Some(spectrum), None, false),
+                    "analyser" => fxview::draw_analyser(painter, t, view, Some(spectrum), rate(analyser::RATE), &value),
+                    "tuner" => fxview::draw_tuner(painter, t, view, value(tuner::REFERENCE), heard),
+                    "multi_tap" => fxview::draw_multi_tap(painter, t, view, &value, None),
+                    _ => return false,
+                }
+                true
+            };
             let drawn = panel::Panel {
                 name: u.builtin.name,
                 title: u.builtin.title,
@@ -284,6 +317,7 @@ pub extern "C" fn ui_frame(time: f64) -> u32 {
                 over,
                 held: u.held.map(|(n, ..)| n),
                 scroll: u.scroll,
+                own: Some(&own),
             }
             .draw(&painter, &u.theme, screen.shrink(1.0));
             u.rows = drawn.placed.rows;
@@ -401,5 +435,41 @@ mod tests {
         let moved = desc.position(last) - desc.position(desc.default);
         assert!((moved - 0.25).abs() < 0.02, "a quarter of the row is a quarter of the way: {moved}");
         assert!(ui_textures_len() == 0 || ui_meshes_len() > 0);
+    }
+
+    #[test]
+    fn what_the_worklet_measured_draws_every_picture() {
+        for (n, b) in crate::effects().enumerate() {
+            assert!(ui_init(n as u32, 400.0, 600.0, 2.0, false));
+            ui_frame(0.0);
+            // The worklet's half, playing a tone, hands over what it measured as the page does.
+            assert!(crate::audio::audio_init(n as u32, 48_000.0));
+            let mut phase = 0.0f32;
+            for k in 0..40 {
+                for _ in 0..3 {
+                    let (l, r) = (crate::audio::left(), crate::audio::right());
+                    for i in 0..128 {
+                        phase += 2.0 * std::f32::consts::PI * 220.0 / 48_000.0;
+                        // SAFETY: the worklet's buffers are 128 frames long.
+                        unsafe {
+                            *l.add(i) = 0.5 * phase.sin();
+                            *r.add(i) = 0.5 * phase.sin()
+                        };
+                    }
+                    crate::audio::process(128, 1);
+                }
+                let values = crate::audio::readout_take();
+                let ring = crate::audio::readout_ring();
+                let (from, len) = (crate::audio::readout_ptr(), (values + ring) as usize);
+                // SAFETY: readout_take left `values + ring` numbers there.
+                let got = unsafe { std::slice::from_raw_parts(from, len) }.to_vec();
+                let to = ui_readout_ptr(len as u32);
+                // SAFETY: ui_readout_ptr made room for `len`.
+                unsafe { std::ptr::copy_nonoverlapping(got.as_ptr(), to, len) };
+                ui_readout_give(values, ring);
+                ui_frame(0.01 * (k + 1) as f64);
+            }
+            assert!(ui_meshes_len() > 0, "{} draws", b.name);
+        }
     }
 }

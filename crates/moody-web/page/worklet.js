@@ -19,16 +19,19 @@ class MoodyFx extends AudioWorkletProcessor {
     this.file = null;
     this.at = 0;
     this.blocks = 0;
+    this.ended = false;
     this.port.onmessage = (e) => {
       const m = e.data;
       if (m.type === 'set') this.w.set(m.id, m.value);
       else if (m.type === 'bypass') this.bypassed = m.on;
       else if (m.type === 'file') { this.file = [m.left, m.right]; this.at = 0; }
+      else if (m.type === 'end') this.ended = true;
       else if (m.type === 'source') { this.source = m.source; this.at = 0; this.w.restart(); }
     };
   }
 
   process(_inputs, outputs) {
+    if (this.ended) return false;
     const out = outputs[0];
     const n = out[0].length;
     const w = this.w;

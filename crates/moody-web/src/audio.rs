@@ -154,7 +154,9 @@ pub extern "C" fn readout_take() -> u32 {
         let fresh = (written - a.sent).min(r.ring_len() as u64) as usize;
         a.sent = written;
         let len = r.len();
-        r.latest(&mut a.out[len..len + fresh]);
+        if fresh > 0 {
+            r.latest(&mut a.out[len..len + fresh]);
+        }
         a.out.truncate(len + fresh);
         let keep = len + r.ring_len();
         let values = len as u32;

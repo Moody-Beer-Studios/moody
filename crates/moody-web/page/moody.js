@@ -212,7 +212,13 @@ const Moody = (() => {
     }
 
     async function connect() {
-      node?.disconnect();
+      if (node) {
+        // A worklet left alone goes on running and saying what it measured, in the layout of
+        // the effect it had: it is told to end, and no longer heard.
+        node.port.onmessage = null;
+        node.port.postMessage({ type: 'end' });
+        node.disconnect();
+      }
       node = new AudioWorkletNode(audio, 'moody-fx', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { bytes, n } });
       node.port.onmessage = heard;
       node.connect(audio.destination);
