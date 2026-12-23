@@ -184,6 +184,5 @@ Object.assign(DEMOS, {
     S.msg = 'A Sampler: one sound over the keys. Drop a file or an item on it; its pitch is found for the root key'; },
   samplerloop: () => { DEMOS.sampler(); SM.trig = 2; SM.play = 1; S.msg = 'Loop while held, every key as long as the sample: Keep length stretches it the way Moody stretches items'; },
 });
-MENUS.item.splice(MENUS.item.indexOf('Render items in place') + 1, 0, 'Slice to a drum machine…');
-MACT['Slice to a drum machine…'] = 'slicego';
+MACT['Slice to a drum machine'] = 'slicego';
 ACT2.slicego = () => { DEMOS.slice(); render(); };

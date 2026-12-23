@@ -208,10 +208,13 @@ pub(crate) enum InputChoice {
     Map(Option<String>),
     /// What the inputs under it are of: it only says.
     Heading(String),
+    /// A line between two groups.
+    Separator,
     /// The input the track has, which is not there.
     Away(crate::inputs::Away),
-    /// Another device that is connected and has the track's input: it is recorded from.
-    Device(String),
+    /// Another device that is connected and has the track's input, and how many it has: it
+    /// is recorded from.
+    Device(String, u16),
     /// Settings › Audio, where the input device is chosen.
     Settings,
 }

@@ -43,8 +43,8 @@ fn an_input_the_device_lacks_is_said_before_r_is_pressed_and_the_menu_offers_a_d
     for (row, line) in rows.iter().zip(lines) {
         assert!(rig.texts_in(*row).iter().any(|t| t == line), "{line}: {:?}", rig.texts_in(*row));
     }
-    assert!(rig.shows("not on this device"));
-    assert!(rig.shows("Microphone · 1 input"));
+    assert!(rig.shows("not on this device ✓"));
+    assert!(rig.shows("MICROPHONE · 1 INPUT"));
     rig.click(rows[3].center(), NONE);
     rig.wait(0.1);
     assert!(!says(&rig, "No input 5"), "{:?}", rig.status());

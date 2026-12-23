@@ -521,8 +521,10 @@ impl App {
             self.act("fx.toggle_bypass", json!({ "fx": layout.fx.to_string() }));
         } else if layout.name.contains(p) {
             self.did(places::WINDOW_NAME, Kind::Click);
-            let open =
-                self.replace_list.as_ref().is_some_and(|l| l.fx == layout.fx && l.under == crate::replacelist::Under::Window);
+            let open = self
+                .replace_list
+                .as_ref()
+                .is_some_and(|l| l.fx() == Some(layout.fx) && l.under == crate::replacelist::Under::Window);
             match (open, self.mixer.windows.open[top].own.is_some()) {
                 (true, _) => self.replace_list = None,
                 // A window of its own has no room over it for the list: the palette asks.
@@ -571,7 +573,7 @@ impl App {
         } else {
             painter.rect_filled(layout.bar, egui::CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }, t.line);
         }
-        // The switch: full while the fx works, a ring while it is bypassed.
+        // The switch: green while the fx works, a yellow ring while it is bypassed.
         let dot = layout.bypass.center();
         crate::kit::button::bypass(painter, &t, dot, crate::kit::button::Bypass::Window, !slot.bypass);
         // The fx's name after it, and the track it is on as a chip before the cross.
@@ -596,7 +598,8 @@ impl App {
         let room = chip.left() - 6.0 - left - version_w;
         // The name is a button: a ground under the pointer or while its list is open, and
         // an arrow after it.
-        let open = self.replace_list.as_ref().is_some_and(|l| l.fx == layout.fx && l.under == crate::replacelist::Under::Window);
+        let open =
+            self.replace_list.as_ref().is_some_and(|l| l.fx() == Some(layout.fx) && l.under == crate::replacelist::Under::Window);
         if open || hover.is_some_and(|p| layout.name.contains(p)) {
             painter.rect_filled(layout.name, 3.0, t.button);
         }

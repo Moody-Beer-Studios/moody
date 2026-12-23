@@ -41,23 +41,34 @@ win.addEventListener('contextmenu', e => {
   if (zone === 'globals') return glaneMenu(x, y);
   if (zone === 'header' && tid) { if (!S.sel.has(tid)) { S.sel = new Set([tid]); S.pathSel = new Set([tid]); render(); }
     const t = byId(tid);
-    return menu(x, y, [{ h: t.name }, { n: 'Rename', k: '⏎', act: 'toast', v: 'Edits the name in place' }, { n: 'Colour…', act: 'toast', v: 'Chooses a colour' }, '-',
-      { n: 'Hide track', k: '⌃H', act: 'eye', t: tid }, { n: 'Show only this track', act: 'only', t: tid }, { n: 'Show its path in the mixer', act: 'pathof', t: tid }, '-',
-      ...(t.kind === 'click' ? [] : [{ n: t.frozen ? 'Unfreeze' : 'Freeze', act: 'hfreeze', t: tid }]), { n: 'Add comment', act: 'cadd', v: 'track', t: tid }, { n: 'Open in the inspector', k: 'I', act: 'left', v: 'inspector' }, ...(t.inst || t.fx.length ? [{ n: 'Show fx windows', k: 'V', act: 'vkey' }] : []), '-',
-      ...headMenu()]); }
+return ctxMenu(x, y, 'header', t.name, tid, 'track'); }
   if (zone === 'status') return menu(x, y, [{ n: 'Message history', act: 'toast', v: 'Shows the last twenty messages' }]);
   if (zone === 'mixer') { if (tid && !S.sel.has(tid)) { S.sel = new Set([tid]); render(); }
     return menu(x, y, [...(tid ? [{ h: byId(tid).name }, { n: 'Hide track', k: '⌃H', act: 'eye', t: tid }, { n: 'Show its path', act: 'pathof', t: tid }, '-'] : []), { n: (S.mixerMode === 'shown' ? '✓ ' : '') + 'What the timeline shows', act: 'mmode', v: 'shown' }, { n: (S.mixerMode === 'path' ? '✓ ' : '') + 'The path of the selection', act: 'mmode', v: 'path' }, '-', { n: (S.mixerWide ? '✓ ' : '') + 'Wide strips', act: 'wide' }]); }
   if (zone === 'arrange' || zone === 'left') return menu(x, y, [{ n: 'Add track', k: '⌘T', act: 'toast', v: 'Adds a track' }, { n: 'Show all tracks', k: '⌃0', act: 'setall' }, '-', ...headMenu()]);
 });
-function fxPop(tid, anchor) {
-  closeFloats(); const t = byId(tid); const wr = win.getBoundingClientRect(), r = anchor.getBoundingClientRect();
-  const p = document.createElement('div'); p.className = 'pop';
-  p.innerHTML = `<div class="ph">${ic('fx', 's12')}${esc(t.name)} · fx chain</div>` + (t.inst ? `<div class="irow" data-act="plug" data-t="${t.id}" data-v="inst"><i class="dot"></i><span class="name">${esc(t.inst)}</span><button class="rm" data-act="rmfx" data-t="${t.id}" data-v="inst" ${tip('Remove', '', 'fx.remove')}>${ic('close', 's12')}</button></div>` : '') +
-    t.fx.map((f, i) => `<div class="irow" data-act="plug" data-t="${t.id}" data-v="${i}"><i class="dot ${f.on ? '' : 'off'}" data-act="bypass" data-t="${t.id}" data-v="${i}" ${tip('Bypass', '', 'fx.toggle_bypass')}></i><span class="name">${esc(f.n)}</span>${f.plug ? '' : `<span class="k">built-in</span>`}<button class="rm" data-act="rmfx" data-t="${t.id}" data-v="${i}" ${tip('Remove', '', 'fx.remove')}>${ic('close', 's12')}</button></div>`).join('') +
-    `<div class="irow add" data-act="toast" data-v="Chooses an fx in the palette">${ic('plus', 's12')}<span class="name">Add fx</span><span class="k">palette</span><span class="rm"></span></div>` +
-    (t.sends.length ? `<div class="ph" style="padding-top:8px">${ic('path', 's12')}Sends</div>` + t.sends.map(s => `<div class="irow" data-act="toast" data-v="Asks the send's level in the palette"><span class="name">→ ${esc(byId(s.to).name)}</span><span class="k mono">${s.lvl} dB</span><button class="rm" data-act="toast" data-v="Removes the send" ${tip('Remove', '', 'send.remove')}>${ic('close', 's12')}</button></div>`).join('') : '');
-  placeFloat(p, r.left - wr.left, r.bottom - wr.top + 4);
+// The fx chain: a line for each, the switch of the whole chain in the heading, and Add fx, which becomes a field in its place
+const FXSORT = { EQ: 'Equaliser', Compressor: 'Dynamics', Limiter: 'Dynamics', Gate: 'Dynamics', Saturator: 'Drive', Reverb: 'Reverb', Shimmer: 'Reverb', Plate: 'Reverb', Delay: 'Delay' };
+function fxPop(tid, anchor, find) {
+  closeFloats(); const t = byId(tid), wr = win.getBoundingClientRect(), r = anchor.getBoundingClientRect();
+  const p = document.createElement('div'); p.className = `pop list ${t.fxoff ? 'chainoff' : ''}`; p.dataset.fxpop = tid;
+  const line = (n, v, on) => `<div class="irow ${on ? '' : 'byp'}" data-act="plug" data-t="${t.id}" data-v="${v}"><i class="dot ${on ? '' : 'off'}" ${v === 'inst' ? '' : `data-act="bypass" data-t="${t.id}" data-v="${v}" ${tip('Bypass', '', 'fx.toggle_bypass')}`}></i><span class="name">${esc(n)}</span>${v === 'inst' ? '<span class="k">instrument</span>' : ''}<span class="k rp" data-act="rpopen" data-t="${t.id}" data-v="${v}">replace</span><button class="rm" data-act="rmfx" data-t="${t.id}" data-v="${v}" ${tip('Remove', '', 'fx.remove')}>${ic('close', 's12')}</button></div>`;
+  const any = t.inst || t.fx.length;
+  p.innerHTML = `<div class="lh">${esc(t.name)} · fx${any ? `<button class="all ${t.fxoff ? 'off' : ''}" data-act="fxall" data-t="${t.id}"><i class="dot ${t.fxoff ? 'off' : ''}"></i>${t.fxoff ? 'all bypassed' : 'chain on'}</button>` : ''}</div>`
+    + (any ? '' : '<div class="plus none">No fx yet</div>') + (t.inst ? line(t.inst, 'inst', true) : '') + t.fx.map((f, i) => line(f.n, i, f.on)).join('')
+    + (find ? '<input placeholder="Find a plug-in" aria-label="Find a plug-in"><div class="found"></div>' : `<div class="plus" data-act="fxfind" data-t="${t.id}">+ Add fx</div>`);
+  placeFloat(p, r.left - wr.left, r.bottom - wr.top + 4); if (!find) return;
+  const inp = p.querySelector('input'), all = CMDS.find(c => c.id === 'fx.add').choose(); let hi = 0;
+  const rows = () => all.filter(([n]) => n.toLowerCase().includes(inp.value.toLowerCase())).slice(0, 8);
+  const fill = () => { p.querySelector('.found').innerHTML = rows().map(([n, note], i) => `<div class="pick ${i === hi ? 'hi' : ''}" data-n="${esc(n)}">${esc(n)}<small>${esc(note === 'built-in' ? FXSORT[n] || note : note)}</small></div>`).join('') || '<div class="plus none">Nothing found</div>'; };
+  const add = c => { if (!c) return; t.fx.push({ n: c[0], on: true, plug: c[1] !== 'built-in' }); S.msg = `Added ${c[0]} to ${t.name}`; render(); again(); };
+  const again = () => fxPop(tid, win.querySelector(`.hdr[data-t="${tid}"] [data-act="fxpop"]`) || win);
+  fill(); setTimeout(() => inp.focus(), 0);
+  inp.addEventListener('input', () => { hi = 0; fill(); });
+  inp.addEventListener('keydown', e => { e.stopPropagation(); const xs = rows();
+    if (e.key === 'Escape') again(); else if (e.key === 'Enter') add(xs[hi]);
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); hi = Math.max(0, Math.min(xs.length - 1, hi + (e.key === 'ArrowDown' ? 1 : -1))); fill(); } });
+  p.addEventListener('pointerdown', e => { const row = e.target.closest('.pick[data-n]'); if (row) { e.preventDefault(); add(all.find(([n]) => n === row.dataset.n)); } });
 }
 
 // ---------- actions ----------
@@ -99,6 +110,7 @@ function act(a, el, e) {
     case 'wide': case 'setwide': S.mixerWide = a === 'wide' ? !S.mixerWide : v === '1'; return render();
     case 'fold': byId(tid).open = !byId(tid).open; return render();
     case 'fxpop': return fxPop(tid, el);
+    case 'fxfind': return fxPop(tid, win.querySelector(`.hdr[data-t="${tid}"] [data-act="fxpop"]`) || win, true);
     case 'plug': closeFloats(); openPlug(tid, v === 'inst' ? 'inst' : +v); return render();
     case 'params': // a built-in on a strip: its panel in the detail column, a double click for its window
       closeFloats();

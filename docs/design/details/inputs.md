@@ -29,7 +29,7 @@ The meter is as it is: nothing comes in, so it shows what the track plays, or no
   connected: 2 armed tracks cannot record*.
 - The top bar's record button is at 40%. A press on it, or `R`, flashes the R and the input of the tracks in the way, twice
   in 0.44 s: the words already stand in the status line, so repeating them would look as if nothing happened.
-- The menu of inputs is headed by the device and its count. The track's own input is first, struck out, *not on this
+- The menu of inputs is a menu as every other (`kit::menu`, 270 wide), headed by the device and its count. The track's own input is first, struck out, *not on this
   device* or *not connected*; then what there is; then *Record from …* for each connected device that has the input
   (`audio.choose_input`); then *Input device…*, which opens Settings › Audio. A MIDI track's menu has only its own port
   on top, struck out.

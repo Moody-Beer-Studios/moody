@@ -200,7 +200,7 @@ impl App {
         let Some(list) = self.version_list.as_ref().filter(|l| l.window == window) else { return };
         let (Some(layout), Some((now, all))) = (self.version_list_layout(), self.version_of(list.fx, list.at)) else { return };
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("version-list")));
-        menu::raised(&painter, &self.theme, layout.rect);
+        menu::frame(&painter, &self.theme, layout.rect);
         for (n, (version, (number, row))) in all.iter().zip(&layout.lines).enumerate() {
             let note = if n == 0 { format!("newest · Moody {}", version.moody) } else { format!("Moody {}", version.moody) };
             let title = format!("Version {number}");
