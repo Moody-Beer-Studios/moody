@@ -1162,7 +1162,7 @@ impl App {
             let Some(desc) = descs.iter().find(|d| d.name == *name_of_row) else { continue };
             let automated = self.fx_auto_value(params.fx, desc.name);
             let value = automated.unwrap_or_else(|| values.get(desc.name).copied().unwrap_or(desc.default));
-            let text = fxview::param_text(board::key_builtin(&slot, desc.name).unwrap_or(name), desc, value);
+            let text = desc.text(board::key_builtin(&slot, desc.name).unwrap_or(name), value);
             let state = match dragged == Some(desc.name) {
                 true => State::Press,
                 false => State::hovered(*row, pointer),

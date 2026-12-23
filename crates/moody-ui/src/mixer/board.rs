@@ -1399,7 +1399,7 @@ impl App {
             let d = builtin_or_node_at(name, *version)?.param(key)?;
             Some((d, params.get(key).copied().unwrap_or(d.default)))
         };
-        let choice = |key: &str| value(key).map(|(d, v)| fxview::param_text(name, d, v));
+        let choice = |key: &str| value(key).map(|(d, v)| d.text(name, v));
         match name {
             "tuner" => {
                 let r = readout?;
@@ -1425,7 +1425,7 @@ impl App {
                 .iter()
                 .find(|d| !d.unit.stepped())
                 .and_then(|d| value(d.name))
-                .map(|(d, v)| format!("{} {}", d.title, fxview::param_text(name, d, v))),
+                .map(|(d, v)| format!("{} {}", d.title, d.text(name, v))),
         }
     }
 }

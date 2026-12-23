@@ -2,10 +2,11 @@
 //! and vibrato's moving times over two seconds, the phaser's response now and at the ends
 //! of its sweep, and the tremolo's gain over a bar.
 
-use super::{hz_text, small};
+use super::small;
 use crate::theme::Theme;
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::delay::NOTES;
+use moody_dsp::fx::hz_text;
 use moody_dsp::fx::lfo::{period_secs, shape_at};
 use moody_dsp::fx::{chorus, flanger, phaser, tremolo, vibrato};
 
