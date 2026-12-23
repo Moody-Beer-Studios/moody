@@ -50,8 +50,9 @@ class MoodyFx extends AudioWorkletProcessor {
     const from = this.bypassed ? dry : wet;
     out[0].set(from[0]);
     if (out[1]) out[1].set(from[1]);
-    // About thirty times a second is enough for the meters and pictures.
-    if (++this.blocks % 12 === 0) {
+    // Every 8 ms or so, more often than any screen draws: at thirty times a second Cloud's grains
+    // and the meters stepped visibly, against frames that came twice as often.
+    if (++this.blocks % 3 === 0) {
       const values = w.readout_take();
       const ring = w.readout_ring();
       if (values || ring) {
