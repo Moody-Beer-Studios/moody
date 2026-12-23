@@ -8,7 +8,10 @@ const hsh = (s, n) => { const v = Math.sin(s * 12.9898 + n * 78.233) * 43758.545
 const FADES = [['Logarithmic', u => (10 ** (-3 * (1 - u)) - .001) / .999], ['Equal power', u => Math.sin(u * Math.PI / 2)], ['Linear', u => u], ['S-curve', u => u ** 3 / (u ** 3 + (1 - u) ** 3)]];
 const FADE = { peek: null, open: null };
 const fadeShape = (it, side) => FADE.peek && FADE.peek.side === side && it.sel ? FADE.peek.i : (side === 'in' ? it.si : it.so) || 0;
-const fadeGain = (it, side, u) => FADES[fadeShape(it, side)][1](clamp(u, 0, 1));
+// A fade's bend, bi and bo, is -1 to 1: over 0 it rises sooner, 0 is the shape as it is, as Fade::gain has it in the app
+const fadeBent = (i, bend, u) => { u = clamp(u, 0, 1); if (!bend || !u || u === 1) return FADES[i][1](u); if (i === 3) { const p = 3 + 2 * bend; return u ** p / (u ** p + (1 - u) ** p); } return FADES[i][1](u ** (4 ** -bend)); };
+const fadeBend = (it, side) => (side === 'in' ? it.bi : it.bo) || 0;
+const fadeGain = (it, side, u) => fadeBent(fadeShape(it, side), fadeBend(it, side), u);
 function wave(x, C, it, a, b, top, bot, c, alpha) {
   const mid = (top + bot) / 2, amp = (bot - top) / 2, g = 10 ** ((it.gain || 0) / 20), X0 = Math.max(0, Math.round(C.bx(a))), X1 = Math.min(C.W, C.bx(b) - 1);
   x.fillStyle = c; x.globalAlpha = alpha;
@@ -198,7 +201,7 @@ function hitLanes(mx, my) {
   }
   return h;
 }
-const hotKey = h => h ? [h.row && h.row.kind, h.row && h.row.t.id, h.row && h.row.i, h.list && h.it ? h.list.indexOf(h.it) : '', h.piece ? h.piece[0] : '', h.zone, h.cut, h.pt, h.it && (h.b - h.it.a < h.it.fi || h.it.b - h.b < h.it.fo)].join(':') : '';
+const hotKey = h => h ? [h.row && h.row.kind, h.row && h.row.t.id, h.row && h.row.i, h.list && h.it ? h.list.indexOf(h.it) : '', h.piece ? h.piece[0] : '', h.zone, h.cut, h.over, h.pt, h.it && (h.b - h.it.a < h.it.fi || h.it.b - h.b < h.it.fo)].join(':') : '';
 function cursorFor(h) {
   const tool = S.tool;
   if (tool === 'range') return 'crosshair';
