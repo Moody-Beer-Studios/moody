@@ -624,6 +624,22 @@ impl Course {
         let top = ((k - 89.) / 11.).clamp(0., 1.);
         self.attack_gain = high * (1. - top) * (0.45 - 0.38 * touch.abs()).clamp(0., 0.45);
         self.attack_age = 0.;
+        // SCRATCH: how steeply a key's loudness follows the playing strength (PIANO_VELGAIN: lines "key power"),
+        // as a power of the blow's speed around velocity 92.
+        static STEEP: std::sync::OnceLock<std::collections::HashMap<u8, f64>> = std::sync::OnceLock::new();
+        let steep = STEEP.get_or_init(|| {
+            let text = std::env::var("PIANO_VELGAIN").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+            text.lines()
+                .filter_map(|l| {
+                    let v: Vec<f64> = l.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+                    (v.len() >= 2).then(|| (v[0] as u8, v[1]))
+                })
+                .collect()
+        });
+        let scatter = match steep.get(&self.design.midi) {
+            Some(p) => scatter * ((0.07 + 5.0 * (f64::from(velocity) / 127.).powf(2.18)) / 2.546).powf(p - 1.),
+            None => scatter,
+        };
         self.hammer.strike(velocity, self.dt, contacts, felt, scatter);
         self.kick_pending = true;
         // Look at the stretch from the first sample of contact.
