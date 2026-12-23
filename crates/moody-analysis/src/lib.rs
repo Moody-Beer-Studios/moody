@@ -21,5 +21,5 @@ pub use notes::{Note, SHORTEST, Vibrato, midi_of, notes, sung_share, unpitched};
 pub use onsets::{DEFAULT_SENSITIVITY, Onset, WEAKEST, detect, threshold};
 pub use peaks::Peaks;
 pub use pitch::{Pitch, PitchCache};
-pub use polyphony::{PlayedNote, played};
+pub use polyphony::{Keep, Played, PlayedCache, PlayedNote, plays_several};
 pub use tune::{Curve, Shape, Sung, curve, formant_curve, heard_centre, item_notes};

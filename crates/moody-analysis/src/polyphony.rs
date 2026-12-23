@@ -8,9 +8,16 @@
 
 mod net;
 
+use crate::cache::CacheFiles;
 use crate::onsets::mix;
 use moody_dsp::resample::{Kernel, Quality};
 use net::{FRAMES, HOP, KEYS, Net, RATE, WINDOW};
+use std::io;
+use std::path::Path;
+
+/// The share of `plays_several`. In 360 recordings of guitar it tells accompaniment from solos
+/// in 345.
+const SEVERAL: f64 = 0.45;
 
 /// The windows overlap by this many frames, and half of them are left out at either end of
 /// each: there the network does not see enough of what is around.
@@ -20,12 +27,7 @@ const EDGE: usize = OVERLAP / 2;
 const STEP: usize = WINDOW - OVERLAP * HOP;
 const KEPT: usize = FRAMES - OVERLAP;
 
-/// A key starts where its start peaks at this or more (chosen on recordings of guitar
-/// chords and solos, as the next is: the original's 0.5 and 0.3 find more notes that are not there),
-const STARTS: f32 = 0.6;
-/// and sounds while it is at least this,
-const SOUNDS: f32 = 0.4;
-/// until it has been under it for this many frames (128 ms).
+/// A key that sounds has ended once it has been under `Keep::sounds` for this many frames (128 ms).
 const QUIET: usize = 11;
 /// A note of this many frames or fewer (58 ms) is none.
 const TOO_SHORT: usize = 5;
@@ -44,25 +46,154 @@ pub struct PlayedNote {
     pub sure: f32,
 }
 
+/// How sure the network must be of a note for it to be one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Keep {
+    Fewer,
+    #[default]
+    Normal,
+    More,
+}
+
+impl Keep {
+    pub const ALL: [Keep; 3] = [Keep::Fewer, Keep::Normal, Keep::More];
+
+    /// A key starts where its start peaks at this or more. Chosen on recordings of guitar
+    /// chords and solos, as `sounds` is: `Normal` is right most often, `More` is the original's.
+    fn starts(self) -> f32 {
+        [0.7, 0.6, 0.5][self as usize]
+    }
+
+    /// It sounds while it is at least this.
+    fn sounds(self) -> f32 {
+        [0.5, 0.4, 0.3][self as usize]
+    }
+}
+
+/// The notes a file plays, for each `Keep`: by where they start, then by pitch.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Played {
+    kept: [Vec<PlayedNote>; 3],
+}
+
+impl Played {
+    /// The notes of a file's channels (mixed to mono). `report` is told how far it has got, 0 to 1.
+    pub fn of(rate: u32, channels: &[impl AsRef<[f32]>], report: &mut dyn FnMut(f64)) -> Self {
+        let mono = mix(channels);
+        if rate == 0 || mono.is_empty() {
+            report(1.0);
+            return Self::default();
+        }
+        let heard = hear(&mono, rate as f64, report);
+        let kept = Keep::ALL.map(|keep| decode(&heard, keep));
+        report(1.0);
+        Self { kept }
+    }
+
+    pub fn notes(&self, keep: Keep) -> &[PlayedNote] {
+        &self.kept[keep as usize]
+    }
+
+    /// The seconds between `from` and `to` in which something sounds, and in which two notes
+    /// or more do.
+    pub fn sounding(&self, from: f64, to: f64) -> (f64, f64) {
+        let mut edges: Vec<(f64, i32)> = Vec::new();
+        for n in self.notes(Keep::Normal).iter().filter(|n| n.from < to && n.to > from) {
+            edges.extend([(n.from.max(from), 1), (n.to.min(to), -1)]);
+        }
+        edges.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut one, mut two, mut on, mut was) = (0.0, 0.0, 0, from);
+        for (at, by) in edges {
+            one += if on >= 1 { at - was } else { 0.0 };
+            two += if on >= 2 { at - was } else { 0.0 };
+            (on, was) = (on + by, at);
+        }
+        (one, two)
+    }
+
+    fn to_bytes(&self) -> Vec<u8> {
+        let mut bytes = MAGIC.to_vec();
+        for notes in &self.kept {
+            bytes.extend_from_slice(&(notes.len() as u64).to_le_bytes());
+            for n in notes {
+                bytes.extend_from_slice(&n.from.to_le_bytes());
+                bytes.extend_from_slice(&n.to.to_le_bytes());
+                bytes.push(n.pitch);
+                bytes.extend_from_slice(&n.sure.to_le_bytes());
+            }
+        }
+        bytes
+    }
+
+    fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let mut rest = bytes.strip_prefix(MAGIC)?;
+        let mut take = |n: usize| -> Option<&[u8]> {
+            let (head, tail) = rest.split_at_checked(n)?;
+            rest = tail;
+            Some(head)
+        };
+        let mut played = Self::default();
+        for notes in &mut played.kept {
+            let count = u64::from_le_bytes(take(8)?.try_into().ok()?);
+            for _ in 0..count {
+                let from = f64::from_le_bytes(take(8)?.try_into().ok()?);
+                let to = f64::from_le_bytes(take(8)?.try_into().ok()?);
+                let pitch = take(1)?[0];
+                notes.push(PlayedNote { from, to, pitch, sure: f32::from_le_bytes(take(4)?.try_into().ok()?) });
+            }
+        }
+        rest.is_empty().then_some(played)
+    }
+}
+
+/// Whether a sound plays several notes at once rather than one at a time, from `sounding`:
+/// two or more sound together for at least this share of the time that something does.
+pub fn plays_several((one, two): (f64, f64)) -> bool {
+    one > 0.0 && two / one >= SEVERAL
+}
+
+/// The version is in the magic, as in the other caches: other thresholds or another network
+/// are another version.
+const MAGIC: &[u8; 8] = b"MDPLAYD1";
+
+/// The notes played, cached beside a file's other analysis by its content hash.
+#[derive(Clone, Debug)]
+pub struct PlayedCache {
+    files: CacheFiles,
+}
+
+impl PlayedCache {
+    pub fn new(cache_dir: &Path) -> Self {
+        Self { files: CacheFiles::new(cache_dir.join("analysis"), "played") }
+    }
+
+    /// The cached notes of the file with this content hash; anything unreadable counts as not cached.
+    pub fn load(&self, hash: &str) -> Option<Played> {
+        Played::from_bytes(&self.files.read(hash)?)
+    }
+
+    pub fn store(&self, hash: &str, played: &Played) -> io::Result<()> {
+        self.files.write(hash, || played.to_bytes())
+    }
+
+    /// From the cache when it has it; returns whether it came from there. A cache that cannot
+    /// be written is not an error.
+    pub fn get(&self, hash: &str, rate: u32, channels: &[impl AsRef<[f32]>], report: &mut dyn FnMut(f64)) -> (Played, bool) {
+        if let Some(played) = self.load(hash) {
+            report(1.0);
+            return (played, true);
+        }
+        let played = Played::of(rate, channels, report);
+        let _ = self.store(hash, &played);
+        (played, false)
+    }
+}
+
 /// What the network hears in a whole file: a row of `KEYS` for each frame.
 struct Heard {
     times: Vec<f64>,
     sounds: Vec<f32>,
     starts: Vec<f32>,
-}
-
-/// The notes of a file's channels (mixed to mono), by where they start, then by pitch.
-/// `report` is told how far it has got, 0 to 1.
-pub fn played(rate: u32, channels: &[impl AsRef<[f32]>], report: &mut dyn FnMut(f64)) -> Vec<PlayedNote> {
-    let mono = mix(channels);
-    if rate == 0 || mono.is_empty() {
-        report(1.0);
-        return Vec::new();
-    }
-    let heard = hear(&mono, rate as f64, report);
-    let found = decode(&heard);
-    report(1.0);
-    found
 }
 
 fn hear(mono: &[f32], rate: f64, report: &mut dyn FnMut(f64)) -> Heard {
@@ -97,7 +228,7 @@ fn hear(mono: &[f32], rate: f64, report: &mut dyn FnMut(f64)) -> Heard {
 /// The notes in what the network heard, as Basic Pitch finds them (`note_creation.py`):
 /// from the last start to the first, each note taking what sounds of its key and of the
 /// keys beside it, so that a note is not found twice.
-fn decode(heard: &Heard) -> Vec<PlayedNote> {
+fn decode(heard: &Heard, keep: Keep) -> Vec<PlayedNote> {
     let frames = heard.times.len();
     let starts = starts(heard);
     let mut left = heard.sounds.clone();
@@ -105,12 +236,12 @@ fn decode(heard: &Heard) -> Vec<PlayedNote> {
     for f in (1..frames.saturating_sub(1)).rev() {
         for key in (0..KEYS).rev() {
             let start = |f: usize| starts[f * KEYS + key];
-            if start(f) < STARTS || start(f) <= start(f - 1) || start(f) <= start(f + 1) {
+            if start(f) < keep.starts() || start(f) <= start(f - 1) || start(f) <= start(f + 1) {
                 continue;
             }
             let (mut end, mut quiet) = (f + 1, 0);
             while end < frames - 1 && quiet < QUIET {
-                quiet = if left[end * KEYS + key] < SOUNDS { quiet + 1 } else { 0 };
+                quiet = if left[end * KEYS + key] < keep.sounds() { quiet + 1 } else { 0 };
                 end += 1;
             }
             end -= quiet;
@@ -192,6 +323,29 @@ mod tests {
         (110, 43, 0.73858, 0.08549),
         (150, 43, 0.71709, 0.09251),
     ];
+
+    #[test]
+    fn the_share_that_sounds_together_tells_chords_from_a_line() {
+        let note = |from, to, pitch| PlayedNote { from, to, pitch, sure: 0.9 };
+        let of = |notes: Vec<PlayedNote>| Played { kept: [Vec::new(), notes, Vec::new()] };
+        let chord = of(vec![note(1.0, 3.0, 40), note(1.0, 2.0, 47), note(1.5, 3.0, 52)]);
+        assert_eq!(chord.sounding(0.0, 10.0), (2.0, 1.5 + 0.5));
+        assert_eq!(chord.sounding(2.5, 10.0), (0.5, 0.5), "only what lies inside counts");
+        assert!(plays_several(chord.sounding(0.0, 10.0)));
+        // Strings of a line ring into each other a little.
+        let line = of(vec![note(0.0, 1.1, 40), note(1.0, 2.1, 43), note(2.0, 3.0, 45)]);
+        assert!(!plays_several(line.sounding(0.0, 10.0)));
+        assert!(!plays_several(Played::default().sounding(0.0, 10.0)), "silence is no chord");
+    }
+
+    #[test]
+    fn notes_kept_in_the_cache_come_back_as_they_were_and_a_broken_file_does_not() {
+        let note = PlayedNote { from: 0.25, to: 1.5, pitch: 52, sure: 0.75 };
+        let played = Played { kept: [vec![], vec![note], vec![note, PlayedNote { pitch: 59, ..note }]] };
+        let bytes = played.to_bytes();
+        assert_eq!(Played::from_bytes(&bytes), Some(played));
+        assert_eq!(Played::from_bytes(&bytes[..bytes.len() - 1]), None);
+    }
 
     #[test]
     fn the_network_answers_as_the_original_does() {

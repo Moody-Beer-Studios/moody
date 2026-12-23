@@ -6,7 +6,7 @@
 //! (from the same cache), reads the document and the comments again whenever they change on
 //! disk, and `apply` takes the project's lock, applies and saves.
 
-use moody_analysis::{AnalysisCache, PitchCache, default_cache_dir};
+use moody_analysis::{AnalysisCache, PitchCache, PlayedCache, default_cache_dir};
 use moody_assistant::mcp::{self, Song};
 use moody_assistant::relay::Link;
 use moody_core::{Lock, Session, Store};
@@ -91,6 +91,7 @@ struct Files {
     comments: Option<u64>,
     analyses: AnalysisCache,
     pitches: PitchCache,
+    played: PlayedCache,
     /// The sources analysed so far, or found unreadable.
     analysed: HashSet<SourceId>,
     /// The window that has the project open, while one does, and the client's name as the
@@ -110,6 +111,7 @@ impl Files {
             comments: None,
             analyses: AnalysisCache::new(&cache),
             pitches: PitchCache::new(&cache),
+            played: PlayedCache::new(&cache),
             analysed: HashSet::new(),
             window: Arc::new(Mutex::new(None)),
             client: Arc::new(Mutex::new("MCP".into())),
@@ -148,8 +150,8 @@ impl Files {
     }
 
     /// The analysis of every source not analysed yet: from the cache, or worked out and put
-    /// there. Its pitch only where the window found it already (the Pitch view), as finding it
-    /// takes long.
+    /// there. Its pitch and the notes played together only where the window found them already
+    /// (the Pitch view, *Notes to MIDI…*), as finding them takes long.
     fn analyse(&mut self) {
         let sources: Vec<_> = self.session.project().sources.iter().filter(|s| !self.analysed.contains(&s.id)).cloned().collect();
         for source in sources {
@@ -159,6 +161,9 @@ impl Files {
             self.session.set_analysis(source.id, Arc::new(analysis));
             if let Some(pitch) = self.pitches.load(&source.hash) {
                 self.session.set_pitch(source.id, Arc::new(pitch));
+            }
+            if let Some(played) = self.played.load(&source.hash) {
+                self.session.set_played(source.id, Arc::new(played));
             }
         }
     }
@@ -176,6 +181,9 @@ impl Song for Files {
                 }
                 if let Some(pitch) = self.session.pitch(source.id) {
                     session.set_pitch(source.id, Arc::clone(pitch));
+                }
+                if let Some(played) = self.session.played(source.id) {
+                    session.set_played(source.id, Arc::clone(played));
                 }
             }
             self.document = modified(&store.document());

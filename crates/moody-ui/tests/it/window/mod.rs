@@ -56,6 +56,7 @@ mod stretch;
 mod takes;
 mod tasks;
 mod templates;
+mod tomidi;
 mod topbar;
 mod tracklist;
 mod tracks;

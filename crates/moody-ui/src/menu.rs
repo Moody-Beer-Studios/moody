@@ -242,7 +242,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "‹",
             ],
             &["item.toggle_mute", "item.toggle_reverse", "item.rename", "item.set_timebase", crate::properties::PROPERTIES],
-            &["item.render_in_place", "inplace.cancel"],
+            &["item.render_in_place", "inplace.cancel", crate::tomidi::OPEN, "item.make_notes_midi"],
             &["item.add_midi"],
             &["item.delete"],
         ],

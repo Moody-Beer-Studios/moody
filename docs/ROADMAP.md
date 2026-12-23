@@ -1707,14 +1707,10 @@ What each stage says of the switch is how it was built:
 
 Not planned and not in the SPEC: worth a look once the rest is in, and only then decided.
 
-- Audio to MIDI (thought of 2026-11-20): a recording made into MIDI items beside it, in
-  its timing, the audio untouched; a guitar line into a synth, a demo's drums onto a kit
-  plug-in. [dettato](https://github.com/kobimusic/dettato) is one way (from its README,
-  not tried): offline, polyphonic, a track per instrument and drums of their own, with
-  velocity, no pitch bend; Apache-2.0 code and weights (part of the training data is
-  non-commercial). Four networks, 113 MB of weights in fp32 on Hugging Face, in Python
-  with PyTorch. Run as an external tool or brought into Rust (ONNX), or a smaller
-  one-line model in its place: all open.
+- Audio to MIDI (thought of 2026-11-20): built on 2026-12-23 for a line and for chords
+  (*Notes to MIDI…*, `docs/design/details/tomidi.md`), with a network of 68 KB in place of
+  the 113 MB of [dettato](https://github.com/kobimusic/dettato) first looked at. Open: a
+  demo's drums onto a kit, more than one instrument in a recording.
 - Undo history kept with the project (observed 2026-11-24): a choice of the user's whether
   a project is saved with its undo history, so a session can be reopened and stepped back.
   Today the history is not kept across sessions (a storage choice of M1). Where the choice

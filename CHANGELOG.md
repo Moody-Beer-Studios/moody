@@ -8,6 +8,12 @@ update.
 On a Mac, install this version by hand: download it, quit Moody and drag it to Applications over
 the old one. Updates after this one install by themselves.
 
+### New
+
+- Turn a recording into notes: right-click an audio item and choose Notes to MIDI. It works for a
+  single line, such as a voice or a bass, and for chords. Moody shows the notes it heard, and puts
+  them on a new MIDI track under the audio. Expect to fix a few wrong ones, most of all in chords.
+
 ### Fixed
 
 - Restart now installs the update on a Mac and starts Moody again. It used to quit and leave the
