@@ -163,8 +163,8 @@ fn a_right_click_on_an_unselected_item_selects_it_and_opens_the_item_menu() {
     // Titles on the left, keys on the right, and "…" where an argument is wanted.
     let menu = rig.app.context_menu_rect().unwrap();
     let texts = rig.texts_in(menu);
-    assert!(texts.contains(&"Delete items".to_string()) && texts.contains(&"Gain and fades".to_string()), "{texts:?}");
-    assert!(!texts.contains(&"Set fade in…".to_string()), "a submenu's lines show only when it opens: {texts:?}");
+    assert!(texts.contains(&"Delete items".to_string()) && texts.contains(&"Fade in".to_string()), "{texts:?}");
+    assert!(!texts.contains(&"Logarithmic".to_string()), "a submenu's lines show only when it opens: {texts:?}");
     assert_eq!(rig.undo_title(), Some("Import audio".into()), "opening a menu is no edit");
 }
 
@@ -532,7 +532,7 @@ fn the_arrow_keys_open_and_close_a_submenu_and_escape_closes_it_before_the_menu(
     let mut rig = Rig::new("context-sub-keys");
     rig.right_click(rig.at(2.0, 1, 0.6), NONE);
     // The pointer lights the line, without resting there long enough to open it.
-    rig.move_to(rig.menu_row("Gain and fades"), NONE);
+    rig.move_to(rig.menu_row("Fade in"), NONE);
     assert!(rig.app.context_submenu().is_none());
     rig.key(Key::ArrowRight, NONE);
     let sub = rig.app.context_submenu().expect("→ opens the submenu");
@@ -601,8 +601,8 @@ fn a_strips_and_a_takes_menus_have_the_submenus_of_the_headers_and_the_items() {
     rig.wait(1.0);
     rig.right_click(rig.on_lane(2.0, 0, 0.5), NONE);
     let take = top_lines(&rig);
-    assert!(take.contains(&"›Gain and fades".into()) && !take.contains(&"item.set_fade_in".into()), "{take:?}");
-    rig.choose("Set fade in…");
+    assert!(take.contains(&"›Fade in".into()) && !take.contains(&"item.set_fade_in".into()), "{take:?}");
+    rig.choose("Length…");
     assert!(rig.app.context_menu().is_none());
 }
 
@@ -623,13 +623,13 @@ fn typing_in_an_open_menu_filters_it_and_finds_the_lines_of_its_submenus() {
     rig.right_click(rig.at(2.0, 1, 0.6), NONE);
     let whole = rig.app.context_menu_rect().unwrap();
     rig.text("fade");
-    // Best first: the fades of the submenu; a line whose letters only lie scattered comes after.
-    assert_eq!(menu_titles(&rig)[..2], ["Set fade in…", "Set fade out…"], "{:?}", menu_titles(&rig));
+    // Best first: the lines of the fades' submenus, found by the submenu's name.
+    assert_eq!(menu_titles(&rig)[..2], ["Logarithmic", "Equal power"], "{:?}", menu_titles(&rig));
     assert!(!menu_titles(&rig).contains(&"Delete items".to_string()));
     let menu = rig.app.context_menu_rect().unwrap();
     let texts = rig.texts_in(menu);
     assert!(texts.contains(&"fade".to_string()), "the filter shows what was typed: {texts:?}");
-    assert!(texts.contains(&"Gain and fades › Set fade in…".to_string()), "a submenu's line says where it is: {texts:?}");
+    assert!(texts.contains(&"Fade in › Logarithmic".to_string()), "a submenu's line says where it is: {texts:?}");
     assert!(!texts.contains(&"Delete items".to_string()));
     assert_eq!(menu.min, whole.min, "it keeps its top-left corner");
     assert!(menu.width() >= whole.width() && menu.height() < whole.height(), "only its foot moves: {whole:?} {menu:?}");
@@ -638,7 +638,7 @@ fn typing_in_an_open_menu_filters_it_and_finds_the_lines_of_its_submenus() {
     for _ in 0..4 {
         rig.key(Key::Backspace, NONE);
     }
-    assert!(rig.texts_in(whole).contains(&"Gain and fades".to_string()));
+    assert!(rig.texts_in(whole).contains(&"Fade in".to_string()));
     assert_eq!(rig.app.context_menu_rect().unwrap(), whole);
 }
 

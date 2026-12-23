@@ -80,6 +80,8 @@ pub(super) struct TrackRow<'a> {
     pub(super) y1: f32,
 }
 
+type FadesDrawn = (Rect, [Fade; 2], [bool; 2], [bool; 2]);
+
 /// What the rows leave to be drawn over all of them.
 #[derive(Default)]
 pub(super) struct Later {
@@ -87,8 +89,8 @@ pub(super) struct Later {
     mesh: Mesh,
     /// The item under the pointer or being dragged, whose zone lights up.
     hot: Option<(Rect, Item)>,
-    /// The fades to draw over the waveforms: where, what, and which handle is lit.
-    fades: Vec<(Rect, [Fade; 2], [bool; 2])>,
+    /// The fades to draw over the waveforms: where, what, which handle is lit, and which a menu is open on.
+    fades: Vec<FadesDrawn>,
     /// The names of items, drawn after the waveforms so that no waveform covers them:
     /// the item's rect to clip to, where the text starts, the text, its colour and the
     /// item's own colour to put behind it.
@@ -362,7 +364,7 @@ impl App {
         let whole = t;
         let t = &TrackRow { y0: t.y0 + super::overview::own_drop(t.track), ..*t };
         self.draw_items(d, t, later);
-        let fades_of = |id| t.track.items().find(|i| i.id == id).map(|i| (i.fade_in, i.fade_out));
+        let fades_of = |id| t.track.items().find(|i| i.id == id).map(|i| self.fades_seen(i).into());
         if !t.track.has_takes() {
             for x in super::zones::shown_crossfades(t.track) {
                 let (Some((_, out)), Some((into, _))) = (fades_of(x.earlier), fades_of(x.later)) else { continue };
@@ -373,7 +375,8 @@ impl App {
                     _ => None,
                 });
                 let span = (d.to_x(x.start), d.to_x(x.end));
-                self.draw_crossfade(&d.lane_clip, [out, into], span, (t.y0 + 2.0, t.y1 - 3.0), held || over.is_some(), zone);
+                let hot = held || over.is_some() || self.fade_peeked(x.earlier, false);
+                self.draw_crossfade(&d.lane_clip, [out, into], span, (t.y0 + 2.0, t.y1 - 3.0), hot, zone);
             }
         } else {
             self.draw_cuts(d, t, later);
@@ -453,7 +456,7 @@ impl App {
     /// held is left in `later` to be lit over the waveforms.
     fn draw_cuts(&self, d: &Paint, t: &TrackRow, later: &mut Later) {
         let lit = d.z.cut;
-        let fades_of = |id| t.track.items().find(|i| i.id == id).map(|i| (i.fade_in, i.fade_out));
+        let fades_of = |id| t.track.items().find(|i| i.id == id).map(|i| self.fades_seen(i).into());
         let same = |a: &Cut, b: &Cut| a.left == b.left && a.right == b.right;
         // The cuts are of what plays, which a lane heard alone has taken the place of.
         let cuts = if self.alone_on(t.track).is_some() { Vec::new() } else { t.track.cuts() };
@@ -607,8 +610,9 @@ impl App {
             if !(track.has_takes() && later.fades.iter().any(|(fr, ..)| *fr == wr)) {
                 later.fades.push((
                     wr,
-                    [whole.fade_in, whole.fade_out],
+                    self.fades_seen(whole),
                     [zone == Some(Zone::FadeIn), zone == Some(Zone::FadeOut)],
+                    [true, false].map(|inward| self.fade_peeked(whole.id, inward)),
                 ));
             }
         }
@@ -777,10 +781,10 @@ impl App {
     }
 
     /// The fades of items.
-    fn draw_item_fades(&self, d: &Paint, fades: Vec<(Rect, [Fade; 2], [bool; 2])>) {
+    fn draw_item_fades(&self, d: &Paint, fades: Vec<FadesDrawn>) {
         let lanes = d.f.lanes;
-        for (r, pair, lit) in fades {
-            self.draw_fades(&d.lane_clip, r, pair, lit, d.f.hover, (lanes.left(), lanes.right()));
+        for (r, pair, lit, open) in fades {
+            self.draw_fades(&d.lane_clip, r, pair, (lit, open), d.f.hover, (lanes.left(), lanes.right()));
         }
     }
 
@@ -804,6 +808,9 @@ impl App {
             let y0 = r.top();
             if let Some(lit) = zone_rect(zone, *r) {
                 d.lane_clip.rect_filled(lit, 2.0, self.theme.lit);
+            }
+            if matches!(zone, Zone::FadeIn | Zone::FadeOut) {
+                self.draw_fade_label(&d.lane_clip, *r, item, zone == Zone::FadeIn, d.f.lanes);
             }
             if d.z.dragged_zone == Some(Zone::Gain) {
                 d.lane_clip.text(

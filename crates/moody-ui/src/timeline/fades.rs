@@ -3,8 +3,13 @@
 use super::XZone;
 use super::zones::{FADES_MIN_H, FADES_MIN_W, HANDLE_R};
 use crate::app::App;
-use eframe::egui::{self, Pos2, Rect, Shape, Stroke, pos2};
-use moody_model::Fade;
+use crate::fademenu;
+use eframe::egui::{self, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
+use moody_model::{Fade, Item};
+
+/// A fade's label: beside its handle, and this far under the item's top.
+const LABEL_GAP: f32 = 8.0;
+const LABEL_DOWN: f32 = 12.0;
 
 pub(crate) fn curve(fade: &Fade, x: f64) -> f32 {
     fade.gain(x) as f32
@@ -15,17 +20,18 @@ impl App {
     /// over the stretch it covers, to keep the lanes quiet: a thin curve of the shape over
     /// the fade's length. Where `lit` says the pointer is on the handle of the fade in or of
     /// the fade out, or holds it, that handle too: at the top where the fade ends, which is
-    /// what a drag there sets.
+    /// what a drag there sets. One a menu is `open` on shows too.
     pub(super) fn draw_fades(
         &self,
         painter: &egui::Painter,
         r: Rect,
         fades: [Fade; 2],
-        lit: [bool; 2],
+        (lit, open): ([bool; 2], [bool; 2]),
         hover: Option<Pos2>,
         visible: (f32, f32),
     ) {
         let shown = self.fades_shown(r, fades, lit, hover);
+        let shown = [shown[0] || open[0], shown[1] || open[1]];
         self.draw_fade_curves(painter, r, fades, shown, lit, visible, 0.7);
     }
 
@@ -85,6 +91,25 @@ impl App {
                 painter.circle_filled(handle, 4.5, self.theme.accent);
             }
         }
+    }
+
+    /// How long a fade is and its shape, beside its handle while the pointer is on it or
+    /// drags it: over the item, so that a double click says what it did.
+    pub(super) fn draw_fade_label(&self, clip: &egui::Painter, r: Rect, item: &Item, inward: bool, lanes: Rect) {
+        let fade = if inward { item.fade_in } else { item.fade_out };
+        if fade.len <= 0.0 {
+            return;
+        }
+        let text = format!("{} · {}", fademenu::length(fade.len), fademenu::title(fade.shape));
+        let galley = clip.layout_no_wrap(text, FontId::monospace(11.0), self.theme.text);
+        let len = (fade.len * self.pps) as f32;
+        let size = galley.size() + vec2(10.0, 4.0);
+        let x = if inward { r.left() + len + LABEL_GAP } else { r.right() - len - LABEL_GAP - size.x };
+        let x = x.min(lanes.right() - 2.0 - size.x).max(lanes.left() + 2.0);
+        let rect = Rect::from_min_size(pos2(x, r.top() + LABEL_DOWN), size);
+        clip.rect_filled(rect, 2.0, self.theme.panel);
+        clip.rect_stroke(rect, 2.0, Stroke::new(1.0, self.theme.accent), StrokeKind::Inside);
+        clip.galley(rect.min + vec2(5.0, 2.0), galley, self.theme.text);
     }
 
     /// A crossfade drawn on top of both items: a tinted region over the overlap, with

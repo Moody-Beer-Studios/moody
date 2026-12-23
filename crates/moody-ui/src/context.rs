@@ -4,6 +4,7 @@
 //! thing, run through the same path as the palette (`App::run_menu_with`).
 
 use crate::app::App;
+use crate::fademenu::{self, Peek};
 use crate::field::TextField;
 use crate::gestures::Kind;
 use crate::gestures::overlays as places;
@@ -15,17 +16,21 @@ use serde_json::{Value, json};
 
 const ROW_H: f32 = kit::menu::LINE_H;
 /// What a line that is ticked begins with; its title is drawn after a column for it.
-const TICK: &str = "✓ ";
+pub(crate) const TICK: &str = "✓ ";
 const STRETCH_VERSION: &str = "item.set_stretch_version";
 const SEPARATOR_H: f32 = kit::menu::SEPARATOR_H;
 const PAD: f32 = kit::menu::PAD;
 /// The room kept between the menu and the window's edge.
 const MARGIN: f32 = 4.0;
+/// Between a fade's menu and the row it is of.
+const BESIDE_ROW: f32 = 4.0;
 
 /// What the pointer was over when the menu was opened.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Target {
     Item,
+    /// The corner or the handle of an item's fade in (true) or fade out.
+    Fade(bool),
     Crossfade,
     /// An item in a lane row of a track with takes.
     TakeItem,
@@ -131,12 +136,15 @@ const ITEM: &[&str] = &[
     "-",
     "follow.new",
     "-",
-    "›Gain and fades",
+    "›Gain",
     "item.set_gain",
     "item.even_out_levels",
-    "-",
-    "item.set_fade_in",
-    "item.set_fade_out",
+    "‹",
+    "›Fade in",
+    fademenu::SET_IN,
+    "‹",
+    "›Fade out",
+    fademenu::SET_OUT,
     "‹",
     "›Transients",
     "transients.toggle",
@@ -181,18 +189,21 @@ const ITEM: &[&str] = &[
     "item.delete",
 ];
 const CROSSFADE: &[&str] =
-    &["crossfade.set_length", "crossfade.set_shape", "-", "item.split_at_cursor", "item.toggle_mute", "-", "item.delete"];
+    &[fademenu::SET_CROSS, "-", "crossfade.set_length", "-", "item.split_at_cursor", "item.toggle_mute", "-", "item.delete"];
 const TAKE_ITEM: &[&str] = &[
     "item.split_at_cursor",
     "-",
     "item.toggle_mute",
     "item.toggle_reverse",
     "-",
-    "›Gain and fades",
+    "›Gain",
     "item.set_gain",
-    "-",
-    "item.set_fade_in",
-    "item.set_fade_out",
+    "‹",
+    "›Fade in",
+    fademenu::SET_IN,
+    "‹",
+    "›Fade out",
+    fademenu::SET_OUT,
     "‹",
     "-",
     "item.render_in_place",
@@ -484,6 +495,8 @@ impl Target {
     fn list(self) -> &'static [&'static str] {
         match self {
             Target::Item => ITEM,
+            Target::Fade(true) => &[fademenu::SET_IN],
+            Target::Fade(false) => &[fademenu::SET_OUT],
             Target::Crossfade => CROSSFADE,
             Target::TakeItem => TAKE_ITEM,
             Target::TakeLane(_) => TAKE_LANE,
@@ -581,6 +594,10 @@ pub(crate) struct ContextMenu {
     /// filtered, it keeps that top-left corner and at least that width.
     query: TextField,
     whole: Option<Rect>,
+    /// The top and foot of the row a fade's menu is of, which it leaves in sight.
+    clear: Option<(f32, f32)>,
+    /// The fades it is about, as they are drawn while it is open.
+    peek: Option<Peek>,
 }
 
 /// A line the filter found: the line, the submenu it is in, and the letters that matched.
@@ -600,8 +617,9 @@ impl ContextMenu {
     fn new(at: Pos2, target: Target) -> Self {
         let (open, sub_selected, rest) = (None, None, None);
         let (query, whole) = (TextField::default(), None);
-        let sub_frame = Rect::NOTHING;
-        Self { at, target, selected: None, fresh: true, frame: Rect::NOTHING, open, sub_selected, sub_frame, rest, query, whole }
+        let (sub_frame, frame) = (Rect::NOTHING, Rect::NOTHING);
+        let (selected, fresh, clear, peek) = (None, true, None, None);
+        Self { at, target, selected, fresh, frame, open, sub_selected, sub_frame, rest, query, whole, clear, peek }
     }
 }
 
@@ -626,6 +644,7 @@ impl App {
                 1 => self.item_name(project.item(*selection.items.first()?)?.item),
                 n => format!("{n} items"),
             },
+            Target::Fade(inward) => self.fade_heading(inward),
             Target::Crossfade => "Crossfade".into(),
             Target::TakeLane(id) => project.tracks_flat().into_iter().find_map(|(t, _)| t.lane(id).map(|l| l.name.clone()))?,
             Target::TrackHeader | Target::Strip => match selection.tracks.len() {
@@ -731,6 +750,13 @@ impl App {
             if id == STRETCH_VERSION {
                 return self.stretch_version_lines();
             }
+            // A fade's shapes, its length and taking it away; a crossfade's shapes.
+            if let Some(inward) = fademenu::side(id) {
+                return self.fade_lines(inward);
+            }
+            if id == fademenu::SET_CROSS {
+                return self.crossfade_lines();
+            }
             // A command only menus reach is found too: the plug-in's editor.
             let Some(entry) = entries.iter().copied().find(|e| e.id == id).or_else(|| self.entry_of(id)) else {
                 return Vec::new();
@@ -791,8 +817,20 @@ impl App {
         }
         let mut found: Vec<(i32, Found)> = (all.into_iter())
             .filter_map(|(line, within)| {
-                let MenuItem::Action { title, enabled, .. } = &line.0 else { return None };
-                let (score, hits) = crate::commands::fuzzy_at(&query, title.strip_prefix(TICK).unwrap_or(title))?;
+                let MenuItem::Action { id, title, enabled, .. } = &line.0 else { return None };
+                let bare = title.strip_prefix(TICK).unwrap_or(title);
+                let own = crate::commands::fuzzy_at(&query, bare);
+                // A fade's lines do not say they are of one: found by their submenu's name
+                // too, in their own order, or by both.
+                let whole = within.filter(|_| fademenu::side(id).is_some()).and_then(|within| {
+                    if let Some((score, _)) = crate::commands::fuzzy_at(&query, within) {
+                        return Some((score, Vec::new()));
+                    }
+                    let (score, hits) = crate::commands::fuzzy_at(&query, &format!("{within} {bare}"))?;
+                    let before = within.chars().count() + 1;
+                    Some((score, hits.into_iter().filter_map(|n| n.checked_sub(before)).collect()))
+                });
+                let (score, hits) = own.into_iter().chain(whole).max_by_key(|(score, _)| *score)?;
                 Some((score - if *enabled { 0 } else { 10_000 }, Found { line, within, hits }))
             })
             .collect();
@@ -840,6 +878,9 @@ impl App {
         if *id == STRETCH_VERSION {
             let version = title.rsplit(' ').next().and_then(|n| n.parse::<u32>().ok());
             return version.map_or(Value::Null, |version| json!({ "version": version }));
+        }
+        if fademenu::side(id).is_some() || *id == fademenu::SET_CROSS {
+            return fademenu::args_of(id, title);
         }
         let entry = entries.iter().copied().find(|e| e.id == *id).or_else(|| self.entry_of(id));
         entry.map_or(Value::Null, |entry| self.context_args(given, &entry))
@@ -912,7 +953,25 @@ impl App {
         let Some(target) = self.target_at(p, snap) else { return };
         self.press = crate::timeline::Press::None;
         self.input_menu = None;
-        self.context = Some(ContextMenu::new(p, target));
+        let mut menu = ContextMenu::new(p, target);
+        if matches!(target, Target::Fade(_)) {
+            menu.clear = self.row_under(p);
+        }
+        self.context = Some(menu);
+    }
+
+    /// The top and foot on screen of the row at `p`, a lane of takes being one.
+    fn row_under(&self, p: Pos2) -> Option<(f32, f32)> {
+        let from = self.lanes.top() - self.scroll_y;
+        let spot = self.spot(p.y - from)?;
+        let row = self.track_rows().into_iter().nth(spot.row)?;
+        let (top, h) = spot.lane.map_or((row.top, row.h), |n| (row.lane_top(n), row.lane_h(n)));
+        Some((from + top, from + top + h))
+    }
+
+    /// The fades the open menu is about.
+    pub(crate) fn peek(&self) -> Option<&Peek> {
+        self.context.as_ref()?.peek.as_ref()
     }
 
     /// Opens the menu of `target` at `p`, which the caller has already made the target.
@@ -999,7 +1058,14 @@ impl App {
         let item = self.item_hit(lanes, p, &rows).map(|id| (id, Target::Item));
         let item = item.or_else(|| self.lane_hit(p, lanes).map(|(id, _)| (id, Target::TakeItem)));
         if let Some((id, target)) = item {
-            self.did(if target == Target::Item { places::ON_ITEM } else { places::ON_TAKE_ITEM }, Kind::Right);
+            let fade = self.fade_at(p).filter(|(on, _)| *on == id).map(|(_, inward)| Target::Fade(inward));
+            let place = match (fade, target) {
+                (Some(_), _) => places::ON_FADE,
+                (None, Target::Item) => places::ON_ITEM,
+                _ => places::ON_TAKE_ITEM,
+            };
+            let target = fade.unwrap_or(target);
+            self.did(place, Kind::Right);
             if !selected(self, id) {
                 self.session.view_mut().selection.items = [id].into();
             }
@@ -1136,6 +1202,11 @@ impl App {
             if *id == "track.set_colour" && args.get("colour").is_none() {
                 return self.toggle_colour_picker(at);
             }
+            if self.fade_wants_length(id, args)
+                && let Some(entry) = self.entry_of(id)
+            {
+                return self.ask_the_rest(entry, args);
+            }
             self.run_menu_with(id, args.clone());
         }
     }
@@ -1196,8 +1267,11 @@ impl App {
                 if x + width > screen.right() - MARGIN {
                     x = menu.at.x - width;
                 }
+                // A fade's under its row, or over it.
+                let (over, under) = menu.clear.map_or((y, y), |(top, foot)| (top - BESIDE_ROW, foot + BESIDE_ROW));
+                y = under;
                 if y + height > screen.bottom() - MARGIN {
-                    y = menu.at.y - height;
+                    y = over - height;
                 }
                 let frame = place(screen, pos2(x, y), vec2(width, height));
                 (frame, rows_of(&lines, frame))
@@ -1297,6 +1371,22 @@ impl App {
             kit::menu::frame(&painter, &t, menu.sub_frame);
             draw_lines(&painter, &t, sub, sub_rows, menu.sub_selected, None);
         }
+        // The fades the lit line would change are drawn so, from the next frame on.
+        let list = match (menu.target, menu.open.map(|n| &lines[n].0)) {
+            (Target::Fade(inward), _) => Some(inward),
+            (_, Some(MenuItem::Sub { title: fademenu::IN, .. })) => Some(true),
+            (_, Some(MenuItem::Sub { title: fademenu::OUT, .. })) => Some(false),
+            _ => None,
+        };
+        let lit = match &sub {
+            Some(sub) => menu.sub_selected.and_then(|n| sub.get(n)),
+            None => menu.selected.and_then(|n| lines.get(n)),
+        };
+        let peek = self.fade_peek(list, lit.map(|(item, _)| item));
+        if peek != menu.peek {
+            menu.peek = peek;
+            ctx.request_repaint();
+        }
         self.context = Some(menu);
     }
 }
@@ -1320,7 +1410,9 @@ fn height_of(item: &MenuItem) -> f32 {
 fn ticks(lines: &[(MenuItem, Value)]) -> bool {
     lines.iter().any(|(item, _)| match item {
         MenuItem::Action { id, title, .. } => {
-            title.starts_with(TICK) || matches!(*id, crate::lanes::TOGGLE_LANE | crate::layouts::CHOOSE)
+            title.starts_with(TICK)
+                || matches!(*id, crate::lanes::TOGGLE_LANE | crate::layouts::CHOOSE)
+                || fademenu::shape_of(id, title).is_some()
         }
         _ => false,
     })
@@ -1340,8 +1432,10 @@ fn size_of(lines: &[(MenuItem, Value)], width_of: &dyn Fn(&str, FontId) -> f32) 
     let tick_w = if column { kit::menu::TICK_W } else { 0.0 };
     for (item, _) in lines {
         match item {
-            MenuItem::Action { title, shortcut, .. } => {
-                title_w = title_w.max(tick_w + width_of(ticked(title, column).0, body.clone()));
+            MenuItem::Action { id, title, shortcut, .. } => {
+                let curve_w =
+                    if fademenu::shape_of(id, title).is_some() { kit::menu::CURVE_W + kit::menu::CURVE_GAP } else { 0.0 };
+                title_w = title_w.max(tick_w + curve_w + width_of(ticked(title, column).0, body.clone()));
                 key_w = key_w.max(shortcut.as_deref().map_or(0.0, |key| width_of(key, small.clone())));
             }
             MenuItem::Sub { title, .. } => {
@@ -1414,10 +1508,18 @@ fn draw_lines(
                 kit::menu::line(painter, t, *row, line, lit);
                 kit::menu::more(painter, t, *row);
             }
-            MenuItem::Action { title, shortcut, enabled, .. } => {
+            MenuItem::Action { id, title, shortcut, enabled } => {
+                let shape = fademenu::shape_of(id, title);
                 let (title, tick) = ticked(title, column);
                 let line = kit::menu::Line { title, key: shortcut.as_deref(), enabled: *enabled, tick };
-                kit::menu::line(painter, t, *row, line, lit);
+                match shape {
+                    Some(shape) => {
+                        let falls = *id == fademenu::SET_OUT;
+                        let gain = |u: f64| shape.gain(if falls { 1.0 - u } else { u }) as f32;
+                        kit::menu::curved(painter, t, *row, line, lit, &gain);
+                    }
+                    None => kit::menu::line(painter, t, *row, line, lit),
+                }
             }
         }
     }

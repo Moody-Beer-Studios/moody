@@ -1,6 +1,6 @@
 # Choose a fade's shape
 
-Proposed on the design page, `#fades` (2026-12-23). Beer: it is not obvious how to change a fade's shape, and *Set
+Decided on the design page, `#fades` (2026-12-23), as drawn. Beer: it is not obvious how to change a fade's shape, and *Set
 fade out…* asks for it as typed text. Mock part `window-layout/mock/41-fades.js`, demos `fades`, `fadesitem`,
 `fadeslabel` and `fadescross`; the shapes themselves are `FADES` in `06-lanes.js`.
 
@@ -17,21 +17,21 @@ fade out…* asks for it as typed text. Mock part `window-layout/mock/41-fades.j
 - Where there is no fade, no shape is ticked and choosing one asks for the length, then makes the fade in that shape.
 - On the handle, and while it is dragged, a label like the gain's: `0.50 s · Logarithmic`.
 - A crossfade's menu starts with Equal power and Linear, in place of `Set crossfade shape…`.
-- A fade with one of REAPER's shapes lists that one too, ticked, for as long as it has it (an open question).
+- A fade with one of REAPER's shapes lists that one too, ticked, for as long as it has it.
+- A length under 0.1 s is said in milliseconds. Selected fades that differ: no tick, `differs` for the length.
+- Typing in the item's menu finds the lines of both submenus by the submenu's name: "fade" lists them all.
+- The palette's Shape field knows the shapes by their names ("equal power") as well as by what an action calls them.
 
 ## In the code
 
-- `moody-ui/src/context.rs`: `Target`, the lists `ITEM`, `TAKE_ITEM` and `CROSSFADE`; `kit/menu.rs`: a line has a tick
-  and no picture yet.
-- `moody-ui/src/timeline/fades.rs`: `draw_fade_curves`; `moody-model`: `FadeShape::ALL`, `Fade::gain`.
-- Built (2026-12-23): `item.set_fade_in` and `item.set_fade_out` keep the length, shape or bend that is not given, so a
-  line of the menu only gives `shape`; the palette starts from the length the fade has; a double click on a fade
-  leaves the Editor closed.
+- `moody-ui/src/fademenu.rs`: the lines (`fade_lines`, `crossfade_lines`), what each is run with (`args_of`), and
+  `Peek`, the fades an open menu is about and the shape its lit line would give them. Peeking only draws:
+  `fades_seen` is what the waveform (`timeline/wave.rs`), the fade curves and the crossfades are drawn with.
+- `context.rs`: `Target::Fade`, the lists `ITEM`, `TAKE_ITEM` and `CROSSFADE`, and `clear`, the row a fade's menu
+  stands under, or over where the window ends.
+- `kit/menu.rs`: `curved`, a line with the picture of a curve. `timeline/fades.rs`: `draw_fade_label`.
+- `gestures/overlays.rs`: `ON_FADE`; `timeline/zones.rs`: `fade_at`. A MIDI item has no fades: its corners give the
+  item's menu.
+- `tests/it/window/fades.rs`.
 
-## To build
-
-- The kit's menu line with a picture, and a row for it on the sheet.
-- A place in the table of gestures for the right click on a fade, in the lanes and in the take lanes.
-- The rig should assert: a right click on the handle lists the four shapes with the fade's own ticked; resting on one
-  changes no project and leaves no undo step; choosing one sets it on every selected item that has the fade, in one
-  step, its length and bend kept; the item's menu has the same lines; Escape gives the drawing back.
+Not drawn while peeking: the Editor's Waveform view, which keeps the fade's own shape until one is chosen.
