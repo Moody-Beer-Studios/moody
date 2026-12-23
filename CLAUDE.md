@@ -156,9 +156,10 @@ The dev profile optimises the dependencies and `moody-dsp`, `moody-engine` and
 any of them in a debugger, build without: `--config tools/debug.toml` on any cargo command,
 `tools/check.sh --debug`, or the `debug` input of the CI workflow.
 
-The dev profile packs debug info (see `Cargo.toml`): loose object files once filled
-`target/debug/deps` until window tests timed out with "the audio never finished loading".
-`tools/check.sh` says when the folder has grown too big again.
+The dev profile leaves debug info unpacked (see `Cargo.toml`): packing took most of a rebuild
+on macOS. The loose files pile up with every build, and once filled `target/debug/deps` until
+window tests timed out with "the audio never finished loading": `tools/check.sh` clears them
+past 20 000, and says when the folder has grown too big otherwise.
 
 ## The pointer and the table of gestures
 
