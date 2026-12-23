@@ -84,11 +84,7 @@ const BAND_RULE: f32 = 0.6;
 /// How long the wheel rests before a Q it set is one step.
 const WHEEL_REST: f64 = 0.4;
 
-/// The level a fader at its foot sets: silence, shown as −∞ (the law is the document's, so
-/// that automation moves along it too).
-pub(crate) const FLOOR_DB: f64 = moody_model::FADER_FLOOR_DB;
-pub(crate) const TOP_DB: f64 = moody_model::FADER_TOP_DB;
-pub use moody_model::{fader_db, fader_pos};
+pub use moody_draw::levels::{FLOOR_DB, TOP_DB, db_text, fader_db, fader_pos, pan_text};
 
 /// The actions the mixer runs from a gesture rather than from a menu line: with
 /// `menu::IN_PLACE`, how it is known that nothing is out of reach.
@@ -118,11 +114,6 @@ pub(crate) const GESTURES: &[&str] = &[
     "board.tie_midi",
 ];
 
-/// A level as the strips show it.
-pub(crate) fn db_text(db: f64) -> String {
-    if db <= FLOOR_DB + 1e-6 { "−∞".into() } else { moody_dsp::fx::db_text(db) }
-}
-
 /// A level as typed: a number of dB ("-3", "−3,5 dB"), or "-inf" / "−∞" for silence.
 pub(crate) fn parse_level(text: &str) -> Option<f64> {
     let text = text.trim().trim_end_matches("dB").trim_end_matches("db").trim().replace('−', "-").replace(',', ".");
@@ -131,14 +122,6 @@ pub(crate) fn parse_level(text: &str) -> Option<f64> {
     }
     let db: f64 = text.parse().ok()?;
     db.is_finite().then(|| db.clamp(FLOOR_DB, 24.0))
-}
-
-pub(crate) fn pan_text(pan: f64) -> String {
-    match (pan * 100.0).round() as i64 {
-        0 => "C".into(),
-        n if n < 0 => format!("L{}", -n),
-        n => format!("R{n}"),
-    }
 }
 
 /// What a slot is called on its strip. The one place that looks at what kind of fx it is,

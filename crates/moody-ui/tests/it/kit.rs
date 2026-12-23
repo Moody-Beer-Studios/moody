@@ -1,4 +1,4 @@
-//! The kit's sheet (`src/kit/sheet.rs`): every component in every state, rendered through
+//! The kit's sheet (moody-draw's `src/kit/sheet.rs`): every component in every state, rendered through
 //! wgpu in both themes to `target/tmp/look/kit/<theme>.png`. Look at it before and after
 //! changing a component; a close-up of a row is `look_at` below with the row's rect.
 

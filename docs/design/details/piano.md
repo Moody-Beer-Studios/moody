@@ -77,7 +77,7 @@ ten-note chord 23 % (26 %), pedalled 36 % (39 %); the opening minute of K. 397 r
   `wood.rs` the board, microphones and room, `trim.rs` the per-key trim).
 - `track.add_instrument` kind `piano` (`moody_core::drums::PIANO`, `midi.rs`); the choice in
   `moody-ui/src/mixer/mod.rs`.
-- The face: `moody-ui/src/fxview/piano.rs` (the keys, dampers, pedals, presets: `PRESETS`, `key_at`, `draw_keys`,
+- The face: `moody-draw/src/fxview/piano.rs` (the keys, dampers, pedals, presets: `PRESETS`, `key_at`, `draw_keys`,
   `draw_pedal`); the layout in `mixer/detail.rs` (`piano_face_layout`, `piano_rows`, `PIANO_KEYS_H`), the presses
   there and in `mixer/press.rs` (`MixPress::PianoKey`, `PianoPedal`), `piano_send` and `route_pad`. What it shows
   comes from the Piano's `Readout` (`fx/piano.rs`: `LEVELS` 88 ring levels 0–1 over 50 dB, `STATES` 1 key down + 2

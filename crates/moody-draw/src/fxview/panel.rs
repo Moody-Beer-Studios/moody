@@ -1,0 +1,234 @@
+//! A built-in's panel as Moody draws it, in the mixer's detail column, in a window of its own
+//! and on a page on the web: its picture on top, then a row for each value under the
+//! headings of its groups. The app adds around this what only it has: a pedal board, a Drum
+//! machine's pads, a Piano's keys, a value being typed, what MIDI plays a value with.
+
+use super::*;
+use crate::kit::{self, State};
+use egui::Color32;
+use moody_dsp::fx::{ParamDesc, Unit};
+
+/// The panel's head, where its name is.
+pub const HEAD_H: f32 = 26.0;
+pub const ROW_H: f32 = kit::param::HEIGHT;
+pub const HEADING_H: f32 = 20.0;
+/// The room above the first line.
+const LEAD: f32 = 2.0;
+/// How far a row stands in from the list's left and the panel's right.
+pub const ROW_IN: f32 = 7.0;
+pub const ROW_OUT: f32 = 8.0;
+/// The picture's margin in the panel, and the room under it.
+const VIEW_IN: f32 = 8.0;
+const VIEW_TOP: f32 = 2.0;
+const VIEW_GAP: f32 = 4.0;
+
+/// A line of the list: a value's row, by the name it is stored under, or a heading.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Line {
+    Row(&'static str),
+    Heading(&'static str),
+}
+
+impl Line {
+    pub fn height(self) -> f32 {
+        match self {
+            Line::Row(_) => ROW_H,
+            Line::Heading(_) => HEADING_H,
+        }
+    }
+}
+
+/// The lines for `descs` in order, with a heading wherever the group changes (`group` says a
+/// value's). A value set in the picture (a multi-tap's steps) is not a row.
+pub fn lines<'a>(descs: impl IntoIterator<Item = &'a ParamDesc>, group: impl Fn(&ParamDesc) -> &'static str) -> Vec<Line> {
+    let mut lines = Vec::new();
+    let mut last = "";
+    for desc in descs.into_iter().filter(|d| !d.in_picture) {
+        let heading = group(desc);
+        if heading != last {
+            lines.push(Line::Heading(heading));
+            last = heading;
+        }
+        lines.push(Line::Row(desc.name));
+    }
+    lines
+}
+
+/// Where the lines stand in a list.
+#[derive(Clone, Debug, Default)]
+pub struct Placed {
+    pub rows: Vec<(&'static str, Rect)>,
+    pub headings: Vec<(String, Rect)>,
+    /// How tall they all are together, for the list to scroll.
+    pub total: f32,
+}
+
+/// `lines` down `list`, scrolled by `scroll`, each from `ROW_IN` inside its left to `right`:
+/// only those in sight.
+pub fn place(lines: &[Line], list: Rect, right: f32, scroll: f32) -> Placed {
+    let spans = crate::scroll::Spans::stacked(lines.iter().map(|l| l.height()), LEAD, 0.0);
+    let mut placed = Placed { total: spans.total, ..Placed::default() };
+    for (line, at) in lines.iter().zip(spans.place(list.height(), scroll)) {
+        let Some(at) = at else { continue };
+        let rect = Rect::from_min_max(pos2(list.left() + ROW_IN, list.top() + at), pos2(right, list.top() + at + line.height()));
+        match line {
+            Line::Row(name) => placed.rows.push((name, rect)),
+            Line::Heading(heading) => placed.headings.push((heading.to_string(), rect)),
+        }
+    }
+    placed
+}
+
+/// A group's heading in `row`, its words from `x` and a rule after them in `rule`.
+pub fn heading(painter: &Painter, t: &Theme, row: Rect, x: f32, text: &str, rule: Color32) {
+    let y = row.bottom() - 6.0;
+    let words = painter.text(pos2(x, y), Align2::LEFT_BOTTOM, text, FontId::proportional(10.0), t.faint);
+    painter.line_segment([pos2(words.right() + 6.0, y - 5.0), pos2(row.right(), y - 5.0)], Stroke::new(1.0, rule));
+}
+
+/// A value's row in `rect`: a bar to drag, or a button for a switch or a choice. `title` is
+/// what it is called there (a Drum machine names a pad's own); `typing` leaves the value
+/// out, for the field that is typed in (`kit::param::value_rect`).
+#[allow(clippy::too_many_arguments)]
+pub fn row(
+    painter: &Painter,
+    t: &Theme,
+    rect: Rect,
+    builtin: &str,
+    title: &str,
+    desc: &ParamDesc,
+    value: f64,
+    state: State,
+    typing: bool,
+) {
+    let text = desc.text(builtin, value);
+    if desc.unit.stepped() {
+        let on = desc.unit == Unit::Toggle && value >= 0.5;
+        let w = if desc.unit == Unit::Toggle { 40.0 } else { 96.0 };
+        kit::param::choice(painter, t, rect, &kit::param::Choice { name: title, text: &text, on, w }, state);
+        return;
+    }
+    let param = kit::param::Param {
+        name: title,
+        value: (!typing).then_some(text.as_str()),
+        at: desc.position(value) as f32,
+        home: desc.position(desc.default) as f32,
+        steps: None,
+    };
+    kit::param::row(painter, t, rect, &param, state);
+}
+
+/// The picture of the built-in called `name` that needs nothing but its values, what it
+/// measured and the file it holds. False for those that need more of the app (an EQ's
+/// spectrum, a Drum machine's pads, a Piano's keys, a sampler's, a multi-tap's held step,
+/// a tuner's pitch), which it draws itself.
+pub fn picture(
+    painter: &Painter,
+    t: &Theme,
+    view: Rect,
+    name: &str,
+    value: &dyn Fn(u32) -> f64,
+    readout: Option<&Readout>,
+    file: Option<&str>,
+) -> bool {
+    use moody_dsp::fx::drive::Kind as DriveKind;
+    match name {
+        "compressor" => draw_compressor(painter, t, view, value, readout),
+        "limiter" => draw_limiter(painter, t, view, readout),
+        "reverb" => draw_reverb(painter, t, view, value),
+        "shimmer" => draw_shimmer(painter, t, view, value),
+        "plate" => draw_plate(painter, t, view, value),
+        "spring" => draw_spring(painter, t, view, value),
+        "gated" => draw_gated(painter, t, view, value, readout),
+        "reverse" => draw_reverse(painter, t, view, value, readout),
+        "convolution" => draw_convolution(painter, t, view, value, readout, file),
+        "cloud" => draw_cloud(painter, t, view, value, readout),
+        "loudness" => draw_loudness(painter, t, view, readout),
+        "gate" => draw_gate(painter, t, view, value, readout),
+        "delay" => draw_delay(painter, t, view, value, readout),
+        "tape" => draw_tape(painter, t, view, value, readout),
+        "pitch_delay" => draw_pitch_delay(painter, t, view, value, readout),
+        "reverse_delay" => draw_reverse_delay(painter, t, view, value, readout),
+        "stutter" => draw_stutter(painter, t, view, value, readout),
+        "overdrive" => draw_drive(painter, t, view, DriveKind::Overdrive, value, readout),
+        "distortion" => draw_drive(painter, t, view, DriveKind::Distortion, value, readout),
+        "fuzz" => draw_drive(painter, t, view, DriveKind::Fuzz, value, readout),
+        "amp" => draw_amp(painter, t, view, value, readout, file),
+        "cab" => draw_cab(painter, t, view, value, readout, file),
+        "wah" => draw_wah(painter, t, view, value, readout),
+        "octaver" => draw_octaver(painter, t, view, value),
+        "synth" => draw_synth(painter, t, view, value, readout),
+        "chorus" => draw_chorus(painter, t, view, value),
+        "flanger" => draw_flanger(painter, t, view, value),
+        "phaser" => draw_phaser(painter, t, view, value),
+        "vibrato" => draw_vibrato(painter, t, view, value),
+        "tremolo" => draw_tremolo(painter, t, view, value),
+        "granular_delay" => draw_granular_delay(painter, t, view, value, readout),
+        "saturator" => draw_saturator(painter, t, view, value, readout),
+        "multi_tap" => draw_multi_tap(painter, t, view, value, None),
+        _ => return false,
+    }
+    true
+}
+
+/// A built-in's panel with nothing of the app around it, as a page on the web shows one.
+pub struct Panel<'a> {
+    /// The built-in's name (`Builtin::name`) and title.
+    pub name: &'a str,
+    pub title: &'a str,
+    pub descs: &'a [ParamDesc],
+    pub value: &'a dyn Fn(u32) -> f64,
+    pub readout: Option<&'a Readout>,
+    /// The row the pointer is over, and the one held.
+    pub over: Option<&'a str>,
+    pub held: Option<&'a str>,
+    pub scroll: f32,
+}
+
+/// Where the parts of a drawn `Panel` are, for whoever hosts it to take the pointer.
+#[derive(Clone, Debug)]
+pub struct PanelLayout {
+    pub view: Option<Rect>,
+    pub list: Rect,
+    pub placed: Placed,
+}
+
+impl Panel<'_> {
+    /// Lays it out in `rect` and draws it: its ground, its name, its picture and its rows.
+    pub fn draw(&self, painter: &Painter, t: &Theme, rect: Rect) -> PanelLayout {
+        painter.rect_filled(rect, 4.0, t.panel);
+        painter.rect_stroke(rect, 4.0, Stroke::new(1.0, t.line), egui::StrokeKind::Inside);
+        let head = pos2(rect.left() + 10.0, rect.top() + HEAD_H * 0.5 + 2.0);
+        painter.text(head, Align2::LEFT_CENTER, self.title, FontId::proportional(12.0), t.text);
+        let mut top = rect.top() + HEAD_H;
+        let view_h = view_height(self.name, rect.bottom() - top);
+        let mut view = None;
+        if view_h > 0.0 {
+            let at = Rect::from_min_max(
+                pos2(rect.left() + VIEW_IN, top + VIEW_TOP),
+                pos2(rect.right() - VIEW_IN, top + VIEW_TOP + view_h),
+            );
+            if picture(painter, t, at, self.name, self.value, self.readout, None) {
+                view = Some(at);
+                top = at.bottom() + VIEW_GAP;
+            }
+        }
+        let list = Rect::from_min_max(pos2(rect.left() + 1.0, top), pos2(rect.right() - 1.0, rect.bottom() - 4.0));
+        let lines = lines(self.descs, |d| d.group);
+        let placed = place(&lines, list, rect.right() - ROW_OUT, self.scroll);
+        let clipped = painter.with_clip_rect(list);
+        for (text, at) in &placed.headings {
+            heading(&clipped, t, *at, at.left(), text, t.line);
+        }
+        for (name, at) in &placed.rows {
+            let Some(desc) = self.descs.iter().find(|d| d.name == *name) else { continue };
+            let state = match (self.held == Some(*name), self.over == Some(*name)) {
+                (true, _) => State::Press,
+                (_, true) => State::Hover,
+                _ => State::Rest,
+            };
+            row(&clipped, t, *at, self.name, desc.title, desc, (self.value)(desc.id), state, false);
+        }
+        PanelLayout { view, list, placed }
+    }
+}

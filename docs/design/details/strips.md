@@ -280,7 +280,7 @@ lane's colour, the name (12 points, *Take n* unless renamed), S in the tracks' S
 
 ## In the code
 
-- `crates/moody-ui/src/kit/icon.rs` (`HeadIcon`, `HEAD_STROKE`, `fx_rack`, `io`), `kit/level.rs`,
+- `crates/moody-draw/src/kit/icon.rs` (`HeadIcon`, `HEAD_STROKE`, `fx_rack`, `io`), `kit/level.rs`,
   `kit/button.rs` (`head_*`), `kit/knob.rs` (`Knob::Header`), `kit/state.rs` (`Theme::head_button`),
   `kit/sheet.rs`.
 - `crates/moody-ui/src/timeline/header.rs`: the constants named above, `fit`, `columns`, `indent`, `lines_in`,

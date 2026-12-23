@@ -17,3 +17,7 @@ testing = []
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
+
+# On the web an id's randomness comes from the browser (for moody-draw on a page).
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+uuid = { workspace = true, features = ["js"] }

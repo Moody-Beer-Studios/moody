@@ -1,0 +1,16 @@
+[package]
+name = "moody-draw"
+description = "What Moody's window draws with no system behind it: the kit of components, the theme and the built-ins' pictures, for the app and for a page on the web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+egui.workspace = true
+moody-dsp.workspace = true
+moody-model.workspace = true
+toml_edit.workspace = true

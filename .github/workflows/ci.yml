@@ -81,6 +81,8 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component clippy,rustfmt
           rustup default stable
+          # check.sh builds moody-draw for the web too.
+          rustup target add wasm32-unknown-unknown
           rustc --version
 
       # cargo-deny for check.sh's licences, as a built binary: building it took two minutes.

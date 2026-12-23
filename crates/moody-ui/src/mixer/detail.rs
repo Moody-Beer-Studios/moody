@@ -2,10 +2,10 @@
 //! of itself or a plug-in's list, laid out, pressed and drawn.
 
 use super::*;
+use crate::fxview::panel::{self, Line};
 use crate::gestures::mixer as places;
 use crate::gestures::{Kind, Place};
 use crate::kit::{State, button};
-use moody_dsp::fx::drive::Kind as DriveKind;
 use moody_dsp::fx::{drums, tuner};
 use moody_model::PadSound;
 
@@ -172,26 +172,17 @@ impl App {
                 list.min.x = view.right() + 16.0;
             }
         }
-        let mut lines: Vec<(Option<&'static str>, &'static str, f32)> = Vec::new();
-        let mut group = "";
         // A Drum machine shows the selected pad's rows, then the kit's.
         let pad = (kind == drums::NAME).then(|| self.selected_pad(layout.fx));
         let shown = |d: &&ParamDesc| match pad {
             Some(pad) => d.id >= drums::VELOCITY || (d.id / drums::PER_PAD) as usize == pad && drum_row_shown(slot, pad, d.id),
             None => true,
         };
-        // A value set in the picture (a multi-tap's steps) is not a row.
-        for desc in descs.iter().filter(|d| !d.in_picture).filter(shown) {
-            let heading = match (pad, desc.group) {
-                (Some(_), "") => "Kit",
-                (_, group) => group,
-            };
-            if heading != group {
-                lines.push((None, heading, HEADING_H));
-                group = heading;
-            }
-            lines.push((Some(desc.name), "", PARAM_H));
-        }
+        let group = |d: &ParamDesc| match (pad, d.group) {
+            (Some(_), "") => "Kit",
+            (_, group) => group,
+        };
+        let lines = panel::lines(descs.iter().filter(shown), group);
         if layout.board.is_some() {
             return board_rows(layout, list, &lines);
         }
@@ -199,16 +190,10 @@ impl App {
         if piano && windowed {
             return piano_rows(layout, list, &lines);
         }
-        let spans = crate::scroll::Spans::stacked(lines.iter().map(|l| l.2), 2.0, 0.0);
-        layout.list_h = spans.total;
-        for ((name, heading, h), at) in lines.iter().zip(spans.place(list.height(), scroll)) {
-            let Some(at) = at else { continue };
-            let row = Rect::from_min_max(pos2(list.left() + 7.0, list.top() + at), pos2(rect.right() - 8.0, list.top() + at + h));
-            match name {
-                Some(name) => layout.rows.push((name, row)),
-                None => layout.headings.push((heading.to_string(), row)),
-            }
-        }
+        let placed = panel::place(&lines, list, rect.right() - panel::ROW_OUT, scroll);
+        layout.list_h = placed.total;
+        layout.rows = placed.rows;
+        layout.headings = placed.headings;
         layout.list = list;
         // A pad's heading is its name and key.
         if let Some(pad) = pad.and_then(|n| moody_core::drums::pads_of(slot).into_iter().nth(n)) {
@@ -1139,7 +1124,6 @@ impl App {
             _ => None,
         };
         let list = crate::scroll::view(painter, params.list, crate::scroll::Axis::Down);
-        let small = FontId::proportional(10.0);
         // An EQ's band is headed by a dot like its handle on the curve, and its rule is in
         // the band's colour: rows and handle are seen to belong, besides the number.
         let bands = (name == "eq").then(|| eq_bands(&slot)).flatten();
@@ -1153,8 +1137,7 @@ impl App {
                 }
                 _ => (row.left(), t.line),
             };
-            let words = list.text(pos2(x, y), Align2::LEFT_BOTTOM, heading, small.clone(), t.faint);
-            list.line_segment([pos2(words.right() + 6.0, y - 5.0), pos2(row.right(), y - 5.0)], Stroke::new(1.0, rule));
+            panel::heading(&list, t, *row, x, heading, rule);
         }
         let editing = self.mixer.edit.as_ref().and_then(|e| e.param.filter(|(fx, _)| *fx == params.fx).map(|(_, d)| (d.name, e)));
         let pointer = self.pointer_over_params(params);
@@ -1162,7 +1145,7 @@ impl App {
             let Some(desc) = descs.iter().find(|d| d.name == *name_of_row) else { continue };
             let automated = self.fx_auto_value(params.fx, desc.name);
             let value = automated.unwrap_or_else(|| values.get(desc.name).copied().unwrap_or(desc.default));
-            let text = desc.text(board::key_builtin(&slot, desc.name).unwrap_or(name), value);
+            let builtin = board::key_builtin(&slot, desc.name).unwrap_or(name);
             let state = match dragged == Some(desc.name) {
                 true => State::Press,
                 false => State::hovered(*row, pointer),
@@ -1175,22 +1158,9 @@ impl App {
                 let at = pos2(row.left() + name_w + 6.0, row.top() + 10.0);
                 list.text(at, Align2::LEFT_CENTER, tag, FontId::proportional(9.0), t.accent);
             }
-            if desc.unit.stepped() {
-                let on = desc.unit == Unit::Toggle && value >= 0.5;
-                let w = if desc.unit == Unit::Toggle { 40.0 } else { 96.0 };
-                let choice = crate::kit::param::Choice { name: drum_row_title(&slot, desc), text: &text, on, w };
-                crate::kit::param::choice(&list, t, *row, &choice, state);
-                continue;
-            }
-            let typed = editing.filter(|(n, _)| n == name_of_row).map(|(_, edit)| edit);
-            let param = crate::kit::param::Param {
-                name: drum_row_title(&slot, desc),
-                value: typed.is_none().then_some(text.as_str()),
-                at: desc.position(value) as f32,
-                home: desc.position(desc.default) as f32,
-                steps: None,
-            };
-            crate::kit::param::row(&list, t, *row, &param, state);
+            // A switch or a choice is pressed, never typed.
+            let typed = editing.filter(|(n, _)| n == name_of_row && !desc.unit.stepped()).map(|(_, edit)| edit);
+            panel::row(&list, t, *row, builtin, drum_row_title(&slot, desc), desc, value, state, typed.is_some());
             if let Some(edit) = typed {
                 let field = value_rect(*row).shrink2(vec2(0.0, 1.0));
                 let at = pos2(field.left() + 4.0, field.center().y);
@@ -1274,32 +1244,7 @@ impl App {
                 };
                 fxview::draw_eq(painter, t, view, &bands, rate(eq::RATE), self.spectrum_of(fx), held, slot.bypass);
             }
-            "compressor" => fxview::draw_compressor(painter, t, view, &value, readout.as_deref()),
-            "limiter" => fxview::draw_limiter(painter, t, view, readout.as_deref()),
-            "reverb" => fxview::draw_reverb(painter, t, view, &value),
-            "shimmer" => fxview::draw_shimmer(painter, t, view, &value),
-            "plate" => fxview::draw_plate(painter, t, view, &value),
-            "spring" => fxview::draw_spring(painter, t, view, &value),
-            "gated" => fxview::draw_gated(painter, t, view, &value, readout.as_deref()),
-            "reverse" => fxview::draw_reverse(painter, t, view, &value, readout.as_deref()),
-            "convolution" => fxview::draw_convolution(painter, t, view, &value, readout.as_deref(), slot.file.as_deref()),
-            "cloud" => fxview::draw_cloud(painter, t, view, &value, readout.as_deref()),
             "analyser" => fxview::draw_analyser(painter, t, view, self.spectrum_of(fx), rate(analyser::RATE), &value),
-            "loudness" => fxview::draw_loudness(painter, t, view, readout.as_deref()),
-            "gate" => fxview::draw_gate(painter, t, view, &value, readout.as_deref()),
-            "delay" => fxview::draw_delay(painter, t, view, &value, readout.as_deref()),
-            "tape" => fxview::draw_tape(painter, t, view, &value, readout.as_deref()),
-            "pitch_delay" => fxview::draw_pitch_delay(painter, t, view, &value, readout.as_deref()),
-            "reverse_delay" => fxview::draw_reverse_delay(painter, t, view, &value, readout.as_deref()),
-            "stutter" => fxview::draw_stutter(painter, t, view, &value, readout.as_deref()),
-            "overdrive" => fxview::draw_drive(painter, t, view, DriveKind::Overdrive, &value, readout.as_deref()),
-            "distortion" => fxview::draw_drive(painter, t, view, DriveKind::Distortion, &value, readout.as_deref()),
-            "fuzz" => fxview::draw_drive(painter, t, view, DriveKind::Fuzz, &value, readout.as_deref()),
-            "amp" => fxview::draw_amp(painter, t, view, &value, readout.as_deref(), slot.file.as_deref()),
-            "cab" => fxview::draw_cab(painter, t, view, &value, readout.as_deref(), slot.file.as_deref()),
-            "wah" => fxview::draw_wah(painter, t, view, &value, readout.as_deref()),
-            "octaver" => fxview::draw_octaver(painter, t, view, &value),
-            "synth" => fxview::draw_synth(painter, t, view, &value, readout.as_deref()),
             drums::NAME => {
                 let pads = moody_core::drums::pads_of(slot);
                 let faces: Vec<fxview::PadFace> = pads
@@ -1328,12 +1273,6 @@ impl App {
                 let pointer = self.pointer_over_view(fx, view);
                 fxview::draw_sampler(painter, t, view, &value, readout.as_deref(), slot.file.as_deref(), pointer)
             }
-            "chorus" => fxview::draw_chorus(painter, t, view, &value),
-            "flanger" => fxview::draw_flanger(painter, t, view, &value),
-            "phaser" => fxview::draw_phaser(painter, t, view, &value),
-            "vibrato" => fxview::draw_vibrato(painter, t, view, &value),
-            "tremolo" => fxview::draw_tremolo(painter, t, view, &value),
-            "granular_delay" => fxview::draw_granular_delay(painter, t, view, &value, readout.as_deref()),
             "multi_tap" => {
                 let held = match self.mixer.press {
                     MixPress::Tap { fx: f, n, .. } if f == fx => Some(n),
@@ -1341,12 +1280,14 @@ impl App {
                 };
                 fxview::draw_multi_tap(painter, t, view, &value, held)
             }
-            "saturator" => fxview::draw_saturator(painter, t, view, &value, readout.as_deref()),
             "tuner" => {
                 let now = painter.ctx().input(|i| i.time);
                 fxview::draw_tuner(painter, t, view, value(tuner::REFERENCE), self.tuner_heard(fx, now));
             }
-            _ => {}
+            // The rest need nothing but their values, what they measured and their file.
+            _ => {
+                panel::picture(painter, t, view, name, &value, readout.as_deref(), slot.file.as_deref());
+            }
         }
     }
 
@@ -1476,23 +1417,24 @@ pub(super) fn panel_params<'a>(slot: &'a FxSlot, layout: &ParamsLayout) -> Optio
 /// under the graph; `list_h` the tallest column.
 /// A Piano window's rows, a column per group right of its pedals, each headed by its group;
 /// `list_h` the tallest, or the pedals' height where they are taller.
-fn piano_rows(layout: &mut ParamsLayout, list: Rect, lines: &[(Option<&'static str>, &'static str, f32)]) {
+fn piano_rows(layout: &mut ParamsLayout, list: Rect, lines: &[Line]) {
     let pedals = layout.pedals.iter().fold(Rect::NOTHING, |all, (_, r)| all.union(*r));
     let list = Rect::from_min_max(pos2(pedals.right() + 12.0, list.top()), list.max);
-    let groups = lines.iter().filter(|l| l.0.is_none()).count().max(1);
+    let groups = lines.iter().filter(|l| matches!(l, Line::Heading(_))).count().max(1);
     let gap = 12.0;
     let w = (list.width() - 15.0 - gap * (groups - 1) as f32) / groups as f32;
     let (mut column, mut y, mut tallest) = (-1i32, 0.0f32, pedals.bottom() + 4.0 - list.top());
-    for (name, heading, h) in lines {
-        if name.is_none() {
+    for line in lines {
+        let h = line.height();
+        if let Line::Heading(_) = line {
             column += 1;
             y = 0.0;
         }
         let x = list.left() + 7.0 + column.max(0) as f32 * (w + gap);
-        let row = Rect::from_min_size(pos2(x, list.top() + y), vec2(w, *h));
-        match name {
-            Some(name) => layout.rows.push((name, row)),
-            None => layout.headings.push((heading.to_string(), row)),
+        let row = Rect::from_min_size(pos2(x, list.top() + y), vec2(w, h));
+        match *line {
+            Line::Row(name) => layout.rows.push((name, row)),
+            Line::Heading(heading) => layout.headings.push((heading.to_string(), row)),
         }
         y += h + 2.0;
         tallest = tallest.max(y);
@@ -1501,7 +1443,7 @@ fn piano_rows(layout: &mut ParamsLayout, list: Rect, lines: &[(Option<&'static s
     layout.list_h = tallest;
 }
 
-fn board_rows(layout: &mut ParamsLayout, list: Rect, lines: &[(Option<&'static str>, &'static str, f32)]) {
+fn board_rows(layout: &mut ParamsLayout, list: Rect, lines: &[Line]) {
     const COLUMNS: usize = 3;
     const GAP: f32 = 24.0;
     let room = list.height().max(PARAM_H * 6.0);
@@ -1509,23 +1451,24 @@ fn board_rows(layout: &mut ParamsLayout, list: Rect, lines: &[(Option<&'static s
     const MARK: f32 = 16.0;
     let w = (list.width() - 16.0 - GAP * (COLUMNS - 1) as f32) / COLUMNS as f32 - MARK;
     let (mut column, mut y, mut most) = (0usize, 0.0f32, 0.0f32);
-    for (n, (name, heading, h)) in lines.iter().enumerate() {
+    for (n, line) in lines.iter().enumerate() {
+        let h = line.height();
         // A heading does not end a column: it goes over with its first row.
-        let next = if name.is_none() { lines.get(n + 1).map_or(0.0, |l| l.2 + 2.0) } else { 0.0 };
+        let next = if let Line::Heading(_) = line { lines.get(n + 1).map_or(0.0, |l| l.height() + 2.0) } else { 0.0 };
         if y > 0.0 && y + h + next > room && column + 1 < COLUMNS {
             (column, y) = (column + 1, 0.0);
         }
         let left = list.left() + 7.0 + MARK + column as f32 * (w + MARK + GAP);
-        let row = Rect::from_min_size(pos2(left, list.top() + y), vec2(w, *h));
-        match name {
-            Some(name) => {
+        let row = Rect::from_min_size(pos2(left, list.top() + y), vec2(w, h));
+        match *line {
+            Line::Row(name) => {
                 let mark = Rect::from_center_size(pos2(left - MARK * 0.5 - 1.0, row.top() + 9.0), vec2(14.0, 14.0));
                 if let Some(board) = &mut layout.board {
                     board.marks.push((name, mark));
                 }
                 layout.rows.push((name, row))
             }
-            None => layout.headings.push((heading.to_string(), row)),
+            Line::Heading(heading) => layout.headings.push((heading.to_string(), row)),
         }
         y += h + 2.0;
         most = most.max(y);
