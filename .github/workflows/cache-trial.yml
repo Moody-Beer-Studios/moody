@@ -1,0 +1,102 @@
+# A trial, not to be merged: how long the build takes on a fresh runner with today's cache
+# (rust-cache) and with mr-boxington, going from one commit of master to the next.
+name: Cache trial
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cache-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+  BEFORE: 285b423
+  AFTER: 2bd48cc
+
+jobs:
+  # Fills mr-boxington's cache. rust-cache reads the one CI saved on master, and saves nothing.
+  seed:
+    name: Seed ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - run: git checkout -q "$BEFORE"
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - name: Cache
+        uses: jdx/mr-boxington-action@07f898513763cc2e72480bbaf7f85ba651ebfc95 # v1.9.0
+        with:
+          cache-key: mbx-trial-1-${{ matrix.os }}
+          save-on-pull-request: true
+      - name: Build the tests
+        run: mbx test --workspace --no-run
+      - name: Clippy
+        run: mbx clippy --workspace --all-targets
+
+  next:
+    name: ${{ matrix.tool }} ${{ matrix.os }} ${{ matrix.run }}
+    needs: seed
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+        tool: [mbx, rust-cache]
+        run: [1, 2, 3]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      TOOL: ${{ matrix.tool == 'mbx' && 'mbx' || 'cargo' }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - run: git checkout -q "$AFTER"
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - name: The build profiles, for the cache's key
+        id: profiles
+        run: |
+          hash=$( (sed -n '/^\[profile/,$p' Cargo.toml; cat tools/debug.toml) | git hash-object --stdin)
+          echo "hash=$hash" >>"$GITHUB_OUTPUT"
+      - name: Cache (mbx)
+        if: matrix.tool == 'mbx'
+        uses: jdx/mr-boxington-action@07f898513763cc2e72480bbaf7f85ba651ebfc95 # v1.9.0
+        with:
+          cache-key: mbx-trial-1-${{ matrix.os }}
+      - name: Cache (rust-cache)
+        if: matrix.tool == 'rust-cache'
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          # The key of CI's job `check`, to read its cache.
+          key: check-${{ steps.profiles.outputs.hash }}-check
+          add-job-id-key: false
+          save-if: false
+      - name: Build the tests
+        run: $TOOL test --workspace --no-run
+      - name: Clippy
+        run: $TOOL clippy --workspace --all-targets
