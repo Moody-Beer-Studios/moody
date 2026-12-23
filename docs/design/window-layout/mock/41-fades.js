@@ -4,8 +4,8 @@
 // menu has its shapes the same way. On the handle a label says the length and the shape.
 'use strict';
 
-const fadeCurve = (i, out) => { // a line's picture: the shape itself, falling for a fade out
-  let d = ''; for (let k = 0; k <= 16; k++) { const u = k / 16, y = 11 - FADES[i][1](out ? 1 - u : u) * 9; d += `${k ? 'L' : 'M'}${(1 + u * 18).toFixed(1)} ${y.toFixed(1)}`; }
+const fadeCurve = (i, out, bend = 0) => { // a line's picture: the shape itself, falling for a fade out
+  let d = ''; for (let k = 0; k <= 16; k++) { const u = k / 16, y = 11 - fadeBent(i, bend, out ? 1 - u : u) * 9; d += `${k ? 'L' : 'M'}${(1 + u * 18).toFixed(1)} ${y.toFixed(1)}`; }
   return `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='20' height='13'><path d='${d}' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/></svg>`)}")`;
 };
 document.head.insertAdjacentHTML('beforeend', `<style>
@@ -20,6 +20,7 @@ ${['in', 'out', 'x'].flatMap(side => FADES.map((_, i) => `.menu .mi[data-act="fa
 
 const fadeItems = () => allItems().filter(i => i.sel && !i.notes);
 const fadeLen = (it, side) => (side === 'in' ? it.fi : it.fo) || 0;
+const fadeSide = zone => ({ fadeIn: 'in', bendIn: 'in', fadeOut: 'out', bendOut: 'out' })[zone] || ''; // the corner, or the handle on the curve (42)
 const fadeSecs = (it, side) => fadeLen(it, side) * 240 / S.bpm;
 const FADEX = { i: 1 }; // the crossfades' shape, one for all of them here
 // The lines of one fade: the shapes, its length, taking it away
@@ -64,7 +65,7 @@ new MutationObserver(() => { if ((FADE.peek || FADE.open || FADEX.peek != null) 
 const fadeUnder = (el, row) => { const r = el.getBoundingClientRect(), w = win.getBoundingClientRect(); return r.top - w.top + row.y + row.h + 4; };
 const ctxExtraBeforeFades = ctxExtra;
 ctxExtra = (e, x, y) => { // eslint-disable-line no-func-assign
-  if (e.target.id === 'lanes') { const r = e.target.getBoundingClientRect(), h = hitLanes(e.clientX - r.left, e.clientY - r.top), side = h.zone === 'fadeIn' ? 'in' : h.zone === 'fadeOut' ? 'out' : '';
+  if (e.target.id === 'lanes') { const r = e.target.getBoundingClientRect(), h = hitLanes(e.clientX - r.left, e.clientY - r.top), side = fadeSide(h.zone);
     if (side && h.it && !h.it.pseudo && h.row.t.kind === 'audio') { if (!h.it.sel) { desel(); h.it.sel = true; }
       menu(x, fadeUnder(e.target, h.row), [{ h: fadeHead(h.it, side) }, ...fadeLines(h.it, side)]); FADE.open = side; drawLanes(); return true; }
     if (h.cut != null && COMP[h.row.t.id][h.cut][3]) y = fadeUnder(e.target, h.row); }
@@ -90,7 +91,7 @@ menuHTML = items => menuHTMLBeforeFades(items).replace(/class="mi" data-act="(fa
 
 // A crossfade drawn in its shape
 xfade = (x, C, a, b, y0, h, hot) => { // eslint-disable-line no-func-assign
-  const X0 = C.bx(a), X1 = C.bx(b), T0 = y0 + 2, B0 = y0 + h - 3, g = FADES[FADEX.peek ?? FADEX.i][1], n = 24;
+  const X0 = C.bx(a), X1 = C.bx(b), T0 = y0 + 2, B0 = y0 + h - 3, g = u => fadeBent(FADEX.peek ?? FADEX.i, FADEX.bend || 0, u), n = 24;
   x.fillStyle = C.xf; x.globalAlpha = hot || FADEX.peek != null ? .34 : .1; x.fillRect(X0, T0, X1 - X0, B0 - T0); x.globalAlpha = 1;
   x.strokeStyle = C.xf; x.lineWidth = hot ? 1.5 : 1; x.beginPath();
   [u => g(1 - u), g].forEach(f => { for (let k = 0; k <= n; k++) { const px = X0 + (X1 - X0) * k / n, py = B0 - f(k / n) * (B0 - T0); k ? x.lineTo(px, py) : x.moveTo(px, py); } }); x.stroke();
@@ -99,9 +100,9 @@ xfade = (x, C, a, b, y0, h, hot) => { // eslint-disable-line no-func-assign
 const drawItemBeforeFades = drawItem;
 drawItem = (x, C, it, a, b, y0, h, c, o = {}) => { // eslint-disable-line no-func-assign
   drawItemBeforeFades(x, C, it, a, b, y0, h, c, o);
-  const held = drag && drag.kind === 'item' && drag.it === it && drag.zone, zone = held || (!drag && !FADE.open && S.hot && S.hot.it === it && S.hot.zone), side = zone === 'fadeIn' ? 'in' : zone === 'fadeOut' ? 'out' : '';
+  const held = drag && (drag.kind === 'item' || drag.kind === 'bend') && drag.it === it && drag.zone, zone = held || (!drag && !FADE.open && S.hot && S.hot.it === it && S.hot.zone), side = fadeSide(zone);
   if (!side || !fadeLen(it, side)) return;
-  const txt = `${fadeSecs(it, side).toFixed(2)} s · ${FADES[fadeShape(it, side)][0]}`, at = side === 'in' ? C.bx(it.a + it.fi) : C.bx(it.b - it.fo) - 1;
+  const txt = `${fadeSecs(it, side).toFixed(2)} s · ${FADES[fadeShape(it, side)][0]}${bendText(fadeBend(it, side))}`, at = side === 'in' ? C.bx(it.a + it.fi) : C.bx(it.b - it.fo) - 1;
   x.font = '500 11px "JetBrains Mono", monospace'; const tw = x.measureText(txt).width + 10, lx = clamp(side === 'in' ? at + 8 : at - 8 - tw, 2, C.W - tw - 2), T0 = y0 + 2;
   x.fillStyle = C.panel; x.fillRect(lx, T0 + 12, tw, 16); x.strokeStyle = C.acc; x.lineWidth = 1; x.strokeRect(lx + .5, T0 + 12.5, tw - 1, 15); x.fillStyle = C.text; x.fillText(txt, lx + 5, T0 + 24);
 };
