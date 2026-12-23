@@ -198,7 +198,7 @@ handles. The rest of what is listed here has only been tested headless:
   edges and body drag and whose shape cycles on a double-click. A move or trim that
   overlaps a neighbour makes an equal-power crossfade, and one by more than
   `crossfade_max` (default 50 ms) trims the one underneath. Item and comp fades are
-  drawn as a curve with a handle at their end; new ones are logarithmic, and a double-click
+  drawn as a curve with a handle at their end; new ones are linear, and a double-click
   on the handle cycles the shape. A split makes no crossfade; any item edge without a fade gets a 1.5 ms
   ramp unless the audio simply continues. An item wholly inside another still sums with
   it.

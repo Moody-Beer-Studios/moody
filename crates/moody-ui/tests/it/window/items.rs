@@ -472,19 +472,19 @@ fn a_drag_from_empty_space_selects_what_the_band_touches_and_shift_or_cmd_adds()
 }
 
 #[test]
-fn a_fade_is_made_logarithmic_by_the_corner_and_its_handle_then_sets_its_length() {
+fn a_fade_is_made_linear_by_the_corner_and_its_handle_then_sets_its_length() {
     let mut rig = Rig::new("fade-handle");
     let pps = rig.app.layout().pps as f32;
     // The corner makes the fade, in the shape new item fades have.
     let corner = rig.at(0.0, 0, 0.0) + vec2(5.0, 6.0);
     rig.drag(corner, corner + vec2(pps, 0.0), CMD);
-    assert_eq!(rig.items(0)[0].fade_in, moody_model::Fade { len: 1.0, shape: FadeShape::Logarithmic, ..Default::default() });
+    assert_eq!(rig.items(0)[0].fade_in, moody_model::Fade { len: 1.0, shape: FadeShape::Linear, ..Default::default() });
     rig.wait(1.0);
     // The handle is where the fade ends, well away from the corner; a drag there changes it.
     let handle = rig.at(1.0, 0, 0.0) + vec2(0.0, 6.0);
     rig.drag(handle, handle + vec2(pps * 0.5, 0.0), CMD);
     let fade = rig.items(0)[0].fade_in;
-    assert!((fade.len - 1.5).abs() < 1e-6 && fade.shape == FadeShape::Logarithmic, "{fade:?}");
+    assert!((fade.len - 1.5).abs() < 1e-6 && fade.shape == FadeShape::Linear, "{fade:?}");
     assert_eq!(rig.app.session().undo_title(), Some("Set fade in"));
     rig.key(Key::Z, CMD);
     assert_eq!(rig.items(0)[0].fade_in.len, 1.0, "one step for the drag");
@@ -515,7 +515,7 @@ fn double_clicking_a_fade_handle_cycles_its_shape_as_one_undo_step() {
     rig.drag(corner, corner + vec2(pps, 0.0), CMD);
     let handle = rig.at(1.0, 0, 0.0) + vec2(0.0, 6.0);
     let shape = |rig: &Rig| rig.items(0)[0].fade_in.shape;
-    for want in [FadeShape::EqualPower, FadeShape::Linear, FadeShape::SCurve, FadeShape::Logarithmic] {
+    for want in [FadeShape::SCurve, FadeShape::Logarithmic, FadeShape::EqualPower, FadeShape::Linear] {
         rig.wait(1.0);
         rig.click(handle, NONE);
         rig.click(handle, NONE);
@@ -528,15 +528,15 @@ fn double_clicking_a_fade_handle_cycles_its_shape_as_one_undo_step() {
     // One click does nothing to the shape, and one step undoes one change.
     rig.wait(1.0);
     rig.click(handle, NONE);
-    assert_eq!(shape(&rig), FadeShape::Logarithmic);
+    assert_eq!(shape(&rig), FadeShape::Linear);
     rig.key(Key::Z, CMD);
-    assert_eq!(shape(&rig), FadeShape::SCurve);
+    assert_eq!(shape(&rig), FadeShape::EqualPower);
     // The corner does it too when the fade exists, and so does the fade out's handle.
     rig.wait(1.0);
     let at = rig.at(0.0, 0, 0.0) + vec2(5.0, 6.0);
     rig.click(at, NONE);
     rig.click(at, NONE);
-    assert_eq!(shape(&rig), FadeShape::Logarithmic);
+    assert_eq!(shape(&rig), FadeShape::Linear);
     rig.wait(1.0);
     let out = rig.at(4.0, 0, 0.0) + vec2(-5.0, 6.0);
     rig.drag(out, out - vec2(pps, 0.0), CMD);
@@ -544,7 +544,7 @@ fn double_clicking_a_fade_handle_cycles_its_shape_as_one_undo_step() {
     rig.wait(1.0);
     rig.click(out, NONE);
     rig.click(out, NONE);
-    assert_eq!((rig.items(0)[0].fade_out.shape, shape(&rig)), (FadeShape::EqualPower, FadeShape::Logarithmic));
+    assert_eq!((rig.items(0)[0].fade_out.shape, shape(&rig)), (FadeShape::SCurve, FadeShape::Linear));
 }
 
 #[test]
@@ -561,7 +561,7 @@ fn a_click_on_a_fade_is_not_half_of_a_double_click_on_its_item() {
         rig.frame(vec![], NONE);
         assert!(rig.app.editor_layout().is_none());
     }
-    assert_eq!(rig.items(0)[0].fade_in.shape, FadeShape::Logarithmic);
+    assert_eq!(rig.items(0)[0].fade_in.shape, FadeShape::Linear);
     rig.wait(1.0);
     rig.double_click(body);
     rig.frame(vec![], NONE);
@@ -623,14 +623,14 @@ fn a_drag_of_a_fade_handle_sets_its_length_alone_however_far_up_or_down_it_goes(
     rig.drag(handle, handle + vec2(pps * 0.5, -40.0), CMD);
     let fade = rig.items(0)[0].fade_in;
     assert!((fade.len - 1.5).abs() < 1e-6 && fade.bend == 0.4, "{fade:?}");
-    assert_eq!(fade.shape, FadeShape::Logarithmic, "the shape stays");
+    assert_eq!(fade.shape, FadeShape::Linear, "the shape stays");
     // Nor does a double-click lose the bend when it cycles the shape.
     rig.wait(1.0);
     let handle = rig.at(1.5, 0, 0.0) + vec2(0.0, 6.0);
     rig.click(handle, NONE);
     rig.click(handle, NONE);
     let fade = rig.items(0)[0].fade_in;
-    assert_eq!((fade.shape, fade.bend), (FadeShape::EqualPower, 0.4));
+    assert_eq!((fade.shape, fade.bend), (FadeShape::SCurve, 0.4));
 }
 
 #[test]

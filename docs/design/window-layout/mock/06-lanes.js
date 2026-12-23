@@ -7,7 +7,7 @@ const hsh = (s, n) => { const v = Math.sin(s * 12.9898 + n * 78.233) * 43758.545
 // item has one for each side, si and so, by its place in FADES. FADE.peek is a shape shown before it is chosen (41).
 const FADES = [['Logarithmic', u => (10 ** (-3 * (1 - u)) - .001) / .999], ['Equal power', u => Math.sin(u * Math.PI / 2)], ['Linear', u => u], ['S-curve', u => u ** 3 / (u ** 3 + (1 - u) ** 3)]];
 const FADE = { peek: null, open: null };
-const fadeShape = (it, side) => FADE.peek && FADE.peek.side === side && it.sel ? FADE.peek.i : (side === 'in' ? it.si : it.so) || 0;
+const fadeShape = (it, side) => FADE.peek && FADE.peek.side === side && it.sel ? FADE.peek.i : (side === 'in' ? it.si : it.so) ?? 2;
 // A fade's bend, bi and bo, is -1 to 1: over 0 it rises sooner, 0 is the shape as it is, as Fade::gain has it in the app
 const fadeBent = (i, bend, u) => { u = clamp(u, 0, 1); if (!bend || !u || u === 1) return FADES[i][1](u); if (i === 3) { const p = 3 + 2 * bend; return u ** p / (u ** p + (1 - u) ** p); } return FADES[i][1](u ** (4 ** -bend)); };
 const fadeBend = (it, side) => (side === 'in' ? it.bi : it.bo) || 0;
@@ -267,7 +267,7 @@ function lanesPress(mx, my, e) {
     default:
       if (dbl) {
         if (h.zone === 'gain') { it.gain = 0; setMsg(`Gain of “${nm}”: 0.0 dB`); }
-        else if (h.zone === 'fadeIn' || h.zone === 'fadeOut') { const side = h.zone === 'fadeIn' ? 'in' : 'out', key = side === 'in' ? 'si' : 'so'; if (side === 'in' ? it.fi : it.fo) { it[key] = ((it[key] || 0) + 1) % 4; setMsg(`Fade ${side}: ${FADES[it[key]][0]}`); } else return auOpenItem(t, it, nm); }
+        else if (h.zone === 'fadeIn' || h.zone === 'fadeOut') { const side = h.zone === 'fadeIn' ? 'in' : 'out', key = side === 'in' ? 'si' : 'so'; if (side === 'in' ? it.fi : it.fo) { it[key] = ((it[key] ?? 2) + 1) % 4; setMsg(`Fade ${side}: ${FADES[it[key]][0]}`); } else return auOpenItem(t, it, nm); }
         else if (row.kind === 'lane' && e.altKey) { activate(t.id, row.i, it.a, it.b); setMsg(`Play this take: ${row.ln.name}`); }
         else if (h.comp && e.altKey) setMsg(`${nm} plays here already`);
         else if (t.kind === 'midi') return openEditor(t.id, ix);

@@ -15,6 +15,8 @@ fade out…* asks for it as typed text. Mock part `window-layout/mock/41-fades.j
 - The item's menu and a take's: `Gain ›`, `Fade in ›` and `Fade out ›` in place of `Gain and fades ›`. The two fades
   open the same lines. The heading there is the submenu's own line.
 - Where there is no fade, no shape is ticked and choosing one asks for the length, then makes the fade in that shape.
+- A new fade is Linear (`FadeShape::ITEM`), a new crossfade Equal power. A fade a file has without a shape is Equal
+  power still (`FadeShape::default()`), as it always sounded.
 - On the handle, and while it is dragged, a label like the gain's: `0.50 s · Logarithmic`.
 - A crossfade's menu starts with Equal power and Linear, in place of `Set crossfade shape…`.
 - A fade with one of REAPER's shapes lists that one too, ticked, for as long as it has it.

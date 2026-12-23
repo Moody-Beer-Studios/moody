@@ -276,7 +276,7 @@ fn a_fade_s_corner_sets_it_a_dot_bends_it_a_double_click_cycles_its_shape_and_th
     rig.move_to(on_curve + vec2(15.0, 10.0), NONE);
     rig.move_to(to, NONE);
     let said = rig.texts_in(rig.editor().zone);
-    assert!(said.iter().any(|t| t.starts_with("Fade in · Logarithmic −")), "{said:?}");
+    assert!(said.iter().any(|t| t.starts_with("Fade in · Linear −")), "{said:?}");
     rig.look_at("bend", rig.editor().zone);
     rig.release(to, NONE);
     let bent = rig.items(0)[0].fade_in;

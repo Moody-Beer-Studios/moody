@@ -12,7 +12,7 @@ fn faded(test: &str) -> Rig {
     let id = rig.items(0)[0].id;
     let session = rig.app.session_mut();
     session.view_mut().selection.items = [id].into();
-    session.run("item.set_fade_in", serde_json::json!({ "seconds": 1.0, "bend": 0.4 })).unwrap();
+    session.run("item.set_fade_in", serde_json::json!({ "seconds": 1.0, "shape": "logarithmic", "bend": 0.4 })).unwrap();
     session.run("item.set_fade_out", serde_json::json!({ "seconds": 1.0, "shape": "linear" })).unwrap();
     session.view_mut().selection.items.clear();
     rig.frame(vec![], NONE);

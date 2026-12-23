@@ -466,7 +466,7 @@ pub const LOG_RANGE_DB: f64 = 60.0;
 impl FadeShape {
     /// The shape a fade of an item takes when it is first given a length.
     /// Crossfades are equal-power instead.
-    pub const ITEM: FadeShape = FadeShape::Logarithmic;
+    pub const ITEM: FadeShape = FadeShape::Linear;
 
     /// The gain, 0 to 1, a fade of this shape has `x` of the way through it, 0 being its
     /// silent end and 1 its full end (`x` is clamped). The one curve the engine and the
