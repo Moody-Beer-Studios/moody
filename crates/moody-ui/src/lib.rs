@@ -88,6 +88,7 @@ mod viewfile;
 mod visibility;
 #[cfg(target_os = "macos")]
 mod windowcycle;
+mod windowplace;
 
 pub use about::{AboutLayout, Component, Licence, Notices, notices, parse as parse_notices};
 pub use app::{App, Layout, Options, config_dir};
@@ -163,8 +164,7 @@ pub fn add_fonts(ctx: &egui::Context) {
 /// Opens the window and runs until it is closed.
 pub fn run(options: Options) -> Result<(), String> {
     let native = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1440.0, 900.0])
+        viewport: windowplace::ask(egui::ViewportBuilder::default(), &options.machine_path)
             .with_min_inner_size(topbar::LEAST_WINDOW)
             .with_title("Moody")
             .with_icon(icon())
@@ -180,6 +180,7 @@ pub fn run(options: Options) -> Result<(), String> {
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         add_fonts(&cc.egui_ctx);
         let mut app = App::new(options);
+        app.place_main_window(cc);
         // The trackpad's fingers are read in the real window only, once its drums play.
         app.trackpad.in_window(cc.egui_ctx.clone());
         // A touchpad's pinch, which winit does not hand on outside macOS.

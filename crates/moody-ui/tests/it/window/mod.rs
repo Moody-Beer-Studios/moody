@@ -38,6 +38,7 @@ mod palette;
 mod panels;
 mod pencil;
 mod pinned;
+mod place;
 mod pointer;
 mod presets;
 mod project;

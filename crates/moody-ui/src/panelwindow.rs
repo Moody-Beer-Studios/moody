@@ -19,8 +19,10 @@ use crate::app::App;
 use crate::mixer::MIN_LOWER_H;
 use crate::panel::Lower;
 use crate::pointer::Hand;
+use crate::windowplace::fit;
 use eframe::egui::{self, Pos2, Vec2, vec2};
 use moody_model::FxId;
+use std::collections::BTreeMap;
 
 pub(crate) const UNDOCK: &str = "view.undock_panel";
 pub(crate) const DOCK: &str = "view.dock_panel";
@@ -124,6 +126,8 @@ pub(crate) struct Outs {
     /// The pedal boards' windows: each one's hand, the presses it was told of, and where
     /// and how big it was asked to be.
     boards: Vec<BoardOut>,
+    /// Where each board's window was and how big, for the next time it opens.
+    pub(crate) board_places: BTreeMap<FxId, (Option<Pos2>, Vec2)>,
     /// The board whose window is to come to the front.
     pub(crate) raise_board: Option<FxId>,
     /// The window the palette was opened from and is drawn in, where it is not the main
@@ -361,7 +365,7 @@ impl App {
                 self.out.built[slot] = None;
                 continue;
             };
-            let (pos, size) = *self.out.built[slot].get_or_insert((out.pos, out.size));
+            let (pos, size) = *self.out.built[slot].get_or_insert_with(|| fit(out.pos, out.size, &self.screens));
             let mut builder = self
                 .dressed(egui::ViewportBuilder::default())
                 .with_title(title(lower))
@@ -381,7 +385,7 @@ impl App {
         match self.out.comments.filter(|out| out.open && self.out.windows) {
             None => self.out.built[slot] = None,
             Some(out) => {
-                let (pos, size) = *self.out.built[slot].get_or_insert((out.pos, out.size));
+                let (pos, size) = *self.out.built[slot].get_or_insert_with(|| fit(out.pos, out.size, &self.screens));
                 let mut builder = self
                     .dressed(egui::ViewportBuilder::default())
                     .with_title("Comments")
@@ -418,7 +422,13 @@ impl App {
                 .with_min_inner_size([crate::mixer::board::BOARD_LEAST_W, 360.0]);
             if !self.out.boards[at].built {
                 self.out.boards[at].built = true;
-                builder = builder.with_inner_size([crate::mixer::board::BOARD_W, crate::mixer::board::BOARD_MOST_H + bar_h]);
+                let first = (None, vec2(crate::mixer::board::BOARD_W, crate::mixer::board::BOARD_MOST_H + bar_h));
+                let (pos, size) = self.out.board_places.get(&fx).copied().unwrap_or(first);
+                let (pos, size) = fit(pos, size, &self.screens);
+                builder = builder.with_inner_size(size);
+                if let Some(pos) = pos {
+                    builder = builder.with_position(pos);
+                }
             }
             let id = egui::ViewportId::from_hash_of(("board", fx));
             if self.out.raise_board == Some(fx) {
@@ -462,7 +472,10 @@ impl App {
         let (events, modifiers, focused, close, place) = ctx.input(|i| {
             let events: Vec<egui::Event> = i.events.iter().filter(typed).cloned().collect();
             let viewport = i.viewport();
-            let place = (viewport.outer_rect.map(|r| r.min), viewport.inner_rect.map(|r| r.size()));
+            // Wayland says how big a window is, not where; one that is minimised says neither.
+            let size = viewport.inner_rect.map(|r| r.size());
+            let size = size.or_else(|| cfg!(target_os = "linux").then(|| i.viewport_rect().size()));
+            let place = (viewport.outer_rect.map(|r| r.min), size.filter(|_| viewport.minimized != Some(true)));
             (events, i.modifiers, i.focused, viewport.close_requested(), place)
         });
         if focused {
@@ -513,6 +526,9 @@ impl App {
             Second::Panel(_) => &mut self.out.panels[slot],
             Second::Comments => &mut self.out.comments,
             Second::Board(fx) => {
+                if let (pos, Some(size)) = place {
+                    self.out.board_places.insert(fx, (pos, size));
+                }
                 // Its own close button closes the board's window.
                 if close {
                     self.mixer.close_fx_window(fx);

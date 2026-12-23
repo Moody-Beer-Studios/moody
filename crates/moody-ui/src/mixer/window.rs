@@ -212,7 +212,12 @@ impl App {
 
     /// The built-ins' windows open, bottom first, and where: for the view file.
     pub(crate) fn kept_fx_windows(&self) -> Vec<crate::viewfile::FxPlace> {
-        let place = |w: &FxWindow| crate::viewfile::FxPlace { fx: w.fx, pos: Some((w.pos.x as f64, w.pos.y as f64)) };
+        let own = |fx: FxId| {
+            let (pos, size) = self.out.board_places.get(&fx)?;
+            Some((pos.map(|p| (p.x as f64, p.y as f64)), (size.x as f64, size.y as f64)))
+        };
+        let place =
+            |w: &FxWindow| crate::viewfile::FxPlace { fx: w.fx, pos: Some((w.pos.x as f64, w.pos.y as f64)), own: own(w.fx) };
         self.mixer.windows.open.iter().map(place).collect()
     }
 
@@ -224,6 +229,10 @@ impl App {
             if self.find_fx(kept.fx).is_some_and(|(_, slot)| !is_plugin(&slot)) {
                 let pos = kept.pos.map_or(pos2(200.0, 160.0), |(x, y)| pos2(x as f32, y as f32));
                 self.mixer.windows.open.push(FxWindow { fx: kept.fx, pos, scroll: 0.0, own: None, name_w: 0.0 });
+                if let Some((pos, size)) = kept.own {
+                    let pos = pos.map(|(x, y)| pos2(x as f32, y as f32));
+                    self.out.board_places.insert(kept.fx, (pos, vec2(size.0 as f32, size.1 as f32)));
+                }
             }
         }
         self.editors_due = editors.iter().map(|kept| (kept.fx, kept.pos)).collect();
