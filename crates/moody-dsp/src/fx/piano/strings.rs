@@ -186,6 +186,8 @@ struct Extra {
 
 pub(crate) struct Course {
     extras: Vec<Extra>,
+    /// SCRATCH: the blow's speed, set on the sample a strike begins; the model takes it for the body's thump.
+    pub thump: f64,
     kick_pending: bool,
     damp_now: f64,
     pub design: Scale,
@@ -460,6 +462,7 @@ impl Course {
         };
         Self {
             extras: scratch_extras(design.midi).iter().map(|&(hz, db, rate)| Extra { x: 0., v: 0., rot: Rotation::new(hz, rate / 8.686, dt), kick: 10f64.powf(db / 20.) }).collect(),
+            thump: 0.,
             kick_pending: false,
             damp_now: 0.,
             ea,
@@ -724,6 +727,7 @@ impl Course {
             for e in &mut self.extras {
                 e.v += e.kick * blow;
             }
+            self.thump = (self.hammer.speed / 2.546).max(0.);
         }
         if striking {
             for _ in 0..SUB {

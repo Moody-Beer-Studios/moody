@@ -234,6 +234,96 @@ impl Field {
     }
 }
 
+/// SCRATCH (version 2): the body's answer to a blow, as the recordings have it between the partials: noise in ear
+/// bands, each with a burst and a slower fade, at levels per key (PIANO_THUMP: `key band burst_db fade_db`,
+/// and `0 band burst_db_per_s fade_db_per_s likeness`).
+struct Thump {
+    bands: Vec<[Band; 4]>,
+    env: Vec<[f64; 2]>,
+    keep: Vec<[f64; 2]>,
+    like: Vec<f64>,
+    gains: std::collections::HashMap<(u8, usize), [f64; 2]>,
+    power: f64,
+    rng: [u32; 2],
+    live: bool,
+}
+impl Thump {
+    const BANDS: usize = 34;
+    fn new(fs: f64) -> Self {
+        let erb = |hz: f64| 21.4 * (1. + 0.00437 * hz).log10();
+        let hz = |e: f64| (10f64.powf(e / 21.4) - 1.) / 0.00437;
+        let (lo, hi) = (erb(25.), erb(14000.));
+        let edge = |b: usize| hz(lo + (hi - lo) * b as f64 / 40.);
+        let mut gains = std::collections::HashMap::new();
+        let mut rates = vec![[300., 55., 0.5]; Self::BANDS];
+        if let Ok(p) = std::env::var("PIANO_THUMP") {
+            for l in std::fs::read_to_string(p).unwrap_or_default().lines() {
+                let v: Vec<f64> = l.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+                if v.len() >= 5 && v[0] == 0. && (v[1] as usize) < Self::BANDS {
+                    rates[v[1] as usize] = [v[2], v[3], v[4]];
+                } else if v.len() >= 4 {
+                    gains.insert((v[0] as u8, v[1] as usize), [10f64.powf(v[2] / 20.), 10f64.powf(v[3] / 20.)]);
+                }
+            }
+        }
+        Self {
+            bands: (0..Self::BANDS)
+                .map(|b| {
+                    let (a, c) = (edge(b), edge(b + 1));
+                    let f = (a * c).sqrt();
+                    [0, 1, 2, 3].map(|_| Band::new(f, f / (c - a), 1., 1., fs))
+                })
+                .collect(),
+            env: vec![[0.; 2]; Self::BANDS],
+            keep: rates.iter().map(|r| [(-r[0] / 8.686 / fs).exp(), (-r[1] / 8.686 / fs).exp()]).collect(),
+            like: rates.iter().map(|r| r[2]).collect(),
+            gains,
+            power: std::env::var("PIANO_THUMP_EXP").ok().and_then(|v| v.parse().ok()).unwrap_or(1.5),
+            rng: [88172645, 362436069],
+            live: false,
+        }
+    }
+    fn strike(&mut self, midi: u8, speed: f64) {
+        let blow = speed.powf(self.power);
+        for b in 0..Self::BANDS {
+            if let Some(g) = self.gains.get(&(midi, b)) {
+                self.env[b][0] += blow * g[0];
+                self.env[b][1] += blow * g[1];
+                self.live = true;
+            }
+        }
+    }
+    fn step(&mut self, out: &mut [f64; 2]) {
+        if !self.live {
+            return;
+        }
+        let mut n = [0.; 2];
+        for (r, x) in self.rng.iter_mut().zip(&mut n) {
+            *r ^= *r << 13;
+            *r ^= *r >> 17;
+            *r ^= *r << 5;
+            *x = (*r as i32 as f64) / 2147483648.;
+        }
+        let mut most = 0f64;
+        for (((band, env), keep), like) in self.bands.iter_mut().zip(&mut self.env).zip(&self.keep).zip(&self.like) {
+            let e = env[0] + env[1];
+            most = most.max(e);
+            env[0] *= keep[0];
+            env[1] *= keep[1];
+            // The two sides hear the same noise in part: all of it in the bass, little higher up.
+            let other = (1. - like * like).sqrt();
+            // Two filters in a row a side: one alone leaks a loud band into quiet ones octaves away.
+            let l = band[0].run(n[0]);
+            let l = band[2].run(l);
+            let r = band[1].run(like * n[0] + other * n[1]);
+            let r = band[3].run(r);
+            out[0] += e * l;
+            out[1] += e * r;
+        }
+        self.live = most > 1e-9;
+    }
+}
+
 pub(crate) struct Acoustics {
     board: Board,
     wood: super::wood::Wood,
@@ -246,6 +336,7 @@ pub(crate) struct Acoustics {
     knock: Band,
     rustle: Band,
     pub mechanical: f64,
+    thump: Thump,
 }
 impl Acoustics {
     pub fn new(cfg: &Config) -> Self {
@@ -283,6 +374,7 @@ impl Acoustics {
             knock: Band::new(167., 1.8, 1., 1., fs),
             rustle: Band::new(1750., 1.1, 0.185, 1., fs),
             mechanical: cfg.mechanical,
+            thump: Thump::new(fs),
         }
     }
     /// The level of the reflections and the diffuse tail, 0 to 1. The direct paths stay.
@@ -346,7 +438,11 @@ impl Acoustics {
         }
         let mut out = self.wood.radiate(out);
         self.field.step(board, &mut out);
+        self.thump.step(&mut out);
         out
+    }
+    pub fn thump(&mut self, midi: u8, speed: f64) {
+        self.thump.strike(midi, speed);
     }
 }
 

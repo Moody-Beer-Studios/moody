@@ -224,6 +224,10 @@ impl Piano {
                 if knock != 0. {
                     self.space.noise(knock, c.pan);
                 }
+                if c.thump != 0. {
+                    self.space.thump(c.design.midi, c.thump);
+                    c.thump = 0.;
+                }
                 reaction[0] += c.reaction * (1. - c.pan);
                 reaction[1] += c.reaction * c.pan;
                 next += c.shared();
