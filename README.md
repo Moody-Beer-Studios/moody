@@ -90,14 +90,15 @@ cargo run --release
 ([SPEC](docs/SPEC.md)), how it is built ([ARCHITECTURE](docs/ARCHITECTURE.md)) and what comes
 next, possibly ([ROADMAP](docs/ROADMAP.md)).
 
-## Telling me about problems
+## Telling me about problems, and helping out
 
 Please open an [issue](../../issues) when something is wrong or when you have an idea. When
 Moody crashes, it offers to send a report at the next start; Help → Send feedback sends one
 any time. You can also send ideas and feedback direct from Moody this way, without it crashing.
 
-I'm not taking pull requests for now. Moody moves fast and I'd rather hear what you need than
-merge code I then have to rework. That may change later.
+Pull requests are welcome too. Small fixes can just come in; for anything bigger, open an
+issue first so we can talk about it before you put in the work. [CONTRIBUTING.md](CONTRIBUTING.md)
+says how to build and check a change.
 
 ## Privacy
 

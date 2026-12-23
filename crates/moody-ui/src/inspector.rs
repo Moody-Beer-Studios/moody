@@ -6,9 +6,7 @@
 //! button open and close it. A click on a part's heading folds the part.
 
 use crate::app::App;
-use crate::fxlist::{
-    FxLinePlaces, FxListRow, Let, SendLinePlaces, SendRow, draw_add_fx, draw_fx_line, draw_gap, fx_tag, tag_end,
-};
+use crate::fxlist::{FxLinePlaces, FxListRow, Let, SendLinePlaces, SendRow, draw_fx_line, draw_gap, fx_tag};
 use crate::gestures::Kind;
 use crate::gestures::inspector as places;
 use crate::pointer::Part;
@@ -32,7 +30,7 @@ const DOT_W: f32 = 24.0;
 
 /// The places of the inspector's lines.
 const LINE: FxLinePlaces =
-    FxLinePlaces { dot: places::DOT, name: places::NAME, remove: places::REMOVE, replace: places::REPLACE, add: places::ADD };
+    FxLinePlaces { dot: places::DOT, name: places::NAME, remove: places::REMOVE, replace: places::REPLACE };
 const SEND: SendLinePlaces = SendLinePlaces { line: places::SEND, remove: places::SEND_REMOVE };
 
 /// The parts of the inspector, in the order it shows them, as the design page's mock has
@@ -264,7 +262,7 @@ impl App {
         if let Some(row) = layout.instrument.iter().chain(&layout.fx).find(|row| row.rect.contains(p)) {
             self.inspector.held = self.press_fx_line(&LINE, row, p);
         } else if on(layout.add) {
-            self.press_add_fx(&LINE, track);
+            self.press_add_fx(places::ADD, track);
         } else if let Some(row) = layout.sends.iter().find(|row| row.rect.contains(p)) {
             self.press_send_line(&SEND, row, p);
         } else if on(layout.add_send) {
@@ -336,17 +334,16 @@ impl App {
         let small = FontId::proportional(11.0);
         let said = painter.text(pos2(rect.right() - 10.0, mid), Align2::RIGHT_CENTER, kind, small, t.faint);
         let room = said.left() - 8.0 - (swatch.right() + 8.0);
-        let name = crate::scroll::fitted(&painter, &track.props.name, FontId::proportional(14.0), t.text, room);
+        let name = crate::scroll::fitted(&painter, &track.props.name, crate::kit::font::bold(14.0), t.text, room);
         painter.galley(pos2(swatch.right() + 8.0, mid - name.size().y * 0.5), name, t.text);
         // The parts: a heading that folds it, then its lines.
-        let heading = FontId::proportional(10.5);
         let over = |r: Rect| self.inspector.hover.is_some_and(|p| r.contains(p));
         for (section, head) in &layout.headings {
             painter.hline(head.x_range(), head.top(), Stroke::new(1.0, t.line));
             let ink = if over(*head) { t.text } else { t.dim };
             let open = !self.inspector.folded[*section as usize];
             crate::kit::button::disclosure(&painter, pos2(head.left() + 14.0, head.center().y), open, ink);
-            painter.text(pos2(head.left() + 24.0, head.center().y), Align2::LEFT_CENTER, section.title(), heading.clone(), ink);
+            crate::kit::menu::heading_at(&painter, head.with_min_x(head.left() + 24.0), section.title(), ink);
         }
         let ground = |r: Rect| if over(r) { t.button_hover } else { t.button };
         // Routing: what it records from and where it goes, each a menu's button.
@@ -395,10 +392,7 @@ impl App {
         }
         draw_gap(&painter, t, &self.movable_lines(track.id, &layout.fx).0, self.inspector.held);
         if let Some(add) = layout.add {
-            if over(add) {
-                painter.rect_filled(add, 4.0, t.button);
-            }
-            draw_add_fx(&painter, t, add, add.left() + 6.0, tag_end(add));
+            crate::kit::menu::add(&painter, t, add, "Add fx", over(add));
         }
         for row in &layout.sends {
             let Some(send) = track.props.sends.iter().find(|s| s.id == row.send) else { continue };
@@ -406,13 +400,7 @@ impl App {
             self.draw_send_line(&painter, row, row.rect.left() + 6.0, track.id, send, self.inspector.hover);
         }
         if let Some(add) = layout.add_send {
-            if over(add) {
-                painter.rect_filled(add, 4.0, t.button);
-            }
-            let (body, mid) = (FontId::proportional(12.0), add.center().y);
-            painter.text(pos2(add.left() + 10.0, mid), Align2::CENTER_CENTER, "+", body.clone(), t.dim);
-            painter.text(pos2(add.left() + 20.0, mid), Align2::LEFT_CENTER, "Add send", body, t.dim);
-            painter.text(pos2(tag_end(add), mid), Align2::RIGHT_CENTER, "palette", FontId::proportional(10.0), t.faint);
+            crate::kit::menu::add(&painter, t, add, "Add a send", over(add));
         }
         let bottom = layout.title.top() + layout.height;
         painter.hline(rect.x_range(), bottom, Stroke::new(1.0, t.line));

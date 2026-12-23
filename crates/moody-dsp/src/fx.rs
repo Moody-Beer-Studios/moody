@@ -41,13 +41,17 @@ pub mod stutter;
 pub mod svf;
 pub mod synth;
 pub mod tape;
+#[cfg(feature = "testing")]
+pub mod testing;
 pub mod tremolo;
 pub mod tuner;
 pub mod utility;
+mod versions;
 pub mod vibrato;
 pub mod wah;
 
 pub use readout::Readout;
+pub use versions::{Version, newest, versions};
 
 use std::sync::Arc;
 
@@ -358,15 +362,37 @@ pub const BUILTINS: &[Builtin] = &[
     },
 ];
 
+/// The built-in called `name`, at its newest version.
 pub fn builtin(name: &str) -> Option<&'static Builtin> {
+    #[cfg(feature = "testing")]
+    if name == testing::TWO {
+        return Some(&testing::NEWEST);
+    }
     BUILTINS.iter().find(|b| b.name == name)
 }
 
-/// A built-in, or a node only a pedal board has (a Split, a Mix).
+/// A built-in, or a node only a pedal board has (a Split, a Mix), at its newest version.
 pub fn builtin_or_node(name: &str) -> Option<&'static Builtin> {
     builtin(name)
         .or_else(|| board::NODES.iter().find(|b| b.name == name))
         .or_else(|| modular::NODES.iter().find(|b| b.name == name))
+}
+
+/// The built-in called `name` as its `version` is; none when this Moody has no such version.
+pub fn builtin_at(name: &str, version: u32) -> Option<&'static Builtin> {
+    at(name, version, builtin(name))
+}
+
+/// As `builtin_at`, a pedal board's own nodes too.
+pub fn builtin_or_node_at(name: &str, version: u32) -> Option<&'static Builtin> {
+    at(name, version, builtin_or_node(name))
+}
+
+fn at(name: &str, version: u32, newest: Option<&'static Builtin>) -> Option<&'static Builtin> {
+    match versions(name) {
+        [] => newest.filter(|_| version == 1),
+        all => all.iter().find(|v| v.number == version).and_then(|v| v.before.as_ref().or(newest)),
+    }
 }
 
 /// How long a level change takes, so that moving a fader does not click.

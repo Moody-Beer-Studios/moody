@@ -183,6 +183,32 @@ fn quitting_installs_the_waiting_version_unless_the_person_said_only_when_i_say(
 }
 
 #[test]
+fn restart_now_keeps_moody_open_and_says_why_when_the_helper_does_not_start() {
+    let mut rig = waiting("updates-no-helper", "updates = \"never\"\n");
+    let dir = Rig::home("updates-no-helper").join("Update");
+    let refused = |_: &Path, _: &Path, _: &Place, _: bool| Err("the helper did not start (signal: 9)".to_owned());
+    rig.app.set_updates(Some(Updates { hand_over: refused, ..updates(&dir, None) }));
+    rig.frame(vec![], NONE);
+    rig.click(rig.app.layout().status_piece("update").unwrap().center(), NONE);
+    rig.click(button(&rig, UpdateButton::Restart), NONE);
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.update_handed(), None, "nothing was handed over, so Moody stays");
+    assert!(said(&rig, "Moody 9.0.0 cannot be installed: the helper did not start (signal: 9)"));
+}
+
+#[test]
+fn an_update_that_did_not_install_is_said_once_at_the_next_start() {
+    let dir = folder("updates-failed");
+    Kept { failed: Some("the app cannot be moved aside".into()), ..Default::default() }.save(&dir).unwrap();
+    let mut rig = Rig::open_with_files("updates-failed", vec![], None, Some("updates = \"never\"\n"));
+    rig.app.set_updates(Some(updates(&dir, None)));
+    rig.frame(vec![], NONE);
+    rig.frame(vec![], NONE);
+    assert!(said(&rig, "The update was not installed: the app cannot be moved aside"));
+    assert_eq!(Kept::load(&dir).failed, None);
+}
+
+#[test]
 fn the_first_start_after_an_update_shows_whats_changed_since_the_version_before() {
     let dir = folder("updates-after");
     let mut rig = Rig::open_with_files("updates-after", vec![], None, Some("updates = \"never\"\n"));
@@ -203,6 +229,54 @@ fn the_first_start_after_an_update_shows_whats_changed_since_the_version_before(
     rig.app.run_menu("updates.news");
     rig.frame(vec![], NONE);
     assert!(rig.app.news_layout().is_some());
+}
+
+#[test]
+fn whats_changed_has_the_wheel_the_press_and_the_keys_over_the_palette() {
+    let dir = folder("updates-over-palette");
+    let mut rig = Rig::open_with_files("updates-over-palette", vec![], None, Some("updates = \"never\"\n"));
+    rig.app.set_updates(Some(Updates { running: v("0.1.0-alpha.4"), ..updates(&dir, Some("0.0.1")) }));
+    rig.frame(vec![], NONE);
+    // The start asks which project to open once What's changed is up.
+    rig.app.run_menu("palette.open");
+    rig.frame(vec![], NONE);
+    rig.frame(vec![], NONE);
+    let layout = rig.app.news_layout().expect("What's changed opened by itself").clone();
+    let row = *rig.app.palette_rows().iter().find(|r| layout.body.contains(r.center())).expect("a row lies under the notes");
+    let heading = |rig: &Rig| {
+        let all = rig.texts();
+        all.iter().find(|(_, t)| t == "Moody 0.1.0-alpha.4").map(|(r, _)| r.top())
+    };
+    let before = heading(&rig).expect("the notes start with this version");
+    rig.look("over-palette");
+
+    rig.move_to(row.center(), NONE);
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -10.0),
+        modifiers: NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    };
+    rig.frame(vec![wheel], NONE);
+    rig.frame(vec![], NONE);
+    assert_eq!(heading(&rig), Some(before - 10.0), "the notes scroll");
+    assert_eq!(rig.app.palette_top(), Some(0), "the palette does not");
+
+    let selected = rig.app.palette_selected();
+    rig.click(row.center(), NONE);
+    rig.text("x");
+    rig.key(Key::ArrowDown, NONE);
+    assert!(rig.app.news_layout().is_some());
+    assert_eq!(rig.app.palette_field(), Some(("", 0)), "typing does not reach the palette");
+    assert_eq!(rig.app.palette_selected(), selected);
+
+    // Once it is closed the palette is there to choose from.
+    rig.key(Key::Escape, NONE);
+    assert!(rig.app.news_layout().is_none());
+    assert!(rig.app.palette().is_some(), "Escape closes What's changed alone");
+    rig.text("x");
+    assert_eq!(rig.app.palette_field(), Some(("x", 1)));
 }
 
 #[test]
@@ -234,6 +308,18 @@ fn the_about_window_shows_every_versions_notes_over_the_components() {
     rig.click(layout.news.center(), NONE);
     rig.frame(vec![], NONE);
     assert!(rig.app.about_layout().unwrap().news_shown);
+    assert!(said(&rig, &format!("Moody {}", moody_update::running())), "the running version's come first");
+    // The first version's are the last, below what fits.
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -100_000.0),
+        modifiers: NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    };
+    let text = rig.app.about_layout().unwrap().text.center();
+    rig.frame(vec![egui::Event::PointerMoved(text), wheel], NONE);
+    rig.wait(0.5);
     assert!(said(&rig, "Moody 0.1.0-alpha.1"));
     // Typing filters the components and shows the first found.
     rig.text("serde");

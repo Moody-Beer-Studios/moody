@@ -1,16 +1,16 @@
 //! A form's controls (the design page, section `rest`: the settings window, and Render's
 //! button): larger than a panel's words, for a window that is read line by line. A box a
-//! value is chosen or typed in, a row of choices in one box, and push buttons.
+//! value is chosen or typed in, a row of choices, and push buttons: a panel's word buttons.
 
 use super::state::State;
 use crate::theme::Theme;
-use eframe::egui::{Align2, Color32, FontId, Painter, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
+use eframe::egui::{Align2, FontId, Painter, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 
-/// A box's corner, and a choice's inside it.
+/// A box's corner.
 pub(crate) const BOX_R: f32 = 5.0;
-pub(crate) const CHOICE_R: f32 = 4.0;
-/// A push button's corner; a quiet one's, beside a value.
-pub(crate) const PUSH_R: f32 = 5.0;
+/// The gap between one choice of a row and the next.
+pub(crate) const CHOICE_GAP: f32 = 3.0;
+/// A quiet button's corner, beside a value.
 pub(crate) const QUIET_R: f32 = 4.0;
 pub(crate) const FONT: f32 = 11.0;
 /// The primary button of a panel, Render's: its corner and its font.
@@ -22,14 +22,10 @@ pub(crate) fn field_box(painter: &Painter, t: &Theme, rect: Rect, typing: bool) 
     super::value::edged_box(painter, t, rect, BOX_R, typing);
 }
 
-/// One of a row of choices in a `field_box`: the current one stands on the selection's
-/// colour.
-pub(crate) fn choice(painter: &Painter, t: &Theme, part: Rect, text: &str, current: bool) {
-    if current {
-        painter.rect_filled(part.shrink(2.0), CHOICE_R, t.selection());
-    }
-    let ink = if current { t.text } else { t.dim };
-    painter.text(part.center(), Align2::CENTER_CENTER, text, FontId::proportional(FONT), ink);
+/// One of a row of choices, `CHOICE_GAP` apart: the word button every panel has, the
+/// current one lit.
+pub(crate) fn choice(painter: &Painter, t: &Theme, part: Rect, text: &str, current: bool, state: State) {
+    super::button::text(painter, t, part, text, state, current);
 }
 
 /// The mark at the right of a box that opens a list.
@@ -41,11 +37,7 @@ pub(crate) fn list_mark(painter: &Painter, t: &Theme, rect: Rect) {
 
 /// A push button that does something now: Run, Reveal.
 pub(crate) fn push(painter: &Painter, t: &Theme, rect: Rect, label: &str, state: State) {
-    let fill = if matches!(state, State::Hover | State::Press) { t.button_press } else { Color32::TRANSPARENT };
-    painter.rect_filled(rect, PUSH_R, t.line);
-    painter.rect_filled(rect, PUSH_R, fill);
-    painter.rect_stroke(rect, PUSH_R, Stroke::new(1.0, t.faint), StrokeKind::Inside);
-    painter.text(rect.center(), Align2::CENTER_CENTER, label, FontId::proportional(FONT), t.text);
+    super::button::text(painter, t, rect, label, state, false);
 }
 
 /// A quiet push button beside a value, about the value: Reset, Remove.

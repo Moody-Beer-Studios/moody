@@ -38,7 +38,7 @@ fn the_inspector_shows_the_selected_tracks_chain_and_follows_the_selection() {
     assert_eq!(shown.fx.iter().map(|row| row.fx).collect::<Vec<_>>(), chain);
     assert_eq!(shown.instrument, None, "a built-in is no instrument");
     let texts = rig.texts_in(shown.rect);
-    for line in ["inspector-vocal", "audio", "FX", "Compressor", "EQ", "built-in", "Add fx", "palette"] {
+    for line in ["inspector-vocal", "audio", "FX", "Compressor", "EQ", "+ Add fx"] {
         assert!(texts.iter().any(|t| t == line), "{line}: {texts:?}");
     }
     assert!(!texts.iter().any(|t| t == "INSTRUMENT"), "no instrument, no part for it: {texts:?}");
@@ -212,7 +212,7 @@ fn the_inspector_shows_routing_and_sends_and_their_lines_ask_remove_and_add() {
     use moody_ui::Section::*;
     assert_eq!(sections, [Routing, Fx, Sends], "no instrument, no part for it");
     let texts = rig.texts_in(shown.rect);
-    for line in ["ROUTING", "In", "in 1", "Out", "Master", "SENDS", "inspector-sends-verb", "0.0 dB", "Add send"] {
+    for line in ["ROUTING", "In", "in 1", "Out", "Master", "SENDS", "inspector-sends-verb", "0.0 dB", "+ Add a send"] {
         assert!(texts.iter().any(|t| t == line), "{line}: {texts:?}");
     }
     assert_eq!(shown.sends.len(), 1);

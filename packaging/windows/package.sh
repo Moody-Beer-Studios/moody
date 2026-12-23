@@ -29,4 +29,28 @@ cp "target/$target/release/moody.exe" "$staging/"
 iscc=$(command -v iscc || echo "/c/Program Files (x86)/Inno Setup 6/ISCC.exe")
 MSYS2_ARG_CONV_EXCL='*' "$iscc" /Q "/DVersion=$version" packaging/windows/moody.iss
 
+# A real update, as Restart now does it, with the setup just made: installed for this user, spoilt
+# by a byte at its end (which Windows ignores), and handed the setup, which must put it right. Only
+# on CI: it installs Moody.
+if [ -n "${CI:-}" ]; then
+    built="target/$target/release/moody.exe"
+    installed="$(cygpath "$LOCALAPPDATA")/Programs/Moody/moody.exe"
+    MSYS2_ARG_CONV_EXCL='*' "dist/$name-setup.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+    cmp "$built" "$installed"
+    printf x >>"$installed"
+    # A copy: the helper removes the file it installed.
+    cp "dist/$name-setup.exe" target/package/windows/update-setup.exe
+    "$installed" --try-update "$(cygpath -w "$PWD/target/package/windows/update-setup.exe")"
+    for _ in $(seq 120); do
+        [ -e target/package/windows/update-setup.exe ] || break
+        sleep 1
+    done
+    if ! cmp "$built" "$installed"; then
+        echo "the update was not installed:" >&2
+        cat "$(cygpath "$LOCALAPPDATA")/Moody/Cache/Update/helper.log" >&2 || true
+        exit 1
+    fi
+    echo "an update installs"
+fi
+
 ls -l "dist/$name.zip" "dist/$name-setup.exe"

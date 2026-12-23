@@ -3,7 +3,7 @@
 
 // ---------- the context menus the app has, word for word ----------
 const MENUS = {
-  item: ['Split items at cursor|S', 'Glue items|G', 'Duplicate items|⌘D', '-', 'Mute or unmute items|M', 'Reverse items|⌥R', 'Render items in place', 'Flatten items|⇧F', 'Set item gain', 'Even out item levels', 'Set fade in', 'Set fade out', '-', 'Split items at transients', 'Quantize transients', 'Align timing to track', 'Set transient sensitivity', 'Show or hide transients|⌥T', '-', 'Set stretch ratio', 'Varispeed', 'Clear warp', '-', 'Rename items', 'Properties…|⌘I', 'Add comment|⌥C', '-', 'Delete items|⌫'],
+  item: ['Split items at cursor|S', 'Glue items|G', 'Duplicate items|⌘D', '-', 'Mute or unmute items|M', 'Reverse items|⌥R', 'Render items in place', 'Flatten items|⇧F', 'Set item gain', 'Even out item levels', 'Set fade in', 'Set fade out', '-', 'Split items at transients', 'Quantize transients', 'Align timing to track', 'Set transient sensitivity', 'Show or hide transients|⌥T', '-', 'Set stretch ratio', 'Varispeed', 'Stretch automatically', 'Stretch as any sound', 'Stretch as a voice', 'Stretch as held chords', 'Clear warp', '-', 'Rename items', 'Properties…|⌘I', 'Add comment|⌥C', '-', 'Delete items|⌫'],
   midi: ['Split items at cursor|S', 'Glue items|G', 'Duplicate items|⌘D', '-', 'Mute or unmute items|M', 'Open in the Editor|⌘2', '-', 'Rename items', 'Properties…|⌘I', 'Add comment|⌥C', '-', 'Delete items|⌫'],
   take: ['Split items at cursor|S', 'Mute or unmute items|M', 'Reverse items|⌥R', 'Render items in place', 'Flatten items|⇧F', 'Set fade in', 'Set fade out', '-', 'Rename items', 'Properties…|⌘I', 'Add comment|⌥C', '-', 'Delete items|⌫'],
   lane: ['Hear lane alone', 'Rename lane', 'Move lane', '-', 'Clean up lanes', '-', 'Show or hide lanes', 'Show or hide all lanes|T'],
@@ -50,8 +50,10 @@ function ctxExtra(e, x, y) {
 // ---------- the actions of all this ----------
 const ACT2 = {
   // the track header's own (02): the fx chain's dot, the io list, freeze from the menu, the monitor's switches
-  fxall: (v, tid) => { const t = byId(tid); if (iced(t)) return toast('Frozen: the chain plays as rendered audio. Unfreeze to switch it'); t.fxoff = !t.fxoff; S.msg = `${t.fxoff ? 'Bypassed' : 'Switched on'} the fx chain of ${t.name}`; closeFloats(); render(); },
+  fxall: (v, tid, el) => { const t = byId(tid); if (iced(t)) return toast('Frozen: the chain plays as rendered audio. Unfreeze to switch it'); t.fxoff = !t.fxoff; S.msg = `${t.fxoff ? 'Bypassed' : 'Switched on'} the fx chain of ${t.name}`; const list = el.closest('.pop'); closeFloats(); render(); if (list) fxPop(tid, win.querySelector(`.hdr[data-t="${tid}"] [data-act="fxpop"]`) || win); },
   iopop: (v, tid, el) => ioPop(tid, el),
+  iochoose: (v, tid) => ioPop(tid, win.querySelector(`.hdr[data-t="${tid}"] [data-act="iopop"]`) || win, !!v),
+  ioinput: (v, tid) => { closeFloats(); const t = byId(tid); t.input = v === 'No input' ? '' : v; if (!t.input) t.arm = false; S.msg = `Input of ${t.name}: ${v}`; render(); },
   hfreeze: (v, tid) => { const t = byId(tid); t.frozen = !t.frozen; if (t.frozen) t.arm = false; S.msg = t.frozen ? `Freeze “${t.name}”` : `Unfreeze “${t.name}”`; closeFloats(); render(); },
   monword: v => { const M = S.monitor || (S.monitor = {}); M[v] = !M[v]; S.msg = `Monitor: ${v} ${M[v] ? 'on' : 'off'}`; render(); },
   panel: v => { if (TASKS[v]) S.task[v] = S.task[v] ? null : TASK0(v);

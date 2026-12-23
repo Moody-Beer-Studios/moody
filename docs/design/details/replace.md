@@ -39,17 +39,18 @@ directly: today it takes *Add fx*, a drag up the chain and the old one's cross).
 - `moody-core/src/replace.rs`: `fx.replace` (`replace`), `plays_notes`, `instrument_slot` (the kinds
   `track.add_instrument` takes: `piano`, `drums`, `drums:<kit>`, `sampler`, `modular`, instrument plug-ins),
   `carry_values` (built-in to built-in, same name and `Unit`, clamped). Tests in `moody-core/tests/it/mix.rs`.
-- `moody-ui/src/fxlist.rs`: `FxListRow::replace` (`REPLACE_W` 46, 2 before the cross), drawn in place of the tag in
+- `moody-ui/src/fxlist.rs`: `FxListRow::replace` (`REPLACE_W` 46, 2 before the cross), drawn in
   `draw_fx_line` (11 px, faint, the accent under the pointer); in the header's list it opens the field
   (`fx_list_pointer`), in the inspector `press_fx_line` asks in the palette. Places `FXLIST_REPLACE` (`gestures/overlays.rs`) and `REPLACE` (`gestures/inspector.rs`).
 - `moody-ui/src/mixer/mod.rs`: `choices(("fx.replace", "kind"))`, `own_instruments`. `mixer/window.rs`:
   `replacing` / `follow_replaced`, called around the action in `App::act`.
 - *Replace fx…* in `FX` and `BOARD` (`context.rs`); in `IN_PLACE` (`menu.rs`), not in the menu bar.
 - The darker list: theme token `raise` (dark `#1b1c24`, light `#ffffff`, the track controls' `--raise`),
-  `kit::menu::raised` and `raised_lit`; `rest` is now the full `button`. Used by `fxlist.rs` and `iolist.rs`.
+  now the ground of everything that hangs (`kit::menu::frame`): menus, the lists, what they find. A line stands on
+  the full `button` (`menu::thing`), `button_hover` under the pointer.
 
 - `moody-ui/src/replacelist.rs`: the field (`ReplaceList`, `Under::List` / `Under::Window`), its keys
-  (`replace_list_input`, before the palette in `app/keys.rs`), `MOST` 8 results, the list under a window's name
+  (`replace_list_input`, before the palette in `app/keys.rs`), `MOST` 8 results of 28 high, the list under a window's name
   (230 wide, `Part::ReplaceList`, zone *Replace list*), `draw_replace_rows`. The fx list makes room for it in
   `fx_list_layout` (`FxListLayout::replace`). A window's name button: `FxWindowLayout::name`, as wide as drawn
   (`name_w`), place `WINDOW_NAME`.

@@ -9,7 +9,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .menu .mq svg { color: var(--faint); flex: none; }
 .menu .mq .caret { width: 1px; height: 13px; background: var(--text); margin-left: -5px; animation: mqblink 1s steps(1) infinite; }
 @keyframes mqblink { 50% { opacity: 0; } }
-.menu .mi.hi { background: var(--line); }
+.menu .mi.hi { background: var(--btn); }
 .menu .mi .in { color: var(--faint); margin-right: -6px; white-space: nowrap; }
 .menu .mi b.m { font-weight: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .menu .mnone { padding: 4px 8px 6px; color: var(--faint); font-size: 11px; }

@@ -133,7 +133,13 @@ PLACES.Updates = ['Yours, on this computer: kept in settings.toml', [
 const drawSettingsUp = drawSettings;
 drawSettings = () => { drawSettingsUp(); if (S.settings !== 'Updates') return; // eslint-disable-line no-func-assign
   win.querySelector('.setw .main .hd').insertAdjacentHTML('afterend', `<div class="up-this"><b>Moody ${UP_NOW}</b>${S.up.out ? 'Moody is running from the disk image, so it can’t install updates itself. Drag it to Applications and they install by themselves again.' : ''}</div>`); };
-(() => { ['Keys', 'Project'].forEach(k => { const v = PLACES[k]; delete PLACES[k]; PLACES[k] = v; }); })();
+// The places with a setting or two of their own, and the order of them all
+Object.assign(PLACES, {
+  Trackpad: ['Yours, in every project: kept in settings.toml', [['Listen to a hit', 'Milliseconds a finger on the trackpad’s drums is listened to before it sounds: shorter sounds sooner, longer hears better how hard it landed', '12'], ['Hold the pointer still', 'While the trackpad plays drums the pointer stays where it was', ['On', 'Off'], 0]]],
+  Comments: ['Yours, in every project: kept in settings.toml', [['Your name', 'The name your comments carry, on this computer; empty is the account’s name', '']]],
+  Reports: ['Yours, in every project: kept in settings.toml', [['Crash reports', 'After a crash: ask whether to send its report to Moody’s makers, send it without asking, or never keep one', ['Ask', 'Send', 'Never'], 0]]],
+});
+['Trackpad', 'Plug-ins', 'Files', 'Comments', 'Reports', 'Updates', 'Assistant', 'Audio', 'MIDI', 'Keys', 'Project'].forEach(k => { const v = PLACES[k]; delete PLACES[k]; PLACES[k] = v; });
 
 function upRestart() { // what the restart looks like: the same project, the sign gone, What's changed on top
   S.up.ready = false; S.up.pop = false; S.up.ahead = false; S.up.news = [UP_NEXT]; S.msg = `Updated to ${UP_NEXT}. Idea 2026-11-17 21.06.10 is open where you left it`; closeFloats(); render();

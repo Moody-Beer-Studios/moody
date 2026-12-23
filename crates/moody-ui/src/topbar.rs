@@ -360,17 +360,20 @@ impl App {
             tip(self, r, name, action);
         }
         let r = l.record;
+        // Dim while an armed track is in its way: R would not start.
+        let stuck = self.stuck_says().filter(|_| !self.recording());
         let mut look = t.icon_button(state(r), None);
         if recording {
             look = Look::new(t.armed, Color32::WHITE);
         } else {
-            look.ink = t.armed;
+            look.ink = if stuck.is_some() { t.armed.gamma_multiply(0.4) } else { t.armed };
         }
         kit::button::icon(&painter, r, Icon::Record, look);
         if !recording && self.session.view().range.is_some() {
             kit::button::edge(&painter, r, kit::button::ICON_BUTTON_R, t.armed);
         }
-        tip(self, r, "Record — outlined while a range is selected", "transport.toggle_record");
+        let says = stuck.as_deref().unwrap_or("Record — outlined while a range is selected");
+        tip(self, r, says, "transport.toggle_record");
         // Loop, and pre-roll: lit while there are bars of it, red while it runs.
         let lit = self.looping.then_some(t.accent);
         kit::button::icon(&painter, l.looping, Icon::Loop, t.icon_button(state(l.looping), lit));

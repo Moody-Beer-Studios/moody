@@ -17,7 +17,9 @@ fn settled(rig: &mut Rig) -> Duration {
 
 #[test]
 fn playing_in_front_redraws_at_once_and_behind_another_app_ten_times_a_second() {
-    let mut rig = Rig::new("pace-playing");
+    // On the simulated device, which `wait` moves on: without one the playhead only glides, for
+    // 50 ms of real time, and on a slow machine that was over before it was read.
+    let mut rig = Rig::simulated("pace-playing", vec![wav("pace-playing.wav")]);
     rig.analysed();
     rig.key(Key::Space, NONE);
     assert!(rig.app.playing());

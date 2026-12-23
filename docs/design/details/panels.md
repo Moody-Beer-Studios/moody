@@ -53,7 +53,7 @@ Every file the project uses, with its length and where it is: in the project, ou
 
 ### The click and its regions as built
 
-- **The click is a track** whose items are click regions. C with no click track adds one at the top, with one region from the start to the song's end and at least 64 bars; after that C mutes and unmutes it.
+- **The click is a track** whose items are click regions. C with no click track adds one at the top, with one region from the start to the song's end and at least 64 bars; after that C mutes and unmutes it. *Edit the click per bar* with no click track adds the same track muted (`click.add_track`), so its bars can be set while the click is off.
 - **A region** is an item: it is moved, trimmed and split like one. It has a pattern: clicks a beat (1 to 16), which are accents, and a sound (beep, block or rim). *Add click region* puts one of 8 bars at the playhead's bar on the selected track.
 - **The panel's line:** *Click*, *bars 1–64*, the sound as three buttons, *Per beat* as four (1 2 3 4). Changing the clicks a beat clears the accents.
 - **Under it,** every bar of the region side by side, at least 76 points each, scrolled by the wheel. A bar has its number at the top (with the signature where one begins) and its own four *per beat* buttons at the foot.

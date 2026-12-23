@@ -601,10 +601,10 @@ fn choose_key(rig: &mut Rig, root: u8, scale: Scale) {
 fn the_key_is_chosen_in_the_editor_s_head_and_marks_its_rows() {
     let (mut rig, _) = keys("editor-key", chords());
     let head = |rig: &Rig, text: &str| rig.texts_in(rig.editor().zone).iter().any(|t| t == text);
-    assert!(head(&rig, "Key: none"), "{:?}", rig.texts_in(rig.editor().zone));
+    assert!(head(&rig, "Key: none ▾"), "{:?}", rig.texts_in(rig.editor().zone));
     choose_key(&mut rig, 9, Scale::Minor);
     assert_eq!(rig.editor().key, Some(moody_model::Key::new(9, Scale::Minor)));
-    assert!(head(&rig, "Key: A Minor"));
+    assert!(head(&rig, "Key: A Minor ▾"));
     assert_eq!(rig.undo_title().as_deref(), Some("Set the key"));
     rig.look_at("chooser", rig.editor().zone);
     // A press beside the chooser closes it and does nothing else; its roots are named.
@@ -617,7 +617,7 @@ fn the_key_is_chosen_in_the_editor_s_head_and_marks_its_rows() {
     rig.click(rig.editor().key_button.unwrap().center(), NONE);
     rig.click(rig.editor().key_menu.unwrap().none.center(), NONE);
     assert_eq!(rig.editor().key, None);
-    assert!(rig.editor().key_menu.is_none() && head(&rig, "Key: none"));
+    assert!(rig.editor().key_menu.is_none() && head(&rig, "Key: none ▾"));
     // A change further on (the Key lane's): the keyboard and the button show the key at
     // the playhead, the notes are marked by the key where they start.
     choose_key(&mut rig, 9, Scale::Minor);
@@ -627,11 +627,11 @@ fn the_key_is_chosen_in_the_editor_s_head_and_marks_its_rows() {
     let e = rig.editor();
     assert_eq!(e.key_at(1.0).map(|k| k.name()).as_deref(), Some("A Minor"));
     assert_eq!(e.key_at(4.0).map(|k| k.name()).as_deref(), Some("E Major"));
-    assert!(head(&rig, "Key: A Minor"), "at the playhead, in bar 1");
+    assert!(head(&rig, "Key: A Minor ▾"), "at the playhead, in bar 1");
     rig.look_at("two-keys", rig.editor().zone);
     rig.app.session_mut().run("cursor.set", json!({ "seconds": 5.0 })).unwrap();
     rig.frame(vec![], NONE);
-    assert!(head(&rig, "Key: E Major") && head(&rig, "E4"), "{:?}", rig.texts_in(rig.editor().zone));
+    assert!(head(&rig, "Key: E Major ▾") && head(&rig, "E4"), "{:?}", rig.texts_in(rig.editor().zone));
     // The chooser changes the key in force at the playhead, from where it began.
     choose_key(&mut rig, 4, Scale::Lydian);
     let all: Vec<_> = rig.editor().key_changes.iter().map(|(at, k)| (*at, k.name())).collect();
@@ -1621,7 +1621,7 @@ fn shift_click_on_a_selected_note_keeps_the_others_and_the_piano_roll_button_doe
 /// The Grid button's text, as drawn in the head.
 fn grid_says(rig: &Rig) -> String {
     let r = rig.editor().grid_choice.expect("the Grid button fits");
-    rig.texts_in(r).join(" ")
+    rig.texts_in(r).join(" ").trim_end_matches(" ▾").to_string()
 }
 
 /// Opens the Grid button's menu and chooses `title` in it.

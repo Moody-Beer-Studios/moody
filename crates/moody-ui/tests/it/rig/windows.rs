@@ -30,6 +30,14 @@ struct Window {
     output: egui::FullOutput,
 }
 
+/// The main window as the system says it is.
+#[derive(Clone, Copy)]
+pub struct MainWindow {
+    pub rect: Rect,
+    pub maximised: bool,
+    pub full_screen: bool,
+}
+
 #[derive(Default)]
 struct Windows {
     time: f64,
@@ -147,6 +155,11 @@ impl Rig {
         let title = self.window.as_deref();
         let size = WINDOWS.with_borrow(|windows| windows.list.iter().find(|w| Some(w.title.as_str()) == title).map(|w| w.size));
         size.unwrap_or(self.size)
+    }
+
+    /// Where the window titled `title` is on the screen.
+    pub fn window_pos(&self, title: &str) -> Option<Pos2> {
+        WINDOWS.with_borrow(|windows| windows.list.iter().find(|w| w.title == title).map(|w| w.pos))
     }
 
     /// The user moves the window titled `title` and gives it another size.

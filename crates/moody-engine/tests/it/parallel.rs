@@ -28,7 +28,7 @@ pub(crate) fn noise(seed: u32, secs: f64) -> Vec<f32> {
 
 fn fx(name: &str, params: &[(&str, f64)]) -> FxSlot {
     let params: BTreeMap<String, f64> = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-    FxSlot::new(FxKind::Builtin { name: name.into(), params })
+    FxSlot::new(FxKind::Builtin { name: name.into(), version: 1, params })
 }
 
 fn lane(target: AutoTarget, points: &[(f64, f64)]) -> AutoLane {

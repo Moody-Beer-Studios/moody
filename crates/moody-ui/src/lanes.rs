@@ -13,6 +13,8 @@ use moody_model::{BPM_RANGE, Key, KeyChange, Scale, Section, SectionId, TempoMap
 use serde_json::json;
 
 pub(crate) const LANE_H: f32 = 20.0;
+/// Where a lane's name and the corner's words start, in from the window's edge.
+const LABEL_X: f32 = 10.0;
 /// The height the Tempo lane starts with: room for a step or a ramp to be seen, with a
 /// label above the highest point.
 pub(crate) const TEMPO_H: f32 = 44.0;
@@ -421,11 +423,10 @@ impl App {
     }
 
     /// The eye on the head of each lane shown, which hides it: drawn while the pointer is
-    /// on that head. On a tall lane it is beside the name, at the top.
+    /// on that head.
     pub(crate) fn lane_eyes(&self, lanes: Rect) -> Vec<(GlobalLane, Rect)> {
         let eye = |(lane, head): (GlobalLane, Rect)| {
-            let y = if head.height() >= 2.0 * LANE_H { head.top() + LANE_H / 2.0 } else { head.center().y };
-            (lane, Rect::from_center_size(pos2(head.right() - 14.0, y), vec2(20.0, 14.0)))
+            (lane, Rect::from_center_size(pos2(head.right() - 14.0, head.center().y), vec2(20.0, 14.0)))
         };
         self.lane_heads(lanes).into_iter().map(eye).collect()
     }
@@ -1351,46 +1352,31 @@ impl App {
         for ((which, header), (_, eye)) in self.lane_heads(lanes).into_iter().zip(eyes) {
             let lane = self.lane_rect(lanes, which);
             head.rect_filled(header, 0.0, theme.panel);
-            // A tall lane has its name at the top, where the eye starts; the others in the middle.
-            let y = if lane.height() >= 2.0 * LANE_H { lane.top() + LANE_H / 2.0 } else { lane.center().y };
-            head.text(pos2(rect.left() + 8.0, y), Align2::LEFT_CENTER, which.title(), FontId::proportional(10.0), theme.dim);
+            let at = pos2(rect.left() + LABEL_X, lane.center().y);
+            head.text(at, Align2::LEFT_CENTER, which.title(), FontId::proportional(11.0), theme.faint);
             // The eye that hides it, while the pointer is on its head.
             if over.is_some_and(|p| header.contains(p)) {
                 crate::kit::button::eye(&head, theme, eye, 12.0, true, crate::kit::State::hovered(eye, over));
             }
-            clip.rect_filled(lane, 0.0, theme.lane);
-            clip.line_segment(
-                [pos2(rect.left(), lane.bottom()), pos2(rect.right(), lane.bottom())],
-                Stroke::new(1.0, theme.line),
-            );
+            clip.rect_filled(lane, 0.0, theme.panel);
         }
-        painter.line_segment([pos2(rect.left(), both.top()), pos2(rect.right(), both.top())], Stroke::new(1.0, theme.line));
+        // The lines run over the heads and the lanes alike.
+        for (which, _) in self.lane_heads(lanes) {
+            let y = self.lane_rect(lanes, which).top();
+            painter.line_segment([pos2(rect.left(), y), pos2(rect.right(), y)], Stroke::new(1.0, theme.line));
+        }
+        painter.line_segment([pos2(rect.left(), both.bottom()), pos2(rect.right(), both.bottom())], Stroke::new(1.0, theme.line));
         // The corner above the headers says how many lanes are hidden.
         if let Some(corner) = self.hidden_lanes_rect(lanes) {
             let n = self.shown_lanes.hidden();
-            let says = format!("{n} global lane{} hidden ▾", if n == 1 { "" } else { "s" });
+            let says = format!("{n} hidden ▾");
             let lit = over.is_some_and(|p| corner.contains(p));
-            let at = pos2(corner.left() + 8.0, corner.center().y);
-            let ink = if lit { theme.text } else { theme.dim };
+            let at = pos2(corner.left() + LABEL_X, corner.center().y);
+            let ink = if lit { theme.text } else { theme.faint };
             painter.with_clip_rect(corner).text(at, Align2::LEFT_CENTER, says, FontId::proportional(10.0), ink);
         }
 
-        // Bar lines, as far apart as they are in the tracks below.
         let tempo = self.tempo();
-        let right = self.time_of(lanes, lanes.right());
-        let first = tempo.bar_at_secs(self.scroll_t.max(0.0)) as u32;
-        let bar = tempo.bar_start_secs(first + 1) - tempo.bar_start_secs(first);
-        let mut step = 1;
-        while step as f64 * bar * self.pps < 24.0 {
-            step *= 2;
-        }
-        let mut n = first / step * step;
-        while tempo.bar_start_secs(n) < right {
-            let x = self.x_of(lanes, tempo.bar_start_secs(n)).round();
-            clip.line_segment([pos2(x, both.top()), pos2(x, both.bottom())], Stroke::new(1.0, theme.bar_line));
-            n += step;
-        }
-
         let picked = self.lane.picked;
         let editing = self.lane.edit.as_ref();
         let field = |painter: &Painter, rect: Rect, text: &TextField, font: FontId| {
@@ -1411,9 +1397,9 @@ impl App {
             let editing_this = editing.filter(|e| e.pick == Pick::Section(section.id));
             if section.is_marker() {
                 let pole = Rect::from_min_max(pos2(r.left(), r.top()), pos2(r.left() + 1.0, r.bottom()));
-                clip.rect_filled(pole, 0.0, tint(colour, 1.0, theme.lane));
+                clip.rect_filled(pole, 0.0, tint(colour, 1.0, theme.panel));
                 let flag = Rect::from_min_max(pos2(r.left(), r.top()), pos2(r.right(), r.top() + 12.0));
-                clip.rect_filled(flag, 2.0, tint(colour, if selected { 0.7 } else { 0.45 }, theme.lane));
+                clip.rect_filled(flag, 2.0, tint(colour, if selected { 0.7 } else { 0.45 }, theme.panel));
                 if selected {
                     clip.rect_stroke(flag, 2.0, Stroke::new(1.0, theme.accent), StrokeKind::Inside);
                 }
@@ -1430,8 +1416,8 @@ impl App {
                 let places = self.entry_places(section.id);
                 let out = places.as_ref().is_some_and(|p| p.is_empty());
                 let fill = if selected { 0.5 } else { 0.3 } * if out { 0.4 } else { 1.0 };
-                clip.rect_filled(*r, 3.0, tint(colour, fill, theme.lane));
-                clip.rect_filled(Rect::from_min_size(r.min, vec2(2.0, r.height())), 1.0, tint(colour, 1.0, theme.lane));
+                clip.rect_filled(*r, 3.0, tint(colour, fill, theme.panel));
+                clip.rect_filled(Rect::from_min_size(r.min, vec2(2.0, r.height())), 1.0, tint(colour, 1.0, theme.panel));
                 if selected {
                     clip.rect_stroke(*r, 3.0, Stroke::new(1.0, theme.accent), StrokeKind::Inside);
                 }
@@ -1474,16 +1460,19 @@ impl App {
                                 pos2(self.x_of(lanes, secs), height(tempo.bpm_at(tempo.beat_at(secs))))
                             })
                             .collect();
-                        clip.add(eframe::egui::Shape::line(line, Stroke::new(1.5, theme.faint)));
+                        clip.add(eframe::egui::Shape::line(line, Stroke::new(1.5, theme.accent)));
                     } else {
-                        clip.line_segment([pos2(x0, y0), pos2(x1, y0)], Stroke::new(1.0, theme.faint));
-                        clip.line_segment([pos2(x1, y0), pos2(x1, y1)], Stroke::new(1.0, theme.faint));
+                        clip.line_segment([pos2(x0, y0), pos2(x1, y0)], Stroke::new(1.5, theme.accent));
+                        clip.line_segment([pos2(x1, y0), pos2(x1, y1)], Stroke::new(1.5, theme.accent));
                     }
                 }
-                None => _ = clip.line_segment([pos2(x0, y0), pos2(tempo_lane.right(), y0)], Stroke::new(1.0, theme.faint)),
+                None => _ = clip.line_segment([pos2(x0, y0), pos2(tempo_lane.right(), y0)], Stroke::new(1.5, theme.accent)),
             }
             let selected = picked == Some(Pick::Tempo(point.beat));
-            clip.circle_filled(pos2(x0, y0), 2.5, if selected { theme.accent } else { theme.dim });
+            clip.circle_filled(pos2(x0, y0), 3.0, theme.accent);
+            if selected {
+                clip.circle_stroke(pos2(x0, y0), 4.0, Stroke::new(1.5, theme.text));
+            }
         }
         for mark in self.tempo_marks(tempo_lane) {
             let selected = picked == Some(mark.pick);
@@ -1494,7 +1483,7 @@ impl App {
                 }
                 None => {
                     let at = pos2(mark.label_rect.left() + 3.0, mark.label_rect.center().y);
-                    let colour = if selected { theme.accent } else { theme.text };
+                    let colour = if selected { theme.accent } else { theme.dim };
                     clip.text(at, Align2::LEFT_CENTER, &mark.label, FontId::monospace(10.0), colour);
                 }
             }
@@ -1528,7 +1517,7 @@ impl App {
                     }
                     None => {
                         let at = pos2(mark.rect.left() + 3.0, mark.rect.center().y);
-                        let ink = if selected { theme.accent } else { theme.dim };
+                        let ink = if selected { theme.accent } else { theme.text };
                         clip.text(at, Align2::LEFT_CENTER, &mark.label, font.clone(), ink);
                     }
                 }

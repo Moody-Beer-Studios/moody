@@ -12,7 +12,7 @@ const RATE: f64 = 48_000.0;
 
 fn node(id: u32, name: &str, params: &[(&str, f64)]) -> Node {
     let params: BTreeMap<String, f64> = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-    Node { id, kind: FxKind::Builtin { name: name.into(), params }, on: true, x: 0.0, y: 0.0, file: None }
+    Node { id, kind: FxKind::Builtin { name: name.into(), version: 1, params }, on: true, x: 0.0, y: 0.0, file: None }
 }
 
 /// A board of `nodes` and `cables`, made and set as the rack would: its values set after

@@ -15,12 +15,10 @@ type PressZone = fn(&mut App, &Frame, Pos2) -> bool;
 
 /// Where a press goes: to the first of these that takes it, so that where zones overlap
 /// the earlier one wins. A new kind of press goes in here, in its place.
-const PRESS_ORDER: [PressZone; 19] = [
-    // The headers' right edge, from the ruler to the foot: over the foot's last points, the
-    // lower edges and the lanes' labels, and never in the lanes.
+const PRESS_ORDER: [PressZone; 18] = [
+    // The headers' right edge, from the ruler to the timeline's end: over the lower edges and
+    // the lanes' labels, and never in the lanes.
     App::press_header_edge,
-    // The foot of the track list, over the headers it is drawn over.
-    App::press_foot,
     // The master's and the monitor's rows, pinned over the tracks: every press under the
     // tracks' area is theirs, so that none reaches a track scrolled beneath.
     App::press_pinned,

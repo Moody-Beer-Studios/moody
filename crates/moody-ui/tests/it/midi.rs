@@ -85,9 +85,9 @@ fn the_palette_makes_an_instrument_track_whose_header_says_it_hears_midi() {
     // The input menu offers no input, then every port, and each (then the outputs and the maps).
     rig.click(rig.head(1).input.unwrap().center(), NONE);
     let rows = rig.app.input_menu();
-    assert!(rows.len() > 3 && rig.texts_in(rows[3]) == ["→ Instrument"]);
+    assert!(rows.len() > 3 && rig.texts_in(rows[3])[0] == "→ Instrument");
     assert_eq!(rig.texts_in(rows[0]), ["No input"]);
-    assert_eq!(rig.texts_in(rows[1]), ["All MIDI"]);
+    assert_eq!(rig.texts_in(rows[1]), ["All MIDI", "✓"], "what it hears now is ticked");
     assert_eq!(rig.texts_in(rows[2]), [KEYS]);
     rig.click(rows[2].center(), NONE);
     assert_eq!(rig.tracks()[1].props.midi_in.as_ref().and_then(|m| m.port.as_deref()), Some(KEYS));

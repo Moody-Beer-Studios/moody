@@ -68,6 +68,10 @@ pub enum FxKind {
     /// that is not stored has its default.
     Builtin {
         name: String,
+        /// Which of its versions it plays (design page `#soundversions`). Written only when it
+        /// is not the first, and the first when missing: every document from before versions.
+        #[serde(default = "first", skip_serializing_if = "is_first")]
+        version: u32,
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         params: BTreeMap<String, f64>,
     },
@@ -110,9 +114,32 @@ impl PluginFormat {
     }
 }
 
+/// The version of a built-in, or of the stretching, that a document does not name.
+pub(crate) fn first() -> u32 {
+    1
+}
+
+pub(crate) fn is_first(version: &u32) -> bool {
+    *version == 1
+}
+
 impl FxKind {
+    /// A built-in at its first version. One that is new in a song starts at its newest
+    /// (`moody_dsp::fx::newest`), which the document does not know.
     pub fn builtin(name: impl Into<String>) -> Self {
-        FxKind::Builtin { name: name.into(), params: BTreeMap::new() }
+        Self::builtin_at(name, 1)
+    }
+
+    pub fn builtin_at(name: impl Into<String>, version: u32) -> Self {
+        FxKind::Builtin { name: name.into(), version, params: BTreeMap::new() }
+    }
+
+    /// The version it plays; none for a plug-in, which looks after its own.
+    pub fn version(&self) -> Option<u32> {
+        match self {
+            FxKind::Builtin { version, .. } => Some(*version),
+            FxKind::Plugin { .. } => None,
+        }
     }
 
     /// A plug-in with no state yet: it starts as it starts.
@@ -128,10 +155,10 @@ impl FxKind {
     }
 
     /// Whether `other` is the same processor, whatever its settings: an instance made for
-    /// one serves the other.
+    /// one serves the other. Another version of a built-in is another processor.
     pub fn same_processor(&self, other: &FxKind) -> bool {
         match (self, other) {
-            (FxKind::Builtin { name: a, .. }, FxKind::Builtin { name: b, .. }) => a == b,
+            (FxKind::Builtin { name: a, version: v, .. }, FxKind::Builtin { name: b, version: w, .. }) => a == b && v == w,
             (FxKind::Plugin { format: f, id: a, .. }, FxKind::Plugin { format: g, id: b, .. }) => f == g && a == b,
             _ => false,
         }
@@ -336,7 +363,7 @@ pub(crate) fn check_chain(fx: &[FxSlot]) -> Result<(), Error> {
             return Err(Error::Invalid(format!("fx {} is in the chain twice", slot.id)));
         }
         match &slot.kind {
-            FxKind::Builtin { name, params } => {
+            FxKind::Builtin { name, params, .. } => {
                 if name.is_empty() {
                     return Err(Error::Invalid("a built-in fx needs a name".into()));
                 }

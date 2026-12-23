@@ -105,20 +105,20 @@ impl App {
         if self.track_h >= PIN_H { PIN_H } else { PIN_LOW }
     }
 
-    /// What the pinned rows may take together of a timeline `rect` whose foot is `foot`
-    /// high: the tracks keep `LEAST_LANES`.
-    fn pinned_room(&self, rect: Rect, foot: f32) -> f32 {
-        rect.height() - super::RULER_H - self.global_h() - foot - LEAST_LANES - 1.0
+    /// What the pinned rows may take together of a timeline `rect`: the tracks keep
+    /// `LEAST_LANES`.
+    fn pinned_room(&self, rect: Rect) -> f32 {
+        rect.height() - super::RULER_H - self.global_h() - LEAST_LANES - 1.0
     }
 
-    /// How high the master's and the monitor's rows are in a timeline `rect`, whose foot is
-    /// `foot` high; none for a hidden one. Too high for it, the higher gives way first, down
+    /// How high the master's and the monitor's rows are in a timeline `rect`;
+    /// none for a hidden one. Too high for it, the higher gives way first, down
     /// to two lines; then they are low; then there are none.
-    fn pinned_heights(&self, rect: Rect, foot: f32) -> [Option<f32>; 2] {
+    fn pinned_heights(&self, rect: Rect) -> [Option<f32>; 2] {
         let view = self.session.view();
         let own = |n: usize| self.pin_h[n].unwrap_or(self.pin_default());
         let mut rows = [(!view.master_hidden).then(|| own(0)), (!view.monitor_hidden).then(|| own(1))];
-        let room = self.pinned_room(rect, foot);
+        let room = self.pinned_room(rect);
         let total = |rows: &[Option<f32>; 2]| rows.iter().flatten().sum::<f32>();
         let order = if rows[0] >= rows[1] { [0, 1] } else { [1, 0] };
         for n in order {
@@ -133,22 +133,21 @@ impl App {
         if total(&rows) > room { [None; 2] } else { rows }
     }
 
-    /// How much of the timeline `rect` the pinned rows take, the line above them and the
-    /// foot under them: where the tracks' lanes end, from its bottom.
+    /// How much of the timeline `rect` the pinned rows take, with the line above them:
+    /// where the tracks' lanes end, from its bottom.
     pub(super) fn pinned_height(&self, rect: Rect) -> f32 {
-        let foot = self.foot_height();
-        let rows = self.pinned_heights(rect, foot);
-        foot + if rows == [None; 2] { 0.0 } else { rows.iter().flatten().sum::<f32>() + 1.0 }
+        let rows = self.pinned_heights(rect);
+        if rows == [None; 2] { 0.0 } else { rows.iter().flatten().sum::<f32>() + 1.0 }
     }
 
     /// Where the pinned rows are; none in a timeline too short for them, or with both hidden.
     pub fn pinned_layout(&self) -> Option<PinnedLayout> {
-        let (window, foot) = (self.window, self.foot_height());
-        let heights = self.pinned_heights(window, foot);
+        let window = self.window;
+        let heights = self.pinned_heights(window);
         if heights == [None; 2] {
             return None;
         }
-        let bottom = window.bottom() - foot;
+        let bottom = window.bottom();
         let top = bottom - heights.iter().flatten().sum::<f32>();
         let (left, split, right) = (window.left(), self.lanes.left(), window.right());
         let width = split - left;
@@ -221,11 +220,7 @@ impl App {
         if p.y < f.lanes.bottom() {
             return false;
         }
-        let Some(layout) = self.pinned_layout() else {
-            // Beside the foot, with no row over it.
-            self.press_on(headers::PIN_LANES);
-            return true;
-        };
+        let Some(layout) = self.pinned_layout() else { return false };
         let place = self.pinned_place(&layout, p);
         self.press_on(place);
         let level_of = |row: Option<&PinnedRow>| row.map_or(LevelDrag { span: level::LEAST_SPAN, up: false }, block);
@@ -241,7 +236,7 @@ impl App {
                 self.does(Kind::Double);
                 self.pin_h[n] = None;
             } else {
-                let base = self.pinned_heights(f.rect, self.foot_height())[n].unwrap_or(PIN_H);
+                let base = self.pinned_heights(f.rect)[n].unwrap_or(PIN_H);
                 self.press = Press::PinGrip(PinGrip { monitor, at: p.y, base, before: self.pin_h[n] });
             }
         } else if place == headers::PIN_MASTER_LEVEL {
@@ -298,9 +293,8 @@ impl App {
             self.pin_grip_click.forget();
         }
         let n = usize::from(held.monitor);
-        let foot = self.foot_height();
-        let other = self.pinned_heights(self.window, foot)[1 - n].unwrap_or(0.0);
-        let most = (self.pinned_room(self.window, foot) - other).clamp(MIN_TRACK_H, MAX_TRACK_H);
+        let other = self.pinned_heights(self.window)[1 - n].unwrap_or(0.0);
+        let most = (self.pinned_room(self.window) - other).clamp(MIN_TRACK_H, MAX_TRACK_H);
         let h = (held.base + held.at - p.y).round().clamp(MIN_TRACK_H, most);
         // Near the height it has without one of its own it has none; near whole lines it
         // lands on them, as a track's.
@@ -378,23 +372,16 @@ impl App {
     /// The two rows, over whatever of the tracks reaches under them.
     pub(super) fn draw_pinned(&self, painter: &egui::Painter, f: &Frame) {
         let t = &self.theme;
-        let Some(layout) = self.pinned_layout() else {
-            // With no row over it the foot has the lanes' end beside it to itself.
-            let beside = Rect::from_min_max(pos2(self.lanes.left() - 1.0, f.rect.bottom() - self.foot_height()), f.rect.max);
-            painter.rect_filled(beside, 0.0, t.bg);
-            painter.rect_filled(Rect::from_min_size(beside.min, egui::vec2(beside.width(), 1.0)), 0.0, t.line);
-            painter.rect_filled(Rect::from_min_size(beside.min, egui::vec2(1.0, beside.height())), 0.0, t.line);
-            return;
-        };
+        let Some(layout) = self.pinned_layout() else { return };
         let painter = painter.with_clip_rect(Rect::from_min_max(layout.rect.min, f.rect.max));
-        // The lane side: ground alone, down to the timeline's end beside the foot.
+        // The lane side: ground alone, down to the timeline's end.
         let lanes = Rect::from_min_max(pos2(self.lanes.left(), layout.rect.top()), f.rect.max);
         painter.rect_filled(lanes, 0.0, t.bg);
         let pointer = f.below.filter(|_| matches!(self.press, Press::None));
         let state = |r: Rect| State::at(r, pointer, f.down);
         let section = self.monitor_section();
         for (row, monitor) in layout.rows() {
-            painter.rect_filled(row.rect, 0.0, t.header_folder);
+            painter.rect_filled(row.rect, 0.0, t.panel);
             painter.rect_filled(row.lane, 0.0, t.lane.gamma_multiply(0.55));
             // The line under the row, as under a track's.
             let under = Rect::from_min_max(pos2(f.rect.left(), row.rect.bottom()), pos2(f.rect.right(), row.rect.bottom() + 1.0));

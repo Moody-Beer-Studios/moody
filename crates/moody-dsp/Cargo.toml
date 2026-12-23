@@ -9,5 +9,9 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# A built-in with two versions (`fx::testing`), for tests only.
+testing = []
+
 [dependencies]
 nam-rs.workspace = true

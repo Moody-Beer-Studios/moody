@@ -27,6 +27,7 @@ mod project;
 pub mod ripple;
 mod section;
 pub mod smf;
+pub mod stretching;
 pub mod takes;
 mod tempo;
 mod visibility;
@@ -61,7 +62,7 @@ pub use played::{Played, PlayedControl, PlayedNote, PlayedPiece};
 pub use preset::{Applied, LostSend, PresetFx, PresetSend, TrackPreset};
 pub use project::{
     Colour, Content, FORMAT, Fade, FadeShape, Freeze, FreezeTap, Input, Item, ItemRef, LOG_RANGE_DB, Lane, MIN_ITEM_LEN, Parent,
-    Project, ProjectProps, Source, Timebase, Track, TrackProps, TrackSlot,
+    Project, ProjectProps, Source, StretchMode, Timebase, Track, TrackProps, TrackSlot,
 };
 pub use section::{Section, region_at, section_rows};
 pub use takes::{Cut, Flat, LANE_COLOURS, Reach};

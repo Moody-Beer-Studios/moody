@@ -1,5 +1,5 @@
 //! Track headers: the name, the buttons, the pan, the level block, the grips, the edge that
-//! sets their width, and the foot of the list.
+//! sets their width.
 //! The header of a take's row, the takes control and the headers of automation rows are in
 //! `takes` and `automation`.
 
@@ -31,7 +31,6 @@ pub(crate) const MORE: Place = Place(Z, "More buttons (+n)");
 pub(crate) const EDGE: Place = Place(Z, "Header right edge");
 pub(crate) const GRIP: Place = Place(Z, "Header lower edge");
 pub(crate) const BELOW: Place = Place(Z, "Empty space below the last header");
-pub(crate) const FOOT: Place = Place(Z, "Foot of the track list");
 pub(crate) const INPUT_ROW: Place = Place(Z, "Input menu row");
 pub(crate) const INPUT_BESIDE: Place = Place(Z, "Beside the open input menu");
 pub(crate) const COMMENT_PIN: Place = Place(Z, "Comment's pin after the name");
@@ -97,7 +96,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[FX], Click, PLAIN, "Opens the list of that track's fx under the button, or closes it when it is that track's that is open; an unselected track becomes the selection first.")
         .when("First of the buttons of line 2; not on a click track. Its rack lights a unit for each fx that runs, up to three, and is dim, border and all, while the chain is bypassed, the track is frozen or it is inside a frozen folder"),
     on(&[FX_DOT], Click, PLAIN, "Bypasses that track's whole fx chain, or switches it back on, as one undo step: each fx keeps its own switch for when the chain comes back. An unselected track becomes the selection first. On a frozen track, and on a track inside a frozen folder, the press only selects: its chain plays as rendered audio, and the tooltip says so.")
-        .when("Right after the fx button, on a track whose chain is not empty; it wraps with the button. Green while the chain is on, an amber ring while it is bypassed, grey on a frozen track and on a track inside a frozen folder"),
+        .when("Right after the fx button, on a track whose chain is not empty; it wraps with the button. Green while the chain is on, a yellow ring while it is bypassed, grey on a frozen track and on a track inside a frozen folder"),
     on(&[IO], Click, PLAIN, "Opens the io list under the button: the track's input, what it gets, its sends and its output. A press on the button of the open list closes it; an unselected track becomes the selection first.")
         .when("Line 2, after fx; not on a click track. Its lower arrow is amber while the track sends, its upper green while it gets a send and red while it is armed"),
     on(&[AUTO_ROWS], Click, PLAIN, "Shows or hides that track's own automation rows and, under them, the row where one is added: a track without automation shows that row alone. Showing them brings back the rows hidden one by one. The key shows or hides every track's. An unselected track becomes the selection first."),
@@ -112,7 +111,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[MUTE, SOLO, ARM], Escape, Keys::ANY, "Takes the press and its swipe back: every switch is as it was and there is no undo step."),
     on(NOT_SWIPED, Escape, Keys::ANY, "On a button held: what Escape does with no button down (deselects all, or clears the range when nothing is selected)."),
     // The menu of inputs, which has every press while it is open.
-    on(&[INPUT_ROW], Click, Keys::ANY, "Gives the track that input (an audio input, or a MIDI port, channel or device map; the first line, No input, takes its R, its input and its monitor away), selects the track alone and closes the menu. A MIDI output's port shows its channels in the same place instead.")
+    on(&[INPUT_ROW], Click, Keys::ANY, "Gives the track that input (an audio input, or a MIDI port, channel or device map; No input takes its R, its input and its monitor away), records from another device that has its input, or opens Settings › Audio; selects the track alone and closes the menu. The line of what the inputs are of, and the track's input when it is not there, only close it. A MIDI output's port shows its channels in the same place instead.")
         .when("While the menu of inputs is open"),
     on(&[INPUT_BESIDE], Click, Keys::ANY, "Closes the menu and selects its track alone; the press goes no further.")
         .when("Anywhere in the window but on a row of the menu"),
@@ -158,23 +157,19 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[GRIP], Escape, Keys::ANY, "Puts every track's height back to what it was at the press."),
     // The right edge, which sets the width of every header.
     on(&[EDGE], Drag, Keys::ANY, "Sets the width of the headers, 196 to 520 points, and of the take rows', the automation rows' and the global lanes' headers with them. No undo step: it is the view's.")
-        .when("The last 4 points of the headers, at their right edge, as high as the timeline: beside the ruler and the global lanes' labels, the tracks' rows, the empty space under the last of them and the foot. It wins over the lower edges (a track's, the Tempo lane's), the labels and the foot, and leaves the lanes alone, where an item at the left end is trimmed. It holds from the press")
+        .when("The last 4 points of the headers, at their right edge, as high as the timeline: beside the ruler and the global lanes' labels, the tracks' rows, the empty space under the last of them and the pinned rows. It wins over the lower edges (a track's, the Tempo lane's) and the labels, and leaves the lanes alone, where an item at the left end is trimmed. It holds from the press")
         .cursor("ResizeColumn"),
     on(&[EDGE], Double, Keys::ANY, "Puts the width back to 248 points, at the second press.")
         .when("Second press on the edge within 0.5 s"),
     on(&[EDGE], Escape, Keys::ANY, "Puts the width back to what it was at the press."),
-    on(&[EDGE], Hover, Keys::ANY, "The edge lights up in the accent colour from the ruler to the foot; also while it is dragged.")
+    on(&[EDGE], Hover, Keys::ANY, "The edge lights up in the accent colour from the ruler to the timeline's end; also while it is dragged.")
         .cursor("ResizeColumn"),
-    // Under the last header, and the foot.
+    // Under the last header.
     on(&[BELOW], Double, Keys::ANY, "Clears the selection of tracks and adds a track at the bottom of the list, at the second press.")
         .when("Two presses under the last row within 0.5 s, here or in the lanes"),
     nothing(&[BELOW], Click, Keys::ANY, "a single click under the last header selects and deselects nothing"),
     nothing(&[BELOW], Drag, Keys::ANY, "nothing is there to take hold of"),
-    on(&[BELOW, FOOT], Escape, Keys::ANY, "What Escape does with no button down: deselects all, or clears the range when nothing is selected."),
-    on(&[FOOT], Click, Keys::ANY, "Shows every hidden track again, and the master's and the monitor's rows, at the press.")
-        .when("A bar pinned under the headers while tracks, or the master's or the monitor's row, are hidden or a visibility set is shown; it takes every press on it, and with no track hidden the press does nothing"),
-    on(&[FOOT], Hover, Keys::ANY, "The foot lights up, and 'Show all' with it.")
-        .when("While tracks are hidden"),
+    on(&[BELOW], Escape, Keys::ANY, "What Escape does with no button down: deselects all, or clears the range when nothing is selected."),
     // The master and the monitor, pinned under the headers (`timeline/pinned.rs`): every
     // press there is theirs, and none reaches a track scrolled beneath them.
     on(&[PIN_MASTER_LEVEL], Drag, Keys::PLAIN.free(CMD | ALT | CTRL), "Sets the master's volume as one undo step, to a tenth of a dB, as its fader in the mixer: right is louder on the block, up on the thin meter; written to its lane while its automation writes.")

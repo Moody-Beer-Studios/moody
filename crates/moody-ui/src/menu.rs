@@ -31,6 +31,8 @@ pub enum MenuItem {
         items: Vec<MenuItem>,
     },
     Separator,
+    /// What the lines under it are of; it cannot be chosen.
+    Heading(String),
 }
 
 impl MenuItem {
@@ -224,6 +226,12 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "›Stretch and warp",
                 "item.set_stretch",
                 "item.toggle_varispeed",
+                "-",
+                "item.stretch_as_auto",
+                "item.stretch_as_general",
+                "item.stretch_as_voice",
+                "item.stretch_as_chords",
+                "-",
                 "item.adjust_rate",
                 "item.adjust_pitch",
                 "item.set_pitch",
@@ -236,7 +244,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "‹",
             ],
             &["item.toggle_mute", "item.toggle_reverse", "item.rename", "item.set_timebase", crate::properties::PROPERTIES],
-            &["item.render_in_place", "inplace.cancel"],
+            &["item.render_in_place", "inplace.cancel", crate::tomidi::OPEN, "item.make_notes_midi"],
             &["item.add_midi"],
             &["item.delete"],
         ],
@@ -555,6 +563,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &[
                 "click.toggle",
                 "›Click",
+                "click.add_track",
                 "click.add_region",
                 "click.set_pattern",
                 "-",
@@ -747,6 +756,9 @@ pub const IN_PLACE: &[&str] = &[
     "fx.set_param",
     "fx.set_params",
     "fx.set_file",
+    "fx.set_version",
+    // A line per version in an item's own menu, once the stretching has more than one.
+    "item.set_stretch_version",
     // A pedal board's graph, named by the board's id: reached from the board's window.
     "board.add_node",
     "board.remove_node",

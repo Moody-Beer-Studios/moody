@@ -15,7 +15,7 @@ use crate::panel::{DoubleClick, GRIP_H, Lower};
 use crate::pointer::{Part, Pointer};
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
-use moody_dsp::fx::{ParamDesc, Unit, analyser, builtin, eq, multi_tap};
+use moody_dsp::fx::{ParamDesc, Unit, analyser, builtin, builtin_at, eq, multi_tap};
 use moody_dsp::spectrum::Spectrum;
 use moody_model::{AutoOwner, AutoTarget, ChannelFormat, FxId, FxKind, FxSlot, Project, SendId, Track, TrackId};
 use moody_plugins::ParamInfo;
@@ -30,6 +30,7 @@ mod press;
 mod ties;
 mod window;
 pub use board::{BoardLayout, BoardView, NodeBox};
+pub(crate) use draw::draw_name_ground;
 pub(crate) use ties::LEARN;
 pub use window::FxWindowLayout;
 pub(crate) use window::{OPEN_WINDOW, TOGGLE_WINDOWS};
@@ -42,7 +43,7 @@ pub(crate) const STRIP_W: f32 = 88.0;
 const GAP: f32 = 4.0;
 /// How far a folder's group reaches out around its strips, per level of nesting.
 const PAD: f32 = 4.0;
-const ROW_H: f32 = 18.0;
+const ROW_H: f32 = 20.0;
 /// The pan's knob, centred on the strip.
 const PAN_H: f32 = crate::kit::knob::Knob::Strip.height();
 const PAN_W: f32 = crate::kit::knob::Knob::Strip.width();
@@ -100,6 +101,8 @@ pub(crate) const GESTURES: &[&str] = &[
     "fx.set_param",
     "fx.set_params",
     "fx.set_file",
+    // The version button and its list.
+    "fx.set_version",
     "send.set_level",
     "board.add_node",
     "board.remove_node",
@@ -202,7 +205,7 @@ fn panel_lines<'a>(params: impl Iterator<Item = &'a ParamInfo>) -> Vec<PanelLine
 /// The parameters a slot has, with the values it stores: those of a built-in Moody knows.
 fn slot_params(slot: &FxSlot) -> Option<(&'static [ParamDesc], &BTreeMap<String, f64>)> {
     match &slot.kind {
-        FxKind::Builtin { name, params } => builtin(name).map(|b| (b.params, params)),
+        FxKind::Builtin { name, version, params } => builtin_at(name, *version).map(|b| (b.params, params)),
         FxKind::Plugin { .. } => None,
     }
 }
@@ -332,6 +335,9 @@ pub struct ParamsLayout {
     /// A pedal board in the detail column: the button that opens its window. Its rows are
     /// the values shown on its face, or In's and Out's while it shows none.
     pub open_board: Option<Rect>,
+    /// The button that shows the version what the rows are of plays, after its name: in the
+    /// column's head, or by a board's selected node. A window's is in its bar.
+    pub version: Option<Rect>,
     pub node: u32,
     /// A Drum machine's: the buttons of its selected pad, over its rows.
     pub pad_tools: Vec<(PadTool, Rect)>,
@@ -340,6 +346,16 @@ pub struct ParamsLayout {
     /// A Piano's: its pedals by their controller, and its presets' buttons (`view` is its keys).
     pub pedals: Vec<(u8, Rect)>,
     pub presets: Vec<(usize, Rect)>,
+}
+
+impl ParamsLayout {
+    /// What its version button is of, where it has one.
+    pub(crate) fn version_at(&self) -> crate::versionlist::At {
+        match self.board {
+            Some(_) => crate::versionlist::At::Node(self.node),
+            None => crate::versionlist::At::Column,
+        }
+    }
 }
 
 /// The buttons of a Drum machine's selected pad: what it plays and where.
@@ -624,6 +640,9 @@ pub(crate) struct Mixer {
     pub pointed: Option<(Pos2, bool)>,
     /// The mixer's pointer this frame, for the tooltips.
     pub seen: Option<crate::pointer::Pointer>,
+    /// Where the name in a panel's head ended when it was last drawn, from the head's left,
+    /// in a window or not: what stands after it is laid out from there.
+    name_ends: std::cell::RefCell<HashMap<(FxId, bool), f32>>,
     /// The fx whose parameters are open beside its strip.
     pub open_fx: Option<FxId>,
     pub edit: Option<LevelEdit>,
@@ -702,6 +721,7 @@ impl Default for Mixer {
             press: MixPress::None,
             pointed: None,
             seen: None,
+            name_ends: Default::default(),
             open_fx: None,
             edit: None,
             clicked: DoubleClick::default(),
@@ -1063,7 +1083,9 @@ impl App {
     /// failed to load, a built-in this Moody does not have.
     pub(crate) fn why_missing(&self, slot: &FxSlot) -> Option<String> {
         match &slot.kind {
-            FxKind::Builtin { name, .. } => builtin(name).is_none().then(|| format!("this Moody has no built-in “{name}”")),
+            FxKind::Builtin { name, version, .. } => {
+                builtin_at(name, *version).is_none().then(|| moody_core::versions::unknown(name, *version).to_string())
+            }
             FxKind::Plugin { .. } => self.plugins.why_missing(slot),
         }
     }
@@ -1120,8 +1142,8 @@ impl App {
                 let to = given.get("to").and_then(Value::as_f64)? as u32;
                 let (_, slot) = self.find_fx(fx)?;
                 let board = slot.board();
-                let FxKind::Builtin { name, .. } = &board.node(to)?.kind else { return Some(Vec::new()) };
-                let known = moody_dsp::fx::builtin_or_node(name)?;
+                let FxKind::Builtin { name, version, .. } = &board.node(to)?.kind else { return Some(Vec::new()) };
+                let known = moody_dsp::fx::builtin_or_node_at(name, *version)?;
                 Some(known.params.iter().map(|d| Choice::new(d.title, d.name).noted(&format!("of {}", known.title))).collect())
             }
             // What a pad plays: a voice of one of Moody's kits, or nothing. A file comes by a drop.
@@ -1173,6 +1195,28 @@ impl App {
                     }
                 };
                 Some(choices.into_iter().map(|c| if c.value == now { c.noted("in its place now") } else { c }).collect())
+            }
+            ("fx.set_version", "version") => {
+                let fx = given.get("fx").and_then(Value::as_str).and_then(|f| f.parse::<FxId>().ok())?;
+                let at = match given.get("node").and_then(Value::as_f64).unwrap_or(0.0) as u32 {
+                    0 => crate::versionlist::At::Window,
+                    node => crate::versionlist::At::Node(node),
+                };
+                let (now, all) = self.version_of(fx, at)?;
+                let choice = |v: &moody_dsp::fx::Version| {
+                    let playing = if v.number == now { "playing now · " } else { "" };
+                    Choice::new(format!("Version {}", v.number), v.number.to_string()).noted(&format!("{playing}{}", v.news))
+                };
+                Some(all.iter().map(choice).collect())
+            }
+            ("item.set_stretch_version", "version") => {
+                let all = moody_model::stretching::versions().iter();
+                Some(
+                    all.map(|v| {
+                        Choice::new(format!("Version {}", v.number), v.number.to_string()).noted(&format!("Moody {}", v.moody))
+                    })
+                    .collect(),
+                )
             }
             ("automation.add" | "automation.set_target", "target") => Some(self.automation_choices()),
             ("track.add_from_preset" | "track.apply_preset" | "track.remove_preset", "preset") => {
@@ -1393,9 +1437,21 @@ impl App {
         }
     }
 
+    /// The button of a version says which one plays and whether there is a newer.
+    fn version_tip(&self, pointer: &crate::pointer::Pointer, fx: FxId, at: crate::versionlist::At, rect: Rect) {
+        if let Some((now, all)) = self.version_of(fx, at) {
+            self.tip(pointer, rect, crate::versionlist::tip_text(now, all), "fx.set_version");
+        }
+    }
+
     /// A strip's buttons name themselves after a rest, with their key and action.
     fn mixer_tips(&self, pointer: &crate::pointer::Pointer, layout: &MixerLayout) {
-        self.line_end_tips(pointer, crate::panel::Lower::Mixer, layout.close);
+        self.line_button_tips(pointer, crate::panel::Lower::Mixer, layout.window, layout.close);
+        if let Some(params) = &layout.params
+            && let Some(rect) = params.version
+        {
+            self.version_tip(pointer, params.fx, params.version_at(), rect);
+        }
         for strip in &layout.strips {
             let Some(track) = strip.track.and_then(|id| self.session.project().track(id)) else {
                 // The master's.

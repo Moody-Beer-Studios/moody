@@ -49,11 +49,11 @@ fn the_header_menu_chooses_the_port_then_its_channel_and_the_device_map() {
         menu_texts(&rig),
         [
             "No input",
-            "All MIDI",
+            "All MIDI✓",
             moody_engine::SIM_INPUT,
-            "→ Instrument",
+            "→ Instrument✓",
             &format!("→ {OUT} …"),
-            "No device map",
+            "No device map✓",
             "Map: General MIDI controllers",
             "Map: Example pedal"
         ]

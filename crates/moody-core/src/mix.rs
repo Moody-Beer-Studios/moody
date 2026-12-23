@@ -6,7 +6,7 @@ use crate::Error;
 use crate::actions::{ActionDef, GLOBAL, always, each_track, edit, has_tracks, toggle_tracks};
 use crate::args::{Args, Param};
 use crate::session::Txn;
-use moody_dsp::fx::{BUILTINS, amp, builtin, cab, convolution};
+use moody_dsp::fx::{BUILTINS, amp, builtin, builtin_at, cab, convolution, newest};
 use moody_model::{AutoOwner, AutoTarget, ChannelFormat, FxId, FxKind, FxSlot, Op, Output, Parent, Send, SendId, TrackId};
 
 pub(crate) fn actions() -> Vec<ActionDef> {
@@ -261,7 +261,13 @@ pub(crate) fn fx_kind(t: &Txn, kind: &str) -> Result<FxKind, Error> {
             names.join(", ")
         )));
     }
-    Ok(FxKind::builtin(kind))
+    Ok(new_builtin(kind))
+}
+
+/// A new built-in, at its newest version: what is made from now on, by whichever action. Only a
+/// document, a preset and a copy bring an older one.
+pub fn new_builtin(name: &str) -> FxKind {
+    FxKind::builtin_at(name, newest(name))
 }
 
 /// Adds a built-in or a plug-in to each chain named.
@@ -384,7 +390,7 @@ fn set_params(t: &mut Txn, fx_id: &str, values: &[(String, f64)]) -> Result<(), 
         }
         return set_chain(t, chain, fx);
     }
-    let FxKind::Builtin { name, params } = &mut fx[at].kind else {
+    let FxKind::Builtin { name, version, params } = &mut fx[at].kind else {
         return Err(Error::Refused("a plug-in's parameters are set in the plug-in, and kept in its state".into()));
     };
     for (param, value) in values {
@@ -392,7 +398,7 @@ fn set_params(t: &mut Txn, fx_id: &str, values: &[(String, f64)]) -> Result<(), 
         if !value.is_finite() {
             return Err(Error::Refused(format!("not a number for \"{param}\"")));
         }
-        if let Some(known) = builtin(name) {
+        if let Some(known) = builtin_at(name, *version) {
             let Some(desc) = known.param(param) else {
                 let names: Vec<&str> = known.params.iter().map(|p| p.name).collect();
                 return Err(Error::Refused(format!("{} has the parameters {}, not \"{param}\"", known.title, names.join(", "))));
@@ -435,7 +441,7 @@ fn set_file(t: &mut Txn, a: &Args) -> Result<(), Error> {
 /// Sets the file `slot` plays from `path`, or takes it away when `path` is empty.
 fn set_file_of(slot: &mut FxSlot, path: &str) -> Result<(), Error> {
     let refused = || Error::Refused("only a convolution, a cab, an amp or a sampler plays a file".into());
-    let FxKind::Builtin { name, params } = &mut slot.kind else { return Err(refused()) };
+    let FxKind::Builtin { name, params, .. } = &mut slot.kind else { return Err(refused()) };
     // A sampler plays any sound file Moody reads.
     if name == crate::drums::SAMPLER {
         let path = path.trim();

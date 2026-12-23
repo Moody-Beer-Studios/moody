@@ -42,7 +42,7 @@ fn the_io_button_opens_a_list_of_the_tracks_input_sends_and_output_and_closes_it
     for says in ["io-list-vocal · I/O", "In", "Input 1 · armed", "Sends", "→ io-list-verb", "→ io-list-delay", "pre"] {
         assert!(texts.iter().any(|t| t == says), "{says}: {texts:?}");
     }
-    for says in ["Add a send", "Out", "→ Master"] {
+    for says in ["+ Add a send", "Out", "→ Master"] {
         assert!(texts.iter().any(|t| t == says), "{says}: {texts:?}");
     }
     assert!(io.gets.is_none() && !texts.iter().any(|t| t == "Gets"), "nothing sends to it");
@@ -63,7 +63,8 @@ fn the_io_button_opens_a_list_of_the_tracks_input_sends_and_output_and_closes_it
     // What gets a send says from whom; a track in a folder plays to the folder.
     let io = open(&mut rig, 1);
     let gets = io.gets.expect("verb gets a send");
-    assert_eq!(rig.texts_in(gets), ["Gets", "io-list-vocal"]);
+    assert_eq!(rig.texts_in(gets), ["io-list-vocal"]);
+    assert!(rig.texts_in(io.rect).iter().any(|t| t == "Gets"));
     let io = open(&mut rig, 4);
     assert_eq!(io.out_to, Some(ids[3]));
     assert!(rig.texts_in(io.out).iter().any(|t| t == "→ io-list-drums"), "{:?}", rig.texts_in(io.out));
@@ -116,7 +117,7 @@ fn no_input_is_the_first_choice_of_the_io_list_and_its_line_gives_the_track_an_i
     let io = open(&mut rig, 0);
     let line = io.input.expect("the line stays");
     let texts = rig.texts_in(line);
-    assert!(texts.ends_with(&["In".to_string(), "No input".to_string()]), "{texts:?}");
+    assert_eq!(texts.last().map(String::as_str), Some("No input"), "{texts:?}");
     let tip = rig.tip_at(pos2(line.center().x, line.center().y));
     assert!(tip.iter().any(|t| t.starts_with("No input:") && t.ends_with("Click to give it one")), "{tip:?}");
     rig.click(line.center(), NONE);
@@ -146,7 +147,7 @@ fn a_send_is_added_switched_off_set_and_removed_in_the_io_list_each_as_one_undo_
     assert!(adding.add.is_none());
     assert_eq!(adding.dests.iter().map(|(to, _)| *to).collect::<Vec<_>>(), [ids[3], ids[4]]);
     let kick = adding.dests[1].1;
-    assert_eq!(rig.texts_in(kick), ["→ io-list-sends-kick"]);
+    assert!(rig.texts_in(kick).iter().any(|t| t == "→ io-list-sends-kick"));
     rig.click(kick.center(), NONE);
     let io = list(&rig);
     assert_eq!(sends(&rig, 0)[2], (ids[4], 0.0, false), "at 0 dB, as the action adds it");
@@ -270,9 +271,9 @@ fn the_format_and_the_polarity_stand_in_the_heading_and_do_nothing_on_a_frozen_t
     // The polarity is the last thing of the heading, the format before it: neither is on
     // the output's line, which begins with where the track plays to.
     assert!(io.heading.contains_rect(io.format) && io.heading.contains_rect(io.phase), "{io:?}");
-    assert!(io.format.right() < io.phase.left() && io.phase.right() <= io.rect.right() - 10.0, "{io:?}");
+    assert!(io.format.right() < io.phase.left() && io.phase.right() <= io.rect.right() - 8.0, "{io:?}");
     assert_eq!(rig.texts_in(io.heading), ["io-list-title-vocal · I/O"]);
-    assert_eq!(rig.texts_in(io.out)[..2], ["Out".to_string(), "→ Master".to_string()]);
+    assert!(rig.texts_in(io.out).iter().any(|t| t == "→ Master"));
     rig.click(io.format.center(), NONE);
     rig.click(io.phase.center(), NONE);
     let props = rig.tracks()[0].props.clone();

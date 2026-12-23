@@ -1,12 +1,12 @@
 //! Recording. The input callback pushes samples into a ring; a worker thread writes them
 //! to WAV files and works out where on the timeline they belong (ARCHITECTURE §7).
 //!
-//! Placement uses callback timestamps, not arrival times. The output callback reports
-//! "the buffer handed over at time S starts at transport position P". A sound in that
-//! buffer comes back in the input buffer handed over at S + round trip, so the first frame
-//! of an input buffer handed over at T belongs at the position the output had at
-//! T − round trip. The round trip is the two device latencies unless a measured one is
-//! given; neither depends on the buffer size.
+//! Placement uses the buffers' timestamps, not arrival times. The output callback reports
+//! "the buffer stamped S starts at transport position P". A sound in that buffer comes back
+//! in the input buffer stamped S + round trip, so the first frame of an input buffer stamped
+//! T belongs at the position the output had at T − round trip. The round trip is the two
+//! device latencies (`device.rs`) unless a measured one is given. On macOS a stamp is when
+//! the device plays or took the buffer, so neither depends on the buffer size.
 
 use crate::Error;
 use crate::capture::{Capture, CaptureSpec, Piece};
@@ -49,6 +49,8 @@ pub struct Feed {
     peak: Arc<AtomicU32>,
     /// One per input channel.
     peaks: Arc<[AtomicU32]>,
+    /// The input's own latency as last pushed, in nanoseconds.
+    latency_ns: Arc<AtomicU64>,
     /// Where the output hears the input from, when it is monitored (R-8).
     monitor: Option<MonitorOut>,
 }
@@ -57,6 +59,7 @@ impl Feed {
     /// Hands over one input buffer, taken by the device at `at_ns`. `latency_ns` is the
     /// input device's own latency, without the buffer. Real-time safe.
     pub fn push(&mut self, interleaved: &[f32], at_ns: u64, latency_ns: u64) {
+        self.latency_ns.store(latency_ns, Relaxed);
         let frames = interleaved.len() / self.channels;
         let samples = &interleaved[..frames * self.channels];
         if let Some(monitor) = &mut self.monitor {
@@ -329,9 +332,7 @@ impl Job {
         self.wraps.push_back(sync);
     }
 
-    /// Places the wraps that were heard up to the end of `chunk`. A pass is as many
-    /// frames as the output played of it, so every pass after the first is placed to the
-    /// frame; the first by where frame 0 is taken to be.
+    /// Places the wraps that were heard up to the end of `chunk`.
     fn place_wraps(&mut self, chunk: &Chunk) {
         let began = *self.began_ns.get_or_insert(chunk.at_ns) as f64;
         let rate = self.rate as f64;
@@ -343,15 +344,24 @@ impl Job {
             }
             self.wraps.pop_front();
             // One that was played before the recording began is none of its passes.
-            let Some(reached) = wrap.looped.filter(|_| heard >= began) else { continue };
-            let by_clock = self.frames as f64 + (heard - chunk.at_ns as f64) * rate / 1e9;
-            let frame = match (self.passes.last(), self.start()) {
-                (Some((frame, pos)), _) => *frame as f64 + (reached - pos) * rate,
-                (None, Some(start)) => (reached - start) * rate,
-                (None, None) => by_clock,
-            };
-            self.passes.push((frame.round().max(0.0) as u64, wrap.pos));
+            if heard >= began {
+                self.place_wrap(wrap, self.frames as f64 + (heard - chunk.at_ns as f64) * rate / 1e9);
+            }
         }
+    }
+
+    /// Begins a pass where `wrap` is in the file. A pass is as many frames as the output
+    /// played of it, so every pass after the first is placed to the frame; the first by
+    /// where frame 0 is taken to be, or else at `by_clock`.
+    fn place_wrap(&mut self, wrap: Sync, by_clock: f64) {
+        let Some(reached) = wrap.looped else { return };
+        let rate = self.rate as f64;
+        let frame = match (self.passes.last(), self.start()) {
+            (Some((frame, pos)), _) => *frame as f64 + (reached - pos) * rate,
+            (None, Some(start)) => (reached - start) * rate,
+            (None, None) => by_clock,
+        };
+        self.passes.push((frame.round().max(0.0) as u64, wrap.pos));
     }
 
     /// Where frame 0 belongs: the median of the estimates.
@@ -444,7 +454,12 @@ impl Job {
         }
     }
 
-    fn finish(self) -> Vec<Result<Take, Error>> {
+    fn finish(mut self) -> Vec<Result<Take, Error>> {
+        // The loop went round, but the recording was stopped before the input heard it: the
+        // pass it ended is as whole as any, and the next begins past the end of the file.
+        for wrap in std::mem::take(&mut self.wraps) {
+            self.place_wrap(wrap, self.frames as f64);
+        }
         let start = self.start();
         let mut live = lock(&self.live);
         *live = Live { recording: live.recording, ..Live::default() };
@@ -572,6 +587,8 @@ pub struct Recorder {
     peak: Arc<AtomicU32>,
     /// The per-channel peaks of the input opened last.
     peaks: Mutex<Arc<[AtomicU32]>>,
+    /// The latency of the input opened last; 0 until it has said it.
+    latency_ns: Arc<AtomicU64>,
     live: Arc<Mutex<Live>>,
     /// Seconds capture holds, as f64 bits.
     held: Arc<AtomicU64>,
@@ -588,7 +605,7 @@ impl Recorder {
         let worker =
             Worker { syncs, recent: VecDeque::new(), line: None, job: None, scratch: Vec::new(), live: live.clone(), capture };
         std::thread::spawn(move || worker.run(inbox));
-        Self { ctl, peak: Arc::new(AtomicU32::new(0)), peaks: Mutex::new(Arc::new([])), live, held }
+        Self { ctl, peak: Arc::new(AtomicU32::new(0)), peaks: Mutex::new(Arc::new([])), latency_ns: Arc::default(), live, held }
     }
 
     /// Connects an input of this format; the feed goes to its callback. Replaces the
@@ -601,6 +618,7 @@ impl Recorder {
         let _ = self.ctl.send(Msg::Open { samples, chunks, rate, channels });
         let peaks: Arc<[AtomicU32]> = (0..channels).map(|_| AtomicU32::new(0)).collect();
         *lock(&self.peaks) = peaks.clone();
+        self.latency_ns.store(0, Relaxed);
         Feed {
             samples: sample_tx,
             chunks: chunk_tx,
@@ -608,6 +626,7 @@ impl Recorder {
             lost: 0,
             peak: self.peak.clone(),
             peaks,
+            latency_ns: self.latency_ns.clone(),
             monitor: None,
         }
     }
@@ -662,6 +681,11 @@ impl Recorder {
     /// The peak of each input channel since the last call, counted from 0.
     pub fn take_peaks(&self) -> Vec<f32> {
         lock(&self.peaks).iter().map(|p| f32::from_bits(p.swap(0, Relaxed))).collect()
+    }
+
+    /// The open input's own latency in seconds, once its device has said it.
+    pub fn latency(&self) -> Option<f64> {
+        Some(self.latency_ns.load(Relaxed)).filter(|ns| *ns > 0).map(|ns| ns as f64 / 1e9)
     }
 
     /// Waits until the worker has taken in everything pushed so far and the messages sent

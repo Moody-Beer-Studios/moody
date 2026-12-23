@@ -122,17 +122,17 @@ impl App {
         let zone = layout.zone;
         panel::draw_ground(painter, t, zone, self.zone.grip.held());
         let inner = panel::inner(zone);
-        let head = panel::line(zone);
-        panel::draw_line_ground(painter, t, zone, head);
+        panel::draw_line_ground(painter, t, zone, panel::line(zone));
+        let head = self.line_of(crate::panel::Lower::Editor, zone).own;
         let head_y = head.center().y;
         let body = FontId::proportional(11.0);
-        panel::draw_line_ends(
+        panel::draw_line_buttons(
             painter,
             t,
+            layout.window,
             layout.close,
             hover,
             self.out.of(crate::panel::Lower::Editor).is_some(),
-            self.cross_shown(crate::panel::Lower::Editor),
         );
         let Some(id) = layout.item else {
             let hint = match self.editor_target() {
@@ -140,8 +140,8 @@ impl App {
                 _ => "Select an item to edit it, or double-click one",
             };
             // Nothing to show: the line says what to do.
-            let galley = crate::scroll::fitted(painter, hint, body, t.dim, layout.window.left() - 8.0 - inner.left());
-            painter.galley(pos2(inner.left(), head_y - galley.size().y * 0.5), galley, t.dim);
+            let galley = crate::scroll::fitted(painter, hint, body, t.dim, layout.window.left() - 8.0 - head.left());
+            painter.galley(pos2(head.left(), head_y - galley.size().y * 0.5), galley, t.dim);
             return;
         };
         if layout.audio.is_some() {
@@ -168,10 +168,10 @@ impl App {
             .flatten()
             .next()
             .map_or(inner.right(), |r| r.left() - 8.0);
-        let room = first.min(layout.window.left() - 8.0) - inner.left();
+        let room = first.min(layout.window.left() - 8.0) - head.left();
         if room > 20.0 {
             let galley = crate::scroll::fitted(painter, what, body.clone(), ink, room);
-            painter.galley(pos2(inner.left(), head_y - galley.size().y * 0.5), galley, ink);
+            painter.galley(pos2(head.left(), head_y - galley.size().y * 0.5), galley, ink);
         }
         let current = self.editor.maps.of_track(placed.track).map(|m| m.name.clone());
         let button = |r: Rect, text: &str, on: bool| crate::kit::button::text(painter, t, r, text, State::hovered(r, hover), on);
@@ -190,14 +190,14 @@ impl App {
             button(r, &format!("{map} ▾"), false);
         }
         if let Some(r) = layout.key_button {
-            let label = layout.key.map_or("Key: none".to_string(), |k| format!("Key: {}", k.name()));
+            let label = layout.key.map_or("Key: none ▾".to_string(), |k| format!("Key: {} ▾", k.name()));
             button(r, &label, layout.key.is_some());
         }
         if let Some(r) = layout.channel_button {
-            button(r, &self.channel_text(id), layout.channel.is_some());
+            button(r, &format!("{} ▾", self.channel_text(id)), layout.channel.is_some());
         }
         if let Some(r) = layout.grid_choice {
-            button(r, &format!("Grid: {}", self.editor_grid_text()), self.editor.grid.chosen());
+            button(r, &format!("Grid: {} ▾", self.editor_grid_text()), self.editor.grid.chosen());
         }
         if let Some(r) = layout.quantize {
             button(r, "Quantize", false);

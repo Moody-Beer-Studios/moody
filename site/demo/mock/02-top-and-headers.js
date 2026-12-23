@@ -113,16 +113,20 @@ function headerHTML(t, h, top, preview) {
     <span class="bar" style="background:${tcol(t)};left:${ind}px"></span>${t.parent && byId(t.parent).group ? `<span class="gline" style="background:${tcol(byId(t.parent))}"></span>` : ''}
     <div class="hl">${l1}</div>${two ? `<div class="hl two">${doors(t)}</div>` : ''}${levelHTML(t, held)}</div>`;
 }
-function ioPop(tid, anchor) {
-  closeFloats(); const t = byId(tid), wr = win.getBoundingClientRect(), r = anchor.getBoundingClientRect();
-  const p = document.createElement('div'); p.className = 'pop';
+function ioPop(tid, anchor, choosing) {
+  closeFloats(); const t = byId(tid), wr = win.getBoundingClientRect(), r = anchor.getBoundingClientRect(), live = t.arm && t.input;
+  const p = document.createElement('div'); p.className = 'pop list io';
   const out = t.out === 'master' ? 'Master' : byId(t.out).name, rx = T.filter(x => x.sends.some(s => s.to === t.id));
-  p.innerHTML = `<div class="ph">${esc(t.name)} · I/O<span style="margin-left:auto;display:inline-flex;gap:3px"><button class="tb" data-tg="fmt" data-t="${t.id}" ${tip(t.fmt === 'mono' ? 'Mono — click for stereo' : 'Stereo — click for mono', '', 'track.set_format')}>${ic(t.fmt, 's12')}</button><button class="tb" data-tg="phase" data-t="${t.id}" ${tip('Invert the polarity', '', 'track.toggle_polarity')}>ø</button></span></div>`
-    + `<div class="ph" style="padding-top:6px">${ic('hinput', 's12')}Input</div>` + (t.input && t.kind !== 'click' ? `<div class="irow" data-act="toast" data-v="Chooses the input of ${esc(t.name)}"><span class="name">${esc(t.input)}</span><span class="k">${t.arm ? 'armed' : ''}</span></div>` : `<div class="irow" data-act="toast" data-v="Gives ${esc(t.name)} an input"><span class="name" style="color:var(--faint)">No input</span></div>`)
-    + (rx.length ? rx.map(x => `<div class="irow"><span class="name">← ${esc(x.name)}</span><span class="k">send</span></div>`).join('') : '')
-    + `<div class="ph" style="padding-top:6px">${ic('path', 's12')}Sends</div>` + (t.sends.map(s => `<div class="irow" data-act="toast" data-v="Asks the send's level in the palette"><span class="name">→ ${esc(byId(s.to).name)}</span><span class="k">${dbText(s.lvl)} dB</span></div>`).join('') || '') + `<div class="irow add" data-act="toast" data-v="Chooses where to send in the palette">${ic('plus', 's12')}<span class="name">Add send</span></div>`
-    + `<div class="ph" style="padding-top:6px">${ic('speaker', 's12')}Output</div><div class="irow" data-act="toast" data-v="Chooses where ${esc(t.name)} goes"><span class="name">→ ${esc(out)}</span></div>`;
-  win.appendChild(p); placeFloat(p, r.left - wr.left, r.bottom - wr.top + 4);
+  const row = (word, lines) => `<div class="tr"><small>${word}</small><div>${lines}</div></div>`;
+  const level = db => `<span class="iolv"><i style="width:${dbToPos(db) * 70}%"></i><s style="left:${dbToPos(db) * 100}%"></s></span>`;
+  const inputs = ['No input', ...Array.from({ length: 8 }, (_, i) => `in ${i + 1}`), 'in 1–2', 'in 3–4', 'in 5–6', 'in 7–8'];
+  p.innerHTML = `<div class="lh">${esc(t.name)} · I/O<span style="display:inline-flex;gap:3px"><button class="tb" data-tg="fmt" data-t="${t.id}" ${tip(t.fmt === 'mono' ? 'Mono — click for stereo' : 'Stereo — click for mono', '', 'track.set_format')}>${ic(t.fmt, 's12')}</button><button class="tb" data-tg="phase" data-t="${t.id}" ${tip('Invert the polarity', '', 'track.toggle_polarity')}>ø</button></span></div>`
+    + (t.kind === 'click' ? '' : row('In', `<div class="irow" data-act="iochoose" data-t="${t.id}" data-v="${choosing ? '' : 'on'}" style="${live ? 'color:var(--armed)' : ''}">${ic('hinput', 's12')}<span class="name">${esc(t.input || 'No input')}${live ? ' · armed' : ''}</span></div>`
+      + (choosing ? `<div style="display:grid">${inputs.map(n => `<div class="pick ${n === (t.input || 'No input') ? 'now' : ''}" data-act="ioinput" data-t="${t.id}" data-v="${n}">${ic('hinput', 's12')}${n}${n === (t.input || 'No input') ? ' ✓' : ''}</div>`).join('')}</div>` : '')))
+    + (rx.length ? row('Gets', `<div class="irow"><span class="name" style="color:var(--meter)">${rx.map(x => esc(x.name)).join(', ')}</span></div>`) : '')
+    + row('Sends', t.sends.map(s => `<div class="irow"><i class="dot"></i><span class="name">→ ${esc(byId(s.to).name)}</span>${level(s.lvl)}<button class="rm" data-act="toast" data-v="Removes the send" ${tip('Remove', '', 'send.remove')}>${ic('close', 's12')}</button></div>`).join('') + '<div class="plus" data-act="toast" data-v="Lists the tracks it can send to, in its place">+ Add a send</div>')
+    + row('Out', `<div class="irow" data-act="toast" data-v="Chooses where ${esc(t.name)} goes"><span class="name">→ ${esc(out)}</span>${level(t.vol)}<span class="rm"></span></div>`);
+  placeFloat(p, r.left - wr.left, r.bottom - wr.top + 4);
 }
 function pinnedHTML() {
   const m = { id: 'master', name: 'Master', vol: S.masterVol ?? 0, fmt: 'stereo' }, mon = { id: 'monitor', name: 'Monitor', vol: S.monVol ?? 0, fmt: 'stereo' }, M = S.monitor || (S.monitor = {});

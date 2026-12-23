@@ -67,7 +67,7 @@ fn the_lane_s_name_lists_the_item_s_controllers_and_shows_the_one_chosen() {
     rig.click(rig.editor().lanes[0].label.center(), NONE);
     let menu = rig.texts_in(rig.app.context_menu_rect().unwrap());
     rig.look_at("menu", rig.app.context_menu_rect().unwrap().union(rig.editor().lanes[0].label).expand(8.0));
-    for line in ["✓ Velocity", "Mod wheel", "CC 1 ● 1", "Pitch bend", "Pressure", "Other controller…"] {
+    for line in ["✓", "Velocity", "Mod wheel", "CC 1 ● 1", "Pitch bend", "Pressure", "Other controller…"] {
         assert!(menu.iter().any(|t| t == line), "{line:?} in {menu:?}");
     }
     rig.choose("Mod wheel");

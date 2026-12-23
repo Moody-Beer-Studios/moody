@@ -15,13 +15,13 @@ mod view;
 
 pub(crate) use items::source_secs;
 pub use sections::retime;
-pub(crate) use tracks::{each_track, new_track_slot, toggle_tracks};
+pub(crate) use tracks::{each_track, new_track_slot, parse_colour, toggle_tracks};
 
 // Used across the subjects.
 use items::each_item;
 pub(crate) use items::lands as split_lands;
 use sections::{bar_and_beat, section_target};
-use tracks::{parse_colour, step_track};
+use tracks::step_track;
 
 use moody_model::{
     BarClick, ClickPattern, ClickSound, Colour, Content, Input, Item, ItemId, LaneId, MAX_CLICK_PITCH, MAX_SUBDIVISION,
@@ -97,6 +97,7 @@ const MODULES: &[(fn() -> Vec<ActionDef>, &[(&str, &str)])] = &[
     (crate::crossfade::actions, &[]),
     (crate::mix::actions, &[]),
     (crate::replace::actions, crate::replace::ALSO),
+    (crate::versions::actions, crate::versions::ALSO),
     (crate::board::actions, &[]),
     (crate::drums::actions, crate::drums::ALSO),
     (crate::presets::actions, crate::presets::ALSO),
@@ -115,6 +116,7 @@ const MODULES: &[(fn() -> Vec<ActionDef>, &[(&str, &str)])] = &[
     (crate::warp::actions, crate::warp::ALSO),
     (crate::gain::actions, crate::gain::ALSO),
     (crate::pitch::actions, crate::pitch::ALSO),
+    (crate::tomidi::actions, crate::tomidi::ALSO),
     (crate::quantize::actions, crate::quantize::ALSO),
     (crate::align::actions, crate::align::ALSO),
     (crate::free::actions, crate::free::ALSO),
@@ -361,6 +363,7 @@ const ALSO: &[(&str, &str)] = &[
     ("track.toggle_arm", "record enable, rec"),
     ("track.toggle_monitor", "input monitoring, hear input, listen to input, software monitoring, thru"),
     ("click.toggle", "metronome, click track, tick, beat"),
+    ("click.add_track", "metronome, muted click, click track, tick"),
     ("click.add_region", "metronome, click track, tick"),
     ("click.set_pattern", "metronome, subdivision, accents, click sound, eighths, pitch"),
     ("click.set_bar", "metronome, per bar, accents, silent beats, subdivision, fill, click pattern, pitch, tune, melody"),

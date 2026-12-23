@@ -11,8 +11,8 @@ use crate::warp::{GrainCache, Partners, PlanWarp};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
 use moody_model::{
-    AutoLane, AutoTarget, Automation, ChannelFormat, Content, Fade, FadeShape, FxSlot, GainLine, Item, LaneId, Output, Piece,
-    Project, TempoMap, Track, TrackId, Warp,
+    AutoLane, AutoTarget, Automation, ChannelFormat, Content, Fade, FadeShape, FxSlot, GainLine, Item, ItemId, LaneId, Output,
+    Piece, Project, StretchMode, TempoMap, Track, TrackId, Warp,
 };
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
@@ -531,9 +531,18 @@ impl PlanSpeed {
 pub struct KernelCache(HashMap<(u32, u64, Quality), Arc<Kernel>>, GrainCache, TuneCache);
 
 impl KernelCache {
+    /// Lets go of what only items no longer in `project` played.
+    pub(crate) fn let_go_of_gone(&mut self, project: &Project) {
+        self.1.let_go_of_gone(project);
+    }
+
     /// Stretches are planned on a thread of their own from now on (`GrainCache`).
     pub(crate) fn plan_in_background(&mut self) {
         self.1.plan_in_background();
+    }
+
+    pub(crate) fn stretched_as(&self, item: ItemId) -> Option<StretchMode> {
+        self.1.stretched_as(item)
     }
 
     pub(crate) fn planning(&self) -> bool {
@@ -1044,7 +1053,9 @@ fn param_id(slot: &FxSlot, param: &str) -> Option<u32> {
         moody_model::FxKind::Builtin { name, .. } if name == moody_model::board::BOARD => {
             crate::rack::board_param_id(&slot.board(), param)
         }
-        moody_model::FxKind::Builtin { name, .. } => moody_dsp::fx::builtin(name)?.param(param).map(|d| d.id),
+        moody_model::FxKind::Builtin { name, version, .. } => {
+            moody_dsp::fx::builtin_at(name, *version)?.param(param).map(|d| d.id)
+        }
         moody_model::FxKind::Plugin { .. } => param.parse().ok(),
     }
 }

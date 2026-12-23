@@ -383,8 +383,13 @@ impl App {
             let running = updates.running.clone();
             // The window is up: the version before can go.
             moody_update::started_fine(&dir);
-            let kept = moody_update::State::load(&dir);
+            let mut kept = moody_update::State::load(&dir);
             self.update.last = kept.last_check;
+            if let Some(why) = kept.failed.take() {
+                log::warn!("updates: the last update was not installed: {why}");
+                self.message = format!("The update was not installed: {why}");
+                let _ = kept.save(&dir);
+            }
             // A download that waits from an earlier run.
             if let Some(ready) = kept.ready.filter(|r| r.version > running && r.file.exists())
                 && matches!(updates.install, Install::Can(_))
@@ -588,6 +593,7 @@ impl App {
                 true
             }
             Err(why) => {
+                log::error!("updates: Moody {} cannot be installed: {why}", ready.version);
                 self.message = format!("Moody {} cannot be installed: {why}", ready.version);
                 false
             }
@@ -832,7 +838,9 @@ impl App {
         let t = self.theme.clone();
         let screen = ctx.content_rect();
         let width = NEWS_W.min(screen.width() - 32.0);
-        let measure = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("news-window")));
+        // Over the other windows and the palette: egui does not say which of two layers of one
+        // order is on top.
+        let measure = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("news-window")));
         let sheet = lay_out(&measure, &t, &news.sections, width - 2.0 * PAD);
         let most = NEWS_MOST_H.min(screen.height() - 64.0);
         let height = (HEAD_H + 1.0 + sheet.height + 32.0 + FOOT_H).min(most);

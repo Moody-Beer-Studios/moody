@@ -73,7 +73,8 @@ tested (`cargo test` at the repository root):
   back. The round trip is stored per pair of devices and rates in the settings file
   (`~/Library/Application Support/Moody/settings.json`) and used to place every recording
   from then on (B-7). Until a pair has been measured, the latency the devices report is
-  used, which the sound spike showed to be off by milliseconds.
+  used. (Since 2026-12-22 that is the device's and its stream's on macOS, within 0.7 ms on
+  a MacBook's speakers and headphones; before, cpal's figure put such takes 26 to 30 ms late.)
 
 Recording work still open: the transport cannot be moved while recording (it can loop:
 loop recording, R-6, came with takes as lanes). Input monitoring, the waveform while
@@ -168,7 +169,7 @@ handles. The rest of what is listed here has only been tested headless:
   ARCHITECTURE §9 says, because actions depend on the selection and cursor. A journal
   written by an older build with another item shape is not replayed.
 - Format (S-6): the document was at format 4 here, migrated on open with the original
-  kept as `<name>.v<n>.moody.bak`. It is at format 6 now, and older formats are not read
+  kept as `<name>.v<n>.moody.bak`. It is at format 7 now, and older formats are not read
   while Moody is unreleased (M6).
 - Settings (A-5): `settings.toml` next to the keymap, read again when it changes. Each
   setting has a one-line explanation, is listed in the palette as "Setting: …" and can be
@@ -376,7 +377,7 @@ dragged out at a cut).
   device in the app, each output device's rate and buffer remembered, as measured latency
   is.
 - Done in M4, with visibility sets (T-8): hiding and showing single tracks (T-10), from the
-  context menus, the View menu, the palette and `⌃H`; the foot of the track list counts
+  context menus, the View menu, the palette and `⌃H`; the track list shows
   them and brings them back (DESIGN §3).
 
 - M4, with edit groups (D-7): tracks recorded together are grouped, so an edit to one
@@ -605,7 +606,7 @@ a long session, and at depth three where the format word gives way.
 **Done (which tracks are shown, T-8, T-10)**:
 
 - Hiding the selected tracks (`⌃H`, context menus, View menu, palette), showing one by name,
-  showing only the selected, showing all (`⌃0`, or a click on the foot of the track list).
+  showing only the selected, showing all (`⌃0`, or *All* in the track list).
   View state like folding: no undo step, kept in `.moody/view.json` with the folded folders,
   which are kept there now too. The engine compiles the document, which holds no view, so
   hidden tracks play, solo and record as before (the core test asserts the document and
@@ -619,15 +620,13 @@ a long session, and at depth three where the format word gives way.
   changes them.
 
 **Known gaps (which tracks are shown)**: the mixer does not say that strips are hidden (the
-foot of the track list does); on Windows and Linux `⌃1…9` and `⌃H` are the command key's and
+track list does); on Windows and Linux `⌃1…9` and `⌃H` are the command key's and
 lose to `⌘1`/`⌘3` where those are bound (M6); a set's place, not the set, has the key, so
-deleting the first set moves the keys of the others; in the shortest timeline a two-line
-foot can cover part of the last row's header when scrolled to the end.
+deleting the first set moves the keys of the others.
 
 **Needs trying by hand (which tracks are shown)**: `⌃1…9` with macOS's Mission Control
 shortcuts for desktops turned on (they take `⌃1…9` first); whether "changed" reads well
-enough, and whether a click anywhere on the foot showing all is too easy to hit while
-reaching for the last header.
+enough.
 
 **Done (automation, X-7)**, on the simulated device and with test plug-ins only:
 
@@ -1120,8 +1119,33 @@ marker (up to 20 ms, `local` on by default). Tests: a copy 1 234 samples late fo
 half a sample; wobbling hits pulled within 0.5 ms; a stray hit does not pull the offset; a
 group moves together; its own track and a track with nothing refused.
 
-**Known gaps (warp, quantize, align)**: WSOLA, not a phase vocoder: polyphonic material
-stretched far from 1 can warble, and a strong slow-down (toward ×2) can let a little of an
+**Done: the stretcher retuned (2026-12-21)**. Measured on Beer's guitar takes, a drum
+render and a band recording, the stretcher's own attack finder missed most hits (5 of the 16
+transients of a low guitar, 1 of 42 in 8 s of the band), and its ±6 ms search was too short
+for a guitar tuned down to A. Now: the transients of `moody-analysis` (found a chunk at a
+time by the engine, kept between plans, and the same for the halves of a split), grains of
+40 ms, a search of ±12 ms with a pull towards the map, and the first 20 ms after an attack at
+the source's speed. At ×1.25 the spectrum is 20 to 35 % nearer the source's on guitar, drums
+and band, and a synthetic bass wobbles by 0.05 dB (was 4.2); speech is about 10 % further
+off.
+
+**Done: stretched as a voice or as held chords (2026-12-22)**. A phase vocoder between the
+attacks (`moody-dsp` `vocoder.rs`, `item.stretch_as_…`; DESIGN has how). Over ×1.1 to ×1.6, a
+synthetic held chord wobbles by 0.4 dB (3.9 in grains) and a sung line's spectrum is half as
+far from the source's; speech is a third nearer over short frames. Strums, a low guitar and
+a mix are about as in grains, their attacks a little softer: *any sound* stays the default.
+Making it takes 30 to 40 ms a second of sound on two cores, so a five-minute take first
+stretched so is heard after about ten seconds (as it was before, meanwhile).
+
+**Done: Moody chooses how to stretch (2026-12-22)**. A new item is stretched *automatically*
+until it is told otherwise (`moody-dsp` `suits.rs`; DESIGN has how). Checked against stretching
+40 pieces all three ways: speech and a sung line come out as a voice, a piano, a synthetic bass
+and chord and two quiet passages of a jam as held chords, and guitar riffs, drums and the full
+band as any sound. All the speech is one reader's, and no recording of real singing was at
+hand. Format 7: an item stretched before keeps any sound, which it was heard with.
+
+**Known gaps (warp, quantize, align)**: stretched as any sound, polyphonic material
+stretched far from 1 can warble (stretch it as held chords), and a strong slow-down (toward ×2) can let a little of an
 attack sound early through the grain before a marker; a marker inside a held tone may make
 one small phase step there. A plan is made on the thread that compiles the plan: the first
 compile after a warp edit of a long item takes a moment (about a quarter second for a
@@ -1683,14 +1707,10 @@ What each stage says of the switch is how it was built:
 
 Not planned and not in the SPEC: worth a look once the rest is in, and only then decided.
 
-- Audio to MIDI (thought of 2026-11-20): a recording made into MIDI items beside it, in
-  its timing, the audio untouched; a guitar line into a synth, a demo's drums onto a kit
-  plug-in. [dettato](https://github.com/kobimusic/dettato) is one way (from its README,
-  not tried): offline, polyphonic, a track per instrument and drums of their own, with
-  velocity, no pitch bend; Apache-2.0 code and weights (part of the training data is
-  non-commercial). Four networks, 113 MB of weights in fp32 on Hugging Face, in Python
-  with PyTorch. Run as an external tool or brought into Rust (ONNX), or a smaller
-  one-line model in its place: all open.
+- Audio to MIDI (thought of 2026-11-20): built on 2026-12-23 for a line and for chords
+  (*Notes to MIDI…*, `docs/design/details/tomidi.md`), with a network of 68 KB in place of
+  the 113 MB of [dettato](https://github.com/kobimusic/dettato) first looked at. Open: a
+  demo's drums onto a kit, more than one instrument in a recording.
 - Undo history kept with the project (observed 2026-11-24): a choice of the user's whether
   a project is saved with its undo history, so a session can be reopened and stepped back.
   Today the history is not kept across sessions (a storage choice of M1). Where the choice
@@ -1711,8 +1731,8 @@ Not planned and not in the SPEC: worth a look once the rest is in, and only then
   completely replace our GP + Reaper setup."
 - A guitar recording made into tab (thought of 2026-11-26): not only the notes but the
   string and fret of each, and the techniques. Notes first (single lines: the detector,
-  onsets and notes of `moody-analysis`; chords: a model such as Basic Pitch, Apache-2.0,
-  or TabCNN, licence unknown, through ONNX), best from the DI the Helix records beside the
+  onsets and notes of `moody-analysis`; chords: its `polyphony`, Basic Pitch's network in
+  Rust, built 2026-12-22), best from the DI the Helix records beside the
   amp. Then the string: what the sound says (the inharmonicity of each string, fitted to
   the user's guitar from a few notes played on each; where the string was plucked, from
   the harmonics it lacks) weighed against what a hand can play (the cheapest path through

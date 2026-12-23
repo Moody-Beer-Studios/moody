@@ -41,7 +41,7 @@ Try *Comments* above. The SPEC has them as O-1 and O-2 (DESIGN §14), planned fo
 
 ### The conversation
 
-- **It opens at its pin,** as a small panel 300 points wide. Its first line says what it is on and where, then *Resolve* and a cross.
+- **It opens at its pin,** as a small panel 300 points wide. Its first line says what it is on and where, then *Resolve* and a cross; on macOS the cross comes first.
 - **A message** is who wrote it, when, and the text. Your own are set off by colour. The newest is at the foot, above the field.
 - **The field:** Enter sends, ⇧Enter starts a line, Esc closes. A press anywhere else closes it too; what was typed and not sent is kept for that conversation until the project closes.
 - **Resolve** closes it and takes its pin away. It is then in the list under *Resolved*, with who resolved it and when. *Reopen*, or a reply, opens it again.

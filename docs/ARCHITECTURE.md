@@ -38,7 +38,7 @@ still to be confirmed by the M0 spikes.
 | Plugin hosting | CLAP first (directly on `clap-sys`), then VST3, then AU | CLAP is the simplest to host well; VST3 is required; AU for Mac-only plugins |
 | File decode / encode | `hound` (WAV), `rusty_mp3` (MPEG audio, and MP3 renders), the system's decoder for AAC (macOS), `flacenc` | Pure Rust where possible; no copyleft (symphonia is MPL) |
 | Resampling | own windowed-sinc, read by position | Per-source, real-time and offline qualities; no state, so seeks and rate changes cannot drift (sound spike) |
-| Time-stretch | Moody's own WSOLA in `moody-dsp` (Signalsmith Stretch, MIT, was the plan) | Builds with no C++ and no new dependency; stateless playback gives the same samples wherever playback starts and keeps an edit group's mics in phase; swappable behind `Stretcher` |
+| Time-stretch | Moody's own in `moody-dsp`: WSOLA, and a phase vocoder made ahead for a voice and for held chords (Signalsmith Stretch, MIT, was the plan) | Builds with no C++ and no new dependency; stateless playback gives the same samples wherever playback starts and keeps an edit group's mics in phase; swappable behind `Stretcher` |
 | Pitch | Moody's own in `moody-dsp::pitch`: detection in the spirit of pYIN, a mark on every period, TD-PSOLA | No library and no licence to weigh; planned then played statelessly, as the stretcher; unshifted it gives the input back to the bit; swappable behind `Shifter` |
 | UI | `wgpu` + immediate-mode toolkit (`egui`) with custom-painted timeline, mixer and editors | Fastest path to a custom canvas with pinch / smooth scroll; the UI is replaceable because it only speaks actions |
 | Scripting | Lua (`mlua`) in-process; JSON-RPC for everything else | Tiny, instant start; external tools use any language |
@@ -59,7 +59,7 @@ Revisit only if the M0 spikes fail.
 | `moody-engine` | Graph compile, RT process, transport, recording, PDC, offline render | model |
 | `moody-dsp` | Built-in processors, resampler, stretch, meters, click generator | — |
 | `moody-plugins` | Scan (out of process), CLAP / VST3 / AU hosting, state, editor windows | dsp, model, engine, core |
-| `moody-analysis` | Peaks, transients, loudness, pitch; cached by content hash | — |
+| `moody-analysis` | Peaks, transients, loudness, pitch; cached by content hash. Notes played together (`polyphony`): Basic Pitch's network (Apache-2.0, 68 KB of numbers), run by Moody's own code | — |
 | `moody-assistant` | Connections to local and hosted models in two formats (OpenAI-compatible, Anthropic) over `ureq`, keys in the system's keychain, the assistant's descriptions and tools, shared with MCP | core, analysis |
 | `moody-log` | The log file of a run of the window (`~/Library/Logs/Moody/moody.log`, the last five runs kept), stderr led into it when there is no terminal | — |
 | `moody-report` | Crash reports for Sentry: a panic, or on macOS the system's report of a crash, kept on disk with the end of the log, the home folder written `~`; sent only when the person chooses Help → Send the crash report | log |

@@ -18,3 +18,8 @@ flate2.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[dev-dependencies]
+# A built-in and a stretching with two versions, to test versions with.
+moody-dsp = { workspace = true, features = ["testing"] }
+moody-model = { workspace = true, features = ["testing"] }

@@ -196,7 +196,7 @@ rows have no meter. The colours are the `meter`, `meter_hot`, `clip` and `meter_
 While a take is recorded, its waveform grows in the recording area as it comes in. A stereo item, and a stereo take while it is recorded, is drawn as two waveforms, the left channel in the upper half and the right in the lower, each around its own centre line; a mono item is one, and a row too low for two readable bands draws the channels merged.
 
 A single track can be hidden and shown again without a visibility set. Hidden tracks keep
-playing, and the foot of the track list says how many are hidden and brings them back.
+playing, and the track list in the left zone shows them, each with an eye that brings it back.
 
 **As built (T-10).** *Hide tracks* (`track.hide`, `⌃H`) hides the selected tracks: in the
 header's and the strip's context menus, the View menu and the palette. The header has no
@@ -215,21 +215,17 @@ deselects it with its items and comps, so no action on "the selected" works on w
 be seen, and *Select all items* leaves hidden tracks out; a drag of items counts only the
 rows shown, and snapping ignores what is hidden. New tracks are shown. The Render panel
 still lists every track: hidden tracks are in the mix and have stems. Arming a hidden track
-is allowed (it records, as it plays), and the foot says so.
+is allowed (it records, as it plays), and the status line says so.
 Hidden tracks are not stepped to by `Tab` and `⇧Tab` (transients), and points picked in an
 automation lane whose track is then hidden or folded away are not deleted by Backspace.
 
-The **foot** is a bar pinned under the headers at the bottom of the timeline, so it stays
-in sight however the list is scrolled: the background's colour under a line, no colour
-bar, no buttons, so it is never taken for a track. It is there while tracks are hidden or a
-set is shown. It reads "3 hidden", then how many of them are armed (in the record colour)
-or soloed, which would otherwise surprise, and "Show all" at the right; a click anywhere on
-it shows all. With a set shown it has a second line above, the set's name, followed by
-"changed" once a track has been hidden or shown on top of it (or one added that the set
-does not name), so a long name never pushes the count out of sight. The master's and the
-monitor's rows under the tracks are hidden the same way, each on its own, and counted with
-the tracks. A right click offers
-show all, show a track, and the sets.
+Nothing in the timeline stands for what is hidden: a line that counted it under the headers
+was built and taken out again (2026-12-22, Beer), because it took a row for as long as
+anything was hidden. The track list (`⌃T`) lists every track, hidden ones faint, with an eye
+each, and *All* there or `⌃0` shows them all. The master's and the monitor's rows under the
+tracks are hidden the same way, each on its own. What a hidden track still does that would
+surprise is said in the status line while it lasts: *1 hidden track soloed*, *1 hidden track
+armed*, and *monitor muted* while the monitor's row is hidden with its Mute on.
 
 ### Visibility sets
 
@@ -250,7 +246,7 @@ each set has a line in the palette and in the View menu, "Show set “Vocals”"
 *Update*, *rename* and *delete* offer the sets to choose from. Recalling a set replaces
 what is hidden: the tracks it does not name are hidden, also tracks made since it was
 saved, and the folders above a track it names are shown with it, with their other tracks
-hidden. Hiding or showing a track afterwards is a change on top, which the foot shows as
+hidden. Hiding or showing a track afterwards is a change on top, which the set's chip shows as
 "changed"; *Update a visibility set to the tracks shown* takes it in. *Show all* leaves no
 set. Deleting a track takes it out of every set (undo puts it back). The mixer follows
 whatever is hidden, set or not; a folder's tinted group holds those of its tracks that are
@@ -598,7 +594,14 @@ and every item says for itself whether it plays. The track's own row shows the r
 - **Loop recording** (R-6) makes one take per pass: with the loop on (`L`), `R` records
   round the range until it is stopped. Each pass overlaps the one before, so each gets a
   lane, and the last complete pass plays. The pass that was cut short by stopping is
-  kept as a take on a lane of its own, muted; if it is the only pass, it plays.
+  kept as a take on a lane of its own, muted; if it is the only pass, it plays. A pass
+  counts as complete once the loop has gone round, even when the recording is stopped
+  before the input has heard it.
+- **An input that is not there** (a track set to input 5, with the MacBook's microphone, or
+  the device or the MIDI keyboard chosen unplugged): the armed track's R is struck through and
+  the status line says what is missing, before `R` is pressed; `R` starts nothing and points at
+  the tracks in the way (`design/details/inputs.md`). An input device that stands in for the
+  one chosen is not recorded from; the chosen one is opened again once it is back.
 - **Hearing one lane** (`S` in the lane's header) plays all of that lane instead of what
   plays, until it is switched off. It is not saved.
 - **In the window.** `T` shows or hides the lanes of the selected tracks; a recording
@@ -960,15 +963,43 @@ All editing is non-destructive: items are windows onto immutable source files.
 
   The stretcher is Moody's own (`moody-dsp` `stretch.rs`, behind the `Stretcher` trait):
   WSOLA, planned off the audio thread when the plan is compiled and cached between
-  compiles, then played statelessly, two grains of 24 ms overlapping at every output
+  compiles, then played statelessly, two grains of 40 ms overlapping at every output
   sample, so what is heard anywhere depends on that place alone (seeks, block sizes,
   renders, freeze and render in place hear the same samples; one setting for playback and
-  renders). Grains are held exactly to the map at its markers and at attacks it finds in
-  the source, which are played once, where the map puts them. An item whose map does not
+  renders). Grains are held exactly to the map at its markers and at the source's attacks
+  (the transients Moody finds at its default sensitivity), which are played once, where the
+  map puts them, and whose first 20 ms are played at the source's own speed: the sustain
+  after them takes up the stretch. Between them a grain slides up to 12 ms to line up with
+  its neighbours, which keeps notes down to about 42 Hz in phase. An item whose map does not
   stretch is not stretched at all: it plays as before, to the bit. Counterparts in an edit
   group share one plan, made from the sum of their files, so every mic is read at the same
   places and phase is kept; freeze and render in place take the group's other tracks
   along, silent, to make the same plan.
+
+  **Stretched as.** What suits drums and riffs shakes a held chord, whose notes have no
+  period in common for a grain to slide by, and roughens a voice. So an item can be
+  *Stretch as a voice* (`item.stretch_as_voice`) or *Stretch as held chords*
+  (`item.stretch_as_chords`), and *Stretch as any sound* (`item.stretch_as_general`) again:
+  in the same menus, locked to edit groups, kept with the item and said after its name
+  ("· voice") where it is stretched or transposed. Both are one phase vocoder (`moody-dsp`
+  `vocoder.rs`) with frames of 43 ms for a voice and 171 ms for chords: it takes the sound
+  apart into partials and carries each on at its own pitch. It begins anew at every attack
+  as the source has it, plays the first of it at the source's speed, and hands over to
+  the grains just before the next; between attacks too close for a frame there are only
+  grains. Its sound is made ahead, off the audio thread, and kept in memory (11.5 MB a minute
+  a channel at 48 kHz), then read as a source is; what is made at a place depends on the
+  attacks around it alone, so a split or an inward trim plays on from what is made, to the
+  bit. An edit group's channels are turned by the same angles, so phase is kept.
+
+  **Automatically.** A new audio item is stretched as what suits it (*Stretch automatically*,
+  `item.stretch_as_auto`), which Moody finds by listening to its source once (`suits.rs`, at
+  most four pieces of 6 s, in the background, under half a second): a voice has one pitch
+  over much of the sound that is never still, and held chords are what the vocoder brings
+  clearly nearer to the source's spectrum than the grains do when both are tried. All else is any
+  sound. It goes by the whole source (for an edit group, the sum of its members), so the
+  parts of a split are stretched alike. The item's name says what was found, as if it had
+  been told, and *Properties* adds "(automatic)". One of the other three chosen in the
+  menu always wins. Items stretched before this keep what they had.
 - **Range operations.** A range across all tracks can be cut, copied, deleted, duplicated or
   have silence inserted; tempo, signatures, sections, automation and notes ripple with it.
 
@@ -2199,20 +2230,18 @@ for; how it hears stays a setting (*Recording*).
     a *Reset* beside it (`⌘R`). The sections are the window's alone: `settings.toml` stays
     flat, in the order it was written in.
   - *Audio* is this machine's (`settings.json`, never `settings.toml` or the project).
-    First **Now**, which only tells and is read again while the place shows: what plays
-    (device, rate, outputs, buffer), the load and the xruns, what is recorded from (device,
-    rate, inputs, level, the round trip once measured) and the window's own cost
-    (`ui … ms` a frame, `start … ms`). The status line has the short of it, and a click
-    there comes here (§3). Then **Devices**: the
-    output device, the input device, the sample rate, the buffer size, the measured
-    round-trip latency with *Measure*, and the MIDI inputs and outputs, which are listed
-    and not chosen (a track takes every port, or the one its input menu names). Under
-    the output device is what the status line says of a device that is not the one
-    chosen; under the input device, that it is not connected. A click or Enter on a value opens a list under it
+    A row a device, with what it does now (`#audioset`): the **Output** and the **Input**,
+    each naming the device *System default* is, its rate and channels, a meter a channel,
+    *Test sound* and *Check the levels*, and, when it is not there, what is used until it
+    is back; the sample rate. Then what a **buffer size** costs: a button a size, the
+    delay from playing to hearing, the load and the dropouts. Then the **round trip**,
+    measured or as the devices report, with *Measure*, rendering ahead, and the MIDI
+    inputs and outputs, which are listed and not chosen (a track takes every port, or the
+    one its input menu names). A click or Enter on a value opens a list under it
     (`↑` `↓`, Enter, a click; Escape closes it), which is the list the palette gives for
-    the line's command, written small beside its name (`audio.choose_output`,
-    `audio.choose_input`, `audio.set_rate`, `audio.set_buffer`, `audio.measure_latency`),
-    and choosing runs that command: there is one way of opening a device. *Reset* puts
+    the line's command, written small beside its name while the row is under the pointer or
+    highlighted, as in every place (`audio.choose_output`, `audio.choose_input`,
+    `audio.set_rate`, `audio.set_buffer`, `audio.measure_latency`), and choosing runs that command: there is one way of opening a device. `⌘R` puts
     back the system's default or the device's own. What the status line says of it (a
     device that would not open, the latency measured) is said at the window's foot too.
     `audio.panel` (*Audio devices…*) opens the window here; the lower zone has no Audio

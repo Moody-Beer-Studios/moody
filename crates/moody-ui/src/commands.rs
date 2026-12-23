@@ -382,6 +382,11 @@ pub(crate) const COMMANDS: &[Command] = &[
         params: PROPERTIES_PARAMS,
         listed: true,
     },
+    command(
+        crate::tomidi::OPEN,
+        "Notes to MIDI…",
+        "audio to midi, convert, melody, chords, transcribe, hum, sing to midi, listen for notes",
+    ),
     Command {
         id: MIXER_SHOWS,
         title: "Mixer shows",

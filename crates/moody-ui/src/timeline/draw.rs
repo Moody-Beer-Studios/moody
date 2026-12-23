@@ -3,7 +3,7 @@
 
 use super::wave::thin_clicks;
 use super::{Frame, Pointed, Press, Zone, zone_rect};
-use crate::app::App;
+use crate::app::{App, InputChoice};
 use crate::kit::font;
 use crate::takes::{Canvas, Row};
 use crate::theme::{ITEM_R, ITEM_STRIP, ITEM_STRIP_FROM, tint};
@@ -152,8 +152,6 @@ impl App {
         self.draw_playhead(&d);
         self.draw_borders(&d);
         self.draw_pinned(painter, f);
-        // The edge is the foot's last points too: the foot is not lit under it.
-        self.draw_foot(painter, f.hover.filter(|p| !self.edge_at(lanes, *p)));
         self.draw_header_edge(painter, f);
         self.draw_input_menu(&d);
     }
@@ -698,6 +696,12 @@ impl App {
                 0.0 => label,
                 st => format!("{label} · {st:+.2} st"),
             };
+            // What it is stretched as, where that is heard and is not the usual.
+            let stretched = (!item.warp.is_empty() && !item.varispeed) || item.transpose != 0.0;
+            let label = match self.stretched_as(item) {
+                Some(mode) if stretched && !mode.is_general() => format!("{label} · {}", mode.name()),
+                _ => label,
+            };
             // Its sung notes changed (16a): said, as warped is.
             let label = if item.pitch.is_empty() { label } else { format!("{label} · tuned") };
             let label = label.trim_start_matches(" · ").to_string();
@@ -851,30 +855,56 @@ impl App {
             .line_segment([pos2(rect.left(), lanes.top()), pos2(rect.right(), lanes.top())], Stroke::new(1.0, self.theme.line));
     }
 
-    /// The menu of inputs, over everything else.
+    /// The menu of inputs, over everything else: a menu as the others, what the track has
+    /// ticked at its right.
     fn draw_input_menu(&self, d: &Paint) {
-        let painter = d.painter;
-        let menu = self.input_menu_rows(d.f.rect);
-        if let (Some(open), Some((first, _)), Some((last, _))) = (&self.input_menu, menu.first(), menu.last()) {
-            let track = self.session.project().track(open.track);
-            let current = track.map(App::input_now);
-            let frame = Rect::from_min_max(first.min, last.max).expand(3.0);
-            crate::kit::menu::frame(painter, &self.theme, frame);
-            for (row, input) in &menu {
-                if d.f.hover.is_some_and(|p| row.contains(p)) {
-                    crate::kit::menu::lit(painter, &self.theme, *row);
+        use crate::kit::menu;
+        let (painter, t) = (d.painter, &self.theme);
+        let rows = self.input_menu_rows(d.f.rect);
+        let (Some(open), Some((first, _)), Some((last, _))) = (&self.input_menu, rows.first(), rows.last()) else { return };
+        let track = self.session.project().track(open.track);
+        let current = track.map(App::input_now);
+        menu::frame(painter, t, Rect::from_min_max(first.min, last.max).expand2(egui::vec2(0.0, menu::PAD)));
+        for (row, input) in &rows {
+            let (left, right) = (row.left() + menu::TEXT_PAD, row.right() - menu::TEXT_PAD);
+            let at_end = |says: &str| {
+                let font = FontId::monospace(menu::KEY_FONT);
+                painter.text(pos2(right, row.center().y), Align2::RIGHT_CENTER, says, font, t.faint)
+            };
+            match input {
+                InputChoice::Heading(says) => {
+                    menu::heading(painter, t, *row, says);
+                    continue;
                 }
-                let name = self.input_choice_label(input);
-                let now = current.as_ref() == Some(input) || track.is_some_and(|t| self.midi_menu_current(t, input));
-                let colour = if now { self.theme.accent } else { self.theme.text };
-                painter.text(
-                    pos2(row.left() + 8.0, row.center().y),
-                    Align2::LEFT_CENTER,
-                    name,
-                    FontId::proportional(11.0),
-                    colour,
-                );
+                InputChoice::Separator => {
+                    menu::separator(painter, t, *row);
+                    continue;
+                }
+                _ if d.f.hover.is_some_and(|p| row.contains(p)) => menu::lit(painter, t, *row),
+                _ => {}
             }
+            let font = FontId::proportional(menu::TITLE_FONT);
+            if let InputChoice::Away(why) = input {
+                let name = current.as_ref().map(|now| self.input_choice_label(now)).unwrap_or_default();
+                let drawn = painter.text(pos2(left, row.center().y), Align2::LEFT_CENTER, name, font, t.armed);
+                let y = drawn.center().y.round() + 0.5;
+                painter.line_segment([pos2(drawn.left(), y), pos2(drawn.right(), y)], Stroke::new(1.0, t.armed));
+                at_end(match why {
+                    crate::inputs::Away::Channel { .. } => "not on this device ✓",
+                    crate::inputs::Away::Shut(_) => "not available ✓",
+                    _ => "not connected ✓",
+                });
+                continue;
+            }
+            let now = current.as_ref() == Some(input) || track.is_some_and(|t| self.midi_menu_current(t, input));
+            let note = match input {
+                InputChoice::Device(_, inputs) => crate::inputs::count(*inputs),
+                _ if now => "✓".into(),
+                _ => String::new(),
+            };
+            let room = at_end(&note).left() - 8.0 - left;
+            let name = crate::scroll::fitted(painter, self.input_choice_label(input), font, t.text, room);
+            painter.galley(pos2(left, row.center().y - name.size().y * 0.5), name, t.text);
         }
     }
 }

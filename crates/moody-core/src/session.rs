@@ -5,7 +5,7 @@
 use crate::Error;
 use crate::actions::{self, ActionDef, Run};
 use crate::args::Args;
-use moody_analysis::{Analysis, Pitch, Sung};
+use moody_analysis::{Analysis, Pitch, Played, Sung};
 use moody_model::{FxId, Item, ItemId, Lane, LaneId, Op, Project, SetId, SourceId, Track, TrackId};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -277,6 +277,8 @@ pub struct Session {
     /// once its analysis is there too, as the Pitch view finds them.
     pitch: HashMap<SourceId, Arc<Pitch>>,
     sung: HashMap<SourceId, Arc<Sung>>,
+    /// The notes the network heard in each source it was asked of (`tomidi`).
+    played: HashMap<SourceId, Arc<Played>>,
     /// The project's conversations (O-1), and who writes in this session.
     comments: moody_model::Comments,
     author: Author,
@@ -324,6 +326,8 @@ pub struct Txn<'a> {
     pub analysis: &'a HashMap<SourceId, Arc<Analysis>>,
     /// The sources whose notes are found so far, which the pitch actions read.
     pub sung: &'a HashMap<SourceId, Arc<Sung>>,
+    /// The sources whose notes played together are found so far.
+    pub played: &'a HashMap<SourceId, Arc<Played>>,
     inverses: Vec<Op>,
     /// The edits that were applied, in order.
     forwards: Vec<Op>,
@@ -341,7 +345,15 @@ impl Txn<'_> {
         self.project
     }
 
-    pub fn apply(&mut self, op: Op) -> Result<(), Error> {
+    pub fn apply(&mut self, mut op: Op) -> Result<(), Error> {
+        // An item stretched for the first time takes the newest stretching, whichever was the
+        // newest when it was made.
+        if let Op::SetItem(item) = &mut op
+            && item.is_stretched()
+            && self.project.item(item.id).is_some_and(|was| !was.item.is_stretched())
+        {
+            item.stretch_version = moody_model::stretching::newest();
+        }
         let forward = op.clone();
         self.inverses.push(op.apply(self.project)?);
         self.forwards.push(forward);
@@ -537,6 +549,7 @@ impl Session {
             analysis: HashMap::new(),
             pitch: HashMap::new(),
             sung: HashMap::new(),
+            played: HashMap::new(),
             comments: moody_model::Comments::default(),
             author: Author { id: moody_model::AuthorId::new(), name: String::new() },
             comment_lines: Vec::new(),
@@ -565,6 +578,7 @@ impl Session {
         fork.analysis = self.analysis.clone();
         fork.pitch = self.pitch.clone();
         fork.sung = self.sung.clone();
+        fork.played = self.played.clone();
         fork.comments = self.comments.clone();
         fork.author = self.author.clone();
         fork
@@ -592,6 +606,23 @@ impl Session {
     /// A source's pitch with the notes found in it: once its pitch and its analysis are in.
     pub fn sung(&self, source: SourceId) -> Option<&Arc<Sung>> {
         self.sung.get(&source)
+    }
+
+    pub(crate) fn all_sung(&self) -> &HashMap<SourceId, Arc<Sung>> {
+        &self.sung
+    }
+
+    /// Takes in the notes the frontend found played together in a source. Not an edit either.
+    pub fn set_played(&mut self, source: SourceId, played: Arc<Played>) {
+        self.played.insert(source, played);
+    }
+
+    pub fn played(&self, source: SourceId) -> Option<&Arc<Played>> {
+        self.played.get(&source)
+    }
+
+    pub(crate) fn all_played(&self) -> &HashMap<SourceId, Arc<Played>> {
+        &self.played
     }
 
     fn find_notes(&mut self, source: SourceId) {
@@ -906,6 +937,7 @@ impl Session {
             control_clip: &mut self.control_clip,
             analysis: &self.analysis,
             sung: &self.sung,
+            played: &self.played,
             inverses: Vec::new(),
             forwards: Vec::new(),
             reach: None,

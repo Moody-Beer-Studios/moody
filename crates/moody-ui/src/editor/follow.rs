@@ -169,7 +169,8 @@ impl App {
     fn follow_layout_in(&self, zone: Rect, item: &Item) -> FollowLayout {
         let follow = item.follow.clone().expect("a part follows");
         let inner = panel::inner(zone);
-        let line = panel::line(zone);
+        let parts = self.line_of(Lower::Editor, zone);
+        let line = parts.own;
         let top = line.top() + 1.0;
         let button = |x: f32, w: f32| Rect::from_min_size(pos2(x, top), vec2(w, panel::BUTTON_H));
         let mut x = line.left() + 200.0;
@@ -231,8 +232,8 @@ impl App {
         FollowLayout {
             zone,
             grip: self.grip_of(Lower::Editor, zone),
-            window: panel::window_rect(line),
-            close: panel::close_rect(line),
+            window: parts.window,
+            close: parts.close,
             item: item.id,
             follow_view,
             grid_view,
@@ -263,7 +264,7 @@ impl App {
         let layout = self.follow_layout_in(zone, &item);
         self.draw_follow(painter, &layout, &item, over);
         let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
-        self.line_end_tips(&pointer, Lower::Editor, layout.close);
+        self.line_button_tips(&pointer, Lower::Editor, layout.window, layout.close);
     }
 
     fn follow_pointer(&mut self, ui: &mut egui::Ui, zone: Rect, item: &Item) -> Option<Pos2> {
@@ -280,7 +281,7 @@ impl App {
         let layout = self.follow_layout_in(zone, item);
         if let Some(p) = pointer.press()
             && !self.press_zone_grip(layout.grip, p, now)
-            && !self.press_panel_close(Lower::Editor, layout.close, p)
+            && !self.press_line_buttons(Lower::Editor, layout.window, layout.close, p)
         {
             self.follow_press(p, &layout, item, pointer.mods.shift, now);
         }
@@ -463,14 +464,7 @@ impl App {
         panel::draw_ground(painter, t, zone, self.zone.grip.held());
         let line = panel::line(zone);
         panel::draw_line_ground(painter, t, zone, line);
-        panel::draw_line_ends(
-            painter,
-            t,
-            layout.close,
-            hover,
-            self.out.of(Lower::Editor).is_some(),
-            self.cross_shown(Lower::Editor),
-        );
+        panel::draw_line_buttons(painter, t, layout.window, layout.close, hover, self.out.of(Lower::Editor).is_some());
         let follow = item.follow.as_ref().expect("a part follows");
         let state = |r: Rect| State::at(r, hover, false);
         let small = FontId::proportional(10.0);
@@ -478,7 +472,8 @@ impl App {
         // The line: what it is, then its buttons.
         let name = item.name.clone().unwrap_or_else(|| "Drums".into());
         let galley = crate::scroll::fitted(painter, format!("{name} · follow"), body.clone(), t.text, 190.0);
-        painter.galley(pos2(line.left(), line.center().y - galley.size().y * 0.5), galley, t.text);
+        let left = self.line_of(Lower::Editor, zone).own.left();
+        painter.galley(pos2(left, line.center().y - galley.size().y * 0.5), galley, t.text);
         kit::button::group(painter, t, layout.follow_view, layout.grid_view);
         kit::button::grouped(painter, t, layout.follow_view, "Follow", state(layout.follow_view), true);
         kit::button::grouped(painter, t, layout.grid_view, "Drum grid", state(layout.grid_view), false);

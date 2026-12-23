@@ -725,9 +725,9 @@ impl App {
         if !drums {
             wanted.push(("key".into(), 118.0));
         }
-        wanted.push(("channel".into(), 92.0));
+        wanted.push(("channel".into(), 100.0));
         // As wide as what it says: the font's average letter is a little over half its size.
-        let says = format!("Grid: {}", self.editor_grid_text()).chars().count() as f32;
+        let says = format!("Grid: {} ▾", self.editor_grid_text()).chars().count() as f32;
         wanted.push(("snap".into(), (says * crate::kit::button::TEXT_BUTTON_FONT * 0.58 + 16.0).ceil()));
         wanted.push(("quantize".into(), 62.0));
         wanted.extend(STRENGTHS.iter().map(|s| (format!("strength:{s}"), 36.0)));
@@ -767,7 +767,8 @@ impl App {
         let whole = inner;
         let inner =
             if pads_view { Rect::from_min_max(pos2(inner.left() + trackpad::COLUMN, inner.top()), inner.max) } else { inner };
-        let head = panel::line(zone);
+        let parts = self.line_of(Lower::Editor, zone);
+        let head = parts.own;
         let keys_w = if drums { NAMES_W } else { KEYS_W };
         let body_top = panel::bar_bottom(head) + GAP;
         let left = inner.left() + keys_w;
@@ -795,8 +796,8 @@ impl App {
         let mut out = EditorLayout {
             zone,
             grip,
-            window: panel::window_rect(head),
-            close: panel::close_rect(head),
+            window: parts.window,
+            close: parts.close,
             item: target.as_ref().map(|i| i.id),
             drums,
             follow_view: None,
@@ -1005,7 +1006,7 @@ impl App {
         self.draw_editor(painter, &layout, pointed);
         // Asked again for the tooltips of the line's ends: the press was given out above.
         let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
-        self.line_end_tips(&pointer, crate::panel::Lower::Editor, layout.close);
+        self.line_button_tips(&pointer, crate::panel::Lower::Editor, layout.window, layout.close);
     }
 
     /// The view pages to the playhead as the timeline's does, and never glides: while

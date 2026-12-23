@@ -74,9 +74,9 @@ left and the row's top.
   with the view's sizes (`viewfile.rs`, `header_w` in `.moody/view.json`). The last 4 points of the headers
   (`EDGE`) are its grip: a drag sets it, Escape puts it back, a double click gives 248; the pointer is the
   column one and the edge is lit in the accent. Since 2026-12-16 the grip is as high as the timeline: beside
-  the ruler and the global lanes' labels, the tracks, the empty space under the last of them and the foot, and
-  it is lit over that whole height; it is first in `PRESS_ORDER`, so within its 4 points it wins over the foot,
-  the lanes' labels and the Tempo lane's lower edge. Take rows, automation rows, the global lanes' labels, the foot
+  the ruler and the global lanes' labels, the tracks, the empty space under the last of them and the pinned rows, and
+  it is lit over that whole height; it is first in `PRESS_ORDER`, so within its 4 points it wins over
+  the lanes' labels and the Tempo lane's lower edge. Take rows, automation rows, the global lanes' labels
   and the input menu follow it. A dragged width is taken at the start of the next frame (`header_w_dragged`):
   the frame's rects are made before the pointer is read, and a width changed in between drew the headers a
   step against the drag.
@@ -119,7 +119,7 @@ Every line is in `gestures/headers.rs`: the places `FX`, `IO`, `LEVEL`, `CLIP`, 
 - The fx list has the same switch at the end of its heading (`button::chain_switch`: *chain on*, *all
   bypassed*; `FxListLayout::chain`, place `FXLIST_CHAIN`). Its lines are at half strength while the chain is
   off or the track frozen; a frozen track's list says so in two lines at its top (`FxListLayout::frozen`) and
-  has no *Add fx*. Its heading is *name · fx*. An fx and a send stand on a ground of their own (`menu::rest`).
+  has no *Add fx*. Its heading is *name · fx*. An fx and a send stand on a ground of their own (`menu::thing`).
 
 ### The monitor button
 
@@ -200,10 +200,10 @@ In the header:
 ### The io list (`iolist.rs`)
 
 - Hangs under the io button, 280 wide, as the fx list does (`fxlist::Hung`, shared): the button again, Escape
-  or a press beside it closes it, and only one of the two lists is open. Lines of 24; a column of 44 for the
-  words *In*, *Gets*, *Sends*, *Out*; heading *name · io*.
+  or a press beside it closes it, and only one of the two lists is open. Lines of 28, 3 apart and 4 more between
+  the parts (`menu::LIST_*`); a column of 50 for the words *In*, *Gets*, *Sends*, *Out*; heading *name · I/O*.
 - **In**: the input, red and marked *· armed* while armed. A click opens the choice under it, in the list
-  (lines of 20, the input it has in the accent and ticked; `App::io_inputs`, the header menu's audio inputs or
+  (lines of 28, each with the input's icon, the input it has in the accent and ticked; `App::io_inputs`, the header menu's audio inputs or
   a MIDI track's ports); a line gives that input (`App::give_input`), selects the track and closes the list.
   Not on a click track.
 - **Gets**: the tracks that send to it by sends that are on, in green; only while there are any.
@@ -483,7 +483,7 @@ no gesture changed: every zone of an item and of a folder's block is where it wa
   lanes' left while the item's start is out of sight), cut with "…" 6 short of its right; under 10 of room no
   name. It is drawn at any width. A piece of a track with takes has the strip without a name, as it had none before
   (every piece would say its file's); what was done to it is still said there. What was appended stays (*· offline*, *· frozen*, *· reversed*,
-  *· rendered*, *· ×1.02*, *· varispeed*, *· +2.00 st*, *· tuned*). The waveform, the notes, the transients, the
+  *· rendered*, *· ×1.02*, *· varispeed*, *· voice*, *· +2.00 st*, *· tuned*). The waveform, the notes, the transients, the
   warp markers and the gain line are drawn in what is left under the strip; the fades, the zones and the lit
   handle keep the whole item, as the gestures do.
 - **A row over 30 and under 40** keeps the name it had: in an item wider than 48, on a backing over the
@@ -525,7 +525,7 @@ no gesture changed: every zone of an item and of a folder's block is where it wa
 - The rig asserts (`window::headers`): the line of a lit M under the pointer starts at the rect's first pixel
   and nothing is drawn outside it that is not there at rest; the tip of M through a press and gone in a swipe;
   the edge taken hold of beside the ruler, the Tempo lane, its lower edge, a track, under the last track and
-  beside the foot, with Escape and the double click. (`window::topbar`): the comments button's tip through a
+  at the lanes' end, with Escape and the double click. (`window::topbar`): the comments button's tip through a
   press, changing what it says.
 
 ### No input (2026-12-16)
@@ -571,8 +571,7 @@ Beer: "Maybe the master and monitor tracks should now also show up in the tracks
 like them to be just like in the mixer: at the bottom (end of the list) and the other tracks scroll beneath
 them."
 
-- **Where**: two rows at the end of the timeline's track area, the master's then the monitor's, over the foot
-  (the hidden tracks' count) when there is one. They do not scroll: the lanes and the headers end at the line
+- **Where**: two rows at the end of the timeline's track area, the master's then the monitor's. They do not scroll: the lanes and the headers end at the line
   above them (1 point, the window's `line`), the tracks are cut off there, and the scroll's range is the
   tracks' height against what is left, so the last track comes clear of them. The wheel over them scrolls the
   tracks.
@@ -586,9 +585,9 @@ them."
 - **Hidden** each on its own (2026-12-21, Beer): *Hide master track* and *Hide monitor track* at the end of the
   menu a right click on the row opens (the master's from its strip in the mixer too, *Show* while it is
   hidden), or their eyes at the end of the track list. It is `track.toggle_hidden` with `master` or `monitor`
-  for the track, view state in `View::master_hidden` and `monitor_hidden`. The foot counts them in *n hidden*
-  and its click, or ⌃0, shows them again; sets and *Show only* leave them alone. The mixer's strips stay. With
-  the monitor muted out of sight the foot says *monitor muted*.
+  for the track, view state in `View::master_hidden` and `monitor_hidden`. Their eyes, *All* there, or ⌃0,
+  show them again; sets and *Show only* leave them alone. The mixer's strips stay. With
+  the monitor muted out of sight the status line says *monitor muted*.
 - **A row is a header in the tracks' columns** (`header_layout` gives them), as wide as the headers and
   following their width: the name in the bold, where a track's is, with the room of the letters it lacks; the
   level block in the tracks' level column; line 2 from where a track's begins. The ground is a folder's
@@ -645,10 +644,8 @@ them."
   once lit; the page's has neither.
 - The thin meter's one rail of 5 stands on a half point (1.5 from the inside's left), as the page's does; all
   else is on whole points.
-- The header's menu is the app's, with all its lines; the Proposal's has the one line that freezes, with a
+- The header's menu is the app's, with all its lines, under the Proposal's heading (the track's name); the Proposal's has the one line that freezes, with a
   snowflake before its words. The app's menus have no drawings.
-- The io list's heading keeps the app's small dim letters, as the fx list's; the Proposal's is 12 points, bold,
-  in the text's colour.
 - A click track has no io list, so its format is in the palette and the menu bar alone (`track.set_format`).
 - A track frozen with its folder has no mark of it in its header but the missing R, the dim rack and the grey
   dot, as the Proposal; its items and its menu's line say it.

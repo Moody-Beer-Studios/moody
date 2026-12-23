@@ -22,7 +22,7 @@ use crate::recorder::{LiveTake, Recorder, Take, TakeSpec};
 use crate::sim::{self, Drive, SimDevice, SimSpec};
 use moody_dsp::fx::Fx;
 use moody_dsp::resample::Quality;
-use moody_model::{FxId, FxSlot, LaneId, Project, TrackId};
+use moody_model::{FxId, FxSlot, ItemId, LaneId, Project, StretchMode, TrackId};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -314,6 +314,9 @@ impl Engine {
     }
 
     fn compile_plan(&mut self, rate: f64) -> Arc<Plan> {
+        if let Some(doc) = &self.doc {
+            self.kernels.let_go_of_gone(&doc.project);
+        }
         Arc::new(match &self.doc {
             Some(doc) => compile_metered(
                 &doc.project,
@@ -487,6 +490,12 @@ impl Engine {
     /// that hears a warped item at once, plan where they compile.
     pub fn plan_in_background(&mut self) {
         self.kernels.plan_in_background();
+    }
+
+    /// What an item is heard stretched as: what Moody chose where it is left to choose. None
+    /// before that is known.
+    pub fn stretched_as(&self, item: ItemId) -> Option<StretchMode> {
+        self.kernels.stretched_as(item)
     }
 
     /// Whether a stretch is being planned (`plan_in_background`): `tick` should be called
@@ -844,6 +853,15 @@ impl Engine {
         self.input_wanted && self.input().is_none() && !pending
     }
 
+    /// Whether another input stands in for the one chosen while that one is there again. A
+    /// recording keeps the input it began with.
+    fn input_chosen_is_back(&self) -> bool {
+        let Some(chosen) = self.choice.input.as_ref().filter(|_| self.input_wanted && !self.recording) else { return false };
+        self.refused_input.as_ref() != Some(chosen)
+            && self.input().is_some_and(|(name, ..)| name != chosen)
+            && self.devices().is_some_and(|list| list.inputs.iter().any(|d| d.name == *chosen))
+    }
+
     /// The devices there are, as last listed. Real devices are listed on their thread,
     /// once a second while one is wanted; `refresh_devices` asks now.
     pub fn devices(&self) -> Option<DeviceList> {
@@ -901,6 +919,11 @@ impl Engine {
     /// Why the output, or the input, is not the device chosen, while it is not.
     pub fn fallback(&self) -> Option<&str> {
         self.fallback.as_deref().or(self.input_fallback.as_deref())
+    }
+
+    /// Why the input is not the device chosen, while it is not.
+    pub fn input_fallback(&self) -> Option<&str> {
+        self.input_fallback.as_deref()
     }
 
     /// How many outputs the running device has.
@@ -1095,6 +1118,14 @@ impl Engine {
         } else if !self.running() && self.wanted && !self.opening() {
             // An open that failed: keep trying.
             self.retry_at = Some(Instant::now() + self.retry_delay());
+        }
+        if self.input_chosen_is_back() {
+            self.drop_input();
+            if self.open_input().is_err() {
+                self.input_retry_at = Some(Instant::now() + self.retry_delay());
+            } else if let Some((device, rate, channels)) = self.input() {
+                events.push(Event::InputOpened { device: device.into(), rate, channels });
+            }
         }
         if self.input_missing() {
             match self.input_retry_at {
@@ -1492,6 +1523,40 @@ impl Engine {
         self.recorder.as_ref().map(|r| r.take_peaks()).unwrap_or_default()
     }
 
+    /// The peak of each output of the running device since the last call, as it was handed
+    /// over: past the monitor section. Empty while none runs.
+    pub fn take_output_peaks(&self) -> Vec<f32> {
+        let channels = self.channels().filter(|_| self.running()).unwrap_or(0);
+        self.control.shared.take_output_peaks(channels as usize)
+    }
+
+    /// The round trip the open output and input report, in seconds: what recordings are
+    /// placed with until one is measured. None while either is closed or has not said yet.
+    pub fn reported_round_trip(&self) -> Option<f64> {
+        self.input().filter(|_| self.running())?;
+        Some(self.control.shared.output_latency()? + self.recorder.as_ref()?.latency()?)
+    }
+
+    /// Plays a soft tone on each output of the device in turn, or stops it. Refused while
+    /// recording, and without a device to play it.
+    pub fn test_sound(&mut self, on: bool) -> Result<(), Error> {
+        if on && self.recording {
+            return Err(Error("stop recording before playing the test sound".into()));
+        }
+        if on && !self.running() {
+            return Err(Error("there is no audio output".into()));
+        }
+        if self.control.send(Cmd::TestSound(on)) {
+            self.control.shared.set_testing(on);
+        }
+        Ok(())
+    }
+
+    /// Whether the test sound is playing.
+    pub fn testing_sound(&self) -> bool {
+        self.running() && self.control.shared.testing()
+    }
+
     /// The round trip to compensate for when placing recordings, in seconds: a measured
     /// one, or `None` for what the devices report.
     pub fn set_round_trip(&mut self, secs: Option<f64>) {
@@ -1592,6 +1657,10 @@ impl Engine {
     /// Starts writing the input to these files, from now. The transport is not touched.
     pub fn record(&mut self, takes: Vec<TakeSpec>) -> Result<(), Error> {
         self.open_input()?;
+        if self.testing_sound() {
+            // A microphone would hear it.
+            self.test_sound(false)?;
+        }
         let recorder = self.recorder.as_ref().ok_or_else(|| Error("the recorder could not be started".into()))?;
         recorder.start(takes, self.round_trip);
         if self.stepped() {

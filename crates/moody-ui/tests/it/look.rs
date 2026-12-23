@@ -365,33 +365,6 @@ fn automation_lanes_draw_under_their_track_beside_take_lanes() {
     assert!(head.automation.unwrap().right() < head.takes.unwrap().left(), "{head:?}");
 }
 
-#[test]
-fn the_foot_of_the_track_list_names_the_set_and_counts_what_is_hidden() {
-    let names = ["a", "b", "c", "d", "e", "f"];
-    let mut rig = Rig::with_tracks("look-hidden", &names);
-    let ids: Vec<_> = rig.tracks().iter().map(|t| t.id).collect();
-    for (n, title) in ["Drums", "Kick", "Snare", "Gtr L", "Gtr R", "Vox"].iter().enumerate() {
-        rig.on_track(n, "track.rename", serde_json::json!({ "name": title }));
-    }
-    let run = |rig: &mut Rig, tracks: &[usize], action: &str| {
-        rig.app.session_mut().view_mut().selection.tracks = tracks.iter().map(|n| ids[*n]).collect();
-        let args =
-            if action == "track.move_into" { serde_json::json!({ "parent": ids[0].to_string() }) } else { serde_json::json!({}) };
-        rig.app.session_mut().run(action, args).unwrap();
-    };
-    run(&mut rig, &[1, 2], "track.move_into");
-    rig.select_no_tracks();
-    rig.toggle_arm(5);
-    run(&mut rig, &[0, 3], "set.save");
-    run(&mut rig, &[2], "track.hide");
-    rig.frame(vec![], Modifiers::NONE);
-    let foot = rig.app.layout().foot.unwrap();
-    let near = Rect::from_min_max(foot.left_top() - vec2(0.0, 30.0), foot.right_bottom() + vec2(60.0, 0.0));
-    rig.look_at("foot", near);
-    // The set's name above, so that a long one cannot push the count out of sight.
-    assert_eq!(rig.texts_in(foot), ["Drums + Gtr L · changed", "3 hidden · 1 armed", "Show all"]);
-}
-
 /// A MIDI track with three takes chosen in turn, a note of the first held over the first
 /// cut, above an audio track chosen the same way (C-7); once in each theme.
 #[test]
@@ -934,6 +907,9 @@ fn the_modulation_effects_draw_their_sweeps_and_the_tremolo_its_bar() {
         ("tremolo", "mode=1", &["1/8 · 70 % · Harmonic", "1 bar"]),
     ];
     rig.open_mixer();
+    // Tall enough for a strip to show all five.
+    let top = rig.mixer().zone.top();
+    rig.drag(eframe::egui::pos2(700.0, top + 1.0), eframe::egui::pos2(700.0, top - 80.0), Modifiers::NONE);
     for (n, (kind, values, want)) in wants.into_iter().enumerate() {
         rig.on_track(0, "fx.add", serde_json::json!({ "kind": kind }));
         if !values.is_empty() {

@@ -186,30 +186,37 @@ impl App {
         self.session.project().props.tempo.clone()
     }
 
+    /// The first selected click region.
+    fn selected_click_region(&self) -> Option<ItemId> {
+        let selection = &self.session.view().selection.items;
+        let tracks = self.session.project().tracks_flat();
+        let mut items = tracks.iter().flat_map(|(t, _)| t.items());
+        items.find(|i| i.click_pattern().is_some() && selection.contains(&i.id)).map(|i| i.id)
+    }
+
     /// `click.panel` (the click's menu, the palette): shows the Editor on a click region's
     /// bars, or hides it when it shows them. The region is the first selected one, else the
     /// one under the cursor on the first click track, or that track's first, selected alone.
-    /// With no click it says how to get one.
+    /// With no click yet it adds one that is off, so that its bars can be set before it is heard.
     pub(crate) fn toggle_click_panel(&mut self) {
         if self.click_shown() {
             return self.toggle_editor();
         }
+        let none = !self.session.project().tracks_flat().iter().any(|(t, _)| t.is_click());
+        let selected = self.selected_click_region();
+        if none && selected.is_none() {
+            self.act("click.add_track", serde_json::Value::Null);
+            self.message = "added a click that is off: C turns it on".into();
+        }
         let cursor = self.cursor();
         let project = self.session.project();
         let tracks = project.tracks_flat();
-        let selection = &self.session.view().selection.items;
-        let selected =
-            tracks.iter().flat_map(|(t, _)| t.items()).find(|i| i.click_pattern().is_some() && selection.contains(&i.id));
-        let selected = selected.map(|i| i.id);
         let region = selected.or_else(|| {
             let (track, _) = tracks.iter().find(|(t, _)| t.is_click())?;
             let regions: Vec<&Item> = track.items().collect();
             regions.iter().find(|i| i.start <= cursor && cursor < i.end()).or(regions.first()).map(|i| i.id)
         });
-        let Some(id) = region else {
-            self.message = "there is no click yet: C adds a click track".into();
-            return;
-        };
+        let Some(id) = region else { return };
         if selected.is_none() {
             self.session.view_mut().selection.items = [id].into();
         }
@@ -218,12 +225,13 @@ impl App {
 
     fn click_layout_in(&self, zone: Rect) -> ClickLayout {
         let inner = panel::inner(zone);
-        let line = panel::line(zone);
+        let parts = self.line_of(Lower::Editor, zone);
+        let line = parts.own;
         let mut out = ClickLayout {
             zone,
             grip: self.grip_of(Lower::Editor, zone),
-            close: panel::close_rect(line),
-            window: panel::window_rect(line),
+            close: parts.close,
+            window: parts.window,
             sounds: Vec::new(),
             splits: Vec::new(),
             strip: Rect::from_min_max(pos2(inner.left(), panel::bar_bottom(line) + 8.0), inner.max),
@@ -311,7 +319,7 @@ impl App {
         self.draw_click(painter, &layout, over);
         // Asked again for the tooltips of the line's ends: the press was given out above.
         let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
-        self.line_end_tips(&pointer, Lower::Editor, layout.close);
+        self.line_button_tips(&pointer, Lower::Editor, layout.window, layout.close);
     }
 
     fn click_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) -> Option<Pos2> {
@@ -329,7 +337,7 @@ impl App {
         let layout = self.click_layout_in(zone);
         if let Some(p) = pointer.press()
             && !self.press_zone_grip(layout.grip, p, now)
-            && !self.press_panel_close(Lower::Editor, layout.close, p)
+            && !self.press_line_buttons(Lower::Editor, layout.window, layout.close, p)
         {
             self.click_press(p, &layout, now, command);
         }
@@ -558,18 +566,11 @@ impl App {
         panel::draw_ground(painter, t, zone, self.zone.grip.held());
         let line = panel::line(zone);
         panel::draw_line_ground(painter, t, zone, line);
-        panel::draw_line_ends(
-            painter,
-            t,
-            layout.close,
-            hover,
-            self.out.of(Lower::Editor).is_some(),
-            self.cross_shown(Lower::Editor),
-        );
+        panel::draw_line_buttons(painter, t, layout.window, layout.close, hover, self.out.of(Lower::Editor).is_some());
         let small = FontId::proportional(10.0);
         let body = FontId::proportional(11.0);
         let top = line.center().y;
-        let left = line.left();
+        let left = self.line_of(Lower::Editor, zone).own.left();
         let Some(region) = self.click_region() else { return };
         let Some(pattern) = region.click_pattern() else { return };
         let tempo = self.click_tempo();

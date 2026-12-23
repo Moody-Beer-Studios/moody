@@ -7,7 +7,7 @@ use super::{shoot, site};
 use crate::rig::*;
 use eframe::egui::{Key, Modifiers};
 use moody_dsp::fx::drums::Kit;
-use moody_dsp::fx::{BUILTINS, ParamDesc, Unit, delay};
+use moody_dsp::fx::{BUILTINS, ParamDesc, Unit, delay, newest};
 use moody_engine::render::{self, FileKind, Format, Job, Normalize, Planned, Range, Settings, Source as Of};
 use moody_engine::{Audio, Media, Rack, save_wav};
 use moody_model::board::{BOARD, Board, Cable, IN, Node, OUT};
@@ -193,14 +193,14 @@ fn plucked(secs: f64, notes: impl IntoIterator<Item = (f64, u8, f64, f32)>) -> V
 fn slot(name: &str, params: &[(&str, f64)]) -> FxSlot {
     let params = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
     let board = (name == BOARD).then(|| Box::new(rig_board()));
-    FxSlot { board, ..FxSlot::new(FxKind::Builtin { name: name.into(), params }) }
+    FxSlot { board, ..FxSlot::new(FxKind::Builtin { name: name.into(), version: newest(name), params }) }
 }
 
 /// A guitarist's board: a drive into an amp and a cab, split to a chorus and a delay, and mixed.
 fn rig_board() -> Board {
     let node = |id: u32, kind: &str, params: Params, x: f32, y: f32| {
         let params = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-        Node { id, kind: FxKind::Builtin { name: kind.into(), params }, on: true, x, y, file: None }
+        Node { id, kind: FxKind::Builtin { name: kind.into(), version: newest(kind), params }, on: true, x, y, file: None }
     };
     let nodes = vec![
         node(2, "overdrive", &[("drive", 35.0)], 16.0, 96.0),

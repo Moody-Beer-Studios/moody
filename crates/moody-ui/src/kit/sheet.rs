@@ -135,6 +135,9 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         button::head_input(p, &t, r, "7–8", state);
         rows.caption(r, caption);
     }
+    let r = small(at.x + 11.0 * STEP, at.y, button::head_input_width("7–8"), button::HEAD_H);
+    button::head_input_away(p, &t, r, "7–8", State::Rest);
+    rows.caption(r, "not there");
     for (n, (word, struck)) in [("read", false), ("touch", false), ("off", true)].into_iter().enumerate() {
         let r = small(at.x + (8.0 + n as f32 * 0.7) * STEP, at.y, button::head_word_width(word), button::HEAD_H);
         button::head_word(p, r, word, t.head_button(State::Rest, false, true), struck);
@@ -302,6 +305,11 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         button::letter(p, r, "F", Look::new(t.quiet_on(false), t.frozen));
         button::edge(p, r, button::LETTER_R, t.armed);
         rows.caption(r, "thawed");
+        for (n, (armed, caption)) in [(true, "no input"), (false, "unarmed")].into_iter().enumerate() {
+            let r = small(at.x + (10.5 + n as f32 * 0.75) * STEP, at.y + 4.0, w, h);
+            button::arm_away(p, &t, r, armed, State::Rest);
+            rows.caption(r, caption);
+        }
     }
 
     // Words on a panel's line.
@@ -431,6 +439,24 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         button::track_chip(p, &t, r, name, colour);
         rows.caption(r, caption);
         x += w + 40.0;
+    }
+
+    // The version a built-in plays, on a window bar's ground.
+    let at = rows.row("button::version", "kit/button.rs", 34.0);
+    p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 6.0), vec2(500.0, 30.0)), 0.0, t.line);
+    for (n, (number, older, open, state, caption)) in [
+        (2, false, false, State::Rest, "newest"),
+        (1, true, false, State::Rest, "older"),
+        (2, false, false, State::Hover, "hover"),
+        (1, true, true, State::Rest, "open"),
+        (12, false, false, State::Rest, "wide"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = small(at.x + n as f32 * STEP, at.y, button::version_width(number), button::VERSION_H);
+        button::version(p, &t, r, number, older, open, state);
+        rows.caption(r, caption);
     }
 
     // The pan knob: a header's size on a header's ground, then a strip's.
@@ -568,6 +594,13 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         meter::draw(p, r, &level, &t);
         rows.caption(r, caption);
     }
+    for (n, (full, hot, caption)) in
+        [(0.0, false, "across, silent"), (0.55, false, "playing"), (0.92, true, "a load too high")].into_iter().enumerate()
+    {
+        let r = small(at.x + 290.0 + n as f32 * 130.0, at.y + 18.0, 110.0, 5.0);
+        meter::across(p, &t, r, full, hot);
+        rows.caption(r, caption);
+    }
 
     // Values.
     let at = rows.row("value::labelled, typing", "kit/value.rs", 40.0);
@@ -602,10 +635,9 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         rows.caption(r, caption);
     }
     let r = small(at.x + 280.0, at.y - 1.0, 150.0, 24.0);
-    super::form::field_box(p, &t, r, false);
     let parts = [("Off", false), ("On", true), ("Auto", false)];
     for (n, (text, current)) in parts.into_iter().enumerate() {
-        super::form::choice(p, &t, small(r.left() + n as f32 * 50.0, r.top(), 50.0, 24.0), text, current);
+        super::form::choice(p, &t, small(r.left() + n as f32 * 50.0, r.top(), 47.0, 24.0), text, current, State::Rest);
     }
     rows.caption(r, "choices");
     let r = small(at.x + 440.0, at.y, 64.0, 22.0);
@@ -718,23 +750,48 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         y += h;
     }
 
-    // A header's list on its raised ground: things at rest, one under the pointer.
-    let at = rows.row("menu::raised, rest, raised_lit", "kit/menu.rs", 3.0 * menu::LINE_H + 2.0 * menu::PAD);
-    let frame = Rect::from_min_size(at, vec2(220.0, 3.0 * menu::LINE_H + 2.0 * menu::PAD));
-    menu::raised(p, &t, frame);
-    for (n, title) in ["Tape", "Delay", "Add fx"].into_iter().enumerate() {
-        let row = Rect::from_min_size(
-            pos2(frame.left(), frame.top() + menu::PAD + n as f32 * menu::LINE_H),
-            vec2(frame.width(), menu::LINE_H),
-        );
+    // A list that hangs from a header's button: its title, things at rest and under the
+    // pointer, a choice, and the line that adds one.
+    const LIST_ROW: f32 = menu::LIST_LINE_H + menu::LIST_GAP;
+    let h = 2.0 * menu::LIST_PAD + menu::LIST_HEAD_H + menu::LIST_HEAD_GAP + 4.0 * LIST_ROW;
+    let at = rows.row("menu::title, thing, choice, add", "kit/menu.rs", h);
+    let frame = Rect::from_min_size(at, vec2(240.0, h));
+    menu::frame(p, &t, frame);
+    let inside = frame.shrink(menu::LIST_PAD);
+    menu::title(p, &t, inside.with_max_y(inside.top() + menu::LIST_HEAD_H), "Vocal · fx");
+    for (n, title) in ["Tape", "Delay", "Reverb", "Add fx"].into_iter().enumerate() {
+        let top = inside.top() + menu::LIST_HEAD_H + menu::LIST_HEAD_GAP + n as f32 * LIST_ROW;
+        let row = Rect::from_min_size(pos2(inside.left(), top), vec2(inside.width(), menu::LIST_LINE_H));
         match n {
-            0 => menu::rest(p, &t, row),
-            1 => menu::raised_lit(p, &t, row),
-            _ => {}
+            0 | 1 => menu::thing(p, &t, row, n == 1),
+            2 => menu::choice(p, &t, row),
+            _ => {
+                menu::add(p, &t, row, title, false);
+                continue;
+            }
         }
-        p.text(pos2(row.left() + 14.0, row.center().y), Align2::LEFT_CENTER, title, FontId::proportional(12.0), t.text);
+        let at = pos2(row.left() + menu::LIST_SIDE, row.center().y);
+        p.text(at, Align2::LEFT_CENTER, title, FontId::proportional(12.0), t.text);
     }
-    rows.caption(frame, "at rest, under the pointer, a plain line");
+    rows.caption(frame, "at rest, under the pointer, a choice, one more");
+
+    // The versions of a built-in, the one that plays ticked and lit, and the words under them.
+    let h = 2.0 * menu::VERSION_H + menu::FOOT_H + 2.0 * menu::PAD;
+    let at = rows.row("menu::version, foot", "kit/menu.rs", h);
+    let frame = Rect::from_min_size(at, vec2(264.0, h));
+    menu::frame(p, &t, frame);
+    let versions = [
+        ("Version 2", "newest · Moody 0.3.0", "A smoother tail; Shape is new"),
+        ("Version 1", "Moody 0.1.0", "The first, which this song was made with, cut here"),
+    ];
+    for (n, (title, note, news)) in versions.into_iter().enumerate() {
+        let top = frame.top() + menu::PAD + n as f32 * menu::VERSION_H;
+        let row = Rect::from_min_size(pos2(frame.left(), top), vec2(frame.width(), menu::VERSION_H));
+        menu::version(p, &t, row, menu::VersionLine { title, note, news, ticked: n == 1 }, n == 1);
+    }
+    let foot = Rect::from_min_max(pos2(frame.left(), frame.bottom() - menu::PAD - menu::FOOT_H), frame.max);
+    menu::foot(p, &t, foot, "Heard at once: ↑ ↓ to compare while it plays");
+    rows.caption(frame, "the older one plays");
 
     // A line that opens a submenu, lit while it is open, and the submenu beside it.
     let at = rows.row("menu::more, a submenu beside its line", "kit/menu.rs", 3.0 * menu::LINE_H + 2.0 * menu::PAD);

@@ -31,7 +31,7 @@ fn plucks(secs: f64) -> Vec<f32> {
 
 pub(crate) fn fx(name: &str, params: &[(&str, f64)]) -> FxSlot {
     let params = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-    FxSlot::new(FxKind::Builtin { name: name.into(), params })
+    FxSlot::new(FxKind::Builtin { name: name.into(), version: 1, params })
 }
 
 /// Changes a track's properties as an edit by hand does, while the engine runs.
@@ -1057,6 +1057,119 @@ fn a_sung_phrase_and_plucks_transposed_keep_their_length_and_do_not_click() {
     }
 }
 
+#[test]
+fn a_low_string_stretched_keeps_each_stroke_and_rings_without_a_wobble() {
+    use std::f64::consts::TAU;
+    // A guitar's string tuned down to A (55 Hz), struck every 0.6 s while it still rings.
+    let (rate, every) = (RATE as f64, 0.6);
+    let string = |t: f64| (1..16).map(|h| (TAU * 55.0 * h as f64 * t).sin() / h as f64).sum::<f64>() * 0.25;
+    let x: Vec<f32> = (0..(3.6 * rate) as usize)
+        .map(|i| {
+            let since = (i as f64 / rate) % every;
+            (string(since) * (-since * 1.5).exp()) as f32
+        })
+        .collect();
+    hear("listen-stretch", "low string", &stereo(&x), RATE);
+    for r in [0.8, 1.25, 1.5] {
+        let secs = 3.6 * r;
+        let mut doc = Doc::of(x.clone());
+        let track = doc.track(None, true, |_| {});
+        let mut item = doc.project.track(track).unwrap().lanes[0].items[0].clone();
+        item.len = secs;
+        item.warp = Warp(vec![WarpMarker { at: 0.0, src: 0.0 }, WarpMarker { at: secs, src: 3.6 }]);
+        Op::SetItem(item).apply(&mut doc.project).unwrap();
+        let mut engine = doc.engine();
+        engine.play();
+        let heard = engine.advance_heard(secs);
+        hear("listen-stretch", &format!("low string x{r}"), &heard, RATE);
+        let y = mono(&heard);
+        for n in 1..5 {
+            let stroke = n as f64 * every;
+            // The stroke as it was, to the bit, within a quarter of a millisecond of its place.
+            let (from, to) = ((stroke * rate).round() as usize, (stroke * r * rate).round() as usize);
+            let off = |to: usize| (8..900).map(|i| (y[to + i] - x[from + i]).abs()).fold(0.0, f32::max);
+            let worst = (to - 12..=to + 12).map(off).fold(f32::INFINITY, f32::min);
+            assert!(worst < 1e-6, "x{r}, stroke {n}: {worst} off the string's own");
+            // What rings on after it is as loud as the string was at that time, period by
+            // period: two grains out of step would cancel, and swell again.
+            let period = |x: &[f32], t: f64| rms_db(&x[(t * rate) as usize..((t + 2.0 / 55.0) * rate) as usize]);
+            for k in 1..10 {
+                let t = stroke + every * (0.15 + 0.07 * k as f64);
+                let off = period(&y, t * r) - period(&x, t);
+                assert!(off.abs() < 1.5, "x{r}, {t:.2} s: {off:.1} dB off the string");
+            }
+        }
+    }
+}
+
+/// `x` in one item stretched to `r` times its length as `mode`, played.
+fn stretched(x: &[f32], r: f64, mode: StretchMode) -> Vec<f32> {
+    let secs = x.len() as f64 / RATE as f64;
+    let mut doc = Doc::of(x.to_vec());
+    let track = doc.track(None, true, |_| {});
+    let mut item = doc.project.track(track).unwrap().lanes[0].items[0].clone();
+    item.len = secs * r;
+    item.warp = Warp(vec![WarpMarker { at: 0.0, src: 0.0 }, WarpMarker { at: secs * r, src: secs }]);
+    item.stretch_mode = mode;
+    Op::SetItem(item).apply(&mut doc.project).unwrap();
+    let mut engine = doc.engine();
+    engine.play();
+    engine.advance_heard(secs * r)
+}
+
+#[test]
+fn a_held_chord_stretched_as_chords_and_a_sung_line_as_a_voice_ring_on_steadily() {
+    use std::f64::consts::TAU;
+    let rate = RATE as f64;
+    let notes = [110.0, 138.59, 164.81, 207.65];
+    // An A major seventh of plucked strings, struck twice.
+    let chord: Vec<f32> = (0..(4.0 * rate) as usize)
+        .map(|i| {
+            let since = (i as f64 / rate) % 2.0;
+            let string = |hz: f64| (1..10).map(|h| (TAU * hz * h as f64 * since).sin() / (h * h) as f64).sum::<f64>();
+            (notes.map(string).iter().sum::<f64>() * 0.12 * (-since * 0.8).exp()) as f32
+        })
+        .collect();
+    let line = sung(3.0, |t| 196.0 * 2f64.powf(0.35 * (TAU * 5.5 * t).sin() / 12.0));
+    hear("listen-stretch-as", "chord", &stereo(&chord), RATE);
+    hear("listen-stretch-as", "sung", &stereo(&line), RATE);
+    // How far a note's level strays from the source's, over 0.2 s at a time clear of the
+    // strokes: at its own pitch, as grains out of step shake each note while the whole
+    // stays about as loud; and the line's as a whole, as its pitch is never still.
+    let level = |x: &[f32], t: f64, hz: Option<f64>| {
+        let x = &x[(t * rate) as usize..][..(0.2 * rate) as usize];
+        let Some(hz) = hz else { return rms_db(x) };
+        let (mut re, mut im) = (0.0, 0.0);
+        for (i, v) in x.iter().enumerate() {
+            let hann = (0.5 - 0.5 * (TAU * i as f64 / x.len() as f64).cos()) * *v as f64;
+            let (s, c) = (TAU * hz * i as f64 / rate).sin_cos();
+            (re, im) = (re + hann * c, im + hann * s);
+        }
+        10.0 * (re * re + im * im).log10()
+    };
+    let r = 1.25;
+    let strays = |x: &[f32], y: &[f32], hz: Option<f64>, last: f64| {
+        let at = (0..).map(|n| 0.3 + n as f64 * 0.02).take_while(|t| *t < last).filter(|t| last < 3.0 || (t - 1.9).abs() > 0.4);
+        let off: Vec<f64> = at.map(|t| level(y, t * r, hz) - level(x, t, hz)).collect();
+        let mean = off.iter().sum::<f64>() / off.len() as f64;
+        (off.iter().map(|o| (o - mean).powi(2)).sum::<f64>() / off.len() as f64).sqrt()
+    };
+    let play = |name: &str, x: &[f32], mode: StretchMode| {
+        let heard = stretched(x, r, mode);
+        hear("listen-stretch-as", &format!("{name} x{r} {}", mode.name()), &heard, RATE);
+        mono(&heard)
+    };
+    let (general, chords) = (play("chord", &chord, StretchMode::General), play("chord", &chord, StretchMode::Chords));
+    for hz in notes {
+        let [own, grains] = [&chords, &general].map(|y| strays(&chord, y, Some(hz), 3.6));
+        println!("{hz} Hz strays {own:.2} dB as chords, {grains:.2} as general");
+        assert!(own < 0.5 && own < grains / 2.0, "{hz} Hz strays {own:.2} dB as chords, {grains:.2} as general");
+    }
+    play("sung", &line, StretchMode::General);
+    let own = strays(&line, &play("sung", &line, StretchMode::Voice), None, 2.6);
+    assert!(own < 0.5, "the line strays {own:.2} dB");
+}
+
 /// Notes of `hz` at `at` seconds, each dying away in a tenth of a second, in `secs`.
 fn notes_at(hz: f64, secs: f64, at: &[f64]) -> Vec<f32> {
     let rate = RATE as f64;
@@ -1380,7 +1493,14 @@ fn a_riff_and_strums_through_the_wah_the_octaver_and_the_synth() {
 /// A pedal board's node of `kind` with `params`.
 fn node(id: u32, kind: &str, params: &[(&str, f64)], x: f32) -> moody_model::board::Node {
     let params = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-    moody_model::board::Node { id, kind: FxKind::Builtin { name: kind.into(), params }, on: true, x, y: 0.0, file: None }
+    moody_model::board::Node {
+        id,
+        kind: FxKind::Builtin { name: kind.into(), version: 1, params },
+        on: true,
+        x,
+        y: 0.0,
+        file: None,
+    }
 }
 
 #[test]
@@ -1916,4 +2036,15 @@ fn a_click_sounded_from_the_window_is_heard_once_while_the_transport_stands() {
     let peak = heard.iter().fold(0.0f32, |m, x| m.max(x.abs()));
     assert!((peak - 0.55 * 0.6 * 0.501).abs() < 0.01, "{peak}");
     assert!(!engine.playing());
+}
+
+#[test]
+fn the_test_sound_of_the_audio_settings_comes_and_goes_without_a_click() {
+    let mut engine = Engine::simulated(moody_engine::Drive::Stepped);
+    engine.open().unwrap();
+    engine.test_sound(true).unwrap();
+    let heard = engine.advance_heard(2.0 * moody_engine::TEST_SECS + 0.2);
+    hear("test_sound", "left_then_right", &heard, RATE);
+    let click = splatter_db(&mono(&heard), RATE, ABOVE);
+    assert!(click < CLEAN, "{click:.1} dB above {ABOVE} Hz");
 }
