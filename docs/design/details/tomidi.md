@@ -15,7 +15,7 @@ Beer chose on 2026-12-22.
   Item menu and the palette (words: audio to midi, convert, melody, chords, transcribe, hum, sing to midi).
 - **A sheet** (a task window, 360 wide): *From Guitar Left · 152 notes, E2 to G4*, a picture of the notes, *It plays*
   (*One note at a time* · *Several at once*), then *Keep* (*Fewer · Normal · More*) for several or *Bends* (*Off* ·
-  *As pitch bend*) for one, *Velocity* (*From how loud* · *All 96*), a line on where the notes come from, *Cancel*
+  *As pitch bend*) for one, *Loudness* (*As played* · *All the same*), a line on where the notes come from, *Cancel*
   and *Make the MIDI item*.
 - **It starts on the one that fits**: how that is told is still to be found and measured (on GuitarSet, whose solos
   and accompaniments are the two cases). The user's choice stands.
@@ -26,8 +26,8 @@ Beer chose on 2026-12-22.
   moves and corrections made there come out as made. A note's pitch is its centre, rounded to the semitone (the
   corrected one where it was corrected); its start is where the note starts (an onset where there is one); its end
   where it ends. Unvoiced stretches give no notes.
-- **Velocity from how loud**: each note's level (the frames' level over the note, as `levels` measures) mapped so
-  that the loudest note of the item is about 120 and 30 dB under it about 20.
+- **Loudness as played**: each note's level (the frames' level over the note, as `levels` measures) mapped so
+  that the loudest note of the item is about 120 and 30 dB under it about 20. *All the same* is velocity 96.
 - **As pitch bend**: the pitch line within each note against its row, as pitch bend events at ±2 semitones (the
   item's bend range), thinned to changes over 3 cents; the scoop into a note and the vibrato come along.
 - **Make**: a new MIDI track under the audio's, named *Vocal take 3 notes*, in the audio track's colour, with no
