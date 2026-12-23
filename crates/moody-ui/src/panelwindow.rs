@@ -32,8 +32,8 @@ const MIN_W: f32 = 480.0;
 
 /// The windows that hold a panel: the mixer's, the Editor's, then the tasks'.
 pub(crate) const SLOTS: usize = 6;
-/// Those and the Comments window.
-const WINDOWS: usize = SLOTS + 1;
+/// Those, the Comments window and the sheet of *Notes to MIDI…*.
+const WINDOWS: usize = SLOTS + 2;
 /// The panels that can live in a window, in the order of their slots.
 const PANELS: [Lower; SLOTS] = [Lower::Mixer, Lower::Editor, Lower::Render, Lower::Media, Lower::Arrangement, Lower::History];
 
@@ -74,6 +74,8 @@ pub(crate) struct Out {
 pub(crate) enum Second {
     Panel(Lower),
     Comments,
+    /// The sheet of *Notes to MIDI…* (`tomidi.rs`).
+    ToMidi,
     /// A pedal board's window (`mixer/window.rs`), as a plug-in's editor has one.
     Board(FxId),
 }
@@ -84,6 +86,7 @@ impl Second {
         match self {
             Second::Panel(lower) => lower.slot().unwrap_or_default(),
             Second::Comments | Second::Board(_) => SLOTS,
+            Second::ToMidi => SLOTS + 1,
         }
     }
 }
@@ -104,6 +107,8 @@ pub(crate) struct Outs {
     pub(crate) comments: Option<Out>,
     /// It is to come to the front.
     pub(crate) raise_comments: bool,
+    /// So is the sheet of *Notes to MIDI…*.
+    pub(crate) raise_to_midi: bool,
     /// The panel whose window is to come to the front.
     pub(crate) raise: Option<Lower>,
     hands: [Hand; WINDOWS],
@@ -401,7 +406,26 @@ impl App {
                 ctx.show_viewport_immediate(id, builder, |ui, _| self.second_window(ui, Second::Comments));
             }
         }
+        self.tomidi_window_ui(ctx);
         self.board_windows_ui(ctx);
+    }
+
+    /// The sheet of *Notes to MIDI…* in its window: always as big, where the system puts it.
+    fn tomidi_window_ui(&mut self, ctx: &egui::Context) {
+        if !self.out.windows || !self.notes_to_midi_shown() {
+            return;
+        }
+        let bar_h = if self.title_bar { crate::titlebar::HEIGHT } else { 0.0 };
+        let builder = self
+            .dressed(egui::ViewportBuilder::default())
+            .with_title(crate::tomidi::TITLE)
+            .with_inner_size(crate::tomidi::SIZE + vec2(0.0, bar_h))
+            .with_resizable(false);
+        let id = egui::ViewportId::from_hash_of("notes to midi");
+        if std::mem::take(&mut self.out.raise_to_midi) {
+            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
+        }
+        ctx.show_viewport_immediate(id, builder, |ui, _| self.second_window(ui, Second::ToMidi));
     }
 
     /// The pedal boards' windows of their own, each named after its board and track.
@@ -497,6 +521,7 @@ impl App {
             let title = match window {
                 Second::Panel(lower) => title(lower).to_string(),
                 Second::Comments => "Comments".to_string(),
+                Second::ToMidi => crate::tomidi::TITLE.to_string(),
                 Second::Board(fx) => self.board_window_title(fx),
             };
             self.second_title_bar(ui, &title);
@@ -504,6 +529,7 @@ impl App {
         match window {
             Second::Panel(lower) => self.lower_panel(ui, lower),
             Second::Comments => self.comment_window(ui),
+            Second::ToMidi => self.tomidi_window(ui),
             Second::Board(fx) => self.board_window(ui, fx),
         }
         if self.context.is_some() && !had_menu {
@@ -525,6 +551,12 @@ impl App {
         let out = match window {
             Second::Panel(_) => &mut self.out.panels[slot],
             Second::Comments => &mut self.out.comments,
+            Second::ToMidi => {
+                if close {
+                    self.close_notes_to_midi();
+                }
+                return;
+            }
             Second::Board(fx) => {
                 if let (pos, Some(size)) = place {
                     self.out.board_places.insert(fx, (pos, size));

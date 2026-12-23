@@ -192,6 +192,8 @@ const FREE: &[&str] = &[
     // need not have.
     "pitch.stretch_note",
     "pitch.move_notes",
+    // Another item's notes, on a track of their own.
+    "item.make_notes_midi",
     "item.even_out_levels",
     "item.even_out_words",
     "item.rename",

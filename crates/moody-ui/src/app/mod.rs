@@ -686,6 +686,8 @@ pub struct App {
     pub(crate) status: egui::Rect,
     /// Whether the Properties window is open, and where it was drawn (`properties.rs`).
     pub(crate) properties: crate::properties::Properties,
+    /// The sheet of *Notes to MIDI…*, while it is open (`tomidi.rs`).
+    pub(crate) to_midi: Option<crate::tomidi::Sheet>,
     /// The list of a track's fx that its header's chip opens (`fxlist.rs`).
     pub(crate) fx_list: crate::fxlist::FxList,
     /// The field that asks what takes an fx's place (`replacelist.rs`), while it is open.
@@ -958,6 +960,7 @@ impl App {
             load_frames: std::env::var_os("MOODY_STARTUP").map(|_| LoadFrames::default()),
             status: egui::Rect::NOTHING,
             properties: Default::default(),
+            to_midi: None,
             status_audio: [None; 3],
             status_capture: None,
             status_dropouts: None,
@@ -1342,6 +1345,7 @@ impl App {
             self.message = note;
         }
         self.tick_pitch();
+        self.tick_to_midi();
         if self.analyser.waiting > 0 {
             ctx.request_repaint_after(Duration::from_millis(50));
         }
@@ -1688,6 +1692,7 @@ impl App {
         self.conversation_pointer();
         self.comment_list_pointer();
         self.properties_pointer();
+        self.tomidi_pointer();
         self.replace_window_pointer();
         self.version_list_pointer(ctx, None);
         self.fx_windows_pointer(ctx);
@@ -1762,6 +1767,7 @@ impl App {
         self.feedback_ui(ctx);
         self.updates_ui(ctx);
         self.properties_ui(ctx);
+        self.tomidi_ui(ctx);
         // A menu opened in a panel's window is drawn there.
         if self.out.menu_in.is_none() {
             self.context_ui(ctx);
