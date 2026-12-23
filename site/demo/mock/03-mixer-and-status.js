@@ -114,7 +114,6 @@ function render() {
   const sc = win.querySelector('.rows')?.scrollTop || 0;
   const toasts = [...win.querySelectorAll('.toast')];
   const rows = rowsShown(), h = rowH();
-  const hidden = T.filter(t => !isShown(t)).length;
   win.innerHTML = `<div class="titlebar"><span class="lights"><i></i><i></i><i></i></span>Idea 2026-11-17 21.06.10 — Moody</div>
     ${renderTop()}
     <div class="body">${renderLeft()}
@@ -122,7 +121,6 @@ function render() {
         ${globalsHTML()}
         <div class="rows" data-zone="arrange">${rowsHTML()}</div>
         ${pinnedHTML()}
-        ${hidden ? `<div class="foot" data-act="setall">${hidden} hidden${T.some(t => !isShown(t) && t.arm) ? ' · <span style="color:var(--armed)">armed</span>' : ''}${S.set ? ` · ${esc(S.set)}` : ''}<span class="r">Show all</span></div>` : ''}
         <div class="playhead"></div>
       </div>${renderSide()}</div>
     ${renderLower()}

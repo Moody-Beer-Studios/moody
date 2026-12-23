@@ -180,13 +180,12 @@ impl App {
         }
     }
 
-    /// Scrolls the timeline up or down so that the row from `top`, `h` high, is in sight
-    /// above the track list's foot, moving as little as it can: not at all when it is, and
+    /// Scrolls the timeline up or down so that the row from `top`, `h` high, is in sight,
+    /// moving as little as it can: not at all when it is, and
     /// to the row's top when it is taller than the room.
     pub(crate) fn reveal_row(&mut self, top: f32, h: f32) {
-        let room = self.view_h - self.foot_rect().map_or(0.0, |foot| foot.height());
-        if top + h > self.scroll_y + room {
-            self.scroll_y = top + h - room;
+        if top + h > self.scroll_y + self.view_h {
+            self.scroll_y = top + h - self.view_h;
         }
         self.scroll_y = self.scroll_y.min(top).max(0.0);
     }

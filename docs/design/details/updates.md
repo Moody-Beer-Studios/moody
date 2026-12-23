@@ -29,8 +29,10 @@ Decided 2026-12-18, as drawn; built in PR 314.
    body) and *Restart now* (lit). Esc or a press beside it folds it. *Restart now* is refused while
    recording, with the reason. (Beer, 2026-12-18: an icon, not a line of text.)
 5. **The swap**, at quit (whatever quits Moody: *Restart now*, ⌘Q, the window's close), after the project is saved.
-   Moody starts a small helper (the `moody` binary itself, `moody --apply-update <dir>`, copied to the cache
-   first so it does not replace the file it runs from), quits, and the helper waits for its process to end:
+   Moody starts a small helper (the `moody` binary itself, `moody --apply-update <file>`; on Windows and Linux
+   copied to the cache first, so it does not replace the file it runs from; on macOS run from inside the bundle,
+   as its signature is only valid there), waits until the helper says that it runs (otherwise Moody stays open
+   and the status line says why), quits, and the helper waits for its process to end:
    - **macOS**: the asset is `Moody-X-macos-universal.app.tar.gz` (the signed, notarised app). Unpacked next
      to the running bundle's folder, its code signature checked (`codesign --verify --deep --strict`), the
      old bundle renamed `Moody.app.previous` in the cache, the new one moved in, the quarantine attribute
@@ -108,9 +110,10 @@ differs from the words above, it says so here.
   `key.hex`, empty until `tools/update-key.sh` makes it, and then no update is installed), `release.rs`
   (`REPO`, the asset of each platform, `newest` over the releases list, drafts and those without a `.sig`
   passed over), `notes.rs` (the changelog's sections and the little Markdown), `state.rs` (`state.json`:
-  `last_check`, `skip`, `last_run`, the `ready` download, the `trial` of a version just installed),
-  `install.rs` (`classify` where this copy is and whether it can replace itself; `hand_over` copies the
-  binary to the cache as `helper` and starts `helper --apply-update FILE --into EXE --pid N [--restart]`;
+  `last_check`, `skip`, `last_run`, the `ready` download, the `trial` of a version just installed, why the last one `failed`, said at the next start),
+  `install.rs` (`classify` where this copy is and whether it can replace itself; `hand_over` starts the
+  helper, `--apply-update FILE --into EXE --pid N [--restart]`, and waits for its first line; `try_update`
+  does that without the window, for the release's build;
   `apply` per platform with the system's `tar`, no new crate; `go_back`), `lib.rs` (`look`, `fetch`,
   `on_start`, `started_fine`, `due`). `src/bin/moody-sign.rs` makes the key and signs the release's files.
   The cache folder is `~/Library/Caches/Moody/Update`, `%LOCALAPPDATA%\Moody\Cache\Update`,

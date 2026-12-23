@@ -45,6 +45,33 @@ update="dist/Moody-$version-macos-universal.app.tar.gz"
 make_update() {
     COPYFILE_DISABLE=1 tar -C "$work" -czf "$update" Moody.app
 }
+# An update as Restart now does it, by the app as it is signed: a copy of it replaces itself with
+# the update file. A signature that macOS refuses shows only here, not in a test of a plain build.
+try_update() {
+    local dir="$PWD/$work/try-update"
+    rm -rf "$dir"
+    mkdir -p "$dir/home" "$dir/apps"
+    ditto "$app" "$dir/apps/Moody.app"
+    # Tells the copy before from the one put in its place.
+    local before after
+    before=$(stat -f %i "$dir/apps/Moody.app")
+    cp "$update" "$dir/update.app.tar.gz"
+    HOME="$dir/home" "$dir/apps/Moody.app/Contents/MacOS/moody" --try-update "$dir/update.app.tar.gz"
+    for _ in $(seq 120); do
+        # The helper deletes the file when it is done.
+        [ -e "$dir/update.app.tar.gz" ] || break
+        sleep 0.5
+    done
+    cat "$dir/home/Library/Caches/Moody/Update/helper.log" || true
+    after=$(stat -f %i "$dir/apps/Moody.app")
+    if [ "$before" = "$after" ] || [ ! -d "$dir/apps/.Moody-previous.app" ]; then
+        echo "the app did not update itself" >&2
+        exit 1
+    fi
+    codesign --verify --deep --strict "$dir/apps/Moody.app"
+    echo "the app updated itself"
+    rm -rf "$dir"
+}
 make_dmg() {
     local staging="$work/dmg"
     rm -rf "$staging" "$dmg"
@@ -58,6 +85,7 @@ if [ -z "${APPLE_CERTIFICATE:-}" ]; then
     echo "no APPLE_CERTIFICATE: signing ad hoc, not notarising"
     codesign --force --sign - "$app"
     make_update
+    try_update
     make_dmg
     ls -l "$dmg" "$update"
     exit 0
@@ -111,6 +139,7 @@ ditto -c -k --keepParent "$app" "$work/Moody.zip"
 notarise "$work/Moody.zip"
 xcrun stapler staple "$app"
 make_update
+try_update
 
 # The .dmg around it, signed, notarised and stapled as well.
 make_dmg

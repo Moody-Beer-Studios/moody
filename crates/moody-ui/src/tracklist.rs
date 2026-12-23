@@ -1,8 +1,8 @@
 //! The track list in the left zone (the design page's `hiding`): the whole tree of tracks,
 //! hidden ones included, a place to see what is hidden and click it back. Each row has one
 //! eye, the existing hide; the visibility sets are chips at its top. The state and the
-//! actions are moody-core's (`visibility.rs`), so the timeline, the mixer and the foot under
-//! the headers show the same tracks. `⌃T` and the second button at the top bar's left edge
+//! actions are moody-core's (`visibility.rs`), so the timeline and the mixer show the
+//! same tracks. `⌃T` and the second button at the top bar's left edge
 //! show it in place of the inspector, or close the zone.
 
 use crate::app::App;
