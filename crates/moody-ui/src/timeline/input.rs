@@ -15,7 +15,7 @@ type PressZone = fn(&mut App, &Frame, Pos2) -> bool;
 
 /// Where a press goes: to the first of these that takes it, so that where zones overlap
 /// the earlier one wins. A new kind of press goes in here, in its place.
-const PRESS_ORDER: [PressZone; 18] = [
+const PRESS_ORDER: [PressZone; 19] = [
     // The headers' right edge, from the ruler to the timeline's end: over the lower edges and
     // the lanes' labels, and never in the lanes.
     App::press_header_edge,
@@ -40,6 +40,8 @@ const PRESS_ORDER: [PressZone; 18] = [
     App::press_range_pencil,
     // Lane rows (`takes.rs`).
     App::press_take_zone,
+    // The dot on a fade's curve or where a crossfade's meet, before what it lies on (`bend.rs`).
+    App::press_bend,
     // The cut between two pieces in the row of a track with takes, before their edges.
     App::press_cut,
     App::press_crossfade,
@@ -101,6 +103,7 @@ impl App {
         self.drag_block(p, snap);
         self.drag_crossfade(p, snap);
         self.drag_cut(p, snap);
+        self.drag_bend(p, mods.shift);
         self.drag_range(p, lanes, snap);
         self.drag_draw_midi(p, lanes, snap);
         self.drag_header(p, lanes, &f.rows);
@@ -212,6 +215,7 @@ impl App {
             }
             // The press selected the two pieces, and that is all a click on it does.
             Press::Cut { moved: false, .. } => self.does(Kind::Click),
+            Press::Bend { on, dot, moved: false, .. } => self.click_bend(on, &dot, now),
             // `⌥` alone, let go where it was pressed: the item is cut there; the later piece
             // stays selected.
             Press::Item { moved: false, cut: Some((at, items)), .. } => {
@@ -465,6 +469,8 @@ impl App {
             ctx.set_cursor_icon(CursorIcon::ResizeVertical);
         } else if level == Some(false) || bar {
             ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
+        } else if matches!(self.press, Press::Bend { .. }) || (matches!(self.press, Press::None) && f.hits.bend.is_some()) {
+            ctx.set_cursor_icon(CursorIcon::ResizeVertical);
         } else if let Some(zone) = z.x_zone {
             ctx.set_cursor_icon(if zone == XZone::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });
         } else if z.cut.is_some() {

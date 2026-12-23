@@ -96,6 +96,8 @@ const LOCKS: &[(&str, Lock)] = &[
     ("item.crossfade", Sel),
     ("crossfade.set_length", Sel),
     ("crossfade.set_shape", Sel),
+    ("crossfade.set_bend", Sel),
+    ("crossfade.adjust_bend", Sel),
     ("crossfade.set", Ids(&["earlier"])),
     ("lanes.activate", Ids(&["lane"])),
     ("lanes.choose", Ids(&["item"])),

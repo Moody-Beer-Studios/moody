@@ -9,26 +9,9 @@ use crate::gestures::{CMD, CTRL, SHIFT};
 use crate::gestures::{Kind, Place, lanes, takes};
 use eframe::egui::{Pos2, Rect};
 use moody_model::{Item, ItemId};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::collections::BTreeSet;
 
-/// Points of vertical drag per unit of bend.
-pub(super) const BEND_POINTS: f32 = 80.0;
-/// How far a fade handle must be pulled up or down before that bends the fade, so that
-/// a drag that means to set the length does not bend it by accident.
-const BEND_AFTER: f32 = 6.0;
-
-/// The bend a fade handle dragged `dy` points down (up is negative) stands for, from the
-/// `orig` bend it started with; `None` while the drag has not yet gone far enough up or
-/// down. Once it has, it stays on, even if the pointer comes back.
-pub(crate) fn fade_bend(bent: &mut bool, dy: f32, orig: f64) -> Option<f64> {
-    *bent |= dy.abs() > BEND_AFTER;
-    // Counted from where the threshold was passed, so the curve does not jump there.
-    let past = dy.signum() * (dy.abs() - BEND_AFTER).max(0.0);
-    bent.then(|| (orig + (-past / BEND_POINTS) as f64).clamp(-1.0, 1.0))
-}
-
-/// The arguments of a fade action: its length and, once there is one, the bend.
 /// The place of the gesture table that a zone of an item is.
 pub(super) fn item_place(zone: Zone) -> Place {
     match zone {
@@ -37,14 +20,6 @@ pub(super) fn item_place(zone: Zone) -> Place {
         Zone::FadeIn | Zone::FadeOut => lanes::FADE,
         Zone::Gain => lanes::GAIN,
     }
-}
-
-fn fade_args(seconds: f64, bend: Option<f64>) -> Value {
-    let mut args = json!({ "seconds": seconds });
-    if let Some(bend) = bend {
-        args["bend"] = json!(bend);
-    }
-    args
 }
 
 impl App {
@@ -165,7 +140,6 @@ impl App {
                 moved: false,
                 copy: mods.alt && hit.zone == Zone::Body,
                 cut,
-                bent: false,
                 release,
             };
         }
@@ -236,7 +210,7 @@ impl App {
     /// Turns the drag so far into the action it stands for, and previews that.
     pub(super) fn apply_drag(&mut self, p: Pos2, snap: bool, slip: bool) {
         let (pps, lanes) = (self.pps, self.lanes);
-        let Press::Item { zone, at, orig, moved, copy, bent, .. } = &mut self.press else { return };
+        let Press::Item { zone, at, orig, moved, copy, .. } = &mut self.press else { return };
         if !*moved && (p - *at).length() < 3.0 {
             return;
         }
@@ -245,7 +219,6 @@ impl App {
         let dt = (p.x - at.x) as f64 / pps;
         let dy = p.y - at.y;
         let press_y = at.y;
-        let bend = fade_bend(bent, dy, if zone == Zone::FadeIn { orig.fade_in.bend } else { orig.fade_out.bend });
         self.does_live(Kind::Drag, CMD | CTRL);
         match zone {
             Zone::Body if slip => self.preview("item.slip_by", json!({ "seconds": dt })),
@@ -267,8 +240,8 @@ impl App {
                 let end = self.place_near(orig.end() + dt, snap, &points);
                 self.preview("item.trim_by", json!({ "end": end - orig.end() }));
             }
-            Zone::FadeIn => self.preview("item.set_fade_in", fade_args((orig.fade_in.len + dt).max(0.0), bend)),
-            Zone::FadeOut => self.preview("item.set_fade_out", fade_args((orig.fade_out.len - dt).max(0.0), bend)),
+            Zone::FadeIn => self.preview("item.set_fade_in", json!({ "seconds": (orig.fade_in.len + dt).max(0.0) })),
+            Zone::FadeOut => self.preview("item.set_fade_out", json!({ "seconds": (orig.fade_out.len - dt).max(0.0) })),
             // A tenth of a decibel per point, and every selected piece by as much (DESIGN §7).
             Zone::Gain => {
                 let db = (orig.gain_db - dy as f64 * 0.1).clamp(-60.0, 24.0) - orig.gain_db;

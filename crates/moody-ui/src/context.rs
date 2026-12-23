@@ -879,7 +879,7 @@ impl App {
             let version = title.rsplit(' ').next().and_then(|n| n.parse::<u32>().ok());
             return version.map_or(Value::Null, |version| json!({ "version": version }));
         }
-        if fademenu::side(id).is_some() || *id == fademenu::SET_CROSS {
+        if fademenu::side(id).is_some() || matches!(*id, fademenu::SET_CROSS | fademenu::BEND_CROSS) {
             return fademenu::args_of(id, title);
         }
         let entry = entries.iter().copied().find(|e| e.id == *id).or_else(|| self.entry_of(id));
@@ -1515,7 +1515,8 @@ fn draw_lines(
                 match shape {
                     Some(shape) => {
                         let falls = *id == fademenu::SET_OUT;
-                        let gain = |u: f64| shape.gain(if falls { 1.0 - u } else { u }) as f32;
+                        let fade = moody_model::Fade { len: 1.0, shape, bend: fademenu::bend_said(line.key) };
+                        let gain = |u: f64| fade.gain(if falls { 1.0 - u } else { u }) as f32;
                         kit::menu::curved(painter, t, *row, line, lit, &gain);
                     }
                     None => kit::menu::line(painter, t, *row, line, lit),

@@ -133,6 +133,27 @@ fn set_shape_changes_both_sides() {
 }
 
 #[test]
+fn set_bend_bends_both_sides_alike_and_adjust_bend_moves_each_from_where_it_is() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.b]);
+    f.s.run("item.move_by", json!({ "seconds": -3.0, "crossfade_max": -1.0 })).unwrap();
+    select(&mut f.s, &[f.a, f.b]);
+    let bends = |s: &Session| (item(s, f.a).fade_out.bend, item(s, f.b).fade_in.bend);
+    f.s.run("crossfade.set_bend", json!({ "bend": 0.25 })).unwrap();
+    assert_eq!(bends(&f.s), (0.25, 0.25));
+    // One side bent by itself, as a drag on a fade's end once could: the difference stays.
+    select(&mut f.s, &[f.b]);
+    f.s.run("item.set_fade_in", json!({ "seconds": 0.5, "bend": 0.5 })).unwrap();
+    select(&mut f.s, &[f.a, f.b]);
+    f.s.run("crossfade.adjust_bend", json!({ "by": -0.5 })).unwrap();
+    assert_eq!(bends(&f.s), (-0.25, 0.0));
+    f.s.run("crossfade.adjust_bend", json!({ "by": 9.0 })).unwrap();
+    assert_eq!(bends(&f.s), (1.0, 1.0));
+    select(&mut f.s, &[f.a]);
+    assert!(f.s.run("crossfade.set_bend", json!({ "bend": 0.0 })).is_err());
+}
+
+#[test]
 fn crossfade_set_moves_the_edges_of_the_crossfade_by_name() {
     let mut f = fixture();
     select(&mut f.s, &[f.b]);
@@ -159,7 +180,14 @@ fn crossfade_selected_items_extends_touching_items_towards_each_other() {
 #[test]
 fn the_crossfade_actions_can_be_found_under_other_names() {
     let f = fixture();
-    for id in ["item.crossfade", "crossfade.set_length", "crossfade.set_shape", "crossfade.set"] {
+    for id in [
+        "item.crossfade",
+        "crossfade.set_length",
+        "crossfade.set_shape",
+        "crossfade.set_bend",
+        "crossfade.adjust_bend",
+        "crossfade.set",
+    ] {
         assert!(!f.s.action(id).unwrap().also.is_empty(), "{id}");
     }
 }
