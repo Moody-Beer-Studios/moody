@@ -53,13 +53,32 @@ fn with<T>(f: impl FnOnce(&mut Ui) -> T) -> Option<T> {
     UI.with_borrow_mut(|u| u.as_mut().map(f))
 }
 
+/// The two faces a panel is drawn in, egui's Light and Hack, without the emoji, symbol, bold
+/// and italic faces the app has: they would be most of what a page downloads. The bold and
+/// italic families fall back on the Light. `every_text_a_panel_draws_has_its_letters` holds
+/// that nothing a panel says is missing.
+fn fonts() -> egui::FontDefinitions {
+    use egui::{FontData, FontFamily};
+    use moody_draw::kit::font::{BOLD, ITALIC};
+    let mut defs = egui::FontDefinitions::empty();
+    defs.font_data.insert("light".into(), FontData::from_static(epaint_default_fonts::UBUNTU_LIGHT).into());
+    defs.font_data.insert("hack".into(), FontData::from_static(epaint_default_fonts::HACK_REGULAR).into());
+    // Hack has the arrows Ubuntu lacks (the multi-tap's L ↑ R ↓).
+    let light = vec!["light".to_string(), "hack".into()];
+    defs.families.insert(FontFamily::Proportional, light.clone());
+    defs.families.insert(FontFamily::Monospace, vec!["hack".into(), "light".into()]);
+    defs.families.insert(FontFamily::Name(BOLD.into()), light.clone());
+    defs.families.insert(FontFamily::Name(ITALIC.into()), light);
+    defs
+}
+
 /// Sets up the panel of the `n`th effect for a canvas `width` × `height` points of `scale`
 /// pixels each, in the light theme or the dark.
 #[unsafe(no_mangle)]
 pub extern "C" fn ui_init(n: u32, width: f32, height: f32, scale: f32, light: bool) -> bool {
     let Some(builtin) = crate::effect(n) else { return false };
     let ctx = Context::default();
-    ctx.set_fonts(moody_draw::kit::font::definitions());
+    ctx.set_fonts(fonts());
     let theme = moody_draw::theme::builtin(if light { "light" } else { "dark" }).expect("the built-in themes ship");
     // The page's copy of what the effect measures, as large as the worklet's.
     let readout = builtin.make().readout().map(|r| Arc::new(Readout::new(r.len(), r.ring_len())));
@@ -324,6 +343,8 @@ pub extern "C" fn ui_frame(time: f64) -> u32 {
             u.list = drawn.list;
             u.total = drawn.placed.total;
         });
+        #[cfg(test)]
+        tests::note_missing(&ctx, &output.shapes);
         let primitives = ctx.tessellate(output.shapes, output.pixels_per_point);
         u.textures.clear();
         for (id, delta) in output.textures_delta.set.iter().flat_map(|(id, deltas)| deltas.iter().map(move |d| (id, d))) {
@@ -471,5 +492,47 @@ mod tests {
             }
             assert!(ui_meshes_len() > 0, "{} draws", b.name);
         }
+    }
+
+    thread_local! {
+        /// Text drawn with a letter its font lacks, which the page would show as a box.
+        static MISSING: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn note_missing(ctx: &Context, shapes: &[egui::epaint::ClippedShape]) {
+        fn walk(ctx: &Context, shape: &egui::Shape) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(ctx, s)),
+                egui::Shape::Text(text) => {
+                    let job = &text.galley.job;
+                    // The panel's texts are each in one font.
+                    if let Some(section) = job.sections.first()
+                        && !ctx.fonts_mut(|f| f.has_glyphs(&section.format.font_id, &job.text))
+                    {
+                        MISSING.with_borrow_mut(|m| m.push(job.text.clone()));
+                    }
+                }
+                _ => {}
+            }
+        }
+        shapes.iter().for_each(|s| walk(ctx, &s.shape));
+    }
+
+    #[test]
+    fn every_text_a_panel_draws_has_its_letters() {
+        for (n, b) in crate::effects().enumerate() {
+            assert!(ui_init(n as u32, 400.0, 900.0, 1.0, false));
+            ui_frame(0.0);
+            // Every row's value at both ends and between, and every choice.
+            for desc in b.params {
+                let steps = if desc.unit.stepped() { (desc.max - desc.min) as usize } else { 4 };
+                for k in 0..=steps {
+                    ui_set(desc.id, desc.value_at(k as f64 / steps.max(1) as f64));
+                    ui_frame(0.1);
+                }
+            }
+        }
+        let missing = MISSING.with_borrow(|m| m.clone());
+        assert!(missing.is_empty(), "no letters for {missing:?}");
     }
 }

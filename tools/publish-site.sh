@@ -37,6 +37,15 @@ rm -rf "$work"
 git clone --quiet --branch "$branch" --single-branch "$site" "$work"
 git -C "$work" rm -r --quiet --ignore-unmatch . >/dev/null
 git archive "$sha" site | tar -x --strip-components=1 -C "$work"
+# The effects' live windows (site/docs/try.js), built from the same commit: not committed.
+if git cat-file -e "$sha:tools/web.sh" 2>/dev/null; then
+    built=target/publish-web
+    rm -rf "$built"
+    git worktree add --quiet --detach "$built" "$sha"
+    (cd "$built" && CARGO_TARGET_DIR="$root/target" tools/web.sh --site >/dev/null)
+    cp -R "$built/site/live" "$work/live"
+    git worktree remove --force "$built"
+fi
 git -C "$work" add -A
 if git -C "$work" diff --cached --quiet; then
     echo "The site at $(git rev-parse --short "$sha") is what $site already has."

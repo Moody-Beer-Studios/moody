@@ -13,7 +13,7 @@ workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-# egui's own faces, which the app has through eframe.
-egui = { workspace = true, features = ["default_fonts"] }
+egui.workspace = true
+epaint_default_fonts.workspace = true
 moody-draw.workspace = true
 moody-dsp.workspace = true
