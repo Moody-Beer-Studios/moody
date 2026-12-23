@@ -246,12 +246,11 @@ pub(super) enum EdPress {
         moved: bool,
     },
     /// A fade or the gain handle of the item dragged in the Waveform view: its fades and
-    /// gain as at the press; `bent` once pulled far enough up or down to bend the fade.
+    /// gain as at the press.
     WaveHandle {
         at: Pos2,
         handle: super::WaveHandle,
         orig: (moody_model::Fade, moody_model::Fade, f64),
-        bent: bool,
         moved: bool,
     },
     /// A warp marker taken hold of in the Waveform view, at `from` (seconds), or one to be
@@ -569,7 +568,10 @@ impl App {
                 | EdPress::GainMove { .. }
                 | EdPress::PitchFormant { .. }
                 | EdPress::LaneHeight { .. } => Some(CursorIcon::ResizeVertical),
-                EdPress::WaveHandle { handle: super::WaveHandle::Gain, .. } => Some(CursorIcon::ResizeVertical),
+                EdPress::WaveHandle {
+                    handle: super::WaveHandle::Gain | super::WaveHandle::BendIn | super::WaveHandle::BendOut,
+                    ..
+                } => Some(CursorIcon::ResizeVertical),
                 EdPress::WaveHandle { .. } => Some(CursorIcon::Crosshair),
                 EdPress::Warp { moved: true, .. } => Some(CursorIcon::ResizeHorizontal),
                 EdPress::PitchMove { moved: true, .. } => Some(CursorIcon::Grabbing),
@@ -1163,7 +1165,7 @@ impl App {
             EdPress::PitchEnd { .. } => self.pitch_end_drag(p, mods.shift),
             EdPress::PitchFormant { .. } => self.pitch_formant_drag(p, mods.shift),
             EdPress::PitchCut { .. } | EdPress::PitchStretch { .. } => self.pitch_cut_drag(p, layout, snap),
-            EdPress::WaveHandle { .. } => self.wave_handle_drag(p, layout),
+            EdPress::WaveHandle { .. } => self.wave_handle_drag(p, layout, mods.shift),
             EdPress::Warp { .. } => self.wave_warp_drag(p, layout, snap),
             EdPress::GainMove { .. } | EdPress::GainDraw { .. } | EdPress::GainErase { .. } | EdPress::Stretch { .. } => {
                 self.wave_drag(p, layout, moved, mods.shift)

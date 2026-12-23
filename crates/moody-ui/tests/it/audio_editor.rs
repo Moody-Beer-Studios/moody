@@ -256,7 +256,7 @@ fn command_wheel_zooms_in_to_the_samples_and_command_option_wheel_the_waveform_s
 }
 
 #[test]
-fn a_fade_s_corner_sets_and_bends_it_a_double_click_cycles_its_shape_and_the_gain_tab_sets_the_item_s_gain() {
+fn a_fade_s_corner_sets_it_a_dot_bends_it_a_double_click_cycles_its_shape_and_the_gain_tab_sets_the_item_s_gain() {
     let (mut rig, _) = opened("audio-editor-handles");
     let pps = rig.editor().pps as f32;
     // The fade in's corner, half a second in: not snapped, one undo step.
@@ -269,11 +269,30 @@ fn a_fade_s_corner_sets_and_bends_it_a_double_click_cycles_its_shape_and_the_gai
     let fade = rig.items(0)[0].fade_in;
     assert!((fade.len - 0.5).abs() < 1e-3, "{}", fade.len);
     assert_eq!(rig.undo_title().as_deref(), Some("Set fade in"));
-    // Its dot, pulled down: bent, the length kept.
+    // The dot on its curve, pulled down: bent, the length kept, the curve under the pointer.
+    let on_curve = wave(&rig).handles.bends[0].expect("the dot on the fade's curve");
+    let to = on_curve + vec2(30.0, 20.0);
+    rig.press(on_curve, NONE);
+    rig.move_to(on_curve + vec2(15.0, 10.0), NONE);
+    rig.move_to(to, NONE);
+    let said = rig.texts_in(rig.editor().zone);
+    assert!(said.iter().any(|t| t.starts_with("Fade in · Logarithmic −")), "{said:?}");
+    rig.look_at("bend", rig.editor().zone);
+    rig.release(to, NONE);
+    let bent = rig.items(0)[0].fade_in;
+    assert!(bent.bend < 0.0 && (bent.len - fade.len).abs() < 1e-9, "{bent:?}");
+    assert!((wave(&rig).handles.bends[0].unwrap().y - to.y).abs() < 3.0);
+    // A double click on it: straight; and back.
+    rig.wait(1.0);
+    rig.double_click(wave(&rig).handles.bends[0].unwrap());
+    assert_eq!(rig.items(0)[0].fade_in.bend, 0.0);
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.items(0)[0].fade_in, bent);
+    // The dot at its end, pulled down, leaves the bend alone.
+    rig.wait(1.0);
     let dot = wave(&rig).handles.dots[0].expect("the dot where the fade ends");
     rig.drag(dot, dot + vec2(0.0, 30.0), NONE);
-    let bent = rig.items(0)[0].fade_in;
-    assert!(bent.bend != fade.bend && (bent.len - fade.len).abs() < 1e-9, "{bent:?}");
+    assert_eq!(rig.items(0)[0].fade_in, bent);
     // Escape takes a drag back.
     rig.press(dot, NONE);
     rig.move_to(dot + vec2(0.3 * pps, 0.0), NONE);

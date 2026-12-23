@@ -63,7 +63,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[TAKE_EDGE], Drag, Keys::ANY, "Trims that end of the take, the audio staying where it is; snaps to item edges, the standing playhead, shown transients and the grid. ⌘: not snapped.")
         .when("The 6 points at an end, below the fade corner; a take under 24 points wide has no zones and is all body")
         .cursor("ResizeHorizontal"),
-    on(&[TAKE_FADE], Drag, Keys::ANY, "Sets the fade's length; up or down past 6 points bends it, in the same undo step. Not snapped.")
+    on(&[TAKE_FADE], Drag, Keys::ANY, "Sets the fade's length; its bend stays. Not snapped.")
         .when("The corner at the top of an end of a take at least 48 points wide in a row that leaves it 24 high; the dot where a fade ends does not take hold here, unlike in a track's own row")
         .cursor("Crosshair"),
     on(&[TAKE_GAIN], Drag, Keys::ANY, "Changes the level of every selected take by 0.1 dB a point, up louder.")

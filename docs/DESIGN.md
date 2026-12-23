@@ -336,10 +336,12 @@ The page's `#items` has each tool's gestures and every zone's size.
   where the fade ends and takes hold there too. To keep the lanes quiet, a thin curve of the
   fade's shape is drawn only while the pointer is over the stretch the fade covers, and the
   handle only while the pointer is on it. A crossfade stays visible but faint until the
-  pointer is on it. A drag on a fade handle sideways sets its length; a drag up
-  or down bends its curve, continuously, from the shape it has; a fade stores its bend
-  besides its shape. There is a fourth shape, the S-curve (ease in and out), and there the
-  drag sets the amount of ease. A
+  pointer is on it. A drag on a fade handle sets its length. A dot on
+  the curve, shown with it, bends it when dragged up or down, continuously, from the shape
+  it has, and the curve stays under the pointer; a double-click on the dot makes it straight
+  again. A fade stores its bend besides its shape. There is a fourth shape, the S-curve (ease
+  in and out), and there the dot sets the amount of ease. A crossfade has one dot, where its
+  two curves meet, which bends both by as much. A
   double-click on a handle (or on the corner of an item that has the fade) cycles that fade's
   shape: logarithmic, equal-power, linear, S-curve, keeping its bend. A right click there
   lists the shapes, and resting on one shows it on the item before it is chosen.

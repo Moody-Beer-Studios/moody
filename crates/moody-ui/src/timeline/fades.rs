@@ -5,7 +5,7 @@ use super::zones::{FADES_MIN_H, FADES_MIN_W, HANDLE_R};
 use crate::app::App;
 use crate::fademenu;
 use eframe::egui::{self, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
-use moody_model::{Fade, Item};
+use moody_model::Fade;
 
 /// A fade's label: beside its handle, and this far under the item's top.
 const LABEL_GAP: f32 = 8.0;
@@ -93,18 +93,25 @@ impl App {
         }
     }
 
-    /// How long a fade is and its shape, beside its handle while the pointer is on it or
+    /// How long a fade is, its shape and its bend, beside its handle while the pointer is on it or
     /// drags it: over the item, so that a double click says what it did.
-    pub(super) fn draw_fade_label(&self, clip: &egui::Painter, r: Rect, item: &Item, inward: bool, lanes: Rect) {
-        let fade = if inward { item.fade_in } else { item.fade_out };
+    pub(super) fn draw_fade_label(&self, clip: &egui::Painter, r: Rect, fade: &Fade, inward: bool, lanes: Rect) {
         if fade.len <= 0.0 {
             return;
         }
-        let text = format!("{} · {}", fademenu::length(fade.len), fademenu::title(fade.shape));
-        let galley = clip.layout_no_wrap(text, FontId::monospace(11.0), self.theme.text);
         let len = (fade.len * self.pps) as f32;
+        let x = if inward { r.left() + len + LABEL_GAP } else { r.right() - len - LABEL_GAP };
+        self.draw_label(clip, fade, fade.len, x, inward, r, lanes);
+    }
+
+    /// The label of `fade`, `secs` long, beside `x` over what is drawn in `r`: to the `right`
+    /// of it or to its left.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_label(&self, clip: &egui::Painter, fade: &Fade, secs: f64, x: f32, right: bool, r: Rect, lanes: Rect) {
+        let text = format!("{} · {}", fademenu::length(secs), fademenu::said(fade));
+        let galley = clip.layout_no_wrap(text, FontId::monospace(11.0), self.theme.text);
         let size = galley.size() + vec2(10.0, 4.0);
-        let x = if inward { r.left() + len + LABEL_GAP } else { r.right() - len - LABEL_GAP - size.x };
+        let x = if right { x } else { x - size.x };
         let x = x.min(lanes.right() - 2.0 - size.x).max(lanes.left() + 2.0);
         let rect = Rect::from_min_size(pos2(x, r.top() + LABEL_DOWN), size);
         clip.rect_filled(rect, 2.0, self.theme.panel);

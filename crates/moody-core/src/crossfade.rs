@@ -9,7 +9,7 @@ use crate::actions::{ActionDef, TIMELINE, always, edit, source_secs};
 use crate::args::{Args, Param};
 use crate::session::{Session, Txn};
 use crate::takes::fade_shape;
-use moody_model::{Content, Crossfade, FadeShape, Item, ItemId, LaneId, MIN_ITEM_LEN, OVERLAP_MIN, Op};
+use moody_model::{Content, Crossfade, Fade, FadeShape, Item, ItemId, LaneId, MIN_ITEM_LEN, OVERLAP_MIN, Op};
 
 /// The longest overlap that a move or trim makes on its own, seconds: the setting
 /// `crossfade_max`, which the window passes in, has this default.
@@ -28,6 +28,8 @@ pub(crate) const MAX_PARAM: Param = Param::num(
 pub(crate) fn actions() -> Vec<ActionDef> {
     const LENGTH: &[Param] = &[Param::num("seconds", "Crossfade length; 0 takes the crossfade out", None)];
     const SHAPE: &[Param] = &[Param::text("shape", "\"equal_power\", \"linear\" or \"logarithmic\"", None)];
+    const BEND: &[Param] = &[Param::num("bend", "-1 to 1: positive rises sooner, 0 is the shape as it is", None)];
+    const BY: &[Param] = &[Param::num("by", "How much is added to the bend of both sides", None)];
     const SET: &[Param] = &[
         Param::text("earlier", "The item that fades out", None),
         Param::num("start", "Where the crossfade begins: the start of the later item, seconds", None),
@@ -52,18 +54,15 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         }),
         edit("crossfade.set_shape", "Set crossfade shape", TIMELINE, SHAPE, has_items, |t, a| {
             let shape = fade_shape(a.text("shape"))?.ok_or_else(|| Error::Refused("a crossfade needs a shape".into()))?;
-            let pairs = selected_pairs(t);
-            if pairs.is_empty() {
-                return Err(Error::Refused("select two items that overlap".into()));
-            }
-            for x in pairs {
-                let (mut earlier, mut later) = (item(t, x.earlier), item(t, x.later));
-                earlier.fade_out.shape = shape;
-                later.fade_in.shape = shape;
-                t.apply(Op::SetItem(earlier))?;
-                t.apply(Op::SetItem(later))?;
-            }
-            Ok(())
+            both_fades(t, |fade| fade.shape = shape)
+        }),
+        edit("crossfade.set_bend", "Set crossfade bend", TIMELINE, BEND, has_items, |t, a| {
+            let bend = a.num("bend");
+            both_fades(t, |fade| fade.bend = bend.clamp(-1.0, 1.0))
+        }),
+        edit("crossfade.adjust_bend", "Bend crossfade", TIMELINE, BY, has_items, |t, a| {
+            let by = a.num("by");
+            both_fades(t, |fade| fade.bend = (fade.bend + by).clamp(-1.0, 1.0))
         }),
         edit("crossfade.set", "Move crossfade", TIMELINE, SET, always, |t, a| {
             let text = a.text("earlier");
@@ -83,6 +82,22 @@ fn has_items(s: &Session) -> bool {
 
 fn has_two(s: &Session) -> bool {
     s.view().selection.items.len() >= 2
+}
+
+/// Changes the two fades of every selected crossfade: the earlier item's out, the later's in.
+fn both_fades(t: &mut Txn, change: impl Fn(&mut Fade)) -> Result<(), Error> {
+    let pairs = selected_pairs(t);
+    if pairs.is_empty() {
+        return Err(Error::Refused("select two items that overlap".into()));
+    }
+    for x in pairs {
+        let (mut earlier, mut later) = (item(t, x.earlier), item(t, x.later));
+        change(&mut earlier.fade_out);
+        change(&mut later.fade_in);
+        t.apply(Op::SetItem(earlier))?;
+        t.apply(Op::SetItem(later))?;
+    }
+    Ok(())
 }
 
 fn item(t: &Txn, id: ItemId) -> Item {

@@ -42,6 +42,8 @@ pub(crate) const AUTO_GESTURES: &[&str] = &[
     "automation.set_target",
 ];
 
+/// Points of vertical drag per unit of bend.
+const BEND_POINTS: f32 = 80.0;
 /// How near a point a press takes it, points.
 const GRAB: f32 = 6.0;
 /// What a drawn stroke leaves out when it is thinned: points that lie this
@@ -567,7 +569,7 @@ impl App {
                 self.preview("automation.shape_points", args);
             }
             Press::AutoBend { point, orig, up, .. } => {
-                let by = rise / super::items::BEND_POINTS as f64;
+                let by = rise / BEND_POINTS as f64;
                 let bend = (*orig + *up * by).clamp(-1.0, 1.0);
                 let args = json!({ "lane": id.to_string(), "point": *point, "bend": bend });
                 self.preview("automation.set_bend", args);

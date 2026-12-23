@@ -355,7 +355,8 @@ fn dragging_the_body_of_a_crossfade_slides_it_and_moves_no_audio() {
 #[test]
 fn double_clicking_a_crossfade_cycles_its_shape_for_both_sides() {
     let (mut rig, a, b) = overlapped("crossfade-shape");
-    let at = rig.at(3.25, 0, 0.6);
+    // Clear of the dot where its curves meet, which bends them (`fades.rs`).
+    let at = rig.at(3.25, 0, 0.85);
     assert_eq!(item_of(&rig, a).fade_out.shape, FadeShape::EqualPower);
     rig.click(at, NONE);
     rig.click(at, NONE);
@@ -610,43 +611,26 @@ fn set_fade_starts_from_the_length_the_fade_has_and_left_empty_keeps_it() {
 }
 
 #[test]
-fn dragging_a_fade_handle_up_or_down_bends_it_in_the_same_undo_step_as_its_length() {
+fn a_drag_of_a_fade_handle_sets_its_length_alone_however_far_up_or_down_it_goes() {
     let mut rig = Rig::new("fade-bend");
     let pps = rig.app.layout().pps as f32;
     let corner = rig.at(0.0, 0, 0.0) + vec2(5.0, 6.0);
     rig.drag(corner, corner + vec2(pps, 0.0), CMD);
-    assert_eq!(rig.items(0)[0].fade_in.bend, 0.0, "a drag along does not bend");
+    // Bent, as the dot on its curve does it (`fades.rs`): the length leaves that alone too.
+    rig.app.session_mut().run("item.set_fade_in", serde_json::json!({ "bend": 0.4 })).unwrap();
     rig.wait(1.0);
     let handle = rig.at(1.0, 0, 0.0) + vec2(0.0, 6.0);
     rig.drag(handle, handle + vec2(pps * 0.5, -40.0), CMD);
     let fade = rig.items(0)[0].fade_in;
-    assert!((fade.len - 1.5).abs() < 1e-6 && (fade.bend - 0.425).abs() < 1e-6, "{fade:?}");
+    assert!((fade.len - 1.5).abs() < 1e-6 && fade.bend == 0.4, "{fade:?}");
     assert_eq!(fade.shape, FadeShape::Logarithmic, "the shape stays");
-    assert_eq!(rig.app.session().undo_title(), Some("Set fade in"));
-    rig.key(Key::Z, CMD);
-    let fade = rig.items(0)[0].fade_in;
-    assert!((fade.len - 1.0).abs() < 1e-6 && fade.bend == 0.0, "one step for both: {fade:?}");
-    // Down bends the other way, and a long way stops at the end of the range.
-    rig.wait(1.0);
-    rig.drag(handle, handle + vec2(0.0, 400.0), CMD);
-    assert_eq!(rig.items(0)[0].fade_in.bend, -1.0);
-    // A little wobble while the length is what is meant leaves the bend alone.
-    rig.key(Key::Z, CMD);
-    rig.wait(1.0);
-    rig.drag(handle, handle + vec2(pps * 0.5, 5.0), CMD);
-    let fade = rig.items(0)[0].fade_in;
-    assert!((fade.len - 1.5).abs() < 1e-6 && fade.bend == 0.0, "{fade:?}");
     // Nor does a double-click lose the bend when it cycles the shape.
     rig.wait(1.0);
     let handle = rig.at(1.5, 0, 0.0) + vec2(0.0, 6.0);
-    rig.drag(handle, handle + vec2(0.0, -24.0), CMD);
-    let bent = rig.items(0)[0].fade_in.bend;
-    assert!((bent - 0.225).abs() < 1e-6, "{bent}");
-    rig.wait(1.0);
     rig.click(handle, NONE);
     rig.click(handle, NONE);
     let fade = rig.items(0)[0].fade_in;
-    assert_eq!((fade.shape, fade.bend), (FadeShape::EqualPower, bent));
+    assert_eq!((fade.shape, fade.bend), (FadeShape::EqualPower, 0.4));
 }
 
 #[test]
