@@ -17,7 +17,6 @@ env:
   CARGO_TERM_COLOR: never
   RUST_BACKTRACE: 1
   BEFORE: 285b423
-  AFTER: 2bd48cc
 
 jobs:
   # Fills mr-boxington's cache. rust-cache reads the one CI saved on master, and saves nothing.
@@ -26,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04]
+        os: [ubuntu-24.04, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -53,14 +52,17 @@ jobs:
         run: mbx clippy --workspace --all-targets
 
   next:
-    name: ${{ matrix.tool }} ${{ matrix.os }} ${{ matrix.run }}
+    name: ${{ matrix.tool }} ${{ matrix.os }} ${{ matrix.change }} ${{ matrix.run }}
     needs: seed
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04]
+        os: [ubuntu-24.04, windows-latest, macos-15]
         tool: [mbx, rust-cache]
-        run: [1, 2, 3]
+        run: [1, 2]
+        # A change to moody-ui alone, and one that reaches the engine and the crates below it
+        # (back over the notes to MIDI, which is as large a change as going forward).
+        change: [ui, wide]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -68,6 +70,7 @@ jobs:
         shell: bash
     env:
       TOOL: ${{ matrix.tool == 'mbx' && 'mbx' || 'cargo' }}
+      AFTER: ${{ matrix.change == 'ui' && '2bd48cc' || '1c8f9c1' }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
