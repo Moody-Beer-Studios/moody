@@ -8,10 +8,34 @@ update.
 On a Mac, install this version by hand: download it, quit Moody and drag it to Applications over
 the old one. Updates after this one install by themselves.
 
+This version shows whether an input is really there before you record, and the audio settings are
+laid out again.
+
+### New
+
+- An armed track whose input isn't there shows it: its R is struck through and the status line says
+  what is missing. Click the input to choose another, or a connected device that does have it. Plug
+  the device back in and the track is ready again.
+- Settings › Audio has a level meter for every input and output, and a test sound. Under the buffer
+  sizes it says how long it takes from playing to hearing it, how hard your computer works, and
+  whether the sound dropped out.
+- Moody opens its window where you left it, at the same size. On Linux with Wayland the desktop
+  decides the place.
+
+### Better
+
+- The line under the track headers that counted hidden tracks is gone, so the tracks get its room.
+  The track list (⌃T) still shows what is hidden. The status line only speaks up when a hidden track
+  is soloed or armed, or when the monitor is muted while its row is hidden.
+
 ### Fixed
 
 - Restart now installs the update on a Mac and starts Moody again. It used to quit and leave the
   old version in place. If an update can't be installed, Moody now says why.
+- When the input device you chose is unplugged, Moody no longer records from another one in its
+  place. It opens yours again once it is back.
+- “Edit the click per bar” works before you have ever turned the click on.
+- Scrolling and clicking in What's changed no longer reaches the list of projects behind it.
 
 ## 0.1.0-alpha.4
 

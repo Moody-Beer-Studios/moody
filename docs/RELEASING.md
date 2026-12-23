@@ -93,6 +93,7 @@ says why without it. On macOS it runs from inside the bundle, because the signat
 `Info.plist` and macOS kills a copy of the binary alone (up to 0.1.0-alpha.4, which is why those
 copies can't update themselves on a Mac). `packaging/macos/package.sh` tries a real update on
 the signed app (`moody --try-update FILE`), and fails the build when the app is not replaced.
+`packaging/windows/package.sh` does the same on CI with the setup it made.
 
 The release workflow signs the files with the secret `UPDATE_SIGNING_KEY` and refuses a release
 without it, or with a key that is not `key.hex`'s. The key pair is made once, on a Mac:
