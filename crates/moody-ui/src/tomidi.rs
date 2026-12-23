@@ -293,7 +293,8 @@ impl App {
         let Some(frame) = self.sheet_inside() else { return };
         let pointer = self.pointer_in(Part::ToMidi, frame);
         let rect = Rect::from_min_max(pos2(frame.left(), frame.top() + TITLE_H), frame.max);
-        if let Some(p) = pointer.press().filter(|p| cross(frame).contains(*p)) {
+        let cross = self.title_cross(frame.with_max_y(rect.top()));
+        if let Some(p) = pointer.press().filter(|p| cross.contains(*p)) {
             debug_assert!(!rect.contains(p));
             self.did(places::TOMIDI_PUSH, Kind::Click);
             return self.close_notes_to_midi();
@@ -320,7 +321,8 @@ impl App {
         let title = pos2(frame.center().x, frame.top() + TITLE_H / 2.0);
         painter.text(title, Align2::CENTER_CENTER, TITLE, FontId::proportional(12.0), self.theme.text);
         let hover = self.to_midi.as_ref().and_then(|s| s.hover);
-        kit::button::close(&painter, &self.theme, cross(frame), State::hovered(cross(frame), hover));
+        let cross = self.title_cross(frame.with_max_y(frame.top() + TITLE_H));
+        kit::button::close(&painter, &self.theme, cross, State::hovered(cross, hover));
         self.draw_sheet(&painter, Rect::from_min_max(pos2(frame.left(), frame.top() + TITLE_H), frame.max));
     }
 
@@ -525,10 +527,4 @@ impl App {
             }
         }
     }
-}
-
-/// The cross in the title line of the sheet drawn inside the main window.
-fn cross(frame: Rect) -> Rect {
-    let side = crate::panel::BUTTON_H;
-    Rect::from_center_size(pos2(frame.right() - side / 2.0 - 4.0, frame.top() + TITLE_H / 2.0), vec2(side, side))
 }

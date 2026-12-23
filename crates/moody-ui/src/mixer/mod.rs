@@ -1446,7 +1446,7 @@ impl App {
 
     /// A strip's buttons name themselves after a rest, with their key and action.
     fn mixer_tips(&self, pointer: &crate::pointer::Pointer, layout: &MixerLayout) {
-        self.line_end_tips(pointer, crate::panel::Lower::Mixer, layout.close);
+        self.line_button_tips(pointer, crate::panel::Lower::Mixer, layout.window, layout.close);
         if let Some(params) = &layout.params
             && let Some(rect) = params.version
         {

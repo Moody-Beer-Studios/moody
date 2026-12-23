@@ -135,6 +135,13 @@ fn cancel_escape_and_the_cross_close_notes_to_midi_with_nothing_made() {
     sheet(&mut rig, 0);
     rig.click(egui::pos2(rect.right() - 15.0, rect.top() - 12.0), NONE);
     assert!(!rig.app.notes_to_midi_shown());
+    // On macOS it is at the left.
+    rig.app.set_title_bar(true);
+    sheet(&mut rig, 0);
+    let rect = rig.app.notes_to_midi_layout().unwrap().rect;
+    rig.look_at("cross-left", rect.with_min_y(rect.top() - 24.0).with_max_y(rect.top() + 30.0));
+    rig.click(egui::pos2(rect.left() + 13.0, rect.top() - 12.0), NONE);
+    assert!(!rig.app.notes_to_midi_shown());
     assert_eq!((rig.tracks().len(), rig.undo_title()), (1, undo));
 }
 

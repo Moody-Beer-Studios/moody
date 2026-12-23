@@ -196,7 +196,8 @@ impl App {
     pub(super) fn wave_layout_in(&self, zone: Rect, item: &Item) -> EditorLayout {
         let grip = self.grip_of(Lower::Editor, zone);
         let inner = panel::inner(zone);
-        let head = panel::line(zone);
+        let parts = self.line_of(Lower::Editor, zone);
+        let head = parts.own;
         let body_top = panel::bar_bottom(head) + GAP;
         let left = inner.left() + KEYS_W;
         let ruler = Rect::from_min_max(pos2(left, body_top), pos2(inner.right(), body_top + RULER_H));
@@ -227,8 +228,8 @@ impl App {
         let mut out = EditorLayout {
             zone,
             grip,
-            window: panel::window_rect(head),
-            close: panel::close_rect(head),
+            window: parts.window,
+            close: parts.close,
             item: Some(item.id),
             drums: false,
             follow_view: None,
@@ -715,18 +716,17 @@ impl App {
         let (Some(w), Some(id)) = (&layout.audio, layout.item) else { return };
         let Some(placed) = self.session.project().item(id) else { return };
         let item = placed.item.clone();
-        let inner = panel::inner(layout.zone);
-        let head_y = panel::line(layout.zone).center().y;
+        let head = self.line_of(Lower::Editor, layout.zone).own;
         // What it is: the item's name, or its track's.
         let mut what = item.name.clone().unwrap_or_else(|| placed.track.props.name.clone());
         if item.mute {
             what = format!("{what} · muted: M unmutes");
         }
         let ink = if item.mute { t.text } else { t.dim };
-        let room = w.waveform_button.left().min(layout.window.left()) - 8.0 - inner.left();
+        let room = w.waveform_button.left().min(layout.window.left()) - 8.0 - head.left();
         if room > 20.0 {
             let galley = crate::scroll::fitted(painter, what, FontId::proportional(11.0), ink, room);
-            painter.galley(pos2(inner.left(), head_y - galley.size().y * 0.5), galley, ink);
+            painter.galley(pos2(head.left(), head.center().y - galley.size().y * 0.5), galley, ink);
         }
         let grouped =
             |r: Rect, text: &str, on: bool| crate::kit::button::grouped(painter, t, r, text, State::hovered(r, hover), on);

@@ -48,14 +48,7 @@ impl App {
             painter.galley(pos2(from, layout.line.center().y - galley.size().y * 0.5), galley, t.dim);
         }
         let out = self.out.of(Lower::Mixer).is_some();
-        crate::panel::draw_line_ends(
-            painter,
-            t,
-            layout.close,
-            self.mixer.pointed.map(|(p, _)| p),
-            out,
-            self.cross_shown(crate::panel::Lower::Mixer),
-        );
+        crate::panel::draw_line_buttons(painter, t, layout.window, layout.close, self.mixer.pointed.map(|(p, _)| p), out);
         let area = crate::scroll::view(painter, layout.area.intersect(zone), crate::scroll::Axis::Across);
         let project = self.session.project();
         let flat: Vec<(&Track, usize)> = project.tracks_flat();

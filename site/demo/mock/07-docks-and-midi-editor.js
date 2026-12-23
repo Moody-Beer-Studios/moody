@@ -16,9 +16,9 @@ function lowerButtons() { return `<span class="lz" data-piece="lower_zone">${PAN
 const panelHTML = k => k === 'mixer' ? renderMixer() : k === 'editor' ? renderEditor() : renderArr();
 function headed(html, k, inWin) {
   const key = PANELS.find(p => p[0] === k)[3];
-  const sw = '';
-  const ctl = `<span class="pctl"><button class="b" data-act="${inWin ? 'attach' : 'detach'}" data-v="${k}" ${tip(inWin ? 'Back into the main window' : 'Into a window of its own — or drag this line out of the window', '', inWin ? 'view.dock_panel' : 'view.undock_panel')}>${ic(inWin ? 'dock' : 'undock', 's12')}</button>${inWin ? '' : `<button class="b" data-act="panel" data-v="${k}" ${tip('Close', key)}>${ic('close', 's12')}</button>`}</span>`;
-  return html.replace(/<h5>[^<]*<\/h5>/, '').replace(/<div class="(mxbar|lhead)">/, m => m + sw).replace(/<\/div>\s*<div class="(mxbody|lbody)/, m => ctl + m);
+  const close = inWin ? '' : `<button class="b" data-act="panel" data-v="${k}" ${tip('Close', key)}>${ic('close', 's12')}</button>`;
+  const ctl = `<span class="pctl"><button class="b" data-act="${inWin ? 'attach' : 'detach'}" data-v="${k}" ${tip(inWin ? 'Back into the main window' : 'Into a window of its own — or drag this line out of the window', '', inWin ? 'view.dock_panel' : 'view.undock_panel')}>${ic(inWin ? 'dock' : 'undock', 's12')}</button></span>`;
+  return html.replace(/<h5>[^<]*<\/h5>/, '').replace(/<div class="(mxbar|lhead)">/, m => m + close).replace(/<\/div>\s*<div class="(mxbody|lbody)/, m => ctl + m);
 }
 function renderLower() {
   if (!S.lower || S.out[S.panel]) return '';

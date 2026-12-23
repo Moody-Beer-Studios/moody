@@ -523,7 +523,7 @@ impl App {
         if let Some(p) = pointer.press() {
             self.editor.focused = true;
             if !self.press_zone_grip(layout.grip, p, pointer.now)
-                && !self.press_panel_close(crate::panel::Lower::Editor, layout.close, p)
+                && !self.press_line_buttons(crate::panel::Lower::Editor, layout.window, layout.close, p)
             {
                 self.editor_press(p, &layout, mods, pointer.now);
             }

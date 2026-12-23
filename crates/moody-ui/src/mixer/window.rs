@@ -116,8 +116,11 @@ impl App {
         let params = if h < most - HOST_H { self.params_layout_at(fx, panel(h), window.scroll, true) } else { whole };
         let rect = Rect::from_min_max(pos, params.rect.max);
         let bar = Rect::from_min_size(pos, vec2(w, HOST_H));
-        let bypass = Rect::from_min_size(pos + vec2(4.0, 2.0), vec2(18.0, 18.0));
-        let close = Rect::from_min_size(pos2(bar.right() - 22.0, bar.top() + 2.0), vec2(18.0, 18.0));
+        let button = |x: f32| Rect::from_min_size(pos2(x, bar.top() + 2.0), vec2(18.0, 18.0));
+        let (close, bypass) = match self.closes_left() {
+            true => (button(bar.left() + 4.0), button(bar.left() + 26.0)),
+            false => (button(bar.right() - 22.0), button(bar.left() + 4.0)),
+        };
         let name = name_of(bar, bypass, window.name_w);
         let version = self.version_after(fx, name);
         Some(FxWindowLayout { fx, rect, bar, bypass, close, name, version, params })
@@ -576,9 +579,10 @@ impl App {
         // The switch: green while the fx works, a yellow ring while it is bypassed.
         let dot = layout.bypass.center();
         crate::kit::button::bypass(painter, &t, dot, crate::kit::button::Bypass::Window, !slot.bypass);
-        // The fx's name after it, and the track it is on as a chip before the cross.
+        // The fx's name after it, and the track it is on as a chip at the end, before a cross there.
         let (owner, colour) = (self.fx_place_name(chain, layout.fx), self.fx_place_colour(chain));
         let left = layout.bypass.right() + 4.0 - NAME_PAD;
+        let end = if self.closes_left() { layout.bar.right() } else { layout.close.left() } - 4.0;
         let version = self.version_of(layout.fx, At::Window).zip(layout.version);
         let version_w = version.map_or(0.0, |(_, r)| r.width() + 2.0);
         let title = super::fx_title(self, layout.fx).unwrap_or_else(|| slot.kind.name().to_string());
@@ -587,13 +591,10 @@ impl App {
             // In a narrow window the chip gives way to the name and its version.
             let whole = painter.layout_no_wrap(title.clone(), FontId::proportional(12.0), t.text).size().x;
             let taken = NAME_PAD + whole + ARROW_W + version_w + 6.0;
-            chip_w = chip_w.min((layout.close.left() - 4.0 - left - taken).max(CHIP_LEAST));
+            chip_w = chip_w.min((end - left - taken).max(CHIP_LEAST));
         }
         let chip_h = crate::kit::button::TRACK_CHIP_H.min(layout.bar.height() - 2.0);
-        let chip = Rect::from_min_size(
-            pos2(layout.close.left() - 4.0 - chip_w, layout.bar.center().y - chip_h * 0.5),
-            vec2(chip_w, chip_h),
-        );
+        let chip = Rect::from_min_size(pos2(end - chip_w, layout.bar.center().y - chip_h * 0.5), vec2(chip_w, chip_h));
         crate::kit::button::track_chip(painter, &t, chip, &owner, colour);
         let room = chip.left() - 6.0 - left - version_w;
         // The name is a button: a ground under the pointer or while its list is open, and

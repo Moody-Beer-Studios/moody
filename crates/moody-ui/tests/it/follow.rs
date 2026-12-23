@@ -178,3 +178,18 @@ fn drums_that_follow_go_on_a_drum_track_chosen_and_play_its_map_s_keys() {
 fn egui_pos(x: f32, y: f32) -> eframe::egui::Pos2 {
     eframe::egui::pos2(x, y)
 }
+
+#[test]
+fn the_follow_views_cross_is_at_the_left_where_the_close_light_is() {
+    let mut rig = made("follow-cross");
+    rig.app.set_title_bar(true);
+    rig.frame(vec![], NONE);
+    let layout = rig.app.follow_layout().unwrap();
+    let line = layout.zone.with_max_y(layout.zone.top() + 32.0);
+    let name =
+        rig.texts().into_iter().filter(|(r, _)| line.contains(r.center())).map(|(r, _)| r.left()).fold(f32::INFINITY, f32::min);
+    assert!(layout.close.right() < name && name < layout.follow_view.left(), "{:?} then {name}", layout.close);
+    rig.look_at("line", line);
+    rig.click(layout.close.center(), NONE);
+    assert!(!rig.app.editor_shown());
+}

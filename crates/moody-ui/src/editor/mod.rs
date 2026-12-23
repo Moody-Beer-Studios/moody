@@ -767,7 +767,8 @@ impl App {
         let whole = inner;
         let inner =
             if pads_view { Rect::from_min_max(pos2(inner.left() + trackpad::COLUMN, inner.top()), inner.max) } else { inner };
-        let head = panel::line(zone);
+        let parts = self.line_of(Lower::Editor, zone);
+        let head = parts.own;
         let keys_w = if drums { NAMES_W } else { KEYS_W };
         let body_top = panel::bar_bottom(head) + GAP;
         let left = inner.left() + keys_w;
@@ -795,8 +796,8 @@ impl App {
         let mut out = EditorLayout {
             zone,
             grip,
-            window: panel::window_rect(head),
-            close: panel::close_rect(head),
+            window: parts.window,
+            close: parts.close,
             item: target.as_ref().map(|i| i.id),
             drums,
             follow_view: None,
@@ -1005,7 +1006,7 @@ impl App {
         self.draw_editor(painter, &layout, pointed);
         // Asked again for the tooltips of the line's ends: the press was given out above.
         let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
-        self.line_end_tips(&pointer, crate::panel::Lower::Editor, layout.close);
+        self.line_button_tips(&pointer, crate::panel::Lower::Editor, layout.window, layout.close);
     }
 
     /// The view pages to the playhead as the timeline's does, and never glides: while

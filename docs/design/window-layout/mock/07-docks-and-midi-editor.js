@@ -19,12 +19,12 @@ function showPanel(k) { if (TASKS[k]) S.task[k] = S.task[k] || TASK0(k); else if
 function hidePanel(k) { if (TASKS[k]) S.task[k] = null; else if (S.out[k]) S.wopen[k] = false; else S.lower = false; }
 function lowerButtons() { return `<span class="lz" data-piece="lower_zone">${PANELS.map(([k, n, i, key, id]) => `<button class="b ${vis(k) ? 'on' : ''} ${S.out[k] ? 'ow' : ''}" data-act="panel" data-v="${k}" ${tip(n + (S.out[k] ? ' — in a window of its own' : ''), key, id)}>${ic(i, 's12')}</button>`).join('')}</span>`; }
 const panelHTML = k => k === 'mixer' ? renderMixer() : k === 'editor' ? renderEditor() : renderArr();
-// every panel's first line: the panel's own things, then window and close
+// every panel's first line: close (at the left, as macOS has it; elsewhere it ends the line), the panel's own things, then window
 function headed(html, k, inWin) {
   const key = PANELS.find(p => p[0] === k)[3];
-  const sw = ''; // no title and no switch: the panel is unmistakable, and the status line's buttons switch the dock
-  const ctl = `<span class="pctl"><button class="b" data-act="${inWin ? 'attach' : 'detach'}" data-v="${k}" ${tip(inWin ? 'Back into the main window' : 'Into a window of its own — or drag this line out of the window', '', inWin ? 'view.dock_panel' : 'view.undock_panel')}>${ic(inWin ? 'dock' : 'undock', 's12')}</button>${inWin ? '' : `<button class="b" data-act="panel" data-v="${k}" ${tip('Close', key)}>${ic('close', 's12')}</button>`}</span>`;
-  return html.replace(/<h5>[^<]*<\/h5>/, '').replace(/<div class="(mxbar|lhead)">/, m => m + sw).replace(/<\/div>\s*<div class="(mxbody|lbody)/, m => ctl + m);
+  const close = inWin ? '' : `<button class="b" data-act="panel" data-v="${k}" ${tip('Close', key)}>${ic('close', 's12')}</button>`; // no title and no switch: the panel is unmistakable, and the status line's buttons switch the dock
+  const ctl = `<span class="pctl"><button class="b" data-act="${inWin ? 'attach' : 'detach'}" data-v="${k}" ${tip(inWin ? 'Back into the main window' : 'Into a window of its own — or drag this line out of the window', '', inWin ? 'view.dock_panel' : 'view.undock_panel')}>${ic(inWin ? 'dock' : 'undock', 's12')}</button></span>`;
+  return html.replace(/<h5>[^<]*<\/h5>/, '').replace(/<div class="(mxbar|lhead)">/, m => m + close).replace(/<\/div>\s*<div class="(mxbody|lbody)/, m => ctl + m);
 }
 function renderLower() {
   if (!S.lower || S.out[S.panel]) return '';

@@ -423,10 +423,13 @@ impl App {
         };
         let rect = Rect::from_min_size(pos2(x, y), vec2(WIDTH, height));
         let head = Rect::from_min_size(rect.min, vec2(WIDTH, HEAD_H));
-        let close = Rect::from_center_size(pos2(rect.right() - 6.0 - BUTTON_H * 0.5, head.center().y), vec2(BUTTON_H, BUTTON_H));
-        let resolve = (!empty).then(|| {
-            Rect::from_center_size(pos2(close.left() - 4.0 - RESOLVE_W * 0.5, head.center().y), vec2(RESOLVE_W, BUTTON_H))
-        });
+        let left = self.closes_left();
+        let inset = 6.0 + BUTTON_H * 0.5;
+        let close_x = if left { rect.left() + inset } else { rect.right() - inset };
+        let close = Rect::from_center_size(pos2(close_x, head.center().y), vec2(BUTTON_H, BUTTON_H));
+        let end = if left { rect.right() - PAD } else { close.left() - 4.0 };
+        let resolve =
+            (!empty).then(|| Rect::from_center_size(pos2(end - RESOLVE_W * 0.5, head.center().y), vec2(RESOLVE_W, BUTTON_H)));
         let messages = Rect::from_min_size(pos2(rect.left() + PAD, head.bottom() + PAD), vec2(WIDTH - 2.0 * PAD, messages_h));
         let field = Rect::from_min_size(pos2(rect.left() + 8.0, messages.bottom() + PAD), vec2(WIDTH - 16.0, FIELD_H));
         // The `@` list stands on the field, over the newest messages.
@@ -1022,8 +1025,11 @@ impl App {
         };
         // The title line: what it is on and where, Resolve and the cross.
         let (what, sub) = self.target_words(&on);
-        let text_right = layout.resolve.unwrap_or(layout.close).left() - 6.0;
-        let left = layout.rect.left() + PAD;
+        let (left, right) = match self.closes_left() {
+            true => (layout.close.right() + 6.0, layout.rect.right() - PAD),
+            false => (layout.rect.left() + PAD, layout.close.left() - 6.0),
+        };
+        let text_right = layout.resolve.map_or(right, |r| r.left() - 6.0);
         let room = text_right - left;
         let galley = crate::scroll::fitted(&painter, &what, FontId::proportional(12.5), t.text, room);
         painter.galley(pos2(left, layout.head.center().y - galley.size().y), galley, t.text);

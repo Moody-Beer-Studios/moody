@@ -6,7 +6,7 @@ use super::{ALT, CMD, CTRL, Gesture, Keys, Place, SHIFT, Zone, nothing, on};
 
 // The frame.
 pub(crate) const GRIP: Place = Place(Zone::LowerFrame, "Top edge of the lower zone");
-pub(crate) const CLOSE: Place = Place(Zone::LowerFrame, "Cross at the end of the mixer's and the Editor's line");
+pub(crate) const CLOSE: Place = Place(Zone::LowerFrame, "Cross in the mixer's and the Editor's line");
 pub(crate) const TO_WINDOW: Place = Place(Zone::LowerFrame, "Window button at the end of the mixer's and the Editor's line");
 // A task's window, where the system gives none and it is drawn inside the main one.
 pub(crate) const TASK_CLOSE: Place = Place(Zone::LowerFrame, "Cross of a task's window inside the main one");
@@ -199,7 +199,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("ResizeVertical"),
     on(&[CLOSE, TO_WINDOW], Hover, Keys::ANY, "The button lifts. After a rest a tooltip gives its name, its key and its action."),
     on(&[CLOSE], Click, Keys::ANY, "Hides the panel, as its key does: a panel in a window of its own stays there, and its key opens that window again. On the press.")
-        .when("The mixer and the Editor: the other four panels have no line of this kind. Not in a window of its own on macOS, whose close light on the left does it; the window button takes the cross's place"),
+        .when("The mixer and the Editor: the other four panels have no line of this kind. Not in a window of its own on macOS, whose close light on the left does it"),
     on(&[TO_WINDOW], Click, Keys::ANY, "Puts the panel in a window of its own, and the lower zone shows the other of the two. In that window: puts it back into the main window, in place of the other. On the press.")
         .when("Where the system gives a window; else it says that there is none"),
     on(&[TASK_CLOSE], Click, Keys::ANY, "Closes the window, as its key and the system's close button do. On the press.")
