@@ -8,6 +8,9 @@
 #   tools/check.sh --verbose       also print every step's own output as it runs, and how long
 #                                  each step took (CI's `verbose` input; or CHECK_VERBOSE=1)
 #
+# CHECK_CARGO names what builds the tests and clippy in cargo's place: CI's Linux run sets it to
+# mbx (mr-boxington), a build cache around cargo.
+#
 # The flags combine in any order. The test output goes to target/check/test.log, clippy's to
 # target/check/clippy.log. Exits non-zero when anything failed.
 
@@ -17,6 +20,7 @@ scope="--workspace"
 what="workspace"
 profile=""
 verbose="${CHECK_VERBOSE:-}"
+cargo="${CHECK_CARGO:-cargo}"
 usage="usage: tools/check.sh [--debug] [--verbose] [--quick <crate>]"
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -104,7 +108,7 @@ fi
 echo "== tests ($what${profile:+, unoptimised})"
 # shellcheck disable=SC2086
 step=$SECONDS
-run "$logs/test.log" cargo test $profile $scope --no-fail-fast
+run "$logs/test.log" "$cargo" test $profile $scope --no-fail-fast
 tests=$?
 took $step
 # A panic's message too (up to six lines): on CI the log is out of reach.
@@ -123,7 +127,7 @@ fi
 echo "== clippy ($what)"
 # shellcheck disable=SC2086
 step=$SECONDS
-run "$logs/clippy.log" cargo clippy $scope --all-targets --message-format=short
+run "$logs/clippy.log" "$cargo" clippy $scope --all-targets --message-format=short
 clippy=$?
 took $step
 grep -E '^[^ ]+:[0-9]+:[0-9]+: (warning|error)' "$logs/clippy.log"
