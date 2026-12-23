@@ -25,7 +25,7 @@ tools/check.sh
 It runs what every commit has to pass: `cargo fmt --all --check`, `cargo deny check licenses
 sources`, `cargo test --workspace` and `cargo clippy --workspace --all-targets`, and prints only
 what failed. `tools/check.sh --quick moody-ui` checks one crate. The same check runs on your
-pull request, on Linux and Windows.
+pull request, on Linux, and on Windows and macOS when the change may behave differently there.
 
 A few things that keep the code the way it is:
 
