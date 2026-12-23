@@ -33,10 +33,6 @@ meters and the buffer sizes; the other places keep theirs.
   makes Bluetooth headphones play at call quality. *Check the levels* opens it until the window closes or leaves the place.
 - *Not connected* is the wording of `#inputs`.
 
-## Where the app differs from the mock
-
-- The buffer sizes and *When playback stops* are drawn as the other settings' choices are: parts of one box, not buttons apart.
-
 ## In the code
 
 - `settingswindow.rs`: `device_lines`, `delay_lines`, `playback_lines`, `port_lines`; `Line`'s `note`, `aside`, `options`,

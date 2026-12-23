@@ -63,7 +63,7 @@ renderEditor = () => {
   if (!t || t.drum || t.kind !== 'midi' || !edItem() || S.edClick || S.edWhy || auOn()) return h;
   const btn = sbt('Trackpad', !!S.ed.tn, 'tnview', '', tip('Play this track on the trackpad: pads in the song’s key', '', 'trackpad.view'));
   const head = S.ed.tn ? `<div class="grp seg">${sbt('Fingers play', S.ed.tn === 'play', 'tnmode', 'play', tip('The trackpad is the pads: the pointer stays still', 'Esc gives it back', 'trackpad.play'))}${sbt('Pointer', S.ed.tn === 'ptr', 'tnmode', 'ptr', tip('The trackpad is the pointer; a click on a pad still sounds it'))}</div>` : '';
-  let out = h.replace('<span style="flex:1"></span>', `<span style="flex:1"></span>${btn}${head}`);
+  let out = h.replace('Drum grid</button></div>', `Drum grid</button></div>${btn}${head}`);
   if (S.ed.tn) out = out.replace('<div class="lbody"><canvas id="edcv" data-act="edcv"></canvas></div>',
     `<div class="lbody tpbody"><canvas id="tnpad"></canvas>${tnSide()}<div class="tpgrid"><canvas id="edcv" data-act="edcv"></canvas></div></div>`);
   return out;

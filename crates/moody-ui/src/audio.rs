@@ -464,9 +464,7 @@ impl App {
         for (id, row) in &m.fx {
             let Some(slot) = self.monitor_slot(*id) else { continue };
             let open = self.mixer.open_fx == Some(*id);
-            if open {
-                painter.rect_filled(*row, 3.0, t.line);
-            }
+            crate::kit::button::slot(painter, t, *row, crate::kit::State::Rest, open);
             let dot = pos2(row.left() + 6.0, row.center().y);
             crate::kit::button::bypass(painter, t, dot, crate::kit::button::Bypass::Strip, !slot.bypass);
             let ink = if slot.bypass {

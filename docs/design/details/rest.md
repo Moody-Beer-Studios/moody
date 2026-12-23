@@ -36,6 +36,8 @@ A folder freezes too (2026-12-15), with every track inside it: its button fills 
 
 - The mock still uses a toast for things it cannot act out. The app has none and this design adds none.
 
+A choice's values are the panels' word buttons, side by side, the one in force lit in the accent (`kit::form::choice`); a group's heading is the menus' (`kit::menu::heading_at`).
+
 **In the code**
 
 - `crates/moody-ui/src/settingswindow.rs`: `WIDTH` 920, `HEIGHT` 620. `settings.rs`: every setting with its range and default (`pre_roll_bars` is 0 to 16, 2).

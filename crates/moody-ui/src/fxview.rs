@@ -406,16 +406,22 @@ pub(crate) fn draw_eq(
 }
 
 /// The thumbnail of a strip's first EQ, or a calm invitation to add one.
-pub(crate) fn draw_eq_thumbnail(painter: &Painter, t: &Theme, rect: Rect, bands: Option<(&[eq::BandSettings], bool)>) {
-    painter.rect_filled(rect, 3.0, t.meter_back);
+pub(crate) fn draw_eq_thumbnail(
+    painter: &Painter,
+    t: &Theme,
+    rect: Rect,
+    colour: Color32,
+    bands: Option<(&[eq::BandSettings], bool)>,
+) {
+    painter.rect_filled(rect, 3.0, t.groove);
     let plot = Plot { rect: rect.shrink2(vec2(2.0, 3.0)) };
     let zero = plot.y(0.0);
     match bands {
         Some((bands, bypassed)) => {
             painter.line_segment([pos2(plot.rect.left(), zero), pos2(plot.rect.right(), zero)], Stroke::new(1.0, t.line));
             let clip = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
-            let ink = if bypassed { t.faint } else { t.dim };
-            clip.add(Shape::line(curve(&plot, bands, 48_000.0), Stroke::new(1.2, ink)));
+            let ink = if bypassed { t.faint } else { colour.gamma_multiply(0.8) };
+            clip.add(Shape::line(curve(&plot, bands, 48_000.0), Stroke::new(1.3, ink)));
         }
         None => {
             painter.text(rect.center(), Align2::CENTER_CENTER, "+ EQ", FontId::proportional(9.0), t.faint);

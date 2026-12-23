@@ -190,14 +190,14 @@ impl App {
             button(r, &format!("{map} ▾"), false);
         }
         if let Some(r) = layout.key_button {
-            let label = layout.key.map_or("Key: none".to_string(), |k| format!("Key: {}", k.name()));
+            let label = layout.key.map_or("Key: none ▾".to_string(), |k| format!("Key: {} ▾", k.name()));
             button(r, &label, layout.key.is_some());
         }
         if let Some(r) = layout.channel_button {
-            button(r, &self.channel_text(id), layout.channel.is_some());
+            button(r, &format!("{} ▾", self.channel_text(id)), layout.channel.is_some());
         }
         if let Some(r) = layout.grid_choice {
-            button(r, &format!("Grid: {}", self.editor_grid_text()), self.editor.grid.chosen());
+            button(r, &format!("Grid: {} ▾", self.editor_grid_text()), self.editor.grid.chosen());
         }
         if let Some(r) = layout.quantize {
             button(r, "Quantize", false);

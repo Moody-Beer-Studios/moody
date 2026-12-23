@@ -465,8 +465,7 @@ impl App {
             for (n, kind) in KINDS.iter().enumerate() {
                 let w = painter.layout_no_wrap((*kind).into(), FontId::proportional(form::FONT), t.text).size().x + 24.0;
                 let rect = Rect::from_min_size(pos2(x, y), vec2(w, KIND_H));
-                form::field_box(&painter, &t, rect, false);
-                form::choice(&painter, &t, rect, kind, window.kind == n);
+                form::choice(&painter, &t, rect, kind, window.kind == n, state(rect));
                 kinds.push(rect);
                 x += w + KIND_GAP;
             }

@@ -54,7 +54,7 @@ fn the_channel_button_shows_one_channel_and_the_others_are_ghosts() {
     let (mut rig, id) = parts("channels-ghosts");
     let e = rig.editor();
     assert_eq!((e.notes_at.len(), e.others.len()), (4, 0), "all channels at first");
-    assert!(rig.texts_in(e.zone).contains(&"All channels".to_string()), "{:?}", rig.texts_in(e.zone));
+    assert!(rig.texts_in(e.zone).contains(&"All channels ▾".to_string()), "{:?}", rig.texts_in(e.zone));
     rig.click(e.channel_button.unwrap().center(), NONE);
     let menu = rig.texts_in(rig.app.context_menu_rect().unwrap());
     assert!(menu.contains(&"2 notes · 1 event".to_string()) && menu.contains(&"2 notes · 2 events".to_string()), "{menu:?}");
