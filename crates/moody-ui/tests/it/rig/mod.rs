@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 mod look;
+pub use look::renderer;
 pub mod windows;
 use egui_kittest::{LazyRenderer, TestRenderer};
 
@@ -119,7 +120,7 @@ impl Rig {
             time: 0.0,
             vertices: 0,
             test: test.to_string(),
-            renderer: look::renderer(),
+            renderer: renderer(),
             output: Default::default(),
             window: None,
             size: vec2(1440.0, 900.0),

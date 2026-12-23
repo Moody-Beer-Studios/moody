@@ -48,6 +48,9 @@ pub(crate) enum Part {
     ColourPicker,
     /// The Properties window while it is drawn inside the main one: it covers a part of it.
     Properties,
+    /// The sheet of *Notes to MIDI…* (`tomidi.rs`): inside the main window it covers a part of
+    /// it; in a window of its own it is that window's.
+    ToMidi,
     /// The field that asks what replaces an fx, hanging from a built-in window's name
     /// (`replacelist.rs`): it lies over the windows.
     ReplaceList,

@@ -139,6 +139,11 @@ pub(crate) const PROPS_FIND: Place = Place(Zone::Properties, "Find… of an offl
 pub(crate) const PROPS_REVEAL: Place = Place(Zone::Properties, "The button at the end of a file's folder");
 pub(crate) const PROPS_REST: Place = Place(Zone::Properties, "Properties window elsewhere");
 
+// The sheet of Notes to MIDI.
+pub(crate) const TOMIDI_CHOICE: Place = Place(Zone::ToMidi, "A choice in the sheet");
+pub(crate) const TOMIDI_PUSH: Place = Place(Zone::ToMidi, "Make the MIDI item, Cancel or its cross");
+pub(crate) const TOMIDI_REST: Place = Place(Zone::ToMidi, "The sheet elsewhere");
+
 // The list of a track's fx that its header's chip opens.
 pub(crate) const FXLIST_DOT: Place = Place(Zone::FxList, "Dot before an fx");
 pub(crate) const FXLIST_NAME: Place = Place(Zone::FxList, "Line of an fx or of the instrument");
@@ -257,6 +262,9 @@ const ACTED: &[Place] = &[
     PROPS_FIND,
     PROPS_REVEAL,
     PROPS_REST,
+    TOMIDI_CHOICE,
+    TOMIDI_PUSH,
+    TOMIDI_REST,
     FXLIST_DOT,
     FXLIST_REMOVE,
     FXLIST_REPLACE,
@@ -359,6 +367,9 @@ const LEFT_ONLY: &[Place] = &[
     PROPS_FIND,
     PROPS_REVEAL,
     PROPS_REST,
+    TOMIDI_CHOICE,
+    TOMIDI_PUSH,
+    TOMIDI_REST,
     FXLIST_FIELD,
     FXLIST_RESULT,
     REPLACE_FIELD,
@@ -612,6 +623,10 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("The file is offline")
         .cursor("PointingHand"),
     nothing(&[PROPS_REST], Click, Keys::ANY, "the lines only say; the press stays the window's, so nothing under it reacts, and its title moves it and its cross closes it as any window's do"),
+    // The sheet of Notes to MIDI.
+    on(&[TOMIDI_CHOICE], Click, Keys::ANY, "Takes the notes that way, and shows them so in the picture: one at a time or several at once, how sure a note must be, bends, loudness. On the press."),
+    on(&[TOMIDI_PUSH], Click, Keys::ANY, "Make puts the notes shown on a new MIDI track under the audio's, as one undo step, and closes the sheet; Cancel and the cross close it with nothing made. On the press."),
+    nothing(&[TOMIDI_REST], Click, Keys::ANY, "the picture and the words only say; the press stays the sheet's, so nothing under it reacts"),
     // The window.
     on(&[MENU_BAR], Click, Keys::ANY, "Runs the entry's action in the next frame. No key held changes an entry: the keys beside the entries are the keymap's.")
         .when("The system's own menus; no code of the window sees the pointer there"),

@@ -141,7 +141,7 @@ fn sound_of(text: &str) -> Result<Option<PadSound>, Error> {
 }
 
 /// The name a pad takes from a file: its name without the extension.
-fn file_name(path: &str) -> String {
+pub(crate) fn file_name(path: &str) -> String {
     std::path::Path::new(path).file_stem().map_or_else(|| path.to_string(), |s| s.to_string_lossy().into_owned())
 }
 

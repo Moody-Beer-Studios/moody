@@ -40,7 +40,7 @@ impl<R: TestRenderer> TestRenderer for Patient<R> {
 }
 
 /// The rig's renderer, made at the first picture.
-pub(super) fn renderer() -> LazyRenderer {
+pub fn renderer() -> LazyRenderer {
     LazyRenderer::new(|| Patient(egui_kittest::wgpu::WgpuTestRenderer::new()))
 }
 

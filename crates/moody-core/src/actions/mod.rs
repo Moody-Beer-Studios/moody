@@ -15,13 +15,13 @@ mod view;
 
 pub(crate) use items::source_secs;
 pub use sections::retime;
-pub(crate) use tracks::{each_track, new_track_slot, toggle_tracks};
+pub(crate) use tracks::{each_track, new_track_slot, parse_colour, toggle_tracks};
 
 // Used across the subjects.
 use items::each_item;
 pub(crate) use items::lands as split_lands;
 use sections::{bar_and_beat, section_target};
-use tracks::{parse_colour, step_track};
+use tracks::step_track;
 
 use moody_model::{
     BarClick, ClickPattern, ClickSound, Colour, Content, Input, Item, ItemId, LaneId, MAX_CLICK_PITCH, MAX_SUBDIVISION,
@@ -116,6 +116,7 @@ const MODULES: &[(fn() -> Vec<ActionDef>, &[(&str, &str)])] = &[
     (crate::warp::actions, crate::warp::ALSO),
     (crate::gain::actions, crate::gain::ALSO),
     (crate::pitch::actions, crate::pitch::ALSO),
+    (crate::tomidi::actions, crate::tomidi::ALSO),
     (crate::quantize::actions, crate::quantize::ALSO),
     (crate::align::actions, crate::align::ALSO),
     (crate::free::actions, crate::free::ALSO),

@@ -80,6 +80,8 @@ impl App {
         let installed = self.session.installed().to_vec();
         self.session = Session::new(project);
         self.forget_pitch();
+        self.close_notes_to_midi();
+        self.analyser.forget_played();
         self.share_keys();
         self.session.set_device_maps(self.device_maps.list.clone());
         self.session.set_installed(installed);

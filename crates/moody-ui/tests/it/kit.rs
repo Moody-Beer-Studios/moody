@@ -17,7 +17,8 @@ fn sheet(theme: &'static str) -> Harness<'static> {
             ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Panic);
             moody_ui::add_fonts(ctx);
         })
-        .wgpu()
+        // As patient with a slow software renderer as the rig (Windows on CI timed out here).
+        .renderer(crate::rig::renderer())
         .build_ui(move |ui| moody_ui::kit_sheet(ui, theme));
     harness.run();
     harness

@@ -320,7 +320,7 @@ pub(super) fn add_track(t: &mut Txn, args: &Args) -> Result<(), Error> {
 }
 
 /// `#rrggbb`.
-pub(super) fn parse_colour(text: &str) -> Option<Colour> {
+pub(crate) fn parse_colour(text: &str) -> Option<Colour> {
     let hex = text.strip_prefix('#').filter(|h| h.len() == 6 && h.is_ascii())?;
     let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
     Some(Colour(byte(0)?, byte(2)?, byte(4)?))
