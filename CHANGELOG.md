@@ -8,8 +8,8 @@ update.
 On a Mac, install this version by hand: download it, quit Moody and drag it to Applications over
 the old one. Updates after this one install by themselves.
 
-This version shows whether an input is really there before you record, and the audio settings are
-laid out again.
+This version shows whether an input is really there before you record, and the layout of
+the audio settings is improved.
 
 ### New
 
