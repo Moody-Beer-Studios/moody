@@ -92,7 +92,7 @@ function menuFilterDemo(q) {
 }
 Object.assign(DEMOS, {
   menufilter: () => { menuFilterDemo(''); S.msg = 'A right click on an item: type, and the menu narrows to what you typed'; },
-  menufilterfade: () => { menuFilterDemo('fade'); S.msg = 'Typed “fade”: the fades come out of Gain and fades ›, Enter sets the fade in'; },
+  menufilterfade: () => { menuFilterDemo('fade'); S.msg = 'Typed “fade”: the lines of Fade in › and Fade out › come out of their submenus'; },
   menufilterinit: () => { menuFilterDemo('sic'); S.msg = 'Typed “sic”: initials work as in the palette, Split Items at Cursor first'; },
   menufilternone: () => { menuFilterDemo('loop'); S.msg = 'Nothing in this menu matches “loop”: Enter carries it to the palette'; },
 });

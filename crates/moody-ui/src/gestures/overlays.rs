@@ -57,6 +57,7 @@ pub(crate) const PALETTE_OPEN: Place = Place(P, "Anywhere while the palette show
 // Context menus: what a right click in the timeline finds, and the open menu.
 const X: Zone = Zone::ContextMenus;
 pub(crate) const ON_ITEM: Place = Place(X, "Item");
+pub(crate) const ON_FADE: Place = Place(X, "Fade corner or handle of an item or a take");
 pub(crate) const ON_CROSSFADE: Place = Place(X, "Crossfade");
 pub(crate) const ON_TAKE_ITEM: Place = Place(X, "Item in a take's row");
 pub(crate) const ON_TAKE_LANE: Place = Place(X, "Header of a take's row");
@@ -486,7 +487,9 @@ pub(crate) const LINES: &[Gesture] = &[
     // What a right click in the timeline finds. A `⌃`-click let go where it was is one too.
     on(&[ON_ITEM, ON_TAKE_ITEM], Right, Keys::ANY, "Opens the item's menu. An item that was not selected is selected alone first; one of several selected keeps the selection.")
         .when("A ⌃-click opens it when let go within 3 points of the press"),
-    on(&[ON_CROSSFADE], Right, Keys::ANY, "Opens the crossfade's menu. Its two items are selected first, unless one of them was."),
+    on(&[ON_FADE], Right, Keys::ANY, "Lists the fade's shapes, each with its curve and the one it has ticked, its length and Remove fade, under the row. Resting on a shape draws it on the item. The selection goes as for the item's menu.")
+        .when("Where a drag takes the fade; not on a MIDI item, which has none"),
+    on(&[ON_CROSSFADE], Right, Keys::ANY, "Opens the crossfade's menu, its shapes first. Its two items are selected first, unless one of them was."),
     on(&[ON_TAKE_LANE], Right, Keys::ANY, "Opens the menu of that take's row. The selection stays."),
     on(&[ON_HEADER], Right, Keys::ANY, "Opens the track's menu. A track that was not selected is selected alone first.")
         .when("Left of the lanes, on a track's own row"),

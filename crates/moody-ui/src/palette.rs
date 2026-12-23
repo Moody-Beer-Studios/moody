@@ -307,6 +307,7 @@ impl App {
             .or_else(|| self.monitor_fx_choices(id, param))
             .or_else(|| self.guide_choices(id, param))
             .or_else(|| self.template_name_choices(id, param))
+            .or_else(|| self.fade_choices(id, param))
     }
 
     /// The tracks a timing action can follow: those that hold none of the selected items
@@ -448,6 +449,15 @@ impl App {
         }
         self.open_palette();
         let mode = self.ask(entry, &given);
+        if let Some(palette) = &mut self.palette {
+            palette.mode = mode;
+        }
+    }
+
+    /// Asks for what `given` leaves open, in the palette's fields.
+    pub(crate) fn ask_the_rest(&mut self, entry: Entry, given: &Value) {
+        self.open_palette();
+        let mode = self.filled(entry, given);
         if let Some(palette) = &mut self.palette {
             palette.mode = mode;
         }

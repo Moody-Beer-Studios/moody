@@ -1,4 +1,4 @@
-// The mock of the window, 41: choosing a fade's shape from a list (proposal, #fades). A right click on a fade's corner
+// The mock of the window, 41: choosing a fade's shape from a list (#fades). A right click on a fade's corner
 // or handle lists the four shapes, each with its curve, the one it has ticked; the same lines are in the item's menu
 // under Fade in › and Fade out ›. Resting on a line draws that shape on the item before it is chosen. A crossfade's
 // menu has its shapes the same way. On the handle a label says the length and the shape.

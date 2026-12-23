@@ -93,8 +93,23 @@ pub(crate) fn add(painter: &Painter, t: &Theme, rect: Rect, text: &str, lit: boo
     painter.text(at, Align2::LEFT_CENTER, format!("+ {text}"), FontId::proportional(TITLE_FONT), ink);
 }
 
+/// The picture of a curve before a line's title, and the gap between them.
+pub(crate) const CURVE_W: f32 = 20.0;
+const CURVE_H: f32 = 13.0;
+pub(crate) const CURVE_GAP: f32 = 8.0;
+
 /// A line in `row`, the frame's full width, lit while it is the one chosen.
 pub(crate) fn line(painter: &Painter, t: &Theme, row: Rect, line: Line, lit: bool) {
+    draw_line(painter, t, row, line, lit, None);
+}
+
+/// A line that chooses a curve (a fade's shape), drawn small between the tick and the
+/// title: `level`, 0 to 1, along its way from 0 to 1.
+pub(crate) fn curved(painter: &Painter, t: &Theme, row: Rect, line: Line, lit: bool, level: &dyn Fn(f64) -> f32) {
+    draw_line(painter, t, row, line, lit, Some(level));
+}
+
+fn draw_line(painter: &Painter, t: &Theme, row: Rect, line: Line, lit: bool, level: Option<&dyn Fn(f64) -> f32>) {
     if lit && line.enabled {
         self::lit(painter, t, row);
     }
@@ -106,6 +121,17 @@ pub(crate) fn line(painter: &Painter, t: &Theme, row: Rect, line: Line, lit: boo
             painter.text(pos2(x, y), Align2::LEFT_CENTER, "✓", title.clone(), text);
         }
         x += TICK_W;
+    }
+    if let Some(level) = level {
+        const STEPS: usize = 16;
+        let r = Rect::from_min_size(pos2(x, y - CURVE_H * 0.5), vec2(CURVE_W, CURVE_H)).shrink2(vec2(1.0, 2.0));
+        let at = |k: usize| {
+            let u = k as f64 / STEPS as f64;
+            pos2(r.left() + r.width() * u as f32, r.bottom() - r.height() * level(u))
+        };
+        let ink = text.gamma_multiply(0.75);
+        painter.add(egui::Shape::line((0..=STEPS).map(at).collect(), Stroke::new(1.5, ink)));
+        x += CURVE_W + CURVE_GAP;
     }
     painter.text(pos2(x, y), Align2::LEFT_CENTER, line.title, title, text);
     if let Some(key) = line.key {

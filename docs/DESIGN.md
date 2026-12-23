@@ -341,7 +341,8 @@ The page's `#items` has each tool's gestures and every zone's size.
   besides its shape. There is a fourth shape, the S-curve (ease in and out), and there the
   drag sets the amount of ease. A
   double-click on a handle (or on the corner of an item that has the fade) cycles that fade's
-  shape: logarithmic, equal-power, linear, S-curve, keeping its bend
+  shape: logarithmic, equal-power, linear, S-curve, keeping its bend. A right click there
+  lists the shapes, and resting on one shows it on the item before it is chosen.
   **Reaper's fades.** Six more shapes are Reaper's own curves with its curvature as the
   bend (`reaper_linear`, `reaper_fast_start`, `reaper_slow_start`, `reaper_s_curve`,
   `reaper_steep`, `reaper_equal_power`), so that a fade brought from Reaper sounds as it
