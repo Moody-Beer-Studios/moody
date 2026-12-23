@@ -381,7 +381,7 @@ impl App {
         let state = |r: Rect| State::at(r, pointer, f.down);
         let section = self.monitor_section();
         for (row, monitor) in layout.rows() {
-            painter.rect_filled(row.rect, 0.0, t.header_folder);
+            painter.rect_filled(row.rect, 0.0, t.panel);
             painter.rect_filled(row.lane, 0.0, t.lane.gamma_multiply(0.55));
             // The line under the row, as under a track's.
             let under = Rect::from_min_max(pos2(f.rect.left(), row.rect.bottom()), pos2(f.rect.right(), row.rect.bottom() + 1.0));

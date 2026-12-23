@@ -725,9 +725,9 @@ impl App {
         if !drums {
             wanted.push(("key".into(), 118.0));
         }
-        wanted.push(("channel".into(), 92.0));
+        wanted.push(("channel".into(), 100.0));
         // As wide as what it says: the font's average letter is a little over half its size.
-        let says = format!("Grid: {}", self.editor_grid_text()).chars().count() as f32;
+        let says = format!("Grid: {} ▾", self.editor_grid_text()).chars().count() as f32;
         wanted.push(("snap".into(), (says * crate::kit::button::TEXT_BUTTON_FONT * 0.58 + 16.0).ceil()));
         wanted.push(("quantize".into(), 62.0));
         wanted.extend(STRENGTHS.iter().map(|s| (format!("strength:{s}"), 36.0)));

@@ -635,10 +635,9 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         rows.caption(r, caption);
     }
     let r = small(at.x + 280.0, at.y - 1.0, 150.0, 24.0);
-    super::form::field_box(p, &t, r, false);
     let parts = [("Off", false), ("On", true), ("Auto", false)];
     for (n, (text, current)) in parts.into_iter().enumerate() {
-        super::form::choice(p, &t, small(r.left() + n as f32 * 50.0, r.top(), 50.0, 24.0), text, current);
+        super::form::choice(p, &t, small(r.left() + n as f32 * 50.0, r.top(), 47.0, 24.0), text, current, State::Rest);
     }
     rows.caption(r, "choices");
     let r = small(at.x + 440.0, at.y, 64.0, 22.0);

@@ -282,6 +282,21 @@ impl Bypass {
     }
 }
 
+/// The height of a strip's slot; a row of slots is a little higher, which is the gap.
+pub(crate) const SLOT_H: f32 = 17.0;
+
+/// The ground of an fx or a send in a mixer strip, across the middle of `row`: a thing of
+/// its own, as a line of the fx list is. An open one is edged in the accent.
+pub(crate) fn slot(painter: &Painter, t: &Theme, row: Rect, state: State, open: bool) -> Rect {
+    let ground = Rect::from_center_size(row.center(), vec2(row.width(), SLOT_H));
+    let lit = matches!(state, State::Hover | State::Press);
+    painter.rect_filled(ground, 3.0, if lit { t.button_hover } else { t.button });
+    if open {
+        edge(painter, ground, 3.0, t.accent);
+    }
+    ground
+}
+
 /// A small button with an icon and no ground at rest, lifted under the pointer: an eye.
 pub(crate) fn small_icon(painter: &Painter, t: &Theme, rect: Rect, icon: Icon, size: f32, ink: Color32, state: State) {
     if matches!(state, State::Hover | State::Press) {

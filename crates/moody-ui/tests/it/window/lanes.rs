@@ -1013,7 +1013,7 @@ fn each_global_lane_hides_on_its_own_and_control_g_hides_them_all_and_brings_bac
     assert_eq!(lane_labels(&rig), ["Sections", "Signature", "Tempo"]);
     assert_eq!(rig.app.layout().keys.height(), 0.0, "a hidden lane has no height");
     let corner = rig.app.layout().hidden_lanes.expect("the corner says lanes are hidden");
-    assert_eq!(rig.texts_in(corner), ["2 global lanes hidden ▾"], "Key and Comments");
+    assert_eq!(rig.texts_in(corner), ["2 hidden ▾"], "Key and Comments");
 
     // ⌃G hides them all: the tracks start under the ruler, their headers with them.
     let undo = rig.undo_title();
@@ -1023,7 +1023,7 @@ fn each_global_lane_hides_on_its_own_and_control_g_hides_them_all_and_brings_bac
     assert_eq!(l.lanes.top(), l.ruler.bottom());
     assert_eq!(rig.head(0).rect.top(), rig.at(0.0, 0, 0.0).y, "the header lines up with its lane");
     assert!(lane_labels(&rig).is_empty());
-    assert_eq!(rig.texts_in(l.hidden_lanes.unwrap()), ["5 global lanes hidden ▾"]);
+    assert_eq!(rig.texts_in(l.hidden_lanes.unwrap()), ["5 hidden ▾"]);
     assert_eq!(rig.undo_title(), undo, "a change of the view, no undo step");
     // ⌃G again brings back those it hid.
     rig.key(Key::G, CTRL);
@@ -1083,7 +1083,7 @@ fn the_eye_on_a_lanes_label_the_right_click_on_the_labels_and_the_corner_show_an
 
     // The corner above the headers says how many are hidden; a click there lists them too.
     let corner = rig.app.layout().hidden_lanes.expect("lanes are hidden");
-    assert_eq!(rig.texts_in(corner), ["2 global lanes hidden ▾"], "Comments and Tempo");
+    assert_eq!(rig.texts_in(corner), ["2 hidden ▾"], "Comments and Tempo");
     rig.click(corner.center(), NONE);
     assert!(rig.app.context_menu_rect().unwrap().top() >= corner.bottom(), "the list hangs under the corner");
     rig.choose("Tempo");

@@ -907,6 +907,9 @@ fn the_modulation_effects_draw_their_sweeps_and_the_tremolo_its_bar() {
         ("tremolo", "mode=1", &["1/8 · 70 % · Harmonic", "1 bar"]),
     ];
     rig.open_mixer();
+    // Tall enough for a strip to show all five.
+    let top = rig.mixer().zone.top();
+    rig.drag(eframe::egui::pos2(700.0, top + 1.0), eframe::egui::pos2(700.0, top - 80.0), Modifiers::NONE);
     for (n, (kind, values, want)) in wants.into_iter().enumerate() {
         rig.on_track(0, "fx.add", serde_json::json!({ "kind": kind }));
         if !values.is_empty() {

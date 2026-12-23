@@ -334,17 +334,16 @@ impl App {
         let small = FontId::proportional(11.0);
         let said = painter.text(pos2(rect.right() - 10.0, mid), Align2::RIGHT_CENTER, kind, small, t.faint);
         let room = said.left() - 8.0 - (swatch.right() + 8.0);
-        let name = crate::scroll::fitted(&painter, &track.props.name, FontId::proportional(14.0), t.text, room);
+        let name = crate::scroll::fitted(&painter, &track.props.name, crate::kit::font::bold(14.0), t.text, room);
         painter.galley(pos2(swatch.right() + 8.0, mid - name.size().y * 0.5), name, t.text);
         // The parts: a heading that folds it, then its lines.
-        let heading = FontId::proportional(10.5);
         let over = |r: Rect| self.inspector.hover.is_some_and(|p| r.contains(p));
         for (section, head) in &layout.headings {
             painter.hline(head.x_range(), head.top(), Stroke::new(1.0, t.line));
             let ink = if over(*head) { t.text } else { t.dim };
             let open = !self.inspector.folded[*section as usize];
             crate::kit::button::disclosure(&painter, pos2(head.left() + 14.0, head.center().y), open, ink);
-            painter.text(pos2(head.left() + 24.0, head.center().y), Align2::LEFT_CENTER, section.title(), heading.clone(), ink);
+            crate::kit::menu::heading_at(&painter, head.with_min_x(head.left() + 24.0), section.title(), ink);
         }
         let ground = |r: Rect| if over(r) { t.button_hover } else { t.button };
         // Routing: what it records from and where it goes, each a menu's button.

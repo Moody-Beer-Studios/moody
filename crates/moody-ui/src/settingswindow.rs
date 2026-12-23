@@ -1689,7 +1689,7 @@ impl App {
 
         // The head: the window's name over the places, then the search.
         let head_y = frame.top() + HEAD_H * 0.5;
-        painter.text(pos2(frame.left() + 18.0, head_y), Align2::LEFT_CENTER, "Settings", body.clone(), t.text);
+        painter.text(pos2(frame.left() + 18.0, head_y), Align2::LEFT_CENTER, "Settings", crate::kit::font::bold(14.0), t.text);
         let search = Rect::from_min_max(pos2(left, head_y - 13.0), pos2(right, head_y + 13.0));
         // Edged quietly while browsing too: the search has the keys whenever nothing else does.
         form::field_box(&painter, &t, search, false);
@@ -1817,7 +1817,7 @@ impl App {
                         pos2(left + 6.0, rect.top() + 24.0),
                         Align2::LEFT_CENTER,
                         place.name(),
-                        FontId::proportional(17.0),
+                        crate::kit::font::bold(15.0),
                         t.text,
                     );
                     painter.text(pos2(left + 6.0, rect.top() + 43.0), Align2::LEFT_CENTER, place.kept(), small.clone(), t.dim);
@@ -1855,9 +1855,10 @@ impl App {
                     continue;
                 }
                 Block::Group(name) => {
-                    let at = pos2(left + 6.0, rect.bottom() - 9.0);
-                    let name = painter.text(at, Align2::LEFT_CENTER, name, small.clone(), t.faint);
-                    painter.line_segment([pos2(name.right() + 8.0, at.y), pos2(right - 6.0, at.y)], Stroke::new(1.0, t.line));
+                    let foot = rect.bottom() - 1.0;
+                    let at = Rect::from_min_max(pos2(left + 6.0, foot - 18.0), pos2(right - 6.0, foot));
+                    crate::kit::menu::heading_at(&painter, at, name, t.faint);
+                    painter.line_segment([at.left_bottom(), at.right_bottom()], Stroke::new(1.0, t.line));
                     continue;
                 }
                 Block::Line(n) => n,
@@ -1883,11 +1884,12 @@ impl App {
                     widths.iter_mut().for_each(|width| *width += more);
                 }
                 let control = Rect::from_min_max(pos2(edge - widths.iter().sum::<f32>(), mid - 12.0), pos2(edge, mid + 12.0));
-                boxed(control, false);
                 let mut x = control.left();
                 for (choice, width) in named.into_iter().zip(widths) {
                     let part = Rect::from_min_max(pos2(x, control.top()), pos2(x + width, control.bottom()));
-                    form::choice(&painter, &t, part, choice, choice == line.value);
+                    let button = part.shrink2(vec2(form::CHOICE_GAP / 2.0, 0.0));
+                    let state = State::hovered(button, pointer.over);
+                    form::choice(&painter, &t, button, choice, choice == line.value, state);
                     choices.push((part, choice.to_string()));
                     x += width;
                 }
@@ -2093,7 +2095,7 @@ impl App {
             let found = searching.then(|| lines.iter().filter(|line| line.place == place).count());
             let lit = current == Some(place);
             if lit {
-                painter.rect_filled(rect, 5.0, t.line);
+                painter.rect_filled(rect, 5.0, t.selected);
             }
             let ink = match (lit, found) {
                 (true, _) | (false, Some(1..)) => t.text,
