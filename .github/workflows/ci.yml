@@ -88,17 +88,32 @@ jobs:
         with:
           tool: cargo-deny@0.22.1
 
+      # Two caches. On Linux, which every pull request waits for, mr-boxington: it also keeps
+      # Moody's own crates and their incremental state, which rust-cache leaves out. Building the
+      # tests and clippy after a change to moody-ui took one minute against two and a half. It
+      # saves only on master; pull requests read. On Windows it was slower for a change to the
+      # lower crates, and it is untried on GitHub's macOS, so those keep rust-cache. Every
+      # merge also adds 0.4 GB per system to the 10 GB GitHub gives a repository's caches.
+      - name: Cache (mr-boxington)
+        if: runner.os == 'Linux'
+        uses: jdx/mr-boxington-action@07f898513763cc2e72480bbaf7f85ba651ebfc95 # v1.9.0
+        with:
+          version: 2.5.1
+
       # rust-cache hashes the lockfile and the crates' manifests but not the root one, where the
       # dev profile is: without it a change of profile kept restoring the old build, and since a
       # full match is never saved again, every run rebuilt the dependencies. Only the profiles
       # count: with the whole file in the key, every new version of Moody started from nothing.
       - name: The build profiles, for the cache's key
         id: profiles
+        if: runner.os != 'Linux'
         run: |
           hash=$( (sed -n '/^\[profile/,$p' Cargo.toml; cat tools/debug.toml) | git hash-object --stdin)
           echo "hash=$hash" >>"$GITHUB_OUTPUT"
 
-      - uses: Swatinem/rust-cache@v2.9.3
+      - name: Cache (rust-cache)
+        if: runner.os != 'Linux'
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           # The unoptimised dependencies are another build, kept apart.
           key: check-${{ steps.profiles.outputs.hash }}${{ inputs.debug && '-debug' || '' }}
@@ -106,6 +121,8 @@ jobs:
           cache-on-failure: true
 
       - name: tools/check.sh
+        env:
+          CHECK_CARGO: ${{ runner.os == 'Linux' && 'mbx' || 'cargo' }}
         run: tools/check.sh ${{ inputs.debug && '--debug' || '' }} ${{ inputs.verbose && '--verbose' || '' }}
 
       - name: Keep what the failure left
