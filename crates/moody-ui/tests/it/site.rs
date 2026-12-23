@@ -6,6 +6,8 @@
 //! cargo test -p moody-ui --test it site:: -- --ignored --test-threads 1
 //! ```
 
+mod effects;
+
 use crate::rig::*;
 use crate::sample::song;
 use crate::showcase::id_of;

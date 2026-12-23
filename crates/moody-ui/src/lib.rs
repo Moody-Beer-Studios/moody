@@ -106,7 +106,7 @@ pub use editor::{
 pub use feedback::FeedbackLayout;
 pub use freeze::FreezeState;
 pub use fxlist::{FxListLayout, FxListRow};
-pub use fxview::loudness_reset;
+pub use fxview::{loudness_reset, param_is_off};
 pub use gestures::{Listed, listed};
 pub use historywindow::{HistoryLayout, HistoryRow};
 pub use import::Ghost;

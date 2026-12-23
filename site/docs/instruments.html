@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The instruments · Moody docs</title>
+<link rel="icon" href="../img/moon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="docs">
+<nav>
+<a class="wordmark" href="../"><img class="moon" src="../img/moon.svg" alt=""><svg class="word" viewBox="-13 -85 746 264" aria-label="moody"><path d="M0 100V31A31 31 0 0 1 62 31V100M62 31A31 31 0 0 1 124 31V100M176 50a50 50 0 1 0 100 0a50 50 0 1 0 -100 0M322 50a50 50 0 1 0 100 0a50 50 0 1 0 -100 0M468 50a50 50 0 1 0 100 0a50 50 0 1 0 -100 0M568 -72V100M628 0V54A46 46 0 0 0 720 54M720 0V126A40 40 0 0 1 680 166H646" fill="none" stroke="currentColor" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+<ol>
+<li><a href="start.html">Install and first start</a></li>
+<li><a href="recording.html">Recording, takes and comping</a></li>
+<li><a href="editing.html">Editing items</a></li>
+<li><a href="midi.html">MIDI, the Editor and drums</a></li>
+<li><a href="tracks.html">Tracks, folders and fx</a></li>
+<li><a href="effects.html">The effects</a></li>
+<li><a href="instruments.html" aria-current="page">The instruments</a></li>
+<li><a href="automation.html">Automation</a></li>
+<li><a href="mixing.html">Mixing and rendering</a></li>
+<li><a href="keys.html">Keys and the pointer</a></li>
+<li><a href="reaper.html">Coming from REAPER</a></li>
+<li><a href="settings.html">Settings, logs and reports</a></li>
+</ol>
+<a class="home" href="./">All the docs</a>
+</nav>
+<main>
+<h1>The instruments</h1>
+<p class="lead">Four instruments come with Moody. The piano, the drum kits and the synth are made as they play, so there is no sample library to download.</p>
+<p><em>Add instrument track</em>, in the Track menu, lists them beside your plug-ins. The track listens to your MIDI keyboard as soon as you select it; the <a href="midi.html">MIDI page</a> has recording and editing notes. The rows work as they do on <a href="effects.html">the effects</a>: drag, or click the number and type; double-click to put one back.</p>
+<nav class="index" aria-label="The instruments"><p><a href="#piano">Piano</a> <a href="#drums">Drum machine</a> <a href="#sampler">Sampler</a> <a href="#modular">Modular</a></p></nav>
+
+<section class="fx wide" id="piano">
+<h2>Piano</h2>
+<img src="../img/fx/piano.png" alt="The Piano’s window: five presets, 88 keys with a chord ringing, three pedals and rows for Touch, Strings and Room" width="680" height="316" loading="lazy">
+<div>
+<div class="hear">
+<audio controls preload="none" src="../audio/piano.mp3" title="Hear it"></audio>
+</div>
+<p>A grand piano that is worked out as you play, string by string. There are no recordings in it, so it takes no disk space and no loading, and no two strikes of a key are quite the same. I am still working on how it sounds, the low notes most of all.</p>
+<p>Click its keys to play: near the front of a key is loud, near the back soft. A drag across them is a glissando. The keys light up as long as their strings ring, and the dashes over them are the dampers, up or down. A quick click on a pedal leaves it down until the next.</p>
+<p>It listens to the sustain, sostenuto and soft pedals of your keyboard (CC 64, 66 and 67); a sustain pedal that can be half down works half down. <em>Grand</em>, <em>Bright</em>, <em>Mellow</em>, <em>Close</em> and <em>Dry</em> are places to start from.</p>
+<details>
+<summary>What each value does</summary>
+<table class="values">
+<thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
+<tbody>
+<tr data-set="piano/hardness"><td>Hardness</td><td>Harder hammers are brighter.</td><td>25 to 200 %</td><td>100 %</td></tr>
+<tr data-set="piano/variation"><td>Variation</td><td>How much each strike differs from the last.</td><td>0 to 200 %</td><td>100 %</td></tr>
+<tr data-set="piano/noise"><td>Action noise</td><td>The knock of the keys and the action.</td><td>0 to 300 %</td><td>100 %</td></tr>
+<tr data-set="piano/sympathetic"><td>Sympathetic</td><td>How much open strings join in with the ones you play.</td><td>0 to 100 %</td><td>19 %</td></tr>
+<tr data-set="piano/phantoms"><td>Phantoms</td><td>The metallic edge of a hard low note.</td><td>0 to 200 %</td><td>100 %</td></tr>
+<tr data-set="piano/stretch"><td>Stretch</td><td>How much a loud note starts sharp and settles.</td><td>0 to 200 %</td><td>100 %</td></tr>
+<tr data-set="piano/room"><td>Room</td><td>How much of the room you hear.</td><td>0 to 100 %</td><td>84 %</td></tr>
+<tr data-set="piano/level"><td>Level</td><td>The level of the whole.</td><td>−24 to 12 dB</td><td>0 dB</td></tr>
+</tbody>
+</table>
+</details>
+</div>
+</section>
+
+<section class="fx wide" id="drums">
+<h2>Drum machine</h2>
+<img src="../img/fx/drums.png" alt="The Drum machine’s window: sixteen pads, and the Kick’s picture and rows beside them" width="620" height="420" loading="lazy">
+<div>
+<div class="hear">
+<audio controls preload="none" src="../audio/kit-moody.mp3" title="Moody kit"></audio>
+<audio controls preload="none" src="../audio/kit-boom.mp3" title="Boom kit"></audio>
+<audio controls preload="none" src="../audio/kit-punch.mp3" title="Punch kit"></audio>
+<audio controls preload="none" src="../audio/kit-tick.mp3" title="Tick kit"></audio>
+</div>
+<p>Sixteen pads. The kits are made as they play, not from samples: <strong>Moody</strong> is clean and all-round, <strong>Boom</strong> has the long low kick, congas and claves, <strong>Punch</strong> a harder kick and a snappy snare, <strong>Tick</strong> is small and crisp.</p>
+<p>Click a pad to hear it and to see its rows. Drop a sound file on a pad to play that instead; drop several on an empty pad and they fill the pads after it. <em>Sound…</em> picks any sound of any kit, <em>Record…</em> records one from your interface, and <em>Own track</em> gives a pad its own track, with its own effects. Right-click a pad to rename it, give it another key, or put it in a choke group, where one pad cuts off another as a closed hi-hat does an open one.</p>
+<p>The pads are also the rows of the <a href="midi.html">Drum grid</a>, by the same names. And <em>Slice to a drum machine…</em>, in an audio item’s menu, cuts a loop at its hits and puts a slice on each pad.</p>
+<details>
+<summary>What each value does</summary>
+<table class="values">
+<thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
+<tbody>
+<tr data-set="drums/pad1_tune"><td>Tune</td><td>Higher or lower, in semitones.</td><td>−24 to 24 st</td><td>0 st</td></tr>
+<tr data-set="drums/pad1_decay"><td>Decay</td><td>How long it rings.</td><td>10 to 400 %</td><td>100 %</td></tr>
+<tr data-set="drums/pad1_level"><td>Level</td><td>The pad’s level.</td><td>−48 to 12 dB</td><td>0 dB</td></tr>
+<tr data-set="drums/pad1_pan"><td>Pan</td><td>Left or right.</td><td>−100 to 100 %</td><td>0 %</td></tr>
+<tr data-set="drums/pad1_tone"><td>Tone</td><td>Darker or brighter. On a kick it is the click.</td><td>0 to 100 %</td><td>50 %</td></tr>
+<tr data-set="drums/pad1_character"><td>Character</td><td>Depends on the sound, and is named for it: a kick’s Drive, a snare’s Snares, a clap’s Spread. A sample has none.</td><td>0 to 100 %</td><td>50 %</td></tr>
+<tr data-set="drums/pad1_start"><td>Start</td><td>Skips the start of the sound.</td><td>0 ms to 1 s</td><td>0 ms</td></tr>
+<tr data-set="drums/velocity"><td>Velocity</td><td>How much softer a soft hit is, for the whole kit.</td><td>0 to 100 %</td><td>70 %</td></tr>
+<tr data-set="drums/level"><td>Level</td><td>The level of the whole kit.</td><td>−24 to 12 dB</td><td>−8 dB</td></tr>
+</tbody>
+</table>
+<p>The first seven are per pad.</p>
+</details>
+</div>
+</section>
+
+<section class="fx" id="sampler">
+<h2>Sampler</h2>
+<img src="../img/fx/sampler.png" alt="The Sampler’s window: the sound’s waveform over a keyboard, and its rows" width="300" height="420" loading="lazy">
+<div>
+<div class="hear">
+<audio controls preload="none" src="../audio/sampler.mp3" title="One plucked string, over the keys"></audio>
+</div>
+<p>One sound, played over the whole keyboard. Drop a file on the picture, or click the picture to choose one, and set <em>Root</em> to the note it was recorded at.</p>
+<p><em>Repitch</em> plays it faster for higher notes, as tape would; <em>Keep length</em> moves the pitch and leaves the timing, which suits a phrase or a voice. The keys under the picture play it.</p>
+<details>
+<summary>What each value does</summary>
+<table class="values">
+<thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
+<tbody>
+<tr data-set="sampler/root"><td>Root</td><td>The key that plays the sound as it was recorded.</td><td>C−1 to G9</td><td>C4</td></tr>
+<tr data-set="sampler/tune"><td>Tune</td><td>Moves everything, in semitones.</td><td>−24 to 24 st</td><td>0 st</td></tr>
+<tr data-set="sampler/plays"><td>Plays</td><td>To its end, as long as the key is held, or round a loop.</td><td>One shot, While held, Loop</td><td>While held</td></tr>
+<tr data-set="sampler/attack"><td>Attack</td><td>How long it fades in.</td><td>0 ms to 5 s</td><td>2 ms</td></tr>
+<tr data-set="sampler/decay"><td>Decay</td><td>How long it takes to fall to the sustain.</td><td>1 ms to 10 s</td><td>1 s</td></tr>
+<tr data-set="sampler/sustain"><td>Sustain</td><td>The level it holds.</td><td>−60 to 0 dB</td><td>0 dB</td></tr>
+<tr data-set="sampler/release"><td>Release</td><td>How long it rings after you let go.</td><td>1 ms to 10 s</td><td>300 ms</td></tr>
+<tr data-set="sampler/filter"><td>Filter</td><td>Takes the highs off above this.</td><td>40 Hz to 20 kHz</td><td>20 kHz</td></tr>
+<tr data-set="sampler/resonance"><td>Resonance</td><td>How much the filter sings.</td><td>0 to 100 %</td><td>0 %</td></tr>
+<tr data-set="sampler/glide"><td>Glide</td><td>How long it slides from note to note.</td><td>0 ms to 2 s</td><td>0 ms</td></tr>
+<tr data-set="sampler/voices"><td>Voices</td><td>How many notes at once. At 1 it plays like a bass synth.</td><td>1, 2, 4, 8, 16</td><td>16</td></tr>
+<tr data-set="sampler/velocity"><td>Velocity</td><td>How much softer a soft key is.</td><td>0 to 100 %</td><td>60 %</td></tr>
+<tr data-set="sampler/level"><td>Level</td><td>The level of the whole.</td><td>−24 to 12 dB</td><td>0 dB</td></tr>
+<tr data-set="sampler/pitch"><td>Pitch</td><td>How it gets to the other keys.</td><td>Repitch, Keep length</td><td>Repitch</td></tr>
+</tbody>
+</table>
+<p>Where the sound starts and ends, and where its loop does, can be automated too.</p>
+</details>
+</div>
+</section>
+
+<section class="fx wide" id="modular">
+<h2>Modular</h2>
+<img src="../img/fx/modular.png" alt="A Modular: MIDI in, MIDI to CV, Osc, Filter and VCA to Out, with two envelopes wired to the filter’s cutoff and the VCA’s level" width="1180" height="560" loading="lazy">
+<div>
+<div class="hear">
+<audio controls preload="none" src="../audio/modular.mp3" title="The patch it starts with"></audio>
+<audio controls preload="none" src="../audio/modular-sequencer.mp3" title="The Modular sequencer, in A minor"></audio>
+</div>
+<p>A synth you patch yourself, on the same board as the <a href="effects.html#board">Pedal board</a> (its window has that name too). It starts with a working patch: an oscillator through a filter, with one envelope opening the filter and another the level.</p>
+<p>There are three kinds of cable. White ones carry sound. Blue ones, from a ◆, carry control: let one go on a node and choose which of its values it should move, then drag the number on the cable for how far. Violet dotted ones, from a ■, carry notes. Every effect can go on the board as well, and a control can move its values too: an LFO on the time of a tape echo, for instance.</p>
+<p><em>Modular sequencer</em>, in the same menu, starts two tracks: a sequencer that plays itself in the song’s key, and a bass that hears its notes.</p>
+<img src="../img/fx/modular-sequencer.png" alt="The Modular sequencer: Sequencer and Quantize driving an Osc, Filter and VCA, and CV to MIDI into MIDI out" width="1180" height="560" loading="lazy">
+<h3>What you can put on it</h3>
+<table class="values">
+<tbody>
+<tr><td>Osc</td><td>A saw, square, triangle or sine.</td><td>Sound</td></tr>
+<tr><td>Noise</td><td>White or pink.</td><td>Sound</td></tr>
+<tr><td>Filter</td><td>Low, band or high pass.</td><td>Sound</td></tr>
+<tr><td>VCA</td><td>As loud as what is wired to its level.</td><td>Sound</td></tr>
+<tr><td>Voices</td><td>Adds the voices together, for chords.</td><td>Sound</td></tr>
+<tr><td>Env</td><td>Attack, decay, sustain, release.</td><td>Control</td></tr>
+<tr><td>LFO</td><td>A slow wave, free or on the tempo.</td><td>Control</td></tr>
+<tr><td>Random</td><td>Steps or a smooth wander.</td><td>Control</td></tr>
+<tr><td>Slew</td><td>Makes a value glide.</td><td>Control</td></tr>
+<tr><td>Follower</td><td>The level of a sound, as a control.</td><td>Control</td></tr>
+<tr><td>Sequencer</td><td>Up to 16 steps of pitch and gate.</td><td>Control</td></tr>
+<tr><td>Quantize</td><td>Puts a pitch in the song’s key.</td><td>Control</td></tr>
+<tr><td>MIDI in</td><td>The notes the track plays.</td><td>Notes</td></tr>
+<tr><td>MIDI to CV</td><td>Turns them into pitch, gate and velocity, for one voice or up to 16.</td><td>Notes</td></tr>
+<tr><td>CV to MIDI</td><td>Turns pitch and gate back into notes.</td><td>Notes</td></tr>
+<tr><td>MIDI out</td><td>Sends notes to another track.</td><td>Notes</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+<p class="next"><a href="effects.html">← The effects</a><a href="automation.html">Automation →</a></p>
+</main>
+</div>
+<script src="hear.js"></script>
+</body>
+</html>

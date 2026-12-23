@@ -123,6 +123,77 @@ img { max-width: 100%; height: auto; }
 }
 main td:nth-child(2) > code { white-space: nowrap; }
 
+/* ---- the effects and the instruments ----------------------------------------------- */
+
+.docs main .index { position: static; margin: 1.6rem 0; font-size: 0.9375rem; }
+.docs main .index p { margin: 0; padding: 0.35rem 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: 9rem 1fr; }
+.docs main .index p:has(> a) { display: block; }
+.docs main .index span:first-child { color: var(--haze); }
+.docs main .index a { display: inline-block; margin-right: 0.9rem; }
+.docs .fx {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  column-gap: 1.8rem;
+  align-items: start;
+  margin: 1.4rem 0 3rem;
+  scroll-margin-top: 1rem;
+}
+.docs .fx > h2, .docs .fx > h3 { grid-column: 1 / -1; margin: 0 0 0.7rem; }
+.docs .fx > h3 { font-size: 1.25rem; }
+.docs .fx > img, .docs .fx > div > img { width: 100%; border-radius: 6px; border: 1px solid var(--line); }
+.docs .fx > div > :first-child { margin-top: 0; }
+.docs .fx.wide { grid-template-columns: minmax(0, 1fr); }
+.docs .fx.wide > div { margin-top: 1.2rem; }
+.docs .fx > div { min-width: 0; }
+
+.docs .hear { margin: 1.2rem 0; }
+.docs .hear p { margin: 0.5rem 0 0; font-size: 0.875rem; color: var(--haze); }
+.docs .hear audio { height: 2.2rem; max-width: 100%; }
+.docs .hear .sides { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.docs .hear button {
+  --at: 0;
+  font: 500 0.9375rem/1 var(--text);
+  color: var(--mist);
+  padding: 0.75rem 1rem 0.75rem 2.2rem;
+  border: 1px solid var(--shade);
+  border-radius: 6px;
+  background: linear-gradient(var(--amber), var(--amber)) left bottom / calc(var(--at) * 100%) 3px no-repeat var(--dusk);
+  position: relative;
+  cursor: pointer;
+}
+.docs .hear button:hover { border-color: var(--haze); }
+.docs .hear button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.docs .hear button::before {
+  content: "";
+  position: absolute;
+  left: 0.95rem;
+  top: calc(50% - 0.35rem);
+  width: 0.65rem;
+  height: 0.7rem;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.docs .hear button[aria-pressed="true"] { border-color: var(--amber); }
+.docs .hear button[aria-pressed="true"]::before { background: var(--amber); clip-path: polygon(0 0, 35% 0, 35% 100%, 65% 100%, 65% 0, 100% 0, 100% 100%, 0 100%); }
+
+.docs details { margin: 1rem 0; }
+.docs summary { cursor: pointer; color: var(--haze); padding: 0.3rem 0; }
+.docs summary:hover { color: var(--mist); }
+.docs table.values { font-size: 0.875rem; line-height: 1.45; }
+.docs table.values td:first-child { white-space: nowrap; }
+.docs table.values td:nth-child(4) { white-space: nowrap; }
+
+@media (max-width: 40rem) {
+  .docs .fx { grid-template-columns: minmax(0, 1fr); }
+  .docs .fx:not(.wide) > img { width: 220px; }
+  .docs .fx > div { margin-top: 1rem; }
+  .docs main .index p { display: block; }
+  .docs main .index span { display: block; }
+  .docs table.values td:nth-child(3), .docs table.values th:nth-child(3) { display: none; }
+  .docs table.values td:first-child { white-space: normal; }
+  #modular table.values td:nth-child(3) { display: table-cell; }
+}
+
 /* ---- the docs' live windows (docs/live.js) ------------------------------------------ */
 
 .docs main { min-width: 0; }
