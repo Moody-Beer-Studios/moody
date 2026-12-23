@@ -1439,7 +1439,7 @@ All editing is non-destructive: items are windows onto immutable source files.
   of level in the item's source time (so they stay with the words when the item is slipped
   or stretched), applied before the item's gain and fades, flat at 0 dB until it has a
   point; the waveform is drawn through it, and in the timeline an item with one shows it,
-  thin, on the fader's law. A double click on an audio item or take (or on a fade corner)
+  thin, on the fader's law. A double click on an audio item or take (not on its fades)
   opens the Editor on it in the view last used on its track, Waveform the first time; the
   view per track is kept in `view.json` (`pitch_view`). The *Waveform* view: a level scale
   at the left, a band a channel, the source outside the item faint, transients and warp

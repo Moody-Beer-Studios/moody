@@ -57,7 +57,7 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(ITEM, Click, Keys::held(CTRL), "⌃ alone is a right click: the menu opens on release"),
     on(&[ITEM_BODY, ITEM_EDGE], Double, PLAIN.free(CMD), "Opens the Editor on the item: a MIDI item in its piano roll or drum grid, an audio item in the view last used on its track (Waveform the first time), fitted to it; a click region in its bars.")
         .when("Second click within 0.5 s on the same item"),
-    on(&[FADE], Double, PLAIN.free(CMD), "Cycles the fade's shape to the next one, as one undo step, selects only this item and opens the Editor on it as well.")
+    on(&[FADE], Double, PLAIN.free(CMD), "Cycles the fade's shape to the next one, as one undo step, and selects only this item.")
         .when("The fade has a length"),
     on(&[GAIN], Double, PLAIN.free(CMD), "Puts every selected item back to 0 dB; an unselected item is selected alone first."),
     on(&[ITEM_BODY], Drag, SNAPPED, "Moves the selected items in time and across tracks, by the rows crossed; either end snaps to item edges, shown transients, the standing playhead and the grid.")

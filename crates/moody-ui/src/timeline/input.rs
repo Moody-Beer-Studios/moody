@@ -124,6 +124,8 @@ impl App {
     /// what a drag previewed is committed.
     pub(super) fn release(&mut self, f: &Frame) {
         let now = f.now;
+        // A click on a fade is one on its shape, so it counts for nothing towards opening the Editor.
+        let on_fade = self.clicked_fade().is_some();
         let cycle = self.fade_cycle(now);
         self.release_listen();
         let press = std::mem::replace(&mut self.press, Press::None);
@@ -245,6 +247,8 @@ impl App {
                     if !f.mods.command {
                         self.act("lanes.choose", json!({ "item": id.to_string() }));
                     }
+                } else if on_fade {
+                    self.editor.item_click.forget();
                 } else if self.clicked_item(id, now) {
                     self.does_live(Kind::Double, ALT);
                 }
@@ -312,14 +316,7 @@ impl App {
     /// something that has a fade there, cycles the shape of that fade: the fade to cycle,
     /// when this release is that second click.
     fn fade_cycle(&mut self, now: f64) -> Option<(ItemId, bool, moody_model::Fade)> {
-        let fade_click = match &self.press {
-            Press::Item { id, zone: zone @ (Zone::FadeIn | Zone::FadeOut), moved: false, orig, cut: None, .. } => {
-                let inward = *zone == Zone::FadeIn;
-                Some((*id, inward, if inward { orig.fade_in } else { orig.fade_out }))
-            }
-            _ => None,
-        };
-        match (fade_click.filter(|(_, _, fade)| fade.len > 0.0), self.fade_click.take()) {
+        match (self.clicked_fade(), self.fade_click.take()) {
             (Some(click), Some((target, inward, at))) if (target, inward) == (click.0, click.1) && now - at < 0.5 => Some(click),
             (Some((target, inward, _)), _) => {
                 self.fade_click = Some((target, inward, now));
@@ -327,6 +324,19 @@ impl App {
             }
             (None, _) => None,
         }
+    }
+
+    /// The fade the press now held is a click on, if it has a length: its item and whether
+    /// it is the fade in.
+    fn clicked_fade(&self) -> Option<(ItemId, bool, moody_model::Fade)> {
+        let clicked = match &self.press {
+            Press::Item { id, zone: zone @ (Zone::FadeIn | Zone::FadeOut), moved: false, orig, cut: None, .. } => {
+                let inward = *zone == Zone::FadeIn;
+                Some((*id, inward, if inward { orig.fade_in } else { orig.fade_out }))
+            }
+            _ => None,
+        };
+        clicked.filter(|(_, _, fade)| fade.len > 0.0)
     }
 
     /// What a press with `⌥` (or `⌃` on an item) would do where the pointer rests, for the

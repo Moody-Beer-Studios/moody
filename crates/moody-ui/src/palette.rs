@@ -233,7 +233,11 @@ impl App {
     /// them, with those in `given` filled in.
     fn ask(&self, entry: Entry, given: &Value) -> Mode {
         // The selected points' value starts as the first one's, ready to be typed over.
+        // So does a fade's length.
         let prefilled;
+        if let Some(seconds) = self.fade_seconds(entry.id).filter(|_| entry.asks(given)) {
+            return self.filled(entry, &json!({ "seconds": seconds }));
+        }
         let given = match self.selected_value_text() {
             Some(text) if entry.id == crate::commands::SET_POINT_VALUES && given.get("value").is_none() => {
                 prefilled = json!({ "value": text });
@@ -255,6 +259,21 @@ impl App {
             *field = values.iter().position(|v| v.is_empty()).unwrap_or(0);
         }
         mode
+    }
+
+    /// The length a fade action starts from in the palette, to a tenth of a millisecond:
+    /// what the selected audio items have; none where they differ.
+    fn fade_seconds(&self, id: &str) -> Option<f64> {
+        let inward = match id {
+            "item.set_fade_in" => true,
+            "item.set_fade_out" => false,
+            _ => return None,
+        };
+        let (project, view) = (self.session.project(), self.session.view());
+        let items = view.selection.items.iter().filter_map(|id| Some(project.item(*id)?.item)).filter(|i| !i.is_midi());
+        let mut lens = items.map(|i| ((if inward { i.fade_in.len } else { i.fade_out.len }) * 1e4).round() / 1e4);
+        let first = lens.next()?;
+        lens.all(|len| len == first).then_some(first)
     }
 
     /// The fields of `entry`, those in `given` filled in.
@@ -411,7 +430,7 @@ impl App {
     /// without. Returns whether the palette stays open.
     fn choose(&mut self, palette: &mut Palette, entry: Entry) -> bool {
         // A setting is always asked for its value, which it already holds.
-        if entry.params.iter().any(|p| p.default.is_none()) || settings::by_id(entry.id).is_some() {
+        if entry.asks(&Value::Null) || settings::by_id(entry.id).is_some() {
             palette.mode = self.ask(entry, &Value::Null);
             return true;
         }
@@ -423,8 +442,7 @@ impl App {
     /// the palette opens on it with those arguments filled in, to ask for the rest. What a
     /// menu does when a row is chosen, as Enter does on a match.
     pub(crate) fn run_or_ask(&mut self, entry: Entry, given: Value) {
-        let missing = entry.params.iter().any(|p| p.default.is_none() && given.get(p.name).is_none());
-        if !missing && settings::by_id(entry.id).is_none() {
+        if !entry.asks(&given) && settings::by_id(entry.id).is_none() {
             self.run_from_palette(entry, given);
             return;
         }
@@ -513,7 +531,7 @@ impl App {
                     (Key::B, Some(entry)) if modifiers.command => {
                         if settings::by_id(entry.id).is_some() {
                             palette.note = "a setting takes a value: bind a key to it in the keymap file with args".into();
-                        } else if entry.params.iter().any(|p| p.default.is_none()) {
+                        } else if entry.asks(&Value::Null) {
                             palette.note = format!("{} needs arguments: bind it in the keymap file", entry.title);
                         } else {
                             next = Some(Mode::Bind { entry, taken: None });

@@ -413,10 +413,7 @@ impl App {
                     Some(why) => self.message = why,
                     // An action bound with less than it needs asks for the rest, as the
                     // menu does (REAPER's ⌘J asks for a time).
-                    None => match self
-                        .entry_of(&id)
-                        .filter(|e| e.params.iter().any(|p| p.default.is_none() && args.get(p.name).is_none()))
-                    {
+                    None => match self.entry_of(&id).filter(|e| e.asks(&args)) {
                         Some(entry) => self.run_or_ask(entry, args),
                         None => self.run_command(&id, args),
                     },
