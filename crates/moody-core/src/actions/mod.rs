@@ -373,6 +373,8 @@ const ALSO: &[(&str, &str)] = &[
     ("item.crossfade", "blend, overlap, join smoothly, fade between, dissolve"),
     ("crossfade.set_length", "crossfade length, overlap length, blend length"),
     ("crossfade.set_shape", "equal power, linear, logarithmic, crossfade curve, fade curve"),
+    ("crossfade.set_bend", "crossfade curve, bow, curvature, straighten"),
+    ("crossfade.adjust_bend", "crossfade curve, bow, curvature"),
     ("crossfade.set", "move crossfade, crossfade edges, slide crossfade"),
     ("lanes.activate", "swipe, comp, choose take, pick take, best take, play lane"),
     ("lanes.choose", "click take, choose take, pick take, play take, unmute take, glue take"),

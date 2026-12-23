@@ -12,11 +12,13 @@ use std::collections::BTreeSet;
 pub(crate) const SET_IN: &str = "item.set_fade_in";
 pub(crate) const SET_OUT: &str = "item.set_fade_out";
 pub(crate) const SET_CROSS: &str = "crossfade.set_shape";
+pub(crate) const BEND_CROSS: &str = "crossfade.set_bend";
 /// The submenus of an item's menu.
 pub(crate) const IN: &str = "Fade in";
 pub(crate) const OUT: &str = "Fade out";
 const LENGTH: &str = "Length…";
 const REMOVE: &str = "Remove fade";
+const STRAIGHTEN: &str = "Straighten";
 const TICK: &str = crate::context::TICK;
 
 /// The shapes a fade is offered, in the order a double click goes through them, and a crossfade's.
@@ -53,6 +55,27 @@ pub(crate) fn length(secs: f64) -> String {
     if secs < 0.1 { format!("{:.0} ms", secs * 1000.0) } else { format!("{secs:.2} s") }
 }
 
+/// How far a fade is bent, as its label and its list say it: `+40%`; nothing where it is straight.
+pub(crate) fn bend(bend: f64) -> Option<String> {
+    let percent = (bend * 100.0).round();
+    let sign = if percent > 0.0 { '+' } else { '−' };
+    (percent != 0.0).then(|| format!("{sign}{:.0}%", percent.abs()))
+}
+
+/// The bend the end of a shape's line says, for its picture.
+pub(crate) fn bend_said(key: Option<&str>) -> f64 {
+    let read = |key: &str| key.replace('−', "-").strip_suffix('%')?.parse::<f64>().ok();
+    key.and_then(read).map_or(0.0, |percent| percent / 100.0)
+}
+
+/// A fade in words: its shape, and how far it is bent.
+pub(crate) fn said(fade: &Fade) -> String {
+    match bend(fade.bend) {
+        Some(bend) => format!("{} {bend}", title(fade.shape)),
+        None => title(fade.shape).to_string(),
+    }
+}
+
 /// What all of `values` are, where they are one.
 fn one<T: PartialEq>(mut values: impl Iterator<Item = T>) -> Option<T> {
     let first = values.next()?;
@@ -72,6 +95,7 @@ pub(crate) fn shape_of(id: &str, line: &str) -> Option<FadeShape> {
 pub(crate) fn args_of(id: &str, line: &str) -> Value {
     match shape_of(id, line) {
         Some(shape) => json!({ "shape": shape.name() }),
+        None if line == STRAIGHTEN => json!({ "bend": 0.0 }),
         None if line == REMOVE => json!({ "seconds": 0.0 }),
         None => Value::Null,
     }
@@ -90,9 +114,16 @@ fn line(id: &'static str, title: impl Into<String>, key: Option<String>) -> Menu
     MenuItem::Action { id, title: title.into(), shortcut: key, enabled: true }
 }
 
-fn shape_lines(id: &'static str, shapes: &[FadeShape], now: Option<FadeShape>) -> Vec<MenuItem> {
-    let tick = |shape| if now == Some(shape) { TICK } else { "" };
-    shapes.iter().map(|shape| line(id, format!("{}{}", tick(*shape), title(*shape)), None)).collect()
+/// The lines of `shapes`, the one all of `fades` have ticked, with their bend at its right
+/// where that is one too.
+fn shape_lines(id: &'static str, shapes: &[FadeShape], fades: &[Fade]) -> Vec<MenuItem> {
+    let now = one(fades.iter().map(|f| f.shape));
+    let bent = one(fades.iter().map(|f| f.bend)).and_then(bend);
+    let one = |shape: &FadeShape| match now == Some(*shape) {
+        true => line(id, format!("{TICK}{}", title(*shape)), bent.clone()),
+        false => line(id, title(*shape), None),
+    };
+    shapes.iter().map(one).collect()
 }
 
 impl App {
@@ -124,12 +155,17 @@ impl App {
                 shapes.push(fade.shape);
             }
         }
-        let mut lines = shape_lines(id, &shapes, one(fades.iter().map(|(_, f)| f.shape)));
+        let there: Vec<Fade> = fades.iter().map(|(_, fade)| *fade).collect();
+        let mut lines = shape_lines(id, &shapes, &there);
         let said = match one(fades.iter().map(|(_, f)| length(f.len))) {
             Some(len) => len,
             None => if fades.is_empty() { "none" } else { "differs" }.to_string(),
         };
-        lines.extend([MenuItem::Separator, line(id, LENGTH, Some(said))]);
+        lines.push(MenuItem::Separator);
+        if there.iter().any(|f| f.bend != 0.0) {
+            lines.push(line(id, STRAIGHTEN, None));
+        }
+        lines.push(line(id, LENGTH, Some(said)));
         if !fades.is_empty() {
             lines.push(line(id, REMOVE, None));
         }
@@ -165,11 +201,17 @@ impl App {
         out
     }
 
-    /// The shapes of the selected crossfades, the one they have ticked.
+    /// The shapes of the selected crossfades, the one they have ticked, and taking their bend away.
     pub(crate) fn crossfade_lines(&self) -> Vec<MenuItem> {
         let project = self.session.project();
-        let shapes = self.selected_crossfades().into_iter().filter_map(|x| Some(project.item(x.earlier)?.item.fade_out.shape));
-        shape_lines(SET_CROSS, &CROSS_SHAPES, one(shapes))
+        let sides = |x: Crossfade| Some([project.item(x.earlier)?.item.fade_out, project.item(x.later)?.item.fade_in]);
+        let fades: Vec<[Fade; 2]> = self.selected_crossfades().into_iter().filter_map(sides).collect();
+        let outs: Vec<Fade> = fades.iter().map(|[out, _]| *out).collect();
+        let mut lines = shape_lines(SET_CROSS, &CROSS_SHAPES, &outs);
+        if fades.iter().flatten().any(|f| f.bend != 0.0) {
+            lines.push(line(BEND_CROSS, STRAIGHTEN, None));
+        }
+        lines
     }
 
     /// What the lit line of an open menu shows on the items: `list` is the fade whose lines

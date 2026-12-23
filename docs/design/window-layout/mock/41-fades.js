@@ -25,7 +25,7 @@ const fadeSecs = (it, side) => fadeLen(it, side) * 240 / S.bpm;
 const FADEX = { i: 1 }; // the crossfades' shape, one for all of them here
 // The lines of one fade: the shapes, its length, taking it away
 function fadeLines(it, side) {
-  const len = fadeLen(it, side), now = (side === 'in' ? it.si : it.so) || 0;
+  const len = fadeLen(it, side), now = (side === 'in' ? it.si : it.so) ?? 2;
   return [...FADES.map(([n], i) => ({ n, act: 'fadeshape', v: `${side}:${i}`, t: len && i === now ? 'on' : '' })), '-',
     { n: 'Length…', k: len ? fadeSecs(it, side).toFixed(2) + ' s' : 'none', act: 'fadelen', v: side }, ...(len ? [{ n: 'Remove fade', act: 'fadeoff', v: side }] : [])];
 }
@@ -45,7 +45,7 @@ function fadeAsk(side, shape) {
   const now = fadeSecs(first, side).toFixed(2), cmd = { n: `Set fade ${side}`, id: `item.set_fade_${side}`, args: [['Seconds', now, 'Fade length; empty keeps the one each item has']], typed: now };
   cmd.f = () => { const secs = parseFloat(cmd.typed.replace(',', '.')); if (!(secs >= 0)) return;
     its.forEach(it => { const o = side === 'in' ? it.fo : it.fi; it[side === 'in' ? 'fi' : 'fo'] = clamp(secs * S.bpm / 240, 0, it.b - it.a - o); if (shape != null) it[side === 'in' ? 'si' : 'so'] = shape; });
-    setMsg(`Fade ${side}: ${secs.toFixed(2)} s · ${FADES[(side === 'in' ? first.si : first.so) || 0][0]}`); drawLanes(); };
+    setMsg(`Fade ${side}: ${secs.toFixed(2)} s · ${FADES[(side === 'in' ? first.si : first.so) ?? 2][0]}`); drawLanes(); };
   S.pal = { mode: 'options', q: '', hi: 0, cmd }; hideTip(); drawPal();
 }
 win.addEventListener('input', e => { if (e.target.id === 'palf0' && S.pal && S.pal.cmd && 'typed' in S.pal.cmd) S.pal.cmd.typed = e.target.value; });
@@ -109,7 +109,7 @@ drawItem = (x, C, it, a, b, y0, h, c, o = {}) => { // eslint-disable-line no-fun
 
 // The states. A real right click where the fade (or the item, or the crossfade) lies, found by asking the lanes
 function fadeDemo(find, then) {
-  calm(); S.lower = false; S.playing = false; S.recording = false; S.viewStart = 4; S.range = null; desel(); S.sel = new Set(['vox']); Object.assign(ITEMS.vox[0], { fi: .5, fo: 2, si: 0, so: 0 });
+  calm(); S.lower = false; S.playing = false; S.recording = false; S.viewStart = 4; S.range = null; desel(); S.sel = new Set(['vox']); Object.assign(ITEMS.vox[0], { fi: .5, fo: 2, si: 2, so: 2 });
   setTimeout(() => { const c = win.querySelector('#lanes'); if (!c) return; const r = c.getBoundingClientRect();
     for (let y = 3; y < r.height; y += 3) for (let x = 6; x < r.width; x += 3) { const h = hitLanes(x, y + 2); if (!find(h) || !find(hitLanes(x, y)) || !find(hitLanes(x + 1, y + 4))) continue;
       const at = { bubbles: true, cancelable: true, clientX: r.left + x, clientY: r.top + y + 2 };
@@ -125,7 +125,7 @@ Object.assign(DEMOS, {
   fadescross: () => { fadeDemo(h => h.cut != null && h.row.t.id === 'gr' && COMP.gr[h.cut][3]); S.msg = 'A right click on a crossfade: its shapes in the same list'; },
 });
 const resetExtrasFades = resetExtras;
-resetExtras = () => { resetExtrasFades(); FADE.peek = FADE.open = FADEX.peek = null; FADEX.i = 1; Object.assign(ITEMS.vox[0], { fi: .25, fo: .75, si: 0, so: 0 }); }; // eslint-disable-line no-func-assign
+resetExtras = () => { resetExtrasFades(); FADE.peek = FADE.open = FADEX.peek = null; FADEX.i = 1; Object.assign(ITEMS.vox[0], { fi: .25, fo: .75, si: 2, so: 2 }); }; // eslint-disable-line no-func-assign
 // A second press on the same fade within half a second is a double click (a pointer's press does not count its clicks)
 const lanesPressBeforeFades = lanesPress; let fadePress = null;
 lanesPress = (mx, my, e) => { // eslint-disable-line no-func-assign

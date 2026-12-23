@@ -1,7 +1,7 @@
 //! The item's own handles in the Waveform view (16a): its fades, its gain and its warp
 //! markers, as in the timeline but larger. A fade's corner at the top of an end, or the dot
-//! where it ends, sets its length sideways and bends it once pulled 6 points up or down; a
-//! double click there cycles its shape. The gain handle, a tab at the top in the middle of
+//! where it ends, sets its length; a double click there cycles its shape. The dot on its curve
+//! bends it, up or down, and a double click there makes it straight again. The gain handle, a tab at the top in the middle of
 //! the item in sight with its level written in it, changes the item's gain by 0.1 dB a
 //! point, the tab saying the level as it goes; a double click puts it back to 0 dB. A drag on
 //! a warp marker moves it and the sound under it, snapped (`⌘`: not). With `⌘⌥` a click adds
@@ -14,10 +14,13 @@ use super::EditorLayout;
 use super::press::EdPress;
 use super::wave::{AudioView, WaveLayout};
 use crate::app::App;
-use crate::gestures::{CMD, Kind, editor as places};
+use crate::fademenu;
+use crate::finer::{FINE, Finer};
+use crate::gestures::{CMD, Kind, SHIFT, editor as places};
+use crate::timeline::bend::{self, Dot};
 use eframe::egui::{Align2, CursorIcon, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_model::{Fade, Item};
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// A fade's corner at the top of each end of the item, points: larger than the timeline's
 /// 14 × 12, as the Editor is the close view.
@@ -43,6 +46,9 @@ const GAIN_RANGE: (f64, f64) = (-60.0, 24.0);
 pub enum WaveHandle {
     FadeIn,
     FadeOut,
+    /// The dot on the curve of the fade in, or of the fade out, that bends it.
+    BendIn,
+    BendOut,
     Gain,
 }
 
@@ -50,6 +56,7 @@ impl WaveHandle {
     fn place(self) -> crate::gestures::Place {
         match self {
             WaveHandle::FadeIn | WaveHandle::FadeOut => places::WAVE_FADE,
+            WaveHandle::BendIn | WaveHandle::BendOut => places::WAVE_BEND,
             WaveHandle::Gain => places::WAVE_GAIN,
         }
     }
@@ -74,7 +81,10 @@ pub(super) fn handles_of(notes: Rect, item: &Item, pps: f64, x_of: impl Fn(f64) 
     let (a, b) = (x0.max(notes.left()), x1.min(notes.right()));
     let gain = (b - a >= GAIN_W + 2.0 * CORNER_W + 8.0)
         .then(|| Rect::from_center_size(pos2((a + b) * 0.5, top + GAIN_H * 0.5), vec2(GAIN_W, GAIN_H)));
-    Handles { corners: [corner_in, corner_out], dots, gain }
+    let r = Rect::from_x_y_ranges(x0..=x1, notes.y_range());
+    let bends = [(item.fade_in, true), (item.fade_out, false)]
+        .map(|(fade, inward)| Dot::of_fade(fade, inward, r, pps).map(|dot| dot.at).filter(|at| seen(at.x)));
+    Handles { corners: [corner_in, corner_out], dots, bends, gain }
 }
 
 /// The handles of the Waveform view's item: see `handles_of`.
@@ -84,11 +94,14 @@ pub struct Handles {
     pub corners: [Option<Rect>; 2],
     /// Where the fade in and the fade out end, while they have a length.
     pub dots: [Option<Pos2>; 2],
+    /// The dots on the curves of the fade in and of the fade out.
+    pub bends: [Option<Pos2>; 2],
     pub gain: Option<Rect>,
 }
 
 impl Handles {
-    /// The handle at `p`: a dot first, then a corner, then the gain tab, as in the timeline.
+    /// The handle at `p`: the dot at a fade's end first, then a corner, the dot on a curve
+    /// and the gain tab.
     pub fn at(&self, p: Pos2) -> Option<WaveHandle> {
         let fades = [WaveHandle::FadeIn, WaveHandle::FadeOut];
         let dot = (self.dots.iter().zip(fades))
@@ -101,17 +114,12 @@ impl Handles {
         if let Some((_, h)) = self.corners.iter().zip(fades).find(|(c, _)| c.is_some_and(|c| c.contains(p))) {
             return Some(h);
         }
+        let bends = self.bends.iter().zip([WaveHandle::BendIn, WaveHandle::BendOut]);
+        if let Some((_, h)) = bends.into_iter().find(|(at, _)| at.is_some_and(|at| at.distance(p) <= bend::REACH)) {
+            return Some(h);
+        }
         self.gain.filter(|r| r.contains(p)).map(|_| WaveHandle::Gain)
     }
-}
-
-/// The arguments of a fade action: its length and, once it is bent, the bend.
-fn fade_args(seconds: f64, bend: Option<f64>) -> Value {
-    let mut args = json!({ "seconds": seconds });
-    if let Some(bend) = bend {
-        args["bend"] = json!(bend);
-    }
-    args
 }
 
 impl App {
@@ -142,6 +150,9 @@ impl App {
             self.does(Kind::Double);
             match handle {
                 WaveHandle::Gain => self.act("item.set_gain", json!({ "db": 0.0 })),
+                WaveHandle::BendIn if item.fade_in.bend != 0.0 => self.act(fademenu::SET_IN, json!({ "bend": 0.0 })),
+                WaveHandle::BendOut if item.fade_out.bend != 0.0 => self.act(fademenu::SET_OUT, json!({ "bend": 0.0 })),
+                WaveHandle::BendIn | WaveHandle::BendOut => self.message = bend::FADE_STRAIGHT.into(),
                 WaveHandle::FadeIn | WaveHandle::FadeOut => {
                     let (fade, which) = match handle {
                         WaveHandle::FadeIn => (item.fade_in, "item.set_fade_in"),
@@ -156,13 +167,14 @@ impl App {
             return true;
         }
         let orig = (item.fade_in, item.fade_out, item.gain_db);
-        self.editor.press = EdPress::WaveHandle { at: p, handle, orig, bent: false, moved: false };
+        self.editor.press = EdPress::WaveHandle { at: p, handle, orig, moved: false };
+        self.finer = Finer::new(p, self.hand.mods().shift);
         true
     }
 
     /// A handle dragged to `p`: a fade's length sideways and its bend, or the item's gain.
-    pub(super) fn wave_handle_drag(&mut self, p: Pos2, layout: &EditorLayout) {
-        let EdPress::WaveHandle { at, handle, orig, bent, moved, .. } = &mut self.editor.press else { return };
+    pub(super) fn wave_handle_drag(&mut self, p: Pos2, layout: &EditorLayout, fine: bool) {
+        let EdPress::WaveHandle { at, handle, orig, moved, .. } = &mut self.editor.press else { return };
         let started = !*moved && (p - *at).length() >= 3.0;
         *moved |= started;
         if !*moved {
@@ -170,8 +182,10 @@ impl App {
         }
         let (handle, (fade_in, fade_out, gain)) = (*handle, *orig);
         let (dt, dy) = ((p.x - at.x) as f64 / layout.pps, p.y - at.y);
-        let fade = if handle == WaveHandle::FadeIn { fade_in } else { fade_out };
-        let bend = crate::timeline::fade_bend(bent, dy, fade.bend);
+        if let WaveHandle::BendIn | WaveHandle::BendOut = handle {
+            self.editor.handle_click.forget();
+            return self.wave_bend_drag(p, layout, handle == WaveHandle::BendIn, [fade_in, fade_out], fine);
+        }
         if started {
             self.does(Kind::Drag);
             self.editor.handle_click.forget();
@@ -183,14 +197,28 @@ impl App {
                     _ => ((fade_out.len - dt).max(0.0), "item.set_fade_out", "Fade out"),
                 };
                 self.editor.label = Some(format!("{name} · {len:.3} s"));
-                self.editor_preview(which, fade_args(len, bend));
+                self.editor_preview(which, json!({ "seconds": len }));
             }
+            WaveHandle::BendIn | WaveHandle::BendOut => {}
             WaveHandle::Gain => {
                 let db = (gain - dy as f64 * DB_PER_PT).clamp(GAIN_RANGE.0, GAIN_RANGE.1);
                 // The tab under the pointer says the level: a label beside it would cover it.
                 self.editor_preview("item.adjust_gain", json!({ "db": db - gain }));
             }
         }
+    }
+
+    /// The dot on a fade's curve dragged to `p`: the curve stays under it. `⇧` makes it finer.
+    fn wave_bend_drag(&mut self, p: Pos2, layout: &EditorLayout, inward: bool, fades: [Fade; 2], fine: bool) {
+        let Some(item) = self.editor_audio().and_then(|id| Some(self.session.project().item(id)?.item)) else { return };
+        let r = Rect::from_x_y_ranges(layout.x_of(item.start)..=layout.x_of(item.end()), layout.notes.y_range());
+        let fade = fades[if inward { 0 } else { 1 }];
+        let Some(dot) = Dot::of_fade(fade, inward, r, layout.pps) else { return };
+        let bend = fade.bend + dot.dragged(self.finer.moved(p, fine, FINE).y);
+        self.does_live(Kind::Drag, SHIFT);
+        let name = if inward { "Fade in" } else { "Fade out" };
+        self.editor.label = Some(format!("{name} · {}", fademenu::said(&Fade { bend, ..fade })));
+        self.editor_preview(if inward { fademenu::SET_IN } else { fademenu::SET_OUT }, json!({ "bend": bend }));
     }
 
     /// The warp marker of `item` within reach of `x`, as a time on the timeline.
@@ -268,7 +296,7 @@ impl App {
     /// What the pointer shows over the handles.
     pub(super) fn wave_handle_icon(&self, layout: &EditorLayout, p: Pos2) -> Option<CursorIcon> {
         match self.wave_handle_at(layout, p)? {
-            WaveHandle::Gain => Some(CursorIcon::ResizeVertical),
+            WaveHandle::Gain | WaveHandle::BendIn | WaveHandle::BendOut => Some(CursorIcon::ResizeVertical),
             WaveHandle::FadeIn | WaveHandle::FadeOut => Some(CursorIcon::Crosshair),
         }
     }
@@ -294,7 +322,8 @@ impl App {
         for (n, (fade, handle)) in
             [(item.fade_in, WaveHandle::FadeIn), (item.fade_out, WaveHandle::FadeOut)].into_iter().enumerate()
         {
-            let on = lit == Some(handle);
+            let bend = if n == 0 { WaveHandle::BendIn } else { WaveHandle::BendOut };
+            let (on, bending) = (lit == Some(handle), lit == Some(bend));
             // The corner only while the pointer is in it: on the dot, the dot is what is lit.
             let in_corner = |c: &Rect| hover.is_some_and(|p| c.contains(p) && w.handles.at(p) == Some(handle));
             if let Some(corner) = w.handles.corners[n].filter(|c| on && in_corner(c)) {
@@ -303,7 +332,11 @@ impl App {
             if fade.len <= 0.0 {
                 continue;
             }
-            self.draw_fade_curve(painter, notes, fade, n == 0, (x0, x1), layout.pps, on);
+            self.draw_fade_curve(painter, notes, fade, n == 0, (x0, x1), layout.pps, on || bending);
+            let r = Rect::from_x_y_ranges(x0..=x1, notes.y_range());
+            if let Some(dot) = Dot::of_fade(fade, n == 0, r, layout.pps) {
+                dot.draw(painter, t, bending);
+            }
             if let Some(dot) = w.handles.dots[n] {
                 let ink = if on { t.accent } else { t.text.gamma_multiply(0.7) };
                 painter.circle(dot, DOT_R, ink, Stroke::new(1.0, t.lane));

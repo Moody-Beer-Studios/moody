@@ -335,6 +335,7 @@ impl App {
             | Press::Block { at, .. }
             | Press::Crossfade { at, .. }
             | Press::Cut { at, .. }
+            | Press::Bend { at, .. }
             | Press::Empty { at, .. }
             | Press::TakeMove { at, .. }
             | Press::Swipe { at, .. }

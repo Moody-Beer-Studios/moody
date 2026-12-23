@@ -1,4 +1,4 @@
-<article data-area="Timeline" data-status="part">
+<article data-area="Timeline" data-status="decided" data-date="2026-12-23">
 <h1>Choose a fade's shape</h1>
 <p class="line">Right-click a fade and pick its shape from a list, each drawn as the curve it is.</p>
 <div class="tries"><button class="chipbtn" data-demo="fades">Right-click a fade</button><button class="chipbtn" data-demo="fadesitem">From the item's menu</button><button class="chipbtn" data-demo="fadeslabel">On the handle</button><button class="chipbtn" data-demo="fadescross">A crossfade</button><button class="chipbtn" data-demo="fadesbend">Bend it by hand</button><button class="chipbtn" data-demo="fadesbendx">Bend a crossfade</button><button class="chipbtn" data-demo="fadesbendlist">A bent fade in the list</button></div>
@@ -7,16 +7,16 @@
 <li><b>Seen before it is chosen:</b> resting on a line draws that shape on the item. Choosing it sets it on every selected item that has the fade, in one undo step.</li>
 <li><b>From the item's menu:</b> <i>Fade in ›</i> and <i>Fade out ›</i> open the same lists, in place of <i>Set fade in…</i> and <i>Set fade out…</i>. No shape is typed there any more.</li>
 <li><b>On the handle</b> a label says how long the fade is and its shape, so a double click, which goes to the next one, says what it did.</li>
+<li><b>A new fade is Linear</b>, a new crossfade Equal power. Fades that are there already keep the shape they have.</li>
 <li><b>Length…</b> asks for the seconds, starting from what they are. A shape chosen where there is no fade yet asks for its length first.</li>
 <li><b>A crossfade's menu</b> has its shapes the same way.</li>
-<li><b>Proposed, a dot on the curve</b> bends it: up and the fade rises sooner, down and it rises later, with the curve under the pointer. The shape as it is stays dotted behind it. <kbd>⇧</kbd> is fine; a double click makes it straight again.</li>
-<li><b>Proposed, the shape keeps its name:</b> a bent fade is still <i>Linear</i>, with how far it is bent beside it: <i>Linear +40%</i>. Another shape from the list keeps the bend; <i>Straighten</i> takes it away.</li>
-<li><b>Proposed, a crossfade has one dot</b>, where its two curves meet, that bends both sides alike.</li>
+<li><b>A dot on the curve</b> bends it: up and the fade rises sooner, down and it rises later, with the curve under the pointer. The shape as it is stays dotted behind it. <kbd>⇧</kbd> is fine; a double click makes it straight again. The handle at the fade's end sets only its length.</li>
+<li><b>The shape keeps its name:</b> a bent fade is still <i>Linear</i>, with how far it is bent beside it: <i>Linear +40%</i>. Another shape from the list keeps the bend; <i>Straighten</i> takes it away.</li>
+<li><b>A crossfade has one dot</b>, where its two curves meet, that bends both sides alike.</li>
 </ul></div>
 <h2>Decided</h2><ul class="decided">
 <li data-date="2026-12-23">As drawn: a right click on a fade's corner lists only the shapes, <i>Length…</i> and <i>Remove fade</i>; the rest of the item keeps its own menu, with the same lists in it. A shape brought from REAPER is listed while a fade has it. <i>Beer</i></li>
-</ul>
-<h2>Open questions</h2><ul class="todo">
-<li>Does a fade's end handle set only the length from now on? Today a drag up or down on it bends the fade too. Suggested: only the length, as the dot does the bending.</li>
+<li data-date="2026-12-23">The dot that bends a fade or a crossfade, as drawn. A fade's end handle sets only its length. <i>Beer</i></li>
+<li data-date="2026-12-23">A new fade starts as Linear, no longer Logarithmic. <i>Beer</i></li>
 </ul>
 </article>

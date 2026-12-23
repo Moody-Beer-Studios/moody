@@ -334,7 +334,7 @@ fn a_fade_stored_without_a_shape_is_equal_power_and_the_stored_shapes_are_kept()
     }
     assert_eq!(serde_json::to_string(&FadeShape::Logarithmic).unwrap(), "\"logarithmic\"");
     assert_eq!(Fade::default().shape, FadeShape::EqualPower, "what a file without one meant");
-    assert_eq!(FadeShape::ITEM, FadeShape::Logarithmic);
+    assert_eq!(FadeShape::ITEM, FadeShape::Linear, "what a new fade takes");
 }
 
 #[test]

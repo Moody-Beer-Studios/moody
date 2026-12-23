@@ -336,10 +336,12 @@ The page's `#items` has each tool's gestures and every zone's size.
   where the fade ends and takes hold there too. To keep the lanes quiet, a thin curve of the
   fade's shape is drawn only while the pointer is over the stretch the fade covers, and the
   handle only while the pointer is on it. A crossfade stays visible but faint until the
-  pointer is on it. A drag on a fade handle sideways sets its length; a drag up
-  or down bends its curve, continuously, from the shape it has; a fade stores its bend
-  besides its shape. There is a fourth shape, the S-curve (ease in and out), and there the
-  drag sets the amount of ease. A
+  pointer is on it. A drag on a fade handle sets its length. A dot on
+  the curve, shown with it, bends it when dragged up or down, continuously, from the shape
+  it has, and the curve stays under the pointer; a double-click on the dot makes it straight
+  again. A fade stores its bend besides its shape. There is a fourth shape, the S-curve (ease
+  in and out), and there the dot sets the amount of ease. A crossfade has one dot, where its
+  two curves meet, which bends both by as much. A
   double-click on a handle (or on the corner of an item that has the fade) cycles that fade's
   shape: logarithmic, equal-power, linear, S-curve, keeping its bend. A right click there
   lists the shapes, and resting on one shows it on the item before it is chosen.
@@ -809,10 +811,10 @@ All editing is non-destructive: items are windows onto immutable source files.
 
 - **Items** have gain, fades, mute, colour, name, and a source offset.
 - **Fade shapes** are linear, equal-power and logarithmic, one gain function (in the model)
-  for the engine and for the waveform as drawn. A fade of an item or a comp gets the
-  logarithmic shape, an even change in loudness (`10^(-3(1-x))`, 60 dB over the fade, bent
-  at the silent end to reach exactly 0), when it first gets a length, and keeps its shape
-  after; crossfades (overlaps, comp boundaries, those made by a move or trim) are
+  for the engine and for the waveform as drawn. A fade of an item or a comp is
+  linear when it first gets a length, and keeps its shape after. The logarithmic shape is an
+  even change in loudness (`10^(-3(1-x))`, 60 dB over the fade, bent at the silent end to
+  reach exactly 0). Crossfades (overlaps, comp boundaries, those made by a move or trim) are
   equal-power. A fade stored without a shape is equal-power, so older projects sound as
   they did.
 - **Crossfades** follow four rules: (1) only where two items overlap on the same lane;

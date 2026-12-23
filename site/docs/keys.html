@@ -276,6 +276,11 @@
 <tr><td>Crossfade body, Crossfade edge</td><td>double click</td><td><kbd>⌥ (or with ⌃⇧⌘)</kbd></td><td>Takes the crossfade away: the overlap goes.</td></tr>
 <tr><td>Crossfade body</td><td>drag</td><td><kbd>any keys</kbd></td><td>Slides the crossfade: both items are trimmed together and no audio moves. ⌘: not snapped.</td></tr>
 <tr><td>Crossfade edge</td><td>drag</td><td><kbd>any keys</kbd></td><td>Trims the one item whose edge it is, which changes the crossfade's length. ⌘: not snapped.</td></tr>
+<tr><td>Dot on a fade's curve</td><td>click</td><td><kbd>plain (or ⇧)</kbd></td><td>Selects the item alone when it was not selected; nothing changes.</td></tr>
+<tr><td>Dot where a crossfade's curves meet</td><td>click</td><td><kbd>plain (or ⇧)</kbd></td><td>Selects the two items of the crossfade, or the two pieces that meet at the cut; nothing changes.</td></tr>
+<tr><td>Dot on a fade's curve, Dot where a crossfade's curves meet</td><td>double click</td><td><kbd>plain (or ⇧)</kbd></td><td>Takes the bend away: the shape as it is, as one undo step.</td></tr>
+<tr><td>Dot on a fade's curve</td><td>drag</td><td><kbd>plain (or ⇧)</kbd></td><td>Bends the fade, the curve staying under the pointer: up it rises sooner, down later. The fades at that end of the other selected items take the same bend. While ⇧ is held it goes ten times finer. The shape as it is stays dotted behind it, and a label says the bend: 0.50 s · Linear +40%.</td></tr>
+<tr><td>Dot where a crossfade's curves meet</td><td>drag</td><td><kbd>plain (or ⇧)</kbd></td><td>Bends both sides of the crossfade alike: up keeps more of both sounds through the middle, down less. ⇧, the dotted shape and the label as on a fade.</td></tr>
 <tr><td>Item body, Item edge, Fade corner or handle</td><td>click</td><td></td><td>Selects only this item: at the press when it was not selected, on release when it was one of several.</td></tr>
 <tr><td>Gain handle</td><td>click</td><td></td><td>Selects the item alone when it was not selected; one of several selected leaves the selection as it is.</td></tr>
 <tr><td>Item body, Item edge, Fade corner or handle, Gain handle</td><td>click</td><td><kbd>⌘ (or with ⌥)</kbd></td><td>Toggles the item in the selection: added at the press, taken out on release when it was in it.</td></tr>
@@ -290,7 +295,7 @@
 <tr><td>Item body</td><td>drag</td><td><kbd>⌃ (or with ⌥⌘)</kbd></td><td>Slips the item's contents inside its edges by the distance dragged, not snapped.</td></tr>
 <tr><td>Item edge</td><td>drag</td><td><kbd>plain (or ⌥⇧⌘)</kbd></td><td>Trims the start or the end of the selected items; snaps to item edges, the standing playhead, shown transients and the grid. ⌘: not snapped.</td></tr>
 <tr><td>Item edge</td><td>drag</td><td><kbd>⌃ (or with ⌥⇧⌘)</kbd></td><td>Stretches the whole item from that edge, the other edge staying; the ratio is written beside the pointer. ⌘: not snapped.</td></tr>
-<tr><td>Fade corner or handle</td><td>drag</td><td><kbd>any keys</kbd></td><td>Sets the fade's length; up or down past 6 points bends it, in the same undo step. Not snapped.</td></tr>
+<tr><td>Fade corner or handle</td><td>drag</td><td><kbd>any keys</kbd></td><td>Sets the fade's length; its bend stays. Not snapped.</td></tr>
 <tr><td>Gain handle</td><td>drag</td><td><kbd>any keys</kbd></td><td>Changes the level of every selected item by 0.1 dB a point, up louder.</td></tr>
 <tr><td>Item body, Fade corner or handle, Gain handle</td><td>click</td><td><kbd>⌥⌘</kbd></td><td>Adds a warp marker at the pointer, on a shown transient when one is near, and selects the item alone.</td></tr>
 <tr><td>Item body, Fade corner or handle, Gain handle</td><td>drag</td><td><kbd>⌥⌘</kbd></td><td>Adds a warp marker where pressed and drags it, as one undo step, snapped.</td></tr>
@@ -346,7 +351,7 @@
 <tr><td>Take body</td><td>drag</td><td><kbd>⌥ (or with ⇧⌘)</kbd></td><td>Places a copy of the take, and of the selected takes of its track, in the row it is dragged to and leaves them; never a swipe. ⌘: not snapped.</td></tr>
 <tr><td>Take body</td><td>drag</td><td><kbd>⌃ (or with ⌥⇧⌘)</kbd></td><td>Slips the take's contents inside its edges by the distance dragged, not snapped; the take keeps its row and its place.</td></tr>
 <tr><td>Take edge</td><td>drag</td><td><kbd>any keys</kbd></td><td>Trims that end of the take, the audio staying where it is; snaps to item edges, the standing playhead, shown transients and the grid. ⌘: not snapped.</td></tr>
-<tr><td>Take fade corner</td><td>drag</td><td><kbd>any keys</kbd></td><td>Sets the fade's length; up or down past 6 points bends it, in the same undo step. Not snapped.</td></tr>
+<tr><td>Take fade corner</td><td>drag</td><td><kbd>any keys</kbd></td><td>Sets the fade's length; its bend stays. Not snapped.</td></tr>
 <tr><td>Take gain handle</td><td>drag</td><td><kbd>any keys</kbd></td><td>Changes the level of every selected take by 0.1 dB a point, up louder.</td></tr>
 <tr><td>Empty space in a take's row</td><td>click</td><td><kbd>⌥ (or with ⌘)</kbd></td><td>Places the playhead there, snapped to the grid; the selection stays. ⌘: not snapped.</td></tr>
 <tr><td>Empty space in a take's row</td><td>drag</td><td><kbd>⌥ (or with ⌘)</kbd></td><td>Swipes the comp: the row's lane plays over the stretch swept, snapped at both ends, as one undo step; back where it began nothing is changed. ⌘: not snapped.</td></tr>
@@ -627,10 +632,12 @@
 <tr><td>Waveform off the gain line</td><td>drag</td><td><kbd>plain (or ⌃⌥)</kbd></td><td>Selects a stretch of time inside the item, lit, from the press to the pointer and not snapped: what ⌥↑ and ⌥↓ raise and lower the gain line over and ⌫ puts back to 0 dB. The gain points inside it are selected, in place of those selected: a drag on one moves them all. A label says 0.900 s · 4 points. The playhead stays.</td></tr>
 <tr><td>Waveform off the gain line</td><td>drag</td><td><kbd>⇧ (or with ⌃⌥⌘)</kbd></td><td>As the plain drag, the points inside added to those selected at the press; the stretch is the new one.</td></tr>
 <tr><td>Waveform off the gain line, Pitch view off the notes</td><td>drag</td><td><kbd>⌘ (or with ⌃⌥)</kbd></td><td>As with ⇧: ⌘ adds.</td></tr>
-<tr><td>Fade corner or end in the Waveform view, Item gain handle in the Waveform view</td><td>click</td><td><kbd>any keys</kbd></td><td>Selects the item alone in the timeline, at the press, and gives the keys to the Editor; nothing changes.</td></tr>
+<tr><td>Fade corner or end in the Waveform view, Dot on a fade's curve in the Waveform view, Item gain handle in the Waveform view</td><td>click</td><td><kbd>any keys</kbd></td><td>Selects the item alone in the timeline, at the press, and gives the keys to the Editor; nothing changes.</td></tr>
 <tr><td>Fade corner or end in the Waveform view</td><td>double click</td><td><kbd>any keys</kbd></td><td>Cycles the fade's shape to the next one (logarithmic, equal power, linear, S-curve), as one undo step.</td></tr>
+<tr><td>Dot on a fade's curve in the Waveform view</td><td>double click</td><td><kbd>any keys</kbd></td><td>Takes the fade's bend away: the shape as it is, as one undo step.</td></tr>
+<tr><td>Dot on a fade's curve in the Waveform view</td><td>drag</td><td><kbd>any keys</kbd></td><td>Bends the fade, the curve staying under the pointer: up it rises sooner, down later. While ⇧ is held it goes ten times finer. A label says the bend: Fade in · Linear +40%.</td></tr>
 <tr><td>Item gain handle in the Waveform view</td><td>double click</td><td><kbd>any keys</kbd></td><td>Puts the item's gain back to 0 dB, as one undo step.</td></tr>
-<tr><td>Fade corner or end in the Waveform view</td><td>drag</td><td><kbd>any keys</kbd></td><td>Sets the fade's length, at the Editor's zoom; up or down past 6 points bends it, in the same undo step. Not snapped. A label says the length: Fade in · 0.250 s.</td></tr>
+<tr><td>Fade corner or end in the Waveform view</td><td>drag</td><td><kbd>any keys</kbd></td><td>Sets the fade's length, at the Editor's zoom; its bend stays. Not snapped. A label says the length: Fade in · 0.250 s.</td></tr>
 <tr><td>Item gain handle in the Waveform view</td><td>drag</td><td><kbd>any keys</kbd></td><td>Changes the item's gain by 0.1 dB a point, up louder, as one undo step; the tab, lit, says the level as it goes (+1.5 dB), with no label beside the pointer to cover it.</td></tr>
 <tr><td>Note found in the Pitch view</td><td>click</td><td><kbd>plain (or ⌃⌥)</kbd></td><td>Selects the note alone, on release: its name, how far its centre is from it and its vibrato, as heard, are written beside it.</td></tr>
 <tr><td>Note found in the Pitch view</td><td>click</td><td><kbd>⇧ (or with ⌃⌥)</kbd></td><td>Adds the note to the selection at the press, or takes a selected one out on release.</td></tr>

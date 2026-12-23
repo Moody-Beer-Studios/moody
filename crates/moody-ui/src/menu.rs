@@ -209,6 +209,8 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "item.crossfade",
                 "crossfade.set_length",
                 "crossfade.set_shape",
+                "crossfade.set_bend",
+                "crossfade.adjust_bend",
                 "crossfade.set",
                 "‹",
                 "›Transients",

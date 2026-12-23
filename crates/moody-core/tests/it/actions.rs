@@ -1458,7 +1458,7 @@ fn a_fade_set_without_a_length_keeps_the_one_it_has() {
 }
 
 #[test]
-fn a_fade_that_gets_its_first_length_is_logarithmic_and_one_that_has_one_keeps_its_shape() {
+fn a_fade_that_gets_its_first_length_is_linear_and_one_that_has_one_keeps_its_shape() {
     let mut f = fixture();
     // The fixture's item has fades of 0.5 s in the shape files had before there was a choice.
     select(&mut f.s, &[f.item]);
@@ -1468,11 +1468,11 @@ fn a_fade_that_gets_its_first_length_is_logarithmic_and_one_that_has_one_keeps_i
     f.s.run("item.set_fade_in", json!({ "seconds": 0.75 })).unwrap();
     assert_eq!(
         item(&f.s, f.item).fade_in,
-        Fade { len: 0.75, shape: FadeShape::Logarithmic, ..Default::default() },
+        Fade { len: 0.75, shape: FadeShape::Linear, ..Default::default() },
         "a new fade takes the default"
     );
-    f.s.run("item.set_fade_out", json!({ "seconds": 1.0, "shape": "linear" })).unwrap();
-    assert_eq!(item(&f.s, f.item).fade_out, Fade { len: 1.0, shape: FadeShape::Linear, ..Default::default() });
+    f.s.run("item.set_fade_out", json!({ "seconds": 1.0, "shape": "s_curve" })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_out, Fade { len: 1.0, shape: FadeShape::SCurve, ..Default::default() });
     f.s.run("item.set_fade_out", json!({ "seconds": 2.0, "shape": "logarithmic" })).unwrap();
     f.s.run("item.set_fade_out", json!({ "seconds": 1.5 })).unwrap();
     assert_eq!(item(&f.s, f.item).fade_out, Fade { len: 1.5, shape: FadeShape::Logarithmic, ..Default::default() });

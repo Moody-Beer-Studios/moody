@@ -10,6 +10,7 @@
 
 mod auto;
 mod autohead;
+pub(crate) mod bend;
 mod camera;
 mod controllers;
 mod draw;
@@ -19,7 +20,6 @@ pub(crate) mod header;
 mod input;
 mod items;
 pub(crate) mod listen;
-pub(crate) use items::fade_bend;
 pub(crate) mod notes;
 mod overview;
 mod pinned;
@@ -90,6 +90,13 @@ pub(crate) enum Press {
         moved: bool,
         fade: bool,
     },
+    /// A press on the dot that bends a fade or a crossfade: `dot` as it was.
+    Bend {
+        on: bend::On,
+        dot: bend::Dot,
+        at: Pos2,
+        moved: bool,
+    },
     /// A press on an item. `orig` is the item as it was.
     Item {
         id: ItemId,
@@ -102,8 +109,6 @@ pub(crate) enum Press {
         /// ⌥ alone was held at the press: let go where it was, the press cuts these items at
         /// this time (`split_aim`).
         cut: Option<(f64, std::collections::BTreeSet<ItemId>)>,
-        /// A fade handle has been pulled up or down far enough to bend the fade.
-        bent: bool,
         release: Release,
     },
     /// A press on a block of a folder's overview: `items` are the
@@ -384,6 +389,8 @@ struct Hits {
     cut: Option<Cut>,
     /// The item of a track's own row.
     item: Option<Hit>,
+    /// The dot that bends a fade or a crossfade: a press takes it before what it lies on.
+    bend: Option<(bend::On, bend::Dot)>,
 }
 
 /// What the pointer is on once the input has been handled, for the cursor and the zone that

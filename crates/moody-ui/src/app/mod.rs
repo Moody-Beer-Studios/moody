@@ -474,6 +474,8 @@ pub struct App {
     /// The fade last clicked (of an item, and whether the one in) and when: a
     /// second click soon after cycles its shape.
     pub(crate) fade_click: Option<(moody_model::ItemId, bool, f64)>,
+    /// The dot last clicked that bends a fade or a crossfade: a second click makes it straight.
+    pub(crate) bend_click: crate::panel::DoubleClick<crate::timeline::bend::On>,
     /// Where ⇧-click on a header extends the selection from.
     pub(crate) track_anchor: Option<TrackId>,
     /// The track selection the arming last followed, and the tracks it armed: those are
@@ -856,6 +858,7 @@ impl App {
             tap_set: false,
             window_time: 0.0,
             fade_click: None,
+            bend_click: Default::default(),
             track_anchor: None,
             arm_seen: None,
             arm_selected: Default::default(),

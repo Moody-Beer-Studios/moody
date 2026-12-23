@@ -238,7 +238,7 @@ fn items_in_lane_rows_have_fade_and_gain_handles() {
     rig.wait(1.0);
     rig.click(corner, NONE);
     rig.click(corner, NONE);
-    assert_eq!(rig.lane_item(1).fade_in.shape, FadeShape::EqualPower);
+    assert_eq!(rig.lane_item(1).fade_in.shape, FadeShape::SCurve);
     rig.frame(vec![], NONE);
     assert!(rig.app.editor_layout().is_none());
     rig.key(Key::Z, CMD);
