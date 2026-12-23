@@ -134,6 +134,15 @@ fn a_double_click_on_a_click_region_opens_its_bars_in_the_editor_until_another_i
     assert!(line.iter().any(|t| t.starts_with("Click · bars 1–")), "{line:?}");
     rig.look_at("bars", bars.zone);
 
+    // On macOS the line starts with the cross, elsewhere it ends with it.
+    rig.app.set_title_bar(true);
+    rig.frame(vec![], NONE);
+    let left = rig.click_panel();
+    assert!(left.close.right() < left.sounds[0].1.left() && left.close.left() < left.zone.left() + 10.0);
+    rig.look_at("bars-cross-left", left.zone.with_max_y(left.zone.top() + 40.0));
+    rig.app.set_title_bar(false);
+    rig.frame(vec![], NONE);
+
     // The cross at the line's end hides the Editor, as on a MIDI item.
     rig.click(bars.close.center(), NONE);
     assert!(!rig.app.editor_shown());

@@ -596,8 +596,9 @@ impl App {
         for (lower, rect) in placed.iter().rev() {
             let zone = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.top() + TITLE_H), rect.max);
             let title = egui::Rect::from_min_max(rect.min, egui::pos2(rect.right(), zone.top()));
+            let inset = crate::panel::BUTTON_H / 2.0 + 4.0;
             let cross = egui::Rect::from_center_size(
-                egui::pos2(title.right() - crate::panel::BUTTON_H / 2.0 - 4.0, title.center().y),
+                egui::pos2(if self.closes_left() { title.left() + inset } else { title.right() - inset }, title.center().y),
                 vec2(crate::panel::BUTTON_H, crate::panel::BUTTON_H),
             );
             let id = egui::Id::unique(("task inside", lower.name()));

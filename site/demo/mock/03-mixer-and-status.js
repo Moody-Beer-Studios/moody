@@ -52,7 +52,7 @@ function renderMixer() {
 function detailHTML() {
   const d = S.detail, t = d && byId(d.t), f = t && t.fx[d.i];
   if (!f || f.plug) return '';
-  return `<div class="detail" style="width:${builtinWidth(f)}px"><div class="dh">${esc(f.n)}<small>${esc(t.name)}</small><button class="b" data-act="plug" data-t="${t.id}" data-v="${d.i}" ${tip('Open in a window', '', 'fx.open_editor')}>${ic('open', 's12')}</button><button class="b" data-act="closedetail" ${tip('Close', 'Esc')}>${ic('close', 's12')}</button></div><div class="db" data-bi="${t.id}:${d.i}">${builtinInner(t, d.i)}</div></div>`;
+  return `<div class="detail" style="width:${builtinWidth(f)}px"><div class="dh"><button class="b" data-act="closedetail" ${tip('Close', 'Esc')}>${ic('close', 's12')}</button>${esc(f.n)}<small>${esc(t.name)}</small><button class="b" data-act="plug" data-t="${t.id}" data-v="${d.i}" ${tip('Open in a window', '', 'fx.open_editor')}>${ic('open', 's12')}</button></div><div class="db" data-bi="${t.id}:${d.i}">${builtinInner(t, d.i)}</div></div>`;
 }
 function isec(key, title, body) { const closed = S.isec[key]; return `<div class="isec ${closed ? 'closed' : ''}"><div class="ih" data-act="isec" data-v="${key}">${ic('down', 's12')}${title}</div><div class="ib">${body}</div></div>`; }
 function renderInspector() {
@@ -139,7 +139,7 @@ function drawPlugWin(p) {
   const bi = p.v !== 'inst' && !f.plug;
   const d = document.createElement('div'); d.className = 'plugwin' + (bi ? ' bi' : ''); d.style.left = p.x + 'px'; d.style.top = p.y + 'px'; d.dataset.pw = p.key;
   if (bi) d.style.width = builtinWidth(f) + 'px';
-  d.innerHTML = `<div class="pt" data-drag="pw" data-k="${p.key}"><button class="b byp ${f.on ? 'on' : ''}" data-act="bypass" data-t="${t.id}" data-v="${p.v}" ${tip(f.on ? 'Bypass' : 'Turn on', '', 'fx.toggle_bypass')}>${ic('power')}</button><span class="t">${esc(name)}</span><span class="chip" ${tip('The track it is on')}><i class="dot" style="background:${tcol(t)}"></i>${esc(t.name)}</span><button class="b" data-act="closepw" data-v="${p.key}" ${tip('Close', '⌘W')}>${ic('close')}</button></div>
+  d.innerHTML = `<div class="pt" data-drag="pw" data-k="${p.key}"><button class="b" data-act="closepw" data-v="${p.key}" ${tip('Close', '⌘W')}>${ic('close')}</button><button class="b byp ${f.on ? 'on' : ''}" data-act="bypass" data-t="${t.id}" data-v="${p.v}" ${tip(f.on ? 'Bypass' : 'Turn on', '', 'fx.toggle_bypass')}>${ic('power')}</button><span class="t">${esc(name)}</span><span class="chip" ${tip('The track it is on')}><i class="dot" style="background:${tcol(t)}"></i>${esc(t.name)}</span></div>
     ${bi ? `<div class="pbody" data-bi="${t.id}:${p.v}">${builtinInner(t, p.v)}</div>` : `<div class="pbody"><div><div class="knobs"><span class="knob" style="--a:40%"></span><span class="knob" style="--a:62%"></span><span class="knob" style="--a:25%"></span></div>The plug-in’s own interface<br>Moody draws only the bar above it</div></div>`}`;
   win.appendChild(d);
 }

@@ -111,8 +111,8 @@ pub(crate) const DOUBLE_CLICK: f64 = 0.5;
 pub(crate) const LABEL_W: f32 = 62.0;
 /// A small button, in every panel and window: one height.
 pub(crate) const BUTTON_H: f32 = 18.0;
-/// The first line of a panel: what it shows and its buttons, and at its end the cross that
-/// closes it.
+/// The first line of a panel: what it shows and its buttons, and the cross that closes it,
+/// at its end or, on macOS, at its start.
 pub(crate) const LINE_H: f32 = 20.0;
 
 /// Above and below a panel's first line, inside its bar: the bar is 30 high, as the mock's.
@@ -130,14 +130,30 @@ pub(crate) fn bar_bottom(line: Rect) -> f32 {
     line.bottom() + BAR_PAD
 }
 
-/// The cross at the end of a panel's line.
-pub(crate) fn close_rect(line: Rect) -> Rect {
-    Rect::from_min_size(pos2(line.right() - BUTTON_H, line.top() + 1.0), vec2(BUTTON_H, BUTTON_H))
+/// Between a cross at the start of a line and what the line shows.
+const CROSS_GAP: f32 = 6.0;
+
+/// Where the parts of a panel's first line are.
+pub(crate) struct LineParts {
+    /// What the panel shows and its own buttons: from here on, up to `window`.
+    pub own: Rect,
+    /// The button into a window of its own, or back into the main one.
+    pub window: Rect,
+    /// The cross that closes the panel: nowhere where the window's own frame does.
+    pub close: Rect,
 }
 
-/// The button before the cross: into a window of its own, or back into the main one.
-pub(crate) fn window_rect(line: Rect) -> Rect {
-    close_rect(line).translate(vec2(-BUTTON_H - 2.0, 0.0))
+/// The parts of `line`, its cross at its start where `left`, at its end where not, or
+/// left out.
+fn line_parts(line: Rect, cross: bool, left: bool) -> LineParts {
+    let button = |x: f32| Rect::from_min_size(pos2(x, line.top() + 1.0), vec2(BUTTON_H, BUTTON_H));
+    let end = line.right() - BUTTON_H;
+    let (start, window, close) = match (cross, left) {
+        (false, _) => (line.left(), button(end), Rect::NOTHING),
+        (true, true) => (line.left() + BUTTON_H + CROSS_GAP, button(end), button(line.left())),
+        (true, false) => (line.left(), button(end - BUTTON_H - 2.0), button(end)),
+    };
+    LineParts { own: line.with_min_x(start), window, close }
 }
 
 /// The zone `lower_h` asks for in a window `window_h` high: never less than the shortest
@@ -320,11 +336,21 @@ impl App {
         on_edge
     }
 
-    /// A press at `p` on the two buttons at the end of the line of `lower`, given the
-    /// cross's rect: the cross hides the panel, as its key does, and the button before it
-    /// puts the panel in a window of its own or back. Whether it was on one of them.
-    pub(crate) fn press_panel_close(&mut self, lower: Lower, close: Rect, p: Pos2) -> bool {
-        let (window, close) = line_ends(close, self.cross_shown(lower));
+    /// Whether a cross stands at the left of what it closes, where macOS has its close light,
+    /// or at the right, as elsewhere.
+    pub(crate) fn closes_left(&self) -> bool {
+        self.title_bar
+    }
+
+    /// The parts of the first line of `lower` in `zone`.
+    pub(crate) fn line_of(&self, lower: Lower, zone: Rect) -> LineParts {
+        line_parts(line(zone), self.cross_shown(lower), self.closes_left())
+    }
+
+    /// A press at `p` on the cross or the window button of the line of `lower`: the cross
+    /// hides the panel, as its key does, and the window button puts the panel in a window of
+    /// its own or back. Whether it was on one of them.
+    pub(crate) fn press_line_buttons(&mut self, lower: Lower, window: Rect, close: Rect, p: Pos2) -> bool {
         if close.contains(p) {
             self.did(CLOSE, Kind::Click);
             if self.panel_shown(lower) {
@@ -337,21 +363,20 @@ impl App {
         close.contains(p) || window.contains(p)
     }
 
-    /// The tooltips of the cross and the window button at the end of `lower`'s line.
-    pub(crate) fn line_end_tips(&self, pointer: &crate::pointer::Pointer, lower: Lower, close: Rect) {
+    /// The tooltips of the cross and the window button of `lower`'s line.
+    pub(crate) fn line_button_tips(&self, pointer: &crate::pointer::Pointer, lower: Lower, window: Rect, close: Rect) {
         let (name, toggle) = match lower {
             Lower::Editor => ("Close the editor", "view.toggle_editor"),
             _ => ("Close the mixer", "view.toggle_mixer"),
         };
-        let (window, close) = line_ends(close, self.cross_shown(lower));
         self.tip(pointer, close, name, toggle);
         let out = self.out.of(lower).is_some();
         self.tip_of(pointer, window, if out { crate::panelwindow::DOCK } else { crate::panelwindow::UNDOCK });
     }
 
-    /// Whether `lower`'s line ends with its cross: not in a window of its own that wears the
+    /// Whether `lower`'s line has a cross: not in a window of its own that wears the
     /// main window's frame, whose close light on the left already hides it (macOS).
-    pub(crate) fn cross_shown(&self, lower: Lower) -> bool {
+    fn cross_shown(&self, lower: Lower) -> bool {
         !(self.title_bar && self.out.of(lower).is_some())
     }
 
@@ -479,22 +504,12 @@ pub(crate) fn draw_progress(painter: &Painter, t: &Theme, bar: Rect, fraction: f
     painter.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * fraction, bar.height())), 2.0, t.meter);
 }
 
-/// The two buttons at the end of a panel's line, each lifted under the pointer: the one
-/// into a window of its own (back into the main one, when `out`), and the cross, where
-/// `cross` (`App::cross_shown`).
-pub(crate) fn draw_line_ends(painter: &Painter, t: &Theme, close: Rect, hover: Option<Pos2>, out: bool, cross: bool) {
-    let (window, close) = line_ends(close, cross);
+/// The buttons of a panel's line that are not its own, each lifted under the pointer: the
+/// one into a window of its own (back into the main one, when `out`), and the cross, where
+/// it has one.
+pub(crate) fn draw_line_buttons(painter: &Painter, t: &Theme, window: Rect, close: Rect, hover: Option<Pos2>, out: bool) {
     crate::kit::button::window(painter, t, window, out, crate::kit::State::hovered(window, hover));
-    if cross {
+    if close.is_positive() {
         crate::kit::button::close(painter, t, close, crate::kit::State::hovered(close, hover));
-    }
-}
-
-/// The window button and the cross at the end of a line whose cross would be at `close`:
-/// without the cross the window button takes its place at the end, and the cross is nowhere.
-fn line_ends(close: Rect, cross: bool) -> (Rect, Rect) {
-    match cross {
-        true => (close.translate(vec2(-BUTTON_H - 2.0, 0.0)), close),
-        false => (close, Rect::NOTHING),
     }
 }

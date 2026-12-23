@@ -225,12 +225,13 @@ impl App {
 
     fn click_layout_in(&self, zone: Rect) -> ClickLayout {
         let inner = panel::inner(zone);
-        let line = panel::line(zone);
+        let parts = self.line_of(Lower::Editor, zone);
+        let line = parts.own;
         let mut out = ClickLayout {
             zone,
             grip: self.grip_of(Lower::Editor, zone),
-            close: panel::close_rect(line),
-            window: panel::window_rect(line),
+            close: parts.close,
+            window: parts.window,
             sounds: Vec::new(),
             splits: Vec::new(),
             strip: Rect::from_min_max(pos2(inner.left(), panel::bar_bottom(line) + 8.0), inner.max),
@@ -318,7 +319,7 @@ impl App {
         self.draw_click(painter, &layout, over);
         // Asked again for the tooltips of the line's ends: the press was given out above.
         let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
-        self.line_end_tips(&pointer, Lower::Editor, layout.close);
+        self.line_button_tips(&pointer, Lower::Editor, layout.window, layout.close);
     }
 
     fn click_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) -> Option<Pos2> {
@@ -336,7 +337,7 @@ impl App {
         let layout = self.click_layout_in(zone);
         if let Some(p) = pointer.press()
             && !self.press_zone_grip(layout.grip, p, now)
-            && !self.press_panel_close(Lower::Editor, layout.close, p)
+            && !self.press_line_buttons(Lower::Editor, layout.window, layout.close, p)
         {
             self.click_press(p, &layout, now, command);
         }
@@ -565,18 +566,11 @@ impl App {
         panel::draw_ground(painter, t, zone, self.zone.grip.held());
         let line = panel::line(zone);
         panel::draw_line_ground(painter, t, zone, line);
-        panel::draw_line_ends(
-            painter,
-            t,
-            layout.close,
-            hover,
-            self.out.of(Lower::Editor).is_some(),
-            self.cross_shown(Lower::Editor),
-        );
+        panel::draw_line_buttons(painter, t, layout.window, layout.close, hover, self.out.of(Lower::Editor).is_some());
         let small = FontId::proportional(10.0);
         let body = FontId::proportional(11.0);
         let top = line.center().y;
-        let left = line.left();
+        let left = self.line_of(Lower::Editor, zone).own.left();
         let Some(region) = self.click_region() else { return };
         let Some(pattern) = region.click_pattern() else { return };
         let tempo = self.click_tempo();

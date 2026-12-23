@@ -60,7 +60,7 @@ impl App {
         wanted.push((PitchButton::Ends, 44.0));
         wanted.extend(ENDS.map(|q| (PitchButton::EndsAmount(q), 38.0)));
         wanted.push((PitchButton::AsSung, 60.0));
-        let end = layout.window.left().min(layout.close.left()) - 8.0;
+        let end = layout.window.left() - 8.0;
         let (top, h) = (w.pitch_button.top(), HEAD_H - 2.0);
         let mut out: Vec<(PitchButton, Rect)> = Vec::new();
         let mut x = w.pitch_button.right();

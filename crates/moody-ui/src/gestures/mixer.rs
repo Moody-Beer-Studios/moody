@@ -42,7 +42,7 @@ pub(crate) const VERSION: Place =
     Place(D, "Version of a built-in, after its name in a window's bar, the column's head or by a board's node");
 pub(crate) const WINDOW_CLOSE: Place = Place(D, "Cross in a window's bar");
 pub(crate) const COLUMN_WINDOW: Place = Place(D, "Into a window, at the end of the column's head");
-pub(crate) const COLUMN_CLOSE: Place = Place(D, "Cross at the end of the column's head");
+pub(crate) const COLUMN_CLOSE: Place = Place(D, "Cross in the column's head");
 pub(crate) const PARAM_ROW: Place = Place(D, "Row of a built-in's parameter");
 pub(crate) const PARAM_VALUE: Place = Place(D, "Value in a built-in's row");
 pub(crate) const TOGGLE_ROW: Place = Place(D, "Row of a switch");
