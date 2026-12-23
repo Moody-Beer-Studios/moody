@@ -171,6 +171,9 @@ pub fn picture(
     true
 }
 
+/// A picture the host of a `Panel` draws itself, in the view's rect; whether it drew one.
+pub type OwnPicture<'a> = dyn Fn(&Painter, &Theme, Rect) -> bool + 'a;
+
 /// A built-in's panel with nothing of the app around it, as a page on the web shows one.
 pub struct Panel<'a> {
     /// The built-in's name (`Builtin::name`) and title.
@@ -183,6 +186,10 @@ pub struct Panel<'a> {
     pub over: Option<&'a str>,
     pub held: Option<&'a str>,
     pub scroll: f32,
+    /// The picture of a built-in that `picture` does not draw (an EQ's or the analyser's
+    /// spectrum, the tuner's note, the multi-tap's steps): they need state of the host's.
+    /// Says whether it drew one.
+    pub own: Option<&'a OwnPicture<'a>>,
 }
 
 /// Where the parts of a drawn `Panel` are, for whoever hosts it to take the pointer.
@@ -208,7 +215,9 @@ impl Panel<'_> {
                 pos2(rect.left() + VIEW_IN, top + VIEW_TOP),
                 pos2(rect.right() - VIEW_IN, top + VIEW_TOP + view_h),
             );
-            if picture(painter, t, at, self.name, self.value, self.readout, None) {
+            let drawn = picture(painter, t, at, self.name, self.value, self.readout, None)
+                || self.own.is_some_and(|own| own(painter, t, at));
+            if drawn {
                 view = Some(at);
                 top = at.bottom() + VIEW_GAP;
             }

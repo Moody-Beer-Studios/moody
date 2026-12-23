@@ -11,18 +11,13 @@ use moody_model::PadSound;
 
 /// A pitch heard less clearly than this is not shown; a note is held this long after the
 /// last heard, full for the first part of it and dimmed for the rest, seconds.
-const TUNER_CLEAR: f32 = 0.8;
-const TUNER_FRESH: f64 = 0.25;
-const TUNER_HOLD: f64 = 1.25;
 /// How tall a Piano's keys are in its window, the dampers over them and the names under them.
 const PIANO_KEYS_H: f32 = 114.0;
 
 /// What an open tuner or gate last showed.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Watch {
-    /// The tuner's pitch, smoothed, and when it was last heard.
-    hz: f64,
-    heard_at: f64,
+    tuner: fxview::TunerWatch,
     /// How much the gate's history had been written.
     written: u64,
 }
@@ -553,14 +548,8 @@ impl App {
         let watch = self.mixer.watched.entry(fx).or_default();
         let moving = match builtin_name(&slot) {
             Some("tuner") => {
-                let hz = readout.get(tuner::HZ) as f64;
-                if hz > 0.0 && readout.get(tuner::CLARITY) >= TUNER_CLEAR {
-                    // Smoothed while it stays on a note, at once when it moves to another.
-                    let near = watch.hz > 0.0 && (1200.0 * (hz / watch.hz).log2()).abs() < 50.0;
-                    watch.hz = if near { watch.hz * (hz / watch.hz).powf(0.35) } else { hz };
-                    watch.heard_at = now;
-                }
-                now - watch.heard_at < TUNER_HOLD + 0.1
+                watch.tuner.hear(&readout, now);
+                watch.tuner.moving(now)
             }
             Some("gate") => {
                 let written = readout.written();
@@ -583,9 +572,7 @@ impl App {
 
     /// What the open tuner `fx` shows: the note it heard, held dimmed for a while after.
     pub(crate) fn tuner_heard(&self, fx: FxId, now: f64) -> Option<fxview::Heard> {
-        let watch = self.mixer.watched.get(&fx).filter(|w| w.hz > 0.0)?;
-        let since = now - watch.heard_at;
-        (since < TUNER_HOLD).then_some(fxview::Heard { hz: watch.hz, fresh: since < TUNER_FRESH })
+        self.mixer.watched.get(&fx)?.tuner.heard(now)
     }
 
     /// Where the handle of band `band` (from 0) of the open EQ is drawn.

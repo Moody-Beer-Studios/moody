@@ -1365,6 +1365,43 @@ pub struct Heard {
     pub fresh: bool,
 }
 
+/// How sure the tuner must be of a pitch to show it, how long one stays bright and how long
+/// it is held after.
+const TUNER_CLEAR: f32 = 0.8;
+const TUNER_FRESH: f64 = 0.25;
+pub const TUNER_HOLD: f64 = 1.25;
+
+/// What a tuner heard, followed in the window's time: smoothed while it stays on a note, at
+/// once when it moves to another.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TunerWatch {
+    hz: f64,
+    heard_at: f64,
+}
+
+impl TunerWatch {
+    /// Takes in the tuner's readout at window time `now`.
+    pub fn hear(&mut self, readout: &moody_dsp::fx::Readout, now: f64) {
+        let hz = readout.get(tuner::HZ) as f64;
+        if hz > 0.0 && readout.get(tuner::CLARITY) >= TUNER_CLEAR {
+            let near = self.hz > 0.0 && (1200.0 * (hz / self.hz).log2()).abs() < 50.0;
+            self.hz = if near { self.hz * (hz / self.hz).powf(0.35) } else { hz };
+            self.heard_at = now;
+        }
+    }
+
+    /// Whether it still shows a pitch at `now`, and so wants drawing again.
+    pub fn moving(&self, now: f64) -> bool {
+        now - self.heard_at < TUNER_HOLD + 0.1
+    }
+
+    /// What it shows at `now`.
+    pub fn heard(&self, now: f64) -> Option<Heard> {
+        let since = now - self.heard_at;
+        (self.hz > 0.0 && since < TUNER_HOLD).then_some(Heard { hz: self.hz, fresh: since < TUNER_FRESH })
+    }
+}
+
 /// How far off within which a note is in tune, cents.
 const IN_TUNE: f64 = 3.0;
 

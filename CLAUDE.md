@@ -218,6 +218,9 @@ as built or a proposal ready to adopt; each file says how to adopt its proposal.
   moody-ui (the tooltip, which reads the zone's pointer, is `moody-ui/src/kit/tooltip.rs`; a
   user's theme file is read in `moody-ui/src/theme.rs`). `cargo check -p moody-draw --target
   wasm32-unknown-unknown` holds that it still builds for the web.
+- `crates/moody-web` puts a built-in's panel and sound on a web page with moody-draw and
+  moody-dsp: a plain C ABI, no wasm-bindgen, the page's WebGL and AudioWorklet in
+  `crates/moody-web/page`. `tools/web.sh --serve` builds it into `target/web` and serves it.
 - `cargo test -p moody-ui --test it kit::` renders the sheet, every component in every
   state, to `target/tmp/look/kit/dark.png` and `light.png`. Look at the row you changed
   (a crop, not the whole sheet).

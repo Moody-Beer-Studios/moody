@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moody's effects, live</title>
+<style>
+  :root { color-scheme: dark light; font: 14px/1.4 system-ui, sans-serif; }
+  body { margin: 0; padding: 24px; background: #17171a; color: #ddd; }
+  @media (prefers-color-scheme: light) { body { background: #f2f1ee; color: #222; } }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+  select, button, label.file { font: inherit; padding: 4px 10px; border-radius: 4px; border: 1px solid #555; background: transparent; color: inherit; cursor: pointer; }
+  button[aria-pressed="true"] { background: #3a3a40; }
+  option { background: Canvas; color: CanvasText; }
+  @media (prefers-color-scheme: light) { button[aria-pressed="true"] { background: #ddd; } }
+  label.file input { display: none; }
+  canvas { display: block; border-radius: 6px; }
+  #note { opacity: 0.6; margin-top: 12px; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <select id="effect" aria-label="Effect"></select>
+  <button id="play" aria-pressed="false">Play</button>
+  <button id="bypass" aria-pressed="false">Bypass</button>
+  <select id="sound" aria-label="Sound">
+    <option value="">Drums</option>
+    <option value="audio/guitar.mp3">Guitar</option>
+    <option value="audio/riff.mp3">Riff</option>
+    <option value="audio/melody.mp3">Melody</option>
+    <option value="audio/piano.mp3">Piano</option>
+    <option value="audio/band.mp3">Band</option>
+    <option value="audio/snare.mp3">Snare</option>
+    <option value="file" hidden>Your own</option>
+  </select>
+  <label class="file">Your own sound… <input id="file" type="file" accept="audio/*"></label>
+</div>
+<canvas id="panel"></canvas>
+<p id="note"></p>
+<script src="moody.js"></script>
+<script>
+(async () => {
+  const light = matchMedia('(prefers-color-scheme: light)').matches;
+  const wanted = location.hash.slice(1) || 'plate';
+  const fx = await Moody.mount(document.getElementById('panel'), { effect: wanted, wasm: 'moody.wasm', worklet: 'worklet.js', light });
+  const choose = document.getElementById('effect');
+  fx.names.forEach((name, n) => choose.add(new Option(fx.titles[n], name, false, name === fx.effect)));
+  choose.onchange = () => { fx.choose(choose.value); location.hash = choose.value; };
+  const toggle = (b, on) => b.setAttribute('aria-pressed', on);
+  const play = document.getElementById('play');
+  play.onclick = async () => {
+    const on = play.getAttribute('aria-pressed') !== 'true';
+    on ? await fx.play() : await fx.stop();
+    toggle(play, on);
+    play.textContent = on ? 'Stop' : 'Play';
+  };
+  const bypass = document.getElementById('bypass');
+  bypass.onclick = () => { const on = bypass.getAttribute('aria-pressed') !== 'true'; fx.bypass(on); toggle(bypass, on); };
+  const playing = () => { toggle(play, true); play.textContent = 'Stop'; };
+  // The drums are played by Moody's drum machine as they go; the rest are the docs' clips.
+  const sound = document.getElementById('sound');
+  sound.onchange = async () => {
+    if (!sound.value) fx.source('drums');
+    else if (sound.value !== 'file') { await fx.file(sound.value); playing(); }
+  };
+  document.getElementById('file').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    await fx.file(f);
+    sound.value = 'file';
+    playing();
+  };
+  document.getElementById('note').textContent = `${fx.names.length} effects, ${(fx.bytes / 1e6).toFixed(1)} MB of Moody.`;
+})().catch((e) => { document.getElementById('note').textContent = String(e); });
+</script>
+</body>
+</html>
