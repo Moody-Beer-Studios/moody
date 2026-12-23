@@ -58,30 +58,8 @@ pub(super) fn actions() -> Vec<ActionDef> {
             let db = a.num("db");
             each_item(t, |item, _| item.gain_db = adjusted_gain(item.gain_db, db))
         }),
-        edit("item.set_fade_in", "Set fade in", TIMELINE, FADE, has_items, |t, a| {
-            let (len, shape, bend) = (a.num("seconds"), fade_shape(a.text("shape"))?, fade_bend(a));
-            crate::midi::refuse_all_midi(
-                &t.selected_items().iter().map(|p| p.item.clone()).collect::<Vec<_>>(),
-                crate::midi::NO_FADES,
-            )?;
-            each_item(t, |item, _| {
-                if !item.is_midi() {
-                    item.fade_in = fade_of(item.fade_in, len.clamp(0.0, item.len - item.fade_out.len), shape, bend)
-                }
-            })
-        }),
-        edit("item.set_fade_out", "Set fade out", TIMELINE, FADE, has_items, |t, a| {
-            let (len, shape, bend) = (a.num("seconds"), fade_shape(a.text("shape"))?, fade_bend(a));
-            crate::midi::refuse_all_midi(
-                &t.selected_items().iter().map(|p| p.item.clone()).collect::<Vec<_>>(),
-                crate::midi::NO_FADES,
-            )?;
-            each_item(t, |item, _| {
-                if !item.is_midi() {
-                    item.fade_out = fade_of(item.fade_out, len.clamp(0.0, item.len - item.fade_in.len), shape, bend)
-                }
-            })
-        }),
+        edit("item.set_fade_in", "Set fade in", TIMELINE, FADE, has_items, |t, a| set_fade(t, a, true)),
+        edit("item.set_fade_out", "Set fade out", TIMELINE, FADE, has_items, |t, a| set_fade(t, a, false)),
         edit("item.toggle_mute", "Mute or unmute items", TIMELINE, &[], has_selection, |t, _| {
             let items = t.selected_items();
             let on = !items.iter().all(|p| p.item.mute);
@@ -573,6 +551,30 @@ pub(super) fn trim(t: &mut Txn, args: &Args, edges: impl Fn(&Item) -> (f64, f64)
         }
     }
     settle(t, &moved, args.num("crossfade_max"))
+}
+
+/// Sets the length, shape and bend of the selected items' fade in or fade out, each kept
+/// where it is not given. Without a length, an item that has no such fade gets none.
+fn set_fade(t: &mut Txn, a: &Args, inward: bool) -> Result<(), Error> {
+    let (len, shape, bend) = (a.num("seconds"), fade_shape(a.text("shape"))?, fade_bend(a));
+    if len.is_nan() && shape.is_none() && bend.is_none() {
+        return Err(Error::Refused("give the fade a length, a shape or a bend".into()));
+    }
+    let items: Vec<Item> = t.selected_items().into_iter().map(|p| p.item).collect();
+    crate::midi::refuse_all_midi(&items, crate::midi::NO_FADES)?;
+    let had = |item: &Item| if inward { item.fade_in.len > 0.0 } else { item.fade_out.len > 0.0 };
+    if len.is_nan() && !items.iter().any(had) {
+        return Err(Error::Refused("the fade has no length yet: give it one".into()));
+    }
+    each_item(t, |item, _| {
+        if item.is_midi() || (len.is_nan() && !had(item)) {
+            return;
+        }
+        let (own, other) = if inward { (item.fade_in, item.fade_out) } else { (item.fade_out, item.fade_in) };
+        let len = if len.is_nan() { own.len } else { len.clamp(0.0, item.len - other.len) };
+        let fade = fade_of(own, len, shape, bend);
+        *(if inward { &mut item.fade_in } else { &mut item.fade_out }) = fade;
+    })
 }
 
 /// Changes each selected item; `change` also gets the length of the item's source.

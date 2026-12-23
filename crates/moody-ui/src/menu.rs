@@ -837,7 +837,7 @@ impl App {
     /// The line of a menu that runs `entry` given `given`: its title says whether choosing
     /// it asks for more.
     pub(crate) fn menu_item(&self, entry: &Entry, given: &Value) -> MenuItem {
-        let asks = entry.params.iter().any(|p| p.default.is_none() && given.get(p.name).is_none());
+        let asks = entry.asks(given);
         let title = RETITLED.iter().find(|(id, _)| *id == entry.id).map_or(entry.title, |(_, title)| title);
         MenuItem::Action {
             id: entry.id,

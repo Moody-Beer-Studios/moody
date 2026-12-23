@@ -47,7 +47,7 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(TAKE, Click, Keys::held(CTRL), "⌃ alone is a right click: the menu opens on release. The press has selected the take as a plain press does"),
     on(&[TAKE_BODY, TAKE_EDGE], Double, PLAIN.free(CMD | CTRL), "Opens the Editor on the take: a MIDI take in its piano roll or drum grid, an audio take in the view last used on its track (Waveform the first time).")
         .when("Second click within 0.5 s on the same take"),
-    on(&[TAKE_FADE], Double, PLAIN.free(CMD | CTRL), "Cycles the fade's shape to the next one, as one undo step, selects only this take and opens the Editor on it as well.")
+    on(&[TAKE_FADE], Double, PLAIN.free(CMD | CTRL), "Cycles the fade's shape to the next one, as one undo step, and selects only this take.")
         .when("The fade has a length"),
     on(&[TAKE_GAIN], Double, PLAIN.free(CMD | CTRL), "Puts every selected take back to 0 dB; an unselected take is selected alone first."),
     on(&[TAKE_BODY], Drag, PLAIN.free(SHIFT), "Sideways it swipes the comp: the take's lane plays over the stretch swept, snapped, as one undo step, no audio moves and the selection goes back to what it was. Up or down it lifts the take, and the selected takes of its track with it, to the row level with the pointer: a row of its own track or of another's takes, the New take row for a lane of its own, another track's own row for the first lane free there. Once lifted it moves in time too after 8 points sideways, snapped.")

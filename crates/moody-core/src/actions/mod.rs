@@ -152,7 +152,7 @@ const SHIFT_RANGE: &[Param] = &[
 ];
 const ADD: &[Param] = &[Param::flag("add", "Keep the tracks selected so far", Some(false))];
 const FADE: &[Param] = &[
-    Param::num("seconds", "Fade length", None),
+    Param::num("seconds", "Fade length; empty keeps the one each item has", Some(f64::NAN)),
     Param::text(
         "shape",
         "\"logarithmic\", \"equal_power\", \"linear\", \"s_curve\" or one of Reaper's (\"reaper_linear\", \"reaper_fast_start\", \"reaper_slow_start\", \"reaper_s_curve\", \"reaper_steep\", \"reaper_equal_power\"); empty keeps the one it has, or takes logarithmic for a fade that had no length",

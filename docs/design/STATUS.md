@@ -33,6 +33,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Editing automation points](details/autoedit.md) | `#autoedit` | Built | 297, (this PR) |  |
 | [Folders, groups and presets](details/groups.md) | `#groups` | Built |  |  |
 | [Items and their zones](details/items.md) | `#items` | Built | 68 | Stretching as a voice, as held chords and automatically is built too (2026-12-22). |
+| [Choose a fade's shape](details/fades.md) | `#fades` | Proposal | 376 | The list of shapes, its preview, the label on the handle, a crossfade's list. Built already: a length, shape or bend left out stays as it is, and a double click leaves the Editor closed. |
 | [Recording](details/recording.md) | `#recording` | Built | 73 | The top bar saying the record state with a sign and a word (proposed). |
 | [An input that is not there](details/inputs.md) | `#inputs` | Built | 344, 348 (design), this PR | Built as drawn (2026-12-22). Nothing left to build. |
 | [Settings › Audio, laid out again](details/audioset.md) | `#audioset` | Built | 349 (design), this PR | Built as drawn (2026-12-22), with the differences in the details. Left: the MIDI ports move to Settings › MIDI with `#velocity`. |

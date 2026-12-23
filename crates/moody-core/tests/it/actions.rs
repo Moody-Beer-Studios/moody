@@ -1441,6 +1441,23 @@ fn a_split_leaves_the_later_piece_selected_and_the_items_not_cut_as_they_were() 
 }
 
 #[test]
+fn a_fade_set_without_a_length_keeps_the_one_it_has() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.item]);
+    f.s.run("item.set_fade_in", json!({ "shape": "linear" })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_in, Fade { len: 0.5, shape: FadeShape::Linear, ..Default::default() });
+    f.s.run("item.set_fade_in", json!({ "bend": 0.25 })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_in, Fade { len: 0.5, shape: FadeShape::Linear, bend: 0.25 });
+    // Nothing given, or no fade there to shape, is refused in words.
+    assert!(f.s.run("item.set_fade_in", Value::Null).is_err());
+    f.s.run("item.set_fade_in", json!({ "seconds": 0.0 })).unwrap();
+    let before = item(&f.s, f.item);
+    let Err(Error::Refused(why)) = f.s.run("item.set_fade_in", json!({ "shape": "s_curve" })) else { panic!("not refused") };
+    assert!(why.contains("no length"), "{why}");
+    assert_eq!(item(&f.s, f.item), before);
+}
+
+#[test]
 fn a_fade_that_gets_its_first_length_is_logarithmic_and_one_that_has_one_keeps_its_shape() {
     let mut f = fixture();
     // The fixture's item has fades of 0.5 s in the shape files had before there was a choice.

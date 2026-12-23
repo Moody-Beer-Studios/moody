@@ -3,6 +3,12 @@
 
 // ---------- the lanes (canvas) ----------
 const hsh = (s, n) => { const v = Math.sin(s * 12.9898 + n * 78.233) * 43758.5453; return v - Math.floor(v); };
+// A fade's shape, as the app draws and plays it (moody-model, FadeShape::gain): the gain u of the way in, 0 to 1. An
+// item has one for each side, si and so, by its place in FADES. FADE.peek is a shape shown before it is chosen (41).
+const FADES = [['Logarithmic', u => (10 ** (-3 * (1 - u)) - .001) / .999], ['Equal power', u => Math.sin(u * Math.PI / 2)], ['Linear', u => u], ['S-curve', u => u ** 3 / (u ** 3 + (1 - u) ** 3)]];
+const FADE = { peek: null, open: null };
+const fadeShape = (it, side) => FADE.peek && FADE.peek.side === side && it.sel ? FADE.peek.i : (side === 'in' ? it.si : it.so) || 0;
+const fadeGain = (it, side, u) => FADES[fadeShape(it, side)][1](clamp(u, 0, 1));
 function wave(x, C, it, a, b, top, bot, c, alpha) {
   const mid = (top + bot) / 2, amp = (bot - top) / 2, g = 10 ** ((it.gain || 0) / 20), X0 = Math.max(0, Math.round(C.bx(a))), X1 = Math.min(C.W, C.bx(b) - 1);
   x.fillStyle = c; x.globalAlpha = alpha;
@@ -10,7 +16,7 @@ function wave(x, C, it, a, b, top, bot, c, alpha) {
     const bar = S.viewStart + px / PXB, n = Math.round((bar - it.a + (it.off || 0)) * PXB), since = bar - it.a, left = it.b - bar;
     let env = (.55 + .45 * Math.sin(n / 23 + it.seed)) * (.7 + hsh(it.seed, n) * .3) * g;
     if (it.gate && Math.sin(n / 9) <= -.3) env *= .15;
-    if (it.fi && since < it.fi) env *= since / it.fi; if (it.fo && left < it.fo) env *= left / it.fo;
+    if (it.fi && since < it.fi) env *= fadeGain(it, 'in', since / it.fi); if (it.fo && left < it.fo) env *= fadeGain(it, 'out', left / it.fo);
     const a2 = Math.min(amp, amp * env); x.fillRect(px, mid - a2, 1, a2 * 2 || 1);
   }
   x.globalAlpha = 1;
@@ -39,10 +45,10 @@ function drawItem(x, C, it, a, b, y0, h, c, o = {}) {
   if (strip) { x.fillStyle = c; x.globalAlpha = .33 * quiet; x.fillRect(X0, T0, w, 13); x.globalAlpha = 1; } // the name strip, from 40 high
   if (label) { x.font = '600 10px Inter, sans-serif'; x.fillStyle = C.text; x.globalAlpha = grey ? .7 : 1; x.fillText(marks, X0 + 6, T0 + 10); x.globalAlpha = 1; }
   if (hot && hot !== 'body') { x.fillStyle = C.lit; const z = { trimL: [X0, T0, 6, B0 - T0], trimR: [X1 - 6, T0, 6, B0 - T0], fadeIn: [X0, T0, Math.max(14 * s, it.fi * PXB), 12 * s], fadeOut: [X1 - Math.max(14 * s, it.fo * PXB), T0, Math.max(14 * s, it.fo * PXB), 12 * s], gain: [X0 + w * .3, T0, w * .4, 9 * s] }[hot]; if (z) x.fillRect(...z); }
-  if (hot === 'fadeIn' || hot === 'fadeOut' || (S.hot && S.hot.it === it && ((S.hot.b - it.a < it.fi) || (it.b - S.hot.b < it.fo)))) { // a fade's curve shows only while the pointer is over its stretch
+  if (hot === 'fadeIn' || hot === 'fadeOut' || (S.hot && S.hot.it === it && ((S.hot.b - it.a < it.fi) || (it.b - S.hot.b < it.fo))) || (FADE.open && it.sel)) { // a fade's curve shows only while the pointer is over its stretch
     x.strokeStyle = C.text; x.globalAlpha = .7; x.lineWidth = 1; x.beginPath();
-    if (it.fi) { x.moveTo(X0, B0); x.quadraticCurveTo(X0 + it.fi * PXB * .25, T0, X0 + it.fi * PXB, T0); }
-    if (it.fo) { x.moveTo(X1, B0); x.quadraticCurveTo(X1 - it.fo * PXB * .25, T0, X1 - it.fo * PXB, T0); }
+    [['in', it.fi, X0, 1], ['out', it.fo, X1, -1]].forEach(([side, len, from, dir]) => { if (!len || (FADE.open && FADE.open !== side)) return; const n = Math.max(2, Math.ceil(len * PXB / 2));
+      for (let k = 0; k <= n; k++) { const px = from + dir * len * PXB * k / n, py = B0 - fadeGain(it, side, k / n) * (B0 - T0); k ? x.lineTo(px, py) : x.moveTo(px, py); } });
     x.stroke(); x.globalAlpha = 1; x.fillStyle = C.acc;
     if (hot === 'fadeIn') { x.beginPath(); x.arc(X0 + it.fi * PXB, T0 + 1, 4.5, 0, 7); x.fill(); } if (hot === 'fadeOut') { x.beginPath(); x.arc(X1 - it.fo * PXB, T0 + 1, 4.5, 0, 7); x.fill(); }
   }
@@ -258,7 +264,7 @@ function lanesPress(mx, my, e) {
     default:
       if (dbl) {
         if (h.zone === 'gain') { it.gain = 0; setMsg(`Gain of “${nm}”: 0.0 dB`); }
-        else if (h.zone === 'fadeIn' || h.zone === 'fadeOut') { const sh = ['Logarithmic', 'Equal power', 'Linear', 'S-curve']; it.shape = ((it.shape || 0) + 1) % 4; setMsg(`Fade shape: ${sh[it.shape]}`); if (t.kind === 'audio') { auOpenItem(t, it, nm, `Fade shape: ${sh[it.shape]} · `); } else if (t.kind === 'midi') return openEditor(t.id, ix); }
+        else if (h.zone === 'fadeIn' || h.zone === 'fadeOut') { const side = h.zone === 'fadeIn' ? 'in' : 'out', key = side === 'in' ? 'si' : 'so'; if (side === 'in' ? it.fi : it.fo) { it[key] = ((it[key] || 0) + 1) % 4; setMsg(`Fade ${side}: ${FADES[it[key]][0]}`); } else return auOpenItem(t, it, nm); }
         else if (row.kind === 'lane' && e.altKey) { activate(t.id, row.i, it.a, it.b); setMsg(`Play this take: ${row.ln.name}`); }
         else if (h.comp && e.altKey) setMsg(`${nm} plays here already`);
         else if (t.kind === 'midi') return openEditor(t.id, ix);

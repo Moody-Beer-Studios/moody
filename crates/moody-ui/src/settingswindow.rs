@@ -1169,7 +1169,7 @@ impl App {
         match line.kind {
             Kind::Key => {
                 let Some(entry) = self.entry_of(line.id) else { return };
-                match entry.params.iter().any(|p| p.default.is_none()) {
+                match entry.asks(&serde_json::Value::Null) {
                     true => window.note = format!("{} needs arguments: bind it in the keymap file", self.title_of(line.id)),
                     false => {
                         window.note.clear();

@@ -521,6 +521,8 @@ fn double_clicking_a_fade_handle_cycles_its_shape_as_one_undo_step() {
         assert_eq!(shape(&rig), want);
         assert_eq!(rig.app.session().undo_title(), Some("Set fade in"));
         assert_eq!(rig.items(0)[0].fade_in.len, 1.0, "the length stays");
+        rig.frame(vec![], NONE);
+        assert!(rig.app.editor_layout().is_none(), "the Editor stays closed");
     }
     // One click does nothing to the shape, and one step undoes one change.
     rig.wait(1.0);
@@ -542,6 +544,69 @@ fn double_clicking_a_fade_handle_cycles_its_shape_as_one_undo_step() {
     rig.click(out, NONE);
     rig.click(out, NONE);
     assert_eq!((rig.items(0)[0].fade_out.shape, shape(&rig)), (FadeShape::EqualPower, FadeShape::Logarithmic));
+}
+
+#[test]
+fn a_click_on_a_fade_is_not_half_of_a_double_click_on_its_item() {
+    let mut rig = Rig::new("fade-then-body");
+    let pps = rig.app.layout().pps as f32;
+    let corner = rig.at(0.0, 0, 0.0) + vec2(5.0, 6.0);
+    rig.drag(corner, corner + vec2(pps, 0.0), CMD);
+    let (handle, body) = (rig.at(1.0, 0, 0.0) + vec2(0.0, 6.0), rig.at(2.0, 0, 0.6));
+    for (first, then) in [(handle, body), (body, handle)] {
+        rig.wait(1.0);
+        rig.click(first, NONE);
+        rig.click(then, NONE);
+        rig.frame(vec![], NONE);
+        assert!(rig.app.editor_layout().is_none());
+    }
+    assert_eq!(rig.items(0)[0].fade_in.shape, FadeShape::Logarithmic);
+    rig.wait(1.0);
+    rig.double_click(body);
+    rig.frame(vec![], NONE);
+    assert!(rig.app.editor_layout().is_some(), "the body still opens it");
+}
+
+#[test]
+fn set_fade_starts_from_the_length_the_fade_has_and_left_empty_keeps_it() {
+    let mut rig = Rig::new("fade-palette");
+    let pps = rig.app.layout().pps as f32;
+    let corner = rig.at(0.0, 0, 0.0) + vec2(5.0, 6.0);
+    rig.drag(corner, corner + vec2(pps * 0.5, 0.0), CMD);
+    let fade = |rig: &Rig| rig.items(0)[0].fade_in;
+    rig.app.run_menu("item.set_fade_in");
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.palette_field(), Some(("0.5", 3)), "the length it has, selected");
+    // Enter with only a shape typed changes only the shape.
+    rig.key(Key::Tab, NONE);
+    rig.text("linear");
+    rig.key(Key::Enter, NONE);
+    assert_eq!((fade(&rig).len, fade(&rig).shape), (0.5, FadeShape::Linear));
+    // So it does with the length cleared.
+    rig.app.run_menu("item.set_fade_in");
+    rig.frame(vec![], NONE);
+    rig.key(Key::Backspace, NONE);
+    rig.key(Key::Tab, NONE);
+    rig.text("s_curve");
+    rig.key(Key::Enter, NONE);
+    assert_eq!((fade(&rig).len, fade(&rig).shape), (0.5, FadeShape::SCurve));
+    // A length typed replaces what is there; the fade out starts from its own, none.
+    rig.app.run_menu("item.set_fade_in");
+    rig.frame(vec![], NONE);
+    rig.text("0.25");
+    rig.key(Key::Enter, NONE);
+    assert_eq!((fade(&rig).len, fade(&rig).shape), (0.25, FadeShape::SCurve));
+    rig.app.run_menu("item.set_fade_out");
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.palette_field(), Some(("0.0", 3)));
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::Escape, NONE);
+    // Items whose fades differ have no one length to start from.
+    rig.click(rig.at(1.0, 1, 0.6), SHIFT);
+    assert_eq!(rig.selected(), 2);
+    rig.app.run_menu("item.set_fade_in");
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.palette_field(), Some(("", 0)));
 }
 
 #[test]

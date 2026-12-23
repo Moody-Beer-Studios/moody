@@ -971,6 +971,18 @@ pub(crate) struct Entry {
     pub via: Option<&'static str>,
 }
 
+/// Actions that can do without any one of their arguments but not without all of them:
+/// chosen with none, they ask.
+const ASKS_FOR_ANY: &[&str] = &["item.set_fade_in", "item.set_fade_out"];
+
+impl Entry {
+    /// Whether running it with `given` has to ask for more first.
+    pub(crate) fn asks(&self, given: &Value) -> bool {
+        self.params.iter().any(|p| p.default.is_none() && given.get(p.name).is_none())
+            || (ASKS_FOR_ANY.contains(&self.id) && self.params.iter().all(|p| given.get(p.name).is_none()))
+    }
+}
+
 impl App {
     /// Whether the window offers `command` now: the simulated device's own only on it, and
     /// a copy only of a project that is read-only.
