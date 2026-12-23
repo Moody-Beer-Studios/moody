@@ -1,0 +1,72 @@
+# A trial, not to be merged: whether the tests themselves run slower on a runner that restored
+# mr-boxington's cache than on one with rust-cache.
+name: Cache trial
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+
+jobs:
+  tests:
+    name: ${{ matrix.arm }} ${{ matrix.run }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [mbx, mbx-plain, rust-cache]
+        run: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      TOOL: ${{ matrix.arm == 'rust-cache' && 'cargo' || 'mbx' }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # Before the profile changed: both caches of it are on master.
+          ref: a524331b16b3dab02bedcae4a8503466030a82d2
+      - name: Linux libraries
+        run: sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev mesa-vulkan-drivers
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - name: Cache (mbx)
+        if: matrix.arm == 'mbx'
+        uses: jdx/mr-boxington-action@07f898513763cc2e72480bbaf7f85ba651ebfc95 # v1.9.0
+        with:
+          version: 2.5.1
+      - name: Cache (mbx, no kernel or page tuning)
+        if: matrix.arm == 'mbx-plain'
+        uses: jdx/mr-boxington-action@07f898513763cc2e72480bbaf7f85ba651ebfc95 # v1.9.0
+        with:
+          version: 2.5.1
+          raise-dirty-page-limits: false
+          compiler-warm: false
+      - name: The build profiles, for the cache's key
+        id: profiles
+        run: |
+          hash=$( (sed -n '/^\[profile/,$p' Cargo.toml; cat tools/debug.toml) | git hash-object --stdin)
+          echo "hash=$hash" >>"$GITHUB_OUTPUT"
+      - name: Cache (rust-cache)
+        if: matrix.arm == 'rust-cache'
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          key: check-${{ steps.profiles.outputs.hash }}-check
+          add-job-id-key: false
+          save-if: false
+      - name: Build the tests
+        run: $TOOL test --workspace --no-run
+      - name: Machine
+        run: lscpu | grep -E 'Model name|^CPU\(s\)'; free -m; df -h . /dev/shm
+      - name: Run the tests
+        run: |
+          set -o pipefail
+          $TOOL test --workspace --no-fail-fast 2>&1 | grep -E 'finished in [0-9]{2,}|FAILED|panicked|^mbx'
+      - name: Run them again
+        run: |
+          set -o pipefail
+          $TOOL test --workspace --no-fail-fast 2>&1 | grep -E 'finished in [0-9]{2,}|FAILED|panicked|^mbx'
