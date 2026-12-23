@@ -151,6 +151,7 @@ extraTick = dt => {
     render();
   }
   extraTickMock(dt); heard();
+  const rec = document.querySelector('.b.rec'); if (rec) rec.classList.toggle('punch', !!(S.range && S.range.on) && !S.recording);
   if (S.playing && !S.recording && !S.range && S.pos > BARS + 1) play();
 };
 const renderStatusMock = renderStatus;
