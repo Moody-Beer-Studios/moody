@@ -108,13 +108,15 @@ clippy --workspace --all-targets`, and prints only the failures, the warnings an
 `tools/check.sh --quick moody-ui` tests and lints one crate. `--verbose` also prints each step's
 output and how long it took (CI's `verbose` input, for a manual run).
 
-CI (`.github/workflows/ci.yml`) runs on every push to master and every pull request, on Linux,
-Windows and macOS, once the repository is public (GitHub's standard runners are free there).
-While it is private, those runs skip their jobs, because the minutes are limited: `tools/check.sh`
-run locally is the check; with it clean, merge. Start CI by hand only when another platform really
-must be seen (Windows, or macOS with `-f macos=true`): `gh workflow run ci.yml --ref <branch>`,
-or where only `gh api` works, `gh api -X POST repos/berendkleinhaneveld/moody/actions/workflows/ci.yml/dispatches
--f ref=<branch> -f 'inputs[macos]=true'`.
+CI (`.github/workflows/ci.yml`) runs that on every push to master, on Linux, Windows and macOS,
+and on every pull request, on Linux. A pull request also gets Windows or macOS where its change
+can well behave differently there: `tools/ci-systems.sh origin/master` says which, and holds the
+lists. Only Linux has to pass to merge, but wait for the others where they run: they were asked
+for with reason. When a change may differ there in a way the script cannot see (paths and their
+slashes, a new symbol character, which Windows may have no font for), start all three by hand:
+`gh workflow run ci.yml --ref <branch>`, or where only `gh api` works, `gh api -X POST
+repos/Moody-Beer-Studios/moody/actions/workflows/ci.yml/dispatches -f ref=<branch>`.
+A red run on master is for whoever's merge broke it to fix, before the next release.
 The Release workflow starts only on a `v*` tag or by hand (`docs/RELEASING.md`).
 
 Each crate's integration tests are one binary, `tests/it/`: `main.rs` declares each file
