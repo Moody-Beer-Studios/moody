@@ -15,15 +15,13 @@ use crate::kit::button;
 use crate::pointer::Part;
 use crate::versionlist::At;
 use eframe::egui::Vec2;
-
-/// The least the track's chip is cut to: its dot and a few letters.
-const CHIP_LEAST: f32 = 40.0;
+use moody_draw::fxview::window as fxwindow;
 
 pub(crate) const OPEN_WINDOW: &str = "fx.open_window";
 pub(crate) const TOGGLE_WINDOWS: &str = "fx.toggle_windows";
-const HOST_H: f32 = 22.0;
+const HOST_H: f32 = fxwindow::BAR_H;
 /// The tallest a window is: an EQ's rows scroll under its picture.
-const MOST_H: f32 = 420.0;
+const MOST_H: f32 = fxwindow::MOST_H;
 /// Room at the left of a window of its own's bar for the system's lights.
 const OWN_LIGHTS_W: f32 = 76.0;
 
@@ -116,11 +114,7 @@ impl App {
         let params = if h < most - HOST_H { self.params_layout_at(fx, panel(h), window.scroll, true) } else { whole };
         let rect = Rect::from_min_max(pos, params.rect.max);
         let bar = Rect::from_min_size(pos, vec2(w, HOST_H));
-        let button = |x: f32| Rect::from_min_size(pos2(x, bar.top() + 2.0), vec2(18.0, 18.0));
-        let (close, bypass) = match self.closes_left() {
-            true => (button(bar.left() + 4.0), button(bar.left() + 26.0)),
-            false => (button(bar.right() - 22.0), button(bar.left() + 4.0)),
-        };
+        let (bypass, close) = fxwindow::bar_buttons(bar, self.closes_left());
         let name = name_of(bar, bypass, window.name_w);
         let version = self.version_after(fx, name);
         Some(FxWindowLayout { fx, rect, bar, bypass, close, name, version, params })
@@ -574,40 +568,27 @@ impl App {
             painter.rect_filled(layout.bar, 0.0, t.panel);
             painter.hline(layout.bar.x_range(), layout.bar.bottom() - 0.5, Stroke::new(1.0, t.line));
         } else {
-            painter.rect_filled(layout.bar, egui::CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }, t.line);
+            fxwindow::draw_bar_ground(painter, &t, layout.bar);
         }
         // The switch: green while the fx works, a yellow ring while it is bypassed.
         let dot = layout.bypass.center();
         crate::kit::button::bypass(painter, &t, dot, crate::kit::button::Bypass::Window, !slot.bypass);
         // The fx's name after it, and the track it is on as a chip at the end, before a cross there.
         let (owner, colour) = (self.fx_place_name(chain, layout.fx), self.fx_place_colour(chain));
-        let left = layout.bypass.right() + 4.0 - NAME_PAD;
         let end = if self.closes_left() { layout.bar.right() } else { layout.close.left() } - 4.0;
         let version = self.version_of(layout.fx, At::Window).zip(layout.version);
-        let version_w = version.map_or(0.0, |(_, r)| r.width() + 2.0);
         let title = super::fx_title(self, layout.fx).unwrap_or_else(|| slot.kind.name().to_string());
-        // In a narrow window the chip gives way to the name and its version.
-        let whole = painter.layout_no_wrap(title.clone(), FontId::proportional(12.0), t.text).size().x;
-        let taken = NAME_PAD + whole + ARROW_W + version_w + 6.0;
-        let chip_w = crate::kit::button::track_chip_width(painter, &owner, colour.is_some());
-        let chip_w = chip_w.min((end - left - taken).max(CHIP_LEAST));
-        let chip_h = crate::kit::button::TRACK_CHIP_H.min(layout.bar.height() - 2.0);
-        let chip = Rect::from_min_size(pos2(end - chip_w, layout.bar.center().y - chip_h * 0.5), vec2(chip_w, chip_h));
-        crate::kit::button::track_chip(painter, &t, chip, &owner, colour);
-        let room = chip.left() - 6.0 - left - version_w;
-        // The name is a button: a ground under the pointer or while its list is open, and
-        // an arrow after it.
         let open =
             self.replace_list.as_ref().is_some_and(|l| l.fx() == Some(layout.fx) && l.under == crate::replacelist::Under::Window);
-        if open || hover.is_some_and(|p| layout.name.contains(p)) {
-            painter.rect_filled(layout.name, 3.0, t.button);
-        }
-        let galley = crate::scroll::fitted(painter, title, FontId::proportional(12.0), t.text, room - ARROW_W);
-        let name_w = NAME_PAD + galley.size().x + ARROW_W;
-        let mid = layout.bar.center().y;
-        let arrow = pos2(left + NAME_PAD + galley.size().x + ARROW_W * 0.5, mid);
-        painter.galley(pos2(left + NAME_PAD, mid - galley.size().y * 0.5), galley, t.text);
-        crate::kit::icon::Icon::Down.draw(painter, arrow, 10.0, if open { t.accent } else { t.dim });
+        let title = fxwindow::Title {
+            title: &title,
+            owner: &owner,
+            colour,
+            version_w: version.map_or(0.0, |(_, r)| r.width() + 2.0),
+            lit: hover.is_some_and(|p| layout.name.contains(p)),
+            open,
+        };
+        let name_w = fxwindow::draw_title(painter, &t, layout.bar, fxwindow::name_left(layout.bypass), end, &title);
         self.mixer.windows.open[n].name_w = name_w;
         if let Some(((now, all), rect)) = version {
             let older = all.first().is_some_and(|v| v.number != now);
@@ -663,12 +644,7 @@ pub(crate) struct Replacing {
     place: Option<moody_plugins::Place>,
 }
 
-/// Room before a window's name, inside its button, and for the arrow after it.
-const NAME_PAD: f32 = 4.0;
-const ARROW_W: f32 = 16.0;
-
 /// The button of a window's name in `bar`, after its switch, `w` wide as it was drawn.
 fn name_of(bar: Rect, bypass: Rect, w: f32) -> Rect {
-    let left = bypass.right() + 4.0 - NAME_PAD;
-    Rect::from_min_max(pos2(left, bar.top() + 2.0), pos2(left + w, bar.bottom() - 2.0))
+    fxwindow::name_rect(bar, fxwindow::name_left(bypass), w)
 }

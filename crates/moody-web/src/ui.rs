@@ -1,10 +1,12 @@
-//! The page's half: the effect's panel, drawn by moody-draw as the app draws it, into meshes
-//! for the page's WebGL. The page hands in the pointer; a drag on a row moves its value as in
-//! the app (sideways across the row, ⇧ finer, a double click back to the default), and the
-//! values that moved are handed back for the worklet (`ui_changes`).
+//! The page's half: the effect's window, drawn by moody-draw as the app draws one over the song
+//! (its bar, then its panel), into meshes for the page's WebGL. The page hands in the pointer;
+//! a drag on a row moves its value as in the app (sideways across the row, ⇧ finer, a double
+//! click back to the default), the bar's switch bypasses it, and what changed is handed back
+//! for the worklet (`ui_changes`, `ui_bypass_changed`).
 
 use egui::{Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
-use moody_draw::fxview::{self, panel};
+use moody_draw::fxview::{self, panel, window};
+use moody_draw::kit::State;
 use moody_draw::theme::Theme;
 use moody_dsp::fx::{Builtin, Readout, analyser, eq, tuner};
 use moody_dsp::spectrum::Spectrum;
@@ -19,6 +21,13 @@ struct Ui {
     ctx: Context,
     theme: Theme,
     builtin: &'static Builtin,
+    /// The track it is on, named in the bar and the panel's head.
+    owner: String,
+    /// Whether it works (the switch green), and whether the page has yet to hear it changed.
+    works: bool,
+    works_changed: bool,
+    /// The cross, pressed since the page last asked.
+    closed: bool,
     values: BTreeMap<u32, f64>,
     readout: Option<Arc<Readout>>,
     /// The canvas, in points, and how many pixels a point is.
@@ -87,6 +96,10 @@ pub extern "C" fn ui_init(n: u32, width: f32, height: f32, scale: f32, light: bo
             ctx,
             theme,
             builtin,
+            owner: "Drums".into(),
+            works: true,
+            works_changed: false,
+            closed: false,
             values: builtin.params.iter().map(|d| (d.id, d.default)).collect(),
             readout,
             size: [width, height],
@@ -116,11 +129,54 @@ pub extern "C" fn panel_width(n: u32) -> f32 {
     crate::effect(n).map_or(236.0, |b| fxview::panel_width(b.name))
 }
 
-/// How tall the panel would be with every row in sight, as the last frame laid it out: the
-/// page sizes its canvas to it so the list needs no scrolling.
+/// How tall the window is, as the last frame laid it out: as tall as its picture and rows,
+/// up to the most a window over the song is, as the app sizes one. The page sizes its
+/// canvas to it.
 #[unsafe(no_mangle)]
 pub extern "C" fn ui_fit_height() -> f32 {
-    with(|u| (u.list.top() + u.total + panel::ROW_OUT).ceil()).unwrap_or(0.0)
+    with(|u| (u.list.top() + u.total + 4.0).min(window::MOST_H).ceil()).unwrap_or(0.0)
+}
+
+/// Names the track it is on: `len` bytes of text the page put at `ui_text_ptr(len)`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ui_owner(len: u32) {
+    let owner = TEXT_IN.with_borrow(|b| String::from_utf8_lossy(&b[..(len as usize).min(b.len())]).into_owned());
+    with(|u| u.owner = owner);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ui_text_ptr(len: u32) -> *mut u8 {
+    TEXT_IN.with_borrow_mut(|b| {
+        b.resize(len as usize, 0);
+        b.as_mut_ptr()
+    })
+}
+
+thread_local! {
+    static TEXT_IN: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Sets the switch from the page, without saying it back.
+#[unsafe(no_mangle)]
+pub extern "C" fn ui_works(on: bool) {
+    with(|u| u.works = on);
+}
+
+/// 1 where the switch was pressed to working since the last call, 0 to bypassed, -1 where
+/// it was not pressed.
+#[unsafe(no_mangle)]
+pub extern "C" fn ui_bypass_changed() -> i32 {
+    with(|u| match std::mem::take(&mut u.works_changed) {
+        true => u.works as i32,
+        false => -1,
+    })
+    .unwrap_or(-1)
+}
+
+/// Whether the cross was pressed since the last call.
+#[unsafe(no_mangle)]
+pub extern "C" fn ui_closed() -> bool {
+    with(|u| std::mem::take(&mut u.closed)).unwrap_or(false)
 }
 
 #[unsafe(no_mangle)]
@@ -237,6 +293,10 @@ impl Ui {
         }
     }
 
+    fn bar(&self) -> Rect {
+        Rect::from_min_size(Pos2::ZERO, vec2(self.size[0], window::BAR_H))
+    }
+
     fn row_at(&self, p: Pos2) -> Option<(&'static str, Rect)> {
         self.list.contains(p).then(|| self.rows.iter().find(|(_, r)| r.contains(p)).copied()).flatten()
     }
@@ -244,6 +304,17 @@ impl Ui {
     /// The pointer's gestures on the rows, from the frame's input.
     fn answer(&mut self, input: &egui::InputState) {
         let p = &input.pointer;
+        if p.primary_pressed()
+            && let Some(at) = p.interact_pos()
+        {
+            let (bypass, close) = window::bar_buttons(self.bar(), false);
+            if bypass.contains(at) {
+                self.works = !self.works;
+                self.works_changed = true;
+            } else if close.contains(at) {
+                self.closed = true;
+            }
+        }
         if p.primary_pressed()
             && let Some(at) = p.interact_pos()
             && let Some((name, row)) = self.row_at(at)
@@ -327,9 +398,13 @@ pub extern "C" fn ui_frame(time: f64) -> u32 {
                 }
                 true
             };
+            // The window's ground, then its panel under the bar, then the bar over the panel's top.
+            painter.rect_filled(screen, 4.0, u.theme.panel);
+            let bar = u.bar();
             let drawn = panel::Panel {
                 name: u.builtin.name,
                 title: u.builtin.title,
+                owner: Some(&u.owner),
                 descs,
                 value: &value,
                 readout: u.readout.as_deref(),
@@ -338,7 +413,18 @@ pub extern "C" fn ui_frame(time: f64) -> u32 {
                 scroll: u.scroll,
                 own: Some(&own),
             }
-            .draw(&painter, &u.theme, screen.shrink(1.0));
+            .draw(&painter, &u.theme, Rect::from_min_max(pos2(0.0, bar.bottom()), screen.max));
+            let colour = u.theme.palette(0);
+            let title = window::Title {
+                title: u.builtin.title,
+                owner: &u.owner,
+                colour: Some(egui::Color32::from_rgb(colour[0], colour[1], colour[2])),
+                version_w: 0.0,
+                lit: false,
+                open: false,
+            };
+            let close = window::bar_buttons(bar, false).1;
+            window::draw_bar(&painter, &u.theme, bar, u.works, &title, Some(State::hovered(close, u.pointer)));
             u.rows = drawn.placed.rows;
             u.list = drawn.list;
             u.total = drawn.placed.total;

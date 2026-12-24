@@ -13,6 +13,7 @@ mod modulation;
 pub mod panel;
 pub mod piano;
 mod pitch;
+pub mod window;
 
 pub use amp::{draw_amp, draw_cab};
 pub use drives::draw_drive;
