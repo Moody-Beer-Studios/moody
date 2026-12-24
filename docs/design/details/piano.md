@@ -41,6 +41,61 @@ credits them.
 - Pedals: CC 64 sustain (continuous), CC 66 sostenuto, CC 67 soft (una corda). Lifted dampers let open strings
   take up the sound of the others.
 
+## Version 2 (2026-12-23): each key's tone from a recorded grand
+
+Beer could not listen for some days and asked for the Piano to be improved against real recordings without him. Version 1
+(0.1.0-alpha.3) stays as it sounds; a new Piano is version 2, an old song keeps the first (`details/soundversions.md`).
+
+What version 2 has that the first has not, all of it numbers in `fitted.txt` (153 kB of text, read once when the first
+Piano is made; no recording is in Moody):
+
+- **Every partial of every key** under 9 kHz (3 889 of them): its level beside the smooth voicing, a fast first stage
+  (the mode that pulls at the bridge) and an **afterglow** (the second polarisation, which does not pull at the bridge:
+  its own slow fade and its own level). The per-key trims, the pickup regulation and the board's bumps of version 1 are
+  not used where a partial is fitted. The inharmonicity is the key's as measured (the scale's own from E7 up, where too
+  few partials can be told apart).
+- **Lines between the partials** in the bass (A0–A♯2, 1 464 of them): in the recording, sums of two partials near
+  multiples of about 450 Hz, as loud as the partials above 1.1 kHz. Each is a mode rung by the blow, growing with the
+  blow's speed to the power 3.2 (28 dB from a soft to a hard blow, as measured). The Phantoms row scales them.
+- **The thump**: the body's answer to a blow, the sound between the partials in a note's first half second. Noise in 34
+  bands even on the ear's scale (ERB, 25 Hz to 7.5 kHz), each with a burst (300 dB/s) and a fade (35–43 dB/s) whose
+  strengths were measured per key, the two sides as alike as in the recording (alike in the bass, apart higher up). It
+  grows with the blow's speed to the power 1.5, is the same noise after every reset, and follows the Action noise row.
+- **Touch**: the power of the blow's speed each key answers with, around velocity 92: about 1 up to C4, rising to 1.7 at
+  the top, so that the treble's soft notes are as much softer as recorded (version 1: 5–12 dB too loud).
+- The unisons are 0.15 as wide and the wires of a key differ a quarter as much in stiffness: the afterglow carries what
+  the wide unisons gave, and they made fitted partials beat. The keys' loudness follows the recording's trend over the
+  keyboard smoothly (0.4 dB rms around it; the first fit wandered 2.4 dB from key to key).
+
+How it was found (the scripts, tables and notes are in the project's files under `piano/v2/`, not in the repository:
+they need the recordings). The reference is the Salamander Grand V3 (Yamaha C5, CC BY 3.0, Alexander Holm), all 30
+recorded keys at four of its sixteen strengths. Each partial's two-stage fade was measured, the model rendered with
+its room on, measured the same way, and the numbers moved until both agreed; keys between the recorded ones take their
+fades by partial number from the two neighbours and their gains by rendering again. Judged by measures that were kept
+out of the fitting:
+
+- A **jury** of eight families of measures that track no partials (band loudness over time, spectrum shape, decay,
+  attack, movement of the band envelopes, density and depth of lines early and late, stereo), each as the distance to
+  the Yamaha divided by the distance of another real grand (VCSL's Steinway B and Kawai, CC0) to it: under 1 is closer
+  to the Yamaha than another grand is. It ranks the three versions Beer had judged by ear as he did. Version 1 scores
+  1.23 1.32 1.38 1.23 2.25 0.99 0.90 0.93 (mean 1.28), version 2 0.69 0.54 0.81 0.79 1.78 0.86 0.83 0.85 (mean 0.89).
+- **Keys it never saw**: fitted on every other recorded key (six semitones apart, twice the final gaps) and judged on
+  the other fifteen, mean 1.09 against version 1's 1.37 (0.99 when fitted on them).
+- **Phrases**: five phrases (low, chords, high, soft, loud) put together from recorded notes, against the same phrases
+  played by the Piano, version 1 then 2: 0.30→0.16, 2.10→0.87, 1.73→0.74, 1.73→0.87, 1.05→0.71, 1.37→1.09, 1.86→1.04,
+  1.10→0.97.
+- **Each strong partial's level over time** (what Beer's blind tests of 2026-12-17 pointed at), rms over twelve
+  moments up to 3 s: a real neighbouring strength 1.9 dB, version 1 9.7 dB, version 2 6.3 dB.
+- Loudness against the recording over keys and strengths: spread 3.7 dB rms, now 1.6.
+
+What is still not the recording, by the same measures: the movement of the upper range (81 up: 1.7 of another grand,
+the top octave more: version 2's partials are stiller than real ones), the top octave's late sound and decay, the attack
+of C2–C3 (1.17), and single low partials: the room (84 %) holds a low partial up at about 34 dB/s, so a recorded
+fundamental that falls 57 dB/s into a beat's null (C3) cannot be followed; a next step would be to fit with less room.
+A direct fit of the partials' courses got that measure to 5.0 dB but made the phrases and two jury families worse, so
+it was not taken. Whether it sounds better is Beer's to say: the listening pack has the same phrase on both versions
+(`listen-instruments/piano.wav` and `piano-version-1.wav`).
+
 ## Rows
 
 | Row | Range | Default | What it does |
@@ -48,10 +103,10 @@ credits them.
 | Hardness | 25–200 % | 100 % | Felt stiffness: brighter, harder attacks. |
 | Room | 0–100 % | 84 % | The reflections and tail; the direct sound stays. |
 | Sympathetic | 0–100 % | 19 % | How much open strings take up from each other. |
-| Phantoms | 0–200 % | 100 % | The longitudinal partials (0: as v3). |
+| Phantoms | 0–200 % | 100 % | The longitudinal partials (0: as v3); in version 2 also the lines between the bass partials. |
 | Stretch | 0–200 % | 100 % | The pitch rise of a loud note (0: as v3). |
 | Variation | 0–200 % | 100 % | Differences between strikes (0: every strike alike). |
-| Action noise | 0–300 % | 100 % | Key bed, release and pedal noise. |
+| Action noise | 0–300 % | 100 % | Key bed, release and pedal noise; in version 2 also the thump. |
 | Level | −24–12 dB | 0 dB | After an 8 dB trim: a loud pedalled chord peaks near −3 dBFS. |
 
 All change while it plays; nothing is rebuilt on the audio thread. The model is made in `prepare` (32–192 kHz).
@@ -69,12 +124,21 @@ The last two, with the bridge return added, measured on 10 s at velocity 90: one
 ten-note chord 23 % (26 %), pedalled 36 % (39 %); the opening minute of K. 397 renders in 28 s (31 s).
 `Course::set_ceiling` leaves out partials above a frequency (8 kHz saves about a tenth); it is not a row.
 
+Version 2 costs more, because every fitted partial has its afterglow as a mode of its own (version 1: the first four):
+measured the same way at velocity 90 over 10 s, one note 12 % (version 1 11 %), a bass note with its lines 17 % (14 %),
+a ten-note chord 42 % (29 %), pedalled 64 % (44 %). Leaving out afterglows too faint to hear would win some back.
+
 ## In the code
 
 - `crates/moody-dsp/src/fx/piano.rs`: the built-in (`Fx`), its rows, the trim, sleeping.
 - `crates/moody-dsp/src/fx/piano/`: the model (`model.rs` the instrument, `strings.rs` the wires, `action.rs` the
   hammer, `scale.rs` the string scale, `voicing.rs` and `regulation.rs` the fitted curves, `acoustics.rs` and
   `wood.rs` the board, microphones and room, `trim.rs` the per-key trim).
+- Version 2: `Config::fitted` (`model.rs`) is the switch, `Piano::first` the first version, the line in
+  `fx/versions.rs`. `fitted.rs` reads `fitted.txt` (lines `b` a thump band, `k` a key, `p` a partial, `x` a line,
+  `t` a key's thump in a band). In `strings.rs`: the fitted partial and its afterglow in `Course::new` (`tab`),
+  `Line`, `LINE_POWER`, `touch`; in `acoustics.rs`: `Thump`. The two versions are one code, not two modules as
+  `versions.rs` asks: `moody-engine/tests/it/versions.rs` holds the first to how it sounded.
 - `track.add_instrument` kind `piano` (`moody_core::drums::PIANO`, `midi.rs`); the choice in
   `moody-ui/src/mixer/mod.rs`.
 - The face: `moody-ui/src/fxview/piano.rs` (the keys, dampers, pedals, presets: `PRESETS`, `key_at`, `draw_keys`,
@@ -86,7 +150,7 @@ ten-note chord 23 % (26 %), pedalled 36 % (39 %); the opening minute of K. 397 r
   the trackpad does: `Engine::set_trackpad` makes the track hear it armed or not, the trackpad playing first;
   `Engine::keep_trackpad` (`MidiIo::keep_pad`) adds the track to a running recording, and
   `start_midi_recording` starts one where any track has a Piano.
-- Tests: `moody-dsp/tests/it/instruments.rs` (pitch, velocity, pedal, variation, phantoms, stretch, sleep, readout),
+- Tests: `moody-dsp/tests/it/instruments.rs` (pitch, velocity, pedal, variation, phantoms, stretch, sleep, readout; version 2's touch, thump and reset),
   `moody-ui/tests/it/instruments.rs` (rows, window, keys, glissando, presets, recording), the listening pack's `listen-instruments/piano.wav`, and the
   bridge's ring-down in `acoustics.rs`.
 

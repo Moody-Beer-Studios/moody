@@ -169,7 +169,7 @@ handles. The rest of what is listed here has only been tested headless:
   ARCHITECTURE §9 says, because actions depend on the selection and cursor. A journal
   written by an older build with another item shape is not replayed.
 - Format (S-6): the document was at format 4 here, migrated on open with the original
-  kept as `<name>.v<n>.moody.bak`. It is at format 7 now, and older formats are not read
+  kept as `<name>.v<n>.moody.bak`. It is at format 8 now, and older formats are not read
   while Moody is unreleased (M6).
 - Settings (A-5): `settings.toml` next to the keymap, read again when it changes. Each
   setting has a one-line explanation, is listed in the palette as "Setting: …" and can be

@@ -10,12 +10,12 @@ use serde_json::json;
 /// and called format 6, which changed nothing it holds.
 const PRE_M4: &str = include_str!("pre-m4.json");
 
-/// As it is in format 7: its one audio item, never stretched, is left to Moody to stretch.
+/// As it is in format 8: its one audio item, never stretched, is left to Moody to stretch.
 fn now() -> String {
     let named = "\"name\": \"Hit\",\n                  \"timebase\": \"musical\"";
     assert!(PRE_M4.contains(named));
     let left = format!("{named},\n                  \"stretch_mode\": \"auto\"");
-    PRE_M4.replace("\"format\": 6", "\"format\": 7").replace(named, &left)
+    PRE_M4.replace("\"format\": 6", "\"format\": 8").replace(named, &left)
 }
 
 #[test]

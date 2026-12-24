@@ -44,6 +44,9 @@ pub(super) struct Config {
     pub duplex: f64,
     pub mics: Mics,
     pub room: Room,
+    /// The second version: each key's partials, lines, thump and touch as measured of a recorded
+    /// grand (`fitted.rs`), on wires tuned nearly alike.
+    pub fitted: bool,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -51,7 +54,7 @@ impl Default for Config {
             sample_rate: 48000,
             a4: 440.,
             hardness: 1.,
-            unison: std::env::var("PIANO_UNISON").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
+            unison: 1.0,
             coupling: 0.19,
             board_thickness_mm: 8.5,
             mechanical: 1.,
@@ -61,7 +64,15 @@ impl Default for Config {
             duplex: 1.,
             mics: Mics { spacing_m: 0.175, distance_m: 0.83, height_m: 0.77, angle_deg: 75., cardioid: 0.82 },
             room: Room::RECITAL,
+            fitted: false,
         }
+    }
+}
+impl Config {
+    /// The second version. Its unisons are a seventh as wide: the fitted afterglow already carries
+    /// what the wide ones gave, and they made the fitted partials beat.
+    pub fn fitted() -> Self {
+        Self { unison: 0.15, fitted: true, ..Self::default() }
     }
 }
 impl Config {

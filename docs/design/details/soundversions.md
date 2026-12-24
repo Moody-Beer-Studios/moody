@@ -25,8 +25,8 @@ an update unless the user chooses the newer version, in the instrument or effect
 
 ## In the code
 
-- `moody-dsp/src/fx/versions.rs`: `VERSIONS`, empty until something has a second version, and at its top how to make
-  one. `versions(name)`, `newest(name)`; `builtin(name)` is the newest, `builtin_at(name, version)` and
+- `moody-dsp/src/fx/versions.rs`: `VERSIONS` (the Piano is the first with a second version, and one code for both rather
+  than two modules: see `details/piano.md`), and at its top how to make one. `versions(name)`, `newest(name)`; `builtin(name)` is the newest, `builtin_at(name, version)` and
   `builtin_or_node_at` any. `BUILTINS` has the newest of each, `Version::before` the older ones, each with its own
   `PARAMS`: a value that is not stored has its default, so **a changed default is a changed sound**.
 - `moody-model/src/mix.rs`: `FxKind::Builtin { version }`, read as 1 when missing and not written when 1; it covers
