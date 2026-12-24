@@ -20,7 +20,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [What a new install shows](details/defaults.md) | `#defaults` | Not built |  | A deliberate first-run state, with a test on a fresh settings folder. |
 | [Every effect's settings, easier to use](details/fxpanels.md) | `#fxpanels` | Part | 390: choices as a list or side by side, the EQ, times and cuts on one row | Rows by mode and their order, the big buttons, the pictures that are dragged, Clean. |
 | [Play an effect's settings by MIDI](details/midilearn.md) | `#midilearn` | Only the Pedal board's rows, without catch |  | All of it for every built-in, decided 2026-12-24; after `#fxpanels`. |
-| [Your MIDI controller as a panel](details/controller.md) | `#controller` | Not built |  | All of it, once Beer decides (proposal 2026-12-24); after `#midilearn`. |
+| [Your MIDI controller as a panel](details/controller.md) | `#controller` | Not built |  | All of it, as drawn (decided 2026-12-24); after `#midilearn`. |
 | [Gate, delay, saturator, tuner](details/builtins.md) | `#builtins` | Built |  |  |
 | [Versions of instruments and effects](details/soundversions.md) | `#soundversions` | Built | 342 | Nothing has a second version yet, so no button shows. The first version 2 raises the project `FORMAT`. |
 | [Guitar fx and a pedal board](details/guitar.md) | `#guitar` | Built, waiting for Beer to try it | 171, 176, 186–197, 201, 203, 204, 212, 213, 215 | A plug-in's own parameters as rows under the board.<br>MIDI learn beyond the board. |
