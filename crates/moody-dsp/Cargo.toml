@@ -12,6 +12,8 @@ workspace = true
 [features]
 # A built-in with two versions (`fx::testing`), for tests only.
 testing = []
+# For fitting the Piano's second version: `MOODY_PIANO_FITTED` names a table to read in place of the built-in one.
+fit = []
 
 [dependencies]
 nam-rs.workspace = true

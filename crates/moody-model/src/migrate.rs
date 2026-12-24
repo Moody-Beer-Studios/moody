@@ -16,7 +16,14 @@ type Step = fn(&mut Value) -> Result<(), String>;
 pub const OLDEST: u32 = 6;
 
 /// The step from format `n` to `n + 1` is `STEPS[n - OLDEST]`.
-const STEPS: &[Step] = &[choose_stretching];
+const STEPS: &[Step] = &[choose_stretching, second_versions];
+
+/// Format 8 came with the first second version of a built-in (the Piano's). Nothing in a document
+/// changes: one without a version plays the first, as before. The number alone makes an older
+/// Moody refuse a song that it would play with the wrong version.
+fn second_versions(_: &mut Value) -> Result<(), String> {
+    Ok(())
+}
 
 /// Format 7 lets Moody choose what an item is stretched as. An item that is stretched keeps the
 /// one it was heard with, which is what a file that says nothing means; one that is not gets

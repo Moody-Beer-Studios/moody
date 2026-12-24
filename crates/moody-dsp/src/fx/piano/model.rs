@@ -44,6 +44,9 @@ pub(super) struct Config {
     pub duplex: f64,
     pub mics: Mics,
     pub room: Room,
+    /// The second version: each key's partials, lines, thump and touch as measured of a recorded
+    /// grand (`fitted.rs`), on wires tuned nearly alike.
+    pub fitted: bool,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -61,7 +64,19 @@ impl Default for Config {
             duplex: 1.,
             mics: Mics { spacing_m: 0.175, distance_m: 0.83, height_m: 0.77, angle_deg: 75., cardioid: 0.82 },
             room: Room::RECITAL,
+            fitted: false,
         }
+    }
+}
+impl Config {
+    /// The second version. Its unisons are a seventh as wide: the fitted afterglow already carries
+    /// what the wide ones gave, and they made the fitted partials beat.
+    pub fn fitted() -> Self {
+        // Its room swallows the highs: the first version's tail rings as long at 3 kHz as at 500 Hz and
+        // holds fast-fading partials up there, 2-10 dB over the recorded note. The first version's
+        // voicing was made with that; the second's strings are the recording's, dry.
+        let room = Room { absorption: 1., ..Room::RECITAL };
+        Self { unison: 0.15, fitted: true, room, ..Self::default() }
     }
 }
 impl Config {
@@ -243,6 +258,10 @@ impl Piano {
                 *heard = heard.max(b.abs() as f32);
                 if knock != 0. {
                     self.space.noise(knock, c.pan);
+                }
+                if c.thump != 0. {
+                    self.space.thump(c.design.midi, c.thump);
+                    c.thump = 0.;
                 }
                 reaction[0] += c.reaction * (1. - c.pan);
                 reaction[1] += c.reaction * c.pan;

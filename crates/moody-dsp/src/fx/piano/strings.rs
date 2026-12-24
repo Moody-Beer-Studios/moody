@@ -51,9 +51,8 @@ impl Sweep<'_> {
                     q[usize::from(m.slot)] = slope;
                 }
             }
-            let b = m.x * m.bridge;
-            sum += b;
-            output += b * m.pickup;
+            sum += m.x * m.bridge;
+            output += m.x * m.out;
         }
         (sum, output)
     }
@@ -109,7 +108,9 @@ struct Mode {
     v: f64,
     full: Rotation,
     bridge: f64,
-    pickup: f64,
+    /// What is heard of the mode: its pull at the bridge times its pickup, or for an afterglow,
+    /// which does not pull, its own level.
+    out: f64,
     damper: f64,
     // v4: what the nonlinear string needs to know about each mode.
     wire: u8,
@@ -164,7 +165,31 @@ struct Duplex {
     gain: f64,
 }
 
+/// Version 2: a line of the recorded note that is none of the wire's partials, rung by the blow.
+struct Line {
+    x: f64,
+    v: f64,
+    rot: Rotation,
+    kick: f64,
+}
+/// The lines grow faster than the blow does: 28 dB between a soft and a hard one in the recordings.
+const LINE_POWER: f64 = 3.2;
+/// The blow's speed at velocity 92, the touch the second version's numbers were measured at.
+const MEDIUM_BLOW: f64 = 2.546;
+
 pub(crate) struct Course {
+    lines: Vec<Line>,
+    /// The Phantoms row scales the lines too: most of them are phantoms.
+    line_gain: f64,
+    /// Version 2: the power of the blow's speed the key answers with; 1 is the action's own.
+    touch: f64,
+    /// Version 2: the dB a softer blow loses of the upper partials, for each dB it is slower than a medium one.
+    soft: f64,
+    /// The blow's strength against a medium one, on the sample it lands, for the body's thump;
+    /// the model takes it.
+    pub thump: f64,
+    blow_pending: bool,
+    damping: f64,
     pub design: Scale,
     pub down: bool,
     pub latched: bool,
@@ -222,7 +247,11 @@ pub(crate) struct Course {
 }
 
 impl Course {
-    pub fn new(design: Scale, cfg: &Config) -> Self {
+    pub fn new(mut design: Scale, cfg: &Config) -> Self {
+        let fitted = cfg.fitted.then(|| super::fitted::fitted().key(design.midi));
+        if let Some(key) = fitted.filter(|key| key.inharmonicity > 0.) {
+            design.inharmonicity = key.inharmonicity;
+        }
         let k = f64::from(design.midi);
         let dt = 1. / cfg.sample_rate as f64;
         let mut modes = Vec::new();
@@ -238,7 +267,7 @@ impl Course {
         };
         // Unison spread in cents narrows towards the high treble.
         let width = (1. + 0.13 * (k * 2.39).sin()) * cfg.unison * spread * (310. / f).min(1.38);
-        let voicing = Voicing::new(design.midi, f, cfg.board_thickness_mm);
+        let voicing = Voicing::new(design.midi, f, cfg.board_thickness_mm, !cfg.fitted);
         let ratio = design.strike_fraction * (0.968 + 0.026 * (1.73 * k).cos());
         let b = design.inharmonicity;
         // No two wires are drawn exactly alike: a few percent of stiffness each,
@@ -262,15 +291,28 @@ impl Course {
             let damper = 0.32 + 0.92 * ((0.159 + 0.011 * (k * 0.143).cos()) * a).sin().powi(2);
             let Response { loss, radiation, pickup, compliance } = voicing.partial(n, freq);
             // Only the first four bands participated in the coupled decay fit.
-            let (loss, radiation, pickup) = if n <= 4 {
+            let tab = fitted.and_then(|key| key.partials.get(n - 1));
+            let (loss, radiation, pickup) = if tab.is_some() {
+                // A fitted partial stands on the smooth voicing alone, so that it carries from key to key.
+                (loss, radiation, pickup)
+            } else if n <= 4 {
                 let damp = leakage_scale * if n == 1 { 1. } else { upper_scale };
                 (loss * intrinsic_scale, radiation * damp, pickup / damp.sqrt())
             } else {
                 (loss * 0.83, radiation * 0.74, pickup / 0.74_f64.sqrt())
             };
-            let gain = super::regulation::PICKUP[idx].get(n - 1).copied().unwrap_or(1.);
-            let pickup = pickup * gain;
-            let trim = super::trim::TRIM[idx].get(n - 1).copied().unwrap_or(1.);
+            let (pickup, trim, loss, radiation) = match tab {
+                Some(t) => {
+                    // The fast stage is all that leaves the wire: its own loss and what the bridge takes.
+                    let fast = t.fast_db_s / 8.686;
+                    let keep = (0.8 * fast / radiation).min(1.);
+                    (pickup / keep.sqrt(), 10f64.powf(t.gain_db / 20.), fast - radiation * keep, radiation * keep)
+                }
+                None => {
+                    let gain = super::regulation::PICKUP[idx].get(n - 1).copied().unwrap_or(1.);
+                    (pickup * gain, super::trim::TRIM[idx].get(n - 1).copied().unwrap_or(1.), loss, radiation)
+                }
+            };
             if (300.0..3000.).contains(&freq) || n == 1 {
                 // Output per metre of slope at the bridge, to scale the longitudinal force.
                 let per_q = (2. * radiation / design.wires as f64).sqrt() * pickup * mass.sqrt() * TAU * freq;
@@ -281,11 +323,20 @@ impl Course {
             // The first four partials have a second, more weakly radiating
             // transverse polarisation. Project the hammer onto both axes.
             // A small frequency split produces a slow transfer into the tail.
-            let axes = if n <= 4 { 2 } else { 1 };
+            // A partial fitted part by part: its wires alike, so that the first stage is one clean
+            // fade, and each further part one mode at its own distance in pitch.
+            let exact = tab.is_some_and(|t| t.exact());
+            let parts: Vec<_> = tab.map(|t| t.parts().collect()).unwrap_or_default();
+            let axes = match tab {
+                Some(_) => 1 + parts.len(),
+                None if n <= 4 => 2,
+                None => 1,
+            };
             let scatter = unison_scatter(design.midi, n, design.wires);
             let skew = 0.30 + 0.056 * (k * 1.7).sin();
             for axis in 0..axes {
-                let lateral = axis == 1;
+                let lateral = axis >= 1;
+                let glow = parts.get(axis.wrapping_sub(1)).copied();
                 let projection = if axes == 1 {
                     1.
                 } else if lateral {
@@ -293,13 +344,47 @@ impl Course {
                 } else {
                     skew.cos()
                 };
-                let bridge = if lateral { bridge * 0.32 } else { bridge };
-                let loss = if lateral { loss * 0.82 } else { loss };
+                // A fitted partial's second polarisation is its afterglow: it does not pull at the
+                // bridge, fades at its own slow rate and is heard at its own level.
+                let out = match glow {
+                    Some(g) if lateral => {
+                        // One mode stands for the part of all wires.
+                        let all = if exact { design.wires as f64 } else { 1. };
+                        let side = if g.opposed { -1. } else { 1. };
+                        side * all * bridge * pickup * trim * 10f64.powf(g.db / 20.) * skew.cos() / skew.sin()
+                    }
+                    _ => bridge * if lateral { 0.32 } else { 1. } * pickup * trim,
+                };
+                let bridge = match tab {
+                    Some(_) if lateral => 0.,
+                    _ if lateral => bridge * 0.32,
+                    _ => bridge,
+                };
+                let loss = match glow {
+                    Some(g) if lateral => g.slow_db_s / 8.686,
+                    _ if lateral => loss * 0.82,
+                    _ => loss,
+                };
+                // Half the split: further apart in pitch the two stages cancel where they cross.
+                let split_scale = if tab.is_some() { 0.5 * split_scale } else { split_scale };
                 let split = if lateral { split_scale * (0.68 + 0.05 * k.sin()) * (1731. / f).min(4.0) } else { 0. };
+                let mean_stiffness = stiffness[..design.wires].iter().sum::<f64>() / design.wires as f64;
                 for (j, dev) in deviations.iter().take(design.wires).enumerate() {
+                    if exact && lateral && j != (axis - 1) % design.wires {
+                        continue;
+                    }
                     let nn = (n * n) as f64;
-                    let stiff = ((1. + b * stiffness[j] * nn) / (1. + b * nn) * (1. + b) / (1. + b * stiffness[j])).sqrt();
-                    let hz = freq * stiff * 2f64.powf((dev * width + split + cfg.unison * scatter[j]) / 1200.);
+                    // The fitted inharmonicity is the key's: its wires differ around it, a quarter as much.
+                    let wire_b = match tab {
+                        Some(_) if exact => 1.,
+                        Some(_) => 1. + 0.25 * (stiffness[j] - mean_stiffness),
+                        None => stiffness[j],
+                    };
+                    let unison = if exact { 0. } else { dev * width + cfg.unison * scatter[j] };
+                    let stiff = ((1. + b * wire_b * nn) / (1. + b * nn) * (1. + b) / (1. + b * wire_b)).sqrt();
+                    let apart = glow.and_then(|g| g.apart_hz).filter(|_| lateral);
+                    let split = if apart.is_some() { 0. } else { split };
+                    let hz = freq * stiff * 2f64.powf((unison + split) / 1200.) + apart.unwrap_or(0.);
                     let reach = projection * (-0.5 * (a * footprint).powi(2)).exp() / mass.sqrt();
                     voices.push(Voice {
                         sub: Rotation::new(hz, loss, dt / SUB as f64),
@@ -326,7 +411,7 @@ impl Course {
                         v: 0.,
                         full: Rotation::new(hz, loss, dt),
                         // The trim shapes what is heard of the partial, not the phantoms it drives.
-                        pickup: pickup * trim,
+                        out: out * (1. + 0.017 * (j as f64 - 1.)),
                         bridge: bridge * (1. + 0.017 * (j as f64 - 1.)),
                         damper,
                     });
@@ -385,7 +470,23 @@ impl Course {
         } else {
             vec![]
         };
+        let lines = fitted.map_or(&[][..], |key| &key.lines[..]);
         Self {
+            lines: lines
+                .iter()
+                .map(|l| Line {
+                    x: 0.,
+                    v: 0.,
+                    rot: Rotation::new(l.hz, l.fade_db_s / 8.686, dt),
+                    kick: 10f64.powf(l.gain_db / 20.),
+                })
+                .collect(),
+            line_gain: cfg.longitudinal,
+            touch: fitted.map_or(1., |key| key.touch),
+            soft: fitted.map_or(0., |key| key.soft),
+            thump: 0.,
+            blow_pending: false,
+            damping: 0.,
             ea,
             tension,
             stretch: cfg.tension_modulation,
@@ -466,6 +567,12 @@ impl Course {
             d.im = 0.;
         }
         self.long_active = false;
+        for l in &mut self.lines {
+            l.x = 0.;
+            l.v = 0.;
+        }
+        self.thump = 0.;
+        self.blow_pending = false;
         self.mean = 0.;
         self.hp = [0.; 2];
         self.tick = 0;
@@ -527,8 +634,12 @@ impl Course {
         let loss = (0.72
             - if touch < 0. { (1.31 - 0.30 * treble - 0.73 * ((k - 52.) / 21.).clamp(0., 1.)) * touch } else { 0.59 * touch })
         .max(0.);
+        // Version 2: a blow softer than the one the partials were measured at leaves more of the highs out than the felt
+        // alone does, by as many dB from 2.8 kHz up (rising from 1 kHz) as the recording's softer notes lose there.
+        let dull_db = self.soft * 20. * (super::action::impact(velocity) / MEDIUM_BLOW).log10().min(0.);
         for v in &mut self.voices {
-            v.send = (-v.compliance * loss).exp();
+            let rise = ((v.hz / 1000.).log2() / 1.5).clamp(0., 1.);
+            v.send = (-v.compliance * loss).exp() * 10f64.powf(dull_db * rise / 20.);
             v.loss_send = (1. - v.send * v.send).sqrt();
             v.loss_x = 0.;
             v.loss_v = 0.;
@@ -539,7 +650,10 @@ impl Course {
         let top = ((k - 89.) / 11.).clamp(0., 1.);
         self.attack_gain = high * (1. - top) * (0.45 - 0.38 * touch.abs()).clamp(0., 0.45);
         self.attack_age = 0.;
+        // Version 2: the treble answers the touch more steeply than the action alone gives.
+        let scatter = scatter * (super::action::impact(velocity) / MEDIUM_BLOW).powf(self.touch - 1.);
         self.hammer.strike(velocity, self.dt, contacts, felt, scatter);
+        self.blow_pending = true;
         // Look at the stretch from the first sample of contact.
         self.tick = BEND_EVERY - 1;
     }
@@ -560,6 +674,7 @@ impl Course {
     }
     pub fn set_longitudinal(&mut self, scale: f64) {
         self.long_out = scale * self.long_base;
+        self.line_gain = scale;
     }
     pub fn set_stretch(&mut self, scale: f64) {
         self.stretch = scale;
@@ -634,6 +749,15 @@ impl Course {
             return (0., knock);
         }
         self.still = false;
+        self.damping = damper;
+        if striking && self.blow_pending {
+            self.blow_pending = false;
+            let blow = (self.hammer.speed / MEDIUM_BLOW).max(0.);
+            for l in &mut self.lines {
+                l.v += l.kick * blow.powf(LINE_POWER);
+            }
+            self.thump = blow;
+        }
         if striking {
             for _ in 0..SUB {
                 impact += self.contact();
@@ -720,6 +844,14 @@ impl Course {
     fn finish(&mut self, sum: f64, shared: f64, mut output: f64, impact: f64, knock: f64) -> (f64, f64) {
         self.force = sum;
         self.shared = shared;
+        // The damper stops the lines as it stops the wire.
+        let keep = 1. - 0.8 * self.damping;
+        for l in &mut self.lines {
+            let x = keep * (l.rot.c * l.x + l.rot.s * l.v);
+            l.v = keep * (l.rot.c * l.v - l.rot.s * l.x);
+            l.x = x;
+            output += self.line_gain * x;
+        }
         for d in &mut self.duplex {
             let re = d.c * d.re - d.s * d.im + d.feed * sum;
             d.im = d.s * d.re + d.c * d.im;

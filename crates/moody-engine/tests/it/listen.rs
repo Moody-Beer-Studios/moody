@@ -1762,6 +1762,13 @@ fn the_piano_repeats_a_note_and_rings_a_pedalled_chord() {
     hear("listen-instruments", "piano", &out, RATE);
     let peak = out.iter().fold(0.0f32, |a, b| a.max(b.abs()));
     assert!(peak < 1.0 && rms_db(&mono(&out)) > -40.0, "peak {peak}");
+    // The same phrase on the first version (0.1.0-alpha.3), to hear the two side by side.
+    let mut first = project.clone();
+    first.tracks[0].props.fx[0].kind = moody_model::FxKind::builtin_at("piano", 1);
+    let plan = moody_engine::compile_in(&first, &media, RATE as f64, moody_engine::Quality::Offline, &mut kernels, rack);
+    let before = moody_engine::render(std::sync::Arc::new(plan), 0.0, secs);
+    hear("listen-instruments", "piano-version-1", &before, RATE);
+    assert!(before != out && rms_db(&mono(&before)) > -40.0);
 }
 
 #[test]

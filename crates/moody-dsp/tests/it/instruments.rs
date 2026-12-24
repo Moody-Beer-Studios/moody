@@ -348,9 +348,10 @@ fn the_pianos_repeated_strikes_differ_unless_variation_is_off() {
 fn the_pianos_phantoms_grow_with_the_square_of_the_strike() {
     // Longitudinal motion is driven by the square of the wires' slope: four times the
     // amplitude gives sixteen times the force.
-    let share = |vel: u8| {
+    let share = |first: bool, vel: u8| {
         let render = |phantoms: f64| {
-            let mut fx = piano(&[(piano::ROOM, 0.0), (piano::NOISE, 0.0), (piano::VARIATION, 0.0), (piano::PHANTOMS, phantoms)]);
+            let rows = [(piano::ROOM, 0.0), (piano::NOISE, 0.0), (piano::VARIATION, 0.0), (piano::PHANTOMS, phantoms)];
+            let mut fx = if first { first_piano(&rows) } else { piano(&rows) };
             let (l, r) = play_midi(&mut fx, &[(0.0, [0x90, 33, vel])], 0.5);
             mono(&l, &r)
         };
@@ -358,8 +359,12 @@ fn the_pianos_phantoms_grow_with_the_square_of_the_strike() {
         let d: Vec<f32> = on.iter().zip(&off).map(|(a, b)| a - b).collect();
         20.0 * (rms(&d) / rms(&off)).log10()
     };
-    let (soft, loud) = (share(40), share(115));
+    let (soft, loud) = (share(true, 40), share(true, 115));
     assert!(loud > -20.0 && loud < -6.0, "{loud} dB");
+    assert!(loud - soft > 6.0, "{soft} {loud}");
+    // The second version: the row also scales the lines measured between the partials.
+    let (soft, loud) = (share(false, 40), share(false, 115));
+    assert!(loud > -24.0 && loud < -6.0, "{loud} dB");
     assert!(loud - soft > 6.0, "{soft} {loud}");
 }
 
@@ -392,7 +397,7 @@ fn the_pianos_readout_lights_a_struck_key_and_shows_its_damper_and_the_pedals() 
     let state = |k: u8| readout.get(piano::STATES + k as usize - 21);
     play_midi(&mut fx, &[(0.0, [0x90, 60, 100]), (0.0, [0x90, 36, 30])], 0.1);
     assert!(level(60) > 0.6, "a loud key lights brightly: {}", level(60));
-    assert!(level(36) > 0.2 && level(36) < 0.6, "a soft one less: {} against {}", level(36), level(60));
+    assert!(level(36) > 0.2 && level(36) < 0.8, "a soft one less: {} against {}", level(36), level(60));
     assert!(level(69) < 0.1, "a key not struck stays dark, sympathetic ringing aside: {}", level(69));
     assert_eq!(state(60), piano::KEY_DOWN + piano::DAMPER_UP);
     assert_eq!(state(69), 0.0, "its damper is on the strings");
@@ -406,4 +411,64 @@ fn the_pianos_readout_lights_a_struck_key_and_shows_its_damper_and_the_pedals() 
     assert!(level(60) > 0.5, "under the pedal it rings on: {}", level(60));
     play_midi(&mut fx, &[(0.0, [0xb0, 67, 127]), (0.0, [0xb0, 66, 127])], 0.05);
     assert_eq!((readout.get(piano::SOSTENUTO), readout.get(piano::SOFT)), (1.0, 1.0));
+}
+
+/// The Piano as it was in its first version, with rows set.
+fn first_piano(values: &[(u32, f64)]) -> piano::Piano {
+    let mut fx = piano::Piano::first();
+    fx.prepare(RATE, BLOCK);
+    for &(id, v) in values {
+        fx.set_param(id, v);
+    }
+    fx
+}
+
+#[test]
+fn the_pianos_second_version_answers_the_touch_more_steeply_in_the_treble() {
+    // As the recorded grand does: from a soft to a hard blow its top octaves gain about twice the
+    // decibels the action alone gives.
+    let gain = |fx: &mut dyn Fx, key: u8| {
+        let mut level = |vel: u8| {
+            fx.reset();
+            let (l, r) = play_midi(fx, &[(0.0, [0x90, key, vel])], 0.5);
+            20.0 * rms(&mono(&l, &r)).log10()
+        };
+        level(110) - level(64)
+    };
+    let rows = [(piano::ROOM, 0.0), (piano::VARIATION, 0.0), (piano::NOISE, 0.0)];
+    let (first, second) = (gain(&mut first_piano(&rows), 96), gain(&mut piano(&rows), 96));
+    assert!(second > first + 3.0, "C7: {first} dB, then {second} dB");
+    let (first, second) = (gain(&mut first_piano(&rows), 36), gain(&mut piano(&rows), 36));
+    assert!((second - first).abs() < 2.5, "C2 is as it was: {first} dB, then {second} dB");
+}
+
+#[test]
+fn the_pianos_second_version_thumps_at_a_blow_and_action_noise_scales_it() {
+    // A top key's wires say little under 1 kHz: what sounds there in the first tenth of a second
+    // is the body's answer to the blow.
+    let low = |fx: &mut dyn Fx| {
+        let (l, r) = play_midi(fx, &[(0.0, [0x90, 100, 100])], 0.1);
+        let x = mono(&l, &r);
+        // Two one-pole low-passes at 600 Hz.
+        let k = 1.0 - (-TAU * 600.0 / RATE).exp() as f32;
+        let (mut a, mut b) = (0.0f32, 0.0f32);
+        let y: Vec<f32> = x.iter().map(|v| (a += k * (v - a), b += k * (a - b), b).2).collect();
+        20.0 * rms(&y).log10()
+    };
+    let rows = [(piano::ROOM, 0.0), (piano::VARIATION, 0.0)];
+    let (first, second) = (low(&mut first_piano(&rows)), low(&mut piano(&rows)));
+    assert!(second > first + 6.0, "{first} dB, then {second} dB");
+    let silent = low(&mut piano(&[(piano::ROOM, 0.0), (piano::VARIATION, 0.0), (piano::NOISE, 0.0)]));
+    assert!(silent < second - 6.0, "without action noise {silent} dB, with {second} dB");
+}
+
+#[test]
+fn the_pianos_second_version_plays_the_same_after_a_reset() {
+    // The thump is noise, but the same noise each time: a render and a seek give the same sound.
+    let mut fx = piano(&[]);
+    let notes = [(0.0, [0x90, 40, 100]), (0.1, [0x90, 90, 80])];
+    let (a, _) = play_midi(&mut fx, &notes, 0.3);
+    fx.reset();
+    let (b, _) = play_midi(&mut fx, &notes, 0.3);
+    assert!(a == b);
 }

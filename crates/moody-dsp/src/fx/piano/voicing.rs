@@ -80,7 +80,9 @@ impl Voicing {
         ratio.powf(fade)
     }
 
-    pub fn new(midi: u8, f: f64, board_mm: f64) -> Self {
+    /// `bumps`: whether the bass partials take on the board's peaks and dips (version 1; the second
+    /// version's partials are fitted one by one).
+    pub fn new(midi: u8, f: f64, board_mm: f64, bumps: bool) -> Self {
         let lin = |data: &[(u8, f64)]| curve(midi, data);
         let leakage = lin(&[
             (21, 0.12),
@@ -111,7 +113,7 @@ impl Voicing {
 
         Self {
             midi,
-            board: if midi < 48 { board_modes(midi, board_mm) } else { vec![] },
+            board: if bumps && midi < 48 { board_modes(midi, board_mm) } else { vec![] },
             f,
             intrinsic,
             leakage,
@@ -190,14 +192,14 @@ mod tests {
 
     #[test]
     fn each_bass_key_meets_the_boards_peaks_and_dips_its_own_way() {
-        let a0 = Voicing::new(21, 27.5, 8.5);
+        let a0 = Voicing::new(21, 27.5, 8.5, true);
         let bumps: Vec<f64> = (1..=15).map(|n| a0.bumps(27.5 * n as f64)).collect();
         let (lo, hi) = bumps.iter().fold((f64::MAX, 0f64), |(l, h), &b| (l.min(b), h.max(b)));
         assert!(lo < 0.8 && hi > 1.5, "A0 meets peaks and dips: {bumps:?}");
-        let d1 = Voicing::new(27, 38.9, 8.5);
+        let d1 = Voicing::new(27, 38.9, 8.5, true);
         assert!((1..=15).any(|n| (d1.bumps(38.9 * n as f64) - a0.bumps(38.9 * n as f64)).abs() > 0.2));
         // Above the bass bridge, and high up, nothing changes.
-        assert_eq!(Voicing::new(48, 130.8, 8.5).bumps(261.6), 1.);
+        assert_eq!(Voicing::new(48, 130.8, 8.5, true).bumps(261.6), 1.);
         assert_eq!(a0.bumps(2000.), 1.);
     }
 }

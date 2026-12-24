@@ -234,7 +234,168 @@ impl Field {
     }
 }
 
+/// Version 2: the body's answer to a blow, the sound between the partials of a recorded note
+/// in its first half second. Noise in bands a third of an octave wide and narrower, each with a
+/// burst and a slower fade whose strengths were measured per key.
+struct Thump {
+    /// Two filters in a row a side: one alone leaks a loud band into quiet ones octaves away.
+    bands: Vec<[Band; 4]>,
+    /// The burst and the fade of each band, as they stand.
+    level: Vec<[f64; 2]>,
+    /// What a blow has still to add: it comes in over a millisecond. Added at once, the step in
+    /// level clicked on the noise of the notes before it.
+    rising: Vec<[f64; 2]>,
+    rise: f64,
+    keep: Vec<[f64; 2]>,
+    likeness: Vec<f64>,
+    rng: [u32; 2],
+    live: bool,
+}
+impl Thump {
+    const SEED: [u32; 2] = [88172645, 362436069];
+    /// Under this a band is not heard beside the quietest note.
+    const SILENT: f64 = 1e-7;
+    fn new(fs: f64) -> Self {
+        let fitted = super::fitted::fitted();
+        // The bands are even on the ear's scale (ERB), from 25 Hz up: 34 of the 40 that reach 14 kHz.
+        let erb = |hz: f64| 21.4 * (1. + 0.00437 * hz).log10();
+        let hz = |e: f64| (10f64.powf(e / 21.4) - 1.) / 0.00437;
+        let (lo, hi) = (erb(25.), erb(14000.));
+        let edge = |b: usize| hz(lo + (hi - lo) * b as f64 / 40.);
+        let bands = (0..super::fitted::BANDS).map(|b| {
+            let (a, c) = (edge(b), edge(b + 1));
+            let f = (a * c).sqrt();
+            [(); 4].map(|_| Band::new(f, f / (c - a), 1., 1., fs))
+        });
+        Self {
+            bands: bands.collect(),
+            level: vec![[0.; 2]; super::fitted::BANDS],
+            rising: vec![[0.; 2]; super::fitted::BANDS],
+            rise: 1. - (-1. / (0.001 * fs)).exp(),
+            keep: fitted.bands.iter().map(|b| [b.burst_db_s, b.fade_db_s].map(|rate| (-rate / 8.686 / fs).exp())).collect(),
+            likeness: fitted.bands.iter().map(|b| b.likeness).collect(),
+            rng: Self::SEED,
+            live: false,
+        }
+    }
+    fn clear(&mut self) {
+        self.bands.iter_mut().flatten().for_each(Band::clear);
+        self.level.fill([0.; 2]);
+        self.rising.fill([0.; 2]);
+        self.rng = Self::SEED;
+        self.live = false;
+    }
+    /// `blow`: the hammer's speed against a medium touch.
+    fn strike(&mut self, midi: u8, blow: f64) {
+        let strength = blow.powf(1.5);
+        for &(band, gain) in &super::fitted::fitted().key(midi).thump {
+            self.rising[band][0] += strength * gain[0];
+            self.rising[band][1] += strength * gain[1];
+            self.live = true;
+        }
+    }
+    fn step(&mut self, scale: f64, out: &mut [f64; 2]) {
+        if !self.live {
+            return;
+        }
+        let mut noise = [0.; 2];
+        for (r, x) in self.rng.iter_mut().zip(&mut noise) {
+            *r ^= *r << 13;
+            *r ^= *r >> 17;
+            *r ^= *r << 5;
+            *x = (*r as i32 as f64) / 2147483648.;
+        }
+        self.live = false;
+        let rise = self.rise;
+        let bands = self.bands.iter_mut().zip(&mut self.level).zip(&mut self.rising).zip(&self.keep).zip(&self.likeness);
+        for ((((band, level), rising), keep), like) in bands {
+            if level[0] + level[1] + rising[0] + rising[1] < Self::SILENT {
+                continue;
+            }
+            self.live = true;
+            for (l, r) in level.iter_mut().zip(rising) {
+                *l += rise * *r;
+                *r -= rise * *r;
+            }
+            let e = level[0] + level[1];
+            level[0] *= keep[0];
+            level[1] *= keep[1];
+            // The two sides hear the same noise in part: all of it in the bass, little higher up.
+            let l = band[0].run(noise[0]);
+            let r = band[1].run(like * noise[0] + (1. - like * like).sqrt() * noise[1]);
+            out[0] += scale * e * band[2].run(l);
+            out[1] += scale * e * band[3].run(r);
+        }
+    }
+}
+
+/// One second-order section of the pair's tone control (the Audio EQ Cookbook's shelves and bell).
+#[derive(Clone, Copy, Default)]
+struct Section {
+    b: [f64; 3],
+    a: [f64; 2],
+    z: [f64; 2],
+}
+impl Section {
+    /// `kind`: -1 a shelf under `hz`, 1 a shelf above it, 0 a bell `q` wide round it.
+    fn new(fs: f64, kind: i8, hz: f64, db: f64, q: f64) -> Self {
+        let amp = 10f64.powf(db / 40.);
+        let (sin, cos) = (TAU * hz / fs).sin_cos();
+        let alpha = sin / (2. * q);
+        let (b, a) = if kind == 0 {
+            ([1. + alpha * amp, -2. * cos, 1. - alpha * amp], [1. + alpha / amp, -2. * cos, 1. - alpha / amp])
+        } else {
+            let (k, root) = (f64::from(kind), 2. * amp.sqrt() * alpha);
+            (
+                [
+                    amp * ((amp + 1.) + k * (amp - 1.) * cos + root),
+                    -2. * k * amp * ((amp - 1.) + k * (amp + 1.) * cos),
+                    amp * ((amp + 1.) + k * (amp - 1.) * cos - root),
+                ],
+                [
+                    (amp + 1.) - k * (amp - 1.) * cos + root,
+                    2. * k * ((amp - 1.) - k * (amp + 1.) * cos),
+                    (amp + 1.) - k * (amp - 1.) * cos - root,
+                ],
+            )
+        };
+        Self { b: [b[0] / a[0], b[1] / a[0], b[2] / a[0]], a: [a[1] / a[0], a[2] / a[0]], z: [0.; 2] }
+    }
+    fn run(&mut self, x: f64) -> f64 {
+        let y = self.b[0] * x + self.z[0];
+        self.z[0] = self.b[1] * x - self.a[0] * y + self.z[1];
+        self.z[1] = self.b[2] * x - self.a[1] * y;
+        y
+    }
+}
+
+/// The second version's microphone pair, set as the recorded one: what differs between the two sides is as loud,
+/// range by range, as it is in the recording. There the deep bass is alike on both sides, and from the low mids up
+/// the sides have little in common; the model's own pair had them half alike everywhere, and opposed round 3 kHz.
+struct Pair {
+    side: [Section; 4],
+}
+impl Pair {
+    /// (kind, Hz, dB, width) of what the difference of the sides goes through.
+    const SIDE: [(i8, f64, f64, f64); 4] = [(-1, 130., -9., 0.9), (0, 520., 3.5, 0.7), (0, 2200., -2., 1.), (1, 4500., 6., 0.8)];
+    fn new(fs: f64) -> Self {
+        Self { side: Self::SIDE.map(|(kind, hz, db, q)| Section::new(fs, kind, hz, db, q)) }
+    }
+    fn step(&mut self, out: &mut [f64; 2]) {
+        let mid = 0.5 * (out[0] + out[1]);
+        let side = self.side.iter_mut().fold(0.5 * (out[0] - out[1]), |x, section| section.run(x));
+        *out = [mid + side, mid - side];
+    }
+    fn clear(&mut self) {
+        for section in &mut self.side {
+            section.z = [0.; 2];
+        }
+    }
+}
+
 pub(crate) struct Acoustics {
+    pair: Option<Pair>,
+    thump: Option<Thump>,
     board: Board,
     wood: super::wood::Wood,
     frame: [Band; 17],
@@ -251,6 +412,8 @@ impl Acoustics {
     pub fn new(cfg: &Config) -> Self {
         let fs = cfg.sample_rate as f64;
         Self {
+            pair: cfg.fitted.then(|| Pair::new(fs)),
+            thump: cfg.fitted.then(|| Thump::new(fs)),
             board: Board::new(cfg),
             wood: super::wood::Wood::new(cfg),
             // Approximate impact transmission through the frame into the board.
@@ -316,6 +479,18 @@ impl Acoustics {
         }
         self.action = [0.; 2];
         self.rng = 2129;
+        if let Some(t) = &mut self.thump {
+            t.clear();
+        }
+        if let Some(pair) = &mut self.pair {
+            pair.clear();
+        }
+    }
+    /// A hammer landed on `midi`'s wires, `blow` times as fast as at a medium touch.
+    pub fn thump(&mut self, midi: u8, blow: f64) {
+        if let Some(t) = &mut self.thump {
+            t.strike(midi, blow);
+        }
     }
     pub fn noise(&mut self, strength: f64, pan: f64) {
         self.action[0] += strength * (1. - pan);
@@ -343,6 +518,13 @@ impl Acoustics {
         }
         let mut out = self.wood.radiate(out);
         self.field.step(board, &mut out);
+        if let Some(pair) = &mut self.pair {
+            pair.step(&mut out);
+        }
+        // Heard as recorded, beside the room: it was measured with the room's answer in it.
+        if let Some(t) = &mut self.thump {
+            t.step(self.mechanical, &mut out);
+        }
         out
     }
 }

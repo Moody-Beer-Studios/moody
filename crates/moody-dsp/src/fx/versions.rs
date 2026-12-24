@@ -6,7 +6,8 @@
 //! default is one too, as a value at its default is not stored. `moody-engine`'s test
 //! `versions` holds each version to how it sounded when it was released. To make one:
 //!
-//! 1. Keep the old code as a module of its own beside the new one, with its `PARAMS`.
+//! 1. Keep the old code as a module of its own beside the new one, with its `PARAMS`. (The Piano
+//!    is one code that takes its version instead: its two differ in a few places of 2 600 lines.)
 //! 2. Give the built-in a line in `VERSIONS`: the new version, with no `before`, and the old one
 //!    with the `Builtin` it was. `BUILTINS` has the newest. A Drum machine, a board and a
 //!    board's own nodes are made by `moody-engine`'s `rack.rs`, which then takes the version too.
@@ -29,7 +30,23 @@ pub struct Version {
 }
 
 /// The built-ins with more than one version, by name, each with all of them, the newest first.
-const VERSIONS: &[(&str, &[Version])] = &[];
+const VERSIONS: &[(&str, &[Version])] = &[(
+    "piano",
+    &[
+        Version { number: 2, moody: "0.1.0-alpha.6", news: "Each key's tone from a recorded grand", before: None },
+        Version {
+            number: 1,
+            moody: "0.1.0-alpha.3",
+            news: "The first",
+            before: Some(Builtin {
+                name: "piano",
+                title: "Piano",
+                params: super::piano::PARAMS,
+                make: || Box::new(super::piano::Piano::first()),
+            }),
+        },
+    ],
+)];
 
 /// The versions of the built-in called `name`, the newest first; empty when it has only one.
 pub fn versions(name: &str) -> &'static [Version] {

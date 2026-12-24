@@ -15,11 +15,15 @@ pub(crate) struct Action {
     pub contacts: usize,
     pub felt: f64,
 }
+/// The hammer's speed at the wire for a MIDI velocity, m/s.
+pub(super) fn impact(velocity: u8) -> f64 {
+    0.07 + 5.0 * (f64::from(velocity) / 127.).powf(2.18)
+}
 impl Action {
     pub fn strike(&mut self, velocity: u8, dt: f64, contacts: usize, felt: f64, scatter: f64) {
         // MIDI is reported 0.4 mm of key travel before the jack escapes.
         // A real action never throws the hammer at exactly the same speed twice.
-        let impact = (0.07 + 5.0 * (f64::from(velocity) / 127.).powf(2.18)) * scatter;
+        let impact = impact(velocity) * scatter;
         let key_speed = (impact * impact + 2. * GRAVITY * LET_OFF).sqrt() / RATIO;
         let jack = (0.0004 / (key_speed * dt)).round() as usize;
         *self = Self {
