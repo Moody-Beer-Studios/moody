@@ -47,14 +47,16 @@ Made against real recordings by measures alone, with no listening rounds: whethe
 Version 1 (0.1.0-alpha.3) stays as it sounds; a new Piano is version 2, an old song keeps the first
 (`details/soundversions.md`).
 
-What version 2 has that the first has not, all of it numbers in `fitted.txt` (153 kB of text, read once when the first
+What version 2 has that the first has not, all of it numbers in `fitted.txt` (147 kB of text, read once when the first
 Piano is made; no recording is in Moody):
 
 - **Every partial of every key** under 9 kHz (3 889 of them): its level beside the smooth voicing, a fast first stage
   (the mode that pulls at the bridge) and an **afterglow** (the second polarisation, which does not pull at the bridge:
-  its own slow fade and its own level). Afterglows too faint to hear have no mode. From A5 up the afterglow of a
-  strong partial lies its own fraction of a hertz to a few hertz from the first stage, so that the two beat and the
-  partial dips as the recorded one does; lower down that was fitted too and not taken (see below). The per-key trims, the pickup regulation and the board's bumps of version 1 are
+  its own slow fade and its own level). Afterglows too faint to hear have no mode. A **strong partial** (up to 24 a key, within
+  40 dB of its loudest: 1 100 on the recorded keys) is made of parts instead: the first stage and up to three more, each
+  one mode with its own fade, level and distance in pitch (a fraction of a hertz to a few hertz), starting with or
+  against the first stage. Together they are the recorded partial's course, its beats and dips; the wires of such a
+  partial are alike, so that nothing else beats in it. The per-key trims, the pickup regulation and the board's bumps of version 1 are
   not used where a partial is fitted. The inharmonicity is the key's as measured (the scale's own from E7 up, where too
   few partials can be told apart).
 - **Lines between the partials** in the bass (A0–A♯2, 1 464 of them): in the recording, sums of two partials near
@@ -81,14 +83,14 @@ out of the fitting:
   attack, movement of the band envelopes, density and depth of lines early and late, stereo), each as the distance to
   the Yamaha divided by the distance of another real grand (VCSL's Steinway B and Kawai, CC0) to it: under 1 is closer
   to the Yamaha than another grand is. It ranks the three versions Beer had judged by ear as he did. Version 1 scores
-  1.23 1.32 1.38 1.23 2.25 0.99 0.90 0.93 (mean 1.28), version 2 0.69 0.56 0.84 0.78 1.58 0.89 0.83 0.84 (mean 0.87).
+  1.23 1.32 1.38 1.23 2.25 0.99 0.90 0.93 (mean 1.28), version 2 0.67 0.60 0.76 0.87 1.52 0.87 0.84 0.87 (mean 0.87; the room on for both, see the third round below).
 - **Keys it never saw**: fitted on every other recorded key (six semitones apart, twice the final gaps) and judged on
   the other fifteen, mean 1.09 against version 1's 1.37 (0.99 when fitted on them).
 - **Phrases**: five phrases (low, chords, high, soft, loud) put together from recorded notes, against the same phrases
   played by the Piano, version 1 then 2: 0.30→0.16, 2.10→0.87, 1.73→0.74, 1.73→0.87, 1.05→0.71, 1.37→1.09, 1.86→1.04,
   1.10→0.97.
 - **Each strong partial's level over time** (what Beer's blind tests of 2026-12-17 pointed at), rms over twelve
-  moments up to 3 s: a real neighbouring strength 1.9 dB, version 1 9.7 dB, version 2 5.8 dB.
+  moments up to 3 s: a real neighbouring strength 1.2 dB, version 1 9.0 dB, version 2 3.6 dB with its room and 2.3 dB dry (on the measure as mended in the third round).
 - Loudness against the recording over keys and strengths: spread 3.7 dB rms, now 1.6.
 
 What is still not the recording, by the same measures: the movement of the upper range (81 up: 1.7 of another grand,
@@ -111,7 +113,33 @@ So three different changes each bought one measure with another, around a jury m
 model is about as near the Yamaha as another real grand is, and they cannot tell much more. What would take it
 further is not more fitting of this model: a room that does not wobble low partials (or microphones as close as the
 recording's), two-way coupling of a key's wires at the bridge so that beats and the double decay come from the wires
-themselves, and an ear, since the last few decibels are a matter of which misses are heard. Whether it sounds better is Beer's to say: the listening pack has the same phrase on both versions
+themselves, and an ear, since the last few decibels are a matter of which misses are heard.
+
+**The third round (2026-12-24)** found that conclusion wrong in its cause, and went past it:
+
+- The miss of the partials' courses was a third plain level per partial (the same at every strength) and the rest each
+  partial's own beating, which a recorded key repeats at every strength (two recorded strengths differ 1.2 dB). The
+  room was not its cause: the model's own unison wobble was.
+- So a strong partial became parts (above). `fit6.py` fits them to the recorded course on paper (80 moments to 7 s,
+  within 1–2 dB; parts may not cancel more than 6 dB at the start, or they do not come out in the model);
+  `build8.py` puts them in the table, corrects each partial's level by rendering (the loud moments of the partial
+  decide) and holds each key's loudness; a key between two recorded ones takes the nearer one's parts, each distance
+  in pitch 0.75–1.25 times as far so that neighbours do not beat alike.
+- **The strings are now fitted with the room off.** Until then the model was rendered with its room and matched to a
+  dry recording, so the strings were bent to undo the room (and came out wrong at any other Room setting). The room
+  only adds reflections, so a dry fit is the same question without it: at Room 0 the Piano is the recording as near as
+  the model gets, and the room adds what a room adds. The thump is as it was (it is added beside the room).
+- The measure of the partials' courses added the two sides before measuring. On some recorded keys (C5, C7) the sides
+  are out of step and cancel, which read as a level error of 8–14 dB. It now takes the power of both sides
+  (`penvs.py`); on it version 1 misses by 9.0 dB, the second round 4.0, two recorded strengths 1.2.
+
+Judged dry against the recording (the second round's table rendered dry beside it): the jury 0.69 0.58 0.97 0.84 2.49
+1.12 0.78 0.97 (mean 1.05) → 0.55 0.50 0.78 0.80 2.06 1.14 0.76 0.96 (mean 0.94); the phrases 0.17 1.04 0.83 1.13 0.79
+1.06 0.99 0.98 → 0.14 0.62 0.73 1.12 0.56 0.97 0.86 0.95; the partials' courses 4.9 → 2.3 dB; loudness over keys and
+strengths 2.1 dB, unchanged. With the room on, against the dry recording as before: jury mean 0.87 as it was, the
+phrases' attack further off (0.87 → 1.28, the room now sounds on the attack that the fit no longer bends away),
+courses 4.0 → 3.6 dB. The cost is the same (a ten-note chord 3 % more). Still furthest: the movement of the top octave
+and its late sound, and the phrases' attack. Whether it sounds better is Beer's to say: the listening pack has the same phrase on both versions
 (`listen-instruments/piano.wav` and `piano-version-1.wav`).
 
 ## Rows

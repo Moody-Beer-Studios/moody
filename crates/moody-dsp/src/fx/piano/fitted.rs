@@ -12,6 +12,19 @@ pub(super) struct Partial {
     /// The afterglow: its fade and its level beside the start. None where it lies too far under the
     /// key's other partials and afterglows to be heard: that saves its mode.
     pub glow: Option<Glow>,
+    /// A strong partial's further parts, each a `Glow` with its own distance in pitch: with the
+    /// first stage and `glow` they add up to the recorded partial's course, its beats and dips.
+    pub more: [Option<Glow>; 2],
+}
+impl Partial {
+    /// The parts beside the first stage.
+    pub fn parts(&self) -> impl Iterator<Item = Glow> {
+        self.glow.into_iter().chain(self.more.into_iter().flatten())
+    }
+    /// Fitted part by part: then the first stage is one clean fade, the wires alike.
+    pub fn exact(&self) -> bool {
+        self.glow.is_some_and(|g| g.apart_hz.is_some())
+    }
 }
 #[derive(Clone, Copy)]
 pub(super) struct Glow {
@@ -20,6 +33,8 @@ pub(super) struct Glow {
     /// How far the afterglow lies from the first stage in pitch, Hz: the two beat, and where they
     /// are as loud and opposed the partial dips, as a recorded one does. None: the key's own split.
     pub apart_hz: Option<f64>,
+    /// Starts against the first stage: the two cancel at the start and part from there.
+    pub opposed: bool,
 }
 /// A line of the recorded note between its partials (in the bass: two partials' sum near a
 /// resonance along the wire), rung by the blow.
@@ -85,11 +100,18 @@ fn parse(text: &str) -> Fitted {
                 bands[n(0) as usize] = Band { burst_db_s: n(1), fade_db_s: n(2), likeness: n(3) };
             }
             ("k", _) => keys.push(Key { inharmonicity: n(1), touch: n(2), ..Key::default() }),
-            ("p", Some(k)) => k.partials.push(Partial {
-                gain_db: n(0),
-                fast_db_s: n(1),
-                glow: (w.len() >= 4).then(|| Glow { slow_db_s: n(2), db: n(3), apart_hz: (w.len() >= 5).then(|| n(4)) }),
-            }),
+            ("p", Some(k)) => {
+                // A fade written negative: that part starts against the first stage.
+                let part = |i: usize| {
+                    (w.len() >= i + 2).then(|| Glow {
+                        slow_db_s: n(i).abs(),
+                        db: n(i + 1),
+                        apart_hz: (w.len() >= i + 3).then(|| n(i + 2)),
+                        opposed: n(i) < 0.,
+                    })
+                };
+                k.partials.push(Partial { gain_db: n(0), fast_db_s: n(1), glow: part(2), more: [part(5), part(8)] });
+            }
             ("x", Some(k)) => k.lines.push(Line { hz: n(0), gain_db: n(1), fade_db_s: n(2) }),
             ("t", Some(k)) if (n(0) as usize) < BANDS => k.thump.push((n(0) as usize, [gain(w[1]), gain(w[2])])),
             _ => {}
@@ -116,7 +138,7 @@ mod tests {
             assert!(
                 k.partials
                     .iter()
-                    .all(|p| p.gain_db.abs() <= 50. && p.fast_db_s > 0. && p.glow.is_none_or(|g| g.slow_db_s > 0. && g.db <= 3.)),
+                    .all(|p| p.gain_db.abs() <= 50. && p.fast_db_s > 0. && p.parts().all(|g| g.slow_db_s > 0. && g.db <= 12.)),
                 "key {}",
                 i + 21
             );

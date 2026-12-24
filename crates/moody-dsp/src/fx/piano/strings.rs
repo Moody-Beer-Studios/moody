@@ -321,16 +321,20 @@ impl Course {
             // The first four partials have a second, more weakly radiating
             // transverse polarisation. Project the hammer onto both axes.
             // A small frequency split produces a slow transfer into the tail.
-            let glow = tab.and_then(|t| t.glow);
+            // A partial fitted part by part: its wires alike, so that the first stage is one clean
+            // fade, and each further part one mode at its own distance in pitch.
+            let exact = tab.is_some_and(|t| t.exact());
+            let parts: Vec<_> = tab.map(|t| t.parts().collect()).unwrap_or_default();
             let axes = match tab {
-                Some(_) => 1 + usize::from(glow.is_some()),
+                Some(_) => 1 + parts.len(),
                 None if n <= 4 => 2,
                 None => 1,
             };
             let scatter = unison_scatter(design.midi, n, design.wires);
             let skew = 0.30 + 0.056 * (k * 1.7).sin();
             for axis in 0..axes {
-                let lateral = axis == 1;
+                let lateral = axis >= 1;
+                let glow = parts.get(axis.wrapping_sub(1)).copied();
                 let projection = if axes == 1 {
                     1.
                 } else if lateral {
@@ -341,7 +345,12 @@ impl Course {
                 // A fitted partial's second polarisation is its afterglow: it does not pull at the
                 // bridge, fades at its own slow rate and is heard at its own level.
                 let out = match glow {
-                    Some(g) if lateral => bridge * pickup * trim * 10f64.powf(g.db / 20.) * skew.cos() / skew.sin(),
+                    Some(g) if lateral => {
+                        // One mode stands for the part of all wires.
+                        let all = if exact { design.wires as f64 } else { 1. };
+                        let side = if g.opposed { -1. } else { 1. };
+                        side * all * bridge * pickup * trim * 10f64.powf(g.db / 20.) * skew.cos() / skew.sin()
+                    }
                     _ => bridge * if lateral { 0.32 } else { 1. } * pickup * trim,
                 };
                 let bridge = match tab {
@@ -359,14 +368,21 @@ impl Course {
                 let split = if lateral { split_scale * (0.68 + 0.05 * k.sin()) * (1731. / f).min(4.0) } else { 0. };
                 let mean_stiffness = stiffness[..design.wires].iter().sum::<f64>() / design.wires as f64;
                 for (j, dev) in deviations.iter().take(design.wires).enumerate() {
+                    if exact && lateral && j != (axis - 1) % design.wires {
+                        continue;
+                    }
                     let nn = (n * n) as f64;
                     // The fitted inharmonicity is the key's: its wires differ around it, a quarter as much.
-                    let wire_b = if tab.is_some() { 1. + 0.25 * (stiffness[j] - mean_stiffness) } else { stiffness[j] };
+                    let wire_b = match tab {
+                        Some(_) if exact => 1.,
+                        Some(_) => 1. + 0.25 * (stiffness[j] - mean_stiffness),
+                        None => stiffness[j],
+                    };
+                    let unison = if exact { 0. } else { dev * width + cfg.unison * scatter[j] };
                     let stiff = ((1. + b * wire_b * nn) / (1. + b * nn) * (1. + b) / (1. + b * wire_b)).sqrt();
                     let apart = glow.and_then(|g| g.apart_hz).filter(|_| lateral);
                     let split = if apart.is_some() { 0. } else { split };
-                    let hz =
-                        freq * stiff * 2f64.powf((dev * width + split + cfg.unison * scatter[j]) / 1200.) + apart.unwrap_or(0.);
+                    let hz = freq * stiff * 2f64.powf((unison + split) / 1200.) + apart.unwrap_or(0.);
                     let reach = projection * (-0.5 * (a * footprint).powi(2)).exp() / mass.sqrt();
                     voices.push(Voice {
                         sub: Rotation::new(hz, loss, dt / SUB as f64),
