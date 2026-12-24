@@ -43,8 +43,9 @@ credits them.
 
 ## Version 2 (2026-12-23): each key's tone from a recorded grand
 
-Beer could not listen for some days and asked for the Piano to be improved against real recordings without him. Version 1
-(0.1.0-alpha.3) stays as it sounds; a new Piano is version 2, an old song keeps the first (`details/soundversions.md`).
+Made against real recordings by measures alone, with no listening rounds: whether it sounds better is still to be heard.
+Version 1 (0.1.0-alpha.3) stays as it sounds; a new Piano is version 2, an old song keeps the first
+(`details/soundversions.md`).
 
 What version 2 has that the first has not, all of it numbers in `fitted.txt` (153 kB of text, read once when the first
 Piano is made; no recording is in Moody):
