@@ -723,7 +723,7 @@ fn the_plate_draws_its_decay_and_holds_it_frozen() {
     let args = serde_json::json!({ "fx": id(&rig, 1), "values": "freeze=1" });
     rig.app.session_mut().run("fx.set_params", args).unwrap();
     rig.open_mixer();
-    for (n, name, wants) in [(0, "plate", &["lows", "Bandwidth", "12.0 kHz"][..]), (1, "plate-frozen", &["Frozen"][..])] {
+    for (n, name, wants) in [(0, "plate", &["lows", "Cuts", "150 – 12.0k Hz"][..]), (1, "plate-frozen", &["Frozen"][..])] {
         rig.click(rig.strip(0).fx[n].1.center(), Modifiers::NONE);
         rig.wait(0.1);
         let params = rig.mixer().params.unwrap();
@@ -969,7 +969,7 @@ fn the_cab_draws_its_two_responses_and_takes_a_wav_dropped_as_response_a() {
     let params = rig.mixer().params.unwrap();
     rig.look_at("cab", params.rect);
     let texts = rig.texts_in(params.rect);
-    for want in ["A 2×12 open · B 4×12 closed, 30 %", "Blend", "7.00 kHz", "80.0 Hz"] {
+    for want in ["A 2×12 open · B 4×12 closed, 30 %", "Blend", "80 – 7.0k Hz"] {
         assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
     }
     let file = wav("Green 4x12.wav");

@@ -53,14 +53,19 @@ clicks; the EQ's type should be a drop-down, and be changed in the graph too. Mo
   two), `kit/param.rs`, `mixer/window.rs` (`MOST_H`), `gestures/mixer.rs` (`CHOICE_ROW`, `CHOICE_SIDE`, `EQ_*`).
 - `mixer/board.rs`: a pedal board's EQ keeps all its bands' rows, with the lists, and has no band held.
 - The web page's panel (`moody-web`, the docs' *Try it live*) draws and answers the same rows: it has to follow.
+- `moody-draw/src/fxview/pair.rs`: which two values share a row (`Pair::of`, by their names), what a press between the ends
+  takes (`end_at`), what a drag makes of them (`dragged`), a note as its own time and back (`own_of_note`, `note_of_own`,
+  by ratio). `kit/span.rs` draws the bar with two ends and the time. The row goes by the time's or the low cut's name.
+  A click on the words of the cuts types the end said there, the left half the low one where both are.
+- On a pedal board no two values share a row, as each has its own mark and its own MIDI.
 - A double click on a handle puts all of the band back, its type and frequency too, as before; *Back to flat* leaves it
   where it stands.
 
 ## To build
 
-- In this order: time and cuts; rows by mode, order and big buttons (and *Capture* and *File* in a list opening the
+- In this order: rows by mode, order and big buttons (and *Capture* and *File* in a list opening the
   file chooser); the pictures that are dragged; Clean.
-- The gesture table first: a place each for a time's switch, a cut's end and a picture's handle.
-- The rig asserts: ♪ to ms leaves the delay's time as it was; a hidden row's value is kept, and its automation goes on;
+- The gesture table first: a place for a picture's handle.
+- The rig asserts: a hidden row's value is kept, and its automation goes on;
   every effect's rows fit its window.
 - The docs: the effects' tables and pictures (`tools/site.sh`).

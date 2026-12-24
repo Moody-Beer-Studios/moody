@@ -26,6 +26,8 @@ pub(crate) struct ChoiceList {
     desc: ParamDesc,
     /// The EQ's band whose type it is.
     band: Option<usize>,
+    /// It is the note of a time with a button for its own.
+    pub timed: bool,
     /// What it hangs from. It stays there while a preview moves the handle.
     anchor: Rect,
     /// The button or row that opened it, which a second press closes it from. A right click
@@ -59,6 +61,12 @@ impl ChoiceList {
             _ => &[],
         }
     }
+
+    /// What it holds, where it is not an EQ's. The note of a time is Off by a button of its
+    /// own, except on a pedal board, whose rows are one a value.
+    fn items(&self) -> Items<'static> {
+        Items { names: self.names(), skip: self.timed as usize, ..Items::default() }
+    }
 }
 
 impl App {
@@ -82,6 +90,7 @@ impl App {
             fx,
             desc,
             band,
+            timed: false,
             anchor,
             button,
             window: None,
@@ -106,7 +115,7 @@ impl App {
         self.choice_list.as_ref().is_some_and(|l| l.fx == fx && l.desc.name == param)
     }
 
-    fn choice_value(&self, fx: FxId, desc: &ParamDesc) -> f64 {
+    pub(crate) fn choice_value(&self, fx: FxId, desc: &ParamDesc) -> f64 {
         let set = || {
             let (_, slot) = self.find_fx(fx)?;
             crate::mixer::set_value(&slot, desc)
@@ -121,7 +130,7 @@ impl App {
 
     /// Hands `f` what the list holds.
     fn with_choices<T>(&self, list: &ChoiceList, f: impl FnOnce(&Items) -> T) -> T {
-        let Some(band) = list.band else { return f(&Items { names: list.names(), ..Items::default() }) };
+        let Some(band) = list.band else { return f(&list.items()) };
         let works = self.find_fx(list.fx).and_then(|(_, slot)| crate::mixer::eq_bands(&slot)).is_none_or(|b| b[band].on);
         f(&eqface::items(&format!("Band {}", band + 1), works))
     }
@@ -191,6 +200,20 @@ impl App {
         let target = AutoTarget::Param { fx, param: param.into() };
         if !self.automate_once(self.fx_owner(fx), &target, value) {
             self.act("fx.set_param", json!({ "fx": fx.to_string(), "param": param, "value": value }));
+        }
+    }
+
+    /// Sets several values of `fx`, one undo step but for those that are automated.
+    pub(crate) fn set_fx_values(&mut self, fx: FxId, values: &[(&str, f64)]) {
+        let mut own = Vec::new();
+        for (param, value) in values {
+            let target = AutoTarget::Param { fx, param: (*param).into() };
+            if !self.automate_once(self.fx_owner(fx), &target, *value) {
+                own.push(format!("{param}={value}"));
+            }
+        }
+        if !own.is_empty() {
+            self.act("fx.set_params", json!({ "fx": fx.to_string(), "values": own.join(" ") }));
         }
     }
 

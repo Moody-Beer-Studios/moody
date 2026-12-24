@@ -107,7 +107,7 @@ impl EqFace {
 /// What the list of a band's types holds; `works` says whether the band does.
 pub fn items<'a>(title: &'a str, works: bool) -> pick::Items<'a> {
     let extra: &[&str] = if works { &[BYPASS, FLAT] } else { &[WORK, FLAT] };
-    pick::Items { names: eq::TYPES, extra, title: Some(title), curves: true }
+    pick::Items { names: eq::TYPES, extra, title: Some(title), curves: true, skip: 0 }
 }
 
 /// The curve type `kind` has, small: its level from 0 to 1 at `u` along five octaves about it.

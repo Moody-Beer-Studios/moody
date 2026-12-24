@@ -117,6 +117,11 @@ impl Allpass {
     }
 }
 
+/// How long `note` (a place in `NOTES`) is at `bpm`, ms: 0 for Off.
+pub fn note_ms(note: f64, bpm: f64) -> f64 {
+    QUARTERS[(note.round().max(0.0) as usize).min(QUARTERS.len() - 1)] * 60_000.0 / bpm.max(1.0)
+}
+
 /// The time of `note` (a place in `NOTES`) at `bpm`, or `ms` when the note is Off, in
 /// milliseconds and held to what the line holds.
 pub fn time_ms(note: f64, ms: f64, bpm: f64) -> f64 {

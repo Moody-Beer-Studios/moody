@@ -108,6 +108,7 @@ pub use feedback::FeedbackLayout;
 pub use freeze::FreezeState;
 pub use fxlist::{FxListLayout, FxListRow};
 pub use fxview::loudness_reset;
+pub use fxview::pair::at as cuts_at;
 pub use gestures::{Listed, listed};
 pub use historywindow::{HistoryLayout, HistoryRow};
 pub use import::Ghost;
@@ -118,6 +119,7 @@ pub use kit::pencil::Does as Pencil;
 pub use kit::pick::sides as choice_sides;
 /// The kit's sheet of components, for `tests/it/kit.rs` to render.
 pub use kit::sheet::{SIZE as KIT_SHEET_SIZE, sheet as kit_sheet};
+pub use kit::span::time_parts;
 pub use lanes::{GlobalLane, ShownLanes};
 pub use mediapanel::{MediaLayout, MediaRow, OfferLine as MediaOffer, State as MediaState};
 pub use menu::{APP, HELP, IN_PLACE, Menu, MenuItem};

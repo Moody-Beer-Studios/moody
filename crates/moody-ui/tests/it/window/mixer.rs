@@ -1098,7 +1098,7 @@ fn a_built_ins_window_is_open_where_it_was_when_the_project_opens_again() {
 #[test]
 fn the_wheel_scrolls_a_built_in_windows_rows_and_not_only_its_bar() {
     let mut rig = Rig::new("mixer-window-scroll");
-    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "shimmer" }));
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "compressor" }));
     rig.open_mixer();
     rig.click(rig.strip(0).fx[0].1.center(), NONE);
     rig.click(rig.mixer().params.unwrap().to_window.unwrap().center(), NONE);
@@ -1108,7 +1108,7 @@ fn the_wheel_scrolls_a_built_in_windows_rows_and_not_only_its_bar() {
     assert!(params.list_h > params.list.height(), "more rows than fit: {} in {}", params.list_h, params.list.height());
     let top =
         |rig: &Rig, name: &str| rig.app.fx_window(fx).unwrap().params.rows.iter().find(|(n, _)| *n == name).map(|(_, r)| r.top());
-    let at = top(&rig, "modulation").unwrap();
+    let at = top(&rig, "release").unwrap();
     let wheel = Event::MouseWheel {
         unit: egui::MouseWheelUnit::Point,
         delta: vec2(0.0, -20.0),
@@ -1119,5 +1119,5 @@ fn the_wheel_scrolls_a_built_in_windows_rows_and_not_only_its_bar() {
     rig.move_to(params.list.center(), NONE);
     rig.frame(vec![wheel], NONE);
     rig.frame(vec![], NONE);
-    assert_eq!(top(&rig, "modulation").map(|t| at - t), Some(20.0), "the rows moved with the wheel");
+    assert_eq!(top(&rig, "release").map(|t| at - t), Some(20.0), "the rows moved with the wheel");
 }

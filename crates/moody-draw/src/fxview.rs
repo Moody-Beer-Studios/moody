@@ -11,6 +11,7 @@ mod drives;
 pub mod eqface;
 mod instruments;
 mod modulation;
+pub mod pair;
 pub mod panel;
 pub mod piano;
 mod pitch;

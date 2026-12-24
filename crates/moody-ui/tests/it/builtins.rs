@@ -300,7 +300,8 @@ fn a_choice_opens_a_list_on_the_press_and_the_button_let_go_on_a_line_takes_it()
 fn a_note_is_picked_from_a_grid_and_a_few_choices_stand_side_by_side() {
     let mut rig = with("builtins-notes", &["delay"]);
     open(&mut rig, 0, 0);
-    rig.click(row(&rig, "note").center(), NONE);
+    let time = moody_ui::time_parts(row(&rig, "time"), "Time");
+    rig.click(time.rest.center(), NONE);
     let list = rig.app.choice_list_layout().unwrap();
     assert!(rig.texts_in(list.rect).iter().any(|t| t == "dotted"));
     // From 1/8 D up is 1/4 D, and to its left the triplet.
@@ -318,6 +319,75 @@ fn a_note_is_picked_from_a_grid_and_a_few_choices_stand_side_by_side() {
     let steps = rig.app.session().undo_len();
     rig.click(buttons[1].center(), NONE);
     assert_eq!(rig.app.session().undo_len(), steps, "the one chosen already is no step");
+}
+
+#[test]
+fn a_time_goes_from_a_note_to_its_own_and_back_without_a_jump_one_undo_step_each() {
+    let mut rig = with("builtins-time", &["delay"]);
+    open(&mut rig, 0, 0);
+    let steps = rig.app.session().undo_len();
+    let time = row(&rig, "time");
+    let parts = moody_ui::time_parts(time, "Time");
+    // 1/8 D at the song's 120.
+    let said = rig.texts_in(time);
+    assert!(said.contains(&"1/8 D".to_string()) && said.contains(&"375 ms".to_string()), "{said:?}");
+    rig.click(parts.note.center(), NONE);
+    assert_eq!(rig.app.session().undo_len(), steps, "lit already");
+    rig.click(parts.own.center(), NONE);
+    assert_eq!((param(&rig, 0, 0, "note"), param(&rig, 0, 0, "time")), (Some(0.0), Some(375.0)));
+    assert_eq!(rig.app.session().undo_len(), steps + 1);
+    let from = time.center();
+    rig.drag(from, from + vec2(30.0, 0.0), NONE);
+    assert!(param(&rig, 0, 0, "time").unwrap() > 600.0);
+    rig.key(Key::Z, CMD);
+    // A value is typed as any other's is.
+    rig.wait(1.0);
+    rig.click(moody_ui::value_rect(time).center(), NONE);
+    rig.text("260");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(param(&rig, 0, 0, "time"), Some(260.0));
+    rig.click(parts.note.center(), NONE);
+    assert_eq!(moody_dsp::fx::delay::NOTES[param(&rig, 0, 0, "note").unwrap() as usize], "1/8", "the nearest");
+    assert_eq!(param(&rig, 0, 0, "time"), Some(260.0), "its own is kept");
+    // Off is not in the list: it is the button beside the note.
+    rig.click(parts.rest.center(), NONE);
+    assert!(rig.app.choice_list_layout().unwrap().lines.iter().all(|(name, _)| name != "Off"));
+}
+
+#[test]
+fn the_cuts_are_one_bar_whose_ends_move_alone_or_both_from_between_them() {
+    let mut rig = with("builtins-cuts", &["reverb"]);
+    open(&mut rig, 0, 0);
+    let steps = rig.app.session().undo_len();
+    let cuts = row(&rig, "low_cut");
+    assert!(!rig.mixer().params.unwrap().rows.iter().any(|(n, _)| *n == "high_cut"), "they share it");
+    let x = |hz: f64| cuts.left() + cuts.width() * moody_ui::cuts_at(hz) as f32;
+    let at = |x: f32| egui::pos2(x, cuts.bottom() - 7.0);
+    let both = |rig: &Rig| (param(rig, 0, 0, "low_cut").unwrap_or(100.0), param(rig, 0, 0, "high_cut").unwrap_or(8000.0));
+    assert!(rig.texts_in(cuts).contains(&"100 – 8.0k Hz".to_string()), "{:?}", rig.texts_in(cuts));
+    // From between them both go, as wide as they were, one undo step.
+    rig.drag(at(x(1000.0)), at(x(1000.0) + 12.0), NONE);
+    let (low, high) = both(&rig);
+    assert!(low > 120.0 && (high / low - 80.0).abs() < 0.1, "{low} – {high}");
+    assert_eq!(rig.app.session().undo_len(), steps + 1);
+    rig.key(Key::Z, CMD);
+    assert_eq!(both(&rig), (100.0, 8000.0));
+    // An end alone, to where it cuts nothing.
+    rig.wait(1.0);
+    rig.drag(at(x(100.0)), at(x(100.0) - 80.0), NONE);
+    assert_eq!(both(&rig), (20.0, 8000.0));
+    assert!(rig.texts_in(cuts).contains(&"up to 8.00 kHz".to_string()), "{:?}", rig.texts_in(cuts));
+    // The words are typed: what is said there is the high end now.
+    rig.wait(1.0);
+    rig.click(moody_ui::value_rect(cuts).center(), NONE);
+    rig.text("5k");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(both(&rig), (20.0, 5000.0));
+    // A double click puts both back, one undo step.
+    rig.wait(1.0);
+    let steps = rig.app.session().undo_len();
+    rig.double_click(at(x(1000.0)));
+    assert_eq!((both(&rig), rig.app.session().undo_len()), ((100.0, 8000.0), steps + 1));
 }
 
 #[test]

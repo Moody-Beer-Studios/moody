@@ -8,6 +8,7 @@ use crate::app::App;
 use crate::context::Target;
 use crate::field::{TextField, Typed};
 use crate::fxview;
+use crate::fxview::pair::{End, Pair};
 use crate::kit::State;
 use crate::palette::Choice;
 pub(crate) use crate::panel::LOWER_H;
@@ -344,6 +345,23 @@ impl ParamsLayout {
             None => crate::versionlist::At::Column,
         }
     }
+
+    /// Whether two values may share a row. Not on a pedal board: each of its values can be
+    /// put on its face and played by MIDI by its own row.
+    pub(crate) fn pairs(&self) -> bool {
+        self.board.is_none() && self.open_board.is_none()
+    }
+
+    pub(crate) fn pair_of(&self, descs: &[ParamDesc], name: &str) -> Option<Pair> {
+        self.pairs().then(|| Pair::of(descs, name)).flatten()
+    }
+
+    /// The field `desc` is typed in, in its row or in the row it shares.
+    pub(crate) fn value_field(&self, desc: &ParamDesc) -> Option<Rect> {
+        let own = self.rows.iter().find(|(n, _)| *n == desc.name);
+        let shared = || self.rows.iter().find(|(n, _)| crate::fxview::pair::holds(n, desc.name));
+        own.or_else(shared).map(|(_, r)| crate::kit::param::value_rect(*r))
+    }
 }
 
 /// The buttons of a Drum machine's selected pad: what it plays and where.
@@ -481,6 +499,18 @@ pub(crate) enum MixPress {
         orig: f64,
         span: f32,
         on_value: bool,
+    },
+    /// A bar with two ends: the end dragged, or both, and where they stood.
+    Cuts {
+        fx: FxId,
+        low: ParamDesc,
+        high: Option<ParamDesc>,
+        end: End,
+        at: f32,
+        orig: (f64, f64),
+        span: f32,
+        /// The end a click there lets be typed.
+        typed: Option<End>,
     },
     /// An EQ band's handle: dragged it sets frequency and gain, or with ⌥ its Q up and
     /// down, as one step. `orig` is the band when pressed.

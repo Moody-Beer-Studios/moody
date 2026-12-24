@@ -18,8 +18,8 @@ use egui::{Align2, FontId, Painter, Rect, Stroke, pos2, vec2};
 /// and height.
 pub const HEIGHT: f32 = 28.0;
 pub(super) const LINE: f32 = 10.0;
-const BAR_TOP: f32 = 19.0;
-const BAR_H: f32 = 4.0;
+pub(super) const BAR_TOP: f32 = 19.0;
+pub(super) const BAR_H: f32 = 4.0;
 pub(super) const NAME_FONT: f32 = 11.0;
 const VALUE_FONT: f32 = 10.5;
 /// The room between the name and the value.
@@ -66,9 +66,9 @@ pub(super) fn name(painter: &Painter, rect: Rect, text: &str, end: f32, ink: egu
     painter.galley(pos2(rect.left(), rect.top() + LINE - galley.size().y * 0.5), galley, ink);
 }
 
-/// A parameter's row in `rect`, `HEIGHT` high: lifted under the pointer, in the accent
-/// while held, faint where it does not apply now (a parameter a plug-in only reports).
-pub fn row(painter: &Painter, t: &Theme, rect: Rect, param: &Param, state: State) {
+/// The line over a row's bar, its name and its value, on the ground of its state; the ink the
+/// bar is filled in.
+pub(super) fn head(painter: &Painter, t: &Theme, rect: Rect, title: &str, value: Option<&str>, state: State) -> egui::Color32 {
     lift(painter, t, rect, state);
     let (name_ink, ink) = match state {
         State::NotNow => (t.faint, t.faint),
@@ -77,14 +77,21 @@ pub fn row(painter: &Painter, t: &Theme, rect: Rect, param: &Param, state: State
         State::Rest => (t.dim, t.text),
     };
     let mid = rect.top() + LINE;
-    let end = match param.value {
+    let end = match value {
         Some(value) => {
             let font = FontId::monospace(VALUE_FONT);
             painter.text(pos2(rect.right(), mid), Align2::RIGHT_CENTER, value, font, ink).left()
         }
         None => value_rect(rect).left(),
     };
-    name(painter, rect, param.name, end, name_ink);
+    name(painter, rect, title, end, name_ink);
+    ink
+}
+
+/// A parameter's row in `rect`, `HEIGHT` high: lifted under the pointer, in the accent
+/// while held, faint where it does not apply now (a parameter a plug-in only reports).
+pub fn row(painter: &Painter, t: &Theme, rect: Rect, param: &Param, state: State) {
+    let ink = head(painter, t, rect, param.name, param.value, state);
     let bar = Rect::from_min_max(pos2(rect.left(), rect.top() + BAR_TOP), pos2(rect.right(), rect.top() + BAR_TOP + BAR_H));
     painter.rect_filled(bar, BAR_H * 0.5, t.groove);
     let x = |part: f32| bar.left() + bar.width() * part.clamp(0.0, 1.0);

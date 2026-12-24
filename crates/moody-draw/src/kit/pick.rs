@@ -156,13 +156,15 @@ pub struct Items<'a> {
     pub extra: &'a [&'a str],
     pub title: Option<&'a str>,
     pub curves: bool,
+    /// How many of the first names are left out: a time's Off, which has a button of its own.
+    pub skip: usize,
 }
 
 /// The list of `items` under `anchor`, or over it where there is no room, within `screen`.
 pub fn list(items: &Items, anchor: Rect, screen: Rect) -> List {
     let line = menu::LINE_H;
     let notes = lengths(items.names);
-    let words = items.names.iter().filter(|n| notes.is_none() || note(n).is_none());
+    let words = items.names.iter().skip(items.skip).filter(|n| notes.is_none() || note(n).is_none());
     let mut w = items.extra.iter().chain(words).map(|n| about_width(n, menu::TITLE_FONT)).fold(0.0, f32::max);
     w += 2.0 * menu::TEXT_PAD + menu::TICK_W + if items.curves { menu::CURVE_W + menu::CURVE_GAP } else { 0.0 };
     w = w.ceil().max(LEAST_W);
@@ -182,7 +184,7 @@ pub fn list(items: &Items, anchor: Rect, screen: Rect) -> List {
     }
     match notes {
         Some(lengths) => {
-            if let Some(word) = items.names.iter().position(|n| note(n).is_none()) {
+            if let Some(word) = items.names.iter().position(|n| note(n).is_none()).filter(|n| *n >= items.skip) {
                 out.lines.push((word, down(line)));
             }
             let cell = |row: Rect, column: usize| {
@@ -199,7 +201,7 @@ pub fn list(items: &Items, anchor: Rect, screen: Rect) -> List {
                 }
             }
         }
-        None => (0..items.names.len()).for_each(|n| out.lines.push((n, down(line)))),
+        None => (items.skip..items.names.len()).for_each(|n| out.lines.push((n, down(line)))),
     }
     if !items.extra.is_empty() {
         out.rule = Some(down(menu::SEPARATOR_H));
@@ -332,7 +334,7 @@ mod tests {
 
     #[test]
     fn a_list_goes_over_its_button_where_there_is_no_room_under_it() {
-        let items = Items { names: eq::TYPES, extra: &["Back to flat"], title: Some("Band 2"), curves: true };
+        let items = Items { names: eq::TYPES, extra: &["Back to flat"], title: Some("Band 2"), curves: true, skip: 0 };
         let low = Rect::from_min_size(pos2(700.0, 560.0), vec2(90.0, 18.0));
         let at = list(&items, low, SCREEN);
         assert!(at.rect.bottom() <= low.top() && SCREEN.contains_rect(at.rect), "{:?}", at.rect);

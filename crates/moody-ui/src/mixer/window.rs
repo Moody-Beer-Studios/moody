@@ -429,8 +429,7 @@ impl App {
         // A press anywhere but in the value being typed sets it.
         let typing = self.mixer.edit.as_ref().and_then(|e| e.param).filter(|(fx, _)| self.fx_window(*fx).is_some());
         if let Some((fx, desc)) = typing.filter(|_| pointer.pressed || press.is_some()) {
-            let field =
-                self.fx_window(fx).and_then(|l| l.params.rows.iter().find(|(n, _)| *n == desc.name).map(|(_, r)| value_rect(*r)));
+            let field = self.fx_window(fx).and_then(|l| l.params.value_field(&desc));
             if !pointer.hover.is_some_and(|p| field.is_some_and(|f| f.contains(p))) {
                 self.finish_level_edit(true);
             }

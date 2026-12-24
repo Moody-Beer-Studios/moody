@@ -3,7 +3,9 @@
 //! headings of its groups. The app adds around this what only it has: a pedal board, a Drum
 //! machine's pads, a Piano's keys, a value being typed, what MIDI plays a value with.
 
+use super::pair::{self, End, Pair};
 use super::*;
+use crate::kit::span::Shows;
 use crate::kit::{self, State};
 use egui::Color32;
 use moody_dsp::fx::{ParamDesc, Unit};
@@ -125,6 +127,62 @@ pub fn row(painter: &Painter, t: &Theme, rect: Rect, row: &Row) {
     kit::param::row(painter, t, rect, &param, state);
 }
 
+/// A row of two values: a time, or a bar with two ends.
+pub struct PairRow<'a> {
+    pub builtin: &'a str,
+    pub pair: Pair,
+    /// The two values: the note and the time, or the low end and the high one.
+    pub values: (f64, f64),
+    /// The tempo a note is timed by.
+    pub bpm: f64,
+    pub state: State,
+    pub typing: bool,
+    pub hover: Option<Pos2>,
+    /// The end held, and whether the list of notes is open.
+    pub held: Option<End>,
+    pub open: bool,
+}
+
+pub fn pair_row(painter: &Painter, t: &Theme, rect: Rect, row: &PairRow) {
+    let title = row.pair.title();
+    match &row.pair {
+        Pair::Time { note, own } => {
+            let is;
+            let text = own.text(row.builtin, row.values.1);
+            let shows = if row.values.0 >= 0.5 {
+                is = own.text(row.builtin, pair::own_of_note(own, row.values.0, row.bpm));
+                let Unit::Choice(names) = note.unit else { return };
+                let name = names.get(row.values.0.round() as usize).copied().unwrap_or("?");
+                Shows::Note { note: name, is: &is, open: row.open }
+            } else {
+                Shows::Own {
+                    value: (!row.typing).then_some(text.as_str()),
+                    at: own.position(row.values.1) as f32,
+                    home: own.position(own.default) as f32,
+                }
+            };
+            let unit = if own.unit == Unit::Hz { "Hz" } else { "ms" };
+            kit::span::time(painter, t, rect, &kit::span::Time { name: title, unit, shows }, row.state, row.hover);
+        }
+        Pair::Cuts { low, high } => {
+            let now = pair::ends(high.as_ref(), row.values);
+            let text = pair::cuts_text(now);
+            let over = row.hover.filter(|p| rect.contains(*p));
+            let end = row.held.or(over.map(|p| pair::end_at(rect, low, high.as_ref(), now, p.x)));
+            let at = |hz: f64| pair::at(hz) as f32;
+            let span = kit::span::Span {
+                name: title,
+                value: (!row.typing).then_some(text.as_str()),
+                from: at(now.0),
+                to: high.map(|_| at(now.1)),
+                home: (at(low.default), high.map(|d| at(d.default))),
+                lit: (matches!(end, Some(End::Low | End::Both)), matches!(end, Some(End::High | End::Both))),
+            };
+            kit::span::row(painter, t, rect, &span, row.state);
+        }
+    }
+}
+
 /// The picture of the built-in called `name` that needs nothing but its values, what it
 /// measured and the file it holds. False for those that need more of the app (an EQ's
 /// spectrum, a Drum machine's pads, a Piano's keys, a sampler's, a multi-tap's held step,
@@ -194,6 +252,8 @@ pub struct Panel<'a> {
     /// Where the pointer is, and the value whose list is open.
     pub hover: Option<Pos2>,
     pub open: Option<&'a str>,
+    /// The end held of a bar with two.
+    pub end: Option<End>,
     /// An EQ's band whose values are shown.
     pub band: usize,
     pub scroll: f32,
@@ -248,7 +308,7 @@ impl Panel<'_> {
                 face = Some(at);
                 Placed { rows, headings: Vec::new(), total }
             }
-            None => place(&lines(self.descs, |d| d.group), list, rect.right() - ROW_OUT, self.scroll),
+            None => place(&pair::fold(self.descs, lines(self.descs, |d| d.group)), list, rect.right() - ROW_OUT, self.scroll),
         };
         for (text, at) in &placed.headings {
             heading(&clipped, t, *at, at.left(), text, t.line);
@@ -260,6 +320,23 @@ impl Panel<'_> {
                 (_, true) => State::Hover,
                 _ => State::Rest,
             };
+            if let Some(pair) = Pair::of(self.descs, name) {
+                let (first, second) = pair.members();
+                let value = |d: ParamDesc| (self.value)(d.id);
+                let look = PairRow {
+                    builtin: self.name,
+                    pair,
+                    values: (value(first), second.map_or(0.0, value)),
+                    bpm: pair::PICTURE_BPM,
+                    state,
+                    typing: false,
+                    hover: self.hover,
+                    held: self.end.filter(|_| state == State::Press),
+                    open: self.open == Some(first.name),
+                };
+                pair_row(&clipped, t, *at, &look);
+                continue;
+            }
             let look = Row {
                 builtin: self.name,
                 title: desc.title,

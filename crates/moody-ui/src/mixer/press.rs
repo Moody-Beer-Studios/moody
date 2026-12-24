@@ -4,6 +4,7 @@
 use super::*;
 use crate::finer::{FINE, Finer};
 use crate::fxview::eqface;
+use crate::fxview::pair::{self, End};
 use crate::gestures::mixer as places;
 use crate::gestures::{ALT, SHIFT};
 use crate::gestures::{Kind, Place};
@@ -38,11 +39,7 @@ impl App {
         // A press anywhere but in the level being typed sets it.
         if pressed && let Some(edit) = &self.mixer.edit {
             let field = match edit.param {
-                Some((_, desc)) => layout
-                    .params
-                    .as_ref()
-                    .and_then(|ps| ps.rows.iter().find(|(n, _)| *n == desc.name))
-                    .map(|(_, r)| value_rect(*r)),
+                Some((_, desc)) => layout.params.as_ref().and_then(|ps| ps.value_field(&desc)),
                 None => layout.strip(edit.track).map(|s| s.level),
             };
             if !hover.is_some_and(|p| field.is_some_and(|f| f.contains(p))) {
@@ -115,7 +112,9 @@ impl App {
             _ if self.zone.grip.held() => Some(CursorIcon::ResizeVertical),
             // A knob turns up as well as right: the cursor says up.
             MixPress::Fader { .. } | MixPress::Pan { .. } | MixPress::Tap { .. } => Some(CursorIcon::ResizeVertical),
-            MixPress::Send { .. } | MixPress::Param { .. } | MixPress::PluginParam { .. } => Some(CursorIcon::ResizeHorizontal),
+            MixPress::Send { .. } | MixPress::Param { .. } | MixPress::Cuts { .. } | MixPress::PluginParam { .. } => {
+                Some(CursorIcon::ResizeHorizontal)
+            }
             MixPress::Fx { moved: true, copy: true, .. } => Some(CursorIcon::Copy),
             MixPress::Fx { moved: true, .. } | MixPress::EqBand { .. } => Some(CursorIcon::Grabbing),
             _ => over.and_then(|p| {
@@ -444,7 +443,7 @@ impl App {
         let far = match self.mixer.press {
             MixPress::Fader { at, .. } | MixPress::Monitor { at, .. } => (p.y - at).abs() > 2.0,
             MixPress::Pan { at, .. } => (p - at).length() > 2.0,
-            MixPress::Send { at, .. } | MixPress::Param { at, .. } => (p.x - at).abs() > 2.0,
+            MixPress::Send { at, .. } | MixPress::Param { at, .. } | MixPress::Cuts { at, .. } => (p.x - at).abs() > 2.0,
             MixPress::PluginParam { at, .. } => (p.x - at).abs() > 2.0,
             MixPress::Fx { moved, .. } => moved,
             MixPress::EqBand { at, .. } | MixPress::Tap { at, .. } => (p - at).length() > 2.0,
@@ -514,6 +513,24 @@ impl App {
                 let target = AutoTarget::Param { fx, param: desc.name.to_string() };
                 if !self.automate(self.fx_owner(fx), &target, value) {
                     self.preview("fx.set_param", json!({ "fx": fx.to_string(), "param": desc.name, "value": value }));
+                }
+            }
+            MixPress::Cuts { fx, low, high, end, orig, span, .. } => {
+                if d.x == 0.0 && !self.session.previewing() {
+                    return;
+                }
+                self.does_live(Kind::Drag, SHIFT);
+                let now = pair::dragged(&low, high.as_ref(), end, orig, (d.x / span) as f64);
+                let ends = [(Some(low), now.0, end != End::High), (high, now.1, end != End::Low)];
+                let mut values = Vec::new();
+                for (desc, value) in ends.into_iter().filter(|e| e.2).filter_map(|(desc, v, _)| desc.map(|d| (d, v))) {
+                    let target = AutoTarget::Param { fx, param: desc.name.to_string() };
+                    if !self.automate(self.fx_owner(fx), &target, value) {
+                        values.push(format!("{}={value}", desc.name));
+                    }
+                }
+                if !values.is_empty() {
+                    self.preview("fx.set_params", json!({ "fx": fx.to_string(), "values": values.join(" ") }));
                 }
             }
             MixPress::EqBand { fx, band, orig, plot, .. } => {
@@ -615,6 +632,13 @@ impl App {
     /// goes back to its curve.
     pub(crate) fn mixer_let_go(&mut self) {
         let held = match &self.mixer.press {
+            MixPress::Cuts { fx, low, high, .. } => {
+                let (fx, owner) = (*fx, self.fx_owner(*fx));
+                for desc in [Some(*low), *high].into_iter().flatten() {
+                    self.let_go(owner, &AutoTarget::Param { fx, param: desc.name.into() });
+                }
+                None
+            }
             MixPress::Fader { track, .. } => Some((crate::automation::owner(*track), AutoTarget::Gain)),
             MixPress::Pan { track, .. } => Some((AutoOwner::Track(*track), AutoTarget::Pan)),
             MixPress::Send { send, .. } => Some((self.send_owner(*send), AutoTarget::Send { send: *send })),
@@ -633,7 +657,18 @@ impl App {
 
     pub(super) fn mixer_release(&mut self, at: Option<Pos2>, now: f64) {
         self.mixer_let_go();
-        match std::mem::replace(&mut self.mixer.press, MixPress::None) {
+        let press = match std::mem::replace(&mut self.mixer.press, MixPress::None) {
+            // A click on one end's words is one on that end's value.
+            MixPress::Cuts { fx, low, high, typed: Some(end), at, orig, span, .. } => {
+                let (desc, orig) = match (end, high) {
+                    (End::High, Some(high)) => (high, orig.1),
+                    _ => (low, orig.0),
+                };
+                MixPress::Param { fx, desc, at, orig, span, on_value: true }
+            }
+            press => press,
+        };
+        match press {
             MixPress::Choosing => self.choice_list_let_go(at, now),
             MixPress::Plus { action, given, rect } => {
                 if at.is_some_and(|p| rect.contains(p)) {

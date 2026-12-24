@@ -5,8 +5,9 @@
 //! for the worklet (`ui_changes`, `ui_bypass_changed`).
 
 use egui::{Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
+use moody_draw::fxview::pair::{self, End, Pair};
 use moody_draw::fxview::{self, eqface, panel, window};
-use moody_draw::kit::{State, pick};
+use moody_draw::kit::{State, pick, span};
 use moody_draw::theme::Theme;
 use moody_dsp::fx::{Builtin, Readout, Unit, analyser, eq, tuner};
 use moody_dsp::spectrum::Spectrum;
@@ -36,7 +37,8 @@ impl Open {
     fn with<T>(&self, works: bool, f: impl FnOnce(&pick::Items) -> T) -> T {
         match self.band {
             Some(b) => f(&eqface::items(&format!("Band {}", b + 1), works)),
-            None => f(&pick::Items { names: self.names, ..pick::Items::default() }),
+            // A time's Off has a button of its own.
+            None => f(&pick::Items { names: self.names, skip: (self.names[0] == "Off") as usize, ..pick::Items::default() }),
         }
     }
 }
@@ -65,6 +67,8 @@ struct Ui {
     modifiers: Modifiers,
     /// The row held, where the drag began and where its value stood along it then.
     held: Option<(&'static str, f32, f64)>,
+    /// The end held of a bar with two, where the drag began and where both ends were.
+    end_held: Option<(Pair, End, f32, (f64, f64))>,
     /// An EQ's band shown, its handle held (where it was pressed and the band then), and its
     /// layout as last drawn.
     band: usize,
@@ -143,6 +147,7 @@ pub extern "C" fn ui_init(n: u32, width: f32, height: f32, scale: f32, light: bo
             modifiers: Modifiers::NONE,
             held: None,
             band: 0,
+            end_held: None,
             band_held: None,
             face: None,
             view: None,
@@ -406,7 +411,13 @@ impl Ui {
                     if !inside {
                         self.close(open);
                         // Pressed again where it was opened, it stays closed.
-                        let row = |at| open.band.is_none() && self.row_at(at).is_some_and(|(name, _)| name == open.name);
+                        let row = |at| match (self.row_at(at), Pair::of(self.builtin.params, open.name)) {
+                            (Some((name, row)), Some(pair)) => {
+                                name == pair.lead() && span::time_parts(row, pair.title()).rest.contains(at)
+                            }
+                            (Some((name, _)), None) => open.band.is_none() && name == open.name,
+                            _ => false,
+                        };
                         return at.is_some_and(|at| open.anchor.contains(at) || row(at));
                     }
                 }
@@ -456,6 +467,44 @@ impl Ui {
         true
     }
 
+    /// A press at `at` in the row of a time or of a bar with two ends.
+    fn press_pair(&mut self, pair: Pair, row: Rect, at: Pos2, input: &egui::InputState) {
+        let (first, second) = pair.members();
+        let values = (self.value(first.id), second.map_or(0.0, |d| self.value(d.id)));
+        match pair {
+            Pair::Time { note, own } => {
+                let parts = span::time_parts(row, pair.title());
+                let synced = values.0 >= 0.5;
+                if parts.own.contains(at) && synced {
+                    self.set(own.name, pair::own_of_note(&own, values.0, pair::PICTURE_BPM));
+                    self.set(note.name, 0.0);
+                } else if parts.note.contains(at) && !synced {
+                    self.set(note.name, pair::note_of_own(&own, values.1, pair::PICTURE_BPM));
+                } else if parts.rest.contains(at) && synced {
+                    let Unit::Choice(names) = note.unit else { return };
+                    let chosen = names.get(values.0.round() as usize).copied().unwrap_or("?");
+                    self.open(note.name, None, pick::drop_rect(row, chosen), input.time);
+                } else if !synced && !parts.own.contains(at) {
+                    if input.pointer.button_double_clicked(PointerButton::Primary) {
+                        self.set(own.name, own.default);
+                    } else {
+                        self.held = Some((own.name, at.x, own.position(values.1)));
+                    }
+                }
+            }
+            Pair::Cuts { low, high } => {
+                if input.pointer.button_double_clicked(PointerButton::Primary) {
+                    self.set(low.name, low.default);
+                    high.iter().for_each(|d| self.set(d.name, d.default));
+                    return;
+                }
+                let now = pair::ends(high.as_ref(), values);
+                let end = pair::end_at(row, &low, high.as_ref(), now, at.x);
+                self.end_held = Some((pair, end, at.x, now));
+            }
+        }
+    }
+
     /// The pointer's gestures on the rows, from the frame's input.
     fn answer(&mut self, input: &egui::InputState) {
         if self.answer_list(input) {
@@ -495,7 +544,9 @@ impl Ui {
             && let Some(desc) = self.builtin.param(name)
         {
             let value = self.values.get(&desc.id).copied().unwrap_or(desc.default);
-            if let Unit::Choice(names) = desc.unit {
+            if let Some(pair) = Pair::of(self.builtin.params, name) {
+                self.press_pair(pair, row, at, input);
+            } else if let Unit::Choice(names) = desc.unit {
                 match pick::sides(row, desc.title, names) {
                     Some(buttons) => {
                         if let Some(n) = buttons.iter().position(|r| r.contains(at)) {
@@ -524,7 +575,17 @@ impl Ui {
             let moved = (pos + fine * ((at.x - from) / row.width().max(1.0)) as f64).clamp(0.0, 1.0);
             self.set(name, desc.value_at(moved));
         }
+        if let (Some((Pair::Cuts { low, high }, end, from, was)), Some(at)) = (self.end_held, p.interact_pos())
+            && let Some((_, row)) = self.rows.iter().find(|(n, _)| *n == low.name).copied()
+        {
+            let fine = if input.modifiers.shift { FINER } else { 1.0 };
+            let by = fine * ((at.x - from) / row.width().max(1.0)) as f64;
+            let now = pair::dragged(&low, high.as_ref(), end, was, by);
+            self.set(low.name, now.0);
+            high.iter().for_each(|d| self.set(d.name, now.1));
+        }
         if p.primary_released() {
+            self.end_held = None;
             self.held = None;
             self.band_held = None;
         }
@@ -600,7 +661,8 @@ pub extern "C" fn ui_frame(time: f64) -> u32 {
                 value: &value,
                 readout: u.readout.as_deref(),
                 over,
-                held: u.held.map(|(n, ..)| n),
+                held: u.held.map(|(n, ..)| n).or(u.end_held.map(|(pair, ..)| pair.lead())),
+                end: u.end_held.map(|(_, end, ..)| end),
                 hover: u.pointer.filter(|_| u.open.is_none()),
                 open: u.open.map(|o| o.name),
                 band: u.band,
@@ -786,6 +848,36 @@ mod tests {
         click(line(2), &mut time);
         assert!(with(|u| u.open.is_none()).unwrap());
         assert_eq!(value("heads"), 2.0);
+    }
+
+    #[test]
+    fn a_time_is_a_note_or_its_own_and_both_cuts_move_from_between_them() {
+        let n = crate::effects().position(|b| b.name == "delay").unwrap() as u32;
+        assert!(ui_init(n, 240.0, 420.0, 1.0, false));
+        ui_frame(0.0);
+        let mut time = 0.0;
+        let parts = span::time_parts(row("time"), "Time");
+        click(parts.rest.center(), &mut time);
+        // Off is not in the list: it is the button beside the note.
+        assert!(with(|u| u.listed(&u.open.unwrap(), |_, list| list.lines.iter().all(|(n, _)| *n > 0))).unwrap());
+        click(line(9), &mut time);
+        assert_eq!((value("note"), value("time")), (9.0, 375.0));
+        click(parts.own.center(), &mut time);
+        assert_eq!((value("note"), value("time")), (0.0, 500.0), "it goes on as long as the note was");
+        click(parts.note.center(), &mut time);
+        assert_eq!(value("note"), 9.0);
+        let (cuts, low, high) = (row("low_cut"), value("low_cut"), value("high_cut"));
+        let from = pos2(cuts.left() + cuts.width() * 0.4, cuts.center().y);
+        let by = cuts.width() * 0.1;
+        ui_pointer_move(from.x, from.y);
+        ui_pointer_button(from.x, from.y, true, false);
+        ui_frame(time + 1.0);
+        ui_pointer_move(from.x + by, from.y);
+        ui_frame(time + 1.1);
+        ui_pointer_button(from.x + by, from.y, false, false);
+        ui_frame(time + 1.2);
+        assert!((value("high_cut") / value("low_cut") - high / low).abs() < 0.01 * high / low, "as wide as they were");
+        assert!(value("low_cut") > low * 1.9);
     }
 
     #[test]

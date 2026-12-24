@@ -3,10 +3,11 @@
 
 use super::*;
 use crate::fxview::eqface::{self, EqFace};
+use crate::fxview::pair::{self, End, Pair};
 use crate::fxview::panel::{self, Line};
 use crate::gestures::mixer as places;
 use crate::gestures::{Kind, Place};
-use crate::kit::{State, button, pick};
+use crate::kit::{State, button, pick, span};
 use moody_dsp::fx::{drums, tuner};
 use moody_model::PadSound;
 
@@ -195,7 +196,10 @@ impl App {
             (Some(_), "") => "Kit",
             (_, group) => group,
         };
-        let lines = panel::lines(descs.iter().filter(shown), group);
+        let mut lines = panel::lines(descs.iter().filter(shown), group);
+        if layout.pairs() {
+            lines = pair::fold(descs, lines);
+        }
         if layout.board.is_some() {
             return board_rows(layout, list, &lines);
         }
@@ -744,6 +748,11 @@ impl App {
         let row = params.rows.iter().find(|(_, r)| r.contains(p));
         let found = row.and_then(|(name, row)| descs.iter().find(|d| d.name == *name).map(|d| (d, *row)));
         let title = || found.map_or("", |(d, _)| drum_row_title(&slot, d));
+        if let Some((d, row)) = found
+            && let Some(pair) = params.pair_of(descs, d.name)
+        {
+            return self.pair_place(params, &pair, row, p);
+        }
         match found.map(|(d, row)| (d.unit, row)) {
             Some((Unit::Toggle, _)) => places::TOGGLE_ROW,
             Some((Unit::Choice(names), row)) => match pick::sides(row, title(), names) {
@@ -840,6 +849,9 @@ impl App {
         }
         let Some((name, row)) = params.rows.iter().find(|(_, r)| r.contains(p)) else { return };
         let Some(desc) = descs.iter().find(|d| d.name == *name).copied() else { return };
+        if let Some(pair) = params.pair_of(descs, desc.name) {
+            return self.press_pair(params, pair, *row, p, now);
+        }
         let automated = self.fx_auto_value(params.fx, desc.name);
         let value = automated.unwrap_or_else(|| values.get(desc.name).copied().unwrap_or(desc.default));
         let set = |app: &mut App, value: f64| app.set_fx_value(params.fx, desc.name, value);
@@ -871,6 +883,96 @@ impl App {
             _ => {
                 let on_value = value_rect(*row).contains(p);
                 self.mixer.press = MixPress::Param { fx: params.fx, desc, at: p.x, orig: value, span: row.width(), on_value };
+            }
+        }
+    }
+
+    /// The two values of `pair` as they are now.
+    fn pair_values(&self, fx: FxId, pair: &Pair) -> (f64, f64) {
+        let (first, second) = pair.members();
+        (self.choice_value(fx, &first), second.map_or(0.0, |d| self.choice_value(fx, &d)))
+    }
+
+    /// The tempo where the song is: what a note of an fx is timed by.
+    fn bpm_here(&self) -> f64 {
+        let tempo = self.tempo();
+        tempo.bpm_at(tempo.beat_at(if self.playing { self.engine.pos() } else { self.cursor() }))
+    }
+
+    /// The place `p` is on in the row of `pair`.
+    fn pair_place(&self, params: &ParamsLayout, pair: &Pair, row: Rect, p: Pos2) -> Place {
+        let values = self.pair_values(params.fx, pair);
+        match pair {
+            Pair::Time { .. } => {
+                let parts = span::time_parts(row, pair.title());
+                match values.0 >= 0.5 {
+                    _ if parts.note.contains(p) || parts.own.contains(p) => places::TIME_SWITCH,
+                    true if parts.rest.contains(p) => places::CHOICE_ROW,
+                    true => places::LIST_REST,
+                    false if value_rect(row).contains(p) => places::PARAM_VALUE,
+                    false => places::PARAM_ROW,
+                }
+            }
+            Pair::Cuts { .. } if value_rect(row).contains(p) => places::CUTS_VALUE,
+            Pair::Cuts { low, high } => match pair::end_at(row, low, high.as_ref(), pair::ends(high.as_ref(), values), p.x) {
+                End::Both => places::CUTS_BETWEEN,
+                _ => places::CUTS_END,
+            },
+        }
+    }
+
+    /// A press in the row of `pair`: a time's buttons, its note's list or its own value to
+    /// drag, or an end of a bar with two.
+    fn press_pair(&mut self, params: &ParamsLayout, pair: Pair, row: Rect, p: Pos2, now: f64) {
+        let fx = params.fx;
+        let values = self.pair_values(fx, &pair);
+        let on_value = value_rect(row).contains(p);
+        let double = |app: &mut App| app.double(Clicked::Param(fx, pair.lead()), now);
+        match pair {
+            Pair::Time { note, own } => {
+                let parts = span::time_parts(row, pair.title());
+                let synced = values.0 >= 0.5;
+                if parts.note.contains(p) || parts.own.contains(p) {
+                    self.does(Kind::Click);
+                    let bpm = self.bpm_here();
+                    match synced {
+                        true if parts.own.contains(p) => {
+                            let ms = pair::own_of_note(&own, values.0, bpm);
+                            self.set_fx_values(fx, &[(own.name, ms), (note.name, 0.0)]);
+                        }
+                        false if parts.note.contains(p) => {
+                            self.set_fx_value(fx, note.name, pair::note_of_own(&own, values.1, bpm))
+                        }
+                        _ => {}
+                    }
+                } else if synced && parts.rest.contains(p) {
+                    self.does(Kind::Click);
+                    let chosen = note.text("", values.0);
+                    self.open_choice_list(fx, note, None, (pick::drop_rect(row, &chosen), Some(parts.rest)), now);
+                    if let Some(list) = self.choice_list.as_mut() {
+                        list.timed = true;
+                    }
+                    self.mixer.press = MixPress::Choosing;
+                } else if !synced {
+                    if double(self) {
+                        self.does(Kind::Double);
+                        self.finish_level_edit(false);
+                        return self.set_fx_value(fx, own.name, own.default);
+                    }
+                    self.mixer.press = MixPress::Param { fx, desc: own, at: p.x, orig: values.1, span: row.width(), on_value };
+                }
+            }
+            Pair::Cuts { low, high } => {
+                if double(self) {
+                    self.does(Kind::Double);
+                    self.finish_level_edit(false);
+                    let both: Vec<_> = [Some(low), high].into_iter().flatten().map(|d| (d.name, d.default)).collect();
+                    return self.set_fx_values(fx, &both);
+                }
+                let orig = pair::ends(high.as_ref(), values);
+                let end = pair::end_at(row, &low, high.as_ref(), orig, p.x);
+                let typed = on_value.then(|| pair::typed_end(row, high.is_some(), orig, p));
+                self.mixer.press = MixPress::Cuts { fx, low, high, end, at: p.x, orig, span: row.width(), typed };
             }
         }
     }
@@ -998,7 +1100,10 @@ impl App {
 
     /// Whether `p` is on a row whose value is dragged: not a switch's or a choice's.
     pub(super) fn dragged_row_at(&self, params: &ParamsLayout, p: Pos2) -> bool {
-        matches!(self.detail_place(params, p), places::PARAM_ROW | places::PARAM_VALUE)
+        matches!(
+            self.detail_place(params, p),
+            places::PARAM_ROW | places::PARAM_VALUE | places::CUTS_END | places::CUTS_BETWEEN | places::CUTS_VALUE
+        )
     }
 
     /// A click on the EQ thumbnail of a strip opens its first EQ, or adds one at the head
@@ -1173,6 +1278,7 @@ impl App {
         self.draw_piano_tools(painter, params, &slot);
         let dragged = match &self.mixer.press {
             MixPress::Param { desc, .. } => Some(desc.name),
+            MixPress::Cuts { low, .. } => Some(low.name),
             _ => None,
         };
         let list = crate::scroll::view(painter, params.list, crate::scroll::Axis::Down);
@@ -1200,6 +1306,11 @@ impl App {
         let pointer = self.pointer_over_params(params);
         for (name_of_row, row) in &params.rows {
             let Some(desc) = descs.iter().find(|d| d.name == *name_of_row) else { continue };
+            if let Some(pair) = params.pair_of(descs, desc.name) {
+                let state = if dragged == Some(desc.name) { State::Press } else { State::hovered(*row, pointer) };
+                self.draw_pair(&list, params, name, pair, *row, state, pointer);
+                continue;
+            }
             let automated = self.fx_auto_value(params.fx, desc.name);
             let value = automated.unwrap_or_else(|| values.get(desc.name).copied().unwrap_or(desc.default));
             let builtin = board::key_builtin(&slot, desc.name).unwrap_or(name);
@@ -1229,12 +1340,48 @@ impl App {
             };
             panel::row(&list, t, *row, &look);
             if let Some(edit) = typed {
-                let field = value_rect(*row).shrink2(vec2(0.0, 1.0));
-                let at = pos2(field.left() + 4.0, field.center().y);
-                crate::kit::value::typing(&list, t, field, &edit.text, at, FontId::monospace(11.0));
+                typed_over(&list, t, *row, edit);
             }
         }
         self.draw_params_bar(painter, params);
+    }
+
+    /// The row of two values, a field over it where one is typed.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_pair(
+        &self,
+        list: &Painter,
+        params: &ParamsLayout,
+        name: &str,
+        pair: Pair,
+        row: Rect,
+        state: State,
+        hover: Option<Pos2>,
+    ) {
+        let (first, second) = pair.members();
+        let edit = self.mixer.edit.as_ref().filter(|e| {
+            let of = e.param.filter(|(fx, _)| *fx == params.fx).map(|(_, d)| d.name);
+            of.is_some() && (of == Some(first.name) || of == second.map(|d| d.name))
+        });
+        let held = match &self.mixer.press {
+            MixPress::Cuts { end, .. } if state == State::Press => Some(*end),
+            _ => None,
+        };
+        let look = panel::PairRow {
+            builtin: name,
+            pair,
+            values: self.pair_values(params.fx, &pair),
+            bpm: self.bpm_here(),
+            state,
+            typing: edit.is_some(),
+            hover,
+            held,
+            open: self.choice_list_of(params.fx, first.name),
+        };
+        panel::pair_row(list, &self.theme, row, &look);
+        if let Some(edit) = edit {
+            typed_over(list, &self.theme, row, edit);
+        }
     }
 
     /// Where the pointer is over a panel's rows while no press is held: the column's from
@@ -1476,6 +1623,13 @@ pub(super) fn panel_params<'a>(slot: &'a FxSlot, layout: &ParamsLayout) -> Optio
             Some((descs, std::borrow::Cow::Borrowed(values), builtin_name(slot)?))
         }
     }
+}
+
+/// The value typed in `row`, in its field.
+fn typed_over(painter: &Painter, t: &crate::theme::Theme, row: Rect, edit: &LevelEdit) {
+    let field = value_rect(row).shrink2(vec2(0.0, 1.0));
+    let at = pos2(field.left() + 4.0, field.center().y);
+    crate::kit::value::typing(painter, t, field, &edit.text, at, FontId::monospace(11.0));
 }
 
 /// A pedal board's rows, in columns across its window's width, each as tall as the room
