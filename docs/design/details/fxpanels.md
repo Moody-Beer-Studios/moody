@@ -1,0 +1,57 @@
+# Every effect's settings, easier to use
+
+A proposal on the design page, `#fxpanels` (2026-12-24). Beer: go over each fx, too many or too few settings, how many
+clicks; the EQ's type should be a drop-down, and be changed in the graph too. Mock part
+`window-layout/mock/43-fxpanels.js`: `NXFX` lists every effect's rows in order.
+
+## What was found
+
+- A choice steps on with each click, round to the first, with no way back (`CHOICE_ROW`). Each step is set, heard and an
+  undo step. The notes are 13: from 1/8 D to 1/8 T is 11 clicks. An EQ's Bell to Low cut 24 is 6, after the one on the handle.
+- Note and Time (or Rate) are two rows of which one does nothing: with a note set, dragging Time is not heard, and the row
+  goes on saying its own time.
+- Rows that do nothing in the mode chosen: the Wah's Pedal, Sense, Speed and Note; an EQ cut's Gain; a capture's Sag.
+- At most 420 points high (`MOST_H`), seven windows scroll: EQ, Compressor, Shimmer, Gated reverb, Cloud, Delay, Tape echo.
+  The EQ shows one band of six, and Freeze is under the edge on two of them.
+- Mix is last on some, fourth on the Delay, before Freeze on the reverbs.
+- A built-in's window says its name twice: in its bar and in the panel's head under it (26 points).
+
+## What it is
+
+- **Side by side** for at most four choices whose words are 24 letters or fewer together, else **a list** (`kit::menu`'s look):
+  it opens on the press, takes the line the button is let go on when the pointer has moved onto one and 220 ms are
+  past, else a click. The line under the pointer, or reached with ↑↓, is previewed: heard and drawn. A click or Return
+  keeps it, one undo step; Escape or a press beside it puts the old one back.
+- **The note grid:** a row a length, columns straight, triplet, dotted; only the notes the effect has. The Delay's Right
+  side has *Same as the left* over it.
+- **Time:** `note` and `time` (or `rate`) stay two parameters, so files and automation do not change. ♪ to ms writes the
+  note's time at the tempo there into `time` and sets `note` Off; ms to ♪ picks the nearest note. Each is one undo step.
+- **Cuts:** `low_cut` and `high_cut` (the Plate's `bandwidth`; the Gate's two keys; the Compressor's one) on one bar from
+  20 Hz to 20 kHz. A press takes the nearest end. At its outer end a cut is off: *up to 6.00 kHz*, *from 100 Hz*,
+  *everything*. A double click puts both back. Each end keeps its own range.
+- **The EQ:** the graph 160 high, six buttons with a dot and the type's curve, a line with the band's bypass and its type, a
+  line with Frequency, Gain and Q. The band held stays the one shown. Its name stands by its handle and opens the same list as
+  a right click on any handle, which has *Bypass this band* and *Back to flat* under the types. A cut's handle
+  stands as high as its corner peaks (20 log Q/0.71), and up and down sets the Q; ⌥ and the wheel stay.
+- **The window** may be 440 points high, not 420: the tallest here (Shimmer, Cloud) is 437. It says the fx's name once: the
+  panel's head is the mixer column's only.
+- **Clean** on the Distortion and the Fuzz: a new parameter, 0 % by default, so it needs no version 2 (`soundversions.md`):
+  at 0 % the output must be what it is today, bit for bit.
+
+## In the code
+
+- `moody-draw/src/fxview/panel.rs` (`lines`, `place`, `row`: one row a parameter, to become one a control, which may hold
+  two), `kit/param.rs` (`choice`, the stepping button), `fxview.rs` (`eq_handles`, `draw_eq`, `view_height`).
+- `moody-ui/src/mixer/detail.rs` (`press_param`, `press_view`, `param_place`), `mixer/window.rs` (`MOST_H`),
+  `gestures/mixer.rs` (`CHOICE_ROW`, `EQ_POINT`), `mixer/board.rs` (a node's rows and its face).
+- The web page's panel (`moody-web`, the docs' *Try it live*) draws and answers the same rows: it has to follow.
+
+## To build
+
+- In this order: the list and side by side for every choice; the EQ; time and cuts; rows by mode, order and big buttons;
+  the pictures that are dragged; Clean.
+- The gesture table first: `CHOICE_ROW` opens a list, the EQ handle's right click, a cut's drag up and down, and a place
+  each for a side-by-side choice, a time's switch, a cut's end and a picture's handle.
+- The rig asserts: a choice is one undo step however many lines were rested on, and none after Escape; ♪ to ms leaves the
+  delay's time as it was; a hidden row's value is kept, and its automation goes on; every effect's rows fit its window.
+- The docs: the effects' tables and pictures (`tools/site.sh`), and what they say of clicking a choice.
