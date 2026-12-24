@@ -176,7 +176,7 @@ fn the_gate_the_delay_the_saturator_and_the_tuner_draw_what_they_do() {
     for (row, n, name, wants) in [
         (0, 0, "gate", &["Open", "Hysteresis", "now"][..]),
         (0, 1, "delay", &["1/8 D · 375 ms", "Ping-pong", "L ↑ R ↓"][..]),
-        (0, 2, "saturator", &["Tape", "+12.0 dB", "Auto gain"][..]),
+        (0, 2, "saturator", &["Tape", "+12.0 dB", "Auto"][..]),
         (1, 0, "tuner", &["G", "4", "A = 440", "Reference"][..]),
     ] {
         rig.click(rig.strip(row).fx[n].1.center(), Modifiers::NONE);
@@ -247,8 +247,8 @@ fn the_tape_echo_draws_its_heads_and_says_when_it_runs_away() {
     set(&mut rig, 1, "feedback=110 heads=6 character=1");
     rig.open_mixer();
     for (n, name, wants) in [
-        (0, "tape", &["heads 1 + 3 · 60 %", "wow", "Heads", "1 + 3", "Flutter"][..]),
-        (1, "tape-runaway", &["Runaway · 110 %", "chorus", "1 + 2 + 3"][..]),
+        (0, "tape", &["heads 1 + 3 · 60 %", "wow", "Heads", "Flutter"][..]),
+        (1, "tape-runaway", &["Runaway · 110 %", "chorus"][..]),
     ] {
         rig.click(rig.strip(0).fx[n].1.center(), Modifiers::NONE);
         rig.wait(0.1);
@@ -723,7 +723,7 @@ fn the_plate_draws_its_decay_and_holds_it_frozen() {
     let args = serde_json::json!({ "fx": id(&rig, 1), "values": "freeze=1" });
     rig.app.session_mut().run("fx.set_params", args).unwrap();
     rig.open_mixer();
-    for (n, name, wants) in [(0, "plate", &["lows", "Bandwidth", "12.0 kHz"][..]), (1, "plate-frozen", &["Frozen"][..])] {
+    for (n, name, wants) in [(0, "plate", &["lows", "Cuts", "150 – 12.0k Hz"][..]), (1, "plate-frozen", &["Frozen"][..])] {
         rig.click(rig.strip(0).fx[n].1.center(), Modifiers::NONE);
         rig.wait(0.1);
         let params = rig.mixer().params.unwrap();
@@ -861,7 +861,7 @@ fn the_stutter_draws_its_slice_repeated_while_held() {
     rig.wait(0.1);
     rig.look_at("stutter", params.rect);
     let texts = rig.texts_in(params.rect);
-    for want in ["Held · 1/16 · 80 %", "½ bar", "Hold", "Gate", "−½ st"] {
+    for want in ["Held · 1/16 · 80 %", "½ bar", "Holding", "Gate", "−½ st"] {
         assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
     }
 }
@@ -901,7 +901,7 @@ fn the_modulation_effects_draw_their_sweeps_and_the_tremolo_its_bar() {
     let mut rig = Rig::simulated("look-modulation", vec![wav("look-modulation-one.wav")]);
     let wants: [(&str, &str, &[&str]); 5] = [
         ("chorus", "", &["2 voices · 0.8 Hz", "18 ms", "Voices"]),
-        ("flanger", "", &["+60 % · 0.2 Hz", "Manual"]),
+        ("flanger", "", &["+60 % · 0.2 Hz", "Delay"]),
         ("phaser", "stages=3", &["8 stages · 0.5 Hz", "20 kHz", "Centre"]),
         ("vibrato", "depth=100 rise=500", &["±100 cents · 5.5 Hz", "Rise"]),
         ("tremolo", "mode=1", &["1/8 · 70 % · Harmonic", "1 bar"]),
@@ -969,7 +969,7 @@ fn the_cab_draws_its_two_responses_and_takes_a_wav_dropped_as_response_a() {
     let params = rig.mixer().params.unwrap();
     rig.look_at("cab", params.rect);
     let texts = rig.texts_in(params.rect);
-    for want in ["A 2×12 open · B 4×12 closed, 30 %", "Blend", "7.00 kHz", "80.0 Hz"] {
+    for want in ["A 2×12 open · B 4×12 closed, 30 %", "Blend", "80 – 7.0k Hz"] {
         assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
     }
     let file = wav("Green 4x12.wav");
@@ -1030,7 +1030,7 @@ fn the_wah_the_octaver_and_the_synth_draw_their_pictures() {
     // The synth hears what the octaver before it gives it: the sound an octave down.
     let wants: [&[&str]; 3] = [
         &["Pedal · 1.05 kHz", "100 Hz", "6 kHz", "Peak"],
-        &["−2 oct", "−1 oct", "dry", "+1 oct", "Analog · one note at a time"],
+        &["−2 oct", "−1 oct", "dry", "+1 oct", "one note at a time"],
         &["G3 → G2", "Saw · octave −1", "Cutoff"],
     ];
     for (n, want) in wants.into_iter().enumerate() {

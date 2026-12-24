@@ -2,27 +2,28 @@
 //! of itself or a plug-in's list, laid out, pressed and drawn.
 
 use super::*;
+use crate::fxview::eqface::{self, EqFace};
+use crate::fxview::pair::{self, End, Pair};
+use crate::fxview::panel::{self, Line};
+use crate::fxview::rows;
 use crate::gestures::mixer as places;
 use crate::gestures::{Kind, Place};
-use crate::kit::{State, button};
-use moody_dsp::fx::drive::Kind as DriveKind;
+use crate::kit::{State, button, pick, span};
 use moody_dsp::fx::{drums, tuner};
 use moody_model::PadSound;
 
 /// A pitch heard less clearly than this is not shown; a note is held this long after the
 /// last heard, full for the first part of it and dimmed for the rest, seconds.
-const TUNER_CLEAR: f32 = 0.8;
-const TUNER_FRESH: f64 = 0.25;
-const TUNER_HOLD: f64 = 1.25;
 /// How tall a Piano's keys are in its window, the dampers over them and the names under them.
 const PIANO_KEYS_H: f32 = 114.0;
+
+/// The room over the picture in a window, whose bar says what a column's head does.
+const WINDOW_HEAD: f32 = 4.0;
 
 /// What an open tuner or gate last showed.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Watch {
-    /// The tuner's pitch, smoothed, and when it was last heard.
-    hz: f64,
-    heard_at: f64,
+    tuner: fxview::TunerWatch,
     /// How much the gate's history had been written.
     written: u64,
 }
@@ -48,6 +49,7 @@ impl App {
             fx,
             rect,
             view: None,
+            big: None,
             rows: Vec::new(),
             plugin_rows: Vec::new(),
             headings: Vec::new(),
@@ -59,6 +61,7 @@ impl App {
             close: None,
             board: None,
             node: moody_model::board::IN,
+            eq: None,
             open_board: None,
             version: None,
             pad_tools: Vec::new(),
@@ -123,6 +126,8 @@ impl App {
             // A line under Open the board says how a value comes here, while none has.
             (None, Some(_)) if slot.board().exposed.is_empty() => rect.top() + PARAMS_HEAD + TOOLS_H + HINT_H,
             (None, Some(_)) => rect.top() + PARAMS_HEAD + TOOLS_H,
+            // A window's bar says the fx's name: the column alone has a head for it.
+            (None, None) if windowed => rect.top() + WINDOW_HEAD,
             (None, None) => rect.top() + PARAMS_HEAD,
         };
         let view_h = match layout.board.is_some() || layout.open_board.is_some() {
@@ -161,6 +166,10 @@ impl App {
             layout.pad_picture = Some(picture);
             top = picture.bottom() + 2.0;
         }
+        layout.big = rows::big(kind).filter(|_| layout.pairs()).map(|name| (name, panel::big_rect(rect, top)));
+        if layout.big.is_some() {
+            top += rows::BIG_ROOM;
+        }
         let mut list = Rect::from_min_max(pos2(left, top), pos2(rect.right() - 1.0, rect.bottom() - 4.0));
         // Under a pedal board, the selected node's picture is at the left of its rows.
         if layout.board.is_some() && kind != moody_model::board::BOARD {
@@ -172,25 +181,30 @@ impl App {
                 list.min.x = view.right() + 16.0;
             }
         }
-        let mut lines: Vec<(Option<&'static str>, &'static str, f32)> = Vec::new();
-        let mut group = "";
+        if let (Some(view), Some(bands), None) = (layout.view, eq_bands(slot), &layout.board) {
+            let mut face = EqFace::new(view, &bands, self.held_band(layout.fx));
+            layout.list_h = face.bottom + 4.0 - list.top();
+            // In a column too short for them its parts scroll, as rows do.
+            let most = (layout.list_h - list.height()).max(0.0);
+            face.scroll(scroll.clamp(0.0, most));
+            layout.rows = face.rows.clone();
+            layout.eq = Some(face);
+            layout.list = list;
+            return;
+        }
         // A Drum machine shows the selected pad's rows, then the kit's.
         let pad = (kind == drums::NAME).then(|| self.selected_pad(layout.fx));
         let shown = |d: &&ParamDesc| match pad {
             Some(pad) => d.id >= drums::VELOCITY || (d.id / drums::PER_PAD) as usize == pad && drum_row_shown(slot, pad, d.id),
             None => true,
         };
-        // A value set in the picture (a multi-tap's steps) is not a row.
-        for desc in descs.iter().filter(|d| !d.in_picture).filter(shown) {
-            let heading = match (pad, desc.group) {
-                (Some(_), "") => "Kit",
-                (_, group) => group,
-            };
-            if heading != group {
-                lines.push((None, heading, HEADING_H));
-                group = heading;
-            }
-            lines.push((Some(desc.name), "", PARAM_H));
+        let group = |d: &ParamDesc| match (pad, d.group) {
+            (Some(_), "") => "Kit",
+            (_, group) => group,
+        };
+        let mut lines = panel::lines(descs.iter().filter(shown), group);
+        if layout.pairs() {
+            lines = rows::arranged(kind, descs, lines, &self.values_of(layout.fx, descs));
         }
         if layout.board.is_some() {
             return board_rows(layout, list, &lines);
@@ -199,16 +213,10 @@ impl App {
         if piano && windowed {
             return piano_rows(layout, list, &lines);
         }
-        let spans = crate::scroll::Spans::stacked(lines.iter().map(|l| l.2), 2.0, 0.0);
-        layout.list_h = spans.total;
-        for ((name, heading, h), at) in lines.iter().zip(spans.place(list.height(), scroll)) {
-            let Some(at) = at else { continue };
-            let row = Rect::from_min_max(pos2(list.left() + 7.0, list.top() + at), pos2(rect.right() - 8.0, list.top() + at + h));
-            match name {
-                Some(name) => layout.rows.push((name, row)),
-                None => layout.headings.push((heading.to_string(), row)),
-            }
-        }
+        let placed = panel::place(&lines, list, rect.right() - panel::ROW_OUT, scroll);
+        layout.list_h = placed.total;
+        layout.rows = placed.rows;
+        layout.headings = placed.headings;
         layout.list = list;
         // A pad's heading is its name and key.
         if let Some(pad) = pad.and_then(|n| moody_core::drums::pads_of(slot).into_iter().nth(n)) {
@@ -568,14 +576,8 @@ impl App {
         let watch = self.mixer.watched.entry(fx).or_default();
         let moving = match builtin_name(&slot) {
             Some("tuner") => {
-                let hz = readout.get(tuner::HZ) as f64;
-                if hz > 0.0 && readout.get(tuner::CLARITY) >= TUNER_CLEAR {
-                    // Smoothed while it stays on a note, at once when it moves to another.
-                    let near = watch.hz > 0.0 && (1200.0 * (hz / watch.hz).log2()).abs() < 50.0;
-                    watch.hz = if near { watch.hz * (hz / watch.hz).powf(0.35) } else { hz };
-                    watch.heard_at = now;
-                }
-                now - watch.heard_at < TUNER_HOLD + 0.1
+                watch.tuner.hear(&readout, now);
+                watch.tuner.moving(now)
             }
             Some("gate") => {
                 let written = readout.written();
@@ -598,9 +600,7 @@ impl App {
 
     /// What the open tuner `fx` shows: the note it heard, held dimmed for a while after.
     pub(crate) fn tuner_heard(&self, fx: FxId, now: f64) -> Option<fxview::Heard> {
-        let watch = self.mixer.watched.get(&fx).filter(|w| w.hz > 0.0)?;
-        let since = now - watch.heard_at;
-        (since < TUNER_HOLD).then_some(fxview::Heard { hz: watch.hz, fresh: since < TUNER_FRESH })
+        self.mixer.watched.get(&fx)?.tuner.heard(now)
     }
 
     /// Where the handle of band `band` (from 0) of the open EQ is drawn.
@@ -705,7 +705,10 @@ impl App {
         {
             return place;
         }
-        let Some((descs, _, _)) = panel_params(&slot, params) else { return places::PANEL_HEAD };
+        let Some((descs, _, kind)) = panel_params(&slot, params) else { return places::PANEL_HEAD };
+        if params.big.is_some_and(|(_, r)| r.contains(p)) {
+            return places::BIG_SWITCH;
+        }
         if let Some(view) = params.view.filter(|v| v.contains(p)) {
             if self.sampler_key_in(params, p).is_some() {
                 return places::SAMPLER_KEY;
@@ -717,6 +720,7 @@ impl App {
                 return places::PICTURE;
             }
             return match builtin_name(&slot) {
+                Some("eq") if params.eq.as_ref().is_some_and(|f| f.tag.contains(p)) => places::EQ_TYPE,
                 Some("eq") => match eq_bands(&slot).and_then(|bands| fxview::eq_band_at(&fxview::eq_plot(view), &bands, p)) {
                     Some(_) => places::EQ_POINT,
                     None => places::PICTURE,
@@ -733,16 +737,47 @@ impl App {
                     Some(_) => places::STEP,
                     None => places::PICTURE,
                 },
+                Some(_) if self.grip_in(params, p).is_some() => places::PICTURE_GRIP,
                 _ => places::PICTURE,
             };
         }
         if !in_list {
             return places::PANEL_HEAD;
         }
+        if let Some(face) = &params.eq {
+            if face.bands.iter().any(|r| r.contains(p)) {
+                return places::EQ_BAND;
+            }
+            if face.works.contains(p) {
+                return places::EQ_WORKS;
+            }
+            if face.kind.contains(p) {
+                return places::EQ_TYPE;
+            }
+        }
         let row = params.rows.iter().find(|(_, r)| r.contains(p));
-        match row.and_then(|(name, row)| descs.iter().find(|d| d.name == *name).map(|d| (d.unit, *row))) {
+        let found = row.and_then(|(name, row)| descs.iter().find(|d| d.name == *name).map(|d| (d, *row)));
+        let title = || found.map_or("", |(d, _)| drum_row_title(&slot, d));
+        if let Some((d, row)) = found
+            && let Some(switches) = params.switches_of(kind, d)
+        {
+            let on = switches.rects(row).iter().any(|r| r.contains(p));
+            if on || !switches.beside {
+                return if on { places::ROW_SWITCH } else { places::LIST_REST };
+            }
+        }
+        if let Some((d, row)) = found
+            && let Some(pair) = params.pair_of(descs, d.name)
+        {
+            return self.pair_place(params, &pair, row, p);
+        }
+        match found.map(|(d, row)| (d.unit, row)) {
             Some((Unit::Toggle, _)) => places::TOGGLE_ROW,
-            Some((Unit::Choice(_), _)) => places::CHOICE_ROW,
+            Some((Unit::Choice(names), row)) => match pick::sides(row, title(), names) {
+                Some(buttons) if buttons.iter().any(|r| r.contains(p)) => places::CHOICE_SIDE,
+                Some(_) => places::LIST_REST,
+                None => places::CHOICE_ROW,
+            },
             Some((_, row)) if value_rect(row).contains(p) => places::PARAM_VALUE,
             Some(_) => places::PARAM_ROW,
             None => places::LIST_REST,
@@ -796,7 +831,12 @@ impl App {
             self.press_board(params.fx, board, p, now);
             return;
         }
-        let Some((descs, values, _)) = panel_params(&slot, params) else { return };
+        let Some((descs, values, kind)) = panel_params(&slot, params) else { return };
+        if let Some((name, _)) = params.big.filter(|(_, r)| r.contains(p)) {
+            self.does(Kind::Click);
+            let on = self.values_of(params.fx, descs)(name) >= 0.5;
+            return self.set_fx_value(params.fx, name, if on { 0.0 } else { 1.0 });
+        }
         if let Some(view) = params.view.filter(|v| v.contains(p)) {
             if let Some(key) = self.sampler_key_in(params, p) {
                 self.does(Kind::Click);
@@ -810,32 +850,77 @@ impl App {
             if params.board.is_some() {
                 return;
             }
+            if let Some(desc) = self.grip_in(params, p) {
+                if self.double(Clicked::Param(params.fx, desc.name), now) {
+                    self.does(Kind::Double);
+                    return self.set_fx_value(params.fx, desc.name, desc.default);
+                }
+                let orig = self.choice_value(params.fx, &desc);
+                self.mixer.press = MixPress::Grip { fx: params.fx, desc, view, at: p, orig };
+                return;
+            }
             return self.press_view(p, view, params.fx, &slot, now);
         }
         if !params.list.contains(p) {
             return;
         }
+        if let Some(face) = &params.eq {
+            if let Some(band) = face.bands.iter().position(|r| r.contains(p)) {
+                self.does(Kind::Click);
+                return self.hold_band(params.fx, band);
+            }
+            let works = eqface::param(face.held, eq::ON);
+            if face.works.contains(p) {
+                self.does(Kind::Click);
+                let on = eq_bands(&slot).is_some_and(|b| b[face.held].on);
+                return self.set_fx_value(params.fx, works, if on { 0.0 } else { 1.0 });
+            }
+            if face.kind.contains(p) {
+                return self.press_type(params.fx, face.held, face.kind, now);
+            }
+        }
         let Some((name, row)) = params.rows.iter().find(|(_, r)| r.contains(p)) else { return };
         let Some(desc) = descs.iter().find(|d| d.name == *name).copied() else { return };
-        let automated = self.fx_auto_value(params.fx, desc.name);
-        let value = automated.unwrap_or_else(|| values.get(desc.name).copied().unwrap_or(desc.default));
-        let set = |app: &mut App, value: f64| {
-            let (owner, target) = (app.fx_owner(params.fx), AutoTarget::Param { fx: params.fx, param: desc.name.into() });
-            if app.automate_once(owner, &target, value) {
+        if let Some(pair) = params.pair_of(descs, desc.name) {
+            return self.press_pair(params, pair, *row, p, now);
+        }
+        if let Some(switches) = params.switches_of(kind, &desc) {
+            if let Some(n) = switches.rects(*row).iter().position(|r| r.contains(p)) {
+                self.does(Kind::Click);
+                let set = rows::pressed(kind, desc.name, n, &self.values_of(params.fx, descs));
+                match set {
+                    Some((name, value)) => self.set_fx_value(params.fx, name, value),
+                    None => self.message = "one head plays at least".into(),
+                }
                 return;
             }
-            app.act("fx.set_param", json!({ "fx": params.fx.to_string(), "param": desc.name, "value": value }))
-        };
+            if !switches.beside {
+                return;
+            }
+        }
+        let automated = self.fx_auto_value(params.fx, desc.name);
+        let value = automated.unwrap_or_else(|| values.get(desc.name).copied().unwrap_or(desc.default));
+        let set = |app: &mut App, value: f64| app.set_fx_value(params.fx, desc.name, value);
         match desc.unit {
             Unit::Toggle => {
                 self.does(Kind::Click);
                 set(self, if value >= 0.5 { 0.0 } else { 1.0 })
             }
-            // A choice steps on to the next with each click, round to the first.
-            Unit::Choice(names) => {
-                self.does(Kind::Click);
-                set(self, ((value.round() as usize + 1) % names.len()) as f64)
-            }
+            Unit::Choice(names) => match pick::sides(*row, drum_row_title(&slot, &desc), names) {
+                Some(buttons) => {
+                    let Some(n) = buttons.iter().position(|r| r.contains(p)) else { return };
+                    self.does(Kind::Click);
+                    if n != value.round() as usize {
+                        set(self, n as f64);
+                    }
+                }
+                None => {
+                    self.does(Kind::Click);
+                    let chosen = names.get(value.round().max(0.0) as usize).copied().unwrap_or("?");
+                    self.open_choice_list(params.fx, desc, None, (pick::drop_rect(*row, chosen), Some(*row)), now);
+                    self.mixer.press = MixPress::Choosing;
+                }
+            },
             _ if self.double(Clicked::Param(params.fx, desc.name), now) => {
                 self.does(Kind::Double);
                 self.finish_level_edit(false);
@@ -848,6 +933,122 @@ impl App {
         }
     }
 
+    /// The value dragged at `p` in the picture of `params`. A pedal board's pictures only show.
+    pub(super) fn grip_in(&self, params: &ParamsLayout, p: Pos2) -> Option<ParamDesc> {
+        let view = params.view.filter(|v| v.contains(p) && params.pairs())?;
+        let (_, slot) = self.find_fx(params.fx)?;
+        let (descs, _) = slot_params(&slot)?;
+        let value = self.values_by_id(params.fx, descs);
+        let id = fxview::grips::grip_at(builtin_name(&slot)?, view, &value, p)?;
+        descs.iter().find(|d| d.id == id).copied()
+    }
+
+    /// What `desc` of `fx`, which was `orig`, is dragged `by` in its picture in `view`.
+    pub(super) fn gripped(&self, fx: FxId, desc: &ParamDesc, view: Rect, orig: f64, by: egui::Vec2) -> f64 {
+        let Some((_, slot)) = self.find_fx(fx) else { return orig };
+        let (Some(name), Some((descs, _))) = (builtin_name(&slot), slot_params(&slot)) else { return orig };
+        fxview::grips::dragged(name, view, desc, orig, by, &self.values_by_id(fx, descs))
+    }
+
+    fn values_by_id<'a>(&'a self, fx: FxId, descs: &'a [ParamDesc]) -> impl Fn(u32) -> f64 + 'a {
+        move |id| descs.iter().find(|d| d.id == id).map_or(0.0, |d| self.choice_value(fx, d))
+    }
+
+    /// The values of `fx` by name, as they are now.
+    fn values_of<'a>(&'a self, fx: FxId, descs: &'a [ParamDesc]) -> impl Fn(&str) -> f64 + 'a {
+        move |name| descs.iter().find(|d| d.name == name).map_or(0.0, |d| self.choice_value(fx, d))
+    }
+
+    /// The two values of `pair` as they are now.
+    fn pair_values(&self, fx: FxId, pair: &Pair) -> (f64, f64) {
+        let (first, second) = pair.members();
+        (self.choice_value(fx, &first), second.map_or(0.0, |d| self.choice_value(fx, &d)))
+    }
+
+    /// The tempo where the song is: what a note of an fx is timed by.
+    fn bpm_here(&self) -> f64 {
+        let tempo = self.tempo();
+        tempo.bpm_at(tempo.beat_at(if self.playing { self.engine.pos() } else { self.cursor() }))
+    }
+
+    /// The place `p` is on in the row of `pair`.
+    fn pair_place(&self, params: &ParamsLayout, pair: &Pair, row: Rect, p: Pos2) -> Place {
+        let values = self.pair_values(params.fx, pair);
+        match pair {
+            Pair::Time { .. } => {
+                let parts = span::time_parts(row, pair.title());
+                match values.0 >= 0.5 {
+                    _ if parts.note.contains(p) || parts.own.contains(p) => places::TIME_SWITCH,
+                    true if parts.rest.contains(p) => places::CHOICE_ROW,
+                    true => places::LIST_REST,
+                    false if value_rect(row).contains(p) => places::PARAM_VALUE,
+                    false => places::PARAM_ROW,
+                }
+            }
+            Pair::Cuts { .. } if value_rect(row).contains(p) => places::CUTS_VALUE,
+            Pair::Cuts { low, high } => match pair::end_at(row, low, high.as_ref(), pair::ends(high.as_ref(), values), p.x) {
+                End::Both => places::CUTS_BETWEEN,
+                _ => places::CUTS_END,
+            },
+        }
+    }
+
+    /// A press in the row of `pair`: a time's buttons, its note's list or its own value to
+    /// drag, or an end of a bar with two.
+    fn press_pair(&mut self, params: &ParamsLayout, pair: Pair, row: Rect, p: Pos2, now: f64) {
+        let fx = params.fx;
+        let values = self.pair_values(fx, &pair);
+        let on_value = value_rect(row).contains(p);
+        let double = |app: &mut App| app.double(Clicked::Param(fx, pair.lead()), now);
+        match pair {
+            Pair::Time { note, own } => {
+                let parts = span::time_parts(row, pair.title());
+                let synced = values.0 >= 0.5;
+                if parts.note.contains(p) || parts.own.contains(p) {
+                    self.does(Kind::Click);
+                    let bpm = self.bpm_here();
+                    match synced {
+                        true if parts.own.contains(p) => {
+                            let ms = pair::own_of_note(&own, values.0, bpm);
+                            self.set_fx_values(fx, &[(own.name, ms), (note.name, 0.0)]);
+                        }
+                        false if parts.note.contains(p) => {
+                            self.set_fx_value(fx, note.name, pair::note_of_own(&own, values.1, bpm))
+                        }
+                        _ => {}
+                    }
+                } else if synced && parts.rest.contains(p) {
+                    self.does(Kind::Click);
+                    let chosen = note.text("", values.0);
+                    self.open_choice_list(fx, note, None, (pick::drop_rect(row, &chosen), Some(parts.rest)), now);
+                    if let Some(list) = self.choice_list.as_mut() {
+                        list.timed = true;
+                    }
+                    self.mixer.press = MixPress::Choosing;
+                } else if !synced {
+                    if double(self) {
+                        self.does(Kind::Double);
+                        self.finish_level_edit(false);
+                        return self.set_fx_value(fx, own.name, own.default);
+                    }
+                    self.mixer.press = MixPress::Param { fx, desc: own, at: p.x, orig: values.1, span: row.width(), on_value };
+                }
+            }
+            Pair::Cuts { low, high } => {
+                if double(self) {
+                    self.does(Kind::Double);
+                    self.finish_level_edit(false);
+                    let both: Vec<_> = [Some(low), high].into_iter().flatten().map(|d| (d.name, d.default)).collect();
+                    return self.set_fx_values(fx, &both);
+                }
+                let orig = pair::ends(high.as_ref(), values);
+                let end = pair::end_at(row, &low, high.as_ref(), orig, p.x);
+                let typed = on_value.then(|| pair::typed_end(row, high.is_some(), orig, p));
+                self.mixer.press = MixPress::Cuts { fx, low, high, end, at: p.x, orig, span: row.width(), typed };
+            }
+        }
+    }
+
     /// A press on a built-in's picture: an EQ band's handle to drag (twice resets the
     /// band), a loudness meter's Reset, an analyser's held peaks let go.
     fn press_view(&mut self, p: Pos2, view: Rect, fx: FxId, slot: &FxSlot, now: f64) {
@@ -855,6 +1056,11 @@ impl App {
             Some("eq") => {
                 let Some(bands) = eq_bands(slot) else { return };
                 let plot = fxview::eq_plot(view);
+                let held = self.held_band(fx);
+                let face = EqFace::new(view, &bands, held);
+                if face.tag.contains(p) {
+                    return self.press_type(fx, held, face.tag, now);
+                }
                 let Some(band) = fxview::eq_band_at(&plot, &bands, p) else { return };
                 if self.double(Clicked::EqBand(fx, band), now) {
                     self.does(Kind::Double);
@@ -866,10 +1072,9 @@ impl App {
                     self.act("fx.set_params", json!({ "fx": fx.to_string(), "values": defaults }));
                     return;
                 }
-                let b = bands[band];
                 self.does(Kind::Click);
-                self.mixer.press = MixPress::EqBand { fx, band, at: p, orig: (b.freq, b.gain, b.q), plot };
-                self.scroll_to_group(fx, band);
+                self.mixer.press = MixPress::EqBand { fx, band, at: p, orig: bands[band], plot };
+                self.hold_band(fx, band);
             }
             Some("loudness") if fxview::loudness_reset(view).contains(p) => {
                 self.does(Kind::Click);
@@ -942,27 +1147,35 @@ impl App {
     /// The EQ band whose handle is under `p` in a panel.
     pub(super) fn eq_handle_in(&self, params: &ParamsLayout, p: Pos2) -> Option<(FxId, usize)> {
         let view = params.view.filter(|v| v.contains(p))?;
+        // The name of the band held lies over the handles.
+        params.eq.as_ref().filter(|f| !f.tag.contains(p))?;
         let bands = self.find_fx(params.fx).and_then(|(_, slot)| eq_bands(&slot))?;
         fxview::eq_band_at(&fxview::eq_plot(view), &bands, p).map(|band| (params.fx, band))
     }
 
-    /// Scrolls the open panel's rows to the group of band `band`, as its handle is taken.
-    fn scroll_to_group(&mut self, fx: FxId, band: usize) {
-        let Some(slot) = self.find_fx(fx).map(|(_, slot)| slot) else { return };
-        let Some((descs, _)) = slot_params(&slot) else { return };
-        let mut y = 0.0;
-        let mut group = "";
-        for desc in descs {
-            if desc.group != group {
-                if desc.id / eq::PER_BAND == band as u32 {
-                    self.mixer.param_scroll = y;
-                    return;
-                }
-                group = desc.group;
-                y += HEADING_H;
-            }
-            y += PARAM_H;
-        }
+    /// The band of EQ `fx` whose values are shown, from 0.
+    pub fn held_band(&self, fx: FxId) -> usize {
+        self.mixer.eq_held.get(&fx).copied().unwrap_or(0)
+    }
+
+    pub(crate) fn hold_band(&mut self, fx: FxId, band: usize) {
+        self.mixer.eq_held.insert(fx, band);
+    }
+
+    /// A press on what the band held is: the list of types under it.
+    fn press_type(&mut self, fx: FxId, band: usize, anchor: Rect, now: f64) {
+        self.does(Kind::Click);
+        let desc = eq::PARAMS[band * eq::PER_BAND as usize + eq::TYPE as usize];
+        self.open_choice_list(fx, desc, Some(band), (anchor, Some(anchor)), now);
+        self.mixer.press = MixPress::Choosing;
+    }
+
+    /// Whether `p` is on a row whose value is dragged: not a switch's or a choice's.
+    pub(super) fn dragged_row_at(&self, params: &ParamsLayout, p: Pos2) -> bool {
+        matches!(
+            self.detail_place(params, p),
+            places::PARAM_ROW | places::PARAM_VALUE | places::CUTS_END | places::CUTS_BETWEEN | places::CUTS_VALUE
+        )
     }
 
     /// A click on the EQ thumbnail of a strip opens its first EQ, or adds one at the head
@@ -987,6 +1200,7 @@ impl App {
     pub(super) fn wheel_q(&mut self, fx: FxId, band: usize, dy: f32, now: f64) {
         let Some(slot) = self.find_fx(fx).map(|(_, slot)| slot) else { return };
         let Some(bands) = eq_bands(&slot) else { return };
+        self.hold_band(fx, band);
         let orig = match self.mixer.wheel_q {
             Some((f, b, orig, _)) if f == fx && b == band => orig,
             _ => {
@@ -1066,9 +1280,9 @@ impl App {
             words.push(("bypassed".to_string(), small.clone(), t.faint));
         }
         words.push((owner, small.clone(), t.dim));
-        // A window of its own says both in its bar: its head is not drawn.
+        // A window says both in its bar: its head is not drawn.
         let mut x = head.x;
-        if self.own_window_panel(params) {
+        if window && (params.board.is_none() || self.own_window_panel(params)) {
             words.clear();
         } else {
             let title =
@@ -1132,14 +1346,17 @@ impl App {
                 None => self.draw_view(painter, view, params.fx, &slot, name),
             }
         }
+        if let Some((name, rect)) = params.big {
+            panel::draw_big(painter, t, rect, name, self.values_of(params.fx, descs)(name) >= 0.5, self.pointer_in_panel(params));
+        }
         self.draw_pad_tools(painter, params, &slot);
         self.draw_piano_tools(painter, params, &slot);
         let dragged = match &self.mixer.press {
-            MixPress::Param { desc, .. } => Some(desc.name),
+            MixPress::Param { desc, .. } | MixPress::Grip { desc, .. } => Some(desc.name),
+            MixPress::Cuts { low, .. } => Some(low.name),
             _ => None,
         };
         let list = crate::scroll::view(painter, params.list, crate::scroll::Axis::Down);
-        let small = FontId::proportional(10.0);
         // An EQ's band is headed by a dot like its handle on the curve, and its rule is in
         // the band's colour: rows and handle are seen to belong, besides the number.
         let bands = (name == "eq").then(|| eq_bands(&slot)).flatten();
@@ -1153,16 +1370,31 @@ impl App {
                 }
                 _ => (row.left(), t.line),
             };
-            let words = list.text(pos2(x, y), Align2::LEFT_BOTTOM, heading, small.clone(), t.faint);
-            list.line_segment([pos2(words.right() + 6.0, y - 5.0), pos2(row.right(), y - 5.0)], Stroke::new(1.0, rule));
+            panel::heading(&list, t, *row, x, heading, rule);
+        }
+        if let (Some(face), Some(bands)) = (&params.eq, eq_bands(&slot)) {
+            let open = self.choice_list_of(params.fx, eqface::param(face.held, eq::TYPE));
+            let over = self.pointer_over_params(params).or_else(|| self.pointer_over_view(params.fx, params.view?));
+            eqface::draw_face(&list, painter, t, face, &bands, over, open);
         }
         let editing = self.mixer.edit.as_ref().and_then(|e| e.param.filter(|(fx, _)| *fx == params.fx).map(|(_, d)| (d.name, e)));
         let pointer = self.pointer_over_params(params);
         for (name_of_row, row) in &params.rows {
             let Some(desc) = descs.iter().find(|d| d.name == *name_of_row) else { continue };
+            if let Some(pair) = params.pair_of(descs, desc.name) {
+                let state = if dragged == Some(desc.name) { State::Press } else { State::hovered(*row, pointer) };
+                self.draw_pair(&list, params, name, pair, *row, state, pointer);
+                continue;
+            }
+            let switches =
+                params.switches_of(name, desc).map(|s| (s, rows::lit(name, desc.name, &self.values_of(params.fx, descs))));
+            if let Some((s, lit)) = switches.as_ref().filter(|(s, _)| !s.beside) {
+                pick::several(&list, t, *row, s.title, s.names, lit, pointer);
+                continue;
+            }
             let automated = self.fx_auto_value(params.fx, desc.name);
             let value = automated.unwrap_or_else(|| values.get(desc.name).copied().unwrap_or(desc.default));
-            let text = desc.text(board::key_builtin(&slot, desc.name).unwrap_or(name), value);
+            let builtin = board::key_builtin(&slot, desc.name).unwrap_or(name);
             let state = match dragged == Some(desc.name) {
                 true => State::Press,
                 false => State::hovered(*row, pointer),
@@ -1175,43 +1407,83 @@ impl App {
                 let at = pos2(row.left() + name_w + 6.0, row.top() + 10.0);
                 list.text(at, Align2::LEFT_CENTER, tag, FontId::proportional(9.0), t.accent);
             }
-            if desc.unit.stepped() {
-                let on = desc.unit == Unit::Toggle && value >= 0.5;
-                let w = if desc.unit == Unit::Toggle { 40.0 } else { 96.0 };
-                let choice = crate::kit::param::Choice { name: drum_row_title(&slot, desc), text: &text, on, w };
-                crate::kit::param::choice(&list, t, *row, &choice, state);
-                continue;
-            }
-            let typed = editing.filter(|(n, _)| n == name_of_row).map(|(_, edit)| edit);
-            let param = crate::kit::param::Param {
-                name: drum_row_title(&slot, desc),
-                value: typed.is_none().then_some(text.as_str()),
-                at: desc.position(value) as f32,
-                home: desc.position(desc.default) as f32,
-                steps: None,
+            // A switch or a choice is pressed, never typed.
+            let typed = editing.filter(|(n, _)| n == name_of_row && !desc.unit.stepped()).map(|(_, edit)| edit);
+            let look = panel::Row {
+                builtin,
+                title: drum_row_title(&slot, desc),
+                desc,
+                value,
+                state,
+                typing: typed.is_some(),
+                hover: pointer,
+                open: self.choice_list_of(params.fx, desc.name),
             };
-            crate::kit::param::row(&list, t, *row, &param, state);
+            panel::row(&list, t, *row, &look);
+            if let Some((s, lit)) = &switches {
+                panel::draw_beside(&list, t, *row, s, lit, pointer);
+            }
             if let Some(edit) = typed {
-                let field = value_rect(*row).shrink2(vec2(0.0, 1.0));
-                let at = pos2(field.left() + 4.0, field.center().y);
-                crate::kit::value::typing(&list, t, field, &edit.text, at, FontId::monospace(11.0));
+                typed_over(&list, t, *row, edit);
             }
         }
         self.draw_params_bar(painter, params);
     }
 
+    /// The row of two values, a field over it where one is typed.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_pair(
+        &self,
+        list: &Painter,
+        params: &ParamsLayout,
+        name: &str,
+        pair: Pair,
+        row: Rect,
+        state: State,
+        hover: Option<Pos2>,
+    ) {
+        let (first, second) = pair.members();
+        let edit = self.mixer.edit.as_ref().filter(|e| {
+            let of = e.param.filter(|(fx, _)| *fx == params.fx).map(|(_, d)| d.name);
+            of.is_some() && (of == Some(first.name) || of == second.map(|d| d.name))
+        });
+        let held = match &self.mixer.press {
+            MixPress::Cuts { end, .. } if state == State::Press => Some(*end),
+            _ => None,
+        };
+        let look = panel::PairRow {
+            builtin: name,
+            pair,
+            values: self.pair_values(params.fx, &pair),
+            bpm: self.bpm_here(),
+            state,
+            typing: edit.is_some(),
+            hover,
+            held,
+            open: self.choice_list_of(params.fx, first.name),
+        };
+        panel::pair_row(list, &self.theme, row, &look);
+        if let Some(edit) = edit {
+            typed_over(list, &self.theme, row, edit);
+        }
+    }
+
     /// Where the pointer is over a panel's rows while no press is held: the column's from
     /// the mixer's pointer, a window's from the windows'.
     fn pointer_over_params(&self, params: &ParamsLayout) -> Option<Pos2> {
+        self.pointer_in_panel(params).filter(|p| params.list.contains(*p))
+    }
+
+    /// The same, anywhere in the panel.
+    fn pointer_in_panel(&self, params: &ParamsLayout) -> Option<Pos2> {
         if !matches!(self.mixer.press, MixPress::None) {
             return None;
         }
         let window = self.fx_window(params.fx).is_some_and(|w| w.params.rect == params.rect);
-        let p = match window {
+        match window {
             true => self.mixer.windows.over.filter(|(fx, _)| *fx == params.fx).map(|(_, p)| p),
             false => self.mixer.pointed.filter(|(_, down)| !down).map(|(p, _)| p),
-        };
-        p.filter(|p| params.list.contains(*p))
+        }
     }
 
     /// How far down the rows of a panel are, when they do not all fit.
@@ -1268,38 +1540,11 @@ impl App {
         match name {
             "eq" => {
                 let Some(bands) = eq_bands(slot) else { return };
-                let held = match self.mixer.press {
-                    MixPress::EqBand { fx: f, band, .. } if f == fx => Some(band),
-                    _ => self.mixer.wheel_q.filter(|(f, ..)| *f == fx).map(|(_, band, ..)| band),
-                };
+                // A pedal board's node shows all its bands' values: none is held.
+                let held = self.find_fx(fx).and_then(|(_, s)| eq_bands(&s)).map(|_| self.held_band(fx));
                 fxview::draw_eq(painter, t, view, &bands, rate(eq::RATE), self.spectrum_of(fx), held, slot.bypass);
             }
-            "compressor" => fxview::draw_compressor(painter, t, view, &value, readout.as_deref()),
-            "limiter" => fxview::draw_limiter(painter, t, view, readout.as_deref()),
-            "reverb" => fxview::draw_reverb(painter, t, view, &value),
-            "shimmer" => fxview::draw_shimmer(painter, t, view, &value),
-            "plate" => fxview::draw_plate(painter, t, view, &value),
-            "spring" => fxview::draw_spring(painter, t, view, &value),
-            "gated" => fxview::draw_gated(painter, t, view, &value, readout.as_deref()),
-            "reverse" => fxview::draw_reverse(painter, t, view, &value, readout.as_deref()),
-            "convolution" => fxview::draw_convolution(painter, t, view, &value, readout.as_deref(), slot.file.as_deref()),
-            "cloud" => fxview::draw_cloud(painter, t, view, &value, readout.as_deref()),
             "analyser" => fxview::draw_analyser(painter, t, view, self.spectrum_of(fx), rate(analyser::RATE), &value),
-            "loudness" => fxview::draw_loudness(painter, t, view, readout.as_deref()),
-            "gate" => fxview::draw_gate(painter, t, view, &value, readout.as_deref()),
-            "delay" => fxview::draw_delay(painter, t, view, &value, readout.as_deref()),
-            "tape" => fxview::draw_tape(painter, t, view, &value, readout.as_deref()),
-            "pitch_delay" => fxview::draw_pitch_delay(painter, t, view, &value, readout.as_deref()),
-            "reverse_delay" => fxview::draw_reverse_delay(painter, t, view, &value, readout.as_deref()),
-            "stutter" => fxview::draw_stutter(painter, t, view, &value, readout.as_deref()),
-            "overdrive" => fxview::draw_drive(painter, t, view, DriveKind::Overdrive, &value, readout.as_deref()),
-            "distortion" => fxview::draw_drive(painter, t, view, DriveKind::Distortion, &value, readout.as_deref()),
-            "fuzz" => fxview::draw_drive(painter, t, view, DriveKind::Fuzz, &value, readout.as_deref()),
-            "amp" => fxview::draw_amp(painter, t, view, &value, readout.as_deref(), slot.file.as_deref()),
-            "cab" => fxview::draw_cab(painter, t, view, &value, readout.as_deref(), slot.file.as_deref()),
-            "wah" => fxview::draw_wah(painter, t, view, &value, readout.as_deref()),
-            "octaver" => fxview::draw_octaver(painter, t, view, &value),
-            "synth" => fxview::draw_synth(painter, t, view, &value, readout.as_deref()),
             drums::NAME => {
                 let pads = moody_core::drums::pads_of(slot);
                 let faces: Vec<fxview::PadFace> = pads
@@ -1328,12 +1573,6 @@ impl App {
                 let pointer = self.pointer_over_view(fx, view);
                 fxview::draw_sampler(painter, t, view, &value, readout.as_deref(), slot.file.as_deref(), pointer)
             }
-            "chorus" => fxview::draw_chorus(painter, t, view, &value),
-            "flanger" => fxview::draw_flanger(painter, t, view, &value),
-            "phaser" => fxview::draw_phaser(painter, t, view, &value),
-            "vibrato" => fxview::draw_vibrato(painter, t, view, &value),
-            "tremolo" => fxview::draw_tremolo(painter, t, view, &value),
-            "granular_delay" => fxview::draw_granular_delay(painter, t, view, &value, readout.as_deref()),
             "multi_tap" => {
                 let held = match self.mixer.press {
                     MixPress::Tap { fx: f, n, .. } if f == fx => Some(n),
@@ -1341,12 +1580,14 @@ impl App {
                 };
                 fxview::draw_multi_tap(painter, t, view, &value, held)
             }
-            "saturator" => fxview::draw_saturator(painter, t, view, &value, readout.as_deref()),
             "tuner" => {
                 let now = painter.ctx().input(|i| i.time);
                 fxview::draw_tuner(painter, t, view, value(tuner::REFERENCE), self.tuner_heard(fx, now));
             }
-            _ => {}
+            // The rest need nothing but their values, what they measured and their file.
+            _ => {
+                panel::picture(painter, t, view, name, &value, readout.as_deref(), slot.file.as_deref());
+            }
         }
     }
 
@@ -1472,27 +1713,35 @@ pub(super) fn panel_params<'a>(slot: &'a FxSlot, layout: &ParamsLayout) -> Optio
     }
 }
 
+/// The value typed in `row`, in its field.
+fn typed_over(painter: &Painter, t: &crate::theme::Theme, row: Rect, edit: &LevelEdit) {
+    let field = value_rect(row).shrink2(vec2(0.0, 1.0));
+    let at = pos2(field.left() + 4.0, field.center().y);
+    crate::kit::value::typing(painter, t, field, &edit.text, at, FontId::monospace(11.0));
+}
+
 /// A pedal board's rows, in columns across its window's width, each as tall as the room
 /// under the graph; `list_h` the tallest column.
 /// A Piano window's rows, a column per group right of its pedals, each headed by its group;
 /// `list_h` the tallest, or the pedals' height where they are taller.
-fn piano_rows(layout: &mut ParamsLayout, list: Rect, lines: &[(Option<&'static str>, &'static str, f32)]) {
+fn piano_rows(layout: &mut ParamsLayout, list: Rect, lines: &[Line]) {
     let pedals = layout.pedals.iter().fold(Rect::NOTHING, |all, (_, r)| all.union(*r));
     let list = Rect::from_min_max(pos2(pedals.right() + 12.0, list.top()), list.max);
-    let groups = lines.iter().filter(|l| l.0.is_none()).count().max(1);
+    let groups = lines.iter().filter(|l| matches!(l, Line::Heading(_))).count().max(1);
     let gap = 12.0;
     let w = (list.width() - 15.0 - gap * (groups - 1) as f32) / groups as f32;
     let (mut column, mut y, mut tallest) = (-1i32, 0.0f32, pedals.bottom() + 4.0 - list.top());
-    for (name, heading, h) in lines {
-        if name.is_none() {
+    for line in lines {
+        let h = line.height();
+        if let Line::Heading(_) = line {
             column += 1;
             y = 0.0;
         }
         let x = list.left() + 7.0 + column.max(0) as f32 * (w + gap);
-        let row = Rect::from_min_size(pos2(x, list.top() + y), vec2(w, *h));
-        match name {
-            Some(name) => layout.rows.push((name, row)),
-            None => layout.headings.push((heading.to_string(), row)),
+        let row = Rect::from_min_size(pos2(x, list.top() + y), vec2(w, h));
+        match *line {
+            Line::Row(name) => layout.rows.push((name, row)),
+            Line::Heading(heading) => layout.headings.push((heading.to_string(), row)),
         }
         y += h + 2.0;
         tallest = tallest.max(y);
@@ -1501,7 +1750,7 @@ fn piano_rows(layout: &mut ParamsLayout, list: Rect, lines: &[(Option<&'static s
     layout.list_h = tallest;
 }
 
-fn board_rows(layout: &mut ParamsLayout, list: Rect, lines: &[(Option<&'static str>, &'static str, f32)]) {
+fn board_rows(layout: &mut ParamsLayout, list: Rect, lines: &[Line]) {
     const COLUMNS: usize = 3;
     const GAP: f32 = 24.0;
     let room = list.height().max(PARAM_H * 6.0);
@@ -1509,23 +1758,24 @@ fn board_rows(layout: &mut ParamsLayout, list: Rect, lines: &[(Option<&'static s
     const MARK: f32 = 16.0;
     let w = (list.width() - 16.0 - GAP * (COLUMNS - 1) as f32) / COLUMNS as f32 - MARK;
     let (mut column, mut y, mut most) = (0usize, 0.0f32, 0.0f32);
-    for (n, (name, heading, h)) in lines.iter().enumerate() {
+    for (n, line) in lines.iter().enumerate() {
+        let h = line.height();
         // A heading does not end a column: it goes over with its first row.
-        let next = if name.is_none() { lines.get(n + 1).map_or(0.0, |l| l.2 + 2.0) } else { 0.0 };
+        let next = if let Line::Heading(_) = line { lines.get(n + 1).map_or(0.0, |l| l.height() + 2.0) } else { 0.0 };
         if y > 0.0 && y + h + next > room && column + 1 < COLUMNS {
             (column, y) = (column + 1, 0.0);
         }
         let left = list.left() + 7.0 + MARK + column as f32 * (w + MARK + GAP);
-        let row = Rect::from_min_size(pos2(left, list.top() + y), vec2(w, *h));
-        match name {
-            Some(name) => {
+        let row = Rect::from_min_size(pos2(left, list.top() + y), vec2(w, h));
+        match *line {
+            Line::Row(name) => {
                 let mark = Rect::from_center_size(pos2(left - MARK * 0.5 - 1.0, row.top() + 9.0), vec2(14.0, 14.0));
                 if let Some(board) = &mut layout.board {
                     board.marks.push((name, mark));
                 }
                 layout.rows.push((name, row))
             }
-            None => layout.headings.push((heading.to_string(), row)),
+            Line::Heading(heading) => layout.headings.push((heading.to_string(), row)),
         }
         y += h + 2.0;
         most = most.max(y);

@@ -201,7 +201,8 @@ it is swallowed in `begin_frame` and only opens the menu on release.
 
 ## The kit: the window's components
 
-`crates/moody-ui/src/kit/` is the component library: icons, buttons (icon, letter, word,
+`crates/moody-draw/src/kit/` is the component library (in moody-draw, with the theme and the
+built-ins' pictures, so that a page on the web draws them too; moody-ui names it `crate::kit`): icons, buttons (icon, letter, word,
 icon with a label, chip, a group's ground, eye, fold, close, bypass), the pan knob, the
 fader, the level meter, a labelled value, the box a value is typed in and a filter, a
 form's controls, menus and the tooltip, each drawn as the design page has it. `kit/mod.rs` lists them with the page's section and whether each is
@@ -213,6 +214,15 @@ as built or a proposal ready to adopt; each file says how to adopt its proposal.
 - A zone that draws a control the kit has uses the kit's, never a copy with its own
   sizes or colours. A control the design gives that the kit lacks goes into the kit first,
   with a row on its sheet (`kit/sheet.rs`), then into the zone.
+- moody-draw reads no file, starts no thread and asks egui for no pointer: what does goes in
+  moody-ui (the tooltip, which reads the zone's pointer, is `moody-ui/src/kit/tooltip.rs`; a
+  user's theme file is read in `moody-ui/src/theme.rs`). `cargo check -p moody-draw --target
+  wasm32-unknown-unknown` holds that it still builds for the web.
+- `crates/moody-web` puts a built-in's panel and sound on a web page with moody-draw and
+  moody-dsp: a plain C ABI, no wasm-bindgen, the page's WebGL and AudioWorklet in
+  `crates/moody-web/page`. `tools/web.sh --serve` builds it into `target/web` and serves it;
+  `--site` into `site/live` (not committed), for the docs' "Try it live" (`site/docs/try.js`,
+  at the settings `try.json` has from the docs' demos).
 - `cargo test -p moody-ui --test it kit::` renders the sheet, every component in every
   state, to `target/tmp/look/kit/dark.png` and `light.png`. Look at the row you changed
   (a crop, not the whole sheet).

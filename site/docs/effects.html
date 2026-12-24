@@ -33,7 +33,11 @@
 <p><em>Add fx</em>, in the list under a header’s fx button, becomes a search field over all of them. Type a name, or a kind: “reverb” finds all eight. The <a href="tracks.html">tracks page</a> has more on chains, and on using plug-ins beside these.</p>
 <ul>
 <li>Drag a row sideways to set it, or click its number and type one. Double-click puts it back to where it started.</li>
-<li>A row with a choice steps to the next one with each click.</li>
+<li>A few choices stand side by side; more open a list. Rest the pointer on a line, or go along them with the arrow keys, and you hear it before you pick it. A click or <kbd>Return</kbd> keeps it, <kbd>Esc</kbd> puts back what was there. You can also press, slide to a line and let go.</li>
+<li>A time can follow the tempo: press the note beside <em>Time</em>, <em>Rate</em> or <em>Length</em> and pick one, or press <em>ms</em> (or <em>Hz</em>) to set it yourself. It goes on from where it was either way. In the tables below these are two values, the note and the time.</li>
+<li>A low cut and a high cut share one bar, <em>Cuts</em>: what is between its two ends is let through. Drag an end, or drag between them to move both. A gate’s and a compressor’s says <em>Listens to</em>. All the way out, an end cuts nothing.</li>
+<li>A row that would do nothing, such as the <a href="#wah">Wah</a>’s <em>Pedal</em> while your picking moves it, is not shown. It keeps its value.</li>
+<li>Some pictures can be dragged too: the <a href="#eq">EQ</a>’s bands, the <a href="#compressor">Compressor</a>’s threshold and ratio, the <a href="#gate">Gate</a>’s line, the <a href="#octaver">Octaver</a>’s levels and the Wah’s pedal.</li>
 <li>Every value can be <a href="automation.html">automated</a>, and every change can be undone.</li>
 </ul>
 <p class="note">The pictures and the sounds are made by Moody itself, at the same settings; “as it opens” is the effect with nothing changed. Both sides of a comparison are brought to the same loudness, so that louder does not pass for better. Headphones help.</p>
@@ -51,10 +55,12 @@
 
 <section class="fx" id="eq">
 <h3>EQ</h3>
-<img src="../img/fx/eq.png" alt="The EQ’s window in Moody" width="360" height="420" loading="lazy">
+<img src="../img/fx/eq.png" alt="The EQ’s window in Moody" width="360" height="281" loading="lazy">
 <div>
 <p>Six bands. Each can be a bell, a shelf, a low or high cut (12 or 24 dB per octave) or a notch.</p>
-<p>Work in the picture: drag a band’s dot sideways for the frequency and up or down for the gain; <kbd>⌥</kbd>-drag, or the wheel over the dot, for how narrow it is. Double-click a dot to put it back. The spectrum of what plays is drawn behind the curve. An EQ left flat changes nothing at all.</p>
+<p>Work in the picture: drag a band’s dot sideways for the frequency and up or down for the gain (for how sharp its corner is, on a cut); <kbd>⌥</kbd>-drag, or the wheel over the dot, for how narrow it is. Double-click a dot to put it back. The band you last pressed is the one the values under the picture are of; the six buttons pick one too.</p>
+<p>What a band does is on the label by its dot: click it for a list of the types, or right-click any dot. The same list has <em>Bypass this band</em> and <em>Back to flat</em>.</p>
+<p>The spectrum of what plays is drawn behind the curve. An EQ left flat changes nothing at all.</p>
 <div class="hear" data-ab>
 <audio controls preload="none" src="../audio/guitar.mp3" title="Without"></audio>
 <audio controls preload="none" src="../audio/eq.mp3" title="With"></audio>
@@ -99,7 +105,7 @@
 <tr data-set="compressor/release"><td>Release</td><td>How fast it lets go again.</td><td>5 ms to 2 s</td><td>120 ms</td></tr>
 <tr data-set="compressor/knee"><td>Knee</td><td>How gradually it starts around the threshold.</td><td>0 to 24 dB</td><td>6 dB</td></tr>
 <tr data-set="compressor/makeup"><td>Make-up</td><td>Turns the result up again.</td><td>0 to 24 dB</td><td>0 dB</td></tr>
-<tr data-set="compressor/auto_makeup"><td>Auto make-up</td><td>Works the make-up out from the threshold and the ratio.</td><td>on, off</td><td>off</td></tr>
+<tr data-set="compressor/auto_makeup"><td>Auto make-up</td><td><em>Auto</em>, beside Make-up. Works the make-up out from the threshold and the ratio.</td><td>on, off</td><td>off</td></tr>
 <tr data-set="compressor/mix"><td>Mix</td><td>How much of the effect against the sound as it came in.</td><td>0 to 100 %</td><td>100 %</td></tr>
 <tr data-set="compressor/sidechain_hp"><td>Detector high-pass</td><td>Keeps low notes from triggering it, so a kick does not pull everything down.</td><td>20 Hz (off) to 500 Hz</td><td>off</td></tr>
 <tr data-set="compressor/detection"><td>Detection</td><td>Listens to the peaks, or to the average level.</td><td>Peak, RMS</td><td>Peak</td></tr>
@@ -111,7 +117,7 @@
 
 <section class="fx" id="limiter">
 <h3>Limiter</h3>
-<img src="../img/fx/limiter.png" alt="The Limiter’s window in Moody" width="220" height="210" loading="lazy">
+<img src="../img/fx/limiter.png" alt="The Limiter’s window in Moody" width="220" height="188" loading="lazy">
 <div>
 <p>Nothing comes out louder than the ceiling. It looks a moment ahead, so it is already down when a peak arrives. Its usual place is last on the master.</p>
 <p>It holds the samples under the ceiling, not the true peaks between them, so leave a decibel of room for files that become MP3s.</p>
@@ -136,7 +142,7 @@
 
 <section class="fx" id="gate">
 <h3>Gate</h3>
-<img src="../img/fx/gate.png" alt="The Gate’s window in Moody" width="236" height="396" loading="lazy">
+<img src="../img/fx/gate.png" alt="The Gate’s window in Moody" width="236" height="346" loading="lazy">
 <div>
 <p>Shuts when it gets quiet: the hum between guitar phrases, the hi-hat in the snare microphone. The picture is the last three seconds, with the threshold as a line and a green band while the gate is open.</p>
 <div class="hear" data-ab>
@@ -167,7 +173,7 @@
 
 <section class="fx" id="saturator">
 <h3>Saturator</h3>
-<img src="../img/fx/saturator.png" alt="The Saturator’s window in Moody" width="220" height="350" loading="lazy">
+<img src="../img/fx/saturator.png" alt="The Saturator’s window in Moody" width="220" height="300" loading="lazy">
 <div>
 <p>Warmth on anything: a bass, a voice, a whole mix. <em>Tape</em> is soft, <em>Tube</em> leans to one side and sounds fuller, <em>Hard</em> clips. The bright part of the curve is what your sound uses of it.</p>
 <div class="hear" data-ab>
@@ -183,7 +189,7 @@
 <tr data-set="saturator/drive"><td>Drive</td><td>How far the sound is pushed into the curve.</td><td>0 to 36 dB</td><td>6 dB</td></tr>
 <tr data-set="saturator/shape"><td>Shape</td><td>The curve.</td><td>Tape, Tube, Hard</td><td>Tape</td></tr>
 <tr data-set="saturator/tone"><td>Tone</td><td>Under 0 darker, over 0 brighter.</td><td>−12 to 12 dB</td><td>0 dB</td></tr>
-<tr data-set="saturator/auto_gain"><td>Auto gain</td><td>Keeps more drive from being louder too.</td><td>on, off</td><td>on</td></tr>
+<tr data-set="saturator/auto_gain"><td>Auto gain</td><td><em>Auto</em>, beside Output. Keeps more drive from being louder too.</td><td>on, off</td><td>on</td></tr>
 <tr data-set="saturator/output"><td>Output</td><td>The level after it.</td><td>−24 to 12 dB</td><td>0 dB</td></tr>
 <tr data-set="saturator/mix"><td>Mix</td><td>How much of the effect against the sound as it came in.</td><td>0 to 100 %</td><td>100 %</td></tr>
 </tbody>
@@ -194,7 +200,7 @@
 
 <section class="fx" id="overdrive">
 <h3>Overdrive</h3>
-<img src="../img/fx/overdrive.png" alt="The Overdrive’s window in Moody" width="220" height="290" loading="lazy">
+<img src="../img/fx/overdrive.png" alt="The Overdrive’s window in Moody" width="220" height="268" loading="lazy">
 <div>
 <p>The soft one, for a guitar: mids up, lows kept clean so that chords do not blur.</p>
 <div class="hear" data-ab>
@@ -220,7 +226,7 @@
 
 <section class="fx" id="distortion">
 <h3>Distortion</h3>
-<img src="../img/fx/distortion.png" alt="The Distortion’s window in Moody" width="220" height="290" loading="lazy">
+<img src="../img/fx/distortion.png" alt="The Distortion’s window in Moody" width="220" height="296" loading="lazy">
 <div>
 <p>Harder and longer. <em>Silicon</em> is the smoothest, <em>LED</em> more open, <em>Op-amp</em> the hardest edge.</p>
 <div class="hear" data-ab>
@@ -237,6 +243,7 @@
 <tr data-set="distortion/tone"><td>Tone</td><td>Darker or brighter.</td><td>0 to 100 %</td><td>45 %</td></tr>
 <tr data-set="distortion/clip"><td>Clip</td><td>What does the clipping.</td><td>Silicon, LED, Op-amp</td><td>Silicon</td></tr>
 <tr data-set="distortion/tight"><td>Tight</td><td>Cuts the lows before the clipping.</td><td>20 Hz to 1 kHz</td><td>150 Hz</td></tr>
+<tr data-set="distortion/clean"><td>Clean</td><td>Mixes the untouched sound under it.</td><td>0 to 100 %</td><td>0 %</td></tr>
 <tr data-set="distortion/level"><td>Level</td><td>The level after it.</td><td>−24 to 12 dB</td><td>−3 dB</td></tr>
 </tbody>
 </table>
@@ -246,7 +253,7 @@
 
 <section class="fx" id="fuzz">
 <h3>Fuzz</h3>
-<img src="../img/fx/fuzz.png" alt="The Fuzz’s window in Moody" width="220" height="318" loading="lazy">
+<img src="../img/fx/fuzz.png" alt="The Fuzz’s window in Moody" width="220" height="324" loading="lazy">
 <div>
 <p>All the way. Turn <em>Bias</em> down and it runs out of battery: notes splutter and cut off. <em>Octave</em> adds the note an octave up.</p>
 <div class="hear" data-ab>
@@ -264,6 +271,7 @@
 <tr data-set="fuzz/bias"><td>Bias</td><td>Lower starves it.</td><td>0 to 100 %</td><td>100 %</td></tr>
 <tr data-set="fuzz/octave"><td>Octave</td><td>Doubles the pitch, best on single notes high up the neck.</td><td>on, off</td><td>off</td></tr>
 <tr data-set="fuzz/gate"><td>Gate</td><td>Shuts out the hiss between notes. Off at the bottom.</td><td>−90 dB (off) to −20 dB</td><td>−60 dB</td></tr>
+<tr data-set="fuzz/clean"><td>Clean</td><td>Mixes the untouched sound under it.</td><td>0 to 100 %</td><td>0 %</td></tr>
 <tr data-set="fuzz/level"><td>Level</td><td>The level after it.</td><td>−24 to 12 dB</td><td>−6 dB</td></tr>
 </tbody>
 </table>
@@ -275,7 +283,7 @@
 
 <section class="fx" id="reverb">
 <h3>Reverb</h3>
-<img src="../img/fx/reverb.png" alt="The Reverb’s window in Moody" width="220" height="414" loading="lazy">
+<img src="../img/fx/reverb.png" alt="The Reverb’s window in Moody" width="220" height="364" loading="lazy">
 <div>
 <p>The everyday room, from small to very large. The two lines in the picture are how the lows and the highs die away.</p>
 <div class="hear" data-ab>
@@ -306,7 +314,7 @@
 
 <section class="fx" id="shimmer">
 <h3>Shimmer</h3>
-<img src="../img/fx/shimmer.png" alt="The Shimmer’s window in Moody" width="220" height="420" loading="lazy">
+<img src="../img/fx/shimmer.png" alt="The Shimmer’s window in Moody" width="220" height="416" loading="lazy">
 <div>
 <p>A big space whose tail is fed back into it at a higher pitch, so it rises and glows. Pads, slow guitars, endings.</p>
 <div class="hear" data-ab>
@@ -338,7 +346,7 @@
 
 <section class="fx" id="plate">
 <h3>Plate</h3>
-<img src="../img/fx/plate.png" alt="The Plate’s window in Moody" width="220" height="414" loading="lazy">
+<img src="../img/fx/plate.png" alt="The Plate’s window in Moody" width="220" height="364" loading="lazy">
 <div>
 <p>The studio’s steel plate: thick from the first moment, bright and smooth. For voices and snares.</p>
 <div class="hear" data-ab>
@@ -355,7 +363,7 @@
 <tr data-set="plate/predelay"><td>Pre-delay</td><td>A gap before the reverb starts.</td><td>0 to 250 ms</td><td>10 ms</td></tr>
 <tr data-set="plate/size"><td>Size</td><td>How big the plate is.</td><td>0 to 100 %</td><td>70 %</td></tr>
 <tr data-set="plate/damping"><td>Damping</td><td>How much sooner the highs die than the lows.</td><td>0 to 100 %</td><td>35 %</td></tr>
-<tr data-set="plate/bandwidth"><td>Bandwidth</td><td>Takes highs off before the plate.</td><td>1 to 20 kHz</td><td>12 kHz</td></tr>
+<tr data-set="plate/bandwidth"><td>Bandwidth</td><td>Takes highs off before the plate: the upper end of <em>Cuts</em>.</td><td>1 to 20 kHz</td><td>12 kHz</td></tr>
 <tr data-set="plate/modulation"><td>Modulation</td><td>Moves the tail slowly.</td><td>0 to 100 %</td><td>25 %</td></tr>
 <tr data-set="plate/low_cut"><td>Low cut</td><td>Takes the lows out of the effect, not out of the sound itself.</td><td>20 Hz (off) to 1 kHz</td><td>150 Hz</td></tr>
 <tr data-set="plate/width"><td>Width</td><td>How far it spreads between left and right.</td><td>0 to 100 %</td><td>100 %</td></tr>
@@ -369,7 +377,7 @@
 
 <section class="fx" id="spring">
 <h3>Spring</h3>
-<img src="../img/fx/spring.png" alt="The Spring’s window in Moody" width="220" height="338" loading="lazy">
+<img src="../img/fx/spring.png" alt="The Spring’s window in Moody" width="220" height="288" loading="lazy">
 <div>
 <p>The spring tank of a guitar amp, with its drip: the highs of each repeat arrive after the lows.</p>
 <div class="hear" data-ab>
@@ -397,7 +405,7 @@
 
 <section class="fx" id="gated">
 <h3>Gated reverb</h3>
-<img src="../img/fx/gated.png" alt="The Gated reverb’s window in Moody" width="220" height="420" loading="lazy">
+<img src="../img/fx/gated.png" alt="The Gated reverb’s window in Moody" width="220" height="344" loading="lazy">
 <div>
 <p>A big room that is cut off dead after every hit: the snare of the eighties.</p>
 <div class="hear" data-ab>
@@ -412,7 +420,7 @@
 <tbody>
 <tr data-set="gated/size"><td>Size</td><td>How big the room is.</td><td>0 to 100 %</td><td>90 %</td></tr>
 <tr data-set="gated/decay"><td>Decay</td><td>How long its tail would be if it were not cut.</td><td>0.5 to 10 s</td><td>3 s</td></tr>
-<tr data-set="gated/note"><td>Note</td><td>A note value for how long it stays open. Off: the length below.</td><td>Off, 1/32 to 1/1</td><td>Off</td></tr>
+<tr data-set="gated/note"><td>Note</td><td>A note value for how long it stays open. Off: its own length, below.</td><td>Off, 1/32 to 1/1</td><td>Off</td></tr>
 <tr data-set="gated/length"><td>Length</td><td>How long it stays open after a hit.</td><td>20 ms to 1 s</td><td>250 ms</td></tr>
 <tr data-set="gated/release"><td>Release</td><td>How fast it shuts.</td><td>1 to 200 ms</td><td>20 ms</td></tr>
 <tr data-set="gated/threshold"><td>Threshold</td><td>A hit louder than this opens it.</td><td>−60 to 0 dB</td><td>−30 dB</td></tr>
@@ -428,7 +436,7 @@
 
 <section class="fx" id="reverse">
 <h3>Reverse reverb</h3>
-<img src="../img/fx/reverse.png" alt="The Reverse reverb’s window in Moody" width="220" height="366" loading="lazy">
+<img src="../img/fx/reverse.png" alt="The Reverse reverb’s window in Moody" width="220" height="288" loading="lazy">
 <div>
 <p>Each note gets its tail backwards: it swells up and stops dead on the next beat. It can only follow the sound. For a swell that leads into a word, render the reverb on a copy and reverse that.</p>
 <div class="hear" data-ab>
@@ -441,7 +449,7 @@
 <table class="values">
 <thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
 <tbody>
-<tr data-set="reverse/note"><td>Note</td><td>A note value that follows the tempo. Off: the time or rate below is used.</td><td>Off, 1/32 to 1/1</td><td>Off</td></tr>
+<tr data-set="reverse/note"><td>Note</td><td>A note value that follows the tempo. Off: its own time or rate, below.</td><td>Off, 1/32 to 1/1</td><td>Off</td></tr>
 <tr data-set="reverse/length"><td>Length</td><td>How long a swell is.</td><td>50 ms to 2 s</td><td>500 ms</td></tr>
 <tr data-set="reverse/size"><td>Size</td><td>How blurred it is.</td><td>0 to 100 %</td><td>60 %</td></tr>
 <tr data-set="reverse/decay"><td>Decay</td><td>How steeply it rises: shorter is steeper.</td><td>0.2 to 10 s</td><td>1.5 s</td></tr>
@@ -457,7 +465,7 @@
 
 <section class="fx" id="convolution">
 <h3>Convolution</h3>
-<img src="../img/fx/convolution.png" alt="The Convolution’s window in Moody" width="220" height="366" loading="lazy">
+<img src="../img/fx/convolution.png" alt="The Convolution’s window in Moody" width="220" height="316" loading="lazy">
 <div>
 <p>Plays your sound through a recording of a space. It comes with a room, a hall, a church, a plate and a cabinet; for any other, drop an impulse response (a WAV file) on the picture, or click the picture to choose one.</p>
 <div class="hear" data-ab>
@@ -470,7 +478,7 @@
 <table class="values">
 <thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
 <tbody>
-<tr data-set="convolution/response"><td>Response</td><td>The space. <em>File</em> is the one you gave it.</td><td>Room, Hall, Church, Plate, Cabinet, File</td><td>Hall</td></tr>
+<tr data-set="convolution/response"><td>Response</td><td>The space. <em>File…</em> asks for one of your own.</td><td>Room, Hall, Church, Plate, Cabinet, File</td><td>Hall</td></tr>
 <tr data-set="convolution/length"><td>Length</td><td>How much of it is used, from its start.</td><td>10 to 100 %</td><td>100 %</td></tr>
 <tr data-set="convolution/stretch"><td>Stretch</td><td>Makes the same space smaller or larger.</td><td>50 to 150 %</td><td>100 %</td></tr>
 <tr data-set="convolution/predelay"><td>Pre-delay</td><td>A gap before the reverb starts.</td><td>0 to 250 ms</td><td>0 ms</td></tr>
@@ -486,7 +494,7 @@
 
 <section class="fx" id="cloud">
 <h3>Cloud</h3>
-<img src="../img/fx/cloud.png" alt="The Cloud’s window in Moody" width="196" height="420" loading="lazy">
+<img src="../img/fx/cloud.png" alt="The Cloud’s window in Moody" width="196" height="416" loading="lazy">
 <div>
 <p>Takes small grains out of the last seconds you played and scatters them, so a note turns into a haze of itself. The dots in the picture are the grains that sound now.</p>
 <div class="hear" data-ab>
@@ -519,7 +527,7 @@
 
 <section class="fx" id="delay">
 <h3>Delay</h3>
-<img src="../img/fx/delay.png" alt="The Delay’s window in Moody" width="220" height="420" loading="lazy">
+<img src="../img/fx/delay.png" alt="The Delay’s window in Moody" width="220" height="344" loading="lazy">
 <div>
 <p>Echoes in time with the song. A new time glides like tape instead of clicking.</p>
 <p><em>Duck</em> is the one to know: it keeps the echoes down while you sing and lets them up in the gaps.</p>
@@ -533,14 +541,14 @@
 <table class="values">
 <thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
 <tbody>
-<tr data-set="delay/note"><td>Note</td><td>A note value that follows the tempo. Off: the time or rate below is used.</td><td>Off, 1/32 to 1/1</td><td>1/8 D</td></tr>
+<tr data-set="delay/note"><td>Note</td><td>A note value that follows the tempo. Off: its own time or rate, below.</td><td>Off, 1/32 to 1/1</td><td>1/8 D</td></tr>
 <tr data-set="delay/time"><td>Time</td><td>The time between repeats.</td><td>1 ms to 4 s</td><td>375 ms</td></tr>
 <tr data-set="delay/feedback"><td>Feedback</td><td>How much of each repeat goes round again.</td><td>0 to 95 %</td><td>35 %</td></tr>
 <tr data-set="delay/mix"><td>Mix</td><td>How much of the effect against the sound as it came in.</td><td>0 to 100 %</td><td>25 %</td></tr>
 <tr data-set="delay/mode"><td>Mode</td><td><em>Ping-pong</em> bounces between left and right.</td><td>Stereo, Ping-pong, Mono</td><td>Stereo</td></tr>
 <tr data-set="delay/low_cut"><td>Low cut</td><td>Makes each repeat thinner than the last.</td><td>20 Hz (off) to 2 kHz</td><td>off</td></tr>
 <tr data-set="delay/high_cut"><td>High cut</td><td>Makes each repeat darker than the last.</td><td>1 kHz to 20 kHz (off)</td><td>6 kHz</td></tr>
-<tr data-set="delay/right"><td>Right</td><td>Gives the right side a time of its own.</td><td>Same, 1/32 to 1/1</td><td>Same</td></tr>
+<tr data-set="delay/right"><td>Right side</td><td>Gives the right side a time of its own.</td><td>Same, 1/32 to 1/1</td><td>Same</td></tr>
 <tr data-set="delay/duck"><td>Duck</td><td>Lowers the repeats while something is played.</td><td>0 to 100 %</td><td>0 %</td></tr>
 <tr data-set="delay/diffuse"><td>Diffuse</td><td>Blurs each repeat more than the last, toward a reverb.</td><td>0 to 100 %</td><td>0 %</td></tr>
 </tbody>
@@ -551,7 +559,7 @@
 
 <section class="fx" id="tape">
 <h3>Tape echo</h3>
-<img src="../img/fx/tape.png" alt="The Tape echo’s window in Moody" width="220" height="420" loading="lazy">
+<img src="../img/fx/tape.png" alt="The Tape echo’s window in Moody" width="220" height="372" loading="lazy">
 <div>
 <p>A loop of tape past three playback heads. It wobbles, dulls and saturates. Past 100 % feedback it grows into a roar that the tape holds; turn it back down and it calms.</p>
 <div class="hear" data-ab>
@@ -564,9 +572,9 @@
 <table class="values">
 <thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
 <tbody>
-<tr data-set="tape/note"><td>Note</td><td>A note value that follows the tempo. Off: the time or rate below is used.</td><td>Off, 1/32 to 1/1</td><td>1/4</td></tr>
+<tr data-set="tape/note"><td>Note</td><td>A note value that follows the tempo. Off: its own time or rate, below.</td><td>Off, 1/32 to 1/1</td><td>1/4</td></tr>
 <tr data-set="tape/time"><td>Time</td><td>The time to the last head.</td><td>1 ms to 4 s</td><td>500 ms</td></tr>
-<tr data-set="tape/heads"><td>Heads</td><td>Which of the three heads play.</td><td>1, 2, 3, 1 + 2, 1 + 3, 2 + 3, 1 + 2 + 3</td><td>1 + 3</td></tr>
+<tr data-set="tape/heads"><td>Heads</td><td>Which of the three heads play: a button each, and one at least.</td><td>1, 2, 3, 1 + 2, 1 + 3, 2 + 3, 1 + 2 + 3</td><td>1 + 3</td></tr>
 <tr data-set="tape/feedback"><td>Feedback</td><td>How much of each repeat goes round again.</td><td>0 to 120 %</td><td>45 %</td></tr>
 <tr data-set="tape/wow"><td>Wow</td><td>Slow wobble of the speed.</td><td>0 to 100 %</td><td>25 %</td></tr>
 <tr data-set="tape/flutter"><td>Flutter</td><td>Fast wobble.</td><td>0 to 100 %</td><td>20 %</td></tr>
@@ -582,7 +590,7 @@
 
 <section class="fx" id="pitch_delay">
 <h3>Pitch delay</h3>
-<img src="../img/fx/pitch_delay.png" alt="The Pitch delay’s window in Moody" width="220" height="366" loading="lazy">
+<img src="../img/fx/pitch_delay.png" alt="The Pitch delay’s window in Moody" width="220" height="288" loading="lazy">
 <div>
 <p>Every repeat is a step higher (or lower) than the one before, so an echo climbs away.</p>
 <div class="hear" data-ab>
@@ -595,7 +603,7 @@
 <table class="values">
 <thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
 <tbody>
-<tr data-set="pitch_delay/note"><td>Note</td><td>A note value that follows the tempo. Off: the time or rate below is used.</td><td>Off, 1/32 to 1/1</td><td>1/8</td></tr>
+<tr data-set="pitch_delay/note"><td>Note</td><td>A note value that follows the tempo. Off: its own time or rate, below.</td><td>Off, 1/32 to 1/1</td><td>1/8</td></tr>
 <tr data-set="pitch_delay/time"><td>Time</td><td>The time between repeats.</td><td>1 ms to 4 s</td><td>250 ms</td></tr>
 <tr data-set="pitch_delay/pitch"><td>Pitch</td><td>How far each repeat moves.</td><td>−12 st, −7 st, −5 st, +5 st, +7 st, +12 st</td><td>+12 st</td></tr>
 <tr data-set="pitch_delay/feedback"><td>Feedback</td><td>How much of each repeat goes round again.</td><td>0 to 95 %</td><td>55 %</td></tr>
@@ -611,7 +619,7 @@
 
 <section class="fx" id="reverse_delay">
 <h3>Reverse delay</h3>
-<img src="../img/fx/reverse_delay.png" alt="The Reverse delay’s window in Moody" width="220" height="366" loading="lazy">
+<img src="../img/fx/reverse_delay.png" alt="The Reverse delay’s window in Moody" width="220" height="288" loading="lazy">
 <div>
 <p>What you play comes back a beat later, backwards: a guitar line that breathes in.</p>
 <div class="hear" data-ab>
@@ -624,7 +632,7 @@
 <table class="values">
 <thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
 <tbody>
-<tr data-set="reverse_delay/note"><td>Note</td><td>A note value that follows the tempo. Off: the time or rate below is used.</td><td>Off, 1/32 to 1/1</td><td>1/4</td></tr>
+<tr data-set="reverse_delay/note"><td>Note</td><td>A note value that follows the tempo. Off: its own time or rate, below.</td><td>Off, 1/32 to 1/1</td><td>1/4</td></tr>
 <tr data-set="reverse_delay/time"><td>Time</td><td>How long each backwards slice is.</td><td>20 ms to 2 s</td><td>500 ms</td></tr>
 <tr data-set="reverse_delay/feedback"><td>Feedback</td><td>How much of each repeat goes round again.</td><td>0 to 95 %</td><td>40 %</td></tr>
 <tr data-set="reverse_delay/smooth"><td>Smooth</td><td>How softly each slice starts and ends.</td><td>5 to 50 %</td><td>25 %</td></tr>
@@ -640,7 +648,7 @@
 
 <section class="fx" id="multi_tap">
 <h3>Multi-tap</h3>
-<img src="../img/fx/multi_tap.png" alt="The Multi-tap’s window in Moody" width="220" height="410" loading="lazy">
+<img src="../img/fx/multi_tap.png" alt="The Multi-tap’s window in Moody" width="220" height="360" loading="lazy">
 <div>
 <p>A rhythm of echoes that you draw. Click a step in the picture to put a tap there and drag it up or down for its level; click it again to take it away. <kbd>⇧</kbd>-click moves a tap to the left, the right or the middle.</p>
 <div class="hear" data-ab>
@@ -671,7 +679,7 @@
 
 <section class="fx" id="granular_delay">
 <h3>Granular delay</h3>
-<img src="../img/fx/granular_delay.png" alt="The Granular delay’s window in Moody" width="220" height="382" loading="lazy">
+<img src="../img/fx/granular_delay.png" alt="The Granular delay’s window in Moody" width="220" height="332" loading="lazy">
 <div>
 <p>Repeats made of small grains, some an octave away, some backwards. It keeps the beat and glitters. Hollow dots in the picture play backwards.</p>
 <div class="hear" data-ab>
@@ -684,7 +692,7 @@
 <table class="values">
 <thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
 <tbody>
-<tr data-set="granular_delay/note"><td>Note</td><td>A note value that follows the tempo. Off: the time or rate below is used.</td><td>Off, 1/32 to 1/1</td><td>1/8 D</td></tr>
+<tr data-set="granular_delay/note"><td>Note</td><td>A note value that follows the tempo. Off: its own time or rate, below.</td><td>Off, 1/32 to 1/1</td><td>1/8 D</td></tr>
 <tr data-set="granular_delay/time"><td>Time</td><td>The time between repeats.</td><td>20 ms to 2 s</td><td>375 ms</td></tr>
 <tr data-set="granular_delay/grain"><td>Grain</td><td>How long each grain is.</td><td>10 to 250 ms</td><td>60 ms</td></tr>
 <tr data-set="granular_delay/scatter"><td>Scatter</td><td>How loosely they fall around the beat.</td><td>0 to 500 ms</td><td>90 ms</td></tr>
@@ -700,7 +708,7 @@
 
 <section class="fx" id="stutter">
 <h3>Stutter</h3>
-<img src="../img/fx/stutter.png" alt="The Stutter’s window in Moody" width="220" height="310" loading="lazy">
+<img src="../img/fx/stutter.png" alt="The Stutter’s window in Moody" width="220" height="288" loading="lazy">
 <div>
 <p>Switch <em>Hold</em> on and it catches the last bit of sound and repeats it until you let go. Meant to be automated: a stutter written into the bar before a chorus.</p>
 <div class="hear" data-ab>
@@ -729,7 +737,7 @@
 
 <section class="fx" id="chorus">
 <h3>Chorus</h3>
-<img src="../img/fx/chorus.png" alt="The Chorus’s window in Moody" width="220" height="366" loading="lazy">
+<img src="../img/fx/chorus.png" alt="The Chorus’s window in Moody" width="220" height="316" loading="lazy">
 <div>
 <p>One to three copies, each a little out of tune and time. It makes one guitar sound like more.</p>
 <div class="hear" data-ab>
@@ -742,7 +750,7 @@
 <table class="values">
 <thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
 <tbody>
-<tr data-set="chorus/note"><td>Note</td><td>A note value that follows the tempo. Off: the time or rate below is used.</td><td>Off, 1/32 to 1/1</td><td>Off</td></tr>
+<tr data-set="chorus/note"><td>Note</td><td>A note value that follows the tempo. Off: its own time or rate, below.</td><td>Off, 1/32 to 1/1</td><td>Off</td></tr>
 <tr data-set="chorus/rate"><td>Rate</td><td>How fast the copies move.</td><td>0.05 to 10 Hz</td><td>0.8 Hz</td></tr>
 <tr data-set="chorus/depth"><td>Depth</td><td>How far.</td><td>0 to 100 %</td><td>40 %</td></tr>
 <tr data-set="chorus/voices"><td>Voices</td><td>How many copies.</td><td>1, 2, 3</td><td>2</td></tr>
@@ -758,7 +766,7 @@
 
 <section class="fx" id="flanger">
 <h3>Flanger</h3>
-<img src="../img/fx/flanger.png" alt="The Flanger’s window in Moody" width="220" height="338" loading="lazy">
+<img src="../img/fx/flanger.png" alt="The Flanger’s window in Moody" width="220" height="288" loading="lazy">
 <div>
 <p>The jet: a copy a few milliseconds late, sweeping. Negative feedback sounds hollow, positive rings.</p>
 <div class="hear" data-ab>
@@ -771,10 +779,10 @@
 <table class="values">
 <thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
 <tbody>
-<tr data-set="flanger/note"><td>Note</td><td>A note value that follows the tempo. Off: the time or rate below is used.</td><td>Off, 1/32 to 1/1</td><td>Off</td></tr>
+<tr data-set="flanger/note"><td>Note</td><td>A note value that follows the tempo. Off: its own time or rate, below.</td><td>Off, 1/32 to 1/1</td><td>Off</td></tr>
 <tr data-set="flanger/rate"><td>Rate</td><td>How fast it sweeps.</td><td>0.02 to 5 Hz</td><td>0.25 Hz</td></tr>
 <tr data-set="flanger/depth"><td>Depth</td><td>How far.</td><td>0 to 100 %</td><td>70 %</td></tr>
-<tr data-set="flanger/manual"><td>Manual</td><td>Where the sweep sits.</td><td>0.3 to 10 ms</td><td>2 ms</td></tr>
+<tr data-set="flanger/manual"><td>Delay</td><td>Where the sweep sits.</td><td>0.3 to 10 ms</td><td>2 ms</td></tr>
 <tr data-set="flanger/feedback"><td>Feedback</td><td>How strongly it rings, or hollows out under 0.</td><td>−95 to 95 %</td><td>60 %</td></tr>
 <tr data-set="flanger/width"><td>Width</td><td>How far the two sides sweep apart.</td><td>0 to 100 %</td><td>100 %</td></tr>
 <tr data-set="flanger/mix"><td>Mix</td><td>How much of the effect against the sound as it came in.</td><td>0 to 100 %</td><td>50 %</td></tr>
@@ -786,7 +794,7 @@
 
 <section class="fx" id="phaser">
 <h3>Phaser</h3>
-<img src="../img/fx/phaser.png" alt="The Phaser’s window in Moody" width="220" height="366" loading="lazy">
+<img src="../img/fx/phaser.png" alt="The Phaser’s window in Moody" width="220" height="316" loading="lazy">
 <div>
 <p>Softer than the flanger: notches that wander through the sound. More stages make more notches.</p>
 <div class="hear" data-ab>
@@ -799,7 +807,7 @@
 <table class="values">
 <thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
 <tbody>
-<tr data-set="phaser/note"><td>Note</td><td>A note value that follows the tempo. Off: the time or rate below is used.</td><td>Off, 1/32 to 1/1</td><td>Off</td></tr>
+<tr data-set="phaser/note"><td>Note</td><td>A note value that follows the tempo. Off: its own time or rate, below.</td><td>Off, 1/32 to 1/1</td><td>Off</td></tr>
 <tr data-set="phaser/rate"><td>Rate</td><td>How fast it sweeps.</td><td>0.02 to 10 Hz</td><td>0.5 Hz</td></tr>
 <tr data-set="phaser/depth"><td>Depth</td><td>How far.</td><td>0 to 100 %</td><td>80 %</td></tr>
 <tr data-set="phaser/stages"><td>Stages</td><td>Two for every notch.</td><td>2, 4, 6, 8, 10, 12</td><td>4</td></tr>
@@ -815,7 +823,7 @@
 
 <section class="fx" id="vibrato">
 <h3>Vibrato</h3>
-<img src="../img/fx/vibrato.png" alt="The Vibrato’s window in Moody" width="220" height="310" loading="lazy">
+<img src="../img/fx/vibrato.png" alt="The Vibrato’s window in Moody" width="220" height="260" loading="lazy">
 <div>
 <p>The pitch itself goes up and down. <em>Rise</em> waits for the note to settle first, as a singer does.</p>
 <div class="hear" data-ab>
@@ -828,7 +836,7 @@
 <table class="values">
 <thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
 <tbody>
-<tr data-set="vibrato/note"><td>Note</td><td>A note value that follows the tempo. Off: the time or rate below is used.</td><td>Off, 1/32 to 1/1</td><td>Off</td></tr>
+<tr data-set="vibrato/note"><td>Note</td><td>A note value that follows the tempo. Off: its own time or rate, below.</td><td>Off, 1/32 to 1/1</td><td>Off</td></tr>
 <tr data-set="vibrato/rate"><td>Rate</td><td>How fast.</td><td>0.1 to 12 Hz</td><td>5.5 Hz</td></tr>
 <tr data-set="vibrato/depth"><td>Depth</td><td>How far: 100 % is a semitone either way.</td><td>0 to 100 %</td><td>30 %</td></tr>
 <tr data-set="vibrato/shape"><td>Shape</td><td>Round, or straight up and down.</td><td>Sine, Triangle</td><td>Sine</td></tr>
@@ -842,7 +850,7 @@
 
 <section class="fx" id="tremolo">
 <h3>Tremolo</h3>
-<img src="../img/fx/tremolo.png" alt="The Tremolo’s window in Moody" width="220" height="310" loading="lazy">
+<img src="../img/fx/tremolo.png" alt="The Tremolo’s window in Moody" width="220" height="260" loading="lazy">
 <div>
 <p>The level goes up and down. <em>Harmonic</em> makes the lows and the highs take turns, as the old brown amps did; <em>Pan</em> goes from side to side. On a note value it lands on the beat wherever you start playing.</p>
 <div class="hear" data-ab>
@@ -855,7 +863,7 @@
 <table class="values">
 <thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
 <tbody>
-<tr data-set="tremolo/note"><td>Note</td><td>A note value that follows the tempo. Off: the time or rate below is used.</td><td>Off, 1/32 to 1/1</td><td>1/8</td></tr>
+<tr data-set="tremolo/note"><td>Note</td><td>A note value that follows the tempo. Off: its own time or rate, below.</td><td>Off, 1/32 to 1/1</td><td>1/8</td></tr>
 <tr data-set="tremolo/rate"><td>Rate</td><td>How fast.</td><td>0.1 to 20 Hz</td><td>4 Hz</td></tr>
 <tr data-set="tremolo/depth"><td>Depth</td><td>How far down it goes.</td><td>0 to 100 %</td><td>70 %</td></tr>
 <tr data-set="tremolo/shape"><td>Shape</td><td>Round, straight, or on and off.</td><td>Sine, Triangle, Square</td><td>Sine</td></tr>
@@ -871,7 +879,7 @@
 
 <section class="fx" id="amp">
 <h3>Amp</h3>
-<img src="../img/fx/amp.png" alt="The Amp’s window in Moody" width="220" height="374" loading="lazy">
+<img src="../img/fx/amp.png" alt="The Amp’s window in Moody" width="220" height="352" loading="lazy">
 <div>
 <p>Four amps of Moody’s own: <em>Clean</em>, <em>Crunch</em>, <em>Lead</em> and <em>Bass</em>. It can also play a capture of a real one: drop a <code>.nam</code> file (Neural Amp Modeler; people share thousands of them) on the picture, or click the picture to choose one.</p>
 <p>An amp alone is harsh. Put a <a href="#cab">Cab</a> after it, unless the capture already has one in it.</p>
@@ -885,7 +893,7 @@
 <table class="values">
 <thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
 <tbody>
-<tr data-set="amp/model"><td>Model</td><td>Which amp. <em>Capture</em> is the file you gave it.</td><td>Moody Clean, Moody Crunch, Moody Lead, Moody Bass, Capture</td><td>Moody Crunch</td></tr>
+<tr data-set="amp/model"><td>Model</td><td>Which amp. <em>Capture…</em> asks for a file.</td><td>Moody Clean, Moody Crunch, Moody Lead, Moody Bass, Capture</td><td>Moody Crunch</td></tr>
 <tr data-set="amp/gain"><td>Gain</td><td>How hard it is driven.</td><td>0 to 100 %</td><td>55 %</td></tr>
 <tr data-set="amp/bass"><td>Bass</td><td>The amp’s bass knob.</td><td>0 to 100 %</td><td>50 %</td></tr>
 <tr data-set="amp/mid"><td>Mid</td><td>Its mid knob.</td><td>0 to 100 %</td><td>60 %</td></tr>
@@ -901,7 +909,7 @@
 
 <section class="fx" id="cab">
 <h3>Cab</h3>
-<img src="../img/fx/cab.png" alt="The Cab’s window in Moody" width="220" height="318" loading="lazy">
+<img src="../img/fx/cab.png" alt="The Cab’s window in Moody" width="220" height="268" loading="lazy">
 <div>
 <p>The speaker and the microphone in front of it, two at once and blended. Drop an impulse response (a WAV file) on the picture to use it as A. It adds no delay while you play.</p>
 <div class="hear" data-ab>
@@ -914,8 +922,8 @@
 <table class="values">
 <thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
 <tbody>
-<tr data-set="cab/response_a"><td>Response A</td><td>The first cab. <em>File</em> is the one you gave it.</td><td>1×12 open, 2×12 open, 4×12 closed, 2×10 tweed, File</td><td>2×12 open</td></tr>
-<tr data-set="cab/response_b"><td>Response B</td><td>The second.</td><td>1×12 open, 2×12 open, 4×12 closed, 2×10 tweed, File</td><td>4×12 closed</td></tr>
+<tr data-set="cab/response_a"><td>Cab A</td><td>The first cab. <em>File…</em> asks for one of your own.</td><td>1×12 open, 2×12 open, 4×12 closed, 2×10 tweed, File</td><td>2×12 open</td></tr>
+<tr data-set="cab/response_b"><td>Cab B</td><td>The second.</td><td>1×12 open, 2×12 open, 4×12 closed, 2×10 tweed, File</td><td>4×12 closed</td></tr>
 <tr data-set="cab/blend"><td>Blend</td><td>From only A to only B.</td><td>0 to 100 %</td><td>30 %</td></tr>
 <tr data-set="cab/low_cut"><td>Low cut</td><td>Takes out the boom.</td><td>20 Hz (off) to 500 Hz</td><td>80 Hz</td></tr>
 <tr data-set="cab/high_cut"><td>High cut</td><td>Takes out the fizz.</td><td>2 kHz to 20 kHz (off)</td><td>7 kHz</td></tr>
@@ -928,7 +936,7 @@
 
 <section class="fx" id="wah">
 <h3>Wah</h3>
-<img src="../img/fx/wah.png" alt="The Wah’s window in Moody" width="220" height="366" loading="lazy">
+<img src="../img/fx/wah.png" alt="The Wah’s window in Moody" width="220" height="288" loading="lazy">
 <div>
 <p>A peak that sweeps through the mids. <em>Pedal</em> puts it where the row says, to automate or tie to a foot pedal on a <a href="#board">Pedal board</a>; <em>Auto</em> opens it with how hard you pick; <em>Note</em> sweeps it on the beat.</p>
 <div class="hear" data-ab>
@@ -947,7 +955,7 @@
 <tr data-set="wah/peak"><td>Peak</td><td>How sharp the peak is.</td><td>1 to 15</td><td>8</td></tr>
 <tr data-set="wah/sense"><td>Sense</td><td>How much your picking opens it, in Auto.</td><td>0 to 100 %</td><td>50 %</td></tr>
 <tr data-set="wah/speed"><td>Speed</td><td>How quickly it follows your picking, in Auto.</td><td>5 ms to 1 s</td><td>120 ms</td></tr>
-<tr data-set="wah/note"><td>Note</td><td>How long a sweep takes, in Note.</td><td>Off, 1/32 to 1/1</td><td>1/4</td></tr>
+<tr data-set="wah/note"><td>Sweep</td><td>How long a sweep takes, in Note.</td><td>Off, 1/32 to 1/1</td><td>1/4</td></tr>
 <tr data-set="wah/mix"><td>Mix</td><td>How much of the effect against the sound as it came in.</td><td>0 to 100 %</td><td>100 %</td></tr>
 </tbody>
 </table>
@@ -957,9 +965,9 @@
 
 <section class="fx" id="octaver">
 <h3>Octaver</h3>
-<img src="../img/fx/octaver.png" alt="The Octaver’s window in Moody" width="220" height="310" loading="lazy">
+<img src="../img/fx/octaver.png" alt="The Octaver’s window in Moody" width="220" height="288" loading="lazy">
 <div>
-<p>Adds the note one and two octaves down and one up. <em>Analog</em> follows single notes and is as quick as you are; <em>Poly</em> takes chords.</p>
+<p>Adds the note one and two octaves down and one up. <em>One note</em> follows single notes and is as quick as you are; <em>Chords</em> takes chords.</p>
 <div class="hear" data-ab>
 <audio controls preload="none" src="../audio/riff.mp3" title="Without"></audio>
 <audio controls preload="none" src="../audio/octaver.mp3" title="With"></audio>
@@ -975,7 +983,7 @@
 <tr data-set="octaver/dry"><td>Dry</td><td>The sound as it came in.</td><td>0 to 100 %</td><td>100 %</td></tr>
 <tr data-set="octaver/up_1"><td>Up 1</td><td>One octave up.</td><td>0 to 100 %</td><td>0 %</td></tr>
 <tr data-set="octaver/tone"><td>Tone</td><td>How bright the low octaves are.</td><td>200 Hz to 5 kHz</td><td>1.5 kHz</td></tr>
-<tr data-set="octaver/mode"><td>Mode</td><td>Single notes, or chords.</td><td>Analog, Poly</td><td>Analog</td></tr>
+<tr data-set="octaver/mode"><td>Plays</td><td>Single notes, or chords.</td><td>One note, Chords</td><td>One note</td></tr>
 </tbody>
 </table>
 </details>
@@ -984,7 +992,7 @@
 
 <section class="fx" id="synth">
 <h3>Synth</h3>
-<img src="../img/fx/synth.png" alt="The Synth’s window in Moody" width="220" height="394" loading="lazy">
+<img src="../img/fx/synth.png" alt="The Synth’s window in Moody" width="220" height="372" loading="lazy">
 <div>
 <p>Hears which note you play and plays it on a synth. One note at a time. It has to hear a note before it can play it, so it is a few hundredths of a second late, as every guitar synth is.</p>
 <div class="hear" data-ab>
@@ -1050,7 +1058,7 @@
 
 <section class="fx" id="utility">
 <h3>Utility</h3>
-<img src="../img/fx/utility.png" alt="The Utility’s window in Moody" width="196" height="196" loading="lazy">
+<img src="../img/fx/utility.png" alt="The Utility’s window in Moody" width="196" height="146" loading="lazy">
 <div>
 <p>Gain, width, mono, and polarity per side. For a track that is too quiet for its compressor, or a pair of microphones that work against each other.</p>
 <details>
@@ -1071,7 +1079,7 @@
 
 <section class="fx" id="tuner">
 <h3>Tuner</h3>
-<img src="../img/fx/tuner.png" alt="The Tuner’s window in Moody" width="236" height="230" loading="lazy">
+<img src="../img/fx/tuner.png" alt="The Tuner’s window in Moody" width="236" height="208" loading="lazy">
 <div>
 <p>Shows the note and how far off it is, green within 3 cents. It hears down to the low B of a five-string bass.</p>
 <details>
@@ -1089,7 +1097,7 @@
 
 <section class="fx" id="analyser">
 <h3>Analyser</h3>
-<img src="../img/fx/analyser.png" alt="The Analyser’s window in Moody" width="360" height="400" loading="lazy">
+<img src="../img/fx/analyser.png" alt="The Analyser’s window in Moody" width="360" height="420" loading="lazy">
 <div>
 <p>The spectrum of what plays. The sound passes untouched. Click the picture to let go of the peaks it holds.</p>
 <details>
@@ -1108,7 +1116,7 @@
 
 <section class="fx" id="loudness">
 <h3>Loudness</h3>
-<img src="../img/fx/loudness.png" alt="The Loudness’s window in Moody" width="236" height="420" loading="lazy">
+<img src="../img/fx/loudness.png" alt="The Loudness’s window in Moody" width="236" height="440" loading="lazy">
 <div>
 <p>Measures loudness as streaming services do (LUFS), with the range and the true peak. Put it last on the master and play the whole song: it starts again each time you start playing or move the playhead. It has nothing to set.</p>
 </div>
@@ -1117,5 +1125,6 @@
 </main>
 </div>
 <script src="hear.js"></script>
+<script src="try.js"></script>
 </body>
 </html>

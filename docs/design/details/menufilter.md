@@ -26,6 +26,6 @@ states are in `window-layout/mock/29-menufilter.js`.
   `shown_lines`, `context_filter_input`, `draw_found`; `SEARCH` is the line that opens the palette
   (`open_palette_with` in `palette.rs`).
 - `crates/moody-ui/src/commands.rs`: `fuzzy_at` (the score and where the letters were found).
-- `crates/moody-ui/src/kit/menu.rs`: `query` (the filter, in `value::filter`'s box), `found` (a line with its
+- `crates/moody-draw/src/kit/menu.rs`: `query` (the filter, in `value::filter`'s box), `found` (a line with its
   submenu's name and the matched letters), `QUERY_H`, `WITHIN`; a row on the kit's sheet.
 - Tests: `tests/it/window/menus.rs`, the four from `typing_in_an_open_menu_filters_it…`.

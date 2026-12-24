@@ -31,7 +31,7 @@ pub const PARAMS: &[ParamDesc] = &[
     ParamDesc::new(PEAK, "peak", "Peak", 1.0, 15.0, 8.0, Unit::Q),
     ParamDesc::new(SENSE, "sense", "Sense", 0.0, 100.0, 50.0, Unit::Percent),
     ParamDesc::new(SPEED, "speed", "Speed", 5.0, 1000.0, 120.0, Unit::Ms),
-    ParamDesc::new(NOTE, "note", "Note", 1.0, 12.0, 9.0, Unit::Choice(NOTES)),
+    ParamDesc::new(NOTE, "note", "Sweep", 1.0, 12.0, 9.0, Unit::Choice(NOTES)),
     ParamDesc::new(MIX, "mix", "Mix", 0.0, 100.0, 100.0, Unit::Percent),
 ];
 

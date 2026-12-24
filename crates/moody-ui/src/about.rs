@@ -571,3 +571,14 @@ fn about_key(window: &mut AboutWindow, key: Key, modifiers: Modifiers) -> bool {
 fn on_row(layout: &AboutLayout, p: Pos2) -> Option<usize> {
     layout.rows.iter().find(|(rect, _)| layout.list.contains(p) && rect.contains(p)).map(|(_, n)| *n)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_about_window_holds_the_licence_the_faces_ask_to_go_with_them() {
+        // The kit's bold and italic faces come with egui's own Light; were egui to drop it,
+        // the faces would still need it.
+        let notices = super::notices();
+        assert!(notices.licences.iter().any(|l| l.id == "Ubuntu-font-1.0" && l.text.contains("UBUNTU FONT LICENCE")));
+    }
+}

@@ -65,7 +65,9 @@ Revisit only if the M0 spikes fail.
 | `moody-report` | Crash reports for Sentry: a panic, or on macOS the system's report of a crash, kept on disk with the end of the log, the home folder written `~`; sent only when the person chooses Help → Send the crash report | log |
 | `moody-api` | JSON-RPC server over a local socket; MCP server on top of it | core, assistant |
 | `moody-script` | Lua runtime bound to the action registry | core |
-| `moody-ui` | Windows, timeline, mixer, editors, palette, theming | core |
+| `moody-draw` | What the window draws with no system behind it: the kit of components, the theme, the built-ins' pictures and panel (`fxview::panel`). Reads no file and starts no thread, so it builds for the web too (`wasm32-unknown-unknown`) | dsp, model |
+| `moody-web` | A built-in's panel and sound on a web page: moody-draw's panel drawn by the page with WebGL, the effect in an AudioWorklet, through a plain C ABI (`tools/web.sh`, the page in `crates/moody-web/page`) | draw, dsp |
+| `moody-ui` | Windows, timeline, mixer, editors, palette; reading themes from disk | core, draw |
 | `moody` | The binary: `moody` (GUI), `moody render`, `moody run`, `moody mcp` | all |
 
 `moody-core` + `moody-engine` run with no window. Everything is tested headless against a

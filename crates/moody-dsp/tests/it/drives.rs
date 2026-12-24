@@ -146,3 +146,19 @@ fn a_starved_fuzz_lets_the_quiet_end_of_a_note_drop_out() {
         rms_db(&full[4800..])
     );
 }
+
+#[test]
+fn clean_under_the_distortion_and_the_fuzz_is_the_sound_as_it_came_in_and_nothing_at_none() {
+    for kind in ["distortion", "fuzz"] {
+        let sound = sine(220.0, 0.25, 0.25);
+        let with = |clean: Option<f64>| {
+            let set: Vec<(&str, f64)> = clean.iter().map(|c| ("clean", *c)).collect();
+            play(make(kind, &set).as_mut(), &sound)
+        };
+        let (without, none, half) = (with(None), with(Some(0.0)), with(Some(50.0)));
+        assert_eq!(without, none, "{kind}: off is what it was, bit for bit");
+        for ((half, none), dry) in half.iter().zip(&none).zip(&sound) {
+            assert!((half - none - 0.5 * dry).abs() < 1e-6, "{kind}");
+        }
+    }
+}

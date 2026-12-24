@@ -31,7 +31,7 @@ fade out…* asks for it as typed text. Mock part `window-layout/mock/41-fades.j
   `fades_seen` is what the waveform (`timeline/wave.rs`), the fade curves and the crossfades are drawn with.
 - `context.rs`: `Target::Fade`, the lists `ITEM`, `TAKE_ITEM` and `CROSSFADE`, and `clear`, the row a fade's menu
   stands under, or over where the window ends.
-- `kit/menu.rs`: `curved`, a line with the picture of a curve. `timeline/fades.rs`: `draw_fade_label`.
+- `moody-draw/src/kit/menu.rs`: `curved` and `shape_title` (the names, which the kit's sheet shows too), a line with the picture of a curve. `timeline/fades.rs`: `draw_fade_label`.
 - `gestures/overlays.rs`: `ON_FADE`; `timeline/zones.rs`: `fade_at`. A MIDI item has no fades: its corners give the
   item's menu.
 - `tests/it/window/fades.rs`.

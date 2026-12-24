@@ -27,7 +27,7 @@ pub const PARAMS: &[ParamDesc] = &[
     ParamDesc::new(NOTE, "note", "Note", 0.0, 12.0, 0.0, Unit::Choice(NOTES)),
     ParamDesc::new(RATE, "rate", "Rate", 0.02, 5.0, 0.25, Unit::Hz),
     ParamDesc::new(DEPTH, "depth", "Depth", 0.0, 100.0, 70.0, Unit::Percent),
-    ParamDesc::new(MANUAL, "manual", "Manual", 0.3, 10.0, 2.0, Unit::Ms),
+    ParamDesc::new(MANUAL, "manual", "Delay", 0.3, 10.0, 2.0, Unit::Ms),
     ParamDesc::new(FEEDBACK, "feedback", "Feedback", -95.0, 95.0, 60.0, Unit::Percent),
     ParamDesc::new(WIDTH, "width", "Width", 0.0, 100.0, 100.0, Unit::Percent),
     ParamDesc::new(MIX, "mix", "Mix", 0.0, 100.0, 50.0, Unit::Percent),

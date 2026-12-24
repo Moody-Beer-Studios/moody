@@ -176,6 +176,16 @@ main td:nth-child(2) > code { white-space: nowrap; }
 .docs .hear button[aria-pressed="true"] { border-color: var(--amber); }
 .docs .hear button[aria-pressed="true"]::before { background: var(--amber); clip-path: polygon(0 0, 35% 0, 35% 100%, 65% 100%, 65% 0, 100% 0, 100% 100%, 0 100%); }
 
+/* An effect's own window, live over its picture once drawn (docs/try.js). */
+.docs .fx > .picture { margin: 0; position: relative; align-self: start; }
+.docs .fx > .picture > img { display: block; width: 100%; border-radius: 6px; border: 1px solid var(--line); }
+.docs .fx > .picture > canvas.live {
+  position: absolute; top: 0; left: 0; border-radius: 6px; touch-action: none;
+  outline: 1px solid var(--line); outline-offset: -1px; visibility: hidden;
+}
+.docs .fx > .picture.drawn > canvas.live { visibility: visible; }
+.docs .fx > .picture.drawn > img { visibility: hidden; }
+
 .docs details { margin: 1rem 0; }
 .docs summary { cursor: pointer; color: var(--haze); padding: 0.3rem 0; }
 .docs summary:hover { color: var(--mist); }
@@ -185,7 +195,7 @@ main td:nth-child(2) > code { white-space: nowrap; }
 
 @media (max-width: 40rem) {
   .docs .fx { grid-template-columns: minmax(0, 1fr); }
-  .docs .fx:not(.wide) > img { width: 220px; }
+  .docs .fx:not(.wide) > img, .docs .fx:not(.wide) > .picture { width: 220px; }
   .docs .fx > div { margin-top: 1rem; }
   .docs main .index p { display: block; }
   .docs main .index span { display: block; }

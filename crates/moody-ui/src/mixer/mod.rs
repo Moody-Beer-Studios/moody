@@ -8,6 +8,7 @@ use crate::app::App;
 use crate::context::Target;
 use crate::field::{TextField, Typed};
 use crate::fxview;
+use crate::fxview::pair::{End, Pair};
 use crate::kit::State;
 use crate::palette::Choice;
 pub(crate) use crate::panel::LOWER_H;
@@ -84,11 +85,7 @@ const BAND_RULE: f32 = 0.6;
 /// How long the wheel rests before a Q it set is one step.
 const WHEEL_REST: f64 = 0.4;
 
-/// The level a fader at its foot sets: silence, shown as −∞ (the law is the document's, so
-/// that automation moves along it too).
-pub(crate) const FLOOR_DB: f64 = moody_model::FADER_FLOOR_DB;
-pub(crate) const TOP_DB: f64 = moody_model::FADER_TOP_DB;
-pub use moody_model::{fader_db, fader_pos};
+pub use moody_draw::levels::{FLOOR_DB, TOP_DB, db_text, fader_db, fader_pos, pan_text};
 
 /// The actions the mixer runs from a gesture rather than from a menu line: with
 /// `menu::IN_PLACE`, how it is known that nothing is out of reach.
@@ -118,11 +115,6 @@ pub(crate) const GESTURES: &[&str] = &[
     "board.tie_midi",
 ];
 
-/// A level as the strips show it.
-pub(crate) fn db_text(db: f64) -> String {
-    if db <= FLOOR_DB + 1e-6 { "−∞".into() } else { moody_dsp::fx::db_text(db) }
-}
-
 /// A level as typed: a number of dB ("-3", "−3,5 dB"), or "-inf" / "−∞" for silence.
 pub(crate) fn parse_level(text: &str) -> Option<f64> {
     let text = text.trim().trim_end_matches("dB").trim_end_matches("db").trim().replace('−', "-").replace(',', ".");
@@ -131,14 +123,6 @@ pub(crate) fn parse_level(text: &str) -> Option<f64> {
     }
     let db: f64 = text.parse().ok()?;
     db.is_finite().then(|| db.clamp(FLOOR_DB, 24.0))
-}
-
-pub(crate) fn pan_text(pan: f64) -> String {
-    match (pan * 100.0).round() as i64 {
-        0 => "C".into(),
-        n if n < 0 => format!("L{}", -n),
-        n => format!("R{n}"),
-    }
 }
 
 /// What a slot is called on its strip. The one place that looks at what kind of fx it is,
@@ -226,8 +210,17 @@ fn value_of<'a>(descs: &'a [ParamDesc], values: &'a BTreeMap<String, f64>) -> im
     move |id| descs.iter().find(|d| d.id == id).map_or(0.0, |d| values.get(d.name).copied().unwrap_or(d.default))
 }
 
+/// What `desc` of the fx in `slot` is set to: of a pedal board, one of its nodes' too.
+pub(crate) fn set_value(slot: &FxSlot, desc: &ParamDesc) -> Option<f64> {
+    if moody_core::board::is_board(slot) {
+        return moody_core::board::value(slot, desc.name).map(|(_, v)| v);
+    }
+    let (_, values) = slot_params(slot)?;
+    Some(values.get(desc.name).copied().unwrap_or(desc.default))
+}
+
 /// The bands of the EQ in `slot`, as it is set.
-fn eq_bands(slot: &FxSlot) -> Option<[eq::BandSettings; eq::BANDS]> {
+pub(crate) fn eq_bands(slot: &FxSlot) -> Option<[eq::BandSettings; eq::BANDS]> {
     match builtin_name(slot) {
         Some("eq") => slot_params(slot).map(|(descs, values)| eq::settings(value_of(descs, values))),
         _ => None,
@@ -308,6 +301,8 @@ pub struct ParamsLayout {
     pub rect: Rect,
     /// A built-in's picture of itself, above its rows.
     pub view: Option<Rect>,
+    /// Freeze or Hold, under the picture: the value it switches.
+    pub big: Option<(&'static str, Rect)>,
     /// A built-in's: a row per parameter in sight, by the name it is stored under, within
     /// `list`, with the headings of its groups.
     pub rows: Vec<(&'static str, Rect)>,
@@ -333,6 +328,8 @@ pub struct ParamsLayout {
     /// column's head, or by a board's selected node. A window's is in its bar.
     pub version: Option<Rect>,
     pub node: u32,
+    /// An EQ's: what is under its curve, of the band held. Its rows are that band's values.
+    pub eq: Option<crate::fxview::eqface::EqFace>,
     /// A Drum machine's: the buttons of its selected pad, over its rows.
     pub pad_tools: Vec<(PadTool, Rect)>,
     /// The selected pad's picture of its sound, under its buttons.
@@ -349,6 +346,28 @@ impl ParamsLayout {
             Some(_) => crate::versionlist::At::Node(self.node),
             None => crate::versionlist::At::Column,
         }
+    }
+
+    /// Whether two values may share a row. Not on a pedal board: each of its values can be
+    /// put on its face and played by MIDI by its own row.
+    pub(crate) fn pairs(&self) -> bool {
+        self.board.is_none() && self.open_board.is_none()
+    }
+
+    pub(crate) fn pair_of(&self, descs: &[ParamDesc], name: &str) -> Option<Pair> {
+        self.pairs().then(|| Pair::of(descs, name)).flatten()
+    }
+
+    /// The switches in the row of `desc` of `builtin`. A pedal board has a row for each value.
+    pub(crate) fn switches_of(&self, builtin: &str, desc: &ParamDesc) -> Option<fxview::rows::Switches> {
+        self.pairs().then(|| fxview::rows::switches(builtin, desc)).flatten()
+    }
+
+    /// The field `desc` is typed in, in its row or in the row it shares.
+    pub(crate) fn value_field(&self, desc: &ParamDesc) -> Option<Rect> {
+        let own = self.rows.iter().find(|(n, _)| *n == desc.name);
+        let shared = || self.rows.iter().find(|(n, _)| crate::fxview::pair::holds(n, desc.name));
+        own.or_else(shared).map(|(_, r)| crate::kit::param::value_rect(*r))
     }
 }
 
@@ -488,15 +507,37 @@ pub(crate) enum MixPress {
         span: f32,
         on_value: bool,
     },
+    /// A value dragged in the built-in's picture in `view`.
+    Grip {
+        fx: FxId,
+        desc: ParamDesc,
+        view: Rect,
+        at: Pos2,
+        orig: f64,
+    },
+    /// A bar with two ends: the end dragged, or both, and where they stood.
+    Cuts {
+        fx: FxId,
+        low: ParamDesc,
+        high: Option<ParamDesc>,
+        end: End,
+        at: f32,
+        orig: (f64, f64),
+        span: f32,
+        /// The end a click there lets be typed.
+        typed: Option<End>,
+    },
     /// An EQ band's handle: dragged it sets frequency and gain, or with ⌥ its Q up and
-    /// down, as one step. `orig` is its frequency, gain and Q when pressed.
+    /// down, as one step. `orig` is the band when pressed.
     EqBand {
         fx: FxId,
         band: usize,
         at: Pos2,
-        orig: (f64, f64, f64),
+        orig: eq::BandSettings,
         plot: fxview::Plot,
     },
+    /// The press that opened a choice's list, still held (`choicelist.rs`).
+    Choosing,
     /// A key of a Piano's face, held down until let go; a drag plays the keys it passes.
     PianoKey {
         fx: FxId,
@@ -668,6 +709,8 @@ pub(crate) struct Mixer {
     pub(crate) board_sel: HashMap<FxId, u32>,
     /// The pad each Drum machine shows the values of, from 0.
     pub(crate) pad_sel: HashMap<FxId, usize>,
+    /// The band each EQ shows the values of, from 0: the one last held.
+    pub(crate) eq_held: HashMap<FxId, usize>,
     /// The keys of the pads clicked, last 32, as the Editor keeps the notes it sounded.
     pub(crate) played: Vec<u8>,
     /// The Piano whose face was played last and its track, which hears Moody's own port
@@ -732,6 +775,7 @@ impl Default for Mixer {
             monitor_scroll: 0.0,
             board_sel: HashMap::new(),
             pad_sel: HashMap::new(),
+            eq_held: HashMap::new(),
             played: Vec::new(),
             piano_face: None,
             pad_routed: None,
@@ -970,6 +1014,24 @@ impl App {
             return Some((node, params.node));
         }
         Some((slot, 0))
+    }
+
+    /// Asks for the file that `param` of `fx`, of a node where it is a pedal board, plays.
+    /// Whether it has one already.
+    pub(crate) fn ask_fx_file(&mut self, fx: FxId, param: &str) -> bool {
+        let Some((_, slot)) = self.find_fx(fx) else { return false };
+        let node = match moody_core::board::is_board(&slot) {
+            true => match moody_model::board::Board::parse_key(param) {
+                moody_model::board::ValueKey::Node(id, _) => id,
+                moody_model::board::ValueKey::Own(_) => return false,
+            },
+            false => 0,
+        };
+        let own = if node == 0 { Some(slot) } else { slot.board().node(node).map(|n| slot.node_slot(n)) };
+        let Some(own) = own else { return false };
+        let amp = builtin_name(&own) == Some("amp");
+        self.choose_fx_file(fx, node, if amp { crate::gestures::mixer::AMP } else { crate::gestures::mixer::CAB });
+        own.file.is_some()
     }
 
     /// Opens the system's chooser for the file the convolution, cab or amp `fx` (its node

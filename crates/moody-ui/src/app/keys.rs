@@ -290,6 +290,7 @@ impl App {
         let news = self.update_news_open();
         if !news {
             self.version_list_keys(&mut events);
+            self.choice_list_keys(&mut events);
         }
         if news {
             self.held.clear();

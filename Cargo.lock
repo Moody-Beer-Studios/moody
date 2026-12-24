@@ -2558,6 +2558,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "moody-draw"
+version = "0.1.0-alpha.5"
+dependencies = [
+ "egui",
+ "moody-dsp",
+ "moody-model",
+ "toml_edit",
+]
+
+[[package]]
 name = "moody-dsp"
 version = "0.1.0-alpha.5"
 dependencies = [
@@ -2688,6 +2698,7 @@ dependencies = [
  "moody-analysis",
  "moody-assistant",
  "moody-core",
+ "moody-draw",
  "moody-dsp",
  "moody-engine",
  "moody-log",
@@ -2718,6 +2729,16 @@ dependencies = [
  "serde_json",
  "tempfile",
  "ureq",
+]
+
+[[package]]
+name = "moody-web"
+version = "0.1.0-alpha.5"
+dependencies = [
+ "egui",
+ "epaint_default_fonts",
+ "moody-draw",
+ "moody-dsp",
 ]
 
 [[package]]

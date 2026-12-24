@@ -1,4 +1,4 @@
-//! The kit's sheet (`src/kit/sheet.rs`): every component in every state, rendered through
+//! The kit's sheet (moody-draw's `src/kit/sheet.rs`): every component in every state, rendered through
 //! wgpu in both themes to `target/tmp/look/kit/<theme>.png`. Look at it before and after
 //! changing a component; a close-up of a row is `look_at` below with the row's rect.
 
@@ -72,6 +72,7 @@ fn the_kit_draws_every_component_in_both_themes() {
             "knob::pan",
             "fader::Fader",
             "param::row, choice",
+            "pick::row, list; span::row, time",
             "menu::frame, line, separator, heading",
         ] {
             assert!(drawn.iter().any(|text| text == row), "{theme}: the row {row} is not drawn: {drawn:?}");

@@ -18,6 +18,9 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Top bar](details/top.md) | `#top` | Built | 71, this PR: loop without a range loops the whole song |  |
 | [Track headers](details/headers.md) | `#headers` | Built, then replaced | 34 | Replaced on 2026-12-15 by the header of `#strips` (see its row): the Mix header's volume, sends chip and output are gone with it, and the three sets were retired on the same day. |
 | [What a new install shows](details/defaults.md) | `#defaults` | Not built |  | A deliberate first-run state, with a test on a fresh settings folder. |
+| [Every effect's settings, easier to use](details/fxpanels.md) | `#fxpanels` | Built, waiting for Beer to try it | 390, 391: rows by mode and their order, Freeze and Hold, the pictures that are dragged, Clean |  |
+| [Play an effect's settings by MIDI](details/midilearn.md) | `#midilearn` | Only the Pedal board's rows, without catch |  | All of it for every built-in, decided 2026-12-24; after `#fxpanels`. |
+| [Your MIDI controller as a panel](details/controller.md) | `#controller` | Not built |  | All of it, as drawn (decided 2026-12-24); after `#midilearn`. |
 | [Gate, delay, saturator, tuner](details/builtins.md) | `#builtins` | Built |  |  |
 | [Versions of instruments and effects](details/soundversions.md) | `#soundversions` | Built | 342 | The Piano is the first with a second version (the button shows in its window); the project `FORMAT` went to 8 with it. |
 | [Guitar fx and a pedal board](details/guitar.md) | `#guitar` | Built, waiting for Beer to try it | 171, 176, 186–197, 201, 203, 204, 212, 213, 215 | A plug-in's own parameters as rows under the board.<br>MIDI learn beyond the board. |

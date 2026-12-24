@@ -349,6 +349,39 @@ fn write((project, media): (Project, Media), name: &str, secs: f64) {
     });
 }
 
+/// What each effect's live window on the page (`site/docs/try.js`) shows and plays: the clip's
+/// sound and track, the values its picture is at, by id, so that it matches the picture and
+/// the caption, and the values the clip moves as it plays, with their (seconds, to) points.
+#[test]
+#[ignore = "writes the site's settings: run by tools/site.sh"]
+fn live_window_settings() {
+    let mut all = serde_json::Map::new();
+    for d in DEMOS {
+        let builtin = moody_dsp::fx::builtin(d.name).unwrap();
+        // As moody-web's `effects`: an instrument wants notes, the pedal board its graph.
+        if builtin.sort() == "Instrument" || d.name == "board" {
+            continue;
+        }
+        let id = |name: &str| builtin.param(name).unwrap().id;
+        let mut set: Vec<_> = d.params.iter().map(|(name, value)| json!([id(name), value])).collect();
+        // What moves stands where `effect_pictures` shows it.
+        set.extend(
+            d.moved.iter().map(|(name, points)| json!([id(name), points.iter().map(|p| p.1).find(|v| *v != 0.0).unwrap_or(0.0)])),
+        );
+        // The cab's clip is the riff through the distortion before it; an amp's cab after it is
+        // not in the live window, which has the one effect.
+        let sound = match d.before {
+            [] => d.on.name().to_lowercase(),
+            [("distortion", [])] if d.on == On::Riff => "riff-distorted".into(),
+            _ => panic!("{}: a chain before it the live window cannot play", d.name),
+        };
+        let moves: Vec<_> = d.moved.iter().map(|(name, points)| json!([id(name), points])).collect();
+        all.insert(d.name.into(), json!({ "sound": sound, "track": d.on.name(), "set": set, "moves": moves }));
+    }
+    let text = serde_json::to_string(&all).unwrap() + "\n";
+    std::fs::write(site().join("docs/try.json"), text).unwrap();
+}
+
 #[test]
 #[ignore = "writes the site's sounds: run by tools/site.sh"]
 fn effect_sounds() {
