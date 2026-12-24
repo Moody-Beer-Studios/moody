@@ -18,8 +18,8 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Top bar](details/top.md) | `#top` | Built | 71, this PR: loop without a range loops the whole song |  |
 | [Track headers](details/headers.md) | `#headers` | Built, then replaced | 34 | Replaced on 2026-12-15 by the header of `#strips` (see its row): the Mix header's volume, sends chip and output are gone with it, and the three sets were retired on the same day. |
 | [What a new install shows](details/defaults.md) | `#defaults` | Not built |  | A deliberate first-run state, with a test on a fresh settings folder. |
-| [Every effect's settings, easier to use](details/fxpanels.md) | `#fxpanels` | Not built |  | All of it, once Beer decides (proposal 2026-12-24). |
-| [Play an effect's settings by MIDI](details/midilearn.md) | `#midilearn` | Only the Pedal board's rows, without catch |  | All of it for every built-in, once Beer decides (proposal 2026-12-24); after `#fxpanels`. |
+| [Every effect's settings, easier to use](details/fxpanels.md) | `#fxpanels` | Not built |  | All of it, decided 2026-12-24. |
+| [Play an effect's settings by MIDI](details/midilearn.md) | `#midilearn` | Only the Pedal board's rows, without catch |  | All of it for every built-in, decided 2026-12-24; after `#fxpanels`. |
 | [Your MIDI controller as a panel](details/controller.md) | `#controller` | Not built |  | All of it, once Beer decides (proposal 2026-12-24); after `#midilearn`. |
 | [Gate, delay, saturator, tuner](details/builtins.md) | `#builtins` | Built |  |  |
 | [Versions of instruments and effects](details/soundversions.md) | `#soundversions` | Built | 342 | Nothing has a second version yet, so no button shows. The first version 2 raises the project `FORMAT`. |

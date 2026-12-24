@@ -1,6 +1,6 @@
 # Every effect's settings, easier to use
 
-A proposal on the design page, `#fxpanels` (2026-12-24). Beer: go over each fx, too many or too few settings, how many
+The design page's `#fxpanels`, decided 2026-12-24 as drawn. Beer: go over each fx, too many or too few settings, how many
 clicks; the EQ's type should be a drop-down, and be changed in the graph too. Mock part
 `window-layout/mock/43-fxpanels.js`: `NXFX` lists every effect's rows in order.
 
@@ -27,7 +27,8 @@ clicks; the EQ's type should be a drop-down, and be changed in the graph too. Mo
 - **Time:** `note` and `time` (or `rate`) stay two parameters, so files and automation do not change. ♪ to ms writes the
   note's time at the tempo there into `time` and sets `note` Off; ms to ♪ picks the nearest note. Each is one undo step.
 - **Cuts:** `low_cut` and `high_cut` (the Plate's `bandwidth`; the Gate's two keys; the Compressor's one) on one bar from
-  20 Hz to 20 kHz. A press takes the nearest end. At its outer end a cut is off: *up to 6.00 kHz*, *from 100 Hz*,
+  20 Hz to 20 kHz. A press takes the nearest end; between the
+  ends, 16 points from both, it takes both, as wide apart as they were (Beer, 2026-12-24), where they have room to move. At its outer end a cut is off: *up to 6.00 kHz*, *from 100 Hz*,
   *everything*. A double click puts both back. Each end keeps its own range.
 - **The EQ:** the graph 160 high, six buttons with a dot and the type's curve, a line with the band's bypass and its type, a
   line with Frequency, Gain and Q. The band held stays the one shown. Its name stands by its handle and opens the same list as
