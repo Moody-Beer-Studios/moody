@@ -33,7 +33,6 @@ moody-reaper = { path = "crates/moody-reaper" }
 moody-report = { path = "crates/moody-report" }
 moody-ui = { path = "crates/moody-ui" }
 moody-update = { path = "crates/moody-update" }
-moody-web = { path = "crates/moody-web" }
 
 assert_no_alloc = "1.1.2"
 blake3 = "1"
