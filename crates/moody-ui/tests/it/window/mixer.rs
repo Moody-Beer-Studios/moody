@@ -992,7 +992,7 @@ fn a_double_click_on_a_built_in_opens_its_window_which_is_the_columns_panel_and_
     assert!(!rig.app.mixer_shown());
     rig.click(moved.bypass.center(), NONE);
     assert!(rig.tracks()[0].props.fx[0].bypass);
-    assert!(rig.texts_in(moved.rect).contains(&"bypassed".to_string()));
+    rig.look_at("bypassed", moved.rect.expand(8.0));
     rig.click(moved.close.center(), NONE);
     assert_eq!(rig.app.fx_windows(), [eq]);
 
@@ -1111,7 +1111,7 @@ fn the_wheel_scrolls_a_built_in_windows_rows_and_not_only_its_bar() {
     let at = top(&rig, "modulation").unwrap();
     let wheel = Event::MouseWheel {
         unit: egui::MouseWheelUnit::Point,
-        delta: vec2(0.0, -40.0),
+        delta: vec2(0.0, -20.0),
         modifiers: NONE,
         phase: egui::TouchPhase::Move,
         source: egui::MouseWheelSource::Wheel,
@@ -1119,5 +1119,5 @@ fn the_wheel_scrolls_a_built_in_windows_rows_and_not_only_its_bar() {
     rig.move_to(params.list.center(), NONE);
     rig.frame(vec![wheel], NONE);
     rig.frame(vec![], NONE);
-    assert_eq!(top(&rig, "modulation").map(|t| at - t), Some(40.0), "the rows moved with the wheel");
+    assert_eq!(top(&rig, "modulation").map(|t| at - t), Some(20.0), "the rows moved with the wheel");
 }

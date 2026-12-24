@@ -9,14 +9,14 @@ use super::knob::{self, Knob};
 use super::pencil::{self, Does};
 use super::state::{Look, State};
 use super::status::{self, Part};
-use super::{Icon, comment, icon, level, menu, meter, pad, param, swatch, trackpad, value};
+use super::{Icon, comment, icon, level, menu, meter, pad, param, pick, swatch, trackpad, value};
 use crate::field::TextField;
 use crate::meter::MeterReading;
 use crate::theme::Theme;
 use egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 3520.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 4096.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -675,8 +675,8 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         param::Param { name: "Oversampling of the low band filter", value: Some("4x"), at: 0.5, home: 0.25, steps: Some(4) };
     param::row(p, &t, cell(0, 1), &mode, State::Rest);
     rows.caption(cell(0, 1), "stepped, a long name");
-    param::choice(p, &t, cell(1, 1), &param::Choice { name: "Type", text: "Bell", on: false, w: 96.0 }, State::Rest);
-    rows.caption(cell(1, 1), "choice");
+    param::choice(p, &t, cell(1, 1), &param::Choice { name: "Mono", text: "Off", on: false, w: 40.0 }, State::Rest);
+    rows.caption(cell(1, 1), "switch");
     param::choice(p, &t, cell(2, 1), &param::Choice { name: "On", text: "On", on: true, w: 40.0 }, State::Hover);
     rows.caption(cell(2, 1), "switch on, hover");
     let typed = param::Param { name: "Frequency", value: None, at: 0.4, home: 0.5, steps: None };
@@ -691,6 +691,28 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         FontId::monospace(11.0),
     );
     rows.caption(cell(3, 1), "typed");
+
+    // One of a few: side by side, or the button of a list; the list of an EQ band's types and
+    // the grid of notes.
+    let names = moody_dsp::fx::eq::TYPES;
+    let types = pick::Items { names, extra: &["Bypass this band", "Back to flat"], title: Some("Band 2"), curves: true };
+    let notes = pick::Items { names: moody_dsp::fx::delay::RIGHTS, ..pick::Items::default() };
+    let room = Rect::from_min_size(egui::Pos2::ZERO, SIZE);
+    let list_h = pick::list(&types, Rect::from_min_size(room.min, vec2(1.0, 1.0)), room).rect.height();
+    let at = rows.row("pick::row, list", "kit/pick.rs", list_h + 22.0);
+    let ground = Rect::from_min_size(pos2(at.x - 10.0, at.y - 4.0), vec2(200.0, 2.0 * (param::HEIGHT + 18.0)));
+    p.rect_filled(ground, 0.0, t.panel);
+    let line = |n: usize| small(at.x, at.y + n as f32 * (param::HEIGHT + 18.0), 176.0, param::HEIGHT);
+    pick::row(p, &t, line(0), "Mode", moody_dsp::fx::tremolo::MODES, 1, None, false);
+    rows.caption(line(0), "side by side");
+    pick::row(p, &t, line(1), "Heads", moody_dsp::fx::tape::HEAD_SETS, 4, None, false);
+    rows.caption(line(1), "opens a list");
+    let button = small(at.x + 220.0, at.y - 4.0, 60.0, 1.0);
+    let list = pick::list(&types, button, room);
+    pick::draw(p, &t, &list, &types, 3, Some(1), Some(&crate::fxview::eqface::curve_level));
+    let button = small(at.x + 420.0, at.y - 4.0, 60.0, 1.0);
+    let list = pick::list(&notes, button, room);
+    pick::draw(p, &t, &list, &notes, 7, Some(10), None);
 
     // The status line: a message cut to its room, a piece that comes and goes, standing
     // pieces, one under the pointer.

@@ -9,6 +9,7 @@ mod arrpanel;
 mod assistant;
 mod audio;
 mod automation;
+mod choicelist;
 mod clickedit;
 mod colourpicker;
 mod commands;
@@ -94,6 +95,7 @@ pub use about::{AboutLayout, Component, Licence, Notices, notices, parse as pars
 pub use app::{App, Layout, Options, config_dir};
 pub use arrpanel::{ArrangementButton, ArrangementLayout, EntryRow};
 pub use audio::MonitorLayout;
+pub use choicelist::ChoiceListLayout;
 pub use clickedit::{BarView, ClickLayout};
 pub use colourpicker::ColourPickerLayout;
 pub use commentlist::{CommentListLayout, Filter as CommentFilter};
@@ -113,6 +115,7 @@ pub use inspector::{InspectorLayout, Section};
 pub use iolist::{IoListLayout, IoSendRow};
 pub use keymap::{WrittenKey, written as written_keys};
 pub use kit::pencil::Does as Pencil;
+pub use kit::pick::sides as choice_sides;
 /// The kit's sheet of components, for `tests/it/kit.rs` to render.
 pub use kit::sheet::{SIZE as KIT_SHEET_SIZE, sheet as kit_sheet};
 pub use lanes::{GlobalLane, ShownLanes};

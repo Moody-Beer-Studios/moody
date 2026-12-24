@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::finer::{FINE, Finer};
+use crate::fxview::eqface;
 use crate::gestures::mixer as places;
 use crate::gestures::{ALT, SHIFT};
 use crate::gestures::{Kind, Place};
@@ -67,7 +68,7 @@ impl App {
             self.mixer_release(hover, now);
         }
         if let Some(p) = over.filter(|_| secondary) {
-            self.mixer_context(p, &layout);
+            self.mixer_context(p, &layout, now);
         }
         // The wheel scrolls a plug-in's parameters under it, or a strip's fx list that has
         // more than fit; elsewhere the strips go sideways, by a trackpad or by the wheel.
@@ -127,7 +128,7 @@ impl App {
                 {
                     Some(CursorIcon::ResizeVertical)
                 } else if strip.is_some_and(|s| s.sends.iter().any(|(_, r)| r.contains(p)))
-                    || layout.params.as_ref().is_some_and(|ps| ps.rows.iter().any(|(_, r)| r.contains(p)))
+                    || layout.params.as_ref().is_some_and(|ps| self.dragged_row_at(ps, p))
                     || layout.params.as_ref().is_some_and(|ps| self.settable_param_at(ps, p).is_some())
                 {
                     Some(CursorIcon::ResizeHorizontal)
@@ -457,6 +458,7 @@ impl App {
             self.mixer.clicked.forget();
         }
         match self.mixer.press {
+            MixPress::Choosing => self.choice_list_slide(p),
             MixPress::None | MixPress::Plus { .. } | MixPress::Rename(_) | MixPress::PianoPedal { .. } => {}
             MixPress::BoardNode { .. }
             | MixPress::BoardWire { .. }
@@ -514,7 +516,7 @@ impl App {
                     self.preview("fx.set_param", json!({ "fx": fx.to_string(), "param": desc.name, "value": value }));
                 }
             }
-            MixPress::EqBand { fx, band, orig: (freq, gain, q), plot, .. } => {
+            MixPress::EqBand { fx, band, orig, plot, .. } => {
                 if d == egui::Vec2::ZERO && !self.session.previewing() {
                     return;
                 }
@@ -523,17 +525,12 @@ impl App {
                 let values = if mods.alt {
                     // ⌥: up and down is the Q, narrower upwards.
                     let desc = eq::PARAMS[band * eq::PER_BAND as usize + eq::Q as usize];
-                    let q = desc.value_at(desc.position(q) + (-d.y / 150.0) as f64);
+                    let q = desc.value_at(desc.position(orig.q) + (-d.y / 150.0) as f64);
                     format!("q_{n}={q}")
                 } else {
-                    let x = plot.x(freq) + d.x;
-                    let y = plot.y(gain) + d.y;
-                    let freq = plot.freq(x).clamp(20.0, 20_000.0);
-                    let Some(bands) = self.find_fx(fx).and_then(|(_, slot)| eq_bands(&slot)) else { return };
-                    let kind = bands[band].kind;
-                    // A type with no gain moves sideways only.
-                    let gain = if eq::has_gain(kind) { plot.db(y).clamp(-24.0, 24.0) } else { gain };
-                    format!("freq_{n}={freq} gain_{n}={gain}")
+                    let at = pos2(plot.x(orig.freq), plot.y(eqface::handle_db(&orig))) + d;
+                    let values = eqface::dragged(&plot, &orig, at).into_iter();
+                    values.map(|(field, v)| format!("{}={v}", eqface::param(band, field))).collect::<Vec<_>>().join(" ")
                 };
                 self.preview("fx.set_params", json!({ "fx": fx.to_string(), "values": values }));
             }
@@ -637,6 +634,7 @@ impl App {
     pub(super) fn mixer_release(&mut self, at: Option<Pos2>, now: f64) {
         self.mixer_let_go();
         match std::mem::replace(&mut self.mixer.press, MixPress::None) {
+            MixPress::Choosing => self.choice_list_let_go(at, now),
             MixPress::Plus { action, given, rect } => {
                 if at.is_some_and(|p| rect.contains(p)) {
                     self.does(Kind::Click);
@@ -734,12 +732,12 @@ impl App {
         }
     }
 
-    fn mixer_context(&mut self, p: Pos2, layout: &MixerLayout) {
+    fn mixer_context(&mut self, p: Pos2, layout: &MixerLayout, now: f64) {
         self.mixer.press = MixPress::None;
         self.zone.grip.release();
         self.finish_level_edit(true);
         if let Some(params) = layout.params.as_ref().filter(|params| params.rect.contains(p)) {
-            return self.right_on_board(&params.clone(), p);
+            return self.right_in_panel(&params.clone(), p, now);
         }
         let Some(strip) = layout.strip_at(p).cloned() else { return };
         self.did(self.mixer_place(layout, p), Kind::Right);

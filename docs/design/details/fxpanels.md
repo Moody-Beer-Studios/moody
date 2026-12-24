@@ -41,18 +41,26 @@ clicks; the EQ's type should be a drop-down, and be changed in the graph too. Mo
 
 ## In the code
 
+- `moody-draw/src/kit/pick.rs`: a choice side by side (`sides`) or as the button of a list (`drop_rect`), and the list
+  (`list`, `draw`, `step` for the arrows), a grid where the names are notes.
+- `moody-ui/src/choicelist.rs`: the list open, in the main window or one of the system's: its preview
+  (`fx.set_param` previewed, so that one undo step is left), its keys and its pointer (`Part::ChoiceList`). A value that is
+  automated is not heard before it is chosen: choosing writes into its lane.
+- `moody-draw/src/fxview/eqface.rs`: the EQ's buttons, line and values (`EqFace`), how a handle's drag becomes values
+  (`dragged`, `handle_db`), *Back to flat* (`flat`). `mixer/detail.rs` answers it; the band held is `Mixer::eq_held`, the
+  first until one is pressed, and not kept with the project.
 - `moody-draw/src/fxview/panel.rs` (`lines`, `place`, `row`: one row a parameter, to become one a control, which may hold
-  two), `kit/param.rs` (`choice`, the stepping button), `fxview.rs` (`eq_handles`, `draw_eq`, `view_height`).
-- `moody-ui/src/mixer/detail.rs` (`press_param`, `press_view`, `param_place`), `mixer/window.rs` (`MOST_H`),
-  `gestures/mixer.rs` (`CHOICE_ROW`, `EQ_POINT`), `mixer/board.rs` (a node's rows and its face).
+  two), `kit/param.rs`, `mixer/window.rs` (`MOST_H`), `gestures/mixer.rs` (`CHOICE_ROW`, `CHOICE_SIDE`, `EQ_*`).
+- `mixer/board.rs`: a pedal board's EQ keeps all its bands' rows, with the lists, and has no band held.
 - The web page's panel (`moody-web`, the docs' *Try it live*) draws and answers the same rows: it has to follow.
+- A double click on a handle puts all of the band back, its type and frequency too, as before; *Back to flat* leaves it
+  where it stands.
 
 ## To build
 
-- In this order: the list and side by side for every choice; the EQ; time and cuts; rows by mode, order and big buttons;
-  the pictures that are dragged; Clean.
-- The gesture table first: `CHOICE_ROW` opens a list, the EQ handle's right click, a cut's drag up and down, and a place
-  each for a side-by-side choice, a time's switch, a cut's end and a picture's handle.
-- The rig asserts: a choice is one undo step however many lines were rested on, and none after Escape; ♪ to ms leaves the
-  delay's time as it was; a hidden row's value is kept, and its automation goes on; every effect's rows fit its window.
-- The docs: the effects' tables and pictures (`tools/site.sh`), and what they say of clicking a choice.
+- In this order: time and cuts; rows by mode, order and big buttons (and *Capture* and *File* in a list opening the
+  file chooser); the pictures that are dragged; Clean.
+- The gesture table first: a place each for a time's switch, a cut's end and a picture's handle.
+- The rig asserts: ♪ to ms leaves the delay's time as it was; a hidden row's value is kept, and its automation goes on;
+  every effect's rows fit its window.
+- The docs: the effects' tables and pictures (`tools/site.sh`).

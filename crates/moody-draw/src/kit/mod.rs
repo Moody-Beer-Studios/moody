@@ -52,6 +52,7 @@
 //! | what `⌥` will do, a badge beside the pointer | `pencil.rs` | `tools` | as built |
 //! | the status line's pieces and message | `status.rs` | `status` | as built |
 //! | a parameter's row (a built-in's, a plug-in's), a switch's or a choice's | `param.rs` | `plugins`, `mixer` | as built |
+//! | one of a few: side by side, or a button and the list it opens, with a grid for notes | `pick.rs` | `fxpanels` | as built |
 //! | the pad a drum part's sections are placed on, a section's dot, the line through them | `pad.rs` | `follow` | as built |
 //! | a colour swatch to choose, ringed when in force or under the pointer | `swatch.rs` | `info` | as built |
 //! | the trackpad cut into pads, a pad lit by a hit, one chosen, one empty | `trackpad.rs` | `trackpad` | as built |
@@ -69,6 +70,7 @@ pub mod meter;
 pub mod pad;
 pub mod param;
 pub mod pencil;
+pub mod pick;
 pub mod sheet;
 pub mod state;
 pub mod status;

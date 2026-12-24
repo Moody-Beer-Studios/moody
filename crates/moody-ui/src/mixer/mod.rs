@@ -209,8 +209,17 @@ fn value_of<'a>(descs: &'a [ParamDesc], values: &'a BTreeMap<String, f64>) -> im
     move |id| descs.iter().find(|d| d.id == id).map_or(0.0, |d| values.get(d.name).copied().unwrap_or(d.default))
 }
 
+/// What `desc` of the fx in `slot` is set to: of a pedal board, one of its nodes' too.
+pub(crate) fn set_value(slot: &FxSlot, desc: &ParamDesc) -> Option<f64> {
+    if moody_core::board::is_board(slot) {
+        return moody_core::board::value(slot, desc.name).map(|(_, v)| v);
+    }
+    let (_, values) = slot_params(slot)?;
+    Some(values.get(desc.name).copied().unwrap_or(desc.default))
+}
+
 /// The bands of the EQ in `slot`, as it is set.
-fn eq_bands(slot: &FxSlot) -> Option<[eq::BandSettings; eq::BANDS]> {
+pub(crate) fn eq_bands(slot: &FxSlot) -> Option<[eq::BandSettings; eq::BANDS]> {
     match builtin_name(slot) {
         Some("eq") => slot_params(slot).map(|(descs, values)| eq::settings(value_of(descs, values))),
         _ => None,
@@ -316,6 +325,8 @@ pub struct ParamsLayout {
     /// column's head, or by a board's selected node. A window's is in its bar.
     pub version: Option<Rect>,
     pub node: u32,
+    /// An EQ's: what is under its curve, of the band held. Its rows are that band's values.
+    pub eq: Option<crate::fxview::eqface::EqFace>,
     /// A Drum machine's: the buttons of its selected pad, over its rows.
     pub pad_tools: Vec<(PadTool, Rect)>,
     /// The selected pad's picture of its sound, under its buttons.
@@ -472,14 +483,16 @@ pub(crate) enum MixPress {
         on_value: bool,
     },
     /// An EQ band's handle: dragged it sets frequency and gain, or with ⌥ its Q up and
-    /// down, as one step. `orig` is its frequency, gain and Q when pressed.
+    /// down, as one step. `orig` is the band when pressed.
     EqBand {
         fx: FxId,
         band: usize,
         at: Pos2,
-        orig: (f64, f64, f64),
+        orig: eq::BandSettings,
         plot: fxview::Plot,
     },
+    /// The press that opened a choice's list, still held (`choicelist.rs`).
+    Choosing,
     /// A key of a Piano's face, held down until let go; a drag plays the keys it passes.
     PianoKey {
         fx: FxId,
@@ -651,6 +664,8 @@ pub(crate) struct Mixer {
     pub(crate) board_sel: HashMap<FxId, u32>,
     /// The pad each Drum machine shows the values of, from 0.
     pub(crate) pad_sel: HashMap<FxId, usize>,
+    /// The band each EQ shows the values of, from 0: the one last held.
+    pub(crate) eq_held: HashMap<FxId, usize>,
     /// The keys of the pads clicked, last 32, as the Editor keeps the notes it sounded.
     pub(crate) played: Vec<u8>,
     /// The Piano whose face was played last and its track, which hears Moody's own port
@@ -715,6 +730,7 @@ impl Default for Mixer {
             monitor_scroll: 0.0,
             board_sel: HashMap::new(),
             pad_sel: HashMap::new(),
+            eq_held: HashMap::new(),
             played: Vec::new(),
             piano_face: None,
             pad_routed: None,

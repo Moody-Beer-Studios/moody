@@ -515,6 +515,8 @@ impl App {
         }
         let had_menu = self.context.is_some();
         let had_versions = self.version_list.is_some();
+        self.choice_list_pointer(&ctx, Some(window));
+        let had_choices = self.choice_list.as_ref().map(|list| list.since);
         self.version_list_pointer(&ctx, Some(window));
         // A board's window draws its own bar, with its switch and track, as a plug-in's has.
         if self.title_bar_shown(&ctx) && !matches!(window, Second::Board(_)) {
@@ -539,7 +541,11 @@ impl App {
         if let Some(list) = self.version_list.as_mut().filter(|_| !had_versions) {
             list.window = Some(window);
         }
+        if let Some(list) = self.choice_list.as_mut().filter(|list| Some(list.since) != had_choices) {
+            list.window = Some(window);
+        }
         self.version_list_ui(&ctx, Some(window));
+        self.choice_list_ui(&ctx, Some(window));
         if self.out.menu_in == Some(window) {
             self.context_ui(&ctx);
         }

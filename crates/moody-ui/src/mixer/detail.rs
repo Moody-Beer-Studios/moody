@@ -2,10 +2,11 @@
 //! of itself or a plug-in's list, laid out, pressed and drawn.
 
 use super::*;
+use crate::fxview::eqface::{self, EqFace};
 use crate::fxview::panel::{self, Line};
 use crate::gestures::mixer as places;
 use crate::gestures::{Kind, Place};
-use crate::kit::{State, button};
+use crate::kit::{State, button, pick};
 use moody_dsp::fx::{drums, tuner};
 use moody_model::PadSound;
 
@@ -13,6 +14,9 @@ use moody_model::PadSound;
 /// last heard, full for the first part of it and dimmed for the rest, seconds.
 /// How tall a Piano's keys are in its window, the dampers over them and the names under them.
 const PIANO_KEYS_H: f32 = 114.0;
+
+/// The room over the picture in a window, whose bar says what a column's head does.
+const WINDOW_HEAD: f32 = 4.0;
 
 /// What an open tuner or gate last showed.
 #[derive(Clone, Copy, Debug, Default)]
@@ -54,6 +58,7 @@ impl App {
             close: None,
             board: None,
             node: moody_model::board::IN,
+            eq: None,
             open_board: None,
             version: None,
             pad_tools: Vec::new(),
@@ -118,6 +123,8 @@ impl App {
             // A line under Open the board says how a value comes here, while none has.
             (None, Some(_)) if slot.board().exposed.is_empty() => rect.top() + PARAMS_HEAD + TOOLS_H + HINT_H,
             (None, Some(_)) => rect.top() + PARAMS_HEAD + TOOLS_H,
+            // A window's bar says the fx's name: the column alone has a head for it.
+            (None, None) if windowed => rect.top() + WINDOW_HEAD,
             (None, None) => rect.top() + PARAMS_HEAD,
         };
         let view_h = match layout.board.is_some() || layout.open_board.is_some() {
@@ -166,6 +173,17 @@ impl App {
                 layout.view = Some(view);
                 list.min.x = view.right() + 16.0;
             }
+        }
+        if let (Some(view), Some(bands), None) = (layout.view, eq_bands(slot), &layout.board) {
+            let mut face = EqFace::new(view, &bands, self.held_band(layout.fx));
+            layout.list_h = face.bottom + 4.0 - list.top();
+            // In a column too short for them its parts scroll, as rows do.
+            let most = (layout.list_h - list.height()).max(0.0);
+            face.scroll(scroll.clamp(0.0, most));
+            layout.rows = face.rows.clone();
+            layout.eq = Some(face);
+            layout.list = list;
+            return;
         }
         // A Drum machine shows the selected pad's rows, then the kit's.
         let pad = (kind == drums::NAME).then(|| self.selected_pad(layout.fx));
@@ -689,6 +707,7 @@ impl App {
                 return places::PICTURE;
             }
             return match builtin_name(&slot) {
+                Some("eq") if params.eq.as_ref().is_some_and(|f| f.tag.contains(p)) => places::EQ_TYPE,
                 Some("eq") => match eq_bands(&slot).and_then(|bands| fxview::eq_band_at(&fxview::eq_plot(view), &bands, p)) {
                     Some(_) => places::EQ_POINT,
                     None => places::PICTURE,
@@ -711,10 +730,27 @@ impl App {
         if !in_list {
             return places::PANEL_HEAD;
         }
+        if let Some(face) = &params.eq {
+            if face.bands.iter().any(|r| r.contains(p)) {
+                return places::EQ_BAND;
+            }
+            if face.works.contains(p) {
+                return places::EQ_WORKS;
+            }
+            if face.kind.contains(p) {
+                return places::EQ_TYPE;
+            }
+        }
         let row = params.rows.iter().find(|(_, r)| r.contains(p));
-        match row.and_then(|(name, row)| descs.iter().find(|d| d.name == *name).map(|d| (d.unit, *row))) {
+        let found = row.and_then(|(name, row)| descs.iter().find(|d| d.name == *name).map(|d| (d, *row)));
+        let title = || found.map_or("", |(d, _)| drum_row_title(&slot, d));
+        match found.map(|(d, row)| (d.unit, row)) {
             Some((Unit::Toggle, _)) => places::TOGGLE_ROW,
-            Some((Unit::Choice(_), _)) => places::CHOICE_ROW,
+            Some((Unit::Choice(names), row)) => match pick::sides(row, title(), names) {
+                Some(buttons) if buttons.iter().any(|r| r.contains(p)) => places::CHOICE_SIDE,
+                Some(_) => places::LIST_REST,
+                None => places::CHOICE_ROW,
+            },
             Some((_, row)) if value_rect(row).contains(p) => places::PARAM_VALUE,
             Some(_) => places::PARAM_ROW,
             None => places::LIST_REST,
@@ -787,27 +823,46 @@ impl App {
         if !params.list.contains(p) {
             return;
         }
+        if let Some(face) = &params.eq {
+            if let Some(band) = face.bands.iter().position(|r| r.contains(p)) {
+                self.does(Kind::Click);
+                return self.hold_band(params.fx, band);
+            }
+            let works = eqface::param(face.held, eq::ON);
+            if face.works.contains(p) {
+                self.does(Kind::Click);
+                let on = eq_bands(&slot).is_some_and(|b| b[face.held].on);
+                return self.set_fx_value(params.fx, works, if on { 0.0 } else { 1.0 });
+            }
+            if face.kind.contains(p) {
+                return self.press_type(params.fx, face.held, face.kind, now);
+            }
+        }
         let Some((name, row)) = params.rows.iter().find(|(_, r)| r.contains(p)) else { return };
         let Some(desc) = descs.iter().find(|d| d.name == *name).copied() else { return };
         let automated = self.fx_auto_value(params.fx, desc.name);
         let value = automated.unwrap_or_else(|| values.get(desc.name).copied().unwrap_or(desc.default));
-        let set = |app: &mut App, value: f64| {
-            let (owner, target) = (app.fx_owner(params.fx), AutoTarget::Param { fx: params.fx, param: desc.name.into() });
-            if app.automate_once(owner, &target, value) {
-                return;
-            }
-            app.act("fx.set_param", json!({ "fx": params.fx.to_string(), "param": desc.name, "value": value }))
-        };
+        let set = |app: &mut App, value: f64| app.set_fx_value(params.fx, desc.name, value);
         match desc.unit {
             Unit::Toggle => {
                 self.does(Kind::Click);
                 set(self, if value >= 0.5 { 0.0 } else { 1.0 })
             }
-            // A choice steps on to the next with each click, round to the first.
-            Unit::Choice(names) => {
-                self.does(Kind::Click);
-                set(self, ((value.round() as usize + 1) % names.len()) as f64)
-            }
+            Unit::Choice(names) => match pick::sides(*row, drum_row_title(&slot, &desc), names) {
+                Some(buttons) => {
+                    let Some(n) = buttons.iter().position(|r| r.contains(p)) else { return };
+                    self.does(Kind::Click);
+                    if n != value.round() as usize {
+                        set(self, n as f64);
+                    }
+                }
+                None => {
+                    self.does(Kind::Click);
+                    let chosen = names.get(value.round().max(0.0) as usize).copied().unwrap_or("?");
+                    self.open_choice_list(params.fx, desc, None, (pick::drop_rect(*row, chosen), Some(*row)), now);
+                    self.mixer.press = MixPress::Choosing;
+                }
+            },
             _ if self.double(Clicked::Param(params.fx, desc.name), now) => {
                 self.does(Kind::Double);
                 self.finish_level_edit(false);
@@ -827,6 +882,11 @@ impl App {
             Some("eq") => {
                 let Some(bands) = eq_bands(slot) else { return };
                 let plot = fxview::eq_plot(view);
+                let held = self.held_band(fx);
+                let face = EqFace::new(view, &bands, held);
+                if face.tag.contains(p) {
+                    return self.press_type(fx, held, face.tag, now);
+                }
                 let Some(band) = fxview::eq_band_at(&plot, &bands, p) else { return };
                 if self.double(Clicked::EqBand(fx, band), now) {
                     self.does(Kind::Double);
@@ -838,10 +898,9 @@ impl App {
                     self.act("fx.set_params", json!({ "fx": fx.to_string(), "values": defaults }));
                     return;
                 }
-                let b = bands[band];
                 self.does(Kind::Click);
-                self.mixer.press = MixPress::EqBand { fx, band, at: p, orig: (b.freq, b.gain, b.q), plot };
-                self.scroll_to_group(fx, band);
+                self.mixer.press = MixPress::EqBand { fx, band, at: p, orig: bands[band], plot };
+                self.hold_band(fx, band);
             }
             Some("loudness") if fxview::loudness_reset(view).contains(p) => {
                 self.does(Kind::Click);
@@ -914,27 +973,32 @@ impl App {
     /// The EQ band whose handle is under `p` in a panel.
     pub(super) fn eq_handle_in(&self, params: &ParamsLayout, p: Pos2) -> Option<(FxId, usize)> {
         let view = params.view.filter(|v| v.contains(p))?;
+        // The name of the band held lies over the handles.
+        params.eq.as_ref().filter(|f| !f.tag.contains(p))?;
         let bands = self.find_fx(params.fx).and_then(|(_, slot)| eq_bands(&slot))?;
         fxview::eq_band_at(&fxview::eq_plot(view), &bands, p).map(|band| (params.fx, band))
     }
 
-    /// Scrolls the open panel's rows to the group of band `band`, as its handle is taken.
-    fn scroll_to_group(&mut self, fx: FxId, band: usize) {
-        let Some(slot) = self.find_fx(fx).map(|(_, slot)| slot) else { return };
-        let Some((descs, _)) = slot_params(&slot) else { return };
-        let mut y = 0.0;
-        let mut group = "";
-        for desc in descs {
-            if desc.group != group {
-                if desc.id / eq::PER_BAND == band as u32 {
-                    self.mixer.param_scroll = y;
-                    return;
-                }
-                group = desc.group;
-                y += HEADING_H;
-            }
-            y += PARAM_H;
-        }
+    /// The band of EQ `fx` whose values are shown, from 0.
+    pub fn held_band(&self, fx: FxId) -> usize {
+        self.mixer.eq_held.get(&fx).copied().unwrap_or(0)
+    }
+
+    pub(crate) fn hold_band(&mut self, fx: FxId, band: usize) {
+        self.mixer.eq_held.insert(fx, band);
+    }
+
+    /// A press on what the band held is: the list of types under it.
+    fn press_type(&mut self, fx: FxId, band: usize, anchor: Rect, now: f64) {
+        self.does(Kind::Click);
+        let desc = eq::PARAMS[band * eq::PER_BAND as usize + eq::TYPE as usize];
+        self.open_choice_list(fx, desc, Some(band), (anchor, Some(anchor)), now);
+        self.mixer.press = MixPress::Choosing;
+    }
+
+    /// Whether `p` is on a row whose value is dragged: not a switch's or a choice's.
+    pub(super) fn dragged_row_at(&self, params: &ParamsLayout, p: Pos2) -> bool {
+        matches!(self.detail_place(params, p), places::PARAM_ROW | places::PARAM_VALUE)
     }
 
     /// A click on the EQ thumbnail of a strip opens its first EQ, or adds one at the head
@@ -959,6 +1023,7 @@ impl App {
     pub(super) fn wheel_q(&mut self, fx: FxId, band: usize, dy: f32, now: f64) {
         let Some(slot) = self.find_fx(fx).map(|(_, slot)| slot) else { return };
         let Some(bands) = eq_bands(&slot) else { return };
+        self.hold_band(fx, band);
         let orig = match self.mixer.wheel_q {
             Some((f, b, orig, _)) if f == fx && b == band => orig,
             _ => {
@@ -1038,9 +1103,9 @@ impl App {
             words.push(("bypassed".to_string(), small.clone(), t.faint));
         }
         words.push((owner, small.clone(), t.dim));
-        // A window of its own says both in its bar: its head is not drawn.
+        // A window says both in its bar: its head is not drawn.
         let mut x = head.x;
-        if self.own_window_panel(params) {
+        if window && (params.board.is_none() || self.own_window_panel(params)) {
             words.clear();
         } else {
             let title =
@@ -1126,6 +1191,11 @@ impl App {
             };
             panel::heading(&list, t, *row, x, heading, rule);
         }
+        if let (Some(face), Some(bands)) = (&params.eq, eq_bands(&slot)) {
+            let open = self.choice_list_of(params.fx, eqface::param(face.held, eq::TYPE));
+            let over = self.pointer_over_params(params).or_else(|| self.pointer_over_view(params.fx, params.view?));
+            eqface::draw_face(&list, painter, t, face, &bands, over, open);
+        }
         let editing = self.mixer.edit.as_ref().and_then(|e| e.param.filter(|(fx, _)| *fx == params.fx).map(|(_, d)| (d.name, e)));
         let pointer = self.pointer_over_params(params);
         for (name_of_row, row) in &params.rows {
@@ -1147,7 +1217,17 @@ impl App {
             }
             // A switch or a choice is pressed, never typed.
             let typed = editing.filter(|(n, _)| n == name_of_row && !desc.unit.stepped()).map(|(_, edit)| edit);
-            panel::row(&list, t, *row, builtin, drum_row_title(&slot, desc), desc, value, state, typed.is_some());
+            let look = panel::Row {
+                builtin,
+                title: drum_row_title(&slot, desc),
+                desc,
+                value,
+                state,
+                typing: typed.is_some(),
+                hover: pointer,
+                open: self.choice_list_of(params.fx, desc.name),
+            };
+            panel::row(&list, t, *row, &look);
             if let Some(edit) = typed {
                 let field = value_rect(*row).shrink2(vec2(0.0, 1.0));
                 let at = pos2(field.left() + 4.0, field.center().y);
@@ -1225,10 +1305,8 @@ impl App {
         match name {
             "eq" => {
                 let Some(bands) = eq_bands(slot) else { return };
-                let held = match self.mixer.press {
-                    MixPress::EqBand { fx: f, band, .. } if f == fx => Some(band),
-                    _ => self.mixer.wheel_q.filter(|(f, ..)| *f == fx).map(|(_, band, ..)| band),
-                };
+                // A pedal board's node shows all its bands' values: none is held.
+                let held = self.find_fx(fx).and_then(|(_, s)| eq_bands(&s)).map(|_| self.held_band(fx));
                 fxview::draw_eq(painter, t, view, &bands, rate(eq::RATE), self.spectrum_of(fx), held, slot.bypass);
             }
             "analyser" => fxview::draw_analyser(painter, t, view, self.spectrum_of(fx), rate(analyser::RATE), &value),

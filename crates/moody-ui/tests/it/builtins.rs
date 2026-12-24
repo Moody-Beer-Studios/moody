@@ -160,24 +160,164 @@ fn shift_pressed_and_let_go_while_dragging_an_eq_handle_makes_it_finer_from_ther
     assert_eq!(rig.undo_title(), Some("Set fx parameters".into()));
 }
 
-#[test]
-fn a_band_types_row_steps_through_its_types_and_a_cut_moves_only_sideways() {
-    let mut rig = with("builtins-eq-type", &["eq"]);
-    open(&mut rig, 0, 0);
+/// The line of the open list that says `text`.
+fn line(rig: &Rig, text: &str) -> Rect {
+    let list = rig.app.choice_list_layout().expect("a list is open");
+    let line = list.lines.iter().find(|(t, _)| t == text);
+    line.unwrap_or_else(|| panic!("no {text} in {:?}", list.lines)).1
+}
+
+fn row(rig: &Rig, name: &str) -> Rect {
     let rows = rig.mixer().params.unwrap().rows;
-    let (_, type_row) = rows.iter().find(|(name, _)| *name == "type_1").copied().unwrap();
-    assert!(rig.texts_in(type_row).contains(&"Low shelf".to_string()), "{:?}", rig.texts_in(type_row));
-    rig.click(type_row.center(), NONE);
-    assert_eq!(param(&rig, 0, 0, "type_1"), Some(3.0));
-    for _ in 0..5 {
-        rig.click(type_row.center(), NONE);
+    rows.iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no row {name} in {rows:?}")).1
+}
+
+#[test]
+fn an_eq_shows_the_values_of_the_band_held_and_its_buttons_hold_another() {
+    let mut rig = with("builtins-eq-held", &["eq"]);
+    let fx = open(&mut rig, 0, 0);
+    let names = |rig: &Rig| rig.mixer().params.unwrap().rows.iter().map(|(n, _)| *n).collect::<Vec<_>>();
+    assert_eq!(names(&rig), ["freq_1", "gain_1", "q_1"]);
+    let face = |rig: &Rig| rig.mixer().params.unwrap().eq.unwrap();
+    rig.click(face(&rig).bands[3].center(), NONE);
+    assert_eq!((rig.app.held_band(fx), names(&rig)), (3, vec!["freq_4", "gain_4", "q_4"]));
+    // A handle pressed holds its band too, and it stays held.
+    let handle = rig.app.eq_handle(5).unwrap();
+    rig.click(handle, NONE);
+    rig.move_to(rig.head(0).name.center(), NONE);
+    assert_eq!((rig.app.held_band(fx), names(&rig)), (5, vec!["freq_6", "gain_6", "q_6"]));
+    // Its switch bypasses that band alone.
+    rig.click(face(&rig).works.center(), NONE);
+    assert_eq!((param(&rig, 0, 0, "on_6"), param(&rig, 0, 0, "on_1")), (Some(0.0), None));
+    rig.click(face(&rig).works.center(), NONE);
+    assert_eq!(param(&rig, 0, 0, "on_6"), Some(1.0));
+}
+
+#[test]
+fn what_a_band_is_is_chosen_in_the_curve_heard_before_it_is_kept_and_one_undo_step() {
+    let mut rig = with("builtins-eq-type", &["eq"]);
+    let fx = open(&mut rig, 0, 0);
+    let steps = rig.app.session().undo_len();
+    let handle = rig.app.eq_handle(1).unwrap();
+    rig.right_click(handle, NONE);
+    assert_eq!(rig.app.held_band(fx), 1, "the band is held");
+    let area = rig.app.choice_list_layout().unwrap().rect;
+    assert!(rig.texts_in(area).iter().any(|t| t == "BAND 2"), "{:?}", rig.texts_in(area));
+    // Each line rested on is played, and Escape gives back what was there.
+    for kind in ["Low cut 12", "High shelf", "Notch"] {
+        rig.move_to(line(&rig, kind).center(), NONE);
     }
-    assert_eq!(param(&rig, 0, 0, "type_1"), Some(0.0), "round to the first");
-    assert!(rig.texts_in(type_row).contains(&"Low cut 12".to_string()));
+    assert_eq!(param(&rig, 0, 0, "type_2"), Some(7.0), "it is heard");
+    rig.key(Key::Escape, NONE);
+    assert!(rig.app.choice_list_layout().is_none());
+    assert_eq!((param(&rig, 0, 0, "type_2"), rig.app.session().undo_len()), (None, steps));
+    assert_eq!(rig.app.open_fx(), Some(fx), "Escape closed the list only");
+    // A click keeps one, however many were rested on.
+    rig.right_click(handle, NONE);
+    rig.move_to(line(&rig, "Notch").center(), NONE);
+    rig.click(line(&rig, "High shelf").center(), NONE);
+    assert_eq!((param(&rig, 0, 0, "type_2"), rig.app.session().undo_len()), (Some(4.0), steps + 1));
+    // The name by the handle opens the same list, and the arrows go along it.
+    let tag = rig.mixer().params.unwrap().eq.unwrap().tag;
+    assert_eq!(rig.texts_in(tag), ["High shelf"]);
+    rig.click(tag.center(), NONE);
+    rig.key(Key::ArrowDown, NONE);
+    assert_eq!(param(&rig, 0, 0, "type_2"), Some(5.0));
+    rig.key(Key::Enter, NONE);
+    assert!(rig.app.choice_list_layout().is_none());
+    assert_eq!((param(&rig, 0, 0, "type_2"), rig.app.session().undo_len()), (Some(5.0), steps + 2));
+    rig.key(Key::Z, CMD);
+    assert_eq!(param(&rig, 0, 0, "type_2"), Some(4.0));
+}
+
+#[test]
+fn under_a_bands_types_it_is_bypassed_or_put_back_to_flat() {
+    let mut rig = with("builtins-eq-flat", &["eq"]);
+    open(&mut rig, 0, 0);
+    let handle = rig.app.eq_handle(1).unwrap();
+    rig.drag(handle, handle + vec2(20.0, -30.0), NONE);
+    let freq = param(&rig, 0, 0, "freq_2");
+    let at = rig.app.eq_handle(1).unwrap();
+    rig.right_click(at, NONE);
+    rig.click(line(&rig, "Back to flat").center(), NONE);
+    assert_eq!((param(&rig, 0, 0, "gain_2"), param(&rig, 0, 0, "freq_2")), (Some(0.0), freq), "where it was, and flat");
+    let at = rig.app.eq_handle(1).unwrap();
+    rig.right_click(at, NONE);
+    rig.click(line(&rig, "Bypass this band").center(), NONE);
+    assert_eq!(param(&rig, 0, 0, "on_2"), Some(0.0));
+    rig.right_click(at, NONE);
+    rig.click(line(&rig, "Turn this band on").center(), NONE);
+    assert_eq!(param(&rig, 0, 0, "on_2"), Some(1.0));
+}
+
+#[test]
+fn a_cuts_handle_goes_up_and_down_by_its_q_and_it_has_no_gain() {
+    let mut rig = with("builtins-eq-cut", &["eq"]);
+    let fx = open(&mut rig, 0, 0);
+    rig.app.session_mut().run("fx.set_param", serde_json::json!({ "fx": fx, "param": "type_1", "value": 1.0 })).unwrap();
+    rig.settle();
+    let names = rig.mixer().params.unwrap().rows.iter().map(|(n, _)| *n).collect::<Vec<_>>();
+    assert_eq!(names, ["freq_1", "q_1"], "a gain it does not use is not shown");
     let handle = rig.app.eq_handle(0).unwrap();
     rig.drag(handle, handle + vec2(30.0, -30.0), NONE);
-    assert!(param(&rig, 0, 0, "freq_1").unwrap() > 80.0);
+    assert!(param(&rig, 0, 0, "freq_1").unwrap() > 80.0 && param(&rig, 0, 0, "q_1").unwrap() > 1.5);
+    assert!((rig.app.eq_handle(0).unwrap() - (handle + vec2(30.0, -30.0))).length() < 1.0, "the handle follows the pointer");
     assert_eq!(param(&rig, 0, 0, "gain_1").unwrap_or(0.0), 0.0, "a cut has no gain to drag");
+}
+
+#[test]
+fn a_choice_opens_a_list_on_the_press_and_the_button_let_go_on_a_line_takes_it() {
+    let mut rig = with("builtins-choice", &["tape"]);
+    open(&mut rig, 0, 0);
+    let steps = rig.app.session().undo_len();
+    let heads = row(&rig, "heads");
+    rig.click(heads.center(), NONE);
+    assert_eq!(rig.app.choice_list_layout().unwrap().lines.len(), 7);
+    // Its row again closes it, as it was.
+    rig.click(heads.center(), NONE);
+    assert!(rig.app.choice_list_layout().is_none());
+    // Held, slid to a line and let go there.
+    rig.press(heads.center(), NONE);
+    let to = line(&rig, "1 + 2").center();
+    rig.wait(0.3);
+    rig.move_to(to, NONE);
+    assert_eq!(param(&rig, 0, 0, "heads"), Some(3.0), "heard while it is held");
+    rig.release(to, NONE);
+    assert!(rig.app.choice_list_layout().is_none());
+    assert_eq!((param(&rig, 0, 0, "heads"), rig.app.session().undo_len()), (Some(3.0), steps + 1));
+    // Let go beside the list, or a press beside it: as it was.
+    rig.press(heads.center(), NONE);
+    rig.wait(0.3);
+    rig.move_to(line(&rig, "2").center(), NONE);
+    let beside = rig.head(0).name.center();
+    rig.move_to(beside, NONE);
+    rig.release(beside, NONE);
+    assert!(rig.app.choice_list_layout().is_none());
+    assert_eq!((param(&rig, 0, 0, "heads"), rig.app.session().undo_len()), (Some(3.0), steps + 1));
+}
+
+#[test]
+fn a_note_is_picked_from_a_grid_and_a_few_choices_stand_side_by_side() {
+    let mut rig = with("builtins-notes", &["delay"]);
+    open(&mut rig, 0, 0);
+    rig.click(row(&rig, "note").center(), NONE);
+    let list = rig.app.choice_list_layout().unwrap();
+    assert!(rig.texts_in(list.rect).iter().any(|t| t == "dotted"));
+    // From 1/8 D up is 1/4 D, and to its left the triplet.
+    rig.key(Key::ArrowUp, NONE);
+    rig.key(Key::ArrowLeft, NONE);
+    rig.key(Key::Enter, NONE);
+    let note = param(&rig, 0, 0, "note").unwrap() as usize;
+    assert_eq!(moody_dsp::fx::delay::NOTES[note], "1/4 T");
+    let mode = row(&rig, "mode");
+    let buttons = moody_ui::choice_sides(mode, "Mode", moody_dsp::fx::delay::MODES).expect("three short words");
+    rig.click(buttons[2].center(), NONE);
+    assert_eq!(param(&rig, 0, 0, "mode"), Some(2.0));
+    rig.click(buttons[1].center(), NONE);
+    assert_eq!(param(&rig, 0, 0, "mode"), Some(1.0));
+    let steps = rig.app.session().undo_len();
+    rig.click(buttons[1].center(), NONE);
+    assert_eq!(rig.app.session().undo_len(), steps, "the one chosen already is no step");
 }
 
 #[test]

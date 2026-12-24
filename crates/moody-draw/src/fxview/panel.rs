@@ -8,8 +8,8 @@ use crate::kit::{self, State};
 use egui::Color32;
 use moody_dsp::fx::{ParamDesc, Unit};
 
-/// The panel's head, where its name is.
-pub const HEAD_H: f32 = 26.0;
+/// The room over the picture: the window's bar says the name.
+const TOP: f32 = 4.0;
 pub const ROW_H: f32 = kit::param::HEIGHT;
 pub const HEADING_H: f32 = 20.0;
 /// The room above the first line.
@@ -86,31 +86,38 @@ pub fn heading(painter: &Painter, t: &Theme, row: Rect, x: f32, text: &str, rule
     painter.line_segment([pos2(words.right() + 6.0, y - 5.0), pos2(row.right(), y - 5.0)], Stroke::new(1.0, rule));
 }
 
-/// A value's row in `rect`: a bar to drag, or a button for a switch or a choice. `title` is
-/// what it is called there (a Drum machine names a pad's own); `typing` leaves the value
-/// out, for the field that is typed in (`kit::param::value_rect`).
-#[allow(clippy::too_many_arguments)]
-pub fn row(
-    painter: &Painter,
-    t: &Theme,
-    rect: Rect,
-    builtin: &str,
-    title: &str,
-    desc: &ParamDesc,
-    value: f64,
-    state: State,
-    typing: bool,
-) {
-    let text = desc.text(builtin, value);
-    if desc.unit.stepped() {
-        let on = desc.unit == Unit::Toggle && value >= 0.5;
-        let w = if desc.unit == Unit::Toggle { 40.0 } else { 96.0 };
-        kit::param::choice(painter, t, rect, &kit::param::Choice { name: title, text: &text, on, w }, state);
-        return;
+/// A value's row: a bar to drag, a button for a switch, a choice's buttons or its list's.
+pub struct Row<'a> {
+    pub builtin: &'a str,
+    /// What it is called there (a Drum machine names a pad's own).
+    pub title: &'a str,
+    pub desc: &'a ParamDesc,
+    pub value: f64,
+    pub state: State,
+    /// Leaves the value out, for the field that is typed in (`kit::param::value_rect`).
+    pub typing: bool,
+    /// Where the pointer is, for the one of a choice's buttons under it.
+    pub hover: Option<Pos2>,
+    /// Whether its list is open.
+    pub open: bool,
+}
+
+pub fn row(painter: &Painter, t: &Theme, rect: Rect, row: &Row) {
+    let Row { desc, value, state, title, .. } = *row;
+    let text = desc.text(row.builtin, value);
+    match desc.unit {
+        Unit::Choice(names) => {
+            return kit::pick::row(painter, t, rect, title, names, value.round().max(0.0) as usize, row.hover, row.open);
+        }
+        Unit::Toggle => {
+            let switch = kit::param::Choice { name: title, text: &text, on: value >= 0.5, w: 40.0 };
+            return kit::param::choice(painter, t, rect, &switch, state);
+        }
+        _ => {}
     }
     let param = kit::param::Param {
         name: title,
-        value: (!typing).then_some(text.as_str()),
+        value: (!row.typing).then_some(text.as_str()),
         at: desc.position(value) as f32,
         home: desc.position(desc.default) as f32,
         steps: None,
@@ -176,17 +183,19 @@ pub type OwnPicture<'a> = dyn Fn(&Painter, &Theme, Rect) -> bool + 'a;
 
 /// A built-in's panel with nothing of the app around it, as a page on the web shows one.
 pub struct Panel<'a> {
-    /// The built-in's name (`Builtin::name`) and title.
+    /// The built-in's name (`Builtin::name`).
     pub name: &'a str,
-    pub title: &'a str,
-    /// Whose it is, said small after its name, as a window over the song says it.
-    pub owner: Option<&'a str>,
     pub descs: &'a [ParamDesc],
     pub value: &'a dyn Fn(u32) -> f64,
     pub readout: Option<&'a Readout>,
     /// The row the pointer is over, and the one held.
     pub over: Option<&'a str>,
     pub held: Option<&'a str>,
+    /// Where the pointer is, and the value whose list is open.
+    pub hover: Option<Pos2>,
+    pub open: Option<&'a str>,
+    /// An EQ's band whose values are shown.
+    pub band: usize,
     pub scroll: f32,
     /// The picture of a built-in that `picture` does not draw (an EQ's or the analyser's
     /// spectrum, the tuner's note, the multi-tap's steps): they need state of the host's.
@@ -200,19 +209,16 @@ pub struct PanelLayout {
     pub view: Option<Rect>,
     pub list: Rect,
     pub placed: Placed,
+    /// An EQ's, under its curve.
+    pub eq: Option<eqface::EqFace>,
 }
 
 impl Panel<'_> {
-    /// Lays it out in `rect` and draws it: its ground, its name, its picture and its rows.
+    /// Lays it out in `rect` and draws it: its ground, its picture and its rows.
     pub fn draw(&self, painter: &Painter, t: &Theme, rect: Rect) -> PanelLayout {
         painter.rect_filled(rect, 4.0, t.panel);
         painter.rect_stroke(rect, 4.0, Stroke::new(1.0, t.line), egui::StrokeKind::Inside);
-        let head = pos2(rect.left() + 10.0, rect.top() + HEAD_H * 0.5 + 2.0);
-        let name = painter.text(head, Align2::LEFT_CENTER, self.title, FontId::proportional(12.0), t.text);
-        if let Some(owner) = self.owner {
-            painter.text(pos2(name.right() + 8.0, head.y), Align2::LEFT_CENTER, owner, FontId::proportional(10.0), t.dim);
-        }
-        let mut top = rect.top() + HEAD_H;
+        let mut top = rect.top() + TOP;
         let view_h = view_height(self.name, rect.bottom() - top);
         let mut view = None;
         if view_h > 0.0 {
@@ -228,9 +234,22 @@ impl Panel<'_> {
             }
         }
         let list = Rect::from_min_max(pos2(rect.left() + 1.0, top), pos2(rect.right() - 1.0, rect.bottom() - 4.0));
-        let lines = lines(self.descs, |d| d.group);
-        let placed = place(&lines, list, rect.right() - ROW_OUT, self.scroll);
         let clipped = painter.with_clip_rect(list);
+        let mut face = None;
+        let placed = match view.filter(|_| self.name == "eq") {
+            Some(view) => {
+                let bands = eq::settings(self.value);
+                let mut at = eqface::EqFace::new(view, &bands, self.band);
+                let total = at.bottom + 4.0 - list.top();
+                at.scroll(self.scroll);
+                let open = self.open == Some(eqface::param(at.held, eq::TYPE));
+                eqface::draw_face(&clipped, painter, t, &at, &bands, self.hover, open);
+                let rows = at.rows.clone();
+                face = Some(at);
+                Placed { rows, headings: Vec::new(), total }
+            }
+            None => place(&lines(self.descs, |d| d.group), list, rect.right() - ROW_OUT, self.scroll),
+        };
         for (text, at) in &placed.headings {
             heading(&clipped, t, *at, at.left(), text, t.line);
         }
@@ -241,11 +260,21 @@ impl Panel<'_> {
                 (_, true) => State::Hover,
                 _ => State::Rest,
             };
-            row(&clipped, t, *at, self.name, desc.title, desc, (self.value)(desc.id), state, false);
+            let look = Row {
+                builtin: self.name,
+                title: desc.title,
+                desc,
+                value: (self.value)(desc.id),
+                state,
+                typing: false,
+                hover: self.hover,
+                open: self.open == Some(*name),
+            };
+            row(&clipped, t, *at, &look);
         }
         // How far the rows are scrolled, where they do not all fit.
         let track = Rect::from_min_max(pos2(rect.right() - 4.0, list.top() + 2.0), pos2(rect.right() - 2.5, list.bottom() - 2.0));
         crate::scroll::draw_bar(painter, t, track, list.height(), placed.total, self.scroll);
-        PanelLayout { view, list, placed }
+        PanelLayout { view, list, placed, eq: face }
     }
 }

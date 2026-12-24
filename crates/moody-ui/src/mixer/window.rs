@@ -436,7 +436,7 @@ impl App {
             }
         }
         if let Some((p, params)) = right {
-            self.right_on_board(&params, p);
+            self.right_in_panel(&params, p, pointer.now);
         }
         if let Some((n, p, layout)) = press {
             self.mixer.board_keys = None;
