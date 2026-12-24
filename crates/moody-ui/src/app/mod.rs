@@ -294,7 +294,7 @@ pub struct Options {
 impl Options {
     /// The settings for normal use.
     pub fn standard(paths: Vec<PathBuf>, started: Instant) -> Self {
-        let home = PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default());
+        let home = crate::home::dir().unwrap_or_default();
         let music = home.join("Music");
         let ideas_dir = if music.is_dir() { music } else { home.clone() }.join("Moody").join("Ideas");
         let config = config_dir();
@@ -321,7 +321,7 @@ impl Options {
 
 /// Where the user's settings, keys, themes and render presets are kept.
 pub fn config_dir() -> PathBuf {
-    let home = PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default());
+    let home = crate::home::dir().unwrap_or_default();
     if cfg!(target_os = "macos") {
         home.join("Library").join("Application Support").join("Moody")
     } else {

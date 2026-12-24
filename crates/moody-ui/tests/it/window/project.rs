@@ -377,7 +377,10 @@ fn saving_an_idea_moves_it_with_its_recordings_to_the_place_it_is_given_and_keep
     assert_eq!((placed.dir(), placed.name()), (to.as_path(), "Night Bus".to_string()));
     assert_eq!(
         rig.app.message(),
-        format!("Saved as Night Bus, in {}", songs.display().to_string().replace(&std::env::var("HOME").unwrap(), "~"))
+        format!(
+            "Saved as Night Bus, in {}",
+            songs.display().to_string().replace(&std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap(), "~")
+        )
     );
     assert!(!idea.dir().exists(), "nothing is left among the ideas");
     assert!(placed.document().is_file() && placed.lock_file().is_file());

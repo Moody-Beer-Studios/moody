@@ -179,9 +179,7 @@ impl App {
         };
         lines.push(Line::Value("Where", stands));
         if let Some(folder) = file.parent() {
-            let folder = folder.to_string_lossy().to_string();
-            let home = std::env::var("HOME").ok().filter(|home| !home.is_empty() && folder.starts_with(home.as_str()));
-            let folder = home.map_or(folder.clone(), |home| format!("~{}", &folder[home.len()..]));
+            let folder = crate::home::short(folder);
             lines.push(if offline { Line::Value("Was in", folder) } else { Line::Folder(folder, source.id) });
         }
         let kind = file.extension().map(|e| e.to_string_lossy().to_uppercase());

@@ -446,7 +446,7 @@ fn everywhere(wanted: &[Source], progress: &Progress, until: Option<Instant>, fi
             return false;
         }
     }
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return false };
+    let Some(home) = crate::home::dir() else { return false };
     let mut under = Vec::new();
     let cancelled = walk(&home, MAX_DEPTH, progress, until, &mut under);
     let names: std::collections::HashSet<String> = names.iter().map(|n| n.to_lowercase()).collect();

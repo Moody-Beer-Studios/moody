@@ -28,6 +28,7 @@ mod freeze;
 mod fxlist;
 mod gestures;
 mod historywindow;
+mod home;
 mod import;
 mod inplace;
 mod inputs;
