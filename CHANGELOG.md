@@ -3,6 +3,52 @@
 Each release of Moody, newest first. Moody shows the part since your last version after an
 update.
 
+## 0.1.0-alpha.6
+
+The Piano sounds a lot more like a real grand, the knobs of your MIDI controller can play any
+effect, and every effect's window is easier to use.
+
+One thing to know before you update: a song you save in this version no longer opens in alpha.5 or
+older. If you share songs with someone, update together.
+
+### New
+
+- A second version of the Piano. Every key takes its tone from measurements of a recorded grand:
+  how each overtone starts and fades, the knock of the body, and how a key answers your touch. Songs
+  you made with the first version keep it. To change one over, click the version button in the
+  Piano's window.
+- Any value of an effect or instrument that comes with Moody can be played by a knob or pad. Press
+  the MIDI button in its window, then a value, and turn a knob. Knobs that turn without end work
+  too.
+- Your controller has a window of its own (View › MIDI controller). Touch each knob and pad once and
+  Moody draws it. It shows what everything plays, and you can turn and press it on the screen.
+- Notes to MIDI… in an audio item's right-click menu writes down what was played or sung, as a MIDI
+  item on a new track. It works for a single line and for chords; expect to fix a few notes in chords.
+- Right-click a fade to pick its shape from a list. Rest on a shape to see it on the item first. A
+  dot on the curve bends it, and a crossfade has one too.
+
+### Better
+
+- The windows of the effects show only the rows that do something, the ones you need most first. A
+  choice opens a list where you hear each one before you pick it, and a time and its note share a row.
+- The EQ shows the band you hold, and you choose its type at its dot. The Compressor, Gate, Octaver
+  and Wah can be dragged in their pictures.
+- The Distortion and the Fuzz have a Clean knob that mixes in the sound of your guitar as it came in.
+- Bypass looks the same everywhere: a green circle when an effect works, a yellow ring when it is
+  bypassed. Add fx searches right in the list.
+- On a Mac the crosses that close panels are at the left, as on every other window.
+- A new fade is a straight line. The fades you already have stay as they are.
+- The docs have a page on every effect and instrument, with sounds, and most effects can be tried
+  right on the page.
+
+### Fixed
+
+- A double click on a fade no longer opens the Editor as well.
+- Set fade in… and Set fade out… start from the length the fade has.
+- A long track name no longer cuts off the effect's name in its window.
+- On Windows, searching everywhere for missing files now looks in your home folder too, and a path
+  that starts with ~/ works. Thanks to SeeDoubleYou for this one.
+
 ## 0.1.0-alpha.5
 
 On a Mac, install this version by hand: download it, quit Moody and drag it to Applications over
