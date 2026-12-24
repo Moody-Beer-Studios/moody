@@ -531,6 +531,8 @@ fn in_a_project(g: Gain) {
         s.frame();
         s.plugins.with_handle(fx, |h| h.editor_place()).flatten() == Some((300.0, 500.0))
     });
+    // The news can come after the frame kept the place it knew: the next keeps this one.
+    s.frame();
     signal(pid, libc::SIGKILL);
     until("its editor went with its helper", || {
         s.wait(0.02);

@@ -281,19 +281,25 @@ impl App {
     pub(crate) fn piano_send(&mut self, fx: FxId, bytes: [u8; 3]) {
         let Some((Some(track), _)) = self.find_fx(fx) else { return };
         self.mixer.piano_face = Some((fx, track));
-        self.route_pad();
-        if self.recording() {
-            self.engine.keep_trackpad();
-        }
-        if !self.engine.trackpad_in().send(bytes) {
+        self.controllers.plays = None;
+        if !self.play_own_port(bytes) {
             self.message = "the Piano cannot be played here: Moody's MIDI is not open".into();
         }
     }
 
+    /// Plays `bytes` through Moody's own port, on the track that hears it; whether it is open.
+    pub(crate) fn play_own_port(&mut self, bytes: [u8; 3]) -> bool {
+        self.route_pad();
+        if self.recording() {
+            self.engine.keep_trackpad();
+        }
+        self.engine.trackpad_in().send(bytes)
+    }
+
     /// Tells the engine which track hears Moody's own port: the trackpad's while it plays,
-    /// else the Piano's whose face was played last.
+    /// else the one the controller's window played, else the Piano's whose face was played last.
     pub(crate) fn route_pad(&mut self) {
-        let want = self.editor.trackpad.playing.or(self.mixer.piano_face.map(|(_, track)| track));
+        let want = self.editor.trackpad.playing.or(self.controllers.plays).or(self.mixer.piano_face.map(|(_, track)| track));
         if want != self.mixer.pad_routed {
             self.mixer.pad_routed = want;
             self.engine.set_trackpad(want);
@@ -676,7 +682,7 @@ impl App {
         if self.tag_at(params, p).is_some() {
             return places::TIE_TAG;
         }
-        if self.fx_learns(params.fx) && self.goal_at(params, p).is_some() {
+        if self.picks_values(params.fx) && self.goal_at(params, p).is_some() {
             return places::LEARN_VALUE;
         }
         if params.to_window.is_some_and(|r| r.contains(p)) {
@@ -806,14 +812,14 @@ impl App {
             self.does(Kind::Click);
             return self.toggle_tie_panel(params.fx, &key, tag);
         }
-        if self.fx_learns(params.fx)
+        if self.picks_values(params.fx)
             && let Some(goal) = self.goal_at(params, p)
         {
             self.does(Kind::Click);
             if let Some((fx, band)) = self.eq_handle_in(params, p) {
                 self.hold_band(fx, band);
             }
-            return self.pick_goal(params.fx, goal);
+            return self.goal_pressed(params.fx, goal);
         }
         if params.to_window.is_some_and(|r| r.contains(p)) {
             self.does(Kind::Click);
@@ -1388,7 +1394,10 @@ impl App {
                 painter.rect_filled(at.rect, 3.0, t.panel);
                 tag::draw(painter, t, at, tag, State::hovered(at.rect, pointer));
             }
-            if self.fx_learns(params.fx) {
+            if self.lit_by_control(params.fx, &[name]) {
+                tag::lit(painter, t, rect.shrink2(vec2(5.0, 0.0)));
+            }
+            if self.picks_values(params.fx) {
                 let waits = self.learnt_goal(params.fx).is_some_and(|g| g.key == name);
                 tag::learning(painter, t, rect.shrink2(vec2(5.0, 0.0)), waits, State::hovered(rect, pointer));
             }
@@ -1428,12 +1437,16 @@ impl App {
             // What plays it by MIDI, and how it looks while the fx learns.
             let (tags, placed) = self.row_tags(params, &slot, (descs, &values, name), desc, *row);
             let tags: Vec<Tag> = tags.into_iter().map(|(_, tag)| tag).collect();
+            let goals = || self.row_goals(params, descs, name, desc);
+            if self.controller_lights() && goals().iter().any(|g| self.lit_by_control(params.fx, &[&g.key])) {
+                tag::lit(&list, t, *row);
+            }
             let waits = self.draw_learning(&list, params, (descs, name), desc, *row, pointer);
             if waits.is_some_and(|w| !w.bar) {
                 continue;
             }
             // Its ground says what a press does then, not the row's own.
-            let pointer = pointer.filter(|_| !self.fx_learns(params.fx));
+            let pointer = pointer.filter(|_| !self.picks_values(params.fx));
             let waits = waits.map(|w| w.end);
             if let Some(pair) = params.pair_of(descs, desc.name) {
                 let state = if dragged == Some(desc.name) { State::Press } else { State::hovered(*row, pointer) };
@@ -1547,7 +1560,7 @@ impl App {
         row: Rect,
         hover: Option<Pos2>,
     ) -> Option<Waits> {
-        if !self.fx_learns(params.fx) {
+        if !self.picks_values(params.fx) {
             return None;
         }
         let t = &self.theme;
@@ -1605,7 +1618,7 @@ impl App {
     }
 
     /// The same, anywhere in the panel.
-    fn pointer_in_panel(&self, params: &ParamsLayout) -> Option<Pos2> {
+    pub(super) fn pointer_in_panel(&self, params: &ParamsLayout) -> Option<Pos2> {
         if !matches!(self.mixer.press, MixPress::None) {
             return None;
         }

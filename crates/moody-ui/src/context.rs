@@ -112,6 +112,10 @@ pub(crate) enum Target {
     Messages,
     /// The status line's last undo step: the steps undo can take back (`App::undo_lines`).
     UndoHistory,
+    /// The name of the MIDI controller drawn in its window (`App::controller_lines`), and a
+    /// control there that plays several values (`App::control_lines`).
+    Controllers,
+    Control(crate::controller::drawing::Source),
     /// The status line's plug-ins loading: each, loaded or not (`App::loading_lines`).
     Loading,
     /// The status line's DSP load: what each track costs (`App::cost_lines`).
@@ -541,6 +545,8 @@ impl Target {
             | Target::Layouts
             | Target::Messages
             | Target::UndoHistory
+            | Target::Controllers
+            | Target::Control(_)
             | Target::Loading
             | Target::Costs => &[],
             Target::Click => CLICK,
@@ -691,6 +697,8 @@ impl App {
             Target::Layouts => "Layouts".into(),
             Target::Messages => "Messages".into(),
             Target::UndoHistory => "Undo".into(),
+            Target::Controllers => "MIDI controller".into(),
+            Target::Control(source) => self.control_heading(source),
             Target::Loading => "Plug-ins".into(),
             Target::Costs => "What each track costs".into(),
             Target::GainLine => "Gain line".into(),
@@ -738,6 +746,8 @@ impl App {
             Target::AutoAdd(track) => lines = self.auto_add_lines(track),
             Target::Messages => lines = self.message_history_lines(),
             Target::UndoHistory => lines = self.undo_lines(),
+            Target::Controllers => lines = self.controller_lines(),
+            Target::Control(source) => lines = self.control_lines(source),
             Target::Loading => lines = self.loading_lines(),
             Target::Costs => lines = self.cost_lines(),
             Target::Value(fx, key) => lines = self.value_lines(fx, key),

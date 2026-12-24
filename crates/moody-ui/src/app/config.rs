@@ -69,6 +69,7 @@ impl App {
         let layouts = self.layouts.problems.iter().map(|p| format!("layouts.toml: {p}"));
         let drums = self.drum_map_problems().iter().cloned();
         let maps = self.device_maps.problems.iter().cloned();
+        let controllers = self.controllers.problems.iter().cloned();
         let presets = self.track_presets.problems.iter().cloned();
         let keymap = self.keymap.problems.iter().map(|p| format!("keymap.toml: {p}"));
         let assistant = self.assistant.problems.iter().cloned();
@@ -78,6 +79,7 @@ impl App {
             .chain(layouts)
             .chain(drums)
             .chain(maps)
+            .chain(controllers)
             .chain(presets)
             .chain(settings)
             .chain(themes)

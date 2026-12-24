@@ -184,6 +184,28 @@ fn several_parameters_of_an_fx_are_set_in_one_step() {
 }
 
 #[test]
+fn values_of_several_fx_are_set_in_one_step() {
+    let (mut s, [a, ..]) = session();
+    step(&mut s, "fx.add", json!({ "kind": "delay" }));
+    step(&mut s, "fx.add", json!({ "kind": "reverb" }));
+    let ids: Vec<String> = props(&s, a).fx.iter().map(|f| f.id.to_string()).collect();
+    let before = props(&s, a).fx.clone();
+    let values = format!("{}/mix=40 {}/mix=60 {}/feedback=20", ids[0], ids[1], ids[0]);
+    step(&mut s, "fx.set_values", json!({ "values": values }));
+    let of = |s: &Session, n: usize, key: &str| {
+        let FxKind::Builtin { params, .. } = &props(s, a).fx[n].kind else { unreachable!() };
+        params[key]
+    };
+    assert_eq!((of(&s, 0, "mix"), of(&s, 1, "mix"), of(&s, 0, "feedback")), (40.0, 60.0, 20.0));
+    s.undo();
+    assert_eq!(props(&s, a).fx, before);
+    assert!(refused(&mut s, "fx.set_values", json!({ "values": "mix=4" })).contains("not of an fx"));
+    let half = format!("{}/mix=10 {}/drive=1", ids[0], ids[1]);
+    refused(&mut s, "fx.set_values", json!({ "values": half }));
+    assert_eq!(props(&s, a).fx, before, "a refused list sets none of it");
+}
+
+#[test]
 fn removing_an_fx_twice_is_refused() {
     let (mut s, _) = session();
     step(&mut s, "fx.add", json!({ "kind": "utility", "track": "master" }));

@@ -559,7 +559,11 @@ impl App {
 
     /// Draws the windows over the main window's parts, the last on top.
     pub(crate) fn fx_windows_ui(&mut self, ctx: &egui::Context) {
-        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("fx-windows")));
+        let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("fx-windows"));
+        // Under the tasks' windows drawn inside the main one (`tasks_inside`): of one order, egui
+        // draws the layers it was told of first.
+        ctx.move_to_top(layer);
+        let painter = ctx.layer_painter(layer);
         for n in 0..self.mixer.windows.open.len() {
             if self.mixer.windows.open[n].own.is_none() {
                 self.draw_fx_window(&painter, n);
@@ -624,6 +628,11 @@ impl App {
 }
 
 impl FxWindows {
+    /// Whether it is a window of the system's, not drawn in the main one.
+    pub(super) fn is_out(&self, fx: FxId) -> bool {
+        self.open.iter().any(|w| w.fx == fx && w.own.is_some())
+    }
+
     pub(super) fn is_open(&self, fx: FxId) -> bool {
         self.open.iter().any(|w| w.fx == fx)
     }

@@ -16,6 +16,7 @@ mod commands;
 mod commentlist;
 mod comments;
 mod context;
+mod controller;
 mod controllers;
 mod devicemaps;
 mod drummap;
@@ -100,6 +101,7 @@ pub use clickedit::{BarView, ClickLayout};
 pub use colourpicker::ColourPickerLayout;
 pub use commentlist::{CommentListLayout, Filter as CommentFilter};
 pub use comments::{CommentPin, ConversationLayout, PinOn};
+pub use controller::{ControlAt, ControllerLayout, drawing::Kind as ControlKind};
 pub use editor::{
     AudioView, Dot as FollowDot, EditorLane, EditorLayout, EditorRow, FollowLayout, FormantHandle, Found, LaneShows, NoteEnd,
     PitchButton, PitchCut, PitchLayout, TrackpadLayout, WaveLayout, note_label,

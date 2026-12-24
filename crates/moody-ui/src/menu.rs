@@ -669,6 +669,16 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["view.toggle_mixer", "view.toggle_editor", crate::commands::MIXER_SHOWS, crate::commands::SHOW_PATH],
             &[crate::inspector::COMMAND, crate::tracklist::COMMAND, crate::commentlist::WINDOW],
             &[
+                "›MIDI controller",
+                crate::controller::TOGGLE,
+                crate::controller::CHOOSE,
+                crate::controller::NEW,
+                crate::controller::RENAME,
+                crate::controller::SAVE,
+                crate::controller::OPEN,
+                "‹",
+            ],
+            &[
                 "›Layout",
                 crate::layouts::CHOOSE,
                 crate::layouts::UPDATE,
@@ -757,6 +767,7 @@ pub const IN_PLACE: &[&str] = &[
     "fx.toggle_bypass",
     "fx.set_param",
     "fx.set_params",
+    "fx.set_values",
     "fx.set_file",
     "fx.set_version",
     // A line per version in an item's own menu, once the stretching has more than one.

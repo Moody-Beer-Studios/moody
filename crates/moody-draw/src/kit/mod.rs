@@ -55,12 +55,14 @@
 //! | one of a few: side by side, or a button and the list it opens, with a grid for notes | `pick.rs` | `fxpanels` | as built |
 //! | two values in a row: a bar with an end for each, a time that is a note or its own | `span.rs` | `fxpanels` | as built |
 //! | what plays a value by MIDI: its tag, the ring where the knob stands, a row that learns, the bar's button | `tag.rs` | `midilearn` | as built |
+//! | a MIDI controller's controls: the dial with its arc and ring, a slide, a pad, keys, their names and frames | `control.rs` | `controller` | as built |
 //! | the pad a drum part's sections are placed on, a section's dot, the line through them | `pad.rs` | `follow` | as built |
 //! | a colour swatch to choose, ringed when in force or under the pointer | `swatch.rs` | `info` | as built |
 //! | the trackpad cut into pads, a pad lit by a hit, one chosen, one empty | `trackpad.rs` | `trackpad` | as built |
 
 pub mod button;
 pub mod comment;
+pub mod control;
 pub mod fader;
 pub mod font;
 pub mod form;

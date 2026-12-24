@@ -613,6 +613,8 @@ pub struct App {
     pub(crate) arrangement_panel: crate::arrpanel::ArrangementPanel,
     /// The History window's scroll (`historywindow.rs`).
     pub(crate) history: crate::historywindow::HistoryWindow,
+    /// The MIDI controllers drawn, and the window that shows one (`controller/`).
+    pub(crate) controllers: crate::controller::Controllers,
     /// The MIDI editor: the item it edits, its view, its gesture and the drum maps (`editor/`).
     pub(crate) editor: crate::editor::EditorPanel,
     /// The Media panel, with what is offline and the relink or collect running.
@@ -844,6 +846,7 @@ impl App {
             click: Default::default(),
             arrangement_panel: Default::default(),
             history: Default::default(),
+            controllers: Default::default(),
             editor: Default::default(),
             files: Default::default(),
             projects: Default::default(),
@@ -986,6 +989,7 @@ impl App {
         app.load_settings();
         app.load_macros();
         app.load_layouts();
+        app.load_controllers();
         app.load_device_maps();
         app.load_track_presets();
         app.load_keymap();
@@ -1767,6 +1771,7 @@ impl App {
         self.version_list_ui(ctx, None);
         self.choice_list_ui(ctx, None);
         self.tie_panel_ui(ctx, None);
+        self.name_line_ui(ctx);
         self.io_list_ui(ctx);
         self.colour_picker_ui(ctx);
         self.comment_list_ui(ctx);

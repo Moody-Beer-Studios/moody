@@ -41,6 +41,8 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::text("fx", "An fx's id", None),
         Param::text("values", "Parameters and values as name=value, apart by spaces, such as \"freq_2=1000 gain_2=3\"", None),
     ];
+    const VALUES: &[Param] =
+        &[Param::text("values", "Values as fx/name=value, by each fx's id, apart by spaces: what one MIDI knob plays", None)];
     const FILE: &[Param] = &[
         Param::text("fx", "An fx's id", None),
         Param::text("path", "A sound file's path (a WAV file, a .nam capture for an amp); empty takes the file away", None),
@@ -91,6 +93,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         edit("fx.toggle_chain_bypass", "Bypass a track's whole fx chain or turn it back on", GLOBAL, TRACK, always, bypass_chain),
         edit("fx.set_param", "Set fx parameter", GLOBAL, PARAM, always, set_param),
         edit("fx.set_params", "Set fx parameters", GLOBAL, PARAMS, always, set_param_list),
+        edit("fx.set_values", "Set values of several fx", GLOBAL, VALUES, always, set_values_of_several),
         edit("fx.set_file", "Set the file an fx plays", GLOBAL, FILE, always, set_file),
         edit("send.add", "Add send", GLOBAL, SEND_ADD, has_tracks, add_send),
         edit("send.remove", "Remove send", GLOBAL, SEND, always, |t, a| {
@@ -367,15 +370,33 @@ fn set_param(t: &mut Txn, a: &Args) -> Result<(), Error> {
 /// `fx.set_params`: several parameters of one fx in one step, written `name=value`
 /// apart by spaces or commas, as a drag on an EQ's curve sets a band's frequency and gain.
 fn set_param_list(t: &mut Txn, a: &Args) -> Result<(), Error> {
-    let mut values = Vec::new();
-    for pair in a.text("values").split([' ', ',', ';']).filter(|p| !p.trim().is_empty()) {
+    set_params(t, a.text("fx"), &value_list(a.text("values"))?)
+}
+
+/// The names and values written `name=value`, apart by spaces or commas.
+fn value_list(text: &str) -> Result<Vec<(String, f64)>, Error> {
+    let pairs = text.split([' ', ',', ';']).filter(|p| !p.trim().is_empty());
+    let parsed = pairs.map(|pair| {
         let parsed = pair.split_once('=').and_then(|(name, value)| Some((name.trim().to_string(), value.trim().parse().ok()?)));
-        let Some((name, value)) = parsed else {
-            return Err(Error::Refused(format!("not a name=value pair: \"{pair}\"")));
+        parsed.ok_or_else(|| Error::Refused(format!("not a name=value pair: \"{pair}\"")))
+    });
+    parsed.collect()
+}
+
+/// `fx.set_values`: as `fx.set_params`, of several fx in one step, each name after its fx's
+/// id and a slash.
+fn set_values_of_several(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let mut of: Vec<(String, Vec<(String, f64)>)> = Vec::new();
+    for (name, value) in value_list(a.text("values"))? {
+        let Some((fx, name)) = name.split_once('/') else {
+            return Err(Error::Refused(format!("not of an fx: \"{name}\"")));
         };
-        values.push((name, value));
+        match of.iter_mut().find(|(f, _)| f == fx) {
+            Some((_, values)) => values.push((name.into(), value)),
+            None => of.push((fx.into(), vec![(name.into(), value)])),
+        }
     }
-    set_params(t, a.text("fx"), &values)
+    of.iter().try_for_each(|(fx, values)| set_params(t, fx, values))
 }
 
 fn set_params(t: &mut Txn, fx_id: &str, values: &[(String, f64)]) -> Result<(), Error> {

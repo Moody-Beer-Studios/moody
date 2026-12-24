@@ -2,7 +2,7 @@
 
 On the design page, `#controller`: proposed and decided as drawn on 2026-12-24. Beer, on `#midilearn`: "I could see myself recreating my
 Arturia minilab II and then have this controller interface in Moody". It shows and makes the ties of `#midilearn`
-(`midilearn.md`) from the controller's side, so that is built first. Mock part `window-layout/mock/45-controller.js`; the
+(`midilearn.md`) from the controller's side. Mock part `window-layout/mock/45-controller.js`; the
 dark controller drawn under the window is the mock's, not Moody's. The MiniLab II's arrangement there (two strips, 2 × 8
 knobs of which 1 and 9 are pressed too, 8 pads in two banks, 25 keys) and all CC and note numbers are the mock's, not
 checked against Arturia's manual. Nothing in the design leans on them: a drawing is made of what is heard.
@@ -30,33 +30,40 @@ Left out, parked by Beer (2026-12-24): knobs that play whatever effect window is
   the one that waits. A setting has one control, as in `#midilearn`; the message says whose place it took.
 - **Turned on the screen**, the value moves like a drag in the effect's window (one undo step a drag), and the real knob
   catches again. The ring on the arc is where the real knob stands; none while the controller is away.
-- **Steps:** a knob set to *Turns on and on* sends relative values: they add to the value, with no catch and no ring. This would answer the
-  open question of `#midilearn` on knobs without end.
+- **Steps:** a knob set to *Turns on and on* sends relative values: they add to the value, with no catch and no ring.
 - **Octave buttons** of a controller usually send nothing themselves; the drawn keys move along once a note outside them is heard.
 - **Where it is kept:** the drawing is this machine's, a file a controller in the settings folder, found again by the
   name of its MIDI input. The ties stay with the effects, in the project. A tie names the control (CC or note, channel, port), never a
   place in the drawing, so one opened without a drawing still plays.
 
+## As built, beyond the mock
+
+- **Steps are found out**: what a knob sends while it is drawn tells whether it has ends (`moody-model/src/steps.rs`, as `#midilearn`
+  does), and it is drawn as *Turns on and on*. The button at the foot sets it by hand.
+- **Press…** at the foot of a chosen knob takes what pressing the real one sends.
+- A CC can be made any of the five kinds (a button often sends one); a note a pad or a button; the pitch bend a fader or a strip.
+- *Rename…* in the list under the name. The name is the MIDI input's until then. A drawing without controls is not kept.
+- **Laying out has steps back of its own**: `⌘Z` and `⇧⌘Z` go through the drawing while it is laid out and the window was pressed, or a control
+  touched, last; `⌘A` chooses all. *Done* gives them back to the project.
+- A second controller touched while one is laid out is refused by name, as long as the first is connected.
+- An action of its own, `fx.set_values`: a control that plays values of several effects is one undo step.
+
 ## In the code
 
-- `moody-ui/src/mixer/ties.rs`: `follow_ties` hears every CC and note and plays the ties; `tied_boards` is what `#midilearn`
-  widens to any effect. `heard` drops pitch bend and a note let go; the panel needs both.
-- `moody-engine/src/midi_io.rs`: `ControlIn` (port, channel, bytes); `Engine::listen_controls`: on while the window is open too.
-- `moody-model/src/board.rs`: `Tie`.
-- `moody-draw/src/kit/`: the pan knob and the fader to start from. The dial with an arc and a ring, the pad and the
-  keys are new there, each with a row on the sheet.
+- `moody-ui/src/controller/`: `drawing.rs` (the drawing, its file and the rules of laying it out; pure, with its own tests), `mod.rs` (which
+  one is shown, its files and commands, what is heard), `panel.rs` (the layout, the pointer and the keys), `draw.rs`.
+- `moody-ui/src/mixer/fromcontrol.rs`: the ties from the control's side: what a control plays, a press or a drop on a value. `mixer/ties.rs`:
+  `follow_ties` gives each message to `controller_hears` first; `control_does` plays or learns, for the real control (`Heard::Sent`) and
+  the screen's (`Heard::Turned`, which never catches); `let_wait` makes the real one catch after.
+- `moody-draw/src/kit/control.rs`: the dial, the groove, the pad, the keys, the label and the frames, on the sheet.
+- `gestures/controller.rs`: the zone, playing and laying out.
+- Files: `controllers/<name>.toml` in the settings folder. `Lower::Controller` is its window; a layout keeps it (`layouts.rs`).
+- What is played on the screen goes through Moody's own port to the armed track that hears the controller (`play_armed`).
+- The rig: `tests/it/window/controller.rs`. The docs' picture is `site::controller`.
 
-## To build
+## To find out with the real one
 
-- After `#midilearn`. In this order: the drawing's file and the window that shows it, following MIDI; turned on the screen;
-  laying out by touch; by hand; tying from this side.
-- A tied pad does not reach the armed track (decided 2026-12-24): its note has to be held back in the engine, before the track hears it
-  or a recording takes it.
-- To settle first: a kind of undo for the layout, which is not the project's.
-- Relative values come in several encodings. Which ones a MiniLab II can send is to be read from its manual, and tried on the real one.
-- The gesture table: a zone of its own, with places for a knob, a pad, a key, a name, an empty spot and a corner, playing and laying out.
-- The rig asserts, on simulated MIDI: sixteen CCs with Enter after eight draw two rows of eight; a drawn control heard again is chosen, not
-  drawn twice; a value turned on the screen is one undo step and the control then has to catch; a swap changes both places; a name
-  and a press on a value make one tie; a project with ties opens without a drawing; taking a control away leaves its ties.
-- With the real controller: whether touching sixteen knobs in order is pleasant, and whether the drawn knob keeps up with a quick turn.
-- The docs: a page of its own beside the effects' page.
+- Whether touching sixteen knobs in order is pleasant, and whether the drawn knob keeps up with a quick turn.
+- What a MiniLab II sends: its two pads' banks, its octave buttons, its strips and the knobs that are pressed.
+- A name dragged from the window onto an effect, both in windows of their own: the rig has them inside the main window. Where the system does not say
+  where windows are (Wayland), press the name and then the setting.

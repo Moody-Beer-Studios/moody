@@ -119,6 +119,8 @@ impl App {
             crate::commentlist::TOGGLE => self.toggle_comments_shown(),
             "click.panel" => self.toggle_click_panel(),
             "arrangement.panel" => self.toggle_lower(crate::panel::Lower::Arrangement),
+            crate::controller::TOGGLE => self.toggle_lower(crate::panel::Lower::Controller),
+            id if id.starts_with("controller.") => self.controller_command(id, &args),
             crate::historywindow::TOGGLE => self.toggle_lower(crate::panel::Lower::History),
             crate::arrangements::NEXT => self.step_entry(1),
             crate::arrangements::PREVIOUS => self.step_entry(-1),
@@ -221,7 +223,8 @@ impl App {
         } else if self.stepping() {
             return self.toggle_step();
         }
-        if self.io_list_escape()
+        if self.controller_escape()
+            || self.io_list_escape()
             || self.close_fx_list()
             || self.close_colour_picker()
             || self.inspector.held.take().is_some()
@@ -293,6 +296,7 @@ impl App {
             self.version_list_keys(&mut events);
             self.tie_panel_keys(&mut events);
             self.choice_list_keys(&mut events);
+            self.controller_keys(&mut events);
         }
         if news {
             self.held.clear();

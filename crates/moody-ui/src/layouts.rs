@@ -1,7 +1,7 @@
 //! Layouts (the design page, section `model`): a name for what is open and where. A layout
 //! holds what the left zone shows, what the lower zone shows and how
-//! high, the Mixer and the Editor in windows of their own, and what the mixer shows; not
-//! the task windows, the zoom or anything of the project. Layouts are the user's, kept in
+//! high, the Mixer and the Editor in windows of their own, the MIDI controller's window, and what the
+//! mixer shows; not the other task windows, the zoom or anything of the project. Layouts are the user's, kept in
 //! `layouts.toml` in the config folder so that each member of a band keeps their own
 //! window; a project's view keeps only the name of the one chosen last. A layout is applied
 //! when it is chosen, never when a project opens. Changing the window does not change it:
@@ -24,6 +24,9 @@ pub(crate) const DELETE: &str = "view.delete_layout";
 /// Puts Record, Edit and Mix back as they came, beside the layouts of one's own.
 pub(crate) const RESTORE: &str = "view.restore_layouts";
 
+/// The panels a layout keeps in windows of their own.
+const IN_WINDOWS: [Lower; 3] = [Lower::Mixer, Lower::Editor, Lower::Controller];
+
 /// What a new layouts file starts with, before the layouts.
 const HEADER: &str = "\
 # Moody layouts: what is open in the window, and where. Choose one with the status line's
@@ -45,7 +48,7 @@ pub(crate) struct Layout {
     pub left: Option<Left>,
     pub below: Option<Lower>,
     pub below_h: f32,
-    /// The Mixer and the Editor in windows of their own: where, if it was known, and how big.
+    /// The Mixer and the Editor in windows of their own, and the MIDI controller's: where, if it was known, and how big.
     pub windows: Vec<(Lower, Option<Pos2>, Vec2)>,
     pub shows: Shows,
 }
@@ -98,8 +101,8 @@ fn read_window(value: &toml_edit::Value) -> Result<(Lower, Option<Pos2>, Vec2), 
     let table = value.as_inline_table().ok_or("a window is written { panel = \"mixer\", width = …, height = … }")?;
     let name = table.get("panel").and_then(text).unwrap_or_default();
     let panel = Lower::named(name)
-        .filter(|lower| matches!(lower, Lower::Mixer | Lower::Editor))
-        .ok_or(format!("the panels in windows are \"mixer\" and \"editor\", not \"{name}\""))?;
+        .filter(|lower| IN_WINDOWS.contains(lower))
+        .ok_or(format!("the panels in windows are \"mixer\", \"editor\" and \"controller\", not \"{name}\""))?;
     let pos = table.get("x").and_then(number).zip(table.get("y").and_then(number)).map(|(x, y)| pos2(x, y));
     let w = table.get("width").and_then(number).ok_or("a window needs its width")?;
     let h = table.get("height").and_then(number).ok_or("a window needs its height")?;
@@ -214,7 +217,7 @@ impl App {
 
     /// What is open now, as a layout named `name`.
     pub(crate) fn layout_now(&self, name: &str) -> Layout {
-        let windows = [Lower::Mixer, Lower::Editor].into_iter().filter_map(|panel| {
+        let windows = IN_WINDOWS.into_iter().filter_map(|panel| {
             let out = self.out.of(panel).filter(|out| out.open)?;
             Some((panel, out.pos, out.size))
         });
@@ -260,8 +263,10 @@ impl App {
             let place = layout.windows.iter().find(|w| w.0 == panel).map(|(_, pos, size)| (*pos, *size));
             self.put_panel(panel, place);
         }
+        let controller = layout.windows.iter().find(|w| w.0 == Lower::Controller).map(|(_, pos, size)| (*pos, *size));
+        self.put_task(Lower::Controller, controller);
         // A panel that could not have a window of its own is drawn below in its place.
-        let below = layout.below.or_else(|| layout.windows.first().map(|w| w.0).filter(|p| self.out.of(*p).is_none()));
+        let below = layout.below.or_else(|| layout.windows.iter().map(|w| w.0).find(|p| !p.task() && self.out.of(*p).is_none()));
         let below = below.filter(|lower| self.out.of(*lower).is_none());
         if self.lower != below {
             self.lower = below;
@@ -406,6 +411,7 @@ mod tests {
             windows: vec![
                 (Lower::Mixer, Some(pos2(176.0, 128.0)), vec2(790.0, 352.0)),
                 (Lower::Editor, None, vec2(800.0, 400.0)),
+                (Lower::Controller, None, vec2(600.0, 448.0)),
             ],
             shows: Shows::Path,
         });
