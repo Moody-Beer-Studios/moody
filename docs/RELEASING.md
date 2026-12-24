@@ -43,7 +43,8 @@ committed: it needs the `wasm32-unknown-unknown` target.
    with the packages and `SHA256SUMS.txt`. A tag that does not match `Cargo.toml` stops it, as
    do missing Apple secrets: a release is never unsigned on macOS.
 4. Look the draft over on GitHub (Releases), with the version's part of `CHANGELOG.md` as its
-   notes and a `.sig` beside each file the updater takes, and publish it. Copies of Moody that
+   notes (each paragraph on one line, as GitHub breaks a release's lines where the text does) and
+   a `.sig` beside each file the updater takes, and publish it. Copies of Moody that
    look for new versions find it within a day.
 5. `tools/publish-site.sh v0.2.0`, look it over, then again with `--push`.
 
