@@ -38,14 +38,10 @@ impl App {
             None => self.control_of_pointed().map(|tie| Source::of(tie.control, tie.channel)),
             Some(_) => None,
         };
-        // Those carried are drawn last, over what they pass.
-        let carried = |n: usize| match (&self.controllers.held, &self.controllers.laying) {
-            (Held::Carry { moved: true, .. }, Some(laying)) => laying.chosen.contains(&n),
-            (Held::Size { n: sized, .. }, _) => *sized == n,
-            _ => false,
-        };
+        // Those chosen are drawn last, over what they pass and with their corner whole.
+        let last = |n: usize| self.controllers.laying.as_ref().is_some_and(|l| l.chosen.contains(&n));
         for over in [false, true] {
-            for (n, (at, piece)) in layout.controls.iter().zip(&drawing.pieces).enumerate().filter(|(n, _)| carried(*n) == over) {
+            for (n, (at, piece)) in layout.controls.iter().zip(&drawing.pieces).enumerate().filter(|(n, _)| last(*n) == over) {
                 self.draw_control(painter, layout, n, at, piece, hover, pointed);
             }
         }
@@ -64,7 +60,13 @@ impl App {
         if drawing.pieces.is_empty() {
             let c = layout.board.center();
             let small = FontId::proportional(12.0);
-            painter.text(c - vec2(0.0, 18.0), Align2::CENTER_CENTER, "Touch every control once, row by row", font::bold(15.0), t.text);
+            painter.text(
+                c - vec2(0.0, 18.0),
+                Align2::CENTER_CENTER,
+                "Touch every control once, row by row",
+                font::bold(15.0),
+                t.text,
+            );
             let lines = ["Turn a knob, press a pad: each is drawn as you touch it.", "Enter starts a new row."];
             for (n, line) in lines.iter().enumerate() {
                 painter.text(c + vec2(0.0, 6.0 + 17.0 * n as f32), Align2::CENTER_CENTER, line, small.clone(), t.dim);
@@ -76,7 +78,8 @@ impl App {
     fn draw_controller_bar(&self, painter: &Painter, layout: &ControllerLayout, hover: Option<Pos2>) {
         let t = &self.theme;
         let drawing = self.drawing();
-        let line = |y: f32| painter.line_segment([pos2(layout.zone.left(), y), pos2(layout.zone.right(), y)], Stroke::new(1.0, t.line));
+        let line =
+            |y: f32| painter.line_segment([pos2(layout.zone.left(), y), pos2(layout.zone.right(), y)], Stroke::new(1.0, t.line));
         line(layout.state.bottom() - 0.5);
         line(layout.foot.top() + 0.5);
         let there = self.is_connected(&drawing.port);

@@ -34,15 +34,8 @@ pub(crate) enum Lower {
 }
 
 impl Lower {
-    pub const ALL: [Lower; 7] = [
-        Lower::Mixer,
-        Lower::Render,
-        Lower::Media,
-        Lower::Editor,
-        Lower::Arrangement,
-        Lower::History,
-        Lower::Controller,
-    ];
+    pub const ALL: [Lower; 7] =
+        [Lower::Mixer, Lower::Render, Lower::Media, Lower::Editor, Lower::Arrangement, Lower::History, Lower::Controller];
 
     /// As the view file keeps it.
     pub fn name(self) -> &'static str {

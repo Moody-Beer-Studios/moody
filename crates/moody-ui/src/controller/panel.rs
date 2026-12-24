@@ -48,6 +48,9 @@ pub(super) enum Does {
     Remove,
 }
 
+/// Buttons and what they say.
+type Labelled = Vec<(Does, String)>;
+
 /// What the button is held on.
 #[derive(Clone, Debug, Default)]
 pub(crate) enum Held {
@@ -143,12 +146,11 @@ impl App {
         let board = Rect::from_min_size(pos2(room.center().x - size.x / 2.0, room.center().y - size.y / 2.0), size);
 
         let mut buttons = Vec::new();
-        let tall = |line: Rect, x: f32, w: f32| {
-            Rect::from_min_size(pos2(x, line.center().y - BUTTON_H / 2.0), vec2(w, BUTTON_H))
-        };
+        let tall = |line: Rect, x: f32, w: f32| Rect::from_min_size(pos2(x, line.center().y - BUTTON_H / 2.0), vec2(w, BUTTON_H));
         let name = tall(bar, bar.left() + EDGE - 4.0, about_width(&drawing.name, 12.0) + 34.0);
         let mut right = bar.right() - EDGE;
-        let ends = if c.laying.is_some() { vec![(Does::Lay, "Done")] } else { vec![(Does::Lay, "Lay out"), (Does::Tie, "Tie knobs")] };
+        let ends =
+            if c.laying.is_some() { vec![(Does::Lay, "Done")] } else { vec![(Does::Lay, "Lay out"), (Does::Tie, "Tie knobs")] };
         for (does, label) in ends {
             let w = button_w(label);
             buttons.push((does, label.to_string(), tall(bar, right - w, w)));
@@ -205,7 +207,7 @@ impl App {
     }
 
     /// The foot's words, the buttons after them, and those at its end.
-    pub(super) fn controller_foot(&self) -> (String, Vec<(Does, String)>, Vec<(Does, String)>) {
+    pub(super) fn controller_foot(&self) -> (String, Labelled, Labelled) {
         let button = |does, label: &str| (does, label.to_string());
         let drawing = self.drawing();
         let Some(laying) = &self.controllers.laying else {
@@ -361,12 +363,16 @@ impl App {
             _ if piece.kind == Kind::Keys => return,
             Some(plays) if at.label.contains(p) => {
                 let more = if plays.more > 0 { format!(", and {} more", plays.more) } else { String::new() };
-                let says = format!("{} plays {}: {}, {}{more}. Click for how far, and to take it off", at.says, plays.effect, plays.name, plays.value);
+                let says = format!(
+                    "{} plays {}: {}, {}{more}. Click for how far, and to take it off",
+                    at.says, plays.effect, plays.name, plays.value
+                );
                 (at.label, says)
             }
-            None if at.label.contains(p) => {
-                (at.label, format!("{}: press here, then press a setting, and it plays that. Or drag this name onto the setting", at.says))
-            }
+            None if at.label.contains(p) => (
+                at.label,
+                format!("{}: press here, then press a setting, and it plays that. Or drag this name onto the setting", at.says),
+            ),
             _ if !at.control.contains(p) => return,
             _ if self.springs(piece) => (at.control, "Pitch bend: springs back".into()),
             _ if piece.press.is_some() => {
@@ -588,7 +594,8 @@ impl App {
                 }
                 if *dragged {
                     self.does(Gesture::Drag);
-                    self.controllers.lit = self.in_main_window(ui.ctx(), p).and_then(|p| self.value_under(p)).into_iter().collect();
+                    self.controllers.lit =
+                        self.in_main_window(ui.ctx(), p).and_then(|p| self.value_under(p)).into_iter().collect();
                 }
             }
             Held::Carry { press, by, clash, moved } => {

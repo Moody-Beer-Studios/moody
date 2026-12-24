@@ -198,6 +198,64 @@ fn pictures() {
     shoot(&mut rig, "settings", all, 1.5);
 }
 
+/// The controller's window: a small keyboard with knobs and pads laid out by touching them, its
+/// knobs on a delay and a reverb.
+#[test]
+#[ignore = "writes the site's pictures: run by tools/site.sh"]
+fn controller() {
+    let mut rig = Rig::simulated("site-controller", vec![wav("site-controller.wav")]);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "delay" }));
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "reverb" }));
+    rig.app.run_menu("view.controller");
+    rig.wait(0.1);
+    let send = |rig: &mut Rig, bytes: [u8; 3]| {
+        assert!(rig.app.simulate_midi(moody_engine::SIM_INPUT, 0.0, bytes));
+        rig.wait(0.1);
+        rig.wait(0.1);
+    };
+    let struck = |rig: &mut Rig, note: u8| {
+        send(rig, [0x90, note, 100]);
+        send(rig, [0x80, note, 0]);
+    };
+    let push = |rig: &mut Rig, label: &str| {
+        let button = rig.app.controller_layout().unwrap().button(label).unwrap_or_else(|| panic!("no {label}"));
+        rig.click(button.center(), NONE);
+        rig.wait(0.1);
+    };
+    for n in 0..16u8 {
+        if n == 8 {
+            rig.key(Key::Enter, NONE);
+        }
+        send(&mut rig, [0xb0, 20 + n, [30, 80, 64, 100, 50, 20, 90, 70][n as usize % 8]]);
+    }
+    (36..44).for_each(|note| struck(&mut rig, note));
+    send(&mut rig, [0xe0, 0, 64]);
+    send(&mut rig, [0xb0, 1, 30]);
+    push(&mut rig, "Keys…");
+    [48, 72].into_iter().for_each(|note| struck(&mut rig, note));
+    push(&mut rig, "Done");
+    rig.app.run_menu_with("controller.rename", serde_json::json!({ "name": "My keyboard" }));
+    let fx: Vec<String> = rig.tracks()[0].props.fx.iter().map(|f| f.id.to_string()).collect();
+    let ties = [
+        (0, "time", "cc 20"),
+        (0, "feedback", "cc 21"),
+        (0, "mix", "cc 22"),
+        (1, "size", "cc 28"),
+        (1, "decay", "cc 29"),
+        (1, "damping", "cc 30"),
+        (1, "mix", "cc 31"),
+        (1, "freeze", "note 36"),
+    ];
+    for (n, key, control) in ties {
+        let args = serde_json::json!({ "fx": fx[n], "key": key, "control": control });
+        rig.app.session_mut().run("fx.tie_midi", args).unwrap();
+    }
+    rig.move_to(pos2(2.0, 2.0), NONE);
+    rig.wait(2.0);
+    let window = rig.task_window("Controller");
+    shoot(&mut rig, "controller", window, 2.0);
+}
+
 /// A key's line: what it does, the Mac's key and the key on Windows and Linux.
 type Row = (String, String, String);
 

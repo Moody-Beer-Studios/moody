@@ -612,15 +612,7 @@ impl App {
     }
 
     /// Moves both ends of a bar, as wide apart as they are.
-    fn play_both(
-        &mut self,
-        fx: FxId,
-        tie: &Tie,
-        (low, high): (ParamDesc, ParamDesc),
-        heard: Heard,
-        screen: bool,
-        now: f64,
-    ) {
+    fn play_both(&mut self, fx: FxId, tie: &Tie, (low, high): (ParamDesc, ParamDesc), heard: Heard, screen: bool, now: f64) {
         let ends = (self.choice_value(fx, &low), self.choice_value(fx, &high));
         let here = pair::both_at(&low, &high, ends);
         let part = match heard {
@@ -665,8 +657,7 @@ impl App {
             return false;
         }
         let owner = self.fx_owner(fx);
-        let mut moved =
-            self.mixer.ties.moved.take().unwrap_or(Moved { values: BTreeMap::new(), written: Vec::new(), last: now });
+        let mut moved = self.mixer.ties.moved.take().unwrap_or(Moved { values: BTreeMap::new(), written: Vec::new(), last: now });
         moved.last = now;
         let mut own = false;
         for (key, value) in values {
