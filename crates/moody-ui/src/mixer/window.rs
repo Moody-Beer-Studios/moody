@@ -11,7 +11,7 @@
 use super::*;
 use crate::gestures::Kind;
 use crate::gestures::mixer as places;
-use crate::kit::button;
+use crate::kit::{button, tag};
 use crate::pointer::Part;
 use crate::versionlist::At;
 use eframe::egui::Vec2;
@@ -36,6 +36,8 @@ struct FxWindow {
     /// How wide its name and the arrow after it were drawn: the button that asks what
     /// replaces it.
     name_w: f32,
+    /// Where the chip of its track begins: the button that learns MIDI is before it.
+    chip_x: f32,
 }
 
 /// The windows open, the last on top.
@@ -62,6 +64,8 @@ pub struct FxWindowLayout {
     pub name: Rect,
     /// The version it plays, after its name, where it has more than one.
     pub version: Option<Rect>,
+    /// The button that learns MIDI, before the track's chip; none on the monitor's fx.
+    pub midi: Option<Rect>,
     pub params: ParamsLayout,
 }
 
@@ -96,7 +100,8 @@ impl App {
             let close = Rect::from_min_size(pos2(bar.right() - 4.0, bar.top()), Vec2::ZERO);
             let name = name_of(bar, bypass, window.name_w);
             let version = self.version_after(fx, name);
-            return Some(FxWindowLayout { fx, rect: room, bar, bypass, close, name, version, params });
+            let midi = self.learn_button(fx, bar, window.chip_x);
+            return Some(FxWindowLayout { fx, rect: room, bar, bypass, close, name, version, midi, params });
         }
         let board = self.find_fx(fx).is_some_and(|(_, slot)| moody_core::board::is_board(&slot));
         let (w, most) = match board {
@@ -117,7 +122,13 @@ impl App {
         let (bypass, close) = fxwindow::bar_buttons(bar, self.closes_left());
         let name = name_of(bar, bypass, window.name_w);
         let version = self.version_after(fx, name);
-        Some(FxWindowLayout { fx, rect, bar, bypass, close, name, version, params })
+        let midi = self.learn_button(fx, bar, window.chip_x);
+        Some(FxWindowLayout { fx, rect, bar, bypass, close, name, version, midi, params })
+    }
+
+    /// The button that learns MIDI in `bar`, before the chip at `chip` from its left.
+    fn learn_button(&self, fx: FxId, bar: Rect, chip: f32) -> Option<Rect> {
+        (chip > 0.0 && self.monitor_slot(fx).is_none()).then(|| fxwindow::learn_rect(bar, bar.left() + chip))
     }
 
     /// The button of the version `fx` plays, after its `name` in a window's bar; none where
@@ -201,7 +212,7 @@ impl App {
                 // A wide one (a pedal board's) is kept within the lanes where it can be.
                 let w = self.fx_window_w(fx);
                 pos.x = pos.x.min(lanes.right() - w).max(8.0);
-                self.mixer.windows.open.push(FxWindow { fx, pos, scroll: 0.0, own: None, name_w: 0.0 });
+                self.mixer.windows.open.push(FxWindow { fx, pos, scroll: 0.0, own: None, name_w: 0.0, chip_x: 0.0 });
                 self.out.raise_board = Some(fx);
             }
         }
@@ -225,7 +236,7 @@ impl App {
         for kept in built_ins {
             if self.find_fx(kept.fx).is_some_and(|(_, slot)| !is_plugin(&slot)) {
                 let pos = kept.pos.map_or(pos2(200.0, 160.0), |(x, y)| pos2(x as f32, y as f32));
-                self.mixer.windows.open.push(FxWindow { fx: kept.fx, pos, scroll: 0.0, own: None, name_w: 0.0 });
+                self.mixer.windows.open.push(FxWindow { fx: kept.fx, pos, scroll: 0.0, own: None, name_w: 0.0, chip_x: 0.0 });
                 if let Some((pos, size)) = kept.own {
                     let pos = pos.map(|(x, y)| pos2(x as f32, y as f32));
                     self.out.board_places.insert(kept.fx, (pos, vec2(size.0 as f32, size.1 as f32)));
@@ -425,6 +436,10 @@ impl App {
             for (at, rect) in buttons {
                 self.version_tip(&pointer, layout.fx, at, rect);
             }
+            if let Some(rect) = layout.midi {
+                let says = "Control by MIDI: press a value, then turn a knob for it";
+                self.tip(&pointer, rect, says.to_string(), crate::mixer::LEARN);
+            }
         }
         // A press anywhere but in the value being typed sets it.
         let typing = self.mixer.edit.as_ref().and_then(|e| e.param).filter(|(fx, _)| self.fx_window(*fx).is_some());
@@ -530,6 +545,9 @@ impl App {
         } else if layout.version.is_some_and(|r| r.contains(p)) {
             self.did(places::VERSION, Kind::Click);
             self.toggle_version_list(layout.fx, At::Window);
+        } else if layout.midi.is_some_and(|r| r.contains(p)) {
+            self.did(places::WINDOW_MIDI, Kind::Click);
+            self.toggle_learning(layout.fx);
         } else if layout.bar.contains(p) {
             self.press_on(places::WINDOW_BAR);
             self.mixer.windows.held = Some((layout.fx, p - layout.rect.min));
@@ -584,11 +602,16 @@ impl App {
             owner: &owner,
             colour,
             version_w: version.map_or(0.0, |(_, r)| r.width() + 2.0),
+            learns: self.monitor_slot(layout.fx).is_none(),
             lit: hover.is_some_and(|p| layout.name.contains(p)),
             open,
         };
-        let name_w = fxwindow::draw_title(painter, &t, layout.bar, fxwindow::name_left(layout.bypass), end, &title);
+        let (name_w, chip) = fxwindow::draw_title(painter, &t, layout.bar, fxwindow::name_left(layout.bypass), end, &title);
         self.mixer.windows.open[n].name_w = name_w;
+        self.mixer.windows.open[n].chip_x = chip - layout.bar.left();
+        if let Some(rect) = self.learn_button(layout.fx, layout.bar, chip - layout.bar.left()) {
+            tag::button(painter, &t, rect, self.fx_learns(layout.fx), crate::kit::State::hovered(rect, hover));
+        }
         if let Some(((now, all), rect)) = version {
             let older = all.first().is_some_and(|v| v.number != now);
             let open = self.version_list_at(layout.fx, At::Window);
@@ -597,6 +620,12 @@ impl App {
         if self.mixer.windows.open[n].own.is_none() {
             crate::kit::button::close(painter, &t, layout.close, crate::kit::State::hovered(layout.close, hover));
         }
+    }
+}
+
+impl FxWindows {
+    pub(super) fn is_open(&self, fx: FxId) -> bool {
+        self.open.iter().any(|w| w.fx == fx)
     }
 }
 

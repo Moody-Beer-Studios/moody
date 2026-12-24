@@ -49,6 +49,7 @@ impl App {
             },
             crate::mixer::TOGGLE_WINDOWS => self.toggle_fx_windows(),
             crate::mixer::LEARN => self.learn_midi(&args),
+            crate::mixer::TIE_PANEL => self.tie_panel_command(&args, self.lanes.center()),
             "palette.open" => self.open_palette(),
             "settings.open" => self.open_settings(),
             "about.open" => self.open_about(),
@@ -290,6 +291,7 @@ impl App {
         let news = self.update_news_open();
         if !news {
             self.version_list_keys(&mut events);
+            self.tie_panel_keys(&mut events);
             self.choice_list_keys(&mut events);
         }
         if news {

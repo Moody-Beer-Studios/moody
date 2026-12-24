@@ -8,6 +8,7 @@ use crate::fxview::panel::{self, Line};
 use crate::fxview::rows;
 use crate::gestures::mixer as places;
 use crate::gestures::{Kind, Place};
+use crate::kit::tag::{self, Tag};
 use crate::kit::{State, button, pick, span};
 use moody_dsp::fx::{drums, tuner};
 use moody_model::PadSound;
@@ -19,6 +20,14 @@ const PIANO_KEYS_H: f32 = 114.0;
 
 /// The room over the picture in a window, whose bar says what a column's head does.
 const WINDOW_HEAD: f32 = 4.0;
+
+/// A row whose value waits for a control: whether its bar is drawn under what it asks for, and
+/// the end of it that waits.
+#[derive(Clone, Copy)]
+struct Waits {
+    bar: bool,
+    end: Option<End>,
+}
 
 /// What an open tuner or gate last showed.
 #[derive(Clone, Copy, Debug, Default)]
@@ -664,6 +673,12 @@ impl App {
     /// The place of the table of gestures under `p` in the detail column, by the order
     /// `press_param` goes by.
     pub(super) fn detail_place(&self, params: &ParamsLayout, p: Pos2) -> Place {
+        if self.tag_at(params, p).is_some() {
+            return places::TIE_TAG;
+        }
+        if self.fx_learns(params.fx) && self.goal_at(params, p).is_some() {
+            return places::LEARN_VALUE;
+        }
         if params.to_window.is_some_and(|r| r.contains(p)) {
             return places::COLUMN_WINDOW;
         }
@@ -773,11 +788,13 @@ impl App {
         }
         match found.map(|(d, row)| (d.unit, row)) {
             Some((Unit::Toggle, _)) => places::TOGGLE_ROW,
-            Some((Unit::Choice(names), row)) => match pick::sides(row, title(), names) {
-                Some(buttons) if buttons.iter().any(|r| r.contains(p)) => places::CHOICE_SIDE,
-                Some(_) => places::LIST_REST,
-                None => places::CHOICE_ROW,
-            },
+            Some((Unit::Choice(names), row)) => {
+                match pick::sides(row, title(), self.tags_room(params, found.map_or("", |(d, _)| d.name)), names) {
+                    Some(buttons) if buttons.iter().any(|r| r.contains(p)) => places::CHOICE_SIDE,
+                    Some(_) => places::LIST_REST,
+                    None => places::CHOICE_ROW,
+                }
+            }
             Some((_, row)) if value_rect(row).contains(p) => places::PARAM_VALUE,
             Some(_) => places::PARAM_ROW,
             None => places::LIST_REST,
@@ -785,6 +802,19 @@ impl App {
     }
 
     pub(super) fn press_param(&mut self, p: Pos2, params: &ParamsLayout, now: f64) {
+        if let Some((key, tag)) = self.tag_at(params, p) {
+            self.does(Kind::Click);
+            return self.toggle_tie_panel(params.fx, &key, tag);
+        }
+        if self.fx_learns(params.fx)
+            && let Some(goal) = self.goal_at(params, p)
+        {
+            self.does(Kind::Click);
+            if let Some((fx, band)) = self.eq_handle_in(params, p) {
+                self.hold_band(fx, band);
+            }
+            return self.pick_goal(params.fx, goal);
+        }
         if params.to_window.is_some_and(|r| r.contains(p)) {
             self.does(Kind::Click);
             self.open_params(None);
@@ -906,21 +936,23 @@ impl App {
                 self.does(Kind::Click);
                 set(self, if value >= 0.5 { 0.0 } else { 1.0 })
             }
-            Unit::Choice(names) => match pick::sides(*row, drum_row_title(&slot, &desc), names) {
-                Some(buttons) => {
-                    let Some(n) = buttons.iter().position(|r| r.contains(p)) else { return };
-                    self.does(Kind::Click);
-                    if n != value.round() as usize {
-                        set(self, n as f64);
+            Unit::Choice(names) => {
+                match pick::sides(*row, drum_row_title(&slot, &desc), self.tags_room(params, desc.name), names) {
+                    Some(buttons) => {
+                        let Some(n) = buttons.iter().position(|r| r.contains(p)) else { return };
+                        self.does(Kind::Click);
+                        if n != value.round() as usize {
+                            set(self, n as f64);
+                        }
+                    }
+                    None => {
+                        self.does(Kind::Click);
+                        let chosen = names.get(value.round().max(0.0) as usize).copied().unwrap_or("?");
+                        self.open_choice_list(params.fx, desc, None, (pick::drop_rect(*row, chosen), Some(*row)), now);
+                        self.mixer.press = MixPress::Choosing;
                     }
                 }
-                None => {
-                    self.does(Kind::Click);
-                    let chosen = names.get(value.round().max(0.0) as usize).copied().unwrap_or("?");
-                    self.open_choice_list(params.fx, desc, None, (pick::drop_rect(*row, chosen), Some(*row)), now);
-                    self.mixer.press = MixPress::Choosing;
-                }
-            },
+            }
             _ if self.double(Clicked::Param(params.fx, desc.name), now) => {
                 self.does(Kind::Double);
                 self.finish_level_edit(false);
@@ -1347,7 +1379,19 @@ impl App {
             }
         }
         if let Some((name, rect)) = params.big {
-            panel::draw_big(painter, t, rect, name, self.values_of(params.fx, descs)(name) >= 0.5, self.pointer_in_panel(params));
+            let on = self.values_of(params.fx, descs)(name) >= 0.5;
+            let pointer = self.pointer_in_panel(params);
+            panel::draw_big(painter, t, rect, name, on, pointer);
+            let tags = self.tags_of(params.fx, &[name]);
+            if let (Some(at), Some((_, tag))) = (ties::big_placed(rect, &tags), tags.first()) {
+                // On its own ground: the button's is the accent while it is on.
+                painter.rect_filled(at.rect, 3.0, t.panel);
+                tag::draw(painter, t, at, tag, State::hovered(at.rect, pointer));
+            }
+            if self.fx_learns(params.fx) {
+                let waits = self.learnt_goal(params.fx).is_some_and(|g| g.key == name);
+                tag::learning(painter, t, rect.shrink2(vec2(5.0, 0.0)), waits, State::hovered(rect, pointer));
+            }
         }
         self.draw_pad_tools(painter, params, &slot);
         self.draw_piano_tools(painter, params, &slot);
@@ -1381,15 +1425,29 @@ impl App {
         let pointer = self.pointer_over_params(params);
         for (name_of_row, row) in &params.rows {
             let Some(desc) = descs.iter().find(|d| d.name == *name_of_row) else { continue };
+            // What plays it by MIDI, and how it looks while the fx learns.
+            let (tags, placed) = self.row_tags(params, &slot, (descs, &values, name), desc, *row);
+            let tags: Vec<Tag> = tags.into_iter().map(|(_, tag)| tag).collect();
+            let waits = self.draw_learning(&list, params, (descs, name), desc, *row, pointer);
+            if waits.is_some_and(|w| !w.bar) {
+                continue;
+            }
+            // Its ground says what a press does then, not the row's own.
+            let pointer = pointer.filter(|_| !self.fx_learns(params.fx));
+            let waits = waits.map(|w| w.end);
             if let Some(pair) = params.pair_of(descs, desc.name) {
                 let state = if dragged == Some(desc.name) { State::Press } else { State::hovered(*row, pointer) };
-                self.draw_pair(&list, params, name, pair, *row, state, pointer);
+                self.draw_pair(&list, params, name, pair, *row, (state, waits), pointer, &tags);
+                self.draw_knobs(&list, params, descs, desc, *row);
                 continue;
             }
             let switches =
                 params.switches_of(name, desc).map(|s| (s, rows::lit(name, desc.name, &self.values_of(params.fx, descs))));
             if let Some((s, lit)) = switches.as_ref().filter(|(s, _)| !s.beside) {
                 pick::several(&list, t, *row, s.title, s.names, lit, pointer);
+                for (at, tag) in placed.iter().zip(&tags) {
+                    tag::draw(&list, t, *at, tag, State::hovered(at.rect, pointer));
+                }
                 continue;
             }
             let automated = self.fx_auto_value(params.fx, desc.name);
@@ -1399,14 +1457,6 @@ impl App {
                 true => State::Press,
                 false => State::hovered(*row, pointer),
             };
-            // A value played by MIDI says by what, after its name.
-            if (params.board.is_some() || params.open_board.is_some())
-                && let Some(tag) = self.tie_text(params.fx, desc.name)
-            {
-                let name_w = list.layout_no_wrap(desc.title.to_string(), FontId::proportional(11.0), t.dim).size().x;
-                let at = pos2(row.left() + name_w + 6.0, row.top() + 10.0);
-                list.text(at, Align2::LEFT_CENTER, tag, FontId::proportional(9.0), t.accent);
-            }
             // A switch or a choice is pressed, never typed.
             let typed = editing.filter(|(n, _)| n == name_of_row && !desc.unit.stepped()).map(|(_, edit)| edit);
             let look = panel::Row {
@@ -1415,11 +1465,14 @@ impl App {
                 desc,
                 value,
                 state,
-                typing: typed.is_some(),
+                typing: typed.is_some() || waits.is_some(),
                 hover: pointer,
                 open: self.choice_list_of(params.fx, desc.name),
+                alone: !params.pairs(),
+                tags: &tags,
             };
             panel::row(&list, t, *row, &look);
+            self.draw_knobs(&list, params, descs, desc, *row);
             if let Some((s, lit)) = &switches {
                 panel::draw_beside(&list, t, *row, s, lit, pointer);
             }
@@ -1439,8 +1492,9 @@ impl App {
         name: &str,
         pair: Pair,
         row: Rect,
-        state: State,
+        (state, waits): (State, Option<Option<End>>),
         hover: Option<Pos2>,
+        tags: &[Tag],
     ) {
         let (first, second) = pair.members();
         let edit = self.mixer.edit.as_ref().filter(|e| {
@@ -1449,7 +1503,7 @@ impl App {
         });
         let held = match &self.mixer.press {
             MixPress::Cuts { end, .. } if state == State::Press => Some(*end),
-            _ => None,
+            _ => waits.flatten(),
         };
         let look = panel::PairRow {
             builtin: name,
@@ -1457,15 +1511,91 @@ impl App {
             values: self.pair_values(params.fx, &pair),
             bpm: self.bpm_here(),
             state,
-            typing: edit.is_some(),
+            typing: edit.is_some() || waits.is_some(),
             hover,
             held,
             open: self.choice_list_of(params.fx, first.name),
+            tags,
         };
         panel::pair_row(list, &self.theme, row, &look);
         if let Some(edit) = edit {
             typed_over(list, &self.theme, row, edit);
         }
+    }
+
+    /// The room the tags of the value `key` ask for in its row, where nothing shares it.
+    fn tags_room(&self, params: &ParamsLayout, key: &str) -> f32 {
+        let tags: Vec<Tag> = self.tags_of(params.fx, &[key]).into_iter().map(|(_, tag)| tag).collect();
+        tag::room(&tags)
+    }
+
+    /// The rings where the knobs stand that the bar of `row` waits for.
+    fn draw_knobs(&self, list: &Painter, params: &ParamsLayout, descs: &[ParamDesc], desc: &ParamDesc, row: Rect) {
+        for at in self.waiting_knobs(params, descs, desc) {
+            tag::ring(list, &self.theme, row, at);
+        }
+    }
+
+    /// The ground of a row while its fx learns, and what it asks for where a value of its
+    /// waits for a control: how the rest of the row is drawn then.
+    fn draw_learning(
+        &self,
+        list: &Painter,
+        params: &ParamsLayout,
+        (descs, kind): (&[ParamDesc], &str),
+        desc: &ParamDesc,
+        row: Rect,
+        hover: Option<Pos2>,
+    ) -> Option<Waits> {
+        if !self.fx_learns(params.fx) {
+            return None;
+        }
+        let t = &self.theme;
+        let pair = params.pair_of(descs, desc.name);
+        let switches = params.switches_of(kind, desc);
+        let goal = self.learnt_goal(params.fx).filter(|goal| {
+            let in_row = |key: &str| self.row_goals(params, descs, kind, desc).iter().any(|g| g.key == key);
+            in_row(&goal.key)
+        });
+        tag::learning(list, t, row, goal.is_some(), State::hovered(row, hover));
+        let goal = goal?;
+        let (mut words, mut end) = ("turn a knob".to_string(), None);
+        let mut bar = !matches!(desc.unit, Unit::Toggle | Unit::Choice(_));
+        match pair {
+            Some(Pair::Cuts { high: Some(high), .. }) => {
+                let (at, says) = match () {
+                    _ if goal.with.is_some() => (End::Both, "both ends"),
+                    _ if goal.key == high.name => (End::High, "high end"),
+                    _ => (End::Low, "low end"),
+                };
+                (words, end) = (format!("{says}: {words}"), Some(at));
+            }
+            Some(Pair::Cuts { .. }) => end = Some(End::Low),
+            Some(Pair::Time { .. }) => bar = false,
+            None => {}
+        }
+        // One of several in the row says which.
+        let goals = self.row_goals(params, descs, kind, desc);
+        if let Some(n) = goals.iter().position(|g| g.key == goal.key)
+            && let Some(s) = switches
+        {
+            let names = if s.beside { &["", "Auto"][..] } else { s.names };
+            if goals.len() > 1 && !names[n].is_empty() {
+                words = format!("{}: {words}", names[n].to_lowercase());
+            }
+        }
+        // An EQ's columns have no room for both.
+        let title = pair.map_or(desc.title, |p| p.title());
+        let fits = pick::about_width(title, 11.0) + pick::about_width(&words, 10.5) + 6.0 < row.width();
+        if !bar || !fits {
+            if fits {
+                tag::name(list, t, row, title);
+            }
+            tag::asks(list, t, row, &words);
+            return Some(Waits { bar: false, end });
+        }
+        tag::asks(list, t, row, &words);
+        Some(Waits { bar, end })
     }
 
     /// Where the pointer is over a panel's rows while no press is held: the column's from
@@ -1795,7 +1925,7 @@ fn drum_row_shown(slot: &FxSlot, pad: usize, id: u32) -> bool {
 
 /// A row's name: a Drum machine's Tone and Character are named by the pad's voice (a kick's
 /// Click and Drive, a hat's Tone and Metal).
-fn drum_row_title(slot: &FxSlot, desc: &ParamDesc) -> &'static str {
+pub(super) fn drum_row_title(slot: &FxSlot, desc: &ParamDesc) -> &'static str {
     if builtin_name(slot) != Some(drums::NAME) || desc.id >= drums::VELOCITY {
         return desc.title;
     }

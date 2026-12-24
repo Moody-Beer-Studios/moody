@@ -72,6 +72,40 @@ fn an_armed_instrument_plays_what_comes_in_while_stopped_and_not_when_disarmed()
 }
 
 #[test]
+fn a_note_that_plays_a_tied_value_reaches_no_armed_track_and_is_still_told() {
+    let mut song = Song::new();
+    armed(&mut song, true);
+    let mut engine = engine(&song);
+    let sounding = || song.heard.sounding.load(std::sync::atomic::Ordering::Relaxed);
+    engine.listen_controls(true);
+    engine.advance(0.05);
+    engine.sim_midi(SIM_INPUT, 0.0, [0x90, 36, 100]);
+    engine.advance(0.05);
+    assert_eq!(sounding(), 1);
+    let tied = |port: &str| vec![moody_engine::TiedNote { port: port.into(), ch: 0, pitch: 36 }];
+    engine.set_tied_notes(tied(SIM_INPUT));
+    engine.advance(0.05);
+    assert_eq!(sounding(), 0, "one held as it was tied does not hang");
+    engine.controls();
+    for bytes in [[0x90, 36, 100], [0xe0, 0, 64], [0x80, 36, 0]] {
+        engine.sim_midi(SIM_INPUT, 0.0, bytes);
+        engine.advance(0.05);
+        assert_eq!(sounding(), 0);
+    }
+    let told: Vec<u8> = engine.controls().iter().map(|c| c.bytes[0]).collect();
+    assert_eq!(told, [0x90, 0xe0, 0x80], "struck, bent and let go");
+    // Another note, and the same one of another port, play the track.
+    engine.sim_midi(SIM_INPUT, 0.0, [0x90, 37, 100]);
+    engine.advance(0.05);
+    assert_eq!(sounding(), 1);
+    engine.set_tied_notes(tied("Another"));
+    engine.advance(0.05);
+    engine.sim_midi(SIM_INPUT, 0.0, [0x90, 36, 100]);
+    engine.advance(0.05);
+    assert_eq!(sounding(), 1);
+}
+
+#[test]
 fn a_recording_keeps_each_note_where_its_player_heard_the_song() {
     let mut song = Song::new();
     armed(&mut song, true);

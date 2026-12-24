@@ -131,7 +131,7 @@ impl App {
             return f(&Items { names: &names, skip: list.timed as usize, ..Items::default() });
         };
         let works = self.find_fx(list.fx).and_then(|(_, slot)| crate::mixer::eq_bands(&slot)).is_none_or(|b| b[band].on);
-        f(&eqface::items(&format!("Band {}", band + 1), works))
+        f(&eqface::items(&format!("Band {}", band + 1), works, self.monitor_slot(list.fx).is_none()))
     }
 
     /// Where the list is and what its lines say, while it is open.
@@ -194,6 +194,10 @@ impl App {
             let on = eqface::param(band, eq::ON);
             let works = self.find_fx(fx).and_then(|(_, slot)| crate::mixer::eq_bands(&slot)).is_some_and(|b| b[band].on);
             return self.set_fx_value(fx, on, if works { 0.0 } else { 1.0 });
+        }
+        if n > names + 1 {
+            let args = json!({ "fx": fx.to_string(), "key": eqface::param(band, eq::FREQ), "each": true });
+            return self.learn_midi(&args);
         }
         let values = eqface::flat(band, was).iter().map(|(name, v)| format!("{name}={v}")).collect::<Vec<_>>().join(" ");
         self.act("fx.set_params", json!({ "fx": fx.to_string(), "values": values }));

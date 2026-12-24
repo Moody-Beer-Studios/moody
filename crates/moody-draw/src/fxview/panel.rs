@@ -6,6 +6,7 @@
 use super::pair::{self, End, Pair};
 use super::*;
 use crate::kit::span::Shows;
+use crate::kit::tag::{self, Tag};
 use crate::kit::{self, State};
 use egui::Color32;
 use moody_dsp::fx::{ParamDesc, Unit};
@@ -23,6 +24,8 @@ pub const ROW_OUT: f32 = 8.0;
 const VIEW_IN: f32 = 8.0;
 const VIEW_TOP: f32 = 2.0;
 const VIEW_GAP: f32 = 4.0;
+/// A switch's button in its row.
+const SWITCH_W: f32 = 40.0;
 
 /// A line of the list: a value's row, by the name it is stored under, or a heading.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -118,24 +121,72 @@ pub struct Row<'a> {
     pub hover: Option<Pos2>,
     /// Whether its list is open.
     pub open: bool,
+    /// It is all there is in its row: no switch beside its bar (a pedal board's).
+    pub alone: bool,
+    /// What plays it by MIDI.
+    pub tags: &'a [Tag],
+}
+
+impl Row<'_> {
+    /// Where its tags are in `rect`.
+    pub fn tags_in(&self, rect: Rect) -> Vec<tag::Placed> {
+        let text = || self.desc.text(self.builtin, self.value);
+        let end = match self.desc.unit {
+            Unit::Choice(names) => match kit::pick::sides(rect, self.title, tag::room(self.tags), names) {
+                Some(buttons) => buttons[0].left(),
+                None => kit::pick::drop_rect(rect, &text()).left(),
+            },
+            Unit::Toggle => rect.right() - SWITCH_W,
+            _ => rect.right() - figures_w(&text()),
+        };
+        let after = rect.left() + kit::pick::about_width(self.title, kit::param::NAME_FONT);
+        let after = match rows::switches(self.builtin, self.desc).filter(|s| s.beside && !self.alone) {
+            Some(s) => s.rects(rect)[0].right(),
+            None => after,
+        };
+        tag::place(rect, after, end - 4.0, self.tags)
+    }
+}
+
+/// How wide a value in figures is.
+fn figures_w(text: &str) -> f32 {
+    text.chars().count() as f32 * 6.4
+}
+
+fn draw_tags(painter: &Painter, t: &Theme, placed: &[tag::Placed], tags: &[Tag], hover: Option<Pos2>) {
+    for (at, tag) in placed.iter().zip(tags) {
+        tag::draw(painter, t, *at, tag, State::hovered(at.rect, hover));
+    }
 }
 
 pub fn row(painter: &Painter, t: &Theme, rect: Rect, row: &Row) {
-    let Row { desc, value, state, title, .. } = *row;
+    let Row { desc, value, state, tags, .. } = *row;
     let text = desc.text(row.builtin, value);
+    let placed = row.tags_in(rect);
+    let title = tag::fitted_name(rect, row.title, &placed);
+    let title = title.as_ref();
+    bare_row(painter, t, rect, row, title, &text, value, state);
+    draw_tags(painter, t, &placed, tags, row.hover);
+}
+
+/// The row without its tags.
+#[allow(clippy::too_many_arguments)]
+fn bare_row(painter: &Painter, t: &Theme, rect: Rect, row: &Row, title: &str, text: &str, value: f64, state: State) {
+    let desc = row.desc;
     match desc.unit {
         Unit::Choice(names) => {
-            return kit::pick::row(painter, t, rect, title, names, value.round().max(0.0) as usize, row.hover, row.open);
+            let chosen = value.round().max(0.0) as usize;
+            return kit::pick::row(painter, t, rect, (title, tag::room(row.tags)), names, chosen, row.hover, row.open);
         }
         Unit::Toggle => {
-            let switch = kit::param::Choice { name: title, text: &text, on: value >= 0.5, w: 40.0 };
+            let switch = kit::param::Choice { name: title, text, on: value >= 0.5, w: SWITCH_W };
             return kit::param::choice(painter, t, rect, &switch, state);
         }
         _ => {}
     }
     let param = kit::param::Param {
         name: title,
-        value: (!row.typing).then_some(text.as_str()),
+        value: (!row.typing).then_some(text),
         at: desc.position(value) as f32,
         home: desc.position(desc.default) as f32,
         steps: None,
@@ -157,10 +208,43 @@ pub struct PairRow<'a> {
     /// The end held, and whether the list of notes is open.
     pub held: Option<End>,
     pub open: bool,
+    /// What plays the two by MIDI, the low end's first.
+    pub tags: &'a [Tag],
+}
+
+impl PairRow<'_> {
+    /// Where its tags are in `rect`.
+    pub fn tags_in(&self, rect: Rect) -> Vec<tag::Placed> {
+        let title = self.pair.title();
+        let after = rect.left() + kit::pick::about_width(title, kit::param::NAME_FONT);
+        let (after, end) = match &self.pair {
+            Pair::Time { note, own } => {
+                let end = match self.values.0 >= 0.5 {
+                    true => kit::pick::drop_rect(rect, &note.text(self.builtin, self.values.0)).left(),
+                    false => rect.right() - figures_w(&own.text(self.builtin, self.values.1)),
+                };
+                (kit::span::time_parts(rect, title).own.right(), end)
+            }
+            Pair::Cuts { high, .. } => {
+                (after, rect.right() - figures_w(&pair::cuts_text(pair::ends(high.as_ref(), self.values))))
+            }
+        };
+        tag::place(rect, after, end - 4.0, self.tags)
+    }
 }
 
 pub fn pair_row(painter: &Painter, t: &Theme, rect: Rect, row: &PairRow) {
-    let title = row.pair.title();
+    let placed = row.tags_in(rect);
+    // A time's buttons stand after its whole name.
+    let title = match row.pair {
+        Pair::Time { .. } => row.pair.title().into(),
+        Pair::Cuts { .. } => tag::fitted_name(rect, row.pair.title(), &placed),
+    };
+    bare_pair(painter, t, rect, row, &title, !placed.is_empty());
+    draw_tags(painter, t, &placed, row.tags, row.hover);
+}
+
+fn bare_pair(painter: &Painter, t: &Theme, rect: Rect, row: &PairRow, title: &str, tagged: bool) {
     match &row.pair {
         Pair::Time { note, own } => {
             let is;
@@ -169,7 +253,8 @@ pub fn pair_row(painter: &Painter, t: &Theme, rect: Rect, row: &PairRow) {
                 is = own.text(row.builtin, pair::own_of_note(own, row.values.0, row.bpm));
                 let Unit::Choice(names) = note.unit else { return };
                 let name = names.get(row.values.0.round() as usize).copied().unwrap_or("?");
-                Shows::Note { note: name, is: &is, open: row.open }
+                // The tag stands where the note's length is said.
+                Shows::Note { note: name, is: if tagged { "" } else { &is }, open: row.open }
             } else {
                 Shows::Own {
                     value: (!row.typing).then_some(text.as_str()),
@@ -360,6 +445,7 @@ impl Panel<'_> {
                     hover: self.hover,
                     held: self.end.filter(|_| state == State::Press),
                     open: self.open == Some(first.name),
+                    tags: &[],
                 };
                 pair_row(&clipped, t, *at, &look);
                 continue;
@@ -378,6 +464,8 @@ impl Panel<'_> {
                 typing: false,
                 hover: self.hover,
                 open: self.open == Some(*name),
+                alone: false,
+                tags: &[],
             };
             row(&clipped, t, *at, &look);
             if let Some(s) = switches {

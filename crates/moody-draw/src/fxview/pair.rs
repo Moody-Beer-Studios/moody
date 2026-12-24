@@ -165,6 +165,19 @@ pub fn dragged(low: &ParamDesc, high: Option<&ParamDesc>, end: End, was: (f64, f
     }
 }
 
+/// Where one control of both ends stands, 0 to 1: from the lowest to the highest place where
+/// both keep to their ranges, as wide apart as they are.
+pub fn both_at(low: &ParamDesc, high: &ParamDesc, now: (f64, f64)) -> f64 {
+    let (from, to) = room(low, high, now);
+    if to - from < 1e-9 { 0.0 } else { ((at(now.0) - from) / (to - from)).clamp(0.0, 1.0) }
+}
+
+/// Both ends with that control at `part`.
+pub fn both_to(low: &ParamDesc, high: &ParamDesc, now: (f64, f64), part: f64) -> (f64, f64) {
+    let (from, to) = room(low, high, now);
+    dragged(low, Some(high), End::Both, now, from + (to - from) * part - at(now.0))
+}
+
 /// Whether each end is as far out as it goes, where it cuts nothing.
 fn open((a, b): (f64, f64)) -> (bool, bool) {
     (a <= LOW_HZ + 0.5, b >= HIGH_HZ - 0.5)
@@ -234,6 +247,18 @@ mod tests {
         assert_eq!(dragged(&low, Some(&high), End::Both, was, 0.0), was);
         // One alone keeps its range, and does not pass the other.
         assert_eq!(dragged(&low, Some(&high), End::Low, (100.0, 1200.0), 1.0), (1200.0, 1200.0));
+    }
+
+    #[test]
+    fn one_control_goes_from_where_the_low_end_stops_to_where_the_high_one_does() {
+        let (low, high) = cuts("delay");
+        let high = high.unwrap();
+        let was = (200.0, 2000.0);
+        for part in [0.0, 0.3, 1.0] {
+            let now = both_to(&low, &high, was, part);
+            assert!((now.1 / now.0 - 10.0).abs() < 1e-6, "as wide: {now:?}");
+            assert!((both_at(&low, &high, now) - part).abs() < 1e-6, "{part}: {now:?}");
+        }
     }
 
     #[test]

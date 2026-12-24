@@ -9,7 +9,7 @@ use super::knob::{self, Knob};
 use super::pencil::{self, Does};
 use super::state::{Look, State};
 use super::status::{self, Part};
-use super::{Icon, comment, icon, level, menu, meter, pad, param, pick, span, swatch, trackpad, value};
+use super::{Icon, comment, icon, level, menu, meter, pad, param, pick, span, swatch, tag, trackpad, value};
 use crate::field::TextField;
 use crate::meter::MeterReading;
 use crate::theme::Theme;
@@ -706,9 +706,9 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let ground = Rect::from_min_size(pos2(at.x - 10.0, at.y - 4.0), vec2(200.0, 6.0 * (param::HEIGHT + 18.0)));
     p.rect_filled(ground, 0.0, t.panel);
     let line = |n: usize| small(at.x, at.y + n as f32 * (param::HEIGHT + 18.0), 176.0, param::HEIGHT);
-    pick::row(p, &t, line(0), "Mode", moody_dsp::fx::tremolo::MODES, 1, None, false);
+    pick::row(p, &t, line(0), ("Mode", 0.0), moody_dsp::fx::tremolo::MODES, 1, None, false);
     rows.caption(line(0), "side by side");
-    pick::row(p, &t, line(1), "Response", moody_dsp::fx::cab::CABS, 1, None, false);
+    pick::row(p, &t, line(1), ("Response", 0.0), moody_dsp::fx::cab::CABS, 1, None, false);
     rows.caption(line(1), "opens a list");
     // Two values in a row: a bar with two ends, a time that is a note or its own.
     let bar =
@@ -731,6 +731,31 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let button = small(at.x + 420.0, at.y - 4.0, 60.0, 1.0);
     let list = pick::list(&notes, button, room);
     pick::draw(p, &t, &list, &notes, 7, Some(10), None);
+    // What plays a value by MIDI: a tag, one of both ends, the ring where the knob stands, and
+    // the rows while an effect learns.
+    let line = |n: usize| small(at.x + 640.0, at.y + n as f32 * (param::HEIGHT + 18.0), 136.0, param::HEIGHT);
+    let tagged = |n: usize, name: &str, value: &str, tags: &[tag::Tag], state: State| {
+        let placed = tag::place(line(n), line(n).left() + pick::about_width(name, 11.0), line(n).right() - 50.0, tags);
+        param::row(p, &t, line(n), &param::Param { name, value: Some(value), at: 0.4, home: 0.5, steps: None }, State::Rest);
+        placed.iter().zip(tags).for_each(|(at, tag)| tag::draw(p, &t, *at, tag, state));
+    };
+    let of = |text: &str, both| tag::Tag { text: text.into(), both };
+    tagged(0, "Mix", "40 %", &[of("CC 21", false)], State::Rest);
+    tag::ring(p, &t, line(0), 0.8);
+    rows.caption(line(0), "tag; the knob elsewhere");
+    tagged(1, "Cuts", "80 Hz", &[of("CC 21", true)], State::Hover);
+    rows.caption(line(1), "both ends, hover");
+    tag::learning(p, &t, line(2), false, State::Rest);
+    tag::name(p, &t, line(2), "Offered");
+    rows.caption(line(2), "tag::learning");
+    tag::learning(p, &t, line(3), true, State::Rest);
+    tag::name(p, &t, line(3), "Waits");
+    tag::asks(p, &t, line(3), "turn a knob");
+    rows.caption(line(3), "waits");
+    for (n, (on, state)) in [(false, State::Rest), (false, State::Hover), (true, State::Rest)].into_iter().enumerate() {
+        tag::button(p, &t, small(line(4).left() + n as f32 * 30.0, line(4).top(), 20.0, 17.0), on, state);
+    }
+    rows.caption(line(4), "tag::button: rest, hover, on");
 
     // The status line: a message cut to its room, a piece that comes and goes, standing
     // pieces, one under the pointer.

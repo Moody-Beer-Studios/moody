@@ -65,8 +65,9 @@ pub(crate) enum Target {
     Plugin(FxId),
     /// A pedal board: also the values shown on its face.
     Board(FxId),
-    /// A value of a pedal board, by its key: a row, or a node's light.
-    BoardValue(FxId, &'static str),
+    /// A value of a built-in, by its key: its row, its big button, its place in a picture; of
+    /// a pedal board also a node's light.
+    Value(FxId, &'static str),
     /// A pad of a Drum machine, from 0.
     Pad(FxId, usize),
     Send(SendId),
@@ -399,8 +400,8 @@ const BOARD: &[&str] = &[
     "-",
     "fx.remove",
 ];
-const BOARD_VALUE: &[&str] =
-    &[crate::mixer::LEARN, "board.set_midi_range", "board.untie_midi", "-", "board.toggle_exposed", "board.rename_exposed"];
+/// After what can be learnt for a pedal board's value and what plays it (`mixer/ties.rs`).
+const BOARD_VALUE: &[&str] = &["board.toggle_exposed", "board.rename_exposed"];
 const DRUM_PAD: &[&str] = &[
     "drums.set_pad_sound",
     "drums.rename_pad",
@@ -519,7 +520,7 @@ impl Target {
             Target::Fx(_) => FX,
             Target::Plugin(_) => PLUGIN,
             Target::Board(_) => BOARD,
-            Target::BoardValue(..) => BOARD_VALUE,
+            Target::Value(..) => &[],
             Target::Pad(..) => DRUM_PAD,
             Target::Send(_) => SEND,
             Target::Automation(_) => AUTOMATION,
@@ -564,7 +565,7 @@ impl Target {
             Target::CommentsLane => json!({ "on": "here" }),
             Target::Master => json!({ "track": "master", "only": false }),
             Target::Monitor => json!({ "track": "monitor", "only": false }),
-            Target::BoardValue(id, key) => json!({ "fx": id.to_string(), "key": key }),
+            Target::Value(id, key) => json!({ "fx": id.to_string(), "key": key }),
             Target::Pad(id, pad) => json!({ "fx": id.to_string(), "pad": pad + 1 }),
             Target::Fx(id) | Target::Plugin(id) | Target::Board(id) => json!({ "fx": id.to_string() }),
             Target::Send(id) => json!({ "send": id.to_string() }),
@@ -696,7 +697,7 @@ impl App {
             Target::Ruler | Target::EmptyLane | Target::NotesEmpty => return None,
             // They head their own lines.
             Target::AutoParam(_) | Target::AutoAdd(_) => return None,
-            Target::BoardValue(..) | Target::Message(..) => return None,
+            Target::Value(..) | Target::Message(..) => return None,
         })
     }
 
@@ -739,9 +740,15 @@ impl App {
             Target::UndoHistory => lines = self.undo_lines(),
             Target::Loading => lines = self.loading_lines(),
             Target::Costs => lines = self.cost_lines(),
+            Target::Value(fx, key) => lines = self.value_lines(fx, key),
             _ => {}
         }
-        let made = crate::menu::tree(menu.target.list(), &mut |id| {
+        let board = |fx| self.find_fx(fx).is_some_and(|(_, slot)| moody_core::board::is_board(&slot));
+        let list = match menu.target {
+            Target::Value(fx, _) if board(fx) => BOARD_VALUE,
+            target => target.list(),
+        };
+        let made = crate::menu::tree(list, &mut |id| {
             // Finding a file is offered only on an item whose file is missing.
             if id == crate::mediapanel::FIND_FILE && self.selected_offline().is_none() {
                 return Vec::new();
@@ -1201,6 +1208,9 @@ impl App {
             }
             if *id == "track.set_colour" && args.get("colour").is_none() {
                 return self.toggle_colour_picker(at);
+            }
+            if *id == crate::mixer::TIE_PANEL {
+                return self.tie_panel_command(args, at);
             }
             if self.fade_wants_length(id, args)
                 && let Some(entry) = self.entry_of(id)

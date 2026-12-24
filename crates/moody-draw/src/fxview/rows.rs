@@ -124,7 +124,7 @@ impl Switches {
     pub fn rects(&self, row: Rect) -> Vec<Rect> {
         match self.beside {
             true => vec![param::switch_rect(row, self.title, self.names[0])],
-            false => pick::sides(row, self.title, self.names).unwrap_or_default(),
+            false => pick::sides(row, self.title, 0.0, self.names).unwrap_or_default(),
         }
     }
 }

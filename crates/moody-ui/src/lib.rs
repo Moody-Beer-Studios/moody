@@ -124,6 +124,7 @@ pub use lanes::{GlobalLane, ShownLanes};
 pub use mediapanel::{MediaLayout, MediaRow, OfferLine as MediaOffer, State as MediaState};
 pub use menu::{APP, HELP, IN_PLACE, Menu, MenuItem};
 pub use meter::MeterReading;
+pub use mixer::TiePanelLayout;
 pub use mixer::{
     BoardLayout, BoardView, FxWindowLayout, MixerLayout, NodeBox, ParamsLayout, StripLayout, bypass_switch, fader_db, fader_pos,
     value_rect,

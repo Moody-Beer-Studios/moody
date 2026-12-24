@@ -54,6 +54,7 @@
 //! | a parameter's row (a built-in's, a plug-in's), a switch's or a choice's | `param.rs` | `plugins`, `mixer` | as built |
 //! | one of a few: side by side, or a button and the list it opens, with a grid for notes | `pick.rs` | `fxpanels` | as built |
 //! | two values in a row: a bar with an end for each, a time that is a note or its own | `span.rs` | `fxpanels` | as built |
+//! | what plays a value by MIDI: its tag, the ring where the knob stands, a row that learns, the bar's button | `tag.rs` | `midilearn` | as built |
 //! | the pad a drum part's sections are placed on, a section's dot, the line through them | `pad.rs` | `follow` | as built |
 //! | a colour swatch to choose, ringed when in force or under the pointer | `swatch.rs` | `info` | as built |
 //! | the trackpad cut into pads, a pad lit by a hit, one chosen, one empty | `trackpad.rs` | `trackpad` | as built |
@@ -77,6 +78,7 @@ pub mod span;
 pub mod state;
 pub mod status;
 pub mod swatch;
+pub mod tag;
 pub mod trackpad;
 pub mod value;
 

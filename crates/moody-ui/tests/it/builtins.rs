@@ -318,7 +318,7 @@ fn a_note_is_picked_from_a_grid_and_a_few_choices_stand_side_by_side() {
     let note = param(&rig, 0, 0, "note").unwrap() as usize;
     assert_eq!(moody_dsp::fx::delay::NOTES[note], "1/4 T");
     let mode = row(&rig, "mode");
-    let buttons = moody_ui::choice_sides(mode, "Mode", moody_dsp::fx::delay::MODES).expect("three short words");
+    let buttons = moody_ui::choice_sides(mode, "Mode", 0.0, moody_dsp::fx::delay::MODES).expect("three short words");
     rig.click(buttons[2].center(), NONE);
     assert_eq!(param(&rig, 0, 0, "mode"), Some(2.0));
     rig.click(buttons[1].center(), NONE);

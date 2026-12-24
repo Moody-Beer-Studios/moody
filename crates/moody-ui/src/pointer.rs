@@ -60,6 +60,9 @@ pub(crate) enum Part {
     /// The list a choice in a built-in's panel opens (`choicelist.rs`): it lies over the
     /// windows and the mixer the same way.
     ChoiceList,
+    /// How a control plays its value, under its tag (`mixer/tiepanel.rs`): it lies over the
+    /// windows and the mixer.
+    TiePanel,
     /// The built-ins' windows, drawn inside the main one.
     FxWindows,
     /// A task's window (Render, Media files, the Arrangement) drawn inside the main one, by

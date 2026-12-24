@@ -135,14 +135,35 @@ pub struct MidiTake {
     pub ended: Option<f64>,
 }
 
-/// A controller moved, or a note struck or let go, on a port: what plays the values tied
-/// to MIDI (a pedal board's), and what a learn ties.
+/// A controller moved, the pitch bent, or a note struck or let go, on a port: what plays the
+/// values tied to MIDI, and what a learn ties.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ControlIn {
     pub port: String,
     /// 0 to 15.
     pub ch: u8,
     pub bytes: [u8; 3],
+}
+
+/// Notes that play a value and nothing else: a pad that freezes a reverb is not heard on the
+/// armed track, nor recorded.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TiedNotes(Vec<TiedNote>);
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TiedNote {
+    /// Empty is any.
+    pub port: String,
+    /// 0 to 15.
+    pub ch: u8,
+    pub pitch: u8,
+}
+
+impl TiedNotes {
+    pub(crate) fn has(&self, port: &str, bytes: [u8; 3]) -> bool {
+        matches!(bytes[0] & 0xf0, 0x80 | 0x90 | 0xa0)
+            && self.0.iter().any(|n| n.ch == bytes[0] & 15 && n.pitch == bytes[1] && (n.port.is_empty() || n.port == port))
+    }
 }
 
 /// A note struck for step input: when (nanoseconds on the device's clock), its channel
@@ -231,6 +252,7 @@ pub(crate) struct MidiIo {
     /// While values are tied to MIDI or one is being learnt: the controllers and notes heard
     /// since last asked.
     controls: Option<Vec<ControlIn>>,
+    tied: TiedNotes,
 }
 
 impl MidiIo {
@@ -257,6 +279,7 @@ impl MidiIo {
             last: None,
             stand: None,
             controls: None,
+            tied: TiedNotes::default(),
         }
     }
 
@@ -265,6 +288,17 @@ impl MidiIo {
         if on != self.controls.is_some() {
             self.controls = on.then(Vec::new);
         }
+    }
+
+    /// The notes only values are played by from now on; what the audio thread is to be told,
+    /// when they are others than they were.
+    pub(crate) fn set_tied(&mut self, notes: Vec<TiedNote>) -> Option<Box<TiedNotes>> {
+        if self.tied.0 == notes {
+            return None;
+        }
+        self.pump();
+        self.tied = TiedNotes(notes);
+        Some(Box::new(self.tied.clone()))
     }
 
     /// The controllers and notes heard since the last call, oldest first.
@@ -429,10 +463,13 @@ impl MidiIo {
             let port = self.open.get(e.port as usize).map_or("", String::as_str);
             let ch = e.bytes[0] & 15;
             if let Some(controls) = &mut self.controls
-                && matches!(e.bytes[0] & 0xf0, 0x80 | 0x90 | 0xb0)
+                && matches!(e.bytes[0] & 0xf0, 0x80 | 0x90 | 0xb0 | 0xe0)
                 && controls.len() < 1024
             {
                 controls.push(ControlIn { port: port.to_string(), ch, bytes: e.bytes });
+            }
+            if self.tied.has(port, e.bytes) {
+                continue;
             }
             // Played while stopped: at the playhead, a stretch from the first message.
             let key = (e.run, self.moves);

@@ -1801,6 +1801,13 @@ impl Engine {
         self.midi.set_controls(on);
     }
 
+    /// The notes that play a tied value, and are not heard or recorded on any track.
+    pub fn set_tied_notes(&mut self, notes: Vec<crate::midi_io::TiedNote>) {
+        if let Some(tied) = self.midi.set_tied(notes) {
+            self.control.send(Cmd::Tied(tied));
+        }
+    }
+
     /// The controllers and notes heard since the last call, oldest first.
     pub fn controls(&mut self) -> Vec<crate::midi_io::ControlIn> {
         self.midi.take_controls()

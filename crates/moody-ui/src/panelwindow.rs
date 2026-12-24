@@ -516,6 +516,8 @@ impl App {
         let had_menu = self.context.is_some();
         let had_versions = self.version_list.is_some();
         self.choice_list_pointer(&ctx, Some(window));
+        self.tie_panel_pointer(&ctx, Some(window));
+        let had_tie_panel = self.tie_panel.as_ref().map(|panel| panel.since);
         let had_choices = self.choice_list.as_ref().map(|list| list.since);
         self.version_list_pointer(&ctx, Some(window));
         // A board's window draws its own bar, with its switch and track, as a plug-in's has.
@@ -549,6 +551,11 @@ impl App {
         if self.out.menu_in == Some(window) {
             self.context_ui(&ctx);
         }
+        // A tag's, or one chosen from the menu just now.
+        if let Some(panel) = self.tie_panel.as_mut().filter(|panel| Some(panel.since) != had_tie_panel) {
+            panel.window = Some(window);
+        }
+        self.tie_panel_ui(&ctx, Some(window));
         if self.palette.is_some() && self.out.palette_in == Some(window) {
             self.palette_ui(&ctx);
         }
