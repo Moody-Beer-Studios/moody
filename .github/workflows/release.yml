@@ -181,6 +181,14 @@ jobs:
               echo "::error::CHANGELOG.md has no section ## $VERSION"
               exit 1
           fi
+          # A release's page on GitHub breaks a line where the file does: a paragraph or an
+          # item of a list goes on one line.
+          awk '
+              function flush() { if (text != "") print text; text = "" }
+              /^[[:space:]]*$/ { flush(); print ""; next }
+              /^(#|- |!\[)/ { flush(); text = $0; if (!/^- /) flush(); next }
+              { sub(/^[[:space:]]+/, ""); text = text == "" ? $0 : text " " $0 }
+              END { flush() }' "$RUNNER_TEMP/notes.md" >"$RUNNER_TEMP/joined.md"
       - name: Checksums
         working-directory: dist
         run: sha256sum -- * | tee SHA256SUMS.txt
@@ -192,4 +200,4 @@ jobs:
           prerelease=()
           [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft \
-              --verify-tag --title "Moody $VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${prerelease[@]}"
+              --verify-tag --title "Moody $VERSION" --notes-file "$RUNNER_TEMP/joined.md" "${prerelease[@]}"
