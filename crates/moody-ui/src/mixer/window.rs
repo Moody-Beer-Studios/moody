@@ -624,6 +624,11 @@ impl App {
 }
 
 impl FxWindows {
+    /// Whether it is a window of the system's, not drawn in the main one.
+    pub(super) fn is_out(&self, fx: FxId) -> bool {
+        self.open.iter().any(|w| w.fx == fx && w.own.is_some())
+    }
+
     pub(super) fn is_open(&self, fx: FxId) -> bool {
         self.open.iter().any(|w| w.fx == fx)
     }

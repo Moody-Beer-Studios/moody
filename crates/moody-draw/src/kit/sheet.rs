@@ -9,14 +9,16 @@ use super::knob::{self, Knob};
 use super::pencil::{self, Does};
 use super::state::{Look, State};
 use super::status::{self, Part};
-use super::{Icon, comment, icon, level, menu, meter, pad, param, pick, span, swatch, tag, trackpad, value};
+use super::{Icon, comment, control, icon, level, menu, meter, pad, param, pick, span, swatch, tag, trackpad, value};
 use crate::field::TextField;
 use crate::meter::MeterReading;
 use crate::theme::Theme;
 use egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
-/// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 4096.0);
+/// The sheet's size in points: two columns, since a texture is no taller than 8192 pixels and
+/// the first is full.
+pub const SIZE: egui::Vec2 = egui::vec2(2.0 * COLUMN, 4096.0);
+const COLUMN: f32 = 1060.0;
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -33,6 +35,8 @@ const STATES: [(&str, State, bool); 6] = [
 struct Rows<'a> {
     painter: &'a Painter,
     t: &'a Theme,
+    /// The left of the column.
+    x: f32,
     y: f32,
 }
 
@@ -40,10 +44,11 @@ impl Rows<'_> {
     /// A row `h` high named `name`, from `file`; returns where its components start.
     fn row(&mut self, name: &str, file: &str, h: f32) -> Pos2 {
         let (p, t) = (self.painter, self.t);
-        p.line_segment([pos2(16.0, self.y - 8.0), pos2(SIZE.x - 16.0, self.y - 8.0)], egui::Stroke::new(1.0, t.line));
-        p.text(pos2(16.0, self.y), Align2::LEFT_TOP, name, FontId::proportional(12.0), t.text);
-        p.text(pos2(16.0, self.y + 16.0), Align2::LEFT_TOP, file, FontId::monospace(9.5), t.faint);
-        let at = pos2(LEFT, self.y);
+        let x = self.x;
+        p.line_segment([pos2(x + 16.0, self.y - 8.0), pos2(x + COLUMN - 16.0, self.y - 8.0)], egui::Stroke::new(1.0, t.line));
+        p.text(pos2(x + 16.0, self.y), Align2::LEFT_TOP, name, FontId::proportional(12.0), t.text);
+        p.text(pos2(x + 16.0, self.y + 16.0), Align2::LEFT_TOP, file, FontId::monospace(9.5), t.faint);
+        let at = pos2(x + LEFT, self.y);
         self.y += h + 18.0;
         at
     }
@@ -59,13 +64,74 @@ fn reading(left: f32, right: f32, clip: bool, channels: usize) -> MeterReading {
     MeterReading { db: [left, right], hold: [left + 3.0, right + 2.0], clip, input: false, channels }
 }
 
+/// The second column.
+fn second(rows: &mut Rows) {
+    let (p, t) = (rows.painter, rows.t);
+    let small = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(pos2(x, y), vec2(w, h));
+    // A MIDI controller's controls: free, tied, waiting for the real one, laid out, down.
+    let at = rows.row("control: dial, groove, pad, key", "kit/control.rs", 186.0);
+    p.rect_filled(Rect::from_min_size(at - vec2(10.0, 6.0), vec2(770.0, 184.0)), 0.0, t.panel);
+    let [r, g, b] = t.tracks[1];
+    let track = Color32::from_rgb(r, g, b);
+    let turn = |at: f32, ring, tied: bool| control::Turn { at, ring, colour: tied.then_some(track) };
+    let says = |name, under| control::Label { name, under, ..Default::default() };
+    let dials = [
+        (turn(0.5, None, false), says("", ""), None, "free"),
+        (turn(0.5, None, false), control::Label { free: true, ..says("tie…", "") }, None, "under the pointer"),
+        (turn(0.62, None, true), says("Size", "Reverb"), None, "tied"),
+        (turn(0.7, Some(0.2), true), control::Label { moves: true, ..says("Decay", "3.4 s") }, None, "to catch, moves"),
+        (turn(0.3, None, true), says("Feedback and more", "Delay +1"), Some(control::Frame::Lit), "lit"),
+        (turn(0.5, None, false), control::Label { free: true, ..says("waits", "") }, Some(control::Frame::Waits), "waits"),
+        (turn(0.4, None, true), says("Mix", "Reverb"), Some(control::Frame::Loose), "laid out"),
+        (turn(0.5, None, false), says("", "CC 19"), Some(control::Frame::Chosen), "chosen"),
+        (turn(0.5, None, false), says("", "CC 20"), Some(control::Frame::Clash), "clash"),
+    ];
+    for (n, (turn, label, frame, said)) in dials.iter().enumerate() {
+        let rect = small(at.x + n as f32 * 84.0, at.y, 60.0, 72.0);
+        if let Some(frame) = frame {
+            control::frame(p, t, rect, *frame);
+        }
+        let parts = control::knob(rect, 1.0);
+        control::dial(p, t, parts.control, turn, State::Rest, 1.0);
+        control::label(p, t, parts.label, label, (false, State::Rest), 1.0);
+        if *frame == Some(control::Frame::Chosen) {
+            control::size_corner(p, t, rect);
+        }
+        rows.caption(rect, said);
+    }
+    let y = at.y + 92.0;
+    for (n, (turn, named)) in [(turn(0.5, None, false), false), (turn(0.6, Some(0.25), true), true)].iter().enumerate() {
+        let rect = small(at.x + n as f32 * 56.0, y, 48.0, 76.0);
+        let parts = control::slide(rect, *named, 1.0);
+        control::groove(p, t, parts.control, turn, State::Rest, 1.0);
+        if *named {
+            control::label(p, t, parts.label, &says("Mod", "Reverb"), (false, State::Rest), 1.0);
+        }
+    }
+    let pads =
+        [(false, false, false, "free"), (true, false, false, "tied"), (true, true, false, "on"), (true, false, true, "down")];
+    for (n, (tied, lit, down, said)) in pads.into_iter().enumerate() {
+        let rect = small(at.x + 120.0 + n as f32 * 66.0, y, 60.0, 48.0);
+        let parts = control::pad(rect, 1.0);
+        control::pad_ground(p, t, parts.control, &turn(0.0, None, tied), (lit, down), State::Rest, 1.0);
+        if tied {
+            control::label(p, t, parts.label, &says("Freeze", "Reverb"), (down, State::Rest), 1.0);
+        }
+        rows.caption(rect, said);
+    }
+    for (note, rect) in control::keys(small(at.x + 400.0, y, 340.0, 76.0), 48, 17, 1.0) {
+        let name = if note % 12 == 0 { "C3" } else { "" };
+        control::key(p, t, rect, control::is_black(note), matches!(note, 52 | 54), name, 1.0);
+    }
+}
+
 /// Draws the sheet in `ui`, in the built-in theme `theme` ("dark" or "light").
 pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let t = crate::theme::builtin(theme).unwrap_or_else(|| panic!("no theme {theme}"));
     let (rect, _) = ui.allocate_exact_size(SIZE, egui::Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, t.bg);
-    let mut rows = Rows { painter: &painter, t: &t, y: 20.0 };
+    let mut rows = Rows { painter: &painter, t: &t, x: 0.0, y: 20.0 };
     let p = &painter;
     let small = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(pos2(x, y), vec2(w, h));
 
@@ -700,7 +766,7 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let names = moody_dsp::fx::eq::TYPES;
     let types = pick::Items { names, extra: &["Bypass this band", "Back to flat"], title: Some("Band 2"), curves: true, skip: 0 };
     let notes = pick::Items { names: moody_dsp::fx::delay::RIGHTS, ..pick::Items::default() };
-    let room = Rect::from_min_size(egui::Pos2::ZERO, SIZE);
+    let room = Rect::from_min_size(egui::Pos2::ZERO, vec2(COLUMN, SIZE.y));
     let list_h = pick::list(&types, Rect::from_min_size(room.min, vec2(1.0, 1.0)), room).rect.height();
     let at = rows.row("pick::row, list; span::row, time", "kit/pick.rs · kit/span.rs", list_h + 22.0);
     let ground = Rect::from_min_size(pos2(at.x - 10.0, at.y - 4.0), vec2(200.0, 6.0 * (param::HEIGHT + 18.0)));
@@ -764,7 +830,7 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         ("no audio input — waiting for it".to_string(), t.armed),
         ("Pan Guitar Left: L100, and a message long enough to be cut".to_string(), t.text),
     ];
-    let line = Rect::from_min_size(pos2(at.x, at.y), vec2(SIZE.x - 16.0 - at.x, status::PIECE_H));
+    let line = Rect::from_min_size(pos2(at.x, at.y), vec2(COLUMN - 16.0 - at.x, status::PIECE_H));
     let pieces: [(Vec<Part>, State, &str); 5] = [
         (vec![Part::Lit(Icon::Update)], State::Rest, "lit"),
         (vec![Part::Words { text: "1 dropout".into(), max: f32::INFINITY, ink: Some(t.armed) }], State::Rest, "comes and goes"),
@@ -1091,4 +1157,5 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         let r = small(at.x + 180.0 + n as f32 * 150.0, at.y + 46.0, button::words_width(p, text), 16.0);
         button::words(p, &t, r, text, state);
     }
+    second(&mut Rows { painter: p, t: &t, x: COLUMN, y: 20.0 });
 }

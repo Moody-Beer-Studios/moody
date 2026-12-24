@@ -29,10 +29,20 @@ pub(crate) enum Lower {
     Arrangement,
     /// The undo history (`historywindow.rs`).
     History,
+    /// The MIDI controller drawn as a panel (`controller/`).
+    Controller,
 }
 
 impl Lower {
-    pub const ALL: [Lower; 6] = [Lower::Mixer, Lower::Render, Lower::Media, Lower::Editor, Lower::Arrangement, Lower::History];
+    pub const ALL: [Lower; 7] = [
+        Lower::Mixer,
+        Lower::Render,
+        Lower::Media,
+        Lower::Editor,
+        Lower::Arrangement,
+        Lower::History,
+        Lower::Controller,
+    ];
 
     /// As the view file keeps it.
     pub fn name(self) -> &'static str {
@@ -43,6 +53,7 @@ impl Lower {
             Lower::Editor => "editor",
             Lower::Arrangement => "arrangement",
             Lower::History => "history",
+            Lower::Controller => "controller",
         }
     }
 
@@ -64,13 +75,14 @@ impl Lower {
             Lower::Media => Some(3),
             Lower::Arrangement => Some(4),
             Lower::History => Some(5),
+            Lower::Controller => Some(6),
         }
     }
 
     /// A task (the design page's `lower`): opened, used and closed, always in a window of its
     /// own, never in the lower zone. Nothing in it follows the playhead.
     pub fn task(self) -> bool {
-        matches!(self, Lower::Render | Lower::Media | Lower::Arrangement | Lower::History)
+        matches!(self, Lower::Render | Lower::Media | Lower::Arrangement | Lower::History | Lower::Controller)
     }
 
     /// Its window's title.
@@ -82,6 +94,7 @@ impl Lower {
             Lower::Media => "Media files",
             Lower::Arrangement => "Arrangement",
             Lower::History => "Undo history",
+            Lower::Controller => "Controller",
         }
     }
 
@@ -456,6 +469,7 @@ impl App {
             Lower::Editor => self.editor_panel(ui, &painter, zone),
             Lower::Arrangement => self.arrangement_panel(ui, &painter, zone),
             Lower::History => self.history_panel(ui, &painter, zone),
+            Lower::Controller => self.controller_panel(ui, &painter, zone),
         }
         self.show_tip(ui);
     }

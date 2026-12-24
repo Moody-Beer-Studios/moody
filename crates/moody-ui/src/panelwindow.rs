@@ -10,7 +10,7 @@
 //!   answers them as its own: Space and undo work whichever window is in front.
 //! - A press in one window is told to the others, so that what ends on a press elsewhere
 //!   (a field being typed in, a menu, the Editor's hold on the keys) ends.
-//! - The three tasks, Render, Media files and the Arrangement, and the Comments window
+//! - The tasks, Render, Media files, the Arrangement, the undo history and the MIDI controller, and the Comments window
 //!   (`commentlist.rs`) are windows of their own too, run the same way. They are never
 //!   docked: where the system gives no windows each is drawn inside the main one, over the
 //!   timeline, with a title line and a cross (`tasks_inside`).
@@ -31,11 +31,12 @@ pub(crate) const DOCK: &str = "view.dock_panel";
 const MIN_W: f32 = 480.0;
 
 /// The windows that hold a panel: the mixer's, the Editor's, then the tasks'.
-pub(crate) const SLOTS: usize = 6;
+pub(crate) const SLOTS: usize = 7;
 /// Those, the Comments window and the sheet of *Notes to MIDI…*.
 const WINDOWS: usize = SLOTS + 2;
 /// The panels that can live in a window, in the order of their slots.
-const PANELS: [Lower; SLOTS] = [Lower::Mixer, Lower::Editor, Lower::Render, Lower::Media, Lower::Arrangement, Lower::History];
+const PANELS: [Lower; SLOTS] =
+    [Lower::Mixer, Lower::Editor, Lower::Render, Lower::Media, Lower::Arrangement, Lower::History, Lower::Controller];
 
 /// The size a panel's window has the first time it opens.
 fn first_size(lower: Lower) -> Vec2 {
@@ -45,6 +46,7 @@ fn first_size(lower: Lower) -> Vec2 {
         Lower::Media => vec2(820.0, 440.0),
         Lower::Arrangement => vec2(380.0, 520.0),
         Lower::History => vec2(360.0, 500.0),
+        Lower::Controller => crate::controller::SIZE,
         _ => vec2(1000.0, 520.0),
     }
 }
@@ -54,6 +56,7 @@ fn least_size(lower: Lower) -> Vec2 {
     match lower {
         Lower::Arrangement => vec2(320.0, 360.0),
         Lower::History => vec2(300.0, 300.0),
+        Lower::Controller => vec2(480.0, 340.0),
         Lower::Media => vec2(560.0, 300.0),
         Lower::Render => vec2(900.0, MIN_LOWER_H),
         _ => vec2(MIN_W, MIN_LOWER_H),
@@ -275,6 +278,21 @@ impl App {
         }
         if was.is_none() != now.is_none() {
             self.left_the_dock(lower);
+        }
+    }
+
+    /// A layout shows the task `lower` where `place` says, or closes it (`None`).
+    pub(crate) fn put_task(&mut self, lower: Lower, place: Option<(Option<Pos2>, Vec2)>) {
+        let Some(slot) = lower.slot().filter(|_| lower.task()) else { return };
+        match (place, &mut self.out.panels[slot]) {
+            (Some((pos, size)), out) => {
+                let now = Out { open: true, pos, size };
+                if out.replace(now) != Some(now) {
+                    self.out.built[slot] = None;
+                }
+            }
+            (None, Some(out)) => out.open = false,
+            (None, None) => {}
         }
     }
 

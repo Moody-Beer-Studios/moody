@@ -27,6 +27,7 @@ use crate::app::App;
 use eframe::egui::Modifiers;
 
 pub(crate) mod automation;
+pub(crate) mod controller;
 pub(crate) mod editor;
 pub(crate) mod headers;
 pub(crate) mod inspector;
@@ -68,6 +69,8 @@ pub(crate) enum Zone {
     ClickBars,
     RenderPanel,
     HistoryWindow,
+    /// The MIDI controller drawn as a panel (`controller/`).
+    Controller,
     Palette,
     ContextMenus,
     Settings,
@@ -116,6 +119,7 @@ impl Zone {
             Zone::ClickBars => "The click's bars, in the Editor",
             Zone::RenderPanel => "Render panel",
             Zone::HistoryWindow => "Undo history",
+            Zone::Controller => "MIDI controller",
             Zone::Palette => "Palette",
             Zone::ContextMenus => "Context menus",
             Zone::Settings => "Settings",
@@ -330,6 +334,7 @@ pub(crate) fn all() -> impl Iterator<Item = &'static Gesture> {
         mixer::LINES,
         editor::LINES,
         panels::LINES,
+        controller::LINES,
         inspector::LINES,
         tracklist::LINES,
         overlays::LINES,

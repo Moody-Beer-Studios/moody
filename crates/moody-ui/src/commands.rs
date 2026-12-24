@@ -118,6 +118,14 @@ const LANE_PARAMS: &[Param] = &[Param::text("lane", "\"sections\", \"signature\"
 const PANEL_PARAMS: &[Param] = &[Param::text("panel", "\"mixer\" or \"editor\"", None)];
 
 /// A layout by its name (`layouts.rs`); the palette offers them.
+const CONTROLLER_PARAMS: &[Param] = &[Param::text("name", "A controller drawn before, by its name", None)];
+const CONTROLLER_NAME_PARAMS: &[Param] = &[Param::text("name", "The controller's new name", None)];
+const CONTROLLER_SAVE_PARAMS: &[Param] = &[Param::text("path", "The file to write; empty asks", Some(""))];
+const CONTROLLER_OPEN_PARAMS: &[Param] = &[Param::text("path", "A drawing saved from Moody; empty asks", Some(""))];
+const CONTROLLER_TIE_PARAMS: &[Param] = &[
+    Param::text("control", "A control of the drawing shown: \"cc 21\" or \"note 36\"", None),
+    Param::num("channel", "Its MIDI channel, 1 to 16", Some(1.0)),
+];
 const LAYOUT_PARAMS: &[Param] = &[Param::text("layout", "A layout, by its name", None)];
 const SAVE_LAYOUT_PARAMS: &[Param] = &[Param::text("name", "The layout's name: one of that name is replaced", None)];
 
@@ -678,6 +686,33 @@ pub(crate) const COMMANDS: &[Command] = &[
         "Undo history",
         "history window, undo list, go back to, all steps, revert to, jump to step",
     ),
+    command(
+        crate::controller::TOGGLE,
+        "MIDI controller",
+        "knobs, pads, faders, midi learn, minilab, control surface, controller window, keyboard, map",
+    ),
+    with(crate::controller::CHOOSE, "Show a MIDI controller", "other controller, control surface", CONTROLLER_PARAMS),
+    command(crate::controller::NEW, "Draw a new MIDI controller", "lay out, control surface, knobs, pads, minilab"),
+    with(crate::controller::RENAME, "Rename the MIDI controller", "name of the control surface", CONTROLLER_NAME_PARAMS),
+    with(
+        crate::controller::SAVE,
+        "Save the MIDI controller’s drawing…",
+        "export, share, control surface layout, another computer",
+        CONTROLLER_SAVE_PARAMS,
+    ),
+    with(
+        crate::controller::OPEN,
+        "Open a MIDI controller’s drawing…",
+        "import, control surface layout, from a file",
+        CONTROLLER_OPEN_PARAMS,
+    ),
+    Command {
+        id: crate::controller::TIE,
+        title: "Tie a control to a value",
+        also: "",
+        params: CONTROLLER_TIE_PARAMS,
+        listed: false,
+    },
     command("arrangement.panel", "Arrangements", "song structure, setlist, arranger, chain, order of sections, lower zone"),
     command(
         crate::arrangements::NEXT,

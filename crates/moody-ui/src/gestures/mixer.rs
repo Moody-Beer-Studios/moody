@@ -434,7 +434,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[WINDOW_MIDI], Click, ANY, "Begins to learn, on the press: then a press on a value picks it, the next knob turned or pad struck is tied to it, and the next value without one waits for another. Pressed again, as Escape or closing the window, it stops; what was tied stays.")
         .when("Not on the monitor's fx"),
     on(&[TIE_TAG], Click, ANY, "Opens the panel of that tie under the tag, on the press: how far the knob reaches, which way, catch or jump, another control, or take it off. Pressed again, closes it."),
-    on(&[LEARN_VALUE], Click, ANY, "Picks that value instead of moving it: it waits for the next knob or pad. Of a bar with two ends the end near the press, or both between them."),
+    on(&[LEARN_VALUE], Click, ANY, "Picks that value instead of moving it: it waits for the next knob or pad. Of a bar with two ends the end near the press, or both between them. While a control of the MIDI controller's window waits, that control plays it at once."),
     nothing(NO_MENU, Right, ANY, "no menu there; a level being typed is set"),
     // The wheel.
     on(FX_ROWS, Wheel, ANY, "On a strip with more fx than fit, a turn more up-down than sideways scrolls its fx list by rows. Else the tracks' strips go sideways, as around it."),

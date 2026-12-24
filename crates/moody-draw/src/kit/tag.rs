@@ -140,6 +140,13 @@ pub fn learning(painter: &Painter, t: &Theme, rect: Rect, waits: bool, state: St
     }
 }
 
+/// The line around a value whose control is under the pointer in the controller's panel, or
+/// that a control's name is being dragged to.
+pub fn lit(painter: &Painter, t: &Theme, rect: Rect) {
+    let rect = rect.expand2(vec2(OUT, 0.0)).shrink2(vec2(0.0, 0.5));
+    painter.rect_stroke(rect, ROW_R, Stroke::new(1.5, t.accent.gamma_multiply(0.7)), StrokeKind::Inside);
+}
+
 /// What a row that waits asks for, where its value is said.
 pub fn asks(painter: &Painter, t: &Theme, row: Rect, words: &str) {
     let at = pos2(row.right(), row.top() + LINE);

@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub(crate) mod board;
 mod detail;
 mod draw;
+mod fromcontrol;
 mod layout;
 mod press;
 mod tiepanel;
@@ -35,7 +36,8 @@ pub use board::{BoardLayout, BoardView, NodeBox};
 pub(crate) use draw::draw_name_ground;
 pub use tiepanel::TiePanelLayout;
 pub(crate) use tiepanel::{TIE_PANEL, TiePanel};
-pub(crate) use ties::LEARN;
+pub(crate) use fromcontrol::Plays;
+pub(crate) use ties::{Heard, LEARN, Source};
 pub use window::FxWindowLayout;
 pub(crate) use window::{OPEN_WINDOW, TOGGLE_WINDOWS};
 
@@ -100,6 +102,7 @@ pub(crate) const GESTURES: &[&str] = &[
     "fx.copy",
     "fx.set_param",
     "fx.set_params",
+    "fx.set_values",
     "fx.set_file",
     // The version button and its list.
     "fx.set_version",

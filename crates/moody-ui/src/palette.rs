@@ -303,6 +303,7 @@ impl App {
             .or_else(|| self.assistant_choices(id, param))
             .or_else(|| self.visibility_choices(id, param))
             .or_else(|| self.layout_choices(id, param))
+            .or_else(|| self.drawn_choices(id, param))
             .or_else(|| self.arrangement_choices(id, param))
             .or_else(|| self.monitor_fx_choices(id, param))
             .or_else(|| self.guide_choices(id, param))
