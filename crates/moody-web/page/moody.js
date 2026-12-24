@@ -5,6 +5,7 @@
 //
 //   const fx = await Moody.mount(canvas, { effect: 'plate', wasm: 'moody.wasm', worklet: 'worklet.js' });
 //   await fx.play(); fx.source('drums' | 'file'); await fx.file(file or url); fx.bypass(true); fx.stop();
+//   fx.set(id, value); await fx.destroy();  options.fit: an element the panel shrinks to fit.
 
 const Moody = (() => {
   const decoder = new TextDecoder();
@@ -136,19 +137,24 @@ const Moody = (() => {
     const text = (n) => decoder.decode(new Uint8Array(w.memory.buffer, w.text_ptr(), n));
     const names = Array.from({ length: w.effect_count() }, (_, n) => text(w.effect_name(n)));
     const titles = Array.from({ length: w.effect_count() }, (_, n) => text(w.effect_title(n)));
-    let n = Math.max(0, names.indexOf(options.effect ?? 'plate'));
+    let n = names.indexOf(options.effect ?? 'plate');
+    if (n < 0) throw new Error(`no effect called ${options.effect}`);
     const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: false });
     if (!gl) throw new Error('This browser has no WebGL 2.');
     const paint = painter(gl);
     // Until the first frame says how tall the panel is; then options.height, or the panel's.
     let height = options.height ?? 520, fitted = !!options.height;
-    let width = 0, scale = 1;
+    // The panel's width in points, and how large a point is on the page: smaller than a pixel
+    // where options.fit (an element) is narrower than the panel, as a picture would be.
+    let width = 0, scale = 1, shrink = 1;
 
     function size() {
       width = w.panel_width(n);
-      scale = window.devicePixelRatio || 1;
-      canvas.style.width = width + 'px';
-      canvas.style.height = height + 'px';
+      const room = options.fit ? options.fit.clientWidth : width;
+      shrink = room > 0 ? Math.min(1, room / width) : 1;
+      scale = (window.devicePixelRatio || 1) * shrink;
+      canvas.style.width = width * shrink + 'px';
+      canvas.style.height = height * shrink + 'px';
       canvas.width = Math.round(width * scale);
       canvas.height = Math.round(height * scale);
     }
@@ -158,7 +164,7 @@ const Moody = (() => {
     // The pointer, in the canvas's points.
     const at = (e) => {
       const r = canvas.getBoundingClientRect();
-      return [e.clientX - r.left, e.clientY - r.top];
+      return [(e.clientX - r.left) / shrink, (e.clientY - r.top) / shrink];
     };
     canvas.addEventListener('pointerdown', (e) => {
       canvas.setPointerCapture(e.pointerId);
@@ -172,10 +178,13 @@ const Moody = (() => {
     canvas.addEventListener('wheel', (e) => { w.ui_wheel(e.deltaY); e.preventDefault(); }, { passive: false });
     canvas.style.touchAction = 'none';
 
-    let audio = null, node = null, source = 'drums', file = null, bypassed = false;
+    let audio = null, node = null, source = 'drums', file = null, bypassed = false, ended = false;
+    // The values set since the effect was made, for a worklet made again.
+    const values = new Map();
     const start = performance.now();
 
     function frame() {
+      if (ended) return;
       const count = w.ui_frame((performance.now() - start) / 1000);
       const texLen = w.ui_textures_len();
       if (texLen) paint.setTextures(new Uint8Array(w.memory.buffer, w.ui_textures_ptr(), texLen).slice());
@@ -185,7 +194,10 @@ const Moody = (() => {
       const moved = w.ui_changes();
       if (moved) {
         const pairs = new Float64Array(w.memory.buffer, w.ui_changes_ptr(), moved * 2);
-        for (let k = 0; k < moved; k++) node?.port.postMessage({ type: 'set', id: pairs[2 * k], value: pairs[2 * k + 1] });
+        for (let k = 0; k < moved; k++) {
+          values.set(pairs[2 * k], pairs[2 * k + 1]);
+          node?.port.postMessage({ type: 'set', id: pairs[2 * k], value: pairs[2 * k + 1] });
+        }
         options.onchange?.();
       }
       if (!fitted) {
@@ -223,6 +235,7 @@ const Moody = (() => {
       node.port.onmessage = heard;
       node.connect(audio.destination);
       node.port.postMessage({ type: 'bypass', on: bypassed });
+      for (const [id, value] of values) node.port.postMessage({ type: 'set', id, value });
       if (file) node.port.postMessage({ type: 'file', left: file[0], right: file[1] });
       node.port.postMessage({ type: 'source', source: source === 'file' && file ? 1 : 0 });
     }
@@ -234,6 +247,7 @@ const Moody = (() => {
         const k = names.indexOf(name);
         if (k < 0) return;
         n = k;
+        values.clear();
         fitted = !!options.height;
         size();
         w.ui_init(n, width, height, scale, !!options.light);
@@ -248,6 +262,22 @@ const Moody = (() => {
         await audio.resume();
       },
       async stop() { await audio?.suspend(); },
+      // Sets value `id` as a drag on its row would.
+      set(id, value) {
+        w.ui_set(id, value);
+        values.set(id, value);
+        node?.port.postMessage({ type: 'set', id, value });
+      },
+      // Ends it for good: the drawing, the worklet and the browser's audio.
+      async destroy() {
+        ended = true;
+        if (node) {
+          node.port.onmessage = null;
+          node.port.postMessage({ type: 'end' });
+          node.disconnect();
+        }
+        await audio?.close();
+      },
       source(s) {
         source = s;
         node?.port.postMessage({ type: 'source', source: s === 'file' && file ? 1 : 0 });

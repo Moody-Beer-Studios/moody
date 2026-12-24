@@ -349,6 +349,33 @@ fn write((project, media): (Project, Media), name: &str, secs: f64) {
     });
 }
 
+/// What each effect's live window on the page (`site/docs/try.js`) opens at: the clip it plays
+/// and the values its picture and clip are at, by id, so that it matches the caption.
+#[test]
+#[ignore = "writes the site's settings: run by tools/site.sh"]
+fn live_window_settings() {
+    let mut all = serde_json::Map::new();
+    for d in DEMOS {
+        let builtin = moody_dsp::fx::builtin(d.name).unwrap();
+        // As moody-web's `effects`: an instrument wants notes, the pedal board its graph.
+        if builtin.sort() == "Instrument" || d.name == "board" {
+            continue;
+        }
+        let set: Vec<_> = d.params.iter().map(|(name, value)| json!([builtin.param(name).unwrap().id, value])).collect();
+        // The cab's clip is the riff through the distortion before it; an amp's cab after it is
+        // not in the live window, which has the one effect.
+        let sound = match d.before {
+            [] => d.on.name().to_lowercase(),
+            [("distortion", [])] if d.on == On::Riff => "riff-distorted".into(),
+            _ => panic!("{}: a chain before it the live window cannot play", d.name),
+        };
+        let moved: Vec<_> = d.moved.iter().map(|(name, _)| builtin.param(name).unwrap().title).collect();
+        all.insert(d.name.into(), json!({ "sound": sound, "set": set, "moved": moved }));
+    }
+    let text = serde_json::to_string(&all).unwrap() + "\n";
+    std::fs::write(site().join("docs/try.json"), text).unwrap();
+}
+
 #[test]
 #[ignore = "writes the site's sounds: run by tools/site.sh"]
 fn effect_sounds() {

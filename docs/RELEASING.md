@@ -26,6 +26,8 @@ releases by name (`crates/moody-update/src/release.rs`), so it must keep that na
 The site (`site/`: the landing page and the user docs) goes with each release to a second
 repository, `Moody-Beer-Studios/moody-beer-studios.github.io`, whose main branch Pages serves at
 https://moody-beer-studios.github.io/. `tools/publish-site.sh` commits it there when it changed.
+It also builds the effects' live windows (`tools/web.sh --site`, into `live/`), which are not
+committed: it needs the `wasm32-unknown-unknown` target.
 
 ## Making a release
 

@@ -2736,6 +2736,7 @@ name = "moody-web"
 version = "0.1.0-alpha.5"
 dependencies = [
  "egui",
+ "epaint_default_fonts",
  "moody-draw",
  "moody-dsp",
 ]

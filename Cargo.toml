@@ -43,6 +43,9 @@ eframe = "0.37.0"
 # What moody-draw paints with: the same egui as eframe's, named alone so that the drawing builds
 # without a window behind it (for a page on the web).
 egui = "0.37.0"
+# egui's own faces, one by one, for a page on the web that wants only two of them (moody-web). In
+# the build already, through egui; OFL, Ubuntu Font Licence and MIT.
+epaint_default_fonts = "0.37.0"
 # FLAC renders: a pure Rust encoder, Apache-2.0. Single-threaded, so renders repeat exactly.
 flacenc = { version = "0.5.1", default-features = false }
 flate2 = "1"

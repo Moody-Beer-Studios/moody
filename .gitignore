@@ -1,3 +1,5 @@
 target/
 /dist/
 __pycache__/
+# Built by tools/web.sh --site for the docs' live windows; published, not committed.
+/site/live/
