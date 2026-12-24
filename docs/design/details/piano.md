@@ -52,7 +52,7 @@ Piano is made; no recording is in Moody):
 
 - **Every partial of every key** under 9 kHz (3 889 of them): its level beside the smooth voicing, a fast first stage
   (the mode that pulls at the bridge) and an **afterglow** (the second polarisation, which does not pull at the bridge:
-  its own slow fade and its own level). The per-key trims, the pickup regulation and the board's bumps of version 1 are
+  its own slow fade and its own level). Afterglows too faint to hear have no mode. The per-key trims, the pickup regulation and the board's bumps of version 1 are
   not used where a partial is fitted. The inharmonicity is the key's as measured (the scale's own from E7 up, where too
   few partials can be told apart).
 - **Lines between the partials** in the bass (A0–A♯2, 1 464 of them): in the recording, sums of two partials near
@@ -127,7 +127,10 @@ ten-note chord 23 % (26 %), pedalled 36 % (39 %); the opening minute of K. 397 r
 
 Version 2 costs more, because every fitted partial has its afterglow as a mode of its own (version 1: the first four):
 measured the same way at velocity 90 over 10 s, one note 12 % (version 1 11 %), a bass note with its lines 17 % (14 %),
-a ten-note chord 42 % (29 %), pedalled 64 % (44 %). Leaving out afterglows too faint to hear would win some back.
+a ten-note chord 42 % (29 %), pedalled 64 % (44 %). That was with all 3 889 afterglows; the 2 187 that lie more than
+60 dB under their key's loudest partial and 40 dB under its loudest afterglow are left out since (no measure moved, the
+sound differs 30 dB and more under the note): a ten-note chord then costs a sixth less (31 % where it was 36 %, timed
+another way).
 
 ## In the code
 

@@ -9,8 +9,14 @@ use std::sync::OnceLock;
 pub(super) struct Partial {
     pub gain_db: f64,
     pub fast_db_s: f64,
+    /// The afterglow: its fade and its level beside the start. None where it lies too far under the
+    /// key's other partials and afterglows to be heard: that saves its mode.
+    pub glow: Option<Glow>,
+}
+#[derive(Clone, Copy)]
+pub(super) struct Glow {
     pub slow_db_s: f64,
-    pub glow_db: f64,
+    pub db: f64,
 }
 /// A line of the recorded note between its partials (in the bass: two partials' sum near a
 /// resonance along the wire), rung by the blow.
@@ -70,7 +76,11 @@ fn parse(text: &str) -> Fitted {
                 bands[n(0) as usize] = Band { burst_db_s: n(1), fade_db_s: n(2), likeness: n(3) };
             }
             ("k", _) => keys.push(Key { inharmonicity: n(1), touch: n(2), ..Key::default() }),
-            ("p", Some(k)) => k.partials.push(Partial { gain_db: n(0), fast_db_s: n(1), slow_db_s: n(2), glow_db: n(3) }),
+            ("p", Some(k)) => k.partials.push(Partial {
+                gain_db: n(0),
+                fast_db_s: n(1),
+                glow: (w.len() >= 4).then(|| Glow { slow_db_s: n(2), db: n(3) }),
+            }),
             ("x", Some(k)) => k.lines.push(Line { hz: n(0), gain_db: n(1), fade_db_s: n(2) }),
             ("t", Some(k)) if (n(0) as usize) < BANDS => k.thump.push((n(0) as usize, [gain(w[1]), gain(w[2])])),
             _ => {}
@@ -94,7 +104,13 @@ mod tests {
                 "key {}",
                 i + 21
             );
-            assert!(k.partials.iter().all(|p| p.gain_db.abs() <= 50. && p.fast_db_s > 0. && p.slow_db_s > 0.), "key {}", i + 21);
+            assert!(
+                k.partials
+                    .iter()
+                    .all(|p| p.gain_db.abs() <= 50. && p.fast_db_s > 0. && p.glow.is_none_or(|g| g.slow_db_s > 0. && g.db <= 3.)),
+                "key {}",
+                i + 21
+            );
             assert!(k.lines.iter().all(|l| l.hz > 20. && l.hz < 16000. && l.gain_db < 0. && l.fade_db_s > 0.), "key {}", i + 21);
             assert!(k.thump.iter().all(|(_, g)| g[0] <= 10. && g[1] <= 10.), "key {}", i + 21);
         }

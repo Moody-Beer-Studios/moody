@@ -321,7 +321,12 @@ impl Course {
             // The first four partials have a second, more weakly radiating
             // transverse polarisation. Project the hammer onto both axes.
             // A small frequency split produces a slow transfer into the tail.
-            let axes = if n <= 4 || tab.is_some() { 2 } else { 1 };
+            let glow = tab.and_then(|t| t.glow);
+            let axes = match tab {
+                Some(_) => 1 + usize::from(glow.is_some()),
+                None if n <= 4 => 2,
+                None => 1,
+            };
             let scatter = unison_scatter(design.midi, n, design.wires);
             let skew = 0.30 + 0.056 * (k * 1.7).sin();
             for axis in 0..axes {
@@ -335,8 +340,8 @@ impl Course {
                 };
                 // A fitted partial's second polarisation is its afterglow: it does not pull at the
                 // bridge, fades at its own slow rate and is heard at its own level.
-                let out = match tab {
-                    Some(t) if lateral => bridge * pickup * trim * 10f64.powf(t.glow_db / 20.) * skew.cos() / skew.sin(),
+                let out = match glow {
+                    Some(g) if lateral => bridge * pickup * trim * 10f64.powf(g.db / 20.) * skew.cos() / skew.sin(),
                     _ => bridge * if lateral { 0.32 } else { 1. } * pickup * trim,
                 };
                 let bridge = match tab {
@@ -344,8 +349,8 @@ impl Course {
                     _ if lateral => bridge * 0.32,
                     _ => bridge,
                 };
-                let loss = match tab {
-                    Some(t) if lateral => t.slow_db_s / 8.686,
+                let loss = match glow {
+                    Some(g) if lateral => g.slow_db_s / 8.686,
                     _ if lateral => loss * 0.82,
                     _ => loss,
                 };
