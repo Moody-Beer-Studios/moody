@@ -1,6 +1,6 @@
 # Play an effect's settings by MIDI
 
-A proposal on the design page, `#midilearn` (2026-12-24). Beer: "I hadn't thought of 'midi learn' yet, but how could we
+The design page's `#midilearn`, decided 2026-12-24: built after `#fxpanels`. Beer: "I hadn't thought of 'midi learn' yet, but how could we
 integrate that here? Especially the sliders with 2 handles". It stands on `#fxpanels` (its rows and its bar with two
 ends) and takes what the Pedal board has (`guitar.md`, *Control by MIDI*) to every built-in. Mock part
 `window-layout/mock/44-midilearn.js`; the controller drawn there is the mock's, not Moody's.

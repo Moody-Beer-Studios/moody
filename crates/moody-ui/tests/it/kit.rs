@@ -72,6 +72,7 @@ fn the_kit_draws_every_component_in_both_themes() {
             "knob::pan",
             "fader::Fader",
             "param::row, choice",
+            "pick::row, list; span::row, time",
             "menu::frame, line, separator, heading",
         ] {
             assert!(drawn.iter().any(|text| text == row), "{theme}: the row {row} is not drawn: {drawn:?}");

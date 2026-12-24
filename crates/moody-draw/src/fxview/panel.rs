@@ -3,13 +3,15 @@
 //! headings of its groups. The app adds around this what only it has: a pedal board, a Drum
 //! machine's pads, a Piano's keys, a value being typed, what MIDI plays a value with.
 
+use super::pair::{self, End, Pair};
 use super::*;
+use crate::kit::span::Shows;
 use crate::kit::{self, State};
 use egui::Color32;
 use moody_dsp::fx::{ParamDesc, Unit};
 
-/// The panel's head, where its name is.
-pub const HEAD_H: f32 = 26.0;
+/// The room over the picture: the window's bar says the name.
+const TOP: f32 = 4.0;
 pub const ROW_H: f32 = kit::param::HEIGHT;
 pub const HEADING_H: f32 = 20.0;
 /// The room above the first line.
@@ -86,36 +88,99 @@ pub fn heading(painter: &Painter, t: &Theme, row: Rect, x: f32, text: &str, rule
     painter.line_segment([pos2(words.right() + 6.0, y - 5.0), pos2(row.right(), y - 5.0)], Stroke::new(1.0, rule));
 }
 
-/// A value's row in `rect`: a bar to drag, or a button for a switch or a choice. `title` is
-/// what it is called there (a Drum machine names a pad's own); `typing` leaves the value
-/// out, for the field that is typed in (`kit::param::value_rect`).
-#[allow(clippy::too_many_arguments)]
-pub fn row(
-    painter: &Painter,
-    t: &Theme,
-    rect: Rect,
-    builtin: &str,
-    title: &str,
-    desc: &ParamDesc,
-    value: f64,
-    state: State,
-    typing: bool,
-) {
-    let text = desc.text(builtin, value);
-    if desc.unit.stepped() {
-        let on = desc.unit == Unit::Toggle && value >= 0.5;
-        let w = if desc.unit == Unit::Toggle { 40.0 } else { 96.0 };
-        kit::param::choice(painter, t, rect, &kit::param::Choice { name: title, text: &text, on, w }, state);
-        return;
+/// A value's row: a bar to drag, a button for a switch, a choice's buttons or its list's.
+pub struct Row<'a> {
+    pub builtin: &'a str,
+    /// What it is called there (a Drum machine names a pad's own).
+    pub title: &'a str,
+    pub desc: &'a ParamDesc,
+    pub value: f64,
+    pub state: State,
+    /// Leaves the value out, for the field that is typed in (`kit::param::value_rect`).
+    pub typing: bool,
+    /// Where the pointer is, for the one of a choice's buttons under it.
+    pub hover: Option<Pos2>,
+    /// Whether its list is open.
+    pub open: bool,
+}
+
+pub fn row(painter: &Painter, t: &Theme, rect: Rect, row: &Row) {
+    let Row { desc, value, state, title, .. } = *row;
+    let text = desc.text(row.builtin, value);
+    match desc.unit {
+        Unit::Choice(names) => {
+            return kit::pick::row(painter, t, rect, title, names, value.round().max(0.0) as usize, row.hover, row.open);
+        }
+        Unit::Toggle => {
+            let switch = kit::param::Choice { name: title, text: &text, on: value >= 0.5, w: 40.0 };
+            return kit::param::choice(painter, t, rect, &switch, state);
+        }
+        _ => {}
     }
     let param = kit::param::Param {
         name: title,
-        value: (!typing).then_some(text.as_str()),
+        value: (!row.typing).then_some(text.as_str()),
         at: desc.position(value) as f32,
         home: desc.position(desc.default) as f32,
         steps: None,
     };
     kit::param::row(painter, t, rect, &param, state);
+}
+
+/// A row of two values: a time, or a bar with two ends.
+pub struct PairRow<'a> {
+    pub builtin: &'a str,
+    pub pair: Pair,
+    /// The two values: the note and the time, or the low end and the high one.
+    pub values: (f64, f64),
+    /// The tempo a note is timed by.
+    pub bpm: f64,
+    pub state: State,
+    pub typing: bool,
+    pub hover: Option<Pos2>,
+    /// The end held, and whether the list of notes is open.
+    pub held: Option<End>,
+    pub open: bool,
+}
+
+pub fn pair_row(painter: &Painter, t: &Theme, rect: Rect, row: &PairRow) {
+    let title = row.pair.title();
+    match &row.pair {
+        Pair::Time { note, own } => {
+            let is;
+            let text = own.text(row.builtin, row.values.1);
+            let shows = if row.values.0 >= 0.5 {
+                is = own.text(row.builtin, pair::own_of_note(own, row.values.0, row.bpm));
+                let Unit::Choice(names) = note.unit else { return };
+                let name = names.get(row.values.0.round() as usize).copied().unwrap_or("?");
+                Shows::Note { note: name, is: &is, open: row.open }
+            } else {
+                Shows::Own {
+                    value: (!row.typing).then_some(text.as_str()),
+                    at: own.position(row.values.1) as f32,
+                    home: own.position(own.default) as f32,
+                }
+            };
+            let unit = if own.unit == Unit::Hz { "Hz" } else { "ms" };
+            kit::span::time(painter, t, rect, &kit::span::Time { name: title, unit, shows }, row.state, row.hover);
+        }
+        Pair::Cuts { low, high } => {
+            let now = pair::ends(high.as_ref(), row.values);
+            let text = pair::cuts_text(now);
+            let over = row.hover.filter(|p| rect.contains(*p));
+            let end = row.held.or(over.map(|p| pair::end_at(rect, low, high.as_ref(), now, p.x)));
+            let at = |hz: f64| pair::at(hz) as f32;
+            let span = kit::span::Span {
+                name: title,
+                value: (!row.typing).then_some(text.as_str()),
+                from: at(now.0),
+                to: high.map(|_| at(now.1)),
+                home: (at(low.default), high.map(|d| at(d.default))),
+                lit: (matches!(end, Some(End::Low | End::Both)), matches!(end, Some(End::High | End::Both))),
+            };
+            kit::span::row(painter, t, rect, &span, row.state);
+        }
+    }
 }
 
 /// The picture of the built-in called `name` that needs nothing but its values, what it
@@ -176,17 +241,21 @@ pub type OwnPicture<'a> = dyn Fn(&Painter, &Theme, Rect) -> bool + 'a;
 
 /// A built-in's panel with nothing of the app around it, as a page on the web shows one.
 pub struct Panel<'a> {
-    /// The built-in's name (`Builtin::name`) and title.
+    /// The built-in's name (`Builtin::name`).
     pub name: &'a str,
-    pub title: &'a str,
-    /// Whose it is, said small after its name, as a window over the song says it.
-    pub owner: Option<&'a str>,
     pub descs: &'a [ParamDesc],
     pub value: &'a dyn Fn(u32) -> f64,
     pub readout: Option<&'a Readout>,
     /// The row the pointer is over, and the one held.
     pub over: Option<&'a str>,
     pub held: Option<&'a str>,
+    /// Where the pointer is, and the value whose list is open.
+    pub hover: Option<Pos2>,
+    pub open: Option<&'a str>,
+    /// The end held of a bar with two.
+    pub end: Option<End>,
+    /// An EQ's band whose values are shown.
+    pub band: usize,
     pub scroll: f32,
     /// The picture of a built-in that `picture` does not draw (an EQ's or the analyser's
     /// spectrum, the tuner's note, the multi-tap's steps): they need state of the host's.
@@ -200,19 +269,16 @@ pub struct PanelLayout {
     pub view: Option<Rect>,
     pub list: Rect,
     pub placed: Placed,
+    /// An EQ's, under its curve.
+    pub eq: Option<eqface::EqFace>,
 }
 
 impl Panel<'_> {
-    /// Lays it out in `rect` and draws it: its ground, its name, its picture and its rows.
+    /// Lays it out in `rect` and draws it: its ground, its picture and its rows.
     pub fn draw(&self, painter: &Painter, t: &Theme, rect: Rect) -> PanelLayout {
         painter.rect_filled(rect, 4.0, t.panel);
         painter.rect_stroke(rect, 4.0, Stroke::new(1.0, t.line), egui::StrokeKind::Inside);
-        let head = pos2(rect.left() + 10.0, rect.top() + HEAD_H * 0.5 + 2.0);
-        let name = painter.text(head, Align2::LEFT_CENTER, self.title, FontId::proportional(12.0), t.text);
-        if let Some(owner) = self.owner {
-            painter.text(pos2(name.right() + 8.0, head.y), Align2::LEFT_CENTER, owner, FontId::proportional(10.0), t.dim);
-        }
-        let mut top = rect.top() + HEAD_H;
+        let mut top = rect.top() + TOP;
         let view_h = view_height(self.name, rect.bottom() - top);
         let mut view = None;
         if view_h > 0.0 {
@@ -228,9 +294,22 @@ impl Panel<'_> {
             }
         }
         let list = Rect::from_min_max(pos2(rect.left() + 1.0, top), pos2(rect.right() - 1.0, rect.bottom() - 4.0));
-        let lines = lines(self.descs, |d| d.group);
-        let placed = place(&lines, list, rect.right() - ROW_OUT, self.scroll);
         let clipped = painter.with_clip_rect(list);
+        let mut face = None;
+        let placed = match view.filter(|_| self.name == "eq") {
+            Some(view) => {
+                let bands = eq::settings(self.value);
+                let mut at = eqface::EqFace::new(view, &bands, self.band);
+                let total = at.bottom + 4.0 - list.top();
+                at.scroll(self.scroll);
+                let open = self.open == Some(eqface::param(at.held, eq::TYPE));
+                eqface::draw_face(&clipped, painter, t, &at, &bands, self.hover, open);
+                let rows = at.rows.clone();
+                face = Some(at);
+                Placed { rows, headings: Vec::new(), total }
+            }
+            None => place(&pair::fold(self.descs, lines(self.descs, |d| d.group)), list, rect.right() - ROW_OUT, self.scroll),
+        };
         for (text, at) in &placed.headings {
             heading(&clipped, t, *at, at.left(), text, t.line);
         }
@@ -241,11 +320,38 @@ impl Panel<'_> {
                 (_, true) => State::Hover,
                 _ => State::Rest,
             };
-            row(&clipped, t, *at, self.name, desc.title, desc, (self.value)(desc.id), state, false);
+            if let Some(pair) = Pair::of(self.descs, name) {
+                let (first, second) = pair.members();
+                let value = |d: ParamDesc| (self.value)(d.id);
+                let look = PairRow {
+                    builtin: self.name,
+                    pair,
+                    values: (value(first), second.map_or(0.0, value)),
+                    bpm: pair::PICTURE_BPM,
+                    state,
+                    typing: false,
+                    hover: self.hover,
+                    held: self.end.filter(|_| state == State::Press),
+                    open: self.open == Some(first.name),
+                };
+                pair_row(&clipped, t, *at, &look);
+                continue;
+            }
+            let look = Row {
+                builtin: self.name,
+                title: desc.title,
+                desc,
+                value: (self.value)(desc.id),
+                state,
+                typing: false,
+                hover: self.hover,
+                open: self.open == Some(*name),
+            };
+            row(&clipped, t, *at, &look);
         }
         // How far the rows are scrolled, where they do not all fit.
         let track = Rect::from_min_max(pos2(rect.right() - 4.0, list.top() + 2.0), pos2(rect.right() - 2.5, list.bottom() - 2.0));
         crate::scroll::draw_bar(painter, t, track, list.height(), placed.total, self.scroll);
-        PanelLayout { view, list, placed }
+        PanelLayout { view, list, placed, eq: face }
     }
 }

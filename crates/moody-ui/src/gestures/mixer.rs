@@ -46,7 +46,12 @@ pub(crate) const COLUMN_CLOSE: Place = Place(D, "Cross in the column's head");
 pub(crate) const PARAM_ROW: Place = Place(D, "Row of a built-in's parameter");
 pub(crate) const PARAM_VALUE: Place = Place(D, "Value in a built-in's row");
 pub(crate) const TOGGLE_ROW: Place = Place(D, "Row of a switch");
-pub(crate) const CHOICE_ROW: Place = Place(D, "Row of a choice");
+pub(crate) const CHOICE_ROW: Place = Place(D, "Row of a choice that opens a list");
+pub(crate) const CHOICE_SIDE: Place = Place(D, "One of a choice's buttons, side by side");
+pub(crate) const TIME_SWITCH: Place = Place(D, "Buttons of a time's row: a note, or its own");
+pub(crate) const CUTS_END: Place = Place(D, "End of a bar with two");
+pub(crate) const CUTS_BETWEEN: Place = Place(D, "Between the ends of a bar with two");
+pub(crate) const CUTS_VALUE: Place = Place(D, "Words of a bar with two ends");
 pub(crate) const LIST_REST: Place = Place(D, "Headings and gaps of the list, rows a plug-in only reports");
 pub(crate) const EDITOR_BUTTON: Place = Place(D, "Open editor button");
 pub(crate) const FILTER: Place = Place(D, "Filter of a plug-in's parameters");
@@ -54,6 +59,9 @@ pub(crate) const PLUGIN_ROW: Place = Place(D, "Row of a plug-in's parameter");
 
 const P: Zone = Zone::PluginPanels;
 pub(crate) const EQ_POINT: Place = Place(P, "EQ band point");
+pub(crate) const EQ_BAND: Place = Place(P, "EQ band's button, under the curve");
+pub(crate) const EQ_WORKS: Place = Place(P, "Switch of the EQ band held");
+pub(crate) const EQ_TYPE: Place = Place(P, "What the EQ band held is, by its point and in its line");
 pub(crate) const ANALYSER: Place = Place(P, "Analyser's picture");
 pub(crate) const LOUDNESS_RESET: Place = Place(P, "Reset of the loudness meter");
 pub(crate) const PICTURE: Place = Place(P, "A built-in's picture elsewhere");
@@ -103,9 +111,10 @@ const STRIPS: &[Place] =
 /// The rows that open a chooser when let go.
 const CHOOSERS: &[Place] = &[FX_ADD, SEND_ADD, OUTPUT, MONITOR_FX_ADD];
 /// Values dragged as previews: one undo step when let go.
-const PREVIEWED: &[Place] = &[FADER, PAN, SEND, PARAM_ROW, PARAM_VALUE, EQ_POINT, TAP];
+const PREVIEWED: &[Place] = &[FADER, PAN, SEND, PARAM_ROW, PARAM_VALUE, CUTS_END, CUTS_BETWEEN, CUTS_VALUE, EQ_POINT, TAP];
 /// Values dragged, which ⇧ makes finer.
-const DRAGGED: &[Place] = &[FADER, MONITOR_FADER, PAN, SEND, PARAM_ROW, PARAM_VALUE, PLUGIN_ROW];
+const DRAGGED: &[Place] =
+    &[FADER, MONITOR_FADER, PAN, SEND, PARAM_ROW, PARAM_VALUE, CUTS_END, CUTS_BETWEEN, CUTS_VALUE, PLUGIN_ROW];
 /// What acts at every press.
 const AT_ONCE: &[Place] = &[
     SHOWS,
@@ -128,6 +137,11 @@ const AT_ONCE: &[Place] = &[
     MONITOR_FX_NAME,
     TOGGLE_ROW,
     CHOICE_ROW,
+    CHOICE_SIDE,
+    TIME_SWITCH,
+    EQ_BAND,
+    EQ_WORKS,
+    EQ_TYPE,
     EDITOR_BUTTON,
     ANALYSER,
     LOUDNESS_RESET,
@@ -151,7 +165,19 @@ const GRAPH: &[Place] = &[
     BOARD_MIDI_CABLE,
 ];
 /// The rows of the detail column's list.
-const LIST: &[Place] = &[PARAM_ROW, PARAM_VALUE, TOGGLE_ROW, CHOICE_ROW, LIST_REST, PLUGIN_ROW];
+const LIST: &[Place] = &[
+    PARAM_ROW,
+    PARAM_VALUE,
+    TOGGLE_ROW,
+    CHOICE_ROW,
+    CHOICE_SIDE,
+    TIME_SWITCH,
+    CUTS_END,
+    CUTS_BETWEEN,
+    CUTS_VALUE,
+    LIST_REST,
+    PLUGIN_ROW,
+];
 const NO_MENU: &[Place] = &[
     BOARD_OPEN,
     BOARD_MARK,
@@ -185,13 +211,20 @@ const NO_MENU: &[Place] = &[
     PANEL_HEAD,
     PARAM_ROW,
     PARAM_VALUE,
+    CUTS_END,
+    CUTS_BETWEEN,
+    CUTS_VALUE,
     TOGGLE_ROW,
     CHOICE_ROW,
+    CHOICE_SIDE,
+    TIME_SWITCH,
+    EQ_BAND,
+    EQ_WORKS,
+    EQ_TYPE,
     LIST_REST,
     EDITOR_BUTTON,
     FILTER,
     PLUGIN_ROW,
-    EQ_POINT,
     TAP,
     STEP,
     ANALYSER,
@@ -242,7 +275,10 @@ const OVER: &[Place] = &[
     MONITOR_REST,
     PANEL_HEAD,
     TOGGLE_ROW,
-    CHOICE_ROW,
+    CHOICE_SIDE,
+    TIME_SWITCH,
+    EQ_BAND,
+    EQ_WORKS,
     LIST_REST,
     EDITOR_BUTTON,
     ANALYSER,
@@ -307,7 +343,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Second press within 0.5 s on the same send"),
     on(&[SEND], Drag, COARSE, "Sets the send's level along the fader's law across the row's width: a preview, one undo step when let go. Written as automation where the send has a lane that plays.")
         .cursor("ResizeHorizontal"),
-    nothing(&[SEND, FADER, PAN, MONITOR_FADER, PARAM_ROW, PLUGIN_ROW], Click, ANY, "a press let go where it was leaves the value, and selects nothing"),
+    nothing(&[SEND, FADER, PAN, MONITOR_FADER, PARAM_ROW, CUTS_END, CUTS_BETWEEN, PLUGIN_ROW], Click, ANY, "a press let go where it was leaves the value, and selects nothing"),
     // A strip: output, pan, buttons, fader, level, name.
     on(&[FORMAT], Click, ANY, "Switches the track between mono and stereo, on the press: on all selected tracks when its track is one of them, else its track is selected alone first.")
         .when("The 16 points at the right of a track's output row"),
@@ -328,9 +364,9 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[PHASE, MUTE, SOLO, ARM], Hover, ANY, "The button under the pointer lifts, while no press is held in the mixer; after a rest a tooltip gives its name, its key and its action."),
     on(&[FX_ADD, SEND_ADD, OUTPUT, FORMAT], Hover, ANY, "After a rest a tooltip gives its name, its key and its action, while no press is held in the mixer."),
     on(&[FADER], Hover, ANY, "The handle lights in the text's colour, while no press is held in the mixer."),
-    on(&[PARAM_ROW, PARAM_VALUE, PLUGIN_ROW], Hover, ANY, "The row lifts and its name comes up to the text's colour, while no press is held in the mixer.")
+    on(&[PARAM_ROW, PARAM_VALUE, CUTS_END, CUTS_BETWEEN, CUTS_VALUE, PLUGIN_ROW], Hover, ANY, "The row lifts and its name comes up to the text's colour, while no press is held in the mixer.")
         .when("Not a parameter the plug-in only reports"),
-    on(&[TOGGLE_ROW, CHOICE_ROW], Hover, ANY, "The row's button lifts and its name comes up to the text's colour, while no press is held in the mixer."),
+    on(&[TOGGLE_ROW, CHOICE_ROW, CHOICE_SIDE, TIME_SWITCH], Hover, ANY, "The row's button, or the one of several under the pointer, lifts and its name comes up to the text's colour, while no press is held in the mixer."),
     on(&[FADER], Double, ANY, "Puts the gain back to 0 dB; a track is selected alone.")
         .when("Second press within 0.5 s on the same fader; a track's or the master's"),
     on(&[FADER], Drag, COARSE, "Sets the gain of the track, or of the master, along the fader's law, and selects a track alone: a preview, one undo step when let go. Written as automation where the gain has a lane that plays.")
@@ -379,10 +415,29 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Second press within 0.5 s on the same row"),
     on(&[PARAM_ROW, PARAM_VALUE], Drag, COARSE, "Sets the value along the parameter's law across the row's width, a frequency by octaves and a time by doublings: a preview, one undo step when let go. Written as automation where the parameter has a lane that plays.")
         .cursor("ResizeHorizontal"),
+    on(&[TIME_SWITCH], Click, ANY, "On the press: the note button makes the time a note of the tempo, the one nearest to it; ms, or Hz for a rate, makes it its own, as long as the note was at the tempo there. One undo step; on the one lit already, nothing.")
+        .when("The row of a built-in's time, rate or length that can follow the tempo"),
+    on(&[CUTS_END], Drag, COARSE, "Moves the end nearest to the press, by octaves: under the low one and over the high one nothing is let through. It keeps its range and does not pass the other; all the way out it cuts nothing. A preview, one undo step when let go. Written as automation where the end has a lane that plays.")
+        .when("The row of a built-in's cuts, or of what a gate or a compressor listens to")
+        .cursor("ResizeHorizontal"),
+    on(&[CUTS_BETWEEN], Drag, COARSE, "Moves both ends, as wide apart as they were, as far as both have room: one undo step.")
+        .when("16 points or more from both ends")
+        .cursor("ResizeHorizontal"),
+    on(&[CUTS_VALUE], Drag, COARSE, "Moves the nearest end, or both between them, as in the rest of the row.")
+        .cursor("ResizeHorizontal"),
+    on(&[CUTS_END, CUTS_BETWEEN, CUTS_VALUE], Double, ANY, "Puts both ends back to their defaults, one undo step.")
+        .when("Second press within 0.5 s on the same row"),
+    on(&[CUTS_VALUE], Click, ANY, "On release, when it was not dragged: the end said there is typed in place, the low one at the left and the high one at the right where both are said. Enter sets it, Escape leaves it, a press anywhere else sets it.")
+        .when("The 72 × 20 points at the right of the row"),
     on(&[TOGGLE_ROW], Click, ANY, "Flips the switch, on the press.")
         .when("Anywhere in the row"),
-    on(&[CHOICE_ROW], Click, ANY, "Steps to the next choice, round to the first, on the press.")
-        .when("Anywhere in the row; there is no step back"),
+    on(&[CHOICE_ROW], Click, ANY, "Opens the list of the choices under its button, the one chosen ticked, on the press; pressed again, closes it, as it was.")
+        .when("Anywhere in the row. For more than four choices, or long ones; the lengths of notes are a grid"),
+    on(&[CHOICE_ROW, EQ_TYPE], Drag, ANY, "The press that opened the list, held and let go on a line, takes that line, each it passes heard; let go beside the list, nothing changes.")
+        .when("Held 0.22 s or longer, else it was a click and the list stays"),
+    on(&[CHOICE_ROW, EQ_TYPE], Escape, ANY, "Closes the list the press opened: the choice is what it was."),
+    on(&[CHOICE_SIDE], Click, ANY, "Chooses it, one undo step, on the press.")
+        .when("For at most four choices of 24 letters together, where they fit"),
     on(&[EDITOR_BUTTON], Click, ANY, "Opens the plug-in's own editor window, on the press; the status line says so when it has none."),
     on(&[FILTER], Click, ANY, "On the press: typing goes to the filter of the parameters, by name or module. Enter or Escape leaves it keeping the text, and so does a press anywhere else.")
         .when("Shown when the parameters do not all fit, or a filter is set")
@@ -393,15 +448,19 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Not a parameter the plug-in only reports")
         .cursor("ResizeHorizontal"),
     // A built-in's picture.
-    on(&[EQ_POINT], Click, ANY, "On the press: the rows of the panel scroll to that band's.")
+    on(&[EQ_POINT], Click, ANY, "On the press: holds the band, which the button, the line and the values under the curve are of from then on.")
         .when("Within 9 points of a band's handle, the nearest"),
     on(&[EQ_POINT], Double, ANY, "Puts the band's parameters back to their defaults, as one undo step.")
         .when("Second press within 0.5 s on the same band"),
-    on(&[EQ_POINT], Drag, NO_ALT, "Moves the band's frequency sideways and its gain up and down, as one undo step; a type with no gain moves sideways only. ⇧: ten times finer.")
+    on(&[EQ_POINT], Drag, NO_ALT, "Moves the band's frequency sideways and its gain up and down, as one undo step; up and down on a cut sets its Q, the handle as high as the cut peaks at its corner; a notch moves sideways only. ⇧: ten times finer.")
         .when("Frequency within 20 Hz and 20 kHz, gain within ±24 dB")
         .cursor("Grab, Grabbing while dragged"),
     on(&[EQ_POINT], Drag, WITH_ALT, "Up and down sets the band's Q, narrower upwards; frequency and gain stay where the drag has them. ⇧: ten times finer.")
         .when("⌥ is read every frame"),
+    on(&[EQ_POINT], Right, ANY, "Holds the band and opens the list of what it can be, with *Bypass this band* and *Back to flat* under them."),
+    on(&[EQ_BAND], Click, ANY, "Holds that band, on the press: its line and its values show. Its button says its number, whether it works and its type's curve."),
+    on(&[EQ_WORKS], Click, ANY, "Bypasses the band held, or turns it on again, on the press: one undo step."),
+    on(&[EQ_TYPE], Click, ANY, "Opens the list of what the band can be, as a right click on its point does, on the press; pressed again, closes it, as it was."),
     on(&[STEP], Click, ANY, "On the press: puts a tap there, at 70 % in the middle, as one undo step.")
         .when("A step of the pattern with no tap; the steps past the Steps row are not drawn"),
     on(&[TAP], Click, COARSE, "On release, when it was not dragged: takes the tap away, as one undo step.")

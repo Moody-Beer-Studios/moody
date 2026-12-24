@@ -5,14 +5,43 @@
 //! for the worklet (`ui_changes`, `ui_bypass_changed`).
 
 use egui::{Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
-use moody_draw::fxview::{self, panel, window};
-use moody_draw::kit::State;
+use moody_draw::fxview::pair::{self, End, Pair};
+use moody_draw::fxview::{self, eqface, panel, window};
+use moody_draw::kit::{State, pick, span};
 use moody_draw::theme::Theme;
-use moody_dsp::fx::{Builtin, Readout, analyser, eq, tuner};
+use moody_dsp::fx::{Builtin, Readout, Unit, analyser, eq, tuner};
 use moody_dsp::spectrum::Spectrum;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+
+/// A press that opened a list, held this long and let go on a line, takes it, as in the app.
+const SLIDE_SECS: f64 = 0.22;
+
+/// The list a choice opened: of which value, from where, and what it was.
+#[derive(Clone, Copy)]
+struct Open {
+    name: &'static str,
+    names: &'static [&'static str],
+    /// The EQ's band whose type it is.
+    band: Option<usize>,
+    anchor: Rect,
+    was: usize,
+    since: f64,
+    /// The press that opened it is still held, and has been over a line.
+    held: bool,
+    slid: bool,
+}
+
+impl Open {
+    fn with<T>(&self, works: bool, f: impl FnOnce(&pick::Items) -> T) -> T {
+        match self.band {
+            Some(b) => f(&eqface::items(&format!("Band {}", b + 1), works)),
+            // A time's Off has a button of its own.
+            None => f(&pick::Items { names: self.names, skip: (self.names[0] == "Off") as usize, ..pick::Items::default() }),
+        }
+    }
+}
 
 /// How much finer a drag moves with ⇧ held, as in the app (`crate::finer` there).
 const FINER: f64 = 0.1;
@@ -38,6 +67,15 @@ struct Ui {
     modifiers: Modifiers,
     /// The row held, where the drag began and where its value stood along it then.
     held: Option<(&'static str, f32, f64)>,
+    /// The end held of a bar with two, where the drag began and where both ends were.
+    end_held: Option<(Pair, End, f32, (f64, f64))>,
+    /// An EQ's band shown, its handle held (where it was pressed and the band then), and its
+    /// layout as last drawn.
+    band: usize,
+    band_held: Option<(Pos2, eq::BandSettings)>,
+    face: Option<eqface::EqFace>,
+    view: Option<Rect>,
+    open: Option<Open>,
     scroll: f32,
     rows: Vec<(&'static str, Rect)>,
     list: Rect,
@@ -108,6 +146,12 @@ pub extern "C" fn ui_init(n: u32, width: f32, height: f32, scale: f32, light: bo
             pointer: None,
             modifiers: Modifiers::NONE,
             held: None,
+            band: 0,
+            end_held: None,
+            band_held: None,
+            face: None,
+            view: None,
+            open: None,
             scroll: 0.0,
             rows: Vec::new(),
             list: Rect::NOTHING,
@@ -301,9 +345,188 @@ impl Ui {
         self.list.contains(p).then(|| self.rows.iter().find(|(_, r)| r.contains(p)).copied()).flatten()
     }
 
+    fn value(&self, id: u32) -> f64 {
+        let default = || self.builtin.params.iter().find(|d| d.id == id).map_or(0.0, |d| d.default);
+        self.values.get(&id).copied().unwrap_or_else(default)
+    }
+
+    fn bands(&self) -> [eq::BandSettings; eq::BANDS] {
+        eq::settings(|id| self.value(id))
+    }
+
+    /// Where the open list is, and what it holds to `f`.
+    fn listed<T>(&self, open: &Open, f: impl FnOnce(&pick::Items, &pick::List) -> T) -> T {
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(self.size[0], self.size[1]));
+        let works = open.band.is_none_or(|b| self.bands()[b].on);
+        open.with(works, |items| f(items, &pick::list(items, open.anchor, screen)))
+    }
+
+    /// Opens the list of `name` under `anchor`.
+    fn open(&mut self, name: &'static str, band: Option<usize>, anchor: Rect, since: f64) {
+        let Some(desc) = self.builtin.param(name) else { return };
+        let Unit::Choice(names) = desc.unit else { return };
+        let was = self.value(desc.id).round().max(0.0) as usize;
+        self.open = Some(Open { name, names, band, anchor, was, since, held: true, slid: false });
+    }
+
+    /// Keeps line `n` of the list, or what an EQ's does besides, and closes it.
+    fn take(&mut self, open: Open, n: usize) {
+        self.open = None;
+        if n < open.names.len() {
+            return self.set(open.name, n as f64);
+        }
+        self.set(open.name, open.was as f64);
+        let Some(band) = open.band else { return };
+        if n == open.names.len() {
+            let works = self.bands()[band].on;
+            return self.set(eqface::param(band, eq::ON), if works { 0.0 } else { 1.0 });
+        }
+        for (name, value) in eqface::flat(band, open.was) {
+            self.set(name, value);
+        }
+    }
+
+    /// The open list's part of the frame's input. Whether the press, if any, was its.
+    fn answer_list(&mut self, input: &egui::InputState) -> bool {
+        let (p, Some(mut open)) = (&input.pointer, self.open) else { return false };
+        let at = p.interact_pos();
+        let on = at.and_then(|at| self.listed(&open, |_, list| list.at(at)));
+        if open.held {
+            open.slid |= on.is_some();
+            open.held = p.primary_down();
+            let taken = !open.held && open.slid && input.time - open.since >= SLIDE_SECS;
+            self.open = Some(open);
+            match (taken, on) {
+                (true, Some(n)) => self.take(open, n),
+                (true, None) => self.close(open),
+                (false, _) => self.hear(open, on.filter(|_| open.slid)),
+            }
+            return true;
+        }
+        if p.primary_pressed() {
+            match on {
+                Some(n) => self.take(open, n),
+                None => {
+                    let inside = at.is_some_and(|at| self.listed(&open, |_, list| list.rect.contains(at)));
+                    if !inside {
+                        self.close(open);
+                        // Pressed again where it was opened, it stays closed.
+                        let row = |at| match (self.row_at(at), Pair::of(self.builtin.params, open.name)) {
+                            (Some((name, row)), Some(pair)) => {
+                                name == pair.lead() && span::time_parts(row, pair.title()).rest.contains(at)
+                            }
+                            (Some((name, _)), None) => open.band.is_none() && name == open.name,
+                            _ => false,
+                        };
+                        return at.is_some_and(|at| open.anchor.contains(at) || row(at));
+                    }
+                }
+            }
+            return true;
+        }
+        self.hear(open, on.filter(|_| self.pointer.is_some()));
+        true
+    }
+
+    /// Plays line `on` of the list while the pointer is on it, else what was there.
+    fn hear(&mut self, open: Open, on: Option<usize>) {
+        self.set(open.name, on.filter(|n| *n < open.names.len()).unwrap_or(open.was) as f64);
+    }
+
+    fn close(&mut self, open: Open) {
+        self.hear(open, None);
+        self.open = None;
+    }
+
+    /// A press on an EQ's curve or what is under it. Whether it was on a part of it.
+    fn press_eq(&mut self, at: Pos2, input: &egui::InputState) -> bool {
+        let (Some(face), Some(view)) = (self.face.clone(), self.view) else { return false };
+        let (bands, plot) = (self.bands(), fxview::eq_plot(view));
+        let kind = eqface::param(face.held, eq::TYPE);
+        if face.tag.contains(at) {
+            self.open(kind, Some(face.held), face.tag, input.time);
+        } else if let Some(band) = fxview::eq_band_at(&plot, &bands, at) {
+            self.band = band;
+            if input.pointer.button_double_clicked(PointerButton::Primary) {
+                let of = band * eq::PER_BAND as usize;
+                eq::PARAMS[of..of + eq::PER_BAND as usize].iter().for_each(|d| self.set(d.name, d.default));
+            } else {
+                self.band_held = Some((at, bands[band]));
+            }
+        } else if !self.list.contains(at) {
+            return view.contains(at);
+        } else if let Some(band) = face.bands.iter().position(|r| r.contains(at)) {
+            self.band = band;
+        } else if face.works.contains(at) {
+            self.set(eqface::param(face.held, eq::ON), if bands[face.held].on { 0.0 } else { 1.0 });
+        } else if face.kind.contains(at) {
+            self.open(kind, Some(face.held), face.kind, input.time);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// A press at `at` in the row of a time or of a bar with two ends.
+    fn press_pair(&mut self, pair: Pair, row: Rect, at: Pos2, input: &egui::InputState) {
+        let (first, second) = pair.members();
+        let values = (self.value(first.id), second.map_or(0.0, |d| self.value(d.id)));
+        match pair {
+            Pair::Time { note, own } => {
+                let parts = span::time_parts(row, pair.title());
+                let synced = values.0 >= 0.5;
+                if parts.own.contains(at) && synced {
+                    self.set(own.name, pair::own_of_note(&own, values.0, pair::PICTURE_BPM));
+                    self.set(note.name, 0.0);
+                } else if parts.note.contains(at) && !synced {
+                    self.set(note.name, pair::note_of_own(&own, values.1, pair::PICTURE_BPM));
+                } else if parts.rest.contains(at) && synced {
+                    let Unit::Choice(names) = note.unit else { return };
+                    let chosen = names.get(values.0.round() as usize).copied().unwrap_or("?");
+                    self.open(note.name, None, pick::drop_rect(row, chosen), input.time);
+                } else if !synced && !parts.own.contains(at) {
+                    if input.pointer.button_double_clicked(PointerButton::Primary) {
+                        self.set(own.name, own.default);
+                    } else {
+                        self.held = Some((own.name, at.x, own.position(values.1)));
+                    }
+                }
+            }
+            Pair::Cuts { low, high } => {
+                if input.pointer.button_double_clicked(PointerButton::Primary) {
+                    self.set(low.name, low.default);
+                    high.iter().for_each(|d| self.set(d.name, d.default));
+                    return;
+                }
+                let now = pair::ends(high.as_ref(), values);
+                let end = pair::end_at(row, &low, high.as_ref(), now, at.x);
+                self.end_held = Some((pair, end, at.x, now));
+            }
+        }
+    }
+
     /// The pointer's gestures on the rows, from the frame's input.
     fn answer(&mut self, input: &egui::InputState) {
+        if self.answer_list(input) {
+            return;
+        }
         let p = &input.pointer;
+        if p.primary_pressed()
+            && let Some(at) = p.interact_pos()
+            && self.press_eq(at, input)
+        {
+            return;
+        }
+        if let (Some((from, band)), Some(at), Some(view)) = (self.band_held, p.interact_pos(), self.view)
+            && at != from
+        {
+            let plot = fxview::eq_plot(view);
+            let fine = if input.modifiers.shift { FINER as f32 } else { 1.0 };
+            let to = pos2(plot.x(band.freq), plot.y(eqface::handle_db(&band))) + (at - from) * fine;
+            for (field, value) in eqface::dragged(&plot, &band, to) {
+                self.set(eqface::param(self.band, field), value);
+            }
+        }
         if p.primary_pressed()
             && let Some(at) = p.interact_pos()
         {
@@ -321,14 +544,25 @@ impl Ui {
             && let Some(desc) = self.builtin.param(name)
         {
             let value = self.values.get(&desc.id).copied().unwrap_or(desc.default);
-            if desc.unit.stepped() {
-                // A switch flips; a choice steps on, round to the first.
-                let next = if value + 1.0 > desc.max { desc.min } else { value + 1.0 };
-                self.set(name, next);
+            if let Some(pair) = Pair::of(self.builtin.params, name) {
+                self.press_pair(pair, row, at, input);
+            } else if let Unit::Choice(names) = desc.unit {
+                match pick::sides(row, desc.title, names) {
+                    Some(buttons) => {
+                        if let Some(n) = buttons.iter().position(|r| r.contains(at)) {
+                            self.set(name, n as f64);
+                        }
+                    }
+                    None => {
+                        let chosen = names.get(value.round() as usize).copied().unwrap_or("?");
+                        self.open(name, None, pick::drop_rect(row, chosen), input.time);
+                    }
+                }
+            } else if desc.unit.stepped() {
+                self.set(name, if value >= 0.5 { 0.0 } else { 1.0 });
             } else if p.button_double_clicked(PointerButton::Primary) {
                 self.set(name, desc.default);
             } else {
-                let _ = row;
                 self.held = Some((name, at.x, desc.position(value)));
             }
         }
@@ -341,8 +575,19 @@ impl Ui {
             let moved = (pos + fine * ((at.x - from) / row.width().max(1.0)) as f64).clamp(0.0, 1.0);
             self.set(name, desc.value_at(moved));
         }
+        if let (Some((Pair::Cuts { low, high }, end, from, was)), Some(at)) = (self.end_held, p.interact_pos())
+            && let Some((_, row)) = self.rows.iter().find(|(n, _)| *n == low.name).copied()
+        {
+            let fine = if input.modifiers.shift { FINER } else { 1.0 };
+            let by = fine * ((at.x - from) / row.width().max(1.0)) as f64;
+            let now = pair::dragged(&low, high.as_ref(), end, was, by);
+            self.set(low.name, now.0);
+            high.iter().for_each(|d| self.set(d.name, now.1));
+        }
         if p.primary_released() {
+            self.end_held = None;
             self.held = None;
+            self.band_held = None;
         }
     }
 }
@@ -390,7 +635,16 @@ pub extern "C" fn ui_frame(time: f64) -> u32 {
             // The pictures that need what is followed here; the rest the panel draws itself.
             let own = |painter: &egui::Painter, t: &Theme, view: Rect| {
                 match name {
-                    "eq" => fxview::draw_eq(painter, t, view, &eq::settings(value), rate(eq::RATE), Some(spectrum), None, false),
+                    "eq" => fxview::draw_eq(
+                        painter,
+                        t,
+                        view,
+                        &eq::settings(value),
+                        rate(eq::RATE),
+                        Some(spectrum),
+                        Some(u.band),
+                        false,
+                    ),
                     "analyser" => fxview::draw_analyser(painter, t, view, Some(spectrum), rate(analyser::RATE), &value),
                     "tuner" => fxview::draw_tuner(painter, t, view, value(tuner::REFERENCE), heard),
                     "multi_tap" => fxview::draw_multi_tap(painter, t, view, &value, None),
@@ -403,13 +657,15 @@ pub extern "C" fn ui_frame(time: f64) -> u32 {
             let bar = u.bar();
             let drawn = panel::Panel {
                 name: u.builtin.name,
-                title: u.builtin.title,
-                owner: Some(&u.owner),
                 descs,
                 value: &value,
                 readout: u.readout.as_deref(),
                 over,
-                held: u.held.map(|(n, ..)| n),
+                held: u.held.map(|(n, ..)| n).or(u.end_held.map(|(pair, ..)| pair.lead())),
+                end: u.end_held.map(|(_, end, ..)| end),
+                hover: u.pointer.filter(|_| u.open.is_none()),
+                open: u.open.map(|o| o.name),
+                band: u.band,
                 scroll: u.scroll,
                 own: Some(&own),
             }
@@ -428,6 +684,13 @@ pub extern "C" fn ui_frame(time: f64) -> u32 {
             u.rows = drawn.placed.rows;
             u.list = drawn.list;
             u.total = drawn.placed.total;
+            (u.face, u.view) = (drawn.eq, drawn.view);
+            if let Some(open) = u.open {
+                let on = u.pointer.and_then(|p| u.listed(&open, |_, list| list.at(p)));
+                let curve: Option<&dyn Fn(usize, f64) -> f32> =
+                    if open.band.is_some() { Some(&eqface::curve_level) } else { None };
+                u.listed(&open, |items, list| pick::draw(&painter, &u.theme, list, items, open.was, on, curve));
+            }
         });
         #[cfg(test)]
         tests::note_missing(&ctx, &output.shapes);
@@ -542,6 +805,97 @@ mod tests {
         let moved = desc.position(last) - desc.position(desc.default);
         assert!((moved - 0.25).abs() < 0.02, "a quarter of the row is a quarter of the way: {moved}");
         assert!(ui_textures_len() == 0 || ui_meshes_len() > 0);
+    }
+
+    /// A press and a release at `at`, half a second after `time`.
+    fn click(at: Pos2, time: &mut f64) {
+        *time += 0.5;
+        ui_pointer_move(at.x, at.y);
+        ui_pointer_button(at.x, at.y, true, false);
+        ui_frame(*time);
+        ui_pointer_button(at.x, at.y, false, false);
+        ui_frame(*time + 0.05);
+    }
+
+    fn value(name: &str) -> f64 {
+        with(|u| u.value(u.builtin.param(name).unwrap().id)).unwrap()
+    }
+
+    fn row(name: &str) -> Rect {
+        with(|u| u.rows.iter().find(|(n, _)| *n == name).unwrap().1).unwrap()
+    }
+
+    /// Line `n` of the list open.
+    fn line(n: usize) -> Pos2 {
+        with(|u| u.listed(&u.open.unwrap(), |_, list| list.lines.iter().find(|(k, _)| *k == n).unwrap().1.center())).unwrap()
+    }
+
+    #[test]
+    fn a_choice_is_picked_from_its_list_and_heard_while_the_pointer_is_on_a_line() {
+        let tape = crate::effects().position(|b| b.name == "tape").unwrap() as u32;
+        assert!(ui_init(tape, 300.0, 600.0, 1.0, false));
+        ui_frame(0.0);
+        let (mut time, was, heads) = (0.0, value("heads"), row("heads").center());
+        click(heads, &mut time);
+        let to = line(0);
+        ui_pointer_move(to.x, to.y);
+        ui_frame(time + 0.1);
+        assert_eq!(value("heads"), 0.0, "heard");
+        click(heads, &mut time);
+        assert!(with(|u| u.open.is_none()).unwrap(), "its row again closes it");
+        assert_eq!(value("heads"), was, "and gives back what was there");
+        click(heads, &mut time);
+        click(line(2), &mut time);
+        assert!(with(|u| u.open.is_none()).unwrap());
+        assert_eq!(value("heads"), 2.0);
+    }
+
+    #[test]
+    fn a_time_is_a_note_or_its_own_and_both_cuts_move_from_between_them() {
+        let n = crate::effects().position(|b| b.name == "delay").unwrap() as u32;
+        assert!(ui_init(n, 240.0, 420.0, 1.0, false));
+        ui_frame(0.0);
+        let mut time = 0.0;
+        let parts = span::time_parts(row("time"), "Time");
+        click(parts.rest.center(), &mut time);
+        // Off is not in the list: it is the button beside the note.
+        assert!(with(|u| u.listed(&u.open.unwrap(), |_, list| list.lines.iter().all(|(n, _)| *n > 0))).unwrap());
+        click(line(9), &mut time);
+        assert_eq!((value("note"), value("time")), (9.0, 375.0));
+        click(parts.own.center(), &mut time);
+        assert_eq!((value("note"), value("time")), (0.0, 500.0), "it goes on as long as the note was");
+        click(parts.note.center(), &mut time);
+        assert_eq!(value("note"), 9.0);
+        let (cuts, low, high) = (row("low_cut"), value("low_cut"), value("high_cut"));
+        let from = pos2(cuts.left() + cuts.width() * 0.4, cuts.center().y);
+        let by = cuts.width() * 0.1;
+        ui_pointer_move(from.x, from.y);
+        ui_pointer_button(from.x, from.y, true, false);
+        ui_frame(time + 1.0);
+        ui_pointer_move(from.x + by, from.y);
+        ui_frame(time + 1.1);
+        ui_pointer_button(from.x + by, from.y, false, false);
+        ui_frame(time + 1.2);
+        assert!((value("high_cut") / value("low_cut") - high / low).abs() < 0.01 * high / low, "as wide as they were");
+        assert!(value("low_cut") > low * 1.9);
+    }
+
+    #[test]
+    fn an_eq_shows_the_band_pressed_and_its_type_is_chosen_by_its_handle() {
+        let n = crate::effects().position(|b| b.name == "eq").unwrap() as u32;
+        assert!(ui_init(n, 360.0, 420.0, 1.0, false));
+        ui_frame(0.0);
+        let mut time = 0.0;
+        let face = || with(|u| u.face.clone().unwrap()).unwrap();
+        click(face().bands[3].center(), &mut time);
+        assert_eq!(with(|u| u.rows.iter().map(|(n, _)| *n).collect::<Vec<_>>()).unwrap(), ["freq_4", "gain_4", "q_4"]);
+        click(face().tag.center(), &mut time);
+        click(line(1), &mut time);
+        assert_eq!(value("type_4"), 1.0);
+        ui_frame(time + 0.1);
+        assert_eq!(with(|u| u.rows.len()).unwrap(), 2, "a cut has no gain");
+        click(face().works.center(), &mut time);
+        assert_eq!((value("on_4"), value("on_1")), (0.0, 1.0));
     }
 
     #[test]

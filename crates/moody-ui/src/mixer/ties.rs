@@ -148,8 +148,12 @@ impl App {
         self.mixer.midi_moved = Some((fx, moved, now));
     }
 
-    /// A right click in a panel: on a pedal board's row, mark or light, that value's menu.
-    pub(super) fn right_on_board(&mut self, params: &ParamsLayout, p: Pos2) {
+    /// A right click in a panel: on an EQ's handle the list of what its band can be, on a
+    /// pedal board's row, mark or light, that value's menu.
+    pub(super) fn right_in_panel(&mut self, params: &ParamsLayout, p: Pos2, now: f64) {
+        if let Some((fx, band)) = self.eq_handle_in(params, p) {
+            return self.right_on_band(fx, band, p, now);
+        }
         // A Drum machine's pad: its menu, the pad selected.
         if let Some((fx, pad)) = self.pad_in(params, p) {
             self.did(crate::gestures::mixer::PAD, crate::gestures::Kind::Right);

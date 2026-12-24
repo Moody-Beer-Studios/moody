@@ -1,6 +1,6 @@
 # Every effect's settings, easier to use
 
-A proposal on the design page, `#fxpanels` (2026-12-24). Beer: go over each fx, too many or too few settings, how many
+The design page's `#fxpanels`, decided 2026-12-24 as drawn. Beer: go over each fx, too many or too few settings, how many
 clicks; the EQ's type should be a drop-down, and be changed in the graph too. Mock part
 `window-layout/mock/43-fxpanels.js`: `NXFX` lists every effect's rows in order.
 
@@ -27,7 +27,8 @@ clicks; the EQ's type should be a drop-down, and be changed in the graph too. Mo
 - **Time:** `note` and `time` (or `rate`) stay two parameters, so files and automation do not change. ♪ to ms writes the
   note's time at the tempo there into `time` and sets `note` Off; ms to ♪ picks the nearest note. Each is one undo step.
 - **Cuts:** `low_cut` and `high_cut` (the Plate's `bandwidth`; the Gate's two keys; the Compressor's one) on one bar from
-  20 Hz to 20 kHz. A press takes the nearest end. At its outer end a cut is off: *up to 6.00 kHz*, *from 100 Hz*,
+  20 Hz to 20 kHz. A press takes the nearest end; between the
+  ends, 16 points from both, it takes both, as wide apart as they were (Beer, 2026-12-24), where they have room to move. At its outer end a cut is off: *up to 6.00 kHz*, *from 100 Hz*,
   *everything*. A double click puts both back. Each end keeps its own range.
 - **The EQ:** the graph 160 high, six buttons with a dot and the type's curve, a line with the band's bypass and its type, a
   line with Frequency, Gain and Q. The band held stays the one shown. Its name stands by its handle and opens the same list as
@@ -40,18 +41,31 @@ clicks; the EQ's type should be a drop-down, and be changed in the graph too. Mo
 
 ## In the code
 
+- `moody-draw/src/kit/pick.rs`: a choice side by side (`sides`) or as the button of a list (`drop_rect`), and the list
+  (`list`, `draw`, `step` for the arrows), a grid where the names are notes.
+- `moody-ui/src/choicelist.rs`: the list open, in the main window or one of the system's: its preview
+  (`fx.set_param` previewed, so that one undo step is left), its keys and its pointer (`Part::ChoiceList`). A value that is
+  automated is not heard before it is chosen: choosing writes into its lane.
+- `moody-draw/src/fxview/eqface.rs`: the EQ's buttons, line and values (`EqFace`), how a handle's drag becomes values
+  (`dragged`, `handle_db`), *Back to flat* (`flat`). `mixer/detail.rs` answers it; the band held is `Mixer::eq_held`, the
+  first until one is pressed, and not kept with the project.
 - `moody-draw/src/fxview/panel.rs` (`lines`, `place`, `row`: one row a parameter, to become one a control, which may hold
-  two), `kit/param.rs` (`choice`, the stepping button), `fxview.rs` (`eq_handles`, `draw_eq`, `view_height`).
-- `moody-ui/src/mixer/detail.rs` (`press_param`, `press_view`, `param_place`), `mixer/window.rs` (`MOST_H`),
-  `gestures/mixer.rs` (`CHOICE_ROW`, `EQ_POINT`), `mixer/board.rs` (a node's rows and its face).
+  two), `kit/param.rs`, `mixer/window.rs` (`MOST_H`), `gestures/mixer.rs` (`CHOICE_ROW`, `CHOICE_SIDE`, `EQ_*`).
+- `mixer/board.rs`: a pedal board's EQ keeps all its bands' rows, with the lists, and has no band held.
 - The web page's panel (`moody-web`, the docs' *Try it live*) draws and answers the same rows: it has to follow.
+- `moody-draw/src/fxview/pair.rs`: which two values share a row (`Pair::of`, by their names), what a press between the ends
+  takes (`end_at`), what a drag makes of them (`dragged`), a note as its own time and back (`own_of_note`, `note_of_own`,
+  by ratio). `kit/span.rs` draws the bar with two ends and the time. The row goes by the time's or the low cut's name.
+  A click on the words of the cuts types the end said there, the left half the low one where both are.
+- On a pedal board no two values share a row, as each has its own mark and its own MIDI.
+- A double click on a handle puts all of the band back, its type and frequency too, as before; *Back to flat* leaves it
+  where it stands.
 
 ## To build
 
-- In this order: the list and side by side for every choice; the EQ; time and cuts; rows by mode, order and big buttons;
-  the pictures that are dragged; Clean.
-- The gesture table first: `CHOICE_ROW` opens a list, the EQ handle's right click, a cut's drag up and down, and a place
-  each for a side-by-side choice, a time's switch, a cut's end and a picture's handle.
-- The rig asserts: a choice is one undo step however many lines were rested on, and none after Escape; ♪ to ms leaves the
-  delay's time as it was; a hidden row's value is kept, and its automation goes on; every effect's rows fit its window.
-- The docs: the effects' tables and pictures (`tools/site.sh`), and what they say of clicking a choice.
+- In this order: rows by mode, order and big buttons (and *Capture* and *File* in a list opening the
+  file chooser); the pictures that are dragged; Clean.
+- The gesture table first: a place for a picture's handle.
+- The rig asserts: a hidden row's value is kept, and its automation goes on;
+  every effect's rows fit its window.
+- The docs: the effects' tables and pictures (`tools/site.sh`).

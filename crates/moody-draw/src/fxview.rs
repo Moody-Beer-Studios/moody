@@ -8,8 +8,10 @@
 
 mod amp;
 mod drives;
+pub mod eqface;
 mod instruments;
 mod modulation;
+pub mod pair;
 pub mod panel;
 pub mod piano;
 mod pitch;
@@ -54,7 +56,7 @@ pub const SAMPLER_KEYS_H: f32 = 34.0;
 pub fn view_height(name: &str, height: f32) -> f32 {
     // A short zone takes from the picture before the rows: some of them stay in sight.
     match name {
-        "eq" => (height - 100.0).clamp(96.0, 156.0),
+        "eq" => (height - 90.0).clamp(96.0, eqface::VIEW_H),
         "compressor" => (height - 100.0).clamp(80.0, 128.0),
         "limiter" => 64.0,
         "reverb" | "plate" => 72.0,
@@ -117,15 +119,9 @@ pub fn eq_plot(view: Rect) -> Plot {
     Plot { rect: Rect::from_min_max(view.min + vec2(2.0, 4.0), view.max - vec2(2.0, 14.0)) }
 }
 
-/// Where each band's handle is: at its frequency, and at its gain where it has one.
+/// Where each band's handle is: at its frequency, and at its gain, or a cut's at its peak.
 pub fn eq_handles(plot: &Plot, bands: &[eq::BandSettings]) -> Vec<Pos2> {
-    bands
-        .iter()
-        .map(|b| {
-            let db = if eq::has_gain(b.kind) { b.gain } else { 0.0 };
-            pos2(plot.x(b.freq), plot.y(db.clamp(-SPAN_DB, SPAN_DB)))
-        })
-        .collect()
+    bands.iter().map(|b| pos2(plot.x(b.freq), plot.y(eqface::handle_db(b).clamp(-SPAN_DB, SPAN_DB)))).collect()
 }
 
 /// The band whose handle is under `p`: the nearest within reach, the later on top.
@@ -248,7 +244,8 @@ pub fn draw_eq(
     let shaped = |b: &eq::BandSettings| b.on && (!eq::has_gain(b.kind) || b.gain != 0.0);
     for (b, band) in bands.iter().enumerate().filter(|(_, b)| shaped(b)) {
         let one = curve(&plot, std::slice::from_ref(band), rate);
-        clip.add(Shape::line(one, Stroke::new(1.0, band_colour(t, b).gamma_multiply(0.35))));
+        let strong = if held == Some(b) { 0.8 } else { 0.35 };
+        clip.add(Shape::line(one, Stroke::new(1.0, band_colour(t, b).gamma_multiply(strong))));
     }
     let ink = if bypassed { t.dim } else { t.text };
     clip.add(Shape::line(curve(&plot, bands, rate), Stroke::new(1.6, ink)));

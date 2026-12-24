@@ -57,6 +57,9 @@ pub(crate) enum Part {
     /// The versions of a built-in, hanging from the button that shows the one it plays
     /// (`versionlist.rs`): it lies over the windows and the mixer.
     VersionList,
+    /// The list a choice in a built-in's panel opens (`choicelist.rs`): it lies over the
+    /// windows and the mixer the same way.
+    ChoiceList,
     /// The built-ins' windows, drawn inside the main one.
     FxWindows,
     /// A task's window (Render, Media files, the Arrangement) drawn inside the main one, by

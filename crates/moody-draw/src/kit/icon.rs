@@ -72,9 +72,11 @@ pub enum Icon {
     Layout,
     /// A new version of Moody, downloaded and waiting (`updates.rs`): an arrow into a tray.
     Update,
+    /// A note of the tempo, against a time of its own.
+    Note,
 }
 
-pub const ALL: [Icon; 62] = [
+pub const ALL: [Icon; 63] = [
     Icon::Select,
     Icon::Comment,
     Icon::Range,
@@ -137,6 +139,7 @@ pub const ALL: [Icon; 62] = [
     Icon::Arrangement,
     Icon::Layout,
     Icon::Update,
+    Icon::Note,
 ];
 
 impl Icon {
@@ -234,6 +237,7 @@ impl Icon {
             Icon::Load => r#"<path d="M2 12.5a6 6 0 0112 0"/><path d="M8 12.5l3-4.5"/>"#,
             Icon::Plus => r#"<path d="M8 3v10M3 8h10"/>"#,
             Icon::Close => r#"<path d="M4 4l8 8M12 4l-8 8"/>"#,
+            Icon::Note => r#"<circle class="f" cx="6" cy="12" r="2.2"/><path d="M7.6 12V3l3.6 3"/>"#,
             Icon::Down => r#"<path d="M4 6l4 4 4-4"/>"#,
             Icon::RightFilled => r#"<path class="f" d="M5.5 3.5L11 8l-5.5 4.5z"/>"#,
             Icon::DownFilled => r#"<path class="f" d="M3.5 5.5L8 11l4.5-5.5z"/>"#,

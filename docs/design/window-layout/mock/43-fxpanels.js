@@ -106,7 +106,7 @@ function nxRow(r, v, key) {
     return `<div class="nxr" data-nx="own" ${at}><div class="l"><span class="nm">${r.n}</span>${two}<span class="v">${NXU[r.u](v.own)}</span></div><div class="g"><i style="left:0;width:${nxPos(r, v.own) * 100}%"></i>${isAt(nxPos(r, r.own))}</div></div>`; }
   if (r.t === 'cuts') { const [a, b] = v.cuts, pa = nxPos(r, a), pb = nxPos(r, b), lo = a <= 20.5, hi = b >= 19900, sh = x => x >= 1000 ? (x / 1000).toFixed(1) + 'k' : Math.round(x);
     const txt = lo && hi ? 'everything' : lo ? `up to ${NXU.hz(b)}` : hi ? `from ${NXU.hz(a)}` : `${sh(a)} – ${sh(b)} Hz`;
-    return `<div class="nxr" data-nx="cuts" ${at} ${tip(r.one ? 'Drag its low end: what lies under it does not count' : 'Drag either end')}><div class="l"><span class="nm">${r.n}</span><span class="v">${txt}</span></div><div class="g"><i style="left:${pa * 100}%;right:${(1 - pb) * 100}%"></i><b class="${NXD.end === 0 ? 'on' : ''}" style="left:${pa * 100}%"></b>${r.one ? '' : `<b class="${NXD.end === 1 ? 'on' : ''}" style="left:${pb * 100}%"></b>`}</div></div>`; }
+    return `<div class="nxr" data-nx="cuts" ${at} ${tip(r.one ? 'Drag its low end: what lies under it does not count' : 'Drag either end, or between them for both')}><div class="l"><span class="nm">${r.n}</span><span class="v">${txt}</span></div><div class="g"><i style="left:${pa * 100}%;right:${(1 - pb) * 100}%"></i><b class="${NXD.end === 0 || NXD.end === 2 ? 'on' : ''}" style="left:${pa * 100}%"></b>${r.one ? '' : `<b class="${NXD.end >= 1 ? 'on' : ''}" style="left:${pb * 100}%"></b>`}</div></div>`; }
   return '';
 }
 const NXD = { end: null }; // the end of a cut that is held
@@ -202,7 +202,8 @@ window.addEventListener('pointerup', e => { if (nxOpen) nxOpen.up(e); });
 let nxHeld = null, nxLast = null;
 win.addEventListener('pointerdown', e => {
   if (nxOpen && !nxOpen.el.contains(e.target)) { nxClose(); if (!e.target.closest('[data-key]')) return; }
-  const el = e.target.closest('[data-nxd], [data-nxs], [data-nxt], [data-nxw], [data-nxp], [data-nxb], [data-nxh], [data-nx]'); if (!el || e.button) return;
+  const at = e.target.isConnected ? e.target : document.elementFromPoint(e.clientX, e.clientY); if (!at) return; // the list that closed drew the rows anew
+  const el = at.closest('[data-nxd], [data-nxs], [data-nxt], [data-nxw], [data-nxp], [data-nxb], [data-nxh], [data-nx]'); if (!el || e.button) return;
   e.stopPropagation(); e.preventDefault(); hideTip(); const d = el.dataset, key = d.key, f = nxOf(key), v = nxVals(f), r = d.k && nxRowOf(f, d.k);
   const p = S.plugwins.findIndex(q => q.key === key); if (p >= 0 && p < S.plugwins.length - 1) { const w = el.closest('.plugwin'); if (w) w.style.zIndex = 26; win.querySelectorAll('.plugwin').forEach(o => { if (o !== w) o.style.zIndex = 25; }); }
   if (d.nxd) return nxAnchor(el, key, d.nxd);
@@ -218,13 +219,16 @@ win.addEventListener('pointerdown', e => {
     return nxDraw(key); }
   if (d.nxh) { const row = nxRowOf(f, d.nxh); if (two) { v[d.nxh] = row.d; return nxDraw(key); } nxHeld = { kind: 'pic', key, k: d.nxh, row, v, x: e.clientX, y: e.clientY, v0: v[d.nxh], thr0: v.thr, box: el.closest('svg').getBoundingClientRect(), n: f.n }; return; }
   const g = el.querySelector('.g').getBoundingClientRect();
-  if (d.nx === 'cuts') { const p0 = (e.clientX - g.left) / g.width, [a, b] = v.cuts.map(c => nxPos(r, c)); const end = r.one || Math.abs(p0 - a) < Math.abs(p0 - b) ? 0 : 1; if (two) { v.cuts = [...r.d]; return nxDraw(key); } nxHeld = { kind: 'cuts', key, v, r, end, x: e.clientX, w: g.width, p0: end ? b : a }; }
+  if (d.nx === 'cuts') { const p0 = (e.clientX - g.left) / g.width, [a, b] = v.cuts.map(c => nxPos(r, c)); // between the ends, 16 points from both, the press takes both, where they have room to move; else the nearest
+    const lim = [Math.max(0, nxPos(r, r.least) - (b - a)), Math.min(1 - (b - a), nxPos(r, r.most))], both = !r.one && (p0 - a) * g.width > 16 && (b - p0) * g.width > 16 && lim[1] - lim[0] > .01;
+    const end = both ? 2 : r.one || Math.abs(p0 - a) < Math.abs(p0 - b) ? 0 : 1; if (two) { v.cuts = [...r.d]; return nxDraw(key); } nxHeld = { kind: 'cuts', key, v, r, end, lim, wide: b - a, x: e.clientX, w: g.width, p0: end === 1 ? b : a }; }
   else { const prop = d.nx === 'own' ? 'own' : r.k; if (two) { v[prop] = d.nx === 'own' ? r.own : r.d; return nxDraw(key); } nxHeld = { kind: 'bar', key, v, r, prop, x: e.clientX, w: g.width, p0: nxPos(r, v[prop]) }; }
   NXD.end = nxHeld.kind === 'cuts' ? nxHeld.end : null; nxMark();
 }, true);
 const nxMark = () => { const h = nxHeld; if (h && h.r) win.querySelectorAll(`.nxr[data-nx][data-key="${h.key}"][data-k="${h.r.k}"]`).forEach(l => l.classList.add('held')); };
 window.addEventListener('pointermove', e => { const h = nxHeld; if (!h) return; const fine = e.shiftKey ? .1 : 1, dx = (e.clientX - h.x) * fine, dy = (e.clientY - h.y) * fine; if (Math.abs(dx) + Math.abs(dy || 0) > 2) h.moved = true; if (!h.moved) return;
   if (h.kind === 'bar') h.v[h.prop] = nxVal(h.r, h.p0 + dx / h.w);
+  else if (h.kind === 'cuts' && h.end === 2) { const x = clamp(h.p0 + dx / h.w, h.lim[0], h.lim[1]); h.v.cuts = [nxVal(h.r, x), nxVal(h.r, x + h.wide)]; } // as wide as it was
   else if (h.kind === 'cuts') { const x = nxVal(h.r, h.p0 + dx / h.w), c = [...h.v.cuts]; c[h.end] = h.end ? clamp(x, h.r.least, 20000) : clamp(x, 20, h.r.most); if (c[0] < c[1]) h.v.cuts = c; }
   else if (h.kind === 'band') { const b = h.b, s = EW / h.box.width; if (e.altKey) b.q = clamp(h.q0 * 2 ** (-dy / 50), .1, 18); else { b.f = clamp(xHz(hzX(h.f0, EW) + dx * s, EW), 20, 20000); const db = -dy * s / (EH / 2 - 6) * 24; if (eqHas(b)) b.g = clamp(h.g0 + db, -24, 24); else if (isCut(b)) b.q = clamp(h.q0 * 10 ** (db / 20), .3, 11); } }
   else { const u = dx / h.box.width, w = -dy / h.box.height, lim = (x, r) => clamp(x, r.lo, r.hi);
