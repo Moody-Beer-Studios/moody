@@ -52,7 +52,9 @@ Piano is made; no recording is in Moody):
 
 - **Every partial of every key** under 9 kHz (3 889 of them): its level beside the smooth voicing, a fast first stage
   (the mode that pulls at the bridge) and an **afterglow** (the second polarisation, which does not pull at the bridge:
-  its own slow fade and its own level). Afterglows too faint to hear have no mode. The per-key trims, the pickup regulation and the board's bumps of version 1 are
+  its own slow fade and its own level). Afterglows too faint to hear have no mode. From A5 up the afterglow of a
+  strong partial lies its own fraction of a hertz to a few hertz from the first stage, so that the two beat and the
+  partial dips as the recorded one does; lower down that was fitted too and not taken (see below). The per-key trims, the pickup regulation and the board's bumps of version 1 are
   not used where a partial is fitted. The inharmonicity is the key's as measured (the scale's own from E7 up, where too
   few partials can be told apart).
 - **Lines between the partials** in the bass (A0–A♯2, 1 464 of them): in the recording, sums of two partials near
@@ -79,14 +81,14 @@ out of the fitting:
   attack, movement of the band envelopes, density and depth of lines early and late, stereo), each as the distance to
   the Yamaha divided by the distance of another real grand (VCSL's Steinway B and Kawai, CC0) to it: under 1 is closer
   to the Yamaha than another grand is. It ranks the three versions Beer had judged by ear as he did. Version 1 scores
-  1.23 1.32 1.38 1.23 2.25 0.99 0.90 0.93 (mean 1.28), version 2 0.69 0.54 0.81 0.79 1.78 0.86 0.83 0.85 (mean 0.89).
+  1.23 1.32 1.38 1.23 2.25 0.99 0.90 0.93 (mean 1.28), version 2 0.69 0.56 0.84 0.78 1.58 0.89 0.83 0.84 (mean 0.87).
 - **Keys it never saw**: fitted on every other recorded key (six semitones apart, twice the final gaps) and judged on
   the other fifteen, mean 1.09 against version 1's 1.37 (0.99 when fitted on them).
 - **Phrases**: five phrases (low, chords, high, soft, loud) put together from recorded notes, against the same phrases
   played by the Piano, version 1 then 2: 0.30→0.16, 2.10→0.87, 1.73→0.74, 1.73→0.87, 1.05→0.71, 1.37→1.09, 1.86→1.04,
   1.10→0.97.
 - **Each strong partial's level over time** (what Beer's blind tests of 2026-12-17 pointed at), rms over twelve
-  moments up to 3 s: a real neighbouring strength 1.9 dB, version 1 9.7 dB, version 2 6.3 dB.
+  moments up to 3 s: a real neighbouring strength 1.9 dB, version 1 9.7 dB, version 2 5.8 dB.
 - Loudness against the recording over keys and strengths: spread 3.7 dB rms, now 1.6.
 
 What is still not the recording, by the same measures: the movement of the upper range (81 up: 1.7 of another grand,
@@ -94,7 +96,22 @@ the top octave more: version 2's partials are stiller than real ones), the top o
 of C2–C3 (1.17), and single low partials: the room (84 %) holds a low partial up at about 34 dB/s, so a recorded
 fundamental that falls 57 dB/s into a beat's null (C3) cannot be followed; a next step would be to fit with less room.
 A direct fit of the partials' courses got that measure to 5.0 dB but made the phrases and two jury families worse, so
-it was not taken. Whether it sounds better is Beer's to say: the listening pack has the same phrase on both versions
+it was not taken. Three more tries after the first pull request, each judged the same way:
+
+- **Less room** (40 %, 15 %) brings tone and lines a little nearer and takes movement away (1.78 → 2.02 → 2.37): the
+  room's wobble stands in for the beating a real partial has. Over all keys the partials' courses do not get nearer
+  with less room (6.3, 6.0, 6.3 dB).
+- **Beats** (`fit5.py`: the afterglow of each strong partial at its own distance in pitch): the partials' courses
+  6.3 → 5.2 dB and the phrases a little nearer, but single notes below A5 move too much (the room's wobble and the beats
+  add up: 0.97 → 1.36 in the lowest octave). Kept from A5 up, where the range was too still: jury mean 0.90 → 0.87,
+  movement 1.79 → 1.58, courses 5.8 dB.
+- Without the faint afterglows (see Cost) nothing moved.
+
+So three different changes each bought one measure with another, around a jury mean of 0.9: by these measures the
+model is about as near the Yamaha as another real grand is, and they cannot tell much more. What would take it
+further is not more fitting of this model: a room that does not wobble low partials (or microphones as close as the
+recording's), two-way coupling of a key's wires at the bridge so that beats and the double decay come from the wires
+themselves, and an ear, since the last few decibels are a matter of which misses are heard. Whether it sounds better is Beer's to say: the listening pack has the same phrase on both versions
 (`listen-instruments/piano.wav` and `piano-version-1.wav`).
 
 ## Rows
@@ -139,7 +156,8 @@ another way).
   hammer, `scale.rs` the string scale, `voicing.rs` and `regulation.rs` the fitted curves, `acoustics.rs` and
   `wood.rs` the board, microphones and room, `trim.rs` the per-key trim).
 - Version 2: `Config::fitted` (`model.rs`) is the switch, `Piano::first` the first version, the line in
-  `fx/versions.rs`. `fitted.rs` reads `fitted.txt` (lines `b` a thump band, `k` a key, `p` a partial, `x` a line,
+  `fx/versions.rs`. `fitted.rs` reads `fitted.txt` (or, with the crate's feature `fit`, the table `MOODY_PIANO_FITTED` names: the fit's
+  way in; lines `b` a thump band, `k` a key, `p` a partial, `x` a line,
   `t` a key's thump in a band). In `strings.rs`: the fitted partial and its afterglow in `Course::new` (`tab`),
   `Line`, `LINE_POWER`, `touch`; in `acoustics.rs`: `Thump`. The two versions are one code, not two modules as
   `versions.rs` asks: `moody-engine/tests/it/versions.rs` holds the first to how it sounded.

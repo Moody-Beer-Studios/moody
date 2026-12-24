@@ -363,7 +363,10 @@ impl Course {
                     // The fitted inharmonicity is the key's: its wires differ around it, a quarter as much.
                     let wire_b = if tab.is_some() { 1. + 0.25 * (stiffness[j] - mean_stiffness) } else { stiffness[j] };
                     let stiff = ((1. + b * wire_b * nn) / (1. + b * nn) * (1. + b) / (1. + b * wire_b)).sqrt();
-                    let hz = freq * stiff * 2f64.powf((dev * width + split + cfg.unison * scatter[j]) / 1200.);
+                    let apart = glow.and_then(|g| g.apart_hz).filter(|_| lateral);
+                    let split = if apart.is_some() { 0. } else { split };
+                    let hz =
+                        freq * stiff * 2f64.powf((dev * width + split + cfg.unison * scatter[j]) / 1200.) + apart.unwrap_or(0.);
                     let reach = projection * (-0.5 * (a * footprint).powi(2)).exp() / mass.sqrt();
                     voices.push(Voice {
                         sub: Rotation::new(hz, loss, dt / SUB as f64),

@@ -17,6 +17,9 @@ pub(super) struct Partial {
 pub(super) struct Glow {
     pub slow_db_s: f64,
     pub db: f64,
+    /// How far the afterglow lies from the first stage in pitch, Hz: the two beat, and where they
+    /// are as loud and opposed the partial dips, as a recorded one does. None: the key's own split.
+    pub apart_hz: Option<f64>,
 }
 /// A line of the recorded note between its partials (in the bass: two partials' sum near a
 /// resonance along the wire), rung by the blow.
@@ -59,7 +62,13 @@ impl Fitted {
 /// Read once, off the audio thread: a Piano is built in `prepare`.
 pub(super) fn fitted() -> &'static Fitted {
     static FITTED: OnceLock<Fitted> = OnceLock::new();
-    FITTED.get_or_init(|| parse(include_str!("fitted.txt")))
+    FITTED.get_or_init(|| {
+        #[cfg(feature = "fit")]
+        if let Some(text) = std::env::var("MOODY_PIANO_FITTED").ok().and_then(|path| std::fs::read_to_string(path).ok()) {
+            return parse(&text);
+        }
+        parse(include_str!("fitted.txt"))
+    })
 }
 
 fn parse(text: &str) -> Fitted {
@@ -79,7 +88,7 @@ fn parse(text: &str) -> Fitted {
             ("p", Some(k)) => k.partials.push(Partial {
                 gain_db: n(0),
                 fast_db_s: n(1),
-                glow: (w.len() >= 4).then(|| Glow { slow_db_s: n(2), db: n(3) }),
+                glow: (w.len() >= 4).then(|| Glow { slow_db_s: n(2), db: n(3), apart_hz: (w.len() >= 5).then(|| n(4)) }),
             }),
             ("x", Some(k)) => k.lines.push(Line { hz: n(0), gain_db: n(1), fade_db_s: n(2) }),
             ("t", Some(k)) if (n(0) as usize) < BANDS => k.thump.push((n(0) as usize, [gain(w[1]), gain(w[2])])),
