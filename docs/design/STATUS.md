@@ -18,6 +18,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Top bar](details/top.md) | `#top` | Built | 71, this PR: loop without a range loops the whole song |  |
 | [Track headers](details/headers.md) | `#headers` | Built, then replaced | 34 | Replaced on 2026-12-15 by the header of `#strips` (see its row): the Mix header's volume, sends chip and output are gone with it, and the three sets were retired on the same day. |
 | [What a new install shows](details/defaults.md) | `#defaults` | Not built |  | A deliberate first-run state, with a test on a fresh settings folder. |
+| [Every effect's settings, easier to use](details/fxpanels.md) | `#fxpanels` | Not built |  | All of it, once Beer decides (proposal 2026-12-24). |
 | [Gate, delay, saturator, tuner](details/builtins.md) | `#builtins` | Built |  |  |
 | [Versions of instruments and effects](details/soundversions.md) | `#soundversions` | Built | 342 | Nothing has a second version yet, so no button shows. The first version 2 raises the project `FORMAT`. |
 | [Guitar fx and a pedal board](details/guitar.md) | `#guitar` | Built, waiting for Beer to try it | 171, 176, 186–197, 201, 203, 204, 212, 213, 215 | A plug-in's own parameters as rows under the board.<br>MIDI learn beyond the board. |
