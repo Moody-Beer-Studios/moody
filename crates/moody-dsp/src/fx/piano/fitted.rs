@@ -50,6 +50,9 @@ pub(super) struct Key {
     pub inharmonicity: f64,
     /// The power of the blow's speed the key answers with, around a medium touch.
     pub touch: f64,
+    /// The dB a softer blow loses of the partials from 2.8 kHz up, for each dB it is slower than the blow the
+    /// partials were measured at.
+    pub soft: f64,
     pub partials: Vec<Partial>,
     pub lines: Vec<Line>,
     /// The body's answer to the blow per band: the gain of its burst and of its fade.
@@ -99,7 +102,7 @@ fn parse(text: &str) -> Fitted {
             ("b", _) if (n(0) as usize) < BANDS => {
                 bands[n(0) as usize] = Band { burst_db_s: n(1), fade_db_s: n(2), likeness: n(3) };
             }
-            ("k", _) => keys.push(Key { inharmonicity: n(1), touch: n(2), ..Key::default() }),
+            ("k", _) => keys.push(Key { inharmonicity: n(1), touch: n(2), soft: n(3), ..Key::default() }),
             ("p", Some(k)) => {
                 // A fade written negative: that part starts against the first stage.
                 let part = |i: usize| {

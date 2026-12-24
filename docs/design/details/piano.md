@@ -151,6 +151,25 @@ families and further in one; the single notes' movement further off (1.26 → 1.
 and its late sound, and the phrases' attack. Whether it sounds better is Beer's to say: the listening pack has the same phrase on both versions
 (`listen-instruments/piano.wav` and `piano-version-1.wav`).
 
+**Soft blows and the microphone pair (2026-12-24, after Beer's ear: "a bit of body missing in the lower register",
+"the real one sounds wider").** Two things were measured on a piece played through the recorded samples and through
+the Piano:
+
+- The partials were fitted at velocity 92. Softer, the Piano kept too much of its highs: at 68, 4 to 14 dB over the
+  recording between 2 and 4 kHz, in every range (harder, at 112, it has 2 to 9 dB too little: left as it is). A key's
+  `k` line in `fitted.txt` has a fourth number: the dB a blow loses from 2.8 kHz up (rising from 1 kHz) for each dB it
+  is slower than the blow at 92 (`Course::soft`, in `strike`, on what each partial takes of the blow). Fitted per
+  recorded key on strengths 68 and 81, room off, smoothed over the keys. Nothing changes at 92 and above.
+- The recording's two sides have almost nothing in common above 150 Hz and are alike below; the Piano's were half
+  alike everywhere. `acoustics::Pair` (version 2 only) takes what differs between the sides through four sections:
+  9 dB less under 130 Hz, 3.5 more round 520 Hz, 2 less round 2.2 kHz, 6 more from 4.5 kHz. How alike the sides are
+  per band, over 25 keys at three strengths: 0.45 from the recording before, 0.34 now. Still narrower than the
+  recording in a piece.
+
+Tried and left out: a place of its own between the sides for each strong partial (level and phase as recorded). The
+board and the emitters mix the bridge's two sides again, so a place is only reached by cancelling the partial against
+itself, which spoiled the note starts; without that it gave no width.
+
 ## Rows
 
 | Row | Range | Default | What it does |

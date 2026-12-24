@@ -329,7 +329,72 @@ impl Thump {
     }
 }
 
+/// One second-order section of the pair's tone control (the Audio EQ Cookbook's shelves and bell).
+#[derive(Clone, Copy, Default)]
+struct Section {
+    b: [f64; 3],
+    a: [f64; 2],
+    z: [f64; 2],
+}
+impl Section {
+    /// `kind`: -1 a shelf under `hz`, 1 a shelf above it, 0 a bell `q` wide round it.
+    fn new(fs: f64, kind: i8, hz: f64, db: f64, q: f64) -> Self {
+        let amp = 10f64.powf(db / 40.);
+        let (sin, cos) = (TAU * hz / fs).sin_cos();
+        let alpha = sin / (2. * q);
+        let (b, a) = if kind == 0 {
+            ([1. + alpha * amp, -2. * cos, 1. - alpha * amp], [1. + alpha / amp, -2. * cos, 1. - alpha / amp])
+        } else {
+            let (k, root) = (f64::from(kind), 2. * amp.sqrt() * alpha);
+            (
+                [
+                    amp * ((amp + 1.) + k * (amp - 1.) * cos + root),
+                    -2. * k * amp * ((amp - 1.) + k * (amp + 1.) * cos),
+                    amp * ((amp + 1.) + k * (amp - 1.) * cos - root),
+                ],
+                [
+                    (amp + 1.) - k * (amp - 1.) * cos + root,
+                    2. * k * ((amp - 1.) - k * (amp + 1.) * cos),
+                    (amp + 1.) - k * (amp - 1.) * cos - root,
+                ],
+            )
+        };
+        Self { b: [b[0] / a[0], b[1] / a[0], b[2] / a[0]], a: [a[1] / a[0], a[2] / a[0]], z: [0.; 2] }
+    }
+    fn run(&mut self, x: f64) -> f64 {
+        let y = self.b[0] * x + self.z[0];
+        self.z[0] = self.b[1] * x - self.a[0] * y + self.z[1];
+        self.z[1] = self.b[2] * x - self.a[1] * y;
+        y
+    }
+}
+
+/// The second version's microphone pair, set as the recorded one: what differs between the two sides is as loud,
+/// range by range, as it is in the recording. There the deep bass is alike on both sides, and from the low mids up
+/// the sides have little in common; the model's own pair had them half alike everywhere, and opposed round 3 kHz.
+struct Pair {
+    side: [Section; 4],
+}
+impl Pair {
+    /// (kind, Hz, dB, width) of what the difference of the sides goes through.
+    const SIDE: [(i8, f64, f64, f64); 4] = [(-1, 130., -9., 0.9), (0, 520., 3.5, 0.7), (0, 2200., -2., 1.), (1, 4500., 6., 0.8)];
+    fn new(fs: f64) -> Self {
+        Self { side: Self::SIDE.map(|(kind, hz, db, q)| Section::new(fs, kind, hz, db, q)) }
+    }
+    fn step(&mut self, out: &mut [f64; 2]) {
+        let mid = 0.5 * (out[0] + out[1]);
+        let side = self.side.iter_mut().fold(0.5 * (out[0] - out[1]), |x, section| section.run(x));
+        *out = [mid + side, mid - side];
+    }
+    fn clear(&mut self) {
+        for section in &mut self.side {
+            section.z = [0.; 2];
+        }
+    }
+}
+
 pub(crate) struct Acoustics {
+    pair: Option<Pair>,
     thump: Option<Thump>,
     board: Board,
     wood: super::wood::Wood,
@@ -347,6 +412,7 @@ impl Acoustics {
     pub fn new(cfg: &Config) -> Self {
         let fs = cfg.sample_rate as f64;
         Self {
+            pair: cfg.fitted.then(|| Pair::new(fs)),
             thump: cfg.fitted.then(|| Thump::new(fs)),
             board: Board::new(cfg),
             wood: super::wood::Wood::new(cfg),
@@ -416,6 +482,9 @@ impl Acoustics {
         if let Some(t) = &mut self.thump {
             t.clear();
         }
+        if let Some(pair) = &mut self.pair {
+            pair.clear();
+        }
     }
     /// A hammer landed on `midi`'s wires, `blow` times as fast as at a medium touch.
     pub fn thump(&mut self, midi: u8, blow: f64) {
@@ -449,6 +518,9 @@ impl Acoustics {
         }
         let mut out = self.wood.radiate(out);
         self.field.step(board, &mut out);
+        if let Some(pair) = &mut self.pair {
+            pair.step(&mut out);
+        }
         // Heard as recorded, beside the room: it was measured with the room's answer in it.
         if let Some(t) = &mut self.thump {
             t.step(self.mechanical, &mut out);

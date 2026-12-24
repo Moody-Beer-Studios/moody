@@ -183,6 +183,8 @@ pub(crate) struct Course {
     line_gain: f64,
     /// Version 2: the power of the blow's speed the key answers with; 1 is the action's own.
     touch: f64,
+    /// Version 2: the dB a softer blow loses of the upper partials, for each dB it is slower than a medium one.
+    soft: f64,
     /// The blow's strength against a medium one, on the sample it lands, for the body's thump;
     /// the model takes it.
     pub thump: f64,
@@ -481,6 +483,7 @@ impl Course {
                 .collect(),
             line_gain: cfg.longitudinal,
             touch: fitted.map_or(1., |key| key.touch),
+            soft: fitted.map_or(0., |key| key.soft),
             thump: 0.,
             blow_pending: false,
             damping: 0.,
@@ -631,8 +634,12 @@ impl Course {
         let loss = (0.72
             - if touch < 0. { (1.31 - 0.30 * treble - 0.73 * ((k - 52.) / 21.).clamp(0., 1.)) * touch } else { 0.59 * touch })
         .max(0.);
+        // Version 2: a blow softer than the one the partials were measured at leaves more of the highs out than the felt
+        // alone does, by as many dB from 2.8 kHz up (rising from 1 kHz) as the recording's softer notes lose there.
+        let dull_db = self.soft * 20. * (super::action::impact(velocity) / MEDIUM_BLOW).log10().min(0.);
         for v in &mut self.voices {
-            v.send = (-v.compliance * loss).exp();
+            let rise = ((v.hz / 1000.).log2() / 1.5).clamp(0., 1.);
+            v.send = (-v.compliance * loss).exp() * 10f64.powf(dull_db * rise / 20.);
             v.loss_send = (1. - v.send * v.send).sqrt();
             v.loss_x = 0.;
             v.loss_v = 0.;
