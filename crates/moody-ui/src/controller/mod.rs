@@ -21,7 +21,7 @@ use crate::palette::Choice;
 use crate::panel::Lower;
 use drawing::{Asking, Drawing, Kind, Laying, Piece, Sends, Source};
 use moody_engine::ControlIn;
-use moody_model::board::Control;
+use moody_model::board::{Control, Steps};
 use moody_model::{FxId, TrackId};
 pub(crate) use panel::SIZE;
 pub use panel::{ControlAt, ControllerLayout};
@@ -270,11 +270,17 @@ impl App {
 
     // ---------- hearing it ----------
 
-    /// Whether what `m` is of sends steps, not places, as it was laid out.
-    pub(crate) fn sends_steps(&self, m: &ControlIn) -> bool {
-        let Some((source, _)) = source_of(m) else { return false };
-        let of = self.controllers.list.iter().filter(|k| k.drawing.port == m.port);
-        of.flat_map(|k| &k.drawing.pieces).any(|p| p.steps && p.sends == Some(source))
+    /// How the control writes its steps where a drawing has it turn on and on: the first way
+    /// there is, which what it sends puts right (`Steps::read`).
+    pub(crate) fn drawn_steps(&self, (control, channel, port): &Tied) -> Option<Steps> {
+        let source = Source::of(*control, *channel);
+        let of = self.controllers.list.iter().filter(|k| k.drawing.port == *port);
+        of.flat_map(|k| &k.drawing.pieces).any(|p| p.steps && p.sends == Some(source)).then_some(Steps::Around64)
+    }
+
+    /// How it does by its ties, or by its drawing.
+    pub(crate) fn sends_steps(&self, source: &Tied) -> Option<Steps> {
+        self.ties_heard(source).iter().find_map(|(_, t)| t.steps).or_else(|| self.drawn_steps(source))
     }
 
     /// The panel hears `m`, while it is shown; whether nothing else is to.
@@ -308,7 +314,7 @@ impl App {
 
     /// Where the real one is now, for the drawing.
     fn show_done(&mut self, m: &ControlIn, source: Source, did: Did, now: f64) {
-        let steps = self.sends_steps(m);
+        let steps = self.tied(source).is_some_and(|t| self.sends_steps(&t).is_some());
         let c = &mut self.controllers;
         match did {
             Did::At(_) if steps => c.hot = Some((source, now)),
@@ -374,7 +380,16 @@ impl App {
         if let Did::At(at) = did {
             self.controllers.stands.insert((m.port.clone(), source), at);
         }
-        if let Some(said) = self.lay(|drawing, laying| drawing.touch(laying, source)) {
+        let sent = matches!(source.sends, Sends::Cc(_)).then_some(m.bytes[2]);
+        if let Some(said) = self.lay(|drawing, laying| {
+            let new = drawing.find(source).is_none();
+            let said = drawing.touch(laying, source);
+            if new {
+                laying.telling = sent.map(|_| (source, Vec::new()));
+            }
+            // What it sends first tells whether it has ends.
+            sent.and_then(|v| drawing.tell(laying, source, v)).or(said)
+        }) {
             self.message = said;
         }
     }
@@ -387,11 +402,12 @@ impl App {
 
     /// Where the real control stands; none while it is away, has not been touched yet, or has
     /// no place of its own.
-    pub(crate) fn control_stands(&self, (control, channel, port): &Tied) -> Option<f64> {
-        let source = Source::of(*control, *channel);
-        if !self.is_connected(port) || self.drawing().pieces.iter().any(|p| p.steps && p.sends == Some(source)) {
+    pub(crate) fn control_stands(&self, tied: &Tied) -> Option<f64> {
+        let (control, channel, port) = tied;
+        if !self.is_connected(port) || self.sends_steps(tied).is_some() {
             return None;
         }
+        let source = Source::of(*control, *channel);
         self.controllers.stands.get(&(port.clone(), source)).copied()
     }
 
@@ -474,7 +490,7 @@ impl App {
     /// `source` did `heard` on the screen, for its ties.
     fn screen_plays(&mut self, source: Source, heard: Heard) {
         if let Some(tied) = self.tied(source) {
-            self.control_does(tied, heard, true, self.window_time);
+            self.control_does(tied, heard, self.window_time);
         }
     }
 

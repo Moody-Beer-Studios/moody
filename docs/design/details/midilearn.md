@@ -20,6 +20,9 @@ ends) and takes what the Pedal board has (`guitar.md`, *Control by MIDI*) to eve
 - **Catch** (the default for a new tie; one made before keeps jumping): the value follows once the control has passed it, or
   come within 1 % of it. A value changed by anything else is caught again. The ring is where the control stands, once it
   has been heard. Choices and switches never wait.
+- **A knob without ends** sends steps, not a place: the value goes on from where it is, so it never catches and shows no ring.
+  127 steps go over the reach, as a knob with ends has; four go from one choice to the next; on a switch right is on and
+  left off. Quicker turns send bigger steps. Below, *Steps*, for how it is known.
 - **A note** turns a switch over, or holds it on only while it is down (the default for the Stutter's Hold); takes the next
   choice, round to the first; and on a bar goes from one end of the reach to the other, as on the board today.
 - **One control may play several values.** Learning one that already plays something says so.
@@ -42,6 +45,28 @@ ends) and takes what the Pedal board has (`guitar.md`, *Control by MIDI*) to eve
 - `moody-draw/src/kit/tag.rs`: the tag, the ring, the ground of a learning row, the bar's button. `panel::Row::tags_in` and
   `PairRow::tags_in` say where a row's tags are, for the drawing and the press.
 
+- `moody-model/src/steps.rs`: `Steps`, kept in `Tie::steps`; `fx.set_midi_steps`. `Steps::read` reads a value as steps,
+  `Steps::told` tells steps from places. `App::play_steps` in `ties.rs` moves the value.
+
+## Steps
+
+No message says that a knob has no ends, nor how it writes its steps. Four ways are read:
+
+| | Right | Left | Who |
+|---|---|---|---|
+| around 64 | 65, 66… | 63, 62… | MiniLab II "Relative 1" |
+| around 0 | 1, 2… | 127, 126… | MiniLab II "Relative 2" |
+| around 16 | 17, 18… | 15, 14… | MiniLab II "Relative 3" |
+| a bit for left | 1, 2… | 65, 66… | Mackie and others; one with the bit for right is turned round with *Down* |
+
+The MiniLab's are from what searches quote of its manual (61–63 and 65–67, 125–127 and 1–3, 13–15 and 17–19), not tried on one.
+
+- **While learning** a controller whose first value is within 3 of one of the middles is not tied at once: *turn it a little
+  further*. A value that comes twice, or that goes back and forth over a middle it never sends, is a step. A knob with ends never does
+  either; five values that do neither are places. 127 alone may be a knob at its end, so it takes three; on a switch it is a button.
+- **While playing** a value that the way kept never sends corrects it (an undo step of its own). So one whose bit is for left,
+  learnt turning left, goes right until it is turned back once.
+
 ## As built, where the page leaves it open
 
 - Every built-in with rows has it: the instruments' too (a Drum machine's selected pad's), which the page asks about. Not
@@ -54,5 +79,5 @@ ends) and takes what the Pedal board has (`guitar.md`, *Control by MIDI*) to eve
 
 ## Still to find out
 
-- With a real controller: how catching feels, and whether a frame's pace is enough for a quick turn.
-- Knobs that turn without end send steps, which read as places now.
+- With a real controller: how catching feels, whether a frame's pace is enough for a quick turn, and whether 127 steps over the
+  reach is the right pace for a knob without ends.

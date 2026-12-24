@@ -84,7 +84,7 @@ impl App {
     /// `source` plays `goal` of `fx`: what to say of it.
     fn control_takes(&mut self, source: &Source, fx: FxId, goal: &Goal) -> String {
         let was = self.tie_of(fx, &goal.key).map(|t| t.control.text()).filter(|was| *was != source.0.text());
-        self.tie_goal(fx, goal, source, self.control_stands(source));
+        self.tie_goal(fx, goal, source, self.control_stands(source), self.sends_steps(source));
         let instead = was.map_or(String::new(), |was| format!(", in place of {was}"));
         let effect = fx_title(self, fx).unwrap_or_default();
         format!("{} plays the {effect}’s {}{instead}", source.0.text(), self.tied_title(fx, &goal.key, goal.with.is_some()))

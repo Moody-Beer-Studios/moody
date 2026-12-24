@@ -10,7 +10,7 @@ use crate::board;
 use crate::mix::{chain_of, find_fx, set_chain};
 use crate::session::Txn;
 use moody_dsp::fx::{ParamDesc, builtin_at};
-use moody_model::board::{Control, Tie};
+use moody_model::board::{Control, Steps, Tie};
 use moody_model::{FxKind, FxSlot};
 
 pub(crate) const ALSO: &[(&str, &str)] = &[
@@ -22,6 +22,8 @@ pub(crate) fn actions() -> Vec<ActionDef> {
     const FX: Param = Param::text("fx", "The built-in's id", None);
     const KEY: Param = Param::text("key", "The value: \"decay\"; of a pedal board a node's (\"n3.drive\", \"n3.on\")", None);
     const TIED: Param = Param::text("key", "A value played by MIDI", None);
+    const STEPS: &str = "How a knob without ends sends its steps: \"around 64\", \"around 16\", \"around 0\" or \"sign bit\"; \
+        empty for one that sends where it stands";
     const TIE: &[Param] = &[
         FX,
         KEY,
@@ -31,7 +33,9 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::text("with", "The high end of a bar with two that moves with it (\"high_cut\"); empty is none", Some("")),
         Param::flag("held", "A note holds a switch on only while it is down", Some(false)),
         Param::flag("catch", "The value waits until the controller has passed it", Some(true)),
+        Param::text("steps", STEPS, Some("")),
     ];
+    const TURNS: &[Param] = &[FX, TIED, Param::text("steps", STEPS, None)];
     const RANGE: &[Param] = &[
         FX,
         TIED,
@@ -55,13 +59,13 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             }
             let with = Some(a.text("with").trim().to_string()).filter(|w| !w.is_empty() && *w != key);
             let port = a.text("port").trim().to_string();
-            let (held, catch) = (a.flag("held"), a.flag("catch"));
+            let (held, catch, steps) = (a.flag("held"), a.flag("catch"), steps_of(a)?);
             with_ties(t, a, |slot, ties| {
                 desc_of(slot, &key)?;
                 with.as_deref().map(|w| desc_of(slot, w)).transpose()?;
                 // One tie for a value; a control may play several.
                 ties.retain(|t| !t.plays(&key) && !with.as_ref().is_some_and(|w| t.plays(w)));
-                ties.push(Tie { key, with, port, channel: channel as u8, control, low: 0.0, high: 1.0, catch, held });
+                ties.push(Tie { key, with, port, channel: channel as u8, control, low: 0.0, high: 1.0, catch, held, steps });
                 Ok(())
             })
         }),
@@ -84,7 +88,18 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             let (catch, held) = (a.flag("catch"), a.flag("held"));
             with_tie(t, a, |tie| (tie.catch, tie.held) = (catch, held))
         }),
+        edit("fx.set_midi_steps", "Set whether the knob of an fx's value turns without end", GLOBAL, TURNS, always, |t, a| {
+            let steps = steps_of(a)?;
+            with_tie(t, a, |tie| tie.steps = steps)
+        }),
     ]
+}
+
+fn steps_of(a: &Args) -> Result<Option<Steps>, Error> {
+    match a.text("steps").trim() {
+        "" => Ok(None),
+        text => Steps::parse(text).map(Some).ok_or_else(|| Error::Refused(format!("not a way to send steps: \"{text}\""))),
+    }
 }
 
 fn not_tied(key: &str) -> Error {

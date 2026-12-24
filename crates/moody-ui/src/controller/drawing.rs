@@ -22,7 +22,7 @@
 //! # keys = 25                     # how many keys, from the one it sends
 //! ```
 
-use moody_model::board::Control;
+use moody_model::board::{Control, Steps, Told};
 use std::collections::BTreeSet;
 use toml_edit::{DocumentMut, Item, Table, value};
 
@@ -224,6 +224,8 @@ pub(crate) struct Laying {
     /// The next one starts a row.
     pub row: bool,
     pub asking: Asking,
+    /// What the control drawn last has sent, until that tells whether it has ends.
+    pub telling: Option<(Source, Vec<u8>)>,
     undo: Vec<Vec<Piece>>,
     redo: Vec<Vec<Piece>>,
 }
@@ -341,6 +343,25 @@ impl Drawing {
             Kind::Strip => format!("{}: a strip, at the left", source.text()),
             _ => format!("{}: a {}", source.text(), kind.title().to_lowercase()),
         })
+    }
+
+    /// `source`, drawn just now, sent `v`: a knob is found to have no ends by the steps it sends.
+    pub(crate) fn tell(&mut self, laying: &mut Laying, source: Source, v: u8) -> Option<String> {
+        let (of, mut sent) = laying.telling.take()?;
+        if of != source {
+            return None;
+        }
+        sent.push(v);
+        match Steps::told(&sent) {
+            Told::Unsure => laying.telling = Some((of, sent)),
+            Told::Place => {}
+            Told::Steps(_) => {
+                let n = self.find(source).filter(|n| self.pieces[*n].kind == Kind::Knob)?;
+                self.pieces[n].steps = true;
+                return Some(format!("{}: a knob that turns on and on", source.text()));
+            }
+        }
+        None
     }
 
     /// With `source` after the last one put, or at the start of a row under the others.

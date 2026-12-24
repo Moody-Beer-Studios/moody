@@ -122,6 +122,7 @@ pub(crate) const GESTURES: &[&str] = &[
     "fx.untie_midi",
     "fx.set_midi_range",
     "fx.set_midi_play",
+    "fx.set_midi_steps",
 ];
 
 /// A level as typed: a number of dB ("-3", "−3,5 dB"), or "-inf" / "−∞" for silence.

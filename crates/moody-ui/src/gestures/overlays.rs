@@ -161,7 +161,8 @@ pub(crate) const VERSION_REST: Place = Place(Zone::VersionList, "Versions list e
 pub(crate) const CHOICE_LINE: Place = Place(Zone::ChoiceList, "A choice in the list");
 pub(crate) const CHOICE_LIST_REST: Place = Place(Zone::ChoiceList, "List of a choice elsewhere");
 pub(crate) const TIE_REACH: Place = Place(Zone::TiePanel, "The reach of a knob, a bar with two ends");
-pub(crate) const TIE_CHOICE: Place = Place(Zone::TiePanel, "Up or Down, Catch or Jump, Turns it over or While held");
+pub(crate) const TIE_CHOICE: Place =
+    Place(Zone::TiePanel, "Up or Down, Catch or Jump, Has ends or Endless, Turns it over or While held");
 pub(crate) const TIE_BUTTON: Place = Place(Zone::TiePanel, "Another control… and Take it off");
 pub(crate) const TIE_REST: Place = Place(Zone::TiePanel, "The panel elsewhere");
 pub(crate) const FXLIST_ADD: Place = Place(Zone::FxList, "The line Add fx");
@@ -611,7 +612,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[TIE_REACH], Double, Keys::ANY, "The whole of the value's range again."),
     nothing(&[TIE_REACH], Right, Keys::ANY, "no menu there"),
     on(&[TIE_REACH], Escape, Keys::ANY, "Gives back the reach there was, and closes the panel."),
-    on(&[TIE_CHOICE], Click, Keys::ANY, "Up or Down: which way the value goes as the knob is turned right. Catch: the value waits until the knob has passed it; Jump: it goes to the knob at once. For a pad on a switch, whether a press turns it over or holds it on while the pad is down. One undo step, on the press."),
+    on(&[TIE_CHOICE], Click, Keys::ANY, "Up or Down: which way the value goes as the knob is turned right. Catch: the value waits until the knob has passed it; Jump: it goes to the knob at once. Has ends or Endless: whether the knob sends where it stands, or the steps it is turned, which move the value on from where it is. For a pad on a switch, whether a press turns it over or holds it on while the pad is down. One undo step, on the press."),
     on(&[TIE_BUTTON], Click, Keys::ANY, "Another control…: the next knob or pad plays the value instead. Take it off: nothing plays it by MIDI. On the press; the panel closes."),
     nothing(&[TIE_REST], Click, Keys::ANY, "the rest only says; the press stays the panel's. A press beside it closes it and goes on to what it lands on"),
     on(&[FXLIST_DOT, FXLIST_NAME, FXLIST_REMOVE, FXLIST_REPLACE], Right, Keys::ANY, "Opens the menu of that fx, as on a mixer strip: the Fx menu, or the Plug-in menu for a plug-in. The list closes; the track is not selected."),

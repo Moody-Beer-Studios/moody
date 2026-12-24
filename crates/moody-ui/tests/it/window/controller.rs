@@ -258,21 +258,40 @@ fn controls_are_moved_swapped_and_removed_and_their_ties_stay() {
 }
 
 #[test]
-fn a_knob_that_turns_on_and_on_adds_its_steps_and_never_catches() {
+fn a_knob_that_turns_on_and_on_is_found_out_or_said_and_adds_its_steps() {
     let (mut rig, _) = open("controller-steps", "delay");
-    send(&mut rig, [0xb0, 21, 65]);
-    send(&mut rig, [0xb0, 22, 65]);
-    rig.click(at(&rig, "CC 21").rect.center(), NONE);
-    rig.frame(vec![], NONE);
+    // Its steps come again: that is no knob with ends.
+    for v in [65, 65, 66] {
+        send(&mut rig, [0xb0, 21, v]);
+    }
+    assert!(rig.app.message().contains("CC 21: a knob that turns on and on"), "{}", rig.app.message());
+    for v in [65, 66, 67, 68] {
+        send(&mut rig, [0xb0, 22, v]);
+    }
+    let lit = |rig: &mut Rig, cc: &str| {
+        rig.click(at(rig, cc).rect.center(), NONE);
+        rig.frame(vec![], NONE);
+        rig.look_at(&cc.replace(' ', "-"), window(rig));
+        let kept: Vec<_> = std::fs::read_dir(Rig::home("controller-steps").join("controllers")).unwrap().flatten().collect();
+        std::fs::read_to_string(kept[0].path()).unwrap().matches("steps = true").count()
+    };
+    assert_eq!(lit(&mut rig, "CC 21"), 1);
+    assert_eq!(lit(&mut rig, "CC 22"), 1, "one that stands somewhere has ends");
     push(&mut rig, "Turns on and on");
-    rig.look_at("knob", window(&rig));
+    assert_eq!(lit(&mut rig, "CC 22"), 2);
     push(&mut rig, "Done");
-    tie(&mut rig, "mix", "cc 21", Value::Null);
+    // Tied from the drawing, it is known to send steps, however it writes them.
+    let fx = slot(&rig).id;
+    rig.click(at(&rig, "CC 22").label.center(), NONE);
+    rig.frame(vec![], NONE);
+    rig.click(row(&rig, fx, "mix").center(), NONE);
+    rig.frame(vec![], NONE);
+    assert!(ties(&rig)[0].steps.is_some());
     let before = value(&rig, "mix");
-    send(&mut rig, [0xb0, 21, 67]);
+    send(&mut rig, [0xb0, 22, 2]);
     let more = value(&rig, "mix");
-    assert!(more > before && more < before + 10.0, "{before} to {more}");
-    send(&mut rig, [0xb0, 21, 61]);
+    assert!(more > before && more < before + 5.0, "{before} to {more}");
+    send(&mut rig, [0xb0, 22, 126]);
     assert!((value(&rig, "mix") - before).abs() < 0.01, "as many back");
 }
 
