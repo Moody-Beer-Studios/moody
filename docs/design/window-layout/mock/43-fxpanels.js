@@ -180,11 +180,11 @@ function nxList(key, k, x, y, title) {
   if (notes) { const cell = n => names.includes(n) ? line(n, names.indexOf(n), n) : '<span></span>';
     el.innerHTML = (r.same ? line('Same', 0, `<span class="c">${was === 'Same' ? '✓' : ''}</span>Same as the left`) + '<hr>' : '') + `<div class="grid"><span class="hd">straight</span><span class="hd">triplet</span><span class="hd">dotted</span>${['1/1', '1/2', '1/4', '1/8', '1/16', '1/32', '1/64'].filter(n => names.includes(n)).map(n => cell(n) + cell(n + ' T') + cell(n + ' D')).join('')}</div>`; }
   else el.innerHTML = (title ? `<div class="hd">${title}</div>` : '') + names.map((n, i) => (type ? '' : /…$/.test(r.o[i]) ? '<hr>' : '') + line(n, i, `<span class="c">${n === was ? '✓' : ''}</span>${type ? eqGlyph(n) + EQT[i][1] : esc(r.o[i])}`)).join('')
-    + (type ? `<hr><div class="r" data-do="off"><span class="c"></span>${v.on ? 'Bypass this band' : 'Turn this band on'}</div><div class="r" data-do="reset"><span class="c"></span>Back to flat</div>` : '');
+    + (type ? `<hr><div class="r" data-do="off"><span class="c"></span>${v.on ? 'Bypass this band' : 'Turn this band on'}</div><div class="r" data-do="reset"><span class="c"></span>Back to flat</div><hr><div class="r" data-do="midi"><span class="c"></span>Control by MIDI…</div>` : '');
   placeFloat(el, x, y); nxOpen = { el, key, set, was, at: performance.now(), moved: false };
   const mark = i => { hi = i; el.querySelectorAll('.r').forEach(l => l.classList.toggle('hi', l.dataset.i === String(i))); };
   const lineAt = e => { const l = document.elementFromPoint(e.clientX, e.clientY); return l && el.contains(l) ? l.closest('.r') : null; };
-  const take = l => { if (!l) return; if (l.dataset.do) { set(was); nxClose(true); if (l.dataset.do === 'off') v.on = v.on ? 0 : 1; else Object.assign(v, { g: 0, q: v.t === 'bell' ? 1 : .71 }); nxDraw(key); return; }
+  const take = l => { if (!l) return; if (l.dataset.do) { set(was); nxClose(true); if (l.dataset.do === 'midi') return nlLearn(key, nlBand(f, f.nx.sel)); if (l.dataset.do === 'off') v.on = v.on ? 0 : 1; else Object.assign(v, { g: 0, q: v.t === 'bell' ? 1 : .71 }); nxDraw(key); return; }
     const n = names[+l.dataset.i]; set(n); nxClose(true); setMsg(`${f.n}: ${type ? EQT[+l.dataset.i][1] : `${r.n} ${notes ? n : r.o[n].replace('…', ', chosen with the system’s dialog')}`}`); };
   mark(hi);
   nxOpen.move = e => { const l = lineAt(e); if (l) { nxOpen.moved = true; mark(l.dataset.i ?? -1); set(l.dataset.i === undefined ? was : names[+l.dataset.i]); } };
