@@ -38,7 +38,7 @@
 <li>A low cut and a high cut share one bar, <em>Cuts</em>: what is between its two ends is let through. Drag an end, or drag between them to move both. A gate’s and a compressor’s says <em>Listens to</em>. All the way out, an end cuts nothing.</li>
 <li>A row that would do nothing, such as the <a href="#wah">Wah</a>’s <em>Pedal</em> while your picking moves it, is not shown. It keeps its value.</li>
 <li>Some pictures can be dragged too: the <a href="#eq">EQ</a>’s bands, the <a href="#compressor">Compressor</a>’s threshold and ratio, the <a href="#gate">Gate</a>’s line, the <a href="#octaver">Octaver</a>’s levels and the Wah’s pedal.</li>
-<li>Every value can be <a href="automation.html">automated</a>, and every change can be undone.</li>
+<li>Every value can be <a href="automation.html">automated</a>, or <a href="#midi">played by a knob or a pad</a> of your MIDI controller, and every change can be undone.</li>
 </ul>
 <p class="note">The pictures and the sounds are made by Moody itself, at the same settings; “as it opens” is the effect with nothing changed. Both sides of a comparison are brought to the same loudness, so that louder does not pass for better. Headphones help.</p>
 <nav class="index" aria-label="The effects">
@@ -51,6 +51,19 @@
 <p><span>Tools and meters</span><span><a href="#utility">Utility</a> <a href="#tuner">Tuner</a> <a href="#analyser">Analyser</a> <a href="#loudness">Loudness</a></span></p>
 </nav>
 
+<section id="midi">
+<h2>Knobs and pads</h2>
+<p>Any value of an effect can be played by your MIDI controller. Press the MIDI button in the bar of the effect’s window, then a value, and turn a knob: that knob plays it from now on, and the next row waits for the next knob. Eight rows take eight turns. <kbd>Esc</kbd>, or the button again, stops. For one value alone, right-click it and choose <em>Control by MIDI…</em>.</p>
+<ul>
+<li><em>Cuts</em> takes a knob for each end: press near the end you mean. Press between the ends and one knob moves both, as wide apart as you set them.</li>
+<li>A knob that stands somewhere else does not make the value jump. A ring on the bar shows where the knob is; turn it past the value and it takes over.</li>
+<li>A pad turns a switch over, or takes the next of a few choices. The <a href="#stutter">Stutter</a>’s <em>Hold</em> is held for as long as the pad is down. A pad that plays a value is not heard on the armed track.</li>
+<li>For a band of the <a href="#eq">EQ</a>, right-click its dot and choose <em>Control by MIDI…</em>: a knob each for its frequency, gain and Q.</li>
+<li>The tag after a value’s name says what plays it, such as <em>CC 21</em>. Click it to set how far the knob reaches, which way it turns, whether it waits for the value or jumps to it, or to take it off.</li>
+</ul>
+<p>It is kept with the effect, in the project and in a preset, and works while its window is closed. The built-in <a href="instruments.html">instruments</a> can do it too. Plug-ins, the mixer’s faders and the monitor’s effects can’t yet.</p>
+</section>
+
 <h2>EQ and dynamics</h2>
 
 <section class="fx" id="eq">
@@ -59,7 +72,7 @@
 <div>
 <p>Six bands. Each can be a bell, a shelf, a low or high cut (12 or 24 dB per octave) or a notch.</p>
 <p>Work in the picture: drag a band’s dot sideways for the frequency and up or down for the gain (for how sharp its corner is, on a cut); <kbd>⌥</kbd>-drag, or the wheel over the dot, for how narrow it is. Double-click a dot to put it back. The band you last pressed is the one the values under the picture are of; the six buttons pick one too.</p>
-<p>What a band does is on the label by its dot: click it for a list of the types, or right-click any dot. The same list has <em>Bypass this band</em> and <em>Back to flat</em>.</p>
+<p>What a band does is on the label by its dot: click it for a list of the types, or right-click any dot. The same list has <em>Bypass this band</em>, <em>Back to flat</em> and <em>Control by MIDI…</em>.</p>
 <p>The spectrum of what plays is drawn behind the curve. An EQ left flat changes nothing at all.</p>
 <div class="hear" data-ab>
 <audio controls preload="none" src="../audio/guitar.mp3" title="Without"></audio>
@@ -1027,7 +1040,7 @@
 <p>A board to put pedals on and wire them as you like: split the sound, run two amps, mix them back. Every effect on this page can go on it, and your plug-ins too.</p>
 <p>Drag from an output to an input to draw a cable. Let a cable go on empty ground and it asks which effect to put there. Click a pedal and its rows open under the board. The ports light up with the sound going through them.</p>
 <p><em>Split</em> sends all of the sound both ways, or splits it by frequency, into left and right, or into middle and sides. <em>Mix</em> brings the ways together, each with its level, pan and polarity.</p>
-<p>Right-click any row and choose <em>Control by MIDI…</em>, then move a pedal or a knob, and that is what plays it from then on. The small ring in front of a row puts it on the board’s face in the mixer, up to eight of them.</p>
+<p>Its rows can be played by a pedal or a knob, as <a href="#midi">every effect’s</a>; right-click a pedal’s light to switch it with a foot switch. The small ring in front of a row puts it on the board’s face in the mixer, up to eight of them.</p>
 <div class="hear" data-ab>
 <audio controls preload="none" src="../audio/guitar.mp3" title="Without"></audio>
 <audio controls preload="none" src="../audio/board.mp3" title="With"></audio>

@@ -2,6 +2,7 @@
 //! is the engine's business (ARCHITECTURE §7); this is only what the document stores and
 //! the rule that routing never loops.
 
+use crate::board::Tie;
 use crate::{Board, Error, FxId, Project, SendId, Track, TrackId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -23,6 +24,9 @@ pub struct FxSlot {
     /// "drums" has them, and one without plays the Moody kit.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pads: Vec<Pad>,
+    /// What MIDI plays of it (design page `#midilearn`); a pedal board's are in its graph.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ties: Vec<Tie>,
 }
 
 /// A pad of a Drum machine. Its key and name are the track's drum map: the rows of the drum
@@ -184,7 +188,7 @@ impl FxKind {
 
 impl FxSlot {
     pub fn new(kind: FxKind) -> Self {
-        Self { id: FxId::new(), kind, bypass: false, file: None, board: None, pads: Vec::new() }
+        Self { id: FxId::new(), kind, bypass: false, file: None, board: None, pads: Vec::new(), ties: Vec::new() }
     }
 
     /// A board's graph, In straight to Out where it has none.
@@ -192,6 +196,14 @@ impl FxSlot {
         match &self.board {
             Some(b) => std::borrow::Cow::Borrowed(b),
             None => std::borrow::Cow::Owned(Board::default()),
+        }
+    }
+
+    /// What MIDI plays of it, wherever it is kept.
+    pub fn ties(&self) -> &[Tie] {
+        match &self.board {
+            Some(board) => &board.ties,
+            None => &self.ties,
         }
     }
 

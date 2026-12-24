@@ -15,6 +15,7 @@ const COLUMN_GAP: f32 = 16.0;
 pub const FLAT: &str = "Back to flat";
 pub const BYPASS: &str = "Bypass this band";
 pub const WORK: &str = "Turn this band on";
+pub const LEARN: &str = "Control by MIDI…";
 
 /// Where the parts under the curve are, and the name by the handle of the band held.
 #[derive(Clone, Debug, PartialEq)]
@@ -104,9 +105,11 @@ impl EqFace {
     }
 }
 
-/// What the list of a band's types holds; `works` says whether the band does.
-pub fn items<'a>(title: &'a str, works: bool) -> pick::Items<'a> {
-    let extra: &[&str] = if works { &[BYPASS, FLAT] } else { &[WORK, FLAT] };
+/// What the list of a band's types holds; `works` says whether the band does, and `learns`
+/// whether MIDI can play it (not on a page of the web).
+pub fn items<'a>(title: &'a str, works: bool, learns: bool) -> pick::Items<'a> {
+    let extra: &[&str] = if works { &[BYPASS, FLAT, LEARN] } else { &[WORK, FLAT, LEARN] };
+    let extra = if learns { extra } else { &extra[..2] };
     pick::Items { names: eq::TYPES, extra, title: Some(title), curves: true, skip: 0 }
 }
 

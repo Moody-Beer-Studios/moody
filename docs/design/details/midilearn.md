@@ -1,6 +1,6 @@
 # Play an effect's settings by MIDI
 
-The design page's `#midilearn`, decided 2026-12-24: built after `#fxpanels`. Beer: "I hadn't thought of 'midi learn' yet, but how could we
+The design page's `#midilearn`, decided 2026-12-24 and built after `#fxpanels`. Beer: "I hadn't thought of 'midi learn' yet, but how could we
 integrate that here? Especially the sliders with 2 handles". It stands on `#fxpanels` (its rows and its bar with two
 ends) and takes what the Pedal board has (`guitar.md`, *Control by MIDI*) to every built-in. Mock part
 `window-layout/mock/44-midilearn.js`; the controller drawn there is the mock's, not Moody's.
@@ -27,26 +27,32 @@ ends) and takes what the Pedal board has (`guitar.md`, *Control by MIDI*) to eve
 
 ## In the code
 
-- `moody-ui/src/mixer/ties.rs`: `learn_midi`, `follow_ties` (every frame, whether or not a window is open), `play_tie` (a preview,
-  one undo step 0.4 s after the last move), `tie_text`. All of it looks for a board (`tied_boards`).
-- `moody-model/src/board.rs`: `Tie` (`key`, `port`, `channel`, `control`, `low`, `high`), kept in `Board::ties`.
-- `moody-core/src/board.rs`: `board.tie_midi`, `board.untie_midi`, `board.set_midi_range`.
-- `moody-engine/src/midi_io.rs`: `ControlIn`; `Engine::listen_controls` and `controls`. A note let go comes in too, and `heard`
-  drops it: *While held* needs it.
+- `moody-model/src/board.rs`: `Tie` (`key`, `with` for both ends, `port`, `channel`, `control`, `low`, `high`, `catch`, `held`), kept in
+  `Board::ties` or, for any other built-in, `FxSlot::ties` (`FxSlot::ties()` gives either); `PresetFx::ties`. What an older
+  project lacks reads as it played: it jumps, and is not held.
+- `moody-core/src/ties.rs`: `fx.tie_midi`, `fx.untie_midi`, `fx.set_midi_range`, `fx.set_midi_play`. One tie a value; a control may
+  play several. They took the place of the board's own three.
+- `moody-engine/src/midi_io.rs`: `ControlIn` (controllers, notes struck and let go, pitch bend), `Engine::listen_controls` and
+  `controls`; `Engine::set_tied_notes`: a note that plays a value reaches no armed track, no recording and no step input.
+- `moody-ui/src/mixer/ties.rs`: `Learning`, the order of the values (`goals`: the panel laid out with room for all its rows),
+  `goal_at` (what a press or a right click is on), `follow_ties` (every frame, whether or not a window is open), `Knob::turn` (the catch),
+  `put_tied` (a preview, one undo step 0.4 s after the last move; where the value is automated it is written, and let go, as
+  a drag is; while something is dragged MIDI waits), `value_lines` (the menu).
+- `moody-ui/src/mixer/tiepanel.rs`: the panel of a tag, 250 wide. A double click on its reach gives the whole range back.
+- `moody-draw/src/kit/tag.rs`: the tag, the ring, the ground of a learning row, the bar's button. `panel::Row::tags_in` and
+  `PairRow::tags_in` say where a row's tags are, for the drawing and the press.
 
-## To build
+## As built, where the page leaves it open
 
-- After `#fxpanels`' rows and bar with two ends. In this order: ties on any built-in's slot, with the right click and the tag;
-  learning row after row; both ends; catch; the tag's panel.
-- `Tie` gains what is new with defaults that read an old project as it was (jump, not held); a board's ties stay in the board,
-  any other fx's on its slot. Both ends are one tie with two keys.
-- A preset and a copied fx carry their ties, as the board's do.
-- The gesture table: the bar's button, a press on a value while learning (all of a panel's places), the right click on every row,
-  the tag's click.
-- To look at first: whether a tied value's moves are written as automation the way a drag's are, and what a tie does while
-  automation plays the same value.
-- The rig asserts, on simulated MIDI: two controls tie two rows in order, and the same control does not tie the second; learning
-  is an undo step a tie; the ends never cross; both keep their distance; nothing moves until the control passes the value;
-  a held switch goes off with its note; an old board's ties play as before.
+- Every built-in with rows has it: the instruments' too (a Drum machine's selected pad's), which the page asks about. Not
+  plug-ins, faders and the monitor's fx, which are this computer's and not the project's.
+- The knob just learnt is known to stand where it was turned to: the ring shows at once, and it catches from there.
+- A pad on a time that shows its note takes the next note, round to the first and not to *Off*.
+- Where a tag has no room its number stands alone, then the row's name gives way. A row of choices with a tag may become
+  a drop-down. A waiting EQ column says *turn a knob* in place of its name.
+- `tests/it/window/midi_learn.rs` in moody-ui has what the rig asserts, on simulated MIDI.
+
+## Still to find out
+
 - With a real controller: how catching feels, and whether a frame's pace is enough for a quick turn.
-- The docs: the effects' page, where *Control by MIDI* is said of the board only.
+- Knobs that turn without end send steps, which read as places now.

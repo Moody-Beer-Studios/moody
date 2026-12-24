@@ -42,7 +42,7 @@ pub use engine::{Costs, Engine, Event};
 pub use latency::{Probe, probe, round_trip};
 pub use media::{Audio, AudioCache, Media, Samples, own_source, save_wav};
 pub use midi::{Heard, LiveIn, RawMidi};
-pub use midi_io::{ControlIn, MidiPorts, MidiTake, SIM_INPUT, SIM_OUTPUT, StepNote, TrackpadIn};
+pub use midi_io::{ControlIn, MidiPorts, MidiTake, SIM_INPUT, SIM_OUTPUT, StepNote, TiedNote, TrackpadIn};
 pub use midi_out::{Inbox, OutMsg, SentMidi, port_key};
 pub use monitor::{Hear, MARGIN as MONITOR_MARGIN, Monitor, MonitorIn};
 pub use moody_dsp::fx::{BUILTINS, Builtin, Fx, ParamDesc, Readout, Unit, builtin};

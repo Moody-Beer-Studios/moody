@@ -174,11 +174,17 @@ pub struct Exposed {
     pub name: Option<String>,
 }
 
-/// A value of the board played by MIDI: a controller moves it from `low` to `high` (parts
-/// of its range, 0 to 1); a note, or a controller on a switch, turns it over.
+/// A value of a built-in played by MIDI: a controller moves it from `low` to `high` (parts of
+/// its range, 0 to 1; `low` over `high` where it is turned round); a note, or a controller on a
+/// switch, turns it over. A pedal board keeps those of its nodes, any other built-in its own
+/// (`FxSlot::ties`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tie {
     pub key: String,
+    /// The high end of a bar with two, where one control moves both as wide apart as they are;
+    /// `key` is the low one then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub with: Option<String>,
     /// The port it comes in on; empty is any.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub port: String,
@@ -189,6 +195,25 @@ pub struct Tie {
     pub low: f64,
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub high: f64,
+    /// The value waits until the controller has passed it, so that it does not jump. One made
+    /// before there was this jumps.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catch: bool,
+    /// A note holds a switch on while it is down, instead of turning it over.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
+}
+
+impl Tie {
+    /// Whether it moves the value called `key`.
+    pub fn plays(&self, key: &str) -> bool {
+        self.key == key || self.with.as_deref() == Some(key)
+    }
+
+    /// Whether `control` on `channel` (from 1) of `port` is what it listens to.
+    pub fn hears(&self, control: Control, channel: u8, port: &str) -> bool {
+        self.control == control && self.channel == channel && (self.port.is_empty() || self.port == port)
+    }
 }
 
 /// What MIDI message a tie listens to.

@@ -13,6 +13,9 @@ pub const NAME_PAD: f32 = 4.0;
 pub const ARROW_W: f32 = 16.0;
 /// The least the track's chip gives way to in a narrow window.
 const CHIP_LEAST: f32 = 40.0;
+const CHIP_DOT: f32 = 16.0;
+/// The room of the button that learns MIDI.
+const LEARN_W: f32 = 22.0;
 
 /// The bar's switch and cross, each 18 points square; the cross on the left where the system
 /// closes windows there.
@@ -32,24 +35,30 @@ pub struct Title<'a> {
     pub colour: Option<Color32>,
     /// How wide the version's button after the name is, if there is one.
     pub version_w: f32,
+    /// Whether the button that learns MIDI stands before the track's chip.
+    pub learns: bool,
     /// The name's button under the pointer, and its list open.
     pub lit: bool,
     pub open: bool,
 }
 
 /// The name and the track's chip in `bar`, from `left` (just after the switch) to `end`
-/// (before the cross). How wide the name's button came out.
-pub fn draw_title(painter: &Painter, t: &Theme, bar: Rect, left: f32, end: f32, title: &Title) -> f32 {
+/// (before the cross). How wide the name's button came out, and where the chip begins.
+pub fn draw_title(painter: &Painter, t: &Theme, bar: Rect, left: f32, end: f32, title: &Title) -> (f32, f32) {
     let font = FontId::proportional(12.0);
     // In a narrow window the chip gives way to the name and its version.
     let whole = painter.layout_no_wrap(title.title.to_string(), font.clone(), t.text).size().x;
-    let taken = NAME_PAD + whole + ARROW_W + title.version_w + 6.0;
+    let learn_w = if title.learns { LEARN_W } else { 0.0 };
+    let taken = NAME_PAD + whole + ARROW_W + title.version_w + learn_w + 6.0;
     let chip_w = kit::button::track_chip_width(painter, title.owner, title.colour.is_some());
-    let chip_w = chip_w.min((end - left - taken).max(CHIP_LEAST));
+    let room = end - left - taken;
+    // With the button there, one that has no room for its name keeps its colour alone.
+    let least = if title.learns && title.colour.is_some() { CHIP_DOT } else { CHIP_LEAST };
+    let chip_w = if room < CHIP_LEAST { chip_w.min(least) } else { chip_w.min(room) };
     let chip_h = kit::button::TRACK_CHIP_H.min(bar.height() - 2.0);
     let chip = Rect::from_min_size(pos2(end - chip_w, bar.center().y - chip_h * 0.5), vec2(chip_w, chip_h));
     kit::button::track_chip(painter, t, chip, title.owner, title.colour);
-    let room = chip.left() - 6.0 - left - title.version_w;
+    let room = chip.left() - 6.0 - left - title.version_w - learn_w;
     let galley = crate::scroll::fitted(painter, title.title.to_string(), font, t.text, room - ARROW_W);
     let name_w = NAME_PAD + galley.size().x + ARROW_W;
     // The name is a button: a ground under the pointer or while its list is open, and an
@@ -61,7 +70,12 @@ pub fn draw_title(painter: &Painter, t: &Theme, bar: Rect, left: f32, end: f32, 
     let arrow = pos2(left + NAME_PAD + galley.size().x + ARROW_W * 0.5, mid);
     painter.galley(pos2(left + NAME_PAD, mid - galley.size().y * 0.5), galley, t.text);
     kit::icon::Icon::Down.draw(painter, arrow, 10.0, if title.open { t.accent } else { t.dim });
-    name_w
+    (name_w, chip.left())
+}
+
+/// The button that learns MIDI in `bar`, before the chip that begins at `chip`.
+pub fn learn_rect(bar: Rect, chip: f32) -> Rect {
+    Rect::from_center_size(pos2(chip - LEARN_W * 0.5 - 1.0, bar.center().y), vec2(LEARN_W - 2.0, 17.0))
 }
 
 /// The button of a window's name in `bar`, from `left`, `w` wide as it was drawn.
@@ -86,7 +100,7 @@ pub fn draw_bar(painter: &Painter, t: &Theme, bar: Rect, works: bool, title: &Ti
     draw_bar_ground(painter, t, bar);
     kit::button::bypass(painter, t, bypass.center(), kit::button::Bypass::Window, works);
     let end = if close.is_some() { cross.left() } else { bar.right() } - 4.0;
-    let w = draw_title(painter, t, bar, name_left(bypass), end, title);
+    let (w, _) = draw_title(painter, t, bar, name_left(bypass), end, title);
     if let Some(state) = close {
         kit::button::close(painter, t, cross, state);
     }

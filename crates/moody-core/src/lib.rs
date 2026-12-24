@@ -43,6 +43,7 @@ mod states;
 mod store;
 mod takes;
 pub mod templates;
+pub mod ties;
 pub mod tomidi;
 pub mod transients;
 pub mod versions;

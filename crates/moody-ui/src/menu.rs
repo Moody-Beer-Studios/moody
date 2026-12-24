@@ -774,9 +774,11 @@ pub const IN_PLACE: &[&str] = &[
     "board.toggle_node",
     "board.toggle_exposed",
     "board.rename_exposed",
-    "board.tie_midi",
-    "board.untie_midi",
-    "board.set_midi_range",
+    // What plays a value by MIDI: reached from the value's menu and its tag's panel.
+    "fx.tie_midi",
+    "fx.untie_midi",
+    "fx.set_midi_range",
+    "fx.set_midi_play",
     // A drum machine's pads, named by its id: reached from its face and a pad's menu.
     "drums.set_pad_sound",
     "drums.rename_pad",

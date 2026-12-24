@@ -96,7 +96,7 @@ The chooser's sorts gain *Drive* (Overdrive, Distortion, Fuzz; the Saturator mov
 - **Files on a node**: a click on an amp's, a cab's or a convolution's picture opens the system's chooser for its file (a .nam, a WAV); a file dropped on it there or under the board is taken too (`fx.set_file` with `node`).
 - **Exposed controls**: a mark before each row; the detail column lists the exposed ones under their names, with *Open the board* above them (In's and Out's rows while none is exposed). A value is named in its menu (*Name a value on the pedal board's face*), not by a double click.
 - **Plug-ins** on the board are loaded, kept and stored as in a chain (each under an id of its own made from the board's and the node's); a double click on the node opens its editor. Their own parameters are not rows under the board yet.
-- **MIDI**: a right click on a row (window or face) or on a light, *Control by MIDI*, and the next controller or note plays it; the menu also sets its range and unties it; the row says *CC 11*. Kept with the board. Only a board's values so far.
+- **MIDI**: a right click on a row (window or face) or on a light, *Control by MIDI*, and the next controller or note plays it; the menu and the tag on the row (*CC 11*) open the panel that sets its reach and unties it. Kept with the board. Since `#midilearn` every built-in has this (`midilearn.md`).
 
 **Decided here (proposed)**
 
@@ -108,7 +108,6 @@ The chooser's sorts gain *Drive* (Overdrive, Distortion, Fuzz; the Saturator mov
 
 **Open**
 
-- **MIDI learn beyond the board**: the board's *Control by MIDI…* needs a way Moody does not have yet to tie a MIDI control to a value; built for the board, it would serve every row of every built-in and the mixer too.
 - **Scenes**: a set of footswitches and values recalled at once (verse, chorus, solo), switched from a footswitch or the arrangement.
 - **Feedback on the board**: a cable back to an earlier node, through a delay of at least a block, as a modular synth allows. Left out for now: loops are refused.
 - **Plug-ins with several inputs** (a sidechain) as a node with more inputs, and a board inside a board.

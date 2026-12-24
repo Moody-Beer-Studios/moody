@@ -209,8 +209,8 @@ fn control_by_midi_ties_a_row_to_the_next_controller_and_a_light_to_a_note() {
     rig.click(node(&rig, fx, 2).rect.center(), NONE);
     let row = rig.app.fx_window(fx).unwrap().params.rows[0].1;
     rig.right_click(row.center(), NONE);
-    assert_eq!(rig.menu_ids()[0], "board.learn_midi", "{:?}", rig.menu_ids());
-    rig.choose("Control by MIDI");
+    assert_eq!(rig.menu_ids()[0], "fx.learn_midi", "{:?}", rig.menu_ids());
+    rig.choose("Control by MIDI…");
     let send = |rig: &mut Rig, bytes: [u8; 3]| {
         assert!(rig.app.simulate_midi(moody_engine::SIM_INPUT, 0.0, bytes), "the port is open");
         rig.wait(0.1);
@@ -234,7 +234,7 @@ fn control_by_midi_ties_a_row_to_the_next_controller_and_a_light_to_a_note() {
     // A note turns the chorus's light over.
     let light = node(&rig, fx, 3).light.unwrap().center();
     rig.right_click(light, NONE);
-    rig.choose("Control by MIDI");
+    rig.choose("Control by MIDI…");
     send(&mut rig, [0x90, 60, 100]);
     send(&mut rig, [0x80, 60, 0]);
     assert!(board_of(&rig).node(3).unwrap().on, "tying it does not turn it over");

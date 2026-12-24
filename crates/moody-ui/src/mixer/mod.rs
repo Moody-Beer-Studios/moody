@@ -28,10 +28,13 @@ mod detail;
 mod draw;
 mod layout;
 mod press;
+mod tiepanel;
 mod ties;
 mod window;
 pub use board::{BoardLayout, BoardView, NodeBox};
 pub(crate) use draw::draw_name_ground;
+pub use tiepanel::TiePanelLayout;
+pub(crate) use tiepanel::{TIE_PANEL, TiePanel};
 pub(crate) use ties::LEARN;
 pub use window::FxWindowLayout;
 pub(crate) use window::{OPEN_WINDOW, TOGGLE_WINDOWS};
@@ -111,8 +114,11 @@ pub(crate) const GESTURES: &[&str] = &[
     "board.connect_midi",
     "board.disconnect_midi",
     "board.toggle_node",
-    // A learn ties it, on a value's menu (`ties.rs`).
-    "board.tie_midi",
+    // Learning ties it, and the panel of its tag sets it (`ties.rs`, `tiepanel.rs`).
+    "fx.tie_midi",
+    "fx.untie_midi",
+    "fx.set_midi_range",
+    "fx.set_midi_play",
 ];
 
 /// A level as typed: a number of dB ("-3", "−3,5 dB"), or "-inf" / "−∞" for silence.
@@ -458,6 +464,8 @@ enum Clicked {
     Fx(FxId),
     Thumbnail(Option<TrackId>),
     Name(TrackId),
+    /// The reach in a tie's panel.
+    Reach(FxId),
     BoardNode(FxId, u32),
     BoardGround(FxId),
     BoardCable(FxId),
@@ -731,11 +739,8 @@ pub(crate) struct Mixer {
     pub(crate) pad_sounds: std::cell::RefCell<HashMap<String, moody_dsp::fx::drums::Sound>>,
     /// How each board's graph is seen in its window: moved and zoomed.
     pub(crate) board_view: HashMap<FxId, board::BoardView>,
-    /// A board's value waiting for the controller or note to tie it to (`ties.rs`); whether
-    /// the engine keeps what comes in; what MIDI moved in the preview, and when last.
-    learning: Option<(FxId, String)>,
-    listening: bool,
-    midi_moved: Option<(FxId, BTreeMap<String, f64>, f64)>,
+    /// What learns and what MIDI plays (`ties.rs`).
+    ties: ties::Ties,
     /// The fx (and node of a board, or 0) the system's chooser is choosing a file for, and
     /// what it chose, taken on the next frame.
     choosing: Option<(FxId, u32)>,
@@ -786,9 +791,7 @@ impl Default for Mixer {
             pad_outlines: Default::default(),
             pad_sounds: Default::default(),
             board_view: HashMap::new(),
-            learning: None,
-            listening: false,
-            midi_moved: None,
+            ties: ties::Ties::default(),
             choosing: None,
             board_keys: None,
             board_cable: None,

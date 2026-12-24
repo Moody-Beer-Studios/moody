@@ -18,10 +18,10 @@ use egui::{Align2, FontId, Painter, Rect, Stroke, pos2, vec2};
 /// A row's height; where the middle of its name and value is, from its top; the bar's top
 /// and height.
 pub const HEIGHT: f32 = 28.0;
-pub(super) const LINE: f32 = 10.0;
+pub const LINE: f32 = 10.0;
 pub(super) const BAR_TOP: f32 = 19.0;
 pub(super) const BAR_H: f32 = 4.0;
-pub(super) const NAME_FONT: f32 = 11.0;
+pub const NAME_FONT: f32 = 11.0;
 const VALUE_FONT: f32 = 10.5;
 /// The room between the name and the value.
 const GAP: f32 = 6.0;
@@ -61,7 +61,7 @@ fn lift(painter: &Painter, t: &Theme, rect: Rect, state: State) {
 }
 
 /// The name from the row's left, cut with an ellipsis before `end`.
-pub(super) fn name(painter: &Painter, rect: Rect, text: &str, end: f32, ink: egui::Color32) {
+pub fn name(painter: &Painter, rect: Rect, text: &str, end: f32, ink: egui::Color32) {
     let font = FontId::proportional(NAME_FONT);
     let galley = crate::scroll::fitted(painter, text, font, ink, end - GAP - rect.left());
     painter.galley(pos2(rect.left(), rect.top() + LINE - galley.size().y * 0.5), galley, ink);

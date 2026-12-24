@@ -151,6 +151,8 @@ pub enum Cmd {
     /// The track the trackpad plays (`midi::track_key`), or 0 for none: it hears the
     /// Trackpad port armed or not.
     Trackpad(u64),
+    /// The notes that play a value and no track.
+    Tied(Box<crate::midi_io::TiedNotes>),
     /// The rings the tracks rendered ahead play from, or none (`ahead.rs`).
     Ahead(Option<Arc<crate::ahead::Session>>),
     /// What a stop does to the tracks rendered ahead.
@@ -182,6 +184,7 @@ pub(crate) enum Garbage {
     Monitor(#[allow(dead_code)] Box<MonitorIn>),
     Scratch(#[allow(dead_code)] Box<Scratch>),
     MidiIn(#[allow(dead_code)] Box<crate::midi::LiveIn>),
+    Tied(#[allow(dead_code)] Option<Box<crate::midi_io::TiedNotes>>),
     Pool(#[allow(dead_code)] Arc<Workers>),
     Session(#[allow(dead_code)] Arc<crate::ahead::Session>),
     Click(#[allow(dead_code)] Arc<Vec<f32>>),
@@ -1129,6 +1132,9 @@ impl Processor {
                     }
                 }
                 Cmd::Trackpad(track) => self.midi.set_pad(track),
+                Cmd::Tied(notes) => {
+                    let _ = self.retired.push(Garbage::Tied(self.midi.set_tied(notes)));
+                }
                 Cmd::StopMode(mode) => self.set_stop_mode(mode),
                 Cmd::Ahead(session) => match self.ahead.role {
                     Role::Renderer => {

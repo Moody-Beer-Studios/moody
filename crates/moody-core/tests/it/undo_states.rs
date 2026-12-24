@@ -16,6 +16,7 @@ fn with_plugin(big: &str) -> (Session, TrackId, FxId) {
         file: None,
         board: None,
         pads: Vec::new(),
+        ties: Vec::new(),
     };
     let (id, slot) = (track.id, fx.id);
     track.props.fx.push(fx);

@@ -48,14 +48,14 @@ pub(super) fn side_width(name: &str) -> f32 {
     (about_width(name, button::TEXT_BUTTON_FONT) + WORD_PAD).ceil()
 }
 
-/// The buttons of `names` side by side at the right of `row`, whose name is `title`; none
-/// where they are too many or do not fit, and a list has them.
-pub fn sides(row: Rect, title: &str, names: &[&str]) -> Option<Vec<Rect>> {
+/// The buttons of `names` side by side at the right of `row`, whose name is `title` with
+/// `after` it (a tag); none where they are too many or do not fit, and a list has them.
+pub fn sides(row: Rect, title: &str, after: f32, names: &[&str]) -> Option<Vec<Rect>> {
     if names.len() > SIDE_MOST || letters(names) > SIDE_LETTERS {
         return None;
     }
     let whole = names.iter().map(|n| side_width(n) + SIDE_GAP).sum::<f32>() - SIDE_GAP;
-    if whole + NAME_GAP + about_width(title, param::NAME_FONT) > row.width() {
+    if whole + NAME_GAP + about_width(title, param::NAME_FONT) + after > row.width() {
         return None;
     }
     let mut x = row.right() - whole;
@@ -78,10 +78,19 @@ pub fn drop_rect(row: Rect, chosen: &str) -> Rect {
 /// A choice's row in `row`: its name, then its buttons side by side with the one chosen lit,
 /// or the button that opens its list, lit while it is `open`. `hover` is where the pointer is.
 #[allow(clippy::too_many_arguments)]
-pub fn row(painter: &Painter, t: &Theme, row: Rect, title: &str, names: &[&str], chosen: usize, hover: Option<Pos2>, open: bool) {
+pub fn row(
+    painter: &Painter,
+    t: &Theme,
+    row: Rect,
+    (title, after): (&str, f32),
+    names: &[&str],
+    chosen: usize,
+    hover: Option<Pos2>,
+    open: bool,
+) {
     let hover = hover.filter(|p| row.contains(*p));
     let ink = if hover.is_some() || open { t.text } else { t.dim };
-    if let Some(buttons) = sides(row, title, names) {
+    if let Some(buttons) = sides(row, title, after, names) {
         param::name(painter, row, title, buttons[0].left(), ink);
         for (n, (rect, name)) in buttons.iter().zip(names).enumerate() {
             button::text(painter, t, *rect, name, State::hovered(*rect, hover), n == chosen);
@@ -99,7 +108,7 @@ pub fn row(painter: &Painter, t: &Theme, row: Rect, title: &str, names: &[&str],
 /// any of them may be.
 pub fn several(painter: &Painter, t: &Theme, row: Rect, title: &str, names: &[&str], lit: &[bool], hover: Option<Pos2>) {
     let hover = hover.filter(|p| row.contains(*p));
-    let buttons = sides(row, title, names).unwrap_or_default();
+    let buttons = sides(row, title, 0.0, names).unwrap_or_default();
     let left = buttons.first().map_or(row.right(), |r| r.left());
     param::name(painter, row, title, left, if hover.is_some() { t.text } else { t.dim });
     for ((rect, name), on) in buttons.iter().zip(names).zip(lit) {
@@ -327,11 +336,12 @@ mod tests {
 
     #[test]
     fn few_short_choices_stand_side_by_side_and_the_rest_open_a_list() {
-        let modes = sides(row(205.0), "Mode", tremolo::MODES).expect("three words fit");
+        let modes = sides(row(205.0), "Mode", 0.0, tremolo::MODES).expect("three words fit");
         assert_eq!(modes.len(), 3);
         assert!(modes.windows(2).all(|p| p[0].right() < p[1].left()) && modes[2].right() == row(205.0).right());
-        assert!(sides(row(205.0), "Type", eq::TYPES).is_none());
-        assert!(sides(row(90.0), "Mode", tremolo::MODES).is_none(), "where they do not fit they are a list");
+        assert!(sides(row(205.0), "Type", 0.0, eq::TYPES).is_none());
+        assert!(sides(row(90.0), "Mode", 0.0, tremolo::MODES).is_none(), "where they do not fit they are a list");
+        assert!(sides(row(205.0), "Mode", 40.0, tremolo::MODES).is_none(), "nor with a tag after the name");
     }
 
     #[test]

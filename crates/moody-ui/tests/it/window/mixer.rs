@@ -985,7 +985,8 @@ fn a_double_click_on_a_built_in_opens_its_window_which_is_the_columns_panel_and_
 
     // Its bar moves it, its switch bypasses, and it stays while the mixer is hidden.
     let window = rig.app.fx_window(comp).unwrap();
-    rig.drag(window.bar.center(), window.bar.center() + vec2(60.0, 30.0), NONE);
+    let grip = pos2(window.name.right() + 4.0, window.bar.center().y);
+    rig.drag(grip, grip + vec2(60.0, 30.0), NONE);
     let moved = rig.app.fx_window(comp).unwrap();
     assert_eq!(moved.rect.min, window.rect.min + vec2(60.0, 30.0));
     rig.key(Key::Num1, CMD);

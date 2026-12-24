@@ -160,6 +160,10 @@ pub(crate) const VERSION_LINE: Place = Place(Zone::VersionList, "A version in th
 pub(crate) const VERSION_REST: Place = Place(Zone::VersionList, "Versions list elsewhere");
 pub(crate) const CHOICE_LINE: Place = Place(Zone::ChoiceList, "A choice in the list");
 pub(crate) const CHOICE_LIST_REST: Place = Place(Zone::ChoiceList, "List of a choice elsewhere");
+pub(crate) const TIE_REACH: Place = Place(Zone::TiePanel, "The reach of a knob, a bar with two ends");
+pub(crate) const TIE_CHOICE: Place = Place(Zone::TiePanel, "Up or Down, Catch or Jump, Turns it over or While held");
+pub(crate) const TIE_BUTTON: Place = Place(Zone::TiePanel, "Another control… and Take it off");
+pub(crate) const TIE_REST: Place = Place(Zone::TiePanel, "The panel elsewhere");
 pub(crate) const FXLIST_ADD: Place = Place(Zone::FxList, "The line Add fx");
 pub(crate) const FXLIST_CHAIN: Place = Place(Zone::FxList, "Chain switch at the top of the list");
 pub(crate) const FXLIST_REST: Place = Place(Zone::FxList, "Fx list elsewhere");
@@ -281,6 +285,9 @@ const ACTED: &[Place] = &[
     VERSION_REST,
     CHOICE_LINE,
     CHOICE_LIST_REST,
+    TIE_CHOICE,
+    TIE_BUTTON,
+    TIE_REST,
     FXLIST_ADD,
     FXLIST_CHAIN,
     FXLIST_REST,
@@ -385,6 +392,9 @@ const LEFT_ONLY: &[Place] = &[
     VERSION_REST,
     CHOICE_LINE,
     CHOICE_LIST_REST,
+    TIE_CHOICE,
+    TIE_BUTTON,
+    TIE_REST,
     FXLIST_ADD,
     FXLIST_CHAIN,
     FXLIST_REST,
@@ -594,8 +604,16 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(&[REPLACE_REST], Click, Keys::ANY, "the margins only say; the press stays the list's. A press beside it lets it go and goes on to what it lands on"),
     on(&[VERSION_LINE], Click, Keys::ANY, "Plays that version of the instrument or effect from now on, its settings kept, heard at once. On the press; the list stays open to compare, ↑ ↓ go from one to the next, and Enter or Escape closes it. What was chosen while it was open is one undo step."),
     nothing(&[VERSION_REST], Click, Keys::ANY, "the margins only say; the press stays the list's. A press beside it closes it and goes on to what it lands on"),
-    on(&[CHOICE_LINE], Click, Keys::ANY, "Takes that choice, one undo step, and closes the list; under an EQ's types, *Bypass this band* and *Back to flat* do what they say. On the press. Before it, the line under the pointer, or reached with the arrows, is heard and drawn as if it were chosen; Enter takes it, Escape gives back what was there."),
+    on(&[CHOICE_LINE], Click, Keys::ANY, "Takes that choice, one undo step, and closes the list; under an EQ's types, *Bypass this band*, *Back to flat* and *Control by MIDI…* (a knob each for its frequency, gain and Q) do what they say. On the press. Before it, the line under the pointer, or reached with the arrows, is heard and drawn as if it were chosen; Enter takes it, Escape gives back what was there."),
     nothing(&[CHOICE_LIST_REST], Click, Keys::ANY, "the margins and headings only say; the press stays the list's. A press beside it gives back what was there, closes it and goes on to what it lands on"),
+    on(&[TIE_REACH], Drag, Keys::PLAIN, "Moves the end of the reach nearest to the press: how far the knob goes, from all the way left to all the way right. The ends keep their order; one undo step."),
+    nothing(&[TIE_REACH], Click, Keys::ANY, "a press let go where it was leaves the reach"),
+    on(&[TIE_REACH], Double, Keys::ANY, "The whole of the value's range again."),
+    nothing(&[TIE_REACH], Right, Keys::ANY, "no menu there"),
+    on(&[TIE_REACH], Escape, Keys::ANY, "Gives back the reach there was, and closes the panel."),
+    on(&[TIE_CHOICE], Click, Keys::ANY, "Up or Down: which way the value goes as the knob is turned right. Catch: the value waits until the knob has passed it; Jump: it goes to the knob at once. For a pad on a switch, whether a press turns it over or holds it on while the pad is down. One undo step, on the press."),
+    on(&[TIE_BUTTON], Click, Keys::ANY, "Another control…: the next knob or pad plays the value instead. Take it off: nothing plays it by MIDI. On the press; the panel closes."),
+    nothing(&[TIE_REST], Click, Keys::ANY, "the rest only says; the press stays the panel's. A press beside it closes it and goes on to what it lands on"),
     on(&[FXLIST_DOT, FXLIST_NAME, FXLIST_REMOVE, FXLIST_REPLACE], Right, Keys::ANY, "Opens the menu of that fx, as on a mixer strip: the Fx menu, or the Plug-in menu for a plug-in. The list closes; the track is not selected."),
     on(&[FXLIST_ADD], Click, Keys::ANY, "Turns the line into a field, *Find a plug-in*, with what it finds under it. Typing finds, ↑↓ choose, Enter adds the fx at the end of the chain, as one undo step, Escape puts the line back. On the press; the list stays open.")
         .when("Not on a frozen track, nor on a track inside a frozen folder, whose list says at its top that it is frozen, and with which folder"),

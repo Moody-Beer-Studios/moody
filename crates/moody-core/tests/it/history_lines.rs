@@ -152,6 +152,7 @@ fn a_plugins_settings_taken_back_alone_come_back_as_they_were_and_leave_a_later_
         file: None,
         board: None,
         pads: Vec::new(),
+        ties: Vec::new(),
     };
     let fx = slot.id;
     let mut props = s.project().track(id).unwrap().props.clone();

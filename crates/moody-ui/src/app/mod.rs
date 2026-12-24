@@ -401,7 +401,7 @@ pub struct App {
     pending: Vec<PathBuf>,
     /// The document revision the engine was last given.
     pub(crate) synced: Option<u64>,
-    frames: u64,
+    pub(crate) frames: u64,
     /// What the user asked for; the engine follows within a buffer.
     pub(crate) playing: bool,
     recording: Option<Recording>,
@@ -698,6 +698,8 @@ pub struct App {
     pub(crate) version_list: Option<crate::versionlist::VersionList>,
     /// The list a choice in a built-in's panel opened.
     pub(crate) choice_list: Option<crate::choicelist::ChoiceList>,
+    /// How a control plays its value, open over the windows (`mixer/tiepanel.rs`).
+    pub(crate) tie_panel: Option<crate::mixer::TiePanel>,
     /// The list of what a track is connected to that its header's io button opens (`iolist.rs`).
     pub(crate) io_list: crate::iolist::IoList,
     /// The track whose io button the pointer is over, in a header: its routes are outlined.
@@ -825,6 +827,7 @@ impl App {
             replace_list: None,
             version_list: None,
             choice_list: None,
+            tie_panel: None,
             io_list: Default::default(),
             io_pointed: None,
             colour_picker: Default::default(),
@@ -1702,6 +1705,7 @@ impl App {
         self.replace_window_pointer();
         self.version_list_pointer(ctx, None);
         self.choice_list_pointer(ctx, None);
+        self.tie_panel_pointer(ctx, None);
         self.fx_windows_pointer(ctx);
         self.tasks_inside(ctx);
         if self.shuttle != 0.0 || self.frames < 3 {
@@ -1762,6 +1766,7 @@ impl App {
         self.replace_window_ui(ctx);
         self.version_list_ui(ctx, None);
         self.choice_list_ui(ctx, None);
+        self.tie_panel_ui(ctx, None);
         self.io_list_ui(ctx);
         self.colour_picker_ui(ctx);
         self.comment_list_ui(ctx);

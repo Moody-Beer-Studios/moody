@@ -43,6 +43,9 @@ pub(crate) const VERSION: Place =
 pub(crate) const WINDOW_CLOSE: Place = Place(D, "Cross in a window's bar");
 pub(crate) const COLUMN_WINDOW: Place = Place(D, "Into a window, at the end of the column's head");
 pub(crate) const COLUMN_CLOSE: Place = Place(D, "Cross in the column's head");
+pub(crate) const WINDOW_MIDI: Place = Place(D, "MIDI button in a window's bar");
+pub(crate) const TIE_TAG: Place = Place(D, "Tag of the knob or pad that plays a value");
+pub(crate) const LEARN_VALUE: Place = Place(D, "A value, while its fx learns MIDI");
 pub(crate) const PARAM_ROW: Place = Place(D, "Row of a built-in's parameter");
 pub(crate) const PARAM_VALUE: Place = Place(D, "Value in a built-in's row");
 pub(crate) const TOGGLE_ROW: Place = Place(D, "Row of a switch");
@@ -87,7 +90,6 @@ pub(crate) const BOARD_INPUT: Place = Place(P, "An input of a pedal board's node
 pub(crate) const BOARD_BUTTON: Place = Place(P, "+ Add, Split, Mix and Remove under a pedal board");
 pub(crate) const BOARD_OPEN: Place = Place(D, "Open the board button of a pedal board in the detail column");
 pub(crate) const BOARD_MARK: Place = Place(P, "The mark before a row of a pedal board's window");
-pub(crate) const BOARD_VALUE: Place = Place(P, "A value of a pedal board: a row of its window or of its face, a node's light");
 pub(crate) const BOARD_GROUND: Place = Place(P, "A pedal board's ground between its nodes");
 pub(crate) const BOARD_HELP: Place = Place(P, "The ? under a pedal board's graph");
 pub(crate) const BOARD_CABLE: Place = Place(P, "A cable of a pedal board, between an output and an input");
@@ -153,6 +155,9 @@ const AT_ONCE: &[Place] = &[
     LOUDNESS_RESET,
     STEP,
     PIANO_PRESET,
+    WINDOW_MIDI,
+    TIE_TAG,
+    LEARN_VALUE,
 ];
 /// Where a press does nothing at all.
 const DEAD: &[Place] = &[MASTER_REST, AROUND, LINE, MONITOR_REST, PANEL_HEAD, LIST_REST, PICTURE];
@@ -185,12 +190,31 @@ const LIST: &[Place] = &[
     CUTS_VALUE,
     LIST_REST,
     PLUGIN_ROW,
+    TIE_TAG,
+    LEARN_VALUE,
+];
+/// Where a value is set, whose menu ties it to MIDI.
+const VALUES: &[Place] = &[
+    PARAM_ROW,
+    PARAM_VALUE,
+    CUTS_END,
+    CUTS_BETWEEN,
+    CUTS_VALUE,
+    TOGGLE_ROW,
+    CHOICE_ROW,
+    CHOICE_SIDE,
+    TIME_SWITCH,
+    ROW_SWITCH,
+    BIG_SWITCH,
+    PICTURE_GRIP,
+    BOARD_MARK,
+    BOARD_LIGHT,
+    TIE_TAG,
+    LEARN_VALUE,
 ];
 const NO_MENU: &[Place] = &[
     BOARD_OPEN,
-    BOARD_MARK,
     BOARD_NODE,
-    BOARD_LIGHT,
     BOARD_OUTPUT,
     BOARD_INPUT,
     BOARD_BUTTON,
@@ -217,17 +241,6 @@ const NO_MENU: &[Place] = &[
     MONITOR_FADER,
     MONITOR_REST,
     PANEL_HEAD,
-    PARAM_ROW,
-    PARAM_VALUE,
-    CUTS_END,
-    CUTS_BETWEEN,
-    CUTS_VALUE,
-    TOGGLE_ROW,
-    CHOICE_ROW,
-    CHOICE_SIDE,
-    TIME_SWITCH,
-    ROW_SWITCH,
-    BIG_SWITCH,
     EQ_BAND,
     EQ_WORKS,
     EQ_TYPE,
@@ -249,6 +262,7 @@ const NO_MENU: &[Place] = &[
     PIANO_KEY,
     PIANO_PEDAL,
     PIANO_PRESET,
+    WINDOW_MIDI,
 ];
 
 /// Where the press is over once it has acted, or never was one.
@@ -303,6 +317,9 @@ const OVER: &[Place] = &[
     SAMPLER_KEY,
     PAD,
     PAD_TOOL,
+    WINDOW_MIDI,
+    TIE_TAG,
+    LEARN_VALUE,
 ];
 
 const ANY: Keys = Keys::ANY;
@@ -375,6 +392,9 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(&[PHASE], Drag, ANY, "polarity is switched one strip at a time"),
     on(&[PHASE, MUTE, SOLO, ARM], Hover, ANY, "The button under the pointer lifts, while no press is held in the mixer; after a rest a tooltip gives its name, its key and its action."),
     on(&[FX_ADD, SEND_ADD, OUTPUT, FORMAT], Hover, ANY, "After a rest a tooltip gives its name, its key and its action, while no press is held in the mixer."),
+    on(&[WINDOW_MIDI], Hover, ANY, "The button lifts; after a rest a tooltip says what it does."),
+    on(&[TIE_TAG], Hover, ANY, "The tag lifts, while no press is held in the mixer."),
+    on(&[LEARN_VALUE], Hover, ANY, "The value's ground lifts: a press picks it."),
     on(&[FADER], Hover, ANY, "The handle lights in the text's colour, while no press is held in the mixer."),
     on(&[PARAM_ROW, PARAM_VALUE, CUTS_END, CUTS_BETWEEN, CUTS_VALUE, PLUGIN_ROW], Hover, ANY, "The row lifts and its name comes up to the text's colour, while no press is held in the mixer.")
         .when("Not a parameter the plug-in only reports"),
@@ -409,6 +429,12 @@ pub(crate) const LINES: &[Gesture] = &[
     on(ON_A_STRIP, Right, ANY, "On a track's strip: selects the track when it was not selected, and opens the Strip menu. On the master's strip: opens the Master menu.")
         .when("The faders and buttons included"),
     on(&[MASTER_REST], Right, ANY, "Opens the Master menu."),
+    on(VALUES, Right, ANY, "Opens the menu of that value: Control by MIDI… (the next knob turned or pad struck plays it; Escape stops waiting), for a bar with two ends the end near the press, both with a knob each or both with one; then a line for what plays it already, which opens the panel of its tag. A pedal board's also has it on the board's face and names it there.")
+        .when("Not on a plug-in's rows; on the monitor's fx the menu only says that MIDI does not play them"),
+    on(&[WINDOW_MIDI], Click, ANY, "Begins to learn, on the press: then a press on a value picks it, the next knob turned or pad struck is tied to it, and the next value without one waits for another. Pressed again, as Escape or closing the window, it stops; what was tied stays.")
+        .when("Not on the monitor's fx"),
+    on(&[TIE_TAG], Click, ANY, "Opens the panel of that tie under the tag, on the press: how far the knob reaches, which way, catch or jump, another control, or take it off. Pressed again, closes it."),
+    on(&[LEARN_VALUE], Click, ANY, "Picks that value instead of moving it: it waits for the next knob or pad. Of a bar with two ends the end near the press, or both between them."),
     nothing(NO_MENU, Right, ANY, "no menu there; a level being typed is set"),
     // The wheel.
     on(FX_ROWS, Wheel, ANY, "On a strip with more fx than fit, a turn more up-down than sideways scrolls its fx list by rows. Else the tracks' strips go sideways, as around it."),
@@ -523,8 +549,6 @@ pub(crate) const LINES: &[Gesture] = &[
     // A pedal board: in the detail column the values shown on its face, in its window its graph.
     on(&[BOARD_MARK], Click, ANY, "Shows the row's value on the board's face, in the mixer's detail column for the board, or takes it off, on the press: one undo step. Eight at most.")
         .when("Full while it is shown"),
-    on(&[BOARD_VALUE], Right, ANY, "Opens the menu of that value: Control by MIDI… (the next controller moved or note struck plays it; Escape stops waiting), its MIDI range, untie it, show it on the board's face or name it there.")
-        .when("A row of a pedal board's window or of its face in the detail column, or a node's light (its on and off)"),
     on(&[BOARD_OPEN], Click, ANY, "Opens the pedal board's window, or brings it to the front, on the press; the column stays."),
     // A pedal board's window: its graph above the selected node's rows.
     on(&[BOARD_NODE], Click, ANY, "On release, when it was not dragged: selects the node, and its rows are shown under the board (In's and Out's their own).")

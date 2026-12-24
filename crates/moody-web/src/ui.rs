@@ -36,7 +36,7 @@ struct Open {
 impl Open {
     fn with<T>(&self, works: bool, f: impl FnOnce(&pick::Items) -> T) -> T {
         match self.band {
-            Some(b) => f(&eqface::items(&format!("Band {}", b + 1), works)),
+            Some(b) => f(&eqface::items(&format!("Band {}", b + 1), works, false)),
             // A time's Off has a button of its own.
             None => f(&pick::Items { names: self.names, skip: (self.names[0] == "Off") as usize, ..pick::Items::default() }),
         }
@@ -581,7 +581,7 @@ impl Ui {
             } else if let Some(pair) = Pair::of(self.builtin.params, name) {
                 self.press_pair(pair, row, at, input);
             } else if let Unit::Choice(names) = desc.unit {
-                match pick::sides(row, desc.title, names) {
+                match pick::sides(row, desc.title, 0.0, names) {
                     Some(buttons) => {
                         if let Some(n) = buttons.iter().position(|r| r.contains(at)) {
                             self.set(name, n as f64);
@@ -711,6 +711,7 @@ pub extern "C" fn ui_frame(time: f64) -> u32 {
                 owner: &u.owner,
                 colour: Some(egui::Color32::from_rgb(colour[0], colour[1], colour[2])),
                 version_w: 0.0,
+                learns: false,
                 lit: false,
                 open: false,
             };
