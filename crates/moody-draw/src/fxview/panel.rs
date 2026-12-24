@@ -179,6 +179,8 @@ pub struct Panel<'a> {
     /// The built-in's name (`Builtin::name`) and title.
     pub name: &'a str,
     pub title: &'a str,
+    /// Whose it is, said small after its name, as a window over the song says it.
+    pub owner: Option<&'a str>,
     pub descs: &'a [ParamDesc],
     pub value: &'a dyn Fn(u32) -> f64,
     pub readout: Option<&'a Readout>,
@@ -206,7 +208,10 @@ impl Panel<'_> {
         painter.rect_filled(rect, 4.0, t.panel);
         painter.rect_stroke(rect, 4.0, Stroke::new(1.0, t.line), egui::StrokeKind::Inside);
         let head = pos2(rect.left() + 10.0, rect.top() + HEAD_H * 0.5 + 2.0);
-        painter.text(head, Align2::LEFT_CENTER, self.title, FontId::proportional(12.0), t.text);
+        let name = painter.text(head, Align2::LEFT_CENTER, self.title, FontId::proportional(12.0), t.text);
+        if let Some(owner) = self.owner {
+            painter.text(pos2(name.right() + 8.0, head.y), Align2::LEFT_CENTER, owner, FontId::proportional(10.0), t.dim);
+        }
         let mut top = rect.top() + HEAD_H;
         let view_h = view_height(self.name, rect.bottom() - top);
         let mut view = None;
@@ -238,6 +243,9 @@ impl Panel<'_> {
             };
             row(&clipped, t, *at, self.name, desc.title, desc, (self.value)(desc.id), state, false);
         }
+        // How far the rows are scrolled, where they do not all fit.
+        let track = Rect::from_min_max(pos2(rect.right() - 4.0, list.top() + 2.0), pos2(rect.right() - 2.5, list.bottom() - 2.0));
+        crate::scroll::draw_bar(painter, t, track, list.height(), placed.total, self.scroll);
         PanelLayout { view, list, placed }
     }
 }

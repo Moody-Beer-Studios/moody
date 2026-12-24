@@ -176,24 +176,15 @@ main td:nth-child(2) > code { white-space: nowrap; }
 .docs .hear button[aria-pressed="true"] { border-color: var(--amber); }
 .docs .hear button[aria-pressed="true"]::before { background: var(--amber); clip-path: polygon(0 0, 35% 0, 35% 100%, 65% 100%, 65% 0, 100% 0, 100% 100%, 0 100%); }
 
-/* An effect's own window, live in place of its picture (docs/try.js). */
-.docs .fx > .picture { margin: 0; display: flex; flex-direction: column; align-items: flex-start; }
-.docs .fx > .picture > img { width: 100%; border-radius: 6px; border: 1px solid var(--line); }
-.docs .fx > .picture > button.try {
-  margin-top: 0.6rem;
-  font: 500 0.875rem/1 var(--text);
-  color: var(--mist);
-  padding: 0.6rem 0.9rem;
-  border: 1px solid var(--shade);
-  border-radius: 6px;
-  background: var(--dusk);
-  cursor: pointer;
+/* An effect's own window, live over its picture once drawn (docs/try.js). */
+.docs .fx > .picture { margin: 0; position: relative; align-self: start; }
+.docs .fx > .picture > img { display: block; width: 100%; border-radius: 6px; border: 1px solid var(--line); }
+.docs .fx > .picture > canvas.live {
+  position: absolute; top: 0; left: 0; border-radius: 6px; touch-action: none;
+  outline: 1px solid var(--line); outline-offset: -1px; visibility: hidden;
 }
-.docs .fx > .picture > button.try:hover { border-color: var(--haze); }
-.docs .fx > .picture > button.try:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
-.docs .fx > .picture > button.try[aria-pressed="true"] { border-color: var(--amber); }
-.docs .fx > .picture > canvas.live { display: block; border-radius: 6px; touch-action: none; }
-.docs .fx > .picture > .try-note { margin: 0.5rem 0 0; font-size: 0.8125rem; color: var(--haze); }
+.docs .fx > .picture.drawn > canvas.live { visibility: visible; }
+.docs .fx > .picture.drawn > img { visibility: hidden; }
 
 .docs details { margin: 1rem 0; }
 .docs summary { cursor: pointer; color: var(--haze); padding: 0.3rem 0; }

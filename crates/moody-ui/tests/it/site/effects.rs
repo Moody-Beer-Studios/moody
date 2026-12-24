@@ -349,8 +349,9 @@ fn write((project, media): (Project, Media), name: &str, secs: f64) {
     });
 }
 
-/// What each effect's live window on the page (`site/docs/try.js`) opens at: the clip it plays
-/// and the values its picture and clip are at, by id, so that it matches the caption.
+/// What each effect's live window on the page (`site/docs/try.js`) shows and plays: the clip's
+/// sound and track, the values its picture is at, by id, so that it matches the picture and
+/// the caption, and the values the clip moves as it plays, with their (seconds, to) points.
 #[test]
 #[ignore = "writes the site's settings: run by tools/site.sh"]
 fn live_window_settings() {
@@ -361,7 +362,12 @@ fn live_window_settings() {
         if builtin.sort() == "Instrument" || d.name == "board" {
             continue;
         }
-        let set: Vec<_> = d.params.iter().map(|(name, value)| json!([builtin.param(name).unwrap().id, value])).collect();
+        let id = |name: &str| builtin.param(name).unwrap().id;
+        let mut set: Vec<_> = d.params.iter().map(|(name, value)| json!([id(name), value])).collect();
+        // What moves stands where `effect_pictures` shows it.
+        set.extend(
+            d.moved.iter().map(|(name, points)| json!([id(name), points.iter().map(|p| p.1).find(|v| *v != 0.0).unwrap_or(0.0)])),
+        );
         // The cab's clip is the riff through the distortion before it; an amp's cab after it is
         // not in the live window, which has the one effect.
         let sound = match d.before {
@@ -369,8 +375,8 @@ fn live_window_settings() {
             [("distortion", [])] if d.on == On::Riff => "riff-distorted".into(),
             _ => panic!("{}: a chain before it the live window cannot play", d.name),
         };
-        let moved: Vec<_> = d.moved.iter().map(|(name, _)| builtin.param(name).unwrap().title).collect();
-        all.insert(d.name.into(), json!({ "sound": sound, "set": set, "moved": moved }));
+        let moves: Vec<_> = d.moved.iter().map(|(name, points)| json!([id(name), points])).collect();
+        all.insert(d.name.into(), json!({ "sound": sound, "track": d.on.name(), "set": set, "moves": moves }));
     }
     let text = serde_json::to_string(&all).unwrap() + "\n";
     std::fs::write(site().join("docs/try.json"), text).unwrap();

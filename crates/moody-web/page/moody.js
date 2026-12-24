@@ -5,7 +5,9 @@
 //
 //   const fx = await Moody.mount(canvas, { effect: 'plate', wasm: 'moody.wasm', worklet: 'worklet.js' });
 //   await fx.play(); fx.source('drums' | 'file'); await fx.file(file or url); fx.bypass(true); fx.stop();
-//   fx.set(id, value); await fx.destroy();  options.fit: an element the panel shrinks to fit.
+//   fx.set(id, value); fx.restart(); fx.time; await fx.destroy();  options.fit: an element the panel shrinks to fit.
+//   options.owner: the track named in its bar; options.drawn(), .onbypass(bypassed), .onclose():
+//   its first frame painted, its switch and its cross pressed.
 
 const Moody = (() => {
   const decoder = new TextDecoder();
@@ -129,9 +131,17 @@ const Moody = (() => {
     return { setTextures, free, draw };
   }
 
+  // The module, fetched and compiled once for every window on a page.
+  const compiled = new Map();
+  const load = (url) =>
+    compiled.get(url) ??
+    compiled.set(url, (async () => {
+      const bytes = await (await fetch(url)).arrayBuffer();
+      return { bytes, module: await WebAssembly.compile(bytes) };
+    })()).get(url);
+
   async function mount(canvas, options) {
-    const bytes = await (await fetch(options.wasm)).arrayBuffer();
-    const module = await WebAssembly.compile(bytes);
+    const { bytes, module } = await load(options.wasm);
     const instance = await WebAssembly.instantiate(module, unused(module));
     const w = instance.exports;
     const text = (n) => decoder.decode(new Uint8Array(w.memory.buffer, w.text_ptr(), n));
@@ -160,6 +170,12 @@ const Moody = (() => {
     }
     size();
     w.ui_init(n, width, height, scale, !!options.light);
+    const owner = (name) => {
+      const coded = new TextEncoder().encode(name);
+      new Uint8Array(w.memory.buffer, w.ui_text_ptr(coded.length), coded.length).set(coded);
+      w.ui_owner(coded.length);
+    };
+    if (options.owner) owner(options.owner);
 
     // The pointer, in the canvas's points.
     const at = (e) => {
@@ -178,7 +194,9 @@ const Moody = (() => {
     canvas.addEventListener('wheel', (e) => { w.ui_wheel(e.deltaY); e.preventDefault(); }, { passive: false });
     canvas.style.touchAction = 'none';
 
-    let audio = null, node = null, source = 'drums', file = null, bypassed = false, ended = false;
+    let audio = null, node = null, source = 'drums', file = null, bypassed = false, ended = false, drawn = false;
+    // When the file last began, on the audio's clock, and how long it is.
+    let began = 0, length = 0;
     // The values set since the effect was made, for a worklet made again.
     const values = new Map();
     const start = performance.now();
@@ -191,6 +209,17 @@ const Moody = (() => {
       const freed = w.ui_freed_len();
       if (freed) paint.free(Array.from(new Uint32Array(w.memory.buffer, w.ui_freed_ptr(), freed)));
       paint.draw(new Uint8Array(w.memory.buffer, w.ui_meshes_ptr(), w.ui_meshes_len()).slice(), count, width, height, scale);
+      if (!drawn) {
+        drawn = true;
+        options.drawn?.();
+      }
+      const works = w.ui_bypass_changed();
+      if (works >= 0) {
+        bypassed = !works;
+        node?.port.postMessage({ type: 'bypass', on: bypassed });
+        options.onbypass?.(bypassed);
+      }
+      if (w.ui_closed()) options.onclose?.();
       const moved = w.ui_changes();
       if (moved) {
         const pairs = new Float64Array(w.memory.buffer, w.ui_changes_ptr(), moved * 2);
@@ -251,6 +280,8 @@ const Moody = (() => {
         fitted = !!options.height;
         size();
         w.ui_init(n, width, height, scale, !!options.light);
+        if (options.owner) owner(options.owner);
+        w.ui_works(!bypassed);
         if (audio) await connect();
       },
       async play() {
@@ -277,6 +308,8 @@ const Moody = (() => {
           node.disconnect();
         }
         await audio?.close();
+        // The browser keeps few WebGL contexts: a page that shows many windows gives each back.
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
       },
       source(s) {
         source = s;
@@ -284,6 +317,7 @@ const Moody = (() => {
       },
       bypass(on) {
         bypassed = on;
+        w.ui_works(!on);
         node?.port.postMessage({ type: 'bypass', on });
       },
       // A sound of the reader's (a File) or one of the docs' clips (its address), looped.
@@ -294,9 +328,18 @@ const Moody = (() => {
         const l = decoded.getChannelData(0), r = decoded.numberOfChannels > 1 ? decoded.getChannelData(1) : l;
         file = [l, r];
         source = 'file';
+        began = audio.currentTime;
+        length = decoded.duration;
         node.port.postMessage({ type: 'file', left: l, right: r });
         node.port.postMessage({ type: 'source', source: 1 });
       },
+      // The file from its beginning again, and how far into it the sound is now, in seconds.
+      restart() {
+        node?.port.postMessage({ type: 'start' });
+        began = audio?.currentTime ?? 0;
+      },
+      get time() { return audio && length ? (audio.currentTime - began) % length : 0; },
+      get length() { return length; },
       get bytes() { return bytes.byteLength; },
     };
   }

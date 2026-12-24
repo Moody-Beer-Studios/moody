@@ -1,0 +1,94 @@
+//! An effect's window as it lies over the song: its bar (the switch, the name with its list's
+//! arrow, the track it is on, the cross) over its panel. The app draws its windows with this,
+//! and a page on the web its live ones, so that they look the same.
+
+use super::*;
+use crate::kit::{self, State};
+
+/// The bar's height, and the most a window is tall with it: its rows scroll beyond that.
+pub const BAR_H: f32 = 22.0;
+pub const MOST_H: f32 = 420.0;
+/// Room before the name inside its button, and for the arrow after it.
+pub const NAME_PAD: f32 = 4.0;
+pub const ARROW_W: f32 = 16.0;
+/// The least the track's chip gives way to in a narrow window.
+const CHIP_LEAST: f32 = 40.0;
+
+/// The bar's switch and cross, each 18 points square; the cross on the left where the system
+/// closes windows there.
+pub fn bar_buttons(bar: Rect, closes_left: bool) -> (Rect, Rect) {
+    let button = |x: f32| Rect::from_min_size(pos2(x, bar.top() + 2.0), vec2(18.0, 18.0));
+    match closes_left {
+        true => (button(bar.left() + 26.0), button(bar.left() + 4.0)),
+        false => (button(bar.left() + 4.0), button(bar.right() - 22.0)),
+    }
+}
+
+/// What a window's bar names.
+pub struct Title<'a> {
+    pub title: &'a str,
+    /// The track it is on, and its colour.
+    pub owner: &'a str,
+    pub colour: Option<Color32>,
+    /// How wide the version's button after the name is, if there is one.
+    pub version_w: f32,
+    /// The name's button under the pointer, and its list open.
+    pub lit: bool,
+    pub open: bool,
+}
+
+/// The name and the track's chip in `bar`, from `left` (just after the switch) to `end`
+/// (before the cross). How wide the name's button came out.
+pub fn draw_title(painter: &Painter, t: &Theme, bar: Rect, left: f32, end: f32, title: &Title) -> f32 {
+    let font = FontId::proportional(12.0);
+    // In a narrow window the chip gives way to the name and its version.
+    let whole = painter.layout_no_wrap(title.title.to_string(), font.clone(), t.text).size().x;
+    let taken = NAME_PAD + whole + ARROW_W + title.version_w + 6.0;
+    let chip_w = kit::button::track_chip_width(painter, title.owner, title.colour.is_some());
+    let chip_w = chip_w.min((end - left - taken).max(CHIP_LEAST));
+    let chip_h = kit::button::TRACK_CHIP_H.min(bar.height() - 2.0);
+    let chip = Rect::from_min_size(pos2(end - chip_w, bar.center().y - chip_h * 0.5), vec2(chip_w, chip_h));
+    kit::button::track_chip(painter, t, chip, title.owner, title.colour);
+    let room = chip.left() - 6.0 - left - title.version_w;
+    let galley = crate::scroll::fitted(painter, title.title.to_string(), font, t.text, room - ARROW_W);
+    let name_w = NAME_PAD + galley.size().x + ARROW_W;
+    // The name is a button: a ground under the pointer or while its list is open, and an
+    // arrow after it.
+    if title.lit || title.open {
+        painter.rect_filled(name_rect(bar, left, name_w), 3.0, t.button);
+    }
+    let mid = bar.center().y;
+    let arrow = pos2(left + NAME_PAD + galley.size().x + ARROW_W * 0.5, mid);
+    painter.galley(pos2(left + NAME_PAD, mid - galley.size().y * 0.5), galley, t.text);
+    kit::icon::Icon::Down.draw(painter, arrow, 10.0, if title.open { t.accent } else { t.dim });
+    name_w
+}
+
+/// The button of a window's name in `bar`, from `left`, `w` wide as it was drawn.
+pub fn name_rect(bar: Rect, left: f32, w: f32) -> Rect {
+    Rect::from_min_max(pos2(left, bar.top() + 2.0), pos2(left + w, bar.bottom() - 2.0))
+}
+
+/// Where the name's button begins after the switch.
+pub fn name_left(bypass: Rect) -> f32 {
+    bypass.right() + 4.0 - NAME_PAD
+}
+
+/// The bar's ground, drawn over the panel's top.
+pub fn draw_bar_ground(painter: &Painter, t: &Theme, bar: Rect) {
+    painter.rect_filled(bar, egui::CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }, t.line);
+}
+
+/// A whole window's bar as the app draws one over the song: ground, switch, name, chip and
+/// cross. `close` is the cross's state, `None` where there is no cross.
+pub fn draw_bar(painter: &Painter, t: &Theme, bar: Rect, works: bool, title: &Title, close: Option<State>) -> f32 {
+    let (bypass, cross) = bar_buttons(bar, false);
+    draw_bar_ground(painter, t, bar);
+    kit::button::bypass(painter, t, bypass.center(), kit::button::Bypass::Window, works);
+    let end = if close.is_some() { cross.left() } else { bar.right() } - 4.0;
+    let w = draw_title(painter, t, bar, name_left(bypass), end, title);
+    if let Some(state) = close {
+        kit::button::close(painter, t, cross, state);
+    }
+    w
+}
