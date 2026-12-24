@@ -138,7 +138,10 @@ Judged dry against the recording (the second round's table rendered dry beside i
 1.06 0.99 0.98 → 0.14 0.62 0.73 1.12 0.56 0.97 0.86 0.95; the partials' courses 4.9 → 2.3 dB; loudness over keys and
 strengths 2.1 dB, unchanged. With the room on, against the dry recording as before: jury mean 0.87 as it was, the
 phrases' attack further off (0.87 → 1.28, the room now sounds on the attack that the fit no longer bends away),
-courses 4.0 → 3.6 dB. The cost is the same (a ten-note chord 3 % more). Still furthest: the movement of the top octave
+courses 4.0 → 3.6 dB. Two mends after Beer heard glitches in the first clip: the thump's level was added in one
+sample, which clicked on the noise of notes still sounding (it now comes in over a millisecond, `Thump::rising`); and
+the treble's first moments were fitted with too long a look (40 ms), so C7 and D♯7 started 5–8 dB sharper than
+recorded (from A5 up the look is now 8–14 ms, from 12 ms on: jury dry 0.94 → 0.90). The cost is the same (a ten-note chord 3 % more). Still furthest: the movement of the top octave
 and its late sound, and the phrases' attack. Whether it sounds better is Beer's to say: the listening pack has the same phrase on both versions
 (`listen-instruments/piano.wav` and `piano-version-1.wav`).
 
