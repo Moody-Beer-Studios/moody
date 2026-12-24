@@ -15,7 +15,7 @@ const DUMP_NAME: &str = "REAPER keys for Moody.txt";
 pub(crate) const REPORT: &str = "from-reaper.txt";
 
 fn desktop() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Desktop")
+    crate::home::dir().unwrap_or_default().join("Desktop")
 }
 
 fn given(args: &Value, name: &str) -> Option<PathBuf> {

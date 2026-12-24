@@ -177,15 +177,6 @@ impl MediaLayout {
     }
 }
 
-/// `~/…` as the home folder: what a path typed into the palette may start with.
-fn expand(path: &str) -> PathBuf {
-    let path = path.trim();
-    match path.strip_prefix("~/") {
-        Some(rest) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
-        None => PathBuf::from(path),
-    }
-}
-
 impl App {
     /// Whether the Media files window is shown.
     pub fn media_shown(&self) -> bool {
@@ -370,7 +361,7 @@ impl App {
                 let scope = match place {
                     "" | "near" => None,
                     "everywhere" => Some(Scope::Everywhere),
-                    path => match moody_core::canonical(&expand(path)) {
+                    path => match moody_core::canonical(&crate::home::expand(path)) {
                         Ok(dir) if dir.is_dir() => Some(Scope::Folder(dir)),
                         _ => return self.message = format!("{path} is not a folder"),
                     },
@@ -387,13 +378,13 @@ impl App {
             }
             "media.relink_found" => {
                 let source = args["source"].as_str().and_then(|s| s.parse().ok());
-                let file = args["file"].as_str().filter(|f| !f.is_empty()).map(expand);
+                let file = args["file"].as_str().filter(|f| !f.is_empty()).map(crate::home::expand);
                 self.relink_found(source, file);
             }
             "media.relink" => {
                 let path = args["path"].as_str().unwrap_or_default();
                 let chosen = args["source"].as_str().and_then(|s| s.parse().ok());
-                self.start_relink(expand(path), chosen);
+                self.start_relink(crate::home::expand(path), chosen);
             }
             crate::properties::SELECT_ITEMS => self.select_items_of(args["source"].as_str().and_then(|s| s.parse().ok())),
             crate::properties::REVEAL => self.reveal_file(args["source"].as_str().and_then(|s| s.parse().ok())),
@@ -1068,7 +1059,7 @@ impl App {
             };
             clip.line_segment([pos2(r.left() + 12.0, r.top()), pos2(r.left() + 12.0, cy)], Stroke::new(1.0, t.faint));
             clip.line_segment([pos2(r.left() + 12.0, cy), pos2(r.left() + 20.0, cy)], Stroke::new(1.0, t.faint));
-            let shown = home_short(&offer.file);
+            let shown = crate::home::short(&offer.file);
             let how_w = 200.0;
             text(r.left() + 24.0, r.width() - how_w - 110.0, &shown, &small, t.text);
             text(offer.relink.left() - how_w - 8.0, how_w, offer.how.text(), &small, t.dim);
@@ -1094,15 +1085,6 @@ impl App {
             let y = layout.rows_area.bottom() + HINT_H * 0.5;
             hint_clip.galley(pos2(list.left() + 12.0, y - hint.size().y * 0.5), hint, t.faint);
         }
-    }
-}
-
-/// A path with the home folder as `~`, as it is said in the list.
-fn home_short(file: &Path) -> String {
-    let shown = file.to_string_lossy().into_owned();
-    match std::env::var("HOME") {
-        Ok(home) if !home.is_empty() && shown.starts_with(&format!("{home}/")) => format!("~{}", &shown[home.len()..]),
-        _ => shown,
     }
 }
 

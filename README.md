@@ -79,8 +79,9 @@ have a Windows machine available so there I'm dependent on your feedback.
 
 ## Building it yourself
 
-You need the latest stable Rust, and on Linux the ALSA headers (`libasound2-dev` on Debian
-and Ubuntu).
+You need the latest stable Rust, on Linux the ALSA headers (`libasound2-dev` on Debian and
+Ubuntu), and on Windows Microsoft's C++ build tools with a Windows SDK
+([CONTRIBUTING.md](CONTRIBUTING.md#on-windows) says how).
 
 ```sh
 cargo run --release

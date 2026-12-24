@@ -28,15 +28,6 @@ fn same(a: &Path, b: &Path) -> bool {
     real(a) == real(b)
 }
 
-/// `dir` with the home folder as `~`, for a note.
-fn shown(dir: &Path) -> String {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    match home.as_deref().and_then(|home| dir.strip_prefix(home).ok()) {
-        Some(inside) => format!("~/{}", inside.display()),
-        None => dir.display().to_string(),
-    }
-}
-
 /// The text of argument `name`, trimmed; empty when it is not given.
 fn text<'a>(args: &'a Value, name: &str) -> &'a str {
     args[name].as_str().unwrap_or_default().trim()
@@ -149,7 +140,7 @@ impl App {
             .map(|dir| {
                 let name = dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().to_string());
                 let place = dir.parent().unwrap_or(&dir);
-                let note = if same(place, &self.ideas_dir) { "an idea".to_string() } else { shown(place) };
+                let note = if same(place, &self.ideas_dir) { "an idea".to_string() } else { crate::home::short(place) };
                 Choice::new(name, dir.to_string_lossy()).noted(&note)
             })
             .collect()
@@ -284,7 +275,7 @@ impl App {
         if let Err(e) = self.machine.moved(from.as_ref().map_or(store.dir(), Store::dir), store.dir()) {
             self.message = format!("recent projects: {e}");
         }
-        let (name, place) = (store.name(), store.dir().parent().map(shown).unwrap_or_default());
+        let (name, place) = (store.name(), store.dir().parent().map(crate::home::short).unwrap_or_default());
         self.take_folder(store);
         self.write();
         self.keep_view(0.0, true);
@@ -309,8 +300,9 @@ impl App {
                 // Said once: the project opened now is the last one from here on. What the
                 // open itself said goes first.
                 if let Some(gone) = gone.filter(|_| self.message.is_empty()) {
-                    let name = |dir: &Path| dir.file_name().map_or_else(|| shown(dir), |n| n.to_string_lossy().to_string());
-                    let place = gone.parent().map(shown).unwrap_or_default();
+                    let name =
+                        |dir: &Path| dir.file_name().map_or_else(|| crate::home::short(dir), |n| n.to_string_lossy().to_string());
+                    let place = gone.parent().map(crate::home::short).unwrap_or_default();
                     self.message = match &latest {
                         Some(latest) => format!("{} is no longer in {place}: opened {} instead", name(&gone), name(latest)),
                         None => format!("{} is no longer in {place}: a new idea instead", name(&gone)),
@@ -345,7 +337,7 @@ impl App {
         match templates.iter().find(|(name, _)| name.eq_ignore_ascii_case(&named)) {
             Some((name, _)) => self.new_project_command(&json!({ "template": name, "tracks": "all" })),
             None => {
-                let place = shown(&self.templates_dir());
+                let place = crate::home::short(&self.templates_dir());
                 self.message = format!("The template “{named}” is no longer in {place}: a new idea instead");
             }
         }
@@ -366,13 +358,14 @@ impl App {
             if self.store().is_some_and(|store| same(store.dir(), &folder)) {
                 self.message = format!(
                     "{name} was brought over from REAPER before, beside it: that one is open. To bring it over again, move {} away first",
-                    shown(&folder)
+                    crate::home::short(&folder)
                 );
             }
             return;
         }
         if folder.exists() {
-            return self.message = format!("cannot bring {name} over from REAPER: {} is there already", shown(&folder));
+            return self.message =
+                format!("cannot bring {name} over from REAPER: {} is there already", crate::home::short(&folder));
         }
         let ctx = self.projects.ctx.clone();
         let from = rpp.to_path_buf();
@@ -417,15 +410,15 @@ impl App {
         }
         let left = brought.report.len();
         self.message = match left {
-            0 => format!("{name}, brought over from REAPER into {}: everything came across", shown(&folder)),
+            0 => format!("{name}, brought over from REAPER into {}: everything came across", crate::home::short(&folder)),
             1 => format!(
                 "{name}, brought over from REAPER into {}: one thing did not come across, said in {}",
-                shown(&folder),
+                crate::home::short(&folder),
                 crate::rpp::REPORT
             ),
             n => format!(
                 "{name}, brought over from REAPER into {}: {n} things did not come across, listed in {}",
-                shown(&folder),
+                crate::home::short(&folder),
                 crate::rpp::REPORT
             ),
         };
