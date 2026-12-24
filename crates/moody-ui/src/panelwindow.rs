@@ -663,8 +663,8 @@ impl App {
             let id = egui::Id::unique(("task inside", lower.name()));
             let theme = self.theme.clone();
             // A layer of its own over the main window's parts, with no window of egui's: it
-            // neither fades in nor waits a frame to know its size.
-            let layer = egui::LayerId::new(egui::Order::Foreground, id);
+            // neither fades in nor waits a frame to know its size. Menus and lists are over it.
+            let layer = egui::LayerId::new(egui::Order::Middle, id);
             let mut ui = egui::Ui::new(ctx.clone(), id, egui::UiBuilder::new().layer_id(layer).max_rect(*rect));
             let painter = ui.painter().clone();
             crate::kit::menu::frame(&painter, &theme, *rect);

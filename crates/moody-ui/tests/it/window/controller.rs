@@ -206,6 +206,11 @@ fn a_name_and_a_press_on_a_value_make_one_tie_and_a_drag_of_the_name_another() {
     rig.frame(vec![], NONE);
     let keys: Vec<(String, Control)> = ties(&rig).into_iter().map(|t| (t.key, t.control)).collect();
     assert_eq!(keys, [("size".to_string(), Control::Cc(21)), ("decay".to_string(), Control::Cc(22))]);
+    // A click on the name of one that plays opens what it plays; the panel is over the window.
+    rig.click(at(&rig, "CC 21").label.center(), NONE);
+    rig.frame(vec![], NONE);
+    rig.look("tie-panel");
+    rig.key(Key::Escape, NONE);
     rig.key(Key::Z, CMD);
     assert_eq!(ties(&rig).len(), 1, "each is a step of its own");
 }
@@ -340,4 +345,50 @@ fn ties_play_without_a_drawing_and_every_part_keeps_to_its_room() {
     rig.frame(vec![], NONE);
     drawn(&mut rig);
     rig.task_keeps_to_its_room("Controller", "controller");
+}
+
+#[test]
+fn a_drawing_is_saved_opened_and_chosen_by_its_name() {
+    let (mut rig, _) = open("controller-files", "delay");
+    drawn(&mut rig);
+    rig.app.run_menu_with("controller.rename", json!({ "name": "Desk" }));
+    let file = scratch("controller-files").join("desk.toml");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    rig.app.run_menu_with("controller.save", json!({ "path": file.to_str().unwrap() }));
+    assert!(rig.app.message().starts_with("Saved the drawing"), "{}", rig.app.message());
+    rig.app.run_menu_with("controller.open", json!({ "path": file.to_str().unwrap() }));
+    rig.frame(vec![], NONE);
+    assert!(rig.texts_in(window(&rig)).iter().any(|t| t == "Desk 2"), "{:?}", rig.texts_in(window(&rig)));
+    assert_eq!(layout(&rig).controls.len(), 6);
+    // The list under the name has both, and a new one.
+    let name = layout(&rig).button("Desk 2").unwrap();
+    rig.click(name.center(), NONE);
+    rig.frame(vec![], NONE);
+    rig.look_at("list", window(&rig));
+    rig.choose("Desk");
+    rig.frame(vec![], NONE);
+    assert!(layout(&rig).button("Desk").is_some());
+    // What is no drawing changes nothing.
+    std::fs::write(&file, "port = 3").unwrap();
+    rig.app.run_menu_with("controller.open", json!({ "path": file.to_str().unwrap() }));
+    rig.frame(vec![], NONE);
+    assert!(rig.app.message().contains("no controller drawn"), "{}", rig.app.message());
+    assert!(layout(&rig).button("Desk").is_some());
+}
+
+#[test]
+fn a_layout_brings_the_controller_s_window_back() {
+    let mut rig = Rig::with_tracks("controller-layout", &["bass"]);
+    rig.app.run_menu("view.controller");
+    rig.frame(vec![], NONE);
+    rig.palette("Save layout as", &["Desk"]);
+    let file = std::fs::read_to_string(rig.app.layouts_path()).unwrap();
+    assert!(file.contains("panel = \"controller\""), "{file}");
+    rig.app.run_menu_with("view.layout", json!({ "layout": "Edit" }));
+    rig.frame(vec![], NONE);
+    assert!(!rig.app.controller_shown());
+    rig.app.run_menu_with("view.layout", json!({ "layout": "Desk" }));
+    rig.frame(vec![], NONE);
+    assert!(rig.app.controller_shown());
+    assert!(!rig.app.mixer_shown());
 }
