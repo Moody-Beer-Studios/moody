@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 #[derive(Default)]
 pub(crate) struct Projects {
-    ctx: Option<egui::Context>,
+    pub(crate) ctx: Option<egui::Context>,
     /// What the system's choosers handed back: a project to open, a place for the idea.
     open: Rc<RefCell<Option<PathBuf>>>,
     place: Rc<RefCell<Option<PathBuf>>>,
